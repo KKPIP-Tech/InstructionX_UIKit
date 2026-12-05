@@ -114,6 +114,8 @@ python main.py
 │   ├── iconoir_icons.py         # Iconoir v7.12.1 完整图标资产（1,671 个，MIT）
 │   ├── components/              # 60 个组件（输入 / 展示 / 反馈）
 │   ├── layouts/                 # 13 个响应式布局预设（API 驱动）
+│   ├── data/                    # DataModel / DataColumn 通用模型层
+│   ├── desktop/                 # WorkspaceLayout 独立布局模型
 │   ├── anim/                    # 28 属性动画 + 24 自绘动画
 │   ├── charts/                  # 原生图表引擎（ECharts 风格）
 │   │   ├── core.py              #   ChartWidget（set_option / update_option）+ 分层渲染缓存
