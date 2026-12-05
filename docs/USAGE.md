@@ -1256,7 +1256,7 @@ from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
 
 ### 8.4 RHI 快照与 `gpuDirect` 兼容
 
-既有 option 可以保留 `gpuDirect` 与 `gpuVersion`，流式更新不会丢失这些字段；默认后端由完整 QPainter 快照承载，可选 Canvas 则使用原生绘制命令。**当前不创建旧 VBO / GLSL 管线，该选项本身不是独立加速开关。**
+既有 option 可以保留 `gpuDirect` 与 `gpuVersion`，流式更新不会丢失这些字段；真实窗口默认由直接 Canvas 视口承载，显式 RHI 回退路径使用完整 QPainter 快照。**当前不创建旧 VBO / GLSL 管线，该选项本身不是独立加速开关。**
 
 ```python
 {"type": "line", "name": "信号", "data": ys, "gpuDirect": True}
@@ -1275,15 +1275,15 @@ RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化�
 | Chart `_layout_all` | 约 17.61ms |
 | RHI `updatePaintNode` | 约 0.0866ms |
 
-普通实线的 `RoundJoin` 与整帧快照是默认后端的主要成本。上述数值属于默认快照路径的历史测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**默认路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
+普通实线的 `RoundJoin` 与整帧快照是显式 RHI 快照路径的主要成本。上述数值属于该历史路径的测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**该路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
 
-可选 Canvas 候选已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。普通交互启动器已解决自动化前台与原生指针限制；当前真实 4K 短测约 53.7 FPS、P95 约 30.67ms，仍未达标，正式 5×60 秒结果不能以短测代替。
+默认 Canvas 实现已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。普通交互启动器已解决自动化前台与原生指针限制；当前真实 4K 短测约 53.7 FPS、P95 约 30.67ms，仍未达标，正式 5×60 秒结果不能以短测代替。
 
 ### 8.6 RHI、缩放与真实验收
 
-Chart 与 Blueprint 默认使用 RHI，不需要 `UIKIT_CHART_BACKEND=quick`，也不存在旧 `UIKIT_CHART_GL` / `UIKIT_BLUEPRINT_GL` 开关。默认原生嵌入使用 `QSG_RENDER_LOOP=basic` 保护 GUI 线程调度，不固定平台图形 API。
+Chart 与 Blueprint 真实窗口默认使用 `QCanvasPainterWidget + QRhi`，不需要 `UIKIT_CHART_BACKEND=quick`，也不存在旧 `UIKIT_CHART_GL` / `UIKIT_BLUEPRINT_GL` 开关。显式 `rhi` 后端使用 `QQuickView + Scene Graph` 完整快照，只有该路径使用 `QSG_RENDER_LOOP=basic`。
 
-默认快照路径连续 resize 时可复用旧帧并在停顿约 100ms 后恢复；设置 `UIKIT_RESIZE_PREVIEW=off` 可关闭该预览。可选 Canvas 路径直接更新布局和 GPU 绘制，不使用旧帧拉伸。诊断可设置 `UIKIT_CHART_BACKEND=raster`，但软件参考结果不能作为真实呈现通过证据。设计与门禁见 `docs/superpowers/plans/2026-11-14-scene-graph-chart-design.md`。
+默认 Canvas 路径在 resize 时直接更新布局和绘制，不使用旧帧拉伸。显式 RHI 快照路径连续 resize 时可复用旧帧并在停顿约 100ms 后恢复，设置 `UIKIT_RESIZE_PREVIEW=off` 可关闭该预览。诊断可设置 `UIKIT_CHART_BACKEND=raster`，但软件参考结果不能作为真实呈现通过证据。设计与门禁见 `docs/superpowers/plans/2026-11-14-scene-graph-chart-design.md`。
 
 真实验收脚本位于 `tests/perf/`（仅在 `uniform_test` 分支）：
 
@@ -1291,7 +1291,7 @@ Chart 与 Blueprint 默认使用 RHI，不需要 `UIKIT_CHART_BACKEND=quick`，�
 # 3840×2160 复杂场景：预热 5 秒，5 轮各 60 秒，保存帧提交原始数据
 .venv\Scripts\python.exe tests\perf\run_realtime.py --seconds 60 --rounds 5 --enforce
 
-# 可选 Canvas 候选也执行同一负载、时长与门槛
+# 默认 Canvas 实现也执行同一负载、时长与门槛
 .venv\Scripts\python.exe tests\perf\run_realtime.py --seconds 60 --rounds 5 --backend canvas --tag formal-canvas --enforce
 
 # A–H 隔离：静止、移动、缩放、恢复各 30 秒，并播放低振幅测试音
@@ -1324,7 +1324,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 
 启动器自动注销临时计划任务，保存日志、退出码与超时结果。`ExecutionPolicy Bypass` 只用于当前测试进程，不修改系统策略；也不能绕过 PresentMon 自身的权限要求。
 
-这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 `QQuickView.frameSwapped`，Canvas 为 `QRhiWidget.frameSubmitted`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。原生移动优先使用 Win32 `SetCursorPos`，失败时回退绝对 `SendInput`，按键仍由 `SendInput` 注入。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
+这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 Canvas 使用 `frameSubmitted`，显式 RHI 使用 `QQuickView.frameSwapped`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。原生移动优先使用 Win32 `SetCursorPos`，失败时回退绝对 `SendInput`，按键仍由 `SendInput` 注入。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
@@ -1435,7 +1435,7 @@ Demo 蓝图页的「运行」按 exec 链拓扑序用 QTimer 逐节点模拟（�
 
 ### 9.6 渲染后端（RHI）
 
-画布默认由 `QQuickView + Scene Graph + RHI` 承载，Qt 自动选择平台图形 API；当前 Windows 实测为 Direct3D 11，不强制 OpenGL。offscreen／minimal 或 RHI 初始化失败时使用同一绘制体的 QWidget 软件视口。
+画布真实窗口默认由 `QCanvasPainterWidget + QRhi` 承载，Qt 自动选择平台图形 API；当前 Windows 实测为 Direct3D 11，不强制 OpenGL。显式 `UIKIT_BLUEPRINT_BACKEND=rhi` 或 Canvas 能力不足时使用 `QQuickView + Scene Graph` 完整快照。offscreen／minimal 使用同一绘制体的 QWidget 软件视口。
 
 GUI 线程按既有顺序生成背景、边、节点与自定义体的最终快照，再通过纹理节点呈现。无可见自定义体（`body_builder`）的节点使用缓存位图；视图手势期间，带体节点也临时切换为冻结位图代理，结束后恢复真实子控件并补偿几何落位。原生容器负责节点、引脚、自定义体的命中、文本输入焦点、Delete、滚轮和菜单路由，不是只显示一张不可交互图片。
 
