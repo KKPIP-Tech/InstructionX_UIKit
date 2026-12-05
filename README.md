@@ -5,16 +5,16 @@
 ![Python](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-6.11.1%2B-41CD52?logo=qt&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![Version](https://img.shields.io/badge/Version-alpha--v1.0.3-orange)
+![Version](https://img.shields.io/badge/Version-alpha--v1.0.4-orange)
 
 ## 特性
 
-- **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换（**暗色主题目前为实验性功能**，个别组件的细节表现仍在打磨）。
+- **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换。
 - **59 个组件**：输入 / 展示 / 反馈三大类，动态属性 + 全局 QSS 驱动，统一 sm / md / lg 尺寸体系与状态矩阵（hover / pressed / disabled / focus）。
 - **13 个响应式布局预设**：API 驱动的工厂函数（`create_card_grid(items=...)` 等），基于断点的响应式重排，空数据自动显示优雅占位。
 - **52 个动画预设**：28 个属性动画（快照覆盖层方案，规避 Qt6 + QSS + 高 DPI 下 QGraphicsEffect 失效问题）+ 24 个 QTimer 自绘动画组件。
-- **原生图表引擎**：ECharts 风格图表，不依赖 WebView / JavaScript；`set_option` 数据驱动，**21 种系列**（直角坐标 / 层级占比 / 关系流向 / 极坐标 / 日历 / 地图 / 平行坐标）、9 种组件（标题 / 图例 / tooltip / markPoint / markLine / markArea / graphic / map / toolbox），主题感知实时换肤。默认由 QPainter 生成完整快照，可选直接 Canvas 原生绘制仍在验收中。
-- **RHI 与大规模数据**：Chart 与 Blueprint 默认由 `QQuickView + Scene Graph + RHI` 承载，Qt 自动选择 Direct3D 11 / Metal / Vulkan 等平台 API，不强制 OpenGL；公共 QWidget API 与视觉设计保持不变。可选 `canvas` 后端使用局部 `QCanvasPainterWidget + QRhi` 直接绘制，不经过 QQuickWindow；其功能与视觉近似回归已通过，但真实 4K 性能门槛尚未通过，不能作为默认后端。运行时按「绘图区像素宽」自动降采样并保留逐像素列极值，紧凑存储与零拷贝摄入避免深拷贝大数组。`gpuDirect` 仅保留 option 兼容，不再创建 VBO / GLSL 管线；详见验收记录。
+- **原生图表引擎**：ECharts 风格图表，不依赖 WebView / JavaScript；`set_option` 数据驱动，**21 种系列**（直角坐标 / 层级占比 / 关系流向 / 极坐标 / 日历 / 地图 / 平行坐标）、9 种组件（标题 / 图例 / tooltip / markPoint / markLine / markArea / graphic / map / toolbox），主题感知实时换肤。真实窗口默认由直接 Canvas 视口绘制，offscreen 或能力不足时使用软件或完整 RHI 回退。
+- **RHI 与大规模数据**：Chart 与 Blueprint 真实窗口默认使用 `QCanvasPainterWidget + QRhi`，由 Qt 自动选择 Direct3D 11 / Metal / Vulkan 等平台 API，不强制 OpenGL；显式 `rhi` 后端或 Canvas 能力不足时使用 `QQuickView + Scene Graph` 完整快照回退。运行时按「绘图区像素宽」自动降采样并保留逐像素列极值，紧凑存储与零拷贝摄入避免深拷贝大数组。真实 4K 性能门槛尚未通过，`gpuDirect` 仅保留 option 兼容，不再创建 VBO / GLSL 管线；详见验收记录。
 - **实时数据接入**：`chart.stream()` 提供无锁环形缓冲（单写单读）+ 帧合并（不丢点）+ 定时入图；生产者在任意线程写入、界面按刷新节奏取数，滚动窗口写满丢最旧。
 - **蓝图节点图**：类 UE5 Blueprint / ComfyUI 的节点图编辑器，支持右键建节点、引脚拖线、类型校验、序列化与执行状态模拟。
 - **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器。
@@ -86,7 +86,7 @@ win.show()
 sys.exit(app.exec())
 ```
 
-切换暗色主题（无需重启，全部组件实时换肤；**暗色主题为实验性功能**）：
+切换暗色主题（无需重启，全部组件实时换肤）：
 
 ```python
 tm = ThemeManager.instance()
@@ -99,7 +99,7 @@ tm.set_mode("dark")   # 或 tm.toggle() 亮暗互切
 python main.py
 ```
 
-左侧导航含：设计令牌 / 布局预设（13）/ 组件·输入 / 组件·展示 / 组件·反馈 / 动画·属性（28）/ 动画·自绘（24）/ 基础控件 / 图表（21 系列 + 巨量数据与实时滚动流演示）/ 蓝图（节点图）/ 代码编辑器（编辑器 + Diff），共 11 大类 80 页。顶栏可随时切换亮 / 暗主题（实验性）；每个演示页顶部有「用法」代码标签，看 Demo 即可学会对应 API 的调用方式。
+左侧导航含：设计令牌 / 布局预设（13）/ 组件·输入 / 组件·展示 / 组件·反馈 / 动画·属性（28）/ 动画·自绘（24）/ 基础控件 / 图表（21 系列 + 巨量数据与实时滚动流演示）/ 蓝图（节点图）/ 代码编辑器（编辑器 + Diff），共 11 大类 80 页。顶栏可随时切换亮 / 暗主题；每个演示页顶部有「用法」代码标签，看 Demo 即可学会对应 API 的调用方式。
 
 **图表页的巨量数据演示**：`1,500,000` 点起（可拉到 500 万）实时重建，读数给出实际渲染点数、QPainter 参考绘制耗时与实际 RHI 后端；`benchmark()` 的 `gpu_ms` 保留兼容字段，但当前没有独立 GPU 顶点绘制计时可填。「实时滚动流」开关模拟约 1000 点/秒的传感器。单帧绘制耗时与 `frameSwapped` 都只能反映各自阶段，不能互相替代；最终性能以真实窗口验收为准。
 
@@ -117,11 +117,11 @@ python main.py
 │   ├── anim/                    # 28 属性动画 + 24 自绘动画
 │   ├── charts/                  # 原生图表引擎（ECharts 风格）
 │   │   ├── core.py              #   ChartWidget（set_option / update_option）+ 分层渲染缓存
-│   │   ├── viewport.py          #   默认 RHI 与离屏软件视口
-│   │   ├── rhi_viewport.py      #   默认 QQuickView 容器、输入与生命周期
-│   │   ├── canvas_item_viewport.py # 可选 QCanvasPainterWidget 直接 RHI 视口
+│   │   ├── viewport.py          #   默认 Canvas、显式 RHI、离屏软件与初始化回退
+│   │   ├── rhi_viewport.py      #   显式 QQuickView 快照容器、输入与生命周期
+│   │   ├── canvas_item_viewport.py # 默认 QCanvasPainterWidget 直接 RHI 视口
 │   │   ├── canvas_*.py          #   各系列的原生 Canvas 绘制命令
-│   │   ├── scene_snapshot.py    #   默认后端的 GUI 线程完整最终帧快照
+│   │   ├── scene_snapshot.py    #   显式 RHI 回退的 GUI 线程完整最终帧快照
 │   │   ├── data.py              #   紧凑存储与零拷贝摄入（大规模数据管线）
 │   │   ├── sampling.py          #   运行时降采样与「逐像素列极值一致」保真承诺
 │   │   ├── stream.py            #   实时接入：RingBuffer / FrameCoalescer / StreamSession
@@ -158,6 +158,12 @@ python tests\test_core.py
 ```
 
 测试为独立可执行脚本（无 pytest 依赖），退出码 0 即通过。真实性能脚本位于 `tests/perf/`，用法见 `docs/USAGE.md` 与 `docs/superpowers/plans/`；离屏结果不能替代真实窗口验收。
+
+## 许可证
+
+InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-only`）发布。完整许可证全文见根目录 [LICENSE](LICENSE)。
+
+本许可证允许商业使用与收费分发；分发本项目或包含本项目的相关组合作品时，必须遵守 GPLv3 的对应源码、许可声明和下游授权义务。第三方组件仍分别遵循其原始许可证，详见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 ## 致谢与第三方
 
