@@ -45,7 +45,7 @@ from .icons import (
     ICONOIR_SOURCE,
     ICONOIR_VERSION,
 )
-from .data import DataColumn, DataModel
+from .data import DataColumn, DataFilterProxyModel, DataModel
 from .desktop import PanelPlacement, WorkspaceLayout
 
 __version__ = "alpha-v1.0.4"
@@ -85,6 +85,7 @@ __all__ = [
     # data model
     "DataColumn",
     "DataModel",
+    "DataFilterProxyModel",
     # desktop layout
     "PanelPlacement",
     "WorkspaceLayout",
