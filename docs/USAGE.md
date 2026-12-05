@@ -485,6 +485,18 @@ model.append_rows([{"name": "王芳", "score": 92}])
 model.set_rows([])                    # 空数据由上层视图决定占位呈现
 ```
 
+需要过滤时可以组合 Qt Proxy Model，过滤器只匹配模型的显示文本。
+
+```python
+from InstructionX_UIKit import DataFilterProxyModel
+
+proxy = DataFilterProxyModel()
+proxy.setSourceModel(model)
+proxy.set_filter_columns([0])         # 只搜索姓名列
+proxy.set_filter_text("张")
+grid.set_model(proxy)
+```
+
 **DataGrid**（`data_grid.py`）—— 基于 Qt Model/View 的高密度数据表格。它只
 负责视图、行高和空态，不复制数据，也不为单元格创建独立 QWidget。
 
