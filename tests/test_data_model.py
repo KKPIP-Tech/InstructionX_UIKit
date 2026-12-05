@@ -72,6 +72,25 @@ def main() -> int:
         model.append_rows([])
         assert model.rowCount() == 0
 
+    def sorting() -> None:
+        model = DataModel(
+            ["name", "score"],
+            [
+                {"name": "b", "score": 2},
+                {"name": "a", "score": 10},
+                {"name": "c"},
+                {"name": "A", "score": 1},
+            ],
+        )
+        model.sort(1, Qt.AscendingOrder)
+        assert [model.value(i, "score") for i in range(model.rowCount())] == [
+            1, 2, 10, None
+        ]
+        model.sort(0, Qt.DescendingOrder)
+        assert [model.value(i, "name") for i in range(model.rowCount())] == [
+            "c", "b", "A", "a"
+        ]
+
     def invalid_schema() -> None:
         for columns in (["name", "name"], [""]):
             try:
@@ -88,6 +107,7 @@ def main() -> int:
     check("列定义、表头与显示数据", model_basics)
     check("可编辑列与 dataChanged", editing_and_signals)
     check("行追加、重置与空单元格", row_lifecycle)
+    check("数值、文本和空值排序", sorting)
     check("非法列定义与数据行", invalid_schema)
     return 1 if _FAILURES else 0
 

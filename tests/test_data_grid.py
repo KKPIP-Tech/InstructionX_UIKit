@@ -46,6 +46,8 @@ def main() -> int:
         assert grid.row_height() == 28
         grid.set_compact(True)
         assert grid.row_height() == 22
+        grid.set_sorting_enabled(True)
+        assert grid.isSortingEnabled()
         grid.set_empty_text("没有匹配记录")
         assert grid.empty_text() == "没有匹配记录"
         grid.close()
