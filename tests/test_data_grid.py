@@ -73,8 +73,31 @@ def main() -> int:
         assert grid._empty_label.isVisible()
         grid.close()
 
+    def column_state_round_trip() -> None:
+        grid = DataGrid(model=DataModel(["a", "b", "c"], [["1", "2", "3"]]))
+        grid.resize(500, 200)
+        grid.show()
+        app.processEvents()
+        header = grid.horizontalHeader()
+        header.resizeSection(0, 140)
+        header.setSectionHidden(1, True)
+        header.moveSection(0, 2)
+        saved = grid.column_state()
+        assert len(saved) == 3
+        assert any(item["hidden"] for item in saved)
+        header.moveSection(header.visualIndex(2), 0)
+        header.setSectionHidden(1, False)
+        assert grid.restore_column_state(saved) == ()
+        assert grid.column_state() == saved
+        diagnostics = grid.restore_column_state(
+            [{"logical": 99, "visual": 0, "width": 10}]
+        )
+        assert diagnostics
+        grid.close()
+
     check("视图配置、行高和空态文案", view_configuration)
     check("模型替换与旧模型监听清理", empty_state_tracks_model)
+    check("列顺序、宽度和显隐状态", column_state_round_trip)
     return 1 if _FAILURES else 0
 
 
