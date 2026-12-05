@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -69,6 +71,7 @@ class DataGrid(QTableView):
 
         horizontal = self.horizontalHeader()
         horizontal.setHighlightSections(False)
+        horizontal.setSectionsMovable(True)
         horizontal.setStretchLastSection(True)
         horizontal.setSectionResizeMode(QHeaderView.Interactive)
 
@@ -110,6 +113,66 @@ class DataGrid(QTableView):
     def set_sorting_enabled(self, enabled: bool) -> None:
         """启用或关闭表头排序，具体排序由模型的 ``sort`` 实现决定。"""
         self.setSortingEnabled(bool(enabled))
+
+    def column_state(self) -> list[dict[str, int | bool]]:
+        """返回列顺序、宽度和显隐状态的 JSON 友好快照。"""
+        header = self.horizontalHeader()
+        state = []
+        for visual in range(header.count()):
+            logical = header.logicalIndex(visual)
+            if logical < 0:
+                continue
+            state.append(
+                {
+                    "logical": logical,
+                    "visual": visual,
+                    "width": header.sectionSize(logical),
+                    "hidden": header.isSectionHidden(logical),
+                }
+            )
+        return state
+
+    def restore_column_state(
+        self,
+        state: Sequence[Mapping[str, object]],
+    ) -> tuple[str, ...]:
+        """恢复列状态并返回无法应用的条目诊断。"""
+        if isinstance(state, (str, bytes, bytearray)) or not isinstance(state, Sequence):
+            return ("列状态必须是数组",)
+
+        header = self.horizontalHeader()
+        count = header.count()
+        entries = []
+        diagnostics = []
+        seen = set()
+        for position, raw in enumerate(state):
+            if not isinstance(raw, Mapping):
+                diagnostics.append(f"列状态 {position} 不是对象")
+                continue
+            try:
+                logical = int(raw["logical"])
+                visual = int(raw["visual"])
+                width = max(1, int(raw["width"]))
+            except (KeyError, TypeError, ValueError):
+                diagnostics.append(f"列状态 {position} 缺少有效索引或宽度")
+                continue
+            if logical < 0 or logical >= count or visual < 0 or visual >= count:
+                diagnostics.append(f"列状态 {position} 超出当前列范围")
+                continue
+            if logical in seen:
+                diagnostics.append(f"列状态 {position} 重复列索引")
+                continue
+            seen.add(logical)
+            entries.append((visual, logical, width, bool(raw.get("hidden", False))))
+
+        for target, (_, logical, _, _) in enumerate(sorted(entries)):
+            current = header.visualIndex(logical)
+            if current >= 0 and current != target:
+                header.moveSection(current, target)
+        for _, logical, width, hidden in entries:
+            header.resizeSection(logical, width)
+            header.setSectionHidden(logical, hidden)
+        return tuple(diagnostics)
 
     def _disconnect_model_signals(self) -> None:
         for signal in self._model_signals:
