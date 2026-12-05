@@ -469,6 +469,22 @@ tb.set_empty_text("暂无数据")
 tb.cellClicked.connect(lambda r, c: print(r, c))
 ```
 
+**DataModel**（`InstructionX_UIKit.data`）—— 面向 DataGrid、TreeTable 和
+PropertyGrid 的通用 Qt Model/View 数据适配层。模型只保存调用方传入的列定义
+与行快照，不生成演示数据或处理业务流程。
+
+```python
+from InstructionX_UIKit import DataColumn, DataModel
+
+model = DataModel(
+    [DataColumn("name", "姓名"), DataColumn("score", "分数", editable=True)],
+    [{"name": "张三", "score": 90}, {"name": "李四", "score": 86}],
+)
+view.setModel(model)                  # view 可以是任意 QTableView 子类
+model.append_rows([{"name": "王芳", "score": 92}])
+model.set_rows([])                    # 空数据由上层视图决定占位呈现
+```
+
 **Tree**（`tree.py`）—— 树：缩进线、复选。
 
 ```python
