@@ -899,6 +899,26 @@ conv.messageEdited.connect(lambda i, t: print("编辑为:", t))
 conv.messageDeleted.connect(lambda i: print("删除了第", i, "条（索引已前移）"))
 ```
 
+### 5.1 WorkspaceLayout 布局模型
+
+`WorkspaceLayout` 独立于 QWidget 树保存面板位置、Tab 分组、可见性、浮动窗口
+几何、拆分树和活动面板。它只保存调用方提供的面板 ID 与透明状态引用，
+DockManager 再负责把模型映射为具体窗口。
+
+```python
+from InstructionX_UIKit import PanelPlacement, WorkspaceLayout
+
+layout = WorkspaceLayout("main")
+layout.add_panel(PanelPlacement("explorer", panel_type="sidebar", area="left"))
+layout.add_panel(PanelPlacement("output", area="bottom", tab_group="lower"))
+layout.set_active_panel("explorer")
+snapshot = layout.to_dict()           # 可交给宿主保存为 JSON
+restored = WorkspaceLayout.from_dict(snapshot)
+```
+
+恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
+避免用错误 Schema 覆盖工作区。
+
 ## 6. 动画用法
 
 ### 6.1 属性类动画（`InstructionX_UIKit/anim/property.py`，28 个预设）

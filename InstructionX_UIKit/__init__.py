@@ -46,6 +46,7 @@ from .icons import (
     ICONOIR_VERSION,
 )
 from .data import DataColumn, DataModel
+from .desktop import PanelPlacement, WorkspaceLayout
 
 __version__ = "alpha-v1.0.4"
 
@@ -84,4 +85,7 @@ __all__ = [
     # data model
     "DataColumn",
     "DataModel",
+    # desktop layout
+    "PanelPlacement",
+    "WorkspaceLayout",
 ]
