@@ -107,6 +107,10 @@ class DataGrid(QTableView):
         """使用 snake_case 别名设置模型。"""
         self.setModel(model)
 
+    def set_sorting_enabled(self, enabled: bool) -> None:
+        """启用或关闭表头排序，具体排序由模型的 ``sort`` 实现决定。"""
+        self.setSortingEnabled(bool(enabled))
+
     def _disconnect_model_signals(self) -> None:
         for signal in self._model_signals:
             try:
