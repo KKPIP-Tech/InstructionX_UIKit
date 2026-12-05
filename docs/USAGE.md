@@ -506,6 +506,8 @@ from InstructionX_UIKit.components.data_grid import DataGrid
 grid = DataGrid(model=model, empty_text="暂无记录")
 grid.set_compact(True)                 # 22px 行高
 grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
+saved_columns = grid.column_state()    # 宿主可自行保存为 JSON
+grid.restore_column_state(saved_columns)
 grid.show()
 ```
 
