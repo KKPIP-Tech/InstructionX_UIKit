@@ -187,6 +187,34 @@ class DataModel(QAbstractTableModel):
         self.dataChanged.emit(index, index, [Qt.DisplayRole, Qt.EditRole])
         return True
 
+    def sort(self, column: int, order=Qt.AscendingOrder) -> None:
+        """按列排序，空值稳定地排在非空值之后。"""
+        column = int(column)
+        if column < 0 or column >= len(self._columns):
+            return
+
+        indexed = list(enumerate(self._rows))
+        populated = [
+            item for item in indexed if self.value(item[0], column) is not None
+        ]
+        empty = [
+            item for item in indexed if self.value(item[0], column) is None
+        ]
+        descending = order == Qt.DescendingOrder
+        populated.sort(
+            key=lambda item: self._sort_key(self.value(item[0], column)),
+            reverse=descending,
+        )
+        self.layoutAboutToBeChanged.emit()
+        self._rows = [row for _, row in populated + empty]
+        self.layoutChanged.emit()
+
+    @staticmethod
+    def _sort_key(value: Any) -> tuple[int, float | str]:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return 0, float(value)
+        return 1, str(value).casefold()
+
     def flags(self, index: QModelIndex):
         if not index.isValid():
             return Qt.NoItemFlags

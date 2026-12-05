@@ -493,6 +493,7 @@ from InstructionX_UIKit.components.data_grid import DataGrid
 
 grid = DataGrid(model=model, empty_text="暂无记录")
 grid.set_compact(True)                 # 22px 行高
+grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
 grid.show()
 ```
 
