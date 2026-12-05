@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、全部 59 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
+> 本文档覆盖安装、快速开始、主题系统、全部 60 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -483,6 +483,17 @@ model = DataModel(
 view.setModel(model)                  # view 可以是任意 QTableView 子类
 model.append_rows([{"name": "王芳", "score": 92}])
 model.set_rows([])                    # 空数据由上层视图决定占位呈现
+```
+
+**DataGrid**（`data_grid.py`）—— 基于 Qt Model/View 的高密度数据表格。它只
+负责视图、行高和空态，不复制数据，也不为单元格创建独立 QWidget。
+
+```python
+from InstructionX_UIKit.components.data_grid import DataGrid
+
+grid = DataGrid(model=model, empty_text="暂无记录")
+grid.set_compact(True)                 # 22px 行高
+grid.show()
 ```
 
 **Tree**（`tree.py`）—— 树：缩进线、复选。
