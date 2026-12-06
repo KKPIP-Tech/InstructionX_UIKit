@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、全部 61 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
+> 本文档覆盖安装、快速开始、主题系统、全部 63 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -509,6 +509,19 @@ grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
 saved_columns = grid.column_state()    # 宿主可自行保存为 JSON
 grid.restore_column_state(saved_columns)
 grid.show()
+```
+
+**FilterPanel**（`filter_panel.py`）—— 数据视图过滤条。它可以绑定
+`DataFilterProxyModel`，由调用方决定过滤列和模型数据，也可以作为独立文本输入
+使用。
+
+```python
+from InstructionX_UIKit.components.filter_panel import FilterPanel
+
+filters = FilterPanel(proxy, placeholder="搜索名称")
+filters.set_filter_columns([0])
+filters.filter_changed.connect(print)
+filters.clear_filter()
 ```
 
 **PropertyGrid**（`property_grid.py`）—— 面向属性编辑的两列表格。属性条目、
