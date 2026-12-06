@@ -51,6 +51,9 @@ class DataGrid(QTableView):
         self._row_height = max(16, int(row_height))
         self._empty_text = str(empty_text)
         self._model_signals = []
+        self._frozen_columns: tuple[int, ...] = ()
+        self._frozen_hidden_state: dict[int, bool] = {}
+        self._updating_frozen_geometry = False
 
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -83,6 +86,26 @@ class DataGrid(QTableView):
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
 
+        self._frozen_view = QTableView(self.viewport())
+        self._frozen_view.setFocusPolicy(Qt.NoFocus)
+        self._frozen_view.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self._frozen_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self._frozen_view.setShowGrid(False)
+        self._frozen_view.setWordWrap(False)
+        self._frozen_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._frozen_view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._frozen_view.horizontalHeader().setVisible(False)
+        self._frozen_view.verticalHeader().setVisible(False)
+        self._frozen_view.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self._frozen_view.verticalHeader().setDefaultSectionSize(self._row_height)
+        self._frozen_view.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self._frozen_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self._frozen_view.hide()
+        self.verticalScrollBar().valueChanged.connect(
+            self._frozen_view.verticalScrollBar().setValue
+        )
+        self.horizontalHeader().sectionResized.connect(self._update_frozen_geometry)
+
         if model is not None:
             self.setModel(model)
         else:
@@ -92,7 +115,12 @@ class DataGrid(QTableView):
     def setModel(self, model: QAbstractItemModel | None) -> None:  # noqa: N802
         """设置模型并绑定行数变化监听。"""
         self._disconnect_model_signals()
+        if model is not None and not isinstance(model, QAbstractItemModel):
+            raise TypeError("DataGrid model 必须是 QAbstractItemModel")
         super().setModel(model)
+        self._frozen_view.setModel(model)
+        if model is not None and self.selectionModel() is not None:
+            self._frozen_view.setSelectionModel(self.selectionModel())
         if model is not None:
             for signal in (
                 model.rowsInserted,
@@ -104,6 +132,7 @@ class DataGrid(QTableView):
             ):
                 signal.connect(self._on_model_changed)
                 self._model_signals.append(signal)
+        self._apply_frozen_columns()
         self._update_empty_overlay()
 
     def set_model(self, model: QAbstractItemModel | None) -> None:
@@ -113,6 +142,38 @@ class DataGrid(QTableView):
     def set_sorting_enabled(self, enabled: bool) -> None:
         """启用或关闭表头排序，具体排序由模型的 ``sort`` 实现决定。"""
         self.setSortingEnabled(bool(enabled))
+
+    def set_frozen_columns(self, columns: Sequence[int] | None) -> tuple[str, ...]:
+        """设置固定在左侧的列并返回无法应用的条目诊断。"""
+        if columns is None:
+            normalized_values = ()
+        elif isinstance(columns, (str, bytes, bytearray)):
+            return ("固定列必须是数组",)
+        else:
+            normalized_values = tuple(columns)
+
+        model = self.model()
+        count = model.columnCount(QModelIndex()) if model is not None else 0
+        normalized = []
+        diagnostics = []
+        for position, raw in enumerate(normalized_values):
+            try:
+                logical = int(raw)
+            except (TypeError, ValueError):
+                diagnostics.append(f"固定列 {position} 不是有效索引")
+                continue
+            if logical < 0 or logical >= count:
+                diagnostics.append(f"固定列 {position} 超出当前列范围")
+                continue
+            if logical not in normalized:
+                normalized.append(logical)
+        self._frozen_columns = tuple(normalized)
+        self._apply_frozen_columns()
+        return tuple(diagnostics)
+
+    def frozen_columns(self) -> tuple[int, ...]:
+        """返回当前固定列的逻辑索引。"""
+        return self._frozen_columns
 
     def column_state(self) -> list[dict[str, int | bool]]:
         """返回列顺序、宽度和显隐状态的 JSON 友好快照。"""
@@ -172,6 +233,7 @@ class DataGrid(QTableView):
         for _, logical, width, hidden in entries:
             header.resizeSection(logical, width)
             header.setSectionHidden(logical, hidden)
+        self._apply_frozen_columns()
         return tuple(diagnostics)
 
     def _disconnect_model_signals(self) -> None:
@@ -183,7 +245,55 @@ class DataGrid(QTableView):
         self._model_signals.clear()
 
     def _on_model_changed(self, *_args) -> None:
+        self._apply_frozen_columns()
         self._update_empty_overlay()
+
+    def _apply_frozen_columns(self) -> None:
+        """同步固定列副本、主视口边距和列显隐。"""
+        header = self.horizontalHeader()
+        model = self.model()
+        count = model.columnCount(QModelIndex()) if model is not None else 0
+        current = tuple(column for column in self._frozen_columns if column < count)
+        self._frozen_columns = current
+
+        for column, hidden in tuple(self._frozen_hidden_state.items()):
+            if column < header.count() and column not in current:
+                header.setSectionHidden(column, hidden)
+                self._frozen_hidden_state.pop(column, None)
+
+        for column in current:
+            if column not in self._frozen_hidden_state:
+                self._frozen_hidden_state[column] = header.isSectionHidden(column)
+            header.setSectionHidden(column, True)
+
+        if model is None or not current:
+            self.setViewportMargins(0, 0, 0, 0)
+            self._frozen_view.hide()
+            return
+
+        for column in range(count):
+            self._frozen_view.setColumnHidden(column, column not in current)
+        for column in current:
+            self._frozen_view.setColumnWidth(column, header.sectionSize(column))
+        self._frozen_view.show()
+        self._update_frozen_geometry()
+
+    def _update_frozen_geometry(self, *_args) -> None:
+        if (
+            self._updating_frozen_geometry
+            or not self._frozen_columns
+            or self.model() is None
+        ):
+            return
+        self._updating_frozen_geometry = True
+        header = self.horizontalHeader()
+        width = sum(header.sectionSize(column) for column in self._frozen_columns)
+        self.setViewportMargins(width, 0, 0, 0)
+        self._frozen_view.setGeometry(0, 0, width, self.viewport().height())
+        for column in self._frozen_columns:
+            self._frozen_view.setColumnWidth(column, header.sectionSize(column))
+        self._frozen_view.raise_()
+        self._updating_frozen_geometry = False
 
     # ------------------------------------------------------------------ 空态
     def set_empty_text(self, text: str) -> None:
@@ -220,6 +330,7 @@ class DataGrid(QTableView):
         """设置统一数据行高，最小值为 16px。"""
         self._row_height = max(16, int(height))
         self.verticalHeader().setDefaultSectionSize(self._row_height)
+        self._frozen_view.verticalHeader().setDefaultSectionSize(self._row_height)
         self.viewport().update()
 
     def row_height(self) -> int:
@@ -234,8 +345,10 @@ class DataGrid(QTableView):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._update_frozen_geometry()
         self._update_empty_overlay()
 
     def closeEvent(self, event) -> None:
         self._disconnect_model_signals()
+        self._frozen_view.deleteLater()
         super().closeEvent(event)
