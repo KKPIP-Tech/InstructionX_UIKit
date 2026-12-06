@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""DockManager 注册、owner 清理和布局恢复测试。"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QWidget
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from InstructionX_UIKit import DockManager, DockPanelSpec, PanelPlacement, WorkspaceLayout
+
+
+_FAILURES: list[str] = []
+
+
+def check(name: str, callback) -> None:
+    try:
+        callback()
+    except Exception as exc:
+        _FAILURES.append(name)
+        print(f"[失败] {name}: {exc}")
+    else:
+        print(f"[通过] {name}")
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication([])
+
+    def registration_and_cleanup() -> None:
+        window = QMainWindow()
+        window.resize(800, 600)
+        window.show()
+        manager = DockManager(window, "main")
+        manager.add_panel(
+            DockPanelSpec("explorer", "资源管理器", owner="workspace", area="left"),
+            QLabel("资源"),
+        )
+        manager.add_panel(
+            DockPanelSpec("output", "输出", owner="workspace", area="bottom"),
+            QLabel("输出"),
+        )
+        app.processEvents()
+        assert manager.panel_ids == ("explorer", "output")
+        assert manager.owner_panel_ids("workspace") == ("explorer", "output")
+        assert manager.set_panel_visible("output", False)
+        assert not manager.panel("output").isVisible()
+        assert not manager.set_panel_visible("missing", True)
+        assert manager.clear_owner("workspace") == ("explorer", "output")
+        assert manager.clear_owner("workspace") == ()
+        window.close()
+
+    def layout_round_trip_and_missing_panel() -> None:
+        window = QMainWindow()
+        window.show()
+        manager = DockManager(window)
+        manager.add_panel(
+            DockPanelSpec("one", "一", area="left"), QLabel("一")
+        )
+        manager.add_panel(
+            DockPanelSpec("two", "二", area="right"), QLabel("二")
+        )
+        app.processEvents()
+        snapshot = manager.save_layout()
+        assert snapshot.panel_ids == ("one", "two")
+        assert manager.restore_layout(snapshot) == ()
+        manager.remove_panel("two")
+        diagnostics = manager.restore_layout(snapshot)
+        assert diagnostics == ("面板不存在: two",)
+        window.close()
+
+    def invalid_inputs() -> None:
+        try:
+            DockPanelSpec("", "标题")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("空面板 ID 未被拒绝")
+        try:
+            DockPanelSpec("panel", "标题", area="center")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("不支持的 Dock 区域未被拒绝")
+        try:
+            DockManager(QWidget())
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("非 QMainWindow host 未被拒绝")
+        layout = WorkspaceLayout()
+        layout.add_panel(PanelPlacement("center", area="center"))
+        window = QMainWindow()
+        manager = DockManager(window)
+        manager.add_panel(DockPanelSpec("center", "中心"), QLabel("中心"))
+        assert manager.restore_layout(layout) == ("Dock 不支持布局区域: center/center",)
+        window.close()
+
+    check("面板注册、可见性和 owner 清理", registration_and_cleanup)
+    check("布局快照恢复与缺失面板诊断", layout_round_trip_and_missing_panel)
+    check("非法 host、规格和布局区域", invalid_inputs)
+    return 1 if _FAILURES else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
