@@ -528,6 +528,18 @@ properties.property_changed.connect(
 properties.set_value("enabled", False)
 ```
 
+**TreeTable**（`tree_table.py`）—— 基于调用方层级模型的多列表格。组件提供
+统一行高、列交互、排序开关和空态，不复制节点或处理业务树结构。
+
+```python
+from InstructionX_UIKit.components.tree_table import TreeTable
+
+tree_table = TreeTable(model=hierarchical_model)
+tree_table.set_compact(True)
+tree_table.set_sorting_enabled(True)
+tree_table.set_root_decoration_visible(True)
+```
+
 **Tree**（`tree.py`）—— 树：缩进线、复选。
 
 ```python
