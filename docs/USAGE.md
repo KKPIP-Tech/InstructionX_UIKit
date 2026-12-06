@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、全部 60 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
+> 本文档覆盖安装、快速开始、主题系统、全部 61 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -509,6 +509,23 @@ grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
 saved_columns = grid.column_state()    # 宿主可自行保存为 JSON
 grid.restore_column_state(saved_columns)
 grid.show()
+```
+
+**PropertyGrid**（`property_grid.py`）—— 面向属性编辑的两列表格。属性条目、
+标签、分组和值均由调用方提供，组件只处理展示、类型保持的编辑和变更信号。
+
+```python
+from InstructionX_UIKit.components.property_grid import PropertyEntry, PropertyGrid
+
+properties = PropertyGrid([
+    PropertyEntry("name", "名称", "文档", group="基本"),
+    PropertyEntry("enabled", "启用", True),
+    PropertyEntry("version", "版本", "1.0", editable=False),
+])
+properties.property_changed.connect(
+    lambda property_id, value: print(property_id, value)
+)
+properties.set_value("enabled", False)
 ```
 
 **Tree**（`tree.py`）—— 树：缩进线、复选。
