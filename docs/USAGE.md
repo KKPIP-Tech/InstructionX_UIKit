@@ -931,6 +931,22 @@ snapshot = layout.to_dict()           # 可交给宿主保存为 JSON
 restored = WorkspaceLayout.from_dict(snapshot)
 ```
 
+使用 `DockManager` 时，宿主窗口和面板 QWidget 仍由调用方创建。
+
+```python
+from PySide6.QtWidgets import QLabel, QMainWindow
+from InstructionX_UIKit import DockManager, DockPanelSpec
+
+window = QMainWindow()
+docks = DockManager(window, "main")
+docks.add_panel(
+    DockPanelSpec("explorer", "资源管理器", owner="workspace", area="left"),
+    QLabel("由调用方提供的面板内容"),
+)
+layout = docks.save_layout()
+diagnostics = docks.restore_layout(layout)
+```
+
 恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
 避免用错误 Schema 覆盖工作区。
 

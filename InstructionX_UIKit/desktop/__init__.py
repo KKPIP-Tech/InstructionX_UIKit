@@ -2,5 +2,6 @@
 """UIKit 桌面工作区的无 QWidget 布局模型。"""
 
 from .layout import PanelPlacement, WorkspaceLayout
+from .dock import DockManager, DockPanelSpec
 
-__all__ = ["PanelPlacement", "WorkspaceLayout"]
+__all__ = ["PanelPlacement", "WorkspaceLayout", "DockPanelSpec", "DockManager"]
