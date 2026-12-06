@@ -53,6 +53,7 @@ class DataGrid(QTableView):
         self._model_signals = []
         self._frozen_columns: tuple[int, ...] = ()
         self._frozen_hidden_state: dict[int, bool] = {}
+        self._frozen_widths: dict[int, int] = {}
         self._updating_frozen_geometry = False
 
         self.setAlternatingRowColors(True)
@@ -167,6 +168,13 @@ class DataGrid(QTableView):
                 continue
             if logical not in normalized:
                 normalized.append(logical)
+        if normalized:
+            prefix_length = 0
+            while prefix_length in normalized:
+                prefix_length += 1
+            if tuple(normalized) != tuple(range(prefix_length)):
+                diagnostics.append("固定列必须从第 0 列连续指定")
+                normalized = normalized[:prefix_length]
         self._frozen_columns = tuple(normalized)
         self._apply_frozen_columns()
         return tuple(diagnostics)
@@ -260,10 +268,13 @@ class DataGrid(QTableView):
             if column < header.count() and column not in current:
                 header.setSectionHidden(column, hidden)
                 self._frozen_hidden_state.pop(column, None)
+                self._frozen_widths.pop(column, None)
 
         for column in current:
             if column not in self._frozen_hidden_state:
                 self._frozen_hidden_state[column] = header.isSectionHidden(column)
+            if column not in self._frozen_widths:
+                self._frozen_widths[column] = max(1, header.sectionSize(column))
             header.setSectionHidden(column, True)
 
         if model is None or not current:
@@ -274,7 +285,7 @@ class DataGrid(QTableView):
         for column in range(count):
             self._frozen_view.setColumnHidden(column, column not in current)
         for column in current:
-            self._frozen_view.setColumnWidth(column, header.sectionSize(column))
+            self._frozen_view.setColumnWidth(column, self._frozen_widths[column])
         self._frozen_view.show()
         self._update_frozen_geometry()
 
@@ -286,12 +297,14 @@ class DataGrid(QTableView):
         ):
             return
         self._updating_frozen_geometry = True
-        header = self.horizontalHeader()
-        width = sum(header.sectionSize(column) for column in self._frozen_columns)
+        width = sum(
+            self._frozen_widths.get(column, 1)
+            for column in self._frozen_columns
+        )
         self.setViewportMargins(width, 0, 0, 0)
         self._frozen_view.setGeometry(0, 0, width, self.viewport().height())
         for column in self._frozen_columns:
-            self._frozen_view.setColumnWidth(column, header.sectionSize(column))
+            self._frozen_view.setColumnWidth(column, self._frozen_widths.get(column, 1))
         self._frozen_view.raise_()
         self._updating_frozen_geometry = False
 
