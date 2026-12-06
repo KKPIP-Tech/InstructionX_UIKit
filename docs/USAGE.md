@@ -986,6 +986,20 @@ snapshot = layout.to_dict()           # 可交给宿主保存为 JSON
 restored = WorkspaceLayout.from_dict(snapshot)
 ```
 
+`LayoutPersistence` 负责把布局快照原子写入 JSON 文件，并在文件缺失或损坏时
+返回诊断。文件内容只包含工作区布局模型。
+
+```python
+from InstructionX_UIKit import LayoutPersistence
+
+LayoutPersistence.save("settings/workspace.json", layout)
+restored, diagnostics = LayoutPersistence.load(
+    "settings/workspace.json", workspace_id="main"
+)
+if restored is not None:
+    docks.restore_layout(restored)
+```
+
 使用 `DockManager` 时，宿主窗口和面板 QWidget 仍由调用方创建。
 
 ```python
