@@ -151,7 +151,10 @@ class DataGrid(QTableView):
         elif isinstance(columns, (str, bytes, bytearray)):
             return ("固定列必须是数组",)
         else:
-            normalized_values = tuple(columns)
+            try:
+                normalized_values = tuple(columns)
+            except TypeError:
+                return ("固定列必须是数组",)
 
         model = self.model()
         count = model.columnCount(QModelIndex()) if model is not None else 0
