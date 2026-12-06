@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""TabWorkspace 稳定 ID、顺序和关闭请求测试。"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QLabel
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from InstructionX_UIKit import TabWorkspace
+
+
+_FAILURES: list[str] = []
+
+
+def check(name: str, callback) -> None:
+    try:
+        callback()
+    except Exception as exc:
+        _FAILURES.append(name)
+        print(f"[失败] {name}: {exc}")
+    else:
+        print(f"[通过] {name}")
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication([])
+
+    def stable_ids_and_order() -> None:
+        workspace = TabWorkspace()
+        first = QLabel("一")
+        second = QLabel("二")
+        workspace.add_tab("first", first, "第一项")
+        workspace.add_tab("second", second, "第二项", closable=False)
+        assert workspace.tab_ids == ("first", "second")
+        assert workspace.set_current_tab("second")
+        assert workspace.current_tab_id == "second"
+        workspace.tabBar().moveTab(1, 0)
+        assert workspace.tab_ids == ("second", "first")
+        assert workspace.set_tab_title("first", "更新")
+        assert workspace.tabText(workspace.index_of("first")) == "更新"
+        removed = workspace.remove_tab("first")
+        assert removed is first
+        assert first.parent() is None
+        assert workspace.tab_ids == ("second",)
+        workspace.remove_tab("second")
+
+    def close_request() -> None:
+        workspace = TabWorkspace()
+        workspace.add_tab("closable", QLabel("可关"), "可关")
+        workspace.add_tab("fixed", QLabel("固定"), "固定", closable=False)
+        requests = []
+        workspace.tab_close_requested.connect(requests.append)
+        workspace.tabCloseRequested.emit(workspace.index_of("closable"))
+        workspace.tabCloseRequested.emit(workspace.index_of("fixed"))
+        assert requests == ["closable"]
+        assert workspace.close_tab("closable")
+        assert not workspace.close_tab("missing")
+        workspace.remove_tab("fixed")
+
+    def invalid_inputs() -> None:
+        workspace = TabWorkspace()
+        try:
+            workspace.add_tab("", QLabel(), "空")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("空 tab_id 未被拒绝")
+        try:
+            workspace.add_tab("bad", object(), "错误")
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("非 QWidget 内容未被拒绝")
+
+    check("稳定 ID、顺序和内容所有权", stable_ids_and_order)
+    check("可关闭标签请求", close_request)
+    check("非法标签参数", invalid_inputs)
+    app.processEvents()
+    return 1 if _FAILURES else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
