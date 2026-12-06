@@ -541,6 +541,17 @@ properties.property_changed.connect(
 properties.set_value("enabled", False)
 ```
 
+**DataInspector**（`data_inspector.py`）—— 带标题的属性检查器容器。它复用
+`PropertyGrid` 展示调用方传入的属性快照，不执行对象反射或选择查询。
+
+```python
+from InstructionX_UIKit.components.data_inspector import DataInspector
+
+inspector = DataInspector(properties, title="当前属性")
+inspector.property_changed.connect(lambda property_id, value: print(property_id, value))
+inspector.clear()
+```
+
 **TreeTable**（`tree_table.py`）—— 基于调用方层级模型的多列表格。组件提供
 统一行高、列交互、排序开关和空态，不复制节点或处理业务树结构。
 
