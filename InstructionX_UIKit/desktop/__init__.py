@@ -4,8 +4,10 @@
 from .layout import PanelPlacement, WorkspaceLayout
 from .dock import DockManager, DockPanelSpec
 from .tab_workspace import TabWorkspace
+from .floating_panel import FloatingPanel
 
 __all__ = [
     "PanelPlacement", "WorkspaceLayout", "DockPanelSpec", "DockManager",
     "TabWorkspace",
+    "FloatingPanel",
 ]
