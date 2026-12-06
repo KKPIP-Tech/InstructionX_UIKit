@@ -50,6 +50,8 @@ from .desktop import (
     DockManager,
     DockPanelSpec,
     FloatingPanel,
+    CommandRegistry,
+    CommandSpec,
     PanelPlacement,
     TabWorkspace,
     WorkspaceLayout,
@@ -100,4 +102,6 @@ __all__ = [
     "DockManager",
     "TabWorkspace",
     "FloatingPanel",
+    "CommandSpec",
+    "CommandRegistry",
 ]
