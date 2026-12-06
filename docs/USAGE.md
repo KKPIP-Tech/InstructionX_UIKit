@@ -1003,6 +1003,22 @@ palette.command_selected.connect(lambda command_id: print("已执行", command_i
 palette.open_palette()
 ```
 
+`BottomPanel` 和 `WorkspaceView` 提供中心标签区与可选底部面板的组合容器。
+底部内容、标题和面板业务状态均由调用方提供，工作区只负责 QWidget 所有权、
+可见性和分隔条尺寸。
+
+```python
+from PySide6.QtWidgets import QLabel
+from InstructionX_UIKit import WorkspaceView
+
+workspace = WorkspaceView()
+workspace.tab_workspace.add_tab("document-1", editor_widget, "文档 1")
+workspace.set_bottom_panel(QLabel("由调用方提供的日志内容"), "输出")
+workspace.bottom_panel_visibility_changed.connect(print)
+snapshot = workspace.splitter_sizes()
+workspace.restore_splitter_sizes(snapshot)
+```
+
 恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
 避免用错误 Schema 覆盖工作区。
 
