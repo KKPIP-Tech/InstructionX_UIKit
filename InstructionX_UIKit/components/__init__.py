@@ -60,4 +60,5 @@ from .tooltip import set_tooltip
 from .tour import Tour
 from .transfer import Transfer
 from .tree import Tree
+from .tree_table import TreeTable
 from .upload import UploadWidget
