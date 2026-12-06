@@ -508,6 +508,8 @@ grid.set_compact(True)                 # 22px 行高
 grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
 saved_columns = grid.column_state()    # 宿主可自行保存为 JSON
 grid.restore_column_state(saved_columns)
+freeze_diagnostics = grid.set_frozen_columns([0, 1])
+assert not freeze_diagnostics
 grid.show()
 ```
 
