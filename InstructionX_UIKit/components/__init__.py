@@ -19,6 +19,7 @@ from .combo_box import ComboBox
 from .comment import CommentView
 from .date_picker import DatePicker
 from .data_grid import DataGrid
+from .data_inspector import DataInspector
 from .descriptions import Descriptions
 from .dialog import Dialog
 from .drawer import Drawer
