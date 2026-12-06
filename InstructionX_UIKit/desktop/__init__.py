@@ -3,5 +3,9 @@
 
 from .layout import PanelPlacement, WorkspaceLayout
 from .dock import DockManager, DockPanelSpec
+from .tab_workspace import TabWorkspace
 
-__all__ = ["PanelPlacement", "WorkspaceLayout", "DockPanelSpec", "DockManager"]
+__all__ = [
+    "PanelPlacement", "WorkspaceLayout", "DockPanelSpec", "DockManager",
+    "TabWorkspace",
+]
