@@ -54,8 +54,10 @@ from .desktop import (
     CommandSpec,
     CommandPalette,
     ShortcutManager,
+    BottomPanel,
     PanelPlacement,
     TabWorkspace,
+    WorkspaceView,
     WorkspaceLayout,
 )
 
@@ -108,4 +110,6 @@ __all__ = [
     "CommandRegistry",
     "ShortcutManager",
     "CommandPalette",
+    "BottomPanel",
+    "WorkspaceView",
 ]
