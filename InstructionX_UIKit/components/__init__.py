@@ -25,6 +25,7 @@ from .drawer import Drawer
 from .dropdown import DropdownButton
 from .empty import Empty
 from .form import extract_value, FormItem, FormLayout
+from .filter_panel import FilterPanel
 from .icon_button import IconButton
 from .image_view import ImageView
 from .line_edit import LineEdit
