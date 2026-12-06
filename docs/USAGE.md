@@ -993,6 +993,16 @@ shortcuts = ShortcutManager(window, commands)
 shortcuts.refresh()
 ```
 
+`CommandPalette` 复用同一个命令注册表，搜索结果只来自宿主注册的命令。
+
+```python
+from InstructionX_UIKit import CommandPalette
+
+palette = CommandPalette(commands, window)
+palette.command_selected.connect(lambda command_id: print("已执行", command_id))
+palette.open_palette()
+```
+
 恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
 避免用错误 Schema 覆盖工作区。
 
