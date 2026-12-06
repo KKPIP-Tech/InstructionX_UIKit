@@ -69,6 +69,7 @@ def main() -> int:
         assert grid.set_frozen_columns(None) == ()
         assert grid.horizontalHeader().isSectionHidden(0)
         assert grid.set_frozen_columns("bad") == ("固定列必须是数组",)
+        assert grid.set_frozen_columns(0) == ("固定列必须是数组",)
         grid.close()
 
     check("冻结列显示和恢复", freeze_and_restore)
