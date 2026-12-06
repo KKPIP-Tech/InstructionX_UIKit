@@ -49,6 +49,7 @@ from .data import DataColumn, DataFilterProxyModel, DataModel
 from .desktop import (
     DockManager,
     DockPanelSpec,
+    FloatingPanel,
     PanelPlacement,
     TabWorkspace,
     WorkspaceLayout,
@@ -98,4 +99,5 @@ __all__ = [
     "DockPanelSpec",
     "DockManager",
     "TabWorkspace",
+    "FloatingPanel",
 ]
