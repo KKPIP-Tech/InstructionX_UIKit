@@ -947,6 +947,17 @@ layout = docks.save_layout()
 diagnostics = docks.restore_layout(layout)
 ```
 
+`TabWorkspace` 通过稳定 ID 管理标签顺序和关闭请求，标签内容由调用方提供。
+
+```python
+from InstructionX_UIKit import TabWorkspace
+
+tabs = TabWorkspace()
+tabs.add_tab("document-1", editor_widget, "文档 1")
+tabs.tab_close_requested.connect(lambda tab_id: tabs.close_tab(tab_id))
+tabs.set_current_tab("document-1")
+```
+
 恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
 避免用错误 Schema 覆盖工作区。
 

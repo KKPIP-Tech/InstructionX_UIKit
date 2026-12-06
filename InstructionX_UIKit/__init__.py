@@ -46,7 +46,13 @@ from .icons import (
     ICONOIR_VERSION,
 )
 from .data import DataColumn, DataFilterProxyModel, DataModel
-from .desktop import DockManager, DockPanelSpec, PanelPlacement, WorkspaceLayout
+from .desktop import (
+    DockManager,
+    DockPanelSpec,
+    PanelPlacement,
+    TabWorkspace,
+    WorkspaceLayout,
+)
 
 __version__ = "alpha-v1.0.4"
 
@@ -91,4 +97,5 @@ __all__ = [
     "WorkspaceLayout",
     "DockPanelSpec",
     "DockManager",
+    "TabWorkspace",
 ]
