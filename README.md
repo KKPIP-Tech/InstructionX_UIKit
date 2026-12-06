@@ -1,6 +1,6 @@
 # InstructionX_UIKit
 
-基于 PySide6（Qt for Python）的纯桌面 UI 组件库：设计令牌 + 亮/暗双主题、60 个组件、13 个响应式布局预设、52 个动画预设、原生图表引擎、蓝图节点图编辑器与仿 VS Code 代码编辑器。
+基于 PySide6（Qt for Python）的纯桌面 UI 组件库：设计令牌 + 亮/暗双主题、61 个组件、13 个响应式布局预设、52 个动画预设、原生图表引擎、蓝图节点图编辑器与仿 VS Code 代码编辑器。
 
 ![Python](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-6.11.1%2B-41CD52?logo=qt&logoColor=white)
@@ -10,7 +10,7 @@
 ## 特性
 
 - **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换。
-- **60 个组件**：输入 / 展示 / 反馈三大类，动态属性 + 全局 QSS 驱动，统一 sm / md / lg 尺寸体系与状态矩阵（hover / pressed / disabled / focus）。
+- **61 个组件**：输入 / 展示 / 反馈三大类，动态属性 + 全局 QSS 驱动，统一 sm / md / lg 尺寸体系与状态矩阵（hover / pressed / disabled / focus）。
 - **13 个响应式布局预设**：API 驱动的工厂函数（`create_card_grid(items=...)` 等），基于断点的响应式重排，空数据自动显示优雅占位。
 - **52 个动画预设**：28 个属性动画（快照覆盖层方案，规避 Qt6 + QSS + 高 DPI 下 QGraphicsEffect 失效问题）+ 24 个 QTimer 自绘动画组件。
 - **原生图表引擎**：ECharts 风格图表，不依赖 WebView / JavaScript；`set_option` 数据驱动，**21 种系列**（直角坐标 / 层级占比 / 关系流向 / 极坐标 / 日历 / 地图 / 平行坐标）、9 种组件（标题 / 图例 / tooltip / markPoint / markLine / markArea / graphic / map / toolbox），主题感知实时换肤。真实窗口默认由直接 Canvas 视口绘制，offscreen 或能力不足时使用软件或完整 RHI 回退。
@@ -112,7 +112,7 @@ python main.py
 │   ├── theme.py                 # ThemeManager + 全局 QSS 生成
 │   ├── icons.py                 # Iconoir SVG 图标（QtSvg 渲染 + QPainter 回退）
 │   ├── iconoir_icons.py         # Iconoir v7.12.1 完整图标资产（1,671 个，MIT）
-│   ├── components/              # 60 个组件（输入 / 展示 / 反馈）
+│   ├── components/              # 61 个组件（输入 / 展示 / 反馈）
 │   ├── layouts/                 # 13 个响应式布局预设（API 驱动）
 │   ├── data/                    # DataModel / DataColumn 通用模型层
 │   ├── desktop/                 # WorkspaceLayout 独立布局模型
