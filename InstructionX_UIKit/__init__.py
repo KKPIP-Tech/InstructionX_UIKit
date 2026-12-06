@@ -52,6 +52,7 @@ from .desktop import (
     FloatingPanel,
     CommandRegistry,
     CommandSpec,
+    CommandPalette,
     ShortcutManager,
     PanelPlacement,
     TabWorkspace,
@@ -106,4 +107,5 @@ __all__ = [
     "CommandSpec",
     "CommandRegistry",
     "ShortcutManager",
+    "CommandPalette",
 ]

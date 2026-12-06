@@ -7,6 +7,7 @@ from .tab_workspace import TabWorkspace
 from .floating_panel import FloatingPanel
 from .commands import CommandRegistry, CommandSpec
 from .shortcuts import ShortcutManager
+from .command_palette import CommandPalette
 
 __all__ = [
     "PanelPlacement", "WorkspaceLayout", "DockPanelSpec", "DockManager",
@@ -14,4 +15,5 @@ __all__ = [
     "FloatingPanel",
     "CommandSpec", "CommandRegistry",
     "ShortcutManager",
+    "CommandPalette",
 ]
