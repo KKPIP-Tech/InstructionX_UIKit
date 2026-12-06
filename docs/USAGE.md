@@ -968,6 +968,21 @@ panel.restore_geometry((120, 120, 480, 360))
 panel.show_panel()
 ```
 
+`CommandRegistry` 只管理命令元数据和调用方提供的回调，快捷键冲突可以在
+绑定到宿主窗口前统一诊断。
+
+```python
+from InstructionX_UIKit import CommandRegistry, CommandSpec
+
+commands = CommandRegistry()
+commands.register(
+    CommandSpec("save", "保存", category="文件", shortcut="Ctrl+S"),
+    callback=save_document,
+)
+commands.execute("save")
+conflicts = commands.shortcut_conflicts()
+```
+
 恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
 避免用错误 Schema 覆盖工作区。
 
