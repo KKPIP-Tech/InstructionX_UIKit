@@ -1,0 +1,230 @@
+# -*- coding: utf-8 -*-
+"""基于 Qt QDockWidget 的轻量 DockManager。
+
+``DockManager`` 只管理调用方提供的 QWidget 面板与工作区布局，不创建业务
+内容、不执行插件逻辑，也不依赖宿主的插件管理器。面板通过 owner ID 注册，
+可以按 owner 幂等清理，并与 ``WorkspaceLayout`` 互相转换。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
+
+from .layout import PanelPlacement, WorkspaceLayout
+
+__all__ = ["DockPanelSpec", "DockManager"]
+
+_AREA_TO_QT = {
+    "left": Qt.LeftDockWidgetArea,
+    "right": Qt.RightDockWidgetArea,
+    "top": Qt.TopDockWidgetArea,
+    "bottom": Qt.BottomDockWidgetArea,
+}
+_QT_TO_AREA = {value: key for key, value in _AREA_TO_QT.items()}
+_AREAS = frozenset((*_AREA_TO_QT, "float"))
+
+
+@dataclass(frozen=True)
+class DockPanelSpec:
+    """Dock 面板注册描述。"""
+
+    panel_id: str
+    title: str
+    owner: str = "core"
+    area: str = "left"
+    panel_type: str = "panel"
+    closable: bool = True
+    movable: bool = True
+    floatable: bool = True
+
+    def __post_init__(self) -> None:
+        panel_id = str(self.panel_id).strip()
+        title = str(self.title).strip()
+        owner = str(self.owner).strip()
+        area = str(self.area).strip()
+        panel_type = str(self.panel_type).strip()
+        if not panel_id or not title or not owner or not panel_type:
+            raise ValueError("面板 ID、标题、owner 和类型不能为空")
+        if area not in _AREAS:
+            raise ValueError(f"未知停靠区域: {area!r}")
+        object.__setattr__(self, "panel_id", panel_id)
+        object.__setattr__(self, "title", title)
+        object.__setattr__(self, "owner", owner)
+        object.__setattr__(self, "area", area)
+        object.__setattr__(self, "panel_type", panel_type)
+        object.__setattr__(self, "closable", bool(self.closable))
+        object.__setattr__(self, "movable", bool(self.movable))
+        object.__setattr__(self, "floatable", bool(self.floatable))
+
+
+@dataclass
+class _DockEntry:
+    spec: DockPanelSpec
+    dock: QDockWidget
+
+
+class DockManager(QWidget):
+    """面向 ``QMainWindow`` 的 Dock 面板注册和布局管理器。"""
+
+    def __init__(self, host: QMainWindow, workspace_id: str = "default", parent=None):
+        if not isinstance(host, QMainWindow):
+            raise TypeError("DockManager 的 host 必须是 QMainWindow")
+        super().__init__(parent or host)
+        self._host = host
+        self._workspace_id = str(workspace_id)
+        self._entries: dict[str, _DockEntry] = {}
+
+    @property
+    def host(self) -> QMainWindow:
+        return self._host
+
+    @property
+    def panel_ids(self) -> tuple[str, ...]:
+        return tuple(self._entries)
+
+    def add_panel(self, spec: DockPanelSpec, widget: QWidget) -> QDockWidget:
+        """注册并挂载一个面板，重复 ID 会显式失败。"""
+        if not isinstance(spec, DockPanelSpec):
+            raise TypeError("spec 必须是 DockPanelSpec")
+        if not isinstance(widget, QWidget):
+            raise TypeError("widget 必须是 QWidget")
+        if spec.panel_id in self._entries:
+            raise ValueError(f"面板 ID 已存在: {spec.panel_id!r}")
+
+        dock = QDockWidget(spec.title, self._host)
+        dock.setObjectName(spec.panel_id)
+        dock.setProperty("owner", spec.owner)
+        dock.setProperty("panel_id", spec.panel_id)
+        dock.setAllowedAreas(Qt.AllDockWidgetAreas)
+        features = QDockWidget.NoDockWidgetFeatures
+        if spec.closable:
+            features |= QDockWidget.DockWidgetClosable
+        if spec.movable:
+            features |= QDockWidget.DockWidgetMovable
+        if spec.floatable:
+            features |= QDockWidget.DockWidgetFloatable
+        dock.setFeatures(features)
+        dock.setWidget(widget)
+
+        area = _AREA_TO_QT.get(spec.area, Qt.LeftDockWidgetArea)
+        self._host.addDockWidget(area, dock)
+        if spec.area == "float":
+            dock.setFloating(True)
+        self._entries[spec.panel_id] = _DockEntry(spec, dock)
+        return dock
+
+    def panel(self, panel_id: str) -> QDockWidget | None:
+        """按 ID 获取 Dock 控件。"""
+        entry = self._entries.get(str(panel_id))
+        return entry.dock if entry is not None else None
+
+    def spec(self, panel_id: str) -> DockPanelSpec | None:
+        """按 ID 获取注册描述。"""
+        entry = self._entries.get(str(panel_id))
+        return entry.spec if entry is not None else None
+
+    def owner_panel_ids(self, owner: str) -> tuple[str, ...]:
+        """返回 owner 拥有的面板 ID。"""
+        owner = str(owner)
+        return tuple(
+            panel_id
+            for panel_id, entry in self._entries.items()
+            if entry.spec.owner == owner
+        )
+
+    def set_panel_visible(self, panel_id: str, visible: bool) -> bool:
+        """设置面板可见性，面板不存在时返回 ``False``。"""
+        dock = self.panel(panel_id)
+        if dock is None:
+            return False
+        dock.setVisible(bool(visible))
+        return True
+
+    def remove_panel(self, panel_id: str) -> bool:
+        """移除面板，重复移除安全返回 ``False``。"""
+        entry = self._entries.pop(str(panel_id), None)
+        if entry is None:
+            return False
+        self._host.removeDockWidget(entry.dock)
+        entry.dock.deleteLater()
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部面板，重复调用保持幂等。"""
+        panel_ids = self.owner_panel_ids(owner)
+        for panel_id in panel_ids:
+            self.remove_panel(panel_id)
+        return panel_ids
+
+    def save_layout(self) -> WorkspaceLayout:
+        """把当前 Dock 状态转换为独立的工作区布局模型。"""
+        layout = WorkspaceLayout(self._workspace_id)
+        for panel_id, entry in self._entries.items():
+            dock = entry.dock
+            if dock.isFloating():
+                area = "float"
+                rect = dock.geometry()
+                geometry = (rect.x(), rect.y(), rect.width(), rect.height())
+            else:
+                qt_area = self._host.dockWidgetArea(dock)
+                area = _QT_TO_AREA.get(qt_area, entry.spec.area)
+                geometry = None
+            tab_group = self._tab_group(dock)
+            layout.add_panel(
+                PanelPlacement(
+                    panel_id=panel_id,
+                    panel_type=entry.spec.panel_type,
+                    area=area,
+                    tab_group=tab_group,
+                    visible=dock.isVisible(),
+                    floating_geometry=geometry,
+                )
+            )
+        return layout
+
+    def restore_layout(self, layout: WorkspaceLayout) -> tuple[str, ...]:
+        """恢复已注册面板的布局，并返回缺失面板诊断。"""
+        if not isinstance(layout, WorkspaceLayout):
+            raise TypeError("layout 必须是 WorkspaceLayout")
+        diagnostics = []
+        tab_groups: dict[str, list[QDockWidget]] = {}
+        for placement in layout.panels:
+            dock = self.panel(placement.panel_id)
+            if dock is None:
+                diagnostics.append(f"面板不存在: {placement.panel_id}")
+                continue
+            if placement.area == "float":
+                dock.setFloating(True)
+                if placement.floating_geometry is not None:
+                    dock.setGeometry(*placement.floating_geometry)
+            else:
+                if dock.isFloating():
+                    dock.setFloating(False)
+                qt_area = _AREA_TO_QT.get(placement.area)
+                if qt_area is None:
+                    diagnostics.append(
+                        f"Dock 不支持布局区域: {placement.panel_id}/{placement.area}"
+                    )
+                    continue
+                self._host.addDockWidget(qt_area, dock)
+            dock.setVisible(placement.visible)
+            if placement.tab_group:
+                tab_groups.setdefault(placement.tab_group, []).append(dock)
+
+        for docks in tab_groups.values():
+            if len(docks) < 2:
+                continue
+            base = docks[0]
+            for dock in docks[1:]:
+                self._host.tabifyDockWidget(base, dock)
+        return tuple(diagnostics)
+
+    def _tab_group(self, dock: QDockWidget) -> str | None:
+        tabbed = self._host.tabifiedDockWidgets(dock)
+        if not tabbed:
+            return None
+        ids = sorted([dock.objectName(), *(item.objectName() for item in tabbed)])
+        return "tab:" + ",".join(ids)
