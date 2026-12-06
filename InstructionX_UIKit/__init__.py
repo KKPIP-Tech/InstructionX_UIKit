@@ -56,6 +56,7 @@ from .desktop import (
     ShortcutManager,
     BottomPanel,
     PanelPlacement,
+    LayoutPersistence,
     TabWorkspace,
     WorkspaceView,
     WorkspaceLayout,
@@ -102,6 +103,7 @@ __all__ = [
     # desktop layout
     "PanelPlacement",
     "WorkspaceLayout",
+    "LayoutPersistence",
     "DockPanelSpec",
     "DockManager",
     "TabWorkspace",
