@@ -6,10 +6,12 @@ from .dock import DockManager, DockPanelSpec
 from .tab_workspace import TabWorkspace
 from .floating_panel import FloatingPanel
 from .commands import CommandRegistry, CommandSpec
+from .shortcuts import ShortcutManager
 
 __all__ = [
     "PanelPlacement", "WorkspaceLayout", "DockPanelSpec", "DockManager",
     "TabWorkspace",
     "FloatingPanel",
     "CommandSpec", "CommandRegistry",
+    "ShortcutManager",
 ]

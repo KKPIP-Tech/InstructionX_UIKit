@@ -983,6 +983,16 @@ commands.execute("save")
 conflicts = commands.shortcut_conflicts()
 ```
 
+快捷键绑定由 `ShortcutManager` 连接到宿主 QWidget，冲突命令会全部跳过并
+通过 `conflicts` 和 `conflict_detected` 提供诊断。
+
+```python
+from InstructionX_UIKit import ShortcutManager
+
+shortcuts = ShortcutManager(window, commands)
+shortcuts.refresh()
+```
+
 恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
 避免用错误 Schema 覆盖工作区。
 
