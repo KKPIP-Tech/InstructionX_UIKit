@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
@@ -143,6 +144,59 @@ class DockManager(QWidget):
         dock.setVisible(bool(visible))
         return True
 
+    def split_panel(
+        self,
+        panel_id: str,
+        target_id: str,
+        orientation: str | Qt.Orientation = "horizontal",
+    ) -> bool:
+        """把面板拆分到目标面板旁边。
+
+        ``panel_id`` 是被移动的面板，``target_id`` 是已有的停靠面板。
+        两个 ID 必须不同且都已注册，方向支持 ``horizontal``、``vertical``
+        或 Qt 的 ``Qt.Horizontal``、``Qt.Vertical``。
+        """
+        qt_orientation = self._orientation(orientation)
+        panel = self.panel(panel_id)
+        target = self.panel(target_id)
+        if panel is None or target is None or panel is target:
+            return False
+        if panel.isFloating() or target.isFloating():
+            return False
+        self._host.splitDockWidget(target, panel, qt_orientation)
+        return True
+
+    def tabify_panels(self, panel_ids: Sequence[str]) -> tuple[str, ...]:
+        """按给定顺序把多个面板归入同一 Tab 组。
+
+        返回未注册的面板 ID。已注册面板会继续执行，调用方可以据此对
+        可选面板做诊断，而不会因为一个缺失面板破坏整个工作区。
+        """
+        if isinstance(panel_ids, (str, bytes, bytearray)) or not isinstance(
+            panel_ids, Sequence
+        ):
+            raise TypeError("panel_ids 必须是面板 ID 数组")
+        docks: list[QDockWidget] = []
+        missing: list[str] = []
+        seen: set[str] = set()
+        for raw_panel_id in panel_ids:
+            panel_id = str(raw_panel_id)
+            if panel_id in seen:
+                continue
+            seen.add(panel_id)
+            dock = self.panel(panel_id)
+            if dock is None:
+                missing.append(panel_id)
+            elif dock.isFloating():
+                missing.append(panel_id)
+            else:
+                docks.append(dock)
+        if len(docks) >= 2:
+            base = docks[0]
+            for dock in docks[1:]:
+                self._host.tabifyDockWidget(base, dock)
+        return tuple(missing)
+
     def remove_panel(self, panel_id: str) -> bool:
         """移除面板，重复移除安全返回 ``False``。"""
         entry = self._entries.pop(str(panel_id), None)
@@ -228,3 +282,15 @@ class DockManager(QWidget):
             return None
         ids = sorted([dock.objectName(), *(item.objectName() for item in tabbed)])
         return "tab:" + ",".join(ids)
+
+    @staticmethod
+    def _orientation(orientation: str | Qt.Orientation) -> Qt.Orientation:
+        if isinstance(orientation, str):
+            normalized = orientation.strip().lower()
+            if normalized == "horizontal":
+                return Qt.Horizontal
+            if normalized == "vertical":
+                return Qt.Vertical
+        elif orientation in (Qt.Horizontal, Qt.Vertical):
+            return orientation
+        raise ValueError("拆分方向必须是 horizontal、vertical 或 Qt 方向")
