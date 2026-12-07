@@ -1016,6 +1016,16 @@ layout = docks.save_layout()
 diagnostics = docks.restore_layout(layout)
 ```
 
+Dock 面板可以由宿主按需要拆分或归入同一标签组。`split_panel()` 的第一个
+参数是要移动的面板，第二个参数是已有的目标面板，方向支持
+`horizontal`、`vertical` 和对应的 Qt 枚举。`tabify_panels()` 返回未注册或仍处于
+浮动状态的面板 ID，便于宿主记录可选面板诊断。
+
+```python
+docks.split_panel("output", "explorer", "vertical")
+missing = docks.tabify_panels(["output", "problems"])
+```
+
 `TabWorkspace` 通过稳定 ID 管理标签顺序和关闭请求，标签内容由调用方提供。
 
 ```python
