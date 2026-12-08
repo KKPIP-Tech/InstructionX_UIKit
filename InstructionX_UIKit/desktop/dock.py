@@ -12,11 +12,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QFrame,
+    QLabel,
+    QMainWindow,
+    QVBoxLayout,
+    QWidget,
+)
 
+from InstructionX_UIKit.theme import T, set_font, set_property
 from .layout import PanelPlacement, WorkspaceLayout
 
-__all__ = ["DockPanelSpec", "DockManager"]
+__all__ = ["DockPanelSpec", "MissingDockPanel", "DockManager"]
 
 _AREA_TO_QT = {
     "left": Qt.LeftDockWidgetArea,
@@ -61,6 +69,36 @@ class DockPanelSpec:
         object.__setattr__(self, "floatable", bool(self.floatable))
 
 
+class MissingDockPanel(QFrame):
+    """布局恢复时显示的通用缺失面板占位。"""
+
+    def __init__(self, panel_id: str, parent=None) -> None:
+        super().__init__(parent)
+        self._panel_id = str(panel_id).strip()
+        if not self._panel_id:
+            raise ValueError("缺失面板 ID 不能为空")
+        set_property(self, "role", "plain")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(
+            T("space.6"), T("space.6"), T("space.6"), T("space.6")
+        )
+        root.setSpacing(T("space.2"))
+        title = QLabel("面板不可用", self)
+        set_font(title, "md", "semibold")
+        root.addWidget(title)
+        detail = QLabel(f"未找到面板: {self._panel_id}", self)
+        set_property(detail, "role", "tertiary")
+        set_font(detail, "sm")
+        detail.setWordWrap(True)
+        root.addWidget(detail)
+        root.addStretch(1)
+
+    @property
+    def panel_id(self) -> str:
+        """返回缺失面板的稳定 ID。"""
+        return self._panel_id
+
+
 @dataclass
 class _DockEntry:
     spec: DockPanelSpec
@@ -77,6 +115,7 @@ class DockManager(QWidget):
         self._host = host
         self._workspace_id = str(workspace_id)
         self._entries: dict[str, _DockEntry] = {}
+        self._missing_panel_ids: set[str] = set()
 
     @property
     def host(self) -> QMainWindow:
@@ -92,6 +131,8 @@ class DockManager(QWidget):
             raise TypeError("spec 必须是 DockPanelSpec")
         if not isinstance(widget, QWidget):
             raise TypeError("widget 必须是 QWidget")
+        if spec.panel_id in self._missing_panel_ids:
+            self.remove_panel(spec.panel_id)
         if spec.panel_id in self._entries:
             raise ValueError(f"面板 ID 已存在: {spec.panel_id!r}")
 
@@ -199,9 +240,11 @@ class DockManager(QWidget):
 
     def remove_panel(self, panel_id: str) -> bool:
         """移除面板，重复移除安全返回 ``False``。"""
-        entry = self._entries.pop(str(panel_id), None)
+        panel_id = str(panel_id)
+        entry = self._entries.pop(panel_id, None)
         if entry is None:
             return False
+        self._missing_panel_ids.discard(panel_id)
         self._host.removeDockWidget(entry.dock)
         entry.dock.deleteLater()
         return True
@@ -239,17 +282,32 @@ class DockManager(QWidget):
             )
         return layout
 
-    def restore_layout(self, layout: WorkspaceLayout) -> tuple[str, ...]:
-        """恢复已注册面板的布局，并返回缺失面板诊断。"""
+    def restore_layout(
+        self,
+        layout: WorkspaceLayout,
+        *,
+        show_missing: bool = False,
+    ) -> tuple[str, ...]:
+        """恢复布局，并返回缺失面板或不支持区域诊断。
+
+        ``show_missing`` 为真时，缺失面板会创建通用占位并继续恢复其余
+        面板。宿主稍后注册同 ID 的真实面板时，占位会自动移除。
+        """
         if not isinstance(layout, WorkspaceLayout):
             raise TypeError("layout 必须是 WorkspaceLayout")
+        for panel_id in tuple(self._missing_panel_ids):
+            self.remove_panel(panel_id)
         diagnostics = []
         tab_groups: dict[str, list[QDockWidget]] = {}
         for placement in layout.panels:
             dock = self.panel(placement.panel_id)
+            missing = dock is None
             if dock is None:
                 diagnostics.append(f"面板不存在: {placement.panel_id}")
-                continue
+                if show_missing:
+                    dock = self._add_missing_panel(placement)
+                if dock is None:
+                    continue
             if placement.area == "float":
                 dock.setFloating(True)
                 if placement.floating_geometry is not None:
@@ -259,6 +317,9 @@ class DockManager(QWidget):
                     dock.setFloating(False)
                 qt_area = _AREA_TO_QT.get(placement.area)
                 if qt_area is None:
+                    if missing:
+                        dock.setVisible(placement.visible)
+                        continue
                     diagnostics.append(
                         f"Dock 不支持布局区域: {placement.panel_id}/{placement.area}"
                     )
@@ -275,6 +336,21 @@ class DockManager(QWidget):
             for dock in docks[1:]:
                 self._host.tabifyDockWidget(base, dock)
         return tuple(diagnostics)
+
+    def _add_missing_panel(self, placement: PanelPlacement) -> QDockWidget:
+        area = placement.area if placement.area in _AREAS else "left"
+        spec = DockPanelSpec(
+            panel_id=placement.panel_id,
+            title=f"缺失面板: {placement.panel_id}",
+            owner="missing",
+            area=area,
+            panel_type=placement.panel_type,
+            movable=False,
+            floatable=area == "float",
+        )
+        dock = self.add_panel(spec, MissingDockPanel(placement.panel_id))
+        self._missing_panel_ids.add(placement.panel_id)
+        return dock
 
     def _tab_group(self, dock: QDockWidget) -> str | None:
         tabbed = self._host.tabifiedDockWidgets(dock)
