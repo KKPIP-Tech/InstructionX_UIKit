@@ -217,10 +217,17 @@ class DockManager(QWidget):
             return False
         self._host.splitDockWidget(target, panel, qt_orientation)
         if record:
+            panel_id = str(panel_id)
+            target_id = str(target_id)
+            self._split_operations = [
+                operation
+                for operation in self._split_operations
+                if operation["panel_id"] != panel_id
+            ]
             self._split_operations.append(
                 {
-                    "panel_id": str(panel_id),
-                    "target_id": str(target_id),
+                    "panel_id": panel_id,
+                    "target_id": target_id,
                     "orientation": (
                         "horizontal"
                         if qt_orientation == Qt.Horizontal
