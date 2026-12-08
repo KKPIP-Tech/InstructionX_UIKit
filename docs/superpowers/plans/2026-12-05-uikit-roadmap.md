@@ -38,7 +38,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Visualization | ChartWidget、采样、流式、Canvas/RHI | 部分具备，需 Model 分离、Schema、导出和真实性能 |
 | Editors | CodeEditor、DiffEditor、MarkdownView | 部分具备，需 JSON/SQL/Log、IME 和大文件基准 |
 | Graph | BlueprintGraph、Canvas、NodeRegistry、序列化 | 部分具备，需 Undo/Redo、空间索引和通用扩展 |
-| Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView | 已形成可组合工作区骨架，Dock 基础拆分、Tab 分组和缺失面板占位已具备，复杂拖动、多窗口仍待建设 |
+| Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView | 已形成可组合工作区骨架，Dock 基础拆分、拆分持久化、Tab 分组和缺失面板占位已具备，复杂拖动、多窗口仍待建设 |
 | Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列 | 10 万行和复杂模型性能报告尚未形成 |
 | Interaction | 分散在组件和编辑器中 | 需统一焦点、快捷键、拖放、剪贴板和 Undo/Redo |
 | Accessibility | 个别控件语义 | 需建立统一角色、名称、状态和键盘测试 |
@@ -99,6 +99,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 - BottomPanel、Sidebar、CommandPalette、ShortcutManager。
 - LayoutPersistence、缺失面板占位和布局迁移。
 - 缺失面板占位支持恢复后由宿主注册真实面板自动替换。
+- Dock 拆分关系可写入 `WorkspaceLayout.split_tree` 并在恢复时按 ID 重建。
 - 多窗口、多显示器和 DPI 变化处理。
 - owner 级面板、命令、菜单和快捷键清理。
 

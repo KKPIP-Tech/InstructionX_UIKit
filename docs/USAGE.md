@@ -1034,6 +1034,10 @@ docks.split_panel("output", "explorer", "vertical")
 missing = docks.tabify_panels(["output", "problems"])
 ```
 
+通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
+随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
+面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
+
 `TabWorkspace` 通过稳定 ID 管理标签顺序和关闭请求，标签内容由调用方提供。
 
 ```python
