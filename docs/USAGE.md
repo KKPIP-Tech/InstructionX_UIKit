@@ -1016,6 +1016,14 @@ layout = docks.save_layout()
 diagnostics = docks.restore_layout(layout)
 ```
 
+缺失面板默认只返回诊断，不会改变已注册面板。需要继续显示工作区结构时，
+可以启用通用占位。占位使用原面板 ID，宿主随后注册同 ID 的真实面板时会自动
+替换占位。
+
+```python
+diagnostics = docks.restore_layout(layout, show_missing=True)
+```
+
 Dock 面板可以由宿主按需要拆分或归入同一标签组。`split_panel()` 的第一个
 参数是要移动的面板，第二个参数是已有的目标面板，方向支持
 `horizontal`、`vertical` 和对应的 Qt 枚举。`tabify_panels()` 返回未注册或仍处于
