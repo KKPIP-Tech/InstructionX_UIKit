@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
@@ -116,6 +116,7 @@ class DockManager(QWidget):
         self._workspace_id = str(workspace_id)
         self._entries: dict[str, _DockEntry] = {}
         self._missing_panel_ids: set[str] = set()
+        self._split_operations: list[dict[str, str]] = []
 
     @property
     def host(self) -> QMainWindow:
@@ -197,6 +198,16 @@ class DockManager(QWidget):
         两个 ID 必须不同且都已注册，方向支持 ``horizontal``、``vertical``
         或 Qt 的 ``Qt.Horizontal``、``Qt.Vertical``。
         """
+        return self._split_panel(panel_id, target_id, orientation, record=True)
+
+    def _split_panel(
+        self,
+        panel_id: str,
+        target_id: str,
+        orientation: str | Qt.Orientation,
+        *,
+        record: bool,
+    ) -> bool:
         qt_orientation = self._orientation(orientation)
         panel = self.panel(panel_id)
         target = self.panel(target_id)
@@ -205,6 +216,18 @@ class DockManager(QWidget):
         if panel.isFloating() or target.isFloating():
             return False
         self._host.splitDockWidget(target, panel, qt_orientation)
+        if record:
+            self._split_operations.append(
+                {
+                    "panel_id": str(panel_id),
+                    "target_id": str(target_id),
+                    "orientation": (
+                        "horizontal"
+                        if qt_orientation == Qt.Horizontal
+                        else "vertical"
+                    ),
+                }
+            )
         return True
 
     def tabify_panels(self, panel_ids: Sequence[str]) -> tuple[str, ...]:
@@ -245,6 +268,11 @@ class DockManager(QWidget):
         if entry is None:
             return False
         self._missing_panel_ids.discard(panel_id)
+        self._split_operations = [
+            operation
+            for operation in self._split_operations
+            if operation["panel_id"] != panel_id and operation["target_id"] != panel_id
+        ]
         self._host.removeDockWidget(entry.dock)
         entry.dock.deleteLater()
         return True
@@ -280,6 +308,15 @@ class DockManager(QWidget):
                     floating_geometry=geometry,
                 )
             )
+        if self._split_operations:
+            layout.set_split_tree(
+                {
+                    "version": 1,
+                    "operations": [
+                        dict(operation) for operation in self._split_operations
+                    ],
+                }
+            )
         return layout
 
     def restore_layout(
@@ -297,6 +334,7 @@ class DockManager(QWidget):
             raise TypeError("layout 必须是 WorkspaceLayout")
         for panel_id in tuple(self._missing_panel_ids):
             self.remove_panel(panel_id)
+        self._split_operations = []
         diagnostics = []
         tab_groups: dict[str, list[QDockWidget]] = {}
         for placement in layout.panels:
@@ -335,6 +373,37 @@ class DockManager(QWidget):
             base = docks[0]
             for dock in docks[1:]:
                 self._host.tabifyDockWidget(base, dock)
+
+        split_tree = layout.split_tree
+        operations = split_tree.get("operations") if isinstance(split_tree, Mapping) else None
+        if operations is not None:
+            if isinstance(operations, (str, bytes, bytearray)) or not isinstance(
+                operations, Sequence
+            ):
+                diagnostics.append("布局拆分 operations 不是数组")
+            else:
+                for index, raw_operation in enumerate(operations):
+                    if not isinstance(raw_operation, Mapping):
+                        diagnostics.append(f"布局拆分 {index} 不是对象")
+                        continue
+                    panel_id = str(raw_operation.get("panel_id", "")).strip()
+                    target_id = str(raw_operation.get("target_id", "")).strip()
+                    orientation = raw_operation.get("orientation", "horizontal")
+                    if not panel_id or not target_id:
+                        diagnostics.append(f"布局拆分 {index} 缺少面板 ID")
+                        continue
+                    try:
+                        if not self._split_panel(
+                            panel_id,
+                            target_id,
+                            orientation,
+                            record=True,
+                        ):
+                            diagnostics.append(
+                                f"布局拆分面板不存在或不可拆分: {panel_id}/{target_id}"
+                            )
+                    except ValueError as exc:
+                        diagnostics.append(f"布局拆分 {index} 无效: {exc}")
         return tuple(diagnostics)
 
     def _add_missing_panel(self, placement: PanelPlacement) -> QDockWidget:
