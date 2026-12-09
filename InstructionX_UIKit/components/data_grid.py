@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QHeaderView,
     QLabel,
     QTableView,
@@ -143,6 +144,38 @@ class DataGrid(QTableView):
     def set_sorting_enabled(self, enabled: bool) -> None:
         """启用或关闭表头排序，具体排序由模型的 ``sort`` 实现决定。"""
         self.setSortingEnabled(bool(enabled))
+
+    def copy_selection(self) -> str:
+        """复制当前选区为制表符分隔文本并返回复制内容。"""
+        model = self.model()
+        indexes = self.selectedIndexes()
+        if model is None or not indexes:
+            return ""
+
+        cells: dict[int, dict[int, str]] = {}
+        columns = []
+        for index in indexes:
+            if not index.isValid():
+                continue
+            value = model.data(index, Qt.DisplayRole)
+            cells.setdefault(index.row(), {})[index.column()] = (
+                "" if value is None else str(value)
+            )
+            columns.append(index.column())
+        if not cells or not columns:
+            return ""
+
+        first_column = min(columns)
+        last_column = max(columns)
+        text = "\n".join(
+            "\t".join(
+                cells[row].get(column, "")
+                for column in range(first_column, last_column + 1)
+            )
+            for row in sorted(cells)
+        )
+        QApplication.clipboard().setText(text)
+        return text
 
     def set_frozen_columns(self, columns: Sequence[int] | None) -> tuple[str, ...]:
         """设置固定在左侧的列并返回无法应用的条目诊断。"""
@@ -358,6 +391,15 @@ class DataGrid(QTableView):
         if watched is self.viewport() and event.type() == QEvent.Resize:
             self._update_empty_overlay()
         return super().eventFilter(watched, event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key_C and event.modifiers() & (
+            Qt.ControlModifier | Qt.MetaModifier
+        ):
+            self.copy_selection()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
