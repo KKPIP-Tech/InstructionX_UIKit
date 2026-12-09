@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QScreen
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.theme import T
@@ -60,8 +60,13 @@ class FloatingPanel(QDialog):
         rect = self.geometry()
         return rect.x(), rect.y(), rect.width(), rect.height()
 
-    def restore_geometry(self, geometry: Sequence[int]) -> bool:
-        """恢复几何四元组，非法尺寸时返回 ``False``。"""
+    def restore_geometry(
+        self,
+        geometry: Sequence[int],
+        *,
+        screen: QScreen | None = None,
+    ) -> bool:
+        """恢复几何四元组并限制在目标屏幕可用区域内。"""
         if isinstance(geometry, (str, bytes, bytearray)) or len(geometry) != 4:
             return False
         try:
@@ -70,6 +75,17 @@ class FloatingPanel(QDialog):
             return False
         if width <= 0 or height <= 0:
             return False
+        target_screen = screen
+        if target_screen is None:
+            target_screen = QGuiApplication.screenAt(QPoint(x, y))
+        if target_screen is None:
+            target_screen = QGuiApplication.primaryScreen()
+        if target_screen is not None:
+            available = target_screen.availableGeometry()
+            width = min(width, available.width())
+            height = min(height, available.height())
+            x = max(available.left(), min(x, available.right() - width + 1))
+            y = max(available.top(), min(y, available.bottom() - height + 1))
         self.setGeometry(x, y, width, height)
         return True
 
