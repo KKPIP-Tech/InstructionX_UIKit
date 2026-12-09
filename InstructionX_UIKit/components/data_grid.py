@@ -177,6 +177,36 @@ class DataGrid(QTableView):
         QApplication.clipboard().setText(text)
         return text
 
+    def paste_clipboard(self) -> bool:
+        """从剪贴板粘贴制表符文本到当前可编辑单元格。"""
+        model = self.model()
+        if model is None:
+            return False
+        start = self.currentIndex()
+        if not start.isValid():
+            indexes = self.selectedIndexes()
+            start = indexes[0] if indexes else QModelIndex()
+        if not start.isValid():
+            return False
+
+        text = QApplication.clipboard().text()
+        if not text:
+            return False
+        rows = [line.split("\t") for line in text.splitlines()]
+        changed = False
+        for row_offset, values in enumerate(rows):
+            for column_offset, value in enumerate(values):
+                index = model.index(
+                    start.row() + row_offset,
+                    start.column() + column_offset,
+                )
+                if not index.isValid() or not (
+                    model.flags(index) & Qt.ItemIsEditable
+                ):
+                    continue
+                changed = model.setData(index, value, Qt.EditRole) or changed
+        return changed
+
     def set_frozen_columns(self, columns: Sequence[int] | None) -> tuple[str, ...]:
         """设置固定在左侧的列并返回无法应用的条目诊断。"""
         if columns is None:
@@ -397,6 +427,12 @@ class DataGrid(QTableView):
             Qt.ControlModifier | Qt.MetaModifier
         ):
             self.copy_selection()
+            event.accept()
+            return
+        if event.key() == Qt.Key_V and event.modifiers() & (
+            Qt.ControlModifier | Qt.MetaModifier
+        ):
+            self.paste_clipboard()
             event.accept()
             return
         super().keyPressEvent(event)
