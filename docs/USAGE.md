@@ -511,6 +511,7 @@ grid.restore_column_state(saved_columns)
 freeze_diagnostics = grid.set_frozen_columns([0, 1])
 assert not freeze_diagnostics
 copied_text = grid.copy_selection()  # 复制当前选区为制表符文本
+grid.paste_clipboard()               # 粘贴到当前可编辑单元格
 grid.show()
 ```
 
