@@ -1077,6 +1077,13 @@ panel.restore_geometry((120, 120, 480, 360))
 panel.show_panel()
 ```
 
+恢复几何时会限制在目标屏幕的可用区域内。宿主可以传入 `QScreen`，适配多屏
+布局和屏幕工作区变化。
+
+```python
+panel.restore_geometry(saved_geometry, screen=window.screen())
+```
+
 `CommandRegistry` 只管理命令元数据和调用方提供的回调，快捷键冲突可以在
 绑定到宿主窗口前统一诊断。
 
