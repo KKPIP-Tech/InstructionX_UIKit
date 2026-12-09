@@ -1000,6 +1000,22 @@ if restored is not None:
     docks.restore_layout(restored)
 ```
 
+旧布局版本由宿主提供迁移函数。迁移函数只接收和返回 JSON 友好的布局对象，
+返回结果没有声明 `layout_version` 时自动前进一个版本。迁移失败会返回诊断，
+不会把不完整快照交给 DockManager。
+
+```python
+def migrate_v0(payload):
+    migrated = dict(payload)
+    migrated["layout_version"] = 1
+    return migrated
+
+restored, diagnostics = LayoutPersistence.load(
+    "settings/legacy-workspace.json",
+    migrations={0: migrate_v0},
+)
+```
+
 使用 `DockManager` 时，宿主窗口和面板 QWidget 仍由调用方创建。
 
 ```python
