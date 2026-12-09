@@ -39,7 +39,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Editors | CodeEditor、DiffEditor、MarkdownView | 部分具备，需 JSON/SQL/Log、IME 和大文件基准 |
 | Graph | BlueprintGraph、Canvas、NodeRegistry、序列化 | 部分具备，需 Undo/Redo、空间索引和通用扩展 |
 | Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView | 已形成可组合工作区骨架，Dock 基础拆分、拆分持久化、缺失面板占位和宿主迁移接口已具备，复杂拖动、多窗口仍待建设 |
-| Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列 | 10 万行和复杂模型性能报告尚未形成 |
+| Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列、选区复制 | 10 万行和复杂模型性能报告尚未形成 |
 | Interaction | 分散在组件和编辑器中 | 需统一焦点、快捷键、拖放、剪贴板和 Undo/Redo |
 | Accessibility | 个别控件语义 | 需建立统一角色、名称、状态和键盘测试 |
 | Extension | 局部 owner 命名空间 | 需形成宿主无关的 UI Contribution API |
