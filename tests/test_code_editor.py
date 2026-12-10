@@ -90,6 +90,23 @@ def _():
     close_editor(editor)
 
 
+@check("Log 语言扩展名识别与日志高亮")
+def _():
+    editor = make_editor(
+        '2026-12-10T12:30:00Z ERROR request_id=42 '
+        'url="https://example.com"\n'
+        "WARN retry=2"
+    )
+    editor.set_language("log")
+    assert editor.highlight_engine() is not None
+    assert language_for_file("server.LOG") == "log"
+    app.processEvents()
+    formats = editor.text_area().document().firstBlock().layout().formats()
+    assert len(formats) >= 4, formats
+    editor.close()
+    close_editor(editor)
+
+
 @check("文本、光标、只读、诊断与折叠")
 def _():
     editor = make_editor("def foo():\n    return 1\n" * 30)
