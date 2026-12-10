@@ -17,7 +17,11 @@ from PySide6.QtGui import QInputMethodEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
+from InstructionX_UIKit.code_editor import (
+    CodeEditor,
+    DiffEditor,
+    language_for_file,
+)
 from InstructionX_UIKit.theme import ThemeManager
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -62,6 +66,28 @@ def close_editor(editor):
     editor.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     app.processEvents()
+
+
+@check("SQL 语言注册、扩展名识别与语法高亮")
+def _():
+    editor = make_editor(
+        "SELECT count(*) FROM users WHERE id = 42; -- note\n"
+        "/* block */\nname = 'x'"
+    )
+    editor.set_language("sql")
+    engine = editor.highlight_engine()
+    assert engine is not None
+    assert language_for_file("query.SQL") == "sql"
+    assert any(rule.scope == "keyword" for rule in engine.rules)
+    assert any(rule.scope == "string" for rule in engine.rules)
+    app.processEvents()
+    first_block = editor.text_area().document().firstBlock()
+    formats = first_block.layout().formats()
+    assert formats, "SQL 文档没有生成语法格式"
+    assert any(item.format.foreground().color().name() == "#6b4fa0"
+               for item in formats), formats
+    editor.close()
+    close_editor(editor)
 
 
 @check("文本、光标、只读、诊断与折叠")
