@@ -1746,11 +1746,15 @@ editor.cursor_position_changed.connect(lambda ln, col: print(f"行 {ln} 列 {col
 editor.text_edited.connect(lambda: print("内容已修改"))
 ```
 
-内置语言：`python` / `cpp` / `js` / `ts` / `json` / `sql` / `html` / `css` / `markdown` / `qss` / `plain`。
+内置语言：`python` / `cpp` / `js` / `ts` / `json` / `sql` / `log` / `html` / `css` / `markdown` / `qss` / `plain`。
 
 SQL 文件可直接传入 `set_language("sql")`，或通过 `language_for_file("query.sql")`
 按扩展名识别。语法高亮覆盖常用查询、数据变更、连接、事务、DDL 关键字、类型、
 聚合函数、数字、字符串和单行／块注释。组件只负责编辑和显示，SQL 执行由宿主程序提供。
+
+Log 文件可直接传入 `set_language("log")`，或通过
+`language_for_file("server.log")`按扩展名识别。高亮覆盖时间戳、日志级别、
+键值字段、数字、URL、字符串和注释。日志内容由宿主程序传入，组件不读取或生成业务日志。
 
 > `set_text()` 按「新文档」语义重置断点、诊断、搜索高亮、多选与折叠状态；
 > 切换文件请直接调用它，不要复用旧文档的行级状态。
