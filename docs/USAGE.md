@@ -1609,7 +1609,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 
 | 概念 | 类 | 说明 |
 | --- | --- | --- |
-| 图 | `BlueprintGraph` | 节点 / 边容器，`add_edge` 全量校验（方向相反、类型兼容含 `any` 通配、单连接替换、禁止自连 / 重复），信号驱动界面同步 |
+| 图 | `BlueprintGraph` | 节点 / 边容器，`add_edge` 全量校验（方向相反、类型兼容含 `any` 通配、单连接替换、禁止自连 / 重复），支持模型级撤销 / 重做，信号驱动界面同步 |
 | 节点 | `BlueprintNode` | `inputs` / `outputs` 引脚、`properties` 自定义参数、`status`（idle/running/done/error）、`elapsed_ms` 耗时 |
 | 引脚 | `Pin` / `PinDirection` | `data_type` 决定颜色（`PIN_COLORS`：any/int/float/str/image/tensor/exec），输入可设 `multi` 多连接 |
 | 边 | `Edge` | `from_*`（输出端）→ `to_*`（输入端） |
@@ -1630,6 +1630,20 @@ b = canvas.add_node_at("resize", QPointF(360, 120))   # 经注册表创建
 graph.add_edge(a.id, "out", b.id, "in")          # 校验通过返回 Edge
 canvas.fit_view()                                # 适应视图
 ```
+
+图模型的编辑历史不依赖画布，可由宿主接入菜单或快捷键：
+
+```python
+graph.can_undo(); graph.can_redo()
+graph.undo(); graph.redo()                       # 返回是否实际执行
+graph.history_changed.connect(
+    lambda can_undo, can_redo: update_actions(can_undo, can_redo))
+graph.clear_history()                             # 保留当前图，清除历史
+```
+
+节点、连线、单连接替换和清空操作均按一次模型操作记录。撤销 / 重做会保留
+节点与边对象身份，并通过原有增删信号同步画布。`BlueprintGraph.from_dict()`
+和 `BlueprintCanvas.from_dict()` 加载完成后自动清空历史，打开文件不会生成撤销项。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
