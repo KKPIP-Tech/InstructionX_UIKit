@@ -291,7 +291,27 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 3. 边校验矩阵
+# 3. 节点位置历史
+# ---------------------------------------------------------------------------
+
+@check("图模型：批量节点位置可撤销 / 重做")
+def _():
+    graph = BlueprintGraph()
+    node = BlueprintNode("node", "节点", node_id="position-node")
+    graph.add_node(node)
+    before = {node.id: QPointF(node.pos)}
+    node.pos = QPointF(120.0, 80.0)
+    after = {node.id: QPointF(node.pos)}
+    assert_true(graph.record_node_positions(before, after), "记录位置")
+    assert_true(graph.undo(), "撤销位置")
+    assert_eq(node.pos, before[node.id], "位置恢复")
+    assert_true(graph.redo(), "重做位置")
+    assert_eq(node.pos, after[node.id], "位置重做")
+    assert_true(not graph.record_node_positions(after, after), "相同位置不入历史")
+
+
+# ---------------------------------------------------------------------------
+# 4. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
