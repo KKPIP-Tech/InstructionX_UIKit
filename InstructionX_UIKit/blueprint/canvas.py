@@ -614,8 +614,9 @@ class BlueprintCanvas(QWidget):
                 node = self.graph.node(nid)
                 if node is not None:
                     after[nid] = QPointF(node.pos)
-                    self.node_moved.emit(nid, QPointF(node.pos))
             self.graph.record_node_positions(starts, after)
+            for nid, position in after.items():
+                self.node_moved.emit(nid, QPointF(position))
         self._drag_moved = False
         # 拖动中跳过的代理节点几何落位补偿（引脚热区恢复精确）
         self._settle_view_gesture()
