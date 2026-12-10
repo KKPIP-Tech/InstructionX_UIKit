@@ -405,6 +405,40 @@ class BlueprintGraph(QObject):
         self._emit_history_changed()
         return True
 
+    def record_node_positions(self, before: dict, after: dict) -> bool:
+        """把一次或多次节点位置变化作为一条历史记录提交。
+
+        位置通常在画布拖动期间逐帧写入，拖动结束后由画布传入拖动前后
+        的位置快照。该方法不再次写入当前位置，只负责记录可撤销操作。
+        """
+        before = {
+            str(node_id): QPointF(position)
+            for node_id, position in (before or {}).items()
+        }
+        after = {
+            str(node_id): QPointF(position)
+            for node_id, position in (after or {}).items()
+        }
+        changed = [
+            node_id for node_id in after
+            if node_id in before and before[node_id] != after[node_id]
+        ]
+        if not changed:
+            return False
+
+        def apply(positions):
+            for node_id in changed:
+                node = self._nodes.get(node_id)
+                if node is not None:
+                    node.pos = QPointF(positions[node_id])
+                    node.changed.emit()
+
+        self._record_history(
+            lambda: apply(before),
+            lambda: apply(after),
+        )
+        return True
+
     # -- 内部原子操作 ----------------------------------------------------
     def _add_node_raw(self, node: BlueprintNode) -> None:
         self._nodes[node.id] = node
