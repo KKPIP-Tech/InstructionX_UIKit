@@ -244,7 +244,54 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 2. 边校验矩阵
+# 2. 图模型撤销 / 重做
+# ---------------------------------------------------------------------------
+
+@check("图模型：节点、边、清空与替换的撤销 / 重做")
+def _():
+    graph = BlueprintGraph()
+    a = BlueprintNode("start", "开始", node_id="history-a")
+    a.add_output("out", "输出", "exec")
+    b = BlueprintNode("end", "结束", node_id="history-b")
+    b.add_input("in", "输入", "exec")
+    graph.add_node(a)
+    graph.add_node(b)
+    edge = graph.add_edge(a.id, "out", b.id, "in")
+    assert_true(edge is not None, "历史边创建")
+
+    states = []
+    graph.history_changed.connect(lambda can_undo, can_redo:
+                                  states.append((can_undo, can_redo)))
+    assert_true(graph.undo(), "撤销边")
+    assert_eq(len(graph.edges()), 0, "撤销边后为空")
+    assert_true(graph.can_redo(), "边可重做")
+    assert_true(graph.redo(), "重做边")
+    assert_eq(graph.edges()[0].id, edge.id, "重做保留边 id")
+
+    assert_true(graph.remove_node(b.id), "删除节点")
+    assert_true(graph.undo(), "撤销删除节点")
+    assert_true(graph.node(b.id) is b, "撤销保留节点对象")
+    assert_eq(graph.edges()[0].id, edge.id, "撤销恢复边对象")
+    assert_true(graph.redo(), "重做删除节点")
+    assert_true(graph.node(b.id) is None, "重做删除节点")
+    assert_eq(len(graph.edges()), 0, "重做删除连带边")
+
+    assert_true(graph.undo(), "再次恢复节点")
+    assert_true(graph.clear() is None, "clear 返回 None")
+    assert_eq(len(graph.nodes()), 0, "清空图")
+    assert_true(graph.undo(), "撤销清空")
+    assert_eq(len(graph.nodes()), 2, "恢复清空前节点")
+    assert_eq(len(graph.edges()), 1, "恢复清空前边")
+    assert_true(graph.redo(), "重做清空")
+    assert_eq(len(graph.nodes()), 0, "重做清空")
+    assert_true(states, "history_changed 信号")
+
+    loaded = BlueprintGraph.from_dict({"nodes": [], "edges": []})
+    assert_true(not loaded.can_undo(), "加载图不应带编辑历史")
+
+
+# ---------------------------------------------------------------------------
+# 3. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
