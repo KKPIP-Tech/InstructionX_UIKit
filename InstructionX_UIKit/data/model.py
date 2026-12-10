@@ -138,6 +138,30 @@ class DataModel(QAbstractTableModel):
         self._rows.extend(normalized)
         self.endInsertRows()
 
+    def insert_rows(self, row: int, rows: Iterable[Row]) -> bool:
+        """在指定位置批量插入行，并发出标准插入信号。"""
+        normalized = self._normalize_rows(rows)
+        if not normalized:
+            return False
+        position = max(0, min(int(row), len(self._rows)))
+        last = position + len(normalized) - 1
+        self.beginInsertRows(QModelIndex(), position, last)
+        self._rows[position:position] = normalized
+        self.endInsertRows()
+        return True
+
+    def remove_rows(self, row: int, count: int = 1) -> bool:
+        """从指定位置批量移除行，并发出标准移除信号。"""
+        position = int(row)
+        amount = int(count)
+        if position < 0 or position >= len(self._rows) or amount <= 0:
+            return False
+        last = min(len(self._rows) - 1, position + amount - 1)
+        self.beginRemoveRows(QModelIndex(), position, last)
+        del self._rows[position : last + 1]
+        self.endRemoveRows()
+        return True
+
     def value(self, row: int, column: int | str) -> Any:
         """读取单元格原始值，缺失字段返回 ``None``。"""
         row_value = self._rows[int(row)]
