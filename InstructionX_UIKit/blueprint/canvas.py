@@ -320,6 +320,7 @@ class BlueprintCanvas(QWidget):
             edge = Edge.from_dict(ed)
             self.graph._edges[edge.id] = edge
             self.graph.edge_added.emit(edge)
+        self.graph.clear_history()
         view = data.get("view", {})
         self._zoom = max(ZOOM_MIN, min(ZOOM_MAX, float(view.get("zoom", 1.0))))
         off = view.get("offset", [0.0, 0.0])

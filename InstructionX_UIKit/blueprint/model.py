@@ -6,8 +6,9 @@
 - ``PinDirection`` / ``Pin``：引脚方向与引脚描述；
 - ``Edge``：一条输出引脚到输入引脚的连线；
 - ``BlueprintNode``：节点（引脚、属性、运行状态、耗时），可 JSON 序列化；
-- ``BlueprintGraph``：图容器，负责增删查与 ``add_edge`` 全量校验
-  （方向相反、类型兼容含 any 通配、单连接替换、禁止自连 / 重复）。
+- ``BlueprintGraph``：图容器，负责增删查、撤销 / 重做与
+  ``add_edge`` 全量校验（方向相反、类型兼容含 any 通配、
+  单连接替换、禁止自连 / 重复）。
 
 示例::
 
@@ -335,30 +336,137 @@ class BlueprintGraph(QObject):
     node_removed = Signal(str)
     edge_added = Signal(object)
     edge_removed = Signal(str)
+    history_changed = Signal(bool, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._nodes = {}
         self._edges = {}
+        self._undo_stack = []
+        self._redo_stack = []
+        self._history_replaying = False
+
+    # -- 撤销 / 重做 -----------------------------------------------------
+    def can_undo(self) -> bool:
+        """是否存在可撤销的模型操作。"""
+        return bool(self._undo_stack)
+
+    def can_redo(self) -> bool:
+        """是否存在可重做的模型操作。"""
+        return bool(self._redo_stack)
+
+    def clear_history(self) -> None:
+        """清空撤销 / 重做历史，不改变图内容。"""
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self.history_changed.emit(False, False)
+
+    def _emit_history_changed(self) -> None:
+        self.history_changed.emit(self.can_undo(), self.can_redo())
+
+    def _record_history(self, undo, redo) -> None:
+        if self._history_replaying:
+            return
+        self._undo_stack.append((undo, redo))
+        self._redo_stack.clear()
+        self._emit_history_changed()
+
+    def undo(self) -> bool:
+        """撤销最近一次节点或连线模型操作。"""
+        if not self._undo_stack:
+            return False
+        command = self._undo_stack.pop()
+        try:
+            self._history_replaying = True
+            command[0]()
+        except Exception:
+            self._undo_stack.append(command)
+            raise
+        finally:
+            self._history_replaying = False
+        self._redo_stack.append(command)
+        self._emit_history_changed()
+        return True
+
+    def redo(self) -> bool:
+        """重做最近一次已撤销的节点或连线模型操作。"""
+        if not self._redo_stack:
+            return False
+        command = self._redo_stack.pop()
+        try:
+            self._history_replaying = True
+            command[1]()
+        except Exception:
+            self._redo_stack.append(command)
+            raise
+        finally:
+            self._history_replaying = False
+        self._undo_stack.append(command)
+        self._emit_history_changed()
+        return True
+
+    # -- 内部原子操作 ----------------------------------------------------
+    def _add_node_raw(self, node: BlueprintNode) -> None:
+        self._nodes[node.id] = node
+        self.node_added.emit(node)
+
+    def _add_edge_raw(self, edge: Edge) -> None:
+        self._edges[edge.id] = edge
+        self.edge_added.emit(edge)
+
+    def _remove_edge_raw(self, edge_id: str):
+        edge = self._edges.pop(edge_id, None)
+        if edge is not None:
+            self.edge_removed.emit(edge_id)
+        return edge
+
+    def _remove_node_raw(self, node_id: str):
+        node = self._nodes.pop(node_id, None)
+        if node is None:
+            return None, []
+        edges = [
+            edge for edge in self._edges.values()
+            if edge.from_node == node_id or edge.to_node == node_id
+        ]
+        for edge in edges:
+            self._remove_edge_raw(edge.id)
+        self.node_removed.emit(node_id)
+        return node, edges
+
+    def _restore_node(self, node: BlueprintNode, edges: list) -> None:
+        self._add_node_raw(node)
+        for edge in edges:
+            self._add_edge_raw(edge)
+
+    def _clear_raw(self) -> None:
+        for edge_id in list(self._edges):
+            self._remove_edge_raw(edge_id)
+        for node_id in list(self._nodes):
+            self._nodes.pop(node_id, None)
+            self.node_removed.emit(node_id)
 
     # -- 节点 ------------------------------------------------------------
     def add_node(self, node: BlueprintNode) -> BlueprintNode:
         """加入节点（id 冲突时抛 ``ValueError``），发射 ``node_added``。"""
         if node.id in self._nodes:
             raise ValueError(f"节点 id 冲突: {node.id}")
-        self._nodes[node.id] = node
-        self.node_added.emit(node)
+        self._add_node_raw(node)
+        self._record_history(
+            lambda: self._remove_node_raw(node.id),
+            lambda: self._add_node_raw(node),
+        )
         return node
 
     def remove_node(self, node_id: str) -> bool:
         """移除节点并连带移除其全部边，发射相应信号；不存在返回 ``False``。"""
-        node = self._nodes.pop(node_id, None)
+        node = self._nodes.get(node_id)
         if node is None:
             return False
-        for edge in list(self._edges.values()):
-            if edge.from_node == node_id or edge.to_node == node_id:
-                self.remove_edge(edge.id)
-        self.node_removed.emit(node_id)
+        node, edges = self._remove_node_raw(node_id)
+        self._record_history(
+            lambda: self._restore_node(node, edges),
+            lambda: self._remove_node_raw(node_id),
+        )
         return True
 
     def node(self, node_id: str):
@@ -393,21 +501,41 @@ class BlueprintGraph(QObject):
             if (edge.from_node == from_node and edge.from_pin == from_pin
                     and edge.to_node == to_node and edge.to_pin == to_pin):
                 return None  # 完全重复
+        replaced = []
         if not p_in.multi:
-            for edge in list(self._edges.values()):
-                if edge.to_node == to_node and edge.to_pin == to_pin:
-                    self.remove_edge(edge.id)  # 单连接替换
+            replaced = [
+                edge for edge in self._edges.values()
+                if edge.to_node == to_node and edge.to_pin == to_pin
+            ]
+            for old_edge in replaced:
+                self._remove_edge_raw(old_edge.id)
         edge = Edge(_new_id(), from_node, from_pin, to_node, to_pin)
-        self._edges[edge.id] = edge
-        self.edge_added.emit(edge)
+        self._add_edge_raw(edge)
+        self._record_history(
+            lambda: self._undo_add_edge(edge, replaced),
+            lambda: self._redo_add_edge(edge, replaced),
+        )
         return edge
+
+    def _undo_add_edge(self, edge: Edge, replaced: list) -> None:
+        self._remove_edge_raw(edge.id)
+        for old_edge in replaced:
+            self._add_edge_raw(old_edge)
+
+    def _redo_add_edge(self, edge: Edge, replaced: list) -> None:
+        for old_edge in replaced:
+            self._remove_edge_raw(old_edge.id)
+        self._add_edge_raw(edge)
 
     def remove_edge(self, edge_id: str) -> bool:
         """移除边，发射 ``edge_removed``；不存在返回 ``False``。"""
-        edge = self._edges.pop(edge_id, None)
+        edge = self._remove_edge_raw(edge_id)
         if edge is None:
             return False
-        self.edge_removed.emit(edge_id)
+        self._record_history(
+            lambda: self._add_edge_raw(edge),
+            lambda: self._remove_edge_raw(edge.id),
+        )
         return True
 
     def edge(self, edge_id: str):
@@ -425,10 +553,21 @@ class BlueprintGraph(QObject):
 
     def clear(self) -> None:
         """清空全部节点与边（逐条发射移除信号，界面自动同步）。"""
-        for edge_id in list(self._edges.keys()):
-            self.remove_edge(edge_id)
-        for node_id in list(self._nodes.keys()):
-            self.remove_node(node_id)
+        if not self._nodes and not self._edges:
+            return
+        nodes = list(self._nodes.values())
+        edges = list(self._edges.values())
+        self._clear_raw()
+        self._record_history(
+            lambda: self._restore_state(nodes, edges),
+            lambda: self._clear_raw(),
+        )
+
+    def _restore_state(self, nodes: list, edges: list) -> None:
+        for node in nodes:
+            self._add_node_raw(node)
+        for edge in edges:
+            self._add_edge_raw(edge)
 
     # -- 序列化 ----------------------------------------------------------
     def to_dict(self) -> dict:
@@ -448,4 +587,5 @@ class BlueprintGraph(QObject):
             edge = Edge.from_dict(ed)
             graph._edges[edge.id] = edge
             graph.edge_added.emit(edge)
+        graph.clear_history()
         return graph
