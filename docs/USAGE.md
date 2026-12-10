@@ -482,6 +482,8 @@ model = DataModel(
 )
 view.setModel(model)                  # view 可以是任意 QTableView 子类
 model.append_rows([{"name": "王芳", "score": 92}])
+model.insert_rows(0, [{"name": "赵六", "score": 88}])
+model.remove_rows(1, 1)
 model.set_rows([])                    # 空数据由上层视图决定占位呈现
 ```
 
