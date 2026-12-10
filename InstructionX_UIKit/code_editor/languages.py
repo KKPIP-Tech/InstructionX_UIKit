@@ -9,6 +9,7 @@
 - ``ts``        .ts / .tsx / .mts / .cts
 - ``json``      .json
 - ``sql``       .sql
+- ``log``       .log
 - ``html``      .html / .htm / .xhtml
 - ``css``       .css
 - ``markdown``  .md / .markdown / .mdown
@@ -39,6 +40,7 @@ __all__ = [
     "TS_RULES",
     "JSON_RULES",
     "SQL_RULES",
+    "LOG_RULES",
     "HTML_RULES",
     "CSS_RULES",
     "MARKDOWN_RULES",
@@ -280,6 +282,27 @@ SQL_RULES = [
 ]
 
 # ---------------------------------------------------------------------------
+# Log
+# ---------------------------------------------------------------------------
+
+LOG_RULES = [
+    HighlightRule(
+        r"\b\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+-]+)?\b", "number"
+    ),
+    HighlightRule(
+        r"(?i)\b(?:trace|debug|info|notice|warn|warning|error|fatal|critical)\b",
+        "keyword",
+    ),
+    HighlightRule(r"\b[A-Za-z_][A-Za-z0-9_.-]*(?=\s*=)", "property"),
+    HighlightRule(r"\[[^\]\n]+\]", "punctuation"),
+    HighlightRule(r"\b\d+(?:\.\d+)?\b", "number"),
+    HighlightRule(r"https?://[^\s<>]+", "string"),
+    HighlightRule(r'"(?:\\.|[^"\\\n])*"', "string"),
+    HighlightRule(r"'(?:\\.|[^'\\\n])*'", "string"),
+    HighlightRule(r"^[ \t]*(?:#|//)[^\n]*", "comment"),
+]
+
+# ---------------------------------------------------------------------------
 # HTML
 # ---------------------------------------------------------------------------
 
@@ -364,6 +387,7 @@ register_language("ts", _factory("ts", TS_RULES),
                   ["ts", "tsx", "mts", "cts"])
 register_language("json", _factory("json", JSON_RULES), ["json"])
 register_language("sql", _factory("sql", SQL_RULES), ["sql"])
+register_language("log", _factory("log", LOG_RULES), ["log"])
 register_language("html", _factory("html", HTML_RULES),
                   ["html", "htm", "xhtml"])
 register_language("css", _factory("css", CSS_RULES), ["css"])
