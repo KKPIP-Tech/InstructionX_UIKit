@@ -1641,7 +1641,7 @@ graph.history_changed.connect(
 graph.clear_history()                             # 保留当前图，清除历史
 ```
 
-节点、连线、单连接替换和清空操作均按一次模型操作记录。撤销 / 重做会保留
+节点、连线、单连接替换、节点拖动和清空操作均按一次模型操作记录。撤销 / 重做会保留
 节点与边对象身份，并通过原有增删信号同步画布。`BlueprintGraph.from_dict()`
 和 `BlueprintCanvas.from_dict()` 加载完成后自动清空历史，打开文件不会生成撤销项。
 
