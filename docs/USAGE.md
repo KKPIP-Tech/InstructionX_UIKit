@@ -497,6 +497,13 @@ proxy.set_filter_text("张")
 grid.set_model(proxy)
 ```
 
+需要多个条件时可以使用 `set_filter_terms()`。默认要求每个条件都命中，
+`match_all=False` 时任一条件命中即可。该接口仍只匹配模型的显示文本。
+
+```python
+proxy.set_filter_terms(["张", "管理员"], match_all=True)
+```
+
 **DataGrid**（`data_grid.py`）—— 基于 Qt Model/View 的高密度数据表格。它只
 负责视图、行高和空态，不复制数据，也不为单元格创建独立 QWidget。
 
