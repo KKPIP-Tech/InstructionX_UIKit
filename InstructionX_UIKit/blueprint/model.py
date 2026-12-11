@@ -513,6 +513,22 @@ class BlueprintGraph(QObject):
         """全部节点列表（插入序）。"""
         return list(self._nodes.values())
 
+    def search_nodes(self, query: str = "") -> list:
+        """按节点 ID、类型名或标题搜索当前图节点。
+
+        空查询返回插入顺序的全部节点。匹配只使用模型元数据，不解释
+        properties 中的宿主业务字段。
+        """
+        keyword = str(query or "").strip().casefold()
+        if not keyword:
+            return self.nodes()
+        return [
+            node for node in self._nodes.values()
+            if keyword in node.id.casefold()
+            or keyword in node.type_name.casefold()
+            or keyword in node.title.casefold()
+        ]
+
     # -- 边 --------------------------------------------------------------
     def add_edge(self, from_node: str, from_pin: str,
                  to_node: str, to_pin: str):
