@@ -44,6 +44,7 @@ from .registry import (
     register_node_type,
     register_pin_type,
 )
+from .spatial_index import SpatialIndex
 
 __all__ = [
     # model
@@ -52,6 +53,7 @@ __all__ = [
     "Edge",
     "BlueprintNode",
     "BlueprintGraph",
+    "SpatialIndex",
     "types_compatible",
     # registry
     "NodeSpec",
