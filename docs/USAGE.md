@@ -1615,7 +1615,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 | 边 | `Edge` | `from_*`（输出端）→ `to_*`（输入端） |
 | 空间索引 | `SpatialIndex` | 固定网格矩形索引，供画布框选和连线磁吸做粗筛 |
 | 注册表 | `NodeRegistry` / `register_node_type` | 节点类型单例注册表：注册 / 搜索 / 分类 / `create`，键为 `(owner, type_name)`，支持命名空间隔离；`register_pin_type` 扩展引脚配色 |
-| 画布 | `BlueprintCanvas` | 平移 / 缩放 / 框选 / 拖线建边 / 创建与右键菜单 / Delete 删除 / 序列化 |
+| 画布 | `BlueprintCanvas` | 平移 / 缩放 / 框选 / 拖线建边 / 创建与右键菜单 / Delete 删除 / 序列化 / 节点搜索与定位 |
 | 运行指示 | `ExecutionController` | 经 `canvas.execution()` 取得：仅做 UI 状态展示，**不执行业务逻辑** |
 
 ### 9.2 快速上手（10 行）
@@ -1648,6 +1648,17 @@ graph.clear_history()                             # 保留当前图，清除历�
 
 `BlueprintCanvas` 内部维护 `SpatialIndex`。框选和连线磁吸先按场景矩形粗筛，
 再执行完整的节点与引脚几何判断。节点增删、拖动、尺寸变化和视图恢复会同步更新索引。
+
+节点搜索只使用组件维护的节点元数据，不解释宿主业务字段。模型和画布都支持按节点 ID、类型名或标题
+检索，画布还可以把命中的节点居中并选中：
+
+```python
+matches = canvas.search_nodes("推理")
+if matches:
+    canvas.focus_node(matches[0].id)
+```
+
+宿主如果需要按 `properties` 或外部业务数据筛选，应自行读取节点并实现筛选逻辑。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
