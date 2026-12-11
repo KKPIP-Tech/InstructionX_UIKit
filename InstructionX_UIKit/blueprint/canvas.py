@@ -1325,6 +1325,7 @@ class BlueprintCanvas(QWidget):
         """
         p.fillRect(self.rect(), QColor(str(T("color.bg.base"))))
         self._draw_grid(p)
+        self._draw_groups(p)
         self._draw_selection_glow(p)
         if dirty_view is not None and not dirty_view.isNull():
             tl = self.view_to_scene(QPointF(dirty_view.topLeft()))
@@ -1372,6 +1373,32 @@ class BlueprintCanvas(QWidget):
             rect = vr if rect is None else rect.united(vr)
         if rect is not None:
             self.update(rect.toAlignedRect().intersected(self.rect()))
+
+    def _draw_groups(self, p: QPainter) -> None:
+        """绘制分组背景和标题，位于边与节点控件下方。"""
+        if not self.graph.groups():
+            return
+        fill = _cached_color(str(T("color.primary")))
+        fill.setAlpha(16)
+        border = _cached_color(str(T("color.primary")))
+        border.setAlpha(120)
+        text_color = _cached_color(str(T("color.text.secondary")))
+        radius = float(T("radius.lg"))
+        p.save()
+        p.translate(self._offset)
+        p.scale(self._zoom, self._zoom)
+        for group in self.graph.groups():
+            rect = self.group_bounds(group.id)
+            if rect.isNull():
+                continue
+            p.setPen(QPen(border, 1.2 / max(self._zoom, 0.01)))
+            p.setBrush(fill)
+            p.drawRoundedRect(rect, radius, radius)
+            if group.title:
+                p.setPen(text_color)
+                p.drawText(rect.adjusted(8.0, 4.0, -8.0, -rect.height() + 22.0),
+                           Qt.AlignLeft | Qt.AlignVCenter, group.title)
+        p.restore()
 
     def _draw_selection_glow(self, p: QPainter) -> None:
         """选中节点的 shadow.md 外发光（画布层自绘，替代 QGraphicsEffect）。
