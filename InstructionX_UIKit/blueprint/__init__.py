@@ -46,6 +46,7 @@ from .registry import (
     register_pin_type,
 )
 from .spatial_index import SpatialIndex
+from .visual import GraphNodeVisualContribution, GraphNodeVisualRegistry
 
 __all__ = [
     # model
@@ -56,6 +57,8 @@ __all__ = [
     "BlueprintGroup",
     "BlueprintGraph",
     "SpatialIndex",
+    "GraphNodeVisualContribution",
+    "GraphNodeVisualRegistry",
     "types_compatible",
     # registry
     "NodeSpec",
