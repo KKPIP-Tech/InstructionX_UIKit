@@ -1735,10 +1735,11 @@ GUI 线程按既有顺序生成背景、边、节点与自定义体的最终快�
 ```python
 data = canvas.to_dict()      # {"graph": {...}, "view": {"zoom", "offset"}}
 canvas.from_dict(data)       # 重建节点 / 边并还原视图状态
-graph.to_dict()              # 仅数据层：{"nodes": [...], "edges": [...]}
+graph.to_dict()              # 仅数据层：{"schema_version": 1, "nodes": [...], "edges": [...]}
 ```
 
 全部 JSON 友好（`json.dumps` 可直接序列化），含节点位置、引脚、properties 与画布 zoom/offset。
+`BlueprintGraph.from_dict()` 兼容没有版本号的旧图，未来版本会明确拒绝并保留当前图。
 
 ### 9.8 应用场景
 
