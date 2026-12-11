@@ -462,7 +462,81 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 7. 边校验矩阵
+# 7. 节点网格吸附
+# ---------------------------------------------------------------------------
+
+@check("画布：节点网格吸附、原点、历史与索引")
+def _():
+    graph = BlueprintGraph()
+    first = BlueprintNode("start", "开始", node_id="snap-a")
+    first.add_output("out", "输出", "exec")
+    first.pos = QPointF(-31, -11)
+    first.properties["owner_data"] = "keep-a"
+    second = BlueprintNode("end", "结束", node_id="snap-b")
+    second.add_input("in", "输入", "exec")
+    second.pos = QPointF(31, 49)
+    second.properties["owner_data"] = "keep-b"
+    graph.add_node(first)
+    graph.add_node(second)
+    edge = graph.add_edge(first.id, "out", second.id, "in")
+    assert_true(edge is not None, "吸附前建边")
+    graph.clear_history()
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(900, 600)
+    canvas.show()
+    app.processEvents()
+    try:
+        canvas.select_nodes([second.id, first.id])
+        edge_before = edge.to_dict()
+        properties_before = {
+            first.id: dict(first.properties),
+            second.id: dict(second.properties),
+        }
+        assert_true(canvas.snap_nodes(20), "默认原点网格吸附")
+        assert_eq(first.pos, QPointF(-40, -20), "负坐标吸附")
+        assert_eq(second.pos, QPointF(40, 40), "正坐标吸附")
+        assert_eq(canvas.selected_nodes(), [second.id, first.id],
+                  "吸附保持选中顺序")
+        assert_eq(edge.to_dict(), edge_before, "吸附保持边结构")
+        assert_eq(first.properties, properties_before[first.id],
+                  "吸附不修改第一节点业务属性")
+        assert_eq(second.properties, properties_before[second.id],
+                  "吸附不修改第二节点业务属性")
+        for node in (first, second):
+            assert_eq(canvas._spatial_index.rect(node.id),
+                      QRectF(node.pos, node.size), "吸附更新空间索引")
+        assert_true(graph.undo(), "吸附可撤销")
+        assert_eq(first.pos, QPointF(-31, -11), "撤销第一节点位置")
+        assert_eq(second.pos, QPointF(31, 49), "撤销第二节点位置")
+        assert_true(graph.redo(), "吸附可重做")
+        assert_eq(first.pos, QPointF(-40, -20), "重做第一节点位置")
+        assert_eq(second.pos, QPointF(40, 40), "重做第二节点位置")
+        assert_true(not canvas.snap_nodes(20), "重复吸附不产生历史")
+
+        canvas.clear_selection()
+        assert_true(not canvas.snap_nodes(20), "空选择不吸附")
+        first.pos = QPointF(13, 26)
+        second.pos = QPointF(46, 71)
+        canvas._update_view()
+        graph.clear_history()
+        assert_true(canvas.snap_nodes(20, [second.id, first.id],
+                                       origin=QPointF(5, 7)),
+                    "显式原点吸附")
+        assert_eq(first.pos, QPointF(5, 27), "原点吸附第一节点")
+        assert_eq(second.pos, QPointF(45, 67), "原点吸附第二节点")
+        assert_eq(canvas.selected_nodes(), [], "显式吸附不改变选择")
+        try:
+            canvas.snap_nodes(0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("零网格尺寸应拒绝")
+    finally:
+        canvas.close()
+
+
+# ---------------------------------------------------------------------------
+# 8. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
