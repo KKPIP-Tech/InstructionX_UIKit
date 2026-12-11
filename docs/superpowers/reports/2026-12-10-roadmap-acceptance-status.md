@@ -10,6 +10,7 @@
 - SQL、Log 源码、测试和文档均按小功能独立提交。源码已在 `uniform_style`，测试已在合并源码后的 `uniform_test`，两个分支均已推送远端。
 - BlueprintGraph 增加模型级撤销 / 重做，覆盖节点、连线、单连接替换、清空和序列化加载后的历史清理。节点与边对象身份在撤销 / 重做中保留。
 - BlueprintGraph 序列化增加 `schema_version`，兼容没有版本号的旧图，并对未来版本给出明确错误。
+- BlueprintCanvas 增加固定网格 `SpatialIndex`，框选与连线磁吸先做矩形粗筛，节点增删、拖动、尺寸变化和视图恢复会维护索引。
 
 ## 当前自动化证据
 
