@@ -234,6 +234,25 @@ class NodeRegistry:
             return True
         return self._specs.pop((None, type_name), None) is not None
 
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理指定 owner 的全部节点类型，重复调用保持幂等。
+
+        该方法只删除精确的 ``(owner, type_name)`` 条目，不会触碰全局类型
+        或其他 owner。``owner=None`` 明确拒绝，避免插件卸载误删全局内置类型。
+        已创建的 ``BlueprintNode`` 和 ``NodeWidget`` 不会因此被销毁。
+        """
+        if owner is None:
+            raise ValueError("clear_owner 不接受 None")
+        owner = str(owner)
+        type_names = tuple(
+            type_name
+            for registered_owner, type_name in self._specs
+            if registered_owner == owner
+        )
+        for type_name in type_names:
+            del self._specs[(owner, type_name)]
+        return type_names
+
     def spec(self, type_name: str, owner: str = None):
         """按类型名取 ``NodeSpec``，未注册返回 ``None``。
 
