@@ -238,6 +238,68 @@ class BlueprintCanvas(QWidget):
             self.select_nodes([node_id])
         return True
 
+    def align_nodes(self, mode: str, node_ids=None) -> bool:
+        """按几何边界对齐节点，并作为一次操作写入撤销历史。
+
+        ``mode`` 支持 ``left``、``right``、``top``、``bottom``、
+        ``hcenter`` 和 ``vcenter``。未传 ``node_ids`` 时使用当前选中
+        节点。对齐只读取节点几何信息，不触碰 ``properties`` 或边。
+        返回值表示是否实际改变了节点位置。
+        """
+        mode = str(mode or "").strip().casefold()
+        modes = {"left", "right", "top", "bottom", "hcenter", "vcenter"}
+        if mode not in modes:
+            raise ValueError(f"未知节点对齐模式: {mode!r}")
+
+        if node_ids is None:
+            ids = list(self._selected_nodes)
+        else:
+            if isinstance(node_ids, str):
+                node_ids = [node_ids]
+            ids = []
+            for node_id in node_ids:
+                node_id = str(node_id)
+                if node_id in ids or self.graph.node(node_id) is None:
+                    continue
+                ids.append(node_id)
+        nodes = [self.graph.node(node_id) for node_id in ids]
+        if len(nodes) < 2:
+            return False
+
+        self._settle_view_gesture()
+        left = min(node.pos.x() for node in nodes)
+        top = min(node.pos.y() for node in nodes)
+        right = max(node.pos.x() + node.size.width() for node in nodes)
+        bottom = max(node.pos.y() + node.size.height() for node in nodes)
+        hcenter = (left + right) / 2.0
+        vcenter = (top + bottom) / 2.0
+        before = {node.id: QPointF(node.pos) for node in nodes}
+        after = {}
+        for node in nodes:
+            x, y = node.pos.x(), node.pos.y()
+            if mode == "left":
+                x = left
+            elif mode == "right":
+                x = right - node.size.width()
+            elif mode == "top":
+                y = top
+            elif mode == "bottom":
+                y = bottom - node.size.height()
+            elif mode == "hcenter":
+                x = hcenter - node.size.width() / 2.0
+            else:
+                y = vcenter - node.size.height() / 2.0
+            position = QPointF(x, y)
+            after[node.id] = position
+            if position != node.pos:
+                node.pos = position
+                node.changed.emit()
+
+        changed = self.graph.record_node_positions(before, after)
+        if changed:
+            self._update_view()
+        return changed
+
     def fit_view(self) -> None:
         """适应视图：全部节点居中可见（含边距，缩放夹在合法范围）。
 
