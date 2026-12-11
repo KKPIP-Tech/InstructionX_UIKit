@@ -335,7 +335,25 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 5. 边校验矩阵
+# 5. 图节点搜索
+# ---------------------------------------------------------------------------
+
+@check("图模型：节点元数据搜索")
+def _():
+    graph = BlueprintGraph()
+    graph.add_node(BlueprintNode("load_image", "加载图像", node_id="search-a"))
+    graph.add_node(BlueprintNode("infer", "模型推理", node_id="search-b"))
+    assert_eq([node.id for node in graph.search_nodes("图像")],
+              ["search-a"], "标题搜索")
+    assert_eq([node.id for node in graph.search_nodes("INFER")],
+              ["search-b"], "类型名大小写")
+    assert_eq([node.id for node in graph.search_nodes("search")],
+              ["search-a", "search-b"], "ID 搜索")
+    assert_eq(len(graph.search_nodes()), 2, "空查询返回全部")
+
+
+# ---------------------------------------------------------------------------
+# 6. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
@@ -733,6 +751,11 @@ def _():
     node_center = na.pos + QPointF(na.size.width() / 2, na.size.height() / 2)
     assert_true((center_scene - node_center).manhattanLength() < 4.0,
                 "center_on 对准节点中心")
+    assert_eq([node.id for node in c.search_nodes("load")], [a.id],
+              "画布代理搜索")
+    assert_true(c.focus_node(a.id), "focus_node 找到节点")
+    assert_eq(c.selected_nodes(), [a.id], "focus_node 默认选中")
+    assert_true(not c.focus_node("missing"), "focus_node 未命中")
     c.close()
 
 
