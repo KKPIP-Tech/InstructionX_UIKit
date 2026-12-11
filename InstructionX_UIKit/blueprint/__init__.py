@@ -28,6 +28,7 @@ from .edge_widget import EdgeWidget, TempWire, bezier_path
 from .execution import ExecutionController
 from .menu import NodeContextMenu, NodeCreationMenu
 from .model import (
+    BlueprintGroup,
     BlueprintGraph,
     BlueprintNode,
     Edge,
@@ -52,6 +53,7 @@ __all__ = [
     "Pin",
     "Edge",
     "BlueprintNode",
+    "BlueprintGroup",
     "BlueprintGraph",
     "SpatialIndex",
     "types_compatible",

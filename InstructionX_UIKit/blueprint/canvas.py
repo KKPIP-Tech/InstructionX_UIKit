@@ -452,14 +452,16 @@ class BlueprintCanvas(QWidget):
                 f"不支持的蓝图序列化版本: {version}，当前版本为 "
                 f"{self.graph.SCHEMA_VERSION}"
             )
+        loaded = BlueprintGraph.from_dict(gdata)
         self.graph.clear()
-        for nd in gdata.get("nodes", []):
-            self.graph.add_node(BlueprintNode.from_dict(nd))
-        from .model import Edge
-        for ed in gdata.get("edges", []):
-            edge = Edge.from_dict(ed)
+        for node in loaded.nodes():
+            self.graph.add_node(node)
+        for edge in loaded.edges():
             self.graph._edges[edge.id] = edge
             self.graph.edge_added.emit(edge)
+        for group in loaded.groups():
+            self.graph._groups[group.id] = group
+            self.graph.group_added.emit(group)
         self.graph.clear_history()
         view = data.get("view", {})
         self._zoom = max(ZOOM_MIN, min(ZOOM_MAX, float(view.get("zoom", 1.0))))
