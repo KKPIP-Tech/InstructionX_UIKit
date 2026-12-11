@@ -69,7 +69,7 @@ def assert_eq(actual, expected, msg=""):
 # ---------------------------------------------------------------------------
 
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -88,6 +88,7 @@ from InstructionX_UIKit.blueprint import (  # noqa: E402
     NodeRegistry,
     NodeSpec,
     PinDirection,
+    SpatialIndex,
     format_elapsed,
     pin_color,
     register_node_type,
@@ -311,7 +312,27 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 4. 边校验矩阵
+# 4. 空间索引
+# ---------------------------------------------------------------------------
+
+@check("空间索引：矩形查询、更新、删除与插入顺序")
+def _():
+    index = SpatialIndex(cell_size=100)
+    index.insert("first", QRectF(0, 0, 20, 20))
+    index.insert("second", QRectF(180, 0, 20, 20))
+    index.insert("negative", QRectF(-120, 0, 20, 20))
+    assert_eq(index.query(QRectF(-10, -10, 40, 40)), ["first"], "正向查询")
+    assert_eq(index.query(QRectF(160, -10, 60, 40)), ["second"], "远端查询")
+    index.update("first", QRectF(300, 0, 20, 20))
+    assert_eq(index.query(QRectF(0, 0, 50, 50)), [], "更新移除旧格")
+    assert_eq(index.query(QRectF(290, 0, 40, 40)), ["first"], "更新进入新格")
+    assert_true(index.remove("second"), "删除已存在 ID")
+    assert_true(not index.remove("second"), "重复删除返回 False")
+    assert_eq(len(index), 2, "索引数量")
+
+
+# ---------------------------------------------------------------------------
+# 5. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
