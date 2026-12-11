@@ -225,6 +225,19 @@ class BlueprintCanvas(QWidget):
         self._offset = QPointF(self.width() / 2, self.height() / 2) - center * self._zoom
         self._update_view()
 
+    def search_nodes(self, query: str = "") -> list:
+        """搜索当前图节点，返回模型节点列表。"""
+        return self.graph.search_nodes(query)
+
+    def focus_node(self, node_id: str, select: bool = True) -> bool:
+        """将视图定位到节点，可选中该节点并返回是否找到。"""
+        if self.graph.node(node_id) is None:
+            return False
+        self.center_on(node_id)
+        if select:
+            self.select_nodes([node_id])
+        return True
+
     def fit_view(self) -> None:
         """适应视图：全部节点居中可见（含边距，缩放夹在合法范围）。
 
