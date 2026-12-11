@@ -1697,10 +1697,12 @@ canvas.select_nodes(["node-a", "node-b"])
 group = canvas.group_nodes(title="预处理")
 canvas.group_bounds(group.id)
 canvas.ungroup_nodes(group.id)
+canvas.move_group(group.id, QPointF(24, 16))
 ```
 
 未传分组 ID 的 `ungroup_nodes()` 要求当前选择全部属于同一分组。
 画布会在节点和连线下方绘制分组背景、边框与标题，组框随节点几何和主题实时更新。
+`move_group()` 按场景位移整组节点，并把整次移动记录为一条位置撤销项。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
