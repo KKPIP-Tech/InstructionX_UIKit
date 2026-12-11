@@ -397,6 +397,32 @@ class BlueprintCanvas(QWidget):
         margin = max(0.0, float(padding))
         return rect.adjusted(-margin, -margin - 22.0, margin, margin)
 
+    def move_group(self, group_id: str, delta: QPointF) -> bool:
+        """按场景位移平移整组节点，并作为一次位置历史记录。"""
+        group = self.graph.group(group_id)
+        if group is None:
+            return False
+        nodes = [self.graph.node(node_id) for node_id in group.node_ids]
+        nodes = [node for node in nodes if node is not None]
+        delta = QPointF(delta)
+        if not nodes or delta.isNull():
+            return False
+
+        self._settle_view_gesture()
+        before = {node.id: QPointF(node.pos) for node in nodes}
+        after = {
+            node.id: QPointF(node.pos + delta)
+            for node in nodes
+        }
+        for node in nodes:
+            node.pos = after[node.id]
+        for node in nodes:
+            node.changed.emit()
+        changed = self.graph.record_node_positions(before, after)
+        if changed:
+            self._update_view()
+        return changed
+
     def fit_view(self) -> None:
         """适应视图：全部节点居中可见（含边距，缩放夹在合法范围）。
 
