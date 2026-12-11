@@ -302,6 +302,43 @@ def _():
         pump()
 
 
+@check("组框标题拖动整组节点")
+def _():
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    try:
+        group = canvas.group_nodes(["a", "b"], title="流程", group_id="drag-group")
+        assert group is not None
+        before = {
+            node_id: QPointF(graph.node(node_id).pos)
+            for node_id in group.node_ids
+        }
+        bounds = canvas.group_bounds(group.id)
+        start = canvas.scene_to_view(bounds.topLeft() + QPointF(10, 10))
+        start_point = QPoint(round(start.x()), round(start.y()))
+        end_point = start_point + QPoint(32, 18)
+        QTest.mousePress(viewport._view, Qt.LeftButton, Qt.NoModifier,
+                         start_point)
+        QTest.mouseMove(viewport._view, end_point)
+        QTest.mouseRelease(viewport._view, Qt.LeftButton, Qt.NoModifier,
+                           end_point)
+        viewport._sync_now()
+        delta = QPointF(end_point - start_point) / canvas.zoom()
+        for node_id, position in before.items():
+            actual = graph.node(node_id).pos
+            expected = position + delta
+            assert (actual - expected).manhattanLength() < 1.0, (
+                node_id, actual, expected)
+        assert canvas.selected_nodes() == group.node_ids
+        assert graph.undo()
+        for node_id, position in before.items():
+            assert graph.node(node_id).pos == position
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
 @check("Blueprint 生产工厂 canvas 选项与默认后端")
 def _():
     from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
