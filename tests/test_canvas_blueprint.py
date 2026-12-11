@@ -281,6 +281,27 @@ def _():
         pump()
 
 
+@check("原生分组组框、标题与场景快照")
+def _():
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    try:
+        group = canvas.group_nodes(["a", "b"], title="流程", group_id="scene-group")
+        assert group is not None
+        viewport._sync_now()
+        static_commands = viewport._static_scene.commands
+        assert any(command[0] == "round_rect_border"
+                   for command in static_commands)
+        texts = {command[1] for command in static_commands
+                 if command[0] == "text"}
+        assert "流程" in texts
+        assert_matches(viewport, canvas, "group_frame")
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
 @check("Blueprint 生产工厂 canvas 选项与默认后端")
 def _():
     from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
