@@ -607,7 +607,57 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 9. 边校验矩阵
+# 9. 画布分组代理
+# ---------------------------------------------------------------------------
+
+@check("画布：分组代理、选择与外接矩形")
+def _():
+    graph = BlueprintGraph()
+    first = BlueprintNode("start", "开始", node_id="canvas-group-a")
+    first.pos = QPointF(80, 120)
+    second = BlueprintNode("end", "结束", node_id="canvas-group-b")
+    second.pos = QPointF(360, 260)
+    graph.add_node(first)
+    graph.add_node(second)
+    graph.clear_history()
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(900, 600)
+    canvas.show()
+    app.processEvents()
+    try:
+        canvas.select_nodes([second.id, first.id])
+        group = canvas.group_nodes(title="流程", group_id="canvas-group")
+        assert_true(group is not None, "当前选择创建分组")
+        assert_eq(group.node_ids, [second.id, first.id], "代理保留选择顺序")
+        bounds = canvas.group_bounds(group.id)
+        expected = QRectF(first.pos, first.size).united(
+            QRectF(second.pos, second.size)).adjusted(-20, -42, 20, 20)
+        assert_eq(bounds, expected, "代理返回分组外接矩形")
+        assert_true(canvas.ungroup_nodes(), "同组选择默认解组")
+        assert_eq(graph.groups(), [], "默认解组结果")
+
+        canvas.clear_selection()
+        group = canvas.group_nodes([first.id, second.id], "显式流程",
+                                   "explicit-group")
+        assert_true(group is not None, "显式节点创建分组")
+        assert_eq(canvas.selected_nodes(), [], "显式分组不改变选择")
+        assert_true(not canvas.ungroup_nodes(), "无统一选择时不默认解组")
+        assert_true(canvas.ungroup_nodes(group.id), "显式 ID 解组")
+
+        first_group = canvas.group_nodes([first.id], "第一组", "group-a")
+        second_group = canvas.group_nodes([second.id], "第二组", "group-b")
+        assert_true(first_group is not None and second_group is not None,
+                    "单节点分组")
+        canvas.select_nodes([first.id, second.id])
+        assert_true(not canvas.ungroup_nodes(), "跨组选择不默认解组")
+        canvas.clear_selection()
+        assert_true(canvas.group_nodes([]) is None, "空选择不创建分组")
+    finally:
+        canvas.close()
+
+
+# ---------------------------------------------------------------------------
+# 10. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
