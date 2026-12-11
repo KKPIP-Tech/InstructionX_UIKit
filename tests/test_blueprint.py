@@ -394,6 +394,22 @@ def _():
     text = json.dumps(graph.to_dict(), ensure_ascii=False)
     graph2 = BlueprintGraph.from_dict(json.loads(text))
     assert_eq(graph2.to_dict(), graph.to_dict(), "graph 往返应相等")
+    assert_eq(graph.to_dict()["schema_version"], BlueprintGraph.SCHEMA_VERSION,
+              "图 Schema 版本")
+    legacy = graph.to_dict()
+    legacy.pop("schema_version")
+    assert_eq(BlueprintGraph.from_dict(legacy).to_dict(), graph.to_dict(),
+              "无版本旧图兼容")
+    try:
+        BlueprintGraph.from_dict({
+            "schema_version": BlueprintGraph.SCHEMA_VERSION + 1,
+            "nodes": [],
+            "edges": [],
+        })
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("未来图 Schema 版本必须拒绝")
 
     # 画布视图状态
     register_test_types()
