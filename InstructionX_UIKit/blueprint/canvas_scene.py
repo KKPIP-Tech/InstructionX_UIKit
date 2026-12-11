@@ -155,6 +155,38 @@ def _rounded(rect, radius):
     return path
 
 
+def _groups(commands, canvas):
+    groups = canvas.graph.groups()
+    if not groups:
+        return
+    fill = QColor(T("color.primary"))
+    fill.setAlpha(16)
+    border = QColor(T("color.primary"))
+    border.setAlpha(120)
+    text_color = QColor(T("color.text.secondary"))
+    radius = float(T("radius.lg"))
+    commands.append(("save",))
+    commands.append(("translate", QPointF(canvas._offset)))
+    commands.append(("scale", canvas._zoom, canvas._zoom))
+    for group in groups:
+        rect = canvas.group_bounds(group.id)
+        if rect.isNull():
+            continue
+        commands.append(("round_rect_border", QRectF(rect), radius,
+                         fill, border, 1.2 / max(canvas._zoom, 0.01)))
+        if group.title:
+            widget = next((canvas._node_widgets.get(node_id)
+                           for node_id in group.node_ids
+                           if canvas._node_widgets.get(node_id) is not None), None)
+            if widget is not None:
+                _text(commands, group.title,
+                      rect.adjusted(8.0, 4.0, -8.0, -rect.height() + 22.0),
+                      widget._title_font(), text_color,
+                      QCanvasPainter.TextAlign.Left,
+                      QCanvasPainter.TextBaseline.Middle)
+    commands.append(("restore",))
+
+
 def _edges(commands, canvas, flowing=None):
     commands.append(("save",))
     commands.append(("translate", QPointF(canvas._offset)))
@@ -308,6 +340,7 @@ def build_blueprint_flow(canvas):
 def build_blueprint_scenes(canvas):
     static = _grid_scene(canvas)
     static_commands = list(static.commands)
+    _groups(static_commands, canvas)
     _selection_glow(static_commands, canvas)
     _edges(static_commands, canvas, flowing=False)
     static = CanvasStaticScene(static_commands, (static.key, blueprint_scene_key(canvas)))
