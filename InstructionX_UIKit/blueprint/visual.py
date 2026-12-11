@@ -157,6 +157,12 @@ class GraphNodeVisualRegistry(QObject):
         contribution = self.contribution(visual_id)
         if contribution is None:
             raise KeyError(f"未注册的视觉贡献: {visual_id!r}")
+        node_type = getattr(node, "type_name", None)
+        if node_type != contribution.node_type:
+            raise ValueError(
+                f"视觉贡献 {contribution.visual_id!r} 不适用于节点类型 "
+                f"{node_type!r}"
+            )
         if not contribution.is_visible(node):
             return None
         return contribution.factory(node, parent)
