@@ -23,6 +23,7 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, Q
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
+import math
 import os
 
 from ..theme import T, ThemeManager
@@ -294,6 +295,62 @@ class BlueprintCanvas(QWidget):
             if position != node.pos:
                 node.pos = position
                 node.changed.emit()
+
+        changed = self.graph.record_node_positions(before, after)
+        if changed:
+            self._update_view()
+        return changed
+
+    def snap_nodes(self, grid_size: float = 20.0, node_ids=None,
+                   origin: QPointF = None) -> bool:
+        """将节点左上角吸附到最近的场景网格位置。
+
+        未传 ``node_ids`` 时使用当前选中节点。``origin`` 是网格原点，
+        缺省为场景原点。吸附只读取节点位置，不触碰 ``properties`` 或边，
+        每次实际移动作为一条撤销记录。返回值表示是否发生移动。
+        """
+        grid = float(grid_size)
+        if not math.isfinite(grid) or grid <= 0.0:
+            raise ValueError("grid_size 必须为有限正数")
+
+        if node_ids is None:
+            ids = list(self._selected_nodes)
+        else:
+            if isinstance(node_ids, str):
+                node_ids = [node_ids]
+            ids = []
+            for node_id in node_ids:
+                node_id = str(node_id)
+                if node_id in ids or self.graph.node(node_id) is None:
+                    continue
+                ids.append(node_id)
+        nodes = [self.graph.node(node_id) for node_id in ids]
+        if not nodes:
+            return False
+
+        self._settle_view_gesture()
+        grid_origin = QPointF() if origin is None else QPointF(origin)
+
+        def snap(value: float, base: float) -> float:
+            return base + math.floor((value - base) / grid + 0.5) * grid
+
+        before = {node.id: QPointF(node.pos) for node in nodes}
+        after = {
+            node.id: QPointF(
+                snap(node.pos.x(), grid_origin.x()),
+                snap(node.pos.y(), grid_origin.y()),
+            )
+            for node in nodes
+        }
+        changed_nodes = []
+        for node in nodes:
+            position = after[node.id]
+            if position == node.pos:
+                continue
+            node.pos = position
+            changed_nodes.append(node)
+        for node in changed_nodes:
+            node.changed.emit()
 
         changed = self.graph.record_node_positions(before, after)
         if changed:
