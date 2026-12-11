@@ -1613,6 +1613,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 | 节点 | `BlueprintNode` | `inputs` / `outputs` 引脚、`properties` 自定义参数、`status`（idle/running/done/error）、`elapsed_ms` 耗时 |
 | 引脚 | `Pin` / `PinDirection` | `data_type` 决定颜色（`PIN_COLORS`：any/int/float/str/image/tensor/exec），输入可设 `multi` 多连接 |
 | 边 | `Edge` | `from_*`（输出端）→ `to_*`（输入端） |
+| 空间索引 | `SpatialIndex` | 固定网格矩形索引，供画布框选和连线磁吸做粗筛 |
 | 注册表 | `NodeRegistry` / `register_node_type` | 节点类型单例注册表：注册 / 搜索 / 分类 / `create`，键为 `(owner, type_name)`，支持命名空间隔离；`register_pin_type` 扩展引脚配色 |
 | 画布 | `BlueprintCanvas` | 平移 / 缩放 / 框选 / 拖线建边 / 创建与右键菜单 / Delete 删除 / 序列化 |
 | 运行指示 | `ExecutionController` | 经 `canvas.execution()` 取得：仅做 UI 状态展示，**不执行业务逻辑** |
@@ -1644,6 +1645,9 @@ graph.clear_history()                             # 保留当前图，清除历�
 节点、连线、单连接替换、节点拖动和清空操作均按一次模型操作记录。撤销 / 重做会保留
 节点与边对象身份，并通过原有增删信号同步画布。`BlueprintGraph.from_dict()`
 和 `BlueprintCanvas.from_dict()` 加载完成后自动清空历史，打开文件不会生成撤销项。
+
+`BlueprintCanvas` 内部维护 `SpatialIndex`。框选和连线磁吸先按场景矩形粗筛，
+再执行完整的节点与引脚几何判断。节点增删、拖动、尺寸变化和视图恢复会同步更新索引。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
