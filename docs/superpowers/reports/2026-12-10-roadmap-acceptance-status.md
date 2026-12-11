@@ -12,6 +12,7 @@
 - BlueprintGraph 序列化增加 `schema_version`，兼容没有版本号的旧图，并对未来版本给出明确错误。
 - BlueprintCanvas 增加固定网格 `SpatialIndex`，框选与连线磁吸先做矩形粗筛，节点增删、拖动、尺寸变化和视图恢复会维护索引。
 - BlueprintGraph 与 BlueprintCanvas 增加节点搜索与定位，按节点 ID、类型名或标题检索，定位时可居中并选中节点；业务属性筛选仍由宿主处理。
+- BlueprintCanvas 增加 `left`、`right`、`top`、`bottom`、`hcenter`、`vcenter` 六向几何对齐，支持当前选中或显式节点列表，复用位置历史并同步空间索引。
 
 ## 当前自动化证据
 
@@ -26,7 +27,7 @@
 
 ## Phase D 状态
 
-CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查找替换、剪贴板和主题联动。JSON、SQL、Log 的语言注册及扩展名识别已经具备。20 万行编辑器与 1000 节点／5000 连线 Graph 模型已有离屏基线。Graph 模型的空间索引、节点搜索与定位已有离屏回归，真实大文件资源长期运行、Graph Canvas 绘制和增量渲染仍未完成。
+CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查找替换、剪贴板和主题联动。JSON、SQL、Log 的语言注册及扩展名识别已经具备。20 万行编辑器与 1000 节点／5000 连线 Graph 模型已有离屏基线。Graph 模型的空间索引、节点搜索与定位、六向对齐已有离屏回归，真实大文件资源长期运行、Graph Canvas 绘制和增量渲染仍未完成。
 
 ## 未完成的严格门禁
 
