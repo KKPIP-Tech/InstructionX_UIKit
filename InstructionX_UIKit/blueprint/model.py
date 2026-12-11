@@ -5,6 +5,7 @@
 
 - ``PinDirection`` / ``Pin``：引脚方向与引脚描述；
 - ``Edge``：一条输出引脚到输入引脚的连线；
+- ``BlueprintGroup``：节点分组元数据；
 - ``BlueprintNode``：节点（引脚、属性、运行状态、耗时），可 JSON 序列化；
 - ``BlueprintGraph``：图容器，负责增删查、撤销 / 重做与
   ``add_edge`` 全量校验（方向相反、类型兼容含 any 通配、
@@ -34,6 +35,7 @@ __all__ = [
     "PinDirection",
     "Pin",
     "Edge",
+    "BlueprintGroup",
     "BlueprintNode",
     "BlueprintGraph",
     "types_compatible",
@@ -150,6 +152,32 @@ class Edge:
             from_pin=data["from_pin"],
             to_node=data["to_node"],
             to_pin=data["to_pin"],
+        )
+
+
+@dataclass
+class BlueprintGroup:
+    """一组节点的稳定元数据，不承载业务字段或执行逻辑。"""
+
+    id: str
+    title: str = ""
+    node_ids: list = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        """序列化为 JSON 友好字典。"""
+        return {
+            "id": self.id,
+            "title": self.title,
+            "node_ids": list(self.node_ids),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "BlueprintGroup":
+        """由序列化字典恢复分组元数据。"""
+        return cls(
+            id=str(data["id"]),
+            title=str(data.get("title", "")),
+            node_ids=[str(node_id) for node_id in data.get("node_ids", [])],
         )
 
 
@@ -332,18 +360,21 @@ class BlueprintGraph(QObject):
         graph.add_edge(a.id, "out", b.id, "in")
     """
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2
 
     node_added = Signal(object)
     node_removed = Signal(str)
     edge_added = Signal(object)
     edge_removed = Signal(str)
+    group_added = Signal(object)
+    group_removed = Signal(str)
     history_changed = Signal(bool, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._nodes = {}
         self._edges = {}
+        self._groups = {}
         self._undo_stack = []
         self._redo_stack = []
         self._history_replaying = False
@@ -456,6 +487,28 @@ class BlueprintGraph(QObject):
             self.edge_removed.emit(edge_id)
         return edge
 
+    def _add_group_raw(self, group: BlueprintGroup) -> None:
+        self._groups[group.id] = group
+        self.group_added.emit(group)
+
+    def _remove_group_raw(self, group_id: str):
+        group = self._groups.pop(group_id, None)
+        if group is not None:
+            self.group_removed.emit(group_id)
+        return group
+
+    def _group_memberships(self, node_id: str) -> list:
+        return [
+            (group, group.node_ids.index(node_id))
+            for group in self._groups.values()
+            if node_id in group.node_ids
+        ]
+
+    def _detach_node_from_groups_raw(self, node_id: str) -> None:
+        for group in self._groups.values():
+            if node_id in group.node_ids:
+                group.node_ids.remove(node_id)
+
     def _remove_node_raw(self, node_id: str):
         node = self._nodes.pop(node_id, None)
         if node is None:
@@ -466,13 +519,20 @@ class BlueprintGraph(QObject):
         ]
         for edge in edges:
             self._remove_edge_raw(edge.id)
+        self._detach_node_from_groups_raw(node_id)
         self.node_removed.emit(node_id)
         return node, edges
 
-    def _restore_node(self, node: BlueprintNode, edges: list) -> None:
+    def _restore_node(self, node: BlueprintNode, edges: list,
+                      memberships: list = None) -> None:
         self._add_node_raw(node)
         for edge in edges:
             self._add_edge_raw(edge)
+        for group, index in memberships or []:
+            if group.id not in self._groups:
+                self._add_group_raw(group)
+            if node.id not in group.node_ids:
+                group.node_ids.insert(min(index, len(group.node_ids)), node.id)
 
     def _clear_raw(self) -> None:
         for edge_id in list(self._edges):
@@ -480,6 +540,8 @@ class BlueprintGraph(QObject):
         for node_id in list(self._nodes):
             self._nodes.pop(node_id, None)
             self.node_removed.emit(node_id)
+        for group_id in list(self._groups):
+            self._remove_group_raw(group_id)
 
     # -- 节点 ------------------------------------------------------------
     def add_node(self, node: BlueprintNode) -> BlueprintNode:
@@ -498,9 +560,10 @@ class BlueprintGraph(QObject):
         node = self._nodes.get(node_id)
         if node is None:
             return False
+        memberships = self._group_memberships(node_id)
         node, edges = self._remove_node_raw(node_id)
         self._record_history(
-            lambda: self._restore_node(node, edges),
+            lambda: self._restore_node(node, edges, memberships),
             lambda: self._remove_node_raw(node_id),
         )
         return True
@@ -528,6 +591,68 @@ class BlueprintGraph(QObject):
             or keyword in node.type_name.casefold()
             or keyword in node.title.casefold()
         ]
+
+    # -- 分组 ------------------------------------------------------------
+    def create_group(self, node_ids, title: str = "", group_id: str = None):
+        """创建节点分组，成员顺序按调用方传入顺序保留。
+
+        一个节点最多属于一个分组。空列表、未知节点、重复节点和跨组
+        成员会抛出 ``ValueError``，调用方可据此阻止无效编辑。
+        """
+        if isinstance(node_ids, str):
+            node_ids = [node_ids]
+        ids = [str(node_id) for node_id in (node_ids or [])]
+        if not ids:
+            raise ValueError("分组至少需要一个节点")
+        if len(set(ids)) != len(ids):
+            raise ValueError("分组成员不能重复")
+        for node_id in ids:
+            if self.node(node_id) is None:
+                raise ValueError(f"未知节点: {node_id}")
+            if self.group_for_node(node_id) is not None:
+                raise ValueError(f"节点已属于其他分组: {node_id}")
+        group = BlueprintGroup(
+            id=str(group_id) if group_id is not None else _new_id(),
+            title=str(title),
+            node_ids=ids,
+        )
+        if group.id in self._groups:
+            raise ValueError(f"分组 id 冲突: {group.id}")
+        self._add_group_raw(group)
+        self._record_history(
+            lambda: self._remove_group_raw(group.id),
+            lambda: self._add_group_raw(group),
+        )
+        return group
+
+    def group(self, group_id: str):
+        """按分组 ID 取分组，不存在返回 ``None``。"""
+        return self._groups.get(str(group_id))
+
+    def groups(self) -> list:
+        """返回全部分组，保持创建顺序。"""
+        return list(self._groups.values())
+
+    def group_for_node(self, node_id: str):
+        """返回节点所属分组，不属于任何分组时返回 ``None``。"""
+        node_id = str(node_id)
+        return next((group for group in self._groups.values()
+                     if node_id in group.node_ids), None)
+
+    def remove_group(self, group_id: str) -> bool:
+        """解散分组，节点本身和边保持不变。"""
+        group = self._remove_group_raw(str(group_id))
+        if group is None:
+            return False
+        self._record_history(
+            lambda: self._add_group_raw(group),
+            lambda: self._remove_group_raw(group.id),
+        )
+        return True
+
+    def ungroup(self, group_id: str) -> bool:
+        """``remove_group`` 的语义别名。"""
+        return self.remove_group(group_id)
 
     # -- 边 --------------------------------------------------------------
     def add_edge(self, from_node: str, from_pin: str,
@@ -605,29 +730,33 @@ class BlueprintGraph(QObject):
 
     def clear(self) -> None:
         """清空全部节点与边（逐条发射移除信号，界面自动同步）。"""
-        if not self._nodes and not self._edges:
+        if not self._nodes and not self._edges and not self._groups:
             return
         nodes = list(self._nodes.values())
         edges = list(self._edges.values())
+        groups = list(self._groups.values())
         self._clear_raw()
         self._record_history(
-            lambda: self._restore_state(nodes, edges),
+            lambda: self._restore_state(nodes, edges, groups),
             lambda: self._clear_raw(),
         )
 
-    def _restore_state(self, nodes: list, edges: list) -> None:
+    def _restore_state(self, nodes: list, edges: list, groups: list = None) -> None:
         for node in nodes:
             self._add_node_raw(node)
         for edge in edges:
             self._add_edge_raw(edge)
+        for group in groups or []:
+            self._add_group_raw(group)
 
     # -- 序列化 ----------------------------------------------------------
     def to_dict(self) -> dict:
-        """序列化为 JSON 友好字典：``{"nodes": [...], "edges": [...]}``。"""
+        """序列化为 JSON 友好字典（含节点分组）。"""
         return {
             "schema_version": self.SCHEMA_VERSION,
             "nodes": [n.to_dict() for n in self._nodes.values()],
             "edges": [e.to_dict() for e in self._edges.values()],
+            "groups": [g.to_dict() for g in self._groups.values()],
         }
 
     @classmethod
@@ -645,5 +774,17 @@ class BlueprintGraph(QObject):
             edge = Edge.from_dict(ed)
             graph._edges[edge.id] = edge
             graph.edge_added.emit(edge)
+        for gd in data.get("groups", []):
+            group = BlueprintGroup.from_dict(gd)
+            if group.id in graph._groups:
+                raise ValueError(f"分组 id 冲突: {group.id}")
+            if len(set(group.node_ids)) != len(group.node_ids):
+                raise ValueError(f"分组成员不能重复: {group.id}")
+            for node_id in group.node_ids:
+                if graph.node(node_id) is None:
+                    raise ValueError(f"分组引用未知节点: {node_id}")
+                if graph.group_for_node(node_id) is not None:
+                    raise ValueError(f"节点属于多个分组: {node_id}")
+            graph._add_group_raw(group)
         graph.clear_history()
         return graph
