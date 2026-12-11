@@ -48,7 +48,8 @@ class SpatialIndex:
         """插入或更新一个矩形。"""
         key = str(item_id)
         if key in self._rects:
-            self.remove(key)
+            self.update(key, rect)
+            return
         normalized = QRectF(rect).normalized()
         self._rects[key] = normalized
         self._order[key] = self._next_order
@@ -58,7 +59,24 @@ class SpatialIndex:
 
     def update(self, item_id: str, rect: QRectF) -> None:
         """更新一个已存在的矩形，未知 ID 按插入处理。"""
-        self.insert(item_id, rect)
+        key = str(item_id)
+        if key not in self._rects:
+            self.insert(key, rect)
+            return
+        old_rect = self._rects[key]
+        normalized = QRectF(rect).normalized()
+        if old_rect == normalized:
+            return
+        for cell in self._keys_for(old_rect) - self._keys_for(normalized):
+            members = self._cells.get(cell)
+            if members is None:
+                continue
+            members.discard(key)
+            if not members:
+                self._cells.pop(cell, None)
+        self._rects[key] = normalized
+        for cell in self._keys_for(normalized):
+            self._cells.setdefault(cell, set()).add(key)
 
     def remove(self, item_id: str) -> bool:
         """移除矩形，返回是否存在。"""
