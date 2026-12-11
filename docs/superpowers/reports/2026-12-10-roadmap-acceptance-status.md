@@ -1,4 +1,4 @@
-# UIKit 路线图验收状态（2026-12-10）
+# UIKit 路线图验收状态（2026-12-11）
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
@@ -18,12 +18,14 @@
 - BlueprintCanvas 增加 `group_nodes`、`ungroup_nodes` 和 `group_bounds` 代理，支持当前选择、显式分组 ID 与同组选择约束。
 - BlueprintCanvas 默认 Canvas 和显式 RHI 快照路径增加组框背景、边框和标题绘制，组框随节点几何和主题更新。
 - BlueprintCanvas 增加 `move_group` 显式平移代理和组框标题交互拖动，按一条位置历史移动整组节点并同步空间索引。
+- Blueprint 增加 `GraphNodeVisualContribution` 与 `GraphNodeVisualRegistry`，提供稳定视觉 ID、节点类型、版本、图标、工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。
+- 节点视觉贡献契约已导出并有独立回归和用法文档。当前只完成宿主无关的注册生命周期，尚未接入 `NodeWidget` 或 Canvas／RHI 节点绘制。
 
 ## 当前自动化证据
 
-- 123 个独立测试脚本退出码全部为 0。
-- `check_spacing.py` 通过。当前测试分支扫描 348 个 Python 文件。
-- Kit 边界审计通过。168 个 Kit Python 文件没有导入 Demo、tests 或 main。
+- 124 个独立测试脚本退出码全部为 0。
+- `check_spacing.py` 通过。当前测试分支扫描 350 个 Python 文件。
+- Kit 边界审计通过。169 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
 - Demo 烟测通过。80 个页面完成导航、搜索、亮暗主题切换和主窗口渲染。
 - 组件审计报告 60 个实际控件，保留 2 条既有 CommentView DEGENERATE 基线。
@@ -33,6 +35,10 @@
 ## Phase D 状态
 
 CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查找替换、剪贴板和主题联动。JSON、SQL、Log 的语言注册及扩展名识别已经具备。20 万行编辑器与 1000 节点／5000 连线 Graph 模型已有离屏基线。Graph 模型的空间索引、节点搜索与定位、六向对齐、网格吸附、分组模型、画布分组代理、组框视觉、显式组平移和组框交互拖动已有离屏回归，真实大文件资源长期运行、Graph Canvas 大图性能和增量渲染仍未完成。
+
+## Phase E 状态
+
+Graph Node Visual Contribution 已完成第一阶段契约。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。已创建的视觉对象由宿主持有，`clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。NodeWidget 和 Canvas／RHI 双路径的实际视觉消费、其他 Page／Panel／Command 等贡献类型及宿主集成示例仍待完成。
 
 ## 未完成的严格门禁
 
