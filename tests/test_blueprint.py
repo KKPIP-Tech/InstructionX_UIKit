@@ -323,6 +323,9 @@ def _():
     index.insert("negative", QRectF(-120, 0, 20, 20))
     assert_eq(index.query(QRectF(-10, -10, 40, 40)), ["first"], "正向查询")
     assert_eq(index.query(QRectF(160, -10, 60, 40)), ["second"], "远端查询")
+    index.update("first", QRectF(180, 0, 20, 20))
+    assert_eq(index.query(QRectF(160, -10, 60, 40)),
+              ["first", "second"], "更新保留插入顺序")
     index.update("first", QRectF(300, 0, 20, 20))
     assert_eq(index.query(QRectF(0, 0, 50, 50)), [], "更新移除旧格")
     assert_eq(index.query(QRectF(290, 0, 40, 40)), ["first"], "更新进入新格")
