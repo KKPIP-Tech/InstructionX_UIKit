@@ -332,6 +332,8 @@ class BlueprintGraph(QObject):
         graph.add_edge(a.id, "out", b.id, "in")
     """
 
+    SCHEMA_VERSION = 1
+
     node_added = Signal(object)
     node_removed = Signal(str)
     edge_added = Signal(object)
@@ -607,6 +609,7 @@ class BlueprintGraph(QObject):
     def to_dict(self) -> dict:
         """序列化为 JSON 友好字典：``{"nodes": [...], "edges": [...]}``。"""
         return {
+            "schema_version": self.SCHEMA_VERSION,
             "nodes": [n.to_dict() for n in self._nodes.values()],
             "edges": [e.to_dict() for e in self._edges.values()],
         }
@@ -614,6 +617,11 @@ class BlueprintGraph(QObject):
     @classmethod
     def from_dict(cls, data: dict) -> "BlueprintGraph":
         """由 ``to_dict`` 结果重建整张图（节点 / 边顺序保持）。"""
+        version = int(data.get("schema_version", 0))
+        if version > cls.SCHEMA_VERSION:
+            raise ValueError(
+                f"不支持的蓝图序列化版本: {version}，当前版本为 {cls.SCHEMA_VERSION}"
+            )
         graph = cls()
         for nd in data.get("nodes", []):
             graph.add_node(BlueprintNode.from_dict(nd))

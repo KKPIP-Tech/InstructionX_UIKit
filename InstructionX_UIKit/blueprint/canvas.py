@@ -311,8 +311,14 @@ class BlueprintCanvas(QWidget):
         """从 ``to_dict`` 结果恢复：重建节点 / 边并还原 zoom 与 offset。"""
         self._settle_view_gesture()
         self.clear_selection()
-        self.graph.clear()
         gdata = data.get("graph", data)
+        version = int(gdata.get("schema_version", 0))
+        if version > self.graph.SCHEMA_VERSION:
+            raise ValueError(
+                f"不支持的蓝图序列化版本: {version}，当前版本为 "
+                f"{self.graph.SCHEMA_VERSION}"
+            )
+        self.graph.clear()
         for nd in gdata.get("nodes", []):
             self.graph.add_node(BlueprintNode.from_dict(nd))
         from .model import Edge
