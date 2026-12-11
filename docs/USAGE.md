@@ -1690,6 +1690,16 @@ graph.ungroup(group.id)
 ```
 
 分组只保存结构化的节点元数据，节点位置、边关系和节点 `properties` 由各自 API 维护。
+画布提供同一模型的选择代理和组外接矩形查询：
+
+```python
+canvas.select_nodes(["node-a", "node-b"])
+group = canvas.group_nodes(title="预处理")
+canvas.group_bounds(group.id)
+canvas.ungroup_nodes(group.id)
+```
+
+未传分组 ID 的 `ungroup_nodes()` 要求当前选择全部属于同一分组。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
