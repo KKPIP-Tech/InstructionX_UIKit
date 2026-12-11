@@ -161,6 +161,8 @@ class BlueprintCanvas(QWidget):
         graph.node_removed.connect(self._on_node_removed)
         graph.edge_added.connect(self._on_edge_added)
         graph.edge_removed.connect(self._on_edge_removed)
+        graph.group_added.connect(self._on_group_added)
+        graph.group_removed.connect(self._on_group_removed)
         # 绑定方法连接：receiver（本画布）销毁时 PySide 自动断连，
         # 单例信号上不会残留死对象包装（lambda 连接无法自动清理）
         ThemeManager.instance().theme_changed.connect(self._retheme)
@@ -357,6 +359,44 @@ class BlueprintCanvas(QWidget):
             self._update_view()
         return changed
 
+    def group_nodes(self, node_ids=None, title: str = "",
+                    group_id: str = None):
+        """创建节点分组，未传 ID 时使用当前选中节点。"""
+        ids = list(self._selected_nodes) if node_ids is None else node_ids
+        if not ids:
+            return None
+        return self.graph.create_group(ids, title=title, group_id=group_id)
+
+    def ungroup_nodes(self, group_id: str = None) -> bool:
+        """解散分组，未传 ID 时要求当前选择属于同一分组。"""
+        if group_id is None:
+            groups = {
+                group.id for node_id in self._selected_nodes
+                for group in [self.graph.group_for_node(node_id)]
+                if group is not None
+            }
+            if len(groups) != 1:
+                return False
+            group_id = next(iter(groups))
+        return self.graph.remove_group(group_id)
+
+    def group_bounds(self, group_id: str, padding: float = 20.0) -> QRectF:
+        """返回分组节点外接矩形（含标题边距），空组返回空矩形。"""
+        group = self.graph.group(group_id)
+        if group is None:
+            return QRectF()
+        rect = None
+        for node_id in group.node_ids:
+            node = self.graph.node(node_id)
+            if node is None:
+                continue
+            node_rect = QRectF(node.pos, node.size)
+            rect = node_rect if rect is None else rect.united(node_rect)
+        if rect is None:
+            return QRectF()
+        margin = max(0.0, float(padding))
+        return rect.adjusted(-margin, -margin - 22.0, margin, margin)
+
     def fit_view(self) -> None:
         """适应视图：全部节点居中可见（含边距，缩放夹在合法范围）。
 
@@ -513,6 +553,12 @@ class BlueprintCanvas(QWidget):
         if edge_id in self._selected_edges:
             self._selected_edges.remove(edge_id)
         self.edge_removed.emit(edge_id)
+        self.update()
+
+    def _on_group_added(self, _group) -> None:
+        self.update()
+
+    def _on_group_removed(self, _group_id: str) -> None:
         self.update()
 
     def _node_layout_changed(self, node_widget: NodeWidget) -> None:
