@@ -1700,6 +1700,7 @@ canvas.ungroup_nodes(group.id)
 ```
 
 未传分组 ID 的 `ungroup_nodes()` 要求当前选择全部属于同一分组。
+画布会在节点和连线下方绘制分组背景、边框与标题，组框随节点几何和主题实时更新。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
