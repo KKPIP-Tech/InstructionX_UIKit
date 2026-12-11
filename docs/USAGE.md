@@ -1614,6 +1614,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 | 引脚 | `Pin` / `PinDirection` | `data_type` 决定颜色（`PIN_COLORS`：any/int/float/str/image/tensor/exec），输入可设 `multi` 多连接 |
 | 边 | `Edge` | `from_*`（输出端）→ `to_*`（输入端） |
 | 空间索引 | `SpatialIndex` | 固定网格矩形索引，供画布框选和连线磁吸做粗筛 |
+| 分组 | `BlueprintGroup` / `BlueprintGraph` | 保存稳定分组 ID、标题和有序节点 ID，支持撤销、解组与序列化 |
 | 注册表 | `NodeRegistry` / `register_node_type` | 节点类型单例注册表：注册 / 搜索 / 分类 / `create`，键为 `(owner, type_name)`，支持命名空间隔离；`register_pin_type` 扩展引脚配色 |
 | 画布 | `BlueprintCanvas` | 平移 / 缩放 / 框选 / 拖线建边 / 创建与右键菜单 / Delete 删除 / 序列化 / 节点搜索与定位 / 六向对齐 / 网格吸附 |
 | 运行指示 | `ExecutionController` | 经 `canvas.execution()` 取得：仅做 UI 状态展示，**不执行业务逻辑** |
@@ -1678,6 +1679,17 @@ canvas.snap_nodes(16.0, ["node-a", "node-b"], origin=QPointF(8, 8))
 ```
 
 实际移动会作为一条撤销记录，组件不会读取或修改节点业务属性。
+
+图模型提供节点分组基础能力。一个节点可归属于一个分组，成员顺序由宿主传入的 ID 列表保留，
+创建分组和解组各形成一条撤销记录，分组数据随图序列化：
+
+```python
+group = graph.create_group(["node-a", "node-b"], "预处理", group_id="preprocess")
+graph.group_for_node("node-a")
+graph.ungroup(group.id)
+```
+
+分组只保存结构化的节点元数据，节点位置、边关系和节点 `properties` 由各自 API 维护。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
