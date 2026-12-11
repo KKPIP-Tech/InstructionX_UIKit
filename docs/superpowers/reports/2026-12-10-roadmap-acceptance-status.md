@@ -15,8 +15,9 @@
 - BlueprintCanvas 增加 `left`、`right`、`top`、`bottom`、`hcenter`、`vcenter` 六向几何对齐，支持当前选中或显式节点列表，复用位置历史并同步空间索引。
 - BlueprintCanvas 增加显式网格吸附，支持网格尺寸、场景原点、当前选中或显式节点列表，复用位置历史并同步空间索引；拖动默认行为保持不变。
 - BlueprintGraph 增加 `BlueprintGroup` 分组模型，支持稳定成员顺序、单节点单组约束、创建与解组撤销、节点删除恢复和 Schema v2 序列化。
-- BlueprintCanvas 增加 `group_nodes`、`ungroup_nodes` 和 `group_bounds` 代理，支持当前选择、显式分组 ID 与同组选择约束；组移动仍作为后续闭环。
-- BlueprintCanvas 默认 Canvas 和显式 RHI 快照路径增加组框背景、边框和标题绘制，组框随节点几何和主题更新；组移动仍作为后续闭环。
+- BlueprintCanvas 增加 `group_nodes`、`ungroup_nodes` 和 `group_bounds` 代理，支持当前选择、显式分组 ID 与同组选择约束；交互式组拖动仍作为后续闭环。
+- BlueprintCanvas 默认 Canvas 和显式 RHI 快照路径增加组框背景、边框和标题绘制，组框随节点几何和主题更新；交互式组拖动仍作为后续闭环。
+- BlueprintCanvas 增加 `move_group` 显式平移代理，按一条位置历史移动整组节点并同步空间索引；交互式组拖动仍作为后续闭环。
 
 ## 当前自动化证据
 
@@ -31,7 +32,7 @@
 
 ## Phase D 状态
 
-CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查找替换、剪贴板和主题联动。JSON、SQL、Log 的语言注册及扩展名识别已经具备。20 万行编辑器与 1000 节点／5000 连线 Graph 模型已有离屏基线。Graph 模型的空间索引、节点搜索与定位、六向对齐、网格吸附、分组模型、画布分组代理和组框视觉已有离屏回归，真实大文件资源长期运行、Graph Canvas 大图性能、组移动和增量渲染仍未完成。
+CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查找替换、剪贴板和主题联动。JSON、SQL、Log 的语言注册及扩展名识别已经具备。20 万行编辑器与 1000 节点／5000 连线 Graph 模型已有离屏基线。Graph 模型的空间索引、节点搜索与定位、六向对齐、网格吸附、分组模型、画布分组代理、组框视觉和显式组平移已有离屏回归，真实大文件资源长期运行、Graph Canvas 大图性能、交互式组拖动和增量渲染仍未完成。
 
 ## 未完成的严格门禁
 
