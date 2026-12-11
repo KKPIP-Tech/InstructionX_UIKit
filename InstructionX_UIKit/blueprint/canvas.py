@@ -39,6 +39,7 @@ from .menu import NodeContextMenu, NodeCreationMenu
 from .model import BlueprintGraph, BlueprintNode, PinDirection, types_compatible
 from .node_widget import NodeWidget, PinHandle
 from .registry import NodeRegistry
+from .spatial_index import SpatialIndex
 from .viewport import create_viewport
 
 __all__ = ["BlueprintCanvas"]
@@ -99,6 +100,7 @@ class BlueprintCanvas(QWidget):
         self._offset = QPointF(0.0, 0.0)
         self._node_widgets = {}
         self._edge_widgets = {}
+        self._spatial_index = SpatialIndex()
         self._selected_nodes = []
         self._selected_edges = []
 
@@ -347,11 +349,14 @@ class BlueprintCanvas(QWidget):
             widget._body.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         widget._spinner.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         widget.apply_view(self.scene_to_view(node.pos), self._zoom)
+        self._spatial_index.insert(
+            node.id, QRectF(node.pos, node.size))
         widget.show()
         self._node_widgets[node.id] = widget
         self.update()
 
     def _on_node_removed(self, node_id: str) -> None:
+        self._spatial_index.remove(node_id)
         widget = self._node_widgets.pop(node_id, None)
         if widget is not None:
             widget.removeEventFilter(self)
@@ -379,6 +384,10 @@ class BlueprintCanvas(QWidget):
     def _node_layout_changed(self, node_widget: NodeWidget) -> None:
         """节点尺寸变化（属性 / 引脚变化）后重新落位。"""
         node_widget.apply_view(self.scene_to_view(node_widget.node.pos), self._zoom)
+        self._spatial_index.update(
+            node_widget.node.id,
+            QRectF(node_widget.node.pos, node_widget.node.size),
+        )
 
     def _retheme(self) -> None:
         self._settle_view_gesture()
@@ -394,6 +403,8 @@ class BlueprintCanvas(QWidget):
             node = self.graph.node(node_id)
             if node is not None:
                 widget.apply_view(self.scene_to_view(node.pos), self._zoom)
+                self._spatial_index.update(
+                    node_id, QRectF(node.pos, node.size))
         self.update()
 
     def _view_changed(self, gesture: bool = False) -> None:
@@ -593,6 +604,8 @@ class BlueprintCanvas(QWidget):
             if node is None:
                 continue
             node.pos = start_pos + delta
+            self._spatial_index.update(
+                nid, QRectF(node.pos, node.size))
             w = self._node_widgets.get(nid)
             if w is not None and defer:
                 # 带可见自定义体的被拖节点同样切换手势位图代理（幂等）：
@@ -603,6 +616,8 @@ class BlueprintCanvas(QWidget):
             # 位图代理节点由视口按场景坐标实时绘制，拖动期间无需逐帧落位
             if w is not None and not (defer and w.uses_proxy()):
                 w.apply_view(self.scene_to_view(node.pos), self._zoom)
+            self._spatial_index.update(
+                nid, QRectF(node.pos, node.size))
         if defer:
             self._gesture_deferred = True
             self.update()
@@ -678,7 +693,10 @@ class BlueprintCanvas(QWidget):
         probe = QRectF(scene_pt, scene_pt).adjusted(-radius, -radius, radius, radius)
         best = None
         best_d = radius
-        for nid, widget in self._node_widgets.items():
+        for nid in self._spatial_index.query(probe):
+            widget = self._node_widgets.get(nid)
+            if widget is None:
+                continue
             if nid == src_nid:
                 continue
             if not probe.intersects(QRectF(widget.node.pos, widget.node.size)):
@@ -902,7 +920,10 @@ class BlueprintCanvas(QWidget):
         rect = QRectF(self.view_to_scene(start), self.view_to_scene(end)).normalized()
         ids = []
         if rect.width() > 2 / self._zoom or rect.height() > 2 / self._zoom:
-            for nid, widget in self._node_widgets.items():
+            for nid in self._spatial_index.query(rect):
+                widget = self._node_widgets.get(nid)
+                if widget is None:
+                    continue
                 node = widget.node
                 if rect.intersects(QRectF(node.pos, node.size)):
                     ids.append(nid)
