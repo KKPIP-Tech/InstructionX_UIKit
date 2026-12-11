@@ -80,6 +80,7 @@ ThemeManager.instance().apply(app)
 
 from InstructionX_UIKit.blueprint import (  # noqa: E402
     PIN_COLORS,
+    BlueprintGroup,
     BlueprintCanvas,
     BlueprintGraph,
     BlueprintNode,
@@ -536,7 +537,77 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 8. 边校验矩阵
+# 8. 图模型分组
+# ---------------------------------------------------------------------------
+
+@check("图模型：分组成员、历史、解组与节点恢复")
+def _():
+    graph = BlueprintGraph()
+    first = BlueprintNode("start", "开始", node_id="group-a")
+    first.add_output("out", "输出", "exec")
+    second = BlueprintNode("end", "结束", node_id="group-b")
+    second.add_input("in", "输入", "exec")
+    third = BlueprintNode("other", "其他", node_id="group-c")
+    for node in (first, second, third):
+        graph.add_node(node)
+    edge = graph.add_edge(first.id, "out", second.id, "in")
+    assert_true(edge is not None, "分组测试建边")
+    graph.clear_history()
+    group = graph.create_group([second.id, first.id], "主流程", "group-main")
+    assert_true(isinstance(group, BlueprintGroup), "创建分组类型")
+    assert_eq(group.node_ids, [second.id, first.id], "成员顺序")
+    assert_true(graph.group(group.id) is group, "分组对象身份")
+    assert_true(graph.group_for_node(first.id) is group, "按节点查询分组")
+    assert_eq(graph.group_for_node(third.id), None, "未分组节点")
+    assert_true(graph.can_undo(), "创建分组写入历史")
+    try:
+        graph.create_group([], "空组")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("空分组应拒绝")
+    for bad_ids, message in ((["missing"], "未知节点"),
+                             ([first.id, first.id], "重复节点"),
+                             ([first.id, third.id], "跨组节点")):
+        try:
+            graph.create_group(bad_ids, message)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{message}应拒绝")
+
+    assert_true(graph.undo(), "撤销创建分组")
+    assert_eq(graph.group(group.id), None, "撤销后无分组")
+    assert_true(graph.redo(), "重做创建分组")
+    assert_true(graph.group(group.id) is group, "重做保留分组对象")
+    assert_true(graph.remove_group(group.id), "解组")
+    assert_eq(graph.group_for_node(first.id), None, "解组后节点独立")
+    assert_true(graph.undo(), "撤销解组")
+    assert_true(graph.group(group.id) is group, "撤销解组保留对象")
+    assert_true(graph.redo(), "重做解组")
+    assert_true(not graph.remove_group(group.id), "重复解组返回 False")
+
+    graph.undo()
+    graph.clear_history()
+    group = graph.group(group.id)
+    assert_true(group is not None, "恢复分组")
+    assert_true(graph.remove_node(first.id), "删除分组节点")
+    assert_eq(group.node_ids, [second.id], "删除节点同步成员")
+    assert_true(graph.undo(), "撤销删除分组节点")
+    assert_true(graph.group(group.id) is group, "恢复节点保留分组对象")
+    assert_eq(group.node_ids, [second.id, first.id], "恢复成员顺序")
+    assert_eq(graph.edges()[0].id, edge.id, "恢复节点保留边")
+
+    graph.clear_history()
+    graph.clear()
+    assert_eq(graph.groups(), [], "清空图同步清空分组")
+    assert_true(graph.undo(), "撤销清空恢复分组")
+    assert_true(graph.group(group.id) is group, "清空撤销保留分组对象")
+    assert_eq(group.node_ids, [second.id, first.id], "清空撤销恢复成员")
+
+
+# ---------------------------------------------------------------------------
+# 9. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
@@ -616,15 +687,23 @@ def _():
     graph.add_node(a)
     graph.add_node(b)
     graph.add_edge(a.id, "img", b.id, "img")
+    graph.create_group([b.id, a.id], "推理流程", "serialize-group")
     text = json.dumps(graph.to_dict(), ensure_ascii=False)
     graph2 = BlueprintGraph.from_dict(json.loads(text))
     assert_eq(graph2.to_dict(), graph.to_dict(), "graph 往返应相等")
+    assert_eq(graph2.group("serialize-group").node_ids, [b.id, a.id],
+              "分组往返成员顺序")
     assert_eq(graph.to_dict()["schema_version"], BlueprintGraph.SCHEMA_VERSION,
               "图 Schema 版本")
     legacy = graph.to_dict()
     legacy.pop("schema_version")
     assert_eq(BlueprintGraph.from_dict(legacy).to_dict(), graph.to_dict(),
               "无版本旧图兼容")
+    old_without_groups = graph.to_dict()
+    old_without_groups.pop("schema_version")
+    old_without_groups.pop("groups")
+    assert_eq(BlueprintGraph.from_dict(old_without_groups).groups(), [],
+              "旧图缺少 groups 字段兼容")
     try:
         BlueprintGraph.from_dict({
             "schema_version": BlueprintGraph.SCHEMA_VERSION + 1,
@@ -642,11 +721,14 @@ def _():
     n1 = c1.add_node_at("load_image", QPointF(60, 80))
     n2 = c1.add_node_at("infer", QPointF(420, 200))
     g1.add_edge(n1.id, "img", n2.id, "img")
+    g1.create_group([n1.id, n2.id], "画布流程", "canvas-group")
     c1.set_zoom(1.5)
     data = c1.to_dict()
     c1.from_dict(json.loads(json.dumps(data, ensure_ascii=False)))
     assert_true(abs(c1.zoom() - 1.5) < 1e-6, "zoom 还原")
     assert_eq(c1.graph.to_dict(), data["graph"], "画布图往返相等")
+    assert_eq(c1.graph.group("canvas-group").title, "画布流程",
+              "画布分组往返")
     c1.close()
 
 
