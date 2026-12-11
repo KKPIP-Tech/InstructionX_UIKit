@@ -353,7 +353,116 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 6. 边校验矩阵
+# 6. 节点几何对齐
+# ---------------------------------------------------------------------------
+
+@check("画布：节点六向对齐、历史与空间索引")
+def _():
+    def create_graph():
+        graph = BlueprintGraph()
+        first = BlueprintNode("start", "开始", node_id="align-a")
+        first.add_output("out", "输出", "exec")
+        first.pos = QPointF(40, 80)
+        first.properties["owner_data"] = "keep-a"
+        second = BlueprintNode("middle", "中间处理节点很长", node_id="align-b")
+        second.add_input("in", "输入", "exec")
+        second.pos = QPointF(280, 180)
+        second.properties["owner_data"] = "keep-b"
+        third = BlueprintNode("end", "结束", node_id="align-c")
+        third.add_input("in", "输入", "exec")
+        third.pos = QPointF(150, 340)
+        third.properties["owner_data"] = "keep-c"
+        for node in (first, second, third):
+            graph.add_node(node)
+        edge = graph.add_edge(first.id, "out", second.id, "in")
+        assert_true(edge is not None, "对齐前建边")
+        graph.clear_history()
+        canvas = BlueprintCanvas(graph)
+        canvas.resize(900, 600)
+        canvas.show()
+        app.processEvents()
+        return graph, canvas, (first, second, third), edge
+
+    for mode in ("left", "right", "top", "bottom", "hcenter", "vcenter"):
+        graph, canvas, nodes, edge = create_graph()
+        try:
+            canvas.select_nodes([node.id for node in nodes])
+            edge_before = edge.to_dict()
+            original = {node.id: QPointF(node.pos) for node in nodes}
+            left = min(node.pos.x() for node in nodes)
+            top = min(node.pos.y() for node in nodes)
+            right = max(node.pos.x() + node.size.width() for node in nodes)
+            bottom = max(node.pos.y() + node.size.height() for node in nodes)
+            hcenter = (left + right) / 2.0
+            vcenter = (top + bottom) / 2.0
+            expected = {}
+            for node in nodes:
+                x, y = node.pos.x(), node.pos.y()
+                if mode == "left":
+                    x = left
+                elif mode == "right":
+                    x = right - node.size.width()
+                elif mode == "top":
+                    y = top
+                elif mode == "bottom":
+                    y = bottom - node.size.height()
+                elif mode == "hcenter":
+                    x = hcenter - node.size.width() / 2.0
+                else:
+                    y = vcenter - node.size.height() / 2.0
+                expected[node.id] = (x, y)
+            properties_before = {
+                node.id: dict(node.properties) for node in nodes}
+            assert_true(canvas.align_nodes(mode), f"{mode} 应改变位置")
+            assert_eq(canvas.selected_nodes(), [node.id for node in nodes],
+                      f"{mode} 保持选中顺序")
+            for node in nodes:
+                x, y = expected[node.id]
+                assert_true(abs(node.pos.x() - x) < 1e-6 and
+                            abs(node.pos.y() - y) < 1e-6,
+                            f"{mode} 几何位置")
+                indexed = canvas._spatial_index.rect(node.id)
+                assert_true(indexed == QRectF(node.pos, node.size),
+                            f"{mode} 更新空间索引")
+                assert_eq(node.properties, properties_before[node.id],
+                          f"{mode} 不修改业务属性")
+            assert_eq(edge.to_dict(), edge_before, f"{mode} 保持边结构")
+            assert_true(graph.undo(), f"{mode} 可撤销")
+            for node in nodes:
+                assert_eq(node.pos, original[node.id], f"{mode} 撤销位置")
+            assert_true(graph.redo(), f"{mode} 可重做")
+            for node in nodes:
+                x, y = expected[node.id]
+                assert_true(abs(node.pos.x() - x) < 1e-6 and
+                            abs(node.pos.y() - y) < 1e-6,
+                            f"{mode} 重做位置")
+        finally:
+            canvas.close()
+
+    graph, canvas, nodes, _edge = create_graph()
+    try:
+        canvas.clear_selection()
+        assert_true(not canvas.align_nodes("left"), "空选择不对齐")
+        canvas.select_nodes([nodes[0].id])
+        assert_true(not canvas.align_nodes("left"), "单节点不对齐")
+        canvas.clear_selection()
+        assert_true(canvas.align_nodes("right", [nodes[2].id, nodes[0].id]),
+                    "显式节点列表对齐")
+        assert_true(not canvas.align_nodes("right", [nodes[2].id,
+                                                       nodes[0].id]),
+                    "重复对齐为空操作")
+        try:
+            canvas.align_nodes("diagonal", [nodes[0].id, nodes[1].id])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("未知对齐模式应拒绝")
+    finally:
+        canvas.close()
+
+
+# ---------------------------------------------------------------------------
+# 7. 边校验矩阵
 # ---------------------------------------------------------------------------
 
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
