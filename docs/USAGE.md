@@ -1768,7 +1768,45 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 
 完整演示见 Demo「蓝图」页底部「命名空间隔离」小节（`demo/pages/blueprint.py`）。
 
-### 9.5 运行指示 API（ComfyUI 式，纯 UI）
+### 9.5 节点视觉贡献契约
+
+`GraphNodeVisualContribution` 描述宿主提供的节点视觉工厂。注册表只管理
+稳定 ID、版本、owner、可见性／启用条件和显式销毁回调，不保存业务数据，也
+不负责插件启停。工厂接收节点模型和由宿主决定的 parent，返回的视觉对象由
+宿主持有。`clear_owner()` 只移除注册项，宿主应先对已创建对象调用
+`destroy()`，再清理对应 owner。
+
+```python
+from InstructionX_UIKit.blueprint import (
+    GraphNodeVisualContribution,
+    GraphNodeVisualRegistry,
+)
+
+registry = GraphNodeVisualRegistry()
+registry.register(GraphNodeVisualContribution(
+    visual_id="preview.card",
+    node_type="preview",
+    title="预览卡片",
+    owner="plugin_a",
+    version="1.0",
+    factory=lambda node, parent: build_preview(node, parent),
+    visible_when=lambda node: bool(node.properties.get("show_preview")),
+    enabled_when=lambda node: node.status != "error",
+    destroy=lambda visual: visual.deleteLater(),
+))
+
+visual = registry.create("preview.card", node, parent)
+if visual is not None:
+    # 宿主在卸载或替换前负责释放自己创建的视觉对象。
+    registry.destroy("preview.card", visual)
+registry.clear_owner("plugin_a")
+```
+
+当前注册表完成贡献契约和生命周期管理，尚未替换 `NodeWidget` 或 Canvas／RHI
+的默认节点绘制路径。业务内容和节点属性仍由调用方提供，Kit 不读取 Demo
+数据、不执行工作流，也不依赖宿主插件管理器。
+
+### 9.6 运行指示 API（ComfyUI 式，纯 UI）
 
 ```python
 ex = canvas.execution()
@@ -1782,7 +1820,7 @@ ex.reset()                        # 全部回 idle，清耗时与路径
 
 Demo 蓝图页的「运行」按 exec 链拓扑序用 QTimer 逐节点模拟（每节点 200–800ms 随机耗时），「单步」逐节点推进——全部只是状态指示，无业务逻辑。
 
-### 9.6 渲染后端（RHI）
+### 9.7 渲染后端（RHI）
 
 画布真实窗口默认由 `QCanvasPainterWidget + QRhi` 承载，Qt 自动选择平台图形 API；当前 Windows 实测为 Direct3D 11，不强制 OpenGL。显式 `UIKIT_BLUEPRINT_BACKEND=rhi` 或 Canvas 能力不足时使用 `QQuickView + Scene Graph` 完整快照。offscreen／minimal 使用同一绘制体的 QWidget 软件视口。
 
@@ -1790,7 +1828,7 @@ GUI 线程按既有顺序生成背景、边、节点与自定义体的最终快�
 
 旧 `UIKIT_BLUEPRINT_GL`、`QOpenGLWidget`、GL 预热和句柄重建说明均已移除。隐藏和最小化会停止同步，恢复时重新生成最新帧；`clear()` 用透明纹理替换旧内容，避免隐藏或销毁后的残影。真实性能仍须按复杂场景验收，不能仅凭 RHI 名称推断已达到帧率目标。
 
-### 9.7 序列化
+### 9.8 序列化
 
 ```python
 data = canvas.to_dict()      # {"graph": {...}, "view": {"zoom", "offset"}}
@@ -1801,7 +1839,7 @@ graph.to_dict()              # 仅数据层：{"schema_version": 1, "nodes": [..
 全部 JSON 友好（`json.dumps` 可直接序列化），含节点位置、引脚、properties 与画布 zoom/offset。
 `BlueprintGraph.from_dict()` 兼容没有版本号的旧图，未来版本会明确拒绝并保留当前图。
 
-### 9.8 应用场景
+### 9.9 应用场景
 
 节点图天然适合「可视化拼装 + 数据流」类工具：**PyTorch 模块拼装**（把 Conv / Attention / 融合等模块注册为节点类型，properties 承载超参数，图结构导出为构建脚本）、**着色器 / 材质流水线**（纹理输入、滤镜、混合节点，引脚类型映射数据格式）、**AI 流水线编排**（加载→预处理→推理→后处理→落盘，如 Demo 预置图），以及规则引擎、音视频转码链、ETL 流程等。库只负责编辑与状态展示，真正的执行调度由应用层按图拓扑自行实现。
 
