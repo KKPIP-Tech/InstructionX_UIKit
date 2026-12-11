@@ -633,6 +633,27 @@ def _():
         expected = QRectF(first.pos, first.size).united(
             QRectF(second.pos, second.size)).adjusted(-20, -42, 20, 20)
         assert_eq(bounds, expected, "代理返回分组外接矩形")
+        before_positions = {
+            first.id: QPointF(first.pos),
+            second.id: QPointF(second.pos),
+        }
+        assert_true(canvas.move_group(group.id, QPointF(25, -10)),
+                    "显式平移分组")
+        assert_eq(first.pos, before_positions[first.id] + QPointF(25, -10),
+                  "平移第一节点")
+        assert_eq(second.pos, before_positions[second.id] + QPointF(25, -10),
+                  "平移第二节点")
+        for node in (first, second):
+            assert_eq(canvas._spatial_index.rect(node.id),
+                      QRectF(node.pos, node.size), "平移更新空间索引")
+        assert_true(graph.undo(), "分组平移可撤销")
+        assert_eq(first.pos, before_positions[first.id], "撤销第一节点平移")
+        assert_eq(second.pos, before_positions[second.id], "撤销第二节点平移")
+        assert_true(graph.redo(), "分组平移可重做")
+        assert_true(not canvas.move_group(group.id, QPointF()),
+                    "零位移不产生历史")
+        assert_true(not canvas.move_group("missing", QPointF(1, 1)),
+                    "未知分组不平移")
         assert_true(canvas.ungroup_nodes(), "同组选择默认解组")
         assert_eq(graph.groups(), [], "默认解组结果")
 
