@@ -397,6 +397,23 @@ class BlueprintCanvas(QWidget):
         margin = max(0.0, float(padding))
         return rect.adjusted(-margin, -margin - 22.0, margin, margin)
 
+    def _group_at_view(self, view_pos: QPointF):
+        """命中组框空白区域时返回最上层分组 ID。"""
+        scene_pos = self.view_to_scene(view_pos)
+        for group in reversed(self.graph.groups()):
+            rect = self.group_bounds(group.id)
+            if not rect.contains(scene_pos):
+                continue
+            if any(
+                QRectF(node.pos, node.size).contains(scene_pos)
+                for node_id in group.node_ids
+                for node in [self.graph.node(node_id)]
+                if node is not None
+            ):
+                continue
+            return group.id
+        return None
+
     def move_group(self, group_id: str, delta: QPointF) -> bool:
         """按场景位移平移整组节点，并作为一次位置历史记录。"""
         group = self.graph.group(group_id)
@@ -990,6 +1007,22 @@ class BlueprintCanvas(QWidget):
             if hit is not None:
                 self._select_edge(hit, bool(event.modifiers() & Qt.ControlModifier))
                 return
+            group_id = self._group_at_view(pos)
+            if group_id is not None:
+                group = self.graph.group(group_id)
+                self.select_nodes(
+                    group.node_ids,
+                    additive=bool(event.modifiers() & Qt.ControlModifier),
+                )
+                starts = {
+                    node_id: QPointF(self.graph.node(node_id).pos)
+                    for node_id in group.node_ids
+                    if self.graph.node(node_id) is not None
+                }
+                if starts:
+                    self._drag = (QPointF(pos), starts)
+                    self._drag_moved = False
+                    return
             self._band = (pos, pos)
             self._band_additive = bool(event.modifiers() & Qt.ControlModifier)
             if not self._band_additive:
@@ -1023,6 +1056,9 @@ class BlueprintCanvas(QWidget):
                 self._offset = self._offset_start + (pos - self._pan_start)
                 self._view_changed(gesture=True)
             return
+        if self._drag is not None:
+            self._drag_to(pos)
+            return
         if self._band is not None:
             old_rect = QRectF(self._band[0], self._band[1]).normalized()
             self._band = (self._band[0], pos)
@@ -1048,6 +1084,9 @@ class BlueprintCanvas(QWidget):
                 self._panning = False
                 self.unsetCursor()
                 self._settle_view_gesture()
+                return
+            if self._drag is not None:
+                self._end_drag()
                 return
             if self._band is not None:
                 self._finish_band()
