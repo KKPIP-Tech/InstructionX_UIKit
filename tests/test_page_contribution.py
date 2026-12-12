@@ -15,7 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit import PageContribution, PageContributionRegistry
+from InstructionX_UIKit import (
+    PageContribution,
+    PageContributionHost,
+    PageContributionRegistry,
+    TabWorkspace,
+)
 
 
 _FAILURES: list[str] = []
@@ -179,11 +184,110 @@ def main() -> int:
                 continue
             raise AssertionError(f"{field} 空值未被拒绝")
 
+    def host_mount_refresh_and_unmount() -> None:
+        registry = PageContributionRegistry()
+        destroyed: list[QWidget] = []
+        registry.register(PageContribution(
+            "hosted",
+            "宿主页",
+            owner="plugin_a",
+            factory=lambda context, parent: QLabel(context["text"], parent),
+            destroy=destroyed.append,
+            visible_when=lambda context: bool(context.get("visible")),
+            enabled_when=lambda context: bool(context.get("enabled")),
+        ))
+        workspace = TabWorkspace()
+        host = PageContributionHost(workspace, registry)
+        mounted: list[str] = []
+        unmounted: list[str] = []
+        host.mounted.connect(mounted.append)
+        host.unmounted.connect(unmounted.append)
+
+        context = {"visible": True, "enabled": False, "text": "页面"}
+        assert host.mount("hosted", context, select=True) == 0
+        assert host.mounted_page_ids == ("hosted",)
+        assert host.widget("hosted") is workspace.widget(0)
+        assert workspace.current_tab_id == "hosted"
+        assert not host.widget("hosted").isEnabled()
+        assert mounted == ["hosted"]
+
+        assert host.refresh("hosted", {"visible": True, "enabled": True, "text": "新"})
+        assert host.widget("hosted").isEnabled()
+        assert host.widget("hosted").text() == "页面"
+
+        assert not host.refresh("hosted", {"visible": False, "enabled": True})
+        assert host.mounted_page_ids == ()
+        assert unmounted == ["hosted"]
+        assert destroyed and destroyed[0].text() == "页面"
+        assert not host.unmount("hosted")
+
+    def host_external_removal_and_owner_cleanup() -> None:
+        registry = PageContributionRegistry()
+        destroyed: list[str] = []
+        for page_id, owner in (("a", "one"), ("b", "two"), ("c", "one")):
+            registry.register(PageContribution(
+                page_id,
+                page_id,
+                owner=owner,
+                factory=lambda _context, parent, page_id=page_id: QLabel(page_id, parent),
+                destroy=lambda widget, page_id=page_id: destroyed.append(page_id),
+            ))
+        workspace = TabWorkspace()
+        host = PageContributionHost(workspace, registry)
+        assert host.mount("a") == 0
+        assert host.mount("b") == 1
+        assert host.mount("c") == 2
+        assert host.clear_owner("one") == ("a", "c")
+        assert host.mounted_page_ids == ("b",)
+        assert destroyed == ["a", "c"]
+        assert host.clear_owner("one") == ()
+
+        # 直接移除工作区标签时，宿主仍然释放自己创建的 QWidget。
+        assert workspace.remove_tab("b") is not None
+        assert host.mounted_page_ids == ()
+        assert destroyed == ["a", "c", "b"]
+
+    def host_invalid_mounts_and_full_clear() -> None:
+        registry = PageContributionRegistry()
+        registry.register(PageContribution(
+            "hidden",
+            "隐藏",
+            factory=lambda _context, parent: QWidget(parent),
+            visible_when=lambda _context: False,
+        ))
+        registry.register(PageContribution(
+            "page",
+            "页面",
+            owner="owner",
+            factory=lambda _context, parent: QWidget(parent),
+        ))
+        workspace = TabWorkspace()
+        host = PageContributionHost(workspace, registry)
+        assert host.mount("hidden") is None
+        assert host.mount("page") == 0
+        try:
+            host.mount("page")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重复挂载未被拒绝")
+        assert host.clear() == ("page",)
+        assert host.clear() == ()
+        try:
+            host.mount("missing")
+        except KeyError:
+            pass
+        else:
+            raise AssertionError("未注册页面未抛出 KeyError")
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
     check("owner 清理幂等", owner_cleanup_is_idempotent)
     check("元数据空值校验", invalid_metadata)
+    check("宿主挂载、刷新和卸载", host_mount_refresh_and_unmount)
+    check("外部移除与 owner 清理", host_external_removal_and_owner_cleanup)
+    check("宿主异常挂载与全部清理", host_invalid_mounts_and_full_clear)
     app.processEvents()
     return 1 if _FAILURES else 0
 
