@@ -14,6 +14,7 @@ from typing import Any, Callable
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
+from .commands import CommandRegistry, CommandSpec
 from .dock import DockManager, DockPanelSpec
 from .tab_workspace import TabWorkspace
 
@@ -24,6 +25,9 @@ __all__ = [
     "PanelContribution",
     "PanelContributionRegistry",
     "PanelContributionHost",
+    "CommandContribution",
+    "CommandContributionRegistry",
+    "CommandContributionHost",
 ]
 
 
@@ -647,3 +651,254 @@ class PanelContributionHost(QObject):
         finally:
             if not destroyed:
                 widget.deleteLater()
+
+
+CommandCallback = Callable[[Any], Any]
+
+
+@dataclass(frozen=True)
+class CommandContribution:
+    """一个命令贡献的宿主无关描述。"""
+
+    command_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    category: str = ""
+    shortcut: str | None = None
+    icon: str | None = None
+    execute: CommandCallback | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+
+    def __post_init__(self) -> None:
+        values = {
+            "command_id": self.command_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+            "category": self.category,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if name != "category" and not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.shortcut is not None:
+            shortcut = str(self.shortcut).strip()
+            object.__setattr__(self, "shortcut", shortcut or None)
+        if self.icon is not None:
+            icon = str(self.icon).strip()
+            object.__setattr__(self, "icon", icon or None)
+        for name in ("execute", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断命令是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断命令是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class CommandContributionRegistry(QObject):
+    """按稳定 ID 管理命令贡献的宿主无关注册表。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, CommandContribution] = {}
+
+    @property
+    def command_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回命令 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[CommandContribution, ...]:
+        """返回命令描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: CommandContribution) -> CommandContribution:
+        """注册命令贡献并返回原对象。"""
+        if not isinstance(contribution, CommandContribution):
+            raise TypeError("contribution 必须是 CommandContribution")
+        if contribution.command_id in self._entries:
+            raise ValueError(f"命令贡献 ID 已存在: {contribution.command_id!r}")
+        self._entries[contribution.command_id] = contribution
+        self.registered.emit(contribution.command_id)
+        return contribution
+
+    def contribution(self, command_id: str) -> CommandContribution | None:
+        """按 ID 获取命令贡献描述。"""
+        return self._entries.get(str(command_id))
+
+    def owner_command_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的命令 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            command_id
+            for command_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, command_id: str) -> bool:
+        """注销命令贡献，重复注销安全返回 ``False``。"""
+        command_id = str(command_id)
+        if self._entries.pop(command_id, None) is None:
+            return False
+        self.unregistered.emit(command_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部命令贡献，重复调用保持幂等。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        command_ids = self.owner_command_ids(owner)
+        for command_id in command_ids:
+            self.unregister(command_id)
+        return command_ids
+
+    def is_visible(self, command_id: str, context: Any = None) -> bool:
+        """查询命令在给定宿主上下文中的可见状态。"""
+        contribution = self.contribution(command_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, command_id: str, context: Any = None) -> bool:
+        """查询命令在给定宿主上下文中的启用状态。"""
+        contribution = self.contribution(command_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+
+class CommandContributionHost(QObject):
+    """把命令贡献挂载到现有 ``CommandRegistry`` 的宿主适配器。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        commands: CommandRegistry,
+        registry: CommandContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(commands, CommandRegistry):
+            raise TypeError("commands 必须是 CommandRegistry")
+        if not isinstance(registry, CommandContributionRegistry):
+            raise TypeError("registry 必须是 CommandContributionRegistry")
+        super().__init__(parent or commands)
+        self._commands = commands
+        self._registry = registry
+        self._contexts: dict[str, Any] = {}
+        commands.unregistered.connect(self._on_command_unregistered)
+
+    @property
+    def commands(self) -> CommandRegistry:
+        """返回目标命令注册表。"""
+        return self._commands
+
+    @property
+    def registry(self) -> CommandContributionRegistry:
+        """返回命令贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_command_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回当前命令 ID。"""
+        return tuple(self._contexts)
+
+    def mount(self, command_id: str, context: Any = None) -> bool:
+        """把可见命令注册到目标命令表。"""
+        command_id = str(command_id)
+        if command_id in self._contexts:
+            raise ValueError(f"命令已经挂载: {command_id!r}")
+        contribution = self._registry.contribution(command_id)
+        if contribution is None:
+            raise KeyError(f"未注册的命令贡献: {command_id!r}")
+        if not contribution.is_visible(context):
+            return False
+        spec = CommandSpec(
+            command_id=contribution.command_id,
+            title=contribution.title,
+            category=contribution.category,
+            shortcut=contribution.shortcut,
+            owner=contribution.owner,
+            enabled=contribution.is_enabled(context),
+        )
+        callback = None if contribution.execute is None else (
+            lambda command_id=command_id: self._execute(command_id)
+        )
+        self._commands.register(spec, callback)
+        self._contexts[command_id] = context
+        self.mounted.emit(command_id)
+        return True
+
+    def unmount(self, command_id: str) -> bool:
+        """从目标命令表移除命令，重复调用安全返回 ``False``。"""
+        command_id = str(command_id)
+        if command_id not in self._contexts:
+            return False
+        return self._commands.unregister(command_id)
+
+    def refresh(self, command_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新命令可见性和启用状态。"""
+        command_id = str(command_id)
+        if command_id not in self._contexts:
+            return False
+        if context is _UNSET:
+            context = self._contexts[command_id]
+        else:
+            self._contexts[command_id] = context
+        contribution = self._registry.contribution(command_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(command_id)
+            return False
+        return self._commands.set_enabled(
+            command_id,
+            contribution.is_enabled(context),
+        )
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载命令并返回其 ID。"""
+        command_ids = self.mounted_command_ids
+        for command_id in command_ids:
+            self.unmount(command_id)
+        return command_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的命令。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        command_ids = tuple(
+            command_id
+            for command_id in self.mounted_command_ids
+            if (
+                contribution := self._registry.contribution(command_id)
+            ) is not None and contribution.owner == owner
+        )
+        for command_id in command_ids:
+            self.unmount(command_id)
+        return command_ids
+
+    def _execute(self, command_id: str) -> None:
+        contribution = self._registry.contribution(command_id)
+        if contribution is None or contribution.execute is None:
+            return
+        contribution.execute(self._contexts.get(command_id))
+
+    def _on_command_unregistered(self, command_id: str) -> None:
+        command_id = str(command_id)
+        if command_id not in self._contexts:
+            return
+        self._contexts.pop(command_id, None)
+        self.unmounted.emit(command_id)

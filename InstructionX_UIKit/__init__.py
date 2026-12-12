@@ -67,6 +67,9 @@ from .desktop import (
     PanelContribution,
     PanelContributionRegistry,
     PanelContributionHost,
+    CommandContribution,
+    CommandContributionRegistry,
+    CommandContributionHost,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -128,4 +131,7 @@ __all__ = [
     "PanelContribution",
     "PanelContributionRegistry",
     "PanelContributionHost",
+    "CommandContribution",
+    "CommandContributionRegistry",
+    "CommandContributionHost",
 ]
