@@ -14,7 +14,13 @@ from typing import Any, Callable
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
-__all__ = ["PageContribution", "PageContributionRegistry"]
+from .tab_workspace import TabWorkspace
+
+__all__ = [
+    "PageContribution",
+    "PageContributionRegistry",
+    "PageContributionHost",
+]
 
 
 PageFactory = Callable[[Any, QWidget | None], QWidget]
@@ -178,3 +184,155 @@ class PageContributionRegistry(QObject):
             raise TypeError("页面实例必须是 QWidget")
         contribution.destroy(widget)
         return True
+
+
+_UNSET = object()
+
+
+class PageContributionHost(QObject):
+    """把页面贡献挂载到 ``TabWorkspace`` 的轻量宿主适配器。
+
+    宿主适配器只管理由自己创建的页面实例。页面被工作区移除时，它会调用
+    注册表的显式销毁回调；未提供回调时使用 QWidget 的 ``deleteLater``。这
+    个对象不注册导航、不保存业务状态，也不会注销注册表中的页面描述。
+    """
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        workspace: TabWorkspace,
+        registry: PageContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(workspace, TabWorkspace):
+            raise TypeError("workspace 必须是 TabWorkspace")
+        if not isinstance(registry, PageContributionRegistry):
+            raise TypeError("registry 必须是 PageContributionRegistry")
+        super().__init__(parent or workspace)
+        self._workspace = workspace
+        self._registry = registry
+        self._widgets: dict[str, QWidget] = {}
+        self._contexts: dict[str, Any] = {}
+        workspace.tab_removed.connect(self._on_tab_removed)
+
+    @property
+    def workspace(self) -> TabWorkspace:
+        """返回目标标签工作区。"""
+        return self._workspace
+
+    @property
+    def registry(self) -> PageContributionRegistry:
+        """返回页面贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_page_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回当前页面 ID。"""
+        return tuple(self._widgets)
+
+    def widget(self, page_id: str) -> QWidget | None:
+        """返回已挂载页面实例。"""
+        return self._widgets.get(str(page_id))
+
+    def mount(
+        self,
+        page_id: str,
+        context: Any = None,
+        *,
+        select: bool = False,
+    ) -> int | None:
+        """创建并挂载页面，当前不可见时返回 ``None``。"""
+        page_id = str(page_id)
+        if page_id in self._widgets:
+            raise ValueError(f"页面已经挂载: {page_id!r}")
+        contribution = self._registry.contribution(page_id)
+        if contribution is None:
+            raise KeyError(f"未注册的页面贡献: {page_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        widget = self._registry.create(page_id, context, self._workspace)
+        if widget is None:
+            return None
+        try:
+            index = self._workspace.add_tab(
+                page_id,
+                widget,
+                contribution.title,
+                closable=contribution.closable,
+            )
+        except Exception:
+            self._dispose_widget(page_id, widget)
+            raise
+        widget.setEnabled(contribution.is_enabled(context))
+        self._widgets[page_id] = widget
+        self._contexts[page_id] = context
+        if select:
+            self._workspace.setCurrentIndex(index)
+        self.mounted.emit(page_id)
+        return index
+
+    def unmount(self, page_id: str) -> bool:
+        """移除并释放已挂载页面，重复调用安全返回 ``False``。"""
+        page_id = str(page_id)
+        if page_id not in self._widgets:
+            return False
+        return self._workspace.remove_tab(page_id) is not None
+
+    def refresh(self, page_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新页面可见性和启用状态。"""
+        page_id = str(page_id)
+        widget = self._widgets.get(page_id)
+        if widget is None:
+            return False
+        if context is _UNSET:
+            context = self._contexts.get(page_id)
+        else:
+            self._contexts[page_id] = context
+        contribution = self._registry.contribution(page_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(page_id)
+            return False
+        widget.setEnabled(contribution.is_enabled(context))
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载页面并返回其 ID。"""
+        page_ids = self.mounted_page_ids
+        for page_id in page_ids:
+            self.unmount(page_id)
+        return page_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的页面。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        page_ids = tuple(
+            page_id
+            for page_id in self.mounted_page_ids
+            if (
+                contribution := self._registry.contribution(page_id)
+            ) is not None and contribution.owner == owner
+        )
+        for page_id in page_ids:
+            self.unmount(page_id)
+        return page_ids
+
+    def _on_tab_removed(self, page_id: str) -> None:
+        page_id = str(page_id)
+        widget = self._widgets.pop(page_id, None)
+        self._contexts.pop(page_id, None)
+        if widget is None:
+            return
+        self._dispose_widget(page_id, widget)
+        self.unmounted.emit(page_id)
+
+    def _dispose_widget(self, page_id: str, widget: QWidget) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(page_id, widget)
+        finally:
+            if not destroyed:
+                widget.deleteLater()
