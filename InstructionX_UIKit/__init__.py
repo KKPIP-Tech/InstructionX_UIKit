@@ -63,6 +63,7 @@ from .desktop import (
     WorkspaceLayout,
     PageContribution,
     PageContributionRegistry,
+    PageContributionHost,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -120,4 +121,5 @@ __all__ = [
     "WorkspaceView",
     "PageContribution",
     "PageContributionRegistry",
+    "PageContributionHost",
 ]
