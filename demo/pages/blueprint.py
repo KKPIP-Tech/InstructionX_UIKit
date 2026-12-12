@@ -187,19 +187,6 @@ def build_resize_body(node, container) -> None:
     _body_row(container, "插值", combo)
 
 
-def build_cnn_body(node, container) -> None:
-    """CNN 节点体：层数 / 通道数 SpinBox（写回 properties）。"""
-    apply_defaults(node)
-    layers = SpinBox(1, 200, int(node.properties["layers"]), size="sm")
-    layers.valueChanged.connect(
-        lambda v: node.properties.__setitem__("layers", int(v)))
-    _body_row(container, "层数", layers)
-    channels = SpinBox(8, 1024, int(node.properties["channels"]), size="sm")
-    channels.valueChanged.connect(
-        lambda v: node.properties.__setitem__("channels", int(v)))
-    _body_row(container, "通道", channels)
-
-
 def build_blur_body(node, container) -> None:
     """高斯模糊节点体：半径 Slider（写回 properties）。"""
     apply_defaults(node)
