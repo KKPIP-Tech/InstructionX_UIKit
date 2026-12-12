@@ -142,7 +142,10 @@ def _():
     assert calls == [1], calls
     assert not canvas._resize_preview.active
     assert not canvas._gesture_deferred
-    assert all(widget.isVisible() for widget in canvas._node_widgets.values())
+    assert all(
+        widget.isVisible() == canvas._node_in_visible_scene(widget.node)
+        for widget in canvas._node_widgets.values()
+    )
     final = canvas._viewport.grab().toImage()
     os.environ["UIKIT_RESIZE_PREVIEW"] = "off"
     reference, reference_canvas = make_blueprint()
