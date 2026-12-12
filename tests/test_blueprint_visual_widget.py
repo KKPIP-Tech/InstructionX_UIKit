@@ -149,6 +149,7 @@ def main() -> int:
         visual_id = "visual-canvas.body"
         _register_type(type_name, visual_id, owner)
         registry = GraphNodeVisualRegistry()
+        destroyed = []
         registry.register(
             GraphNodeVisualContribution(
                 visual_id,
@@ -156,6 +157,7 @@ def main() -> int:
                 "画布视觉",
                 owner=owner,
                 factory=lambda node, parent: QLabel("canvas visual", parent),
+                destroy=lambda visual: destroyed.append(visual.text()),
             )
         )
         graph = BlueprintGraph()
@@ -175,6 +177,8 @@ def main() -> int:
         assert snapshot.image.width() == canvas.width()
         assert snapshot.image.height() == canvas.height()
         assert not snapshot.image.isNull()
+        canvas.close()
+        assert destroyed == ["canvas visual"]
         canvas.deleteLater()
         app.processEvents()
 
