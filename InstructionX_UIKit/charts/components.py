@@ -14,9 +14,8 @@
 - ``MapSeriesRenderer``（经 ``register_series("map", ...)`` 注册）：
   简化地图系列，区域多边形着色 + 名称标签 + 命中检测。
 
-内置演示地图 ``DEMO_MAP`` 为 7 个大区块的**示意轮廓**，坐标为自定的
-平面示意坐标（非真实地理数据，不表示任何真实行政区划边界），仅用于
-功能演示；真实使用请经 ``option["geo"]["regions"]`` 传入自定义多边形。
+地图区域由调用方经 ``option["geo"]["regions"]`` 传入，Kit 不内置任何
+示意地图或业务数据。未提供有效区域时，地图系列显示空态并保持可安全布局。
 所有配色经 T() 实时读取，主题切换后重绘即生效。
 """
 
@@ -39,7 +38,6 @@ __all__ = [
     "MarkAreaComponent",
     "GraphicComponent",
     "MapSeriesRenderer",
-    "DEMO_MAP",
     "lerp_color",
 ]
 
@@ -554,31 +552,18 @@ class GraphicComponent:
 # map 系列（geo 简化）
 # ---------------------------------------------------------------------------
 
-#: 内置演示地图：7 个大区块的示意多边形（自定义平面示意坐标系，
-#: 非真实地理数据，不表示任何真实行政区划），仅供功能演示。
-DEMO_MAP = {
-    "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
-    "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
-    "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
-    "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
-    "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
-    "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
-    "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
-}
-
-
 class MapSeriesRenderer(SeriesRenderer):
     """简化地图系列（type="map"）。
 
     option::
 
-        {"type": "map", "map": "demo"|自定义名, "nameProperty": "name",
+        {"type": "map", "map": "自定义名", "nameProperty": "name",
          "data": [{"name": "华北", "value": 120}, ...]}
 
-    - ``map`` 为 ``"demo"``（或缺省）时使用内置示意地图 ``DEMO_MAP``
-      （非真实地理数据，见模块 docstring）；
-    - 自定义地图经 ``option["geo"]["regions"] = {"名称": [[x, y], ...]}``
-      传入多边形顶点列表（任意平面坐标，自动等比缩放到绘图区）；
+    - 地图区域必须经 ``option["geo"]["regions"] =
+      {"名称": [[x, y], ...]}`` 传入多边形顶点列表（任意平面坐标，
+      自动等比缩放到绘图区）；
+    - ``map`` 仅作为调用方的地图标识，不触发 Kit 内置数据；
     - 区域着色：优先经 chart.components 中 visualMap 组件的
       ``map_color(v)``，否则按 primary.subtle → primary 色带插值；
     - ``nameProperty``：区域标签取自 data 项的该键（缺省 "name"），
@@ -594,25 +579,22 @@ class MapSeriesRenderer(SeriesRenderer):
     # -- 数据 ------------------------------------------------------------
     def _regions(self) -> dict:
         """当前生效的 {名称: [[x, y], ...]} 多边形字典。"""
-        name = str(self.opt.get("map") or "demo")
         geo = (getattr(self.chart, "_option", {}) or {}).get("geo") or {}
         custom = geo.get("regions") if isinstance(geo, dict) else None
-        if name not in ("demo", "china-simple") \
-                and isinstance(custom, dict) and custom:
-            out = {}
-            for k, poly in custom.items():
-                pts = []
-                for pt in poly or []:
-                    if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                        px = _to_float(pt[0], None)
-                        py = _to_float(pt[1], None)
-                        if px is not None and py is not None:
-                            pts.append((px, py))
-                if len(pts) >= 3:
-                    out[str(k)] = pts
-            if out:
-                return out
-        return {k: [tuple(pt) for pt in v] for k, v in DEMO_MAP.items()}
+        if not isinstance(custom, dict) or not custom:
+            return {}
+        out = {}
+        for k, poly in custom.items():
+            pts = []
+            for pt in poly or []:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                    px = _to_float(pt[0], None)
+                    py = _to_float(pt[1], None)
+                    if px is not None and py is not None:
+                        pts.append((px, py))
+            if len(pts) >= 3:
+                out[str(k)] = pts
+        return out
 
     def _value_map(self) -> dict:
         """data [{name, value}] → {区域名: 数值}（nameProperty 可改键）。"""

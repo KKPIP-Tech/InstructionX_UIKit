@@ -8,7 +8,7 @@
 - 层级占比系列：pie / radar / gauge / funnel / sunburst / treemap；
 - 关系流向系列：tree / sankey / graph / lines；
 - 坐标系与地图：grid 多系列混合 / polar 折线 / singleAxis 散点 /
-  calendar 热力 / map（内置示意地图）；
+  calendar 热力 / map（本 Demo 提供示意地图区域与数据）；
 - 组件综合：markPoint + markLine + markArea + visualMap +
   dataZoom（slider + inside）+ brush + toolbox + timeline 三帧切换。
 
@@ -731,10 +731,20 @@ def _build_calendar_coord(o):
 
 
 def _build_map(o):
+    demo_regions = {
+        "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
+        "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
+        "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
+        "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
+        "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
+        "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
+        "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
+    }
     opt = {
         "tooltip": {"trigger": "item"},
+        "geo": {"regions": demo_regions},
         "series": [{
-            "type": "map", "name": "区域销量", "map": "demo",
+            "type": "map", "name": "区域销量", "map": "demo-example",
             "data": [
                 {"name": "华北", "value": 82}, {"name": "东北", "value": 36},
                 {"name": "华东", "value": 95}, {"name": "华南", "value": 71},
@@ -969,7 +979,7 @@ _COORD_CARDS = [
       ("choice", "ramp", "色带", "blue", list(_RAMP_OPTS)),
       ("choice", "orient", "映射条方向", "vertical",
        [("纵向", "vertical"), ("横向", "horizontal")])],
-     "map: \"demo\" 内置 7 大区块示意地图；可经 geo.regions 自定义多边形"),
+     "map: Demo 传入 geo.regions 示意地图；组件不内置地图数据"),
 ]
 
 _COMP_SPECS = [
