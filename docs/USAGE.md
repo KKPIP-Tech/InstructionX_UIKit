@@ -1417,11 +1417,12 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 "timeline": {"data": ["2024", "2025", "2026"], "autoPlay": False}
 "options": [{"series": [{"type": "bar", "name": "月度销量", "data": [...]}]}, ...]
 
-# map 地图：内置 "demo" 7 大区块示意地图（演示数据），或 geo.regions 自定义多边形
+# map 地图：区域多边形必须由调用方经 geo.regions 传入，Kit 不内置地图数据
 {"visualMap": {"min": 0, "max": 100, "inRange": {"colors": ["#EBEFF5", "#3F5E8C"]}},
- "series": [{"type": "map", "name": "区域销量", "map": "demo",
-             "data": [{"name": "华北", "value": 82}, {"name": "华东", "value": 95}]}]}
-# 自定义：{"geo": {"regions": {"甲区": [[0, 0], [40, 0], [20, 30]]}}, ...}
+ "geo": {"regions": {"甲区": [[0, 0], [40, 0], [20, 30]]}},
+ "series": [{"type": "map", "name": "区域销量", "map": "custom-map",
+             "data": [{"name": "甲区", "value": 82}]}]}
+# Demo 的示意区域和业务数据也应由 Demo 程序传入上述 option。
 
 # graphic 绝对定位图形元素（circle/rect/text/line）
 "graphic": [{"type": "text", "left": 150, "top": 48,
