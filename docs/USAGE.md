@@ -1119,6 +1119,42 @@ page_host.mount(
 自行决定导航和上下文更新，`refresh()` 只负责重新评估可见性和启用状态。未
 注册页面、重复 ID、缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
 
+`PanelContribution` 与 `PanelContributionHost` 为 Dock 面板提供同样的宿主无关
+契约。面板的停靠区域、类型、标题和窗口能力由注册描述给出，面板 QWidget、
+上下文和业务数据由宿主创建并传入。工作区直接移除 Dock 时，宿主适配器会释放
+对应实例。
+
+```python
+from InstructionX_UIKit import (
+    DockManager,
+    PanelContribution,
+    PanelContributionHost,
+    PanelContributionRegistry,
+)
+from PySide6.QtWidgets import QLabel, QMainWindow
+
+
+def build_inspector(context, parent):
+    return QLabel(context["text"], parent)
+
+
+window = QMainWindow()
+docks = DockManager(window, "main")
+panels = PanelContributionRegistry()
+panels.register(PanelContribution(
+    "inspector", "属性", owner="host", area="right",
+    factory=build_inspector,
+    destroy=lambda panel: panel.deleteLater(),
+))
+panel_host = PanelContributionHost(docks, panels)
+panel_host.mount("inspector", {"text": "宿主提供的属性内容"})
+```
+
+`PanelContributionRegistry.clear_owner()` 只注销描述，`PanelContributionHost`
+的 `clear_owner()` 只移除已挂载实例。宿主卸载扩展时应先清理工作区实例，再
+注销注册描述。重复 ID、非法停靠区域、缺失工厂和非 QWidget 工厂返回都会给出
+明确诊断。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
