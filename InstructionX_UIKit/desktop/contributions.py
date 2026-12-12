@@ -14,12 +14,16 @@ from typing import Any, Callable
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
+from .dock import DockManager, DockPanelSpec
 from .tab_workspace import TabWorkspace
 
 __all__ = [
     "PageContribution",
     "PageContributionRegistry",
     "PageContributionHost",
+    "PanelContribution",
+    "PanelContributionRegistry",
+    "PanelContributionHost",
 ]
 
 
@@ -333,6 +337,313 @@ class PageContributionHost(QObject):
         destroyed = False
         try:
             destroyed = self._registry.destroy(page_id, widget)
+        finally:
+            if not destroyed:
+                widget.deleteLater()
+
+
+_PANEL_AREAS = frozenset(("left", "right", "top", "bottom", "float"))
+PanelFactory = Callable[[Any, QWidget | None], QWidget]
+
+
+@dataclass(frozen=True)
+class PanelContribution:
+    """一个 Dock 面板贡献的稳定描述。"""
+
+    panel_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    icon: str | None = None
+    area: str = "left"
+    panel_type: str = "panel"
+    factory: PanelFactory | None = None
+    destroy: PageCallback | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+    closable: bool = True
+    movable: bool = True
+    floatable: bool = True
+
+    def __post_init__(self) -> None:
+        values = {
+            "panel_id": self.panel_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+            "area": self.area,
+            "panel_type": self.panel_type,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.area not in _PANEL_AREAS:
+            raise ValueError(f"未知停靠区域: {self.area!r}")
+        if self.icon is not None:
+            icon = str(self.icon).strip()
+            object.__setattr__(self, "icon", icon or None)
+        for name in ("factory", "destroy", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+        for name in ("closable", "movable", "floatable"):
+            object.__setattr__(self, name, bool(getattr(self, name)))
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断面板是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断面板是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class PanelContributionRegistry(QObject):
+    """按稳定 ID 管理 Dock 面板贡献的宿主无关注册表。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, PanelContribution] = {}
+
+    @property
+    def panel_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回面板 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[PanelContribution, ...]:
+        """返回面板描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: PanelContribution) -> PanelContribution:
+        """注册面板贡献并返回原对象。"""
+        if not isinstance(contribution, PanelContribution):
+            raise TypeError("contribution 必须是 PanelContribution")
+        if contribution.panel_id in self._entries:
+            raise ValueError(f"面板贡献 ID 已存在: {contribution.panel_id!r}")
+        if contribution.factory is None:
+            raise ValueError("面板贡献必须提供 factory")
+        self._entries[contribution.panel_id] = contribution
+        self.registered.emit(contribution.panel_id)
+        return contribution
+
+    def contribution(self, panel_id: str) -> PanelContribution | None:
+        """按 ID 获取面板贡献描述。"""
+        return self._entries.get(str(panel_id))
+
+    def owner_panel_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的面板 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            panel_id
+            for panel_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, panel_id: str) -> bool:
+        """注销面板贡献，重复注销安全返回 ``False``。"""
+        panel_id = str(panel_id)
+        if self._entries.pop(panel_id, None) is None:
+            return False
+        self.unregistered.emit(panel_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部面板贡献，重复调用保持幂等。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        panel_ids = self.owner_panel_ids(owner)
+        for panel_id in panel_ids:
+            self.unregister(panel_id)
+        return panel_ids
+
+    def is_visible(self, panel_id: str, context: Any = None) -> bool:
+        """查询面板在给定宿主上下文中的可见状态。"""
+        contribution = self.contribution(panel_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, panel_id: str, context: Any = None) -> bool:
+        """查询面板在给定宿主上下文中的启用状态。"""
+        contribution = self.contribution(panel_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+    def create(
+        self,
+        panel_id: str,
+        context: Any = None,
+        parent: QWidget | None = None,
+    ) -> QWidget | None:
+        """调用面板工厂创建 QWidget。"""
+        contribution = self.contribution(panel_id)
+        if contribution is None:
+            raise KeyError(f"未注册的面板贡献: {panel_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        widget = contribution.factory(context, parent)
+        if not isinstance(widget, QWidget):
+            raise TypeError("面板工厂必须返回 QWidget")
+        return widget
+
+    def destroy(self, panel_id: str, widget: QWidget) -> bool:
+        """调用面板销毁回调，未注册或无回调时返回 ``False``。"""
+        contribution = self.contribution(panel_id)
+        if contribution is None or contribution.destroy is None:
+            return False
+        if not isinstance(widget, QWidget):
+            raise TypeError("面板实例必须是 QWidget")
+        contribution.destroy(widget)
+        return True
+
+
+class PanelContributionHost(QObject):
+    """把面板贡献挂载到 ``DockManager`` 的轻量宿主适配器。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        manager: DockManager,
+        registry: PanelContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(manager, DockManager):
+            raise TypeError("manager 必须是 DockManager")
+        if not isinstance(registry, PanelContributionRegistry):
+            raise TypeError("registry 必须是 PanelContributionRegistry")
+        super().__init__(parent or manager)
+        self._manager = manager
+        self._registry = registry
+        self._widgets: dict[str, QWidget] = {}
+        self._contexts: dict[str, Any] = {}
+        manager.panel_removed.connect(self._on_panel_removed)
+
+    @property
+    def manager(self) -> DockManager:
+        """返回目标 Dock 管理器。"""
+        return self._manager
+
+    @property
+    def registry(self) -> PanelContributionRegistry:
+        """返回面板贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_panel_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回当前面板 ID。"""
+        return tuple(self._widgets)
+
+    def widget(self, panel_id: str) -> QWidget | None:
+        """返回已挂载面板实例。"""
+        return self._widgets.get(str(panel_id))
+
+    def mount(
+        self,
+        panel_id: str,
+        context: Any = None,
+    ) -> bool:
+        """创建并挂载面板，当前不可见时返回 ``False``。"""
+        panel_id = str(panel_id)
+        if panel_id in self._widgets:
+            raise ValueError(f"面板已经挂载: {panel_id!r}")
+        contribution = self._registry.contribution(panel_id)
+        if contribution is None:
+            raise KeyError(f"未注册的面板贡献: {panel_id!r}")
+        if not contribution.is_visible(context):
+            return False
+        widget = self._registry.create(panel_id, context, self._manager.host)
+        if widget is None:
+            return False
+        spec = DockPanelSpec(
+            panel_id=contribution.panel_id,
+            title=contribution.title,
+            owner=contribution.owner,
+            area=contribution.area,
+            panel_type=contribution.panel_type,
+            closable=contribution.closable,
+            movable=contribution.movable,
+            floatable=contribution.floatable,
+        )
+        try:
+            self._manager.add_panel(spec, widget)
+        except Exception:
+            self._dispose_widget(panel_id, widget)
+            raise
+        widget.setEnabled(contribution.is_enabled(context))
+        self._widgets[panel_id] = widget
+        self._contexts[panel_id] = context
+        self.mounted.emit(panel_id)
+        return True
+
+    def unmount(self, panel_id: str) -> bool:
+        """移除并释放已挂载面板，重复调用安全返回 ``False``。"""
+        panel_id = str(panel_id)
+        if panel_id not in self._widgets:
+            return False
+        return self._manager.remove_panel(panel_id)
+
+    def refresh(self, panel_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新面板可见性和启用状态。"""
+        panel_id = str(panel_id)
+        widget = self._widgets.get(panel_id)
+        if widget is None:
+            return False
+        if context is _UNSET:
+            context = self._contexts.get(panel_id)
+        else:
+            self._contexts[panel_id] = context
+        contribution = self._registry.contribution(panel_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(panel_id)
+            return False
+        widget.setEnabled(contribution.is_enabled(context))
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载面板并返回其 ID。"""
+        panel_ids = self.mounted_panel_ids
+        for panel_id in panel_ids:
+            self.unmount(panel_id)
+        return panel_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的面板。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        panel_ids = tuple(
+            panel_id
+            for panel_id in self.mounted_panel_ids
+            if (
+                contribution := self._registry.contribution(panel_id)
+            ) is not None and contribution.owner == owner
+        )
+        for panel_id in panel_ids:
+            self.unmount(panel_id)
+        return panel_ids
+
+    def _on_panel_removed(self, panel_id: str) -> None:
+        panel_id = str(panel_id)
+        widget = self._widgets.pop(panel_id, None)
+        self._contexts.pop(panel_id, None)
+        if widget is None:
+            return
+        self._dispose_widget(panel_id, widget)
+        self.unmounted.emit(panel_id)
+
+    def _dispose_widget(self, panel_id: str, widget: QWidget) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(panel_id, widget)
         finally:
             if not destroyed:
                 widget.deleteLater()
