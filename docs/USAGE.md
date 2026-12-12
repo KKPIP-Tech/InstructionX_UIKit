@@ -1155,6 +1155,38 @@ panel_host.mount("inspector", {"text": "宿主提供的属性内容"})
 注销注册描述。重复 ID、非法停靠区域、缺失工厂和非 QWidget 工厂返回都会给出
 明确诊断。
 
+`CommandContribution` 与 `CommandContributionHost` 将命令元数据和宿主执行回调
+组合为统一扩展契约。命令注册表仍由 UIKit 管理，执行上下文和实际业务操作由
+宿主提供。可见性为假时命令不会挂载，启用条件会同步到 `CommandSpec.enabled`。
+
+```python
+from InstructionX_UIKit import (
+    CommandContribution,
+    CommandContributionHost,
+    CommandContributionRegistry,
+    CommandRegistry,
+)
+
+
+def save(context):
+    context["document"].save()
+
+
+contributions = CommandContributionRegistry()
+contributions.register(CommandContribution(
+    "save", "保存", owner="host", category="文件", shortcut="Ctrl+S",
+    execute=save,
+))
+commands = CommandRegistry()
+command_host = CommandContributionHost(commands, contributions)
+command_host.mount("save", {"document": document})
+commands.execute("save")
+```
+
+命令宿主的 `refresh()` 会重新评估可见性和启用条件，`clear_owner()` 只移除
+目标 owner 已挂载的命令。宿主卸载扩展时应先清理命令实例，再注销贡献描述。
+命令回调、文档对象和业务数据始终属于宿主程序。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
