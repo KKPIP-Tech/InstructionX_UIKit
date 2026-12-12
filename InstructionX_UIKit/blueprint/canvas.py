@@ -41,6 +41,7 @@ from .model import BlueprintGraph, BlueprintNode, PinDirection, types_compatible
 from .node_widget import NodeWidget, PinHandle
 from .registry import NodeRegistry
 from .spatial_index import SpatialIndex
+from .visual import GraphNodeVisualRegistry
 from .viewport import create_viewport
 
 __all__ = ["BlueprintCanvas"]
@@ -64,6 +65,8 @@ class BlueprintCanvas(QWidget):
         owner: 注册表命名空间标识（缺省 ``None`` 保持旧行为）；给定时
             节点创建 / 创建菜单 / 节点体解析范围均为「该 owner + 全局」，
             多插件同名节点类型因此互不干扰。
+        visual_registry: 可选 ``GraphNodeVisualRegistry``。节点类型通过
+            ``visual_id`` 关联视觉贡献后，由该注册表创建节点体。
 
     信号:
         node_moved(str, QPointF): 节点拖动结束（节点 id + 新场景坐标）。
@@ -91,12 +94,24 @@ class BlueprintCanvas(QWidget):
     edge_removed = Signal(str)
     selection_changed = Signal(list)
 
-    def __init__(self, graph: BlueprintGraph, parent=None, owner: str = None):
+    def __init__(
+        self,
+        graph: BlueprintGraph,
+        parent=None,
+        owner: str = None,
+        *,
+        visual_registry: GraphNodeVisualRegistry | None = None,
+    ):
         super().__init__(parent)
         if graph is None:
             graph = BlueprintGraph()
         self.graph = graph
         self._owner = owner
+        if visual_registry is not None and not isinstance(
+            visual_registry, GraphNodeVisualRegistry
+        ):
+            raise TypeError("visual_registry 必须是 GraphNodeVisualRegistry")
+        self._visual_registry = visual_registry
         self._zoom = 1.0
         self._offset = QPointF(0.0, 0.0)
         self._node_widgets = {}
@@ -556,7 +571,12 @@ class BlueprintCanvas(QWidget):
     # 图信号 → 界面同步
     # ------------------------------------------------------------------
     def _on_node_added(self, node: BlueprintNode) -> None:
-        widget = NodeWidget(node, self._viewport, owner=self._owner)
+        widget = NodeWidget(
+            node,
+            self._viewport,
+            owner=self._owner,
+            visual_registry=self._visual_registry,
+        )
         widget.installEventFilter(self)
         for pin in node.inputs + node.outputs:
             handle = widget.pin_widget(pin.id, pin.direction)
@@ -577,6 +597,7 @@ class BlueprintCanvas(QWidget):
         widget = self._node_widgets.pop(node_id, None)
         if widget is not None:
             widget.removeEventFilter(self)
+            widget.release_visual()
             widget.hide()
             widget.deleteLater()
         if node_id in self._selected_nodes:

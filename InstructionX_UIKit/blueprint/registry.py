@@ -143,6 +143,9 @@ class NodeSpec:
         body_builder: 自定义节点体构建器
             ``Callable[[BlueprintNode, QWidget], None]``，缺省 ``None``
             表示以 properties 键值对展示。
+        visual_id: 节点视觉贡献注册表中的稳定 ID。指定后由画布宿主提供
+            ``GraphNodeVisualRegistry`` 创建节点体，旧 ``body_builder`` 不会
+            同时执行。
         description: 描述文本（创建菜单 tooltip / 副标题）。
         owner: 命名空间标识（信息性，默认 ``None`` 即全局命名空间）。
             ``NodeRegistry.register`` 未显式传 owner 时回退取此字段。
@@ -157,6 +160,7 @@ class NodeSpec:
     body_builder: Optional[Callable] = None
     description: str = ""
     owner: Optional[str] = None
+    visual_id: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +345,7 @@ class NodeRegistry:
 def register_node_type(type_name: str, title: str, category: str,
                        inputs=(), outputs=(), accent=None,
                        body_builder=None, description: str = "",
-                       owner: str = None) -> NodeSpec:
+                       owner: str = None, visual_id: str = None) -> NodeSpec:
     """便捷函数：一行注册节点类型（等价 ``NodeRegistry.instance().register``）。
 
     参数:
@@ -354,6 +358,8 @@ def register_node_type(type_name: str, title: str, category: str,
         description: 创建菜单中的描述 / tooltip。
         owner: 命名空间标识（缺省 ``None`` 即全局）；不同插件注册同名
             类型时各自传入互不相同的 owner 即可共存。
+        visual_id: 可选节点视觉贡献 ID。实际视觉由画布调用方传入的
+            ``GraphNodeVisualRegistry`` 创建。
 
     返回:
         注册成功的 ``NodeSpec``。
@@ -361,7 +367,7 @@ def register_node_type(type_name: str, title: str, category: str,
     spec = NodeSpec(type_name=type_name, title=title, category=category,
                     inputs=list(inputs), outputs=list(outputs), accent=accent,
                     body_builder=body_builder, description=description,
-                    owner=owner)
+                    owner=owner, visual_id=visual_id)
     return NodeRegistry.instance().register(spec)
 
 
