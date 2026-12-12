@@ -21,6 +21,7 @@ from InstructionX_UIKit.blueprint import (
     NodeWidget,
     register_node_type,
 )
+from InstructionX_UIKit.blueprint.scene_snapshot import build_scene_snapshot
 
 
 _FAILURES: list[str] = []
@@ -161,6 +162,8 @@ def main() -> int:
         canvas = BlueprintCanvas(
             graph, owner=owner, visual_registry=registry
         )
+        canvas.resize(480, 320)
+        canvas.show()
         node = NodeRegistry.instance().create(type_name, owner=owner)
         graph.add_node(node)
         app.processEvents()
@@ -168,6 +171,10 @@ def main() -> int:
         assert widget is not None
         assert isinstance(widget._visual_widget, QLabel)
         assert widget._visual_widget.text() == "canvas visual"
+        snapshot = build_scene_snapshot(canvas, 1.0)
+        assert snapshot.image.width() == canvas.width()
+        assert snapshot.image.height() == canvas.height()
+        assert not snapshot.image.isNull()
         canvas.deleteLater()
         app.processEvents()
 
