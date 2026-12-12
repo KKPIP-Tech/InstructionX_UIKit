@@ -61,6 +61,8 @@ from .desktop import (
     TabWorkspace,
     WorkspaceView,
     WorkspaceLayout,
+    PageContribution,
+    PageContributionRegistry,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -116,4 +118,6 @@ __all__ = [
     "CommandPalette",
     "BottomPanel",
     "WorkspaceView",
+    "PageContribution",
+    "PageContributionRegistry",
 ]
