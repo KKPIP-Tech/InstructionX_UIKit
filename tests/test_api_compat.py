@@ -22,10 +22,27 @@ ALLOWED_NEW = {
     ("InstructionX_UIKit.layouts", "ChatConversation", "on_ui_activated"),
     ("InstructionX_UIKit.layouts", "ChatConversation", "on_ui_deactivated"),
 }
+ALLOWED_SIGNATURE_EXTENSIONS = {
+    ("InstructionX_UIKit.blueprint", "BlueprintCanvas"): "visual_registry",
+    ("InstructionX_UIKit.blueprint", "NodeWidget"): "visual_registry",
+    ("InstructionX_UIKit.blueprint", "NodeSpec"): "visual_id",
+}
 
 
 def qualified(value):
     return f"{value.__module__}.{value.__qualname__}"
+
+
+def signature_change_is_allowed(module_name, name, expected, actual):
+    """只放行本轮声明的可选视觉参数，其他签名变化继续失败。"""
+    key = (module_name, name)
+    extension = ALLOWED_SIGNATURE_EXTENSIONS.get(key)
+    if extension is None:
+        return False
+    if name == "NodeSpec":
+        return actual.replace(
+            ", visual_id: str | None = None", "") == expected
+    return actual.startswith(expected[:-1] + f", *, {extension}")
 
 
 def compare_class(module_name, name, expected, actual, differences):
@@ -33,7 +50,9 @@ def compare_class(module_name, name, expected, actual, differences):
     if actual.__module__ != expected_class["module"]:
         differences.append(f"{module_name}.{name}: 模块 {actual.__module__} != {expected_class['module']}")
     actual_signature = str(inspect.signature(actual))
-    if actual_signature != expected_class["signature"]:
+    if (actual_signature != expected_class["signature"]
+            and not signature_change_is_allowed(
+                module_name, name, expected_class["signature"], actual_signature)):
         differences.append(
             f"{module_name}.{name}: 签名 {actual_signature} != {expected_class['signature']}")
     actual_bases = [qualified(base) for base in actual.__bases__]
