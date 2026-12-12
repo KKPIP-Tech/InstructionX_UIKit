@@ -1384,6 +1384,12 @@ class BlueprintCanvas(QWidget):
         self.on_ui_deactivated()
         super().hideEvent(event)
 
+    def closeEvent(self, event) -> None:
+        """关闭画布前释放宿主创建的节点视觉对象。"""
+        for widget in tuple(self._node_widgets.values()):
+            widget.release_visual()
+        super().closeEvent(event)
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.on_ui_activated()
