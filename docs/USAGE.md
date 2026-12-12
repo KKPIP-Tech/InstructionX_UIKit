@@ -1774,8 +1774,11 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 `GraphNodeVisualContribution` 描述宿主提供的节点视觉工厂。注册表只管理
 稳定 ID、版本、owner、可见性／启用条件和显式销毁回调，不保存业务数据，也
 不负责插件启停。工厂接收节点模型和由宿主决定的 parent，返回的视觉对象由
-宿主持有。`clear_owner()` 只移除注册项，宿主应先对已创建对象调用
-`destroy()`，再清理对应 owner。
+宿主持有。把贡献绑定到节点类型时，在 `register_node_type()` 传入
+`visual_id`，再把同一注册表传给 `BlueprintCanvas`。画布集成路径要求工厂
+返回 QWidget 或 None。返回 None、可见条件为假或工厂异常时，节点回退到
+properties 文本展示。`clear_owner()` 只移除注册项，宿主应先对已创建对象
+调用 `destroy()`，再清理对应 owner。
 
 ```python
 from InstructionX_UIKit.blueprint import (
@@ -1796,6 +1799,14 @@ registry.register(GraphNodeVisualContribution(
     destroy=lambda visual: visual.deleteLater(),
 ))
 
+register_node_type(
+    "preview", "预览", "展示", owner="plugin_a",
+    visual_id="preview.card",
+)
+canvas = BlueprintCanvas(
+    graph, owner="plugin_a", visual_registry=registry,
+)
+
 visual = registry.create("preview.card", node, parent)
 if visual is not None:
     # 宿主在卸载或替换前负责释放自己创建的视觉对象。
@@ -1803,9 +1814,10 @@ if visual is not None:
 registry.clear_owner("plugin_a")
 ```
 
-当前注册表完成贡献契约和生命周期管理，尚未替换 `NodeWidget` 或 Canvas／RHI
-的默认节点绘制路径。业务内容和节点属性仍由调用方提供，Kit 不读取 Demo
-数据、不执行工作流，也不依赖宿主插件管理器。
+画布集成已经覆盖 QWidget 软件路径、直接 Canvas 上方的原生节点控件和显式
+RHI 快照。业务内容和节点属性仍由调用方提供，Kit 不读取 Demo 数据、不执行
+工作流，也不依赖宿主插件管理器。示例中的节点数据、视觉文案和工厂逻辑由
+Demo 或宿主程序提供。
 
 ### 9.6 运行指示 API（ComfyUI 式，纯 UI）
 
