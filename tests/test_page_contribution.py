@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QWidget
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -19,6 +19,10 @@ from InstructionX_UIKit import (
     PageContribution,
     PageContributionHost,
     PageContributionRegistry,
+    PanelContribution,
+    PanelContributionHost,
+    PanelContributionRegistry,
+    DockManager,
     TabWorkspace,
 )
 
@@ -280,6 +284,106 @@ def main() -> int:
         else:
             raise AssertionError("未注册页面未抛出 KeyError")
 
+    def panel_registry_and_host_lifecycle() -> None:
+        registry = PanelContributionRegistry()
+        destroyed: list[str] = []
+        registry.register(PanelContribution(
+            "inspector",
+            "属性",
+            owner="plugin_a",
+            version="2.0",
+            icon="settings",
+            area="right",
+            panel_type="inspector",
+            factory=lambda context, parent: QLabel(context["text"], parent),
+            destroy=lambda widget: destroyed.append(widget.text()),
+            visible_when=lambda context: bool(context.get("visible")),
+            enabled_when=lambda context: bool(context.get("enabled")),
+            closable=False,
+            movable=False,
+            floatable=False,
+        ))
+        registry.register(PanelContribution(
+            "output",
+            "输出",
+            owner="plugin_b",
+            factory=lambda _context, parent: QWidget(parent),
+        ))
+        assert registry.panel_ids == ("inspector", "output")
+        assert registry.owner_panel_ids("plugin_a") == ("inspector",)
+        assert registry.is_visible("inspector", {"visible": False}) is False
+        assert registry.is_enabled("inspector", {"enabled": False}) is False
+        try:
+            registry.register(PanelContribution(
+                "inspector",
+                "重复",
+                factory=lambda _context, _parent: QWidget(),
+            ))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重复面板 ID 未被拒绝")
+
+        window = QMainWindow()
+        manager = DockManager(window, "panel-host")
+        host = PanelContributionHost(manager, registry)
+        context = {"visible": True, "enabled": False, "text": "属性内容"}
+        assert host.mount("inspector", context)
+        assert host.mounted_panel_ids == ("inspector",)
+        assert manager.panel_ids == ("inspector",)
+        assert manager.spec("inspector").area == "right"
+        assert not host.widget("inspector").isEnabled()
+
+        assert host.refresh("inspector", {"visible": True, "enabled": True})
+        assert host.widget("inspector").isEnabled()
+        assert not host.refresh("inspector", {"visible": False, "enabled": True})
+        assert host.mounted_panel_ids == ()
+        assert destroyed == ["属性内容"]
+
+        assert host.mount("inspector", {"visible": True, "enabled": True, "text": "再次"})
+        assert host.mount("output")
+        assert host.clear_owner("plugin_a") == ("inspector",)
+        assert host.mounted_panel_ids == ("output",)
+        assert destroyed == ["属性内容", "再次"]
+        assert manager.remove_panel("output")
+        assert host.mounted_panel_ids == ()
+        app.processEvents()
+        window.close()
+
+    def panel_invalid_specs_and_cleanup() -> None:
+        for field, value in (("panel_id", " "), ("title", " "), ("owner", " "), ("version", " "), ("panel_type", " ")):
+            values = {
+                "panel_id": "panel",
+                "title": "标题",
+                "owner": "owner",
+                "version": "1.0",
+                "panel_type": "panel",
+            }
+            values[field] = value
+            try:
+                PanelContribution(**values, factory=lambda _context, _parent: QWidget())
+            except ValueError:
+                continue
+            raise AssertionError(f"{field} 空值未被拒绝")
+        try:
+            PanelContribution("panel", "标题", area="center")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("非法 Dock 区域未被拒绝")
+
+        registry = PanelContributionRegistry()
+        registry.register(PanelContribution(
+            "a", "A", owner="one", factory=lambda _context, parent: QWidget(parent)
+        ))
+        registry.register(PanelContribution(
+            "b", "B", owner="two", factory=lambda _context, parent: QWidget(parent)
+        ))
+        assert registry.clear_owner("one") == ("a",)
+        assert registry.clear_owner("one") == ()
+        assert registry.clear_owner("two") == ("b",)
+        assert registry.panel_ids == ()
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
@@ -288,6 +392,8 @@ def main() -> int:
     check("宿主挂载、刷新和卸载", host_mount_refresh_and_unmount)
     check("外部移除与 owner 清理", host_external_removal_and_owner_cleanup)
     check("宿主异常挂载与全部清理", host_invalid_mounts_and_full_clear)
+    check("面板贡献注册与 Dock 宿主生命周期", panel_registry_and_host_lifecycle)
+    check("面板贡献规格校验与 owner 清理", panel_invalid_specs_and_cleanup)
     app.processEvents()
     return 1 if _FAILURES else 0
 
