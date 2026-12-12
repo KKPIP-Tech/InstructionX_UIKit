@@ -205,6 +205,15 @@ def _():
         "animation": False,
         "visualMap": {"min": 0, "max": 100,
                       "inRange": {"colors": ["#EBEFF5", "#3F5E8C"]}},
+        "geo": {"regions": {
+            "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
+            "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
+            "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
+            "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
+            "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
+            "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
+            "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
+        }},
         "series": [{"type": "map", "name": "区域", "map": "demo",
                     "data": [{"name": "华北", "value": 10}, {"name": "东北", "value": 50},
                              {"name": "华东", "value": 100}]}],
@@ -234,7 +243,9 @@ def _():
         assert_matches(viewport, chart, "map_demo", points)
         hover(viewport, points[0])
         assert chart.tooltip.active and viewport._tooltip_scene is not None
-        chart.update_option({
+        # 用完整 option 替换地图区域，避免 update_option 对 geo 字典做深合并时
+        # 将上一帧的 Demo 区域继续保留。
+        chart.set_option({
             "geo": {"regions": {"甲区": [[0, 0], [10, 0], [10, 8], [0, 8]],
                                   "乙区": [[12, 0], [22, 0], [22, 8], [12, 8]]}},
             "visualMap": {"min": 0, "max": 10,

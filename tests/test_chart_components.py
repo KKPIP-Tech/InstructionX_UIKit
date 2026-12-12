@@ -8,7 +8,7 @@
 覆盖：
 - markPoint / markLine / markArea：综合 option（bar+line）上渲染 + 像素断言；
 - graphic：circle/rect/text/line 四元素出图 + 像素断言；
-- map 系列：内置示意地图出图 + 区域着色 + hit_test 命中 + 自定义 geo.regions；
+- map 系列：调用方提供区域后出图 + 区域着色 + hit_test 命中 + 空态；
 - dataZoom：slider 把手拖动改变可视范围（模拟鼠标）、inside 滚轮缩放 +
   拖拽平移、restore 还原；
 - brush：矩形刷选 selected 非空 + selected 信号；
@@ -79,7 +79,6 @@ from InstructionX_UIKit.charts import (  # noqa: E402
 )
 from InstructionX_UIKit.charts.core import parse_data_point  # noqa: E402
 from InstructionX_UIKit.charts.components import (  # noqa: E402
-    DEMO_MAP,
     GraphicComponent,
     MapSeriesRenderer,
     MarkAreaComponent,
@@ -97,6 +96,16 @@ from InstructionX_UIKit.charts.interact import (  # noqa: E402
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 ThemeManager.instance().set_mode("light")
+
+DEMO_REGIONS = {
+    "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
+    "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
+    "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
+    "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
+    "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
+    "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
+    "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
+}
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +248,18 @@ def _():
                 "dataZoom", "brush", "visualMap", "timeline", "toolbox"):
         assert_true(key in COMPONENT_REGISTRY, f"{key} 未注册")
     assert_true("map" in SERIES_REGISTRY, "map 系列未注册")
-    assert_true(6 <= len(DEMO_MAP) <= 8, "内置示意地图应为 6-8 个大区块")
+
+
+@check("map 系列：未提供 geo.regions 时保持空态")
+def _():
+    chart = make_chart()
+    chart.set_option({"series": [{"type": "map", "name": "空地图",
+                                   "data": [{"name": "甲区", "value": 1}]}]})
+    chart.anim.set_progress(1.0)
+    renderer = chart.series_renderers[0]
+    assert_true(isinstance(renderer, MapSeriesRenderer), "map 渲染器类型")
+    assert_eq(len(renderer._polys), 0, "Kit 不应内置示意区域")
+    chart.deleteLater()
 
 
 @check("markPoint：max/min/coord 标注 + 像素断言")
@@ -366,7 +386,7 @@ def _():
     chart.deleteLater()
 
 
-@check("map 系列：内置示意地图出图 + 命中 + 着色")
+@check("map 系列：调用方区域出图 + 命中 + 着色")
 def _():
     chart = make_chart()
     chart.set_option({
@@ -374,8 +394,9 @@ def _():
         "visualMap": {"min": 0, "max": 100,
                       "inRange": {"colors": ["#EBEFF5", "#3F5E8C"]},
                       "orient": "vertical"},
+        "geo": {"regions": DEMO_REGIONS},
         "series": [{
-            "type": "map", "name": "销量", "map": "demo",
+            "type": "map", "name": "销量", "map": "demo-example",
             "data": [{"name": "华北", "value": 80}, {"name": "华南", "value": 30},
                      {"name": "西北", "value": 55}],
         }],
@@ -385,7 +406,7 @@ def _():
     assert_not_blank(img, "map")
     r = chart.series_renderers[0]
     assert_true(isinstance(r, MapSeriesRenderer), "map 渲染器类型")
-    assert_eq(len(r._polys), len(DEMO_MAP), "区域多边形数")
+    assert_eq(len(r._polys), len(DEMO_REGIONS), "区域多边形数")
     polys = dict(r._polys)
     center = polys["华北"].boundingRect().center()
     hit = r.hit_test(center)
