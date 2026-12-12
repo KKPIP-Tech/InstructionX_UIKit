@@ -30,9 +30,9 @@
 
 ## 当前自动化证据
 
-- 126 个独立测试脚本退出码全部为 0。
-- `check_spacing.py` 通过。当前测试分支扫描 354 个 Python 文件。
-- Kit 边界审计通过。169 个 Kit Python 文件没有导入 Demo、tests 或 main。
+- 127 个独立测试脚本退出码全部为 0。
+- `check_spacing.py` 通过。当前测试分支扫描 356 个 Python 文件。
+- Kit 边界审计通过。170 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
 - Demo 烟测通过。80 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，主窗口烟测尺寸为 2160x1350。
 - 组件审计报告 60 个实际控件，保留 2 条既有 CommentView DEGENERATE 基线。
