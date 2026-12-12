@@ -19,13 +19,14 @@
 - BlueprintCanvas 默认 Canvas 和显式 RHI 快照路径增加组框背景、边框和标题绘制，组框随节点几何和主题更新。
 - BlueprintCanvas 增加 `move_group` 显式平移代理和组框标题交互拖动，按一条位置历史移动整组节点并同步空间索引。
 - Blueprint 增加 `GraphNodeVisualContribution` 与 `GraphNodeVisualRegistry`，提供稳定视觉 ID、节点类型、版本、图标、工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。
-- 节点视觉贡献契约已导出并有独立回归和用法文档。当前只完成宿主无关的注册生命周期，尚未接入 `NodeWidget` 或 Canvas／RHI 节点绘制。
+- `NodeSpec.visual_id`、`BlueprintCanvas.visual_registry` 和 `NodeWidget` 工厂接入已经完成。QWidget 软件路径、直接 Canvas 上方的原生节点体和显式 RHI 快照均能消费同一视觉工厂，异常、不可见和非法返回会回退 properties 展示，关闭画布会释放视觉对象。
+- Demo 蓝图页由 Demo 自己创建 `GraphNodeVisualRegistry`、视觉 QWidget、示例文案和销毁回调，CNN 节点展示已加入页面与回归。UIKit 没有加入 Demo 数据或业务逻辑。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
 - CodeEditor 增加 20 万行文本 3 轮重复载入、滚动、替换和销毁重建基线。测试分支复跑总墙钟 8.287255 秒，Python 分配峰值 24.81 MiB，3/3 轮 Qt 编辑器对象失效且 QWidget 数量增量为 0。
 
 ## 当前自动化证据
 
-- 125 个独立测试脚本退出码全部为 0。
+- 126 个独立测试脚本退出码全部为 0。
 - `check_spacing.py` 通过。当前测试分支扫描 352 个 Python 文件。
 - Kit 边界审计通过。169 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
@@ -40,7 +41,7 @@ CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查
 
 ## Phase E 状态
 
-Graph Node Visual Contribution 已完成第一阶段契约。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。NodeWidget 和 Canvas／RHI 双路径的实际视觉消费、其他 Page／Panel／Command 等贡献类型及宿主集成示例仍待完成。
+Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。其他 Page／Panel／Command 等贡献类型、后端无关的非 QWidget 绘制贡献和宿主集成示例仍待完成。
 
 ## 未完成的严格门禁
 
