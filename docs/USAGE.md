@@ -1782,8 +1782,10 @@ properties 文本展示。`clear_owner()` 只移除注册项，宿主应先对�
 
 ```python
 from InstructionX_UIKit.blueprint import (
+    BlueprintCanvas,
     GraphNodeVisualContribution,
     GraphNodeVisualRegistry,
+    register_node_type,
 )
 
 registry = GraphNodeVisualRegistry()
