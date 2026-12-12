@@ -39,6 +39,10 @@ def main() -> int:
         window.resize(800, 600)
         window.show()
         manager = DockManager(window, "main")
+        added: list[str] = []
+        removed: list[str] = []
+        manager.panel_added.connect(added.append)
+        manager.panel_removed.connect(removed.append)
         manager.add_panel(
             DockPanelSpec("explorer", "资源管理器", owner="workspace", area="left"),
             QLabel("资源"),
@@ -49,12 +53,14 @@ def main() -> int:
         )
         app.processEvents()
         assert manager.panel_ids == ("explorer", "output")
+        assert added == ["explorer", "output"]
         assert manager.owner_panel_ids("workspace") == ("explorer", "output")
         assert manager.set_panel_visible("output", False)
         assert not manager.panel("output").isVisible()
         assert not manager.set_panel_visible("missing", True)
         assert manager.clear_owner("workspace") == ("explorer", "output")
         assert manager.clear_owner("workspace") == ()
+        assert removed == ["explorer", "output"]
         window.close()
 
     def layout_round_trip_and_missing_panel() -> None:
