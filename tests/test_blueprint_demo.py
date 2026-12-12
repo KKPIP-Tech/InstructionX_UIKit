@@ -60,7 +60,7 @@ def assert_eq(actual, expected, msg=""):
         raise AssertionError(f"{msg} 期望 {expected!r}，实际 {actual!r}")
 
 
-from PySide6.QtWidgets import QApplication, QSpinBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QSpinBox  # noqa: E402
 from PySide6.QtCore import QPointF  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -70,6 +70,7 @@ from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 ThemeManager.instance().apply(app)
 
 from InstructionX_UIKit.blueprint import NodeRegistry  # noqa: E402
+from InstructionX_UIKit.blueprint.scene_snapshot import build_scene_snapshot  # noqa: E402
 from demo.pages import blueprint as bp  # noqa: E402
 
 
@@ -144,6 +145,25 @@ def _():
     assert_true(data_edges >= 4, "数据边（image/tensor 混排）")
     # exec 拓扑顺序 = 预置链
     assert_eq(bp.exec_order(g), page.preset_ids, "exec 拓扑序")
+    page.close()
+
+
+@check("节点视觉贡献：Demo 数据进入 QWidget 与 RHI 快照")
+def _():
+    page = make_page()
+    cnn = page.graph.node(page.preset_ids[3])
+    widget = page.canvas.node_widget(cnn.id)
+    assert_true(widget is not None, "CNN 节点控件存在")
+    assert_true(page.visual_registry.contribution(bp.DEMO_VISUAL_ID) is not None,
+                "Demo 视觉贡献已注册")
+    assert_true(widget._visual_widget is not None,
+                "CNN 节点已创建视觉 QWidget")
+    labels = widget._visual_widget.findChildren(QLabel)
+    assert_true(any("Demo" in label.text() for label in labels),
+                "Demo 视觉内容进入节点 QWidget")
+    snapshot = build_scene_snapshot(page.canvas, 1.0)
+    assert_true(not snapshot.image.isNull(), "RHI 快照非空")
+    assert_eq(snapshot.image.size(), page.canvas.size(), "RHI 快照尺寸")
     page.close()
 
 
