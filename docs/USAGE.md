@@ -1084,6 +1084,7 @@ owner、可见性／启用条件和 QWidget 工厂，页面上下文与页面实
 ```python
 from InstructionX_UIKit import (
     PageContribution,
+    PageContributionHost,
     PageContributionRegistry,
     TabWorkspace,
 )
@@ -1103,15 +1104,20 @@ pages.register(PageContribution(
 ))
 
 tabs = TabWorkspace()
-page = pages.create("preview", {"enabled": True, "text": "宿主提供的内容"}, tabs)
-if page is not None:
-    tabs.add_tab("preview", page, "预览")
+page_host = PageContributionHost(tabs, pages)
+page_host.mount(
+    "preview",
+    {"enabled": True, "text": "宿主提供的内容"},
+    select=True,
+)
 ```
 
 `clear_owner()` 只注销指定 owner 的描述，不会自动销毁已经创建的页面。宿主
 应先调用注册表的 `destroy()` 或自己的清理逻辑，再注销 owner，避免遗留窗口和
-业务资源。未注册页面、重复 ID、缺失工厂和非 QWidget 工厂返回都会给出明确
-诊断。
+业务资源。需要自动挂载和释放页面时，`PageContributionHost` 会监听工作区
+移除事件，在未提供显式销毁回调时调用 QWidget 的 `deleteLater()`。宿主仍需
+自行决定导航和上下文更新，`refresh()` 只负责重新评估可见性和启用状态。未
+注册页面、重复 ID、缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
 
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
