@@ -9,6 +9,8 @@
   后处理→保存结果」流水线（exec 链 + image/tensor 数据引脚混排）；
 - 右侧属性面板：选中节点时显示其类型 / 标题 / 状态，并用
   ``playground.ParamForm`` 编辑属性（写回 ``node.properties``）；
+- ``GraphNodeVisualContribution``：由本 Demo 提供 CNN 节点视觉 QWidget，
+  展示宿主如何传入节点视觉内容和生命周期回调；
 - 底部「命名空间隔离」小节：全部节点类型注册在 ``owner="uikit-demo"``
   命名空间（标准用法示范），另在 ``owner="other-plugin"`` 下注册同名
   但引脚定义不同的 ``load_image``，用小画布展示两个 owner 互不影响。
@@ -42,6 +44,8 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.blueprint import (
     BlueprintCanvas,
     BlueprintGraph,
+    GraphNodeVisualContribution,
+    GraphNodeVisualRegistry,
     NodeRegistry,
     register_node_type,
 )
@@ -63,6 +67,8 @@ FALLBACK_JSON = "blueprint_demo.json"
 DEMO_OWNER = "uikit-demo"
 #: 命名空间隔离小节用的第二个 owner：注册同名异定义的 load_image 做对照
 OTHER_OWNER = "other-plugin"
+# 本 Demo 自己提供的视觉贡献 ID，UIKit 只消费宿主传入的注册表。
+DEMO_VISUAL_ID = "uikit-demo.cnn-card"
 
 # ---------------------------------------------------------------------------
 # 节点属性 schema（右侧属性面板用）
@@ -101,6 +107,7 @@ PROPERTY_SCHEMAS = {
     "cnn": [
         ("int", "layers", "层数", 18, 1, 200),
         ("int", "channels", "通道数", 64, 8, 1024),
+        ("text", "visual_note", "视觉说明", "Demo 提供的节点视觉"),
     ],
     "transformer": [
         ("int", "layers", "层数", 6, 1, 48),
@@ -216,6 +223,35 @@ def build_transformer_body(node, container) -> None:
     _body_row(container, "头数", heads)
 
 
+def build_cnn_visual(node, parent):
+    """由 Demo 提供 CNN 节点视觉 QWidget，内容来自 Demo 节点属性。"""
+    frame = QFrame(parent)
+    set_property(frame, "role", "card")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(8, 6, 8, 6)
+    layout.setSpacing(4)
+    title = QLabel("Demo 节点视觉")
+    set_font(title, "font.xs", "semibold")
+    set_property(title, "role", "primary")
+    layout.addWidget(title)
+    note = QLabel(str(node.properties.get("visual_note", "")))
+    note.setWordWrap(True)
+    set_property(note, "role", "tertiary")
+    layout.addWidget(note)
+    metrics = QLabel(
+        f"layers={node.properties.get('layers', 0)}  "
+        f"channels={node.properties.get('channels', 0)}"
+    )
+    set_property(metrics, "role", "secondary")
+    layout.addWidget(metrics)
+    return frame
+
+
+def destroy_cnn_visual(visual) -> None:
+    """释放 Demo 创建的视觉 QWidget。"""
+    visual.deleteLater()
+
+
 # ---------------------------------------------------------------------------
 # 节点类型注册（模块级；重复 import 时同名覆盖，安全）
 # ---------------------------------------------------------------------------
@@ -227,8 +263,9 @@ _EXEC_OUT = {"id": "out", "name": "退出", "data_type": "exec"}
 def register_demo_node_types() -> None:
     """注册 Demo 全部节点类型（分类：流程 / 输入 / 处理 / 模型 / 输出 / 工具）。
 
-    库内置 ``start``（流程）之外注册 12 种；其中 resize / cnn /
-    gaussian_blur / transformer 带 ``body_builder`` 属性编辑体。
+    库内置 ``start``（流程）之外注册 12 种；其中 resize /
+    gaussian_blur / transformer 使用 ``body_builder``，CNN 使用本页注册的
+    ``GraphNodeVisualContribution``。
 
     **标准用法示范**：全部类型注册到 ``owner=DEMO_OWNER`` 命名空间——
     同一应用内建议统一用自己的 owner 注册，与其他来源注册的同名类型
@@ -293,7 +330,7 @@ def register_demo_node_types() -> None:
                 {"id": "tensor", "name": "张量", "data_type": "tensor"}],
         outputs=[dict(_EXEC_OUT),
                  {"id": "tensor", "name": "特征", "data_type": "tensor"}],
-        accent="danger", body_builder=build_cnn_body,
+        accent="danger", visual_id=DEMO_VISUAL_ID,
         description="卷积骨干（层数 / 通道数可编辑）",
     )
     _register(
@@ -435,7 +472,22 @@ class BlueprintDemoPage(QWidget):
         self.graph.node_added.connect(apply_defaults)
         # 标准用法示范：画布携带 owner，节点创建 / 创建菜单 / 节点体
         # 均按「DEMO_OWNER + 全局（内置 start 等）」范围解析
-        self.canvas = BlueprintCanvas(self.graph, self, owner=DEMO_OWNER)
+        self.visual_registry = GraphNodeVisualRegistry(self)
+        self.visual_registry.register(GraphNodeVisualContribution(
+            visual_id=DEMO_VISUAL_ID,
+            node_type="cnn",
+            title="Demo CNN 节点视觉",
+            owner=DEMO_OWNER,
+            version="1.0",
+            factory=build_cnn_visual,
+            destroy=destroy_cnn_visual,
+        ))
+        self.canvas = BlueprintCanvas(
+            self.graph,
+            self,
+            owner=DEMO_OWNER,
+            visual_registry=self.visual_registry,
+        )
 
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
@@ -459,7 +511,9 @@ class BlueprintDemoPage(QWidget):
         head_lay.addWidget(desc)
         head_lay.addWidget(CodeBlock(
             'register_node_type("resize", ..., owner="uikit-demo")\n'
-            'canvas = BlueprintCanvas(graph, owner="uikit-demo")'))
+            'registry = GraphNodeVisualRegistry()\n'
+            'canvas = BlueprintCanvas(\n'
+            '    graph, owner="uikit-demo", visual_registry=registry)'))
         root.addWidget(head)
 
         root.addLayout(self._build_toolbar())
