@@ -51,6 +51,8 @@ class GraphNodeVisualContribution:
             "version": self.version,
         }
         for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
             value = str(value).strip()
             if not value:
                 raise ValueError(f"{name} 不能为空")
@@ -116,6 +118,8 @@ class GraphNodeVisualRegistry(QObject):
 
     def owner_visual_ids(self, owner: str) -> tuple[str, ...]:
         """返回指定 owner 拥有的贡献 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
         owner = str(owner)
         return tuple(
             visual_id
@@ -133,6 +137,8 @@ class GraphNodeVisualRegistry(QObject):
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
         """清理 owner 的全部贡献，重复调用保持幂等。"""
+        if owner is None:
+            raise ValueError("clear_owner 不接受 None")
         visual_ids = self.owner_visual_ids(owner)
         for visual_id in visual_ids:
             self.unregister(visual_id)
