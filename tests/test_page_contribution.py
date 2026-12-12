@@ -19,6 +19,10 @@ from InstructionX_UIKit import (
     PageContribution,
     PageContributionHost,
     PageContributionRegistry,
+    CommandContribution,
+    CommandContributionHost,
+    CommandContributionRegistry,
+    CommandRegistry,
     PanelContribution,
     PanelContributionHost,
     PanelContributionRegistry,
@@ -384,6 +388,87 @@ def main() -> int:
         assert registry.clear_owner("two") == ("b",)
         assert registry.panel_ids == ()
 
+    def command_registry_and_host_lifecycle() -> None:
+        registry = CommandContributionRegistry()
+        executed: list[object] = []
+        registry.register(CommandContribution(
+            "refresh",
+            "刷新",
+            owner="plugin_a",
+            version="1.2",
+            category="视图",
+            shortcut="Ctrl+R",
+            icon="refresh",
+            execute=executed.append,
+            visible_when=lambda context: bool(context.get("visible")),
+            enabled_when=lambda context: bool(context.get("enabled")),
+        ))
+        registry.register(CommandContribution(
+            "help",
+            "帮助",
+            owner="plugin_b",
+        ))
+        assert registry.command_ids == ("refresh", "help")
+        assert registry.owner_command_ids("plugin_a") == ("refresh",)
+        assert not registry.is_visible("refresh", {"visible": False})
+        assert not registry.is_enabled("refresh", {"enabled": False})
+        try:
+            registry.register(CommandContribution("refresh", "重复"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重复命令 ID 未被拒绝")
+
+        commands = CommandRegistry()
+        host = CommandContributionHost(commands, registry)
+        context = {"visible": True, "enabled": False, "name": "第一次"}
+        assert host.mount("refresh", context)
+        spec = commands.command("refresh")
+        assert spec is not None
+        assert spec.category == "视图"
+        assert spec.shortcut == "Ctrl+R"
+        assert spec.owner == "plugin_a"
+        assert not spec.enabled
+        assert not commands.execute("refresh")
+        assert executed == []
+
+        assert host.refresh("refresh", {"visible": True, "enabled": True, "name": "第二次"})
+        assert commands.execute("refresh")
+        assert executed == [{"visible": True, "enabled": True, "name": "第二次"}]
+        assert not host.refresh("refresh", {"visible": False, "enabled": True})
+        assert host.mounted_command_ids == ()
+        assert not commands.execute("refresh")
+
+        assert host.mount("refresh", {"visible": True, "enabled": True, "name": "第三次"})
+        assert host.mount("help")
+        assert host.clear_owner("plugin_a") == ("refresh",)
+        assert host.mounted_command_ids == ("help",)
+        assert commands.unregister("help")
+        assert host.mounted_command_ids == ()
+        assert host.clear_owner("plugin_a") == ()
+
+    def command_invalid_specs_and_cleanup() -> None:
+        for field in ("command_id", "title", "owner", "version"):
+            values = {
+                "command_id": "command",
+                "title": "标题",
+                "owner": "owner",
+                "version": "1.0",
+            }
+            values[field] = " "
+            try:
+                CommandContribution(**values)
+            except ValueError:
+                continue
+            raise AssertionError(f"{field} 空值未被拒绝")
+        registry = CommandContributionRegistry()
+        registry.register(CommandContribution("a", "A", owner="one"))
+        registry.register(CommandContribution("b", "B", owner="two"))
+        assert registry.clear_owner("one") == ("a",)
+        assert registry.clear_owner("one") == ()
+        assert registry.clear_owner("two") == ("b",)
+        assert registry.command_ids == ()
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
@@ -394,6 +479,8 @@ def main() -> int:
     check("宿主异常挂载与全部清理", host_invalid_mounts_and_full_clear)
     check("面板贡献注册与 Dock 宿主生命周期", panel_registry_and_host_lifecycle)
     check("面板贡献规格校验与 owner 清理", panel_invalid_specs_and_cleanup)
+    check("命令贡献注册与命令宿主生命周期", command_registry_and_host_lifecycle)
+    check("命令贡献规格校验与 owner 清理", command_invalid_specs_and_cleanup)
     app.processEvents()
     return 1 if _FAILURES else 0
 
