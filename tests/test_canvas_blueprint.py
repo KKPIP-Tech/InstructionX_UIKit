@@ -339,6 +339,58 @@ def _():
         pump()
 
 
+@check("Blueprint Canvas 视口外节点与连线增量裁剪")
+def _():
+    graph = BlueprintGraph()
+    near = BlueprintNode("cull", "视口内", node_id="near")
+    near.pos = QPointF(80, 100)
+    near.add_output("out", "输出", "any")
+    far = BlueprintNode("cull", "视口外 A", node_id="far")
+    far.pos = QPointF(4000, 4000)
+    far.add_output("out", "输出", "any")
+    far_next = BlueprintNode("cull", "视口外 B", node_id="far-next")
+    far_next.pos = QPointF(4300, 4200)
+    far_next.add_input("in", "输入", "any")
+    graph.add_node(near)
+    graph.add_node(far)
+    graph.add_node(far_next)
+    graph.add_edge("far", "out", "far-next", "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(640, 420)
+    canvas.show()
+    viewport = replace_viewport(canvas)
+    try:
+        canvas._update_view()
+        viewport._sync_now()
+        assert canvas.node_widget("near").isVisible()
+        assert not canvas.node_widget("far").isVisible()
+        assert not canvas.node_widget("far-next").isVisible()
+        visible_texts = {
+            command[1] for command in viewport._component_scene.commands
+            if command[0] == "text"
+        }
+        assert "视口内" in visible_texts
+        assert "视口外 A" not in visible_texts
+        assert "视口外 B" not in visible_texts
+        edge = next(iter(canvas._edge_widgets.values()))
+        assert not edge.bounding_rect().intersects(canvas._visible_scene_rect())
+
+        canvas.center_on("far")
+        viewport._sync_now()
+        assert canvas.node_widget("far").isVisible()
+        assert canvas.node_widget("far-next").isVisible()
+        visible_texts = {
+            command[1] for command in viewport._component_scene.commands
+            if command[0] == "text"
+        }
+        assert {"视口外 A", "视口外 B"} <= visible_texts
+        assert "视口内" not in visible_texts
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
 @check("Blueprint 生产工厂 canvas 选项与默认后端")
 def _():
     from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport

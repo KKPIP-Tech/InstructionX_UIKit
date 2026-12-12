@@ -153,7 +153,10 @@ def _():
         assert not canvas._resize_preview.active
         assert not canvas._preview_capturing
         assert not canvas._gesture_deferred
-        assert all(widget.isVisible() for widget in canvas._node_widgets.values())
+        assert all(
+            widget.isVisible() == canvas._node_in_visible_scene(widget.node)
+            for widget in canvas._node_widgets.values()
+        )
         assert canvas._flow_timer.isActive(), "直接缩放不得停止流动动画"
         edge.set_flowing(False)
         canvas.update()
