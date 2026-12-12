@@ -20,10 +20,11 @@
 - BlueprintCanvas 增加 `move_group` 显式平移代理和组框标题交互拖动，按一条位置历史移动整组节点并同步空间索引。
 - Blueprint 增加 `GraphNodeVisualContribution` 与 `GraphNodeVisualRegistry`，提供稳定视觉 ID、节点类型、版本、图标、工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。
 - 节点视觉贡献契约已导出并有独立回归和用法文档。当前只完成宿主无关的注册生命周期，尚未接入 `NodeWidget` 或 Canvas／RHI 节点绘制。
+- `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
 
 ## 当前自动化证据
 
-- 124 个独立测试脚本退出码全部为 0。
+- 125 个独立测试脚本退出码全部为 0。
 - `check_spacing.py` 通过。当前测试分支扫描 350 个 Python 文件。
 - Kit 边界审计通过。169 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
@@ -38,7 +39,7 @@ CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查
 
 ## Phase E 状态
 
-Graph Node Visual Contribution 已完成第一阶段契约。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。已创建的视觉对象由宿主持有，`clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。NodeWidget 和 Canvas／RHI 双路径的实际视觉消费、其他 Page／Panel／Command 等贡献类型及宿主集成示例仍待完成。
+Graph Node Visual Contribution 已完成第一阶段契约。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。NodeWidget 和 Canvas／RHI 双路径的实际视觉消费、其他 Page／Panel／Command 等贡献类型及宿主集成示例仍待完成。
 
 ## 未完成的严格门禁
 

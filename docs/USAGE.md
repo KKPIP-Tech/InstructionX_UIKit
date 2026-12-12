@@ -1765,6 +1765,7 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 - 指定 owner 的查询 / 创建（`spec` / `create` / `search` / `categories` / `specs`）范围为「该 owner + 全局命名空间」，该 owner 优先；
 - 同命名空间内重复注册同名类型：引脚定义相同则静默幂等，不同则覆盖并记 WARNING（标准库 `logging`）；
 - `NodeRegistry` 内部键为 `(owner, type_name)`；`NodeSpec.owner` 为信息性字段，`register` 未显式传 owner 时回退取它。
+- `NodeRegistry.clear_owner(owner)` 只清理精确 owner 的节点类型，返回按注册顺序排列的类型名；重复调用幂等，传入 `None` 会拒绝，且不会影响全局类型或其他 owner。已创建节点不会因注册项清理而自动销毁。
 
 完整演示见 Demo「蓝图」页底部「命名空间隔离」小节（`demo/pages/blueprint.py`）。
 
