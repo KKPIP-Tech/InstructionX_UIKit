@@ -125,6 +125,7 @@ def _grid_scene(canvas):
 def _selection_glow(commands, canvas):
     if not canvas._selected_nodes:
         return
+    visible_scene = canvas._visible_scene_rect()
     spec = ThemeManager.instance().tokens["shadow.md"]
     red, green, blue, alpha = spec["color"]
     blur = float(spec["blur"])
@@ -133,7 +134,7 @@ def _selection_glow(commands, canvas):
     base_radius = float(T("radius.lg")) * canvas._zoom
     for node_id in canvas._selected_nodes:
         node = canvas.graph.node(node_id)
-        if node is None:
+        if node is None or not visible_scene.intersects(QRectF(node.pos, node.size)):
             continue
         top_left = canvas.scene_to_view(node.pos)
         rect = QRectF(top_left, node.size * canvas._zoom)
@@ -159,6 +160,7 @@ def _groups(commands, canvas):
     groups = canvas.graph.groups()
     if not groups:
         return
+    visible_scene = canvas._visible_scene_rect()
     fill = QColor(T("color.primary"))
     fill.setAlpha(16)
     border = QColor(T("color.primary"))
@@ -170,7 +172,7 @@ def _groups(commands, canvas):
     commands.append(("scale", canvas._zoom, canvas._zoom))
     for group in groups:
         rect = canvas.group_bounds(group.id)
-        if rect.isNull():
+        if rect.isNull() or not visible_scene.intersects(rect):
             continue
         commands.append(("round_rect_border", QRectF(rect), radius,
                          fill, border, 1.2 / max(canvas._zoom, 0.01)))
@@ -188,11 +190,14 @@ def _groups(commands, canvas):
 
 
 def _edges(commands, canvas, flowing=None):
+    visible_scene = canvas._visible_scene_rect()
     commands.append(("save",))
     commands.append(("translate", QPointF(canvas._offset)))
     commands.append(("scale", canvas._zoom, canvas._zoom))
     for edge in canvas._edge_widgets.values():
         if flowing is not None and edge.flowing != flowing:
+            continue
+        if not edge.bounding_rect().intersects(visible_scene):
             continue
         if edge.flowing:
             _cached_dashed(commands, edge)
@@ -345,7 +350,9 @@ def build_blueprint_scenes(canvas):
     _edges(static_commands, canvas, flowing=False)
     static = CanvasStaticScene(static_commands, (static.key, blueprint_scene_key(canvas)))
     commands = []
+    visible_scene = canvas._visible_scene_rect()
     for widget in canvas._node_widgets.values():
-        _node(commands, canvas, widget)
+        if visible_scene.intersects(QRectF(widget.node.pos, widget.node.size)):
+            _node(commands, canvas, widget)
     component = CanvasStaticScene(commands, blueprint_scene_key(canvas))
     return static, component, _overlay_scene(canvas), blueprint_scene_key(canvas)

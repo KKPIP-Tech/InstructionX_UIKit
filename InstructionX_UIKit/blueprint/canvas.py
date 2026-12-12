@@ -54,6 +54,8 @@ MAGNET_R = 22.0
 CLICK_TOL = 4.0
 #: 背景网格点半径（视图像素）
 GRID_DOT_R = 1.3
+#: 节点与连线可见裁剪的视图边距，避免边缘对象因描边或动画被截断。
+VIEW_CULL_MARGIN = 64.0
 
 
 class BlueprintCanvas(QWidget):
@@ -528,6 +530,34 @@ class BlueprintCanvas(QWidget):
         """视图（控件）坐标 → 场景坐标。"""
         return (QPointF(pt) - self._offset) / self._zoom
 
+    def _visible_scene_rect(self, margin: float = VIEW_CULL_MARGIN) -> QRectF:
+        """返回当前视口对应的场景矩形，带有限的视图像素预取边距。"""
+        margin = max(0.0, float(margin))
+        view_rect = QRectF(self.rect()).adjusted(-margin, -margin, margin, margin)
+        return QRectF(
+            self.view_to_scene(view_rect.topLeft()),
+            self.view_to_scene(view_rect.bottomRight()),
+        ).normalized()
+
+    def _node_in_visible_scene(self, node: BlueprintNode,
+                               visible_scene: QRectF = None) -> bool:
+        """判断节点逻辑矩形是否进入当前可见场景区域。"""
+        if visible_scene is None:
+            visible_scene = self._visible_scene_rect()
+        return visible_scene.intersects(QRectF(node.pos, node.size))
+
+    def _update_node_visibility(self, visible_scene: QRectF = None) -> None:
+        """按可见场景区域切换节点 QWidget，保留节点对象和模型状态。"""
+        if visible_scene is None:
+            visible_scene = self._visible_scene_rect()
+        for node_id, widget in self._node_widgets.items():
+            node = self.graph.node(node_id)
+            if node is None:
+                continue
+            visible = self._node_in_visible_scene(node, visible_scene)
+            if widget.isVisible() != visible:
+                widget.setVisible(visible)
+
     # -- 序列化 -----------------------------------------------------------
     def to_dict(self) -> dict:
         """序列化整张图与视图状态：``{"graph": ..., "view": {...}}``。"""
@@ -588,8 +618,8 @@ class BlueprintCanvas(QWidget):
         widget.apply_view(self.scene_to_view(node.pos), self._zoom)
         self._spatial_index.insert(
             node.id, QRectF(node.pos, node.size))
-        widget.show()
         self._node_widgets[node.id] = widget
+        self._update_node_visibility()
         self.update()
 
     def _on_node_removed(self, node_id: str) -> None:
@@ -632,6 +662,7 @@ class BlueprintCanvas(QWidget):
             node_widget.node.id,
             QRectF(node_widget.node.pos, node_widget.node.size),
         )
+        self._update_node_visibility()
 
     def _retheme(self) -> None:
         self._settle_view_gesture()
@@ -643,12 +674,14 @@ class BlueprintCanvas(QWidget):
         self._update_view()
 
     def _update_view(self) -> None:
+        visible_scene = self._visible_scene_rect()
         for node_id, widget in self._node_widgets.items():
             node = self.graph.node(node_id)
             if node is not None:
                 widget.apply_view(self.scene_to_view(node.pos), self._zoom)
                 self._spatial_index.update(
                     node_id, QRectF(node.pos, node.size))
+        self._update_node_visibility(visible_scene)
         self.update()
 
     def _view_changed(self, gesture: bool = False) -> None:
@@ -668,6 +701,7 @@ class BlueprintCanvas(QWidget):
                 for widget in self._node_widgets.values():
                     widget.begin_gesture_proxy()
             self._gesture_deferred = True
+            self._update_node_visibility()
             self.update()
             return
         self._update_view()
@@ -885,6 +919,7 @@ class BlueprintCanvas(QWidget):
         self._drag_moved = False
         # 拖动中跳过的代理节点几何落位补偿（引脚热区恢复精确）
         self._settle_view_gesture()
+        self._update_node_visibility()
 
     # ------------------------------------------------------------------
     # 连线（引脚拖拽）
@@ -1426,11 +1461,13 @@ class BlueprintCanvas(QWidget):
             tl = self.view_to_scene(QPointF(0.0, 0.0))
             br = self.view_to_scene(QPointF(self.width(), self.height()))
         dirty_scene = QRectF(tl, br).normalized()
+        visible_scene = self._visible_scene_rect()
         p.save()
         p.translate(self._offset)
         p.scale(self._zoom, self._zoom)
         for ew in self._edge_widgets.values():
-            if not ew.bounding_rect().intersects(dirty_scene):
+            if (not ew.bounding_rect().intersects(dirty_scene)
+                    or not ew.bounding_rect().intersects(visible_scene)):
                 continue
             ew.draw(p)
         if self._wire is not None:
@@ -1481,7 +1518,7 @@ class BlueprintCanvas(QWidget):
         p.scale(self._zoom, self._zoom)
         for group in self.graph.groups():
             rect = self.group_bounds(group.id)
-            if rect.isNull():
+            if rect.isNull() or not rect.intersects(self._visible_scene_rect()):
                 continue
             p.setPen(QPen(border, 1.2 / max(self._zoom, 0.01)))
             p.setBrush(fill)
@@ -1507,9 +1544,10 @@ class BlueprintCanvas(QWidget):
         steps = max(3, int(blur / 2))
         base_radius = float(T("radius.lg")) * self._zoom
         p.setBrush(Qt.NoBrush)
+        visible_scene = self._visible_scene_rect()
         for nid in self._selected_nodes:
             node = self.graph.node(nid)
-            if node is None:
+            if node is None or not visible_scene.intersects(QRectF(node.pos, node.size)):
                 continue
             tl = self.scene_to_view(node.pos)
             rect = QRectF(tl, QSizeF(node.size.width() * self._zoom,
