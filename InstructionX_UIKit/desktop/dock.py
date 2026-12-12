@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -108,6 +108,9 @@ class _DockEntry:
 class DockManager(QWidget):
     """面向 ``QMainWindow`` 的 Dock 面板注册和布局管理器。"""
 
+    panel_added = Signal(str)
+    panel_removed = Signal(str)
+
     def __init__(self, host: QMainWindow, workspace_id: str = "default", parent=None):
         if not isinstance(host, QMainWindow):
             raise TypeError("DockManager 的 host 必须是 QMainWindow")
@@ -157,6 +160,7 @@ class DockManager(QWidget):
         if spec.area == "float":
             dock.setFloating(True)
         self._entries[spec.panel_id] = _DockEntry(spec, dock)
+        self.panel_added.emit(spec.panel_id)
         return dock
 
     def panel(self, panel_id: str) -> QDockWidget | None:
@@ -281,6 +285,7 @@ class DockManager(QWidget):
             if operation["panel_id"] != panel_id and operation["target_id"] != panel_id
         ]
         self._host.removeDockWidget(entry.dock)
+        self.panel_removed.emit(panel_id)
         entry.dock.deleteLater()
         return True
 
