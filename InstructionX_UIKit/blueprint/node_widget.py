@@ -21,6 +21,7 @@
   ``background: transparent``（透明前科规避）。
 """
 
+import logging
 import math
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer
@@ -34,6 +35,8 @@ from .model import BlueprintNode, PinDirection
 from .registry import NodeRegistry, pin_color
 
 __all__ = ["NodeWidget", "PinHandle", "format_elapsed"]
+
+logger = logging.getLogger(__name__)
 
 #: 逻辑尺寸常量（px，缩放由画布视图系数负责）
 TITLE_H = 28.0
@@ -126,6 +129,8 @@ class NodeWidget(QFrame):
         parent: 父控件（通常为 ``BlueprintCanvas``）。
         owner: 注册表命名空间标识（缺省 ``None`` 保持旧行为）；用于按
             「该 owner + 全局」解析 ``NodeSpec.body_builder``。
+        visual_registry: 可选 ``GraphNodeVisualRegistry``。节点类型声明
+            ``visual_id`` 时，画布通过该注册表创建 QWidget 节点体。
 
     供画布使用的接口：
         ``pin_widget(pin_id)``：取引脚热区控件（用于全局坐标 / 事件）；
@@ -135,10 +140,20 @@ class NodeWidget(QFrame):
         ``elapsed_text()``：当前耗时徽标文本。
     """
 
-    def __init__(self, node: BlueprintNode, parent=None, owner: str = None):
+    def __init__(
+        self,
+        node: BlueprintNode,
+        parent=None,
+        owner: str = None,
+        *,
+        visual_registry=None,
+    ):
         super().__init__(parent)
         self.node = node
         self._owner = owner
+        self._visual_registry = visual_registry
+        self._visual_id = None
+        self._visual_widget = None
         self._selected = False
         self._scale = 1.0
         self._handles = {}
@@ -170,12 +185,11 @@ class NodeWidget(QFrame):
 
         # 自定义体 / 缺省 properties 展示（按 owner 解析注册表，画布传入）
         spec = NodeRegistry.instance().spec(node.type_name, owner=self._owner)
-        if spec is not None and spec.body_builder is not None:
-            self._body = QWidget(self)
-            _transparent(self._body)
-            lay = QVBoxLayout(self._body)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(int(T("space.1")))
+        if spec is not None and spec.visual_id:
+            self._visual_id = str(spec.visual_id)
+            self._build_visual_body()
+        elif spec is not None and spec.body_builder is not None:
+            self._body = self._new_body_container()
             spec.body_builder(node, self._body)
 
         # running 旋转圈（标题栏状态图标区）
@@ -196,6 +210,71 @@ class NodeWidget(QFrame):
 
         self._relayout()
         self._on_status_changed(node.status)
+
+    def _new_body_container(self) -> QWidget:
+        """创建节点体容器，统一透明背景和布局参数。"""
+        body = QWidget(self)
+        _transparent(body)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(int(T("space.1")))
+        return body
+
+    def _build_visual_body(self) -> None:
+        """从宿主视觉注册表创建 QWidget 节点体，失败时回退 properties。"""
+        if self._visual_registry is None or self._visual_id is None:
+            return
+        body = self._new_body_container()
+        visual = None
+        try:
+            visual = self._visual_registry.create(
+                self._visual_id, self.node, body)
+            if visual is None:
+                body.deleteLater()
+                return
+            if not isinstance(visual, QWidget):
+                raise TypeError("视觉工厂必须返回 QWidget 或 None")
+            if visual.parentWidget() is not body:
+                visual.setParent(body)
+            body.layout().addWidget(visual)
+            body.setEnabled(
+                self._visual_registry.is_enabled(self._visual_id, self.node))
+            self._body = body
+            self._visual_widget = visual
+        except Exception:
+            logger.warning(
+                "蓝图节点视觉贡献 %r 创建失败，回退 properties 展示",
+                self._visual_id,
+                exc_info=True,
+            )
+            if visual is not None:
+                try:
+                    self._visual_registry.destroy(self._visual_id, visual)
+                except Exception:
+                    logger.warning(
+                        "蓝图节点视觉贡献 %r 回退销毁失败",
+                        self._visual_id,
+                        exc_info=True,
+                    )
+            body.deleteLater()
+
+    def release_visual(self) -> bool:
+        """显式释放宿主视觉对象，重复调用保持幂等。"""
+        visual = self._visual_widget
+        if visual is None:
+            return False
+        self._visual_widget = None
+        if self._visual_registry is None or self._visual_id is None:
+            return False
+        try:
+            return bool(self._visual_registry.destroy(self._visual_id, visual))
+        except Exception:
+            logger.warning(
+                "蓝图节点视觉贡献 %r 释放失败",
+                self._visual_id,
+                exc_info=True,
+            )
+            return False
 
     # ------------------------------------------------------------------
     # 布局（逻辑坐标）
