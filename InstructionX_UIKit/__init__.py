@@ -64,6 +64,9 @@ from .desktop import (
     PageContribution,
     PageContributionRegistry,
     PageContributionHost,
+    PanelContribution,
+    PanelContributionRegistry,
+    PanelContributionHost,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -122,4 +125,7 @@ __all__ = [
     "PageContribution",
     "PageContributionRegistry",
     "PageContributionHost",
+    "PanelContribution",
+    "PanelContributionRegistry",
+    "PanelContributionHost",
 ]
