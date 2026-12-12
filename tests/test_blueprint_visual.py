@@ -108,6 +108,12 @@ def main() -> int:
             pass
         else:
             raise AssertionError("缺少工厂的贡献未被拒绝")
+        try:
+            registry.clear_owner(None)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("视觉贡献 clear_owner(None) 未被拒绝")
 
     def visibility_and_missing_queries() -> None:
         registry = GraphNodeVisualRegistry()
