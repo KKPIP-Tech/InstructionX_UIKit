@@ -1076,6 +1076,43 @@ tabs.tab_close_requested.connect(lambda tab_id: tabs.close_tab(tab_id))
 tabs.set_current_tab("document-1")
 ```
 
+`PageContribution` 为宿主提供页面扩展契约。注册表只保存稳定 ID、版本、
+owner、可见性／启用条件和 QWidget 工厂，页面上下文与页面实例均由宿主持有。
+它不会生成 Demo 数据，也不会替宿主处理导航或业务状态。页面工厂返回的实例
+可以直接交给 `TabWorkspace`。
+
+```python
+from InstructionX_UIKit import (
+    PageContribution,
+    PageContributionRegistry,
+    TabWorkspace,
+)
+from PySide6.QtWidgets import QLabel
+
+
+def build_page(context, parent):
+    return QLabel(context["text"], parent)
+
+
+pages = PageContributionRegistry()
+pages.register(PageContribution(
+    "preview", "预览", owner="host", version="1.0",
+    factory=build_page,
+    visible_when=lambda context: bool(context.get("enabled")),
+    destroy=lambda page: page.deleteLater(),
+))
+
+tabs = TabWorkspace()
+page = pages.create("preview", {"enabled": True, "text": "宿主提供的内容"}, tabs)
+if page is not None:
+    tabs.add_tab("preview", page, "预览")
+```
+
+`clear_owner()` 只注销指定 owner 的描述，不会自动销毁已经创建的页面。宿主
+应先调用注册表的 `destroy()` 或自己的清理逻辑，再注销 owner，避免遗留窗口和
+业务资源。未注册页面、重复 ID、缺失工厂和非 QWidget 工厂返回都会给出明确
+诊断。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
