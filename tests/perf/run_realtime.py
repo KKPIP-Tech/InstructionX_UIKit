@@ -104,7 +104,7 @@ def build_complex_window():
     return window, charts, series_data, blueprint, chat, slider, progress
 
 
-def process_sample():
+def _process_sample_windows():
     import ctypes
     from ctypes import wintypes
 
@@ -163,6 +163,38 @@ def process_sample():
         "cpu_seconds": ((kernel.dwLowDateTime | kernel.dwHighDateTime << 32)
                         + (user.dwLowDateTime | user.dwHighDateTime << 32)) / 10_000_000,
     }
+
+
+def _process_sample_posix():
+    import resource
+
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    max_rss = int(usage.ru_maxrss)
+    if platform.system() != "Darwin":
+        max_rss *= 1024
+    handles = None
+    proc_fd = Path("/proc/self/fd")
+    if proc_fd.is_dir():
+        try:
+            handles = len(list(proc_fd.iterdir()))
+        except OSError:
+            handles = None
+    return {
+        "time": time.perf_counter(),
+        "working_set": max_rss,
+        "private_bytes": None,
+        "handles": handles,
+        "gdi_objects": None,
+        "user_objects": None,
+        "cpu_seconds": float(usage.ru_utime + usage.ru_stime),
+    }
+
+
+def process_sample():
+    """按平台采集标准字段，无法提供的系统专属字段保留为空。"""
+    if platform.system() == "Windows":
+        return _process_sample_windows()
+    return _process_sample_posix()
 
 
 def frame_metrics(name, frames):
