@@ -1,0 +1,41 @@
+# -*- coding: utf-8 -*-
+"""跨平台 RHI 后端策略回归（直接运行）。"""
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+def check(name, condition):
+    if not condition:
+        raise AssertionError(name)
+    print(f"[通过] {name}")
+
+
+def python_files(*roots):
+    for root in roots:
+        yield from Path(root).rglob("*.py")
+
+
+def main():
+    files = list(python_files(
+        ROOT / "InstructionX_UIKit", ROOT / "demo", ROOT / "tools"))
+    texts = {path: path.read_text(encoding="utf-8") for path in files}
+    forbidden = ("QQuickWindow.setGraphicsApi(", "setGraphicsApi(")
+    offenders = [str(path.relative_to(ROOT)) for path, text in texts.items()
+                 if any(token in text for token in forbidden)]
+    check("运行时、Demo 和工具不强制选择图形 API", not offenders)
+
+    viewport = (ROOT / "InstructionX_UIKit" / "charts" / "viewport.py")
+    viewport_text = viewport.read_text(encoding="utf-8")
+    check("图表默认后端为 Canvas", 'get("UIKIT_CHART_BACKEND", "canvas")'
+          in viewport_text)
+    check("图表视口保留软件回退", "_RasterViewport" in viewport_text
+          and 'requested == "raster"' in viewport_text)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
