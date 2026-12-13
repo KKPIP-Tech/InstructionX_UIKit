@@ -1251,6 +1251,37 @@ menu_host.mount("file", {
 `refresh()` 会重新评估菜单可见性和启用状态，`clear_owner()` 只移除指定 owner
 已挂载的菜单。菜单内容和业务 QAction 始终属于宿主程序。
 
+`ToolbarContribution` 与 `ToolbarContributionHost` 将宿主提供的 `QToolBar` 工厂
+挂载到 `QMainWindow` 的指定工具栏区域。工具按钮、动作、快捷键和业务状态均
+由宿主提供，适配器只负责区域、可见性、启用状态和生命周期。
+
+```python
+from InstructionX_UIKit import (
+    ToolbarContribution,
+    ToolbarContributionHost,
+    ToolbarContributionRegistry,
+)
+from PySide6.QtWidgets import QMainWindow, QToolBar
+
+
+def build_tools(context, parent):
+    toolbar = QToolBar(parent)
+    toolbar.addAction(context["save_action"])
+    return toolbar
+
+
+window = QMainWindow()
+toolbars = ToolbarContributionRegistry()
+toolbars.register(ToolbarContribution(
+    "main", "主工具栏", owner="host", area="top", factory=build_tools,
+))
+toolbar_host = ToolbarContributionHost(window, toolbars)
+toolbar_host.mount("main", {"save_action": save_action})
+```
+
+`refresh()` 会重新评估工具栏可见性和启用状态，`clear_owner()` 只移除指定
+owner 已挂载的工具栏。工具按钮和业务动作始终属于宿主程序。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python

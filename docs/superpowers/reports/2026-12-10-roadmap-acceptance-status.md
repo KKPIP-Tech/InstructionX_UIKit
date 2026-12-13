@@ -26,7 +26,7 @@
 - CodeEditor 增加 20 万行文本 3 轮重复载入、滚动、替换和销毁重建基线。测试分支复跑总墙钟 8.287255 秒，Python 分配峰值 24.81 MiB，3/3 轮 Qt 编辑器对象失效且 QWidget 数量增量为 0。
 - BlueprintCanvas 增加 1000 节点／5000 连线 offscreen 抓帧基线。测试分支复跑直接 Canvas 平均 103.901567ms/帧，显式 RHI 快照平均 185.578167ms/帧，当前仅作为瓶颈证据，未通过 60 FPS 门禁。
 - BlueprintCanvas 增加有边距的可见场景裁剪。视口外节点 QWidget、节点场景命令、组框、选中发光和连线命令均跳过绘制，视口调整后会刷新节点可见性。裁剪后同一测试分支复跑直接 Canvas 平均 97.940967ms/帧，显式 RHI 快照平均 172.799533ms/帧，仍未通过 60 FPS 门禁。
-- Desktop 扩展增加 `PageContribution`、`PageContributionRegistry`、`PageContributionHost`，以及对应的 `PanelContribution`、`PanelContributionRegistry`、`PanelContributionHost`、`CommandContribution`、`CommandContributionRegistry`、`CommandContributionHost`、`NavigationContribution`、`NavigationContributionRegistry`、`NavigationContributionHost`、`MenuContribution`、`MenuContributionRegistry`、`MenuContributionHost`。页面和面板贡献支持稳定 ID、版本、owner、图标、可见性／启用条件、QWidget 工厂、显式销毁回调、冲突诊断和 owner 级幂等清理。命令贡献支持稳定 ID、版本、owner、分类、快捷键、可见性／启用条件、宿主执行回调和 owner 级幂等清理。导航贡献支持稳定 ID、版本、owner、分组、图标、可见性／启用条件、宿主激活回调和 owner 级幂等清理。菜单贡献支持稳定 ID、版本、owner、图标、QMenu 工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。工作区宿主可以挂载、刷新、卸载和按 owner 清理页面或 Dock 面板，命令宿主可以挂载、刷新、卸载和执行命令，导航宿主可以挂载、刷新、卸载和响应选中事件，菜单宿主可以挂载、刷新、卸载和释放 QMenu，并在工作区直接移除标签、Dock 或导航项时释放适配状态。页面、面板、命令、导航和菜单上下文、实例、导航和业务数据仍由宿主提供，Kit 不包含 Demo 数据。
+- Desktop 扩展增加 `PageContribution`、`PageContributionRegistry`、`PageContributionHost`，以及对应的 `PanelContribution`、`PanelContributionRegistry`、`PanelContributionHost`、`CommandContribution`、`CommandContributionRegistry`、`CommandContributionHost`、`NavigationContribution`、`NavigationContributionRegistry`、`NavigationContributionHost`、`MenuContribution`、`MenuContributionRegistry`、`MenuContributionHost`、`ToolbarContribution`、`ToolbarContributionRegistry`、`ToolbarContributionHost`。页面和面板贡献支持稳定 ID、版本、owner、图标、可见性／启用条件、QWidget 工厂、显式销毁回调、冲突诊断和 owner 级幂等清理。命令贡献支持稳定 ID、版本、owner、分类、快捷键、可见性／启用条件、宿主执行回调和 owner 级幂等清理。导航贡献支持稳定 ID、版本、owner、分组、图标、可见性／启用条件、宿主激活回调和 owner 级幂等清理。菜单贡献支持稳定 ID、版本、owner、图标、QMenu 工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。工具栏贡献支持稳定 ID、版本、owner、工具栏区域、QToolBar 工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。工作区宿主可以挂载、刷新、卸载和按 owner 清理页面或 Dock 面板，命令宿主可以挂载、刷新、卸载和执行命令，导航宿主可以挂载、刷新、卸载和响应选中事件，菜单宿主可以挂载、刷新、卸载和释放 QMenu，工具栏宿主可以挂载、刷新、卸载和释放 QToolBar，并在工作区直接移除标签、Dock 或导航项时释放适配状态。页面、面板、命令、导航、菜单和工具栏上下文、实例、导航和业务数据仍由宿主提供，Kit 不包含 Demo 数据。
 
 ## 当前自动化证据
 
@@ -45,7 +45,7 @@ CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查
 
 ## Phase E 状态
 
-Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation 与 Menu Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单释放和工作区移除后的实例释放。Toolbar、PropertyEditor、Editor 等贡献类型、后端无关的非 QWidget 绘制贡献和宿主集成示例仍待完成。
+Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu 与 Toolbar Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放和工作区移除后的实例释放。PropertyEditor、Editor 等贡献类型、后端无关的非 QWidget 绘制贡献和宿主集成示例仍待完成。
 
 ## 未完成的严格门禁
 
