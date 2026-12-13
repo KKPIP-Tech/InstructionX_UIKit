@@ -282,8 +282,9 @@ def _():
 # 8. 选中态指示条令牌覆盖
 # ---------------------------------------------------------------------------
 
-@check("选中态指示条：Tabs / NavMenu / Pagination 共用 layout.indicator.w")
+@check("选中态指示条：Tabs / NavMenu / Anchor / Pagination 共用 layout.indicator.w")
 def _():
+    from InstructionX_UIKit.components.anchor import Anchor
     from InstructionX_UIKit.components.nav_menu import NavMenu
     from InstructionX_UIKit.components.pagination import Pagination
     from InstructionX_UIKit.components.tabs import Tabs
@@ -293,19 +294,23 @@ def _():
     ts.reset_all()
     tabs = Tabs()
     nav = NavMenu()
+    anchor = Anchor()
     pagination = Pagination(total=10)
     try:
         ts.set_token("layout.indicator.w", 3)
         tabs._reload_style()
         nav._reload_style()
+        anchor._reload_style()
         pagination._reload_style()
         assert "3px" in tabs.styleSheet(), "Tabs 应读取指示条令牌"
         assert "3px" in nav.styleSheet(), "NavMenu 应读取指示条令牌"
+        assert "3px" in anchor.styleSheet(), "Anchor 应读取指示条令牌"
         assert "3px" in pagination.styleSheet(), "Pagination 应读取指示条令牌"
     finally:
         ts.reset_token("layout.indicator.w")
         tabs.deleteLater()
         nav.deleteLater()
+        anchor.deleteLater()
         pagination.deleteLater()
 
 
