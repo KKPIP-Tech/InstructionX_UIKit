@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineChartViewport
 from InstructionX_UIKit.theme import ThemeManager
+from backend_policy import backend_name, backend_supported
 from run_canvas_line_features import series_clip_ok, series_color_count, series_ink_bbox
 from run_realtime import SEED, frame_metrics
 
@@ -169,7 +170,7 @@ def main():
         chart_pass = bool(geometry_ok and clip_ok and color_ok and models_ok
                           and metrics["pass"] and max(viewport.paint_times) < 100)
         reports[str(index)] = {
-            "backend": getattr(viewport.api(), "name", str(viewport.api())),
+            "backend": backend_name(viewport.api()),
             "actual_bbox": actual_bbox, "expected_bbox": expected_bbox,
             "geometry_pass": geometry_ok, "clip_pass": clip_ok,
             "color_pass": color_ok, "models_pass": models_ok,
@@ -179,7 +180,8 @@ def main():
         }
         actual.save(str(destination / f"chart_{index}_actual.png"))
         expected.save(str(destination / f"chart_{index}_reference.png"))
-        all_pass = all_pass and chart_pass and reports[str(index)]["backend"] == "Direct3D11"
+        all_pass = all_pass and chart_pass \
+            and backend_supported(reports[str(index)]["backend"])
     chart, viewport, values = charts[0]
     before = [(model._points, model._screen_geometry) for model in viewport._line_views]
     chart.hide()

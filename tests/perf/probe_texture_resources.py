@@ -17,6 +17,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import QQuickView, QSGTexture
 from InstructionX_UIKit._rhi_texture import RhiTextureItem, SceneSnapshot
+from backend_policy import backend_supported
 from event_scenario import run_event_scenario
 from run_realtime import process_sample
 
@@ -119,7 +120,7 @@ def scenario():
         "memory_before": state["memory_before"], "memory_after": state["memory_after"],
         "private_delta": state["memory_after"]["private_bytes"] - state["memory_before"]["private_bytes"],
     }
-    report["pass"] = (report["graphics_api"] == "Direct3D11"
+    report["pass"] = (backend_supported(report["graphics_api"])
                       and report["created"] >= 24
                       and report["destroyed_before_close"] >= report["created"] - 4
                       and report["delete_calls"] >= report["created"]

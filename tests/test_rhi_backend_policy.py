@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests.perf.backend_policy import backend_supported
+
 
 def check(name, condition):
     if not condition:
@@ -45,6 +47,20 @@ def main():
     perf_offenders = [str(path.relative_to(ROOT)) for path, text in perf_texts.items()
                       if any(token in text for token in old_switches)]
     check("性能脚本不使用旧 GL 开关或 legacy 后端", not perf_offenders)
+    forced_api = [str(path.relative_to(ROOT)) for path, text in perf_texts.items()
+                  if "setGraphicsApi(" in text]
+    check("性能脚本不强制选择图形 API", not forced_api)
+
+    check("Windows 接受 Qt 自动选择的 Direct3D 11",
+          backend_supported("Direct3D11", "Windows"))
+    check("Linux 接受 Qt 自动选择的 Vulkan",
+          backend_supported("Vulkan", "Linux"))
+    check("macOS 接受 Qt 自动选择的 Metal",
+          backend_supported("Metal", "Darwin"))
+    check("macOS 不把 OpenGL 作为预期后端",
+          not backend_supported("OpenGL", "Darwin"))
+    check("未知后端不会通过平台策略",
+          not backend_supported("Unknown", "Linux"))
 
     realtime = ROOT / "tests" / "perf" / "run_realtime.py"
     realtime_text = realtime.read_text(encoding="utf-8")

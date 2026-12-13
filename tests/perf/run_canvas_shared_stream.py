@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QWidget
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_item_viewport import CanvasItemLineChartViewport
 from InstructionX_UIKit.theme import ThemeManager
+from backend_policy import backend_name, backend_supported
 from run_canvas_stream import models_match, reference
 from run_canvas_line_features import series_clip_ok, series_color_count, series_ink_bbox
 from run_realtime import SEED, frame_metrics
@@ -127,11 +128,12 @@ def main():
         clip_ok = series_clip_ok(actual, colors, outer, chart.legend._item_rects, dpr)
         models_ok = models_match(chart, viewport)
         metrics = frame_metrics(f"chart_{index}", state["frames"][index])
+        backend = backend_name(viewport.rhi_api())
         passed = bool(geometry_ok and color_ok and clip_ok and models_ok
                       and metrics["pass"] and max(viewport.paint_times) < 100
-                      and viewport.rhi_api() == "Direct3D11")
+                      and backend_supported(backend))
         reports[str(index)] = {
-            "backend": viewport.rhi_api(), "geometry_pass": geometry_ok,
+            "backend": backend, "geometry_pass": geometry_ok,
             "color_pass": color_ok, "clip_pass": clip_ok, "models_pass": models_ok,
             "actual_bbox": actual_bbox, "expected_bbox": expected_bbox,
             "metrics": metrics, "command_max_ms": max(viewport.paint_times, default=0),
