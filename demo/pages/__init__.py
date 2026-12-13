@@ -24,6 +24,7 @@ from . import (
     icon_library,
     inputs,
     layouts,
+    showcase_workbench,
     tokens,
 )
 from .common import usage_section
@@ -103,6 +104,7 @@ USAGE = {
     # -- 代码编辑器 --------------------------------------------------------
     "code_editor": 'from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor  # 纯 PySide6 仿 VS Code',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
+    "showcase_workbench": 'WorkspaceView + DockManager + DataGrid + ChartWidget + BlueprintCanvas + CodeEditor',
 }
 
 
@@ -156,6 +158,7 @@ NAV = [
     ])),
     ("desktop", "桌面扩展", _register([
         ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),
+        ("showcase_workbench", "UIKit Showcase Workbench", showcase_workbench.create_page),
     ])),
 ]
 
