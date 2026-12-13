@@ -21,6 +21,7 @@
 - Blueprint 增加 `GraphNodeVisualContribution` 与 `GraphNodeVisualRegistry`，提供稳定视觉 ID、节点类型、版本、图标、工厂、可见性／启用条件、显式销毁回调和 owner 级幂等清理。
 - `NodeSpec.visual_id`、`BlueprintCanvas.visual_registry` 和 `NodeWidget` 工厂接入已经完成。QWidget 软件路径、直接 Canvas 上方的原生节点体和显式 RHI 快照均能消费同一视觉工厂，异常、不可见和非法返回会回退 properties 展示，关闭画布会释放视觉对象。
 - Demo 蓝图页由 Demo 自己创建 `GraphNodeVisualRegistry`、视觉 QWidget、示例文案和销毁回调，CNN 节点展示已加入页面与回归。UIKit 没有加入 Demo 数据或业务逻辑。
+- Demo 增加桌面 UI Contribution 页面，页面、导航、命令、菜单、工具栏和 Dock 均由 demo/pages/desktop_contributions.py 创建，宿主上下文与示例业务逻辑没有进入 Kit。视觉兼容回归覆盖 162 个亮暗页面状态并通过最终 RGBA 零差异。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
 - CodeEditor 增加 20 万行文本 3 轮重复载入、滚动、替换和销毁重建基线。测试分支复跑总墙钟 8.287255 秒，Python 分配峰值 24.81 MiB，3/3 轮 Qt 编辑器对象失效且 QWidget 数量增量为 0。
@@ -30,11 +31,11 @@
 
 ## 当前自动化证据
 
-- 128 个独立测试脚本退出码全部为 0。
-- `check_spacing.py` 通过。当前测试分支扫描 357 个 Python 文件。
+- 129 个独立测试脚本退出码全部为 0。
+- `check_spacing.py` 通过。当前测试分支扫描 359 个 Python 文件。
 - Kit 边界审计通过。170 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
-- Demo 烟测通过。80 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，主窗口烟测尺寸为 2160x1350。
+- Demo 烟测通过。81 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，主窗口烟测尺寸为 2160x1350。
 - 组件审计报告 60 个实际控件，保留 2 条既有 CommentView DEGENERATE 基线。
 - 20 万行 CodeEditor 离屏基线通过。载入墙钟 1.188877 秒，首帧事件 0.075078 秒，滚动每步 0.088785 毫秒，Python 分配峰值 19.863 MiB。
 - 1000 节点／5000 连线 BlueprintGraph 模型基线通过。连线构建墙钟 0.394660 秒，序列化墙钟 0.072084 秒，Python 分配峰值 9.793 MiB。
