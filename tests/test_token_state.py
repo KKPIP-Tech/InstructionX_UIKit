@@ -15,6 +15,7 @@
 - 模式切换（set_mode / toggle）刷新并发射 mode_changed；
 - set_width 断点跳变发射 breakpoint_changed；
 - T() 兼容（委托状态机、含覆盖、未知键 KeyError）；
+- 选中态指示条统一使用 ``layout.indicator.w`` 令牌；
 - Switch / Rating / SegmentedControl 换色冒烟（grab 像素验证）。
 """
 
@@ -103,6 +104,7 @@ def _():
     s = ts.size("space.4")
     assert isinstance(s, int) and s == 16, "size(space.4) 应为 int 16"
     assert_eq(ts.size("radius.lg"), 12)
+    assert_eq(ts.size("layout.indicator.w"), 2)
     assert_eq(ts.size("font.md"), 13)
     assert_eq(ts.size("font.line_height.body"), 1.5)  # 行高保持 float
     # font
@@ -277,7 +279,37 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 8. 自绘组件换色冒烟（Switch / Rating / SegmentedControl）
+# 8. 选中态指示条令牌覆盖
+# ---------------------------------------------------------------------------
+
+@check("选中态指示条：Tabs / NavMenu / Pagination 共用 layout.indicator.w")
+def _():
+    from InstructionX_UIKit.components.nav_menu import NavMenu
+    from InstructionX_UIKit.components.pagination import Pagination
+    from InstructionX_UIKit.components.tabs import Tabs
+    from InstructionX_UIKit.tokens import TokenState
+
+    ts = TokenState.instance()
+    ts.reset_all()
+    tabs = Tabs()
+    nav = NavMenu()
+    pagination = Pagination(total=10)
+    try:
+        ts.set_token("layout.indicator.w", 3)
+        tabs._reload_style()
+        nav._reload_style()
+        pagination._reload_style()
+        assert "3px" in tabs.styleSheet(), "Tabs 应读取指示条令牌"
+        assert "3px" in nav.styleSheet(), "NavMenu 应读取指示条令牌"
+        assert "3px" in pagination.styleSheet(), "Pagination 应读取指示条令牌"
+    finally:
+        ts.reset_token("layout.indicator.w")
+        tabs.deleteLater()
+        nav.deleteLater()
+        pagination.deleteLater()
+
+
+# 9. 自绘组件换色冒烟（Switch / Rating / SegmentedControl）
 # ---------------------------------------------------------------------------
 
 @check("冒烟：Switch set_token(color.primary) 后重绘使用新值")
