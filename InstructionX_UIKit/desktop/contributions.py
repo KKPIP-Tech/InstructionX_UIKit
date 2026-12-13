@@ -11,9 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QMenu, QMenuBar, QWidget
+from PySide6.QtWidgets import QMainWindow, QMenu, QMenuBar, QToolBar, QWidget
 
 from .commands import CommandRegistry, CommandSpec
 from .dock import DockManager, DockPanelSpec
@@ -35,6 +35,9 @@ __all__ = [
     "MenuContribution",
     "MenuContributionRegistry",
     "MenuContributionHost",
+    "ToolbarContribution",
+    "ToolbarContributionRegistry",
+    "ToolbarContributionHost",
 ]
 
 
@@ -1439,3 +1442,291 @@ class MenuContributionHost(QObject):
         finally:
             if not destroyed:
                 menu.deleteLater()
+
+
+_TOOLBAR_AREAS = frozenset(("top", "bottom", "left", "right"))
+_TOOLBAR_AREA_TO_QT = {
+    "top": Qt.TopToolBarArea,
+    "bottom": Qt.BottomToolBarArea,
+    "left": Qt.LeftToolBarArea,
+    "right": Qt.RightToolBarArea,
+}
+ToolbarFactory = Callable[[Any, QWidget | None], QToolBar]
+
+
+@dataclass(frozen=True)
+class ToolbarContribution:
+    """一个工具栏贡献的宿主无关描述。"""
+
+    toolbar_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    area: str = "top"
+    factory: ToolbarFactory | None = None
+    destroy: Callable[[QToolBar], Any] | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+
+    def __post_init__(self) -> None:
+        values = {
+            "toolbar_id": self.toolbar_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+            "area": self.area,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.area not in _TOOLBAR_AREAS:
+            raise ValueError(f"未知工具栏区域: {self.area!r}")
+        for name in ("factory", "destroy", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断工具栏是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断工具栏是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class ToolbarContributionRegistry(QObject):
+    """按稳定 ID 管理工具栏贡献的宿主无关注册表。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, ToolbarContribution] = {}
+
+    @property
+    def toolbar_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回工具栏 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[ToolbarContribution, ...]:
+        """返回工具栏描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: ToolbarContribution) -> ToolbarContribution:
+        """注册工具栏贡献并返回原对象。"""
+        if not isinstance(contribution, ToolbarContribution):
+            raise TypeError("contribution 必须是 ToolbarContribution")
+        if contribution.toolbar_id in self._entries:
+            raise ValueError(f"工具栏贡献 ID 已存在: {contribution.toolbar_id!r}")
+        if contribution.factory is None:
+            raise ValueError("工具栏贡献必须提供 factory")
+        self._entries[contribution.toolbar_id] = contribution
+        self.registered.emit(contribution.toolbar_id)
+        return contribution
+
+    def contribution(self, toolbar_id: str) -> ToolbarContribution | None:
+        """按 ID 获取工具栏贡献描述。"""
+        return self._entries.get(str(toolbar_id))
+
+    def owner_toolbar_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的工具栏 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            toolbar_id
+            for toolbar_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, toolbar_id: str) -> bool:
+        """注销工具栏贡献，重复注销安全返回 ``False``。"""
+        toolbar_id = str(toolbar_id)
+        if self._entries.pop(toolbar_id, None) is None:
+            return False
+        self.unregistered.emit(toolbar_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部工具栏贡献，重复调用保持幂等。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        toolbar_ids = self.owner_toolbar_ids(owner)
+        for toolbar_id in toolbar_ids:
+            self.unregister(toolbar_id)
+        return toolbar_ids
+
+    def is_visible(self, toolbar_id: str, context: Any = None) -> bool:
+        """查询工具栏在给定宿主上下文中的可见状态。"""
+        contribution = self.contribution(toolbar_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, toolbar_id: str, context: Any = None) -> bool:
+        """查询工具栏在给定宿主上下文中的启用状态。"""
+        contribution = self.contribution(toolbar_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+    def create(
+        self,
+        toolbar_id: str,
+        context: Any = None,
+        parent: QWidget | None = None,
+    ) -> QToolBar | None:
+        """调用工具栏工厂创建 QToolBar。"""
+        contribution = self.contribution(toolbar_id)
+        if contribution is None:
+            raise KeyError(f"未注册的工具栏贡献: {toolbar_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        toolbar = contribution.factory(context, parent)
+        if not isinstance(toolbar, QToolBar):
+            raise TypeError("工具栏工厂必须返回 QToolBar")
+        return toolbar
+
+    def destroy(self, toolbar_id: str, toolbar: QToolBar) -> bool:
+        """调用工具栏销毁回调，未注册或无回调时返回 ``False``。"""
+        contribution = self.contribution(toolbar_id)
+        if contribution is None or contribution.destroy is None:
+            return False
+        if not isinstance(toolbar, QToolBar):
+            raise TypeError("工具栏实例必须是 QToolBar")
+        contribution.destroy(toolbar)
+        return True
+
+
+class ToolbarContributionHost(QObject):
+    """把工具栏贡献挂载到 ``QMainWindow`` 的宿主适配器。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        window: QMainWindow,
+        registry: ToolbarContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(window, QMainWindow):
+            raise TypeError("window 必须是 QMainWindow")
+        if not isinstance(registry, ToolbarContributionRegistry):
+            raise TypeError("registry 必须是 ToolbarContributionRegistry")
+        super().__init__(parent or window)
+        self._window = window
+        self._registry = registry
+        self._toolbars: dict[str, QToolBar] = {}
+        self._contexts: dict[str, Any] = {}
+
+    @property
+    def window(self) -> QMainWindow:
+        """返回目标主窗口。"""
+        return self._window
+
+    @property
+    def registry(self) -> ToolbarContributionRegistry:
+        """返回工具栏贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_toolbar_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回当前工具栏 ID。"""
+        return tuple(self._toolbars)
+
+    def toolbar(self, toolbar_id: str) -> QToolBar | None:
+        """返回已挂载工具栏实例。"""
+        return self._toolbars.get(str(toolbar_id))
+
+    def mount(self, toolbar_id: str, context: Any = None) -> bool:
+        """创建并挂载可见工具栏。"""
+        toolbar_id = str(toolbar_id)
+        if toolbar_id in self._toolbars:
+            raise ValueError(f"工具栏已经挂载: {toolbar_id!r}")
+        contribution = self._registry.contribution(toolbar_id)
+        if contribution is None:
+            raise KeyError(f"未注册的工具栏贡献: {toolbar_id!r}")
+        if not contribution.is_visible(context):
+            return False
+        toolbar = self._registry.create(toolbar_id, context, self._window)
+        if toolbar is None:
+            return False
+        toolbar.setObjectName(toolbar_id)
+        toolbar.setWindowTitle(contribution.title)
+        try:
+            self._window.addToolBar(
+                _TOOLBAR_AREA_TO_QT[contribution.area],
+                toolbar,
+            )
+        except Exception:
+            self._dispose_toolbar(toolbar_id, toolbar)
+            raise
+        toolbar.setEnabled(contribution.is_enabled(context))
+        self._toolbars[toolbar_id] = toolbar
+        self._contexts[toolbar_id] = context
+        self.mounted.emit(toolbar_id)
+        return True
+
+    def unmount(self, toolbar_id: str) -> bool:
+        """移除并释放工具栏，重复调用安全返回 ``False``。"""
+        toolbar_id = str(toolbar_id)
+        toolbar = self._toolbars.pop(toolbar_id, None)
+        if toolbar is None:
+            return False
+        self._contexts.pop(toolbar_id, None)
+        self._window.removeToolBar(toolbar)
+        self._dispose_toolbar(toolbar_id, toolbar)
+        self.unmounted.emit(toolbar_id)
+        return True
+
+    def refresh(self, toolbar_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新工具栏可见性和启用状态。"""
+        toolbar_id = str(toolbar_id)
+        toolbar = self._toolbars.get(toolbar_id)
+        if toolbar is None:
+            return False
+        if context is _UNSET:
+            context = self._contexts[toolbar_id]
+        else:
+            self._contexts[toolbar_id] = context
+        contribution = self._registry.contribution(toolbar_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(toolbar_id)
+            return False
+        toolbar.setEnabled(contribution.is_enabled(context))
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载工具栏并返回其 ID。"""
+        toolbar_ids = self.mounted_toolbar_ids
+        for toolbar_id in toolbar_ids:
+            self.unmount(toolbar_id)
+        return toolbar_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的工具栏。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        toolbar_ids = tuple(
+            toolbar_id
+            for toolbar_id in self.mounted_toolbar_ids
+            if (
+                contribution := self._registry.contribution(toolbar_id)
+            ) is not None and contribution.owner == owner
+        )
+        for toolbar_id in toolbar_ids:
+            self.unmount(toolbar_id)
+        return toolbar_ids
+
+    def _dispose_toolbar(self, toolbar_id: str, toolbar: QToolBar) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(toolbar_id, toolbar)
+        finally:
+            if not destroyed:
+                toolbar.deleteLater()
