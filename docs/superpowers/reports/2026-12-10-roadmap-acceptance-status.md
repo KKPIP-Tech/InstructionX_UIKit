@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选为 `uniform_style@43f8cac`，对应功能源码的测试合并点为 `uniform_test@9e9c949`。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针和选中指示条令牌回归提交 `uniform_test@5ffb5d5`。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，并有运行时令牌覆盖测试。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 71%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选为 `uniform_style@b9f3a2d`，对应功能源码的测试合并点为 `uniform_test@498f055`。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针和选中指示条令牌回归提交 `uniform_test@a6e57ce`。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，并有运行时令牌覆盖测试。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 71%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -46,7 +46,7 @@
 - 1000 节点／5000 连线 BlueprintGraph 模型基线通过。连线构建墙钟 0.394660 秒，序列化墙钟 0.072084 秒，Python 分配峰值 9.793 MiB。
 - 当前候选的 Direct3D11 Canvas 双图实时短测通过几何、裁剪、颜色和模型同步检查，两个视口平均约 62.4 FPS，P95 分别为 18.021 ms 和 18.508 ms，P99 分别为 30.824 ms 和 31.223 ms。该短测仍因 P95 超过 16.67 ms 而失败，也不替代 3840×2160、5×60 秒正式门禁。显式 RHI 快照路径的复杂场景耗时更高，应继续作为能力不足时的回退路径使用。
 - 跨平台后端策略回归通过。性能脚本不调用 `setGraphicsApi()`，不恢复旧 GL 开关，Windows、Linux 和 macOS 的允许后端集合分别覆盖 Direct3D 11、Vulkan 和 Metal 的平台默认路径，macOS 不把 OpenGL 作为预期后端。该测试只验证策略和脚本边界，不能替代各平台真实窗口验收。
-- Design Token 收敛了 Tabs、NavMenu、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖三类组件的运行时取值。
+- Design Token 收敛了 Tabs、NavMenu、Anchor、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖四类组件的运行时取值。
 
 ## 跨平台状态
 
