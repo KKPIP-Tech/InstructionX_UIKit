@@ -51,6 +51,7 @@
 - UIKit 的目标平台是 Windows、Linux 和 macOS。组件边界不依赖 Win32、X11、Wayland 或 Cocoa，图形后端由 Qt 的 QRhi 自动选择，软件回退保留在能力不足的环境中。
 - 运行时、Demo 和开发工具均不得直接调用 `QQuickWindow.setGraphicsApi(OpenGL)`，不得恢复旧 OpenGL 预热或实验开关。刚完成的组件审计修复移除了工具中的强制 OpenGL 设置，审计仍以 Qt 默认后端运行并通过。
 - `_rhi_texture` 导入时不再全局写入 `QSG_RENDER_LOOP`。只有显式 Chart 或 Blueprint RHI 视口工厂在创建快照视口前启用 `basic`，默认 Canvas 导入和运行不会改变调度环境。
+- `run_realtime.py` 的资源采样已按平台分支。Windows 使用 Win32 进程计数，Linux 和 macOS 使用标准库 `resource`，Linux 可读取 `/proc/self/fd` 句柄数，Windows 专属的 private bytes、GDI 和 user objects 在 POSIX 结果中保留为空，不会阻断图形验收脚本。
 - 当前可复核的真实图形证据主要来自 Windows Direct3D11。Linux、Wayland、macOS、Metal、Vulkan 和各平台软件回退尚未完成同等窗口、输入、DPI、资源和性能矩阵，因此不能把当前结果描述为跨平台通过。
 - 后续每个平台都必须单独记录平台插件、字体回退、多显示器、DPI、键盘鼠标、剪贴板、Canvas/RHI 选择、软件回退和资源生命周期结果。一个平台的通过或失败不能替代其他平台证据。
 
