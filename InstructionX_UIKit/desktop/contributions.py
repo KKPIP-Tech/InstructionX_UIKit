@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMenu, QMenuBar, QWidget
 
 from .commands import CommandRegistry, CommandSpec
 from .dock import DockManager, DockPanelSpec
@@ -32,6 +32,9 @@ __all__ = [
     "NavigationContribution",
     "NavigationContributionRegistry",
     "NavigationContributionHost",
+    "MenuContribution",
+    "MenuContributionRegistry",
+    "MenuContributionHost",
 ]
 
 
@@ -1157,3 +1160,282 @@ class NavigationContributionHost(QObject):
         if navigation_id not in self._contexts:
             return
         contribution.activate(self._contexts[navigation_id])
+
+
+MenuFactory = Callable[[Any, QWidget | None], QMenu]
+
+
+@dataclass(frozen=True)
+class MenuContribution:
+    """一个菜单贡献的宿主无关描述。"""
+
+    menu_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    icon: QIcon | None = None
+    factory: MenuFactory | None = None
+    destroy: Callable[[QMenu], Any] | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+
+    def __post_init__(self) -> None:
+        values = {
+            "menu_id": self.menu_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.icon is not None and not isinstance(self.icon, QIcon):
+            raise TypeError("icon 必须是 QIcon")
+        for name in ("factory", "destroy", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断菜单是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断菜单是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class MenuContributionRegistry(QObject):
+    """按稳定 ID 管理菜单贡献的宿主无关注册表。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, MenuContribution] = {}
+
+    @property
+    def menu_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回菜单 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[MenuContribution, ...]:
+        """返回菜单描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: MenuContribution) -> MenuContribution:
+        """注册菜单贡献并返回原对象。"""
+        if not isinstance(contribution, MenuContribution):
+            raise TypeError("contribution 必须是 MenuContribution")
+        if contribution.menu_id in self._entries:
+            raise ValueError(f"菜单贡献 ID 已存在: {contribution.menu_id!r}")
+        if contribution.factory is None:
+            raise ValueError("菜单贡献必须提供 factory")
+        self._entries[contribution.menu_id] = contribution
+        self.registered.emit(contribution.menu_id)
+        return contribution
+
+    def contribution(self, menu_id: str) -> MenuContribution | None:
+        """按 ID 获取菜单贡献描述。"""
+        return self._entries.get(str(menu_id))
+
+    def owner_menu_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的菜单 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            menu_id
+            for menu_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, menu_id: str) -> bool:
+        """注销菜单贡献，重复注销安全返回 ``False``。"""
+        menu_id = str(menu_id)
+        if self._entries.pop(menu_id, None) is None:
+            return False
+        self.unregistered.emit(menu_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部菜单贡献，重复调用保持幂等。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        menu_ids = self.owner_menu_ids(owner)
+        for menu_id in menu_ids:
+            self.unregister(menu_id)
+        return menu_ids
+
+    def is_visible(self, menu_id: str, context: Any = None) -> bool:
+        """查询菜单在给定宿主上下文中的可见状态。"""
+        contribution = self.contribution(menu_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, menu_id: str, context: Any = None) -> bool:
+        """查询菜单在给定宿主上下文中的启用状态。"""
+        contribution = self.contribution(menu_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+    def create(
+        self,
+        menu_id: str,
+        context: Any = None,
+        parent: QWidget | None = None,
+    ) -> QMenu | None:
+        """调用菜单工厂创建 QMenu。"""
+        contribution = self.contribution(menu_id)
+        if contribution is None:
+            raise KeyError(f"未注册的菜单贡献: {menu_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        menu = contribution.factory(context, parent)
+        if not isinstance(menu, QMenu):
+            raise TypeError("菜单工厂必须返回 QMenu")
+        return menu
+
+    def destroy(self, menu_id: str, menu: QMenu) -> bool:
+        """调用菜单销毁回调，未注册或无回调时返回 ``False``。"""
+        contribution = self.contribution(menu_id)
+        if contribution is None or contribution.destroy is None:
+            return False
+        if not isinstance(menu, QMenu):
+            raise TypeError("菜单实例必须是 QMenu")
+        contribution.destroy(menu)
+        return True
+
+
+class MenuContributionHost(QObject):
+    """把菜单贡献挂载到 ``QMenuBar`` 的宿主适配器。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        menu_bar: QMenuBar,
+        registry: MenuContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(menu_bar, QMenuBar):
+            raise TypeError("menu_bar 必须是 QMenuBar")
+        if not isinstance(registry, MenuContributionRegistry):
+            raise TypeError("registry 必须是 MenuContributionRegistry")
+        super().__init__(parent or menu_bar)
+        self._menu_bar = menu_bar
+        self._registry = registry
+        self._menus: dict[str, QMenu] = {}
+        self._contexts: dict[str, Any] = {}
+
+    @property
+    def menu_bar(self) -> QMenuBar:
+        """返回目标菜单栏。"""
+        return self._menu_bar
+
+    @property
+    def registry(self) -> MenuContributionRegistry:
+        """返回菜单贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_menu_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回当前菜单 ID。"""
+        return tuple(self._menus)
+
+    def menu(self, menu_id: str) -> QMenu | None:
+        """返回已挂载菜单实例。"""
+        return self._menus.get(str(menu_id))
+
+    def mount(self, menu_id: str, context: Any = None) -> bool:
+        """创建并挂载可见菜单。"""
+        menu_id = str(menu_id)
+        if menu_id in self._menus:
+            raise ValueError(f"菜单已经挂载: {menu_id!r}")
+        contribution = self._registry.contribution(menu_id)
+        if contribution is None:
+            raise KeyError(f"未注册的菜单贡献: {menu_id!r}")
+        if not contribution.is_visible(context):
+            return False
+        menu = self._registry.create(menu_id, context, self._menu_bar)
+        if menu is None:
+            return False
+        menu.setTitle(contribution.title)
+        if contribution.icon is not None:
+            menu.setIcon(contribution.icon)
+        try:
+            self._menu_bar.addMenu(menu)
+        except Exception:
+            self._dispose_menu(menu_id, menu)
+            raise
+        menu.setEnabled(contribution.is_enabled(context))
+        self._menus[menu_id] = menu
+        self._contexts[menu_id] = context
+        self.mounted.emit(menu_id)
+        return True
+
+    def unmount(self, menu_id: str) -> bool:
+        """移除并释放菜单，重复调用安全返回 ``False``。"""
+        menu_id = str(menu_id)
+        menu = self._menus.get(menu_id)
+        if menu is None:
+            return False
+        self._menu_bar.removeAction(menu.menuAction())
+        self._menus.pop(menu_id, None)
+        self._contexts.pop(menu_id, None)
+        self._dispose_menu(menu_id, menu)
+        self.unmounted.emit(menu_id)
+        return True
+
+    def refresh(self, menu_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新菜单可见性和启用状态。"""
+        menu_id = str(menu_id)
+        menu = self._menus.get(menu_id)
+        if menu is None:
+            return False
+        if context is _UNSET:
+            context = self._contexts[menu_id]
+        else:
+            self._contexts[menu_id] = context
+        contribution = self._registry.contribution(menu_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(menu_id)
+            return False
+        menu.setEnabled(contribution.is_enabled(context))
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载菜单并返回其 ID。"""
+        menu_ids = self.mounted_menu_ids
+        for menu_id in menu_ids:
+            self.unmount(menu_id)
+        return menu_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的菜单。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        menu_ids = tuple(
+            menu_id
+            for menu_id in self.mounted_menu_ids
+            if (
+                contribution := self._registry.contribution(menu_id)
+            ) is not None and contribution.owner == owner
+        )
+        for menu_id in menu_ids:
+            self.unmount(menu_id)
+        return menu_ids
+
+    def _dispose_menu(self, menu_id: str, menu: QMenu) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(menu_id, menu)
+        finally:
+            if not destroyed:
+                menu.deleteLater()
