@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """跨平台 RHI 后端策略回归（直接运行）。"""
 
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -47,6 +49,29 @@ def main():
     realtime = ROOT / "tests" / "perf" / "run_realtime.py"
     realtime_text = realtime.read_text(encoding="utf-8")
     check("真实性能脚本默认走 Canvas", 'default="canvas"' in realtime_text)
+
+    env = os.environ.copy()
+    env.pop("QSG_RENDER_LOOP", None)
+    probe = (
+        "import os; os.environ.pop('QSG_RENDER_LOOP', None); "
+        "import InstructionX_UIKit._rhi_texture; "
+        "assert 'QSG_RENDER_LOOP' not in os.environ; "
+        "from InstructionX_UIKit._rhi_texture import configure_rhi_render_loop; "
+        "configure_rhi_render_loop(); "
+        "assert os.environ.get('QSG_RENDER_LOOP') == 'basic'"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe], cwd=ROOT, env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    check("RHI 纹理模块导入不改变全局调度，显式工厂才启用 basic",
+          result.returncode == 0)
+
+    for relative in (
+            Path("InstructionX_UIKit/charts/rhi_viewport.py"),
+            Path("InstructionX_UIKit/blueprint/rhi_viewport.py")):
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        check(f"{relative} 显式工厂配置 RHI 调度",
+              "configure_rhi_render_loop()" in text)
 
 
 if __name__ == "__main__":
