@@ -194,10 +194,12 @@ def _edges(commands, canvas, flowing=None):
     commands.append(("save",))
     commands.append(("translate", QPointF(canvas._offset)))
     commands.append(("scale", canvas._zoom, canvas._zoom))
-    for edge in canvas._edge_widgets.values():
-        if flowing is not None and edge.flowing != flowing:
+    edge_ids = canvas._edge_spatial_index.query(visible_scene)
+    for edge_id in edge_ids:
+        edge = canvas._edge_widgets.get(edge_id)
+        if edge is None:
             continue
-        if not edge.bounding_rect().intersects(visible_scene):
+        if flowing is not None and edge.flowing != flowing:
             continue
         if edge.flowing:
             _cached_dashed(commands, edge)

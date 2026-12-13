@@ -119,6 +119,7 @@ class BlueprintCanvas(QWidget):
         self._node_widgets = {}
         self._edge_widgets = {}
         self._spatial_index = SpatialIndex()
+        self._edge_spatial_index = SpatialIndex()
         self._selected_nodes = []
         self._selected_edges = []
 
@@ -636,11 +637,14 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _on_edge_added(self, edge) -> None:
-        self._edge_widgets[edge.id] = EdgeWidget(self, edge, self)
+        widget = EdgeWidget(self, edge, self)
+        self._edge_widgets[edge.id] = widget
+        self._edge_spatial_index.insert(edge.id, widget.bounding_rect())
         self.edge_created.emit(edge)
         self.update()
 
     def _on_edge_removed(self, edge_id: str) -> None:
+        self._edge_spatial_index.remove(edge_id)
         widget = self._edge_widgets.pop(edge_id, None)
         if widget is not None:
             widget.deleteLater()
@@ -662,7 +666,16 @@ class BlueprintCanvas(QWidget):
             node_widget.node.id,
             QRectF(node_widget.node.pos, node_widget.node.size),
         )
+        self._refresh_edge_spatial_index(node_widget.node.id)
         self._update_node_visibility()
+
+    def _refresh_edge_spatial_index(self, node_id: str) -> None:
+        """更新与节点相连的边索引，保持场景几何查询准确。"""
+        for edge in self.graph.edges_of(str(node_id)):
+            widget = self._edge_widgets.get(edge.id)
+            if widget is not None:
+                self._edge_spatial_index.update(
+                    edge.id, widget.bounding_rect())
 
     def _retheme(self) -> None:
         self._settle_view_gesture()
@@ -884,6 +897,7 @@ class BlueprintCanvas(QWidget):
             node.pos = start_pos + delta
             self._spatial_index.update(
                 nid, QRectF(node.pos, node.size))
+            self._refresh_edge_spatial_index(nid)
             w = self._node_widgets.get(nid)
             if w is not None and defer:
                 # 带可见自定义体的被拖节点同样切换手势位图代理（幂等）：
@@ -1245,8 +1259,18 @@ class BlueprintCanvas(QWidget):
 
     # -- 边 hover / 命中 ---------------------------------------------------
     def _edge_at(self, scene_pt: QPointF):
-        for eid, ew in self._edge_widgets.items():
-            if ew.contains(scene_pt, tol=7.0 / self._zoom + 3.0):
+        tol = 7.0 / self._zoom + 3.0
+        probe = QRectF(
+            scene_pt.x() - tol,
+            scene_pt.y() - tol,
+            tol * 2.0,
+            tol * 2.0,
+        )
+        for eid in self._edge_spatial_index.query(probe):
+            ew = self._edge_widgets.get(eid)
+            if ew is None:
+                continue
+            if ew.contains(scene_pt, tol=tol):
                 return eid
         return None
 
@@ -1466,9 +1490,10 @@ class BlueprintCanvas(QWidget):
         p.save()
         p.translate(self._offset)
         p.scale(self._zoom, self._zoom)
-        for ew in self._edge_widgets.values():
-            if (not ew.bounding_rect().intersects(dirty_scene)
-                    or not ew.bounding_rect().intersects(visible_scene)):
+        edge_rect = dirty_scene.intersected(visible_scene)
+        for edge_id in self._edge_spatial_index.query(edge_rect):
+            ew = self._edge_widgets.get(edge_id)
+            if ew is None:
                 continue
             ew.draw(p)
         if self._wire is not None:
