@@ -36,6 +36,14 @@ def main():
     check("图表视口保留软件回退", "_RasterViewport" in viewport_text
           and 'requested == "raster"' in viewport_text)
 
+    perf_files = list(python_files(ROOT / "tests" / "perf"))
+    perf_texts = {path: path.read_text(encoding="utf-8")
+                  for path in perf_files}
+    old_switches = ("UIKIT_CHART_GL", "UIKIT_BLUEPRINT_GL", "legacy\"]")
+    perf_offenders = [str(path.relative_to(ROOT)) for path, text in perf_texts.items()
+                      if any(token in text for token in old_switches)]
+    check("性能脚本不使用旧 GL 开关或 legacy 后端", not perf_offenders)
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

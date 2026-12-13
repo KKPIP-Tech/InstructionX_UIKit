@@ -209,7 +209,7 @@ def main():
     parser.add_argument("--only", choices=["complex", "charts", "single-chart", "blueprint", "chat", "no-chat"],
                         default="complex")
     parser.add_argument("--enforce", action="store_true")
-    parser.add_argument("--backend", choices=["legacy", "rhi", "raster", "canvas"],
+    parser.add_argument("--backend", choices=["rhi", "raster", "canvas"],
                         default="rhi")
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--source-sha")
@@ -224,16 +224,8 @@ def main():
     if args.source_root is not None and not args.source_sha:
         parser.error("显式 source-root 时必须同时提供 source-sha")
     os.environ.pop("UIKIT_PERF_GPU_DIRECT", None)
-    if args.backend == "legacy":
-        os.environ.pop("UIKIT_CHART_BACKEND", None)
-        os.environ.pop("UIKIT_BLUEPRINT_BACKEND", None)
-        os.environ["UIKIT_CHART_GL"] = "auto"
-        os.environ["UIKIT_BLUEPRINT_GL"] = "auto"
-    else:
-        os.environ["UIKIT_CHART_BACKEND"] = args.backend
-        os.environ["UIKIT_BLUEPRINT_BACKEND"] = args.backend
-        os.environ.pop("UIKIT_CHART_GL", None)
-        os.environ.pop("UIKIT_BLUEPRINT_GL", None)
+    os.environ["UIKIT_CHART_BACKEND"] = args.backend
+    os.environ["UIKIT_BLUEPRINT_BACKEND"] = args.backend
     source = args.source_root.resolve() if args.source_root is not None else ROOT
     if not (source / "InstructionX_UIKit").is_dir():
         parser.error(f"source-root 不含 InstructionX_UIKit: {source}")
@@ -306,7 +298,7 @@ def main():
                     state["tasks"].append((name, started, time.perf_counter() - started))
 
             viewport._sync_now = measured_sync
-        elif args.backend != "legacy" and hasattr(viewport, "paintEvent"):
+        elif hasattr(viewport, "paintEvent"):
             original_paint = viewport.paintEvent
 
             def measured_paint(original=original_paint, name=name):
