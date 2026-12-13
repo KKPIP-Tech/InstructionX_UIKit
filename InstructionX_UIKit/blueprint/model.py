@@ -378,6 +378,15 @@ class BlueprintGraph(QObject):
         self._undo_stack = []
         self._redo_stack = []
         self._history_replaying = False
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        """返回图结构修订号，供视图缓存判断结构是否变化。"""
+        return self._revision
+
+    def _touch_revision(self) -> None:
+        self._revision += 1
 
     # -- 撤销 / 重做 -----------------------------------------------------
     def can_undo(self) -> bool:
@@ -475,25 +484,30 @@ class BlueprintGraph(QObject):
     # -- 内部原子操作 ----------------------------------------------------
     def _add_node_raw(self, node: BlueprintNode) -> None:
         self._nodes[node.id] = node
+        self._touch_revision()
         self.node_added.emit(node)
 
     def _add_edge_raw(self, edge: Edge) -> None:
         self._edges[edge.id] = edge
+        self._touch_revision()
         self.edge_added.emit(edge)
 
     def _remove_edge_raw(self, edge_id: str):
         edge = self._edges.pop(edge_id, None)
         if edge is not None:
+            self._touch_revision()
             self.edge_removed.emit(edge_id)
         return edge
 
     def _add_group_raw(self, group: BlueprintGroup) -> None:
         self._groups[group.id] = group
+        self._touch_revision()
         self.group_added.emit(group)
 
     def _remove_group_raw(self, group_id: str):
         group = self._groups.pop(group_id, None)
         if group is not None:
+            self._touch_revision()
             self.group_removed.emit(group_id)
         return group
 
@@ -513,6 +527,7 @@ class BlueprintGraph(QObject):
         node = self._nodes.pop(node_id, None)
         if node is None:
             return None, []
+        self._touch_revision()
         edges = [
             edge for edge in self._edges.values()
             if edge.from_node == node_id or edge.to_node == node_id
@@ -539,6 +554,7 @@ class BlueprintGraph(QObject):
             self._remove_edge_raw(edge_id)
         for node_id in list(self._nodes):
             self._nodes.pop(node_id, None)
+            self._touch_revision()
             self.node_removed.emit(node_id)
         for group_id in list(self._groups):
             self._remove_group_raw(group_id)
@@ -772,8 +788,7 @@ class BlueprintGraph(QObject):
             graph.add_node(BlueprintNode.from_dict(nd))
         for ed in data.get("edges", []):
             edge = Edge.from_dict(ed)
-            graph._edges[edge.id] = edge
-            graph.edge_added.emit(edge)
+            graph._add_edge_raw(edge)
         for gd in data.get("groups", []):
             group = BlueprintGroup.from_dict(gd)
             if group.id in graph._groups:

@@ -77,7 +77,7 @@ def _cached_dashed(commands, edge):
 
 def blueprint_scene_key(canvas):
     return (
-        repr(canvas.graph.to_dict()), canvas.width(), canvas.height(),
+        canvas.graph.revision, canvas.width(), canvas.height(),
         canvas._zoom, canvas._offset.x(), canvas._offset.y(),
         ThemeManager.instance().mode,
         tuple((node_id, widget._layout_rev, widget._pulse)
