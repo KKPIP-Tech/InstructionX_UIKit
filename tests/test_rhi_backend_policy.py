@@ -89,6 +89,11 @@ def main():
         check(f"{relative} 显式工厂配置 RHI 调度",
               "configure_rhi_render_loop()" in text)
 
+    probe_text = (ROOT / "tests" / "perf" / "probe_rhi_backend.py").read_text(
+        encoding="utf-8")
+    check("真实 RHI 探针校验平台允许后端",
+          "backend_supported(enum_name(api))" in probe_text)
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
