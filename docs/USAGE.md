@@ -1833,11 +1833,11 @@ RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化�
 
 普通实线的 `RoundJoin` 与整帧快照是显式 RHI 快照路径的主要成本。上述数值属于该历史路径的测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**该路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
 
-默认 Canvas 实现已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。普通交互启动器已解决自动化前台与原生指针限制；当前真实 4K 短测约 53.7 FPS、P95 约 30.67ms，仍未达标，正式 5×60 秒结果不能以短测代替。
+默认 Canvas 实现已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。当前双图 Canvas 短测约 62.4 FPS，两个视口 P95 约 18.0–18.5ms、P99 约 30.8–31.2ms，仍因 P95 超过 16.67ms 未达标。该短测不替代 3840×2160、5×60 秒正式结果。
 
 ### 8.6 RHI、缩放与真实验收
 
-Chart 与 Blueprint 真实窗口默认使用 `QCanvasPainterWidget + QRhi`，不需要 `UIKIT_CHART_BACKEND=quick`，也不存在旧 `UIKIT_CHART_GL` / `UIKIT_BLUEPRINT_GL` 开关。显式 `rhi` 后端使用 `QQuickView + Scene Graph` 完整快照，只有该路径使用 `QSG_RENDER_LOOP=basic`。
+Chart 与 Blueprint 真实窗口默认使用 `QCanvasPainterWidget + QRhi`，不需要 `UIKIT_CHART_BACKEND=quick`，也不存在旧 `UIKIT_CHART_GL` / `UIKIT_BLUEPRINT_GL` 开关。Qt 根据 Windows、Linux 或 macOS 的平台和能力自动选择 Direct3D 11、Vulkan、Metal 或其他可用后端，UIKit 不直接调用 `QQuickWindow.setGraphicsApi(OpenGL)`。显式 `rhi` 后端使用 `QQuickView + Scene Graph` 完整快照，只有该路径使用 `QSG_RENDER_LOOP=basic`。
 
 默认 Canvas 路径在 resize 时直接更新布局和绘制，不使用旧帧拉伸。显式 RHI 快照路径连续 resize 时可复用旧帧并在停顿约 100ms 后恢复，设置 `UIKIT_RESIZE_PREVIEW=off` 可关闭该预览。诊断可设置 `UIKIT_CHART_BACKEND=raster`，但软件参考结果不能作为真实呈现通过证据。设计与门禁见 `docs/superpowers/plans/2026-11-14-scene-graph-chart-design.md`。
 
