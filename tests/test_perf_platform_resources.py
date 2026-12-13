@@ -3,6 +3,8 @@
 
 import importlib.util
 from pathlib import Path
+import sys
+import types
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +25,26 @@ def main():
     assert sample["working_set"] is None or sample["working_set"] >= 0
     assert sample["cpu_seconds"] >= 0
     print(f"[通过] {module.platform.system()} 资源采样字段完整")
+
+    fake_resource = types.SimpleNamespace(
+        RUSAGE_SELF=0,
+        getrusage=lambda _kind: types.SimpleNamespace(
+            ru_maxrss=123, ru_utime=0.25, ru_stime=0.5),
+    )
+    original_system = module.platform.system
+    sys.modules["resource"] = fake_resource
+    module.platform.system = lambda: "Linux"
+    try:
+        linux_sample = module._process_sample_posix()
+    finally:
+        module.platform.system = original_system
+        sys.modules.pop("resource", None)
+    assert linux_sample["working_set"] == 123 * 1024
+    assert linux_sample["cpu_seconds"] == 0.75
+    assert linux_sample["private_bytes"] is None
+    assert linux_sample["gdi_objects"] is None
+    assert linux_sample["user_objects"] is None
+    print("[通过] POSIX 资源采样兼容 Linux 字节单位和缺失字段")
     return 0
 
 
