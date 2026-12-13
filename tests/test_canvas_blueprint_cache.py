@@ -209,6 +209,39 @@ def _():
             time.sleep(0.005)
 
 
+@check("同一样式连线合并为连续 Canvas 路径")
+def _():
+    from InstructionX_UIKit.blueprint import canvas_scene
+
+    graph = BlueprintGraph()
+    source = BlueprintNode("perf", "源", node_id="source")
+    source.add_output("out")
+    target_a = BlueprintNode("perf", "甲", node_id="target-a")
+    target_a.add_input("in")
+    target_b = BlueprintNode("perf", "乙", node_id="target-b")
+    target_b.add_input("in")
+    for node in (source, target_a, target_b):
+        graph.add_node(node)
+    graph.add_edge("source", "out", "target-a", "in")
+    graph.add_edge("source", "out", "target-b", "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(800, 500)
+    canvas.show()
+    app.processEvents()
+    try:
+        static, _component, _overlay, _key = canvas_scene.build_blueprint_scenes(canvas)
+        strokes = [command for command in static.commands
+                   if command[0] == "stroke_pen"]
+        assert len(strokes) == 1
+        assert strokes[0][1].commandsSize() == 4
+    finally:
+        canvas.close()
+        deadline = time.perf_counter() + 0.1
+        while time.perf_counter() < deadline:
+            app.processEvents()
+            time.sleep(0.005)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
