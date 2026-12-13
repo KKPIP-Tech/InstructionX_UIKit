@@ -10,7 +10,15 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QMenuBar, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QMainWindow,
+    QMenu,
+    QMenuBar,
+    QToolBar,
+    QWidget,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -30,6 +38,9 @@ from InstructionX_UIKit import (
     MenuContribution,
     MenuContributionHost,
     MenuContributionRegistry,
+    ToolbarContribution,
+    ToolbarContributionHost,
+    ToolbarContributionRegistry,
     PanelContribution,
     PanelContributionHost,
     PanelContributionRegistry,
@@ -651,6 +662,99 @@ def main() -> int:
         assert registry.clear_owner("two") == ("b",)
         assert registry.menu_ids == ()
 
+    def toolbar_registry_and_host_lifecycle() -> None:
+        registry = ToolbarContributionRegistry()
+        destroyed: list[str] = []
+
+        def build_toolbar(context, parent):
+            toolbar = QToolBar(parent)
+            toolbar.addAction(context["action"])
+            return toolbar
+
+        registry.register(ToolbarContribution(
+            "main",
+            "主工具栏",
+            owner="plugin_a",
+            version="1.4",
+            area="bottom",
+            factory=build_toolbar,
+            destroy=lambda toolbar: destroyed.append(toolbar.windowTitle()),
+            visible_when=lambda context: bool(context.get("visible")),
+            enabled_when=lambda context: bool(context.get("enabled")),
+        ))
+        registry.register(ToolbarContribution(
+            "secondary",
+            "辅助工具栏",
+            owner="plugin_b",
+            factory=lambda _context, parent: QToolBar(parent),
+        ))
+        assert registry.toolbar_ids == ("main", "secondary")
+        assert registry.owner_toolbar_ids("plugin_a") == ("main",)
+        assert not registry.is_visible("main", {"visible": False})
+        assert not registry.is_enabled("main", {"enabled": False})
+        try:
+            registry.register(ToolbarContribution(
+                "main", "重复", factory=lambda _context, parent: QToolBar(parent)
+            ))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重复工具栏 ID 未被拒绝")
+
+        window = QMainWindow()
+        host = ToolbarContributionHost(window, registry)
+        context = {"visible": True, "enabled": False, "action": "撤销"}
+        assert host.mount("main", context)
+        assert host.mounted_toolbar_ids == ("main",)
+        assert host.toolbar("main").objectName() == "main"
+        assert not host.toolbar("main").isEnabled()
+        assert host.refresh("main", {"visible": True, "enabled": True, "action": "重做"})
+        assert host.toolbar("main").isEnabled()
+        assert not host.refresh("main", {"visible": False, "enabled": True, "action": "关闭"})
+        assert host.mounted_toolbar_ids == ()
+        assert destroyed == ["主工具栏"]
+
+        assert host.mount("main", {"visible": True, "enabled": True, "action": "再次"})
+        assert host.mount("secondary")
+        assert host.clear_owner("plugin_a") == ("main",)
+        assert host.mounted_toolbar_ids == ("secondary",)
+        assert host.clear() == ("secondary",)
+        assert host.mounted_toolbar_ids == ()
+        window.close()
+
+    def toolbar_invalid_specs_and_cleanup() -> None:
+        for field in ("toolbar_id", "title", "owner", "version", "area"):
+            values = {
+                "toolbar_id": "toolbar",
+                "title": "标题",
+                "owner": "owner",
+                "version": "1.0",
+                "area": "top",
+            }
+            values[field] = " " if field != "area" else "center"
+            try:
+                ToolbarContribution(**values, factory=lambda _context, parent: QToolBar(parent))
+            except ValueError:
+                continue
+            raise AssertionError(f"{field} 非法值未被拒绝")
+        registry = ToolbarContributionRegistry()
+        try:
+            registry.register(ToolbarContribution("missing", "缺失"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("缺失工具栏工厂未被拒绝")
+        registry.register(ToolbarContribution(
+            "a", "A", owner="one", factory=lambda _context, parent: QToolBar(parent)
+        ))
+        registry.register(ToolbarContribution(
+            "b", "B", owner="two", factory=lambda _context, parent: QToolBar(parent)
+        ))
+        assert registry.clear_owner("one") == ("a",)
+        assert registry.clear_owner("one") == ()
+        assert registry.clear_owner("two") == ("b",)
+        assert registry.toolbar_ids == ()
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
@@ -667,6 +771,8 @@ def main() -> int:
     check("导航贡献规格校验与 owner 清理", navigation_invalid_specs_and_cleanup)
     check("菜单贡献注册与菜单宿主生命周期", menu_registry_and_host_lifecycle)
     check("菜单贡献规格校验与 owner 清理", menu_invalid_specs_and_cleanup)
+    check("工具栏贡献注册与工具栏宿主生命周期", toolbar_registry_and_host_lifecycle)
+    check("工具栏贡献规格校验与 owner 清理", toolbar_invalid_specs_and_cleanup)
     app.processEvents()
     return 1 if _FAILURES else 0
 
