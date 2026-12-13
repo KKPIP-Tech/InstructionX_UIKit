@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选为 `uniform_style@8e9b46e`，对应功能源码的测试合并点为 `uniform_test@ec9a0cc`。当前测试分支另有跨平台后端策略、调度作用域和资源采样测试提交 `uniform_test@d7b5a02`。之后的源码候选提交只更新路线图和验收文档。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 70%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选为 `uniform_style@8e9b46e`，对应功能源码的测试合并点为 `uniform_test@ec9a0cc`。当前测试分支另有跨平台后端策略、调度作用域、资源采样和非 Windows 窗口激活测试提交 `uniform_test@2f370ae`。之后的源码候选提交只更新路线图和验收文档。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 70%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -52,6 +52,7 @@
 - 运行时、Demo 和开发工具均不得直接调用 `QQuickWindow.setGraphicsApi(OpenGL)`，不得恢复旧 OpenGL 预热或实验开关。刚完成的组件审计修复移除了工具中的强制 OpenGL 设置，审计仍以 Qt 默认后端运行并通过。
 - `_rhi_texture` 导入时不再全局写入 `QSG_RENDER_LOOP`。只有显式 Chart 或 Blueprint RHI 视口工厂在创建快照视口前启用 `basic`，默认 Canvas 导入和运行不会改变调度环境。
 - `run_realtime.py` 的资源采样已按平台分支。Windows 使用 Win32 进程计数，Linux 和 macOS 使用标准库 `resource`，Linux 可读取 `/proc/self/fd` 句柄数，Windows 专属的 private bytes、GDI 和 user objects 在 POSIX 结果中保留为空，不会阻断图形验收脚本。
+- `run_realtime.py` 的测量窗口激活已按平台分支。Windows 使用 Win32 前台激活，Linux 和 macOS 使用 Qt 窗口激活并在报告中标记 `qt-activation`。原生鼠标、跨屏和标题栏手势仍由平台专项脚本单独验收。
 - 当前可复核的真实图形证据主要来自 Windows Direct3D11。Linux、Wayland、macOS、Metal、Vulkan 和各平台软件回退尚未完成同等窗口、输入、DPI、资源和性能矩阵，因此不能把当前结果描述为跨平台通过。
 - 后续每个平台都必须单独记录平台插件、字体回退、多显示器、DPI、键盘鼠标、剪贴板、Canvas/RHI 选择、软件回退和资源生命周期结果。一个平台的通过或失败不能替代其他平台证据。
 
