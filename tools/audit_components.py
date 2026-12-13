@@ -216,9 +216,6 @@ def main() -> int:
     ap.add_argument("--only", nargs="*", help="只审计指定组件模块名")
     args = ap.parse_args()
 
-    from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
-    QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.OpenGL)
-
     app = QApplication(sys.argv)
     ThemeManager.instance().apply(app)
 
