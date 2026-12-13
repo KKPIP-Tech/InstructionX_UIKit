@@ -402,9 +402,8 @@ class Pagination(QWidget):
         c = lambda k: T(f"color.{k}")  # noqa: E731
         weight = T("font.weight.semibold")
         radius = T("radius.md")
-        # 选中强调 2px：与 Tabs 下划线 / NavMenu 左强调条同粗
-        # TODO(shared): 建议 tokens.py 补 layout.indicator.w = 2
-        indicator = 2
+        # 选中强调与 Tabs 下划线、NavMenu 左强调条共用同一令牌。
+        indicator = int(T("layout.indicator.w"))
         box = _SIZE_H[self._size]
         # QSS 的 min/max-height 量的是「内容盒」，控件总高 = 内容盒 + 上下边框。
         # 常规态 1px 边框 → 内容盒 = box - 2；选中态为了用 2px 强调边框，
