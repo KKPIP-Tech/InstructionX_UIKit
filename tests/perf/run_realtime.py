@@ -210,7 +210,7 @@ def main():
                         default="complex")
     parser.add_argument("--enforce", action="store_true")
     parser.add_argument("--backend", choices=["rhi", "raster", "canvas"],
-                        default="rhi")
+                        default="canvas")
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--source-sha")
     parser.add_argument("--logical-width", type=int, default=2560)

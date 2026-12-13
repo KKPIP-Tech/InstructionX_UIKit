@@ -44,6 +44,10 @@ def main():
                       if any(token in text for token in old_switches)]
     check("性能脚本不使用旧 GL 开关或 legacy 后端", not perf_offenders)
 
+    realtime = ROOT / "tests" / "perf" / "run_realtime.py"
+    realtime_text = realtime.read_text(encoding="utf-8")
+    check("真实性能脚本默认走 Canvas", 'default="canvas"' in realtime_text)
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
