@@ -14,7 +14,7 @@ Demo 程序负责页面编排、示例数据、示例文案、交互回调和业
 
 ### 跨平台目标
 
-UIKit 面向 Windows、Linux 和 macOS。Qt 平台插件负责窗口、输入和系统集成，UIKit 不把 Win32、X11、Wayland 或 Cocoa API 写进普通组件。Chart 和 Blueprint 的真实窗口继续使用 `QCanvasPainterWidget + QRhi`，由 Qt 根据平台自动选择图形 API。显式 RHI 快照和软件回退必须保留相同的公开 QWidget API、数据语义和可接受的视觉结果。
+UIKit 面向 Windows、Linux 和 macOS。Qt 平台插件负责窗口、输入和系统集成，UIKit 不把 Win32、X11、Wayland 或 Cocoa API 写进普通组件。Chart 和 Blueprint 的真实窗口继续使用 `QCanvasPainterWidget + QRhi`，由 Qt 根据平台和能力自动选择图形 API。UIKit、Demo 和工具都不得调用 `QQuickWindow.setGraphicsApi(OpenGL)`，也不得恢复旧的 OpenGL 预热或实验开关。显式 RHI 快照和软件回退必须保留相同的公开 QWidget API、数据语义和可接受的视觉结果。
 
 每个发布候选都要按平台分别记录以下证据。平台插件可以启动，主题和字体回退可用，DPI 和多显示器几何正确，键盘、鼠标、触摸和剪贴板行为可用，Canvas、RHI 和软件回退没有黑帧或错位，隐藏、切页和销毁后没有资源增长。Windows 的 Direct3D 证据不能代替 Linux 或 macOS 的验收。某个平台没有可用硬件加速时，必须验证 Qt 软件回退仍能正常工作，并把性能结果单独标记。
 
