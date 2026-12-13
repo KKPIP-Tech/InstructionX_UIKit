@@ -80,6 +80,15 @@ def property_editor_registry_and_host() -> None:
     assert not host.refresh("inspector", {"visible": False, "enabled": True})
     assert host.mounted_property_editor_ids == ()
     assert destroyed == ["当前选择"]
+    registry.register(PropertyEditorContribution(
+        "cleanup", "清理", owner="sample",
+        factory=lambda _context, parent: QLabel("注销", parent),
+        destroy=lambda widget: destroyed.append(widget.text()),
+    ))
+    assert host.mount("cleanup")
+    assert registry.unregister("cleanup")
+    assert host.mounted_property_editor_ids == ()
+    assert destroyed == ["当前选择", "注销"]
     assert host.clear_owner("sample") == ()
     app = QApplication.instance()
     app.processEvents()
@@ -122,6 +131,15 @@ def editor_registry_and_host() -> None:
     assert host.mounted_editor_ids == ()
     assert destroyed == ["文档内容"]
     assert host.unmount("document") is False
+    registry.register(EditorContribution(
+        "cleanup", "清理", owner="sample",
+        factory=lambda _context, parent: QLabel("注销", parent),
+        destroy=lambda editor: destroyed.append(editor.text()),
+    ))
+    assert host.mount("cleanup") == 0
+    assert registry.unregister("cleanup")
+    assert host.mounted_editor_ids == ()
+    assert destroyed == ["文档内容", "注销"]
     assert registry.clear_owner("sample") == ("document",)
     workspace.close()
 

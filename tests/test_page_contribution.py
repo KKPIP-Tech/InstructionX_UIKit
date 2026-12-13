@@ -755,6 +755,82 @@ def main() -> int:
         assert registry.clear_owner("two") == ("b",)
         assert registry.toolbar_ids == ()
 
+    def registry_unregister_unmounts_hosts() -> None:
+        page_destroyed: list[str] = []
+        pages = PageContributionRegistry()
+        pages.register(PageContribution(
+            "page", "页面", factory=lambda _context, parent: QLabel("页面", parent),
+            destroy=lambda widget: page_destroyed.append(widget.text()),
+        ))
+        workspace = TabWorkspace()
+        page_host = PageContributionHost(workspace, pages)
+        assert page_host.mount("page") == 0
+        assert pages.unregister("page")
+        assert page_host.mounted_page_ids == ()
+        assert page_destroyed == ["页面"]
+
+        panel_destroyed: list[str] = []
+        panels = PanelContributionRegistry()
+        panels.register(PanelContribution(
+            "panel", "面板", area="right",
+            factory=lambda _context, parent: QLabel("面板", parent),
+            destroy=lambda widget: panel_destroyed.append(widget.text()),
+        ))
+        window = QMainWindow()
+        manager = DockManager(window, "registry-unregister")
+        panel_host = PanelContributionHost(manager, panels)
+        assert panel_host.mount("panel")
+        assert panels.unregister("panel")
+        assert panel_host.mounted_panel_ids == ()
+        assert panel_destroyed == ["面板"]
+
+        commands = CommandRegistry()
+        command_contributions = CommandContributionRegistry()
+        command_contributions.register(CommandContribution("command", "命令"))
+        command_host = CommandContributionHost(commands, command_contributions)
+        assert command_host.mount("command")
+        assert command_contributions.unregister("command")
+        assert command_host.mounted_command_ids == ()
+        assert commands.command("command") is None
+
+        nav_menu = NavMenu()
+        navigation = NavigationContributionRegistry()
+        navigation.register(NavigationContribution("navigation", "导航"))
+        navigation_host = NavigationContributionHost(nav_menu, navigation)
+        assert navigation_host.mount("navigation")
+        assert navigation.unregister("navigation")
+        assert navigation_host.mounted_navigation_ids == ()
+        assert nav_menu.item_ids == ()
+
+        menu_destroyed: list[str] = []
+        menus = MenuContributionRegistry()
+        menus.register(MenuContribution(
+            "menu", "菜单", factory=lambda _context, parent: QMenu(parent),
+            destroy=lambda menu: menu_destroyed.append(menu.title()),
+        ))
+        menu_bar = QMenuBar()
+        menu_host = MenuContributionHost(menu_bar, menus)
+        assert menu_host.mount("menu")
+        assert menus.unregister("menu")
+        assert menu_host.mounted_menu_ids == ()
+        assert menu_destroyed == ["菜单"]
+
+        toolbar_destroyed: list[str] = []
+        toolbars = ToolbarContributionRegistry()
+        toolbars.register(ToolbarContribution(
+            "toolbar", "工具栏", factory=lambda _context, parent: QToolBar(parent),
+            destroy=lambda toolbar: toolbar_destroyed.append(toolbar.windowTitle()),
+        ))
+        toolbar_host = ToolbarContributionHost(window, toolbars)
+        assert toolbar_host.mount("toolbar")
+        assert toolbars.unregister("toolbar")
+        assert toolbar_host.mounted_toolbar_ids == ()
+        assert toolbar_destroyed == ["工具栏"]
+        app.processEvents()
+        window.close()
+        workspace.close()
+        menu_bar.deleteLater()
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
@@ -773,6 +849,7 @@ def main() -> int:
     check("菜单贡献规格校验与 owner 清理", menu_invalid_specs_and_cleanup)
     check("工具栏贡献注册与工具栏宿主生命周期", toolbar_registry_and_host_lifecycle)
     check("工具栏贡献规格校验与 owner 清理", toolbar_invalid_specs_and_cleanup)
+    check("注册表注销同步清理所有宿主", registry_unregister_unmounts_hosts)
     app.processEvents()
     return 1 if _FAILURES else 0
 
