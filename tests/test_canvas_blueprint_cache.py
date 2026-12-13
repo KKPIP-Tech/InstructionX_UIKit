@@ -142,6 +142,40 @@ def _():
             time.sleep(0.005)
 
 
+@check("场景缓存键使用图修订号而不重复序列化整图")
+def _():
+    from InstructionX_UIKit.blueprint import canvas_scene
+
+    graph = BlueprintGraph()
+    node = BlueprintNode("perf", "节点", node_id="node")
+    graph.add_node(node)
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(600, 400)
+    canvas.show()
+    app.processEvents()
+    try:
+        first_revision = graph.revision
+        original = graph.to_dict
+
+        def fail_to_dict():
+            raise AssertionError("场景缓存键不应序列化整张图")
+
+        graph.to_dict = fail_to_dict
+        first_key = canvas_scene.blueprint_scene_key(canvas)
+        assert first_key[0] == first_revision
+        graph.add_node(BlueprintNode("perf", "新增", node_id="new"))
+        second_key = canvas_scene.blueprint_scene_key(canvas)
+        assert second_key[0] == graph.revision
+        assert second_key[0] != first_key[0]
+        graph.to_dict = original
+    finally:
+        canvas.close()
+        deadline = time.perf_counter() + 0.1
+        while time.perf_counter() < deadline:
+            app.processEvents()
+            time.sleep(0.005)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
