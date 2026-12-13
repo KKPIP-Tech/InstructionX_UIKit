@@ -1217,6 +1217,40 @@ navigation_host.mount("editor", {"workspace": workspace, "tab_id": "editor"})
 `refresh()` 会重新评估导航项的可见性和启用状态，`clear_owner()` 只移除指定
 owner 已挂载的导航项。导航回调、工作区对象和页面业务状态属于宿主程序。
 
+`MenuContribution` 与 `MenuContributionHost` 将宿主提供的 `QMenu` 工厂挂载到
+`QMenuBar`。菜单中的 QAction、快捷键、业务回调和上下文均由宿主处理，宿主
+适配器只同步菜单可见性、启用状态和生命周期。
+
+```python
+from InstructionX_UIKit import (
+    MenuContribution,
+    MenuContributionHost,
+    MenuContributionRegistry,
+)
+from PySide6.QtWidgets import QMenu, QMenuBar
+
+
+def build_file_menu(context, parent):
+    menu = QMenu(parent)
+    menu.addAction(context["open_action"])
+    menu.addAction(context["save_action"])
+    return menu
+
+
+menus = MenuContributionRegistry()
+menus.register(MenuContribution(
+    "file", "文件", owner="host", factory=build_file_menu,
+))
+menu_host = MenuContributionHost(QMenuBar(), menus)
+menu_host.mount("file", {
+    "open_action": open_action,
+    "save_action": save_action,
+})
+```
+
+`refresh()` 会重新评估菜单可见性和启用状态，`clear_owner()` 只移除指定 owner
+已挂载的菜单。菜单内容和业务 QAction 始终属于宿主程序。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
