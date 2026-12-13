@@ -1187,6 +1187,36 @@ commands.execute("save")
 目标 owner 已挂载的命令。宿主卸载扩展时应先清理命令实例，再注销贡献描述。
 命令回调、文档对象和业务数据始终属于宿主程序。
 
+`NavigationContribution` 与 `NavigationContributionHost` 将导航项挂载到
+`NavMenu`。导航分组、图标、上下文和选中后的激活回调由宿主提供，宿主适配器
+只同步可见性、启用状态和实例生命周期。
+
+```python
+from InstructionX_UIKit import (
+    NavigationContribution,
+    NavigationContributionHost,
+    NavigationContributionRegistry,
+)
+from InstructionX_UIKit.components import NavMenu
+
+
+def open_page(context):
+    context["workspace"].set_current_tab(context["tab_id"])
+
+
+navigation = NavigationContributionRegistry()
+navigation.register(NavigationContribution(
+    "editor", "编辑器", owner="host", group="工作区",
+    activate=open_page,
+))
+menu = NavMenu()
+navigation_host = NavigationContributionHost(menu, navigation)
+navigation_host.mount("editor", {"workspace": workspace, "tab_id": "editor"})
+```
+
+`refresh()` 会重新评估导航项的可见性和启用状态，`clear_owner()` 只移除指定
+owner 已挂载的导航项。导航回调、工作区对象和页面业务状态属于宿主程序。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
