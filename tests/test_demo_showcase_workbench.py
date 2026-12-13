@@ -1,0 +1,77 @@
+# -*- coding: utf-8 -*-
+"""UIKit Showcase Workbench Demo 集成回归。"""
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from PySide6.QtWidgets import QApplication
+
+from InstructionX_UIKit.blueprint import BlueprintCanvas
+from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.code_editor import CodeEditor
+from InstructionX_UIKit.components import DataGrid
+from demo.pages.showcase_workbench import ShowcaseWorkbench, create_page
+
+
+def check(name, condition):
+    if not condition:
+        raise AssertionError(name)
+    print(f"  [通过] {name}")
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication(sys.argv)
+    page = create_page()
+    app.processEvents()
+    workbench = page.findChild(ShowcaseWorkbench)
+    check("Demo 页面创建 ShowcaseWorkbench", workbench is not None)
+    check(
+        "工作台标签包含概览、数据、图表、蓝图和编辑器",
+        workbench.workspace.tab_workspace.tab_ids
+        == ("overview", "data", "chart", "graph", "editor"),
+    )
+    check(
+        "工作台包含导航和属性两个 Dock",
+        workbench.dock_manager.panel_ids
+        == ("showcase.navigator", "showcase.inspector"),
+    )
+
+    grid = page.findChild(DataGrid, "showcase-data-grid")
+    check("Demo DataGrid 使用 Demo 自己提供的六行数据", grid is not None
+          and grid.model().rowCount() == 6)
+
+    chart = page.findChild(ChartWidget, "showcase-chart")
+    check("Demo 图表提供一条延迟序列", chart is not None
+          and len(chart.option().get("series", ())) == 1)
+
+    canvas = page.findChild(BlueprintCanvas, "showcase-blueprint")
+    check("Demo 蓝图包含四个节点和三条连线", canvas is not None
+          and len(canvas.graph.nodes()) == 4
+          and len(canvas.graph.edges()) == 3)
+
+    editor = page.findChild(CodeEditor, "showcase-editor")
+    check("Demo 编辑器由 Demo 提供 Python 示例文本", editor is not None
+          and editor.language() == "python"
+          and "DataGrid" in editor.text())
+
+    workbench._save_layout()
+    check("Demo 可以保存内存中的 WorkspaceLayout", workbench._layout_snapshot is not None)
+    workbench._restore_layout()
+    check("Demo 可以恢复内存中的 WorkspaceLayout", workbench._status.text() == "Demo 布局已恢复")
+
+    page.deleteLater()
+    app.processEvents()
+    print("Showcase Workbench Demo 回归开始（offscreen）")
+    print("全部检查通过")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
