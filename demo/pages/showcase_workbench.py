@@ -1,0 +1,285 @@
+# -*- coding: utf-8 -*-
+"""UIKit Showcase Workbench 演示页。
+
+本页把 UIKit 的工作区、Dock、DataGrid、Chart、Blueprint 和 CodeEditor
+组合成一个独立的验证工作台。所有行数据、图表序列、节点拓扑、编辑器文本、
+布局状态和按钮回调都由 Demo 创建，Kit 只提供被调用的组件和工作区容器。
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.code_editor import CodeEditor
+from InstructionX_UIKit.components import DataGrid, NavMenu
+from InstructionX_UIKit.data import DataColumn, DataModel
+from InstructionX_UIKit.desktop import (
+    DockManager,
+    DockPanelSpec,
+    WorkspaceLayout,
+    WorkspaceView,
+)
+from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph
+from InstructionX_UIKit.theme import T, set_font, set_property
+
+from .blueprint import DEMO_OWNER, register_demo_node_types
+from .common import Section, hint_label, make_page, usage_section
+
+__all__ = ["create_page", "ShowcaseWorkbench"]
+
+
+class ShowcaseWorkbench(QMainWindow):
+    """由 Demo 提供上下文的集成工作台窗口。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("showcase-workbench")
+        self.setWindowTitle("UIKit Showcase Workbench")
+        self.resize(1120, 700)
+        self.setMinimumSize(860, 560)
+        self._layout_snapshot: dict | None = None
+        self._status = QLabel("Demo 工作台已就绪", self)
+        set_property(self._status, "role", "secondary")
+
+        self._workspace = WorkspaceView(parent=self)
+        self.setCentralWidget(self._workspace)
+        self._dock = DockManager(self, "uikit-showcase", self)
+
+        self._build_toolbar()
+        self._build_tabs()
+        self._build_docks()
+        self._workspace.set_bottom_panel(
+            self._build_log_panel(), "日志", closable=False, visible=True
+        )
+
+    @property
+    def workspace(self) -> WorkspaceView:
+        """返回 Demo 工作台使用的工作区容器。"""
+        return self._workspace
+
+    @property
+    def dock_manager(self) -> DockManager:
+        """返回 Demo 工作台使用的 Dock 管理器。"""
+        return self._dock
+
+    def _build_toolbar(self) -> None:
+        toolbar = QToolBar("工作台操作", self)
+        toolbar.setObjectName("showcase-toolbar")
+        self.addToolBar(Qt.TopToolBarArea, toolbar)
+
+        save_action = QAction("保存布局", toolbar)
+        save_action.triggered.connect(self._save_layout)
+        restore_action = QAction("恢复布局", toolbar)
+        restore_action.triggered.connect(self._restore_layout)
+        inspector_action = QAction("切换属性", toolbar)
+        inspector_action.triggered.connect(
+            lambda: self._dock.set_panel_visible(
+                "showcase.inspector",
+                not bool(self._dock.panel("showcase.inspector")
+                         and self._dock.panel("showcase.inspector").isVisible()),
+            )
+        )
+        toolbar.addAction(save_action)
+        toolbar.addAction(restore_action)
+        toolbar.addAction(inspector_action)
+        toolbar.addSeparator()
+        toolbar.addWidget(self._status)
+
+    def _build_tabs(self) -> None:
+        tabs = self._workspace.tab_workspace
+        tabs.add_tab("overview", self._build_overview(), "概览", closable=False)
+        tabs.add_tab("data", self._build_data_view(), "数据", closable=False)
+        tabs.add_tab("chart", self._build_chart_view(), "图表", closable=False)
+        tabs.add_tab("graph", self._build_graph_view(), "蓝图", closable=False)
+        tabs.add_tab("editor", self._build_editor_view(), "编辑器", closable=False)
+        tabs.set_current_tab("overview")
+
+    def _build_overview(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(T("layout.card.pad_x"), T("layout.card.pad_top"),
+                                  T("layout.card.pad_x"), T("layout.card.pad_bottom"))
+        layout.setSpacing(T("layout.card.gap"))
+        title = QLabel("UIKit Showcase Workbench")
+        set_font(title, "font.title.lg", "bold")
+        set_property(title, "role", "primary")
+        layout.addWidget(title)
+        description = hint_label(
+            "这个工作台只验证 UIKit 的组件组合与工作区能力。示例数据、节点图、"
+            "编辑器内容和布局操作全部由 Demo 提供。"
+        )
+        layout.addWidget(description)
+        for text in (
+            "左侧导航切换数据、图表、蓝图和编辑器标签。",
+            "右侧属性面板和底部日志面板由 DockManager 管理。",
+            "工具栏的保存与恢复只操作 Demo 内存中的 WorkspaceLayout 快照。",
+        ):
+            item = QLabel(text)
+            set_property(item, "role", "secondary")
+            layout.addWidget(item)
+        layout.addStretch(1)
+        return page
+
+    def _build_data_view(self) -> QWidget:
+        columns = [
+            DataColumn("service", "服务"),
+            DataColumn("status", "状态"),
+            DataColumn("latency", "延迟 ms"),
+            DataColumn("owner", "负责人"),
+        ]
+        rows = [
+            {
+                "service": service,
+                "status": "正常" if index % 4 else "观察",
+                "latency": 18 + index * 3,
+                "owner": ("平台组" if index % 2 else "客户端组"),
+            }
+            for index, service in enumerate(
+                ("gateway", "chart", "graph", "editor", "theme", "data"),
+                start=1,
+            )
+        ]
+        grid = DataGrid(model=DataModel(columns, rows))
+        grid.setObjectName("showcase-data-grid")
+        return grid
+
+    def _build_chart_view(self) -> QWidget:
+        chart = ChartWidget()
+        chart.setObjectName("showcase-chart")
+        chart.set_option({
+            "title": {"text": "Demo 服务延迟"},
+            "tooltip": {"trigger": "axis"},
+            "xAxis": {"type": "category", "data": ["一", "二", "三", "四", "五", "六"]},
+            "yAxis": {"type": "value"},
+            "series": [{
+                "type": "line",
+                "name": "延迟",
+                "data": [18, 24, 21, 31, 27, 23],
+                "showSymbol": True,
+            }],
+        })
+        return chart
+
+    def _build_graph_view(self) -> QWidget:
+        register_demo_node_types()
+        graph = BlueprintGraph()
+        canvas = BlueprintCanvas(graph, owner=DEMO_OWNER)
+        canvas.setObjectName("showcase-blueprint")
+        start = canvas.add_node_at("start", QPointF(60, 120))
+        load = canvas.add_node_at("load_image", QPointF(280, 120))
+        normalize = canvas.add_node_at("normalize", QPointF(500, 120))
+        save = canvas.add_node_at("save_result", QPointF(720, 120))
+        graph.add_edge(start.id, "out", load.id, "in")
+        graph.add_edge(load.id, "out", normalize.id, "in")
+        graph.add_edge(normalize.id, "out", save.id, "in")
+        canvas.fit_view()
+        return canvas
+
+    def _build_editor_view(self) -> QWidget:
+        editor = CodeEditor()
+        editor.setObjectName("showcase-editor")
+        editor.set_language("python")
+        editor.set_text(
+            "from InstructionX_UIKit import DataGrid\n\n"
+            "grid = DataGrid(model=caller_model)\n"
+            "grid.set_sorting_enabled(True)\n"
+        )
+        return editor
+
+    def _build_docks(self) -> None:
+        navigation = NavMenu()
+        navigation.add_group("工作台")
+        for tab_id, title in (
+            ("overview", "概览"),
+            ("data", "数据"),
+            ("chart", "图表"),
+            ("graph", "蓝图"),
+            ("editor", "编辑器"),
+        ):
+            navigation.add_item(
+                tab_id,
+                title,
+                group="工作台",
+            )
+        navigation.currentChanged.connect(
+            self._workspace.tab_workspace.set_current_tab
+        )
+        navigation.set_current("overview")
+
+        inspector = QLabel(
+            "面板内容由 Demo 提供\n\n"
+            "这里可以替换为宿主的 PropertyGrid 或 PropertyEditorContribution。"
+        )
+        inspector.setWordWrap(True)
+        set_property(inspector, "role", "secondary")
+
+        self._dock.add_panel(
+            DockPanelSpec(
+                "showcase.navigator", "导航", owner="demo.showcase",
+                area="left", panel_type="navigation",
+            ),
+            navigation,
+        )
+        self._dock.add_panel(
+            DockPanelSpec(
+                "showcase.inspector", "属性", owner="demo.showcase",
+                area="right", panel_type="property",
+            ),
+            inspector,
+        )
+
+    def _build_log_panel(self) -> QWidget:
+        log = QLabel(
+            "Demo 日志面板：工作台初始化完成。布局快照保存在 Demo 内存中。"
+        )
+        set_property(log, "role", "tertiary")
+        return log
+
+    def _save_layout(self) -> None:
+        self._layout_snapshot = self._dock.save_layout().to_dict()
+        self._status.setText("Demo 布局已保存到内存")
+
+    def _restore_layout(self) -> None:
+        if self._layout_snapshot is None:
+            self._status.setText("尚未保存 Demo 布局")
+            return
+        layout = WorkspaceLayout.from_dict(self._layout_snapshot)
+        diagnostics = self._dock.restore_layout(layout, show_missing=True)
+        self._status.setText(
+            "Demo 布局已恢复" if not diagnostics
+            else "Demo 布局已恢复，存在诊断信息"
+        )
+
+
+def create_page() -> QWidget:
+    """创建 Showcase Workbench 页面。"""
+    workbench = ShowcaseWorkbench()
+    box = Section(
+        "旗舰工作台组合",
+        description=(
+            "本页展示 UIKit 组件如何由 Demo 组合成多标签、多 Dock 的工作台。"
+            "所有示例数据和操作状态均由 Demo 提供，Kit 不承载业务。"
+        ),
+    )
+    box.layout().addWidget(workbench)
+    return make_page(
+        "UIKit Showcase Workbench",
+        "独立于 InstructionX 业务服务的 UIKit 集成验收工作台。",
+        [
+            usage_section(
+                "WorkspaceView + DockManager + DataGrid + ChartWidget + BlueprintCanvas + CodeEditor"
+            ),
+            box,
+        ],
+    )
