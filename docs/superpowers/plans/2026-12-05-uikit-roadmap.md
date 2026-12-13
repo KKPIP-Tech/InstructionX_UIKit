@@ -8,6 +8,10 @@
 
 ## 2. 产品边界
 
+UIKit 的产品边界是纯组件库。UIKit 只提供组件、布局、模型适配接口、绘制能力和生命周期契约。组件不内置演示数据、示例业务判断、平台服务、工作流执行或用户业务状态。
+
+Demo 程序负责页面编排、示例数据、示例文案、交互回调和业务流程。测试脚本负责测试数据和验收证据。任何新功能都必须先判断它属于可复用的组件能力，还是只属于 Demo 的示例行为。后者不得进入 `InstructionX_UIKit/`。
+
 ### UIKit 负责
 
 - Design Tokens、主题、字体、图标和密度。
@@ -33,7 +37,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | 方向 | 当前基础 | 路线状态 |
 |---|---|---|
 | Foundation | tokens、theme、icons、QSS、动画令牌 | 已有基础，需继续统一契约 |
-| Components | 64 个 QWidget 组件 | 已有基础，需统一 API、密度和状态矩阵 |
+| Components | 当前组件审计为 60 个实际控件 | 已有基础，需继续统一 API、密度和状态矩阵 |
 | Layouts | 13 个响应式布局 | 已有基础，尚未形成 Workspace/Docking |
 | Visualization | ChartWidget、采样、流式、Canvas/RHI | 部分具备，需 Model 分离、Schema、导出和真实性能 |
 | Editors | CodeEditor、DiffEditor、MarkdownView | 部分具备，需 JSON/SQL/Log、IME 和大文件基准 |
@@ -281,4 +285,18 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 - 旗舰工作台在无 InstructionX 业务服务条件下独立运行。
 
 在任何一个硬门禁未完成时，版本只能标记为开发中、预览或未验证。
+
+## 8. 零新增预算上线 Goal
+
+本路线图的上线目标是在不购买商业软件、商业 Qt 授权或付费服务的前提下，交付一个可以独立运行的 UIKit Showcase Workbench。目标依赖范围只允许使用现有批准的 Python 包和 Qt for Python 的开源可再分发部分，不新增闭源或商业依赖，不把性能问题转化为购买授权的前置条件。
+
+Goal 完成需要同时满足以下条件。
+
+- `uniform_style` 含有完整的 UIKit、Demo、工具和文档实现，`uniform_test` 已通过无快进合并同步同一源码提交点。
+- Demo 的所有数据、示例文案和业务回调仍位于 `demo/`，Kit 边界审计没有反向依赖。
+- Phase A 至 Phase F 的功能、视觉、交互、生命周期和文档退出条件全部通过。
+- 真实 3840×2160 复杂场景完成至少 5 轮、每轮至少 60 秒的呈现验收，平均 FPS、P95、P99、长任务和资源边界全部达到第 6 节标准。
+- 失败项、未验证项和阻塞项均有关闭证据，所有结果可以在无需付费工具的环境中复现。
+
+在 Goal 的任一条件未满足前，项目状态必须保持为开发中、预览或未验证。局部离屏基准、定时器频率和帧提交信号不能单独作为上线依据。
 
