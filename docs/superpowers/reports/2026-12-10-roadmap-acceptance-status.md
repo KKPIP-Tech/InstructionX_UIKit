@@ -1,4 +1,4 @@
-# UIKit 路线图验收状态（2026-12-12）
+# UIKit 路线图验收状态（2026-12-13）
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
@@ -22,6 +22,7 @@
 - `NodeSpec.visual_id`、`BlueprintCanvas.visual_registry` 和 `NodeWidget` 工厂接入已经完成。QWidget 软件路径、直接 Canvas 上方的原生节点体和显式 RHI 快照均能消费同一视觉工厂，异常、不可见和非法返回会回退 properties 展示，关闭画布会释放视觉对象。
 - Demo 蓝图页由 Demo 自己创建 `GraphNodeVisualRegistry`、视觉 QWidget、示例文案和销毁回调，CNN 节点展示已加入页面与回归。UIKit 没有加入 Demo 数据或业务逻辑。
 - Demo 增加桌面 UI Contribution 页面，页面、导航、命令、菜单、工具栏和 Dock 均由 demo/pages/desktop_contributions.py 创建，宿主上下文与示例业务逻辑没有进入 Kit。视觉兼容回归覆盖 162 个亮暗页面状态并通过最终 RGBA 零差异。
+- Desktop 扩展增加 `PropertyEditorContribution` 与 `EditorContribution` 契约、注册表和宿主。属性编辑器挂载到 `DockManager`，编辑器挂载到 `TabWorkspace`，支持稳定 ID、版本、类型元数据、语言元数据、可见性／启用条件、工厂、显式销毁回调和 owner 级幂等清理。Demo 工作台已展示两类贡献，所有示例文本、上下文和宿主逻辑仍由 Demo 提供。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
 - CodeEditor 增加 20 万行文本 3 轮重复载入、滚动、替换和销毁重建基线。测试分支复跑总墙钟 8.287255 秒，Python 分配峰值 24.81 MiB，3/3 轮 Qt 编辑器对象失效且 QWidget 数量增量为 0。
@@ -46,7 +47,7 @@ CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查
 
 ## Phase E 状态
 
-Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu 与 Toolbar Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放和工作区移除后的实例释放。PropertyEditor、Editor 等贡献类型、后端无关的非 QWidget 绘制贡献和宿主集成示例仍待完成。
+Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu、Toolbar、PropertyEditor 与 Editor Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放、编辑器／属性编辑器释放和工作区移除后的实例释放。后端无关的非 QWidget 绘制贡献和更广泛宿主集成示例仍待完成。
 
 ## 未完成的严格门禁
 

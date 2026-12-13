@@ -1282,6 +1282,73 @@ toolbar_host.mount("main", {"save_action": save_action})
 `refresh()` 会重新评估工具栏可见性和启用状态，`clear_owner()` 只移除指定
 owner 已挂载的工具栏。工具按钮和业务动作始终属于宿主程序。
 
+`PropertyEditorContribution` 与 `PropertyEditorContributionHost` 为属性编辑器
+Dock 提供独立的扩展契约。属性编辑器的条目、选择对象、校验和写回逻辑均由
+宿主上下文及 QWidget 工厂提供。UIKit 不读取对象反射，也不保存属性数据。
+
+```python
+from InstructionX_UIKit import (
+    DockManager,
+    PropertyEditorContribution,
+    PropertyEditorContributionHost,
+    PropertyEditorContributionRegistry,
+)
+from PySide6.QtWidgets import QLabel, QMainWindow
+
+
+def build_property_editor(context, parent):
+    return QLabel(context["text"], parent)
+
+
+window = QMainWindow()
+docks = DockManager(window, "main")
+editors = PropertyEditorContributionRegistry()
+editors.register(PropertyEditorContribution(
+    "selection", "选择属性", owner="host", area="right",
+    property_type="selection", factory=build_property_editor,
+))
+property_host = PropertyEditorContributionHost(docks, editors)
+property_host.mount("selection", {"text": "宿主提供的属性"})
+```
+
+`PropertyEditorContributionHost.refresh()` 会重新评估可见性和启用状态，
+`clear_owner()` 只移除已挂载实例。注册表的 `clear_owner()` 只注销描述。宿主
+卸载扩展时应先清理已挂载的 Dock，再注销贡献描述。重复 ID、非法停靠区域、
+缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
+
+`EditorContribution` 与 `EditorContributionHost` 为编辑器标签页提供独立的
+扩展契约。`editor_type` 和 `language` 是供宿主识别的元数据，文档模型、文本
+内容、保存动作和业务状态都由宿主上下文与工厂处理。
+
+```python
+from InstructionX_UIKit import (
+    EditorContribution,
+    EditorContributionHost,
+    EditorContributionRegistry,
+    TabWorkspace,
+)
+
+
+def build_editor(context, parent):
+    return context["widget_factory"](parent)
+
+
+tabs = TabWorkspace()
+editors = EditorContributionRegistry()
+editors.register(EditorContribution(
+    "document", "文档", owner="host", editor_type="text",
+    language="markdown", factory=build_editor,
+))
+editor_host = EditorContributionHost(tabs, editors)
+editor_host.mount("document", {"widget_factory": make_editor}, select=True)
+```
+
+编辑器宿主会把稳定 ID、编辑器类型和语言写入实例动态属性
+`uikeditorid`、`uikeditortype` 和 `uiklanguage`，并在标签被工作区移除时调用
+显式销毁回调或 `deleteLater()`。`refresh()` 会同步可见性和启用状态，
+`clear_owner()` 只移除已挂载实例。上下文、编辑器数据和保存逻辑始终属于宿主
+程序。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
