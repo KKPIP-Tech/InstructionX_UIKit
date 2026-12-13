@@ -9,6 +9,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QWidget
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,12 +24,16 @@ from InstructionX_UIKit import (
     CommandContributionHost,
     CommandContributionRegistry,
     CommandRegistry,
+    NavigationContribution,
+    NavigationContributionHost,
+    NavigationContributionRegistry,
     PanelContribution,
     PanelContributionHost,
     PanelContributionRegistry,
     DockManager,
     TabWorkspace,
 )
+from InstructionX_UIKit.components import NavMenu
 
 
 _FAILURES: list[str] = []
@@ -469,6 +474,89 @@ def main() -> int:
         assert registry.clear_owner("two") == ("b",)
         assert registry.command_ids == ()
 
+    def navigation_registry_and_host_lifecycle() -> None:
+        registry = NavigationContributionRegistry()
+        activated: list[object] = []
+        registry.register(NavigationContribution(
+            "overview",
+            "概览",
+            owner="plugin_a",
+            version="1.1",
+            group="工作区",
+            icon=QIcon(),
+            activate=activated.append,
+            visible_when=lambda context: bool(context.get("visible")),
+            enabled_when=lambda context: bool(context.get("enabled")),
+        ))
+        registry.register(NavigationContribution("help", "帮助", owner="plugin_b"))
+        assert registry.navigation_ids == ("overview", "help")
+        assert registry.owner_navigation_ids("plugin_a") == ("overview",)
+        assert not registry.is_visible("overview", {"visible": False})
+        assert not registry.is_enabled("overview", {"enabled": False})
+        try:
+            registry.register(NavigationContribution("overview", "重复"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重复导航 ID 未被拒绝")
+
+        menu = NavMenu()
+        host = NavigationContributionHost(menu, registry)
+        context = {"visible": True, "enabled": False, "value": "第一次"}
+        assert host.mount("overview", context)
+        assert host.mounted_navigation_ids == ("overview",)
+        assert menu.item_ids == ("overview",)
+        assert not menu.item_enabled("overview")
+        menu.set_current("overview")
+        assert activated == [{"visible": True, "enabled": False, "value": "第一次"}]
+
+        assert host.refresh("overview", {"visible": True, "enabled": True, "value": "第二次"})
+        assert menu.item_enabled("overview")
+        assert host.mount("help")
+        menu.set_current("help")
+        menu.set_current("overview")
+        assert activated[-1] == {"visible": True, "enabled": True, "value": "第二次"}
+        assert not host.refresh("overview", {"visible": False, "enabled": True})
+        assert host.mounted_navigation_ids == ("help",)
+        assert menu.item_ids == ("help",)
+        assert host.clear_owner("plugin_b") == ("help",)
+        assert host.mounted_navigation_ids == ()
+
+        assert host.mount("overview", {"visible": True, "enabled": True, "value": "第三次"})
+        assert host.clear_owner("plugin_a") == ("overview",)
+        assert host.mounted_navigation_ids == ()
+        assert host.mount("help")
+        assert menu.remove_item("help")
+        assert host.mounted_navigation_ids == ()
+
+    def navigation_invalid_specs_and_cleanup() -> None:
+        for field in ("navigation_id", "title", "owner", "version"):
+            values = {
+                "navigation_id": "item",
+                "title": "标题",
+                "owner": "owner",
+                "version": "1.0",
+            }
+            values[field] = " "
+            try:
+                NavigationContribution(**values)
+            except ValueError:
+                continue
+            raise AssertionError(f"{field} 空值未被拒绝")
+        try:
+            NavigationContribution("item", "标题", icon=object())  # type: ignore
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("非法导航图标未被拒绝")
+        registry = NavigationContributionRegistry()
+        registry.register(NavigationContribution("a", "A", owner="one"))
+        registry.register(NavigationContribution("b", "B", owner="two"))
+        assert registry.clear_owner("one") == ("a",)
+        assert registry.clear_owner("one") == ()
+        assert registry.clear_owner("two") == ("b",)
+        assert registry.navigation_ids == ()
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
@@ -481,6 +569,8 @@ def main() -> int:
     check("面板贡献规格校验与 owner 清理", panel_invalid_specs_and_cleanup)
     check("命令贡献注册与命令宿主生命周期", command_registry_and_host_lifecycle)
     check("命令贡献规格校验与 owner 清理", command_invalid_specs_and_cleanup)
+    check("导航贡献注册与导航宿主生命周期", navigation_registry_and_host_lifecycle)
+    check("导航贡献规格校验与 owner 清理", navigation_invalid_specs_and_cleanup)
     app.processEvents()
     return 1 if _FAILURES else 0
 
