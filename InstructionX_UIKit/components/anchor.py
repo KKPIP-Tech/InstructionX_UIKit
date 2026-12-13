@@ -22,8 +22,6 @@ from PySide6.QtWidgets import QPushButton, QScrollArea, QVBoxLayout, QWidget
 from ..theme import T, ThemeManager, set_property
 from shiboken6 import isValid as _shiboken_is_valid
 
-#: 当前项指示条宽度：1px 细条（border 档位，不加粗）
-_INDICATOR_W = 1
 #: 滚动命中判定偏移：半行高，避免刚滚过边界就跳项
 _SCROLL_LEAD = T("layout.nav.row_h") // 2
 
@@ -182,10 +180,11 @@ class Anchor(QWidget):
         c = lambda k: T(f"color.{k}")  # noqa: E731
         row_h = T("layout.nav.row_h")
         pad_x = T("layout.inset.pad_x")
+        indicator = int(T("layout.indicator.w"))
         self.setStyleSheet(f"""
 QPushButton {{
     border: none;
-    border-left: {_INDICATOR_W}px solid transparent;
+    border-left: {indicator}px solid transparent;
     border-radius: 0px;
     background-color: transparent;
     color: {c('text.secondary')};
