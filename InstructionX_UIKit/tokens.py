@@ -86,6 +86,8 @@ _LAYOUT = {
     "layout.card.gap": 8,
     #: 卡片标题与其下副标题的间距
     "layout.card.title_gap": 2,
+    #: 选中态指示条和强调边框的宽度
+    "layout.indicator.w": 2,
     #: 紧贴型内边距（代码块 / 内嵌面板）
     "layout.inset.pad_x": 8,
     "layout.inset.pad_y": 6,

@@ -206,6 +206,7 @@
 | `layout.card.pad_bottom` | 12 | 卡片下内边距 |
 | `layout.card.gap` | 8 | 卡片标题区与内容区的间距 |
 | `layout.card.title_gap` | 2 | 卡片标题与其下副标题的间距 |
+| `layout.indicator.w` | 2 | Tabs、NavMenu、Pagination 等选中态指示条和强调边框宽度 |
 | `layout.inset.pad_x` / `pad_y` | 8 / 6 | 紧贴型内边距（内嵌面板） |
 | `layout.code.pad` | 8 | 代码块内容边距 |
 | `layout.inline.gap` | 8 | 同一行并列控件间距（`row()` / `col()` 默认） |

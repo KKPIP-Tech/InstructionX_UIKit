@@ -41,10 +41,6 @@ def _connect_theme(widget, slot) -> None:
 
 __all__ = ["NavMenu"]
 
-#: 选中强调条粗细。与 ``tabs`` 的下划线、Breadcrumb / Pagination 的选中态
-#: 取同一档（2px），跨组件的「选中」才读得出是同一套语言。
-#: TODO(shared): 建议 tokens.py ``_LAYOUT`` 补 ``layout.indicator.w = 2``。
-_INDICATOR_W = 2
 #: 折叠箭头图标边长（与 pagination 的左右箭头同为 12px，线宽同为 1.5）
 _CHEVRON_D = 12
 
@@ -235,9 +231,10 @@ class NavMenu(QWidget):
         # 写死的 32px 更紧，且与侧栏骨架共享同一组刻度
         row_h = T("layout.nav.row_h")
         pad_x = T("layout.nav.pad_x")
+        indicator = int(T("layout.indicator.w"))
         # 缩进档 = 一个 nav.pad_x + 一个 nav.pad_x + 强调条宽度：分组项的
         # 文字左缘比顶层项多缩进一整档，视觉层级一眼可辨
-        indent = pad_x * 2 + _INDICATOR_W
+        indent = pad_x * 2 + indicator
         self.setStyleSheet(f"""
 QPushButton[uikNav="group"] {{
     border: none;
@@ -258,7 +255,7 @@ QPushButton[uikNav="group"]:pressed {{ color: {c('text.primary')}; }}
 QPushButton[uikNav="group"]:disabled {{ color: {c('text.disabled')}; }}
 QPushButton[uikNav="item"] {{
     border: none;
-    border-left: {_INDICATOR_W}px solid transparent;
+    border-left: {indicator}px solid transparent;
     background-color: transparent;
     color: {c('text.secondary')};
     text-align: left;
