@@ -30,6 +30,12 @@ from .contributions import (
     ToolbarContribution,
     ToolbarContributionRegistry,
     ToolbarContributionHost,
+    PropertyEditorContribution,
+    PropertyEditorContributionRegistry,
+    PropertyEditorContributionHost,
+    EditorContribution,
+    EditorContributionRegistry,
+    EditorContributionHost,
 )
 
 __all__ = [
@@ -47,4 +53,7 @@ __all__ = [
     "NavigationContribution", "NavigationContributionRegistry", "NavigationContributionHost",
     "MenuContribution", "MenuContributionRegistry", "MenuContributionHost",
     "ToolbarContribution", "ToolbarContributionRegistry", "ToolbarContributionHost",
+    "PropertyEditorContribution", "PropertyEditorContributionRegistry",
+    "PropertyEditorContributionHost",
+    "EditorContribution", "EditorContributionRegistry", "EditorContributionHost",
 ]
