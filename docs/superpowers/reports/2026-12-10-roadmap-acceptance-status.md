@@ -53,6 +53,14 @@
 - 当前可复核的真实图形证据主要来自 Windows Direct3D11。Linux、Wayland、macOS、Metal、Vulkan 和各平台软件回退尚未完成同等窗口、输入、DPI、资源和性能矩阵，因此不能把当前结果描述为跨平台通过。
 - 后续每个平台都必须单独记录平台插件、字体回退、多显示器、DPI、键盘鼠标、剪贴板、Canvas/RHI 选择、软件回退和资源生命周期结果。一个平台的通过或失败不能替代其他平台证据。
 
+| 平台或模式 | Qt 平台插件 | 预期后端策略 | 当前证据 | 状态 |
+|---|---|---|---|---|
+| Windows | windows | Qt 自动选择 Direct3D 11 或能力允许的其他后端 | Direct3D11 视觉回归和 Canvas 短测已有，正式 4K 门禁失败 | 部分验证 |
+| Linux X11 | xcb | Qt 自动选择 Vulkan、OpenGL 或软件回退，UIKit 不指定 | 当前环境没有对应真实窗口长测 | 未验证 |
+| Linux Wayland | wayland | Qt 自动选择 Vulkan 或软件回退，UIKit 不指定 | 当前环境没有对应真实窗口长测 | 未验证 |
+| macOS | cocoa | Qt 自动选择 Metal 或软件回退，UIKit 不指定 | 当前环境没有对应真实窗口长测 | 未验证 |
+| 无窗口或能力不足 | offscreen、minimal、minimalegl | QPainter 软件视口 | 离屏组件、图表和 Blueprint 回归已有 | 开发验证，不等于发布性能通过 |
+
 ## Phase D 状态
 
 CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查找替换、剪贴板和主题联动。JSON、SQL、Log 的语言注册及扩展名识别已经具备。20 万行编辑器基础基线和 3 轮重复生命周期离屏基线已具备，真实文件 IO、输入法和窗口合成仍待验证。1000 节点／5000 连线 Graph 模型和 Canvas 抓帧已有离屏基线。Graph 模型的空间索引、节点搜索与定位、六向对齐、网格吸附、分组模型、画布分组代理、组框视觉、显式组平移、组框交互拖动和视口外增量裁剪已有离屏回归，真实窗口性能仍未完成。
