@@ -154,9 +154,10 @@ class PageContributionRegistry(QObject):
     def unregister(self, page_id: str) -> bool:
         """注销页面贡献，重复注销安全返回 ``False``。"""
         page_id = str(page_id)
-        if self._entries.pop(page_id, None) is None:
+        if page_id not in self._entries:
             return False
         self.unregistered.emit(page_id)
+        self._entries.pop(page_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -239,6 +240,7 @@ class PageContributionHost(QObject):
         self._registry = registry
         self._widgets: dict[str, QWidget] = {}
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
         workspace.tab_removed.connect(self._on_tab_removed)
 
     @property
@@ -352,6 +354,10 @@ class PageContributionHost(QObject):
             return
         self._dispose_widget(page_id, widget)
         self.unmounted.emit(page_id)
+
+    def _on_registry_unregistered(self, page_id: str) -> None:
+        """注册描述注销时同步移除已挂载页面。"""
+        self.unmount(page_id)
 
     def _dispose_widget(self, page_id: str, widget: QWidget) -> None:
         destroyed = False
@@ -472,9 +478,10 @@ class PanelContributionRegistry(QObject):
     def unregister(self, panel_id: str) -> bool:
         """注销面板贡献，重复注销安全返回 ``False``。"""
         panel_id = str(panel_id)
-        if self._entries.pop(panel_id, None) is None:
+        if panel_id not in self._entries:
             return False
         self.unregistered.emit(panel_id)
+        self._entries.pop(panel_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -545,6 +552,7 @@ class PanelContributionHost(QObject):
         self._registry = registry
         self._widgets: dict[str, QWidget] = {}
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
         manager.panel_removed.connect(self._on_panel_removed)
 
     @property
@@ -660,6 +668,10 @@ class PanelContributionHost(QObject):
         self._dispose_widget(panel_id, widget)
         self.unmounted.emit(panel_id)
 
+    def _on_registry_unregistered(self, panel_id: str) -> None:
+        """注册描述注销时同步移除已挂载面板。"""
+        self.unmount(panel_id)
+
     def _dispose_widget(self, panel_id: str, widget: QWidget) -> None:
         destroyed = False
         try:
@@ -770,9 +782,10 @@ class CommandContributionRegistry(QObject):
     def unregister(self, command_id: str) -> bool:
         """注销命令贡献，重复注销安全返回 ``False``。"""
         command_id = str(command_id)
-        if self._entries.pop(command_id, None) is None:
+        if command_id not in self._entries:
             return False
         self.unregistered.emit(command_id)
+        self._entries.pop(command_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -815,6 +828,7 @@ class CommandContributionHost(QObject):
         self._commands = commands
         self._registry = registry
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
         commands.unregistered.connect(self._on_command_unregistered)
 
     @property
@@ -919,6 +933,10 @@ class CommandContributionHost(QObject):
         self._contexts.pop(command_id, None)
         self.unmounted.emit(command_id)
 
+    def _on_registry_unregistered(self, command_id: str) -> None:
+        """注册描述注销时同步移除已挂载命令。"""
+        self.unmount(command_id)
+
 
 NavigationCallback = Callable[[Any], Any]
 
@@ -1018,9 +1036,10 @@ class NavigationContributionRegistry(QObject):
     def unregister(self, navigation_id: str) -> bool:
         """注销导航贡献，重复注销安全返回 ``False``。"""
         navigation_id = str(navigation_id)
-        if self._entries.pop(navigation_id, None) is None:
+        if navigation_id not in self._entries:
             return False
         self.unregistered.emit(navigation_id)
+        self._entries.pop(navigation_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -1065,6 +1084,7 @@ class NavigationContributionHost(QObject):
         self._menu = menu
         self._registry = registry
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
         menu.item_removed.connect(self._on_item_removed)
         menu.currentChanged.connect(self._on_current_changed)
 
@@ -1159,6 +1179,10 @@ class NavigationContributionHost(QObject):
             return
         self._contexts.pop(navigation_id, None)
         self.unmounted.emit(navigation_id)
+
+    def _on_registry_unregistered(self, navigation_id: str) -> None:
+        """注册描述注销时同步移除已挂载导航项。"""
+        self.unmount(navigation_id)
 
     def _on_current_changed(self, navigation_id: str) -> None:
         if not navigation_id:
@@ -1268,9 +1292,10 @@ class MenuContributionRegistry(QObject):
     def unregister(self, menu_id: str) -> bool:
         """注销菜单贡献，重复注销安全返回 ``False``。"""
         menu_id = str(menu_id)
-        if self._entries.pop(menu_id, None) is None:
+        if menu_id not in self._entries:
             return False
         self.unregistered.emit(menu_id)
+        self._entries.pop(menu_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -1341,6 +1366,7 @@ class MenuContributionHost(QObject):
         self._registry = registry
         self._menus: dict[str, QMenu] = {}
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
 
     @property
     def menu_bar(self) -> QMenuBar:
@@ -1449,6 +1475,10 @@ class MenuContributionHost(QObject):
             if not destroyed:
                 menu.deleteLater()
 
+    def _on_registry_unregistered(self, menu_id: str) -> None:
+        """注册描述注销时同步移除已挂载菜单。"""
+        self.unmount(menu_id)
+
 
 _TOOLBAR_AREAS = frozenset(("top", "bottom", "left", "right"))
 _TOOLBAR_AREA_TO_QT = {
@@ -1555,9 +1585,10 @@ class ToolbarContributionRegistry(QObject):
     def unregister(self, toolbar_id: str) -> bool:
         """注销工具栏贡献，重复注销安全返回 ``False``。"""
         toolbar_id = str(toolbar_id)
-        if self._entries.pop(toolbar_id, None) is None:
+        if toolbar_id not in self._entries:
             return False
         self.unregistered.emit(toolbar_id)
+        self._entries.pop(toolbar_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -1628,6 +1659,7 @@ class ToolbarContributionHost(QObject):
         self._registry = registry
         self._toolbars: dict[str, QToolBar] = {}
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
 
     @property
     def window(self) -> QMainWindow:
@@ -1736,6 +1768,10 @@ class ToolbarContributionHost(QObject):
         finally:
             if not destroyed:
                 toolbar.deleteLater()
+
+    def _on_registry_unregistered(self, toolbar_id: str) -> None:
+        """注册描述注销时同步移除已挂载工具栏。"""
+        self.unmount(toolbar_id)
 
 
 PropertyEditorFactory = Callable[[Any, QWidget | None], QWidget]
@@ -1861,9 +1897,10 @@ class PropertyEditorContributionRegistry(QObject):
     def unregister(self, property_editor_id: str) -> bool:
         """注销属性编辑器贡献，重复注销安全返回 ``False``。"""
         property_editor_id = str(property_editor_id)
-        if self._entries.pop(property_editor_id, None) is None:
+        if property_editor_id not in self._entries:
             return False
         self.unregistered.emit(property_editor_id)
+        self._entries.pop(property_editor_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -1936,6 +1973,7 @@ class PropertyEditorContributionHost(QObject):
         self._registry = registry
         self._widgets: dict[str, QWidget] = {}
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
         manager.panel_removed.connect(self._on_panel_removed)
 
     @property
@@ -2057,6 +2095,10 @@ class PropertyEditorContributionHost(QObject):
         self._dispose_widget(panel_id, widget)
         self.unmounted.emit(panel_id)
 
+    def _on_registry_unregistered(self, property_editor_id: str) -> None:
+        """注册描述注销时同步移除已挂载属性编辑器。"""
+        self.unmount(property_editor_id)
+
     def _dispose_widget(self, property_editor_id: str, widget: QWidget) -> None:
         destroyed = False
         try:
@@ -2175,9 +2217,10 @@ class EditorContributionRegistry(QObject):
     def unregister(self, editor_id: str) -> bool:
         """注销编辑器贡献，重复注销安全返回 ``False``。"""
         editor_id = str(editor_id)
-        if self._entries.pop(editor_id, None) is None:
+        if editor_id not in self._entries:
             return False
         self.unregistered.emit(editor_id)
+        self._entries.pop(editor_id, None)
         return True
 
     def clear_owner(self, owner: str) -> tuple[str, ...]:
@@ -2248,6 +2291,7 @@ class EditorContributionHost(QObject):
         self._registry = registry
         self._widgets: dict[str, QWidget] = {}
         self._contexts: dict[str, Any] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
         workspace.tab_removed.connect(self._on_tab_removed)
 
     @property
@@ -2367,6 +2411,10 @@ class EditorContributionHost(QObject):
             return
         self._dispose_widget(editor_id, widget)
         self.unmounted.emit(editor_id)
+
+    def _on_registry_unregistered(self, editor_id: str) -> None:
+        """注册描述注销时同步移除已挂载编辑器。"""
+        self.unmount(editor_id)
 
     def _dispose_widget(self, editor_id: str, widget: QWidget) -> None:
         destroyed = False
