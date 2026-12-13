@@ -12,6 +12,7 @@ from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QWidget
 
+from .._rhi_texture import configure_rhi_render_loop
 from .scene_item import ChartSceneItem
 from .viewport import _ViewportMixin
 
@@ -202,4 +203,5 @@ class _RhiViewport(_ViewportMixin, QWidget):
 
 
 def create_rhi_viewport(chart):
+    configure_rhi_render_loop()
     return _RhiViewport(chart)
