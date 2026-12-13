@@ -70,6 +70,9 @@ from .desktop import (
     CommandContribution,
     CommandContributionRegistry,
     CommandContributionHost,
+    NavigationContribution,
+    NavigationContributionRegistry,
+    NavigationContributionHost,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -134,4 +137,7 @@ __all__ = [
     "CommandContribution",
     "CommandContributionRegistry",
     "CommandContributionHost",
+    "NavigationContribution",
+    "NavigationContributionRegistry",
+    "NavigationContributionHost",
 ]

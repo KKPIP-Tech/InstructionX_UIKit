@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QWidget
 
 from .commands import CommandRegistry, CommandSpec
@@ -28,6 +29,9 @@ __all__ = [
     "CommandContribution",
     "CommandContributionRegistry",
     "CommandContributionHost",
+    "NavigationContribution",
+    "NavigationContributionRegistry",
+    "NavigationContributionHost",
 ]
 
 
@@ -902,3 +906,254 @@ class CommandContributionHost(QObject):
             return
         self._contexts.pop(command_id, None)
         self.unmounted.emit(command_id)
+
+
+NavigationCallback = Callable[[Any], Any]
+
+
+@dataclass(frozen=True)
+class NavigationContribution:
+    """一个侧边导航项的宿主无关描述。"""
+
+    navigation_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    group: str | None = None
+    icon: QIcon | None = None
+    activate: NavigationCallback | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+
+    def __post_init__(self) -> None:
+        values = {
+            "navigation_id": self.navigation_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.group is not None:
+            group = str(self.group).strip()
+            object.__setattr__(self, "group", group or None)
+        if self.icon is not None and not isinstance(self.icon, QIcon):
+            raise TypeError("icon 必须是 QIcon")
+        for name in ("activate", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断导航项是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断导航项是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class NavigationContributionRegistry(QObject):
+    """按稳定 ID 管理导航贡献的宿主无关注册表。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, NavigationContribution] = {}
+
+    @property
+    def navigation_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回导航 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[NavigationContribution, ...]:
+        """返回导航描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: NavigationContribution) -> NavigationContribution:
+        """注册导航贡献并返回原对象。"""
+        if not isinstance(contribution, NavigationContribution):
+            raise TypeError("contribution 必须是 NavigationContribution")
+        if contribution.navigation_id in self._entries:
+            raise ValueError(f"导航贡献 ID 已存在: {contribution.navigation_id!r}")
+        self._entries[contribution.navigation_id] = contribution
+        self.registered.emit(contribution.navigation_id)
+        return contribution
+
+    def contribution(self, navigation_id: str) -> NavigationContribution | None:
+        """按 ID 获取导航贡献描述。"""
+        return self._entries.get(str(navigation_id))
+
+    def owner_navigation_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的导航 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            navigation_id
+            for navigation_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, navigation_id: str) -> bool:
+        """注销导航贡献，重复注销安全返回 ``False``。"""
+        navigation_id = str(navigation_id)
+        if self._entries.pop(navigation_id, None) is None:
+            return False
+        self.unregistered.emit(navigation_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部导航贡献，重复调用保持幂等。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        navigation_ids = self.owner_navigation_ids(owner)
+        for navigation_id in navigation_ids:
+            self.unregister(navigation_id)
+        return navigation_ids
+
+    def is_visible(self, navigation_id: str, context: Any = None) -> bool:
+        """查询导航在给定宿主上下文中的可见状态。"""
+        contribution = self.contribution(navigation_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, navigation_id: str, context: Any = None) -> bool:
+        """查询导航在给定宿主上下文中的启用状态。"""
+        contribution = self.contribution(navigation_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+
+class NavigationContributionHost(QObject):
+    """把导航贡献挂载到 ``NavMenu`` 的宿主适配器。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        menu: Any,
+        registry: NavigationContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        from ..components.nav_menu import NavMenu
+
+        if not isinstance(menu, NavMenu):
+            raise TypeError("menu 必须是 NavMenu")
+        if not isinstance(registry, NavigationContributionRegistry):
+            raise TypeError("registry 必须是 NavigationContributionRegistry")
+        super().__init__(parent or menu)
+        self._menu = menu
+        self._registry = registry
+        self._contexts: dict[str, Any] = {}
+        menu.item_removed.connect(self._on_item_removed)
+        menu.currentChanged.connect(self._on_current_changed)
+
+    @property
+    def menu(self) -> Any:
+        """返回目标导航菜单。"""
+        return self._menu
+
+    @property
+    def registry(self) -> NavigationContributionRegistry:
+        """返回导航贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_navigation_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回当前导航 ID。"""
+        return tuple(self._contexts)
+
+    def mount(self, navigation_id: str, context: Any = None) -> bool:
+        """把可见导航项添加到目标菜单。"""
+        navigation_id = str(navigation_id)
+        if navigation_id in self._contexts:
+            raise ValueError(f"导航项已经挂载: {navigation_id!r}")
+        contribution = self._registry.contribution(navigation_id)
+        if contribution is None:
+            raise KeyError(f"未注册的导航贡献: {navigation_id!r}")
+        if not contribution.is_visible(context):
+            return False
+        self._menu.add_item(
+            navigation_id,
+            contribution.title,
+            icon=contribution.icon,
+            group=contribution.group,
+            enabled=contribution.is_enabled(context),
+        )
+        self._contexts[navigation_id] = context
+        self.mounted.emit(navigation_id)
+        return True
+
+    def unmount(self, navigation_id: str) -> bool:
+        """移除导航项，重复调用安全返回 ``False``。"""
+        navigation_id = str(navigation_id)
+        if navigation_id not in self._contexts:
+            return False
+        return self._menu.remove_item(navigation_id)
+
+    def refresh(self, navigation_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新导航可见性和启用状态。"""
+        navigation_id = str(navigation_id)
+        if navigation_id not in self._contexts:
+            return False
+        if context is _UNSET:
+            context = self._contexts[navigation_id]
+        else:
+            self._contexts[navigation_id] = context
+        contribution = self._registry.contribution(navigation_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(navigation_id)
+            return False
+        self._menu.set_item_enabled(
+            navigation_id,
+            contribution.is_enabled(context),
+        )
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载导航项并返回其 ID。"""
+        navigation_ids = self.mounted_navigation_ids
+        for navigation_id in navigation_ids:
+            self.unmount(navigation_id)
+        return navigation_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的导航项。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        navigation_ids = tuple(
+            navigation_id
+            for navigation_id in self.mounted_navigation_ids
+            if (
+                contribution := self._registry.contribution(navigation_id)
+            ) is not None and contribution.owner == owner
+        )
+        for navigation_id in navigation_ids:
+            self.unmount(navigation_id)
+        return navigation_ids
+
+    def _on_item_removed(self, navigation_id: str) -> None:
+        navigation_id = str(navigation_id)
+        if navigation_id not in self._contexts:
+            return
+        self._contexts.pop(navigation_id, None)
+        self.unmounted.emit(navigation_id)
+
+    def _on_current_changed(self, navigation_id: str) -> None:
+        if not navigation_id:
+            return
+        contribution = self._registry.contribution(navigation_id)
+        if contribution is None or contribution.activate is None:
+            return
+        if navigation_id not in self._contexts:
+            return
+        contribution.activate(self._contexts[navigation_id])
