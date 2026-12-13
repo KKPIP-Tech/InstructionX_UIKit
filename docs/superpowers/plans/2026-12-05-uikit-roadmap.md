@@ -12,6 +12,12 @@ UIKit 的产品边界是纯组件库。UIKit 只提供组件、布局、模型�
 
 Demo 程序负责页面编排、示例数据、示例文案、交互回调和业务流程。测试脚本负责测试数据和验收证据。任何新功能都必须先判断它属于可复用的组件能力，还是只属于 Demo 的示例行为。后者不得进入 `InstructionX_UIKit/`。
 
+### 跨平台目标
+
+UIKit 面向 Windows、Linux 和 macOS。Qt 平台插件负责窗口、输入和系统集成，UIKit 不把 Win32、X11、Wayland 或 Cocoa API 写进普通组件。Chart 和 Blueprint 的真实窗口继续使用 `QCanvasPainterWidget + QRhi`，由 Qt 根据平台自动选择图形 API。显式 RHI 快照和软件回退必须保留相同的公开 QWidget API、数据语义和可接受的视觉结果。
+
+每个发布候选都要按平台分别记录以下证据。平台插件可以启动，主题和字体回退可用，DPI 和多显示器几何正确，键盘、鼠标、触摸和剪贴板行为可用，Canvas、RHI 和软件回退没有黑帧或错位，隐藏、切页和销毁后没有资源增长。Windows 的 Direct3D 证据不能代替 Linux 或 macOS 的验收。某个平台没有可用硬件加速时，必须验证 Qt 软件回退仍能正常工作，并把性能结果单独标记。
+
 ### UIKit 负责
 
 - Design Tokens、主题、字体、图标和密度。
@@ -191,6 +197,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 - Light、Dark、Compact、Standard、Touch 切换。
 - 布局保存恢复、日志面板和任务面板。
 - API 兼容性、视觉、交互、高 DPI、中文输入和长稳测试。
+- Windows、Linux、macOS 的平台插件、输入、字体、DPI、图形后端和软件回退矩阵。
 - CI 测试矩阵、依赖和许可证清单、弃用政策和变更记录。
 
 退出条件：
@@ -283,6 +290,8 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 - 最终 `uniform_style` 提交点已同步至 `uniform_test`。
 - 测试、截图、性能原始数据、文档和许可证清单齐全。
 - 旗舰工作台在无 InstructionX 业务服务条件下独立运行。
+
+跨平台发布还必须满足 Windows、Linux 和 macOS 的平台矩阵证据齐全。单一平台的真实窗口结果只能作为该平台结果。
 
 在任何一个硬门禁未完成时，版本只能标记为开发中、预览或未验证。
 
