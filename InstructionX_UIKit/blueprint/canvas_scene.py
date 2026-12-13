@@ -194,6 +194,17 @@ def _edges(commands, canvas, flowing=None):
     commands.append(("save",))
     commands.append(("translate", QPointF(canvas._offset)))
     commands.append(("scale", canvas._zoom, canvas._zoom))
+    batch_key = None
+    batch_path = None
+
+    def flush_batch():
+        nonlocal batch_key, batch_path
+        if batch_path is not None:
+            _color, _width, _cap, _join = batch_key
+            _stroke(commands, batch_path, _color, _width, _cap, _join)
+            batch_key = None
+            batch_path = None
+
     edge_ids = canvas._edge_spatial_index.query(visible_scene)
     for edge_id in edge_ids:
         edge = canvas._edge_widgets.get(edge_id)
@@ -202,12 +213,21 @@ def _edges(commands, canvas, flowing=None):
         if flowing is not None and edge.flowing != flowing:
             continue
         if edge.flowing:
+            flush_batch()
             _cached_dashed(commands, edge)
             continue
         path = path_from_qpainter(edge.path())
         color = QColor(T("color.primary")) if edge.selected else edge._color()
         width = 2.8 if edge.selected else (3.2 if edge.hovered else 2.0)
-        _stroke(commands, path, color, width, cap=QCanvasPainter.LineCap.Round)
+        cap = QCanvasPainter.LineCap.Round
+        join = QCanvasPainter.LineJoin.Miter
+        key = (color, width, cap, join)
+        if batch_key != key:
+            flush_batch()
+            batch_key = key
+            batch_path = QCanvasPath()
+        batch_path.addPath(path)
+    flush_batch()
     commands.append(("restore",))
 
 
