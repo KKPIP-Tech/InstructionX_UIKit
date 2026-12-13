@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """桌面 UI Contribution 演示页。
 
-本页只在 Demo 中创建示例页面、菜单、工具栏、命令、导航和 Dock 数据。
+本页只在 Demo 中创建示例页面、菜单、工具栏、命令、导航、Dock、属性编辑器和编辑器数据。
 UIKit 贡献 API 不保存这些业务对象，宿主回调和示例文案也全部属于 Demo。
 """
 
@@ -25,6 +25,9 @@ from InstructionX_UIKit import (
     CommandContributionRegistry,
     CommandRegistry,
     DockManager,
+    EditorContribution,
+    EditorContributionHost,
+    EditorContributionRegistry,
     MenuContribution,
     MenuContributionHost,
     MenuContributionRegistry,
@@ -37,6 +40,9 @@ from InstructionX_UIKit import (
     PanelContribution,
     PanelContributionHost,
     PanelContributionRegistry,
+    PropertyEditorContribution,
+    PropertyEditorContributionHost,
+    PropertyEditorContributionRegistry,
     TabWorkspace,
     ToolbarContribution,
     ToolbarContributionHost,
@@ -92,13 +98,36 @@ class _ContributionPreview(QWidget):
             "status": self._status,
             "text": "页面内容由 Demo 工厂提供",
             "panel_text": "Dock 内容由 Demo 工厂提供",
+            "property_text": "属性编辑器内容由 Demo 工厂提供",
+            "editor_text": "编辑器内容由 Demo 工厂提供",
         }
         self._build_pages()
+        self._build_editor()
         self._build_navigation()
         self._build_commands()
         self._build_menu()
         self._build_toolbar()
         self._build_panel()
+
+    def _build_editor(self) -> None:
+        registry = EditorContributionRegistry(self)
+        registry.register(EditorContribution(
+            "demo.editor",
+            "Demo 编辑器",
+            owner="demo",
+            editor_type="text",
+            language="demo",
+            factory=lambda context, parent: QLabel(
+                context["editor_text"], parent
+            ),
+        ))
+        self._editor_registry = registry
+        self._editor_host = EditorContributionHost(
+            self._workspace.tab_workspace,
+            registry,
+            self,
+        )
+        self._editor_host.mount("demo.editor", self._context)
 
     def _set_status(self, text: str) -> None:
         self._status.setText(text)
@@ -256,6 +285,28 @@ class _ContributionPreview(QWidget):
         )
         self._panel_host.mount("inspector", self._context)
 
+        property_registry = PropertyEditorContributionRegistry(self)
+        property_registry.register(PropertyEditorContribution(
+            "demo.property-editor",
+            "Demo 属性编辑器",
+            owner="demo",
+            property_type="selection",
+            area="right",
+            factory=lambda context, parent: QLabel(
+                context["property_text"], parent
+            ),
+        ))
+        self._property_editor_registry = property_registry
+        self._property_editor_host = PropertyEditorContributionHost(
+            self._dock_manager,
+            property_registry,
+            self,
+        )
+        self._property_editor_host.mount(
+            "demo.property-editor",
+            self._context,
+        )
+
 
 def create_page() -> QWidget:
     """创建桌面扩展 Demo 页面。"""
@@ -270,10 +321,10 @@ def create_page() -> QWidget:
         "展示宿主如何组合 UIKit 的扩展契约。所有示例内容、菜单动作和页面状态都在 Demo 内创建。",
         [
             usage_section(
-                "PageContribution / PanelContribution / CommandContribution / NavigationContribution / MenuContribution / ToolbarContribution"
+                "PageContribution / PanelContribution / PropertyEditorContribution / EditorContribution / CommandContribution / NavigationContribution / MenuContribution / ToolbarContribution"
             ),
             hint_label(
-                "点击左侧导航切换 Demo 页面，点击工具栏执行宿主命令，菜单和 Dock 内容均由 Demo 提供。"
+                "点击左侧导航切换 Demo 页面，编辑器和属性编辑器由 Demo 工厂提供，工具栏、菜单和 Dock 内容也由 Demo 提供。"
             ),
             box,
         ],
