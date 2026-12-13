@@ -24,6 +24,9 @@ from .contributions import (
     NavigationContribution,
     NavigationContributionRegistry,
     NavigationContributionHost,
+    MenuContribution,
+    MenuContributionRegistry,
+    MenuContributionHost,
 )
 
 __all__ = [
@@ -39,4 +42,5 @@ __all__ = [
     "PanelContribution", "PanelContributionRegistry", "PanelContributionHost",
     "CommandContribution", "CommandContributionRegistry", "CommandContributionHost",
     "NavigationContribution", "NavigationContributionRegistry", "NavigationContributionHost",
+    "MenuContribution", "MenuContributionRegistry", "MenuContributionHost",
 ]
