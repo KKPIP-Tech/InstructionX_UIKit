@@ -1112,9 +1112,10 @@ page_host.mount(
 )
 ```
 
-`clear_owner()` 只注销指定 owner 的描述，不会自动销毁已经创建的页面。宿主
-应先调用注册表的 `destroy()` 或自己的清理逻辑，再注销 owner，避免遗留窗口和
-业务资源。需要自动挂载和释放页面时，`PageContributionHost` 会监听工作区
+`clear_owner()` 会逐项注销指定 owner 的描述。已连接的
+`PageContributionHost` 会接收注销信号，移除已挂载页面并在描述仍可用时调用
+显式销毁回调。没有宿主适配器时，注册表不持有页面实例，调用方仍需自行管理
+自己的对象。需要自动挂载和释放页面时，`PageContributionHost` 也会监听工作区
 移除事件，在未提供显式销毁回调时调用 QWidget 的 `deleteLater()`。宿主仍需
 自行决定导航和上下文更新，`refresh()` 只负责重新评估可见性和启用状态。未
 注册页面、重复 ID、缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
@@ -1150,10 +1151,10 @@ panel_host = PanelContributionHost(docks, panels)
 panel_host.mount("inspector", {"text": "宿主提供的属性内容"})
 ```
 
-`PanelContributionRegistry.clear_owner()` 只注销描述，`PanelContributionHost`
-的 `clear_owner()` 只移除已挂载实例。宿主卸载扩展时应先清理工作区实例，再
-注销注册描述。重复 ID、非法停靠区域、缺失工厂和非 QWidget 工厂返回都会给出
-明确诊断。
+`PanelContributionRegistry.clear_owner()` 会逐项注销描述。已连接的
+`PanelContributionHost` 会同步移除对应 Dock，并调用显式销毁回调。宿主也可以
+直接使用宿主的 `clear_owner()` 先移除实例，再注销注册描述。重复 ID、非法停靠
+区域、缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
 
 `CommandContribution` 与 `CommandContributionHost` 将命令元数据和宿主执行回调
 组合为统一扩展契约。命令注册表仍由 UIKit 管理，执行上下文和实际业务操作由
@@ -1282,6 +1283,11 @@ toolbar_host.mount("main", {"save_action": save_action})
 `refresh()` 会重新评估工具栏可见性和启用状态，`clear_owner()` 只移除指定
 owner 已挂载的工具栏。工具按钮和业务动作始终属于宿主程序。
 
+各类 Contribution Registry 的 `unregister()` 和 `clear_owner()` 都会发出注销
+信号。已连接的宿主适配器会同步移除对应的页面、面板、命令、导航项、菜单或
+工具栏，并执行可用的销毁回调。注册表不持有未挂载实例，宿主仍负责自己的
+上下文和业务资源。
+
 `PropertyEditorContribution` 与 `PropertyEditorContributionHost` 为属性编辑器
 Dock 提供独立的扩展契约。属性编辑器的条目、选择对象、校验和写回逻辑均由
 宿主上下文及 QWidget 工厂提供。UIKit 不读取对象反射，也不保存属性数据。
@@ -1311,10 +1317,11 @@ property_host = PropertyEditorContributionHost(docks, editors)
 property_host.mount("selection", {"text": "宿主提供的属性"})
 ```
 
-`PropertyEditorContributionHost.refresh()` 会重新评估可见性和启用状态，
-`clear_owner()` 只移除已挂载实例。注册表的 `clear_owner()` 只注销描述。宿主
-卸载扩展时应先清理已挂载的 Dock，再注销贡献描述。重复 ID、非法停靠区域、
-缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
+`PropertyEditorContributionHost.refresh()` 会重新评估属性编辑器的可见性和启用状态，
+宿主的 `clear_owner()` 只移除已挂载实例。注册表的 `clear_owner()` 会通知已
+连接的宿主，使其同步卸载 Dock 并调用显式销毁回调。没有宿主适配器时，注册表
+不持有属性编辑器实例。重复 ID、非法停靠区域、缺失工厂和非 QWidget 工厂返回
+都会给出明确诊断。
 
 `EditorContribution` 与 `EditorContributionHost` 为编辑器标签页提供独立的
 扩展契约。`editor_type` 和 `language` 是供宿主识别的元数据，文档模型、文本

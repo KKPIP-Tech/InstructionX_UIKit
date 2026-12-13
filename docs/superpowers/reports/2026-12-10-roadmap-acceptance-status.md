@@ -23,6 +23,7 @@
 - Demo 蓝图页由 Demo 自己创建 `GraphNodeVisualRegistry`、视觉 QWidget、示例文案和销毁回调，CNN 节点展示已加入页面与回归。UIKit 没有加入 Demo 数据或业务逻辑。
 - Demo 增加桌面 UI Contribution 页面，页面、导航、命令、菜单、工具栏和 Dock 均由 demo/pages/desktop_contributions.py 创建，宿主上下文与示例业务逻辑没有进入 Kit。视觉兼容回归覆盖 162 个亮暗页面状态并通过最终 RGBA 零差异。
 - Desktop 扩展增加 `PropertyEditorContribution` 与 `EditorContribution` 契约、注册表和宿主。属性编辑器挂载到 `DockManager`，编辑器挂载到 `TabWorkspace`，支持稳定 ID、版本、类型元数据、语言元数据、可见性／启用条件、工厂、显式销毁回调和 owner 级幂等清理。Demo 工作台已展示两类贡献，所有示例文本、上下文和宿主逻辑仍由 Demo 提供。
+- 所有 Contribution 宿主均监听注册表注销信号。直接调用 `unregister()` 或 `clear_owner()` 会同步卸载已挂载实例并执行仍可用的显式销毁回调，避免宿主工作区残留页面、Dock、命令、导航、菜单、工具栏、属性编辑器或编辑器。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
 - CodeEditor 增加 20 万行文本 3 轮重复载入、滚动、替换和销毁重建基线。测试分支复跑总墙钟 8.287255 秒，Python 分配峰值 24.81 MiB，3/3 轮 Qt 编辑器对象失效且 QWidget 数量增量为 0。
