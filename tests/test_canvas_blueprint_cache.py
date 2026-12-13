@@ -176,6 +176,39 @@ def _():
             time.sleep(0.005)
 
 
+@check("连线空间索引随边和节点几何维护")
+def _():
+    graph = BlueprintGraph()
+    first = BlueprintNode("perf", "甲", node_id="a")
+    first.add_output("out")
+    second = BlueprintNode("perf", "乙", node_id="b")
+    second.add_input("in")
+    graph.add_node(first)
+    graph.add_node(second)
+    edge = graph.add_edge("a", "out", "b", "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(600, 400)
+    canvas.show()
+    app.processEvents()
+    try:
+        assert len(canvas._edge_spatial_index) == 1
+        widget = canvas.edge_widget(edge.id)
+        assert widget is not None
+        assert canvas._edge_spatial_index.rect(edge.id) == widget.bounding_rect()
+        first.pos = QPointF(220, 160)
+        first.changed.emit()
+        app.processEvents()
+        assert canvas._edge_spatial_index.rect(edge.id) == widget.bounding_rect()
+        assert graph.remove_edge(edge.id)
+        assert len(canvas._edge_spatial_index) == 0
+    finally:
+        canvas.close()
+        deadline = time.perf_counter() + 0.1
+        while time.perf_counter() < deadline:
+            app.processEvents()
+            time.sleep(0.005)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
