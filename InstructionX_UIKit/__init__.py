@@ -76,6 +76,9 @@ from .desktop import (
     MenuContribution,
     MenuContributionRegistry,
     MenuContributionHost,
+    ToolbarContribution,
+    ToolbarContributionRegistry,
+    ToolbarContributionHost,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -146,4 +149,7 @@ __all__ = [
     "MenuContribution",
     "MenuContributionRegistry",
     "MenuContributionHost",
+    "ToolbarContribution",
+    "ToolbarContributionRegistry",
+    "ToolbarContributionHost",
 ]
