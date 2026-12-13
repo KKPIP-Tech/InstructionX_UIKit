@@ -1880,7 +1880,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 
 启动器自动注销临时计划任务，保存日志、退出码与超时结果。`ExecutionPolicy Bypass` 只用于当前测试进程，不修改系统策略；也不能绕过 PresentMon 自身的权限要求。
 
-这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 Canvas 使用 `frameSubmitted`，显式 RHI 使用 `QQuickView.frameSwapped`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。原生移动优先使用 Win32 `SetCursorPos`，失败时回退绝对 `SendInput`，按键仍由 `SendInput` 注入。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
+这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 Canvas 使用 `frameSubmitted`，显式 RHI 使用 `QQuickView.frameSwapped`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。`run_realtime.py` 在 Windows 使用 Win32 前台激活，Linux 和 macOS 使用 Qt 窗口激活并记录 `qt-activation`。原生移动、跨屏和标题栏手势脚本仍使用平台专项输入工具，当前 Windows 实现使用 `SetCursorPos` 和 `SendInput`。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
