@@ -48,6 +48,10 @@ def main() -> int:
         assert preview._menu_host.mounted_menu_ids == ("file",)
         assert preview._toolbar_host.mounted_toolbar_ids == ("main",)
         assert preview._panel_host.mounted_panel_ids == ("inspector",)
+        assert preview._property_editor_host.mounted_property_editor_ids == (
+            "demo.property-editor",
+        )
+        assert preview._editor_host.mounted_editor_ids == ("demo.editor",)
         assert preview._workspace.tab_workspace.current_tab_id == "overview"
         assert preview._nav_menu.current() == "overview"
 
@@ -61,6 +65,12 @@ def main() -> int:
         assert preview._commands.command("demo.save").owner == "demo"
         assert preview._menu_host.menu("file").title() == "文件"
         assert preview._toolbar_host.toolbar("main").objectName() == "main"
+        assert preview._property_editor_host.widget(
+            "demo.property-editor"
+        ).text() == "属性编辑器内容由 Demo 工厂提供"
+        editor = preview._editor_host.widget("demo.editor")
+        assert editor.text() == "编辑器内容由 Demo 工厂提供"
+        assert editor.property("uiklanguage") == "demo"
 
     check("六类贡献宿主均已挂载", contribution_hosts_are_mounted)
     check("Demo 命令只更新 Demo 状态", demo_command_owns_its_state)
