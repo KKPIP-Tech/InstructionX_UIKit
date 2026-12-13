@@ -79,6 +79,12 @@ from .desktop import (
     ToolbarContribution,
     ToolbarContributionRegistry,
     ToolbarContributionHost,
+    PropertyEditorContribution,
+    PropertyEditorContributionRegistry,
+    PropertyEditorContributionHost,
+    EditorContribution,
+    EditorContributionRegistry,
+    EditorContributionHost,
 )
 
 __version__ = "alpha-v1.0.4"
@@ -152,4 +158,10 @@ __all__ = [
     "ToolbarContribution",
     "ToolbarContributionRegistry",
     "ToolbarContributionHost",
+    "PropertyEditorContribution",
+    "PropertyEditorContributionRegistry",
+    "PropertyEditorContributionHost",
+    "EditorContribution",
+    "EditorContributionRegistry",
+    "EditorContributionHost",
 ]

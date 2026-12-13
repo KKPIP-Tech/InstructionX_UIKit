@@ -38,6 +38,12 @@ __all__ = [
     "ToolbarContribution",
     "ToolbarContributionRegistry",
     "ToolbarContributionHost",
+    "PropertyEditorContribution",
+    "PropertyEditorContributionRegistry",
+    "PropertyEditorContributionHost",
+    "EditorContribution",
+    "EditorContributionRegistry",
+    "EditorContributionHost",
 ]
 
 
@@ -1730,3 +1736,642 @@ class ToolbarContributionHost(QObject):
         finally:
             if not destroyed:
                 toolbar.deleteLater()
+
+
+PropertyEditorFactory = Callable[[Any, QWidget | None], QWidget]
+
+
+@dataclass(frozen=True)
+class PropertyEditorContribution:
+    """一个属性编辑器面板的宿主无关描述。
+
+    属性条目、选中对象和提交逻辑都由宿主上下文及工厂提供。UIKit 只负责
+    描述和挂载 QWidget，不读取对象反射，也不执行属性写回业务。
+    """
+
+    property_editor_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    property_type: str = "property-editor"
+    area: str = "right"
+    icon: QIcon | None = None
+    factory: PropertyEditorFactory | None = None
+    destroy: PageCallback | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+    closable: bool = True
+    movable: bool = True
+    floatable: bool = True
+
+    def __post_init__(self) -> None:
+        values = {
+            "property_editor_id": self.property_editor_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+            "property_type": self.property_type,
+            "area": self.area,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.area not in _PANEL_AREAS:
+            raise ValueError(f"未知停靠区域: {self.area!r}")
+        if self.icon is not None and not isinstance(self.icon, QIcon):
+            raise TypeError("icon 必须是 QIcon")
+        for name in ("factory", "destroy", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+        for name in ("closable", "movable", "floatable"):
+            object.__setattr__(self, name, bool(getattr(self, name)))
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断属性编辑器是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断属性编辑器是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class PropertyEditorContributionRegistry(QObject):
+    """按稳定 ID 管理属性编辑器贡献。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, PropertyEditorContribution] = {}
+
+    @property
+    def property_editor_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回属性编辑器 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[PropertyEditorContribution, ...]:
+        """返回属性编辑器描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(
+        self,
+        contribution: PropertyEditorContribution,
+    ) -> PropertyEditorContribution:
+        """注册属性编辑器贡献并返回原对象。"""
+        if not isinstance(contribution, PropertyEditorContribution):
+            raise TypeError(
+                "contribution 必须是 PropertyEditorContribution"
+            )
+        if contribution.property_editor_id in self._entries:
+            raise ValueError(
+                "属性编辑器贡献 ID 已存在: "
+                f"{contribution.property_editor_id!r}"
+            )
+        if contribution.factory is None:
+            raise ValueError("属性编辑器贡献必须提供 factory")
+        self._entries[contribution.property_editor_id] = contribution
+        self.registered.emit(contribution.property_editor_id)
+        return contribution
+
+    def contribution(
+        self,
+        property_editor_id: str,
+    ) -> PropertyEditorContribution | None:
+        """按 ID 获取属性编辑器描述。"""
+        return self._entries.get(str(property_editor_id))
+
+    def owner_property_editor_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的属性编辑器 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            property_editor_id
+            for property_editor_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, property_editor_id: str) -> bool:
+        """注销属性编辑器贡献，重复注销安全返回 ``False``。"""
+        property_editor_id = str(property_editor_id)
+        if self._entries.pop(property_editor_id, None) is None:
+            return False
+        self.unregistered.emit(property_editor_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部属性编辑器贡献。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        property_editor_ids = self.owner_property_editor_ids(owner)
+        for property_editor_id in property_editor_ids:
+            self.unregister(property_editor_id)
+        return property_editor_ids
+
+    def is_visible(self, property_editor_id: str, context: Any = None) -> bool:
+        """查询属性编辑器在给定上下文中的可见状态。"""
+        contribution = self.contribution(property_editor_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, property_editor_id: str, context: Any = None) -> bool:
+        """查询属性编辑器在给定上下文中的启用状态。"""
+        contribution = self.contribution(property_editor_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+    def create(
+        self,
+        property_editor_id: str,
+        context: Any = None,
+        parent: QWidget | None = None,
+    ) -> QWidget | None:
+        """调用属性编辑器工厂创建 QWidget。"""
+        contribution = self.contribution(property_editor_id)
+        if contribution is None:
+            raise KeyError(f"未注册的属性编辑器贡献: {property_editor_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        widget = contribution.factory(context, parent)
+        if not isinstance(widget, QWidget):
+            raise TypeError("属性编辑器工厂必须返回 QWidget")
+        return widget
+
+    def destroy(self, property_editor_id: str, widget: QWidget) -> bool:
+        """调用属性编辑器销毁回调。"""
+        contribution = self.contribution(property_editor_id)
+        if contribution is None or contribution.destroy is None:
+            return False
+        if not isinstance(widget, QWidget):
+            raise TypeError("属性编辑器实例必须是 QWidget")
+        contribution.destroy(widget)
+        return True
+
+
+class PropertyEditorContributionHost(QObject):
+    """把属性编辑器贡献挂载到 ``DockManager``。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        manager: DockManager,
+        registry: PropertyEditorContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(manager, DockManager):
+            raise TypeError("manager 必须是 DockManager")
+        if not isinstance(registry, PropertyEditorContributionRegistry):
+            raise TypeError(
+                "registry 必须是 PropertyEditorContributionRegistry"
+            )
+        super().__init__(parent or manager)
+        self._manager = manager
+        self._registry = registry
+        self._widgets: dict[str, QWidget] = {}
+        self._contexts: dict[str, Any] = {}
+        manager.panel_removed.connect(self._on_panel_removed)
+
+    @property
+    def manager(self) -> DockManager:
+        """返回目标 Dock 管理器。"""
+        return self._manager
+
+    @property
+    def registry(self) -> PropertyEditorContributionRegistry:
+        """返回属性编辑器贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_property_editor_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回属性编辑器 ID。"""
+        return tuple(self._widgets)
+
+    def widget(self, property_editor_id: str) -> QWidget | None:
+        """返回已挂载属性编辑器实例。"""
+        return self._widgets.get(str(property_editor_id))
+
+    def mount(self, property_editor_id: str, context: Any = None) -> bool:
+        """创建并挂载属性编辑器，当前不可见时返回 ``False``。"""
+        property_editor_id = str(property_editor_id)
+        if property_editor_id in self._widgets:
+            raise ValueError(f"属性编辑器已经挂载: {property_editor_id!r}")
+        contribution = self._registry.contribution(property_editor_id)
+        if contribution is None:
+            raise KeyError(f"未注册的属性编辑器贡献: {property_editor_id!r}")
+        if not contribution.is_visible(context):
+            return False
+        widget = self._registry.create(
+            property_editor_id,
+            context,
+            self._manager.host,
+        )
+        if widget is None:
+            return False
+        spec = DockPanelSpec(
+            panel_id=contribution.property_editor_id,
+            title=contribution.title,
+            owner=contribution.owner,
+            area=contribution.area,
+            panel_type=contribution.property_type,
+            closable=contribution.closable,
+            movable=contribution.movable,
+            floatable=contribution.floatable,
+        )
+        try:
+            dock = self._manager.add_panel(spec, widget)
+        except Exception:
+            self._dispose_widget(property_editor_id, widget)
+            raise
+        if contribution.icon is not None:
+            dock.setWindowIcon(contribution.icon)
+        widget.setEnabled(contribution.is_enabled(context))
+        self._widgets[property_editor_id] = widget
+        self._contexts[property_editor_id] = context
+        self.mounted.emit(property_editor_id)
+        return True
+
+    def unmount(self, property_editor_id: str) -> bool:
+        """移除并释放属性编辑器，重复调用安全返回 ``False``。"""
+        property_editor_id = str(property_editor_id)
+        if property_editor_id not in self._widgets:
+            return False
+        return self._manager.remove_panel(property_editor_id)
+
+    def refresh(
+        self,
+        property_editor_id: str,
+        context: Any = _UNSET,
+    ) -> bool:
+        """用新上下文刷新属性编辑器可见性和启用状态。"""
+        property_editor_id = str(property_editor_id)
+        widget = self._widgets.get(property_editor_id)
+        if widget is None:
+            return False
+        if context is _UNSET:
+            context = self._contexts.get(property_editor_id)
+        else:
+            self._contexts[property_editor_id] = context
+        contribution = self._registry.contribution(property_editor_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(property_editor_id)
+            return False
+        widget.setEnabled(contribution.is_enabled(context))
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载属性编辑器并返回其 ID。"""
+        property_editor_ids = self.mounted_property_editor_ids
+        for property_editor_id in property_editor_ids:
+            self.unmount(property_editor_id)
+        return property_editor_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的属性编辑器。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        property_editor_ids = tuple(
+            property_editor_id
+            for property_editor_id in self.mounted_property_editor_ids
+            if (
+                contribution := self._registry.contribution(property_editor_id)
+            ) is not None and contribution.owner == owner
+        )
+        for property_editor_id in property_editor_ids:
+            self.unmount(property_editor_id)
+        return property_editor_ids
+
+    def _on_panel_removed(self, panel_id: str) -> None:
+        panel_id = str(panel_id)
+        widget = self._widgets.pop(panel_id, None)
+        self._contexts.pop(panel_id, None)
+        if widget is None:
+            return
+        self._dispose_widget(panel_id, widget)
+        self.unmounted.emit(panel_id)
+
+    def _dispose_widget(self, property_editor_id: str, widget: QWidget) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(property_editor_id, widget)
+        finally:
+            if not destroyed:
+                widget.deleteLater()
+
+
+EditorFactory = Callable[[Any, QWidget | None], QWidget]
+
+
+@dataclass(frozen=True)
+class EditorContribution:
+    """一个编辑器标签的宿主无关描述。
+
+    编辑器内容、文档模型和保存逻辑由宿主上下文及工厂提供。``language``
+    与 ``editor_type`` 仅用于宿主识别，不触发任何业务处理。
+    """
+
+    editor_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    editor_type: str = "text"
+    language: str | None = None
+    icon: QIcon | None = None
+    factory: EditorFactory | None = None
+    destroy: PageCallback | None = None
+    visible_when: PagePredicate | None = None
+    enabled_when: PagePredicate | None = None
+    closable: bool = True
+
+    def __post_init__(self) -> None:
+        values = {
+            "editor_id": self.editor_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+            "editor_type": self.editor_type,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        if self.language is not None:
+            language = str(self.language).strip()
+            object.__setattr__(self, "language", language or None)
+        if self.icon is not None and not isinstance(self.icon, QIcon):
+            raise TypeError("icon 必须是 QIcon")
+        for name in ("factory", "destroy", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+        object.__setattr__(self, "closable", bool(self.closable))
+
+    def is_visible(self, context: Any = None) -> bool:
+        """按宿主上下文判断编辑器是否可见。"""
+        return True if self.visible_when is None else bool(self.visible_when(context))
+
+    def is_enabled(self, context: Any = None) -> bool:
+        """按宿主上下文判断编辑器是否启用。"""
+        return True if self.enabled_when is None else bool(self.enabled_when(context))
+
+
+class EditorContributionRegistry(QObject):
+    """按稳定 ID 管理编辑器贡献。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, EditorContribution] = {}
+
+    @property
+    def editor_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回编辑器 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[EditorContribution, ...]:
+        """返回编辑器描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: EditorContribution) -> EditorContribution:
+        """注册编辑器贡献并返回原对象。"""
+        if not isinstance(contribution, EditorContribution):
+            raise TypeError("contribution 必须是 EditorContribution")
+        if contribution.editor_id in self._entries:
+            raise ValueError(f"编辑器贡献 ID 已存在: {contribution.editor_id!r}")
+        if contribution.factory is None:
+            raise ValueError("编辑器贡献必须提供 factory")
+        self._entries[contribution.editor_id] = contribution
+        self.registered.emit(contribution.editor_id)
+        return contribution
+
+    def contribution(self, editor_id: str) -> EditorContribution | None:
+        """按 ID 获取编辑器描述。"""
+        return self._entries.get(str(editor_id))
+
+    def owner_editor_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的编辑器 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            editor_id
+            for editor_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, editor_id: str) -> bool:
+        """注销编辑器贡献，重复注销安全返回 ``False``。"""
+        editor_id = str(editor_id)
+        if self._entries.pop(editor_id, None) is None:
+            return False
+        self.unregistered.emit(editor_id)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部编辑器贡献。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        editor_ids = self.owner_editor_ids(owner)
+        for editor_id in editor_ids:
+            self.unregister(editor_id)
+        return editor_ids
+
+    def is_visible(self, editor_id: str, context: Any = None) -> bool:
+        """查询编辑器在给定上下文中的可见状态。"""
+        contribution = self.contribution(editor_id)
+        return contribution is not None and contribution.is_visible(context)
+
+    def is_enabled(self, editor_id: str, context: Any = None) -> bool:
+        """查询编辑器在给定上下文中的启用状态。"""
+        contribution = self.contribution(editor_id)
+        return contribution is not None and contribution.is_enabled(context)
+
+    def create(
+        self,
+        editor_id: str,
+        context: Any = None,
+        parent: QWidget | None = None,
+    ) -> QWidget | None:
+        """调用编辑器工厂创建 QWidget。"""
+        contribution = self.contribution(editor_id)
+        if contribution is None:
+            raise KeyError(f"未注册的编辑器贡献: {editor_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        widget = contribution.factory(context, parent)
+        if not isinstance(widget, QWidget):
+            raise TypeError("编辑器工厂必须返回 QWidget")
+        return widget
+
+    def destroy(self, editor_id: str, widget: QWidget) -> bool:
+        """调用编辑器销毁回调。"""
+        contribution = self.contribution(editor_id)
+        if contribution is None or contribution.destroy is None:
+            return False
+        if not isinstance(widget, QWidget):
+            raise TypeError("编辑器实例必须是 QWidget")
+        contribution.destroy(widget)
+        return True
+
+
+class EditorContributionHost(QObject):
+    """把编辑器贡献挂载到 ``TabWorkspace``。"""
+
+    mounted = Signal(str)
+    unmounted = Signal(str)
+
+    def __init__(
+        self,
+        workspace: TabWorkspace,
+        registry: EditorContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(workspace, TabWorkspace):
+            raise TypeError("workspace 必须是 TabWorkspace")
+        if not isinstance(registry, EditorContributionRegistry):
+            raise TypeError("registry 必须是 EditorContributionRegistry")
+        super().__init__(parent or workspace)
+        self._workspace = workspace
+        self._registry = registry
+        self._widgets: dict[str, QWidget] = {}
+        self._contexts: dict[str, Any] = {}
+        workspace.tab_removed.connect(self._on_tab_removed)
+
+    @property
+    def workspace(self) -> TabWorkspace:
+        """返回目标标签工作区。"""
+        return self._workspace
+
+    @property
+    def registry(self) -> EditorContributionRegistry:
+        """返回编辑器贡献注册表。"""
+        return self._registry
+
+    @property
+    def mounted_editor_ids(self) -> tuple[str, ...]:
+        """按挂载顺序返回编辑器 ID。"""
+        return tuple(self._widgets)
+
+    def widget(self, editor_id: str) -> QWidget | None:
+        """返回已挂载编辑器实例。"""
+        return self._widgets.get(str(editor_id))
+
+    def mount(
+        self,
+        editor_id: str,
+        context: Any = None,
+        *,
+        select: bool = False,
+    ) -> int | None:
+        """创建并挂载编辑器，当前不可见时返回 ``None``。"""
+        editor_id = str(editor_id)
+        if editor_id in self._widgets:
+            raise ValueError(f"编辑器已经挂载: {editor_id!r}")
+        contribution = self._registry.contribution(editor_id)
+        if contribution is None:
+            raise KeyError(f"未注册的编辑器贡献: {editor_id!r}")
+        if not contribution.is_visible(context):
+            return None
+        widget = self._registry.create(editor_id, context, self._workspace)
+        if widget is None:
+            return None
+        widget.setProperty("uikeditorid", editor_id)
+        widget.setProperty("uikeditortype", contribution.editor_type)
+        if contribution.language is not None:
+            widget.setProperty("uiklanguage", contribution.language)
+        try:
+            index = self._workspace.add_tab(
+                editor_id,
+                widget,
+                contribution.title,
+                closable=contribution.closable,
+            )
+        except Exception:
+            self._dispose_widget(editor_id, widget)
+            raise
+        if contribution.icon is not None:
+            self._workspace.setTabIcon(index, contribution.icon)
+        widget.setEnabled(contribution.is_enabled(context))
+        self._widgets[editor_id] = widget
+        self._contexts[editor_id] = context
+        if select:
+            self._workspace.setCurrentIndex(index)
+        self.mounted.emit(editor_id)
+        return index
+
+    def unmount(self, editor_id: str) -> bool:
+        """移除并释放编辑器，重复调用安全返回 ``False``。"""
+        editor_id = str(editor_id)
+        if editor_id not in self._widgets:
+            return False
+        return self._workspace.remove_tab(editor_id) is not None
+
+    def refresh(self, editor_id: str, context: Any = _UNSET) -> bool:
+        """用新上下文刷新编辑器可见性和启用状态。"""
+        editor_id = str(editor_id)
+        widget = self._widgets.get(editor_id)
+        if widget is None:
+            return False
+        if context is _UNSET:
+            context = self._contexts.get(editor_id)
+        else:
+            self._contexts[editor_id] = context
+        contribution = self._registry.contribution(editor_id)
+        if contribution is None or not contribution.is_visible(context):
+            self.unmount(editor_id)
+            return False
+        widget.setEnabled(contribution.is_enabled(context))
+        return True
+
+    def clear(self) -> tuple[str, ...]:
+        """移除全部已挂载编辑器并返回其 ID。"""
+        editor_ids = self.mounted_editor_ids
+        for editor_id in editor_ids:
+            self.unmount(editor_id)
+        return editor_ids
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """只移除指定 owner 已挂载的编辑器。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        editor_ids = tuple(
+            editor_id
+            for editor_id in self.mounted_editor_ids
+            if (
+                contribution := self._registry.contribution(editor_id)
+            ) is not None and contribution.owner == owner
+        )
+        for editor_id in editor_ids:
+            self.unmount(editor_id)
+        return editor_ids
+
+    def _on_tab_removed(self, editor_id: str) -> None:
+        editor_id = str(editor_id)
+        widget = self._widgets.pop(editor_id, None)
+        self._contexts.pop(editor_id, None)
+        if widget is None:
+            return
+        self._dispose_widget(editor_id, widget)
+        self.unmounted.emit(editor_id)
+
+    def _dispose_widget(self, editor_id: str, widget: QWidget) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(editor_id, widget)
+        finally:
+            if not destroyed:
+                widget.deleteLater()
