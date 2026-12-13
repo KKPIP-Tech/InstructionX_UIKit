@@ -10,7 +10,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QMenuBar, QWidget
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -27,6 +27,9 @@ from InstructionX_UIKit import (
     NavigationContribution,
     NavigationContributionHost,
     NavigationContributionRegistry,
+    MenuContribution,
+    MenuContributionHost,
+    MenuContributionRegistry,
     PanelContribution,
     PanelContributionHost,
     PanelContributionRegistry,
@@ -557,6 +560,97 @@ def main() -> int:
         assert registry.clear_owner("two") == ("b",)
         assert registry.navigation_ids == ()
 
+    def menu_registry_and_host_lifecycle() -> None:
+        registry = MenuContributionRegistry()
+        destroyed: list[str] = []
+
+        def build_menu(context, parent):
+            menu = QMenu(parent)
+            menu.addAction(context["action"])
+            return menu
+
+        registry.register(MenuContribution(
+            "file",
+            "文件",
+            owner="plugin_a",
+            version="1.3",
+            factory=build_menu,
+            destroy=lambda menu: destroyed.append(menu.title()),
+            visible_when=lambda context: bool(context.get("visible")),
+            enabled_when=lambda context: bool(context.get("enabled")),
+        ))
+        registry.register(MenuContribution(
+            "help",
+            "帮助",
+            owner="plugin_b",
+            factory=lambda _context, parent: QMenu(parent),
+        ))
+        assert registry.menu_ids == ("file", "help")
+        assert registry.owner_menu_ids("plugin_a") == ("file",)
+        assert not registry.is_visible("file", {"visible": False})
+        assert not registry.is_enabled("file", {"enabled": False})
+        try:
+            registry.register(MenuContribution(
+                "file", "重复", factory=lambda _context, parent: QMenu(parent)
+            ))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重复菜单 ID 未被拒绝")
+
+        menu_bar = QMenuBar()
+        host = MenuContributionHost(menu_bar, registry)
+        context = {"visible": True, "enabled": False, "action": "打开"}
+        assert host.mount("file", context)
+        assert host.mounted_menu_ids == ("file",)
+        assert host.menu("file").title() == "文件"
+        assert not host.menu("file").isEnabled()
+        assert len(menu_bar.actions()) == 1
+        assert host.refresh("file", {"visible": True, "enabled": True, "action": "保存"})
+        assert host.menu("file").isEnabled()
+        assert not host.refresh("file", {"visible": False, "enabled": True, "action": "关闭"})
+        assert host.mounted_menu_ids == ()
+        assert destroyed == ["文件"]
+
+        assert host.mount("file", {"visible": True, "enabled": True, "action": "再次"})
+        assert host.mount("help")
+        assert host.clear_owner("plugin_a") == ("file",)
+        assert host.mounted_menu_ids == ("help",)
+        assert host.clear() == ("help",)
+        assert host.mounted_menu_ids == ()
+
+    def menu_invalid_specs_and_cleanup() -> None:
+        for field in ("menu_id", "title", "owner", "version"):
+            values = {
+                "menu_id": "menu",
+                "title": "标题",
+                "owner": "owner",
+                "version": "1.0",
+            }
+            values[field] = " "
+            try:
+                MenuContribution(**values, factory=lambda _context, parent: QMenu(parent))
+            except ValueError:
+                continue
+            raise AssertionError(f"{field} 空值未被拒绝")
+        registry = MenuContributionRegistry()
+        try:
+            registry.register(MenuContribution("missing", "缺失"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("缺失菜单工厂未被拒绝")
+        registry.register(MenuContribution(
+            "a", "A", owner="one", factory=lambda _context, parent: QMenu(parent)
+        ))
+        registry.register(MenuContribution(
+            "b", "B", owner="two", factory=lambda _context, parent: QMenu(parent)
+        ))
+        assert registry.clear_owner("one") == ("a",)
+        assert registry.clear_owner("one") == ()
+        assert registry.clear_owner("two") == ("b",)
+        assert registry.menu_ids == ()
+
     check("元数据、注册顺序和 owner 查询", metadata_and_registration)
     check("可见性、工厂创建和显式销毁", visibility_creation_and_destroy)
     check("重复 ID、缺失工厂和返回类型诊断", conflicts_and_invalid_factories)
@@ -571,6 +665,8 @@ def main() -> int:
     check("命令贡献规格校验与 owner 清理", command_invalid_specs_and_cleanup)
     check("导航贡献注册与导航宿主生命周期", navigation_registry_and_host_lifecycle)
     check("导航贡献规格校验与 owner 清理", navigation_invalid_specs_and_cleanup)
+    check("菜单贡献注册与菜单宿主生命周期", menu_registry_and_host_lifecycle)
+    check("菜单贡献规格校验与 owner 清理", menu_invalid_specs_and_cleanup)
     app.processEvents()
     return 1 if _FAILURES else 0
 
