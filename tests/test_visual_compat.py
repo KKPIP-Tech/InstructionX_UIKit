@@ -131,8 +131,11 @@ def main():
     (output / "result.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     expected = args.pages is None and set(args.modes) == {"light", "dark"}
-    if expected and len(compared) != 160:
-        raise AssertionError(f"必须比较全部 160 个亮暗页面状态: {len(compared)}")
+    expected_count = len(keys) * len(args.modes)
+    if expected and len(compared) != expected_count:
+        raise AssertionError(
+            f"必须比较全部 {expected_count} 个亮暗页面状态: {len(compared)}"
+        )
     if mismatches:
         raise AssertionError(f"QSS 对照存在像素差异: {mismatches}")
     print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异")
