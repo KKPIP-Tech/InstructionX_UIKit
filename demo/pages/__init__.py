@@ -18,6 +18,7 @@ from . import (
     blueprint,
     charts,
     code_editor,
+    desktop_contributions,
     display,
     feedback,
     icon_library,
@@ -101,6 +102,7 @@ USAGE = {
     "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
     # -- 代码编辑器 --------------------------------------------------------
     "code_editor": 'from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor  # 纯 PySide6 仿 VS Code',
+    "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
 }
 
 
@@ -151,6 +153,9 @@ NAV = [
     ])),
     ("code_editor", "代码编辑器", _register([
         ("code_editor", "代码编辑器（编辑器 / Diff 对比）", code_editor.create_page),
+    ])),
+    ("desktop", "桌面扩展", _register([
+        ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),
     ])),
 ]
 
