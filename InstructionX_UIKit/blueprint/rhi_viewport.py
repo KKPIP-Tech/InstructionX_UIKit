@@ -12,6 +12,7 @@ from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .._rhi_texture import configure_rhi_render_loop
 from .node_widget import NodeWidget, PinHandle
 from .scene_item import BlueprintSceneItem
 from .viewport import _ViewportMixin
@@ -273,4 +274,5 @@ class _RhiViewport(_ViewportMixin, QWidget):
 
 
 def create_rhi_viewport(canvas):
+    configure_rhi_render_loop()
     return _RhiViewport(canvas)
