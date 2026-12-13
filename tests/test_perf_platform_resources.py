@@ -45,6 +45,32 @@ def main():
     assert linux_sample["gdi_objects"] is None
     assert linux_sample["user_objects"] is None
     print("[通过] POSIX 资源采样兼容 Linux 字节单位和缺失字段")
+
+    class Handle:
+        def isExposed(self):
+            return True
+
+    class Window:
+        def activateWindow(self):
+            pass
+
+        def raise_(self):
+            pass
+
+        def windowHandle(self):
+            return Handle()
+
+    class App:
+        def processEvents(self):
+            pass
+
+    module.platform.system = lambda: "Linux"
+    try:
+        activated, mode = module.activate_measurement_window(Window(), App())
+    finally:
+        module.platform.system = original_system
+    assert activated and mode == "qt-activation"
+    print("[通过] 非 Windows 性能窗口使用 Qt 激活并单独标记输入模式")
     return 0
 
 

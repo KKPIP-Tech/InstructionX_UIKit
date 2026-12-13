@@ -231,6 +231,22 @@ def timing_summary(samples):
             "p95_ms": float(np.percentile(values, 95)), "max_ms": float(max(values))}
 
 
+def activate_measurement_window(window, app):
+    """按平台激活测量窗口，原生输入另由平台专项脚本验收。"""
+    if platform.system() == "Windows":
+        from native_input import activate_window
+        activated = bool(activate_window(window))
+        mode = "win32-native"
+    else:
+        window.activateWindow()
+        window.raise_()
+        app.processEvents()
+        activated = True
+        mode = "qt-activation"
+    handle = window.windowHandle()
+    return activated and handle is not None and handle.isExposed(), mode
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=float, default=60)
@@ -290,8 +306,8 @@ def main():
     else:
         window.showFullScreen()
     app.processEvents()
-    from native_input import activate_window
-    if not activate_window(window) or not window.windowHandle().isExposed():
+    activated, input_mode = activate_measurement_window(window, app)
+    if not activated:
         raise RuntimeError("真实性能窗口未取得前台或未暴露，不能开始测量")
     viewports = {}
     if args.only in ("complex", "charts", "single-chart", "no-chat"):
@@ -454,6 +470,7 @@ def main():
             "tag": args.tag,
             "only": args.only,
             "backend": args.backend,
+            "input_mode": input_mode,
             "render_loop": os.environ.get("QSG_RENDER_LOOP"),
             "rhi_apis": {name: viewport.rhi_api()
                          for name, viewport in viewports.items()
