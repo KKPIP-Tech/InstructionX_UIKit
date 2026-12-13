@@ -85,6 +85,9 @@ class NavMenu(QWidget):
 
     #: 选中项变化信号，参数为 item key
     currentChanged = Signal(str)
+    #: 导航项增删信号，供宿主贡献适配器维护实例生命周期
+    item_added = Signal(str)
+    item_removed = Signal(str)
 
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
@@ -125,6 +128,11 @@ class NavMenu(QWidget):
     def add_item(self, key: str, text: str, icon: QIcon = None,
                  group: str = None, enabled: bool = True) -> None:
         """添加导航项；``group`` 为分组标题，None 表示顶层项。"""
+        key = str(key).strip()
+        if not key:
+            raise ValueError("导航项 key 不能为空")
+        if key in self._items:
+            raise ValueError(f"导航项已存在: {key!r}")
         btn = QPushButton(text, self)
         set_property(btn, "uikNav", "item")
         set_property(btn, "indent", "true" if group else "false")
@@ -142,6 +150,33 @@ class NavMenu(QWidget):
             self._groups[group]["body"].layout().addWidget(btn)
         else:
             self._stack.insertWidget(self._stack.count() - 1, btn)
+        self.item_added.emit(key)
+
+    @property
+    def item_ids(self) -> tuple[str, ...]:
+        """按添加顺序返回导航项 key。"""
+        return tuple(self._items)
+
+    def remove_item(self, key: str) -> bool:
+        """移除导航项并返回是否成功。"""
+        key = str(key)
+        btn = self._items.pop(key, None)
+        if btn is None:
+            return False
+        parent = btn.parentWidget()
+        layout = parent.layout() if parent is not None else None
+        if layout is not None:
+            layout.removeWidget(btn)
+        was_current = self._current == key
+        if was_current:
+            self._current = None
+            set_property(btn, "selected", "false")
+        btn.setParent(None)
+        btn.deleteLater()
+        self.item_removed.emit(key)
+        if was_current:
+            self.currentChanged.emit("")
+        return True
 
     def set_current(self, key: str) -> None:
         """设置选中项（选中条指示跟随）。"""
