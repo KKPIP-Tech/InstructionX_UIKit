@@ -11,6 +11,11 @@ from .shortcuts import ShortcutManager
 from .command_palette import CommandPalette
 from .bottom_panel import BottomPanel
 from .workspace_view import WorkspaceView
+from .paint_contributions import (
+    PaintContribution,
+    PaintContributionRegistry,
+    PaintContributionHost,
+)
 from .contributions import (
     PageContribution,
     PageContributionRegistry,
@@ -47,6 +52,7 @@ __all__ = [
     "ShortcutManager",
     "CommandPalette",
     "BottomPanel", "WorkspaceView",
+    "PaintContribution", "PaintContributionRegistry", "PaintContributionHost",
     "PageContribution", "PageContributionRegistry", "PageContributionHost",
     "PanelContribution", "PanelContributionRegistry", "PanelContributionHost",
     "CommandContribution", "CommandContributionRegistry", "CommandContributionHost",
