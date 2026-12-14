@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选为 `uniform_style@a5ef039`，最新源码文档提交为 `uniform_style@f80c845`，对应功能源码的测试合并点为 `uniform_test@0126d58`，最新测试分支同步点为 `uniform_test@9594d80`。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定和 Showcase Workbench 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 74%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选为 `uniform_style@a5ef039`，最新源码文档提交为 `uniform_style@535869d`，对应功能源码的测试合并点为 `uniform_test@0126d58`，最新测试分支同步点为 `uniform_test@769d3d4`。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定和 Showcase Workbench 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 74%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -82,3 +82,4 @@ Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo �
 2. 真实窗口必须覆盖原生鼠标、窗口切换、隐藏、最小化、恢复、资源释放、多显示器和 DPI 行为。
 3. DataGrid 真实窗口滚动、复杂代理模型、长期运行和图表 4K 证据仍需完成。
 4. 在上述证据完成前，整体状态保持开发中或未验证，不能宣称最终发布验收通过。
+
