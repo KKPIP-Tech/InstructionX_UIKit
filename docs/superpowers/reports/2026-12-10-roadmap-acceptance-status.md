@@ -45,6 +45,7 @@
 - 20 万行 CodeEditor 离屏基线通过。载入墙钟 1.188877 秒，首帧事件 0.075078 秒，滚动每步 0.088785 毫秒，Python 分配峰值 19.863 MiB。
 - 1000 节点／5000 连线 BlueprintGraph 模型基线通过。连线构建墙钟 0.394660 秒，序列化墙钟 0.072084 秒，Python 分配峰值 9.793 MiB。
 - 当前候选的 Direct3D11 Canvas 双图实时短测通过几何、裁剪、颜色和模型同步检查，两个视口平均约 62.4 FPS，P95 分别为 18.021 ms 和 18.508 ms，P99 分别为 30.824 ms 和 31.223 ms。该短测仍因 P95 超过 16.67 ms 而失败，也不替代 3840×2160、5×60 秒正式门禁。显式 RHI 快照路径的复杂场景耗时更高，应继续作为能力不足时的回退路径使用。
+- Canvas Item 系列特性回归覆盖 smooth、step、area、dash、dot、symbols、polar、singleAxis、空采样和非单调数据等 12 个场景，几何、裁剪、颜色、模型同步、重复帧、隐藏暂停和恢复最新数据均通过。对应的 Direct3D11 Canvas 流式短测两图平均约 96.1 FPS，但 P95 为 17.044 ms 和 17.311 ms，仍超过 16.67 ms，因此只记录为功能与生命周期证据，不能作为正式性能门禁通过。测试适配器的旧 `_item` 引用已在 `uniform_test` 单独修复并推送，未改动 UIKit 运行时代码。
 - 跨平台后端策略回归通过。性能脚本不调用 `setGraphicsApi()`，不恢复旧 GL 开关，Windows、Linux 和 macOS 的允许后端集合分别覆盖 Direct3D 11、Vulkan 和 Metal 的平台默认路径，macOS 不把 OpenGL 作为预期后端。该测试只验证策略和脚本边界，不能替代各平台真实窗口验收。
 - Design Token 收敛了 Tabs、NavMenu、Anchor、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖四类组件的运行时取值。
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
