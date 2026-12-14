@@ -94,6 +94,29 @@ def models_match(chart, viewport):
     return True
 
 
+def timing_summary(samples):
+    """返回最近一段同步或绘制样本的分位数摘要。"""
+    values = sorted(float(value) for value in samples)
+    if not values:
+        return {"count": 0, "mean_ms": 0.0, "p95_ms": 0.0,
+                "p99_ms": 0.0, "max_ms": 0.0}
+
+    def percentile(percent):
+        position = (len(values) - 1) * percent / 100.0
+        lower = int(position)
+        upper = min(lower + 1, len(values) - 1)
+        fraction = position - lower
+        return values[lower] + (values[upper] - values[lower]) * fraction
+
+    return {
+        "count": len(values),
+        "mean_ms": sum(values) / len(values),
+        "p95_ms": percentile(95),
+        "p99_ms": percentile(99),
+        "max_ms": values[-1],
+    }
+
+
 def main():
     app = QApplication.instance() or QApplication(sys.argv)
     ThemeManager.instance().apply(app)
@@ -176,6 +199,8 @@ def main():
             "color_pass": color_ok, "models_pass": models_ok,
             "metrics": metrics, "command_max_ms": max(viewport.paint_times, default=0.0),
             "sync_max_ms": max(viewport.sync_times, default=0.0),
+            "paint_timing": timing_summary(viewport.paint_times),
+            "sync_timing": timing_summary(viewport.sync_times),
             "pass": chart_pass,
         }
         actual.save(str(destination / f"chart_{index}_actual.png"))
