@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "perf"))
 
-from PySide6.QtCore import QModelIndex
+from PySide6.QtCore import QModelIndex, QSortFilterProxyModel
 from PySide6.QtWidgets import QApplication, QMainWindow
 
 from InstructionX_UIKit import DataColumn, DataModel
@@ -42,6 +42,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--width", type=int, default=1600)
     parser.add_argument("--height", type=int, default=900)
     parser.add_argument("--windowed", action="store_true")
+    parser.add_argument("--proxy", action="store_true")
     parser.add_argument("--source-sha")
     args = parser.parse_args()
     if args.rows <= 0 or args.steps < 2 or args.cycles <= 0:
@@ -126,7 +127,16 @@ def main() -> int:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
     app = QApplication.instance() or QApplication(sys.argv)
     ThemeManager.instance().apply(app)
-    model = build_model(args.rows)
+    source_model = build_model(args.rows)
+    model = source_model
+    proxy = None
+    if args.proxy:
+        proxy = QSortFilterProxyModel()
+        proxy.setDynamicSortFilter(True)
+        proxy.setFilterKeyColumn(1)
+        proxy.setFilterRegularExpression("记录")
+        proxy.setSourceModel(source_model)
+        model = proxy
     window = QMainWindow()
     window.setWindowTitle("DataGrid 性能基线")
     grid = DataGrid(model=model)
@@ -144,14 +154,16 @@ def main() -> int:
     elapsed = time.perf_counter() - started
     after_resources = process_sample()
     after_widgets = len(QApplication.allWidgets())
-    index = model.index(args.rows - 1, 0)
+    index = model.index(model.rowCount(QModelIndex()) - 1, 0)
     metrics.update({
-        "rows": args.rows,
+        "source_rows": args.rows,
+        "rows": model.rowCount(QModelIndex()),
         "columns": model.columnCount(QModelIndex()),
         "scroll_maximum": grid.verticalScrollBar().maximum(),
         "last_row_valid": index.isValid(),
         "elapsed_seconds": elapsed,
         "windowed": bool(args.windowed),
+        "proxy": bool(args.proxy),
         "widget_count_before": before_widgets,
         "widget_count_after": after_widgets,
         "widget_count_delta": after_widgets - before_widgets,
@@ -181,7 +193,9 @@ def main() -> int:
 
     window.close()
     grid.close()
-    model.deleteLater()
+    if proxy is not None:
+        proxy.deleteLater()
+    source_model.deleteLater()
     app.processEvents()
     gc.collect()
     return 0 if metrics["last_row_valid"] else 1
