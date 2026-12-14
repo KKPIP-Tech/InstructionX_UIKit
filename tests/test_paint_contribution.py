@@ -137,6 +137,8 @@ def host_filters_visibility_errors_and_resize() -> None:
     registry.register(PaintContribution("bad", "异常", paint=fail))
     host = PaintContributionHost(target, registry, enabled)
     host.paint_error.connect(lambda paint_id, message: errors.append((paint_id, message)))
+    changes: list[None] = []
+    host.changed.connect(lambda: changes.append(None))
     try:
         target.show()
         app.processEvents()
@@ -157,6 +159,13 @@ def host_filters_visibility_errors_and_resize() -> None:
         assert host.overlay.size() == target.size()
         assert registry.unregister("bad")
         assert registry.unregister("bad") is False
+        host.dispose()
+        change_count = len(changes)
+        registry.register(PaintContribution(
+            "after-dispose", "释放后", paint=lambda _p, _r, _c: None,
+        ))
+        app.processEvents()
+        assert len(changes) == change_count
     finally:
         host.dispose()
         target.deleteLater()
