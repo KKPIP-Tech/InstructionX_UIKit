@@ -211,14 +211,17 @@ class PaintContributionHost(QObject):
         self._target: QWidget | None = target
         self._registry = registry
         self._context = context
+        self._disposed = False
+        self._theme_manager = ThemeManager.instance()
+        self._token_state = TokenState.instance()
         self._overlay = _PaintOverlay(self, target)
         self._overlay.hide()
         target.installEventFilter(self)
         target.destroyed.connect(self._on_target_destroyed)
         registry.registered.connect(self._on_registry_changed)
         registry.unregistered.connect(self._on_registry_changed)
-        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
-        TokenState.instance().token_changed.connect(self._on_token_changed)
+        self._theme_manager.theme_changed.connect(self._on_theme_changed)
+        self._token_state.token_changed.connect(self._on_token_changed)
         self._sync_overlay()
 
     @property
@@ -248,6 +251,8 @@ class PaintContributionHost(QObject):
 
     def update(self) -> None:
         """请求透明图层重绘。"""
+        if self._disposed:
+            return
         overlay = self.overlay
         if overlay is not None:
             overlay.update()
@@ -255,15 +260,21 @@ class PaintContributionHost(QObject):
 
     def dispose(self) -> None:
         """解除目标事件过滤并释放透明图层。"""
+        if self._disposed:
+            return
+        self._disposed = True
         target = self._target
         if target is not None and _is_valid(target):
             target.removeEventFilter(self)
+        self._disconnect_signals()
         overlay = self.overlay
         self._target = None
         if overlay is not None:
             overlay.deleteLater()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if self._disposed:
+            return False
         if watched is self._target and event.type() in (
             QEvent.Type.Resize,
             QEvent.Type.Show,
@@ -273,6 +284,8 @@ class PaintContributionHost(QObject):
         return False
 
     def _sync_overlay(self) -> None:
+        if self._disposed:
+            return
         target = self._target
         overlay = self.overlay
         if target is None or overlay is None or not _is_valid(target):
@@ -283,6 +296,8 @@ class PaintContributionHost(QObject):
             overlay.raise_()
 
     def _paint(self, painter: QPainter, rect: QRectF) -> None:
+        if self._disposed:
+            return
         for contribution in self._registry.contributions:
             if not contribution.is_visible(self._context):
                 continue
@@ -306,5 +321,19 @@ class PaintContributionHost(QObject):
         self.update()
 
     def _on_target_destroyed(self, *_args) -> None:
+        self._disposed = True
+        self._disconnect_signals()
         self._target = None
         self._overlay = None
+
+    def _disconnect_signals(self) -> None:
+        for signal, slot in (
+            (self._registry.registered, self._on_registry_changed),
+            (self._registry.unregistered, self._on_registry_changed),
+            (self._theme_manager.theme_changed, self._on_theme_changed),
+            (self._token_state.token_changed, self._on_token_changed),
+        ):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
