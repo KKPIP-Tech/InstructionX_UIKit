@@ -2,6 +2,7 @@
 """多系列 Canvas 流式更新、隐藏恢复、空数据与并行帧率验证。"""
 
 from datetime import datetime, timezone
+import argparse
 import json
 import os
 from pathlib import Path
@@ -118,6 +119,12 @@ def timing_summary(samples):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--warmup", type=float, default=1.0)
+    parser.add_argument("--seconds", type=float, default=3.0)
+    args = parser.parse_args()
+    if args.warmup < 0 or args.seconds <= 0:
+        parser.error("warmup 必须不小于 0，seconds 必须大于 0")
     app = QApplication.instance() or QApplication(sys.argv)
     ThemeManager.instance().apply(app)
     charts = []
@@ -144,7 +151,7 @@ def main():
     timer.setInterval(producer_interval)
     timer.timeout.connect(load)
     timer.start()
-    QTimer.singleShot(1000, lambda: state.update(recording=True))
+    QTimer.singleShot(int(args.warmup * 1000), lambda: state.update(recording=True))
 
     def captured(index, image):
         state["images"][index] = image
@@ -159,8 +166,9 @@ def main():
         for index, (_chart, viewport, _values) in enumerate(charts):
             viewport.grab_canvas(lambda image, index=index: captured(index, image))
 
-    QTimer.singleShot(4000, capture_all)
-    QTimer.singleShot(15000, lambda: app.exit(2))
+    QTimer.singleShot(int((args.warmup + args.seconds) * 1000), capture_all)
+    timeout_ms = max(15000, int((args.warmup + args.seconds + 10) * 1000))
+    QTimer.singleShot(timeout_ms, lambda: app.exit(2))
     result = app.exec()
     timer.stop()
     source_sha = subprocess.check_output(["git", "rev-parse", "uniform_style"],
@@ -230,6 +238,8 @@ def main():
                   cwd=ROOT).returncode != 0,
               "time_utc": datetime.now(timezone.utc).isoformat(),
               "scope": "两个仅 line 的 Canvas 图表；其他系列与轴组件另行验收",
+              "warmup_seconds": args.warmup,
+              "record_seconds": args.seconds,
               "producer_interval_ms": producer_interval,
               "producer_ticks": state["tick"],
               "charts": reports, "hidden_pause_pass": hidden_ok,
