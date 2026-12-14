@@ -1356,6 +1356,48 @@ editor_host.mount("document", {"widget_factory": make_editor}, select=True)
 `clear_owner()` 只移除已挂载实例。上下文、编辑器数据和保存逻辑始终属于宿主
 程序。
 
+`PaintContribution` 为非 QWidget 绘制提供宿主无关的扩展契约。注册表只保存
+稳定 ID、层级、可见性／启用条件和 QPainter 回调。`PaintContributionHost` 会在
+目标 QWidget 上方创建透明且鼠标穿透的绘制图层，按 `z_index` 顺序调用回调。
+目标控件、上下文和绘制数据由宿主提供，回调不得保存 QPainter 或执行业务流程。
+
+```python
+from PySide6.QtGui import QPen
+from InstructionX_UIKit import (
+    PaintContribution,
+    PaintContributionHost,
+    PaintContributionRegistry,
+)
+from InstructionX_UIKit.theme import T
+
+
+def paint_marker(painter, rect, context):
+    painter.save()
+    try:
+        painter.setPen(QPen(context["color"], 2))
+        painter.drawLine(rect.left(), rect.center().y(),
+                         rect.right(), rect.center().y())
+    finally:
+        painter.restore()
+
+
+registry = PaintContributionRegistry()
+registry.register(PaintContribution(
+    "selection-marker", "选中标记", owner="host", z_index=20,
+    paint=paint_marker,
+))
+paint_host = PaintContributionHost(
+    chart_widget,
+    registry,
+    {"color": T("color.primary")},
+)
+```
+
+宿主可以通过 `set_context()` 替换绘制上下文，通过 `clear_owner()` 或
+`unregister()` 移除贡献。主题和令牌变化会请求图层重绘。绘制图层使用
+QWidget／QPainter，不指定 OpenGL 或其他平台图形 API，Chart 和 Blueprint 的
+QRhi 后端仍由 Qt 自动选择。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
