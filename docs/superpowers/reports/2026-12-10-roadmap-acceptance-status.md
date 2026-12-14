@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选为 `uniform_style@80d6432`，对应功能源码的测试合并点为 `uniform_test@a7e5096`。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌和 Showcase Workbench 回归提交 `uniform_test@855e16f`。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，并有运行时令牌覆盖测试。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 73%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选为 `uniform_style@80d6432`，最新源码文档提交为 `uniform_style@008166c`，对应功能源码的测试合并点为 `uniform_test@a7e5096`，最新测试分支同步点为 `uniform_test@a9ddca1`。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌和 Showcase Workbench 回归提交 `uniform_test@855e16f`。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，并有运行时令牌覆盖测试。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 73%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -36,11 +36,11 @@
 
 ## 当前自动化证据
 
-- 132 个独立测试脚本退出码全部为 0。
+- 133 个独立测试脚本在 2026-12-14 的完整测试墙中退出码全部为 0。新增 Showcase Workbench 回归脚本已纳入统计。此前一次完整墙出现过一次 `test_canvas_resize.py` 的窗口几何瞬态失败，随后该脚本连续独立重跑 3 次并在本轮完整墙再次通过，因此没有记录为稳定回归。
 - `check_spacing.py` 通过。当前测试分支扫描 362 个 Python 文件。
 - Kit 边界审计通过。170 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
-- Demo 烟测通过。81 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，主窗口烟测尺寸为 2160x1350。
+- Demo 烟测通过。82 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，主窗口烟测尺寸为 2160x1350。
 - 组件审计报告 60 个实际控件，offscreen 与 minimal 平台插件均可运行。offscreen 保留 2 条既有 CommentView DEGENERATE 基线。
 - 20 万行 CodeEditor 离屏基线通过。载入墙钟 1.188877 秒，首帧事件 0.075078 秒，滚动每步 0.088785 毫秒，Python 分配峰值 19.863 MiB。
 - 1000 节点／5000 连线 BlueprintGraph 模型基线通过。连线构建墙钟 0.394660 秒，序列化墙钟 0.072084 秒，Python 分配峰值 9.793 MiB。
