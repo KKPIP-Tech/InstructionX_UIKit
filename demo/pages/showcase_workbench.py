@@ -9,10 +9,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QColor, QPen
 from PySide6.QtWidgets import (
-    QDockWidget,
-    QHBoxLayout,
     QLabel,
     QMainWindow,
     QToolBar,
@@ -27,6 +25,9 @@ from InstructionX_UIKit.data import DataColumn, DataModel
 from InstructionX_UIKit.desktop import (
     DockManager,
     DockPanelSpec,
+    PaintContribution,
+    PaintContributionHost,
+    PaintContributionRegistry,
     WorkspaceLayout,
     WorkspaceView,
 )
@@ -169,6 +170,37 @@ class ShowcaseWorkbench(QMainWindow):
                 "showSymbol": True,
             }],
         })
+        # 这条阈值线是 Demo 的示例标注，绘制贡献 API 只负责提供宿主无关
+        # 的透明 QPainter 图层，不读取或生成图表业务数据。
+        paint_registry = PaintContributionRegistry(chart)
+
+        def paint_threshold(painter, rect, context):
+            painter.save()
+            try:
+                painter.setPen(QPen(
+                    QColor(T("color.warning")),
+                    int(T("layout.indicator.w")),
+                ))
+                y = rect.top() + rect.height() * float(
+                    context["marker_ratio"]
+                )
+                painter.drawLine(rect.left() + T("space.4"), y,
+                                 rect.right() - T("space.4"), y)
+            finally:
+                painter.restore()
+
+        paint_registry.register(PaintContribution(
+            "demo-threshold", "Demo 阈值标记", owner="demo.showcase",
+            z_index=20, paint=paint_threshold,
+        ))
+        paint_host = PaintContributionHost(
+            chart,
+            paint_registry,
+            {"marker_ratio": 0.58},
+        )
+        # Demo 持有宿主和注册表，确保页面销毁前上下文与回调生命周期明确。
+        chart._showcase_paint_registry = paint_registry
+        chart._showcase_paint_host = paint_host
         return chart
 
     def _build_graph_view(self) -> QWidget:
