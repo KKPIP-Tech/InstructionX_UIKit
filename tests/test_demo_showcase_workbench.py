@@ -50,6 +50,24 @@ def main() -> int:
     chart = page.findChild(ChartWidget, "showcase-chart")
     check("Demo 图表提供一条延迟序列", chart is not None
           and len(chart.option().get("series", ())) == 1)
+    paint_host = getattr(chart, "_showcase_paint_host", None)
+    paint_registry = getattr(chart, "_showcase_paint_registry", None)
+    check(
+        "Demo 图表接入非 QWidget 绘制贡献图层",
+        paint_host is not None
+        and paint_registry is not None
+        and paint_registry.paint_ids == ("demo-threshold",),
+    )
+    paint_errors = []
+    if paint_host is not None:
+        paint_host.paint_error.connect(
+            lambda paint_id, message: paint_errors.append((paint_id, message))
+        )
+        page.show()
+        app.processEvents()
+        paint_host.overlay.grab()
+        app.processEvents()
+    check("Demo 绘制贡献回调无异常", not paint_errors)
 
     canvas = page.findChild(BlueprintCanvas, "showcase-blueprint")
     check("Demo 蓝图包含四个节点和三条连线", canvas is not None
