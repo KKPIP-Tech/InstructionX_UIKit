@@ -50,12 +50,15 @@ def _connect_theme(widget, slot) -> None:
 
 __all__ = ["Pagination"]
 
-#: 合法尺寸档 -> 该档控件总高（px）。与 ``theme._INPUT_HEIGHTS`` 同源，
+#: 合法尺寸档。控件总高从 ``layout.control.h.*`` 令牌读取，
 #: 全局 QSS 的 ``[uiksize]`` 规则给的是「内容盒」高度（总高 - 2），
-#: 这里记的是含边框的总高，用于宽度与省略号节奏。
-#: TODO(shared): 建议 tokens.py ``_LAYOUT`` 补
-#:   layout.control.h.sm/md/lg = 22/28/34，供所有自绘组件共用。
-_SIZE_H = {"sm": 22, "md": 28, "lg": 34}
+#: 这里使用含边框的总高，用于宽度与省略号节奏。
+_SIZES = ("sm", "md", "lg")
+
+
+def _size_height(size: str) -> int:
+    """返回分页器当前尺寸的控件总高。"""
+    return int(T(f"layout.control.h.{size}"))
 #: 左右箭头图标边长（与 NavMenu 的折叠箭头同为 12px / 1.5 线宽）
 _CHEVRON_D = 12
 #: 跳转输入框宽度
@@ -136,9 +139,9 @@ class Pagination(QWidget):
         高度由全局 QSS 的 ``[uiksize]`` 提供，本方法只切换动态属性并
         重建页码序列的宽度节奏。
         """
-        if size not in _SIZE_H:
+        if size not in _SIZES:
             raise ValueError(
-                f"未知分页尺寸: {size!r}，应为 {tuple(_SIZE_H)} 之一")
+                f"未知分页尺寸: {size!r}，应为 {_SIZES} 之一")
         if size == self._size:
             return
         self._size = size
@@ -325,7 +328,7 @@ class Pagination(QWidget):
         取值即「档位总高」（22 / 28 / 34），与全局 ``[uiksize]`` 给出的
         内容盒高度 + 上下各 1px 边框完全一致，页码按钮因此是正方形。
         """
-        btn.setFixedWidth(_SIZE_H[self._size])
+        btn.setFixedWidth(_size_height(self._size))
 
     def _drop_page_widgets(self) -> None:
         """丢弃旧页码控件。
@@ -352,7 +355,7 @@ class Pagination(QWidget):
                                  else "false")
             return
         self._drop_page_widgets()
-        box = _SIZE_H[self._size]
+        box = _size_height(self._size)
         for p in items:
             if p is None:
                 dots = QLabel("…", self)
@@ -404,7 +407,7 @@ class Pagination(QWidget):
         radius = T("radius.md")
         # 选中强调与 Tabs 下划线、NavMenu 左强调条共用同一令牌。
         indicator = int(T("layout.indicator.w"))
-        box = _SIZE_H[self._size]
+        box = _size_height(self._size)
         # QSS 的 min/max-height 量的是「内容盒」，控件总高 = 内容盒 + 上下边框。
         # 常规态 1px 边框 → 内容盒 = box - 2；选中态为了用 2px 强调边框，
         # 内容盒必须收成 box - 4，两态的外框才都是 box（按钮始终是正方形，

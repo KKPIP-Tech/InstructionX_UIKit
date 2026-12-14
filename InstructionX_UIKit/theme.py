@@ -57,7 +57,11 @@ MODES = ("light", "dark")
 # 数字 / 日期调节框与一般输入同口径（见 _SPIN_BOX，不再单独 +3px 补偿）。
 # ---------------------------------------------------------------------------
 
-_INPUT_HEIGHTS = {"sm": 22, "md": 28, "lg": 34}
+_INPUT_HEIGHTS = {
+    "sm": LIGHT["layout.control.h.sm"],
+    "md": LIGHT["layout.control.h.md"],
+    "lg": LIGHT["layout.control.h.lg"],
+}
 #: 一般输入控件 / 按钮的内容盒高度（总高 - 2）
 _CONTENT_BOX = {k: v - 2 for k, v in _INPUT_HEIGHTS.items()}
 #: 数字/日期调节框的内容盒高度。与 _CONTENT_BOX 同值：

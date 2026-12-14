@@ -88,6 +88,10 @@ _LAYOUT = {
     "layout.card.title_gap": 2,
     #: 选中态指示条和强调边框的宽度
     "layout.indicator.w": 2,
+    #: 三档控件总高，供自绘控件与输入控件共用
+    "layout.control.h.sm": 22,
+    "layout.control.h.md": 28,
+    "layout.control.h.lg": 34,
     #: 紧贴型内边距（代码块 / 内嵌面板）
     "layout.inset.pad_x": 8,
     "layout.inset.pad_y": 6,
