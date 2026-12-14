@@ -34,8 +34,12 @@ __all__ = ["ProgressBar", "CircleProgress"]
 _STATUSES = ("normal", "success", "warning", "error")
 #: 合法尺寸档
 _SIZES = ("sm", "md", "lg")
-#: 档位 -> 控件总高（与密度刻度一致）
-_HEIGHT = {"sm": 22, "md": 28, "lg": 34}
+#: 档位 -> 控件总高由 ``layout.control.h.*`` 令牌提供
+
+
+def _height(size: str) -> int:
+    """返回进度条当前尺寸的控件总高。"""
+    return int(T(f"layout.control.h.{size}"))
 #: 档位 -> 轨道厚度
 _TRACK = {"sm": 4, "md": 6, "lg": 8}
 #: 档位 -> 百分比字阶
@@ -113,7 +117,7 @@ class ProgressBar(QProgressBar):
                 f"未知进度条尺寸: {size!r}，应为 {_SIZES} 之一")
         self._size = size
         set_property(self, "size", size)
-        h = _HEIGHT[size]
+        h = _height(size)
         # 解除全局 QSS 的 8px 高度钳制（否则百分比文字被裁掉）
         self.setStyleSheet(f"QProgressBar {{ min-height: {h}px;"
                            f" max-height: {h}px; }}")
@@ -127,12 +131,12 @@ class ProgressBar(QProgressBar):
 
     def sizeHint(self):
         hint = super().sizeHint()
-        hint.setHeight(_HEIGHT[self._size])
+        hint.setHeight(_height(self._size))
         return hint
 
     def minimumSizeHint(self):
         hint = super().minimumSizeHint()
-        hint.setHeight(_HEIGHT[self._size])
+        hint.setHeight(_height(self._size))
         return hint
 
     # -- 绘制 -------------------------------------------------------------

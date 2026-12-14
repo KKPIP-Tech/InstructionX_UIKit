@@ -27,8 +27,12 @@ __all__ = ["Spinner"]
 
 #: 尺寸档 -> 弧直径（px）
 _ARC = {"sm": 16, "md": 24, "lg": 32}
-#: 尺寸档 -> 控件总高（px），与 theme._INPUT_HEIGHTS 的密度刻度一致
-_HEIGHT = {"sm": 22, "md": 28, "lg": 34}
+#: 尺寸档 -> 控件总高由 ``layout.control.h.*`` 令牌提供
+
+
+def _height(size: str) -> int:
+    """返回加载指示器当前尺寸的控件总高。"""
+    return int(T(f"layout.control.h.{size}"))
 #: 尺寸档 -> 弧线宽（px）
 _STROKE = {"sm": 2.0, "md": 2.0, "lg": 3.0}
 #: 旋转弧覆盖角度（度）：留一段缺口，旋转才可读
@@ -138,11 +142,11 @@ class Spinner(QWidget):
 
     def sizeHint(self):
         d = _ARC[self._size]
-        w, h = d, _HEIGHT[self._size]
+        w, h = d, _height(self._size)
         if self._tip:
             fm = QFontMetrics(self._tip_font())
             w = max(w, fm.horizontalAdvance(self._tip))
-            h = _HEIGHT[self._size] + _TIP_GAP + fm.height()
+            h = _height(self._size) + _TIP_GAP + fm.height()
         hint = super().sizeHint()
         hint.setWidth(w)
         hint.setHeight(h)
@@ -158,7 +162,7 @@ class Spinner(QWidget):
 
     def _apply_tip(self) -> None:
         """按当前档位与文案锁定几何：有文案则高度 = 档位高 + 间距 + 行高。"""
-        h = _HEIGHT[self._size]
+        h = _height(self._size)
         if self._tip:
             h += _TIP_GAP + QFontMetrics(self._tip_font()).height()
         self.setFixedHeight(h)
@@ -198,7 +202,7 @@ class Spinner(QWidget):
             painter.setFont(font)
             painter.setPen(QColor(T("color.text.secondary")))
             tip_h = QFontMetrics(font).height()
-            tip_rect = QRectF(0, _HEIGHT[self._size] + _TIP_GAP,
+            tip_rect = QRectF(0, _height(self._size) + _TIP_GAP,
                               self.width(), tip_h)
             painter.drawText(tip_rect, Qt.AlignHCenter | Qt.AlignVCenter,
                              self._tip)
