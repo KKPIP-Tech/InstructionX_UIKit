@@ -49,7 +49,7 @@
 - Design Token 收敛了 Tabs、NavMenu、Anchor、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖四类组件的运行时取值。
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
 - Desktop 扩展新增 `PaintContribution`、`PaintContributionRegistry` 和 `PaintContributionHost`。绘制回调由宿主提供，透明图层使用 QWidget／QPainter，支持层级、可见性、启用状态、上下文更新、异常诊断、注销和 dispose 后订阅释放，不指定 OpenGL 或其他平台图形 API。
-- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、属性 Dock、底部日志面板、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、Chart、Blueprint 和 CodeEditor 示例数据。独立回归已通过。
+- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、属性 Dock、底部日志面板、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、Chart、Blueprint 和 CodeEditor 示例数据。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
 
 ## 跨平台状态
 
@@ -75,7 +75,7 @@ CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查
 
 ## Phase E 状态
 
-Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu、Toolbar、PropertyEditor 与 Editor Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放、编辑器／属性编辑器释放和工作区移除后的实例释放。非 QWidget 绘制贡献已完成透明 QPainter 图层、上下文和生命周期回归。更广泛的宿主集成示例仍待完成。
+Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu、Toolbar、PropertyEditor 与 Editor Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放、编辑器／属性编辑器释放和工作区移除后的实例释放。非 QWidget 绘制贡献已完成透明 QPainter 图层、上下文和生命周期回归，Showcase 图表页已完成 Demo 宿主集成示例。更广泛的多窗口和其他宿主组合仍待完成。
 
 ## 未完成的严格门禁
 
