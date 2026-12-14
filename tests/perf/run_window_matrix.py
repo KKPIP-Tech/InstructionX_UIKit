@@ -232,6 +232,7 @@ def measure_case(app, case, phase_seconds, source, output, audio):
         started = time.monotonic()
         origin = host.geometry()
         resize_observed = False
+        move_observed = False
         while time.monotonic() - started < phase_seconds:
             elapsed = time.monotonic() - started
             if phase == "move":
@@ -243,6 +244,8 @@ def measure_case(app, case, phase_seconds, source, output, audio):
             app.processEvents()
             if phase == "resize" and host.size() != origin.size():
                 resize_observed = True
+            if phase == "move" and host.pos() != origin.topLeft():
+                move_observed = True
             time.sleep(0.004)
         state["recording"] = False
         metrics = [frame_metrics(name, state["frames"][name]) for name in viewports]
@@ -259,7 +262,9 @@ def measure_case(app, case, phase_seconds, source, output, audio):
             "resources": state["resources"],
         }
         if phase == "move":
-            phase_result["interaction_ok"] = geometry_after != origin
+            # 阶段结束时可能正好回到原坐标，阶段内出现过真实位移才是
+            # 连续移动的有效证据。
+            phase_result["interaction_ok"] = move_observed
         elif phase == "resize":
             # 复杂窗口可能在阶段结束时正好回到原尺寸，或因最小尺寸约束
             # 裁剪最后一次请求。阶段内曾经出现过真实尺寸变化才是连续
