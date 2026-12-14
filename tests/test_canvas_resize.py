@@ -219,7 +219,9 @@ def _():
     output = ROOT / "temp" / "canvas_resize_matrix"
     output.mkdir(parents=True, exist_ok=True)
     try:
-        results = measure_case(app, "complex", 0.2, ROOT, output, AudioProbe(False))
+        # 复杂窗口首次显示可能需要一小段时间完成平台窗口调度，
+        # 0.5 秒仍是短测，但足以让移动和缩放阶段观察到真实变化。
+        results = measure_case(app, "complex", 0.5, ROOT, output, AudioProbe(False))
         assert len(results) == 4
         assert all(item["interaction_ok"] for item in results)
     finally:
