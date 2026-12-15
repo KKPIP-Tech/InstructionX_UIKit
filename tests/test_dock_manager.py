@@ -82,6 +82,33 @@ def main() -> int:
         assert diagnostics == ("面板不存在: two",)
         window.close()
 
+    def floating_layout_is_bounded_to_screen() -> None:
+        window = QMainWindow()
+        manager = DockManager(window)
+        manager.add_panel(
+            DockPanelSpec("floating", "浮动", area="left"), QLabel("浮动")
+        )
+        layout = WorkspaceLayout()
+        layout.add_panel(
+            PanelPlacement(
+                "floating",
+                area="float",
+                floating_geometry=(-10000, -10000, 100000, 100000),
+            )
+        )
+        assert manager.restore_layout(layout) == ()
+        dock = manager.panel("floating")
+        assert dock is not None and dock.isFloating()
+        available = app.primaryScreen().availableGeometry()
+        rect = dock.geometry()
+        assert rect.width() <= available.width()
+        assert rect.height() <= available.height()
+        assert rect.left() >= available.left()
+        assert rect.top() >= available.top()
+        assert rect.right() <= available.right()
+        assert rect.bottom() <= available.bottom()
+        window.close()
+
     def invalid_inputs() -> None:
         try:
             DockPanelSpec("", "标题")
@@ -111,6 +138,7 @@ def main() -> int:
 
     check("面板注册、可见性和 owner 清理", registration_and_cleanup)
     check("布局快照恢复与缺失面板诊断", layout_round_trip_and_missing_panel)
+    check("浮动布局恢复限制到可用屏幕", floating_layout_is_bounded_to_screen)
     check("非法 host、规格和布局区域", invalid_inputs)
     return 1 if _FAILURES else 0
 
