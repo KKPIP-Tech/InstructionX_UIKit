@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -361,7 +362,7 @@ class DockManager(QWidget):
             if placement.area == "float":
                 dock.setFloating(True)
                 if placement.floating_geometry is not None:
-                    dock.setGeometry(*placement.floating_geometry)
+                    self._restore_floating_geometry(dock, placement.floating_geometry)
             else:
                 if dock.isFloating():
                     dock.setFloating(False)
@@ -417,6 +418,29 @@ class DockManager(QWidget):
                     except ValueError as exc:
                         diagnostics.append(f"布局拆分 {index} 无效: {exc}")
         return tuple(diagnostics)
+
+    @staticmethod
+    def _restore_floating_geometry(
+        dock: QDockWidget,
+        geometry: Sequence[int],
+    ) -> None:
+        """恢复浮动 Dock 几何，并限制到当前可用屏幕区域。"""
+        try:
+            x, y, width, height = (int(value) for value in geometry)
+        except (TypeError, ValueError):
+            return
+        if width <= 0 or height <= 0:
+            return
+        screen = QGuiApplication.screenAt(QPoint(x, y))
+        if screen is None:
+            screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            width = min(width, available.width())
+            height = min(height, available.height())
+            x = max(available.left(), min(x, available.right() - width + 1))
+            y = max(available.top(), min(y, available.bottom() - height + 1))
+        dock.setGeometry(x, y, width, height)
 
     def _add_missing_panel(self, placement: PanelPlacement) -> QDockWidget:
         area = placement.area if placement.area in _AREAS else "left"
