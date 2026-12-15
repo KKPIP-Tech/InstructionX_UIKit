@@ -1061,6 +1061,11 @@ docks.split_panel("output", "explorer", "vertical")
 missing = docks.tabify_panels(["output", "problems"])
 ```
 
+恢复 `float` 面板时，`DockManager` 会根据保存坐标选择可用屏幕，并把窗口
+尺寸和位置限制在该屏幕的可用区域内。布局来自已断开的显示器或超出工作区时，
+仍会保留面板而不会恢复到屏幕外。`FloatingPanel.restore_geometry()` 遵循相同
+的屏幕边界契约。
+
 通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
 随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
 面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
