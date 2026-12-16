@@ -73,13 +73,21 @@ def main() -> int:
         manager.add_panel(
             DockPanelSpec("two", "二", area="right"), QLabel("二")
         )
+        assert manager.set_active_panel("one")
+        assert manager.active_panel == "one"
+        assert not manager.set_active_panel("missing")
         app.processEvents()
         snapshot = manager.save_layout()
         assert snapshot.panel_ids == ("one", "two")
+        assert snapshot.active_panel == "one"
         assert manager.restore_layout(snapshot) == ()
+        assert manager.active_panel == "one"
         manager.remove_panel("two")
         diagnostics = manager.restore_layout(snapshot)
         assert diagnostics == ("面板不存在: two",)
+        assert manager.active_panel == "one"
+        assert manager.set_active_panel(None)
+        assert manager.active_panel is None
         window.close()
 
     def floating_layout_is_bounded_to_screen() -> None:
