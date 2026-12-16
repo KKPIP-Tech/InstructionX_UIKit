@@ -112,6 +112,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 - Dock 拆分关系可写入 `WorkspaceLayout.split_tree` 并在恢复时按 ID 重建。
 - LayoutPersistence 支持调用方注册旧版本到当前版本的迁移函数，并返回失败诊断。
 - FloatingPanel 恢复几何时按目标屏幕可用区域修正位置和尺寸。
+- DockManager 提供宿主维护的活动面板状态及变化通知，布局保存／恢复保持该状态。
 - 多窗口、多显示器和 DPI 变化处理。
 - owner 级面板、命令、菜单和快捷键清理。
 

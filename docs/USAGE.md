@@ -1068,7 +1068,8 @@ missing = docks.tabify_panels(["output", "problems"])
 
 宿主可以显式维护活动面板。活动 ID 会随 `save_layout()` 写入快照，恢复时会在
 对应面板已经注册的条件下还原。传入 `None` 会清除活动状态，未知 ID 返回
-`False` 并保留当前状态。
+`False` 并保留当前状态。`active_panel_changed` 信号在状态实际变化时发出
+新的面板 ID，清除状态时发出 `None`，重复设置同一 ID 不会重复通知。
 
 ```python
 docks.set_active_panel("output")
