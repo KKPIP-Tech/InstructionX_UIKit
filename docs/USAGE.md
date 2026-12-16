@@ -1066,6 +1066,17 @@ missing = docks.tabify_panels(["output", "problems"])
 仍会保留面板而不会恢复到屏幕外。`FloatingPanel.restore_geometry()` 遵循相同
 的屏幕边界契约。
 
+宿主可以显式维护活动面板。活动 ID 会随 `save_layout()` 写入快照，恢复时会在
+对应面板已经注册的条件下还原。传入 `None` 会清除活动状态，未知 ID 返回
+`False` 并保留当前状态。
+
+```python
+docks.set_active_panel("output")
+snapshot = docks.save_layout()
+docks.restore_layout(snapshot)
+assert docks.active_panel == "output"
+```
+
 通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
 随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
 面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
