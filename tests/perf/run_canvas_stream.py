@@ -27,7 +27,7 @@ from run_canvas_line_features import series_clip_ok, series_color_count, series_
 from run_realtime import SEED, frame_metrics
 
 
-def make_chart(index):
+def make_chart(index, width, height):
     rng = np.random.default_rng(SEED + index)
     x = np.arange(20000, dtype=np.float64)
     series = []
@@ -45,7 +45,7 @@ def make_chart(index):
                       "series": series})
     chart.anim.stop()
     chart.anim.set_progress(1.0)
-    chart.resize(1268, 850)
+    chart.resize(width, height)
     chart.show()
     chart._layout_all(force=True)
     chart.hide()
@@ -122,14 +122,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--warmup", type=float, default=1.0)
     parser.add_argument("--seconds", type=float, default=3.0)
+    parser.add_argument("--width", type=int, default=1268)
+    parser.add_argument("--height", type=int, default=850)
     args = parser.parse_args()
     if args.warmup < 0 or args.seconds <= 0:
         parser.error("warmup 必须不小于 0，seconds 必须大于 0")
+    if args.width <= 0 or args.height <= 0:
+        parser.error("width 和 height 必须大于 0")
     app = QApplication.instance() or QApplication(sys.argv)
     ThemeManager.instance().apply(app)
     charts = []
     for index in range(2):
-        chart, viewport, values = make_chart(index)
+        chart, viewport, values = make_chart(index, args.width, args.height)
         charts.append((chart, viewport, values))
     state = {"tick": 0, "recording": False, "frames": {0: [], 1: []}, "images": {}}
     for index, (_chart, viewport, _values) in enumerate(charts):
@@ -240,6 +244,8 @@ def main():
               "scope": "两个仅 line 的 Canvas 图表；其他系列与轴组件另行验收",
               "warmup_seconds": args.warmup,
               "record_seconds": args.seconds,
+              "width": args.width,
+              "height": args.height,
               "producer_interval_ms": producer_interval,
               "producer_ticks": state["tick"],
               "charts": reports, "hidden_pause_pass": hidden_ok,
