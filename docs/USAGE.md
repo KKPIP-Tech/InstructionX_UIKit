@@ -1590,6 +1590,7 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 ```
 
 - `set_option(option)`：全量替换并播放入场动画；`update_option(option)`：dict 深合并、list 替换，数据变化自动插值过渡。
+- option 可显式设置 `schema_version`，当前版本为 `1`；省略时按当前版本处理，非法、过期或未来版本会抛出 `ValueError`，避免把不兼容的模型静默交给渲染器。
 - `chart.option()` 取当前 option 拷贝；`chart.anim.set_progress(1.0)` 直接跳到动画末帧（截图 / 测试用）。
 - 配色：默认调色板实时取主题令牌（`color.primary / success / warning / danger / …`）；option 顶层 `"color": ["#...", ...]` 可覆盖。
 - 通用键：`title`（text/subtext/left）、`legend`（show/orient）、`tooltip`（trigger: item/axis）、`grid`（left/right/top/bottom 边距）。
