@@ -111,6 +111,7 @@ class DockManager(QWidget):
 
     panel_added = Signal(str)
     panel_removed = Signal(str)
+    active_panel_changed = Signal(object)
 
     def __init__(self, host: QMainWindow, workspace_id: str = "default", parent=None):
         if not isinstance(host, QMainWindow):
@@ -139,12 +140,12 @@ class DockManager(QWidget):
     def set_active_panel(self, panel_id: str | None) -> bool:
         """设置活动面板，传入 ``None`` 可清除活动面板。"""
         if panel_id is None:
-            self._active_panel_id = None
+            self._set_active_panel(None)
             return True
         panel_id = str(panel_id)
         if panel_id not in self._entries:
             return False
-        self._active_panel_id = panel_id
+        self._set_active_panel(panel_id)
         return True
 
     def add_panel(self, spec: DockPanelSpec, widget: QWidget) -> QDockWidget:
@@ -297,7 +298,7 @@ class DockManager(QWidget):
         if entry is None:
             return False
         if self._active_panel_id == panel_id:
-            self._active_panel_id = None
+            self._set_active_panel(None)
         self._missing_panel_ids.discard(panel_id)
         self._split_operations = [
             operation
@@ -369,7 +370,7 @@ class DockManager(QWidget):
         for panel_id in tuple(self._missing_panel_ids):
             self.remove_panel(panel_id)
         self._split_operations = []
-        self._active_panel_id = None
+        self._set_active_panel(None)
         diagnostics = []
         tab_groups: dict[str, list[QDockWidget]] = {}
         for placement in layout.panels:
@@ -444,8 +445,15 @@ class DockManager(QWidget):
             if self.panel(active_panel) is None:
                 diagnostics.append(f"活动面板不存在: {active_panel}")
             else:
-                self._active_panel_id = active_panel
+                self._set_active_panel(active_panel)
         return tuple(diagnostics)
+
+    def _set_active_panel(self, panel_id: str | None) -> None:
+        """更新活动面板并向宿主发送一次状态变化通知。"""
+        if self._active_panel_id == panel_id:
+            return
+        self._active_panel_id = panel_id
+        self.active_panel_changed.emit(panel_id)
 
     @staticmethod
     def _restore_floating_geometry(
