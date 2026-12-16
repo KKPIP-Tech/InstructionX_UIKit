@@ -72,6 +72,7 @@ from .axes import (
 from .viewport import create_viewport
 
 __all__ = [
+    "CHART_OPTION_SCHEMA_VERSION",
     "SERIES_REGISTRY",
     "COMPONENT_REGISTRY",
     "register_series",
@@ -91,6 +92,23 @@ __all__ = [
 ]
 
 _MAX_GEOMETRY_POINTS = 4_000_000
+CHART_OPTION_SCHEMA_VERSION = 1
+
+
+def _validate_option_schema(option: dict) -> None:
+    """校验图表 option 的显式版本，缺省时保持当前版本语义。"""
+    raw_version = option.get("schema_version", CHART_OPTION_SCHEMA_VERSION)
+    if isinstance(raw_version, bool):
+        raise ValueError("图表 option schema_version 必须是整数")
+    try:
+        version = int(raw_version)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("图表 option schema_version 必须是整数") from exc
+    if version != CHART_OPTION_SCHEMA_VERSION:
+        raise ValueError(
+            "不支持的图表 option schema 版本: "
+            f"{version}，当前版本为 {CHART_OPTION_SCHEMA_VERSION}"
+        )
 
 # ---------------------------------------------------------------------------
 # 注册表（CHART_SPEC §3）
@@ -932,6 +950,7 @@ class ChartWidget(QWidget):
         if not isinstance(option, dict):
             self._option = {}
         else:
+            _validate_option_schema(option)
             stripped, buffers = _strip_big_data(option)
             self._option = copy.deepcopy(stripped)
             _reattach_big_data(self._option, buffers)
@@ -961,6 +980,7 @@ class ChartWidget(QWidget):
         started = time.perf_counter()
         if not isinstance(option, dict):
             return
+        _validate_option_schema(option)
         prev_list = [_prev_view(r) for r in self._series]
         # 仅非空 name 参与名字匹配：空名是缺省态，入字典会互相覆盖错配
         prev_by_name = {r.name: prev_list[i]
