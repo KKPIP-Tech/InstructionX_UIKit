@@ -117,6 +117,23 @@ def main() -> int:
         assert rect.bottom() <= available.bottom()
         window.close()
 
+    def active_panel_change_signal_is_stable() -> None:
+        window = QMainWindow()
+        manager = DockManager(window)
+        manager.add_panel(DockPanelSpec("one", "一"), QLabel("一"))
+        manager.add_panel(DockPanelSpec("two", "二"), QLabel("二"))
+        changes: list[object] = []
+        manager.active_panel_changed.connect(changes.append)
+
+        assert manager.set_active_panel("one")
+        assert manager.set_active_panel("one")
+        assert manager.set_active_panel(None)
+        assert manager.set_active_panel("two")
+        assert manager.remove_panel("two")
+        assert changes == ["one", None, "two", None]
+
+        window.close()
+
     def invalid_inputs() -> None:
         try:
             DockPanelSpec("", "标题")
@@ -147,6 +164,7 @@ def main() -> int:
     check("面板注册、可见性和 owner 清理", registration_and_cleanup)
     check("布局快照恢复与缺失面板诊断", layout_round_trip_and_missing_panel)
     check("浮动布局恢复限制到可用屏幕", floating_layout_is_bounded_to_screen)
+    check("活动面板状态变化通知", active_panel_change_signal_is_stable)
     check("非法 host、规格和布局区域", invalid_inputs)
     return 1 if _FAILURES else 0
 
