@@ -206,6 +206,9 @@ def main():
                           and metrics["pass"] and max(viewport.paint_times) < 100)
         reports[str(index)] = {
             "backend": backend_name(viewport.api()),
+            "device_pixel_ratio": dpr,
+            "physical_width": round(chart.width() * dpr),
+            "physical_height": round(chart.height() * dpr),
             "actual_bbox": actual_bbox, "expected_bbox": expected_bbox,
             "geometry_pass": geometry_ok, "clip_pass": clip_ok,
             "color_pass": color_ok, "models_pass": models_ok,
