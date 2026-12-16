@@ -68,6 +68,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
 from InstructionX_UIKit.tokens import DURATION  # noqa: E402
 from InstructionX_UIKit.charts import (  # noqa: E402
+    CHART_OPTION_SCHEMA_VERSION,
     COMPONENT_REGISTRY,
     SERIES_REGISTRY,
     AxisModel,
@@ -168,6 +169,30 @@ def _():
     assert_eq(parse_data_point([2, 7], 0), (2, 7.0))
     assert_eq(parse_data_point({"value": 9}, 1), (1, 9.0))
     assert_eq(parse_data_point(None, 3), (3, None))
+
+
+@check("option schema 版本校验与兼容缺省")
+def _():
+    chart = make_chart()
+    chart.set_option({"schema_version": CHART_OPTION_SCHEMA_VERSION, "series": []})
+    assert_eq(chart.option()["schema_version"], CHART_OPTION_SCHEMA_VERSION)
+    for invalid in (0, CHART_OPTION_SCHEMA_VERSION + 1, "invalid", True):
+        try:
+            chart.set_option({"schema_version": invalid, "series": []})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"非法 schema_version 未拒绝: {invalid!r}")
+    chart.set_option({"series": []})
+    previous = chart.option()
+    try:
+        chart.update_option({"schema_version": CHART_OPTION_SCHEMA_VERSION + 1})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("update_option 未拒绝未来 schema_version")
+    assert_eq(chart.option(), previous, "失败更新不应改变现有 option")
+    chart.deleteLater()
 
 
 # ---------------------------------------------------------------------------
