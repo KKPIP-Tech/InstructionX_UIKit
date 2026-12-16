@@ -11,6 +11,7 @@
 """
 
 from .core import (
+    CHART_OPTION_SCHEMA_VERSION,
     COMPONENT_REGISTRY,
     SERIES_REGISTRY,
     ChartAnimation,
@@ -38,6 +39,7 @@ from .axes import (
 )
 
 __all__ = [
+    "CHART_OPTION_SCHEMA_VERSION",
     "ChartWidget",
     "ChartAnimation",
     "SeriesRenderer",
