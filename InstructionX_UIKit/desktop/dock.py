@@ -121,6 +121,7 @@ class DockManager(QWidget):
         self._entries: dict[str, _DockEntry] = {}
         self._missing_panel_ids: set[str] = set()
         self._split_operations: list[dict[str, str]] = []
+        self._active_panel_id: str | None = None
 
     @property
     def host(self) -> QMainWindow:
@@ -129,6 +130,22 @@ class DockManager(QWidget):
     @property
     def panel_ids(self) -> tuple[str, ...]:
         return tuple(self._entries)
+
+    @property
+    def active_panel(self) -> str | None:
+        """返回当前由宿主标记的活动面板 ID。"""
+        return self._active_panel_id
+
+    def set_active_panel(self, panel_id: str | None) -> bool:
+        """设置活动面板，传入 ``None`` 可清除活动面板。"""
+        if panel_id is None:
+            self._active_panel_id = None
+            return True
+        panel_id = str(panel_id)
+        if panel_id not in self._entries:
+            return False
+        self._active_panel_id = panel_id
+        return True
 
     def add_panel(self, spec: DockPanelSpec, widget: QWidget) -> QDockWidget:
         """注册并挂载一个面板，重复 ID 会显式失败。"""
@@ -279,6 +296,8 @@ class DockManager(QWidget):
         entry = self._entries.pop(panel_id, None)
         if entry is None:
             return False
+        if self._active_panel_id == panel_id:
+            self._active_panel_id = None
         self._missing_panel_ids.discard(panel_id)
         self._split_operations = [
             operation
@@ -330,6 +349,8 @@ class DockManager(QWidget):
                     ],
                 }
             )
+        if self._active_panel_id in self._entries:
+            layout.set_active_panel(self._active_panel_id)
         return layout
 
     def restore_layout(
@@ -348,6 +369,7 @@ class DockManager(QWidget):
         for panel_id in tuple(self._missing_panel_ids):
             self.remove_panel(panel_id)
         self._split_operations = []
+        self._active_panel_id = None
         diagnostics = []
         tab_groups: dict[str, list[QDockWidget]] = {}
         for placement in layout.panels:
@@ -417,6 +439,12 @@ class DockManager(QWidget):
                             )
                     except ValueError as exc:
                         diagnostics.append(f"布局拆分 {index} 无效: {exc}")
+        active_panel = layout.active_panel
+        if active_panel is not None:
+            if self.panel(active_panel) is None:
+                diagnostics.append(f"活动面板不存在: {active_panel}")
+            else:
+                self._active_panel_id = active_panel
         return tuple(diagnostics)
 
     @staticmethod
