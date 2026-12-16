@@ -176,7 +176,14 @@ def _():
     chart = make_chart()
     chart.set_option({"schema_version": CHART_OPTION_SCHEMA_VERSION, "series": []})
     assert_eq(chart.option()["schema_version"], CHART_OPTION_SCHEMA_VERSION)
-    for invalid in (0, CHART_OPTION_SCHEMA_VERSION + 1, "invalid", True):
+    for invalid in (
+        0,
+        CHART_OPTION_SCHEMA_VERSION + 1,
+        1.0,
+        "1",
+        "invalid",
+        True,
+    ):
         try:
             chart.set_option({"schema_version": invalid, "series": []})
         except ValueError:
