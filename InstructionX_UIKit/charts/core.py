@@ -98,12 +98,9 @@ CHART_OPTION_SCHEMA_VERSION = 1
 def _validate_option_schema(option: dict) -> None:
     """校验图表 option 的显式版本，缺省时保持当前版本语义。"""
     raw_version = option.get("schema_version", CHART_OPTION_SCHEMA_VERSION)
-    if isinstance(raw_version, bool):
+    if isinstance(raw_version, bool) or not isinstance(raw_version, int):
         raise ValueError("图表 option schema_version 必须是整数")
-    try:
-        version = int(raw_version)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("图表 option schema_version 必须是整数") from exc
+    version = raw_version
     if version != CHART_OPTION_SCHEMA_VERSION:
         raise ValueError(
             "不支持的图表 option schema 版本: "
