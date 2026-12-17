@@ -59,7 +59,8 @@ class DensityManager(QObject):
     def apply(self, density: str | None = None) -> None:
         """按当前或指定密度重新扫描根控件树。"""
         if density is not None:
-            self._density = self._validate_density(density)
+            self.set_density(density)
+            return
         self._apply_current()
 
     def _apply_current(self) -> None:
