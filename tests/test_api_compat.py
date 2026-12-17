@@ -23,6 +23,7 @@ ALLOWED_NEW = {
     ("InstructionX_UIKit.layouts", "ChatConversation", "on_ui_deactivated"),
 }
 ALLOWED_SIGNATURE_EXTENSIONS = {
+    ("InstructionX_UIKit.components", "IconButton"): "accessible_name: str | None = None",
     ("InstructionX_UIKit.blueprint", "BlueprintCanvas"): "visual_registry",
     ("InstructionX_UIKit.blueprint", "NodeWidget"): "visual_registry",
     ("InstructionX_UIKit.blueprint", "NodeSpec"): "visual_id",
