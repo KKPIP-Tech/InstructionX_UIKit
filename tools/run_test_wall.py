@@ -71,6 +71,8 @@ def run_test_wall(
                 timeout=timeout_seconds,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             returncode = completed.returncode
             if completed.stdout:
