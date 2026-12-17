@@ -53,8 +53,8 @@
 
 ## 当前自动化证据
 
-- 当前测试分支包含 152 个独立测试脚本。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。修正前的完整墙曾有 3 个绘制像素断言间歇失败，修正后的 151 个既有脚本执行为 151/151 通过，总耗时约 630 秒，仍需保留绘制测试在整墙运行时的节拍风险记录，不能因此放宽像素断言。新增入口脚本需在下一次完整墙复跑中纳入 152/152 证据。
-- `check_spacing.py` 通过。当前测试分支扫描 399 个 Python 文件。
+- 当前测试分支包含 152 个独立测试脚本。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。修正前的完整墙曾有 3 个绘制像素断言间歇失败，新增独立入口后的完整墙执行为 152/152 通过，总耗时约 596 秒，视觉兼容脚本约 125 秒完成。仍需保留绘制测试在整墙运行时的节拍风险记录，不能因此放宽像素断言。
+- `check_spacing.py` 通过。当前测试分支扫描 401 个 Python 文件。
 - Kit 边界审计通过。183 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
 - Demo 烟测通过。82 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，既有 2160x1350 主窗口基线和本轮 `tools/smoke_click.py` 的 1440x900 主窗口烟测均通过。
@@ -76,7 +76,7 @@
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
 - Desktop 扩展新增 `PaintContribution`、`PaintContributionRegistry` 和 `PaintContributionHost`。绘制回调由宿主提供，透明图层使用 QWidget／QPainter，支持层级、可见性、启用状态、上下文更新、异常诊断、注销和 dispose 后订阅释放，不指定 OpenGL 或其他平台图形 API。
 - 无障碍契约增加 `set_accessible()` 和 `accessibility_state()`，覆盖名称、描述、角色、焦点、启用、选中和展开状态。IconButton、DataGrid、CommandPalette、TabWorkspace、BottomPanel 已接入稳定名称，测试在 offscreen 下覆盖自定义名称和宿主内容边界，屏幕阅读器与跨平台原生矩阵仍待验收。
-- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、由 Demo 提供数据的 PropertyGrid 属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、双图表监控、CodeEditor 与 DiffEditor、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、图表、Blueprint 和编辑器示例数据。工作台工具栏提供亮色／暗色主题和 Compact／Standard／Touch 密度切换。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
+- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、由 Demo 提供数据的 PropertyGrid 属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、双图表监控、CodeEditor 与 DiffEditor、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、图表、Blueprint 和编辑器示例数据。工作台工具栏提供亮色／暗色／系统主题和 Compact／Standard／Touch 密度切换，并可通过 `python -m demo.showcase_main` 独立启动。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
 - 代码编辑器 Demo 增加独立 JSON 编辑器标签页，示例对象、重置操作和校验状态均由 Demo 页面提供，`smoke_click.py` 已覆盖新增页面渲染。
 
 ## 跨平台状态
