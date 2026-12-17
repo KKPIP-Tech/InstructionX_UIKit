@@ -25,6 +25,8 @@ class LogViewer(QPlainTextEdit):
     def __init__(self, max_lines: int = 5000, parent=None) -> None:
         super().__init__(parent)
         self._max_lines = self._validate_max_lines(max_lines)
+        self._filter_text = ""
+        self._auto_scroll = True
         self.setReadOnly(True)
         self.setUndoRedoEnabled(False)
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -34,6 +36,25 @@ class LogViewer(QPlainTextEdit):
     def max_lines(self) -> int:
         """返回最多保留的日志行数。"""
         return self._max_lines
+
+    @property
+    def filter_text(self) -> str:
+        """返回当前的大小写不敏感文本过滤条件。"""
+        return self._filter_text
+
+    def set_filter_text(self, text: str) -> None:
+        """设置展示过滤条件，空字符串表示显示全部日志。"""
+        self._filter_text = str(text)
+        self._apply_filter()
+
+    @property
+    def auto_scroll(self) -> bool:
+        """返回追加日志时是否跟随滚动到末尾。"""
+        return self._auto_scroll
+
+    def set_auto_scroll(self, enabled: bool) -> None:
+        """设置追加日志时是否自动滚动到末尾。"""
+        self._auto_scroll = bool(enabled)
 
     def set_max_lines(self, max_lines: int) -> None:
         """设置最多保留的日志行数并立即裁剪已有内容。"""
@@ -57,7 +78,7 @@ class LogViewer(QPlainTextEdit):
         if not materialized:
             return
         scroll_bar = self.verticalScrollBar()
-        follow_tail = scroll_bar.value() >= scroll_bar.maximum()
+        follow_tail = self._auto_scroll and scroll_bar.value() >= scroll_bar.maximum()
         cursor = self.textCursor()
         cursor.movePosition(QTextCursor.End)
         if self.toPlainText():
@@ -66,6 +87,7 @@ class LogViewer(QPlainTextEdit):
         self._trim_excess()
         if follow_tail:
             scroll_bar.setValue(scroll_bar.maximum())
+        self._apply_filter()
         for line in materialized:
             self.line_appended.emit(line)
 
@@ -77,6 +99,7 @@ class LogViewer(QPlainTextEdit):
         if len(materialized) > self._max_lines:
             materialized = materialized[-self._max_lines :]
         self.setPlainText("\n".join(materialized))
+        self._apply_filter()
 
     def clear_log(self) -> None:
         """清空日志内容。"""
@@ -102,3 +125,13 @@ class LogViewer(QPlainTextEdit):
         cursor.setPosition(first_kept.position(), QTextCursor.KeepAnchor)
         cursor.removeSelectedText()
         self.lines_trimmed.emit(excess)
+
+    def _apply_filter(self) -> None:
+        """按调用方条件隐藏不匹配的文本块。"""
+        condition = self._filter_text.casefold()
+        document = self.document()
+        block = document.begin()
+        while block.isValid():
+            block.setVisible(not condition or condition in block.text().casefold())
+            block = block.next()
+        document.markContentsDirty(0, document.characterCount())
