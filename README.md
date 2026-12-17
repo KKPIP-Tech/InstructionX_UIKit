@@ -17,7 +17,7 @@
 - **RHI 与大规模数据**：Chart 与 Blueprint 真实窗口默认使用 `QCanvasPainterWidget + QRhi`，由 Qt 自动选择 Direct3D 11 / Metal / Vulkan 等平台 API，不强制 OpenGL；显式 `rhi` 后端或 Canvas 能力不足时使用 `QQuickView + Scene Graph` 完整快照回退。运行时按「绘图区像素宽」自动降采样并保留逐像素列极值，紧凑存储与零拷贝摄入避免深拷贝大数组。真实 4K 性能门槛尚未通过，`gpuDirect` 仅保留 option 兼容，不再创建 VBO / GLSL 管线；详见验收记录。
 - **实时数据接入**：`chart.stream()` 提供无锁环形缓冲（单写单读）+ 帧合并（不丢点）+ 定时入图；生产者在任意线程写入、界面按刷新节奏取数，滚动窗口写满丢最旧。
 - **蓝图节点图**：类 UE5 Blueprint / ComfyUI 的节点图编辑器，支持右键建节点、引脚拖线、类型校验、序列化与执行状态模拟。
-- **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器。
+- **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器、JSON 编辑器和 Markdown 源码／预览编辑器。
 - **完整图标库**：内置 Iconoir v7.12.1 的 1,383 Regular + 288 Solid（共 1,671 个 SVG），提供 `Icon` / `get_icon` / `get_pixmap` / `icon_svg` / `search_icons` / `icon_names` 接口，可设置尺寸、颜色与描边宽度；Demo「设计令牌 → 图标库」可搜索、过滤与预览全部图标。
 - **职责分离**：`InstructionX_UIKit/` 为纯 Kit 包（零假数据、零 Demo 逻辑，一切内容由调用方 API 传入，无内容时显示优雅空占位）；`demo/` 为独立演示程序（**11 大类、80 个演示页**，每页顶部附「用法」代码示例）。
 

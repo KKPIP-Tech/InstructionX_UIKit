@@ -154,7 +154,7 @@ NAV = [
         ("blueprint", "蓝图（节点图）", blueprint.create_page),
     ])),
     ("code_editor", "代码编辑器", _register([
-        ("code_editor", "代码编辑器（编辑器 / Diff / JSON 对比）", code_editor.create_page),
+        ("code_editor", "代码编辑器（编辑器 / Diff / JSON / Markdown）", code_editor.create_page),
     ])),
     ("desktop", "桌面扩展", _register([
         ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),
