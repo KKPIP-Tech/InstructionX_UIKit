@@ -81,7 +81,7 @@ print(tm.mode)                   # 当前模式
 ```
 
 - `apply(app)` 之后调用 `set_mode` / `toggle` 会自动重新生成 QSS 并设置到 QApplication，所有 QSS 控件即时换肤。`system` 使用 Qt 的公共 `styleHints().colorScheme()` 或调色板推断当前系统亮暗，不调用平台专用 API；`mode` 保留请求值，`effective_mode` 返回实际生效的 `light` 或 `dark`。
-- `theme_changed(str)` 信号发射 `"light"` / `"dark"`，组件库自绘控件已在内部连接；业务自绘代码也应连接它触发 `update()`：
+- `theme_changed(str)` 信号发射实际生效的 `"light"` / `"dark"`，即使请求模式是 `system` 也不会发射 `"system"`。组件库自绘控件已在内部连接；业务自绘代码也应连接它触发 `update()`：
 
 ```python
 ThemeManager.instance().theme_changed.connect(lambda mode: self.update())
