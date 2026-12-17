@@ -24,6 +24,7 @@ class TestResult:
     name: str
     returncode: int
     duration_seconds: float
+    timed_out: bool = False
 
 
 def discover_tests(root: Path, pattern: str = "test_*.py") -> list[Path]:
@@ -42,6 +43,7 @@ def run_test_wall(
     font_dir: str | None = None,
     pattern: str = "test_*.py",
     fail_fast: bool = False,
+    timeout_seconds: float | None = 300.0,
 ) -> list[TestResult]:
     """运行测试墙并返回每个脚本的退出结果。"""
 
@@ -58,20 +60,33 @@ def run_test_wall(
     results: list[TestResult] = []
     for test_path in tests:
         started = __import__("time").monotonic()
-        completed = subprocess.run(
-            [sys.executable, str(test_path)],
-            cwd=root,
-            env=environment,
-            check=False,
-        )
+        timed_out = False
+        try:
+            completed = subprocess.run(
+                [sys.executable, str(test_path)],
+                cwd=root,
+                env=environment,
+                check=False,
+                timeout=timeout_seconds,
+            )
+            returncode = completed.returncode
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            returncode = 124
+            print(
+                f"TIMEOUT {test_path.relative_to(root).as_posix()} "
+                f"after {timeout_seconds:g}s",
+                file=sys.stderr,
+            )
         results.append(
             TestResult(
                 name=test_path.relative_to(root).as_posix(),
-                returncode=completed.returncode,
+                returncode=returncode,
                 duration_seconds=__import__("time").monotonic() - started,
+                timed_out=timed_out,
             )
         )
-        if fail_fast and completed.returncode != 0:
+        if fail_fast and returncode != 0:
             break
     return results
 
@@ -83,6 +98,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--font-dir", default=None, help="传给 QT_QPA_FONTDIR 的系统字体目录")
     parser.add_argument("--pattern", default="test_*.py", help="tests 目录中的 glob 模式")
     parser.add_argument("--fail-fast", action="store_true", help="首个失败后停止")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=300.0,
+        help="每个独立测试脚本的超时秒数，0 表示不设超时",
+    )
     parser.add_argument("--json", action="store_true", help="输出 JSON 摘要")
     return parser
 
@@ -98,6 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         font_dir=args.font_dir,
         pattern=args.pattern,
         fail_fast=args.fail_fast,
+        timeout_seconds=None if args.timeout == 0 else args.timeout,
     )
     failed = [result for result in results if result.returncode != 0]
     payload = {
