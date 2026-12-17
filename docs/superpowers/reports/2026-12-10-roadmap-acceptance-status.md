@@ -43,9 +43,9 @@
 
 ## 当前自动化证据
 
-- 140 个独立测试脚本在 2026-12-17 的完整测试墙中退出码全部为 0。最新一轮来源为 `uniform_style@be3566a`、`uniform_test@a4d084c`，新增控件高度令牌、非 QWidget 绘制贡献、Showcase Workbench、浮动 Dock 屏幕边界、Dock 自动隐藏、多窗口布局、Chart option schema 和独立 ChartOptionModel 回归均已纳入统计。窗口移动和缩放证据改为记录阶段内真实几何变化，复杂窗口短测阶段延长到 0.5 秒，避免平台窗口启动调度和正弦阶段结束点造成误报，`test_canvas_resize.py` 单独重跑 5 次并随本轮完整墙通过。
-- `check_spacing.py` 通过。当前测试分支扫描 378 个 Python 文件。
-- Kit 边界审计通过。175 个 Kit Python 文件没有导入 Demo、tests 或 main。
+- 141 个独立测试脚本在 2026-12-17 的完整测试墙中退出码全部为 0。最新一轮来源为 `uniform_style@c6edea3`、`uniform_test@592c16a`，新增控件高度令牌、非 QWidget 绘制贡献、Showcase Workbench、浮动 Dock 屏幕边界、Dock 自动隐藏、多窗口布局、LogViewer、Chart option schema 和独立 ChartOptionModel 回归均已纳入统计。窗口移动和缩放证据改为记录阶段内真实几何变化，复杂窗口短测阶段延长到 0.5 秒，避免平台窗口启动调度和正弦阶段结束点造成误报，`test_canvas_resize.py` 单独重跑 5 次并随本轮完整墙通过。
+- `check_spacing.py` 通过。当前测试分支扫描 380 个 Python 文件。
+- Kit 边界审计通过。176 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
 - Demo 烟测通过。82 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，既有 2160x1350 主窗口基线和本轮 `tools/smoke_click.py` 的 1440x900 主窗口烟测均通过。
 - Canvas 真实窗口 3840×2160 逻辑尺寸五轮、每轮 60 秒诊断已完成，五轮几何、裁剪、颜色、模型同步、隐藏暂停和恢复均通过，但呈现门禁全部失败。两路平均 FPS 约 38.19–42.04，最坏 P95 约 30.71 ms，最坏 P99 约 33.49 ms，单次帧间隔最大约 318.51 ms；应用绘制最大约 4.49 ms，同步最大约 4.55 ms。原始报告保存在本机 `temp/performance/canvas_stream_4k_5x60/`，这是功能和瓶颈证据，不能视为最终物理 4K 发布通过。
