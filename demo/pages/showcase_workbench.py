@@ -131,7 +131,6 @@ class ShowcaseWorkbench(QMainWindow):
         theme_combo.addItem("亮色", "light")
         theme_combo.addItem("暗色", "dark")
         theme_combo.addItem("跟随系统", "system")
-        theme_combo.addItem("跟随系统", "system")
         theme_combo.currentIndexChanged.connect(
             lambda index: ThemeManager.instance().set_mode(
                 theme_combo.itemData(index)
