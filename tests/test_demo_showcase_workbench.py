@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QComboBox
 from InstructionX_UIKit.blueprint import BlueprintCanvas
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor
-from InstructionX_UIKit.components import DataGrid
+from InstructionX_UIKit.components import DataGrid, PropertyGrid
 from demo.pages.showcase_workbench import ShowcaseWorkbench, create_page
 
 
@@ -61,6 +61,9 @@ def main() -> int:
             "showcase.tasks",
         ),
     )
+    properties = page.findChild(PropertyGrid, "showcase-property-grid")
+    check("Demo 属性 Dock 使用 Demo 提供的 PropertyGrid 数据",
+          properties is not None and properties.value("sample_rows") == 6)
 
     grid = page.findChild(DataGrid, "showcase-data-grid")
     check("Demo DataGrid 使用 Demo 自己提供的六行数据", grid is not None
