@@ -59,6 +59,11 @@ def main() -> int:
         manager.set_density("standard")
         assert button.size_name() == "md"
         assert changes == ["compact", "touch", "standard"]
+        manager.apply("touch")
+        assert manager.density == "touch"
+        assert changes == ["compact", "touch", "standard", "touch"]
+        manager.apply()
+        assert manager.density == "touch"
         root.close()
 
     def invalid_root_and_density() -> None:
