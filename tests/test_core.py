@@ -205,6 +205,13 @@ def _():
     assert_eq(app.styleSheet(), build_qss(tk.LIGHT))
     assert_eq(T("space.4"), 16)
 
+    tm.set_mode("system")
+    assert_eq(tm.mode, "system")
+    if tm.effective_mode not in ("light", "dark"):
+        raise AssertionError("system 模式必须解析为亮色或暗色")
+    assert tm.tokens in (tk.LIGHT, tk.DARK)
+    tm.set_mode("light")
+
     # 非法模式
     try:
         tm.set_mode("blue")
