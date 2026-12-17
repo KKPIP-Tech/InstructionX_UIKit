@@ -46,8 +46,8 @@ __all__ = [
     "set_font",
 ]
 
-#: 合法主题模式
-MODES = ("light", "dark")
+#: 合法主题模式；``system`` 由 Qt 当前平台调色板解析为亮色或暗色。
+MODES = ("light", "dark", "system")
 
 # ---------------------------------------------------------------------------
 # 尺寸速查表
@@ -96,7 +96,7 @@ class ThemeManager(QObject):
         ThemeManager.instance().toggle()        # 切换暗色
     """
 
-    #: 主题切换信号，参数为 "light" / "dark"
+    #: 主题切换信号，参数为生效的 "light" / "dark" 模式。
     theme_changed = Signal(str)
 
     _instance = None
@@ -104,6 +104,7 @@ class ThemeManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._mode = "light"
+        self._effective_mode = "light"
         self._app = None  # 已 apply 过的 QApplication（弱语义，仅用于自动重应用）
 
     # -- 单例 ------------------------------------------------------------
@@ -117,13 +118,18 @@ class ThemeManager(QObject):
     # -- 状态 ------------------------------------------------------------
     @property
     def mode(self) -> str:
-        """当前模式：``"light"`` 或 ``"dark"``，默认 ``"light"``。"""
+        """当前请求模式：``"light"``、``"dark"`` 或 ``"system"``。"""
         return self._mode
+
+    @property
+    def effective_mode(self) -> str:
+        """当前实际使用的令牌模式，始终为 ``"light"`` 或 ``"dark"``。"""
+        return self._effective_mode
 
     @property
     def tokens(self) -> dict:
         """当前模式的令牌字典。"""
-        return DARK if self._mode == "dark" else LIGHT
+        return DARK if self._effective_mode == "dark" else LIGHT
 
     # -- 操作 ------------------------------------------------------------
     def set_mode(self, mode: str) -> None:
@@ -134,18 +140,19 @@ class ThemeManager(QObject):
         """
         if mode not in MODES:
             raise ValueError(f"未知主题模式: {mode!r}，应为 {MODES} 之一")
-        if mode == self._mode:
+        if mode == self._mode and mode != "system":
             return
         self._mode = mode
+        self._effective_mode = self._resolve_mode()
         # 同步令牌状态机（发射 TokenState.mode_changed）
-        TokenState.instance()._sync_mode(mode)
+        TokenState.instance()._sync_mode(self._effective_mode)
         if self._app is not None:
             self.apply(self._app)
-        self.theme_changed.emit(mode)
+        self.theme_changed.emit(self._effective_mode)
 
     def toggle(self) -> None:
         """在亮 / 暗之间切换。"""
-        self.set_mode("dark" if self._mode == "light" else "light")
+        self.set_mode("dark" if self._effective_mode == "light" else "light")
 
     def apply(self, app: QApplication = None) -> None:
         """生成并设置全局 QSS（含基础样式、字体、调色板）。"""
@@ -154,11 +161,31 @@ class ThemeManager(QObject):
         if app is None:
             raise RuntimeError("ThemeManager.apply 需要可用的 QApplication 实例")
         self._app = app
+        self._effective_mode = self._resolve_mode(app)
+        TokenState.instance()._sync_mode(self._effective_mode)
         tokens = self.tokens
         app.setStyle("Fusion")
         app.setFont(_build_font(tokens))
         app.setPalette(_build_palette(tokens))
         app.setStyleSheet(build_qss(tokens))
+
+    def _resolve_mode(self, app: QApplication = None) -> str:
+        """通过 Qt 公共 API 将 system 模式解析为亮色或暗色。"""
+        if self._mode != "system":
+            return self._mode
+        app = app or self._app or QApplication.instance()
+        if app is None:
+            return "light"
+        hints = getattr(app, "styleHints", lambda: None)()
+        scheme = getattr(hints, "colorScheme", lambda: None)() if hints else None
+        if scheme is not None:
+            name = getattr(scheme, "name", lambda: str(scheme))()
+            if str(name).casefold().endswith("dark"):
+                return "dark"
+            if str(name).casefold().endswith("light"):
+                return "light"
+        color = app.palette().color(QPalette.Window)
+        return "dark" if color.lightness() < 128 else "light"
 
 
 def T(key: str):
