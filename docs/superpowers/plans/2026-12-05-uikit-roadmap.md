@@ -45,7 +45,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Foundation | tokens、theme、icons、QSS、动画令牌 | 已有基础，需继续统一契约 |
 | Components | 当前组件审计为 60 个实际控件 | 已有基础，需继续统一 API、密度和状态矩阵 |
 | Layouts | 13 个响应式布局 | 已有基础，尚未形成 Workspace/Docking |
-| Visualization | ChartWidget、采样、流式、Canvas/RHI | 部分具备，Chart option schema v1 已冻结，仍需 Model 分离、导出和真实性能；Canvas Item 已完成五轮 60 秒离屏稳定性诊断，真实窗口与 4K 门禁仍待建设 |
+| Visualization | ChartWidget、采样、流式、Canvas/RHI | 部分具备，独立 ChartOptionModel 与 option schema v1 已完成，仍需导出和真实性能；Canvas Item 已完成五轮 60 秒离屏稳定性诊断，真实窗口与 4K 门禁仍待建设 |
 | Editors | CodeEditor、DiffEditor、MarkdownView | 部分具备，需 JSON/SQL/Log、IME 和大文件基准 |
 | Graph | BlueprintGraph、Canvas、NodeRegistry、序列化 | 部分具备，需 Undo/Redo、空间索引和通用扩展 |
 | Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView | 已形成可组合工作区骨架，Dock 基础拆分、拆分持久化、缺失面板占位、宿主迁移接口、浮动面板屏幕边界和 20 面板离屏基线已具备，复杂拖动、多窗口仍待建设 |
