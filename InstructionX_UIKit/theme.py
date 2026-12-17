@@ -106,7 +106,6 @@ class ThemeManager(QObject):
         self._mode = "light"
         self._effective_mode = "light"
         self._app = None  # 已 apply 过的 QApplication（弱语义，仅用于自动重应用）
-        self._system_hints = None
 
     # -- 单例 ------------------------------------------------------------
     @classmethod
@@ -162,7 +161,6 @@ class ThemeManager(QObject):
         if app is None:
             raise RuntimeError("ThemeManager.apply 需要可用的 QApplication 实例")
         self._app = app
-        self._bind_system_theme(app)
         self._effective_mode = self._resolve_mode(app)
         TokenState.instance()._sync_mode(self._effective_mode)
         tokens = self.tokens
@@ -170,24 +168,6 @@ class ThemeManager(QObject):
         app.setFont(_build_font(tokens))
         app.setPalette(_build_palette(tokens))
         app.setStyleSheet(build_qss(tokens))
-
-    def _bind_system_theme(self, app: QApplication) -> None:
-        """监听 Qt 系统色彩提示，保持 system 模式可热更新。"""
-        hints = getattr(app, "styleHints", lambda: None)()
-        signal = getattr(hints, "colorSchemeChanged", None) if hints else None
-        if signal is None or hints is self._system_hints:
-            return
-        self._system_hints = hints
-        signal.connect(self._on_system_scheme_changed)
-
-    def _on_system_scheme_changed(self, *_args) -> None:
-        """系统色彩方案变化时重新应用当前 system 主题。"""
-        if self._mode == "system" and self._app is not None:
-            previous = self._effective_mode
-            self._effective_mode = self._resolve_mode(self._app)
-            if self._effective_mode != previous:
-                self.apply(self._app)
-                self.theme_changed.emit(self._effective_mode)
 
     def _resolve_mode(self, app: QApplication = None) -> str:
         """通过 Qt 公共 API 将 system 模式解析为亮色或暗色。"""
