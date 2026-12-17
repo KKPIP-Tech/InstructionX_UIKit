@@ -2537,10 +2537,13 @@ viewer = LogViewer(max_lines=5000)
 viewer.line_appended.connect(lambda line: print("已显示", line))
 viewer.append_lines(["[INFO] 工作区已启动", "[WARN] 配置缺少可选字段"])
 viewer.set_max_lines(2000)
+viewer.set_filter_text("warn")       # 只显示匹配文本的日志块
+viewer.set_auto_scroll(False)         # 由宿主控制是否跟随最新日志
 viewer.clear_log()
 ```
 
 `line_count()` 返回当前行数，`lines_trimmed` 报告一次批量裁剪的旧行数量。
+过滤只影响显示，不修改宿主传入的原始日志行；过滤文本大小写不敏感，传入空文本会恢复全部显示。
 该组件可以直接嵌入 `BottomPanel`，底部面板标题和日志数据仍由 Demo 或宿主应用
 负责。
 
