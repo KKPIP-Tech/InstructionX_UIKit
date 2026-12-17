@@ -251,7 +251,8 @@ class ShowcaseWorkbench(QMainWindow):
 
         inspector = QLabel(
             "面板内容由 Demo 提供\n\n"
-            "这里可以替换为宿主的 PropertyGrid 或 PropertyEditorContribution。"
+            "这里可以替换为宿主的 PropertyGrid 或 PropertyEditorContribution。\n"
+            "标题栏移入时展开，点击‘固定’可关闭自动隐藏。"
         )
         inspector.setWordWrap(True)
         set_property(inspector, "role", "secondary")
@@ -266,7 +267,7 @@ class ShowcaseWorkbench(QMainWindow):
         self._dock.add_panel(
             DockPanelSpec(
                 "showcase.inspector", "属性", owner="demo.showcase",
-                area="right", panel_type="property",
+                area="right", panel_type="property", auto_hide=True,
             ),
             inspector,
         )
