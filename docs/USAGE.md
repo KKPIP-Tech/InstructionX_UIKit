@@ -1516,6 +1516,16 @@ window = create_standalone_host()
 window.show()
 ```
 
+完整的 Showcase Workbench 也可以脱离主 Demo 直接启动，不加载 InstructionX
+服务或业务模块：
+
+```powershell
+.venv\Scripts\python.exe -m demo.showcase_main
+```
+
+该入口的所有示例数据、属性、任务、图表序列和编辑器文本均由 Demo 页面提供，
+UIKit 仍只提供组件和工作区 API。
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python
