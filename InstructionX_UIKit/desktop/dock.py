@@ -11,13 +11,16 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QEvent, QPoint, QTimer, Qt, Signal
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
     QLabel,
     QMainWindow,
+    QSizePolicy,
+    QToolButton,
+    QHBoxLayout,
     QVBoxLayout,
     QWidget,
 )
@@ -25,7 +28,12 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.theme import T, set_font, set_property
 from .layout import PanelPlacement, WorkspaceLayout
 
-__all__ = ["DockPanelSpec", "MissingDockPanel", "DockManager"]
+__all__ = [
+    "DockPanelSpec",
+    "MissingDockPanel",
+    "AutoHideDockWidget",
+    "DockManager",
+]
 
 _AREA_TO_QT = {
     "left": Qt.LeftDockWidgetArea,
@@ -49,6 +57,7 @@ class DockPanelSpec:
     closable: bool = True
     movable: bool = True
     floatable: bool = True
+    auto_hide: bool = False
 
     def __post_init__(self) -> None:
         panel_id = str(self.panel_id).strip()
@@ -68,6 +77,7 @@ class DockPanelSpec:
         object.__setattr__(self, "closable", bool(self.closable))
         object.__setattr__(self, "movable", bool(self.movable))
         object.__setattr__(self, "floatable", bool(self.floatable))
+        object.__setattr__(self, "auto_hide", bool(self.auto_hide))
 
 
 class MissingDockPanel(QFrame):
@@ -106,12 +116,198 @@ class _DockEntry:
     dock: QDockWidget
 
 
+class _AutoHideTitleBar(QFrame):
+    """自动隐藏 Dock 使用的轻量标题栏。"""
+
+    entered = Signal()
+    left = Signal()
+    pin_requested = Signal()
+
+    def __init__(self, title: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        set_property(self, "role", "dock-title")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(T("space.2"), 0, T("space.2"), 0)
+        layout.setSpacing(T("space.1"))
+        label = QLabel(title, self)
+        label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        set_font(label, "sm", "semibold")
+        layout.addWidget(label)
+        pin = QToolButton(self)
+        pin.setText("固定")
+        pin.setToolTip("固定面板")
+        pin.setAccessibleName("固定面板")
+        pin.setAutoRaise(True)
+        pin.clicked.connect(self.pin_requested)
+        layout.addWidget(pin)
+
+    def enterEvent(self, event) -> None:
+        self.entered.emit()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.left.emit()
+        super().leaveEvent(event)
+
+
+class AutoHideDockWidget(QDockWidget):
+    """支持悬停展开的 Dock 控件。
+
+    自动隐藏只控制面板内容的展开与收起，仍保留原生 ``QDockWidget``
+    的停靠、浮动、键盘和平台窗口行为。宿主可以通过
+    ``set_auto_hide_enabled`` 显式切换状态。
+    """
+
+    auto_hide_changed = Signal(bool)
+    auto_hide_visibility_changed = Signal(bool)
+
+    def __init__(self, title: str, parent=None) -> None:
+        super().__init__(title, parent)
+        self._content: QWidget | None = None
+        self._title_bar: _AutoHideTitleBar | None = None
+        self._auto_hide_enabled = False
+        self._content_revealed = True
+        self._normal_size = self.size()
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.setInterval(260)
+        self._hide_timer.timeout.connect(self._collapse_if_outside)
+
+    @property
+    def auto_hide_enabled(self) -> bool:
+        """返回是否启用悬停自动隐藏。"""
+        return self._auto_hide_enabled
+
+    @property
+    def auto_hide_revealed(self) -> bool:
+        """返回内容当前是否展开。"""
+        return self._content_revealed
+
+    def setWidget(self, widget: QWidget) -> None:  # noqa: N802
+        if self._content is not None:
+            self._content.removeEventFilter(self)
+        super().setWidget(widget)
+        self._content = widget
+        if self._auto_hide_enabled:
+            widget.installEventFilter(self)
+
+    def set_auto_hide_enabled(self, enabled: bool) -> None:
+        """切换自动隐藏状态，启用时保留面板内容和停靠位置。"""
+        enabled = bool(enabled)
+        if enabled == self._auto_hide_enabled:
+            return
+        self._hide_timer.stop()
+        self._auto_hide_enabled = enabled
+        if enabled:
+            self._normal_size = self.size()
+            self._install_title_bar()
+            if self._content is not None:
+                self._content.installEventFilter(self)
+            self._reveal()
+        else:
+            if self._content is not None:
+                self._content.removeEventFilter(self)
+                self._content.show()
+            self._content_revealed = True
+            self._remove_title_bar()
+            self.updateGeometry()
+            self.auto_hide_visibility_changed.emit(True)
+        self.auto_hide_changed.emit(enabled)
+
+    def reveal_auto_hide(self) -> None:
+        """显式展开自动隐藏面板。"""
+        if self._auto_hide_enabled:
+            self._reveal()
+
+    def collapse_auto_hide(self) -> None:
+        """显式收起自动隐藏面板。"""
+        if self._auto_hide_enabled:
+            self._collapse()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if self._auto_hide_enabled and watched in (self._title_bar, self._content):
+            if event.type() == QEvent.Enter:
+                self._reveal()
+            elif event.type() == QEvent.Leave:
+                self._hide_timer.start()
+        return super().eventFilter(watched, event)
+
+    def _install_title_bar(self) -> None:
+        if self._title_bar is not None:
+            return
+        title_bar = _AutoHideTitleBar(self.windowTitle(), self)
+        title_bar.entered.connect(self._reveal)
+        title_bar.left.connect(lambda: self._hide_timer.start())
+        title_bar.pin_requested.connect(lambda: self.set_auto_hide_enabled(False))
+        self._title_bar = title_bar
+        self.setTitleBarWidget(title_bar)
+        title_bar.installEventFilter(self)
+
+    def _remove_title_bar(self) -> None:
+        if self._title_bar is None:
+            return
+        self._title_bar.removeEventFilter(self)
+        self._title_bar.deleteLater()
+        self._title_bar = None
+        self.setTitleBarWidget(None)
+
+    def _reveal(self) -> None:
+        self._hide_timer.stop()
+        if self._content is None:
+            return
+        if not self._content_revealed:
+            self._content.show()
+            if self._normal_size.isValid():
+                self.resize(self._normal_size)
+            self._content_revealed = True
+            self.updateGeometry()
+            self.auto_hide_visibility_changed.emit(True)
+
+    def _collapse_if_outside(self) -> None:
+        if not self._auto_hide_enabled or self._pointer_inside():
+            return
+        self._collapse()
+
+    def _collapse(self) -> None:
+        if self._content is None or not self._content_revealed:
+            return
+        if self._normal_size.isValid():
+            self._normal_size = self.size()
+        self._content.hide()
+        self._content_revealed = False
+        self.resize(self._collapsed_size())
+        self.updateGeometry()
+        self.auto_hide_visibility_changed.emit(False)
+
+    def _pointer_inside(self) -> bool:
+        position = QCursor.pos()
+        for widget in (self._title_bar, self._content):
+            if widget is not None and widget.isVisible():
+                local = widget.mapFromGlobal(position)
+                if widget.rect().contains(local):
+                    return True
+        return False
+
+    def _collapsed_size(self):
+        title_size = (
+            self._title_bar.sizeHint()
+            if self._title_bar is not None
+            else self.sizeHint()
+        )
+        return self._normal_size.__class__(
+            max(120, title_size.width()), max(24, title_size.height() + 2)
+        )
+
+
 class DockManager(QWidget):
     """面向 ``QMainWindow`` 的 Dock 面板注册和布局管理器。"""
 
     panel_added = Signal(str)
     panel_removed = Signal(str)
     active_panel_changed = Signal(object)
+    auto_hide_changed = Signal(str, bool)
+    auto_hide_visibility_changed = Signal(str, bool)
 
     def __init__(self, host: QMainWindow, workspace_id: str = "default", parent=None):
         if not isinstance(host, QMainWindow):
@@ -159,7 +355,7 @@ class DockManager(QWidget):
         if spec.panel_id in self._entries:
             raise ValueError(f"面板 ID 已存在: {spec.panel_id!r}")
 
-        dock = QDockWidget(spec.title, self._host)
+        dock = AutoHideDockWidget(spec.title, self._host)
         dock.setObjectName(spec.panel_id)
         dock.setProperty("owner", spec.owner)
         dock.setProperty("panel_id", spec.panel_id)
@@ -179,6 +375,18 @@ class DockManager(QWidget):
         if spec.area == "float":
             dock.setFloating(True)
         self._entries[spec.panel_id] = _DockEntry(spec, dock)
+        dock.auto_hide_changed.connect(
+            lambda enabled, panel_id=spec.panel_id: self.auto_hide_changed.emit(
+                panel_id, enabled
+            )
+        )
+        dock.auto_hide_visibility_changed.connect(
+            lambda visible, panel_id=spec.panel_id: self.auto_hide_visibility_changed.emit(
+                panel_id, visible
+            )
+        )
+        if spec.auto_hide:
+            dock.set_auto_hide_enabled(True)
         self.panel_added.emit(spec.panel_id)
         return dock
 
@@ -208,6 +416,19 @@ class DockManager(QWidget):
             return False
         dock.setVisible(bool(visible))
         return True
+
+    def set_panel_auto_hide(self, panel_id: str, enabled: bool) -> bool:
+        """设置面板的悬停自动隐藏状态。"""
+        dock = self.panel(panel_id)
+        if not isinstance(dock, AutoHideDockWidget):
+            return False
+        dock.set_auto_hide_enabled(enabled)
+        return True
+
+    def panel_auto_hide(self, panel_id: str) -> bool:
+        """返回面板是否启用悬停自动隐藏。"""
+        dock = self.panel(panel_id)
+        return isinstance(dock, AutoHideDockWidget) and dock.auto_hide_enabled
 
     def split_panel(
         self,
@@ -339,6 +560,11 @@ class DockManager(QWidget):
                     tab_group=tab_group,
                     visible=dock.isVisible(),
                     floating_geometry=geometry,
+                    auto_hide=(
+                        dock.auto_hide_enabled
+                        if isinstance(dock, AutoHideDockWidget)
+                        else False
+                    ),
                 )
             )
         if self._split_operations:
@@ -400,6 +626,7 @@ class DockManager(QWidget):
                     continue
                 self._host.addDockWidget(qt_area, dock)
             dock.setVisible(placement.visible)
+            self.set_panel_auto_hide(placement.panel_id, placement.auto_hide)
             if placement.tab_group:
                 tab_groups.setdefault(placement.tab_group, []).append(dock)
 

@@ -3,7 +3,7 @@
 
 from .layout import PanelPlacement, WorkspaceLayout
 from .persistence import LayoutPersistence
-from .dock import DockManager, DockPanelSpec, MissingDockPanel
+from .dock import AutoHideDockWidget, DockManager, DockPanelSpec, MissingDockPanel
 from .tab_workspace import TabWorkspace
 from .floating_panel import FloatingPanel
 from .commands import CommandRegistry, CommandSpec
@@ -45,7 +45,7 @@ from .contributions import (
 
 __all__ = [
     "PanelPlacement", "WorkspaceLayout", "LayoutPersistence",
-    "DockPanelSpec", "MissingDockPanel", "DockManager",
+    "DockPanelSpec", "MissingDockPanel", "AutoHideDockWidget", "DockManager",
     "TabWorkspace",
     "FloatingPanel",
     "CommandSpec", "CommandRegistry",
