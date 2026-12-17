@@ -24,6 +24,7 @@
 - `NodeSpec.visual_id`、`BlueprintCanvas.visual_registry` 和 `NodeWidget` 工厂接入已经完成。QWidget 软件路径、直接 Canvas 上方的原生节点体和显式 RHI 快照均能消费同一视觉工厂，异常、不可见和非法返回会回退 properties 展示，关闭画布会释放视觉对象。
 - Demo 蓝图页由 Demo 自己创建 `GraphNodeVisualRegistry`、视觉 QWidget、示例文案和销毁回调，CNN 节点展示已加入页面与回归。UIKit 没有加入 Demo 数据或业务逻辑。
 - Demo 增加桌面 UI Contribution 页面，页面、导航、命令、菜单、工具栏和 Dock 均由 demo/pages/desktop_contributions.py 创建，宿主上下文与示例业务逻辑没有进入 Kit。视觉兼容回归覆盖 162 个亮暗页面状态并通过最终 RGBA 零差异。
+- Demo 增加 `demo.standalone_host` 独立 PySide6 宿主示例。它从公开 Contribution API 创建自己的 QMainWindow、页面、Dock、命令、菜单和工具栏，并由桌面 Contribution 页面提供打开入口；测试覆盖挂载状态和宿主命令上下文，示例不依赖 InstructionX 主窗口或业务服务。
 - Desktop 扩展增加 `PropertyEditorContribution` 与 `EditorContribution` 契约、注册表和宿主。属性编辑器挂载到 `DockManager`，编辑器挂载到 `TabWorkspace`，支持稳定 ID、版本、类型元数据、语言元数据、可见性／启用条件、工厂、显式销毁回调和 owner 级幂等清理。Demo 工作台已展示两类贡献，所有示例文本、上下文和宿主逻辑仍由 Demo 提供。
 - `DockManager.restore_layout()` 的浮动面板恢复现在会根据 Qt 当前屏幕的可用区域限制位置和尺寸，布局来自已断开的显示器时仍能保留面板而不把窗口恢复到屏幕外。测试覆盖超大尺寸和负坐标的布局快照，未引入平台专用窗口 API；`FloatingPanel.restore_geometry()` 继续遵循相同边界契约。
 - `DockManager` 现在提供活动面板标记，`save_layout()` 会写入 `WorkspaceLayout.active_panel`，`restore_layout()` 会在面板可用时恢复，移除活动面板或显式传入 `None` 会清理状态。`active_panel_changed` 只在状态实际变化时通知宿主，重复设置同一 ID 不会重复发射，测试覆盖未知 ID、保存恢复、面板移除后的清理和信号顺序，活动状态仍由宿主通过 API 提供。
