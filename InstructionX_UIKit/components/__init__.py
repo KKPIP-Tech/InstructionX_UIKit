@@ -57,6 +57,7 @@ from .switch import Switch
 from .table import Table
 from .tabs import Tabs
 from .text_area import TextArea
+from .task_panel import TaskItem, TaskPanel
 from .time_picker import TimePicker
 from .timeline import Timeline
 from .tooltip import set_tooltip

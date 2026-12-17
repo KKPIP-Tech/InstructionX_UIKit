@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor
-from InstructionX_UIKit.components import DataGrid, LogViewer, NavMenu
+from InstructionX_UIKit.components import DataGrid, LogViewer, NavMenu, TaskItem, TaskPanel
 from InstructionX_UIKit.data import DataColumn, DataModel
 from InstructionX_UIKit.desktop import (
     DockManager,
@@ -63,6 +63,7 @@ class ShowcaseWorkbench(QMainWindow):
         self._workspace.set_bottom_panel(
             self._build_log_panel(), "日志", closable=False, visible=True
         )
+        self._build_task_panel()
 
     @property
     def workspace(self) -> WorkspaceView:
@@ -123,7 +124,7 @@ class ShowcaseWorkbench(QMainWindow):
         layout.addWidget(description)
         for text in (
             "左侧导航切换数据、图表、蓝图和编辑器标签。",
-            "右侧属性面板和底部日志面板由 DockManager 管理。",
+            "右侧属性面板和底部日志、任务面板由 UIKit 容器管理。",
             "工具栏的保存与恢复只操作 Demo 内存中的 WorkspaceLayout 快照。",
         ):
             item = QLabel(text)
@@ -282,6 +283,25 @@ class ShowcaseWorkbench(QMainWindow):
             ]
         )
         return log
+
+    def _build_task_panel(self) -> None:
+        # 示例任务和更新状态均由 Demo 提供，TaskPanel 只负责展示。
+        panel = TaskPanel(
+            [
+                TaskItem("workbench-load", "加载工作台示例", "success", 100, "Demo 初始化完成"),
+                TaskItem("workbench-check", "检查组件契约", "running", 68, "正在检查公开 API"),
+            ],
+            title="任务",
+            max_tasks=20,
+        )
+        panel.update_task("workbench-check", progress=82, detail="Demo 检查已完成大半")
+        self._dock.add_panel(
+            DockPanelSpec(
+                "showcase.tasks", "任务", owner="demo.showcase",
+                area="bottom", panel_type="tasks",
+            ),
+            panel,
+        )
 
     def _save_layout(self) -> None:
         self._layout_snapshot = self._dock.save_layout().to_dict()
