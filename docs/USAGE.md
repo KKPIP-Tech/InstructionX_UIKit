@@ -1470,6 +1470,18 @@ paint_host = PaintContributionHost(
 QWidget／QPainter，不指定 OpenGL 或其他平台图形 API，Chart 和 Blueprint 的
 QRhi 后端仍由 Qt 自动选择。
 
+Demo 仓库还提供 `demo.standalone_host.create_standalone_host()` 作为独立
+PySide6 宿主示例。它只依赖 UIKit 的公开 Contribution API 和 PySide6，页面、
+Dock、命令、菜单与工具栏的上下文仍由宿主提供，不依赖 InstructionX 主窗口或
+业务服务。该模块属于 Demo，不会被打包进 Kit 运行时。
+
+```python
+from demo.standalone_host import create_standalone_host
+
+window = create_standalone_host()
+window.show()
+```
+
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
 ```python

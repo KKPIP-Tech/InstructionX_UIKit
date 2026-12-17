@@ -52,7 +52,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列、选区复制与粘贴、多条件过滤、批量行变更 | 已形成离屏和 Windows 真实窗口 10 万行短测，直接模型与复杂代理模型各完成五轮约 50–57 秒、每轮 1800 次双向滚动的长时诊断，正式长期呈现门禁仍待建设 |
 | Interaction | ShortcutManager、组件键盘导航、剪贴板、编辑器与 Graph Undo/Redo | 核心操作契约和组件级实现已具备，跨组件统一焦点／拖放协议及原生平台矩阵仍待建设 |
 | Accessibility | `set_accessible`、`accessibility_state`、核心控件名称与状态 | 已建立统一名称／描述／状态快照，仍需屏幕阅读器和多平台原生验收 |
-| Extension | Page、Panel、Navigation、Menu、Toolbar、Command、PropertyEditor、Editor、GraphNodeVisual、Paint Contribution | 宿主无关的 Contribution API、owner 清理和 Showcase 集成已具备，非 InstructionX 宿主样例仍待补充 |
+| Extension | Page、Panel、Navigation、Menu、Toolbar、Command、PropertyEditor、Editor、GraphNodeVisual、Paint Contribution | 宿主无关的 Contribution API、owner 清理、Showcase 集成和独立 PySide6 宿主样例已具备 |
 
 ## 4. 分阶段路线
 
