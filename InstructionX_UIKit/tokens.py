@@ -434,7 +434,7 @@ class TokenState(QObject):
         except Exception:
             return
         tm = ThemeManager.instance()
-        self._mode = tm.effective_mode
+        self._mode = tm.mode
         tm.theme_changed.connect(self._sync_mode)
 
     # -- 模式 ------------------------------------------------------------
