@@ -32,6 +32,7 @@
 - 新增 `WorkspaceWindowLayout`、`WindowPlacement` 和 `WorkspaceWindowManager`。窗口布局独立保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态，恢复时使用 Qt 屏幕集合并限制到可用区域，找不到原屏幕时回退当前屏幕。管理器只接受宿主提供的顶层 QWidget，不写入平台专用窗口 API，测试覆盖快照往返、缺失窗口诊断、顶层窗口约束和多屏边界修正。
 - 新增 `LogViewer` 纯组件。宿主通过 `append_line()`、`append_lines()` 或 `set_lines()` 提供文本，组件只负责只读展示、有界保留、清空和增量信号，不读取文件或生成日志。测试覆盖批量追加、超限裁剪、行数查询、上限缩减和非法输入。
 - 新增 `JsonEditor` 纯组件。它复用 `CodeEditor` 的 JSON 高亮和编辑能力，提供 JSON 值格式化、文本校验、解析、只读切换和校验信号，非法文本会保留供宿主继续编辑，不读取文件或承载业务对象。
+- Desktop 交互基础设施增加 `FocusManager` 和 `DragDropManager`。前者统一维护宿主提供的 QWidget 焦点顺序并支持前后导航，后者只接收注册 MIME 类型的原始字节并发出状态／载荷信号，关闭时恢复目标控件原有拖放状态。测试覆盖顺序导航、禁用项跳过、载荷拒绝、重复注册和生命周期。
 - 所有 Contribution 宿主均监听注册表注销信号。直接调用 `unregister()` 或 `clear_owner()` 会同步卸载已挂载实例并执行仍可用的显式销毁回调，避免宿主工作区残留页面、Dock、命令、导航、菜单、工具栏、属性编辑器或编辑器。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
@@ -45,7 +46,7 @@
 
 ## 当前自动化证据
 
-- 143 个独立测试脚本在 2026-12-17 的完整测试墙中退出码全部为 0。最终一轮来源为 `uniform_style@72ce1ea`、`uniform_test@067c68c`，新增控件高度令牌、非 QWidget 绘制贡献、Showcase Workbench、浮动 Dock 屏幕边界、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor、JsonEditor Demo 标签页、独立 PySide6 宿主示例、Chart option schema 和独立 ChartOptionModel 回归均已纳入统计。窗口移动和缩放证据改为记录阶段内真实几何变化，复杂窗口短测阶段延长到 0.5 秒，避免平台窗口启动调度和正弦阶段结束点造成误报，`test_canvas_resize.py` 单独重跑 5 次并随本轮完整墙通过。首次完整墙曾出现一次既有 `test_fix_f3.py` NumberRoll 时序断言失败，独立连续重跑 5 次通过后重新执行完整墙并通过，未修改该测试的时序门槛。
+- 当前测试分支包含 145 个独立测试脚本。交互基础设施加入前，143 个脚本的完整测试墙退出码全部为 0，来源为 `uniform_style@72ce1ea`、`uniform_test@067c68c`；FocusManager 与 DragDropManager 已完成独立回归，新增后的 145 脚本完整墙待本轮收尾后重新记录。此前完整墙曾出现一次既有 `test_fix_f3.py` NumberRoll 时序断言失败，独立连续重跑 5 次通过后重新执行完整墙并通过，未修改该测试的时序门槛。
 - `check_spacing.py` 通过。当前测试分支扫描 384 个 Python 文件。
 - Kit 边界审计通过。177 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
