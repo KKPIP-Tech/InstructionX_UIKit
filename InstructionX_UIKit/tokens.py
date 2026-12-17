@@ -15,6 +15,8 @@
 阴影令牌为 ``dict``：``{"blur": int, "offset": (x, y), "color": (r, g, b, a)}``。
 """
 
+from dataclasses import dataclass
+
 from PySide6.QtCore import QEasingCurve, QObject, Signal
 from PySide6.QtGui import QColor, QFont
 
@@ -27,7 +29,27 @@ __all__ = [
     "DURATION",
     "EASING",
     "TokenState",
+    "DensitySpec",
+    "DENSITY_PROFILES",
 ]
+
+
+@dataclass(frozen=True)
+class DensitySpec:
+    """统一密度档位的公共尺寸契约。"""
+
+    name: str
+    size: str
+    control_height: int
+    row_height: int
+    hit_target: int
+
+
+DENSITY_PROFILES = {
+    "compact": DensitySpec("compact", "sm", 22, 22, 28),
+    "standard": DensitySpec("standard", "md", 28, 28, 32),
+    "touch": DensitySpec("touch", "lg", 44, 44, 44),
+}
 
 # ---------------------------------------------------------------------------
 # 字体排版（SPEC §2.2）

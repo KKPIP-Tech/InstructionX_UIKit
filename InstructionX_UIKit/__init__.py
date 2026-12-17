@@ -29,6 +29,8 @@ from .tokens import (
     DURATION,
     EASING,
     TokenState,
+    DensitySpec,
+    DENSITY_PROFILES,
 )
 from .icons import (
     Icon,
@@ -47,6 +49,7 @@ from .icons import (
 )
 from .data import DataColumn, DataFilterProxyModel, DataModel
 from .accessibility import accessibility_state, set_accessible
+from .density import DensityManager
 from .desktop import (
     AutoHideDockWidget,
     DockManager,
@@ -121,6 +124,8 @@ __all__ = [
     "DURATION",
     "EASING",
     "TokenState",
+    "DensitySpec",
+    "DENSITY_PROFILES",
     # icons
     "Icon",
     "get_icon",
@@ -142,6 +147,7 @@ __all__ = [
     # accessibility
     "set_accessible",
     "accessibility_state",
+    "DensityManager",
     # desktop layout
     "PanelPlacement",
     "WorkspaceLayout",
