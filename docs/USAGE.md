@@ -1499,6 +1499,23 @@ panel.show_panel()
 panel.restore_geometry(saved_geometry, screen=window.screen())
 ```
 
+`FocusManager` 为宿主统一维护多个 QWidget 的焦点顺序，并提供前后导航。
+`DragDropManager` 只处理宿主注册的 MIME 类型和原始字节，不解析文件或业务对象。
+
+```python
+from InstructionX_UIKit import DragDropManager, FocusManager
+
+focus = FocusManager(workspace)
+focus.set_focus_order((search_box, table, editor))
+focus.focus_next()
+
+drop = DragDropManager(editor)
+drop.register("application/x-uikit-node", on_node_drop)
+```
+
+``on_node_drop`` 接收 `DragDropPayload`，由宿主决定字节载荷的格式和业务处理。
+管理器会在关闭时移除事件过滤器并恢复目标控件原有的拖放状态。
+
 `CommandRegistry` 只管理命令元数据和调用方提供的回调，快捷键冲突可以在
 绑定到宿主窗口前统一诊断。
 
