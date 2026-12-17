@@ -17,6 +17,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
 from InstructionX_UIKit.components import DataGrid, PropertyGrid
+from InstructionX_UIKit.theme import ThemeManager
 from demo.pages.showcase_workbench import ShowcaseWorkbench, create_page
 
 
@@ -47,6 +48,17 @@ def main() -> int:
               workbench._density_manager.density == "touch")
         density.setCurrentIndex(1)
         app.processEvents()
+    theme = page.findChild(QComboBox, "showcase-theme")
+    check("Showcase 提供亮色和暗色主题切换", theme is not None
+          and [theme.itemData(i) for i in range(theme.count())]
+          == ["light", "dark"])
+    if theme is not None:
+        theme.setCurrentIndex(1)
+        app.processEvents()
+        check("Showcase 可以切换暗色主题", ThemeManager.instance().mode == "dark")
+        theme.setCurrentIndex(0)
+        app.processEvents()
+        check("Showcase 可以恢复亮色主题", ThemeManager.instance().mode == "light")
     check(
         "工作台标签包含概览、数据、图表、蓝图和编辑器",
         workbench.workspace.tab_workspace.tab_ids
