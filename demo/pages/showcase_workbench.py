@@ -43,7 +43,7 @@ from InstructionX_UIKit.desktop import (
     WorkspaceView,
 )
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph
-from InstructionX_UIKit.theme import T, set_font, set_property
+from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 
 from .blueprint import DEMO_OWNER, register_demo_node_types
 from .common import Section, hint_label, make_page, usage_section
@@ -123,6 +123,19 @@ class ShowcaseWorkbench(QMainWindow):
             )
         )
         toolbar.addWidget(density_combo)
+        theme_label = QLabel("主题", toolbar)
+        theme_label.setProperty("role", "secondary")
+        toolbar.addWidget(theme_label)
+        theme_combo = QComboBox(toolbar)
+        theme_combo.setObjectName("showcase-theme")
+        theme_combo.addItem("亮色", "light")
+        theme_combo.addItem("暗色", "dark")
+        theme_combo.currentIndexChanged.connect(
+            lambda index: ThemeManager.instance().set_mode(
+                theme_combo.itemData(index)
+            )
+        )
+        toolbar.addWidget(theme_combo)
         toolbar.addWidget(self._status)
 
     def _build_tabs(self) -> None:
