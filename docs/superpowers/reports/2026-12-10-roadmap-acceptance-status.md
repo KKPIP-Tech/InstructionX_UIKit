@@ -72,7 +72,7 @@
 - `run_realtime.py` 的一次 2 秒真实窗口短测和独立的 `check_native_input.py` 预检均在 Win32 原生输入激活阶段中止，当前 Windows 11 会话中系统光标实际位置为 `(2453, 778)`，没有到达脚本计算的客户区目标。随后通过仓库已有的普通交互任务启动器重试时，Windows 任务计划 API 返回 Access denied；没有提升权限或修改执行策略。该结果属于当前自动化会话的原生输入证据失败，不能替代正式 4K 测量，也不能通过放宽坐标断言处理；原生鼠标和窗口激活门禁仍保持未验证。
 - `check_presentmon.py` 的当前 Windows 11 预检返回码为 6，PresentMon 报告无法启动 trace session，原因是当前会话未获得管理员权限且不属于 `Performance Log Users`，脚本没有提权或修改策略。该预检明确记录 `trace_started: false`，因此真实呈现帧数据、PresentMon 帧时间和最终 4K 门禁仍未验证，不能用离屏或 `frameSubmitted` 结果替代。
 - 跨平台后端策略回归通过。性能脚本不调用 `setGraphicsApi()`，不恢复旧 GL 开关，Windows、Linux 和 macOS 的允许后端集合分别覆盖 Direct3D 11、Vulkan 和 Metal 的平台默认路径，macOS 不把 OpenGL 作为预期后端。该测试只验证策略和脚本边界，不能替代各平台真实窗口验收。
-- Design Token 收敛了 Tabs、NavMenu、Anchor、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖四类组件的运行时取值。`ThemeManager` 增加跨平台 `system` 模式，使用 Qt 公共样式提示或调色板解析为实际亮／暗令牌，核心回归已覆盖。
+- Design Token 收敛了 Tabs、NavMenu、Anchor、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖四类组件的运行时取值。`ThemeManager` 增加跨平台 `system` 模式，使用 Qt 公共样式提示或调色板解析为实际亮／暗令牌，并监听 Qt 色彩方案变化，核心回归已覆盖。
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
 - Desktop 扩展新增 `PaintContribution`、`PaintContributionRegistry` 和 `PaintContributionHost`。绘制回调由宿主提供，透明图层使用 QWidget／QPainter，支持层级、可见性、启用状态、上下文更新、异常诊断、注销和 dispose 后订阅释放，不指定 OpenGL 或其他平台图形 API。
 - 无障碍契约增加 `set_accessible()` 和 `accessibility_state()`，覆盖名称、描述、角色、焦点、启用、选中和展开状态。IconButton、DataGrid、CommandPalette、TabWorkspace、BottomPanel 已接入稳定名称，测试在 offscreen 下覆盖自定义名称和宿主内容边界，屏幕阅读器与跨平台原生矩阵仍待验收。
