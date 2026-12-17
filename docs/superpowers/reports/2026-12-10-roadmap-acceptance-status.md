@@ -33,6 +33,7 @@
 - 新增 `LogViewer` 纯组件。宿主通过 `append_line()`、`append_lines()` 或 `set_lines()` 提供文本，组件只负责只读展示、有界保留、清空和增量信号，不读取文件或生成日志。测试覆盖批量追加、超限裁剪、行数查询、上限缩减和非法输入。
 - 新增 `JsonEditor` 纯组件。它复用 `CodeEditor` 的 JSON 高亮和编辑能力，提供 JSON 值格式化、文本校验、解析、只读切换和校验信号，非法文本会保留供宿主继续编辑，不读取文件或承载业务对象。
 - Desktop 交互基础设施增加 `FocusManager`、`DragDropManager` 和 `ClipboardManager`。前者统一维护宿主提供的 QWidget 焦点顺序并支持前后导航，拖放管理器只接收注册 MIME 类型的原始字节，剪贴板管理器只读写文本和 MIME 原始字节，三者均不解析业务对象。测试覆盖顺序导航、禁用项跳过、载荷拒绝、文本／MIME 往返、重复注册和生命周期。
+- Desktop 交互基础设施增加 `UndoRedoCommand` 与 `UndoRedoManager`。命令栈只保存宿主提供的撤销／重做回调，支持执行后登记、已执行命令登记、有限容量、分支历史清理、异常保持历史和状态信号，不持有或解析业务数据。测试覆盖执行、撤销、重做、容量裁剪、失败回调和非法参数。
 - 所有 Contribution 宿主均监听注册表注销信号。直接调用 `unregister()` 或 `clear_owner()` 会同步卸载已挂载实例并执行仍可用的显式销毁回调，避免宿主工作区残留页面、Dock、命令、导航、菜单、工具栏、属性编辑器或编辑器。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
