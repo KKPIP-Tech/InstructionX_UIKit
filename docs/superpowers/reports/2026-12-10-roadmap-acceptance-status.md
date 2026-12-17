@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test` 并推送远端。验收报告随源码分支维护，具体同步提交以两个分支的远端 HEAD 为准。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏和多窗口布局回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 80%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test` 并推送远端。验收报告随源码分支维护，具体同步提交以两个分支的远端 HEAD 为准。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局和 LogViewer 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 82%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -29,6 +29,7 @@
 - `DockManager` 现在提供活动面板标记，`save_layout()` 会写入 `WorkspaceLayout.active_panel`，`restore_layout()` 会在面板可用时恢复，移除活动面板或显式传入 `None` 会清理状态。`active_panel_changed` 只在状态实际变化时通知宿主，重复设置同一 ID 不会重复发射，测试覆盖未知 ID、保存恢复、面板移除后的清理和信号顺序，活动状态仍由宿主通过 API 提供。
 - `DockManager` 增加跨平台自动隐藏面板。`AutoHideDockWidget` 保留原生 `QDockWidget` 停靠、浮动和键盘行为，只收起调用方提供的内容，支持悬停展开、显式收起、固定和状态通知。`PanelPlacement` 与布局快照保存 `auto_hide` 状态，恢复时按面板 ID 重建，测试覆盖未知面板安全返回、展开／收起信号和布局往返。
 - 新增 `WorkspaceWindowLayout`、`WindowPlacement` 和 `WorkspaceWindowManager`。窗口布局独立保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态，恢复时使用 Qt 屏幕集合并限制到可用区域，找不到原屏幕时回退当前屏幕。管理器只接受宿主提供的顶层 QWidget，不写入平台专用窗口 API，测试覆盖快照往返、缺失窗口诊断、顶层窗口约束和多屏边界修正。
+- 新增 `LogViewer` 纯组件。宿主通过 `append_line()`、`append_lines()` 或 `set_lines()` 提供文本，组件只负责只读展示、有界保留、清空和增量信号，不读取文件或生成日志。测试覆盖批量追加、超限裁剪、行数查询、上限缩减和非法输入。
 - 所有 Contribution 宿主均监听注册表注销信号。直接调用 `unregister()` 或 `clear_owner()` 会同步卸载已挂载实例并执行仍可用的显式销毁回调，避免宿主工作区残留页面、Dock、命令、导航、菜单、工具栏、属性编辑器或编辑器。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
