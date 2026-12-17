@@ -104,6 +104,7 @@ class DensityManager(QObject):
                 widget.setMinimumSize(minimum_width, minimum_height)
                 widget.setMaximumSize(maximum_width, maximum_height)
         if isinstance(widget, QAbstractItemView):
-            header = widget.verticalHeader()
+            vertical_header = getattr(widget, "verticalHeader", None)
+            header = vertical_header() if callable(vertical_header) else None
             if header is not None:
                 header.setDefaultSectionSize(spec.row_height)
