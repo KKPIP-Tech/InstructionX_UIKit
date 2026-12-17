@@ -1096,6 +1096,25 @@ docks.restore_layout(snapshot)
 assert docks.active_panel == "output"
 ```
 
+Dock 面板也可以启用悬停自动隐藏。自动隐藏只收起调用方提供的面板内容，仍保留
+原生 `QDockWidget` 的停靠、浮动和键盘行为。宿主可以显式展开、收起或固定面板，
+状态会随 `WorkspaceLayout` 一起保存和恢复。
+
+```python
+docks.add_panel(
+    DockPanelSpec("inspector", "属性", area="right", auto_hide=True),
+    property_widget,
+)
+docks.set_panel_auto_hide("inspector", True)
+dock = docks.panel("inspector")
+dock.reveal_auto_hide()
+dock.collapse_auto_hide()
+```
+
+`DockManager.auto_hide_changed` 通知启用状态变化，
+`DockManager.auto_hide_visibility_changed` 通知内容展开或收起。未知面板的设置
+会返回 `False`，不会修改其他面板。
+
 通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
 随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
 面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
