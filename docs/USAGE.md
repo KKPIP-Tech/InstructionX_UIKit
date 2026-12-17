@@ -540,6 +540,8 @@ from InstructionX_UIKit import DensityManager
 density = DensityManager(workspace)
 density.set_density("touch")
 density.density_changed.connect(lambda name: print("密度:", name))
+density.apply()                 # 当前档位重新扫描新增的后代控件
+density.apply("compact")       # 切换档位并发出 density_changed
 ```
 
 密度管理器只修改宿主控件树的视觉和交互尺寸，不读取或改变业务数据。
