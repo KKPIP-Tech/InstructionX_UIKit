@@ -63,6 +63,10 @@ def main() -> int:
         assert conflicts[-1] == ("ctrl+k", ("one", "two"))
         registry.unregister("two")
         assert manager.shortcut("one") is not None
+        registry.set_enabled("one", False)
+        assert manager.shortcut("one") is None
+        registry.set_enabled("one", True)
+        assert manager.shortcut("one") is not None
         manager.close()
         host.close()
 

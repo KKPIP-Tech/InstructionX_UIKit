@@ -72,6 +72,10 @@ def main() -> int:
         palette.search_input().clear()
         registry.register(CommandSpec("two", "二"))
         assert palette.visible_command_ids() == ("one", "two")
+        registry.set_enabled("one", False)
+        assert not bool(palette.results_view().item(0).flags() & Qt.ItemIsEnabled)
+        registry.set_enabled("one", True)
+        assert bool(palette.results_view().item(0).flags() & Qt.ItemIsEnabled)
         try:
             palette.set_registry(object())
         except TypeError:

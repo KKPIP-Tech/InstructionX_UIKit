@@ -42,10 +42,15 @@ def main() -> int:
         )
         executed = []
         registry.executed.connect(executed.append)
+        changed = []
+        registry.changed.connect(changed.append)
         assert registry.command_ids == ("save",)
         assert registry.execute("save")
         assert calls == ["save"] and executed == ["save"]
         assert registry.set_enabled("save", False)
+        assert changed == ["save"]
+        assert registry.set_enabled("save", False)
+        assert changed == ["save"]
         assert not registry.execute("save")
         assert registry.set_enabled("missing", True) is False
 
