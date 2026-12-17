@@ -2459,7 +2459,25 @@ diff.revert_hunk(0); diff.hunk_reverted.connect(lambda index: ...)
 replace 行左侧 danger 底 / 右侧 success 底（VS Code 风格）；内联模式删除行前缀 `-`、
 插入行前缀 `+`，前缀列自绘。
 
-### 10.9 LogViewer 增量日志视图
+### 10.9 JsonEditor JSON 编辑器
+
+`JsonEditor` 复用 `CodeEditor` 的 JSON 高亮，提供 JSON 值格式化、文本校验和
+解析。值与文本都由宿主传入，组件不读取文件、不访问网络，也不解释业务字段。
+
+```python
+from InstructionX_UIKit.code_editor import JsonEditor
+
+editor = JsonEditor({"enabled": True, "items": [1, 2]}, indent=2)
+editor.validation_changed.connect(lambda valid, message: print(valid, message))
+editor.json_changed.connect(lambda value: print("JSON 已通过校验", value))
+editor.set_text('{"enabled": false}')
+value = editor.json_value()
+```
+
+非法文本会保留在编辑器内，`validate()` 返回 `False`，`last_error()` 提供错误
+消息，宿主可以在用户继续编辑后再次校验。
+
+### 10.10 LogViewer 增量日志视图
 
 `LogViewer` 是只读的有界日志组件。日志行由宿主传入，组件不读取文件、不连接
 日志服务，也不解析业务字段。`append_lines()` 适合批量接收实时日志，超过
@@ -2479,7 +2497,7 @@ viewer.clear_log()
 该组件可以直接嵌入 `BottomPanel`，底部面板标题和日志数据仍由 Demo 或宿主应用
 负责。
 
-### 10.10 扩展绘制钩子
+### 10.11 扩展绘制钩子
 
 ```python
 editor.set_paint_hook(lambda painter, text_area: ...)        # 文本区叠加绘制
@@ -2487,7 +2505,7 @@ editor.set_line_label_provider(lambda line: "覆盖 12x")       # gutter 附加�
 editor.set_line_marker_provider(lambda line: "coverage")     # gutter 标记图标
 ```
 
-### 10.11 主题与嵌入
+### 10.12 主题与嵌入
 
 `CodeEditor` / `DiffEditor` 的全部界面颜色经 `T()` 令牌读取并连接 `theme_changed`
 （语法 token 色板除外，见 10.7），`ThemeManager.instance().set_mode("dark")` 后自动换肤；
