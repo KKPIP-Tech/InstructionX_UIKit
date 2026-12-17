@@ -25,7 +25,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
                                QWidget)
 
-from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
+from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor, JsonEditor
 from InstructionX_UIKit.components import (
     Button,
     ComboBox,
@@ -910,6 +910,52 @@ class DiffDemoPage(QWidget):
         self.stats_label.setText(f"共 {n} 处差异块{pos}")
 
 
+class JsonEditorDemoPage(QWidget):
+    """JSON 编辑器演示页，数据和校验状态均由 Demo 提供。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.editor = JsonEditor(
+            {
+                "workspace": "showcase",
+                "enabled": True,
+                "panels": ["navigator", "inspector", "log"],
+            },
+            indent=2,
+        )
+        self.editor.setMinimumHeight(420)
+        self.status = QLabel("JSON 校验通过")
+        set_property(self.status, "role", "secondary")
+        self.validate_button = Button("校验 JSON", size="sm")
+        self.reset_button = Button("恢复示例", size="sm")
+        self.validate_button.clicked.connect(self._validate)
+        self.reset_button.clicked.connect(self._reset)
+        self.editor.validation_changed.connect(self._on_validation)
+
+        actions = flow_row(self.validate_button, self.reset_button, spacing=6)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(self.editor, 1)
+        lay.addWidget(actions)
+        lay.addWidget(self.status)
+
+    def _validate(self) -> None:
+        self.editor.validate()
+
+    def _reset(self) -> None:
+        self.editor.set_json(
+            {
+                "workspace": "showcase",
+                "enabled": True,
+                "panels": ["navigator", "inspector", "log"],
+            }
+        )
+
+    def _on_validation(self, valid: bool, message: str) -> None:
+        self.status.setText("JSON 校验通过" if valid else f"JSON 无效：{message}")
+
+
 # ---------------------------------------------------------------------------
 # 页面组装
 # ---------------------------------------------------------------------------
@@ -918,10 +964,12 @@ def create_page():
     """构建「代码编辑器」演示页（CE_SPEC §5）。"""
     editor_demo = EditorDemoPage()
     diff_demo = DiffDemoPage()
+    json_demo = JsonEditorDemoPage()
 
     tabs = Tabs(variant="line")
     tabs.addTab(editor_demo, "编辑器演示")
     tabs.addTab(diff_demo, "Diff 对比")
+    tabs.addTab(json_demo, "JSON 编辑器")
     tabs.setMinimumHeight(720)
 
     sec = Section("CodeEditor / DiffEditor")
@@ -938,6 +986,7 @@ def create_page():
     page.tabs = tabs
     page.editor_demo = editor_demo
     page.diff_demo = diff_demo
+    page.json_demo = json_demo
     page.editor = editor_demo.editor
     page.diff = diff_demo.diff
     return page
