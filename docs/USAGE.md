@@ -2585,7 +2585,25 @@ value = editor.json_value()
 非法文本会保留在编辑器内，`validate()` 返回 `False`，`last_error()` 提供错误
 消息，宿主可以在用户继续编辑后再次校验。
 
-### 10.10 LogViewer 增量日志视图
+### 10.10 MarkdownEditor 源码与预览
+
+`MarkdownEditor` 是 Markdown 的纯编辑组件，源码区复用 `CodeEditor`，预览区
+复用 `MarkdownView`。文本由宿主通过 API 提供，组件不读取或保存文件，也不处理
+文档业务状态。显示模式支持 `source`、`preview` 和 `split`。
+
+```python
+from InstructionX_UIKit.code_editor import MarkdownEditor
+
+editor = MarkdownEditor("# 标题\n\n正文", mode="split")
+editor.markdown_changed.connect(lambda text: print("Markdown 已修改", text))
+editor.set_mode("preview")
+editor.set_readonly(True)
+```
+
+`source_editor()` 和 `preview()` 可分别访问内部编辑器与预览视图，`markdown()`
+返回当前源码快照。预览仍支持 `MarkdownView` 的公式、Mermaid 和主题联动。
+
+### 10.11 LogViewer 增量日志视图
 
 `LogViewer` 是只读的有界日志组件。日志行由宿主传入，组件不读取文件、不连接
 日志服务，也不解析业务字段。`append_lines()` 适合批量接收实时日志，超过
@@ -2608,7 +2626,7 @@ viewer.clear_log()
 该组件可以直接嵌入 `BottomPanel`，底部面板标题和日志数据仍由 Demo 或宿主应用
 负责。
 
-### 10.11 TaskPanel 宿主驱动任务面板
+### 10.12 TaskPanel 宿主驱动任务面板
 
 `TaskPanel` 只展示宿主传入的任务快照。它不启动任务、不执行调度、不读取服务，
 并通过 `max_tasks` 限制内存中的任务条目数量。
@@ -2626,7 +2644,7 @@ tasks.upsert_task(TaskItem("lint", "检查代码", "pending"))
 `TaskItem.status` 支持 `pending`、`running`、`success`、`error` 和 `canceled`。
 任务数据、更新时机和业务动作由 Demo 或宿主程序负责，组件只发出新增、变更和移除信号。
 
-### 10.12 扩展绘制钩子
+### 10.13 扩展绘制钩子
 
 ```python
 editor.set_paint_hook(lambda painter, text_area: ...)        # 文本区叠加绘制
@@ -2634,7 +2652,7 @@ editor.set_line_label_provider(lambda line: "覆盖 12x")       # gutter 附加�
 editor.set_line_marker_provider(lambda line: "coverage")     # gutter 标记图标
 ```
 
-### 10.13 主题与嵌入
+### 10.14 主题与嵌入
 
 `CodeEditor` / `DiffEditor` 的全部界面颜色经 `T()` 令牌读取并连接 `theme_changed`
 （语法 token 色板除外，见 10.7），`ThemeManager.instance().set_mode("dark")` 后自动换肤；

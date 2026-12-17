@@ -25,7 +25,12 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
                                QWidget)
 
-from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor, JsonEditor
+from InstructionX_UIKit.code_editor import (
+    CodeEditor,
+    DiffEditor,
+    JsonEditor,
+    MarkdownEditor,
+)
 from InstructionX_UIKit.components import (
     Button,
     ComboBox,
@@ -956,6 +961,31 @@ class JsonEditorDemoPage(QWidget):
         self.status.setText("JSON 校验通过" if valid else f"JSON 无效：{message}")
 
 
+class MarkdownEditorDemoPage(QWidget):
+    """Markdown 源码、预览和分栏模式示例，文本由 Demo 提供。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.editor = MarkdownEditor(MARKDOWN_SAMPLE, mode="split")
+        self.editor.setMinimumHeight(420)
+        self.mode = ComboBox(["源码", "预览", "分栏"], size="sm")
+        self.mode.setCurrentText("分栏")
+        self.mode.currentTextChanged.connect(self._on_mode)
+        self.reset = Button("恢复示例", size="sm")
+        self.reset.clicked.connect(lambda: self.editor.set_markdown(MARKDOWN_SAMPLE))
+        self.status = QLabel("Markdown 文本由 Demo 提供")
+        set_property(self.status, "role", "secondary")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        lay.addWidget(self.editor, 1)
+        lay.addWidget(flow_row(QLabel("模式"), self.mode, self.reset, spacing=6))
+        lay.addWidget(self.status)
+
+    def _on_mode(self, label: str) -> None:
+        self.editor.set_mode({"源码": "source", "预览": "preview", "分栏": "split"}[label])
+
+
 # ---------------------------------------------------------------------------
 # 页面组装
 # ---------------------------------------------------------------------------
@@ -965,11 +995,13 @@ def create_page():
     editor_demo = EditorDemoPage()
     diff_demo = DiffDemoPage()
     json_demo = JsonEditorDemoPage()
+    markdown_demo = MarkdownEditorDemoPage()
 
     tabs = Tabs(variant="line")
     tabs.addTab(editor_demo, "编辑器演示")
     tabs.addTab(diff_demo, "Diff 对比")
     tabs.addTab(json_demo, "JSON 编辑器")
+    tabs.addTab(markdown_demo, "Markdown 编辑器")
     tabs.setMinimumHeight(720)
 
     sec = Section("CodeEditor / DiffEditor")
@@ -987,6 +1019,7 @@ def create_page():
     page.editor_demo = editor_demo
     page.diff_demo = diff_demo
     page.json_demo = json_demo
+    page.markdown_demo = markdown_demo
     page.editor = editor_demo.editor
     page.diff = diff_demo.diff
     return page
