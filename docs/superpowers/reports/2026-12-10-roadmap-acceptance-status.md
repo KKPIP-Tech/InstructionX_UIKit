@@ -45,8 +45,8 @@
 
 ## 当前自动化证据
 
-- 142 个独立测试脚本在 2026-12-17 的完整测试墙中退出码全部为 0。最终一轮来源为 `uniform_style@0f7a6db`、`uniform_test@da4e56a`，新增控件高度令牌、非 QWidget 绘制贡献、Showcase Workbench、浮动 Dock 屏幕边界、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor、JsonEditor Demo 标签页、Chart option schema 和独立 ChartOptionModel 回归均已纳入统计。窗口移动和缩放证据改为记录阶段内真实几何变化，复杂窗口短测阶段延长到 0.5 秒，避免平台窗口启动调度和正弦阶段结束点造成误报，`test_canvas_resize.py` 单独重跑 5 次并随本轮完整墙通过。首次完整墙曾出现一次既有 `test_fix_f3.py` NumberRoll 时序断言失败，独立连续重跑 5 次通过后重新执行完整墙并通过，未修改该测试的时序门槛。
-- `check_spacing.py` 通过。当前测试分支扫描 382 个 Python 文件。
+- 143 个独立测试脚本在 2026-12-17 的完整测试墙中退出码全部为 0。最终一轮来源为 `uniform_style@72ce1ea`、`uniform_test@067c68c`，新增控件高度令牌、非 QWidget 绘制贡献、Showcase Workbench、浮动 Dock 屏幕边界、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor、JsonEditor Demo 标签页、独立 PySide6 宿主示例、Chart option schema 和独立 ChartOptionModel 回归均已纳入统计。窗口移动和缩放证据改为记录阶段内真实几何变化，复杂窗口短测阶段延长到 0.5 秒，避免平台窗口启动调度和正弦阶段结束点造成误报，`test_canvas_resize.py` 单独重跑 5 次并随本轮完整墙通过。首次完整墙曾出现一次既有 `test_fix_f3.py` NumberRoll 时序断言失败，独立连续重跑 5 次通过后重新执行完整墙并通过，未修改该测试的时序门槛。
+- `check_spacing.py` 通过。当前测试分支扫描 384 个 Python 文件。
 - Kit 边界审计通过。177 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
 - Demo 烟测通过。82 个页面完成导航、搜索、亮暗主题切换和主窗口渲染，既有 2160x1350 主窗口基线和本轮 `tools/smoke_click.py` 的 1440x900 主窗口烟测均通过。
