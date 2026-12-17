@@ -527,11 +527,8 @@ freeze_diagnostics = grid.set_frozen_columns([0, 1])
 assert not freeze_diagnostics
 copied_text = grid.copy_selection()  # 复制当前选区为制表符文本
 grid.paste_clipboard()               # 粘贴到当前可编辑单元格
-csv_text = grid.export_selection(",", include_headers=True)  # 返回 CSV 文本，由宿主决定保存位置
 grid.show()
 ```
-
-`export_selection()` 只返回分隔文本，不创建文件、不访问网络，数据落盘和业务权限由宿主负责。
 
 需要统一切换整个工作区的密度时，可以把宿主提供的 QWidget 根节点交给
 `DensityManager`。`compact`、`standard`、`touch` 分别映射到 `sm`、`md`、`lg`，

@@ -10,8 +10,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import csv
-import io
 
 from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt
 from PySide6.QtWidgets import (
@@ -183,42 +181,6 @@ class DataGrid(QTableView):
         )
         QApplication.clipboard().setText(text)
         return text
-
-    def export_selection(self, delimiter: str = "\t", include_headers: bool = False) -> str:
-        """返回当前选区的分隔文本快照。
-
-        组件只生成宿主可保存或传输的文本，不创建文件、不访问网络。默认使用
-        制表符以保持与复制语义一致，也可传入逗号生成 CSV 文本。
-        """
-        if not isinstance(delimiter, str) or len(delimiter) != 1:
-            raise ValueError("delimiter 必须是单个字符")
-        model = self.model()
-        indexes = self.selectedIndexes()
-        if model is None or not indexes:
-            return ""
-        rows = {index.row() for index in indexes if index.isValid()}
-        columns = {index.column() for index in indexes if index.isValid()}
-        if not rows or not columns:
-            return ""
-        first_column, last_column = min(columns), max(columns)
-        cells = {
-            (index.row(), index.column()): "" if model.data(index, Qt.DisplayRole) is None
-            else str(model.data(index, Qt.DisplayRole))
-            for index in indexes if index.isValid()
-        }
-        output = io.StringIO(newline="")
-        writer = csv.writer(output, delimiter=delimiter, lineterminator="\n")
-        if include_headers:
-            writer.writerow([
-                str(model.headerData(column, Qt.Horizontal, Qt.DisplayRole) or "")
-                for column in range(first_column, last_column + 1)
-            ])
-        for row in sorted(rows):
-            writer.writerow([
-                cells.get((row, column), "")
-                for column in range(first_column, last_column + 1)
-            ])
-        return output.getvalue().rstrip("\n")
 
     def paste_clipboard(self) -> bool:
         """从剪贴板粘贴制表符文本到当前可编辑单元格。"""
