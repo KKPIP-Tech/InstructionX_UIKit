@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QComboBox
 
 from InstructionX_UIKit.blueprint import BlueprintCanvas
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.code_editor import CodeEditor
+from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
 from InstructionX_UIKit.components import DataGrid, PropertyGrid
 from demo.pages.showcase_workbench import ShowcaseWorkbench, create_page
 
@@ -72,6 +72,9 @@ def main() -> int:
     chart = page.findChild(ChartWidget, "showcase-chart")
     check("Demo 图表提供一条延迟序列", chart is not None
           and len(chart.option().get("series", ())) == 1)
+    throughput = page.findChild(ChartWidget, "showcase-chart-throughput")
+    check("Demo 图表页包含第二个吞吐序列", throughput is not None
+          and len(throughput.option().get("series", ())) == 1)
     paint_host = getattr(chart, "_showcase_paint_host", None)
     paint_registry = getattr(chart, "_showcase_paint_registry", None)
     check(
@@ -100,6 +103,8 @@ def main() -> int:
     check("Demo 编辑器由 Demo 提供 Python 示例文本", editor is not None
           and editor.language() == "python"
           and "DataGrid" in editor.text())
+    diff = page.findChild(DiffEditor, "showcase-diff-editor")
+    check("Demo 编辑器页包含 Diff 示例", diff is not None and diff.hunk_count() == 1)
 
     workbench._save_layout()
     check("Demo 可以保存内存中的 WorkspaceLayout", workbench._layout_snapshot is not None)
