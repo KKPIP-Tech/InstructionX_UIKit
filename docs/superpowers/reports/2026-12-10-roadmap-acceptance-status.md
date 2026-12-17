@@ -32,7 +32,7 @@
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
 - CodeEditor 增加 20 万行文本 3 轮重复载入、滚动、替换和销毁重建基线。测试分支复跑总墙钟 8.287255 秒，Python 分配峰值 24.81 MiB，3/3 轮 Qt 编辑器对象失效且 QWidget 数量增量为 0。
 - 图表 QWidget 离屏诊断基线覆盖 1 万、10 万和 100 万点，当前 Windows 软件回退路径的 100 万点连续 5 帧绘制为 10.419–12.763 ms，坐标跨度覆盖完整绘图区。该脚本明确标记为离屏诊断，不替代真实窗口 frameSwapped、4K 或跨平台呈现门禁。
-- Chart option 增加公开 `CHART_OPTION_SCHEMA_VERSION = 1` 和独立于 QWidget 的 `ChartOptionModel`。模型支持快照所有权、递归对象合并、列表整体替换、变更通知和原子版本校验，`ChartWidget` 的 `set_option()` 与 `update_option()` 继续兼容缺省版本。测试在无 QWidget 的 QCoreApplication 环境覆盖模型和渲染器两条路径。
+- Chart option 增加公开 `CHART_OPTION_SCHEMA_VERSION = 1` 和独立于 QWidget 的 `ChartOptionModel`。模型支持快照所有权、递归对象合并、列表整体替换、变更通知和原子版本校验，`ChartWidget.set_option_model()` 提供模型与渲染控件的双向同步，原有 `set_option()` 与 `update_option()` 继续兼容缺省版本。测试在无 QWidget 的 QCoreApplication 环境及绑定控件路径覆盖模型和渲染器两条路径。
 - BlueprintCanvas 增加 1000 节点／5000 连线 offscreen 抓帧基线。测试分支复跑直接 Canvas 平均 103.901567ms/帧，显式 RHI 快照平均 185.578167ms/帧，当前仅作为瓶颈证据，未通过 60 FPS 门禁。
 - BlueprintCanvas 增加有边距的可见场景裁剪。视口外节点 QWidget、节点场景命令、组框、选中发光和连线命令均跳过绘制，视口调整后会刷新节点可见性。裁剪后同一测试分支复跑直接 Canvas 平均 97.940967ms/帧，显式 RHI 快照平均 172.799533ms/帧，仍未通过 60 FPS 门禁。
 - BlueprintGraph 增加递增 `revision`，Blueprint 场景缓存键不再重复序列化整张图。连线增加固定容量空间索引，场景裁剪、命中检测和局部绘制只查询可见候选，同样式连线在连续批次内合并为单条 Canvas 路径。当前候选 `uniform_style@09b34ae` 在 1000 节点／5000 连线、1920×1080 离屏条件下，5 次场景构建平均 30.309160ms，静态命令 7 条、节点组件命令 1512 条；预热后直接 Canvas 5 帧平均 81.072780ms，显式快照 5 次平均 169.148940ms。这些数据仍远高于 16.67ms 帧预算，只能作为局部优化证据，不能替代真实窗口 4K 验收。
