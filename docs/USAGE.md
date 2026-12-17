@@ -2594,7 +2594,25 @@ viewer.clear_log()
 该组件可以直接嵌入 `BottomPanel`，底部面板标题和日志数据仍由 Demo 或宿主应用
 负责。
 
-### 10.11 扩展绘制钩子
+### 10.11 TaskPanel 宿主驱动任务面板
+
+`TaskPanel` 只展示宿主传入的任务快照。它不启动任务、不执行调度、不读取服务，
+并通过 `max_tasks` 限制内存中的任务条目数量。
+
+```python
+from InstructionX_UIKit.components import TaskItem, TaskPanel
+
+tasks = TaskPanel([
+    TaskItem("build", "构建示例", "running", 35, "正在处理"),
+])
+tasks.update_task("build", progress=100, status="success", detail="已完成")
+tasks.upsert_task(TaskItem("lint", "检查代码", "pending"))
+```
+
+`TaskItem.status` 支持 `pending`、`running`、`success`、`error` 和 `canceled`。
+任务数据、更新时机和业务动作由 Demo 或宿主程序负责，组件只发出新增、变更和移除信号。
+
+### 10.12 扩展绘制钩子
 
 ```python
 editor.set_paint_hook(lambda painter, text_area: ...)        # 文本区叠加绘制
@@ -2602,7 +2620,7 @@ editor.set_line_label_provider(lambda line: "覆盖 12x")       # gutter 附加�
 editor.set_line_marker_provider(lambda line: "coverage")     # gutter 标记图标
 ```
 
-### 10.12 主题与嵌入
+### 10.13 主题与嵌入
 
 `CodeEditor` / `DiffEditor` 的全部界面颜色经 `T()` 令牌读取并连接 `theme_changed`
 （语法 token 色板除外，见 10.7），`ThemeManager.instance().set_mode("dark")` 后自动换肤；
