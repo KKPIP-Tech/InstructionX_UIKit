@@ -1502,6 +1502,7 @@ panel.restore_geometry(saved_geometry, screen=window.screen())
 `FocusManager` 为宿主统一维护多个 QWidget 的焦点顺序，并提供前后导航。
 `DragDropManager` 只处理宿主注册的 MIME 类型和原始字节，不解析文件或业务对象。
 `ClipboardManager` 统一访问 Qt 系统剪贴板，支持文本和 MIME 原始字节。
+`UndoRedoManager` 管理宿主提供的有限容量命令历史，不持有或解析业务状态。
 
 ```python
 from InstructionX_UIKit import ClipboardManager, DragDropManager, FocusManager
@@ -1514,10 +1515,24 @@ drop = DragDropManager(editor)
 drop.register("application/x-uikit-node", on_node_drop)
 clipboard = ClipboardManager()
 clipboard.set_data("application/x-uikit-node", b"...", text="节点")
+
+from InstructionX_UIKit import UndoRedoCommand, UndoRedoManager
+
+history = UndoRedoManager(limit=100)
+history.execute(
+    UndoRedoCommand(
+        "修改标题",
+        undo=restore_old_title,
+        redo=apply_new_title,
+    )
+)
+history.undo()
 ```
 
 ``on_node_drop`` 接收 `DragDropPayload`，由宿主决定字节载荷的格式和业务处理。
 管理器会在关闭时移除事件过滤器并恢复目标控件原有的拖放状态。
+`execute()` 会先调用 `redo` 再登记命令，`record()` 适用于宿主已经完成状态变更的情况。
+撤销或重做回调抛出异常时，历史栈保持不变；超出 `limit` 的最旧命令会被丢弃。
 
 `CommandRegistry` 只管理命令元数据和调用方提供的回调，快捷键冲突可以在
 绑定到宿主窗口前统一诊断。
