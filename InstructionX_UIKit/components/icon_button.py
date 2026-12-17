@@ -10,6 +10,7 @@ from PySide6.QtGui import QFontMetricsF, QIcon, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOptionToolButton, QToolButton
 
 from ..theme import T, _INPUT_HEIGHTS, set_property
+from ..accessibility import set_accessible
 from ._mixin import QWIDGETSIZE_MAX, SizeMixin
 
 __all__ = ["IconButton"]
@@ -51,6 +52,7 @@ class IconButton(SizeMixin, QToolButton):
         size: ``sm`` / ``md`` / ``lg``，对应边长 22 / 28 / 34。
         shape: ``None`` / ``"circle"``（正圆，宽 = 高）/ ``"round"``。
         parent: 父控件。
+        accessible_name: 可选的无障碍名称，图标语义由调用方提供。
 
     示例::
 
@@ -68,7 +70,8 @@ class IconButton(SizeMixin, QToolButton):
     _size_label = "图标按钮"
 
     def __init__(self, icon: QIcon = None, text: str = "", variant: str = None,
-                 size: str = "md", shape: str = None, parent=None):
+                 size: str = "md", shape: str = None, parent=None, *,
+                 accessible_name: str | None = None):
         super().__init__(parent)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet(_INSTANCE_QSS)
@@ -83,6 +86,8 @@ class IconButton(SizeMixin, QToolButton):
         self.set_size(size)
         if shape is not None:
             self.set_shape(shape)
+        if accessible_name is not None:
+            set_accessible(self, name=accessible_name)
 
     # ------------------------------------------------------------------
     # 属性

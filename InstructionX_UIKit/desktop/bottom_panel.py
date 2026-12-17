@@ -75,6 +75,7 @@ class BottomPanel(QFrame):
     def set_title(self, title: str) -> None:
         """设置面板标题，空标题且不可关闭时隐藏标题栏。"""
         self._title_label.setText(str(title))
+        self.setAccessibleName(str(title) or "底部面板")
         self._update_header_visibility()
 
     def is_closable(self) -> bool:
