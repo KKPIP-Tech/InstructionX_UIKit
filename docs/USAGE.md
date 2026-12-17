@@ -1099,6 +1099,18 @@ docks.split_panel("output", "explorer", "vertical")
 missing = docks.tabify_panels(["output", "problems"])
 ```
 
+宿主也可以用统一 API 在停靠区域之间移动面板，或切换为浮动面板。浮动几何
+会经过当前屏幕可用区域修正，非法区域不会改变已有状态。
+
+```python
+docks.set_panel_area("output", "right")
+docks.set_panel_area("output", "float", floating_geometry=(80, 80, 640, 420))
+assert docks.panel_area("output") == "float"
+docks.set_panel_area("output", "bottom")
+```
+
+这些操作使用 Qt 的跨平台 Dock API。面板内容、拖动手势和业务状态仍由宿主提供。
+
 恢复 `float` 面板时，`DockManager` 会根据保存坐标选择可用屏幕，并把窗口
 尺寸和位置限制在该屏幕的可用区域内。布局来自已断开的显示器或超出工作区时，
 仍会保留面板而不会恢复到屏幕外。`FloatingPanel.restore_geometry()` 遵循相同
