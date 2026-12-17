@@ -477,7 +477,10 @@ PropertyGrid 的通用 Qt Model/View 数据适配层。模型只保存调用方�
 from InstructionX_UIKit import DataColumn, DataModel
 
 model = DataModel(
-    [DataColumn("name", "姓名"), DataColumn("score", "分数", editable=True)],
+    [DataColumn("name", "姓名"), DataColumn(
+        "score", "分数", editable=True,
+        validator=lambda value: value >= 0 or "分数不能为负数",
+    )],
     [{"name": "张三", "score": 90}, {"name": "李四", "score": 86}],
 )
 view.setModel(model)                  # view 可以是任意 QTableView 子类
@@ -486,6 +489,9 @@ model.insert_rows(0, [{"name": "赵六", "score": 88}])
 model.remove_rows(1, 1)
 model.set_rows([])                    # 空数据由上层视图决定占位呈现
 ```
+
+`DataColumn.validator` 由宿主提供单元格校验器。返回 `True` 或 `None` 表示通过，
+返回 `False` 或错误文本表示拒绝写入；组件不生成校验规则，也不保存业务错误状态。
 
 需要过滤时可以组合 Qt Proxy Model，过滤器只匹配模型的显示文本。
 
