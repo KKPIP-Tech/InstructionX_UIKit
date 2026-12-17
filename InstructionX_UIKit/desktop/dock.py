@@ -434,16 +434,8 @@ class DockManager(QWidget):
             geometry = floating_geometry
             if geometry is None:
                 geometry = tuple(dock.geometry().getRect())
-            if isinstance(geometry, (str, bytes, bytearray)) or not isinstance(
-                geometry, Sequence
-            ):
+            if len(tuple(geometry)) != 4:
                 raise ValueError("浮动几何必须是四元数组")
-            try:
-                geometry = tuple(int(value) for value in geometry)
-            except (TypeError, ValueError) as exc:
-                raise ValueError("浮动几何必须是整数四元数组") from exc
-            if len(geometry) != 4 or geometry[2] <= 0 or geometry[3] <= 0:
-                raise ValueError("浮动几何的宽高必须为正数")
             dock.setFloating(True)
             self._restore_floating_geometry(dock, geometry)
             return True
