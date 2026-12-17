@@ -36,6 +36,13 @@ def main() -> int:
         pass
     else:
         raise AssertionError("非法浮动几何未被拒绝")
+    for geometry in ("1,2,3,4", (1, 2, "bad", 4), (1, 2, 0, 4)):
+        try:
+            manager.set_panel_area("panel", "float", floating_geometry=geometry)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"非法浮动几何未被拒绝: {geometry!r}")
     window.close()
     print("[通过] Dock 面板区域、浮动和几何控制")
     return 0
