@@ -1129,8 +1129,9 @@ snapshot = windows.save_layout()
 diagnostics = windows.restore_layout(snapshot)
 ```
 
-窗口数据可以交给 `LayoutPersistence` 或宿主自己的配置存储。缺失窗口只返回
-诊断，不会阻止其余窗口恢复。
+窗口数据可以交给宿主自己的配置存储。现有 `LayoutPersistence` 专门处理
+`WorkspaceLayout` 面板快照，窗口快照按 `WorkspaceWindowLayout.to_dict()` 写入
+同一类 JSON 配置即可。缺失窗口只返回诊断，不会阻止其余窗口恢复。
 
 通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
 随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
