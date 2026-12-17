@@ -10,6 +10,7 @@ from .commands import CommandRegistry, CommandSpec
 from .shortcuts import ShortcutManager
 from .focus import FocusManager
 from .dragdrop import DragDropManager, DragDropPayload
+from .clipboard import ClipboardManager
 from .command_palette import CommandPalette
 from .bottom_panel import BottomPanel
 from .workspace_view import WorkspaceView
@@ -53,7 +54,7 @@ __all__ = [
     "FloatingPanel",
     "CommandSpec", "CommandRegistry",
     "ShortcutManager", "FocusManager",
-    "DragDropManager", "DragDropPayload",
+    "DragDropManager", "DragDropPayload", "ClipboardManager",
     "CommandPalette",
     "BottomPanel", "WorkspaceView",
     "WindowPlacement", "WorkspaceWindowLayout", "WorkspaceWindowManager",
