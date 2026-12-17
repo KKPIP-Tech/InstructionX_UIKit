@@ -49,6 +49,7 @@ def main() -> int:
         app.processEvents()
         grid.selectAll()
         assert grid.copy_selection() == "第一行\t10\n第二行\t20"
+        assert grid.export_selection(",", include_headers=True) == "name,value\n第一行,10\n第二行,20"
         assert app.clipboard().text() == "第一行\t10\n第二行\t20"
         grid.close()
 
@@ -70,9 +71,22 @@ def main() -> int:
         assert grid.copy_selection() == ""
         grid.close()
 
+    def export_validation() -> None:
+        grid = DataGrid(model=DataModel(["name"], [["内容"]]))
+        grid.selectAll()
+        for delimiter in ("", "||", None):
+            try:
+                grid.export_selection(delimiter)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("非法分隔符未被拒绝")
+        grid.close()
+
     check("复制完整选区为制表符文本", copy_rectangular_selection)
     check("Ctrl+C 快捷键和空选区", copy_shortcut_and_empty_selection)
     check("无模型时复制返回空文本", copy_without_model)
+    check("导出文本和分隔符校验", export_validation)
     return 1 if _FAILURES else 0
 
 
