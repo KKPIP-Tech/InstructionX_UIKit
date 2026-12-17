@@ -70,6 +70,8 @@ from .axes import (
     nice_ticks,
 )
 from .viewport import create_viewport
+from .schema import CHART_OPTION_SCHEMA_VERSION
+from .schema import validate_option_schema as _validate_option_schema
 
 __all__ = [
     "CHART_OPTION_SCHEMA_VERSION",
@@ -92,20 +94,6 @@ __all__ = [
 ]
 
 _MAX_GEOMETRY_POINTS = 4_000_000
-CHART_OPTION_SCHEMA_VERSION = 1
-
-
-def _validate_option_schema(option: dict) -> None:
-    """校验图表 option 的显式版本，缺省时保持当前版本语义。"""
-    raw_version = option.get("schema_version", CHART_OPTION_SCHEMA_VERSION)
-    if isinstance(raw_version, bool) or not isinstance(raw_version, int):
-        raise ValueError("图表 option schema_version 必须是整数")
-    version = raw_version
-    if version != CHART_OPTION_SCHEMA_VERSION:
-        raise ValueError(
-            "不支持的图表 option schema 版本: "
-            f"{version}，当前版本为 {CHART_OPTION_SCHEMA_VERSION}"
-        )
 
 # ---------------------------------------------------------------------------
 # 注册表（CHART_SPEC §3）

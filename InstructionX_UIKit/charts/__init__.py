@@ -28,6 +28,7 @@ from .core import (
     register_component,
     register_series,
 )
+from .model import ChartOptionModel
 from .axes import (
     AxisModel,
     CalendarCoord,
@@ -40,6 +41,7 @@ from .axes import (
 
 __all__ = [
     "CHART_OPTION_SCHEMA_VERSION",
+    "ChartOptionModel",
     "ChartWidget",
     "ChartAnimation",
     "SeriesRenderer",
