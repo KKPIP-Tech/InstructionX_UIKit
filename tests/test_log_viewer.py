@@ -60,6 +60,24 @@ def main() -> int:
         assert viewer.line_count() == 0
         assert viewer.toPlainText() == ""
 
+    def filter_and_auto_scroll() -> None:
+        viewer = LogViewer(max_lines=10)
+        viewer.set_lines(["INFO ready", "WARN slow", "info done"])
+        viewer.set_filter_text("info")
+        visible = []
+        block = viewer.document().begin()
+        while block.isValid():
+            visible.append(block.isVisible())
+            block = block.next()
+        assert visible == [True, False, True]
+        viewer.set_filter_text("")
+        block = viewer.document().begin()
+        while block.isValid():
+            assert block.isVisible()
+            block = block.next()
+        viewer.set_auto_scroll(False)
+        assert viewer.auto_scroll is False
+
     def validate_inputs() -> None:
         for value in (0, -1, True, "3"):
             try:
@@ -79,6 +97,7 @@ def main() -> int:
 
     check("日志追加超过上限时保留最新行", append_and_trim)
     check("日志替换、缩减上限和清空", replace_and_clear)
+    check("日志过滤和自动滚动开关", filter_and_auto_scroll)
     check("日志查看器参数校验", validate_inputs)
     return 1 if _FAILURES else 0
 
