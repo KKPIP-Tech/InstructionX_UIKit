@@ -1115,6 +1115,23 @@ dock.collapse_auto_hide()
 `DockManager.auto_hide_visibility_changed` 通知内容展开或收起。未知面板的设置
 会返回 `False`，不会修改其他面板。
 
+多窗口工作区使用 `WorkspaceWindowManager` 管理宿主提供的顶层 QWidget。布局模型
+只保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态。恢复时通过 Qt 的
+`QGuiApplication.screens()` 查找屏幕，找不到原屏幕时回退到当前屏幕，并把几何
+限制在可用区域内，不写入 Win32、X11、Wayland 或 Cocoa API。
+
+```python
+from InstructionX_UIKit import WorkspaceWindowManager
+
+windows = WorkspaceWindowManager("main")
+windows.register_window("inspector", inspector_window)
+snapshot = windows.save_layout()
+diagnostics = windows.restore_layout(snapshot)
+```
+
+窗口数据可以交给 `LayoutPersistence` 或宿主自己的配置存储。缺失窗口只返回
+诊断，不会阻止其余窗口恢复。
+
 通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
 随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
 面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
