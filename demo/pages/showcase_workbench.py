@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor
-from InstructionX_UIKit.components import DataGrid, NavMenu
+from InstructionX_UIKit.components import DataGrid, LogViewer, NavMenu
 from InstructionX_UIKit.data import DataColumn, DataModel
 from InstructionX_UIKit.desktop import (
     DockManager,
@@ -273,10 +273,14 @@ class ShowcaseWorkbench(QMainWindow):
         )
 
     def _build_log_panel(self) -> QWidget:
-        log = QLabel(
-            "Demo 日志面板：工作台初始化完成。布局快照保存在 Demo 内存中。"
+        log = LogViewer(max_lines=200)
+        log.append_lines(
+            [
+                "Demo 日志面板：工作台初始化完成。",
+                "布局快照保存在 Demo 内存中。",
+                "日志内容由 Showcase Workbench 提供。",
+            ]
         )
-        set_property(log, "role", "tertiary")
         return log
 
     def _save_layout(self) -> None:
