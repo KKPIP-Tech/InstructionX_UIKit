@@ -14,13 +14,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QLabel,
     QMainWindow,
+    QSplitter,
     QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.code_editor import CodeEditor
+from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
 from InstructionX_UIKit.components import (
     DataGrid,
     LogViewer,
@@ -183,6 +184,10 @@ class ShowcaseWorkbench(QMainWindow):
         return grid
 
     def _build_chart_view(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T("layout.card.gap"))
         chart = ChartWidget()
         chart.setObjectName("showcase-chart")
         chart.set_option({
@@ -228,7 +233,21 @@ class ShowcaseWorkbench(QMainWindow):
         # Demo 持有宿主和注册表，确保页面销毁前上下文与回调生命周期明确。
         chart._showcase_paint_registry = paint_registry
         chart._showcase_paint_host = paint_host
-        return chart
+        throughput = ChartWidget()
+        throughput.setObjectName("showcase-chart-throughput")
+        throughput.set_option({
+            "title": {"text": "Demo 请求吞吐"},
+            "xAxis": {"type": "category", "data": ["一", "二", "三", "四", "五", "六"]},
+            "yAxis": {"type": "value"},
+            "series": [{
+                "type": "bar",
+                "name": "请求数",
+                "data": [120, 146, 132, 168, 154, 181],
+            }],
+        })
+        layout.addWidget(chart, 1)
+        layout.addWidget(throughput, 1)
+        return page
 
     def _build_graph_view(self) -> QWidget:
         register_demo_node_types()
@@ -246,6 +265,10 @@ class ShowcaseWorkbench(QMainWindow):
         return canvas
 
     def _build_editor_view(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        splitter = QSplitter(Qt.Vertical, page)
         editor = CodeEditor()
         editor.setObjectName("showcase-editor")
         editor.set_language("python")
@@ -254,7 +277,20 @@ class ShowcaseWorkbench(QMainWindow):
             "grid = DataGrid(model=caller_model)\n"
             "grid.set_sorting_enabled(True)\n"
         )
-        return editor
+        diff = DiffEditor()
+        diff.setObjectName("showcase-diff-editor")
+        diff.set_documents(
+            "grid.set_sorting_enabled(False)\n",
+            "grid.set_sorting_enabled(True)\n",
+            "python",
+            old_title="Demo v1",
+            new_title="Demo v2",
+        )
+        splitter.addWidget(editor)
+        splitter.addWidget(diff)
+        splitter.setSizes([260, 260])
+        layout.addWidget(splitter)
+        return page
 
     def _build_docks(self) -> None:
         navigation = NavMenu()
