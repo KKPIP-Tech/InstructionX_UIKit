@@ -49,9 +49,9 @@ def main() -> int:
         density.setCurrentIndex(1)
         app.processEvents()
     theme = page.findChild(QComboBox, "showcase-theme")
-    check("Showcase 提供亮色和暗色主题切换", theme is not None
+    check("Showcase 提供亮色、暗色和系统主题切换", theme is not None
           and [theme.itemData(i) for i in range(theme.count())]
-          == ["light", "dark"])
+          == ["light", "dark", "system"])
     if theme is not None:
         theme.setCurrentIndex(1)
         app.processEvents()
@@ -59,6 +59,13 @@ def main() -> int:
         theme.setCurrentIndex(0)
         app.processEvents()
         check("Showcase 可以恢复亮色主题", ThemeManager.instance().mode == "light")
+        theme.setCurrentIndex(2)
+        app.processEvents()
+        check("Showcase 可以跟随系统主题",
+              ThemeManager.instance().mode == "system"
+              and ThemeManager.instance().effective_mode in ("light", "dark"))
+        theme.setCurrentIndex(0)
+        app.processEvents()
     check(
         "工作台标签包含概览、数据、图表、蓝图和编辑器",
         workbench.workspace.tab_workspace.tab_ids
