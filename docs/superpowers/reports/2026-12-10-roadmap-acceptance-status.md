@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test` 并推送远端。验收报告随源码分支维护，具体同步提交以两个分支的远端 HEAD 为准。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局、LogViewer 和 JsonEditor 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 84%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test` 并推送远端。验收报告随源码分支维护，具体同步提交以两个分支的远端 HEAD 为准。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局、LogViewer 和 JsonEditor 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas 和 CodeEditor，所有示例数据与业务状态仍由 Demo 提供。统一测试墙、跨平台 CI 矩阵、变更记录和公共 API 弃用政策已经补齐，测试编排具备单脚本超时和机器可读 JSON 摘要。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 87%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -37,6 +37,7 @@
 - 新增 `JsonEditor` 纯组件。它复用 `CodeEditor` 的 JSON 高亮和编辑能力，提供 JSON 值格式化、文本校验、解析、只读切换和校验信号，非法文本会保留供宿主继续编辑，不读取文件或承载业务对象。
 - Desktop 交互基础设施增加 `FocusManager`、`DragDropManager` 和 `ClipboardManager`。前者统一维护宿主提供的 QWidget 焦点顺序并支持前后导航，拖放管理器只接收注册 MIME 类型的原始字节，剪贴板管理器只读写文本和 MIME 原始字节，三者均不解析业务对象。测试覆盖顺序导航、禁用项跳过、载荷拒绝、文本／MIME 往返、重复注册和生命周期。
 - Desktop 交互基础设施增加 `UndoRedoCommand` 与 `UndoRedoManager`。命令栈只保存宿主提供的撤销／重做回调，支持执行后登记、已执行命令登记、有限容量、分支历史清理、异常保持历史和状态信号，不持有或解析业务数据。测试覆盖执行、撤销、重做、容量裁剪、失败回调和非法参数。
+- 发布工程增加 `tools/run_test_wall.py` 和 Windows、Ubuntu、macOS CI 矩阵。测试墙按脚本隔离运行，默认单脚本 300 秒超时，超时退出码为 124，`--json` 输出保持纯 JSON，子测试日志转发到标准错误。新增 `CHANGELOG.md` 和 `docs/DEPRECATION.md`，规定 alpha 阶段的弃用周期、迁移说明和兼容性回归。
 - 所有 Contribution 宿主均监听注册表注销信号。直接调用 `unregister()` 或 `clear_owner()` 会同步卸载已挂载实例并执行仍可用的显式销毁回调，避免宿主工作区残留页面、Dock、命令、导航、菜单、工具栏、属性编辑器或编辑器。
 - Map 系列移除 Kit 内置的 `DEMO_MAP` 示意数据，区域多边形现在必须由调用方经 `geo.regions` 传入，图表 Demo 的区域和销量数据均由 `demo/pages/charts.py` 提供。
 - `NodeRegistry` 增加精确 `clear_owner()`，支持插件卸载时批量移除节点类型，拒绝清理全局命名空间并保持既有单类型注销回退语义。
@@ -50,7 +51,7 @@
 
 ## 当前自动化证据
 
-- 148 个独立测试脚本在 2026-12-17 的完整测试墙中退出码全部为 0。最终一轮来源为 `uniform_style@af8af09`、`uniform_test@38318b2`，新增通用 Undo/Redo、LogViewer 过滤与自动滚动、DataColumn 编辑校验、三档 DensityManager 及其文档回归均已纳入统计。此前完整墙曾出现一次既有 `test_fix_f3.py` NumberRoll 时序断言失败，独立连续重跑 5 次通过后重新执行完整墙并通过，未修改该测试的时序门槛。
+- 148 个独立测试脚本在 2026-12-17 的既有直接循环测试墙中退出码全部为 0。统一测试墙入口已用 `test_core.py` 和专门的超时回归验证，能够输出纯 JSON 摘要并对卡住的 Qt 脚本返回 124。一次通过统一入口执行全墙时，既有窗口生命周期脚本在当前会话进入 Qt 事件循环，已由超时边界隔离并终止，不能据此把统一入口的全墙结果标记为通过；应在 CI 矩阵中继续观察各平台执行时间。此前完整墙曾出现一次既有 `test_fix_f3.py` NumberRoll 时序断言失败，独立连续重跑 5 次通过后重新执行完整墙并通过，未修改该测试的时序门槛。
 - `check_spacing.py` 通过。当前测试分支扫描 394 个 Python 文件。
 - Kit 边界审计通过。182 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
