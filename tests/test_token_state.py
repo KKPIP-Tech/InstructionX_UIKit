@@ -53,6 +53,11 @@ def assert_eq(actual, expected, msg=""):
         raise AssertionError(f"{msg} 期望 {expected!r}，实际 {actual!r}")
 
 
+def assert_true(value, msg=""):
+    if not value:
+        raise AssertionError(msg or "条件应为真")
+
+
 def _grab_color_names(widget):
     """grab 控件并返回画面内出现的全部颜色名集合（#rrggbb）。"""
     from PySide6.QtGui import QColor, QImage
