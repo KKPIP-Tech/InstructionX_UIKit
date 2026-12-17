@@ -40,6 +40,7 @@ class ShortcutManager(QObject):
         self._conflicts: dict[str, tuple[str, ...]] = {}
         registry.registered.connect(self._on_registry_changed)
         registry.unregistered.connect(self._on_registry_changed)
+        registry.changed.connect(self._on_registry_changed)
         self.refresh()
 
     @property
@@ -80,6 +81,7 @@ class ShortcutManager(QObject):
         try:
             self._registry.registered.disconnect(self._on_registry_changed)
             self._registry.unregistered.disconnect(self._on_registry_changed)
+            self._registry.changed.disconnect(self._on_registry_changed)
         except (RuntimeError, TypeError):
             pass
         self._clear_shortcuts()
