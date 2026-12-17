@@ -38,9 +38,13 @@ def main() -> int:
         == ("overview", "data", "chart", "graph", "editor"),
     )
     check(
-        "工作台包含导航和属性两个 Dock",
+        "工作台包含导航、属性和任务三个 Dock",
         workbench.dock_manager.panel_ids
-        == ("showcase.navigator", "showcase.inspector"),
+        == (
+            "showcase.navigator",
+            "showcase.inspector",
+            "showcase.tasks",
+        ),
     )
 
     grid = page.findChild(DataGrid, "showcase-data-grid")
