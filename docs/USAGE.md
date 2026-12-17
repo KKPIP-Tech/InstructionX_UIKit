@@ -2077,6 +2077,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 
 这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 Canvas 使用 `frameSubmitted`，显式 RHI 使用 `QQuickView.frameSwapped`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。`run_realtime.py` 在 Windows 使用 Win32 前台激活，Linux 和 macOS 使用 Qt 窗口激活并记录 `qt-activation`。原生移动、跨屏和标题栏手势脚本仍使用平台专项输入工具，当前 Windows 实现使用 `SetCursorPos` 和 `SendInput`。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
 
+### 8.7 独立测试墙与 CI
+
+`uniform_test` 提供统一入口，按稳定路径顺序启动 `tests/test_*.py`，每个脚本默认最多运行 300 秒。脚本超时会被终止并记录退出码 124，避免单个 Qt 窗口测试阻塞整个矩阵；`--timeout 0` 可显式关闭超时。该入口不改变测试脚本的独立执行语义，也不收集性能脚本作为单元测试。
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+$env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
+.venv\Scripts\python.exe tools\run_test_wall.py --platform offscreen --font-dir "C:\Windows\Fonts"
+.venv\Scripts\python.exe tools\run_test_wall.py --pattern "test_core.py" --json
+```
+
+仓库的 `.github/workflows/test-matrix.yml` 在 Windows、Ubuntu 和 macOS 上执行静态审计与离屏测试墙。CI 只安装 `requirements.txt` 中已批准的开源依赖，不能替代真实窗口、原生输入、PresentMon 或 4K 性能门禁。
+
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
 类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见 `BP_SPEC.md`。
