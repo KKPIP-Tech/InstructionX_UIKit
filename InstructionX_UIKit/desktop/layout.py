@@ -49,6 +49,7 @@ class PanelPlacement:
     visible: bool = True
     floating_geometry: tuple[int, int, int, int] | None = None
     state_reference: str | None = None
+    auto_hide: bool = False
 
     def __post_init__(self) -> None:
         panel_id = _text(self.panel_id, "panel_id")
@@ -75,6 +76,7 @@ class PanelPlacement:
             if self.state_reference is None
             else _text(self.state_reference, "state_reference"),
         )
+        object.__setattr__(self, "auto_hide", bool(self.auto_hide))
 
     def to_dict(self) -> dict[str, Any]:
         """转换为稳定的 JSON 友好字典。"""
@@ -88,6 +90,7 @@ class PanelPlacement:
             if self.floating_geometry is not None
             else None,
             "state_reference": self.state_reference,
+            "auto_hide": self.auto_hide,
         }
 
     @classmethod
@@ -103,6 +106,7 @@ class PanelPlacement:
             visible=payload.get("visible", True),
             floating_geometry=payload.get("floating_geometry"),
             state_reference=payload.get("state_reference"),
+            auto_hide=payload.get("auto_hide", False),
         )
 
 
