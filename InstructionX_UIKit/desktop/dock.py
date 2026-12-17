@@ -184,12 +184,12 @@ class AutoHideDockWidget(QDockWidget):
         """返回内容当前是否展开。"""
         return self._content_revealed
 
-    def setWidget(self, widget: QWidget) -> None:  # noqa: N802
+    def setWidget(self, widget: QWidget | None) -> None:  # noqa: N802
         if self._content is not None:
             self._content.removeEventFilter(self)
         super().setWidget(widget)
         self._content = widget
-        if self._auto_hide_enabled:
+        if self._auto_hide_enabled and widget is not None:
             widget.installEventFilter(self)
 
     def set_auto_hide_enabled(self, enabled: bool) -> None:
