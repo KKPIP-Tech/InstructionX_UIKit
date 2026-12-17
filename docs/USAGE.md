@@ -1595,6 +1595,19 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 - 配色：默认调色板实时取主题令牌（`color.primary / success / warning / danger / …`）；option 顶层 `"color": ["#...", ...]` 可覆盖。
 - 通用键：`title`（text/subtext/left）、`legend`（show/orient）、`tooltip`（trigger: item/axis）、`grid`（left/right/top/bottom 边距）。
 
+需要在没有 QWidget 的环境中准备和验证图表配置时，可以使用 `ChartOptionModel`。
+它只保存调用方传入的 option 快照，不创建控件、不生成数据，也不处理业务逻辑。
+模型的 `option_changed` 信号可以由宿主连接到 `chart.set_option`，或者由宿主自行
+把快照交给其他渲染器。
+
+```python
+from InstructionX_UIKit.charts import ChartOptionModel
+
+model = ChartOptionModel({"series": [{"type": "line", "data": [1, 3, 2]}]})
+model.option_changed.connect(chart.set_option)
+model.update_option({"title": {"text": "由宿主提供的标题"}})
+```
+
 ### 7.2 直角坐标系列（grid / 平行 / 日历）
 
 ```python
