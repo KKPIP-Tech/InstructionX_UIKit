@@ -48,6 +48,7 @@ from .icons import (
 from .data import DataColumn, DataFilterProxyModel, DataModel
 from .accessibility import accessibility_state, set_accessible
 from .desktop import (
+    AutoHideDockWidget,
     DockManager,
     DockPanelSpec,
     MissingDockPanel,
@@ -138,6 +139,7 @@ __all__ = [
     "LayoutPersistence",
     "DockPanelSpec",
     "MissingDockPanel",
+    "AutoHideDockWidget",
     "DockManager",
     "TabWorkspace",
     "FloatingPanel",
