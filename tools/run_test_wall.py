@@ -61,6 +61,7 @@ def run_test_wall(
     for test_path in tests:
         started = __import__("time").monotonic()
         timed_out = False
+        print(f"START {test_path.relative_to(root).as_posix()}", file=sys.stderr, flush=True)
         try:
             completed = subprocess.run(
                 [sys.executable, str(test_path)],
@@ -91,6 +92,12 @@ def run_test_wall(
                 duration_seconds=__import__("time").monotonic() - started,
                 timed_out=timed_out,
             )
+        )
+        print(
+            f"END {test_path.relative_to(root).as_posix()} exit={returncode} "
+            f"seconds={results[-1].duration_seconds:.3f}",
+            file=sys.stderr,
+            flush=True,
         )
         if fail_fast and returncode != 0:
             break
