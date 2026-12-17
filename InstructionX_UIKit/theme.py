@@ -179,7 +179,8 @@ class ThemeManager(QObject):
         hints = getattr(app, "styleHints", lambda: None)()
         scheme = getattr(hints, "colorScheme", lambda: None)() if hints else None
         if scheme is not None:
-            name = getattr(scheme, "name", lambda: str(scheme))()
+            name_attr = getattr(scheme, "name", None)
+            name = name_attr() if callable(name_attr) else name_attr or str(scheme)
             if str(name).casefold().endswith("dark"):
                 return "dark"
             if str(name).casefold().endswith("light"):
