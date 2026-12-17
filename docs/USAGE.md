@@ -530,6 +530,20 @@ grid.paste_clipboard()               # 粘贴到当前可编辑单元格
 grid.show()
 ```
 
+需要统一切换整个工作区的密度时，可以把宿主提供的 QWidget 根节点交给
+`DensityManager`。`compact`、`standard`、`touch` 分别映射到 `sm`、`md`、`lg`，
+Touch 档把可交互控件的最小点击区域提升到 44px，并同步数据视图行高。
+
+```python
+from InstructionX_UIKit import DensityManager
+
+density = DensityManager(workspace)
+density.set_density("touch")
+density.density_changed.connect(lambda name: print("密度:", name))
+```
+
+密度管理器只修改宿主控件树的视觉和交互尺寸，不读取或改变业务数据。
+
 **FilterPanel**（`filter_panel.py`）—— 数据视图过滤条。它可以绑定
 `DataFilterProxyModel`，由调用方决定过滤列和模型数据，也可以作为独立文本输入
 使用。

@@ -33,6 +33,7 @@
 - 新增 `LogViewer` 纯组件。宿主通过 `append_line()`、`append_lines()` 或 `set_lines()` 提供文本，组件只负责只读展示、有界保留、清空和增量信号，不读取文件或生成日志。测试覆盖批量追加、超限裁剪、行数查询、上限缩减和非法输入。
 - `LogViewer` 增加大小写不敏感的文本过滤和可由宿主控制的自动滚动开关。过滤只改变文档块可见性，不改写宿主传入的日志内容；测试覆盖过滤恢复和开关状态。
 - `DataColumn` 增加可选的宿主校验回调。编辑提交前执行列级校验，返回 `False` 或错误文本时拒绝写入，回调异常按 Qt 模型调用方错误继续抛出；Kit 不生成业务校验规则。测试覆盖通过、拒绝和非法校验器输入。
+- Design System 增加 `DensitySpec`、`DENSITY_PROFILES` 和 `DensityManager`。`compact`、`standard`、`touch` 分别映射到 `sm`、`md`、`lg`，Touch 档把可交互组件的最小点击区域提升到 44px，并同步 `QAbstractItemView` 行高。管理器只作用于宿主提供的 QWidget 树，不读取业务数据。测试覆盖三档切换、信号、数据视图行高和非法输入。
 - 新增 `JsonEditor` 纯组件。它复用 `CodeEditor` 的 JSON 高亮和编辑能力，提供 JSON 值格式化、文本校验、解析、只读切换和校验信号，非法文本会保留供宿主继续编辑，不读取文件或承载业务对象。
 - Desktop 交互基础设施增加 `FocusManager`、`DragDropManager` 和 `ClipboardManager`。前者统一维护宿主提供的 QWidget 焦点顺序并支持前后导航，拖放管理器只接收注册 MIME 类型的原始字节，剪贴板管理器只读写文本和 MIME 原始字节，三者均不解析业务对象。测试覆盖顺序导航、禁用项跳过、载荷拒绝、文本／MIME 往返、重复注册和生命周期。
 - Desktop 交互基础设施增加 `UndoRedoCommand` 与 `UndoRedoManager`。命令栈只保存宿主提供的撤销／重做回调，支持执行后登记、已执行命令登记、有限容量、分支历史清理、异常保持历史和状态信号，不持有或解析业务数据。测试覆盖执行、撤销、重做、容量裁剪、失败回调和非法参数。
