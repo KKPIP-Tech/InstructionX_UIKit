@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMenuBar,
+    QPushButton,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -52,6 +53,7 @@ from InstructionX_UIKit import (
 from InstructionX_UIKit.components import NavMenu
 
 from .common import Section, hint_label, make_page, usage_section
+from ..standalone_host import StandaloneHostWindow
 
 __all__ = ["create_page"]
 
@@ -69,6 +71,7 @@ class _ContributionPreview(QWidget):
         self._window.setMenuBar(QMenuBar(self._window))
 
         self._status = QLabel("等待 Demo 操作")
+        self._standalone_window: StandaloneHostWindow | None = None
         self._status.setWordWrap(True)
 
         self._workspace = WorkspaceView()
@@ -92,6 +95,9 @@ class _ContributionPreview(QWidget):
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
+        open_button = QPushButton("打开独立 PySide6 宿主示例")
+        open_button.clicked.connect(self._open_standalone_host)
+        root.addWidget(open_button)
         root.addWidget(self._window)
 
         self._context = {
@@ -131,6 +137,16 @@ class _ContributionPreview(QWidget):
 
     def _set_status(self, text: str) -> None:
         self._status.setText(text)
+
+    def _open_standalone_host(self) -> None:
+        if self._standalone_window is None:
+            self._standalone_window = StandaloneHostWindow()
+            self._standalone_window.destroyed.connect(
+                lambda: setattr(self, "_standalone_window", None)
+            )
+        self._standalone_window.show()
+        self._standalone_window.raise_()
+        self._standalone_window.activateWindow()
 
     def _build_pages(self) -> None:
         registry = PageContributionRegistry(self)
