@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test` 并推送远端。验收报告随源码分支维护，具体同步提交以两个分支的远端 HEAD 为准。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor 和 TaskPanel 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、ChartWidget、BlueprintCanvas、CodeEditor、LogViewer 和 TaskPanel，所有示例数据、任务状态和业务状态仍由 Demo 提供。统一测试墙、跨平台 CI 矩阵、变更记录和公共 API 弃用政策已经补齐，测试编排具备单脚本超时和机器可读 JSON 摘要。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 89%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test`，两个分支本轮均只保留本地提交，未执行 remote push。验收报告随源码分支维护。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor 和 TaskPanel 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增独立 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、PropertyGrid、双图表、BlueprintCanvas、CodeEditor、DiffEditor、LogViewer 和 TaskPanel，并提供亮暗主题与 Compact、Standard、Touch 密度切换，所有示例数据、任务状态和业务状态仍由 Demo 提供。统一测试墙、跨平台 CI 矩阵、变更记录和公共 API 弃用政策已经补齐，测试编排具备单脚本超时和机器可读 JSON 摘要。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 92%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -53,7 +53,7 @@
 
 ## 当前自动化证据
 
-- 当前测试分支包含 151 个独立测试脚本。Showcase Workbench 断言已同步新增的任务 Dock，单独测试通过。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–132 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。2026-12-17 的一次完整墙执行为 151 个脚本中 148 个通过、3 个绘制像素断言失败；`test_canvas_blocks.py`、`test_canvas_blueprint.py` 和 `test_canvas_network.py` 随后分别独立重跑，其中前两项多轮重跑均通过，Blueprint 交互测试 12 次重跑全部通过，网络图 5 次重跑全部通过。该结果说明全墙仍存在运行顺序或资源节拍造成的间歇性不稳定，不能把统一全墙标为通过，也不能放宽像素断言。后续应在测试隔离和绘制生命周期上继续定位。
+- 当前测试分支包含 151 个独立测试脚本。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid、双图表、DiffEditor、主题和三档密度切换，单独测试通过。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。修正后的完整墙执行为 151/151 通过，总耗时约 630 秒，仍需保留绘制测试在整墙运行时曾出现间歇性像素断言失败的风险记录，不能因此放宽像素断言。
 - `check_spacing.py` 通过。当前测试分支扫描 399 个 Python 文件。
 - Kit 边界审计通过。183 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
@@ -76,7 +76,7 @@
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
 - Desktop 扩展新增 `PaintContribution`、`PaintContributionRegistry` 和 `PaintContributionHost`。绘制回调由宿主提供，透明图层使用 QWidget／QPainter，支持层级、可见性、启用状态、上下文更新、异常诊断、注销和 dispose 后订阅释放，不指定 OpenGL 或其他平台图形 API。
 - 无障碍契约增加 `set_accessible()` 和 `accessibility_state()`，覆盖名称、描述、角色、焦点、启用、选中和展开状态。IconButton、DataGrid、CommandPalette、TabWorkspace、BottomPanel 已接入稳定名称，测试在 offscreen 下覆盖自定义名称和宿主内容边界，屏幕阅读器与跨平台原生矩阵仍待验收。
-- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、自动隐藏属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、Chart、Blueprint 和 CodeEditor 示例数据。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
+- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、由 Demo 提供数据的 PropertyGrid 属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、双图表监控、CodeEditor 与 DiffEditor、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、图表、Blueprint 和编辑器示例数据。工作台工具栏提供亮色／暗色主题和 Compact／Standard／Touch 密度切换。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
 - 代码编辑器 Demo 增加独立 JSON 编辑器标签页，示例对象、重置操作和校验状态均由 Demo 页面提供，`smoke_click.py` 已覆盖新增页面渲染。
 
 ## 跨平台状态
