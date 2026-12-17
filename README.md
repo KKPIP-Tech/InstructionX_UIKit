@@ -167,6 +167,11 @@ InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-
 
 本许可证允许商业使用与收费分发；分发本项目或包含本项目的相关组合作品时，必须遵守 GPLv3 的对应源码、许可声明和下游授权义务。第三方组件仍分别遵循其原始许可证，详见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
+## 发布与兼容性
+
+- [CHANGELOG.md](CHANGELOG.md) 记录每个版本的新增能力、兼容性变化和已知限制。
+- [docs/DEPRECATION.md](docs/DEPRECATION.md) 规定公共 API 的弃用、迁移和移除流程。
+
 ## 致谢与第三方
 
 感谢以下开源项目与社区的工作：

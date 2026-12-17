@@ -1,0 +1,28 @@
+# 变更记录
+
+## 1.0.4a1
+
+当前版本是开发预览版，不能视为最终发布候选。
+
+### 新增
+
+- 增加 `UndoRedoManager` 通用撤销／重做命令栈。
+- 增加 `LogViewer` 的文本过滤和自动滚动控制。
+- 增加 `DataColumn.validator` 宿主校验回调。
+- 增加 `DensityManager` 及 Compact、Standard、Touch 三档密度配置。
+- 增加统一测试墙入口和 Windows、Linux、macOS CI 测试矩阵。
+
+### 兼容性与边界
+
+- 组件库继续只提供组件和通用 API。示例数据、业务状态、文件读取、日志生成和图表数据均由 Demo 或宿主提供。
+- Chart 与 Blueprint 默认使用 `QCanvasPainterWidget + QRhi`，显式 RHI 路径保留完整快照回退。项目不指定 OpenGL，也不依赖 Qt Commercial 模块。
+- `DensityManager` 只调整宿主传入的 QWidget 树和现有控件尺寸约束，不解释业务数据。
+
+### 已知未完成项
+
+- 真实 3840×2160 复杂场景的五轮长时呈现门禁尚未通过。
+- Linux、Wayland 和 macOS 的真实窗口、输入、DPI、多显示器及资源矩阵尚未完成。
+- 真实 PresentMon 数据、长期 DataGrid 滚动和最终发布性能报告尚未完成。
+
+完整的验收状态见 [路线图验收报告](docs/superpowers/reports/2026-12-10-roadmap-acceptance-status.md)。
+
