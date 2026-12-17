@@ -914,6 +914,24 @@ tour.finished.connect(lambda: print("完成")); tour.skipped.connect(lambda: pri
 tour.start()
 ```
 
+### 4.1 无障碍名称、描述和状态
+
+UIKit 不替宿主猜测业务语义。宿主可以通过 `set_accessible()` 为自定义控件
+设置无障碍名称和描述，`accessibility_state()` 返回名称、角色、焦点、启用、
+选中和展开状态快照，便于接入自己的自动化或屏幕阅读器验收。图标按钮支持
+构造参数 `accessible_name`，DataGrid 默认名称为“数据表格”，也可以传入
+宿主自己的名称。CommandPalette、TabWorkspace 和 BottomPanel 已为内部关键
+控件提供稳定名称。
+
+```python
+from InstructionX_UIKit import accessibility_state, set_accessible
+from InstructionX_UIKit.components import IconButton
+
+button = IconButton(text="+", accessible_name="新增项目")
+set_accessible(button, description="创建一个由宿主提供的新项目")
+print(accessibility_state(button))
+```
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，并导出同名 `QWidget` 子类可直接实例化；全部在 `resizeEvent` 中按断点响应（行为见 Design.md §7.2）。

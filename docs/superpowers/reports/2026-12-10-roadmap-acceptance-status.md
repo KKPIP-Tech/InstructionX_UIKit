@@ -62,6 +62,7 @@
 - Design Token 收敛了 Tabs、NavMenu、Anchor、Pagination 的选中指示条宽度，新增 `layout.indicator.w`，组件在令牌覆盖后重新生成 QSS，测试覆盖四类组件的运行时取值。
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
 - Desktop 扩展新增 `PaintContribution`、`PaintContributionRegistry` 和 `PaintContributionHost`。绘制回调由宿主提供，透明图层使用 QWidget／QPainter，支持层级、可见性、启用状态、上下文更新、异常诊断、注销和 dispose 后订阅释放，不指定 OpenGL 或其他平台图形 API。
+- 无障碍契约增加 `set_accessible()` 和 `accessibility_state()`，覆盖名称、描述、角色、焦点、启用、选中和展开状态。IconButton、DataGrid、CommandPalette、TabWorkspace、BottomPanel 已接入稳定名称，测试在 offscreen 下覆盖自定义名称和宿主内容边界，屏幕阅读器与跨平台原生矩阵仍待验收。
 - Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、属性 Dock、底部日志面板、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、Chart、Blueprint 和 CodeEditor 示例数据。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
 
 ## 跨平台状态
