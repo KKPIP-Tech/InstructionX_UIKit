@@ -64,11 +64,7 @@ class ShortcutManager(QObject):
             self.conflict_detected.emit(shortcut, command_ids)
 
         for spec in self._registry.commands:
-            if (
-                not spec.enabled
-                or not spec.shortcut
-                or spec.shortcut.casefold() in self._conflicts
-            ):
+            if not spec.shortcut or spec.shortcut.casefold() in self._conflicts:
                 continue
             shortcut = QShortcut(QKeySequence(spec.shortcut), self._host)
             shortcut.setContext(Qt.WindowShortcut)
