@@ -210,6 +210,9 @@ def _():
     if tm.effective_mode not in ("light", "dark"):
         raise AssertionError("system 模式必须解析为亮色或暗色")
     assert tm.tokens in (tk.LIGHT, tk.DARK)
+    effective = tm.effective_mode
+    tm._on_system_scheme_changed()
+    assert_eq(tm.effective_mode, effective, "系统主题同值通知不应改变实效模式")
     tm.set_mode("light")
 
     # 非法模式
