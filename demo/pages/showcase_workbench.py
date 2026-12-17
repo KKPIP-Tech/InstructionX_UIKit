@@ -21,7 +21,15 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor
-from InstructionX_UIKit.components import DataGrid, LogViewer, NavMenu, TaskItem, TaskPanel
+from InstructionX_UIKit.components import (
+    DataGrid,
+    LogViewer,
+    NavMenu,
+    PropertyEntry,
+    PropertyGrid,
+    TaskItem,
+    TaskPanel,
+)
 from InstructionX_UIKit.data import DataColumn, DataModel
 from InstructionX_UIKit.density import DensityManager
 from InstructionX_UIKit.desktop import (
@@ -268,13 +276,16 @@ class ShowcaseWorkbench(QMainWindow):
         )
         navigation.set_current("overview")
 
-        inspector = QLabel(
-            "面板内容由 Demo 提供\n\n"
-            "这里可以替换为宿主的 PropertyGrid 或 PropertyEditorContribution。\n"
-            "标题栏移入时展开，点击‘固定’可关闭自动隐藏。"
+        inspector = PropertyGrid(
+            [
+                PropertyEntry("workspace", "工作区", "Showcase", group="Demo"),
+                PropertyEntry("theme", "主题", "跟随全局", group="Demo", editable=False),
+                PropertyEntry("sample_rows", "示例行数", 6, group="数据"),
+                PropertyEntry("live_preview", "实时预览", True, group="显示"),
+            ],
+            empty_text="暂无 Demo 属性",
         )
-        inspector.setWordWrap(True)
-        set_property(inspector, "role", "secondary")
+        inspector.setObjectName("showcase-property-grid")
 
         self._dock.add_panel(
             DockPanelSpec(
