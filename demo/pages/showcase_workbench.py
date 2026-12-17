@@ -11,6 +11,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QColor, QPen
 from PySide6.QtWidgets import (
+    QComboBox,
     QLabel,
     QMainWindow,
     QToolBar,
@@ -22,6 +23,7 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor
 from InstructionX_UIKit.components import DataGrid, LogViewer, NavMenu, TaskItem, TaskPanel
 from InstructionX_UIKit.data import DataColumn, DataModel
+from InstructionX_UIKit.density import DensityManager
 from InstructionX_UIKit.desktop import (
     DockManager,
     DockPanelSpec,
@@ -50,6 +52,7 @@ class ShowcaseWorkbench(QMainWindow):
         self.resize(1120, 700)
         self.setMinimumSize(860, 560)
         self._layout_snapshot: dict | None = None
+        self._density_manager = DensityManager(self)
         self._status = QLabel("Demo 工作台已就绪", self)
         set_property(self._status, "role", "secondary")
 
@@ -96,6 +99,21 @@ class ShowcaseWorkbench(QMainWindow):
         toolbar.addAction(restore_action)
         toolbar.addAction(inspector_action)
         toolbar.addSeparator()
+        density_label = QLabel("密度", toolbar)
+        density_label.setProperty("role", "secondary")
+        toolbar.addWidget(density_label)
+        density_combo = QComboBox(toolbar)
+        density_combo.setObjectName("showcase-density")
+        density_combo.addItem("紧凑", "compact")
+        density_combo.addItem("标准", "standard")
+        density_combo.addItem("触控", "touch")
+        density_combo.setCurrentIndex(1)
+        density_combo.currentIndexChanged.connect(
+            lambda index: self._density_manager.apply(
+                density_combo.itemData(index)
+            )
+        )
+        toolbar.addWidget(density_combo)
         toolbar.addWidget(self._status)
 
     def _build_tabs(self) -> None:
