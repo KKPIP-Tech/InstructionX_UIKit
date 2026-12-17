@@ -24,7 +24,6 @@ from .completion import (
     unregister_completion,
 )
 from .editor import CodeEditor
-from .json_editor import JsonEditor
 from .gutter import Gutter
 from .highlight import (
     HighlightEngine,
@@ -44,7 +43,6 @@ from .regions import DIAGNOSTIC_SEVERITIES, SEVERITY_COLORS, RegionManager
 
 __all__ = [
     "CodeEditor",
-    "JsonEditor",
     "HighlightEngine",
     "HighlightRule",
     "SYNTAX_LIGHT",
