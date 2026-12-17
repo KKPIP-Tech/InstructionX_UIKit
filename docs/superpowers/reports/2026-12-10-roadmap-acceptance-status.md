@@ -31,6 +31,7 @@
 - `DockManager` 增加跨平台自动隐藏面板。`AutoHideDockWidget` 保留原生 `QDockWidget` 停靠、浮动和键盘行为，只收起调用方提供的内容，支持悬停展开、显式收起、固定和状态通知。`PanelPlacement` 与布局快照保存 `auto_hide` 状态，恢复时按面板 ID 重建，测试覆盖未知面板安全返回、展开／收起信号和布局往返。
 - 新增 `WorkspaceWindowLayout`、`WindowPlacement` 和 `WorkspaceWindowManager`。窗口布局独立保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态，恢复时使用 Qt 屏幕集合并限制到可用区域，找不到原屏幕时回退当前屏幕。管理器只接受宿主提供的顶层 QWidget，不写入平台专用窗口 API，测试覆盖快照往返、缺失窗口诊断、顶层窗口约束和多屏边界修正。
 - 新增 `LogViewer` 纯组件。宿主通过 `append_line()`、`append_lines()` 或 `set_lines()` 提供文本，组件只负责只读展示、有界保留、清空和增量信号，不读取文件或生成日志。测试覆盖批量追加、超限裁剪、行数查询、上限缩减和非法输入。
+- `LogViewer` 增加大小写不敏感的文本过滤和可由宿主控制的自动滚动开关。过滤只改变文档块可见性，不改写宿主传入的日志内容；测试覆盖过滤恢复和开关状态。
 - 新增 `JsonEditor` 纯组件。它复用 `CodeEditor` 的 JSON 高亮和编辑能力，提供 JSON 值格式化、文本校验、解析、只读切换和校验信号，非法文本会保留供宿主继续编辑，不读取文件或承载业务对象。
 - Desktop 交互基础设施增加 `FocusManager`、`DragDropManager` 和 `ClipboardManager`。前者统一维护宿主提供的 QWidget 焦点顺序并支持前后导航，拖放管理器只接收注册 MIME 类型的原始字节，剪贴板管理器只读写文本和 MIME 原始字节，三者均不解析业务对象。测试覆盖顺序导航、禁用项跳过、载荷拒绝、文本／MIME 往返、重复注册和生命周期。
 - Desktop 交互基础设施增加 `UndoRedoCommand` 与 `UndoRedoManager`。命令栈只保存宿主提供的撤销／重做回调，支持执行后登记、已执行命令登记、有限容量、分支历史清理、异常保持历史和状态信号，不持有或解析业务数据。测试覆盖执行、撤销、重做、容量裁剪、失败回调和非法参数。

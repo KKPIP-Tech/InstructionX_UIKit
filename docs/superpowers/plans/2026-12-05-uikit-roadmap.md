@@ -46,7 +46,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Components | 当前组件审计为 61 个实际控件 | 已有基础，需继续统一 API、密度和状态矩阵 |
 | Layouts | 13 个响应式布局、WorkspaceView、DockManager、TabWorkspace、FloatingPanel、多窗口布局 | 已形成可组合 Workspace/Docking 骨架，复杂拖动和跨平台原生窗口证据仍待建设 |
 | Visualization | ChartWidget、ChartOptionModel、采样、流式、Canvas/RHI、导出 | 功能分层、option schema v1、模型绑定和导出已完成，真实窗口与 4K 门禁仍待建设 |
-| Editors | CodeEditor、JsonEditor、DiffEditor、MarkdownView、JSON/SQL/Log 语言支持、LogViewer | JSON/SQL/Log、JsonEditor 校验、LogViewer 增量视图、IME、诊断、补全、折叠、剪贴板和 20 万行离屏基准已具备，真实输入法、文件 IO 和窗口合成仍待验证 |
+| Editors | CodeEditor、JsonEditor、DiffEditor、MarkdownView、JSON/SQL/Log 语言支持、LogViewer | JSON/SQL/Log、JsonEditor 校验、LogViewer 有界增量视图、文本过滤、自动滚动控制、IME、诊断、补全、折叠、剪贴板和 20 万行离屏基准已具备，真实输入法、文件 IO 和窗口合成仍待验证 |
 | Graph | BlueprintGraph、Canvas、NodeRegistry、序列化、Undo/Redo、空间索引、Contribution | 模型分离、版本化、编辑操作和通用视觉扩展已具备，真实窗口性能仍待建设 |
 | Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView | 已形成可组合工作区骨架，Dock 基础拆分、拆分持久化、缺失面板占位、宿主迁移接口、浮动面板屏幕边界、活动状态、自动隐藏、多窗口布局管理和 20 面板离屏基线已具备，复杂拖动仍待建设 |
 | Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列、选区复制与粘贴、多条件过滤、批量行变更 | 已形成离屏和 Windows 真实窗口 10 万行短测，直接模型与复杂代理模型各完成五轮约 50–57 秒、每轮 1800 次双向滚动的长时诊断，正式长期呈现门禁仍待建设 |
