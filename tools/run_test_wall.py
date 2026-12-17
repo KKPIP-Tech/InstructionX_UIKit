@@ -68,8 +68,14 @@ def run_test_wall(
                 env=environment,
                 check=False,
                 timeout=timeout_seconds,
+                capture_output=True,
+                text=True,
             )
             returncode = completed.returncode
+            if completed.stdout:
+                print(completed.stdout, file=sys.stderr, end="")
+            if completed.stderr:
+                print(completed.stderr, file=sys.stderr, end="")
         except subprocess.TimeoutExpired:
             timed_out = True
             returncode = 124
