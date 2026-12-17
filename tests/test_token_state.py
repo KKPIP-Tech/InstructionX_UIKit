@@ -216,6 +216,11 @@ def _():
     assert_eq(ts.value("color.primary"), LIGHT["color.primary"])
     assert_eq(modes, ["dark", "light"], "toggle 应再发射 mode_changed('light')")
 
+    tm.set_mode("system")
+    assert_true(ts.mode in ("light", "dark"), "system 模式应同步实际令牌模式")
+    assert_eq(ts.mode, tm.effective_mode, "TokenState 应与 ThemeManager 实效模式一致")
+    tm.set_mode("light")
+
     tm.set_mode("light")  # 同模式不重复发射
     assert_eq(modes, ["dark", "light"], "同模式 set_mode 不应重复发射")
     ts.mode_changed.disconnect(modes.append)
