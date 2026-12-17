@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QComboBox
 
 from InstructionX_UIKit.blueprint import BlueprintCanvas
 from InstructionX_UIKit.charts import ChartWidget
@@ -32,6 +32,21 @@ def main() -> int:
     app.processEvents()
     workbench = page.findChild(ShowcaseWorkbench)
     check("Demo 页面创建 ShowcaseWorkbench", workbench is not None)
+    density = page.findChild(QComboBox, "showcase-density")
+    check("Showcase 提供 Compact、Standard、Touch 密度切换", density is not None
+          and [density.itemData(i) for i in range(density.count())]
+          == ["compact", "standard", "touch"])
+    if density is not None and workbench is not None:
+        density.setCurrentIndex(0)
+        app.processEvents()
+        check("Showcase 可以切换 Compact 密度",
+              workbench._density_manager.density == "compact")
+        density.setCurrentIndex(2)
+        app.processEvents()
+        check("Showcase 可以切换 Touch 密度",
+              workbench._density_manager.density == "touch")
+        density.setCurrentIndex(1)
+        app.processEvents()
     check(
         "工作台标签包含概览、数据、图表、蓝图和编辑器",
         workbench.workspace.tab_workspace.tab_ids
