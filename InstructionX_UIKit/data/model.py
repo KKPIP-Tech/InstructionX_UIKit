@@ -8,13 +8,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
 __all__ = ["DataColumn", "DataModel"]
+
+
+Validator = Callable[[Any], bool | str | None]
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class DataColumn:
     key: str
     title: str | None = None
     editable: bool = False
+    validator: Validator | None = None
 
     def __post_init__(self) -> None:
         key = str(self.key).strip()
@@ -40,6 +44,8 @@ class DataColumn:
             key if self.title is None else str(self.title),
         )
         object.__setattr__(self, "editable", bool(self.editable))
+        if self.validator is not None and not callable(self.validator):
+            raise TypeError("数据列 validator 必须是可调用对象或 None")
 
 
 Row = Mapping[str, Any] | Sequence[Any]
@@ -200,8 +206,13 @@ class DataModel(QAbstractTableModel):
         ):
             return False
 
-        row = self._rows[index.row()]
         column = self._columns[index.column()]
+        if column.validator is not None:
+            result = column.validator(value)
+            if result is False or isinstance(result, str):
+                return False
+
+        row = self._rows[index.row()]
         if isinstance(row, dict):
             row[column.key] = value
         else:
