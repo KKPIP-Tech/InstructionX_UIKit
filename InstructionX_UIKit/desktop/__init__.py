@@ -8,6 +8,7 @@ from .tab_workspace import TabWorkspace
 from .floating_panel import FloatingPanel
 from .commands import CommandRegistry, CommandSpec
 from .shortcuts import ShortcutManager
+from .focus import FocusManager
 from .command_palette import CommandPalette
 from .bottom_panel import BottomPanel
 from .workspace_view import WorkspaceView
@@ -50,7 +51,7 @@ __all__ = [
     "TabWorkspace",
     "FloatingPanel",
     "CommandSpec", "CommandRegistry",
-    "ShortcutManager",
+    "ShortcutManager", "FocusManager",
     "CommandPalette",
     "BottomPanel", "WorkspaceView",
     "WindowPlacement", "WorkspaceWindowLayout", "WorkspaceWindowManager",
