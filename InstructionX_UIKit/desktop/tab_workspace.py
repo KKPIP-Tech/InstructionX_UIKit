@@ -26,6 +26,7 @@ class TabWorkspace(QTabWidget):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self.setAccessibleName("标签工作区")
         self._closable = bool(closable)
         self._movable = bool(movable)
         self.setTabsClosable(self._closable)

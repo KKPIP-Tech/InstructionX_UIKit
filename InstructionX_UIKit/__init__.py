@@ -46,6 +46,7 @@ from .icons import (
     ICONOIR_VERSION,
 )
 from .data import DataColumn, DataFilterProxyModel, DataModel
+from .accessibility import accessibility_state, set_accessible
 from .desktop import (
     DockManager,
     DockPanelSpec,
@@ -128,6 +129,9 @@ __all__ = [
     "DataColumn",
     "DataModel",
     "DataFilterProxyModel",
+    # accessibility
+    "set_accessible",
+    "accessibility_state",
     # desktop layout
     "PanelPlacement",
     "WorkspaceLayout",

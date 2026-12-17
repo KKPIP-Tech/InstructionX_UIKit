@@ -36,6 +36,7 @@ class DataGrid(QTableView):
         row_height: 初始数据行高，默认 28px。
         empty_text: 无模型或模型无数据时的占位文案。
         parent: 父控件。
+        accessible_name: 无障碍名称，默认为“数据表格”，传入 None 可由宿主自行设置。
 
     ``DataGrid`` 不复制或解释模型数据。调用方可以使用 ``set_model`` 或
     Qt 原生的 ``setModel`` 更换模型，组件会自动更新空态监听和生命周期。
@@ -47,8 +48,12 @@ class DataGrid(QTableView):
         row_height: int = _ROW_HEIGHT,
         empty_text: str = "暂无数据",
         parent=None,
+        *,
+        accessible_name: str | None = "数据表格",
     ) -> None:
         super().__init__(parent)
+        if accessible_name is not None:
+            self.setAccessibleName(str(accessible_name))
         self._row_height = max(16, int(row_height))
         self._empty_text = str(empty_text)
         self._model_signals = []
