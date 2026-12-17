@@ -417,6 +417,44 @@ class DockManager(QWidget):
         dock.setVisible(bool(visible))
         return True
 
+    def set_panel_area(
+        self,
+        panel_id: str,
+        area: str,
+        *,
+        floating_geometry: Sequence[int] | None = None,
+    ) -> bool:
+        """以跨平台 Qt API 将面板停靠到区域或浮动。"""
+
+        dock = self.panel(panel_id)
+        normalized = str(area).strip().lower()
+        if dock is None or normalized not in _AREAS:
+            return False
+        if normalized == "float":
+            geometry = floating_geometry
+            if geometry is None:
+                geometry = tuple(dock.geometry().getRect())
+            if len(tuple(geometry)) != 4:
+                raise ValueError("浮动几何必须是四元数组")
+            dock.setFloating(True)
+            self._restore_floating_geometry(dock, geometry)
+            return True
+        qt_area = _AREA_TO_QT[normalized]
+        if dock.isFloating():
+            dock.setFloating(False)
+        self._host.addDockWidget(qt_area, dock)
+        return True
+
+    def panel_area(self, panel_id: str) -> str | None:
+        """返回面板当前停靠区域或 ``float``。"""
+
+        dock = self.panel(panel_id)
+        if dock is None:
+            return None
+        if dock.isFloating():
+            return "float"
+        return _QT_TO_AREA.get(self._host.dockWidgetArea(dock))
+
     def set_panel_auto_hide(self, panel_id: str, enabled: bool) -> bool:
         """设置面板的悬停自动隐藏状态。"""
         dock = self.panel(panel_id)
