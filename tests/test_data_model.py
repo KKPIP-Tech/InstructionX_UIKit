@@ -50,13 +50,22 @@ def main() -> int:
 
     def editing_and_signals() -> None:
         model = DataModel(
-            [DataColumn("name"), DataColumn("score", editable=True)],
+            [
+                DataColumn("name"),
+                DataColumn(
+                    "score",
+                    editable=True,
+                    validator=lambda value: value >= 0 or "分数不能为负数",
+                ),
+            ],
             [["张三", 90]],
         )
         changes = []
         model.dataChanged.connect(lambda *args: changes.append(args))
         assert not model.setData(model.index(0, 0), "王芳")
         assert model.setData(model.index(0, 1), 92)
+        assert model.value(0, "score") == 92
+        assert not model.setData(model.index(0, 1), -1)
         assert model.value(0, "score") == 92
         assert len(changes) == 1
         assert model.flags(model.index(0, 1)) & Qt.ItemIsEditable
@@ -104,11 +113,25 @@ def main() -> int:
             return
         raise AssertionError("非法数据行未被拒绝")
 
+    def validator_contract() -> None:
+        try:
+            DataColumn("score", editable=True, validator="invalid")
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("非法 validator 未被拒绝")
+        model = DataModel(
+            [DataColumn("value", editable=True, validator=lambda value: None)],
+            [[1]],
+        )
+        assert model.setData(model.index(0, 0), 2)
+
     check("列定义、表头与显示数据", model_basics)
     check("可编辑列与 dataChanged", editing_and_signals)
     check("行追加、重置与空单元格", row_lifecycle)
     check("数值、文本和空值排序", sorting)
     check("非法列定义与数据行", invalid_schema)
+    check("列级编辑校验器契约", validator_contract)
     return 1 if _FAILURES else 0
 
 
