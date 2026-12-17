@@ -59,6 +59,7 @@ class CommandPalette(QDialog):
 
         registry.registered.connect(self._on_registry_changed)
         registry.unregistered.connect(self._on_registry_changed)
+        registry.changed.connect(self._on_registry_changed)
         self._refresh_results()
 
     def search_input(self) -> QLineEdit:
@@ -93,9 +94,11 @@ class CommandPalette(QDialog):
             return
         self._registry.registered.disconnect(self._on_registry_changed)
         self._registry.unregistered.disconnect(self._on_registry_changed)
+        self._registry.changed.disconnect(self._on_registry_changed)
         self._registry = registry
         registry.registered.connect(self._on_registry_changed)
         registry.unregistered.connect(self._on_registry_changed)
+        registry.changed.connect(self._on_registry_changed)
         self._refresh_results()
 
     def _refresh_results(self, _text: str = "") -> None:

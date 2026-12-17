@@ -1593,6 +1593,10 @@ commands.execute("save")
 conflicts = commands.shortcut_conflicts()
 ```
 
+调用方可以使用 `set_enabled()` 更新命令状态。状态实际变化时会发出
+`changed(command_id)`，`ShortcutManager` 和 `CommandPalette` 会自动刷新绑定与
+结果列表；重复设置相同状态不会重复通知。
+
 快捷键绑定由 `ShortcutManager` 连接到宿主 QWidget，冲突命令会全部跳过并
 通过 `conflicts` 和 `conflict_detected` 提供诊断。
 

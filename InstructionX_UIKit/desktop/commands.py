@@ -51,6 +51,7 @@ class CommandRegistry(QObject):
 
     registered = Signal(str)
     unregistered = Signal(str)
+    changed = Signal(str)
     executed = Signal(str)
 
     def __init__(self, parent=None) -> None:
@@ -93,7 +94,11 @@ class CommandRegistry(QObject):
         entry = self._entries.get(key)
         if entry is None:
             return False
-        entry.spec = replace(entry.spec, enabled=bool(enabled))
+        enabled = bool(enabled)
+        if entry.spec.enabled == enabled:
+            return True
+        entry.spec = replace(entry.spec, enabled=enabled)
+        self.changed.emit(key)
         return True
 
     def execute(self, command_id: str) -> bool:
