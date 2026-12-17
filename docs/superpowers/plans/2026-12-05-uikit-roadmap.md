@@ -43,7 +43,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | 方向 | 当前基础 | 路线状态 |
 |---|---|---|
 | Foundation | tokens、theme、icons、QSS、动画令牌、DensityManager | 主题、三档公共尺寸和宿主 QWidget 树密度切换已具备，平台触控矩阵仍待验收 |
-| Components | 当前组件审计为 61 个实际控件 | 已有基础，统一密度入口、API 和状态矩阵已具备，完整视觉矩阵仍待验收 |
+| Components | 当前组件审计为 62 个 QWidget 控件 | 已有基础，统一密度入口、API 和状态矩阵已具备，完整视觉矩阵仍待验收 |
 | Layouts | 13 个响应式布局、WorkspaceView、DockManager、TabWorkspace、FloatingPanel、多窗口布局 | 已形成可组合 Workspace/Docking 骨架，复杂拖动和跨平台原生窗口证据仍待建设 |
 | Visualization | ChartWidget、ChartOptionModel、采样、流式、Canvas/RHI、导出 | 功能分层、option schema v1、模型绑定和导出已完成，真实窗口与 4K 门禁仍待建设 |
 | Editors | CodeEditor、JsonEditor、DiffEditor、MarkdownView、JSON/SQL/Log 语言支持、LogViewer | JSON/SQL/Log、JsonEditor 校验、LogViewer 有界增量视图、文本过滤、自动滚动控制、IME、诊断、补全、折叠、剪贴板和 20 万行离屏基准已具备，真实输入法、文件 IO 和窗口合成仍待验证 |
@@ -309,4 +309,3 @@ Goal 完成需要同时满足以下条件。
 - 失败项、未验证项和阻塞项均有关闭证据，所有结果可以在无需付费工具的环境中复现。
 
 在 Goal 的任一条件未满足前，项目状态必须保持为开发中、预览或未验证。局部离屏基准、定时器频率和帧提交信号不能单独作为上线依据。
-
