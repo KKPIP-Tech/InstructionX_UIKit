@@ -72,6 +72,7 @@ from .axes import (
 from .viewport import create_viewport
 from .schema import CHART_OPTION_SCHEMA_VERSION
 from .schema import validate_option_schema as _validate_option_schema
+from .model import ChartOptionModel
 
 __all__ = [
     "CHART_OPTION_SCHEMA_VERSION",
@@ -853,6 +854,8 @@ class ChartWidget(QWidget):
         self.setMinimumSize(200, 150)
         self._perf = MetricRing()
         self._option = {}
+        self._option_model: ChartOptionModel | None = None
+        self._syncing_option_model = False
         self._series = []        # [SeriesRenderer]
         self._coords = []        # [Coord]
         self._components = []    # [C4 组件实例]
@@ -923,6 +926,48 @@ class ChartWidget(QWidget):
         return result
 
     # ------------------------------------------------------------------ API
+    @property
+    def option_model(self) -> ChartOptionModel | None:
+        """返回当前绑定的 option 模型。"""
+        return self._option_model
+
+    def set_option_model(self, model: ChartOptionModel | None) -> None:
+        """绑定或解除独立 option 模型。
+
+        绑定后模型和控件保持双向同步。模型负责保存配置快照，控件负责
+        校验渲染、动画和主题呈现。传入 ``None`` 只解除绑定，不清空当前图表。
+        """
+        if model is not None and not isinstance(model, ChartOptionModel):
+            raise TypeError("option 模型必须是 ChartOptionModel 或 None")
+        if model is self._option_model:
+            return
+        if self._option_model is not None:
+            try:
+                self._option_model.option_changed.disconnect(
+                    self._on_option_model_changed
+                )
+            except (RuntimeError, TypeError):
+                pass
+        self._option_model = model
+        if model is None:
+            return
+        model.option_changed.connect(self._on_option_model_changed)
+        self._syncing_option_model = True
+        try:
+            self._apply_option(model.option())
+        finally:
+            self._syncing_option_model = False
+
+    def _on_option_model_changed(self, option: object) -> None:
+        """把模型快照应用到控件，避免模型信号再次回写模型。"""
+        if not isinstance(option, dict):
+            return
+        self._syncing_option_model = True
+        try:
+            self._apply_option(option)
+        finally:
+            self._syncing_option_model = False
+
     def set_option(self, option: dict) -> None:
         """全量设置 option（dict，schema 见 CHART_SPEC §4）并播放入场动画。
 
@@ -931,6 +976,13 @@ class ChartWidget(QWidget):
         这样 ``copy.deepcopy`` 永远不会遍历百万级数组——实测 150 万点由
         约 2.1 s 降至毫秒级。其余结构照旧深拷贝，语义与历史一致。
         """
+        if self._option_model is not None and not self._syncing_option_model:
+            self._option_model.set_option(option)
+            return
+        self._apply_option(option)
+
+    def _apply_option(self, option: dict) -> None:
+        """应用 option 到渲染器，调用方通常使用 ``set_option``。"""
         started = time.perf_counter()
         if not isinstance(option, dict):
             self._option = {}
@@ -962,6 +1014,13 @@ class ChartWidget(QWidget):
         大数组优化：新数据在合并时就地包装为缓冲区（``_deep_merge``），
         旧数据以只读视图注入 ``prev_data``，均不复制。
         """
+        if self._option_model is not None and not self._syncing_option_model:
+            self._option_model.update_option(option)
+            return
+        self._apply_update_option(option)
+
+    def _apply_update_option(self, option: dict) -> None:
+        """应用增量 option 到渲染器，调用方通常使用 ``update_option``。"""
         started = time.perf_counter()
         if not isinstance(option, dict):
             return
