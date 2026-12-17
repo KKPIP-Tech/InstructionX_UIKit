@@ -55,4 +55,4 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QPA_FONTDIR: ${{ matrix.font_dir }}
-        run: python tools/run_test_wall.py --platform offscreen --font-dir "${{ matrix.font_dir }}"
+        run: python tools/run_test_wall.py --platform offscreen --font-dir "${{ matrix.font_dir }}" --timeout 120
