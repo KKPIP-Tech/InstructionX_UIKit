@@ -10,6 +10,7 @@
 - 增加 `LogViewer` 的文本过滤和自动滚动控制。
 - 增加 `DataColumn.validator` 宿主校验回调。
 - 增加 `DensityManager` 及 Compact、Standard、Touch 三档密度配置。
+- 增加宿主驱动的 `TaskItem` / `TaskPanel` 任务状态展示组件。
 - 增加统一测试墙入口和 Windows、Linux、macOS CI 测试矩阵。
 
 ### 兼容性与边界
