@@ -1604,7 +1604,7 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 from InstructionX_UIKit.charts import ChartOptionModel
 
 model = ChartOptionModel({"series": [{"type": "line", "data": [1, 3, 2]}]})
-model.option_changed.connect(chart.set_option)
+chart.set_option_model(model)       # 建立模型与渲染控件的双向同步
 model.update_option({"title": {"text": "由宿主提供的标题"}})
 ```
 
