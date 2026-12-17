@@ -29,6 +29,7 @@
 - `DockManager.restore_layout()` 的浮动面板恢复现在会根据 Qt 当前屏幕的可用区域限制位置和尺寸，布局来自已断开的显示器时仍能保留面板而不把窗口恢复到屏幕外。测试覆盖超大尺寸和负坐标的布局快照，未引入平台专用窗口 API；`FloatingPanel.restore_geometry()` 继续遵循相同边界契约。
 - `DockManager` 现在提供活动面板标记，`save_layout()` 会写入 `WorkspaceLayout.active_panel`，`restore_layout()` 会在面板可用时恢复，移除活动面板或显式传入 `None` 会清理状态。`active_panel_changed` 只在状态实际变化时通知宿主，重复设置同一 ID 不会重复发射，测试覆盖未知 ID、保存恢复、面板移除后的清理和信号顺序，活动状态仍由宿主通过 API 提供。
 - `DockManager` 增加跨平台自动隐藏面板。`AutoHideDockWidget` 保留原生 `QDockWidget` 停靠、浮动和键盘行为，只收起调用方提供的内容，支持悬停展开、显式收起、固定和状态通知。`PanelPlacement` 与布局快照保存 `auto_hide` 状态，恢复时按面板 ID 重建，测试覆盖未知面板安全返回、展开／收起信号和布局往返。
+- `DockManager` 增加 `set_panel_area()` 与 `panel_area()`，宿主可以通过统一 Qt API 在 left/right/top/bottom 区域间移动面板或切换浮动，并对浮动几何执行屏幕边界修正。测试覆盖停靠、浮动、恢复和非法输入；真实鼠标拖动仍由平台窗口验收负责。
 - 新增 `WorkspaceWindowLayout`、`WindowPlacement` 和 `WorkspaceWindowManager`。窗口布局独立保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态，恢复时使用 Qt 屏幕集合并限制到可用区域，找不到原屏幕时回退当前屏幕。管理器只接受宿主提供的顶层 QWidget，不写入平台专用窗口 API，测试覆盖快照往返、缺失窗口诊断、顶层窗口约束和多屏边界修正。
 - 新增 `LogViewer` 纯组件。宿主通过 `append_line()`、`append_lines()` 或 `set_lines()` 提供文本，组件只负责只读展示、有界保留、清空和增量信号，不读取文件或生成日志。测试覆盖批量追加、超限裁剪、行数查询、上限缩减和非法输入。
 - `LogViewer` 增加大小写不敏感的文本过滤和可由宿主控制的自动滚动开关。过滤只改变文档块可见性，不改写宿主传入的日志内容；测试覆盖过滤恢复和开关状态。
