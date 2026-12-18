@@ -339,6 +339,36 @@ def _():
 # 5. 图节点搜索
 # ---------------------------------------------------------------------------
 
+@check("空间索引：超长连线和大范围框选的内存上限与回退顺序")
+def _():
+    index = SpatialIndex()
+    small = QRectF(-20, -10, 50, 40)
+    large = QRectF(-10000000, -20000000, 30000000, 40000000)
+    index.insert("a", small)
+    index.insert("b", large)
+    index.insert("c", small)
+    assert_eq(index.query(small), ["a", "b", "c"])
+    assert_eq(index.query(large), ["a", "b", "c"])
+    assert_true(len(index._cells) <= 4 and index._large == {"b"})
+    index.update("b", QRectF(70, 80, 10, 10))
+    index.update("c", large)
+    assert_eq(index.query(small), ["a", "c"])
+    assert_eq(index.query(large), ["a", "b", "c"])
+    assert_true(index._large == {"c"} and index.remove("c"))
+    assert_true(not index._large)
+    for bad in (float("nan"), float("inf"), -float("inf")):
+        try:
+            index.insert("坏数据", QRectF(0, bad, 10, 20))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("非有限矩形不应进入索引")
+        assert_eq(len(index), 2)
+    index.update("a", large)
+    index.clear()
+    assert_true(not index._large and not index._cells)
+
+
 @check("图模型：节点元数据搜索")
 def _():
     graph = BlueprintGraph()
