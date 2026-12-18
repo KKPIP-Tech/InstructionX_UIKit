@@ -47,15 +47,14 @@ class MarkdownEditor(QWidget):
         self._source.set_language("markdown")
         self._source.text_edited.connect(self._on_source_edited)
 
-        self._preview = MarkdownView(variant="plain", parent=self)
-        self._preview.setAccessibleName("Markdown 预览")
+        self._preview: MarkdownView | None = None
+        self._split_sizes: list[int] | None = None
+        self._layout_pending = True
 
         self._splitter = QSplitter(Qt.Horizontal, self)
         self._splitter.setChildrenCollapsible(False)
         self._splitter.addWidget(self._source)
-        self._splitter.addWidget(self._preview)
         self._splitter.setStretchFactor(0, 1)
-        self._splitter.setStretchFactor(1, 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -70,7 +69,16 @@ class MarkdownEditor(QWidget):
         return self._source
 
     def preview(self) -> MarkdownView:
-        """返回 Markdown 预览视图。"""
+        """按需创建预览，并在返回前同步最新源码，保持当前模式。"""
+        if self._preview is None:
+            self._preview = MarkdownView(variant="plain", parent=self)
+            self._preview.setAccessibleName("Markdown 预览")
+            self._preview.hide()
+            self._splitter.addWidget(self._preview)
+            self._splitter.setStretchFactor(1, 1)
+            self._preview.setVisible(self._mode != "source")
+        if self._preview.markdown() != self._markdown:
+            self._preview.set_markdown(self._markdown)
         return self._preview
 
     def mode(self) -> str:
@@ -83,6 +91,10 @@ class MarkdownEditor(QWidget):
             raise ValueError(f"未知 MarkdownEditor 模式: {mode!r}")
         if mode == self._mode:
             return
+        if self._mode == "split" and not self._layout_pending:
+            sizes = self._splitter.sizes()
+            if len(sizes) == 2 and min(sizes) > 0:
+                self._split_sizes = sizes
         self._mode = mode
         self._apply_mode()
         self.mode_changed.emit(mode)
@@ -118,7 +130,7 @@ class MarkdownEditor(QWidget):
         self._syncing = True
         try:
             self._source.set_text(markdown)
-            self._preview.set_markdown(markdown)
+            self._sync_visible_preview()
         finally:
             self._syncing = False
 
@@ -129,19 +141,35 @@ class MarkdownEditor(QWidget):
         if markdown == self._markdown:
             return
         self._markdown = markdown
-        self._preview.set_markdown(markdown)
+        self._sync_visible_preview()
         self.markdown_changed.emit(markdown)
         self.text_edited.emit()
+
+    def _sync_visible_preview(self) -> None:
+        if self._mode != "source" and self.isVisible():
+            self.preview()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._layout_pending:
+            self._apply_mode()
+        else:
+            self._sync_visible_preview()
 
     def _apply_mode(self) -> None:
         source_visible = self._mode in ("source", "split")
         preview_visible = self._mode in ("preview", "split")
         self._source.setVisible(source_visible)
+        self._sync_visible_preview()
+        self._layout_pending = True
+        if self._preview is None:
+            return
         self._preview.setVisible(preview_visible)
-        if self._mode == "source":
-            self._splitter.setSizes([1, 0])
-        elif self._mode == "preview":
-            self._splitter.setSizes([0, 1])
-        else:
-            self._splitter.setSizes([1, 1])
+        if not self.isVisible():
+            return
+        if self._mode == "split":
+            # QSplitter 将 1 像素钳制到各自的最小宽度，传入真实宽度才能等分。
+            half = max(1, self._splitter.width() // 2)
+            self._splitter.setSizes(self._split_sizes or [half, half])
+        self._layout_pending = False
 

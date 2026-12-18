@@ -112,6 +112,7 @@ USAGE = {
     "anim_property": 'from InstructionX_UIKit.anim import fade_in  # fade_in(widget, duration=...)',
     "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
     # -- 代码编辑器 --------------------------------------------------------
+    "markdown_editor": 'from InstructionX_UIKit.code_editor import MarkdownEditor\neditor = MarkdownEditor(markdown, mode="source")\neditor.markdown_changed.connect(on_edit)\neditor.set_mode("split")  # 显示时按需创建预览',
     "log_viewer": 'from InstructionX_UIKit.components import LogViewer\nviewer = LogViewer(max_lines=48)\nviewer.append_lines(lines)\nviewer.set_auto_scroll(True)\nviewer.set_filter_text(keyword)',
     "task_panel": 'from InstructionX_UIKit.components import TaskItem, TaskPanel\ntasks = TaskPanel(max_tasks=20)\ntasks.set_status_labels(status_labels)\ntasks.upsert_task(TaskItem(task_id, title, "running", 25))\ntasks.update_task(task_id, status="success", progress=100)',
     "code_editor": 'from InstructionX_UIKit.code_editor import (CodeEditor, LanguageProvider,\n    register_language_provider, unregister_language_provider)\nservices = LanguageProvider("rules", ("rule",), highlight, complete, hover)\nregister_language_provider(services)\neditor = CodeEditor()\neditor.set_language("rules")\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移\n# 宿主卸载扩展时调用 unregister_language_provider("rules")',
