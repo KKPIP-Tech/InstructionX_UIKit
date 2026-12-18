@@ -52,7 +52,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列、选区复制与粘贴、多条件过滤、批量行变更 | 已形成离屏和 Windows 真实窗口 10 万行短测，直接模型与复杂代理模型各完成五轮约 50–57 秒、每轮 1800 次双向滚动的长时诊断，正式长期呈现门禁仍待建设 |
 | Interaction | FocusManager、DragDropManager、ClipboardManager、UndoRedoManager、ShortcutManager、组件键盘导航、剪贴板、编辑器与 Graph Undo/Redo | 统一焦点顺序、MIME 拖放、剪贴板、有限容量通用命令历史、快捷键冲突和组件级操作契约已具备，原生平台矩阵仍待建设 |
 | Accessibility | `set_accessible`、`accessibility_state`、核心控件名称与状态 | 已建立统一名称／描述／状态快照，仍需屏幕阅读器和多平台原生验收 |
-| Extension | Page、Panel、Navigation、Menu、Toolbar、Command、PropertyEditor、Editor、GraphNodeVisual、Paint Contribution | 宿主无关的 Contribution API、owner 清理、Showcase 集成和独立 PySide6 宿主样例已具备 |
+| Extension | Page、Panel、Navigation、Menu、ContextMenu、Toolbar、Command、PropertyEditor、Editor、GraphNodeVisual、Paint Contribution | 宿主无关的 Contribution API、owner 清理、Showcase 集成和独立 PySide6 宿主样例已具备 |
 
 ## 4. 分阶段路线
 
@@ -175,7 +175,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 
 交付内容：
 
-- Page、Panel、Navigation、Menu、Toolbar、Command、PropertyEditor、Editor 和 GraphNodeVisual Contribution。
+- Page、Panel、Navigation、Menu、ContextMenu、Toolbar、Command、PropertyEditor、Editor 和 GraphNodeVisual Contribution。
 - 稳定 ID、版本、可见性、启用条件、工厂函数和销毁回调。
 - owner 级注册、查询、冲突检测和幂等清理。
 - 非 InstructionX PySide6 宿主集成示例。
