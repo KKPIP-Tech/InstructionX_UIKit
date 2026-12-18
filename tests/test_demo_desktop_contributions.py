@@ -46,6 +46,9 @@ def main() -> int:
         )
         assert preview._command_host.mounted_command_ids == ("demo.save",)
         assert preview._menu_host.mounted_menu_ids == ("file",)
+        assert preview._context_menu_host.bindings == (
+            ("status", preview._status),
+        )
         assert preview._toolbar_host.mounted_toolbar_ids == ("main",)
         assert preview._panel_host.mounted_panel_ids == ("inspector",)
         assert preview._property_editor_host.mounted_property_editor_ids == (
@@ -72,7 +75,7 @@ def main() -> int:
         assert editor.text() == "编辑器内容由 Demo 工厂提供"
         assert editor.property("uiklanguage") == "demo"
 
-    check("六类贡献宿主均已挂载", contribution_hosts_are_mounted)
+    check("七类贡献宿主均已挂载", contribution_hosts_are_mounted)
     check("Demo 命令只更新 Demo 状态", demo_command_owns_its_state)
     app.processEvents()
     return 1 if _FAILURES else 0
