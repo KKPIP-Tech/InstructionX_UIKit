@@ -28,11 +28,12 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit import __version__
+from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.icons import get_icon
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 
-from .pages import NAV
+from .pages import NAV, NEW_COMPONENTS, PAGE_CLASSES
 
 # ---------------------------------------------------------------------------
 # 图标适配层（临时实现，后续替换为专用 Icon 图标库）
@@ -65,6 +66,7 @@ _ICON_FALLBACK = "component"
 
 #: 导航图标统一边长（px）——与文字光学对齐，实测 15px 与 13px 正文最协调
 _NAV_ICON_SIZE = 15
+_NEW_QUERIES = ("新增", "本轮新增", "新增组件")
 
 
 def _nav_text_x() -> int:
@@ -169,6 +171,13 @@ class _NavItem(QWidget):
         self._text = text
         self._icon_name = icon_name
         self._page_key = page_key
+        public_name = PAGE_CLASSES.get(page_key, text.split()[0])
+        self._aliases = (page_key, page_key.replace("_", ""), public_name.lower())
+        if page_key == "line_primitive":
+            self._aliases += ("qrhi 折线图元",)
+        full_title = text if public_name in text else f"{public_name} · {text}"
+        self.setToolTip(full_title)
+        self.setAccessibleName(full_title)
         self._active = False
         self._hover = False
         self._icon = None
@@ -178,6 +187,12 @@ class _NavItem(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         ThemeManager.instance().theme_changed.connect(self._reload_icon)
+
+    def matches(self, keyword: str) -> bool:
+        """使用小写关键词匹配完整标题、页面键和公开类名。"""
+        if keyword in _NEW_QUERIES:
+            return self._page_key in NEW_COMPONENTS
+        return keyword in self._text.lower() or any(keyword in s for s in self._aliases)
 
     def _reload_icon(self) -> None:
         """按当前主题重绘图标（QIcon 像素里固化了颜色，需随主题重建）。"""
@@ -303,7 +318,7 @@ class _Sidebar(QWidget):
         set_property(self, "role", "sidebar")
         self.setFixedWidth(T("layout.sidebar.w"))
         self._items = {}       # page_key -> _NavItem
-        self._categories = []  # [(标签控件, [叶子控件])]
+        self._categories = []  # [(标题容器, 分类名, [叶子控件])]
         self._ordered = []     # 全部叶子项，按 NAV 顺序
         self._hidden = set()   # 被搜索过滤隐藏的项 id
 
@@ -313,7 +328,7 @@ class _Sidebar(QWidget):
 
         root.addWidget(self._build_search())
 
-        scroll = QScrollArea()
+        scroll = self._scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -337,13 +352,15 @@ class _Sidebar(QWidget):
 
     def _build_search(self) -> QWidget:
         """搜索框：带放大镜图标的圆角输入，实时过滤导航项。"""
-        host = QWidget()
+        host = QWidget(self)
         set_property(host, "role", "plain")
         lay = QVBoxLayout(host)
         lay.setContentsMargins(T("space.3"), T("space.3"), T("space.3"), T("space.2"))
+        lay.setSpacing(T("layout.field.gap"))
 
-        edit = QLineEdit()
+        edit = QLineEdit(host)
         edit.setPlaceholderText("搜索组件 / 页面")
+        edit.setAccessibleName("搜索组件或页面，按回车打开匹配项")
         edit.setClearButtonEnabled(True)
         # ClickFocus：避免成为窗口首个可聚焦控件而在启动时自动套上焦点环
         edit.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -351,10 +368,22 @@ class _Sidebar(QWidget):
         edit.addAction(_icon("search", T("color.text.tertiary")),
                        QLineEdit.ActionPosition.LeadingPosition)
         edit.textChanged.connect(self._apply_filter)
+        edit.returnPressed.connect(self.select_first)
         lay.addWidget(edit)
         self._search = edit
+        self._new_label = f"本轮新增（{len(NEW_COMPONENTS)}）"
+        self._new_button = Button(self._new_label, size="sm", block=True, parent=host)
+        self._new_button.clicked.connect(self._toggle_new)
+        lay.addWidget(self._new_button)
         ThemeManager.instance().theme_changed.connect(self._refresh_search_icon)
         return host
+
+    def _toggle_new(self) -> None:
+        """复用搜索框筛选新增页，清除后恢复全部分类。"""
+        if self._search.text().strip() in _NEW_QUERIES:
+            self._search.clear()
+        else:
+            self._search.setText("新增")
 
     def _refresh_search_icon(self) -> None:
         """主题切换后重绘搜索框放大镜（QIcon 固化了颜色）。"""
@@ -362,11 +391,13 @@ class _Sidebar(QWidget):
 
     def _add_category(self, cat_key: str, cat_title: str, pages) -> None:
         """追加一个分类标题 + 其叶子导航项。"""
-        cat_lab = _CategoryLabel(cat_title)
-        top = 14 if self._categories else 2
-        self._list_layout.addSpacing(top)
-        self._list_layout.addWidget(cat_lab)
-        self._list_layout.addSpacing(6)
+        # 间距和标题同时隐藏，搜索结果之间不留空白分类。
+        header = QWidget(self._list_layout.parentWidget())
+        layout = QVBoxLayout(header)
+        top = T("layout.nav.pad_x") + T("space.1") if self._categories else T("space.05")
+        layout.setContentsMargins(0, top, 0, T("space.1") + T("space.05"))
+        layout.addWidget(_CategoryLabel(cat_title, header))
+        self._list_layout.addWidget(header)
 
         # 设计令牌分类保留 NAV 显式顺序（总览在前、图标库紧随其后）；
         # 其它分类仍按标题 A-Z / 拼音排序，便于查找。
@@ -380,29 +411,31 @@ class _Sidebar(QWidget):
             self._items[page_key] = item
             self._ordered.append(item)
             items.append(item)
-        self._categories.append((cat_lab, items))
+        self._categories.append((header, cat_title, items))
 
     def _apply_filter(self, text: str) -> None:
         """按关键词过滤：命中叶子项或分类名时显示所属分类，否则隐藏。"""
         kw = text.strip().lower()
+        only_new = kw in _NEW_QUERIES
+        self._new_button.setText("查看全部页面" if only_new else self._new_label)
         hit_any = False
         hidden = set()
-        for cat_lab, items in self._categories:
-            cat_text = cat_lab.text().lower()
-            cat_hit = bool(kw) and kw in cat_text
+        for header, title, items in self._categories:
+            cat_hit = bool(kw) and kw in title.lower()
             visible_items = [i for i in items
-                             if (not kw) or cat_hit or kw in i._text.lower()]
+                             if not kw or cat_hit or i.matches(kw)]
             for it in items:
                 it.setVisible(it in visible_items)
                 if it not in visible_items:
                     hidden.add(id(it))
             show_cat = bool(visible_items)
-            cat_lab.setVisible(show_cat)
+            header.setVisible(show_cat)
             hit_any = hit_any or show_cat
         self._empty.setVisible(bool(kw) and not hit_any)
         # 由过滤结果直接推导隐藏集合，不能用 isVisible() 反推：窗口 show 之前
         # 所有控件的 isVisible() 恒为 False，会把全部项误判为隐藏。
         self._hidden = hidden
+        self._scroll.verticalScrollBar().setValue(0)
 
     def _on_item_clicked(self, page_key: str) -> None:
         """导航项点击 -> 发信号给主窗口（不向上找父级，避免耦合窗口层级）。"""
@@ -414,15 +447,18 @@ class _Sidebar(QWidget):
             item.set_active(key == page_key)
 
     def select_first(self) -> None:
-        """选中第一个未被搜索过滤掉的叶子项（构造后初始化用）。
+        """回车时优先打开精确匹配的页面，默认使用第一个可见结果。
 
         注意不能用 ``isVisible()`` 判断：构造期窗口尚未 show，所有控件的
         isVisible() 都是 False，会导致启动时一个页都选不中。
         """
-        for it in self._ordered:
-            if id(it) not in self._hidden:
-                self.navigate_requested.emit(it._page_key)
-                return
+        kw = self._search.text().strip().lower()
+        matches = [it for it in self._ordered if id(it) not in self._hidden]
+        if matches:
+            item = next((it for it in matches if kw in it._aliases), matches[0])
+            self.navigate_requested.emit(item._page_key)
+            if self.isVisible():
+                self._scroll.ensureWidgetVisible(item)
 
 
 # ---------------------------------------------------------------------------
