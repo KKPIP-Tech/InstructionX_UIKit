@@ -636,8 +636,16 @@ from InstructionX_UIKit.components.data_inspector import DataInspector
 
 inspector = DataInspector(properties, title="当前属性")
 inspector.property_changed.connect(lambda property_id, value: print(property_id, value))
+text = inspector.export_entries(",", include_headers=True)
+selected = inspector.export_entries(selected_only=True)
+copied = inspector.copy_selection()
 inspector.clear()
 ```
+
+`export_entries()` 返回可见属性的显示文本，默认使用制表符并带表头。
+`copy_selection()` 只复制选中的可见行，不带表头。无选区时返回空字符串并保留剪贴板。
+字段授权、敏感内容处理、权限提示与保存位置均由宿主决定。需要限制查看的字段应在传入
+检查器前由宿主移除。
 
 **TreeTable**（`tree_table.py`）—— 基于调用方层级模型的多列表格。组件提供
 统一行高、列交互、排序开关和空态，不复制节点或处理业务树结构。

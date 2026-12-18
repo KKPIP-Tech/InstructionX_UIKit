@@ -68,6 +68,7 @@ USAGE = {
     "table": 'Table(rows=0, columns=3)  # set_data(headers, rows) 由调用方传数据',
     "data_grid": 'proxy = DataFilterProxyModel()\nproxy.setSourceModel(model)\nfilters = FilterPanel(proxy)\ngrid = DataGrid(model=proxy)\ngrid.set_frozen_columns([0])\ngrid.set_loading(False)',
     "tree_table": 'tree = TreeTable(model)\npaths = tree.expansion_state(role=Qt.UserRole)\ntree.restore_expansion_state(paths, role=Qt.UserRole)',
+    "data_inspector": 'inspector = DataInspector(entries, title="当前属性")\ninspector.property_changed.connect(on_edit)\ntext = inspector.export_entries(",")\ninspector.copy_selection()',
     "tree": 'Tree()  # set_data([...]) / add_item(text, parent) 由调用方传数据',
     "timeline": 'Timeline(pending="等待中")  # add_item(text, time=..., color=..., icon=...)',
     "statistic": 'Statistic(title="活跃用户", value=24317)  # set_suffix("人") / set_trend(8.2)',
