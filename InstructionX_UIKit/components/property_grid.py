@@ -680,6 +680,7 @@ class PropertyGrid(QTableView):
         horizontal.resizeSection(1, 180)
 
         self._empty_label = QLabel(self.viewport())
+        self._empty_label.setTextFormat(Qt.PlainText)
         self._empty_label.setAlignment(Qt.AlignCenter)
         self._empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         set_property(self._empty_label, "role", "tertiary")

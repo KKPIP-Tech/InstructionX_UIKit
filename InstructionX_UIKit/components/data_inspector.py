@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import csv
+import io
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 
@@ -39,6 +41,7 @@ class DataInspector(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(T("layout.card.gap"))
         self._title = QLabel(self)
+        self._title.setTextFormat(Qt.PlainText)
         set_font(self._title, "title.sm", "semibold")
         layout.addWidget(self._title, 0)
         self._grid = PropertyGrid(empty_text=empty_text, parent=self)
@@ -71,6 +74,42 @@ class DataInspector(QWidget):
     def entries(self) -> tuple[PropertyEntry, ...]:
         """返回当前属性快照。"""
         return self._grid.entries()
+
+    def export_entries(
+        self, delimiter: str = "\t", *, include_headers: bool = True,
+        selected_only: bool = False,
+    ) -> str:
+        """将可见属性按展示文本导出。授权、字段脱敏和落盘由宿主处理。"""
+        if not isinstance(delimiter, str) or len(delimiter) != 1:
+            raise ValueError("delimiter 必须是单个字符")
+        grid = self._grid
+        model = grid.model()
+        rows = (sorted(index.row() for index in grid.selectionModel().selectedRows())
+                if selected_only else range(model.rowCount()))
+        columns = [index for index in range(model.columnCount())
+                   if not grid.isColumnHidden(index)]
+        if not columns:
+            return ""
+        stream = io.StringIO(newline="")
+        writer = csv.writer(stream, delimiter=delimiter, lineterminator="\n")
+        written = False
+        for row in rows:
+            if grid.isRowHidden(row):
+                continue
+            if not written and include_headers:
+                writer.writerow([model.headerData(column, Qt.Horizontal, Qt.DisplayRole)
+                                 for column in columns])
+            writer.writerow([model.index(row, column).data(Qt.DisplayRole)
+                             for column in columns])
+            written = True
+        return stream.getvalue().removesuffix("\n")
+
+    def copy_selection(self) -> str:
+        """复制选中的可见属性，无选区时保留系统剪贴板。"""
+        text = self.export_entries(include_headers=False, selected_only=True)
+        if text:
+            QApplication.clipboard().setText(text)
+        return text
 
     def clear(self) -> None:
         """清空属性并恢复空态。"""
