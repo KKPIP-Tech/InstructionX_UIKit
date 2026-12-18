@@ -123,6 +123,7 @@ USAGE = {
     "tab_workspace": 'from InstructionX_UIKit.desktop import TabWorkspace\ntabs = TabWorkspace()\ntabs.add_tab(tab_id, content, title)\ntabs.tab_close_requested.connect(on_close)  # 宿主决定是否移除\ntabs.set_current_tab(tab_id)',
     "workspace_view": 'from InstructionX_UIKit.desktop import WorkspaceView\nworkspace = WorkspaceView()\nworkspace.tab_workspace.add_tab(tab_id, editor, title)\nworkspace.set_bottom_panel(output, "操作记录")\nsizes = workspace.splitter_sizes()\nworkspace.restore_splitter_sizes(sizes)',
     "bottom_panel": 'from InstructionX_UIKit.desktop import BottomPanel\npanel = BottomPanel("输出", output)\npanel.set_panel_visible(True)\nprevious = panel.set_content(note)  # 宿主复用或销毁原内容',
+    "floating_panel": 'from InstructionX_UIKit.desktop import FloatingPanel\npanel = FloatingPanel(title, content, parent=window)\npanel.show_panel()\nsaved = panel.geometry_state()\npanel.restore_geometry(saved)',
     "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)\ntasks.set_status_labels(status_labels)  # TaskPanel 展示宿主提供的状态文案',
 }
 
@@ -194,6 +195,7 @@ NAV = [
         ("workspace_view", "WorkspaceView 工作区", workspaces.create_workspace_page),
         ("tab_workspace", "TabWorkspace 标签工作区", workspaces.create_tabs_page),
         ("bottom_panel", "BottomPanel 底部面板", workspaces.create_bottom_page),
+        ("floating_panel", "FloatingPanel 浮动面板", workspaces.create_floating_page),
     ])),
     ("desktop", "桌面扩展", _register([
         ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),
