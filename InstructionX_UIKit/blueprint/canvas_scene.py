@@ -264,9 +264,8 @@ def _edge_paths(commands, canvas, edge_ids, flowing):
     flush_batch()
 
 
-def _drag_edge_runs(canvas, visible_scene):
+def _drag_edge_runs(canvas, visible_scene, moving):
     """将静止路径按运动边分段，保留重叠处先后顺序和跨视口进出的边。"""
-    moving = canvas._drag[1]
     key = (canvas.graph.revision, visible_scene, ThemeManager.instance().mode,
            tuple(moving),
            tuple((nid, w._layout_rev, w.node.pos.x(), w.node.pos.y())
@@ -302,14 +301,15 @@ def _drag_edge_runs(canvas, visible_scene):
     return runs
 
 
-def _edges(commands, canvas, flowing=None):
+def _edges(commands, canvas, flowing=None, moving=()):
     visible_scene = canvas._visible_scene_rect()
     commands.append(("save",))
     commands.append(("translate", QPointF(canvas._offset)))
     commands.append(("scale", canvas._zoom, canvas._zoom))
-    if (flowing is False and canvas._drag_moved and canvas._drag is not None
-            and len(canvas._edge_widgets) >= 128):
-        for batch, ids in _drag_edge_runs(canvas, visible_scene):
+    if canvas._drag_moved and canvas._drag is not None:
+        moving = canvas._drag[1]
+    if flowing is False and moving and len(canvas._edge_widgets) >= 128:
+        for batch, ids in _drag_edge_runs(canvas, visible_scene, moving):
             if batch is not None:
                 commands.extend(batch)
             else:
@@ -497,7 +497,7 @@ def _clip_live_content(canvas, widget):
         widget._canvas_clipped = True
 
 
-def _node_scenes(canvas, key):
+def _node_scenes(canvas, key, moving=()):
     visible_scene = canvas._visible_scene_rect()
     widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(visible_scene)
                if nid in canvas._node_widgets]
@@ -509,8 +509,9 @@ def _node_scenes(canvas, key):
     # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
     # 新节点也保留在前景，以免合成改变重叠次序。
     split = 0
-    if canvas._drag_moved and canvas._drag is not None and len(widgets) >= 48:
+    if canvas._drag_moved and canvas._drag is not None:
         moving = canvas._drag[1]
+    if moving and len(widgets) >= 48:
         split = next((i for i, w in enumerate(widgets) if w.node.id in moving),
                      len(widgets))
     commands = []
@@ -538,14 +539,14 @@ def _node_scenes(canvas, key):
     return _DragNodeScene(background, commands, key, canvas.size())
 
 
-def build_blueprint_scenes(canvas, key=None):
+def build_blueprint_scenes(canvas, key=None, *, settling=()):
     if key is None:
         key = blueprint_scene_key(canvas)
     static = _grid_scene(canvas)
     static_commands = list(static.commands)
     _groups(static_commands, canvas)
     _selection_glow(static_commands, canvas)
-    _edges(static_commands, canvas, flowing=False)
+    _edges(static_commands, canvas, flowing=False, moving=settling)
     static = CanvasStaticScene(static_commands, (static.key, key))
-    component = _node_scenes(canvas, key)
+    component = _node_scenes(canvas, key, settling)
     return static, component, _overlay_scene(canvas), key
