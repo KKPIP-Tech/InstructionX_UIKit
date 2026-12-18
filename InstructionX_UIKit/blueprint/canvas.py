@@ -645,6 +645,7 @@ class BlueprintCanvas(QWidget):
         widget = self._node_widgets.pop(node_id, None)
         if widget is not None:
             widget.removeEventFilter(self)
+            self._execution._discard_node(widget.node)
             widget.release_visual()
             widget.hide()
             widget.deleteLater()
@@ -692,6 +693,8 @@ class BlueprintCanvas(QWidget):
 
     def _node_layout_changed(self, node_widget: NodeWidget) -> None:
         """节点尺寸变化（属性 / 引脚变化）后重新落位。"""
+        if self._node_widgets.get(node_widget.node.id) is not node_widget:
+            return
         node_widget.apply_view(self.scene_to_view(node_widget.node.pos), self._zoom)
         self._spatial_index.update(
             node_widget.node.id,
@@ -1617,11 +1620,17 @@ class BlueprintCanvas(QWidget):
         self._cancel_drag()
         self._flow_timer.stop()
         self._cancel_resize_preview()
+        for widget in self._node_widgets.values():
+            if widget.node.status == "running":
+                widget._sync_activity()
 
     def on_ui_activated(self) -> None:
         self._ui_active = True
         self._ensure_flow_timer()
         self._update_view()
+        for widget in self._node_widgets.values():
+            if widget.node.status == "running":
+                widget._sync_activity()
 
     def event(self, event) -> bool:
         if event.type() == QEvent.WindowDeactivate:
