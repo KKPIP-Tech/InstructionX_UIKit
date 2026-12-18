@@ -12,6 +12,7 @@ from collections.abc import Iterable
 
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
+from shiboken6 import isValid
 
 from InstructionX_UIKit.data import DataFilterProxyModel
 from InstructionX_UIKit.theme import T, set_font, set_property
@@ -64,22 +65,27 @@ class FilterPanel(QWidget):
 
     def proxy(self) -> DataFilterProxyModel | None:
         """返回当前绑定的过滤代理模型。"""
+        # 面板可能持有代理的最后一个引用。在 destroyed 回调中释放该引用会
+        # 与 PySide 的包装对象析构重入，改为在每次访问前清理已失效的代理。
+        if self._proxy is not None and not isValid(self._proxy):
+            self._proxy = None
         return self._proxy
 
     def set_proxy(self, proxy: DataFilterProxyModel | None) -> None:
         """绑定或解除过滤代理模型。"""
         if proxy is not None and not isinstance(proxy, DataFilterProxyModel):
             raise TypeError("FilterPanel proxy 必须是 DataFilterProxyModel")
-        if proxy is self._proxy:
+        if proxy is not None and not isValid(proxy):
+            raise ValueError("过滤代理模型已销毁")
+        previous = self.proxy()
+        if proxy is previous:
             return
-        if self._proxy is not None:
-            self._proxy.filter_text_changed.disconnect(self._on_proxy_filter_changed)
-            self._proxy.destroyed.disconnect(self._on_proxy_destroyed)
+        if previous is not None:
+            previous.filter_text_changed.disconnect(self._on_proxy_filter_changed)
         self._proxy = proxy
         if proxy is None:
             return
         proxy.filter_text_changed.connect(self._on_proxy_filter_changed)
-        proxy.destroyed.connect(self._on_proxy_destroyed)
         if self._filter_columns is not None:
             proxy.set_filter_columns(self._filter_columns)
         with QSignalBlocker(self._search):
@@ -96,8 +102,9 @@ class FilterPanel(QWidget):
 
     def clear_filter(self) -> None:
         """清空过滤文本并发出清空信号。"""
-        if self._proxy is not None:
-            self._proxy.clear_filter()
+        proxy = self.proxy()
+        if proxy is not None:
+            proxy.clear_filter()
         else:
             self._search.clear()
         self.cleared.emit()
@@ -115,8 +122,9 @@ class FilterPanel(QWidget):
                 if index not in values:
                     values.append(index)
             self._filter_columns = tuple(values)
-        if self._proxy is not None:
-            self._proxy.set_filter_columns(self._filter_columns)
+        proxy = self.proxy()
+        if proxy is not None:
+            proxy.set_filter_columns(self._filter_columns)
 
     def filter_columns(self) -> tuple[int, ...] | None:
         """返回过滤列快照。"""
@@ -128,15 +136,12 @@ class FilterPanel(QWidget):
 
     def _on_search_changed(self, text: str) -> None:
         self._update_clear_button()
-        if self._proxy is None:
+        proxy = self.proxy()
+        if proxy is None:
             self.filter_changed.emit(text)
             return
-        if self._proxy.filter_text() != text:
-            self._proxy.set_filter_text(text)
-
-    def _on_proxy_destroyed(self) -> None:
-        """代理由宿主释放时保留输入内容，退回独立过滤条。"""
-        self._proxy = None
+        if proxy.filter_text() != text:
+            proxy.set_filter_text(text)
 
     def _on_proxy_filter_changed(self, text: str) -> None:
         if self._search.text() != text:
