@@ -53,7 +53,7 @@
 
 ## 当前自动化证据
 
-- 当前测试分支包含 154 个独立测试脚本。最新命令状态同步、MarkdownEditor／Demo 入口和 DataGrid 文本导出回归已通过。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。ThemeManager 的 system 模式、TokenState 实效模式和 Qt 色彩方案监听均有核心回归。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。本轮 DataGrid 文本导出后重新执行完整墙，结果为 154/154 通过，总耗时约 600 秒，视觉兼容脚本约 129 秒完成。仍需保留绘制测试在整墙运行时的节拍风险记录，不能因此放宽像素断言。
+- 当前测试分支包含 154 个独立测试脚本。最新命令状态同步、MarkdownEditor／Demo 入口、DataGrid 文本导出和 PropertyGrid 多类型编辑器回归已通过。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid 多类型编辑器、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。ThemeManager 的 system 模式、TokenState 实效模式和 Qt 色彩方案监听均有核心回归。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。本轮 PropertyGrid 多类型编辑器后重新执行完整墙，结果为 154/154 通过，总耗时约 599 秒，视觉兼容脚本约 124 秒完成。仍需保留绘制测试在整墙运行时的节拍风险记录，不能因此放宽像素断言。
 - `check_spacing.py` 通过。当前测试分支扫描 401 个 Python 文件。
 - Kit 边界审计通过。183 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
@@ -79,6 +79,7 @@
 - Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、由 Demo 提供数据的 PropertyGrid 属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、双图表监控、CodeEditor 与 DiffEditor、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、图表、Blueprint 和编辑器示例数据。工作台工具栏提供亮色／暗色／系统主题和 Compact／Standard／Touch 密度切换，并可通过 `python -m demo.showcase_main` 独立启动。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
 - 代码编辑器 Demo 增加独立 JSON 编辑器标签页，示例对象、重置操作和校验状态均由 Demo 页面提供，`smoke_click.py` 已覆盖新增页面渲染。
 - `DataGrid.export_selection()` 增加纯文本 CSV／TSV 导出能力，可选择是否包含表头。API 只返回调用方可保存的文本，不执行文件写入、网络传输或业务导出流程，导出数据仍由宿主通过选区提供。
+- `PropertyGrid` 增加 `PropertyEditorSpec`，支持枚举、日期、时间、日期时间、颜色、文件路径、目录路径、结构化 JSON 文本和宿主自定义编辑器。编辑器工厂、选项、取值回调和业务校验均由调用方提供，组件不执行文件读写、对象反射或业务流程。Showcase Workbench 的属性 Dock 已加入这些类型的 Demo 示例，数据和文案仍只位于 `demo/`。
 
 ## 跨平台状态
 
