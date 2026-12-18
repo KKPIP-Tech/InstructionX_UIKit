@@ -71,7 +71,7 @@ def _():
     expected_keys = {
         # 色彩（SPEC §2.1，24 项）
         "color.bg.base", "color.bg.subtle", "color.bg.muted", "color.bg.elevated",
-        "color.border", "color.border.strong",
+        "color.border", "color.border.strong", "color.focus",
         "color.text.primary", "color.text.secondary", "color.text.tertiary",
         "color.text.disabled",
         "color.primary", "color.primary.hover", "color.primary.pressed",
@@ -116,6 +116,7 @@ def _():
         "color.text.primary": ("#1C2330", "#E7EAF0"),
         "color.text.disabled": ("#C2C8D0", "#4A515C"),
         "color.primary": ("#3F5E8C", "#7C98C4"),
+        "color.focus": ("#3F5E8C", "#7C98C4"),
         "color.primary.hover": ("#35507A", "#93AAD1"),
         "color.primary.pressed": ("#2B4266", "#A9BDDD"),
         "color.primary.subtle": ("#EBEFF5", "#26324A"),

@@ -72,6 +72,59 @@ def _():
     widget.deleteLater()
 
 
+@case("亮暗焦点令牌可独立覆盖，输入错误优先且旧主题兼容")
+def _():
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QVBoxLayout
+    from InstructionX_UIKit.components import Button, ComboBox, LineEdit, Switch
+    from InstructionX_UIKit.theme import T, build_qss
+    from InstructionX_UIKit.tokens import TokenState
+
+    manager = ThemeManager.instance()
+    state = TokenState.instance()
+    original_mode = manager.mode
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    edit = LineEdit()
+    controls = (edit, Button("操作"), Button("执行", variant="primary"), ComboBox(), Switch())
+    for control in controls:
+        layout.addWidget(control)
+    root.show()
+    root.activateWindow()
+
+    def border(widget):
+        widget.setFocus()
+        app.processEvents()
+        assert widget.hasFocus(), type(widget).__name__
+        image = widget.grab().toImage()
+        return image.pixelColor(image.width() // 2, 0)
+
+    try:
+        for mode in ("light", "dark"):
+            manager.set_mode(mode)
+            assert T("color.focus") == T("color.primary")
+            state.set_token("color.focus", T("color.success"))
+            assert T("color.focus") != T("color.primary")
+            app.setStyleSheet(build_qss(state.tokens))
+            for control in controls:
+                assert border(control) == QColor(T("color.focus")), (mode, type(control).__name__)
+            edit.set_error(True)
+            assert border(edit) == QColor(T("color.danger"))
+            edit.set_error(False)
+            old = state.tokens
+            del old["color.focus"]
+            app.setStyleSheet(build_qss(old))
+            assert "color.focus" not in old
+            assert border(edit) == QColor(T("color.primary"))
+            state.reset_token("color.focus")
+    finally:
+        root.close()
+        root.deleteLater()
+        state.reset_token("color.focus")
+        manager.set_mode(original_mode)
+        manager.apply(app)
+
+
 if __name__ == "__main__":
     app.processEvents()
     raise SystemExit(1 if _FAILURES else 0)
