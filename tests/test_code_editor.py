@@ -477,6 +477,32 @@ def _():
     close_editor(editor)
 
 
+@check("Diff 并排与内联视图在扩展汉字前后精确标记变更")
+def _():
+    diff = DiffEditor()
+    diff.set_documents("首\n甲𠀀原文𠀁末\n标题𠀀原文\n尾", "首\n甲𠀀新文𠀂末\n标题𠀀新文\n尾")
+    left, right = diff.side_editors()
+
+    def selected(editor, layer="diff_char"):
+        selections = editor.region_manager()._custom.get(layer, ([],))[0]
+        return [item.cursor.selectedText() for item in selections]
+
+    assert selected(left) == ["原", "𠀁", "原"]
+    assert selected(right) == ["新", "𠀂", "新"]
+    assert selected(left, "diff_bg") == ["甲𠀀原文𠀁末\u2029标题𠀀原文"]
+    assert selected(right, "diff_bg") == ["甲𠀀新文𠀂末\u2029标题𠀀新文"]
+    diff.set_view_mode("inline")
+    inline = diff.inline_editor()
+    assert selected(inline) == ["原", "𠀁", "新", "𠀂", "原", "新"]
+    diff.set_char_diff_enabled(False)
+    assert not any(selected(ed) for ed in (left, right, inline))
+    diff.set_char_diff_enabled(True)
+    assert selected(inline) == ["原", "𠀁", "新", "𠀂", "原", "新"]
+    assert diff.revert_hunk(0)
+    assert not any(selected(ed) for ed in (left, right, inline))
+    close_editor(diff)
+
+
 @check("Diff 自动断点、滚动同步、hunk 导航与只读")
 def _():
     old = "".join(f"line {index}\n" for index in range(80))
