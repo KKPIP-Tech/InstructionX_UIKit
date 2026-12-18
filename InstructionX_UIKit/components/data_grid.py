@@ -13,7 +13,9 @@ from collections.abc import Mapping, Sequence
 import csv
 import io
 
-from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt, QTimer
+from PySide6.QtCore import (
+    QAbstractItemModel, QEvent, QModelIndex, QPersistentModelIndex, Qt, QTimer,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -180,36 +182,21 @@ class DataGrid(QTableView):
         self.setSortingEnabled(bool(enabled))
         self._sync_frozen_sort()
 
+    def _visible_columns(self) -> list[int]:
+        """返回两个视口合起来的可见逻辑列，按实际展示顺序排列。"""
+        header = self.horizontalHeader()
+        columns = list(self._frozen_columns) if self._frozen_active else []
+        for visual in range(header.count()):
+            logical = header.logicalIndex(visual)
+            if not header.isSectionHidden(logical):
+                columns.append(logical)
+        return columns
+
     def copy_selection(self) -> str:
-        """复制当前选区为制表符分隔文本并返回复制内容。"""
-        model = self.model()
-        indexes = self.selectedIndexes()
-        if model is None or not indexes:
-            return ""
-
-        cells: dict[int, dict[int, str]] = {}
-        columns = []
-        for index in indexes:
-            if not index.isValid():
-                continue
-            value = model.data(index, Qt.DisplayRole)
-            cells.setdefault(index.row(), {})[index.column()] = (
-                "" if value is None else str(value)
-            )
-            columns.append(index.column())
-        if not cells or not columns:
-            return ""
-
-        first_column = min(columns)
-        last_column = max(columns)
-        text = "\n".join(
-            "\t".join(
-                cells[row].get(column, "")
-                for column in range(first_column, last_column + 1)
-            )
-            for row in sorted(cells)
-        )
-        QApplication.clipboard().setText(text)
+        """复制可见选区为制表符分隔文本，保留单元格内换行和制表符。"""
+        text = self.export_selection()
+        if text:
+            QApplication.clipboard().setText(text)
         return text
 
     def export_selection(self, delimiter: str = "\t", include_headers: bool = False) -> str:
@@ -221,30 +208,38 @@ class DataGrid(QTableView):
         if not isinstance(delimiter, str) or len(delimiter) != 1:
             raise ValueError("delimiter 必须是单个字符")
         model = self.model()
-        indexes = self.selectedIndexes()
-        if model is None or not indexes:
+        selection = self.selectionModel()
+        if model is None or selection is None:
             return ""
-        rows = {index.row() for index in indexes if index.isValid()}
-        columns = {index.column() for index in indexes if index.isValid()}
-        if not rows or not columns:
+        visible = self._visible_columns()
+        positions = {column: offset for offset, column in enumerate(visible)}
+        cells = {}
+        rows = set()
+        first, last = len(visible), -1
+        for index in selection.selectedIndexes():
+            column = index.column()
+            if (not index.isValid() or column not in positions
+                    or self.isRowHidden(index.row())):
+                continue
+            position = positions[column]
+            first, last = min(first, position), max(last, position)
+            rows.add(index.row())
+            value = model.data(index, Qt.DisplayRole)
+            cells[index.row(), column] = "" if value is None else str(value)
+        if not cells:
             return ""
-        first_column, last_column = min(columns), max(columns)
-        cells = {
-            (index.row(), index.column()): "" if model.data(index, Qt.DisplayRole) is None
-            else str(model.data(index, Qt.DisplayRole))
-            for index in indexes if index.isValid()
-        }
+        columns = visible[first:last + 1]
         output = io.StringIO(newline="")
         writer = csv.writer(output, delimiter=delimiter, lineterminator="\n")
         if include_headers:
             writer.writerow([
                 str(model.headerData(column, Qt.Horizontal, Qt.DisplayRole) or "")
-                for column in range(first_column, last_column + 1)
+                for column in columns
             ])
         for row in sorted(rows):
             writer.writerow([
                 cells.get((row, column), "")
-                for column in range(first_column, last_column + 1)
+                for column in columns
             ])
         return output.getvalue().rstrip("\n")
 
@@ -255,7 +250,7 @@ class DataGrid(QTableView):
             return False
         start = self.currentIndex()
         if not start.isValid():
-            indexes = self.selectedIndexes()
+            indexes = self.selectionModel().selectedIndexes()
             start = indexes[0] if indexes else QModelIndex()
         if not start.isValid():
             return False
@@ -263,19 +258,30 @@ class DataGrid(QTableView):
         text = QApplication.clipboard().text()
         if not text:
             return False
-        rows = [line.split("\t") for line in text.splitlines()]
+        columns = self._visible_columns()
+        if start.column() not in columns:
+            return False
+        columns = columns[columns.index(start.column()):]
+        # 先记录目标，避免修改排序或过滤字段时后续单元格写入其他记录。
+        targets = []
+        row = start.row()
+        try:
+            for values in csv.reader(io.StringIO(text, newline=""), delimiter="\t"):
+                while row < model.rowCount() and self.isRowHidden(row):
+                    row += 1
+                if row >= model.rowCount():
+                    break
+                for column, value in zip(columns, values):
+                    index = model.index(row, column)
+                    if index.isValid() and model.flags(index) & Qt.ItemIsEditable:
+                        targets.append((QPersistentModelIndex(index), value))
+                row += 1
+        except csv.Error:
+            return False
         changed = False
-        for row_offset, values in enumerate(rows):
-            for column_offset, value in enumerate(values):
-                index = model.index(
-                    start.row() + row_offset,
-                    start.column() + column_offset,
-                )
-                if not index.isValid() or not (
-                    model.flags(index) & Qt.ItemIsEditable
-                ):
-                    continue
-                changed = model.setData(index, value, Qt.EditRole) or changed
+        for target, value in targets:
+            if target.isValid():
+                changed = model.setData(QModelIndex(target), value, Qt.EditRole) or changed
         return changed
 
     def set_frozen_columns(self, columns: Sequence[int] | None) -> tuple[str, ...]:
@@ -330,8 +336,10 @@ class DataGrid(QTableView):
                 {
                     "logical": logical,
                     "visual": visual,
-                    "width": header.sectionSize(logical),
-                    "hidden": header.isSectionHidden(logical),
+                    "width": self._frozen_widths.get(logical, header.sectionSize(logical)),
+                    "hidden": self._frozen_hidden_state.get(
+                        logical, header.isSectionHidden(logical)
+                    ),
                 }
             )
         return state
@@ -356,7 +364,7 @@ class DataGrid(QTableView):
             try:
                 logical = int(raw["logical"])
                 visual = int(raw["visual"])
-                width = max(1, int(raw["width"]))
+                width = max(0, int(raw["width"]))
             except (KeyError, TypeError, ValueError):
                 diagnostics.append(f"列状态 {position} 缺少有效索引或宽度")
                 continue
@@ -374,8 +382,14 @@ class DataGrid(QTableView):
             if current >= 0 and current != target:
                 header.moveSection(current, target)
         for _, logical, width, hidden in entries:
-            header.resizeSection(logical, width)
-            header.setSectionHidden(logical, hidden)
+            if logical in self._frozen_columns:
+                self._frozen_hidden_state[logical] = hidden
+                if width:
+                    self._frozen_widths[logical] = max(header.minimumSectionSize(), width)
+            else:
+                if width:
+                    header.resizeSection(logical, width)
+                header.setSectionHidden(logical, hidden)
         self._apply_frozen_columns()
         return tuple(diagnostics)
 
