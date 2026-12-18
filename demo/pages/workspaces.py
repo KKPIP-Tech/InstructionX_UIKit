@@ -4,8 +4,8 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
-from InstructionX_UIKit.components import Button, TextArea
-from InstructionX_UIKit.desktop import TabWorkspace
+from InstructionX_UIKit.components import Button, CheckBox, LogViewer, SegmentedControl, TextArea
+from InstructionX_UIKit.desktop import BottomPanel, TabWorkspace, WorkspaceView
 from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Card, flow_row, make_page
@@ -103,4 +103,123 @@ def create_tabs_page() -> QWidget:
         "拖动标签可调整顺序，标签标识始终保持不变。修改一条笔记并关闭，再恢复上次关闭的记录。"
         "此页最多打开 8 个标签。",
         [TabExample()],
+    )
+
+
+class BottomExample(Card):
+    """替换内容后交回页面保管，切回来继续编辑。"""
+
+    def __init__(self, parent=None):
+        super().__init__("输出与备忘", parent=parent)
+        self.choice = SegmentedControl(["输出", "备忘"], parent=self)
+        self.choice.setAccessibleName("底部内容")
+        self.allow_close = CheckBox("允许隐藏", parent=self)
+        self.allow_close.setChecked(True)
+        self.show_button = Button("重新显示", parent=self)
+        self.output = LogViewer(max_lines=30, parent=self)
+        self.output.set_lines(["已载入本地记录", "准备编辑备忘", "切换内容后仍保留本次修改"])
+        self.note = _note(self, "底部备忘", "在这里写下检查结果。")
+        self.note.hide()
+        self.panel = BottomPanel("输出", self.output, parent=self)
+        self.panel.setMinimumHeight(T("layout.control.h.md") * 7)
+        self.status = _status(self)
+        self.layout().addWidget(flow_row(self.choice, self.allow_close, self.show_button))
+        self.layout().addWidget(self.panel)
+        self.layout().addWidget(self.status)
+        self.choice.currentChanged.connect(self._swap)
+        self.allow_close.toggled.connect(self.panel.set_closable)
+        self.show_button.clicked.connect(self._show)
+        self.panel.visibility_changed.connect(self._refresh)
+        self._refresh()
+
+    def _swap(self, index):
+        content = self.note if index else self.output
+        old = self.panel.set_content(content)
+        if old is not None:
+            old.setParent(self)
+            old.hide()
+        content.show()
+        self.panel.set_title("备忘" if index else "输出")
+        self._show()
+
+    def _show(self):
+        self.panel.set_panel_visible(True)
+        self._refresh()
+
+    def _refresh(self):
+        visible = self.panel.is_panel_visible()
+        self.show_button.setEnabled(not visible)
+        state = "显示中" if visible else "已隐藏"
+        self.status.setText(f"当前面板为「{self.panel.title()}」，{state}。")
+
+
+def create_bottom_page() -> QWidget:
+    """底部面板的独立入口。"""
+    return make_page(
+        "BottomPanel 底部面板",
+        "在「备忘」中编辑内容，切到「输出」再返回。点击标题栏的「隐藏」收起面板，再重新显示。",
+        [BottomExample()],
+    )
+
+
+class WorkspaceExample(Card):
+    """组合中心编辑区和输出面板，示范由宿主保存与还原分隔条位置。"""
+
+    def __init__(self, parent=None):
+        super().__init__("文档工作区", parent=parent)
+        self.workspace = WorkspaceView(parent=self)
+        self.workspace.setMinimumHeight(T("layout.control.h.md") * 14)
+        tabs = self.workspace.tab_workspace
+        self.output = LogViewer(max_lines=30, parent=self)
+        for key, title, body in (
+            ("draft", "草稿", "修改此处内容，切换标签观察下方记录。"),
+            ("check", "检查清单", "一、调整分隔条高度\n二、记住比例\n三、重新调整后恢复"),
+        ):
+            tabs.add_tab(key, _note(self, title, body), title, closable=False)
+        self.workspace.set_bottom_panel(self.output, "操作记录")
+        self.save_button = Button("记住比例", variant="primary", parent=self)
+        self.restore_button = Button("恢复比例", parent=self)
+        self.restore_button.setEnabled(False)
+        self.toggle_button = Button("隐藏底栏", parent=self)
+        self.status = _status(self)
+        self._saved = None
+        self.layout().addWidget(flow_row(self.save_button, self.restore_button, self.toggle_button))
+        self.layout().addWidget(self.workspace)
+        self.layout().addWidget(self.status)
+        self.save_button.clicked.connect(self._save)
+        self.restore_button.clicked.connect(self._restore)
+        self.toggle_button.clicked.connect(self._toggle)
+        self.workspace.current_tab_changed.connect(self._record)
+        self.workspace.bottom_panel_visibility_changed.connect(self._visibility)
+        self._record()
+        self.status.setText("拖动上下两区之间的分隔条，再记住当前比例。")
+
+    def _record(self):
+        tabs = self.workspace.tab_workspace
+        self.output.append_line(f"当前文档    {tabs.tabText(tabs.currentIndex())}")
+
+    def _save(self):
+        self._saved = self.workspace.splitter_sizes()
+        self.restore_button.setEnabled(True)
+        self.status.setText(f"已记住编辑区与底栏的高度    {self._saved[0]} / {self._saved[1]}")
+
+    def _restore(self):
+        self.workspace.set_bottom_panel_visible(True)
+        if self._saved and self.workspace.restore_splitter_sizes(self._saved):
+            self.status.setText("已按记住的比例恢复分隔条。")
+
+    def _toggle(self):
+        self.workspace.set_bottom_panel_visible(not self.workspace.is_bottom_panel_visible())
+
+    def _visibility(self, visible):
+        self.save_button.setEnabled(visible)
+        self.toggle_button.setText("隐藏底栏" if visible else "显示底栏")
+
+
+def create_workspace_page() -> QWidget:
+    """组合工作区独立入口。"""
+    return make_page(
+        "WorkspaceView 工作区",
+        "上方是可编辑的文档标签，下方是操作记录。可以拖动分隔条，隐藏底栏，再恢复保存的比例。",
+        [WorkspaceExample()],
     )
