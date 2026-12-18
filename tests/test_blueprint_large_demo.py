@@ -35,6 +35,8 @@ def main() -> int:
     assert len(page.graph.edges()) == LARGE_GRAPH_EDGE_COUNT
     nodes = page.graph.nodes()
     for index, node in enumerate(nodes):
+        widget = page.canvas.node_widget(node.id)
+        assert widget._spinner is None and widget._pulse_timer is None
         assert node.accent == "primary"
         if index >= 20:
             above = nodes[index - 20]

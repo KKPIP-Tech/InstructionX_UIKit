@@ -124,6 +124,7 @@ def _():
     node = graph.add_node(BlueprintNode("test", "运行中"))
     widget = canvas.node_widget(node.id)
     execution = canvas.execution()
+    assert widget._pulse_timer is widget._spinner is None
 
     def check(active):
         assert widget._pulse_timer.isActive() == widget._spinner.isRunning() == active
@@ -131,6 +132,7 @@ def _():
     try:
         execution.start(node.id)
         check(False)
+        spinner, pulse = widget._spinner, widget._pulse_timer
         canvas.show()
         QTest.qWait(120)
         check(True)
@@ -150,12 +152,18 @@ def _():
         assert not execution._t0
         execution.start(node.id)
         check(True)
+        assert widget._spinner is spinner and widget._pulse_timer is pulse
         graph.remove_node(node.id)
         check(False)
         assert not execution._active and not execution._t0
         assert node.status == "idle" and len(canvas._spatial_index) == 0
         assert graph.undo()
-        assert not canvas.node_widget(node.id)._pulse_timer.isActive()
+        restored = canvas.node_widget(node.id)
+        assert restored._pulse_timer is restored._spinner is None
+        ready = BlueprintNode("test", "已有运行状态")
+        ready.set_status("running")
+        graph.add_node(ready)
+        assert canvas.node_widget(ready.id)._pulse_timer.isActive()
     finally:
         canvas.close()
         canvas.deleteLater()
