@@ -66,6 +66,8 @@ class DataGrid(QTableView):
         self._frozen_columns: tuple[int, ...] = ()
         self._frozen_hidden_state: dict[int, bool] = {}
         self._frozen_widths: dict[int, int] = {}
+        self._vertical_state: tuple[bool, int, int] | None = None
+        self._frozen_active = False
         self._updating_frozen_geometry = False
 
         self.setAlternatingRowColors(True)
@@ -100,7 +102,14 @@ class DataGrid(QTableView):
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
 
-        self._frozen_view = QTableView(self.viewport())
+        # 冻结区与主视口同级，避免 QAbstractScrollArea 滚动视口时带走冻结区。
+        self._frozen_view = QTableView(self)
+        self._frozen_view.setObjectName("uikFrozenColumns")
+        self._frozen_view.setStyleSheet(
+            "QTableView#uikFrozenColumns { border: none; border-radius: 0; }"
+        )
+        self._frozen_view.setAlternatingRowColors(True)
+        self._frozen_view.setEditTriggers(self.editTriggers())
         self._frozen_view.setFocusPolicy(Qt.NoFocus)
         self._frozen_view.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._frozen_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -108,7 +117,11 @@ class DataGrid(QTableView):
         self._frozen_view.setWordWrap(False)
         self._frozen_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._frozen_view.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._frozen_view.horizontalHeader().setVisible(False)
+        frozen_header = self._frozen_view.horizontalHeader()
+        frozen_header.setHighlightSections(False)
+        frozen_header.setSectionsClickable(True)
+        frozen_header.sectionResized.connect(self._on_frozen_resize)
+        frozen_header.sectionClicked.connect(self._sort_frozen_column)
         self._frozen_view.verticalHeader().setVisible(False)
         self._frozen_view.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self._frozen_view.verticalHeader().setDefaultSectionSize(self._row_height)
@@ -118,7 +131,11 @@ class DataGrid(QTableView):
         self.verticalScrollBar().valueChanged.connect(
             self._frozen_view.verticalScrollBar().setValue
         )
-        self.horizontalHeader().sectionResized.connect(self._update_frozen_geometry)
+        self._frozen_view.verticalScrollBar().valueChanged.connect(
+            self.verticalScrollBar().setValue
+        )
+        horizontal.sortIndicatorChanged.connect(self._sync_frozen_sort)
+        vertical.sectionResized.connect(self._sync_frozen_row)
 
         if model is not None:
             self.setModel(model)
@@ -161,6 +178,7 @@ class DataGrid(QTableView):
     def set_sorting_enabled(self, enabled: bool) -> None:
         """启用或关闭表头排序，具体排序由模型的 ``sort`` 实现决定。"""
         self.setSortingEnabled(bool(enabled))
+        self._sync_frozen_sort()
 
     def copy_selection(self) -> str:
         """复制当前选区为制表符分隔文本并返回复制内容。"""
@@ -287,13 +305,11 @@ class DataGrid(QTableView):
                 continue
             if logical not in normalized:
                 normalized.append(logical)
-        if normalized:
-            prefix_length = 0
-            while prefix_length in normalized:
-                prefix_length += 1
-            if tuple(normalized) != tuple(range(prefix_length)):
+        for position, logical in enumerate(normalized):
+            if position != logical:
                 diagnostics.append("固定列必须从第 0 列连续指定")
-                normalized = normalized[:prefix_length]
+                normalized = normalized[:position]
+                break
         self._frozen_columns = tuple(normalized)
         self._apply_frozen_columns()
         return tuple(diagnostics)
@@ -379,7 +395,26 @@ class DataGrid(QTableView):
         self._update_empty_overlay()
 
     def _apply_frozen_columns(self) -> None:
-        """同步固定列副本、主视口边距和列显隐。"""
+        """按可用空间同步冻结视口，窄窗暂时恢复单视口横向滚动。"""
+        if self._updating_frozen_geometry:
+            return
+        self._updating_frozen_geometry = True
+        try:
+            self._configure_frozen_columns()
+        finally:
+            self._updating_frozen_geometry = False
+        self.updateGeometries()
+
+    def _frozen_fits(self) -> bool:
+        if not self._frozen_columns or self.model() is None:
+            return False
+        header = self.horizontalHeader()
+        if len(self._frozen_columns) >= header.count():
+            return False
+        space = self.contentsRect().width() - self.verticalScrollBar().sizeHint().width()
+        return sum(self._frozen_widths.values()) + header.minimumSectionSize() <= space
+
+    def _configure_frozen_columns(self) -> None:
         header = self.horizontalHeader()
         model = self.model()
         count = model.columnCount(QModelIndex()) if model is not None else 0
@@ -387,8 +422,10 @@ class DataGrid(QTableView):
         self._frozen_columns = current
 
         for column, hidden in tuple(self._frozen_hidden_state.items()):
-            if column < header.count() and column not in current:
-                header.setSectionHidden(column, hidden)
+            if column not in current:
+                if column < header.count():
+                    header.setSectionHidden(column, hidden)
+                    header.resizeSection(column, self._frozen_widths[column])
                 self._frozen_hidden_state.pop(column, None)
                 self._frozen_widths.pop(column, None)
 
@@ -396,39 +433,97 @@ class DataGrid(QTableView):
             if column not in self._frozen_hidden_state:
                 self._frozen_hidden_state[column] = header.isSectionHidden(column)
             if column not in self._frozen_widths:
-                self._frozen_widths[column] = max(1, header.sectionSize(column))
-            header.setSectionHidden(column, True)
-
-        if model is None or not current:
-            self.setViewportMargins(0, 0, 0, 0)
+                self._frozen_widths[column] = (
+                    header.sectionSize(column) or header.defaultSectionSize()
+                )
+        vertical = self.verticalHeader()
+        self._frozen_active = self._frozen_fits()
+        if not self._frozen_active:
+            for column in current:
+                header.setSectionHidden(column, self._frozen_hidden_state[column])
+                header.resizeSection(column, self._frozen_widths[column])
             self._frozen_view.hide()
+            if self._vertical_state is not None:
+                hidden, minimum, maximum = self._vertical_state
+                vertical.setMinimumWidth(minimum)
+                vertical.setMaximumWidth(maximum)
+                vertical.setHidden(hidden)
+                self._vertical_state = None
             return
 
+        if self._vertical_state is None:
+            self._vertical_state = (
+                vertical.isHidden(), vertical.minimumWidth(), vertical.maximumWidth(),
+            )
+        for column in current:
+            header.setSectionHidden(column, True)
         for column in range(count):
             self._frozen_view.setColumnHidden(column, column not in current)
         for column in current:
             self._frozen_view.setColumnWidth(column, self._frozen_widths[column])
+        self._sync_frozen_sort()
         self._frozen_view.show()
-        self._update_frozen_geometry()
+
+    def _sync_frozen_row(self, row: int, _old: int, height: int) -> None:
+        if self._frozen_active and row >= 0:
+            self._frozen_view.setRowHeight(row, height)
+
+    def _sync_frozen_sort(self, *_args) -> None:
+        header = self.horizontalHeader()
+        frozen = self._frozen_view.horizontalHeader()
+        frozen.setSortIndicatorShown(self.isSortingEnabled())
+        frozen.setSortIndicator(header.sortIndicatorSection(), header.sortIndicatorOrder())
+
+    def _sort_frozen_column(self, column: int) -> None:
+        if self.isSortingEnabled():
+            header = self.horizontalHeader()
+            descending = (header.sortIndicatorSection() == column
+                          and header.sortIndicatorOrder() == Qt.AscendingOrder)
+            self.sortByColumn(column, Qt.DescendingOrder if descending else Qt.AscendingOrder)
+
+    def _on_frozen_resize(self, column: int, _old: int, width: int) -> None:
+        if (self._frozen_active and not self._updating_frozen_geometry and width > 0
+                and column in self._frozen_columns):
+            self._frozen_widths[column] = width
+            if self._frozen_fits():
+                self._update_frozen_geometry()
+            else:
+                self._apply_frozen_columns()
+
+    def updateGeometries(self) -> None:
+        super().updateGeometries()
+        if hasattr(self, "_frozen_view"):
+            self._update_frozen_geometry()
 
     def _update_frozen_geometry(self, *_args) -> None:
         if (
             self._updating_frozen_geometry
-            or not self._frozen_columns
+            or not self._frozen_active
             or self.model() is None
         ):
             return
         self._updating_frozen_geometry = True
-        width = sum(
-            self._frozen_widths.get(column, 1)
-            for column in self._frozen_columns
-        )
-        self.setViewportMargins(width, 0, 0, 0)
-        self._frozen_view.setGeometry(0, 0, width, self.viewport().height())
-        for column in self._frozen_columns:
-            self._frozen_view.setColumnWidth(column, self._frozen_widths.get(column, 1))
-        self._frozen_view.raise_()
-        self._updating_frozen_geometry = False
+        try:
+            # QTableView 每次布局都会重算 viewportMargins。由它的行表头占位，
+            # 让 Qt 一并计算横向滚动范围、列头与两个视口的实际可用面积。
+            width = sum(self._frozen_widths.get(i, 0) for i in self._frozen_columns)
+            vertical = self.verticalHeader()
+            if vertical.width() != width or vertical.isHidden():
+                vertical.setFixedWidth(width)
+                vertical.show()
+                super().updateGeometries()
+            viewport = self.viewport().geometry()
+            header = self.horizontalHeader()
+            top = 0 if header.isHidden() else header.height()
+            frozen = self._frozen_view
+            frozen.horizontalHeader().setVisible(not header.isHidden())
+            frozen.horizontalHeader().setFixedHeight(top)
+            frozen.setGeometry(vertical.x(), viewport.y() - top, width,
+                               viewport.height() + top)
+            frozen.verticalScrollBar().setValue(self.verticalScrollBar().value())
+            frozen.raise_()
+        finally:
+            self._updating_frozen_geometry = False
 
     # ------------------------------------------------------------------ 空态
     def set_empty_text(self, text: str) -> None:
@@ -495,5 +590,7 @@ class DataGrid(QTableView):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        if self._frozen_fits() != self._frozen_active:
+            self._apply_frozen_columns()
         self._update_frozen_geometry()
         self._update_empty_overlay()
