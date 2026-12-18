@@ -124,6 +124,7 @@ class BlueprintCanvas(QWidget):
         self._edge_spatial_index = SpatialIndex()
         self._selected_nodes = []
         self._selected_edges = []
+        self._selection_pending = False
 
         # 网格平铺纹理缓存（键：间距档位 / 颜色 / DPR）
         self._grid_tile_cache = None
@@ -180,6 +181,7 @@ class BlueprintCanvas(QWidget):
 
         graph.node_added.connect(self._on_node_added)
         graph.node_removed.connect(self._on_node_removed)
+        graph._items_removed.connect(self._flush_removed_selection)
         graph.edge_added.connect(self._on_edge_added)
         graph.edge_reconnected.connect(self._on_edge_reconnected)
         graph.edge_removed.connect(self._on_edge_removed)
@@ -664,8 +666,15 @@ class BlueprintCanvas(QWidget):
             widget.deleteLater()
         if node_id in self._selected_nodes:
             self._selected_nodes.remove(node_id)
-            self.selection_changed.emit(list(self._selected_nodes))
+            self._selection_pending = True
+            if not self.graph._removal_depth:
+                self._flush_removed_selection()
         self.update()
+
+    def _flush_removed_selection(self) -> None:
+        if self._selection_pending:
+            self._selection_pending = False
+            self.selection_changed.emit(list(self._selected_nodes))
 
     def _on_edge_added(self, edge) -> None:
         widget = EdgeWidget(self, edge, self)
@@ -694,6 +703,8 @@ class BlueprintCanvas(QWidget):
             widget.deleteLater()
         if edge_id in self._selected_edges:
             self._selected_edges.remove(edge_id)
+            if self.graph._removal_depth:
+                self._selection_pending = True
         self._execution._refresh_path()
         self.edge_removed.emit(edge_id)
         self.update()
@@ -1453,15 +1464,8 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def delete_selection(self) -> None:
-        """删除选中的边与节点（节点连带其全部边），发相应信号。"""
-        for eid in list(self._selected_edges):
-            self.graph.remove_edge(eid)
-        for nid in list(self._selected_nodes):
-            self.graph.remove_node(nid)
-        self._selected_edges = []
-        self._selected_nodes = []
-        self.selection_changed.emit([])
-        self.update()
+        """用一条可撤销命令删除选中节点、边及关联边。"""
+        self.graph.remove_items(node_ids=self._selected_nodes, edge_ids=self._selected_edges)
 
     # -- 边 hover / 命中 ---------------------------------------------------
     def _edge_at(self, scene_pt: QPointF):
@@ -1496,11 +1500,12 @@ class BlueprintCanvas(QWidget):
         nid = widget.node.id
         menu = NodeContextMenu(nid, self)
         menu.duplicate_requested.connect(self._duplicate_node)
-        menu.disconnect_requested.connect(
-            lambda i: [self.graph.remove_edge(e.id)
-                       for e in self.graph.edges_of(i)])
+        menu.disconnect_requested.connect(self._disconnect_node)
         menu.delete_requested.connect(lambda i: self.graph.remove_node(i))
         menu.exec(global_pos)
+
+    def _disconnect_node(self, node_id: str) -> None:
+        self.graph.remove_items(edge_ids=(e.id for e in self.graph.edges_of(node_id)))
 
     def _duplicate_node(self, node_id: str) -> None:
         """默认复制实现：同类型新节点 + 拷贝属性，位置错开 24px。"""

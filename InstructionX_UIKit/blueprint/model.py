@@ -412,6 +412,7 @@ class BlueprintGraph(QObject):
     group_added = Signal(object)
     group_removed = Signal(str)
     history_changed = Signal(bool, bool)
+    _items_removed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -423,6 +424,7 @@ class BlueprintGraph(QObject):
         self._undo_stack = []
         self._redo_stack = []
         self._history_replaying = False
+        self._removal_depth = 0
         self._revision = 0
 
     @property
@@ -586,13 +588,6 @@ class BlueprintGraph(QObject):
             self.group_removed.emit(group_id)
         return group
 
-    def _group_memberships(self, node_id: str) -> list:
-        return [
-            (group, group.node_ids.index(node_id))
-            for group in self._groups.values()
-            if node_id in group.node_ids
-        ]
-
     def _detach_node_from_groups_raw(self, node_id: str) -> None:
         for group in self._groups.values():
             if node_id in group.node_ids:
@@ -610,16 +605,77 @@ class BlueprintGraph(QObject):
         self.node_removed.emit(node_id)
         return node, edges
 
-    def _restore_node(self, node: BlueprintNode, edges: list,
-                      memberships: list = None) -> None:
-        self._add_node_raw(node)
-        for edge in edges:
-            self._add_edge_raw(edge)
-        for group, index in memberships or []:
-            if group.id not in self._groups:
-                self._add_group_raw(group)
-            if node.id not in group.node_ids:
-                group.node_ids.insert(min(index, len(group.node_ids)), node.id)
+    @staticmethod
+    def _restore_slots(remaining, removed):
+        """把缺少的条目按原下标插回，一次合并避免逐项搬移整张表。"""
+        positions = dict(removed)
+        kept = iter(remaining)
+        return [positions[i] if i in positions else next(kept)
+                for i in range(len(remaining) + len(positions))]
+
+    def remove_items(self, *, node_ids=(), edge_ids=()) -> bool:
+        """删除多个节点、显式指定的边和关联边，合并为一次撤销。
+
+        忽略重复或未知 ID。无实际变化时返回 False 并保留重做历史。
+        历史只保存移除的对象、位置和受影响的分组成员。
+        """
+        nodes = {node_ids} if isinstance(node_ids, str) else set(node_ids)
+        edges = {edge_ids} if isinstance(edge_ids, str) else set(edge_ids)
+        nodes.intersection_update(self._nodes)
+        edges.intersection_update(self._edges)
+        if not nodes and not edges:
+            return False
+        for node_id in nodes:
+            edges.update(self._incident_edges.get(node_id, ()))
+        removed_nodes = [(i, node) for i, node in enumerate(self._nodes.values())
+                         if node.id in nodes] if nodes else []
+        removed_edges = [(i, edge) for i, edge in enumerate(self._edges.values())
+                         if edge.id in edges] if edges else []
+        memberships = []
+        if nodes:
+            for group in self._groups.values():
+                slots = [(i, nid) for i, nid in enumerate(group.node_ids) if nid in nodes]
+                if slots:
+                    memberships.append((group, slots))
+
+        def redo():
+            self._removal_depth += 1
+            try:
+                for _, edge in removed_edges:
+                    self._remove_edge_raw(edge.id)
+                for group, _ in memberships:
+                    group.node_ids[:] = [nid for nid in group.node_ids if nid not in nodes]
+                for _, node in removed_nodes:
+                    self._nodes.pop(node.id)
+                    self._touch_revision()
+                    self.node_removed.emit(node.id)
+            finally:
+                self._removal_depth -= 1
+                if not self._removal_depth:
+                    self._items_removed.emit()
+
+        def undo():
+            if removed_nodes:
+                restored = self._restore_slots(self._nodes.values(), removed_nodes)
+                self._nodes = {node.id: node for node in restored}
+                for group, slots in memberships:
+                    group.node_ids[:] = self._restore_slots(group.node_ids, slots)
+                for _, node in removed_nodes:
+                    self._touch_revision()
+                    self.node_added.emit(node)
+            if removed_edges:
+                restored = self._restore_slots(self._edges.values(), removed_edges)
+                self._edges = {edge.id: edge for edge in restored}
+                self._incident_edges.clear()
+                for edge in restored:
+                    self._index_edge(edge)
+                for _, edge in removed_edges:
+                    self._touch_revision()
+                    self.edge_added.emit(edge)
+
+        redo()
+        self._record_history(undo, redo)
+        return True
 
     def _clear_raw(self) -> None:
         for edge_id in list(self._edges):
@@ -644,17 +700,8 @@ class BlueprintGraph(QObject):
         return node
 
     def remove_node(self, node_id: str) -> bool:
-        """移除节点并连带移除其全部边，发射相应信号；不存在返回 ``False``。"""
-        node = self._nodes.get(node_id)
-        if node is None:
-            return False
-        memberships = self._group_memberships(node_id)
-        node, edges = self._remove_node_raw(node_id)
-        self._record_history(
-            lambda: self._restore_node(node, edges, memberships),
-            lambda: self._remove_node_raw(node_id),
-        )
-        return True
+        """移除节点和关联边，节点不存在时返回 ``False``。"""
+        return self.remove_items(node_ids=(node_id,))
 
     def node(self, node_id: str):
         """按 id 取节点，不存在返回 ``None``。"""
@@ -775,12 +822,13 @@ class BlueprintGraph(QObject):
         replaced = self._replacement_edges(from_node, from_pin, to_node, to_pin)
         if replaced is None:
             return None
+        positions = [(list(self._edges).index(item.id), item) for item in replaced]
         for old_edge in replaced:
             self._remove_edge_raw(old_edge.id)
         edge = Edge(_new_id(), from_node, from_pin, to_node, to_pin)
         self._add_edge_raw(edge)
         self._record_history(
-            lambda: self._undo_add_edge(edge, replaced),
+            lambda: self._undo_add_edge(edge, positions),
             lambda: self._redo_add_edge(edge, replaced),
         )
         return edge
@@ -829,8 +877,8 @@ class BlueprintGraph(QObject):
 
     def _undo_add_edge(self, edge: Edge, replaced: list) -> None:
         self._remove_edge_raw(edge.id)
-        for old_edge in replaced:
-            self._add_edge_raw(old_edge)
+        for position, old_edge in replaced:
+            self._add_edge_raw(old_edge, position=position)
 
     def _redo_add_edge(self, edge: Edge, replaced: list) -> None:
         for old_edge in replaced:
@@ -838,15 +886,8 @@ class BlueprintGraph(QObject):
         self._add_edge_raw(edge)
 
     def remove_edge(self, edge_id: str) -> bool:
-        """移除边，发射 ``edge_removed``；不存在返回 ``False``。"""
-        edge = self._remove_edge_raw(edge_id)
-        if edge is None:
-            return False
-        self._record_history(
-            lambda: self._add_edge_raw(edge),
-            lambda: self._remove_edge_raw(edge.id),
-        )
-        return True
+        """移除边并发射 ``edge_removed``，不存在时返回 ``False``。"""
+        return self.remove_items(edge_ids=(edge_id,))
 
     def edge(self, edge_id: str):
         """按 id 取边，不存在返回 ``None``。"""
