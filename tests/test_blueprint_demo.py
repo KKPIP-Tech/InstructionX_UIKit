@@ -402,6 +402,84 @@ def _():
 # 4. 属性编辑写回
 # ---------------------------------------------------------------------------
 
+@check("节点右键菜单从画布转发到 Demo，支持编辑、取消、撤销和定位属性")
+def _():
+    from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+    from PySide6.QtTest import QTest
+    from InstructionX_UIKit.blueprint import NodeContextMenu
+
+    page = make_page()
+    page.activateWindow()
+    pump(25)
+    graph, canvas = page.graph, page.canvas
+    node = graph.node(page.preset_ids[3])
+    original = node.title
+    graph.clear_history()
+    if page.panel.isVisible():
+        page.panel_button.click()
+
+    def trigger(key, label):
+        actions = []
+
+        def select():
+            menu = app.activePopupWidget()
+            if not isinstance(menu, NodeContextMenu):
+                return
+            action = next((a for a in menu.actions() if a.text() == label), None)
+            if action is None:
+                menu.close()
+                return
+            actions.append(menu.node_id)
+            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+
+        def dismiss():
+            for menu in canvas.findChildren(NodeContextMenu):
+                menu.close()
+
+        timer = QTimer(page)
+        timer.setSingleShot(True)
+        timer.timeout.connect(select)
+        guard = QTimer(page)
+        guard.setSingleShot(True)
+        guard.timeout.connect(dismiss)
+        timer.start(40)
+        guard.start(2000)
+        QTest.mouseClick(canvas.node_widget(key), Qt.RightButton, pos=QPoint(20, 8))
+        timer.stop()
+        guard.stop()
+        pump(20)
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert actions == [key] and not canvas.findChildren(NodeContextMenu)
+
+    try:
+        trigger(node.id, "重命名")
+        assert page.panel.isVisible() and page.title_edit.hasFocus()
+        assert page.title_edit.selectedText() == original
+        form = page.panel_form
+        page.title_edit.setText("  新标题  ")
+        QTest.keyClick(page.title_edit, Qt.Key_Return)
+        assert node.title == "新标题" and graph.undo() and not graph.can_undo()
+        assert page.title_edit.text() == original
+        assert graph.redo() and page.title_edit.text() == "新标题"
+        trigger(node.id, "重命名")
+        assert page.panel_form is form
+        page.title_edit.setText("取消修改")
+        QTest.keyClick(page.title_edit, Qt.Key_Escape)
+        assert page.title_edit.text() == node.title == "新标题"
+        trigger(node.id, "重命名")
+        page.title_edit.setText("   ")
+        page.node_search.setFocus()
+        assert page.title_edit.text() == node.title == "新标题"
+        trigger(page.preset_ids[1], "属性…")
+        assert canvas.selected_nodes() == [page.preset_ids[1]] and page.panel_form
+        assert not graph.rename_node("缺失", "标题")
+        assert not graph.rename_node(node.id, node.title)
+        assert graph.undo() and node.title == original and not graph.can_undo()
+    finally:
+        page.close()
+        page.deleteLater()
+
+
 @check("属性面板：选中节点 → ParamForm 编辑写回 node.properties")
 def _():
     page = make_page()
