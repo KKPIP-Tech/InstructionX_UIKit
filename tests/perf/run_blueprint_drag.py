@@ -2,6 +2,7 @@
 """用 Qt 事件或 Windows 原生指针拖动主 Demo 节点，核验落点与 Qt 提交帧。"""
 
 import argparse
+import csv
 import gc
 import json
 import math
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, qVersion
 from PySide6.QtGui import QCursor, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import QApplication
 from demo.main_window import MainWindow
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.run_realtime import process_sample
 
 
 class DeactivatedDrag(Exception):
@@ -125,7 +127,7 @@ class Trace(QObject):
         self.deleteLater()
 
 
-def drag(window, page, node_id, zoom, native=False, seconds=1.1):
+def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None):
     if native:
         from tests.perf.native_input import (
             client_to_physical, cursor_pos, is_foreground, left_button,
@@ -159,6 +161,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
     origin = cursor_pos() if native else None
     current = origin
     pressed = False
+    resources_before = process_sample()
     trace = Trace(canvas, target)
     history = tuple(page.graph._undo_stack), tuple(page.graph._redo_stack)
 
@@ -258,6 +261,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
         received = [stamp for stamp, _ in trace.moves]
         result = {
             "node": target.node.type_name, "zoom": zoom, "seconds": released - began,
+            "resources_before": resources_before, "resources_after": process_sample(),
             "canvas_size": [canvas.width(), canvas.height()],
             "pointer_updates": len(sent), "mouse_moves": len(trace.moves),
             "max_send_gap_ms": float(max(np.diff([began] + sent + [released])) * 1000),
@@ -277,6 +281,19 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
             "worst_gc_generation": diagnostics.gc_generation,
         }
         assert page.graph.undo() and target.node.pos == initial, "拖动撤销不准确"
+        if trace_path is not None:
+            # 磁盘写入在采样结束后进行。未提交的输入保留记录，不能算作有效帧。
+            submissions = {index: stamp for index, stamp, _ in moving}
+            with trace_path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(("event", "input_ms", "view_x", "view_y", "submitted_ms"))
+                for index, (stamp, pos) in enumerate(trace.moves):
+                    submitted = submissions.get(index)
+                    writer.writerow(("move", (stamp - began) * 1000, pos.x(), pos.y(),
+                                     "" if submitted is None else (submitted - began) * 1000))
+                writer.writerow(("release", (released - began) * 1000, final.x(), final.y(),
+                                 (trace.final_frame - began) * 1000))
+            result["trace"] = trace_path.name
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return result
     finally:
@@ -299,6 +316,8 @@ def main():
                         help="Qt 事件模式下允许因失焦回滚而重测的总次数，默认不重测")
     parser.add_argument("--large", action="store_true", help="使用千节点示例")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--trace", action="store_true",
+                        help="在报告旁输出各轮原始事件与 Qt 画面提交时间 CSV")
     args = parser.parse_args()
     if args.native_mouse and sys.platform != "win32":
         parser.error("系统指针模式仅支持 Windows，其他平台请使用默认 Qt 事件")
@@ -347,6 +366,10 @@ def main():
             "source": subprocess.check_output(
                 ["git", "rev-parse", "uniform_style"], cwd=ROOT, text=True).strip(),
             "api": viewport.rhi_api(), "dpr": window.devicePixelRatioF(),
+            "qt": qVersion(), "platform": app.platformName(),
+            "refresh_hz": window.screen().refreshRate(),
+            "window_size": list(window.size().toTuple()),
+            "nodes": len(page.graph.nodes()), "edges": len(page.graph.edges()),
             "maximized": window.isMaximized(), "large_graph": args.large,
             "expected_cases": args.rounds * len(ids), "status": "incomplete",
             "cases": [], "deactivated": [],
@@ -360,11 +383,13 @@ def main():
         save()
         for index in range(args.rounds):
             for node_id in ids:
+                trace_path = (args.output.with_suffix(f".{len(report['cases']) + 1:02d}.csv")
+                              if args.trace else None)
                 while True:
                     started = time.perf_counter()
                     try:
                         result = drag(window, page, node_id, args.zoom, args.native_mouse,
-                                      args.seconds)
+                                      args.seconds, trace_path)
                     except DeactivatedDrag as exc:
                         report["deactivated"].append({
                             "round": index + 1, "node": page.graph.node(node_id).type_name,
