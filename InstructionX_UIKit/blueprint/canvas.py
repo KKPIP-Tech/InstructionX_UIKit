@@ -73,6 +73,7 @@ class BlueprintCanvas(QWidget):
     信号:
         node_moved(str, QPointF): 节点拖动结束（节点 id + 新场景坐标）。
         edge_created(object): 新边建立（``Edge``，含菜单自动连接产生的）。
+        edge_reconnected(object): 已有连线改接（``Edge``，保持原 ID）。
         edge_removed(str): 边被移除（边 id）。
         selection_changed(list): 选中节点 id 列表变化。
 
@@ -93,6 +94,7 @@ class BlueprintCanvas(QWidget):
 
     node_moved = Signal(str, QPointF)
     edge_created = Signal(object)
+    edge_reconnected = Signal(object)
     edge_removed = Signal(str)
     selection_changed = Signal(list)
 
@@ -179,6 +181,7 @@ class BlueprintCanvas(QWidget):
         graph.node_added.connect(self._on_node_added)
         graph.node_removed.connect(self._on_node_removed)
         graph.edge_added.connect(self._on_edge_added)
+        graph.edge_reconnected.connect(self._on_edge_reconnected)
         graph.edge_removed.connect(self._on_edge_removed)
         graph.group_added.connect(self._on_group_added)
         graph.group_removed.connect(self._on_group_removed)
@@ -645,7 +648,16 @@ class BlueprintCanvas(QWidget):
         widget = EdgeWidget(self, edge, self)
         self._edge_widgets[edge.id] = widget
         self._edge_spatial_index.insert(edge.id, widget.bounding_rect())
+        self._execution._refresh_path()
         self.edge_created.emit(edge)
+        self.update()
+
+    def _on_edge_reconnected(self, edge) -> None:
+        widget = self._edge_widgets[edge.id]
+        widget.invalidate_color()
+        self._edge_spatial_index.update(edge.id, widget.bounding_rect())
+        self._execution._refresh_path()
+        self.edge_reconnected.emit(edge)
         self.update()
 
     def _on_edge_removed(self, edge_id: str) -> None:
@@ -655,6 +667,7 @@ class BlueprintCanvas(QWidget):
             widget.deleteLater()
         if edge_id in self._selected_edges:
             self._selected_edges.remove(edge_id)
+        self._execution._refresh_path()
         self.edge_removed.emit(edge_id)
         self.update()
 

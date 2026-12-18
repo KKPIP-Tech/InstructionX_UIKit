@@ -115,7 +115,7 @@ class EdgeWidget(QObject):
         self._p2 = None
         self._bounds = None
         self._samples = None
-        # 基础颜色（边的引脚类型创建后不变，惰性取一次）
+        # 基础颜色随主题切换和改接输出引脚失效。
         self._base_color = None
 
     # -- 几何 ------------------------------------------------------------
@@ -134,7 +134,7 @@ class EdgeWidget(QObject):
     def _ensure_path(self) -> None:
         """端点几何变化时重建路径并级联失效派生缓存。
 
-        几何键 = 两端节点场景坐标 + 两端节点布局版本（引脚逻辑偏移随
+        几何键 = 端点标识 + 两端节点场景坐标 + 两端节点布局版本（引脚逻辑偏移随
         布局变化）。键未变时每帧仅付两次 dict 查找与元组比较，不再走
         ``pin_scene_pos`` → ``pin_logical_center`` 的完整解析链。
         """
@@ -144,6 +144,7 @@ class EdgeWidget(QObject):
         sw = canvas._node_widgets.get(self.edge.from_node)
         tw = canvas._node_widgets.get(self.edge.to_node)
         key = (
+            self.edge.from_node, self.edge.from_pin, self.edge.to_node, self.edge.to_pin,
             None if src is None else (
                 src.pos.x(), src.pos.y(),
                 sw._layout_rev if sw is not None else -1),
