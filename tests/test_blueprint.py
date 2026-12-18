@@ -882,6 +882,66 @@ def _():
 # 3. 序列化往返
 # ---------------------------------------------------------------------------
 
+@check("加载拒绝错误结构、端点和视图，原图、选择、历史和运行状态不变")
+def _():
+    from copy import deepcopy
+    graph, canvas = make_canvas()
+    for i, nid in enumerate("abc"):
+        node = BlueprintNode("test", nid, node_id=nid)
+        node.pos = QPointF(i * 218, 120)
+        node.add_output("out", data_type="image")
+        node.add_input("in", data_type="image")
+        graph.add_node(node)
+    edge = graph.add_edge("a", "out", "b", "in")
+    canvas.select_nodes(["b"])
+    canvas.set_zoom(1.25)
+    canvas.center_on("a")
+    canvas.execution().start("b")
+    data = canvas.to_dict()
+    revision = graph.revision
+    try:
+        for change in (
+            lambda d: d.update(view=[]),
+            lambda d: d.update(graph={}),
+            lambda d: d["view"].update(zoom="inf"),
+            lambda d: d["view"].update(offset=[2]),
+            lambda d: d["graph"]["edges"][0].update(to_pin="missing"),
+            lambda d: d["graph"]["edges"][0].update(from_node="b"),
+            lambda d: d["graph"]["edges"][0].update(to_node="missing"),
+            lambda d: d["graph"]["edges"].append(dict(edge.to_dict(), id="new", from_node="c")),
+            lambda d: d["graph"]["nodes"][0].update(pos=[float("nan"), 2]),
+            lambda d: d["graph"]["nodes"][0].update(accent="invalid"),
+            lambda d: d["graph"]["nodes"][0].update(pos=[1e40, 0]),
+            lambda d: d["graph"]["nodes"][1]["inputs"][0].update(data_type="tensor"),
+            lambda d: d["graph"]["nodes"][1]["inputs"][0].update(direction="output"),
+            lambda d: d["graph"]["nodes"][1]["inputs"].append({"id": "in"}),
+            lambda d: d["graph"].update(nodes=[{}]),
+            lambda d: d["graph"].update(schema_version=999),
+            lambda d: d["graph"].update(groups=[{"id": "g", "node_ids": ["x"]}]),
+        ):
+            bad = deepcopy(data)
+            change(bad)
+            try:
+                canvas.from_dict(bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"错误蓝图被接受：{bad!r}")
+            assert_eq(canvas.selected_nodes(), ["b"])
+            assert_eq(graph.revision, revision)
+            assert_true(graph.can_undo() and graph.edge(edge.id) is edge)
+            assert_eq(canvas.to_dict(), data)
+            assert_eq(graph.node("b").status, "running")
+        legacy = deepcopy(data)
+        legacy["graph"]["nodes"][0]["outputs"][0].pop("direction")
+        canvas.from_dict(legacy)
+        assert_eq(canvas.to_dict(), data)
+        assert_true(not graph.can_undo() and not canvas.selected_nodes())
+        assert_true(not canvas.execution()._active)
+    finally:
+        canvas.close()
+
+
 @check("序列化：graph 与 canvas 往返相等")
 def _():
     graph = BlueprintGraph()
