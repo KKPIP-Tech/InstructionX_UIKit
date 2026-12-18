@@ -24,6 +24,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QAbstractSpinBox, QDateEdit
 
 from ..theme import _INPUT_HEIGHTS
+from ..tokens import DENSITY_PROFILES
 from ._mixin import SizeMixin
 from .calendar import Calendar
 
@@ -48,8 +49,11 @@ def input_height_qss(size: str, widget_class: str) -> str:
         ``max-height``，而 ``setFixedHeight`` 之类的程序化约束不行）。
     """
     content = _INPUT_HEIGHTS[size] - _BORDER * 2
+    touch = DENSITY_PROFILES["touch"].control_height - _BORDER * 2
     return (f"{widget_class} {{ min-height: {content}px; "
-            f"max-height: {content}px; }}")
+            f"max-height: {content}px; }}\n"
+            f'{widget_class}[density="touch"][uiksize="lg"] {{ '
+            f"min-height: {touch}px; max-height: {touch}px; }}")
 
 
 class DatePicker(SizeMixin, QDateEdit):

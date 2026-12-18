@@ -14,7 +14,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox
 
-from ..theme import T, _INPUT_HEIGHTS
+from ..theme import T
 from ._mixin import SizeMixin
 
 __all__ = ["CheckBox"]
@@ -84,11 +84,17 @@ class CheckBox(SizeMixin, QCheckBox):
         """SizeMixin 钩子：锁定高度 + 按档切换指示框边长。"""
         # 高度用 QSS 而非 setFixedHeight：全局 QWidget 基座规则的字号会
         # 抬高 sizeHint，实例级 QSS 才能给出与输入框严格相等的高度。
-        qss = (f"QCheckBox {{ min-height: {_INPUT_HEIGHTS[size]}px; "
-               f"max-height: {_INPUT_HEIGHTS[size]}px; }}"
+        height = self._control_height(size)
+        qss = (f"QCheckBox {{ min-height: {height}px; "
+               f"max-height: {height}px; }}"
                + _size_qss(size))
         if self.styleSheet() != qss:
             self.setStyleSheet(qss)
+
+    def hitButton(self, pos) -> bool:
+        if self.property("density") == "touch":
+            return self.rect().contains(pos)
+        return super().hitButton(pos)
 
     # ------------------------------------------------------------------
     # 三态辅助
