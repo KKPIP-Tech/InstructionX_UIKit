@@ -261,6 +261,8 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 
 ### 性能
 
+逐场景复制[性能与交互验收报告模板](../reports/performance-report-template.md)，记录版本、命令、环境、每轮原始数据、资源、视觉证据与判定。
+
 - 真实 3840×2160 复杂场景每轮至少 60 秒，至少 5 轮。
 - 平均实际 FPS ≥ 60。
 - P95 ≤ 16.67 ms。
