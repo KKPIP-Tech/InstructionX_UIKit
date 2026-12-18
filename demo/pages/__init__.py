@@ -22,6 +22,7 @@ from . import (
     data_views,
     desktop_contributions,
     display,
+    docking,
     feedback,
     icon_library,
     inputs,
@@ -120,6 +121,7 @@ USAGE = {
     "task_panel": 'from InstructionX_UIKit.components import TaskItem, TaskPanel\ntasks = TaskPanel(max_tasks=20)\ntasks.set_status_labels(status_labels)\ntasks.upsert_task(TaskItem(task_id, title, "running", 25))\ntasks.update_task(task_id, status="success", progress=100)',
     "code_editor": 'from InstructionX_UIKit.code_editor import (CodeEditor, LanguageProvider,\n    register_language_provider, unregister_language_provider)\nservices = LanguageProvider("rules", ("rule",), highlight, complete, hover)\nregister_language_provider(services)\neditor = CodeEditor()\neditor.set_language("rules")\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移\n# 宿主卸载扩展时调用 unregister_language_provider("rules")',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
+    "dock_manager": 'from InstructionX_UIKit.desktop import DockManager, DockPanelSpec\ndocks = DockManager(window)  # window 为 QMainWindow\ndocks.add_panel(DockPanelSpec("outline", "目录"), outline)\ndocks.add_panel(DockPanelSpec("tools", "工具", area="right"), tools)\ndocks.tabify_panels(["outline", "tools"])\ndocks.split_panel("tools", "outline", "vertical")',
     "tab_workspace": 'from InstructionX_UIKit.desktop import TabWorkspace\ntabs = TabWorkspace()\ntabs.add_tab(tab_id, content, title)\ntabs.tab_close_requested.connect(on_close)  # 宿主决定是否移除\ntabs.set_current_tab(tab_id)',
     "workspace_view": 'from InstructionX_UIKit.desktop import WorkspaceView\nworkspace = WorkspaceView()\nworkspace.tab_workspace.add_tab(tab_id, editor, title)\nworkspace.set_bottom_panel(output, "操作记录")\nsizes = workspace.splitter_sizes()\nworkspace.restore_splitter_sizes(sizes)',
     "bottom_panel": 'from InstructionX_UIKit.desktop import BottomPanel\npanel = BottomPanel("输出", output)\npanel.set_panel_visible(True)\nprevious = panel.set_content(note)  # 宿主复用或销毁原内容',
@@ -194,6 +196,7 @@ NAV = [
     ])),
     ("workspaces", "桌面工作区", _register([
         ("workspace_view", "WorkspaceView 工作区", workspaces.create_workspace_page),
+        ("dock_manager", "DockManager 停靠管理", docking.create_dock_page),
         ("tab_workspace", "TabWorkspace 标签工作区", workspaces.create_tabs_page),
         ("bottom_panel", "BottomPanel 底部面板", workspaces.create_bottom_page),
         ("floating_panel", "FloatingPanel 浮动面板", workspaces.create_floating_page),
