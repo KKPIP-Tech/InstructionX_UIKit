@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication
 from demo.main_window import MainWindow
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_frame_probe import EventStats, ProfiledApplication
 from tests.perf.run_realtime import process_sample
 
 
@@ -30,46 +31,16 @@ class DeactivatedDrag(Exception):
     """外部失焦触发了画布回滚，整轮无效，不能作为性能样本。"""
 
 
-class ProfiledApplication(QApplication):
-    """诊断用事件分发计时，记录每轮最慢的事件及其线程 CPU 时间。"""
 
-    profiler = None
-
-    def notify(self, receiver, event):
-        profile = self.profiler
-        if profile is None:
-            return super().notify(receiver, event)
-        target = type(receiver).__name__
-        kind = event.type()
-        elapsed = time.perf_counter()
-        cpu = time.thread_time()
-        try:
-            return super().notify(receiver, event)
-        finally:
-            duration = 1000 * (time.perf_counter() - elapsed)
-            if duration >= 30 or duration > profile.longest:
-                profile.longest = max(profile.longest, duration)
-                profile.events.append({
-                    "event": kind.name, "receiver": target, "wall_ms": duration,
-                    "thread_cpu_ms": 1000 * (time.thread_time() - cpu),
-                    "at_ms": 1000 * (elapsed - profile.started),
-                })
-                if len(profile.events) > 16:
-                    profile.events.sort(key=lambda entry: entry["wall_ms"], reverse=True)
-                    del profile.events[16:]
-
-
-class Diagnostics:
+class Diagnostics(EventStats):
     """区分应用事件、同步、绘制、垃圾回收与测试驱动线程调度。"""
 
     def __init__(self):
+        super().__init__()
         self.worst = {"event_loop": 0.0, "sleep": 0.0, "gc": 0.0}
         self.gc_start = 0.0
         self.gc_generation = None
         self.gc_callback = self._on_gc
-        self.longest = 0.0
-        self.events = []
-        self.started = time.perf_counter()
         self.last_sample = None
         self.slow_pumps = []
 

@@ -134,5 +134,15 @@ def _():
         assert updates[0]["start_ms"] == "250.0"
 
 
+@check("直接 Canvas 同时提供兼容信号时只计真实提交，软件回退不计交换")
+def _():
+    from types import SimpleNamespace
+    from tests.perf.qt_frame_probe import frame_signal
+
+    assert frame_signal(SimpleNamespace(frameSubmitted=True, frameSwapped=True)) == "frameSubmitted"
+    assert frame_signal(SimpleNamespace(frameSwapped=True)) == "frameSwapped"
+    assert frame_signal(SimpleNamespace()) is None
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)

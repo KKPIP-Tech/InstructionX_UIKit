@@ -29,7 +29,7 @@ if __name__ == "__main__":
 
 import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, Qt, QTimer, qVersion
-from PySide6.QtGui import QImage, QRhiDriverInfo
+from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QGridLayout, QMainWindow, QWidget
 from shiboken6 import isValid
@@ -37,6 +37,7 @@ from shiboken6 import isValid
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_frame_probe import EventStats, ProfiledApplication, device_info, position_window
 from tests.perf.run_realtime import SEED, frame_metrics, process_sample, timing_summary
 
 
@@ -61,23 +62,6 @@ def make_chart(index: int, parent: QWidget) -> tuple[ChartWidget, list[np.ndarra
     chart.setMinimumSize(180, 120)
     return chart, data
 
-
-def device_info(viewport):
-    """从当前视口读取实际 QRhi 设备，保留未知类型。"""
-    rhi = viewport.rhi()
-    if rhi is None:
-        raise RuntimeError("视口尚未创建 QRhi")
-    driver = rhi.driverInfo()
-    try:
-        kind = QRhiDriverInfo.DeviceType(driver.deviceType).name
-    except ValueError:
-        kind = str(driver.deviceType)
-    return {
-        "backend": viewport.active_backend(), "api": rhi.backend().name,
-        "device": bytes(driver.deviceName).decode("utf-8", "replace"),
-        "type": kind, "vendor_id": driver.vendorId, "device_id": driver.deviceId,
-        "target_pixels": viewport.renderTarget().pixelSize().toTuple(),
-    }
 
 
 def verify_charts(charts, tick):
@@ -223,6 +207,9 @@ class WallRun:
         sample["exposed"] = self.window.windowHandle().isExposed()
         sample["visible"] = sum(chart.isVisible() for chart, _ in self.charts)
         sample["producer_tick"] = self.tick
+        sample["size"] = self.window.size().toTuple()
+        sample["dpr"] = self.window.devicePixelRatioF()
+        sample["screen"] = self.window.screen().name()
         sample["frame_trace_bytes"] = sum(len(row.data) * row.data.itemsize for row in self.frames)
         self.samples.append(sample)
 
@@ -241,6 +228,10 @@ class WallRun:
         self.errors.clear()
         self.sample()
         start = time.perf_counter()
+        app = QApplication.instance()
+        profile = EventStats() if self.args.profile_events else None
+        if profile is not None:
+            app.profiler = profile
         self.recording = True
         self.guard.start(math.ceil((self.args.seconds + 15) * 1000))
         self.resources.start()
@@ -248,6 +239,8 @@ class WallRun:
         try:
             self.loop.exec()
         finally:
+            if profile is not None:
+                app.profiler = None
             self.recording = False
             self.guard.stop()
             self.resources.stop()
@@ -264,6 +257,10 @@ class WallRun:
             self.errors.append("窗口内 QWidget 数量发生变化")
         if any(not s["exposed"] or s["visible"] != 16 for s in self.samples):
             self.errors.append("窗口或部分视口在测量期间不可见")
+        screen = app.primaryScreen()
+        if any(s["size"] != (1600, 1000) or s["dpr"] != screen.devicePixelRatio()
+               or s["screen"] != screen.name() for s in self.samples):
+            self.errors.append("窗口尺寸、屏幕或 DPR 与预定条件不同")
         metrics = summarize_frames(self.frames, self.args.seconds)
         if not all(m["requested_span"] for m in metrics.values()):
             self.errors.append("视口采样跨度不足")
@@ -284,11 +281,14 @@ class WallRun:
         work = timing_summary(t[2] for t in self.ticks)
         functional = not self.errors
         performance = (all(m["pass"] for m in metrics.values())
+                       and (profile is None or profile.longest < 100)
                        and work.get("max_ms", math.inf) < 100)
         result = {
             "round": index, "record_seconds": self.args.seconds, "elapsed_seconds": elapsed,
             "producer_ticks": len(self.ticks), "producer_work": work,
             "producer_interval_ms": self.args.interval,
+            "longest_event_ms": profile.longest if profile is not None else None,
+            "slow_events": profile.events if profile is not None else [],
             "metrics": metrics, "trace": trace.name, "sha256": digests,
             "sync_timing_ms": timings(2), "paint_timing_ms": timings(3),
             "all_frame_samples": sum(m["frames"] for m in metrics.values()),
@@ -310,12 +310,16 @@ def main() -> int:
     parser.add_argument("--seconds", type=float, default=10.0)
     parser.add_argument("--interval", type=int, default=16)
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--profile-events", action="store_true", help="记录最长的 Qt 事件和线程 CPU 时间")
     parser.add_argument("--output", type=Path, help="报告路径，逐轮 CSV 写到同一目录")
     args = parser.parse_args()
     if (not math.isfinite(args.warmup) or not math.isfinite(args.seconds)
             or args.warmup < 0 or args.seconds <= 0 or args.interval <= 0 or args.rounds < 1):
         parser.error("预热必须非负，采样时长、间隔和轮数必须为正且有限")
-    app = QApplication.instance() or QApplication([])
+    app_type = ProfiledApplication if args.profile_events else QApplication
+    app = QApplication.instance() or app_type([])
+    if args.profile_events and not isinstance(app, ProfiledApplication):
+        raise RuntimeError("事件诊断需独立进程")
     ThemeManager.instance().apply(app)
     app.setQuitOnLastWindowClosed(False)
     source = subprocess.check_output(["git", "rev-parse", "uniform_style"], text=True).strip()
@@ -336,6 +340,7 @@ def main() -> int:
         "note": "每次提交附最近的同步和绘制记录。数据生产编号不证明该帧已经呈现。"
                 "不测外部呈现、物理鼠标和 GPU 利用率。",
         "warmup_seconds": args.warmup, "record_seconds": args.seconds,
+        "profile_events": args.profile_events,
         "rounds": args.rounds, "producer_interval_ms": args.interval,
         "cases": [], "status": "incomplete", "pass": False,
     }
@@ -357,13 +362,18 @@ def main() -> int:
     charts = [make_chart(i, central) for i in range(16)]
     for i, (chart, _) in enumerate(charts):
         layout.addWidget(chart, i // 4, i % 4)
-    window.resize(1600, 1000)
+    position_window(window, app.primaryScreen(), 1600, 1000)
     window.show()
     runner = None
     try:
         if not QTest.qWaitForWindowExposed(window, 5000):
             raise RuntimeError("窗口未在桌面实际显示")
         QTest.qWait(250)
+        if window.screen() is not app.primaryScreen() or window.size().toTuple() != (1600, 1000):
+            position_window(window, app.primaryScreen(), 1600, 1000)
+            QTest.qWait(250)
+        if window.screen() is not app.primaryScreen() or window.size().toTuple() != (1600, 1000):
+            raise RuntimeError("测量前无法在主屏幕建立 1600 × 1000 的窗口")
         if any(chart._viewport.active_backend() != "canvas-widget" for chart, _ in charts):
             raise RuntimeError("该项只记录自动选择 API 的直接 Canvas 视口")
         report.update({
