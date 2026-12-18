@@ -34,6 +34,7 @@ class LinePrimitiveView(QWidget):
         self._range = (0, 0)
         self._cached = self._key = None
         self._changed = None
+        self._generation = 0
         self._surface = None
         self._reason = ""
         self.setAttribute(Qt.WA_OpaquePaintEvent)
@@ -95,6 +96,7 @@ class LinePrimitiveView(QWidget):
         if not 0 <= start <= stop <= len(self._values):
             raise ValueError("折线可见区间超出数据范围")
         self._range = (start, stop)
+        self._generation += 1
         self._cached = self._key = None
         self._changed = None
         self._request_frame()
@@ -117,7 +119,8 @@ class LinePrimitiveView(QWidget):
     def render_stats(self) -> dict:
         """返回设备、最近几何和实际命令计数。软件绘制时不计 GPU 上传或绘制。"""
         result = dict(backend="raster", buffer_id=0, buffer_bytes=0, vertices=0,
-                      uploads=0, upload_bytes=0, draws=0)
+                      uploads=0, upload_bytes=0, draws=0, last_upload_offset=0,
+                      last_upload_bytes=0, last_upload_regions=0)
         if self._surface is not None:
             result.update(self._surface.stats)
             result["backend"] = result["backend"] or "pending"

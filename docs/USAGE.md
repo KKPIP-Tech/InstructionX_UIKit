@@ -2086,6 +2086,10 @@ stats = view.render_stats()
 `software=True`、离屏环境、初始化或渲染失败时使用相同几何的 QPainter 回退。
 `backend_changed` 通知运行时回退。`render_stats()` 返回当前后端、采样点数、
 顶点缓冲区资源 ID、容量、累计上传次数、顶点上传字节与绘制命令次数。
+局部更新按变化的线段范围写入原顶点缓冲区。每次几何更新最多提交 32 个范围，
+过于分散时合并首尾区间。新缓冲区、数据整体替换或切换范围时重新上传完整几何。
+`last_upload_offset` 是最近一次几何更新的第一段字节偏移，`last_upload_bytes`
+和 `last_upload_regions` 分别给出该次更新的顶点总字节和范围数。软件路径均为零。
 `frame_submitted` 对应 QRhiWidget 提交信号，不代表系统最终呈现或完整图表帧率。
 
 ## 8. 大数据与实时渲染（图表引擎进阶）
