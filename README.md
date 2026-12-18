@@ -1,6 +1,6 @@
 # InstructionX_UIKit
 
-基于 PySide6（Qt for Python）的纯桌面 UI 组件库：设计令牌 + 亮/暗双主题、62 个 QWidget 组件、13 个响应式布局预设、52 个动画预设、原生图表引擎、蓝图节点图编辑器与仿 VS Code 代码编辑器。
+基于 PySide6（Qt for Python）的纯桌面 UI 组件库，提供设计令牌、亮暗主题、66 个 QWidget 组件、13 个响应式布局预设、52 个动画预设，以及桌面工作区、图表、蓝图与代码编辑器。
 
 ![Python](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-6.11.1%2B-41CD52?logo=qt&logoColor=white)
@@ -10,7 +10,8 @@
 ## 特性
 
 - **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换。
-- **62 个 QWidget 组件**：输入 / 展示 / 反馈三大类，动态属性 + 全局 QSS 驱动，统一 sm / md / lg 尺寸体系与状态矩阵（hover / pressed / disabled / focus）。
+- **66 个 QWidget 组件**覆盖输入、展示、反馈、数据视图、日志与任务。`components` 包在 `dev` 的 59 个组件上新增 DataGrid、TreeTable、PropertyGrid、FilterPanel、DataInspector、LogViewer 和 TaskPanel。
+- **桌面工作区**支持多标签页、底栏、停靠面板、浮窗、命令面板与布局恢复。工作区、编辑器和实验视图单独统计。
 - **13 个响应式布局预设**：API 驱动的工厂函数（`create_card_grid(items=...)` 等），基于断点的响应式重排，空数据自动显示优雅占位。
 - **52 个动画预设**：28 个属性动画（快照覆盖层方案，规避 Qt6 + QSS + 高 DPI 下 QGraphicsEffect 失效问题）+ 24 个 QTimer 自绘动画组件。
 - **原生图表引擎**：ECharts 风格图表，不依赖 WebView / JavaScript；`set_option` 数据驱动，**21 种系列**（直角坐标 / 层级占比 / 关系流向 / 极坐标 / 日历 / 地图 / 平行坐标）、9 种组件（标题 / 图例 / tooltip / markPoint / markLine / markArea / graphic / map / toolbox），主题感知实时换肤。真实窗口默认由直接 Canvas 视口绘制，offscreen 或能力不足时使用软件或完整 RHI 回退。
@@ -19,7 +20,7 @@
 - **蓝图节点图**：类 UE5 Blueprint / ComfyUI 的节点图编辑器，支持右键建节点、引脚拖线、类型校验、序列化与执行状态模拟。
 - **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器、JSON 编辑器和 Markdown 源码／预览编辑器。
 - **完整图标库**：内置 Iconoir v7.12.1 的 1,383 Regular + 288 Solid（共 1,671 个 SVG），提供 `Icon` / `get_icon` / `get_pixmap` / `icon_svg` / `search_icons` / `icon_names` 接口，可设置尺寸、颜色与描边宽度；Demo「设计令牌 → 图标库」可搜索、过滤与预览全部图标。
-- **职责分离**：`InstructionX_UIKit/` 为纯 Kit 包（零假数据、零 Demo 逻辑，一切内容由调用方 API 传入，无内容时显示优雅空占位）；`demo/` 为独立演示程序（**11 大类、80 个演示页**，每页顶部附「用法」代码示例）。
+- **职责分离**由调用方通过 API 提供内容。独立演示程序 `demo/` 有 **15 类、103 页**，所有示例数据和业务处理都留在 Demo 中。
 
 ## 界面预览
 
@@ -99,7 +100,9 @@ tm.set_mode("dark")   # 或 tm.toggle() 亮暗互切
 python main.py
 ```
 
-左侧导航含：设计令牌 / 布局预设（13）/ 组件·输入 / 组件·展示 / 组件·反馈 / 动画·属性（28）/ 动画·自绘（24）/ 基础控件 / 图表（21 系列 + 巨量数据与实时滚动流演示）/ 蓝图（节点图）/ 代码编辑器（编辑器 + Diff），共 11 大类 80 页。顶栏可随时切换亮 / 暗主题；每个演示页顶部有「用法」代码标签，看 Demo 即可学会对应 API 的调用方式。
+点击左侧搜索框下方的 **「本轮新增（18）」**，即可筛选[相对 dev 新增的公开界面类](docs/USAGE.md#本轮新增界面类)。输入中文名称或英文类名，按回车打开页面。选择「查看全部页面」或清空搜索可返回完整目录。顶栏可切换亮暗主题。
+
+「桌面扩展 → UIKit Showcase Workbench」演示如何组合工作区、数据、图表、蓝图、编辑器、日志与任务。各组件的独立页提供最小调用示例。
 
 **图表页的巨量数据演示**：`1,500,000` 点起（可拉到 500 万）实时重建，读数给出实际渲染点数、QPainter 参考绘制耗时与实际 RHI 后端；`benchmark()` 的 `gpu_ms` 保留兼容字段，但当前没有独立 GPU 顶点绘制计时可填。「实时滚动流」开关模拟约 1000 点/秒的传感器。单帧绘制耗时与 `frameSwapped` 都只能反映各自阶段，不能互相替代；最终性能以真实窗口验收为准。
 
@@ -112,10 +115,10 @@ python main.py
 │   ├── theme.py                 # ThemeManager + 全局 QSS 生成
 │   ├── icons.py                 # Iconoir SVG 图标（QtSvg 渲染 + QPainter 回退）
 │   ├── iconoir_icons.py         # Iconoir v7.12.1 完整图标资产（1,671 个，MIT）
-│   ├── components/              # 62 个 QWidget 组件（输入 / 展示 / 反馈）
+│   ├── components/              # 66 个公开 QWidget 组件
 │   ├── layouts/                 # 13 个响应式布局预设（API 驱动）
 │   ├── data/                    # DataModel / DataColumn 通用模型层
-│   ├── desktop/                 # WorkspaceLayout 独立布局模型
+│   ├── desktop/                 # 工作区、停靠、命令、布局模型与宿主扩展
 │   ├── anim/                    # 28 属性动画 + 24 自绘动画
 │   ├── charts/                  # 原生图表引擎（ECharts 风格）
 │   │   ├── core.py              #   ChartWidget（set_option / update_option）+ 分层渲染缓存
@@ -135,7 +138,7 @@ python main.py
 │   │   └── pyramid.py           #   分层采样金字塔（可选组件，默认不接入）
 │   ├── blueprint/               # 蓝图节点图（模型 / 画布 / 连线 / 菜单 / 执行模拟）
 │   └── code_editor/             # 仿 VS Code 代码编辑器（高亮 / 小地图 / Diff）
-├── demo/                        # 独立 Demo 程序（11 大类、80 演示页，惰性加载）
+├── demo/                        # 独立 Demo 程序（15 类、103 页，按需加载）
 ├── docs/                        # Design.md（设计规范）/ USAGE.md（使用手册）/ screenshots/
 ├── main.py                      # Demo 启动入口
 └── requirements.txt
