@@ -33,6 +33,7 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -494,6 +495,18 @@ class BlueprintDemoPage(QWidget):
         title = QLabel("蓝图（节点图）", self)
         set_font(title, "font.title.lg", "bold")
         head.addWidget(title)
+        self.undo_button = Button("撤销", size="sm", parent=self)
+        self.redo_button = Button("重做", size="sm", parent=self)
+        for button, key, callback in (
+            (self.undo_button, QKeySequence.StandardKey.Undo, self.graph.undo),
+            (self.redo_button, QKeySequence.StandardKey.Redo, self.graph.redo),
+        ):
+            button.setEnabled(False)
+            shortcut = QKeySequence(key).toString(QKeySequence.NativeText)
+            button.setToolTip(f"{button.text()}（{shortcut}）")
+            button.clicked.connect(callback)
+            head.addWidget(button)
+        self.graph.history_changed.connect(self._update_history_buttons)
         head.addStretch(1)
         self.section_switch = SegmentedControl(["节点编辑", "用法与命名空间"], parent=self)
         head.addWidget(self.section_switch)
@@ -565,11 +578,17 @@ class BlueprintDemoPage(QWidget):
 
     def _show_section(self, index: int) -> None:
         self.sections.setCurrentIndex(index)
+        self.undo_button.setVisible(index == 0)
+        self.redo_button.setVisible(index == 0)
         if index == 1 and self._needs_guide_view:
             self._needs_guide_view = False
             self.owner_canvas.fit_view()
             if self.owner_canvas.zoom() > 1.0:
                 self.owner_canvas.set_zoom(1.0)
+
+    def _update_history_buttons(self, undo: bool, redo: bool) -> None:
+        self.undo_button.setEnabled(undo)
+        self.redo_button.setEnabled(redo)
 
     def _toggle_panel(self) -> None:
         show = self.panel.isHidden()
