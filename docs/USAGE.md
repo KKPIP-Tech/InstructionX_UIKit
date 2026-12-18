@@ -101,6 +101,7 @@ ThemeManager.instance().theme_changed.connect(lambda mode: self.update())
 from InstructionX_UIKit.theme import T
 
 color = T("color.primary")       # "#3F5E8C"（亮）/ "#7C98C4"（暗）
+focus = T("color.focus")         # 焦点边框和自绘焦点环，允许与主色分别覆盖
 gap = T("space.4")               # 16
 radius = T("radius.md")          # 8
 shadow = T("shadow.md")          # {"blur": 16, "offset": (0, 4), "color": (16, 24, 40, 64)}

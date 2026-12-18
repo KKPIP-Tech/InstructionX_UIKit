@@ -507,6 +507,9 @@ def build_qss(tokens: dict) -> str:
     """
     if not isinstance(tokens, dict) or "color.primary" not in tokens:
         raise ValueError("build_qss: tokens 必须是 LIGHT / DARK 令牌字典")
+    if "color.focus" not in tokens:
+        # 兼容宿主保存的旧主题快照，不改写调用方的字典。
+        tokens = {**tokens, "color.focus": tokens["color.primary"]}
     c = lambda k: tokens[f"color.{k}"]  # noqa: E731
     assets = _build_assets(tokens)
 
@@ -798,7 +801,6 @@ QPushButton:hover, QPushButton[variant="default"]:hover {{
 QPushButton:pressed, QPushButton[variant="default"]:pressed {{
     border-color: {c('primary.pressed')}; color: {c('primary.pressed')};
 }}
-QPushButton:focus {{ border-color: {c('primary')}; }}
 QPushButton:disabled {{
     background-color: {c('bg.muted')};
     border-color: {c('border')};
@@ -967,11 +969,14 @@ QToolButton[shape="circle"][size="lg"], QToolButton[shape="circle"][uiksize="lg"
 QToolButton[shape="round"] {{ border-radius: {md // 2}px; }}
 QToolButton[shape="round"][size="sm"], QToolButton[shape="round"][uiksize="sm"] {{ border-radius: {sm // 2}px; }}
 QToolButton[shape="round"][size="lg"], QToolButton[shape="round"][uiksize="lg"] {{ border-radius: {lg // 2}px; }}
+QPushButton:enabled:focus, QToolButton:enabled:focus {{
+    border-color: {c('focus')};
+}}
 """
 
 
 def _qss_inputs(c, t, img) -> str:
-    """输入控件：高度体系 sm=22 / md=28 / lg=34，focus 主色边框。"""
+    """输入控件使用三档高度，焦点色独立，错误态优先。"""
     sm, md, lg = _CONTENT_BOX["sm"], _CONTENT_BOX["md"], _CONTENT_BOX["lg"]
     ssm, smd, slg = _SPIN_BOX["sm"], _SPIN_BOX["md"], _SPIN_BOX["lg"]
     return f"""
@@ -988,7 +993,7 @@ QLineEdit {{
     selection-color: {c('on.primary')};
 }}
 QLineEdit:hover {{ border-color: {c('border.strong')}; }}
-QLineEdit:focus {{ border-color: {c('primary')}; }}
+QLineEdit:focus {{ border-color: {c('focus')}; }}
 QLineEdit:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
 }}
@@ -1017,7 +1022,7 @@ QTextEdit, QPlainTextEdit {{
     selection-color: {c('on.primary')};
 }}
 QTextEdit:hover, QPlainTextEdit:hover {{ border-color: {c('border.strong')}; }}
-QTextEdit:focus, QPlainTextEdit:focus {{ border-color: {c('primary')}; }}
+QTextEdit:focus, QPlainTextEdit:focus {{ border-color: {c('focus')}; }}
 QTextEdit:disabled, QPlainTextEdit:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
 }}
@@ -1047,7 +1052,7 @@ QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QTimeEdit:hover, QDateTim
     border-color: {c('border.strong')};
 }}
 QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus, QDateTimeEdit:focus {{
-    border-color: {c('primary')};
+    border-color: {c('focus')};
 }}
 QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled, QTimeEdit:disabled, QDateTimeEdit:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
@@ -1117,7 +1122,8 @@ QComboBox {{
     selection-color: {c('on.primary')};
 }}
 QComboBox:hover {{ border-color: {c('border.strong')}; }}
-QComboBox:focus, QComboBox:on {{ border-color: {c('primary')}; }}
+QComboBox:on {{ border-color: {c('primary')}; }}
+QComboBox:focus {{ border-color: {c('focus')}; }}
 QComboBox:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
 }}

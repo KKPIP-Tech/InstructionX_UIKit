@@ -30,7 +30,7 @@ __all__ = ["create_page"]
 
 _COLOR_GROUPS = [
     ("背景", ["bg.base", "bg.subtle", "bg.muted", "bg.elevated"]),
-    ("边框", ["border", "border.strong"]),
+    ("边框与焦点", ["border", "border.strong", "focus"]),
     ("文本", ["text.primary", "text.secondary", "text.tertiary", "text.disabled"]),
     ("主色", ["primary", "primary.hover", "primary.pressed", "primary.subtle", "on.primary"]),
     ("成功", ["success", "success.hover", "success.subtle"]),

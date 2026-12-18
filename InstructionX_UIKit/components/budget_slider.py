@@ -706,7 +706,7 @@ class _BudgetSlider(QAbstractSlider):
 
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(theme.accent), 2.0))
+            painter.setPen(QPen(QColor(T("color.focus")), 2.0))
             painter.drawEllipse(QPointF(x, y),
                                 handle_r * pulse + 3.2, handle_r * pulse + 3.2)
 
