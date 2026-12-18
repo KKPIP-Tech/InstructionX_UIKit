@@ -13,10 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from demo.pages.blueprint import (
     BlueprintDemoPage,
     LARGE_GRAPH_EDGE_COUNT,
@@ -24,8 +25,68 @@ from demo.pages.blueprint import (
 )
 
 
+def check_gesture_visibility():
+    """控件跨预取边界、模型编辑、撤销与中途停用均按实际矩形核对。"""
+    graph = BlueprintGraph()
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(820, 550)
+    canvas._viewport.supports_node_proxy = True
+    for index in range(165):
+        node = BlueprintNode("sample", "节点", node_id=str(index))
+        node.pos = QPointF(index % 15 * 180, index // 15 * 90)
+        graph.add_node(node)
+
+    def check_visible():
+        rect = canvas._visible_scene_rect()
+        for node in graph.nodes():
+            widget = canvas.node_widget(node.id)
+            expected = rect.intersects(QRectF(node.pos, node.size))
+            assert widget.isHidden() != expected, node.id
+
+    try:
+        for live in (True, False):
+            canvas._viewport.live_node_children = live
+            canvas._offset = QPointF()
+            canvas._zoom = 1.0
+            canvas._update_view()
+            for step in range(38):
+                canvas._offset -= QPointF(28.5, 19.2)
+                if step == 6:
+                    graph.remove_node("17")
+                elif step == 8:
+                    assert graph.undo()
+                    graph.node("130").pos = QPointF(400, 300)
+                    graph.node("130").changed.emit()
+                elif step == 12:
+                    graph.node("38").set_status("running")
+                elif step == 19:
+                    canvas.resize(640, 480)
+                    canvas._zoom = 0.54
+                    canvas._update_node_visibility()
+                elif step == 25:
+                    graph.node("38").set_status("done")
+                canvas._view_changed(gesture=True)
+                check_visible()
+            assert canvas._gesture_visible_ids is not None
+            if live:
+                canvas.on_ui_deactivated()
+            else:
+                canvas._settle_view_gesture()
+            assert canvas._gesture_visible_ids is None
+            check_visible()
+            for node in graph.nodes():
+                point = canvas.scene_to_view(node.pos)
+                assert canvas.node_widget(node.id).pos() == QPoint(int(point.x()), int(point.y()))
+            canvas.on_ui_activated()
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+    print("[通过] 两种代理手势均仅显示与预取范围相交的节点并恢复几何")
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
+    check_gesture_visibility()
     page = BlueprintDemoPage()
     page.resize(1280, 800)
     page.show()
