@@ -2,6 +2,7 @@
 """Blueprint 网格、边、节点装饰与临时线的 Canvas 原生场景。"""
 
 import math
+from typing import NamedTuple
 import weakref
 
 from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
@@ -92,30 +93,47 @@ def _cached_dashed(commands, edge):
         _stroke(commands, dash, color, 2.4, cap=QCanvasPainter.LineCap.Round)
 
 
+class _SceneKey(NamedTuple):
+    """同一轮同步共用一份不可变的几何和边状态，避免在各层重复遍历图。"""
+
+    revision: int
+    view: tuple
+    nodes: tuple
+    selection: tuple
+    active_edges: tuple
+    wire: tuple | None
+    target: str
+    band: str
+    dragging: bool
+
+
 def blueprint_scene_key(canvas):
-    return (
-        canvas.graph.revision, canvas.width(), canvas.height(),
-        canvas._zoom, canvas._offset.x(), canvas._offset.y(),
-        ThemeManager.instance().mode,
+    wire = canvas._wire
+    return _SceneKey(
+        canvas.graph.revision,
+        (canvas.width(), canvas.height(), canvas._zoom, canvas._offset.x(),
+         canvas._offset.y(), ThemeManager.instance().mode),
         # 拖动逐帧更新模型坐标，不触发布局或历史修订。必须复制数值，
         # 不能把可变 QPointF 本身作为旧帧的键。
         tuple((node_id, widget._layout_rev, widget._pulse,
                widget.node.pos.x(), widget.node.pos.y(), widget.node.status)
               for node_id, widget in canvas._node_widgets.items()),
-        tuple(canvas._selected_nodes), tuple(canvas._selected_edges),
+        (tuple(canvas._selected_nodes), tuple(canvas._selected_edges)),
         tuple((edge_id, edge.hovered, edge.selected, edge.flowing)
               for edge_id, edge in canvas._edge_widgets.items()
               if edge.hovered or edge.selected or edge.flowing),
-        None if canvas._wire is None else (
-            canvas._wire.start, canvas._wire.end, canvas._wire.magnet,
-            canvas._wire.reverse, canvas._wire.data_type),
+        None if wire is None else (
+            wire.start.x(), wire.start.y(), wire.end.x(), wire.end.y(),
+            wire.magnet, wire.reverse, wire.data_type),
         repr(canvas._wire_target), repr(canvas._band), canvas._drag_moved,
     )
 
 
-def blueprint_flow_key(canvas):
+def blueprint_flow_key(canvas, scene=None):
     active = []
-    for edge_id, edge in canvas._edge_widgets.items():
+    edges = (canvas._edge_widgets.items() if scene is None else
+             ((item[0], canvas._edge_widgets[item[0]]) for item in scene.active_edges))
+    for edge_id, edge in edges:
         if edge.flowing:
             edge.path()
             active.append((edge_id, edge._dash_offset, edge._geo_key))
@@ -264,15 +282,13 @@ def _edge_paths(commands, canvas, edge_ids, flowing):
     flush_batch()
 
 
-def _drag_edge_runs(canvas, visible_scene, moving):
+def _drag_edge_runs(canvas, visible_scene, moving, scene):
     """将静止路径按运动边分段，保留重叠处先后顺序和跨视口进出的边。"""
-    key = (canvas.graph.revision, visible_scene, ThemeManager.instance().mode,
-           tuple(moving),
-           tuple((nid, w._layout_rev, w.node.pos.x(), w.node.pos.y())
-                 for nid, w in canvas._node_widgets.items() if nid not in moving),
-           tuple((eid, w.hovered, w.selected, w.flowing)
-                 for eid, w in canvas._edge_widgets.items()
-                 if w.hovered or w.selected or w.flowing))
+    if scene is None:
+        scene = blueprint_scene_key(canvas)
+    key = (scene.revision, scene.view, visible_scene, tuple(moving),
+           tuple((nid, rev, x, y) for nid, rev, _, x, y, _ in scene.nodes if nid not in moving),
+           scene.active_edges)
     cache = getattr(canvas, "_canvas_drag_edges", None)
     if cache is not None and cache[0] == key:
         return cache[1]
@@ -301,7 +317,7 @@ def _drag_edge_runs(canvas, visible_scene, moving):
     return runs
 
 
-def _edges(commands, canvas, flowing=None, moving=()):
+def _edges(commands, canvas, flowing=None, moving=(), scene=None):
     visible_scene = canvas._visible_scene_rect()
     commands.append(("save",))
     commands.append(("translate", QPointF(canvas._offset)))
@@ -309,7 +325,7 @@ def _edges(commands, canvas, flowing=None, moving=()):
     if canvas._drag_moved and canvas._drag is not None:
         moving = canvas._drag[1]
     if flowing is False and moving and len(canvas._edge_widgets) >= 128:
-        for batch, ids in _drag_edge_runs(canvas, visible_scene, moving):
+        for batch, ids in _drag_edge_runs(canvas, visible_scene, moving, scene):
             if batch is not None:
                 commands.extend(batch)
             else:
@@ -489,7 +505,7 @@ def _clip_live_content(canvas, widget):
     if region.isEmpty():
         region = QRegion(QRect(-2, -2, 1, 1))
     if region == QRegion(widget.rect()):
-        if getattr(widget, "_canvas_clipped", False):
+        if widget._canvas_clipped:
             widget.clearMask()
             widget._canvas_clipped = False
     elif region != widget.mask():
@@ -504,7 +520,7 @@ def _node_scenes(canvas, key, moving=()):
     widgets.sort(key=lambda item: item._stack_order)
     for widget in widgets:
         if (widget._body is not None or widget.node.status == "running"
-                or getattr(widget, "_canvas_clipped", False)):
+                or widget._canvas_clipped):
             _clip_live_content(canvas, widget)
     # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
     # 新节点也保留在前景，以免合成改变重叠次序。
@@ -546,7 +562,7 @@ def build_blueprint_scenes(canvas, key=None, *, settling=()):
     static_commands = list(static.commands)
     _groups(static_commands, canvas)
     _selection_glow(static_commands, canvas)
-    _edges(static_commands, canvas, flowing=False, moving=settling)
+    _edges(static_commands, canvas, flowing=False, moving=settling, scene=key)
     static = CanvasStaticScene(static_commands, (static.key, key))
     component = _node_scenes(canvas, key, settling)
     return static, component, _overlay_scene(canvas), key
