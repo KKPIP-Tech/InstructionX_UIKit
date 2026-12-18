@@ -839,7 +839,7 @@ class BlueprintCanvas(QWidget):
             if etype == QEvent.MouseButtonRelease:
                 view_pos = self.view_pos_of_event(obj, event)
                 if event.button() == Qt.LeftButton and self._drag is not None:
-                    self._end_drag()
+                    self._end_drag(view_pos)
                     return True
                 if event.button() == Qt.RightButton and self._rpress is not None:
                     target_node = self._rpress[1]
@@ -895,9 +895,6 @@ class BlueprintCanvas(QWidget):
             if node is None:
                 continue
             node.pos = start_pos + delta
-            self._spatial_index.update(
-                nid, QRectF(node.pos, node.size))
-            self._refresh_edge_spatial_index(nid)
             w = self._node_widgets.get(nid)
             if w is not None and defer:
                 # 带可见自定义体的被拖节点同样切换手势位图代理（幂等）：
@@ -910,6 +907,9 @@ class BlueprintCanvas(QWidget):
                 w.apply_view(self.scene_to_view(node.pos), self._zoom)
             self._spatial_index.update(
                 nid, QRectF(node.pos, node.size))
+        # 多选时先写完所有位置再更新连线，两端读取同一帧的几何。
+        for nid in starts:
+            self._refresh_edge_spatial_index(nid)
         if defer:
             self._gesture_deferred = True
             self.update()
@@ -918,7 +918,10 @@ class BlueprintCanvas(QWidget):
             self._update_scene_rects(
                 old_rects + [ew.bounding_rect() for ew in affected])
 
-    def _end_drag(self) -> None:
+    def _end_drag(self, view_pos: QPointF | None = None) -> None:
+        # 系统可能合并最后一批移动事件。把松手坐标纳入同一条撤销记录。
+        if view_pos is not None:
+            self._drag_to(view_pos)
         start_view, starts = self._drag
         self._drag = None
         if self._drag_moved:
@@ -1156,7 +1159,7 @@ class BlueprintCanvas(QWidget):
                 self._settle_view_gesture()
                 return
             if self._drag is not None:
-                self._end_drag()
+                self._end_drag(pos)
                 return
             if self._band is not None:
                 self._finish_band()

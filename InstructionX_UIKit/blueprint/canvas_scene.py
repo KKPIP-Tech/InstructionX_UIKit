@@ -80,7 +80,10 @@ def blueprint_scene_key(canvas):
         canvas.graph.revision, canvas.width(), canvas.height(),
         canvas._zoom, canvas._offset.x(), canvas._offset.y(),
         ThemeManager.instance().mode,
-        tuple((node_id, widget._layout_rev, widget._pulse)
+        # 拖动逐帧更新模型坐标，不触发布局或历史修订。必须复制数值，
+        # 不能把可变 QPointF 本身作为旧帧的键。
+        tuple((node_id, widget._layout_rev, widget._pulse,
+               widget.node.pos.x(), widget.node.pos.y(), widget.node.status)
               for node_id, widget in canvas._node_widgets.items()),
         tuple(canvas._selected_nodes), tuple(canvas._selected_edges),
         tuple((edge_id, edge.hovered, edge.selected, edge.flowing)
@@ -92,8 +95,15 @@ def blueprint_scene_key(canvas):
 
 
 def blueprint_flow_key(canvas):
-    return tuple((edge_id, edge._dash_offset)
-                  for edge_id, edge in canvas._edge_widgets.items() if edge.flowing)
+    active = []
+    for edge_id, edge in canvas._edge_widgets.items():
+        if edge.flowing:
+            edge.path()
+            active.append((edge_id, edge._dash_offset, edge._geo_key))
+    if not active:
+        return ()
+    return (canvas._zoom, canvas._offset.x(), canvas._offset.y(),
+            canvas.width(), canvas.height(), T("color.primary"), tuple(active))
 
 
 def _grid_scene(canvas):
