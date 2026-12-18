@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import time
 import traceback
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -15,10 +16,11 @@ os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtGui import QImage, QPainter, QRegion
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode, PinDirection
 from InstructionX_UIKit.theme import ThemeManager
 from run_canvas_line_features import series_ink_bbox
@@ -467,6 +469,108 @@ def _():
         else:
             os.environ["UIKIT_BLUEPRINT_BACKEND"] = previous
         pump()
+
+
+@check("Canvas 不可用时尝试完整 RHI 视口，两级初始化失败保留软件节点")
+def _():
+    from InstructionX_UIKit.blueprint.viewport import _RasterViewport
+    with patch("InstructionX_UIKit.blueprint.canvas_viewport.CanvasBlueprintViewport",
+               side_effect=ImportError("模拟缺少 Canvas 模块")):
+        canvas = BlueprintCanvas(BlueprintGraph())
+        assert canvas._viewport.active_backend() == "rhi"
+        assert "Canvas" in canvas._backend_fallback_reason
+        canvas.close()
+        canvas.deleteLater()
+        with patch("InstructionX_UIKit.blueprint.rhi_viewport.create_rhi_viewport",
+                   side_effect=RuntimeError("模拟设备不可用")):
+            graph, canvas = make_canvas()
+            assert isinstance(canvas._viewport, _RasterViewport)
+            assert "设备不可用" in canvas._backend_fallback_reason
+            assert not canvas.node_widget("a").uses_proxy()
+            assert not canvas.grab().isNull() and len(graph.edges()) == 1
+            canvas.close()
+            canvas.deleteLater()
+    pump(60)
+
+
+@check("重复设备故障中止未提交的位移，迁移原节点、遮罩、引脚和正文后可拖动撤销")
+def _():
+    from demo.pages.blueprint import BlueprintDemoPage
+    from InstructionX_UIKit.blueprint.viewport import _RasterViewport
+    from tests.perf.qt_frame_probe import position_window
+    page = BlueprintDemoPage()
+    page.setAttribute(Qt.WA_ShowWithoutActivating)
+    page.setWindowFlag(Qt.WindowTransparentForInput)
+    position_window(page, app.primaryScreen(), 1280, 780)
+    page.show()
+    pump()
+    try:
+        canvas = page.canvas
+        node_id = page.preset_ids[3]
+        canvas.set_zoom(1)
+        canvas.center_on(node_id)
+        pump()
+        node = canvas.node_widget(node_id)
+        body = node._body
+        assert body is not None and body.isVisible()
+        initial = QPointF(node.node.pos)
+        handles = node._handles.copy()
+        assert handles
+        old = canvas._viewport
+        point = QPointF(node.pos()) + QPointF(36, 14)
+        canvas._node_press(node, point, Qt.NoModifier)
+        canvas._drag_to(point + QPointF(25, 35))
+        assert node.node.pos != initial
+        node.setMask(QRegion(QRect(1, 1, 10, 10)))
+        node._canvas_clipped = True
+        old.renderFailed.emit()
+        old.renderFailed.emit()
+        assert canvas._viewport is old
+        pump(120)
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert not isValid(old) and isinstance(canvas._viewport, _RasterViewport)
+        assert len(canvas.findChildren(_RasterViewport)) == 1
+        assert canvas._drag is None and canvas.selected_nodes() == [node_id]
+        assert node.node.pos == initial and canvas.node_widget(node_id) is node
+        assert node.parentWidget() is canvas._viewport and node.mask().isEmpty()
+        assert node.isVisible() and node._body is body and body.isVisible()
+        assert all(handle is node._handles[key] for key, handle in handles.items())
+        assert not any(w.uses_proxy() for w in canvas._node_widgets.values())
+        before = canvas.grab().toImage()
+        QTest.mousePress(node, Qt.LeftButton, Qt.NoModifier, QPoint(36, 14))
+        QTest.mouseRelease(node, Qt.LeftButton, Qt.NoModifier, QPoint(66, 54))
+        pump(60)
+        assert node.node.pos == initial + QPointF(30, 40)
+        assert before != canvas.grab().toImage()
+        assert page.graph.undo() and node.node.pos == initial
+    finally:
+        page.close()
+        page.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not isValid(node) and not isValid(body)
+
+
+@check("隐藏中切换到软件绘制不重启运行指示器，再次显示时恢复")
+def _():
+    from InstructionX_UIKit.blueprint.viewport import _RasterViewport
+    graph, canvas = make_canvas()
+    try:
+        node = canvas.node_widget("a")
+        graph.node("a").set_status("running")
+        assert node._pulse_timer.isActive()
+        old = canvas._viewport
+        canvas.hide()
+        old.renderFailed.emit()
+        pump(80)
+        assert isinstance(canvas._viewport, _RasterViewport)
+        assert not node._pulse_timer.isActive() and not canvas._ui_active
+        canvas.show()
+        pump(80)
+        assert node.isVisible() and node._pulse_timer.isActive() and canvas._ui_active
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 if __name__ == "__main__":
