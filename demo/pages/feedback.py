@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""组件 · 反馈演示页：19 个导航与反馈组件，每组件一页，覆盖主要变体。
+"""导航与反馈组件的独立演示页，覆盖主要变体。
 
 弹出类组件（对话框 / 抽屉 / 通知 / 轻提示 / 气泡确认 / 漫游引导）以
 触发按钮演示；其余以内联变体演示。亮 / 暗主题切换自动换肤。
@@ -31,14 +31,16 @@ from InstructionX_UIKit.components.pagination import Pagination
 from InstructionX_UIKit.components.popconfirm import Popconfirm
 from InstructionX_UIKit.components.progress_bar import CircleProgress, ProgressBar
 from InstructionX_UIKit.components.result import ResultView
+from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.components.skeleton import Skeleton
+from InstructionX_UIKit.components.slider import Slider
 from InstructionX_UIKit.components.spinner import Spinner
 from InstructionX_UIKit.components.steps import Steps
 from InstructionX_UIKit.components.tabs import Tabs
 from InstructionX_UIKit.components.tour import Tour
 from InstructionX_UIKit.theme import T, set_property
 
-from .common import Section, col, hint_label, make_page, row
+from .common import Section, col, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, swap_widget, with_playground
 
 _KEEP = []  # 防止弹出层 / 引导层被 GC（关闭 / 销毁时移除，不累积）
@@ -449,6 +451,25 @@ def create_progress_bar_page() -> QWidget:
     return make_page("ProgressBar 进度条", "直线 / 环形进度，状态色。", [s])
 
 
+def create_circle_progress_page() -> QWidget:
+    s = Section("进度与状态", description="拖动滑块调节百分比，切换状态查看颜色和符号。")
+    circle = CircleProgress(value=65, parent=s)
+    slider = Slider(value=circle.value(), parent=s)
+    slider.setAccessibleName("环形进度百分比")
+    modes = ("normal", "success", "warning", "error")
+    state = SegmentedControl(["正常", "成功", "警告", "错误"], parent=s)
+    slider.valueChanged.connect(circle.set_value)
+    state.currentChanged.connect(lambda index: circle.set_status(modes[index]))
+    s.layout().addWidget(flow_row(circle, col(state, slider)))
+    sizes = Section("直径与线宽")
+    sizes.layout().addWidget(flow_row(
+        CircleProgress(25, width=60, stroke=4, parent=sizes),
+        CircleProgress(50, width=80, stroke=6, status="warning", parent=sizes),
+        CircleProgress(100, width=100, stroke=8, status="success", parent=sizes)))
+    return make_page("CircleProgress 环形进度", "在有限空间内同时展示进度和状态。",
+                     [s, sizes])
+
+
 def create_tour_page() -> QWidget:
     s = Section("漫游式引导")
     target1 = _primary("目标按钮 A")
@@ -495,5 +516,6 @@ FEEDBACK_PAGES = [
     ("skeleton", "Skeleton 骨架屏", create_skeleton_page),
     ("spinner", "Spinner 加载中", create_spinner_page),
     ("progress_bar", "ProgressBar 进度条", create_progress_bar_page),
+    ("circle_progress", "CircleProgress 环形进度", create_circle_progress_page),
     ("tour", "Tour 漫游引导", create_tour_page),
 ]
