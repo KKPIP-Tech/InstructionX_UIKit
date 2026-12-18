@@ -33,7 +33,9 @@ import time
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QIODevice, QPointF, QRectF, QSaveFile, Qt, QTimer
+from PySide6.QtCore import (
+    QEvent, QIODevice, QObject, QPointF, QRectF, QSaveFile, QSignalBlocker, Qt, QTimer,
+)
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -186,21 +188,42 @@ def _validate_demo_properties(data) -> None:
 # 交互编辑由右侧属性面板完成。
 # ---------------------------------------------------------------------------
 
-def _mini_label(text: str) -> QLabel:
-    lab = QLabel(text)
+class _BodyBinding(QObject):
+    """由示例控件持有，节点更新时同步显示值，销毁时自动断开。"""
+
+    def __init__(self, node, control, key):
+        super().__init__(control)
+        self.node, self.key = node, key
+        node.changed.connect(self.refresh)
+
+    def refresh(self) -> None:
+        control = self.parent()
+        value = self.node.properties.get(self.key)
+        if value is None:
+            return
+        with QSignalBlocker(control):
+            if isinstance(control, ComboBox):
+                control.setCurrentIndex(control.findData(value))
+            else:
+                control.setValue(int(value))
+
+
+def _mini_label(text: str, parent) -> QLabel:
+    lab = QLabel(text, parent)
     set_property(lab, "role", "tertiary")
     return lab
 
 
-def _body_row(container, label, widget) -> None:
-    row = QWidget()
+def _body_row(container, label, widget, node, key) -> None:
+    row = QWidget(container)
     row.setAttribute(Qt.WA_TransparentForMouseEvents, False)
     lay = QHBoxLayout(row)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(4)
-    lay.addWidget(_mini_label(label))
+    lay.addWidget(_mini_label(label, row))
     lay.addWidget(widget, 1)
     container.layout().addWidget(row)
+    _BodyBinding(node, widget, key)
     # sm 控件实际绘制约 24–26px 高；NodeWidget 依容器 sizeHint 计算
     # 节点体区高度，构造期 sizeHint 偏小会导致行重叠，故显式保底
     row.setMinimumHeight(26)
@@ -212,18 +235,18 @@ def build_resize_body(node, container) -> None:
     width = SpinBox(16, 4096, int(node.properties["width"]), size="sm")
     width.valueChanged.connect(
         lambda v: node.properties.__setitem__("width", int(v)))
-    _body_row(container, "宽", width)
+    _body_row(container, "宽", width, node, "width")
     height = SpinBox(16, 4096, int(node.properties["height"]), size="sm")
     height.valueChanged.connect(
         lambda v: node.properties.__setitem__("height", int(v)))
-    _body_row(container, "高", height)
+    _body_row(container, "高", height, node, "height")
     combo = ComboBox(size="sm")
     for item in ("nearest", "bilinear", "bicubic", "lanczos"):
         combo.addItem(item, item)
     combo.setCurrentIndex(max(0, combo.findData(node.properties["interpolation"])))
     combo.currentIndexChanged.connect(
         lambda i: node.properties.__setitem__("interpolation", combo.itemData(i)))
-    _body_row(container, "插值", combo)
+    _body_row(container, "插值", combo, node, "interpolation")
 
 
 def build_blur_body(node, container) -> None:
@@ -233,7 +256,7 @@ def build_blur_body(node, container) -> None:
     slider.set_tip_enabled(False)
     slider.valueChanged.connect(
         lambda v: node.properties.__setitem__("radius", int(v)))
-    _body_row(container, "半径", slider)
+    _body_row(container, "半径", slider, node, "radius")
 
 
 def build_transformer_body(node, container) -> None:
@@ -242,35 +265,49 @@ def build_transformer_body(node, container) -> None:
     layers = SpinBox(1, 48, int(node.properties["layers"]), size="sm")
     layers.valueChanged.connect(
         lambda v: node.properties.__setitem__("layers", int(v)))
-    _body_row(container, "层数", layers)
+    _body_row(container, "层数", layers, node, "layers")
     heads = SpinBox(1, 32, int(node.properties["heads"]), size="sm")
     heads.valueChanged.connect(
         lambda v: node.properties.__setitem__("heads", int(v)))
-    _body_row(container, "头数", heads)
+    _body_row(container, "头数", heads, node, "heads")
+
+
+class _CnnCard(QFrame):
+    """由 Demo 提供 CNN 节点视觉，直接观察当前节点的示例属性。"""
+
+    def __init__(self, node, parent):
+        super().__init__(parent)
+        self.node = node
+        set_property(self, "role", "card")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(4)
+        title = QLabel("Demo 节点视觉", self)
+        set_font(title, "font.xs", "semibold")
+        set_property(title, "role", "primary")
+        layout.addWidget(title)
+        self.note = QLabel(self)
+        self.note.setTextFormat(Qt.PlainText)
+        self.note.setWordWrap(True)
+        set_property(self.note, "role", "tertiary")
+        layout.addWidget(self.note)
+        self.metrics = QLabel(self)
+        self.metrics.setTextFormat(Qt.PlainText)
+        set_property(self.metrics, "role", "secondary")
+        layout.addWidget(self.metrics)
+        node.changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self) -> None:
+        values = self.node.properties
+        self.note.setText(str(values.get("visual_note", "")))
+        self.metrics.setText(
+            f"层数 {values.get('layers', 0)}    通道数 {values.get('channels', 0)}")
 
 
 def build_cnn_visual(node, parent):
-    """由 Demo 提供 CNN 节点视觉 QWidget，内容来自 Demo 节点属性。"""
-    frame = QFrame(parent)
-    set_property(frame, "role", "card")
-    layout = QVBoxLayout(frame)
-    layout.setContentsMargins(8, 6, 8, 6)
-    layout.setSpacing(4)
-    title = QLabel("Demo 节点视觉")
-    set_font(title, "font.xs", "semibold")
-    set_property(title, "role", "primary")
-    layout.addWidget(title)
-    note = QLabel(str(node.properties.get("visual_note", "")))
-    note.setWordWrap(True)
-    set_property(note, "role", "tertiary")
-    layout.addWidget(note)
-    metrics = QLabel(
-        f"layers={node.properties.get('layers', 0)}  "
-        f"channels={node.properties.get('channels', 0)}"
-    )
-    set_property(metrics, "role", "secondary")
-    layout.addWidget(metrics)
-    return frame
+    """将宿主节点数据交给当前示例的视觉控件。"""
+    return _CnnCard(node, parent)
 
 
 def destroy_cnn_visual(visual) -> None:
