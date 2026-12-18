@@ -13,6 +13,7 @@ os.environ.pop("QT_QPA_PLATFORM", None)
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 from PySide6.QtCore import QPointF
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
@@ -240,6 +241,65 @@ def _():
         while time.perf_counter() < deadline:
             app.processEvents()
             time.sleep(0.005)
+
+
+@check("静止画布停止同步，自定义节点状态、流程动画和重新显示可唤醒")
+def _():
+    from PySide6.QtWidgets import QLabel
+    from InstructionX_UIKit.blueprint import register_node_type
+
+    def build_body(node, container):
+        container.layout().addWidget(QLabel("自定义节点", container))
+
+    register_node_type("canvas_idle_body", "节点体", "测试", body_builder=build_body)
+    graph = BlueprintGraph()
+    first = BlueprintNode("canvas_idle_body", "甲", node_id="a")
+    second = BlueprintNode("perf", "乙", node_id="b")
+    first.add_output("out")
+    second.add_input("in")
+    second.pos = QPointF(330, 10)
+    graph.add_node(first)
+    graph.add_node(second)
+    graph.add_edge("a", "out", "b", "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(680, 430)
+    canvas.show()
+    viewport = canvas._viewport
+    try:
+        QTest.qWait(250)
+        assert viewport._component_scene is not None
+        assert not canvas.node_widget("a").uses_proxy()
+        viewport.sync_times.clear()
+        QTest.qWait(160)
+        assert not viewport.sync_times, viewport.sync_times
+        assert not viewport._sync_timer.isActive()
+        first.set_status("running")
+        QTest.qWait(230)
+        assert len(viewport.sync_times) >= 2, viewport.sync_times
+        first.set_status("done")
+        first.set_elapsed_ms(17)
+        QTest.qWait(120)
+        assert any(c[0] == "text" and c[1] == "17 ms"
+                   for c in viewport._component_scene.commands)
+        edge = next(iter(canvas._edge_widgets.values()))
+        edge.set_flowing(True)
+        canvas._ensure_flow_timer()
+        QTest.qWait(100)
+        previous = viewport._flow_key
+        QTest.qWait(150)
+        assert previous and previous != viewport._flow_key
+        canvas.hide()
+        edge.set_flowing(False)
+        first.set_title("恢复显示")
+        assert not canvas._flow_timer.isActive()
+        canvas.show()
+        QTest.qWait(200)
+        assert not viewport._flow_key
+        assert any(c[0] == "text" and c[1] == "恢复显示"
+                   for c in viewport._component_scene.commands)
+    finally:
+        canvas.close()
+        QTest.qWait(65)
 
 
 if __name__ == "__main__":
