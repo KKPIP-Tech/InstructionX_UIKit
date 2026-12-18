@@ -93,7 +93,9 @@ def run_test_wall(
             returncode = 124
             for stream in (exc.stdout, exc.stderr):
                 if stream:
-                    print(stream.decode("utf-8", errors="replace"), file=sys.stderr, end="")
+                    if isinstance(stream, bytes):
+                        stream = stream.decode("utf-8", errors="replace")
+                    print(stream, file=sys.stderr, end="")
             print(
                 f"TIMEOUT {test_path.relative_to(root).as_posix()} "
                 f"after {timeout_seconds:g}s",
