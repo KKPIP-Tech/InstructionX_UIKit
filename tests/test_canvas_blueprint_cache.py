@@ -360,6 +360,63 @@ def _():
         QTest.qWait(65)
 
 
+@check("多选拖动只重建关联路径，离开视口、回到视口与选中时保持绘制顺序")
+def _():
+    from PySide6.QtCore import Qt
+    from InstructionX_UIKit.blueprint import canvas_scene
+
+    graph = BlueprintGraph()
+    for i in range(151):
+        node = BlueprintNode("perf", str(i), node_id=str(i))
+        node.add_input("in")
+        node.add_output("out")
+        node.pos = QPointF(40 + i % 14 * 182, 12 + i // 14 * 100)
+        graph.add_node(node)
+    for i in range(150):
+        graph.add_edge(str(i), "out", str(i + 1), "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(860, 560)
+    canvas.set_zoom(0.4)
+    canvas.center_on("74")
+
+    def verify():
+        def styles(commands):
+            return [(cmd[2].rgba(), cmd[3]) for cmd in commands if cmd[0] == "stroke_pen"
+                    for _ in range(cmd[1].commandsSize() // 2)]
+        cached = []
+        direct = []
+        canvas_scene._edges(cached, canvas, False)
+        visible = canvas._edge_spatial_index.query(canvas._visible_scene_rect())
+        canvas_scene._edge_paths(direct, canvas, visible, False)
+        assert styles(cached) == styles(direct)
+        assert len(styles(cached)) > 0
+
+    try:
+        canvas.select_nodes(["72", "73", "74"])
+        canvas._node_press(canvas.node_widget("72"), QPointF(10, 40), Qt.NoModifier)
+        for i in (12, 35, 81, 850, 1200, -1500, 8):
+            canvas._drag_to(QPointF(10 + i, 40 + i))
+            verify()
+            if i == 12:
+                reference = canvas._canvas_drag_edges
+                assert reference
+            assert reference is canvas._canvas_drag_edges
+        edge = canvas.edge_widget(graph.edges()[70].id)
+        edge.set_flowing(True)
+        verify()
+        assert reference is not canvas._canvas_drag_edges
+        edge.set_flowing(False)
+        edge.selected = True
+        verify()
+        edge.hovered, edge.selected = True, False
+        verify()
+        canvas._end_drag()
+        verify()
+        assert canvas._canvas_drag_edges is None
+    finally:
+        canvas.close()
+
+
 @check("大图静止节点层保留原始密度，尺寸变化完整回退，松手和取消释放资源")
 def _():
     import numpy as np
