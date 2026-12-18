@@ -41,6 +41,12 @@ from .highlight import (
 )
 from .minimap import MiniMap
 from .panels import CompletionPopup, FindReplaceBar, HoverBubble
+from .providers import (
+    LanguageProvider,
+    language_provider_for,
+    register_language_provider,
+    unregister_language_provider,
+)
 from .regions import DIAGNOSTIC_SEVERITIES, SEVERITY_COLORS, RegionManager
 
 __all__ = [
@@ -57,6 +63,10 @@ __all__ = [
     "language_for_file",
     "create_engine",
     "registered_languages",
+    "LanguageProvider",
+    "language_provider_for",
+    "register_language_provider",
+    "unregister_language_provider",
     "completion_languages",
     "completion_provider_for",
     "register_completion",

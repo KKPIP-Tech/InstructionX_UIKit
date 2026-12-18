@@ -27,6 +27,8 @@ Provider 签名（推荐）::
 import builtins
 import keyword
 
+from .providers import _registered
+
 __all__ = [
     "completion_languages",
     "completion_provider_for",
@@ -199,10 +201,15 @@ _CUSTOM_PROVIDERS = {}
 def completion_provider_for(language: str):
     """返回某语言的补全 provider；``plain`` / 未注册语言返回 ``None``。
 
-    自定义 provider 优先于内置 provider。
+    单独注册的回调优先于整组语言服务，其次使用内置候选。
     """
     name = str(language or "")
-    return _CUSTOM_PROVIDERS.get(name) or _BUILTIN_PROVIDERS.get(name)
+    if name in _CUSTOM_PROVIDERS:
+        return _CUSTOM_PROVIDERS[name]
+    provider = _registered.get(name)
+    if provider is not None and provider.completion is not None:
+        return provider.completion
+    return _BUILTIN_PROVIDERS.get(name)
 
 
 def register_completion(language: str, provider) -> None:
@@ -229,4 +236,5 @@ def unregister_completion(language: str) -> None:
 
 def completion_languages() -> list:
     """当前有补全 provider 的语言名（内置 + 自定义）。"""
-    return sorted(set(_BUILTIN_PROVIDERS) | set(_CUSTOM_PROVIDERS))
+    bundled = {name for name, p in _registered.items() if p.completion is not None}
+    return sorted(_BUILTIN_PROVIDERS.keys() | _CUSTOM_PROVIDERS.keys() | bundled)

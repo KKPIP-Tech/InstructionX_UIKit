@@ -24,6 +24,7 @@ from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 
 from ..theme import ThemeManager
+from .providers import _extensions, _notify_editors, _registered
 
 __all__ = [
     "HighlightRule",
@@ -299,10 +300,8 @@ class HighlightEngine(QSyntaxHighlighter):
 # 语言注册表
 # ---------------------------------------------------------------------------
 
-#: name -> (engine_factory, [扩展名...])
+#: name -> (engine_factory, 扩展名元组)，同一扩展名按最后一次注册优先。
 _LANGUAGES = {}
-#: 扩展名（小写，无点） -> 语言名
-_EXTENSIONS = {}
 
 
 def register_language(name: str, engine_factory, extensions) -> None:
@@ -316,40 +315,51 @@ def register_language(name: str, engine_factory, extensions) -> None:
     """
     if not name:
         raise ValueError("语言名不能为空")
-    _LANGUAGES[name] = (engine_factory, list(extensions or []))
-    for ext in extensions or []:
-        _EXTENSIONS[str(ext).lower().lstrip(".")] = name
+    suffixes = _extensions(extensions or ())
+    _LANGUAGES.pop(name, None)
+    _LANGUAGES[name] = (engine_factory, suffixes)
+    _notify_editors(name)
 
 
 def unregister_language(name: str) -> None:
     """注销语言（主要供测试 / 热重载使用）。"""
-    entry = _LANGUAGES.pop(name, None)
-    if entry:
-        for ext in entry[1]:
-            _EXTENSIONS.pop(str(ext).lower().lstrip("."), None)
+    if _LANGUAGES.pop(name, None) is not None:
+        _notify_editors(name)
 
 
 def registered_languages() -> list:
     """已注册语言名列表。"""
-    return sorted(_LANGUAGES)
+    return sorted(_LANGUAGES.keys() | _registered.keys())
 
 
 def language_for_file(filename: str) -> str:
     """按文件扩展名推断语言名；未知扩展回落 ``"plain"``。"""
-    name = str(filename or "")
-    if "." in name:
-        ext = name.rsplit(".", 1)[-1].lower()
-        if ext in _EXTENSIONS:
-            return _EXTENSIONS[ext]
+    name = str(filename or "").lower().replace("\\", "/").rsplit("/", 1)[-1]
+    # 先匹配完整的复合后缀，再匹配短后缀。注销时自然恢复被覆盖的映射。
+    for index, char in enumerate(name):
+        if char != ".":
+            continue
+        suffix = name[index + 1:]
+        for language in reversed(_registered):
+            if suffix in _registered[language].extensions:
+                return language
+        for language in reversed(_LANGUAGES):
+            if suffix in _LANGUAGES[language][1]:
+                return language
     return "plain"
+
+
+def _engine_factory(language):
+    provider = _registered.get(language)
+    if provider is not None and provider.engine_factory is not None:
+        return provider.engine_factory
+    entry = _LANGUAGES.get(language)
+    return entry[0] if entry else None
 
 
 def create_engine(document, language: str):
     """为文档创建指定语言的高亮引擎；``plain`` / 未注册语言返回 ``None``。"""
-    entry = _LANGUAGES.get(language)
-    if entry is None:
-        return None
-    factory = entry[0]
+    factory = _engine_factory(language)
     if factory is None:
         return None
     return factory(document)

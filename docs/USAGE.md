@@ -2734,6 +2734,38 @@ editor.set_hover_provider(hover)           # 延迟约 300ms
 
 ### 10.7 语言注册表与语法色板
 
+宿主可以在应用主线程安装一组语言服务。高亮工厂接收文档，补全接收前缀、行、列和语言名，悬停接收行与列。两个回调中的行列从 1 开始，列按 Qt 的 UTF-16 单位计数。
+
+```python
+from InstructionX_UIKit.code_editor import (
+    CodeEditor, HighlightEngine, HighlightRule, LanguageProvider,
+    language_for_file, language_provider_for, register_language_provider,
+    unregister_language_provider,
+)
+
+def highlight(document):
+    return HighlightEngine(document, "rules", [HighlightRule(r"\bwhen\b", "keyword")])
+
+def complete(prefix, line, column, language):
+    return [{"label": "when", "insert": "when "}] if "when".startswith(prefix) else []
+
+services = LanguageProvider(
+    "rules", extensions=(".rule", "rule.txt"), engine_factory=highlight,
+    completion=complete, hover=lambda line, column: f"第 {line} 行，第 {column} 列",
+)
+register_language_provider(services)
+editor = CodeEditor()
+editor.set_language(language_for_file("example.rule.txt"))
+assert editor.hover_provider() is language_provider_for("rules").hover
+
+# 在宿主卸载扩展时调用
+unregister_language_provider("rules")
+```
+
+每个语言名只接受一组扩展，重复安装抛出 `ValueError`。可为内置语言补充服务，未填的字段沿用已有高亮与补全。扩展名不区分大小写，优先匹配最长后缀，同后缀优先选后安装的扩展。卸载时已有编辑器会关闭旧提示、更新高亮并保留文本与撤销记录。宿主负责扩展的注册和卸载，回调中引用的宿主对象应在卸载之后再释放。
+
+实例设置的补全和悬停优先。模块级 `register_completion` 优先于整组服务的补全，最后使用内置候选。独立的高亮注册和查询方式仍可使用。
+
 ```python
 from InstructionX_UIKit.code_editor import (
     register_language, language_for_file, registered_languages,

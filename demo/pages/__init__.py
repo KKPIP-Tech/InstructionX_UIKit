@@ -109,7 +109,7 @@ USAGE = {
     "anim_property": 'from InstructionX_UIKit.anim import fade_in  # fade_in(widget, duration=...)',
     "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
     # -- 代码编辑器 --------------------------------------------------------
-    "code_editor": 'from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor, JsonEditor\neditor = CodeEditor()\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移',
+    "code_editor": 'from InstructionX_UIKit.code_editor import (CodeEditor, LanguageProvider,\n    register_language_provider, unregister_language_provider)\nservices = LanguageProvider("rules", ("rule",), highlight, complete, hover)\nregister_language_provider(services)\neditor = CodeEditor()\neditor.set_language("rules")\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移\n# 宿主卸载扩展时调用 unregister_language_provider("rules")',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
     "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)',
 }
