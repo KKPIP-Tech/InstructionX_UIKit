@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from InstructionX_UIKit.components import Button, CheckBox, LogViewer, SegmentedControl, TextArea
-from InstructionX_UIKit.desktop import BottomPanel, TabWorkspace, WorkspaceView
+from InstructionX_UIKit.desktop import BottomPanel, FloatingPanel, TabWorkspace, WorkspaceView
 from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Card, flow_row, make_page
@@ -222,4 +222,71 @@ def create_workspace_page() -> QWidget:
         "WorkspaceView 工作区",
         "上方是可编辑的文档标签，下方是操作记录。可以拖动分隔条，隐藏底栏，再恢复保存的比例。",
         [WorkspaceExample()],
+    )
+
+
+class FloatingExample(Card):
+    """以宿主页面保管浮动窗口及最近一次几何快照。"""
+
+    def __init__(self, parent=None):
+        super().__init__("浮动备忘", parent=parent)
+        self.open_button = Button("打开浮窗", variant="primary", parent=self)
+        self.save_button = Button("记住位置和尺寸", parent=self)
+        self.save_button.setEnabled(False)
+        self.restore_button = Button("恢复浮窗", parent=self)
+        self.restore_button.setEnabled(False)
+        self.close_button = Button("关闭浮窗", parent=self)
+        self.close_button.setEnabled(False)
+        self.status = _status(self)
+        self.status.setText("尚未打开浮窗。关闭再打开可以继续编辑。")
+        self.note = _note(self, "浮动备忘", "在浮窗中编辑这段文字。")
+        self.note.setMinimumHeight(T("layout.control.h.md") * 5)
+        self.panel = FloatingPanel("浮动备忘", self.note, parent=self)
+        self.panel.resize(T("layout.sidebar.w") * 2, T("layout.control.h.md") * 9)
+        self._saved = None
+        self.layout().addWidget(flow_row(
+            self.open_button, self.save_button, self.restore_button, self.close_button,
+        ))
+        self.layout().addWidget(self.status)
+        self.open_button.clicked.connect(self._open)
+        self.save_button.clicked.connect(self._save)
+        self.restore_button.clicked.connect(self._restore)
+        self.close_button.clicked.connect(self.panel.close)
+        self.panel.finished.connect(self._closed)
+
+    def _open(self):
+        self.panel.show_panel()
+        self.save_button.setEnabled(True)
+        self.close_button.setEnabled(True)
+        self.status.setText("浮窗已打开。拖动标题栏或调整窗口大小后可记住当前布局。")
+
+    def _save(self):
+        self._saved = self.panel.geometry_state()
+        x, y, width, height = self._saved
+        self.restore_button.setEnabled(True)
+        self.status.setText(f"已记住位置 ({x}, {y})，尺寸 {width} × {height}。")
+
+    def _restore(self):
+        if self._saved and self.panel.restore_geometry(self._saved):
+            self._open()
+            self.status.setText("已在可用屏幕范围内恢复位置和尺寸。")
+
+    def _closed(self):
+        self.save_button.setEnabled(False)
+        self.close_button.setEnabled(False)
+        self.status.setText("浮窗已关闭，备忘仍保留在当前页面。")
+
+    def hideEvent(self, event):
+        if self.panel.isVisible():
+            self.panel.close()
+        super().hideEvent(event)
+
+
+def create_floating_page() -> QWidget:
+    """浮动面板独立入口。"""
+    return make_page(
+        "FloatingPanel 浮动面板",
+        "打开一个可移动的非模态浮窗。在主页面记住它的位置和尺寸，移动或关闭后再恢复。"
+        "切换页面时浮窗会关闭。",
+        [FloatingExample()],
     )
