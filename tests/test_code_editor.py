@@ -641,6 +641,41 @@ def _():
     close_editor(diff)
 
 
+@check("Diff 回滚按钮只计算视口附近的行，滚动后命中对应差异块")
+def _():
+    diff = DiffEditor()
+    try:
+        diff.resize(1080, 580)
+        old = [f"行{i}原" for i in range(1200)]
+        new = [f"行{i}新" if i % 4 == 1 else old[i] for i in range(len(old))]
+        diff.set_documents("\n".join(old), "\n".join(new))
+        diff.set_view_mode("side-by-side")
+        diff.show()
+        pump(20)
+        slot = diff.revert_slot()
+        area = diff.side_editors()[0].text_area()
+        bar = area.verticalScrollBar()
+        assert diff.hunk_count() == 300 and bar.maximum() > 0
+        rect = slot._hunk_button_rect
+        with patch.object(slot, "_hunk_button_rect", wraps=rect) as visited:
+            for part in (0, 0.1, 0.63, 1):
+                bar.setValue(round(part * bar.maximum()))
+                app.processEvents()
+                visited.reset_mock()
+                slot.grab()
+                expected = {i: r for i, h in enumerate(diff._hunks)
+                            if (r := rect(h)) is not None}
+                assert slot._btn_rects == expected and expected
+                assert visited.call_count <= len(expected) + 2
+        index = sorted(expected)[len(expected) // 2]
+        target = diff._hunks[index].new_start
+        QTest.mouseClick(slot, Qt.LeftButton, pos=expected[index].center())
+        new[target] = old[target]
+        assert diff.new_text() == "\n".join(new) and diff.hunk_count() == 299
+    finally:
+        close_editor(diff)
+
+
 @check("Diff 自动断点、滚动同步、hunk 导航与只读")
 def _():
     old = "".join(f"line {index}\n" for index in range(80))
