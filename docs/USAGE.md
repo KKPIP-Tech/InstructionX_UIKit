@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、全部 62 个 QWidget 组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
+> 本文档覆盖安装、快速开始、主题系统、66 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -55,6 +55,21 @@ Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instanc
 分组排序、跨排序恢复展开状态和右键复制路径。
 「数据视图 → DataInspector 属性检查器」可切换三条记录，编辑属性并在当前页
 查看写回结果。复制和预览入口由 Demo 的权限开关控制，仅用于演示宿主行为。
+
+#### 本轮新增界面类
+
+在 Demo 左侧点 **「本轮新增（18）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部页面」或清空搜索可恢复全部 15 类、103 页。筛选本身不会创建示例或启动数据生成。
+
+| 导航分类 | 公开类 | 可以尝试的操作 |
+|---|---|---|
+| 数据视图 | `DataGrid`、`TreeTable`、`PropertyGrid`、`FilterPanel`、`DataInspector` | 排序后跟踪选区、展开子项、编辑属性、组合筛选和查看写回结果 |
+| 日志与任务 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
+| 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
+| 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
+| 代码编辑器 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
+| 图表 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
+
+相对 `dev@16342a9`，前两行的 7 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 66 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「桌面扩展 → UIKit Showcase Workbench」。演示数据、业务回调和权限逻辑均保留在 Demo。
 
 ### 2.2 最小应用骨架
 

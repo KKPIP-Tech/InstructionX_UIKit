@@ -2,6 +2,14 @@
 
 对照 2026-12-03 规划包中的 `07_UIKit_Project_Roadmap.md` 和[仓库实施路线](../plans/2026-12-05-uikit-roadmap.md)。初次核对时源码为 `uniform_style@5d9c107`，测试为 `uniform_test@e5f4cd9`。下表保留问询时的快照，后续进度单列。
 
+## 最新进度
+
+截至源码 `70bab14`、测试 `bcd9c8b`，**87/87 个功能编号有实现，30/39 个配套编号有交付物，合计 117/126（92.9%）**。以下进度按原始任务等权计算，不能用于推算工期或发布就绪度。问询时的缺口与当时的统计保留在下文。
+
+- CMP-012、DX-003 已核对。66 个公开组件均有独立入口、用法和手册条目。15 类、103 个导航键唯一，90 页注册用法，13 个布局页自带用法。新增类目录见[使用手册](../../USAGE.md#本轮新增界面类)。目录回归还覆盖类名、旧标题搜索、回车跳转、亮暗切换与按需加载。
+- 独立示例回归覆盖数据筛选和属性编辑、日志和任务、三类编辑器、标签与面板、命令、停靠、增量折线。组合页继续保留。演示数据与业务回调由 Demo 独立处理。
+- 另行补齐 EDIT-009 的 Markdown 源码模式延迟预览和公式、图表服务按需加载，以及 DESK-005 的停靠标签重新拆分、嵌入式窗口布局比例还原。这些行为属于已有功能编号，不再累加。
+
 ## 功能复核
 
 截至源码 `0f13373`、测试 `675f0b1`，**87/87 个功能编号有对应实现，28/39 个配套编号已覆盖，合计 115/126（91.3%）**。以下八项均通过了针对性回归。开发覆盖率按编号计算，不代表发布验收、工作量或真实窗口性能。原始统计与当时的缺口保留在下文，便于复核。
@@ -41,18 +49,20 @@
 
 按 `dev@16342a9` 到本轮源码的公开类增量分类，统计模块公开导出的 QWidget 及其派生类。日常可组合的组件与编辑器共 14 个，另有 3 个 Dock 管理或辅助类和 1 个实验视图。内部渲染表面、模型、管理服务、扩展协议、Demo 页面都不重复计入。这里的 7 个常规组件只统计 `components/` 新增导出，与组件审计工具的总量分开。
 
-| 分组 | 新增类与用途 | 原计划关联 | 问询时的 Demo 位置 |
+在主 Demo 左侧点击「本轮新增（18）」可以直接查看以下独立入口。输入类名后按回车打开，清空搜索恢复全部页面。
+
+| 分组 | 新增类与用途 | 原计划关联 | 当前 Demo 分类 |
 |---|---|---|---|
-| 数据视图 | DataGrid 虚拟表格、TreeTable 层级表格、PropertyGrid 属性表、FilterPanel 筛选面板、DataInspector 属性检查器 | DATA-003–012 | 数据视图中有三个页面，筛选嵌在表格里，属性表嵌在检查器或工作台里 |
-| 日志和任务 | LogViewer 增量日志、TaskPanel 任务面板 | EDIT-011、旗舰工作台 | 桌面扩展 → UIKit Showcase Workbench |
-| 工作区 | WorkspaceView 工作区、TabWorkspace 标签工作区、BottomPanel 底栏、FloatingPanel 浮动面板、CommandPalette 命令面板 | DESK-002–012、架构文档 5.1 | 工作台和桌面 UI Contribution 组合演示，尚缺部分独立入口 |
-| 编辑器 | JsonEditor JSON 编辑校验、MarkdownEditor 源码与预览 | EDIT-009–010 | 代码编辑器的 JSON 和 Markdown 标签 |
-| Dock 配套 | DockManager 管理器、AutoHideDockWidget 自动隐藏栏、MissingDockPanel 缺失面板占位 | DESK-003、007、010 | 工作台使用管理器，异常和自动隐藏场景未单列 |
-| 实验图表 | LinePrimitiveView 单序列 QRhi 折线 | CHART-007–008、011 | 当时只有用法和测试，默认 ChartWidget 路径保持不变 |
+| 数据视图 | DataGrid 虚拟表格、TreeTable 层级表格、PropertyGrid 属性表、FilterPanel 筛选面板、DataInspector 属性检查器 | DATA-003–012 | 数据视图 |
+| 日志和任务 | LogViewer 增量日志、TaskPanel 任务面板 | EDIT-011、旗舰工作台 | 日志与任务 |
+| 工作区 | WorkspaceView 工作区、TabWorkspace 标签工作区、BottomPanel 底栏、FloatingPanel 浮动面板、CommandPalette 命令面板 | DESK-002–012、架构文档 5.1 | 桌面工作区 |
+| 编辑器 | JsonEditor JSON 编辑校验、MarkdownEditor 源码与预览 | EDIT-009–010 | 代码编辑器 |
+| Dock 配套 | DockManager 管理器、AutoHideDockWidget 自动隐藏栏、MissingDockPanel 缺失面板占位 | DESK-003、007、010 | 桌面工作区 |
+| 实验图表 | LinePrimitiveView 单序列 QRhi 折线 | CHART-007–008、011 | 图表 |
 
 CMP-010 中的空状态、骨架屏和描述列表在 dev 已有 Empty、Skeleton 和 Descriptions。CodeEditor、DiffEditor、MarkdownView、ChartWidget、BlueprintCanvas 本轮属于已有能力增强。架构建议中的 SearchPanel 在本次核对时没有独立公开类，未单列于 126 项中。侧栏与分栏已有 SidebarLayout、SplitPanel 和 Qt 的 QSplitter 实现。Demo 自行创建数据并处理交互业务。
 
-## 八项功能收尾
+## 问询时的八项功能缺口
 
 以下是根据编号和实际行为细化的验收场景。原始任务并未逐字规定每一种手势或实现方式。
 
@@ -67,7 +77,7 @@ CMP-010 中的空状态、骨架屏和描述列表在 dev 已有 Empty、Skeleto
 | EDIT-004 | Ctrl+D 选择同文并批量编辑 | 任意位置添加光标，批量插入、删除、撤销与查找替换回归 |
 | EDIT-006 | 高亮和补全可分别注册 | 统一注册和卸载语言服务，保留原有调用方式 |
 
-## 十一项配套收尾
+## 问询时的十一项配套缺口
 
 - CMP-012、DX-003 需要为每个公共组件核对用法、独立 Demo 入口与文档。
 - DESK-015 需要补充真实窗口拖动、拆分和恢复证据。
