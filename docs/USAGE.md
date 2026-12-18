@@ -1168,6 +1168,17 @@ diagnostics = docks.restore_layout(layout)
 diagnostics = docks.restore_layout(layout, show_missing=True)
 ```
 
+`MissingDockPanel` 提供通用占位，其 `panel_id` 可用于匹配稍后加载的面板。宿主可按稳定标识补注册。
+
+```python
+from InstructionX_UIKit.desktop import DockPanelSpec, MissingDockPanel
+
+dock = docks.panel(panel_id)
+if dock is not None and isinstance(dock.widget(), MissingDockPanel):
+    area = docks.panel_area(panel_id) or "left"
+    docks.add_panel(DockPanelSpec(panel_id, title, area=area), content)
+```
+
 Dock 面板可以由宿主按需要拆分或归入同一标签组。`split_panel()` 的第一个
 参数是要移动的面板，第二个参数是已有的目标面板，方向支持
 `horizontal`、`vertical` 和对应的 Qt 枚举。`tabify_panels()` 返回未注册或仍处于
@@ -1227,6 +1238,20 @@ dock.collapse_auto_hide()
 `DockManager.auto_hide_changed` 通知启用状态变化，
 `DockManager.auto_hide_visibility_changed` 通知内容展开或收起。未知面板的设置
 会返回 `False`，不会修改其他面板。
+
+也可直接把 `AutoHideDockWidget` 加入宿主窗口。标题和内容由宿主提供。
+
+```python
+from PySide6.QtCore import Qt
+from InstructionX_UIKit.desktop import AutoHideDockWidget
+
+dock = AutoHideDockWidget(title, parent=window)
+dock.setWidget(content)
+window.addDockWidget(Qt.BottomDockWidgetArea, dock)
+dock.set_auto_hide_enabled(True)
+dock.collapse_auto_hide()
+dock.reveal_auto_hide()
+```
 
 多窗口工作区使用 `WorkspaceWindowManager` 管理宿主提供的顶层 QWidget。布局模型
 只保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态。恢复时通过 Qt 的
