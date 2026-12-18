@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-BASELINE = ROOT / "temp" / "performance" / (
-    "949b7288a50b6ed5beed744db3c8bf46a13c00ef" ) / "api-baseline.json"
+# 固定于 949b7288a50b6ed5beed744db3c8bf46a13c00ef，禁止用当前候选生成期望值。
+BASELINE = ROOT / "tests" / "fixtures" / "api-949b728.json"
 ALLOWED_NEW = {
     ("InstructionX_UIKit.charts", "ChartWidget", "on_ui_activated"),
     ("InstructionX_UIKit.charts", "ChartWidget", "on_ui_deactivated"),
@@ -78,6 +78,8 @@ def compare_class(module_name, name, expected, actual, differences):
 
 def main():
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))["modules"]
+    if sum(len(exports) for exports in baseline.values()) != 248:
+        raise AssertionError("原始兼容性基线不完整")
     current = {}
     differences = []
     for module_name, exports in baseline.items():
@@ -113,11 +115,14 @@ def main():
     from InstructionX_UIKit.charts.stream import StreamSession
     if not hasattr(StreamSession, "set_active"):
         differences.append("charts.stream.StreamSession.set_active: 允许的新接口缺失")
-    source_sha = subprocess.check_output(
-        ["git", "rev-parse", "uniform_style"], text=True, cwd=ROOT).strip()
-    destination = ROOT / "temp" / "performance" / source_sha
+    # 浅检出可能只有当前测试提交，不能把别处未合并的源码分支头当作被测代码。
+    test_sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
+    source_tree = subprocess.check_output(
+        ["git", "rev-parse", "HEAD:InstructionX_UIKit"], text=True, cwd=ROOT).strip()
+    destination = ROOT / "temp" / "performance" / test_sha
     destination.mkdir(parents=True, exist_ok=True)
-    report = {"source_sha": source_sha, "baseline": str(BASELINE),
+    report = {"test_sha": test_sha, "source_tree": source_tree, "baseline": str(BASELINE),
               "exports_checked": sum(len(exports) for exports in baseline.values()),
               "allowed_new": sorted(ALLOWED_NEW),
               "differences": differences}
