@@ -22,6 +22,7 @@
 """
 
 import logging
+import math
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -45,6 +46,26 @@ __all__ = [
 def _new_id() -> str:
     """生成短随机 id（节点 / 边通用）。"""
     return uuid.uuid4().hex[:12]
+
+
+def _pair(value, field_name):
+    """校验坐标、尺寸和偏移的数值对，避免无穷或空值进入布局。"""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError(f"{field_name} 需要两个数值")
+    try:
+        x, y = map(float, value)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(f"{field_name} 需要有限坐标") from exc
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise ValueError(f"{field_name} 需要有限坐标")
+    return x, y
+
+
+def _records(data, field_name):
+    items = data.get(field_name, [])
+    if not isinstance(items, (list, tuple)) or not all(isinstance(i, dict) for i in items):
+        raise ValueError(f"{field_name} 需要对象列表")
+    return items
 
 
 class PinDirection(Enum):
@@ -331,13 +352,30 @@ class BlueprintNode(QObject):
         """由 ``to_dict`` 结果重建节点（运行时状态不回放，保持 idle）。"""
         node = cls(data["type_name"], data.get("title", data["type_name"]),
                    node_id=data.get("id"))
-        pos = data.get("pos", [0.0, 0.0])
-        size = data.get("size", [180.0, 80.0])
-        node.pos = QPointF(float(pos[0]), float(pos[1]))
-        node.size = QSizeF(float(size[0]), float(size[1]))
+        if not isinstance(node.id, str) or not node.id:
+            raise ValueError("节点 ID 应为非空字符串")
+        node.pos = QPointF(*_pair(data.get("pos", [0.0, 0.0]), "节点位置"))
+        node.size = QSizeF(*_pair(data.get("size", [180.0, 80.0]), "节点尺寸"))
+        if not node.size.isValid():
+            raise ValueError("节点尺寸不能为负数")
         node.accent = data.get("accent")
-        node.inputs = [Pin.from_dict(p) for p in data.get("inputs", [])]
-        node.outputs = [Pin.from_dict(p) for p in data.get("outputs", [])]
+        if node.accent is not None and not isinstance(node.accent, str):
+            raise ValueError("节点强调色应为字符串")
+        for field_name, direction, pins in (("inputs", PinDirection.Input, node.inputs),
+                                            ("outputs", PinDirection.Output, node.outputs)):
+            ids = set()
+            for record in _records(data, field_name):
+                # 旧格式可以省略方向，由所在数组推断。
+                if record.get("direction", direction.value) != direction.value:
+                    raise ValueError(f"引脚方向与 {field_name} 不符")
+                pin = Pin.from_dict({**record, "direction": direction.value})
+                if (not all(isinstance(v, str) for v in (pin.id, pin.name, pin.data_type))
+                        or not pin.id or pin.id in ids):
+                    raise ValueError(f"引脚信息无效或同方向 ID 重复: {pin.id}")
+                ids.add(pin.id)
+                pins.append(pin)
+        if not isinstance(data.get("properties", {}), dict):
+            raise ValueError("节点属性需要对象")
         node.properties = dict(data.get("properties", {}))
         return node
 
@@ -852,18 +890,35 @@ class BlueprintGraph(QObject):
     @classmethod
     def from_dict(cls, data: dict) -> "BlueprintGraph":
         """由 ``to_dict`` 结果重建整张图（节点 / 边顺序保持）。"""
+        if not isinstance(data, dict):
+            raise ValueError("蓝图需要对象")
+        try:
+            return cls._decode_graph(data)
+        except (KeyError, TypeError, OverflowError) as exc:
+            raise ValueError(f"蓝图字段缺失或无效: {exc}") from exc
+
+    @classmethod
+    def _decode_graph(cls, data):
         version = int(data.get("schema_version", 0))
-        if version > cls.SCHEMA_VERSION:
+        if version < 0 or version > cls.SCHEMA_VERSION:
             raise ValueError(
                 f"不支持的蓝图序列化版本: {version}，当前版本为 {cls.SCHEMA_VERSION}"
             )
         graph = cls()
-        for nd in data.get("nodes", []):
+        if "nodes" not in data:
+            raise ValueError("蓝图缺少 nodes 数组")
+        for nd in _records(data, "nodes"):
             graph.add_node(BlueprintNode.from_dict(nd))
-        for ed in data.get("edges", []):
+        for ed in _records(data, "edges"):
             edge = Edge.from_dict(ed)
+            if (not isinstance(edge.id, str) or not edge.id
+                    or graph._replacement_edges(edge.from_node, edge.from_pin,
+                                                edge.to_node, edge.to_pin) != []):
+                raise ValueError(f"连线端点无效、重复或输入冲突: {edge.id}")
             graph._add_edge_raw(edge)
-        for gd in data.get("groups", []):
+        for gd in _records(data, "groups"):
+            if not isinstance(gd.get("node_ids", []), (list, tuple)):
+                raise ValueError("分组成员需要节点 ID 列表")
             group = BlueprintGroup.from_dict(gd)
             if group.id in graph._groups:
                 raise ValueError(f"分组 id 冲突: {group.id}")

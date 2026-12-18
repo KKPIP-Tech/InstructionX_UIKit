@@ -36,7 +36,7 @@ from .edge_widget import (
 )
 from .execution import ExecutionController
 from .menu import NodeContextMenu, NodeCreationMenu
-from .model import BlueprintGraph, BlueprintNode, PinDirection, types_compatible
+from .model import BlueprintGraph, BlueprintNode, PinDirection, _pair, types_compatible
 from .node_widget import NodeWidget, PinHandle
 from .registry import NodeRegistry
 from .spatial_index import SpatialIndex
@@ -581,17 +581,39 @@ class BlueprintCanvas(QWidget):
 
     def from_dict(self, data: dict) -> None:
         """从 ``to_dict`` 结果恢复：重建节点 / 边并还原 zoom 与 offset。"""
+        if not isinstance(data, dict):
+            raise ValueError("蓝图文件需要对象")
+        loaded = BlueprintGraph.from_dict(data.get("graph", data))
+        view = data.get("view", {})
+        if not isinstance(view, dict):
+            raise ValueError("视图状态需要对象")
+        try:
+            zoom = float(view.get("zoom", 1.0))
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ValueError("缩放比例需要有限数值") from exc
+        if not math.isfinite(zoom):
+            raise ValueError("缩放比例需要有限数值")
+        zoom = max(ZOOM_MIN, min(ZOOM_MAX, zoom))
+        offset = QPointF(*_pair(view.get("offset", [0.0, 0.0]), "视图偏移"))
+        for node in loaded.nodes():
+            # QWidget.setGeometry 需要有符号 int 坐标。
+            pos = node.pos * zoom + offset
+            if max(abs(pos.x()), abs(pos.y())) > 2**31 - 1:
+                raise ValueError(f"节点坐标超出可显示范围: {node.id}")
+            if node.accent and not node.accent.startswith(("#", "rgb")):
+                try:
+                    T(f"color.{node.accent}")
+                except KeyError as exc:
+                    raise ValueError(f"未知节点强调色: {node.accent}") from exc
+        # 完成验证后才改变当前选择、历史和图形。失败时可继续原有编辑。
+        self._cancel_drag()
+        self._cancel_wire()
+        self._pending_wire = None
         self._settle_view_gesture()
         self.clear_selection()
-        gdata = data.get("graph", data)
-        version = int(gdata.get("schema_version", 0))
-        if version > self.graph.SCHEMA_VERSION:
-            raise ValueError(
-                f"不支持的蓝图序列化版本: {version}，当前版本为 "
-                f"{self.graph.SCHEMA_VERSION}"
-            )
-        loaded = BlueprintGraph.from_dict(gdata)
+        self._execution.reset()
         self.graph.clear()
+        self._zoom, self._offset = zoom, offset
         for node in loaded.nodes():
             self.graph.add_node(node)
         for edge in loaded.edges():
@@ -599,10 +621,6 @@ class BlueprintCanvas(QWidget):
         for group in loaded.groups():
             self.graph._add_group_raw(group)
         self.graph.clear_history()
-        view = data.get("view", {})
-        self._zoom = max(ZOOM_MIN, min(ZOOM_MAX, float(view.get("zoom", 1.0))))
-        off = view.get("offset", [0.0, 0.0])
-        self._offset = QPointF(float(off[0]), float(off[1]))
         self._update_view()
 
     # ------------------------------------------------------------------
