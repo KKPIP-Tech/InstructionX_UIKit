@@ -7,6 +7,7 @@ QPropertyAnimation 平滑过渡，时长 / 缓动取设计令牌）。
 
 from PySide6.QtCore import (
     Property,
+    QEvent,
     QParallelAnimationGroup,
     QPropertyAnimation,
     QRectF,
@@ -17,15 +18,11 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
-from ..theme import T, ThemeManager, _INPUT_HEIGHTS, set_font
-from ..tokens import DURATION, EASING, TokenState
+from ..theme import T, ThemeManager, set_font
+from ..tokens import DENSITY_PROFILES, DURATION, EASING, TokenState
 from ._mixin import SizeMixin
 
 __all__ = ["SegmentedControl"]
-
-#: 高度直接引用 theme._INPUT_HEIGHTS（契约 §1 的唯一刻度来源），
-#: 不再维护私有副本——私有表与全局 QSS / 其他控件迟早会漂移。
-_HEIGHT = dict(_INPUT_HEIGHTS)
 
 #: 底槽内边距（指示块与槽壁的间隙）取 2px 半档（space.05）
 _PAD = float(T("space.05"))
@@ -76,6 +73,12 @@ class SegmentedControl(SizeMixin, QWidget):
         self._current = -1
         self._thumb_x = 0.0
         self._thumb_w = 0.0
+        self._anim_group = QParallelAnimationGroup(self)
+        for name in (b"thumbX", b"thumbW"):
+            anim = QPropertyAnimation(self, name, self._anim_group)
+            anim.setDuration(DURATION["normal"])
+            anim.setEasingCurve(EASING["standard"])
+            self._anim_group.addAnimation(anim)
         self._size_name = "md"
         self.set_size(size)
         # 构造路径静默初始化（emit=False）：currentChanged 仅在构造完成
@@ -125,6 +128,7 @@ class SegmentedControl(SizeMixin, QWidget):
         self._items = [str(x) for x in items]
         self._enabled = [True] * len(self._items)
         self._current = -1
+        self._anim_group.stop()
         if self._items:
             self.set_current(0, animate=False, emit=emit)
         self.updateGeometry()
@@ -176,17 +180,13 @@ class SegmentedControl(SizeMixin, QWidget):
         changed = index != self._current
         self._current = index
         x, w = self._thumb_target(index)
+        self._anim_group.stop()
         if animate and changed:
-            group = QParallelAnimationGroup(self)
-            for prop, target in ((b"thumbX", x), (b"thumbW", w)):
-                anim = QPropertyAnimation(self, prop, self)
-                anim.setDuration(DURATION["normal"])
-                anim.setEasingCurve(EASING["standard"])
-                anim.setStartValue(getattr(self, prop.decode()))
+            for slot, (start, target) in enumerate(((self._thumb_x, x), (self._thumb_w, w))):
+                anim = self._anim_group.animationAt(slot)
+                anim.setStartValue(start)
                 anim.setEndValue(target)
-                group.addAnimation(anim)
-            group.start(QParallelAnimationGroup.DeleteWhenStopped)
-            self._anim_group = group  # 防 GC
+            self._anim_group.start()
         else:
             self._thumb_x, self._thumb_w = x, w
             self.update()
@@ -202,8 +202,9 @@ class SegmentedControl(SizeMixin, QWidget):
         ``QWidget { font-size }`` 基座规则。
         """
         self._size_name = size
-        self.setFixedHeight(_HEIGHT[size])
+        self.setFixedHeight(self._control_height(size))
         set_font(self, _FONT_SCALE[size])
+        self._realign_thumb()
         self.updateGeometry()
 
     def size_name(self) -> str:
@@ -216,7 +217,21 @@ class SegmentedControl(SizeMixin, QWidget):
 
     def _item_widths(self) -> list:
         fm = self.fontMetrics()
-        return [fm.horizontalAdvance(t) + _ITEM_HP * 2 for t in self._items]
+        minimum = DENSITY_PROFILES["touch"].hit_target if self.property("density") == "touch" else 0
+        return [max(minimum, fm.horizontalAdvance(t) + _ITEM_HP * 2) for t in self._items]
+
+    def _realign_thumb(self) -> None:
+        """字体或密度变化后立即对齐，不让旧动画再写入过期坐标。"""
+        if 0 <= self._current < len(self._items):
+            self._anim_group.stop()
+            self._thumb_x, self._thumb_w = self._thumb_target(self._current)
+            self.update()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange and hasattr(self, "_anim_group"):
+            self._realign_thumb()
+            self.updateGeometry()
 
     def _item_rects(self) -> list:
         rects = []
@@ -235,7 +250,7 @@ class SegmentedControl(SizeMixin, QWidget):
         # 空组占位宽取 space.12（48px）令牌，不用孤立的 120px 字面量
         w = sum(self._item_widths()) + _PAD * 2 if self._items \
             else int(T("space.12"))
-        return QSize(int(w), _HEIGHT[self._size_name])
+        return QSize(int(w), self._control_height(self._size_name))
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
@@ -247,10 +262,15 @@ class SegmentedControl(SizeMixin, QWidget):
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or not self.isEnabled():
             return
-        x = event.position().x()
+        pos = event.position()
+        touch = self.property("density") == "touch"
         for i, rect in enumerate(self._item_rects()):
-            if rect.contains(event.position()) and self._enabled[i]:
-                self.set_current(i)
+            if touch:
+                rect.setTop(0)
+                rect.setBottom(self.height())
+            if rect.left() <= pos.x() < rect.right() and rect.top() <= pos.y() < rect.bottom():
+                if self._enabled[i]:
+                    self.set_current(i)
                 break
 
     # ------------------------------------------------------------------
