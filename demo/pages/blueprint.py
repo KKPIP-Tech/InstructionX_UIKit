@@ -32,7 +32,7 @@ import time
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -465,6 +465,9 @@ class BlueprintDemoPage(QWidget):
         self._search_key = ""
         self._search_last = None
         self._group_number = 0
+        self._paused_at = None
+        self._remaining_ms = None
+        self._node_started_at = 0.0
         self._mode = "run"     # "run"（QTimer 连续）/ "step"（逐节点）
 
         self.graph = BlueprintGraph()
@@ -551,6 +554,11 @@ class BlueprintDemoPage(QWidget):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._complete_node)
+        self.editor.installEventFilter(self)
+        for changed in (self.graph.node_added, self.graph.node_removed,
+                        self.graph.edge_added, self.graph.edge_removed,
+                        self.graph.edge_reconnected):
+            changed.connect(self._on_graph_edit)
 
         self.canvas.selection_changed.connect(self._on_selection)
         self.graph.group_added.connect(self._refresh_edit_actions)
@@ -558,6 +566,35 @@ class BlueprintDemoPage(QWidget):
 
         self._build_preset()
         self._on_selection([])
+
+    def eventFilter(self, watched, event):
+        if watched is self.editor:
+            if event.type() == QEvent.Hide:
+                self.on_ui_deactivated()
+            elif event.type() == QEvent.Show:
+                self.on_ui_activated()
+        return super().eventFilter(watched, event)
+
+    def on_ui_deactivated(self) -> None:
+        """切页、隐藏或最小化时保留当前节点剩余的模拟时间。"""
+        if self._timer.isActive():
+            self._remaining_ms = max(0, self._timer.remainingTime())
+            self._paused_at = time.perf_counter()
+            self._timer.stop()
+
+    def on_ui_activated(self) -> None:
+        if self._paused_at is not None and self.editor.isVisible():
+            elapsed = time.perf_counter() - self._paused_at
+            self._t0 += elapsed
+            self._node_started_at += elapsed
+            delay = self._remaining_ms
+            self._paused_at = self._remaining_ms = None
+            self._timer.start(delay)
+
+    def _on_graph_edit(self, *_args) -> None:
+        if self._order:
+            self.reset_run()
+            self.status_label.setText("节点或连线已变更，模拟已重置")
 
     def showEvent(self, event) -> None:
         """首次进入才调整示例视图，切页回来保留用户的位置与缩放。"""
@@ -827,6 +864,7 @@ class BlueprintDemoPage(QWidget):
                 w.setParent(None)
                 w.deleteLater()
         self.panel_form = None
+        self._panel_status = None
 
     def _on_selection(self, node_ids) -> None:
         """选中变化 → 重建右侧属性面板（单选展示 + ParamForm 编辑）。"""
@@ -849,12 +887,12 @@ class BlueprintDemoPage(QWidget):
             lab.setWordWrap(True)
             set_property(lab, "role", role)
             lay.addWidget(lab)
+            return lab
 
         info(f"标题：{node.title}")
         info(f"类型：{node.type_name}    ID：{node.id}", role="tertiary")
-        info(f"状态：{node.status}"
-             + (f"    耗时：{node.elapsed_ms:.0f} ms"
-                if node.elapsed_ms is not None else ""), role="tertiary")
+        self._panel_status = info("", role="tertiary")
+        self._refresh_panel_status()
 
         schema = PROPERTY_SCHEMAS.get(node.type_name)
         if not schema:
@@ -879,6 +917,17 @@ class BlueprintDemoPage(QWidget):
         lay.addWidget(form)
         lay.addStretch(1)
         self.panel_form = form
+
+    def _refresh_panel_status(self) -> None:
+        ids = self.canvas.selected_nodes()
+        node = self.graph.node(ids[0]) if len(ids) == 1 else None
+        if node is None or self._panel_status is None:
+            return
+        states = {"idle": "就绪", "running": "运行中", "done": "已完成", "error": "出错"}
+        text = states.get(node.status, node.status)
+        if node.elapsed_ms is not None:
+            text += f"    耗时 {node.elapsed_ms:.0f} ms"
+        self._panel_status.setText(text)
 
     def _set_prop(self, node, key, value) -> None:
         """属性面板写回 ``node.properties`` 并刷新节点外观。"""
@@ -985,7 +1034,14 @@ class BlueprintDemoPage(QWidget):
         if not self._order or self._idx >= len(self._order):
             self._mode = "step"
             self._prepare_run()
-            self._step_total = 0.0
+        elif self._mode == "run":
+            # 用户中途切换到单步时接管当前节点，旧超时不能再推进下一个节点。
+            self._stop_timer()
+            self._mode = "step"
+            self._step_total = sum(self.graph.node(nid).elapsed_ms or 0.0
+                                   for nid in self._order[:self._idx])
+        if not self._order:
+            return
         ex = self.canvas.execution()
         nid = self._order[self._idx]
         ms = float(random.randint(*self.delay_range))
@@ -995,20 +1051,29 @@ class BlueprintDemoPage(QWidget):
         self._idx += 1
         self._after_node(ms)
 
-    def reset_run(self) -> None:
-        """「重置」：中断进行中的模拟，全部节点回 idle。"""
+    def _stop_timer(self) -> None:
         self._gen += 1
         self._timer.stop()
+        self._paused_at = self._remaining_ms = None
+
+    def reset_run(self) -> None:
+        """「重置」：中断进行中的模拟，全部节点回 idle。"""
+        self._stop_timer()
         self._order = []
         self._idx = 0
         self.canvas.execution().reset()
+        self._refresh_panel_status()
         self.status_label.setText("就绪")
 
     def _prepare_run(self) -> None:
-        self._gen += 1
+        self._stop_timer()
         self.canvas.execution().reset()
         self._order = exec_order(self.graph)
         self._idx = 0
+        self._step_total = 0.0
+        if not self._order:
+            self.status_label.setText("请先添加节点")
+            return
         self._t0 = time.perf_counter()
         self.canvas.execution().set_path(self._order)
 
@@ -1017,18 +1082,24 @@ class BlueprintDemoPage(QWidget):
             return
         nid = self._order[self._idx]
         self.canvas.execution().start(nid)
+        self._node_started_at = time.perf_counter()
+        self._refresh_panel_status()
         gen = self._gen
         delay = random.randint(*self.delay_range)
         self.status_label.setText(
             f"运行中 {self._idx + 1}/{len(self._order)} …")
         self._timer.start(delay)
         self._timer.setProperty("gen", gen)
+        if not self.editor.isVisible():
+            self.on_ui_deactivated()
 
     def _complete_node(self) -> None:
-        if self._timer.property("gen") != self._gen:
+        if (self._timer.property("gen") != self._gen or self._mode != "run"
+                or self._idx >= len(self._order) or self._paused_at is not None):
             return  # 已被重置 / 新一轮取代
         nid = self._order[self._idx]
-        self.canvas.execution().finish(nid)  # 缺省自动计时
+        elapsed = (time.perf_counter() - self._node_started_at) * 1000.0
+        self.canvas.execution().finish(nid, elapsed)
         self._idx += 1
         node = self.graph.node(nid)
         self._after_node(node.elapsed_ms if node is not None else 0.0)
@@ -1044,8 +1115,9 @@ class BlueprintDemoPage(QWidget):
             self.status_label.setText(
                 f"模拟完成：{len(self._order)} 个节点 · 总耗时 {total:.0f} ms"
                 "（纯模拟，无业务逻辑）")
-        if self.canvas.selected_nodes():
-            self._on_selection(self.canvas.selected_nodes())
+        elif self._mode == "step":
+            self.status_label.setText(f"单步 {self._idx}/{len(self._order)}")
+        self._refresh_panel_status()
 
     # ------------------------------------------------------------------ 序列化
     def _json_path(self, save: bool) -> str:
