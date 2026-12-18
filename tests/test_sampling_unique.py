@@ -28,6 +28,21 @@ def check(name):
     return decorate
 
 
+@check("像素列整数边界与独立算出的每列极值严格一致")
+def _():
+    rng = np.random.default_rng(18)
+    for count, buckets in ((50, 22), (100, 44), (1536, 700), (12000, 481)):
+        for values in (np.arange(count), rng.normal(size=count)):
+            expected = {0, count - 1}
+            for column in range(buckets):
+                start = -(-column * count // buckets)
+                end = -(-(column + 1) * count // buckets)
+                bucket = values[start:end]
+                expected.update((start + int(bucket.argmin()), start + int(bucket.argmax())))
+            actual = sample_indices(values, buckets)
+            assert actual.tolist() == sorted(expected), (count, buckets)
+
+
 @check("极值下标与通用 unique 一致但不调用高成本接口")
 def _():
     rng = np.random.default_rng(20261116)
