@@ -167,6 +167,48 @@ def _():
     close_editor(editor)
 
 
+@check("扩展汉字查找替换与括号区间遵循 Qt 偏移，防止只读写入")
+def _():
+    rare = "\U00020000"
+    text = f"{rare}甲\n{rare}乙\n甲"
+    editor = make_editor()
+    try:
+        editor.set_text(text)
+        editor.goto_line(3, 2)
+        editor.open_find_bar(replace=True)
+        bar = editor.find_bar()
+        bar.find_edit.setText("甲")
+        bar.replace_edit.setText("改")
+        assert editor._search_matches == [(2, 3), (8, 9)]
+        assert editor.search_match_lines() == [1, 3]
+        editor.replace_all()
+        assert editor.text() == text.replace("甲", "改")
+        area = editor.text_area()
+        area.undo()
+        assert editor.text() == text
+        editor.set_text(f"{rare}(甲)abc")
+        editor.goto_line(1, 4)
+        assert editor._regions._bracket_ranges == [(2, 3), (4, 5)]
+        editor.goto_line(1, 9)
+        assert editor._current_prefix() == ("abc", 5)
+        editor.set_text("原文")
+        bar.find_edit.setText("原文")
+        editor.set_readonly(True)
+        assert not bar.replace_btn.isEnabled() and not bar.replace_all_btn.isEnabled()
+        editor.replace_current()
+        editor.replace_all()
+        editor._apply_completion("改写")
+        QTest.keyClick(area, Qt.Key_Tab)
+        assert editor.text() == "原文"
+        editor.set_readonly(False)
+        assert bar.replace_btn.isEnabled() and bar.replace_all_btn.isEnabled()
+        area.insertPlainText("前缀")
+        editor.replace_all()
+        assert editor.text() == "前缀改"
+    finally:
+        close_editor(editor)
+
+
 @check("补全、悬停与快捷键配置")
 def _():
     editor = make_editor("pri")
