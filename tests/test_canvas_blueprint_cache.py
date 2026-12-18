@@ -618,6 +618,38 @@ def _():
 
     try:
         QTest.qWait(180)
+        from PySide6.QtCore import QPoint
+        for canceled in (True, False):
+            start = QPoint(8, 8)
+            QTest.mousePress(viewport, Qt.LeftButton, pos=start)
+            QTest.mouseMove(viewport, QPoint(280, 174))
+            QTest.qWait(160)
+            first = viewport._drag_source
+            layer = viewport._drag_canvas
+            assert first and layer and canvas._band is not None
+            assert not viewport._component_scene.commands
+            compare()
+            commands = viewport._static_scene.commands
+            previous_overlay = viewport._overlay_scene
+            QTest.mouseMove(viewport, QPoint(384, 276))
+            QTest.qWait(135)
+            assert viewport._static_scene.commands is commands
+            assert viewport._overlay_scene is not previous_overlay
+            assert viewport._drag_source is first and viewport._drag_canvas is layer
+            assert viewport._component_scene.key.band == repr(canvas._band)
+            compare()
+            graph.node("0").set_title(f"框选测试 {int(canceled)}")
+            QTest.qWait(135)
+            assert viewport._drag_source is not first
+            compare()
+            if canceled:
+                QTest.keyClick(canvas, Qt.Key_Escape)
+            QTest.mouseRelease(viewport, Qt.LeftButton, pos=QPoint(460, 277))
+            QTest.qWait(165)
+            assert canvas._band is None and viewport._overlay_scene is None
+            assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
+            assert bool(canvas.selected_nodes()) != canceled
+            canvas.clear_selection()
         for i in range(6):
             press = canvas.scene_to_view(target.node.pos) + QPointF(8, 4)
             canvas._node_press(target, press, Qt.NoModifier)
