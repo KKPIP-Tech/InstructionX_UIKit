@@ -133,6 +133,37 @@ def check_floating(window):
     print("[通过] 独立浮窗几何恢复、Esc 关闭、切页关闭和再次打开")
 
 
+def check_commands(window):
+    demo = open_example(window, "command_palette", workspaces.CommandExample, "CommandPalette")
+    assert demo._palette is None
+    original = demo.note.toPlainText()
+    demo.open_button.click()
+    QApplication.processEvents()
+    palette = demo._palette
+    search = palette.search_input()
+    assert palette.isVisible() and len(palette.visible_command_ids()) == 4
+    search.setText("追加")
+    QTest.keyClick(search, Qt.Key_Return)
+    assert not palette.isVisible() and "note.add" in demo.status.text()
+    assert demo.note.toPlainText().startswith(original + "\n")
+    demo.open_button.click()
+    search.setText("note.clear")
+    QTest.keyClick(search, Qt.Key_Return)
+    assert not demo.note.toPlainText() and not demo.commands.command("note.clear").enabled
+    demo.open_button.click()
+    search.setText("清空")
+    QTest.keyClick(search, Qt.Key_Return)
+    assert palette.isVisible() and not demo.note.toPlainText()
+    search.setText("恢复")
+    QTest.keyClick(search, Qt.Key_Return)
+    assert demo.note.toPlainText() == original and demo.commands.command("note.select").enabled
+    demo.open_button.click()
+    window.navigate("tokens")
+    QApplication.processEvents()
+    assert not palette.isVisible() and demo.note.toPlainText() == original
+    print("[通过] 命令面板懒加载、搜索、执行、动态禁用与切页清理")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -143,6 +174,7 @@ def main():
         check_workspace(window)
         check_bottom(window)
         check_floating(window)
+        check_commands(window)
     finally:
         window.close()
         app.processEvents()
