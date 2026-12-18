@@ -411,6 +411,102 @@ def _():
         QTest.qWait(65)
 
 
+@check("大图平移只保留一片连线路径，越界、改接、位置、状态与主题变化失效")
+def _():
+    import numpy as np
+    from PySide6.QtCanvasPainter import QCanvasPainterWidget
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from InstructionX_UIKit.blueprint import canvas_scene
+
+    graph = BlueprintGraph()
+    for i in range(180):
+        node = BlueprintNode("perf", f"节点 {i}", node_id=str(i))
+        node.pos = QPointF(205 * (i % 15), 112 * (i // 15))
+        node.add_input("in", "输入")
+        node.add_output("out", "输出")
+        graph.add_node(node)
+        if i:
+            graph.add_edge(str(i - 1), "out", str(i), "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.setAttribute(Qt.WA_ShowWithoutActivating)
+    canvas.setWindowFlag(Qt.WindowTransparentForInput)
+    canvas.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
+    canvas.resize(817, 532)
+    canvas.show()
+    canvas.set_zoom(0.65)
+    canvas.center_on("82")
+    viewport = canvas._viewport
+
+    def sync():
+        viewport._sync_now()
+        cache = canvas._canvas_view_edges
+        assert cache[1].contains(canvas._visible_scene_rect())
+        assert len(cache[2]) <= len(canvas._edge_widgets)
+        return cache
+
+    def pixels():
+        frame = QCanvasPainterWidget.grabFramebuffer(viewport)
+        image = frame.convertToFormat(QImage.Format_RGBA8888)
+        assert not image.isNull()
+        return np.frombuffer(image.constBits(), np.uint8).reshape(
+            image.height(), image.width(), 4).copy()
+
+    def direct(owner, rect, _scene):
+        paths = []
+        canvas_scene._edge_paths(paths, owner, owner._edge_spatial_index.query(rect), False)
+        return paths
+
+    def compare():
+        cached = pixels()
+        saved = canvas_scene._view_edge_paths
+        try:
+            canvas_scene._view_edge_paths = direct
+            viewport._scene_key = None
+            viewport._sync_now()
+            reference = pixels()
+        finally:
+            canvas_scene._view_edge_paths = saved
+        err = np.abs(cached.astype(np.int16) - reference.astype(np.int16)).max(axis=2)
+        assert cached[:, :, :3].std() > 8 and err.mean() < 0.5 and (err > 30).mean() < 0.001
+
+    try:
+        QTest.qWait(240)
+        first = sync()
+        canvas._offset += QPointF(38.5, -12.25)
+        canvas._view_changed(gesture=True)
+        assert sync() is first
+        compare()
+        canvas._offset += QPointF(219, 58)
+        canvas._view_changed(gesture=True)
+        previous = sync()
+        assert previous is not first
+        canvas._settle_view_gesture()
+        compare()
+        edge = canvas.edge_widget(graph.edges()[79].id)
+        for change in (lambda: setattr(edge, "hovered", True),
+                       lambda: setattr(edge, "selected", True),
+                       lambda: graph.node("79").pos.setX(635),
+                       lambda: graph.reconnect_edge(edge.edge.id, from_node="76"),
+                       lambda: ThemeManager.instance().set_mode("dark")):
+            change()
+            current = sync()
+            assert current is not previous
+            previous = current
+        assert edge.edge.from_node == "76"
+        compare()
+        edge.set_flowing(True)
+        assert sync() is not previous
+        assert viewport._line_views
+        graph.clear()
+        viewport._sync_now()
+        assert canvas._canvas_view_edges is None
+    finally:
+        ThemeManager.instance().set_mode("light")
+        canvas.close()
+        QTest.qWait(80)
+
+
 @check("多选拖动只重建关联路径，离开视口、回到视口与选中时保持绘制顺序")
 def _():
     from PySide6.QtCore import Qt
