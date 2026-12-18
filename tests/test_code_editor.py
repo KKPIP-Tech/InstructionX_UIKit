@@ -308,6 +308,29 @@ def _():
     close_editor(editor)
 
 
+@check("无括号的光标位置无需读取全文，首尾与扩展汉字旁不会残留匹配")
+def _():
+    editor = CodeEditor()
+    try:
+        editor.set_text("𠀀(文)尾\n" + "普通行\n" * 2000)
+        area = editor.text_area()
+        cursor = area.textCursor()
+        for pos in (2, 3, 4, 5):
+            cursor.setPosition(pos)
+            area.setTextCursor(cursor)
+            assert editor.region_manager()._bracket_ranges == [(2, 3), (4, 5)]
+        reads = []
+        original = editor.text
+        editor.text = lambda: reads.append(True) or original()
+        for pos in (6, 7, 8, 5000, area.document().characterCount() - 1, 0):
+            cursor.setPosition(pos)
+            area.setTextCursor(cursor)
+            assert not editor.region_manager()._bracket_ranges
+        assert not reads
+    finally:
+        close_editor(editor)
+
+
 @check("扩展汉字查找替换与括号区间遵循 Qt 偏移，防止只读写入")
 def _():
     rare = "\U00020000"
