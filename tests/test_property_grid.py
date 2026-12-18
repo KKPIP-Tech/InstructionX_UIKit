@@ -6,17 +6,25 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from datetime import date, datetime, time
+from enum import Enum
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, QDateTime, QTime, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QLineEdit
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit.components.property_grid import PropertyEntry, PropertyGrid
+from InstructionX_UIKit.components.property_grid import (
+    PropertyEditorSpec,
+    PropertyEntry,
+    PropertyGrid,
+)
 
 
 _FAILURES: list[str] = []
@@ -97,9 +105,61 @@ def main() -> int:
         else:
             raise AssertionError("空属性 ID 未被拒绝")
 
+    def typed_editors_and_custom_factory() -> None:
+        class Mode(Enum):
+            BASIC = "基础"
+            ADVANCED = "高级"
+
+        custom_spec = PropertyEditorSpec.custom(
+            lambda parent: QLineEdit(parent),
+            get_value=lambda editor: editor.text(),
+            set_value=lambda editor, value: editor.setText(str(value)),
+        )
+        grid = PropertyGrid([
+            PropertyEntry("mode", "模式", Mode.BASIC),
+            PropertyEntry("day", "日期", date(2026, 1, 2)),
+            PropertyEntry("clock", "时间", time(3, 4, 5)),
+            PropertyEntry("stamp", "时间戳", datetime(2026, 1, 2, 3, 4, 5)),
+            PropertyEntry("qt_day", "Qt 日期", QDate(2026, 1, 2)),
+            PropertyEntry("qt_clock", "Qt 时间", QTime(3, 4, 5)),
+            PropertyEntry("qt_stamp", "Qt 时间戳", QDateTime(2026, 1, 2, 3, 4, 5)),
+            PropertyEntry("color", "颜色", QColor("#123456")),
+            PropertyEntry("data", "结构化", {"enabled": True}),
+            PropertyEntry("path", "文件", "", editor="file"),
+            PropertyEntry("custom", "自定义", "旧", editor=custom_spec),
+        ])
+        delegate = grid.itemDelegate()
+        expected = {
+            0: "QComboBox", 1: "QDateEdit", 2: "QTimeEdit",
+            3: "QDateTimeEdit", 4: "QDateEdit", 5: "QTimeEdit",
+            6: "QDateTimeEdit", 7: "ColorPicker", 8: "QPlainTextEdit",
+            9: "_PathEditor", 10: "QLineEdit",
+        }
+        for row, class_name in expected.items():
+            index = grid.model().index(row, 1)
+            editor = delegate.createEditor(grid, None, index)
+            assert type(editor).__name__ == class_name
+            delegate.setEditorData(editor, index)
+            delegate.setModelData(editor, grid.model(), index)
+        assert grid.value("mode") is Mode.BASIC
+        assert grid.value("day") == date(2026, 1, 2)
+        assert grid.value("clock") == time(3, 4, 5)
+        assert grid.value("stamp") == datetime(2026, 1, 2, 3, 4, 5)
+        assert grid.value("color").name() == "#123456"
+        assert grid.value("data") == {"enabled": True}
+        assert grid.value("custom") == "旧"
+        assert PropertyEntry("enum", "枚举", Mode.BASIC, editor="enum").editor.kind == "enum"
+        try:
+            PropertyEditorSpec("unknown")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("未知属性编辑器类型未被拒绝")
+
     check("模型角色和属性值", model_roles_and_values)
     check("编辑和变更信号", edits_and_signal)
     check("空态和参数校验", empty_and_validation)
+    check("多类型编辑器和自定义工厂", typed_editors_and_custom_factory)
     app.processEvents()
     return 1 if _FAILURES else 0
 
