@@ -189,6 +189,7 @@ class NodeWidget(QFrame):
         self._handles = {}
         self._body = None
         self._spinner = None
+        self._pulse_timer = None
         self._pulse = 0.0
         self._body_h = 0.0
         # 外观位图缓存（RHI 视口代理绘制用；仅 RHI 模式生效）
@@ -224,16 +225,6 @@ class NodeWidget(QFrame):
         elif spec is not None and spec.body_builder is not None:
             self._body = self._new_body_container()
             spec.body_builder(node, self._body)
-
-        # running 旋转圈（标题栏状态图标区）
-        self._spinner = SpinnerArc(size=int(SPINNER_SIZE), line_width=2, parent=self)
-        _transparent(self._spinner)
-        self._spinner.hide()
-
-        # running 脉冲描边定时器（DURATION.slow 一拍，取 1/10 采样间隔）
-        self._pulse_timer = QTimer(self)
-        self._pulse_timer.setInterval(max(16, int(DURATION["slow"] // 10)))
-        self._pulse_timer.timeout.connect(self._tick_pulse)
 
         node.changed.connect(self._on_node_changed)
         node.status_changed.connect(self._on_status_changed)
@@ -446,9 +437,10 @@ class NodeWidget(QFrame):
             self._body.setGeometry(int(PAD_X * s), int(y),
                                    max(10, int(self.width() - 2 * PAD_X * s)),
                                    max(10, int(self._body_h * s - 8)))
-        ss = max(8.0, SPINNER_SIZE * s)
-        self._spinner.setGeometry(int(self.width() - ss - 7 * s),
-                                  int((TITLE_H * s - ss) / 2), int(ss), int(ss))
+        if self._spinner is not None:
+            ss = max(8.0, SPINNER_SIZE * s)
+            self._spinner.setGeometry(int(self.width() - ss - 7 * s),
+                                      int((TITLE_H * s - ss) / 2), int(ss), int(ss))
 
     def pin_logical_center(self, pin) -> QPointF:
         """引脚圆心的节点逻辑坐标（输入在左缘、输出在右缘，布局缓存）。"""
@@ -542,7 +534,8 @@ class NodeWidget(QFrame):
         self._cache_dirty = False
         if self._body is not None:
             self._body.hide()
-        self._spinner.hide()
+        if self._spinner is not None:
+            self._spinner.hide()
         self._sync_activity()
 
     def end_gesture_proxy(self) -> None:
@@ -558,7 +551,8 @@ class NodeWidget(QFrame):
         self._gesture_proxy = False
         if self._body is not None:
             self._body.setVisible(self._gesture_body_visible)
-        self._spinner.setVisible(self.node.status == "running")
+        if self._spinner is not None:
+            self._spinner.setVisible(self.node.status == "running")
         self._sync_activity()
         self._invalidate_cache()
         self.update()
@@ -661,8 +655,22 @@ class NodeWidget(QFrame):
     # ------------------------------------------------------------------
     # 状态切换
     # ------------------------------------------------------------------
+    def _ensure_activity(self) -> None:
+        """仅在节点首次进入运行态时创建指示器和计时器，后续重复使用。"""
+        if self._spinner is not None:
+            return
+        self._spinner = SpinnerArc(size=int(SPINNER_SIZE), line_width=2, parent=self)
+        self._spinner.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        _transparent(self._spinner)
+        self._pulse_timer = QTimer(self)
+        self._pulse_timer.setInterval(max(16, int(DURATION["slow"] // 10)))
+        self._pulse_timer.timeout.connect(self._tick_pulse)
+        self._arrange_children()
+
     def _sync_activity(self) -> None:
         """隐藏和停用时冻结脉冲相位，恢复只读取节点最新状态。"""
+        if self._spinner is None:
+            return
         canvas = getattr(self.parentWidget(), "_canvas", None)
         active = (self.isVisible() and not self._gesture_proxy
                   and getattr(canvas, "_ui_active", True)
@@ -681,15 +689,19 @@ class NodeWidget(QFrame):
         self._sync_activity()
 
     def hideEvent(self, event) -> None:
-        self._pulse_timer.stop()
-        self._spinner.stop()
+        if self._spinner is not None:
+            self._pulse_timer.stop()
+            self._spinner.stop()
         super().hideEvent(event)
 
     def _on_status_changed(self, status: str) -> None:
         running = status == "running"
+        if running:
+            self._ensure_activity()
         # 手势代理期间旋转圈由 begin_gesture_proxy 隐藏并冻结进位图，
         # 状态切换不得将其重新显示（手势结束由 end_gesture_proxy 恢复）
-        self._spinner.setVisible(running and not self._gesture_proxy)
+        if self._spinner is not None:
+            self._spinner.setVisible(running and not self._gesture_proxy)
         self._sync_activity()
         if not running:
             self._pulse = 0.0
