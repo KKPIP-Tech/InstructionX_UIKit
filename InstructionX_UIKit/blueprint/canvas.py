@@ -117,6 +117,7 @@ class BlueprintCanvas(QWidget):
         self._zoom = 1.0
         self._offset = QPointF(0.0, 0.0)
         self._node_widgets = {}
+        self._stack_order = 0
         self._edge_widgets = {}
         self._spatial_index = SpatialIndex()
         self._edge_spatial_index = SpatialIndex()
@@ -621,6 +622,8 @@ class BlueprintCanvas(QWidget):
         self._spatial_index.insert(
             node.id, QRectF(node.pos, node.size))
         self._node_widgets[node.id] = widget
+        self._stack_order += 1
+        widget._stack_order = self._stack_order
         self._update_node_visibility(node_ids=(node.id,))
         self.update()
 
@@ -923,6 +926,17 @@ class BlueprintCanvas(QWidget):
                    for nid, start_pos in starts.items()
                    for node in (self.graph.node(nid),)):
                 return
+        else:
+            # 只在真正开始移动时调整一次层级。保持组内原有顺序，
+            # QWidget、显式快照的命中顺序和直接 Canvas 使用同一叠放次序。
+            moving = [self._node_widgets[nid] for nid in starts if nid in self._node_widgets]
+            for widget in sorted(moving, key=lambda item: item._stack_order):
+                nid = widget.node.id
+                self._node_widgets.pop(nid)
+                self._node_widgets[nid] = widget
+                self._stack_order += 1
+                widget._stack_order = self._stack_order
+                widget.raise_()
         self._drag_moved = True
         defer = bool(getattr(self._viewport, "supports_node_proxy", False))
         live_children = getattr(self._viewport, "live_node_children", False)
@@ -947,9 +961,8 @@ class BlueprintCanvas(QWidget):
             if w is not None and live_children:
                 # 直接 Canvas 不消费手势位图。仅平移真实子控件的容器，
                 # 不重排布局，不抓图或隐藏自定义节点体与运行指示器。
-                if not w.uses_proxy() or node.status == "running":
-                    point = self.scene_to_view(node.pos)
-                    w.move(int(point.x()), int(point.y()))
+                point = self.scene_to_view(node.pos)
+                w.move(int(point.x()), int(point.y()))
             elif w is not None and defer:
                 w.begin_gesture_proxy()
             elif w is not None:
