@@ -42,7 +42,7 @@ class _ViewportMixin:
 
 
 class _RasterViewport(_ViewportMixin, QWidget):
-    """无窗口平台的软件视口，保留真实节点自绘用于基线比较。"""
+    """无窗口、显式软件绘制或设备不可用时由节点 QWidget 自绘。"""
 
     supports_node_proxy = False
 
@@ -74,11 +74,18 @@ def create_viewport(canvas) -> QWidget:
     if requested == "raster":
         return _RasterViewport(canvas)
     if requested == "canvas":
-        from .canvas_viewport import CanvasBlueprintViewport
-        return CanvasBlueprintViewport(canvas, parent=canvas)
+        try:
+            from .canvas_viewport import CanvasBlueprintViewport
+            viewport = CanvasBlueprintViewport(canvas, parent=canvas)
+            viewport.renderFailed.connect(viewport._fallback_to_raster, Qt.QueuedConnection)
+            return viewport
+        except (ImportError, RuntimeError) as exc:
+            canvas._backend_fallback_reason = str(exc)
+            logger.info("Canvas 蓝图视口不可用，使用完整 RHI 视口: %s", exc)
     try:
         from .rhi_viewport import create_rhi_viewport
         return create_rhi_viewport(canvas)
     except Exception as exc:
+        canvas._backend_fallback_reason = f"RHI 蓝图视口初始化失败，使用软件绘制：{exc}"
         logger.warning("RHI 蓝图画布创建失败，使用软件绘制: %s", exc)
         return _RasterViewport(canvas)

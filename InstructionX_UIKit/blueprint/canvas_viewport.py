@@ -183,6 +183,42 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         _ViewportMixin._init_viewport(self, canvas)
         self._chart = canvas
 
+    def _fallback_to_raster(self):
+        """设备不可用后迁移现有节点，保留调用方创建的控件及其输入状态。"""
+        canvas = self._canvas
+        if not self._ready or canvas._viewport is not self:
+            return
+        from .viewport import _RasterViewport
+
+        canvas._backend_fallback_reason = "蓝图 Canvas 无可用 QRhi，使用软件绘制"
+        canvas._cancel_wire()
+        canvas._cancel_drag()
+        canvas._stop_view_input()
+        canvas._cancel_resize_preview()
+        focused = self.focusWidget()
+        viewport = _RasterViewport(canvas)
+        viewport.setGeometry(canvas.rect())
+        canvas._viewport = viewport
+        # setParent 会令节点隐藏。按叠放顺序迁移后，由画布统一恢复可见范围。
+        for widget in sorted(canvas._node_widgets.values(), key=lambda item: item._stack_order):
+            widget._move_to_raster(viewport)
+        canvas._canvas_grid_scene = None
+        canvas._canvas_drag_edges = None
+        canvas._canvas_view_edges = None
+        canvas._canvas_drag_background = None
+        canvas._canvas_pan_nodes = None
+        for edge in canvas._edge_widgets.values():
+            edge._canvas_path = None
+        self.close()
+        self.deleteLater()
+        canvas._update_view()
+        viewport.show()
+        viewport.raise_()
+        if focused is self:
+            viewport.setFocus(Qt.OtherFocusReason)
+        elif focused is not None and viewport.isAncestorOf(focused) and focused.isVisible():
+            focused.setFocus(Qt.OtherFocusReason)
+
     def _on_theme_changed(self, *_args):
         # 相同模式下也允许重新应用令牌，不能复用已清空的旧场景。
         self._scene_key = None
