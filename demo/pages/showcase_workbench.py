@@ -394,6 +394,8 @@ class ShowcaseWorkbench(QMainWindow):
 
     def _build_task_panel(self) -> None:
         # 示例任务和更新状态均由 Demo 提供，TaskPanel 只负责展示。
+        from .activity import TASK_STATUS_LABELS
+
         panel = TaskPanel(
             [
                 TaskItem("workbench-load", "加载工作台示例", "success", 100, "Demo 初始化完成"),
@@ -402,6 +404,7 @@ class ShowcaseWorkbench(QMainWindow):
             title="任务",
             max_tasks=20,
         )
+        panel.set_status_labels(TASK_STATUS_LABELS)
         panel.update_task("workbench-check", progress=82, detail="Demo 检查已完成大半")
         self._dock.add_panel(
             DockPanelSpec(

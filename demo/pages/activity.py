@@ -9,6 +9,11 @@ from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Card, flow_row, make_page
 
+TASK_STATUS_LABELS = {
+    "pending": "等待中", "running": "进行中", "success": "已完成",
+    "error": "失败", "canceled": "已取消",
+}
+
 
 class LogExample(Card):
     """用可重复的本地样本演示过滤、跟随与裁剪。"""

@@ -2881,11 +2881,14 @@ from InstructionX_UIKit.components import TaskItem, TaskPanel
 tasks = TaskPanel([
     TaskItem("build", "构建示例", "running", 35, "正在处理"),
 ])
+tasks.set_status_labels({"running": "进行中", "success": "已完成", "pending": "等待中"})
 tasks.update_task("build", progress=100, status="success", detail="已完成")
 tasks.upsert_task(TaskItem("lint", "检查代码", "pending"))
 ```
 
 `TaskItem.status` 支持 `pending`、`running`、`success`、`error` 和 `canceled`。
+`set_status_labels(mapping)` 同步更新已有行和后续新增行，未覆盖的状态显示原始值。
+`status_labels()` 返回映射副本，传入 `None` 可清除自定义文案。切换文案不会更改任务或发出任务变更信号。
 任务数据、更新时机和业务动作由 Demo 或宿主程序负责，组件只发出新增、变更和移除信号。
 
 ### 10.13 扩展绘制钩子
