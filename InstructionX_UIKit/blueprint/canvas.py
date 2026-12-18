@@ -1068,6 +1068,9 @@ class BlueprintCanvas(QWidget):
             point = self.scene_to_view(widget.node.pos)
             widget.move(int(point.x()), int(point.y()))
         self._update_node_visibility(node_ids=after)
+        finish = getattr(self._viewport, "finish_node_drag", None)
+        if finish is not None:
+            finish(starts)
         if self.graph.record_node_positions(starts, after):
             for nid, position in after.items():
                 self.node_moved.emit(nid, QPointF(position))

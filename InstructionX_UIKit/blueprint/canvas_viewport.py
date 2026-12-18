@@ -69,6 +69,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._reset_drag_layer()
 
     def _reset_drag_layer(self):
+        self._settling = ()
         self._drag_canvas = None
         self._drag_image = None
         self._drag_source = None
@@ -99,11 +100,19 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             return
         scene.image = None
         gesture = self._canvas._drag
-        if gesture is None or self._direct_drag is gesture:
-            return
         size = self.renderTarget().pixelSize()
         ratio = self.devicePixelRatioF()
         geometry = (size, ratio, self.sampleCount())
+        if gesture is None:
+            # 松手帧只能沿用已就绪、静止节点和尺寸均匹配的透明层。
+            # 主题、布局或目标失效时仍由场景完整重放所有节点。
+            if (self._drag_source is scene.background and self._drag_size == geometry
+                    and scene.view_size == self.size()):
+                scene.image = self._drag_image
+                scene.destination = QRectF(self.rect())
+            return
+        if self._direct_drag is gesture:
+            return
         # 同一手势中调整窗口时，Qt 可能先更新目标纹理再同步场景。
         # 该手势剩余帧直接执行完整命令，避免沿用旧尺寸或反复切换目标。
         if ((self._drag_size is not None and self._drag_size != geometry)
@@ -165,6 +174,15 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                 and not self._waiting_for_frame and not self._sync_timer.isActive()):
             self._sync_timer.start(0)
 
+    def finish_node_drag(self, starts):
+        """松手有待画的坐标时先提交落点，再结束静止层的生命周期。"""
+        if self._drag_image is not None and self._sync_dirty:
+            self._settling = dict.fromkeys(starts)
+        # 最后一个移动事件可能已经提交，仍需安排一次常规同步释放手势资源。
+        if (self._drag_canvas is not None or self._direct_drag is not None
+                or getattr(self._canvas, "_canvas_drag_edges", None) is not None):
+            self.update()
+
     def _sync_now(self):
         if not self._canvas._ui_active or not self.isVisible() or self._view is None:
             return
@@ -173,12 +191,29 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._waiting_for_frame = True
         started = time.perf_counter()
         key = blueprint_scene_key(self._canvas)
+        settling = self._settling if self._canvas._drag is None else ()
+        self._settling = ()
         if key != self._scene_key:
-            static, component, overlay, key = build_blueprint_scenes(self._canvas, key)
+            static, component, overlay, key = build_blueprint_scenes(
+                self._canvas, key, settling=settling)
             self._static_scene = static
             self._component_scene = component
             self._overlay_scene = overlay
             self._scene_key = key
+            if settling and isinstance(component, _DragNodeScene):
+                # _emit_frames 只在落点提交后安排收尾。静止图发生改变时
+                # 继续按正常场景键失效，不能让旧缓存遮住外部更新。
+                self._sync_dirty = True
+            elif settling:
+                self._canvas._canvas_drag_edges = None
+        elif not self._canvas._drag_moved and isinstance(self._component_scene, _DragNodeScene):
+            # 已提交的落点没有再变化，沿用最终的连线和节点命令，
+            # 不再扫描空间索引构建一份相同的场景。
+            scene = self._component_scene
+            self._component_scene = CanvasStaticScene(
+                scene.background.commands + scene.commands, key)
+            self._canvas._canvas_drag_edges = None
+            self._canvas._canvas_drag_background = None
         flow_key = blueprint_flow_key(self._canvas)
         if flow_key != self._flow_key:
             for model in self._line_views:
