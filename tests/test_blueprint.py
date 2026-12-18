@@ -1473,6 +1473,60 @@ def _():
         canvas.close()
 
 
+@check("画布：失焦、切页、Esc、松手丢失安全终止平移与框选，缩放定时器停止")
+def _():
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+
+    register_test_types()
+    graph, canvas = make_canvas()
+    try:
+        node = canvas.add_node_at("load_image", QPointF(120, 120))
+        graph.clear_history()
+        viewport = canvas._viewport
+        for button in (Qt.MiddleButton, Qt.LeftButton, Qt.RightButton):
+            for action in ("失焦", "切页", "取消", "丢失松手"):
+                target = canvas.node_widget(node.id) if button == Qt.RightButton else viewport
+                start = QPoint(14, 8)
+                QTest.mousePress(target, button, pos=start)
+                QTest.mouseMove(target, start + QPoint(12, 6))
+                assert_true(canvas._panning or canvas._rpan or canvas._band is not None)
+                offset = QPointF(canvas._offset)
+                if action == "失焦":
+                    app.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
+                elif action == "切页":
+                    canvas.hide()
+                    canvas.show()
+                elif action == "取消":
+                    QTest.keyClick(canvas, Qt.Key_Escape)
+                else:
+                    pos = QPointF(66, 60)
+                    app.sendEvent(target, QMouseEvent(
+                        QEvent.MouseMove, pos, target.mapToGlobal(pos),
+                        Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+                assert_true(not canvas._panning and not canvas._rpan)
+                assert_true(canvas._rpress is None and canvas._band is None)
+                assert_true(not canvas._gesture_deferred and not canvas._space_down)
+                QTest.mouseRelease(target, button, pos=QPoint(470, 440))
+                assert_eq(canvas._offset, offset)
+                assert_eq(canvas.selected_nodes(), [])
+        QTest.mousePress(viewport, Qt.MiddleButton, pos=QPoint(14, 8))
+        QTest.keyClick(canvas, Qt.Key_Space)
+        QTest.mousePress(viewport, Qt.LeftButton, pos=QPoint(14, 8))
+        QTest.mouseRelease(viewport, Qt.LeftButton, pos=QPoint(18, 8))
+        assert_true(canvas._panning and canvas._band is None)
+        QTest.mouseRelease(viewport, Qt.MiddleButton, pos=QPoint(26, 14))
+        assert_true(not canvas._panning)
+        QTest.keyPress(canvas, Qt.Key_Space)
+        canvas.set_zoom(1.2)
+        assert_true(canvas._zoom_settle.isActive())
+        canvas.hide()
+        assert_true(not canvas._zoom_settle.isActive() and not canvas._zooming)
+        assert_true(not canvas._space_down and not graph.can_undo())
+    finally:
+        canvas.close()
+
+
 @check("画布：橡皮筋框选选中、Delete 删除连带边")
 def _():
     register_test_types()
