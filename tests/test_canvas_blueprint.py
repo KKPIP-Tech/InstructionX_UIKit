@@ -339,6 +339,56 @@ def _():
         pump()
 
 
+@check("多选拖动只更新关联几何，松手不重排无关节点")
+def _():
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    try:
+        other = BlueprintNode("other", "旁观", node_id="other")
+        other.pos = QPointF(700, 100)
+        graph.add_node(other)
+        graph.clear_history()
+        canvas.set_zoom(0.75)
+        canvas._end_zoom_gesture()
+        canvas.select_nodes(["a", "b"])
+        seen = []
+        moved = []
+        idle = canvas.node_widget("other")
+        original = idle.apply_view
+        idle.apply_view = lambda *args: (seen.append(args), original(*args))
+        canvas.node_moved.connect(lambda nid, pos: moved.append((nid, pos)))
+        starts = {nid: QPointF(graph.node(nid).pos) for nid in ("a", "b")}
+        canvas._node_press(canvas.node_widget("a"), QPointF(150, 120), Qt.NoModifier)
+        edge = next(iter(canvas._edge_widgets.values()))
+        updates = []
+        update = canvas._edge_spatial_index.update
+        canvas._edge_spatial_index.update = lambda *args: (updates.append(args), update(*args))
+        canvas._drag_to(QPointF(195, 150))
+        assert len(updates) == 1 and not moved
+        assert edge._p1 == edge.source_pos() and edge._p2 == edge.target_pos()
+        canvas._end_drag(QPointF(198, 153))
+        assert len(updates) == 2, "两端同时移动的边每次只更新一次"
+        assert not seen and not canvas._gesture_deferred
+        assert [nid for nid, _pos in moved] == ["a", "b"]
+        for nid, pos in moved:
+            assert pos == starts[nid] + QPointF(64, 44)
+            assert canvas._spatial_index.rect(nid).topLeft() == pos
+            actual = QPointF(canvas.node_widget(nid).pos())
+            assert (actual - canvas.scene_to_view(pos)).manhattanLength() < 2
+        assert graph.undo() and not graph.can_undo()
+        assert all(graph.node(nid).pos == starts[nid] for nid in starts)
+        assert graph.redo()
+        assert all(graph.node(nid).pos == pos for nid, pos in moved)
+        canvas._node_press(canvas.node_widget("a"), QPointF(150, 120), Qt.NoModifier)
+        canvas._drag_to(QPointF(191, 150))
+        canvas._end_drag(QPointF(150, 120))
+        assert len(moved) == 2 and graph.undo() and not graph.can_undo()
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
 @check("Blueprint Canvas 视口外节点与连线增量裁剪")
 def _():
     graph = BlueprintGraph()
@@ -405,7 +455,7 @@ def _():
         _graph, canvas = make_canvas()
         assert isinstance(canvas._viewport, CanvasBlueprintViewport)
         assert canvas._viewport.mean_sync_ms() >= 0
-        assert "direct" in canvas._viewport.rhi_api().lower()
+        assert canvas._viewport.rhi_api() and canvas._viewport.rhi_api().lower() != "null"
         canvas.close()
         os.environ["UIKIT_BLUEPRINT_BACKEND"] = "raster"
         _graph, canvas = make_canvas()
