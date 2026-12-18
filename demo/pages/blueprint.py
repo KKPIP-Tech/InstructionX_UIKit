@@ -646,7 +646,9 @@ class BlueprintDemoPage(QWidget):
             'register_node_type("resize", "调整尺寸", "处理", owner="uikit-demo")\n'
             'registry = GraphNodeVisualRegistry()\n'
             'canvas = BlueprintCanvas(\n'
-            '    graph, owner="uikit-demo", visual_registry=registry)', caption="用法"))
+            '    graph, owner="uikit-demo", visual_registry=registry)\n'
+            '# 宿主创建节点和连线后，改接输入端并保留连线 ID\n'
+            'graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")', caption="用法"))
 
         head = QLabel("命名空间隔离（owner）")
         set_font(head, "font.title.sm", "semibold")

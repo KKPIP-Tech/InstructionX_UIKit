@@ -2298,6 +2298,15 @@ graph.clear_history()                             # 保留当前图，清除历�
 节点与边对象身份，并通过原有增删信号同步画布。`BlueprintGraph.from_dict()`
 和 `BlueprintCanvas.from_dict()` 加载完成后自动清空历史，打开文件不会生成撤销项。
 
+已有连线可通过 `graph.reconnect_edge(edge_id, *, from_node=None, from_pin=None, to_node=None, to_pin=None)` 改接任意一端或两端。未指定的字段保留原值。成功返回原 `Edge` 对象，实际变更时图和画布都会发射 `edge_reconnected(edge)`。画布会更新曲线、引脚颜色、命中区域和路径高亮。连接不存在的端口、重复连线、方向或类型不匹配、自连都会返回 `None`，原图和历史保持不变。改接到已有连线的非 `multi` 输入会替换原线，撤销一次即可恢复两条线。
+
+```python
+# source、target、other 是宿主创建并加入图的节点
+edge = graph.add_edge(source.id, "out", target.id, "in")
+if edge is not None:
+    changed = graph.reconnect_edge(edge.id, to_node=other.id, to_pin="in")
+```
+
 `BlueprintCanvas` 内部维护 `SpatialIndex`。框选和连线磁吸先按场景矩形粗筛，
 再执行完整的节点与引脚几何判断。节点增删、拖动、尺寸变化和视图恢复会同步更新索引。
 

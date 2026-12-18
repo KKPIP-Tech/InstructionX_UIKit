@@ -46,6 +46,7 @@ class ExecutionController(QObject):
         self._t0 = {}
         self._active = set()
         self._path_edges = []
+        self._path_nodes = ()
 
     # -- 节点状态 ----------------------------------------------------------
     def start(self, node_id: str) -> None:
@@ -104,16 +105,28 @@ class ExecutionController(QObject):
             node_ids: 按执行顺序排列的节点 id 序列；相邻两节点之间
                 已存在的边将被标记为 flowing。
         """
-        self._clear_path()
+        self._path_nodes = tuple(node_ids)
+        self._refresh_path()
+
+    def _refresh_path(self) -> None:
+        """仅在调用方给出高亮路径后跟随建边、改接和撤销。"""
+        if not self._path_nodes and not self._path_edges:
+            return
         graph = self._canvas.graph
-        ids = list(node_ids)
+        ids = self._path_nodes
+        current = []
         for a, b in zip(ids, ids[1:]):
-            for edge in graph.edges():
+            for edge in graph.edges_of(a):
                 if edge.from_node == a and edge.to_node == b:
                     widget = self._canvas.edge_widget(edge.id)
                     if widget is not None:
                         widget.set_flowing(True)
-                        self._path_edges.append(widget)
+                        current.append(widget)
+        retained = set(current)
+        for widget in self._path_edges:
+            if widget not in retained:
+                widget.set_flowing(False)
+        self._path_edges = current
         if self._path_edges:
             self._canvas._ensure_flow_timer()
 
@@ -122,6 +135,7 @@ class ExecutionController(QObject):
         return [w.edge.id for w in self._path_edges]
 
     def _clear_path(self) -> None:
+        self._path_nodes = ()
         for widget in self._path_edges:
             widget.set_flowing(False)
         self._path_edges = []

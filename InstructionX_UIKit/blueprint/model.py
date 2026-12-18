@@ -365,6 +365,7 @@ class BlueprintGraph(QObject):
     node_added = Signal(object)
     node_removed = Signal(str)
     edge_added = Signal(object)
+    edge_reconnected = Signal(object)
     edge_removed = Signal(str)
     group_added = Signal(object)
     group_removed = Signal(str)
@@ -489,13 +490,27 @@ class BlueprintGraph(QObject):
         self._touch_revision()
         self.node_added.emit(node)
 
-    def _add_edge_raw(self, edge: Edge) -> None:
+    def _add_edge_raw(self, edge: Edge, position=None) -> None:
         if edge.id in self._edges:
             raise ValueError(f"边 id 冲突: {edge.id}")
-        self._edges[edge.id] = edge
-        self._index_edge(edge)
+        if position is None or position >= len(self._edges):
+            self._edges[edge.id] = edge
+            self._index_edge(edge)
+        else:
+            entries = list(self._edges.items())
+            entries.insert(position, (edge.id, edge))
+            self._edges = dict(entries)
+            self._restore_edge_order(edge)
         self._touch_revision()
         self.edge_added.emit(edge)
+
+    def _restore_edge_order(self, edge: Edge) -> None:
+        """重连或撤销替换后，两个端点的边仍按整图插入顺序返回。"""
+        for nid in (edge.from_node, edge.to_node):
+            self._incident_edges[nid] = {
+                eid: item for eid, item in self._edges.items()
+                if nid in (item.from_node, item.to_node)
+            }
 
     def _index_edge(self, edge: Edge) -> None:
         for node_id in (edge.from_node, edge.to_node):
@@ -686,13 +701,8 @@ class BlueprintGraph(QObject):
         return self.remove_group(group_id)
 
     # -- 边 --------------------------------------------------------------
-    def add_edge(self, from_node: str, from_pin: str,
-                 to_node: str, to_pin: str):
-        """校验并建立连线，成功返回 ``Edge``，失败返回 ``None``。
-
-        校验：方向相反（输出→输入）、类型兼容（any 通配）、禁止自连 /
-        重复；输入非 multi 时自动移除旧边（单连接替换）。
-        """
+    def _replacement_edges(self, from_node, from_pin, to_node, to_pin, ignore_id=None):
+        """只校验，不修改图。失败返回 None，成功返回需要替换的旧边。"""
         n1, n2 = self._nodes.get(from_node), self._nodes.get(to_node)
         if n1 is None or n2 is None:
             return None
@@ -705,25 +715,74 @@ class BlueprintGraph(QObject):
             return None
         if not types_compatible(p_out.data_type, p_in.data_type):
             return None
-        incident = self.edges_of(to_node)
+        incident = [e for e in self.edges_of(to_node) if e.id != ignore_id]
         for edge in incident:
             if (edge.from_node == from_node and edge.from_pin == from_pin
                     and edge.to_node == to_node and edge.to_pin == to_pin):
                 return None  # 完全重复
-        replaced = []
-        if not p_in.multi:
-            replaced = [
-                edge for edge in incident
-                if edge.to_node == to_node and edge.to_pin == to_pin
-            ]
-            for old_edge in replaced:
-                self._remove_edge_raw(old_edge.id)
+        if p_in.multi:
+            return []
+        return [e for e in incident if e.to_node == to_node and e.to_pin == to_pin]
+
+    def add_edge(self, from_node: str, from_pin: str,
+                 to_node: str, to_pin: str):
+        """校验并建立连线，成功返回 ``Edge``，失败返回 ``None``。
+
+        校验方向和类型，禁止自连与重复。非 multi 输入自动替换旧边。
+        """
+        replaced = self._replacement_edges(from_node, from_pin, to_node, to_pin)
+        if replaced is None:
+            return None
+        for old_edge in replaced:
+            self._remove_edge_raw(old_edge.id)
         edge = Edge(_new_id(), from_node, from_pin, to_node, to_pin)
         self._add_edge_raw(edge)
         self._record_history(
             lambda: self._undo_add_edge(edge, replaced),
             lambda: self._redo_add_edge(edge, replaced),
         )
+        return edge
+
+    def reconnect_edge(self, edge_id: str, *, from_node: str | None = None,
+                       from_pin: str | None = None, to_node: str | None = None,
+                       to_pin: str | None = None):
+        """改接已有连线的一个或两个端点，未指定的参数维持原值。
+
+        成功返回原 Edge，实际变更发射 edge_reconnected，替换单连接输入
+        与改接合为一次撤销。无效端点、重复或不兼容时不改图，返回 None。
+        """
+        edge = self.edge(edge_id)
+        if edge is None:
+            return None
+        before = (edge.from_node, edge.from_pin, edge.to_node, edge.to_pin)
+        changes = (from_node, from_pin, to_node, to_pin)
+        after = tuple(old if new is None else new for old, new in zip(before, changes))
+        if after == before:
+            return edge
+        displaced = self._replacement_edges(*after, ignore_id=edge_id)
+        if displaced is None:
+            return None
+        order = [(list(self._edges).index(item.id), item) for item in displaced]
+
+        def apply(endpoints):
+            self._unindex_edge(edge)
+            edge.from_node, edge.from_pin, edge.to_node, edge.to_pin = endpoints
+            self._restore_edge_order(edge)
+            self._touch_revision()
+            self.edge_reconnected.emit(edge)
+
+        def redo():
+            for item in displaced:
+                self._remove_edge_raw(item.id)
+            apply(after)
+
+        def undo():
+            apply(before)
+            for index, item in order:
+                self._add_edge_raw(item, position=index)
+
+        redo()
+        self._record_history(undo, redo)
         return edge
 
     def _undo_add_edge(self, edge: Edge, replaced: list) -> None:
