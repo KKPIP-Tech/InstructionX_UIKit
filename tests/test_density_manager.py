@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QStandardItemModel
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QToolButton, QVBoxLayout, QWidget
 from shiboken6 import delete
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +22,8 @@ if str(ROOT) not in sys.path:
 from InstructionX_UIKit import DENSITY_PROFILES, DensityManager, ThemeManager
 from InstructionX_UIKit.components import (
     Button, Cascader, CheckBox, ColorPicker, ComboBox, DataGrid, DatePicker,
-    DoubleSpinBox, IconButton, LineEdit, RadioButton, Rating, SegmentedControl,
+    DoubleSpinBox, IconButton, LineEdit, NavMenu, Pagination, RadioButton,
+    Rating, SegmentedControl,
     Slider, SpinBox, Switch, TimePicker, TreeTable,
 )
 
@@ -126,6 +127,42 @@ def main() -> int:
             root.close()
             ThemeManager.instance().set_mode("light")
 
+    def navigation_targets() -> None:
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        nav = NavMenu(root)
+        nav.add_item("entry", "入口", group="类别")
+        pager = Pagination(total=300, parent=root)
+        pager.set_size("lg")
+        layout.addWidget(nav)
+        layout.addWidget(pager)
+        menu = QMenu(root)
+        action = menu.addAction("选择")
+        menu.addSeparator()
+        menu.addAction("预览")
+        root.show()
+        manager = DensityManager(root)
+        try:
+            for name in ("touch", "compact", "standard", "touch"):
+                manager.apply(name)
+                height = manager.spec.row_height
+                for mode in ("dark", "light"):
+                    ThemeManager.instance().set_mode(mode)
+                    app.processEvents()
+                    assert nav._items["entry"].height() == height
+                    assert nav._groups["类别"]["header"].height() == height
+                    assert menu.actionGeometry(action).height() >= height
+                    buttons = [button for button in pager.findChildren(QToolButton)
+                               if button.isVisible()]
+                    assert len(buttons) >= 3
+                    assert all(b.width() == b.height() == height for b in buttons)
+                pager.set_current(10)
+                app.processEvents()
+                assert pager._next_btn.height() == height
+        finally:
+            root.close()
+            ThemeManager.instance().set_mode("light")
+
     def rescan_and_host_boundary() -> None:
         class Host(QWidget):
             def set_size(self, count):
@@ -163,6 +200,7 @@ def main() -> int:
     check("密度档位和 QWidget 树应用", profiles_and_widget_tree)
     check("亮暗切换后十六种输入控件与数据视图实测高度、触控点击", measured_heights)
     check("重扫新增和已销毁控件，不触发宿主业务方法", rescan_and_host_boundary)
+    check("大号切触控、导航分组、菜单与分页点击区域匹配档位", navigation_targets)
     check("密度管理器参数校验", invalid_root_and_density)
     return 1 if _FAILURES else 0
 
