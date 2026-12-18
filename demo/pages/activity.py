@@ -4,7 +4,7 @@
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
-from InstructionX_UIKit.components import Button, CheckBox, LineEdit, LogViewer
+from InstructionX_UIKit.components import Button, CheckBox, LineEdit, LogViewer, TaskItem, TaskPanel
 from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Card, flow_row, make_page
@@ -133,4 +133,84 @@ def create_log_page() -> QWidget:
         "手动或连续追加示例，输入「警告」查看匹配项。最多保留最近 48 行。"
         "切换页面或最小化窗口会暂停生成，返回后继续。",
         [LogExample()],
+    )
+
+
+class TaskExample(Card):
+    """由本页推进模拟任务，面板只消费传入的状态快照。"""
+
+    def __init__(self, parent=None):
+        super().__init__("任务状态演示", parent=parent)
+        self.panel = TaskPanel(
+            title="导出检查记录", max_tasks=3, empty_text="没有记录，点击「重置示例」重新开始",
+            parent=self,
+        )
+        self.panel.set_status_labels(TASK_STATUS_LABELS)
+        self.panel.setMinimumHeight(T("layout.control.h.md") * 12)
+        self.advance_button = Button("推进一步", variant="primary", parent=self)
+        self.error_button = Button("模拟失败", parent=self)
+        self.cancel_button = Button("取消任务", parent=self)
+        self.clear_button = Button("清空记录", parent=self)
+        self.reset_button = Button("重置示例", parent=self)
+        self.layout().addWidget(flow_row(
+            self.advance_button, self.error_button, self.cancel_button,
+            self.clear_button, self.reset_button,
+        ))
+        self.layout().addWidget(self.panel)
+        self.advance_button.clicked.connect(self._advance)
+        self.error_button.clicked.connect(self._fail)
+        self.cancel_button.clicked.connect(self._cancel)
+        self.clear_button.clicked.connect(self._clear)
+        self.reset_button.clicked.connect(self._reset)
+        self._reset()
+
+    def _reset(self):
+        self._step = 1
+        self.panel.set_tasks([TaskItem("read", "读取选中行", "success", 100, "共 40 行")])
+        self._show_progress()
+
+    def _show_progress(self):
+        finished = self._step == 4
+        self.panel.upsert_task(TaskItem(
+            "format", "整理表格", "success" if finished else "running",
+            self._step * 25, f"已处理 {self._step * 10} / 40 行",
+        ))
+        self.panel.upsert_task(TaskItem(
+            "preview", "生成预览", "success" if finished else "pending",
+            100 if finished else None, "预览就绪" if finished else "等待表格整理完成",
+        ))
+        self._set_actions(active=not finished)
+
+    def _advance(self):
+        if self.panel.task("format").status != "error":
+            self._step += 1
+        self._show_progress()
+
+    def _fail(self):
+        self.panel.update_task("format", status="error", detail="模拟格式错误，点击「重试」继续")
+        self._set_actions(active=True, retry=True)
+
+    def _cancel(self):
+        self.panel.update_task("format", status="canceled", detail="已停止整理")
+        self.panel.update_task("preview", status="canceled", detail="已取消预览")
+        self._set_actions(active=False)
+
+    def _clear(self):
+        self.panel.clear_tasks()
+        self._set_actions(active=False)
+
+    def _set_actions(self, *, active: bool, retry: bool = False):
+        self.advance_button.setText("重试" if retry else "推进一步")
+        self.advance_button.setEnabled(active)
+        self.error_button.setEnabled(active and not retry)
+        self.cancel_button.setEnabled(active)
+        self.clear_button.setEnabled(bool(self.panel.tasks()))
+
+
+def create_task_page() -> QWidget:
+    """独立任务演示入口。"""
+    return make_page(
+        "TaskPanel 任务面板",
+        "点击「推进一步」更新进度，或模拟失败后重试。示例只在内存里改变状态，不读取或写入文件。",
+        [TaskExample()],
     )
