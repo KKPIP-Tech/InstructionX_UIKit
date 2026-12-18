@@ -681,6 +681,49 @@ def _():
 # 10. 边校验矩阵
 # ---------------------------------------------------------------------------
 
+@check("关联边索引：替换、移除、历史回放与画布加载和整图遍历结果一致")
+def _():
+    graph = BlueprintGraph()
+    for name in "abcd":
+        node = BlueprintNode("test", name, node_id=name)
+        node.add_input("i")
+        node.add_input("multi", multi=True)
+        node.add_output("o")
+        graph.add_node(node)
+
+    def verify(g):
+        for nid in "abcd":
+            edges = [e for e in g.edges() if nid in (e.from_node, e.to_node)]
+            assert_eq(g.edges_of(nid), edges, nid)
+            assert_true(all(g.edge(e.id) is e for e in g.edges_of(nid)))
+        assert_eq(len(g._incident_edges), sum(bool(g.edges_of(n)) for n in "abcd"))
+
+    for src, dest, pin in [("a", "b", "i"), ("a", "c", "multi"),
+                           ("b", "c", "multi"), ("d", "b", "i")]:
+        assert_true(graph.add_edge(src, "o", dest, pin))
+        verify(graph)
+    for step in (graph.undo, graph.redo, lambda: graph.remove_node("b"),
+                 graph.undo, graph.redo, graph.undo):
+        assert_true(step())
+        verify(graph)
+    data = graph.to_dict()
+    canvas = BlueprintCanvas(BlueprintGraph())
+    canvas.from_dict({"graph": data})
+    verify(canvas.graph)
+    canvas.graph.clear()
+    verify(canvas.graph)
+    assert_true(canvas.graph.undo())
+    verify(canvas.graph)
+    canvas.close()
+    data["edges"].append(dict(data["edges"][0]))
+    try:
+        BlueprintGraph.from_dict(data)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("应拒绝重复的连线 ID")
+
+
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
 def _():
     graph = BlueprintGraph()
