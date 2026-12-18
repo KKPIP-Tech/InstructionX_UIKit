@@ -53,6 +53,8 @@ class _FlowView:
 
 class CanvasBlueprintViewport(CanvasItemLineChartViewport):
     supports_node_proxy = True
+    # 直接 Canvas 绘制节点框和引脚，嵌入的 QWidget 保留原生合成与输入。
+    live_node_children = True
     _continuous_sync = True
 
     def __init__(self, canvas, parent=None):

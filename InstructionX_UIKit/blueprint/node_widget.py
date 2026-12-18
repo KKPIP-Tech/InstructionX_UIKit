@@ -318,7 +318,7 @@ class NodeWidget(QFrame):
             visible = self._body_visible()
             # 手势代理期间体控件由 begin_gesture_proxy 隐藏，此处不得恢复显示；
             # 但尺寸仍按「体可见」计算，避免手势中节点逻辑尺寸抖动
-            if not self._gesture_proxy and self._body.isVisible() != visible:
+            if not self._gesture_proxy and self._body.isHidden() == visible:
                 self._body.setVisible(visible)
             if visible:
                 hint = self._body.sizeHint()
@@ -356,7 +356,7 @@ class NodeWidget(QFrame):
             c = self.pin_logical_center(handle.pin)
             handle.setGeometry(int(c.x() * s - hs / 2), int(c.y() * s - hs / 2),
                                int(hs), int(hs))
-        if self._body is not None and self._body.isVisible():
+        if self._body is not None and not self._body.isHidden():
             y = (TITLE_H + max(len(self.node.inputs), len(self.node.outputs)) * PIN_ROW_H + 4.0) * s
             self._body.setGeometry(int(PAD_X * s), int(y),
                                    max(10, int(self.width() - 2 * PAD_X * s)),
@@ -401,7 +401,7 @@ class NodeWidget(QFrame):
         节点体并把节点逻辑尺寸收窄为标题栏 + 引脚（或还原）。
         """
         self._scale = max(0.05, float(scale))
-        if self._body is not None and self._body.isVisible() != self._body_visible():
+        if self._body is not None and self._body.isHidden() == self._body_visible():
             self._relayout()
         self.setGeometry(int(scene_pos.x()), int(scene_pos.y()),
                          max(20, int(self.node.size.width() * self._scale)),
@@ -620,8 +620,8 @@ class NodeWidget(QFrame):
     # 绘制
     # ------------------------------------------------------------------
     def paintEvent(self, _event) -> None:
-        if self.uses_proxy():
-            return  # RHI 视口代理绘制：自身仅作交互容器（子控件照常工作）
+        if self.uses_proxy() or getattr(self.parentWidget(), "live_node_children", False):
+            return  # 直接 Canvas 已画节点外观，显式 RHI 则使用手势代理。
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
