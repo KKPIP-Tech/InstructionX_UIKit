@@ -710,7 +710,11 @@ class BlueprintCanvas(QWidget):
         结束时由 ``_settle_view_gesture`` 统一补偿恢复。
         """
         if gesture and getattr(self._viewport, "supports_node_proxy", False):
-            if not self._gesture_deferred:
+            if getattr(self._viewport, "live_node_children", False):
+                for widget in self._node_widgets.values():
+                    if widget._body is not None or widget.node.status == "running":
+                        widget.apply_view(self.scene_to_view(widget.node.pos), self._zoom)
+            elif not self._gesture_deferred:
                 for widget in self._node_widgets.values():
                     widget.begin_gesture_proxy()
             self._gesture_deferred = True
@@ -879,6 +883,7 @@ class BlueprintCanvas(QWidget):
             return
         self._drag_moved = True
         defer = bool(getattr(self._viewport, "supports_node_proxy", False))
+        live_children = getattr(self._viewport, "live_node_children", False)
         # 受影响边（两端任一在被拖节点上）的旧包围盒仅软件模式的局部
         # 重绘需要；RHI代理模式整幅重绘，跳过该统计开销
         affected = []
@@ -896,14 +901,15 @@ class BlueprintCanvas(QWidget):
                 continue
             node.pos = start_pos + delta
             w = self._node_widgets.get(nid)
-            if w is not None and defer:
-                # 带可见自定义体的被拖节点同样切换手势位图代理（幂等）：
-                # 逐帧 apply_view 对真实子控件树做几何落位 + 重绘叠加
-                # RHI合成开销极高（实测单节点拖动约 140ms/帧）；
-                # 代理位图由视口按场景坐标实时绘制，视觉无滞后
+            if w is not None and live_children:
+                # 直接 Canvas 不消费手势位图。仅平移真实子控件的容器，
+                # 不重排布局，不抓图或隐藏自定义节点体与运行指示器。
+                if not w.uses_proxy() or node.status == "running":
+                    point = self.scene_to_view(node.pos)
+                    w.move(int(point.x()), int(point.y()))
+            elif w is not None and defer:
                 w.begin_gesture_proxy()
-            # 位图代理节点由视口按场景坐标实时绘制，拖动期间无需逐帧落位
-            if w is not None and not (defer and w.uses_proxy()):
+            elif w is not None:
                 w.apply_view(self.scene_to_view(node.pos), self._zoom)
             self._spatial_index.update(
                 nid, QRectF(node.pos, node.size))
