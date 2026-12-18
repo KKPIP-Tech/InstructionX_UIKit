@@ -26,13 +26,14 @@
 """
 
 import json
+import math
 import os
 import random
 import time
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QIODevice, QPointF, QRectF, QSaveFile, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -149,6 +150,34 @@ def apply_defaults(node) -> None:
     """把 schema 默认属性以 setdefault 方式写入 ``node.properties``。"""
     for key, value in _defaults(node.type_name).items():
         node.properties.setdefault(key, value)
+
+
+def _validate_demo_properties(data) -> None:
+    """只校验 Demo 自己需要读入编辑器的值，不解释其他宿主的未知字段。"""
+    if not isinstance(data, dict):
+        raise ValueError("蓝图文件需要对象")
+    graph = data.get("graph", data)
+    if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
+        raise ValueError("蓝图缺少节点列表")
+    for record in graph["nodes"]:
+        if not isinstance(record, dict) or not isinstance(record.get("properties", {}), dict):
+            raise ValueError("节点或属性格式无效")
+        properties = record.get("properties", {})
+        for spec in PROPERTY_SCHEMAS.get(record.get("type_name"), ()):
+            kind, key, label, default = spec[:4]
+            value = properties.get(key, default)
+            if kind in ("int", "float"):
+                valid = (type(value) in (int, float) and math.isfinite(value)
+                         and spec[4] <= value <= spec[5]
+                         and (kind == "float" or int(value) == value))
+            elif kind == "choice":
+                valid = value in spec[4]
+            elif kind == "bool":
+                valid = isinstance(value, bool)
+            else:
+                valid = isinstance(value, str)
+            if not valid:
+                raise ValueError(f"示例节点的“{label}”取值无效")
 
 
 # ---------------------------------------------------------------------------
@@ -1138,10 +1167,17 @@ class BlueprintDemoPage(QWidget):
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(self.canvas.to_dict(), fh,
-                          ensure_ascii=False, indent=2)
-        except OSError as exc:
+            raw = json.dumps(self.canvas.to_dict(), ensure_ascii=False, indent=2,
+                             allow_nan=False).encode("utf-8")
+            file = QSaveFile(path)
+            if not file.open(QIODevice.WriteOnly):
+                raise OSError(file.errorString())
+            if file.write(raw) != len(raw):
+                file.cancelWriting()
+                raise OSError(file.errorString())
+            if not file.commit():
+                raise OSError(file.errorString())
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError) as exc:
             self.status_label.setText(f"保存失败：{exc}")
             return
         self.status_label.setText(f"已保存：{path}")
@@ -1152,14 +1188,16 @@ class BlueprintDemoPage(QWidget):
         if not path:
             return
         try:
-            with open(path, "r", encoding="utf-8") as fh:
+            with open(path, "r", encoding="utf-8-sig") as fh:
                 data = json.load(fh)
-        except (OSError, ValueError) as exc:
+            _validate_demo_properties(data)
+            self.canvas.from_dict(data)
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError) as exc:
             self.status_label.setText(f"加载失败：{exc}")
             return
         self.reset_run()
-        self.canvas.from_dict(data)
-        self.canvas.fit_view()
+        if not data.get("view"):
+            self.canvas.fit_view()
         self.status_label.setText(
             f"已加载：{path}（{len(self.graph.nodes())} 节点 / "
             f"{len(self.graph.edges())} 边）")
