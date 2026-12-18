@@ -70,6 +70,8 @@ class Diagnostics:
         self.longest = 0.0
         self.events = []
         self.started = time.perf_counter()
+        self.last_sample = None
+        self.slow_pumps = []
 
     def _on_gc(self, phase, info):
         if phase == "start":
@@ -85,7 +87,17 @@ class Diagnostics:
         started = time.perf_counter()
         QApplication.processEvents()
         ready = time.perf_counter()
-        self.worst["event_loop"] = max(self.worst["event_loop"], (ready - started) * 1000)
+        span = (ready - started) * 1000
+        self.worst["event_loop"] = max(self.worst["event_loop"], span)
+        if self.last_sample is not None and (span >= 40 or ready - self.last_sample["time"] >= 1):
+            current = process_sample()
+            if span >= 40 and len(self.slow_pumps) < 24:
+                self.slow_pumps.append({
+                    "at_ms": (started - self.started) * 1000,
+                    "duration_ms": span, "before": self.last_sample, "after": current,
+                })
+            self.last_sample = current
+            ready = time.perf_counter()
         time.sleep(0.0005)
         self.worst["sleep"] = max(self.worst["sleep"], (time.perf_counter() - ready) * 1000)
 
@@ -236,6 +248,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
         diagnostics.started = began
         if isinstance(QApplication.instance(), ProfiledApplication):
             QApplication.instance().profiler = diagnostics
+            diagnostics.last_sample = resources_before
         cycles = max(1, round(seconds / 1.1))
         previous = start
         sent = []
@@ -319,6 +332,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
             QApplication.instance().profiler = None
             result["longest_events"] = sorted(
                 diagnostics.events, key=lambda entry: entry["wall_ms"], reverse=True)
+            result["slow_event_loops"] = diagnostics.slow_pumps
         assert page.graph.undo() and target.node.pos == initial, "拖动撤销不准确"
         if trace_path is not None:
             # 磁盘写入在采样结束后进行。未提交的输入保留记录，不能算作有效帧。
