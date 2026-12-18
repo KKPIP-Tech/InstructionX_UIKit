@@ -78,9 +78,15 @@ def main() -> int:
     app.processEvents()
 
     state = {"recording": False, "frames": {index: [] for index in range(16)},
-             "tick": 0, "widget_before": len(window.findChildren(QWidget))}
+             "tick": 0, "widget_before": len(window.findChildren(QWidget)),
+             "sync_times": {index: [] for index in range(16)},
+             "paint_times": {index: [] for index in range(16)}}
     for index, (chart, _data) in enumerate(charts):
         viewport = chart._viewport
+        if hasattr(viewport, "sync_times"):
+            viewport.sync_times.clear()
+        if hasattr(viewport, "paint_times"):
+            viewport.paint_times.clear()
         if hasattr(viewport, "frameSubmitted"):
             viewport.frameSubmitted.connect(
                 lambda index=index: state["frames"][index].append(time.perf_counter())
@@ -115,6 +121,15 @@ def main() -> int:
     metrics = {str(index): frame_metrics(f"chart_{index}", frames)
                for index, frames in state["frames"].items()}
     output_metrics = list(metrics.values())
+    for index, (chart, _data) in enumerate(charts):
+        viewport = chart._viewport
+        state["sync_times"][index] = list(getattr(viewport, "sync_times", ()))
+        state["paint_times"][index] = list(getattr(viewport, "paint_times", ()))
+    functional_pass = bool(exit_code == 0 and len(charts) == 16
+                           and state["tick"] > 0 and output_metrics
+                           and all(metric["frames"] > 0 for metric in output_metrics)
+                           and state["widget_before"] == widget_after)
+    performance_pass = bool(output_metrics and all(metric["pass"] for metric in output_metrics))
     report = {
         "source_sha": subprocess.check_output(
             ["git", "rev-parse", "uniform_style"], cwd=ROOT, text=True).strip(),
@@ -130,12 +145,15 @@ def main() -> int:
         "widget_after": widget_after,
         "widget_stable": state["widget_before"] == widget_after,
         "metrics": metrics,
+        "sync_times_ms": {str(index): values
+                          for index, values in state["sync_times"].items()},
+        "paint_times_ms": {str(index): values
+                           for index, values in state["paint_times"].items()},
         "all_frame_samples": sum(metric["frames"] for metric in output_metrics),
+        "functional_pass": functional_pass,
+        "performance_pass": performance_pass,
         "note": "诊断结果，不是 PresentMon、真实 4K 或跨平台发布门禁",
-        "pass": bool(exit_code == 0 and len(charts) == 16
-                     and state["tick"] > 0 and output_metrics
-                     and all(metric["frames"] > 0 for metric in output_metrics)
-                     and state["widget_before"] == widget_after),
+        "pass": functional_pass and performance_pass,
     }
     destination = ROOT / "temp" / "performance" / report["source_sha"] / "multi-chart-wall"
     destination.mkdir(parents=True, exist_ok=True)
