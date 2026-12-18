@@ -2,7 +2,7 @@
 
 本记录汇总 `uniform_style` 与已同步的 `uniform_test` 当前证据。它用于标记开发阶段和未完成门禁，不替代真实窗口的最终验收。
 
-当前功能源码候选包含非 QWidget 绘制贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test`，两个分支本轮均只保留本地提交，未执行 remote push。验收报告随源码分支维护。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor、MarkdownEditor、DataGrid 文本导出和 TaskPanel 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增可独立启动的 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、PropertyGrid、双图表、BlueprintCanvas、CodeEditor、DiffEditor、LogViewer 和 TaskPanel，并提供亮暗／系统主题与 Compact、Standard、Touch 密度切换，所有示例数据、任务状态和业务状态仍由 Demo 提供。统一测试墙、跨平台 CI 矩阵、变更记录和公共 API 弃用政策已经补齐，测试编排具备单脚本超时和机器可读 JSON 摘要。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 93%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
+当前功能源码候选包含非 QWidget 绘制贡献、上下文菜单贡献及其生命周期修正，源码已经通过 `git merge --no-ff` 同步到 `uniform_test`，两个分支本轮均只保留本地提交，未执行 remote push。验收报告随源码分支维护。当前测试分支另有跨平台后端策略、调度作用域、资源采样、非 Windows 窗口激活、真实 RHI 探针、选中指示条令牌、控件高度令牌、窗口缩放判定、非 QWidget 绘制贡献、Showcase Workbench、Dock 自动隐藏、多窗口布局、LogViewer、JsonEditor、MarkdownEditor、DataGrid 文本导出和 TaskPanel 回归提交。跨平台后端策略测试覆盖 Windows、Linux 和 macOS 的 Qt 自动选择集合，纹理资源探针、真实 RHI 探针与 Canvas 性能脚本不再把 Direct3D 11 作为跨平台唯一通过条件。Tabs、NavMenu、Anchor、Pagination 的选中指示条已经统一读取 `layout.indicator.w`，Pagination、ProgressBar、Spinner 与输入控件共用 `layout.control.h.sm/md/lg`。Demo 已新增可独立启动的 Showcase Workbench，组合 WorkspaceView、DockManager、DataGrid、PropertyGrid、双图表、BlueprintCanvas、CodeEditor、DiffEditor、LogViewer 和 TaskPanel，并提供亮暗／系统主题与 Compact、Standard、Touch 密度切换，所有示例数据、任务状态和业务状态仍由 Demo 提供。统一测试墙、跨平台 CI 矩阵、变更记录和公共 API 弃用政策已经补齐，测试编排具备单脚本超时和机器可读 JSON 摘要。按已交付的可复用功能、自动化证据和剩余硬门禁做粗粒度估计，功能路线完成度约为 94%。这个比例用于安排开发顺序，不是质量分数。由于真实 4K 性能、原生窗口交互和长期资源证据尚未通过，零预算上线 Goal 的验收完成度仍为 0%，项目状态保持开发中。
 
 ## 本轮已完成
 
@@ -26,6 +26,7 @@
 - Demo 增加桌面 UI Contribution 页面，页面、导航、命令、菜单、工具栏和 Dock 均由 demo/pages/desktop_contributions.py 创建，宿主上下文与示例业务逻辑没有进入 Kit。视觉兼容回归覆盖 162 个亮暗页面状态并通过最终 RGBA 零差异。
 - Demo 增加 `demo.standalone_host` 独立 PySide6 宿主示例。它从公开 Contribution API 创建自己的 QMainWindow、页面、Dock、命令、菜单和工具栏，并由桌面 Contribution 页面提供打开入口；测试覆盖挂载状态和宿主命令上下文，示例不依赖 InstructionX 主窗口或业务服务。
 - Desktop 扩展增加 `PropertyEditorContribution` 与 `EditorContribution` 契约、注册表和宿主。属性编辑器挂载到 `DockManager`，编辑器挂载到 `TabWorkspace`，支持稳定 ID、版本、类型元数据、语言元数据、可见性／启用条件、工厂、显式销毁回调和 owner 级幂等清理。Demo 工作台已展示两类贡献，所有示例文本、上下文和宿主逻辑仍由 Demo 提供。
+- Desktop 扩展增加 `ContextMenuRequest`、`ContextMenuContribution`、`ContextMenuContributionRegistry` 和 `ContextMenuContributionHost`。宿主可以把自己的 `QMenu` 工厂挂载到任意 `QWidget`，UIKit 负责 Qt 上下文菜单事件转换、局部／全局坐标传递、可见性和启用状态同步、原有 `contextMenuPolicy` 恢复以及菜单生命周期清理。菜单动作、快捷键、上下文数据和业务回调仍由宿主提供。Demo 桌面扩展页和独立 PySide6 宿主均已接入示例，测试覆盖请求快照、事件转换、条件显示、注销和 owner 清理。
 - `DockManager.restore_layout()` 的浮动面板恢复现在会根据 Qt 当前屏幕的可用区域限制位置和尺寸，布局来自已断开的显示器时仍能保留面板而不把窗口恢复到屏幕外。测试覆盖超大尺寸和负坐标的布局快照，未引入平台专用窗口 API；`FloatingPanel.restore_geometry()` 继续遵循相同边界契约。
 - `DockManager` 现在提供活动面板标记，`save_layout()` 会写入 `WorkspaceLayout.active_panel`，`restore_layout()` 会在面板可用时恢复，移除活动面板或显式传入 `None` 会清理状态。`active_panel_changed` 只在状态实际变化时通知宿主，重复设置同一 ID 不会重复发射，测试覆盖未知 ID、保存恢复、面板移除后的清理和信号顺序，活动状态仍由宿主通过 API 提供。
 - `DockManager` 增加跨平台自动隐藏面板。`AutoHideDockWidget` 保留原生 `QDockWidget` 停靠、浮动和键盘行为，只收起调用方提供的内容，支持悬停展开、显式收起、固定和状态通知。`PanelPlacement` 与布局快照保存 `auto_hide` 状态，恢复时按面板 ID 重建，测试覆盖未知面板安全返回、展开／收起信号和布局往返。
@@ -53,7 +54,7 @@
 
 ## 当前自动化证据
 
-- 当前测试分支包含 156 个独立测试脚本。最新命令状态同步、MarkdownEditor／Demo 入口、DataGrid 文本导出、PropertyGrid 多类型编辑器、蓝图大图 Demo 和图表 16 图同屏入口回归已通过。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid 多类型编辑器、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。ThemeManager 的 system 模式、TokenState 实效模式和 Qt 色彩方案监听均有核心回归。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。16 图同屏入口增量后，`temp/final_test_wall_after_multi_chart_wall_20261218.log` 的最新全量墙为 156/156 通过，总耗时约 585 秒，新增测试约 1.0 秒完成。测试墙内部的 `test_slow.py` 仍按设计触发 124 并由外层测试验证超时处理。此前一次顺序运行出现 3 个 Canvas 像素断言失败，三个脚本随后单独重跑通过，复跑全量墙已恢复全绿，因此仍保留绘制测试的节拍风险记录，不能因此放宽像素断言。
+- 当前测试分支包含 157 个独立测试脚本。最新命令状态同步、MarkdownEditor／Demo 入口、DataGrid 文本导出、PropertyGrid 多类型编辑器、蓝图大图 Demo、图表 16 图同屏入口和上下文菜单贡献回归已通过。上下文菜单专项脚本覆盖请求快照、Qt 事件转换、菜单创建、条件显示、注销同步和 owner 清理。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid 多类型编辑器、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。ThemeManager 的 system 模式、TokenState 实效模式和 Qt 色彩方案监听均有核心回归。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。本轮 `temp/final_test_wall_after_context_menu_20261218.json` 的最新全量墙为 157/157 通过。测试墙内部的 `test_slow.py` 仍按设计触发 124 并由外层测试验证超时处理。此前一次顺序运行出现 3 个 Canvas 像素断言失败，三个脚本随后单独重跑通过，复跑全量墙已恢复全绿，因此仍保留绘制测试的节拍风险记录，不能因此放宽像素断言。
 - `check_spacing.py` 通过。当前测试分支扫描 401 个 Python 文件。
 - Kit 边界审计通过。183 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
@@ -105,7 +106,7 @@ CodeEditor 和 DiffEditor 已覆盖中文输入、诊断、补全、折叠、查
 
 ## Phase E 状态
 
-Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu、Toolbar、PropertyEditor 与 Editor Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放、编辑器／属性编辑器释放和工作区移除后的实例释放。非 QWidget 绘制贡献已完成透明 QPainter 图层、上下文和生命周期回归，Showcase 图表页已完成 Demo 宿主集成示例。更广泛的多窗口和其他宿主组合仍待完成。
+Graph Node Visual Contribution 已完成契约、QWidget 工厂接入和 Demo 闭环。注册表支持稳定 ID 冲突检测、owner 查询与幂等清理、节点类型校验、可见性／启用条件及显式工厂／销毁回调。节点类型注册表也支持精确 owner 批量清理。已创建的视觉对象由宿主持有，`GraphNodeVisualRegistry.clear_owner()` 不追踪或自动销毁实例，宿主需在清理注册项前显式释放对象。Page、Panel、Command、Navigation、Menu、ContextMenu、Toolbar、PropertyEditor 与 Editor Contribution 已完成宿主无关契约、注册生命周期以及 `TabWorkspace`／`DockManager`／`CommandRegistry`／`NavMenu`／`QMenuBar`／`QMainWindow`／任意 `QWidget` 挂载宿主，支持可见性刷新、启用状态同步、命令执行、导航激活、菜单与工具栏释放、上下文菜单事件转换、编辑器／属性编辑器释放和工作区移除后的实例释放。非 QWidget 绘制贡献已完成透明 QPainter 图层、上下文和生命周期回归，Showcase 图表页已完成 Demo 宿主集成示例。更广泛的多窗口和其他宿主组合仍待完成。
 
 ## 未完成的严格门禁
 
