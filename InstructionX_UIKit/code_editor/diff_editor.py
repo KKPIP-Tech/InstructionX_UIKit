@@ -271,11 +271,19 @@ def _patience_opcodes(a, b):
                 out.append(("replace", a0, a1c, b0, b1c))
             else:
                 pa, pb = a0, b0
+                # 相邻且位置同步的锚点直接合并，避免逐行递归空区间和创建短元组。
+                run_a = run_b = None
                 for ai, bi in anchors:
-                    rec(pa, ai, pb, bi)
-                    out.append(("equal", ai, ai + 1, bi, bi + 1))
+                    if ai != pa or bi != pb or run_a is None:
+                        if run_a is not None:
+                            out.append(("equal", run_a, pa, run_b, pb))
+                        if ai != pa or bi != pb:
+                            rec(pa, ai, pb, bi)
+                        run_a, run_b = ai, bi
                     pa, pb = ai + 1, bi + 1
-                rec(pa, a1c, pb, b1c)
+                out.append(("equal", run_a, pa, run_b, pb))
+                if pa < a1c or pb < b1c:
+                    rec(pa, a1c, pb, b1c)
 
         if suffix:
             out.append(("equal", a1c, a1, b1c, b1))
@@ -1303,15 +1311,15 @@ class DiffEditor(QWidget):
                               last.position() + last.length() - 1,
                               fmt_for(color)))
 
+        colors = {kind: self._kind_color(kind) for kind in ("delete", "insert", "replace")}
+        if replace_family:
+            color = QColor(T(f"color.{replace_family}"))
+            color.setAlpha(_BG_ALPHA)
+            colors["replace"] = color
         run_start = run_end = None
         run_color = None
         for bn, kind in enumerate(kinds):
-            if kind == "replace" and replace_family:
-                c = QColor(T(f"color.{replace_family}"))
-                c.setAlpha(_BG_ALPHA)
-                color = c
-            else:
-                color = self._kind_color(kind)
+            color = colors.get(kind)
             if color is None:
                 if run_start is not None:
                     flush(run_start, run_end, run_color)
