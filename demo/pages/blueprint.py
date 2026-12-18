@@ -831,6 +831,11 @@ class BlueprintDemoPage(QWidget):
         scroller.setFrameShape(QFrame.NoFrame)
         scroller.setWidgetResizable(True)
         self._panel_host = QWidget(scroller)
+        self._panel_node = None
+        self._panel_hint = QLabel(self._panel_host)
+        self._panel_hint.setWordWrap(True)
+        self._panel_hint.setTextFormat(Qt.PlainText)
+        set_property(self._panel_hint, "role", "tertiary")
         host_lay = QVBoxLayout(self._panel_host)
         host_lay.setContentsMargins(0, 0, 0, 0)
         host_lay.setSpacing(T("layout.field.gap"))
@@ -984,28 +989,34 @@ class BlueprintDemoPage(QWidget):
             item = lay.takeAt(0)
             w = item.widget()
             if w is not None:
-                # 先隐藏再摘出父级：setParent(None) 会让控件短暂成为可见的
-                # 顶层窗口（表现为闪弹一个游离小窗），hide 可避免。
+                # 保持原有父子关系直到 Qt 销毁，避免属性控件短暂变为顶层窗口。
                 w.hide()
-                w.setParent(None)
-                w.deleteLater()
+                if w is not self._panel_hint:
+                    w.deleteLater()
+        self._panel_node = None
         self.panel_form = None
         self.title_edit = None
         self._panel_status = None
 
     def _on_selection(self, node_ids) -> None:
-        """选中变化 → 重建右侧属性面板（单选展示 + ParamForm 编辑）。"""
+        """切换单选属性，空选和多选共用提示，边变化保留当前编辑进度。"""
         self._refresh_edit_actions()
-        self._clear_panel()
         lay = self._panel_host.layout()
         node = self.graph.node(node_ids[0]) if len(node_ids) == 1 else None
         if node is None:
             text = (f"已选中 {len(node_ids)} 个节点，可以分组或对齐。"
                     if node_ids else "单击节点查看属性。按住 Ctrl 单击或拖动空白区域可多选。")
-            hint = hint_label(text, role="tertiary")
-            lay.addWidget(hint)
-            lay.addStretch(1)
+            self._panel_hint.setText(text)
+            if lay.indexOf(self._panel_hint) < 0:
+                self._clear_panel()
+                lay.addWidget(self._panel_hint)
+                lay.addStretch(1)
+                self._panel_hint.show()
             return
+        if self._panel_node is node:
+            return
+        self._clear_panel()
+        self._panel_node = node
         apply_defaults(node)
 
         def info(text, role="secondary"):
@@ -1028,7 +1039,7 @@ class BlueprintDemoPage(QWidget):
             info("该节点无可编辑属性。", role="tertiary")
             lay.addStretch(1)
             return
-        form = ParamForm()
+        form = ParamForm(self._panel_host)
         for spec in schema:
             kind, key, label, default = spec[:4]
             value = node.properties.get(key, default)
