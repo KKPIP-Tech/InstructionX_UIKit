@@ -157,6 +157,8 @@ def _align_replace_rows(old_lines, new_lines):
         return [(None, j) for j in range(m)]
     if m == 0:
         return [(i, None) for i in range(n)]
+    if n == m == 1:
+        return [(0, 0)]
     if n * m > _REPLACE_ALIGN_LIMIT:
         out = []
         for k in range(max(n, m)):
@@ -767,6 +769,7 @@ class DiffEditor(QWidget):
 
         self._render_side()
         self._render_inline()
+        self._apply_char_highlights()
 
         self._current = 0 if self._hunks else -1
         self._update_hunk_label()
@@ -929,8 +932,6 @@ class DiffEditor(QWidget):
 
         行类型属于 ``mark_kinds`` 时返回 ``marker``，否则 None。
         """
-        kinds = list(kinds)
-
         def provider(display_line):
             if 1 <= display_line <= len(kinds) \
                     and kinds[display_line - 1] in mark_kinds:
@@ -941,8 +942,6 @@ class DiffEditor(QWidget):
     @staticmethod
     def _dual_provider(dual):
         """由双列标签表构造 gutter 双列 provider（越界返回 None）。"""
-        dual = list(dual)
-
         def provider(display_line):
             if 1 <= display_line <= len(dual):
                 return dual[display_line - 1]
@@ -1078,13 +1077,13 @@ class DiffEditor(QWidget):
         prev_old = prev_new = 0
 
         def emit_equal(a0, a1, b0):
-            for k in range(a1 - a0):
-                left_lines.append(old[a0 + k])
-                right_lines.append(new[b0 + k])
-                left_kinds.append("equal")
-                right_kinds.append("equal")
-                left_labels.append(a0 + k + 1)
-                right_labels.append(b0 + k + 1)
+            count = a1 - a0
+            left_lines.extend(old[a0:a1])
+            right_lines.extend(new[b0:b0 + count])
+            left_kinds.extend(["equal"] * count)
+            right_kinds.extend(["equal"] * count)
+            left_labels.extend(range(a0 + 1, a1 + 1))
+            right_labels.extend(range(b0 + 1, b0 + count + 1))
 
         for hunk in self._hunks:
             emit_equal(prev_old, hunk.old_start, prev_new)
@@ -1170,7 +1169,6 @@ class DiffEditor(QWidget):
             bn: [(a, b, "insert") for a, b in segs]
             for bn, segs in char_right.items()
         }
-        self._apply_char_highlights()
 
     def _render_inline(self) -> None:
         """构建内联视图文本（删除 / 插入按 diff 序穿插）与行类型表。
@@ -1182,67 +1180,55 @@ class DiffEditor(QWidget):
         作兼容 API 与双列被清除时的回退。
         """
         lines, kinds, labels, dual = [], [], [], []
-        char_inline = {}                 # bn -> [(c1, c2, family)]
+        # 并排视图已经确定了配对、占位和字符区间。内联视图只重排同一批行，
+        # 不再进行第二次相似度匹配，也无需长期保存额外的差异模型。
+        char_inline = {}
         old, new = self._old_lines, self._new_lines
-        prev_old = prev_new = 0
+        left, right = self._side_left_labels, self._side_right_labels
+        left_chars = self._char_ranges[self._ed_left]
+        right_chars = self._char_ranges[self._ed_right]
 
         def emit_equal(a0, a1, b0):
-            for k in range(a1 - a0):
-                lines.append(old[a0 + k])
-                kinds.append("equal")
-                labels.append(a0 + k + 1)
-                dual.append((str(a0 + k + 1), str(b0 + k + 1), None))
+            lines.extend(old[a0:a1])
+            kinds.extend(["equal"] * (a1 - a0))
+            labels.extend(range(a0 + 1, a1 + 1))
+            dual.extend((str(i + 1), str(b0 + i - a0 + 1), None)
+                        for i in range(a0, a1))
 
+        prev_old = prev_new = 0
         for hunk in self._hunks:
             emit_equal(prev_old, hunk.old_start, prev_new)
             hunk.inline_line = len(lines)
-            for tag, a0, a1, b0, b1 in hunk.ops:
-                if tag == "equal":
-                    emit_equal(a0, a1, b0)
-                elif tag == "delete":
-                    for k in range(a0, a1):
-                        lines.append(old[k])
+            row = hunk.side_line
+            prev_old, prev_new = hunk.old_start, hunk.new_start
+            while prev_old < hunk.old_end or prev_new < hunk.new_end:
+                a, b = left[row], right[row]
+                if self._side_left_kinds[row] == "equal":
+                    # 合并相邻差异块时夹在中间的未修改行只输出一次。
+                    lines.append(old[a - 1])
+                    kinds.append("equal")
+                    labels.append(a)
+                    dual.append((str(a), str(b), None))
+                else:
+                    if a is not None:
+                        if row in left_chars:
+                            char_inline[len(lines)] = left_chars[row]
+                        lines.append(old[a - 1])
                         kinds.append("delete")
-                        labels.append(k + 1)  # 旧文件行号
-                        dual.append((f"{k + 1}−", None, "−"))
-                elif tag == "replace":
-                    # 与并排视图共用相似度配对：插入行出现在正确的
-                    # 旧行之前，避免“if not line.strip”与“stripped=...”
-                    # 被强行配成同一行。
-                    for old_i, new_i in _align_replace_rows(
-                            old[a0:a1], new[b0:b1]):
-                        if old_i is not None:
-                            del_bn = len(lines)
-                            lines.append(old[a0 + old_i])
-                            kinds.append("delete")
-                            labels.append(a0 + old_i + 1)
-                            dual.append((f"{a0 + old_i + 1}−", None, "−"))
-                        else:
-                            del_bn = None
-                        if new_i is not None:
-                            ins_bn = len(lines)
-                            lines.append(new[b0 + new_i])
-                            kinds.append("insert")
-                            labels.append(b0 + new_i + 1)
-                            dual.append((None, f"{b0 + new_i + 1}+", "+"))
-                        else:
-                            ins_bn = None
-                        if old_i is not None and new_i is not None:
-                            segs_old, segs_new = _char_segments(
-                                old[a0 + old_i], new[b0 + new_i])
-                            for a, b in segs_old:
-                                char_inline.setdefault(del_bn, []) \
-                                    .append((a, b, "delete"))
-                            for a, b in segs_new:
-                                char_inline.setdefault(ins_bn, []) \
-                                    .append((a, b, "insert"))
-                else:  # insert
-                    for k in range(b0, b1):
-                        lines.append(new[k])
+                        labels.append(a)
+                        dual.append((f"{a}−", None, "−"))
+                    if b is not None:
+                        if row in right_chars:
+                            char_inline[len(lines)] = right_chars[row]
+                        lines.append(new[b - 1])
                         kinds.append("insert")
-                        labels.append(k + 1)  # 新文件行号
-                        dual.append((None, f"{k + 1}+", "+"))
-            prev_old, prev_new = hunk.old_end, hunk.new_end
+                        labels.append(b)
+                        dual.append((None, f"{b}+", "+"))
+                if a is not None:
+                    prev_old = a
+                if b is not None:
+                    prev_new = b
+                row += 1
         emit_equal(prev_old, len(old), prev_new)
 
         self._inline_kinds = kinds
@@ -1256,7 +1242,6 @@ class DiffEditor(QWidget):
         self._ed_inline.set_text("\n".join(lines))
         self._set_line_backgrounds(self._ed_inline, kinds)
         self._char_ranges[self._ed_inline] = char_inline
-        self._apply_char_highlights()
         self._prefix_overlay.update()
 
     # ------------------------------------------------------------------
