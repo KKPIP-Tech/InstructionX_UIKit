@@ -16,11 +16,75 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from demo.pages.code_editor import create_page
+from demo.main_window import MainWindow
+from demo.pages import USAGE
+from demo.pages.code_editor import (
+    DiffDemoPage, JsonEditorDemoPage, MarkdownEditorDemoPage, create_page,
+)
+from InstructionX_UIKit.code_editor import CodeEditor
+from InstructionX_UIKit.theme import ThemeManager
+
+
+def check_editor_pages(app):
+    window = MainWindow()
+    window.show()
+    try:
+        for key, cls, name in (
+            ("json_editor", JsonEditorDemoPage, "JsonEditor"),
+            ("markdown_editor", MarkdownEditorDemoPage, "MarkdownEditor"),
+            ("diff_editor", DiffDemoPage, "DiffEditor"),
+        ):
+            assert name in USAGE[key]
+            window.navigate(key)
+            app.processEvents()
+            assert "code_editor" not in window._page_cache
+            page = window._page_cache[key]
+            example = page.findChild(cls)
+            assert example.isVisible()
+            if key == "json_editor":
+                assert len(page.findChildren(CodeEditor)) == 1
+                example.editor.set_text('{"标签":3}')
+                example.indent.setCurrentIndex(1)
+                example.format_button.click()
+                assert '    "标签": 3' in example.editor.text()
+                example.editor.set_text('{"标签":')
+                example.format_button.click()
+                assert "无效" in example.status.text() and example.editor.text() == '{"标签":'
+                example.reset_button.click()
+                assert example.editor.indent == 2 and example.editor.validate()
+                example.editor.set_text('{"独立":true}')
+            elif key == "markdown_editor":
+                assert len(page.findChildren(CodeEditor)) == 1
+                example.mode.setCurrentText("源码")
+                example.editor.source_editor().set_text("# 标题\n正文")
+                assert "2 行" in example.status.text()
+                example.mode.setCurrentText("预览")
+                assert example.editor.preview().markdown() == "# 标题\n正文"
+                example.reset.click()
+                assert "UIKit" in example.editor.markdown()
+            else:
+                assert example.diff.hunk_count() > 0
+                example.new_edit.setPlainText(example.old_edit.toPlainText())
+                example.btn_update.click()
+                assert example.diff.hunk_count() == 0
+                example.btn_reset.click()
+                assert example.diff.hunk_count() > 0
+        window.navigate("code_editor")
+        app.processEvents()
+        assert "独立" not in window._page_cache["code_editor"].json_demo.editor.text()
+        window.navigate("json_editor")
+        assert window._page_cache["json_editor"].findChild(JsonEditorDemoPage).editor.json_value() == {"独立": True}
+        print("[通过] 独立加载三类编辑器、保留错误输入和跨页面状态隔离")
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()
 
 
 def main() -> int:
     app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
+    check_editor_pages(app)
     page = create_page()
     page.resize(1000, 800)
     page.show()
