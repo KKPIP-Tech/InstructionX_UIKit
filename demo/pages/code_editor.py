@@ -44,7 +44,10 @@ from InstructionX_UIKit.tokens import MONO_FAMILY
 
 from .common import Section, flow_row, hint_label, make_page, row
 
-__all__ = ["create_page", "EditorDemoPage", "DiffDemoPage"]
+__all__ = [
+    "create_page", "create_json_page", "create_markdown_page", "create_diff_page",
+    "EditorDemoPage", "DiffDemoPage", "JsonEditorDemoPage", "MarkdownEditorDemoPage",
+]
 
 # ---------------------------------------------------------------------------
 # 示例代码（切语言时载入）
@@ -359,7 +362,7 @@ MARKDOWN_SAMPLE = '''# InstructionX UIKit 使用指南
 
 ## 快速开始
 
-1. 安装依赖：`pip install PySide6 qrcode[pil]`
+1. 安装依赖：`pip install -r requirements.txt`
 2. 运行演示：`python main.py`
 3. 在页面中查看每个组件的「用法」代码标签。
 
@@ -375,9 +378,9 @@ btn.clicked.connect(lambda: print("clicked"))
 ## 功能清单
 
 - [x] 设计令牌与主题系统
-- [x] 50+ 组件换肤
+- [x] 组件亮暗主题
 - [x] 原生图表引擎
-- [ ] ~~WebView 内嵌~~（刻意不做）
+- [x] Markdown 文档按需预览
 
 | 模块 | 说明 |
 | ---- | ---- |
@@ -850,23 +853,23 @@ class DiffDemoPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self.old_edit = TextArea(placeholder="原始代码", min_rows=8)
-        self.new_edit = TextArea(placeholder="修改后代码", min_rows=8)
+        self.old_edit = TextArea(placeholder="原始代码", min_rows=8, parent=self)
+        self.new_edit = TextArea(placeholder="修改后代码", min_rows=8, parent=self)
         for edit, text in ((self.old_edit, DIFF_OLD),
                            (self.new_edit, DIFF_NEW)):
             edit.setPlainText(text)
             _apply_mono(edit)
-            edit.setMinimumHeight(170)
+            edit.setMinimumHeight(T("layout.control.h.md") * 6)
 
         self.btn_update = Button("更新对比", variant="primary", size="sm")
         self.btn_reset = Button("还原示例", size="sm")
         self.btn_update.clicked.connect(self.update_diff)
         self.btn_reset.clicked.connect(self._reset_samples)
 
-        edits_row = QWidget()
+        edits_row = QWidget(self)
         edits_lay = QHBoxLayout(edits_row)
         edits_lay.setContentsMargins(0, 0, 0, 0)
-        edits_lay.setSpacing(10)
+        edits_lay.setSpacing(T("layout.inline.gap"))
         edits_lay.addWidget(self._labeled("原始（旧）", self.old_edit), 1)
         edits_lay.addWidget(self._labeled("修改后（新）", self.new_edit), 1)
 
@@ -874,21 +877,18 @@ class DiffDemoPage(QWidget):
         set_property(self.stats_label, "role", "secondary")
         _apply_mono(self.stats_label)
 
-        self.diff = DiffEditor()
-        self.diff.setMinimumHeight(420)
+        self.diff = DiffEditor(parent=self)
+        self.diff.setMinimumHeight(T("layout.control.h.md") * 15)
         self.diff.hunk_changed.connect(self._on_hunk)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(T("layout.card.gap"))
         lay.addWidget(hint_label(
-            "修改左右文本框内容后点「更新对比」实时重算差异。"
-            "模式切换在下方工具条右侧（并排 / 内联 / 自动）；"
-            "拖窄窗口或切到「自动」模式可观察 并排↔内联 的自动切换"
-            "（宽度断点 900px）。"))
+            "修改左右文本后点击「更新对比」。下方工具栏可以切换并排、内联或自动模式。"))
         lay.addWidget(edits_row)
         lay.addWidget(row(self.btn_update, self.btn_reset,
-                          self.stats_label, spacing=10))
+                          self.stats_label))
         lay.addWidget(self.diff, 1)
 
         self.update_diff()
@@ -896,11 +896,11 @@ class DiffDemoPage(QWidget):
     # ------------------------------------------------------------------
     @staticmethod
     def _labeled(title: str, widget: QWidget) -> QWidget:
-        host = QWidget()
+        host = QWidget(widget.parentWidget())
         v = QVBoxLayout(host)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(4)
-        lab = QLabel(title)
+        v.setSpacing(T("space.1"))
+        lab = QLabel(title, host)
         set_property(lab, "role", "secondary")
         v.addWidget(lab)
         v.addWidget(widget)
@@ -936,42 +936,53 @@ class JsonEditorDemoPage(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.editor = JsonEditor(
-            {
-                "workspace": "showcase",
-                "enabled": True,
-                "panels": ["navigator", "inspector", "log"],
-            },
-            indent=2,
-        )
-        self.editor.setMinimumHeight(420)
-        self.status = QLabel("JSON 校验通过")
+        self.editor = JsonEditor(self._sample(), indent=2, parent=self)
+        self.editor.setMinimumHeight(T("layout.control.h.md") * 15)
+        self.status = QLabel("JSON 校验通过", self)
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.PlainText)
         set_property(self.status, "role", "secondary")
-        self.validate_button = Button("校验 JSON", size="sm")
-        self.reset_button = Button("恢复示例", size="sm")
+        self.validate_button = Button("校验 JSON", size="sm", parent=self)
+        self.indent = ComboBox(["缩进 2 格", "缩进 4 格"], size="sm", parent=self)
+        self.indent.setAccessibleName("JSON 格式化缩进")
+        self.format_button = Button("格式化", size="sm", variant="primary", parent=self)
+        self.reset_button = Button("恢复示例", size="sm", parent=self)
         self.validate_button.clicked.connect(self._validate)
+        self.format_button.clicked.connect(self._format)
         self.reset_button.clicked.connect(self._reset)
         self.editor.validation_changed.connect(self._on_validation)
 
-        actions = flow_row(self.validate_button, self.reset_button, spacing=6)
+        actions = flow_row(self.indent, self.format_button, self.validate_button, self.reset_button)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        lay.addWidget(self.editor, 1)
+        lay.setSpacing(T("layout.card.gap"))
         lay.addWidget(actions)
+        lay.addWidget(self.editor, 1)
         lay.addWidget(self.status)
+
+    @staticmethod
+    def _sample():
+        return {
+            "workspace": "showcase",
+            "enabled": True,
+            "panels": ["navigator", "inspector", "log"],
+        }
 
     def _validate(self) -> None:
         self.editor.validate()
 
+    def _format(self) -> None:
+        try:
+            value = self.editor.json_value()
+        except ValueError:
+            return  # 校验信号已将错误显示在状态栏，保留原始输入。
+        self.editor.set_indent(4 if self.indent.currentIndex() == 1 else 2)
+        self.editor.set_json(value)
+
     def _reset(self) -> None:
-        self.editor.set_json(
-            {
-                "workspace": "showcase",
-                "enabled": True,
-                "panels": ["navigator", "inspector", "log"],
-            }
-        )
+        self.indent.setCurrentIndex(0)
+        self.editor.set_indent(2)
+        self.editor.set_json(self._sample())
 
     def _on_validation(self, valid: bool, message: str) -> None:
         self.status.setText("JSON 校验通过" if valid else f"JSON 无效：{message}")
@@ -982,21 +993,31 @@ class MarkdownEditorDemoPage(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.editor = MarkdownEditor(MARKDOWN_SAMPLE, mode="split")
-        self.editor.setMinimumHeight(420)
-        self.mode = ComboBox(["源码", "预览", "分栏"], size="sm")
+        self.editor = MarkdownEditor(MARKDOWN_SAMPLE, mode="split", parent=self)
+        self.editor.setMinimumHeight(T("layout.control.h.md") * 15)
+        self.mode = ComboBox(["源码", "预览", "分栏"], size="sm", parent=self)
+        self.mode.setAccessibleName("Markdown 显示模式")
         self.mode.setCurrentText("分栏")
         self.mode.currentTextChanged.connect(self._on_mode)
-        self.reset = Button("恢复示例", size="sm")
-        self.reset.clicked.connect(lambda: self.editor.set_markdown(MARKDOWN_SAMPLE))
-        self.status = QLabel("Markdown 文本由 Demo 提供")
+        self.reset = Button("恢复示例", size="sm", parent=self)
+        self.reset.clicked.connect(self._reset)
+        self.status = QLabel(self)
         set_property(self.status, "role", "secondary")
+        self.editor.markdown_changed.connect(self._update_count)
+        self._update_count(self.editor.markdown())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(T("layout.card.gap"))
+        lay.addWidget(flow_row(QLabel("模式", self), self.mode, self.reset, self.status))
         lay.addWidget(self.editor, 1)
-        lay.addWidget(flow_row(QLabel("模式"), self.mode, self.reset, spacing=6))
-        lay.addWidget(self.status)
+
+    def _reset(self):
+        self.editor.set_markdown(MARKDOWN_SAMPLE)
+        self._update_count(MARKDOWN_SAMPLE)
+
+    def _update_count(self, text):
+        lines = text.count("\n") + 1
+        self.status.setText(f"{lines} 行    {len(text)} 个字符")
 
     def _on_mode(self, label: str) -> None:
         self.editor.set_mode({"源码": "source", "预览": "preview", "分栏": "split"}[label])
@@ -1005,6 +1026,39 @@ class MarkdownEditorDemoPage(QWidget):
 # ---------------------------------------------------------------------------
 # 页面组装
 # ---------------------------------------------------------------------------
+
+def _single_editor(title, description, section_title, example):
+    section = Section(section_title)
+    section.layout().addWidget(example(parent=section))
+    return make_page(title, description, [section])
+
+
+def create_json_page():
+    """单独加载 JSON 编辑器。"""
+    return _single_editor(
+        "JsonEditor 结构化编辑", "修改下方内容，选择缩进后点击「格式化」。"
+        "可删除一个引号观察错误提示，校验失败时保留原文。",
+        "JSON 校验与格式化", JsonEditorDemoPage,
+    )
+
+
+def create_markdown_page():
+    """单独加载 Markdown 编辑器。"""
+    return _single_editor(
+        "MarkdownEditor 文档编辑", "在左侧修改标题、代码或表格，右侧同步预览。"
+        "拖动中间的分隔线调整比例。切换到源码模式后暂停预览更新。",
+        "源码与预览", MarkdownEditorDemoPage,
+    )
+
+
+def create_diff_page():
+    """单独加载文档差异对比。"""
+    return _single_editor(
+        "DiffEditor 差异对比", "使用上一个和下一个按钮逐块查看差异。"
+        "在自动模式下，宽度不足 900 像素时切换到内联显示。",
+        "文档对比", DiffDemoPage,
+    )
+
 
 def create_page():
     """构建「代码编辑器」演示页（CE_SPEC §5）。"""
