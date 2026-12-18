@@ -25,6 +25,7 @@ from . import (
     icon_library,
     inputs,
     layouts,
+    line_primitive,
     showcase_workbench,
     tokens,
 )
@@ -160,6 +161,7 @@ NAV = [
     ])),
     ("charts", "图表", _register([
         ("charts", "图表（原生引擎）", charts.create_page),
+        ("line_primitive", "QRhi 折线图元", line_primitive.create_page),
     ])),
     ("blueprint", "蓝图", _register([
         ("blueprint", "蓝图（节点图）", blueprint.create_page),
