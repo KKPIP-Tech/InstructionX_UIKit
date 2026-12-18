@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 import csv
 import io
 
-from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt
+from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
+from ._model_view import model_replacement
 
 __all__ = ["DataGrid"]
 
@@ -59,6 +60,9 @@ class DataGrid(QTableView):
         self._row_height = max(16, int(row_height))
         self._empty_text = str(empty_text)
         self._model_signals = []
+        self._model_refresh = QTimer(self)
+        self._model_refresh.setSingleShot(True)
+        self._model_refresh.timeout.connect(self._on_model_changed)
         self._frozen_columns: tuple[int, ...] = ()
         self._frozen_hidden_state: dict[int, bool] = {}
         self._frozen_widths: dict[int, int] = {}
@@ -88,6 +92,7 @@ class DataGrid(QTableView):
         horizontal.setSectionResizeMode(QHeaderView.Interactive)
 
         self._empty_label = QLabel(self.viewport())
+        self._empty_label.setTextFormat(Qt.PlainText)
         self._empty_label.setAlignment(Qt.AlignCenter)
         self._empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         set_property(self._empty_label, "role", "tertiary")
@@ -123,13 +128,18 @@ class DataGrid(QTableView):
     # ------------------------------------------------------------------ 模型
     def setModel(self, model: QAbstractItemModel | None) -> None:  # noqa: N802
         """设置模型并绑定行数变化监听。"""
-        self._disconnect_model_signals()
         if model is not None and not isinstance(model, QAbstractItemModel):
             raise TypeError("DataGrid model 必须是 QAbstractItemModel")
-        super().setModel(model)
-        self._frozen_view.setModel(model)
-        if model is not None and self.selectionModel() is not None:
-            self._frozen_view.setSelectionModel(self.selectionModel())
+        self._disconnect_model_signals()
+        frozen = self._frozen_view
+        with model_replacement(
+            self, self.horizontalHeader(), self.verticalHeader(),
+            frozen, frozen.horizontalHeader(), frozen.verticalHeader(),
+        ):
+            super().setModel(model)
+            frozen.setModel(model)
+            if model is not None and self.selectionModel() is not None:
+                frozen.setSelectionModel(self.selectionModel())
         if model is not None:
             for signal in (
                 model.rowsInserted,
@@ -139,8 +149,8 @@ class DataGrid(QTableView):
                 model.columnsInserted,
                 model.columnsRemoved,
             ):
-                signal.connect(self._on_model_changed)
-                self._model_signals.append(signal)
+                self._model_signals.append(signal.connect(self._on_model_changed))
+            self._model_signals.append(model.destroyed.connect(self._on_model_destroyed))
         self._apply_frozen_columns()
         self._update_empty_overlay()
 
@@ -354,12 +364,15 @@ class DataGrid(QTableView):
         return tuple(diagnostics)
 
     def _disconnect_model_signals(self) -> None:
-        for signal in self._model_signals:
-            try:
-                signal.disconnect(self._on_model_changed)
-            except (RuntimeError, TypeError):
-                pass
+        self._model_refresh.stop()
+        for connection in self._model_signals:
+            self.disconnect(connection)
         self._model_signals.clear()
+
+    def _on_model_destroyed(self) -> None:
+        # 等待 Qt 先清空内部模型指针，不在析构回调中访问模型。
+        self._model_signals.clear()
+        self._model_refresh.start(0)
 
     def _on_model_changed(self, *_args) -> None:
         self._apply_frozen_columns()
@@ -484,8 +497,3 @@ class DataGrid(QTableView):
         super().resizeEvent(event)
         self._update_frozen_geometry()
         self._update_empty_overlay()
-
-    def closeEvent(self, event) -> None:
-        self._disconnect_model_signals()
-        self._frozen_view.deleteLater()
-        super().closeEvent(event)
