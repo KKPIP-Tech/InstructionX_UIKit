@@ -3,7 +3,8 @@
 
 展示 ``InstructionX_UIKit.blueprint`` 节点图组件的完整用法：
 
-- 顶部工具条：运行 / 单步 / 重置 / 适应视图 / 保存 JSON / 加载 JSON +
+- 顶部工具条：运行 / 单步 / 重置 / 适应视图 / 保存 JSON / 加载 JSON /
+  恢复示例图 / 大图基准 +
   状态标签；
 - 中央 ``BlueprintCanvas``：预置「开始→加载图像→预处理→模型推理→
   后处理→保存结果」流水线（exec 链 + image/tensor 数据引脚混排）；
@@ -44,6 +45,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.blueprint import (
     BlueprintCanvas,
     BlueprintGraph,
+    BlueprintNode,
     GraphNodeVisualContribution,
     GraphNodeVisualRegistry,
     NodeRegistry,
@@ -69,6 +71,10 @@ DEMO_OWNER = "uikit-demo"
 OTHER_OWNER = "other-plugin"
 # 本 Demo 自己提供的视觉贡献 ID，UIKit 只消费宿主传入的注册表。
 DEMO_VISUAL_ID = "uikit-demo.cnn-card"
+
+# 大图 Demo 的固定规模。数据与生成逻辑属于 Demo，UIKit 只提供图模型和画布。
+LARGE_GRAPH_NODE_COUNT = 1_000
+LARGE_GRAPH_EDGE_COUNT = 5_000
 
 # ---------------------------------------------------------------------------
 # 节点属性 schema（右侧属性面板用）
@@ -538,8 +544,13 @@ class BlueprintDemoPage(QWidget):
         self.save_button.clicked.connect(self.save_json)
         self.load_button = Button("加载 JSON", size="sm")
         self.load_button.clicked.connect(self.load_json)
+        self.restore_preset_button = Button("恢复示例图", size="sm")
+        self.restore_preset_button.clicked.connect(self.restore_preset)
+        self.large_graph_button = Button("大图基准", size="sm")
+        self.large_graph_button.clicked.connect(self.build_large_graph)
         for btn in (self.run_button, self.step_button, self.reset_button,
-                    self.fit_button, self.save_button, self.load_button):
+                    self.fit_button, self.save_button, self.load_button,
+                    self.restore_preset_button, self.large_graph_button):
             bar.addWidget(btn)
         self.status_label = QLabel("就绪")
         set_property(self.status_label, "role", "secondary")
@@ -717,6 +728,58 @@ class BlueprintDemoPage(QWidget):
         g.add_edge(n_post.id, "img", n_save.id, "img")
         self.preset_ids = [n_start.id, n_load.id, n_pre.id,
                            n_cnn.id, n_post.id, n_save.id]
+
+    def restore_preset(self) -> None:
+        """清空当前 Demo 图并恢复六节点示例图。"""
+        self.reset_run()
+        self.graph.clear()
+        self.graph.clear_history()
+        self._build_preset()
+        self.canvas.clear_selection()
+        self.canvas.fit_view()
+        self.status_label.setText("已恢复示例图（6 节点 / 9 边）")
+
+    def build_large_graph(self) -> None:
+        """构建由 Demo 提供数据的 1000 节点／5000 连线图基准。"""
+        self.reset_run()
+        self.graph.clear()
+        self.graph.clear_history()
+
+        nodes = []
+        input_count = LARGE_GRAPH_EDGE_COUNT // LARGE_GRAPH_NODE_COUNT
+        for index in range(LARGE_GRAPH_NODE_COUNT):
+            node = BlueprintNode(
+                "perf_probe",
+                f"基准节点 {index}",
+                node_id=f"demo-large-node-{index}",
+            )
+            node.accent = "#7A6FC0"
+            node.pos = QPointF((index % 20) * 240.0,
+                               (index // 20) * 160.0)
+            node.add_output("out", "输出", "any")
+            for slot in range(input_count):
+                node.add_input(f"in-{slot}", f"输入 {slot}", "any")
+            nodes.append(node)
+            self.graph.add_node(node)
+
+        for edge_index in range(LARGE_GRAPH_EDGE_COUNT):
+            target = edge_index % LARGE_GRAPH_NODE_COUNT
+            slot = edge_index // LARGE_GRAPH_NODE_COUNT
+            source = (target + slot + 1) % LARGE_GRAPH_NODE_COUNT
+            self.graph.add_edge(
+                nodes[source].id,
+                "out",
+                nodes[target].id,
+                f"in-{slot}",
+            )
+
+        # 基准图是 Demo 数据快照，构建完成后不让生成过程污染用户撤销历史。
+        self.graph.clear_history()
+        self.canvas.clear_selection()
+        self.canvas.fit_view()
+        self.status_label.setText(
+            f"已构建大图基准（{LARGE_GRAPH_NODE_COUNT} 节点 / "
+            f"{LARGE_GRAPH_EDGE_COUNT} 边）")
 
     # ------------------------------------------------------------------ 运行模拟
     def run_all(self) -> None:
