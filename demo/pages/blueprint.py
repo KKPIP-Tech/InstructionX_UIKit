@@ -12,7 +12,7 @@
   ``playground.ParamForm`` 编辑属性（写回 ``node.properties``）；
 - ``GraphNodeVisualContribution``：由本 Demo 提供 CNN 节点视觉 QWidget，
   展示宿主如何传入节点视觉内容和生命周期回调；
-- 底部「命名空间隔离」小节：全部节点类型注册在 ``owner="uikit-demo"``
+- 「用法与命名空间」页签：全部节点类型注册在 ``owner="uikit-demo"``
   命名空间（标准用法示范），另在 ``owner="other-plugin"`` 下注册同名
   但引脚定义不同的 ``load_image``，用小画布展示两个 owner 互不影响。
 
@@ -32,12 +32,15 @@ import time
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -51,13 +54,13 @@ from InstructionX_UIKit.blueprint import (
     NodeRegistry,
     register_node_type,
 )
-from InstructionX_UIKit.components import Button
+from InstructionX_UIKit.components import Button, SegmentedControl
 from InstructionX_UIKit.components.combo_box import ComboBox
 from InstructionX_UIKit.components.slider import Slider
 from InstructionX_UIKit.components.spin_box import SpinBox
-from InstructionX_UIKit.theme import set_font, set_property
+from InstructionX_UIKit.theme import T, set_font, set_property
 
-from .common import CodeBlock, code_label, hint_label
+from .common import CodeBlock, hint_label
 from .playground import ParamForm
 
 __all__ = ["create_page", "register_demo_node_types", "PROPERTY_SCHEMAS"]
@@ -262,7 +265,7 @@ def register_demo_node_types() -> None:
 
     **标准用法示范**：全部类型注册到 ``owner=DEMO_OWNER`` 命名空间——
     同一应用内建议统一用自己的 owner 注册，与其他来源注册的同名类型
-    互不覆盖（见页面底部「命名空间隔离」小节）。
+    互不覆盖（见「用法与命名空间」页签）。
     """
     # 统一为每次注册注入 owner 命名空间（等价于每个调用显式传 owner=...）
     _register = partial(register_node_type, owner=DEMO_OWNER)
@@ -483,41 +486,50 @@ class BlueprintDemoPage(QWidget):
         )
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 24, 24, 24)
-        root.setSpacing(16)
-
-        # 页头：与 make_page 同构（title.lg / 说明 / 代码块），保持全站层级一致
-        head = QWidget()
-        set_property(head, "role", "plain")
-        head_lay = QVBoxLayout(head)
-        head_lay.setContentsMargins(0, 0, 0, 0)
-        head_lay.setSpacing(6)
-
-        title = QLabel("蓝图（节点图）")
+        pad = T("layout.page.pad")
+        root.setContentsMargins(pad, pad, pad, pad)
+        root.setSpacing(T("layout.gutter"))
+        head = QHBoxLayout()
+        head.setSpacing(T("layout.header.gap"))
+        title = QLabel("蓝图（节点图）", self)
         set_font(title, "font.title.lg", "bold")
-        head_lay.addWidget(title)
-        desc = hint_label(
-            "类 UE5 Blueprint / ComfyUI 节点图编辑器。右键空白创建节点、"
-            "引脚拖出连线、Delete 删除选中。「运行 / 单步」为纯 UI 模拟："
-            "仅驱动 ExecutionController 状态指示，不含任何业务逻辑。",
-            max_w=880)
-        head_lay.addWidget(desc)
-        head_lay.addWidget(CodeBlock(
-            'register_node_type("resize", ..., owner="uikit-demo")\n'
-            'registry = GraphNodeVisualRegistry()\n'
-            'canvas = BlueprintCanvas(\n'
-            '    graph, owner="uikit-demo", visual_registry=registry)'))
-        root.addWidget(head)
+        head.addWidget(title)
+        head.addStretch(1)
+        self.section_switch = SegmentedControl(["节点编辑", "用法与命名空间"], parent=self)
+        head.addWidget(self.section_switch)
+        root.addLayout(head)
 
-        root.addLayout(self._build_toolbar())
-
+        self.editor = QWidget(self)
+        editor_layout = QVBoxLayout(self.editor)
+        editor_layout.setContentsMargins(0, 0, 0, 0)
+        editor_layout.setSpacing(T("layout.gutter"))
+        editor_layout.addWidget(hint_label(
+            "拖动节点或分组标题移动，Esc 取消。滚轮缩放，右键拖动画布，右键单击空白处创建节点。"
+            "从引脚拖出连线，Delete 删除选中项。"))
+        editor_layout.addLayout(self._build_toolbar())
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(T("layout.gutter"))
         body.addWidget(self.canvas, 1)
-        body.addWidget(self._build_panel(), 0)
-        root.addLayout(body, 1)
+        self.panel = self._build_panel()
+        body.addWidget(self.panel, 0)
+        editor_layout.addLayout(body, 1)
+        self.status_label = QLabel("就绪", self.editor)
+        self.status_label.setWordWrap(True)
+        self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        set_property(self.status_label, "role", "secondary")
+        editor_layout.addWidget(self.status_label)
+        self.sections = QStackedWidget(self)
+        self.sections.addWidget(self.editor)
+        root.addWidget(self.sections, 1)
 
-        root.addWidget(self._build_owner_section())
+        self.guide = QScrollArea(self)
+        self.guide.setFrameShape(QFrame.NoFrame)
+        self.guide.setWidgetResizable(True)
+        self.guide.setWidget(self._build_owner_section())
+        self.sections.addWidget(self.guide)
+        self.section_switch.currentChanged.connect(self._show_section)
+        self._needs_initial_view = True
+        self._needs_guide_view = True
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -528,10 +540,46 @@ class BlueprintDemoPage(QWidget):
         self._build_preset()
         self._on_selection([])
 
+    def showEvent(self, event) -> None:
+        """首次进入才调整示例视图，切页回来保留用户的位置与缩放。"""
+        super().showEvent(event)
+        if self._needs_initial_view:
+            self._needs_initial_view = False
+            if self.width() < 4 * T("layout.sidebar.w"):
+                self._toggle_panel()
+            self.layout().activate()
+            self.sections.layout().activate()
+            self.editor.layout().activate()
+            self._frame_preset()
+
+    def _frame_preset(self) -> None:
+        # 示例优先以原始大小展示可编辑节点，缩小时仍保留四周拖动空间。
+        bounds = QRectF()
+        for node in self.graph.nodes():
+            bounds = bounds.united(QRectF(node.pos, node.size))
+        self.canvas.fit_view()
+        inset = 2 * T("layout.page.pad")
+        zoom = min(1.0, self.canvas.width() / (bounds.width() + inset),
+                   self.canvas.height() / (bounds.height() + inset))
+        self.canvas.set_zoom(zoom)
+
+    def _show_section(self, index: int) -> None:
+        self.sections.setCurrentIndex(index)
+        if index == 1 and self._needs_guide_view:
+            self._needs_guide_view = False
+            self.owner_canvas.fit_view()
+            if self.owner_canvas.zoom() > 1.0:
+                self.owner_canvas.set_zoom(1.0)
+
+    def _toggle_panel(self) -> None:
+        show = self.panel.isHidden()
+        self.panel.setVisible(show)
+        self.panel_button.setText("收起属性" if show else "展开属性")
+
     # ------------------------------------------------------------------ 工具条
     def _build_toolbar(self) -> QHBoxLayout:
         bar = QHBoxLayout()
-        bar.setSpacing(8)
+        bar.setSpacing(T("layout.inline.gap"))
         self.run_button = Button("运行", variant="primary", size="sm")
         self.run_button.clicked.connect(self.run_all)
         self.step_button = Button("单步", size="sm")
@@ -548,32 +596,32 @@ class BlueprintDemoPage(QWidget):
         self.restore_preset_button.clicked.connect(self.restore_preset)
         self.large_graph_button = Button("大图基准", size="sm")
         self.large_graph_button.clicked.connect(self.build_large_graph)
+        self.panel_button = Button("收起属性", size="sm", parent=self.editor)
+        self.panel_button.clicked.connect(self._toggle_panel)
         for btn in (self.run_button, self.step_button, self.reset_button,
                     self.fit_button, self.save_button, self.load_button,
                     self.restore_preset_button, self.large_graph_button):
             bar.addWidget(btn)
-        self.status_label = QLabel("就绪")
-        set_property(self.status_label, "role", "secondary")
-        bar.addWidget(self.status_label, 1)
+        bar.addStretch(1)
+        bar.addWidget(self.panel_button)
         return bar
 
     # ------------------------------------------------------------------ 属性面板
     def _build_panel(self) -> QFrame:
-        panel = QFrame()
+        panel = QFrame(self.editor)
         panel.setFrameShape(QFrame.Shape.StyledPanel)
         panel.setFixedWidth(300)
         lay = QVBoxLayout(panel)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(8)
-        head = QLabel("属性面板")
-        head_font = head.font()
-        head_font.setBold(True)
-        head.setFont(head_font)
+        pad = T("layout.card.pad_x")
+        lay.setContentsMargins(pad, T("layout.card.pad_top"), pad, T("layout.card.pad_bottom"))
+        lay.setSpacing(T("layout.card.gap"))
+        head = QLabel("属性面板", panel)
+        set_font(head, "font.title.sm", "semibold")
         lay.addWidget(head)
-        self._panel_host = QWidget()
+        self._panel_host = QWidget(panel)
         host_lay = QVBoxLayout(self._panel_host)
         host_lay.setContentsMargins(0, 0, 0, 0)
-        host_lay.setSpacing(6)
+        host_lay.setSpacing(T("layout.field.gap"))
         lay.addWidget(self._panel_host, 1)
         return panel
 
@@ -585,11 +633,20 @@ class BlueprintDemoPage(QWidget):
         小画布以 ``owner=OTHER_OWNER`` 视角创建同名 ``load_image``
         （输出 ``mat``/tensor，与本页画布的 ``img``/image 版本不同）。
         """
-        frame = QFrame()
+        frame = QFrame(self)
         set_property(frame, "role", "card")
         lay = QVBoxLayout(frame)
-        lay.setContentsMargins(16, 14, 16, 16)
-        lay.setSpacing(10)
+        pad = T("layout.card.pad_x")
+        lay.setContentsMargins(pad, T("layout.card.pad_top"), pad, T("layout.card.pad_bottom"))
+        lay.setSpacing(T("layout.gutter"))
+        lay.addWidget(hint_label(
+            "节点类型、数据与运行逻辑由宿主提供。「运行」和「单步」只模拟界面状态，"
+            "不会执行模型或读写节点中的文件。"))
+        lay.addWidget(CodeBlock(
+            'register_node_type("resize", "调整尺寸", "处理", owner="uikit-demo")\n'
+            'registry = GraphNodeVisualRegistry()\n'
+            'canvas = BlueprintCanvas(\n'
+            '    graph, owner="uikit-demo", visual_registry=registry)', caption="用法"))
 
         head = QLabel("命名空间隔离（owner）")
         set_font(head, "font.title.sm", "semibold")
@@ -609,9 +666,9 @@ class BlueprintDemoPage(QWidget):
 
         reg = NodeRegistry.instance()
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(T("layout.gutter"))
         info = QVBoxLayout()
-        info.setSpacing(4)
+        info.setSpacing(T("layout.field.gap"))
         for owner, label in ((DEMO_OWNER, "本页画布"),
                              (OTHER_OWNER, "右侧小画布")):
             spec = reg.spec("load_image", owner=owner)
@@ -626,13 +683,14 @@ class BlueprintDemoPage(QWidget):
 
         # 第二画布：other-plugin 视角（全局内置 start 仍可用）
         other_graph = BlueprintGraph()
-        other_canvas = BlueprintCanvas(other_graph, owner=OTHER_OWNER)
-        other_canvas.setFixedSize(360, 220)
-        n_start = other_canvas.add_node_at("start", QPointF(20, 40))
-        n_load = other_canvas.add_node_at("load_image", QPointF(170, 60))
+        other_canvas = BlueprintCanvas(other_graph, parent=frame, owner=OTHER_OWNER)
+        self.owner_canvas = other_canvas
+        n_start = other_canvas.add_node_at("start", QPointF(16, 68))
+        n_load = other_canvas.add_node_at("load_image", QPointF(220, 104))
         other_graph.add_edge(n_start.id, "out", n_load.id, "in")
-        row.addWidget(other_canvas, 0)
+        row.addWidget(other_canvas, 1)
         lay.addLayout(row)
+        lay.addStretch(1)
         return frame
 
     def _clear_panel(self) -> None:
@@ -706,15 +764,15 @@ class BlueprintDemoPage(QWidget):
     def _build_preset(self) -> None:
         """开始→加载图像→预处理(归一化)→模型推理(CNN)→后处理(边缘检测)→保存。"""
         g = self.graph
-        n_start = self.canvas.add_node_at("start", QPointF(40, 180))
-        n_load = self.canvas.add_node_at("load_image", QPointF(300, 180))
-        n_pre = self.canvas.add_node_at("normalize", QPointF(560, 180))
+        n_start = self.canvas.add_node_at("start", QPointF(40, 60))
+        n_load = self.canvas.add_node_at("load_image", QPointF(292, 60))
+        n_pre = self.canvas.add_node_at("normalize", QPointF(544, 60))
         n_pre.set_title("预处理（归一化）")
-        n_cnn = self.canvas.add_node_at("cnn", QPointF(840, 180))
+        n_cnn = self.canvas.add_node_at("cnn", QPointF(40, 308))
         n_cnn.set_title("模型推理（CNN）")
-        n_post = self.canvas.add_node_at("edge_detect", QPointF(1140, 180))
+        n_post = self.canvas.add_node_at("edge_detect", QPointF(292, 308))
         n_post.set_title("后处理（边缘检测）")
-        n_save = self.canvas.add_node_at("save_result", QPointF(1440, 180))
+        n_save = self.canvas.add_node_at("save_result", QPointF(544, 308))
         # exec 链
         g.add_edge(n_start.id, "out", n_load.id, "in")
         g.add_edge(n_load.id, "out", n_pre.id, "in")
@@ -728,6 +786,7 @@ class BlueprintDemoPage(QWidget):
         g.add_edge(n_post.id, "img", n_save.id, "img")
         self.preset_ids = [n_start.id, n_load.id, n_pre.id,
                            n_cnn.id, n_post.id, n_save.id]
+        g.clear_history()
 
     def restore_preset(self) -> None:
         """清空当前 Demo 图并恢复六节点示例图。"""
@@ -736,7 +795,7 @@ class BlueprintDemoPage(QWidget):
         self.graph.clear_history()
         self._build_preset()
         self.canvas.clear_selection()
-        self.canvas.fit_view()
+        self._frame_preset()
         self.status_label.setText("已恢复示例图（6 节点 / 9 边）")
 
     def build_large_graph(self) -> None:

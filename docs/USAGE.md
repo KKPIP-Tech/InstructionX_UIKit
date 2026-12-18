@@ -2252,6 +2252,10 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 
 类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。该示例数据只属于 Demo，UIKit 不内置这组数据。
 
+打开 Demo 的「蓝图（节点图）」后，默认显示六个节点。按住节点或分组标题拖动，松手后可一次撤销整组位移。
+按 Esc、切换页面或窗口失焦会取消尚未提交的拖动。右键拖动画布，滚轮缩放，右上角可以收起或展开属性面板。
+切换「节点编辑」与「用法与命名空间」会保留当前编辑视图。示例的节点位置、属性面板与模拟执行均由 Demo 管理。
+
 ### 9.1 核心概念
 
 | 概念 | 类 | 说明 |
@@ -2414,7 +2418,7 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 - `NodeRegistry` 内部键为 `(owner, type_name)`；`NodeSpec.owner` 为信息性字段，`register` 未显式传 owner 时回退取它。
 - `NodeRegistry.clear_owner(owner)` 只清理精确 owner 的节点类型，返回按注册顺序排列的类型名；重复调用幂等，传入 `None` 会拒绝，且不会影响全局类型或其他 owner。已创建节点不会因注册项清理而自动销毁。
 
-完整演示见 Demo「蓝图」页底部「命名空间隔离」小节（`demo/pages/blueprint.py`）。
+完整演示见 Demo「蓝图」页的「用法与命名空间」页签（`demo/pages/blueprint.py`）。
 
 ### 9.5 节点视觉贡献契约
 
