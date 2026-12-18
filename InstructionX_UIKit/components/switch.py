@@ -15,7 +15,7 @@
 1.82~1.88 之间（不是拍脑袋的三组数字）。
 """
 
-from PySide6.QtCore import Qt, QVariantAnimation
+from PySide6.QtCore import QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QAbstractButton
 
@@ -138,12 +138,12 @@ class Switch(SizeMixin, QAbstractButton):
         p.setBrush(QColor(T("color.on.primary")))
         p.drawEllipse(int(x), _INSET, int(knob), int(knob))
 
-        # 焦点态：轨道内侧描一圈主色。画在轨道内而非外侧，避免超出控件
+        # 焦点态使用独立令牌。画在轨道内而非外侧，避免超出控件
         # 边界被裁切（自绘控件不参与全局 QSS 的 focus 规则）。
         if self.hasFocus():
             p.setBrush(Qt.NoBrush)
-            p.setPen(QColor(T("color.primary")))
-            p.drawRoundedRect(0.5, 0.5, w - 1, h - 1, radius, radius)
+            p.setPen(QColor(T("color.focus")))
+            p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), radius, radius)
         p.end()
 
     def sizeHint(self):

@@ -45,6 +45,7 @@
 | `color.text.tertiary` | `#98A0AC` | `#6E7684` | 占位符、辅助提示 |
 | `color.text.disabled` | `#C2C8D0` | `#4A515C` | 禁用态文字 / 图标 |
 | `color.primary` | `#3F5E8C` | `#7C98C4` | 品牌主色（钢蓝系） |
+| `color.focus` | `#3F5E8C` | `#7C98C4` | 焦点边框与自绘焦点环，可独立调整 |
 | `color.primary.hover` | `#35507A` | `#93AAD1` | 主色 hover |
 | `color.primary.pressed` | `#2B4266` | `#A9BDDD` | 主色 pressed |
 | `color.primary.subtle` | `#EBEFF5` | `#26324A` | 主色浅底：选中底、徽标底 |
@@ -64,7 +65,8 @@
 
 | 语义 | 适用场景 | 典型组件 |
 |---|---|---|
-| primary | 页面主行动按钮、选中态、链接、focus 边框、进行中步骤 | `Button(variant="primary")`、Tabs 选中、Steps process |
+| primary | 页面主行动按钮、选中态、链接、进行中步骤 | `Button(variant="primary")`、Tabs 选中、Steps process |
+| focus | 键盘焦点与输入焦点 | 按钮、输入框、开关、预算滑块 |
 | success | 操作成功反馈、正向趋势、完成步骤 | Alert success、ResultView success、Statistic 上升箭头 |
 | warning | 需要留意但不阻断的提醒、高亮闪烁 | Alert warning、Notification warning、flash_highlight 默认色 |
 | danger / error | 破坏性操作、校验失败、错误反馈 | Button(variant="danger")、Alert error、表单 error 边框 |
@@ -84,7 +86,7 @@
 | pressed | 主色控件用 `primary.pressed`（亮模式进一步加深；暗模式继续提亮）；中性控件用 `border` 级深底 |
 | subtle | 选中 / 激活背景：`primary.subtle` 底 + `primary` 文字图标（菜单选中、列表选中、ToolButton checked） |
 | disabled | 背景 `bg.muted`、边框 `border`、文字 `text.disabled`；主色按钮禁用态退化为中性灰，不再保留彩色 |
-| focus | 边框变为 `primary`；QSS 不支持外发光（box-shadow），统一用 1px 主色边框表达 |
+| focus | 边框变为 `focus`，默认与主色相同。错误输入框保留 `danger` 边框 |
 
 ### 2.4 对比度说明
 
@@ -366,7 +368,7 @@
 | hover | 边框加深（`border.strong`）或主色描边；填充类控件底色变为 `*.hover`；中性按钮 / 菜单项铺 `bg.muted`；hoverable 卡片叠加 sm 阴影 | QSS `:hover` |
 | pressed | 主色控件底色 `*.pressed`；中性控件铺 `border` 级深底；可配 1~2px 下沉缩放（switch_toggle 预设） | QSS `:pressed` |
 | disabled | 底 `bg.muted`、边 `border`、文字 `text.disabled`；主色按钮退化为灰；禁止仅降透明度（Qt 中不可见度不可控） | QSS `:disabled` / `setEnabled(False)` |
-| focus | 边框 1px `primary`；不做外发光（QSS 不支持 box-shadow） | QSS `:focus` |
+| focus | 边框 1px `focus`，自绘控件使用同一焦点色 | QSS `:focus` |
 | error | 边框 `danger`，hover 时 `danger.hover`；表单组件下方出现 12px 红色错误行；可接 shake 动画 | 动态属性 `[error="true"]`（LineEdit / FormLayout） |
 | loading | 按钮进入加载态：文字清空、宽度收缩为正方形、自绘旋转弧（Button.set_loading）或呼吸透明度（button_morph_loading）；期间禁用点击 | 组件属性 / 动画预设 |
 
