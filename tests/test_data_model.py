@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtCore import QCoreApplication, QPersistentModelIndex, Qt
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -100,6 +100,23 @@ def main() -> int:
             "c", "b", "A", "a"
         ]
 
+    def persistent_sorting() -> None:
+        large = 2**58
+        model = DataModel(["值"], [[large + 1], [large], [large], [], []])
+        refs = [QPersistentModelIndex(model.index(i, 0)) for i in range(5)]
+        during = []
+        model.layoutAboutToBeChanged.connect(
+            lambda: during.append(QPersistentModelIndex(model.index(1, 0)))
+        )
+        model.sort(0)
+        assert [idx.row() for idx in refs] == [2, 0, 1, 3, 4]
+        assert during[0].row() == 0
+        model.sort(0, Qt.DescendingOrder)
+        assert [idx.row() for idx in refs] == [0, 1, 2, 3, 4]
+        assert [idx.row() for idx in during] == [1, 2]
+        model.remove_rows(1)
+        assert not refs[1].isValid() and refs[2].row() == 1
+
     def invalid_schema() -> None:
         for columns in (["name", "name"], [""]):
             try:
@@ -130,6 +147,7 @@ def main() -> int:
     check("可编辑列与 dataChanged", editing_and_signals)
     check("行追加、重置与空单元格", row_lifecycle)
     check("数值、文本和空值排序", sorting)
+    check("精确排序大整数并区分重复行、空行与通知中新建的索引", persistent_sorting)
     check("非法列定义与数据行", invalid_schema)
     check("列级编辑校验器契约", validator_contract)
     return 1 if _FAILURES else 0

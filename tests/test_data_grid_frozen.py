@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QItemSelectionModel, QPersistentModelIndex, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit import DataColumn, DataModel, ThemeManager
+from InstructionX_UIKit import DataColumn, DataFilterProxyModel, DataModel, ThemeManager
 from InstructionX_UIKit.components import DataGrid
 
 
@@ -133,6 +133,32 @@ def main() -> int:
         assert not frozen.isVisible() and grid.viewport().width() > 0
         grid.close()
 
+    def sort_with_selection() -> None:
+        for use_proxy in (False, True):
+            source = DataModel(
+                ["标识", "分数"],
+                [["甲", 6], ["乙", 1], ["丙", 6], ["丁", None], ["戊", 0]],
+            )
+            proxy = DataFilterProxyModel()
+            proxy.setSourceModel(source)
+            model = proxy if use_proxy else source
+            grid = DataGrid(model)
+            grid.set_frozen_columns([0])
+            grid.show()
+            app.processEvents()
+            selection = grid.selectionModel()
+            grid.setCurrentIndex(model.index(2, 0))
+            selection.select(model.index(0, 0), QItemSelectionModel.Select | QItemSelectionModel.Rows)
+            original = QPersistentModelIndex(model.index(2, 1))
+            for order in (Qt.AscendingOrder, Qt.DescendingOrder):
+                source.sort(1, order)
+                app.processEvents()
+                assert grid.currentIndex().data() == "丙"
+                assert grid._frozen_view.currentIndex() == grid.currentIndex()
+                assert {i.data() for i in selection.selectedRows()} == {"甲", "丙"}
+                assert model.index(original.row(), 0).data() == "丙"
+            grid.close()
+
     def selection_and_snapshot() -> None:
         model = DataModel(
             [DataColumn(key, editable=True) for key in "abcde"],
@@ -170,6 +196,7 @@ def main() -> int:
     check("保留原有列显隐状态", preserve_existing_hidden_state)
     check("冻结区排序、选择、双向滚动、行对齐和窄窗恢复", geometry_and_interaction)
     check("冻结列快照与隐藏、调序、带引号多行选区往返", selection_and_snapshot)
+    check("冻结列和代理排序后当前行与多选区跟随同值记录", sort_with_selection)
     app.processEvents()
     return 1 if _FAILURES else 0
 
