@@ -87,7 +87,51 @@ def main() -> int:
             raise AssertionError("非法代理模型未被拒绝")
         panel.deleteLater()
 
+    def proxy_lifecycle() -> None:
+        from PySide6.QtCore import QEvent
+
+        previous = DataFilterProxyModel()
+        panel = FilterPanel(previous)
+        current = DataFilterProxyModel()
+        panel.set_proxy(current)
+        panel.set_filter_text("保留输入")
+        previous.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert panel.proxy() is current
+        current.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        panel.set_filter_columns([1])
+        assert panel.proxy() is None and panel.filter_text() == "保留输入"
+        try:
+            panel.set_proxy(current)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("不能重新绑定已销毁的代理")
+        values = []
+        panel.filter_changed.connect(values.append)
+        panel.clear_filter()
+        panel.set_proxy(DataFilterProxyModel(panel))
+        panel.set_filter_text("重绑")
+        assert panel.proxy().filter_text() == "重绑"
+        assert values == ["", "重绑"]
+        panel.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def last_reference() -> None:
+        from PySide6.QtCore import QEvent
+        from shiboken6 import isValid
+
+        for _ in range(50):
+            panel = FilterPanel(DataFilterProxyModel())
+            panel.set_filter_text("临时")
+            panel.deleteLater()
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert not isValid(panel)
+
     check("代理绑定和清空", proxy_binding_and_clear)
+    check("面板持有代理最后一个引用时连续销毁", last_reference)
+    check("替换模型、宿主销毁代理、独立输入和重新绑定", proxy_lifecycle)
     check("独立输入和参数校验", standalone_input_and_validation)
     app.processEvents()
     return 1 if _FAILURES else 0
