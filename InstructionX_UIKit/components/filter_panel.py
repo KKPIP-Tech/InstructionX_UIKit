@@ -74,10 +74,12 @@ class FilterPanel(QWidget):
             return
         if self._proxy is not None:
             self._proxy.filter_text_changed.disconnect(self._on_proxy_filter_changed)
+            self._proxy.destroyed.disconnect(self._on_proxy_destroyed)
         self._proxy = proxy
         if proxy is None:
             return
         proxy.filter_text_changed.connect(self._on_proxy_filter_changed)
+        proxy.destroyed.connect(self._on_proxy_destroyed)
         if self._filter_columns is not None:
             proxy.set_filter_columns(self._filter_columns)
         with QSignalBlocker(self._search):
@@ -131,6 +133,10 @@ class FilterPanel(QWidget):
             return
         if self._proxy.filter_text() != text:
             self._proxy.set_filter_text(text)
+
+    def _on_proxy_destroyed(self) -> None:
+        """代理由宿主释放时保留输入内容，退回独立过滤条。"""
+        self._proxy = None
 
     def _on_proxy_filter_changed(self, text: str) -> None:
         if self._search.text() != text:
