@@ -504,8 +504,8 @@ class BlueprintDemoPage(QWidget):
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.setSpacing(T("layout.gutter"))
         editor_layout.addWidget(hint_label(
-            "拖动节点或分组标题移动，Esc 取消。滚轮缩放，右键拖动画布，右键单击空白处创建节点。"
-            "从引脚拖出连线，Delete 删除选中项。"))
+            "拖动节点或分组标题移动，滚轮缩放，右键平移或创建节点。"
+            "拖引脚连线，Shift 拖引脚改接，Esc 取消，Delete 删除。"))
         editor_layout.addLayout(self._build_toolbar())
         body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
@@ -642,6 +642,9 @@ class BlueprintDemoPage(QWidget):
         lay.addWidget(hint_label(
             "节点类型、数据与运行逻辑由宿主提供。「运行」和「单步」只模拟界面状态，"
             "不会执行模型或读写节点中的文件。"))
+        lay.addWidget(hint_label(
+            "按住 Shift 从已连接的引脚拖到另一个同方向引脚即可改接。"
+            "多条连线共用引脚时先单击选中要改接的线。按 Esc 或在空白处松手保留原线。"))
         lay.addWidget(CodeBlock(
             'register_node_type("resize", "调整尺寸", "处理", owner="uikit-demo")\n'
             'registry = GraphNodeVisualRegistry()\n'

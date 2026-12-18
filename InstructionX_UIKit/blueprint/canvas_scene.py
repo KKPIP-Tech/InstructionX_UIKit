@@ -12,7 +12,6 @@ from ..theme import T, ThemeManager
 from ..charts.canvas_paths import dashed_paths, line_path, path_from_qpainter
 from ..charts.canvas_static import CanvasStaticScene, _text
 from .canvas import GRID_DOT_R
-from .edge_widget import bezier_path
 from .node_widget import (
     BODY_LINE_H,
     PAD_X,
@@ -108,7 +107,8 @@ def blueprint_scene_key(canvas):
               for edge_id, edge in canvas._edge_widgets.items()
               if edge.hovered or edge.selected or edge.flowing),
         None if canvas._wire is None else (
-            canvas._wire.start, canvas._wire.end, canvas._wire.magnet),
+            canvas._wire.start, canvas._wire.end, canvas._wire.magnet,
+            canvas._wire.reverse, canvas._wire.data_type),
         repr(canvas._wire_target), repr(canvas._band), canvas._drag_moved,
     )
 
@@ -437,11 +437,12 @@ def _overlay_scene(canvas):
         commands.append(("save",))
         commands.append(("translate", QPointF(canvas._offset)))
         commands.append(("scale", canvas._zoom, canvas._zoom))
-        path = path_from_qpainter(bezier_path(wire.start, wire.end))
+        path = wire.path()
         if wire.magnet:
-            _stroke(commands, path, color, 3.0, cap=QCanvasPainter.LineCap.Round)
+            _stroke(commands, path_from_qpainter(path), color, 3.0,
+                    cap=QCanvasPainter.LineCap.Round)
         else:
-            _dashed(commands, bezier_path(wire.start, wire.end), color, 2.0, [4.0, 3.0])
+            _dashed(commands, path, color, 2.0, [4.0, 3.0])
         _circle(commands, wire.end, 3.5, fill=color)
         if canvas._wire_target is not None:
             node_id, pin = canvas._wire_target

@@ -275,6 +275,13 @@ class TempWire(QObject):
         self.end = QPointF(start)
         self.data_type = data_type or "any"
         self.magnet = False
+        self.reverse = False
+
+    def path(self) -> QPainterPath:
+        """从输入端反向拖出时，预览曲线仍按输出到输入的方向生成。"""
+        if self.reverse:
+            return bezier_path(self.end, self.start)
+        return bezier_path(self.start, self.end)
 
     def set_end(self, scene_pt: QPointF) -> None:
         """更新临时线末端（场景坐标）。"""
@@ -282,7 +289,7 @@ class TempWire(QObject):
 
     def draw(self, p: QPainter) -> None:
         """绘制临时线（拖拽中虚线，磁吸时实线加粗）。"""
-        path = bezier_path(self.start, self.end)
+        path = self.path()
         color = QColor(pin_color(self.data_type))
         if self.magnet:
             pen = QPen(color, 3.0)
