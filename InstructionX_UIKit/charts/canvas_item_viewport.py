@@ -255,7 +255,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             if window.windowState() & Qt.WindowMinimized:
                 self._suspend()
             else:
-                QTimer.singleShot(0, self._restore)
+                QTimer.singleShot(0, self, self._restore)
         return super().eventFilter(obj, event)
 
     def _on_theme_changed(self, *_args):
@@ -374,19 +374,39 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
 
     def _fallback_to_rhi(self, reason):
         chart = self._chart
+        if not self._ready or chart._viewport is not self:
+            return
         chart._backend_fallback_reason = str(reason)
         try:
             from .rhi_viewport import create_rhi_viewport
             viewport = create_rhi_viewport(chart)
-        except Exception:
+        except Exception as exc:
             from .viewport import _RasterViewport
+            chart._backend_fallback_reason += f"。RHI 快照视口初始化失败，使用软件绘制：{exc}"
             viewport = _RasterViewport(chart)
+        self._replace_viewport(viewport)
+
+    def _fallback_to_raster(self):
+        """没有可用的 QRhi 时直接使用软件视口，保留图表和流式会话。"""
+        chart = self._chart
+        if not self._ready or chart._viewport is not self:
+            return
+        from .viewport import _RasterViewport
+        chart._backend_fallback_reason = "Canvas 无可用 QRhi，使用软件绘制"
+        chart.invalidate_all_caches()
+        self._replace_viewport(_RasterViewport(chart))
+
+    def _replace_viewport(self, viewport):
+        chart = self._chart
+        focused = self.hasFocus()
         chart._viewport = viewport
         self.close()
         self.deleteLater()
         viewport.setGeometry(chart.rect())
         viewport.show()
         viewport.raise_()
+        if focused:
+            viewport.setFocus(Qt.OtherFocusReason)
 
     def mean_sync_ms(self, window=60):
         samples = self.sync_times[-window:]
@@ -406,10 +426,11 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
 
     def grab_canvas(self, callback):
         if self._view is None or not self.isVisible():
-            QTimer.singleShot(0, lambda: callback(QImage()))
+            QTimer.singleShot(0, self, lambda: callback(QImage()))
             return
         self._sync_now()
-        QTimer.singleShot(0, lambda: callback(self._capture_widget(self)))
+        QTimer.singleShot(0, self, lambda: callback(
+            self._capture_widget(self) if self._ready and self.isVisible() else QImage()))
 
     def _grab_sync(self):
         if self._view is None or not self.isVisible():
