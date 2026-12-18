@@ -547,16 +547,17 @@ class BlueprintCanvas(QWidget):
             visible_scene = self._visible_scene_rect()
         return visible_scene.intersects(QRectF(node.pos, node.size))
 
-    def _update_node_visibility(self, visible_scene: QRectF = None) -> None:
+    def _update_node_visibility(self, visible_scene: QRectF = None, *, node_ids=None) -> None:
         """按可见场景区域切换节点 QWidget，保留节点对象和模型状态。"""
         if visible_scene is None:
             visible_scene = self._visible_scene_rect()
-        for node_id, widget in self._node_widgets.items():
-            node = self.graph.node(node_id)
-            if node is None:
+        ids = self._node_widgets if node_ids is None else node_ids
+        for node_id in ids:
+            widget = self._node_widgets.get(node_id)
+            if widget is None:
                 continue
-            visible = self._node_in_visible_scene(node, visible_scene)
-            if widget.isVisible() != visible:
+            visible = self._node_in_visible_scene(widget.node, visible_scene)
+            if widget.isHidden() == visible:
                 widget.setVisible(visible)
 
     # -- 序列化 -----------------------------------------------------------
@@ -620,7 +621,7 @@ class BlueprintCanvas(QWidget):
         self._spatial_index.insert(
             node.id, QRectF(node.pos, node.size))
         self._node_widgets[node.id] = widget
-        self._update_node_visibility()
+        self._update_node_visibility(node_ids=(node.id,))
         self.update()
 
     def _on_node_removed(self, node_id: str) -> None:
@@ -667,7 +668,7 @@ class BlueprintCanvas(QWidget):
             QRectF(node_widget.node.pos, node_widget.node.size),
         )
         self._refresh_edge_spatial_index(node_widget.node.id)
-        self._update_node_visibility()
+        self._update_node_visibility(node_ids=(node_widget.node.id,))
 
     def _refresh_edge_spatial_index(self, node_id: str) -> None:
         """更新与节点相连的边索引，保持场景几何查询准确。"""
@@ -881,20 +882,26 @@ class BlueprintCanvas(QWidget):
         delta = (QPointF(view_pos) - start_view) / self._zoom
         if not self._drag_moved and delta.manhattanLength() * self._zoom < 2.0:
             return
+        if self._drag_moved:
+            if all(node is None or node.pos == start_pos + delta
+                   for nid, start_pos in starts.items()
+                   for node in (self.graph.node(nid),)):
+                return
         self._drag_moved = True
         defer = bool(getattr(self._viewport, "supports_node_proxy", False))
         live_children = getattr(self._viewport, "live_node_children", False)
         # 受影响边（两端任一在被拖节点上）的旧包围盒仅软件模式的局部
         # 重绘需要；RHI代理模式整幅重绘，跳过该统计开销
-        affected = []
+        affected = {}
         old_rects = []
+        for nid in starts:
+            for edge in self.graph.edges_of(nid):
+                widget = self._edge_widgets.get(edge.id)
+                if widget is not None:
+                    affected[edge.id] = widget
         if not defer:
-            for nid in starts:
-                for e in self.graph.edges_of(nid):
-                    ew = self._edge_widgets.get(e.id)
-                    if ew is not None and ew not in affected:
-                        affected.append(ew)
-                        old_rects.append(ew.bounding_rect())
+            old_rects = [ew.bounding_rect() for ew in affected.values()]
+            old_rects.extend(self._drag_decoration_rects(starts))
         for nid, start_pos in starts.items():
             node = self.graph.node(nid)
             if node is None:
@@ -914,35 +921,60 @@ class BlueprintCanvas(QWidget):
             self._spatial_index.update(
                 nid, QRectF(node.pos, node.size))
         # 多选时先写完所有位置再更新连线，两端读取同一帧的几何。
-        for nid in starts:
-            self._refresh_edge_spatial_index(nid)
+        for edge_id, widget in affected.items():
+            self._edge_spatial_index.update(edge_id, widget.bounding_rect())
+        # 多选拖动时允许原本在视口外的自定义体进入，单个节点不在
+        # 按下期间隐藏，保留 Qt 的鼠标抓取直到松手。
+        if len(starts) > 1:
+            visible_scene = self._visible_scene_rect()
+            for nid in starts:
+                widget = self._node_widgets.get(nid)
+                if (widget is not None and widget.isHidden()
+                        and self._node_in_visible_scene(widget.node, visible_scene)):
+                    widget.show()
         if defer:
-            self._gesture_deferred = True
             self.update()
         else:
-            # 局部重绘：边的新旧包围盒即可（节点控件自行随几何移动重绘）
-            self._update_scene_rects(
-                old_rects + [ew.bounding_rect() for ew in affected])
+            old_rects.extend(ew.bounding_rect() for ew in affected.values())
+            old_rects.extend(self._drag_decoration_rects(starts))
+            self._update_scene_rects(old_rects)
+
+    def _drag_decoration_rects(self, starts):
+        """软件视口还需擦除旧选中光晕与随节点移动的组框。"""
+        shadow = ThemeManager.instance().tokens["shadow.md"]
+        pad = (float(shadow["blur"]) + max(map(abs, shadow["offset"]))) / self._zoom
+        for nid in starts:
+            node = self.graph.node(nid)
+            if node is not None:
+                yield QRectF(node.pos, node.size).adjusted(-pad, -pad, pad, pad)
+        for group in self.graph.groups():
+            if any(nid in starts for nid in group.node_ids):
+                yield self.group_bounds(group.id)
 
     def _end_drag(self, view_pos: QPointF | None = None) -> None:
         # 系统可能合并最后一批移动事件。把松手坐标纳入同一条撤销记录。
         if view_pos is not None:
             self._drag_to(view_pos)
-        start_view, starts = self._drag
+        _, starts = self._drag
         self._drag = None
-        if self._drag_moved:
-            after = {}
-            for nid in starts:
-                node = self.graph.node(nid)
-                if node is not None:
-                    after[nid] = QPointF(node.pos)
-            self.graph.record_node_positions(starts, after)
+        if not self._drag_moved:
+            return
+        self._drag_moved = False
+        # 节点拖动不改变视图或控件尺寸。只恢复被拖动的代理控件和
+        # 引脚热区，避免在松手时对整张图重排布局和重建空间索引。
+        after = {}
+        for nid in starts:
+            widget = self._node_widgets.get(nid)
+            if widget is None:
+                continue
+            after[nid] = QPointF(widget.node.pos)
+            widget.end_gesture_proxy()
+            point = self.scene_to_view(widget.node.pos)
+            widget.move(int(point.x()), int(point.y()))
+        self._update_node_visibility(node_ids=after)
+        if self.graph.record_node_positions(starts, after):
             for nid, position in after.items():
                 self.node_moved.emit(nid, QPointF(position))
-        self._drag_moved = False
-        # 拖动中跳过的代理节点几何落位补偿（引脚热区恢复精确）
-        self._settle_view_gesture()
-        self._update_node_visibility()
 
     # ------------------------------------------------------------------
     # 连线（引脚拖拽）
