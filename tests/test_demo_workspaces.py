@@ -8,7 +8,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QTabBar
 
@@ -57,6 +57,54 @@ def check_tabs(window):
     print("[通过] 标签页搜索、排序、关闭、恢复、常驻首页与内容容量")
 
 
+def check_workspace(window):
+    demo = open_example(window, "workspace_view", workspaces.WorkspaceExample, "WorkspaceView")
+    workspace = demo.workspace
+    assert workspace.is_bottom_panel_visible() and demo.output.line_count() == 1
+    workspace.tab_workspace.set_current_tab("check")
+    assert "检查清单" in demo.output.toPlainText() and demo.output.line_count() == 2
+    handle = workspace.splitter.handle(1)
+    initial = workspace.splitter_sizes()
+    start = handle.rect().center()
+    QTest.mousePress(handle, Qt.LeftButton, pos=start)
+    QTest.mouseMove(handle, start - QPoint(0, 35), delay=20)
+    QTest.mouseRelease(handle, Qt.LeftButton, pos=start)
+    QApplication.processEvents()
+    saved = workspace.splitter_sizes()
+    assert saved[0] < initial[0] and saved[1] > initial[1], (saved, initial)
+    demo.save_button.click()
+    assert demo.restore_button.isEnabled()
+    workspace.restore_splitter_sizes(initial)
+    workspace.bottom_panel._hide_button.click()
+    QApplication.processEvents()
+    assert not demo.save_button.isEnabled() and not workspace.is_bottom_panel_visible()
+    demo.restore_button.click()
+    QApplication.processEvents()
+    assert workspace.is_bottom_panel_visible() and demo.save_button.isEnabled()
+    assert saved == workspace.splitter_sizes(), (saved, workspace.splitter_sizes())
+    print("[通过] 实际拖动分隔条、底栏关闭后恢复比例并保留文档")
+
+
+def check_bottom(window):
+    demo = open_example(window, "bottom_panel", workspaces.BottomExample, "BottomPanel")
+    demo.choice.set_current(1)
+    demo.note.setPlainText("临时记录")
+    demo.panel._hide_button.click()
+    assert demo.show_button.isEnabled() and not demo.panel.isVisible()
+    demo.show_button.click()
+    demo.allow_close.click()
+    assert not demo.panel.is_closable() and demo.panel._hide_button.isHidden()
+    for _ in range(12):
+        demo.choice.set_current(0)
+        assert demo.panel.content() is demo.output and demo.output.isVisible()
+        assert demo.note.parent() is demo and not demo.note.isVisible()
+        demo.choice.set_current(1)
+        assert demo.panel.content() is demo.note and demo.note.isVisible()
+        assert demo.output.parent() is demo and not demo.output.isVisible()
+    assert demo.note.toPlainText() == "临时记录"
+    print("[通过] 底部面板切换、隐藏和复用后内容与父子关系正确")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -64,6 +112,8 @@ def main():
     window.show()
     try:
         check_tabs(window)
+        check_workspace(window)
+        check_bottom(window)
     finally:
         window.close()
         app.processEvents()
