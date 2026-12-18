@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
 """BlueprintCanvas 的直接 QCanvasPainterWidget RHI 视口。"""
 
+import math
 import time
 
 from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPainterWidget
-from PySide6.QtCore import Qt, QRectF
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor
 
 from ..charts.canvas_item_viewport import CanvasItemLineChartViewport
 from ..charts.canvas_static import CanvasStaticScene
 from .canvas_scene import (
     _DragNodeScene,
+    _PanNodeScene,
     _overlay_scene,
     blueprint_flow_key,
     blueprint_scene_key,
@@ -91,7 +93,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._reset_drag_layer()
 
     def prePaint(self, painter):  # noqa: N802
-        """每个视口在拖动或框选期间最多保留一张原生分辨率透明节点层。"""
+        """拖动、平移或框选期间最多保留一张原生分辨率透明节点层。"""
         scene = self._component_scene
         if not isinstance(scene, _DragNodeScene):
             if self._canvas._drag is None:
@@ -106,6 +108,25 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             gesture = self._canvas._band[0]
         size = self.renderTarget().pixelSize()
         ratio = self.devicePixelRatioF()
+        target = QRectF(self.rect())
+        shift = QPointF()
+        if isinstance(scene, _PanNodeScene):
+            if not (self._canvas._panning or self._canvas._rpan):
+                return
+            if self.size().isEmpty() or size.isEmpty():
+                return
+            gesture = self._canvas._pan_start
+            # 预取区的边距取整到物理像素，绘制密度仍取当前帧实际目标尺寸。
+            sx, sy = size.width() / self.width(), size.height() / self.height()
+            dx, dy = scene.delta.x() * sx, scene.delta.y() * sy
+            if abs(dx - round(dx)) > 1e-6 or abs(dy - round(dy)) > 1e-6:
+                # 半像素平移会二次采样文字，直接按该帧的位置绘制。
+                return
+            x, y = math.ceil(scene.margin * sx), math.ceil(scene.margin * sy)
+            shift = QPointF(x / sx, y / sy)
+            target = target.adjusted(-shift.x(), -shift.y(), shift.x(), shift.y())
+            target.translate(scene.delta)
+            size = size + QSize(2 * x, 2 * y)
         geometry = (size, ratio, self.sampleCount())
         if gesture is None:
             # 松手帧只能沿用已就绪、静止节点和尺寸均匹配的透明层。
@@ -141,8 +162,9 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self.beginCanvasPainting(self._drag_canvas)
             try:
                 # 离屏目标以物理像素为单位，最终按 1:1 合成，保留小数 DPR。
-                commands = (("scale", size.width() / self.width(),
-                             size.height() / self.height()), *scene.background.commands)
+                commands = (("scale", size.width() / target.width(),
+                             size.height() / target.height()), ("translate", shift),
+                            *scene.background.commands)
                 CanvasStaticScene(commands, None).draw(painter)
             finally:
                 self.endCanvasPainting()
@@ -155,7 +177,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                 return
             self._drag_image = image
         scene.image = self._drag_image
-        scene.destination = QRectF(self.rect())
+        scene.destination = target
 
     def _init_viewport(self, canvas):
         _ViewportMixin._init_viewport(self, canvas)
@@ -168,6 +190,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._canvas._canvas_drag_edges = None
         self._canvas._canvas_view_edges = None
         self._canvas._canvas_drag_background = None
+        self._canvas._canvas_pan_nodes = None
         super()._on_theme_changed(*_args)
 
     def update(self, *_args):
@@ -224,7 +247,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                 self._sync_dirty = True
             elif settling:
                 self._canvas._canvas_drag_edges = None
-        elif (not self._canvas._drag_moved and self._canvas._band is None
+        elif (not key.panning and not self._canvas._drag_moved and self._canvas._band is None
               and isinstance(self._component_scene, _DragNodeScene)):
             # 已提交的落点没有再变化，沿用最终的连线和节点命令，
             # 不再扫描空间索引构建一份相同的场景。

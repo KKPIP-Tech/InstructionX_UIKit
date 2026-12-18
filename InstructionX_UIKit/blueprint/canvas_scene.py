@@ -46,6 +46,21 @@ class _DragNodeScene(CanvasStaticScene):
         super().draw(painter)
 
 
+class _PanNodeScene(_DragNodeScene):
+    """静止节点层只按物理整像素平移，回退时用原可见区矢量命令。"""
+
+    def __init__(self, background, key, size, delta, margin, direct):
+        super().__init__(background, direct, key, size)
+        self.delta = delta
+        self.margin = margin
+
+    def draw(self, painter):
+        if self.image is None:
+            CanvasStaticScene.draw(self, painter)
+        else:
+            painter.drawImage(self.image, self.destination)
+
+
 def _stroke(commands, path, color, width=1.0, cap=QCanvasPainter.LineCap.Square,
             join=QCanvasPainter.LineJoin.Miter):
     commands.append(("stroke_pen", path, QColor(color), float(width), cap, join))
@@ -105,6 +120,7 @@ class _SceneKey(NamedTuple):
     target: str
     band: str
     dragging: bool
+    panning: bool
 
 
 def blueprint_scene_key(canvas):
@@ -126,6 +142,7 @@ def blueprint_scene_key(canvas):
             wire.start.x(), wire.start.y(), wire.end.x(), wire.end.y(),
             wire.magnet, wire.reverse, wire.data_type),
         repr(canvas._wire_target), repr(canvas._band), canvas._drag_moved,
+        canvas._gesture_deferred and (canvas._panning or canvas._rpan),
     )
 
 
@@ -534,6 +551,32 @@ def _clip_live_content(canvas, widget):
         widget._canvas_clipped = True
 
 
+def _pan_nodes(canvas, key, visible):
+    """只保留当前视口与短距离预取区，离开时按相同密度重建。"""
+    cache_key = (key.revision, key.nodes, key.selection[0], key.view[:3], key.view[-1])
+    margin = min(96, min(canvas.width(), canvas.height()) // 8)
+    direct = []
+    for widget in visible:
+        _node(direct, canvas, widget)
+    cached = getattr(canvas, "_canvas_pan_nodes", None)
+    if cached is not None and cached[0].key == cache_key:
+        background, origin = cached
+        delta = canvas._offset - origin
+        if max(abs(delta.x()), abs(delta.y())) <= margin:
+            return _PanNodeScene(background, key, canvas.size(), delta, margin, direct)
+    # 节点层只需要覆盖预取范围和边界引脚，不能把视口预取区再叠加一遍。
+    scene = canvas._visible_scene_rect(margin + (PIN_DOT_R + 5) * canvas._zoom)
+    widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(scene)
+               if nid in canvas._node_widgets]
+    widgets.sort(key=lambda item: item._stack_order)
+    commands = []
+    for widget in widgets:
+        _node(commands, canvas, widget)
+    background = CanvasStaticScene(commands, cache_key)
+    canvas._canvas_pan_nodes = (background, QPointF(canvas._offset))
+    return _PanNodeScene(background, key, canvas.size(), QPointF(), margin, direct)
+
+
 def _node_scenes(canvas, key, moving=()):
     visible_scene = canvas._visible_scene_rect()
     widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(visible_scene)
@@ -543,6 +586,12 @@ def _node_scenes(canvas, key, moving=()):
         if (widget._body is not None or widget.node.status == "running"
                 or widget._canvas_clipped):
             _clip_live_content(canvas, widget)
+    if (key.panning and not key.dragging and canvas._band is None and not moving
+            and (len(widgets) >= 48 or getattr(canvas, "_canvas_pan_nodes", None))
+            and not canvas._zooming and not any(w.node.status == "running" for w in widgets)):
+        canvas._canvas_drag_background = None
+        return _pan_nodes(canvas, key, widgets)
+    canvas._canvas_pan_nodes = None
     # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
     # 新节点也保留在前景，以免合成改变重叠次序。
     split = 0
