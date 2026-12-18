@@ -1244,6 +1244,19 @@ diagnostics = windows.restore_layout(snapshot)
 随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
 面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
 
+在所有 Dock 都由当前管理器托管的窗口中，`save_layout()` 还会在 JSON 的可选
+`dock_state` 字段中保存 Qt 窗口状态。这样可恢复手动拖动产生的嵌套分栏、宽高和当前标签。
+快照只应来自可信的宿主配置。状态上限为 1 MiB，包含校验信息。旧快照、损坏状态、
+修改过的面板位置、不同工作区或面板集合均使用结构化布局恢复。浮动窗口仍受当前屏幕约束。
+
+Qt 的窗口状态同时包含工具栏。宿主要一起恢复它们时，为每个工具栏设置稳定、唯一的
+`objectName`，并在两个调用中都传入 `include_toolbars=True`。默认保留宿主工具栏。
+
+```python
+snapshot = docks.save_layout(include_toolbars=True)
+diagnostics = docks.restore_layout(snapshot, include_toolbars=True)
+```
+
 `TabWorkspace` 通过稳定 ID 管理标签顺序和关闭请求，标签内容由调用方提供。
 
 ```python

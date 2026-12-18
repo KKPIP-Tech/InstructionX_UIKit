@@ -66,6 +66,7 @@ class ShowcaseWorkbench(QMainWindow):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("showcase-workbench")
+        self.setDockNestingEnabled(True)
         self.setWindowTitle("UIKit Showcase Workbench")
         self.resize(1120, 700)
         self.setMinimumSize(860, 560)
@@ -411,7 +412,7 @@ class ShowcaseWorkbench(QMainWindow):
         )
 
     def _save_layout(self) -> None:
-        self._layout_snapshot = self._dock.save_layout().to_dict()
+        self._layout_snapshot = self._dock.save_layout(include_toolbars=True).to_dict()
         self._status.setText("Demo 布局已保存到内存")
 
     def _restore_layout(self) -> None:
@@ -419,7 +420,9 @@ class ShowcaseWorkbench(QMainWindow):
             self._status.setText("尚未保存 Demo 布局")
             return
         layout = WorkspaceLayout.from_dict(self._layout_snapshot)
-        diagnostics = self._dock.restore_layout(layout, show_missing=True)
+        diagnostics = self._dock.restore_layout(
+            layout, show_missing=True, include_toolbars=True,
+        )
         self._status.setText(
             "Demo 布局已恢复" if not diagnostics
             else "Demo 布局已恢复，存在诊断信息"
