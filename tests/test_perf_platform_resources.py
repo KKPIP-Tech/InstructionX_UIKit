@@ -8,7 +8,51 @@ import types
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 SCRIPT = ROOT / "tests" / "perf" / "run_realtime.py"
+
+
+def memory_sampling():
+    import csv
+    import os
+    import tempfile
+    import time
+    from tests.perf.memory_trace import memory_trace
+
+    with memory_trace(None):
+        pass
+    if sys.platform != "win32":
+        try:
+            with memory_trace(ROOT / "temp/unsupported-memory.csv"):
+                raise AssertionError("其他系统不能生成 Windows 内存报告")
+        except RuntimeError:
+            return
+
+    (ROOT / "temp").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
+        path = Path(directory) / "pressure.csv"
+        try:
+            with memory_trace(path):
+                time.sleep(1)
+                raise ValueError("模拟测试异常")
+        except ValueError as exc:
+            assert str(exc) == "模拟测试异常"
+        before = path.read_bytes()
+        rows = list(csv.DictReader(before.decode("utf-8").splitlines()))
+        assert len(rows) >= 2
+        assert all(int(row["pid"]) == os.getpid() for row in rows)
+        assert all(int(row["physical_bytes"]) > 0 and float(row["available_mib"]) >= 0
+                   for row in rows)
+        assert all(float(b["time"]) > float(a["time"]) for a, b in zip(rows, rows[1:]))
+        # 受限桌面或不支持的结构允许空值，但不能将缺失写成零。
+        faults = [int(row["process_hard_faults"]) for row in rows if row["process_hard_faults"]]
+        assert faults == sorted(faults)
+        try:
+            with memory_trace(path):
+                raise AssertionError("不应替换已有记录")
+        except FileExistsError:
+            assert path.read_bytes() == before
 
 
 def main():
@@ -73,6 +117,8 @@ def main():
         module.platform.system = original_system
     assert activated and mode == "qt-activation"
     print("[通过] 非 Windows 性能窗口使用 Qt 激活并单独标记输入模式")
+    memory_sampling()
+    print("[通过] 系统内存采样按平台启用，保留异常轮次并禁止覆盖")
     return 0
 
 

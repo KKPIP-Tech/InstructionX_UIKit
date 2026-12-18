@@ -23,8 +23,9 @@ from PySide6.QtWidgets import QApplication
 from demo.main_window import MainWindow
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
-from tests.perf.qt_frame_probe import EventStats, ProfiledApplication
+from tests.perf.qt_frame_probe import EventStats, ProfiledApplication, device_info, position_window
 from tests.perf.run_realtime import process_sample
+from tests.perf.memory_trace import memory_trace
 
 
 class DeactivatedDrag(Exception):
@@ -280,6 +281,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
         received = [stamp for stamp, _ in trace.moves]
         result = {
             "node": target.node.type_name, "zoom": zoom, "seconds": released - began,
+            "start_counter": began,
             "resources_before": resources_before, "resources_after": process_sample(),
             "canvas_size": [canvas.width(), canvas.height()],
             "pointer_updates": len(sent), "mouse_moves": len(trace.moves),
@@ -342,6 +344,8 @@ def main():
                         help="Qt 事件模式下允许因失焦回滚而重测的总次数，默认不重测")
     parser.add_argument("--large", action="store_true", help="使用千节点示例")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--memory-trace", action="store_true",
+                        help="Windows 独立进程每 250 毫秒采集系统内存与本进程硬缺页")
     parser.add_argument("--trace", action="store_true",
                         help="在报告旁输出各轮原始事件与 Qt 画面提交时间 CSV")
     parser.add_argument("--profile-events", action="store_true",
@@ -358,6 +362,10 @@ def main():
     mode = "native" if args.native_mouse else "qt"
     if args.output is None:
         args.output = ROOT / "temp" / f"blueprint_{mode}.json"
+    if args.memory_trace and (args.output.exists() or args.output.with_suffix(".memory.csv").exists()):
+        parser.error("报告已存在，请指定新的 --output 以保留原始记录")
+    if args.memory_trace and sys.platform != "win32":
+        parser.error("系统内存计数器仅适用于 Windows")
 
     app_class = ProfiledApplication if args.profile_events else QApplication
     app = QApplication.instance() or app_class([])
@@ -377,7 +385,7 @@ def main():
         # 正常移动被误认成丢失松手，也不会拦截用户在其他应用中的操作。
         window.setWindowFlag(Qt.WindowTransparentForInput)
         window.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
-    window.resize(1440, 900)
+    position_window(window, app.primaryScreen(), 1440, 900)
     window.showMaximized() if args.maximized else window.show()
     window.navigate("blueprint")
     QTest.qWait(600)
@@ -394,9 +402,13 @@ def main():
         assert viewport.active_backend() == "canvas-widget"
         report = {
             "input": mode, "scope": "事件至 Qt 提交及松手处理，未测显示器实际呈现",
+            "test": subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+            "memory_trace": args.output.with_suffix(".memory.csv").name if args.memory_trace else None,
             "source": subprocess.check_output(
                 ["git", "rev-parse", "uniform_style"], cwd=ROOT, text=True).strip(),
             "api": viewport.rhi_api(), "dpr": window.devicePixelRatioF(),
+            "device": device_info(viewport),
             "qt": qVersion(), "platform": app.platformName(),
             "refresh_hz": window.screen().refreshRate(),
             "window_size": list(window.size().toTuple()),
@@ -412,39 +424,44 @@ def main():
                                    encoding="utf-8")
 
         save()
-        for index in range(args.rounds):
-            for node_id in ids:
-                trace_path = (args.output.with_suffix(f".{len(report['cases']) + 1:02d}.csv")
-                              if args.trace else None)
-                while True:
-                    started = time.perf_counter()
-                    try:
-                        result = drag(window, page, node_id, args.zoom, args.native_mouse,
-                                      args.seconds, trace_path)
-                    except DeactivatedDrag as exc:
-                        report["deactivated"].append({
-                            "round": index + 1, "node": page.graph.node(node_id).type_name,
-                            "seconds": time.perf_counter() - started, "events": exc.args[0],
-                        })
-                        save()
-                        if len(report["deactivated"]) > args.retry_deactivated:
-                            raise
-                        print("检测到窗口失焦，已核对回滚，整轮重测", file=sys.stderr)
-                        continue
-                    report["cases"].append({**result, "round": index + 1})
-                    save()
-                    break
-        if any(max(case["release_processing_ms"], case["release_to_submission_ms"],
-                   case["max_gap_ms"]) >= 100
-               for case in report["cases"]):
-            report["status"] = "failed"
-            save()
-            raise AssertionError("出现至少 100 毫秒的拖动停顿或松手延迟")
-        report["status"] = "passed"
-        save()
+        with memory_trace(args.output.with_suffix(".memory.csv") if args.memory_trace else None):
+            measure_rounds(args, ids, report, save, window, page)
     finally:
         window.close()
         QTest.qWait(80)
+
+
+def measure_rounds(args, ids, report, save, window, page):
+    for index in range(args.rounds):
+        for node_id in ids:
+            trace_path = (args.output.with_suffix(f".{len(report['cases']) + 1:02d}.csv")
+                          if args.trace else None)
+            while True:
+                started = time.perf_counter()
+                try:
+                    result = drag(window, page, node_id, args.zoom, args.native_mouse,
+                                  args.seconds, trace_path)
+                except DeactivatedDrag as exc:
+                    report["deactivated"].append({
+                        "round": index + 1, "node": page.graph.node(node_id).type_name,
+                        "seconds": time.perf_counter() - started, "events": exc.args[0],
+                    })
+                    save()
+                    if len(report["deactivated"]) > args.retry_deactivated:
+                        raise
+                    print("检测到窗口失焦，已核对回滚，整轮重测", file=sys.stderr)
+                    continue
+                report["cases"].append({**result, "round": index + 1})
+                save()
+                break
+    if any(max(case["release_processing_ms"], case["release_to_submission_ms"],
+               case["max_gap_ms"]) >= 100
+           for case in report["cases"]):
+        report["status"] = "failed"
+        save()
+        raise AssertionError("出现至少 100 毫秒的拖动停顿或松手延迟")
+    report["status"] = "passed"
+    save()
 
 
 if __name__ == "__main__":
