@@ -1373,6 +1373,55 @@ def _():
 # 7. 画布：橡皮筋框选 / Ctrl 多选 / Delete
 # ---------------------------------------------------------------------------
 
+@check("蓝图只发最终选区，保持顺序、Ctrl 追加和边选择，忽略重复或已失效节点")
+def _():
+    graph, canvas = make_canvas()
+    for key in "abc":
+        node = BlueprintNode("item", key, node_id=key)
+        node.add_input("i")
+        node.add_output("o")
+        graph.add_node(node)
+    edge = graph.add_edge("a", "o", "b", "i")
+    events = []
+    canvas.selection_changed.connect(lambda ids: events.append((ids, canvas.selected_edges())))
+    canvas.clear_selection()
+    canvas.select_nodes(iter(["b", "a", "b", "缺失"]))
+    canvas.select_nodes(["b", "a"])
+    canvas.toggle_node_selected("缺失")
+    assert_eq(events, [(["b", "a"], [])])
+    stayed = canvas.node_widget("a")
+    calls = []
+    original = stayed.set_selected
+
+    def tracked(on):
+        calls.append(on)
+        original(on)
+
+    stayed.set_selected = tracked
+    try:
+        canvas.select_nodes(["a", "c"])
+        canvas.select_nodes(["c", "a"])
+        assert_eq(calls, [])
+        assert_true(stayed.is_selected() and not canvas.node_widget("b").is_selected())
+    finally:
+        stayed.set_selected = original
+    canvas._select_edge(edge.id, True)
+    canvas._select_edge(edge.id, True)
+    canvas.select_nodes(["a", "b"], additive=True)
+    assert_true(canvas._edge_widgets[edge.id].selected)
+    canvas.select_nodes(["c", "a", "b"])
+    assert_true(not canvas._edge_widgets[edge.id].selected)
+    canvas._select_edge(edge.id, False)
+    graph.remove_edge(edge.id)
+    canvas.clear_selection()
+    assert_eq(events, [
+        (["b", "a"], []), (["a", "c"], []), (["c", "a"], []),
+        (["c", "a"], [edge.id]), (["c", "a", "b"], [edge.id]),
+        (["c", "a", "b"], []), ([], [edge.id]), ([], []),
+    ])
+    canvas.close()
+
+
 @check("图与画布一次删除多个节点和连线，撤销恢复对象、顺序、分组和关联索引")
 def _():
     graph, canvas = make_canvas()
