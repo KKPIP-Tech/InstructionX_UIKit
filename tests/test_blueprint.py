@@ -1339,6 +1339,43 @@ def _():
         canvas.close()
 
 
+@check("画布：屏幕外引脚按需创建，首次显示和移出再返回保留原生拖线与几何")
+def _():
+    graph, canvas = make_canvas()
+    try:
+        for index in range(16):
+            node = BlueprintNode("item", str(index), node_id=str(index))
+            node.pos = QPointF(30 + index * 2100, 30)
+            node.add_input("i")
+            node.add_output("o")
+            graph.add_node(node)
+        app.processEvents()
+        first = canvas.node_widget("0")
+        assert_true(first._handles_ready and len(first._handles) == 2)
+        assert_eq(sum(len(w._handles) for w in canvas._node_widgets.values()), 2)
+        hidden = canvas.node_widget("7")
+        hidden.node.add_input("later")
+        assert_true(not hidden._handles)
+        pin = hidden.pin_widget("later")
+        assert_true(not pin.isVisible() and pin.y() > hidden.pin_widget("i").y())
+        canvas.set_zoom(0.6)
+        canvas.center_on("7")
+        app.processEvents()
+        assert_true(hidden.pin_widget("later") is pin and pin.isVisible())
+        canvas.center_on("11")
+        app.processEvents()
+        target = canvas.node_widget("11")
+        assert_true(target._handles_ready and target.pin_widget("o").isVisible())
+        QTest.mousePress(target.pin_widget("o"), Qt.LeftButton)
+        assert_true(canvas._wire is not None)
+        QTest.keyClick(canvas, Qt.Key_Escape)
+        assert_true(canvas._wire is None)
+        canvas.center_on("7")
+        assert_true(hidden.pin_widget("later") is pin and pin.isVisible())
+    finally:
+        canvas.close()
+
+
 @check("画布：QTest 模拟引脚拖拽建边（临时线 + 磁吸）")
 def _():
     register_test_types()
