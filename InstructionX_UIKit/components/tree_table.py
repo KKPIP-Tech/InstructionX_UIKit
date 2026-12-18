@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt, QSize
+from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt, QSize, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from ._model_view import model_replacement
 
 __all__ = ["TreeTable"]
 
@@ -53,6 +54,9 @@ class TreeTable(QTreeView):
         self._row_height = max(16, int(row_height))
         self._empty_text = str(empty_text)
         self._model_signals = []
+        self._model_refresh = QTimer(self)
+        self._model_refresh.setSingleShot(True)
+        self._model_refresh.timeout.connect(self._update_empty_overlay)
 
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -73,6 +77,7 @@ class TreeTable(QTreeView):
         header.setSectionResizeMode(QHeaderView.Interactive)
 
         self._empty_label = QLabel(self.viewport())
+        self._empty_label.setTextFormat(Qt.PlainText)
         self._empty_label.setAlignment(Qt.AlignCenter)
         self._empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         set_property(self._empty_label, "role", "tertiary")
@@ -86,10 +91,11 @@ class TreeTable(QTreeView):
 
     def setModel(self, model: QAbstractItemModel | None) -> None:  # noqa: N802
         """设置层级模型并绑定空态监听。"""
-        self._disconnect_model_signals()
         if model is not None and not isinstance(model, QAbstractItemModel):
             raise TypeError("TreeTable model 必须是 QAbstractItemModel")
-        super().setModel(model)
+        self._disconnect_model_signals()
+        with model_replacement(self, self.header()):
+            super().setModel(model)
         if model is not None:
             for signal in (
                 model.rowsInserted,
@@ -99,8 +105,8 @@ class TreeTable(QTreeView):
                 model.columnsInserted,
                 model.columnsRemoved,
             ):
-                signal.connect(self._on_model_changed)
-                self._model_signals.append(signal)
+                self._model_signals.append(signal.connect(self._on_model_changed))
+            self._model_signals.append(model.destroyed.connect(self._on_model_destroyed))
         self._update_empty_overlay()
 
     def set_model(self, model: QAbstractItemModel | None) -> None:
@@ -148,17 +154,15 @@ class TreeTable(QTreeView):
         super().resizeEvent(event)
         self._update_empty_overlay()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
-        self._disconnect_model_signals()
-        super().closeEvent(event)
-
     def _disconnect_model_signals(self) -> None:
-        for signal in self._model_signals:
-            try:
-                signal.disconnect(self._on_model_changed)
-            except (RuntimeError, TypeError):
-                pass
+        self._model_refresh.stop()
+        for connection in self._model_signals:
+            self.disconnect(connection)
         self._model_signals.clear()
+
+    def _on_model_destroyed(self) -> None:
+        self._model_signals.clear()
+        self._model_refresh.start(0)
 
     def _on_model_changed(self, *_args) -> None:
         self._update_empty_overlay()
