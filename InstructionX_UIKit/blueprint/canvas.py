@@ -77,7 +77,7 @@ class BlueprintCanvas(QWidget):
         edge_created(object): 新边建立（``Edge``，含菜单自动连接产生的）。
         edge_reconnected(object): 已有连线改接（``Edge``，保持原 ID）。
         edge_removed(str): 边被移除（边 id）。
-        selection_changed(list): 选中节点 id 列表变化。
+        selection_changed(list): 选区变化时发送最终节点 ID，边可由 selected_edges() 读取。
 
     交互注记：``body_builder`` 注入的节点体容器被画布整体置为鼠标透明
     （``WA_TransparentForMouseEvents``），保证节点体区域按下仍能拖动
@@ -712,8 +712,9 @@ class BlueprintCanvas(QWidget):
             widget.deleteLater()
         if edge_id in self._selected_edges:
             self._selected_edges.remove(edge_id)
-            if self.graph._removal_depth:
-                self._selection_pending = True
+            self._selection_pending = True
+            if not self.graph._removal_depth:
+                self._flush_removed_selection()
         self._execution._refresh_path()
         self.edge_removed.emit(edge_id)
         self.update()
@@ -807,63 +808,52 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     # 选择
     # ------------------------------------------------------------------
+    def _set_selection(self, node_ids, edge_ids) -> None:
+        """按传入顺序保留有效 ID，只切换差集并在操作完成后通知一次。"""
+        nodes = dict.fromkeys(nid for nid in node_ids if nid in self._node_widgets)
+        edges = dict.fromkeys(eid for eid in edge_ids if eid in self._edge_widgets)
+        next_nodes, next_edges = list(nodes), list(edges)
+        if next_nodes == self._selected_nodes and next_edges == self._selected_edges:
+            return
+        for nid in nodes.keys() ^ set(self._selected_nodes):
+            widget = self._node_widgets.get(nid)
+            if widget is not None:
+                widget.set_selected(nid in nodes)
+        for eid in edges.keys() ^ set(self._selected_edges):
+            edge = self._edge_widgets.get(eid)
+            if edge is not None:
+                edge.selected = eid in edges
+        self._selected_nodes = next_nodes
+        self._selected_edges = next_edges
+        self.selection_changed.emit(list(next_nodes))
+        self.update()
+
     def clear_selection(self) -> None:
         """清空节点与边的选中态。"""
-        for nid in self._selected_nodes:
-            w = self._node_widgets.get(nid)
-            if w is not None:
-                w.set_selected(False)
-        for eid in self._selected_edges:
-            ew = self._edge_widgets.get(eid)
-            if ew is not None:
-                ew.selected = False
-        self._selected_nodes = []
-        self._selected_edges = []
-        self.selection_changed.emit([])
-        self.update()
+        if self._selected_nodes or self._selected_edges:
+            self._set_selection((), ())
 
     def select_nodes(self, node_ids, additive: bool = False) -> None:
         """选中节点（``additive`` 为 Ctrl 语义：并入现有选择）。"""
-        if not additive:
-            self.clear_selection()
-        changed = False
-        for nid in node_ids:
-            if nid in self._selected_nodes:
-                continue
-            w = self._node_widgets.get(nid)
-            if w is None:
-                continue
-            self._selected_nodes.append(nid)
-            w.set_selected(True)
-            changed = True
-        if changed:
-            self.selection_changed.emit(list(self._selected_nodes))
-        self.update()
+        if additive:
+            self._set_selection([*self._selected_nodes, *node_ids], self._selected_edges)
+        else:
+            self._set_selection(node_ids, ())
 
     def toggle_node_selected(self, node_id: str) -> None:
         """Ctrl 点选：切换单个节点的选中态。"""
-        if node_id in self._selected_nodes:
-            self._selected_nodes.remove(node_id)
-            w = self._node_widgets.get(node_id)
-            if w is not None:
-                w.set_selected(False)
+        nodes = list(self._selected_nodes)
+        if node_id in nodes:
+            nodes.remove(node_id)
         else:
-            self._selected_nodes.append(node_id)
-            w = self._node_widgets.get(node_id)
-            if w is not None:
-                w.set_selected(True)
-        self.selection_changed.emit(list(self._selected_nodes))
-        self.update()
+            nodes.append(node_id)
+        self._set_selection(nodes, self._selected_edges)
 
     def _select_edge(self, edge_id: str, additive: bool) -> None:
-        if not additive:
-            self.clear_selection()
-        if edge_id not in self._selected_edges:
-            self._selected_edges.append(edge_id)
-            ew = self._edge_widgets.get(edge_id)
-            if ew is not None:
-                ew.selected = True
-        self.update()
+        if additive:
+            self._set_selection(self._selected_nodes, [*self._selected_edges, edge_id])
+        else:
+            self._set_selection((), (edge_id,))
 
     # ------------------------------------------------------------------
     # 事件过滤（节点控件 / 引脚热区）
