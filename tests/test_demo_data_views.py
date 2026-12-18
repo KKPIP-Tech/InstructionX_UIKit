@@ -12,12 +12,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import Qt
-from PySide6.QtTest import QSignalSpy
-from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QSignalSpy, QTest
+from PySide6.QtWidgets import QApplication, QComboBox
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE
-from demo.pages.data_views import FilterExample, GridExample, InspectorExample, TreeExample
+from demo.pages.data_views import (
+    FilterExample, GridExample, InspectorExample, PropertyExample, TreeExample,
+)
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -138,6 +140,34 @@ def inspector_example(window: MainWindow) -> None:
     assert "示例用户" in QApplication.clipboard().text()
 
 
+def property_example(window: MainWindow) -> None:
+    assert "PropertyGrid" in USAGE["property_grid"]
+    window.navigate("property_grid")
+    QApplication.processEvents()
+    example = window._page_cache["property_grid"].findChild(PropertyExample)
+    grid = example.properties
+    assert grid.isVisible() and grid.value("type") == "Button"
+    assert not grid.set_value("type", "任意组件")
+    grid.edit(grid.model().index(2, 1))
+    editor = grid.findChild(QComboBox)
+    assert editor is not None and editor.isVisible()
+    editor.setCurrentText("虚线")
+    QTest.keyClick(editor, Qt.Key_Return)
+    QApplication.processEvents()
+    assert example.preview.variant() == "dashed"
+    assert grid.set_value("text", "提交") and example.preview.text() == "提交"
+    assert grid.set_value("size", "大") and example.preview.size_name() == "lg"
+    example.preview.click()
+    assert "点击 1 次" in example.status.text()
+    assert grid.set_value("enabled", False) and not example.preview.isEnabled()
+    example.preview.click()
+    assert "点击 1 次" in example.status.text()
+    example.reset_button.click()
+    assert example.preview.isEnabled() and example.preview.text() == "保存草稿"
+    assert example.preview.variant() == "primary" and example.preview.size_name() == "md"
+    assert "点击 0 次" in example.status.text()
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -147,6 +177,7 @@ def main() -> int:
     for name, callback in (
         ("主导航数据表格、筛选、校验、导出与切页取消", grid_example),
         ("独立筛选范围、结果数、无匹配与双向同步", filter_example),
+        ("独立属性表的枚举编辑、只读、实时预览与重置", property_example),
         ("层级表格按需加载、展开恢复与路径复制", tree_example),
         ("属性编辑、切换记录、预览和宿主导出权限", inspector_example),
     ):
