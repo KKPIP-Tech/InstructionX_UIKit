@@ -25,33 +25,64 @@ class _CanvasPaintModel:
 
     def __init__(self, model):
         self._coord = None
-        self._plot = QRectF(model._plot) if model._plot is not None else None
-        self._points = tuple(model._points)
-        self._screen_geometry = model._screen_geometry
-        self._paths = tuple(model._paths)
-        self._areas = tuple(model._areas)
-        self._outlines = tuple(getattr(model, "_outlines", ()))
-        self._ripples = tuple(getattr(model, "_ripples", ()))
-        self._dashes = tuple(model._dashes)
-        self._color = QColor(model._color)
-        self._symbol_fill = QColor(model._symbol_fill)
+        self._last_symbol_count = 0
+        self._draw = getattr(type(model), "_draw").__get__(self, _CanvasPaintModel)
+        self._sources = {}
+        self._update_from(model, initial=True)
+
+    def _update_from(self, model, *, initial=False):
+        """从拥有者模型同步不可变绘制快照。
+
+        Canvas 模型在布局或流式更新时会替换自己的几何列表。只在这些
+        拥有者对象确实替换后才复制 tuple，避免每次 paint 都重复遍历同一
+        组路径，同时保留绘制线程只读快照的生命周期边界。
+        """
+        def copy_sequence(name, value):
+            if initial or self._sources.get(name) is not value:
+                setattr(self, name, tuple(value))
+                self._sources[name] = value
+
+        plot = model._plot
+        if initial or self._plot != plot:
+            self._plot = QRectF(plot) if plot is not None else None
+
+        copy_sequence("_points", model._points)
+        geometry = model._screen_geometry
+        if initial or self._sources.get("_screen_geometry") is not geometry:
+            self._screen_geometry = geometry
+            self._sources["_screen_geometry"] = geometry
+        copy_sequence("_paths", model._paths)
+        copy_sequence("_areas", model._areas)
+        copy_sequence("_outlines", getattr(model, "_outlines", ()))
+        copy_sequence("_ripples", getattr(model, "_ripples", ()))
+        copy_sequence("_dashes", model._dashes)
+        copy_sequence("_label_commands", getattr(model, "_label_commands", ()))
+
+        color = model._color
+        if initial or self._color != color:
+            self._color = QColor(color)
+        symbol_fill = model._symbol_fill
+        if initial or self._symbol_fill != symbol_fill:
+            self._symbol_fill = QColor(symbol_fill)
+        background = getattr(model, "_background", None)
+        if initial or self._background != background:
+            self._background = QRectF(background) if background is not None else None
+        background_color = getattr(model, "_background_color", color)
+        if initial or self._background_color != background_color:
+            self._background_color = QColor(background_color)
+
         self._symbol_setting = model._symbol_setting
         self._symbol_size = model._symbol_size
         self._line_width = model._line_width
         self._anim_t = model._anim_t
-        background = getattr(model, "_background", None)
-        self._background = QRectF(background) if background is not None else None
-        self._background_color = QColor(getattr(model, "_background_color", model._color))
-        self._label_commands = tuple(getattr(model, "_label_commands", ()))
         self._scene = getattr(model, "_scene", None)
         self._visible = model._visible
-        self._last_symbol_count = 0
-        self._draw = getattr(type(model), "_draw").__get__(self, _CanvasPaintModel)
 
 
 class _CanvasItemRenderer:
     def __init__(self):
         self._views = ()
+        self._snapshot_cache = {}
         self._static_scene = None
         self._component_scene = None
         self._overlay_scene = None
@@ -60,7 +91,23 @@ class _CanvasItemRenderer:
         self.paint_times = []
 
     def synchronizeData(self, item):  # noqa: N802
-        self._views = tuple(_CanvasPaintModel(model) for model in item._line_views)
+        views = []
+        active_ids = set()
+        for model in item._line_views:
+            key = id(model)
+            active_ids.add(key)
+            cached = self._snapshot_cache.get(key)
+            if cached is None or cached[0] is not model:
+                snapshot = _CanvasPaintModel(model)
+                self._snapshot_cache[key] = (model, snapshot)
+            else:
+                snapshot = cached[1]
+                snapshot._update_from(model)
+            views.append(snapshot)
+        for key in tuple(self._snapshot_cache):
+            if key not in active_ids:
+                del self._snapshot_cache[key]
+        self._views = tuple(views)
         self._static_scene = item._static_scene
         self._component_scene = getattr(item, "_component_scene", None)
         self._overlay_scene = item._overlay_scene
@@ -249,6 +296,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._ready = False
         self._sync_timer.stop()
         self._canvas_renderer._views = ()
+        self._canvas_renderer._snapshot_cache.clear()
         self._canvas_renderer._grid_cache.clear()
         self._detach()
         for model in self._line_views:
