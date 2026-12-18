@@ -302,6 +302,64 @@ def _():
         QTest.qWait(65)
 
 
+@check("移动逐帧刷新坐标与关联曲线，节点内容按布局、主题和状态失效")
+def _():
+    graph = BlueprintGraph()
+    for index in range(3):
+        node = BlueprintNode("probe", f"节点 {index}", node_id=str(index))
+        node.pos = QPointF(30 + index * 250, 85)
+        node.add_input("in")
+        node.add_output("out")
+        graph.add_node(node)
+    first_edge = graph.add_edge("0", "out", "1", "in")
+    last_edge = graph.add_edge("1", "out", "2", "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(880, 480)
+    canvas.show()
+    viewport = canvas._viewport
+    try:
+        from PySide6.QtCore import Qt
+        target = canvas.node_widget("0")
+        other = canvas.node_widget("1")
+        canvas._node_press(target, QPointF(60, 98), Qt.NoModifier)
+        viewport._sync_now()
+        local, reference = target._canvas_local, other._canvas_local
+        old_path = canvas.edge_widget(first_edge.id)._canvas_path
+        unchanged = canvas.edge_widget(last_edge.id)._canvas_path
+        for step in range(1, 31):
+            canvas._drag_to(QPointF(60 + step * 2, 98 + step))
+            viewport._sync_now()
+            assert target._canvas_local is local and other._canvas_local is reference
+            assert any(c[0] == "translate" and c[1] == QPointF(30 + step * 2, 85 + step)
+                       for c in viewport._component_scene.commands)
+            changed = canvas.edge_widget(first_edge.id)._canvas_path
+            assert changed is not old_path
+            assert changed[0] is canvas.edge_widget(first_edge.id).path()
+            assert canvas.edge_widget(last_edge.id)._canvas_path is unchanged
+            old_path = changed
+        canvas._end_drag()
+        target.node.set_title("更新标题")
+        target.node.set_properties({"内容": "新值"})
+        viewport._sync_now()
+        assert target._canvas_local is not local and other._canvas_local is reference
+        texts = [c[1] for c in target._canvas_local[1] if c[0] == "text"]
+        assert "更新标题" in texts and "内容: 新值" in texts
+        local = target._canvas_local
+        target.node.set_status("done")
+        target.node.set_elapsed_ms(27)
+        viewport._sync_now()
+        assert target._canvas_local is not local
+        assert any(c[0] == "text" and c[1] == "27 ms" for c in target._canvas_local[1])
+        ThemeManager.instance().set_mode("dark")
+        viewport._sync_now()
+        assert other._canvas_local is not reference
+        assert other._canvas_local[1][0][2] != reference[1][0][2]
+    finally:
+        ThemeManager.instance().set_mode("light")
+        canvas.close()
+        QTest.qWait(65)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
