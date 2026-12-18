@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""真实 4K 复杂场景 frameSwapped 性能验收，不使用离屏耗时冒充 FPS。"""
+"""真实窗口复杂场景的 Canvas 提交或显式 RHI 交换诊断，未测量系统最终呈现。"""
 
 import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -268,8 +269,11 @@ def main():
     parser.add_argument("--logical-width", type=int, default=2560)
     parser.add_argument("--logical-height", type=int, default=1440)
     parser.add_argument("--windowed", action="store_true")
+    parser.add_argument("--passive", action="store_true", help="无焦点、无框并忽略真实输入，仅用于提交诊断")
+    parser.add_argument("--profile-events", action="store_true", help="附加 Qt 事件耗时与线程 CPU 时间")
     args = parser.parse_args()
-    if args.seconds <= 0 or args.rounds < 1 or args.warmup < 0:
+    if (not math.isfinite(args.seconds) or not math.isfinite(args.warmup)
+            or args.seconds <= 0 or args.rounds < 1 or args.warmup < 0):
         parser.error("seconds/rounds/warmup 参数无效")
     if args.logical_width <= 0 or args.logical_height <= 0:
         parser.error("logical-width/logical-height 参数无效")
@@ -281,17 +285,24 @@ def main():
     source = args.source_root.resolve() if args.source_root is not None else ROOT
     if not (source / "InstructionX_UIKit").is_dir():
         parser.error(f"source-root 不含 InstructionX_UIKit: {source}")
+    sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(source))
     os.environ.pop("QT_QPA_PLATFORM", None)
 
+    import gc
     import numpy as np
     import PySide6
-    from PySide6.QtCore import QTimer
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
+    from shiboken6 import isValid
     from InstructionX_UIKit import __version__
     from InstructionX_UIKit.theme import ThemeManager
+    from tests.perf.qt_frame_probe import EventStats, ProfiledApplication, device_info, frame_signal
+    from tests.perf.qt_window_check import checked_callbacks
 
-    app = QApplication(sys.argv)
+    app_type = ProfiledApplication if args.profile_events else QApplication
+    app = app_type(sys.argv)
     ThemeManager.instance().apply(app)
     window, charts, series_data, blueprint, chat, slider, progress = build_complex_window()
     if args.only not in ("complex", "charts", "single-chart", "no-chat"):
@@ -303,16 +314,27 @@ def main():
         blueprint.hide()
     if args.only not in ("complex", "chat"):
         chat.parentWidget().hide()
+    if args.passive:
+        window.setAttribute(Qt.WA_ShowWithoutActivating)
+        window.setWindowFlag(Qt.WindowTransparentForInput)
+        window.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
+        window.setWindowFlag(Qt.FramelessWindowHint)
+    window.setScreen(app.primaryScreen())
+    window.move(app.primaryScreen().geometry().topLeft())
     window.resize(args.logical_width, args.logical_height)
-    window.move(0, 0)
     if args.windowed:
         window.show()
     else:
         window.showFullScreen()
-    app.processEvents()
-    activated, input_mode = activate_measurement_window(window, app)
-    if not activated:
-        raise RuntimeError("真实性能窗口未取得前台或未暴露，不能开始测量")
+    if not QTest.qWaitForWindowExposed(window, 5000):
+        raise RuntimeError("测量窗口未在桌面显示")
+    if args.passive:
+        input_mode = "passive"
+    else:
+        activated, input_mode = activate_measurement_window(window, app)
+        if not activated:
+            raise RuntimeError("真实性能窗口未取得前台或未暴露，不能开始测量")
+    QTest.qWait(250)
     viewports = {}
     if args.only in ("complex", "charts", "single-chart", "no-chat"):
         viewports["chart_left"] = charts[0]._viewport
@@ -321,52 +343,59 @@ def main():
     if args.only in ("complex", "blueprint", "no-chat"):
         viewports["blueprint"] = blueprint._viewport
     state = {
-        "round": -1,
-        "recording": False,
-        "frames": {name: [] for name in viewports},
-        "tasks": [],
-        "resources": [],
-        "tick": 0,
-        "failures": [],
-        "rounds": [],
+        "round": 0, "recording": False, "frames": {}, "tasks": [], "resources": [],
+        "tick": 0, "failures": [], "rounds": [], "gc": [], "gc_started": None,
+        "timings": {}, "profile": None,
     }
     if args.backend == "raster":
         state["failures"].append("raster 仅用于参考，不能用绘制事件冒充真实交换帧")
+
+    class TimingList(list):
+        """旁路记录每次既有计时，原列表按原先的容量正常裁剪。"""
+
+        def __init__(self, values, key):
+            super().__init__(values)
+            self.key = key
+
+        def append(self, value):
+            super().append(value)
+            if state["recording"]:
+                state["timings"][self.key].append(value)
+                state["tasks"].append((self.key, time.perf_counter() - value / 1000, value / 1000))
+
+    signals = {}
+    devices = {}
+    links = []
+
+    def record_frame(name):
+        if state["recording"]:
+            state["frames"][name].append(time.perf_counter())
+
+    def fail(message):
+        if message not in state["failures"]:
+            state["failures"].append(message)
+
     for name, viewport in viewports.items():
-        if hasattr(viewport, "frameSwapped"):
-            viewport.frameSwapped.connect(
-                lambda name=name: state["frames"][name].append(time.perf_counter())
-                if state["recording"] else None)
-        elif args.enforce:
-            state["failures"].append(f"{name} 不支持 frameSwapped")
-        if hasattr(viewport, "_sync_now"):
-            original_sync = viewport._sync_now
-
-            def measured_sync(original=original_sync, name=name):
-                started = time.perf_counter()
-                try:
-                    original()
-                finally:
-                    state["tasks"].append((name, started, time.perf_counter() - started))
-
-            viewport._sync_now = measured_sync
-        elif hasattr(viewport, "paintEvent"):
-            original_paint = viewport.paintEvent
-
-            def measured_paint(original=original_paint, name=name):
-                started = time.perf_counter()
-                try:
-                    original()
-                finally:
-                    state["tasks"].append((name, started, time.perf_counter() - started))
-
-            viewport.paintEvent = measured_paint
+        signal = frame_signal(viewport)
+        signals[name] = signal
+        if signal:
+            links.append(getattr(viewport, signal).connect(lambda name=name: record_frame(name)))
+        else:
+            fail(f"{name} 缺少提交或交换信号")
+        if args.backend == "canvas" and signal != "frameSubmitted":
+            fail(f"{name} 未实际使用直接 Canvas")
+        if signal == "frameSubmitted":
+            devices[name] = device_info(viewport)
+            links.append(viewport.renderFailed.connect(lambda name=name: fail(f"{name} 渲染失败")))
+            viewport.sync_times = TimingList(viewport.sync_times, name + ".sync")
+            renderer = viewport._canvas_renderer
+            renderer.paint_times = TimingList(renderer.paint_times, name + ".paint")
 
     state["persistent_failures"] = list(state["failures"])
-    state["gc"] = []
-    state["gc_started"] = None
 
     def gc_event(phase, info):
+        if not state["recording"]:
+            return
         if phase == "start":
             state["gc_started"] = time.perf_counter()
         elif phase == "stop" and state["gc_started"] is not None:
@@ -375,15 +404,18 @@ def main():
                                 info.get("generation")))
             state["gc_started"] = None
 
-    import gc
-    gc.callbacks.append(gc_event)
-
     def sample_resource():
         if state["recording"]:
             try:
                 state["resources"].append(process_sample())
             except Exception as exc:
-                state["failures"].append(f"资源采样失败: {exc!r}")
+                fail(f"资源采样失败 {exc!r}")
+            if not window.windowHandle().isExposed() or not all(v.isVisible() for v in viewports.values()):
+                fail("测量时窗口或部分视口不可见")
+            if window.screen() is not app.primaryScreen() or window.devicePixelRatioF() != initial_dpr:
+                fail("测量时屏幕或缩放发生变化")
+            if not args.passive and not window.isActiveWindow():
+                fail("窗口失去前台")
 
     def apply_load():
         tick = state["tick"]
@@ -395,7 +427,7 @@ def main():
                 for series_index, values in enumerate(series_data[chart_index]):
                     updated = np.roll(values, shift + series_index)
                     if not chart.set_stream_data(updated, series=series_index):
-                        state["failures"].append("set_stream_data 返回 False")
+                        fail("set_stream_data 返回 False")
         if args.only in ("complex", "chat"):
             chunk = f" 第 {tick} 个 **Markdown 分片**"
             if tick % 240 == 239:
@@ -415,9 +447,11 @@ def main():
         try:
             apply_load()
         finally:
-            state["tasks"].append(("load", started, time.perf_counter() - started))
+            if state["recording"]:
+                state["tasks"].append(("load", started, time.perf_counter() - started))
 
     load_timer = QTimer(window)
+    load_timer.setTimerType(Qt.PreciseTimer)
     load_timer.setInterval(16)
     load_timer.timeout.connect(update_load)
     resource_timer = QTimer(window)
@@ -439,30 +473,62 @@ def main():
         state["persistent_failures"].append(failure)
         state["failures"].append(failure)
     destination = ROOT / "temp" / "performance" / source_sha / "realtime" / args.tag
+    test_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
+    if destination.exists() and any(destination.glob("round_*.json")):
+        parser.error("报告目录已有采样，请用新的 --tag 保留先前结果")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "script_snapshot.py").write_text(
         Path(__file__).read_text(encoding="utf-8"), encoding="utf-8")
 
     def finish_round():
+        sample_resource()
         state["recording"] = False
+        load_timer.stop()
+        resource_timer.stop()
+        if args.profile_events:
+            app.profiler = None
+        elapsed = time.perf_counter() - state["start"]
         round_index = state["round"]
         metrics = [frame_metrics(name, state["frames"][name]) for name in viewports]
+        profile = state["profile"]
         long_tasks = [task for task in state["tasks"] if task[2] >= 0.1]
         dpr = window.devicePixelRatioF()
         physical = [window.width() * dpr, window.height() * dpr]
         expected = [args.logical_width * dpr, args.logical_height * dpr]
         physical_matches = all(abs(actual - target) <= 1.0
                                for actual, target in zip(physical, expected))
+        if not physical_matches:
+            fail("窗口尺寸与指定尺寸不同")
+        if state["tick"] == state["initial_tick"]:
+            fail("测量期间没有产生新数据")
         for metric in metrics:
-            metric["pass"] = (
-                metric.get("average_fps", 0) >= 60
-                and metric.get("p95_ms", float("inf")) <= 16.67
-                and metric.get("p99_ms", float("inf")) <= 33.33)
+            name = metric["viewport"]
+            metric["signal"] = signals[name]
+            if metric.get("seconds", 0) < args.seconds:
+                fail(f"{name} 未记录到请求时长")
+            if metric.get("max_ms", 0) >= 100:
+                metric["pass"] = False
+            if signals[name] == "frameSubmitted":
+                if not state["timings"][name + ".sync"] or not state["timings"][name + ".paint"]:
+                    fail(f"{name} 缺少同步或绘制样本")
+        for index, name in enumerate(("chart_left", "chart_right")):
+            if name not in viewports:
+                continue
+            actual = charts[index].option()["series"]
+            if len(actual) != len(series_data[index]):
+                fail(f"{name} 最终选项的系列数量不匹配")
+                continue
+            for slot, values in enumerate(series_data[index]):
+                latest = np.roll(values, (state["tick"] - 1) * 17 + slot)
+                if not np.array_equal(actual[slot]["data"], latest):
+                    fail(f"{name} 第 {slot} 个系列与末次写入不一致")
         passed = (bool(metrics) and all(metric["pass"] for metric in metrics)
-                  and not long_tasks and physical_matches
-                  and not state["failures"])
+                  and not long_tasks and physical_matches and not state["failures"]
+                  and (profile is None or profile.longest < 100)
+                  and all(event[1] < 0.1 for event in state["gc"]))
         report = {
             "source_sha": source_sha,
+            "test_sha": test_sha,
             "source_dirty": source_dirty,
             "source_root": str(source),
             "package_version": __version__,
@@ -479,28 +545,36 @@ def main():
             "rhi_apis": {name: viewport.rhi_api()
                          for name, viewport in viewports.items()
                          if hasattr(viewport, "rhi_api")},
+            "devices": devices, "signals": signals,
+            "profile_events": args.profile_events,
+            "longest_event_ms": profile.longest if profile is not None else None,
+            "slow_events": list(profile.events) if profile is not None else [],
             "round": round_index + 1,
-            "requested_seconds": args.seconds,
+            "requested_seconds": args.seconds, "elapsed_seconds": elapsed,
+            "producer_ticks": state["tick"] - state["initial_tick"],
+            "producer_work_ms": timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load"),
             "screen": window.screen().name(),
             "refresh_rate": window.screen().refreshRate(),
             "logical_size": [window.width(), window.height()],
             "dpr": dpr,
             "physical_size": physical,
+            "physical_4k": physical == [3840, 2160],
             "viewport_types": {name: type(viewport).__name__
                                for name, viewport in viewports.items()},
             "data_series": [len(values) for chart in series_data for values in chart],
             "data_sha256": [hashlib.sha256(values.tobytes()).hexdigest()
                             for chart in series_data for values in chart],
             "metrics": metrics,
-            "paint_times_ms": {name: timing_summary(getattr(viewport, "paint_times", ()))
-                               for name, viewport in viewports.items()},
-            "sync_times_ms": {name: timing_summary(getattr(viewport, "sync_times", ()))
-                              for name, viewport in viewports.items()},
+            "paint_times_ms": {name: timing_summary(state["timings"][name + ".paint"])
+                               for name in viewports},
+            "sync_times_ms": {name: timing_summary(state["timings"][name + ".sync"])
+                              for name in viewports},
             "long_tasks_ms": [task[2] * 1000 for task in long_tasks],
             "gc_times_ms": timing_summary([event[1] * 1000 for event in state["gc"]]),
-            "failures": state["failures"],
-            "pass": passed,
-            "measurement": "局部 Scene Graph 帧完成信号 + UI 数据同步耗时；不是 PresentMon",
+            "failures": list(state["failures"]), "functional_pass": not state["failures"],
+            "pass": passed, "external_presentation_verified": False,
+            "measurement": "直接 Canvas 记录 frameSubmitted，显式 RHI 记录 frameSwapped。"
+                           "任务耗时可重叠，不能相加。未测量系统最终呈现。",
         }
         round_name = f"round_{round_index + 1:02d}"
         (destination / f"{round_name}.json").write_text(
@@ -537,42 +611,79 @@ def main():
                           "failures": state["failures"]}, ensure_ascii=False), flush=True)
         if round_index + 1 < args.rounds:
             state["round"] += 1
-            state["frames"] = {name: [] for name in viewports}
-            state["tasks"] = []
-            state["resources"] = []
-            state["gc"] = []
-            state["failures"] = list(state["persistent_failures"])
-            state["recording"] = True
-            QTimer.singleShot(int(args.seconds * 1000), finish_round)
+            start_timer.start(0)
         else:
-            load_timer.stop()
-            resource_timer.stop()
-            summary = {"source_sha": source_sha, "rounds": state["rounds"],
+            summary = {"source_sha": source_sha, "test_sha": test_sha,
+                       "rounds": state["rounds"], "external_presentation_verified": False,
                        "all_pass": all(item["pass"] for item in state["rounds"])}
             (destination / "summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-            window.close()
             app.exit(0 if summary["all_pass"] or not args.enforce else 2)
 
+    def check_span():
+        elapsed = time.perf_counter() - state["start"]
+        if elapsed < args.seconds:
+            check_timer.start(max(1, math.ceil(1000 * (args.seconds - elapsed))))
+            return
+        missing = [name for name, frames in state["frames"].items()
+                   if signals[name] and (len(frames) < 2 or frames[-1] - frames[0] < args.seconds)]
+        if missing and elapsed < args.seconds + 15:
+            check_timer.start(10)
+            return
+        finish_round()
+
     def start_round():
-        state["round"] = 0
+        state["frames"] = {name: [] for name in viewports}
+        state["timings"] = {name + suffix: [] for name in viewports for suffix in (".sync", ".paint")}
         state["tasks"] = []
+        state["resources"] = []
         state["gc"] = []
         state["gc_started"] = None
+        if state["round"]:
+            state["failures"] = list(state["persistent_failures"])
+        state["initial_tick"] = state["tick"]
+        state["profile"] = EventStats() if args.profile_events else None
+        if args.profile_events:
+            app.profiler = state["profile"]
+        state["start"] = time.perf_counter()
         state["recording"] = True
         sample_resource()
-        QTimer.singleShot(int(args.seconds * 1000), finish_round)
+        load_timer.start()
+        resource_timer.start()
+        check_timer.start(math.ceil(args.seconds * 1000))
 
-    QTimer.singleShot(int(args.warmup * 1000), start_round)
+    initial_dpr = window.devicePixelRatioF()
+    start_timer, check_timer = QTimer(window), QTimer(window)
+    for timer, callback in ((start_timer, start_round), (check_timer, check_span)):
+        timer.setSingleShot(True)
+        timer.setTimerType(Qt.PreciseTimer)
+        timer.timeout.connect(callback)
+    start_timer.start(math.ceil(args.warmup * 1000))
     print(json.dumps({"source": str(source), "source_sha": source_sha,
                       "screen": window.screen().name(),
                       "refresh": window.screen().refreshRate(),
                       "logical": [window.width(), window.height()],
-                      "dpr": window.devicePixelRatioF(),
+                      "signals": signals, "devices": devices, "dpr": initial_dpr,
                       "rounds": args.rounds, "seconds": args.seconds,
                       "output": str(destination)}, ensure_ascii=False), flush=True)
-    gc.callbacks.remove(gc_event)
-    return app.exec()
+    gc.callbacks.append(gc_event)
+    try:
+        with checked_callbacks():
+            result = app.exec()
+    finally:
+        gc.callbacks.remove(gc_event)
+        state["recording"] = False
+        for timer in (load_timer, resource_timer, start_timer, check_timer):
+            timer.stop()
+        for link in links:
+            QCoreApplication.disconnect(link)
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.processEvents()
+    if len(state["rounds"]) != args.rounds or isValid(window):
+        raise AssertionError("脚本提前结束或窗口未释放")
+    return result
 
 
 if __name__ == "__main__":
