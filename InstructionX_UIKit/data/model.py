@@ -223,31 +223,40 @@ class DataModel(QAbstractTableModel):
         return True
 
     def sort(self, column: int, order=Qt.AscendingOrder) -> None:
-        """按列排序，空值稳定地排在非空值之后。"""
+        """稳定排序，空值始终靠后，选区和持久索引跟随原始记录。"""
         column = int(column)
         if column < 0 or column >= len(self._columns):
             return
 
-        indexed = list(enumerate(self._rows))
-        populated = [
-            item for item in indexed if self.value(item[0], column) is not None
-        ]
-        empty = [
-            item for item in indexed if self.value(item[0], column) is None
-        ]
+        populated = []
+        empty = []
+        for old_row in range(len(self._rows)):
+            value = self.value(old_row, column)
+            if value is None:
+                empty.append(old_row)
+            else:
+                populated.append((old_row, self._sort_key(value)))
         descending = order == Qt.DescendingOrder
-        populated.sort(
-            key=lambda item: self._sort_key(self.value(item[0], column)),
-            reverse=descending,
-        )
+        populated.sort(key=lambda item: item[1], reverse=descending)
+        order_rows = [old_row for old_row, _ in populated]
+        order_rows.extend(empty)
         self.layoutAboutToBeChanged.emit()
-        self._rows = [row for _, row in populated + empty]
+        # 选区模型和代理在上述信号内创建临时持久索引，必须等通知结束再获取。
+        previous = self.persistentIndexList()
+        self._rows = [self._rows[i] for i in order_rows]
+        if previous:
+            # 相同值或完全相同的两行也有不同的旧行号，不能按内容反查。
+            positions = [0] * len(order_rows)
+            for new_row, old_row in enumerate(order_rows):
+                positions[old_row] = new_row
+            current = [self.index(positions[i.row()], i.column()) for i in previous]
+            self.changePersistentIndexList(previous, current)
         self.layoutChanged.emit()
 
     @staticmethod
-    def _sort_key(value: Any) -> tuple[int, float | str]:
+    def _sort_key(value: Any) -> tuple[int, int | float | str]:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return 0, float(value)
+            return 0, value
         return 1, str(value).casefold()
 
     def flags(self, index: QModelIndex):

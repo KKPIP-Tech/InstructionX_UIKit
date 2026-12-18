@@ -502,6 +502,10 @@ model.set_rows([])                    # 空数据由上层视图决定占位呈�
 `DataColumn.validator` 由宿主提供单元格校验器。返回 `True` 或 `None` 表示通过，
 返回 `False` 或错误文本表示拒绝写入；组件不生成校验规则，也不保存业务错误状态。
 
+`DataModel.sort()` 采用稳定排序，空值在升序和降序时都放在最后。选区、当前单元格和
+`QPersistentModelIndex` 会跟随原记录，排序值相同的记录仍能区分。整体调用
+`set_rows()` 会重置模型，此时由宿主按业务 ID 恢复选区。
+
 需要过滤时可以组合 Qt Proxy Model，过滤器只匹配模型的显示文本。
 
 ```python
