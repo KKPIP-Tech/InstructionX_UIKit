@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE
-from demo.pages.data_views import GridExample, TreeExample
+from demo.pages.data_views import GridExample, InspectorExample, TreeExample
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -87,6 +87,35 @@ def tree_example(window: MainWindow) -> None:
     assert example.tree.isExpanded(parent)
 
 
+def inspector_example(window: MainWindow) -> None:
+    assert "data_inspector" in USAGE
+    window.navigate("data_inspector")
+    QApplication.processEvents()
+    example = window._page_cache["data_inspector"].findChild(InspectorExample)
+    grid = example.inspector.property_grid()
+    assert not grid.set_value("code", "修改")
+    assert grid.set_value("owner", "示例用户")
+    assert grid.set_value("stage", "已完成")
+    assert grid.set_value("options", '{"复查":true}')
+    example.selector.set_current(1)
+    assert grid.value("owner") != "示例用户"
+    example.selector.set_current(0)
+    assert grid.value("owner") == "示例用户"
+    assert grid.value("stage") == "已完成"
+    assert grid.value("options") == {"复查": True}
+    example.preview_button.click()
+    assert "示例用户" in example.preview.toPlainText()
+    example.allow_export.click()
+    assert not example.copy_button.isEnabled() and not example.preview_button.isEnabled()
+    assert not example.preview.isVisible() and not example.preview.toPlainText()
+    QApplication.clipboard().setText("无更改")
+    example._copy()
+    assert QApplication.clipboard().text() == "无更改"
+    example.allow_export.click()
+    example.copy_button.click()
+    assert "示例用户" in QApplication.clipboard().text()
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -96,6 +125,7 @@ def main() -> int:
     for name, callback in (
         ("主导航数据表格、筛选、校验、导出与切页取消", grid_example),
         ("层级表格按需加载、展开恢复与路径复制", tree_example),
+        ("属性编辑、切换记录、预览和宿主导出权限", inspector_example),
     ):
         try:
             callback(window)
