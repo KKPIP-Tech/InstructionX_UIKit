@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from dataclasses import asdict, dataclass
 from typing import Sequence
 
@@ -25,6 +26,7 @@ class TestResult:
     returncode: int
     duration_seconds: float
     timed_out: bool = False
+    skip_reason: str | None = None
 
 
 def discover_tests(root: Path, pattern: str = "test_*.py") -> list[Path]:
@@ -52,6 +54,8 @@ def run_test_wall(
         raise RuntimeError(f"没有发现测试脚本: {root / 'tests' / pattern}")
 
     environment = os.environ.copy()
+    # 与下方的 UTF-8 解码保持一致，避免 Windows 子进程按系统代码页写出中文。
+    environment["PYTHONIOENCODING"] = "utf-8"
     if platform:
         environment["QT_QPA_PLATFORM"] = platform
     if font_dir:
@@ -59,8 +63,9 @@ def run_test_wall(
 
     results: list[TestResult] = []
     for test_path in tests:
-        started = __import__("time").monotonic()
+        started = time.monotonic()
         timed_out = False
+        skip_reason = None
         print(f"START {test_path.relative_to(root).as_posix()}", file=sys.stderr, flush=True)
         try:
             completed = subprocess.run(
@@ -75,13 +80,20 @@ def run_test_wall(
                 errors="replace",
             )
             returncode = completed.returncode
+            # 仅当整份标准输出是一条明确的脚本级跳过通知时才算跳过。
+            lines = completed.stdout.strip().splitlines()
+            if returncode == 0 and len(lines) == 1 and lines[0].startswith("[跳过] "):
+                skip_reason = lines[0].removeprefix("[跳过] ").strip() or None
             if completed.stdout:
                 print(completed.stdout, file=sys.stderr, end="")
             if completed.stderr:
                 print(completed.stderr, file=sys.stderr, end="")
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
             timed_out = True
             returncode = 124
+            for stream in (exc.stdout, exc.stderr):
+                if stream:
+                    print(stream.decode("utf-8", errors="replace"), file=sys.stderr, end="")
             print(
                 f"TIMEOUT {test_path.relative_to(root).as_posix()} "
                 f"after {timeout_seconds:g}s",
@@ -91,8 +103,9 @@ def run_test_wall(
             TestResult(
                 name=test_path.relative_to(root).as_posix(),
                 returncode=returncode,
-                duration_seconds=__import__("time").monotonic() - started,
+                duration_seconds=time.monotonic() - started,
                 timed_out=timed_out,
+                skip_reason=skip_reason,
             )
         )
         print(
@@ -120,6 +133,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="每个独立测试脚本的超时秒数，0 表示不设超时",
     )
     parser.add_argument("--json", action="store_true", help="输出 JSON 摘要")
+    parser.add_argument("--require-all", action="store_true", help="有脚本跳过时也返回非零退出码")
     return parser
 
 
@@ -137,19 +151,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         timeout_seconds=None if args.timeout == 0 else args.timeout,
     )
     failed = [result for result in results if result.returncode != 0]
+    skipped = [result for result in results if result.skip_reason]
     payload = {
         "total": len(results),
         "failed": len(failed),
-        "passed": len(results) - len(failed),
+        "skipped": len(skipped),
+        "passed": len(results) - len(failed) - len(skipped),
+        "platform": args.platform or os.environ.get("QT_QPA_PLATFORM", ""),
+        "font_dir": args.font_dir or os.environ.get("QT_QPA_FONTDIR", ""),
         "results": [asdict(result) for result in results],
     }
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        print(f"TOTAL={payload['total']} PASSED={payload['passed']} FAILED={payload['failed']}")
+        print(f"TOTAL={payload['total']} PASSED={payload['passed']} "
+              f"SKIPPED={payload['skipped']} FAILED={payload['failed']}")
+        for result in skipped:
+            print(f"SKIP {result.name} {result.skip_reason}")
         for result in failed:
             print(f"FAIL {result.name} exit={result.returncode}")
-    return 1 if failed else 0
+    return 1 if failed or (args.require_all and skipped) else 0
 
 
 if __name__ == "__main__":
