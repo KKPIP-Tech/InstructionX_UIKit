@@ -438,7 +438,7 @@ class DockManager(QWidget):
         if normalized == "float":
             geometry = floating_geometry
             if geometry is None:
-                geometry = tuple(dock.geometry().getRect())
+                geometry = self._default_floating_geometry(dock)
             if isinstance(geometry, (str, bytes, bytearray)) or not isinstance(
                 geometry, Sequence
             ):
@@ -457,6 +457,18 @@ class DockManager(QWidget):
             dock.setFloating(False)
         self._host.addDockWidget(qt_area, dock)
         return True
+
+    def _default_floating_geometry(self, dock: QDockWidget) -> tuple[int, int, int, int]:
+        """将嵌入位置换到桌面坐标，避免把非活动标签的临时负坐标当成屏幕位置。"""
+        if dock.isFloating():
+            return dock.geometry().getRect()
+        anchor = dock
+        if not self._host.rect().intersects(dock.geometry()):
+            anchor = next((peer for peer in self._host.tabifiedDockWidgets(dock)
+                           if self._host.rect().intersects(peer.geometry())), None)
+        position = (anchor or self._host).mapToGlobal(QPoint())
+        size = (anchor or dock).size()
+        return position.x(), position.y(), size.width(), size.height()
 
     def panel_area(self, panel_id: str) -> str | None:
         """返回面板当前停靠区域或 ``float``。"""
