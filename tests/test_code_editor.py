@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QInputMethodEvent
+from PySide6.QtGui import QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -143,6 +143,62 @@ def _():
     assert editor.text() == "X\nX\nX", editor.text()
     editor.close()
     close_editor(editor)
+
+
+@check("同文多选支持连续输入、退格、换行、粘贴和每批一次撤销")
+def _():
+    editor = make_editor("foo\nfoo\nfoo")
+    try:
+        area = editor.text_area()
+        for _index in range(3):
+            QTest.keyClick(area, Qt.Key_D, Qt.ControlModifier)
+        QTest.keyClicks(area, "Box")
+        assert editor.text() == "Box\nBox\nBox"
+        QTest.keyClick(area, Qt.Key_Backspace)
+        assert editor.text() == "Bo\nBo\nBo"
+        QTest.keyClick(area, Qt.Key_Return)
+        assert editor.text() == "Bo\n\nBo\n\nBo\n"
+        app.clipboard().setText("一二")
+        QTest.keyClick(area, Qt.Key_V, Qt.ControlModifier)
+        assert editor.text() == "Bo\n一二\nBo\n一二\nBo\n一二"
+        QTest.keyClick(area, Qt.Key_Z, Qt.ControlModifier)
+        assert not editor.multi_selections()
+        assert editor.text() == "Bo\n\nBo\n\nBo\n"
+        area.undo()
+        assert editor.text() == "Bo\nBo\nBo"
+    finally:
+        close_editor(editor)
+
+
+@check("多选时中文预编辑不提前改文档，提交后按 Qt 字符边界批量删除")
+def _():
+    editor = make_editor()
+    try:
+        area = editor.text_area()
+        rare = "\U00020000"
+        source = "\n".join([rare + "foo"] * 3)
+        editor.set_text(source)
+        cursor = area.textCursor()
+        cursor.setPosition(2)
+        cursor.setPosition(5, QTextCursor.KeepAnchor)
+        area.setTextCursor(cursor)
+        for _index in range(4):
+            editor.select_next_occurrence()
+        expected = [(2, 5), (8, 11), (14, 17)]
+        assert editor.multi_selections() == expected
+        app.sendEvent(area, QInputMethodEvent("ni", []))
+        assert editor.text() == source and editor.multi_selections() == expected
+        event = QInputMethodEvent()
+        event.setCommitString("你好")
+        app.sendEvent(area, event)
+        assert editor.text() == "\n".join([rare + "你好"] * 3)
+        for _index in range(3):
+            QTest.keyClick(area, Qt.Key_Backspace)
+        assert editor.text() == "\n\n"
+        QTest.keyClick(area, Qt.Key_Backspace)
+        assert editor.text() == "" and not editor.multi_selections()
+    finally:
+        close_editor(editor)
 
 
 @check("查找、计数、大小写与全部替换")
