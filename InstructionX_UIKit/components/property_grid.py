@@ -227,7 +227,7 @@ class _PropertyModel(QAbstractTableModel):
         if not entry.editable:
             return False
         try:
-            normalized = _coerce_value(entry.value, value, role)
+            normalized = _coerce_editor_value(entry, value, role)
         except (TypeError, ValueError):
             return False
         if normalized == entry.value:
@@ -347,6 +347,66 @@ def _coerce_value(old: object, value: object, role: int) -> object:
         return float(value)
     if isinstance(old, str):
         return str(value)
+    return value
+
+
+def _coerce_editor_value(entry: PropertyEntry, value: object, role: int) -> object:
+    """按显式编辑器类型归一化值，保持宿主可预测的值类型。"""
+    spec = _editor_spec(entry)
+    kind = spec.kind
+    if kind in {"auto", "custom", "file", "directory", "text"}:
+        return _coerce_value(entry.value, value, role)
+    if kind == "bool":
+        return _coerce_value(True, value, role)
+    if kind == "integer":
+        return int(value)
+    if kind == "number":
+        return float(value)
+    if kind == "enum":
+        for _, candidate in _enum_choices(spec.options, entry.value):
+            if value == candidate or value == str(candidate):
+                return candidate
+        return _coerce_value(entry.value, value, role)
+    if kind == "date":
+        if isinstance(value, QDate):
+            return value.toPython() if isinstance(entry.value, date) and not isinstance(entry.value, datetime) else value
+        if isinstance(value, (date, QDate)):
+            return value
+        converted = QDate.fromString(str(value), Qt.ISODate)
+        if not converted.isValid():
+            raise ValueError("日期值无效")
+        return converted.toPython()
+    if kind == "datetime":
+        if isinstance(value, QDateTime):
+            return value.toPython() if isinstance(entry.value, datetime) else value
+        if isinstance(value, (datetime, QDateTime)):
+            return value
+        converted = QDateTime.fromString(str(value), Qt.ISODate)
+        if not converted.isValid():
+            raise ValueError("时间戳值无效")
+        return converted.toPython()
+    if kind == "time":
+        if isinstance(value, QTime):
+            return value.toPython() if isinstance(entry.value, time) else value
+        if isinstance(value, (time, QTime)):
+            return value
+        converted = QTime.fromString(str(value), Qt.ISODate)
+        if not converted.isValid():
+            converted = QTime.fromString(str(value), "hh:mm:ss")
+        if not converted.isValid():
+            raise ValueError("时间值无效")
+        return converted.toPython()
+    if kind == "color":
+        color = value if isinstance(value, QColor) else QColor(str(value))
+        if not color.isValid():
+            raise ValueError("颜色值无效")
+        return color
+    if kind == "structured":
+        if isinstance(value, str):
+            value = json.loads(value)
+        if not isinstance(value, (dict, list, tuple)):
+            raise TypeError("结构化值类型无效")
+        return value
     return value
 
 
