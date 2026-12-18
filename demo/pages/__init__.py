@@ -37,6 +37,7 @@ USAGE = {
     "icon_library": 'from InstructionX_UIKit import get_icon, search_icons  # get_icon("home", size=24, stroke_width=1.5)',
     "basic_widgets": 'from InstructionX_UIKit.components import Button, LineEdit, CheckBox  # 标准控件换肤',
     "charts": 'from InstructionX_UIKit.charts import ChartWidget  # set_option({...}) 数据驱动渲染',
+    "line_primitive": 'from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView\nview = LinePrimitiveView()\nview.set_data(values)\nview.set_visible_range(0, len(values))',
     # -- 组件 · 输入 ------------------------------------------------------
     "button": 'Button("确定", variant="primary", size="md")',
     "icon_button": 'IconButton(text="+", variant="default", shape="circle")',

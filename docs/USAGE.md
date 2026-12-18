@@ -2042,6 +2042,30 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 - Demo「图表」页已全面切换到 `InstructionX_UIKit.charts` 演示；`PySide6.QtCharts` 不再是图表页依赖，仅当你已有基于 QtCharts 的旧代码时才需要它，两者可共存互不影响。
 - 图表公共契约见本节及 `InstructionX_UIKit/charts/core.py`、`series_cartesian.py`、`series_hierarchy.py` 的公开 API；可经 `register_series` / `register_component` 扩展自定义系列与组件。仓库不依赖未随发行包分发的私有 SPEC 文件。
 
+### 7.8 实验性折线图元
+
+`LinePrimitiveView` 是独立的单序列绘制原型，只接收等间距的一维有限实数。
+数据和更新时机由调用方提供。完整图表继续使用 ChartWidget，现有的
+`gpuDirect`、`gpuVersion` 和默认 Canvas 路径保持原语义。
+
+```python
+from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
+
+view = LinePrimitiveView(parent, stroke_width=2.0)
+view.set_data(values)
+view.set_visible_range(0, len(values))
+stats = view.render_stats()
+```
+
+每次 `set_data` 持有当前数据的一份只读副本，重设可见区间。按物理像素列
+保留极值及原始下标，横坐标由下标决定，纵坐标按所选区间自动映射。
+空序列清屏，单点居中。线宽为大于零且不超过 128 的逻辑像素数。
+真实窗口通过 Qt 自动选择的 QRhi 设备更新动态顶点缓冲区并提交三角形。
+`software=True`、离屏环境、初始化或渲染失败时使用相同几何的 QPainter 回退。
+`backend_changed` 通知运行时回退。`render_stats()` 返回当前后端、采样点数、
+顶点缓冲区资源 ID、容量、累计上传次数、顶点上传字节与绘制命令次数。
+`frame_submitted` 对应 QRhiWidget 提交信号，不代表系统最终呈现或完整图表帧率。
+
 ## 8. 大数据与实时渲染（图表引擎进阶）
 
 本节所有能力均为**加法式扩展**：既有 `set_option` / `update_option` 语义与调用方式完全不变，
