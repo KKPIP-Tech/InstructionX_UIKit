@@ -697,7 +697,7 @@ class CodeEditor(QWidget):
         self._fold_timer.stop()
         self._search_timer.stop()
         self._bracket_timer.stop()
-        self._recompute_folds()
+        self._recompute_folds(new_document=True)
         self._gutter.refresh()
         self._minimap.schedule_refresh()
         self._regions.set_current_line(self._text.textCursor().position())
@@ -1580,51 +1580,50 @@ class CodeEditor(QWidget):
     # 折叠（基于缩进）
     # ------------------------------------------------------------------
     def _line_indents(self) -> list:
-        """每行缩进列数；空行记为 None。"""
-        lines = self.text().split("\n")
+        """按 Qt 文本块统计缩进列数，空行记为 None，软换行不另计一行。"""
+        raw = self._text.document().toRawText().replace("\u00a0", " ")
         indents = []
-        for line in lines:
-            stripped = line.lstrip(" \t")
-            if not stripped:
+        for line in raw.split("\u2029"):
+            if not line:
                 indents.append(None)
+            elif line[0] not in " \t":
+                indents.append(0)
             else:
-                ws = line[: len(line) - len(stripped)]
-                indents.append(
-                    sum(self._tab_size if ch == "\t" else 1 for ch in ws))
+                content = line.lstrip(" \t")
+                width = len(line) - len(content)
+                tabs = line.count("\t", 0, width)
+                indents.append(width + (self._tab_size - 1) * tabs if content else None)
         return indents
 
-    def _recompute_folds(self) -> None:
-        """基于缩进重算可折叠区域，并恢复失效折叠隐藏的行。"""
+    def _recompute_folds(self, *, new_document=False) -> None:
+        """单次扫描生成折叠区间，段尾不纳入连续空行。"""
         doc = self._text.document()
-        # 折叠是本编辑器里唯一使用 block 可见性的功能。重算前先全部恢复
-        # 可见，再按仍有效的折叠点重新隐藏：否则编辑让某个折叠点失效后，
-        # 旧折叠隐藏的 block 会永远留在不可见状态（unfold_all 也救不回来，
-        # 因为 _folded 已经被过滤掉）。
-        block = doc.firstBlock()
-        while block.isValid():
-            if not block.isVisible():
-                block.setVisible(True)
-            block = block.next()
+        # 原地编辑可能令旧折叠点失效，需先恢复隐藏块。整篇替换已生成可见的新块。
+        if not new_document:
+            block = doc.firstBlock()
+            while block.isValid():
+                if not block.isVisible():
+                    block.setVisible(True)
+                block = block.next()
 
-        indents = self._line_indents()
         points = {}
-        n = len(indents)
-        for i in range(n):
-            if indents[i] is None:
+        stack = []
+        previous = 0
+        previous_indent = 0
+        for line, indent in enumerate(self._line_indents(), 1):
+            if indent is None:
                 continue
-            j = i + 1
-            while j < n and indents[j] is None:
-                j += 1
-            if j >= n or indents[j] <= indents[i]:
-                continue
-            end = j
-            k = j + 1
-            while k < n and (indents[k] is None or indents[k] > indents[i]):
-                if indents[k] is not None:
-                    end = k
-                k += 1
-            if end > i:
-                points[i + 1] = end + 1
+            while stack and stack[-1][0] >= indent:
+                _, start = stack.pop()
+                points[start] = previous
+            if previous and indent > previous_indent:
+                # 先登记起点以保持接口按行号返回，缩进回退时再写入末行。
+                points[previous] = line
+                stack.append((previous_indent, previous))
+            previous = line
+            previous_indent = indent
+        for _, start in stack:
+            points[start] = previous
         # 保留仍合法的折叠状态，并按新范围重新隐藏
         self._fold_points = points
         self._folded = {line for line in self._folded if line in points}
