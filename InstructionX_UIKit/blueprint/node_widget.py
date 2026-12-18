@@ -198,6 +198,7 @@ class NodeWidget(QFrame):
         self._cache_dirty = True
         # 布局版本与引脚逻辑坐标缓存（_relayout 重建；边端点几何键使用）
         self._layout_rev = 0
+        self._placed_rev = -1
         self._pin_offsets = {}
         # RHI 位图代理状态缓存（_relayout 重算；见 uses_proxy）
         self._proxy_state = False
@@ -477,13 +478,22 @@ class NodeWidget(QFrame):
         缩放跨过 ``BODY_MIN_ZOOM`` 时触发一次 ``_relayout``：隐藏 / 恢复
         节点体并把节点逻辑尺寸收窄为标题栏 + 引脚（或还原）。
         """
-        self._scale = max(0.05, float(scale))
+        scale = max(0.05, float(scale))
+        same_layout = self._scale == scale and self._placed_rev == self._layout_rev
+        self._scale = scale
         if self._body is not None and self._body.isHidden() == self._body_visible():
             self._relayout()
+        elif (same_layout and self.width() == max(20, int(self.node.size.width() * scale))
+              and self.height() == max(20, int(self.node.size.height() * scale))):
+            # 纯平移不影响局部坐标。原生子控件随父容器移动即可，避免松手时
+            # 重排整张图的所有引脚、正文和运行指示器。
+            self.move(int(scene_pos.x()), int(scene_pos.y()))
+            return
         self.setGeometry(int(scene_pos.x()), int(scene_pos.y()),
                          max(20, int(self.node.size.width() * self._scale)),
                          max(20, int(self.node.size.height() * self._scale)))
         self._arrange_children()
+        self._placed_rev = self._layout_rev
         self.update()
 
     # ------------------------------------------------------------------
