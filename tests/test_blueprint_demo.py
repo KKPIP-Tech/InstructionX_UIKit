@@ -107,6 +107,55 @@ def _():
     page.close()
 
 
+@check("主窗口初次进入完整展示示例，说明页、属性面板及切页保留编辑视图")
+def _():
+    from demo.main_window import MainWindow
+
+    for width, height in ((1440, 900), (1080, 680)):
+        window = MainWindow()
+        window.resize(width, height)
+        window.show()
+        window.navigate("blueprint")
+        pump(260)
+        page = window._page_cache["blueprint"]
+        canvas = page.canvas
+        try:
+            assert canvas.isVisible() and not page.owner_canvas.isVisible()
+            assert not page.graph.can_undo()
+            assert canvas.height() > 0.65 * height
+            assert page.panel.isVisible() == (width == 1440)
+            for nid in page.preset_ids:
+                assert canvas.rect().contains(canvas.node_widget(nid).geometry())
+            assert canvas.node_widget(page.preset_ids[3])._body.isVisible()
+            before = canvas.geometry()
+            assert not page.grab().isNull() and before == canvas.geometry()
+            page.panel_button.click()
+            pump(80)
+            assert page.panel.isVisible() == (width == 1080)
+            page.panel_button.click()
+            canvas.set_zoom(1.15)
+            canvas.center_on(page.preset_ids[3])
+            view = canvas.to_dict()["view"]
+            page.section_switch.set_current(1, animate=False)
+            pump(230)
+            assert page.owner_canvas.isVisible() and not canvas.isVisible()
+            assert not canvas._ui_active
+            assert page.guide.horizontalScrollBar().maximum() == 0
+            assert all(page.owner_canvas.rect().contains(page.owner_canvas.node_widget(n.id).geometry())
+                       for n in page.owner_canvas.graph.nodes())
+            page.section_switch.set_current(0, animate=False)
+            window.navigate("tokens")
+            window.navigate("blueprint")
+            pump(230)
+            assert canvas.isVisible() and canvas._ui_active
+            assert canvas.to_dict()["view"] == view
+            assert not page.owner_canvas._ui_active
+        finally:
+            window.close()
+            window.deleteLater()
+            pump(60)
+
+
 @check("节点注册：≥12 类型，分类覆盖 流程/输入/处理/模型/输出/工具")
 def _():
     reg = NodeRegistry.instance()

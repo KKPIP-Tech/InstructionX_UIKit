@@ -57,13 +57,32 @@ def main():
         print(f"[蓝图] 数量={len(canvases)} 后端={dict(counts)}", flush=True)
         if len(canvases) != 2 or counts != {"canvas-widget": 2}:
             errors.append(f"蓝图默认后端错误: {dict(counts)}")
-        for canvas in canvases:
-            if not canvas._viewport.paint_times:
-                errors.append("蓝图画布没有发生真实 paint")
+        page = window._page_cache["blueprint"]
+        if not page.canvas.isVisible() or not page.canvas._viewport.paint_times:
+            errors.append("编辑画布没有发生真实 paint")
+        if page.owner_canvas.isVisible():
+            errors.append("编辑时仍在显示命名空间画布")
+        if not all(page.canvas.rect().contains(page.canvas.node_widget(nid).geometry())
+                   for nid in page.preset_ids):
+            errors.append("默认视图裁掉了示例节点")
         save_window(window, "canvas_default_blueprint.png")
         completed.add("blueprint")
+        page.section_switch.set_current(1, animate=False)
+
+    def check_guide():
+        page = window._page_cache["blueprint"]
+        if page.canvas.isVisible() or not page.owner_canvas.isVisible():
+            errors.append("用法页签的可见画布不正确")
+        if not page.owner_canvas._viewport.paint_times:
+            errors.append("命名空间画布没有发生真实 paint")
+        save_window(window, "canvas_blueprint_guide.png")
+        page.section_switch.set_current(0, animate=False)
+        completed.add("guide")
 
     def finish():
+        page = window._page_cache["blueprint"]
+        if not page.canvas.isVisible() or not page.canvas._ui_active:
+            errors.append("重新进入蓝图后编辑画布未恢复")
         for error in errors:
             print(f"[失败] {error}")
         completed.add("finish")
@@ -77,14 +96,15 @@ def main():
         (6000, lambda: window.navigate("charts")),
         (8000, lambda: window.navigate("blueprint")),
         (10500, check_blueprint),
-        (11500, lambda: window.navigate("tokens")),
-        (12500, lambda: window.navigate("blueprint")),
-        (14000, finish),
+        (11700, check_guide),
+        (12700, lambda: window.navigate("tokens")),
+        (13700, lambda: window.navigate("blueprint")),
+        (15200, finish),
     ]
     for delay, callback in steps:
         QTimer.singleShot(delay, callback)
     code = app.exec()
-    return code or int(bool(errors) or completed != {"charts", "blueprint", "finish"})
+    return code or int(bool(errors) or completed != {"charts", "blueprint", "guide", "finish"})
 
 
 if __name__ == "__main__":
