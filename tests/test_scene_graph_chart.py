@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.environ.get("UIKIT_REAL"):
     os.environ.pop("QT_QPA_PLATFORM", None)
     os.environ.pop("QSG_RHI_BACKEND", None)
+    os.environ["UIKIT_CHART_BACKEND"] = "rhi"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -24,6 +25,7 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.scene_snapshot import build_scene_snapshot
 from InstructionX_UIKit.theme import ThemeManager
 from event_scenario import run_event_scenario
+from tests.perf.backend_policy import verify_rhi
 
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
@@ -103,7 +105,7 @@ def _():
     chart.close()
 
 
-@check("真实 D3D11 曲线几何与透明节点恢复")
+@check("真实 RHI 曲线几何与透明节点恢复")
 def _():
     if not os.environ.get("UIKIT_REAL"):
         return
@@ -124,9 +126,7 @@ def _():
         assert type(viewport).__name__ == "_RhiViewport", type(viewport).__name__
         assert os.environ.get("QSG_RENDER_LOOP") == "basic"
         api = viewport._view.graphicsApi()
-        if sys.platform == "win32":
-            from PySide6.QtQuick import QSGRendererInterface
-            assert api == QSGRendererInterface.GraphicsApi.Direct3D11, api
+        verify_rhi(viewport._view, api)
         image = viewport.grabFramebuffer().convertToFormat(QImage.Format_RGBA8888)
         expected = reference(chart)
         assert image.size() == expected.size() and image == expected

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import T, ThemeManager
 from run_canvas_line_features import series_ink_bbox
+from tests.perf.backend_policy import verify_rhi
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -199,7 +200,7 @@ def _():
         assert command[1] == component._bar
         assert command[3].startColor().name() == "#3f5e8c"
         assert command[3].endColor().name() == "#ebeff5"
-        assert "direct" in viewport.rhi_api().lower(), viewport.rhi_api()
+        verify_rhi(viewport, viewport.rhi_api())
         assert_matches(viewport, chart, "grid_half")
         chart.anim.set_progress(1.0)
         viewport._sync_now()

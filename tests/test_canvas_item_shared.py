@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QWidget
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_item_viewport import CanvasItemLineChartViewport
+from tests.perf.backend_policy import verify_rhi
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -79,7 +80,7 @@ def _():
             assert viewport.size() == chart.size()
             assert viewport.pos() == QPointF(0, 0).toPoint(), (
                 viewport.pos(), chart.pos(), viewport.pos())
-            assert viewport.rhi_api() == "Direct3D11"
+            verify_rhi(viewport, viewport.rhi_api())
         received = []
         original_press = charts[0].keyPressEvent
         original_release = charts[0].keyReleaseEvent

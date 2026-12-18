@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """跨平台 RHI 后端策略回归（直接运行）。"""
 
+import ast
 import os
+from types import SimpleNamespace
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests.perf.backend_policy import backend_supported
+from tests.perf.backend_policy import backend_supported, verify_rhi
 
 
 def check(name, condition):
@@ -50,9 +52,24 @@ def main():
     forced_api = [str(path.relative_to(ROOT)) for path, text in perf_texts.items()
                   if "setGraphicsApi(" in text]
     check("性能脚本不强制选择图形 API", not forced_api)
+    imports = []
+    for path, source in {**texts, **perf_texts}.items():
+        for node in ast.walk(ast.parse(source)):
+            modules = []
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                modules = [node.module or ""]
+                if node.module == "PySide6":
+                    modules += ["PySide6." + alias.name for alias in node.names]
+            if any(name.startswith(("PySide6.QtOpenGL", "OpenGL")) for name in modules):
+                imports.append(str(path.relative_to(ROOT)))
+    check("源码、Demo、工具和性能脚本不直接导入 OpenGL 库", not imports)
 
     check("Windows 接受 Qt 自动选择的 Direct3D 11",
           backend_supported("Direct3D11", "Windows"))
+    check("QRhi 与 Qt Quick 的两种 D3D 后端名称一致",
+          backend_supported("D3D11", "Windows") and backend_supported("D3D12", "Windows"))
     check("Linux 接受 Qt 自动选择的 Vulkan",
           backend_supported("Vulkan", "Linux"))
     check("macOS 接受 Qt 自动选择的 Metal",
@@ -61,6 +78,15 @@ def main():
           not backend_supported("OpenGL", "Darwin"))
     check("未知后端不会通过平台策略",
           not backend_supported("Unknown", "Linux"))
+    rejected = []
+    for name, backend in (("Null", None), ("Software", "Software"), ("Unknown", "Unknown"),
+                          ("Vulkan", None), ("Vulkan", "Metal")):
+        try:
+            device = SimpleNamespace(backend=lambda: backend) if backend is not None else None
+            verify_rhi(SimpleNamespace(rhi=lambda: device), name)
+        except AssertionError:
+            rejected.append(name)
+    check("真实 RHI 路径拒绝缺失、软件和不匹配的后端", len(rejected) == 5)
 
     realtime = ROOT / "tests" / "perf" / "run_realtime.py"
     realtime_text = realtime.read_text(encoding="utf-8")

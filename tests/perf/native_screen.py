@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""仅供真实窗口验收使用的 Win32 原生屏幕抓取，不属于 UIKit 运行时。"""
+"""真实窗口验收按平台读取屏幕合成结果，不属于 UIKit 运行时。"""
 
 import ctypes
 from ctypes import wintypes
+import sys
 
 from PIL import ImageGrab
 from PySide6.QtGui import QImage
@@ -14,7 +15,12 @@ class _Rect(ctypes.Structure):
 
 
 def grab_native_window(window):
-    """按 Win32 实际客户区矩形抓取桌面，包含原生 Scene Graph 子窗口。"""
+    """Windows 保留客户区抓取，其他平台请求窗口所在屏幕的图像。"""
+    if sys.platform != "win32":
+        image = window.screen().grabWindow(int(window.winId())).toImage()
+        if image.isNull():
+            raise RuntimeError("窗口屏幕读取不可用，无法验证桌面合成")
+        return image.convertToFormat(QImage.Format_RGBA8888)
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(_Rect)]
     user32.GetClientRect.restype = wintypes.BOOL

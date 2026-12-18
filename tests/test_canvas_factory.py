@@ -28,6 +28,7 @@ from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport
 from InstructionX_UIKit.charts.rhi_viewport import _RhiViewport
 from InstructionX_UIKit.charts.viewport import _RasterViewport
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.backend_policy import verify_rhi
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -152,7 +153,7 @@ def _():
                 assert all(model._visible for model in viewport._line_views), name
                 assert isinstance(viewport, QCanvasPainterWidget), (name, type(viewport))
                 assert viewport.active_backend() == "canvas-widget"
-                assert "direct" in viewport.rhi_api().lower(), (name, viewport.rhi_api())
+                verify_rhi(viewport, viewport.rhi_api())
             finally:
                 chart.close()
                 pump()
