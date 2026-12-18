@@ -46,6 +46,10 @@ def main() -> int:
         f"已构建大图基准（{LARGE_GRAPH_NODE_COUNT} 节点 / "
         f"{LARGE_GRAPH_EDGE_COUNT} 边）"
     )
+    page.node_search.setText("demo-large-node-998")
+    page.find_button.click()
+    assert page.canvas.selected_nodes() == ["demo-large-node-998"]
+    assert page.canvas.rect().contains(page.canvas.node_widget("demo-large-node-998").geometry())
 
     page.restore_preset()
     app.processEvents()

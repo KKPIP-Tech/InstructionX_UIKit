@@ -149,6 +149,59 @@ def _():
         page.close()
 
 
+@check("编辑工具：查找、分组、解组、六向对齐、网格吸附和撤销")
+def _():
+    page = make_page()
+    canvas = page.canvas
+    try:
+        assert not page.group_button.isEnabled() and not page.snap_button.isEnabled()
+        page.node_search.setText("CNN")
+        page.find_button.click()
+        assert canvas.selected_nodes() == [page.preset_ids[3]] and page.panel_form
+        page.node_search.setText("不存在的标题")
+        page.node_search.returnPressed.emit()
+        assert "未找到" in page.status_label.text()
+        assert canvas.selected_nodes() == [page.preset_ids[3]]
+        page.node_search.setText("处理")
+        matches = canvas.search_nodes("处理")
+        assert len(matches) > 1
+        for item in matches + [matches[0]]:
+            page.node_search.returnPressed.emit()
+            assert canvas.selected_nodes() == [item.id]
+        canvas.select_nodes([page.preset_ids[0], page.preset_ids[4]])
+        assert page.group_button.isEnabled() and page.align_button.isEnabled()
+        page.group_button.click()
+        group = page.graph.groups()[0]
+        assert page.ungroup_button.isEnabled() and not page.group_button.isEnabled()
+        page.ungroup_button.click()
+        assert not page.graph.groups()
+        page.undo_button.click()
+        assert page.graph.groups() == [group] and page.ungroup_button.isEnabled()
+        page.redo_button.click()
+        before = page.graph.to_dict()
+        for mode in range(6):
+            page.align_mode.setCurrentIndex(mode)
+            page.align_button.click()
+            assert page.graph.to_dict() != before
+            page.undo_button.click()
+            assert page.graph.to_dict() == before
+        for zoom in (0.25, 0.55, 1.0, 1.25, 2.5):
+            canvas.set_zoom(zoom)
+            page.snap_button.click()
+            grid = canvas.visible_grid_size()
+            assert 18 <= grid * zoom <= 72
+            for nid in canvas.selected_nodes():
+                pos = page.graph.node(nid).pos
+                for v in (pos.x(), pos.y()):
+                    assert abs(v / grid - round(v / grid)) < 1e-7
+            page.undo_button.click()
+        canvas.clear_selection()
+        assert not any(button.isEnabled() for button in (
+            page.snap_button, page.group_button, page.ungroup_button, page.align_button))
+    finally:
+        page.close()
+
+
 @check("主窗口初次进入完整展示示例，说明页、属性面板及切页保留编辑视图")
 def _():
     from demo.main_window import MainWindow
