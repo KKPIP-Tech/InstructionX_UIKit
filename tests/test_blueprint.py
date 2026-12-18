@@ -985,6 +985,58 @@ def _():
 # 6. 画布：模拟引脚拖拽建边
 # ---------------------------------------------------------------------------
 
+@check("画布：拖动中断后位置、热区、边和历史保持一致")
+def _():
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+
+    register_test_types()
+    graph, canvas = make_canvas()
+    try:
+        a = canvas.add_node_at("load_image", QPointF(80, 120))
+        b = canvas.add_node_at("resize", QPointF(490, 150))
+        edge = graph.add_edge(a.id, "img", b.id, "img")
+        starts = {a.id: QPointF(a.pos), b.id: QPointF(b.pos)}
+        moved = []
+        canvas.node_moved.connect(lambda nid, pos: moved.append((nid, pos)))
+        for action in ("取消", "失焦", "隐藏", "删除", "丢失松手"):
+            canvas.show()
+            app.processEvents()
+            canvas.select_nodes([a.id, b.id])
+            graph.clear_history()
+            widget = canvas.node_widget(a.id)
+            QTest.mousePress(widget, Qt.LeftButton, pos=QPoint(40, 12))
+            assert canvas._drag is not None
+            canvas._drag_to(QPointF(165, 144))
+            assert a.pos == starts[a.id] + QPointF(45, 12)
+            if action == "取消":
+                QTest.keyClick(canvas, Qt.Key_Escape)
+            elif action == "失焦":
+                app.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
+            elif action == "隐藏":
+                canvas.hide()
+            elif action == "删除":
+                assert graph.remove_node(b.id) and graph.undo()
+            else:
+                local = QPointF(68, 17)
+                event = QMouseEvent(QEvent.MouseMove, local, widget.mapToGlobal(local),
+                                    Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+                app.sendEvent(widget, event)
+                assert len(moved) == 2 and a.pos == starts[a.id] + QPointF(45, 12)
+                assert graph.undo()
+            assert canvas._drag is None and not canvas._drag_moved
+            assert not graph.can_undo() and (action == "丢失松手" or not moved)
+            QTest.mouseRelease(widget, Qt.LeftButton, pos=QPoint(10, 10))
+            for nid, point in starts.items():
+                assert graph.node(nid).pos == point
+                assert canvas._spatial_index.rect(nid).topLeft() == point
+                assert canvas.node_widget(nid).pos() == point.toPoint()
+            assert canvas._edge_spatial_index.rect(edge.id) == canvas.edge_widget(
+                edge.id).bounding_rect()
+    finally:
+        canvas.close()
+
+
 @check("画布：QTest 模拟引脚拖拽建边（临时线 + 磁吸）")
 def _():
     register_test_types()
