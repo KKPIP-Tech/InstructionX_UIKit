@@ -13,7 +13,10 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
-from ._line_geometry import line_vertices
+from ._line_geometry import changed_segments, line_vertices
+
+_VERTEX_BYTES = 6 * 4
+_SEGMENT_VERTICES = 6
 
 
 def _shader(filename: str) -> QShader:
@@ -30,6 +33,7 @@ class _Resources:
     def __init__(self):
         self.device = self.pipeline = self.bindings = self.uniform = self.vertex = None
         self.upload_key = None
+        self.generation = None
         self.vertex_count = 0
 
     def clear(self):
@@ -39,6 +43,7 @@ class _Resources:
                 item.deleteLater()
             setattr(self, name, None)
         self.device = self.upload_key = None
+        self.generation = None
         self.vertex_count = 0
 
 
@@ -63,7 +68,8 @@ class LineRhiSurface(QRhiWidget):
 
     def releaseResources(self):
         self._state.clear()
-        self.stats.update(buffer_bytes=0, buffer_id=0, vertices=0)
+        self.stats.update(buffer_bytes=0, buffer_id=0, vertices=0, last_upload_offset=0,
+                          last_upload_bytes=0, last_upload_regions=0)
 
     def initialize(self, cb):
         if self._failed:
@@ -98,7 +104,7 @@ class LineRhiSurface(QRhiWidget):
             QRhiShaderStage(QRhiShaderStage.Type.Fragment, _shader("line.frag.qsb")),
         ])
         layout = QRhiVertexInputLayout()
-        layout.setBindings([QRhiVertexInputBinding(24)])
+        layout.setBindings([QRhiVertexInputBinding(_VERTEX_BYTES)])
         attr = QRhiVertexInputAttribute
         layout.setAttributes([attr(0, 0, attr.Format.Float2, 0),
                               attr(0, 1, attr.Format.Float4, 8)])
@@ -118,11 +124,14 @@ class LineRhiSurface(QRhiWidget):
         device = state.device
         owner = self.parentWidget()
         geometry = owner._geometry(width, height)
-        payload = None
+        payloads = []
         if geometry is not state.upload_key:
-            vertices = line_vertices(geometry)
-            size = vertices.nbytes
+            count = len(geometry.points)
+            state.vertex_count = _SEGMENT_VERTICES * max(1, count - 1) if count else 0
+            size = state.vertex_count * _VERTEX_BYTES
+            previous = state.upload_key if state.generation == owner._generation else None
             if size and (state.vertex is None or state.vertex.size() < size):
+                previous = None
                 if state.vertex is not None:
                     state.vertex.deleteLater()
                 state.vertex = device.newBuffer(
@@ -133,21 +142,26 @@ class LineRhiSurface(QRhiWidget):
                     raise RuntimeError("无法分配折线顶点缓冲区")
                 self.stats.update(buffer_bytes=state.vertex.size(),
                                   buffer_id=state.vertex.globalResourceId())
-            if size:
-                payload = vertices.tobytes()
-            state.vertex_count = len(vertices)
-            self.stats["vertices"] = len(vertices)
+            for first, stop in changed_segments(geometry, previous):
+                offset = first * _SEGMENT_VERTICES * _VERTEX_BYTES
+                payloads.append((offset, line_vertices(geometry, first, stop).tobytes()))
+            self.stats["vertices"] = state.vertex_count
         direction = 1.0 if device.isYUpInNDC() else -1.0
         params = struct.pack("=8f", 2 / width, -2 * direction / height,
                              -1.0, direction, *owner._stroke_color().getRgbF())
         updates = device.nextResourceUpdateBatch()
         try:
             updates.updateDynamicBuffer(state.uniform, 0, params)
-            if payload:
-                updates.updateDynamicBuffer(state.vertex, 0, payload)
-                self.stats["uploads"] += 1
-                self.stats["upload_bytes"] += len(payload)
+            for offset, payload in payloads:
+                updates.updateDynamicBuffer(state.vertex, offset, payload)
+            if geometry is not state.upload_key:
+                size = sum(len(payload) for _, payload in payloads)
+                self.stats.update(last_upload_offset=payloads[0][0] if payloads else 0,
+                                  last_upload_bytes=size, last_upload_regions=len(payloads))
+                self.stats["uploads"] += len(payloads)
+                self.stats["upload_bytes"] += size
             state.upload_key = geometry
+            state.generation = owner._generation
             return updates
         except Exception:
             updates.release()

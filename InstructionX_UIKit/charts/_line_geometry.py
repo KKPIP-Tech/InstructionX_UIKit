@@ -108,13 +108,36 @@ def line_geometry(
     return LineGeometry(indices, points, radius)
 
 
-def line_vertices(geometry: LineGeometry) -> np.ndarray:
+def changed_segments(
+    geometry: LineGeometry, previous: LineGeometry | None,
+) -> list[tuple[int, int]]:
+    """按顶点槽比较线段端点，返回需要重写的半开线段区间，最多 32 批。"""
+    points = geometry.points
+    if not len(points):
+        return []
+    if previous is None or previous.radius != geometry.radius or not len(previous.points):
+        return [(0, max(1, len(points) - 1))]
+    if min(len(points), len(previous.points)) == 1:
+        return [] if np.array_equal(points, previous.points) else [(0, max(1, len(points) - 1))]
+    shared = min(len(points), len(previous.points))
+    dirty = np.ones(len(points), dtype=bool)
+    dirty[:shared] = (points[:shared] != previous.points[:shared]).any(axis=1)
+    segments = dirty[:-1] | dirty[1:]
+    boundaries = np.flatnonzero(np.diff(segments, prepend=False, append=False))
+    if len(boundaries) > 64:
+        return [(int(boundaries[0]), int(boundaries[-1]))]
+    return [(int(first), int(stop)) for first, stop in boundaries.reshape(-1, 2)]
+
+
+def line_vertices(
+    geometry: LineGeometry, first: int = 0, stop: int | None = None,
+) -> np.ndarray:
     """每段生成两个三角形，片元阶段按局部距离计算圆角和抗锯齿覆盖率。
 
     顶点顺序为设备位置 xy、沿线与法线距离、段长、半径。相邻线段和
     零长度单点都使用同一绘制批次，显存上限由可见像素列数决定。
     """
-    points = geometry.points
+    points = geometry.points[first:None if stop is None else stop + 1]
     if not len(points):
         return np.empty((0, 6), dtype=np.float32)
     origins = points[:-1] if len(points) > 1 else points
