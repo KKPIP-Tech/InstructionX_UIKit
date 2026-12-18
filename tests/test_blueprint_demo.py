@@ -480,6 +480,39 @@ def _():
         page.deleteLater()
 
 
+@check("边的选择变化不重建节点表单，多选共用提示且旧表单按父子关系释放")
+def _():
+    from PySide6.QtCore import QEvent
+    from shiboken6 import isValid
+
+    page = make_page()
+    try:
+        canvas = page.canvas
+        hint = page._panel_hint
+        assert_true(hint.isVisible())
+        canvas.select_nodes([page.preset_ids[3]])
+        edit, form = page.title_edit, page.panel_form
+        assert_true(form is not None and hint.isHidden())
+        edit.setText("未提交")
+        canvas._select_edge(page.graph.edges()[0].id, True)
+        assert_true(page.title_edit is edit and page.panel_form is form)
+        assert_eq(edit.text(), "未提交")
+        canvas.select_nodes(page.preset_ids)
+        assert_true(edit.parentWidget() is page._panel_host and edit.isHidden())
+        assert_true(form.parentWidget() is page._panel_host and form.isHidden())
+        assert_true(hint.isVisible() and "6 个节点" in hint.text())
+        for _index in range(20):
+            canvas.clear_selection()
+            assert_true(page._panel_hint is hint and "单击节点" in hint.text())
+            canvas.select_nodes(page.preset_ids[:3])
+            assert_true("3 个节点" in hint.text())
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert_true(isValid(hint) and not isValid(edit) and not isValid(form))
+        assert_eq(page._panel_host.layout().count(), 2)
+    finally:
+        page.close()
+
+
 @check("属性面板：选中节点 → ParamForm 编辑写回 node.properties")
 def _():
     page = make_page()
