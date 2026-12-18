@@ -110,7 +110,7 @@ USAGE = {
     # -- 代码编辑器 --------------------------------------------------------
     "code_editor": 'from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor, JsonEditor  # 纯 PySide6 仿 VS Code',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
-    "showcase_workbench": 'WorkspaceView + DockManager + DataGrid + ChartWidget + BlueprintCanvas + CodeEditor',
+    "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)',
 }
 
 

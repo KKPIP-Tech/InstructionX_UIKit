@@ -8,10 +8,13 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QPoint, QTimer, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QTimer, Qt, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -19,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QSizePolicy,
+    QToolBar,
     QToolButton,
     QHBoxLayout,
     QVBoxLayout,
@@ -26,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, set_font, set_property
-from .layout import PanelPlacement, WorkspaceLayout
+from .layout import _DOCK_STATE_LIMIT, PanelPlacement, WorkspaceLayout
 
 __all__ = [
     "DockPanelSpec",
@@ -43,6 +47,7 @@ _AREA_TO_QT = {
 }
 _QT_TO_AREA = {value: key for key, value in _AREA_TO_QT.items()}
 _AREAS = frozenset((*_AREA_TO_QT, "float"))
+_DOCK_STATE_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -584,8 +589,63 @@ class DockManager(QWidget):
             self.remove_panel(panel_id)
         return panel_ids
 
-    def save_layout(self) -> WorkspaceLayout:
-        """把当前 Dock 状态转换为独立的工作区布局模型。"""
+    def _window_scope(self, include_toolbars: bool) -> tuple[str, ...] | None:
+        """Qt 状态包含整个主窗口，避免覆盖未托管面板或宿主工具栏。"""
+        direct = Qt.FindChildOption.FindDirectChildrenOnly
+        managed = {entry.dock for entry in self._entries.values()}
+        if not managed or self._missing_panel_ids:
+            return None
+        if set(self._host.findChildren(QDockWidget, options=direct)) != managed:
+            return None
+        if any(e.dock.objectName() != key for key, e in self._entries.items()):
+            return None
+        bars = self._host.findChildren(QToolBar, options=direct)
+        if bars and not include_toolbars:
+            return None
+        names = tuple(sorted(bar.objectName() for bar in bars))
+        if not all(names) or len(set(names)) != len(names):
+            return None
+        return names
+
+    @staticmethod
+    def _state_digest(layout: WorkspaceLayout, bars: tuple[str, ...], data: bytes) -> str:
+        # 面板位置或拆分关系被迁移后，优先采用新的结构化布局。
+        description = (layout.workspace_id, [p.to_dict() for p in layout.panels],
+                       layout.split_tree, bars)
+        encoded = json.dumps(description, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded + data).hexdigest()
+
+    def _restore_window_state(
+        self, layout: WorkspaceLayout, include_toolbars: bool,
+    ) -> bool:
+        """当面板、工具栏和结构化布局仍一致时，恢复用户手动调整的精确布局。"""
+        if not layout._dock_state or layout.workspace_id != self._workspace_id:
+            return False
+        if set(layout.panel_ids) != set(self._entries):
+            return False
+        bars = self._window_scope(include_toolbars)
+        if bars is None:
+            return False
+        digest, _, encoded = layout._dock_state.partition(".")
+        if len(digest) != 64 or not encoded:
+            return False
+        try:
+            data = base64.b64decode(encoded, validate=True)
+            if not data or digest != self._state_digest(layout, bars, data):
+                return False
+        except (TypeError, ValueError):
+            return False
+        if not self._host.restoreState(QByteArray(data), _DOCK_STATE_VERSION):
+            return False
+        # Qt 的状态可能来自已断开的显示器，浮动面板仍按当前屏幕约束。
+        for placement in layout.panels:
+            dock = self._entries[placement.panel_id].dock
+            if dock.isFloating() and placement.floating_geometry is not None:
+                self._restore_floating_geometry(dock, placement.floating_geometry)
+        return True
+
+    def save_layout(self, *, include_toolbars: bool = False) -> WorkspaceLayout:
+        """保存面板模型和可用的精确布局。含工具栏的宿主需显式允许一并保存。"""
         layout = WorkspaceLayout(self._workspace_id)
         for panel_id, entry in self._entries.items():
             dock = entry.dock
@@ -604,7 +664,7 @@ class DockManager(QWidget):
                     panel_type=entry.spec.panel_type,
                     area=area,
                     tab_group=tab_group,
-                    visible=dock.isVisible(),
+                    visible=not dock.isHidden(),
                     floating_geometry=geometry,
                     auto_hide=(
                         dock.auto_hide_enabled
@@ -613,17 +673,33 @@ class DockManager(QWidget):
                     ),
                 )
             )
-        if self._split_operations:
+        # 鼠标重新停靠、浮动或合并标签后，原拆分记录可能已过期。
+        operations = []
+        for operation in self._split_operations:
+            panel = layout.panel(operation["panel_id"])
+            target = layout.panel(operation["target_id"])
+            if panel is None or target is None or panel.area == "float":
+                continue
+            if panel.area != target.area:
+                continue
+            if panel.tab_group and panel.tab_group == target.tab_group:
+                continue
+            operations.append(dict(operation))
+        if operations:
             layout.set_split_tree(
                 {
                     "version": 1,
-                    "operations": [
-                        dict(operation) for operation in self._split_operations
-                    ],
+                    "operations": operations,
                 }
             )
         if self._active_panel_id in self._entries:
             layout.set_active_panel(self._active_panel_id)
+        bars = self._window_scope(include_toolbars)
+        if bars is not None:
+            data = bytes(self._host.saveState(_DOCK_STATE_VERSION))
+            if data and 65 + 4 * ((len(data) + 2) // 3) <= _DOCK_STATE_LIMIT:
+                digest = self._state_digest(layout, bars, data)
+                layout._dock_state = digest + "." + base64.b64encode(data).decode("ascii")
         return layout
 
     def restore_layout(
@@ -631,11 +707,14 @@ class DockManager(QWidget):
         layout: WorkspaceLayout,
         *,
         show_missing: bool = False,
+        include_toolbars: bool = False,
     ) -> tuple[str, ...]:
         """恢复布局，并返回缺失面板或不支持区域诊断。
 
         ``show_missing`` 为真时，缺失面板会创建通用占位并继续恢复其余
         面板。宿主稍后注册同 ID 的真实面板时，占位会自动移除。
+        含工具栏的窗口要恢复 Qt 精确布局，保存和恢复时均需显式启用
+        ``include_toolbars``，并为每个工具栏设置唯一的对象名。
         """
         if not isinstance(layout, WorkspaceLayout):
             raise TypeError("layout 必须是 WorkspaceLayout")
@@ -713,6 +792,8 @@ class DockManager(QWidget):
                             )
                     except ValueError as exc:
                         diagnostics.append(f"布局拆分 {index} 无效: {exc}")
+        if not diagnostics:
+            self._restore_window_state(layout, include_toolbars)
         active_panel = layout.active_panel
         if active_panel is not None:
             if self.panel(active_panel) is None:

@@ -16,6 +16,7 @@ __all__ = ["PanelPlacement", "WorkspaceLayout"]
 
 _AREAS = frozenset(("left", "right", "top", "bottom", "center", "float"))
 _CURRENT_VERSION = 1
+_DOCK_STATE_LIMIT = 1_048_576
 
 
 def _text(value: Any, name: str) -> str:
@@ -128,6 +129,7 @@ class WorkspaceLayout:
         self._panels: dict[str, PanelPlacement] = {}
         self._split_tree: dict[str, Any] | None = None
         self._active_panel: str | None = None
+        self._dock_state: str | None = None
         self._diagnostics: list[str] = []
 
     @property
@@ -164,10 +166,13 @@ class WorkspaceLayout:
         if placement.panel_id in self._panels:
             raise ValueError(f"面板 ID 已存在: {placement.panel_id!r}")
         self._panels[placement.panel_id] = placement
+        self._dock_state = None
 
     def remove_panel(self, panel_id: str) -> PanelPlacement | None:
         """移除面板并清理活动面板引用。"""
         removed = self._panels.pop(str(panel_id), None)
+        if removed is not None:
+            self._dock_state = None
         if self._active_panel == panel_id:
             self._active_panel = None
         return removed
@@ -177,6 +182,7 @@ class WorkspaceLayout:
         if placement.panel_id not in self._panels:
             raise KeyError(placement.panel_id)
         self._panels[placement.panel_id] = placement
+        self._dock_state = None
 
     def set_active_panel(self, panel_id: str | None) -> None:
         """设置活动面板，活动 ID 必须已注册。"""
@@ -189,6 +195,7 @@ class WorkspaceLayout:
         if split_tree is not None and not isinstance(split_tree, Mapping):
             raise TypeError("split_tree 必须是对象或 None")
         self._split_tree = deepcopy(dict(split_tree)) if split_tree is not None else None
+        self._dock_state = None
 
     def to_dict(self) -> dict[str, Any]:
         """转换为 JSON 友好的布局快照。"""
@@ -198,6 +205,7 @@ class WorkspaceLayout:
             "panels": [panel.to_dict() for panel in self._panels.values()],
             "split_tree": deepcopy(self._split_tree),
             "active_panel": self._active_panel,
+            **({"dock_state": self._dock_state} if self._dock_state else {}),
         }
 
     @classmethod
@@ -229,4 +237,10 @@ class WorkspaceLayout:
                 layout._active_panel = active_panel
             else:
                 layout._diagnostics.append("active_panel 不存在，已清除")
+        state = payload.get("dock_state")
+        if state is not None and not layout._diagnostics:
+            if isinstance(state, str) and 0 < len(state) <= _DOCK_STATE_LIMIT:
+                layout._dock_state = state
+            else:
+                layout._diagnostics.append("Dock 窗口状态格式或大小无效，已忽略")
         return layout
