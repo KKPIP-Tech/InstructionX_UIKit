@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE
-from demo.pages.data_views import GridExample, InspectorExample, TreeExample
+from demo.pages.data_views import FilterExample, GridExample, InspectorExample, TreeExample
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -58,6 +58,28 @@ def grid_example(window: MainWindow) -> None:
     assert not example.grid.is_loading() and not example._timer.isActive()
     window.navigate("data_grid")
     assert example.source.rowCount() == 24
+
+
+def filter_example(window: MainWindow) -> None:
+    assert "FilterPanel" in USAGE["filter_panel"]
+    window.navigate("filter_panel")
+    QApplication.processEvents()
+    example = window._page_cache["filter_panel"].findChild(FilterExample)
+    assert example.isVisible() and example.proxy.rowCount() == 20
+    assert example.filters.proxy() is example.grid.model()
+    example.example_button.click()
+    assert example.filters.filter_text() == "图表" and example.proxy.rowCount() == 5
+    assert example.filters.filter_columns() == (1,)
+    example.scope.set_current(3)
+    assert example.proxy.rowCount() == 0 and "0 / 20" in example.status.text()
+    example.filters.search_input().setText("林青")
+    assert example.proxy.rowCount() == 4
+    example.scope.set_current(0)
+    assert example.filters.filter_columns() is None
+    example.proxy.set_filter_text("ui-001")
+    assert example.filters.filter_text() == "ui-001" and example.proxy.rowCount() == 10
+    example.filters.clear_filter()
+    assert example.source.rowCount() == example.proxy.rowCount() == 20
 
 
 def tree_example(window: MainWindow) -> None:
@@ -124,6 +146,7 @@ def main() -> int:
     failures = []
     for name, callback in (
         ("主导航数据表格、筛选、校验、导出与切页取消", grid_example),
+        ("独立筛选范围、结果数、无匹配与双向同步", filter_example),
         ("层级表格按需加载、展开恢复与路径复制", tree_example),
         ("属性编辑、切换记录、预览和宿主导出权限", inspector_example),
     ):
