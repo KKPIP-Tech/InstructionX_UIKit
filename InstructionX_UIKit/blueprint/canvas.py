@@ -916,14 +916,7 @@ class BlueprintCanvas(QWidget):
                     return True
                 if event.button() == Qt.RightButton and self._rpress is not None:
                     target_node = self._rpress[1]
-                    was_pan = self._rpan
-                    self._rpress = None
-                    self._rpan = False
-                    if was_pan:
-                        # 平移结束：恢复光标并结算手势（补偿节点几何落位）
-                        self.unsetCursor()
-                        self._settle_view_gesture()
-                    elif target_node is obj:
+                    if not self._finish_right_press(view_pos) and target_node is obj:
                         self._open_node_menu(obj, event.globalPosition().toPoint())
                     return True
         return False
@@ -1343,31 +1336,20 @@ class BlueprintCanvas(QWidget):
             self._finish_wire(pos)
             return
         if event.button() == Qt.MiddleButton and self._panning:
-            self._panning = False
-            self.unsetCursor()
-            self._settle_view_gesture()
+            self._finish_pan(pos)
             return
         if event.button() == Qt.LeftButton:
             if self._panning:
-                self._panning = False
-                self.unsetCursor()
-                self._settle_view_gesture()
+                self._finish_pan(pos)
                 return
             if self._drag is not None:
                 self._end_drag(pos)
                 return
             if self._band is not None:
-                self._finish_band()
+                self._finish_band(pos)
                 return
         if event.button() == Qt.RightButton and self._rpress is not None:
-            was_pan = self._rpan
-            self._rpress = None
-            self._rpan = False
-            if was_pan:
-                self._panning = False
-                self.unsetCursor()
-                self._settle_view_gesture()
-            else:
+            if not self._finish_right_press(pos):
                 scene_pt = self.view_to_scene(pos)
                 menu = NodeCreationMenu(self, owner=self._owner)
                 menu.type_chosen.connect(
@@ -1451,8 +1433,29 @@ class BlueprintCanvas(QWidget):
         self._offset_start = QPointF(self._offset)
         self.setCursor(Qt.ClosedHandCursor)
 
-    def _finish_band(self) -> None:
-        start, end = self._band
+    def _finish_pan(self, view_pos: QPointF) -> None:
+        """松手可能比最后一次移动更远，按释放点一次性落位和还原控件。"""
+        self._panning = False
+        self.unsetCursor()
+        final_offset = self._offset_start + (view_pos - self._pan_start)
+        changed = final_offset != self._offset
+        self._offset = final_offset
+        if self._gesture_deferred:
+            self._settle_view_gesture()
+        elif changed:
+            self._update_view()
+
+    def _finish_right_press(self, view_pos: QPointF) -> bool:
+        """即使系统合并了中间移动，也能区分右键平移与上下文菜单。"""
+        moved = self._rpan or (view_pos - self._pan_start).manhattanLength() > CLICK_TOL
+        self._rpress = None
+        self._rpan = False
+        if moved:
+            self._finish_pan(view_pos)
+        return moved
+
+    def _finish_band(self, end: QPointF) -> None:
+        start = self._band[0]
         self._band = None
         rect = QRectF(self.view_to_scene(start), self.view_to_scene(end)).normalized()
         ids = []
