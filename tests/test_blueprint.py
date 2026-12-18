@@ -1145,6 +1145,77 @@ def _():
         canvas.close()
 
 
+@check("画布：Shift 改接输入和输出，多线歧义、取消、失焦及外部删除")
+def _():
+    from PySide6.QtCore import QEvent
+    graph, canvas = make_canvas()
+    for i, nid in enumerate("abcd"):
+        node = BlueprintNode("test", nid, node_id=nid)
+        node.pos = QPointF(60 + i % 2 * 410, 80 + i // 2 * 210)
+        node.add_input("i")
+        node.add_output("o")
+        graph.add_node(node)
+    edge = graph.add_edge("a", "o", "b", "i")
+    graph.clear_history()
+    canvas.fit_view()
+    app.processEvents()
+
+    def press(nid, pin_id):
+        handle = canvas.node_widget(nid).pin_widget(pin_id)
+        QTest.mousePress(handle, Qt.LeftButton, Qt.ShiftModifier, handle.rect().center())
+
+    def release(nid, pin_id):
+        handle = canvas.node_widget(nid).pin_widget(pin_id)
+        pos = handle.mapTo(canvas, handle.rect().center())
+        QTest.mouseMove(canvas, pos)
+        assert_eq(canvas._wire_target[0], nid)
+        assert_true(graph.edge(edge.id) is edge)
+        preview = canvas._wire.path()
+        QTest.mouseRelease(canvas, Qt.LeftButton, Qt.ShiftModifier, pos)
+        assert_true(canvas._wire is None)
+        assert_eq(canvas.edge_widget(edge.id).path(), preview)
+
+    try:
+        press("b", "i")
+        assert_true(canvas._wire_edge is edge and not canvas._wire.reverse)
+        release("d", "i")
+        assert_eq(edge.to_node, "d")
+        assert_true(graph.undo() and edge.to_node == "b")
+        press("a", "o")
+        assert_true(canvas._wire_edge is edge and canvas._wire.reverse)
+        release("c", "o")
+        assert_eq(edge.from_node, "c")
+        assert_true(graph.undo() and edge.from_node == "a")
+        for how in ("空白", "键盘", "失焦", "停用"):
+            press("b", "i")
+            assert_true(canvas._wire is not None)
+            if how == "键盘":
+                QTest.keyClick(canvas, Qt.Key_Escape)
+            elif how == "失焦":
+                app.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
+            elif how == "停用":
+                canvas.on_ui_deactivated()
+                canvas.on_ui_activated()
+            QTest.mouseRelease(canvas, Qt.LeftButton, Qt.ShiftModifier, QPoint(8, 8))
+            assert_true(not graph.can_undo() and graph.edge(edge.id) is edge)
+            assert_true(canvas._wire is canvas._wire_edge is canvas._pending_wire is None)
+        other = graph.add_edge("a", "o", "d", "i")
+        press("a", "o")
+        assert_true(canvas._wire is None)
+        QTest.mouseRelease(canvas, Qt.LeftButton, Qt.ShiftModifier, QPoint(8, 8))
+        canvas._select_edge(edge.id, False)
+        press("a", "o")
+        release("c", "o")
+        assert_eq(edge.from_node, "c")
+        assert_eq(other.from_node, "a")
+        press("c", "o")
+        graph.remove_edge(edge.id)
+        assert_true(canvas._wire is canvas._wire_edge is None)
+        QTest.mouseRelease(canvas, Qt.LeftButton, Qt.ShiftModifier, QPoint(8, 8))
+    finally:
+        canvas.close()
+
+
 @check("画布：QTest 模拟引脚拖拽建边（临时线 + 磁吸）")
 def _():
     register_test_types()
