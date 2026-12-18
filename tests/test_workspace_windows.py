@@ -88,6 +88,49 @@ def main() -> int:
         assert manager.remove_window("inspector") is None
         window.close()
 
+    def frame_geometry_round_trip() -> None:
+        available = app.primaryScreen().availableGeometry()
+        window = QDialog()
+        manager = WorkspaceWindowManager("main")
+        manager.register_window("test", window)
+        try:
+            for offset in (0, 86):
+                rect = (available.left() + offset, available.top() + offset, 420, 315)
+                snapshot = WorkspaceWindowLayout("main")
+                snapshot.add_window(WindowPlacement("test", geometry=rect))
+                for _ in range(4):
+                    assert manager.restore_layout(snapshot) == ()
+                    app.processEvents()
+                    assert window.frameGeometry().getRect() == rect
+                    snapshot = WorkspaceWindowLayout.from_dict(manager.save_layout().to_dict())
+                    assert snapshot.window("test").geometry == rect
+            window.close()
+            manager.remove_window("test")
+            window.deleteLater()
+            window = QDialog()
+            manager.register_window("test", window)
+            assert manager.restore_layout(snapshot) == ()
+            app.processEvents()
+            assert window.frameGeometry().getRect() == rect
+        finally:
+            window.close()
+            window.deleteLater()
+
+    def hidden_host_can_override_pending_restore() -> None:
+        window = QDialog()
+        manager = WorkspaceWindowManager()
+        manager.register_window("test", window)
+        snapshot = WorkspaceWindowLayout()
+        snapshot.add_window(WindowPlacement("test", geometry=(80, 80, 320, 240), visible=False))
+        assert manager.restore_layout(snapshot) == ()
+        assert window.windowHandle() is None
+        window.setGeometry(110, 90, 360, 260)
+        window.show()
+        app.processEvents()
+        assert window.geometry().getRect() == (110, 90, 360, 260)
+        window.close()
+        window.deleteLater()
+
     def reject_non_window_and_report_missing() -> None:
         manager = WorkspaceWindowManager()
         parent = QWidget()
@@ -120,6 +163,8 @@ def main() -> int:
 
     check("多窗口布局快照往返", layout_round_trip)
     check("顶层窗口保存、恢复和屏幕边界修正", manager_saves_and_restores_top_level_windows)
+    check("外框几何往返四次及重建窗口后均不累计标题栏", frame_geometry_round_trip)
+    check("首次显示前宿主调整优先于隐藏窗口的待恢复几何", hidden_host_can_override_pending_restore)
     check("拒绝子控件并诊断缺失窗口", reject_non_window_and_report_missing)
     check("损坏窗口条目保留诊断", invalid_layout_entries_are_diagnosed)
     return 1 if _FAILURES else 0
