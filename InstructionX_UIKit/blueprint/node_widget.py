@@ -458,6 +458,7 @@ class NodeWidget(QFrame):
         if self._body is not None:
             self._body.hide()
         self._spinner.hide()
+        self._sync_activity()
 
     def end_gesture_proxy(self) -> None:
         """视图手势结束：恢复真实子控件渲染（幂等）。
@@ -473,6 +474,7 @@ class NodeWidget(QFrame):
         if self._body is not None:
             self._body.setVisible(self._gesture_body_visible)
         self._spinner.setVisible(self.node.status == "running")
+        self._sync_activity()
         self._invalidate_cache()
         self.update()
 
@@ -574,17 +576,37 @@ class NodeWidget(QFrame):
     # ------------------------------------------------------------------
     # 状态切换
     # ------------------------------------------------------------------
+    def _sync_activity(self) -> None:
+        """隐藏和停用时冻结脉冲相位，恢复只读取节点最新状态。"""
+        canvas = getattr(self.parentWidget(), "_canvas", None)
+        active = (self.isVisible() and not self._gesture_proxy
+                  and getattr(canvas, "_ui_active", True)
+                  and self.node.status == "running")
+        if active:
+            if not self._spinner.isRunning():
+                self._spinner.start()
+            if not self._pulse_timer.isActive():
+                self._pulse_timer.start()
+        else:
+            self._spinner.stop()
+            self._pulse_timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_activity()
+
+    def hideEvent(self, event) -> None:
+        self._pulse_timer.stop()
+        self._spinner.stop()
+        super().hideEvent(event)
+
     def _on_status_changed(self, status: str) -> None:
         running = status == "running"
         # 手势代理期间旋转圈由 begin_gesture_proxy 隐藏并冻结进位图，
         # 状态切换不得将其重新显示（手势结束由 end_gesture_proxy 恢复）
         self._spinner.setVisible(running and not self._gesture_proxy)
-        if running:
-            self._spinner.start()
-            self._pulse_timer.start()
-        else:
-            self._spinner.stop()
-            self._pulse_timer.stop()
+        self._sync_activity()
+        if not running:
             self._pulse = 0.0
         if status == "error" and self.node.error_message:
             self.setToolTip(self.node.error_message)

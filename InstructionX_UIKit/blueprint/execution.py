@@ -76,8 +76,8 @@ class ExecutionController(QObject):
         node = self._canvas.graph.node(node_id)
         if node is None:
             return
+        t0 = self._t0.pop(node_id, None)
         if elapsed_ms is None:
-            t0 = self._t0.pop(node_id, None)
             elapsed_ms = ((time.perf_counter() - t0) * 1000.0
                           if t0 is not None else 0.0)
         self._active.discard(node_id)
@@ -152,6 +152,15 @@ class ExecutionController(QObject):
             node.set_status("idle")
 
     # -- 内部 --------------------------------------------------------------
+    def _discard_node(self, node) -> None:
+        """删除中的节点不能保留活动计时或在撤销后无故恢复旋转。"""
+        if node.id not in self._active:
+            return
+        self._active.discard(node.id)
+        self._t0.pop(node.id, None)
+        node.set_status("idle")
+        self._maybe_finished()
+
     def _maybe_finished(self) -> None:
         if not self._active:
             self.finished.emit()
