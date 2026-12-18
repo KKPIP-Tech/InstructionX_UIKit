@@ -360,6 +360,100 @@ def _():
         QTest.qWait(65)
 
 
+@check("大图静止节点层保留原始密度，尺寸变化完整回退，松手和取消释放资源")
+def _():
+    import numpy as np
+    from PySide6.QtCanvasPainter import QCanvasPainterWidget
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from InstructionX_UIKit.charts.canvas_static import CanvasStaticScene
+
+    graph = BlueprintGraph()
+    for i in range(80):
+        node = BlueprintNode("perf", f"节点 {i}", node_id=str(i))
+        node.pos = QPointF(12 + i % 10 * 205, 16 + i // 10 * 149)
+        node.add_input("in", "输入")
+        node.add_output("out", "输出")
+        graph.add_node(node)
+    for i in range(79):
+        graph.add_edge(str(i), "out", str(i + 1), "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.setAttribute(Qt.WA_ShowWithoutActivating)
+    canvas.resize(853, 513)
+    canvas.show()
+    canvas.fit_view()
+    viewport = canvas._viewport
+    target = canvas.node_widget("35")
+
+    def pixels():
+        image = QCanvasPainterWidget.grabFramebuffer(viewport)
+        image = image.convertToFormat(QImage.Format_RGBA8888)
+        assert not image.isNull()
+        return np.frombuffer(image.constBits(), np.uint8).reshape(
+            image.height(), image.width(), 4).copy()
+
+    def compare():
+        scene = viewport._component_scene
+        cached = pixels()
+        assert cached[:, :, :3].std() > 8.0
+        # 使用相同画笔直接重放全部命令，核验静止节点、文字与前景的实际像素。
+        def draw_direct(painter):
+            scene.background.draw(painter)
+            CanvasStaticScene.draw(scene, painter)
+        scene.draw = draw_direct
+        try:
+            direct = pixels()
+        finally:
+            del scene.draw
+        delta = np.abs(cached.astype(np.int16) - direct.astype(np.int16))
+        error = delta[:, :, :3].max(axis=2)
+        assert error.mean() < 2.5 and (error > 60).mean() < 0.01, (
+            error.mean(), (error > 60).mean())
+
+    try:
+        QTest.qWait(180)
+        for i in range(4):
+            press = canvas.scene_to_view(target.node.pos) + QPointF(8, 4)
+            canvas._node_press(target, press, Qt.NoModifier)
+            canvas._drag_to(press + QPointF(9, 2))
+            QTest.qWait(100)
+            layer = viewport._drag_canvas
+            first = viewport._drag_source
+            assert layer is not None and first is not None
+            assert layer.texture().pixelSize() == viewport.renderTarget().pixelSize()
+            assert sum(c[0] == "translate" for c in first.commands) == 79
+            assert sum(c[0] == "translate" for c in viewport._component_scene.commands) == 1
+            canvas._drag_to(press + QPointF(13, 5))
+            QTest.qWait(75)
+            assert viewport._drag_canvas is layer and viewport._drag_source is first
+            compare()
+            graph.node("0").set_title(f"修改 {i}")
+            QTest.qWait(75)
+            assert viewport._drag_source is not first
+            assert any(c[0] == "text" and c[1] == f"修改 {i}"
+                       for c in viewport._drag_source.commands)
+            compare()
+            if i % 2 == 0:
+                canvas.resize(854 + i, 514 + i)
+                QTest.qWait(100)
+                assert viewport._drag_canvas is None
+                assert viewport._direct_drag is canvas._drag
+                compare()
+                canvas._cancel_drag()
+            else:
+                canvas._end_drag(press + QPointF(15, 5))
+            QTest.qWait(110)
+            assert canvas._canvas_drag_background is None
+            assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
+            assert viewport._direct_drag is None
+            ThemeManager.instance().set_mode("dark" if i % 2 == 0 else "light")
+            QTest.qWait(80)
+    finally:
+        ThemeManager.instance().set_mode("light")
+        canvas.close()
+        QTest.qWait(65)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
