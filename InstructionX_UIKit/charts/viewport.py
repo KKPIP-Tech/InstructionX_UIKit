@@ -67,7 +67,7 @@ class _ViewportMixin:
 
 
 class _RasterViewport(_ViewportMixin, QWidget):
-    """仅供无窗口平台使用的软件视口，不是旧 OpenGL 回退实现。"""
+    """离屏、显式软件绘制和图形设备不可用时的 QWidget 视口。"""
 
     def __init__(self, chart) -> None:
         super().__init__(chart)
@@ -104,12 +104,13 @@ def create_viewport(chart) -> QWidget:
         try:
             from .canvas_factory import create_canvas_viewport
             return create_canvas_viewport(chart)
-        except NotImplementedError as exc:
+        except (ImportError, RuntimeError) as exc:
             chart._backend_fallback_reason = str(exc)
             logger.info("Canvas 图表能力不足，使用完整 RHI 视口: %s", exc)
     try:
         from .rhi_viewport import create_rhi_viewport
         return create_rhi_viewport(chart)
     except Exception as exc:
+        chart._backend_fallback_reason = f"RHI 图表视口初始化失败，使用软件绘制：{exc}"
         logger.warning("RHI 图表视口创建失败，使用软件绘制: %s", exc)
         return _RasterViewport(chart)
