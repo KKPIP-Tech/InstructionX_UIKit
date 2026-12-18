@@ -201,6 +201,91 @@ def _():
         close_editor(editor)
 
 
+@check("任意位置光标的增减、连续输入、主题、选区清理与只读约束")
+def _():
+    editor = make_editor("a\nxy\nz")
+    try:
+        area = editor.text_area()
+        editor.set_cursors([1])
+
+        def click(pos, modifier=Qt.AltModifier):
+            cursor = area.textCursor()
+            cursor.setPosition(pos)
+            QTest.mouseClick(area.viewport(), Qt.LeftButton, modifier, area.cursorRect(cursor).center())
+            app.processEvents()
+
+        click(4)
+        click(6)
+        click(4)
+        click(4)
+        assert editor.multi_selections() == [(1, 1), (6, 6), (4, 4)]
+        for mode in ("dark", "light"):
+            ThemeManager.instance().set_mode(mode)
+            app.processEvents()
+            assert len(editor.multi_selections()) == 3
+            cursor = area.textCursor()
+            cursor.setPosition(1)
+            rect = area.cursorRect(cursor)
+            image = area.viewport().grab().toImage()
+            point = rect.center() * image.devicePixelRatio()
+            assert image.pixelColor(point).name().lower() == ThemeManager.instance().tokens[
+                "color.focus"
+            ].lower()
+        QTest.keyClicks(area, "ABC")
+        assert editor.text() == "aABC\nxyABC\nzABC"
+        assert area.textCursor().position() == 10
+        QTest.keyClick(area, Qt.Key_Escape)
+        assert not editor.multi_selections()
+        editor.set_cursors([1, 6])
+        QTest.keyClick(area, Qt.Key_Delete)
+        assert editor.text() == "aBC\nxABC\nzABC"
+        click(2, Qt.NoModifier)
+        assert not editor.multi_selections()
+        editor.set_cursors([1, 6])
+        editor.set_readonly(True)
+        before = editor.text()
+        QTest.keyClicks(area, "ignored")
+        QTest.keyClick(area, Qt.Key_Backspace)
+        assert editor.text() == before
+        editor.set_readonly(False)
+        editor.goto_line(1)
+        assert not editor.multi_selections()
+    finally:
+        ThemeManager.instance().set_mode("light")
+        close_editor(editor)
+
+
+@check("空行与末尾允许插入，非法位置拒绝整批修改，换文档清空附加光标")
+def _():
+    editor = make_editor()
+    try:
+        editor.set_text("\U00020000甲\n\nz\n")
+        editor.set_cursors([3, 4, 3, 6, 7])
+        expected = [(4, 4), (3, 3), (6, 6), (7, 7)]
+        assert editor.multi_selections() == expected
+        for invalid in ([0, 1], [-1], [8], [0, "3"]):
+            try:
+                editor.set_cursors(invalid)
+            except (TypeError, ValueError):
+                pass
+            else:
+                raise AssertionError("错误位置未被拒绝")
+            assert editor.multi_selections() == expected
+        editor.set_text("a" * 4100)
+        assert not editor.multi_selections()
+        try:
+            editor.set_cursors(range(4097))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("光标容量未受限")
+        editor.set_cursors([0, 2])
+        editor.set_cursors([])
+        assert not editor.multi_selections()
+    finally:
+        close_editor(editor)
+
+
 @check("查找、计数、大小写与全部替换")
 def _():
     editor = make_editor("alpha beta alpha\nAlpha alpha")

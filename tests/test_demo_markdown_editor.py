@@ -9,6 +9,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,14 @@ def main() -> int:
     page.show()
     app.processEvents()
     assert page.tabs.count() == 4
+    editor = page.editor_demo.editor
+    before = editor.text()
+    page.editor_demo.btn_cursors.click()
+    assert len(editor.multi_selections()) == 3
+    QTest.keyClicks(editor.text_area(), "xyz")
+    lines = before.split("\n")
+    assert editor.text() == "\n".join([s + "xyz" for s in lines[:3]] + lines[3:])
+    print("[通过] 代码编辑器多光标示例只在前三行末尾插入")
     assert page.tabs.tabText(3) == "Markdown 编辑器"
     assert page.markdown_demo.editor.markdown()
     page.markdown_demo.mode.setCurrentText("预览")
