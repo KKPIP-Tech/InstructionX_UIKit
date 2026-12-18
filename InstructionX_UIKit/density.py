@@ -86,7 +86,7 @@ class DensityManager(QObject):
         return value
 
     def _apply_widget(self, widget: QWidget, spec: DensitySpec) -> None:
-        from .components import Avatar, Pagination, ProgressBar, Spinner, Steps
+        from .components import Avatar, NavMenu, Pagination, ProgressBar, Spinner, Steps
         from .components._mixin import SizeMixin
 
         # 只在触控覆盖期间由控件自身保存尺寸，移除控件不会被管理器保活。
@@ -96,7 +96,10 @@ class DensityManager(QObject):
             widget.setMinimumSize(original[0])
             widget.setMaximumSize(original[1])
             del widget._uik_touch_constraints
+        previous = widget.property("density")
         set_property(widget, "density", spec.name)
+        if isinstance(widget, NavMenu) and previous != spec.name:
+            widget._reload_style()
         if isinstance(widget, (SizeMixin, Avatar, Pagination, ProgressBar, Spinner, Steps)):
             widget.set_size(spec.size)
             if spec.name == "touch" and isinstance(widget, SizeMixin):

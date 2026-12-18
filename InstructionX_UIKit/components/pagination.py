@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..theme import T, ThemeManager, set_property
+from ..tokens import DENSITY_PROFILES
 from shiboken6 import isValid as _shiboken_is_valid
 
 
@@ -56,9 +57,6 @@ __all__ = ["Pagination"]
 _SIZES = ("sm", "md", "lg")
 
 
-def _size_height(size: str) -> int:
-    """返回分页器当前尺寸的控件总高。"""
-    return int(T(f"layout.control.h.{size}"))
 #: 左右箭头图标边长（与 NavMenu 的折叠箭头同为 12px / 1.5 线宽）
 _CHEVRON_D = 12
 #: 跳转输入框宽度
@@ -142,7 +140,7 @@ class Pagination(QWidget):
         if size not in _SIZES:
             raise ValueError(
                 f"未知分页尺寸: {size!r}，应为 {_SIZES} 之一")
-        if size == self._size:
+        if size == self._size and self._styled_height == self._box_height():
             return
         self._size = size
         self._reload_style()
@@ -318,6 +316,12 @@ class Pagination(QWidget):
             self._layout.addWidget(self._jump_labels[1])
         self._layout.addStretch(1)
 
+    def _box_height(self) -> int:
+        """使触控下的翻页箭头、页码与当前页命中区保持一致。"""
+        if self.property("density") == "touch" and self._size == "lg":
+            return DENSITY_PROFILES["touch"].hit_target
+        return int(T(f"layout.control.h.{self._size}"))
+
     def _apply_box(self, btn: QToolButton) -> None:
         """把页码 / 导航按钮固定为「档位总高」见方的正方形。
 
@@ -328,7 +332,7 @@ class Pagination(QWidget):
         取值即「档位总高」（22 / 28 / 34），与全局 ``[uiksize]`` 给出的
         内容盒高度 + 上下各 1px 边框完全一致，页码按钮因此是正方形。
         """
-        btn.setFixedWidth(_size_height(self._size))
+        btn.setFixedWidth(self._box_height())
 
     def _drop_page_widgets(self) -> None:
         """丢弃旧页码控件。
@@ -355,7 +359,7 @@ class Pagination(QWidget):
                                  else "false")
             return
         self._drop_page_widgets()
-        box = _size_height(self._size)
+        box = self._box_height()
         for p in items:
             if p is None:
                 dots = QLabel("…", self)
@@ -407,7 +411,8 @@ class Pagination(QWidget):
         radius = T("radius.md")
         # 选中强调与 Tabs 下划线、NavMenu 左强调条共用同一令牌。
         indicator = int(T("layout.indicator.w"))
-        box = _size_height(self._size)
+        box = self._box_height()
+        self._styled_height = box
         # QSS 的 min/max-height 量的是「内容盒」，控件总高 = 内容盒 + 上下边框。
         # 常规态 1px 边框 → 内容盒 = box - 2；选中态为了用 2px 强调边框，
         # 内容盒必须收成 box - 4，两态的外框才都是 box（按钮始终是正方形，
