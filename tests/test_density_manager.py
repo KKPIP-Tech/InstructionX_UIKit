@@ -9,14 +9,22 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QStandardItemModel
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from shiboken6 import delete
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit import DENSITY_PROFILES, DensityManager
-from InstructionX_UIKit.components import Button, DataGrid
+from InstructionX_UIKit import DENSITY_PROFILES, DensityManager, ThemeManager
+from InstructionX_UIKit.components import (
+    Button, Cascader, CheckBox, ColorPicker, ComboBox, DataGrid, DatePicker,
+    DoubleSpinBox, IconButton, LineEdit, RadioButton, Rating, SegmentedControl,
+    Slider, SpinBox, Switch, TimePicker, TreeTable,
+)
 
 
 _FAILURES: list[str] = []
@@ -33,7 +41,8 @@ def check(name: str, callback) -> None:
 
 
 def main() -> int:
-    QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
 
     def profiles_and_widget_tree() -> None:
         root = QWidget()
@@ -66,6 +75,73 @@ def main() -> int:
         assert manager.density == "touch"
         root.close()
 
+    def measured_heights() -> None:
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        check_box, radio = CheckBox("复选"), RadioButton("单选")
+        picker = ColorPicker()
+        controls = [
+            Button("动作"), IconButton(text="+", shape="circle"), LineEdit(),
+            Switch(), SegmentedControl(["甲", "乙"]), Slider(), check_box,
+            ComboBox(), DatePicker(), TimePicker(), DoubleSpinBox(), SpinBox(),
+            radio, Rating(), picker, Cascader(),
+        ]
+        for widget in controls:
+            layout.addWidget(widget)
+        grid, tree = DataGrid(parent=root), TreeTable(parent=root)
+        model = QStandardItemModel(2, 2, root)
+        for view in (grid, tree):
+            view.setModel(model)
+            layout.addWidget(view)
+        root.show()
+        manager = DensityManager(root)
+        changes = []
+        manager.density_changed.connect(changes.append)
+        names = ["compact", "touch", "standard", "touch", "compact"]
+        try:
+            for name in names:
+                manager.set_density(name)
+                manager.set_density(name)
+                manager.apply(name)
+                height = manager.spec.control_height
+                for theme in ("light", "dark"):
+                    ThemeManager.instance().set_mode(theme)
+                    app.processEvents()
+                    for widget in controls:
+                        assert widget.height() == height, (
+                            type(widget).__name__, name, theme, widget.height()
+                        )
+                    assert picker._swatch.height() == height
+                    assert controls[1].width() == height
+                    assert grid.row_height() == tree.row_height() == height
+                    assert grid.rowHeight(0) == height, grid.rowHeight(0)
+                    assert tree.visualRect(model.index(0, 0)).height() == height
+                if name == "touch":
+                    for widget in (check_box, radio):
+                        widget.setChecked(False)
+                        QTest.mouseClick(widget, Qt.LeftButton, pos=QPoint(4, 2))
+                        assert widget.isChecked(), type(widget).__name__
+            assert changes == names, changes
+        finally:
+            root.close()
+            ThemeManager.instance().set_mode("light")
+
+    def rescan_and_host_boundary() -> None:
+        class Host(QWidget):
+            def set_size(self, count):
+                raise AssertionError("不应调用宿主同名方法")
+
+        root = Host()
+        manager = DensityManager(root)
+        manager.set_density("touch")
+        for _ in range(12):
+            button = Button("新增", parent=root)
+            manager.apply("touch")
+            assert button.minimumHeight() >= 44
+            delete(button)
+        manager.apply("compact")
+        root.close()
+
     def invalid_root_and_density() -> None:
         try:
             DensityManager(object())
@@ -85,6 +161,8 @@ def main() -> int:
         root.close()
 
     check("密度档位和 QWidget 树应用", profiles_and_widget_tree)
+    check("亮暗切换后十六种输入控件与数据视图实测高度、触控点击", measured_heights)
+    check("重扫新增和已销毁控件，不触发宿主业务方法", rescan_and_host_boundary)
     check("密度管理器参数校验", invalid_root_and_density)
     return 1 if _FAILURES else 0
 
