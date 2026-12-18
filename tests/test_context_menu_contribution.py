@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, QEvent
+from PySide6.QtCore import QPoint, QEvent, Qt
 from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtWidgets import QApplication, QLabel, QMenu
 
@@ -100,7 +100,9 @@ def main() -> int:
         ))
         host = ContextMenuContributionHost(registry)
         host.shown.connect(lambda menu_id, target: shown.append((menu_id, target)))
+        widget.setContextMenuPolicy(Qt.CustomContextMenu)
         assert host.mount("row-menu", widget, {"row": 7})
+        assert widget.contextMenuPolicy() == Qt.DefaultContextMenu
         event = QContextMenuEvent(
             QContextMenuEvent.Mouse,
             QPoint(4, 5),
@@ -117,6 +119,7 @@ def main() -> int:
         assert host.refresh("row-menu", widget, {"row": 8})
         assert host.clear_owner("grid") == (("row-menu", widget),)
         assert host.bindings == ()
+        assert widget.contextMenuPolicy() == Qt.CustomContextMenu
         assert host.clear_owner("grid") == ()
         widget.deleteLater()
 
