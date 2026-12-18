@@ -38,6 +38,62 @@ def _records(start: int, count: int) -> list[dict]:
     ]
 
 
+class FilterExample(Card):
+    """用同一批记录对比全表匹配和指定列匹配。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__("筛选检查项", parent=parent)
+        self.source = DataModel([
+            DataColumn("code", "编号"), DataColumn("group", "模块"),
+            DataColumn("task", "检查项"), DataColumn("owner", "负责人"),
+        ], _records(0, 20), parent=self)
+        self.proxy = DataFilterProxyModel(self)
+        self.proxy.setSourceModel(self.source)
+        self.filters = FilterPanel(self.proxy, placeholder="输入模块、检查项或姓名", parent=self)
+        self.filters.search_input().setAccessibleName("筛选检查项")
+        self.scope = SegmentedControl(["全部列", "模块", "检查项", "负责人"], parent=self)
+        self.scope.setAccessibleName("筛选范围")
+        self.example_button = Button("筛选图表", parent=self)
+        self.status = QLabel(self)
+        self.status.setTextFormat(Qt.PlainText)
+        set_property(self.status, "role", "secondary")
+        set_font(self.status, "sm")
+        self.grid = DataGrid(
+            self.proxy, empty_text="当前范围没有匹配项，请切换列或清空筛选",
+            parent=self, accessible_name="筛选结果",
+        )
+        self.grid.setMinimumHeight(T("layout.control.h.md") * 9)
+        for index, units in enumerate((16, 14, 26, 18)):
+            self.grid.setColumnWidth(index, units * T("layout.inline.gap"))
+        self.layout().addWidget(self.filters)
+        self.layout().addWidget(flow_row(self.scope, self.example_button, self.status))
+        self.layout().addWidget(self.grid)
+        self.filters.filter_changed.connect(self._refresh)
+        self.scope.currentChanged.connect(self._change_scope)
+        self.example_button.clicked.connect(self._example)
+        self._refresh()
+
+    def _change_scope(self, index: int) -> None:
+        self.filters.set_filter_columns([index] if index else None)
+        self._refresh()
+
+    def _example(self) -> None:
+        self.scope.set_current(1)
+        self.filters.set_filter_text("图表")
+
+    def _refresh(self, *_args) -> None:
+        self.status.setText(f"匹配 {self.proxy.rowCount()} / {self.source.rowCount()} 条")
+
+
+def create_filter_page() -> QWidget:
+    """筛选面板的独立入口。"""
+    return make_page(
+        "FilterPanel 筛选面板",
+        "在搜索框输入关键词，切换匹配列查看结果。点击「筛选图表」后换至负责人列，再清空筛选。",
+        [FilterExample()],
+    )
+
+
 class GridExample(Card):
     """组合 DataModel、过滤代理和 DataGrid，所有操作作用于当前页内存。"""
 

@@ -71,6 +71,7 @@ USAGE = {
     "table": 'Table(rows=0, columns=3)  # set_data(headers, rows) 由调用方传数据',
     "data_grid": 'proxy = DataFilterProxyModel()\nproxy.setSourceModel(model)\nfilters = FilterPanel(proxy)\ngrid = DataGrid(model=proxy)\ngrid.set_frozen_columns([0])\ngrid.set_loading(False)',
     "tree_table": 'tree = TreeTable(model)\npaths = tree.expansion_state(role=Qt.UserRole)\ntree.restore_expansion_state(paths, role=Qt.UserRole)',
+    "filter_panel": 'from InstructionX_UIKit import DataFilterProxyModel\nfrom InstructionX_UIKit.components import FilterPanel\nproxy = DataFilterProxyModel()\nproxy.setSourceModel(model)\nfilters = FilterPanel(proxy)\nfilters.set_filter_columns([1])  # 传入 None 匹配所有列\nfilters.filter_changed.connect(on_search)',
     "data_inspector": 'inspector = DataInspector(entries, title="当前属性")\ninspector.property_changed.connect(on_edit)\ntext = inspector.export_entries(",")\ninspector.copy_selection()',
     "tree": 'Tree()  # set_data([...]) / add_item(text, parent) 由调用方传数据',
     "timeline": 'Timeline(pending="等待中")  # add_item(text, time=..., color=..., icon=...)',
@@ -147,6 +148,7 @@ NAV = [
     ("data_views", "数据视图", _register([
         ("data_grid", "DataGrid 数据表格", data_views.create_grid_page),
         ("tree_table", "TreeTable 层级表格", data_views.create_tree_page),
+        ("filter_panel", "FilterPanel 筛选面板", data_views.create_filter_page),
         ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
     ])),
     ("feedback", "组件 · 反馈", _register(feedback.FEEDBACK_PAGES)),
