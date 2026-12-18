@@ -5,8 +5,8 @@ import math
 import weakref
 
 from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainterPath
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QPainterPath, QRegion
 
 from ..theme import T, ThemeManager
 from ..charts.canvas_paths import dashed_paths, line_path, path_from_qpainter
@@ -398,6 +398,31 @@ def build_blueprint_flow(canvas, key=None):
     return CanvasStaticScene(commands, key)
 
 
+def _clip_live_content(canvas, widget):
+    """只裁剪真实子控件被上层节点遮住的部分，避免它们透过节点框显示。"""
+    region = QRegion(widget.rect())
+    bounds = QRectF(widget.node.pos, widget.node.size)
+    radius = float(T("radius.lg")) * canvas._zoom
+    for other_id in canvas._spatial_index.query(bounds):
+        other = canvas._node_widgets.get(other_id)
+        if other is None or other._stack_order <= widget._stack_order:
+            continue
+        origin = canvas.scene_to_view(other.node.pos) - QPointF(widget.pos())
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(origin, other.node.size * canvas._zoom), radius, radius)
+        region -= QRegion(shape.toFillPolygon().toPolygon())
+    # 空 QRegion 会解除遮罩。完全遮住时使用控件边界外的非空区域。
+    if region.isEmpty():
+        region = QRegion(QRect(-2, -2, 1, 1))
+    if region == QRegion(widget.rect()):
+        if getattr(widget, "_canvas_clipped", False):
+            widget.clearMask()
+            widget._canvas_clipped = False
+    elif region != widget.mask():
+        widget.setMask(region)
+        widget._canvas_clipped = True
+
+
 def build_blueprint_scenes(canvas, key=None):
     if key is None:
         key = blueprint_scene_key(canvas)
@@ -409,9 +434,12 @@ def build_blueprint_scenes(canvas, key=None):
     static = CanvasStaticScene(static_commands, (static.key, key))
     commands = []
     visible_scene = canvas._visible_scene_rect()
-    for node_id in canvas._spatial_index.query(visible_scene):
-        widget = canvas._node_widgets.get(node_id)
-        if widget is not None:
-            _node(commands, canvas, widget)
+    widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(visible_scene)
+               if nid in canvas._node_widgets]
+    for widget in sorted(widgets, key=lambda item: item._stack_order):
+        if (widget._body is not None or widget.node.status == "running"
+                or getattr(widget, "_canvas_clipped", False)):
+            _clip_live_content(canvas, widget)
+        _node(commands, canvas, widget)
     component = CanvasStaticScene(commands, key)
     return static, component, _overlay_scene(canvas), key
