@@ -2325,6 +2325,7 @@ canvas.fit_view()                                # 适应视图
 
 ```python
 graph.can_undo(); graph.can_redo()
+graph.remove_items(node_ids=selected_ids, edge_ids=selected_edge_ids)
 graph.undo(); graph.redo()                       # 返回是否实际执行
 graph.history_changed.connect(
     lambda can_undo, can_redo: update_actions(can_undo, can_redo))
@@ -2334,6 +2335,11 @@ graph.clear_history()                             # 保留当前图，清除历�
 节点、连线、单连接替换、节点拖动和清空操作均按一次模型操作记录。撤销 / 重做会保留
 节点与边对象身份，并通过原有增删信号同步画布。`BlueprintGraph.from_dict()`
 和 `BlueprintCanvas.from_dict()` 加载完成后自动清空历史，打开文件不会生成撤销项。
+
+`remove_items(*, node_ids=(), edge_ids=())` 合并删除指定节点、显式选中的边和节点关联边。
+重复和未知 ID 会被忽略。没有实际变化时返回 `False`，也不清空重做历史。
+画布上的 Delete、Backspace 和右键「断开所有连线」均只生成一条历史。
+撤销会按原顺序恢复模型、分组成员和两端的关联边，宿主仍可监听逐项增删信号。
 
 已有连线可通过 `graph.reconnect_edge(edge_id, *, from_node=None, from_pin=None, to_node=None, to_pin=None)` 改接任意一端或两端。未指定的字段保留原值。成功返回原 `Edge` 对象，实际变更时图和画布都会发射 `edge_reconnected(edge)`。画布会更新曲线、引脚颜色、命中区域和路径高亮。连接不存在的端口、重复连线、方向或类型不匹配、自连都会返回 `None`，原图和历史保持不变。改接到已有连线的非 `multi` 输入会替换原线，撤销一次即可恢复两条线。
 

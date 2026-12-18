@@ -38,7 +38,7 @@ USAGE = {
     "icon_library": 'from InstructionX_UIKit import get_icon, search_icons  # get_icon("home", size=24, stroke_width=1.5)',
     "basic_widgets": 'from InstructionX_UIKit.components import Button, LineEdit, CheckBox  # 标准控件换肤',
     "charts": 'from InstructionX_UIKit.charts import ChartWidget  # set_option({...}) 数据驱动渲染',
-    "blueprint": 'from InstructionX_UIKit.blueprint import BlueprintGraph, BlueprintCanvas\ngraph = BlueprintGraph()\ncanvas = BlueprintCanvas(graph)\ncanvas.snap_nodes(canvas.visible_grid_size())\n# 宿主添加节点后，调用 graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")',
+    "blueprint": 'from InstructionX_UIKit.blueprint import BlueprintGraph, BlueprintCanvas\ngraph = BlueprintGraph()\ncanvas = BlueprintCanvas(graph)\ncanvas.snap_nodes(canvas.visible_grid_size())\n# 批量删除可由 graph.remove_items(node_ids=ids, edge_ids=edges) 一次提交\n# 宿主添加节点后，调用 graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")',
     "line_primitive": 'from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView\nview = LinePrimitiveView()\nview.set_data(values)\nview.set_visible_range(0, len(values))\nview.update_data(start, replacement)  # 等长替换，不改变可见区间',
     # -- 组件 · 输入 ------------------------------------------------------
     "button": 'Button("确定", variant="primary", size="md")',
