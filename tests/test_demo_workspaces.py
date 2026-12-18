@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QTabBar
 
 from demo.main_window import MainWindow
-from demo.pages import USAGE, workspaces
+from demo.pages import USAGE, docking, workspaces
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -164,6 +164,44 @@ def check_commands(window):
     print("[通过] 命令面板懒加载、搜索、执行、动态禁用与切页清理")
 
 
+def check_docks(window):
+    demo = open_example(window, "dock_manager", docking.DockExample, "DockManager")
+    assert not demo.host.isWindow() and demo.host.isVisible()
+    demo.document.setPlainText("仅保留在本页")
+    demo.group_button.click()
+    QApplication.processEvents()
+    assert demo.tools in demo.host.tabifiedDockWidgets(demo.outline)
+    demo.split_button.click()
+    QApplication.processEvents()
+    assert demo.outline.geometry().bottom() < demo.tools.y()
+    demo.host.resizeDocks([demo.outline, demo.tools], [128, 170], Qt.Vertical)
+    QApplication.processEvents()
+    before = (demo.outline.geometry(), demo.tools.geometry())
+    demo.save_button.click()
+    assert demo.restore_button.isEnabled()
+    demo.float_button.click()
+    QApplication.processEvents()
+    assert demo.tools.isFloating() and demo.tools.isVisible()
+    demo.reset_button.click()
+    QApplication.processEvents()
+    assert demo.docks.panel_area("tools") == "right" and not demo.tools.isFloating()
+    demo.outline.close()
+    demo.restore_button.click()
+    QApplication.processEvents()
+    assert demo.outline.isVisible() and demo.tools.isVisible()
+    assert (demo.outline.geometry(), demo.tools.geometry()) == before
+    assert demo.document.toPlainText() == "仅保留在本页"
+    demo.float_button.click()
+    window.navigate("tokens")
+    QApplication.processEvents()
+    assert not demo.tools.isVisible()
+    window.navigate("dock_manager")
+    demo.reset_button.click()
+    QApplication.processEvents()
+    assert not demo.tools.isFloating() and demo.tools.isVisible()
+    print("[通过] 停靠页合并拆分、浮动回收、手调高度保存与恢复")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -175,6 +213,7 @@ def main():
         check_bottom(window)
         check_floating(window)
         check_commands(window)
+        check_docks(window)
     finally:
         window.close()
         app.processEvents()
