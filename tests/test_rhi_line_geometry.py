@@ -11,7 +11,7 @@ from PySide6.QtGui import QShader
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from InstructionX_UIKit.charts._line_geometry import (
-    line_geometry, line_values, line_vertices,
+    changed_segments, line_geometry, line_values, line_vertices,
 )
 
 
@@ -59,6 +59,29 @@ def bounded_geometry() -> None:
         assert np.isfinite(vertices).all() and np.all(vertices[:, 5] == 1)
 
 
+def segment_updates() -> None:
+    rng = np.random.default_rng(953)
+    prior = None
+    for n in (0, 1, 2, 3, 450, 1024, 2400, 20000, 214, 3, 1, 0):
+        data = rng.integers(-5, 5, n).astype(float)
+        for count in (0, 1, 5, 80, 300):
+            if n:
+                data[rng.integers(n, size=count)] = rng.integers(-5, 5, count)
+            current = line_geometry(data, 1024, 460, 2)
+            expected = line_vertices(current)
+            actual = np.zeros_like(expected)
+            if prior is not None:
+                old = line_vertices(prior)
+                shared = min(len(actual), len(old))
+                actual[:shared] = old[:shared]
+            ranges = changed_segments(current, prior)
+            assert len(ranges) <= 32
+            for start, stop in ranges:
+                actual[start*6:stop*6] = line_vertices(current, start, stop)
+            assert np.array_equal(actual, expected)
+            prior = current
+
+
 def shaders() -> None:
     directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit/charts/shaders"
     for name, stage in (("vert", QShader.Stage.VertexStage), ("frag", QShader.Stage.FragmentStage)):
@@ -71,6 +94,7 @@ def shaders() -> None:
 def main() -> int:
     failures = []
     for label, callback in (("离线着色器阶段和跨后端格式", shaders),
+                            ("变化范围分批重建与完整顶点序列等价", segment_updates),
                             ("可见区间、所有权和边界输入", edge_cases),
                             ("百万点索引、极值与有界三角形批次", bounded_geometry)):
         try:
