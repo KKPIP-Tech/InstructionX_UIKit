@@ -2171,6 +2171,8 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 .venv\Scripts\python.exe tools\run_test_wall.py --pattern "test_core.py" --json
 ```
 
+摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录传给子进程的 Qt 平台和字体目录。
+
 仓库的 `.github/workflows/test-matrix.yml` 在 Windows、Ubuntu 和 macOS 上执行静态审计与离屏测试墙。CI 只安装 `requirements.txt` 中已批准的开源依赖，不能替代真实窗口、原生输入、PresentMon 或 4K 性能门禁。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
