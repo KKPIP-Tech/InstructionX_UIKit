@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""从主窗口验证独立数据视图示例与 Demo 的交互归属。"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import traceback
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QSignalSpy
+from PySide6.QtWidgets import QApplication
+
+from demo.main_window import MainWindow
+from demo.pages import USAGE
+from demo.pages.data_views import GridExample
+from InstructionX_UIKit.theme import ThemeManager
+
+
+def grid_example(window: MainWindow) -> None:
+    assert "data_grid" in USAGE
+    assert any(key == "data_grid" for key, _, _ in window.nav_leaves())
+    window.navigate("data_grid")
+    QApplication.processEvents()
+    page = window._page_cache["data_grid"]
+    example = page.findChild(GridExample)
+    assert example.isVisible() and example.source.rowCount() == 24
+    assert example.grid.frozen_columns() == (0,)
+    example.preview_button.click()
+    assert "编号,模块" in example.preview.toPlainText()
+    assert "UI-0001" in example.preview.toPlainText()
+    assert not example.source.setData(example.source.index(0, 3), "   ", Qt.EditRole)
+    assert example.source.setData(example.source.index(0, 3), "示例姓名", Qt.EditRole)
+    assert not example.preview.isVisible()
+    example.filters.set_filter_text("图表")
+    assert example.proxy.rowCount() == 6
+    example.append_button.click()
+    assert example.grid.is_loading() and not example.append_button.isEnabled()
+    finished = QSignalSpy(example.grid.loading_changed)
+    assert finished.wait(3000) and not example.grid.is_loading()
+    assert example.source.rowCount() == 48 and example.proxy.rowCount() == 12
+    example.frozen.click()
+    assert not example.grid.frozen_columns()
+    example.density.set_current(2)
+    assert example.grid.row_height() == 44
+    example.filters.set_filter_text("无匹配的样本")
+    assert example.proxy.rowCount() == 0 and not example.copy_button.isEnabled()
+    example.reset_button.click()
+    assert example.source.rowCount() == example.proxy.rowCount() == 24
+    assert example.source.value(0, 3) != "示例姓名"
+    example.append_button.click()
+    window.navigate("tokens")
+    QApplication.processEvents()
+    assert not example.grid.is_loading() and not example._timer.isActive()
+    window.navigate("data_grid")
+    assert example.source.rowCount() == 24
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
+    window = MainWindow()
+    window.show()
+    failures = []
+    for name, callback in (("主导航数据表格、筛选、校验、导出与切页取消", grid_example),):
+        try:
+            callback(window)
+        except Exception:
+            traceback.print_exc()
+            failures.append(name)
+            print(f"[失败] {name}")
+        else:
+            print(f"[通过] {name}")
+    window.close()
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
