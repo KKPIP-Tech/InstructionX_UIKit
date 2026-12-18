@@ -56,6 +56,7 @@ __all__ = ["CodeEditor"]
 _BRACKETS_OPEN = "([{"
 _BRACKETS_CLOSE = ")]}"
 _BRACKETS = frozenset(_BRACKETS_OPEN + _BRACKETS_CLOSE)
+_BRACKET_RE = re.compile("[" + re.escape(_BRACKETS_OPEN + _BRACKETS_CLOSE) + "]")
 _BRACKET_PAIR = {")": "(", "]": "[", "}": "{"}
 _WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _NON_BMP = re.compile(r"[\U00010000-\U0010ffff]")
@@ -934,17 +935,21 @@ class CodeEditor(QWidget):
         cache = self._bracket_depth_cache
         if cache is not None and len(cache) == n:
             return cache
-        depths = []
-        depth = 0
-        block = doc.firstBlock()
-        while block.isValid():
-            depths.append(depth)
-            for ch in block.text():
-                if ch in _BRACKETS_OPEN:
-                    depth += 1
-                elif ch in _BRACKETS_CLOSE:
-                    depth = max(0, depth - 1)
-            block = block.next()
+        # 原始段落分隔符和 QTextBlock 一一对应，保留软换行所在的块。
+        # 只缓存每行的深度，不持有第二份文档或 QTextBlock 列表。
+        raw = doc.toRawText()
+        if _BRACKET_RE.search(raw) is None:
+            depths = [0] * n
+        else:
+            depths = []
+            depth = 0
+            for line in raw.split("\u2029"):
+                depths.append(depth)
+                for ch in _BRACKET_RE.findall(line):
+                    if ch in _BRACKETS_OPEN:
+                        depth += 1
+                    elif depth:
+                        depth -= 1
         self._bracket_depth_cache = depths
         return depths
 
