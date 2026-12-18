@@ -14,7 +14,7 @@ os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
@@ -108,6 +108,66 @@ def _():
                     assert max(error) < 2.5, (axis, ratio, zoom, max(error))
     finally:
         canvas.close()
+
+
+@check("节点位移复用当前网格，平移、缩放和调整尺寸重新生成点阵")
+def _():
+    from InstructionX_UIKit.blueprint.canvas_scene import build_blueprint_scenes
+    graph = BlueprintGraph()
+    node = BlueprintNode("test", "节点")
+    graph.add_node(node)
+    canvas = BlueprintCanvas(graph)
+
+    def current():
+        static, component, _, key = build_blueprint_scenes(canvas)
+        assert static.key[1] is key and component.key is key
+        return next(c[2] for c in static.commands if c[0] == "grid_pattern")
+
+    try:
+        path = current()
+        node.pos = QPointF(25, 50)
+        node.changed.emit()
+        assert current() is path
+        canvas.resize(887, 673)
+        resized = current()
+        assert resized is not path and resized.commandsSize() > path.commandsSize()
+        canvas._offset += QPointF(4.2, 3.7)
+        moved = current()
+        assert moved is not resized
+        canvas.set_zoom(1.25)
+        assert current() is not moved
+    finally:
+        canvas.close()
+
+
+@check("八组网格路径有界复用，尺寸或相位改变释放旧几何")
+def _():
+    from InstructionX_UIKit.charts.canvas_item_viewport import _CanvasItemRenderer
+
+    class Painter:
+        def __init__(self):
+            self.paths = {}
+
+        def setFillStyle(self, _color):
+            pass
+
+        def fill(self, path, group):
+            assert group not in self.paths or self.paths[group] is path
+            self.paths[group] = path
+
+        def removePathGroup(self, group):
+            del self.paths[group]
+
+    renderer = _CanvasItemRenderer()
+    painter = Painter()
+    color = QColor(T("color.border"))
+    for index in range(20):
+        for width, ox in ((720, 0), (720, 5), (980, 5)):
+            path = object()
+            for _ in range(2):
+                renderer.grid_pattern(QRectF(0, 0, width, 480), path, ox, 0,
+                                      24 + index, color, painter)
+            assert len(renderer._grid_cache) == len(painter.paths) == min(index + 1, 8)
 
 
 if __name__ == "__main__":
