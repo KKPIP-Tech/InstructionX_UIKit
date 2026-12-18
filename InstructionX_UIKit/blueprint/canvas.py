@@ -760,14 +760,21 @@ class BlueprintCanvas(QWidget):
             ew.invalidate_color()
         self._update_view()
 
+    def _place_view_node(self, widget: NodeWidget, *, gesture: bool = False) -> None:
+        """缩放跨过正文显示阈值时，同步新的节点范围和连线端点。"""
+        node = widget.node
+        previous = widget._placed_rev
+        widget.apply_view(self.scene_to_view(node.pos), self._zoom)
+        relaid = widget._layout_rev != previous
+        if relaid or not gesture:
+            self._spatial_index.update(node.id, QRectF(node.pos, node.size))
+        if relaid:
+            self._refresh_edge_spatial_index(node.id)
+
     def _update_view(self) -> None:
         visible_scene = self._visible_scene_rect()
-        for node_id, widget in self._node_widgets.items():
-            node = self.graph.node(node_id)
-            if node is not None:
-                widget.apply_view(self.scene_to_view(node.pos), self._zoom)
-                self._spatial_index.update(
-                    node_id, QRectF(node.pos, node.size))
+        for widget in self._node_widgets.values():
+            self._place_view_node(widget)
         self._update_node_visibility(visible_scene)
         self.update()
 
@@ -787,7 +794,7 @@ class BlueprintCanvas(QWidget):
             if getattr(self._viewport, "live_node_children", False):
                 for widget in self._node_widgets.values():
                     if widget._body is not None or widget.node.status == "running":
-                        widget.apply_view(self.scene_to_view(widget.node.pos), self._zoom)
+                        self._place_view_node(widget, gesture=True)
             elif not self._gesture_deferred:
                 for widget in self._node_widgets.values():
                     widget.begin_gesture_proxy()

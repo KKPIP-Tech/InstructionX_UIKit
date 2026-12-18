@@ -562,7 +562,8 @@ class NodeWidget(QFrame):
         # 记录手势开始前的体可见性，手势结束时原样恢复——之后的
         # apply_view 据「可见性 ≠ _body_visible()」触发 _relayout 重算
         # _proxy_state（缩放手势可能跨过 BODY_MIN_ZOOM 阈值）
-        self._gesture_body_visible = self._body is not None and self._body.isVisible()
+        # 预取区外的节点会被画布隐藏，不能把祖先的隐藏误作正文已折叠。
+        self._gesture_body_visible = self._body is not None and not self._body.isHidden()
         # grab() 抓取控件及全部子控件（自定义体 / 旋转圈）的当前外观
         # （DPR 已随控件设置），手势期间以此冻结位图代替真实控件渲染
         self._cache_pm = pm
