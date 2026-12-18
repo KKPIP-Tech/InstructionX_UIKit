@@ -550,6 +550,24 @@ def _():
     close_editor(editor)
 
 
+@check("Diff 超长重复前后缀仍准确定位字符区间和相似度")
+def _():
+    from InstructionX_UIKit.code_editor.diff_editor import (
+        _char_segments, _line_matcher, _line_ratio,
+    )
+    prefix = "𠀀" * 10000
+    suffix = "末" * 10000
+    left, right = prefix + "原" + suffix, prefix + "新" + suffix
+    start, end, matcher = _line_matcher(left, right)
+    assert (start, end, matcher.a, matcher.b) == (10000, 10000, "原", "新")
+    assert _line_ratio(left, right) == 20000 / 20001
+    assert _line_ratio(left, left) == _line_ratio("", "") == 1.0
+    assert _char_segments(left, right) == ([(20000, 20001)], [(20000, 20001)])
+    assert _char_segments(left, prefix + suffix) == ([(20000, 20001)], [])
+    assert _char_segments(left, left + "𠀁") == ([], [(30001, 30003)])
+    assert _char_segments(left, left) == ([], [])
+
+
 @check("Diff 大文件的相邻锚点合并后保留整行插入、删除及首尾替换")
 def _():
     from InstructionX_UIKit.code_editor.diff_editor import diff_opcodes
