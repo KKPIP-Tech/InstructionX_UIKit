@@ -2637,6 +2637,11 @@ editor.language_changed.connect(lambda name: ...)
 `find`(Ctrl+F) / `replace`(Ctrl+H) / `goto_line`(Ctrl+G) / `select_next_occurrence`(Ctrl+D) /
 `trigger_completion`(Ctrl+Space) / `redo`(Ctrl+Y)。
 
+按住 Alt（macOS 为 Option）单击文本区可在任意可见位置增减插入点。若桌面环境拦截
+Alt 手势，可以从宿主调用 `editor.set_cursors(positions)`。传入相对于文档起点的
+Qt UTF-16 偏移，重复项合并，最后一个作为主光标。空列表退出多光标。越界、拆分
+字符或超过 4096 个不同位置时拒绝整次设置。主 Demo 提供“多光标示例”按钮。
+
 使用 `Ctrl+D` 选中当前词，继续按键逐个添加匹配。首次输入替换选区，继续输入时各光标
 同步前进。可批量输入、换行、Tab、退格、删除、粘贴、复制和剪切。每次批量操作可一次撤销。
 输入法预编辑显示在主光标，普通提交会同步写入全部选区。输入法指定相对替换范围时交由
