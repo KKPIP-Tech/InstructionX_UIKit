@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit import DENSITY_PROFILES, DataColumn, DataFilterProxyModel, DataModel
 from InstructionX_UIKit.components import (
     Button, CheckBox, DataGrid, DataInspector, FilterPanel, PropertyEditorSpec,
-    PropertyEntry, SegmentedControl, TreeTable,
+    PropertyEntry, PropertyGrid, SegmentedControl, TreeTable,
 )
 from InstructionX_UIKit.theme import T, set_font, set_property
 
@@ -378,6 +378,70 @@ def create_tree_page() -> QWidget:
         "首次展开模块时加载检查项。记住展开状态后，点击列头排序或折叠分组，再恢复展开状态。"
         "右键点击任意行可以复制路径。",
         [TreeExample()],
+    )
+
+
+class PropertyExample(Card):
+    """Demo 将属性值映射到同页按钮，属性表不感知预览目标。"""
+
+    _VARIANTS = {"强调": "primary", "默认": "default", "虚线": "dashed", "危险": "danger"}
+    _SIZES = {"小": "sm", "中": "md", "大": "lg"}
+
+    def __init__(self, parent=None) -> None:
+        super().__init__("编辑按钮属性", parent=parent)
+        self.properties = PropertyGrid(parent=self)
+        self.properties.setAccessibleName("按钮属性")
+        self.properties.setColumnWidth(1, T("layout.sidebar.w"))
+        self.properties.setMinimumHeight(T("layout.control.h.md") * 7)
+        self.preview = Button(parent=self)
+        self.preview.setAccessibleName("按钮预览")
+        self.reset_button = Button("还原属性", parent=self)
+        self.status = QLabel(self)
+        self.status.setTextFormat(Qt.PlainText)
+        set_font(self.status, "sm")
+        set_property(self.status, "role", "secondary")
+        self.layout().addWidget(self.properties)
+        self.layout().addWidget(flow_row(self.preview, self.reset_button))
+        self.layout().addWidget(self.status)
+        self.properties.property_changed.connect(self._refresh)
+        self.reset_button.clicked.connect(self._reset)
+        self.preview.clicked.connect(self._count)
+        self._reset()
+
+    def _reset(self) -> None:
+        self._clicks = 0
+        self.properties.set_entries([
+            PropertyEntry("type", "控件类型", "Button", editable=False),
+            PropertyEntry("text", "按钮文字", "保存草稿", group="内容"),
+            PropertyEntry("variant", "样式", "强调", group="外观",
+                          editor=PropertyEditorSpec("enum", {"choices": tuple(self._VARIANTS)})),
+            PropertyEntry("size", "尺寸", "中", group="外观",
+                          editor=PropertyEditorSpec("enum", {"choices": tuple(self._SIZES)})),
+            PropertyEntry("enabled", "启用", True, group="交互"),
+        ])
+        self._refresh()
+
+    def _count(self) -> None:
+        self._clicks += 1
+        self._refresh()
+
+    def _refresh(self, *_args) -> None:
+        value = self.properties.value
+        self.preview.setText(value("text") or "未命名")
+        self.preview.set_variant(self._VARIANTS.get(value("variant"), "default"))
+        self.preview.set_size(self._SIZES.get(value("size"), "md"))
+        self.preview.setEnabled(value("enabled"))
+        state = "可用" if self.preview.isEnabled() else "已禁用"
+        self.status.setText(f"按钮{state}，已点击 {self._clicks} 次。预览操作只影响本页。")
+
+
+def create_property_page() -> QWidget:
+    """属性表的独立入口。"""
+    return make_page(
+        "PropertyGrid 属性表",
+        "双击右侧的值，修改下方预览按钮的文字、样式或尺寸。取消勾选「启用」可以禁用按钮。"
+        "控件类型为只读。",
+        [PropertyExample()],
     )
 
 
