@@ -10,6 +10,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +86,51 @@ def main() -> int:
         palette.close()
         host.close()
 
+    def keyboard_and_selection() -> None:
+        host = QWidget()
+        host.show()
+        registry = CommandRegistry(host)
+        calls = []
+        for index in range(4):
+            key = f"cmd.{index}"
+            registry.register(CommandSpec(key, "同名指令", category="文件", enabled=index != 1),
+                              lambda name=key: calls.append(name))
+        palette = CommandPalette(registry, host)
+        palette.open_palette()
+        app.processEvents()
+        search = palette.search_input()
+        results = palette.results_view()
+        assert results.currentRow() == 0
+        QTest.keyClick(search, Qt.Key_Down)
+        assert results.currentRow() == 2 and palette.focusWidget() is search
+        QTest.keyClick(search, Qt.Key_Down)
+        QTest.keyClick(search, Qt.Key_Down)
+        assert results.currentRow() == 3
+        QTest.keyClick(search, Qt.Key_Up)
+        assert results.currentRow() == 2
+        registry.unregister("cmd.0")
+        assert results.currentItem().data(Qt.UserRole) == "cmd.2"
+        search.setText("文件")
+        assert results.currentItem().data(Qt.UserRole) == "cmd.2"
+        registry.set_enabled("cmd.2", False)
+        assert results.currentItem().data(Qt.UserRole) == "cmd.3"
+        registry.set_enabled("cmd.3", False)
+        assert results.currentRow() == -1
+        QTest.keyClick(search, Qt.Key_Return)
+        assert not calls and palette.isVisible()
+        search.setText("找不到此项")
+        QTest.keyClick(search, Qt.Key_Up)
+        QTest.keyClick(search, Qt.Key_Return)
+        assert results.count() == 0 and not calls
+        registry.set_enabled("cmd.3", True)
+        search.clear()
+        QTest.keyClick(search, Qt.Key_Return)
+        assert calls == ["cmd.3"] and not palette.isVisible()
+        palette.open_palette()
+        QTest.keyClick(search, Qt.Key_Escape)
+        assert calls == ["cmd.3"] and not palette.isVisible()
+        host.close()
+
     def invalid_registry() -> None:
         try:
             CommandPalette(object())
@@ -93,6 +139,7 @@ def main() -> int:
         raise AssertionError("构造时未拒绝非法 registry")
 
     check("搜索、禁用状态和命令执行", search_and_execute)
+    check("方向键跳过禁用项，同名命令按标识保持选中，无结果不执行", keyboard_and_selection)
     check("注册表动态更新和更换校验", dynamic_registry_and_invalid_input)
     check("构造参数校验", invalid_registry)
     app.processEvents()
