@@ -550,6 +550,23 @@ def _():
     close_editor(editor)
 
 
+@check("Diff 大文件的相邻锚点合并后保留整行插入、删除及首尾替换")
+def _():
+    from InstructionX_UIKit.code_editor.diff_editor import diff_opcodes
+
+    old = [f"字段{i}" for i in range(1600)]
+    new = ["首行", *old[1:430], "增补", *old[430:950], *old[951:1599], "尾行"]
+    assert diff_opcodes(old, new) == [
+        ("replace", 0, 1, 0, 1),
+        ("equal", 1, 430, 1, 430),
+        ("insert", 430, 430, 430, 431),
+        ("equal", 430, 950, 431, 951),
+        ("delete", 950, 951, 951, 951),
+        ("equal", 951, 1599, 951, 1599),
+        ("replace", 1599, 1600, 1599, 1600),
+    ]
+
+
 @check("Diff 一次配对生成两种视图，保留中间未改行、占位和双列行号")
 def _():
     from InstructionX_UIKit.code_editor import diff_editor
