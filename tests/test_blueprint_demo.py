@@ -602,6 +602,50 @@ def _():
 # 5. 序列化：保存 / 加载 / 往返
 # ---------------------------------------------------------------------------
 
+@check("正文折叠与展开时，手势中和结算后的节点及连线索引与实际几何一致")
+def test_zoom_body_index():
+    from PySide6.QtCore import QRectF
+    from InstructionX_UIKit.blueprint.node_widget import BODY_MIN_ZOOM
+
+    page = bp.BlueprintDemoPage()
+    canvas = page.canvas
+    canvas.resize(1200, 800)
+    widget = canvas.node_widget(page.preset_ids[3])
+    canvas._viewport.supports_node_proxy = True
+    canvas._viewport.live_node_children = True
+
+    def check_geometry():
+        for node in page.graph.nodes():
+            assert_eq(canvas._spatial_index.rect(node.id), QRectF(node.pos, node.size))
+        for edge in page.graph.edges():
+            assert_eq(canvas._edge_spatial_index.rect(edge.id),
+                      canvas.edge_widget(edge.id).bounding_rect())
+
+    try:
+        for gesture in (True, False):
+            for zoom in (BODY_MIN_ZOOM - 0.01, BODY_MIN_ZOOM, 1.2):
+                canvas._zoom = zoom
+                canvas._view_changed(gesture=gesture)
+                assert_eq(widget._body.isHidden(), zoom < BODY_MIN_ZOOM)
+                check_geometry()
+            canvas._settle_view_gesture()
+            check_geometry()
+        # 快照视口进入手势前，屏外节点的正文仍具备独立可见状态。
+        canvas._viewport.live_node_children = False
+        canvas._offset = QPointF(-3000, -3000)
+        canvas._update_view()
+        assert_true(widget.isHidden() and not widget._body.isHidden())
+        canvas._zoom = BODY_MIN_ZOOM - 0.01
+        canvas._view_changed(gesture=True)
+        assert_true(widget._gesture_proxy)
+        canvas._settle_view_gesture()
+        assert_true(widget._body.isHidden() and widget._proxy_state)
+        check_geometry()
+    finally:
+        page.close()
+        page.deleteLater()
+
+
 @check("序列化：视图与旧图恢复、无效文件与保存失败后保留原状态")
 def _():
     page = make_page()
