@@ -374,6 +374,8 @@ class BlueprintGraph(QObject):
         super().__init__(parent)
         self._nodes = {}
         self._edges = {}
+        # 每条边仅在两端各登记一次，局部拖动和端口校验无需扫描整图。
+        self._incident_edges = {}
         self._groups = {}
         self._undo_stack = []
         self._redo_stack = []
@@ -488,13 +490,29 @@ class BlueprintGraph(QObject):
         self.node_added.emit(node)
 
     def _add_edge_raw(self, edge: Edge) -> None:
+        if edge.id in self._edges:
+            raise ValueError(f"边 id 冲突: {edge.id}")
         self._edges[edge.id] = edge
+        self._index_edge(edge)
         self._touch_revision()
         self.edge_added.emit(edge)
+
+    def _index_edge(self, edge: Edge) -> None:
+        for node_id in (edge.from_node, edge.to_node):
+            self._incident_edges.setdefault(node_id, {})[edge.id] = edge
+
+    def _unindex_edge(self, edge: Edge) -> None:
+        for node_id in (edge.from_node, edge.to_node):
+            bucket = self._incident_edges.get(node_id)
+            if bucket is not None:
+                bucket.pop(edge.id, None)
+                if not bucket:
+                    self._incident_edges.pop(node_id, None)
 
     def _remove_edge_raw(self, edge_id: str):
         edge = self._edges.pop(edge_id, None)
         if edge is not None:
+            self._unindex_edge(edge)
             self._touch_revision()
             self.edge_removed.emit(edge_id)
         return edge
@@ -528,10 +546,7 @@ class BlueprintGraph(QObject):
         if node is None:
             return None, []
         self._touch_revision()
-        edges = [
-            edge for edge in self._edges.values()
-            if edge.from_node == node_id or edge.to_node == node_id
-        ]
+        edges = self.edges_of(node_id)
         for edge in edges:
             self._remove_edge_raw(edge.id)
         self._detach_node_from_groups_raw(node_id)
@@ -690,14 +705,15 @@ class BlueprintGraph(QObject):
             return None
         if not types_compatible(p_out.data_type, p_in.data_type):
             return None
-        for edge in self._edges.values():
+        incident = self.edges_of(to_node)
+        for edge in incident:
             if (edge.from_node == from_node and edge.from_pin == from_pin
                     and edge.to_node == to_node and edge.to_pin == to_pin):
                 return None  # 完全重复
         replaced = []
         if not p_in.multi:
             replaced = [
-                edge for edge in self._edges.values()
+                edge for edge in incident
                 if edge.to_node == to_node and edge.to_pin == to_pin
             ]
             for old_edge in replaced:
@@ -741,8 +757,7 @@ class BlueprintGraph(QObject):
 
     def edges_of(self, node_id: str) -> list:
         """与某节点相连的全部边（两端任一命中）。"""
-        return [e for e in self._edges.values()
-                if e.from_node == node_id or e.to_node == node_id]
+        return list(self._incident_edges.get(node_id, {}).values())
 
     def clear(self) -> None:
         """清空全部节点与边（逐条发射移除信号，界面自动同步）。"""
