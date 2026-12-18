@@ -100,26 +100,30 @@ def check_drag(page, index):
         assert initial_ink > 0.01
     old_key = viewport._scene_key
     submitted = []
-    frames = viewport.frameSubmitted.connect(lambda: submitted.append(perf_counter()))
+    def on_frame():
+        translations = tuple(c[1] for c in viewport._component_scene.commands
+                             if c[0] == "translate")
+        submitted.append((perf_counter(), viewport._scene_key, translations))
+
+    frames = viewport.frameSubmitted.connect(on_frame)
     timings = []
     try:
         for step in range(1, 9):
             offset = QPoint(20 * step, -3 * step)
+            previous = len(submitted)
             started = perf_counter()
             send_mouse(canvas, target, QEvent.MouseMove, press + offset)
             expected = canvas.scene_to_view(start) + QPointF(offset)
-            previous = len(submitted)
             while perf_counter() - started < 0.25:
                 QApplication.processEvents()
-                if len(submitted) > previous and viewport._scene_key != old_key:
-                    translations = [c[1] for c in viewport._component_scene.commands
-                                    if c[0] == "translate"]
-                    if expected in translations:
-                        break
+                matched = next((stamp for stamp, key, positions in submitted[previous:]
+                                if key != old_key and expected in positions), None)
+                if matched is not None:
+                    break
                 QTest.qWait(1)
             else:
                 raise AssertionError(f"拖动第 {step} 步未出现坐标 {expected}")
-            timings.append((perf_counter() - started) * 1000)
+            timings.append((matched - started) * 1000)
             assert canvas.scene_to_view(node.pos) == expected
             if target._body is not None:
                 assert target._body.isVisible() and target.pos() == expected.toPoint()
