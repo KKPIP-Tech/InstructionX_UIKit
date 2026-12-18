@@ -3,12 +3,14 @@
 
 import time
 
-from PySide6.QtCanvasPainter import QCanvasPainterWidget
-from PySide6.QtCore import Qt
+from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPainterWidget
+from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor
 
 from ..charts.canvas_item_viewport import CanvasItemLineChartViewport
+from ..charts.canvas_static import CanvasStaticScene
 from .canvas_scene import (
+    _DragNodeScene,
     blueprint_flow_key,
     blueprint_scene_key,
     build_blueprint_flow,
@@ -63,6 +65,84 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self.setSharedPainter(False)
         self._scene_key = None
         self._flow_key = None
+        self._direct_drag = None
+        self._reset_drag_layer()
+
+    def _reset_drag_layer(self):
+        self._drag_canvas = None
+        self._drag_image = None
+        self._drag_source = None
+        self._drag_size = None
+
+    def graphicsResourcesInvalidated(self):  # noqa: N802
+        # Qt 已销毁原画笔管理的图形资源，禁止向新画笔传入旧句柄。
+        self._reset_drag_layer()
+        self._direct_drag = None
+        self._canvas_renderer._grid_cache.clear()
+        super().graphicsResourcesInvalidated()
+
+    def _release_drag_layer(self, painter):
+        if self._drag_image is not None:
+            painter.removeImage(self._drag_image)
+        if self._drag_canvas is not None:
+            painter.destroyCanvas(self._drag_canvas)
+        self._reset_drag_layer()
+
+    def prePaint(self, painter):  # noqa: N802
+        """每个视口在大图拖动期间最多保留一张原生分辨率透明节点层。"""
+        scene = self._component_scene
+        if not isinstance(scene, _DragNodeScene):
+            if self._canvas._drag is None:
+                self._direct_drag = None
+            if self._drag_canvas is not None:
+                self._release_drag_layer(painter)
+            return
+        scene.image = None
+        gesture = self._canvas._drag
+        if gesture is None or self._direct_drag is gesture:
+            return
+        size = self.renderTarget().pixelSize()
+        ratio = self.devicePixelRatioF()
+        geometry = (size, ratio, self.sampleCount())
+        # 同一手势中调整窗口时，Qt 可能先更新目标纹理再同步场景。
+        # 该手势剩余帧直接执行完整命令，避免沿用旧尺寸或反复切换目标。
+        if ((self._drag_size is not None and self._drag_size != geometry)
+                or scene.view_size != self.size()):
+            self._direct_drag = gesture
+            self._release_drag_layer(painter)
+            return
+        if self._drag_canvas is None:
+            # 超过单层显存边界或设备分配失败时，用相同命令直接绘制。
+            if (self.size().isEmpty() or size.isEmpty()
+                    or size.width() * size.height() > 4096 * 2304):
+                self._direct_drag = gesture
+                return
+            layer = painter.createCanvas(size, self.sampleCount())
+            if layer.isNull():
+                self._direct_drag = gesture
+                return
+            layer.setFillColor(QColor(Qt.transparent))
+            self._drag_canvas = layer
+            self._drag_size = geometry
+        if self._drag_source is not scene.background:
+            self.beginCanvasPainting(self._drag_canvas)
+            try:
+                # 离屏目标以物理像素为单位，最终按 1:1 合成，保留小数 DPR。
+                commands = (("scale", size.width() / self.width(),
+                             size.height() / self.height()), *scene.background.commands)
+                CanvasStaticScene(commands, None).draw(painter)
+            finally:
+                self.endCanvasPainting()
+            self._drag_source = scene.background
+        if self._drag_image is None:
+            image = painter.addImage(self._drag_canvas, QCanvasPainter.ImageFlag.Premultiplied)
+            if image.isNull():
+                self._direct_drag = gesture
+                self._release_drag_layer(painter)
+                return
+            self._drag_image = image
+        scene.image = self._drag_image
+        scene.destination = QRectF(self.rect())
 
     def _init_viewport(self, canvas):
         _ViewportMixin._init_viewport(self, canvas)

@@ -28,6 +28,24 @@ __all__ = ["build_blueprint_scenes", "build_blueprint_flow",
            "blueprint_scene_key", "blueprint_flow_key"]
 
 
+class _DragNodeScene(CanvasStaticScene):
+    """静止节点在透明层合成，上层节点按当前坐标直接绘制。"""
+
+    def __init__(self, background, commands, key, view_size):
+        super().__init__(commands, key)
+        self.background = background
+        self.view_size = view_size
+        self.image = None
+        self.destination = None
+
+    def draw(self, painter):
+        if self.image is None:
+            self.background.draw(painter)
+        else:
+            painter.drawImage(self.image, self.destination)
+        super().draw(painter)
+
+
 def _stroke(commands, path, color, width=1.0, cap=QCanvasPainter.LineCap.Square,
             join=QCanvasPainter.LineJoin.Miter):
     commands.append(("stroke_pen", path, QColor(color), float(width), cap, join))
@@ -90,7 +108,7 @@ def blueprint_scene_key(canvas):
               for edge_id, edge in canvas._edge_widgets.items()),
         None if canvas._wire is None else (
             canvas._wire.start, canvas._wire.end, canvas._wire.magnet),
-        repr(canvas._wire_target), repr(canvas._band),
+        repr(canvas._wire_target), repr(canvas._band), canvas._drag_moved,
     )
 
 
@@ -423,6 +441,47 @@ def _clip_live_content(canvas, widget):
         widget._canvas_clipped = True
 
 
+def _node_scenes(canvas, key):
+    visible_scene = canvas._visible_scene_rect()
+    widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(visible_scene)
+               if nid in canvas._node_widgets]
+    widgets.sort(key=lambda item: item._stack_order)
+    for widget in widgets:
+        if (widget._body is not None or widget.node.status == "running"
+                or getattr(widget, "_canvas_clipped", False)):
+            _clip_live_content(canvas, widget)
+    # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
+    # 新节点也保留在前景，以免合成改变重叠次序。
+    split = 0
+    if canvas._drag_moved and canvas._drag is not None and len(widgets) >= 48:
+        moving = canvas._drag[1]
+        split = next((i for i, w in enumerate(widgets) if w.node.id in moving),
+                     len(widgets))
+    commands = []
+    if split < 48:
+        canvas._canvas_drag_background = None
+        for widget in widgets:
+            _node(commands, canvas, widget)
+        return CanvasStaticScene(commands, key)
+
+    fixed = widgets[:split]
+    cache_key = (canvas.graph.revision, canvas.width(), canvas.height(),
+                 canvas._zoom, canvas._offset.x(), canvas._offset.y(),
+                 ThemeManager.instance().mode,
+                 tuple((w.node.id, w._layout_rev, w.node.pos.x(), w.node.pos.y(),
+                        w._pulse, w.node.status, w._selected) for w in fixed))
+    background = getattr(canvas, "_canvas_drag_background", None)
+    if background is None or background.key != cache_key:
+        fixed_commands = []
+        for widget in fixed:
+            _node(fixed_commands, canvas, widget)
+        background = CanvasStaticScene(fixed_commands, cache_key)
+        canvas._canvas_drag_background = background
+    for widget in widgets[split:]:
+        _node(commands, canvas, widget)
+    return _DragNodeScene(background, commands, key, canvas.size())
+
+
 def build_blueprint_scenes(canvas, key=None):
     if key is None:
         key = blueprint_scene_key(canvas)
@@ -432,14 +491,5 @@ def build_blueprint_scenes(canvas, key=None):
     _selection_glow(static_commands, canvas)
     _edges(static_commands, canvas, flowing=False)
     static = CanvasStaticScene(static_commands, (static.key, key))
-    commands = []
-    visible_scene = canvas._visible_scene_rect()
-    widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(visible_scene)
-               if nid in canvas._node_widgets]
-    for widget in sorted(widgets, key=lambda item: item._stack_order):
-        if (widget._body is not None or widget.node.status == "running"
-                or getattr(widget, "_canvas_clipped", False)):
-            _clip_live_content(canvas, widget)
-        _node(commands, canvas, widget)
-    component = CanvasStaticScene(commands, key)
+    component = _node_scenes(canvas, key)
     return static, component, _overlay_scene(canvas), key
