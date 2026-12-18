@@ -10,7 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
-from time import perf_counter, sleep
+from time import perf_counter, sleep, thread_time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication
 from demo.main_window import MainWindow
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.run_blueprint_drag import Diagnostics, ProfiledApplication
 from tests.perf.run_realtime import process_sample
 
 
@@ -114,7 +115,7 @@ def check_geometry(canvas, node_id):
         assert canvas._spatial_index.rect(item.node.id) == QRectF(item.node.pos, item.node.size)
 
 
-def measure(page, action, seconds, path):
+def measure(page, action, seconds, path, profile=False):
     canvas = page.canvas
     viewport = canvas._viewport
     canvas.clear_selection()
@@ -134,21 +135,37 @@ def measure(page, action, seconds, path):
     before = process_sample()
     probe = Submission(canvas)
     rows = []
+    samples = []
+    app = QApplication.instance()
+    diagnostics = Diagnostics() if profile else None
+    if profile:
+        app.profiler = diagnostics
     settle_ms = None
     button = Qt.MiddleButton if action == "pan" else Qt.LeftButton
     start = center if action == "pan" else corner
     step = 0
     initial = perf_counter()
     last = initial
+    previous_cpu = thread_time()
+
+    def checkpoint(label):
+        samples.append({"event": label, "at_ms": (perf_counter() - initial) * 1000,
+                        **process_sample()})
 
     def record(kind, begin):
-        nonlocal last
+        nonlocal last, previous_cpu
         elapsed = (perf_counter() - begin) * 1000
         submitted = probe.wait()
+        cpu = thread_time()
         rows.append((kind, (begin - initial) * 1000, elapsed, (submitted - initial) * 1000,
                      (submitted - begin) * 1000, (submitted - last) * 1000,
                      canvas.zoom(), canvas._offset.x(), canvas._offset.y(),
-                     len(canvas.selected_nodes()), viewport.sync_times[-1], viewport.paint_times[-1]))
+                     len(canvas.selected_nodes()), viewport.sync_times[-1], viewport.paint_times[-1],
+                     (cpu - previous_cpu) * 1000))
+        previous_cpu = cpu
+        if profile and (submitted - last >= 0.1 or kind == "release"
+                        or submitted - (samples[-1] if samples else before)["time"] >= 1):
+            checkpoint(kind)
         last = submitted
 
     try:
@@ -179,10 +196,14 @@ def measure(page, action, seconds, path):
                 record("move", begin)
             step += 1
         if action == "zoom":
+            if profile:
+                checkpoint("before_settle")
             deadline = perf_counter() + 3
             while canvas._zooming and perf_counter() < deadline:
                 QTest.qWait(5)
             settle_ms = (perf_counter() - last) * 1000
+            if profile:
+                checkpoint("after_settle")
         else:
             end = start + delta + QPointF(8, 6)
             if action == "band":
@@ -198,12 +219,14 @@ def measure(page, action, seconds, path):
                 assert expected and set(canvas.selected_nodes()) == expected
         check_geometry(canvas, node_id)
     finally:
+        if profile:
+            app.profiler = None
         viewport.disconnect(probe.connection)
         with path.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
             writer.writerow(("kind", "input_ms", "dispatch_ms", "submission_ms",
                              "latency_ms", "gap_ms", "zoom", "x", "y", "selected",
-                             "sync_ms", "paint_ms"))
+                             "sync_ms", "paint_ms", "thread_ms"))
             writer.writerows(rows)
     return {
         "action": action, "seconds": last - initial, "steps": step, "trace": path.name,
@@ -215,6 +238,8 @@ def measure(page, action, seconds, path):
         "selected": len(canvas.selected_nodes()),
         "release_ms": rows[-1][4] if rows[-1][0] == "release" else None,
         "zoom_settle_including_timer_ms": settle_ms,
+        "resource_samples": samples, "slow_events": diagnostics.events if profile else [],
+        "longest_event_ms": diagnostics.longest if profile else None,
         "before": before, "after": process_sample(),
     }
 
@@ -223,6 +248,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=2)
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--profile-events", action="store_true",
+                        help="附加记录每秒和长间隔的资源及 Qt 最慢事件，计时开销单列")
     parser.add_argument("--actions", choices=("pan", "zoom", "band"), nargs="+",
                         default=["pan", "zoom", "band"])
     parser.add_argument("--output", type=Path, default=ROOT / "temp/blueprint_interaction.json")
@@ -231,7 +258,10 @@ def main():
         parser.error("至少一轮，每轮至少一秒")
     if len(set(args.actions)) != len(args.actions):
         parser.error("操作不可重复，请使用 --rounds 指定轮数")
-    app = QApplication.instance() or QApplication([])
+    app_type = ProfiledApplication if args.profile_events else QApplication
+    app = QApplication.instance() or app_type([])
+    if args.profile_events and not isinstance(app, ProfiledApplication):
+        raise RuntimeError("事件诊断需独立进程")
     ThemeManager.instance().apply(app)
     window = MainWindow()
     window.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -260,6 +290,7 @@ def main():
             "nodes": 1000, "edges": 5000, "build_ms": build_ms,
             "scope": "定向 Qt 输入到对应 Canvas 场景提交，不含真实鼠标与外部呈现",
             "rounds": args.rounds, "seconds": args.seconds, "actions": args.actions,
+            "profile_events": args.profile_events,
             "status": "incomplete", "cases": [],
         }
 
@@ -271,17 +302,18 @@ def main():
         for index in range(1, args.rounds + 1):
             for action in args.actions:
                 path = args.output.with_suffix(f".{index:02d}.{action}.csv")
-                case = measure(page, action, args.seconds, path)
+                case = measure(page, action, args.seconds, path, args.profile_events)
                 report["cases"].append({"round": index, **case})
                 print(f"第 {index} 轮 {action} 共 {case['steps']} 步，"
                       f"提交间隔 {case['submission_gap']}", flush=True)
                 save()
-        failed = any(row["submission_gap"]["over_100_ms"] for row in report["cases"])
+        failed = any(row["submission_gap"]["over_100_ms"] or (row["longest_event_ms"] or 0) >= 100
+                     for row in report["cases"])
         report["functional_pass"] = True
         report["status"] = "failed" if failed else "passed"
         save()
         if failed:
-            raise AssertionError("交互过程中出现达到 100 毫秒的提交间隔")
+            raise AssertionError("交互过程中出现达到 100 毫秒的提交间隔或事件")
     finally:
         window.close()
         QTest.qWait(80)
