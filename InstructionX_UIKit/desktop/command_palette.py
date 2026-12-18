@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
@@ -35,18 +35,19 @@ class CommandPalette(QDialog):
         self.setMinimumWidth(420)
         self._registry = registry
 
-        self._title = QLabel("命令")
+        self._title = QLabel("命令", self)
         set_property(self._title, "role", "tertiary")
         set_font(self._title, "sm", "semibold")
-        self._search = QLineEdit()
+        self._search = QLineEdit(self)
         self._search.setAccessibleName("命令搜索")
         self._search.setPlaceholderText("搜索命令…")
-        self._results = QListWidget()
+        self._results = QListWidget(self)
         self._results.setAccessibleName("命令结果")
         self._results.setUniformItemSizes(True)
         self._results.itemActivated.connect(self._on_item_activated)
         self._search.textChanged.connect(self._refresh_results)
         self._search.returnPressed.connect(self._execute_current)
+        self._search.installEventFilter(self)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(
@@ -105,6 +106,8 @@ class CommandPalette(QDialog):
         query = self._search.text().casefold().strip()
         current_id = self._current_id()
         self._results.clear()
+        first_enabled = None
+        restored = None
         for spec in self._registry.commands:
             if not self._matches(spec, query):
                 continue
@@ -112,14 +115,34 @@ class CommandPalette(QDialog):
             item.setData(Qt.UserRole, spec.command_id)
             if not spec.enabled:
                 item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+            elif spec.command_id == current_id:
+                restored = item
+            elif first_enabled is None:
+                first_enabled = item
             self._results.addItem(item)
 
-        if self._results.count() == 0:
-            self._search.setProperty("uikempty", True)
-            return
-        self._search.setProperty("uikempty", False)
-        restored = self._results.findItems(current_id or "", Qt.MatchExactly)
-        self._results.setCurrentItem(restored[0] if restored else self._results.item(0))
+        self._search.setProperty("uikempty", self._results.count() == 0)
+        self._results.setCurrentItem(restored if restored is not None else first_enabled)
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        """搜索框保留输入焦点，方向键在可用命令间移动。"""
+        if (event.type() == QEvent.KeyPress and watched is self._search
+                and event.modifiers() == Qt.NoModifier
+                and event.key() in (Qt.Key_Up, Qt.Key_Down)):
+            step = 1 if event.key() == Qt.Key_Down else -1
+            current = self._results.currentRow()
+            if current < 0 and step < 0:
+                current = self._results.count()
+            row = current + step
+            while 0 <= row < self._results.count():
+                item = self._results.item(row)
+                if item.flags() & Qt.ItemIsEnabled:
+                    self._results.setCurrentRow(row)
+                    self._results.scrollToItem(item)
+                    break
+                row += step
+            return True
+        return super().eventFilter(watched, event)
 
     @staticmethod
     def _matches(spec: CommandSpec, query: str) -> bool:
