@@ -325,6 +325,10 @@ class BlueprintCanvas(QWidget):
             self._update_view()
         return changed
 
+    def visible_grid_size(self) -> float:
+        """返回当前点阵的场景坐标间距，供宿主吸附到画布可见的网格。"""
+        return self._grid_spacing() / self._zoom
+
     def snap_nodes(self, grid_size: float = 20.0, node_ids=None,
                    origin: QPointF = None) -> bool:
         """将节点左上角吸附到最近的场景网格位置。
