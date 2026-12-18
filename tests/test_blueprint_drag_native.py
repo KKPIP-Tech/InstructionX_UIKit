@@ -33,7 +33,7 @@ def send_mouse(canvas, target, kind, point):
     QApplication.sendEvent(target, event)
 
 
-def capture(canvas, name):
+def capture(canvas, name=None):
     """从系统客户区提取画布像素，避免 grab 主动刷新场景掩盖拖动失效。"""
     window = canvas.window()
     if sys.platform == "win32":
@@ -48,9 +48,10 @@ def capture(canvas, name):
     scale = image.width() / window.width()
     cropped = image.copy(round(origin.x() * scale), round(origin.y() * scale),
                          round(canvas.width() * scale), round(canvas.height() * scale))
-    directory = Path(__file__).resolve().parent / "shots"
-    directory.mkdir(exist_ok=True)
-    assert cropped.save(str(directory / f"blueprint_drag_{name}.png"))
+    if name is not None:
+        directory = Path(__file__).resolve().parent / "shots"
+        directory.mkdir(exist_ok=True)
+        assert cropped.save(str(directory / f"blueprint_drag_{name}.png"))
     rgba = cropped.convertToFormat(QImage.Format_RGBA8888)
     return np.frombuffer(rgba.constBits(), np.uint8).reshape(
         rgba.height(), rgba.width(), 4,
@@ -76,6 +77,24 @@ def body_ink(image, scale, origin, widget):
     return np.mean(np.max(np.abs(area.astype(float) - background), axis=2) > 45)
 
 
+def verify_step(canvas, target, at, previous, accent, initial_ink):
+    """比较移动前后不重叠的标题左侧，排除同色旧帧和只移动热区。"""
+    until = perf_counter() + 0.5
+    while True:
+        QTest.qWait(18)
+        image, scale = capture(canvas)
+        x = round((previous.x() + 5) * scale)
+        y = round((previous.y() + 6) * scale)
+        strip = image[y:y + round(11 * scale), x:x + round(10 * scale)]
+        old = np.mean(np.max(np.abs(strip.astype(int) - accent), axis=2) < 8)
+        current = header_pixels(image, scale, at, accent)
+        if old < 0.1 and current > 0.4:
+            if initial_ink is None or body_ink(image, scale, at, target) > initial_ink * 0.75:
+                return
+        if perf_counter() >= until:
+            raise AssertionError(f"未见标题或节点体移动到 {at}，原位置 {old}，新位置 {current}")
+
+
 def check_drag(page, index):
     canvas = page.canvas
     viewport = canvas._viewport
@@ -94,6 +113,7 @@ def check_drag(page, index):
     connection = canvas.node_moved.connect(lambda nid, pos: moved.append((nid, pos)))
     send_mouse(canvas, target, QEvent.MouseButtonPress, press)
     QTest.qWait(120)
+    initial_ink = None
     if target._body is not None:
         initial_image, scale = capture(canvas, f"{index}_before")
         initial_ink = body_ink(initial_image, scale, origin, target)
@@ -107,6 +127,7 @@ def check_drag(page, index):
 
     frames = viewport.frameSubmitted.connect(on_frame)
     timings = []
+    previous_origin = origin
     try:
         for step in range(1, 9):
             offset = QPoint(20 * step, -3 * step)
@@ -133,6 +154,8 @@ def check_drag(page, index):
                 edge_view = canvas._edge_widgets[edge.id]
                 assert edge_view._p1 == edge_view.source_pos()
                 assert edge_view._p2 == edge_view.target_pos()
+            verify_step(canvas, target, origin + offset, previous_origin, accent, initial_ink)
+            previous_origin = origin + offset
         QTest.qWait(60)
         image, scale = capture(canvas, f"{index}_moving")
         assert header_pixels(image, scale, origin + offset, accent) > 0.4
