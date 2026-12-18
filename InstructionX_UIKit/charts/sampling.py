@@ -214,13 +214,11 @@ def _sample_plan(n, buckets):
     cached = _SAMPLE_PLAN_CACHE.get(key)
     if cached is not None:
         return cached
-    columns = _np.arange(buckets, dtype=_np.int64)
-    starts = _np.ceil(columns * (n / buckets)).astype(_np.int64)
-    ends = _np.ceil((columns + 1) * (n / buckets)).astype(_np.int64)
-    ends[-1] = n
-    empty = ends <= starts
-    starts[empty] = _np.minimum(columns[empty], n - 1)
-    ends[empty] = _np.minimum(starts[empty] + 1, n)
+    # 与 _bucket_bounds 的整数上取整严格一致。浮点步长会把恰为整数的
+    # 边界向右推一格，例如 50 点分 22 桶时，第 11 条边界必须落在 25。
+    columns = _np.arange(buckets + 1, dtype=_np.int64)
+    bounds = -((-columns * n) // buckets)
+    starts, ends = bounds[:-1], bounds[1:]
     lengths = ends - starts
     groups = []
     for width in _np.unique(lengths):
