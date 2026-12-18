@@ -718,10 +718,9 @@ class MarkdownView(QTextBrowser):
         self.document().documentLayout().documentSizeChanged.connect(
             lambda *_: self._schedule_overlay_sync())
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
-        MathRenderHub.instance().image_ready.connect(self._on_math_ready)
-        mermaid_hub = _mermaid_hub()
-        if mermaid_hub is not None:
-            mermaid_hub.image_ready.connect(self._on_diagram_ready)
+        # 首次遇到公式或完整图表时再连接，纯文本不创建渲染线程。
+        self._math_hub = None
+        self._diagram_hub = None
         if markdown:
             self.set_markdown(markdown)
 
@@ -919,7 +918,10 @@ a {{ color: {T("color.primary")}; }}
         ``insertHtml`` 会丢失片段的 ``align`` 属性，调用方需在插入后
         用块格式显式居中。
         """
-        hub = MathRenderHub.instance()
+        if self._math_hub is None:
+            self._math_hub = MathRenderHub.instance()
+            self._math_hub.image_ready.connect(self._on_math_ready)
+        hub = self._math_hub
         color = T("color.text.primary")
         pt = T("font.md") * 0.75  # px → pt（96dpi 下 1pt ≈ 1.333px）
         for i, (latex, display) in enumerate(maths):
@@ -1075,7 +1077,11 @@ a {{ color: {T("color.primary")}; }}
         MermaidRenderHub 控制）。图表一律按块级居中处理，
         ``centered_urls`` 语义与 ``_embed_math`` 相同。
         """
-        hub = _mermaid_hub()
+        if self._diagram_hub is None:
+            self._diagram_hub = _mermaid_hub()
+            if self._diagram_hub is not None:
+                self._diagram_hub.image_ready.connect(self._on_diagram_ready)
+        hub = self._diagram_hub
         style = self._mermaid_style()
         pt = T("font.md") * 0.75
         for i, code in enumerate(diagrams):

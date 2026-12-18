@@ -36,11 +36,6 @@ import threading
 import time
 from collections import OrderedDict
 
-import matplotlib
-
-from matplotlib import mathtext
-from matplotlib.figure import Figure
-from matplotlib.font_manager import FontProperties, findfont
 from PySide6.QtCore import QCoreApplication, QObject, Signal
 from PySide6.QtGui import QImage
 
@@ -102,8 +97,9 @@ def _family_supports_cjk(family: str) -> bool:
     """检测字族是否含 CJK 字形（mathtext 对多字族列表只取第一个可用项，
     不做逐字形回退，所以 CJK 覆盖必须由 ``rm`` 命中的那个字体自身承担）。"""
     try:
-        path = findfont(FontProperties(family=family), fallback_to_default=False)
+        from matplotlib.font_manager import FontProperties, findfont
         from matplotlib.ft2font import FT2Font
+        path = findfont(FontProperties(family=family), fallback_to_default=False)
         return FT2Font(path).get_char_index(ord("中")) != 0
     except Exception:
         return False
@@ -121,6 +117,9 @@ def _ensure_math_font() -> None:
     with _math_font_lock:
         if _math_font_state["ready"]:
             return
+        import matplotlib
+        from matplotlib.font_manager import FontProperties, findfont
+
         _math_font_state["ready"] = True
         usable = []
         for name in _families(FONT_FAMILY):
@@ -170,6 +169,7 @@ def _ensure_agg_backend() -> None:
         _backend_state["ready"] = True
         if "matplotlib.pyplot" in sys.modules:
             return  # 宿主已导入 pyplot：跳过设置
+        import matplotlib
         matplotlib.use("Agg")
 
 
@@ -192,6 +192,10 @@ def _render_png_bytes(latex: str, color_hex: str, pt: float) -> bytes:
     """
     _ensure_agg_backend()
     _ensure_math_font()
+    from matplotlib import mathtext
+    from matplotlib.figure import Figure
+    from matplotlib.font_manager import FontProperties
+
     src = f"${latex}$"
     prop = FontProperties(size=pt)
     parser = mathtext.MathTextParser("path")
