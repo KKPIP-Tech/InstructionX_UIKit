@@ -14,14 +14,48 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import collections  # noqa: E402
+import numpy as np  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import QPoint, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetricsF, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
+from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
 from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
-from InstructionX_UIKit.blueprint import BlueprintCanvas  # noqa: E402
+from InstructionX_UIKit.blueprint import BlueprintCanvas, PinDirection  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
+
+
+def check_pin_labels(canvas, screenshot):
+    """从主窗口截图核验各引脚文字宽度，防止图表页先显示时中文字形丢失。"""
+    image = QImage(str(screenshot)).convertToFormat(QImage.Format_RGBA8888)
+    px = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)
+    origin = canvas.mapTo(canvas.window(), QPoint())
+    ratio = image.width() / canvas.window().width()
+    bg = np.array(QColor(T("color.bg.elevated")).getRgb()[:3])
+    count = 0
+    for node in canvas.graph.nodes():
+        widget = canvas.node_widget(node.id)
+        metrics = QFontMetricsF(widget._pin_font())
+        for pin in node.inputs + node.outputs:
+            center = canvas.scene_to_view(node.pos + widget.pin_logical_center(pin))
+            x = (origin.x() + center.x()) * ratio
+            y = (origin.y() + center.y()) * ratio
+            scale = ratio * canvas.zoom()
+            span = metrics.horizontalAdvance(pin.name) * scale
+            if pin.direction == PinDirection.Input:
+                left, right = x + 7 * scale, x + 14 * scale + span
+            else:
+                left, right = x - 14 * scale - span, x - 7 * scale
+            patch = px[round(y - 9 * scale):round(y + 9 * scale),
+                       round(left):round(right), :3]
+            columns = np.any(np.max(np.abs(patch - bg), axis=2) > 50, axis=0)
+            ink = np.flatnonzero(columns)
+            assert ink.size and ink[-1] - ink[0] + 1 >= 0.7 * span, (
+                node.title, pin.name, ink, span)
+            count += 1
+    assert count >= 18
+    print(f"[通过] 图表切到蓝图后的 {count} 个引脚标签墨迹宽度", flush=True)
 
 
 def main():
@@ -65,7 +99,8 @@ def main():
         if not all(page.canvas.rect().contains(page.canvas.node_widget(nid).geometry())
                    for nid in page.preset_ids):
             errors.append("默认视图裁掉了示例节点")
-        save_window(window, "canvas_default_blueprint.png")
+        screenshot = save_window(window, "canvas_default_blueprint.png")
+        check_pin_labels(page.canvas, screenshot)
         completed.add("blueprint")
         page.section_switch.set_current(1, animate=False)
 
