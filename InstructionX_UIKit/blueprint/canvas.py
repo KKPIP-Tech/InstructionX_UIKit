@@ -154,6 +154,7 @@ class BlueprintCanvas(QWidget):
         self._pending_wire = None  # 菜单创建后自动连接用
         # 视图手势（平移 / 滚轮缩放）中跳过的节点几何落位待补偿标记
         self._gesture_deferred = False
+        self._gesture_visible_ids = None
 
         self._ui_active = True
         self._flow_timer = QTimer(self)
@@ -565,6 +566,8 @@ class BlueprintCanvas(QWidget):
 
     def _update_node_visibility(self, visible_scene: QRectF = None, *, node_ids=None) -> None:
         """按可见场景区域切换节点 QWidget，保留节点对象和模型状态。"""
+        # 尺寸变化、模型通知或手势结算可能在两次输入之间改变可见范围。
+        self._gesture_visible_ids = None
         if visible_scene is None:
             visible_scene = self._visible_scene_rect()
         ids = self._node_widgets if node_ids is None else node_ids
@@ -575,6 +578,22 @@ class BlueprintCanvas(QWidget):
             visible = self._node_in_visible_scene(widget.node, visible_scene)
             if widget.isHidden() == visible:
                 widget.setVisible(visible)
+
+    def _update_gesture_visibility(self) -> None:
+        """大图平移和缩放时只切换出入预取区的控件，收尾仍按模型核对。"""
+        if len(self._node_widgets) < 64:
+            self._update_node_visibility()
+            return
+        previous = self._gesture_visible_ids
+        if previous is None:
+            previous = {nid for nid, widget in self._node_widgets.items()
+                        if not widget.isHidden()}
+        visible = set(self._spatial_index.query(self._visible_scene_rect()))
+        self._gesture_visible_ids = visible
+        for nid in previous ^ visible:
+            widget = self._node_widgets.get(nid)
+            if widget is not None:
+                widget.setVisible(nid in visible)
 
     # -- 序列化 -----------------------------------------------------------
     def to_dict(self) -> dict:
@@ -666,6 +685,8 @@ class BlueprintCanvas(QWidget):
             # 图模型保存着刚移除的节点供撤销，先还原其未提交的位移。
             self._cancel_drag()
         self._spatial_index.remove(node_id)
+        if self._gesture_visible_ids is not None:
+            self._gesture_visible_ids.discard(node_id)
         widget = self._node_widgets.pop(node_id, None)
         if widget is not None:
             widget.removeEventFilter(self)
@@ -799,7 +820,7 @@ class BlueprintCanvas(QWidget):
                 for widget in self._node_widgets.values():
                     widget.begin_gesture_proxy()
             self._gesture_deferred = True
-            self._update_node_visibility()
+            self._update_gesture_visibility()
             self.update()
             return
         self._update_view()
