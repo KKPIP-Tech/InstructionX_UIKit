@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
+    QHBoxLayout,
     QLabel,
     QScrollArea,
     QVBoxLayout,
@@ -22,7 +23,6 @@ from .progress_bar import ProgressBar
 __all__ = ["TaskItem", "TaskPanel"]
 
 _STATUSES = ("pending", "running", "success", "error", "canceled")
-_UNSET = object()
 
 
 @dataclass(frozen=True)
@@ -60,15 +60,18 @@ class TaskItem:
 class _TaskRow(QFrame):
     """单个任务的展示行。"""
 
-    def __init__(self, item: TaskItem, parent=None) -> None:
+    def __init__(self, item: TaskItem, status_text: str, parent=None) -> None:
         super().__init__(parent)
         set_property(self, "role", "plain")
         self._title = QLabel(self)
+        self._title.setWordWrap(True)
         set_font(self._title, "md", "semibold")
         self._status = QLabel(self)
         set_font(self._status, "sm", "medium")
         set_property(self._status, "role", "secondary")
         self._detail = QLabel(self)
+        for label in (self._title, self._status, self._detail):
+            label.setTextFormat(Qt.PlainText)
         self._detail.setWordWrap(True)
         set_font(self._detail, "sm")
         set_property(self._detail, "role", "tertiary")
@@ -78,19 +81,19 @@ class _TaskRow(QFrame):
         root = QVBoxLayout(self)
         root.setContentsMargins(T("space.3"), T("space.2"), T("space.3"), T("space.2"))
         root.setSpacing(T("space.1"))
-        header = QVBoxLayout()
+        header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(T("space.05"))
-        header.addWidget(self._title)
+        header.setSpacing(T("layout.inline.gap"))
+        header.addWidget(self._title, 1)
         header.addWidget(self._status)
         root.addLayout(header)
         root.addWidget(self._detail)
         root.addWidget(self._progress)
-        self.update_item(item)
+        self.update_item(item, status_text)
 
-    def update_item(self, item: TaskItem) -> None:
+    def update_item(self, item: TaskItem, status_text: str) -> None:
         self._title.setText(item.title)
-        self._status.setText(item.status)
+        self._status.setText(status_text)
         self._status.setProperty("status", item.status)
         self._status.style().unpolish(self._status)
         self._status.style().polish(self._status)
@@ -134,14 +137,17 @@ class TaskPanel(QWidget):
         self._empty_text = str(empty_text)
         self._items: dict[str, TaskItem] = {}
         self._rows: dict[str, _TaskRow] = {}
+        self._status_labels: dict[str, str] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(T("layout.card.gap"))
         self._title = QLabel(self)
+        self._title.setTextFormat(Qt.PlainText)
         set_font(self._title, "title.sm", "semibold")
         root.addWidget(self._title)
         self._empty = QLabel(self)
+        self._empty.setTextFormat(Qt.PlainText)
         set_property(self._empty, "role", "tertiary")
         set_font(self._empty, "sm")
         root.addWidget(self._empty)
@@ -177,6 +183,23 @@ class TaskPanel(QWidget):
     def empty_text(self) -> str:
         return self._empty_text
 
+    def set_status_labels(self, labels: Mapping[str, str] | None) -> None:
+        """设置宿主提供的状态文案。未指定的状态显示原始值，不修改任务数据。"""
+        if labels is not None and not isinstance(labels, Mapping):
+            raise TypeError("状态文案必须是映射或 None")
+        values = dict(labels) if labels is not None else {}
+        if any(key not in _STATUSES for key in values):
+            raise ValueError("包含未知任务状态")
+        if any(not isinstance(text, str) or not text.strip() for text in values.values()):
+            raise ValueError("状态文案必须是非空字符串")
+        self._status_labels = values
+        for key, item in self._items.items():
+            self._rows[key].update_item(item, values.get(item.status, item.status))
+
+    def status_labels(self) -> dict[str, str]:
+        """返回宿主提供的状态文案副本。"""
+        return self._status_labels.copy()
+
     def tasks(self) -> tuple[TaskItem, ...]:
         return tuple(self._items.values())
 
@@ -199,13 +222,14 @@ class TaskPanel(QWidget):
         old = self._items.get(item.task_id)
         self._items[item.task_id] = item
         row = self._rows.get(item.task_id)
+        status_text = self._status_labels.get(item.status, item.status)
         if row is None:
-            row = _TaskRow(item, self._content)
+            row = _TaskRow(item, status_text, self._content)
             self._rows[item.task_id] = row
             self._content_layout.insertWidget(self._content_layout.count() - 1, row)
             self.task_added.emit(item.task_id)
         else:
-            row.update_item(item)
+            row.update_item(item, status_text)
             if old != item:
                 self.task_changed.emit(item.task_id)
         while len(self._items) > self._max_tasks:
@@ -231,6 +255,7 @@ class TaskPanel(QWidget):
         self._items.pop(task_id)
         row = self._rows.pop(task_id)
         self._content_layout.removeWidget(row)
+        row.hide()
         row.deleteLater()
         self.task_removed.emit(task_id)
         self._empty.setVisible(not self._items)
