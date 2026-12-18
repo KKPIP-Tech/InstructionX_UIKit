@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""用 Windows 系统指针拖动主 Demo 节点，核验落点和对应坐标的 Qt 提交帧。"""
+"""用 Qt 事件或 Windows 原生指针拖动主 Demo 节点，核验落点与 Qt 提交帧。"""
 
 import argparse
+import gc
 import json
 import math
 from pathlib import Path
@@ -14,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -23,8 +24,36 @@ from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 
 
+class Diagnostics:
+    """区分应用事件、同步、绘制、垃圾回收与测试驱动线程调度。"""
+
+    def __init__(self):
+        self.worst = {"event_loop": 0.0, "sleep": 0.0, "gc": 0.0}
+        self.gc_start = 0.0
+        self.gc_generation = None
+        self.gc_callback = self._on_gc
+
+    def _on_gc(self, phase, info):
+        if phase == "start":
+            self.gc_start = time.perf_counter()
+        elif self.gc_start:
+            elapsed = (time.perf_counter() - self.gc_start) * 1000
+            if elapsed > self.worst["gc"]:
+                self.worst["gc"] = elapsed
+                self.gc_generation = info["generation"]
+            self.gc_start = 0.0
+
+    def pump(self):
+        started = time.perf_counter()
+        QApplication.processEvents()
+        ready = time.perf_counter()
+        self.worst["event_loop"] = max(self.worst["event_loop"], (ready - started) * 1000)
+        time.sleep(0.0005)
+        self.worst["sleep"] = max(self.worst["sleep"], (time.perf_counter() - ready) * 1000)
+
+
 class Trace(QObject):
-    """仅记录真实输入及相应绘制坐标，不改变控件的事件处理顺序。"""
+    """记录输入及相应绘制坐标，不改变控件的事件处理顺序。"""
 
     def __init__(self, canvas, target):
         super().__init__(target)
@@ -36,11 +65,18 @@ class Trace(QObject):
         self.final_frame = None
         self.moves = []
         self.frames = []
+        self.interruptions = []
         self.connection = canvas._viewport.frameSubmitted.connect(self.record_frame)
         target.installEventFilter(self)
         canvas._viewport.installEventFilter(self)
+        canvas.installEventFilter(self)
 
     def eventFilter(self, obj, event):
+        if (self.press is not None and self.release is None
+                and event.type() in (QEvent.WindowDeactivate, QEvent.Hide, QEvent.UngrabMouse)):
+            self.interruptions.append((type(obj).__name__, event.type().name))
+        if obj is self.canvas:
+            return False
         if event.type() not in (QEvent.MouseButtonPress, QEvent.MouseMove,
                                 QEvent.MouseButtonRelease):
             return False
@@ -55,6 +91,8 @@ class Trace(QObject):
             elif event.buttons() & Qt.LeftButton:
                 if not self.moves or predicted != self.moves[-1][1]:
                     self.moves.append((now, predicted))
+            else:
+                self.interruptions.append((type(obj).__name__, "无按键移动"))
         return False
 
     def record_frame(self):
@@ -78,15 +116,18 @@ class Trace(QObject):
     def detach(self):
         self.target.removeEventFilter(self)
         self.canvas._viewport.removeEventFilter(self)
+        self.canvas.removeEventFilter(self)
         self.canvas._viewport.disconnect(self.connection)
         self.deleteLater()
 
 
-def drag(window, page, node_id, zoom):
-    from tests.perf.native_input import (
-        client_to_physical, cursor_pos, is_foreground, left_button,
-    )
-    from ctypes import WinDLL
+def drag(window, page, node_id, zoom, native=False, seconds=1.1):
+    if native:
+        from tests.perf.native_input import (
+            client_to_physical, cursor_pos, is_foreground, left_button,
+        )
+        from ctypes import WinDLL
+        user32 = WinDLL("user32", use_last_error=True)
 
     def move_to(x, y):
         # 指针若被使用者移动，立即放弃，不重试或覆盖外部输入。
@@ -94,7 +135,15 @@ def drag(window, page, node_id, zoom):
             raise RuntimeError("系统指针不可控，已停止本轮输入")
         return x, y
 
-    user32 = WinDLL("user32", use_last_error=True)
+    def send(kind, point):
+        local = target.mapFrom(canvas, point)
+        event = QMouseEvent(
+            kind, QPointF(local), QPointF(canvas.mapToGlobal(point)),
+            Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+            Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton,
+            Qt.NoModifier,
+        )
+        QApplication.sendEvent(target, event)
 
     canvas = page.canvas
     canvas.set_zoom(zoom)
@@ -103,55 +152,79 @@ def drag(window, page, node_id, zoom):
     target = canvas.node_widget(node_id)
     initial = QPointF(target.node.pos)
     start = target.pos() + QPoint(round(52 * zoom), round(14 * zoom))
-    origin = cursor_pos()
+    origin = cursor_pos() if native else None
     current = origin
     pressed = False
     trace = Trace(canvas, target)
+    diagnostics = Diagnostics()
+    gc.callbacks.append(diagnostics.gc_callback)
     try:
-        QTest.qWait(180)
-        if (not is_foreground(window) or QApplication.mouseButtons() != Qt.NoButton
-                or cursor_pos() != origin or QApplication.keyboardModifiers() != Qt.NoModifier):
-            raise RuntimeError("Demo 未取得前台或已有按键按下")
-        current = move_to(*client_to_physical(canvas, start))
-        QTest.qWait(45)
-        if (not is_foreground(window) or cursor_pos() != current
-                or QApplication.widgetAt(QCursor.pos()) is not target):
-            raise RuntimeError("未命中待测节点，终止原生输入")
-        left_button(True)
-        pressed = True
+        if native:
+            QTest.qWait(180)
+            if (not is_foreground(window) or QApplication.mouseButtons() != Qt.NoButton
+                    or cursor_pos() != origin or QApplication.keyboardModifiers() != Qt.NoModifier):
+                raise RuntimeError("Demo 未取得前台或已有按键按下")
+            current = move_to(*client_to_physical(canvas, start))
+            QTest.qWait(45)
+            if (not is_foreground(window) or cursor_pos() != current
+                    or QApplication.widgetAt(QCursor.pos()) is not target):
+                raise RuntimeError("未命中待测节点，终止原生输入")
+            left_button(True)
+            pressed = True
+        else:
+            send(QEvent.MouseButtonPress, start)
         QTest.qWait(60)
-        assert trace.press is not None and canvas._drag is not None, "未收到原生按下事件"
+        assert trace.press is not None and canvas._drag is not None, "未收到按下事件"
+        viewport = canvas._viewport
+        viewport.sync_times.clear()
+        viewport.paint_times.clear()
+        max_sync = max_paint = max_send = 0.0
         began = time.perf_counter()
+        cycles = max(1, round(seconds / 1.1))
         previous = start
         sent = []
         while True:
-            t = min(1.0, (time.perf_counter() - began) / 1.1)
-            point = start + QPoint(round(120 * math.sin(3 * math.pi * t) + 80 * t),
-                                   round(12 * math.sin(4 * math.pi * t)))
+            t = min(1.0, (time.perf_counter() - began) / seconds)
+            point = start + QPoint(round(120 * math.sin(3 * math.pi * t * cycles) + 80 * t),
+                                   round(12 * math.sin(4 * math.pi * t * cycles)))
             if point != previous:
-                if (not is_foreground(window) or not canvas.rect().contains(point)
-                        or cursor_pos() != current):
-                    raise RuntimeError("检测到外部输入或焦点变化，终止拖动")
-                current = move_to(*client_to_physical(canvas, point))
+                assert canvas.rect().contains(point)
+                sending = time.perf_counter()
+                if native:
+                    if not is_foreground(window) or cursor_pos() != current:
+                        raise RuntimeError("检测到外部输入或焦点变化，终止拖动")
+                    current = move_to(*client_to_physical(canvas, point))
+                else:
+                    send(QEvent.MouseMove, point)
                 previous = point
                 sent.append(time.perf_counter())
+                max_send = max(max_send, (sent[-1] - sending) * 1000)
             if t >= 1.0:
                 break
             deadline = time.perf_counter() + 0.008
             while time.perf_counter() < deadline:
-                QApplication.processEvents()
-                time.sleep(0.0005)
+                diagnostics.pump()
+            max_sync = max(max_sync, max(viewport.sync_times, default=0.0))
+            max_paint = max(max_paint, max(viewport.paint_times, default=0.0))
         released = time.perf_counter()
-        left_button(False)
-        pressed = False
+        if native:
+            left_button(False)
+            pressed = False
+        else:
+            send(QEvent.MouseButtonRelease, point)
         while canvas._drag is not None and time.perf_counter() - released < 0.5:
             QApplication.processEvents()
         ended = time.perf_counter()
         assert canvas._drag is None and trace.release, "松手未结束拖动"
         final = canvas.scene_to_view(target.node.pos)
-        assert (final - trace.release[1]).manhattanLength() < 0.001
+        assert (final - trace.release[1]).manhattanLength() < 0.001, (
+            final, trace.release, trace.interruptions[:8], "拖动被中断或落点错误")
         assert (final - trace.initial - QPointF(80, 0)).manhattanLength() <= 2
         assert (QPointF(target.pos()) - final).manhattanLength() < 2
+        # 最后一次移动可能已提交。没有后续变化时无需等待重复帧。
+        if (trace.frames and trace.frames[-1][0] == len(trace.moves) - 1
+                and trace.moves[-1][1] == final and trace.frames[-1][1] <= released):
+            trace.final_frame = released
         while trace.final_frame is None and time.perf_counter() - released < 0.5:
             QApplication.processEvents()
             time.sleep(0.0005)
@@ -165,7 +238,7 @@ def drag(window, page, node_id, zoom):
         delays = [v[2] for v in moving]
         received = [stamp for stamp, _ in trace.moves]
         result = {
-            "node": target.node.type_name, "zoom": zoom,
+            "node": target.node.type_name, "zoom": zoom, "seconds": released - began,
             "canvas_size": [canvas.width(), canvas.height()],
             "pointer_updates": len(sent), "mouse_moves": len(trace.moves),
             "max_send_gap_ms": float(max(np.diff([began] + sent + [released])) * 1000),
@@ -178,14 +251,19 @@ def drag(window, page, node_id, zoom):
             "release_processing_ms": (ended - released) * 1000,
             "release_to_submission_ms": (trace.final_frame - released) * 1000,
             "view_displacement": [(final - trace.initial).x(), (final - trace.initial).y()],
+            "max_ms": {**diagnostics.worst, "sync": max_sync, "paint": max_paint,
+                       "send": max_send},
+            "interruptions": trace.interruptions[:8],
+            "worst_gc_generation": diagnostics.gc_generation,
         }
         assert page.graph.undo() and target.node.pos == initial, "拖动撤销不准确"
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return result
     finally:
+        gc.callbacks.remove(diagnostics.gc_callback)
         if pressed:
             left_button(False)
-        if current != origin and cursor_pos() == current and is_foreground(window):
+        if native and current != origin and cursor_pos() == current and is_foreground(window):
             move_to(*origin)
         trace.detach()
 
@@ -195,22 +273,31 @@ def main():
     parser.add_argument("--native-mouse", action="store_true", help="允许短时接管系统指针")
     parser.add_argument("--maximized", action="store_true", help="最大化 Demo 窗口")
     parser.add_argument("--zoom", type=float, default=1.0)
+    parser.add_argument("--seconds", type=float, default=1.1)
+    parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--large", action="store_true", help="使用千节点示例")
-    parser.add_argument("--output", type=Path, default=ROOT / "temp" / "blueprint_native.json")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if not args.native_mouse or sys.platform != "win32":
-        parser.error("本脚本需要 Windows 原生输入及显式 --native-mouse 参数")
-    if not 0.5 <= args.zoom <= 1.5:
-        parser.error("本次拖动轨迹适用的缩放范围为 0.5 至 1.5")
-    from tests.perf.native_input import cursor_pos, is_foreground
+    if args.native_mouse and sys.platform != "win32":
+        parser.error("系统指针模式仅支持 Windows，其他平台请使用默认 Qt 事件")
+    if not 0.25 <= args.zoom <= 1.5:
+        parser.error("本次拖动轨迹适用的缩放范围为 0.25 至 1.5")
+    if args.rounds < 1 or not math.isfinite(args.seconds) or args.seconds < 1:
+        parser.error("至少一轮且每轮至少一秒")
+    mode = "native" if args.native_mouse else "qt"
+    if args.output is None:
+        args.output = ROOT / "temp" / f"blueprint_{mode}.json"
 
     app = QApplication.instance() or QApplication([])
-    original = cursor_pos()
-    QTest.qWait(400)
-    if cursor_pos() != original or QApplication.mouseButtons() != Qt.NoButton:
-        raise RuntimeError("已有指针活动，未打开测试窗口")
+    if args.native_mouse:
+        from tests.perf.native_input import cursor_pos, is_foreground
+        original = cursor_pos()
+        QTest.qWait(400)
+        if cursor_pos() != original or QApplication.mouseButtons() != Qt.NoButton:
+            raise RuntimeError("已有指针活动，未打开测试窗口")
     ThemeManager.instance().apply(app)
     window = MainWindow()
+    window.setAttribute(Qt.WA_ShowWithoutActivating, not args.native_mouse)
     window.resize(1440, 900)
     window.showMaximized() if args.maximized else window.show()
     window.navigate("blueprint")
@@ -222,17 +309,18 @@ def main():
             ids = ["demo-large-node-510"]
         else:
             ids = [page.preset_ids[1], page.preset_ids[3]]
-        if not is_foreground(window) or cursor_pos() != original:
+        if args.native_mouse and (not is_foreground(window) or cursor_pos() != original):
             raise RuntimeError("窗口未取得前台或指针已移动，未发送任何输入")
         viewport = page.canvas._viewport
         assert viewport.active_backend() == "canvas-widget"
         report = {
-            "scope": "Windows 原生指针至 Qt 提交及松手处理，未测显示器实际呈现",
+            "input": mode, "scope": "事件至 Qt 提交及松手处理，未测显示器实际呈现",
             "source": subprocess.check_output(
                 ["git", "rev-parse", "uniform_style"], cwd=ROOT, text=True).strip(),
             "api": viewport.rhi_api(), "dpr": window.devicePixelRatioF(),
             "maximized": window.isMaximized(), "large_graph": args.large,
-            "cases": [drag(window, page, node_id, args.zoom) for node_id in ids],
+            "cases": [drag(window, page, node_id, args.zoom, args.native_mouse, args.seconds)
+                      for _ in range(args.rounds) for node_id in ids],
         }
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
