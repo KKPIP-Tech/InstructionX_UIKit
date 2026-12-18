@@ -36,12 +36,13 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.theme import set_font
+from InstructionX_UIKit.components import Button
+from InstructionX_UIKit.theme import set_font, set_property
 
 from .common import Section, hint_label, make_page
 from .playground import ParamForm, PlaygroundPanel, add_specs
 
-__all__ = ["create_page", "ChartDemoCard", "ResponsiveCardGrid"]
+__all__ = ["create_page", "ChartDemoCard", "ResponsiveCardGrid", "MultiChartWallDemo"]
 
 
 # ---------------------------------------------------------------------------
@@ -176,6 +177,96 @@ class ResponsiveCardGrid(QWidget):
         for c in range(cols):
             self._grid.setColumnStretch(c, 1)  # 同排等宽、整排撑满
         self._cols = cols
+
+
+class MultiChartWallDemo(QFrame):
+    """Demo 提供的 16 图同屏样例。
+
+    图表数量、标题和序列均由 Demo 提供。组件库只负责每个
+    ``ChartWidget`` 的渲染和生命周期，首次点击按钮时才创建 16 个视图，
+    避免普通图表浏览页承担额外初始化成本。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.charts: list[ChartWidget] = []
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(6)
+        title = QLabel("16 图同屏基准")
+        set_font(title, "font.md", "semibold")
+        layout.addWidget(title)
+        layout.addWidget(hint_label(
+            "点击后由 Demo 创建 4×4 个小型图表，用于观察同屏组合和切页生命周期。"
+            "该入口是功能示例，真实长稳和 4K 性能仍需按验收脚本测量。",
+            role="tertiary"))
+
+        actions = QGridLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setHorizontalSpacing(6)
+        self.load_button = Button("加载 16 图", size="sm")
+        self.clear_button = Button("清空", size="sm")
+        self.status_label = QLabel("尚未加载")
+        set_property(self.status_label, "role", "secondary")
+        self.load_button.clicked.connect(self.load_charts)
+        self.clear_button.clicked.connect(self.clear_charts)
+        actions.addWidget(self.load_button, 0, 0)
+        actions.addWidget(self.clear_button, 0, 1)
+        actions.addWidget(self.status_label, 0, 2, 1, 1)
+        actions.setColumnStretch(2, 1)
+        layout.addLayout(actions)
+
+        self.host = QWidget(self)
+        self.grid = QGridLayout(self.host)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(6)
+        layout.addWidget(self.host)
+
+    @staticmethod
+    def _option(index: int) -> dict:
+        """生成确定性的 Demo 序列，不把示例数据带入 Kit。"""
+        values = [
+            round(40 + index * 2 + ((step * (index + 3)) % 17), 1)
+            for step in range(48)
+        ]
+        return {
+            "title": {"text": f"监控 {index + 1:02d}"},
+            "grid": {"left": 28, "right": 8, "top": 24, "bottom": 20},
+            "xAxis": {"type": "category", "data": list(range(len(values)))},
+            "yAxis": {"type": "value", "show": False},
+            "series": [{"type": "line", "data": values,
+                        "showSymbol": False, "smooth": True}],
+        }
+
+    def load_charts(self) -> None:
+        """惰性创建 4×4 图表，重复点击只刷新既有视图。"""
+        if self.charts:
+            for index, chart in enumerate(self.charts):
+                chart.set_option(self._option(index))
+            self.status_label.setText("已刷新 16 图")
+            return
+        for index in range(16):
+            chart = ChartWidget(self.host)
+            chart.setMinimumSize(180, 120)
+            chart.set_option(self._option(index))
+            self.grid.addWidget(chart, index // 4, index % 4)
+            self.charts.append(chart)
+        for column in range(4):
+            self.grid.setColumnStretch(column, 1)
+        self.status_label.setText("已加载 16 图")
+
+    def clear_charts(self) -> None:
+        """释放同屏图表，保持重复加载可用。"""
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        self.charts.clear()
+        self.status_label.setText("已清空")
 
 
 # ---------------------------------------------------------------------------
@@ -1687,6 +1778,9 @@ def create_page() -> QWidget:
     sec_coord = Section("坐标系与地图（4 坐标系 + map 系列）")
     sec_coord.layout().addWidget(ResponsiveCardGrid(_make_cards(_COORD_CARDS)))
 
+    sec_multi = Section("同屏组合与长稳入口")
+    sec_multi.layout().addWidget(MultiChartWallDemo())
+
     return make_page(
         "图表",
         "InstructionX_UIKit.charts 原生图表引擎（QWidget API + RHI 视口，无 WebView）："
@@ -1695,4 +1789,4 @@ def create_page() -> QWidget:
         "map、组件综合与巨量数据演示（大图整行撑满）。参数修改即按新 option "
         "重建图表。",
         [sec_cart, sec_hier, sec_rel, sec_coord,
-         _comprehensive_section(), _massive_data_section()])
+         _comprehensive_section(), sec_multi, _massive_data_section()])
