@@ -9,8 +9,8 @@
 - **补齐 sm / md / lg 尺寸档**：此前只有 ``star_size`` 一个裸像素参数，
   组件高度恒为 20px，与同行的 ``LineEdit``（22 / 28 / 34）中心对不齐。
   现接入 :class:`~InstructionX_UIKit.components._mixin.SizeMixin`，
-  星径按档位取 ``space.4 / 5 / 6``（16 / 20 / 24），控件高度恒等于
-  ``theme._INPUT_HEIGHTS``，同行控件垂直居中且声明档位 == 实际高度。
+  星径按档位取 ``space.4 / 5 / 6``（16 / 20 / 24）。触控档扩大每颗星的
+  命中区，星形本身保持大号尺寸。
 - **空星对比度达标**：空星原用 ``text.disabled``（亮 2.04:1 / 暗 2.52:1，
   低于契约 §5 对装饰性元素的 3:1 下限），改用 ``text.tertiary``
   （亮 3.41:1 / 暗 4.14:1）；禁用态仍用 ``text.disabled``（禁用态豁免）。
@@ -25,7 +25,7 @@ from PySide6.QtCore import QPointF, Signal
 from PySide6.QtWidgets import QWidget
 
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
-from ..tokens import DURATION, EASING, TokenState
+from ..tokens import DENSITY_PROFILES, DURATION, EASING, TokenState
 from ._mixin import SizeMixin
 
 __all__ = ["Rating"]
@@ -118,14 +118,12 @@ class Rating(SizeMixin, QWidget):
         return min(int(T(_STAR_TOKEN[size])), limit)
 
     def _apply_size(self, size: str) -> None:
-        """SizeMixin 钩子：星径随档位缩放，控件高度对齐输入控件刻度。
-
-        高度**固定**为 ``theme._INPUT_HEIGHTS``：声明的档位与实际渲染高度
-        必须一致，否则同行排版会按错误的高度居中（契约 §1 / §8）。
-        """
+        """星径随档位缩放，控件高度对齐当前密度下的输入控件。"""
         self._star = self._star_for(size)
-        self.setFixedHeight(_INPUT_HEIGHTS[size])
+        self.setFixedHeight(self._control_height(size))
+        self._hover = None
         self.updateGeometry()
+        self.update()
 
     def set_star_size(self, star_size: int = None) -> None:
         """设置星外接直径；传 None 恢复按尺寸档取值。"""
@@ -173,6 +171,8 @@ class Rating(SizeMixin, QWidget):
         self._read_only = bool(on)
         self.setMouseTracking(not on)
         self.setCursor(Qt.PointingHandCursor if not on else Qt.ArrowCursor)
+        self._hover = None
+        self.update()
 
     @staticmethod
     def _finite(value) -> float:
@@ -198,8 +198,21 @@ class Rating(SizeMixin, QWidget):
     # 交互
     # ------------------------------------------------------------------
 
+    def _touch_cell(self) -> int:
+        """触控时使用整格命中，间隙和两侧留白归入对应星。"""
+        if self.property("density") == "touch":
+            return max(self._star, DENSITY_PROFILES["touch"].hit_target)
+        return 0
+
     def _value_at(self, x: float) -> float:
         """把 x 坐标换算为分值。"""
+        touch = self._touch_cell()
+        if touch:
+            if x < 0:
+                return 0.0
+            index, within = divmod(x, touch)
+            step = 0.5 if self._allow_half and within < touch / 2 else 1.0
+            return min(float(self._count), index + step)
         cell = self._star + self._gap
         idx = int(x // cell)
         frac = (x - idx * cell) / self._star
@@ -211,7 +224,7 @@ class Rating(SizeMixin, QWidget):
         return self._normalize(idx + frac)
 
     def mouseMoveEvent(self, event):
-        if self._read_only:
+        if self._read_only or self._touch_cell():
             return
         self._hover = self._value_at(event.position().x())
         self.update()
@@ -232,8 +245,10 @@ class Rating(SizeMixin, QWidget):
     # ------------------------------------------------------------------
 
     def sizeHint(self) -> QSize:
-        w = self._count * self._star + (self._count - 1) * self._gap
-        return QSize(w, _INPUT_HEIGHTS[self.size_name()])
+        touch = self._touch_cell()
+        w = (self._count * touch if touch
+             else self._count * self._star + (self._count - 1) * self._gap)
+        return QSize(w, self._control_height(self.size_name()))
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
@@ -249,8 +264,9 @@ class Rating(SizeMixin, QWidget):
         if not self.isEnabled():
             filled = QColor(T("color.text.disabled"))
             empty = QColor(T("color.text.disabled"))
+        touch = self._touch_cell()
         for i in range(self._count):
-            cx = i * (self._star + self._gap) + self._star / 2.0
+            cx = (i + 0.5) * touch if touch else i * (self._star + self._gap) + self._star / 2.0
             cy = self.height() / 2.0
             star = _star_polygon(cx, cy, self._star / 2.0)
             frac = max(0.0, min(1.0, shown - i))
