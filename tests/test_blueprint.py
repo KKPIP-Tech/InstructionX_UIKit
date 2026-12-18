@@ -1373,6 +1373,59 @@ def _():
 # 7. 画布：橡皮筋框选 / Ctrl 多选 / Delete
 # ---------------------------------------------------------------------------
 
+@check("图与画布一次删除多个节点和连线，撤销恢复对象、顺序、分组和关联索引")
+def _():
+    graph, canvas = make_canvas()
+    for key in "abcdef":
+        node = BlueprintNode("item", key, node_id=key)
+        node.add_input("i", multi=True)
+        node.add_output("o")
+        node.pos = QPointF(20 + 110 * len(graph.nodes()), 30)
+        graph.add_node(node)
+    edges = [graph.add_edge(a, "o", b, "i")
+             for a, b in ("ab", "bc", "cd", "de", "ef", "ea", "ac", "cf", "db", "fa")]
+    nodes = graph.nodes()
+    group = graph.create_group(["e", "b", "d", "a"])
+    graph.clear_history()
+    initial = graph.to_dict()
+    canvas.select_nodes(["b", "d"])
+    canvas._select_edge(edges[4].id, True)
+    canvas._select_edge(edges[0].id, True)
+    events, removed = [], []
+    canvas.selection_changed.connect(events.append)
+    graph.edge_removed.connect(removed.append)
+    QTest.keyClick(canvas, Qt.Key_Delete)
+    app.processEvents()
+    assert_eq(events, [[]])
+    assert_eq(len(removed), len(set(removed)))
+    assert_eq(group.node_ids, ["e", "a"])
+    assert_eq([node.id for node in graph.nodes()], list("acef"))
+    assert_eq([e for e in graph.edges()], [edges[i] for i in (5, 6, 7, 9)])
+    after = graph.to_dict()
+    for _index in range(5):
+        assert_true(graph.undo() and not graph.can_undo())
+        assert_eq(graph.to_dict(), initial)
+        assert_true(graph.group(group.id) is group)
+        assert_true(all(graph.edge(e.id) is e for e in edges))
+        assert_true(all(graph.node(n.id) is n for n in nodes))
+        for node in nodes:
+            assert_eq(graph.edges_of(node.id), [e for e in edges if node.id in
+                                                (e.to_node, e.from_node)])
+        assert_true(graph.redo() and not graph.can_redo())
+        assert_eq(graph.to_dict(), after)
+        app.processEvents()
+    assert_true(graph.undo())
+    assert_true(not graph.remove_items(node_ids=["缺失"]) and graph.can_redo())
+    canvas._disconnect_node("c")
+    assert_eq(graph.edges_of("c"), [])
+    assert_true(graph.undo())
+    assert_eq(graph.to_dict(), initial)
+    assert_true(graph.remove_items(node_ids=["b", "b"], edge_ids=[edges[0].id] * 2))
+    assert_true(graph.undo())
+    assert_eq(graph.to_dict(), initial)
+    canvas.close()
+
+
 @check("画布：橡皮筋框选选中、Delete 删除连带边")
 def _():
     register_test_types()
@@ -1406,11 +1459,16 @@ def _():
     assert_eq(set(c.selected_nodes()), {a.id, b.id, d.id}, "Ctrl 多选")
 
     # Delete 删除：3 节点 + 2 边全清
+    before = g.to_dict()
+    g.clear_history()
     c.setFocus()
     QTest.keyClick(c, Qt.Key_Delete)
     app.processEvents()
     assert_eq(len(g.nodes()), 0, "Delete 删除节点")
     assert_eq(len(g.edges()), 0, "连带边删除")
+    QTest.keyClick(c, Qt.Key_Z, Qt.ControlModifier)
+    assert_eq(g.to_dict(), before)
+    assert_true(not g.can_undo())
     c.close()
 
 
