@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+from datetime import date
+from enum import Enum
+
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QAction, QColor, QPen
 from PySide6.QtWidgets import (
@@ -27,6 +30,7 @@ from InstructionX_UIKit.components import (
     LogViewer,
     NavMenu,
     PropertyEntry,
+    PropertyEditorSpec,
     PropertyGrid,
     TaskItem,
     TaskPanel,
@@ -49,6 +53,11 @@ from .blueprint import DEMO_OWNER, register_demo_node_types
 from .common import Section, hint_label, make_page, usage_section
 
 __all__ = ["create_page", "ShowcaseWorkbench"]
+
+
+class _DemoFormat(Enum):
+    JSON = "JSON"
+    CSV = "CSV"
 
 
 class ShowcaseWorkbench(QMainWindow):
@@ -332,6 +341,25 @@ class ShowcaseWorkbench(QMainWindow):
                 PropertyEntry("theme", "主题", "跟随全局", group="Demo", editable=False),
                 PropertyEntry("sample_rows", "示例行数", 6, group="数据"),
                 PropertyEntry("live_preview", "实时预览", True, group="显示"),
+                PropertyEntry(
+                    "format", "导出格式", _DemoFormat.JSON, group="数据",
+                    editor=PropertyEditorSpec(
+                        "enum",
+                        {"choices": [("JSON", _DemoFormat.JSON), ("CSV", _DemoFormat.CSV)]},
+                    ),
+                ),
+                PropertyEntry(
+                    "release_date", "发布日期", date(2026, 12, 18), group="Demo",
+                    editor="date",
+                ),
+                PropertyEntry(
+                    "accent", "强调色", QColor(T("color.primary")), group="显示",
+                    editor="color",
+                ),
+                PropertyEntry(
+                    "metadata", "元数据", {"source": "Demo", "editable": True},
+                    group="Demo", editor="structured",
+                ),
             ],
             empty_text="暂无 Demo 属性",
         )
