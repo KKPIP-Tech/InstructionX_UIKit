@@ -22,6 +22,7 @@
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
 
 import math
 import os
@@ -71,6 +72,8 @@ class BlueprintCanvas(QWidget):
 
     信号:
         node_moved(str, QPointF): 节点拖动结束（节点 id + 新场景坐标）。
+        node_rename_requested(str): 宿主可打开指定节点的标题编辑器。
+        node_properties_requested(str): 宿主可展示指定节点属性。
         edge_created(object): 新边建立（``Edge``，含菜单自动连接产生的）。
         edge_reconnected(object): 已有连线改接（``Edge``，保持原 ID）。
         edge_removed(str): 边被移除（边 id）。
@@ -92,6 +95,8 @@ class BlueprintCanvas(QWidget):
     """
 
     node_moved = Signal(str, QPointF)
+    node_rename_requested = Signal(str)
+    node_properties_requested = Signal(str)
     edge_created = Signal(object)
     edge_reconnected = Signal(object)
     edge_removed = Signal(str)
@@ -1499,10 +1504,16 @@ class BlueprintCanvas(QWidget):
     def _open_node_menu(self, widget: NodeWidget, global_pos: QPoint) -> None:
         nid = widget.node.id
         menu = NodeContextMenu(nid, self)
+        menu.rename_requested.connect(self.node_rename_requested)
+        menu.properties_requested.connect(self.node_properties_requested)
         menu.duplicate_requested.connect(self._duplicate_node)
         menu.disconnect_requested.connect(self._disconnect_node)
-        menu.delete_requested.connect(lambda i: self.graph.remove_node(i))
-        menu.exec(global_pos)
+        menu.delete_requested.connect(self.graph.remove_node)
+        try:
+            menu.exec(global_pos)
+        finally:
+            if isValid(menu):
+                menu.deleteLater()
 
     def _disconnect_node(self, node_id: str) -> None:
         self.graph.remove_items(edge_ids=(e.id for e in self.graph.edges_of(node_id)))

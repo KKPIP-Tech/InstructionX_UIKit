@@ -511,6 +511,47 @@ def exec_order(graph: BlueprintGraph) -> list:
 # 页面
 # ---------------------------------------------------------------------------
 
+class _NodeTitleEdit(LineEdit):
+    """由演示宿主处理标题校验，Enter 提交，Esc 撤销尚未提交的输入。"""
+
+    def __init__(self, graph, node, canvas, parent):
+        super().__init__(text=node.title, size="sm", parent=parent)
+        self._graph = graph
+        self._node = node
+        self._canvas = canvas
+        self._title = node.title
+        self.setAccessibleName("节点标题")
+        self.setToolTip("按 Enter 确认，Esc 取消")
+        node.changed.connect(self._sync_title)
+        self.editingFinished.connect(self._commit)
+        self.returnPressed.connect(self._finish)
+
+    def _sync_title(self):
+        if self._title != self._node.title:
+            self._title = self._node.title
+            self.setText(self._title)
+
+    def _commit(self):
+        if self._graph.node(self._node.id) is not self._node:
+            return
+        title = self.text().strip()
+        if title:
+            self._graph.rename_node(self._node.id, title)
+        self.setText(self._node.title)
+
+    def _finish(self):
+        self._commit()
+        self._canvas.setFocus(Qt.OtherFocusReason)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.setText(self._node.title)
+            self._canvas.setFocus(Qt.OtherFocusReason)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class BlueprintDemoPage(QWidget):
     """蓝图演示页：工具条 + 画布 + 右侧属性面板。
 
@@ -627,6 +668,8 @@ class BlueprintDemoPage(QWidget):
             changed.connect(self._on_graph_edit)
 
         self.canvas.selection_changed.connect(self._on_selection)
+        self.canvas.node_rename_requested.connect(self._request_rename)
+        self.canvas.node_properties_requested.connect(self._show_properties)
         self.graph.group_added.connect(self._refresh_edit_actions)
         self.graph.group_removed.connect(self._refresh_edit_actions)
 
@@ -784,7 +827,7 @@ class BlueprintDemoPage(QWidget):
         properties = QLabel("节点属性", panel)
         set_font(properties, "font.title.sm", "semibold")
         lay.addWidget(properties)
-        scroller = QScrollArea(panel)
+        scroller = self._property_scroll = QScrollArea(panel)
         scroller.setFrameShape(QFrame.NoFrame)
         scroller.setWidgetResizable(True)
         self._panel_host = QWidget(scroller)
@@ -869,6 +912,8 @@ class BlueprintDemoPage(QWidget):
             'registry = GraphNodeVisualRegistry()\n'
             'canvas = BlueprintCanvas(\n'
             '    graph, owner="uikit-demo", visual_registry=registry)\n'
+            'canvas.node_rename_requested.connect(edit_title)\n'
+            'canvas.node_properties_requested.connect(show_properties)\n'
             '# 宿主创建节点和连线后，改接输入端并保留连线 ID\n'
             'graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")\n'
             'canvas.snap_nodes(canvas.visible_grid_size())', caption="用法"))
@@ -918,6 +963,21 @@ class BlueprintDemoPage(QWidget):
         lay.addStretch(1)
         return frame
 
+    def _show_properties(self, node_id: str) -> bool:
+        if self.graph.node(node_id) is None:
+            return False
+        if self.panel.isHidden():
+            self._toggle_panel()
+        if self.canvas.selected_nodes() != [node_id] or self.canvas.selected_edges():
+            self.canvas.select_nodes([node_id])
+        self._property_scroll.verticalScrollBar().setValue(0)
+        return True
+
+    def _request_rename(self, node_id: str) -> None:
+        if self._show_properties(node_id) and self.title_edit is not None:
+            self.title_edit.setFocus(Qt.OtherFocusReason)
+            self.title_edit.selectAll()
+
     def _clear_panel(self) -> None:
         lay = self._panel_host.layout()
         while lay.count():
@@ -930,6 +990,7 @@ class BlueprintDemoPage(QWidget):
                 w.setParent(None)
                 w.deleteLater()
         self.panel_form = None
+        self.title_edit = None
         self._panel_status = None
 
     def _on_selection(self, node_ids) -> None:
@@ -955,7 +1016,9 @@ class BlueprintDemoPage(QWidget):
             lay.addWidget(lab)
             return lab
 
-        info(f"标题：{node.title}")
+        info("标题")
+        self.title_edit = _NodeTitleEdit(self.graph, node, self.canvas, self._panel_host)
+        lay.addWidget(self.title_edit)
         info(f"类型：{node.type_name}    ID：{node.id}", role="tertiary")
         self._panel_status = info("", role="tertiary")
         self._refresh_panel_status()
