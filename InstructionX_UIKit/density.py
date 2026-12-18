@@ -8,8 +8,9 @@ Touch 档额外把交互目标提升到 44px。
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QWidget
+from shiboken6 import isValid
 
 from .theme import set_property
 from .tokens import DENSITY_PROFILES, DensitySpec
@@ -28,9 +29,6 @@ class DensityManager(QObject):
         super().__init__(parent or root)
         self._root = root
         self._density = "standard"
-        self._original_constraints: dict[
-            QWidget, tuple[int, int, int, int]
-        ] = {}
 
     @property
     def root(self) -> QWidget:
@@ -50,7 +48,7 @@ class DensityManager(QObject):
     def set_density(self, density: str) -> None:
         """切换密度并更新当前根控件及其后代。"""
         density = self._validate_density(density)
-        if density == self._density and self._root.property("uikdensity") == density:
+        if density == self._density and self._root.property("density") == density:
             return
         self._density = density
         self._apply_current()
@@ -59,14 +57,24 @@ class DensityManager(QObject):
     def apply(self, density: str | None = None) -> None:
         """按当前或指定密度重新扫描根控件树。"""
         if density is not None:
-            self.set_density(density)
-            return
+            name = self._validate_density(density)
+            if name != self._density or self._root.property("density") != name:
+                self.set_density(name)
+                return
         self._apply_current()
 
     def _apply_current(self) -> None:
         spec = DENSITY_PROFILES[self._density]
-        for widget in (self._root, *self._root.findChildren(QWidget)):
+        # 分页等复合控件会在换档时重建子项，必须在父级换档后再读取后代。
+        pending = [self._root]
+        while pending:
+            widget = pending.pop()
+            if not isValid(widget):
+                continue
             self._apply_widget(widget, spec)
+            pending.extend(widget.findChildren(
+                QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly,
+            ))
 
     @staticmethod
     def _validate_density(density: str) -> str:
@@ -78,18 +86,23 @@ class DensityManager(QObject):
         return value
 
     def _apply_widget(self, widget: QWidget, spec: DensitySpec) -> None:
-        if widget not in self._original_constraints:
-            self._original_constraints[widget] = (
-                widget.minimumWidth(),
-                widget.minimumHeight(),
-                widget.maximumWidth(),
-                widget.maximumHeight(),
-            )
+        from .components import Avatar, Pagination, ProgressBar, Spinner, Steps
+        from .components._mixin import SizeMixin
+
+        # 只在触控覆盖期间由控件自身保存尺寸，移除控件不会被管理器保活。
+        # 离开触控档要先恢复约束，再由目标档位重算固定宽高。
+        original = getattr(widget, "_uik_touch_constraints", None)
+        if original is not None:
+            widget.setMinimumSize(original[0])
+            widget.setMaximumSize(original[1])
+            del widget._uik_touch_constraints
         set_property(widget, "density", spec.name)
-        set_size = getattr(widget, "set_size", None)
-        if callable(set_size):
-            set_size(spec.size)
-            if spec.name == "touch":
+        if isinstance(widget, (SizeMixin, Avatar, Pagination, ProgressBar, Spinner, Steps)):
+            widget.set_size(spec.size)
+            if spec.name == "touch" and isinstance(widget, SizeMixin):
+                widget._uik_touch_constraints = (
+                    widget.minimumSize(), widget.maximumSize(),
+                )
                 widget.setMinimumSize(
                     max(widget.minimumWidth(), spec.hit_target),
                     max(widget.minimumHeight(), spec.hit_target),
@@ -98,13 +111,11 @@ class DensityManager(QObject):
                     max(widget.maximumWidth(), spec.hit_target),
                     max(widget.maximumHeight(), spec.hit_target),
                 )
-            else:
-                minimum_width, minimum_height, maximum_width, maximum_height = (
-                    self._original_constraints[widget]
-                )
-                widget.setMinimumSize(minimum_width, minimum_height)
-                widget.setMaximumSize(maximum_width, maximum_height)
         if isinstance(widget, QAbstractItemView):
+            set_row_height = getattr(widget, "set_row_height", None)
+            if callable(set_row_height):
+                set_row_height(spec.row_height)
+                return
             vertical_header = getattr(widget, "verticalHeader", None)
             header = vertical_header() if callable(vertical_header) else None
             if header is not None:

@@ -10,7 +10,8 @@
 替代魔法数 16777215。
 """
 
-from ..theme import set_property
+from ..theme import _INPUT_HEIGHTS, set_property
+from ..tokens import DENSITY_PROFILES
 
 __all__ = []  # 私有模块：不导出任何符号
 
@@ -42,6 +43,13 @@ class SizeMixin:
 
     def _apply_size(self, size: str) -> None:
         """动态属性设置后的附加动作钩子（子类按需覆写）。"""
+
+    def _control_height(self, size: str) -> int:
+        """供带实例样式或内部点击目标的控件计算实际高度。"""
+        touch = DENSITY_PROFILES["touch"]
+        if size == touch.size and self.property("density") == touch.name:
+            return touch.control_height
+        return _INPUT_HEIGHTS[size]
 
     def size_name(self) -> str:
         """当前尺寸档名。"""

@@ -21,7 +21,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QColorDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ..theme import T, ThemeManager, set_property, _INPUT_HEIGHTS
+from ..theme import T, ThemeManager, set_property
 from ._mixin import SizeMixin
 
 __all__ = ["ColorPicker"]
@@ -167,7 +167,7 @@ class ColorPicker(SizeMixin, QWidget):
         min / max height，避免被外层布局拉伸成 60px 高——那样「声明的
         ``uiksize``」与「实际渲染高度」就又不一致了（契约 §1）。
         """
-        edge = _INPUT_HEIGHTS[size]
+        edge = self._control_height(size)
         self._swatch.set_edge(edge)
         self.setMinimumHeight(edge)
         self.setMaximumHeight(edge)

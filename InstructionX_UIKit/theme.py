@@ -35,7 +35,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
 
-from .tokens import DARK, FONT_FAMILY, LIGHT, TokenState
+from .tokens import DARK, DENSITY_PROFILES, FONT_FAMILY, LIGHT, TokenState
 
 __all__ = [
     "ThemeManager",
@@ -519,8 +519,28 @@ def build_qss(tokens: dict) -> str:
         _qss_buttons(c, tokens, img),
         _qss_inputs(c, tokens, img),
         _qss_views(c, tokens, img),
+        _qss_touch(),
     ]
     return "\n".join(sections)
+
+
+def _qss_touch() -> str:
+    """仅覆盖主动启用触控密度的输入控件，主题重载时保持点击区域。"""
+    content = DENSITY_PROFILES["touch"].control_height - 2
+    return f"""
+QPushButton[density="touch"][uiksize="lg"],
+QToolButton[density="touch"][uiksize="lg"],
+QLineEdit[density="touch"][uiksize="lg"],
+QComboBox[density="touch"][uiksize="lg"] {{
+    min-height: {content}px; max-height: {content}px;
+}}
+QPushButton[density="touch"][uiksize="lg"][shape="circle"],
+QPushButton[density="touch"][uiksize="lg"][shape="round"],
+QToolButton[density="touch"][uiksize="lg"][shape="circle"],
+QToolButton[density="touch"][uiksize="lg"][shape="round"] {{
+    border-radius: {content // 2}px;
+}}
+"""
 
 
 def _rgba(hex_color: str, alpha: float) -> str:
