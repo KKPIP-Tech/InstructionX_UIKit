@@ -24,6 +24,10 @@ from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 
 
+class DeactivatedDrag(Exception):
+    """外部失焦触发了画布回滚，整轮无效，不能作为性能样本。"""
+
+
 class Diagnostics:
     """区分应用事件、同步、绘制、垃圾回收与测试驱动线程调度。"""
 
@@ -156,6 +160,19 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
     current = origin
     pressed = False
     trace = Trace(canvas, target)
+    history = tuple(page.graph._undo_stack), tuple(page.graph._redo_stack)
+
+    def check_active():
+        if canvas._drag is not None or native:
+            return
+        if ("BlueprintCanvas", "WindowDeactivate") not in trace.interruptions:
+            raise AssertionError(f"拖动意外结束：{trace.interruptions[:8]}")
+        assert target.node.pos == initial, "失焦未还原节点"
+        assert (QPointF(target.pos()) - trace.initial).manhattanLength() < 2, "失焦未还原节点热区"
+        assert history == (tuple(page.graph._undo_stack), tuple(page.graph._redo_stack)), (
+            "失焦错误地改变了命令历史")
+        raise DeactivatedDrag(trace.interruptions[:8])
+
     diagnostics = Diagnostics()
     gc.callbacks.append(diagnostics.gc_callback)
     try:
@@ -174,6 +191,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
         else:
             send(QEvent.MouseButtonPress, start)
         QTest.qWait(60)
+        check_active()
         assert trace.press is not None and canvas._drag is not None, "未收到按下事件"
         viewport = canvas._viewport
         viewport.sync_times.clear()
@@ -184,6 +202,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
         previous = start
         sent = []
         while True:
+            check_active()
             t = min(1.0, (time.perf_counter() - began) / seconds)
             point = start + QPoint(round(120 * math.sin(3 * math.pi * t * cycles) + 80 * t),
                                    round(12 * math.sin(4 * math.pi * t * cycles)))
@@ -245,6 +264,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1):
             "max_input_gap_ms": float(max(np.diff([began] + received + [ended])) * 1000),
             "moving_submissions": len(moving),
             "gap_p95_ms": float(np.percentile(intervals, 95)),
+            "gap_p99_ms": float(np.percentile(intervals, 99)),
             "max_gap_ms": float(max(intervals)),
             "event_to_submission_median_ms": float(np.median(delays)),
             "event_to_submission_p95_ms": float(np.percentile(delays, 95)),
@@ -275,11 +295,15 @@ def main():
     parser.add_argument("--zoom", type=float, default=1.0)
     parser.add_argument("--seconds", type=float, default=1.1)
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--retry-deactivated", type=int, default=0,
+                        help="Qt 事件模式下允许因失焦回滚而重测的总次数，默认不重测")
     parser.add_argument("--large", action="store_true", help="使用千节点示例")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.native_mouse and sys.platform != "win32":
         parser.error("系统指针模式仅支持 Windows，其他平台请使用默认 Qt 事件")
+    if args.retry_deactivated < 0 or (args.native_mouse and args.retry_deactivated):
+        parser.error("失焦重测次数须非负，原生指针模式禁止重测")
     if not 0.25 <= args.zoom <= 1.5:
         parser.error("本次拖动轨迹适用的缩放范围为 0.25 至 1.5")
     if args.rounds < 1 or not math.isfinite(args.seconds) or args.seconds < 1:
@@ -319,15 +343,44 @@ def main():
                 ["git", "rev-parse", "uniform_style"], cwd=ROOT, text=True).strip(),
             "api": viewport.rhi_api(), "dpr": window.devicePixelRatioF(),
             "maximized": window.isMaximized(), "large_graph": args.large,
-            "cases": [drag(window, page, node_id, args.zoom, args.native_mouse, args.seconds)
-                      for _ in range(args.rounds) for node_id in ids],
+            "expected_cases": args.rounds * len(ids), "status": "incomplete",
+            "cases": [], "deactivated": [],
         }
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        def save():
+            args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2),
+                                   encoding="utf-8")
+
+        save()
+        for index in range(args.rounds):
+            for node_id in ids:
+                while True:
+                    started = time.perf_counter()
+                    try:
+                        result = drag(window, page, node_id, args.zoom, args.native_mouse,
+                                      args.seconds)
+                    except DeactivatedDrag as exc:
+                        report["deactivated"].append({
+                            "round": index + 1, "node": page.graph.node(node_id).type_name,
+                            "seconds": time.perf_counter() - started, "events": exc.args[0],
+                        })
+                        save()
+                        if len(report["deactivated"]) > args.retry_deactivated:
+                            raise
+                        print("检测到窗口失焦，已核对回滚，整轮重测", file=sys.stderr)
+                        continue
+                    report["cases"].append({**result, "round": index + 1})
+                    save()
+                    break
         if any(max(case["release_processing_ms"], case["release_to_submission_ms"],
                    case["max_gap_ms"]) >= 100
                for case in report["cases"]):
+            report["status"] = "failed"
+            save()
             raise AssertionError("出现至少 100 毫秒的拖动停顿或松手延迟")
+        report["status"] = "passed"
+        save()
     finally:
         window.close()
         QTest.qWait(80)
