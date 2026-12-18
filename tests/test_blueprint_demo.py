@@ -419,6 +419,12 @@ def _():
     combo.setValue(128)
     pump(20)
     assert_eq(cnn.properties["channels"], 128, "channels 写回")
+    visual = page.canvas.node_widget(cnn.id)._visual_widget
+    assert "34" in visual.metrics.text() and "128" in visual.metrics.text()
+    page.panel_form.controls["visual_note"].setText("<b>示例文本</b>")
+    from PySide6.QtCore import Qt
+    assert visual.note.textFormat() == Qt.PlainText
+    assert visual.note.text() == "<b>示例文本</b>"
     # 取消选中 → 面板回到提示
     page.canvas.clear_selection()
     pump(20)
@@ -439,7 +445,21 @@ def _():
     spins[0].setValue(1024)
     pump(20)
     assert_eq(node.properties.get("width"), 1024, "body SpinBox 写回")
+    from PySide6.QtWidgets import QComboBox, QSlider
+    page.canvas.select_nodes([node.id])
+    page.panel_form.controls["width"].setValue(880)
+    assert_eq(spins[0].value(), 880)
+    page.panel_form.controls["interpolation"].setCurrentIndex(2)
+    assert_eq(widget._body.findChild(QComboBox).currentIndex(), 2)
     g.remove_node(node.id)
+    for kind, key, cls, value in (("gaussian_blur", "radius", QSlider, 29),
+                                  ("transformer", "layers", QSpinBox, 14)):
+        node = page.canvas.add_node_at(kind, QPointF(40, 560))
+        page.canvas.select_nodes([node.id])
+        page.panel_form.controls[key].setValue(value)
+        body = page.canvas.node_widget(node.id)._body
+        assert_eq(body.findChild(cls).value(), value)
+        g.remove_node(node.id)
     page.close()
 
 
