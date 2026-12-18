@@ -1172,6 +1172,8 @@ Dock 面板可以由宿主按需要拆分或归入同一标签组。`split_panel
 参数是要移动的面板，第二个参数是已有的目标面板，方向支持
 `horizontal`、`vertical` 和对应的 Qt 枚举。`tabify_panels()` 返回未注册或仍处于
 浮动状态的面板 ID，便于宿主记录可选面板诊断。
+已合并为标签的面板也可以直接调用 `split_panel()` 拆出，目标的其他标签仍归在一起，
+原本隐藏的标签保持隐藏。手动调整后调用 `save_layout()` 可记录拆分比例。
 
 ```python
 docks.split_panel("output", "explorer", "vertical")
