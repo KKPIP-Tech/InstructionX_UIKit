@@ -1991,7 +1991,7 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 
 - **推荐 `InstructionX_UIKit.charts`**：原生 QWidget API 与 RHI 视口，无 WebView / JS 桥接，主题令牌实时联动，ECharts 风格 option 覆盖面更广（21 系列 + 4 坐标系 + 标注/缩放/刷选/时间轴等组件）。
 - Demo「图表」页已全面切换到 `InstructionX_UIKit.charts` 演示；`PySide6.QtCharts` 不再是图表页依赖，仅当你已有基于 QtCharts 的旧代码时才需要它，两者可共存互不影响。
-- 引擎契约见仓库 `CHART_SPEC.md`；可经 `register_series` / `register_component` 扩展自定义系列与组件。
+- 图表公共契约见本节及 `InstructionX_UIKit/charts/core.py`、`series_cartesian.py`、`series_hierarchy.py` 的公开 API；可经 `register_series` / `register_component` 扩展自定义系列与组件。仓库不依赖未随发行包分发的私有 SPEC 文件。
 
 ## 8. 大数据与实时渲染（图表引擎进阶）
 
@@ -2175,7 +2175,7 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
-类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见 `BP_SPEC.md`。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。该示例数据只属于 Demo，UIKit 不内置这组数据。
+类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。该示例数据只属于 Demo，UIKit 不内置这组数据。
 
 ### 9.1 核心概念
 
@@ -2432,7 +2432,7 @@ graph.to_dict()              # 仅数据层：{"schema_version": 1, "nodes": [..
 
 ## 10. 代码编辑器（InstructionX_UIKit.code_editor，仿 VS Code）
 
-纯 PySide6 实现（无 WebView / JavaScript），对齐 VS Code 编辑区体验。契约见 `private_docs/CE_SPEC.md`。
+纯 PySide6 实现（无 WebView / JavaScript），对齐 VS Code 编辑区体验。编辑器契约以本节和 `InstructionX_UIKit/code_editor/` 的公开 API 为准。旧版私有 SPEC 文件不属于发行仓库，也不是运行时依赖。
 
 ### 10.1 快速上手（6 行）
 
