@@ -158,6 +158,40 @@ def check_drag(page, index):
         viewport.disconnect(frames)
 
 
+def check_overlap(page):
+    """正文、画布绘制与命中控件的叠放顺序应一致，撤销后恢复遮挡。"""
+    canvas = page.canvas
+    viewport = canvas._viewport
+    custom = canvas.node_widget(page.preset_ids[3])
+    normal = canvas.node_widget(page.preset_ids[4])
+    for top, bottom in ((custom, normal), (normal, custom)):
+        canvas.center_on(bottom.node.id)
+        QTest.qWait(110)
+        press = top.pos() + QPoint(38, 12)
+        dest = bottom.pos() + QPoint(24, 12)
+        send_mouse(canvas, top, QEvent.MouseButtonPress, press)
+        send_mouse(canvas, top, QEvent.MouseMove, dest)
+        QTest.qWait(120)
+        assert viewport.childAt(dest) is top
+        commands = viewport._canvas_renderer._component_scene.commands
+        assert [c[1] for c in commands if c[0] == "translate"][-1] == canvas.scene_to_view(
+            top.node.pos)
+        image, scale = capture(canvas, f"{top.node.type_name}_overlap")
+        assert header_pixels(image, scale, top.pos(), top.accent_color().getRgb()[:3]) > 0.4
+        if top is custom:
+            assert custom.mask().isEmpty()
+            assert body_ink(image, scale, top.pos(), top) > 0.01
+        else:
+            assert not custom.mask().isEmpty()
+            assert not custom.mask().contains(QPoint(40, 95))
+            assert custom.mask().contains(QPoint(40, custom.height() - 8))
+        send_mouse(canvas, top, QEvent.MouseButtonRelease, dest)
+        assert page.graph.undo()
+        QTest.qWait(110)
+        assert custom.mask().isEmpty()
+    print("[通过] 普通节点与自定义节点双向遮挡、输入层级和撤销")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -172,6 +206,9 @@ def main():
         assert page.canvas._viewport.active_backend() == "canvas-widget"
         check_drag(page, 1)
         check_drag(page, 3)
+        page.restore_preset()
+        QTest.qWait(170)
+        check_overlap(page)
     finally:
         window.close()
         QTest.qWait(60)
