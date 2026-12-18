@@ -157,6 +157,7 @@ def _process_sample_windows():
         "time": time.perf_counter(),
         "working_set": counters.WorkingSetSize,
         "private_bytes": counters.PrivateUsage,
+        "page_faults": counters.PageFaultCount,
         "handles": handles.value,
         "gdi_objects": user32.GetGuiResources(process, 0),
         "user_objects": user32.GetGuiResources(process, 1),
@@ -183,6 +184,9 @@ def _process_sample_posix():
         "time": time.perf_counter(),
         "working_set": max_rss,
         "private_bytes": None,
+        "page_faults": (usage.ru_minflt + usage.ru_majflt
+                        if hasattr(usage, "ru_majflt") and hasattr(usage, "ru_minflt")
+                        else None),
         "handles": handles,
         "gdi_objects": None,
         "user_objects": None,
@@ -521,7 +525,7 @@ def main():
             writer.writerows((started, duration * 1000, generation)
                              for started, duration, generation in state["gc"])
         with (destination / f"{round_name}_resources.csv").open("w", newline="", encoding="utf-8") as stream:
-            fields = ["time", "working_set", "private_bytes", "handles",
+            fields = ["time", "working_set", "private_bytes", "page_faults", "handles",
                       "gdi_objects", "user_objects", "cpu_seconds"]
             writer = csv.DictWriter(stream, fieldnames=fields)
             writer.writeheader()

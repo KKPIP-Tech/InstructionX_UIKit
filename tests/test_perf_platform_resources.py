@@ -17,13 +17,14 @@ def main():
     spec.loader.exec_module(module)
     sample = module.process_sample()
     fields = {
-        "time", "working_set", "private_bytes", "handles",
+        "time", "working_set", "private_bytes", "page_faults", "handles",
         "gdi_objects", "user_objects", "cpu_seconds",
     }
     assert fields <= set(sample), sorted(fields - set(sample))
     assert sample["time"] > 0
     assert sample["working_set"] is None or sample["working_set"] >= 0
     assert sample["cpu_seconds"] >= 0
+    assert sample["page_faults"] is None or sample["page_faults"] >= 0
     print(f"[通过] {module.platform.system()} 资源采样字段完整")
 
     fake_resource = types.SimpleNamespace(
@@ -42,6 +43,7 @@ def main():
     assert linux_sample["working_set"] == 123 * 1024
     assert linux_sample["cpu_seconds"] == 0.75
     assert linux_sample["private_bytes"] is None
+    assert linux_sample["page_faults"] is None
     assert linux_sample["gdi_objects"] is None
     assert linux_sample["user_objects"] is None
     print("[通过] POSIX 资源采样兼容 Linux 字节单位和缺失字段")
