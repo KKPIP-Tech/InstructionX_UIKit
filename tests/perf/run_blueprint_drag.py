@@ -30,6 +30,35 @@ class DeactivatedDrag(Exception):
     """外部失焦触发了画布回滚，整轮无效，不能作为性能样本。"""
 
 
+class ProfiledApplication(QApplication):
+    """诊断用事件分发计时，记录每轮最慢的事件及其线程 CPU 时间。"""
+
+    profiler = None
+
+    def notify(self, receiver, event):
+        profile = self.profiler
+        if profile is None:
+            return super().notify(receiver, event)
+        target = type(receiver).__name__
+        kind = event.type()
+        elapsed = time.perf_counter()
+        cpu = time.thread_time()
+        try:
+            return super().notify(receiver, event)
+        finally:
+            duration = 1000 * (time.perf_counter() - elapsed)
+            if duration >= 30 or duration > profile.longest:
+                profile.longest = max(profile.longest, duration)
+                profile.events.append({
+                    "event": kind.name, "receiver": target, "wall_ms": duration,
+                    "thread_cpu_ms": 1000 * (time.thread_time() - cpu),
+                    "at_ms": 1000 * (elapsed - profile.started),
+                })
+                if len(profile.events) > 16:
+                    profile.events.sort(key=lambda entry: entry["wall_ms"], reverse=True)
+                    del profile.events[16:]
+
+
 class Diagnostics:
     """区分应用事件、同步、绘制、垃圾回收与测试驱动线程调度。"""
 
@@ -38,6 +67,9 @@ class Diagnostics:
         self.gc_start = 0.0
         self.gc_generation = None
         self.gc_callback = self._on_gc
+        self.longest = 0.0
+        self.events = []
+        self.started = time.perf_counter()
 
     def _on_gc(self, phase, info):
         if phase == "start":
@@ -201,6 +233,9 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
         viewport.paint_times.clear()
         max_sync = max_paint = max_send = 0.0
         began = time.perf_counter()
+        diagnostics.started = began
+        if isinstance(QApplication.instance(), ProfiledApplication):
+            QApplication.instance().profiler = diagnostics
         cycles = max(1, round(seconds / 1.1))
         previous = start
         sent = []
@@ -280,6 +315,10 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
             "interruptions": trace.interruptions[:8],
             "worst_gc_generation": diagnostics.gc_generation,
         }
+        if isinstance(QApplication.instance(), ProfiledApplication):
+            QApplication.instance().profiler = None
+            result["longest_events"] = sorted(
+                diagnostics.events, key=lambda entry: entry["wall_ms"], reverse=True)
         assert page.graph.undo() and target.node.pos == initial, "拖动撤销不准确"
         if trace_path is not None:
             # 磁盘写入在采样结束后进行。未提交的输入保留记录，不能算作有效帧。
@@ -297,6 +336,8 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return result
     finally:
+        if isinstance(QApplication.instance(), ProfiledApplication):
+            QApplication.instance().profiler = None
         gc.callbacks.remove(diagnostics.gc_callback)
         if pressed:
             left_button(False)
@@ -318,6 +359,8 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--trace", action="store_true",
                         help="在报告旁输出各轮原始事件与 Qt 画面提交时间 CSV")
+    parser.add_argument("--profile-events", action="store_true",
+                        help="额外测量 Qt 事件的墙钟与线程 CPU 耗时，可能增加分发开销")
     args = parser.parse_args()
     if args.native_mouse and sys.platform != "win32":
         parser.error("系统指针模式仅支持 Windows，其他平台请使用默认 Qt 事件")
@@ -331,7 +374,10 @@ def main():
     if args.output is None:
         args.output = ROOT / "temp" / f"blueprint_{mode}.json"
 
-    app = QApplication.instance() or QApplication([])
+    app_class = ProfiledApplication if args.profile_events else QApplication
+    app = QApplication.instance() or app_class([])
+    if args.profile_events and not isinstance(app, ProfiledApplication):
+        raise RuntimeError("需在独立进程启动事件诊断")
     if args.native_mouse:
         from tests.perf.native_input import cursor_pos, is_foreground
         original = cursor_pos()
