@@ -1738,7 +1738,7 @@ CoverFlow(items=["一月", "二月", "三月", "四月", "五月"])   # 立体�
 
 ## 7. 图表用法（InstructionX_UIKit.charts 原生引擎）
 
-`InstructionX_UIKit.charts` 是类 ECharts 的原生图表引擎：**纯 QPainter 自绘，无 WebView / 无 JS、无 QtCharts 依赖**，主题感知（亮 / 暗切换自动换肤），全部 option 经 `T()` 实时取令牌配色。Demo「图表」页（`demo/pages/charts.py`）对 21 个系列、4 个坐标系与全部组件各配了可交互演示卡，以下示例均提取自该演示页，可直接运行。
+`InstructionX_UIKit.charts` 是类 ECharts 的原生图表引擎：**纯 QPainter 自绘，无 WebView / 无 JS、无 QtCharts 依赖**，主题感知（亮 / 暗切换自动换肤），全部 option 经 `T()` 实时取令牌配色。Demo「图表」页（`demo/pages/charts.py`）对 21 个系列、4 个坐标系与全部组件各配了可交互演示卡，另有惰性加载的 16 图同屏入口和巨量数据入口，以下示例均提取自该演示页，可直接运行。
 
 ### 7.1 快速上手
 
