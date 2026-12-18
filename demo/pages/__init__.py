@@ -65,6 +65,7 @@ USAGE = {
     "descriptions": 'Descriptions(title="用户信息", column=3)  # set_items([...]) / add_item(label, value)',
     "list_view": 'ListWidget()  # add_items([...]) 由调用方传数据',
     "table": 'Table(rows=0, columns=3)  # set_data(headers, rows) 由调用方传数据',
+    "data_grid": 'grid = DataGrid(model=proxy)\ngrid.set_loading(True, "正在加载")\ngrid.set_loading(False)',
     "tree": 'Tree()  # set_data([...]) / add_item(text, parent) 由调用方传数据',
     "timeline": 'Timeline(pending="等待中")  # add_item(text, time=..., color=..., icon=...)',
     "statistic": 'Statistic(title="活跃用户", value=24317)  # set_suffix("人") / set_trend(8.2)',

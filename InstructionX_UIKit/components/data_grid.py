@@ -14,7 +14,7 @@ import csv
 import io
 
 from PySide6.QtCore import (
-    QAbstractItemModel, QEvent, QModelIndex, QPersistentModelIndex, Qt, QTimer,
+    QAbstractItemModel, QEvent, QModelIndex, QPersistentModelIndex, Qt, QTimer, Signal,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -47,6 +47,8 @@ class DataGrid(QTableView):
     Qt 原生的 ``setModel`` 更换模型，组件会自动更新空态监听和生命周期。
     """
 
+    loading_changed = Signal(bool)
+
     def __init__(
         self,
         model: QAbstractItemModel | None = None,
@@ -61,6 +63,8 @@ class DataGrid(QTableView):
             self.setAccessibleName(str(accessible_name))
         self._row_height = max(16, int(row_height))
         self._empty_text = str(empty_text)
+        self._loading = False
+        self._loading_text = "正在加载"
         self._model_signals = []
         self._model_refresh = QTimer(self)
         self._model_refresh.setSingleShot(True)
@@ -95,12 +99,20 @@ class DataGrid(QTableView):
         horizontal.setStretchLastSection(True)
         horizontal.setSectionResizeMode(QHeaderView.Interactive)
 
-        self._empty_label = QLabel(self.viewport())
+        self._empty_label = QLabel(self)
         self._empty_label.setTextFormat(Qt.PlainText)
         self._empty_label.setAlignment(Qt.AlignCenter)
         self._empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         set_property(self._empty_label, "role", "tertiary")
         set_font(self._empty_label, "md")
+        self._loading_label = QLabel(self)
+        self._loading_label.setTextFormat(Qt.PlainText)
+        self._loading_label.setAlignment(Qt.AlignCenter)
+        self._loading_label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._loading_label.setMargin(int(T("layout.inline.gap")))
+        set_property(self._loading_label, "role", "card")
+        set_font(self._loading_label, "sm", "semibold")
+        self._loading_label.hide()
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
 
@@ -318,6 +330,7 @@ class DataGrid(QTableView):
                 break
         self._frozen_columns = tuple(normalized)
         self._apply_frozen_columns()
+        self._update_empty_overlay()
         return tuple(diagnostics)
 
     def frozen_columns(self) -> tuple[int, ...]:
@@ -536,10 +549,26 @@ class DataGrid(QTableView):
                                viewport.height() + top)
             frozen.verticalScrollBar().setValue(self.verticalScrollBar().value())
             frozen.raise_()
+            self._update_empty_overlay()
         finally:
             self._updating_frozen_geometry = False
 
     # ------------------------------------------------------------------ 空态
+    def set_loading(self, loading: bool, text: str | None = None) -> None:
+        """显示或关闭非阻塞加载提示。调用方负责调度、请求和写入数据。"""
+        loading = bool(loading)
+        changed = self._loading != loading
+        self._loading = loading
+        if text is not None:
+            self._loading_text = str(text)
+        self._update_empty_overlay()
+        if changed:
+            self.loading_changed.emit(loading)
+
+    def is_loading(self) -> bool:
+        """返回宿主设置的加载状态。"""
+        return self._loading
+
     def set_empty_text(self, text: str) -> None:
         """设置无数据时的占位文案。"""
         self._empty_text = str(text)
@@ -550,18 +579,35 @@ class DataGrid(QTableView):
         return self._empty_text
 
     def _update_empty_overlay(self) -> None:
-        viewport = self.viewport()
-        self._empty_label.setGeometry(viewport.rect())
-        available = max(0, viewport.width() - T("space.6"))
+        area = self.viewport().geometry()
+        if self._frozen_active and self._frozen_view.isVisibleTo(self):
+            area = area.united(self._frozen_view.geometry()).intersected(
+                self.contentsRect()
+            )
+            area.setTop(self.viewport().y())
+        self._empty_label.setGeometry(area)
+        available = max(0, area.width() - T("space.6"))
         self._empty_label.setText(
             self._empty_label.fontMetrics().elidedText(
-                self._empty_text, Qt.ElideRight, available
+                self._loading_text if self._loading else self._empty_text,
+                Qt.ElideRight, available,
             )
         )
         model = self.model()
         empty = model is None or model.rowCount(QModelIndex()) == 0
         self._empty_label.setVisible(empty)
         self._empty_label.raise_()
+        label = self._loading_label
+        label.setVisible(self._loading and not empty)
+        if self._loading and not empty:
+            gap = int(T("layout.inline.gap"))
+            label.setText(label.fontMetrics().elidedText(
+                self._loading_text, Qt.ElideRight, max(0, area.width() - 4 * gap),
+            ))
+            label.adjustSize()
+            label.move(max(area.left(), area.right() - label.width() - gap + 1),
+                       max(area.top(), area.bottom() - label.height() - gap + 1))
+            label.raise_()
 
     # ------------------------------------------------------------------ 密度
     def set_compact(self, compact: bool) -> None:

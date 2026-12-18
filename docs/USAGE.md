@@ -519,6 +519,11 @@ proxy.set_filter_terms(["张", "管理员"], match_all=True)
 from InstructionX_UIKit.components.data_grid import DataGrid
 
 grid = DataGrid(model=model, empty_text="暂无记录")
+grid.set_loading(True, "正在读取下一批")
+try:
+    model.append_rows(next_rows)       # next_rows 由调用方取得
+finally:
+    grid.set_loading(False)
 grid.set_compact(True)                 # 22px 行高
 grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
 saved_columns = grid.column_state()    # 宿主可自行保存为 JSON
@@ -532,6 +537,11 @@ grid.show()
 ```
 
 `export_selection()` 只返回分隔文本，不创建文件、不访问网络，数据落盘和业务权限由宿主负责。
+
+`set_loading(bool, text=None)` 只更新非阻塞提示，空表时居中显示，已有记录时
+在数据区角落显示，原有选区和滚动位置不变。`is_loading()` 查询当前状态，
+`loading_changed(bool)` 只在状态发生变化时发出。调用方负责启动和取消加载、
+处理失败并通过模型写入数据。组件不会根据行数变化自动结束加载。
 
 `set_frozen_columns([0, 1])` 按从零开始的连续逻辑列固定表头和数据。
 可以在冻结区调整列宽、点击表头排序或选择整行。两个视口共享选区并同步纵向滚动。
