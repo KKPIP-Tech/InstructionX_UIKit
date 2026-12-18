@@ -513,6 +513,18 @@ class NodeWidget(QFrame):
     # ------------------------------------------------------------------
     # RHI 代理绘制（位图缓存）
     # ------------------------------------------------------------------
+    def _move_to_raster(self, viewport: QWidget) -> None:
+        """保留正文和引脚控件，移除只用于直接绘制的遮罩与代理状态。"""
+        self.end_gesture_proxy()
+        if self._canvas_clipped:
+            self.clearMask()
+            self._canvas_clipped = False
+        self._cache_pm = None
+        self._cache_dirty = True
+        self._canvas_local = None
+        self._proxy_state = False
+        self.setParent(viewport)
+
     def uses_proxy(self) -> bool:
         """当前是否由 RHI 视口以位图缓存代理绘制。
 
