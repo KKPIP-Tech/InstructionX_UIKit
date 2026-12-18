@@ -3,13 +3,16 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
 import tempfile
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.run_test_wall import discover_tests, run_test_wall
+from tools.run_test_wall import discover_tests, main as wall_main, run_test_wall
 
 
 def check(condition: bool, message: str) -> None:
@@ -24,14 +27,37 @@ def main() -> int:
         tests_dir.mkdir()
         (tests_dir / "test_fast.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
         (tests_dir / "test_slow.py").write_text(
-            "import time\ntime.sleep(1)\n", encoding="utf-8"
+            "import time\nprint('等待超时', flush=True)\ntime.sleep(3)\n", encoding="utf-8"
         )
 
         discovered = discover_tests(root)
         check([path.name for path in discovered] == ["test_fast.py", "test_slow.py"], "发现顺序错误")
-        results = run_test_wall(root, timeout_seconds=0.05)
+        diagnostics = StringIO()
+        with redirect_stderr(diagnostics):
+            results = run_test_wall(root, timeout_seconds=1)
         check(results[0].returncode == 0 and not results[0].timed_out, "快速脚本应通过")
         check(results[1].returncode == 124 and results[1].timed_out, "超时脚本应返回 124")
+        check("等待超时" in diagnostics.getvalue(), "超时前的中文输出应保留")
+        (tests_dir / "test_slow.py").unlink()
+        (tests_dir / "test_native.py").write_text("print('[跳过] 仅限桌面')\n", encoding="utf-8")
+        (tests_dir / "test_mixed.py").write_text(
+            "print('[跳过] 次要检查')\nprint('[通过] 其余检查')\n", encoding="utf-8")
+        args = ["--root", str(root), "--platform", "offscreen", "--json"]
+        for extra, expected in (([], 0), (["--require-all"], 1)):
+            output = StringIO()
+            with redirect_stdout(output), redirect_stderr(StringIO()):
+                code = wall_main(args + extra)
+            report = json.loads(output.getvalue())
+            check(code == expected, "严格模式应拒绝跳过项")
+            check((report["total"], report["passed"], report["skipped"], report["failed"])
+                  == (3, 2, 1, 0), "跳过项不得计入通过或失败")
+            check(report["results"][2]["skip_reason"] == "仅限桌面", "跳过原因错误")
+            check(report["platform"] == "offscreen", "未记录运行平台")
+        (tests_dir / "test_native.py").write_text(
+            "print('[跳过] 仅限桌面')\nraise SystemExit(1)\n", encoding="utf-8")
+        with redirect_stderr(StringIO()):
+            result = run_test_wall(root, pattern="test_native.py")[0]
+        check(result.returncode == 1 and result.skip_reason is None, "失败优先于跳过标记")
     print("[通过] 测试墙发现、退出码和超时边界")
     return 0
 
