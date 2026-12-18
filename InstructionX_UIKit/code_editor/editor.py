@@ -45,9 +45,10 @@ from ..theme import T, ThemeManager
 from ..tokens import MONO_FAMILY
 from .completion import completion_provider_for
 from .gutter import Gutter
-from .highlight import create_engine
+from .highlight import _engine_factory
 from .minimap import MiniMap
 from .panels import CompletionPopup, FindReplaceBar, HoverBubble
+from .providers import _language_events, _registered
 from .regions import RegionManager
 
 __all__ = ["CodeEditor"]
@@ -413,6 +414,7 @@ class CodeEditor(QWidget):
         # 状态
         self._language = "plain"
         self._engine = None
+        self._current_factory = None
         self._tab_size = 4
         self._line_number_mode = "on"
         self._indent_guides = True
@@ -488,6 +490,8 @@ class CodeEditor(QWidget):
         self._refresh_text_style()
 
         # 信号连接
+        _language_events().changed.connect(self._on_language_service_changed)
+        self._on_language_service_changed(self._language)
         self._text.cursorPositionChanged.connect(self._on_cursor_moved)
         self._text.selectionChanged.connect(self._on_selection_changed)
         self._text.document().contentsChanged.connect(self._on_contents_changed)
@@ -712,15 +716,31 @@ class CodeEditor(QWidget):
         """设置语言（经 highlight 注册表创建引擎）。"""
         if name == self._language and self._engine is not None:
             return
+        self._apply_language_service(name)
+        self._language = name
+        self.language_changed.emit(name)
+
+    def _on_language_service_changed(self, name: str) -> None:
+        if name == self._language:
+            self._apply_language_service(name)
+
+    def _apply_language_service(self, name: str) -> None:
+        """热加载时只更换受影响的引擎，保留文档、光标和编辑历史。"""
+        self._text._hover_timer.stop()
         if self._completion is not None:
             self._completion.hide()
+            self._completion.set_items([])
+        if self._hover_bubble is not None:
+            self._hover_bubble.hide()
+        factory = _engine_factory(name)
+        if name == self._language and factory is self._current_factory:
+            return
+        engine = factory(self._text.document()) if factory is not None else None
         if self._engine is not None:
             self._engine.setDocument(None)
             self._engine.deleteLater()
-            self._engine = None
-        self._language = name
-        self._engine = create_engine(self._text.document(), name)
-        self.language_changed.emit(name)
+        self._engine = engine
+        self._current_factory = factory
         self._minimap.schedule_refresh()
 
     def language(self) -> str:
@@ -1223,6 +1243,15 @@ class CodeEditor(QWidget):
     def set_hover_provider(self, fn) -> None:
         """悬停 provider：``fn(line, col) -> str | None``（富文本）。"""
         self._hover_provider = fn
+        if self._hover_bubble is not None:
+            self._hover_bubble.hide()
+
+    def hover_provider(self):
+        """返回实例指定的悬停回调，未指定时使用当前语言服务。"""
+        if self._hover_provider is not None:
+            return self._hover_provider
+        provider = _registered.get(self._language)
+        return provider.hover if provider is not None else None
 
     def set_line_label_provider(self, fn) -> None:
         """自定义行号提供者（默认 None，行为不变）。
@@ -1524,13 +1553,14 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def _show_hover_at(self, pos: QPoint) -> None:
         """在文本区坐标 ``pos`` 处请求悬停气泡（provider 驱动）。"""
-        if self._hover_provider is None:
+        provider = self.hover_provider()
+        if provider is None:
             return
         cur = self._text.cursorForPosition(pos)
         line = cur.blockNumber() + 1
         col = cur.positionInBlock() + 1
         try:
-            html = self._hover_provider(line, col)
+            html = provider(line, col)
         except Exception:
             html = None
         if not html:
