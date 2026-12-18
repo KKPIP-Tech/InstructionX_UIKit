@@ -137,6 +137,7 @@ class BlueprintCanvas(QWidget):
 
         # 交互状态
         self._panning = False
+        self._pan_button = Qt.NoButton
         self._pan_start = QPointF()
         self._offset_start = QPointF()
         self._space_down = False
@@ -616,7 +617,7 @@ class BlueprintCanvas(QWidget):
         self._cancel_drag()
         self._cancel_wire()
         self._pending_wire = None
-        self._settle_view_gesture()
+        self._stop_view_input()
         self.clear_selection()
         self._execution.reset()
         self.graph.clear()
@@ -653,6 +654,9 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _on_node_removed(self, node_id: str) -> None:
+        if (self._rpress is not None and self._rpress[1] is not None
+                and self._rpress[1] is self._node_widgets.get(node_id)):
+            self._stop_view_input()
         if any(item is not None and item[0] == node_id
                for item in (self._wire_src, self._wire_target)):
             self._cancel_wire()
@@ -895,6 +899,9 @@ class BlueprintCanvas(QWidget):
                     return True
             if etype == QEvent.MouseMove:
                 view_pos = self.view_pos_of_event(obj, event)
+                if self._rpress is not None and not event.buttons() & Qt.RightButton:
+                    self._stop_view_input()
+                    return True
                 if self._drag is not None:
                     self._continue_drag(view_pos, event.buttons())
                     return True
@@ -1256,13 +1263,20 @@ class BlueprintCanvas(QWidget):
     # 画布鼠标事件（空白区）
     # ------------------------------------------------------------------
     def mousePressEvent(self, event) -> None:
+        if self._panning or self._rpress is not None or self._band is not None:
+            # 第二个按键不能覆盖现有手势的起点。原按钮已经松开则先清理。
+            active = (self._pan_button if self._panning else
+                      Qt.RightButton if self._rpress is not None else Qt.LeftButton)
+            if event.button() != active and event.buttons() & active:
+                return
+            self._stop_view_input()
         pos = QPointF(event.position())
         if event.button() == Qt.MiddleButton:
-            self._start_pan(pos)
+            self._start_pan(pos, Qt.MiddleButton)
             return
         if event.button() == Qt.LeftButton:
             if self._space_down:
-                self._start_pan(pos)
+                self._start_pan(pos, Qt.LeftButton)
                 return
             hit = self._edge_at(self.view_to_scene(pos))
             if hit is not None:
@@ -1305,10 +1319,16 @@ class BlueprintCanvas(QWidget):
             self._update_wire(pos)
             return
         if self._panning:
+            if not event.buttons() & self._pan_button:
+                self._stop_view_input()
+                return
             self._offset = self._offset_start + (pos - self._pan_start)
             self._view_changed(gesture=True)
             return
-        if self._rpress is not None and event.buttons() & Qt.RightButton:
+        if self._rpress is not None:
+            if not event.buttons() & Qt.RightButton:
+                self._stop_view_input()
+                return
             start, _target = self._rpress
             if (pos - start).manhattanLength() > CLICK_TOL:
                 self._rpan = True
@@ -1321,6 +1341,9 @@ class BlueprintCanvas(QWidget):
             self._continue_drag(pos, event.buttons())
             return
         if self._band is not None:
+            if not event.buttons() & Qt.LeftButton:
+                self._stop_view_input()
+                return
             old_rect = QRectF(self._band[0], self._band[1]).normalized()
             self._band = (self._band[0], pos)
             new_rect = QRectF(self._band[0], self._band[1]).normalized()
@@ -1335,13 +1358,10 @@ class BlueprintCanvas(QWidget):
         if event.button() == Qt.LeftButton and self._wire is not None:
             self._finish_wire(pos)
             return
-        if event.button() == Qt.MiddleButton and self._panning:
+        if self._panning and event.button() == self._pan_button:
             self._finish_pan(pos)
             return
         if event.button() == Qt.LeftButton:
-            if self._panning:
-                self._finish_pan(pos)
-                return
             if self._drag is not None:
                 self._end_drag(pos)
                 return
@@ -1405,6 +1425,11 @@ class BlueprintCanvas(QWidget):
             self._cancel_drag()
             event.accept()
             return
+        if event.key() == Qt.Key_Escape and (
+                self._panning or self._rpress is not None or self._band is not None):
+            self._stop_view_input()
+            event.accept()
+            return
         if event.key() == Qt.Key_Space and not event.isAutoRepeat():
             self._space_down = True
             return
@@ -1416,19 +1441,30 @@ class BlueprintCanvas(QWidget):
     def keyReleaseEvent(self, event) -> None:
         if event.key() == Qt.Key_Space and not event.isAutoRepeat():
             self._space_down = False
-            if self._panning:
-                self._panning = False
-                self.unsetCursor()
-                # 空格提前松开也必须完整结算（与左键松开路径一致）：
-                # 否则手势期跳过的节点几何落位永不补偿，节点冻结于
-                # 手势位图代理、引脚视觉与热区错位
-                self._settle_view_gesture()
+            if self._panning and self._pan_button == Qt.LeftButton:
+                self._stop_view_input()
             return
         super().keyReleaseEvent(event)
 
     # -- 平移 / 框选 -------------------------------------------------------
-    def _start_pan(self, view_pos: QPointF) -> None:
+    def _stop_view_input(self) -> None:
+        """中断时保留已显示的视图，清掉框选和按键，忽略迟到的松手。"""
+        if self._panning or self._rpan:
+            self.unsetCursor()
+        repaint = self._band is not None or self._zooming
+        self._panning = self._rpan = self._space_down = False
+        self._pan_button = Qt.NoButton
+        self._rpress = self._band = None
+        self._band_additive = False
+        self._zooming = False
+        self._zoom_settle.stop()
+        self._settle_view_gesture()
+        if repaint:
+            self.update()
+
+    def _start_pan(self, view_pos: QPointF, button) -> None:
         self._panning = True
+        self._pan_button = button
         self._pan_start = QPointF(view_pos)
         self._offset_start = QPointF(self._offset)
         self.setCursor(Qt.ClosedHandCursor)
@@ -1436,6 +1472,7 @@ class BlueprintCanvas(QWidget):
     def _finish_pan(self, view_pos: QPointF) -> None:
         """松手可能比最后一次移动更远，按释放点一次性落位和还原控件。"""
         self._panning = False
+        self._pan_button = Qt.NoButton
         self.unsetCursor()
         final_offset = self._offset_start + (view_pos - self._pan_start)
         changed = final_offset != self._offset
@@ -1659,6 +1696,7 @@ class BlueprintCanvas(QWidget):
         self._ui_active = False
         self._cancel_wire()
         self._cancel_drag()
+        self._stop_view_input()
         self._flow_timer.stop()
         self._cancel_resize_preview()
         for widget in self._node_widgets.values():
@@ -1679,6 +1717,8 @@ class BlueprintCanvas(QWidget):
                 self._cancel_wire()
             if getattr(self, "_drag", None) is not None:
                 self._cancel_drag()
+            if hasattr(self, "_viewport"):
+                self._stop_view_input()
         return super().event(event)
 
     def hideEvent(self, event) -> None:
