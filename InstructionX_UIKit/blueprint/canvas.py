@@ -1670,6 +1670,8 @@ class BlueprintCanvas(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        for widget in self._node_widgets.values():
+            widget._restore_visual()
         self.on_ui_activated()
 
     def update(self, *args) -> None:
