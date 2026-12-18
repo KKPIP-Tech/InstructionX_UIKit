@@ -162,6 +162,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._scene_key = None
         self._flow_key = None
         self._canvas._canvas_drag_edges = None
+        self._canvas._canvas_view_edges = None
         self._canvas._canvas_drag_background = None
         super()._on_theme_changed(*_args)
 

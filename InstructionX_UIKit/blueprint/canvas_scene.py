@@ -317,6 +317,22 @@ def _drag_edge_runs(canvas, visible_scene, moving, scene):
     return runs
 
 
+def _view_edge_paths(canvas, visible_scene, scene):
+    """复用一片覆盖视口及预取边距的场景路径，变换仍逐帧应用。"""
+    # 不缓存屏幕像素或变换结果。图、节点几何、主题和任意边状态变动时
+    # 必须重新取路径。仅保留最近一个区域，边数上限为当前画布的边数。
+    key = (scene.revision, scene.nodes, scene.active_edges, scene.view[-1])
+    cached = getattr(canvas, "_canvas_view_edges", None)
+    if cached is not None and cached[0] == key and cached[1].contains(visible_scene):
+        return cached[2]
+    margin = min(visible_scene.width(), visible_scene.height()) / 8
+    area = visible_scene.adjusted(-margin, -margin, margin, margin)
+    paths = []
+    _edge_paths(paths, canvas, canvas._edge_spatial_index.query(area), False)
+    canvas._canvas_view_edges = (key, area, tuple(paths))
+    return canvas._canvas_view_edges[2]
+
+
 def _edges(commands, canvas, flowing=None, moving=(), scene=None):
     visible_scene = canvas._visible_scene_rect()
     commands.append(("save",))
@@ -325,6 +341,7 @@ def _edges(commands, canvas, flowing=None, moving=(), scene=None):
     if canvas._drag_moved and canvas._drag is not None:
         moving = canvas._drag[1]
     if flowing is False and moving and len(canvas._edge_widgets) >= 128:
+        canvas._canvas_view_edges = None
         for batch, ids in _drag_edge_runs(canvas, visible_scene, moving, scene):
             if batch is not None:
                 commands.extend(batch)
@@ -332,9 +349,13 @@ def _edges(commands, canvas, flowing=None, moving=(), scene=None):
                 visible = (eid for eid in ids
                            if visible_scene.intersects(canvas._edge_widgets[eid].bounding_rect()))
                 _edge_paths(commands, canvas, visible, False)
+    elif flowing is False and scene is not None and len(canvas._edge_widgets) >= 128:
+        canvas._canvas_drag_edges = None
+        commands.extend(_view_edge_paths(canvas, visible_scene, scene))
     else:
         if flowing is False:
             canvas._canvas_drag_edges = None
+            canvas._canvas_view_edges = None
         _edge_paths(commands, canvas, canvas._edge_spatial_index.query(visible_scene), flowing)
     commands.append(("restore",))
 
