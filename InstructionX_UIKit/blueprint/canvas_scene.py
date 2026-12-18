@@ -548,7 +548,10 @@ def _node_scenes(canvas, key, moving=()):
     split = 0
     if canvas._drag_moved and canvas._drag is not None:
         moving = canvas._drag[1]
-    if moving and len(widgets) >= 48:
+    if canvas._band is not None and not moving:
+        # 框选仅改变最上层矩形，节点与框选开始时的选中描边均保持不动。
+        split = len(widgets)
+    elif moving and len(widgets) >= 48:
         split = next((i for i, w in enumerate(widgets) if w.node.id in moving),
                      len(widgets))
     commands = []

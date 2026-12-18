@@ -11,6 +11,7 @@ from ..charts.canvas_item_viewport import CanvasItemLineChartViewport
 from ..charts.canvas_static import CanvasStaticScene
 from .canvas_scene import (
     _DragNodeScene,
+    _overlay_scene,
     blueprint_flow_key,
     blueprint_scene_key,
     build_blueprint_flow,
@@ -90,7 +91,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._reset_drag_layer()
 
     def prePaint(self, painter):  # noqa: N802
-        """每个视口在大图拖动期间最多保留一张原生分辨率透明节点层。"""
+        """每个视口在拖动或框选期间最多保留一张原生分辨率透明节点层。"""
         scene = self._component_scene
         if not isinstance(scene, _DragNodeScene):
             if self._canvas._drag is None:
@@ -100,6 +101,9 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             return
         scene.image = None
         gesture = self._canvas._drag
+        if gesture is None and self._canvas._band is not None:
+            # 框选起点在整个手势内保持同一对象，终点逐帧更新。
+            gesture = self._canvas._band[0]
         size = self.renderTarget().pixelSize()
         ratio = self.devicePixelRatioF()
         geometry = (size, ratio, self.sampleCount())
@@ -194,7 +198,20 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         key = blueprint_scene_key(self._canvas)
         settling = self._settling if self._canvas._drag is None else ()
         self._settling = ()
-        if key != self._scene_key:
+        previous = self._scene_key
+        if (self._canvas._band is not None and not settling and previous is not None
+                and previous.band != key.band and previous._replace(band=key.band) == key
+                and isinstance(self._component_scene, _DragNodeScene)
+                and not self._component_scene.commands and not key.dragging):
+            # 只改变框选末端时，沿用已提交的网格、路径和节点命令。
+            # 选区、尺寸、主题、节点内容或任何边状态变化均走完整同步。
+            static = self._static_scene
+            self._static_scene = CanvasStaticScene(static.commands, (static.key[0], key))
+            self._component_scene = _DragNodeScene(
+                self._component_scene.background, (), key, self._canvas.size())
+            self._overlay_scene = _overlay_scene(self._canvas)
+            self._scene_key = key
+        elif key != previous:
             static, component, overlay, key = build_blueprint_scenes(
                 self._canvas, key, settling=settling)
             self._static_scene = static
@@ -207,7 +224,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                 self._sync_dirty = True
             elif settling:
                 self._canvas._canvas_drag_edges = None
-        elif not self._canvas._drag_moved and isinstance(self._component_scene, _DragNodeScene):
+        elif (not self._canvas._drag_moved and self._canvas._band is None
+              and isinstance(self._component_scene, _DragNodeScene)):
             # 已提交的落点没有再变化，沿用最终的连线和节点命令，
             # 不再扫描空间索引构建一份相同的场景。
             scene = self._component_scene
