@@ -2459,6 +2459,10 @@ canvas.ungroup_nodes(group.id)
 canvas.move_group(group.id, QPointF(24, 16))
 ```
 
+`select_nodes()` 保留有效节点首次出现的顺序，`additive=True` 会保留原有节点与边。
+每次选区改变后，`selection_changed` 只发出一次最终的节点 ID 列表，回调内可通过
+`selected_edges()` 读取此刻的边。重复设置同一选区或清空空选区不会触发通知。
+
 未传分组 ID 的 `ungroup_nodes()` 要求当前选择全部属于同一分组。
 画布会在节点和连线下方绘制分组背景、边框与标题，组框随节点几何和主题实时更新。
 `move_group()` 按场景位移整组节点，并把整次移动记录为一条位置撤销项。
