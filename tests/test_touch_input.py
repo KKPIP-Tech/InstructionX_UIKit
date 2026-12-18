@@ -16,7 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import DENSITY_PROFILES, DensityManager, ThemeManager
-from InstructionX_UIKit.components import SegmentedControl
+from InstructionX_UIKit.components import Rating, SegmentedControl
 from tests.perf.qt_window_check import checked_callbacks
 
 
@@ -78,6 +78,31 @@ def check_segments(control, probe, density):
         control.disconnect(link)
 
 
+def check_rating(rating, probe, density):
+    side = DENSITY_PROFILES["touch"].hit_target
+    assert rating.sizeHint().toTuple() == (5 * side, side)
+    rating.set_read_only(False)
+    for half in (False, True):
+        rating.set_allow_half(half)
+        for index in range(5):
+            for edge in (1, side - 1):
+                probe.tap(rating, QPoint(side * index + edge, edge))
+                expected = index + (0.5 if half and edge < side / 2 else 1)
+                assert rating.value() == expected, (index, expected, rating.value())
+        rating.set_star_size(14)
+        assert rating.height() == side and rating.sizeHint().width() == 5 * side
+    rating.set_read_only(True)
+    probe.tap(rating, QPoint(2, 4))
+    assert rating.value() == 5
+    density.apply("standard")
+    QApplication.processEvents()
+    assert rating.height() == DENSITY_PROFILES["standard"].control_height
+    assert rating.sizeHint().width() == 5 * rating.star_size() + 4 * rating._gap
+    rating.set_star_size(None)
+    density.apply("touch")
+    QApplication.processEvents()
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     theme = ThemeManager.instance()
@@ -87,6 +112,8 @@ def main():
     layout = QVBoxLayout(root)
     segments = SegmentedControl(["甲", "乙", "丙"], parent=root)
     layout.addWidget(segments)
+    rating = Rating(parent=root)
+    layout.addWidget(rating)
     density = DensityManager(root)
     density.apply("touch")
     root.show()
@@ -97,7 +124,8 @@ def main():
             theme.set_mode(name)
             QTest.qWait(25)
             check_segments(segments, probe, density)
-        print(f"[通过] 亮暗主题的分段触控、禁用和密度往返，共 {probe.starts} 次 Qt 合成触摸")
+            check_rating(rating, probe, density)
+        print(f"[通过] 亮暗主题分段、整星、半星、只读和密度往返，共 {probe.starts} 次 Qt 合成触摸")
     finally:
         root.close()
         root.deleteLater()
