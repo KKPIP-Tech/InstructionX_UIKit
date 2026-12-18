@@ -33,7 +33,6 @@ from .edge_widget import (
     TempWire,
     _cached_color,
     _cached_pen,
-    bezier_path,
 )
 from .execution import ExecutionController
 from .menu import NodeContextMenu, NodeCreationMenu
@@ -144,6 +143,7 @@ class BlueprintCanvas(QWidget):
         self._wire = None          # TempWire
         self._wire_src = None      # (node_id, Pin)
         self._wire_target = None   # (node_id, Pin)
+        self._wire_edge = None     # 改接中的原始连线，松手前不改模型
         self._pending_wire = None  # 菜单创建后自动连接用
         # 视图手势（平移 / 滚轮缩放）中跳过的节点几何落位待补偿标记
         self._gesture_deferred = False
@@ -629,6 +629,11 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _on_node_removed(self, node_id: str) -> None:
+        if any(item is not None and item[0] == node_id
+               for item in (self._wire_src, self._wire_target)):
+            self._cancel_wire()
+        if self._pending_wire is not None and self._pending_wire[0] == node_id:
+            self._pending_wire = None
         if self._drag is not None and node_id in self._drag[1]:
             # 图模型保存着刚移除的节点供撤销，先还原其未提交的位移。
             self._cancel_drag()
@@ -653,6 +658,8 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _on_edge_reconnected(self, edge) -> None:
+        if self._wire_edge is edge:
+            self._cancel_wire()
         widget = self._edge_widgets[edge.id]
         widget.invalidate_color()
         self._edge_spatial_index.update(edge.id, widget.bounding_rect())
@@ -661,6 +668,8 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _on_edge_removed(self, edge_id: str) -> None:
+        if self._wire_edge is not None and self._wire_edge.id == edge_id:
+            self._cancel_wire()
         self._edge_spatial_index.remove(edge_id)
         widget = self._edge_widgets.pop(edge_id, None)
         if widget is not None:
@@ -820,7 +829,7 @@ class BlueprintCanvas(QWidget):
             return False
         if isinstance(obj, PinHandle):
             if etype == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
-                self._begin_wire(obj)
+                self._begin_wire(obj, reconnect=bool(event.modifiers() & Qt.ShiftModifier))
                 return True
             if self._wire is not None:
                 if etype == QEvent.MouseMove:
@@ -1039,18 +1048,47 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     # 连线（引脚拖拽）
     # ------------------------------------------------------------------
-    def _begin_wire(self, handle: PinHandle) -> None:
+    def _reconnect_candidate(self, node_id, pin):
+        """多条边共用引脚时只允许改接唯一选中的那条边。"""
+        if pin.direction is PinDirection.Input:
+            edges = [e for e in self.graph.edges_of(node_id)
+                     if e.to_node == node_id and e.to_pin == pin.id]
+        else:
+            edges = [e for e in self.graph.edges_of(node_id)
+                     if e.from_node == node_id and e.from_pin == pin.id]
+        if len(edges) > 1:
+            edges = [e for e in edges if e.id in self._selected_edges]
+        return edges[0] if len(edges) == 1 else None
+
+    def _begin_wire(self, handle: PinHandle, *, reconnect=False) -> None:
+        self._cancel_wire()
+        self.setFocus(Qt.MouseFocusReason)
         pin = handle.pin
         node = handle.node_widget.node
-        start = node.pos + handle.logical_center()
+        if reconnect:
+            edge = self._reconnect_candidate(node.id, pin)
+            if edge is None:
+                return
+            if pin.direction is PinDirection.Input:
+                node = self.graph.node(edge.from_node)
+                pin = node.pin(edge.from_pin, PinDirection.Output) if node else None
+            else:
+                node = self.graph.node(edge.to_node)
+                pin = node.pin(edge.to_pin, PinDirection.Input) if node else None
+            if pin is None:
+                return
+            self._wire_edge = edge
+        start = self.pin_scene_pos(node.id, pin.id, pin.direction)
         self._wire = TempWire(start, pin.data_type, parent=self)
+        self._wire.reverse = pin.direction is PinDirection.Input
+        self._wire.set_end(handle.scene_center())
         self._wire_src = (node.id, pin)
         self._wire_target = None
         self._update_scene_rects([self._wire_scene_rect(self._wire)])
 
     def _wire_scene_rect(self, wire: TempWire) -> QRectF:
         """临时线（含端点小圆点与描边余量）的场景包围盒。"""
-        r = bezier_path(wire.start, wire.end).boundingRect()
+        r = wire.path().boundingRect()
         return r.adjusted(-12.0, -12.0, 12.0, 12.0)
 
     def _wire_ring_rect(self, target) -> QRectF:
@@ -1106,26 +1144,42 @@ class BlueprintCanvas(QWidget):
                 c = self.pin_scene_pos(nid, pin.id, pin.direction)
                 d = (c - scene_pt).manhattanLength()
                 if d < best_d:
+                    if self._wire_edge is not None:
+                        endpoints = ((src_nid, src_pin.id, nid, pin.id)
+                                     if want_dir is PinDirection.Input else
+                                     (nid, pin.id, src_nid, src_pin.id))
+                        if self.graph._replacement_edges(
+                                *endpoints, ignore_id=self._wire_edge.id) is None:
+                            continue
                     best = (nid, pin)
                     best_d = d
         return best
 
+    def _cancel_wire(self) -> None:
+        if self._wire is None:
+            return
+        dirty = [self._wire_scene_rect(self._wire), self._wire_ring_rect(self._wire_target)]
+        self._wire.deleteLater()
+        self._wire = self._wire_src = self._wire_target = self._wire_edge = None
+        self._update_scene_rects(dirty)
+
     def _finish_wire(self, view_pos: QPointF) -> None:
         src_nid, src_pin = self._wire_src
+        edge = self._wire_edge
         target = self._find_compatible_pin(self.view_to_scene(view_pos))
-        wire, self._wire, self._wire_src, self._wire_target = self._wire, None, None, None
-        dirty = []
-        if wire is not None:
-            dirty.append(self._wire_scene_rect(wire))
-            wire.deleteLater()
+        self._cancel_wire()
         if target is not None:
-            dirty.append(self._wire_ring_rect(target))
             tgt_nid, tgt_pin = target
-            if src_pin.direction is PinDirection.Output:
+            if edge is not None:
+                if src_pin.direction is PinDirection.Output:
+                    self.graph.reconnect_edge(edge.id, to_node=tgt_nid, to_pin=tgt_pin.id)
+                else:
+                    self.graph.reconnect_edge(edge.id, from_node=tgt_nid, from_pin=tgt_pin.id)
+            elif src_pin.direction is PinDirection.Output:
                 self.graph.add_edge(src_nid, src_pin.id, tgt_nid, tgt_pin.id)
             else:
                 self.graph.add_edge(tgt_nid, tgt_pin.id, src_nid, src_pin.id)
-        else:
+        elif edge is None:
             # 拖到空白松开：弹创建菜单，创建后自动连接（UE5 行为）
             scene_pt = self.view_to_scene(view_pos)
             self._pending_wire = (src_nid, src_pin, scene_pt)
@@ -1135,8 +1189,6 @@ class BlueprintCanvas(QWidget):
             menu.type_chosen.connect(self._create_node_for_wire)
             menu.popup_at(self.mapToGlobal(QPoint(int(view_pos.x()), int(view_pos.y()))),
                           compatible=(want_dir, src_pin.data_type))
-        if dirty:
-            self._update_scene_rects(dirty)
 
     def _create_node_for_wire(self, type_name: str) -> None:
         """拖线松开菜单回调：创建节点并自动连接对应引脚。"""
@@ -1306,6 +1358,10 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key_Escape and self._wire is not None:
+            self._cancel_wire()
+            event.accept()
+            return
         if event.key() == Qt.Key_Escape and self._drag is not None:
             self._cancel_drag()
             event.accept()
@@ -1541,6 +1597,7 @@ class BlueprintCanvas(QWidget):
 
     def on_ui_deactivated(self) -> None:
         self._ui_active = False
+        self._cancel_wire()
         self._cancel_drag()
         self._flow_timer.stop()
         self._cancel_resize_preview()
@@ -1551,8 +1608,11 @@ class BlueprintCanvas(QWidget):
         self._update_view()
 
     def event(self, event) -> bool:
-        if event.type() == QEvent.WindowDeactivate and getattr(self, "_drag", None) is not None:
-            self._cancel_drag()
+        if event.type() == QEvent.WindowDeactivate:
+            if getattr(self, "_wire", None) is not None:
+                self._cancel_wire()
+            if getattr(self, "_drag", None) is not None:
+                self._cancel_drag()
         return super().event(event)
 
     def hideEvent(self, event) -> None:
