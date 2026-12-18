@@ -117,17 +117,21 @@ class _CanvasItemRenderer:
     def grid_pattern(self, rect, path, ox, oy, step, color, painter):
         """以有界 path group 复用点阵几何，不生成纹理。"""
         key = (step, color.rgba())
+        geometry = (ox, oy, rect.width(), rect.height())
         cached = self._grid_cache.get(key)
-        if cached is not None and cached[1:] == (ox, oy):
+        if cached is not None and cached[1:] == geometry:
             group = cached[0]
         else:
             if cached is not None:
-                painter.removePathGroup(cached[0])
+                group = cached[0]
+                painter.removePathGroup(group)
             elif len(self._grid_cache) >= 8:
-                _key, oldest = self._grid_cache.pop(next(iter(self._grid_cache)))
-                painter.removePathGroup(oldest[0])
-            group = len(self._grid_cache) + 1
-            self._grid_cache[key] = (group, ox, oy)
+                oldest = self._grid_cache.pop(next(iter(self._grid_cache)))
+                group = oldest[0]
+                painter.removePathGroup(group)
+            else:
+                group = len(self._grid_cache) + 1
+            self._grid_cache[key] = (group, *geometry)
         painter.setFillStyle(color)
         painter.fill(path, group)
 
