@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QLabel
 from InstructionX_UIKit.anim import CardTilt, FlipCard, ScrollStoryArea
 from InstructionX_UIKit.anim.property import _SnapshotOverlay, _grab_pixmap
 from InstructionX_UIKit.theme import ThemeManager, apply_shadow
+from tests.rgba_baseline import verify_windows_rgba
 
 app = QApplication.instance() or QApplication(sys.argv)
 tm = ThemeManager.instance()
@@ -38,6 +39,9 @@ def pump(ms):
 
 def keep_image(widget, name):
     _IMAGES[name] = widget.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    assert not _IMAGES[name].isNull()
+    assert _IMAGES[name] == widget.grab().toImage().convertToFormat(QImage.Format_RGBA8888), (
+        f"相同状态重复抓取发生变化：{name}")
 
 
 def case(name):
@@ -75,6 +79,7 @@ def _():
     area.show()
     pump(180)
     keep_image(area, "story_restored")
+    assert _IMAGES["story_restored"] == _IMAGES["story_visible"], "隐藏恢复后画面改变"
     area.close()
     area.deleteLater()
 
@@ -156,6 +161,12 @@ def verify_images(capture, baseline):
             if not image.save(str(baseline / f"{name}.png")):
                 raise AssertionError(f"无法保存基线: {name}")
         return
+    if baseline is None:
+        assert set(_IMAGES) == {
+            "story_visible", "story_restored", "tilt_fixed", "shadow", "snapshot_fixed", "flip_fixed",
+        }
+        verify_windows_rgba(_IMAGES)
+        return
     if not baseline.is_dir():
         raise AssertionError(f"缺少不可变图像基线: {baseline}")
     assert set(_IMAGES) == {path.stem for path in baseline.glob("*.png")}
@@ -167,13 +178,16 @@ def verify_images(capture, baseline):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--baseline", type=Path,
-                        default=ROOT / "temp" / "animation_resources_baseline")
+    parser.add_argument("--baseline", type=Path)
     parser.add_argument("--capture-baseline", action="store_true")
     args = parser.parse_args()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     try:
-        verify_images(args.capture_baseline, args.baseline)
+        local = ROOT / "temp" / "animation_resources_baseline"
+        if not args.capture_baseline:
+            verify_images(False, None)
+        if args.capture_baseline or args.baseline is not None or local.is_dir():
+            verify_images(args.capture_baseline, args.baseline or local)
     except Exception:
         _FAILURES.append("固定帧图像核对")
         traceback.print_exc()
