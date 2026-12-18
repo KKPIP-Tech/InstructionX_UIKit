@@ -38,7 +38,7 @@ from .nav_menu import NavMenu
 from .notification import Notification
 from .page_header import PageHeader
 from .pagination import Pagination
-from .property_grid import PropertyEntry, PropertyGrid
+from .property_grid import PropertyEditorSpec, PropertyEntry, PropertyGrid
 from .popconfirm import Popconfirm
 from .popover import Popover
 from .progress_bar import ProgressBar, CircleProgress
