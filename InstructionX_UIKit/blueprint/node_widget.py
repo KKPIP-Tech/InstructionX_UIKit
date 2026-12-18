@@ -23,10 +23,12 @@
 
 import logging
 import math
+import weakref
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
+from shiboken6 import isValid
 
 from ..anim.painted import SpinnerArc
 from ..theme import T, ThemeManager
@@ -96,6 +98,31 @@ def format_elapsed(ms) -> str:
     return f"{ms / 1000.0:.1f} s"
 
 
+class _VisualRelease:
+    """保留当前实例创建时的销毁钩子，不持有节点控件或注册表。"""
+
+    def __init__(self):
+        self._visual = None
+        self._callback = None
+
+    def bind(self, visual, callback):
+        self._visual = weakref.ref(visual)
+        self._callback = callback
+
+    def __call__(self, *_args):
+        visual = self._visual() if self._visual is not None else None
+        callback = self._callback
+        self._callback = self._visual = None
+        if callback is None or visual is None or not isValid(visual):
+            return False
+        try:
+            callback(visual)
+            return True
+        except Exception:
+            logger.warning("蓝图节点视觉贡献释放失败", exc_info=True)
+            return False
+
+
 class PinHandle(QWidget):
     """引脚热区控件（透明小方块，居中于引脚圆点）。
 
@@ -154,6 +181,8 @@ class NodeWidget(QFrame):
         self._visual_registry = visual_registry
         self._visual_id = None
         self._visual_widget = None
+        self._visual_release = None
+        self._visual_suspended = False
         self._selected = False
         self._scale = 1.0
         self._handles = {}
@@ -187,6 +216,11 @@ class NodeWidget(QFrame):
         spec = NodeRegistry.instance().spec(node.type_name, owner=self._owner)
         if spec is not None and spec.visual_id:
             self._visual_id = str(spec.visual_id)
+            self._visual_release = _VisualRelease()
+            self.destroyed.connect(self._visual_release)
+            if self._visual_registry is not None:
+                self._visual_registry.registered.connect(self._visual_changed)
+                self._visual_registry.unregistered.connect(self._visual_changed)
             self._build_visual_body()
         elif spec is not None and spec.body_builder is not None:
             self._body = self._new_body_container()
@@ -224,7 +258,11 @@ class NodeWidget(QFrame):
         """从宿主视觉注册表创建 QWidget 节点体，失败时回退 properties。"""
         if self._visual_registry is None or self._visual_id is None:
             return
+        entry = self._visual_registry.contribution(self._visual_id)
+        if entry is None:
+            return
         body = self._new_body_container()
+        body.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         visual = None
         try:
             visual = self._visual_registry.create(
@@ -241,6 +279,7 @@ class NodeWidget(QFrame):
                 self._visual_registry.is_enabled(self._visual_id, self.node))
             self._body = body
             self._visual_widget = visual
+            self._visual_release.bind(visual, entry.destroy)
         except Exception:
             logger.warning(
                 "蓝图节点视觉贡献 %r 创建失败，回退 properties 展示",
@@ -249,7 +288,8 @@ class NodeWidget(QFrame):
             )
             if visual is not None:
                 try:
-                    self._visual_registry.destroy(self._visual_id, visual)
+                    if entry.destroy is not None:
+                        entry.destroy(visual)
                 except Exception:
                     logger.warning(
                         "蓝图节点视觉贡献 %r 回退销毁失败",
@@ -258,23 +298,49 @@ class NodeWidget(QFrame):
                     )
             body.deleteLater()
 
-    def release_visual(self) -> bool:
-        """显式释放宿主视觉对象，重复调用保持幂等。"""
-        visual = self._visual_widget
-        if visual is None:
+    def _unmount_visual(self) -> bool:
+        if self._visual_widget is None:
             return False
+        body, self._body = self._body, None
         self._visual_widget = None
-        if self._visual_registry is None or self._visual_id is None:
-            return False
+        body.hide()
+        body.deleteLater()
+        return self._visual_release()
+
+    def _visual_changed(self, visual_id: str) -> None:
+        if visual_id == self._visual_id and not self._visual_suspended:
+            self._on_node_changed()
+
+    def _sync_visual(self) -> None:
+        if (self._visual_suspended or self._visual_id is None
+                or self._visual_registry is None):
+            return
+        if self._visual_widget is None:
+            self._build_visual_body()
+            return
+        entry = self._visual_registry.contribution(self._visual_id)
         try:
-            return bool(self._visual_registry.destroy(self._visual_id, visual))
+            if entry is None or not entry.is_visible(self.node):
+                self._unmount_visual()
+            else:
+                self._body.setEnabled(entry.is_enabled(self.node))
         except Exception:
-            logger.warning(
-                "蓝图节点视觉贡献 %r 释放失败",
-                self._visual_id,
-                exc_info=True,
-            )
+            logger.warning("蓝图节点视觉条件求值失败，回退属性展示", exc_info=True)
+            self._unmount_visual()
+
+    def release_visual(self) -> bool:
+        """显式释放当前视觉，后续模型通知不会重新创建已释放实例。"""
+        if self._visual_id is None or self._visual_suspended:
             return False
+        self._visual_suspended = True
+        released = self._unmount_visual()
+        self._on_node_changed()
+        return released
+
+    def _restore_visual(self) -> None:
+        if self._visual_suspended:
+            self._visual_suspended = False
+            self._on_node_changed()
 
     # ------------------------------------------------------------------
     # 布局（逻辑坐标）
@@ -616,6 +682,7 @@ class NodeWidget(QFrame):
         self.update()
 
     def _on_node_changed(self) -> None:
+        self._sync_visual()
         self._relayout()
         # 父控件可能是画布或画布内的绘制视口（viewport.py），逐级找落位回调
         parent = self.parentWidget()

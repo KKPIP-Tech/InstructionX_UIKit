@@ -2442,8 +2442,11 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 宿主持有。把贡献绑定到节点类型时，在 `register_node_type()` 传入
 `visual_id`，再把同一注册表传给 `BlueprintCanvas`。画布集成路径要求工厂
 返回 QWidget 或 None。返回 None、可见条件为假或工厂异常时，节点回退到
-properties 文本展示。`clear_owner()` 只移除注册项，宿主应先对已创建对象
-调用 `destroy()`，再清理对应 owner。
+properties 文本展示。画布创建的实例会在注销、`clear_owner()`、删除节点、
+关闭或销毁控件时执行创建该实例时的销毁回调。重新注册、重新打开画布会按当前
+节点状态创建新实例。`node.changed` 触发时重新判断可见性和启用条件。
+宿主直接调用 `registry.create()` 创建的对象仍由宿主负责，应在注销前调用
+`registry.destroy()`。
 
 ```python
 from InstructionX_UIKit.blueprint import (
