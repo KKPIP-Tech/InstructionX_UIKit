@@ -60,8 +60,39 @@ def main() -> int:
         assert inspector.entries()[0].value == 3
         inspector.deleteLater()
 
+    def export_and_copy() -> None:
+        inspector = DataInspector([
+            PropertyEntry("name", "名称", "一,二"),
+            PropertyEntry("flag", "启用", True),
+            PropertyEntry("settings", "配置", {"x": 1}),
+        ])
+        inspector.show()
+        app.processEvents()
+        assert inspector.export_entries(",") == (
+            '属性,值\n名称,"一,二"\n启用,是\n配置,"{""x"":1}"'
+        )
+        grid = inspector.property_grid()
+        grid.selectRow(1)
+        assert inspector.copy_selection() == "启用\t是"
+        assert inspector.export_entries(selected_only=True) == "属性\t值\n启用\t是"
+        grid.hideRow(1)
+        assert "启用" not in inspector.export_entries()
+        assert inspector.copy_selection() == "" and app.clipboard().text() == "启用\t是"
+        grid.hideColumn(1)
+        assert inspector.export_entries() == "属性\n名称\n配置"
+        inspector.clear()
+        assert inspector.export_entries() == ""
+        try:
+            inspector.export_entries("||")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("非法分隔符未被拒绝")
+        inspector.close()
+
     check("属性快照和信号转发", snapshot_and_forwarding)
     check("标题和清空", title_and_clear)
+    check("可见属性分隔文本、选区及空选区剪贴板保护", export_and_copy)
     app.processEvents()
     return 1 if _FAILURES else 0
 
