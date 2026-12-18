@@ -3,6 +3,7 @@
 
 import os
 import sys
+import time
 from pathlib import Path
 
 if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal"):
@@ -13,14 +14,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages.charts import MassiveDataDemo  # noqa: E402
-from tests.perf.native_input import activate_window  # noqa: E402
-from tests.perf.native_screen import grab_native_window  # noqa: E402
 
 app = QApplication(sys.argv)
 ThemeManager.instance().apply(app)
@@ -29,6 +29,8 @@ demo.resize(1200, 700)
 demo.show()
 errors = []
 apply_calls = []
+deadline = time.monotonic() + 30
+finished = False
 
 
 def start():
@@ -37,6 +39,8 @@ def start():
 
 
 def poll():
+    if time.monotonic() >= deadline:
+        raise AssertionError("实时会话在 30 秒内未写入 300 个点")
     sess = demo._sess
     if sess is not None and sess.ring.total_written >= 300:
         exercise(sess)
@@ -109,15 +113,23 @@ def verify_live_again():
 
 
 def finish():
+    global finished
     if not activate_window(demo):
         errors.append("测试窗口未能置前")
-    QTest.qWait(250)
-    grab_native_window(demo).save(str(
-        ROOT / "tests" / "shots" / "massive_live_threading.png"))
-    demo.stop()
-    demo.close()
+    else:
+        QTest.qWait(250)
+        save_window(demo, "massive_live_threading.png")
+    for error in errors:
+        print(f"[失败] {error}")
+    finished = True
     app.exit(1 if errors else 0)
 
 
-QTimer.singleShot(500, start)
-sys.exit(app.exec())
+with checked_callbacks():
+    QTimer.singleShot(500, start)
+    try:
+        code = app.exec()
+    finally:
+        demo.stop()
+        demo.close()
+sys.exit(code or int(not finished or bool(errors)))

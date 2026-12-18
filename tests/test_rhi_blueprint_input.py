@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
 from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -65,8 +66,10 @@ def main():
 
     QTimer.singleShot(500, lambda: window.navigate("blueprint"))
     QTimer.singleShot(4000, probe)
-    return app.exec()
+    return app.exec() or int(not received or bool(warnings))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with checked_callbacks():
+        code = main()
+    sys.exit(code)

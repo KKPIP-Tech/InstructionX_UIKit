@@ -14,12 +14,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import runpy  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
-from tests.perf.native_input import activate_window  # noqa: E402
-from tests.perf.native_screen import grab_native_window  # noqa: E402
 
 window = None
 success = False
@@ -106,18 +105,19 @@ def finish(error, view=None, before=None, state=None):
             success = False
         else:
             QTest.qWait(400)
-            target = ROOT / "tests" / "shots" / "mermaid_live_vector.png"
-            if not grab_native_window(window).save(str(target)):
-                success = False
+            save_window(window, "mermaid_live_vector.png")
     window.close()
     QApplication.instance().quit()
 
 
 original_show = QMainWindow.show
 QMainWindow.show = show_and_test
-try:
-    runpy.run_path(str(ROOT / "main.py"), run_name="__main__")
-except SystemExit as exc:
-    if exc.code:
-        raise
+with checked_callbacks():
+    try:
+        runpy.run_path(str(ROOT / "main.py"), run_name="__main__")
+    except SystemExit as exc:
+        if exc.code:
+            raise
+    finally:
+        QMainWindow.show = original_show
 sys.exit(0 if success else 1)

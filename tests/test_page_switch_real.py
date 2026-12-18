@@ -17,13 +17,13 @@ os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--no-sandbox"
 
 import ctypes  # noqa: E402
 import ctypes.wintypes as wt  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, save_window  # noqa: E402
 from PySide6.QtCore import Qt, QTimer, qInstallMessageHandler  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QScrollArea  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
-from tests.perf.native_screen import grab_native_window  # noqa: E402
 
 
 def main():
@@ -82,9 +82,8 @@ def main():
             failed = bool(main_destroyed or warnings)
             print(f"[验收] 主窗口销毁={len(main_destroyed)} "
                   f"mapFrom={len(warnings)}", flush=True)
-            grab_native_window(window).save(str(
-                ROOT / "tests" / "shots" / "page_switch_real.png"))
-            user32.UnhookWindowsHookEx(hook)
+            save_window(window, "page_switch_real.png")
+            state["finished"] = True
             window.close()
             app.exit(1 if failed else 0)
             return
@@ -102,8 +101,13 @@ def main():
         QTimer.singleShot(1800, advance)
 
     QTimer.singleShot(500, advance)
-    return app.exec()
+    try:
+        return app.exec() or int(not state.get("finished"))
+    finally:
+        user32.UnhookWindowsHookEx(hook)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with checked_callbacks():
+        code = main()
+    sys.exit(code)

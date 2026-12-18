@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
 from PySide6.QtCore import QTimer, qInstallMessageHandler  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -64,4 +65,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with checked_callbacks():
+        code = main()
+    sys.exit(code)

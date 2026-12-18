@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import runpy  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, save_window  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
@@ -113,11 +114,7 @@ def capture():
         close()
         return
     print(f"[验收] 查看器={len(views)}，缓存图表={len(keys)}", flush=True)
-    from tests.perf.native_screen import grab_native_window
-    target = ROOT / "tests" / "shots" / "mermaid_webengine_real.png"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not grab_native_window(window).save(str(target)):
-        raise RuntimeError("真实 Mermaid 截图保存失败")
+    target = save_window(window, "mermaid_webengine_real.png")
     print(f"[验收] 截图={target}", flush=True)
     close()
 
@@ -129,11 +126,14 @@ def close():
 
 original_show = QMainWindow.show
 QMainWindow.show = show_and_test
-try:
-    runpy.run_path(str(ROOT / "main.py"), run_name="__main__")
-except SystemExit as exc:
-    if exc.code:
-        raise
+with checked_callbacks():
+    try:
+        runpy.run_path(str(ROOT / "main.py"), run_name="__main__")
+    except SystemExit as exc:
+        if exc.code:
+            raise
+    finally:
+        QMainWindow.show = original_show
 if not success:
     sys.exit(1)
 print("[通过] Mermaid 官方后端、六张图与懒加载查看器均正常")

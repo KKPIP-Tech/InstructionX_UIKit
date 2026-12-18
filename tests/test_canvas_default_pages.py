@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import collections  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -21,8 +22,6 @@ from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
 from InstructionX_UIKit.blueprint import BlueprintCanvas  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
-from tests.perf.native_input import activate_window  # noqa: E402
-from tests.perf.native_screen import grab_native_window  # noqa: E402
 
 
 def main():
@@ -31,6 +30,7 @@ def main():
     window = MainWindow()
     window.show()
     errors = []
+    completed = set()
 
     def check_charts():
         if not activate_window(window):
@@ -46,8 +46,8 @@ def main():
                   f"paint={len(viewport.paint_times)} api={viewport.rhi_api()}", flush=True)
             if not viewport.paint_times:
                 errors.append("图表视口没有发生真实 paint")
-        grab_native_window(window).save(str(
-            ROOT / "tests" / "shots" / "canvas_default_charts.png"))
+        save_window(window, "canvas_default_charts.png")
+        completed.add("charts")
 
     def check_blueprint():
         if not activate_window(window):
@@ -60,10 +60,13 @@ def main():
         for canvas in canvases:
             if not canvas._viewport.paint_times:
                 errors.append("蓝图画布没有发生真实 paint")
-        grab_native_window(window).save(str(
-            ROOT / "tests" / "shots" / "canvas_default_blueprint.png"))
+        save_window(window, "canvas_default_blueprint.png")
+        completed.add("blueprint")
 
     def finish():
+        for error in errors:
+            print(f"[失败] {error}")
+        completed.add("finish")
         window.close()
         app.exit(1 if errors else 0)
 
@@ -80,8 +83,11 @@ def main():
     ]
     for delay, callback in steps:
         QTimer.singleShot(delay, callback)
-    return app.exec()
+    code = app.exec()
+    return code or int(bool(errors) or completed != {"charts", "blueprint", "finish"})
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with checked_callbacks():
+        code = main()
+    sys.exit(code)
