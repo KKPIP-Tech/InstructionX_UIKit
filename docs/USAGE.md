@@ -647,7 +647,15 @@ tree_table = TreeTable(model=hierarchical_model)
 tree_table.set_compact(True)
 tree_table.set_sorting_enabled(True)
 tree_table.set_root_decoration_visible(True)
+paths = tree_table.expansion_state(role=Qt.UserRole)
+diagnostics = tree_table.restore_expansion_state(paths, role=Qt.UserRole)
 ```
+
+展开快照是相对于当前根节点的路径数组，只访问已展开的分支。
+默认路径由行号构成，适用于顺序不变的模型。需要跨排序或重建恢复时，
+由宿主为第一列提供同级唯一、稳定的字符串或整数标识，保存和恢复传入同一角色。
+恢复时会折叠旧分支，按路径展开，返回缺失或歧义路径的诊断。懒加载仍走
+模型的 Qt 接口，异步数据到达后宿主可以再次应用快照。
 
 **Tree**（`tree.py`）—— 树：缩进线、复选。
 
