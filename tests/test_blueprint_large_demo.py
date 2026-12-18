@@ -33,6 +33,15 @@ def main() -> int:
     app.processEvents()
     assert len(page.graph.nodes()) == LARGE_GRAPH_NODE_COUNT
     assert len(page.graph.edges()) == LARGE_GRAPH_EDGE_COUNT
+    nodes = page.graph.nodes()
+    for index, node in enumerate(nodes):
+        assert node.accent == "primary"
+        if index >= 20:
+            above = nodes[index - 20]
+            assert node.pos.y() > above.pos.y() + above.size.height(), index
+        if index % 20:
+            left = nodes[index - 1]
+            assert node.pos.x() > left.pos.x() + left.size.width(), index
     assert page.status_label.text() == (
         f"已构建大图基准（{LARGE_GRAPH_NODE_COUNT} 节点 / "
         f"{LARGE_GRAPH_EDGE_COUNT} 边）"
