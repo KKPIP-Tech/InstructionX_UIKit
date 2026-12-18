@@ -689,8 +689,17 @@ class DockManager(QWidget):
                 return False
         except (TypeError, ValueError):
             return False
-        if not self._host.restoreState(QByteArray(data), _DOCK_STATE_VERSION):
+        state = QByteArray(data)
+        size = self._host.size()
+        if not self._host.restoreState(state, _DOCK_STATE_VERSION):
             return False
+        # 嵌入式 QMainWindow 的父布局可在 restoreState 内改变宿主尺寸。
+        # 此时 Qt 仍按旧矩形分配面板。仅在尺寸确实改变时用新矩形重放一次，
+        # 避免按两次比例缩放引入累计取整偏差。
+        if self._host.size() != size:
+            self._host.layout().setGeometry(self._host.contentsRect())
+            if not self._host.restoreState(state, _DOCK_STATE_VERSION):
+                return False
         # Qt 的状态可能来自已断开的显示器，浮动面板仍按当前屏幕约束。
         for placement in layout.panels:
             dock = self._entries[placement.panel_id].dock
