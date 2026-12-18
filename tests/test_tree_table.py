@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QApplication
 
@@ -83,9 +85,44 @@ def main() -> int:
             raise AssertionError("非法 TreeTable 模型未被拒绝")
         tree.deleteLater()
 
+    def expansion_snapshot() -> None:
+        model = QStandardItemModel()
+        for key in ("z", "a", "c"):
+            group = QStandardItem(key)
+            group.setData(key, Qt.UserRole)
+            node = QStandardItem("子项")
+            node.setData(0, Qt.UserRole)
+            node.appendRow(QStandardItem("叶子"))
+            group.appendRow(node)
+            model.appendRow(group)
+        tree = TreeTable(model)
+        tree.show()
+        tree.expand(model.index(0, 0))
+        tree.expand(model.index(0, 0, model.index(0, 0)))
+        app.processEvents()
+        paths = json.loads(json.dumps(tree.expansion_state(role=Qt.UserRole)))
+        assert paths == [["z"], ["z", 0]]
+        model.sort(0)
+        assert tree.restore_expansion_state(paths, role=Qt.UserRole) == ()
+        assert tree.expansion_state() == [[2], [2, 0]]
+        assert tree.restore_expansion_state([["缺失"], ["a"]], role=Qt.UserRole)
+        assert tree.expansion_state(role=Qt.UserRole) == [["a"]]
+        assert tree.restore_expansion_state([[], [True], "无效"], role=Qt.UserRole)
+        assert tree.expansion_state() == [[0]]
+        model.item(1).setData("a", Qt.UserRole)
+        assert tree.restore_expansion_state([["a"]], role=Qt.UserRole)
+        assert tree.expansion_state() == []
+        tree.setRootIndex(model.index(2, 0))
+        assert not tree.restore_expansion_state([[0]])
+        assert tree.expansion_state(role=Qt.UserRole) == [[0]]
+        assert not tree.restore_expansion_state([])
+        assert tree.expansion_state() == []
+        tree.close()
+
     check("模型和层级结构", model_and_hierarchy)
     check("密度和空态", density_and_empty_state)
     check("模型校验和替换", model_validation_and_replacement)
+    check("跨排序和子树恢复展开状态并诊断失效及歧义路径", expansion_snapshot)
     app.processEvents()
     return 1 if _FAILURES else 0
 
