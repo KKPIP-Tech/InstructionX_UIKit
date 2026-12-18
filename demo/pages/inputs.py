@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""组件 · 输入演示页：21 个输入与按钮组件，每组件一页，覆盖主要变体。
+"""输入与按钮组件的独立演示页，覆盖主要变体。
 
 页面 = 标题 + 说明 + 分区演示（变体 / 尺寸 / 状态），紧凑排布。
 所有组件基于全局 QSS 与令牌，亮 / 暗主题切换自动换肤。
@@ -31,7 +31,7 @@ from InstructionX_UIKit.components.time_picker import TimePicker
 from InstructionX_UIKit.components.transfer import Transfer
 from InstructionX_UIKit.components.upload import UploadWidget
 
-from .common import Section, hint_label, make_page, row
+from .common import Section, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, swap_widget, with_playground
 
 
@@ -163,6 +163,32 @@ def create_spin_box_page() -> QWidget:
         DoubleSpinBox(minimum=0, maximum=99, value=19.9, suffix=" 元"),
         _disabled(SpinBox(value=7))))
     return make_page("SpinBox 数字框", "整数与小数调节框，统一高度与按钮样式。", [s])
+
+
+def create_double_spin_box_page() -> QWidget:
+    s = Section("小数精度与单位", description="用方向键调节数值，或直接输入小数。")
+    rate = DoubleSpinBox(minimum=0.25, maximum=4, value=1.25, step=0.25,
+                         decimals=2, suffix=" 倍", parent=s)
+    rate.setAccessibleName("播放倍速")
+    result = hint_label("")
+
+    def show_rate(value: float) -> None:
+        result.setText(f"播放 1 分钟内容需 {60 / value:.1f} 秒")
+
+    rate.valueChanged.connect(show_rate)
+    show_rate(rate.value())
+    s.layout().addWidget(flow_row(rate, result))
+    sizes = Section("不同尺寸与步长")
+    sizes.layout().addWidget(flow_row(
+        DoubleSpinBox(value=3.125, step=0.125, decimals=3, suffix=" mm",
+                      size="sm", parent=sizes),
+        DoubleSpinBox(minimum=-20, value=-1.5, step=0.5, decimals=1,
+                      suffix=" °C", parent=sizes),
+        DoubleSpinBox(maximum=100, value=62.5, step=2.5, decimals=1,
+                      suffix=" %", size="lg", parent=sizes),
+        _disabled(DoubleSpinBox(value=19.9, suffix=" 元", parent=sizes))))
+    return make_page("DoubleSpinBox 小数框", "可分别指定取值范围、步长、小数位和单位。",
+                     [s, sizes])
 
 
 def create_combo_box_page() -> QWidget:
@@ -388,6 +414,7 @@ INPUT_PAGES = [
     ("line_edit", "LineEdit 输入框", create_line_edit_page),
     ("text_area", "TextArea 文本域", create_text_area_page),
     ("spin_box", "SpinBox 数字框", create_spin_box_page),
+    ("double_spin_box", "DoubleSpinBox 小数框", create_double_spin_box_page),
     ("combo_box", "ComboBox 下拉框", create_combo_box_page),
     ("slider", "Slider 滑块", create_slider_page),
     ("budget_slider", "BudgetSliderGroup 预算滑块组", create_budget_slider_page),
