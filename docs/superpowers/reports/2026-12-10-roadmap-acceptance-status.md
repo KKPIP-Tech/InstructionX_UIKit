@@ -53,7 +53,7 @@
 
 ## 当前自动化证据
 
-- 当前测试分支包含 156 个独立测试脚本。最新命令状态同步、MarkdownEditor／Demo 入口、DataGrid 文本导出、PropertyGrid 多类型编辑器、蓝图大图 Demo 和图表 16 图同屏入口回归已通过。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid 多类型编辑器、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。ThemeManager 的 system 模式、TokenState 实效模式和 Qt 色彩方案监听均有核心回归。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。蓝图大图 Demo 增量后的全量墙为 155/155 通过，随后新增 16 图同屏入口后需要重新执行完整墙。测试墙内部的 `test_slow.py` 仍按设计触发 124 并由外层测试验证超时处理。此前一次顺序运行出现 3 个 Canvas 像素断言失败，三个脚本随后单独重跑通过，复跑全量墙已恢复全绿，因此仍保留绘制测试的节拍风险记录，不能因此放宽像素断言。
+- 当前测试分支包含 156 个独立测试脚本。最新命令状态同步、MarkdownEditor／Demo 入口、DataGrid 文本导出、PropertyGrid 多类型编辑器、蓝图大图 Demo 和图表 16 图同屏入口回归已通过。Showcase Workbench 断言已覆盖任务 Dock、PropertyGrid 多类型编辑器、双图表、DiffEditor、主题和三档密度切换，独立入口回归覆盖无主窗口、无业务服务的创建、显示和关闭生命周期。ThemeManager 的 system 模式、TokenState 实效模式和 Qt 色彩方案监听均有核心回归。统一测试墙入口能够输出纯 JSON 摘要，并对卡住的 Qt 脚本返回 124。视觉兼容回归独立运行覆盖 164 个亮暗页面状态，约 122–137 秒完成并通过，因此 CI 和本地测试墙的单脚本超时统一为 300 秒。Windows 子进程输出固定按 UTF-8 解码并替换异常字节，避免系统代码页导致测试墙自身线程出现 `UnicodeDecodeError`。16 图同屏入口增量后，`temp/final_test_wall_after_multi_chart_wall_20261218.log` 的最新全量墙为 156/156 通过，总耗时约 585 秒，新增测试约 1.0 秒完成。测试墙内部的 `test_slow.py` 仍按设计触发 124 并由外层测试验证超时处理。此前一次顺序运行出现 3 个 Canvas 像素断言失败，三个脚本随后单独重跑通过，复跑全量墙已恢复全绿，因此仍保留绘制测试的节拍风险记录，不能因此放宽像素断言。
 - `check_spacing.py` 通过。当前测试分支扫描 401 个 Python 文件。
 - Kit 边界审计通过。183 个 Kit Python 文件没有导入 Demo、tests 或 main。
 - 开源依赖审计通过。5 个直接依赖均属于项目批准范围。
