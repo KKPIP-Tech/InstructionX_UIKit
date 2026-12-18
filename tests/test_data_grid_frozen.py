@@ -133,9 +133,43 @@ def main() -> int:
         assert not frozen.isVisible() and grid.viewport().width() > 0
         grid.close()
 
+    def selection_and_snapshot() -> None:
+        model = DataModel(
+            [DataColumn(key, editable=True) for key in "abcde"],
+            [[1, 2, 3, 4, 5], [6, 7, 8, 9, 0]],
+        )
+        grid = DataGrid(model)
+        grid.resize(500, 250)
+        grid.show()
+        app.processEvents()
+        grid.set_frozen_columns([0, 1])
+        header = grid.horizontalHeader()
+        header.setSectionHidden(2, True)
+        header.moveSection(4, 3)
+        grid.selectAll()
+        app.processEvents()
+        assert grid.export_selection(",", True) == "a,b,e,d\n1,2,5,4\n6,7,0,9"
+        assert grid.copy_selection() == "1\t2\t5\t4\n6\t7\t0\t9"
+        snapshot = grid.column_state()
+        assert snapshot[0]["width"] > 0 and not snapshot[0]["hidden"]
+        snapshot[0]["width"] = 156
+        assert not grid.restore_column_state(snapshot)
+        assert grid._frozen_view.columnWidth(0) == 156
+        grid.setCurrentIndex(model.index(0, 0))
+        app.clipboard().setText('"一\n二"\t"三\t四"\t4\t5')
+        assert grid.paste_clipboard()
+        assert model.row(0) == ("一\n二", "三\t四", 3, "5", "4")
+        grid.selectRow(0)
+        assert grid.copy_selection() == '"一\n二"\t"三\t四"\t4\t5'
+        grid.set_frozen_columns(None)
+        assert not grid.isColumnHidden(0) and grid.columnWidth(0) == 156
+        assert grid.isColumnHidden(2)
+        grid.close()
+
     check("冻结列显示和恢复", freeze_and_restore)
     check("保留原有列显隐状态", preserve_existing_hidden_state)
     check("冻结区排序、选择、双向滚动、行对齐和窄窗恢复", geometry_and_interaction)
+    check("冻结列快照与隐藏、调序、带引号多行选区往返", selection_and_snapshot)
     app.processEvents()
     return 1 if _FAILURES else 0
 
