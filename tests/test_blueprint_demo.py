@@ -13,7 +13,7 @@
   状态标签显示总耗时；
 - 「单步」逐节点推进；「重置」回 idle；
 - 属性面板编辑与 body_builder 控件均写回 node.properties；
-- 保存 / 加载 JSON（offscreen 降级 cwd 文件）与 to_dict/from_dict 往返；
+- 保存 / 加载临时 JSON 和 to_dict/from_dict 往返；
 - 亮 / 暗截图 tests/shots/blueprint_demo_*.png，退出码 0。
 """
 
@@ -471,7 +471,7 @@ def _():
 # 5. 序列化：保存 / 加载 / 往返
 # ---------------------------------------------------------------------------
 
-@check("序列化：to_dict/from_dict 往返 + 保存 / 加载 JSON（offscreen 降级）")
+@check("序列化：视图与旧图恢复、无效文件与保存失败后保留原状态")
 def _():
     page = make_page()
     data = page.canvas.to_dict()
@@ -487,13 +487,25 @@ def _():
               _strip_size(data["graph"]), "画布图往返相等（剔除 size）")
     assert_eq(len(page.graph.nodes()), 6, "往返后节点数")
 
-    # offscreen 降级：保存 / 加载 cwd 下 blueprint_demo.json
-    path = Path.cwd() / bp.FALLBACK_JSON
+    # 测试仅操作自己的临时目录，避免覆盖使用者同名的本地示例。
+    from tempfile import TemporaryDirectory
+    (ROOT / "temp").mkdir(exist_ok=True)
+    temp = TemporaryDirectory(dir=ROOT / "temp")
+    path = Path(temp.name) / "节点图.json"
+    page._json_path = lambda save: str(path)
     try:
+        page.canvas.set_zoom(1.35)
+        page.canvas.center_on(page.preset_ids[3])
+        view = page.canvas.to_dict()["view"]
         page.save_json()
-        assert_true(path.exists(), "降级保存到 cwd")
+        assert_true(path.exists(), "保存到临时目录")
+        original = path.read_bytes()
         saved = json.loads(path.read_text(encoding="utf-8"))
         assert_eq(len(saved["graph"]["nodes"]), 6, "保存内容")
+        page.graph.nodes()[0].properties["extra"] = set()
+        page.save_json()
+        assert "保存失败" in page.status_label.text() and path.read_bytes() == original
+        page.canvas.set_zoom(0.5)
         page.graph.clear()
         pump(20)
         assert_eq(len(page.graph.nodes()), 0, "清空")
@@ -501,9 +513,30 @@ def _():
         pump(30)
         assert_eq(len(page.graph.nodes()), 6, "加载恢复节点")
         assert_eq(len(page.graph.edges()), 9, "加载恢复边")
+        assert_eq(page.canvas.to_dict()["view"], view, "还原视角")
+        page.canvas.select_nodes([page.preset_ids[3]])
+        before = page.canvas.to_dict()
+        page.delay_range = (5000, 5000)
+        page.run_all()
+        for bad in ("[]", "{", '{"graph": {}}', '{"nodes": [], "view": 3}'):
+            path.write_text(bad, encoding="utf-8")
+            page.load_json()
+            assert "加载失败" in page.status_label.text()
+            assert page.canvas.to_dict() == before
+            assert page.canvas.selected_nodes() == [page.preset_ids[3]]
+            assert page._timer.isActive()
+        saved["graph"]["nodes"][3]["properties"]["layers"] = "无效"
+        path.write_text(json.dumps(saved), encoding="utf-8")
+        page.load_json()
+        assert "加载失败" in page.status_label.text()
+        assert page.canvas.to_dict() == before
+        assert page._timer.isActive()
+        path.write_text(json.dumps(before["graph"]), encoding="utf-8-sig")
+        page.load_json()
+        assert "已加载" in page.status_label.text()
+        assert not page._timer.isActive()
     finally:
-        if path.exists():
-            path.unlink()
+        temp.cleanup()
     page.close()
 
 
