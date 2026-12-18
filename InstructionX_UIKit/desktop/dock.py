@@ -495,6 +495,42 @@ class DockManager(QWidget):
         """
         return self._split_panel(panel_id, target_id, orientation, record=True)
 
+    def _split_peers(self, target: QDockWidget) -> list[QDockWidget]:
+        """取得目标的同组标签，包含 Qt 常规查询会省略的已隐藏面板。"""
+        area = self._host.dockWidgetArea(target)
+        peers = self._host.tabifiedDockWidgets(target)
+        siblings = [
+            entry.dock for entry in self._entries.values()
+            if not entry.dock.isFloating() and self._host.dockWidgetArea(entry.dock) == area
+        ]
+        if not any(dock.isHidden() for dock in siblings):
+            return peers
+        # 在不可见容器中读取当前 Qt 布局。不要临时显示真实内容，避免触发
+        # 宿主的可见性处理、窗口激活或昂贵的视图初始化。
+        by_name = {dock.objectName(): dock for dock in siblings}
+        if len(by_name) != len(siblings) or not all(by_name):
+            return peers
+        probe = QMainWindow(self, Qt.Widget)
+        probe.hide()
+        probe.setAttribute(Qt.WA_DontShowOnScreen)
+        try:
+            copies = {}
+            for name in by_name:
+                dock = QDockWidget(probe)
+                dock.setObjectName(name)
+                probe.addDockWidget(area, dock)
+                copies[name] = dock
+            state = self._host.saveState(_DOCK_STATE_VERSION)
+            if not probe.restoreState(state, _DOCK_STATE_VERSION):
+                return peers
+            for dock in copies.values():
+                dock.show()
+            probe.layout().activate()
+            group = probe.tabifiedDockWidgets(copies[target.objectName()])
+            return [by_name[dock.objectName()] for dock in group] or peers
+        finally:
+            probe.deleteLater()
+
     def _split_panel(
         self,
         panel_id: str,
@@ -510,7 +546,25 @@ class DockManager(QWidget):
             return False
         if panel.isFloating() or target.isFloating():
             return False
+        area = self._host.dockWidgetArea(target)
+        if area not in _QT_TO_AREA:
+            return False
+        # 目标仍有标签时，Qt 的 splitDockWidget 只会再添加一个标签。
+        # 先将组内的同伴临时停靠到相同区域，拆分后再重建剩余标签。
+        peers = self._split_peers(target)
+        active = next((dock for dock in (target, *peers)
+                       if dock is not panel and not dock.visibleRegion().isEmpty()), None)
+        for dock in peers:
+            self._host.addDockWidget(area, dock)
         self._host.splitDockWidget(target, panel, qt_orientation)
+        for dock in peers:
+            if dock is not panel:
+                self._host.tabifyDockWidget(target, dock)
+        if peers and active is not None:
+            active.raise_()
+        if (self._host.dockWidgetArea(panel) != area
+                or panel in self._host.tabifiedDockWidgets(target)):
+            return False
         if record:
             panel_id = str(panel_id)
             target_id = str(target_id)
@@ -755,13 +809,6 @@ class DockManager(QWidget):
             if placement.tab_group:
                 tab_groups.setdefault(placement.tab_group, []).append(dock)
 
-        for docks in tab_groups.values():
-            if len(docks) < 2:
-                continue
-            base = docks[0]
-            for dock in docks[1:]:
-                self._host.tabifyDockWidget(base, dock)
-
         split_tree = layout.split_tree
         operations = split_tree.get("operations") if isinstance(split_tree, Mapping) else None
         if operations is not None:
@@ -792,6 +839,13 @@ class DockManager(QWidget):
                             )
                     except ValueError as exc:
                         diagnostics.append(f"布局拆分 {index} 无效: {exc}")
+        # 先恢复拆分区域，再恢复每个区域内部的标签，避免标签被二次拆走。
+        for docks in tab_groups.values():
+            if len(docks) < 2:
+                continue
+            base = docks[0]
+            for dock in docks[1:]:
+                self._host.tabifyDockWidget(base, dock)
         if not diagnostics:
             self._restore_window_state(layout, include_toolbars)
         active_panel = layout.active_panel
