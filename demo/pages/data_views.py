@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLabel, QPlainTextEdit, QWidget
+from PySide6.QtCore import QModelIndex, Qt, QTimer
+from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QLabel, QMenu, QPlainTextEdit, QWidget,
+)
 
 from InstructionX_UIKit import DENSITY_PROFILES, DataColumn, DataFilterProxyModel, DataModel
 from InstructionX_UIKit.components import (
-    Button, CheckBox, DataGrid, FilterPanel, SegmentedControl,
+    Button, CheckBox, DataGrid, FilterPanel, SegmentedControl, TreeTable,
 )
 from InstructionX_UIKit.theme import T, set_font, set_property
 
@@ -176,4 +179,146 @@ def create_grid_page() -> QWidget:
         "输入关键词筛选，点击表头排序，拖动表头调整列顺序。按住 Shift 可连续选择多行。"
         "所有记录仅在当前页面中使用，重置即可恢复。",
         [GridExample()],
+    )
+
+
+class _ModuleTree(QStandardItemModel):
+    """按 Qt 的懒加载接口，仅为用户展开的模块构造检查项。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setHorizontalHeaderLabels(["模块与检查项", "负责人", "进度", "编号"])
+        self._pending = {}
+        for record in _records(0, 24):
+            self._pending.setdefault(record["group"], []).append(record)
+        for group, records in self._pending.items():
+            name = QStandardItem(group)
+            name.setData(group, Qt.UserRole)
+            self.appendRow([
+                name, QStandardItem(), QStandardItem(f"{len(records)} 项"), QStandardItem(),
+            ])
+
+    def hasChildren(self, parent=QModelIndex()) -> bool:
+        return self.canFetchMore(parent) or super().hasChildren(parent)
+
+    def canFetchMore(self, parent) -> bool:
+        return (parent.isValid() and parent.column() == 0
+                and parent.data(Qt.UserRole) in self._pending)
+
+    def fetchMore(self, parent) -> None:
+        if not self.canFetchMore(parent):
+            return
+        group = self.itemFromIndex(parent)
+        for record in self._pending.pop(parent.data(Qt.UserRole)):
+            item = QStandardItem(record["task"])
+            item.setData(record["code"], Qt.UserRole)
+            group.appendRow([
+                item, QStandardItem(record["owner"]), QStandardItem(record["stage"]),
+                QStandardItem(record["code"]),
+            ])
+
+
+class TreeExample(Card):
+    """提供排序、展开恢复和右键菜单，按当前选择生成路径文本。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__("按模块浏览", parent=parent)
+        self.source = _ModuleTree(self)
+        self.tree = TreeTable(self.source, parent=self)
+        self.tree.setAccessibleName("分组检查清单")
+        self.tree.setMinimumHeight(T("layout.control.h.md") * 12)
+        self.tree.setColumnWidth(0, T("layout.sidebar.w"))
+        self.tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tree.header().setSortIndicator(0, Qt.AscendingOrder)
+        self.tree.set_sorting_enabled(True)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._context_menu)
+        self._menu = QMenu(self.tree)
+        self._copy = self._menu.addAction("复制当前路径")
+        self._copy.triggered.connect(self._copy_path)
+        self._toggle = self._menu.addAction("展开分组")
+        self._toggle.triggered.connect(self._toggle_group)
+        self.expand_button = Button("展开全部", parent=self)
+        self.expand_button.clicked.connect(self._expand_all)
+        self.collapse_button = Button("全部折叠", parent=self)
+        self.collapse_button.clicked.connect(self.tree.collapseAll)
+        self.save_button = Button("记住展开状态", variant="primary", parent=self)
+        self.save_button.clicked.connect(self._save)
+        self.restore_button = Button("恢复展开状态", parent=self)
+        self.restore_button.setEnabled(False)
+        self.restore_button.clicked.connect(self._restore)
+        self.status = QLabel(self)
+        self.status.setTextFormat(Qt.PlainText)
+        self.status.setWordWrap(True)
+        set_property(self.status, "role", "secondary")
+        set_font(self.status, "sm")
+        self.layout().addWidget(flow_row(
+            self.expand_button, self.collapse_button, self.save_button, self.restore_button,
+        ))
+        self.layout().addWidget(self.tree)
+        self.layout().addWidget(self.status)
+        self._saved = []
+        self.source.rowsInserted.connect(self._selection_changed)
+        self.tree.selectionModel().currentChanged.connect(self._selection_changed)
+        self.tree.expanded.connect(self._selection_changed)
+        self.tree.collapsed.connect(self._selection_changed)
+        first = self.source.index(0, 0)
+        self.tree.expand(first)
+        self.tree.setCurrentIndex(first)
+        self._selection_changed()
+
+    def _expand_all(self) -> None:
+        for row in range(self.source.rowCount()):
+            self.tree.expand(self.source.index(row, 0))
+
+    def _path(self) -> str:
+        index = self.tree.currentIndex().siblingAtColumn(0)
+        parts = []
+        while index.isValid():
+            parts.append(index.data())
+            index = index.parent()
+        return " / ".join(reversed(parts))
+
+    def _selection_changed(self, *_args) -> None:
+        count = self.source.rowCount()
+        loaded = count - len(self.source._pending)
+        self.status.setText(f"已加载 {loaded} / {count} 个模块    当前路径    {self._path()}")
+
+    def _save(self) -> None:
+        self._saved = self.tree.expansion_state(role=Qt.UserRole)
+        self.restore_button.setEnabled(True)
+        self.status.setText(f"已记住 {len(self._saved)} 个展开分组。可以重新排序后恢复。")
+
+    def _restore(self) -> None:
+        diagnostics = self.tree.restore_expansion_state(self._saved, role=Qt.UserRole)
+        self.status.setText("、".join(diagnostics) or f"已恢复 {len(self._saved)} 个展开分组。")
+
+    def _context_menu(self, point) -> None:
+        index = self.tree.indexAt(point)
+        if not index.isValid():
+            return
+        self.tree.setCurrentIndex(index.siblingAtColumn(0))
+        self._toggle.setVisible(not index.parent().isValid())
+        self._toggle.setText("折叠分组" if self.tree.isExpanded(self.tree.currentIndex())
+                             else "展开分组")
+        self._menu.popup(self.tree.viewport().mapToGlobal(point))
+
+    def _toggle_group(self) -> None:
+        index = self.tree.currentIndex()
+        self.tree.setExpanded(index, not self.tree.isExpanded(index))
+
+    def _copy_path(self) -> None:
+        path = self._path()
+        if path:
+            QApplication.clipboard().setText(path)
+            self.status.setText(f"已复制    {path}")
+
+
+def create_tree_page() -> QWidget:
+    """返回可排序并按需加载子项的层级表格示例。"""
+    return make_page(
+        "TreeTable 层级表格",
+        "首次展开模块时加载检查项。记住展开状态后，点击列头排序或折叠分组，再恢复展开状态。"
+        "右键点击任意行可以复制路径。",
+        [TreeExample()],
     )

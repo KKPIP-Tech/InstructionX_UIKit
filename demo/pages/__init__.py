@@ -142,6 +142,7 @@ NAV = [
     ("display", "组件 · 展示", _register(display.DISPLAY_PAGES)),
     ("data_views", "数据视图", _register([
         ("data_grid", "DataGrid 数据表格", data_views.create_grid_page),
+        ("tree_table", "TreeTable 层级表格", data_views.create_tree_page),
     ])),
     ("feedback", "组件 · 反馈", _register(feedback.FEEDBACK_PAGES)),
     ("anim_property", "动画 · 属性", _register([
