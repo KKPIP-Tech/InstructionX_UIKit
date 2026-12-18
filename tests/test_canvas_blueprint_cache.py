@@ -469,7 +469,7 @@ def _():
 
     try:
         QTest.qWait(180)
-        for i in range(4):
+        for i in range(6):
             press = canvas.scene_to_view(target.node.pos) + QPointF(8, 4)
             canvas._node_press(target, press, Qt.NoModifier)
             canvas._drag_to(press + QPointF(9, 2))
@@ -490,16 +490,42 @@ def _():
             assert any(c[0] == "text" and c[1] == f"修改 {i}"
                        for c in viewport._drag_source.commands)
             compare()
-            if i % 2 == 0:
+            frames = []
+
+            def on_frame():
+                scene = viewport._canvas_renderer._component_scene
+                frames.append((getattr(scene, "image", None) is not None,
+                               [c[1] for c in scene.commands if c[0] == "translate"]))
+
+            connection = viewport.frameSubmitted.connect(on_frame)
+            if i in (0, 2):
                 canvas.resize(854 + i, 514 + i)
                 QTest.qWait(100)
                 assert viewport._drag_canvas is None
                 assert viewport._direct_drag is canvas._drag
                 compare()
                 canvas._cancel_drag()
+            elif i == 4:
+                # 末次移动已提交，松手没有移动，也必须释放纹理。
+                canvas._end_drag(press + QPointF(13, 5))
             else:
                 canvas._end_drag(press + QPointF(15, 5))
-            QTest.qWait(110)
+                if i == 3:
+                    assert graph.undo()
+                elif i == 5:
+                    graph.node("1").set_title("落点提交前变化")
+            QTest.qWait(180)
+            viewport.disconnect(connection)
+            final = canvas.scene_to_view(target.node.pos)
+            assert frames and not frames[-1][0] and final in frames[-1][1], frames
+            if i in (1, 3):
+                assert (True, [final]) in frames, "松手新位置或即时撤销应与静止节点层合成"
+            elif i == 5:
+                assert not any(cached for cached, _ in frames)
+                assert any(c[0] == "text" and c[1] == "落点提交前变化"
+                           for c in viewport._component_scene.commands)
+            assert not viewport._settling and not viewport._sync_dirty
+            assert not viewport._sync_timer.isActive()
             assert canvas._canvas_drag_background is None
             assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
             assert viewport._direct_drag is None
