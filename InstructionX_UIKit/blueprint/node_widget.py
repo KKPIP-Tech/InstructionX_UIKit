@@ -523,8 +523,8 @@ class NodeWidget(QFrame):
 
     def update(self, *args) -> None:
         """代理模式下重绘请求转发给视口（自身透明，无需控件级重绘）。"""
-        if self.uses_proxy():
-            vp = self.parentWidget()
+        vp = self.parentWidget()
+        if self.uses_proxy() or getattr(vp, "live_node_children", False):
             if vp is not None:
                 vp.update(self.geometry())
             return
