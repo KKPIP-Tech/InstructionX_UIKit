@@ -1270,9 +1270,11 @@ dock.reveal_auto_hide()
 ```
 
 多窗口工作区使用 `WorkspaceWindowManager` 管理宿主提供的顶层 QWidget。布局模型
-只保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态。恢复时通过 Qt 的
-`QGuiApplication.screens()` 查找屏幕，找不到原屏幕时回退到当前屏幕，并把几何
-限制在可用区域内，不写入 Win32、X11、Wayland 或 Cocoa API。
+保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态。`WindowPlacement.geometry`
+沿用含系统边框的桌面逻辑坐标。Dock 浮动几何和 `FloatingPanel.geometry_state()`
+记录客户区。恢复时先按屏幕名称定位，找不到时依次尝试快照左上角所在屏幕和主屏幕。
+Qt 提供系统边框尺寸后，按屏幕可用区校正窗口外框。若宿主最小尺寸大于可用区，
+优先保留标题栏和左上角。最终屏幕位置受系统窗口管理器约束。
 
 ```python
 from InstructionX_UIKit import WorkspaceWindowManager

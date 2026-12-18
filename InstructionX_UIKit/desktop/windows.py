@@ -8,9 +8,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QPoint, QObject, Signal
-from PySide6.QtGui import QGuiApplication, QScreen
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
+
+from ._window_geometry import restore_geometry
 
 __all__ = [
     "WindowPlacement",
@@ -41,7 +43,7 @@ def _geometry(value: Any) -> tuple[int, int, int, int]:
 
 @dataclass(frozen=True)
 class WindowPlacement:
-    """一个顶层工作区窗口的可序列化位置。"""
+    """一个顶层工作区窗口的可序列化位置，几何包含系统边框。"""
 
     window_id: str
     workspace_id: str = "default"
@@ -276,21 +278,6 @@ class WorkspaceWindowManager(QObject):
 
     @staticmethod
     def _restore_geometry(window: QWidget, placement: WindowPlacement) -> None:
-        x, y, width, height = placement.geometry
-        screen = WorkspaceWindowManager._screen_for(placement.screen_name, x, y)
-        if screen is not None:
-            available = screen.availableGeometry()
-            width = min(width, available.width())
-            height = min(height, available.height())
-            x = max(available.left(), min(x, available.right() - width + 1))
-            y = max(available.top(), min(y, available.bottom() - height + 1))
-        window.setGeometry(x, y, width, height)
-
-    @staticmethod
-    def _screen_for(screen_name: str | None, x: int, y: int) -> QScreen | None:
-        screens = QGuiApplication.screens()
-        if screen_name:
-            for screen in screens:
-                if screen.name() == screen_name:
-                    return screen
-        return QGuiApplication.screenAt(QPoint(x, y)) or QGuiApplication.primaryScreen()
+        screen = next((s for s in QGuiApplication.screens()
+                       if placement.screen_name and s.name() == placement.screen_name), None)
+        restore_geometry(window, placement.geometry, screen, frame=True)
