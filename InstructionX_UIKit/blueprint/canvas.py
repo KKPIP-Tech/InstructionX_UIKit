@@ -634,10 +634,6 @@ class BlueprintCanvas(QWidget):
             visual_registry=self._visual_registry,
         )
         widget.installEventFilter(self)
-        for pin in node.inputs + node.outputs:
-            handle = widget.pin_widget(pin.id, pin.direction)
-            if handle is not None:
-                handle.installEventFilter(self)
         if widget._body is not None:
             widget._body.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         widget._spinner.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -713,6 +709,12 @@ class BlueprintCanvas(QWidget):
         """节点尺寸变化（属性 / 引脚变化）后重新落位。"""
         if self._node_widgets.get(node_widget.node.id) is not node_widget:
             return
+        for endpoint in (self._wire_src, self._wire_target):
+            if endpoint is not None and endpoint[0] == node_widget.node.id:
+                pin = endpoint[1]
+                if node_widget.node.pin(pin.id, pin.direction) is not pin:
+                    self._cancel_wire()
+                    break
         node_widget.apply_view(self.scene_to_view(node_widget.node.pos), self._zoom)
         self._spatial_index.update(
             node_widget.node.id,
