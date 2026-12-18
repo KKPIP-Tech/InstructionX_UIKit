@@ -143,6 +143,30 @@ def _merge_opcodes(ops):
     return out
 
 
+def _line_matcher(old: str, new: str):
+    """长行先剔除相同前后缀，避免重复字符在巨大匹配表中两两比较。"""
+    start = end = 0
+    n, m = len(old), len(new)
+    if n * m > _DIFF_BRUTE_LIMIT:
+        common = min(n, m)
+        while start < common and old[start] == new[start]:
+            start += 1
+        while end < common - start and old[n - end - 1] == new[m - end - 1]:
+            end += 1
+    matcher = difflib.SequenceMatcher(None, old[start:n - end], new[start:m - end],
+                                      autojunk=False)
+    return start, end, matcher
+
+
+def _line_ratio(old: str, new: str) -> float:
+    """被剔除的共同字符在整行相似度里仍计为匹配。"""
+    start, end, matcher = _line_matcher(old, new)
+    if not (start or end):
+        return matcher.ratio()
+    matched = start + end + sum(block.size for block in matcher.get_matching_blocks())
+    return 2 * matched / (len(old) + len(new))
+
+
 def _align_replace_rows(old_lines, new_lines):
     """把 replace 行块按相似度重新配对，返回 ``[(old_i|None, new_i|None)]``。
 
@@ -170,9 +194,7 @@ def _align_replace_rows(old_lines, new_lines):
     move = [[0] * (m + 1) for _ in range(n + 1)]
     for i in range(1, n + 1):
         for j in range(1, m + 1):
-            ratio = difflib.SequenceMatcher(
-                None, old_lines[i - 1], new_lines[j - 1],
-                autojunk=False).ratio()
+            ratio = _line_ratio(old_lines[i - 1], new_lines[j - 1])
             diag = dp[i - 1][j - 1] + ratio
             up = dp[i - 1][j]
             left = dp[i][j - 1]
@@ -372,15 +394,15 @@ def _char_segments(old_line: str, new_line: str):
     返回 ``(old_segments, new_segments)``：各自行内变更字符的列区间
     ``[(col_start, col_end), ...]``（从零起算的 UTF-16 位置，右端不含）。
     """
-    sm = difflib.SequenceMatcher(None, old_line, new_line, autojunk=False)
+    start, _, sm = _line_matcher(old_line, new_line)
     olds, news = [], []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             continue
         if i2 > i1 and tag in ("replace", "delete"):
-            olds.append((i1, i2))
+            olds.append((start + i1, start + i2))
         if j2 > j1 and tag in ("replace", "insert"):
-            news.append((j1, j2))
+            news.append((start + j1, start + j2))
     return _qt_ranges(old_line, olds), _qt_ranges(new_line, news)
 
 
