@@ -55,7 +55,7 @@ from InstructionX_UIKit.blueprint import (
     NodeRegistry,
     register_node_type,
 )
-from InstructionX_UIKit.components import Button, SegmentedControl
+from InstructionX_UIKit.components import Button, LineEdit, SegmentedControl
 from InstructionX_UIKit.components.combo_box import ComboBox
 from InstructionX_UIKit.components.slider import Slider
 from InstructionX_UIKit.components.spin_box import SpinBox
@@ -462,6 +462,9 @@ class BlueprintDemoPage(QWidget):
         self._t0 = 0.0
         self._gen = 0          # 运行世代：reset 后使旧定时器回调失效
         self._step_total = 0.0
+        self._search_key = ""
+        self._search_last = None
+        self._group_number = 0
         self._mode = "run"     # "run"（QTimer 连续）/ "step"（逐节点）
 
         self.graph = BlueprintGraph()
@@ -527,6 +530,7 @@ class BlueprintDemoPage(QWidget):
         body.addWidget(self.panel, 0)
         editor_layout.addLayout(body, 1)
         self.status_label = QLabel("就绪", self.editor)
+        self.status_label.setTextFormat(Qt.PlainText)
         self.status_label.setWordWrap(True)
         self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         set_property(self.status_label, "role", "secondary")
@@ -549,6 +553,8 @@ class BlueprintDemoPage(QWidget):
         self._timer.timeout.connect(self._complete_node)
 
         self.canvas.selection_changed.connect(self._on_selection)
+        self.graph.group_added.connect(self._refresh_edit_actions)
+        self.graph.group_removed.connect(self._refresh_edit_actions)
 
         self._build_preset()
         self._on_selection([])
@@ -593,7 +599,7 @@ class BlueprintDemoPage(QWidget):
     def _toggle_panel(self) -> None:
         show = self.panel.isHidden()
         self.panel.setVisible(show)
-        self.panel_button.setText("收起属性" if show else "展开属性")
+        self.panel_button.setText("收起工具" if show else "编辑工具")
 
     # ------------------------------------------------------------------ 工具条
     def _build_toolbar(self) -> QHBoxLayout:
@@ -615,7 +621,7 @@ class BlueprintDemoPage(QWidget):
         self.restore_preset_button.clicked.connect(self.restore_preset)
         self.large_graph_button = Button("大图基准", size="sm")
         self.large_graph_button.clicked.connect(self.build_large_graph)
-        self.panel_button = Button("收起属性", size="sm", parent=self.editor)
+        self.panel_button = Button("收起工具", size="sm", parent=self.editor)
         self.panel_button.clicked.connect(self._toggle_panel)
         for btn in (self.run_button, self.step_button, self.reset_button,
                     self.fit_button, self.save_button, self.load_button,
@@ -634,15 +640,106 @@ class BlueprintDemoPage(QWidget):
         pad = T("layout.card.pad_x")
         lay.setContentsMargins(pad, T("layout.card.pad_top"), pad, T("layout.card.pad_bottom"))
         lay.setSpacing(T("layout.card.gap"))
-        head = QLabel("属性面板", panel)
+        head = QLabel("编辑工具", panel)
         set_font(head, "font.title.sm", "semibold")
         lay.addWidget(head)
-        self._panel_host = QWidget(panel)
+        search = QHBoxLayout()
+        search.setSpacing(T("layout.inline.gap"))
+        self.node_search = LineEdit(
+            placeholder="节点标题、类型或 ID", size="sm", clearable=True, parent=panel)
+        self.node_search.setAccessibleName("查找蓝图节点")
+        self.node_search.returnPressed.connect(self._find_next)
+        self.find_button = Button("查找", size="sm", parent=panel)
+        self.find_button.clicked.connect(self._find_next)
+        search.addWidget(self.node_search, 1)
+        search.addWidget(self.find_button)
+        lay.addLayout(search)
+        groups = QHBoxLayout()
+        groups.setSpacing(T("layout.inline.gap"))
+        self.group_button = Button("分组", size="sm", parent=panel)
+        self.ungroup_button = Button("解组", size="sm", parent=panel)
+        self.snap_button = Button("吸附网格", size="sm", parent=panel)
+        self.group_button.clicked.connect(self._group_selection)
+        self.ungroup_button.clicked.connect(self._ungroup_selection)
+        self.snap_button.clicked.connect(self._snap_selection)
+        for button in (self.group_button, self.ungroup_button, self.snap_button):
+            groups.addWidget(button, 1)
+        lay.addLayout(groups)
+        align = QHBoxLayout()
+        align.setSpacing(T("layout.inline.gap"))
+        self.align_mode = ComboBox(size="sm", parent=panel)
+        self.align_mode.setAccessibleName("节点对齐方式")
+        for label, key in (("左侧", "left"), ("水平居中", "hcenter"),
+                           ("右侧", "right"), ("顶部", "top"),
+                           ("垂直居中", "vcenter"), ("底部", "bottom")):
+            self.align_mode.addItem(label, key)
+        self.align_button = Button("对齐", size="sm", parent=panel)
+        self.align_button.clicked.connect(self._align_selection)
+        align.addWidget(self.align_mode, 1)
+        align.addWidget(self.align_button)
+        lay.addLayout(align)
+        properties = QLabel("节点属性", panel)
+        set_font(properties, "font.title.sm", "semibold")
+        lay.addWidget(properties)
+        scroller = QScrollArea(panel)
+        scroller.setFrameShape(QFrame.NoFrame)
+        scroller.setWidgetResizable(True)
+        self._panel_host = QWidget(scroller)
         host_lay = QVBoxLayout(self._panel_host)
         host_lay.setContentsMargins(0, 0, 0, 0)
         host_lay.setSpacing(T("layout.field.gap"))
-        lay.addWidget(self._panel_host, 1)
+        scroller.setWidget(self._panel_host)
+        lay.addWidget(scroller, 1)
         return panel
+
+    def _find_next(self) -> None:
+        keyword = self.node_search.text().strip()
+        if not keyword:
+            self.status_label.setText("请输入节点标题、类型或 ID")
+            self.node_search.setFocus()
+            return
+        matches = self.canvas.search_nodes(keyword)
+        if not matches:
+            self._search_last = None
+            self.status_label.setText("未找到匹配的节点")
+            return
+        index = 0
+        if keyword.casefold() == self._search_key:
+            for i, node in enumerate(matches):
+                if node.id == self._search_last:
+                    index = (i + 1) % len(matches)
+                    break
+        node = matches[index]
+        self._search_key, self._search_last = keyword.casefold(), node.id
+        self.canvas.focus_node(node.id)
+        self.status_label.setText(f"匹配 {index + 1}/{len(matches)} · {node.title}")
+
+    def _refresh_edit_actions(self, *_args) -> None:
+        ids = self.canvas.selected_nodes()
+        groups = [self.graph.group_for_node(nid) for nid in ids]
+        self.group_button.setEnabled(len(ids) > 1 and not any(groups))
+        self.ungroup_button.setEnabled(bool(groups) and groups[0] is not None
+                                       and all(group is groups[0] for group in groups))
+        self.snap_button.setEnabled(bool(ids))
+        self.align_button.setEnabled(len(ids) > 1)
+
+    def _group_selection(self) -> None:
+        self._group_number += 1
+        group = self.canvas.group_nodes(title=f"分组 {self._group_number}")
+        if group:
+            self.status_label.setText(f"{group.title} · 拖动组框标题可整体移动")
+
+    def _ungroup_selection(self) -> None:
+        if self.canvas.ungroup_nodes():
+            self.status_label.setText("已解组，保留节点与连线")
+
+    def _snap_selection(self) -> None:
+        changed = self.canvas.snap_nodes(self.canvas.visible_grid_size())
+        self.status_label.setText("选中节点已吸附网格" if changed else "选中节点已在网格上")
+
+    def _align_selection(self) -> None:
+        changed = self.canvas.align_nodes(self.align_mode.currentData())
+        self.status_label.setText("已对齐选中节点" if changed else "选中节点已对齐")
 
     # -------------------------------------------------------- 命名空间隔离小节
     def _build_owner_section(self) -> QFrame:
@@ -670,7 +767,8 @@ class BlueprintDemoPage(QWidget):
             'canvas = BlueprintCanvas(\n'
             '    graph, owner="uikit-demo", visual_registry=registry)\n'
             '# 宿主创建节点和连线后，改接输入端并保留连线 ID\n'
-            'graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")', caption="用法"))
+            'graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")\n'
+            'canvas.snap_nodes(canvas.visible_grid_size())', caption="用法"))
 
         head = QLabel("命名空间隔离（owner）")
         set_font(head, "font.title.sm", "semibold")
@@ -732,19 +830,22 @@ class BlueprintDemoPage(QWidget):
 
     def _on_selection(self, node_ids) -> None:
         """选中变化 → 重建右侧属性面板（单选展示 + ParamForm 编辑）。"""
+        self._refresh_edit_actions()
         self._clear_panel()
         lay = self._panel_host.layout()
         node = self.graph.node(node_ids[0]) if len(node_ids) == 1 else None
         if node is None:
-            hint = hint_label("在画布中选中一个节点，查看 / 编辑其属性。",
-                              role="tertiary")
+            text = (f"已选中 {len(node_ids)} 个节点，可以分组或对齐。"
+                    if node_ids else "单击节点查看属性。按住 Ctrl 单击或拖动空白区域可多选。")
+            hint = hint_label(text, role="tertiary")
             lay.addWidget(hint)
             lay.addStretch(1)
             return
         apply_defaults(node)
 
         def info(text, role="secondary"):
-            lab = QLabel(text)
+            lab = QLabel(text, self._panel_host)
+            lab.setTextFormat(Qt.PlainText)
             lab.setWordWrap(True)
             set_property(lab, "role", role)
             lay.addWidget(lab)
