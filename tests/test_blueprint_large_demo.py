@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from demo.pages.blueprint import (
@@ -52,6 +54,36 @@ def main() -> int:
     page.find_button.click()
     assert page.canvas.selected_nodes() == ["demo-large-node-998"]
     assert page.canvas.rect().contains(page.canvas.node_widget("demo-large-node-998").geometry())
+
+    canvas = page.canvas
+    widget = canvas.node_widget("demo-large-node-998")
+    pin = widget.pin_widget("in-1")
+    calls = []
+    arrange = widget._arrange_children
+
+    def count_arrangements():
+        calls.append(widget._scale)
+        arrange()
+
+    widget._arrange_children = count_arrangements
+    bounds = pin.geometry()
+    initial = QPointF(canvas._offset)
+    try:
+        QTest.mousePress(canvas._viewport, Qt.MiddleButton, pos=QPoint(10, 20))
+        QTest.mouseMove(canvas._viewport, QPoint(24, 32))
+        QTest.mouseRelease(canvas._viewport, Qt.MiddleButton, pos=QPoint(42, 48))
+        assert canvas._offset == initial + QPointF(32, 28)
+        assert not calls and pin.geometry() == bounds
+        origin = canvas.scene_to_view(widget.node.pos)
+        assert widget.pos() == QPoint(int(origin.x()), int(origin.y()))
+        canvas.set_zoom(1.0)
+        assert calls and pin.geometry() != bounds
+        calls.clear()
+        widget.node.add_input("later", "新引脚", "any")
+        assert calls and widget.pin_widget("later") is not None
+        assert widget.pin_widget("later").y() > pin.y()
+    finally:
+        widget._arrange_children = arrange
 
     page.restore_preset()
     app.processEvents()
