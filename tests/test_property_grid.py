@@ -156,6 +156,24 @@ def main() -> int:
         else:
             raise AssertionError("未知属性编辑器类型未被拒绝")
 
+        explicit = PropertyGrid([
+            PropertyEntry("day", "日期", None, editor="date"),
+            PropertyEntry("color", "颜色", "", editor="color"),
+            PropertyEntry("count", "数量", "", editor="integer"),
+            PropertyEntry("data", "结构", {}, editor="structured"),
+        ])
+        assert explicit.set_value("day", "2026-12-18")
+        assert explicit.value("day") == date(2026, 12, 18)
+        assert explicit.set_value("color", "#123456")
+        assert explicit.value("color").name() == "#123456"
+        assert explicit.set_value("count", "4")
+        assert explicit.value("count") == 4
+        assert explicit.set_value("data", '{"a": 1}')
+        assert explicit.value("data") == {"a": 1}
+        assert not explicit.set_value("day", "invalid-date")
+        assert not explicit.set_value("color", "invalid-color")
+        assert not explicit.set_value("data", "invalid-json")
+
     check("模型角色和属性值", model_roles_and_values)
     check("编辑和变更信号", edits_and_signal)
     check("空态和参数校验", empty_and_validation)
