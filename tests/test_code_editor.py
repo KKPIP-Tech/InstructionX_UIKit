@@ -338,6 +338,25 @@ def _():
     close_editor(editor)
 
 
+@check("括号深度与实际文本块一致，软换行不分块且原地编辑会刷新缓存")
+def _():
+    editor = CodeEditor()
+    try:
+        editor.set_text("}\n{\u2028[𠀀\r\n(\u2029]}\n\n)\n")
+        depths = editor._bracket_start_depths()
+        assert depths == [0, 0, 2, 3, 1, 1, 0], depths
+        assert len(depths) == editor.text_area().document().blockCount()
+        assert editor._bracket_start_depths() is depths
+        cursor = editor.text_area().textCursor()
+        cursor.setPosition(2)
+        cursor.deleteChar()
+        assert editor._bracket_start_depths() == [0, 0, 1, 2, 0, 0, 0]
+        editor.set_text("普通行\n" * 1000)
+        assert editor._bracket_start_depths() == [0] * 1001
+    finally:
+        close_editor(editor)
+
+
 @check("无括号的光标位置无需读取全文，首尾与扩展汉字旁不会残留匹配")
 def _():
     editor = CodeEditor()
