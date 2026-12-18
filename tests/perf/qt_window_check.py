@@ -33,15 +33,17 @@ def checked_callbacks():
 
 
 def activate_window(widget):
-    """Windows 保留原生检查，其他平台要求 Qt 确认窗口已激活并可见。"""
-    if sys.platform == "win32":
-        from tests.perf.native_input import activate_window as activate_native
-        return activate_native(widget)
+    """只请求 Qt 激活并验证前台，无需移动或点击系统指针。"""
     from PySide6.QtTest import QTest
     window = widget.window()
     window.raise_()
     window.activateWindow()
-    return QTest.qWaitForWindowActive(window, 2000) and window.windowHandle().isExposed()
+    if not QTest.qWaitForWindowActive(window, 2000) or not window.windowHandle().isExposed():
+        return False
+    if sys.platform == "win32":
+        from tests.perf.native_input import is_foreground
+        return is_foreground(window)
+    return True
 
 
 def save_window(widget, name):
