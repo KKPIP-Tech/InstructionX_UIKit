@@ -322,6 +322,11 @@ def main():
     ThemeManager.instance().apply(app)
     window = MainWindow()
     window.setAttribute(Qt.WA_ShowWithoutActivating, not args.native_mouse)
+    if not args.native_mouse:
+        # 合成手势由 sendEvent 定向发送。Qt 窗口忽略真实指针，避免用户的
+        # 正常移动被误认成丢失松手，也不会拦截用户在其他应用中的操作。
+        window.setWindowFlag(Qt.WindowTransparentForInput)
+        window.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
     window.resize(1440, 900)
     window.showMaximized() if args.maximized else window.show()
     window.navigate("blueprint")
