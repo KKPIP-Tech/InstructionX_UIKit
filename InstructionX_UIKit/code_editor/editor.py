@@ -15,6 +15,7 @@
 """
 
 import inspect
+import operator
 import re
 
 from PySide6.QtCore import QPoint, QPointF, QTimer, Qt, Signal
@@ -83,6 +84,7 @@ def _python_position(text, position):
 
 #: 当前文档标识符补全上限；避免大文件把候选列表撑爆。
 _COMPLETION_SYMBOL_LIMIT = 160
+_CURSOR_LIMIT = 4096
 
 #: 快捷键动作默认值（action -> QKeySequence 字符串）。
 #: 该表同时是合法 action 名的唯一权威来源，``set_shortcut`` 依其校验。
@@ -352,6 +354,12 @@ class _TextArea(QPlainTextEdit):
         # 点击文本区会移动光标，补全前缀失效，直接收起。
         if self._editor._completion is not None:
             self._editor._completion.hide()
+        if event.button() == Qt.LeftButton and event.modifiers() == Qt.AltModifier:
+            cursor = self.cursorForPosition(event.position().toPoint())
+            self.setFocus(Qt.MouseFocusReason)
+            self._editor._toggle_caret(cursor.position())
+            event.accept()
+            return
         self._editor._clear_multi()
         super().mousePressEvent(event)
 
@@ -1740,6 +1748,51 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     # 多选与多光标
     # ------------------------------------------------------------------
+    def set_cursors(self, positions) -> None:
+        """设置多个插入点。传入 Qt 文档 UTF-16 偏移，最后一个为主光标。
+
+        重复位置合并，空序列仅退出多光标。位置越界、拆分字符或超过
+        4096 个不同位置时拒绝整次更新。
+        """
+        doc = self._text.document()
+        unique = {}
+        for value in positions:
+            position = operator.index(value)
+            if not 0 <= position < doc.characterCount():
+                raise ValueError("光标位置超出文档范围")
+            block = doc.findBlock(position)
+            if position != block.position() and not block.layout().isValidCursorPosition(
+                position - block.position()
+            ):
+                raise ValueError("光标位置必须是完整字符边界")
+            unique.pop(position, None)
+            unique[position] = None
+            if len(unique) > _CURSOR_LIMIT:
+                raise ValueError("插入点不能超过 4096 个")
+        if unique:
+            self._set_multi([(p, p) for p in unique])
+        if len(unique) < 2:
+            self._clear_multi()
+
+    def _toggle_caret(self, position: int) -> None:
+        """Alt 单击增减一个光标，命中已有选区时移除该选区。"""
+        cursor = self._text.textCursor()
+        ranges = self.multi_selections() or [(cursor.selectionStart(), cursor.selectionEnd())]
+        for i, (a, b) in enumerate(ranges):
+            if a <= position <= b:
+                if len(ranges) == 1:
+                    self.set_cursors([position])
+                    return
+                ranges.pop(i)
+                break
+        else:
+            if len(ranges) >= _CURSOR_LIMIT:
+                return
+            ranges.append((position, position))
+        self._set_multi(ranges)
+        if len(ranges) == 1:
+            self._clear_multi()
+
     def select_next_occurrence(self) -> None:
         """Ctrl+D 选中当前词或追加一个匹配，保留 UTF-16 选区。"""
         cur = self._text.textCursor()
@@ -1749,6 +1802,8 @@ class CodeEditor(QWidget):
                 if not cur.hasSelection():
                     return
             self._set_multi([(cur.selectionStart(), cur.selectionEnd())])
+            return
+        if len(self._multi) >= _CURSOR_LIMIT:
             return
         a, b = self._multi[0]
         if a == b:

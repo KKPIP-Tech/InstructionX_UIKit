@@ -575,6 +575,9 @@ class EditorDemoPage(QWidget):
         self.btn_find = Button("查找 (Ctrl+F)", size="sm")
         self.btn_replace = Button("替换 (Ctrl+H)", size="sm")
         self.btn_goto = Button("跳到第 42 行", size="sm")
+        self.btn_cursors = Button("多光标示例", size="sm")
+        self.btn_cursors.setToolTip("在前三行末尾放置光标，直接输入即可同步编辑")
+        self.btn_cursors.clicked.connect(self._place_cursors)
         self.btn_completion = Button("补全演示: 开", size="sm")
         self.btn_hover = Button("悬停演示: 开", size="sm")
         self.btn_fold = Button("折叠全部", size="sm")
@@ -598,6 +601,7 @@ class EditorDemoPage(QWidget):
 
         actions1 = flow_row(self.btn_diag, self.btn_diag_clear, self.btn_bp,
                             self.btn_find, self.btn_replace, self.btn_goto,
+                            self.btn_cursors,
                             spacing=6)
         actions2 = flow_row(self.btn_completion, self.btn_hover,
                             self.btn_fold, self.btn_unfold, self.btn_remap,
@@ -643,11 +647,9 @@ class EditorDemoPage(QWidget):
         lay.addWidget(actions1)
         lay.addWidget(actions2)
         lay.addWidget(hint_label(
-            "提示：按 Ctrl+Space 触发补全（默认不自动弹出；可开工具条"
-            "「自动补全」开关体验输入即弹，弹窗不抢焦点）；点"
-            "「补全键→Ctrl+J」演示快捷键自定义；鼠标悬停在 "
-            "calculate_total / render_report / OrderItem 等函数名上 "
-            "约 300ms 弹出签名气泡；点击行号槽左侧切换断点。"))
+            "按住 Alt（macOS 为 Option）单击增减光标，Ctrl+D 逐个选择相同文本，"
+            "Esc 退出。可用“多光标示例”在前三行末尾同步输入。"
+            "按 Ctrl+Space 触发补全，单击行号槽左侧切换断点。"))
         lay.addWidget(status_bar)
 
         self._on_cursor(*self.editor.cursor_position())
@@ -740,6 +742,19 @@ class EditorDemoPage(QWidget):
     # ------------------------------------------------------------------
     # 状态栏刷新（信号实时反馈）
     # ------------------------------------------------------------------
+    def _place_cursors(self):
+        area = self.editor.text_area()
+        doc = area.document()
+        positions = []
+        block = doc.firstBlock()
+        while block.isValid() and len(positions) < 3:
+            if block.isVisible():
+                positions.append(block.position() + block.length() - 1)
+            block = block.next()
+        self.editor.set_cursors(positions)
+        area.setFocus(Qt.OtherFocusReason)
+        area.centerCursor()
+
     def _on_cursor(self, line: int, col: int) -> None:
         self.status_pos.setText(f"行 {line}, 列 {col}")
 
@@ -1011,7 +1026,7 @@ def create_page():
         "代码编辑器",
         "对齐 VS Code 编辑区体验的纯 PySide6 代码编辑器：语法高亮（9 种内置语言 + "
         "注册表扩展）、小地图、查找替换、诊断、断点、折叠、补全 / 悬停 provider、"
-        "Ctrl+D 多选批量编辑；右侧 Diff 子页演示行级对比（并排 / 内联 / 自动断点）。",
+        "Alt 单击多光标、Ctrl+D 同文编辑。Diff 子页提供并排和内联对比。",
         [sec],
     )
     # 供测试与集成的句柄
