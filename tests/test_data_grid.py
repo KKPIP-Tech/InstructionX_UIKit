@@ -73,6 +73,35 @@ def main() -> int:
         assert grid._empty_label.isVisible()
         grid.close()
 
+    def loading_and_incremental_data() -> None:
+        model = DataModel(["甲", "乙", "丙"])
+        grid = DataGrid(model, empty_text="没有记录")
+        grid.resize(550, 320)
+        grid.show()
+        grid.set_frozen_columns([0])
+        changes = []
+        grid.loading_changed.connect(changes.append)
+        grid.set_loading(True, "读取中")
+        app.processEvents()
+        assert grid._empty_label.isVisible() and grid._empty_label.text() == "读取中"
+        assert grid._empty_label.width() == grid.viewport().width() + grid._frozen_view.width()
+        model.append_rows([[i, i + 1, i + 2] for i in range(100)])
+        grid.selectRow(25)
+        grid.verticalScrollBar().setValue(624)
+        app.processEvents()
+        assert grid._loading_label.isVisible() and grid.is_loading()
+        assert not grid._empty_label.isVisible()
+        grid.set_loading(True, "正在刷新")
+        assert grid._loading_label.text() == "正在刷新"
+        grid.set_loading(False)
+        app.processEvents()
+        assert not grid._loading_label.isVisible() and changes == [True, False]
+        assert grid.verticalScrollBar().value() == 624 and grid.currentIndex().row() == 25
+        model.set_rows([])
+        app.processEvents()
+        assert grid._empty_label.isVisible() and grid._empty_label.text() == "没有记录"
+        grid.close()
+
     def column_state_round_trip() -> None:
         grid = DataGrid(model=DataModel(["a", "b", "c"], [["1", "2", "3"]]))
         grid.resize(500, 200)
@@ -97,6 +126,7 @@ def main() -> int:
 
     check("视图配置、行高和空态文案", view_configuration)
     check("模型替换与旧模型监听清理", empty_state_tracks_model)
+    check("冻结区空态与增量加载提示不改变选区和滚动位置", loading_and_incremental_data)
     check("列顺序、宽度和显隐状态", column_state_round_trip)
     return 1 if _FAILURES else 0
 
