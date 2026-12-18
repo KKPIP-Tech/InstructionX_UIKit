@@ -231,7 +231,7 @@ class LinePrimitiveExample(Card):
 def create_page() -> QWidget:
     """进入页面时只生成默认的五万点样本。"""
     return make_page(
-        "QRhi 折线图元",
+        "LinePrimitiveView 折线原型（QRhi）",
         "切换采样数量，观察两处短脉冲是否保留。选择局部范围后可拖动滑块，"
         "也可自动浏览。点击加入局部脉冲，在可见区间中央更新一个点。",
         [LinePrimitiveExample()],

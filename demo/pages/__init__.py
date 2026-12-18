@@ -34,6 +34,36 @@ from . import (
 )
 from .common import usage_section
 
+#: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
+NEW_COMPONENTS = {
+    "data_grid": "DataGrid",
+    "tree_table": "TreeTable",
+    "property_grid": "PropertyGrid",
+    "filter_panel": "FilterPanel",
+    "data_inspector": "DataInspector",
+    "log_viewer": "LogViewer",
+    "task_panel": "TaskPanel",
+    "workspace_view": "WorkspaceView",
+    "dock_manager": "DockManager",
+    "auto_hide_dock": "AutoHideDockWidget",
+    "missing_dock": "MissingDockPanel",
+    "tab_workspace": "TabWorkspace",
+    "bottom_panel": "BottomPanel",
+    "floating_panel": "FloatingPanel",
+    "command_palette": "CommandPalette",
+    "json_editor": "JsonEditor",
+    "markdown_editor": "MarkdownEditor",
+    "line_primitive": "LinePrimitiveView",
+}
+
+#: 保留原有中文导航标题，同时支持按公开类名查找。
+PAGE_CLASSES = {
+    **NEW_COMPONENTS,
+    "charts": "ChartWidget",
+    "blueprint": "BlueprintCanvas",
+    "code_editor": "CodeEditor",
+}
+
 #: 页面键 -> 最小调用示例（注入到页面顶部「用法」分区；布局页自带用法，不在此列）
 USAGE = {
     # -- 设计令牌 / 基础 --------------------------------------------------
@@ -187,7 +217,7 @@ NAV = [
     ])),
     ("charts", "图表", _register([
         ("charts", "图表（原生引擎）", charts.create_page),
-        ("line_primitive", "QRhi 折线图元", line_primitive.create_page),
+        ("line_primitive", "LinePrimitiveView 折线原型", line_primitive.create_page),
     ])),
     ("blueprint", "蓝图", _register([
         ("blueprint", "蓝图（节点图）", blueprint.create_page),
