@@ -24,6 +24,9 @@ from InstructionX_UIKit import (
     CommandContributionHost,
     CommandContributionRegistry,
     CommandRegistry,
+    ContextMenuContribution,
+    ContextMenuContributionHost,
+    ContextMenuContributionRegistry,
     DockManager,
     MenuContribution,
     MenuContributionHost,
@@ -69,6 +72,7 @@ class StandaloneHostWindow(QMainWindow):
         self._build_panels()
         self._build_commands()
         self._build_menu()
+        self._build_context_menu()
         self._build_toolbar()
 
     def _set_status(self, text: str) -> None:
@@ -158,6 +162,29 @@ class StandaloneHostWindow(QMainWindow):
         self._toolbar_registry = registry
         self._toolbar_host = ToolbarContributionHost(self, registry, self)
         self._toolbar_host.mount("standalone.main", self._context)
+
+    def _build_context_menu(self) -> None:
+        registry = ContextMenuContributionRegistry(self)
+        registry.register(ContextMenuContribution(
+            "standalone.status",
+            "状态操作",
+            owner="standalone-example",
+            factory=lambda _request, parent: self._make_context_menu(parent),
+        ))
+        self._context_menu_registry = registry
+        self._context_menu_host = ContextMenuContributionHost(registry, self)
+        self._context_menu_host.mount(
+            "standalone.status",
+            self._status,
+            self._context,
+        )
+
+    def _make_context_menu(self, parent: QWidget | None) -> QMenu:
+        menu = QMenu(parent)
+        action = QAction("刷新状态", menu)
+        action.triggered.connect(lambda: self._commands.execute("standalone.ping"))
+        menu.addAction(action)
+        return menu
 
     def _make_menu(self, parent: QWidget | None) -> QMenu:
         menu = QMenu(parent)

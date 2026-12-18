@@ -11,8 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QObject, QEvent, QPoint, Qt, Signal
+from PySide6.QtGui import QContextMenuEvent, QIcon
 from PySide6.QtWidgets import QMainWindow, QMenu, QMenuBar, QToolBar, QWidget
 
 from .commands import CommandRegistry, CommandSpec
@@ -35,6 +35,10 @@ __all__ = [
     "MenuContribution",
     "MenuContributionRegistry",
     "MenuContributionHost",
+    "ContextMenuRequest",
+    "ContextMenuContribution",
+    "ContextMenuContributionRegistry",
+    "ContextMenuContributionHost",
     "ToolbarContribution",
     "ToolbarContributionRegistry",
     "ToolbarContributionHost",
@@ -1478,6 +1482,339 @@ class MenuContributionHost(QObject):
     def _on_registry_unregistered(self, menu_id: str) -> None:
         """注册描述注销时同步移除已挂载菜单。"""
         self.unmount(menu_id)
+
+
+@dataclass(frozen=True)
+class ContextMenuRequest:
+    """一次 QWidget 上下文菜单请求的只读快照。
+
+    目标控件、坐标和 ``context`` 均由宿主提供。UIKit 只负责把 Qt 的
+    上下文菜单事件转换成稳定请求，并调用宿主注册的菜单工厂。
+    """
+
+    widget: QWidget
+    local_pos: QPoint
+    global_pos: QPoint
+    reason: QContextMenuEvent.Reason
+    context: Any = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.widget, QWidget):
+            raise TypeError("widget 必须是 QWidget")
+        if not isinstance(self.local_pos, QPoint):
+            raise TypeError("local_pos 必须是 QPoint")
+        if not isinstance(self.global_pos, QPoint):
+            raise TypeError("global_pos 必须是 QPoint")
+
+
+ContextMenuFactory = Callable[[ContextMenuRequest, QWidget | None], QMenu]
+
+
+@dataclass(frozen=True)
+class ContextMenuContribution:
+    """一个 QWidget 上下文菜单贡献的宿主无关描述。"""
+
+    menu_id: str
+    title: str
+    owner: str = "core"
+    version: str = "1.0"
+    factory: ContextMenuFactory | None = None
+    destroy: Callable[[QMenu], Any] | None = None
+    visible_when: Callable[[ContextMenuRequest], bool] | None = None
+    enabled_when: Callable[[ContextMenuRequest], bool] | None = None
+
+    def __post_init__(self) -> None:
+        values = {
+            "menu_id": self.menu_id,
+            "title": self.title,
+            "owner": self.owner,
+            "version": self.version,
+        }
+        for name, value in values.items():
+            if value is None:
+                raise ValueError(f"{name} 不能为空")
+            value = str(value).strip()
+            if not value:
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value)
+        for name in ("factory", "destroy", "visible_when", "enabled_when"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"{name} 必须可调用")
+
+    def is_visible(self, request: ContextMenuRequest) -> bool:
+        """按当前上下文菜单请求判断贡献是否可见。"""
+        return self.visible_when is None or bool(self.visible_when(request))
+
+    def is_enabled(self, request: ContextMenuRequest) -> bool:
+        """按当前上下文菜单请求判断贡献是否启用。"""
+        return self.enabled_when is None or bool(self.enabled_when(request))
+
+
+class ContextMenuContributionRegistry(QObject):
+    """按稳定 ID 管理 QWidget 上下文菜单贡献。"""
+
+    registered = Signal(str)
+    unregistered = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._entries: dict[str, ContextMenuContribution] = {}
+
+    @property
+    def menu_ids(self) -> tuple[str, ...]:
+        """按注册顺序返回上下文菜单 ID。"""
+        return tuple(self._entries)
+
+    @property
+    def contributions(self) -> tuple[ContextMenuContribution, ...]:
+        """返回上下文菜单描述的不可变快照。"""
+        return tuple(self._entries.values())
+
+    def register(self, contribution: ContextMenuContribution) -> ContextMenuContribution:
+        """注册上下文菜单贡献并返回原对象。"""
+        if not isinstance(contribution, ContextMenuContribution):
+            raise TypeError("contribution 必须是 ContextMenuContribution")
+        if contribution.menu_id in self._entries:
+            raise ValueError(f"上下文菜单贡献 ID 已存在: {contribution.menu_id!r}")
+        if contribution.factory is None:
+            raise ValueError("上下文菜单贡献必须提供 factory")
+        self._entries[contribution.menu_id] = contribution
+        self.registered.emit(contribution.menu_id)
+        return contribution
+
+    def contribution(self, menu_id: str) -> ContextMenuContribution | None:
+        """按 ID 获取上下文菜单贡献描述。"""
+        return self._entries.get(str(menu_id))
+
+    def owner_menu_ids(self, owner: str) -> tuple[str, ...]:
+        """返回指定 owner 拥有的上下文菜单 ID。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        return tuple(
+            menu_id
+            for menu_id, contribution in self._entries.items()
+            if contribution.owner == owner
+        )
+
+    def unregister(self, menu_id: str) -> bool:
+        """注销上下文菜单贡献，重复注销安全返回 ``False``。"""
+        menu_id = str(menu_id)
+        if menu_id not in self._entries:
+            return False
+        self.unregistered.emit(menu_id)
+        self._entries.pop(menu_id, None)
+        return True
+
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理 owner 的全部上下文菜单贡献，重复调用保持幂等。"""
+        menu_ids = self.owner_menu_ids(owner)
+        for menu_id in menu_ids:
+            self.unregister(menu_id)
+        return menu_ids
+
+    def is_visible(self, menu_id: str, request: ContextMenuRequest) -> bool:
+        """查询贡献在当前请求中的可见状态。"""
+        contribution = self.contribution(menu_id)
+        return contribution is not None and contribution.is_visible(request)
+
+    def is_enabled(self, menu_id: str, request: ContextMenuRequest) -> bool:
+        """查询贡献在当前请求中的启用状态。"""
+        contribution = self.contribution(menu_id)
+        return contribution is not None and contribution.is_enabled(request)
+
+    def create(self, menu_id: str, request: ContextMenuRequest) -> QMenu | None:
+        """调用上下文菜单工厂创建 QMenu。"""
+        contribution = self.contribution(menu_id)
+        if contribution is None:
+            raise KeyError(f"未注册的上下文菜单贡献: {menu_id!r}")
+        if not contribution.is_visible(request):
+            return None
+        menu = contribution.factory(request, request.widget)
+        if not isinstance(menu, QMenu):
+            raise TypeError("上下文菜单工厂必须返回 QMenu")
+        return menu
+
+    def destroy(self, menu_id: str, menu: QMenu) -> bool:
+        """调用菜单销毁回调，未注册或无回调时返回 ``False``。"""
+        contribution = self.contribution(menu_id)
+        if contribution is None or contribution.destroy is None:
+            return False
+        if not isinstance(menu, QMenu):
+            raise TypeError("菜单实例必须是 QMenu")
+        contribution.destroy(menu)
+        return True
+
+
+class ContextMenuContributionHost(QObject):
+    """把上下文菜单贡献挂载到宿主提供的 QWidget。"""
+
+    mounted = Signal(str, QWidget)
+    unmounted = Signal(str, QWidget)
+    shown = Signal(str, QWidget)
+
+    def __init__(
+        self,
+        registry: ContextMenuContributionRegistry,
+        parent: QObject | None = None,
+    ) -> None:
+        if not isinstance(registry, ContextMenuContributionRegistry):
+            raise TypeError("registry 必须是 ContextMenuContributionRegistry")
+        super().__init__(parent)
+        self._registry = registry
+        self._bindings: dict[QWidget, tuple[str, Any, Qt.ContextMenuPolicy]] = {}
+        registry.unregistered.connect(self._on_registry_unregistered)
+
+    @property
+    def registry(self) -> ContextMenuContributionRegistry:
+        """返回上下文菜单贡献注册表。"""
+        return self._registry
+
+    @property
+    def bindings(self) -> tuple[tuple[str, QWidget], ...]:
+        """返回当前挂载的 ``(menu_id, widget)`` 快照。"""
+        return tuple(
+            (menu_id, widget)
+            for widget, (menu_id, _, _) in self._bindings.items()
+        )
+
+    def mount(
+        self,
+        menu_id: str,
+        widget: QWidget,
+        context: Any = None,
+    ) -> bool:
+        """将一个上下文菜单贡献挂载到 QWidget。"""
+        if not isinstance(widget, QWidget):
+            raise TypeError("widget 必须是 QWidget")
+        menu_id = str(menu_id)
+        if widget in self._bindings:
+            raise ValueError("该 QWidget 已挂载上下文菜单")
+        contribution = self._registry.contribution(menu_id)
+        if contribution is None:
+            raise KeyError(f"未注册的上下文菜单贡献: {menu_id!r}")
+        self._bindings[widget] = (
+            menu_id,
+            context,
+            widget.contextMenuPolicy(),
+        )
+        widget.setContextMenuPolicy(Qt.DefaultContextMenu)
+        widget.installEventFilter(self)
+        widget.destroyed.connect(self._on_widget_destroyed)
+        self.mounted.emit(menu_id, widget)
+        return True
+
+    def unmount(self, menu_id: str, widget: QWidget) -> bool:
+        """移除指定 QWidget 上的上下文菜单。"""
+        if not isinstance(widget, QWidget):
+            raise TypeError("widget 必须是 QWidget")
+        binding = self._bindings.get(widget)
+        if binding is None or binding[0] != str(menu_id):
+            return False
+        self._remove_widget(widget, emit=True)
+        return True
+
+    def refresh(self, menu_id: str, widget: QWidget, context: Any = _UNSET) -> bool:
+        """更新指定挂载点的宿主上下文。"""
+        binding = self._bindings.get(widget)
+        if binding is None or binding[0] != str(menu_id):
+            return False
+        self._bindings[widget] = (
+            binding[0],
+            binding[1] if context is _UNSET else context,
+            binding[2],
+        )
+        return True
+
+    def clear(self) -> tuple[tuple[str, QWidget], ...]:
+        """移除全部挂载并返回其 ID 与 QWidget。"""
+        bindings = self.bindings
+        for _, widget in bindings:
+            self._remove_widget(widget, emit=True)
+        return bindings
+
+    def clear_owner(self, owner: str) -> tuple[tuple[str, QWidget], ...]:
+        """移除指定 owner 的全部挂载。"""
+        if owner is None:
+            raise ValueError("owner 不接受 None")
+        owner = str(owner)
+        bindings = tuple(
+            (menu_id, widget)
+            for menu_id, widget in self.bindings
+            if (
+                contribution := self._registry.contribution(menu_id)
+            ) is not None and contribution.owner == owner
+        )
+        for _, widget in bindings:
+            self._remove_widget(widget, emit=True)
+        return bindings
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        """拦截宿主 QWidget 的 Qt 上下文菜单事件。"""
+        if event.type() != QEvent.Type.ContextMenu:
+            return super().eventFilter(watched, event)
+        if not isinstance(watched, QWidget) or not isinstance(event, QContextMenuEvent):
+            return super().eventFilter(watched, event)
+        binding = self._bindings.get(watched)
+        if binding is None:
+            return super().eventFilter(watched, event)
+        menu_id, context, _policy = binding
+        request = ContextMenuRequest(
+            widget=watched,
+            local_pos=QPoint(event.pos()),
+            global_pos=QPoint(event.globalPos()),
+            reason=event.reason(),
+            context=context,
+        )
+        contribution = self._registry.contribution(menu_id)
+        if contribution is None or not contribution.is_visible(request):
+            return False
+        menu = self._registry.create(menu_id, request)
+        if menu is None:
+            return False
+        menu.setTitle(contribution.title)
+        menu.setEnabled(contribution.is_enabled(request))
+        try:
+            menu.exec(request.global_pos)
+        finally:
+            self._dispose_menu(menu_id, menu)
+        self.shown.emit(menu_id, watched)
+        return True
+
+    def _dispose_menu(self, menu_id: str, menu: QMenu) -> None:
+        destroyed = False
+        try:
+            destroyed = self._registry.destroy(menu_id, menu)
+        finally:
+            if not destroyed:
+                menu.deleteLater()
+
+    def _remove_widget(
+        self,
+        widget: QWidget,
+        *,
+        emit: bool,
+        remove_filter: bool = True,
+    ) -> None:
+        binding = self._bindings.pop(widget, None)
+        if binding is None:
+            return
+        if remove_filter:
+            widget.removeEventFilter(self)
+            widget.setContextMenuPolicy(binding[2])
+        if emit:
+            self.unmounted.emit(binding[0], widget)
+
+    def _on_widget_destroyed(self, obj: QObject) -> None:
+        for widget in tuple(self._bindings):
+            if widget is obj or widget == obj:
+                self._remove_widget(widget, emit=False, remove_filter=False)
+
+    def _on_registry_unregistered(self, menu_id: str) -> None:
+        for widget, (bound_id, _, _) in tuple(self._bindings.items()):
+            if bound_id == menu_id:
+                self._remove_widget(widget, emit=True)
 
 
 _TOOLBAR_AREAS = frozenset(("top", "bottom", "left", "right"))

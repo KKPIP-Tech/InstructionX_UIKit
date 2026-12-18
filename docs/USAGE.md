@@ -1381,6 +1381,38 @@ menu_host.mount("file", {
 `refresh()` 会重新评估菜单可见性和启用状态，`clear_owner()` 只移除指定 owner
 已挂载的菜单。菜单内容和业务 QAction 始终属于宿主程序。
 
+`ContextMenuContribution` 与 `ContextMenuContributionHost` 用于把宿主提供的
+`QMenu` 工厂挂载到任意 `QWidget`。宿主上下文通过 `ContextMenuRequest.context`
+传入，菜单工厂还可以读取触发控件、局部坐标、全局坐标和触发原因。UIKit 只
+负责拦截 Qt 上下文菜单事件、创建和释放菜单，不保存业务数据，也不创建业务
+动作。挂载点原本的 `contextMenuPolicy` 会在卸载时恢复。
+
+```python
+from InstructionX_UIKit import (
+    ContextMenuContribution,
+    ContextMenuContributionHost,
+    ContextMenuContributionRegistry,
+)
+from PySide6.QtWidgets import QMenu
+
+
+def build_row_menu(request, parent):
+    menu = QMenu(parent)
+    menu.addAction(request.context["open_action"])
+    return menu
+
+
+menus = ContextMenuContributionRegistry()
+menus.register(ContextMenuContribution(
+    "row", "行操作", owner="host", factory=build_row_menu,
+))
+menu_host = ContextMenuContributionHost(menus)
+menu_host.mount("row", table, {"open_action": open_action})
+```
+
+`refresh()` 更新挂载点的宿主上下文，`clear_owner()` 按 owner 移除挂载。
+上下文菜单的显示、启用状态和释放回调均可根据 `ContextMenuRequest` 处理。
+
 `ToolbarContribution` 与 `ToolbarContributionHost` 将宿主提供的 `QToolBar` 工厂
 挂载到 `QMainWindow` 的指定工具栏区域。工具按钮、动作、快捷键和业务状态均
 由宿主提供，适配器只负责区域、可见性、启用状态和生命周期。
