@@ -55,6 +55,31 @@ _BRACKETS_OPEN = "([{"
 _BRACKETS_CLOSE = ")]}"
 _BRACKET_PAIR = {")": "(", "]": "[", "}": "{"}
 _WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NON_BMP = re.compile(r"[\U00010000-\U0010ffff]")
+
+
+def _qt_ranges(text, ranges):
+    """把按文档顺序排列的 Python 字符范围转换为 QTextCursor 的 UTF-16 偏移。"""
+    if not ranges or not _NON_BMP.search(text):
+        return ranges
+    result = []
+    previous = extra = 0
+    for start, stop in ranges:
+        extra += len(_NON_BMP.findall(text, previous, start))
+        first = start + extra
+        extra += len(_NON_BMP.findall(text, start, stop))
+        result.append((first, stop + extra))
+        previous = stop
+    return result
+
+
+def _python_position(text, position):
+    """从 Qt 光标位置换算 Python 字符下标，兼容补充平面的字符。"""
+    for match in _NON_BMP.finditer(text, 0, position):
+        if match.start() >= position:
+            break
+        position -= 1
+    return position
 
 #: 当前文档标识符补全上限；避免大文件把候选列表撑爆。
 _COMPLETION_SYMBOL_LIMIT = 160
@@ -208,6 +233,9 @@ class _TextArea(QPlainTextEdit):
             if not ed._find_bar.isHidden():
                 ed.close_find_bar()
                 return
+            super().keyPressEvent(event)
+            return
+        if self.isReadOnly():
             super().keyPressEvent(event)
             return
         # Tab / Shift+Tab：缩进 / 反缩进
@@ -678,6 +706,10 @@ class CodeEditor(QWidget):
 
     def set_readonly(self, on: bool) -> None:
         self._text.setReadOnly(bool(on))
+        self._find_bar.replace_btn.setEnabled(not on)
+        self._find_bar.replace_all_btn.setEnabled(not on)
+        if on and self._completion is not None:
+            self._completion.hide()
 
     def set_indent_guides(self, on: bool) -> None:
         self._indent_guides = bool(on)
@@ -772,7 +804,7 @@ class CodeEditor(QWidget):
             ranges.append((m.start(), m.end()))
             if len(ranges) >= 5000:
                 break
-        self._regions.set_word_occurrences(ranges)
+        self._regions.set_word_occurrences(_qt_ranges(text, ranges))
 
     # ------------------------------------------------------------------
     # 括号匹配
@@ -780,9 +812,11 @@ class CodeEditor(QWidget):
     def _update_bracket_match(self) -> None:
         text = self.text()
         pos = self._text.textCursor().position()
-        pair = self._find_bracket_pair(text, pos)
+        if self._text.document().characterCount() != len(text) + 1:
+            pos = _python_position(text, pos)
+        pair = self._find_bracket_pair(text, min(pos, len(text)))
         if pair:
-            self._regions.set_bracket_pair(pair)
+            self._regions.set_bracket_pair(_qt_ranges(text, pair))
         else:
             self._regions.set_bracket_pair([])
 
@@ -835,13 +869,16 @@ class CodeEditor(QWidget):
             bn = block.blockNumber()
             depth = depths[bn] if bn < len(depths) else 0
             text = block.text()
+            extra = 0
             for col, ch in enumerate(text):
+                if ord(ch) > 0xffff:
+                    extra += 1
+                    continue
                 if ch in _BRACKETS_CLOSE:
                     depth = max(0, depth - 1)
                 if ch in _BRACKETS_OPEN or ch in _BRACKETS_CLOSE:
-                    items.append((block.position() + col,
-                                  block.position() + col + 1,
-                                  fmts[depth % len(fmts)]))
+                    start = block.position() + col + extra
+                    items.append((start, start + 1, fmts[depth % len(fmts)]))
                 if ch in _BRACKETS_OPEN:
                     depth += 1
         self._regions.set_region_formats("bracket_color", items)
@@ -1220,6 +1257,7 @@ class CodeEditor(QWidget):
                     matches.append((m.start(), m.end()))
                 if len(matches) >= 20000:
                     break
+            matches = _qt_ranges(text, matches)
         self._search_matches = matches
         if not matches:
             self._search_index = -1
@@ -1265,6 +1303,10 @@ class CodeEditor(QWidget):
 
     def replace_current(self) -> None:
         """替换当前命中并重新搜索。"""
+        if self._text.isReadOnly():
+            return
+        if self._search_timer.isActive():
+            self.find_update()
         if not self._search_matches or self._search_index < 0:
             return
         a, b = self._search_matches[self._search_index]
@@ -1276,6 +1318,10 @@ class CodeEditor(QWidget):
 
     def replace_all(self) -> None:
         """替换全部命中。"""
+        if self._text.isReadOnly():
+            return
+        if self._search_timer.isActive():
+            self.find_update()
         if not self._search_matches:
             return
         doc = self._text.document()
@@ -1317,7 +1363,7 @@ class CodeEditor(QWidget):
             return "", cur.position()
         pos = cur.position()
         text = self._text.document().findBlock(pos).text()
-        col = cur.positionInBlock()
+        col = _python_position(text, cur.positionInBlock())
         m = None
         for m in _WORD_RE.finditer(text, 0, col):
             if m.end() == col:
@@ -1330,6 +1376,8 @@ class CodeEditor(QWidget):
 
     def _trigger_completion(self) -> None:
         """触发补全（输入触发或 Ctrl+Space）。"""
+        if self._text.isReadOnly():
+            return
         provider = self._active_completion_provider()
         if provider is None:
             if self._completion is not None:
@@ -1375,6 +1423,8 @@ class CodeEditor(QWidget):
         不在确认时重新计算前缀：弹窗显示期间鼠标点击/Home/End 等
         可能移动光标，重算会把文本插到错误位置。
         """
+        if self._text.isReadOnly():
+            return
         start = self._completion_start
         prefix = self._completion_prefix
         doc = self._text.document()
