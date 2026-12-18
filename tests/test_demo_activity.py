@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE
-from demo.pages.activity import LogExample
+from demo.pages.activity import LogExample, TaskExample
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -56,6 +56,37 @@ def check_log(window):
     print("[通过] 独立日志页的筛选、保留上限、滚动、切页和最小化")
 
 
+def check_tasks(window):
+    assert "TaskPanel" in USAGE["task_panel"]
+    window.navigate("task_panel")
+    QApplication.processEvents()
+    example = window._page_cache["task_panel"].findChild(TaskExample)
+    tasks = example.panel
+    assert tasks.isVisible() and tasks.max_tasks == len(tasks.tasks()) == 3
+    assert tasks.task("format").progress == 25 and tasks.task("preview").status == "pending"
+    assert tasks._rows["format"]._status.text() == "进行中"
+    example.error_button.click()
+    assert tasks.task("format").status == "error" and not example.error_button.isEnabled()
+    assert example.advance_button.text() == "重试"
+    example.advance_button.click()
+    assert tasks.task("format").progress == 25 and tasks.task("format").status == "running"
+    for expected in (50, 75, 100):
+        example.advance_button.click()
+        assert tasks.task("format").progress == expected
+    assert all(item.status == "success" for item in tasks.tasks())
+    assert not example.advance_button.isEnabled() and not example.cancel_button.isEnabled()
+    example.reset_button.click()
+    example.cancel_button.click()
+    assert tasks.task("format").status == tasks.task("preview").status == "canceled"
+    assert tasks.task("read").status == "success"
+    example.clear_button.click()
+    assert not tasks.tasks() and tasks._empty.isVisible()
+    assert not example.clear_button.isEnabled()
+    example.reset_button.click()
+    assert tasks.task("format").progress == 25 and not tasks._empty.isVisible()
+    print("[通过] 任务页显示中文状态，重试保留原进度，取消、清空和重置可重复操作")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -63,6 +94,7 @@ def main():
     window.show()
     try:
         check_log(window)
+        check_tasks(window)
     finally:
         window.close()
         app.processEvents()
