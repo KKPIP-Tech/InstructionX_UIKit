@@ -367,7 +367,7 @@ def register_demo_node_types() -> None:
                 {"id": "any_in", "name": "观测", "data_type": "any", "multi": True}],
         outputs=[dict(_EXEC_OUT),
                  {"id": "any_out", "name": "透传", "data_type": "any"}],
-        accent="#7A6FC0", description="统计上游耗时并透传数据",
+        accent="primary", description="统计上游耗时并透传数据",
     )
 
 
@@ -806,20 +806,28 @@ class BlueprintDemoPage(QWidget):
 
         nodes = []
         input_count = LARGE_GRAPH_EDGE_COUNT // LARGE_GRAPH_NODE_COUNT
+        # 画布收到节点后会按字体、引脚和宿主属性计算真实尺寸。
+        # 逐行累计，避免上一行的末尾引脚被下一行标题覆盖。
+        x = y = row_height = 0.0
+        gap = float(T("layout.gutter"))
         for index in range(LARGE_GRAPH_NODE_COUNT):
+            if index and index % 20 == 0:
+                y += row_height + 2 * gap
+                x = row_height = 0.0
             node = BlueprintNode(
                 "perf_probe",
                 f"基准节点 {index}",
                 node_id=f"demo-large-node-{index}",
             )
-            node.accent = "#7A6FC0"
-            node.pos = QPointF((index % 20) * 240.0,
-                               (index // 20) * 160.0)
+            node.accent = "primary"
+            node.pos = QPointF(x, y)
             node.add_output("out", "输出", "any")
             for slot in range(input_count):
                 node.add_input(f"in-{slot}", f"输入 {slot}", "any")
             nodes.append(node)
             self.graph.add_node(node)
+            x += node.size.width() + 80.0
+            row_height = max(row_height, node.size.height())
 
         for edge_index in range(LARGE_GRAPH_EDGE_COUNT):
             target = edge_index % LARGE_GRAPH_NODE_COUNT
