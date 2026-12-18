@@ -55,7 +55,7 @@ from ..components.button import Button
 from ..components.segmented import SegmentedControl
 from ..icons import get_icon
 from ..theme import T, ThemeManager
-from .editor import CodeEditor
+from .editor import CodeEditor, _qt_ranges
 
 __all__ = ["DiffEditor", "DiffHunk"]
 
@@ -360,7 +360,7 @@ def _char_segments(old_line: str, new_line: str):
     """replace 行对的字符级比较（difflib）。
 
     返回 ``(old_segments, new_segments)``：各自行内变更字符的列区间
-    ``[(col_start, col_end), ...]``（0-based，end 开区间）。
+    ``[(col_start, col_end), ...]``（从零起算的 UTF-16 位置，右端不含）。
     """
     sm = difflib.SequenceMatcher(None, old_line, new_line, autojunk=False)
     olds, news = [], []
@@ -371,7 +371,7 @@ def _char_segments(old_line: str, new_line: str):
             olds.append((i1, i2))
         if j2 > j1 and tag in ("replace", "insert"):
             news.append((j1, j2))
-    return olds, news
+    return _qt_ranges(old_line, olds), _qt_ranges(new_line, news)
 
 
 class _InlinePrefixOverlay(QWidget):
@@ -1315,7 +1315,7 @@ class DiffEditor(QWidget):
                 # 多行同色 run 用一个跨行选区；FullWidthSelection 会逐行
                 # 铺满，减少大 diff 的 ExtraSelection 数量。
                 items.append((first.position(),
-                              last.position() + len(last.text()),
+                              last.position() + last.length() - 1,
                               fmt_for(color)))
 
         run_start = run_end = None
