@@ -817,6 +817,8 @@ nav.set_current("dash")
 nav.currentChanged.connect(lambda key: print("导航", key))
 ```
 
+禁用导航项后，点击和 `set_current()` 都不会激活该项。禁用当前项会清除选择并发出一次 `currentChanged("")`。重新启用时保留原点击绑定，初始禁用的导航项同样适用。
+
 **PageHeader**（`page_header.py`）—— 页头。
 
 ```python

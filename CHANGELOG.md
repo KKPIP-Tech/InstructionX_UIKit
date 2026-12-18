@@ -15,6 +15,8 @@
 
 ### 兼容性与边界
 
+- 修复初始禁用的导航项在启用后无法点击的问题。`NavMenu.set_current()` 不再触发禁用项的宿主回调。需要主动切换时请先启用对应项，贡献宿主通过 `refresh()` 同步新上下文。
+
 - 组件库继续只提供组件和通用 API。示例数据、业务状态、文件读取、日志生成和图表数据均由 Demo 或宿主提供。
 - Chart 与 Blueprint 默认使用 `QCanvasPainterWidget + QRhi`，显式 RHI 路径保留完整快照回退。项目不指定 OpenGL，也不依赖 Qt Commercial 模块。
 - `DensityManager` 只调整宿主传入的 QWidget 树和现有控件尺寸约束，不解释业务数据。

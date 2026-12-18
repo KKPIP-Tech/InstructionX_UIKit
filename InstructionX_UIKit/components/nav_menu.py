@@ -137,8 +137,9 @@ class NavMenu(QWidget):
         if icon is not None:
             btn.setIcon(icon)
         btn.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
-        if enabled:
-            btn.clicked.connect(lambda _=False, k=key: self.set_current(k))
+        # Qt 自身会拦截禁用按钮的点击，重新启用时无需重复连接。
+        btn.setProperty("navigationKey", key)
+        btn.clicked.connect(self._select_clicked_item)
         self._items[key] = btn
         if group is not None:
             if group not in self._groups:
@@ -147,6 +148,12 @@ class NavMenu(QWidget):
         else:
             self._stack.insertWidget(self._stack.count() - 1, btn)
         self.item_added.emit(key)
+
+    def _select_clicked_item(self) -> None:
+        button = self.sender()
+        key = button.property("navigationKey")
+        if self._items.get(key) is button:
+            self.set_current(key)
 
     @property
     def item_ids(self) -> tuple[str, ...]:
@@ -167,7 +174,7 @@ class NavMenu(QWidget):
         if was_current:
             self._current = None
             set_property(btn, "selected", "false")
-        btn.setParent(None)
+        btn.hide()
         btn.deleteLater()
         self.item_removed.emit(key)
         if was_current:
@@ -175,10 +182,10 @@ class NavMenu(QWidget):
         return True
 
     def set_current(self, key: str) -> None:
-        """设置选中项（选中条指示跟随）。"""
+        """设置选中项。禁用项不响应选择，也不触发激活回调。"""
         if key not in self._items:
             raise KeyError(f"未知导航项: {key!r}")
-        if key == self._current:
+        if key == self._current or not self.item_enabled(key):
             return
         self._current = key
         for k, btn in self._items.items():
@@ -200,6 +207,7 @@ class NavMenu(QWidget):
         if not enabled and self._current == key:
             set_property(btn, "selected", "false")
             self._current = None
+            self.currentChanged.emit("")
 
     def item_enabled(self, key: str) -> bool:
         """返回导航项是否可用。"""
