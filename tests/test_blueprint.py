@@ -1306,6 +1306,39 @@ def _():
         canvas.close()
 
 
+@check("画布：运行时新增同名输入输出后可直接拖线，方向内禁止重复")
+def _():
+    graph, canvas = make_canvas()
+    try:
+        a = canvas.add_node(BlueprintNode("test", "甲"), QPointF(30, 60))
+        b = canvas.add_node(BlueprintNode("test", "乙"), QPointF(375, 60))
+        a.add_output("data")
+        source = canvas.node_widget(a.id).pin_widget("data", PinDirection.Output)
+        a.add_input("data")
+        b.add_input("data")
+        target = canvas.node_widget(b.id).pin_widget("data", PinDirection.Input)
+        app.processEvents()
+        assert_true(source.isVisible() and target.isVisible())
+        assert_true(canvas.node_widget(a.id).pin_widget("data", PinDirection.Output) is source)
+        for add in (a.add_input, a.add_output):
+            try:
+                add("data")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("引脚同向重复应被拒绝")
+        QTest.mousePress(source, Qt.LeftButton, pos=source.rect().center())
+        assert_true(canvas._wire is not None)
+        QTest.mouseRelease(canvas, Qt.LeftButton, pos=target.mapTo(canvas, target.rect().center()))
+        assert_eq(len(graph.edges()), 1)
+        edge = graph.edges()[0]
+        assert_eq((edge.from_node, edge.to_node), (a.id, b.id))
+        assert_eq(canvas.edge_widget(edge.id).source_pos(), source.scene_center())
+        assert_eq(canvas.edge_widget(edge.id).target_pos(), target.scene_center())
+    finally:
+        canvas.close()
+
+
 @check("画布：QTest 模拟引脚拖拽建边（临时线 + 磁吸）")
 def _():
     register_test_types()
