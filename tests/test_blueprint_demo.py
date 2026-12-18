@@ -107,6 +107,48 @@ def _():
     page.close()
 
 
+@check("撤销、重做按钮跟随历史，本机快捷键先取消未提交的手势")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtTest import QTest
+
+    page = make_page()
+    canvas = page.canvas
+    undo = QKeySequence(QKeySequence.StandardKey.Undo)
+    redo = QKeySequence(QKeySequence.StandardKey.Redo)
+    try:
+        assert not page.undo_button.isEnabled() and not page.redo_button.isEnabled()
+        node = page.graph.nodes()[1]
+        widget = canvas.node_widget(node.id)
+        origin = QPointF(node.pos)
+        start = canvas.scene_to_view(origin)
+        canvas._node_press(widget, start, Qt.NoModifier)
+        canvas._drag_to(start + QPointF(25, 18))
+        canvas._end_drag()
+        moved = QPointF(node.pos)
+        assert moved != origin and page.undo_button.isEnabled()
+        page.undo_button.click()
+        assert node.pos == origin and page.redo_button.isEnabled()
+        page.redo_button.click()
+        assert node.pos == moved
+        canvas._node_press(widget, start, Qt.NoModifier)
+        canvas._drag_to(start + QPointF(5, 6))
+        QTest.keySequence(canvas, undo)
+        assert canvas._drag is None and node.pos == moved
+        QTest.keySequence(canvas, undo)
+        assert node.pos == origin
+        QTest.keySequence(canvas, redo)
+        assert node.pos == moved
+        page.section_switch.set_current(1, animate=False)
+        assert page.undo_button.isHidden() and page.redo_button.isHidden()
+        page.section_switch.set_current(0, animate=False)
+        page.restore_preset()
+        assert not page.undo_button.isEnabled() and not page.redo_button.isEnabled()
+    finally:
+        page.close()
+
+
 @check("主窗口初次进入完整展示示例，说明页、属性面板及切页保留编辑视图")
 def _():
     from demo.main_window import MainWindow
