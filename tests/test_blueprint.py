@@ -1426,6 +1426,53 @@ def _():
     canvas.close()
 
 
+@check("画布：平移与框选接收松手时的最终位移，右击菜单保留点击容差")
+def _():
+    register_test_types()
+    graph, canvas = make_canvas()
+    try:
+        a = canvas.add_node_at("load_image", QPointF(270, 140))
+        b = canvas.add_node_at("resize", QPointF(600, 180))
+        graph.clear_history()
+        viewport = canvas._viewport
+        target = canvas.node_widget(a.id)
+        menus = []
+        canvas._open_node_menu = lambda node, _pos: menus.append(node.node.id)
+        QTest.mousePress(viewport, Qt.MiddleButton, pos=QPoint(20, 28))
+        QTest.mouseMove(viewport, QPoint(80, 58))
+        assert_eq(canvas._offset, QPointF(60, 30))
+        QTest.mouseRelease(viewport, Qt.MiddleButton, pos=QPoint(120, 68))
+        assert_eq(canvas._offset, QPointF(100, 40))
+        assert_eq(target.pos(), QPoint(370, 180))
+        QTest.mousePress(viewport, Qt.LeftButton, pos=QPoint(12, 18))
+        QTest.mouseMove(viewport, QPoint(60, 50))
+        QTest.mouseRelease(viewport, Qt.LeftButton, pos=QPoint(510, 300))
+        assert_eq(canvas.selected_nodes(), [a.id])
+        QTest.mousePress(viewport, Qt.LeftButton, Qt.ControlModifier, QPoint(940, 520))
+        QTest.mouseRelease(viewport, Qt.LeftButton, Qt.ControlModifier, QPoint(712, 236))
+        assert_eq(set(canvas.selected_nodes()), {a.id, b.id})
+        for widget in (target, viewport):
+            initial = QPointF(canvas._offset)
+            QTest.mousePress(widget, Qt.RightButton, pos=QPoint(12, 8))
+            QTest.mouseRelease(widget, Qt.RightButton, pos=QPoint(32, 16))
+            assert_eq(canvas._offset, initial + QPointF(20, 8))
+            assert_true(not canvas._rpan and canvas._rpress is None)
+        assert_eq(menus, [])
+        QTest.mousePress(target, Qt.RightButton, pos=QPoint(12, 8))
+        QTest.mouseRelease(target, Qt.RightButton, pos=QPoint(14, 9))
+        assert_eq(menus, [a.id])
+        QTest.keyPress(canvas, Qt.Key_Space)
+        initial = QPointF(canvas._offset)
+        QTest.mousePress(viewport, Qt.LeftButton, pos=QPoint(88, 48))
+        QTest.mouseRelease(viewport, Qt.LeftButton, pos=QPoint(28, 18))
+        QTest.keyRelease(canvas, Qt.Key_Space)
+        assert_eq(canvas._offset, initial - QPointF(60, 30))
+        assert_eq(target.pos(), canvas.scene_to_view(a.pos).toPoint())
+        assert_true(not graph.can_undo() and not canvas._gesture_deferred)
+    finally:
+        canvas.close()
+
+
 @check("画布：橡皮筋框选选中、Delete 删除连带边")
 def _():
     register_test_types()
