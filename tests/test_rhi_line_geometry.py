@@ -6,6 +6,7 @@ import sys
 import traceback
 
 import numpy as np
+from PySide6.QtGui import QShader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -58,9 +59,19 @@ def bounded_geometry() -> None:
         assert np.isfinite(vertices).all() and np.all(vertices[:, 5] == 1)
 
 
+def shaders() -> None:
+    directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit/charts/shaders"
+    for name, stage in (("vert", QShader.Stage.VertexStage), ("frag", QShader.Stage.FragmentStage)):
+        shader = QShader.fromSerialized((directory / f"line.{name}.qsb").read_bytes())
+        assert shader.isValid() and shader.stage() == stage
+        formats = {key.source().name for key in shader.availableShaders()}
+        assert {"SpirvShader", "HlslShader", "MslShader", "GlslShader"} <= formats
+
+
 def main() -> int:
     failures = []
-    for label, callback in (("可见区间、所有权和边界输入", edge_cases),
+    for label, callback in (("离线着色器阶段和跨后端格式", shaders),
+                            ("可见区间、所有权和边界输入", edge_cases),
                             ("百万点索引、极值与有界三角形批次", bounded_geometry)):
         try:
             callback()
