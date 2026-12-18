@@ -2143,7 +2143,7 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
-类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见 `BP_SPEC.md`。
+类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见 `BP_SPEC.md`。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。该示例数据只属于 Demo，UIKit 不内置这组数据。
 
 ### 9.1 核心概念
 
