@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QMainWindow, QWidget
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
-from run_realtime import SEED, frame_metrics
+from run_realtime import SEED, frame_metrics, timing_summary
 
 
 def make_chart(index: int, parent: QWidget) -> tuple[ChartWidget, list[np.ndarray]]:
@@ -55,7 +55,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--warmup", type=float, default=1.0)
     parser.add_argument("--seconds", type=float, default=10.0)
-    parser.add_argument("--interval", type=int, default=100)
+    parser.add_argument("--interval", type=int, default=16)
     args = parser.parse_args()
     if args.warmup < 0 or args.seconds <= 0 or args.interval <= 0:
         parser.error("warmup、seconds 和 interval 必须有效")
@@ -145,10 +145,10 @@ def main() -> int:
         "widget_after": widget_after,
         "widget_stable": state["widget_before"] == widget_after,
         "metrics": metrics,
-        "sync_times_ms": {str(index): values
-                          for index, values in state["sync_times"].items()},
-        "paint_times_ms": {str(index): values
-                           for index, values in state["paint_times"].items()},
+        "sync_timing_ms": {str(index): timing_summary(values)
+                            for index, values in state["sync_times"].items()},
+        "paint_timing_ms": {str(index): timing_summary(values)
+                             for index, values in state["paint_times"].items()},
         "all_frame_samples": sum(metric["frames"] for metric in output_metrics),
         "functional_pass": functional_pass,
         "performance_pass": performance_pass,
