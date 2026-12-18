@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QByteArray, QEvent, QPoint, QTimer, Qt, Signal
-from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, set_font, set_property
+from ._window_geometry import restore_client_geometry
 from .layout import _DOCK_STATE_LIMIT, PanelPlacement, WorkspaceLayout
 
 __all__ = [
@@ -445,7 +446,7 @@ class DockManager(QWidget):
                 raise ValueError("浮动几何必须是四元数组")
             try:
                 geometry = tuple(int(value) for value in geometry)
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError, OverflowError) as exc:
                 raise ValueError("浮动几何必须是整数四元数组") from exc
             if len(geometry) != 4 or geometry[2] <= 0 or geometry[3] <= 0:
                 raise ValueError("浮动几何的宽高必须为正数")
@@ -896,16 +897,7 @@ class DockManager(QWidget):
             return
         if width <= 0 or height <= 0:
             return
-        screen = QGuiApplication.screenAt(QPoint(x, y))
-        if screen is None:
-            screen = QGuiApplication.primaryScreen()
-        if screen is not None:
-            available = screen.availableGeometry()
-            width = min(width, available.width())
-            height = min(height, available.height())
-            x = max(available.left(), min(x, available.right() - width + 1))
-            y = max(available.top(), min(y, available.bottom() - height + 1))
-        dock.setGeometry(x, y, width, height)
+        restore_client_geometry(dock, (x, y, width, height))
 
     def _add_missing_panel(self, placement: PanelPlacement) -> QDockWidget:
         area = placement.area if placement.area in _AREAS else "left"
