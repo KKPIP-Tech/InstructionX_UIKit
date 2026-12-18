@@ -141,8 +141,11 @@ def measure(page, action, seconds, path, profile=False):
     if profile:
         app.profiler = diagnostics
     settle_ms = None
-    button = Qt.MiddleButton if action == "pan" else Qt.LeftButton
-    start = center if action == "pan" else corner
+    panning = action in ("pan", "pan_pixels")
+    button = Qt.MiddleButton if panning else Qt.LeftButton
+    start = center if panning else corner
+    size = viewport.renderTarget().pixelSize()
+    ux, uy = viewport.width() / size.width(), viewport.height() / size.height()
     step = 0
     initial = perf_counter()
     last = initial
@@ -161,7 +164,8 @@ def measure(page, action, seconds, path, profile=False):
                      (submitted - begin) * 1000, (submitted - last) * 1000,
                      canvas.zoom(), canvas._offset.x(), canvas._offset.y(),
                      len(canvas.selected_nodes()), viewport.sync_times[-1], viewport.paint_times[-1],
-                     (cpu - previous_cpu) * 1000))
+                     (cpu - previous_cpu) * 1000,
+                     int(getattr(viewport._component_scene, "image", None) is not None)))
         previous_cpu = cpu
         if profile and (submitted - last >= 0.1 or kind == "release"
                         or submitted - (samples[-1] if samples else before)["time"] >= 1):
@@ -181,15 +185,19 @@ def measure(page, action, seconds, path, profile=False):
             else:
                 if step == 0:
                     mouse(viewport, QEvent.MouseButtonPress, start, button)
-                if action == "pan":
+                if panning:
                     delta = QPointF(120 * math.sin(0.19 * (step + 1)),
                                     68 * math.sin(0.29 * (step + 1)))
+                    if action == "pan_pixels":
+                        # 与小数轨迹使用相同振幅，按实际目标分辨率给出整物理像素。
+                        delta = QPointF(round(delta.x() / ux) * ux,
+                                        round(delta.y() / uy) * uy)
                 else:
                     delta = QPointF(210 + 135 * math.sin(step * 0.17),
                                     170 + 96 * math.cos(step * 0.21))
                 assert canvas.rect().contains((start + delta).toPoint())
                 mouse(viewport, QEvent.MouseMove, start + delta, button)
-                if action == "pan":
+                if panning:
                     assert (canvas._offset - origin - delta).manhattanLength() < 1e-6
                 else:
                     assert canvas._band == (start, start + delta)
@@ -213,7 +221,7 @@ def measure(page, action, seconds, path, profile=False):
             begin = perf_counter()
             mouse(viewport, QEvent.MouseButtonRelease, end, button)
             record("release", begin)
-            if action == "pan":
+            if panning:
                 assert (canvas._offset - origin - end + start).manhattanLength() < 1e-6
             else:
                 assert expected and set(canvas.selected_nodes()) == expected
@@ -226,7 +234,7 @@ def measure(page, action, seconds, path, profile=False):
             writer = csv.writer(stream)
             writer.writerow(("kind", "input_ms", "dispatch_ms", "submission_ms",
                              "latency_ms", "gap_ms", "zoom", "x", "y", "selected",
-                             "sync_ms", "paint_ms", "thread_ms"))
+                             "sync_ms", "paint_ms", "thread_ms", "node_layer"))
             writer.writerows(rows)
     return {
         "action": action, "seconds": last - initial, "steps": step, "trace": path.name,
@@ -235,6 +243,8 @@ def measure(page, action, seconds, path, profile=False):
         "dispatch": summarize([row[2] for row in rows]),
         "sync": summarize([row[10] for row in rows]),
         "paint": summarize([row[11] for row in rows]),
+        "node_layer_frames": sum(row[13] for row in rows),
+        "target_pixels": size.toTuple(),
         "selected": len(canvas.selected_nodes()),
         "release_ms": rows[-1][4] if rows[-1][0] == "release" else None,
         "zoom_settle_including_timer_ms": settle_ms,
@@ -250,8 +260,9 @@ def main():
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--profile-events", action="store_true",
                         help="附加记录每秒和长间隔的资源及 Qt 最慢事件，计时开销单列")
-    parser.add_argument("--actions", choices=("pan", "zoom", "band"), nargs="+",
-                        default=["pan", "zoom", "band"])
+    parser.add_argument("--actions", choices=("pan", "pan_pixels", "zoom", "band"), nargs="+",
+                        default=["pan", "zoom", "band"],
+                        help="pan 使用连续小数轨迹，pan_pixels 附加整物理像素轨迹，均为定向 Qt 事件")
     parser.add_argument("--output", type=Path, default=ROOT / "temp/blueprint_interaction.json")
     args = parser.parse_args()
     if not math.isfinite(args.seconds) or args.seconds < 1 or args.rounds < 1:
