@@ -187,6 +187,7 @@ class NodeWidget(QFrame):
         self._canvas_clipped = False
         self._scale = 1.0
         self._handles = {}
+        self._handles_ready = False
         self._body = None
         self._spinner = None
         self._pulse_timer = None
@@ -211,10 +212,13 @@ class NodeWidget(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, False)
         self.setMouseTracking(True)
 
-        self._sync_handles()
-
         # 自定义体 / 缺省 properties 展示（按 owner 解析注册表，画布传入）
         spec = NodeRegistry.instance().spec(node.type_name, owner=self._owner)
+        # 画布外独立构造及自定义节点体保留原来的初始化顺序。普通节点的
+        # 绘制与边端点只使用模型坐标，屏幕外不需要提前创建输入控件。
+        if (getattr(parent, "_canvas", None) is None
+                or (spec is not None and (spec.visual_id or spec.body_builder is not None))):
+            self._sync_handles()
         if spec is not None and spec.visual_id:
             self._visual_id = str(spec.visual_id)
             self._visual_release = _VisualRelease()
@@ -407,6 +411,7 @@ class NodeWidget(QFrame):
 
     def _sync_handles(self) -> None:
         """按方向与 ID 增量维护热区，不影响正在使用的既有引脚。"""
+        self._handles_ready = True
         pins = {(p.direction, p.id): p for p in self.node.inputs + self.node.outputs}
         for key in self._handles.keys() - pins.keys():
             old = self._handles.pop(key)
@@ -425,12 +430,20 @@ class NodeWidget(QFrame):
                 handle.pin = pin
                 handle.setToolTip(f"{pin.name} ({pin.data_type})")
 
+    def _ensure_handles(self) -> None:
+        """首次可见或显式访问时建立原生热区，后续隐藏保留已交给宿主的对象。"""
+        if not self._handles_ready:
+            self._sync_handles()
+            self._arrange_children()
+
     def _arrange_children(self) -> None:
         """把子控件（引脚热区 / 自定义体 / 旋转圈）按视图系数落位。"""
         s = self._scale
         hs = max(8.0, PIN_HANDLE * s)
-        for handle in self._handles.values():
-            c = self.pin_logical_center(handle.pin)
+        for key, handle in self._handles.items():
+            c = self._pin_offsets.get(key)
+            if c is None:
+                c = self.pin_logical_center(handle.pin)
             handle.setGeometry(int(c.x() * s - hs / 2), int(c.y() * s - hs / 2),
                                int(hs), int(hs))
         if self._body is not None and not self._body.isHidden():
@@ -464,6 +477,7 @@ class NodeWidget(QFrame):
             direction: 可选 ``PinDirection``。输入 / 输出同名 id 时必须
                 指定方向；省略时按先输入后输出返回首个命中。
         """
+        self._ensure_handles()
         if direction is not None:
             return self._handles.get((direction, pin_id))
         return (self._handles.get((PinDirection.Input, pin_id))
@@ -696,6 +710,7 @@ class NodeWidget(QFrame):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._ensure_handles()
         self._sync_activity()
 
     def hideEvent(self, event) -> None:
@@ -723,7 +738,8 @@ class NodeWidget(QFrame):
         self.update()
 
     def _on_node_changed(self) -> None:
-        self._sync_handles()
+        if self._handles_ready:
+            self._sync_handles()
         self._sync_visual()
         self._relayout()
         # 父控件可能是画布或画布内的绘制视口（viewport.py），逐级找落位回调
