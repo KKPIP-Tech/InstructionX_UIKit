@@ -7,6 +7,7 @@ import math
 import os
 import operator
 
+import numpy as np
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
@@ -32,6 +33,7 @@ class LinePrimitiveView(QWidget):
         self._values = line_values([])
         self._range = (0, 0)
         self._cached = self._key = None
+        self._changed = None
         self._surface = None
         self._reason = ""
         self.setAttribute(Qt.WA_OpaquePaintEvent)
@@ -63,6 +65,30 @@ class LinePrimitiveView(QWidget):
         self._values = line_values(values)
         self.set_visible_range(0, len(self._values))
 
+    def update_data(self, start: int, values) -> None:
+        """从原始下标 start 起等长替换一段数值，保持可见区间和其余数据不变。"""
+        start = operator.index(start)
+        patch = line_values(values)
+        stop = start + len(patch)
+        if not 0 <= start <= stop <= len(self._values):
+            raise ValueError("折线局部更新超出数据范围")
+        if not len(patch) or np.array_equal(self._values[start:stop], patch):
+            return
+        # 只改动组件独占的副本。几何缓存拥有独立的只读坐标和下标。
+        self._values.flags.writeable = True
+        try:
+            self._values[start:stop] = patch
+        finally:
+            self._values.flags.writeable = False
+        left, right = max(start, self._range[0]), min(stop, self._range[1])
+        if left >= right:
+            return
+        if self._changed is not None:
+            left = min(left, self._changed[0])
+            right = max(right, self._changed[1])
+        self._changed = (left, right)
+        self._request_frame()
+
     def set_visible_range(self, start: int, stop: int) -> None:
         """设置按原始下标截取的半开区间，区间外数据不参与纵向映射。"""
         start, stop = operator.index(start), operator.index(stop)
@@ -70,6 +96,7 @@ class LinePrimitiveView(QWidget):
             raise ValueError("折线可见区间超出数据范围")
         self._range = (start, stop)
         self._cached = self._key = None
+        self._changed = None
         self._request_frame()
 
     def _request_frame(self, *_args):
@@ -77,11 +104,14 @@ class LinePrimitiveView(QWidget):
 
     def _geometry(self, width, height):
         key = (width, height, self.devicePixelRatioF())
-        if key != self._key:
+        if key != self._key or self._changed is not None:
             self._cached = line_geometry(
                 self._values, width, height, self._stroke * key[2], *self._range,
+                previous=self._cached if key == self._key else None,
+                changed=self._changed,
             )
             self._key = key
+            self._changed = None
         return self._cached
 
     def render_stats(self) -> dict:

@@ -33,9 +33,43 @@ def line_values(values) -> np.ndarray:
     return result
 
 
+def _patch_indices(
+    visible: np.ndarray, buckets: int, start: int,
+    previous: LineGeometry, changed: tuple[int, int],
+) -> np.ndarray:
+    """仅重新选择与修改区间相交的像素桶，沿用未改动部分的原始下标。"""
+    n = len(visible)
+    if n <= buckets:
+        return previous.indices
+    first = (changed[0] - start) * buckets // n
+    end = (changed[1] - 1 - start) * buckets // n + 1
+    if end - first > 64:
+        # 大批量变化交给向量化采样，避免在 Python 中逐桶遍历。
+        return sample_indices(visible, buckets) + start
+    left = (first * n + buckets - 1) // buckets
+    right = (end * n + buckets - 1) // buckets
+    before, after = previous.indices.searchsorted([start + left, start + right])
+    middle = [start] if left == 0 else []
+    lo = left
+    for bucket in range(first, end):
+        hi = ((bucket + 1) * n + buckets - 1) // buckets
+        values = visible[lo:hi]
+        a, b = int(values.argmin()), int(values.argmax())
+        for i in sorted((a, b)):
+            idx = start + lo + i
+            if not middle or middle[-1] != idx:
+                middle.append(idx)
+        lo = hi
+    if right == n and middle[-1] != start + n - 1:
+        middle.append(start + n - 1)
+    return np.concatenate((previous.indices[:before], np.asarray(middle, dtype=np.int64),
+                           previous.indices[after:]))
+
+
 def line_geometry(
     values: np.ndarray, width: int, height: int, stroke: float,
     start: int = 0, stop: int | None = None,
+    *, previous: LineGeometry | None = None, changed: tuple[int, int] | None = None,
 ) -> LineGeometry:
     """将半开可见区间映射到物理视口，保留首尾并为圆形端帽留边。"""
     if width < 1 or height < 1 or not math.isfinite(stroke) or stroke <= 0:
@@ -48,7 +82,14 @@ def line_geometry(
     inset = min(radius + 1, width * 0.5, height * 0.5)
     span = width - 2 * inset
     buckets = max(2, math.floor(span))
-    local = sample_indices(visible, buckets)
+    if previous is not None and changed is not None:
+        if not start <= changed[0] < changed[1] <= stop:
+            raise ValueError("折线局部更新必须位于当前可见区间")
+        indices = _patch_indices(visible, buckets, start, previous, changed)
+        local = indices - start
+    else:
+        local = sample_indices(visible, buckets)
+        indices = local + start
     points = np.empty((len(local), 2), dtype=np.float32)
     if len(local):
         # 在归一化前缩放，异号且接近浮点上限的值也不会溢出。
@@ -63,7 +104,6 @@ def line_geometry(
             points[:, 1] = inset + fraction * (height - 2 * inset)
         points[:, 0] = (inset + local * (span / (len(visible) - 1))
                         if len(visible) > 1 else width * 0.5)
-    indices = local + start
     indices.flags.writeable = points.flags.writeable = False
     return LineGeometry(indices, points, radius)
 
