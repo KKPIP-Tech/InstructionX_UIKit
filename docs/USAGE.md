@@ -2341,6 +2341,18 @@ graph.clear_history()                             # 保留当前图，清除历�
 画布上的 Delete、Backspace 和右键「断开所有连线」均只生成一条历史。
 撤销会按原顺序恢复模型、分组成员和两端的关联边，宿主仍可监听逐项增删信号。
 
+节点右键菜单的“重命名”和“属性”通过画布转发节点 ID。宿主决定编辑界面、校验规则
+和属性数据。调用 `graph.rename_node(node_id, title)` 记录一次可撤销的标题变更。
+节点不存在或标题未变时返回 `False`。直接调用 `node.set_title()` 仍可用于无历史更新。
+
+```python
+canvas.node_rename_requested.connect(edit_title)
+canvas.node_properties_requested.connect(show_properties)
+```
+
+主 Demo 中，右键选择“重命名”会展开右侧编辑工具并选中标题。按 Enter 或移开焦点
+提交，Esc 取消。空白标题保留原值。选择“属性”会展开对应节点的表单。
+
 已有连线可通过 `graph.reconnect_edge(edge_id, *, from_node=None, from_pin=None, to_node=None, to_pin=None)` 改接任意一端或两端。未指定的字段保留原值。成功返回原 `Edge` 对象，实际变更时图和画布都会发射 `edge_reconnected(edge)`。画布会更新曲线、引脚颜色、命中区域和路径高亮。连接不存在的端口、重复连线、方向或类型不匹配、自连都会返回 `None`，原图和历史保持不变。改接到已有连线的非 `multi` 输入会替换原线，撤销一次即可恢复两条线。
 
 ```python

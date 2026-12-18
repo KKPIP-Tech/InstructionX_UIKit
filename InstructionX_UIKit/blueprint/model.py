@@ -707,6 +707,17 @@ class BlueprintGraph(QObject):
         """按 id 取节点，不存在返回 ``None``。"""
         return self._nodes.get(node_id)
 
+    def rename_node(self, node_id: str, title: str) -> bool:
+        """修改节点标题并记录一次历史，标题校验规则由调用方决定。"""
+        node = self.node(node_id)
+        title = str(title)
+        if node is None or node.title == title:
+            return False
+        previous = node.title
+        node.set_title(title)
+        self._record_history(lambda: node.set_title(previous), lambda: node.set_title(title))
+        return True
+
     def nodes(self) -> list:
         """全部节点列表（插入序）。"""
         return list(self._nodes.values())
