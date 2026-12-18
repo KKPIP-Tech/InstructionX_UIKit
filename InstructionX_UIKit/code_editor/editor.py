@@ -55,6 +55,7 @@ __all__ = ["CodeEditor"]
 
 _BRACKETS_OPEN = "([{"
 _BRACKETS_CLOSE = ")]}"
+_BRACKETS = frozenset(_BRACKETS_OPEN + _BRACKETS_CLOSE)
 _BRACKET_PAIR = {")": "(", "]": "[", "}": "{"}
 _WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _NON_BMP = re.compile(r"[\U00010000-\U0010ffff]")
@@ -910,9 +911,15 @@ class CodeEditor(QWidget):
     # 括号匹配
     # ------------------------------------------------------------------
     def _update_bracket_match(self) -> None:
-        text = self.text()
         pos = self._text.textCursor().position()
-        if self._text.document().characterCount() != len(text) + 1:
+        doc = self._text.document()
+        # Qt 光标以 UTF-16 为单位，ASCII 括号只占一个单元。普通导航无需复制整篇文档。
+        if (doc.characterAt(pos) not in _BRACKETS
+                and (not pos or doc.characterAt(pos - 1) not in _BRACKETS)):
+            self._regions.set_bracket_pair([])
+            return
+        text = self.text()
+        if doc.characterCount() != len(text) + 1:
             pos = _python_position(text, pos)
         pair = self._find_bracket_pair(text, min(pos, len(text)))
         if pair:
@@ -988,10 +995,10 @@ class CodeEditor(QWidget):
         """在光标前 / 后查找括号并配对其搭档，返回 ``[(a,a+1),(b,b+1)]``。"""
         idx = -1
         ch = ""
-        if pos > 0 and text[pos - 1] in _BRACKETS_OPEN + _BRACKETS_CLOSE:
+        if pos > 0 and text[pos - 1] in _BRACKETS:
             idx = pos - 1
             ch = text[idx]
-        elif pos < len(text) and text[pos] in _BRACKETS_OPEN + _BRACKETS_CLOSE:
+        elif pos < len(text) and text[pos] in _BRACKETS:
             idx = pos
             ch = text[idx]
         if idx < 0:
