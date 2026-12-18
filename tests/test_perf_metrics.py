@@ -88,5 +88,51 @@ def _():
     assert frame_metrics("empty", [0.0])["pass"] is False
 
 
+@check("同屏各图独立判定，保留单次长间隔、缺样和采样过短的失败")
+def _():
+    from tests.perf.run_multi_chart_wall import FrameSamples, summarize_frames
+
+    def series(stamps):
+        samples = FrameSamples()
+        for i, stamp in enumerate(stamps):
+            samples.append(stamp, i, 1.5, 2.5)
+        return samples
+
+    regular = [n / 120 for n in range(121)]
+    rows = [series(regular), series(regular[:-1]), series([]), series([0.0]),
+            series([0] + [t + 0.125 for t in regular])]
+    result = summarize_frames(rows, 1.0)
+    assert result["0"]["pass"] and result["0"]["requested_span"]
+    assert all(not result[key]["pass"] for key in ("1", "2", "3", "4"))
+    assert all(not result[key]["requested_span"] for key in ("1", "2", "3"))
+    assert result["4"]["at_least_100_ms"] == 1 and result["4"]["average_fps"] > 60
+
+
+@check("逐图帧与生产记录分离，文件摘要及相对时间可复算")
+def _():
+    import csv
+    import hashlib
+    from tempfile import TemporaryDirectory
+    from tests.perf.run_multi_chart_wall import FrameSamples, write_trace
+
+    frames = FrameSamples()
+    frames.append(2.5, 7, 1.5, 2.5)
+    frames.append(2.625, 8, 1.0, 2.1)
+    (ROOT / "temp").mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=ROOT / "temp") as directory:
+        trace = Path(directory, "wall.01.csv")
+        ticks = trace.with_suffix(".ticks.csv")
+        checks = write_trace(trace, [frames, frames], 2, [(7, 2.25, 3), (8, 2.6, 4)])
+        for path in (trace, ticks):
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == checks[path.name]
+        samples = list(csv.DictReader(trace.read_text(encoding="utf-8").splitlines()))
+        assert [s["gap_ms"] for s in samples] == ["", "125.0", "", "125.0"]
+        assert samples[3]["chart"] == "1" and samples[3]["latest_producer_tick"] == "8"
+        assert samples[3]["submission_ms"] == "625.0"
+        updates = list(csv.DictReader(ticks.read_text(encoding="utf-8").splitlines()))
+        assert [s["tick"] for s in updates] == ["7", "8"]
+        assert updates[0]["start_ms"] == "250.0"
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)
