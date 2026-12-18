@@ -105,7 +105,8 @@ def blueprint_scene_key(canvas):
               for node_id, widget in canvas._node_widgets.items()),
         tuple(canvas._selected_nodes), tuple(canvas._selected_edges),
         tuple((edge_id, edge.hovered, edge.selected, edge.flowing)
-              for edge_id, edge in canvas._edge_widgets.items()),
+              for edge_id, edge in canvas._edge_widgets.items()
+              if edge.hovered or edge.selected or edge.flowing),
         None if canvas._wire is None else (
             canvas._wire.start, canvas._wire.end, canvas._wire.magnet),
         repr(canvas._wire_target), repr(canvas._band), canvas._drag_moved,
@@ -219,11 +220,8 @@ def _groups(commands, canvas):
     commands.append(("restore",))
 
 
-def _edges(commands, canvas, flowing=None):
-    visible_scene = canvas._visible_scene_rect()
-    commands.append(("save",))
-    commands.append(("translate", QPointF(canvas._offset)))
-    commands.append(("scale", canvas._zoom, canvas._zoom))
+def _edge_paths(commands, canvas, edge_ids, flowing):
+    """按原始次序合并连续同样式路径。"""
     batch_key = None
     batch_path = None
 
@@ -235,7 +233,6 @@ def _edges(commands, canvas, flowing=None):
             batch_key = None
             batch_path = None
 
-    edge_ids = canvas._edge_spatial_index.query(visible_scene)
     for edge_id in edge_ids:
         edge = canvas._edge_widgets.get(edge_id)
         if edge is None:
@@ -265,6 +262,64 @@ def _edges(commands, canvas, flowing=None):
             batch_path = QCanvasPath()
         batch_path.addPath(path)
     flush_batch()
+
+
+def _drag_edge_runs(canvas, visible_scene):
+    """将静止路径按运动边分段，保留重叠处先后顺序和跨视口进出的边。"""
+    moving = canvas._drag[1]
+    key = (canvas.graph.revision, visible_scene, ThemeManager.instance().mode,
+           tuple(moving),
+           tuple((nid, w._layout_rev, w.node.pos.x(), w.node.pos.y())
+                 for nid, w in canvas._node_widgets.items() if nid not in moving),
+           tuple((eid, w.hovered, w.selected, w.flowing)
+                 for eid, w in canvas._edge_widgets.items()
+                 if w.hovered or w.selected or w.flowing))
+    cache = getattr(canvas, "_canvas_drag_edges", None)
+    if cache is not None and cache[0] == key:
+        return cache[1]
+    dynamic = {e.id for nid in moving for e in canvas.graph.edges_of(nid)}
+    visible = set(canvas._edge_spatial_index.query(visible_scene))
+    runs = []
+    batch = []
+
+    def flush():
+        if batch:
+            paths = []
+            _edge_paths(paths, canvas, batch, False)
+            runs.append((tuple(paths), None))
+            batch.clear()
+
+    for eid in canvas._edge_widgets:
+        if eid in dynamic:
+            flush()
+            if not runs or runs[-1][0] is not None:
+                runs.append((None, []))
+            runs[-1][1].append(eid)
+        elif eid in visible:
+            batch.append(eid)
+    flush()
+    canvas._canvas_drag_edges = (key, runs)
+    return runs
+
+
+def _edges(commands, canvas, flowing=None):
+    visible_scene = canvas._visible_scene_rect()
+    commands.append(("save",))
+    commands.append(("translate", QPointF(canvas._offset)))
+    commands.append(("scale", canvas._zoom, canvas._zoom))
+    if (flowing is False and canvas._drag_moved and canvas._drag is not None
+            and len(canvas._edge_widgets) >= 128):
+        for batch, ids in _drag_edge_runs(canvas, visible_scene):
+            if batch is not None:
+                commands.extend(batch)
+            else:
+                visible = (eid for eid in ids
+                           if visible_scene.intersects(canvas._edge_widgets[eid].bounding_rect()))
+                _edge_paths(commands, canvas, visible, False)
+    else:
+        if flowing is False:
+            canvas._canvas_drag_edges = None
+        _edge_paths(commands, canvas, canvas._edge_spatial_index.query(visible_scene), flowing)
     commands.append(("restore",))
 
 
