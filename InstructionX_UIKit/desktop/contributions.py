@@ -1198,7 +1198,10 @@ class NavigationContributionHost(QObject):
             return
         if navigation_id not in self._contexts:
             return
-        contribution.activate(self._contexts[navigation_id])
+        context = self._contexts[navigation_id]
+        if (self._menu.item_enabled(navigation_id) and contribution.is_visible(context)
+                and contribution.is_enabled(context)):
+            contribution.activate(context)
 
 
 MenuFactory = Callable[[Any, QWidget | None], QMenu]
