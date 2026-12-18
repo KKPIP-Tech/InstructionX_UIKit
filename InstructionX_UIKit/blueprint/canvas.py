@@ -20,7 +20,7 @@
 """
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 import math
@@ -1358,6 +1358,18 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def keyPressEvent(self, event) -> None:
+        undo = event.matches(QKeySequence.StandardKey.Undo)
+        if undo or event.matches(QKeySequence.StandardKey.Redo):
+            # 尚未提交的手势先取消，不能让稍后的松手覆盖回放后的坐标。
+            if self._wire is not None or self._drag is not None:
+                self._cancel_wire()
+                self._cancel_drag()
+            elif undo:
+                self.graph.undo()
+            else:
+                self.graph.redo()
+            event.accept()
+            return
         if event.key() == Qt.Key_Escape and self._wire is not None:
             self._cancel_wire()
             event.accept()
