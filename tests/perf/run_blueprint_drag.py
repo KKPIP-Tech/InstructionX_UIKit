@@ -84,8 +84,17 @@ class Trace(QObject):
 
 def drag(window, page, node_id, zoom):
     from tests.perf.native_input import (
-        client_to_physical, cursor_pos, is_foreground, left_button, move_to,
+        client_to_physical, cursor_pos, is_foreground, left_button,
     )
+    from ctypes import WinDLL
+
+    def move_to(x, y):
+        # 指针若被使用者移动，立即放弃，不重试或覆盖外部输入。
+        if not user32.SetCursorPos(x, y) or cursor_pos() != (x, y):
+            raise RuntimeError("系统指针不可控，已停止本轮输入")
+        return x, y
+
+    user32 = WinDLL("user32", use_last_error=True)
 
     canvas = page.canvas
     canvas.set_zoom(zoom)
@@ -99,7 +108,9 @@ def drag(window, page, node_id, zoom):
     pressed = False
     trace = Trace(canvas, target)
     try:
-        if not is_foreground(window) or QApplication.mouseButtons() != Qt.NoButton:
+        QTest.qWait(180)
+        if (not is_foreground(window) or QApplication.mouseButtons() != Qt.NoButton
+                or cursor_pos() != origin or QApplication.keyboardModifiers() != Qt.NoModifier):
             raise RuntimeError("Demo 未取得前台或已有按键按下")
         current = move_to(*client_to_physical(canvas, start))
         QTest.qWait(45)
@@ -174,7 +185,7 @@ def drag(window, page, node_id, zoom):
     finally:
         if pressed:
             left_button(False)
-        if cursor_pos() == current:
+        if current != origin and cursor_pos() == current and is_foreground(window):
             move_to(*origin)
         trace.detach()
 
@@ -191,9 +202,13 @@ def main():
         parser.error("本脚本需要 Windows 原生输入及显式 --native-mouse 参数")
     if not 0.5 <= args.zoom <= 1.5:
         parser.error("本次拖动轨迹适用的缩放范围为 0.5 至 1.5")
-    from tests.perf.native_input import activate_window
+    from tests.perf.native_input import cursor_pos, is_foreground
 
     app = QApplication.instance() or QApplication([])
+    original = cursor_pos()
+    QTest.qWait(400)
+    if cursor_pos() != original or QApplication.mouseButtons() != Qt.NoButton:
+        raise RuntimeError("已有指针活动，未打开测试窗口")
     ThemeManager.instance().apply(app)
     window = MainWindow()
     window.resize(1440, 900)
@@ -207,7 +222,8 @@ def main():
             ids = ["demo-large-node-510"]
         else:
             ids = [page.preset_ids[1], page.preset_ids[3]]
-        assert activate_window(window)
+        if not is_foreground(window) or cursor_pos() != original:
+            raise RuntimeError("窗口未取得前台或指针已移动，未发送任何输入")
         viewport = page.canvas._viewport
         assert viewport.active_backend() == "canvas-widget"
         report = {
