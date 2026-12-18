@@ -299,6 +299,8 @@ class BlueprintNode(QObject):
             node.add_input("img", "图像", "image")
             node.add_input("in", "进入", "exec", multi=True)
         """
+        if self.pin(pin_id, PinDirection.Input) is not None:
+            raise ValueError(f"输入引脚 ID 重复: {pin_id}")
         pin = Pin(pin_id, name if name is not None else pin_id,
                   PinDirection.Input, data_type, multi)
         self.inputs.append(pin)
@@ -308,6 +310,8 @@ class BlueprintNode(QObject):
     def add_output(self, pin_id: str, name: str = None, data_type: str = "any",
                    multi: bool = False) -> Pin:
         """追加一个输出引脚并返回它（参数同 ``add_input``）。"""
+        if self.pin(pin_id, PinDirection.Output) is not None:
+            raise ValueError(f"输出引脚 ID 重复: {pin_id}")
         pin = Pin(pin_id, name if name is not None else pin_id,
                   PinDirection.Output, data_type, multi)
         self.outputs.append(pin)

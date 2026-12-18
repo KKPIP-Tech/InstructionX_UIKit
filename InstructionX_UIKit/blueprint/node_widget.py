@@ -208,9 +208,7 @@ class NodeWidget(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, False)
         self.setMouseTracking(True)
 
-        # 引脚热区（键 = (方向, 引脚 id)：输入 / 输出允许同名 id）
-        for pin in node.inputs + node.outputs:
-            self._handles[(pin.direction, pin.id)] = PinHandle(self, pin)
+        self._sync_handles()
 
         # 自定义体 / 缺省 properties 展示（按 owner 解析注册表，画布传入）
         spec = NodeRegistry.instance().spec(node.type_name, owner=self._owner)
@@ -413,6 +411,26 @@ class NodeWidget(QFrame):
             getattr(self.parentWidget(), "supports_node_proxy", False)
             and not self._body_visible())
         self._arrange_children()
+
+    def _sync_handles(self) -> None:
+        """按方向与 ID 增量维护热区，不影响正在使用的既有引脚。"""
+        pins = {(p.direction, p.id): p for p in self.node.inputs + self.node.outputs}
+        for key in self._handles.keys() - pins.keys():
+            old = self._handles.pop(key)
+            old.hide()
+            old.deleteLater()
+        canvas = getattr(self.parentWidget(), "_canvas", None)
+        for key, pin in pins.items():
+            handle = self._handles.get(key)
+            if handle is None:
+                handle = PinHandle(self, pin)
+                self._handles[key] = handle
+                if canvas is not None:
+                    handle.installEventFilter(canvas)
+                handle.show()
+            else:
+                handle.pin = pin
+                handle.setToolTip(f"{pin.name} ({pin.data_type})")
 
     def _arrange_children(self) -> None:
         """把子控件（引脚热区 / 自定义体 / 旋转圈）按视图系数落位。"""
@@ -682,6 +700,7 @@ class NodeWidget(QFrame):
         self.update()
 
     def _on_node_changed(self) -> None:
+        self._sync_handles()
         self._sync_visual()
         self._relayout()
         # 父控件可能是画布或画布内的绘制视口（viewport.py），逐级找落位回调
