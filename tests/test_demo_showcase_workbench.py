@@ -83,6 +83,12 @@ def main() -> int:
     properties = page.findChild(PropertyGrid, "showcase-property-grid")
     check("Demo 属性 Dock 使用 Demo 提供的 PropertyGrid 数据",
           properties is not None and properties.value("sample_rows") == 6)
+    check("Demo 属性 Dock 展示多类型编辑器",
+          properties is not None
+          and properties.value("format").value == "JSON"
+          and properties.value("release_date").isoformat() == "2026-12-18"
+          and properties.value("accent").isValid()
+          and properties.value("metadata")["source"] == "Demo")
 
     grid = page.findChild(DataGrid, "showcase-data-grid")
     check("Demo DataGrid 使用 Demo 自己提供的六行数据", grid is not None
