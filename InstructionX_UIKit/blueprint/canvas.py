@@ -1603,6 +1603,15 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     # 网格（平铺纹理缓存）
     # ------------------------------------------------------------------
+    def _grid_spacing(self) -> float:
+        """返回两个后端共用的逻辑点距，分数缩放下保留小数。"""
+        step = 24.0 * self._zoom
+        while step < 18.0:
+            step *= 2.0
+        while step > 72.0:
+            step /= 2.0
+        return step
+
     def _grid_tile(self, step_px: float) -> QPixmap:
         """网格平铺块（按 间距档位 / 颜色 / DPR 缓存）。
 
@@ -1610,19 +1619,21 @@ class BlueprintCanvas(QWidget):
         替代逐点 ``drawEllipse`` 的双层循环（4K 下约 1.4 万次/帧）。
         """
         dpr = self.devicePixelRatioF()
-        si = max(2, int(round(step_px)))
         color = QColor(str(T("color.border")))
-        key = (si, color.rgba(), dpr)
+        key = (step_px, color.rgba(), dpr)
         if self._grid_tile_key == key and self._grid_tile_cache is not None:
             return self._grid_tile_cache
-        pm = QPixmap(max(1, int(si * dpr + 0.5)), max(1, int(si * dpr + 0.5)))
-        pm.setDevicePixelRatio(dpr)
+        # 贴图尺寸只能取整数。用实际像素数反算贴图 DPR，避免每格
+        # 取整的半个像素在连续平铺时累积成显著偏移。
+        pixels = max(1, math.ceil(step_px * dpr))
+        pm = QPixmap(pixels, pixels)
+        pm.setDevicePixelRatio(pixels / step_px)
         pm.fill(Qt.transparent)
         tp = QPainter(pm)
         tp.setRenderHint(QPainter.Antialiasing)
         tp.setPen(Qt.NoPen)
         tp.setBrush(color)
-        side = pm.width() / dpr
+        side = step_px
         for cx, cy in ((0.0, 0.0), (side, 0.0), (0.0, side), (side, side)):
             tp.drawEllipse(QPointF(cx, cy), GRID_DOT_R, GRID_DOT_R)
         tp.end()
@@ -1635,13 +1646,8 @@ class BlueprintCanvas(QWidget):
 
         以缓存平铺纹理一次性铺满（brush 原点跟随 offset 相位）。
         """
-        step = 24.0
-        while step * self._zoom < 18.0:
-            step *= 2.0
-        while step * self._zoom > 72.0:
-            step /= 2.0
-        tile = self._grid_tile(step * self._zoom)
-        side = tile.width() / tile.devicePixelRatioF()
+        side = self._grid_spacing()
+        tile = self._grid_tile(side)
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(tile))
         p.setBrushOrigin(QPointF(self._offset.x() % side, self._offset.y() % side))

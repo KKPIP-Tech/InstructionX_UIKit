@@ -107,12 +107,7 @@ def blueprint_flow_key(canvas):
 
 
 def _grid_scene(canvas):
-    step = 24.0
-    while step * canvas._zoom < 18.0:
-        step *= 2.0
-    while step * canvas._zoom > 72.0:
-        step /= 2.0
-    step *= canvas._zoom
+    step = canvas._grid_spacing()
     ox, oy = canvas._offset.x() % step, canvas._offset.y() % step
     path = QCanvasPath()
     x = ox - math.ceil(ox / step) * step
