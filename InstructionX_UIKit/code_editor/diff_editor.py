@@ -503,7 +503,7 @@ class _RevertSlot(QWidget):
         """hunk 对应的按钮矩形（槽坐标系）；不可见返回 None。"""
         ta = self._owner._ed_left.text_area()
         block = ta.document().findBlockByNumber(hunk.side_line)
-        if not block.isValid():
+        if not block.isValid() or not block.isVisible():
             return None
         geo = ta.blockBoundingGeometry(block).translated(ta.contentOffset())
         vp_top = self.mapFromGlobal(
@@ -529,8 +529,16 @@ class _RevertSlot(QWidget):
             return
         icon = get_icon("arrow-left", 12,
                         QColor(T("color.text.secondary")))
-        for i, hunk in enumerate(self._owner._hunks):
-            r = self._hunk_button_rect(hunk)
+        # 差异块按并排行号有序，只对视口附近的块计算按钮几何。边缘各
+        # 保留一行，让最终裁切继续由实际像素位置决定。
+        hunks = self._owner._hunks
+        ta = self._owner._ed_left.text_area()
+        first = ta.firstVisibleBlock().blockNumber()
+        last = ta.cursorForPosition(ta.viewport().rect().bottomLeft()).blockNumber()
+        start = bisect.bisect_left(hunks, first - 1, key=lambda h: h.side_line)
+        stop = bisect.bisect_right(hunks, last + 1, key=lambda h: h.side_line)
+        for i in range(start, stop):
+            r = self._hunk_button_rect(hunks[i])
             if r is None:
                 continue
             self._btn_rects[i] = r
