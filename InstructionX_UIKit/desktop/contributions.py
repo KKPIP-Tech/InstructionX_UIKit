@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable
+import weakref
 
 from PySide6.QtCore import QObject, QEvent, QPoint, Qt, Signal
 from PySide6.QtGui import QContextMenuEvent, QIcon
 from PySide6.QtWidgets import QMainWindow, QMenu, QMenuBar, QToolBar, QWidget
+from shiboken6 import isValid as _is_valid
 
 from .commands import CommandRegistry, CommandSpec
 from .dock import DockManager, DockPanelSpec
@@ -1663,7 +1665,10 @@ class ContextMenuContributionHost(QObject):
             raise TypeError("registry 必须是 ContextMenuContributionRegistry")
         super().__init__(parent)
         self._registry = registry
-        self._bindings: dict[QWidget, tuple[str, Any, Qt.ContextMenuPolicy]] = {}
+        self._bindings: dict[
+            int,
+            tuple[weakref.ReferenceType[QWidget], str, Any, Qt.ContextMenuPolicy],
+        ] = {}
         registry.unregistered.connect(self._on_registry_unregistered)
 
     @property
@@ -1674,10 +1679,14 @@ class ContextMenuContributionHost(QObject):
     @property
     def bindings(self) -> tuple[tuple[str, QWidget], ...]:
         """返回当前挂载的 ``(menu_id, widget)`` 快照。"""
-        return tuple(
-            (menu_id, widget)
-            for widget, (menu_id, _, _) in self._bindings.items()
-        )
+        result = []
+        for key, (widget_ref, menu_id, _, _) in tuple(self._bindings.items()):
+            widget = widget_ref()
+            if widget is None or not _is_valid(widget):
+                self._bindings.pop(key, None)
+                continue
+            result.append((menu_id, widget))
+        return tuple(result)
 
     def mount(
         self,
@@ -1689,19 +1698,25 @@ class ContextMenuContributionHost(QObject):
         if not isinstance(widget, QWidget):
             raise TypeError("widget 必须是 QWidget")
         menu_id = str(menu_id)
-        if widget in self._bindings:
+        key = id(widget)
+        if key in self._bindings:
             raise ValueError("该 QWidget 已挂载上下文菜单")
         contribution = self._registry.contribution(menu_id)
         if contribution is None:
             raise KeyError(f"未注册的上下文菜单贡献: {menu_id!r}")
-        self._bindings[widget] = (
+        self._bindings[key] = (
+            weakref.ref(widget),
             menu_id,
             context,
             widget.contextMenuPolicy(),
         )
         widget.setContextMenuPolicy(Qt.DefaultContextMenu)
         widget.installEventFilter(self)
-        widget.destroyed.connect(self._on_widget_destroyed)
+        widget.destroyed.connect(
+            lambda _obj=None, binding_key=key: self._on_widget_destroyed(
+                binding_key
+            )
+        )
         self.mounted.emit(menu_id, widget)
         return True
 
@@ -1709,21 +1724,24 @@ class ContextMenuContributionHost(QObject):
         """移除指定 QWidget 上的上下文菜单。"""
         if not isinstance(widget, QWidget):
             raise TypeError("widget 必须是 QWidget")
-        binding = self._bindings.get(widget)
-        if binding is None or binding[0] != str(menu_id):
+        key = id(widget)
+        binding = self._bindings.get(key)
+        if binding is None or binding[1] != str(menu_id):
             return False
         self._remove_widget(widget, emit=True)
         return True
 
     def refresh(self, menu_id: str, widget: QWidget, context: Any = _UNSET) -> bool:
         """更新指定挂载点的宿主上下文。"""
-        binding = self._bindings.get(widget)
-        if binding is None or binding[0] != str(menu_id):
+        key = id(widget)
+        binding = self._bindings.get(key)
+        if binding is None or binding[1] != str(menu_id):
             return False
-        self._bindings[widget] = (
+        self._bindings[key] = (
             binding[0],
-            binding[1] if context is _UNSET else context,
-            binding[2],
+            binding[1],
+            binding[2] if context is _UNSET else context,
+            binding[3],
         )
         return True
 
@@ -1756,10 +1774,11 @@ class ContextMenuContributionHost(QObject):
             return super().eventFilter(watched, event)
         if not isinstance(watched, QWidget) or not isinstance(event, QContextMenuEvent):
             return super().eventFilter(watched, event)
-        binding = self._bindings.get(watched)
+        binding = self._bindings.get(id(watched))
         if binding is None:
             return super().eventFilter(watched, event)
-        menu_id, context, _policy = binding
+        menu_id = binding[1]
+        context = binding[2]
         request = ContextMenuRequest(
             widget=watched,
             local_pos=QPoint(event.pos()),
@@ -1797,22 +1816,22 @@ class ContextMenuContributionHost(QObject):
         emit: bool,
         remove_filter: bool = True,
     ) -> None:
-        binding = self._bindings.pop(widget, None)
+        key = id(widget)
+        binding = self._bindings.pop(key, None)
         if binding is None:
             return
+        original_policy = binding[3]
         if remove_filter:
             widget.removeEventFilter(self)
-            widget.setContextMenuPolicy(binding[2])
+            widget.setContextMenuPolicy(original_policy)
         if emit:
-            self.unmounted.emit(binding[0], widget)
+            self.unmounted.emit(binding[1], widget)
 
-    def _on_widget_destroyed(self, obj: QObject) -> None:
-        for widget in tuple(self._bindings):
-            if widget is obj or widget == obj:
-                self._remove_widget(widget, emit=False, remove_filter=False)
+    def _on_widget_destroyed(self, binding_key: int) -> None:
+        self._bindings.pop(binding_key, None)
 
     def _on_registry_unregistered(self, menu_id: str) -> None:
-        for widget, (bound_id, _, _) in tuple(self._bindings.items()):
+        for bound_id, widget in self.bindings:
             if bound_id == menu_id:
                 self._remove_widget(widget, emit=True)
 
