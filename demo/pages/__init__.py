@@ -113,6 +113,7 @@ USAGE = {
     "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
     # -- 代码编辑器 --------------------------------------------------------
     "log_viewer": 'from InstructionX_UIKit.components import LogViewer\nviewer = LogViewer(max_lines=48)\nviewer.append_lines(lines)\nviewer.set_auto_scroll(True)\nviewer.set_filter_text(keyword)',
+    "task_panel": 'from InstructionX_UIKit.components import TaskItem, TaskPanel\ntasks = TaskPanel(max_tasks=20)\ntasks.set_status_labels(status_labels)\ntasks.upsert_task(TaskItem(task_id, title, "running", 25))\ntasks.update_task(task_id, status="success", progress=100)',
     "code_editor": 'from InstructionX_UIKit.code_editor import (CodeEditor, LanguageProvider,\n    register_language_provider, unregister_language_provider)\nservices = LanguageProvider("rules", ("rule",), highlight, complete, hover)\nregister_language_provider(services)\neditor = CodeEditor()\neditor.set_language("rules")\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移\n# 宿主卸载扩展时调用 unregister_language_provider("rules")',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
     "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)\ntasks.set_status_labels(status_labels)  # TaskPanel 展示宿主提供的状态文案',
@@ -158,6 +159,7 @@ NAV = [
     ("feedback", "组件 · 反馈", _register(feedback.FEEDBACK_PAGES)),
     ("activity", "日志与任务", _register([
         ("log_viewer", "LogViewer 日志查看器", activity.create_log_page),
+        ("task_panel", "TaskPanel 任务面板", activity.create_task_page),
     ])),
     ("anim_property", "动画 · 属性", _register([
         ("anim_property", "属性动画（28）", anim_property.create_page),
