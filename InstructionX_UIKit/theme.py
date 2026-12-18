@@ -520,8 +520,19 @@ def build_qss(tokens: dict) -> str:
         _qss_inputs(c, tokens, img),
         _qss_views(c, tokens, img),
         _qss_touch(),
+        _qss_menu_density(tokens),
     ]
     return "\n".join(sections)
+
+
+def _qss_menu_density(tokens: dict) -> str:
+    """按行高设置菜单命中区，字体过大时由 Qt 继续撑高。"""
+    return "\n".join(
+        f'QMenu[density="{profile.name}"]::item {{ '
+        f"padding: 0 {tokens['space.6']}px 0 {tokens['space.2']}px; "
+        f"min-height: {profile.row_height}px; }}"
+        for profile in DENSITY_PROFILES.values()
+    )
 
 
 def _qss_touch() -> str:

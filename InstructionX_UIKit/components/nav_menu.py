@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
 from ..theme import T, ThemeManager, set_property
+from ..tokens import DENSITY_PROFILES
 from shiboken6 import isValid as _shiboken_is_valid
 
 
@@ -235,9 +236,10 @@ class NavMenu(QWidget):
     def _reload_style(self) -> None:
         c = lambda k: T(f"color.{k}")  # noqa: E731
         weight = T("font.weight.semibold")
-        # 导航项高度 / 内边距取 layout.nav.* 令牌（30px 行高），比原来
-        # 写死的 32px 更紧，且与侧栏骨架共享同一组刻度
-        row_h = T("layout.nav.row_h")
+        # 未交给密度管理器的菜单保留原导航骨架尺寸。
+        profile = DENSITY_PROFILES.get(self.property("density"))
+        row_h = profile.row_height if profile else T("layout.nav.row_h")
+        group_h = profile.row_height if profile else T("space.6")
         pad_x = T("layout.nav.pad_x")
         indicator = int(T("layout.indicator.w"))
         # 缩进档 = 一个 nav.pad_x + 一个 nav.pad_x + 强调条宽度：分组项的
@@ -252,8 +254,8 @@ QPushButton[uikNav="group"] {{
     font-size: {T('font.xs')}px;
     font-weight: {weight};
     padding: 0 {pad_x}px;
-    min-height: {T('space.6')}px;
-    max-height: {T('space.6')}px;
+    min-height: {group_h}px;
+    max-height: {group_h}px;
 }}
 QPushButton[uikNav="group"]:hover {{
     background-color: {c('bg.muted')};

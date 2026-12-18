@@ -535,7 +535,9 @@ grid.show()
 
 需要统一切换整个工作区的密度时，可以把宿主提供的 QWidget 根节点交给
 `DensityManager`。`compact`、`standard`、`touch` 分别映射到 `sm`、`md`、`lg`，
-输入控件、DataGrid 与 TreeTable 的三档高度分别为 22、28 和 44px。
+输入控件、DataGrid 与 TreeTable 的数据行、NavMenu 的导航项和分组、
+Pagination 的翻页按钮对应的三档高度分别为 22、28 和 44px。
+同一控件树下的 QMenu 使用对应档位的最小行高，允许大字体撑高菜单项。
 触控档将支持尺寸档的输入控件点击区域至少扩展到 44px，切换主题后仍然生效。
 重复设置当前档位不会重复通知。新增后代控件后，可使用 `apply()` 或
 `apply(当前档位)` 重新扫描。宿主中名称相同的业务方法 `set_size` 不会被调用。
