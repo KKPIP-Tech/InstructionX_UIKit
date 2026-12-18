@@ -331,6 +331,54 @@ def _():
     page.close()
 
 
+@check("模拟：切页暂停、单步接管、拖动不重建表单、结构变化重置与空图保护")
+def _():
+    from PySide6.QtCore import Qt
+    page = make_page()
+    try:
+        page.delay_range = (400, 400)
+        canvas = page.canvas
+        canvas.select_nodes([page.preset_ids[3]])
+        form = page.panel_form
+        page.run_all()
+        page.section_switch.set_current(1, animate=False)
+        assert page._paused_at is not None and not page._timer.isActive()
+        pump(450)
+        assert page._idx == 0 and page.graph.nodes()[0].status == "running"
+        page.section_switch.set_current(0, animate=False)
+        assert page._timer.isActive()
+        page.hide()
+        assert not page._timer.isActive()
+        page.show()
+        assert page._timer.isActive()
+        target = canvas.node_widget(page.preset_ids[3])
+        start = canvas.scene_to_view(target.node.pos)
+        canvas._node_press(target, start, Qt.NoModifier)
+        canvas._drag_to(start + QPointF(15, 6))
+        canvas._end_drag()
+        assert page._timer.isActive() and page.panel_form is form
+        page.step_once()
+        assert page._idx == 1 and not page._timer.isActive()
+        page._complete_node()
+        pump(440)
+        assert page._idx == 1 and page.panel_form is form
+        page.run_all()
+        page.graph.remove_node(page.preset_ids[0])
+        assert not page._timer.isActive() and not page._order
+        page.graph.clear()
+        page.step_once()
+        page.run_all()
+        assert "添加节点" in page.status_label.text() and not page._timer.isActive()
+        page.restore_preset()
+        page.run_all()
+        edge = page.graph.edges()[0]
+        assert page.graph.reconnect_edge(edge.id, to_node=page.preset_ids[2])
+        assert not page._timer.isActive() and not page._order
+        assert all(n.status == "idle" for n in page.graph.nodes())
+    finally:
+        page.close()
+
+
 @check("单步推进与重置")
 def _():
     page = make_page()
