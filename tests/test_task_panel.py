@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.components import TaskItem, TaskPanel
@@ -50,6 +51,33 @@ def main() -> int:
         else:
             raise AssertionError("非法任务状态未被拒绝")
     panel.upsert_task(TaskItem("known", "已知"))
+    initial = panel.tasks()
+    changes = list(changed)
+    labels = {"pending": "等待中", "running": "进行中"}
+    panel.set_status_labels(labels)
+    labels.clear()
+    panel.status_labels().clear()
+    assert panel._rows["known"]._status.text() == "等待中"
+    assert panel.status_labels() == {"pending": "等待中", "running": "进行中"}
+    for invalid in (["错误"], {"unknown": "无效"}, {"pending": ""}, {"running": 1}):
+        try:
+            panel.set_status_labels(invalid)
+        except (TypeError, ValueError):
+            pass
+        else:
+            raise AssertionError("非法展示映射未被拒绝")
+        assert panel._rows["known"]._status.text() == "等待中"
+    assert panel.tasks() == initial and changed == changes
+    panel.upsert_task(TaskItem("new", "<b>原文</b>", "running", 20, "<a>说明</a>"))
+    row = panel._rows["new"]
+    assert row._status.text() == "进行中" and row._status.property("status") == "running"
+    assert row._title.textFormat() == row._detail.textFormat() == Qt.PlainText
+    assert panel.update_task("new", status="success")
+    assert row._status.text() == "success"
+    panel.set_status_labels(None)
+    assert not panel.status_labels() and panel._rows["known"]._status.text() == "pending"
+    assert panel.remove_task("new") and row.isHidden()
+    print("[通过] TaskPanel 展示文案独立于任务数据，已有和新增行同步显示")
     try:
         panel.update_task("known", unknown=True)
     except TypeError:
