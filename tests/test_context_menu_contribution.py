@@ -146,9 +146,26 @@ def main() -> int:
         assert host.bindings == ()
         widget.deleteLater()
 
+    def external_widget_destroy_clears_binding() -> None:
+        widget = QLabel("外部销毁")
+        registry = ContextMenuContributionRegistry()
+        registry.register(ContextMenuContribution(
+            "destroyed",
+            "销毁菜单",
+            factory=lambda _request, parent: _ProbeMenu(parent),
+        ))
+        host = ContextMenuContributionHost(registry)
+        host.mount("destroyed", widget)
+        widget.deleteLater()
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.processEvents()
+        assert len(host._bindings) == 0
+
     check("请求快照和注册表", metadata_and_request)
     check("Qt 事件转换与生命周期", event_conversion_and_lifecycle)
     check("可见性和注销清理", visibility_and_unregister)
+    check("外部 QWidget 销毁清理绑定", external_widget_destroy_clears_binding)
     app.processEvents()
     if _FAILURES:
         print(f"\n失败 {_FAILURES}")
