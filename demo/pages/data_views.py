@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit import DENSITY_PROFILES, DataColumn, DataFilterProxyModel, DataModel
 from InstructionX_UIKit.components import (
-    Button, CheckBox, DataGrid, FilterPanel, SegmentedControl, TreeTable,
+    Button, CheckBox, DataGrid, DataInspector, FilterPanel, PropertyEditorSpec,
+    PropertyEntry, SegmentedControl, TreeTable,
 )
 from InstructionX_UIKit.theme import T, set_font, set_property
 
@@ -321,4 +322,107 @@ def create_tree_page() -> QWidget:
         "首次展开模块时加载检查项。记住展开状态后，点击列头排序或折叠分组，再恢复展开状态。"
         "右键点击任意行可以复制路径。",
         [TreeExample()],
+    )
+
+
+class InspectorExample(Card):
+    """在 Demo 中选择样本、写回属性并决定能否复制或导出。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__("检查项属性", parent=parent)
+        self.records = _records(0, 3)
+        for index, record in enumerate(self.records):
+            record["enabled"] = index != 1
+            record["options"] = {"顺序": index + 1, "标签": [record["group"], "复核"]}
+        self.selector = SegmentedControl([r["code"] for r in self.records], parent=self)
+        self.selector.setAccessibleName("选择要检查的记录")
+        self.allow_export = CheckBox("允许复制与导出", parent=self)
+        self.allow_export.setChecked(True)
+        self.copy_button = Button("复制所选属性", parent=self)
+        self.preview_button = Button("预览全部属性", variant="primary", parent=self)
+        self.inspector = DataInspector(title="", parent=self)
+        self.inspector.property_grid().setAccessibleName("当前检查项属性")
+        self.inspector.property_grid().setFixedHeight(T("layout.control.h.md") * 8)
+        self.inspector.property_grid().setColumnWidth(1, T("layout.sidebar.w"))
+        self.status = QLabel(self)
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.PlainText)
+        set_font(self.status, "sm")
+        set_property(self.status, "role", "secondary")
+        self.preview = QPlainTextEdit(self)
+        self.preview.setAccessibleName("属性导出预览")
+        self.preview.setReadOnly(True)
+        self.preview.setMaximumHeight(T("layout.control.h.md") * 6)
+        self.preview.hide()
+        self.layout().addWidget(flow_row(
+            self.selector, self.allow_export, self.copy_button, self.preview_button,
+        ))
+        self.layout().addWidget(self.inspector)
+        self.layout().addWidget(self.status)
+        self.layout().addWidget(self.preview)
+        self.selector.currentChanged.connect(self._load_record)
+        self.inspector.property_changed.connect(self._write_back)
+        self.inspector.property_grid().selectionModel().selectionChanged.connect(
+            self._update_actions
+        )
+        self.copy_button.clicked.connect(self._copy)
+        self.preview_button.clicked.connect(self._export)
+        self.allow_export.toggled.connect(self._update_permission)
+        self._load_record(0)
+
+    def _load_record(self, index: int) -> None:
+        record = self.records[index]
+        self.inspector.set_title(f"{record['group']} / {record['task']}")
+        self.inspector.set_entries([
+            PropertyEntry("code", "编号", record["code"], group="基本信息", editable=False),
+            PropertyEntry("owner", "负责人", record["owner"], group="基本信息"),
+            PropertyEntry("stage", "进度", record["stage"], group="基本信息",
+                          editor=PropertyEditorSpec(
+                              "enum", {"choices": ("待检查", "进行中", "已完成")},
+                          )),
+            PropertyEntry("enabled", "启用", record["enabled"], group="设置"),
+            PropertyEntry("options", "检查参数", record["options"], group="设置"),
+            PropertyEntry("note", "备注", record["note"], group="说明"),
+        ])
+        self.inspector.property_grid().selectRow(1)
+        self._update_permission()
+
+    def _update_actions(self, *_args) -> None:
+        selected = self.inspector.property_grid().selectionModel().hasSelection()
+        self.copy_button.setEnabled(self.allow_export.isChecked() and selected)
+        self.preview_button.setEnabled(self.allow_export.isChecked())
+
+    def _update_permission(self) -> None:
+        self._update_actions()
+        self.preview.clear()
+        self.preview.hide()
+        self.status.setText(
+            "双击属性值进行编辑，编号为只读。修改只保存在当前页面。"
+            if self.allow_export.isChecked() else "示例权限已关闭，复制与导出操作不可用。"
+        )
+
+    def _write_back(self, key: str, value: object) -> None:
+        record = self.records[self.selector.current()]
+        record[key] = value
+        self._update_permission()
+        if self.allow_export.isChecked():
+            self.status.setText(f"已更新 {record['code']}。切换记录后可返回查看修改。")
+
+    def _copy(self) -> None:
+        if self.allow_export.isChecked() and self.inspector.copy_selection():
+            self.status.setText("已复制当前选中的属性和值。")
+
+    def _export(self) -> None:
+        if self.allow_export.isChecked():
+            self.preview.setPlainText(self.inspector.export_entries(","))
+            self.preview.setVisible(self.preview.isHidden())
+
+
+def create_inspector_page() -> QWidget:
+    """返回主导航中的属性检查器示例。"""
+    return make_page(
+        "DataInspector 属性检查器",
+        "切换记录，使用 PropertyGrid 编辑文本、枚举、布尔值或结构化参数。"
+        "勾选框模拟宿主如何控制复制和导出入口。",
+        [InspectorExample()],
     )
