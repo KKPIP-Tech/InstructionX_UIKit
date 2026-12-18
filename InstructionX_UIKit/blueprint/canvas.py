@@ -625,6 +625,9 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _on_node_removed(self, node_id: str) -> None:
+        if self._drag is not None and node_id in self._drag[1]:
+            # 图模型保存着刚移除的节点供撤销，先还原其未提交的位移。
+            self._cancel_drag()
         self._spatial_index.remove(node_id)
         widget = self._node_widgets.pop(node_id, None)
         if widget is not None:
@@ -828,7 +831,7 @@ class BlueprintCanvas(QWidget):
             if etype == QEvent.MouseMove:
                 view_pos = self.view_pos_of_event(obj, event)
                 if self._drag is not None:
-                    self._drag_to(view_pos)
+                    self._continue_drag(view_pos, event.buttons())
                     return True
                 if self._rpress is not None and event.buttons() & Qt.RightButton:
                     # 节点上右键拖拽平移：与空画布右键拖拽行为一致
@@ -866,6 +869,9 @@ class BlueprintCanvas(QWidget):
 
     # -- 节点拖动 ---------------------------------------------------------
     def _node_press(self, widget: NodeWidget, view_pos: QPointF, modifiers) -> None:
+        if self._drag is not None:
+            self._cancel_drag()
+        self.setFocus(Qt.MouseFocusReason)
         nid = widget.node.id
         if modifiers & Qt.ControlModifier:
             self.toggle_node_selected(nid)
@@ -876,6 +882,36 @@ class BlueprintCanvas(QWidget):
                       for i in self._selected_nodes if self.graph.node(i)}
             self._drag = (QPointF(view_pos), starts)
             self._drag_moved = False
+
+    def _continue_drag(self, view_pos: QPointF, buttons) -> None:
+        # 窗口外松手可能丢失释放事件，下一次无按键移动不能继续带着节点走。
+        if buttons & Qt.LeftButton:
+            self._drag_to(view_pos)
+        else:
+            self._end_drag()
+
+    def _cancel_drag(self) -> None:
+        """放弃尚未提交的整组位移，同时恢复模型、输入热区和边索引。"""
+        if self._drag is None:
+            return
+        _, starts = self._drag
+        self._drag = None
+        if not self._drag_moved:
+            return
+        self._drag_moved = False
+        for nid, start in starts.items():
+            widget = self._node_widgets.get(nid)
+            if widget is None:
+                continue
+            widget.node.pos = QPointF(start)
+            widget.end_gesture_proxy()
+            point = self.scene_to_view(start)
+            widget.move(int(point.x()), int(point.y()))
+            self._spatial_index.update(nid, QRectF(start, widget.node.size))
+        for nid in starts:
+            self._refresh_edge_spatial_index(nid)
+        self._update_node_visibility(node_ids=starts)
+        self.update()
 
     def _drag_to(self, view_pos: QPointF) -> None:
         start_view, starts = self._drag
@@ -1168,7 +1204,7 @@ class BlueprintCanvas(QWidget):
                 self._view_changed(gesture=True)
             return
         if self._drag is not None:
-            self._drag_to(pos)
+            self._continue_drag(pos, event.buttons())
             return
         if self._band is not None:
             old_rect = QRectF(self._band[0], self._band[1]).normalized()
@@ -1220,6 +1256,10 @@ class BlueprintCanvas(QWidget):
         super().mouseReleaseEvent(event)
 
     def wheelEvent(self, event) -> None:
+        if self._drag is not None:
+            # 拖动位移以按下时的视图为基准，途中滚轮不能改变该基准。
+            event.accept()
+            return
         delta = event.angleDelta().y()
         if delta == 0:
             return
@@ -1242,6 +1282,10 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key_Escape and self._drag is not None:
+            self._cancel_drag()
+            event.accept()
+            return
         if event.key() == Qt.Key_Space and not event.isAutoRepeat():
             self._space_down = True
             return
@@ -1473,6 +1517,7 @@ class BlueprintCanvas(QWidget):
 
     def on_ui_deactivated(self) -> None:
         self._ui_active = False
+        self._cancel_drag()
         self._flow_timer.stop()
         self._cancel_resize_preview()
 
@@ -1480,6 +1525,11 @@ class BlueprintCanvas(QWidget):
         self._ui_active = True
         self._ensure_flow_timer()
         self._update_view()
+
+    def event(self, event) -> bool:
+        if event.type() == QEvent.WindowDeactivate and getattr(self, "_drag", None) is not None:
+            self._cancel_drag()
+        return super().event(event)
 
     def hideEvent(self, event) -> None:
         self.on_ui_deactivated()
