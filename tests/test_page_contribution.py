@@ -522,10 +522,12 @@ def main() -> int:
         assert menu.item_ids == ("overview",)
         assert not menu.item_enabled("overview")
         menu.set_current("overview")
-        assert activated == [{"visible": True, "enabled": False, "value": "第一次"}]
+        assert activated == [] and menu.current() is None
 
         assert host.refresh("overview", {"visible": True, "enabled": True, "value": "第二次"})
         assert menu.item_enabled("overview")
+        menu._items["overview"].click()
+        assert activated == [{"visible": True, "enabled": True, "value": "第二次"}]
         assert host.mount("help")
         menu.set_current("help")
         menu.set_current("overview")

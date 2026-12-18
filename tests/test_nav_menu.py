@@ -10,6 +10,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -61,14 +63,28 @@ def main() -> int:
 
     def enabled_and_invalid_inputs() -> None:
         menu = NavMenu()
+        changes = []
+        menu.currentChanged.connect(changes.append)
         menu.add_item("disabled", "禁用", enabled=False)
+        menu.show()
+        app.processEvents()
+        button = menu._items["disabled"]
         assert not menu.item_enabled("disabled")
+        QTest.mouseClick(button, Qt.LeftButton)
+        menu.set_current("disabled")
+        assert menu.current() is None and changes == []
         menu.set_item_enabled("disabled", True)
         assert menu.item_enabled("disabled")
-        menu.set_current("disabled")
+        QTest.mouseClick(button, Qt.LeftButton)
         assert menu.current() == "disabled"
         menu.set_item_enabled("disabled", False)
+        menu.set_item_enabled("disabled", False)
         assert menu.current() is None
+        assert changes == ["disabled", ""]
+        menu.set_item_enabled("disabled", True)
+        QTest.keyClick(button, Qt.Key_Space)
+        assert changes == ["disabled", "", "disabled"]
+        menu.close()
         try:
             menu.add_item("", "空")
         except ValueError:
