@@ -9,13 +9,15 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit import DataColumn, DataModel
+from InstructionX_UIKit import DataColumn, DataModel, ThemeManager
 from InstructionX_UIKit.components import DataGrid
 
 
@@ -34,6 +36,7 @@ def check(name: str, callback) -> None:
 
 def main() -> int:
     app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
 
     def freeze_and_restore() -> None:
         model = DataModel(
@@ -72,8 +75,67 @@ def main() -> int:
         assert grid.set_frozen_columns(0) == ("固定列必须是数组",)
         grid.close()
 
+    def geometry_and_interaction() -> None:
+        grid = DataGrid(DataModel(
+            [f"列{i}" for i in range(8)],
+            [[f"行{row}列{i}" for i in range(8)] for row in range(120)],
+        ))
+        grid.resize(514, 263)
+        grid.show()
+        app.processEvents()
+        vertical = grid.verticalHeader()
+        initial = (vertical.isHidden(), vertical.minimumWidth(), vertical.maximumWidth())
+        assert grid.set_frozen_columns([0, 2, 1]) == ("固定列必须从第 0 列连续指定",)
+        assert grid.frozen_columns() == (0,)
+        assert grid.set_frozen_columns([0, 1]) == ()
+        grid.set_sorting_enabled(True)
+        app.processEvents()
+        frozen = grid._frozen_view
+        assert frozen.horizontalHeader().isVisible()
+        QTest.mouseClick(frozen.horizontalHeader().viewport(), Qt.LeftButton,
+                         pos=QPoint(150, 12))
+        assert grid.horizontalHeader().sortIndicatorSection() == 1
+        QTest.mouseClick(frozen.viewport(), Qt.LeftButton, pos=QPoint(14, 42))
+        assert grid.currentIndex().row() == 1
+        assert len(grid.selectionModel().selectedIndexes()) == 8
+        frozen.setColumnWidth(0, 146)
+        for mode, height in (("dark", 44), ("light", 22)):
+            ThemeManager.instance().set_mode(mode)
+            grid.set_row_height(height)
+            grid.resize(560, 330)
+            app.processEvents()
+            origin = frozen.viewport().mapTo(grid, QPoint())
+            grid.horizontalScrollBar().setValue(124)
+            grid.verticalScrollBar().setValue(152)
+            app.processEvents()
+            assert grid.horizontalScrollBar().value() == 124
+            assert frozen.viewport().mapTo(grid, QPoint()) == origin
+            assert origin.y() == grid.viewport().y()
+            assert frozen.x() + frozen.width() == grid.viewport().x()
+            assert frozen.horizontalHeader().height() == grid.horizontalHeader().height()
+            assert frozen.verticalScrollBar().value() == 152
+            assert frozen.verticalScrollBar().maximum() == grid.verticalScrollBar().maximum()
+            frozen.verticalScrollBar().setValue(500)
+            assert grid.verticalScrollBar().value() == 500
+            assert grid.rowAt(1) == frozen.rowAt(1)
+        grid.resize(140, 150)
+        app.processEvents()
+        assert not frozen.isVisible() and not grid.isColumnHidden(0)
+        assert grid.frozen_columns() == (0, 1)
+        grid.resize(560, 330)
+        app.processEvents()
+        assert frozen.isVisible() and grid.isColumnHidden(0)
+        grid.set_frozen_columns(None)
+        assert grid.columnWidth(0) == 146
+        assert (vertical.isHidden(), vertical.minimumWidth(), vertical.maximumWidth()) == initial
+        grid.set_frozen_columns(range(8))
+        app.processEvents()
+        assert not frozen.isVisible() and grid.viewport().width() > 0
+        grid.close()
+
     check("冻结列显示和恢复", freeze_and_restore)
     check("保留原有列显隐状态", preserve_existing_hidden_state)
+    check("冻结区排序、选择、双向滚动、行对齐和窄窗恢复", geometry_and_interaction)
     app.processEvents()
     return 1 if _FAILURES else 0
 
