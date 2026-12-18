@@ -6,6 +6,7 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
@@ -547,6 +548,36 @@ def _():
     assert editor.text() == "riorityX", editor.text()
     editor.close()
     close_editor(editor)
+
+
+@check("Diff 一次配对生成两种视图，保留中间未改行、占位和双列行号")
+def _():
+    from InstructionX_UIKit.code_editor import diff_editor
+
+    diff = DiffEditor()
+    try:
+        with patch.object(diff_editor, "_align_replace_rows",
+                          wraps=diff_editor._align_replace_rows) as align, \
+                patch.object(diff_editor, "_char_segments",
+                             wraps=diff_editor._char_segments) as compare:
+            diff.set_documents("头\n数值一\n短句二\n间隔\n同文三\n原四\n原五\n尾",
+                               "头\n插入行\n数值一新\n短句二新\n间隔\n同文三改\n尾")
+            diff.set_view_mode("inline")
+            assert align.call_count == 2 and compare.call_count == 3
+        assert diff.hunk_count() == 1
+        assert diff.side_line_labels() == (
+            [1, None, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6, None, None, 7])
+        assert diff.inline_editor().text() == (
+            "头\n插入行\n数值一\n数值一新\n短句二\n短句二新\n间隔\n同文三\n同文三改\n原四\n原五\n尾")
+        assert diff.inline_dual_labels() == [
+            ("1", "1", None), (None, "2+", "+"), ("2−", None, "−"), (None, "3+", "+"),
+            ("3−", None, "−"), (None, "4+", "+"), ("4", "5", None), ("5−", None, "−"),
+            (None, "6+", "+"), ("6−", None, "−"), ("7−", None, "−"), ("8", "7", None)]
+        assert diff.revert_hunk(0)
+        assert diff.inline_editor().text() == diff.old_text() == diff.new_text()
+        assert not diff._char_ranges[diff.inline_editor()]
+    finally:
+        close_editor(diff)
 
 
 @check("Diff 并排与内联视图在扩展汉字前后精确标记变更")
