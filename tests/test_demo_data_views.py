@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE
-from demo.pages.data_views import GridExample
+from demo.pages.data_views import GridExample, TreeExample
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -60,13 +60,43 @@ def grid_example(window: MainWindow) -> None:
     assert example.source.rowCount() == 24
 
 
+def tree_example(window: MainWindow) -> None:
+    assert "tree_table" in USAGE
+    window.navigate("tree_table")
+    QApplication.processEvents()
+    example = window._page_cache["tree_table"].findChild(TreeExample)
+    assert example.isVisible() and "1 / 4" in example.status.text()
+    assert len(example.source._pending) == 3
+    example.save_button.click()
+    example.collapse_button.click()
+    example.tree.sortByColumn(0, Qt.DescendingOrder)
+    example.restore_button.click()
+    QApplication.processEvents()
+    assert example.tree.expansion_state(role=Qt.UserRole) == example._saved
+    example.expand_button.click()
+    QApplication.processEvents()
+    assert not example.source._pending and "4 / 4" in example.status.text()
+    parent = example.source.index(0, 0)
+    child = example.source.index(0, 0, parent)
+    example.tree.setCurrentIndex(child)
+    assert example._path() == f"{parent.data()} / {child.data()}"
+    example._copy.trigger()
+    assert QApplication.clipboard().text() == example._path()
+    window.navigate("tokens")
+    window.navigate("tree_table")
+    assert example.tree.isExpanded(parent)
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     window = MainWindow()
     window.show()
     failures = []
-    for name, callback in (("主导航数据表格、筛选、校验、导出与切页取消", grid_example),):
+    for name, callback in (
+        ("主导航数据表格、筛选、校验、导出与切页取消", grid_example),
+        ("层级表格按需加载、展开恢复与路径复制", tree_example),
+    ):
         try:
             callback(window)
         except Exception:
