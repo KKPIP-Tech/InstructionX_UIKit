@@ -564,6 +564,10 @@ filters.clear_filter()
 
 **PropertyGrid**（`property_grid.py`）—— 面向属性编辑的两列表格。属性条目、
 标签、分组和值均由调用方提供，组件只处理展示、类型保持的编辑和变更信号。
+通过 `PropertyEditorSpec` 可以声明 `enum`、`date`、`time`、`datetime`、
+`color`、`file`、`directory`、`structured` 或宿主提供的 `custom` 编辑器。
+文件和目录编辑器只返回路径文本，不负责读写文件。自定义编辑器的工厂和
+取值回调由宿主提供，组件不读取对象反射或执行业务校验。
 
 ```python
 from InstructionX_UIKit.components.property_grid import PropertyEntry, PropertyGrid
@@ -577,6 +581,22 @@ properties.property_changed.connect(
     lambda property_id, value: print(property_id, value)
 )
 properties.set_value("enabled", False)
+```
+
+```python
+from datetime import date
+from InstructionX_UIKit.components.property_grid import PropertyEditorSpec
+
+properties.set_entries([
+    PropertyEntry("release", "发布日期", date.today(), editor="date"),
+    PropertyEntry(
+        "format", "格式", "JSON",
+        editor=PropertyEditorSpec(
+            "enum", {"choices": [("JSON", "json"), ("CSV", "csv")]}
+        ),
+    ),
+    PropertyEntry("metadata", "元数据", {"enabled": True}, editor="structured"),
+])
 ```
 
 **DataInspector**（`data_inspector.py`）—— 带标题的属性检查器容器。它复用

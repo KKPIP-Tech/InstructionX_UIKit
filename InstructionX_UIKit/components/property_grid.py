@@ -8,15 +8,120 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time
+from enum import Enum
+import json
+from types import MappingProxyType
 
-from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, Qt, Signal
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QTableView
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QDate,
+    QDateTime,
+    QEvent,
+    QModelIndex,
+    QTime,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QDateEdit,
+    QDateTimeEdit,
+    QDoubleSpinBox,
+    QFileDialog,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QStyledItemDelegate,
+    QTableView,
+    QTimeEdit,
+    QHBoxLayout,
+    QWidget,
+)
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from .color_picker import ColorPicker
 
-__all__ = ["PropertyEntry", "PropertyGrid"]
+_EDITOR_KINDS = frozenset(
+    {
+        "auto",
+        "text",
+        "integer",
+        "number",
+        "bool",
+        "enum",
+        "date",
+        "time",
+        "datetime",
+        "color",
+        "file",
+        "directory",
+        "structured",
+        "custom",
+    }
+)
+
+__all__ = ["PropertyEditorSpec", "PropertyEntry", "PropertyGrid"]
+
+
+@dataclass(frozen=True)
+class PropertyEditorSpec:
+    """属性值编辑器描述。
+
+    ``kind`` 支持 ``text``、``integer``、``number``、``bool``、``enum``、
+    ``date``、``time``、``datetime``、``color``、``file``、``directory``、
+    ``structured`` 和 ``custom``。编辑器选项由调用方提供，组件不会读取
+    业务对象或执行文件写入。自定义编辑器通过 ``factory`` 创建控件，
+    ``get_value`` 和 ``set_value`` 负责值的读写。
+    """
+
+    kind: str = "auto"
+    options: Mapping[str, object] = field(default_factory=dict)
+    factory: Callable[[QWidget], QWidget] | None = None
+    get_value: Callable[[QWidget], object] | None = None
+    set_value: Callable[[QWidget, object], None] | None = None
+
+    def __post_init__(self) -> None:
+        kind = str(self.kind).strip().casefold()
+        if not kind:
+            raise ValueError("属性编辑器类型不能为空")
+        if kind not in _EDITOR_KINDS:
+            raise ValueError(f"不支持的属性编辑器类型: {kind}")
+        if not isinstance(self.options, Mapping):
+            raise TypeError("属性编辑器 options 必须是映射")
+        if self.factory is not None and not callable(self.factory):
+            raise TypeError("属性编辑器 factory 必须可调用")
+        if self.get_value is not None and not callable(self.get_value):
+            raise TypeError("属性编辑器 get_value 必须可调用")
+        if self.set_value is not None and not callable(self.set_value):
+            raise TypeError("属性编辑器 set_value 必须可调用")
+        object.__setattr__(self, "kind", kind)
+        object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
+
+    @classmethod
+    def custom(
+        cls,
+        factory: Callable[[QWidget], QWidget],
+        *,
+        get_value: Callable[[QWidget], object] | None = None,
+        set_value: Callable[[QWidget, object], None] | None = None,
+        options: Mapping[str, object] | None = None,
+    ) -> "PropertyEditorSpec":
+        """创建宿主提供的自定义编辑器描述。"""
+        return cls(
+            "custom",
+            options or {},
+            factory=factory,
+            get_value=get_value,
+            set_value=set_value,
+        )
 
 
 @dataclass(frozen=True)
@@ -28,6 +133,7 @@ class PropertyEntry:
     value: object = None
     group: str = ""
     editable: bool = True
+    editor: PropertyEditorSpec | str | None = None
 
     def __post_init__(self) -> None:
         property_id = str(self.property_id).strip()
@@ -39,6 +145,12 @@ class PropertyEntry:
         object.__setattr__(self, "label", label)
         object.__setattr__(self, "group", group)
         object.__setattr__(self, "editable", bool(self.editable))
+        editor = self.editor
+        if isinstance(editor, str):
+            editor = PropertyEditorSpec(editor)
+        elif editor is not None and not isinstance(editor, PropertyEditorSpec):
+            raise TypeError("属性 editor 必须是字符串或 PropertyEditorSpec")
+        object.__setattr__(self, "editor", editor)
 
 
 class _PropertyModel(QAbstractTableModel):
@@ -54,6 +166,12 @@ class _PropertyModel(QAbstractTableModel):
     @property
     def entries(self) -> tuple[PropertyEntry, ...]:
         return tuple(self._entries)
+
+    def entry_at(self, row: int) -> PropertyEntry | None:
+        """返回指定行的属性条目，越界时返回 ``None``。"""
+        if 0 <= int(row) < len(self._entries):
+            return self._entries[int(row)]
+        return None
 
     def set_entries(self, entries: Sequence[PropertyEntry]) -> None:
         self.beginResetModel()
@@ -139,6 +257,16 @@ def _display_value(value: object) -> str:
         return ""
     if isinstance(value, bool):
         return "是" if value else "否"
+    if isinstance(value, Enum):
+        return str(value.value)
+    if isinstance(value, QColor):
+        return value.name().upper()
+    if isinstance(value, (QDate, QTime, QDateTime)):
+        return value.toString(Qt.ISODate)
+    if isinstance(value, (date, datetime, time)):
+        return value.isoformat(sep=" ") if isinstance(value, datetime) else value.isoformat()
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     return str(value)
 
 
@@ -154,6 +282,63 @@ def _coerce_value(old: object, value: object, role: int) -> object:
                 return False
             raise ValueError("布尔值格式无效")
         return bool(value)
+    if isinstance(old, Enum):
+        if isinstance(value, type(old)):
+            return value
+        for member in type(old):
+            if value in (member.name, member.value, str(member.value)):
+                return member
+        raise ValueError("枚举值无效")
+    if isinstance(old, datetime):
+        if isinstance(value, QDateTime):
+            return value.toPython()
+        if isinstance(value, datetime):
+            return value
+        raise TypeError("时间戳值类型无效")
+    if isinstance(old, date) and not isinstance(old, datetime):
+        if isinstance(value, QDate):
+            return value.toPython()
+        if isinstance(value, date) and not isinstance(value, datetime):
+            return value
+        raise TypeError("日期值类型无效")
+    if isinstance(old, time):
+        if isinstance(value, QTime):
+            return value.toPython()
+        if isinstance(value, time):
+            return value
+        raise TypeError("时间值类型无效")
+    if isinstance(old, QDate) and isinstance(value, QDate):
+        return value
+    if isinstance(old, QDate):
+        raise TypeError("Qt 日期值类型无效")
+    if isinstance(old, QDateTime) and isinstance(value, QDateTime):
+        return value
+    if isinstance(old, QDateTime):
+        raise TypeError("Qt 时间戳值类型无效")
+    if isinstance(old, QTime) and isinstance(value, QTime):
+        return value
+    if isinstance(old, QTime):
+        raise TypeError("Qt 时间值类型无效")
+    if isinstance(old, QColor):
+        color = value if isinstance(value, QColor) else QColor(value)
+        if not color.isValid():
+            raise ValueError("颜色值无效")
+        return color
+    if isinstance(old, QColor):
+        raise TypeError("颜色值类型无效")
+    if isinstance(old, (dict, list, tuple)) and isinstance(value, str):
+        parsed = json.loads(value)
+        if isinstance(old, tuple):
+            if not isinstance(parsed, list):
+                raise ValueError("结构化值类型不匹配")
+            return tuple(parsed)
+        if not isinstance(parsed, type(old)):
+            raise ValueError("结构化值类型不匹配")
+        return parsed
+    if isinstance(old, (dict, list, tuple)):
+        if not isinstance(value, type(old)):
+            raise TypeError("结构化值类型不匹配")
+        return value
     if old is None:
         return value
     if isinstance(old, int) and not isinstance(old, bool):
@@ -163,6 +348,231 @@ def _coerce_value(old: object, value: object, role: int) -> object:
     if isinstance(old, str):
         return str(value)
     return value
+
+
+def _infer_editor_kind(value: object) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, Enum):
+        return "enum"
+    if isinstance(value, int) and not isinstance(value, bool):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, QColor):
+        return "color"
+    if isinstance(value, QDate) or (isinstance(value, date) and not isinstance(value, datetime)):
+        return "date"
+    if isinstance(value, QDateTime) or isinstance(value, datetime):
+        return "datetime"
+    if isinstance(value, QTime) or isinstance(value, time):
+        return "time"
+    if isinstance(value, (dict, list, tuple)):
+        return "structured"
+    return "text"
+
+
+def _editor_spec(entry: PropertyEntry) -> PropertyEditorSpec:
+    spec = entry.editor or PropertyEditorSpec()
+    if spec.kind != "auto":
+        return spec
+    kind = _infer_editor_kind(entry.value)
+    options = dict(spec.options)
+    if kind == "enum" and "choices" not in options:
+        options["choices"] = [(member.name, member) for member in type(entry.value)]
+    return PropertyEditorSpec(
+        kind,
+        options,
+        factory=spec.factory,
+        get_value=spec.get_value,
+        set_value=spec.set_value,
+    )
+
+
+def _enum_choices(options: Mapping[str, object], current: object) -> list[tuple[str, object]]:
+    choices = options.get("choices", ())
+    if isinstance(choices, Mapping):
+        return [(str(label), value) for label, value in choices.items()]
+    result = []
+    for choice in choices:
+        if isinstance(choice, (tuple, list)) and len(choice) == 2:
+            result.append((str(choice[0]), choice[1]))
+        else:
+            result.append((str(choice), choice))
+    if not result and isinstance(current, Enum):
+        result = [(member.name, member) for member in type(current)]
+    return result
+
+
+class _PathEditor(QWidget):
+    """文件或目录路径编辑器，只负责展示和选择路径。"""
+
+    def __init__(self, kind: str, options: Mapping[str, object], parent=None):
+        super().__init__(parent)
+        self._kind = kind
+        self._options = options
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(int(T("space.1")))
+        self.line_edit = QLineEdit(self)
+        self.button = QPushButton("浏览", self)
+        self.button.clicked.connect(self._browse)
+        layout.addWidget(self.line_edit, 1)
+        layout.addWidget(self.button, 0)
+
+    def value(self) -> str:
+        return self.line_edit.text()
+
+    def set_value(self, value: object) -> None:
+        self.line_edit.setText("" if value is None else str(value))
+
+    def _browse(self) -> None:
+        title = str(self._options.get("dialog_title", "选择目录" if self._kind == "directory" else "选择文件"))
+        current = self.line_edit.text()
+        if self._kind == "directory":
+            path = QFileDialog.getExistingDirectory(self, title, current)
+        else:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                title,
+                current,
+                str(self._options.get("filter", "所有文件 (*)")),
+            )
+        if path:
+            self.line_edit.setText(path)
+
+
+class _PropertyDelegate(QStyledItemDelegate):
+    """按属性条目创建编辑器的委托。"""
+
+    def createEditor(self, parent, option, index):  # noqa: N802
+        model = index.model()
+        entry = model.entry_at(index.row()) if hasattr(model, "entry_at") else None
+        if entry is None or not entry.editable or index.column() != 1:
+            return None
+        spec = _editor_spec(entry)
+        kind = spec.kind
+        options = spec.options
+        if kind == "custom":
+            if spec.factory is None:
+                raise ValueError("custom 属性编辑器缺少 factory")
+            editor = spec.factory(parent)
+            if not isinstance(editor, QWidget):
+                raise TypeError("custom factory 必须返回 QWidget")
+            return editor
+        if kind == "enum" or kind == "bool":
+            editor = QComboBox(parent)
+            if kind == "bool":
+                editor.addItem("否", False)
+                editor.addItem("是", True)
+            else:
+                for label, value in _enum_choices(options, entry.value):
+                    editor.addItem(label, value)
+            editor.activated.connect(lambda *_: self.commitData.emit(editor))
+            return editor
+        if kind == "integer":
+            editor = QSpinBox(parent)
+            editor.setRange(int(options.get("minimum", -2147483647)), int(options.get("maximum", 2147483647)))
+            editor.setSingleStep(max(1, int(options.get("single_step", 1))))
+            return editor
+        if kind == "number":
+            editor = QDoubleSpinBox(parent)
+            editor.setRange(float(options.get("minimum", -1e12)), float(options.get("maximum", 1e12)))
+            editor.setDecimals(max(0, int(options.get("decimals", 3))))
+            editor.setSingleStep(float(options.get("single_step", 0.1)))
+            return editor
+        if kind == "date":
+            editor = QDateEdit(parent)
+            editor.setCalendarPopup(bool(options.get("calendar_popup", True)))
+            return editor
+        if kind == "datetime":
+            editor = QDateTimeEdit(parent)
+            editor.setCalendarPopup(bool(options.get("calendar_popup", True)))
+            return editor
+        if kind == "time":
+            return QTimeEdit(parent)
+        if kind == "color":
+            return ColorPicker(size="md", parent=parent)
+        if kind in {"file", "directory"}:
+            return _PathEditor(kind, options, parent)
+        if kind == "structured":
+            editor = QPlainTextEdit(parent)
+            editor.setTabChangesFocus(True)
+            return editor
+        return QLineEdit(parent)
+
+    def setEditorData(self, editor, index):  # noqa: N802
+        value = index.model().data(index, Qt.EditRole)
+        entry = index.model().entry_at(index.row())
+        spec = _editor_spec(entry)
+        kind = spec.kind
+        if kind == "custom":
+            if spec.set_value is not None:
+                spec.set_value(editor, value)
+            elif hasattr(editor, "setValue"):
+                editor.setValue(value)
+            elif hasattr(editor, "setText"):
+                editor.setText(_display_value(value))
+            return
+        if kind in {"enum", "bool"}:
+            target = editor.findData(value)
+            if target < 0:
+                target = editor.findText(_display_value(value))
+            if target >= 0:
+                editor.setCurrentIndex(target)
+        elif kind == "integer":
+            editor.setValue(int(value or 0))
+        elif kind == "number":
+            editor.setValue(float(value or 0))
+        elif kind == "date":
+            editor.setDate(value if isinstance(value, QDate) else QDate(value.year, value.month, value.day))
+        elif kind == "datetime":
+            editor.setDateTime(value if isinstance(value, QDateTime) else QDateTime(value))
+        elif kind == "time":
+            editor.setTime(value if isinstance(value, QTime) else QTime(value.hour, value.minute, value.second, value.microsecond // 1000))
+        elif kind == "color":
+            editor.set_color(value)
+        elif kind in {"file", "directory"}:
+            editor.set_value(value)
+        elif kind == "structured":
+            editor.setPlainText(json.dumps(value, ensure_ascii=False, indent=2))
+        else:
+            editor.setText("" if value is None else str(value))
+
+    def setModelData(self, editor, model, index):  # noqa: N802
+        entry = model.entry_at(index.row())
+        spec = _editor_spec(entry)
+        kind = spec.kind
+        try:
+            if kind == "custom":
+                if spec.get_value is not None:
+                    value = spec.get_value(editor)
+                elif hasattr(editor, "value"):
+                    value = editor.value()
+                elif hasattr(editor, "text"):
+                    value = editor.text()
+                else:
+                    raise TypeError("custom 编辑器缺少 get_value")
+            elif kind in {"enum", "bool"}:
+                value = editor.currentData()
+            elif kind in {"integer", "number"}:
+                value = editor.value()
+            elif kind in {"date", "datetime", "time"}:
+                value = {"date": editor.date, "datetime": editor.dateTime, "time": editor.time}[kind]()
+            elif kind == "color":
+                value = editor.color()
+            elif kind in {"file", "directory"}:
+                value = editor.value()
+            elif kind == "structured":
+                value = json.loads(editor.toPlainText() or "null")
+            else:
+                value = editor.text()
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return
+        model.setData(index, value, Qt.EditRole)
+
+    def updateEditorGeometry(self, editor, option, index):  # noqa: N802
+        editor.setGeometry(option.rect)
 
 
 class PropertyGrid(QTableView):
@@ -182,6 +592,7 @@ class PropertyGrid(QTableView):
         self._model = _PropertyModel(self)
         self._model.value_changed.connect(self.property_changed)
         self.setModel(self._model)
+        self.setItemDelegate(_PropertyDelegate(self))
 
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
