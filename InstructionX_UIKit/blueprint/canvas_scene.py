@@ -228,7 +228,14 @@ def _edges(commands, canvas, flowing=None):
             flush_batch()
             _cached_dashed(commands, edge)
             continue
-        path = path_from_qpainter(edge.path())
+        # EdgeWidget 在任一端点或引脚布局改变时替换 QPainterPath。
+        # 只保留与当前路径对象对应的一份转换结果，不按拖动步数累积。
+        source = edge.path()
+        cached = getattr(edge, "_canvas_path", None)
+        if cached is None or cached[0] is not source:
+            cached = (source, path_from_qpainter(source))
+            edge._canvas_path = cached
+        path = cached[1]
         color = QColor(T("color.primary")) if edge.selected else edge._color()
         width = 2.8 if edge.selected else (3.2 if edge.hovered else 2.0)
         cap = QCanvasPainter.LineCap.Round
@@ -244,14 +251,28 @@ def _edges(commands, canvas, flowing=None):
 
 
 def _node(commands, canvas, widget):
+    """每节点只缓存一组局部绘制命令，位置与缩放始终取当前视图。"""
+    commands.append(("save",))
+    commands.append(("translate", canvas.scene_to_view(widget.node.pos)))
+    commands.append(("scale", canvas._zoom, canvas._zoom))
+    key = (widget._layout_rev, widget._selected, widget.node.status, widget._pulse,
+           ThemeManager.instance().mode)
+    cached = getattr(widget, "_canvas_local", None)
+    if cached is None or cached[0] != key:
+        local = []
+        _node_content(local, widget)
+        cached = (key, tuple(local))
+        widget._canvas_local = cached
+    commands.extend(cached[1])
+    commands.append(("restore",))
+
+
+def _node_content(commands, widget):
     node = widget.node
     width, height = node.size.width(), node.size.height()
     radius = float(T("radius.lg"))
     accent = widget.accent_color()
     status = node.status
-    commands.append(("save",))
-    commands.append(("translate", canvas.scene_to_view(node.pos)))
-    commands.append(("scale", canvas._zoom, canvas._zoom))
     source = QPainterPath()
     source.addRoundedRect(QRectF(1.0, 1.0, width - 2.0, height - 2.0), radius, radius)
     path = path_from_qpainter(source)
@@ -333,7 +354,6 @@ def _node(commands, canvas, widget):
         border_color = QColor(T("color.primary"))
         border_width = 2.0
     _stroke(commands, path, border_color, border_width)
-    commands.append(("restore",))
 
 
 def _overlay_scene(canvas):
