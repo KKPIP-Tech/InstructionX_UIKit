@@ -1730,6 +1730,8 @@ shortcuts.refresh()
 ```
 
 `CommandPalette` 复用同一个命令注册表，搜索结果只来自宿主注册的命令。
+搜索框内使用上下方向键可以移动到可用命令，按 Enter 执行并关闭，按 Esc 取消。
+命令列表更新后按稳定 ID 保留仍可执行的当前项。没有可用命令时 Enter 不触发操作。
 
 ```python
 from InstructionX_UIKit import CommandPalette
