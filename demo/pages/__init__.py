@@ -12,6 +12,7 @@ MainWindow 依据 ``NAV`` 构建左侧导航树并懒加载右侧页面。
 """
 
 from . import (
+    activity,
     anim_painted,
     anim_property,
     basic_widgets,
@@ -111,6 +112,7 @@ USAGE = {
     "anim_property": 'from InstructionX_UIKit.anim import fade_in  # fade_in(widget, duration=...)',
     "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
     # -- 代码编辑器 --------------------------------------------------------
+    "log_viewer": 'from InstructionX_UIKit.components import LogViewer\nviewer = LogViewer(max_lines=48)\nviewer.append_lines(lines)\nviewer.set_auto_scroll(True)\nviewer.set_filter_text(keyword)',
     "code_editor": 'from InstructionX_UIKit.code_editor import (CodeEditor, LanguageProvider,\n    register_language_provider, unregister_language_provider)\nservices = LanguageProvider("rules", ("rule",), highlight, complete, hover)\nregister_language_provider(services)\neditor = CodeEditor()\neditor.set_language("rules")\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移\n# 宿主卸载扩展时调用 unregister_language_provider("rules")',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
     "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)',
@@ -154,6 +156,9 @@ NAV = [
         ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
     ])),
     ("feedback", "组件 · 反馈", _register(feedback.FEEDBACK_PAGES)),
+    ("activity", "日志与任务", _register([
+        ("log_viewer", "LogViewer 日志查看器", activity.create_log_page),
+    ])),
     ("anim_property", "动画 · 属性", _register([
         ("anim_property", "属性动画（28）", anim_property.create_page),
     ])),
