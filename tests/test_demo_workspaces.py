@@ -105,6 +105,34 @@ def check_bottom(window):
     print("[通过] 底部面板切换、隐藏和复用后内容与父子关系正确")
 
 
+def check_floating(window):
+    demo = open_example(window, "floating_panel", workspaces.FloatingExample, "FloatingPanel")
+    assert not demo.panel.isVisible() and not demo.restore_button.isEnabled()
+    demo.open_button.click()
+    QApplication.processEvents()
+    assert demo.note.isVisible() and not demo.panel.isModal()
+    demo.note.setPlainText("保留浮窗内容")
+    demo.panel.setGeometry(42, 62, 365, 224)
+    demo.save_button.click()
+    expected = demo.panel.geometry_state()
+    demo.panel.setGeometry(65, 80, 460, 290)
+    QTest.keyClick(demo.panel, Qt.Key_Escape)
+    assert not demo.panel.isVisible() and not demo.close_button.isEnabled()
+    demo.restore_button.click()
+    QApplication.processEvents()
+    assert demo.panel.isVisible() and demo.panel.geometry_state() == expected
+    window.navigate("tokens")
+    QApplication.processEvents()
+    assert not demo.panel.isVisible()
+    window.navigate("floating_panel")
+    assert not demo.panel.isVisible()
+    demo.open_button.click()
+    assert demo.note.toPlainText() == "保留浮窗内容"
+    demo.close_button.click()
+    assert not demo.save_button.isEnabled() and not demo.panel.isVisible()
+    print("[通过] 独立浮窗几何恢复、Esc 关闭、切页关闭和再次打开")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -114,6 +142,7 @@ def main():
         check_tabs(window)
         check_workspace(window)
         check_bottom(window)
+        check_floating(window)
     finally:
         window.close()
         app.processEvents()
