@@ -41,6 +41,9 @@ def main() -> int:
         assert window._panel_host.mounted_panel_ids == ("standalone.inspector",)
         assert window._command_host.mounted_command_ids == ("standalone.ping",)
         assert window._menu_host.mounted_menu_ids == ("standalone.file",)
+        assert window._context_menu_host.bindings == (
+            ("standalone.status", window._status),
+        )
         assert window._toolbar_host.mounted_toolbar_ids == ("standalone.main",)
         assert window._workspace.tab_workspace.current_tab_id == "standalone.welcome"
         window.close()
