@@ -636,7 +636,6 @@ class BlueprintCanvas(QWidget):
         widget.installEventFilter(self)
         if widget._body is not None:
             widget._body.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        widget._spinner.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         widget.apply_view(self.scene_to_view(node.pos), self._zoom)
         self._spatial_index.insert(
             node.id, QRectF(node.pos, node.size))
