@@ -182,7 +182,64 @@ def main() -> int:
         canvas.deleteLater()
         app.processEvents()
 
+    def lifetime() -> None:
+        from PySide6.QtCore import QEvent
+        from shiboken6 import isValid
+        owner, type_name, visual_id = "life", "preview_test", "life.card"
+        _register_type(type_name, visual_id, owner)
+        destroyed = []
+        registry = GraphNodeVisualRegistry()
+
+        def register(name):
+            registry.register(GraphNodeVisualContribution(
+                visual_id, type_name, "预览", owner=owner,
+                factory=lambda n, p: QLabel(name, p),
+                destroy=lambda obj: destroyed.append((name, obj.text())),
+                enabled_when=lambda n: n.status != "error",
+                visible_when=lambda n: n.properties.get("visible", True)))
+
+        host = QWidget()
+        canvas = BlueprintCanvas(BlueprintGraph(), host, owner=owner, visual_registry=registry)
+        node = NodeRegistry.instance().create(type_name, owner=owner)
+        canvas.graph.add_node(node)
+        widget = canvas.node_widget(node.id)
+        assert widget._body is None
+        host.show()
+        app.processEvents()
+        register("一")
+        first = widget._visual_widget
+        node.set_status("error")
+        assert not widget._body.isEnabled() and widget._visual_widget is first
+        node.set_properties({"visible": False})
+        assert widget._body is None and destroyed == [("一", "一")]
+        node.set_properties({"visible": True})
+        assert widget._visual_widget is not first
+        assert registry.clear_owner(owner) == (visual_id,)
+        assert registry.clear_owner(owner) == ()
+        assert destroyed == [("一", "一")] * 2 and widget._body is None
+        register("二")
+        assert widget._visual_widget.text() == "二"
+        canvas.close()
+        assert len(destroyed) == 3
+        node.set_status("idle")
+        assert widget._visual_widget is None
+        canvas.show()
+        app.processEvents()
+        assert widget._visual_widget.text() == "二"
+        canvas.graph.remove_node(node.id)
+        assert len(destroyed) == 4
+        assert canvas.graph.undo()
+        restored = canvas.node_widget(node.id)
+        assert restored._visual_widget.text() == "二"
+        host.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert not isValid(restored) and not isValid(first)
+        assert destroyed == [("一", "一")] * 2 + [("二", "二")] * 3, destroyed
+        registry.clear_owner(owner)
+        assert len(destroyed) == 5
+
     check("视觉 QWidget 工厂、启用状态和释放", factory_and_release)
+    check("动态注册、条件变化、清理、重开、撤销及宿主销毁各释放一次", lifetime)
     check("隐藏、异常与 properties 回退", visibility_and_failure_fallback)
     check("BlueprintCanvas 传递视觉注册表", canvas_passes_registry)
     return 1 if _FAILURES else 0
