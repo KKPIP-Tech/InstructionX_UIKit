@@ -25,6 +25,9 @@ from InstructionX_UIKit import (
     CommandContributionHost,
     CommandContributionRegistry,
     CommandRegistry,
+    ContextMenuContribution,
+    ContextMenuContributionHost,
+    ContextMenuContributionRegistry,
     DockManager,
     EditorContribution,
     EditorContributionHost,
@@ -112,6 +115,7 @@ class _ContributionPreview(QWidget):
         self._build_navigation()
         self._build_commands()
         self._build_menu()
+        self._build_context_menu()
         self._build_toolbar()
         self._build_panel()
 
@@ -275,6 +279,35 @@ class _ContributionPreview(QWidget):
         )
         self._toolbar_host.mount("main", {"action": action})
 
+    def _build_context_menu(self) -> None:
+        """为 Demo 状态标签挂载由 Demo 提供的上下文菜单。"""
+        refresh_action = QAction("刷新 Demo 状态", self)
+        refresh_action.triggered.connect(
+            lambda: self._set_status("Demo 上下文菜单动作已触发")
+        )
+        registry = ContextMenuContributionRegistry(self)
+        registry.register(ContextMenuContribution(
+            "status",
+            "状态操作",
+            owner="demo",
+            factory=lambda _request, parent: self._create_context_menu(
+                parent, refresh_action
+            ),
+        ))
+        self._context_menu_registry = registry
+        self._context_menu_host = ContextMenuContributionHost(registry, self)
+        self._context_menu_host.mount(
+            "status",
+            self._status,
+            {"source": "demo-status"},
+        )
+
+    @staticmethod
+    def _create_context_menu(parent, refresh_action) -> QMenu:
+        menu = QMenu(parent)
+        menu.addAction(refresh_action)
+        return menu
+
     @staticmethod
     def _create_toolbar(context, parent, action) -> QToolBar:
         toolbar = QToolBar(parent)
@@ -337,10 +370,10 @@ def create_page() -> QWidget:
         "展示宿主如何组合 UIKit 的扩展契约。所有示例内容、菜单动作和页面状态都在 Demo 内创建。",
         [
             usage_section(
-                "PageContribution / PanelContribution / PropertyEditorContribution / EditorContribution / CommandContribution / NavigationContribution / MenuContribution / ToolbarContribution"
+                "PageContribution / PanelContribution / PropertyEditorContribution / EditorContribution / CommandContribution / NavigationContribution / MenuContribution / ContextMenuContribution / ToolbarContribution"
             ),
             hint_label(
-                "点击左侧导航切换 Demo 页面，编辑器和属性编辑器由 Demo 工厂提供，工具栏、菜单和 Dock 内容也由 Demo 提供。"
+                "点击左侧导航切换 Demo 页面，编辑器和属性编辑器由 Demo 工厂提供，工具栏、菜单、上下文菜单和 Dock 内容也由 Demo 提供。"
             ),
             box,
         ],
