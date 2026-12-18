@@ -152,6 +152,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         # 相同模式下也允许重新应用令牌，不能复用已清空的旧场景。
         self._scene_key = None
         self._flow_key = None
+        self._canvas._canvas_drag_edges = None
+        self._canvas._canvas_drag_background = None
         super()._on_theme_changed(*_args)
 
     def update(self, *_args):
