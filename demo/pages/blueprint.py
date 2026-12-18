@@ -1043,7 +1043,8 @@ class BlueprintDemoPage(QWidget):
         for spec in schema:
             kind, key, label, default = spec[:4]
             value = node.properties.get(key, default)
-            cb = (lambda v, n=node, k=key: self._set_prop(n, k, v))
+            # 延迟销毁的表单不能通过输入回调持有整页。只绑定目标节点与字段。
+            cb = partial(self._set_prop, node, key)
             if kind == "int":
                 form.add_int(label, int(value), spec[4], spec[5], cb, key=key)
             elif kind == "float":
@@ -1069,7 +1070,8 @@ class BlueprintDemoPage(QWidget):
             text += f"    耗时 {node.elapsed_ms:.0f} ms"
         self._panel_status.setText(text)
 
-    def _set_prop(self, node, key, value) -> None:
+    @staticmethod
+    def _set_prop(node, key, value) -> None:
         """属性面板写回 ``node.properties`` 并刷新节点外观。"""
         node.properties[key] = value
         node.changed.emit()
