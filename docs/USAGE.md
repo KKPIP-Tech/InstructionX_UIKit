@@ -2637,9 +2637,11 @@ editor.language_changed.connect(lambda name: ...)
 `find`(Ctrl+F) / `replace`(Ctrl+H) / `goto_line`(Ctrl+G) / `select_next_occurrence`(Ctrl+D) /
 `trigger_completion`(Ctrl+Space) / `redo`(Ctrl+Y)。
 
-> 多光标取舍：`QPlainTextEdit` 仅支持单一 `QTextCursor`，无法渲染多选区，故以 VS Code
-> 核心多选手势 `Ctrl+D`（选中当前词 → 逐个追加下一个匹配为多选区 → 批量编辑）替代 Alt+Click。
-> `multi_selections()` 可读取当前多选区。
+使用 `Ctrl+D` 选中当前词，继续按键逐个添加匹配。首次输入替换选区，继续输入时各光标
+同步前进。可批量输入、换行、Tab、退格、删除、粘贴、复制和剪切。每次批量操作可一次撤销。
+输入法预编辑显示在主光标，普通提交会同步写入全部选区。输入法指定相对替换范围时交由
+主光标原生处理。按 Esc、普通单击或移动主光标退出多选。通过 `multi_selections()` 可读取
+各选区的 Qt UTF-16 起止偏移。相等的起止偏移表示插入点，最后一项是主光标。
 
 ```python
 editor.set_shortcuts_enabled(False)       # 整组禁用（宿主自行接管按键时）
