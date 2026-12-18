@@ -8,12 +8,14 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QTabBar
+from PySide6.QtWidgets import QApplication, QDockWidget, QTabBar, QToolButton
+from shiboken6 import isValid
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE, docking, workspaces
+from InstructionX_UIKit.desktop import AutoHideDockWidget, MissingDockPanel
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -202,6 +204,49 @@ def check_docks(window):
     print("[通过] 停靠页合并拆分、浮动回收、手调高度保存与恢复")
 
 
+def check_auto_hide(window):
+    demo = open_example(window, "auto_hide_dock", docking.AutoHideExample, "AutoHideDockWidget")
+    assert isinstance(demo.dock, AutoHideDockWidget)
+    demo.content.setCurrentRow(1)
+    demo.collapse_button.click()
+    QTest.qWait(40)
+    assert not demo.dock.auto_hide_revealed and demo.content.isHidden()
+    previous = demo.document.height()
+    assert demo.dock.titleBarWidget().isVisible() and demo.expand_button.isEnabled()
+    demo.expand_button.click()
+    QTest.qWait(40)
+    assert demo.content.isVisible() and demo.content.currentRow() == 1
+    assert demo.document.height() < previous
+    pin = demo.dock.titleBarWidget().findChild(QToolButton)
+    QTest.mouseClick(pin, Qt.LeftButton)
+    assert not demo.dock.auto_hide_enabled and demo.content.isVisible()
+    assert not demo.collapse_button.isEnabled() and not demo.expand_button.isEnabled()
+    demo.pin_button.click()
+    assert demo.dock.auto_hide_enabled and demo.collapse_button.isEnabled()
+    print("[通过] 自动隐藏面板收起后释放空间，展开保留选择，固定按钮双向同步")
+
+
+def check_missing(window):
+    demo = open_example(window, "missing_dock", docking.MissingExample, "MissingDockPanel")
+    demo.document.setPlainText("不应丢失")
+    for _ in range(10):
+        placeholder = demo.docks.panel("review").widget()
+        assert isinstance(placeholder, MissingDockPanel) and placeholder.panel_id == "review"
+        assert placeholder.isVisible() and demo.docks.panel_area("review") == "right"
+        demo.load_button.click()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        QApplication.processEvents()
+        panel = demo.docks.panel("review")
+        assert not isValid(placeholder) and panel.widget().count() == 2
+        assert panel.isVisible() and demo.remove_button.isEnabled()
+        demo.remove_button.click()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        QApplication.processEvents()
+        assert not isValid(panel) and len(demo.host.findChildren(QDockWidget)) == 1
+        assert demo.document.toPlainText() == "不应丢失"
+    print("[通过] 重复加载和卸载十次，旧面板释放、占位位置和中央正文保持")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -214,6 +259,8 @@ def main():
         check_floating(window)
         check_commands(window)
         check_docks(window)
+        check_auto_hide(window)
+        check_missing(window)
     finally:
         window.close()
         app.processEvents()
