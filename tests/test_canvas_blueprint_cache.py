@@ -604,7 +604,8 @@ def _():
         assert cached[:, :, :3].std() > 8.0
         # 使用相同画笔直接重放全部命令，核验静止节点、文字与前景的实际像素。
         def draw_direct(painter):
-            scene.background.draw(painter)
+            if not scene.key.panning:
+                scene.background.draw(painter)
             CanvasStaticScene.draw(scene, painter)
         scene.draw = draw_direct
         try:
@@ -619,6 +620,53 @@ def _():
     try:
         QTest.qWait(180)
         from PySide6.QtCore import QPoint
+        # 取实际目标尺寸，奇数逻辑宽高时它与报告的 DPR 可能略有差别。
+        size = viewport.renderTarget().pixelSize()
+        ux = viewport.width() / size.width()
+        uy = viewport.height() / size.height()
+        origin = QPointF(canvas._offset)
+        for canceled in (True, False):
+            start = QPointF(40, 35)
+            canvas._start_pan(start, Qt.MiddleButton)
+
+            def pan(x, y):
+                canvas._offset = origin + QPointF(x * ux, y * uy)
+                canvas._view_changed(gesture=True)
+                QTest.qWait(120)
+                assert viewport._component_scene.key.panning
+                compare()
+
+            pan(0, 0)
+            first = viewport._drag_source
+            layer = viewport._drag_canvas
+            assert first and layer and viewport._component_scene.image is not None
+            extent = layer.texture().pixelSize()
+            assert extent.width() > size.width() and extent.height() > size.height()
+            assert extent.width() * extent.height() <= 4096 * 2304
+            pan(21, -8)
+            assert viewport._drag_source is first and viewport._drag_canvas is layer
+            assert viewport._component_scene.image is not None
+            pan(32.5, -4)
+            assert viewport._component_scene.image is None
+            pan(23, -6)
+            assert viewport._drag_source is first and viewport._component_scene.image is not None
+            graph.node("0").set_title(f"平移测试 {int(canceled)}")
+            pan(24, -5)
+            changed = viewport._drag_source
+            assert changed is not first and viewport._drag_canvas is layer
+            pan(190, -20)
+            assert viewport._drag_source is not changed and viewport._drag_canvas is layer
+            if canceled:
+                QTest.keyClick(canvas, Qt.Key_Escape)
+            else:
+                canvas._finish_pan(start)
+            QTest.qWait(180)
+            assert not canvas._panning and not viewport._component_scene.key.panning
+            assert canvas._canvas_pan_nodes is None
+            assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
+            canvas._offset = QPointF(origin)
+            canvas._update_view()
+            QTest.qWait(100)
         for canceled in (True, False):
             start = QPoint(8, 8)
             QTest.mousePress(viewport, Qt.LeftButton, pos=start)
