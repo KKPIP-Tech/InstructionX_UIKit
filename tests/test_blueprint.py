@@ -724,6 +724,71 @@ def _():
         raise AssertionError("应拒绝重复的连线 ID")
 
 
+@check("原位改接：同位置改引脚、端点校验、冲突替换、往返顺序与路径高亮")
+def _():
+    graph = BlueprintGraph()
+    for i, nid in enumerate("abcd"):
+        node = BlueprintNode("test", nid, node_id=nid)
+        node.pos = QPointF(40 + 240 * (i % 2), 20 + 210 * (i // 2))
+        node.add_input("same", data_type="image")
+        node.add_input("m", multi=True)
+        node.add_output("same", data_type="image")
+        node.add_output("second", data_type="tensor")
+        graph.add_node(node)
+    other = graph.add_edge("c", "same", "d", "same")
+    edge = graph.add_edge("a", "same", "b", "same")
+    extra = graph.add_edge("d", "same", "b", "m")
+    canvas = BlueprintCanvas(graph)
+    try:
+        graph.clear_history()
+        initial = graph.to_dict()
+        signals = []
+        graph.edge_reconnected.connect(lambda e: signals.append(("模型", e.id)))
+        canvas.edge_reconnected.connect(lambda e: signals.append(("画布", e.id)))
+        canvas._select_edge(edge.id, False)
+        widget = canvas.edge_widget(edge.id)
+        canvas.execution().set_path(["a", "b"])
+        assert_true(widget.flowing)
+        old_path = widget.path()
+        old_color = widget._color()
+        revision = graph.revision
+        assert_true(graph.reconnect_edge(edge.id) is edge)
+        assert_true(graph.reconnect_edge("未知", from_node="b") is None)
+        for invalid in (dict(to_node="a"), dict(to_pin="无效"),
+                        dict(from_node="未知"), dict(from_pin="second"),
+                        dict(from_node="d", to_pin="m")):
+            assert_true(graph.reconnect_edge(edge.id, **invalid) is None)
+        assert_eq(signals, [])
+        assert_eq(graph.revision, revision)
+        assert_true(not graph.can_undo())
+        assert_true(graph.reconnect_edge(edge.id, to_node="d") is edge)
+        assert_true(graph.edge(other.id) is None)
+        assert_true(widget is canvas.edge_widget(edge.id))
+        assert_true(widget.selected and not widget.flowing)
+        assert_true(widget.path() is not old_path)
+        assert_eq(canvas._edge_spatial_index.rect(edge.id), widget.bounding_rect())
+        assert_eq(len(signals), 2)
+        assert_true(graph.undo())
+        assert_eq(initial, graph.to_dict())
+        assert_true(graph.edge(other.id) is other and widget.flowing)
+        assert_true(not graph.can_undo())
+        assert_true(graph.redo() and graph.undo())
+        assert_true(graph.reconnect_edge(edge.id, from_pin="second", to_pin="m") is edge)
+        assert_true(widget._color() != old_color)
+        assert_true(widget.flowing and graph.edge(extra.id) is extra)
+        assert_true(graph.reconnect_edge(edge.id, from_node="c") is edge)
+        assert_true(not widget.flowing)
+        for node in graph.nodes():
+            assert_eq(graph.edges_of(node.id), [e for e in graph.edges()
+                                                if node.id in (e.to_node, e.from_node)])
+        data = graph.to_dict()
+        assert_eq(BlueprintGraph.from_dict(data).to_dict(), data)
+        assert_true(graph.undo() and graph.undo())
+        assert_eq(initial, graph.to_dict())
+    finally:
+        canvas.close()
+
+
 @check("边校验矩阵：类型 / 方向 / 自连 / 重复 / 单连接替换 / multi")
 def _():
     graph = BlueprintGraph()
