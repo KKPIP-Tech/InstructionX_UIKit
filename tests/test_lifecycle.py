@@ -115,6 +115,53 @@ def _():
     app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+@case("蓝图运行节点的脉冲和旋转在隐藏、停用和删除时停止")
+def _():
+    from PySide6.QtTest import QTest
+    graph = BlueprintGraph()
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(600, 400)
+    node = graph.add_node(BlueprintNode("test", "运行中"))
+    widget = canvas.node_widget(node.id)
+    execution = canvas.execution()
+
+    def check(active):
+        assert widget._pulse_timer.isActive() == widget._spinner.isRunning() == active
+
+    try:
+        execution.start(node.id)
+        check(False)
+        canvas.show()
+        QTest.qWait(120)
+        check(True)
+        canvas.on_ui_deactivated()
+        check(False)
+        phase = widget._pulse
+        QTest.qWait(100)
+        assert phase == widget._pulse
+        canvas.on_ui_activated()
+        check(True)
+        canvas.hide()
+        check(False)
+        canvas.show()
+        check(True)
+        execution.finish(node.id, 45)
+        check(False)
+        assert not execution._t0
+        execution.start(node.id)
+        check(True)
+        graph.remove_node(node.id)
+        check(False)
+        assert not execution._active and not execution._t0
+        assert node.status == "idle" and len(canvas._spatial_index) == 0
+        assert graph.undo()
+        assert not canvas.node_widget(node.id)._pulse_timer.isActive()
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 @case("页面宿主发送退出和进入激活通知")
 def _():
     window = MainWindow()
