@@ -81,6 +81,57 @@ def _():
             time.sleep(0.005)
 
 
+@check("同帧几何、连线状态与流动层共用一次遍历，原地修改不污染旧键")
+def _():
+    from InstructionX_UIKit.blueprint.canvas_scene import (
+        blueprint_flow_key, blueprint_scene_key, build_blueprint_scenes,
+    )
+    from InstructionX_UIKit.blueprint.edge_widget import TempWire
+
+    class EdgeMap(dict):
+        scans = 0
+
+        def items(self):
+            self.scans += 1
+            return super().items()
+
+    graph = BlueprintGraph()
+    for index in range(132):
+        node = BlueprintNode("perf", str(index), node_id=str(index))
+        node.pos = QPointF(index * 220, 50)
+        node.add_input("in")
+        node.add_output("out")
+        graph.add_node(node)
+        if index:
+            graph.add_edge(str(index - 1), "out", str(index), "in")
+    canvas = BlueprintCanvas(graph)
+    try:
+        canvas._edge_widgets = EdgeMap(canvas._edge_widgets)
+        moving, selected, hovered = list(canvas._edge_widgets.values())[:3]
+        moving.set_flowing(True)
+        selected.selected = hovered.hovered = True
+        canvas._drag = (QPointF(), {"0": QPointF(graph.node("0").pos)})
+        canvas._drag_moved = True
+        canvas._wire = TempWire(QPointF(), parent=canvas)
+        scene = blueprint_scene_key(canvas)
+        assert len(scene.active_edges) == 3
+        build_blueprint_scenes(canvas, scene)
+        flow = blueprint_flow_key(canvas, scene)
+        assert canvas._edge_widgets.scans == 1
+        assert flow == blueprint_flow_key(canvas)
+        assert len(flow[-1]) == 1 and flow[-1][0][0] == moving.edge.id
+        canvas._wire.end.setX(80)
+        changed = blueprint_scene_key(canvas)
+        assert changed != scene
+        graph.node("0").pos.setX(31)
+        assert changed != blueprint_scene_key(canvas)
+        assert blueprint_flow_key(canvas) != flow
+    finally:
+        canvas._wire = None
+        canvas._cancel_drag()
+        canvas.close()
+
+
 @check("相同流动相位复用路径且几何变化立即失效")
 def _():
     from InstructionX_UIKit.blueprint import canvas_scene
@@ -436,6 +487,8 @@ def _():
         graph.add_edge(str(i), "out", str(i + 1), "in")
     canvas = BlueprintCanvas(graph)
     canvas.setAttribute(Qt.WA_ShowWithoutActivating)
+    canvas.setWindowFlag(Qt.WindowTransparentForInput)
+    canvas.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
     canvas.resize(853, 513)
     canvas.show()
     canvas.fit_view()
@@ -476,7 +529,9 @@ def _():
             QTest.qWait(100)
             layer = viewport._drag_canvas
             first = viewport._drag_source
-            assert layer is not None and first is not None
+            assert layer is not None and first is not None, (
+                i, canvas._drag is not None, canvas._drag_moved, viewport._sync_dirty,
+                viewport._waiting_for_frame, type(viewport._component_scene).__name__)
             assert layer.texture().pixelSize() == viewport.renderTarget().pixelSize()
             assert sum(c[0] == "translate" for c in first.commands) == 79
             assert sum(c[0] == "translate" for c in viewport._component_scene.commands) == 1
