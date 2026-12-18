@@ -48,6 +48,10 @@ python main.py
 
 Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instance().apply(app)` → 显示 1440x900 的 `MainWindow`，左侧导航含设计令牌 / 布局 / 组件 / 动画全部分页。
 
+侧栏「数据视图 → DataGrid 数据表格」演示筛选、冻结首列、三档行高、排序、
+编辑校验、分批追加和选区导出。Demo 页面持有样本数据和加载计时器，
+切页会取消未完成的追加，重置可以恢复初始记录。CSV 预览只显示在页面内。
+
 ### 2.2 最小应用骨架
 
 ```python

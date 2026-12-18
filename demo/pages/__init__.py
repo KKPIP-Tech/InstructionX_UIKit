@@ -18,6 +18,7 @@ from . import (
     blueprint,
     charts,
     code_editor,
+    data_views,
     desktop_contributions,
     display,
     feedback,
@@ -65,7 +66,7 @@ USAGE = {
     "descriptions": 'Descriptions(title="用户信息", column=3)  # set_items([...]) / add_item(label, value)',
     "list_view": 'ListWidget()  # add_items([...]) 由调用方传数据',
     "table": 'Table(rows=0, columns=3)  # set_data(headers, rows) 由调用方传数据',
-    "data_grid": 'grid = DataGrid(model=proxy)\ngrid.set_loading(True, "正在加载")\ngrid.set_loading(False)',
+    "data_grid": 'proxy = DataFilterProxyModel()\nproxy.setSourceModel(model)\nfilters = FilterPanel(proxy)\ngrid = DataGrid(model=proxy)\ngrid.set_frozen_columns([0])\ngrid.set_loading(False)',
     "tree": 'Tree()  # set_data([...]) / add_item(text, parent) 由调用方传数据',
     "timeline": 'Timeline(pending="等待中")  # add_item(text, time=..., color=..., icon=...)',
     "statistic": 'Statistic(title="活跃用户", value=24317)  # set_suffix("人") / set_trend(8.2)',
@@ -138,6 +139,9 @@ NAV = [
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),  # 布局页自带「用法」分区
     ("inputs", "组件 · 输入", _register(inputs.INPUT_PAGES)),
     ("display", "组件 · 展示", _register(display.DISPLAY_PAGES)),
+    ("data_views", "数据视图", _register([
+        ("data_grid", "DataGrid 数据表格", data_views.create_grid_page),
+    ])),
     ("feedback", "组件 · 反馈", _register(feedback.FEEDBACK_PAGES)),
     ("anim_property", "动画 · 属性", _register([
         ("anim_property", "属性动画（28）", anim_property.create_page),

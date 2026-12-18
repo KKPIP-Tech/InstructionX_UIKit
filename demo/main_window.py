@@ -50,6 +50,7 @@ _CATEGORY_ICONS = {
     "layouts": "view-grid",
     "inputs": "component",
     "display": "view-grid",
+    "data_views": "view-grid",
     "feedback": "info-circle",
     "anim_property": "play",
     "anim_painted": "play",
