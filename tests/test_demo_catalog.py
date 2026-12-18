@@ -11,11 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 from shiboken6 import delete
 
 from demo.main_window import MainWindow
-from demo.pages import NAV, USAGE
+from demo.pages import NAV, NEW_COMPONENTS, USAGE
 from InstructionX_UIKit import components
 from InstructionX_UIKit.components import CircleProgress, DoubleSpinBox, SegmentedControl, Slider
 from InstructionX_UIKit.theme import ThemeManager
@@ -35,6 +36,64 @@ def check_catalog():
         assert len(keys) == 1, (name, keys)
         assert name in USAGE[keys[0]] and name in docs, name
     print(f"[通过] {len(widgets)} 个公开组件的独立入口、用法及手册，{len(pages)} 个页面键唯一")
+
+
+def check_search(window):
+    sidebar = window._sidebar
+    edit = sidebar._search
+    initial = set(window._page_cache)
+    assert initial == {"tokens"}
+
+    def visible_keys():
+        return {key for key, item in sidebar._items.items() if not item.isHidden()}
+
+    all_keys = visible_keys()
+    expected = {
+        "DataGrid", "TreeTable", "PropertyGrid", "FilterPanel", "DataInspector",
+        "LogViewer", "TaskPanel", "WorkspaceView", "TabWorkspace", "BottomPanel",
+        "FloatingPanel", "CommandPalette", "JsonEditor", "MarkdownEditor",
+        "DockManager", "AutoHideDockWidget", "MissingDockPanel", "LinePrimitiveView",
+    }
+    assert len(NEW_COMPONENTS) == 18 and set(NEW_COMPONENTS.values()) == expected
+    QTest.mouseClick(sidebar._new_button, Qt.LeftButton)
+    QApplication.processEvents()
+    assert visible_keys() == set(NEW_COMPONENTS) and edit.text() == "新增"
+    assert "全部" in sidebar._new_button.text()
+    assert sum(header.isVisible() for header, _, _ in sidebar._categories) == 5
+    ThemeManager.instance().toggle()
+    QApplication.processEvents()
+    assert visible_keys() == set(NEW_COMPONENTS)
+    QTest.mouseClick(sidebar._new_button, Qt.LeftButton)
+    assert visible_keys() == all_keys and not edit.text()
+    assert "18" in sidebar._new_button.text()
+    for key, name in NEW_COMPONENTS.items():
+        edit.setText(f" {name.swapcase()} ")
+        assert visible_keys() == {key}, name
+        assert name in sidebar._items[key].accessibleName() and name in USAGE[key]
+    for key, name in (("charts", "ChartWidget"), ("blueprint", "BlueprintCanvas"),
+                      ("code_editor", "CodeEditor"), ("line_primitive", "QRhi 折线图元")):
+        edit.setText(name)
+        assert key in visible_keys()
+    for category, _, pages in NAV:
+        if category != "layouts":
+            continue
+        for key, _, _ in pages:
+            edit.setText(key.replace("_", ""))
+            assert key in visible_keys(), key
+    edit.setText("不会匹配的页面")
+    QTest.keyClick(edit, Qt.Key_Return)
+    assert sidebar._empty.isVisible() and window._current == "tokens"
+    assert set(window._page_cache) == initial
+    for name, key in (("SpinBox", "spin_box"), ("Tree", "tree"),
+                      ("Table", "table"), ("CircleProgress", "circle_progress")):
+        edit.setText(name)
+        QTest.keyClick(edit, Qt.Key_Return)
+        QApplication.processEvents()
+        assert window._current == key, (key, window._current)
+    edit.clear()
+    ThemeManager.instance().toggle()
+    assert visible_keys() == all_keys and not sidebar._empty.isVisible()
+    print("[通过] 精确筛选新增 18 页、布局和旧标题搜索、懒加载、亮暗切换与回车跳转")
 
 
 def check_pages(window):
@@ -75,6 +134,7 @@ def main():
     window.show()
     app.processEvents()
     try:
+        check_search(window)
         check_pages(window)
     finally:
         window.close()
