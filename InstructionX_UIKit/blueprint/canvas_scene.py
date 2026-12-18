@@ -109,6 +109,13 @@ def blueprint_flow_key(canvas):
 def _grid_scene(canvas):
     step = canvas._grid_spacing()
     ox, oy = canvas._offset.x() % step, canvas._offset.y() % step
+    key = ("grid", step, ox, oy, canvas.width(), canvas.height(),
+           T("color.border"), T("color.bg.base"))
+    # 单个视口仅保留当前点阵。节点位移不会改变网格，也无需重新
+    # 创建数千个椭圆。平移、缩放、主题或尺寸变化时整块替换。
+    cached = getattr(canvas, "_canvas_grid_scene", None)
+    if cached is not None and cached.key == key:
+        return cached
     path = QCanvasPath()
     x = ox - math.ceil(ox / step) * step
     while x <= canvas.width() + step:
@@ -123,8 +130,8 @@ def _grid_scene(canvas):
          QColor(T("color.bg.base"))),
         ("grid_pattern", QRectF(canvas.rect()), path, ox, oy, step, QColor(T("color.border"))),
     ]
-    return CanvasStaticScene(commands, ("grid", step, ox, oy, canvas.width(),
-                                       canvas.height(), T("color.border"), T("color.bg.base")))
+    canvas._canvas_grid_scene = CanvasStaticScene(commands, key)
+    return canvas._canvas_grid_scene
 
 
 def _selection_glow(commands, canvas):
@@ -361,25 +368,30 @@ def _overlay_scene(canvas):
     return CanvasStaticScene(commands, ("overlay", repr(canvas._wire_target), repr(canvas._band)))
 
 
-def build_blueprint_flow(canvas):
-    if not any(edge.flowing for edge in canvas._edge_widgets.values()):
+def build_blueprint_flow(canvas, key=None):
+    if key is None:
+        key = blueprint_flow_key(canvas)
+    if not key:
         return None
     commands = []
     _edges(commands, canvas, flowing=True)
-    return CanvasStaticScene(commands, blueprint_flow_key(canvas))
+    return CanvasStaticScene(commands, key)
 
 
-def build_blueprint_scenes(canvas):
+def build_blueprint_scenes(canvas, key=None):
+    if key is None:
+        key = blueprint_scene_key(canvas)
     static = _grid_scene(canvas)
     static_commands = list(static.commands)
     _groups(static_commands, canvas)
     _selection_glow(static_commands, canvas)
     _edges(static_commands, canvas, flowing=False)
-    static = CanvasStaticScene(static_commands, (static.key, blueprint_scene_key(canvas)))
+    static = CanvasStaticScene(static_commands, (static.key, key))
     commands = []
     visible_scene = canvas._visible_scene_rect()
-    for widget in canvas._node_widgets.values():
-        if visible_scene.intersects(QRectF(widget.node.pos, widget.node.size)):
+    for node_id in canvas._spatial_index.query(visible_scene):
+        widget = canvas._node_widgets.get(node_id)
+        if widget is not None:
             _node(commands, canvas, widget)
-    component = CanvasStaticScene(commands, blueprint_scene_key(canvas))
-    return static, component, _overlay_scene(canvas), blueprint_scene_key(canvas)
+    component = CanvasStaticScene(commands, key)
+    return static, component, _overlay_scene(canvas), key

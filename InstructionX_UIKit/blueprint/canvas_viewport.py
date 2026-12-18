@@ -89,7 +89,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         started = time.perf_counter()
         key = blueprint_scene_key(self._canvas)
         if key != self._scene_key:
-            static, component, overlay, key = build_blueprint_scenes(self._canvas)
+            static, component, overlay, key = build_blueprint_scenes(self._canvas, key)
             self._static_scene = static
             self._component_scene = component
             self._overlay_scene = overlay
@@ -99,7 +99,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             for model in self._line_views:
                 model.close()
                 model.deleteLater()
-            scene = build_blueprint_flow(self._canvas)
+            scene = build_blueprint_flow(self._canvas, flow_key)
             self._line_views = () if scene is None else (_FlowView(scene),)
             self._flow_key = flow_key
         QCanvasPainterWidget.update(self)
