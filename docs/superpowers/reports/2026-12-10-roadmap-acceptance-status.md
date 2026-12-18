@@ -76,7 +76,7 @@
 - Design Token 新增 `layout.control.h.sm/md/lg`，默认 22/28/34px，Pagination、ProgressBar、Spinner 和输入控件共用同一组控件总高令牌，测试覆盖三档默认值和运行时覆盖。
 - Desktop 扩展新增 `PaintContribution`、`PaintContributionRegistry` 和 `PaintContributionHost`。绘制回调由宿主提供，透明图层使用 QWidget／QPainter，支持层级、可见性、启用状态、上下文更新、异常诊断、注销和 dispose 后订阅释放，不指定 OpenGL 或其他平台图形 API。
 - 无障碍契约增加 `set_accessible()` 和 `accessibility_state()`，覆盖名称、描述、角色、焦点、启用、选中和展开状态。IconButton、DataGrid、CommandPalette、TabWorkspace、BottomPanel 已接入稳定名称，测试在 offscreen 下覆盖自定义名称和宿主内容边界，屏幕阅读器与跨平台原生矩阵仍待验收。
-- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、由 Demo 提供数据的 PropertyGrid 属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、双图表监控、CodeEditor 与 DiffEditor、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、图表、Blueprint 和编辑器示例数据。工作台工具栏提供亮色／暗色／系统主题和 Compact／Standard／Touch 密度切换，并可通过 `python -m demo.showcase_main` 独立启动。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。
+- Demo 新增 Showcase Workbench 集成页，包含 5 个标签、导航 Dock、由 Demo 提供数据的 PropertyGrid 属性 Dock、LogViewer 日志面板、TaskPanel 任务面板、双图表监控、CodeEditor 与 DiffEditor、内存布局保存恢复，以及 Demo 自己提供的 DataGrid、图表、Blueprint 和编辑器示例数据。工作台工具栏提供亮色／暗色／系统主题和 Compact／Standard／Touch 密度切换，并可通过 `python -m demo.showcase_main` 独立启动。图表页还由 Demo 注册并展示一条 `PaintContribution` 阈值标记，独立回归已通过。蓝图 Demo 另提供“恢复示例图”和“大图基准”入口，生成 1000 节点／5000 连线的 Demo 数据并可恢复六节点示例图，独立回归已通过。
 - 代码编辑器 Demo 增加独立 JSON 编辑器标签页，示例对象、重置操作和校验状态均由 Demo 页面提供，`smoke_click.py` 已覆盖新增页面渲染。
 - `DataGrid.export_selection()` 增加纯文本 CSV／TSV 导出能力，可选择是否包含表头。API 只返回调用方可保存的文本，不执行文件写入、网络传输或业务导出流程，导出数据仍由宿主通过选区提供。
 - `PropertyGrid` 增加 `PropertyEditorSpec`，支持枚举、日期、时间、日期时间、颜色、文件路径、目录路径、结构化 JSON 文本和宿主自定义编辑器。编辑器工厂、选项、取值回调和业务校验均由调用方提供，组件不执行文件读写、对象反射或业务流程。Showcase Workbench 的属性 Dock 已加入这些类型的 Demo 示例，数据和文案仍只位于 `demo/`。
