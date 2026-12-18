@@ -1,0 +1,157 @@
+# -*- coding: utf-8 -*-
+"""主 Demo 默认 Canvas 的拖动中间帧、连线、松手与撤销。"""
+
+import os
+from pathlib import Path
+import sys
+from time import perf_counter
+
+if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
+    print("[跳过] 蓝图拖动中间帧需使用真实桌面")
+    sys.exit(0)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import numpy as np
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QImage, QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from demo.main_window import MainWindow
+from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import activate_window, checked_callbacks
+
+
+def send_mouse(canvas, target, kind, point):
+    """每次按画布局部位置换算目标坐标，不依赖节点控件是否延迟落位。"""
+    event = QMouseEvent(
+        kind, QPointF(target.mapFrom(canvas, point)), QPointF(canvas.mapToGlobal(point)),
+        Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+        Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton, Qt.NoModifier,
+    )
+    QApplication.sendEvent(target, event)
+
+
+def capture(canvas, name):
+    """从系统客户区提取画布像素，避免 grab 主动刷新场景掩盖拖动失效。"""
+    window = canvas.window()
+    if sys.platform == "win32":
+        from tests.perf.native_screen import grab_native_window
+        image = grab_native_window(window)
+    else:
+        image = window.screen().grabWindow(window.winId()).toImage()
+    assert not image.isNull(), "真实窗口截图失败"
+    origin = canvas.mapTo(window, QPoint())
+    scale = image.width() / window.width()
+    cropped = image.copy(round(origin.x() * scale), round(origin.y() * scale),
+                         round(canvas.width() * scale), round(canvas.height() * scale))
+    directory = Path(__file__).resolve().parent / "shots"
+    directory.mkdir(exist_ok=True)
+    assert cropped.save(str(directory / f"blueprint_drag_{name}.png"))
+    rgba = cropped.convertToFormat(QImage.Format_RGBA8888)
+    return np.frombuffer(rgba.constBits(), np.uint8).reshape(
+        rgba.height(), rgba.width(), 4,
+    )[:, :, :3].copy(), scale
+
+
+def header_pixels(image, scale, origin, accent):
+    """计数标题栏内的强调色像素，容纳文字、描边和分数 DPR。"""
+    x = round((origin.x() + 10) * scale)
+    y = round((origin.y() + 5) * scale)
+    patch = image[y:y + round(14 * scale), x:x + round(110 * scale)]
+    assert patch.size
+    return np.mean(np.max(np.abs(patch.astype(int) - accent), axis=2) < 8)
+
+
+def check_drag(page, index):
+    canvas = page.canvas
+    viewport = canvas._viewport
+    graph = page.graph
+    node_id = page.preset_ids[index]
+    target = canvas.node_widget(node_id)
+    node = graph.node(node_id)
+    canvas.center_on(node_id)
+    graph.clear_history()
+    QTest.qWait(150)
+    start = QPointF(node.pos)
+    origin = target.pos()
+    accent = target.accent_color().getRgb()[:3]
+    press = origin + QPoint(44, 12)
+    moved = []
+    connection = canvas.node_moved.connect(lambda nid, pos: moved.append((nid, pos)))
+    send_mouse(canvas, target, QEvent.MouseButtonPress, press)
+    QTest.qWait(120)
+    old_key = viewport._scene_key
+    submitted = []
+    frames = viewport.frameSubmitted.connect(lambda: submitted.append(perf_counter()))
+    timings = []
+    try:
+        for step in range(1, 9):
+            offset = QPoint(20 * step, -3 * step)
+            started = perf_counter()
+            send_mouse(canvas, target, QEvent.MouseMove, press + offset)
+            expected = canvas.scene_to_view(start) + QPointF(offset)
+            previous = len(submitted)
+            while perf_counter() - started < 0.25:
+                QApplication.processEvents()
+                if len(submitted) > previous and viewport._scene_key != old_key:
+                    translations = [c[1] for c in viewport._component_scene.commands
+                                    if c[0] == "translate"]
+                    if expected in translations:
+                        break
+                QTest.qWait(1)
+            else:
+                raise AssertionError(f"拖动第 {step} 步未出现坐标 {expected}")
+            timings.append((perf_counter() - started) * 1000)
+            assert canvas.scene_to_view(node.pos) == expected
+            assert not moved and not graph.can_undo()
+            old_key = viewport._scene_key
+            for edge in graph.edges_of(node_id):
+                edge_view = canvas._edge_widgets[edge.id]
+                assert edge_view._p1 == edge_view.source_pos()
+                assert edge_view._p2 == edge_view.target_pos()
+        QTest.qWait(60)
+        image, scale = capture(canvas, f"{index}_moving")
+        assert header_pixels(image, scale, origin + offset, accent) > 0.4
+        assert header_pixels(image, scale, origin, accent) < 0.1
+        release = offset + QPoint(7, 5)
+        send_mouse(canvas, target, QEvent.MouseButtonRelease, press + release)
+        QTest.qWait(85)
+        final = start + QPointF(release) / canvas.zoom()
+        assert node.pos == final and moved == [(node_id, final)], (node.pos, moved)
+        assert target.pos() == origin + release
+        image, scale = capture(canvas, f"{index}_released")
+        assert header_pixels(image, scale, origin + release, accent) > 0.4
+        assert graph.undo() and not graph.can_undo() and node.pos == start
+        assert graph.redo() and node.pos == final
+        print(f"[通过] {node.type_name} 拖动 8 个中间位置与最终像素、边、撤销，"
+              f"事件至提交中位数 {np.median(timings):.2f} 毫秒，最大 {max(timings):.2f} 毫秒")
+    finally:
+        canvas.disconnect(connection)
+        viewport.disconnect(frames)
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
+    window = MainWindow()
+    window.resize(1440, 900)
+    window.show()
+    window.navigate("blueprint")
+    QTest.qWait(600)
+    try:
+        assert activate_window(window)
+        page = window._page_cache["blueprint"]
+        assert page.canvas._viewport.active_backend() == "canvas-widget"
+        check_drag(page, 1)
+    finally:
+        window.close()
+        QTest.qWait(60)
+    return 0
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        result = main()
+    raise SystemExit(result)
