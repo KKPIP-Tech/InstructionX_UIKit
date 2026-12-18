@@ -124,6 +124,7 @@ USAGE = {
     "workspace_view": 'from InstructionX_UIKit.desktop import WorkspaceView\nworkspace = WorkspaceView()\nworkspace.tab_workspace.add_tab(tab_id, editor, title)\nworkspace.set_bottom_panel(output, "操作记录")\nsizes = workspace.splitter_sizes()\nworkspace.restore_splitter_sizes(sizes)',
     "bottom_panel": 'from InstructionX_UIKit.desktop import BottomPanel\npanel = BottomPanel("输出", output)\npanel.set_panel_visible(True)\nprevious = panel.set_content(note)  # 宿主复用或销毁原内容',
     "floating_panel": 'from InstructionX_UIKit.desktop import FloatingPanel\npanel = FloatingPanel(title, content, parent=window)\npanel.show_panel()\nsaved = panel.geometry_state()\npanel.restore_geometry(saved)',
+    "command_palette": 'from InstructionX_UIKit.desktop import CommandPalette, CommandRegistry, CommandSpec\ncommands = CommandRegistry(window)\ncommands.register(CommandSpec(command_id, title), callback)\npalette = CommandPalette(commands, parent=window)\npalette.open_palette()',
     "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)\ntasks.set_status_labels(status_labels)  # TaskPanel 展示宿主提供的状态文案',
 }
 
@@ -196,6 +197,7 @@ NAV = [
         ("tab_workspace", "TabWorkspace 标签工作区", workspaces.create_tabs_page),
         ("bottom_panel", "BottomPanel 底部面板", workspaces.create_bottom_page),
         ("floating_panel", "FloatingPanel 浮动面板", workspaces.create_floating_page),
+        ("command_palette", "CommandPalette 命令面板", workspaces.create_command_page),
     ])),
     ("desktop", "桌面扩展", _register([
         ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),

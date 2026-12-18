@@ -5,7 +5,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from InstructionX_UIKit.components import Button, CheckBox, LogViewer, SegmentedControl, TextArea
-from InstructionX_UIKit.desktop import BottomPanel, FloatingPanel, TabWorkspace, WorkspaceView
+from InstructionX_UIKit.desktop import (
+    BottomPanel, CommandPalette, CommandRegistry, CommandSpec, FloatingPanel,
+    TabWorkspace, WorkspaceView,
+)
 from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Card, flow_row, make_page
@@ -289,4 +292,63 @@ def create_floating_page() -> QWidget:
         "打开一个可移动的非模态浮窗。在主页面记住它的位置和尺寸，移动或关闭后再恢复。"
         "切换页面时浮窗会关闭。",
         [FloatingExample()],
+    )
+
+
+class CommandExample(Card):
+    """所有命令只修改当前页的笔记。"""
+
+    def __init__(self, parent=None):
+        super().__init__("编辑命令", parent=parent)
+        self.note = _note(self, "命令面板示例笔记", "一条本地笔记")
+        self.note.setMinimumHeight(T("layout.control.h.md") * 5)
+        self.commands = CommandRegistry(self)
+        self.commands.register(CommandSpec("note.add", "追加一行", "笔记"), self._append)
+        self.commands.register(CommandSpec("note.clear", "清空笔记", "笔记"), self.note.clear)
+        self.commands.register(CommandSpec("note.reset", "恢复示例", "笔记"), self._reset)
+        self.commands.register(CommandSpec("note.select", "选择全部", "选区"), self.note.selectAll)
+        self.note.textChanged.connect(self._refresh)
+        self._palette = None
+        self.open_button = Button("打开命令面板", variant="primary", parent=self)
+        self.open_button.clicked.connect(self._open)
+        self.status = _status(self)
+        self.status.setText("可执行追加、清空、恢复和全选。清空后，依赖笔记内容的命令会禁用。")
+        self.layout().addWidget(flow_row(self.open_button))
+        self.layout().addWidget(self.note)
+        self.layout().addWidget(self.status)
+
+    def _open(self):
+        if self._palette is None:
+            self._palette = CommandPalette(self.commands, parent=self)
+            self._palette.command_selected.connect(self._selected)
+        self._palette.open_palette()
+
+    def _append(self):
+        self.note.append("由命令面板追加的记录")
+
+    def _reset(self):
+        self.note.setPlainText("一条本地笔记")
+
+    def _refresh(self):
+        enabled = bool(self.note.toPlainText())
+        self.commands.set_enabled("note.clear", enabled)
+        self.commands.set_enabled("note.select", enabled)
+
+    def _selected(self, key):
+        command = self.commands.command(key)
+        self.status.setText(f"已执行「{command.title}」    命令标识 {key}")
+
+    def hideEvent(self, event):
+        if self._palette is not None and self._palette.isVisible():
+            self._palette.close()
+        super().hideEvent(event)
+
+
+def create_command_page() -> QWidget:
+    """命令面板独立入口。"""
+    return make_page(
+        "CommandPalette 命令面板",
+        "打开面板，输入「笔记」或命令标识的一部分。按上下方向键选择，按 Enter 执行，按 Esc 取消。"
+        "所有命令只影响本页。",
+        [CommandExample()],
     )
