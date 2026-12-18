@@ -2072,11 +2072,15 @@ from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
 view = LinePrimitiveView(parent, stroke_width=2.0)
 view.set_data(values)
 view.set_visible_range(0, len(values))
+view.update_data(start, replacement)  # 从原始下标 start 起替换，保持总长度
 stats = view.render_stats()
 ```
 
 每次 `set_data` 持有当前数据的一份只读副本，重设可见区间。按物理像素列
 保留极值及原始下标，横坐标由下标决定，纵坐标按所选区间自动映射。
+`update_data(start, values)` 只接受范围内的一维有限实数，失败时保留原数据。
+更新不改变可见区间。区间外或相同数值的写入不请求新帧。小范围更新只重采样
+命中的像素桶，同一帧中的多次写入会合并。纵向极值变化时重新映射全部可见点。
 空序列清屏，单点居中。线宽为大于零且不超过 128 的逻辑像素数。
 真实窗口通过 Qt 自动选择的 QRhi 设备更新动态顶点缓冲区并提交三角形。
 `software=True`、离屏环境、初始化或渲染失败时使用相同几何的 QPainter 回退。
