@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtCore import QAbstractItemModel, QEvent, QModelIndex, Qt, QSize, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -120,6 +122,81 @@ class TreeTable(QTreeView):
     def set_root_decoration_visible(self, visible: bool) -> None:
         """设置根节点展开标记是否显示。"""
         self.setRootIsDecorated(bool(visible))
+
+    @staticmethod
+    def _node_key(index: QModelIndex, role: int | None) -> str | int:
+        key = index.row() if role is None else index.data(role)
+        if type(key) not in (str, int) or key == "":
+            raise ValueError("展开标识必须是非空字符串或整数")
+        return key
+
+    def expansion_state(self, *, role: int | None = None) -> list[list[str | int]]:
+        """保存当前根下可见的展开路径。指定角色时按同级唯一标识保存。"""
+        model = self.model()
+        if model is None:
+            return []
+        result = []
+        pending = [(self.rootIndex(), [])]
+        while pending:
+            parent, prefix = pending.pop()
+            children = []
+            for row in range(model.rowCount(parent)):
+                index = model.index(row, 0, parent)
+                if index.isValid() and self.isExpanded(index):
+                    path = [*prefix, self._node_key(index, role)]
+                    result.append(path)
+                    children.append((index, path))
+            pending.extend(reversed(children))
+        return result
+
+    def restore_expansion_state(
+        self, paths: Sequence[Sequence[str | int]], *, role: int | None = None,
+    ) -> tuple[str, ...]:
+        """还原展开路径并报告丢失、重复或非法标识，不主动遍历未加载分支。"""
+        if not isinstance(paths, Sequence) or isinstance(paths, (str, bytes, bytearray)):
+            return ("展开状态必须是路径数组",)
+        model = self.model()
+        if model is None:
+            return ("尚未设置层级模型",) if paths else ()
+        diagnostics = []
+        accepted = []
+        for position, path in enumerate(paths):
+            if (not isinstance(path, Sequence) or isinstance(path, (str, bytes, bytearray))
+                    or not path or any(type(key) not in (str, int) or key == ""
+                                       for key in path)):
+                diagnostics.append(f"展开路径 {position} 格式无效")
+            else:
+                accepted.append((position, path))
+        if not accepted and paths:
+            return tuple(diagnostics)
+        self.collapseAll()
+        # 同级索引只扫描一次，避免恢复大量同级展开项时反复查找。
+        siblings = {}
+        for position, path in accepted:
+            parent = self.rootIndex()
+            for key in path:
+                if role is None:
+                    index = (model.index(key, 0, parent)
+                             if type(key) is int and 0 <= key < model.rowCount(parent)
+                             else QModelIndex())
+                else:
+                    if parent not in siblings:
+                        keys = {}
+                        for row in range(model.rowCount(parent)):
+                            child = model.index(row, 0, parent)
+                            try:
+                                child_key = self._node_key(child, role)
+                            except ValueError:
+                                continue
+                            keys[child_key] = QModelIndex() if child_key in keys else child
+                        siblings[parent] = keys
+                    index = siblings[parent].get(key, QModelIndex())
+                if not index.isValid():
+                    diagnostics.append(f"展开路径 {position} 标识缺失或不唯一")
+                    break
+                self.expand(index)
+                parent = index
+        return tuple(diagnostics)
 
     def set_empty_text(self, text: str) -> None:
         """设置无模型或无根节点时的占位文案。"""
