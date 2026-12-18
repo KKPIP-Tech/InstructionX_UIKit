@@ -40,7 +40,9 @@ def capture(canvas, name):
         from tests.perf.native_screen import grab_native_window
         image = grab_native_window(window)
     else:
-        image = window.screen().grabWindow(window.winId()).toImage()
+        point = window.mapToGlobal(QPoint())
+        image = window.screen().grabWindow(0, point.x(), point.y(),
+                                           window.width(), window.height()).toImage()
     assert not image.isNull(), "真实窗口截图失败"
     origin = canvas.mapTo(window, QPoint())
     scale = image.width() / window.width()
@@ -64,6 +66,16 @@ def header_pixels(image, scale, origin, accent):
     return np.mean(np.max(np.abs(patch.astype(int) - accent), axis=2) < 8)
 
 
+def body_ink(image, scale, origin, widget):
+    """自定义节点体不能只剩空白外框，统计标题及正文的对比像素。"""
+    rect = widget._body.geometry().translated(origin)
+    area = image[round((rect.top() + 3) * scale):round((rect.bottom() - 3) * scale),
+                 round((rect.left() + 3) * scale):round((rect.right() - 3) * scale)]
+    assert area.size
+    background = np.median(area, axis=(0, 1))
+    return np.mean(np.max(np.abs(area.astype(float) - background), axis=2) > 45)
+
+
 def check_drag(page, index):
     canvas = page.canvas
     viewport = canvas._viewport
@@ -82,6 +94,10 @@ def check_drag(page, index):
     connection = canvas.node_moved.connect(lambda nid, pos: moved.append((nid, pos)))
     send_mouse(canvas, target, QEvent.MouseButtonPress, press)
     QTest.qWait(120)
+    if target._body is not None:
+        initial_image, scale = capture(canvas, f"{index}_before")
+        initial_ink = body_ink(initial_image, scale, origin, target)
+        assert initial_ink > 0.01
     old_key = viewport._scene_key
     submitted = []
     frames = viewport.frameSubmitted.connect(lambda: submitted.append(perf_counter()))
@@ -105,6 +121,8 @@ def check_drag(page, index):
                 raise AssertionError(f"拖动第 {step} 步未出现坐标 {expected}")
             timings.append((perf_counter() - started) * 1000)
             assert canvas.scene_to_view(node.pos) == expected
+            if target._body is not None:
+                assert target._body.isVisible() and target.pos() == expected.toPoint()
             assert not moved and not graph.can_undo()
             old_key = viewport._scene_key
             for edge in graph.edges_of(node_id):
@@ -115,6 +133,8 @@ def check_drag(page, index):
         image, scale = capture(canvas, f"{index}_moving")
         assert header_pixels(image, scale, origin + offset, accent) > 0.4
         assert header_pixels(image, scale, origin, accent) < 0.1
+        if target._body is not None:
+            assert body_ink(image, scale, origin + offset, target) > initial_ink * 0.75
         release = offset + QPoint(7, 5)
         send_mouse(canvas, target, QEvent.MouseButtonRelease, press + release)
         QTest.qWait(85)
@@ -123,6 +143,8 @@ def check_drag(page, index):
         assert target.pos() == origin + release
         image, scale = capture(canvas, f"{index}_released")
         assert header_pixels(image, scale, origin + release, accent) > 0.4
+        if target._body is not None:
+            assert body_ink(image, scale, origin + release, target) > initial_ink * 0.75
         assert graph.undo() and not graph.can_undo() and node.pos == start
         assert graph.redo() and node.pos == final
         print(f"[通过] {node.type_name} 拖动 8 个中间位置与最终像素、边、撤销，"
@@ -145,6 +167,7 @@ def main():
         page = window._page_cache["blueprint"]
         assert page.canvas._viewport.active_backend() == "canvas-widget"
         check_drag(page, 1)
+        check_drag(page, 3)
     finally:
         window.close()
         QTest.qWait(60)
