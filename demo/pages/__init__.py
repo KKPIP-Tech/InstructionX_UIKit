@@ -29,6 +29,7 @@ from . import (
     line_primitive,
     showcase_workbench,
     tokens,
+    workspaces,
 )
 from .common import usage_section
 
@@ -119,6 +120,7 @@ USAGE = {
     "task_panel": 'from InstructionX_UIKit.components import TaskItem, TaskPanel\ntasks = TaskPanel(max_tasks=20)\ntasks.set_status_labels(status_labels)\ntasks.upsert_task(TaskItem(task_id, title, "running", 25))\ntasks.update_task(task_id, status="success", progress=100)',
     "code_editor": 'from InstructionX_UIKit.code_editor import (CodeEditor, LanguageProvider,\n    register_language_provider, unregister_language_provider)\nservices = LanguageProvider("rules", ("rule",), highlight, complete, hover)\nregister_language_provider(services)\neditor = CodeEditor()\neditor.set_language("rules")\neditor.set_text(text)\neditor.set_cursors(positions)  # Qt 文档的 UTF-16 偏移\n# 宿主卸载扩展时调用 unregister_language_provider("rules")',
     "desktop_contributions": 'PageContributionHost / PanelContributionHost / CommandContributionHost  # 宿主组合扩展契约',
+    "tab_workspace": 'from InstructionX_UIKit.desktop import TabWorkspace\ntabs = TabWorkspace()\ntabs.add_tab(tab_id, content, title)\ntabs.tab_close_requested.connect(on_close)  # 宿主决定是否移除\ntabs.set_current_tab(tab_id)',
     "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)\ntasks.set_status_labels(status_labels)  # TaskPanel 展示宿主提供的状态文案',
 }
 
@@ -185,6 +187,9 @@ NAV = [
         ("json_editor", "JsonEditor 结构化编辑", code_editor.create_json_page),
         ("markdown_editor", "MarkdownEditor 文档编辑", code_editor.create_markdown_page),
         ("diff_editor", "DiffEditor 差异对比", code_editor.create_diff_page),
+    ])),
+    ("workspaces", "桌面工作区", _register([
+        ("tab_workspace", "TabWorkspace 标签工作区", workspaces.create_tabs_page),
     ])),
     ("desktop", "桌面扩展", _register([
         ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),
