@@ -214,7 +214,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                 scene.background.commands + scene.commands, key)
             self._canvas._canvas_drag_edges = None
             self._canvas._canvas_drag_background = None
-        flow_key = blueprint_flow_key(self._canvas)
+        flow_key = blueprint_flow_key(self._canvas, key)
         if flow_key != self._flow_key:
             for model in self._line_views:
                 model.close()

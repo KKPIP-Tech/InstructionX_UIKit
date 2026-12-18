@@ -184,6 +184,7 @@ class NodeWidget(QFrame):
         self._visual_release = None
         self._visual_suspended = False
         self._selected = False
+        self._canvas_clipped = False
         self._scale = 1.0
         self._handles = {}
         self._body = None
