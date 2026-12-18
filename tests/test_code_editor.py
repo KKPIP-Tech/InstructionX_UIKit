@@ -107,6 +107,36 @@ def _():
     close_editor(editor)
 
 
+@check("折叠范围按实际文本块计算，保留内层空行并排除尾部空行")
+def _():
+    editor = CodeEditor()
+    try:
+        editor.set_tab_size(4)
+        editor.set_text("甲\u2028行内\n\t子\n    \t孙\n \n  另\n\n乙\n  子\n")
+        assert editor._line_indents() == [0, 4, 8, None, 2, None, 0, 2, None]
+        assert list(editor.fold_points().items()) == [(1, 5), (2, 3), (7, 8)]
+        editor.fold_all()
+        doc = editor.text_area().document()
+        assert not doc.findBlockByNumber(2).isVisible()
+        editor.set_text("甲\n  子\n乙\n  子\n尾")
+        assert editor.fold_points() == {1: 2, 3: 4}
+        assert not editor.folded_lines()
+        assert all(doc.findBlockByNumber(i).isVisible() for i in range(doc.blockCount()))
+        editor.fold(1)
+        block = doc.findBlockByNumber(1)
+        cursor = editor.text_area().textCursor()
+        cursor.setPosition(block.position())
+        cursor.deleteChar()
+        cursor.deleteChar()
+        editor._recompute_folds()
+        assert editor.fold_points() == {3: 4} and not editor.folded_lines()
+        assert doc.findBlockByNumber(1).isVisible()
+        editor.set_text("\n".join(" " * i + "文" for i in range(300)))
+        assert list(editor.fold_points().items()) == [(i, 300) for i in range(1, 300)]
+    finally:
+        close_editor(editor)
+
+
 @check("文本、光标、只读、诊断与折叠")
 def _():
     editor = make_editor("def foo():\n    return 1\n" * 30)
