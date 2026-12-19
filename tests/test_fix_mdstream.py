@@ -438,6 +438,19 @@ def _():
             reference.deleteLater()
 
 
+def list_items(view):
+    """无序列表外观相同也可能分属不同对象，核对可见编号、类型、级别和组内条数。"""
+    result = []
+    block = view.document().firstBlock()
+    while block.isValid():
+        group = block.textList()
+        if group is not None:
+            result.append((block.blockNumber(), group.itemText(block), group.count(),
+                           group.format().style(), group.format().indent()))
+        block = block.next()
+    return result
+
+
 def check_stream_images(cases):
     """同时核对 Markdown 源文、Qt 文档、块数量与实际视口。"""
     tm = ThemeManager.instance()
@@ -456,6 +469,7 @@ def check_stream_images(cases):
                     assert_eq(streamed.markdown(), source, name)
                     assert_eq(streamed.toPlainText(), reference.toPlainText(), name)
                     assert_eq(streamed.document().blockCount(), reference.document().blockCount(), name)
+                    assert_eq(list_items(streamed), list_items(reference), name)
                     for view in (streamed, reference):
                         view.resize(590, 205)
                         view.show()
@@ -722,6 +736,78 @@ def _():
         ("正文", ["\n\n> 引用\n\n第二段\n\n> 下一段\n\n最后"]),
         ("正文", ["\n\n> 引用\n> \n> 分段", "\n\n最后"]),
     ])
+    check_stream_images(cases)
+
+
+@check("跨空行的松散列表不合并文字，保留多级编号与独立段落")
+def _():
+    samples = (
+        "- 甲\n\n* 乙",
+        "- 甲\n\n+ 乙",
+        "* 甲\n\n- 乙",
+        "- 甲\n\n1. 乙",
+        "1. 甲\n\n3. 乙",
+        "1. 甲\n\n1) 乙",
+        "1. 甲\n\n1. 乙",
+        "3. 甲\n\n4. 乙",
+        "- 甲\n\n- 乙\n- 丙",
+        "- 甲\n\n- 乙\n\n正文",
+        "- 甲\n\n- 乙\n\n# 标题",
+        "- 甲\n\n- 乙\n\n1. 光",
+        "- 甲\n\n---",
+        "- 甲\n\n```py\nprint(1)\n```",
+        "- 甲\n\n|列|另|\n|---|---|\n|甲|一|",
+        "- 甲\n\n- [ ] 乙",
+        "- [ ] 甲\n\n- [x] 乙",
+        "- 甲\n  - 子\n\n- 乙",
+        "- 甲\n  - 子\n\n  - 次",
+        "1. 甲\n\n    2. 列",
+        "1. 甲\n\n|列|\n|-|\n|甲|",
+        "- 第一\n\n- 第二\n\n- 第三",
+        "列项\n- 甲\n\n- 乙",
+        "- 甲\n\n- 乙\n\n普通段落\n\n- 另起",
+        "- 甲\n\n\n- 乙",
+        "- 甲\n\n123 普通数字\n\n后续",
+        "- 甲\n\n# 小节\n\n- 乙",
+        "- 甲\n\n第一段\n\n# 标题",
+        "- 甲\n\n---\n\n- 乙",
+        "- 甲\n\n***\n\n- 乙",
+        "- 甲\n\n- - -\n\n- 乙",
+        "- 甲\n\n```py\nx=1\n```\n\n- 乙",
+        "- 甲\n\n> 备注\n\n- 乙",
+        "1. 甲\n\n1. 乙\n\n1. 丙",
+        "3. 甲\n\n1. 乙\n\n3. 丙",
+        "3. 甲\n\n4. 乙\n\n```py\nx=1\n```",
+        "1. 甲\n\n2. 乙\n\n3. 丙\n\n其他",
+        "正文\n\n- 甲\n  - 子\n\n  - 次\n\n- 乙",
+        "前文\n\n- 甲\n\n    说明\n\n- 乙",
+        "前文\n\n- 甲\n\n  说明\n\n- 乙",
+        "- 甲\n\n页 1",
+        "---\n\n- 甲\n\n- 乙",
+        "***\n\n- 甲",
+        "- 甲\n\n**重点**\n\n最后",
+        "### 标头\n- 甲\n\n- 乙",
+        "- [x] 选中\n\n- [ ] 未选中",
+        "- 甲\n\n2",
+        "1. 甲\n\n2. ",
+        "- 甲\n\n-",
+        "- 甲\n\n- 第二\n\n\n",
+        "1. 甲\n\n    第二行\n\n1. 乙",
+        "5. 甲\n\n   续行\n\n6. 乙",
+        "正文\n- 甲\n\n  第二行\n\n- 乙",
+        "- 甲\n\n  第二行\n\n- 乙",
+        "1. 甲\n\n2. 乙\n\n3. 丙\n\n4. 丁",
+        "- 甲\n\n- 乙\n\n- 丙\n\n段落\n\n- 新",
+        "- 甲\n\n一句\n\n- 乙",
+        "- 甲\n\n1\n\n- 乙",
+    )
+    cases = []
+    for text in samples:
+        cases.append(("", list(text)))
+        cases.append(("正文\n\n", [text]))
+        cases.append(("", text.splitlines(keepends=True)))
+        head, more = text.split("\n", 1)
+        cases.append(("正文\n\n" + head, list("\n" + more)))
     check_stream_images(cases)
 
 
