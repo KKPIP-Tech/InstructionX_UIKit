@@ -17,7 +17,7 @@ from shiboken6 import isValid
 
 from .._draw import draw_arc
 from .._viewport_activity import ViewportActivity
-from ..theme import T, ThemeManager, _INPUT_HEIGHTS, set_property
+from ..theme import T, ThemeManager, set_property
 from ..tokens import DURATION, EASING
 from ._mixin import SizeMixin
 
@@ -26,9 +26,6 @@ __all__ = ["Button"]
 #: 合法变体
 _VARIANTS = ("default", "primary", "dashed", "text", "link", "danger")
 _SHAPES = ("circle", "round")
-#: 旋转弧直径（px）：约为该档控件高度的 0.55，与控件同源推导，
-#: 保证 loading 弧在三档下的视觉重量一致（原表 12/14/16 与密度刻度脱节）。
-_ARC_D = {k: int(v * 0.55) for k, v in _INPUT_HEIGHTS.items()}
 #: 弧与文字之间的间距：图标 ↔ 文字同源（layout.icon.gap）
 _ARC_GAP = int(T("layout.icon.gap"))
 
@@ -245,12 +242,16 @@ class Button(SizeMixin, QPushButton):
         self._angle = float(value)
         self.update()
 
+    def _arc_diameter(self) -> int:
+        """让旋转弧在触控密度下也保持相同的高度占比。"""
+        return int(self._control_height(self.size_name()) * 0.55)
+
     def sizeHint(self):
         hint = super().sizeHint()
         if self._loading:
             # 为旋转弧预留宽度（弧直径 + 弧与文字的间距，同绘制口径）
-            d = _ARC_D.get(self.size_name(), _ARC_D["md"])
-            hint.setWidth(hint.width() + d + _ARC_GAP)
+            gap = _ARC_GAP if self.text() else 0
+            hint.setWidth(hint.width() + self._arc_diameter() + gap)
         return hint
 
     def _loading_enabled(self) -> bool:
@@ -328,12 +329,21 @@ class Button(SizeMixin, QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         color = self._content_color()
-        d = _ARC_D.get(self.size_name(), _ARC_D["md"])
+        # 将描边和圆头留在边框内。外部设定的窄宽度优先，不扩大宿主布局。
+        margin = int(T("space.1"))
+        available = max(0, self.width() - 2 * margin)
+        d = min(self._arc_diameter(), available)
         # 圆形按钮只有一个符号的空间，等待期间以居中的旋转弧替代符号。
         # 不改动 text 属性，快捷键、无障碍名称和加载结束后的内容仍由宿主提供。
         label = "" if self.property("shape") == "circle" else self.text()
+        metrics = QFontMetricsF(p.font())
+        if label:
+            limit = available - d - _ARC_GAP
+            label = metrics.elidedText(label, Qt.ElideRight, limit) if limit > 0 else ""
+            if label != self.text() and label in ("…", "..."):
+                label = ""
         gap = _ARC_GAP if label else 0
-        text_w = p.fontMetrics().horizontalAdvance(label)
+        text_w = metrics.horizontalAdvance(label)
         total = d + gap + text_w
         x0 = (self.width() - total) / 2.0
         cy = self.height() / 2.0
@@ -342,8 +352,9 @@ class Button(SizeMixin, QPushButton):
         pen.setWidth(2)
         pen.setCapStyle(Qt.RoundCap)
         p.setPen(pen)
-        arc_rect = QRectF(x0, cy - d / 2.0, d, d)
-        draw_arc(p, arc_rect, self._angle, 270.0)
+        if d > 0:
+            arc_rect = QRectF(x0, cy - d / 2.0, d, d)
+            draw_arc(p, arc_rect, self._angle, 270.0)
         # 文本：左缘对齐到「弧的右缘 + 间距」，垂直方向按墨迹盒对齐到
         # 与弧同一条中心线（契约 §3 图标与文字共线）。
         # drawText 的锚点是 (left, baseline)：水平方向要减去墨迹盒的**左
@@ -352,6 +363,6 @@ class Button(SizeMixin, QPushButton):
         # 「弧 + 文字」不会因字体行高空白而整体下沉半个像素。
         if label:
             p.setPen(color)
-            ink = QFontMetricsF(p.font()).tightBoundingRect(label)
+            ink = metrics.tightBoundingRect(label)
             p.drawText(QPointF(x0 + d + gap - ink.x(), cy - ink.center().y()), label)
         p.end()
