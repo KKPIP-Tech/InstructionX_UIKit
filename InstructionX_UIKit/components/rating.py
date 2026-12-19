@@ -19,14 +19,13 @@
 
 import math
 
-from PySide6.QtCore import Qt, QVariantAnimation, QSize, QRectF
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPolygonF
-from PySide6.QtCore import QPointF, Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QDoubleSpinBox, QWidget
 
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
 from ..tokens import DENSITY_PROFILES, DURATION, EASING, TokenState
-from ._mixin import SizeMixin
+from ._mixin import QWIDGETSIZE_MAX, SizeMixin
 
 __all__ = ["Rating"]
 
@@ -44,6 +43,49 @@ def _star_polygon(cx: float, cy: float, r: float) -> QPolygonF:
         pts.append(QPointF(cx + radius * math.cos(angle),
                            cy + radius * math.sin(angle)))
     return QPolygonF(pts)
+
+
+class _RatingInput(QDoubleSpinBox):
+    """由 Qt 管理的数值与焦点接口，绘制、鼠标和按键仍由星级组件处理。"""
+
+    def __init__(self, parent, count: int):
+        super().__init__(parent)
+        self.setDecimals(1)
+        self.setRange(0, count)
+        self.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.setFrame(False)
+        self.setStyleSheet(
+            "QDoubleSpinBox { background: transparent; border: none; padding: 0;"
+            f" min-height: 0; max-height: {QWIDGETSIZE_MAX}px; }}"
+        )
+        self.lineEdit().hide()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_InputMethodEnabled, False)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName("评分")
+
+    def paintEvent(self, event):
+        pass
+
+    def keyPressEvent(self, event):
+        event.ignore()
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+    def contextMenuEvent(self, event):
+        event.ignore()
+
+    def inputMethodEvent(self, event):
+        event.ignore()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.parentWidget().update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.parentWidget().update()
 
 
 class Rating(SizeMixin, QWidget):
@@ -93,8 +135,14 @@ class Rating(SizeMixin, QWidget):
         self._anim.setDuration(DURATION["fast"])
         self._anim.setEasingCurve(EASING["standard"])
         self._anim.valueChanged.connect(self._on_anim)
+        self._input = _RatingInput(self, self._count)
+        self._input.setReadOnly(self._read_only)
+        self._input.setSingleStep(0.5 if self._allow_half else 1.0)
+        self._input.setValue(self._value)
+        self._input.valueChanged.connect(self._on_accessible_value)
         self.set_size(size)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusProxy(self._input)
         if not self._read_only:
             self.setMouseTracking(True)
             self.setCursor(Qt.PointingHandCursor)
@@ -135,6 +183,10 @@ class Rating(SizeMixin, QWidget):
         """当前星外接直径（px）。"""
         return self._star
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._input.setGeometry(self.rect())
+
     # ------------------------------------------------------------------
     # 属性
     # ------------------------------------------------------------------
@@ -142,6 +194,24 @@ class Rating(SizeMixin, QWidget):
     def value(self) -> float:
         """当前分值。"""
         return self._value
+
+    def setAccessibleName(self, name: str) -> None:
+        super().setAccessibleName(name)
+        self._input.setAccessibleName(name or "评分")
+
+    def setAccessibleDescription(self, description: str) -> None:
+        super().setAccessibleDescription(description)
+        self._input.setAccessibleDescription(description)
+
+    def _on_accessible_value(self, value: float) -> None:
+        """辅助技术也遵守只读、禁用与步长约束，拒绝写入时恢复原值。"""
+        if value == self._value:
+            return
+        if self.isEnabled() and not self._read_only:
+            self._hover = None
+            self.set_value(value)
+        if self._input.value() != self._value:
+            self._input.setValue(self._value)
 
     def set_value(self, value: float, animate: bool = True) -> None:
         """设置分值（默认平滑过渡），发射 ``valueChanged``。
@@ -152,6 +222,7 @@ class Rating(SizeMixin, QWidget):
         if value == self._value:
             return
         self._value = value
+        self._input.setValue(value)
         self._anim.stop()
         if animate:
             self._anim.setStartValue(self._display)
@@ -165,11 +236,13 @@ class Rating(SizeMixin, QWidget):
     def set_allow_half(self, on: bool) -> None:
         """设置是否允许半星。"""
         self._allow_half = bool(on)
+        self._input.setSingleStep(0.5 if self._allow_half else 1.0)
         self.set_value(self._normalize(self._value))
 
     def set_read_only(self, on: bool) -> None:
         """设置只读模式。"""
         self._read_only = bool(on)
+        self._input.setReadOnly(self._read_only)
         self.setMouseTracking(not on)
         self.setCursor(Qt.PointingHandCursor if not on else Qt.ArrowCursor)
         self._hover = None
