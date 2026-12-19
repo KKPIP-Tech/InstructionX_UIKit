@@ -19,10 +19,12 @@ if str(ROOT) not in sys.path:
 
 import runpy  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks, save_window  # noqa: E402
+from tests.perf.qt_workspace import passive  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 
+CLIENT_ONLY = "--client" in sys.argv
 window = None
 success = False
 finished = False
@@ -31,6 +33,8 @@ deadline = 0.0
 
 def show_and_test(self):
     global window, deadline
+    if CLIENT_ONLY and isinstance(self, MainWindow):
+        passive(self)
     original_show(self)
     if not isinstance(self, MainWindow):
         return
@@ -114,7 +118,7 @@ def capture():
         close()
         return
     print(f"[验收] 查看器={len(views)}，缓存图表={len(keys)}", flush=True)
-    target = save_window(window, "mermaid_webengine_real.png")
+    target = save_window(window, "mermaid_webengine_real.png", client_only=CLIENT_ONLY)
     print(f"[验收] 截图={target}", flush=True)
     close()
 

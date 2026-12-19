@@ -61,10 +61,15 @@ def activate_window(widget):
     return True
 
 
-def save_window(widget, name):
-    """截图失败时中止验收，拒绝用控件离屏绘制替代系统截图。"""
+def save_window(widget, name, *, client_only=False):
+    """原生前台截图与无焦点客户区检查分开保存，不用控件离屏绘制替代。"""
     window = widget.window()
-    if sys.platform == "win32":
+    if client_only:
+        from tests.perf.native_screen import read_window_client
+        assert window.windowHandle().isExposed(), "测试窗口尚未显示"
+        image = read_window_client(window)
+        name = Path(name).with_stem(Path(name).stem + "_client")
+    elif sys.platform == "win32":
         from tests.perf.native_screen import grab_native_window
         image = grab_native_window(window)
     else:
