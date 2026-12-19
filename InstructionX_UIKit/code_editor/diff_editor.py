@@ -799,11 +799,10 @@ class DiffEditor(QWidget):
         """当前新（右）文档文本（回滚后会更新）。"""
         return "\n".join(self._new_lines)
 
-    def _rebuild(self) -> None:
+    def _rebuild(self, reverted=None) -> None:
         """按当前 ``_old_lines`` / ``_new_lines`` 重建 diff 两视图。"""
         ops = diff_opcodes(self._old_lines, self._new_lines)
-        self._hunks = build_hunks(self._old_lines, self._new_lines,
-                                  opcodes=ops)
+        hunks = build_hunks(self._old_lines, self._new_lines, opcodes=ops)
         self._adds, self._dels = stats_from_opcodes(ops)
 
         self._title_left.setText(self._old_title)
@@ -812,8 +811,12 @@ class DiffEditor(QWidget):
         self._badge_right.setText(f"+{self._adds}")
         self._stats_label.setText(f"+{self._adds} −{self._dels}")
 
-        self._render_side()
-        self._render_inline()
+        if reverted is None or not self._patch_reverted_rows(reverted, hunks):
+            self._hunks = hunks
+            self._render_side()
+            self._render_inline()
+        self._view_versions = self._document_versions()
+        self._refresh_backgrounds()
         self._apply_char_highlights()
 
         self._current = 0 if self._hunks else -1
@@ -845,12 +848,80 @@ class DiffEditor(QWidget):
         if not (0 <= index < len(self._hunks)):
             return False
         hunk = self._hunks[index]
-        new_lines = list(self._new_lines)
-        new_lines[hunk.new_start:hunk.new_end] = \
+        self._new_lines[hunk.new_start:hunk.new_end] = \
             self._old_lines[hunk.old_start:hunk.old_end]
-        self._new_lines = new_lines
-        self._rebuild()
+        self._rebuild(reverted=index)
         self.hunk_reverted.emit(index)
+        return True
+
+    def _document_versions(self):
+        """若调用方直接替换或编辑了任意只读视图，不能再按旧块号局部替换。"""
+        versions = []
+        for ed in (self._ed_left, self._ed_right, self._ed_inline):
+            doc = ed.text_area().document()
+            versions.append((doc, doc.revision()))
+        return versions
+
+    def _patch_reverted_rows(self, index, hunks) -> bool:
+        """其余差异仍按原顺序配对时，仅将回滚块替换成一组相同行。"""
+        if len(hunks) != len(self._hunks) - 1 or self._view_versions != self._document_versions():
+            return False
+        hunk = self._hunks[index]
+        delta = hunk.old_count - hunk.new_count
+        side = self._hunk_rows(index, False)
+        inline = self._hunk_rows(index, True)
+        if not side or not inline:
+            return False
+        # 重复行可能在回滚后重新配对。先核对每个原始操作，再改任何视图。
+        for i, current in enumerate(hunks):
+            after = i >= index
+            previous = self._hunks[i + int(after)]
+            shift = delta if after else 0
+            if current.ops != [(tag, a0, a1, b0 + shift, b1 + shift)
+                               for tag, a0, a1, b0, b1 in previous.ops]:
+                return False
+            current.side_line = previous.side_line + (hunk.old_count - len(side) if after else 0)
+            current.inline_line = previous.inline_line + (hunk.old_count - len(inline) if after else 0)
+        lines = self._old_lines[hunk.old_start:hunk.old_end]
+        if any("\r" in line or "\u2029" in line for line in lines):
+            return False
+        views = ((self._ed_left, side, self._side_left_kinds),
+                 (self._ed_right, side, self._side_right_kinds),
+                 (self._ed_inline, inline, self._inline_kinds))
+        for ed, _, kinds in views:
+            area = ed.text_area()
+            if (not area.isReadOnly() or area.blockCount() != len(kinds)
+                    or ed.folded_lines() or ed.language() != self._language):
+                return False
+
+        self._hunks = hunks
+        # 原地调整真实行号。左侧文件没有变化，后续仅新文件的行号需要平移。
+        for rows, labels, right in ((side, self._side_left_labels, False),
+                                    (side, self._side_right_labels, True),
+                                    (inline, self._inline_labels, False),
+                                    (inline, self._inline_right_labels, True)):
+            first = hunk.new_start if right else hunk.old_start
+            labels[rows.start:rows.stop] = range(first + 1, first + len(lines) + 1)
+            if delta and right:
+                tail = rows.start + len(lines)
+                labels[tail:] = [n + delta if n is not None else None for n in labels[tail:]]
+        for ed, rows, kinds in views:
+            kinds[rows.start:rows.stop] = ["equal"] * len(lines)
+            shift = len(lines) - len(rows)
+            self._char_ranges[ed] = {
+                (bn if bn < rows.start else bn + shift): segments
+                for bn, segments in self._char_ranges[ed].items() if bn not in rows}
+        if delta:
+            # 内联单列行号只有插入行采用新文件列。
+            for i in range(index, len(hunks)):
+                for row in self._hunk_rows(i, True):
+                    if self._inline_kinds[row] == "insert":
+                        self._inline_labels[row] = self._inline_right_labels[row]
+        self._bind_side_labels()
+        self._bind_inline_labels()
+        for ed, rows, _ in views:
+            ed._replace_readonly_rows(rows, lines)
+        self._prefix_overlay.update()
         return True
 
     def set_view_mode(self, mode: str) -> None:
@@ -1120,6 +1191,19 @@ class DiffEditor(QWidget):
                                   block.position() + c2, fmt))
             rm.set_region_formats("diff_char", items)
 
+    def _bind_side_labels(self) -> None:
+        self._ed_left.set_line_label_provider(self._labels_provider(self._side_left_labels))
+        self._ed_right.set_line_label_provider(self._labels_provider(self._side_right_labels))
+        self._ed_left.set_line_marker_provider(
+            self._marker_provider(self._side_left_kinds, ("delete", "replace"), "−"))
+        self._ed_right.set_line_marker_provider(
+            self._marker_provider(self._side_right_kinds, ("insert", "replace"), "+"))
+
+    def _bind_inline_labels(self) -> None:
+        self._ed_inline.set_line_label_provider(self._labels_provider(self._inline_labels))
+        self._ed_inline.set_dual_line_labels(
+            self._dual_provider(self._inline_kinds, self._inline_labels, self._inline_right_labels))
+
     def _render_side(self) -> None:
         """构建并排两侧文本（含占位空行）并填充行类型表 / 行号表。
 
@@ -1203,21 +1287,9 @@ class DiffEditor(QWidget):
         self._side_right_labels = right_labels
         self._ed_left.set_language(self._language)
         self._ed_right.set_language(self._language)
-        self._ed_left.set_line_label_provider(
-            self._labels_provider(left_labels))
-        self._ed_right.set_line_label_provider(
-            self._labels_provider(right_labels))
-        # 行号旁变更符号：左栏删除/替换行 "−"（danger），
-        # 右栏插入/替换行 "+"（success），equal / 占位行无符号
-        self._ed_left.set_line_marker_provider(
-            self._marker_provider(left_kinds, ("delete", "replace"), "−"))
-        self._ed_right.set_line_marker_provider(
-            self._marker_provider(right_kinds, ("insert", "replace"), "+"))
+        self._bind_side_labels()
         self._ed_left.set_text("\n".join(left_lines))
         self._ed_right.set_text("\n".join(right_lines))
-        # VS Code：左栏 replace 行 danger 系、右栏 success 系
-        self._set_line_backgrounds(self._ed_left, left_kinds, "danger")
-        self._set_line_backgrounds(self._ed_right, right_kinds, "success")
         self._char_ranges[self._ed_left] = {
             bn: [(a, b, "delete") for a, b in segs]
             for bn, segs in char_left.items()
@@ -1291,12 +1363,8 @@ class DiffEditor(QWidget):
         self._inline_labels = labels
         self._inline_right_labels = right_labels
         self._ed_inline.set_language(self._language)
-        self._ed_inline.set_line_label_provider(
-            self._labels_provider(labels))
-        self._ed_inline.set_dual_line_labels(
-            self._dual_provider(kinds, labels, right_labels))
+        self._bind_inline_labels()
         self._ed_inline.set_text("\n".join(lines))
-        self._set_line_backgrounds(self._ed_inline, kinds)
         self._char_ranges[self._ed_inline] = char_inline
         self._prefix_overlay.update()
 
@@ -1327,6 +1395,11 @@ class DiffEditor(QWidget):
             end = len(self._inline_kinds if inline else self._side_left_kinds)
             gap = len(self._old_lines) - hunk.old_end
         return range(start, end - gap)
+
+    def _refresh_backgrounds(self) -> None:
+        self._set_line_backgrounds(self._ed_left, self._side_left_kinds, "danger")
+        self._set_line_backgrounds(self._ed_right, self._side_right_kinds, "success")
+        self._set_line_backgrounds(self._ed_inline, self._inline_kinds)
 
     def _set_line_backgrounds(self, editor: CodeEditor, kinds,
                               replace_family: str = None) -> None:
@@ -1478,11 +1551,7 @@ class DiffEditor(QWidget):
         except RuntimeError:
             return  # 控件已销毁
         # 行底色按新令牌重刷
-        self._set_line_backgrounds(self._ed_left, self._side_left_kinds,
-                                   "danger")
-        self._set_line_backgrounds(self._ed_right, self._side_right_kinds,
-                                   "success")
-        self._set_line_backgrounds(self._ed_inline, self._inline_kinds)
+        self._refresh_backgrounds()
         # hatch 纹理 / 字符级高亮盒 / 中央槽 / ruler 按新令牌重绘
         self._hatch_brush = None
         self._apply_char_highlights()

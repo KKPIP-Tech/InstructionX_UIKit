@@ -673,6 +673,43 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def set_text(self, text: str) -> None:
         """设置全部文本（按「新文档」语义重置行级状态）。"""
+        self._begin_document_reset()
+        self._text.setPlainText(text)
+        self._end_document_reset()
+
+    def _replace_readonly_rows(self, rows: range, lines: list) -> None:
+        """仅供只读差异视图回滚。用 Qt 块位置替换连续行，保留全文重置语义。"""
+        doc = self._text.document()
+        start = doc.findBlockByNumber(rows.start).position()
+        last = doc.findBlockByNumber(rows.stop - 1)
+        end = last.position() + last.length() - 1
+        if not lines:
+            # 删除完整行时连同相邻的一个段落分隔符一起删除，保留原有尾换行。
+            if rows.stop < doc.blockCount():
+                end += 1
+            elif start:
+                start -= 1
+        self._begin_document_reset()
+        undo = doc.isUndoRedoEnabled()
+        try:
+            doc.setUndoRedoEnabled(False)
+            cursor = QTextCursor(doc)
+            cursor.setPosition(start)
+            cursor.setPosition(end, QTextCursor.KeepAnchor)
+            text = "\n".join(lines)
+            if text:
+                cursor.insertText(text)
+            else:
+                cursor.removeSelectedText()
+        finally:
+            doc.setUndoRedoEnabled(undo)
+        doc.setModified(False)
+        self._text.setTextCursor(QTextCursor(doc))
+        self._text.verticalScrollBar().setValue(0)
+        self._text.horizontalScrollBar().setValue(0)
+        self._end_document_reset()
+
+    def _begin_document_reset(self) -> None:
         # 清理全部与旧文档偏移/行号绑定的状态：断点、诊断、搜索高亮、
         # 多选、折叠。否则错误行号会残留到新文档，甚至出现「folded_lines
         # 声称已折叠、但新文本块可见」的自相矛盾状态。
@@ -692,8 +729,9 @@ class CodeEditor(QWidget):
         self._bracket_depth_cache = None
         self._last_selection = None
         self._regions.clear_all()
-        self._text.setPlainText(text)
-        # setPlainText 会同步触发 contentsChanged，上面已停掉去抖定时器，
+
+    def _end_document_reset(self) -> None:
+        # 文本替换会同步触发 contentsChanged，上面已停掉去抖定时器，
         # 这里显式重算一次，避免新文档等待 200ms 才建立折叠点。
         self._fold_timer.stop()
         self._search_timer.stop()
