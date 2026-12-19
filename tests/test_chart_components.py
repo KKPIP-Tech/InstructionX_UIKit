@@ -589,6 +589,23 @@ def _():
     chart.deleteLater()
 
 
+@check("替换图表后，旧的滚轮处理器不能污染新类别")
+def _():
+    chart = make_chart()
+    chart.set_option(_zoom_option([{"type": "inside", "start": 25, "end": 75}]))
+    for mode in (None, "slider"):
+        option = _zoom_option([{"type": mode}])
+        if not mode:
+            option.pop("dataZoom")
+        categories = option["xAxis"]["data"] = list("ABCDEFGH")
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        for target in (chart, chart._viewport):
+            wheel(target, coord.plot.center())
+            assert coord.x_axis.categories == categories
+    chart.deleteLater()
+
+
 @check("dataZoom inside：滚轮缩放 + 拖拽平移")
 def _():
     chart = make_chart()
