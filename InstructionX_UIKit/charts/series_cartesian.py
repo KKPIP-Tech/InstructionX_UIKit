@@ -254,6 +254,7 @@ class BarSeriesRenderer(SeriesRenderer):
             label = self._cat_label(cat_axis, x, i)
             self._bars.append({
                 "index": i, "rect": r, "v0": v0, "y": y, "prev_y": prev_y,
+                "row": cat_axis.local_index(x) if cat_axis.type == "category" else i,
                 "center": slot_center, "w": bar_w, "label": label,
                 "radius": radius,
             })
@@ -338,6 +339,8 @@ class BarSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        if not self._plot.contains(pos):
+            return None
         for bar in self._bars:
             r = bar["rect"].adjusted(-2, -2, 2, 2)
             if r.contains(pos):
@@ -346,14 +349,13 @@ class BarSeriesRenderer(SeriesRenderer):
         return None
 
     def value_at_index(self, index: int):
-        idx = self._full_index(index)  # dataZoom 窗口偏移换算
         for bar in self._bars:
-            if bar["index"] == idx:
+            if bar["row"] == index:
                 r = bar["rect"]
                 if self._horizontal:
-                    pos = QPointF(r.right(), r.center().y())
+                    pos = QPointF(r.right() if bar["y"] >= 0 else r.left(), r.center().y())
                 else:
-                    pos = QPointF(r.center().x(), r.top())
+                    pos = QPointF(r.center().x(), r.top() if bar["y"] >= 0 else r.bottom())
                 return {"name": bar["label"], "value": bar["y"],
                         "series": self.name, "pos": pos}
         return None
