@@ -1223,6 +1223,9 @@ QSlider::handle:vertical:pressed {{
     background-color: {c('primary.pressed')}; border-color: {c('primary.pressed')};
 }}
 QSlider::handle:vertical:disabled {{ border-color: {c('text.disabled')}; }}
+QSlider::sub-page:horizontal:disabled, QSlider::sub-page:vertical:disabled {{
+    background-color: {c('text.disabled')};
+}}
 /* 尺寸档：与 components/slider.py 的 _HANDLE 逐档对齐 */
 QSlider[uiksize="sm"]::handle:horizontal,
 QSlider[uiksize="sm"]::handle:vertical {{
