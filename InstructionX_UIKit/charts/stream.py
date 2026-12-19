@@ -252,6 +252,52 @@ class FrameCoalescer:
             self._last = 0.0
 
 
+class _WindowCoalescer(FrameCoalescer):
+    """实时会话只记录待消费的范围，数据仅由定长窗口持有。"""
+
+    __slots__ = ("_ring", "_waiting")
+
+    def __init__(self, ring, interval):
+        super().__init__(interval)
+        self._ring = ring
+        self._waiting = 0
+
+    @property
+    def pending_points(self) -> int:
+        with self._lock:
+            return self._waiting
+
+    def push(self, values) -> bool:
+        """只登记投递节拍和点数，原始批次由会话写入窗口后即可释放。"""
+        data = _as_1d(values)
+        if data is None or not len(data):
+            return False
+        count = len(data)
+        now = time.monotonic()
+        with self._lock:
+            self._batches += 1
+            self._points += count
+            self._waiting = min(self._waiting + count, self._ring.capacity)
+            if now - self._last >= self._interval:
+                self._last = now
+                return True
+        return False
+
+    def take(self):
+        """取出整段最新窗口，避免为判断有无新数据合并所有原始批次。"""
+        with self._lock:
+            if not self._waiting:
+                return None
+            self._waiting = 0
+            self._frames += 1
+        return self._ring.read()
+
+    def reset(self):
+        with self._lock:
+            self._waiting = 0
+            self._last = 0.0
+
+
 class StreamSession:
     """把一个图表接到实时数据源（**任意线程**可写，合并后按节奏入图）。
 
@@ -289,7 +335,7 @@ class StreamSession:
         from PySide6.QtCore import QTimer
         self.chart = chart
         self.ring = RingBuffer(window)
-        self.coalescer = FrameCoalescer(interval)
+        self.coalescer = _WindowCoalescer(self.ring, interval)
         self.auto_scale = bool(auto_scale)
         self._series_key = series
         self._alive = True
@@ -325,13 +371,11 @@ class StreamSession:
     def _on_tick(self) -> None:
         if not self._alive:
             return
-        batch = self.coalescer.take()
-        if batch is None:
-            return                      # 本帧无新数据：不重绘
         if not self._active:
+            self.coalescer.reset()
             self.chart._perf.count("stream_hidden_skip")
             return
-        data = self.ring.read()
+        data = self.coalescer.take()
         if data is None:
             return
         t0 = time.perf_counter()
@@ -376,10 +420,13 @@ class StreamSession:
         self._active = active
         if not active:
             self._timer.stop()
+            self._last_apply_at = 0.0
             return
         self._timer.start()
         self._last_axis_sync = None
-        data = self.ring.read()
+        data = self.coalescer.take()
+        if data is None:
+            data = self.ring.read()
         if data is not None:
             self._apply(data)
 
