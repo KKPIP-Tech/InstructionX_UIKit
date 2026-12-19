@@ -167,6 +167,8 @@ class BlueprintCanvas(QWidget):
 
         self._ui_active = True
         self._flow_timer = QTimer(self)
+        # 流动虚线按固定步长推进，粗粒度定时器在部分桌面会持续慢于目标周期。
+        self._flow_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._flow_timer.setInterval(50)
         self._flow_timer.timeout.connect(self._tick_flow)
 
