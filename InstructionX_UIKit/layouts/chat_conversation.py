@@ -454,7 +454,8 @@ class ChatConversation(QWidget):
         self._list_lay.addStretch(1)
         self._scroll.setWidget(host)
         # 视口尺寸（含滚动条出现 / 消失引起的收缩）直接驱动列宽
-        self._scroll.viewport().installEventFilter(self)
+        self._scroll_viewport = self._scroll.viewport()
+        self._scroll_viewport.installEventFilter(self)
         # 用户滚动状态 → 底部跟随开关
         self._scroll.verticalScrollBar().valueChanged.connect(
             self._on_scroll_value)
@@ -727,7 +728,7 @@ class ChatConversation(QWidget):
             self._stats_timer.stop()
 
     def _can_flush(self) -> bool:
-        return self._ui_active and self.isVisible()
+        return self._ui_active and self.isVisible() and not self.window().isMinimized()
 
     def _schedule_stream(self) -> None:
         if self._render_timer.isActive() or not self._can_flush():
@@ -971,12 +972,20 @@ class ChatConversation(QWidget):
     # ------------------------------------------------------------------ 激活状态
     def on_ui_activated(self) -> None:
         self._ui_active = True
+        self._resume_updates()
+
+    def _resume_updates(self) -> None:
+        if not self._can_flush():
+            return
         self._flush_stream()
         self._flush_stats()
         self._follow_after_doc_change()
 
     def on_ui_deactivated(self) -> None:
         self._ui_active = False
+        self._pause_updates()
+
+    def _pause_updates(self) -> None:
         self._render_timer.stop()
         self._stats_timer.stop()
         self._follow_timer.stop()
@@ -984,17 +993,26 @@ class ChatConversation(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        self.on_ui_activated()
+        # 宿主主动停用与窗口显隐是独立条件，Qt 还原时不能替宿主重新激活。
+        self.window().installEventFilter(self)
+        self._resume_updates()
 
     def hideEvent(self, event) -> None:  # noqa: N802
-        self.on_ui_deactivated()
+        if not self.isVisible():
+            self.window().removeEventFilter(self)
+        self._pause_updates()
         super().hideEvent(event)
 
     # ------------------------------------------------------------------ 响应式
     def eventFilter(self, watched, event):  # noqa: N802
-        """滚动视口尺寸变化时重算列宽（resizeEvent 时机早于视口定型）。"""
-        if watched is self._scroll.viewport() and event.type() == QEvent.Resize:
+        """同步滚动区宽度，并处理仅向顶层窗口投递的最小化与还原。"""
+        if watched is self._scroll_viewport and event.type() == QEvent.Resize:
             self._sync_geometry()
+        elif event.type() == QEvent.WindowStateChange and watched is self.window():
+            if watched.isMinimized():
+                self._pause_updates()
+            elif event.oldState() & Qt.WindowMinimized:
+                self._resume_updates()
         return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):  # noqa: N802
