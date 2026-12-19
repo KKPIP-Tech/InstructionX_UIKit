@@ -540,27 +540,19 @@ class AxisModel:
                 idx = int(value)
             else:
                 idx = self.local_index(value)
-            n = len(self.categories)
+            n = self._band_count()
             if n <= 0:
-                # 空类目兜底：``{"type": "category", "data": []}`` 是流式入图的
-                # 标准写法（见 docs/USAGE.md §8.3）——类目随数据增长，创建图表
-                # 时还是空的。此时不能拿 ``max(1, 0) = 1`` 当 band 数：那会把整幅
-                # 绘图区当成一个 band，每个下标都算成「第 0.5 个类目」，屏幕 x
-                # 变成 idx×(绘图区宽)，200 个点里最后一个落到 x≈165000（绘图区
-                # 右边界才 872），整幅图看起来只剩一条压在边缘的平线。
-                # 故改由 x 轴的隐式下标范围（set_series 按各系列长度推导）定
-                # band 数；轴范围不可用时退回「x 即像素值」的原行为。
-                span = float(self.vmax) - float(self.vmin)
-                if span > 1e-9:
-                    band = (end - start) / span
-                    return start + band * (self.local_index(value) + 0.5)
-                return start + self.local_index(value) - self.vmin
+                return start + idx
             band = (end - start) / n
             return start + band * (idx + 0.5)
         v = _to_float(value, self.vmin)
         span = self.vmax - self.vmin
         frac = 0.0 if span == 0 else (v - self.vmin) / span
         return start + (end - start) * frac
+
+    def _band_count(self):
+        """隐式类别仅持有半开下标范围，大数组无需分配类别字符串。"""
+        return len(self.categories) if self.categories else max(0, int(self.vmax - self.vmin))
 
     def band_width(self, start: float, end: float) -> float:
         """category 轴单个 band 的像素宽度（value 轴返回 0）。
@@ -570,10 +562,8 @@ class AxisModel:
         """
         if self.type != "category":
             return 0.0
-        if self.categories:
-            return abs(end - start) / len(self.categories)
-        span = float(self.vmax) - float(self.vmin)
-        return abs(end - start) / span if span > 1e-9 else 0.0
+        bands = self._band_count()
+        return abs(end - start) / bands if bands else 0.0
 
     def category_index(self, value) -> int:
         """类别值（名字或序号）→ 下标（不 clamp）。
@@ -608,6 +598,8 @@ class AxisModel:
         """
         if self.categories is self._window_categories:
             return self._window_start
+        if self.type == "category" and not self.categories:
+            return int(self.vmin)
         all_cats = getattr(self, "_all_categories", None) or []
         if self.categories and all_cats:
             try:
@@ -629,13 +621,8 @@ class AxisModel:
                     position = nearest  # 映射往返的浮点误差不能造成相邻项偏移
                 return min(max(int(position), 0), max(0, math.ceil(bands) - 1))
 
-            if self.categories:
-                return band_index(len(self.categories))
-            # 流式空 category 与 map() 共用隐式下标范围，不能固定取第 0 项。
-            span = float(self.vmax) - float(self.vmin)
-            if span > 1e-9:
-                return band_index(span)
-            return 0
+            bands = self._band_count()
+            return band_index(bands) if bands else 0
         return self.vmin + frac * (self.vmax - self.vmin)
 
     # -- 外观 ------------------------------------------------------------
@@ -817,7 +804,15 @@ class GridCoord(Coord):
             if scalar_max is not None:
                 xs.append(0.0)
                 xs.append(scalar_max)
-            if xs:
+            if self.x_axis.type == "category":
+                # 下标 0..n-1 占 n 个完整的 band；末点中心需落在绘图区内。
+                low, high = _opt_bound(self.x_axis.min), _opt_bound(self.x_axis.max)
+                if low is None:
+                    low = _to_float(min(xs, default=0), 0)
+                if high is None:
+                    high = _to_float(max(xs, default=-1), -1)
+                self.x_axis.vmin, self.x_axis.vmax = int(low), int(high) + 1
+            elif xs:
                 lo_x, hi_x = min(xs), max(xs)
                 if any(s.get("type") in _MARKER_SERIES for s in grid_series) \
                         and hi_x > lo_x:

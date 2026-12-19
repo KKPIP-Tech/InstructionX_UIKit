@@ -23,6 +23,7 @@
 所有配色经 T() 实时读取，主题切换后重绘即生效。
 """
 
+import math
 import os
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
@@ -113,14 +114,18 @@ class DataZoomComponent(QObject):
         axis = coord.x_axis
         start, end = self.start, self.end
         if axis.type == "category":
-            n = len(axis._all_categories)
-            if n == 0:
+            lo, hi = coord._full_x_range
+            n = len(axis._all_categories) or int(hi - lo)
+            if n <= 0:
                 return
-            i0 = int(start / 100.0 * n)
-            i1 = int(-(-end / 100.0 * n // 1))  # ceil
+            i0 = math.floor(start * n / 100)
+            i1 = math.ceil(end * n / 100)
             i0 = _clamp(i0, 0, n - 1)
             i1 = _clamp(max(i1, i0 + 1), 1, n)
-            axis._set_category_window(i0, i1)
+            if axis._all_categories:
+                axis._set_category_window(i0, i1)
+            else:
+                axis.vmin, axis.vmax = lo + i0, lo + i1
         else:
             lo, hi = coord._full_x_range
             span = hi - lo
@@ -426,7 +431,7 @@ class BrushComponent(QObject):
                     continue
                 if coord.x_axis.type == "category":
                     idx = coord.x_axis.local_index(x)
-                    n = len(coord.x_axis.categories)
+                    n = coord.x_axis._band_count()
                     if not (0 <= idx < n):
                         continue  # 窗口外数据点跳过（不映射，防坍缩误选）
                 try:
