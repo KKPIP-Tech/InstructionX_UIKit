@@ -649,6 +649,45 @@ def _():
         assert_eq(_extract_math(fenced, "tmp{}"), (fenced, [], []), start)
 
 
+@check("逐字符到达的行内闭合符不会被误当成下一行的块标记")
+def _():
+    samples = (
+        "正文 `print(1)`",
+        "正文`x`更多",
+        "正文``x `y` z``",
+        "正文 ~~删除~~",
+        "正文 $E=mc^2$",
+        "正文 $x$，完成",
+        "先有正文\n下一行有`代码`",
+        "正文\n```py\nx=1\n```\n\n新段",
+        "正文\n\n```py\na\n\nb\n```\n\n新段",
+        "正文\n\n~~~\n\na\n~~~\n\n新段",
+        "正文\n\n$$\nx=1\n\n+y\n$$\n\n正文",
+        "正文\n\n|列一|列二|\n|---|---|\n|甲|乙|",
+        "正文\n\n- 甲\n- 乙",
+        "正文\n\n> 引用\n\n最后",
+    )
+    for source in samples:
+        reference = MarkdownView(source, variant="plain")
+        try:
+            # 模拟任意时点从既有回答切换为逐字符追加，含独立成片的闭合标记。
+            for index in range(len(source) + 1):
+                view = MarkdownView(source[:index], variant="plain")
+                try:
+                    for char in source[index:]:
+                        view.append_markdown(char)
+                    msg = f"前缀长度 {index}，正文 {source!r}"
+                    assert_eq(view.markdown(), source, msg)
+                    assert_eq(view.toPlainText(), reference.toPlainText(), msg)
+                    assert_eq(view.document().blockCount(), reference.document().blockCount(), msg)
+                finally:
+                    view.deleteLater()
+        finally:
+            reference.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    check_stream_images([(source[:2], list(source[2:])) for source in samples if "\n\n" not in source])
+
+
 @check("独立脚本退出前等待公式线程停止")
 def _():
     hub = MathRenderHub._instance
