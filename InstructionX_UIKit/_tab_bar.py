@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """普通标签和工作区共用的触控标签栏，保留 Qt 的绘制与输入行为。"""
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSize
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt
+from PySide6.QtGui import QInputDevice, QMouseEvent
 from PySide6.QtWidgets import QAbstractButton, QStyle, QTabBar, QTabWidget
 
 from .theme import T
@@ -15,6 +16,32 @@ class _TabBar(QTabBar):
         super().__init__(parent)
         self.setObjectName("qt_tabwidget_tabbar")
         self.setDrawBase(False)
+        self._last_touch = -1
+
+    def _touch_target(self, event):
+        if (self.property("density") == "touch" and event.button() == Qt.LeftButton
+                and event.pointingDevice().type() == QInputDevice.DeviceType.TouchScreen):
+            return self.tabAt(event.position().toPoint())
+        return -1
+
+    def mousePressEvent(self, event):
+        self._last_touch = self._touch_target(event)
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        # 触屏双击容差可大于一个短标题。跨标签连点仍应依次选择。
+        index = self._touch_target(event)
+        if index >= 0 and (index != self._last_touch or index != self.currentIndex()):
+            press = QMouseEvent(
+                QEvent.MouseButtonPress, event.position(), event.scenePosition(),
+                event.globalPosition(), event.button(), event.buttons(), event.modifiers(),
+                event.pointingDevice(),
+            )
+            press.setTimestamp(event.timestamp())
+            self.mousePressEvent(press)
+            event.setAccepted(press.isAccepted())
+            return
+        super().mouseDoubleClickEvent(event)
 
     def _close_button(self, index):
         for side in (QTabBar.LeftSide, QTabBar.RightSide):
