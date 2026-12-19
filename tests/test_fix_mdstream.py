@@ -25,6 +25,7 @@
 
 import os
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -67,6 +68,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from InstructionX_UIKit.components.markdown_view import MarkdownView  # noqa: E402
+from InstructionX_UIKit.components.math_render import MathRenderHub  # noqa: E402
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -457,6 +459,17 @@ def check_stream_images(cases):
                     for view in (streamed, reference):
                         view.resize(590, 205)
                         view.show()
+                    if reference._math_hub is not None:
+                        timer = QElapsedTimer()
+                        timer.start()
+                        while (streamed._pending_math or reference._pending_math) and timer.elapsed() < 35000:
+                            pending = streamed._pending_math | reference._pending_math
+                            assert_true(not any(reference._math_hub.is_failed(key) for key in pending),
+                                        f"{name} 公式渲染失败")
+                            app.processEvents()
+                            time.sleep(0.01)
+                        assert_true(not streamed._pending_math and not reference._pending_math,
+                                    f"{name} 未取得公式最终图像")
                     app.processEvents()
                     assert_true(streamed.grab().toImage() == reference.grab().toImage(),
                                 f"{name} 流式与一次性渲染像素不同")
@@ -565,9 +578,9 @@ def _():
         ("前文\n\n```py", ["\n\n```", "\n\n最后"]),
         ("```\n\nabc", ["\n```", "\n\n正文"]),
         ("前文\n\n~~~sh", ["\n\nabc\n~~~\n\n正文"]),
-        ("既有\n\n$\ny=2\n\nx", ["+ 1\n$\n\n结束"]),
-        ("前文\n\n\\[\ny=2\n\nx", ["+ 1\n\\]\n\n结束"]),
-        ("前文\n\n\\begin{align}\ny=2\n\nx", ["+ 1\n\\end{align}\n\n结束"]),
+        ("既有\n\n$$\n\nx", ["+ 1\n$$\n\n结束"]),
+        ("前文\n\n\\[\n\nx", ["+ 1\n\\]\n\n结束"]),
+        ("前文\n\n\\begin{align}\n\nx", ["+ 1\n\\end{align}\n\n结束"]),
     ])
 
 
@@ -615,6 +628,14 @@ def _():
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             tm.set_mode("light")
             pump(30)
+
+
+@check("独立脚本退出前等待公式线程停止")
+def _():
+    hub = MathRenderHub._instance
+    assert_true(hub is not None, "闭合公式应当使用公式服务")
+    hub.shutdown(10)
+    assert_true(not hub._worker.is_alive(), "公式线程在测试结束后仍存活")
 
 
 print("\n==== test_fix_mdstream ====")

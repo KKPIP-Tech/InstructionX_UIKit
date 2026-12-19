@@ -14,6 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
+from InstructionX_UIKit.components.math_render import MathRenderHub
 from InstructionX_UIKit.theme import ThemeManager
 
 _FAILURES = []
@@ -373,5 +374,9 @@ def _():
 
 
 if __name__ == "__main__":
+    hub = MathRenderHub._instance
+    if hub is not None:
+        hub.shutdown(15)
+        assert not hub._worker.is_alive(), "对话测试退出时公式线程仍未停止"
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
