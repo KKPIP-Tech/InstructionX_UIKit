@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.theme import ThemeManager
@@ -87,12 +87,17 @@ def exercise(screen, backend):
         delta = QPointF(13.4, 6.8)
         mouse(QEvent.MouseMove, press + delta)
         assert (first.pos - start - delta / canvas.zoom()).manhattanLength() < 1e-6
+        widget = canvas.node_widget("first")
+        assert widget.updatesEnabled() == (backend != "canvas")
         # 松手在最后一次移动之后反向越过按下点，只记录一条撤销。
         final = QPointF(15.8, -9.4)
         mouse(QEvent.MouseButtonRelease, press + final)
         assert adjacent.pos == other
+        assert widget.updatesEnabled()
         assert (first.pos - start - final / canvas.zoom()).manhattanLength() < 1e-6
         assert graph.undo() and first.pos == start and not graph.can_undo()
+        if backend == "canvas":
+            check_drag_updates(canvas, widget, mouse, press)
 
         zoom(-240)
         old = QPointF(canvas.node_widget("next").node.size.width() + other.x(), 135)
@@ -123,6 +128,53 @@ def exercise(screen, backend):
               "小数坐标、轻点阈值、空白命中、引脚连线、撤销、超时及隐藏时清理")
     finally:
         dispose(window)
+
+
+def check_drag_updates(canvas, widget, mouse, press):
+    """不改变更新开关的归属，节点出现真实内容时立即恢复。"""
+    start = QPointF(widget.node.pos)
+    before = widget.pos()
+
+    def start_drag():
+        mouse(QEvent.MouseButtonPress, press)
+        mouse(QEvent.MouseMove, press + QPointF(30, 12))
+        assert widget.pos() == before + QPoint(30, 12)
+
+    def cancel():
+        canvas._cancel_drag()
+        mouse(QEvent.MouseButtonRelease, press + QPointF(30, 12))
+        assert widget.pos() == before and widget.node.pos == start
+        assert not canvas.graph.can_undo()
+
+    start_drag()
+    assert not widget.updatesEnabled()
+    cancel()
+    assert widget.updatesEnabled()
+    start_drag()
+    widget.node.set_status("running")
+    assert widget.updatesEnabled() and widget._spinner.isVisible()
+    assert widget._spinner.updatesEnabled()
+    cancel()
+    start_drag()
+    assert widget.updatesEnabled()
+    cancel()
+    widget.node.set_status("idle")
+    widget.setUpdatesEnabled(False)
+    start_drag()
+    cancel()
+    assert not widget.updatesEnabled()
+    widget.setUpdatesEnabled(True)
+    start_drag()
+    assert not widget.updatesEnabled()
+    label = QLabel("测试内容", widget)
+    label.show()
+    assert widget.updatesEnabled() and label.updatesEnabled()
+    cancel()
+    start_drag()
+    assert widget.updatesEnabled()
+    cancel()
+    label.hide()
+    label.deleteLater()
 
 
 if __name__ == "__main__":

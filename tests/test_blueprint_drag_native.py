@@ -152,8 +152,18 @@ def check_drag(page, index):
                 raise AssertionError(f"拖动第 {step} 步未出现坐标 {expected}")
             timings.append((matched - started) * 1000)
             assert canvas.scene_to_view(node.pos) == expected
+            assert target.pos() == expected.toPoint()
+            assert target.updatesEnabled() == (target._body is not None)
+            for pin in node.inputs + node.outputs:
+                handle = target.pin_widget(pin.id, pin.direction)
+                # 引脚圆心在边界上，Qt 只把父控件内的半个热区用于命中。
+                hit = handle.geometry().intersected(target.rect()).center()
+                pos = target.mapTo(canvas, hit)
+                assert canvas.childAt(pos) is handle, (pin.id, pos, canvas.childAt(pos))
+                center = handle.mapTo(canvas, handle.rect().center())
+                assert (canvas.scene_to_view(handle.scene_center()) - QPointF(center)).manhattanLength() <= 3
             if target._body is not None:
-                assert target._body.isVisible() and target.pos() == expected.toPoint()
+                assert target._body.isVisible() and target._body.updatesEnabled()
             assert not moved and not graph.can_undo()
             old_key = viewport._scene_key
             for edge in graph.edges_of(node_id):
@@ -173,7 +183,7 @@ def check_drag(page, index):
         QTest.qWait(85)
         final = start + QPointF(release) / canvas.zoom()
         assert node.pos == final and moved == [(node_id, final)], (node.pos, moved)
-        assert target.pos() == origin + release
+        assert target.pos() == origin + release and target.updatesEnabled()
         image, scale = capture(canvas, f"{index}_released")
         assert header_pixels(image, scale, origin + release, accent) > 0.4
         if target._body is not None:
