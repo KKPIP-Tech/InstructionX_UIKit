@@ -193,7 +193,9 @@ def _():
     chat = make_chat()
     for _index in range(20):
         chat.append_to_message(0, "x" * 4096)
-    pending = sum(len(text) for text in chat._pending_chunks.values())
+    assert chat._pending_offsets == {0: len("初始消息") + 65536}
+    pending = sum(len(chat.messages()[i]["content"]) - offset
+                  for i, offset in chat._pending_offsets.items())
     assert pending <= 65536, f"待处理文本超过容量上限: {pending}"
     chat.finish_message(0)
     assert chat._bubbles[0].view.markdown() == chat.messages()[0]["content"]
@@ -298,6 +300,76 @@ def _():
         finally:
             chat.close()
             chat.deleteLater()
+
+
+@check("隐藏或停用后超过批量阈值仍只记源文偏移，结束时冻结计时，删除前一条后再补画")
+def _():
+    for hide in (True, False):
+        chat = make_chat()
+        try:
+            chat.add_message("assistant", "正文𠀀")
+            chat.add_message("assistant", "保留")
+            bubble = chat._bubbles[1]
+            append, stats = bubble.view.append_markdown, bubble.set_stats_text
+            chunks, labels = [], []
+            bubble.view.append_markdown = lambda text: chunks.append(text) or append(text)
+            bubble.set_stats_text = lambda text: labels.append(text) or stats(text)
+            chat.append_to_message(1, " 继续")
+            if hide:
+                chat.hide()
+            else:
+                chat.on_ui_deactivated()
+            part = "段落" * 4096 + "\n\n"
+            for _index in range(9):
+                chat.append_to_message(1, part)
+            chat.append_to_message(0, "过期")
+            chat.append_to_message(2, " 末段")
+            chat._delete_message(0)
+            chat.finish_message(0)
+            finished = chat._stats[0]["finished"]
+            assert finished is not None
+            assert chat._pending_offsets == {0: len("正文𠀀"), 1: len("保留")}
+            suffix = " 继续" + part * 9
+            assert chat.messages()[0]["content"] == "正文𠀀" + suffix
+            QTest.qWait(155)
+            assert not chunks and not labels and bubble.view.markdown() == "正文𠀀"
+            assert not any(t.isActive() for t in (chat._render_timer, chat._stats_timer, chat._follow_timer))
+            if hide:
+                chat.show()
+            else:
+                chat.on_ui_activated()
+            assert chunks == [suffix] and labels == [chat._stats_text(0)]
+            assert chat._stats[0]["finished"] == finished and "用时" in labels[0]
+            assert [b.view.markdown() for b in chat._bubbles] == ["正文𠀀" + suffix, "保留 末段"]
+            assert not chat._pending_offsets and not chat._stats_pending
+        finally:
+            chat.close()
+            chat.deleteLater()
+
+
+@check("首条文档回调同步切页时保留其余未刷分片")
+def _():
+    chat = make_chat()
+    try:
+        chat.add_message("assistant", "下条")
+        view = chat._bubbles[0].view
+
+        def hide():
+            view.disconnect(connection)
+            chat.hide()
+
+        connection = view.textChanged.connect(hide)
+        chat.append_to_message(0, " 甲")
+        chat.append_to_message(1, " 乙")
+        wait_until(lambda: not chat.isVisible())
+        assert chat._pending_offsets == {1: 2}
+        assert chat._bubbles[1].view.markdown() == "下条"
+        chat.show()
+        assert not chat._pending_offsets
+        assert [b.view.markdown() for b in chat._bubbles] == ["初始消息 甲", "下条 乙"]
+    finally:
+        chat.close()
+        chat.deleteLater()
 
 
 if __name__ == "__main__":
