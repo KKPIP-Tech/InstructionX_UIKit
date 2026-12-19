@@ -85,6 +85,63 @@ def _():
         chart.close()
 
 
+@check("类目和数值轴在缓冲阈值、采样阈值及四种实时窗口上保留坐标和命中")
+def _():
+    from InstructionX_UIKit.charts.sampling import sample_indices
+
+    chart = ChartWidget()
+    chart.resize(1268, 850)
+    chart.show()
+    old = chart._viewport
+    viewport = CanvasLineChartViewport(chart, parent=chart)
+    chart._viewport = viewport
+    old.close()
+    old.deleteLater()
+    viewport.setGeometry(chart.rect())
+    viewport.show()
+    try:
+        for axis in ("value", "category"):
+            chart.set_option({"animation": False, "xAxis": {"type": axis, "data": []},
+                              "yAxis": {"min": -2, "max": 2},
+                              "series": [{"type": "line", "showSymbol": False, "data": []}]})
+            renderer = chart.series_renderers[0]
+            coord = chart.primary_coord()
+            columns = int(coord.plot.width())
+            for n in (255, 256, 500, 2000, 2 * columns, 2 * columns + 1, 20000, 100000, 4):
+                values = np.sin(np.arange(n) / 17.)
+                assert chart.set_stream_data(values)
+                viewport._sync_now()
+                model = viewport._line_views[0]
+                if n < 256:
+                    assert model._screen_geometry is renderer._gpu_geometry is None
+                    assert len(model._points) == n
+                    continue
+                indices = np.arange(n) if n <= 2 * columns else sample_indices(values, columns)
+                geometry = renderer._gpu_geometry
+                assert model._screen_geometry is geometry and geometry is not None
+                assert model._source_points is None
+                assert not renderer._points and not renderer._prev_points and not renderer._entries
+                assert np.array_equal(renderer._gpu_entries[0], indices)
+                expected = np.array([coord.map_point(int(i), float(values[i])).toTuple()
+                                     for i in indices])
+                assert np.max(abs(np.asarray(geometry).T - expected)) < 1e-8, (axis, n)
+                mid = len(indices) // 2
+                hit = renderer.hit_test(QPointF(*expected[mid]))
+                assert hit["dataIndex"] == indices[mid] and hit["value"] == values[indices[mid]]
+                assert renderer.value_at_index(int(indices[mid]))["value"] == hit["value"]
+                assert chart._perf_snapshot()["screen_points"] == len(indices)
+            for style in ({"showSymbol": True}, {"smooth": True}, {"step": "end"},
+                          {"areaStyle": True}, {"lineStyle": {"type": "dashed"}}):
+                chart.set_option({"animation": False, "xAxis": {"type": axis},
+                                  "series": [{"type": "line", "showSymbol": False,
+                                              "data": np.arange(500), **style}]})
+                viewport._sync_now()
+                assert chart.series_renderers[0]._gpu_geometry is None, style
+    finally:
+        viewport.close()
+        chart.close()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
