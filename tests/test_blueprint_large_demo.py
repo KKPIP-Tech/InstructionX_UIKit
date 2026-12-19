@@ -84,9 +84,74 @@ def check_gesture_visibility():
     print("[通过] 两种代理手势均仅显示与预取范围相交的节点并恢复几何")
 
 
+def check_view_indices():
+    """视图平移缩放不改写未变的索引，原地移动仍维护全部关联边。"""
+    graph = BlueprintGraph()
+    for i in range(90):
+        node = BlueprintNode("sample", str(i), node_id=str(i))
+        node.pos = QPointF(i % 10 * 223, i // 10 * 126)
+        node.add_input("in")
+        node.add_output("out")
+        graph.add_node(node)
+        if i:
+            graph.add_edge(str(i - 1), "out", str(i), "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(720, 550)
+    canvas._viewport.supports_node_proxy = True
+    canvas._viewport.live_node_children = True
+
+    def validate():
+        area = canvas._visible_scene_rect()
+        for widget in canvas._node_widgets.values():
+            point = canvas.scene_to_view(widget.node.pos)
+            assert widget.pos() == QPoint(int(point.x()), int(point.y()))
+            rect = QRectF(widget.node.pos, widget.node.size)
+            assert rect == canvas._spatial_index.rect(widget.node.id)
+            assert widget.isHidden() != area.intersects(rect)
+        for edge in canvas._edge_widgets.values():
+            assert canvas._edge_spatial_index.rect(edge.edge.id) == edge.bounding_rect()
+
+    nodes, edges = [], []
+    update_node = canvas._spatial_index.update
+    update_edge = canvas._edge_spatial_index.update
+
+    def record_node(key, bounds):
+        nodes.append(key)
+        update_node(key, bounds)
+
+    def record_edge(key, bounds):
+        edges.append(key)
+        update_edge(key, bounds)
+
+    try:
+        canvas._spatial_index.update = record_node
+        canvas._edge_spatial_index.update = record_edge
+        for i in range(15):
+            canvas._offset = QPointF(-13.1 * i, -40.25 * i)
+            canvas._zoom = 0.25 + i * 0.07
+            canvas._view_changed(gesture=True)
+            canvas._settle_view_gesture()
+            validate()
+        assert not nodes and not edges
+        graph.node("12").pos.setX(99)
+        graph.node("12").pos.setY(580)
+        canvas._update_view()
+        validate()
+        assert nodes == ["12"] and len(edges) == 2
+        assert set(edges) == {edge.id for edge in graph.edges_of("12")}
+        graph.node("12").set_title("很长的内容" * 12)
+        validate()
+    finally:
+        del canvas._spatial_index.update, canvas._edge_spatial_index.update
+        canvas.close()
+        canvas.deleteLater()
+    print("[通过] 视图收尾未改写静止索引，原地移动与改名更新关联边")
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     check_gesture_visibility()
+    check_view_indices()
     page = BlueprintDemoPage()
     page.resize(1280, 800)
     page.show()
