@@ -706,6 +706,16 @@ class GridCoord(Coord):
         self._m_bottom = _parse_margin(grid.get("bottom"), 36)
         self.m_left = self.m_right = self.m_top = self.m_bottom = 0.0
         self.plot = QRectF()  # 绘图区（扣除边距）
+        self._compact_margins = None
+
+    def _reserve_labels(self, toolbar_height: float) -> float:
+        """有相邻组件时，给轴名、刻度和至少两段绘图区保留实际字高。"""
+        h = QFontMetricsF(self.x_axis.label_font()).height()
+        top = max(toolbar_height, h / 2 + (h + 4 if self.y_axis.name else 0))
+        bottom = 4 + h * (2 if self.x_axis.name else 1)
+        plot = 2 * (h + 2)
+        self._compact_margins = top, bottom, plot
+        return top + bottom + plot
 
     # -- 数据范围 ---------------------------------------------------------
     def set_series(self, series_opts: list) -> None:
@@ -813,6 +823,11 @@ class GridCoord(Coord):
         self.m_right = _margin_px(self._m_right, rect.width())
         self.m_top = _margin_px(self._m_top, rect.height())
         self.m_bottom = _margin_px(self._m_bottom, rect.height())
+        if self._compact_margins:
+            top, bottom, plot = self._compact_margins
+            # 空间紧张时先让出边距里的空白，刻度不能落到下方按钮上。
+            self.m_bottom = max(bottom, min(self.m_bottom, rect.height() - plot - top))
+            self.m_top = max(top, min(self.m_top, rect.height() - plot - self.m_bottom))
         self.plot = QRectF(
             rect.left() + self.m_left,
             rect.top() + self.m_top,
