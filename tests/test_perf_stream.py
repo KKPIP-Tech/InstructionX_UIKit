@@ -544,6 +544,42 @@ def _():
         chart.close()
 
 
+@check("一次无动画写入只请求一次重绘，手动进度与暂停恢复仍有独立通知")
+def _():
+    chart = ChartWidget()
+    chart.show()
+    viewport = chart._viewport
+    with patch.object(viewport, "update", wraps=viewport.update) as redraw:
+        chart.set_option({"animation": False, "series": [
+            {"type": "line", "name": str(i), "data": [0, 3, 1]} for i in range(4)]})
+        assert redraw.call_count == 1 and chart.anim.t == 1
+        chart.update_option({"title": {"text": "一次更新"}})
+        assert redraw.call_count == 2 and chart.anim.t == 1
+        chart.anim.set_progress(.625)
+        assert redraw.call_count == 3 and chart.anim.t == .625
+        chart.anim.start()
+        assert chart.anim.is_running()
+        redraw.reset_mock()
+        for i in range(4):
+            assert chart.set_stream_data([i, 1, 4], series=i)
+            assert redraw.call_count == i + 1
+            assert chart.anim.t == 1 and not chart.anim.is_running()
+        assert not chart.set_stream_data([0, 1, 2], series="未知")
+        assert redraw.call_count == 4
+        chart.anim.set_progress(1.0)
+        assert redraw.call_count == 5
+    session = chart.stream("0")
+    chart.anim.start()
+    chart.anim.set_progress(.375)
+    chart.hide()
+    session.write([5, 7, 9])
+    chart.show()
+    assert chart.anim.t == .375 and chart.anim.is_running()
+    assert list(chart.series_renderers[0].data_view()) == [5, 7, 9]
+    session.close()
+    chart.close()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
