@@ -366,5 +366,34 @@ def _():
         raise AssertionError(f"未拒绝错误时间 {args}")
 
 
+@check("同窗合成按同一顶层请求配对，空区域保留，缺失、嵌套或乱序分别计入异常")
+def _():
+    from tests.perf.qt_composition import region_bounds, summarize
+
+    for raw, bounds in (
+        ("QRegion(null)", (0, 0)),
+        ("QRegion(264,176 848x678)", (848, 678)),
+        ("QRegion(size=4, bounds=(-2,75 1160x809) - [...])", (1160, 809)),
+        ("未知区域", None),
+    ):
+        assert region_bounds("Composing and flushing " + raw + " of 示例窗口") == bounds
+
+    base = {"start": 1.0, "compose": 1.003, "submit": 1.008, "end": 1.01,
+            "paint_ms": {"text": 1.2, "chart_left": 1.8}, "bounds": (17, 31)}
+    sample = summarize([
+        base, dict(base, submit=1.009, bounds=(0, 0)),
+        dict(base, paint_ms={"blueprint": 0.7}),
+        dict(base, invalid=True), dict(base, bounds=None), dict(base, compose=0.2),
+        dict(base, submit=1.012), dict(base, start=float("nan")), dict(base, end=None), {},
+    ])
+    assert sample["requests"] == 10 and sample["unmatched"] == 7
+    group = sample["groups"]["chart_left+text"]
+    assert group["count"] == 2 and group["mean_bounds_area"] == 17 * 31 / 2
+    assert abs(group["mean_after_compose_ms"] - 5.5) < 1e-9
+    assert abs(group["mean_to_submit_ms"] - 8.5) < 1e-9
+    assert group["mean_paint_ms"] == base["paint_ms"]
+    assert sample["groups"]["blueprint"]["count"] == 1
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)

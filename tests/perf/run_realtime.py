@@ -2,6 +2,7 @@
 """真实窗口复杂场景的 Canvas 提交或显式 RHI 交换诊断，未测量系统最终呈现。"""
 
 import argparse
+from contextlib import nullcontext
 import csv
 import hashlib
 import json
@@ -510,7 +511,14 @@ def main():
     parser.add_argument("--passive", action="store_true", help="无焦点、无框并忽略真实输入，仅用于提交诊断")
     parser.add_argument("--no-resources", action="store_true", help="只测响应节拍，跳过进程资源采样")
     parser.add_argument("--profile-events", action="store_true", help="附加 Qt 事件耗时与线程 CPU 时间")
+    parser.add_argument("--profile-composition", action="store_true",
+                        help="完整 Canvas 场景附加同窗合成起点与绘制诊断，可能增加分发开销")
     args = parser.parse_args()
+    if args.profile_composition:
+        if args.only != "complex" or args.backend != "canvas":
+            parser.error("合成诊断需要完整 Canvas 场景")
+        rules = os.environ.get("QT_LOGGING_RULES", "")
+        os.environ["QT_LOGGING_RULES"] = (rules + ";qt.qpa.backingstore.debug=true").lstrip(";")
     if (not math.isfinite(args.seconds) or not math.isfinite(args.warmup)
             or args.seconds <= 0 or args.rounds < 1 or args.warmup < 0):
         parser.error("seconds/rounds/warmup 参数无效")
@@ -541,6 +549,9 @@ def main():
     from tests.perf.qt_window_check import checked_callbacks
 
     app_type = ProfiledApplication if args.profile_events else QApplication
+    if args.profile_composition:
+        from tests.perf.qt_composition import CompositionApplication
+        app_type = CompositionApplication
     app = app_type(sys.argv)
     ThemeManager.instance().apply(app)
     window, charts, series_data, blueprint, chat, slider, progress = build_complex_window()
@@ -616,6 +627,8 @@ def main():
     def record_frame(name):
         if state["recording"]:
             stamp = time.perf_counter()
+            if args.profile_composition and name == "chart_left":
+                app.submit(stamp)
             state["frames"][name].append(stamp)
             if name in state["traces"]:
                 state["traces"][name].submit(stamp)
@@ -637,6 +650,10 @@ def main():
         chat_view = chat._bubbles[0].view
         observer = ChatPaintObserver(chat_view)
         chat_view.viewport().installEventFilter(observer)
+
+    if args.profile_composition:
+        app.watch(window, {**viewports, "text": chat_view.viewport(),
+                           "slider": slider, "progress": progress})
 
     for name, viewport in viewports.items():
         signal = frame_signal(viewport)
@@ -864,6 +881,16 @@ def main():
                 latest = np.roll(values, (state["tick"] - 1) * 17 + slot)
                 if not np.array_equal(actual[slot]["data"], latest):
                     fail(f"{name} 第 {slot} 个系列与末次写入不一致")
+        round_name = f"round_{round_index + 1:02d}"
+        if args.profile_composition:
+            updates, composition = app.finish_trace()
+            (destination / f"{round_name}_composition.json").write_text(
+                json.dumps(updates, ensure_ascii=False), encoding="utf-8")
+            if composition["overflow"] or not composition["groups"]:
+                fail("合成记录溢出或无法配对，缺失样本不能计为有效帧")
+            stamps = [row["submit"] for row in updates if "submit" in row]
+            if stamps != state["frames"]["chart_left"] or composition["unmatched"]:
+                fail("顶层刷新、合成起点与左图原始提交没有逐一配对")
         passed = (bool(metrics) and all(metric["pass"] for metric in metrics)
                   and all(metric["pass"] for metric in fresh)
                   and (flow is None or flow["longest_gap_including_ends_ms"] < 100)
@@ -938,7 +965,8 @@ def main():
                            "正文统计 Paint 事件及其文档版本，截止时另核对源文本、视图和待刷新分片。"
                            "任务耗时可重叠，不能相加。未测量系统最终呈现。",
         }
-        round_name = f"round_{round_index + 1:02d}"
+        if args.profile_composition:
+            report["composition"] = composition
         (destination / f"{round_name}.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         with (destination / f"{round_name}_frames.csv").open("w", newline="", encoding="utf-8") as stream:
@@ -1036,6 +1064,8 @@ def main():
         if args.profile_events:
             app.profiler = state["profile"]
         state["start"] = time.perf_counter()
+        if args.profile_composition:
+            app.start_trace()
         state["recording"] = True
         sample_resource()
         load_timer.start()
@@ -1058,7 +1088,7 @@ def main():
                       "output": str(destination)}, ensure_ascii=False), flush=True)
     gc.callbacks.append(gc_event)
     try:
-        with checked_callbacks():
+        with checked_callbacks(), (app.recording() if args.profile_composition else nullcontext()):
             result = app.exec()
     finally:
         gc.callbacks.remove(gc_event)
