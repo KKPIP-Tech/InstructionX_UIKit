@@ -160,8 +160,9 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                 self._release_drag_layer(painter)
             return
         scene.image = None
-        if not rest:
-            scene.pieces = None
+        scene.pieces = None
+        if rest:
+            scene.foreground = None
         gesture = scene if rest else self._canvas._drag
         if gesture is None and self._canvas._band is not None:
             # 框选起点在整个手势内保持同一对象，终点逐帧更新。
@@ -226,6 +227,13 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self._drag_canvas = layer
             self._drag_size = geometry
         source = scene if rest else scene.background
+        if (rest and self._drag_source is not scene and self._drag_image is not None
+                and isinstance(self._drag_source, _RestNodeScene)
+                and scene.reuse_selection(self._drag_source, size)):
+            # 透明层本身没有写入选中描边，继续以原内容判断后续拖动能否复用。
+            scene.image = self._drag_image
+            scene.destination = target
+            return
         if (not rest and isinstance(self._drag_source, _RestNodeScene)
                 and self._drag_image is not None and not isinstance(scene, _PanNodeScene)):
             # 按下后立即移动时，合成旧层中不含原节点的至多四块矩形，
