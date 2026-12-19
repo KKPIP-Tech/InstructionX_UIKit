@@ -284,6 +284,8 @@ def _():
             chat.finish_message(1)
             assert visited == [operation]
             assert sum(s["finished"] is not None for s in chat._stats) == int(operation == "前移")
+            if operation == "替换":
+                assert bubble.view.markdown() == bubble.view.toPlainText() == "新消息"
             if operation == "清空":
                 assert not chat.messages() and not chat._stats_pending
             else:

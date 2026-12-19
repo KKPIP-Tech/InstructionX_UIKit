@@ -386,6 +386,56 @@ def _():
         pump(50)
 
 
+@check("正文变化回调中的替换、追加与清空以最新源文本为准")
+def _():
+    from shiboken6 import isValid
+
+    for operation in ("追加", "整体更新", "清空", "多次替换", "立即回收", "新的分片", "嵌套追加", "同值"):
+        view = MarkdownView("原文")
+        calls = []
+
+        def change():
+            calls.append(view.markdown())
+            if len(calls) == 1:
+                if operation == "嵌套追加":
+                    view.append_markdown(" **新内容**")
+                else:
+                    view.set_markdown("替换")
+            elif (operation in ("多次替换", "立即回收", "新的分片")
+                  and view.markdown() == "替换" and view.toPlainText() == "替换"):
+                view.set_markdown("再次写入")
+            elif operation == "同值":
+                view.set_markdown(view.markdown())
+
+        view.textChanged.connect(change)
+        if operation == "整体更新":
+            view.set_markdown("待覆盖")
+        elif operation == "清空":
+            view.clear()
+        else:
+            view.append_markdown(" 待覆盖")
+        if operation == "立即回收":
+            view.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            pump(20)
+            assert_true(not isValid(view))
+            continue
+        if operation == "新的分片":
+            view.append_markdown(" 末尾")
+        pump(25)
+        expected = {"多次替换": "再次写入", "新的分片": "再次写入 末尾",
+                    "嵌套追加": "原文 待覆盖 **新内容**"}.get(operation, "替换")
+        reference = MarkdownView(expected)
+        try:
+            assert_eq(view.markdown(), expected, operation)
+            assert_eq(view.toPlainText(), reference.toPlainText(), operation)
+            assert_true(not view._rendering and not view._render_pending)
+            assert_true(len(calls) < 20, f"{operation} 重入未收敛")
+        finally:
+            view.deleteLater()
+            reference.deleteLater()
+
+
 print("\n==== test_fix_mdstream ====")
 
 if _FAILURES:
