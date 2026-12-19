@@ -1215,6 +1215,8 @@ class ChartWidget(QWidget):
     def add_component(self, comp) -> None:
         """挂接外部组件实例（C4 interact 可手动追加）。"""
         self._components.append(comp)
+        self._opt_version += 1
+        self.invalidate_layout()
         self.update()
 
     def stream(self, series=0, window: int = 20000,
@@ -1358,8 +1360,8 @@ class ChartWidget(QWidget):
             comp.series_opt = series_opt
         self._components.append(comp)
 
-    def _content_rect(self) -> QRectF:
-        """扣除标题 / 图例后的坐标系可用区。"""
+    def _content_rect(self, *, component_rects=None) -> QRectF:
+        """扣除标题、图例、色带和底部交互条后可用于绘图的区域。"""
         rect = QRectF(0, 0, max(1, self.width()), max(1, self.height()))
         th = self.title.height()
         content = QRectF(rect.left(), rect.top() + th,
@@ -1400,6 +1402,24 @@ class ChartWidget(QWidget):
                 content.setRight(content.right() - max(0.0, r))
             if b:
                 content.setBottom(content.bottom() - max(0.0, b))
+        # 色带紧邻已让出的区域。其余底部组件逐个分配互不重叠的条带，
+        # 坐标系与系列只使用剩下的空间，不依赖宿主猜测控件总高。
+        if not self._components:
+            return content
+        outer = QRectF(content)
+        for comp in self._components:
+            if component_rects is not None and callable(getattr(comp, "content_reserve", None)):
+                component_rects[id(comp)] = outer
+            measure = getattr(comp, "_footer_height", None)
+            if not callable(measure):
+                continue
+            height = min(measure(), max(0.0, content.height() - 1))
+            if height <= 0:
+                continue
+            content.setBottom(content.bottom() - height)
+            if component_rects is not None:
+                component_rects[id(comp)] = QRectF(
+                    content.left(), content.bottom(), content.width(), height)
         return content
 
     def invalidate_layout(self) -> None:
@@ -1555,7 +1575,8 @@ class ChartWidget(QWidget):
                 self._perf.count("layout_cache_hit")
                 return
             self._layout_key = key
-        content = self._content_rect()
+        component_rects = {}
+        content = self._content_rect(component_rects=component_rects)
         for c in self._coords:
             c.layout(content)
         for r in self._series:
@@ -1568,7 +1589,7 @@ class ChartWidget(QWidget):
             layout = getattr(comp, "layout", None)
             if callable(layout):
                 try:
-                    layout(content)
+                    layout(component_rects.get(id(comp), content))
                 except Exception as exc:
                     warn_once(f"component-layout:{comp.__class__.__name__}",
                               f"组件布局异常（{comp.__class__.__name__}）: {exc!r}")

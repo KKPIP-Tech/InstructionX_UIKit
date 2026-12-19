@@ -171,10 +171,16 @@ class DataZoomComponent(QObject):
         self.chart.update()
 
     # -- 布局 / 绘制（slider） ---------------------------------------------
+    def _footer_height(self):
+        """为把手命中范围和百分比文字留出互不遮挡的位置。"""
+        if not self.has_slider:
+            return 0.0
+        return self.SLIDER_H + 2 + QFontMetricsF(chart_font(T("font.xs"))).height()
+
     def layout(self, rect: QRectF) -> None:
         if self.has_slider:
             h = self.SLIDER_H
-            y = rect.bottom() - h - 2
+            y = rect.top() + 2
             band = QRectF(rect.left() + 16, y, max(40.0, rect.width() - 32), h)
             track_h = 8.0
             self._track = QRectF(band.left(), y + (h - track_h) / 2,
@@ -221,7 +227,7 @@ class DataZoomComponent(QObject):
         p.setFont(font)
         fm = QFontMetricsF(font)
         p.setPen(QColor(T("color.text.tertiary")))
-        ly = self._track.bottom() + 1
+        ly = self._h_start.bottom() + 2
         p.drawText(QRectF(self._track.left(), ly, 40, fm.height()),
                    Qt.AlignLeft | Qt.AlignTop, f"{self.start:.0f}%")
         p.drawText(QRectF(self._track.right() - 40, ly, 40, fm.height()),
@@ -782,9 +788,19 @@ class ChartTimeline(QObject):
         return self._playing
 
     # -- 布局 / 绘制 ---------------------------------------------------------
+    def _footer_height(self):
+        if not self.labels:
+            return 0.0
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        return max(self.BAND_H, (fm.height() + 4) * 2) + 2
+
     def layout(self, rect: QRectF) -> None:
-        h = self.BAND_H
-        self._band = QRectF(rect.left() + 8, rect.bottom() - h - 2,
+        if not self.labels:
+            self._band = self._play_rect = QRectF()
+            self._node_pts = []
+            return
+        h = max(0.0, rect.height() - 2)
+        self._band = QRectF(rect.left() + 8, rect.top(),
                             max(60.0, rect.width() - 16), h)
         btn = 22.0
         self._play_rect = QRectF(self._band.left(),
@@ -846,6 +862,8 @@ class ChartTimeline(QObject):
 
     # -- 交互 ---------------------------------------------------------------
     def on_mouse_press(self, pos: QPointF) -> bool:
+        if not self._node_pts:
+            return False
         if self._play_rect.adjusted(-3, -3, 3, 3).contains(pos):
             self.toggle_play()
             return True
