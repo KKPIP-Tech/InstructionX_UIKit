@@ -45,7 +45,7 @@ def dispatch(canvas, kind, point):
     QApplication.sendEvent(handle, event)
 
 
-def gesture(canvas, press, trace, settled):
+def gesture(canvas, press, trace, settled, hold_ms):
     loop = QEventLoop()
     clock = QTimer(loop)
     clock.setTimerType(Qt.PreciseTimer)
@@ -74,6 +74,8 @@ def gesture(canvas, press, trace, settled):
     dispatch(canvas, QEvent.MouseButtonPress, press)
     pressed = perf_counter()
     assert trace.press is not None and canvas._drag is not None, "按下未开始拖动"
+    if hold_ms:
+        QTest.qWait(hold_ms)
     advance()
     if not failures:
         clock.start()
@@ -82,10 +84,10 @@ def gesture(canvas, press, trace, settled):
     if failures:
         raise failures[0]
     assert len(stamps) > STEPS, "事件循环提前退出"
-    return start, pressed, stamps[STEPS]
+    return start, pressed, stamps[0], stamps[STEPS]
 
 
-def measure(page, node_id):
+def measure(page, node_id, hold_ms):
     canvas, graph = page.canvas, page.graph
     widget = canvas.node_widget(node_id)
     graph.clear_history()
@@ -95,16 +97,28 @@ def measure(page, node_id):
     assert page.panel.isVisible() and page.panel_form is None
     start = QPointF(widget.node.pos)
     origin = canvas.scene_to_view(start)
-    press = origin + QPointF(38.25, 10.25)
+    # 普通图沿用原检查点。缩小到四分之一的标题按当前几何命中。
+    press = origin + QPointF(38.25, 10.25) * min(1.0, canvas.zoom() / 0.75)
     trace = Trace(canvas, widget)
     settled = []
+    selection = []
 
     def on_settled(ids):
         settled.append((perf_counter(), ids))
 
+    def on_frame():
+        if trace.press is None or selection or trace.moves:
+            return
+        scene = canvas._viewport._canvas_renderer._component_scene
+        if scene is not None and scene.key.selection[0] == (node_id,):
+            selection.append(perf_counter())
+
     connection = canvas.selection_settled.connect(on_settled)
+    capture = canvas._viewport.frameSubmitted.connect(on_frame)
     try:
-        began, pressed, released = gesture(canvas, press, trace, settled)
+        began, pressed, moved, released = gesture(canvas, press, trace, settled, hold_ms)
+        if hold_ms:
+            assert selection, "按住期间未提交选中状态"
         assert trace.release is not None and canvas._drag is None
         assert not trace.interruptions, trace.interruptions
         assert len(trace.moves) == STEPS and trace.final_frame is not None
@@ -115,10 +129,14 @@ def measure(page, node_id):
         assert error < 1e-6, (error, final, origin)
         frames = [stamp for _, stamp, _ in trace.frames if stamp < released]
         assert len(frames) >= 2, "松手前未观察到连续的不同位置"
-        intervals = np.diff([began, *frames, trace.final_frame]) * 1000
+        # 按住期间没有位移请求，分开评估按下反馈和第一笔位移，避免掩盖选中卡顿。
+        intervals = np.diff([moved if hold_ms else began, *frames, trace.final_frame]) * 1000
         middle, p95, worst = np.percentile(intervals, [50, 95, 100])
         result = {
             "node": widget.node.type_name, "zoom": canvas.zoom(),
+            "hold_ms": hold_ms, "actual_hold_ms": (moved - pressed) * 1000,
+            "selection_ms": (selection[0] - began) * 1000 if selection else None,
+            "move_to_submit_ms": (frames[0] - moved) * 1000,
             "press_ms": (pressed - began) * 1000,
             "first_move_ms": (frames[0] - began) * 1000,
             "moves": len(trace.moves), "distinct_before_release": len(frames),
@@ -129,6 +147,7 @@ def measure(page, node_id):
             "position_error": error,
         }
     finally:
+        canvas._viewport.disconnect(capture)
         canvas.disconnect(connection)
         trace.detach()
     assert graph.undo() and not graph.can_undo(), "拖动未形成单次撤销记录"
@@ -140,6 +159,7 @@ def measure(page, node_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screen-size", action="store_true", help="使用主屏完整尺寸")
+    parser.add_argument("--large", action="store_true", help="千节点图分别检测立即移动和按住后移动")
     parser.add_argument("--output", type=Path, help="将本次记录写入指定的新 JSON 文件")
     args = parser.parse_args()
     if args.output is not None and args.output.exists():
@@ -168,23 +188,33 @@ def main():
         if page.panel.isHidden():
             page.panel_button.click()
             QTest.qWait(120)
+        if args.large:
+            page.build_large_graph()
+            assert len(page.graph.nodes()) == 1000 and len(page.graph.edges()) == 5000
+            tasks = [(0.25, "demo-large-node-510", hold) for hold in (0, 150, 0, 150)]
+        else:
+            tasks = [(zoom, page.preset_ids[index], 0)
+                     for zoom in (1.0, 0.75) for index in (1, 2, 3, 4)]
         rows = []
         report = {
             "qt": qVersion(), "platform": app.platformName(), "dpr": window.devicePixelRatioF(),
             "window": window.size().toTuple(), "canvas": page.canvas.size().toTuple(),
+            "nodes": len(page.graph.nodes()), "edges": len(page.graph.edges()),
             "interval_ms": INTERVAL_MS, "cases": rows,
         }
         print("窗口", report)
-        for zoom in (1.0, 0.75):
+        for zoom, node_id, hold in tasks:
             page.canvas.set_zoom(zoom)
-            for index in (1, 2, 3, 4):
-                row = measure(page, page.preset_ids[index])
-                rows.append(row)
-                print(f"{row['node']} ×{row['zoom']} 按下至首动 {row['first_move_ms']:.2f} 毫秒，"
-                      f"移动提交 {row['distinct_before_release']}/{STEPS}，"
-                      f"释放至落点 {row['release_ms']:.2f} 毫秒，"
-                      f"表单完成 {row['form_ms']:.2f} 毫秒，最长间隔 {row['max_gap_ms']:.2f} 毫秒")
-        timely = all(r["frame_before_form"] and r["max_gap_ms"] < 100 for r in rows)
+            row = measure(page, node_id, hold)
+            rows.append(row)
+            print(f"{row['node']} ×{row['zoom']} 按住 {hold} 毫秒，"
+                  f"移动至提交 {row['move_to_submit_ms']:.2f} 毫秒，"
+                  f"移动提交 {row['distinct_before_release']}/{STEPS}，"
+                  f"释放至落点 {row['release_ms']:.2f} 毫秒，"
+                  f"表单完成 {row['form_ms']:.2f} 毫秒，最长间隔 {row['max_gap_ms']:.2f} 毫秒")
+        timely = all(r["frame_before_form"] and max(
+            r["max_gap_ms"], r["selection_ms"] or 0, r["press_ms"], r["release_ms"]
+        ) < 100 for r in rows)
         report["diagnostic_pass"] = timely
         if args.output is not None:
             args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -192,7 +222,7 @@ def main():
         if not timely:
             print("诊断未通过，存在至少 100 毫秒的停顿或属性表单早于落点提交")
             return 2
-        print("通过 8 组按下、连续移动、落点、表单和撤销检查，仅计 Qt 提交")
+        print(f"通过 {len(rows)} 组按下、连续移动、落点、表单和撤销检查，仅计 Qt 提交")
         return 0
     finally:
         dispose(window)
