@@ -1220,8 +1220,17 @@ class BlueprintDemoPage(QWidget):
         self._graph_steps.close()
         self._graph_steps = None
         self.graph.clear_history()
-        self._graph_progress.hide()
-        self.canvas.show()
+        # 显示时 QRhiWidget 可立即绘制，随后父布局还会再次合成。
+        # 只在同一次布局交接内合并请求，避免首个提交前重画整张大图。
+        enabled = self.canvas.updatesEnabled()
+        if enabled:
+            self.canvas.setUpdatesEnabled(False)
+        try:
+            self._graph_progress.hide()
+            self.canvas.show()
+        finally:
+            if enabled:
+                self.canvas.setUpdatesEnabled(True)
         self.restore_preset_button.setEnabled(True)
         self._enable_graph_tools(True)
 
