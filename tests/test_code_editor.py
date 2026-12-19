@@ -585,6 +585,30 @@ def _():
     ]
 
 
+@check("Diff 大文件的重复行不作锚点，乱序块按最长有序序列定位")
+def _():
+    from InstructionX_UIKit.code_editor.diff_editor import (
+        _lis_pairs, _unique_positions, diff_opcodes,
+    )
+
+    assert _unique_positions(["甲", "乙", "乙", "甲", "乙", "丙", "丙"], 1, 6) == {
+        "乙": -1, "甲": 3, "丙": 5}
+    anchors = [(0, 0), (2, 1), (3, 5)]
+    assert _lis_pairs([]) == []
+    assert _lis_pairs(anchors) is anchors
+    assert _lis_pairs([(0, 2), (1, 1), (2, 3), (3, 4)]) == [(1, 1), (2, 3), (3, 4)]
+    old = [f"字段{i}" for i in range(900)]
+    new = ["首", *old[1:100], *old[102:151], *old[100:102], *old[151:-1], "尾"]
+    old[406] = new[406] = old[812] = new[812] = "重复"
+    expected = [
+        ("replace", 0, 1, 0, 1), ("equal", 1, 100, 1, 100),
+        ("delete", 100, 102, 100, 100), ("equal", 102, 151, 100, 149),
+        ("insert", 151, 151, 149, 151), ("equal", 151, 899, 151, 899),
+        ("replace", 899, 900, 899, 900)]
+    assert diff_opcodes(old, new) == expected
+    assert diff_opcodes(tuple(old), iter(new)) == expected
+
+
 @check("Diff 一次配对生成两种视图，保留中间未改行、占位和双列行号")
 def _():
     from InstructionX_UIKit.code_editor import diff_editor
