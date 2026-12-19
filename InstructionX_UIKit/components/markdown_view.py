@@ -688,6 +688,9 @@ class MarkdownView(QTextBrowser):
         if variant not in self._VARIANTS:
             raise ValueError(f"未知 MarkdownView 变体: {variant!r}，应为 {self._VARIANTS} 之一")
         self._raw = ""
+        self._rendering = False
+        self._render_pending = False
+        self._render_timer = None
         self._links_enabled = True
         self._empty_text = "暂无内容"
         self._pending_math = set()      # 等待异步渲染的公式缓存键
@@ -730,6 +733,8 @@ class MarkdownView(QTextBrowser):
         """全量替换 Markdown 内容并重新渲染。"""
         if not isinstance(markdown, str):
             raise TypeError(f"markdown 应为 str，收到 {type(markdown).__name__}")
+        if self._rendering and markdown == self._raw:
+            return
         self._raw = markdown
         self._render()
 
@@ -743,17 +748,53 @@ class MarkdownView(QTextBrowser):
         """
         if not isinstance(chunk, str):
             raise TypeError(f"chunk 应为 str，收到 {type(chunk).__name__}")
+        if not chunk:
+            return
+        self._raw += chunk
+        self._render(chunk)
+
+    def _render(self, chunk: str | None = None) -> None:
+        # QTextDocument 在插入过程中就会同步发信号。重入时只修改源文本，
+        # 不在尚未完成的光标操作中替换文档或覆盖段落解析状态。
+        if self._rendering:
+            self._render_pending = True
+            return
+        if self._render_pending:
+            # 补画之前到达新的分片，文档仍落后于源文本，不能单独追加这个分片。
+            chunk = None
+            if self._render_timer is not None:
+                self._render_timer.stop()
+        self._rendering = True
+        try:
+            self._render_pending = False
+            if chunk is None:
+                self._render_full()
+            else:
+                self._render_chunk(chunk)
+            if self._render_pending and isValid(self):
+                self._render_pending = False
+                self._render_full()
+        finally:
+            self._rendering = False
+        # 同一调用栈最多补一次。若补画又引发修改，交回事件循环并合并后续写入。
+        if self._render_pending and isValid(self):
+            if self._render_timer is None:
+                self._render_timer = QTimer(self)
+                self._render_timer.setSingleShot(True)
+                self._render_timer.timeout.connect(self._render)
+            self._render_timer.start(0)
+
+    def _render_chunk(self, chunk: str) -> None:
         bar = self.verticalScrollBar()
         old_value, old_max = bar.value(), bar.maximum()
         at_bottom = old_value >= old_max - _SCROLL_MARGIN
-        self._raw += chunk
         try:
             self._append_incremental(chunk)
         except Exception:
             # 缓冲状态复杂 / 意外异常：回退全量重渲染（重置增量状态）
             if not isValid(self):
                 return
-            self._render()
+            self._render_full()
         self._restore_scroll(bar, at_bottom, old_value)
 
     def _restore_scroll(self, bar, at_bottom: bool, old_value: int) -> None:
@@ -763,14 +804,7 @@ class MarkdownView(QTextBrowser):
 
     def clear(self) -> None:
         """清空内容，回到空占位状态。"""
-        self._raw = ""
-        self._pending_math = set()  # 残留键不再触发无谓重渲染
-        self._pending_diagrams = set()
-        self._diagram_keys = set()
-        self._diagram_codes = {}
-        self._diagram_live = set()
-        self._destroy_overlays()
-        self._render()
+        self.set_markdown("")
 
     def markdown(self) -> str:
         """当前 Markdown 源文本。"""
@@ -835,7 +869,7 @@ a {{ color: {T("color.primary")}; }}
         doc.setDefaultFont(_token_body_font())
         doc.setDocumentMargin(T("layout.inset.pad_x"))
 
-    def _render(self) -> None:
+    def _render_full(self) -> None:
         """全量渲染管线：公式提取 → setMarkdown → toHtml → 公式嵌入 → setHtml。
 
         渲染前记录滚动位置，重渲染后恢复：原本在底部则跟随到底，
