@@ -48,9 +48,15 @@ def check_warning_label(pixels, chart, ratio):
     patch = pixels[round(box.top() * ratio):round(box.bottom() * ratio),
                    round(box.left() * ratio):round(box.right() * ratio), :3]
     fg = np.array(color.getRgb()[:3])
-    ink = np.flatnonzero(np.any(np.max(np.abs(patch - fg), axis=2) < 56, axis=0))
+    mask = np.max(np.abs(patch - fg), axis=2) < 56
+    ink = np.flatnonzero(mask.any(axis=0))
     span = ink[-1] - ink[0] + 1 if ink.size else 0
     assert span >= .86 * width * ratio, (text, span, width * ratio)
+    # 不能只检查两端，整片实心色块也能达到这个跨度。
+    middle = mask[:, ink[0]:ink[-1] + 1]
+    assert .055 < middle.mean() < .47, (text, middle.mean())
+    for part in np.array_split(middle, 4, axis=1):
+        assert part.any() and not part.all(), text
     print(f"[通过] {text} 客户区字形跨度 {span} 像素，预期约 {width * ratio:.1f}")
 
 
@@ -71,6 +77,7 @@ def inspect_rows(window, page, charts, stage):
         assert chart._ui_active and chart.isVisible(), identity
         assert chart.anim.t == 1 and not chart.anim.is_running(), (identity, chart.anim.t)
         assert isinstance(chart._viewport, CanvasComponentsChartViewport), identity
+        assert chart._viewport.hasSharedPainter(), identity
         assert chart._viewport.paint_times and chart._viewport.sync_times, identity
         ancestor = chart.parentWidget()
         while ancestor is not page.viewport():
