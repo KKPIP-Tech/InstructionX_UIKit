@@ -270,6 +270,7 @@ def main():
     parser.add_argument("--logical-height", type=int, default=1440)
     parser.add_argument("--windowed", action="store_true")
     parser.add_argument("--passive", action="store_true", help="无焦点、无框并忽略真实输入，仅用于提交诊断")
+    parser.add_argument("--no-resources", action="store_true", help="只测响应节拍，跳过进程资源采样")
     parser.add_argument("--profile-events", action="store_true", help="附加 Qt 事件耗时与线程 CPU 时间")
     args = parser.parse_args()
     if (not math.isfinite(args.seconds) or not math.isfinite(args.warmup)
@@ -406,10 +407,11 @@ def main():
 
     def sample_resource():
         if state["recording"]:
-            try:
-                state["resources"].append(process_sample())
-            except Exception as exc:
-                fail(f"资源采样失败 {exc!r}")
+            if not args.no_resources:
+                try:
+                    state["resources"].append(process_sample())
+                except Exception as exc:
+                    fail(f"资源采样失败 {exc!r}")
             if not window.windowHandle().isExposed() or not all(v.isVisible() for v in viewports.values()):
                 fail("测量时窗口或部分视口不可见")
             if window.screen() is not app.primaryScreen() or window.devicePixelRatioF() != initial_dpr:
@@ -420,6 +422,7 @@ def main():
     def apply_load():
         tick = state["tick"]
         shift = tick * 17
+        started = time.perf_counter()
         if args.only in ("complex", "charts", "single-chart", "no-chat"):
             for chart_index, chart in enumerate(charts):
                 if args.only == "single-chart" and chart_index:
@@ -428,7 +431,10 @@ def main():
                     updated = np.roll(values, shift + series_index)
                     if not chart.set_stream_data(updated, series=series_index):
                         fail("set_stream_data 返回 False")
+            if state["recording"]:
+                state["tasks"].append(("load.charts", started, time.perf_counter() - started))
         if args.only in ("complex", "chat"):
+            started = time.perf_counter()
             chunk = f" 第 {tick} 个 **Markdown 分片**"
             if tick % 240 == 239:
                 chat.finish_message(0)
@@ -436,10 +442,15 @@ def main():
                 chat.update_message(0, "新一轮实时 Markdown 负载")
             else:
                 chat.append_to_message(0, chunk)
+            if state["recording"]:
+                state["tasks"].append(("load.chat", started, time.perf_counter() - started))
         if args.only in ("complex", "chat") and tick % 4 == 0:
+            started = time.perf_counter()
             value = tick % 101
             slider.setValue(value)
             progress.setValue(value)
+            if state["recording"]:
+                state["tasks"].append(("load.controls", started, time.perf_counter() - started))
         state["tick"] += 1
 
     def update_load():
@@ -491,7 +502,9 @@ def main():
         round_index = state["round"]
         metrics = [frame_metrics(name, state["frames"][name]) for name in viewports]
         profile = state["profile"]
-        long_tasks = [task for task in state["tasks"] if task[2] >= 0.1]
+        # load 已包含各项子任务，同一处阻塞只计一次。
+        long_tasks = [task for task in state["tasks"]
+                      if task[2] >= 0.1 and not task[0].startswith("load.")]
         dpr = window.devicePixelRatioF()
         physical = [window.width() * dpr, window.height() * dpr]
         expected = [args.logical_width * dpr, args.logical_height * dpr]
@@ -547,12 +560,17 @@ def main():
                          if hasattr(viewport, "rhi_api")},
             "devices": devices, "signals": signals,
             "profile_events": args.profile_events,
+            "process_sampling": not args.no_resources,
             "longest_event_ms": profile.longest if profile is not None else None,
             "slow_events": list(profile.events) if profile is not None else [],
             "round": round_index + 1,
             "requested_seconds": args.seconds, "elapsed_seconds": elapsed,
             "producer_ticks": state["tick"] - state["initial_tick"],
             "producer_work_ms": timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load"),
+            "producer_parts_ms": {
+                part: timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load." + part)
+                for part in ("charts", "chat", "controls")
+            },
             "screen": window.screen().name(),
             "refresh_rate": window.screen().refreshRate(),
             "logical_size": [window.width(), window.height()],
@@ -598,12 +616,13 @@ def main():
             writer.writerow(["started", "duration_ms", "generation"])
             writer.writerows((started, duration * 1000, generation)
                              for started, duration, generation in state["gc"])
-        with (destination / f"{round_name}_resources.csv").open("w", newline="", encoding="utf-8") as stream:
-            fields = ["time", "working_set", "private_bytes", "page_faults", "handles",
-                      "gdi_objects", "user_objects", "cpu_seconds"]
-            writer = csv.DictWriter(stream, fieldnames=fields)
-            writer.writeheader()
-            writer.writerows(state["resources"])
+        if not args.no_resources:
+            with (destination / f"{round_name}_resources.csv").open("w", newline="", encoding="utf-8") as stream:
+                fields = ["time", "working_set", "private_bytes", "page_faults", "handles",
+                          "gdi_objects", "user_objects", "cpu_seconds"]
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(state["resources"])
         state["rounds"].append(report)
         print(json.dumps({"round": round_index + 1, "pass": passed,
                           "metrics": metrics,
