@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -438,8 +439,11 @@ class ChatConversation(QWidget):
         self._scroll.setFrameShape(QFrame.NoFrame)
         root.addWidget(self._scroll, 1)
 
-        host = QWidget()
+        host = QWidget(self._scroll)
         self._center = QHBoxLayout(host)
+        # 流式正文增长时，同一轮布局即可让滚动区看到新的最小高度。
+        # 水平方向仍由断点和消息列宽度控制。
+        self._center.setVerticalSizeConstraint(QLayout.SetMinimumSize)
         self._center.addStretch(1)
         self._column = QFrame()
         self._column.setFrameShape(QFrame.NoFrame)
@@ -771,6 +775,14 @@ class ChatConversation(QWidget):
         else:
             self._schedule_stream()
         if flushed:
+            if self._follow and self._can_flush():
+                # 先更新气泡列，再更新滚动区内容高度，避免先绘制旧滚动位置。
+                # 真实换行、缩放和异步资源仍通过范围通知安排后续校正。
+                self._list_lay.activate()
+                self._center.activate()
+                # 滚动范围信号的接收方可能同步切页或停用本组件。
+                if self._can_flush():
+                    self._follow_scroll()
             self._follow_after_doc_change()
 
     def _schedule_stats(self) -> None:
