@@ -25,7 +25,7 @@ import random
 import time
 
 import numpy as np
-from PySide6.QtCore import QPoint, QRect, Qt, QThread, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QThread, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -1489,7 +1489,7 @@ class MassiveDataDemo(QWidget):
         self._cancel_generation()
         self._benchmark_timer.stop()
         self._benchmark_pending = False
-        self._needs_load = not self.isVisible()
+        self._needs_load = not self._can_run()
         if self._needs_load:
             return
         n = self._n
@@ -1577,11 +1577,11 @@ class MassiveDataDemo(QWidget):
 
     def _schedule_benchmark(self, *_args) -> None:
         """等巨量数据图进入可见区域且滚动停稳后再测量，避免拖住首屏。"""
-        if self._benchmark_pending and self._sess is None and self.isVisible():
+        if self._benchmark_pending and self._sess is None and self._can_run():
             self._benchmark_timer.start()
 
     def _measure_visible_chart(self) -> None:
-        if not self._benchmark_pending or self._sess is not None or not self.isVisible():
+        if not self._benchmark_pending or self._sess is not None or not self._can_run():
             return
         if self._scroll_area is not None:
             # 不透明的图表子视口会完全覆盖父控件，父控件的 visibleRegion 可能为空。
@@ -1591,20 +1591,42 @@ class MassiveDataDemo(QWidget):
                 return
         self._refresh_benchmark()
 
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
+    def _can_run(self) -> bool:
+        return self.isVisible() and not self.window().isMinimized()
+
+    def _resume_demo(self) -> None:
+        if not self._can_run():
+            return
         if self._needs_load:
             self._rebuild()
         self._resume_live()
         self._schedule_benchmark()
 
-    def hideEvent(self, event) -> None:  # noqa: N802
+    def _pause_demo(self) -> None:
         self._benchmark_timer.stop()
         self._pause_live()
         if self._pending_count is not None or (
                 self._worker is not None and not self._worker.obsolete):
             self._needs_load = True
             self._cancel_generation()
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        if event.type() == QEvent.WindowStateChange and obj is self.window():
+            if obj.isMinimized():
+                self._pause_demo()
+            elif event.oldState() & Qt.WindowMinimized:
+                self._resume_demo()
+        return super().eventFilter(obj, event)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.window().installEventFilter(self)
+        self._resume_demo()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        if not event.spontaneous():
+            self.window().removeEventFilter(self)
+        self._pause_demo()
         super().hideEvent(event)
 
     def _refresh_benchmark(self) -> None:
@@ -1758,7 +1780,7 @@ class MassiveDataDemo(QWidget):
         self._sensor = _LiveSensor(self._sess.write, parent=self)
         self.destroyed.connect(self._sensor.stop)
         self._live_readout()
-        if self.isVisible() and not self.window().isMinimized():
+        if self._can_run():
             self._resume_live()
 
     def _pause_live(self) -> None:
