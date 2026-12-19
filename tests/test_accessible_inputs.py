@@ -14,12 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
-from PySide6.QtGui import QAccessible
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import DensityManager, ThemeManager, set_accessible
-from InstructionX_UIKit.components import Rating
+from InstructionX_UIKit.components import Rating, SegmentedControl
 from InstructionX_UIKit.desktop import FocusManager
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -98,6 +98,93 @@ def check_rating(app):
         dispose(root)
 
 
+def check_segments(app):
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    first = QPushButton("之前", root)
+    control = SegmentedControl(["日", "周", "月"], current=1, parent=root)
+    last = QPushButton("之后", root)
+    for widget in (first, control, last):
+        layout.addWidget(widget)
+    focus = FocusManager(root)
+    focus.set_focus_order((first, control, last))
+    control.setAccessibleName("时间范围")
+    root.show()
+    QTest.qWait(40)
+    group = QAccessible.queryAccessibleInterface(control)
+
+    def toggle(index):
+        item = group.child(index)
+        assert item.role() == QAccessible.RadioButton
+        item.actionInterface().doAction(QAccessibleActionInterface.toggleAction())
+        app.processEvents()
+
+    try:
+        assert group.text(QAccessible.Name) == "时间范围" and group.childCount() == 3
+        for i, label in enumerate(("日", "周", "月")):
+            item = group.child(i)
+            assert item.text(QAccessible.Name) == label
+            assert bool(item.state().checked) == (i == 1)
+        seen = []
+        control.currentChanged.connect(seen.append)
+        first.setFocus()
+        QTest.keyClick(first, Qt.Key_Tab)
+        assert control.hasFocus() and group.child(1).state().focused
+        group.child(2).actionInterface().doAction(QAccessibleActionInterface.setFocusAction())
+        assert group.child(2).state().focused and control.current() == 1
+        QTest.keyClick(app.focusWidget(), Qt.Key_Space)
+        assert seen == [2] and group.child(2).state().checked
+        control.set_item_enabled(1, False)
+        toggle(1)
+        toggle(2)
+        assert seen == [2] and group.child(1).state().disabled
+        control.setDisabled(True)
+        toggle(0)
+        assert seen == [2]
+        control.setEnabled(True)
+        control.setFocus()
+        toggle(0)
+        assert seen == [2, 0] and group.child(0).state().focused
+        control.set_item_enabled(0, False)
+        assert control.hasFocus()
+        QTest.keyClick(app.focusWidget(), Qt.Key_Right)
+        assert control.current() == 2 and seen == [2, 0, 2]
+        control.set_items(["第一项", "最后"], emit=False)
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert group.childCount() == 2 and group.child(0).state().checked
+        assert control.hasFocus() and seen == [2, 0, 2]
+        toggle(1)
+        assert control.current_text() == "最后" and seen[-1] == 1
+
+        density = DensityManager(root)
+        for mode in ("touch", "standard", "compact"):
+            density.apply(mode)
+            root.adjustSize()
+            QTest.qWait(20)
+            for i, rect in enumerate(control._item_rects()):
+                actual = group.child(i).rect()
+                assert actual.width() == rect.width() and actual.height() == control.height()
+                assert actual.left() - group.rect().left() == rect.x()
+        for count in (0, 4, 1, 5, 2, 0, 3):
+            first.setFocus()
+            control.set_items([str(i) for i in range(count)], emit=False)
+            control.add_item("追加")
+            control.set_current(count, animate=False)
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert group.childCount() == count + 1
+            QTest.keyClick(first, Qt.Key_Tab)
+            assert group.child(count).state().focused and focus.current_widget is control
+            QTest.keyClick(app.focusWidget(), Qt.Key_Tab)
+            assert last.hasFocus()
+            QTest.keyClick(last, Qt.Key_Tab, Qt.ShiftModifier)
+            assert control.hasFocus()
+            QTest.keyClick(app.focusWidget(), Qt.Key_Tab, Qt.ShiftModifier)
+            assert first.hasFocus()
+    finally:
+        focus.close()
+        dispose(root)
+
+
 def check_lifetime():
     refs = []
     for i in range(60):
@@ -120,8 +207,9 @@ def main():
         for mode in ("light", "dark"):
             ThemeManager.instance().set_mode(mode)
             check_rating(app)
+            check_segments(app)
         check_lifetime()
-    print("[通过] 评分无障碍数值、步长、只读、焦点顺序和销毁")
+    print("[通过] 评分与分段的无障碍接口、动作、禁用、焦点顺序和销毁")
 
 
 if __name__ == "__main__":
