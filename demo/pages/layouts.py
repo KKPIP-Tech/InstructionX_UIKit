@@ -7,12 +7,14 @@
 开发者照此即可用 Kit 复现相同效果。
 """
 
+from collections import deque
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFrame, QWidget
 
 from InstructionX_UIKit.layouts.card_grid import create_card_grid
 from InstructionX_UIKit.layouts.centered_container import create_centered_container
-from InstructionX_UIKit.layouts.chat_conversation import create_chat_conversation
+from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
 from InstructionX_UIKit.layouts.hero_section import create_hero_section
 from InstructionX_UIKit.layouts.holy_grail import create_holy_grail
@@ -87,47 +89,87 @@ def _build_media_left_right() -> QWidget:
     return create_media_left_right(**samples.MEDIA_LEFT_RIGHT)
 
 
+class _ChatDemo(ChatConversation):
+    """由演示程序管理回复、生成进度与操作信号，不把示例业务交给布局。"""
+
+    def __init__(self):
+        super().__init__()
+        self._replies: dict[int, deque[str]] = {}
+        self._reply_timer = QTimer(self)
+        self._reply_timer.setInterval(50)
+        self._reply_timer.timeout.connect(self._next_chunks)
+        self.set_messages(samples.CHAT_MESSAGES)
+        self.set_actions_always_visible(True)
+        self.messageSubmitted.connect(self._submit)
+        self.messageDeleted.connect(self._remove_reply)
+        self.regenerateRequested.connect(self._regenerate)
+        self.continueRequested.connect(self._continue_reply)
+
+    def _start_reply(self, index: int) -> None:
+        text = samples.CHAT_STREAM_REPLY
+        self._replies[index] = deque(text[i:i + 6] for i in range(0, len(text), 6))
+        self._schedule_replies()
+
+    def _schedule_replies(self) -> None:
+        if self._replies and not self._reply_timer.isActive():
+            self._reply_timer.start()
+
+    def _next_chunks(self) -> None:
+        # 结束一条时文档信号可同步删除、重排或替换其他消息。跨过已失效的
+        # 下标，让仍存活的任务在下次定时器中按新下标继续。
+        for index, chunks in tuple(self._replies.items()):
+            if self._replies.get(index) is not chunks:
+                continue
+            if chunks:
+                self.append_to_message(index, chunks.popleft())
+            else:
+                del self._replies[index]
+                self.finish_message(index)
+        if not self._replies:
+            self._reply_timer.stop()
+
+    def _remove_reply(self, deleted: int) -> None:
+        self._replies = {
+            index - 1 if index > deleted else index: chunks
+            for index, chunks in self._replies.items() if index != deleted
+        }
+        if not self._replies:
+            self._reply_timer.stop()
+
+    def clear_messages(self) -> None:
+        self._reply_timer.stop()
+        self._replies.clear()
+        super().clear_messages()
+
+    def update_message(self, index: int, content: str) -> None:
+        self._replies.pop(index, None)
+        if not self._replies:
+            self._reply_timer.stop()
+        super().update_message(index, content)
+
+    def _submit(self, text: str) -> None:
+        user = self.add_message("user", text)
+        self.finish_message(user)
+        self._start_reply(self.add_message("assistant", "", info="InstructionX-Lite"))
+
+    def _regenerate(self, index: int) -> None:
+        # 全量替换会同步发出文档信号，先登记本轮，删除或清空时才能取消。
+        self._start_reply(index)
+        super().update_message(index, "")
+
+    def _continue_reply(self, index: int) -> None:
+        chunks = self._replies.get(index)
+        if chunks is not None:
+            # 生成中点击继续，补充说明排在原文之后，连续点击只排一次。
+            if not chunks or chunks[-1] != samples.CHAT_STREAM_CONTINUE:
+                chunks.append(samples.CHAT_STREAM_CONTINUE)
+            return
+        self.append_to_message(index, samples.CHAT_STREAM_CONTINUE)
+        self.finish_message(index)
+
+
 def _build_chat_conversation() -> QWidget:
-    """流式对话演示：提交后模拟 AI 逐 token 流式回复；气泡操作条常显，
-    演示复制 / 删除 / 编辑与重新生成 / 继续生成信号接线。"""
-    conv = create_chat_conversation(messages=samples.CHAT_MESSAGES)
-    conv.set_actions_always_visible(True)
-
-    def _stream_reply(idx, text):
-        """逐段流式输出 text 到消息 idx，结束后冻结计时。"""
-        chunks = [text[i:i + 6] for i in range(0, len(text), 6)]
-        timer = QTimer(conv)
-
-        def _tick():
-            if not chunks:
-                timer.stop()
-                timer.deleteLater()
-                conv.finish_message(idx)
-                return
-            conv.append_to_message(idx, chunks.pop(0))
-
-        timer.timeout.connect(_tick)
-        timer.start(50)
-
-    def _on_submit(text):
-        user_idx = conv.add_message("user", text)
-        conv.finish_message(user_idx)
-        idx = conv.add_message("assistant", "", info="InstructionX-Lite")
-        _stream_reply(idx, samples.CHAT_STREAM_REPLY)
-
-    def _on_regenerate(index):
-        # 演示：清空原内容后重新流式输出同一回复（真实场景由调用方重新请求模型）
-        conv.update_message(index, "")
-        _stream_reply(index, samples.CHAT_STREAM_REPLY)
-
-    def _on_continue(index):
-        conv.append_to_message(index, samples.CHAT_STREAM_CONTINUE)
-        conv.finish_message(index)
-
-    conv.messageSubmitted.connect(_on_submit)
-    conv.regenerateRequested.connect(_on_regenerate)
-    conv.continueRequested.connect(_on_continue)
-    return conv
+    return _ChatDemo()
 
 
 # (导航键, 标题, 说明, 布局工厂, 预览高度)
