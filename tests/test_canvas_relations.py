@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
 from run_canvas_line_features import series_ink_bbox
+from tests.perf.qt_workspace import passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -50,10 +51,10 @@ def check(name):
 
 def make_view(chart):
     from InstructionX_UIKit.charts.canvas_relations import CanvasRelationsChartViewport
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasRelationsChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
 
@@ -96,6 +97,12 @@ def center_rgb(image, point):
 def assert_matches(viewport, chart, name, points=()):
     actual = grab(viewport)
     expected = reference(chart, viewport.devicePixelRatioF())
+    if name.startswith("tree"):
+        labels = [cmd for cmd in viewport._line_views[0]._scene.commands if cmd[0] == "text"]
+        layout = chart.series_renderers[0]._labels
+        assert len(layout) == 6
+        assert [(cmd[1], cmd[2]) for cmd in labels] == [(s, r) for s, r, _ in layout]
+        assert all(chart._content_rect().contains(r) for _, r, _ in layout)
     destination = ROOT / "temp" / "canvas_relations"
     destination.mkdir(parents=True, exist_ok=True)
     actual.save(str(destination / f"{name}.png"))

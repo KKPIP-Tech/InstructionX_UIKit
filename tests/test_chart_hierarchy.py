@@ -487,6 +487,39 @@ def _():
     chart.deleteLater()
 
 
+@check("树图中文名称完整可见，超长标签省略不丢失命中原名")
+def _():
+    from demo.pages.charts import _build_tree
+
+    for width in (384, 516, 824):
+        chart = make_chart(width, 264)
+        for orient in ("LR", "TB"):
+            for size in (4, 8, 14):
+                option = _build_tree({"orient": orient, "edge": "polyline", "size": size})
+                chart.set_option(option)
+                chart._layout_all(force=True)
+                r = chart.series_renderers[0]
+                assert len(r._labels) == len(r._nodes) == 11
+                for (node, pos), (name, box, _) in zip(r._nodes, r._labels):
+                    assert name == node.name and chart._content_rect().contains(box)
+                    assert not any(box.contains(p) for _, p in r._nodes)
+                    assert r.hit_test(pos)["name"] == node.name
+            full = "超长中文组织架构名称" * 12
+            for show in (True, False):
+                chart.set_option({"series": [{
+                    "type": "tree", "label": {"show": show, "fontSize": 16},
+                    "orient": orient, "data": [{"name": full, "children": [
+                        {"name": full + "1"}, {"name": full + "2"}]}],
+                }]})
+                chart._layout_all(force=True)
+                r = chart.series_renderers[0]
+                assert len(r._labels) == (3 if show else 0)
+                assert all(len(t) < len(full) and chart._content_rect().contains(b)
+                           for t, b, _ in r._labels)
+                assert r.hit_test(r._nodes[0][1])["name"] == full
+        chart.deleteLater()
+
+
 # ---------------------------------------------------------------------------
 # sankey 桑基
 # ---------------------------------------------------------------------------
