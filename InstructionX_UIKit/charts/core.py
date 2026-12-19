@@ -2119,6 +2119,15 @@ class ChartWidget(QWidget):
         self.title.paint(p, title_rect)
 
     # -- 鼠标：legend 点击 / tooltip 跟随 / C4 组件钩子 --------------------
+    def wheelEvent(self, event) -> None:
+        """视口和父控件只把滚轮交给当前配置中的组件。"""
+        for comp in self._components:
+            hook = getattr(comp, "on_wheel", None)
+            if callable(hook) and hook(event):
+                event.accept()
+                return
+        super().wheelEvent(event)
+
     def mousePressEvent(self, event) -> None:
         pos = event.position()
         for comp in self._components:

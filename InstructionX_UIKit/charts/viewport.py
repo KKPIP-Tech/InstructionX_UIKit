@@ -52,8 +52,8 @@ class _ViewportMixin:
         event.accept()
 
     def wheelEvent(self, event) -> None:  # noqa: N802
+        # 图表没有缩放或指针在绘图区外时，保留忽略状态供滚动容器使用。
         self._chart.wheelEvent(event)
-        event.accept()
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         self._chart.leaveEvent(event)

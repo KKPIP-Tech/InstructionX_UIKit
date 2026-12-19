@@ -25,7 +25,7 @@
 
 import os
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -68,8 +68,7 @@ class DataZoomComponent(QObject):
     ``vmin/vmax`` 并经 nice_ticks 重算刻度；均为幂等修改（基于缓存的
     完整数据计算），每次布局重放，不污染原始 option。
 
-    inside 的滚轮经 chart 上的事件过滤器拦截（core 未提供 wheel 钩子，
-    重建时旧过滤器会被移除，不会累积）；拖拽平移与滑块拖动经
+    inside 的滚轮由 chart 分发给当前组件的 on_wheel 钩子；拖拽平移与滑块拖动经
     on_mouse_press / move / release 钩子。toolbox 的 dataZoom 开关经
     ``chart.datazoom_enabled`` 属性关闭 inside 交互（slider 常可用）。
 
@@ -107,16 +106,6 @@ class DataZoomComponent(QObject):
         self._track = QRectF()
         self._h_start = QRectF()
         self._h_end = QRectF()
-        # 滚轮事件过滤器（core 无 wheel 钩子）；重建时移除旧过滤器防累积
-        if self.has_inside:
-            prev = getattr(chart, "_datazoom_filter", None)
-            if prev is not None and prev is not self:
-                try:
-                    chart.removeEventFilter(prev)
-                except Exception:
-                    pass
-            chart.installEventFilter(self)
-            chart._datazoom_filter = self
 
     # -- 轴窗口 ------------------------------------------------------------
     def _axis(self):
@@ -244,14 +233,15 @@ class DataZoomComponent(QObject):
             return coord.plot
         return QRectF()
 
-    def eventFilter(self, obj, ev) -> bool:
-        if obj is self.chart and ev.type() == QEvent.Wheel \
-                and self._inside_enabled():
-            pos = ev.position()
-            if self._plot().contains(pos):
-                self._wheel_zoom(ev.angleDelta().y(), pos)
-                return True
-        return False
+    def on_wheel(self, event) -> bool:
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if not delta or not self._inside_enabled():
+            return False
+        pos = event.position()
+        if not self._plot().contains(pos):
+            return False
+        self._wheel_zoom(delta, pos)
+        return True
 
     def _wheel_zoom(self, delta_y: float, pos: QPointF) -> None:
         plot = self._plot()
