@@ -472,6 +472,35 @@ def _pin_endpoints(entries, data, xs=None):
     return merged
 
 
+def _line_window(coord, n, xs):
+    """折线可见区间 [lo, hi)，显式横坐标仅在单调时才可按连续下标截取。"""
+    if not isinstance(coord, GridCoord):
+        return 0, n
+    axis = coord.x_axis
+    if axis.type == "category":
+        low = axis.window_offset()
+        high = low + axis._band_count() - 1
+    elif axis.type == "value":
+        low, high = axis.vmin, axis.vmax
+    else:
+        return 0, n
+    if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+        return 0, n
+    if xs is None:
+        return max(0, min(n, math.ceil(low))), max(0, min(n, math.floor(high) + 1))
+    if _np is None:
+        return 0, n
+    # 与 AxisModel.local_index 一致。横坐标可重复、递减或折返，不重排原数据。
+    x = _np.trunc(xs) if axis.type == "category" else xs
+    reverse = x[0] > x[-1]
+    ordered = x[::-1] if reverse else x
+    if not _np.all(ordered[1:] >= ordered[:-1]):
+        return 0, n
+    lo = int(ordered.searchsorted(low, side="left"))
+    hi = int(ordered.searchsorted(high, side="right"))
+    return (n - hi, n - lo) if reverse else (lo, hi)
+
+
 class LineSeriesRenderer(SeriesRenderer):
     """折线图（完整版，注册时覆盖 core 的 SimpleLineSeriesRenderer）。
 
@@ -530,6 +559,32 @@ class LineSeriesRenderer(SeriesRenderer):
                 else rect.width
         return w if isinstance(w, (int, float)) and w > 0 else None
 
+    def _line_indices(self, coord, values, xs, threshold, buckets):
+        """只在可见区间内分桶，另取跨边界线段和光滑曲线所需的相邻点。"""
+        n = len(values)
+        lo, hi = _line_window(coord, n, xs)
+        margin = 2 if self.opt.get("smooth") else 1
+        start, stop = max(0, lo - margin), min(n, hi + margin)
+        if lo == hi and lo in (0, n):
+            # 全部点在窗口同一侧，没有穿过绘图区的线段。
+            start = stop = lo
+        if hi - lo <= max(threshold, buckets):
+            if _np is None:
+                return range(start, stop)
+            return _np.arange(start, stop, dtype=_np.int64)
+        visible = values[lo:hi]
+        if _np is None:
+            entries, _ = bucket_sample(visible, buckets)
+            if not entries:
+                return None
+            middle = [i + lo for i, _ in _pin_endpoints(entries, visible)]
+            return [*range(start, lo), *middle, *range(hi, stop)]
+        middle = sample_indices(visible, buckets)
+        if lo == 0 and hi == n:
+            return middle
+        return _np.concatenate((_np.arange(start, lo, dtype=_np.int64), middle + lo,
+                                _np.arange(hi, stop, dtype=_np.int64)))
+
     def _sample_line(self, coord, rect):
         """先保留极值在原数据中的下标，再还原横坐标，允许重复或折返的 x。"""
         opts = sampling_options(self.opt)
@@ -543,14 +598,18 @@ class LineSeriesRenderer(SeriesRenderer):
         xs, ys = _sample_columns(data)
         if ys is None:
             return None
-        entries, _ = bucket_sample(ys, bucket_count(viewport_px))
-        if not entries:
+        values = ys.raw if isinstance(ys, NumericBuffer) else ys
+        try:
+            indices = self._line_indices(coord, values, xs, threshold, bucket_count(viewport_px))
+        except (TypeError, ValueError):
             return None
-        entries = _pin_endpoints(entries, ys, None)
-        self._data_indices = [int(i) for i, _ in entries]
-        if xs is None:
-            return entries
-        return [(float(xs[i]), y) for i, y in entries]
+        if indices is None:
+            return None
+        self._data_indices = indices
+        if _np is not None and isinstance(values, _np.ndarray):
+            x = indices if xs is None else xs[indices]
+            return list(zip(x.tolist(), values[indices].tolist()))
+        return [(i if xs is None else float(xs[i]), values[i]) for i in indices]
 
     def _numeric_arrays(self, coord, rect):
         if _np is None or not isinstance(coord, GridCoord):
@@ -567,11 +626,11 @@ class LineSeriesRenderer(SeriesRenderer):
         threshold = visible_threshold(viewport_px, options.safety)
         if threshold < 2 or len(data) <= threshold:
             return None
-        raw = _np.asarray(data.raw, dtype=_np.float64)
+        raw = data.raw
         if raw.ndim != 1:
             return None
-        indices = sample_indices(raw, bucket_count(viewport_px))
-        values = raw[indices]
+        indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px))
+        values = _np.asarray(raw[indices], dtype=_np.float64)
         mapped = self._map_sampled_fast(coord, indices, values, as_points=False)
         if mapped is None:
             return None
@@ -927,12 +986,21 @@ class LineSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        coord = self.chart.coord_for(self.opt)
+        plot = coord.plot if isinstance(coord, GridCoord) else None
+        if plot is not None and not plot.contains(pos):
+            return None
         if self._gpu_geometry is not None:
             # 直接 Canvas 更新时兼容点列可能仍属于上一帧，不要为悬停展开全部点。
             px, py = self._gpu_geometry
             if not len(px):
                 return None
             distances = _np.hypot(px - pos.x(), py - pos.y())
+            if plot is not None:
+                # 为跨边界线段保留的相邻点本身不可见，不能遮住窗口内的命中。
+                outside = ((px < plot.left()) | (px > plot.right())
+                           | (py < plot.top()) | (py > plot.bottom()))
+                distances[outside] = _np.inf
             # 与下方逐点比较的等距规则一致，后画的点优先。
             best = len(px) - 1 - int(distances[::-1].argmin())
             if distances[best] > 10.0:
@@ -947,7 +1015,7 @@ class LineSeriesRenderer(SeriesRenderer):
             if pt is None:
                 continue
             d = math.hypot(pt.x() - pos.x(), pt.y() - pos.y())
-            if d <= best_d:
+            if d <= best_d and (plot is None or plot.contains(pt)):
                 best_d = d
                 best = i
         if best is None:
