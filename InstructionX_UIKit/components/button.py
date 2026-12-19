@@ -6,7 +6,9 @@
 并额外提供 loading（自绘旋转弧）与 block（撑满父布局）能力。
 """
 
-from PySide6.QtCore import Qt, QVariantAnimation, QPointF, QRectF
+from contextlib import ExitStack
+
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
 
@@ -59,6 +61,9 @@ class Button(SizeMixin, QPushButton):
                  parent=None):
         super().__init__(text, parent)
         self._loading = False
+        self._enabled_after_loading = True
+        self._cancelled_press = False
+        self._cancelling_click = False
         self._angle = 0.0
         self._spin = QVariantAnimation(self)
         self._spin.setStartValue(0.0)
@@ -107,37 +112,87 @@ class Button(SizeMixin, QPushButton):
         return self._loading
 
     def set_loading(self, loading: bool) -> None:
-        """切换加载中状态：显示旋转弧并屏蔽鼠标 / 键盘触发。"""
+        """加载期间禁止触发，结束时恢复调用方最后要求的启用状态。"""
         loading = bool(loading)
         if loading == self._loading:
             return
         self._loading = loading
         if loading:
+            # 区分控件显式禁用和父级临时禁用。后者不能永久锁住子按钮。
+            self._enabled_after_loading = not self.testAttribute(Qt.WA_ForceDisabled)
+            if self.isDown():
+                self._cancelled_press = True
+            self.setDown(False)
             self._spin.start()
         else:
             self._spin.stop()
         self.updateGeometry()
         self.update()
+        # 使用 Qt 自身的禁用语义，覆盖快捷键、默认按钮、无障碍操作与 click()。
+        # 焦点变化可能触发宿主回调，放到最后执行。
+        super().setEnabled(not loading and self._enabled_after_loading)
 
     # ------------------------------------------------------------------
     # 加载中屏蔽交互
     # ------------------------------------------------------------------
 
+    def setEnabled(self, enabled: bool) -> None:  # noqa: N802
+        if self._loading:
+            self._enabled_after_loading = bool(enabled)
+            self.update()
+        else:
+            super().setEnabled(enabled)
+
+    def setDisabled(self, disabled: bool) -> None:  # noqa: N802
+        self.setEnabled(not disabled)
+
+    def changeEvent(self, event):  # noqa: N802
+        # Qt 属性系统直接调用原生 setEnabled，可能绕过 Python 覆写。
+        if (event.type() == QEvent.EnabledChange and self.isEnabled()
+                and getattr(self, "_loading", False)):
+            self._enabled_after_loading = True
+            super().setEnabled(False)
+            return
+        super().changeEvent(event)
+
+    def timerEvent(self, event):  # noqa: N802
+        # Qt 已排队的 animateClick 在按钮禁用后仍会执行。让 Qt 正常收尾，
+        # 只在处理已取消按压的这个调用栈内阻止按钮和按钮组发出点击信号。
+        if self._loading or (self._cancelled_press and not self.isDown()):
+            self._cancelled_press = False
+            with ExitStack() as stack:
+                stack.enter_context(QSignalBlocker(self))
+                group = self.group()
+                if group is not None:
+                    stack.enter_context(QSignalBlocker(group))
+                self._cancelling_click = True
+                try:
+                    super().timerEvent(event)
+                finally:
+                    self._cancelling_click = False
+        else:
+            self._cancelled_press = False
+            super().timerEvent(event)
+
+    def nextCheckState(self):  # noqa: N802
+        if not self._loading and not self._cancelling_click:
+            super().nextCheckState()
+
     def mousePressEvent(self, event):
         if self._loading:
-            event.ignore()
+            event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         if self._loading:
-            event.ignore()
+            event.accept()
             return
         super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event):
         if self._loading:
-            event.ignore()
+            event.accept()
             return
         super().keyPressEvent(event)
 
@@ -157,9 +212,13 @@ class Button(SizeMixin, QPushButton):
             hint.setWidth(hint.width() + d + _ARC_GAP)
         return hint
 
+    def _loading_enabled(self) -> bool:
+        parent = self.parentWidget()
+        return self._enabled_after_loading and (parent is None or parent.isEnabled())
+
     def _content_color(self) -> QColor:
         """按变体推导 loading 文本 / 弧线颜色。"""
-        if not self.isEnabled():
+        if not self._loading_enabled():
             return QColor(T("color.text.disabled"))
         v = self.variant()
         if v in ("primary", "danger"):
@@ -217,6 +276,10 @@ class Button(SizeMixin, QPushButton):
         painter = QStylePainter(self)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
+        # 单纯加载保持原变体的强调色，调用方主动禁用才显示禁用色。
+        if self._loading_enabled():
+            opt.state |= QStyle.State_Enabled
+            opt.state &= ~(QStyle.State_MouseOver | QStyle.State_Sunken)
         opt.text = ""
         painter.drawControl(QStyle.CE_PushButtonBevel, opt)
         painter.end()

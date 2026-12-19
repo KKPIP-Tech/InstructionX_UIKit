@@ -236,9 +236,12 @@ Demo 左侧「设计令牌 → 图标库」可搜索、按 Regular/Solid 过滤�
 from InstructionX_UIKit.components.button import Button
 btn = Button("提交", variant="primary", size="md")  # variant: primary/default/dashed/text/link/danger；size: sm/md/lg；shape: round/circle
 btn.clicked.connect(lambda: print("提交"))
-btn.set_loading(True)        # 进入加载态（自绘旋转弧 + 禁用）；set_loading(False) 恢复
+btn.set_loading(True)        # 开始等待，保留文案并阻止重复触发
+btn.set_loading(False)       # 宿主收到结果后恢复
 btn.set_block(True)          # 撑满父布局宽度
 ```
+
+加载期间 `is_loading()` 为真，`isEnabled()` 为假，按钮阻止鼠标、键盘、快捷键和 `click()` 触发。调用方仍可用 `setEnabled()` 或 `setDisabled()` 更新加载结束后的可用状态。父控件的禁用独立生效，结束加载不会绕过它。
 
 **IconButton**（`icon_button.py`）—— 图标按钮（QToolButton）。
 
