@@ -259,6 +259,14 @@ def check_graph_buttons(page):
         settled(6, 9)
         QTest.qWait(40)
         assert len(page.graph.nodes()) == 6
+        page.canvas.setUpdatesEnabled(False)
+        try:
+            page.large_graph_button.click()
+            page.restore_preset_button.click()
+            settled(6, 9)
+            assert not page.canvas.updatesEnabled(), "宿主已关闭刷新时不能代为开启"
+        finally:
+            page.canvas.setUpdatesEnabled(True)
     print("[通过] 大图按钮分批生成，切页、隐藏、调整尺寸、恢复和同步接管")
 
 

@@ -231,6 +231,59 @@ def check_overlap(page):
     print("[通过] 普通节点与自定义节点双向遮挡、输入层级和撤销")
 
 
+def check_graph_switch(page, large):
+    """核对重显后的第一次提交及稳定客户区，禁止旧图先提交再更新。"""
+    from InstructionX_UIKit.blueprint.node_widget import TITLE_H
+
+    canvas = page.canvas
+    viewport = canvas._viewport
+    button = page.large_graph_button if large else page.restore_preset_button
+    revision = page.graph.revision
+    submitted = []
+
+    def observe():
+        scene = viewport._canvas_renderer._component_scene
+        submitted.append((scene.key.revision if scene else None, page.graph.revision))
+
+    connection = viewport.frameSubmitted.connect(observe)
+    try:
+        button.click()
+        assert canvas.isHidden() and page._graph_steps is not None
+        deadline = perf_counter() + 15
+        while (not submitted or page._graph_steps is not None) and perf_counter() < deadline:
+            QTest.qWait(2)
+        assert page._graph_steps is None and canvas.updatesEnabled()
+        current = page.graph.revision
+        assert current > revision
+        assert submitted and all(actual == model == current for actual, model in submitted), submitted
+    finally:
+        viewport.disconnect(connection)
+    assert len(page.graph.nodes()) == (1000 if large else 6)
+    assert len(page.graph.edges()) == (5000 if large else 9)
+    scale = canvas.zoom()
+    for label in ("首次提交后", "稳定后"):
+        if label == "稳定后":
+            QTest.qWait(200)
+        image, dpr = capture(canvas)
+        hits = []
+        for node in page.graph.nodes():
+            origin = canvas.scene_to_view(node.pos)
+            x, y = origin.x(), origin.y()
+            width, height = node.size.width() * scale, TITLE_H * scale
+            if x < 0 or y < 0 or x + width > canvas.width() or y + height > canvas.height():
+                continue
+            color = canvas.node_widget(node.id).accent_color().getRgb()[:3]
+            stripe = image[round((y + height * 0.24) * dpr):round((y + height * 0.76) * dpr),
+                           round((x + width * 0.08) * dpr):round((x + width * 0.92) * dpr)]
+            assert stripe.size, node.id
+            ratio = np.mean(np.max(np.abs(stripe.astype(int) - color), axis=2) < 12)
+            assert ratio > 0.3, (label, node.id, ratio, (x, y, width, height))
+            hits.append(node.id)
+        assert len(hits) >= (45 if large else 6), (large, label, len(hits))
+        print(f"[通过] {'大图' if large else '示例图'}{label}，"
+              f"{len(hits)} 个完整可见标题均在预期位置，修订号 {current}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", action="store_true",
@@ -259,6 +312,9 @@ def main():
         page.restore_preset()
         QTest.qWait(170)
         check_overlap(page)
+        if args.client:
+            check_graph_switch(page, True)
+            check_graph_switch(page, False)
     finally:
         window.close()
         QTest.qWait(60)
