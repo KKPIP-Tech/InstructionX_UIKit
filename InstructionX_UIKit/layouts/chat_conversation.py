@@ -416,9 +416,9 @@ class ChatConversation(QWidget):
         self._ui_active = True
         self._generation = 0
         self._timer_generation = 0
-        # 消息已持有全部源文。每条只记录首个待显示字符的位置，
-        # 页面长时间隐藏时也无需保留或拼接第二份正文。
-        self._pending_offsets: dict[int, int] = {}
+        # 消息已持有全部源文。每条只记首个待显示字符的位置，None 表示
+        # 直接替换。页面长时间隐藏时也无需保留或拼接第二份正文。
+        self._pending_offsets: dict[int, int | None] = {}
         self._stats_pending = set()
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -566,6 +566,8 @@ class ChatConversation(QWidget):
         self._schedule_stats()
         if chunk:
             offset = self._pending_offsets.setdefault(index, before)
+            if offset is None:
+                return  # 恢复时整条替换已包括本次追加
             if len(message["content"]) - offset >= _MAX_PENDING_CHARS:
                 self._flush_stream(index)
             else:
@@ -599,10 +601,14 @@ class ChatConversation(QWidget):
         self._discard_pending(index)
         bubble = self._bubbles[index]
         bubble.cancel_edit()
-        self._messages[index]["content"] = str(content)
+        content = str(content)
+        self._messages[index]["content"] = content
         self._stats[index] = self._fresh_stats()
         self._refresh_stats(index)
-        bubble.view.set_markdown(str(content))
+        if not self._can_flush():
+            self._pending_offsets[index] = None
+            return
+        bubble.view.set_markdown(content)
         self._follow_scroll()
 
     def set_message_stats(self, index: int, tokens: int = None,
@@ -703,6 +709,9 @@ class ChatConversation(QWidget):
 
     def _refresh_stats(self, index: int) -> None:
         """重算并写入指定气泡操作条的统计文案。"""
+        if not self._can_flush():
+            self._stats_pending.add(index)
+            return
         self._bubbles[index].set_stats_text(self._stats_text(index))
 
     def _discard_pending(self, index: int | None = None, *, removed=False) -> None:
@@ -747,11 +756,16 @@ class ChatConversation(QWidget):
             # 文档信号可能同步隐藏页面、替换或删除其他消息，逐条确认状态。
             if not self._can_flush():
                 return
-            offset = self._pending_offsets.pop(item_index, None)
-            if offset is not None and 0 <= item_index < len(self._bubbles):
-                text = self._messages[item_index]["content"][offset:]
-                self._bubbles[item_index].view.append_markdown(text)
-                flushed = True
+            if item_index not in self._pending_offsets:
+                continue
+            offset = self._pending_offsets.pop(item_index)
+            content = self._messages[item_index]["content"]
+            view = self._bubbles[item_index].view
+            if offset is None:
+                view.set_markdown(content)
+            else:
+                view.append_markdown(content[offset:])
+            flushed = True
         if not self._pending_offsets:
             self._render_timer.stop()
         else:
