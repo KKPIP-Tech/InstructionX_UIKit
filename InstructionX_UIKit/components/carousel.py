@@ -30,7 +30,9 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
 
+from InstructionX_UIKit._viewport_activity import ViewportActivity
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import DURATION, EASING
 
@@ -196,6 +198,7 @@ class Carousel(QWidget):
         self._anim_dir = 1
         self._autoplay = 0
         self._hovered = False
+        self._activity = ViewportActivity(self)
 
         self._viewport = QWidget(self)
         self._prev_btn = _ArrowButton("left", self)
@@ -211,7 +214,7 @@ class Carousel(QWidget):
             w.installEventFilter(self)
 
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self.next)
+        self._timer.timeout.connect(self._advance)
         # 离开事件后的延迟复核：在子控件间移动时先 Leave 后 Enter，
         # 需等事件序列结束再决定是否恢复自动播放。
         self._hover_check = QTimer(self)
@@ -236,6 +239,7 @@ class Carousel(QWidget):
             self._layout_pages()
         self._update_nav_visibility()
         self._reposition_nav()  # 圆点宽度随页数变化，需重新居中
+        self._start_autoplay()
         return len(self._pages) - 1
 
     def page(self, index: int):
@@ -322,11 +326,52 @@ class Carousel(QWidget):
         """设置自动播放间隔（毫秒），``0`` 停止。"""
         self._autoplay = max(0, int(interval_ms))
         self._timer.stop()
-        if self._autoplay and not self._hovered:
-            self._timer.start(self._autoplay)
+        self._start_autoplay()
 
     def autoplay_interval(self) -> int:
         return self._autoplay
+
+    def _can_play(self):
+        return (self._autoplay > 0 and len(self._pages) > 1 and not self._hovered
+                and self.isVisible() and not self.window().isMinimized())
+
+    def _start_autoplay(self):
+        if self._can_play() and not self._timer.isActive():
+            self._timer.start(self._autoplay)
+
+    def _advance(self):
+        if self._can_play():
+            self.next()
+        else:
+            self._timer.stop()
+
+    def _suspend(self):
+        self._timer.stop()
+        self._hover_check.stop()
+        self._hovered = False
+        if self._anim is not None and self._anim.state() == QAbstractAnimation.Running:
+            self._anim.pause()
+
+    def _restore(self):
+        if not self.isVisible() or self.window().isMinimized():
+            return
+        self._hovered = self.underMouse()
+        if self._anim is not None and self._anim.state() == QAbstractAnimation.Paused:
+            self._anim.resume()
+        self._start_autoplay()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event) -> None:
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
 
     def enterEvent(self, event) -> None:
         self._set_hover(True)
@@ -352,12 +397,12 @@ class Carousel(QWidget):
             self._timer.stop()
         else:
             self._hovered = False
-            self._hover_check.start()
+            if self._can_play():
+                self._hover_check.start()
 
     def _check_hover_exit(self) -> None:
         """离开事件序列结束后：若已不在走马灯内则恢复自动播放。"""
-        if self._autoplay and not self._hovered:
-            self._timer.start(self._autoplay)
+        self._start_autoplay()
 
     # ------------------------------------------------------------------ 布局
     def _update_nav_visibility(self) -> None:
@@ -375,7 +420,7 @@ class Carousel(QWidget):
         w, h = self.width(), self.height()
         self._viewport.setGeometry(0, 0, w, h)
         if self._anim is not None \
-                and self._anim.state() == QAbstractAnimation.Running:
+                and self._anim.state() != QAbstractAnimation.Stopped:
             # 动画中 resize：同步双方页面几何与动画端点，避免旧页
             # 停留在旧坐标（原先只重排当前页，旧页错位）。
             self._sync_anim_geometry(w, h)

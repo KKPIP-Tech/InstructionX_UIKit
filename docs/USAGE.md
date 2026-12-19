@@ -759,11 +759,15 @@ cal.clicked.connect(lambda d: print(d.toString("yyyy-MM-dd")))
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 from InstructionX_UIKit.components.carousel import Carousel
-car = Carousel(autoplay=3000)               # 自动播放间隔 ms；0 关闭
+car = Carousel(autoplay=3000)               # 每 3000 毫秒自动切换
 car.add_page(QLabel("第一屏", alignment=Qt.AlignCenter))
 car.add_page(QLabel("第二屏", alignment=Qt.AlignCenter))
-car.go_to(0); car.next(); car.prev()
+car.go_to(0)
+car.next()
+car.prev()
 ```
+
+两页及以上才会自动播放。悬停时暂停翻页，切到后台页面或最小化时同时暂停翻页和进行中的滑动。恢复后只按当前配置继续播放。用 `set_autoplay(0)` 关闭自动翻页，手动调用 `go_to()` 仍可切换。
 
 **ImageView**（`image_view.py`）—— 圆角图片，失败占位、hover 预览。
 
