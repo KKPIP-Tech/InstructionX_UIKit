@@ -236,7 +236,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._sync_dirty = True
         if not self._chart._ui_active:
             self._chart.on_ui_activated()
-        self._sync_timer.start(0)
+        if not self._sync_timer.isActive():
+            self._sync_timer.start(0)
 
     def _on_theme_changed(self, *_args):
         self.setFillColor(QColor(T("color.bg.base")))
@@ -296,7 +297,9 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         if self.isVisible() and self._chart._ui_active:
             animation = getattr(self._chart, "anim", None)
             animating = animation is not None and animation.is_running()
-            if self._sync_dirty or self._continuous_sync or animating:
+            # 同窗其他控件也能触发提交。已有待处理的同步必须保留排队位置。
+            if ((self._sync_dirty or self._continuous_sync or animating)
+                    and not self._sync_timer.isActive()):
                 self._sync_timer.start(0)
             self.frameSwapped.emit()
 
@@ -321,10 +324,12 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             painter._uikit_labels = previous
 
     def update(self, *_args):
+        """连续写入或指针移动复用首次排队的同步，执行时读取最新内容。"""
         if not self._ready:
             return
         self._sync_dirty = True
-        if self._chart._ui_active and self.isVisible() and not self._waiting_for_frame:
+        if (self._chart._ui_active and self.isVisible()
+                and not self._waiting_for_frame and not self._sync_timer.isActive()):
             self._sync_timer.start(0)
 
     def _sync_series_model(self, model):
