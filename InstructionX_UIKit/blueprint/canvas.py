@@ -78,6 +78,7 @@ class BlueprintCanvas(QWidget):
         edge_reconnected(object): 已有连线改接（``Edge``，保持原 ID）。
         edge_removed(str): 边被移除（边 id）。
         selection_changed(list): 选区变化时发送最终节点 ID，边可由 selected_edges() 读取。
+        selection_settled(list): 选区变化后发送，按下节点或分组时延至松手或取消。
 
     交互注记：``body_builder`` 注入的节点体容器被画布整体置为鼠标透明
     （``WA_TransparentForMouseEvents``），保证节点体区域按下仍能拖动
@@ -101,6 +102,7 @@ class BlueprintCanvas(QWidget):
     edge_reconnected = Signal(object)
     edge_removed = Signal(str)
     selection_changed = Signal(list)
+    selection_settled = Signal(list)
 
     def __init__(
         self,
@@ -133,6 +135,7 @@ class BlueprintCanvas(QWidget):
         self._selected_nodes = []
         self._selected_edges = []
         self._selection_pending = False
+        self._selection_unsettled = False
 
         # 网格平铺纹理缓存（键：间距档位 / 颜色 / DPR）
         self._grid_tile_cache = None
@@ -687,6 +690,8 @@ class BlueprintCanvas(QWidget):
             self._pending_wire = None
         if self._drag is not None and node_id in self._drag[1]:
             # 图模型保存着刚移除的节点供撤销，先还原其未提交的位移。
+            if node_id in self._selected_nodes:
+                self._selection_pending = True
             self._cancel_drag()
         self._spatial_index.remove(node_id)
         if self._gesture_visible_ids is not None:
@@ -708,7 +713,9 @@ class BlueprintCanvas(QWidget):
     def _flush_removed_selection(self) -> None:
         if self._selection_pending:
             self._selection_pending = False
-            self.selection_changed.emit(list(self._selected_nodes))
+            self._notify_selection()
+        else:
+            self._settle_selection()
 
     def _on_edge_added(self, edge) -> None:
         widget = EdgeWidget(self, edge, self)
@@ -871,8 +878,20 @@ class BlueprintCanvas(QWidget):
                 edge.selected = eid in edges
         self._selected_nodes = next_nodes
         self._selected_edges = next_edges
-        self.selection_changed.emit(list(next_nodes))
+        self._notify_selection()
         self.update()
+
+    def _notify_selection(self) -> None:
+        self._selection_unsettled = True
+        self.selection_changed.emit(self.selected_nodes())
+        self._settle_selection()
+
+    def _settle_selection(self) -> None:
+        # 按下至松手期间只保留一次通知，不缓存对象或过时的节点列表。
+        if (self._selection_unsettled and self._drag is None
+                and not self._selection_pending and not self.graph._removal_depth):
+            self._selection_unsettled = False
+            self.selection_settled.emit(self.selected_nodes())
 
     def clear_selection(self) -> None:
         """清空节点与边的选中态。"""
@@ -996,15 +1015,26 @@ class BlueprintCanvas(QWidget):
             self._cancel_drag()
         self.setFocus(Qt.MouseFocusReason)
         nid = widget.node.id
-        if modifiers & Qt.ControlModifier:
+        additive = bool(modifiers & Qt.ControlModifier)
+        if additive and nid in self._selected_nodes:
             self.toggle_node_selected(nid)
-        elif nid not in self._selected_nodes:
-            self.select_nodes([nid])
+            return
         if nid in self._selected_nodes:
-            starts = {i: QPointF(self.graph.node(i).pos)
-                      for i in self._selected_nodes if self.graph.node(i)}
-            self._drag = (QPointF(view_pos), starts)
-            self._drag_moved = False
+            self._begin_node_drag(view_pos, self._selected_nodes)
+        else:
+            ids = [*self._selected_nodes, nid] if additive else [nid]
+            self._begin_node_drag(view_pos, ids)
+            self.select_nodes([nid], additive=additive)
+
+    def _begin_node_drag(self, view_pos, node_ids) -> bool:
+        # 在发出选区通知之前登记手势。宿主可能在同步回调中移除节点。
+        starts = {nid: QPointF(node.pos) for nid in node_ids
+                  if (node := self.graph.node(nid)) is not None}
+        if not starts:
+            return False
+        self._drag = (QPointF(view_pos), starts)
+        self._drag_moved = False
+        return True
 
     def _continue_drag(self, view_pos: QPointF, buttons) -> None:
         # 窗口外松手可能丢失释放事件，下一次无按键移动不能继续带着节点走。
@@ -1020,6 +1050,7 @@ class BlueprintCanvas(QWidget):
         _, starts = self._drag
         self._drag = None
         if not self._drag_moved:
+            self._settle_selection()
             return
         self._drag_moved = False
         for nid, start in starts.items():
@@ -1036,6 +1067,7 @@ class BlueprintCanvas(QWidget):
             self._refresh_edge_spatial_index(nid)
         self._update_node_visibility(node_ids=starts)
         self.update()
+        self._settle_selection()
 
     def _drag_to(self, view_pos: QPointF) -> None:
         start_view, starts = self._drag
@@ -1130,6 +1162,7 @@ class BlueprintCanvas(QWidget):
         _, starts = self._drag
         self._drag = None
         if not self._drag_moved:
+            self._settle_selection()
             return
         self._drag_moved = False
         # 节点拖动不改变视图或控件尺寸。只恢复被拖动的代理控件和
@@ -1151,6 +1184,7 @@ class BlueprintCanvas(QWidget):
         if self.graph.record_node_positions(starts, after):
             for nid, position in after.items():
                 self.node_moved.emit(nid, QPointF(position))
+        self._settle_selection()
 
     # ------------------------------------------------------------------
     # 连线（引脚拖拽）
@@ -1377,18 +1411,11 @@ class BlueprintCanvas(QWidget):
             group_id = self._group_at_view(pos)
             if group_id is not None:
                 group = self.graph.group(group_id)
-                self.select_nodes(
-                    group.node_ids,
-                    additive=bool(event.modifiers() & Qt.ControlModifier),
-                )
-                starts = {
-                    node_id: QPointF(self.graph.node(node_id).pos)
-                    for node_id in group.node_ids
-                    if self.graph.node(node_id) is not None
-                }
-                if starts:
-                    self._drag = (QPointF(pos), starts)
-                    self._drag_moved = False
+                if self._begin_node_drag(pos, group.node_ids):
+                    self.select_nodes(
+                        group.node_ids,
+                        additive=bool(event.modifiers() & Qt.ControlModifier),
+                    )
                     return
             self._band = (pos, pos)
             self._band_additive = bool(event.modifiers() & Qt.ControlModifier)

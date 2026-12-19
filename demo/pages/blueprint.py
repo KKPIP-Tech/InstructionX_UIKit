@@ -934,6 +934,7 @@ class BlueprintDemoPage(QWidget):
             'registry = GraphNodeVisualRegistry()\n'
             'canvas = BlueprintCanvas(\n'
             '    graph, owner="uikit-demo", visual_registry=registry)\n'
+            'canvas.selection_settled.connect(update_form)  # 松手后按最终选区更新属性\n'
             'canvas.node_rename_requested.connect(edit_title)\n'
             'canvas.node_properties_requested.connect(show_properties)\n'
             '# 宿主创建节点和连线后，改接输入端并保留连线 ID\n'
