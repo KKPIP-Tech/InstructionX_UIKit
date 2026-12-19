@@ -258,7 +258,7 @@ def _groups(commands, canvas):
     commands.append(("restore",))
 
 
-def _edge_paths(commands, canvas, edge_ids, flowing):
+def _edge_paths(commands, canvas, edge_ids, flowing, *, previous=None, current=None):
     """按原始次序合并连续同样式路径。"""
     batch_key = None
     batch_path = None
@@ -272,28 +272,29 @@ def _edge_paths(commands, canvas, edge_ids, flowing):
             batch_path = None
 
     for edge_id in edge_ids:
-        edge = canvas._edge_widgets.get(edge_id)
-        if edge is None:
-            continue
-        if flowing is not None and edge.flowing != flowing:
-            continue
-        if edge.flowing:
-            flush_batch()
-            _cached_dashed(commands, edge)
-            continue
-        # EdgeWidget 在任一端点或引脚布局改变时替换 QPainterPath。
-        # 只保留与当前路径对象对应的一份转换结果，不按拖动步数累积。
-        source = edge.path()
-        cached = getattr(edge, "_canvas_path", None)
-        if cached is None or cached[0] is not source:
-            cached = (source, path_from_qpainter(source))
-            edge._canvas_path = cached
-        path = cached[1]
-        color = QColor(T("color.primary")) if edge.selected else edge._color()
-        width = 2.8 if edge.selected else (3.2 if edge.hovered else 2.0)
-        cap = QCanvasPainter.LineCap.Round
-        join = QCanvasPainter.LineJoin.Miter
-        key = (color, width, cap, join)
+        # 只有场景内容和边状态均不变、仅视口区域变化时才传入上一片的数据。
+        entry = previous.get(edge_id) if previous is not None else None
+        if entry is None:
+            edge = canvas._edge_widgets.get(edge_id)
+            if edge is None or (flowing is not None and edge.flowing != flowing):
+                continue
+            if edge.flowing:
+                flush_batch()
+                _cached_dashed(commands, edge)
+                continue
+            # EdgeWidget 在任一端点或引脚布局改变时替换 QPainterPath。
+            source = edge.path()
+            cached = getattr(edge, "_canvas_path", None)
+            if cached is None or cached[0] is not source:
+                cached = (source, path_from_qpainter(source))
+                edge._canvas_path = cached
+            color = QColor(T("color.primary")) if edge.selected else edge._color()
+            width = 2.8 if edge.selected else (3.2 if edge.hovered else 2.0)
+            entry = ((color, width, QCanvasPainter.LineCap.Round, QCanvasPainter.LineJoin.Miter),
+                     cached[1])
+        if current is not None:
+            current[edge_id] = entry
+        key, path = entry
         if batch_key != key:
             flush_batch()
             batch_key = key
@@ -343,13 +344,18 @@ def _view_edge_paths(canvas, visible_scene, scene):
     # 必须重新取路径。仅保留最近一个区域，边数上限为当前画布的边数。
     key = (scene.revision, scene.nodes, scene.active_edges, scene.view[-1])
     cached = getattr(canvas, "_canvas_view_edges", None)
-    if cached is not None and cached[0] == key and cached[1].contains(visible_scene):
-        return cached[2]
+    previous = None
+    if cached is not None and cached[0] == key:
+        if cached[1].contains(visible_scene):
+            return cached[2]
+        previous = cached[3]
     margin = min(visible_scene.width(), visible_scene.height()) / 8
     area = visible_scene.adjusted(-margin, -margin, margin, margin)
     paths = []
-    _edge_paths(paths, canvas, canvas._edge_spatial_index.query(area), False)
-    canvas._canvas_view_edges = (key, area, tuple(paths))
+    current = {}
+    _edge_paths(paths, canvas, canvas._edge_spatial_index.query(area), False,
+                previous=previous, current=current)
+    canvas._canvas_view_edges = (key, area, tuple(paths), current)
     return canvas._canvas_view_edges[2]
 
 
