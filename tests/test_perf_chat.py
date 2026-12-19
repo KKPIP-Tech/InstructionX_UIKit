@@ -197,21 +197,38 @@ def _():
 
 @check("统计按批次刷新且结束时立即冻结")
 def _():
+    from time import monotonic
     chat = make_chat()
     bubble = chat._bubbles[0]
     original = bubble.set_stats_text
     calls = []
     bubble.set_stats_text = lambda text: calls.append(text) or original(text)
-    for index in range(40):
-        chat.append_to_message(0, f"第 {index} 个分片")
-    assert not calls, "统计不应逐 chunk 更新"
-    QTest.qWait(150)
-    assert 1 <= len(calls) <= 2, f"统计应按约 8 Hz 合并刷新: {len(calls)}"
-    chat.append_to_message(0, "最后片段")
-    chat.finish_message(0)
-    assert calls and "用时" in calls[-1]
-    assert bubble._stats_label.text() == calls[-1]
-    chat.close()
+    timer = chat._stats_timer
+    assert timer.isSingleShot() and timer.interval() == 125
+    try:
+        started = monotonic()
+        chat.append_to_message(0, "第 0 个分片")
+        assert timer.isActive()
+        timer_id = timer.id()
+        for index in range(1, 40):
+            chat.append_to_message(0, f"第 {index} 个分片")
+            assert timer.id() == timer_id, "连续写入不应推迟第一批统计"
+        assert not calls and chat._stats_pending == {0}, "统计不应逐分片更新"
+        # qWait 可以在定时器到期但事件仍待分发时返回。独立核对配置和实际回调。
+        wait_until(lambda: bool(calls))
+        print(f"  统计首批等待 {(monotonic() - started) * 1000:.2f} 毫秒")
+        assert len(calls) == 1 and not timer.isActive() and not chat._stats_pending
+        assert bubble._stats_label.text() == calls[0]
+        chat.append_to_message(0, "最后片段")
+        assert timer.isActive() and len(calls) == 1
+        chat.finish_message(0)
+        assert len(calls) == 2 and "用时" in calls[-1]
+        assert not timer.isActive() and not chat._stats_pending
+        assert bubble._stats_label.text() == calls[-1]
+        QTest.qWait(timer.interval() + 50)
+        assert len(calls) == 2, "结束后旧定时器不得覆盖冻结的统计"
+    finally:
+        chat.close()
 
 
 @check("更新与清空后旧流式回调不得覆盖新消息")
