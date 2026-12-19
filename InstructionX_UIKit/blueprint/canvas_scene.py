@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Blueprint 网格、边、节点装饰与临时线的 Canvas 原生场景。"""
 
+from functools import lru_cache
 import math
 from typing import NamedTuple
 import weakref
@@ -413,23 +414,29 @@ def _local_commands(widget):
     return cached[1]
 
 
-def _node_content(commands, widget):
-    node = widget.node
-    width, height = node.size.width(), node.size.height()
-    radius = float(T("radius.lg"))
-    accent = widget.accent_color()
-    status = node.status
+@lru_cache(maxsize=64)
+def _node_paths(width, height, radius):
+    """相同几何的节点共用只读路径，颜色、状态和位置仍逐节点计算。"""
     source = QPainterPath()
     source.addRoundedRect(QRectF(1.0, 1.0, width - 2.0, height - 2.0), radius, radius)
     path = path_from_qpainter(source)
-    commands.append(("fill", path, QColor(T("color.bg.elevated"))))
     band = QPainterPath()
     band.addRoundedRect(QRectF(1.0, 1.0, width - 2.0, TITLE_H + radius), radius, radius)
     clip = QPainterPath()
     clip.addRect(QRectF(1.0, 1.0, width - 2.0, TITLE_H))
-    commands.append(("fill", path_from_qpainter(band.intersected(clip)), QColor(accent)))
-    _stroke(commands, line_path([QPointF(1.0, TITLE_H), QPointF(width - 1.0, TITLE_H)]),
-            QColor(T("color.border")))
+    divider = line_path([QPointF(1.0, TITLE_H), QPointF(width - 1.0, TITLE_H)])
+    return path, path_from_qpainter(band.intersected(clip)), divider
+
+
+def _node_content(commands, widget):
+    node = widget.node
+    width, height = node.size.width(), node.size.height()
+    path, band, divider = _node_paths(width, height, float(T("radius.lg")))
+    accent = widget.accent_color()
+    status = node.status
+    commands.append(("fill", path, QColor(T("color.bg.elevated"))))
+    commands.append(("fill", band, QColor(accent)))
+    _stroke(commands, divider, QColor(T("color.border")))
     _text(commands, node.title, QRectF(PAD_X, 0.0, width - 2 * PAD_X - 24.0, TITLE_H),
           widget._title_font(), _text_on(accent), QCanvasPainter.TextAlign.Left,
           QCanvasPainter.TextBaseline.Middle)
