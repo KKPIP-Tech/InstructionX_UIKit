@@ -359,7 +359,7 @@ class StreamSession:
         self.last_apply_seconds = 0.0
         #: 相邻两次真正入图的间隔（秒），见 :meth:`_on_tick`
         self.last_apply_interval = 0.0
-        self._last_apply_at = 0.0
+        self._last_apply_at = None
         self._apply_intervals = []
         self._INTERVAL_WINDOW = 60
         self._timer = QTimer(chart)
@@ -392,33 +392,25 @@ class StreamSession:
             return
         t0 = time.perf_counter()
         try:
-            self._apply(data)
+            if not self._apply(data):
+                return
         except Exception as exc:  # noqa: BLE001 - 单次入图失败不应终止会话
             from ._utils import warn_once
             warn_once("stream-apply", f"实时入图失败: {exc!r}")
-        finally:
-            now = time.perf_counter()
-            #: 上一次入图的实际计算耗时（秒）。它是**纯计算**：不含窗口合成与
-            #: 帧缓冲交换的等待，因此与「入图间隔」之差就是合成阻塞——这个
-            #: 差额是判断「瓶颈在算法还是在合成」的关键依据。
-            self.last_apply_seconds = now - t0
-            #: 相邻两次**真正入图**的间隔（秒）；由会话自己记录，因为调用方的
-            #: 计时器节奏未必等于入图节奏。瞬时值抖动大（生产者成批到达时
-            #: 相邻两次可能只差一两毫秒），故同时维护最近 ``_INTERVAL_WINDOW``
-            #: 次的样本，读数应使用 :meth:`mean_apply_interval`。
-            if self._last_apply_at:
-                dt = now - self._last_apply_at
-                self.last_apply_interval = dt
-                self._apply_intervals.append(dt)
-                del self._apply_intervals[:-self._INTERVAL_WINDOW]
-            self._last_apply_at = now
+            return
+        # 只统计定时器成功提交的窗口。相邻提交还受数据到达与事件循环调度影响。
+        now = time.perf_counter()
+        self.last_apply_seconds = now - t0
+        if self._last_apply_at is not None:
+            self.last_apply_interval = now - self._last_apply_at
+            self._apply_intervals.append(self.last_apply_interval)
+            del self._apply_intervals[:-self._INTERVAL_WINDOW]
+        self._last_apply_at = now
 
     def mean_apply_interval(self) -> float:
-        """最近若干次入图间隔的平均值（秒）；样本不足时回退瞬时值。
+        """当前激活期内，定时器最近 60 个成功入图间隔的均值（秒）。
 
-        读数应使用本方法而不是 ``last_apply_interval``：后者是瞬时值，在
-        「生产者成批到达」时会被压到极小（实测报出过 432 Hz 的假读数），
-        平均后才是屏幕每秒真正前进多少次。
+        不足两次成功提交时返回零。间隔反映数据写入系列的节奏，不代表呈现帧率。
         """
         if not self._apply_intervals:
             return self.last_apply_interval
@@ -432,7 +424,9 @@ class StreamSession:
         self._active = active
         if not active:
             self._timer.stop()
-            self._last_apply_at = 0.0
+            self._last_apply_at = None
+            self._apply_intervals.clear()
+            self.last_apply_seconds = self.last_apply_interval = 0.0
             return
         self._timer.start()
         self._last_axis_sync = None
@@ -508,8 +502,8 @@ class StreamSession:
         padding = (high - low) * 0.05 or 1.0
         return low - padding, high + padding
 
-    def _apply(self, data) -> None:
-        """把缓冲内容写入系列并请求重绘（保持既有调用语义）。
+    def _apply(self, data) -> bool:
+        """把缓冲内容写入系列并请求重绘，返回是否成功提交窗口。
 
         ``vals`` 直接透传 ``RingBuffer`` 的窗口快照（独立 ndarray）：
         ``_deep_merge`` 会把 ndarray 按引用包成 ``NumericBuffer``，省掉每帧把
@@ -525,29 +519,34 @@ class StreamSession:
         chart = self.chart
         idx = self._resolve_series_index()
         if idx < 0:
-            return
+            return False
         atomic = getattr(chart, "_apply_stream_data", None)
         if callable(atomic):
-            self._pending_axis = None
             renderer = chart.series_renderers[idx]
             mode = self._axis_mode(renderer) if self.auto_scale and len(vals) else None
             if not mode:
-                return atomic(vals, series=idx, refresh_axes=False)
+                if not atomic(vals, series=idx, refresh_axes=False):
+                    return False
+                self._pending_axis = None
+                return True
             now = time.monotonic()
             if (self._axis_version == chart._opt_version and self._last_axis_sync is not None
                     and now - self._last_axis_sync < 0.125):
-                if atomic(vals, series=idx, refresh_axes=False):
-                    self._pending_axis = (chart._opt_version, idx, renderer._stream_revision)
-                return
+                if not atomic(vals, series=idx, refresh_axes=False):
+                    return False
+                self._pending_axis = (chart._opt_version, idx, renderer._stream_revision)
+                return True
             bounds = self._auto_axis_range(vals) if mode == "line" else None
-            if atomic(vals, series=idx, y_range=bounds, refresh_axes=True):
-                self._last_axis_sync = now
-                self._axis_version = chart._opt_version
-            return
+            if not atomic(vals, series=idx, y_range=bounds, refresh_axes=True):
+                return False
+            self._pending_axis = None
+            self._last_axis_sync = now
+            self._axis_version = chart._opt_version
+            return True
         # 旧宿主若不支持原子提交，完整保留其他系列及样式。
         setter = getattr(chart, "set_stream_data", None)
         if callable(setter) and not (self.auto_scale and len(vals)):
-            return setter(vals, series=idx)
+            return setter(vals, series=idx) is not False
         renderers = chart.series_renderers
         series = [dict(renderer.opt) for renderer in renderers]
         series[idx]["data"] = vals
@@ -561,6 +560,7 @@ class StreamSession:
         if animation is not None:
             animation.stop()
             animation.set_progress(1.0)
+        return True
 
     def _resolve_series_index(self) -> int:
         return _series_position(self.chart.series_renderers, self._series_key)
