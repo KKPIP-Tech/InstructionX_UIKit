@@ -256,13 +256,11 @@ class Carousel(QWidget):
         old_index = self._current
         self._current = index
         self._dots.set_current(index)
-        self.currentChanged.emit(index)
-        if self._anim is not None or old_index < 0:
-            # 动画进行中或首次：直接切换
-            if old_index >= 0:
-                self._pages[old_index].hide()
-            self._pages[index].show()
-            self._layout_pages()
+        if (old_index < 0 or not self.isVisible() or self.window().isMinimized()
+                or (self._anim is not None and self._anim.state() != QAbstractAnimation.Stopped)):
+            # 快速往返时旧动画不能继续移动或隐藏刚刚选中的页面。
+            self._settle_page()
+            self.currentChanged.emit(index)
             return
 
         if index == (old_index + 1) % n:
@@ -280,26 +278,34 @@ class Carousel(QWidget):
         new_page.show()
         new_page.raise_()
 
-        group = QParallelAnimationGroup(self)
-        for page, start, end in (
+        if self._anim is None:
+            self._anim = QParallelAnimationGroup(self)
+            for _ in range(2):
+                anim = QPropertyAnimation()
+                anim.setPropertyName(b"pos")
+                anim.setDuration(DURATION["slow"])
+                anim.setEasingCurve(EASING.get("standard", QEasingCurve.OutCubic))
+                self._anim.addAnimation(anim)
+            self._anim.finished.connect(self._settle_page)
+        for slot, (page, start, end) in enumerate((
             (old_page, QPoint(0, 0), QPoint(-w * direction, 0)),
             (new_page, QPoint(w * direction, 0), QPoint(0, 0)),
-        ):
-            anim = QPropertyAnimation(page, b"pos", group)
-            anim.setDuration(DURATION["slow"])
-            anim.setEasingCurve(EASING.get("standard", QEasingCurve.OutCubic))
+        )):
+            anim = self._anim.animationAt(slot)
+            anim.setTargetObject(page)
             anim.setStartValue(start)
             anim.setEndValue(end)
-            group.addAnimation(anim)
+        self._anim.start()
+        # 宿主槽可以再次切页或销毁控件，回调后不再操作上一次的页面。
+        self.currentChanged.emit(index)
 
-        def _finish():
-            old_page.hide()
-            self._layout_pages()
-            self._anim = None
-
-        group.finished.connect(_finish)
-        self._anim = group
-        group.start()
+    def _settle_page(self) -> None:
+        """停止旧过渡，只保留当前页并用最新视口尺寸定位。"""
+        if self._anim is not None:
+            self._anim.stop()
+        for index, page in enumerate(self._pages):
+            page.setVisible(index == self._current)
+        self._layout_pages()
 
     def next(self) -> None:
         """下一页（循环）。"""
