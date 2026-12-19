@@ -7,7 +7,7 @@ from pathlib import Path
 from shiboken6 import isValid as _shiboken_is_valid
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap, QWheelEvent
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QWidget
@@ -143,6 +143,30 @@ class _RhiViewport(_ViewportMixin, QWidget):
         if self._chart._ui_active and self.isVisible():
             self._sync_timer.start(0)
 
+    def _send_wheel(self, event):
+        """原生子窗口不会跨窗口向 QWidget 冒泡，按祖先坐标逐级转发一次。"""
+        chart = self._chart
+        global_pos = chart.mapToGlobal(event.position())
+        target = chart
+        while target is not None:
+            local = target.mapFromGlobal(global_pos)
+            translated = QWheelEvent(
+                local, global_pos, event.pixelDelta(),
+                event.angleDelta(), event.buttons(), event.modifiers(), event.phase(),
+                event.inverted(), event.source(), event.pointingDevice())
+            translated.setTimestamp(event.timestamp())
+            translated.ignore()
+            QCoreApplication.sendEvent(target, translated)
+            if translated.isAccepted():
+                event.accept()
+                return True
+            if (not _shiboken_is_valid(target) or not _shiboken_is_valid(chart)
+                    or target.isWindow() or target.testAttribute(Qt.WA_NoMousePropagation)):
+                break
+            target = target.parentWidget()
+        event.ignore()
+        return True
+
     def eventFilter(self, obj, event):  # noqa: N802
         if not _shiboken_is_valid(self) or not getattr(self, "_ready", False):
             return False
@@ -152,7 +176,7 @@ class _RhiViewport(_ViewportMixin, QWidget):
             return False
         chart = self._chart
         if event.type() == QEvent.Type.Wheel:
-            return QCoreApplication.sendEvent(chart, event)
+            return self._send_wheel(event)
         handlers = {
             QEvent.Type.MouseButtonPress: chart.mousePressEvent,
             QEvent.Type.MouseMove: chart.mouseMoveEvent,
