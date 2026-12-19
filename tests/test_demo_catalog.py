@@ -5,6 +5,7 @@ import inspect
 import os
 from pathlib import Path
 import sys
+import tomllib
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,12 @@ def check_catalog():
                if not name.startswith("_") and inspect.isclass(obj)
                and issubclass(obj, QWidget)]
     assert len(widgets) >= 66
+    count = f"{len(widgets)} 个 QWidget 组件"
+    meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert count in meta["project"]["description"], "项目描述的组件数未随导出更新"
+    for path, content in (("README.md", (ROOT / "README.md").read_text(encoding="utf-8")),
+                          ("docs/USAGE.md", docs)):
+        assert count in content.partition("\n## ")[0], f"{path} 简介的组件数未随导出更新"
     for name in widgets:
         keys = [key for key, title in pages if title.split()[0] == name]
         assert len(keys) == 1, (name, keys)
