@@ -554,6 +554,9 @@ QToolButton[density="touch"][uiksize="lg"][shape="circle"],
 QToolButton[density="touch"][uiksize="lg"][shape="round"] {{
     border-radius: {content // 2}px;
 }}
+QPushButton[density="touch"][uiksize="lg"][shape="circle"] {{
+    min-width: {content}px; max-width: {content}px;
+}}
 """
 
 
@@ -886,7 +889,7 @@ QPushButton[size="lg"], QPushButton[uiksize="lg"] {{
     padding: 0 {t['space.5']}px; font-size: {t['font.lg']}px;
 }}
 
-/* 形状：round 为胶囊圆角，circle 为正圆（配合组件固定宽=高）。
+/* 形状：round 为胶囊圆角，circle 的内容盒宽高相等。
    Qt 的 border-radius 以**内容盒**（min/max-height，20/26/32）为参照，
    超过内容盒半高会整块退回方角；因此取内容盒半高 10/13/16px。
    不要按总高 22/28/34 取 11/14/17px，也不要写死 16/20px——那会越过
@@ -894,9 +897,15 @@ QPushButton[size="lg"], QPushButton[uiksize="lg"] {{
 QPushButton[shape="round"] {{ border-radius: {md // 2}px; }}
 QPushButton[shape="round"][size="sm"], QPushButton[shape="round"][uiksize="sm"] {{ border-radius: {sm // 2}px; }}
 QPushButton[shape="round"][size="lg"], QPushButton[shape="round"][uiksize="lg"] {{ border-radius: {lg // 2}px; }}
-QPushButton[shape="circle"] {{ border-radius: {md // 2}px; padding: 0; }}
-QPushButton[shape="circle"][size="sm"], QPushButton[shape="circle"][uiksize="sm"] {{ border-radius: {sm // 2}px; }}
-QPushButton[shape="circle"][size="lg"], QPushButton[shape="circle"][uiksize="lg"] {{ border-radius: {lg // 2}px; }}
+QPushButton[shape="circle"] {{
+    min-width: {md}px; max-width: {md}px; border-radius: {md // 2}px; padding: 0;
+}}
+QPushButton[shape="circle"][size="sm"], QPushButton[shape="circle"][uiksize="sm"] {{
+    min-width: {sm}px; max-width: {sm}px; border-radius: {sm // 2}px;
+}}
+QPushButton[shape="circle"][size="lg"], QPushButton[shape="circle"][uiksize="lg"] {{
+    min-width: {lg}px; max-width: {lg}px; border-radius: {lg // 2}px;
+}}
 
 QToolButton {{
     background-color: transparent;

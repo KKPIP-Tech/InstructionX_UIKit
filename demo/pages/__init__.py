@@ -74,7 +74,7 @@ USAGE = {
     "blueprint": 'from InstructionX_UIKit.blueprint import BlueprintGraph, BlueprintCanvas\ngraph = BlueprintGraph()\ncanvas = BlueprintCanvas(graph)\ncanvas.selection_changed.connect(lambda ids: update_selection(ids, canvas.selected_edges()))\ncanvas.selection_settled.connect(update_form)  # 拖动选中时优先等落点提交后更新属性\ncanvas.node_rename_requested.connect(edit_title)\ncanvas.node_properties_requested.connect(show_properties)\ncanvas.snap_nodes(canvas.visible_grid_size())\n# 大图可在适应视图后按批准备，宿主在 GUI 线程分次调用 next(batches, None)\nbatches = canvas.iter_prepare_view(batch_size=32)\n# 批量删除可由 graph.remove_items(node_ids=ids, edge_ids=edges) 一次提交\n# 宿主添加节点后，调用 graph.reconnect_edge(edge.id, to_node=target.id, to_pin="in")',
     "line_primitive": 'from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView\nview = LinePrimitiveView()\nview.set_data(values)\nview.set_visible_range(0, len(values))\nview.update_data(start, replacement)  # 等长替换，不改变可见区间',
     # -- 组件 · 输入 ------------------------------------------------------
-    "button": 'button = Button("确定", variant="primary", size="md")\nbutton.set_loading(True)  # 等待期间阻止重复触发\nbutton.set_loading(False)  # 宿主收到结果后恢复',
+    "button": 'button = Button("确定", variant="primary", size="md")\nbutton.set_loading(True)  # 等待期间阻止重复触发\nbutton.set_loading(False)  # 宿主收到结果后恢复\nadd = Button("+", shape="circle", variant="primary")\nadd.setAccessibleName("添加")',
     "icon_button": 'IconButton(text="+", variant="default", shape="circle")',
     "checkbox": 'CheckBox("记住我", checked=True)',
     "radio": 'RadioButton("选项 A")  # 配合 RadioGroup 互斥',
