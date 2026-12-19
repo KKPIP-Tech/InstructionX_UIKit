@@ -148,6 +148,83 @@ def check_view_indices():
     print("[通过] 视图收尾未改写静止索引，原地移动与改名更新关联边")
 
 
+def check_graph_buttons(page):
+    """真实按钮走分批路径，切页、调整尺寸和取消均不暴露半成品。"""
+    from time import perf_counter
+
+    from tests.perf.qt_window_check import checked_callbacks
+
+    def wait_for(condition):
+        deadline = perf_counter() + 15
+        while not condition() and perf_counter() < deadline:
+            QTest.qWait(4)
+        assert condition(), page._graph_progress.text()
+
+    def building():
+        assert page._graph_steps is not None
+        assert page._graph_progress.isVisible() and page.canvas.isHidden()
+        assert not any(control.isEnabled() for control in (
+            page.undo_button, page.redo_button, page.save_button,
+            page.run_button, page.load_button, page.large_graph_button, page.panel))
+
+    def settled(nodes, edges):
+        wait_for(lambda: page._graph_steps is None)
+        assert len(page.graph.nodes()) == nodes and len(page.graph.edges()) == edges
+        assert page.canvas.isVisible() and page._graph_progress.isHidden()
+        assert not page._graph_timer.isActive()
+        assert not page.graph.can_undo() and not page.graph.can_redo()
+        assert not page.undo_button.isEnabled() and not page.redo_button.isEnabled()
+        assert all(control.isEnabled() for control in (
+            page.restore_preset_button, page.large_graph_button, page.save_button,
+            page.load_button, page.run_button, page.panel))
+        assert not page.canvas.selected_nodes()
+
+    with checked_callbacks():
+        page.run_all()
+        page.large_graph_button.click()
+        building()
+        assert not page._timer.isActive() and page.restore_preset_button.isEnabled()
+        wait_for(lambda: page.graph.node("demo-large-node-0") is not None)
+        building()
+        page._show_section(1)
+        before = page.graph.revision
+        QTest.qWait(50)
+        assert not page._graph_timer.isActive() and page.graph.revision == before
+        page._show_section(0)
+        wait_for(lambda: page.graph.revision != before)
+        page.hide()
+        before = page.graph.revision
+        QTest.qWait(50)
+        assert not page._graph_timer.isActive() and page.graph.revision == before
+        page.resize(1400, 900)
+        page.show()
+        settled(LARGE_GRAPH_NODE_COUNT, LARGE_GRAPH_EDGE_COUNT)
+        first = page.graph.nodes()[0]
+        last = page.graph.nodes()[-1]
+        bounds = QRectF(first.pos, first.size).united(QRectF(last.pos, last.size))
+        assert (page.canvas.scene_to_view(bounds.center())
+                - QRectF(page.canvas.rect()).center()).manhattanLength() < 1.0
+        assert "1000" in page.status_label.text()
+        page.restore_preset_button.click()
+        building()
+        assert not page.restore_preset_button.isEnabled()
+        settled(6, 9)
+
+        page.large_graph_button.click()
+        wait_for(lambda: page.graph.node("demo-large-node-0") is not None)
+        page.restore_preset_button.click()
+        settled(6, 9)
+        assert all(page.graph.node(key) is not None for key in page.preset_ids)
+        page.large_graph_button.click()
+        wait_for(lambda: page.graph.node("demo-large-node-0") is not None)
+        page.restore_preset()
+        assert page._graph_steps is None
+        settled(6, 9)
+        QTest.qWait(40)
+        assert len(page.graph.nodes()) == 6
+    print("[通过] 大图按钮分批生成，切页、隐藏、调整尺寸、恢复和同步接管")
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     check_gesture_visibility()
@@ -216,6 +293,7 @@ def main() -> int:
     assert len(page.graph.nodes()) == 6
     assert len(page.graph.edges()) == 9
     assert page.status_label.text() == "已恢复示例图（6 节点 / 9 边）"
+    check_graph_buttons(page)
     page.close()
     print("[通过] 蓝图 Demo 提供 1000 节点 / 5000 连线大图基准")
     return 0
