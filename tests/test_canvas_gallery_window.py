@@ -24,7 +24,7 @@ from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport  
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
-from demo.pages.charts import MultiChartWallDemo  # noqa: E402
+from demo.pages.charts import MassiveDataDemo, MultiChartWallDemo  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
 from tests.perf.qt_workspace import dispose, expose, passive  # noqa: E402
@@ -105,6 +105,11 @@ def exercise(app):
             QTest.qWait(850)
             assert all(counts[id(c)] > 0 for c in charts)
             inspect_rows(window, page, charts, "快速离开后返回")
+            massive = page.findChild(MassiveDataDemo)
+            QTest.qWait(250)
+            sampled = massive.chart._perf_snapshot()["screen_points"]
+            assert massive._res["points"] == sampled and 0 < sampled < massive._n
+            assert f"采样后绘制点数 {sampled:,}" in massive.readout.text()
             click_page(window, "tokens")
             ThemeManager.instance().toggle()
             QTest.qWait(100)
