@@ -120,12 +120,14 @@ class PreparedDocument:
         self.tab_size = editor.tab_size()
         self.factory = _engine_factory(language)
         self.engine = None
+        self._staging = None
         self.fold_points = {}
         self.depths = []
         self.plain = False
         self._cursor = QTextCursor(doc)
 
     def discard(self):
+        self.release_layout()
         if self.document is not None and isValid(self.document):
             if self.engine is not None and isValid(self.engine) and self.engine.parent() is not self.document:
                 self.engine.setDocument(None)
@@ -167,19 +169,26 @@ class PreparedDocument:
         yield from editor._prepare_structure(self, text)
 
     def prepare_layout(self, editor):
-        """多栏一起切换前，逐栏完成 Qt 首次布局，避免一次事件连续排版三份大文档。"""
+        """逐栏完成 Qt 首次布局，保留临时视口直到新视口已接管文档。"""
         if self.document.blockCount() < 8192:
             return
         area = editor.text_area()
-        staging = QPlainTextEdit(area)
+        staging = self._staging = QPlainTextEdit(area)
         staging.hide()
-        try:
-            staging.resize(area.size())
-            staging.setLineWrapMode(area.lineWrapMode())
-            staging.setFont(area.font())
-            staging.setDocument(self.document)
-        finally:
-            staging.deleteLater()
+        staging.resize(area.size())
+        staging.setLineWrapMode(area.lineWrapMode())
+        staging.setFont(area.font())
+        # 隐藏控件只调整外框不会同步正文宽度。先按目标视口排版，提早释放
+        # 临时视口会让 Qt 丢失这份布局并在提交时重新遍历所有文本块。
+        staging.viewport().resize(area.viewport().size())
+        staging.setDocument(self.document)
+        cursor = staging.textCursor()
+        cursor.setPosition(0)
+
+    def release_layout(self):
+        if self._staging is not None and isValid(self._staging):
+            self._staging.deleteLater()
+        self._staging = None
 
 
 class FoldBuilder:
