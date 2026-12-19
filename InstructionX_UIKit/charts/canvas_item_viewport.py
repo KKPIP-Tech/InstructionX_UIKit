@@ -4,8 +4,9 @@
 import time
 
 from PySide6.QtCanvasPainter import QCanvasPainterWidget
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPaintEvent, QPixmap
+from shiboken6 import isValid
 
 from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
@@ -18,6 +19,78 @@ from .canvas_visuals import build_component_scene, component_scene_key
 from .viewport import _ViewportMixin
 
 __all__ = ["CanvasItemLineChartViewport"]
+
+
+class _CanvasActivity(ViewportActivity):
+    """尺寸稳定时，在同窗合成前更新已有的 RHI 纹理。"""
+
+    def __init__(self, viewport):
+        super().__init__(viewport)
+        self._dispatching = False
+        self.invalidate()
+
+    def invalidate(self):
+        self._pending = False
+        self._target = None
+        self._submitted = False
+
+    def painted(self, view):
+        self._pending = False
+        self._target = (view.size(), view.devicePixelRatioF())
+        self._submitted = False
+
+    def submitted(self):
+        self._submitted = self._target is not None
+
+    def request(self, view):
+        if self._pending:
+            return
+        window = self._window_ref() if self._window_ref is not None else None
+        if (not self._submitted or not view._prepare_on_paint or self._dispatching
+                or window is None or window is not view.window()):
+            QCanvasPainterWidget.update(view)
+            return
+        # 同窗 UpdateRequest 由 Qt 合并，保留普通控件的真实更新区域。
+        self._pending = True
+        QCoreApplication.postEvent(window, QEvent(QEvent.UpdateRequest), Qt.LowEventPriority.value)
+
+    def _can_dispatch(self, view, window):
+        handle = window.windowHandle()
+        if (not self._submitted or view._static_scene is None
+                or self._target != (view.size(), view.devicePixelRatioF())
+                or handle is None or not handle.isExposed() or window.isMinimized()
+                or view.nativeParentWidget() is not window or view.testAttribute(Qt.WA_NativeWindow)
+                or window.testAttribute(Qt.WA_DontShowOnScreen)
+                or not view.testAttribute(Qt.WA_OpaquePaintEvent) or view.rhi() is None):
+            return False
+        widget = view
+        while widget is not None:
+            if widget.graphicsEffect() is not None or widget.testAttribute(Qt.WA_WState_InPaintEvent):
+                return False
+            widget = widget.parentWidget()
+        return True
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        if (self._pending and event.type() == QEvent.UpdateRequest
+                and self._window_ref is not None and obj is self._window_ref()):
+            self._pending = False
+            view = self.parent()
+            if (view._ready and view._view is view and view.isVisible()
+                    and view._chart._ui_active and view.updatesEnabled()):
+                if self._can_dispatch(view, obj):
+                    # 仅更新 QRhiWidget 已有的离屏目标，Qt 随后执行原有的合成和提交。
+                    self._dispatching = True
+                    self.invalidate()
+                    try:
+                        QCoreApplication.sendEvent(view, QPaintEvent(view.rect()))
+                    finally:
+                        self._dispatching = False
+                    # 绘制被外部过滤或目标失效，交还给 Qt 的正常更新流程。
+                    if self._target is None and isValid(view) and view._ready:
+                        QCanvasPainterWidget.update(view)
+                else:
+                    QCanvasPainterWidget.update(view)
+        return super().eventFilter(obj, event)
 
 
 class _CanvasPaintModel:
@@ -179,7 +252,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._overlay_scene = None
         self._tooltip_scene = None
         self._canvas_renderer = _CanvasItemRenderer()
-        self._activity = ViewportActivity(self)
+        self._activity = _CanvasActivity(self)
         self._view = self
         self.sync_times = []
         self._sync_dirty = True
@@ -226,6 +299,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         return counts[index] if index < len(counts) else 0
 
     def _suspend(self):
+        self._activity.invalidate()
         self._sync_timer.stop()
         self._waiting_for_frame = False
         self._chart.on_ui_deactivated()
@@ -247,6 +321,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent, color.isValid() and color.alphaF() == 1.0)
 
     def _on_theme_changed(self, *_args):
+        self._activity.invalidate()
         self._apply_canvas_background()
         self._static_scene = None
         self._component_scene = None
@@ -264,8 +339,13 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._sync_dirty = True
 
     def resizeEvent(self, event):  # noqa: N802
+        self._activity.invalidate()
         self._sync_dirty = True
         super().resizeEvent(event)
+
+    def graphicsResourcesInvalidated(self):  # noqa: N802
+        self._activity.invalidate()
+        super().graphicsResourcesInvalidated()
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
@@ -291,6 +371,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._canvas_renderer._views = ()
         self._canvas_renderer._snapshot_cache.clear()
         self._canvas_renderer._grid_cache.clear()
+        self._activity.invalidate()
         self._activity.detach()
         self._view = None
         for model in self._line_views:
@@ -300,6 +381,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
     def _emit_frames(self):
         if self._view is None:
             return
+        self._activity.submitted()
         self._waiting_for_frame = False
         if self.isVisible() and self._chart._ui_active:
             animation = getattr(self._chart, "anim", None)
@@ -316,6 +398,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._canvas_renderer.synchronizeData(self)
         if not self.hasSharedPainter():
             self._draw_canvas(painter)
+            self._activity.painted(self)
             return
         # 共享资源随窗口持有。画笔切换后不能向新设备传入旧纹理句柄。
         owner = self.window()
@@ -327,6 +410,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         painter._uikit_labels = cache
         try:
             self._draw_canvas(painter)
+            self._activity.painted(self)
         finally:
             painter._uikit_labels = previous
 
@@ -348,7 +432,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         if first and self._prepare_on_paint:
             # 同窗进度条等控件可能在零时定时器前触发合成。提前标脏，
             # 只有能在绘制前同步场景的视口才可加入本次绘制。
-            super().update()
+            self._activity.request(self)
         if not self._waiting_for_frame and not self._sync_timer.isActive():
             self._sync_timer.start(0)
 
@@ -396,7 +480,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             self._fallback_to_rhi(exc)
             return
         if not painting:
-            super().update()
+            self._activity.request(self)
         self.sync_times.append((time.perf_counter() - started) * 1000)
         del self.sync_times[:-120]
 
