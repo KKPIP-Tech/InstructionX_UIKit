@@ -37,18 +37,38 @@ def main():
     assert all(isinstance(panel.reset_button, Button) for panel in panels)
     assert not any("OpenGL" in label.text() for label in page.findChildren(QLabel))
 
-    demo._refresh_benchmark()
+    calls = []
+    measure = demo.chart.benchmark
+
+    def record(*args, **kwargs):
+        calls.append(1)
+        return measure(*args, **kwargs)
+
+    demo.chart.benchmark = record
+    page.show()
+    QTest.qWait(350)
+    assert not calls and demo._benchmark_pending
+    page.ensureWidgetVisible(demo.chart)
+    page.hide()
+    QTest.qWait(220)
+    assert not calls and not demo._benchmark_timer.isActive()
+    page.show()
+    page.ensureWidgetVisible(demo.chart)
+    QTest.qWait(450)
+    assert calls == [1] and not demo._benchmark_pending
     assert "平台后端" in demo.readout.text()
     assert "GL 后端" not in demo.readout.text()
 
     demo.form.controls["live"].setChecked(True)
     QTest.qWait(800)
     assert demo._sess is not None and demo._sess.ring.total_written > 0
+    assert calls == [1] and not demo._benchmark_timer.isActive()
     demo.panel.reset_button.click()
     app.processEvents()
     assert demo._sess is None and not demo.form.controls["live"].isChecked()
 
     demo.stop()
+    assert not demo._benchmark_timer.isActive()
     page.close()
     app.processEvents()
     print("[通过] 图表页无失效 GL 残留，UIKit 按钮与巨量数据交互正常")
