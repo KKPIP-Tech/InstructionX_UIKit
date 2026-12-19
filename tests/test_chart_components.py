@@ -335,6 +335,38 @@ def _():
     chart.deleteLater()
 
 
+@check("缩放后仅保留可见标注、反向类别区间及原始命中值")
+def _():
+    chart = make_chart()
+    chart.set_option({
+        "animation": False,
+        "xAxis": {"type": "category", "data": list("ABCDEFGH")},
+        "yAxis": {"type": "value", "min": 0, "max": 10},
+        "dataZoom": [{"type": "inside", "start": 25, "end": 75}],
+        "series": [{"type": "line", "name": "数据", "data": list(range(1, 9)),
+                    "markPoint": {"data": [{"type": "max"}, {"type": "min"},
+                                           {"coord": ["F", 6], "name": "端点"}]},
+                    "markLine": {"data": [{"xAxis": "A"}, {"xAxis": "H"}, {"yAxis": 11},
+                                          {"yAxis": 5.8, "name": "阈值"}]},
+                    "markArea": {"data": [[{"xAxis": "D"}, {"xAxis": "C"}],
+                                          [{"xAxis": "A"}, {"xAxis": "B"}]]}}],
+    })
+    coord = chart.primary_coord()
+    mp = find_comp(chart, MarkPointComponent)
+    ml = find_comp(chart, MarkLineComponent)
+    ma = find_comp(chart, MarkAreaComponent)
+    assert len(mp._marks) == len(ml._lines) == len(ma._areas) == 1
+    point, line, area = mp._marks[0], ml._lines[0], ma._areas[0]
+    assert point["text"] == "端点" and line["text"] == "阈值 5.8"
+    assert abs(area.width() - coord.plot.width() / 2) < .01
+    assert coord.plot.contains(point["box"]) and coord.plot.contains(line["box"])
+    assert not line["box"].intersects(point["box"]) and not line["box"].contains(point["pos"])
+    assert mp.hit_test(point["box"].center())["name"] == "端点"
+    assert ml.hit_test(line["box"].center())["value"] == 5.8
+    assert mp.hit_test(coord.map_point("H", 8)) is None
+    chart.deleteLater()
+
+
 @check("标注综合截图（亮 / 暗）")
 def _():
     chart = make_chart()

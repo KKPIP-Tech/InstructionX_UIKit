@@ -233,6 +233,42 @@ def _():
     comp.panel.controls["visualMap"].setChecked(False)
 
 
+@check("综合演示：两种主题和 24 组缩放、色带、标线组合下文字与实际绘制位置一致")
+def _():
+    from itertools import product
+    from demo.pages.charts import _build_comprehensive
+    from InstructionX_UIKit.charts.canvas_visuals import build_component_scene
+
+    chart = ChartWidget()
+    chart.resize(560, 420)
+    theme = ThemeManager.instance()
+    previous = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for zoom, vm, kind in product((20, 50, 80, 100), (True, False),
+                                          ("average", "max", "threshold")):
+                option = _build_comprehensive({"markLine": kind, "zoomEnd": zoom,
+                                               "markArea": True, "visualMap": vm})
+                chart.set_option(option | {"animation": False})
+                scene = build_component_scene(chart)
+                mp = find_comp(chart, MarkPointComponent)
+                ml = find_comp(chart, MarkLineComponent)
+                plot = chart.primary_coord().plot
+                assert len(mp._marks) == (2 if zoom == 100 else 1)
+                assert len(ml._lines) == 1
+                label = ml._lines[0]["box"]
+                for mark in mp._marks:
+                    assert not label.intersects(mark["box"]) and not label.contains(mark["pos"])
+                for item in mp._marks + ml._lines:
+                    assert plot.contains(item["box"])
+                    assert any(cmd[0] == "text" and cmd[1] == item["text"] and cmd[2] == item["box"]
+                               for cmd in scene.commands)
+    finally:
+        theme.set_mode(previous)
+        chart.deleteLater()
+
+
 @check("综合演示：timeline 三帧切换更新数据")
 def _():
     comp = card_by_title("组件综合")
