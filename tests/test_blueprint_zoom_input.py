@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""真实 Qt 窗口在缩放后立即拖动、拖线和点空白时按已绘制坐标命中。"""
+
+import os
+from pathlib import Path
+import sys
+
+if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
+    print("[跳过] 原生窗口命中回归需要真实桌面")
+    sys.exit(0)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent, QWheelEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
+
+from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
+from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import dispose, expose, passive
+
+
+def exercise(screen, backend):
+    os.environ["UIKIT_BLUEPRINT_BACKEND"] = backend
+    window = QWidget()
+    passive(window)
+    graph = BlueprintGraph()
+    canvas = BlueprintCanvas(graph, parent=window)
+    canvas.setGeometry(35, 54, 980, 550)
+    for key, position in (("first", (550, 120)), ("next", (720, 120)), ("other", (280, 310))):
+        node = BlueprintNode("test", key, node_id=key)
+        node.pos = QPointF(*position)
+        node.add_input("i", "输入")
+        node.add_output("o", "输出")
+        graph.add_node(node)
+    graph.clear_history()
+    view = canvas._viewport
+    try:
+        expose(window, screen, 1060, 662)
+        QTest.qWait(160)
+        if backend == "raster":
+            assert not view.supports_node_proxy
+        else:
+            assert view.active_backend() == ("rhi" if backend == "rhi" else "canvas-widget")
+        # 通过原生窗口让 Qt 自己选子控件，不能预先把事件发给期望的节点。
+        handle = view._view if backend == "rhi" else window.windowHandle()
+
+        def mouse(kind, point):
+            # QQuickView 在小数 DPR 屏幕上单独对齐原生窗口。按最终承载画面
+            # 的窗口换算，避免跨两次全局整数坐标映射造成边界偏移。
+            local = point if backend == "rhi" else canvas.mapTo(window, point)
+            global_pos = handle.mapToGlobal(local)
+            event = QMouseEvent(
+                kind, QPointF(local), QPointF(global_pos),
+                Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+                Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton,
+                Qt.NoModifier)
+            QApplication.sendEvent(handle, event)
+
+        def zoom(delta):
+            anchor = QPointF(100, 100)
+            wheel = QWheelEvent(anchor, canvas.mapToGlobal(anchor), QPoint(), QPoint(0, delta),
+                                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+            QApplication.sendEvent(handle if backend == "rhi" else view, wheel)
+            assert wheel.isAccepted() and canvas._zooming
+            assert canvas._gesture_deferred == view.supports_node_proxy
+
+        first, adjacent = graph.node("first"), graph.node("next")
+        start, other = QPointF(first.pos), QPointF(adjacent.pos)
+        zoom(120)
+        zoom(120)
+        press = canvas.scene_to_view(start) + QPointF(44, 12)
+        mouse(QEvent.MouseButtonPress, press)
+        assert canvas._drag and tuple(canvas._drag[1]) == ("first",)
+        assert canvas._zoom_window is None and not canvas._gesture_deferred
+        mouse(QEvent.MouseMove, press + QPointF(13, 6))
+        mouse(QEvent.MouseButtonRelease, press + QPointF(15, 10))
+        assert adjacent.pos == other
+        assert (first.pos - start - QPointF(15, 10) / canvas.zoom()).manhattanLength() < 1e-6
+        assert graph.undo() and first.pos == start and not graph.can_undo()
+
+        zoom(-240)
+        old = QPointF(canvas.node_widget("next").node.size.width() + other.x(), 135)
+        mouse(QEvent.MouseButtonPress, old)
+        assert canvas._drag is None and canvas._band is not None
+        mouse(QEvent.MouseButtonRelease, old)
+        assert not canvas.selected_nodes()
+
+        zoom(240)
+        source = canvas.scene_to_view(canvas.pin_scene_pos("first", "o")) - QPointF(4, 0)
+        target = canvas.scene_to_view(canvas.pin_scene_pos("other", "i")) + QPointF(3, 0)
+        mouse(QEvent.MouseButtonPress, source)
+        assert canvas._wire_src and canvas._wire_src[0] == "first"
+        mouse(QEvent.MouseMove, target)
+        assert canvas._wire_target and canvas._wire_target[0] == "other"
+        mouse(QEvent.MouseButtonRelease, target)
+        assert len(graph.edges()) == 1
+        assert graph.undo() and not graph.edges()
+
+        zoom(-120)
+        QTest.qWait(230)
+        assert canvas._zoom_window is None and not canvas._zooming
+        zoom(120)
+        canvas.hide()
+        assert canvas._zoom_window is None and not canvas._zoom_settle.isActive()
+        assert not canvas._gesture_deferred
+        print(f"[通过] {backend} DPR {window.devicePixelRatioF()} 缩放后立即拖动、"
+              "空白命中、引脚连线、撤销、超时及隐藏时清理")
+    finally:
+        dispose(window)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    with checked_callbacks():
+        for mode in ("canvas", "raster", "rhi"):
+            for screen in app.screens()[:2]:
+                exercise(screen, mode)
