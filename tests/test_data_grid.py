@@ -9,6 +9,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +103,43 @@ def main() -> int:
         assert grid._empty_label.isVisible() and grid._empty_label.text() == "没有记录"
         grid.close()
 
+    def status_bounds() -> None:
+        for frozen in ([], [0]):
+            model = DataModel(["甲", "乙", "丙"])
+            grid = DataGrid(model, empty_text="没有匹配记录")
+            grid.resize(440, 180)
+            grid.show()
+            app.processEvents()
+            grid.set_frozen_columns(frozen)
+            changes = []
+            grid.loading_changed.connect(changes.append)
+            grid.set_loading(True, "正在读取下一批数据")
+            for populated in (False, True, False):
+                model.set_rows([[i, i + 1, i + 2] for i in range(60)] if populated else [])
+                app.processEvents()
+                label = grid._loading_label if populated else grid._empty_label
+                for w, h in ((360, 160), (360, 48), (108, 94), (48, 48), (20, 20), (440, 180)):
+                    grid.resize(w, h)
+                    app.processEvents()
+                    area = grid.viewport().geometry()
+                    if grid._frozen_active:
+                        area = area.united(grid._frozen_view.geometry())
+                        area.setTop(grid.viewport().y())
+                    assert changes == [True] and grid.is_loading()
+                    if h >= 160:
+                        assert label.isVisible() and label.text() == "正在读取下一批数据"
+                    if area.height() < label.sizeHint().height():
+                        assert not label.isVisible()
+                    if label.isVisible():
+                        rect = label.geometry()
+                        assert label.text() and area.contains(rect), (area, rect)
+                        assert not grid.horizontalHeader().geometry().intersects(rect)
+                        assert label.testAttribute(Qt.WA_TransparentForMouseEvents)
+                        assert grid.childAt(rect.center()) is not label
+            grid.set_loading(False)
+            assert changes == [True, False] and grid._empty_label.text() == "没有匹配记录"
+            grid.close()
+
     def column_state_round_trip() -> None:
         grid = DataGrid(model=DataModel(["a", "b", "c"], [["1", "2", "3"]]))
         grid.resize(500, 200)
@@ -127,6 +165,7 @@ def main() -> int:
     check("视图配置、行高和空态文案", view_configuration)
     check("模型替换与旧模型监听清理", empty_state_tracks_model)
     check("冻结区空态与增量加载提示不改变选区和滚动位置", loading_and_incremental_data)
+    check("小窗口收起放不下的提示，恢复尺寸后仍显示最新加载状态并允许鼠标穿透", status_bounds)
     check("列顺序、宽度和显隐状态", column_state_round_trip)
     return 1 if _FAILURES else 0
 
