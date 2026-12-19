@@ -308,7 +308,7 @@ def _():
     img2.save(str(SHOTS / "chart_effectscatter.png"))
     hit = r.hit_test(r._dots[0]["pt"])
     assert_true(hit is not None and hit["value"] == 3, f"effect hit {hit}")
-    # 重建后旧渲染器被回收，其 QTimer 回调经 weakref 自动停止
+    # 重建后旧渲染器立即停止定时器并可被回收。
     import weakref
     ref = weakref.ref(r)
     timer = r._timer
@@ -319,8 +319,7 @@ def _():
     del r
     gc.collect()
     assert_true(ref() is None, "旧渲染器未被回收（weakref 泄漏）")
-    timer.stop()
-    timer.deleteLater()
+    assert_true(not timer.isActive(), "重建后旧涟漪定时器仍在运行")
     chart.deleteLater()
 
 

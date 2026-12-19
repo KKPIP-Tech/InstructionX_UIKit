@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -132,6 +132,51 @@ def _():
         chart.anim.stop()
         chart.show()
         assert not chart.anim.is_running() and chart.anim.t == progress
+    finally:
+        chart.close()
+        chart.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+@case("隐藏、图例切换和重建配置时涟漪与航线暂停，旧定时器不累积")
+def _():
+    chart = ChartWidget()
+    chart.show()
+    series = [
+        {"type": "effectScatter", "name": "点", "data": [[1, 1]]},
+        {"type": "lines", "name": "线", "data": [{"coords": [[1, 1], [2, 3]]}],
+         "trailEffect": {"show": True}},
+    ]
+    try:
+        baseline = len(chart.findChildren(QTimer))
+        chart.set_option({"series": series, "xAxis": {}, "yAxis": {}, "animation": False})
+        before = chart.series_renderers
+        QTest.qWait(120)
+        phases = [r._phase for r in before]
+        assert all(phase > 0 for phase in phases)
+        chart.hide()
+        assert all(not r._timer.isActive() for r in before)
+        QTest.qWait(120)
+        assert [r._phase for r in before] == phases
+        for _ in range(12):
+            previous = chart.series_renderers
+            chart.update_option({"series": series})
+            assert all(r._timer is None for r in previous)
+            chart.set_series_visible("线", False)
+            chart.set_series_visible("点", True)
+            assert all(not r._timer.isActive() for r in chart.series_renderers)
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            assert len(chart.findChildren(QTimer)) == baseline + 2
+        chart.show()
+        point, line = chart.series_renderers
+        assert point._timer.isActive() and not line._timer.isActive()
+        chart.set_series_visible("线", True)
+        assert line._timer.isActive()
+        chart.set_series_visible("点", False)
+        assert not point._timer.isActive()
+        chart.set_option({"animation": False, "series": []})
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert len(chart.findChildren(QTimer)) == baseline
     finally:
         chart.close()
         chart.deleteLater()
