@@ -533,6 +533,59 @@ def _():
     seg.setEnabled(False)
 
 
+@check("分段控件整组只停靠一次，方向键和首末键跳过禁用项")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button, SegmentedControl
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    first = Button("之前", parent=root)
+    control = SegmentedControl(["日", "周", "月", "年"], current=1, parent=root)
+    last = Button("之后", parent=root)
+    for widget in (first, control, last):
+        layout.addWidget(widget)
+    root.show()
+    QTest.qWait(45)
+    try:
+        control.set_item_enabled(2, False)
+        for mode in ("dark", "light"):
+            ThemeManager.instance().set_mode(mode)
+            control.set_current(1, animate=False)
+            first.setFocus()
+            before = control.grab().toImage()
+            QTest.keyClick(first, Qt.Key_Tab)
+            assert control.hasFocus() and control.grab().toImage() != before
+            seen = []
+            connection = control.currentChanged.connect(seen.append)
+            for key in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Up, Qt.Key_Left,
+                        Qt.Key_Home, Qt.Key_End):
+                QTest.keyClick(_APP.focusWidget(), key)
+            QTest.keyClick(_APP.focusWidget(), Qt.Key_Home, Qt.ControlModifier)
+            assert seen == [3, 1, 0, 3], seen
+            control.disconnect(connection)
+            QTest.keyClick(_APP.focusWidget(), Qt.Key_Tab)
+            assert last.hasFocus()
+        control.set_item_enabled(0, False)
+        control.set_item_enabled(3, False)
+        QTest.keyClick(control, Qt.Key_Home)
+        assert control.current() == 1
+        control.set_item_enabled(1, False)
+        assert control.focusPolicy() == Qt.NoFocus
+        first.setFocus()
+        QTest.keyClick(first, Qt.Key_Tab)
+        assert last.hasFocus()
+        control.set_items([])
+        assert control.focusPolicy() == Qt.NoFocus
+        control.add_item("新增")
+        assert control.focusPolicy() == Qt.StrongFocus
+    finally:
+        root.close()
+        root.deleteLater()
+
+
 @check("form: FormLayout 必填星号 / 错误提示行 / 校验")
 def _():
     from InstructionX_UIKit.components.form import FormLayout
