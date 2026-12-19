@@ -1254,6 +1254,7 @@ class ChartWidget(QWidget):
         started = time.perf_counter()
         opt = self._option
         self._layout_key = None
+        self._stream_len.clear()
         self.title.set_option(opt.get("title") or {})
         self.legend.set_option(opt.get("legend") or {})
         self.tooltip.set_option(opt.get("tooltip") or {})
@@ -1590,6 +1591,14 @@ class ChartWidget(QWidget):
             except Exception as exc:  # noqa: BLE001
                 warn_once(f"stream-extent:{c.__class__.__name__}",
                           f"流式轴范围重算异常（{c.__class__.__name__}）: {exc!r}")
+        self._prepare_axes()
+
+    def _prepare_axes(self):
+        """在轴范围重算后立即恢复缩放，随后系列和交互共用同一窗口。"""
+        for comp in self._components:
+            prepare = getattr(comp, "_prepare_axes", None)
+            if callable(prepare):
+                prepare()
 
     def _layout_all(self, force: bool = False) -> None:
         """全量布局：坐标系 / 系列 / 组件几何。
@@ -1611,10 +1620,7 @@ class ChartWidget(QWidget):
         for c in self._coords:
             c.layout(content)
         # 先确定可视窗口，避免首帧和流式刷新按旧坐标放点、再按新坐标画轴。
-        for comp in self._components:
-            prepare = getattr(comp, "_prepare_axes", None)
-            if callable(prepare):
-                prepare()
+        self._prepare_axes()
         for r in self._series:
             try:
                 r.layout(content)

@@ -194,7 +194,9 @@ class Coord:
 
 def _iter_data_values(data):
     """从系列 data 中迭代全部数值（支持 number / [x, y] / {"value": v}）。"""
-    for item in data or []:
+    if data is None:
+        return
+    for item in data:
         if item is None:
             continue
         v = item
@@ -504,10 +506,12 @@ class AxisModel:
             self.vmax = user_hi
 
     def ticks(self) -> list:
-        """刻度列表：category 返回类别字符串，value 返回数值列表。"""
+        """只画当前轴范围内的刻度，避免取整后的外侧网格越过绘图区。"""
         if self.type == "category":
             return list(self.categories)
-        return list(self._ticks)
+        lo, hi = sorted((self.vmin, self.vmax))
+        left, right = math.nextafter(lo, -math.inf), math.nextafter(hi, math.inf)
+        return [max(lo, min(hi, tick)) for tick in self._ticks if left <= tick <= right]
 
     # -- 映射（一维：start→end 像素区间） ----------------------------------
     def local_index(self, value) -> int:
@@ -710,6 +714,7 @@ class GridCoord(Coord):
         yopt = dict(self.option.get("yAxis") or {})
         x_default = "category" if xopt.get("data") else "value"
         self.x_axis = AxisModel(xopt, x_default)
+        self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
         self.y_axis = AxisModel(yopt, "value")
         grid = dict(self.option.get("grid") or {})
         self._m_left = _parse_margin(grid.get("left"), 48)
@@ -826,6 +831,8 @@ class GridCoord(Coord):
                 self.x_axis.vmax = hi_x if user_hi is None else user_hi
             elif self.x_axis.type == "value":
                 self.x_axis.set_extent(0.0, 1.0)
+        # 数据更新后保留新的全量范围。缩放只改可视边界，不以旧窗口反推全量。
+        self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
 
     # -- 协议 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
