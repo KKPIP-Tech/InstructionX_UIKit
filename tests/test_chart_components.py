@@ -474,9 +474,9 @@ def _():
     chart = make_chart()
     height = QFontMetricsF(chart_font(T("font.xs"))).height()
     for size, orient, slider, labels, legend in product(
-            ((320, 300), (480, 340), (560, 420), (960, 540)),
+            ((320, 150), (320, 180), (320, 230), (320, 256),
+             (320, 300), (480, 340), (560, 420), (960, 540)),
             (None, "vertical", "horizontal"), (True, False), (True, False), (True, False)):
-        chart.resize(*size)
         option = _zoom_option([{"type": "slider" if slider else "inside"}])
         option.update({"animation": False, "title": {"text": "记录", "subtext": "年度"},
                        "legend": {"show": legend},
@@ -484,6 +484,7 @@ def _():
         if orient:
             option["visualMap"] = {"orient": orient}
         chart.set_option(option)
+        chart.resize(*size)
         chart._layout_all()
         dz = find_comp(chart, DataZoomComponent)
         tl = find_comp(chart, ChartTimeline)
@@ -514,6 +515,40 @@ def _():
             assert bottom <= min(box.top() for _, box, _ in vm._labels())
         if orient == "vertical":
             assert max(tl._band.right(), dz._h_end.right()) <= vm._bar.left()
+    chart.deleteLater()
+
+
+@check("紧凑图表给轴名与工具条留位，清空时释放高度并尊重宿主尺寸")
+def _():
+    from PySide6.QtGui import QFontMetricsF
+
+    option = _zoom_option([{"type": "slider"}])
+    option["xAxis"]["name"] = "类别"
+    option.update({"animation": False, "title": {"text": "主标题", "subtext": "副标题"},
+                   "toolbox": {"feature": ["restore"]}, "timeline": {"data": ["甲", "乙"]},
+                   "grid": {"top": "8%", "bottom": "8%"},
+                   "visualMap": {"orient": "horizontal"}})
+    chart = make_chart(320, 150)
+    chart.set_option(option)
+    coord = chart.primary_coord()
+    fm = QFontMetricsF(coord.x_axis.label_font())
+    tl = find_comp(chart, ChartTimeline)
+    tb = find_comp(chart, ToolboxComponent)
+    assert chart.minimumHeight() > 150
+    assert coord.plot.bottom() + 4 + 2 * fm.height() <= tl._band.top()
+    assert tb.button_rect("restore").bottom() <= coord.plot.top()
+    chart.set_option({})
+    assert chart.minimumHeight() == 150
+    chart.setMaximumHeight(190)
+    chart.set_option(option)
+    assert chart.minimumHeight() < chart.maximumHeight() == 190
+    chart.setMinimumHeight(172)
+    chart.set_option(option)
+    assert chart.minimumHeight() == 172
+    chart.setFixedHeight(180)
+    chart.set_option(option)
+    chart.set_option({})
+    assert chart.minimumHeight() == chart.maximumHeight() == 180
     chart.deleteLater()
 
 
