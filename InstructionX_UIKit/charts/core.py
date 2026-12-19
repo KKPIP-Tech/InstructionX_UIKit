@@ -55,7 +55,7 @@ from ..tokens import DURATION, EASING
 from .._metrics import MetricRing
 from .._resize_preview import ResizePreview
 from ._utils import warn_once
-from .data import NumericBuffer, is_array_like as _is_array_like, to_buffer
+from .data import NumericBuffer, _is_data_row, is_array_like as _is_array_like, to_buffer
 from .sampling import (
     bucket_count,
     sample_entries,
@@ -167,8 +167,8 @@ def parse_data_point(item, index: int = 0):
     if item is None:
         return index, None
     v = item.get("value") if isinstance(item, dict) else item
-    if isinstance(v, (list, tuple)):
-        if not v:
+    if _is_data_row(v):
+        if len(v) == 0:
             return index, None
         x = v[0]
         y = v[1] if len(v) >= 2 else None
@@ -273,6 +273,8 @@ def _prev_view(renderer):
     百万点级别的逐点插值（那本就不现实）。
     """
     view = renderer.data_view()
+    if getattr(view, "ndim", 0) == 2:
+        return view
     return list(view) if not isinstance(view, NumericBuffer) else view
 
 
@@ -426,20 +428,21 @@ class SeriesRenderer:
         if isinstance(d, NumericBuffer):
             return d.to_list()
         if _is_array_like(d):
+            if getattr(d, "ndim", 1) != 1:
+                return d.tolist() if getattr(d, "ndim", 0) == 2 else []
             return [float(x) for x in d]
         return d if isinstance(d, list) else []
 
     def data_view(self):
         """系列数据的**只读视图**（内部热路径专用，无拷贝）。
 
-        返回 ``NumericBuffer`` / 原始 list / 紧凑数组（短于缓冲阈值时按引用
-        持有 ndarray，见 data.py 的 ``_BUFFER_MIN_LEN``）。三者都支持 ``len()``
+        返回 ``NumericBuffer`` / 原始 list / 短数组或二维数据表。三者都支持 ``len()``
         / 下标 / 迭代，因此渲染器无需关心底层承载形式。
         """
         d = self.opt.get("data")
         if isinstance(d, NumericBuffer) or isinstance(d, list):
             return d
-        if _is_array_like(d):
+        if _is_array_like(d) and getattr(d, "ndim", 1) in (1, 2):
             # 短数组不做缓冲包装（阈值见 data.py）：仍要作为数据视图返回，
             # 否则 3~255 点的 ndarray 会被判成「数据缺失」而整条曲线消失。
             return d
