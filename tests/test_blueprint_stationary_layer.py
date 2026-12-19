@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""真实窗口中逐像素核对蓝图大图起拖、旧位置清除与静止层失效。"""
+
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
+    print("[跳过] 静止层合成检查需要真实桌面")
+    sys.exit(0)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import numpy as np
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from InstructionX_UIKit.blueprint import canvas_scene
+from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import dispose, expose
+from tests.test_blueprint_node_vectors import create_canvas, pixels
+
+
+def assert_same(actual, expected):
+    assert actual.shape == expected.shape
+    error = np.abs(actual.astype(np.int16) - expected.astype(np.int16)).max(axis=2)
+    assert actual.std() > 8.0 and expected.std() > 8.0
+    assert error.mean() < 0.05 and (error > 30).mean() < 0.0001, (
+        error.mean(), error.max(), (error > 30).mean())
+    return float(error.mean())
+
+
+def compare_drag(canvas, target, position):
+    view = canvas._viewport
+    old = view._component_scene
+    assert isinstance(old, canvas_scene._RestNodeScene) and old.image is not None
+    layer = view._drag_canvas
+    start = canvas.scene_to_view(target.node.pos) + QPointF(9, 4)
+    canvas._node_press(target, start, Qt.NoModifier)
+    canvas._drag_to(start + position)
+    view._sync_now()
+    scene = view._component_scene
+    cached = pixels(view)
+    assert view._drag_canvas is layer and scene.image is old.image
+    assert scene.pieces and 1 <= len(scene.pieces) <= 4
+    pieces = scene.pieces
+    for delta in (QPointF(60, 0), QPointF(487, 180), position):
+        canvas._drag_to(start + delta)
+        view._sync_now()
+        scene = view._component_scene
+        current = pixels(view)
+        assert scene.pieces is pieces and view._drag_canvas is layer
+    assert_same(cached, current)
+    # 负对照必须看得见移动节点的缺失，防止抓到原帧或未执行参考绘制。
+    def background_only(painter):
+        for source, destination in scene.pieces:
+            painter.drawImage(scene.image, source, destination)
+
+    with patch.object(scene, "draw", side_effect=background_only) as empty:
+        missing = pixels(view)
+        assert empty.called
+    assert np.count_nonzero(np.max(np.abs(
+        missing.astype(np.int16) - cached.astype(np.int16)), axis=2) > 30) > 80
+    # 同一份连线与前景，只令静止层完整重画。画面覆盖旧位置、引脚、文字与切缝。
+    view._drag_source = None
+    expected = pixels(view)
+    assert scene.pieces is None and view._drag_pieces is None
+    error = assert_same(cached, expected)
+    canvas._cancel_drag()
+    view._sync_now()
+    pixels(view)
+    return error
+
+
+def exercise(screen, mode):
+    ThemeManager.instance().set_mode(mode)
+    canvas = create_canvas()
+    try:
+        expose(canvas, screen, 843, 607)
+        canvas.set_zoom(0.25)
+        canvas.center_on("120")
+        canvas.graph.clear_history()
+        QTest.qWait(260)
+        view = canvas._viewport
+        assert view.active_backend() == "canvas-widget"
+        target = canvas.node_widget("120")
+        errors = []
+        for delta in (QPointF(145.75, 22.5), QPointF(-151.25, -62.5)):
+            errors.append(compare_drag(canvas, target, delta))
+        press = canvas.scene_to_view(target.node.pos) + QPointF(9, 4)
+        canvas._node_press(target, press, Qt.NoModifier)
+        canvas._drag_to(press + QPointF(23, 8))
+        view._sync_now()
+        pixels(view)
+        assert view._component_scene.pieces
+        canvas.graph.node("119").set_title("变更")
+        view._sync_now()
+        pixels(view)
+        assert view._component_scene.pieces is None
+        assert any(c[0] == "text" and c[1] == "变更"
+                   for c in view._component_scene.background.commands)
+        canvas._cancel_drag()
+        canvas.select_nodes(["119", "120"])
+        view._sync_now()
+        pixels(view)
+        canvas._node_press(target, press, Qt.NoModifier)
+        canvas._drag_to(press + QPointF(15, 7))
+        view._sync_now()
+        pixels(view)
+        assert view._component_scene.pieces is None
+        canvas._cancel_drag()
+        canvas.clear_selection()
+        # 恰好在节点间距不足时，不得裁掉相邻节点的像素。
+        adjacent = canvas.graph.node("119")
+        original = QPointF(adjacent.pos)
+        adjacent.pos = target.node.pos - QPointF(adjacent.size.width() + 1, 0)
+        canvas._update_view()
+        view._sync_now()
+        pixels(view)
+        assert view._drag_canvas is None
+        adjacent.pos = original
+        canvas._update_view()
+        for title in ("两行\n标题", "普通"):
+            target.node.set_title(title)
+            view._sync_now()
+            pixels(view)
+            assert (view._drag_canvas is None) == ("\n" in title)
+        target.node.set_status("running")
+        view._sync_now()
+        pixels(view)
+        assert view._drag_canvas is view._drag_image is view._drag_pieces is None
+        target.node.set_status("idle")
+        canvas.set_zoom(1.0)
+        QTest.qWait(210)
+        assert view._drag_canvas is view._drag_source is None
+        print(f"[通过] {mode} DPR {view.devicePixelRatioF()} 单节点复用、遮挡、取消、"
+              f"多选、重画、运行中与缩放，最大平均通道差 {max(errors):.6f}")
+    finally:
+        canvas._cancel_drag()
+        dispose(canvas)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    with checked_callbacks():
+        for index in range(min(2, len(app.screens()))):
+            for theme in ("light", "dark"):
+                exercise(app.screens()[index], theme)
