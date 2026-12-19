@@ -239,7 +239,7 @@ def _single_axis(commands, coord):
         px = coord.axis.map(tick, coord.plot.left(), coord.plot.right())
         _line(commands, QPointF(px, coord.line_y - 4), QPointF(px, coord.line_y + 4),
               grid_color)
-        _text(commands, format_value(tick), QRectF(px - 40, coord.line_y + 6, 80, fm.height()),
+        _text(commands, format_value(tick), QRectF(px - 40, coord.label_y, 80, fm.height()),
               font, text_color, QCanvasPainter.TextAlign.Center,
               QCanvasPainter.TextBaseline.Top)
     if coord.axis.name:

@@ -1122,6 +1122,7 @@ class SingleAxisCoord(Coord):
         self._m_bottom = _parse_margin(sopt.get("bottom"), None)
         self.m_left = self.m_right = self.m_top = self.m_bottom = 0.0
         self.line_y = 0.0
+        self.label_y = 0.0
         self.plot = QRectF()
 
     def set_series(self, series_opts: list) -> None:
@@ -1130,7 +1131,12 @@ class SingleAxisCoord(Coord):
         for s in series_opts or []:
             if not isinstance(s, dict) or s.get("coordinateSystem") != "singleAxis":
                 continue
-            vs.extend(_iter_data_values(s.get("data")))
+            # 单轴只用标量或第二维作轴值，第三维点径不能把轴范围撑大。
+            extent = _series_extent(s.get("data"), "y")
+            if extent is not None:
+                vs.extend(extent)
+            else:
+                vs.extend(_iter_data_values(s.get("data")))
         if vs:
             self.axis.set_extent(min(vs), max(vs))
         else:
@@ -1152,6 +1158,20 @@ class SingleAxisCoord(Coord):
             y = rect.center().y()
         self.line_y = y
         self.plot = QRectF(left, y, max(10.0, right - left), 0.0)
+        self._label_gap = 0.0
+        self._reserve_symbol_radius(0)
+
+    def _reserve_symbol_radius(self, radius):
+        """多系列取实际最大外半径。轴下方不足一行时把刻度移到上方。"""
+        gap = max(6.0, radius + 4)
+        if gap <= self._label_gap:
+            return
+        self._label_gap = gap
+        height = QFontMetricsF(self.axis.label_font()).height()
+        above = self.line_y - gap - height
+        self.label_y = self.line_y + gap
+        if self.label_y + height > self.rect.bottom() and above >= self.rect.top():
+            self.label_y = above
 
     def map_point(self, x, y=None) -> QPointF:
         px = self.axis.map(x, self.plot.left(), self.plot.right())
@@ -1176,7 +1196,7 @@ class SingleAxisCoord(Coord):
             p.setPen(QPen(c_grid, 1))
             p.drawLine(QPointF(px, self.line_y - 4), QPointF(px, self.line_y + 4))
             p.setPen(c_text)
-            p.drawText(QRectF(px - 40, self.line_y + 6, 80, fm.height()),
+            p.drawText(QRectF(px - 40, self.label_y, 80, fm.height()),
                        Qt.AlignHCenter | Qt.AlignTop, format_value(tv))
         if self.axis.name:
             p.setPen(QColor(T("color.text.tertiary")))
