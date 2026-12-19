@@ -183,6 +183,57 @@ def _():
         app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+@case("时间轴隐藏冻结、播放意愿保留、配置移除后释放旧实例")
+def _():
+    from InstructionX_UIKit.charts.interact import ChartTimeline
+
+    chart = ChartWidget()
+    chart.show()
+
+    def timeline():
+        return next(item for item in chart.components if isinstance(item, ChartTimeline))
+
+    try:
+        baseline = len(chart.findChildren(QTimer))
+        chart.set_option({
+            "animation": False,
+            "series": [{"type": "bar", "data": [8, 2, 5]}],
+            "timeline": {"data": ["甲", "乙", "丙"], "autoPlay": True, "playInterval": 100},
+            "options": [{"title": {"text": str(i)}} for i in range(3)],
+        })
+        first = timeline()
+        assert first._timer.isActive()
+        chart.hide()
+        assert first.playing and not first._timer.isActive()
+        QTest.qWait(220)
+        assert timeline() is first and first.current == 0
+        chart.show()
+        assert first._timer.isActive()
+        first._advance()
+        second = timeline()
+        assert second is not first and second.current == 1 and second._timer.isActive()
+        assert not first._timer.isActive()
+        first._advance()
+        assert timeline() is second
+        chart.hide()
+        second.toggle_play()
+        chart.show()
+        assert not second.playing and not second._timer.isActive()
+        second.toggle_play()
+        assert second._timer.isActive()
+        chart.set_option({"animation": False, "series": []})
+        assert not second._timer.isActive()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert len(chart.findChildren(QTimer)) == baseline
+        assert chart._timeline_timer is None
+        chart.set_option({"timeline": {"data": ["甲", "乙"]}})
+        assert not timeline().playing and timeline().current == 0
+    finally:
+        chart.close()
+        chart.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 @case("Blueprint 隐藏停止流动且恢复已有流动状态")
 def _():
     graph = BlueprintGraph()
