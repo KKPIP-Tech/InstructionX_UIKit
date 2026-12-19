@@ -15,7 +15,9 @@ if str(ROOT) not in sys.path:
 
 import collections  # noqa: E402
 import numpy as np  # noqa: E402
-from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
+from tests.perf.qt_workspace import passive  # noqa: E402
+from tests.perf.native_screen import read_window_client  # noqa: E402
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QFontMetricsF, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -24,6 +26,16 @@ from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
 from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
 from InstructionX_UIKit.blueprint import BlueprintCanvas, PinDirection  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
+
+
+def save_window(window, name):
+    """只读本次测试窗口客户区，不激活或截取其他应用。"""
+    assert window.windowHandle().isExposed()
+    image = read_window_client(window)
+    path = ROOT / "tests" / "shots" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    assert not image.isNull() and image.save(str(path))
+    return path
 
 
 def check_pin_labels(canvas, screenshot):
@@ -62,13 +74,12 @@ def main():
     app = QApplication(sys.argv)
     ThemeManager.instance().apply(app)
     window = MainWindow()
+    passive(window)
     window.show()
     errors = []
     completed = set()
 
     def check_charts():
-        if not activate_window(window):
-            errors.append("图表测试窗口未能置前")
         charts = window._page_cache["charts"].findChildren(ChartWidget)
         counts = collections.Counter(c._viewport.active_backend() for c in charts)
         print(f"[图表] 数量={len(charts)} 后端={dict(counts)}", flush=True)
@@ -84,8 +95,6 @@ def main():
         completed.add("charts")
 
     def check_blueprint():
-        if not activate_window(window):
-            errors.append("蓝图测试窗口未能置前")
         canvases = window.findChildren(BlueprintCanvas)
         counts = collections.Counter(c._viewport.active_backend() for c in canvases)
         print(f"[蓝图] 数量={len(canvases)} 后端={dict(counts)}", flush=True)
@@ -137,7 +146,7 @@ def main():
         (15200, finish),
     ]
     for delay, callback in steps:
-        QTimer.singleShot(delay, callback)
+        QTimer.singleShot(delay, window, callback)
     code = app.exec()
     return code or int(bool(errors) or completed != {"charts", "blueprint", "guide", "finish"})
 
