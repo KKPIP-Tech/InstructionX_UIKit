@@ -1,16 +1,12 @@
 # -*- coding: utf-8 -*-
-"""实时数据接入：无锁环形缓冲 + 帧合并（CHART_SPEC §8.4 流式形态）。
+"""实时数据接入：定长环形缓冲与帧合并（CHART_SPEC §8.4 流式形态）。
 
 **用途**：让高速采集的数据不阻塞界面，又能及时入图。
 
-**无锁单写单读环形缓冲（** :class:`RingBuffer` **）**
+**定长环形缓冲（** :class:`RingBuffer` **）**
 
-- 生产者（采集线程）先写数据，**最后**才更新「有效长度」；消费者先读长度，
-  再读 ``[0, 长度)``。因此消费者绝不会看到半写状态——这是无锁设计成立的
-  关键顺序约束。
-- 每个图表只允许**一个**写线程（多写者需自行串行化），读线程为 GUI 线程。
-- 容量在创建时确定，满了按「丢弃最旧」处理并计数（``dropped`` 可观测），
-  绝不阻塞生产者。
+- 采集线程写入和界面线程复制窗口时使用同一把锁，避免环绕覆盖时读到半批数据。
+- 数据转换和图表更新在锁外执行。写满时丢弃最旧的点并计入 ``dropped``。
 
 **帧合并（** :class:`FrameCoalescer` **）**
 
@@ -35,20 +31,21 @@ from array import array as _array
 
 
 class RingBuffer:
-    """定长环形缓冲：单写单读，写满丢最旧，生产者永不阻塞。
+    """定长环形缓冲，写满丢最旧，读取结果独立于后续写入。
 
     参数:
         capacity: 容量（点数）。滚动窗口长度即由此确定。
         dtype: ``"float64"``（默认）。
     """
 
-    __slots__ = ("_buf", "_cap", "_len", "_write", "_total", "_dropped")
+    __slots__ = ("_buf", "_cap", "_len", "_write", "_total", "_dropped", "_lock")
 
     def __init__(self, capacity: int = 4096, dtype: str = "float64") -> None:
         cap = int(capacity)
         if cap <= 0:
             raise ValueError(f"RingBuffer: capacity 必须为正，收到 {capacity!r}")
         self._cap = cap
+        self._lock = threading.Lock()
         if _np is not None:
             self._buf = _np.zeros(cap, dtype=_np.float64)
         else:
@@ -77,25 +74,26 @@ class RingBuffer:
 
     # -- 生产者 -----------------------------------------------------------
     def write(self, values) -> int:
-        """写入一批数值，返回实际写入点数（生产者线程调用）。
-
-        **顺序约束**：先写数据、最后更新 ``_len``——消费者看到旧长度时读到
-        的是完整的旧数据，不会读到半写状态。
-        """
+        """写入一批数值，返回本批保留在窗口中的点数。"""
         vals = _as_1d(values)
-        if vals is None or vals.size == 0:
+        if vals is None or not len(vals):
             return 0
-        n = int(vals.size)
+        with self._lock:
+            return self._write_batch(vals)
+
+    def _write_batch(self, vals):
+        """调用方已持锁，转换和采样均不进入临界区。"""
+        n = len(vals)
+        if _np is None:
+            vals = _array("d", vals[-self._cap:])
         if n >= self._cap:
             # 一次写入超过容量：只保留最新的 capacity 个点
-            vals = vals[-self._cap:]
-            n = self._cap
-            self._buf[:] = vals
+            self._buf[:] = vals[-self._cap:]
             self._write = 0
-            self._dropped += self._len + (int(vals.size) - n)
+            self._dropped += self._len + n - self._cap
             self._len = self._cap
             self._total += n
-            return n
+            return self._cap
         end = self._write + n
         if end <= self._cap:
             self._buf[self._write:end] = vals
@@ -118,30 +116,33 @@ class RingBuffer:
         """按时间顺序读取最近 ``count`` 个点（缺省读全部有效数据）。
 
         返回 numpy 数组（无 numpy 时为 list）；无数据返回 ``None``。
-        读线程为 GUI 线程；读取使用**当前**长度，不阻塞。
+        连续区间只复制一次，跨越缓冲末端时按时间顺序拼接。
         """
+        limit = None if count is None else max(0, int(count))
+        with self._lock:
+            return self._snapshot(limit)
+
+    def _snapshot(self, count=None):
+        """由持锁的消费者取得一致的窗口副本。"""
         n = self._len
-        if n <= 0:
-            return None
         if count is not None:
-            n = max(0, min(n, int(count)))
+            n = min(n, count)
         if n == 0:
             return None
         start = (self._write - n) % self._cap
         if start + n <= self._cap:
             out = self._buf[start:start + n]
-        else:
-            head = self._cap - start
-            if _np is not None:
-                out = _np.concatenate((self._buf[start:], self._buf[:n - head]))
-            else:
-                out = list(self._buf[start:]) + list(self._buf[:n - head])
-        return out.copy() if _np is not None else out
+            return out.copy() if _np is not None else list(out)
+        head = self._cap - start
+        if _np is not None:
+            return _np.concatenate((self._buf[start:], self._buf[:n - head]))
+        return list(self._buf[start:]) + list(self._buf[:n - head])
 
     def clear(self) -> None:
-        """清空（消费者调用；生产者需自行停止后再清）。"""
-        self._len = 0
-        self._write = 0
+        """清空窗口，保留历史累计计数。"""
+        with self._lock:
+            self._len = 0
+            self._write = 0
 
 
 def _as_1d(values):
@@ -215,15 +216,18 @@ class FrameCoalescer:
         arr = _as_1d(values)
         if arr is None or len(arr) == 0:
             return False
-        now = time.monotonic()
         with self._lock:
             self._pending.append(arr)
-            self._batches += 1
-            size = arr.size if hasattr(arr, "size") else len(arr)
-            self._points += int(size)
-            if now - self._last >= self._interval:
-                self._last = now
-                return True
+            return self._record(len(arr))
+
+    def _record(self, count):
+        """在同一临界区内登记实际投递点数和节拍。"""
+        self._batches += 1
+        self._points += count
+        now = time.monotonic()
+        if now - self._last >= self._interval:
+            self._last = now
+            return True
         return False
 
     def take(self):
@@ -255,12 +259,14 @@ class FrameCoalescer:
 class _WindowCoalescer(FrameCoalescer):
     """实时会话只记录待消费的范围，数据仅由定长窗口持有。"""
 
-    __slots__ = ("_ring", "_waiting")
+    __slots__ = ("_ring", "_waiting", "_closed")
 
     def __init__(self, ring, interval):
         super().__init__(interval)
         self._ring = ring
+        self._lock = ring._lock
         self._waiting = 0
+        self._closed = False
 
     @property
     def pending_points(self) -> int:
@@ -268,34 +274,38 @@ class _WindowCoalescer(FrameCoalescer):
             return self._waiting
 
     def push(self, values) -> bool:
-        """只登记投递节拍和点数，原始批次由会话写入窗口后即可释放。"""
+        return self._write(values)[1]
+
+    def _write(self, values):
+        """写入和登记在同一临界区完成，界面线程不会重复消费同一批数据。"""
         data = _as_1d(values)
         if data is None or not len(data):
-            return False
-        count = len(data)
-        now = time.monotonic()
+            return 0, False
         with self._lock:
-            self._batches += 1
-            self._points += count
+            if self._closed:
+                return 0, False
+            count = self._ring._write_batch(data)
             self._waiting = min(self._waiting + count, self._ring.capacity)
-            if now - self._last >= self._interval:
-                self._last = now
-                return True
-        return False
+            return count, self._record(len(data))
 
     def take(self):
         """取出整段最新窗口，避免为判断有无新数据合并所有原始批次。"""
         with self._lock:
-            if not self._waiting:
+            if self._closed or not self._waiting:
                 return None
             self._waiting = 0
             self._frames += 1
-        return self._ring.read()
+            return self._ring._snapshot()
 
     def reset(self):
         with self._lock:
             self._waiting = 0
             self._last = 0.0
+
+    def _close(self):
+        with self._lock:
+            self._closed = True
+            self._waiting = 0
 
 
 class StreamSession:
@@ -315,7 +325,7 @@ class StreamSession:
 
     设计要点：
 
-    - **写侧无锁**：``write`` 只写定长环形缓冲并投递合并器，绝不阻塞采集线程；
+    - **写侧有界**：``write`` 只写定长环形缓冲并登记待处理点数，读取窗口时短暂互斥；
     - **读侧在 GUI 线程**：由本会话创建的定时器按 ``interval``（默认 1/90 秒）
       取数并调用 ``option 追加 + 重绘``，因此不跨线程操作 Qt 对象；
     - **帧合并**：投递频率高于刷新节奏时按时间窗口聚合，一次投递成批入图，
@@ -359,13 +369,10 @@ class StreamSession:
 
     # -- 写侧（任意线程） -------------------------------------------------
     def write(self, values) -> int:
-        """写入一个或多个点；返回写入点数。可在任意线程调用，不阻塞。"""
+        """写入一个或多个点并返回本批保留点数，可在任意线程调用。"""
         if not self._alive:
             return 0
-        n = self.ring.write(values)
-        if n:
-            self.coalescer.push(values)
-        return n
+        return self.coalescer._write(values)[0]
 
     # -- 读侧（GUI 线程） -------------------------------------------------
     def _on_tick(self) -> None:
@@ -471,7 +478,7 @@ class StreamSession:
     def _apply(self, data) -> None:
         """把缓冲内容写入系列并请求重绘（保持既有调用语义）。
 
-        ``vals`` 直接透传 ``RingBuffer.read`` 的返回值（ndarray，零拷贝切片）：
+        ``vals`` 直接透传 ``RingBuffer`` 的窗口快照（独立 ndarray）：
         ``_deep_merge`` 会把 ndarray 按引用包成 ``NumericBuffer``，省掉每帧把
         整个窗口转成 list 的成本（实测 2 万点窗口：``update_option`` 由
         8.75 ms 降到 6.14 ms），同时保住渲染器的矢量映射快路径。
@@ -560,7 +567,7 @@ class StreamSession:
         """结束后不再参与图表的停用和恢复，也不保留待处理批次。"""
         self._alive = False
         self._active = False
-        self.coalescer.reset()
+        self.coalescer._close()
         sessions = getattr(self.chart, "_streams", None)
         if sessions and self in sessions:
             sessions.remove(self)
