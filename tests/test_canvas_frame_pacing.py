@@ -327,6 +327,82 @@ def _():
         manager.set_mode(old_mode)
 
 
+@check("蓝图首帧和同窗提前提交都包含最新位置，松手落点绘制后再交付选区")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QProgressBar, QVBoxLayout, QWidget
+
+    graph = BlueprintGraph()
+    for i, key in enumerate("ab"):
+        node = BlueprintNode("perf", key, node_id=key)
+        node.pos = QPointF(50 + i * 245, 75)
+        graph.add_node(node)
+    window = QWidget()
+    passive(window)
+    canvas = BlueprintCanvas(graph)
+    layout = QVBoxLayout(window)
+    layout.addWidget(canvas)
+    bar = QProgressBar(window)
+    layout.addWidget(bar)
+    window.resize(730, 425)
+    viewport = canvas._viewport
+    assert isinstance(viewport, CanvasBlueprintViewport)
+    draw = type(viewport).paint
+    ready, frames, selected = [], [], []
+
+    def observe(view, painter):
+        if view is viewport:
+            ready.append(view._static_scene is not None and view._component_scene is not None)
+        draw(view, painter)
+
+    def submit():
+        scene = viewport._canvas_renderer._component_scene
+        points = [c[1] for c in scene.commands if c[0] == "translate"] if scene else []
+        frames.append(points)
+
+    def verify(progress):
+        frames.clear()
+        bar.setValue(progress)
+        QCoreApplication.sendPostedEvents(window, QEvent.UpdateRequest)
+        latest = canvas.scene_to_view(graph.node("a").pos)
+        assert frames and all(latest in points for points in frames), (latest, frames)
+        assert not viewport._sync_dirty and not viewport._sync_timer.isActive()
+
+    try:
+        with patch.object(type(viewport), "paint", observe):
+            window.show()
+            assert QTest.qWaitForWindowExposed(window, 3000)
+            QTest.qWait(100)
+            assert ready and all(ready), ready
+            viewport.frameSubmitted.connect(submit)
+            canvas.selection_settled.connect(selected.append)
+            widget = canvas.node_widget("a")
+            initial = canvas.scene_to_view(widget.node.pos)
+            press = initial + QPointF(45, 13)
+            graph.clear_history()
+            canvas._node_press(widget, press, Qt.NoModifier)
+            canvas._drag_to(press + QPointF(13.5, 4.25))
+            verify(18)
+            canvas._drag_to(press + QPointF(23.25, 6.75))
+            viewport._sync_now()
+            canvas._drag_to(press + QPointF(45.5, 10.75))
+            verify(39)
+            canvas._end_drag(press + QPointF(56.5, 12.25))
+            assert not selected
+            verify(50)
+            assert not selected
+            QTest.qWait(120)
+            assert selected == [["a"]] and not canvas._selection_timer.isActive()
+            assert not viewport._sync_timer.isActive() and all(ready)
+            assert graph.undo() and not graph.undo()
+            verify(73)
+            assert canvas.scene_to_view(widget.node.pos) == initial
+    finally:
+        dispose(window)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
