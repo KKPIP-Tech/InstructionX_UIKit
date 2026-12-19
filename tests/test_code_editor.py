@@ -754,6 +754,39 @@ def _():
         close_editor(reference)
 
 
+@check("Diff 仅对唯一且保持次序的共有行复用操作区间，连续回滚与完整对比一致")
+def _():
+    from InstructionX_UIKit.code_editor import diff_editor
+
+    diff, full = DiffEditor(), DiffEditor()
+    old = [f"行{i}" for i in range(1010)]
+    new = ["首", *old[:14], "替换", old[15], "第二处", *old[17:800], *old[802:-1], "末"]
+    try:
+        diff.set_documents("\n".join(old), "\n".join(new))
+        assert diff.hunk_count() == 4
+        with patch.object(diff, "_alignment_is_stable", wraps=diff._alignment_is_stable) as stable:
+            for index in (1, 1, 0, 0):
+                hunk = diff._hunks[index]
+                expected = diff._opcodes_after_revert(index)
+                new[hunk.new_start:hunk.new_end] = old[hunk.old_start:hunk.old_end]
+                assert expected == diff_editor.diff_opcodes(old, new)
+                with patch.object(diff_editor, "diff_opcodes", side_effect=AssertionError("重复匹配")):
+                    assert diff.revert_hunk(index)
+                full.set_documents("\n".join(old), "\n".join(new))
+                compare_diff_views(diff, full)
+            assert stable.call_count == 1
+        for changed in (["首", *old, "首"], [*old[5:], *old[:5]]):
+            diff.set_documents("\n".join(old), "\n".join(changed))
+            assert diff._opcodes_after_revert(0) is None
+            with patch.object(diff_editor, "diff_opcodes", wraps=diff_editor.diff_opcodes) as match:
+                assert diff.revert_hunk(0) and match.call_count == 1
+            full.set_documents("\n".join(old), diff.new_text())
+            compare_diff_views(diff, full)
+    finally:
+        close_editor(diff)
+        close_editor(full)
+
+
 @check("Diff 旧视图被改写、存在折叠或重复行重新配对时回退全文重建")
 def _():
     diff, reference = DiffEditor(), DiffEditor()
