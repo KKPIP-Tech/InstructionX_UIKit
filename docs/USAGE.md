@@ -2238,9 +2238,11 @@ print(sess.stats)        # {"batches", "points", "frames", "merged", "dropped", 
 参数：`series`（名称或序号）、`window`（保留点数，决定内存上界）、`interval`（入图节奏，
 默认 1/90 秒）、`auto_scale`（是否自动跟随 y 范围）。
 
-设计要点：写入侧为**无锁单写单读环形缓冲**（先写数据、最后更新长度，故读不到半写状态；
-写满丢最旧且 `dropped` 可观测）；投递频率高于刷新节奏时由**帧合并**聚合，一次入图成批送达
-且不丢点；无新数据时不重绘。底层两个构件也可单独使用：
+写入与复制窗口时短暂互斥，保证采集线程环绕覆盖缓冲时，界面仍能取得同一时刻的完整快照。
+数据转换和绘制在锁外进行。每次写入返回该批保留的点数，`total_written` 统计累计输入点数，
+`dropped` 包含单批超出窗口容量的部分。会话按定时器节拍读取最新窗口，空闲时不重绘。
+关闭后会话不再接收数据或参与切页恢复。独立使用 `FrameCoalescer` 时，`take()` 仍会按顺序
+合并自上次读取以来的所有批次。
 
 ```python
 from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
