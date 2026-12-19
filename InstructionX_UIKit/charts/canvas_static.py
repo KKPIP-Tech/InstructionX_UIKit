@@ -17,6 +17,7 @@ from .axes import (
     chart_font,
     format_value,
 )
+from .canvas_labels import paint_label
 from .canvas_paths import path_from_qpainter
 
 __all__ = ["CanvasStaticScene", "build_static_scene", "static_scene_key"]
@@ -103,11 +104,7 @@ class CanvasStaticScene:
                     painter.scale(sx, sy)
                 elif kind == "text":
                     _kind, text, rect, font, color, align, baseline = command
-                    painter.setFont(font)
-                    painter.setFillStyle(color)
-                    painter.setTextAlign(align)
-                    painter.setTextBaseline(baseline)
-                    painter.fillText(text, rect)
+                    paint_label(painter, text, rect, font, color, align, baseline)
                 elif kind == "text_run":
                     _kind, labels, font, color, align, baseline = command
                     painter.setFont(font)

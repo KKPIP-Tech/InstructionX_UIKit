@@ -11,6 +11,7 @@ from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from .axes import GridCoord
 from .canvas_components import build_tooltip_scene
+from .canvas_labels import CanvasLabelCache
 from .canvas_static import build_static_scene, static_scene_key
 from .canvas_viewport import CanvasLineChartViewport, CanvasLineViewport
 from .canvas_visuals import build_component_scene, component_scene_key
@@ -185,9 +186,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._sync_timer = QTimer(self)
         self._sync_timer.setSingleShot(True)
         self._sync_timer.timeout.connect(self._sync_now)
-        # 同一窗口多图共享画笔时，切页或改文案后可能只显示部分中文字形。
-        # 画笔随视口释放，图形设备仍由顶层窗口的 QRhi 管理。
-        self.setSharedPainter(False)
+        # 同窗多图复用 Qt 画笔，避免大批视口各自初始化字体资源。
+        self.setSharedPainter(True)
         self.setFillColor(QColor(T("color.bg.base")))
         self.frameSubmitted.connect(self._emit_frames)
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
@@ -303,7 +303,21 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         if not self._ready or self._view is None:
             return
         self._canvas_renderer.synchronizeData(self)
-        self._canvas_renderer.paint(painter)
+        if not self.hasSharedPainter():
+            self._canvas_renderer.paint(painter)
+            return
+        # 共享资源随窗口持有。画笔切换后不能向新设备传入旧纹理句柄。
+        owner = self.window()
+        cache = getattr(owner, "_uikit_chart_labels", None)
+        if cache is None:
+            cache = owner._uikit_chart_labels = CanvasLabelCache(owner)
+        cache.begin(self, painter)
+        previous = getattr(painter, "_uikit_labels", None)
+        painter._uikit_labels = cache
+        try:
+            self._canvas_renderer.paint(painter)
+        finally:
+            painter._uikit_labels = previous
 
     def update(self, *_args):
         if not self._ready:

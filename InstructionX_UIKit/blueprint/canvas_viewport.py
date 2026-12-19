@@ -88,6 +88,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
 
     def __init__(self, canvas, parent=None):
         super().__init__(canvas, parent)
+        # 独立持有蓝图画笔与网格路径组，防止切页后缺少中文引脚字形。
+        self.setSharedPainter(False)
         self._scene_key = None
         self._flow_key = None
         self._direct_drag = None
