@@ -54,5 +54,13 @@
       500
     ],
     "sha256": "06046c706cdda0b02e73d5f1e37249fcda0d19e66733ac321249bb391190cdb0"
+  },
+  "chart_parent_visible_offscreen": {
+    "size": [778, 444],
+    "sha256": "d0f06745020efef89dae4e81b6faf1b0a1a9799470fbc6426bdbd3214bb2f358"
+  },
+  "host_parent_visible_offscreen": {
+    "size": [800, 500],
+    "sha256": "febff7590034eb5396f73e87e778181926d3158817f00ffa9dbd4b8a57aaedd8"
   }
 }
