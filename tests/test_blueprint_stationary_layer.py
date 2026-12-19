@@ -113,6 +113,47 @@ def check_selection(canvas, target):
     pixels(view)
 
 
+def check_command_reuse(canvas, target):
+    """对照完整矢量命令，检查选中、直接拖动和先选中再移动。"""
+    view = canvas._viewport
+    for select_first in (False, True):
+        canvas.clear_selection()
+        view._sync_now()
+        pixels(view)
+        original = view._component_scene
+        assert isinstance(original, canvas_scene._RestNodeScene)
+        start = canvas.scene_to_view(target.node.pos) + QPointF(9, 4)
+        span = original.spans[target.node.id]
+        with patch.object(canvas_scene, "_node", wraps=canvas_scene._node) as build:
+            canvas._node_press(target, start, Qt.NoModifier)
+            if select_first:
+                view._sync_now()
+                selected = view._component_scene
+                assert selected.bounds is original.bounds and selected.spans is original.spans
+                assert build.call_count == 1 and build.call_args.args[2] is target
+                assert selected.commands[:span.start] == original.commands[:span.start]
+                assert selected.commands[span.stop:] == original.commands[span.stop:]
+                assert selected.commands[span] != original.commands[span]
+                build.reset_mock()
+            canvas._drag_to(start + QPointF(65.25, 21.5))
+            view._sync_now()
+            assert build.call_count == 1 and build.call_args.args[2] is target
+        scene = view._component_scene
+        background = scene.background
+        assert background.commands == original.commands[:span.start] + original.commands[span.stop:]
+        # 禁用命令与图像的复用，再按同一叠放次序完整构建静止节点。
+        with patch.object(view, "_component_scene", None), patch.object(
+                canvas, "_canvas_drag_background", None):
+            fresh = canvas_scene._node_scenes(canvas, scene.key)
+        assert background.commands == fresh.background.commands
+        assert scene.commands == fresh.commands
+        assert canvas._canvas_drag_background is background
+        canvas._cancel_drag()
+        canvas.clear_selection()
+        view._sync_now()
+        pixels(view)
+
+
 def check_release(canvas, target):
     """一个提交周期内两次绘制，都不能提前释放静止层。"""
     from PySide6.QtCore import QCoreApplication, QEvent
@@ -172,6 +213,7 @@ def exercise(screen, mode):
         view = canvas._viewport
         assert view.active_backend() == "canvas-widget"
         target = canvas.node_widget("120")
+        check_command_reuse(canvas, target)
         check_release(canvas, target)
         check_selection(canvas, target)
         errors = []
@@ -223,7 +265,7 @@ def exercise(screen, mode):
         canvas.set_zoom(1.0)
         QTest.qWait(210)
         assert view._drag_canvas is view._drag_source is None
-        print(f"[通过] {mode} DPR {view.devicePixelRatioF()} 松手重复绘制、单节点复用、遮挡、取消、"
+        print(f"[通过] {mode} DPR {view.devicePixelRatioF()} 命令复用、松手重复绘制、遮挡、取消、"
               f"多选、重画、运行中与缩放，最大平均通道差 {max(errors):.6f}")
     finally:
         canvas._cancel_drag()
