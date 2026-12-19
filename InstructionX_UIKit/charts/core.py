@@ -548,6 +548,11 @@ class ChartAnimation(QObject):
     def stop(self) -> None:
         self._anim.stop()
 
+    def _finish_silently(self) -> None:
+        """调用方将统一请求绘制时，直接结束动画并切到最终值。"""
+        self.stop()
+        self._t = 1.0
+
     def is_running(self) -> bool:
         return self._anim.state() == QVariantAnimation.Running
 
@@ -1057,8 +1062,7 @@ class ChartWidget(QWidget):
         if self._option.get("animation", True):
             self.anim.start()
         else:
-            self.anim.stop()
-            self.anim.set_progress(1.0)
+            self.anim._finish_silently()
         self.update()
         self._perf.add("option_update_ms", time.perf_counter() - started)
 
@@ -1102,8 +1106,7 @@ class ChartWidget(QWidget):
         if self._option.get("animation", True):
             self.anim.start()
         else:
-            self.anim.stop()
-            self.anim.set_progress(1.0)
+            self.anim._finish_silently()
         self.update()
         self._perf.add("option_update_ms", time.perf_counter() - started)
 
@@ -1580,8 +1583,7 @@ class ChartWidget(QWidget):
         self._paint_only_dirty = True
         # 会话重新激活时会同步写回最新窗口，保留调用方暂停前启动的动画。
         if not self._restoring_streams:
-            self.anim.stop()
-            self.anim.set_progress(1.0)
+            self.anim._finish_silently()
         self.update()
         return True
 
