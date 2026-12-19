@@ -328,14 +328,20 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             self._sync_timer.start(0)
 
     def _sync_series_model(self, model):
-        model._visible = model._renderer.visible
+        renderer = model._renderer
+        model._visible = renderer.visible
         model._plot = QRectF(model._coord.plot) if isinstance(model._coord, GridCoord) else None
-        geometry = model._renderer._gpu_geometry
+        model._anim_t = self._chart.anim.t
+        geometry = renderer._gpu_geometry
         if geometry is not None:
             if model._screen_geometry is not geometry:
                 model.set_arrays(geometry)
-        elif model._source_points is not model._renderer._points:
-            model.set_paths(model._renderer._points)
+            return
+        # 与软件视口共用旧数据配对、断点和插值。完成帧恢复原始点列，
+        # 避免继续持有中间帧，也不为静止或流式折线重复构造路径。
+        points = renderer._animated_points(model._anim_t)
+        if model._source_points is not points:
+            model.set_paths(points)
 
     def _sync_now(self):
         if not self._chart._ui_active or not self.isVisible() or self._view is None:
