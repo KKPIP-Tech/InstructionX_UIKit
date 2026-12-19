@@ -267,7 +267,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             self._restore()
 
     def hideEvent(self, event):  # noqa: N802
-        if not self._ready:
+        # Qt 销毁顶层窗口时可能晚于 Python 清理属性才隐藏子视口。
+        if not getattr(self, "_ready", False):
             super().hideEvent(event)
             return
         if not event.spontaneous():
