@@ -127,6 +127,17 @@ class DiffHunk:
         return self.new_end - self.new_start
 
 
+@dataclass
+class _DiffColumn:
+    """一个视图列的正文、原文行号、操作类型和字符区间。"""
+
+    text: str
+    kinds: list
+    labels: list
+    chars: dict
+    right_labels: list = field(default_factory=list)
+
+
 def _merge_opcodes(ops):
     """合并相邻同类 opcode 并去掉零长度项，保证区间连续且无空段。"""
     out = []
@@ -807,16 +818,25 @@ class DiffEditor(QWidget):
         hunks = build_hunks(self._old_lines, self._new_lines, opcodes=ops)
         self._adds, self._dels = stats_from_opcodes(ops)
 
+        if reverted is None or not self._patch_reverted_rows(reverted, hunks):
+            self._hunks = hunks
+            left, right = self._build_side(self._old_lines, self._new_lines, hunks)
+            inline = self._build_inline(self._old_lines, self._new_lines, hunks, left, right)
+            self._render_side(left, right)
+            self._render_inline(inline)
+            for editor, column in ((self._ed_left, left), (self._ed_right, right),
+                                   (self._ed_inline, inline)):
+                editor.set_language(self._language)
+                editor.set_text(column.text)
+        self._finish_rebuild()
+
+    def _finish_rebuild(self):
         self._title_left.setText(self._old_title)
         self._title_right.setText(self._new_title)
         self._badge_left.setText(f"−{self._dels}")
         self._badge_right.setText(f"+{self._adds}")
         self._stats_label.setText(f"+{self._adds} −{self._dels}")
 
-        if reverted is None or not self._patch_reverted_rows(reverted, hunks):
-            self._hunks = hunks
-            self._render_side()
-            self._render_inline()
         self._view_versions = self._document_versions()
         self._refresh_backgrounds()
         self._apply_char_highlights()
@@ -1246,7 +1266,8 @@ class DiffEditor(QWidget):
         self._ed_inline.set_dual_line_labels(
             self._dual_provider(self._inline_kinds, self._inline_labels, self._inline_right_labels))
 
-    def _render_side(self) -> None:
+    @staticmethod
+    def _build_side(old, new, hunks):
         """构建并排两侧文本（含占位空行）并填充行类型表 / 行号表。
 
         行号对齐 VS Code：左栏显示旧文件真实行号、右栏显示新文件
@@ -1256,7 +1277,6 @@ class DiffEditor(QWidget):
         left_kinds, right_kinds = [], []
         left_labels, right_labels = [], []
         char_left, char_right = {}, {}   # bn -> [(c1, c2)] 字符级变更段
-        old, new = self._old_lines, self._new_lines
         prev_old = prev_new = 0
 
         def emit_equal(a0, a1, b0):
@@ -1268,7 +1288,7 @@ class DiffEditor(QWidget):
             left_labels.extend(range(a0 + 1, a1 + 1))
             right_labels.extend(range(b0 + 1, b0 + count + 1))
 
-        for hunk in self._hunks:
+        for hunk in hunks:
             emit_equal(prev_old, hunk.old_start, prev_new)
             hunk.side_line = len(left_lines)
             for tag, a0, a1, b0, b1 in hunk.ops:
@@ -1317,31 +1337,17 @@ class DiffEditor(QWidget):
                             segs_old, segs_new = _char_segments(
                                 old[a0 + old_i], new[b0 + new_i])
                             if segs_old:
-                                char_left[bn] = segs_old
+                                char_left[bn] = [(a, b, "delete") for a, b in segs_old]
                             if segs_new:
-                                char_right[bn] = segs_new
+                                char_right[bn] = [(a, b, "insert") for a, b in segs_new]
             prev_old, prev_new = hunk.old_end, hunk.new_end
         emit_equal(prev_old, len(old), prev_new)
 
-        self._side_left_kinds = left_kinds
-        self._side_right_kinds = right_kinds
-        self._side_left_labels = left_labels
-        self._side_right_labels = right_labels
-        self._ed_left.set_language(self._language)
-        self._ed_right.set_language(self._language)
-        self._bind_side_labels()
-        self._ed_left.set_text("\n".join(left_lines))
-        self._ed_right.set_text("\n".join(right_lines))
-        self._char_ranges[self._ed_left] = {
-            bn: [(a, b, "delete") for a, b in segs]
-            for bn, segs in char_left.items()
-        }
-        self._char_ranges[self._ed_right] = {
-            bn: [(a, b, "insert") for a, b in segs]
-            for bn, segs in char_right.items()
-        }
+        return (_DiffColumn("\n".join(left_lines), left_kinds, left_labels, char_left),
+                _DiffColumn("\n".join(right_lines), right_kinds, right_labels, char_right))
 
-    def _render_inline(self) -> None:
+    @staticmethod
+    def _build_inline(old, new, hunks, left_column, right_column):
         """构建内联视图文本（删除 / 插入按 diff 序穿插）与行类型表。
 
         行号对齐 VS Code 内联 diff：**双列行号**——左列 = 原始文件行号、
@@ -1354,10 +1360,9 @@ class DiffEditor(QWidget):
         # 并排视图已经确定了配对、占位和字符区间。内联视图只重排同一批行，
         # 不再进行第二次相似度匹配，也无需长期保存额外的差异模型。
         char_inline = {}
-        old, new = self._old_lines, self._new_lines
-        left, right = self._side_left_labels, self._side_right_labels
-        left_chars = self._char_ranges[self._ed_left]
-        right_chars = self._char_ranges[self._ed_right]
+        left, right = left_column.labels, right_column.labels
+        left_chars = left_column.chars
+        right_chars = right_column.chars
 
         def emit_equal(a0, a1, b0):
             lines.extend(old[a0:a1])
@@ -1366,14 +1371,14 @@ class DiffEditor(QWidget):
             right_labels.extend(range(b0 + 1, b0 + a1 - a0 + 1))
 
         prev_old = prev_new = 0
-        for hunk in self._hunks:
+        for hunk in hunks:
             emit_equal(prev_old, hunk.old_start, prev_new)
             hunk.inline_line = len(lines)
             row = hunk.side_line
             prev_old, prev_new = hunk.old_start, hunk.new_start
             while prev_old < hunk.old_end or prev_new < hunk.new_end:
                 a, b = left[row], right[row]
-                if self._side_left_kinds[row] == "equal":
+                if left_column.kinds[row] == "equal":
                     # 合并相邻差异块时夹在中间的未修改行只输出一次。
                     lines.append(old[a - 1])
                     kinds.append("equal")
@@ -1401,13 +1406,23 @@ class DiffEditor(QWidget):
                 row += 1
         emit_equal(prev_old, len(old), prev_new)
 
-        self._inline_kinds = kinds
-        self._inline_labels = labels
-        self._inline_right_labels = right_labels
-        self._ed_inline.set_language(self._language)
+        return _DiffColumn("\n".join(lines), kinds, labels, char_inline, right_labels)
+
+    def _render_side(self, left, right) -> None:
+        self._side_left_kinds = left.kinds
+        self._side_right_kinds = right.kinds
+        self._side_left_labels = left.labels
+        self._side_right_labels = right.labels
+        self._char_ranges[self._ed_left] = left.chars
+        self._char_ranges[self._ed_right] = right.chars
+        self._bind_side_labels()
+
+    def _render_inline(self, inline) -> None:
+        self._inline_kinds = inline.kinds
+        self._inline_labels = inline.labels
+        self._inline_right_labels = inline.right_labels
+        self._char_ranges[self._ed_inline] = inline.chars
         self._bind_inline_labels()
-        self._ed_inline.set_text("\n".join(lines))
-        self._char_ranges[self._ed_inline] = char_inline
         self._prefix_overlay.update()
 
     # ------------------------------------------------------------------
