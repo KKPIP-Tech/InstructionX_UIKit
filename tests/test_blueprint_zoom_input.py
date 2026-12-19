@@ -11,7 +11,7 @@ if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "mi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
@@ -20,6 +20,20 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, expose, passive
+
+
+class RaiseProbe(QObject):
+    """记录真实控件层级变化时的刷新开关，不吞掉输入或重绘事件。"""
+
+    def __init__(self, widget):
+        super().__init__(widget)
+        self.states = []
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.ZOrderChange:
+            self.states.append(obj.updatesEnabled())
+        return False
 
 
 def exercise(screen, backend):
@@ -78,6 +92,8 @@ def exercise(screen, backend):
         zoom(120)
         zoom(120)
         press = canvas.scene_to_view(start) + QPointF(44, 12)
+        widget = canvas.node_widget("first")
+        probe = RaiseProbe(widget)
         mouse(QEvent.MouseButtonPress, press)
         assert canvas._drag and tuple(canvas._drag[1]) == ("first",)
         assert canvas._zoom_window is None and not canvas._gesture_deferred
@@ -88,12 +104,14 @@ def exercise(screen, backend):
         assert not canvas._drag_moved and first.pos == start
         mouse(QEvent.MouseButtonRelease, jitter)
         assert not graph.can_undo() and first.pos == start
+        assert not probe.states and widget.updatesEnabled()
 
         mouse(QEvent.MouseButtonPress, press)
         delta = QPointF(13.4, 6.8)
         mouse(QEvent.MouseMove, press + delta)
         assert (first.pos - start - delta / canvas.zoom()).manhattanLength() < 1e-6
-        widget = canvas.node_widget("first")
+        assert probe.states == [backend != "canvas"], (backend, probe.states)
+        widget.removeEventFilter(probe)
         assert widget.updatesEnabled() == (backend != "canvas")
         # 松手在最后一次移动之后反向越过按下点，只记录一条撤销。
         final = QPointF(15.8, -9.4)
