@@ -39,6 +39,24 @@ finished = False
 
 def start():
     demo.form.controls["threaded"].setChecked(True)
+    demo.form.controls["points"].setValue(5_000_000)
+    demo.showMinimized()
+    assert demo._needs_load and demo._worker.obsolete
+    end = time.monotonic() + 8
+    while demo._worker is not None and time.monotonic() < end:
+        QTest.qWait(30)
+    assert demo.isMinimized() and demo._worker is None
+    for count in (50_000, 800_000, 550_000):
+        demo.form.controls["points"].setValue(count)
+        assert demo._needs_load and not demo._benchmark_timer.isActive()
+        assert demo._worker is None and demo._pending_count is None
+    demo.showNormal()
+    end = time.monotonic() + 8
+    while (demo._worker is not None or demo._needs_load or demo._benchmark_pending):
+        assert time.monotonic() < end, "还原后未完成最后一次参数对应的加载与测量"
+        QTest.qWait(30)
+    assert len(demo._ys) == 550_000 and demo._threaded_used
+    print("[通过] 最小化时取消未完成请求，还原后只生成最后选择的点数", flush=True)
     demo.form.controls["points"].setValue(750_000)
     assert demo._worker is not None
     demo.form.controls["live"].setChecked(True)
@@ -57,6 +75,17 @@ def poll():
 
 def exercise(sess):
     sensor = demo._sensor
+    demo.showMinimized()
+    paused, elapsed = sess.ring.total_written, demo._live_elapsed()
+    QTest.qWait(350)
+    assert demo.isMinimized() and not sensor.isRunning()
+    assert not demo._fps_timer.isActive() and not sess._timer.isActive()
+    assert sess.ring.total_written == paused and demo._live_elapsed() == elapsed
+    demo.showNormal()
+    QTest.qWait(300)
+    assert sess is demo._sess and sensor is demo._sensor and sensor.isRunning()
+    assert sess.ring.total_written > paused and demo._live_elapsed() > elapsed
+    print("[通过] 窗口最小化期间采样数和有效采样时长保持不变", flush=True)
     demo.hide()
     paused = sess.ring.total_written
     QTest.qWait(220)
