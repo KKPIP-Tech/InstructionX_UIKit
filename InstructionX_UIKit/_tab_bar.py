@@ -50,6 +50,21 @@ class _TabBar(QTabBar):
                 return side, button
         return None, None
 
+    def keyPressEvent(self, event):
+        # Qt 标签的默认关闭按钮不在 Tab 焦点链中。只响应标题本身的按键，
+        # 让内容编辑器、宿主快捷键和自定义按钮保留各自的行为。
+        if (self.hasFocus() and event.key() == Qt.Key_Delete
+                and event.modifiers() == Qt.NoModifier and self.tabsClosable()):
+            index = self.currentIndex()
+            if index >= 0 and self.isTabEnabled(index) and self.isTabVisible(index):
+                _, button = self._close_button(index)
+                if button is not None and button.isEnabled() and button.isVisibleTo(self):
+                    event.accept()
+                    if not event.isAutoRepeat():
+                        self.tabCloseRequested.emit(index)
+                    return
+        super().keyPressEvent(event)
+
     def _adopt_close(self, index):
         """仅在 Qt 新建默认按钮时记录，避免按当前平台的左右习惯推测。"""
         position = self.style().styleHint(QStyle.SH_TabBar_CloseButtonPosition, None, self)

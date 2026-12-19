@@ -49,6 +49,7 @@ class TabExample(Card):
         home = _note(self, "使用说明", "首页常驻。其余标签可以编辑、拖动排序和关闭。")
         home.setReadOnly(True)
         self.tabs.add_tab("home", home, "首页", closable=False)
+        self.tabs.setTabToolTip(0, "首页固定，不能关闭")
         self.tabs.tab_close_requested.connect(self._close)
         self.tabs.currentChanged.connect(self._refresh)
         self.tabs.tabBar().tabMoved.connect(self._refresh)
@@ -63,7 +64,11 @@ class TabExample(Card):
         self._serial += 1
         key = f"note-{self._serial}"
         title = f"笔记 {self._serial}"
-        self.tabs.add_tab(key, _note(self, title, f"{title}\n可以改写这里的内容。"), title)
+        self._add_note(key, title, f"{title}\n可以改写这里的内容。")
+
+    def _add_note(self, key, title, text):
+        index = self.tabs.add_tab(key, _note(self, title, text), title)
+        self.tabs.setTabToolTip(index, "聚焦标签标题后按 Delete 请求关闭")
         self.tabs.set_current_tab(key)
         self._refresh()
 
@@ -86,9 +91,7 @@ class TabExample(Card):
             return
         key, title, text = self._last
         self._last = None
-        self.tabs.add_tab(key, _note(self, title, text), title)
-        self.tabs.set_current_tab(key)
-        self._refresh()
+        self._add_note(key, title, text)
 
     def _refresh(self, *_args):
         room = self.tabs.count() < 8
@@ -104,7 +107,7 @@ def create_tabs_page() -> QWidget:
     return make_page(
         "TabWorkspace 标签工作区",
         "拖动标签可调整顺序，标签标识始终保持不变。修改一条笔记并关闭，再恢复上次关闭的记录。"
-        "此页最多打开 8 个标签。",
+        "聚焦标签标题后，用方向键切换，按 Delete 关闭当前笔记。首页固定，此页最多打开 8 个标签。",
         [TabExample()],
     )
 
