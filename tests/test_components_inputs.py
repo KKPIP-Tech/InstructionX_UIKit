@@ -342,6 +342,52 @@ def _():
     r.setEnabled(False)
 
 
+@check("评分键盘按步进变更，边界和只读不多发信号且焦点按主题切换")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button, Rating
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    start = Button("上一项", parent=root)
+    rating = Rating(value=3.5, allow_half=True, parent=root)
+    layout.addWidget(start)
+    layout.addWidget(rating)
+    root.show()
+    QTest.qWait(45)
+    try:
+        for mode in ("dark", "light"):
+            ThemeManager.instance().set_mode(mode)
+            start.setFocus()
+            _APP.processEvents()
+            before = rating.grab().toImage()
+            QTest.keyClick(start, Qt.Key_Tab)
+            _APP.processEvents()
+            assert rating.hasFocus() and rating.grab().toImage() != before
+        seen = []
+        rating.valueChanged.connect(seen.append)
+        for key in (Qt.Key_Right, Qt.Key_Up, Qt.Key_End, Qt.Key_Right, Qt.Key_Home, Qt.Key_Left):
+            QTest.keyClick(rating, key)
+        assert_eq(seen, [4, 4.5, 5, 0])
+        QTest.keyClick(rating, Qt.Key_Right, Qt.ControlModifier)
+        rating.set_read_only(True)
+        QTest.keyClick(rating, Qt.Key_End)
+        assert rating.hasFocus() and rating.value() == 0
+        rating.set_value(4, animate=False)
+        QTest.qWait(250)
+        assert rating._display == 4
+        rating.set_read_only(False)
+        rating.set_allow_half(False)
+        QTest.keyClick(rating, Qt.Key_Down)
+        assert rating.value() == 3
+    finally:
+        root.close()
+        root.deleteLater()
+        ThemeManager.instance().set_mode("light")
+
+
 @check("color_picker: ColorPicker 信号与文本")
 def _():
     from PySide6.QtGui import QColor
