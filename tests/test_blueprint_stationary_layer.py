@@ -75,6 +75,44 @@ def compare_drag(canvas, target, position):
     return error
 
 
+def check_selection(canvas, target):
+    view = canvas._viewport
+    previous = view._drag_source
+    original = pixels(view)
+    layer = view._drag_canvas
+    start = canvas.scene_to_view(target.node.pos) + QPointF(9, 4)
+    canvas._node_press(target, start, Qt.NoModifier)
+    view._sync_now()
+    pressed = pixels(view)
+    scene = view._component_scene
+    assert view._drag_source is previous and view._drag_canvas is layer
+    assert scene.foreground and len(scene.pieces) == 4
+    assert scene.key.selection[0] == ("120",)
+    assert len(scene.foreground.commands) == len(canvas_scene._local_commands(target)) + 4
+    assert np.any(original != pressed)
+    canvas._end_drag(start)
+    canvas.clear_selection()
+    view._sync_now()
+    assert_same(pixels(view), original)
+    assert view._drag_source is previous and view._component_scene.pieces is None
+    # 先补绘选中态，随后更改另一节点。不能在带旧文字的底层继续只补绘边框。
+    canvas.select_nodes(["120"])
+    view._sync_now()
+    pixels(view)
+    assert view._component_scene.pieces and view._drag_source is previous
+    node = canvas.graph.node("119")
+    old = node.title
+    node.set_title("内容更新")
+    view._sync_now()
+    pixels(view)
+    assert view._drag_source is not previous and view._component_scene.pieces is None
+    assert any(cmd[:2] == ("text", "内容更新") for cmd in view._component_scene.commands)
+    canvas.clear_selection()
+    node.set_title(old)
+    view._sync_now()
+    pixels(view)
+
+
 def exercise(screen, mode):
     ThemeManager.instance().set_mode(mode)
     canvas = create_canvas()
@@ -87,6 +125,7 @@ def exercise(screen, mode):
         view = canvas._viewport
         assert view.active_backend() == "canvas-widget"
         target = canvas.node_widget("120")
+        check_selection(canvas, target)
         errors = []
         for delta in (QPointF(145.75, 22.5), QPointF(-151.25, -62.5)):
             errors.append(compare_drag(canvas, target, delta))
