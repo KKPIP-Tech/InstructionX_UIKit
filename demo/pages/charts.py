@@ -1566,7 +1566,7 @@ class MassiveDataDemo(QWidget):
             return
         n = self._n if self._ys is None else len(self._ys)
         parts = [f"数据点数 {n:,}",
-                 f"实际渲染 {res['points']:,}"]
+                 f"采样后绘制点数 {res['points']:,}"]
         if getattr(self, "_gen_ms", 0):
             parts.append(f"数据生成 {self._gen_ms} ms"
                          + ("（后台线程）" if getattr(self, "_threaded_used",
