@@ -928,7 +928,7 @@ class CodeEditor(QWidget):
         else:
             self._regions.set_bracket_pair([])
 
-    def _bracket_start_depths(self) -> list:
+    def _bracket_start_depths(self, raw=None) -> list:
         """每个 block 起始处的括号嵌套深度（供视口着色使用缓存）。"""
         doc = self._text.document()
         n = doc.blockCount()
@@ -937,8 +937,9 @@ class CodeEditor(QWidget):
             return cache
         # 原始段落分隔符和 QTextBlock 一一对应，保留软换行所在的块。
         # 只缓存每行的深度，不持有第二份文档或 QTextBlock 列表。
-        raw = doc.toRawText()
-        if _BRACKET_RE.search(raw) is None:
+        if raw is None:
+            raw = doc.toRawText()
+        if not any(ch in raw for ch in _BRACKETS):
             depths = [0] * n
         else:
             depths = []
@@ -1584,9 +1585,11 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     # 折叠（基于缩进）
     # ------------------------------------------------------------------
-    def _line_indents(self) -> list:
+    def _line_indents(self, raw=None) -> list:
         """按 Qt 文本块统计缩进列数，空行记为 None，软换行不另计一行。"""
-        raw = self._text.document().toRawText().replace("\u00a0", " ")
+        if raw is None:
+            raw = self._text.document().toRawText()
+        raw = raw.replace("\u00a0", " ")
         indents = []
         for line in raw.split("\u2029"):
             if not line:
@@ -1604,7 +1607,7 @@ class CodeEditor(QWidget):
         """单次扫描生成折叠区间，段尾不纳入连续空行。"""
         doc = self._text.document()
         # 原地编辑可能令旧折叠点失效，需先恢复隐藏块。整篇替换已生成可见的新块。
-        if not new_document:
+        if not new_document and self._folded:
             block = doc.firstBlock()
             while block.isValid():
                 if not block.isVisible():
@@ -1615,7 +1618,14 @@ class CodeEditor(QWidget):
         stack = []
         previous = 0
         previous_indent = 0
-        for line, indent in enumerate(self._line_indents(), 1):
+        # 折叠和括号共享同一次 Qt 文本读取。无缩进时无需逐行拆分或计算层级。
+        raw = doc.toRawText()
+        if self._bracket_colorization:
+            self._bracket_start_depths(raw)
+        indented = (raw.startswith((" ", "\t", "\u00a0"))
+                    or any("\u2029" + ch in raw for ch in " \t\u00a0"))
+        indents = self._line_indents(raw) if indented else ()
+        for line, indent in enumerate(indents, 1):
             if indent is None:
                 continue
             while stack and stack[-1][0] >= indent:
