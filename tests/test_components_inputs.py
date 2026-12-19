@@ -118,6 +118,70 @@ def _():
     assert_true(not b4.isEnabled(), "禁用态")
 
 
+@check("圆形按钮由布局自行定宽，加载保留名称和原文字，结束恢复原图")
+def _():
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from InstructionX_UIKit import DensityManager
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    layout = QHBoxLayout(root)
+    button = Button("+", variant="primary", shape="circle")
+    button.setAccessibleName("添加")
+    layout.addWidget(button)
+    layout.addStretch(1)
+    manager = DensityManager(root)
+    root.resize(280, 96)
+    root.show()
+    theme = ThemeManager.instance()
+    original = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for density in ("compact", "standard", "touch", "compact"):
+                manager.apply(density)
+                _APP.processEvents()
+                height = manager.spec.control_height
+                button.clearFocus()
+                expected = (height, height)
+                assert_eq(button.size().toTuple(), expected, density)
+                plain = button.grab().toImage()
+                button.set_loading(True)
+                _APP.processEvents()
+                button._spin.pause()
+                button._spin.setCurrentTime(0)
+                assert_eq(button.size().toTuple(), expected, density)
+                assert_eq(button.text(), "+")
+                assert_eq(button.accessibleName(), "添加")
+                busy = button.grab().toImage()
+                assert_true(busy != plain, "加载后需显示旋转弧")
+                button.setText("")
+                assert_eq(button.grab().toImage(), busy, "不应在弧旁叠画原符号")
+                # 0 度起笔的 270 度弧穿过三个轴端点，两侧均不应触及边缘。
+                y = busy.height() // 2 - 1
+                ink = [x for x in range(1, busy.width() - 1)
+                       if busy.pixelColor(x, y) == QColor(T("color.on.primary"))]
+                assert_true(ink and min(ink) > 1 and max(ink) < busy.width() - 2, ink)
+                assert_true(abs(min(ink) + max(ink) - busy.width() + 1) <= 2, ink)
+                button.setText("+")
+                button.set_loading(False)
+                _APP.processEvents()
+                assert_eq(button.grab().toImage(), plain, "退出加载应恢复原图")
+                button.set_shape("round")
+                _APP.processEvents()
+                assert_true(button.maximumWidth() > height, "切换形状应解除正圆宽度")
+                button.set_shape("circle")
+                _APP.processEvents()
+                assert_eq(button.size().toTuple(), expected)
+    finally:
+        root.close()
+        root.deleteLater()
+        theme.set_mode(original)
+
+
 @check("加载态取消未完成按压，快捷键和按钮组不会重复提交")
 def _():
     from PySide6.QtCore import Qt
