@@ -339,7 +339,7 @@ class StreamSession:
         series: 系列名（``series[].name``）或 0 起序号；缺省取第一个系列。
         window: 保留的最近点数（决定环形缓冲容量与内存上界）。
         interval: 入图节奏（秒），默认 1/90。
-        auto_scale: 是否在每次入图后自动跟随数据范围（默认 True）。
+        auto_scale: 自动跟随数据范围（默认 True），独立量程计算最多每秒 8 次。
     """
 
     def __init__(self, chart, series=0, window: int = 20000,
@@ -353,7 +353,8 @@ class StreamSession:
         self._alive = True
         self._active = True
         self._last_axis_sync = None
-        self._last_axis_range = None
+        self._pending_axis = None
+        self._axis_version = None
         #: 上一次入图的实际计算耗时（秒），见 :meth:`_on_tick`
         self.last_apply_seconds = 0.0
         #: 相邻两次真正入图的间隔（秒），见 :meth:`_on_tick`
@@ -386,6 +387,8 @@ class StreamSession:
             return
         data = self.coalescer.take()
         if data is None:
+            if self._pending_axis is not None:
+                self._settle_axis()
             return
         t0 = time.perf_counter()
         try:
@@ -430,40 +433,67 @@ class StreamSession:
         if not active:
             self._timer.stop()
             self._last_apply_at = 0.0
+            self._pending_axis = None
             return
         self._timer.start()
         self._last_axis_sync = None
+        self._pending_axis = None
         data = self.coalescer.take()
         if data is None:
             data = self.ring.read()
         if data is not None:
             self._apply(data)
 
-    def _fixed_y_axis(self) -> bool:
-        coord = self.chart.primary_coord()
-        axis = getattr(coord, "y_axis", None)
-        if axis is None or str(getattr(axis, "type", "")) != "value":
-            return False
-        if self._last_axis_range is not None:
-            low, high = self._last_axis_range
-            try:
-                if float(axis.min) == low and float(axis.max) == high:
-                    return False
-            except (TypeError, ValueError):
-                pass
+    def _axis_mode(self, renderer):
+        """只有单条自由量程折线可按自身范围加边距，其余由所属坐标系统一统计。"""
+        coord = self.chart.coord_for(renderer.opt)
+        if coord is None:
+            return None
+        if coord.kind == "grid":
+            axis = coord.x_axis if coord._horizontal_bars else coord.y_axis
+        elif coord.kind == "singleAxis":
+            axis = coord.axis
+        elif coord.kind == "polar":
+            axis = coord.radius_axis
+        else:
+            return None
+        if axis.type != "value" or axis._fixed_range():
+            return None
+        if (coord.kind == "grid" and not coord._horizontal_bars
+                and len(self.chart.series_renderers) == 1
+                and renderer.opt.get("type", "line") == "line"
+                and axis.min is None and axis.max is None):
+            return "line"
+        return "shared"
 
-        def valid(value):
-            try:
-                return math.isfinite(float(value))
-            except (TypeError, ValueError):
-                return False
-
-        return valid(axis.min) and valid(axis.max)
+    def _settle_axis(self):
+        """最后一批落在限频间隔内时，只校正仍属本次写入的坐标，不重放数据。"""
+        pending = self._pending_axis
+        if pending is None or self._last_axis_sync is None or time.monotonic() - self._last_axis_sync < 0.125:
+            return
+        self._pending_axis = None
+        idx = self._resolve_series_index()
+        if not self.auto_scale or idx < 0:
+            return
+        renderer = self.chart.series_renderers[idx]
+        if pending != (self.chart._opt_version, idx, renderer._stream_revision):
+            return
+        mode = self._axis_mode(renderer)
+        if not mode:
+            return
+        coord = self.chart.coord_for(renderer.opt)
+        if mode == "line":
+            bounds = self._auto_axis_range(renderer.data_view())
+            if bounds == coord._stream_y_range:
+                return
+            coord._stream_y_range = bounds
+        self.chart._settle_stream_axes()
+        self._last_axis_sync = time.monotonic()
 
     def _auto_axis_range(self, values):
         """计算带 5% 边距的有限值范围；无有效值时返回 None。"""
         if _np is not None:
-            array = _np.asarray(values, dtype=_np.float64)
+            array = _np.asarray(getattr(values, "raw", values), dtype=_np.float64)
             finite = array[_np.isfinite(array)]
             if finite.size == 0:
                 return None
@@ -497,19 +527,22 @@ class StreamSession:
             return
         atomic = getattr(chart, "_apply_stream_data", None)
         if callable(atomic):
-            if self.auto_scale and len(vals) and not self._fixed_y_axis():
-                now = time.monotonic()
-                if self._last_axis_sync is None \
-                        or now - self._last_axis_sync >= 0.125:
-                    y_range = self._auto_axis_range(vals)
-                    if y_range is not None and y_range != self._last_axis_range:
-                        if atomic(vals, series=idx, y_range=y_range):
-                            self._last_axis_range = y_range
-                    else:
-                        atomic(vals, series=idx, refresh_axes=False)
-                    self._last_axis_sync = now
-                    return
-            return atomic(vals, series=idx, refresh_axes=False)
+            self._pending_axis = None
+            renderer = chart.series_renderers[idx]
+            mode = self._axis_mode(renderer) if self.auto_scale and len(vals) else None
+            if not mode:
+                return atomic(vals, series=idx, refresh_axes=False)
+            now = time.monotonic()
+            if (self._axis_version == chart._opt_version and self._last_axis_sync is not None
+                    and now - self._last_axis_sync < 0.125):
+                if atomic(vals, series=idx, refresh_axes=False):
+                    self._pending_axis = (chart._opt_version, idx, renderer._stream_revision)
+                return
+            bounds = self._auto_axis_range(vals) if mode == "line" else None
+            if atomic(vals, series=idx, y_range=bounds, refresh_axes=True):
+                self._last_axis_sync = now
+                self._axis_version = chart._opt_version
+            return
         # 旧宿主若不支持原子提交，完整保留其他系列及样式。
         setter = getattr(chart, "set_stream_data", None)
         if callable(setter) and not (self.auto_scale and len(vals)):
@@ -536,6 +569,7 @@ class StreamSession:
         """结束后不再参与图表的停用和恢复，也不保留待处理批次。"""
         self._alive = False
         self._active = False
+        self._pending_axis = None
         self.coalescer._close()
         sessions = getattr(self.chart, "_streams", None)
         if sessions and self in sessions:

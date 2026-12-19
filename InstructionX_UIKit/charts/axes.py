@@ -728,6 +728,7 @@ class GridCoord(Coord):
         self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
         self.y_axis = AxisModel(yopt, "value")
         self._horizontal_bars = False
+        self._stream_y_range = None
         grid = dict(self.option.get("grid") or {})
         self._m_left = _parse_margin(grid.get("left"), 48)
         self._m_right = _parse_margin(grid.get("right"), 24)
@@ -759,6 +760,10 @@ class GridCoord(Coord):
         if value_axis.type == "value":
             if value_axis._fixed_range():
                 value_axis.set_extent()
+            elif self._stream_y_range is not None and value_axis is self.y_axis:
+                low, high = self._stream_y_range
+                value_axis.vmin, value_axis.vmax = low, high
+                _, _, value_axis._ticks = nice_ticks(low, high)
             else:
                 value_axis.set_extent(*_grid_value_extent(grid_series))
         if self._horizontal_bars:

@@ -401,6 +401,7 @@ class SeriesRenderer:
         self.chart = chart
         self.opt = dict(opt or {})
         self.name = str(self.opt.get("name") or "")
+        self._stream_revision = 0
         #: 系列显隐（legend 点击切换；默认显示）
         self.visible = bool(self.opt.get("selected", True))
         #: update_option 前的旧数据（core 注入，用于动画插值）
@@ -1111,7 +1112,12 @@ class ChartWidget(QWidget):
         注意：大数组的还原是 O(n)（150 万点约 50~100 ms），因此**不要在
         高频路径调用本方法**；它面向「取一份当前配置」的常规用法。
         """
-        return _unwrap_option(self._option)
+        snapshot = _unwrap_option(self._option)
+        coord = self.primary_coord()
+        if isinstance(coord, GridCoord) and coord._stream_y_range is not None:
+            low, high = coord._stream_y_range
+            snapshot["yAxis"] = dict(snapshot.get("yAxis") or {}, min=low, max=high)
+        return snapshot
 
     def _option_ref(self) -> dict:
         """当前 option 的内部引用（无拷贝；仅 charts 包内部热路径使用）。"""
@@ -1550,31 +1556,21 @@ class ChartWidget(QWidget):
             return False
         previous = series_option.get("data")
         renderers[idx].opt["data"] = data
+        renderers[idx]._stream_revision += 1
         series_option["data"] = data
         length_changed = self._stream_len.get(idx) != length
         self._stream_len[idx] = length
+        coord = self.coord_for(series_option)
+        if isinstance(coord, GridCoord) and (refresh_axes is not False or y_range is not None):
+            # 自动量程只属于当前画面，切换配置时不能把上次算出的边界当成调用方约束。
+            coord._stream_y_range = y_range
         if refresh_axes is None:
             # 公开入口也接受同长度的新横坐标和量程。固定纵轴的标量流只需看长度。
-            coord = self.coord_for(series_option)
             refresh_axes = not (
                 isinstance(coord, GridCoord) and coord.y_axis.type == "value"
                 and coord.y_axis._fixed_range()
                 and isinstance(previous, NumericBuffer) and isinstance(data, NumericBuffer))
         if length_changed or refresh_axes or y_range is not None:
-            if y_range is not None:
-                low, high = y_range
-                axis_option = self._option.get("yAxis")
-                if not isinstance(axis_option, dict):
-                    axis_option = self._option["yAxis"] = {}
-                axis_option["min"] = low
-                axis_option["max"] = high
-                for coord in self._coords:
-                    axis = getattr(coord, "y_axis", None)
-                    if axis is not None:
-                        axis.opt["min"] = low
-                        axis.opt["max"] = high
-                        axis.min = low
-                        axis.max = high
             self._refresh_axes_extent()
         self._layout_key = None
         self._paint_only_dirty = True
@@ -1584,6 +1580,15 @@ class ChartWidget(QWidget):
             self.anim.set_progress(1.0)
         self.update()
         return True
+
+    def _settle_stream_axes(self) -> None:
+        """刷新限频期间收到的最新量程，坐标未变时保留已有帧。"""
+        previous = self._static_layer_key()
+        self._refresh_axes_extent()
+        if previous != self._static_layer_key():
+            self._layout_key = None
+            self.invalidate_series_layer()
+            self.update()
 
     def _refresh_axes_extent(self) -> None:
         """让各坐标系按当前 option 重算轴范围，同步可视窗口。
