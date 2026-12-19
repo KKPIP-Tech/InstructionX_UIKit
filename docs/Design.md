@@ -392,7 +392,7 @@
 
 - QSS 盒模型为内容盒：`min-height/max-height = 总高 - 2*边框(1px)`，按钮与输入框内容盒为 20 / 26 / 32。
 - `QAbstractSpinBox` 系列（SpinBox / DateEdit / TimeEdit）与一般输入同口径，内容盒同为 20 / 26 / 32，不再单独做 +3px 补偿。
-- Switch 提供 sm / md / lg 三档（40×22 / 52×28 / 64×34 滑轨）；Avatar 提供 sm/md/lg（22/28/34）及像素自定义；Spinner 按 sm/md/lg 对应 16/24/32。
+- Switch 提供 sm / md / lg 三档（40×22 / 52×28 / 64×34 滑轨）。宿主应用 Touch 密度时滑轨为 84×44，手柄可移动一个完整直径。Avatar 提供 sm/md/lg（22/28/34）及像素自定义。Spinner 按 sm/md/lg 对应 16/24/32。
 - 尺寸一律通过 `set_property(widget, "size", "sm"/"md"/"lg")` 或组件构造参数 `size=` 设置，内部自动映射 `uiksize` 动态属性（原因见 §11.3）。
 
 ## 11. QSS 约定
