@@ -661,6 +661,33 @@ def _():
         close_editor(diff)
 
 
+@check("Diff 稀疏差异仅扫描变更块并按需格式化双列行号")
+def _():
+    diff = DiffEditor()
+    try:
+        old = [f"原文{i}" for i in range(8000)]
+        new = ["头", *old[:20], "增加一", "增加二", *old[20:7654],
+               *old[7656:7997], "末", old[7998], "末二"]
+        with patch.object(DiffEditor, "_dual_label", wraps=DiffEditor._dual_label) as label:
+            diff.set_documents("\n".join(old), "\n".join(new))
+            assert label.call_count < 100
+            provider = diff.inline_editor().dual_line_label_provider()
+            assert provider(0) is None and provider(1) == (None, "1+", "+")
+            assert provider(21) == ("20", "21", None)
+            assert provider(24) == ("21", "24", None)
+        dual = diff.inline_dual_labels()
+        assert [provider(i + 1) for i in range(len(dual))] == dual
+        assert provider(len(dual) + 1) is None
+        for inline, tables in ((False, diff.side_line_kinds()), (True, [diff.inline_line_kinds()])):
+            rows = [r for i in range(diff.hunk_count()) for r in diff._hunk_rows(i, inline)]
+            assert len(rows) < 20 and rows == sorted(set(rows))
+            for table in tables:
+                assert all(i in rows for i, kind in enumerate(table) if kind != "equal")
+        assert dual[-1] == (None, "8001+", "+")
+    finally:
+        close_editor(diff)
+
+
 @check("Diff 并排与内联视图在扩展汉字前后精确标记变更")
 def _():
     diff = DiffEditor()
