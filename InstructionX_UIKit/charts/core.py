@@ -1668,6 +1668,9 @@ class ChartWidget(QWidget):
         self._sync_playback()
 
     def on_ui_activated(self) -> None:
+        if self.window().isMinimized():
+            self.on_ui_deactivated()
+            return
         self._ui_active = True
         self._sync_playback()
         self._layout_all(force=True)

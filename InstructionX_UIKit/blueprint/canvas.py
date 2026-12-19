@@ -1763,6 +1763,9 @@ class BlueprintCanvas(QWidget):
                 widget._sync_activity()
 
     def on_ui_activated(self) -> None:
+        if self.window().isMinimized():
+            self.on_ui_deactivated()
+            return
         self._ui_active = True
         self._ensure_flow_timer()
         self._update_view()

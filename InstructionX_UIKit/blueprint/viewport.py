@@ -8,6 +8,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
+from .._viewport_activity import RasterActivityMixin
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["create_viewport"]
@@ -41,7 +43,7 @@ class _ViewportMixin:
         self._canvas.keyReleaseEvent(event)
 
 
-class _RasterViewport(_ViewportMixin, QWidget):
+class _RasterViewport(RasterActivityMixin, _ViewportMixin, QWidget):
     """无窗口、显式软件绘制或设备不可用时由节点 QWidget 自绘。"""
 
     supports_node_proxy = False
@@ -49,6 +51,7 @@ class _RasterViewport(_ViewportMixin, QWidget):
     def __init__(self, canvas) -> None:
         super().__init__(canvas)
         self._init_viewport(canvas)
+        self._init_activity(canvas)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
     def paintEvent(self, event) -> None:  # noqa: N802
