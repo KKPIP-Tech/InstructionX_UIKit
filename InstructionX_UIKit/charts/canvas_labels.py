@@ -5,7 +5,7 @@ import math
 from collections import OrderedDict
 
 from PySide6.QtCanvasPainter import QCanvasPainter
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Slot
 from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPainter, QPlatformSurfaceEvent
 
 
@@ -23,7 +23,11 @@ class CanvasLabelCache(QObject):
         self._used = set()
         owner.destroyed.connect(self._reset)
 
+    @Slot()
     def _reset(self):
+        # Python 循环回收可能先清空属性，随后 Qt 才发出窗口销毁信号。
+        if not hasattr(self, "_labels"):
+            return
         # Qt 自行回收失效画笔的资源，绝不能把旧句柄交给新画笔删除。
         self._labels.clear()
         self._used.clear()
@@ -31,7 +35,7 @@ class CanvasLabelCache(QObject):
         self.painter = self._device = None
 
     def eventFilter(self, obj, event):
-        if (obj is self._window and event.type() == QEvent.PlatformSurface
+        if (event.type() == QEvent.PlatformSurface and obj is getattr(self, "_window", None)
                 and event.surfaceEventType() == QPlatformSurfaceEvent.SurfaceAboutToBeDestroyed):
             self._reset()
         return False
