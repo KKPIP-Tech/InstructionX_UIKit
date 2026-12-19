@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QStackedWidget, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from InstructionX_UIKit.components import Button
+from InstructionX_UIKit.components import Button, Skeleton, Spinner
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
@@ -115,9 +115,72 @@ def check_button():
         dispose(first)
 
 
+def check_indicators():
+    root, pages = host()
+    panel = QWidget(pages)
+    layout = QVBoxLayout(panel)
+    spinner, skeleton = Spinner(), Skeleton()
+    controls = (spinner, skeleton)
+    for control in controls:
+        layout.addWidget(control)
+    pages.addWidget(panel)
+    pages.addWidget(QWidget(pages))
+    frames = [0, 0]
+
+    def record(i):
+        frames[i] += 1
+
+    spinner._timer.timeout.connect(lambda: record(0))
+    skeleton._timer.timeout.connect(lambda: record(1))
+
+    def still():
+        before = list(frames)
+        assert not any(w._timer.isActive() for w in controls)
+        QTest.qWait(150)
+        assert frames == before
+
+    def moving():
+        before = list(frames)
+        assert wait_until(lambda: all(cur > old for cur, old in zip(frames, before)), 1200)
+
+    try:
+        still()
+        restore(root)
+        moving()
+        minimize(root)
+        still()
+        assert spinner.is_spinning() and skeleton.is_active()
+        for control in controls:
+            control.start()
+        still()
+        restore(root)
+        moving()
+        pages.setCurrentIndex(1)
+        still()
+        assert all(w._activity._window_ref is None for w in controls)
+        pages.setCurrentIndex(0)
+        moving()
+        minimize(root)
+        spinner.set_spinning(False)
+        skeleton.set_active(False)
+        restore(root)
+        still()
+        assert not spinner.is_spinning() and not skeleton.is_active()
+        for control in controls:
+            control.start()
+        moving()
+        root.hide()
+        still()
+        print("[通过] 指示器与骨架屏在最小化和切页时暂停，恢复不覆盖主动停用")
+    finally:
+        dispose(root)
+    assert not any(isValid(w) for w in controls)
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
         check_button()
+        check_indicators()
