@@ -2,7 +2,7 @@
 """树图与桑基图的 Canvas 原生几何和共享视口。"""
 
 from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
-from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QPainterPath
 
 from ..theme import T
@@ -50,10 +50,15 @@ class CanvasTreeView(_CanvasHierarchyView):
                     path = line_path([start, end])
                     self._outlines.append((path, QColor(color), 1.2))
                     _stroke(commands, path, color, 1.2)
-        option = dict(renderer.opt.get("label") or {})
-        show = bool(option.get("show", True))
-        font = _label_font(option.get("fontSize"))
-        fm = QFontMetricsF(font)
+        alignments = {
+            Qt.AlignLeft: QCanvasPainter.TextAlign.Left,
+            Qt.AlignRight: QCanvasPainter.TextAlign.Right,
+            Qt.AlignHCenter: QCanvasPainter.TextAlign.Center,
+        }
+        for text, box, align in renderer._labels:
+            commands.append(("fill_rect", box, QColor(T("color.bg.base"))))
+            _text(commands, text, box, renderer._label_font, QColor(T("color.text.primary")),
+                  alignments[align], QCanvasPainter.TextBaseline.Middle)
         size = _to_float(renderer.opt.get("symbolSize"), 8.0)
         for node, point in renderer._nodes:
             path = QCanvasPath(2)
@@ -62,27 +67,6 @@ class CanvasTreeView(_CanvasHierarchyView):
             self._dots.append(path)
             commands.append(("fill", path, brush))
             _stroke(commands, path, QColor(T("color.bg.elevated")), 1.5)
-            if not show or not node.name:
-                continue
-            width = fm.horizontalAdvance(node.name)
-            if orient == "TB":
-                _text(commands, node.name,
-                      QRectF(point.x() - width / 2, point.y() + size / 2 + 2,
-                             width + 4, fm.height()),
-                      font, QColor(T("color.text.primary")), QCanvasPainter.TextAlign.Center,
-                      QCanvasPainter.TextBaseline.Top)
-            elif not node.children:
-                _text(commands, node.name,
-                      QRectF(point.x() + size / 2 + 3, point.y() - fm.height() / 2,
-                             width + 4, fm.height()),
-                      font, QColor(T("color.text.primary")), QCanvasPainter.TextAlign.Left,
-                      QCanvasPainter.TextBaseline.Middle)
-            else:
-                _text(commands, node.name,
-                      QRectF(point.x() - width - size / 2 - 3,
-                             point.y() - fm.height() / 2, width + 4, fm.height()),
-                      font, QColor(T("color.text.primary")), QCanvasPainter.TextAlign.Right,
-                      QCanvasPainter.TextBaseline.Middle)
         self._finish(renderer, commands)
 
 
