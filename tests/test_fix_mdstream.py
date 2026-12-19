@@ -857,6 +857,49 @@ def _():
     ])
 
 
+@check("连续追加 512 个加粗分片时旧正文只检查一次，混合语法时废弃前次判定")
+def _():
+    from unittest.mock import patch
+    from InstructionX_UIKit.components import markdown_view
+
+    start = "新一轮实时 Markdown 负载"
+    chunks = [f" 第 {index} 个 **Markdown 分片**" for index in range(512)]
+    text = start + "".join(chunks)
+    original = markdown_view._safe_strong_fragment
+    lengths = []
+
+    def check_fragment(source):
+        lengths.append(len(source))
+        return original(source)
+
+    view = MarkdownView(start, variant="plain")
+    reference = MarkdownView(text, variant="plain")
+    try:
+        with patch.object(markdown_view, "_safe_strong_fragment", check_fragment):
+            for piece in chunks:
+                view.append_markdown(piece)
+        assert_true(sum(lengths) <= len(text), f"共扫描 {sum(lengths)} 字符，最终正文 {len(text)}")
+        assert_eq(view.markdown(), text)
+        assert_eq(view.toPlainText(), reference.toPlainText())
+        for item in (view, reference):
+            item.resize(590, 205)
+            item.show()
+            item.verticalScrollBar().setValue(item.verticalScrollBar().maximum())
+        app.processEvents()
+        assert_true(view.grab().toImage() == reference.grab().toImage(), "长段尾部像素不一致")
+    finally:
+        for item in (view, reference):
+            item.close()
+            item.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    check_stream_images([
+        ("已确认", [" **第一段**", " `未闭合", " **代码内**", "`", " **代码外**"]),
+        ("**正文**", [" **继续**", "\n\n- 清单", " **项内**", "\n- 下一项"]),
+        ("开头", [" **确认**", "\n\n```py", "\n1\n```", "\n\n正文", " **继续**"]),
+        ("起始", [" **第一批**", " 常规文字", " **下一批**", " **再次**"]),
+    ])
+
+
 @check("独立脚本退出前等待公式线程停止")
 def _():
     hub = MathRenderHub._instance
