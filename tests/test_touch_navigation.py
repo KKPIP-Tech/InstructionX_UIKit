@@ -22,8 +22,8 @@ from InstructionX_UIKit.components import (
     Button, CheckBox, DataGrid, IconButton, NavMenu, Pagination, RadioButton,
     Switch, Tabs, TreeTable,
 )
+from tests.perf.qt_touch import TouchProbe, close_button
 from tests.perf.qt_window_check import checked_callbacks
-from tests.test_touch_input import TouchProbe
 
 SIDE = DENSITY_PROFILES["touch"].hit_target
 
@@ -112,10 +112,6 @@ def check_navigation():
         return probe.starts
     finally:
         dispose(root)
-
-
-def close_button(bar, index):
-    return bar.tabButton(index, QTabBar.RightSide) or bar.tabButton(index, QTabBar.LeftSide)
 
 
 def check_tabs():
