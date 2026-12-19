@@ -835,7 +835,7 @@ view.linkActivated.connect(print)                  # 点击链接信号（默认
 
 支持 CommonMark + 部分 GFM（表格 / 任务列表 / 删除线 / 代码围栏）。样式全部来自设计令牌：代码块为等宽字族 + `bg.subtle` 底色，文字颜色与正文一致，**不做语法高亮**。`variant="plain"` 为透明无边框变体（嵌入气泡 / 列表用）。无内容时显示空占位（`set_empty_text()` 可改）。已知限制：脚注 / 内嵌 HTML 不支持，网络图片不加载。
 
-**LaTeX 数学公式**：支持 `$...$` 行内公式、`$$...$$` / `\[...\]` / `\(...\)` 与 `\begin{equation}` 等环境的块级公式。公式由 matplotlib mathtext 引擎在后台线程异步渲染为透明底图片（2x 超采样，高 DPI 清晰），结果按（源码, 颜色, 字号）LRU 缓存（上限 512 条）——流式追加触发全文重渲染时命中缓存零耗时。渲染期间公式以等宽源码占位，完成后自动重排；渲染失败回退为源码显示。代码围栏 / 行内代码中的 `$...$` 不会被当作公式，货币写法（`$5`）遵循 Pandoc 规则不误判。块级公式独占段落时自动居中。主题切换后公式按新文本色自动重绘。
+**LaTeX 数学公式**：支持 `$...$` 行内公式、`$$...$$` / `\[...\]` / `\(...\)` 与 `\begin{equation}` 等环境的块级公式。公式由 matplotlib mathtext 引擎在后台线程异步渲染为透明底图片（2x 超采样，高 DPI 清晰），结果按（源码, 颜色, 字号）LRU 缓存（上限 512 条）。缓存命中时复用图片，文档仍需排版。跨行书写的表达式在渲染时以空格连接各行，保留原始 Markdown。环境内的表达式也受 MathText 语法限制，无法排版完整的多行对齐环境。渲染期间公式以等宽源码占位，完成后自动重排；渲染失败回退为源码显示。代码围栏 / 行内代码中的 `$...$` 不会被当作公式，货币写法（`$5`）遵循 Pandoc 规则不误判。块级公式独占段落时自动居中。主题切换后公式按新文本色自动重绘。
 
 **Mermaid 图表**：闭合的 ` ```mermaid ` 代码围栏渲染为**交互式图表**（`MermaidView` 查看器叠加在文档中的图位上）：拖动平移、Ctrl+滚轮缩放（普通滚轮留给页面滚动）、右上角工具条（放大 / 缩小 / 复位 / 适宽），像 GitHub 的 Mermaid 展示一样可随意调整。图位块级居中，按视口可用宽度的 80% 适配，视口尺寸变化时自动重适配。渲染由 `InstructionX_UIKit.mermaid` 子包完成：默认经隐藏 QWebEnginePage 执行**官方 mermaid.js**（v10.9.3，随包分发不联网；这是项目内唯一破例使用 Web 技术的位置），排版与光栅化都在 Chromium 内完成（SVG → canvas 2x → PNG，透明底）——官方全量图型可用（flowchart、sequenceDiagram、pie、gantt、classDiagram、stateDiagram、erDiagram、mindmap 等）。文档内叠加层使用实时 SVG 的 WebEngine 交互页面；查看器就绪后将底层 PNG 替换为同尺寸透明图，避免拖动或缩放时出现双份内容。独立 MermaidView 使用同一实时交互实现。WebEngine 不可用时自动降级为内置 QPainter 自绘渲染器（flowchart / sequenceDiagram / pie 子集，交互保留）。渲染经 LRU 缓存 + 异步执行，与公式共享占位 → 就地资源替换管线；流式追加中未闭合的 mermaid 围栏按普通代码块降级显示，闭合后重排为图表。图表颜色全部来自主题令牌，主题切换自动重绘。语法错误时显示失败占位图。已知限制：`erDiagram` 中含中文的实体名 / 关系标签需加双引号；WebEngine 首次渲染有页面加载延迟，重负载下宽限期为 60 秒，后续命中缓存零耗时。
 
@@ -2285,6 +2285,12 @@ from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
 停止实时入图定时器、图表动画、Blueprint 流动与聊天批处理；恢复时只提交最新数据，
 不补跑隐藏期间的帧。调用方显式启动的动画保留运行状态和进度。`StreamSession.set_active(bool)`
 可单独控制一个流式会话，`close()` 仍负责最终释放。
+
+暂停期间，`ChatConversation` 仍接收 `append_to_message()`、`update_message()`、
+`set_message_info()` 和 `set_message_stats()`。此时可以从 `messages()` 读取最新正文，
+恢复后气泡一次显示累计结果。`finish_message()` 按调用时刻结束计时。
+若宿主显式调用过 `on_ui_deactivated()`，重新显示窗口后还需调用 `on_ui_activated()`。
+数据源的暂停、重试、取消和重新生成由调用方管理。
 
 ### 8.4 RHI 快照与 `gpuDirect` 兼容
 
