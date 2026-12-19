@@ -208,6 +208,93 @@ def _():
     chat.close()
 
 
+@check("替换、删除和清空只丢弃目标消息，其他消息的正文与计时继续刷新")
+def _():
+    chat = make_chat()
+    try:
+        chat.add_message("assistant", "乙")
+        chat.add_message("assistant", "丙")
+        original = list(chat._bubbles)
+        calls = []
+
+        def observe(view, key):
+            append = view.append_markdown
+
+            def record(chunk):
+                calls.append((key, chunk))
+                append(chunk)
+
+            view.append_markdown = record
+
+        for key, bubble in enumerate(original):
+            observe(bubble.view, key)
+        chat.append_to_message(0, "即将替换")
+        chat.append_to_message(1, "更新")
+        chat.update_message(0, "甲")
+        assert not calls and chat._stats_timer.isActive()
+        wait_until(lambda: "用时" in original[1]._stats_label.text())
+        assert calls == [(1, "更新")] and original[1].view.markdown() == "乙更新"
+        calls.clear()
+        for key in range(3):
+            chat.append_to_message(key, str(key))
+        chat._delete_message(1)
+        assert not calls and chat._stats_pending == {0, 1}
+        wait_until(lambda: len(calls) == 2 and not chat._stats_pending)
+        assert calls == [(0, "0"), (2, "2")]
+        assert [b.view.markdown() for b in chat._bubbles] == ["甲0", "丙2"]
+        assert all("用时" in b._stats_label.text() for b in chat._bubbles)
+        calls.clear()
+        chat.append_to_message(0, "旧内容")
+        chat.append_to_message(1, "旧分片")
+        chat.clear_messages()
+        chat.add_message("assistant", "新消息")
+        QTest.qWait(150)
+        assert not calls and chat._bubbles[0].view.markdown() == "新消息"
+        assert not chat._render_timer.isActive() and not chat._stats_timer.isActive()
+    finally:
+        chat.close()
+        chat.deleteLater()
+
+
+@check("正文变化中移除消息、重新生成或清空时不冻结相邻计时，不访问旧滚动条")
+def _():
+    for operation in ("删除", "替换", "清空", "前移"):
+        chat = make_chat()
+        chat.add_message("assistant", "乙")
+        chat.add_message("assistant", "丙")
+        bubble = chat._bubbles[1]
+        visited = []
+
+        def change():
+            bubble.view.disconnect(connection)
+            visited.append(operation)
+            if operation == "删除":
+                chat._delete_message(1)
+            elif operation == "前移":
+                chat._delete_message(0)
+            elif operation == "替换":
+                chat.update_message(1, "新消息")
+            else:
+                chat.clear_messages()
+
+        connection = bubble.view.textChanged.connect(change)
+        try:
+            chat.append_to_message(1, "完成")
+            chat.append_to_message(2, "继续")
+            chat.finish_message(1)
+            assert visited == [operation]
+            assert sum(s["finished"] is not None for s in chat._stats) == int(operation == "前移")
+            if operation == "清空":
+                assert not chat.messages() and not chat._stats_pending
+            else:
+                assert chat._stats[-1]["finished"] is None
+                wait_until(lambda: "用时" in chat._bubbles[-1]._stats_label.text())
+                assert chat._bubbles[-1].view.markdown() == "丙继续"
+        finally:
+            chat.close()
+            chat.deleteLater()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
