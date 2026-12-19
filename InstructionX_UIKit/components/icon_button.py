@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionToolButton, QToolButton
 
 from ..theme import T, _INPUT_HEIGHTS, set_property
 from ..accessibility import set_accessible
-from ._mixin import QWIDGETSIZE_MAX, SizeMixin
+from ._mixin import QWIDGETSIZE_MAX, SizeMixin, _draw_button_focus
 
 __all__ = ["IconButton"]
 
@@ -160,6 +160,7 @@ class IconButton(SizeMixin, QToolButton):
         """图标走样式默认绘制；纯文本符号自绘并按墨迹居中。"""
         if not self.icon().isNull() or not self.text():
             super().paintEvent(event)
+            _draw_button_focus(self)
             return
         p = QPainter(self)
         opt = QStyleOptionToolButton()
@@ -179,3 +180,4 @@ class IconButton(SizeMixin, QToolButton):
         p.drawText(QPointF(cx - ink.center().x(), cy - ink.center().y()),
                    self.text())
         p.end()
+        _draw_button_focus(self)
