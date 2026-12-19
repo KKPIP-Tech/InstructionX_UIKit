@@ -316,6 +316,45 @@ def _():
 # 4. 空间索引
 # ---------------------------------------------------------------------------
 
+@check("空间索引在稠密、稀疏和大范围查询中合并暂不可见的运动连线")
+def _():
+    import random
+
+    rng = random.Random(815)
+    index = SpatialIndex(64)
+    bounds = {}
+    for i in range(1024):
+        key = str(i)
+        x, y = (i % 32) * 90, (i // 32) * 80
+        rect = QRectF(x, y, 83, 28) if i % 100 else QRectF(x, y, 200000, 5200)
+        index.insert(key, rect)
+        bounds[key] = rect
+
+    dynamic = {"8", "288", "908", "1018", "不存在"}
+    for i in range(90):
+        key = str(rng.randrange(len(bounds)))
+        if i % 3 == 0:
+            assert index.remove(key)
+            del bounds[key]
+        rect = QRectF(rng.randrange(-100, 3100), rng.randrange(-100, 3100),
+                      rng.randrange(-150, 140), rng.randrange(-140, 160))
+        index.update(key, rect)
+        bounds[key] = rect.normalized()
+        side = (52, 180, -1540, 1920, 200000)[i % 5]
+        area = QRectF(rng.randrange(-60, 1800), rng.randrange(-60, 1800), side, side)
+        normalized = area.normalized()
+        expected = [item for item, box in bounds.items() if box.intersects(normalized)]
+        moving = [item for item, box in bounds.items()
+                  if item in dynamic or box.intersects(normalized)]
+        assert_eq(index.query(area), expected)
+        assert_eq(index._query_including(area, dynamic), moving)
+    remote = QRectF(-400, -400, 10, 10)
+    assert_eq(index.query(remote), [])
+    assert_eq(index._query_including(remote, dynamic), [key for key in bounds if key in dynamic])
+    index.clear()
+    assert_eq(index._query_including(remote, dynamic), [])
+
+
 @check("空间索引：矩形查询、更新、删除与插入顺序")
 def _():
     index = SpatialIndex(cell_size=100)
