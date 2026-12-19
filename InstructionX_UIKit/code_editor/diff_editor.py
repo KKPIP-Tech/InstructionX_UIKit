@@ -789,6 +789,7 @@ class DiffEditor(QWidget):
         self._language = language or "plain"
         self._old_title = old_title
         self._new_title = new_title
+        self._stable_alignment = None
         self._rebuild()
 
     def old_text(self) -> str:
@@ -799,9 +800,10 @@ class DiffEditor(QWidget):
         """当前新（右）文档文本（回滚后会更新）。"""
         return "\n".join(self._new_lines)
 
-    def _rebuild(self, reverted=None) -> None:
+    def _rebuild(self, reverted=None, ops=None) -> None:
         """按当前 ``_old_lines`` / ``_new_lines`` 重建 diff 两视图。"""
-        ops = diff_opcodes(self._old_lines, self._new_lines)
+        if ops is None:
+            ops = diff_opcodes(self._old_lines, self._new_lines)
         hunks = build_hunks(self._old_lines, self._new_lines, opcodes=ops)
         self._adds, self._dels = stats_from_opcodes(ops)
 
@@ -848,11 +850,51 @@ class DiffEditor(QWidget):
         if not (0 <= index < len(self._hunks)):
             return False
         hunk = self._hunks[index]
+        ops = self._opcodes_after_revert(index)
         self._new_lines[hunk.new_start:hunk.new_end] = \
             self._old_lines[hunk.old_start:hunk.old_end]
-        self._rebuild(reverted=index)
+        self._rebuild(reverted=index, ops=ops)
         self.hunk_reverted.emit(index)
         return True
+
+    def _alignment_is_stable(self):
+        """唯一行且全部共有行已匹配时，任一回滚只会按原顺序增加共有行。"""
+        if len(set(self._old_lines)) != len(self._old_lines):
+            return False
+        new = set(self._new_lines)
+        if len(new) != len(self._new_lines):
+            return False
+        # 已对齐的行在两份文档里都唯一，余下旧行若也出现在新文档，则有移动或歧义。
+        return all(self._old_lines[i] not in new
+                   for hunk in self._hunks for tag, a0, a1, _, _ in hunk.ops
+                   if tag != "equal" for i in range(a0, a1))
+
+    def _opcodes_after_revert(self, index):
+        """匹配稳定时只平移后续操作。重复行或跨区移动交回完整匹配。"""
+        count = len(self._old_lines)
+        if len(self._hunks) == 1:
+            return [("equal", 0, count, 0, count)]
+        if self._stable_alignment is None:
+            # 首次回滚才检查，后续只保留判定结果，不长期持有整份行索引。
+            self._stable_alignment = self._alignment_is_stable()
+        if not self._stable_alignment:
+            return None
+        undone = self._hunks[index]
+        delta = undone.old_count - undone.new_count
+        ops = []
+        old, new = 0, 0
+        for i, hunk in enumerate(self._hunks):
+            if i == index:
+                continue
+            shift = delta if i > index else 0
+            if old < hunk.old_start:
+                ops.append(("equal", old, hunk.old_start, new, hunk.new_start + shift))
+            ops.extend((tag, a0, a1, b0 + shift, b1 + shift)
+                       for tag, a0, a1, b0, b1 in hunk.ops)
+            old, new = hunk.old_end, hunk.new_end + shift
+        if old < count:
+            ops.append(("equal", old, count, new, new + count - old))
+        return ops
 
     def _document_versions(self):
         """若调用方直接替换或编辑了任意只读视图，不能再按旧块号局部替换。"""
