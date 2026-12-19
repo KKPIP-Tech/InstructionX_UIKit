@@ -16,7 +16,7 @@ os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QImage, QPainter, QRegion
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -24,8 +24,12 @@ from shiboken6 import isValid
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode, PinDirection
 from InstructionX_UIKit.theme import ThemeManager
 from run_canvas_line_features import series_ink_bbox
+from tests.perf.qt_window_check import grab_canvas
+from tests.perf.qt_workspace import passive, send_mouse
 
 _FAILURES = []
+_CLIENT_ONLY = "--client" in sys.argv
+_SKIPPED = []
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 
@@ -37,8 +41,12 @@ def pump(milliseconds=200):
         time.sleep(0.005)
 
 
-def check(name):
+def check(name, *, foreground=False):
     def decorate(function):
+        if foreground and _CLIENT_ONLY:
+            _SKIPPED.append(name)
+            print(f"[跳过] {name}，此项需要前台窗口")
+            return
         try:
             function()
             print(f"  [通过] {name}")
@@ -65,6 +73,8 @@ def make_canvas():
     graph.add_edge("a", "img", "b", "img")
     canvas = BlueprintCanvas(graph)
     canvas.resize(900, 600)
+    if _CLIENT_ONLY:
+        passive(canvas)
     canvas.show()
     app.processEvents()
     return graph, canvas
@@ -74,29 +84,15 @@ def replace_viewport(canvas):
     from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
     viewport = canvas._viewport
     assert isinstance(viewport, CanvasBlueprintViewport)
-    canvas.activateWindow()
+    if not _CLIENT_ONLY:
+        canvas.activateWindow()
     canvas._update_view()
     viewport._sync_now()
     return viewport
 
 
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("Blueprint Canvas 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
-
-
 def reference(canvas, dpr):
-    image = QImage(round(canvas.width() * dpr), round(canvas.height() * dpr),
-                   QImage.Format_ARGB32_Premultiplied)
+    image = QImage(canvas.size() * dpr, QImage.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(dpr)
     image.fill(Qt.transparent)
     painter = QPainter(image)
@@ -122,8 +118,9 @@ def center_rgb(image, point):
 
 
 def assert_matches(viewport, canvas, name, points=()):
-    actual = grab(viewport)
+    actual = grab_canvas(viewport)
     expected = reference(canvas, viewport.devicePixelRatioF())
+    assert actual.size() == expected.size(), (name, actual.size(), expected.size())
     destination = ROOT / "temp" / "canvas_blueprint"
     destination.mkdir(parents=True, exist_ok=True)
     actual.save(str(destination / f"{name}.png"))
@@ -196,7 +193,7 @@ def _():
         pump()
 
 
-@check("真实节点拖动、Delete、resize 与关闭生命周期")
+@check("真实节点拖动、Delete、resize 与关闭生命周期", foreground=True)
 def _():
     graph, canvas = make_canvas()
     viewport = replace_viewport(canvas)
@@ -242,7 +239,7 @@ def _():
     assert viewport._view is None
 
 
-@check("自定义节点体保持真实控件输入能力")
+@check("自定义节点体保持真实控件输入能力", foreground=True)
 def _():
     from PySide6.QtWidgets import QLineEdit
     from InstructionX_UIKit.blueprint import register_node_type
@@ -319,11 +316,10 @@ def _():
         start = canvas.scene_to_view(bounds.topLeft() + QPointF(10, 10))
         start_point = QPoint(round(start.x()), round(start.y()))
         end_point = start_point + QPoint(32, 18)
-        QTest.mousePress(viewport._view, Qt.LeftButton, Qt.NoModifier,
-                         start_point)
-        QTest.mouseMove(viewport._view, end_point)
-        QTest.mouseRelease(viewport._view, Qt.LeftButton, Qt.NoModifier,
-                           end_point)
+        target = viewport._view
+        send_mouse(target, QEvent.MouseButtonPress, target.mapToGlobal(start_point))
+        send_mouse(target, QEvent.MouseMove, target.mapToGlobal(end_point))
+        send_mouse(target, QEvent.MouseButtonRelease, target.mapToGlobal(end_point))
         viewport._sync_now()
         delta = QPointF(end_point - start_point) / canvas.zoom()
         for node_id, position in before.items():
@@ -409,6 +405,8 @@ def _():
     graph.add_edge("far", "out", "far-next", "in")
     canvas = BlueprintCanvas(graph)
     canvas.resize(640, 420)
+    if _CLIENT_ONLY:
+        passive(canvas)
     canvas.show()
     viewport = replace_viewport(canvas)
     try:
@@ -574,5 +572,7 @@ def _():
 
 
 if __name__ == "__main__":
+    if _SKIPPED:
+        print(f"仅检查测试客户区，另有 {len(_SKIPPED)} 项需前台验收")
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
