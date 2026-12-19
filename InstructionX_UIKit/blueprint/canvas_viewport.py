@@ -14,7 +14,9 @@ from .canvas_scene import (
     _DragNodeScene,
     _EDGE_GROUP_IDS,
     _PanNodeScene,
+    _local_commands,
     _overlay_scene,
+    _prepare_edge_batches,
     blueprint_flow_key,
     blueprint_scene_key,
     build_blueprint_flow,
@@ -84,6 +86,7 @@ class _FlowView:
 class CanvasBlueprintViewport(CanvasItemLineChartViewport):
     supports_node_proxy = True
     _prepare_on_paint = True
+    _prepare_node_commands = staticmethod(_local_commands)
     # 直接 Canvas 绘制节点框和引脚，嵌入的 QWidget 保留原生合成与输入。
     live_node_children = True
 
@@ -234,6 +237,9 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
     def _init_viewport(self, canvas):
         _ViewportMixin._init_viewport(self, canvas)
         self._chart = canvas
+
+    def _prepare_edge_batches(self, batch_size):
+        return _prepare_edge_batches(self, batch_size)
 
     def _fallback_to_raster(self):
         """设备不可用后迁移现有节点，保留调用方创建的控件及其输入状态。"""

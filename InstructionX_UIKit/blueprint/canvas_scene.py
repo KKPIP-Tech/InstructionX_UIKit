@@ -10,6 +10,7 @@ import weakref
 from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QPainterPath, QRegion, QTransform
+from shiboken6 import isValid
 
 from ..theme import T, ThemeManager
 from ..charts.canvas_paths import dashed_paths, line_path, path_from_qpainter
@@ -269,6 +270,19 @@ def _groups(commands, canvas):
     commands.append(("restore",))
 
 
+def _edge_entry(edge):
+    # EdgeWidget 在任一端点或引脚布局改变时替换 QPainterPath。
+    source = edge.path()
+    cached = getattr(edge, "_canvas_path", None)
+    if cached is None or cached[0] is not source:
+        cached = (source, path_from_qpainter(source))
+        edge._canvas_path = cached
+    color = QColor(T("color.primary")) if edge.selected else edge._color()
+    width = 2.8 if edge.selected else (3.2 if edge.hovered else 2.0)
+    return ((color, width, QCanvasPainter.LineCap.Round, QCanvasPainter.LineJoin.Miter),
+            cached[1])
+
+
 def _edge_paths(commands, canvas, edge_ids, flowing, *, previous=None, current=None):
     """按原始次序合并连续同样式路径。"""
     batch_key = None
@@ -293,16 +307,7 @@ def _edge_paths(commands, canvas, edge_ids, flowing, *, previous=None, current=N
                 flush_batch()
                 _cached_dashed(commands, edge)
                 continue
-            # EdgeWidget 在任一端点或引脚布局改变时替换 QPainterPath。
-            source = edge.path()
-            cached = getattr(edge, "_canvas_path", None)
-            if cached is None or cached[0] is not source:
-                cached = (source, path_from_qpainter(source))
-                edge._canvas_path = cached
-            color = QColor(T("color.primary")) if edge.selected else edge._color()
-            width = 2.8 if edge.selected else (3.2 if edge.hovered else 2.0)
-            entry = ((color, width, QCanvasPainter.LineCap.Round, QCanvasPainter.LineJoin.Miter),
-                     cached[1])
+            entry = _edge_entry(edge)
         if current is not None:
             current[edge_id] = entry
         key, path = entry
@@ -364,19 +369,69 @@ def _drag_edge_runs(canvas, visible_scene, moving, scene):
     return runs
 
 
+def _view_edge_key(scene):
+    return scene.revision, _edge_geometry(scene), scene.active_edges, scene.view[-1]
+
+
+def _edge_area(visible_scene):
+    margin = min(visible_scene.width(), visible_scene.height()) / 8
+    return visible_scene.adjusted(-margin, -margin, margin, margin)
+
+
+def _prepare_edge_batches(viewport, batch_size):
+    """仅为正常绘制可复用的静止区域准备路径。未完成时不替换原缓存。"""
+    canvas = viewport._canvas
+    if len(canvas._edge_widgets) < 128 or canvas._drag is not None:
+        return
+    key = _view_edge_key(blueprint_scene_key(canvas))
+    visible = canvas._visible_scene_rect()
+    cached = getattr(canvas, "_canvas_view_edges", None)
+    if cached is not None and cached[0] == key and cached[1].contains(visible):
+        return
+    area = _edge_area(visible)
+    ids = canvas._edge_spatial_index.query(area)
+    entries = {}
+    geometry = {nid: (rev, (x, y)) for nid, rev, x, y in key[1]}
+    for start in range(0, len(ids), batch_size):
+        group = ids[start:start + batch_size]
+        checked = set()
+        for edge_id in group:
+            edge = canvas._edge_widgets.get(edge_id)
+            if edge is not None and not edge.flowing:
+                # 节点可能在两批之间移走又移回。逐批只核对本批实际端点。
+                for nid in (edge.edge.from_node, edge.edge.to_node):
+                    if nid not in checked:
+                        widget = canvas._node_widgets.get(nid)
+                        if (widget is None or geometry.get(nid)
+                                != (widget._layout_rev, widget.node.pos.toTuple())):
+                            return
+                        checked.add(nid)
+                entries[edge_id] = _edge_entry(edge)
+        yield "edges", start + len(group), len(ids)
+        if (not isValid(canvas) or not isValid(viewport) or viewport is not canvas._viewport
+                or canvas._drag is not None or canvas._visible_scene_rect() != visible
+                or canvas.graph.revision != key[0] or canvas._active_edge_states() != key[2]
+                or ThemeManager.instance().mode != key[3]):
+            return
+    if _view_edge_key(blueprint_scene_key(canvas)) != key:
+        return
+    commands = []
+    _edge_paths(commands, canvas, ids, False, previous=entries)
+    canvas._canvas_view_edges = (key, area, tuple(commands), entries)
+
+
 def _view_edge_paths(canvas, visible_scene, scene):
     """复用一片覆盖视口及预取边距的场景路径，变换仍逐帧应用。"""
     # 不缓存屏幕像素或变换结果。图、节点几何、主题和任意边状态变动时
     # 必须重新取路径。仅保留最近一个区域，边数上限为当前画布的边数。
-    key = (scene.revision, _edge_geometry(scene), scene.active_edges, scene.view[-1])
+    key = _view_edge_key(scene)
     cached = getattr(canvas, "_canvas_view_edges", None)
     previous = None
     if cached is not None and cached[0] == key:
         if cached[1].contains(visible_scene):
             return cached[2]
         previous = cached[3]
-    margin = min(visible_scene.width(), visible_scene.height()) / 8
-    area = visible_scene.adjusted(-margin, -margin, margin, margin)
+    area = _edge_area(visible_scene)
     paths = []
     current = {}
     _edge_paths(paths, canvas, canvas._edge_spatial_index.query(area), False,

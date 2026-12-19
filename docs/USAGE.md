@@ -2466,6 +2466,33 @@ if edge is not None:
 `BlueprintCanvas` 内部维护 `SpatialIndex`。框选和连线磁吸先按场景矩形粗筛，
 再执行完整的节点与引脚几何判断。节点增删、拖动、尺寸变化和视图恢复会同步更新索引。
 
+大图可在确定画布尺寸和视野后调用 `canvas.iter_prepare_view(batch_size=64)`。它返回迭代器，不创建定时器，不改动图数据、选区或撤销记录。每次在 GUI 线程推进一批，返回 `(stage, done, total)`，分别表示阶段、该阶段已处理数和总数。宿主可按自己的时间安排继续、暂停或调用 `close()` 放弃。批量参数需要正整数，布尔值和其他非法值引发 `ValueError`。
+
+- `nodes` 准备视口和预取范围内的原生引脚，直接 Canvas 也会准备节点绘图命令。
+- `edges` 仅在直接 Canvas 存在可批量处理的静止连线时出现。软件和显式 RHI 回退无需这个阶段。
+- 推进至迭代结束即可。图结构变化或画布销毁会提前结束。视野、布局、换肤或端点发生变化时，正常显示会按最新状态重算。未准备的内容仍会照常绘制。
+
+```python
+from PySide6.QtCore import QTimer
+
+# canvas 已放入宿主布局并取得目标尺寸
+canvas.hide()
+canvas.fit_view()
+batches = canvas.iter_prepare_view(batch_size=32)
+timer = QTimer(canvas)
+
+# 在宿主持有的定时器回调中调用，隐藏时由宿主暂停定时器
+def prepare_next():
+    progress = next(batches, None)
+    if progress is None:
+        timer.stop()
+        canvas.show()
+        timer.deleteLater()
+
+timer.timeout.connect(prepare_next)
+timer.start(1)
+```
+
 节点搜索只使用组件维护的节点元数据，不解释宿主业务字段。模型和画布都支持按节点 ID、类型名或标题
 检索，画布还可以把命中的节点居中并选中：
 
