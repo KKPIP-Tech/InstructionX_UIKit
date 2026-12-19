@@ -26,9 +26,21 @@ def collect_visible(app, backend):
 
     def build(kind):
         instance = ChartWidget() if kind == "chart" else BlueprintCanvas(BlueprintGraph())
+        targets = []
         if kind == "chart":
             instance.set_option({"animation": False,
                                  "series": [{"type": "line", "data": [1, 3, 2]}]})
+        elif kind == "nodes":
+            for index in range(2):
+                node = BlueprintNode("test", f"节点 {index}")
+                node.pos = QPointF(30, 15 + index * 100)
+                node.add_input("in")
+                node.add_output("out")
+                instance.graph.add_node(node)
+                widget = instance.node_widget(node.id)
+                targets.extend((widget, widget.pin_widget("out")))
+            node.set_status("running")
+            targets.extend((widget._spinner, widget._pulse_timer))
         passive(instance)
         instance.resize(384, 238)
         instance.show()
@@ -36,16 +48,30 @@ def collect_visible(app, backend):
         view = instance._viewport
         actual = getattr(view, "active_backend", lambda: "raster")()
         assert actual == {"canvas": "canvas-widget"}.get(backend, backend), (backend, actual)
-        return weakref.ref(instance), weakref.ref(view)
+        if kind == "nodes":
+            assert all(widget is not None for widget in targets)
+            # Qt 清理子控件时有可能在画布的 Python 字典清空后才调用过滤器。
+            # 显式覆盖这种时序，避免回归是否暴露取决于本次的回收顺序。
+            window = instance._zoom_window
+            del instance._zoom_window
+            try:
+                for target in targets[:4]:
+                    for event in (QEvent.Hide, QEvent.Destroy, QEvent.MouseMove,
+                                  QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                                  QEvent.MouseButtonDblClick):
+                        assert instance.eventFilter(target, QEvent(event)) is False
+            finally:
+                instance._zoom_window = window
+        return [weakref.ref(obj) for obj in (instance, view, *targets)]
 
-    for kind in ("chart", "blueprint"):
+    for kind in ("chart", "blueprint", "nodes"):
         for _ in range(2):
-            window, view = build(kind)
+            references = build(kind)
             gc.collect()
             app.sendPostedEvents(None, QEvent.DeferredDelete)
             app.processEvents()
-            assert window() is None and view() is None, (backend, kind)
-    print(f"[通过] {backend} 图表与蓝图直接回收，窗口和子视口均已释放")
+            assert all(ref() is None for ref in references), (backend, kind)
+    print(f"[通过] {backend} 图表与蓝图直接回收，视口、节点、引脚和运行指示器均已释放")
 
 
 def exercise(app, backend):
