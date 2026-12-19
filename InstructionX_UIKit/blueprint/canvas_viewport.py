@@ -14,6 +14,7 @@ from .canvas_scene import (
     _DragNodeScene,
     _EDGE_GROUP_IDS,
     _PanNodeScene,
+    _RestNodeScene,
     _local_commands,
     _overlay_scene,
     _prepare_edge_batches,
@@ -109,6 +110,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._drag_image = None
         self._drag_source = None
         self._drag_size = None
+        self._drag_pieces = None
 
     def graphicsResourcesInvalidated(self):  # noqa: N802
         # Qt 已销毁原画笔管理的图形资源，禁止向新画笔传入旧句柄。
@@ -147,17 +149,20 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             scene.stroke_groups = groups or None
 
     def prePaint(self, painter):  # noqa: N802
-        """拖动、平移或框选期间最多保留一张原生分辨率透明节点层。"""
+        """静止、拖动、平移和框选共用至多一张原生分辨率透明节点层。"""
         self._prepare_edge_groups(painter)
         scene = self._component_scene
-        if not isinstance(scene, _DragNodeScene):
+        rest = isinstance(scene, _RestNodeScene)
+        if not rest and not isinstance(scene, _DragNodeScene):
             if self._canvas._drag is None:
                 self._direct_drag = None
             if self._drag_canvas is not None:
                 self._release_drag_layer(painter)
             return
         scene.image = None
-        gesture = self._canvas._drag
+        if not rest:
+            scene.pieces = None
+        gesture = scene if rest else self._canvas._drag
         if gesture is None and self._canvas._band is not None:
             # 框选起点在整个手势内保持同一对象，终点逐帧更新。
             gesture = self._canvas._band[0]
@@ -183,6 +188,12 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             target.translate(scene.delta)
             size = size + QSize(2 * x, 2 * y)
         geometry = (size, ratio, self.sampleCount())
+        if rest and self._direct_drag is not scene:
+            self._direct_drag = None
+        # 平移有预取边距，不能把静止层的正常换尺寸当成手势中途调整窗口。
+        if ((rest or isinstance(self._drag_source, _RestNodeScene))
+                and self._drag_size is not None and self._drag_size != geometry):
+            self._release_drag_layer(painter)
         if gesture is None:
             # 松手帧只能沿用已就绪、静止节点和尺寸均匹配的透明层。
             # 主题、布局或目标失效时仍由场景完整重放所有节点。
@@ -190,6 +201,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
                     and scene.view_size == self.size()):
                 scene.image = self._drag_image
                 scene.destination = QRectF(self.rect())
+                scene.pieces = self._drag_pieces
             return
         if self._direct_drag is gesture:
             return
@@ -213,17 +225,27 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             layer.setFillColor(QColor(Qt.transparent))
             self._drag_canvas = layer
             self._drag_size = geometry
-        if self._drag_source is not scene.background:
+        source = scene if rest else scene.background
+        if (not rest and isinstance(self._drag_source, _RestNodeScene)
+                and self._drag_image is not None and not isinstance(scene, _PanNodeScene)):
+            # 按下后立即移动时，合成旧层中不含原节点的至多四块矩形，
+            # 新位置仍用前景矢量绘制。同一份静止命令只检查一次。
+            pieces = self._drag_source.without_node(source.drag_state, size)
+            if pieces is not None:
+                self._drag_pieces = pieces
+                self._drag_source = source
+        if self._drag_source is not source:
+            self._drag_pieces = None
             self.beginCanvasPainting(self._drag_canvas)
             try:
                 # 离屏目标以物理像素为单位，最终按 1:1 合成，保留小数 DPR。
                 commands = (("scale", size.width() / target.width(),
                              size.height() / target.height()), ("translate", shift),
-                            *scene.background.commands)
+                            *source.commands)
                 CanvasStaticScene(commands, None).draw(painter)
             finally:
                 self.endCanvasPainting()
-            self._drag_source = scene.background
+            self._drag_source = source
         if self._drag_image is None:
             image = painter.addImage(self._drag_canvas, QCanvasPainter.ImageFlag.Premultiplied)
             if image.isNull():
@@ -233,6 +255,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self._drag_image = image
         scene.image = self._drag_image
         scene.destination = target
+        if not rest:
+            scene.pieces = self._drag_pieces
 
     def _init_viewport(self, canvas):
         _ViewportMixin._init_viewport(self, canvas)
@@ -280,6 +304,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
 
     def _on_theme_changed(self, *_args):
         # 相同模式下也允许重新应用令牌，不能复用已清空的旧场景。
+        self._drag_source = None
+        self._drag_pieces = None
         self._scene_key = None
         self._flow_key = None
         self._canvas._canvas_drag_edges = None

@@ -31,6 +31,58 @@ __all__ = ["build_blueprint_scenes", "build_blueprint_flow",
            "blueprint_scene_key", "blueprint_flow_key"]
 
 
+class _RestNodeScene(CanvasStaticScene):
+    """大图的静止节点层。保留原始命令，设备或几何不匹配时直接绘制。"""
+
+    def __init__(self, commands, key, canvas, widgets):
+        super().__init__(commands, key)
+        self.view_size = canvas.size()
+        self.image = None
+        self.destination = None
+        self.bounds = {
+            w.node.id: QRectF(canvas.scene_to_view(w.node.pos), w.node.size * canvas._zoom)
+            for w in widgets
+        }
+
+    def draw(self, painter):
+        if self.image is None:
+            super().draw(painter)
+        else:
+            painter.drawImage(self.image, self.destination)
+
+    def without_node(self, state, size):
+        """只移去原处可独立裁出的一个节点，其他节点的内容、次序必须未变。"""
+        if (state is None or len(state.front) != 1 or state.view != self.key.view
+                or state.revision != self.key.revision):
+            return None
+        node_id, rev, status = state.front[0]
+        rect = self.bounds.get(node_id)
+        if (rect is None or status != "idle"
+                or tuple(row for row in self.key.nodes if row[0] != node_id) != state.fixed
+                or not any(row[0] == node_id and row[1] == rev for row in self.key.nodes)):
+            return None
+        sx = size.width() / self.view_size.width()
+        sy = size.height() / self.view_size.height()
+        # 引脚可能带多选外圈，留出描边与抗锯齿。上下边只有节点轮廓。
+        # 先取整到真实像素再反算目标，切缝两侧不能对文字做二次采样。
+        xpad = (PIN_DOT_R + 4) * state.view[2] + 1 / sx
+        ypad = state.view[2] + 1 / sy
+        box = rect.adjusted(-xpad, -ypad, xpad, ypad)
+        x, y = math.floor(box.left() * sx), math.floor(box.top() * sy)
+        right, bottom = math.ceil(box.right() * sx), math.ceil(box.bottom() * sy)
+        guard = QRectF(x / sx, y / sy, (right - x) / sx, (bottom - y) / sy)
+        guard = guard.adjusted(-xpad, -ypad, xpad, ypad)
+        if any(guard.intersects(other) for nid, other in self.bounds.items() if nid != node_id):
+            return None
+        full = QRect(0, 0, size.width(), size.height())
+        hole = QRect(x, y, right - x, bottom - y).intersected(full)
+        if hole.isEmpty():
+            return None
+        pieces = QRegion(full).subtracted(QRegion(hole))
+        return tuple((QRectF(r), QRectF(r.x() / sx, r.y() / sy, r.width() / sx, r.height() / sy))
+                     for r in pieces)
+
+
 class _DragNodeScene(CanvasStaticScene):
     """静止节点在透明层合成，上层节点按当前坐标直接绘制。"""
 
@@ -40,10 +92,14 @@ class _DragNodeScene(CanvasStaticScene):
         self.view_size = view_size
         self.image = None
         self.destination = None
+        self.pieces = None
 
     def draw(self, painter):
         if self.image is None:
             self.background.draw(painter)
+        elif self.pieces is not None:
+            for source, target in self.pieces:
+                painter.drawImage(self.image, source, target)
         else:
             painter.drawImage(self.image, self.destination)
         super().draw(painter)
@@ -877,6 +933,11 @@ def _node_scenes(canvas, key, moving=()):
         canvas._canvas_drag_background = None
         for widget in widgets:
             _node(commands, canvas, widget)
+        if (not moving and not key.panning and not key.zooming and canvas._band is None
+                and 128 <= len(widgets) <= 2048 and _separated_nodes(widgets)
+                and not any(cmd[0] == "text" and ("\n" in cmd[1] or "\r" in cmd[1])
+                            for cmd in commands)):
+            return _RestNodeScene(commands, key, canvas, widgets)
         return CanvasStaticScene(commands, key)
 
     fixed = widgets[:split]
