@@ -125,6 +125,87 @@ def _():
         manager.apply(app)
 
 
+def _contrast(a, b):
+    """以实际像素计算相对亮度和对比度。"""
+    def luminance(color):
+        def linear(x):
+            return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+
+        r, g, b, _ = color.getRgbF()
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+
+    dark, light = sorted((luminance(a), luminance(b)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+@case("开关在两种主题和三档密度下的轨道、手柄、焦点与禁用像素")
+def _():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QColor
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout
+
+    from InstructionX_UIKit import DensityManager
+    from InstructionX_UIKit.components import Switch
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    controls = (Switch(True), Switch(False))
+    for control in controls:
+        layout.addWidget(control)
+    manager = ThemeManager.instance()
+    original = manager.mode
+    density = DensityManager(root)
+    root.show()
+    root.activateWindow()
+
+    def sample(control):
+        image = control.grab().toImage()
+        y = image.height() // 2
+        x = round(6 * image.devicePixelRatio())
+        left = image.pixelColor(x, y)
+        right = image.pixelColor(image.width() - 1 - x, y)
+        track, thumb = (left, right) if control.isChecked() else (right, left)
+        assert thumb == QColor(T("color.on.primary")), thumb
+        if control.isEnabled():
+            assert _contrast(track, thumb) >= 3.0, (track, thumb)
+        else:
+            assert track == QColor(T("color.text.disabled")), track
+        return track.name()
+
+    try:
+        for theme in ("light", "dark"):
+            manager.set_mode(theme)
+            for name in ("compact", "standard", "touch"):
+                density.apply(name)
+                app.processEvents()
+                for control in controls:
+                    checked = control.isChecked()
+                    QTest.mouseMove(root, QPoint(1, 1))
+                    control.setFocus(Qt.TabFocusReason)
+                    app.processEvents()
+                    assert control.hasFocus()
+                    focused = control.grab().toImage()
+                    control.clearFocus()
+                    assert focused != control.grab().toImage()
+                    normal = sample(control)
+                    QTest.mouseMove(control, control.rect().center())
+                    hover = sample(control)
+                    QTest.mousePress(control, Qt.LeftButton)
+                    pressed = sample(control)
+                    control.setDisabled(True)
+                    QTest.mouseRelease(control, Qt.LeftButton)
+                    disabled = sample(control)
+                    assert control.isChecked() == checked
+                    assert len({normal, hover, pressed, disabled}) == 4, (theme, name, checked)
+                    control.setEnabled(True)
+    finally:
+        root.close()
+        root.deleteLater()
+        manager.set_mode(original)
+
+
 if __name__ == "__main__":
     app.processEvents()
     raise SystemExit(1 if _FAILURES else 0)
