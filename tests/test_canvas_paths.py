@@ -93,6 +93,67 @@ def _():
     assert point.x() == 9 and point.y() == 10
 
 
+@check("混合子路径、独立曲线与闭合命令逐项一致，每个元素只读取一次")
+def _():
+    from random import Random
+    from PySide6.QtCanvasPainter import QCanvasPath
+    from PySide6.QtGui import QPainterPath
+
+    class TracedPath(QPainterPath):
+        def __init__(self):
+            super().__init__()
+            self.reads = []
+
+        def elementAt(self, index):  # noqa: N802
+            self.reads.append(index)
+            return super().elementAt(index)
+
+    def reference(path, close):
+        result = QCanvasPath()
+        for i in range(path.elementCount()):
+            element = QPainterPath.elementAt(path, i)
+            point = QPointF(element.x, element.y)
+            if element.type == QPainterPath.MoveToElement:
+                result.moveTo(point)
+            elif element.type == QPainterPath.LineToElement:
+                result.lineTo(point)
+            elif element.type == QPainterPath.CurveToElement:
+                b = QPainterPath.elementAt(path, i + 1)
+                c = QPainterPath.elementAt(path, i + 2)
+                result.bezierCurveTo(point, QPointF(b.x, b.y), QPointF(c.x, c.y))
+        if close:
+            result.closePath()
+        return result
+
+    rng = Random(7831)
+
+    def point():
+        return QPointF(rng.uniform(-99999, 85573), rng.uniform(-7950, 99600))
+
+    for length in (0, 1, 2, 4, 8, 31, 127, 1024):
+        source = TracedPath()
+        for i in range(length):
+            kind = rng.randrange(6) if i else 2
+            if kind == 0:
+                source.moveTo(point())
+            elif kind == 1:
+                source.lineTo(point())
+            elif kind in (2, 3):
+                source.cubicTo(point(), point(), point())
+            elif kind == 4:
+                source.closeSubpath()
+            else:
+                source.quadTo(point(), point())
+        for close in (True, False):
+            source.reads.clear()
+            actual = path_from_qpainter(source, close)
+            assert source.reads == list(range(source.elementCount()))
+            expected = reference(source, close)
+            assert actual == expected, (length, close)
+            assert actual.commandsSize() == expected.commandsSize()
+            assert actual.commandsDataSize() == expected.commandsDataSize()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
