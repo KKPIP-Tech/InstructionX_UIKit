@@ -329,8 +329,11 @@ class Button(SizeMixin, QPushButton):
         p.setRenderHint(QPainter.Antialiasing)
         color = self._content_color()
         d = _ARC_D.get(self.size_name(), _ARC_D["md"])
-        gap = _ARC_GAP
-        text_w = p.fontMetrics().horizontalAdvance(self.text())
+        # 圆形按钮只有一个符号的空间，等待期间以居中的旋转弧替代符号。
+        # 不改动 text 属性，快捷键、无障碍名称和加载结束后的内容仍由宿主提供。
+        label = "" if self.property("shape") == "circle" else self.text()
+        gap = _ARC_GAP if label else 0
+        text_w = p.fontMetrics().horizontalAdvance(label)
         total = d + gap + text_w
         x0 = (self.width() - total) / 2.0
         cy = self.height() / 2.0
@@ -347,9 +350,8 @@ class Button(SizeMixin, QPushButton):
         # 缘** ink.x()（若误用 ink.center().x() 会左移半个字宽，弧会压
         # 到文字上）；垂直方向要减去墨迹盒中心 ink.center().y()，这样
         # 「弧 + 文字」不会因字体行高空白而整体下沉半个像素。
-        p.setPen(color)
-        ink = QFontMetricsF(p.font()).tightBoundingRect(self.text())
-        p.drawText(QPointF(x0 + d + gap - ink.x(),
-                           cy - ink.center().y()),
-                   self.text())
+        if label:
+            p.setPen(color)
+            ink = QFontMetricsF(p.font()).tightBoundingRect(label)
+            p.drawText(QPointF(x0 + d + gap - ink.x(), cy - ink.center().y()), label)
         p.end()
