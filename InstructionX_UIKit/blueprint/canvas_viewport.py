@@ -88,9 +88,6 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
 
     def __init__(self, canvas, parent=None):
         super().__init__(canvas, parent)
-        # 与同窗口图表共享画笔时，切回蓝图会丢失部分中文引脚字形。
-        # 每个蓝图保留自己的画笔及网格路径组，QRhi 仍由 Qt 自动选择。
-        self.setSharedPainter(False)
         self._scene_key = None
         self._flow_key = None
         self._direct_drag = None
