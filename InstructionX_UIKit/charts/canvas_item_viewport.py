@@ -188,7 +188,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._sync_timer.timeout.connect(self._sync_now)
         # 同窗多图复用 Qt 画笔，避免大批视口各自初始化字体资源。
         self.setSharedPainter(True)
-        self.setFillColor(QColor(T("color.bg.base")))
+        self._apply_canvas_background()
         self.frameSubmitted.connect(self._emit_frames)
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self.destroyed.connect(self._disconnect_theme)
@@ -239,8 +239,14 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         if not self._sync_timer.isActive():
             self._sync_timer.start(0)
 
+    def _apply_canvas_background(self):
+        # 图表和蓝图都以底色清空整个目标。不透明时，无需再在视口下铺一层父控件。
+        color = QColor(T("color.bg.base"))
+        self.setFillColor(color)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, color.isValid() and color.alphaF() == 1.0)
+
     def _on_theme_changed(self, *_args):
-        self.setFillColor(QColor(T("color.bg.base")))
+        self._apply_canvas_background()
         self._static_scene = None
         self._component_scene = None
         self._overlay_scene = None
