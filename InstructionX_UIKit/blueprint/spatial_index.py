@@ -139,5 +139,9 @@ class SpatialIndex:
         value = self._rects.get(str(item_id))
         return QRectF(value) if value is not None else None
 
+    def _matches(self, item_id: str, bounds: QRectF) -> bool:
+        """画布已持有正尺寸场景矩形时直接比较，不复制或修改索引内容。"""
+        return self._rects.get(item_id) == bounds
+
     def __len__(self) -> int:
         return len(self._rects)

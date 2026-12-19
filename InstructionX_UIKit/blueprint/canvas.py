@@ -789,22 +789,31 @@ class BlueprintCanvas(QWidget):
             ew.invalidate_color()
         self._update_view()
 
-    def _place_view_node(self, widget: NodeWidget, *, gesture: bool = False) -> None:
-        """缩放跨过正文显示阈值时，同步新的节点范围和连线端点。"""
+    def _place_view_node(self, widget: NodeWidget) -> QRectF:
+        """视图平移不改变场景索引，位置或布局变化时同步节点与边。"""
         node = widget.node
         previous = widget._placed_rev
         widget.apply_view(self.scene_to_view(node.pos), self._zoom)
-        relaid = widget._layout_rev != previous
-        if relaid or not gesture:
-            self._spatial_index.update(node.id, QRectF(node.pos, node.size))
-        if relaid:
+        bounds = QRectF(node.pos, node.size)
+        moved = not self._spatial_index._matches(node.id, bounds)
+        if moved:
+            self._spatial_index.update(node.id, bounds)
+        if moved or widget._layout_rev != previous:
             self._refresh_edge_spatial_index(node.id)
+        return bounds
 
     def _update_view(self) -> None:
+        self._gesture_visible_ids = None
         visible_scene = self._visible_scene_rect()
+        changes = []
         for widget in self._node_widgets.values():
-            self._place_view_node(widget)
-        self._update_node_visibility(visible_scene)
+            bounds = self._place_view_node(widget)
+            visible = visible_scene.intersects(bounds)
+            if widget.isHidden() == visible:
+                changes.append((widget, visible))
+        # 所有节点就位后才派发显隐事件，避免显示回调拿到半更新的几何。
+        for widget, visible in changes:
+            widget.setVisible(visible)
         self.update()
 
     def _view_changed(self, gesture: bool = False) -> None:
@@ -823,7 +832,7 @@ class BlueprintCanvas(QWidget):
             if getattr(self._viewport, "live_node_children", False):
                 for widget in self._node_widgets.values():
                     if widget._body is not None or widget.node.status == "running":
-                        self._place_view_node(widget, gesture=True)
+                        self._place_view_node(widget)
             elif not self._gesture_deferred:
                 for widget in self._node_widgets.values():
                     widget.begin_gesture_proxy()
