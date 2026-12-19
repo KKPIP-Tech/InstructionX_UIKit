@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """大图手势下的节点合并、层级保护和逐像素对照。"""
 
+from collections import Counter
 import os
 from pathlib import Path
 import sys
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 from PySide6.QtCanvasPainter import QCanvasPainterWidget
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 from InstructionX_UIKit.blueprint import (
     BlueprintCanvas, BlueprintGraph, BlueprintNode, canvas_scene, register_node_type,
 )
+from InstructionX_UIKit.blueprint.canvas import VIEW_CULL_MARGIN
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, expose, passive
@@ -84,6 +86,15 @@ def compare(canvas):
     scene = view._component_scene
     assert any(cmd[0] == "text_run" for cmd in scene.commands)
     assert canvas._canvas_drag_background is None
+    # 画面边界切到节点的任意部位时都保留全部文字，不能误删长引脚名。
+    visible = canvas._visible_scene_rect(canvas_scene._NODE_PAD * canvas._zoom)
+    labels = Counter(label for cmd in scene.commands if cmd[0] == "text_run"
+                     for label, _ in cmd[1])
+    expected_labels = Counter(
+        cmd[1] for widget in canvas._node_widgets.values()
+        if visible.intersects(QRectF(widget.node.pos, widget.node.size))
+        for cmd in canvas_scene._local_commands(widget) if cmd[0] == "text")
+    assert labels == expected_labels
     actual = pixels(view)
     with patch.object(canvas_scene, "_gesture_vectors", return_value=None):
         direct = canvas_scene._node_scenes(canvas, scene.key)
@@ -120,6 +131,11 @@ def exercise(screen, mode):
             assert canvas._canvas_pan_nodes is None and view._drag_canvas is None
             if index == 0:
                 first = canvas._canvas_node_vectors
+                assert first[1] == canvas._visible_scene_rect(VIEW_CULL_MARGIN)
+                count = sum(len(cmd[1]) for cmd in first[2] if cmd[0] == "node_labels")
+                drawn = sum(len(cmd[1]) for cmd in view._component_scene.commands
+                            if cmd[0] == "text_run")
+                assert 0 < drawn < count
             elif index < 3:
                 assert canvas._canvas_node_vectors is first
         assert canvas._canvas_node_vectors is not first
