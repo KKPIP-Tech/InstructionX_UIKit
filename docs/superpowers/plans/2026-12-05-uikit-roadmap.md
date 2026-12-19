@@ -40,6 +40,8 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 
 `uniform_style` 已合入本地 `dev`，`uniform_test` 已合入本地 `test` 与源码分支。原计划的实现、配套任务和验收结果见[路线图逐项对照](../reports/2026-12-18-roadmap-coverage.md)。下表汇总各模块现状。
 
+最近一轮[窗口、分数缩放与 4K 回归](../reports/2026-12-19-window-regression.md)核对了 Demo 图表切换、节点连续拖动、实时 SVG 和显式 RHI 的首帧。窗口功能检查有进展，真实 4K 同窗性能仍未通过。
+
 | 方向 | 当前基础 | 路线状态 |
 |---|---|---|
 | Foundation | tokens、theme、icons、QSS、动画令牌、DensityManager | 主题、三档公共尺寸和宿主 QWidget 树密度切换已具备，平台触控矩阵仍待验收 |
