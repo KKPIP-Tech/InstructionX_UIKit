@@ -25,7 +25,7 @@ from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport  
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
-from demo.pages.charts import MassiveDataDemo, MultiChartWallDemo  # noqa: E402
+from demo.pages.charts import ChartDemoCard, MassiveDataDemo, MultiChartWallDemo  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
 from tests.perf.qt_workspace import dispose, expose, passive  # noqa: E402
@@ -56,6 +56,11 @@ def inspect_rows(window, page, charts, stage):
         assert chart.anim.t == 1 and not chart.anim.is_running(), (identity, chart.anim.t)
         assert isinstance(chart._viewport, CanvasComponentsChartViewport), identity
         assert chart._viewport.paint_times and chart._viewport.sync_times, identity
+        ancestor = chart.parentWidget()
+        while ancestor is not page.viewport():
+            box = QRect(chart.mapTo(ancestor, QPoint()), chart.size())
+            assert ancestor.rect().contains(box), (identity, "图表被父容器裁剪", box)
+            ancestor = ancestor.parentWidget()
         origin = chart.mapTo(page.viewport(), QPoint())
         assert page.viewport().rect().contains(QRect(origin, chart.size())), identity
         point = chart.mapTo(window, QPoint())
@@ -72,6 +77,45 @@ def inspect_rows(window, page, charts, stage):
     assert checked == len(charts)
     assert not any(v.isVisible() for v in window.findChildren(CanvasLineViewport))
     print(f"[通过] {stage}，{checked} 张图表均有数据图形")
+
+
+def exercise_controls(window, page, charts):
+    """逐项改变参数，再在新配置下检查全部真实客户区。"""
+    cards = page.findChildren(ChartDemoCard)
+    assert len(cards) == 27
+    changes = 0
+    for card in cards:
+        form = card.form if card.controls else card.panel.form
+        assert form.controls
+        for key, ctrl in form.controls.items():
+            before = card.chart._opt_version
+            if hasattr(ctrl, "currentIndex"):
+                ctrl.setCurrentIndex(0 if ctrl.currentIndex() == ctrl.count() - 1
+                                     else ctrl.count() - 1)
+            elif hasattr(ctrl, "isChecked"):
+                ctrl.setChecked(not ctrl.isChecked())
+            else:
+                ctrl.setValue(ctrl.minimum() if ctrl.value() == ctrl.maximum() else ctrl.maximum())
+            assert card.chart._opt_version > before, (card.title_text, key)
+            changes += 1
+    QTest.qWait(850)
+    inspect_rows(window, page, charts, f"27 张演示卡共调整 {changes} 项参数后")
+    calendars = 0
+    for card in cards:
+        chart = card.chart
+        coord = chart.primary_coord()
+        if getattr(coord, "kind", None) != "calendar":
+            continue
+        calendars += 1
+        assert coord.cell_size_opt == 18 and coord._bands >= 2
+        labels = [cmd[1] for cmd in chart._viewport._static_scene.commands if cmd[0] == "text"]
+        assert all(f"{i}月" in labels for i in range(1, 13))
+        renderer = chart.series_renderers[0]
+        assert len(renderer._cells) == len(renderer.data()) > 100
+        for cell in renderer._cells:
+            assert coord.rect.contains(cell["rect"])
+            assert coord.date_at(cell["rect"].center()).isoformat() == cell["label"]
+    assert calendars == 2
 
 
 def exercise(app):
@@ -131,6 +175,7 @@ def exercise(app):
             wall = page.findChild(MultiChartWallDemo)
             window.resize(1440, 900)
             QTest.qWait(250)
+            exercise_controls(window, page, charts)
             wall.load_button.click()
             QTest.qWait(750)
             assert len(wall.charts) == 16
