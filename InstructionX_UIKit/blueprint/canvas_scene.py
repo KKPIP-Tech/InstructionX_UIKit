@@ -135,9 +135,7 @@ def blueprint_scene_key(canvas):
                widget.node.pos.x(), widget.node.pos.y(), widget.node.status)
               for node_id, widget in canvas._node_widgets.items()),
         (tuple(canvas._selected_nodes), tuple(canvas._selected_edges)),
-        tuple((edge_id, edge.hovered, edge.selected, edge.flowing)
-              for edge_id, edge in canvas._edge_widgets.items()
-              if edge.hovered or edge.selected or edge.flowing),
+        canvas._active_edge_states(),
         None if wire is None else (
             wire.start.x(), wire.start.y(), wire.end.x(), wire.end.y(),
             wire.magnet, wire.reverse, wire.data_type),
@@ -148,10 +146,10 @@ def blueprint_scene_key(canvas):
 
 def blueprint_flow_key(canvas, scene=None):
     active = []
-    edges = (canvas._edge_widgets.items() if scene is None else
-             ((item[0], canvas._edge_widgets[item[0]]) for item in scene.active_edges))
-    for edge_id, edge in edges:
-        if edge.flowing:
+    states = canvas._active_edge_states() if scene is None else scene.active_edges
+    for edge_id, _, _, flowing in states:
+        if flowing:
+            edge = canvas._edge_widgets[edge_id]
             edge.path()
             active.append((edge_id, edge._dash_offset, edge._geo_key))
     if not active:
@@ -357,7 +355,11 @@ def _edges(commands, canvas, flowing=None, moving=(), scene=None):
     commands.append(("scale", canvas._zoom, canvas._zoom))
     if canvas._drag_moved and canvas._drag is not None:
         moving = canvas._drag[1]
-    if flowing is False and moving and len(canvas._edge_widgets) >= 128:
+    if flowing is True:
+        visible = (eid for eid, _, _, active in canvas._active_edge_states()
+                   if active and visible_scene.intersects(canvas._edge_widgets[eid].bounding_rect()))
+        _edge_paths(commands, canvas, visible, True)
+    elif flowing is False and moving and len(canvas._edge_widgets) >= 128:
         canvas._canvas_view_edges = None
         for batch, ids in _drag_edge_runs(canvas, visible_scene, moving, scene):
             if batch is not None:
