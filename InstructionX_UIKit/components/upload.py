@@ -250,10 +250,17 @@ class UploadWidget(QWidget):
         btn.setCursor(Qt.PointingHandCursor)
         btn.setFocusPolicy(Qt.NoFocus)
         btn.setToolTip("移除")
-        btn.clicked.connect(lambda _c=False, p=path: self.remove_file(p))
+        btn.setProperty("filePath", path)
+        btn.clicked.connect(self._remove_clicked)
         h.addWidget(btn, 0, Qt.AlignVCenter)
         item.setSizeHint(QSize(0, _ROW_H))
         self._list.setItemWidget(item, row)
+
+    def _remove_clicked(self) -> None:
+        """行由列表延迟销毁，避免回调持有整个选择器并在销毁行时递归释放。"""
+        button = self.sender()
+        if isinstance(button, QToolButton):
+            self.remove_file(button.property("filePath"))
 
     def _sync_list_visibility(self) -> None:
         count = self._list.count()
