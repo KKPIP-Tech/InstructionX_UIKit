@@ -997,6 +997,8 @@ class BlueprintDemoPage(QWidget):
 
     def _request_rename(self, node_id: str) -> None:
         if self._show_properties(node_id) and self.title_edit is not None:
+            # 布局稍后才会显示新建控件，立即输入的首个按键可能仍交给画布。
+            self.title_edit.show()
             self.title_edit.setFocus(Qt.OtherFocusReason)
             self.title_edit.selectAll()
 
