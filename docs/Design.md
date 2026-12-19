@@ -370,7 +370,7 @@
 | disabled | 底 `bg.muted`、边 `border`、文字 `text.disabled`；主色按钮退化为灰；禁止仅降透明度（Qt 中不可见度不可控） | QSS `:disabled` / `setEnabled(False)` |
 | focus | 边框 1px `focus`，自绘控件使用同一焦点色 | QSS `:focus` |
 | error | 边框 `danger`，hover 时 `danger.hover`；表单组件下方出现 12px 红色错误行；可接 shake 动画 | 动态属性 `[error="true"]`（LineEdit / FormLayout） |
-| loading | 按钮进入加载态：文字清空、宽度收缩为正方形、自绘旋转弧（Button.set_loading）或呼吸透明度（button_morph_loading）；期间禁用点击 | 组件属性 / 动画预设 |
+| loading | `Button.set_loading` 保留文案、为旋转弧预留宽度并阻止重复触发。调用方另行禁用时使用禁用色。`button_morph_loading` 是独立的收缩呼吸预设 | 组件属性 / 动画预设 |
 
 补充：
 
