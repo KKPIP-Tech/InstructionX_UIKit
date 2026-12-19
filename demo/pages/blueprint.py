@@ -667,13 +667,16 @@ class BlueprintDemoPage(QWidget):
                         self.graph.edge_reconnected):
             changed.connect(self._on_graph_edit)
 
-        self.canvas.selection_changed.connect(self._on_selection)
+        # 画布即时高亮，属性控件等松手或取消后再按最新选区生成。
+        self.canvas.selection_changed.connect(self._refresh_edit_actions)
+        self.canvas.selection_settled.connect(self._on_selection)
         self.canvas.node_rename_requested.connect(self._request_rename)
         self.canvas.node_properties_requested.connect(self._show_properties)
         self.graph.group_added.connect(self._refresh_edit_actions)
         self.graph.group_removed.connect(self._refresh_edit_actions)
 
         self._build_preset()
+        self._refresh_edit_actions()
         self._on_selection([])
 
     def eventFilter(self, watched, event):
@@ -761,6 +764,8 @@ class BlueprintDemoPage(QWidget):
 
     def _toggle_panel(self) -> None:
         show = self.panel.isHidden()
+        if show:
+            self._on_selection(self.canvas.selected_nodes(), opening=True)
         self.panel.setVisible(show)
         self.panel_button.setText("收起工具" if show else "编辑工具")
 
@@ -989,10 +994,12 @@ class BlueprintDemoPage(QWidget):
     def _show_properties(self, node_id: str) -> bool:
         if self.graph.node(node_id) is None:
             return False
-        if self.panel.isHidden():
-            self._toggle_panel()
         if self.canvas.selected_nodes() != [node_id] or self.canvas.selected_edges():
             self.canvas.select_nodes([node_id])
+        if self.panel.isHidden():
+            self._toggle_panel()
+        elif self._panel_node is not self.graph.node(node_id):
+            self._on_selection([node_id])
         self._property_scroll.verticalScrollBar().setValue(0)
         return True
 
@@ -1018,11 +1025,15 @@ class BlueprintDemoPage(QWidget):
         self.title_edit = None
         self._panel_status = None
 
-    def _on_selection(self, node_ids) -> None:
+    def _on_selection(self, node_ids, *, opening=False) -> None:
         """切换单选属性，空选和多选共用提示，边变化保留当前编辑进度。"""
-        self._refresh_edit_actions()
         lay = self._panel_host.layout()
         node = self.graph.node(node_ids[0]) if len(node_ids) == 1 else None
+        if self.panel.isHidden() and not opening:
+            # 窄窗口默认收起编辑工具，不能继续为每次拖动构建不可见表单。
+            if self._panel_node is not None and self._panel_node is not node:
+                self._clear_panel()
+            return
         if node is None:
             text = (f"已选中 {len(node_ids)} 个节点，可以分组或对齐。"
                     if node_ids else "单击节点查看属性。按住 Ctrl 单击或拖动空白区域可多选。")
@@ -1080,8 +1091,7 @@ class BlueprintDemoPage(QWidget):
         self.panel_form = form
 
     def _refresh_panel_status(self) -> None:
-        ids = self.canvas.selected_nodes()
-        node = self.graph.node(ids[0]) if len(ids) == 1 else None
+        node = self._panel_node
         if node is None or self._panel_status is None:
             return
         states = {"idle": "就绪", "running": "运行中", "done": "已完成", "error": "出错"}
