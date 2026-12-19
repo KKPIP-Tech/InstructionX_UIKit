@@ -1131,9 +1131,11 @@ class BlueprintCanvas(QWidget):
                 self._node_widgets[nid] = widget
                 self._stack_order += 1
                 widget._stack_order = self._stack_order
-                widget.raise_()
                 if live_children:
+                    # 透明输入层置顶也会触发窗口重绘。在首次改变层级之前
+                    # 暂停普通节点刷新，保留真实正文、运行指示器和宿主控件。
                     widget._pause_drag_updates()
+                widget.raise_()
         self._drag_moved = True
         defer = bool(getattr(self._viewport, "supports_node_proxy", False))
         # 受影响边（两端任一在被拖节点上）的旧包围盒仅软件模式的局部
