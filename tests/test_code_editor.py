@@ -160,6 +160,31 @@ def _():
         close_editor(editor)
 
 
+@check("只读编辑和差异回滚不扫描补全词，恢复编辑后按新文档生成")
+def _():
+    editor, diff = CodeEditor(), DiffEditor()
+    try:
+        editor.set_text("old_name")
+        assert editor._completion_symbols_timer.isActive()
+        editor.set_readonly(True)
+        assert not editor._completion_symbols_timer.isActive()
+        editor.set_text("current_name")
+        diff.set_documents("旧\n行", "新\n行")
+        assert diff.revert_hunk(0)
+        for ed in (editor, *diff.side_editors(), diff.inline_editor()):
+            assert not ed._completion_symbols_timer.isActive()
+            assert ed._completion_symbols_cache is None
+        editor.set_readonly(False)
+        assert editor._document_completion_symbols() == ["current_name"]
+        editor.set_text("fresh_name")
+        assert editor._completion_symbols_timer.isActive()
+        pump(210)
+        assert editor._completion_symbols_cache == ["fresh_name"]
+    finally:
+        close_editor(editor)
+        close_editor(diff)
+
+
 @check("文本、光标、只读、诊断与折叠")
 def _():
     editor = make_editor("def foo():\n    return 1\n" * 30)
