@@ -652,8 +652,8 @@ class DiffEditor(QWidget):
         self._side_left_labels = []
         self._side_right_labels = []
         self._inline_labels = []
-        # 内联视图双列行号：(左=旧文件, 右=新文件, marker)；VS Code 样式
-        self._inline_dual = []
+        # 仅记录内联行对应的新文件行号。数字文本与符号在绘制或导出时生成。
+        self._inline_right_labels = []
         # 字符级 diff：editor -> {块号: [(col_start, col_end, family)]}
         self._char_ranges = {}
         self._char_diff_enabled = True
@@ -937,7 +937,10 @@ class DiffEditor(QWidget):
         equal 行 ``("旧号", "新号", None)``；删除行 ``("旧号−", None, "−")``；
         插入行 ``(None, "新号+", "+")``（VS Code 内联 diff 双列样式）。
         """
-        return list(self._inline_dual)
+        return [self._dual_label(kind, label, right)
+                for kind, label, right in zip(self._inline_kinds,
+                                              self._inline_labels,
+                                              self._inline_right_labels)]
 
     def set_char_diff_enabled(self, on: bool) -> None:
         """字符级 diff 高亮盒（replace 行对内变更字符段）开关，默认 True。"""
@@ -985,11 +988,20 @@ class DiffEditor(QWidget):
         return provider
 
     @staticmethod
-    def _dual_provider(dual):
-        """由双列标签表构造 gutter 双列 provider（越界返回 None）。"""
+    def _dual_label(kind, label, right):
+        if kind == "delete":
+            return (f"{label}−", None, "−")
+        if kind == "insert":
+            return (None, f"{label}+", "+")
+        return (str(label), str(right), None)
+
+    @staticmethod
+    def _dual_provider(kinds, labels, right_labels):
+        """只格式化 gutter 请求的行，越界返回 None。"""
         def provider(display_line):
-            if 1 <= display_line <= len(dual):
-                return dual[display_line - 1]
+            i = display_line - 1
+            if 0 <= i < len(kinds):
+                return DiffEditor._dual_label(kinds[i], labels[i], right_labels[i])
             return None
         return provider
 
@@ -1224,7 +1236,7 @@ class DiffEditor(QWidget):
         ``_inline_labels``（单列，删除 / equal 取旧号、插入取新号）保留
         作兼容 API 与双列被清除时的回退。
         """
-        lines, kinds, labels, dual = [], [], [], []
+        lines, kinds, labels, right_labels = [], [], [], []
         # 并排视图已经确定了配对、占位和字符区间。内联视图只重排同一批行，
         # 不再进行第二次相似度匹配，也无需长期保存额外的差异模型。
         char_inline = {}
@@ -1237,8 +1249,7 @@ class DiffEditor(QWidget):
             lines.extend(old[a0:a1])
             kinds.extend(["equal"] * (a1 - a0))
             labels.extend(range(a0 + 1, a1 + 1))
-            dual.extend((str(i + 1), str(b0 + i - a0 + 1), None)
-                        for i in range(a0, a1))
+            right_labels.extend(range(b0 + 1, b0 + a1 - a0 + 1))
 
         prev_old = prev_new = 0
         for hunk in self._hunks:
@@ -1253,7 +1264,7 @@ class DiffEditor(QWidget):
                     lines.append(old[a - 1])
                     kinds.append("equal")
                     labels.append(a)
-                    dual.append((str(a), str(b), None))
+                    right_labels.append(b)
                 else:
                     if a is not None:
                         if row in left_chars:
@@ -1261,14 +1272,14 @@ class DiffEditor(QWidget):
                         lines.append(old[a - 1])
                         kinds.append("delete")
                         labels.append(a)
-                        dual.append((f"{a}−", None, "−"))
+                        right_labels.append(None)
                     if b is not None:
                         if row in right_chars:
                             char_inline[len(lines)] = right_chars[row]
                         lines.append(new[b - 1])
                         kinds.append("insert")
                         labels.append(b)
-                        dual.append((None, f"{b}+", "+"))
+                        right_labels.append(b)
                 if a is not None:
                     prev_old = a
                 if b is not None:
@@ -1278,12 +1289,12 @@ class DiffEditor(QWidget):
 
         self._inline_kinds = kinds
         self._inline_labels = labels
-        self._inline_dual = dual
+        self._inline_right_labels = right_labels
         self._ed_inline.set_language(self._language)
         self._ed_inline.set_line_label_provider(
             self._labels_provider(labels))
         self._ed_inline.set_dual_line_labels(
-            self._dual_provider(dual))
+            self._dual_provider(kinds, labels, right_labels))
         self._ed_inline.set_text("\n".join(lines))
         self._set_line_backgrounds(self._ed_inline, kinds)
         self._char_ranges[self._ed_inline] = char_inline
@@ -1303,6 +1314,19 @@ class DiffEditor(QWidget):
         c = QColor(T(token))
         c.setAlpha(_BG_ALPHA)
         return c
+
+    def _hunk_rows(self, index, inline):
+        """以后一块起点和中间相同行数反推当前块的视图行区间，包含占位行。"""
+        hunk = self._hunks[index]
+        start = hunk.inline_line if inline else hunk.side_line
+        if index + 1 < len(self._hunks):
+            after = self._hunks[index + 1]
+            end = after.inline_line if inline else after.side_line
+            gap = after.old_start - hunk.old_end
+        else:
+            end = len(self._inline_kinds if inline else self._side_left_kinds)
+            gap = len(self._old_lines) - hunk.old_end
+        return range(start, end - gap)
 
     def _set_line_backgrounds(self, editor: CodeEditor, kinds,
                               replace_family: str = None) -> None:
@@ -1355,8 +1379,11 @@ class DiffEditor(QWidget):
             colors["replace"] = color
         run_start = run_end = None
         run_color = None
-        for bn, kind in enumerate(kinds):
-            color = colors.get(kind)
+        # 块外都是未修改行。块内仍需跳过合并进来的相同行与占位行。
+        inline = editor is self._ed_inline
+        rows = (row for i in range(len(self._hunks)) for row in self._hunk_rows(i, inline))
+        for bn in rows:
+            color = colors.get(kinds[bn])
             if color is None:
                 if run_start is not None:
                     flush(run_start, run_end, run_color)
