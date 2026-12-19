@@ -1598,6 +1598,10 @@ class ChartWidget(QWidget):
         self.update()
 
     def on_ui_deactivated(self) -> None:
+        # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。只在第一次
+        # 保存进度，否则第二次会把已暂停的动画误记为原本就没有运行。
+        if not self._ui_active:
+            return
         self._ui_active = False
         self._animation_was_running = self.anim.is_running()
         self._animation_progress = self.anim.t
