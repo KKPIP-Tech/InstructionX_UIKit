@@ -332,14 +332,21 @@ def _polish_block_spacing(html: str) -> str:
         html)
 
 
-def _insert_fresh_block(cur: QTextCursor) -> None:
-    """在光标处另起一个纯文本新块。
+def _fresh_format(body: bool) -> QTextBlockFormat:
+    """正文沿用 Qt Markdown 导入时的段间距，避免继承列表或标题。"""
+    fmt = QTextBlockFormat()
+    if body:
+        # 与 Qt 6.11 的 QTextMarkdownImporter 使用相同的正文字号换算，
+        # 避免标题、代码块或表格后的流式正文直接贴住上一块。
+        margin = _token_body_font().pointSize() * 2 // 3
+        fmt.setTopMargin(margin)
+        fmt.setBottomMargin(margin)
+    return fmt
 
-    必须显式传默认块格式：无参 ``insertBlock`` 会继承前一块的块格式
-    （列表成员 / 标题级别），实测在列表末尾另起段落时新块会被并入
-    列表，导致后续文本 / 标题渲染为列表项。
-    """
-    cur.insertBlock(QTextBlockFormat(), QTextCharFormat())
+
+def _insert_fresh_block(cur: QTextCursor, *, body=False) -> None:
+    """新段落使用独立块格式，避免继承前一块的列表成员或标题级别。"""
+    cur.insertBlock(_fresh_format(body), QTextCharFormat())
 
 
 def _fragment_starts_with_table(html: str) -> bool:
@@ -785,6 +792,10 @@ class MarkdownView(QTextBrowser):
             self._render_timer.start(0)
 
     def _render_chunk(self, chunk: str) -> None:
+        if not self.document().defaultStyleSheet():
+            # 首次从空视图写入时，全局 QSS 可能刚覆盖了默认字体。
+            self.document().setDefaultStyleSheet(self._stylesheet())
+            self._apply_document_font()
         bar = self.verticalScrollBar()
         old_value, old_max = bar.value(), bar.maximum()
         at_bottom = old_value >= old_max - _SCROLL_MARGIN
@@ -1635,7 +1646,7 @@ a {{ color: {T("color.primary")}; }}
             if self.document().characterCount() > 1:
                 # 仅空文档可直接填充；有内容时必须另起新块（含表格
                 # 尾随空块——它属于表格结构，填充会吞掉分隔换行）
-                _insert_fresh_block(cur)
+                _insert_fresh_block(cur, body=True)
             self._para_pos = cur.position()
             self._para_mode = "open"
             self._para_dirty = False
@@ -1694,13 +1705,14 @@ a {{ color: {T("color.primary")}; }}
         cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
         cur.removeSelectedText()
         html, centered = self._parse_html(core)
+        table = _fragment_starts_with_table(html)
+        listing = _fragment_starts_with_list(html)
         if cur.block().text() == "":
             # 删除后的残留空块仍带旧块格式（列表成员 / 标题级别）：
             # 不重置会让 insertHtml 片段首块并入旧列表，有序列表
             # 编号从 1 重头开始（实测）；重置为默认格式再插入
-            cur.setBlockFormat(QTextBlockFormat())
-        if (_fragment_starts_with_table(html)
-                or _fragment_starts_with_list(html)) and self._para_pos > 0:
+            cur.setBlockFormat(_fresh_format(not table and not listing))
+        if (table or listing) and self._para_pos > 0:
             # 表格 / 列表需前置块：纯文本段落删除后残留清空块，移除后使
             # 片段紧接上一块（对齐全量渲染）；若删除的是既有表格，Qt 会连
             # 同前置关系一并移除、光标落入上一块末尾，此时不可再删
