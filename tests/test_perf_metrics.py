@@ -214,5 +214,60 @@ def _():
     assert empty["pending_at_end"] == 0
 
 
+@check("蓝图流动层只计实际描边的新相位，空提交、重复绘制和整周期不计")
+def _():
+    from types import SimpleNamespace
+    from tests.perf.run_realtime import FlowTrace
+
+    def models(offset, count=11, empty=False):
+        active = tuple((i, offset, ()) for i in range(count))
+        stroke = ("stroke_pen", SimpleNamespace(isEmpty=lambda: empty))
+        scene = SimpleNamespace(key=(1, (0, 0), active), commands=(stroke,))
+        return [SimpleNamespace(_scene=scene, _visible=True)]
+
+    first, second, third = models(0), models(-1.6), models(-3.2)
+    trace = FlowTrace(first)
+    trace.submit(0.01)
+    trace.paint(first)
+    trace.submit(0.02)
+    trace.sync(second)
+    trace.ticks[-1.6] = 0.025
+    trace.submit(0.03)
+    trace.paint(second)
+    trace.sync(third)
+    trace.submit(0.05)
+    trace.paint(third)
+    trace.submit(0.10)
+    trace.paint(third)
+    trace.submit(0.13)
+    cycle = models(-9.2)
+    trace.sync(cycle)
+    trace.paint(cycle)
+    trace.submit(0.15)
+    assert trace.flow_rows == [(None, False, None), (0, False, None), (None, False, None),
+                               (-1.6, True, 25), (-3.2, True, None),
+                               (-3.2, False, None), (-9.2, False, None)]
+    assert all(row[1:] == (None, False) for row in trace.rows)
+    assert trace.fresh == [0.05, 0.10] and not trace.errors
+    data = trace.summary(0, 0.25)
+    assert data["intervals_ms"]["count"] == 1 and data["changes"] == 2
+    assert data["intervals_ms"]["max_ms"] == 50 and data["per_recorded_second"] == 8
+    assert data["after_tick_to_submit_ms"]["count"] == 1
+    assert data["after_tick_to_submit_ms"]["max_ms"] == 25
+    assert data["longest_gap_including_ends_ms"] == 150
+    trace.paint(first)
+    trace.submit(0.20)
+    trace.sync(first)
+    trace.paint(first)
+    trace.submit(0.21)
+    trace.sync(models(-12.8, count=10))
+    trace.sync(models(-12.8, empty=True))
+    trace.sync(models(float("nan")))
+    trace.sync([])
+    assert len(trace.errors) == 6 and trace.fresh == [0.05, 0.10]
+    idle = FlowTrace(first)
+    assert idle.summary(0, 0.2)["longest_gap_including_ends_ms"] == 200
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)

@@ -252,6 +252,88 @@ class CanvasTrace:
         self.paint_revision = None
 
 
+class FlowTrace:
+    """只在流动层有实际描边且相位变化时计数，空提交不推进动画。"""
+
+    chart = False
+
+    def __init__(self, models):
+        self.errors = []
+        self.rows = []
+        self.flow_rows = []
+        self.fresh = []
+        self.ticks = {}
+        self.latencies = []
+        self.painted = False
+        self.pending = None
+        self.scene = None
+        if models:
+            self.sync(models)
+        self.last = self.offset if self.scene is not None else None
+
+    def sync(self, models):
+        self.scene = None
+        if len(models) != 1 or not models[0]._visible:
+            self.errors.append("流动层缺失或不可见")
+            return
+        scene = models[0]._scene
+        if not any(row[0] == "stroke_pen" and not row[1].isEmpty() for row in scene.commands):
+            self.errors.append("流动层缺少虚线描边")
+            return
+        # 固定场景的 12 个节点串成一条路径，11 条边应同时推进。
+        active = scene.key[-1]
+        offsets = {offset for _, offset, _ in active}
+        if len(active) != 11 or len({row[0] for row in active}) != 11 or len(offsets) != 1:
+            self.errors.append("流动边数量或相位不一致")
+            return
+        self.offset = offsets.pop()
+        if not math.isfinite(self.offset):
+            self.errors.append("流动偏移不是有限值")
+            return
+        self.scene = scene
+
+    def paint(self, snapshots):
+        self.painted = True
+        self.pending = None
+        if (self.scene is None or len(snapshots) != 1 or not snapshots[0]._visible
+                or snapshots[0]._scene is not self.scene):
+            self.errors.append("流动虚线绘制快照与最近一次同步不一致")
+            return
+        self.pending = self.offset
+
+    def submit(self, stamp):
+        offset = self.pending
+        changed = False
+        latency = None
+        if offset is not None:
+            if self.last is not None and offset > self.last:
+                self.errors.append("已提交的流动虚线偏移倒退")
+            else:
+                # 虚线周期为 6。即使偏移不同，整周期后画面仍相同。
+                changed = self.last is not None and round((self.last - offset) % 6, 9) % 6 != 0
+                self.last = offset
+                if changed:
+                    self.fresh.append(stamp)
+                    if offset in self.ticks:
+                        latency = (stamp - self.ticks[offset]) * 1000
+                        self.latencies.append(latency)
+        self.rows.append((self.painted, None, False))
+        self.flow_rows.append((offset, changed, latency))
+        self.painted = False
+        self.pending = None
+
+    def summary(self, start, elapsed):
+        stamps = [start, *self.fresh, start + elapsed]
+        gaps = [(b - a) * 1000 for a, b in zip(stamps, stamps[1:])]
+        timers = list(self.ticks.values())
+        return {"changes": len(self.fresh), "per_recorded_second": len(self.fresh) / elapsed,
+                "ticks": len(timers),
+                "tick_intervals_ms": timing_summary((b - a) * 1000 for a, b in zip(timers, timers[1:])),
+                "after_tick_to_submit_ms": timing_summary(self.latencies),
+                "intervals_ms": timing_summary(gaps[1:-1]),
+                "longest_gap_including_ends_ms": max(gaps)}
+
+
 def frame_metrics(name, frames):
     import numpy as np
     if len(frames) < 2:
@@ -488,6 +570,21 @@ def main():
             renderer = viewport._canvas_renderer
             renderer.paint_times = TimingList(renderer.paint_times, name + ".paint")
 
+    if signals.get("blueprint") == "frameSubmitted":
+        first_edge = next(iter(blueprint._edge_widgets.values()))
+
+        def record_flow_tick():
+            if state["recording"]:
+                # 在画布既有槽之后触发。只配对本轮已观察到的偏移，预热遗留不补零。
+                trace = state["traces"]["blueprint"]
+                stamp = time.perf_counter()
+                offset = first_edge._dash_offset
+                if offset in trace.ticks:
+                    fail("流动定时器重复触发却未推进偏移")
+                trace.ticks[offset] = stamp
+
+        links.append(blueprint._flow_timer.timeout.connect(record_flow_tick))
+
     state["persistent_failures"] = list(state["failures"])
 
     def gc_event(phase, info):
@@ -607,6 +704,7 @@ def main():
         writes = [start + duration for label, start, duration in state["tasks"]
                   if label == "load.charts"]
         deliveries = {}
+        flow = None
         for name, trace in state["traces"].items():
             for error in set(trace.errors):
                 fail(f"{name} {error}")
@@ -626,6 +724,15 @@ def main():
                 fresh.append(metric)
                 if not trace.fresh:
                     fail(f"{name} 本轮没有新版本随绘制提交")
+            else:
+                flow = trace.summary(state["start"], elapsed)
+                flow["timer_interval_ms"] = blueprint._flow_timer.interval()
+                if not trace.ticks:
+                    fail("蓝图本轮流动定时器未推进")
+                if not trace.fresh:
+                    fail("蓝图本轮没有流动相位变化随绘制提交")
+                elif not trace.latencies:
+                    fail("蓝图没有本轮定时器推进后实际提交的新相位")
         profile = state["profile"]
         # load 已包含各项子任务，同一处阻塞只计一次。
         long_tasks = [task for task in state["tasks"]
@@ -662,6 +769,7 @@ def main():
                     fail(f"{name} 第 {slot} 个系列与末次写入不一致")
         passed = (bool(metrics) and all(metric["pass"] for metric in metrics)
                   and all(metric["pass"] for metric in fresh)
+                  and (flow is None or flow["longest_gap_including_ends_ms"] < 100)
                   and not long_tasks and physical_matches and not state["failures"]
                   and (profile is None or profile.longest < 100)
                   and all(event[1] < 0.1 for event in state["gc"]))
@@ -711,6 +819,7 @@ def main():
                             for chart in series_data for values in chart],
             "metrics": metrics,
             "fresh_chart_metrics": fresh,
+            "blueprint_flow": flow,
             "submissions_with_paint": {
                 name: sum(row[0] for row in trace.rows) for name, trace in state["traces"].items()
             },
@@ -725,6 +834,7 @@ def main():
             "measurement": "直接 Canvas 记录 frameSubmitted，显式 RHI 记录 frameSwapped。"
                            "直接折线另核对四条曲线同步版本与绘制快照，只计本轮新版本首次提交。"
                            "写入延迟从该批图表全部写完计至同一版本首次提交。"
+                           "蓝图另计实际描边相位变化，含首尾的最长停顿单独检查。"
                            "任务耗时可重叠，不能相加。未测量系统最终呈现。",
         }
         round_name = f"round_{round_index + 1:02d}"
@@ -734,17 +844,25 @@ def main():
             writer = csv.writer(stream)
             writer.writerow(["viewport", "frame", "timestamp", "interval_ms",
                              "painted", "chart_revision", "fresh_chart",
-                             "latest_written", "revisions_behind", "write_to_first_submit_ms"])
+                             "latest_written", "revisions_behind", "write_to_first_submit_ms",
+                             "flow_offset", "fresh_flow", "after_flow_tick_to_submit_ms"])
             for name, frames in state["frames"].items():
                 previous = None
                 trace = state["traces"].get(name)
                 for index, timestamp in enumerate(frames):
                     extra = trace.rows[index] if trace is not None else ("", "", "")
                     delivery = deliveries[name][index] if name in deliveries else ("", "", "")
+                    flow_row = trace.flow_rows[index] if isinstance(trace, FlowTrace) else ("", "", "")
                     writer.writerow([name, index, timestamp,
                                      "" if previous is None else (timestamp - previous) * 1000,
-                                     *extra, *delivery])
+                                     *extra, *delivery, *flow_row])
                     previous = timestamp
+        if flow is not None:
+            with (destination / f"{round_name}_flow_ticks.csv").open(
+                    "w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["flow_offset", "timestamp"])
+                writer.writerows(state["traces"]["blueprint"].ticks.items())
         with (destination / f"{round_name}_ui_tasks.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
             writer.writerow(["source", "started", "duration_ms"])
@@ -801,7 +919,8 @@ def main():
             state["failures"] = list(state["persistent_failures"])
         state["initial_tick"] = state["tick"]
         state["traces"] = {
-            name: CanvasTrace(name.startswith("chart_"), state["initial_tick"])
+            name: (CanvasTrace(True, state["initial_tick"]) if name.startswith("chart_")
+                   else FlowTrace(viewports[name]._line_views))
             for name in viewports if signals[name] == "frameSubmitted"
         }
         state["profile"] = EventStats() if args.profile_events else None
