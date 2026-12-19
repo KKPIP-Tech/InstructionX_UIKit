@@ -96,6 +96,33 @@ def _():
         chart.close()
 
 
+@check("轴范围相同的标题、图例和网格变化同步到软件绘制与 RHI 快照")
+def _():
+    for dpr in (1.0, 1.5):
+        chart = ChartWidget()
+        chart.resize(640, 360)
+        series = {"type": "line", "name": "原系列", "data": [2, 3, 4]}
+        option = {"animation": False, "title": {"text": "原标题"},
+                  "legend": {"show": True}, "yAxis": {"min": 0, "max": 10},
+                  "xAxis": {"type": "category", "data": ["一", "二", "三"]},
+                  "series": [series]}
+        chart.set_option(option)
+        for patch in ({"title": {"text": "更新标题"}},
+                      {"series": [dict(series, name="新系列")]},
+                      {"grid": {"left": 150}}, {"legend": {"show": False}}, None):
+            before = reference(chart, dpr)
+            if patch is None:
+                chart.set_option(option)
+            else:
+                chart.update_option(patch)
+            assert not chart.static_layer_valid()
+            current = build_scene_snapshot(chart, dpr).image.convertToFormat(QImage.Format_RGBA8888)
+            assert current != before, (dpr, patch)
+            chart.invalidate_static_layer()
+            assert current == reference(chart, dpr), (dpr, patch)
+        chart.close()
+
+
 @check("固定轴更新保留静态层并生成独立帧版本")
 def _():
     chart, _renderer = make_renderer()
@@ -103,11 +130,13 @@ def _():
     assert chart.set_stream_data(np.arange(300, dtype=np.float64) + 1, series=0)
     build_scene_snapshot(chart, 1.0)
     static_key = chart._static_key
+    static_pixmap = chart._static_pixmap_cache
     assert chart.set_stream_data(np.arange(300, dtype=np.float64) + 2, series=0)
     second = build_scene_snapshot(chart, 1.0)
     assert second.version != first.version
     assert second.image is not first.image
     assert chart._static_key == static_key
+    assert static_pixmap is not None and chart._static_pixmap_cache is static_pixmap
     chart.close()
 
 
