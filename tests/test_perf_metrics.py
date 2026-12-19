@@ -186,5 +186,33 @@ def _():
     assert len(trace.errors) == 2 and trace.fresh == [3, 6]
 
 
+@check("入图延迟只追踪新版本首次提交，区分未绘制、旧图、合并与收尾待画")
+def _():
+    from tests.perf.run_realtime import chart_delivery
+
+    frames = [10.0, 10.21, 10.22, 10.23, 10.43, 10.5, 10.6]
+    writes = [10.1, 10.2, 10.3, 10.4, 10.55]
+    rows = [(True, None, False), (False, None, False), (True, 6, True),
+            (True, 6, False), (True, 9, True), (True, 9, False), (False, None, False)]
+    summary, details = chart_delivery(frames, rows, 5, writes)
+    assert [r[0] for r in details] == [5, 7, 7, 7, 9, 9, 10]
+    assert [r[1] for r in details] == [0, 2, 1, 1, 0, 0, 1]
+    assert [round(r[2]) for r in details if r[2] is not None] == [120, 30]
+    assert summary["write_to_first_submit_ms"]["count"] == 2
+    assert round(summary["write_to_first_submit_ms"]["mean_ms"]) == 75
+    assert summary["stale_paints"] == 2 and summary["submissions_behind"] == 4
+    assert summary["combined_revisions"] == 2 and summary["pending_at_end"] == 1
+    for invalid in ([10.21, 10.3], [10.3, 10.2], []):
+        try:
+            chart_delivery([10.2], [(True, 6, True)], 5, invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("不能使用未到达的版本或乱序时间")
+    empty, _ = chart_delivery([3.0], [(True, 4, False)], 4, [])
+    assert empty["write_to_first_submit_ms"] == {}
+    assert empty["pending_at_end"] == 0
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)

@@ -286,6 +286,42 @@ def timing_summary(samples):
             "p95_ms": float(np.percentile(values, 95)), "max_ms": float(max(values))}
 
 
+def chart_delivery(frames, rows, first_revision, writes):
+    """逐帧配对整批折线写完的时刻，区分重复合成、滞后绘制与已合并版本。"""
+    from bisect import bisect_right
+
+    if len(frames) != len(rows) or any(a > b for a, b in zip(writes, writes[1:])):
+        raise ValueError("帧数不匹配或写入时间倒退")
+    details, delays = [], []
+    last = first_revision
+    old_paints = behind = combined = 0
+    for stamp, (painted, version, fresh) in zip(frames, rows):
+        latest = first_revision + bisect_right(writes, stamp)
+        delay = None
+        if version is not None:
+            if not painted or version > latest or version < last or fresh != (version > last):
+                raise ValueError("绘制版本与写入或提交顺序不符")
+            if version < latest:
+                old_paints += 1
+            if fresh:
+                combined += version - last - 1
+                delay = (stamp - writes[version - first_revision - 1]) * 1000
+                delays.append(delay)
+                last = version
+        elif fresh:
+            raise ValueError("新版本缺少绘制记录")
+        lag = latest - last
+        behind += int(lag > 0)
+        details.append((latest, lag, delay))
+    return {
+        "write_to_first_submit_ms": timing_summary(delays),
+        "stale_paints": old_paints,
+        "submissions_behind": behind,
+        "combined_revisions": combined,
+        "pending_at_end": first_revision + len(writes) - last,
+    }, details
+
+
 def activate_measurement_window(window, app):
     """按平台激活测量窗口，原生输入另由平台专项脚本验收。"""
     if platform.system() == "Windows":
@@ -566,11 +602,24 @@ def main():
         round_index = state["round"]
         metrics = [frame_metrics(name, state["frames"][name]) for name in viewports]
         fresh = []
+        # 写入起点和结束时间与导出的 ui_tasks.csv 一致，不用定时器回调末尾
+        # 代替入图时刻。进度条可能在本轮回调返回之前已经触发了整窗提交。
+        writes = [start + duration for label, start, duration in state["tasks"]
+                  if label == "load.charts"]
+        deliveries = {}
         for name, trace in state["traces"].items():
             for error in set(trace.errors):
                 fail(f"{name} {error}")
             if trace.chart:
                 metric = frame_metrics(name, trace.fresh)
+                try:
+                    delivery, deliveries[name] = chart_delivery(
+                        state["frames"][name], trace.rows, state["initial_tick"], writes)
+                    metric.update(delivery)
+                    if len(writes) != state["tick"] - state["initial_tick"]:
+                        fail(f"{name} 缺少入图时刻")
+                except ValueError as exc:
+                    fail(f"{name} {exc}")
                 metric["per_recorded_second"] = len(trace.fresh) / elapsed
                 if metric.get("max_ms", 0) >= 100 or metric["per_recorded_second"] < 60:
                     metric["pass"] = False
@@ -643,6 +692,7 @@ def main():
             "round": round_index + 1,
             "requested_seconds": args.seconds, "elapsed_seconds": elapsed,
             "producer_ticks": state["tick"] - state["initial_tick"],
+            "initial_tick": state["initial_tick"],
             "producer_work_ms": timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load"),
             "producer_parts_ms": {
                 part: timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load." + part)
@@ -674,6 +724,7 @@ def main():
             "pass": passed, "external_presentation_verified": False,
             "measurement": "直接 Canvas 记录 frameSubmitted，显式 RHI 记录 frameSwapped。"
                            "直接折线另核对四条曲线同步版本与绘制快照，只计本轮新版本首次提交。"
+                           "写入延迟从该批图表全部写完计至同一版本首次提交。"
                            "任务耗时可重叠，不能相加。未测量系统最终呈现。",
         }
         round_name = f"round_{round_index + 1:02d}"
@@ -682,14 +733,17 @@ def main():
         with (destination / f"{round_name}_frames.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
             writer.writerow(["viewport", "frame", "timestamp", "interval_ms",
-                             "painted", "chart_revision", "fresh_chart"])
+                             "painted", "chart_revision", "fresh_chart",
+                             "latest_written", "revisions_behind", "write_to_first_submit_ms"])
             for name, frames in state["frames"].items():
                 previous = None
                 trace = state["traces"].get(name)
                 for index, timestamp in enumerate(frames):
                     extra = trace.rows[index] if trace is not None else ("", "", "")
+                    delivery = deliveries[name][index] if name in deliveries else ("", "", "")
                     writer.writerow([name, index, timestamp,
-                                     "" if previous is None else (timestamp - previous) * 1000, *extra])
+                                     "" if previous is None else (timestamp - previous) * 1000,
+                                     *extra, *delivery])
                     previous = timestamp
         with (destination / f"{round_name}_ui_tasks.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
