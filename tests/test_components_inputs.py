@@ -118,6 +118,117 @@ def _():
     assert_true(not b4.isEnabled(), "禁用态")
 
 
+@check("加载态取消未完成按压，快捷键和按钮组不会重复提交")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QAccessible, QKeySequence
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QButtonGroup, QDialog, QLineEdit, QVBoxLayout
+    from InstructionX_UIKit.components import Button
+
+    dialog = QDialog()
+    layout = QVBoxLayout(dialog)
+    field = QLineEdit(dialog)
+    button = Button("提交", variant="primary", parent=dialog)
+    button.setDefault(True)
+    button.setCheckable(True)
+    button.setShortcut(QKeySequence("Ctrl+T"))
+    group = QButtonGroup(dialog)
+    group.setExclusive(False)
+    group.addButton(button)
+    layout.addWidget(field)
+    layout.addWidget(button)
+    calls = []
+    button.clicked.connect(lambda: calls.append("点击"))
+    group.buttonClicked.connect(lambda _: calls.append("组"))
+    dialog.show()
+    try:
+        QTest.qWait(30)
+        for mode in ("键盘", "鼠标", "延迟", "快速结束", "快捷键"):
+            button.setFocus()
+            if mode == "键盘":
+                QTest.keyPress(button, Qt.Key_Space)
+            elif mode == "鼠标":
+                QTest.mousePress(button, Qt.LeftButton)
+            elif mode == "快捷键":
+                QTest.keyClick(dialog, Qt.Key_T, Qt.ControlModifier)
+            else:
+                button.animateClick()
+            assert button.isDown(), mode
+            button.set_loading(True)
+            button.set_loading(True)
+            assert not button.isDown() and not button.isEnabled()
+            assert QAccessible.queryAccessibleInterface(button).state().disabled
+            if mode == "键盘":
+                QTest.keyRelease(button, Qt.Key_Space)
+            if mode == "鼠标":
+                QTest.mouseRelease(button, Qt.LeftButton)
+            button.click()
+            button.animateClick()
+            QTest.keyClick(field, Qt.Key_Return)
+            QTest.keyClick(dialog, Qt.Key_T, Qt.ControlModifier)
+            if mode == "快速结束":
+                button.set_loading(False)
+            QTest.qWait(160)
+            assert not calls and not button.isChecked(), (mode, calls)
+            button.set_loading(False)
+            assert button.isEnabled() and not button.isDown()
+            button.click()
+            assert calls == ["点击", "组"] and button.isChecked(), mode
+            calls.clear()
+            button.setChecked(False)
+        button.animateClick()
+        QTest.qWait(160)
+        assert calls == ["点击", "组"] and button.isChecked()
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@check("按钮加载结束后尊重调用方最后指定的可用状态和父级禁用")
+def _():
+    from PySide6.QtWidgets import QWidget
+    from PySide6.QtGui import QColor
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    button = Button("提交", variant="primary", loading=True, parent=root)
+    root.show()
+    try:
+        _APP.processEvents()
+        assert button.is_loading() and not button.isEnabled()
+        assert button.grab().toImage().pixelColor(8, 8) == QColor(T("color.primary"))
+        button.setEnabled(True)
+        assert not button.isEnabled()
+        button.setDisabled(True)
+        assert button.grab().toImage().pixelColor(8, 8) == QColor(T("color.bg.muted"))
+        button.set_loading(False)
+        assert not button.isEnabled()
+        button.set_loading(True)
+        button.set_loading(False)
+        assert not button.isEnabled()
+        button.set_loading(True)
+        button.setDisabled(False)
+        assert not button.isEnabled()
+        button.set_loading(False)
+        assert button.isEnabled()
+        root.setEnabled(False)
+        button.set_loading(True)
+        button.set_loading(False)
+        assert not button.isEnabled()
+        root.setEnabled(True)
+        assert button.isEnabled()
+        button.set_loading(True)
+        button.setProperty("enabled", True)
+        assert not button.isEnabled()
+        button.set_loading(False)
+        assert button.isEnabled()
+    finally:
+        root.close()
+        root.deleteLater()
+
+
 @check("icon_button: IconButton 图标 / 文本符号 / 形状 / 尺寸")
 def _():
     from InstructionX_UIKit.components.icon_button import IconButton
