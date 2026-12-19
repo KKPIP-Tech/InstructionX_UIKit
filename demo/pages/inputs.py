@@ -382,13 +382,17 @@ def create_upload_page() -> QWidget:
 
 def create_segmented_page() -> QWidget:
     s = Section("分段控制器")
+    period = SegmentedControl(["日", "周", "月", "年"], current=1)
+    period.setAccessibleName("时间范围")
     seg2 = SegmentedControl(["列表", "卡片", "禁用项"], current=0, size="sm")
+    seg2.setAccessibleName("展示方式")
     seg2.set_item_enabled(2, False)
-    s.layout().addWidget(row(
-        SegmentedControl(["日", "周", "月", "年"], current=1),
-        seg2,
-        _disabled(SegmentedControl(["甲", "乙"], current=0))))
-    return make_page("SegmentedControl 分段控制", "自绘滑动指示块，currentChanged 信号。", [s])
+    disabled = _disabled(SegmentedControl(["甲", "乙"], current=0))
+    disabled.setAccessibleName("不可用分组")
+    s.layout().addWidget(row(period, seg2, disabled))
+    s.layout().addWidget(hint_label(
+        "按 Tab 聚焦分组。方向键跳过禁用项，Home 和 End 选择首个或末个可用项。", role="tertiary"))
+    return make_page("SegmentedControl 分段控制", "在一组选项中选择一项，指示块随选择滑动。", [s])
 
 
 def create_form_page() -> QWidget:

@@ -94,7 +94,7 @@ USAGE = {
     "cascader": 'Cascader(options=[{"value": "zj", "label": "浙江", "children": [...]}])',
     "transfer": 'Transfer(items=[("条目 1", False), ("条目 2", True)])',
     "upload": 'UploadWidget(hint="拖拽文件到此处，或点击选择文件")',
-    "segmented": 'SegmentedControl(items=["日", "周", "月"], current=0)',
+    "segmented": 'seg = SegmentedControl(items=["日", "周", "月"], current=0)\nseg.setAccessibleName("时间范围")',
     "form": 'FormLayout()  # add_row("用户名", LineEdit(), required=True)',
     # -- 组件 · 展示 ------------------------------------------------------
     "avatar": 'Avatar("张三", size="lg")',
