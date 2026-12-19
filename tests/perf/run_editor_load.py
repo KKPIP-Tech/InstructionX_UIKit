@@ -44,9 +44,12 @@ def series(samples):
 
 
 def measure(editor, text, changed, args):
-    """从提交前到完成后首个定时器事件，完整保留长间隔。"""
+    """测到旧文档全部释放后的首个定时器事件，保留完成通知前后的长间隔。"""
     app = QApplication.instance()
     errors, completed = [], []
+    previous = editor.findChildren(QTextDocument)
+    released = None
+    expected_docs = 1 if isinstance(editor, CodeEditor) else 3
     links = (editor.load_failed.connect(errors.append),
              editor.load_cancelled.connect(lambda: errors.append("任务意外取消")),
              editor.load_finished.connect(lambda: completed.append(perf_counter())))
@@ -67,18 +70,24 @@ def measure(editor, text, changed, args):
             editor.set_documents_async(text, changed)
         submitted = perf_counter()
         assert editor.is_loading()
-        while not completed or ticks[-1] < completed[0]:
+        while released is None or ticks[-1] < released:
             assert not errors, errors
             before = perf_counter()
             assert before - start < 90, "分批载入超时"
             app.processEvents(QEventLoop.WaitForMoreEvents)
             elapsed.append((perf_counter() - before) * 1000)
+            if completed and released is None:
+                assert perf_counter() - completed[0] < 2, "旧文档超时未释放"
+                if (not any(isValid(doc) for doc in previous)
+                        and len(editor.findChildren(QTextDocument)) == expected_docs):
+                    released = perf_counter()
         assert len(completed) == 1 and not editor.is_loading()
         gaps = [(right - left) * 1000 for left, right in zip(ticks, ticks[1:])]
         assert len(gaps) >= 2, "载入期间没有处理定时器事件"
         result = {
             "request_ms": (submitted - start) * 1000,
             "finished_ms": (completed[0] - start) * 1000,
+            "released_ms": (released - start) * 1000,
             "through_next_tick_ms": (ticks[-1] - start) * 1000,
             "events": series(elapsed), "heartbeat": series(gaps),
         }
@@ -142,7 +151,7 @@ def main():
         "changes": args.changes, "cycles": args.cycles,
         "source": subprocess.check_output(["git", "rev-parse", "uniform_style"], text=True).strip(),
         "test": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-        "scope": "分批请求、事件循环调用和四毫秒定时器间隔。含平台调度等待，不测显示呈现和进程资源。",
+        "scope": "分批请求至旧文档销毁后的首次四毫秒定时器通知。含平台调度等待，不测显示呈现和进程资源。",
         "windows": {}, "results": [], "status": "incomplete",
     }
     args.output.parent.mkdir(exist_ok=True, parents=True)
