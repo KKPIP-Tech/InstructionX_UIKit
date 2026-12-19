@@ -212,9 +212,10 @@ def _axis_label(axis, x):
     """类别轴标签（x 为类别名或下标；dataZoom 窗口外经全量类别解析）；
     数值轴退回 format_value。"""
     if axis is not None and axis.type == "category" and axis.categories:
-        idx = axis.category_index(x)
+        idx = axis.local_index(x)
         if 0 <= idx < len(axis.categories):
             return axis.categories[idx]
+        idx += axis.window_offset()
         all_cats = getattr(axis, "_all_categories", None) or []
         if 0 <= idx < len(all_cats):
             return all_cats[idx]
@@ -371,14 +372,7 @@ class BarSeriesRenderer(SeriesRenderer):
 
     @staticmethod
     def _cat_label(cat_axis, x, i):
-        if cat_axis.type == "category" and cat_axis.categories:
-            idx = cat_axis.category_index(x)
-            if 0 <= idx < len(cat_axis.categories):
-                return cat_axis.categories[idx]
-            all_cats = getattr(cat_axis, "_all_categories", None) or []
-            if 0 <= idx < len(all_cats):
-                return all_cats[idx]
-        return format_value(x)
+        return _axis_label(cat_axis, x)
 
     # -- 绘制 -------------------------------------------------------------
     def _animated_value(self, bar, anim_t):

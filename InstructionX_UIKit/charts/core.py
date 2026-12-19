@@ -1610,6 +1610,11 @@ class ChartWidget(QWidget):
         content = self._content_rect(component_rects=component_rects)
         for c in self._coords:
             c.layout(content)
+        # 先确定可视窗口，避免首帧和流式刷新按旧坐标放点、再按新坐标画轴。
+        for comp in self._components:
+            prepare = getattr(comp, "_prepare_axes", None)
+            if callable(prepare):
+                prepare()
         for r in self._series:
             try:
                 r.layout(content)

@@ -462,6 +462,8 @@ class AxisModel:
         #: dataZoom 全量类别缓存：``categories`` 可能被窗口替换（interact.py
         #: 幂等重放），本属性始终保留完整列表，供窗外类别映射与窗口偏移换算
         self._all_categories = list(self.categories)
+        self._window_categories = None
+        self._window_start = 0
         self.min = opt.get("min")
         self.max = opt.get("max")
         # value 轴：布局前由 set_extent 填充
@@ -512,7 +514,7 @@ class AxisModel:
         """category 轴数据值 → 窗口内下标（dataZoom 窗口外返回越界下标）。
 
         数据语义：数字为**全量**下标（经 ``window_offset`` 换算）；名字在
-        窗口内 → 局部下标，在全量列表但窗外 → 全量下标（越界），未知名字
+        窗口内 → 局部下标，在全量列表但窗外 → 相对窗口的越界下标，未知名字
         → 0（历史行为）。value 轴不适用（原样返回）。
         """
         if self.type != "category":
@@ -583,8 +585,16 @@ class AxisModel:
             return self.categories.index(s)
         all_cats = getattr(self, "_all_categories", None) or []
         if s in all_cats:
-            return all_cats.index(s)  # 窗外类别：全量下标（越界）
+            return all_cats.index(s) - self.window_offset()
         return 0
+
+    def _set_category_window(self, first: int, end: int) -> None:
+        """保存真实切片起点，类别同名时不能从首项文字反推位置。"""
+        if (self.categories is self._window_categories and self._window_start == first
+                and len(self.categories) == end - first):
+            return
+        self._window_start = first
+        self.categories = self._window_categories = self._all_categories[first:end]
 
     def window_offset(self) -> int:
         """dataZoom 类别窗口在全量类别中的起始下标（无窗口 / 全窗口时为 0）。
@@ -592,6 +602,8 @@ class AxisModel:
         供 tooltip axis 触发：``invert`` 返回窗口内下标，系列 ``value_at_index``
         经本偏移换算回全量数据下标。
         """
+        if self.categories is self._window_categories:
+            return self._window_start
         all_cats = getattr(self, "_all_categories", None) or []
         if self.categories and all_cats:
             try:

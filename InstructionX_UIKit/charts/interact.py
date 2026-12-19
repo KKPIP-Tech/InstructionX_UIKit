@@ -99,7 +99,6 @@ class DataZoomComponent(QObject):
         if not self.has_inside and not self.has_slider and self.entries:
             self.has_inside = True  # 未指明类型时按 inside 处理
         # 完整轴数据缓存（首次布局时捕获）
-        self._full_cats = None      # category 轴完整类别
         self._full_range = None     # value 轴 (vmin, vmax)
         # 拖拽状态：("start"|"end"|"move"|"pan", last_x)
         self._drag = None
@@ -115,12 +114,8 @@ class DataZoomComponent(QObject):
         return None
 
     def _capture_full(self, axis) -> None:
-        if axis.type == "category":
-            if self._full_cats is None:
-                self._full_cats = list(axis.categories)
-        else:
-            if self._full_range is None:
-                self._full_range = (float(axis.vmin), float(axis.vmax))
+        if axis.type == "value" and self._full_range is None:
+            self._full_range = (float(axis.vmin), float(axis.vmax))
 
     def apply(self) -> None:
         """按 start/end 幂等重放轴窗口（每次布局调用）。"""
@@ -130,15 +125,14 @@ class DataZoomComponent(QObject):
         self._capture_full(axis)
         start, end = self.start, self.end
         if axis.type == "category":
-            full = self._full_cats or []
-            n = len(full)
+            n = len(axis._all_categories)
             if n == 0:
                 return
             i0 = int(start / 100.0 * n)
             i1 = int(-(-end / 100.0 * n // 1))  # ceil
             i0 = _clamp(i0, 0, n - 1)
             i1 = _clamp(max(i1, i0 + 1), 1, n)
-            axis.categories = list(full[i0:i1])
+            axis._set_category_window(i0, i1)
         else:
             if self._full_range is None:
                 return
@@ -150,6 +144,9 @@ class DataZoomComponent(QObject):
                 axis.vmax = axis.vmin + max(1e-6, span * 0.01)
             _, _, ticks = nice_ticks(axis.vmin, axis.vmax)
             axis._ticks = ticks
+
+    def _prepare_axes(self):
+        self.apply()
 
     def restore(self) -> None:
         """还原初始窗口（toolbox restore 调用）。"""
@@ -175,7 +172,6 @@ class DataZoomComponent(QObject):
             self._track = QRectF(band.left(), y + (h - track_h) / 2,
                                  band.width(), track_h)
             self._update_handles()
-        self.apply()
 
     def _x_of(self, pct: float) -> float:
         return self._track.left() + _clamp(pct, 0, 100) / 100.0 * self._track.width()
