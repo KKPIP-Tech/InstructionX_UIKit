@@ -906,13 +906,18 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     def eventFilter(self, obj, event):
         etype = event.type()
+        # 回收画布时，节点和引脚可能在 Python 属性清空后才收到隐藏或销毁事件。
+        if etype not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                         QEvent.MouseMove, QEvent.MouseButtonDblClick):
+            return False
+        if not hasattr(self, "_zoom_window"):
+            return False
         if obj is self._zoom_window:
             if etype in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
                 # 在 Qt 按子控件几何命中之前恢复节点和引脚的实际位置。
                 self._end_zoom_gesture()
             return False
-        if etype not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
-                         QEvent.MouseMove):
+        if etype == QEvent.MouseButtonDblClick:
             return False
         if isinstance(obj, PinHandle):
             if etype == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
