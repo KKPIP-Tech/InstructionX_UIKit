@@ -7,7 +7,7 @@ import weakref
 
 from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QPainterPath, QRegion
+from PySide6.QtGui import QColor, QPainterPath, QRegion, QTransform
 
 from ..theme import T, ThemeManager
 from ..charts.canvas_paths import dashed_paths, line_path, path_from_qpainter
@@ -161,22 +161,27 @@ def blueprint_flow_key(canvas, scene=None):
 def _grid_scene(canvas):
     step = canvas._grid_spacing()
     ox, oy = canvas._offset.x() % step, canvas._offset.y() % step
-    key = ("grid", step, ox, oy, canvas.width(), canvas.height(),
-           T("color.border"), T("color.bg.base"))
-    # 单个视口仅保留当前点阵。节点位移不会改变网格，也无需重新
-    # 创建数千个椭圆。平移、缩放、主题或尺寸变化时整块替换。
+    geometry = (step, canvas.width(), canvas.height())
+    key = (geometry, ox, oy, T("color.border"), T("color.bg.base"))
     cached = getattr(canvas, "_canvas_grid_scene", None)
     if cached is not None and cached.key == key:
         return cached
-    path = QCanvasPath()
-    x = ox - math.ceil(ox / step) * step
-    while x <= canvas.width() + step:
-        y = oy - math.ceil(oy / step) * step
+    # 各方向多画一格，平移时只改变小数偏移。按列复制矢量命令，
+    # 间距或视口大小改变才重建，画布只持有最新的一份几何。
+    if cached is not None and cached.key[0] == geometry:
+        path = cached.commands[1][2]
+    else:
+        column = QCanvasPath()
+        y = -step
         while y <= canvas.height() + step:
-            path.ellipse(QRectF(x - GRID_DOT_R, y - GRID_DOT_R,
-                                GRID_DOT_R * 2, GRID_DOT_R * 2))
+            column.ellipse(QRectF(-GRID_DOT_R, y - GRID_DOT_R,
+                                  GRID_DOT_R * 2, GRID_DOT_R * 2))
             y += step
-        x += step
+        path = QCanvasPath()
+        x = -step
+        while x <= canvas.width() + step:
+            path.addPath(column, QTransform.fromTranslate(x, 0.0))
+            x += step
     commands = [
         ("fill_rect", QRectF(canvas.rect()).adjusted(-1, -1, 1, 1),
          QColor(T("color.bg.base"))),
