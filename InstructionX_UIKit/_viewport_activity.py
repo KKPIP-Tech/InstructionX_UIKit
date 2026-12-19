@@ -75,6 +75,8 @@ class RasterActivityMixin:
             self._restore()
 
     def hideEvent(self, event):  # noqa: N802
-        if not event.spontaneous():
-            self._activity.detach()
+        # 顶层控件被循环回收时，Qt 仍会给已清空 Python 属性的子视口发送隐藏事件。
+        activity = getattr(self, "_activity", None)
+        if not event.spontaneous() and activity is not None and isValid(activity):
+            activity.detach()
         super().hideEvent(event)
