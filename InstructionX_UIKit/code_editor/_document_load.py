@@ -19,12 +19,36 @@ class DocumentLoader(QObject):
         super().__init__(owner)
         self._window = None
         self._task = None
+        self._retired = []
+        self._release = QTimer(self)
+        self._release.setSingleShot(True)
+        self._release.setTimerType(Qt.PreciseTimer)
+        self._release.timeout.connect(self._release_document)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self._advance)
         owner.installEventFilter(self)
         owner.destroyed.connect(self.discard)
+
+    def retire(self, document):
+        """同一轮最多保留上次对比的三栏，每轮只请求释放一份旧文档。"""
+        if document.blockCount() < 8192:
+            document.deleteLater()
+            return
+        if len(self._retired) >= 3:
+            self._release_document()
+        self._retired.append(document)
+        if not self._release.isActive():
+            self._release.start(1)
+
+    def _release_document(self):
+        if self._retired:
+            document = self._retired.pop(0)
+            if isValid(document):
+                document.deleteLater()
+        if self._retired:
+            self._release.start(1)
 
     def pending(self):
         return self._task is not None
@@ -126,13 +150,16 @@ class PreparedDocument:
         self.plain = False
         self._cursor = QTextCursor(doc)
 
-    def discard(self):
+    def discard(self, loader=None):
         self.release_layout()
         if self.document is not None and isValid(self.document):
             if self.engine is not None and isValid(self.engine) and self.engine.parent() is not self.document:
                 self.engine.setDocument(None)
                 self.engine.deleteLater()
-            self.document.deleteLater()
+            if loader is not None and isValid(loader):
+                loader.retire(self.document)
+            else:
+                self.document.deleteLater()
             self.document = None
 
     def prepare(self, editor, text):
