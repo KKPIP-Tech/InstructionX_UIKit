@@ -834,7 +834,7 @@ class LineSeriesRenderer(SeriesRenderer):
             if not bool(_np.all(okx)):
                 return None
             indices = _np.trunc(ax) - float(x_axis.window_offset())
-            bands = len(x_axis.categories) if x_axis.categories else vmax - vmin
+            bands = x_axis._band_count()
             if bands <= 1e-9:
                 return None
             px = (right - left) / bands * (indices + 0.5) + left
