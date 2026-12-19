@@ -661,6 +661,99 @@ def _():
         close_editor(diff)
 
 
+def compare_diff_views(actual, expected):
+    """用完整重建核对局部回滚结果，包括只读状态、导航和字符层。"""
+    for name in ("old_text", "new_text", "hunk_count", "current_hunk", "side_line_kinds",
+                 "inline_line_kinds", "inline_prefixes", "side_line_labels", "inline_line_labels",
+                 "inline_dual_labels"):
+        assert getattr(actual, name)() == getattr(expected, name)(), name
+    assert actual._hunks == expected._hunks
+    for name in ("_badge_left", "_badge_right", "_stats_label", "_hunk_label"):
+        assert getattr(actual, name).text() == getattr(expected, name).text()
+    for name in ("_ed_left", "_ed_right", "_ed_inline"):
+        a, b = getattr(actual, name), getattr(expected, name)
+        assert a.text() == b.text() and a.cursor_position() == b.cursor_position(), name
+        assert actual._char_ranges[a] == expected._char_ranges[b]
+        assert a.fold_points() == b.fold_points()
+        assert a._bracket_start_depths() == b._bracket_start_depths()
+        doc = a.text_area().document()
+        assert a.text_area().isReadOnly() and doc.isUndoRedoEnabled()
+        assert not doc.isModified() and not doc.isUndoAvailable()
+        assert not a.diagnostics() and not a.breakpoints() and not a.folded_lines()
+        for provider in ("line_label_provider", "line_marker_provider", "dual_line_label_provider"):
+            left, right = getattr(a, provider)(), getattr(b, provider)()
+            if right is not None:
+                assert all(left(i) == right(i) for i in range(doc.blockCount() + 2))
+        for layer in ("diff_bg", "diff_char"):
+            def spans(editor):
+                items = editor.region_manager()._custom.get(layer, ([],))[0]
+                return [(it.cursor.selectionStart(), it.cursor.selectionEnd(),
+                         it.format.background().color().rgba()) for it in items]
+            assert spans(a) == spans(b), (name, layer)
+
+
+@check("Diff 局部回滚的首尾、空行、增删、多行和内联视图逐项等同完整重建")
+def _():
+    diff, reference = DiffEditor(), DiffEditor()
+    cases = [
+        ("头\n尾", "增加\n头\n尾"), ("头\n尾", "头\n尾\n追加"),
+        ("头\n尾\n", "头\n尾"), ("头\n尾", "头\n尾\n"), ("\n\n", "\n"),
+        ("", "原\n文"), ("甲\n乙", ""), ("[甲𠀀]\n    子\n尾", "[乙]\n  子\n尾"),
+        ("首\n中\n末\n新\n夹\n行\n行2\n行3\n行4\n行5\n尾\n",
+         "首\n插入\n中\n末\n新\n行\n行2\n行3\n新行4\n行5\n新尾\n"),
+    ]
+    try:
+        signals = []
+        diff.hunk_reverted.connect(signals.append)
+        for i, (old, new) in enumerate(cases):
+            mode = "inline" if i % 2 else "side-by-side"
+            diff.set_view_mode(mode)
+            reference.set_view_mode(mode)
+            diff.set_documents(old, new)
+            with patch.object(diff, "_render_side", side_effect=AssertionError("多余的全文重建")):
+                while diff.hunk_count():
+                    hunk = diff._hunks[0]
+                    lines = new.split("\n")
+                    lines[hunk.new_start:hunk.new_end] = old.split("\n")[hunk.old_start:hunk.old_end]
+                    new = "\n".join(lines)
+                    reference.set_documents(old, new)
+                    diff._ed_right.toggle_breakpoint(1)
+                    diff._ed_right.set_line_label_provider(lambda _n: None)
+                    diff._ed_right.set_diagnostics([{"line": 1, "message": "提示"}])
+                    signals.clear()
+                    assert diff.revert_hunk(0) and signals == [0]
+                    compare_diff_views(diff, reference)
+            assert new == old
+    finally:
+        close_editor(diff)
+        close_editor(reference)
+
+
+@check("Diff 旧视图被改写、存在折叠或重复行重新配对时回退全文重建")
+def _():
+    diff, reference = DiffEditor(), DiffEditor()
+    try:
+        for reason in ("折叠", "外部编辑", "重复行", "段落符"):
+            old, new, index = "头\n  子\n尾", "头\n  另\n尾", 0
+            if reason == "重复行":
+                old = "\n".join("丙甲丁乙丁甲乙丙丁乙")
+                new, index = "\n".join("甲丁甲乙丁丁乙乙丙丁"), 2
+            if reason == "段落符":
+                old, new = "甲\u2029乙\n原", "甲\u2029乙\n新"
+            diff.set_documents(old, new)
+            if reason == "折叠":
+                diff._ed_left.fold(1)
+            if reason == "外部编辑":
+                diff._ed_inline.set_text("相同块数\n不同内容\n尾\n末")
+            with patch.object(diff, "_render_side", wraps=diff._render_side) as full:
+                assert diff.revert_hunk(index) and full.call_count == 1, reason
+            reference.set_documents(old, diff.new_text())
+            compare_diff_views(diff, reference)
+    finally:
+        close_editor(diff)
+        close_editor(reference)
+
+
 @check("Diff 稀疏差异仅扫描变更块并按需格式化双列行号")
 def _():
     diff = DiffEditor()
