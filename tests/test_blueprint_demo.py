@@ -454,6 +454,13 @@ def _():
             menu = app.activePopupWidget()
             if not isinstance(menu, NodeContextMenu):
                 return
+            # 离屏窗口的激活事件可能晚于定时器。若在菜单真正出现前点击，
+            # 它会在关闭后才抢走焦点。沿用下方的总超时保护。
+            handle = menu.windowHandle()
+            if (not handle or not handle.isExposed() or
+                    (app.platformName() == "offscreen" and app.focusWindow() is not handle)):
+                timer.start(10)
+                return
             action = next((a for a in menu.actions() if a.text() == label), None)
             if action is None:
                 menu.close()
