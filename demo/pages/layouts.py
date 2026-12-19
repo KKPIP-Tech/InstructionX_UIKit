@@ -9,7 +9,7 @@
 
 from collections import deque
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import QFrame, QWidget
 
 from InstructionX_UIKit.layouts.card_grid import create_card_grid
@@ -94,6 +94,7 @@ class _ChatDemo(ChatConversation):
 
     def __init__(self):
         super().__init__()
+        self._reply_active = True
         self._replies: dict[int, deque[str]] = {}
         self._reply_timer = QTimer(self)
         self._reply_timer.setInterval(50)
@@ -111,13 +112,43 @@ class _ChatDemo(ChatConversation):
         self._schedule_replies()
 
     def _schedule_replies(self) -> None:
-        if self._replies and not self._reply_timer.isActive():
+        if not self._reply_active or not self.isVisible() or self.window().isMinimized():
+            self._reply_timer.stop()
+        elif self._replies and not self._reply_timer.isActive():
             self._reply_timer.start()
+
+    def on_ui_deactivated(self) -> None:
+        self._reply_active = False
+        self._reply_timer.stop()
+        super().on_ui_deactivated()
+
+    def on_ui_activated(self) -> None:
+        self._reply_active = True
+        super().on_ui_activated()
+        self._schedule_replies()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.window().installEventFilter(self)
+        self._schedule_replies()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._reply_timer.stop()
+        super().hideEvent(event)
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        handled = super().eventFilter(watched, event)
+        if event.type() == QEvent.WindowStateChange and watched is self.window():
+            if watched.isMinimized() or event.oldState() & Qt.WindowMinimized:
+                self._schedule_replies()
+        return handled
 
     def _next_chunks(self) -> None:
         # 结束一条时文档信号可同步删除、重排或替换其他消息。跨过已失效的
         # 下标，让仍存活的任务在下次定时器中按新下标继续。
         for index, chunks in tuple(self._replies.items()):
+            if not self._reply_timer.isActive():
+                break
             if self._replies.get(index) is not chunks:
                 continue
             if chunks:
