@@ -92,6 +92,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self.setSharedPainter(False)
         self._scene_key = None
         self._flow_key = None
+        self._selection_synced = False
         self._direct_drag = None
         self._edge_groups = {}
         self._reset_drag_layer()
@@ -281,12 +282,24 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
 
     def finish_node_drag(self, starts):
         """松手有待画的坐标时先提交落点，再结束静止层的生命周期。"""
+        self._selection_synced = False
         if self._drag_image is not None and self._sync_dirty:
             self._settling = dict.fromkeys(starts)
         # 最后一个移动事件可能已经提交，仍需安排一次常规同步释放手势资源。
-        if (self._drag_canvas is not None or self._direct_drag is not None
+        if (self._canvas._selection_unsettled
+                or self._drag_canvas is not None or self._direct_drag is not None
                 or getattr(self._canvas, "_canvas_drag_edges", None) is not None):
             self.update()
+
+    def _emit_frames(self):
+        # 其他控件也可能触发整窗提交。只接收本次松手后同步过场景的帧，
+        # 并在退出绘制调用栈后通知宿主，避免在提交期间增删控件。
+        if self._selection_synced:
+            self._selection_synced = False
+            timer = self._canvas._selection_timer
+            if timer.isActive():
+                timer.start(0)
+        super()._emit_frames()
 
     def _sync_now(self):
         if not self._canvas._ui_active or not self.isVisible() or self._view is None:
@@ -342,6 +355,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             scene = build_blueprint_flow(self._canvas, flow_key)
             self._line_views = () if scene is None else (_FlowView(scene),)
             self._flow_key = flow_key
+        timer = self._canvas._selection_timer
+        self._selection_synced = timer.isActive() and timer.interval() > 0
         QCanvasPainterWidget.update(self)
         # 节点均为视口的直接子控件，Qt 在视口上层合成它们。
         # 逐帧重新排列整个子控件树会产生多余的层级和重绘事件。
