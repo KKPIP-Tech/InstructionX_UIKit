@@ -88,15 +88,23 @@ def exercise(screen, mode):
         origin = QPointF(canvas._offset)
         canvas._start_pan(QPointF(200, 200), Qt.MiddleButton)
         errors = []
-        for index, distance in enumerate((0, 11.57, -26.35, 196.2)):
+        for index, distance in enumerate((0.375, 11.57, -26.35, 196.2)):
             canvas._offset = origin + QPointF(distance, 0.325 * distance)
             canvas._view_changed(gesture=True)
             errors.append(compare(canvas))
+            assert canvas._canvas_pan_nodes is None and view._drag_canvas is None
             if index == 0:
                 first = canvas._canvas_node_vectors
             elif index < 3:
                 assert canvas._canvas_node_vectors is first
         assert canvas._canvas_node_vectors is not first
+        canvas._offset = origin
+        canvas._view_changed(gesture=True)
+        with patch.object(canvas_scene, "_gesture_vectors",
+                          side_effect=AssertionError("整像素帧不应额外构建合并路径")):
+            view._sync_now()
+            pixels(view)
+        assert view._drag_canvas is not None and view._component_scene.image is not None
         canvas._stop_view_input()
         view._sync_now()
         assert canvas._canvas_node_vectors is None
