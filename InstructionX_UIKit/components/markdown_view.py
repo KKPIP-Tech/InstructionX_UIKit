@@ -118,7 +118,7 @@ _DISPLAY_SCALE = 1.15
 _INLINE_SIG = set("*_`~$[]()|\\<>&!")
 
 #: 行首块级标记（标题 / 列表 / 引用 / 分割线等）
-_BLOCK_MARK_RE = re.compile(r"^[ \t]*(?:[-+*>]|#{1,6}|\d+[.)])\s")
+_BLOCK_MARK_RE = re.compile(r"^[ \t]*(?:(?:[-+*>]|#{1,6}|\d+[.)])\s|(?:-+|=+)[ \t]*$)")
 
 #: 段落级重解析的规模保护阈值（字符），超过后按间隔节流
 _RERENDER_SIZE_LIMIT = 4096
@@ -695,6 +695,7 @@ class MarkdownView(QTextBrowser):
         if variant not in self._VARIANTS:
             raise ValueError(f"未知 MarkdownView 变体: {variant!r}，应为 {self._VARIANTS} 之一")
         self._raw = ""
+        self._resume_source = False
         self._rendering = False
         self._render_pending = False
         self._render_timer = None
@@ -800,13 +801,51 @@ class MarkdownView(QTextBrowser):
         old_value, old_max = bar.value(), bar.maximum()
         at_bottom = old_value >= old_max - _SCROLL_MARGIN
         try:
-            self._append_incremental(chunk)
+            if self._resume_source:
+                self._resume_source = False
+                if not self._resume_paragraph(len(self._raw) - len(chunk)):
+                    # 已有列表、未闭合围栏等不能从普通文本猜出状态。仅在
+                    # 转为流式的第一次按原文重建增量状态，后续继续局部插入。
+                    self._reset_document()
+                    self.document().clear()
+                    self._reset_incremental()
+                    chunk = self._raw
+            # 原文保留调用方的换行形式，解析器只处理 LF，包括跨分片 CRLF。
+            if self._stream_cr and chunk.startswith("\n"):
+                chunk = chunk[1:]
+            self._stream_cr = chunk.endswith("\r")
+            if chunk:
+                self._append_incremental(chunk.replace("\r\n", "\n").replace("\r", "\n"))
         except Exception:
             # 缓冲状态复杂 / 意外异常：回退全量重渲染（重置增量状态）
             if not isValid(self):
                 return
             self._render_full()
         self._restore_scroll(bar, at_bottom, old_value)
+
+    def _resume_paragraph(self, end: int) -> bool:
+        """用上次全量导入的末块接续普通正文与完整加粗片段。"""
+        start = self._raw.rfind("\n\n", 0, end)
+        source = self._raw[start + 2 if start >= 0 else 0:end]
+        if (not source or source[-1].isspace() or _BLOCK_MARK_RE.match(source)
+                or not _safe_strong_fragment(source)):
+            return False
+        # 代码和多行公式内部的空行也可能恰好落在普通文本前。只在
+        # 既有内容包含构造标记时确认该位置确实是一个段落边界。
+        if start >= 0 and any(self._raw.find(mark, 0, start) >= 0
+                              for mark in ("```", "~~~", "$$", "\\[", "\\begin{")):
+            if _blank_boundary(self._raw[:end], last=True, fresh0=True) != start + 2:
+                return False
+        block = self.document().lastBlock()
+        if (block.text() != source.replace("**", "") or block.textList() is not None
+                or block.blockFormat().headingLevel() or QTextCursor(block).currentTable()):
+            return False
+        self._para_mode = "open"
+        self._para_src = source
+        # 由 Qt 返回 UTF-16 文档偏移，包含扩展汉字时不能用 Python 字符数代替。
+        self._para_pos = block.position()
+        self._para_rich = True
+        return True
 
     def _restore_scroll(self, bar, at_bottom: bool, old_value: int) -> None:
         # 文档信号可能同步移除气泡或更换滚动条，不向新控件写入旧的位置。
@@ -891,14 +930,7 @@ a {{ color: {T("color.primary")}; }}
         old_value, old_max = bar.value(), bar.maximum()
         at_bottom = old_value >= old_max - _SCROLL_MARGIN
         doc = self.document()
-        doc.setDefaultStyleSheet(self._stylesheet())
-        self._apply_document_font()  # 主题切换后增量片段的字体随令牌更新
-        self._pending_math = set()
-        self._pending_diagrams = set()
-        self._diagram_keys = set()
-        self._diagram_codes = {}
-        self._diagram_live = set()
-        self._destroy_overlays()  # setHtml 将重置文档，旧叠加层全部失效
+        self._reset_document()
         if self._raw.strip():
             processed, maths, diagrams = _extract_math(
                 self._raw, self._math_mark, self._mermaid_mark)
@@ -917,9 +949,21 @@ a {{ color: {T("color.primary")}; }}
         pal.setColor(QPalette.Link, QColor(T("color.primary")))
         self.setPalette(pal)
         self._reset_incremental()
+        self._resume_source = bool(self._raw)
         self._schedule_overlay_sync()  # 布局稳定后按图片位置叠加交互查看器
         self._restore_scroll(bar, at_bottom, old_value)
         self.viewport().update()
+
+    def _reset_document(self) -> None:
+        """完整替换文档时更新样式并释放已过期的资源索引和叠加层。"""
+        self.document().setDefaultStyleSheet(self._stylesheet())
+        self._apply_document_font()
+        self._pending_math = set()
+        self._pending_diagrams = set()
+        self._diagram_keys = set()
+        self._diagram_codes = {}
+        self._diagram_live = set()
+        self._destroy_overlays()
 
     @staticmethod
     def _math_url(key: str) -> str:
@@ -1354,6 +1398,7 @@ a {{ color: {T("color.primary")}; }}
     # ------------------------------------------------------------ 流式增量渲染
     def _reset_incremental(self) -> None:
         """重置流式增量状态（任何全量重渲染路径之后调用）。"""
+        self._stream_cr = False
         self._tail = ""                 # 未提交的源文本
         self._tail_line0_fresh = False  # 尾缓冲首行是否为全新块行
         self._para_src = ""             # 当前尾段段落已提交的源码
@@ -1744,7 +1789,20 @@ a {{ color: {T("color.primary")}; }}
         # toHtml 会把 scratch 的默认字体烘进 <body style>，insertHtml
         # 导入时随片段应用——与令牌对齐，避免片段回退到应用默认字体
         scratch.setDefaultFont(_token_body_font())
-        scratch.setMarkdown(processed)
+        if (self.document().characterCount() > 1
+                and re.match(r"\s*(?:```|~~~)[^\n]*\n\n", processed)):
+            # Qt 单独导入以空行起头的代码块时会吞掉开头空行。模拟已有
+            # 前文，再用块位置移除临时段落，保留代码的空行和等宽格式。
+            scratch.setMarkdown(".\n\n" + processed)
+            cur = QTextCursor(scratch)
+            first = scratch.firstBlock().next()
+            if first.isValid():
+                cur.setPosition(first.position(), QTextCursor.KeepAnchor)
+            else:
+                cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            cur.removeSelectedText()
+        else:
+            scratch.setMarkdown(processed)
         html = scratch.toHtml()
         centered = set()
         if maths:
