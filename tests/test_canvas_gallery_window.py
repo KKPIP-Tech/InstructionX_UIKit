@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+"""真实 Demo 图表页的首帧、快速切页、换肤和逐行滚动回归。"""
+
+from collections import Counter
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
+    print("[跳过] 图表页 Canvas 客户区检查需要真实桌面")
+    sys.exit(0)
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
+from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport  # noqa: E402
+from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa: E402
+from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
+from demo.main_window import MainWindow  # noqa: E402
+from demo.pages.charts import MultiChartWallDemo  # noqa: E402
+from tests.perf.native_screen import read_window_client  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
+from tests.perf.qt_workspace import dispose, expose, passive  # noqa: E402
+
+
+def click_page(window, key):
+    item = window._sidebar._items[key]
+    window._sidebar._scroll.ensureWidgetVisible(item)
+    QTest.mouseClick(item, Qt.LeftButton)
+    assert window._current == key
+
+
+def inspect_rows(window, page, charts, stage):
+    """只从顶层客户区取样，避免 chart.grab() 自己补绘而掩盖视口空白。"""
+    previous = None
+    checked = 0
+    for index, chart in enumerate(charts):
+        top = chart.mapTo(page.widget(), QPoint()).y()
+        if top != previous:
+            previous = top
+            page.verticalScrollBar().setValue(top - (page.viewport().height() - chart.height()) // 2)
+            QTest.qWait(85)
+            image = read_window_client(window)
+            ratio = image.width() / window.width()
+        title = getattr(chart.parentWidget(), "title_text", type(chart.parentWidget()).__name__)
+        identity = (stage, index, title)
+        assert chart._ui_active and chart.isVisible(), identity
+        assert chart.anim.t == 1 and not chart.anim.is_running(), (identity, chart.anim.t)
+        assert isinstance(chart._viewport, CanvasComponentsChartViewport), identity
+        assert chart._viewport.paint_times and chart._viewport.sync_times, identity
+        origin = chart.mapTo(page.viewport(), QPoint())
+        assert page.viewport().rect().contains(QRect(origin, chart.size())), identity
+        point = chart.mapTo(window, QPoint())
+        patch_image = image.copy(round(point.x() * ratio), round(point.y() * ratio),
+                                 round(chart.width() * ratio), round(chart.height() * ratio))
+        pixels = np.frombuffer(patch_image.constBits(), dtype=np.uint8)
+        pixels = pixels.reshape(patch_image.height(), patch_image.width(), 4)
+        # 忽略四边和左上角的标题。检查数据所在主体区域，避免只有图例时误通过。
+        h, w = pixels.shape[:2]
+        body = pixels[h // 8:-h // 6, w // 10:-w // 12, :3]
+        count = np.count_nonzero(np.ptp(body, axis=2) > 35)
+        assert count > body.shape[0] * body.shape[1] * 0.0005, (identity, "主体无数据色", count)
+        checked += 1
+    assert checked == len(charts)
+    assert not any(v.isVisible() for v in window.findChildren(CanvasLineViewport))
+    print(f"[通过] {stage}，{checked} 张图表均有数据图形")
+
+
+def exercise(app):
+    window = MainWindow()
+    passive(window)
+    counts = Counter()
+    invalid = []
+    original = CanvasComponentsChartViewport.paint
+
+    def observe(viewport, painter):
+        chart = viewport._chart
+        counts[id(chart)] += 1
+        if (viewport._static_scene is None or not viewport._line_views
+                or viewport._prepared_size != chart.size()
+                or viewport._prepared_version != chart._opt_version):
+            invalid.append((getattr(chart.parentWidget(), "title_text", ""), counts[id(chart)]))
+        original(viewport, painter)
+
+    try:
+        expose(window, app.primaryScreen(), 1440, 900)
+        with patch.object(CanvasComponentsChartViewport, "paint", observe):
+            click_page(window, "charts")
+            page = window._page_cache["charts"]
+            charts = page.findChildren(ChartWidget)
+            assert len(charts) == 28
+            # 不等待事件循环完成首帧，立即切页。父控件与视口都会收到停用通知。
+            assert any(chart.anim.is_running() for chart in charts)
+            click_page(window, "tokens")
+            assert all(not c.anim.is_running() for c in charts)
+            QTest.qWait(60)
+            click_page(window, "charts")
+            QTest.qWait(850)
+            assert all(counts[id(c)] > 0 for c in charts)
+            inspect_rows(window, page, charts, "快速离开后返回")
+            click_page(window, "tokens")
+            ThemeManager.instance().toggle()
+            QTest.qWait(100)
+            click_page(window, "charts")
+            QTest.qWait(350)
+            window.resize(1100, 860)
+            QTest.qWait(350)
+            inspect_rows(window, page, charts, "隐藏时换肤并切换单列")
+            wall = page.findChild(MultiChartWallDemo)
+            window.resize(1440, 900)
+            QTest.qWait(250)
+            wall.load_button.click()
+            QTest.qWait(750)
+            assert len(wall.charts) == 16
+            inspect_rows(window, page, wall.charts, "同屏图表")
+            wall.clear_button.click()
+            QTest.qWait(120)
+            assert not wall.charts and len(page.findChildren(ChartWidget)) == 28
+            assert not invalid, ("图表绘制时无数据或尺寸过期", invalid[:8])
+            print(f"[通过] 检查 {sum(counts.values())} 次绘制，首帧、布局和换肤均有对应场景")
+    finally:
+        dispose(window)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    with checked_callbacks():
+        exercise(app)
