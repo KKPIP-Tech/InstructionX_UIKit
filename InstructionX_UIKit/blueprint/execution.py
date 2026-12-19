@@ -147,8 +147,13 @@ class ExecutionController(QObject):
         self._active.clear()
         self._t0.clear()
         for node in self._canvas.graph.nodes():
+            # 无变化时不要触发节点重排及相邻连线的路径、空间索引更新。
+            if node.status == "idle" and node.elapsed_ms is None and node.error_message == "":
+                continue
             node.error_message = ""
-            node.set_elapsed_ms(None)
+            if node.elapsed_ms is not None or node.status == "idle":
+                # 仅残留错误文案的空闲节点也需要一次 changed 来清除提示。
+                node.set_elapsed_ms(None)
             node.set_status("idle")
 
     # -- 内部 --------------------------------------------------------------
