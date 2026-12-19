@@ -804,12 +804,6 @@ QPushButton:hover, QPushButton[variant="default"]:hover {{
 QPushButton:pressed, QPushButton[variant="default"]:pressed {{
     border-color: {c('primary.pressed')}; color: {c('primary.pressed')};
 }}
-QPushButton:disabled {{
-    background-color: {c('bg.muted')};
-    border-color: {c('border')};
-    color: {c('text.disabled')};
-}}
-
 QPushButton[variant="primary"] {{
     background-color: {c('primary')};
     border-color: {c('primary')};
@@ -820,11 +814,6 @@ QPushButton[variant="primary"]:hover {{
 }}
 QPushButton[variant="primary"]:pressed {{
     background-color: {c('primary.pressed')}; border-color: {c('primary.pressed')};
-}}
-QPushButton[variant="primary"]:disabled {{
-    background-color: {c('bg.muted')};
-    border-color: {c('bg.muted')};
-    color: {c('text.disabled')};
 }}
 
 QPushButton[variant="dashed"] {{
@@ -854,9 +843,6 @@ QPushButton[variant="link"]:hover {{
 QPushButton[variant="link"]:pressed {{
     background-color: transparent; border-color: transparent; color: {c('primary.pressed')};
 }}
-QPushButton[variant="link"]:disabled {{
-    background-color: transparent; border-color: transparent; color: {c('text.disabled')};
-}}
 
 QPushButton[variant="danger"] {{
     background-color: {c('danger')};
@@ -869,10 +855,16 @@ QPushButton[variant="danger"]:hover {{
 QPushButton[variant="danger"]:pressed {{
     background-color: {c('danger.hover')}; border-color: {c('danger.hover')};
 }}
-QPushButton[variant="danger"]:disabled {{
+/* 变体与悬停态之后再匹配禁用态，避免未启用的按钮保留可操作配色。 */
+QPushButton:disabled, QPushButton[variant="default"]:disabled,
+QPushButton[variant="primary"]:disabled, QPushButton[variant="danger"]:disabled,
+QPushButton[variant="dashed"]:disabled {{
     background-color: {c('bg.muted')};
-    border-color: {c('bg.muted')};
+    border-color: {c('border')};
     color: {c('text.disabled')};
+}}
+QPushButton[variant="text"]:disabled, QPushButton[variant="link"]:disabled {{
+    background-color: transparent; border-color: transparent; color: {c('text.disabled')};
 }}
 
 /* 尺寸：sm=22 / md=28 / lg=34（size 与 uiksize 别名选择器并存） */
@@ -961,6 +953,12 @@ QToolButton[variant="danger"] {{
 }}
 QToolButton[variant="danger"]:hover {{
     background-color: {c('danger.hover')}; border-color: {c('danger.hover')};
+}}
+QToolButton[variant="default"]:disabled, QToolButton[variant="primary"]:disabled,
+QToolButton[variant="danger"]:disabled {{
+    background-color: {c('bg.muted')};
+    border-color: {c('border')};
+    color: {c('text.disabled')};
 }}
 QToolButton[size="sm"], QToolButton[uiksize="sm"] {{
     min-height: {sm}px; max-height: {sm}px; font-size: {t['font.sm']}px;
