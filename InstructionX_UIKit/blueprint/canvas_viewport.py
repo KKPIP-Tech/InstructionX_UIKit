@@ -279,15 +279,6 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._canvas._canvas_node_vectors = None
         super()._on_theme_changed(*_args)
 
-    def update(self, *_args):
-        """让连续指针事件合并到已排队的同步，不把计时器反复推迟。"""
-        if not self._ready:
-            return
-        self._sync_dirty = True
-        if (self._canvas._ui_active and self.isVisible()
-                and not self._waiting_for_frame and not self._sync_timer.isActive()):
-            self._sync_timer.start(0)
-
     def finish_node_drag(self, starts):
         """松手有待画的坐标时先提交落点，再结束静止层的生命周期。"""
         if self._drag_image is not None and self._sync_dirty:
