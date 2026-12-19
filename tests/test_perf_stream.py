@@ -334,6 +334,47 @@ def _():
     chart.close()
 
 
+@check("名称重排和目标移除时只更新指定系列，跳过无渲染器的配置")
+def _():
+    chart = ChartWidget()
+    a = {"type": "line", "name": "甲", "data": [1, 2, 3]}
+    b = {"type": "line", "name": "乙", "data": [4, 5, 6], "smooth": True}
+    original = {"type": "未注册图形", "name": "占位", "data": [8]}
+    chart.set_option({"animation": False, "series": [a, b]})
+    session = chart.stream(series="乙", auto_scale=False)
+    chart.update_option({"series": [b, a]})
+    session._apply([20, 30, 40])
+    assert chart.option()["series"] == [dict(b, data=[20, 30, 40]), a]
+    chart.update_option({"series": [a]})
+    session._apply([77])
+    for invalid in ("乙", "0", True, -1, 1, 0.5, None):
+        assert not chart.set_stream_data([100], series=invalid)
+    assert chart.option()["series"] == [a]
+    chart.set_option({"animation": False, "series": [original, None, a, b]})
+    session._apply([45, 46, 47])
+    assert chart.option()["series"] == [original, None, a, dict(b, data=[45, 46, 47])]
+    assert chart.set_stream_data([88], series="乙")
+    assert chart.set_stream_data([99], series=np.int64(0))
+    assert chart.option()["series"] == [original, None, dict(a, data=[99]), dict(b, data=[88])]
+    assert [r.data() for r in chart.series_renderers] == [[99], [88]]
+    session.close()
+    chart.close()
+
+
+@check("缺少原子提交的旧宿主在整表替换时保留其他系列、样式和数据")
+def _():
+    chart = ChartWidget()
+    series = [{"type": "line", "name": key, "data": [i], "smooth": True}
+              for i, key in enumerate(("甲", "乙", "丙"))]
+    chart.set_option({"animation": False, "series": series})
+    session = chart.stream("乙")
+    chart._apply_stream_data = None
+    session._apply([10, 11])
+    assert chart.option()["series"] == [series[0], dict(series[1], data=[10, 11]), series[2]]
+    session.close()
+    chart.close()
+
+
 @check("公共 set_stream_data 同长度也同步 option 且不重建")
 def _():
     chart, _session = make_stream(auto_scale=False)
