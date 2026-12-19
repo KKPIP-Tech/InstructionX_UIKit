@@ -153,8 +153,7 @@ def _grid(commands, coord):
     text_color = QColor(T("color.text.secondary"))
     name_color = QColor(T("color.text.tertiary"))
     plot, rect = coord.plot, coord.rect
-    for tick in coord.y_axis.ticks():
-        py = coord.y_axis.map(tick, plot.bottom(), plot.top())
+    for tick, py in coord._y_ticks():
         _line(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), grid_color)
         _text(commands, format_value(tick),
               QRectF(rect.left(), py - fm.height() / 2,

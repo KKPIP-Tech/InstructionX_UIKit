@@ -880,6 +880,15 @@ class GridCoord(Coord):
     def invert_x(self, pos: QPointF):
         return self.x_axis.invert(pos.x(), self.plot.left(), self.plot.right())
 
+    def _y_ticks(self):
+        """水平条从上到下排布，其余坐标保持从下到上，重复名称按位置区分。"""
+        start, end = self.plot.bottom(), self.plot.top()
+        if self._horizontal_bars:
+            start, end = end, start
+        for i, tick in enumerate(self.y_axis.ticks()):
+            value = i if self.y_axis.type == "category" else tick
+            yield tick, self.y_axis.map(value, start, end, local=True)
+
     def paint_axes(self, p: QPainter) -> None:
         p.save()
         font = self.x_axis.label_font()
@@ -891,8 +900,7 @@ class GridCoord(Coord):
         c_name = QColor(T("color.text.tertiary"))
 
         # y 轴：水平网格线 + 刻度标签
-        for tv in self.y_axis.ticks():
-            py = self.y_axis.map(tv, self.plot.bottom(), self.plot.top())
+        for tv, py in self._y_ticks():
             p.setPen(QPen(c_grid, 1))
             p.drawLine(QPointF(self.plot.left(), py), QPointF(self.plot.right(), py))
             p.setPen(c_text)

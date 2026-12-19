@@ -2207,12 +2207,19 @@ class ChartWidget(QWidget):
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         coord = self.primary_coord()
+        horizontal = isinstance(coord, GridCoord) and coord._horizontal_bars
         lines = []
         marker = None
         anchor = None
         if coord is not None:
             try:
-                anchor = coord.invert_x(pos)
+                if horizontal:
+                    if not coord.plot.contains(pos):
+                        self.tooltip.hide()
+                        return
+                    anchor = coord.y_axis.invert(pos.y(), coord.plot.top(), coord.plot.bottom())
+                else:
+                    anchor = coord.invert_x(pos)
             except Exception:
                 anchor = None
         if anchor is not None:
@@ -2239,8 +2246,9 @@ class ChartWidget(QWidget):
             self._tooltip_item(pos)
             return
         title = None
-        if isinstance(coord, GridCoord) and coord.x_axis.type == "category":
-            cats = coord.x_axis.categories
+        if isinstance(coord, GridCoord):
+            axis = coord.y_axis if horizontal else coord.x_axis
+            cats = axis.categories if axis.type == "category" else []
             if isinstance(idx, int) and 0 <= idx < len(cats):
                 title = cats[idx]
         if title:
