@@ -692,6 +692,48 @@ def _():
     chart.deleteLater()
 
 
+@check("稀疏折线和散点按类别对齐提示，缺失项不借用相邻值")
+def _():
+    import numpy as np
+
+    chart = make_chart()
+    names = list("甲乙丙丁戊己庚辛")
+    pairs = [[5, 300], [1, 200], [7, 340], [3, 260]]
+    expected = dict(pairs)
+    for kind in ("scatter", "line", "effectScatter"):
+        for rows in (pairs, np.asarray(pairs), [{"value": [names[x], y]} for x, y in pairs]):
+            for zoomed in (False, True):
+                chart.set_option({
+                    "animation": False, "tooltip": {"trigger": "axis"},
+                    "dataZoom": [{"type": "inside", "start": 25, "end": 75}] if zoomed else [],
+                    "xAxis": {"type": "category", "data": names},
+                    "series": [{"type": "bar", "name": "全量", "data": list(range(1, 9))},
+                               {"type": kind, "name": "稀疏", "data": rows}],
+                })
+                coord = chart.primary_coord()
+                bars, sparse = chart.series_renderers
+                for bar in bars._bars:
+                    i = bar["index"]
+                    pos = bar["rect"].center()
+                    chart._update_tooltip(pos)
+                    if zoomed and not 2 <= i < 6:
+                        assert not chart.tooltip.active
+                        continue
+                    lines = [(name, value) for _, name, value in chart.tooltip._lines]
+                    wanted = [("", names[i]), ("全量", str(i + 1))]
+                    info = sparse.value_at_index(i - coord.x_axis.window_offset())
+                    if i in expected:
+                        wanted.append(("稀疏", str(expected[i])))
+                        assert info["pos"] == coord.map_point(i, expected[i])
+                    else:
+                        assert info is None
+                    assert lines == wanted, (kind, zoomed, i, lines)
+                chart._update_tooltip(QPointF(coord.plot.center().x(), coord.plot.bottom() + 1))
+                assert not chart.tooltip.active
+    chart.close()
+    chart.deleteLater()
+
+
 @check("首帧按窗口放点，具名窗外点、重复类别和提示值保持原下标")
 def _():
     chart = make_chart()

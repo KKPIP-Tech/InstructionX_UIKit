@@ -15,7 +15,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_window_check import checked_callbacks, grab_canvas as grab
 from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
@@ -37,7 +37,8 @@ def pump(milliseconds=300):
 def check(name):
     def decorate(function):
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -174,8 +175,48 @@ def _():
     finally:
         viewport.close()
         chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         ThemeManager.instance().set_mode(previous)
         pump(100)
+
+
+@check("Demo 混合图八个月的销量与促销点逐月匹配，绘图区外隐藏")
+def _():
+    from demo.pages.charts import _build_grid_mix
+
+    chart = ChartWidget()
+    passive(chart)
+    try:
+        option = _build_grid_mix({"smooth": True, "area": False, "scatter": True})
+        option["animation"] = False
+        chart.set_option(option)
+        chart.resize(536, 264)
+        chart.show()
+        pump()
+        viewport = chart._viewport
+        assert isinstance(viewport, CanvasItemLineChartViewport)
+        viewport._sync_now()
+        bars, line, scatter = chart.series_renderers
+        promotions = {dot["x"]: int(dot["value"]) for dot in scatter._dots}
+        assert len(bars._bars) == 8 and len(promotions) == 4
+        for i, bar in enumerate(bars._bars):
+            hover(viewport, bar["rect"].center())
+            viewport._sync_now()
+            commands = viewport._tooltip_scene.commands
+            labels = [command[1] for command in commands if command[0] == "text"]
+            expected = [bar["label"], f"{bars.name}: {int(bar['y'])}",
+                        f"{line.name}: {int(line._entries[i][1])}"]
+            if i in promotions:
+                expected.append(f"{scatter.name}: {promotions[i]}")
+            assert labels == expected, (i, labels, expected)
+        hover(viewport, QPoint(1, 1))
+        viewport._sync_now()
+        assert not chart.tooltip.active and viewport._tooltip_scene is None
+    finally:
+        chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 if __name__ == "__main__":
