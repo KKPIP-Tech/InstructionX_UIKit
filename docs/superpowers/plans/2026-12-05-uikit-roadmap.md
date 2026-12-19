@@ -51,7 +51,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView、TaskPanel | 已形成可组合工作区骨架，Dock 基础拆分、拆分持久化、缺失面板占位、宿主迁移接口、面板区域／浮动控制、浮动面板屏幕边界、活动状态、自动隐藏、多窗口布局管理和 20 面板离屏基线已具备，TaskPanel 只展示宿主任务快照；真实鼠标拖动和跨平台原生窗口证据仍待建设 |
 | Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列、选区复制与粘贴、多条件过滤、批量行变更 | 已形成离屏和 Windows 真实窗口 10 万行短测，直接模型与复杂代理模型各完成五轮约 50–57 秒、每轮 1800 次双向滚动的长时诊断，正式长期呈现门禁仍待建设 |
 | Interaction | FocusManager、DragDropManager、ClipboardManager、UndoRedoManager、ShortcutManager、组件键盘导航、剪贴板、编辑器与 Graph Undo/Redo | 统一焦点顺序、MIME 拖放、剪贴板、有限容量通用命令历史、快捷键冲突和组件级操作契约已具备，原生平台矩阵仍待建设 |
-| Accessibility | `set_accessible`、`accessibility_state`、核心控件名称与状态 | 已建立统一名称／描述／状态快照，仍需屏幕阅读器和多平台原生验收 |
+| Accessibility | `set_accessible`、`accessibility_state`、核心控件名称与状态 | [评分与分段的 Qt 无障碍操作、Windows UI Automation 和触控模式验证](../reports/2026-12-18-input-accessibility.md)已有证据，仍需实际读屏软件、实体触摸和跨平台验收 |
 | Extension | Page、Panel、Navigation、Menu、ContextMenu、Toolbar、Command、PropertyEditor、Editor、GraphNodeVisual、Paint Contribution | 宿主无关的 Contribution API、owner 清理、Showcase 集成和独立 PySide6 宿主样例已具备 |
 
 ## 4. 分阶段路线
