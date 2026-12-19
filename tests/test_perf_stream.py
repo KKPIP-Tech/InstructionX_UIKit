@@ -277,6 +277,63 @@ def _():
     live.close()
 
 
+@check("同长度提交按新量程布局，涵盖柱图、单轴、极坐标和显式横坐标")
+def _():
+    chart = ChartWidget()
+    chart.resize(640, 380)
+    for mode in ("line", "bar", "horizontal", "singleAxis", "polar", "matrix"):
+        series = {"type": "bar" if mode in ("bar", "horizontal") else "line", "data": []}
+        option = {"animation": False, "series": [series]}
+        if mode in ("singleAxis", "polar"):
+            series["coordinateSystem"] = mode
+            option[mode] = {}
+        if mode == "horizontal":
+            option["yAxis"] = {"type": "category", "data": ["甲", "乙", "丙"]}
+        if mode == "matrix":
+            option["dataZoom"] = [{"type": "inside", "start": 25, "end": 75}]
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        field = {"horizontal": "x_axis", "singleAxis": "axis", "polar": "radius_axis"}
+        axis = getattr(coord, field.get(mode, "y_axis"))
+        for scale in (1, 1000, 2):
+            values = np.array([1., 2., 3.]) * scale
+            if mode == "matrix":
+                values = np.column_stack((values + 300, values))
+            assert chart.set_stream_data(values)
+            chart._layout_all()
+            assert axis.vmin <= scale and 3 * scale <= axis.vmax < 5 * scale
+            if mode == "matrix":
+                assert coord._full_x_range == (300 + scale, 300 + 3 * scale)
+                assert (coord.x_axis.vmin, coord.x_axis.vmax) == (
+                    300 + 1.5 * scale, 300 + 2.5 * scale)
+                assert coord.plot.contains(chart.series_renderers[0]._points[1])
+    chart.close()
+
+
+@check("量程稳定时复用静态层，替换后不保留上一帧数组")
+def _():
+    from InstructionX_UIKit.charts.scene_snapshot import build_scene_snapshot
+
+    chart = ChartWidget()
+    chart.set_option({"animation": False, "series": [{"type": "line", "data": []}]})
+    old = np.arange(1024, dtype=np.float64)
+    ref = weakref.ref(old)
+    assert chart.set_stream_data(old)
+    build_scene_snapshot(chart, 1)
+    static = chart._static_pixmap_cache
+    assert static is not None and chart.static_layer_valid()
+    assert chart.set_stream_data(np.roll(old, 7))
+    del old
+    assert ref() is None
+    build_scene_snapshot(chart, 1)
+    assert chart._static_pixmap_cache is static
+    assert chart.set_stream_data(np.arange(1024, dtype=np.float64) * 100)
+    assert not chart.static_layer_valid()
+    build_scene_snapshot(chart, 1)
+    assert chart._static_pixmap_cache is not static
+    chart.close()
+
+
 @check("公共 set_stream_data 同长度也同步 option 且不重建")
 def _():
     chart, _session = make_stream(auto_scale=False)
