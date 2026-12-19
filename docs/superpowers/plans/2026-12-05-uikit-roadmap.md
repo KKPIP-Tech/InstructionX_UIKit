@@ -38,16 +38,16 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 
 ## 3. 当前基线
 
-当前 `uniform_style` 已包含最新 `dev`，当前 `uniform_test` 已包含最新 `test`。现有基础按以下方式归类：
+`uniform_style` 已合入本地 `dev`，`uniform_test` 已合入本地 `test` 与源码分支。原计划的实现、配套任务和验收结果见[路线图逐项对照](../reports/2026-12-18-roadmap-coverage.md)。下表汇总各模块现状。
 
 | 方向 | 当前基础 | 路线状态 |
 |---|---|---|
 | Foundation | tokens、theme、icons、QSS、动画令牌、DensityManager | 主题、三档公共尺寸和宿主 QWidget 树密度切换已具备，平台触控矩阵仍待验收 |
-| Components | 当前组件审计为 62 个 QWidget 控件 | 已有基础，统一密度入口、API 和状态矩阵已具备，完整视觉矩阵仍待验收 |
+| Components | 组件包公开导出 [66 个 QWidget 控件](../../USAGE.md#本轮新增界面类) | 已有基础，统一密度入口、API 和状态矩阵已具备，完整视觉矩阵仍待验收 |
 | Layouts | 13 个响应式布局、WorkspaceView、DockManager、TabWorkspace、FloatingPanel、多窗口布局 | 已形成可组合 Workspace/Docking 骨架，复杂拖动和跨平台原生窗口证据仍待建设 |
-| Visualization | ChartWidget、ChartOptionModel、采样、流式、Canvas/RHI、导出 | 功能分层、option schema v1、模型绑定和导出已完成，真实窗口与 4K 门禁仍待建设 |
+| Visualization | ChartWidget、ChartOptionModel、采样、流式、Canvas/RHI、导出 | 功能分层、option schema v1、模型绑定和导出已完成。[28 张图与参数切换](../reports/2026-12-19-chart-gallery.md)和[数据交互复测](../reports/2026-12-19-chart-data.md)已通过，[4K 与 16 图性能](../reports/2026-12-18-chart-window.md)未达标 |
 | Editors | CodeEditor、JsonEditor、DiffEditor、MarkdownView、JSON/SQL/Log 语言支持、LogViewer | JSON/SQL/Log、JsonEditor 校验、LogViewer 有界增量视图、文本过滤、自动滚动控制、IME、诊断、补全、折叠、剪贴板和[20 万行分批载入与差异回滚复测](../reports/2026-12-19-editor-load.md)已具备。Windows 分批对比三轮最长定时器间隔 68.17 毫秒，同步载入仍超过一秒，真实输入法、文件 IO 和长期稳定性仍待验证 |
-| Graph | BlueprintGraph、Canvas、NodeRegistry、序列化、Undo/Redo、空间索引、Contribution | 模型分离、版本化、编辑操作和通用视觉扩展已具备，真实窗口性能仍待建设 |
+| Graph | BlueprintGraph、Canvas、NodeRegistry、序列化、Undo/Redo、空间索引、Contribution | 模型分离、版本化、编辑操作和通用视觉扩展已具备。[普通、CNN 与千节点的拖动](../reports/2026-12-19-blueprint-window.md)能连续显示，千节点短测提交间隔 P95 仍为 21.14 毫秒，真机性能待验收 |
 | Desktop | Demo 主窗口、页面栈、WorkspaceLayout、LayoutPersistence、DockManager、TabWorkspace、FloatingPanel、CommandRegistry、ShortcutManager、CommandPalette、BottomPanel、WorkspaceView、TaskPanel | 已形成可组合工作区骨架，Dock 基础拆分、拆分持久化、缺失面板占位、宿主迁移接口、面板区域／浮动控制、浮动面板屏幕边界、活动状态、自动隐藏、多窗口布局管理和 20 面板离屏基线已具备，TaskPanel 只展示宿主任务快照；真实鼠标拖动和跨平台原生窗口证据仍待建设 |
 | Data Views | Table、Tree、List、Form、DataModel、DataGrid、DataFilterProxyModel、PropertyGrid、TreeTable、FilterPanel、DataInspector、列状态快照、冻结列、选区复制与粘贴、多条件过滤、批量行变更 | 已形成离屏和 Windows 真实窗口 10 万行短测，直接模型与复杂代理模型各完成五轮约 50–57 秒、每轮 1800 次双向滚动的长时诊断，正式长期呈现门禁仍待建设 |
 | Interaction | FocusManager、DragDropManager、ClipboardManager、UndoRedoManager、ShortcutManager、组件键盘导航、剪贴板、编辑器与 Graph Undo/Redo | 统一焦点顺序、MIME 拖放、剪贴板、有限容量通用命令历史、快捷键冲突和组件级操作契约已具备，原生平台矩阵仍待建设 |
