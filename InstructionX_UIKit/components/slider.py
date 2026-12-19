@@ -175,7 +175,9 @@ class Slider(SizeMixin, QSlider):
         if kind in (QEvent.TouchCancel, QEvent.Hide, QEvent.EnabledChange):
             self._finish_touch(cancel=True)
         if kind in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd):
-            if (kind == QEvent.TouchBegin and event.pointCount() and self.isEnabled()
+            # 后到的触点可能排在列表首位，不可重置第一指及其按下偏移。
+            begin = kind == QEvent.TouchBegin and self._finger is None
+            if (begin and event.pointCount() and self.isEnabled()
                     and self.testAttribute(Qt.WA_AcceptTouchEvents)):
                 self._finger = event.point(0).id()
                 self.setSliderDown(True)
@@ -183,7 +185,7 @@ class Slider(SizeMixin, QSlider):
                 event.accept()
                 point = next((p for p in event.points() if p.id() == self._finger), None)
                 if point is not None:
-                    self._touch_position(point.position().toPoint(), begin=kind == QEvent.TouchBegin)
+                    self._touch_position(point.position().toPoint(), begin=begin)
                 if kind == QEvent.TouchEnd or (point and point.state() == QEventPoint.Released):
                     self._finish_touch()
                 return True
