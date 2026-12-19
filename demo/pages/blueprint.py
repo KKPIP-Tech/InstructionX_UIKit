@@ -677,22 +677,31 @@ class BlueprintDemoPage(QWidget):
         self._on_selection([])
 
     def eventFilter(self, watched, event):
-        if watched is self.editor:
+        if watched is getattr(self, "editor", None):
             if event.type() == QEvent.Hide:
                 self.on_ui_deactivated()
             elif event.type() == QEvent.Show:
                 self.on_ui_activated()
+        elif event.type() == QEvent.WindowStateChange and watched is self.window():
+            if watched.isMinimized():
+                self.on_ui_deactivated()
+            elif event.oldState() & Qt.WindowMinimized:
+                self.on_ui_activated()
         return super().eventFilter(watched, event)
+
+    def _can_run(self) -> bool:
+        # 最小化后 Qt 可能再次派发子控件的 Show，窗口还原时却只有状态通知。
+        return self.editor.isVisible() and not self.window().isMinimized()
 
     def on_ui_deactivated(self) -> None:
         """切页、隐藏或最小化时保留当前节点剩余的模拟时间。"""
-        if self._timer.isActive():
+        if getattr(self, "_timer", None) is not None and self._timer.isActive():
             self._remaining_ms = max(0, self._timer.remainingTime())
             self._paused_at = time.perf_counter()
             self._timer.stop()
 
     def on_ui_activated(self) -> None:
-        if self._paused_at is not None and self.editor.isVisible():
+        if self._paused_at is not None and self._can_run():
             elapsed = time.perf_counter() - self._paused_at
             self._t0 += elapsed
             self._node_started_at += elapsed
@@ -708,6 +717,8 @@ class BlueprintDemoPage(QWidget):
     def showEvent(self, event) -> None:
         """首次进入才调整示例视图，切页回来保留用户的位置与缩放。"""
         super().showEvent(event)
+        self.window().installEventFilter(self)
+        self.on_ui_activated()
         if self._needs_initial_view:
             self._needs_initial_view = False
             if self.width() < 4 * T("layout.sidebar.w"):
@@ -716,6 +727,12 @@ class BlueprintDemoPage(QWidget):
             self.sections.layout().activate()
             self.editor.layout().activate()
             self._frame_preset()
+
+    def hideEvent(self, event) -> None:
+        if not event.spontaneous():
+            self.window().removeEventFilter(self)
+        self.on_ui_deactivated()
+        super().hideEvent(event)
 
     def _frame_preset(self) -> None:
         # 示例优先以原始大小展示可编辑节点，缩小时仍保留四周拖动空间。
@@ -1232,7 +1249,7 @@ class BlueprintDemoPage(QWidget):
             f"运行中 {self._idx + 1}/{len(self._order)} …")
         self._timer.start(delay)
         self._timer.setProperty("gen", gen)
-        if not self.editor.isVisible():
+        if not self._can_run():
             self.on_ui_deactivated()
 
     def _complete_node(self) -> None:
