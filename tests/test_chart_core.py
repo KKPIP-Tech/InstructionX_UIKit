@@ -296,6 +296,46 @@ def _():
     chart.deleteLater()
 
 
+@check("单轴刻度避开折线符号、散点与最大涟漪，点径维度不参与轴范围")
+def _():
+    from itertools import product
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts.canvas_static import build_static_scene
+
+    chart = make_chart(536, 264)
+    theme = ThemeManager.instance()
+    previous = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for kind, size, low in product(("line", "scatter", "effectScatter"),
+                                           (6, 20, 32, None), (False, True)):
+                data = [{"value": [i, 20 + 2 * i, 100 + i * 100]} for i in range(5)]
+                chart.set_option({
+                    "animation": False, "singleAxis": {"bottom": 18} if low else {},
+                    "series": [{"type": kind, "data": data, "symbolSize": size,
+                                "coordinateSystem": "singleAxis"}],
+                })
+                coord = chart.primary_coord()
+                assert 28 <= coord.axis.vmax <= 50
+                series = chart.series_renderers[0]
+                radius = ((size or 6) / 2 if kind == "line"
+                          else max(dot["r"] for dot in series._dots))
+                if kind == "effectScatter":
+                    radius *= series._scale
+                h = QFontMetricsF(coord.axis.label_font()).height()
+                if low:
+                    assert coord.label_y + h <= coord.line_y - radius - 3
+                else:
+                    assert coord.label_y >= coord.line_y + radius + 3
+                commands = build_static_scene(chart).commands
+                assert any(cmd[0] == "text" and abs(cmd[2].top() - coord.label_y) < .01
+                           for cmd in commands)
+    finally:
+        theme.set_mode(previous)
+        chart.deleteLater()
+
+
 @check("Calendar 坐标系出图 + map_point/date_at")
 def _():
     chart = make_chart(640, 240)
