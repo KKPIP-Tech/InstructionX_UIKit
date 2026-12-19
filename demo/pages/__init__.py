@@ -88,7 +88,7 @@ USAGE = {
     "budget_slider": 'from InstructionX_UIKit.components.budget_slider import BudgetSliderGroup, BudgetSpec  # BudgetSliderGroup(specs=[BudgetSpec("甲", maximum=40, value=22)], cap=120)',
     "date_picker": 'DatePicker()  # 弹出自定义中文日历',
     "time_picker": 'TimePicker()  # 时 / 分 / 秒调节',
-    "rating": 'Rating(count=5, value=3.5)',
+    "rating": 'rating = Rating(count=5, value=3.5, allow_half=True)\nrating.setAccessibleName("满意度")',
     "color_picker": 'ColorPicker(color="#3F5E8C")  # colorChanged 信号',
     "auto_complete": 'AutoComplete(items=["apple", "banana"], placeholder="输入过滤")',
     "cascader": 'Cascader(options=[{"value": "zj", "label": "浙江", "children": [...]}])',

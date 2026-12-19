@@ -19,7 +19,7 @@
 
 import math
 
-from PySide6.QtCore import Qt, QVariantAnimation, QSize
+from PySide6.QtCore import Qt, QVariantAnimation, QSize, QRectF
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPolygonF
 from PySide6.QtCore import QPointF, Signal
 from PySide6.QtWidgets import QWidget
@@ -56,7 +56,7 @@ class Rating(SizeMixin, QWidget):
         count: 星星总数。
         value: 初始分值。
         allow_half: 是否允许半星（0.5 步进）。
-        read_only: 只读展示（不响应鼠标）。
+        read_only: 只读展示（禁止鼠标和键盘调整分值）。
         star_size: 自定义星外接直径（px）；缺省按尺寸档取令牌值。超出当前
             档位可容纳范围时会收敛到「档位高 − 2×``space.1``」。
         size: ``sm`` / ``md`` / ``lg``，控件高度 22 / 28 / 34（与输入框同刻度）。
@@ -94,6 +94,7 @@ class Rating(SizeMixin, QWidget):
         self._anim.setEasingCurve(EASING["standard"])
         self._anim.valueChanged.connect(self._on_anim)
         self.set_size(size)
+        self.setFocusPolicy(Qt.StrongFocus)
         if not self._read_only:
             self.setMouseTracking(True)
             self.setCursor(Qt.PointingHandCursor)
@@ -151,8 +152,8 @@ class Rating(SizeMixin, QWidget):
         if value == self._value:
             return
         self._value = value
+        self._anim.stop()
         if animate:
-            self._anim.stop()
             self._anim.setStartValue(self._display)
             self._anim.setEndValue(float(value))
             self._anim.start()
@@ -240,6 +241,34 @@ class Rating(SizeMixin, QWidget):
         if event.button() == Qt.LeftButton:
             self.set_value(self._value_at(event.position().x()))
 
+    def _step_value(self, steps: int):
+        """按当前精度调整分值，键盘操作时结束悬停预览。"""
+        if self._read_only or not self.isEnabled():
+            return
+        self._hover = None
+        self.set_value(self._value + steps * (0.5 if self._allow_half else 1.0))
+        self.update()
+
+    def keyPressEvent(self, event):
+        if not self._read_only and self.isEnabled() and event.modifiers() == Qt.NoModifier:
+            steps = {
+                Qt.Key_Left: -1, Qt.Key_Down: -1, Qt.Key_Right: 1, Qt.Key_Up: 1,
+                Qt.Key_Home: -2 * self._count, Qt.Key_End: 2 * self._count,
+            }.get(event.key())
+            if steps is not None:
+                event.accept()
+                self._step_value(steps)
+                return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
+
     # ------------------------------------------------------------------
     # 绘制
     # ------------------------------------------------------------------
@@ -284,4 +313,10 @@ class Rating(SizeMixin, QWidget):
                 p.setBrush(filled)
                 p.drawPolygon(star)
                 p.restore()
+        if self.hasFocus() and self.isEnabled():
+            p.setPen(QColor(T("color.focus")))
+            p.setBrush(Qt.NoBrush)
+            radius = float(T("radius.sm"))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                              radius, radius)
         p.end()
