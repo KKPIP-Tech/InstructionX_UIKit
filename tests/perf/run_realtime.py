@@ -334,6 +334,55 @@ class FlowTrace:
                 "longest_gap_including_ends_ms": max(gaps)}
 
 
+def chat_workload(ticks):
+    """独立重建已送入对话的最后一轮文本和普通控件值。"""
+    if ticks < 1:
+        raise ValueError("未收到对话更新")
+    end = ticks - 1
+    start = end // 240 * 240
+    content = "新一轮实时 Markdown 负载" + "".join(
+        f" 第 {i} 个 **Markdown 分片**" for i in range(start + 1, min(ticks, start + 239)))
+    return content, (end // 4 * 4) % 101
+
+
+class ChatTrace:
+    """只观察对话正文绘制事件及其文档版本，不在采样期间强制排版或刷新。"""
+
+    def __init__(self, revision):
+        self.last = revision
+        self.rows = []
+
+    def record(self, stamp, revision, characters):
+        self.rows.append((stamp, revision, characters, revision != self.last))
+        self.last = revision
+
+    def summary(self, ticks, content, markdown, plain_text, pending_offset, slider, progress):
+        expected, value = chat_workload(ticks)
+        errors = []
+        if content != expected:
+            errors.append("消息源文本与全部输入不一致")
+        if slider != value or progress != value:
+            errors.append("滑块或进度条与末次输入不一致")
+        # 截止时允许已入队但尚未到合并周期的文本。禁止将未刷新的字符记为已显示。
+        if pending_offset is None:
+            if markdown != expected:
+                errors.append("无待刷新分片但视图源文本仍落后")
+        elif not 0 <= pending_offset < len(expected) or markdown != expected[:pending_offset]:
+            errors.append("视图源文本与待刷新位置不符")
+        if plain_text != markdown.replace("**", ""):
+            errors.append("文档正文与已刷新的分片不符")
+        changes = [stamp for stamp, _, count, fresh in self.rows if fresh and count > 0]
+        if not changes:
+            errors.append("本轮没有非空的新版本正文绘制")
+        return {
+            "paints": len(self.rows), "changed_paints": len(changes),
+            "intervals_ms": timing_summary((b - a) * 1000 for a, b in zip(changes, changes[1:])),
+            "source_chars": len(content), "markdown_chars": len(markdown),
+            "plain_text_chars": len(plain_text), "pending_offset": pending_offset,
+            "slider": slider, "progress": progress, "expected_control_value": value,
+        }, errors
+
+
 def frame_metrics(name, frames):
     import numpy as np
     if len(frames) < 2:
@@ -461,7 +510,7 @@ def main():
     import gc
     import numpy as np
     import PySide6
-    from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from shiboken6 import isValid
@@ -553,6 +602,20 @@ def main():
     def fail(message):
         if message not in state["failures"]:
             state["failures"].append(message)
+
+    class ChatPaintObserver(QObject):
+        def eventFilter(self, watched, event):  # noqa: N802
+            if state["recording"] and event.type() == QEvent.Paint:
+                doc = chat_view.document()
+                state["chat_trace"].record(
+                    time.perf_counter(), doc.revision(), doc.characterCount() - 1)
+            return False
+
+    chat_view = None
+    if args.only in ("complex", "chat"):
+        chat_view = chat._bubbles[0].view
+        observer = ChatPaintObserver(chat_view)
+        chat_view.viewport().installEventFilter(observer)
 
     for name, viewport in viewports.items():
         signal = frame_signal(viewport)
@@ -746,6 +809,21 @@ def main():
             fail("窗口尺寸与指定尺寸不同")
         if state["tick"] == state["initial_tick"]:
             fail("测量期间没有产生新数据")
+        conversation = None
+        if chat_view is not None and state["tick"]:
+            if not all(w.isVisible() for w in (chat_view, slider, progress)):
+                fail("对话或普通控件未显示")
+            if 0 in chat._pending_offsets and chat._pending_offsets[0] is None:
+                fail("可见对话有未执行的整条替换")
+            messages = chat.messages()
+            if len(messages) != 1:
+                fail("对话消息数量不匹配")
+            else:
+                conversation, errors = state["chat_trace"].summary(
+                    state["tick"], messages[0]["content"], chat_view.markdown(), chat_view.toPlainText(),
+                    chat._pending_offsets.get(0), slider.value(), progress.value())
+                for message in errors:
+                    fail(message)
         for metric in metrics:
             name = metric["viewport"]
             metric["signal"] = signals[name]
@@ -820,6 +898,7 @@ def main():
             "metrics": metrics,
             "fresh_chart_metrics": fresh,
             "blueprint_flow": flow,
+            "conversation": conversation,
             "submissions_with_paint": {
                 name: sum(row[0] for row in trace.rows) for name, trace in state["traces"].items()
             },
@@ -835,6 +914,7 @@ def main():
                            "直接折线另核对四条曲线同步版本与绘制快照，只计本轮新版本首次提交。"
                            "写入延迟从该批图表全部写完计至同一版本首次提交。"
                            "蓝图另计实际描边相位变化，含首尾的最长停顿单独检查。"
+                           "正文统计 Paint 事件及其文档版本，截止时另核对源文本、视图和待刷新分片。"
                            "任务耗时可重叠，不能相加。未测量系统最终呈现。",
         }
         round_name = f"round_{round_index + 1:02d}"
@@ -857,6 +937,12 @@ def main():
                                      "" if previous is None else (timestamp - previous) * 1000,
                                      *extra, *delivery, *flow_row])
                     previous = timestamp
+        if chat_view is not None:
+            with (destination / f"{round_name}_chat_paints.csv").open(
+                    "w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["timestamp", "document_revision", "characters", "changed"])
+                writer.writerows(state["chat_trace"].rows)
         if flow is not None:
             with (destination / f"{round_name}_flow_ticks.csv").open(
                     "w", newline="", encoding="utf-8") as stream:
@@ -918,6 +1004,8 @@ def main():
         if state["round"]:
             state["failures"] = list(state["persistent_failures"])
         state["initial_tick"] = state["tick"]
+        if chat_view is not None:
+            state["chat_trace"] = ChatTrace(chat_view.document().revision())
         state["traces"] = {
             name: (CanvasTrace(True, state["initial_tick"]) if name.startswith("chart_")
                    else FlowTrace(viewports[name]._line_views))

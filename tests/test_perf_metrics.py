@@ -269,5 +269,47 @@ def _():
     assert idle.summary(0, 0.2)["longest_gap_including_ends_ms"] == 200
 
 
+@check("对话逐轮还原原文，分开核对待刷分片、正文绘制和普通控件")
+def _():
+    from tests.perf.run_realtime import ChatTrace, chat_workload
+
+    text = ""
+    for step in range(490):
+        if step % 240 == 0:
+            text = "新一轮实时 Markdown 负载"
+        elif step % 240 != 239:
+            text += f" 第 {step} 个 **Markdown 分片**"
+        if step % 4 == 0:
+            value = step % 101
+        assert chat_workload(step + 1) == (text, value)
+    source, value = chat_workload(248)
+    prefix, _ = chat_workload(246)
+    plain = prefix.replace("**", "")
+    trace = ChatTrace(7)
+    trace.record(0.01, 7, 20)
+    trace.record(0.02, 8, 30)
+    trace.record(0.03, 8, 30)
+    trace.record(0.07, 9, len(plain))
+    result, errors = trace.summary(248, source, prefix, plain, len(prefix), value, value)
+    assert not errors and result["paints"] == 4 and result["changed_paints"] == 2
+    assert result["intervals_ms"]["count"] == 1 and result["intervals_ms"]["max_ms"] == 50
+    assert result["pending_offset"] == len(prefix)
+    assert not trace.summary(248, source, source, source.replace("**", ""), None, value, value)[1]
+    for args in [
+        ("缺失", prefix, plain, len(prefix), value, value),
+        (source, prefix, plain, None, value, value),
+        (source, prefix, plain, len(source), value, value),
+        (source, prefix, plain, -1, value, value),
+        (source, prefix, "", len(prefix), value, value),
+        (source, prefix, plain, len(prefix), 0, value),
+        (source, prefix, plain, len(prefix), value, 0),
+    ]:
+        assert trace.summary(248, *args)[1]
+    stuck = ChatTrace(7)
+    stuck.record(0.01, 7, 20)
+    stuck.record(0.02, 8, 0)
+    assert stuck.summary(248, source, prefix, plain, len(prefix), value, value)[1]
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)
