@@ -685,7 +685,44 @@ def _():
         finally:
             reference.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-    check_stream_images([(source[:2], list(source[2:])) for source in samples if "\n\n" not in source])
+    check_stream_images([(source[:2], list(source[2:])) for source in samples])
+
+
+@check("逐字追加时引用、分隔线、公式和表格保留间距、缩进与首块格式")
+def _():
+    blocks = (
+        "# 标题",
+        "## 标题",
+        "### 标题",
+        "中文\n---",
+        "中文\n===",
+        "**强调**",
+        "~~删除线~~",
+        "`行内`",
+        "[链接](https://example.org)",
+        "___",
+        "---",
+        "***",
+        "> 引用",
+        "> 引用\n> 多行",
+        "> 引用\n> **多行**",
+        "|甲|乙|\n|-|-|\n|丙|丁|",
+        "- 项目1\n- 项目2",
+        "1. 项目\n2. 另一项",
+        "- [ ] 清单",
+        "$$x=1$$",
+        "\\[x=1\\]",
+        "内容 $$x=1$$ 完毕",
+        "> $$x=1$$",
+        "```py\n1\n```",
+    )
+    cases = [(head, list(block + "\n\n最后")) for head in ("", "正文\n\n") for block in blocks]
+    cases.extend([
+        ("正文", ["\n\n---", "\n\n---", "\n\n最后"]),
+        ("正文", ["\n\n> 引用\n\n第二段\n\n> 下一段\n\n最后"]),
+        ("正文", ["\n\n> 引用\n> \n> 分段", "\n\n最后"]),
+    ])
+    check_stream_images(cases)
 
 
 @check("独立脚本退出前等待公式线程停止")
