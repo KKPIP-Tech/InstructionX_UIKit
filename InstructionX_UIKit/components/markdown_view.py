@@ -642,6 +642,8 @@ def _extract_math(text: str, mark: str, mermaid_mark: str = None):
 
 def _safe_strong_fragment(text: str) -> bool:
     """是否只含纯文本与完整加粗片段，且不存在跨分片标记。"""
+    if "\n" in text or "\r" in text:
+        return False
     index = 0
     while index < len(text):
         if text.startswith("**", index):
@@ -649,13 +651,15 @@ def _safe_strong_fragment(text: str) -> bool:
             if end < 0:
                 return False
             content = text[index + 2:end]
-            if not content or content[0].isspace() or content[-1].isspace():
+            # 紧邻的定界符、标点边界和空白会改变 CommonMark 的开闭
+            # 规则，保守地交给 Qt 处理。快速路径只接受明确的文本边界。
+            if not content or not content[0].isalnum() or not content[-1].isalnum():
                 return False
-            if any(char in _INLINE_SIG for char in content):
+            if text.startswith("*", end + 2) or not _INLINE_SIG.isdisjoint(content):
                 return False
             index = end + 2
         else:
-            if text[index] in _INLINE_SIG or text[index] in "\r\n":
+            if text[index] in _INLINE_SIG:
                 return False
             index += 1
     return True
