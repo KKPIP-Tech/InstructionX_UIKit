@@ -121,6 +121,46 @@ def _():
 # bar
 # ---------------------------------------------------------------------------
 
+@check("短数组与列表的直角坐标图、类别名及流式更新像素一致")
+def _():
+    import numpy as np
+
+    for kind, attr in (("line", "_points"), ("bar", "_bars"), ("scatter", "_dots")):
+        def option(data, labels):
+            return {"animation": False, "xAxis": {"data": labels},
+                    "yAxis": {"type": "value", "min": 0, "max": 10},
+                    "series": [{"type": kind, "data": data}]}
+
+        expected, chart = ChartWidget(), ChartWidget()
+        for view in (expected, chart):
+            view.resize(520, 340)
+            view.show()
+        for dtype in (np.int64, np.float32, np.float64):
+            data = np.array([2, 7, 5], dtype=dtype)
+            expected.set_option(option(data.tolist(), CATS[:3]))
+            chart.set_option(option(data, np.array(CATS[:3])))
+            coord = chart.primary_coord()
+            assert coord.x_axis.categories == CATS[:3]
+            assert coord.x_axis.type == "category"
+            r = chart.series_renderers[0]
+            assert len(getattr(r, attr)) == 3 and r.value_at_index(1)["value"] == 7
+            assert grab_image(chart) == grab_image(expected), (kind, dtype)
+            for view, values in ((chart, data), (expected, data.tolist())):
+                view.update_option({"series": [{"type": kind, "data": values[::-1]}]})
+                assert view.series_renderers[0].value_at_index(0)["value"] == 5
+                assert view.set_stream_data(values)
+            # 分别比较入流首帧直绘和下一帧静态系列缓存，保持两侧混色路径一致。
+            for frame in range(2):
+                assert grab_image(chart) == grab_image(expected), (kind, dtype, frame)
+                assert chart.series_renderers[0].value_at_index(0)["value"] == 2
+            for view, empty in ((chart, np.array([], dtype=dtype)), (expected, [])):
+                assert view.set_stream_data(empty)
+                view._layout_all()
+                assert not getattr(view.series_renderers[0], attr)
+        chart.close()
+        expected.close()
+
+
 @check("bar：最小 option 出图 + hit_test + value_at_index")
 def _():
     chart, img = make_chart({
