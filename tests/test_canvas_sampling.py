@@ -46,6 +46,39 @@ def _():
         assert actual == expected, (n, buckets, actual[:20], expected[:20])
 
 
+@check("采样命中返回原始下标，重复、折返的横坐标和首尾点保留原始顺序")
+def _():
+    from InstructionX_UIKit.charts import ChartWidget
+    from InstructionX_UIKit.charts.sampling import bucket_count
+
+    chart = ChartWidget()
+    chart.resize(480, 320)
+    n = 20000
+    values = np.sin(np.arange(n) * .129)
+    values[[0, -1, 12345]] = [.25, .125, 1.25]
+    xs = np.arange(n) // 2 + 600
+    xs[9000:11000] = xs[9000:11000][::-1]
+    pairs = list(map(list, zip(xs.tolist(), values.tolist())))
+    for kind, data in (("value", values), ("category", values), ("value", pairs)):
+        chart.set_option({"animation": False, "xAxis": {"type": kind},
+                          "yAxis": {"type": "value", "min": -2, "max": 2},
+                          "series": [{"type": "line", "sampling": None, "data": data}]})
+        renderer = chart.series_renderers[0]
+        coord = chart.primary_coord()
+        expected = sample_indices(values, bucket_count(coord.plot.width())).tolist()
+        assert 2 < len(expected) < n and expected[0] == 0 and expected[-1] == n - 1
+        assert list(renderer._data_indices) == expected
+        for i, (x, y) in zip(expected, renderer._entries, strict=True):
+            assert x == (xs[i] if data is pairs else i) and y == values[i]
+        x = int(xs[12345]) if data is pairs else 12345
+        hit = renderer.hit_test(coord.map_point(x, 1.25))
+        assert hit["dataIndex"] == 12345 and hit["x"] == x and hit["value"] == 1.25
+        assert chart.set_stream_data([2, 1, 0])
+        chart._layout_all()
+        assert renderer.hit_test(renderer._points[1])["dataIndex"] == 1
+    chart.close()
+
+
 @check("未请求回读时不创建离屏画布")
 def _():
     from InstructionX_UIKit.charts import ChartWidget

@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
+from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineChartViewport
@@ -62,12 +63,20 @@ def _():
             assert np.all(geometry[0][1:] >= geometry[0][:-1]), "屏幕折线不得回连左边界"
             assert [path.commandsSize() for path in model._paths] == [len(geometry[0])]
             renderer._points = []
+            indices, sampled = renderer._gpu_entries
+            mid = len(indices) // 2
+            probe = QPointF(geometry[0][mid], geometry[1][mid])
+            hit = renderer.hit_test(probe)
+            assert hit["dataIndex"] == int(indices[mid])
+            assert hit["x"] == int(indices[mid]) and hit["value"] == sampled[mid]
+            assert renderer.hit_test(QPointF(-100, -100)) is None
+            assert renderer._gpu_geometry is geometry and not renderer._points
             assert chart._perf_snapshot()["screen_points"] == len(geometry[0])
             assert chart.benchmark(frames=1)["points"] == len(geometry[0]) > 0
             renderer._ensure_legacy_geometry()
             assert all(abs(point.x() - x) < 1e-9 and abs(point.y() - y) < 1e-9
                        for point, x, y in zip(renderer._points, *geometry))
-            assert renderer.hit_test(renderer._points[len(renderer._points) // 2]) is not None
+            assert renderer.hit_test(probe) == hit
             assert renderer._gpu_geometry is None
             viewport._sync_now()
             assert all(model._points == renderer._points for model in viewport._line_views)
