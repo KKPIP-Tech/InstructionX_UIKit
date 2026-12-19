@@ -28,9 +28,10 @@ delete / insert / replace；相邻非 equal 操作之间间隔不超过
 
 import bisect
 import difflib
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -54,7 +55,9 @@ from ..components.button import Button
 from ..components.segmented import SegmentedControl
 from ..icons import get_icon
 from ..theme import T, ThemeManager
+from ._document_load import DocumentLoader, PreparedDocument
 from .editor import CodeEditor, _qt_ranges
+from .highlight import _engine_factory
 
 __all__ = ["DiffEditor", "DiffHunk"]
 
@@ -682,10 +685,15 @@ class DiffEditor(QWidget):
     hunk_changed = Signal(int, int)
     #: 某 hunk 经中央槽回滚箭头（或 ``revert_hunk``）回滚 ``(index)``
     hunk_reverted = Signal(int)
+    #: 分批载入只在三栏文档、行号和高亮全部就绪后通知成功。
+    load_finished = Signal()
+    load_cancelled = Signal()
+    load_failed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("DiffEditor")
+        self._loader = None
         self._mode = _VIEW_SIDE
         self._effective = _VIEW_SIDE
         self._auto_breakpoint = 900
@@ -809,7 +817,7 @@ class DiffEditor(QWidget):
     # 构建辅助
     # ------------------------------------------------------------------
     def _make_editor(self) -> CodeEditor:
-        ed = CodeEditor()
+        ed = CodeEditor(self)
         ed.set_readonly(True)
         ed.set_minimap_visible(False)
         return ed
@@ -839,6 +847,7 @@ class DiffEditor(QWidget):
                       old_title: str = "原始",
                       new_title: str = "修改后") -> None:
         """设置对比文档并重建 diff 视图（并排与内联两页均渲染）。"""
+        self.cancel_load()
         self._old_lines = old_text.split("\n")
         self._new_lines = new_text.split("\n")
         self._language = language or "plain"
@@ -846,6 +855,90 @@ class DiffEditor(QWidget):
         self._new_title = new_title
         self._stable_alignment = None
         self._rebuild()
+
+    def set_documents_async(self, old_text: str, new_text: str,
+                            language: str = "plain", old_title: str = "原始",
+                            new_title: str = "修改后") -> None:
+        """分批准备两种视图。完成前可查看旧对比，再次提交会取消上次请求。"""
+        if not isinstance(old_text, str) or not isinstance(new_text, str):
+            raise TypeError("新旧文档必须为字符串")
+        if not all(isinstance(value, str) for value in (language, old_title, new_title)):
+            raise TypeError("语言和文档标题必须为字符串")
+        if self._loader is None:
+            self._loader = DocumentLoader(self)
+        self.cancel_load()
+        for ed in (self._ed_left, self._ed_right, self._ed_inline):
+            ed.cancel_load()
+        self._loader.start(self._prepare_documents(
+            old_text, new_text, language or "plain", old_title, new_title))
+
+    def is_loading(self) -> bool:
+        """返回是否有正在准备或暂停的对比请求。"""
+        return self._loader is not None and self._loader.pending()
+
+    def cancel_load(self) -> bool:
+        """取消尚未提交的对比，已显示的两种视图保持不变。"""
+        if self._loader is None or not self._loader.discard():
+            return False
+        self.load_cancelled.emit()
+        return True
+
+    def _prepare_documents(self, old_text, new_text, language, old_title, new_title):
+        old = old_text.split("\n")
+        yield
+        new = new_text.split("\n")
+        yield
+        ops = yield from _opcode_steps(old, new)
+        hunks = build_hunks(old, new, opcodes=ops)
+        stats = stats_from_opcodes(ops)
+        yield
+        left, right = yield from self._build_side(old, new, hunks)
+        yield
+        inline = yield from self._build_inline(old, new, hunks, left, right)
+        yield
+        prepared = []
+        views = (self._ed_left, self._ed_right, self._ed_inline)
+        try:
+            for ed, column in zip(views, (left, right, inline)):
+                draft = PreparedDocument(ed, language)
+                prepared.append(draft)
+                yield from draft.prepare(ed, column.text)
+                column.text = ""
+                draft.prepare_layout(ed)
+                yield
+            for ed, draft in zip(views, prepared):
+                if draft.factory is not _engine_factory(language) or draft.tab_size != ed.tab_size():
+                    raise RuntimeError("准备期间语言服务或制表宽度已改变，请重新载入")
+            return (old, new, hunks, stats, language, old_title, new_title,
+                    left, right, inline, prepared)
+        except (Exception, GeneratorExit):
+            for draft in prepared:
+                draft.discard()
+            raise
+
+    def _commit_loaded(self, ready):
+        views = (self._ed_left, self._ed_right, self._ed_inline)
+        languages = [ed.language() for ed in views]
+        (self._old_lines, self._new_lines, self._hunks, (self._adds, self._dels),
+         self._language, self._old_title, self._new_title,
+         left, right, inline, prepared) = ready
+        self._stable_alignment = None
+        # 避免第一栏的内容通知让外部在三栏提交中途读到另外两栏的旧内容。
+        with ExitStack() as stack:
+            for ed in views:
+                stack.enter_context(QSignalBlocker(ed))
+            self._render_side(left, right)
+            self._render_inline(inline)
+            with ExitStack() as areas:
+                for ed, draft in zip(views, prepared):
+                    areas.enter_context(QSignalBlocker(ed.text_area()))
+                    ed._adopt_document(draft)
+            self._finish_rebuild()
+        for ed, language in zip(views, languages):
+            if language != self._language:
+                ed.language_changed.emit(self._language)
+            ed.text_edited.emit()
+        self.load_finished.emit()
 
     def old_text(self) -> str:
         """当前旧（左）文档文本。"""
@@ -914,6 +1007,7 @@ class DiffEditor(QWidget):
         """
         if not (0 <= index < len(self._hunks)):
             return False
+        self.cancel_load()
         hunk = self._hunks[index]
         ops = self._opcodes_after_revert(index)
         self._new_lines[hunk.new_start:hunk.new_end] = \
