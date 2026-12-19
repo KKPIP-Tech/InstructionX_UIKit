@@ -11,6 +11,7 @@ from ..theme import T
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .canvas_item_viewport import CanvasItemLineChartViewport
 from .canvas_paths import line_path, path_from_qpainter
+from .canvas_labels import paint_label
 from .canvas_static import _text
 from .series_cartesian import (
     BarSeriesRenderer,
@@ -589,11 +590,7 @@ class _CanvasLabeledView(CanvasBarView):
                 painter.setLineWidth(width)
                 painter.stroke(path)
             for _kind, text, rect, font, color, align, baseline in self._label_commands:
-                painter.setFont(font)
-                painter.setFillStyle(color)
-                painter.setTextAlign(align)
-                painter.setTextBaseline(baseline)
-                painter.fillText(text, rect)
+                paint_label(painter, text, rect, font, color, align, baseline)
         finally:
             painter.restore()
 
