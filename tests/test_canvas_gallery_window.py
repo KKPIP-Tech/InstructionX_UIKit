@@ -222,7 +222,15 @@ def exercise(window):
         if (viewport._static_scene is None or not viewport._line_views
                 or viewport._prepared_size != chart.size()
                 or viewport._prepared_version != chart._opt_version):
-            invalid.append((getattr(chart.parentWidget(), "title_text", ""), counts[id(chart)]))
+            invalid.append({
+                "图表": getattr(chart.parentWidget(), "title_text", ""),
+                "绘制序号": counts[id(chart)], "父图可见": chart.isVisible(),
+                "视口可见": viewport.isVisible(), "激活": chart._ui_active,
+                "有静态层": viewport._static_scene is not None,
+                "系列数": len(viewport._line_views),
+                "已准备尺寸": viewport._prepared_size, "当前尺寸": chart.size(),
+                "已准备版本": viewport._prepared_version, "当前版本": chart._opt_version,
+            })
         original(viewport, painter)
 
     try:
