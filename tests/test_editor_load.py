@@ -45,6 +45,17 @@ def drain(editor):
     settle()
 
 
+def wait_for_three_documents(diff):
+    """显示完成后允许旧文档分轮释放，三栏之外不允许遗留文档。"""
+    loader = diff._loader
+    assert len(loader._retired) <= 3
+    active = [ed.text_area().document() for ed in (*diff.side_editors(), diff.inline_editor())]
+    extra = [doc for doc in diff.findChildren(QTextDocument) if doc not in active]
+    wait_for(lambda: not loader._retired and not loader._release.isActive()
+             and all(not isValid(doc) for doc in extra), 2)
+    assert len(diff.findChildren(QTextDocument)) == 3
+
+
 def host_widget(editor):
     host = QWidget()
     host.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -243,7 +254,7 @@ def check_diff_columns():
             assert editor.side_line_labels() == ref.side_line_labels()
             assert editor.inline_line_kinds() == ref.inline_line_kinds()
             assert editor.inline_dual_labels() == ref.inline_dual_labels()
-            assert len(editor.findChildren(QTextDocument)) == 3
+            wait_for_three_documents(editor)
             for view, reference in zip(docs, (*ref.side_editors(), ref.inline_editor())):
                 assert view.language() == language and view.text_area().isReadOnly()
                 assert view.text() == reference.text()
@@ -290,7 +301,7 @@ def check_diff_requests():
         assert diff.new_text() == "改动" and not diff.revert_hunk(-1)
         assert diff.cancel_load() and not diff.cancel_load()
         settle()
-        assert len(diff.findChildren(QTextDocument)) == 3
+        wait_for_three_documents(diff)
         diff.show()
         diff.set_documents_async(old, new)
         diff.set_documents_async("新原文", "新改动")
@@ -313,7 +324,7 @@ def check_diff_requests():
         diff.side_editors()[0].set_tab_size(2)
         drain(diff)
         assert len(failed) == 1 and "制表宽度" in failed[0] and diff.new_text() == "保留"
-        assert len(diff.findChildren(QTextDocument)) == 3
+        wait_for_three_documents(diff)
         diff.set_documents_async(old, new)
         wait_for(lambda: len(diff.findChildren(QTextDocument)) == 5)
         docs = diff.findChildren(QTextDocument)
@@ -361,8 +372,43 @@ def check_staging():
             settle()
             assert not any(isValid(view) for view in refs)
             if isValid(host):
-                assert not staging() and len(diff.findChildren(QTextDocument)) == 3
+                assert not staging()
+                wait_for_three_documents(diff)
         print("[通过] 临时排版视口在取消、换模式、替换和销毁后均释放")
+    finally:
+        if isValid(host):
+            dispose(host)
+
+
+def check_retired_documents():
+    from InstructionX_UIKit.code_editor import DiffEditor
+
+    diff = DiffEditor()
+    host = host_widget(diff)
+    old = "\n".join(f"字段{i}" for i in range(12500))
+    new = old + "\n追加"
+    try:
+        diff.set_documents_async(old, new)
+        drain(diff)
+        for i in range(3):
+            previous = diff.findChildren(QTextDocument)
+            assert len(previous) == 3
+            diff.set_documents_async(old, new + str(i))
+            queued = []
+            link = diff.load_finished.connect(lambda: queued.append(list(diff._loader._retired)))
+            drain(diff)
+            diff.disconnect(link)
+            assert len(queued) == 1 and len(queued[0]) == 3
+            assert diff.new_text() == new + str(i)
+            wait_for_three_documents(diff)
+            assert not any(isValid(doc) for doc in previous)
+        diff.set_documents_async("小文档", "新文档")
+        wait_for(lambda: not diff.is_loading())
+        assert len(diff._loader._retired) <= 3
+        documents = diff.findChildren(QTextDocument)
+        dispose(host)
+        assert not any(isValid(doc) for doc in documents)
+        print("[通过] 连续替换的文档队列最多三份，限时释放，关闭不留跨窗口任务")
     finally:
         if isValid(host):
             dispose(host)
@@ -375,3 +421,4 @@ if __name__ == "__main__":
     check_diff_columns()
     check_diff_requests()
     check_staging()
+    check_retired_documents()
