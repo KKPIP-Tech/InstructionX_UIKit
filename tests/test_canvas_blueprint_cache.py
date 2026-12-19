@@ -865,6 +865,77 @@ def _():
         QTest.qWait(60)
 
 
+@check("大图拖动仅重算前景，保留多选顺序、进出视口和静止节点的失效条件")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtCore import Qt
+    from InstructionX_UIKit.blueprint import canvas_scene
+
+    graph = BlueprintGraph()
+    for i in range(158):
+        node = BlueprintNode("perf", str(i), node_id=str(i))
+        node.pos = QPointF(i % 14 * 202, i // 14 * 100)
+        graph.add_node(node)
+    canvas = passive_canvas(graph)
+    canvas.resize(863, 544)
+    canvas.set_zoom(0.4)
+    canvas.center_on("72")
+
+    def sync():
+        key = canvas_scene.blueprint_scene_key(canvas)
+        return canvas_scene._node_scenes(canvas, key)
+
+    def positions(scene):
+        return [cmd[1] for cmd in scene.commands if cmd[0] == "translate"]
+
+    try:
+        canvas.select_nodes(["73", "72"])
+        canvas._node_press(canvas.node_widget("72"), QPointF(31, 11), Qt.NoModifier)
+        canvas._drag_to(QPointF(40, 17))
+        first = sync()
+        assert first.background.drag_state is not None
+        index = canvas._spatial_index
+        with patch.object(index, "query", wraps=index.query) as query:
+            for x in (44, 106, 342, 1678, -1432, 44):
+                canvas._drag_to(QPointF(x, 11))
+                current = sync()
+                assert current.background is first.background
+                expected = [canvas.scene_to_view(graph.node(key).pos) for key in ("72", "73")
+                            if canvas._node_in_visible_scene(graph.node(key))]
+                assert positions(current) == expected
+            assert query.call_count == 0, "普通节点拖动重复查询静止节点"
+            fixed = graph.node("70")
+            fixed.pos.setX(fixed.pos.x() + 0.125)
+            second = sync()
+            assert second.background is not first.background and query.call_count == 1
+            assert canvas.scene_to_view(fixed.pos) in positions(second.background)
+            canvas.node_widget("71").set_selected(True)
+            third = sync()
+            assert third.background is not second.background
+            fixed.set_status("running")
+            assert sync().background.drag_state is None
+            fixed.set_status("idle")
+            assert sync().background.drag_state is not None
+            graph.node("72").set_status("running")
+            assert sync().background.drag_state is None
+            graph.node("72").set_status("idle")
+            assert sync().background.drag_state is not None
+            canvas._offset += QPointF(3.25, 4.5)
+            query.reset_mock()
+            assert sync().background.drag_state is not None and query.call_count == 1
+            new = BlueprintNode("perf", "新增")
+            new.pos = QPointF(graph.node("72").pos)
+            graph.add_node(new)
+            after = sync()
+            assert after.background.drag_state is None
+            assert positions(after)[-1] == canvas.scene_to_view(new.pos)
+    finally:
+        canvas._cancel_drag()
+        canvas.close()
+        canvas.deleteLater()
+        QTest.qWait(60)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
