@@ -589,6 +589,42 @@ def _():
     chart.deleteLater()
 
 
+@check("首帧按窗口放点，具名窗外点、重复类别和提示值保持原下标")
+def _():
+    chart = make_chart()
+    for names, named in (("ABCDEFGH", True), ("ABABABAB", False), ("XXYYZZYY", False)):
+        for kind in ("line", "bar"):
+            option = _zoom_option([{"type": "inside", "start": 25, "end": 75}])
+            option["animation"] = False
+            option["xAxis"]["data"] = list(names)
+            option["brush"] = {}
+            data = [[v, i + 1] for i, v in enumerate(names)] if named else list(range(1, 9))
+            option["series"] = [{"type": kind, "name": "序列", "data": data}]
+            chart.set_option(option)
+            coord = chart.primary_coord()
+            axis = coord.x_axis
+            series = chart.series_renderers[0]
+            for _pass in range(2):
+                assert axis.categories == list(names[2:6]) and axis.window_offset() == 2
+                if named:
+                    assert [axis.local_index(n) for n in names] == list(range(-2, 6))
+                if kind == "bar":
+                    xs = [b["center"] for b in series._bars]
+                    assert [b["label"] for b in series._bars] == list(names)
+                else:
+                    xs = [p.x() for p in series._points]
+                assert [i for i, x in enumerate(xs)
+                        if coord.plot.left() < x < coord.plot.right()] == [2, 3, 4, 5]
+                assert series.value_at_index(0)["value"] == 3
+                assert series.value_at_index(3)["value"] == 6
+                brush = find_comp(chart, BrushComponent)
+                brush._rect = coord.plot
+                brush._collect()
+                assert [p["dataIndex"] for p in brush.selected_items] == [2, 3, 4, 5]
+                chart._layout_all(force=True)
+    chart.deleteLater()
+
+
 @check("替换图表后，旧的滚轮处理器不能污染新类别")
 def _():
     chart = make_chart()
