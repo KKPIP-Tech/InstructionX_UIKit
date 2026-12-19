@@ -110,7 +110,7 @@ def _():
 
 @check("限频间隔内的最后一批可见且只补算一次，不覆盖新配置和后续主动提交")
 def _():
-    for action in ("settle", "direct", "replace", "close"):
+    for action in ("settle", "direct", "replace", "close", "hidden", "close_direct", "close_replace"):
         chart = ChartWidget()
         chart.set_option({"animation": False, "series": [{"type": "line", "data": []}]})
         chart.show()
@@ -126,28 +126,35 @@ def _():
             session.write([1000, 2000, 3000])
             session._on_tick()
             assert axis.vmax == 3.1 and session.stats["frames"] == 2
-            if action == "direct":
+            if action.endswith("direct"):
                 chart.set_stream_data([4, 6, 8])
-            elif action == "replace":
+            elif action.endswith("replace"):
                 chart.update_option({"yAxis": {"min": -5, "max": 5}})
                 axis = chart.primary_coord().y_axis
-            elif action == "close":
+            if action == "hidden":
+                chart.hide()
+                session.write([11, 12, 13])
+                with patch.object(chart, "update") as update:
+                    session.close()
+                    update.assert_not_called()
+                chart.show()
+            elif action.startswith("close"):
+                session.write([11, 12, 13])
                 session.close()
             clock.return_value = .14
             session._on_tick()
             assert session.stats["frames"] == 2
-            if action == "settle":
+            if action in ("settle", "close", "hidden"):
                 assert (axis.vmin, axis.vmax) == (900, 3100)
                 assert chart.option()["yAxis"] == {"min": 900, "max": 3100}
+                assert list(chart.series_renderers[0].data_view()) == [1000, 2000, 3000]
                 chart._layout_all()
                 assert all(chart.primary_coord().plot.contains(p)
                            for p in chart.series_renderers[0]._points)
-            elif action == "direct":
+            elif action.endswith("direct"):
                 assert axis.vmax == 8 and chart.series_renderers[0].data() == [4, 6, 8]
-            elif action == "replace":
-                assert (axis.vmin, axis.vmax) == (-5, 5)
             else:
-                assert axis.vmax == 3.1
+                assert (axis.vmin, axis.vmax) == (-5, 5)
             clock.return_value = .4
             with patch.object(chart, "update") as update:
                 session._on_tick()
