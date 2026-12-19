@@ -335,8 +335,18 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             pass
 
     def setGeometry(self, rect):  # noqa: N802
-        super().setGeometry(rect)
+        # QRhiWidget 可在 setGeometry 返回前绘制新尺寸，不能在其后重新标脏。
         self._sync_dirty = True
+        super().setGeometry(rect)
+
+    def _resize_from_owner(self, rect):
+        """已同步绘制新尺寸时直接等待合成，避免额外构建同一帧。"""
+        stable = (self._prepare_on_paint and self._activity._submitted
+                  and not self._waiting_for_frame and self.size() != rect.size())
+        self.setGeometry(rect)
+        if (not stable or self._sync_dirty
+                or self._activity._target != (rect.size(), self.devicePixelRatioF())):
+            self.update()
 
     def resizeEvent(self, event):  # noqa: N802
         self._activity.invalidate()

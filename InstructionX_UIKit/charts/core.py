@@ -1690,9 +1690,8 @@ class ChartWidget(QWidget):
                 self._resize_preview.finish()
             self._resize_preview.cancel()
             self._preview_capturing = False
-            vp.setGeometry(self.rect())
             self._layout_all()
-            self.update()
+            vp._resize_from_owner(self.rect())
             return
         if self._preview_capturing:
             if vp is not None:
