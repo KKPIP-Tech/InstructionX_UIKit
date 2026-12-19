@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from InstructionX_UIKit import DENSITY_PROFILES, DensityManager, ThemeManager
+from InstructionX_UIKit.theme import T
 from InstructionX_UIKit.components import (
     Button, Cascader, CheckBox, ColorPicker, ComboBox, DataGrid, DatePicker,
     DoubleSpinBox, IconButton, LineEdit, NavMenu, Pagination, RadioButton,
@@ -81,9 +82,10 @@ def main() -> int:
         layout = QVBoxLayout(root)
         check_box, radio = CheckBox("复选"), RadioButton("单选")
         picker = ColorPicker()
+        switch = Switch()
         controls = [
             Button("动作"), IconButton(text="+", shape="circle"), LineEdit(),
-            Switch(), SegmentedControl(["甲", "乙"]), Slider(), check_box,
+            switch, SegmentedControl(["甲", "乙"]), Slider(), check_box,
             ComboBox(), DatePicker(), TimePicker(), DoubleSpinBox(), SpinBox(),
             radio, Rating(), picker, Cascader(),
         ]
@@ -114,6 +116,12 @@ def main() -> int:
                         )
                     assert picker._swatch.height() == height
                     assert controls[1].width() == height
+                    inset = int(T("space.05"))
+                    diameter = height - 2 * inset
+                    assert switch.width() - 2 * inset == 2 * diameter, (
+                        "开关手柄行程须等于直径", name, theme, switch.size()
+                    )
+                    assert switch.sizeHint() == switch.size()
                     assert grid.row_height() == tree.row_height() == height
                     assert grid.rowHeight(0) == height, grid.rowHeight(0)
                     assert tree.visualRect(model.index(0, 0)).height() == height
@@ -123,6 +131,8 @@ def main() -> int:
                         QTest.mouseClick(widget, Qt.LeftButton, pos=QPoint(4, 2))
                         assert widget.isChecked(), type(widget).__name__
             assert changes == names, changes
+            switch.set_size("lg")
+            assert (switch.width(), switch.height()) == (64, 34)
         finally:
             root.close()
             ThemeManager.instance().set_mode("light")
