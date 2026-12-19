@@ -2,6 +2,8 @@
 """流式原子提交、轴降频与生命周期回归（直接运行）。"""
 
 import sys
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 import traceback
 from pathlib import Path
 
@@ -149,6 +151,46 @@ def _():
     session.close()
     assert not session.alive and not session._timer.isActive()
     chart.close()
+
+
+@check("后台写入只保留最新窗口，恢复后不重复入图，独立合并器仍保留所有批次")
+def _():
+    chart = ChartWidget()
+    chart.set_option({"animation": False, "series": [{"type": "line", "data": []}]})
+    chart.show()
+    session = chart.stream(window=10)
+    chart.hide()
+    calls = []
+    original = session._apply
+
+    def apply(values):
+        calls.append(list(values))
+        return original(values)
+
+    def produce():
+        for i in range(3500):
+            data = np.array([i], dtype=np.float64)
+            assert session.write(data) == 1
+        return weakref.ref(data)
+
+    session._apply = apply
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        last = pool.submit(produce).result(timeout=15)
+    assert last() is None
+    assert not calls and session.coalescer.pending_points == 10
+    chart.show()
+    session._on_tick()
+    assert calls == [list(range(3490, 3500))]
+    assert session.coalescer.pending_points == 0
+    assert session.stats == {"points": 3500, "frames": 1, "batches": 3500,
+                             "merged": 3499, "dropped": 3490, "buffered": 10}
+    session.close()
+    chart.close()
+    coalescer = stream_module.FrameCoalescer()
+    coalescer.push([1, 2])
+    coalescer.push([3, 4, 5])
+    assert list(coalescer.take()) == [1, 2, 3, 4, 5]
+    assert coalescer.take() is None
 
 
 @check("关闭流式会话后切页不再写回旧数据，图表销毁后外部引用失效")
