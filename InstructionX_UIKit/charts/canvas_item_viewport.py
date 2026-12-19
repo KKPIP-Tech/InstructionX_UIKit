@@ -2,12 +2,12 @@
 """Chart / Blueprint 的局部 QCanvasPainterWidget RHI 绘制视口。"""
 
 import time
-import weakref
 
 from PySide6.QtCanvasPainter import QCanvasPainterWidget
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPixmap
 
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from .axes import GridCoord
 from .canvas_components import build_tooltip_scene
@@ -177,7 +177,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._overlay_scene = None
         self._tooltip_scene = None
         self._canvas_renderer = _CanvasItemRenderer()
-        self._window_ref = None
+        self._activity = ViewportActivity(self)
         self._view = self
         self.sync_times = []
         self._sync_dirty = True
@@ -222,52 +222,19 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         counts = self._canvas_renderer.symbol_counts
         return counts[index] if index < len(counts) else 0
 
-    def _attach(self):
-        if not self._ready:
-            return
-        self._view = self
-        window = self.window()
-        previous = self._window_ref() if self._window_ref is not None else None
-        if previous is not window:
-            if previous is not None:
-                try:
-                    previous.removeEventFilter(self)
-                except RuntimeError:
-                    pass
-            self._window_ref = weakref.ref(window)
-            window.installEventFilter(self)
-        self._sync_dirty = True
-        self._sync_timer.start(0)
-
-    def _detach(self):
-        self._view = None
-        window = self._window_ref() if self._window_ref is not None else None
-        if window is not None:
-            try:
-                window.removeEventFilter(self)
-            except RuntimeError:
-                pass
-        self._window_ref = None
-
     def _suspend(self):
         self._sync_timer.stop()
+        self._waiting_for_frame = False
         self._chart.on_ui_deactivated()
 
     def _restore(self):
-        if not self.isVisible() or not self._ready:
+        if not self._ready or not self.isVisible():
             return
-        self._attach()
-        self._chart.on_ui_activated()
+        self._view = self
+        self._sync_dirty = True
+        if not self._chart._ui_active:
+            self._chart.on_ui_activated()
         self._sync_timer.start(0)
-
-    def eventFilter(self, obj, event):  # noqa: N802
-        window = self._window_ref() if self._window_ref is not None else None
-        if obj is window and event.type() == QEvent.Type.WindowStateChange:
-            if window.windowState() & Qt.WindowMinimized:
-                self._suspend()
-            else:
-                QTimer.singleShot(0, self, self._restore)
-        return super().eventFilter(obj, event)
 
     def _on_theme_changed(self, *_args):
         self.setFillColor(QColor(T("color.bg.base")))
@@ -294,16 +261,16 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         super().showEvent(event)
         if not self._ready:
             return
-        self._attach()
-        self._chart.on_ui_activated()
-        self._sync_timer.start(0)
+        if self._activity.attach():
+            self._restore()
 
     def hideEvent(self, event):  # noqa: N802
         if not self._ready:
             super().hideEvent(event)
             return
-        self._sync_timer.stop()
-        self._chart.on_ui_deactivated()
+        if not event.spontaneous():
+            self._activity.detach()
+        self._suspend()
         super().hideEvent(event)
 
     def closeEvent(self, event):  # noqa: N802
@@ -313,7 +280,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._canvas_renderer._views = ()
         self._canvas_renderer._snapshot_cache.clear()
         self._canvas_renderer._grid_cache.clear()
-        self._detach()
+        self._activity.detach()
+        self._view = None
         for model in self._line_views:
             model.close()
         super().closeEvent(event)

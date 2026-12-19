@@ -14,6 +14,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
+from .._viewport_activity import RasterActivityMixin
+
 from ..theme import T
 
 logger = logging.getLogger(__name__)
@@ -66,12 +68,13 @@ class _ViewportMixin:
         event.accept()
 
 
-class _RasterViewport(_ViewportMixin, QWidget):
+class _RasterViewport(RasterActivityMixin, _ViewportMixin, QWidget):
     """离屏、显式软件绘制和图形设备不可用时的 QWidget 视口。"""
 
     def __init__(self, chart) -> None:
         super().__init__(chart)
         self._init_viewport(chart)
+        self._init_activity(chart)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
     def paintEvent(self, event) -> None:  # noqa: N802
