@@ -242,7 +242,8 @@ class CanvasLineViewport(QCanvasPainterWidget):
         if not self._capture_requested:
             return
         dpr = self.devicePixelRatioF()
-        signature = (round(self.width() * dpr), round(self.height() * dpr), dpr)
+        size = self.size() * dpr
+        signature = (size.width(), size.height(), dpr)
         if signature[0] <= 0 or signature[1] <= 0:
             return
         if self._canvas is None or self._canvas_signature != signature:
