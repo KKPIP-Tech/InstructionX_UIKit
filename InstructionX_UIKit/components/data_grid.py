@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
-from ._model_view import _TableNavigationMixin, model_replacement
+from ._model_view import close_table_editor, model_replacement, table_cursor_target
 
 __all__ = ["DataGrid"]
 
@@ -33,7 +33,7 @@ _ROW_HEIGHT = 28
 _COMPACT_ROW_HEIGHT = 22
 
 
-class DataGrid(_TableNavigationMixin, QTableView):
+class DataGrid(QTableView):
     """高密度 Model/View 数据表格。
 
     参数:
@@ -155,6 +155,12 @@ class DataGrid(_TableNavigationMixin, QTableView):
             self.setModel(model)
         else:
             self._update_empty_overlay()
+
+    def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
+        return table_cursor_target(self, action, super().moveCursor(action, modifiers))
+
+    def closeEditor(self, editor, hint) -> None:  # noqa: N802
+        close_table_editor(self, editor, hint, super().closeEditor)
 
     # ------------------------------------------------------------------ 模型
     def setModel(self, model: QAbstractItemModel | None) -> None:  # noqa: N802

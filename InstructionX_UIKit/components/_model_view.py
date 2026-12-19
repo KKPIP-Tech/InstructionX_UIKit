@@ -10,37 +10,36 @@ from PySide6.QtWidgets import QAbstractItemDelegate, QAbstractItemView, QApplica
 from shiboken6 import isValid
 
 
-class _TableNavigationMixin:
+def table_cursor_target(view, action, target: QModelIndex) -> QModelIndex:
     """Tab 在表格内逐格移动，越过首末格时交回窗口焦点链。"""
-
-    def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
-        target = super().moveCursor(action, modifiers)
-        if action not in (QAbstractItemView.MoveNext, QAbstractItemView.MovePrevious):
-            return target
-        current = self.currentIndex()
-        if not current.isValid() or not target.isValid():
-            return target
-
-        # 让 Qt 先处理隐藏、禁用和跨格。只比较可视顺序，不扫描整个模型。
-        def position(index):
-            return (self.verticalHeader().visualIndex(index.row()),
-                    self.horizontalHeader().visualIndex(index.column()))
-
-        before, after = position(current), position(target)
-        forward = action == QAbstractItemView.MoveNext
-        if (forward and after <= before) or (not forward and after >= before):
-            return QModelIndex()
+    if action not in (QAbstractItemView.MoveNext, QAbstractItemView.MovePrevious):
+        return target
+    current = view.currentIndex()
+    if not current.isValid() or not target.isValid():
         return target
 
-    def closeEditor(self, editor, hint) -> None:  # noqa: N802
-        # 委托编辑器用结束提示连续编辑，不经过视图的 Tab 键处理。
-        forward = hint == QAbstractItemDelegate.EditNextItem
-        advance = forward or hint == QAbstractItemDelegate.EditPreviousItem
-        current = self.currentIndex() if advance else QModelIndex()
-        super().closeEditor(editor, hint)
-        if (current.isValid() and isValid(self) and self.hasFocus()
-                and self.currentIndex() == current):
-            QWidget.focusNextPrevChild(self, forward)
+    # 让 Qt 先处理隐藏、禁用和跨格。只比较可视顺序，不扫描整个模型。
+    def position(index):
+        return (view.verticalHeader().visualIndex(index.row()),
+                view.horizontalHeader().visualIndex(index.column()))
+
+    before, after = position(current), position(target)
+    forward = action == QAbstractItemView.MoveNext
+    if (forward and after <= before) or (not forward and after >= before):
+        return QModelIndex()
+    return target
+
+
+def close_table_editor(view, editor, hint, close) -> None:
+    """委托给原生视图提交编辑，确认已经到达边界后转移焦点。"""
+    # 委托编辑器用结束提示连续编辑，不经过视图的 Tab 键处理。
+    forward = hint == QAbstractItemDelegate.EditNextItem
+    advance = forward or hint == QAbstractItemDelegate.EditPreviousItem
+    current = view.currentIndex() if advance else QModelIndex()
+    close(editor, hint)
+    if (current.isValid() and isValid(view) and view.hasFocus()
+            and view.currentIndex() == current):
+        QWidget.focusNextPrevChild(view, forward)
 
 
 @contextmanager
