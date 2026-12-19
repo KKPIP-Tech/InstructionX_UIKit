@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""用被动真实窗口核对加载动画随窗口最小化、切页和更换宿主暂停。"""
+"""用被动真实窗口核对加载动画与轮播随窗口最小化、切页和更换宿主暂停。"""
 
 import os
 from pathlib import Path
@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QStackedWidget, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from InstructionX_UIKit.components import Button, Skeleton, Spinner
+from InstructionX_UIKit.components import Button, Carousel, Skeleton, Spinner
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
@@ -177,6 +177,76 @@ def check_indicators():
     assert not any(isValid(w) for w in controls)
 
 
+def check_carousel():
+    root, pages = host()
+    carousel = Carousel(autoplay=140)
+    pages.addWidget(carousel)
+    pages.addWidget(QWidget(pages))
+    seen = []
+    carousel.currentChanged.connect(seen.append)
+    carousel.add_page(QWidget(carousel))
+
+    def still():
+        assert not carousel._timer.isActive() and not carousel._hover_check.isActive()
+        index = carousel.current_index()
+        changes = len(seen)
+        animation = carousel._anim
+        stamp = animation.currentTime() if animation is not None else None
+        QTest.qWait(220)
+        assert changes == len(seen) and index == carousel.current_index()
+        if animation is not None:
+            assert stamp == animation.currentTime()
+
+    def playing():
+        changes = len(seen)
+        carousel._set_hover(False)
+        assert wait_until(lambda: len(seen) > changes, 1500)
+        assert carousel._timer.isActive()
+
+    try:
+        still()
+        restore(root)
+        still()
+        carousel.add_page(QWidget(carousel))
+        playing()
+        minimize(root)
+        still()
+        carousel.set_autoplay(120)
+        still()
+        restore(root)
+        playing()
+        carousel._set_hover(True)
+        index = carousel.current_index()
+        QTest.qWait(250)
+        assert carousel.current_index() == index and not carousel._timer.isActive()
+        carousel._set_hover(False)
+        pages.setCurrentIndex(1)
+        still()
+        carousel.set_autoplay(0)
+        pages.setCurrentIndex(0)
+        assert wait_until(lambda: carousel._anim.state() == QAbstractAnimation.Stopped, 1200)
+        still()
+        carousel.next()
+        transition = carousel._anim
+        transition.setCurrentTime(transition.duration() // 4)
+        pages.setCurrentIndex(1)
+        assert transition.state() == QAbstractAnimation.Paused
+        still()
+        root.resize(440, 256)
+        pages.setCurrentIndex(0)
+        assert wait_until(lambda: transition.state() == QAbstractAnimation.Stopped, 1200)
+        assert carousel.page(carousel.current_index()).geometry() == carousel._viewport.rect()
+        assert sum(p.isVisible() for p in carousel._pages) == 1
+        minimize(root)
+        carousel.set_autoplay(120)
+        carousel.set_autoplay(0)
+        restore(root)
+        still()
+        print("[通过] 走马灯自动翻页、悬停、切页、最小化、滑动恢复和尺寸变化")
+    finally:
+        dispose(root)
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -184,3 +254,4 @@ if __name__ == "__main__":
     with checked_callbacks():
         check_button()
         check_indicators()
+        check_carousel()
