@@ -20,10 +20,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
+from tests.perf.qt_workspace import passive  # noqa: E402
 from PySide6.QtCore import QTimer, qInstallMessageHandler  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
+from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
+from InstructionX_UIKit.blueprint import BlueprintCanvas  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 
 warnings = []
@@ -41,7 +44,7 @@ def finish(window, app):
     if finished:
         return
     finished = True
-    print(f"[验收] depth/stencil 警告数={len(warnings)}", flush=True)
+    print(f"[验收] 首次导航异常={warnings}", flush=True)
     window.close()
     app.quit()
 
@@ -51,13 +54,47 @@ def main():
     ThemeManager.instance().apply(app)
     qInstallMessageHandler(on_qt_message)
     window = MainWindow()
+    passive(window)
     window.show()
-    QTimer.singleShot(500, lambda: window.navigate("charts"))
-    QTimer.singleShot(3000, lambda: window.navigate("blueprint"))
-    QTimer.singleShot(5500, lambda: finish(window, app))
-    QTimer.singleShot(20000, lambda: finish(window, app))
+    pages = [("charts", ChartWidget), ("blueprint", BlueprintCanvas)]
+
+    def advance():
+        if not pages:
+            finish(window, app)
+            return
+        key, _ = pages[0]
+        window.navigate(key)
+        assert window._current == key
+        QTimer.singleShot(2000, window, verify)
+
+    def verify():
+        key, cls = pages[0]
+        views = [widget._viewport for widget in window.findChildren(cls) if widget.isVisible()]
+        expected = 28 if key == "charts" else 1
+        if len(views) != expected or not all(
+                view.active_backend() == "rhi" and view._sync_times
+                and view._view.isSceneGraphInitialized() and view._scene._snapshot is not None
+                for view in views):
+            QTimer.singleShot(100, window, verify)
+            return
+        assert window.windowHandle().isExposed() and window._current == key
+        for view in views:
+            frame = view._scene._snapshot
+            assert not frame.image.isNull()
+            assert frame.image.size() == view.size() * view.devicePixelRatioF()
+        print(f"[验收] {key} 已同步 {len(views)} 个可见 RHI 视口", flush=True)
+        pages.pop(0)
+        QTimer.singleShot(500, window, advance)
+
+    def timeout():
+        if not finished:
+            warnings.append(f"未完成场景同步，剩余页面 {[key for key, _ in pages]}")
+            finish(window, app)
+
+    QTimer.singleShot(500, window, advance)
+    QTimer.singleShot(20000, window, timeout)
     app.exec()
-    if not finished or warnings:
+    if pages or not finished or warnings:
         print("[失败] 首次导航出现空视口回读或窗口未正常退出")
         return 1
     print("[通过] Chart / Blueprint 首次导航无空视口回读")

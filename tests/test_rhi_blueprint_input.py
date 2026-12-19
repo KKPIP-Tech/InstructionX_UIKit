@@ -15,7 +15,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
-from PySide6.QtCore import QPoint, Qt, QTimer, qInstallMessageHandler  # noqa: E402
+from tests.perf.qt_workspace import passive, send_mouse  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QTimer, Qt, qInstallMessageHandler  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -36,12 +38,14 @@ def main():
     app = QApplication(sys.argv)
     ThemeManager.instance().apply(app)
     window = MainWindow()
+    passive(window)
     window.show()
 
     def probe():
         from InstructionX_UIKit.blueprint import BlueprintCanvas
         canvas = next(c for c in window.findChildren(BlueprintCanvas) if c.isVisible())
         viewport = canvas._viewport
+        assert viewport.active_backend() == "rhi" and viewport._sync_times
         target = viewport._container
         point = QPoint(max(5, target.width() - 24), max(5, target.height() - 24))
         original = canvas.mousePressEvent
@@ -51,8 +55,11 @@ def main():
             original(event)
 
         canvas.mousePressEvent = record
-        QTest.mouseMove(target, point)
-        QTest.mouseClick(target, Qt.LeftButton, Qt.NoModifier, point)
+        global_point = target.mapToGlobal(point)
+        QApplication.sendEvent(target, QMouseEvent(
+            QEvent.MouseMove, point, global_point, Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        send_mouse(target, QEvent.MouseButtonPress, global_point)
+        send_mouse(target, QEvent.MouseButtonRelease, global_point)
         QTest.qWait(150)
         expected = viewport.mapTo(canvas, point)
         if received and received[-1].toPoint() != expected:
@@ -64,8 +71,8 @@ def main():
         window.close()
         app.exit(1 if warnings else 0)
 
-    QTimer.singleShot(500, lambda: window.navigate("blueprint"))
-    QTimer.singleShot(4000, probe)
+    QTimer.singleShot(500, window, lambda: window.navigate("blueprint"))
+    QTimer.singleShot(4000, window, probe)
     return app.exec() or int(not received or bool(warnings))
 
 
