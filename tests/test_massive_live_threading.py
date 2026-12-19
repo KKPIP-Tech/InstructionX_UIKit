@@ -38,6 +38,9 @@ finished = False
 
 
 def start():
+    demo.form.controls["threaded"].setChecked(True)
+    demo.form.controls["points"].setValue(750_000)
+    assert demo._worker is not None
     demo.form.controls["live"].setChecked(True)
     QTimer.singleShot(250, poll)
 
@@ -72,7 +75,7 @@ def exercise(sess):
     QTest.qWait(150)
     demo.form.controls["threaded"].setChecked(False)
     QTest.qWait(150)
-    demo._on_data_ready([0.0] * 1000, 0)
+    assert demo._worker is None and demo._pending_count is None
     QTest.qWait(500)
     option = demo.chart._option
     title = option.get("title", {}).get("text", "")
@@ -105,8 +108,8 @@ def exercise(sess):
 def poll_offline():
     demo._offline_polls += 1
     worker = demo._worker
-    if (worker is not None and not worker.isRunning()
-            and getattr(demo, "_threaded_used", False)):
+    if worker is None and getattr(demo, "_threaded_used", False):
+        assert len(demo._ys) == 750_000
         print("[验收] 离线后台线程生成正常完成", flush=True)
         demo.form.controls["threaded"].setChecked(False)
         QTest.qWait(150)
