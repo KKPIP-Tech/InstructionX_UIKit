@@ -51,8 +51,8 @@ class Switch(SizeMixin, QAbstractButton):
 
     备注:
         手柄颜色恒为 ``color.on.primary``：开态是「主色之上」的手柄，
-        关态则落在灰轨道上，两种主题下手柄与轨道的对比度均 ≥ 3:1
-        （非文本 UI 元素的对比度要求）。
+        关态则落在灰轨道上。默认亮暗两套主题下，启用时手柄与轨道
+        的对比度均 ≥ 3:1。禁用时轨道使用中性灰，由手柄位置表达状态。
     """
 
     _size_label = "开关"
@@ -60,6 +60,7 @@ class Switch(SizeMixin, QAbstractButton):
     def __init__(self, checked: bool = False, size: str = "md", parent=None):
         super().__init__(parent)
         self.setCheckable(True)
+        self.setAttribute(Qt.WA_Hover)
         self.setCursor(Qt.PointingHandCursor)
         # 键盘可达：开关是纯二元控件，需要可见的焦点态
         self.setFocusPolicy(Qt.StrongFocus)
@@ -104,18 +105,27 @@ class Switch(SizeMixin, QAbstractButton):
     # 绘制
     # ------------------------------------------------------------------
 
+    def _track_color(self) -> QColor:
+        """取当前状态的轨道色，保持切换动画在两个端点之间连续。"""
+        if not self.isEnabled():
+            return QColor(T("color.text.disabled"))
+        if self.isDown():
+            shade, primary = 1.0, "color.primary.pressed"
+        elif self.underMouse():
+            shade, primary = 0.55, "color.primary.hover"
+        else:
+            shade, primary = 0.25, "color.primary"
+        # 单用占位灰在亮色下与手柄对比不足，向次要文字色加深。
+        off = _blend(QColor(T("color.text.tertiary")), QColor(T("color.text.secondary")), shade)
+        return _blend(off, QColor(T(primary)), self._pos)
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        if not self.isEnabled():
-            p.setOpacity(0.5)
         w, h = self.width(), self.height()
         radius = h / 2.0
-        # 轨道颜色：未选中（占位灰）→ 选中（主色）插值
-        track = _blend(QColor(T("color.text.tertiary")),
-                       QColor(T("color.primary")), self._pos)
         p.setPen(Qt.NoPen)
-        p.setBrush(track)
+        p.setBrush(self._track_color())
         p.drawRoundedRect(0, 0, w, h, radius, radius)
 
         # 手柄：直径 = 高 − 2×内缩，行程 = 自身直径
@@ -126,8 +136,11 @@ class Switch(SizeMixin, QAbstractButton):
 
         # 焦点态使用独立令牌。画在轨道内而非外侧，避免超出控件
         # 边界被裁切（自绘控件不参与全局 QSS 的 focus 规则）。
-        if self.hasFocus():
+        if self.isEnabled() and self.hasFocus():
             p.setBrush(Qt.NoBrush)
+            # 开态轨道可能与焦点色相同，内侧留一条手柄色分隔线。
+            p.setPen(QColor(T("color.on.primary")))
+            p.drawRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), radius - 1, radius - 1)
             p.setPen(QColor(T("color.focus")))
             p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), radius, radius)
         p.end()
