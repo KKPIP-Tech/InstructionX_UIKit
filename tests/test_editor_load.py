@@ -327,9 +327,51 @@ def check_diff_requests():
             dispose(host)
 
 
+def check_staging():
+    from PySide6.QtWidgets import QPlainTextEdit
+    from InstructionX_UIKit.code_editor import DiffEditor
+
+    diff = DiffEditor()
+    host = host_widget(diff)
+    old = "\n".join(f"字段{i}" for i in range(9000))
+    new = old.replace("字段458\n", "修改\n")
+    editors = [ed.text_area() for ed in (*diff.side_editors(), diff.inline_editor())]
+
+    def staging():
+        return [view for view in diff.findChildren(QPlainTextEdit) if view not in editors]
+
+    try:
+        for stage in ("取消", "调整窗口", "同步替换", "销毁"):
+            diff.set_documents_async(old, new)
+            wait_for(lambda: bool(staging()))
+            refs = staging()
+            assert all(not view.isWindow() and not view.isVisible() for view in refs)
+            if stage == "取消":
+                assert diff.cancel_load()
+            elif stage == "调整窗口":
+                host.resize(866, 680)
+                diff.set_view_mode("inline")
+                drain(diff)
+                assert diff.new_text() == new and diff.hunk_count() == 1
+                assert diff.inline_editor().text_area().verticalScrollBar().maximum() > 0
+            elif stage == "同步替换":
+                diff.set_documents("同步", "替换")
+            else:
+                dispose(host)
+            settle()
+            assert not any(isValid(view) for view in refs)
+            if isValid(host):
+                assert not staging() and len(diff.findChildren(QTextDocument)) == 3
+        print("[通过] 临时排版视口在取消、换模式、替换和销毁后均释放")
+    finally:
+        if isValid(host):
+            dispose(host)
+
+
 if __name__ == "__main__":
     check_contents()
     check_cancel_and_retry()
     check_visibility_and_lifetime()
     check_diff_columns()
     check_diff_requests()
+    check_staging()
