@@ -717,6 +717,8 @@ class CodeEditor(QWidget):
         prepared = PreparedDocument(self, self._language)
         try:
             yield from prepared.prepare(self, text)
+            prepared.prepare_layout(self)
+            yield
             if prepared.factory is not _engine_factory(self._language):
                 raise RuntimeError("文档准备期间语言服务已改变")
             return prepared
@@ -781,6 +783,7 @@ class CodeEditor(QWidget):
         self._fold_points = prepared.fold_points
         self._loaded_document = doc
         self._text.setDocument(doc)
+        prepared.release_layout()
         self._connect_document()
         self._end_document_reset(structure_ready=True)
         if self._language != previous_language:
