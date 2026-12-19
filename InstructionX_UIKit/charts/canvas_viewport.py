@@ -163,6 +163,7 @@ class CanvasLineViewport(QCanvasPainterWidget):
     def set_arrays(self, geometry):
         self._screen_geometry = geometry
         self._visible = self._renderer.visible
+        self._source_points = None
         self._points = []
         self._areas = []
         self._dashes = []
@@ -352,10 +353,16 @@ class CanvasLineChartViewport(_ViewportMixin, CanvasLineViewport):
             return False
         if renderer._line_needs_path(False):
             return False
-        arrays = renderer._numeric_arrays(self._chart.coord_for(renderer.opt), rect)
+        arrays = renderer._numeric_arrays(self._chart.coord_for(renderer.opt), rect, direct=True)
         if arrays is None:
             return False
         indices, values, geometry = arrays
+        if renderer._gpu_geometry is None:
+            # 切回数组时释放上一轮点列，让标注和悬停都不会读到旧坐标。
+            renderer._prev_points = []
+            renderer._points = []
+            renderer._entries = []
+            renderer._data_indices = None
         renderer._gpu_geometry = geometry
         renderer._gpu_entries = (indices, values)
         return True
