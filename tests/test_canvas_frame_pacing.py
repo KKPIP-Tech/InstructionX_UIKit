@@ -138,6 +138,53 @@ def _():
             time.sleep(0.005)
 
 
+@check("同一轮连续写入与同窗提交不重启图表和蓝图已排队的同步")
+def _():
+    import numpy as np
+    from PySide6.QtTest import QTest
+
+    for widget in (ChartWidget(), BlueprintCanvas(BlueprintGraph())):
+        passive(widget)
+        try:
+            line = isinstance(widget, ChartWidget)
+            widget.resize(680, 360)
+            if line:
+                widget.set_option({
+                    "animation": False, "xAxis": {"type": "value"},
+                    "yAxis": {"type": "value", "min": 0, "max": 100},
+                    "series": [{"type": "line", "showSymbol": False,
+                                "data": np.arange(20000) % 23}],
+                })
+            widget.show()
+            assert QTest.qWaitForWindowExposed(widget, 3000)
+            QTest.qWait(75)
+            viewport = widget._viewport
+            viewport._sync_now()
+            viewport._emit_frames()
+            viewport.update()
+            timer = viewport._sync_timer
+            pending = timer.id()
+            assert timer.isActive()
+            for index in range(32):
+                if line:
+                    assert widget.set_stream_data(np.arange(20000) % 23 + index)
+                else:
+                    viewport.update()
+                assert timer.isActive() and timer.id() == pending
+                viewport._emit_frames()
+                assert timer.isActive() and timer.id() == pending
+            # 让排队的任务自行执行，确认保留的同步读到末次数据。
+            QTest.qWait(100)
+            assert not timer.isActive() and not viewport._sync_dirty
+            if line:
+                indices, data = widget.series_renderers[0]._gpu_entries
+                assert np.array_equal(data, indices % 23 + 31)
+            widget.hide()
+            assert not timer.isActive()
+        finally:
+            dispose(widget)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
