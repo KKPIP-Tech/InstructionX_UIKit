@@ -9,13 +9,19 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from InstructionX_UIKit import TabWorkspace
+from InstructionX_UIKit.components import Tabs
+from tests.perf.qt_touch import close_button
+from tests.perf.qt_window_check import checked_callbacks
 
 
 _FAILURES: list[str] = []
@@ -66,6 +72,66 @@ def main() -> int:
         assert not workspace.close_tab("missing")
         workspace.remove_tab("fixed")
 
+    def keyboard_close() -> None:
+        for kind in (TabWorkspace, Tabs):
+            tabs = kind()
+            edit = QLineEdit("abc", tabs)
+            requests = []
+            if kind is TabWorkspace:
+                tabs.add_tab("home", QLabel("首页", tabs), "首页", closable=False)
+                tabs.add_tab("doc", edit, "记录")
+                tabs.tab_close_requested.connect(requests.append)
+            else:
+                tabs.setTabsClosable(True)
+                tabs.addTab(QLabel("首页", tabs), "首页")
+                tabs.addTab(edit, "记录")
+                tabs.tabCloseRequested.connect(requests.append)
+            tabs.resize(400, 200)
+            tabs.show()
+            QTest.qWait(40)
+            bar = tabs.tabBar()
+            try:
+                bar.setFocus()
+                if kind is TabWorkspace:
+                    QTest.keyClick(bar, Qt.Key_Delete)
+                QTest.keyClick(bar, Qt.Key_Right)
+                assert tabs.currentIndex() == 1
+                edit.setFocus()
+                edit.setCursorPosition(0)
+                QTest.keyClick(edit, Qt.Key_Delete)
+                assert edit.text() == "bc" and not requests
+                bar.setFocus()
+                bar.moveTab(1, 0)
+                QTest.keyClick(bar, Qt.Key_Delete, Qt.ShiftModifier)
+                repeat = QKeyEvent(QEvent.KeyPress, Qt.Key_Delete, Qt.NoModifier, "", True)
+                QApplication.sendEvent(bar, repeat)
+                button = close_button(bar, 0)
+                button.setDisabled(True)
+                QTest.keyClick(bar, Qt.Key_Delete)
+                button.setEnabled(True)
+                button.hide()
+                QTest.keyClick(bar, Qt.Key_Delete)
+                button.show()
+                assert not requests
+                QTest.keyClick(bar, Qt.Key_Delete)
+                assert requests == (["doc"] if kind is TabWorkspace else [0])
+                assert tabs.count() == 2 and bar.hasFocus()
+                tabs.setTabsClosable(False)
+                QTest.keyClick(bar, Qt.Key_Delete)
+                tabs.setTabsClosable(True)
+                if kind is TabWorkspace:
+                    tabs.set_current_tab("home")
+                    QTest.keyClick(bar, Qt.Key_Delete)
+                    tabs.set_current_tab("doc")
+                side, _ = bar._close_button(0)
+                bar.setTabButton(0, side, QPushButton("自定义", bar))
+                QTest.keyClick(bar, Qt.Key_Delete)
+                assert len(requests) == 1
+            finally:
+                tabs.close()
+                tabs.deleteLater()
+                app.processEvents()
+
     def invalid_inputs() -> None:
         workspace = TabWorkspace()
         try:
@@ -83,6 +149,8 @@ def main() -> int:
 
     check("稳定 ID、顺序和内容所有权", stable_ids_and_order)
     check("可关闭标签请求", close_request)
+    with checked_callbacks():
+        check("标题键盘关闭、重排、固定项、长按及编辑器隔离", keyboard_close)
     check("非法标签参数", invalid_inputs)
     app.processEvents()
     return 1 if _FAILURES else 0

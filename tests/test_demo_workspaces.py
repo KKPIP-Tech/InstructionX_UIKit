@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDockWidget, QTabBar, QToolButton
 from shiboken6 import isValid
@@ -52,6 +53,14 @@ def check_tabs(window):
     demo.reopen_button.click()
     assert tabs.current_tab_id == "note-1" and tabs.currentWidget().toPlainText() == "编辑后内容"
     assert not demo.reopen_button.isEnabled()
+    bar.setFocus()
+    accessible = QAccessible.queryAccessibleInterface(bar)
+    assert "固定" in accessible.child(0).text(QAccessible.Description)
+    assert "Delete" in accessible.child(tabs.currentIndex()).text(QAccessible.Description)
+    QTest.keyClick(bar, Qt.Key_Delete)
+    assert tabs.count() == 2 and bar.hasFocus() and demo.reopen_button.isEnabled()
+    demo.reopen_button.click()
+    assert tabs.current_tab_id == "note-1" and tabs.currentWidget().toPlainText() == "编辑后内容"
     for _ in range(8):
         demo.add_button.click()
     assert tabs.count() == 8 and not demo.add_button.isEnabled()
