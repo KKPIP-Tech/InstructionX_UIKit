@@ -21,7 +21,7 @@
 import math
 import random
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -30,13 +30,12 @@ from PySide6.QtGui import (
     QPen,
     QPolygonF,
 )
-from PySide6.QtWidgets import QApplication
 
 from ..theme import T
 from ._utils import ON_FILL_WHITE, annular_sector, clamp as _clamp, \
     dist_point_segment, draw_arc, to_float as _to_float, with_alpha
 from .axes import chart_font, format_value
-from .core import SeriesRenderer, register_series
+from .core import _AnimatedSeries, SeriesRenderer, register_series
 
 __all__ = [
     "PieSeriesRenderer",
@@ -1856,7 +1855,7 @@ class GraphSeriesRenderer(SeriesRenderer):
 # 10. lines 线图（Grid 直角坐标 + trailEffect 移动亮点）
 # ---------------------------------------------------------------------------
 
-class LinesSeriesRenderer(SeriesRenderer):
+class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
     """线图（起终点坐标对，Grid 直角坐标系下绘制）。
 
     option 键：
@@ -1874,15 +1873,9 @@ class LinesSeriesRenderer(SeriesRenderer):
         super().__init__(chart, opt)
         self._segments = []   # [dict(p0,p1,value)]
         self._phase = 0.0     # 亮点进度 [0,1)
-        self._timer = None
         effect = self._effect_opt()
-        if bool(effect.get("show", False)) and QApplication.instance() \
-                is not None:
-            timer = QTimer(chart)  # 生命周期挂 ChartWidget
-            timer.setInterval(40)
-            timer.timeout.connect(self._on_tick)
-            timer.start()
-            self._timer = timer
+        if bool(effect.get("show", False)):
+            self._create_effect_timer(40)
 
     def _effect_opt(self):
         eff = self.opt.get("trailEffect")
@@ -1890,41 +1883,12 @@ class LinesSeriesRenderer(SeriesRenderer):
             eff = self.opt.get("effect")
         return dict(eff or {})
 
-    def _on_tick(self):
-        """亮点推进。统一定时器策略：仅可见时 tick——
-
-        - 渲染器已被替换（update_option 重建）→ 停止并销毁定时器（不泄漏）；
-        - 系列被 legend 隐藏 → 暂停（不销毁），重新显示经
-          ``_on_visible_changed`` 恢复，动画不再永久消失；
-        - 可见 → 推进相位并重绘（定时器意外停止时自愈重启）。
-        """
-        timer = self._timer
-        if timer is None:
-            return
-        try:
-            alive = self in self.chart.series_renderers
-        except RuntimeError:
-            alive = False  # chart 已销毁
-        if not alive:
-            timer.stop()
-            timer.deleteLater()
-            self._timer = None
-            return
-        if not self.visible:
-            if timer.isActive():
-                timer.stop()
-            return
-        if not timer.isActive():
-            timer.start()
+    def _tick(self):
+        """按当前亮点周期推进相位。"""
         effect = self._effect_opt()
         period = max(0.5, _to_float(effect.get("period"), 4.0))
         self._phase = (self._phase + 0.04 / period) % 1.0
         self.chart.update()
-
-    def _on_visible_changed(self):
-        """显隐变化钩子（core.set_series_visible 调用）：显示恢复时重启定时器。"""
-        if self.visible and self._timer is not None and not self._timer.isActive():
-            self._timer.start()
 
     def layout(self, rect: QRectF) -> None:
         self._segments = []

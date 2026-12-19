@@ -20,9 +20,8 @@ heatmap / parallel / themeRiver。
 
 import math
 import numbers
-import weakref
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -36,7 +35,7 @@ from PySide6.QtGui import (
 from ..theme import T
 from ._utils import dist_point_segment, to_float as _to_float, with_alpha
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
-from .core import SeriesRenderer, parse_data_point, register_series
+from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
 from .data import NumericBuffer
 from .sampling import (
     bucket_count,
@@ -1321,17 +1320,14 @@ class ScatterSeriesRenderer(SeriesRenderer):
 # effectScatter 涟漪散点
 # ---------------------------------------------------------------------------
 
-class EffectScatterSeriesRenderer(ScatterSeriesRenderer):
+class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
     """涟漪散点：散点 + QTimer 驱动的扩散圆动画。
 
     option 键：
     - ``rippleEffect``: {"period": 秒（默认 3）, "scale": 扩散倍数（默认 2.6）}；
     - 其余同 scatter（symbolSize / 第三维映射）。
 
-    动画生命周期：QTimer 以 chart（ChartWidget）为 parent，随控件销毁；
-    回调经 weakref 持有渲染器，渲染器被替换（update_option 重建）后回调
-    自动停止并 deleteLater，不泄漏。仅系列可见时推进（隐藏后定时器暂停、
-    重新显示时经 ``_on_visible_changed`` 恢复，不空转）。
+    动画仅在图表激活且系列可见时推进，配置重建时立即停止并释放定时器。
     """
 
     _TICK_MS = 40
@@ -1342,47 +1338,12 @@ class EffectScatterSeriesRenderer(ScatterSeriesRenderer):
         ripple = self.opt.get("rippleEffect") or {}
         self._period = max(0.2, _to_float(ripple.get("period"), 3.0))
         self._scale = max(1.2, _to_float(ripple.get("scale"), 2.6))
-        self_ref = weakref.ref(self)
-        timer = QTimer(chart)  # parent 挂 ChartWidget，随控件销毁
-        timer.setInterval(self._TICK_MS)
-
-        def _on_timeout(timer_ref=weakref.ref(timer)):
-            self_obj = self_ref()
-            t = timer_ref()
-            if self_obj is None or t is None:
-                if t is not None:
-                    t.stop()
-                    t.deleteLater()
-                return
-            try:
-                alive = self_obj in self_obj.chart.series_renderers
-            except RuntimeError:
-                alive = False  # chart 已销毁
-            if not alive:
-                t.stop()
-                t.deleteLater()
-                return
-            if not self_obj.visible:
-                if t.isActive():
-                    t.stop()  # 隐藏不空转；重新显示经 _on_visible_changed 恢复
-                return
-            if not t.isActive():
-                t.start()
-            self_obj._tick()
-
-        timer.timeout.connect(_on_timeout)
-        timer.start()
-        self._timer = timer
+        self._create_effect_timer(self._TICK_MS)
 
     def _tick(self):
         """推进涟漪相位并请求重绘（测试可手动调用）。"""
         self._phase = (self._phase + self._TICK_MS / (self._period * 1000.0)) % 1.0
         self.chart.update()
-
-    def _on_visible_changed(self):
-        """显隐变化钩子（core.set_series_visible 调用）：显示恢复时重启定时器。"""
-        if self.visible and self._timer is not None and not self._timer.isActive():
-            self._timer.start()
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         super().paint(p, anim_t)
