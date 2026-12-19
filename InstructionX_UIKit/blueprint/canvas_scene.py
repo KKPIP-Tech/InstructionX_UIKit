@@ -101,14 +101,18 @@ def _cached_dashed(commands, edge):
         entry = (geometry, color_key, {})
         _DASH_CACHE[edge] = entry
     phases = entry[2]
-    paths = phases.get(phase)
-    if paths is None:
+    stroke = phases.get(phase)
+    if stroke is None:
         if len(phases) >= _DASH_CACHE_MAX_PHASES:
             phases.clear()
-        paths = tuple(dashed_paths(path, (3.0, 3.0), phase))
-        phases[phase] = paths
-    for dash in paths:
-        _stroke(commands, dash, color, 2.4, cap=QCanvasPainter.LineCap.Round)
+        # 每段仍以 moveTo 开始，保留圆头、间隔及独立的子路径。只合并
+        # 同一条边的描边，交叠边之间的顺序与合成次数保持不变。
+        stroke = QCanvasPath()
+        for dash in dashed_paths(path, (3.0, 3.0), phase):
+            stroke.addPath(dash)
+        phases[phase] = stroke
+    if not stroke.isEmpty():
+        _stroke(commands, stroke, color, 2.4, cap=QCanvasPainter.LineCap.Round)
 
 
 class _SceneKey(NamedTuple):
