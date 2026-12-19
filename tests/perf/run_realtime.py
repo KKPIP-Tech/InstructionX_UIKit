@@ -202,6 +202,56 @@ def process_sample():
     return _process_sample_posix()
 
 
+class CanvasTrace:
+    """逐次记录当前视口是否重绘。折线必须在同步与绘制时使用同一份几何。"""
+
+    def __init__(self, chart=False, first_revision=0):
+        self.chart = chart
+        self.revision = self.last = first_revision
+        self.geometry = ()
+        self.painted = False
+        self.paint_revision = None
+        self.rows = []
+        self.fresh = []
+        self.errors = []
+
+    def sync(self, models):
+        if not self.chart:
+            return
+        versions = {model._renderer._stream_revision for model in models}
+        self.geometry = tuple(model._screen_geometry for model in models)
+        if (len(versions) != 1 or len(models) != 4 or any(g is None for g in self.geometry)
+                or any(model._renderer._gpu_geometry is not g
+                       for model, g in zip(models, self.geometry))):
+            self.geometry = ()
+            self.errors.append("折线数量、流式版本或屏幕坐标不一致")
+            return
+        self.revision = versions.pop()
+
+    def paint(self, snapshots):
+        self.painted = True
+        self.paint_revision = None
+        if not self.chart or not self.geometry:
+            return
+        if len(snapshots) != len(self.geometry) or any(
+                snap._screen_geometry is not g for snap, g in zip(snapshots, self.geometry)):
+            self.errors.append("实际绘制使用的坐标与最近一次同步不一致")
+            return
+        self.paint_revision = self.revision
+
+    def submit(self, stamp):
+        revision = self.paint_revision
+        changed = revision is not None and revision > self.last
+        if changed:
+            self.fresh.append(stamp)
+            self.last = revision
+        elif revision is not None and revision < self.last:
+            self.errors.append("已提交的折线版本倒退")
+        self.rows.append((self.painted, revision, changed))
+        self.painted = False
+        self.paint_revision = None
+
+
 def frame_metrics(name, frames):
     import numpy as np
     if len(frames) < 2:
@@ -346,7 +396,7 @@ def main():
     state = {
         "round": 0, "recording": False, "frames": {}, "tasks": [], "resources": [],
         "tick": 0, "failures": [], "rounds": [], "gc": [], "gc_started": None,
-        "timings": {}, "profile": None,
+        "timings": {}, "profile": None, "traces": {},
     }
     if args.backend == "raster":
         state["failures"].append("raster 仅用于参考，不能用绘制事件冒充真实交换帧")
@@ -357,12 +407,19 @@ def main():
         def __init__(self, values, key):
             super().__init__(values)
             self.key = key
+            self.name, self.part = key.split(".")
 
         def append(self, value):
             super().append(value)
             if state["recording"]:
                 state["timings"][self.key].append(value)
                 state["tasks"].append((self.key, time.perf_counter() - value / 1000, value / 1000))
+                trace = state["traces"][self.name]
+                viewport = viewports[self.name]
+                if self.part == "sync":
+                    trace.sync(viewport._line_views)
+                else:
+                    trace.paint(viewport._canvas_renderer._views)
 
     signals = {}
     devices = {}
@@ -370,7 +427,10 @@ def main():
 
     def record_frame(name):
         if state["recording"]:
-            state["frames"][name].append(time.perf_counter())
+            stamp = time.perf_counter()
+            state["frames"][name].append(stamp)
+            if name in state["traces"]:
+                state["traces"][name].submit(stamp)
 
     def fail(message):
         if message not in state["failures"]:
@@ -448,9 +508,13 @@ def main():
             started = time.perf_counter()
             value = tick % 101
             slider.setValue(value)
+            split = time.perf_counter()
             progress.setValue(value)
             if state["recording"]:
-                state["tasks"].append(("load.controls", started, time.perf_counter() - started))
+                end = time.perf_counter()
+                state["tasks"].extend((("load.controls", started, end - started),
+                                       ("load.slider", started, split - started),
+                                       ("load.progress", split, end - split)))
         state["tick"] += 1
 
     def update_load():
@@ -501,6 +565,18 @@ def main():
         elapsed = time.perf_counter() - state["start"]
         round_index = state["round"]
         metrics = [frame_metrics(name, state["frames"][name]) for name in viewports]
+        fresh = []
+        for name, trace in state["traces"].items():
+            for error in set(trace.errors):
+                fail(f"{name} {error}")
+            if trace.chart:
+                metric = frame_metrics(name, trace.fresh)
+                metric["per_recorded_second"] = len(trace.fresh) / elapsed
+                if metric.get("max_ms", 0) >= 100 or metric["per_recorded_second"] < 60:
+                    metric["pass"] = False
+                fresh.append(metric)
+                if not trace.fresh:
+                    fail(f"{name} 本轮没有新版本随绘制提交")
         profile = state["profile"]
         # load 已包含各项子任务，同一处阻塞只计一次。
         long_tasks = [task for task in state["tasks"]
@@ -536,6 +612,7 @@ def main():
                 if not np.array_equal(actual[slot]["data"], latest):
                     fail(f"{name} 第 {slot} 个系列与末次写入不一致")
         passed = (bool(metrics) and all(metric["pass"] for metric in metrics)
+                  and all(metric["pass"] for metric in fresh)
                   and not long_tasks and physical_matches and not state["failures"]
                   and (profile is None or profile.longest < 100)
                   and all(event[1] < 0.1 for event in state["gc"]))
@@ -569,7 +646,7 @@ def main():
             "producer_work_ms": timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load"),
             "producer_parts_ms": {
                 part: timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load." + part)
-                for part in ("charts", "chat", "controls")
+                for part in ("charts", "chat", "controls", "slider", "progress")
             },
             "screen": window.screen().name(),
             "refresh_rate": window.screen().refreshRate(),
@@ -583,6 +660,10 @@ def main():
             "data_sha256": [hashlib.sha256(values.tobytes()).hexdigest()
                             for chart in series_data for values in chart],
             "metrics": metrics,
+            "fresh_chart_metrics": fresh,
+            "submissions_with_paint": {
+                name: sum(row[0] for row in trace.rows) for name, trace in state["traces"].items()
+            },
             "paint_times_ms": {name: timing_summary(state["timings"][name + ".paint"])
                                for name in viewports},
             "sync_times_ms": {name: timing_summary(state["timings"][name + ".sync"])
@@ -592,6 +673,7 @@ def main():
             "failures": list(state["failures"]), "functional_pass": not state["failures"],
             "pass": passed, "external_presentation_verified": False,
             "measurement": "直接 Canvas 记录 frameSubmitted，显式 RHI 记录 frameSwapped。"
+                           "直接折线另核对四条曲线同步版本与绘制快照，只计本轮新版本首次提交。"
                            "任务耗时可重叠，不能相加。未测量系统最终呈现。",
         }
         round_name = f"round_{round_index + 1:02d}"
@@ -599,12 +681,15 @@ def main():
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         with (destination / f"{round_name}_frames.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
-            writer.writerow(["viewport", "frame", "timestamp", "interval_ms"])
+            writer.writerow(["viewport", "frame", "timestamp", "interval_ms",
+                             "painted", "chart_revision", "fresh_chart"])
             for name, frames in state["frames"].items():
                 previous = None
+                trace = state["traces"].get(name)
                 for index, timestamp in enumerate(frames):
+                    extra = trace.rows[index] if trace is not None else ("", "", "")
                     writer.writerow([name, index, timestamp,
-                                     "" if previous is None else (timestamp - previous) * 1000])
+                                     "" if previous is None else (timestamp - previous) * 1000, *extra])
                     previous = timestamp
         with (destination / f"{round_name}_ui_tasks.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
@@ -661,6 +746,10 @@ def main():
         if state["round"]:
             state["failures"] = list(state["persistent_failures"])
         state["initial_tick"] = state["tick"]
+        state["traces"] = {
+            name: CanvasTrace(name.startswith("chart_"), state["initial_tick"])
+            for name in viewports if signals[name] == "frameSubmitted"
+        }
         state["profile"] = EventStats() if args.profile_events else None
         if args.profile_events:
             app.profiler = state["profile"]

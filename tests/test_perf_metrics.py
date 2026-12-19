@@ -144,5 +144,47 @@ def _():
     assert frame_signal(SimpleNamespace()) is None
 
 
+@check("共享窗口的空提交、重绘旧版本和已经同步但尚未绘制的新数据独立计数")
+def _():
+    from types import SimpleNamespace
+    from tests.perf.run_realtime import CanvasTrace
+
+    def series(version):
+        geometry = object()
+        renderer = SimpleNamespace(_stream_revision=version, _gpu_geometry=geometry)
+        return SimpleNamespace(_renderer=renderer, _screen_geometry=geometry)
+
+    trace = CanvasTrace(chart=True, first_revision=5)
+    trace.submit(0)
+    old = [series(5) for _ in range(4)]
+    trace.sync(old)
+    trace.paint(old)
+    trace.submit(1)
+    models = [series(6) for _ in range(4)]
+    trace.sync(models)
+    trace.submit(2)
+    trace.paint(models)
+    trace.submit(3)
+    trace.paint(models)
+    trace.submit(4)
+    trace.paint(models)
+    latest = [series(8) for _ in range(4)]
+    trace.sync(latest)
+    trace.submit(5)
+    trace.paint(latest)
+    trace.submit(6)
+    assert trace.rows == [
+        (False, None, False), (True, 5, False), (False, None, False),
+        (True, 6, True), (True, 6, False), (True, 6, False), (True, 8, True),
+    ]
+    assert trace.fresh == [3, 6] and not trace.errors
+    trace.paint(models)
+    trace.submit(7)
+    trace.sync([*models[:3], latest[-1]])
+    trace.paint(models)
+    trace.submit(8)
+    assert len(trace.errors) == 2 and trace.fresh == [3, 6]
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)
