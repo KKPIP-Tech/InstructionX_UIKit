@@ -45,9 +45,10 @@ def exercise(app, backend):
 
         def wheel(delta, pixels=0, pos=None):
             center = pos if pos is not None else chart.primary_coord().plot.center()
-            target = window.windowHandle()
+            target = viewport._view if backend == "rhi" else window.windowHandle()
             # 从窗口注入原生像素坐标，让 Qt 完成实际的子控件分派和事件冒泡。
-            point = QPointF(chart.mapTo(window, center)) * target.devicePixelRatio()
+            local = center if backend == "rhi" else chart.mapTo(window, center)
+            point = QPointF(local) * target.devicePixelRatio()
             QTest.wheelEvent(target, point, QPoint(0, delta), QPoint(0, pixels))
             QTest.qWait(60)
 
@@ -61,6 +62,7 @@ def exercise(app, backend):
         assert bar.value() == 100
         wheel(-120, pos=QPoint(2, 300))
         assert bar.value() > 100, (backend, "未放行绘图区外滚动", bar.value())
+        scrolled = bar.value()
         option["xAxis"]["data"] = list("一二三四五六七八")
         for mode in ("slider", None):
             if mode is None:
@@ -72,7 +74,7 @@ def exercise(app, backend):
             QTest.qWait(60)
             wheel(-120)
             assert chart.primary_coord().x_axis.categories == option["xAxis"]["data"]
-            assert bar.value() > 100, (backend, mode, bar.value())
+            assert bar.value() == scrolled, (backend, mode, bar.value(), scrolled)
         print(f"[通过] {backend} 绘图区缩放、触控板、滚动容器和移除缩放配置")
     finally:
         dispose(window)
@@ -83,5 +85,5 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
-        for mode in ("canvas", "raster"):
+        for mode in ("canvas", "raster", "rhi"):
             exercise(app, mode)
