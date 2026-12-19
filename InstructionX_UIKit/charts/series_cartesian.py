@@ -749,6 +749,8 @@ class LineSeriesRenderer(SeriesRenderer):
         if coord is None:
             return
         single = getattr(coord, "kind", "") == "singleAxis"
+        if single and self.visible and self.opt.get("showSymbol", True):
+            coord._reserve_symbol_radius(max(1.0, _to_float(self.opt.get("symbolSize"), 6.0) / 2))
         if not single and self._numeric_layout(coord, rect) is not None:
             return
         # 运行时降采样（§8.2 保真承诺）：可见点数超过视口像素量级时才启用。
@@ -1250,6 +1252,11 @@ class ScatterSeriesRenderer(SeriesRenderer):
                 r = 4.0
             self._dots.append({"pt": pt, "r": r, "value": y,
                                "index": i, "x": x})
+        if single and self.visible:
+            radius = max((d["r"] for d in self._dots), default=0.0)
+            if isinstance(self, EffectScatterSeriesRenderer) and radius:
+                radius = max(3.0, radius) * self._scale
+            coord._reserve_symbol_radius(radius)
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:

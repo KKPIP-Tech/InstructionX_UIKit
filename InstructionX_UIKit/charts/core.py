@@ -2032,6 +2032,8 @@ class ChartWidget(QWidget):
             theme = None
         axes = []
         for c in self._coords:
+            if isinstance(c, SingleAxisCoord):
+                axes.append((c.line_y, c.label_y))
             for ax in (getattr(c, "x_axis", None), getattr(c, "y_axis", None),
                        getattr(c, "angle_axis", None),
                        getattr(c, "radius_axis", None),
