@@ -199,7 +199,137 @@ def check_visibility_and_lifetime():
         ThemeManager.instance().set_mode("light")
 
 
+def check_diff_columns():
+    from InstructionX_UIKit.code_editor import DiffEditor
+
+    editor = DiffEditor()
+    ref = DiffEditor()
+    host = host_widget(editor)
+    ref_host = host_widget(ref)
+    docs = [*editor.side_editors(), editor.inline_editor()]
+    ok, failed, snapshots = [], [], []
+    editor.load_finished.connect(lambda: ok.append(editor.new_text()))
+    editor.load_failed.connect(failed.append)
+    for view in docs:
+        view.text_edited.connect(lambda: snapshots.append([d.text() for d in docs]))
+    try:
+        left = [f"字段{i}" for i in range(10040)]
+        right = [*left[:610], "新增", *left[610:9998], *left[10001:], "末"]
+        inputs = [
+            ("\n".join(left), "\n".join(right), "plain"),
+            ("首\n值𠀀\n尾", "首\n𠀀新值\n尾", "plain"),
+            ("def demo():\n    pass\n", "def demo():\n    return 1\n", "python"),
+            ("", "\n", "plain"), ("\n", "", "plain"), ("", "", "plain"),
+        ]
+        for i, (old, new, language) in enumerate(inputs):
+            prior = editor.new_text()
+            mode = "side-by-side" if i % 2 == 0 else "inline"
+            editor.set_view_mode(mode)
+            ref.set_view_mode(mode)
+            editor.set_documents_async(old, new, language, "文档甲", "文档乙")
+            snapshots.clear()
+            assert editor.new_text() == prior and editor.is_loading()
+            if i == 3:
+                ThemeManager.instance().set_mode("dark")
+            drain(editor)
+            assert not failed and ok[-1] == new and len(ok) == i + 1
+            ref.set_documents(old, new, language, "文档甲", "文档乙")
+            settle()
+            expected = [view.text() for view in (*ref.side_editors(), ref.inline_editor())]
+            assert snapshots[-3:] == [expected] * 3
+            assert editor._hunks == ref._hunks
+            assert editor._title_left.text() == "文档甲" and editor._title_right.text() == "文档乙"
+            assert editor.side_line_kinds() == ref.side_line_kinds()
+            assert editor.side_line_labels() == ref.side_line_labels()
+            assert editor.inline_line_kinds() == ref.inline_line_kinds()
+            assert editor.inline_dual_labels() == ref.inline_dual_labels()
+            assert len(editor.findChildren(QTextDocument)) == 3
+            for view, reference in zip(docs, (*ref.side_editors(), ref.inline_editor())):
+                assert view.language() == language and view.text_area().isReadOnly()
+                assert view.text() == reference.text()
+                assert view.cursor_position() == reference.cursor_position()
+                assert view.region_manager()._current_pos == view.text_area().textCursor().position()
+                assert view.fold_points() == reference.fold_points()
+                assert view._bracket_start_depths() == reference._bracket_start_depths()
+                assert editor._char_ranges[view] == ref._char_ranges[reference]
+                for layer in ("diff_bg", "diff_char"):
+                    def spans(ed):
+                        return [(s.cursor.selectionStart(), s.cursor.selectionEnd(),
+                                 s.format.background().color().rgba()) for s in
+                                ed.region_manager()._custom.get(layer, ([],))[0]]
+                    assert spans(view) == spans(reference)
+            if editor.hunk_count():
+                assert editor.revert_hunk(0) and ref.revert_hunk(0)
+                assert editor.new_text() == ref.new_text() and editor._hunks == ref._hunks
+        print("[通过] 并排和内联原子切换，三栏正文、统计、行号、光标、着色和回滚一致")
+    finally:
+        dispose(host)
+        dispose(ref_host)
+        ThemeManager.instance().set_mode("light")
+
+
+def check_diff_requests():
+    from InstructionX_UIKit.code_editor import DiffEditor
+
+    diff = DiffEditor()
+    host = host_widget(diff)
+    ok, cancelled, failed = [], [], []
+    diff.load_finished.connect(lambda: ok.append(diff.new_text()))
+    diff.load_cancelled.connect(lambda: cancelled.append(1))
+    diff.load_failed.connect(failed.append)
+    old = "\n".join(f"字段{i}" for i in range(12000))
+    new = old.replace("字段99\n", "修改\n")
+    diff.set_documents("原文", "改动")
+    try:
+        diff.set_documents_async(old, new)
+        assert diff.is_loading()
+        wait_for(lambda: len(diff.findChildren(QTextDocument)) == 5)
+        diff.hide()
+        settle()
+        assert diff.is_loading() and not diff._loader._timer.isActive()
+        assert diff.new_text() == "改动" and not diff.revert_hunk(-1)
+        assert diff.cancel_load() and not diff.cancel_load()
+        settle()
+        assert len(diff.findChildren(QTextDocument)) == 3
+        diff.show()
+        diff.set_documents_async(old, new)
+        diff.set_documents_async("新原文", "新改动")
+        drain(diff)
+        assert ok == ["新改动"] and len(cancelled) == 2
+        diff.set_documents_async(old, new)
+        assert diff.revert_hunk(0)
+        assert not diff.is_loading() and diff.new_text() == "新原文"
+        diff.set_documents_async(old, new)
+        diff.set_documents("旧对比", "保留")
+        assert len(cancelled) == 4
+        try:
+            diff.set_documents_async(old, None)
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("应拒绝非文本输入")
+        diff.set_documents_async(old, new)
+        wait_for(lambda: len(diff.findChildren(QTextDocument)) == 5)
+        diff.side_editors()[0].set_tab_size(2)
+        drain(diff)
+        assert len(failed) == 1 and "制表宽度" in failed[0] and diff.new_text() == "保留"
+        assert len(diff.findChildren(QTextDocument)) == 3
+        diff.set_documents_async(old, new)
+        wait_for(lambda: len(diff.findChildren(QTextDocument)) == 5)
+        docs = diff.findChildren(QTextDocument)
+        loader = diff._loader
+        dispose(host)
+        assert not isValid(diff) and loader._task is None
+        assert not any(isValid(doc) for doc in docs)
+        print("[通过] 差异准备中暂停、取消、回滚、失败和销毁时不提交半份文档")
+    finally:
+        if isValid(host):
+            dispose(host)
+
+
 if __name__ == "__main__":
     check_contents()
     check_cancel_and_retry()
     check_visibility_and_lifetime()
+    check_diff_columns()
+    check_diff_requests()
