@@ -175,6 +175,9 @@ class _RhiViewport(_ViewportMixin, QWidget):
 
     def _send_mouse(self, event):
         if event.type() == QEvent.Type.MouseButtonPress:
+            if self._canvas._zooming:
+                # 快照视口使用独立的 QQuickView，需在自行查找子控件之前落位。
+                self._canvas._end_zoom_gesture()
             self._mouse_target = self._target_at(event.position())
         target = self._mouse_target or self._target_at(event.position())
         if not _shiboken_is_valid(target):

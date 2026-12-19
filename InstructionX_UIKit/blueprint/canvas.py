@@ -167,6 +167,7 @@ class BlueprintCanvas(QWidget):
         # 滚轮缩放手势标记：手势期间 RHI 代理节点位图按纹理缩放（不重建
         # 缓存），手势结束 150ms 后触发一次全量重建恢复清晰
         self._zooming = False
+        self._zoom_window = None
         self._zoom_settle = QTimer(self)
         self._zoom_settle.setSingleShot(True)
         self._zoom_settle.setInterval(150)
@@ -905,6 +906,11 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     def eventFilter(self, obj, event):
         etype = event.type()
+        if obj is self._zoom_window:
+            if etype in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+                # 在 Qt 按子控件几何命中之前恢复节点和引脚的实际位置。
+                self._end_zoom_gesture()
+            return False
         if etype not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
                          QEvent.MouseMove):
             return False
@@ -1430,11 +1436,27 @@ class BlueprintCanvas(QWidget):
         self._zoom = new_zoom
         self._view_changed(gesture=True)
         self._zooming = True
+        if self._gesture_deferred:
+            # 仅在滚轮手势的防抖期间监听当前原生窗口。不强制创建原生子窗口。
+            native = self._viewport.nativeParentWidget() or self.window()
+            window = self._viewport.windowHandle() or native.windowHandle()
+            if window is not self._zoom_window:
+                self._detach_zoom_window()
+                if window is not None:
+                    self._zoom_window = window
+                    window.installEventFilter(self)
         self._zoom_settle.start()
         event.accept()
 
+    def _detach_zoom_window(self) -> None:
+        window, self._zoom_window = self._zoom_window, None
+        if window is not None and isValid(window):
+            window.removeEventFilter(self)
+
     def _end_zoom_gesture(self) -> None:
         """滚轮缩放手势结束：补偿几何落位并触发节点缓存按最终缩放重建。"""
+        self._zoom_settle.stop()
+        self._detach_zoom_window()
         self._zooming = False
         self._settle_view_gesture()
         self.update()
@@ -1493,6 +1515,7 @@ class BlueprintCanvas(QWidget):
         self._band_additive = False
         self._zooming = False
         self._zoom_settle.stop()
+        self._detach_zoom_window()
         self._settle_view_gesture()
         if repaint:
             self.update()
