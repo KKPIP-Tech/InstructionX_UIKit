@@ -1606,7 +1606,10 @@ a {{ color: {T("color.primary")}; }}
                 # 仅当末行不完整时才可能是前缀——完整行（如围栏 / 块级
                 # 公式的闭合行）内容恰为 ``` 或 $$，剥离会产生幻影开启行；
                 # 与同段开启行配对的闭合行同理必须提交
-                commit = _strip_construct_prefix(commit, c0)
+                # 行内标记也可能单独成为一个分片。只有实际行首才能
+                # 开启围栏或块级公式，段中的反引号、美元符等须立即配对。
+                if self._tail_line0_fresh or "\n" in c0:
+                    commit = _strip_construct_prefix(commit, c0)
                 if commit.endswith("\n") or c0[len(commit):]:
                     commit = commit.rstrip("\n").rstrip(" ")
             if commit:
