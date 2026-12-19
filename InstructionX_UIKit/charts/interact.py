@@ -550,9 +550,9 @@ class BrushComponent(QObject):
 _VM_BAR_W = 12.0
 #: 色带与两端数值标签之间的净距（px）
 _VM_GAP = 4.0
-#: vertical 时数值标签的留白宽（px），两端数字右对齐画在色带右侧
+#: 竖向色带右侧数值的最小留白宽度
 _VM_LABEL_W = 26.0
-#: horizontal 时数值标签的留白高（px），画在色带上方
+#: 横向色带上方数值的最小留白高度
 _VM_LABEL_H = 14.0
 
 
@@ -616,29 +616,47 @@ class VisualMapComponent:
         )
 
     # -- 布局 / 绘制 ---------------------------------------------------------
-    def content_reserve(self, content: QRectF):
-        """从内容区让出的边长：vertical 让右侧、horizontal 让底部。
+    def _label_metrics(self):
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        width = max(_VM_LABEL_W, fm.horizontalAdvance(format_value(self.min)) + _VM_GAP,
+                    fm.horizontalAdvance(format_value(self.max)) + _VM_GAP)
+        return width, max(_VM_LABEL_H, fm.height())
 
-        不让出的话色带会直接压在绘图区上 —— heatmap 最右一列被色带盖住
-        （实测「18时」整列压在渐变条下面）。返回 ``(right, bottom)``。
-        """
+    def content_reserve(self, content: QRectF):
+        """给色带、间距和端点数值预留右侧或底部区域。"""
+        width, height = self._label_metrics()
         if self.orient == "vertical":
-            return (_VM_BAR_W + _VM_GAP + _VM_LABEL_W, 0.0)
-        return (0.0, _VM_BAR_W + _VM_GAP + _VM_LABEL_H)
+            return min(max(0.0, content.width() - 1), _VM_BAR_W + 2 * _VM_GAP + width), 0.0
+        return 0.0, min(max(0.0, content.height() - 1), _VM_BAR_W + 2 * _VM_GAP + height)
 
     def layout(self, rect: QRectF) -> None:
+        # 传入的 rect 已经扣掉预留区。色带须从绘图区右边或下边向外排布。
+        label_w, label_h = self._label_metrics()
         if self.orient == "vertical":
             w = _VM_BAR_W
-            h = min(120.0, max(40.0, rect.height() * 0.45))
-            # 贴在让出带内：内容区已为此从右边缩进，色带整体落在绘图区之外
-            x = rect.right() - w - _VM_GAP - _VM_LABEL_W
-            y = rect.bottom() - h
+            h = min(120.0, max(0.0, rect.height() - label_h),
+                    max(40.0, rect.height() * 0.45))
+            x = rect.right() + _VM_GAP
+            y = rect.bottom() - h - label_h / 2
         else:
-            w = min(140.0, max(60.0, rect.width() * 0.35))
+            w = min(140.0, max(0.0, rect.width() - 2 * (label_w + _VM_GAP)),
+                    max(60.0, rect.width() * 0.35))
             h = _VM_BAR_W
             x = rect.center().x() - w / 2
-            y = rect.bottom() - h
-        self._bar = QRectF(x, y, w, h)
+            y = rect.bottom() + _VM_GAP + label_h
+        self._bar = QRectF(x, y, w, h) if w > 0 and h > 0 else QRectF()
+
+    def _labels(self):
+        """两种绘制路径复用端点文字、区域与对齐方向。"""
+        hi, lo = format_value(self.max), format_value(self.min)
+        bar = self._bar
+        w, h = self._label_metrics()
+        if self.orient == "vertical":
+            x = bar.right() + _VM_GAP
+            return ((hi, QRectF(x, bar.top() - h / 2, w, h), Qt.AlignLeft),
+                    (lo, QRectF(x, bar.bottom() - h / 2, w, h), Qt.AlignLeft))
+        return ((lo, QRectF(bar.left() - w - _VM_GAP, bar.top() - h, w, h), Qt.AlignRight),
+                (hi, QRectF(bar.right() + _VM_GAP, bar.top() - h, w, h), Qt.AlignLeft))
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
         if self._bar.isNull():
@@ -657,28 +675,10 @@ class VisualMapComponent:
         p.setPen(QPen(QColor(T("color.border")), 1))
         p.setBrush(grad)
         p.drawPath(path)
-        # 两端数值标签
-        font = chart_font(T("font.xs"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
+        p.setFont(chart_font(T("font.xs")))
         p.setPen(QColor(T("color.text.secondary")))
-        hi, lo = format_value(self.max), format_value(self.min)
-        if self.orient == "vertical":
-            p.drawText(QRectF(self._bar.right() + _VM_GAP,
-                              self._bar.top() - fm.height() / 2,
-                              _VM_LABEL_W, fm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, hi)
-            p.drawText(QRectF(self._bar.right() + _VM_GAP,
-                              self._bar.bottom() - fm.height() / 2,
-                              _VM_LABEL_W, fm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, lo)
-        else:
-            p.drawText(QRectF(self._bar.left() - 38, self._bar.top() - _VM_LABEL_H,
-                              34, _VM_LABEL_H),
-                       Qt.AlignRight | Qt.AlignVCenter, lo)
-            p.drawText(QRectF(self._bar.right() + 4, self._bar.top() - _VM_LABEL_H,
-                              34, _VM_LABEL_H),
-                       Qt.AlignLeft | Qt.AlignVCenter, hi)
+        for text, rect, align in self._labels():
+            p.drawText(rect, align | Qt.AlignVCenter, text)
         p.restore()
 
     def hit_test(self, pos: QPointF):
