@@ -1927,6 +1927,7 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 - `chart.option()` 取当前 option 拷贝；`chart.anim.set_progress(1.0)` 直接跳到动画末帧（截图 / 测试用）。
 - 配色：默认调色板实时取主题令牌（`color.primary / success / warning / danger / …`）；option 顶层 `"color": ["#...", ...]` 可覆盖。
 - 通用键：`title`（text/subtext/left）、`legend`（show/orient）、`tooltip`（trigger: item/axis）、`grid`（left/right/top/bottom 边距）。
+- 类别轴上使用 `tooltip: {"trigger": "axis"}` 时，折线和散点按实际类别匹配。标量序列使用原始下标，稀疏点对可提供类别名或从 0 开始的全量类别下标。当前类别缺少该系列的点时，提示框省略这一行。
 
 需要在没有 QWidget 的环境中准备和验证图表配置时，可以使用 `ChartOptionModel`。
 它只保存调用方传入的 option 快照，不创建控件、不生成数据，也不处理业务逻辑。
