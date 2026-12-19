@@ -229,6 +229,72 @@ def _():
         root.deleteLater()
 
 
+@check("加载动画初始隐藏不空转，切页与最小化时暂停，恢复原相位")
+def _():
+    from PySide6.QtCore import QAbstractAnimation
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    pages = QStackedWidget(root)
+    layout.addWidget(pages)
+    button = Button("测试", variant="primary", loading=True)
+    pages.addWidget(button)
+    pages.addWidget(QWidget(pages))
+    animation = button._spin
+    paused = QAbstractAnimation.Paused
+    running = QAbstractAnimation.Running
+    stopped = QAbstractAnimation.Stopped
+
+    def frozen(state):
+        assert animation.state() == state
+        stamp, angle = animation.currentTime(), button._angle
+        QTest.qWait(100)
+        assert animation.state() == state
+        assert animation.currentTime() == stamp and button._angle == angle
+        return stamp
+
+    def moving(stamp):
+        assert animation.state() == running
+        assert animation.currentTime() >= stamp
+        QTest.qWait(110)
+        assert animation.currentTime() > stamp
+
+    try:
+        assert frozen(stopped) == 0
+        root.show()
+        QTest.qWait(50)
+        moving(0)
+        pages.setCurrentIndex(1)
+        previous = frozen(paused)
+        pages.setCurrentIndex(0)
+        moving(previous)
+        root.showMinimized()
+        QTest.qWait(60)
+        assert root.isMinimized()
+        previous = frozen(paused)
+        root.showNormal()
+        QTest.qWait(40)
+        moving(previous)
+        root.hide()
+        frozen(paused)
+        button.set_loading(False)
+        root.show()
+        frozen(stopped)
+        root.hide()
+        button.set_loading(True)
+        frozen(stopped)
+        root.show()
+        moving(0)
+        button.set_loading(False)
+        frozen(stopped)
+    finally:
+        root.close()
+        root.deleteLater()
+
+
 @check("icon_button: IconButton 图标 / 文本符号 / 形状 / 尺寸")
 def _():
     from InstructionX_UIKit.components.icon_button import IconButton
