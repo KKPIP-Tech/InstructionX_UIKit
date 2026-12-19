@@ -11,8 +11,8 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QLineEdit
 
 from InstructionX_UIKit.blueprint import (
@@ -20,7 +20,7 @@ from InstructionX_UIKit.blueprint import (
     BlueprintGraph,
     register_node_type,
 )
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
 
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
@@ -70,8 +70,7 @@ def make_canvas():
 
 
 def reference(canvas, dpr=1.0):
-    image = QImage(round(canvas.width() * dpr), round(canvas.height() * dpr),
-                   QImage.Format_RGBA8888)
+    image = QImage(canvas.size() * dpr, QImage.Format_RGBA8888)
     image.setDevicePixelRatio(dpr)
     image.fill(Qt.transparent)
     painter = QPainter(image)
@@ -121,6 +120,31 @@ def _():
     expected.save(str(output / "nodes_expected.png"))
     assert actual.size() == expected.size()
     assert actual == expected
+    canvas.close()
+
+
+@check("蓝图分数缩放下的画布边缘、快照和局部截图")
+def _():
+    from InstructionX_UIKit.blueprint.scene_snapshot import build_scene_snapshot
+
+    canvas = BlueprintCanvas(BlueprintGraph())
+    canvas.resize(778, 442)
+    canvas.show()
+    app.processEvents()
+    background = QColor(T("color.bg.base"))
+    for dpr, physical in ((1.25, (973, 553)), (1.75, (1362, 774))):
+        image = build_scene_snapshot(canvas, dpr).image
+        assert image.size() == QSize(*physical)
+        assert image.devicePixelRatioF() == dpr
+        right, bottom = image.width() - 1, image.height() - 1
+        assert all(image.pixelColor(right, y) == background for y in range(bottom + 1))
+        assert all(image.pixelColor(x, bottom) == background for x in range(right + 1))
+    image = canvas.grab().toImage()
+    dpr = canvas.devicePixelRatioF()
+    assert image.size() == canvas.size() * dpr
+    assert image.pixelColor(image.width() - 1, image.height() - 1) == background
+    crop = QRect(66, 74, 130, 162)
+    assert canvas.grab(crop).toImage() == image.copy(QRect(crop.topLeft() * dpr, crop.size() * dpr))
     canvas.close()
 
 
