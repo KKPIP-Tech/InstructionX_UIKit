@@ -2,6 +2,7 @@
 """Blueprint 网格、边、节点装饰与临时线的 Canvas 原生场景。"""
 
 from functools import lru_cache
+from itertools import islice
 import math
 from typing import NamedTuple
 import weakref
@@ -784,6 +785,31 @@ def _node_scenes(canvas, key, moving=()):
     return _DragNodeScene(background, commands, key, canvas.size())
 
 
+# 网格路径组使用 1 至 8，连线按手势单独维护。
+_EDGE_GROUP_IDS = range(9, 25)
+
+
+def _groupable_edges(canvas, key):
+    """收集手势内的大段静止连线，保留原命令及次序以便直接回退。"""
+    if key.zooming or not (key.panning or key.dragging or canvas._band is not None):
+        return
+    # 超大坐标仍沿用原变换，避免预先缩放带来的单精度损失。
+    if max(abs(key.view[3]), abs(key.view[4])) >= 32768:
+        return
+    view = getattr(canvas, "_canvas_view_edges", None)
+    drag = getattr(canvas, "_canvas_drag_edges", None)
+    if view:
+        batches = (view[2],)
+    elif drag:
+        batches = (batch for batch, _ in drag[1] if batch)
+    else:
+        return
+    for batch in batches:
+        for command in batch:
+            if command[0] == "stroke_pen" and command[1].commandsSize() >= 128:
+                yield command[1]
+
+
 def build_blueprint_scenes(canvas, key=None, *, settling=()):
     if key is None:
         key = blueprint_scene_key(canvas)
@@ -793,5 +819,6 @@ def build_blueprint_scenes(canvas, key=None, *, settling=()):
     _selection_glow(static_commands, canvas)
     _edges(static_commands, canvas, flowing=False, moving=settling, scene=key)
     static = CanvasStaticScene(static_commands, (static.key, key))
+    static.edge_paths = tuple(islice(_groupable_edges(canvas, key), len(_EDGE_GROUP_IDS)))
     component = _node_scenes(canvas, key, settling)
     return static, component, _overlay_scene(canvas), key
