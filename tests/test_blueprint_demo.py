@@ -402,6 +402,51 @@ def _():
 # 4. 属性编辑写回
 # ---------------------------------------------------------------------------
 
+@check("按下时选中目标，拖动不创建属性表单，结束、取消和收起重开时读取当前节点")
+def _():
+    from PySide6.QtCore import Qt
+
+    page = make_page()
+    canvas = page.canvas
+    load, cnn = (page.graph.node(page.preset_ids[i]) for i in (1, 3))
+
+    def press(node):
+        point = canvas.scene_to_view(node.pos) + QPointF(38, 10)
+        canvas._node_press(canvas.node_widget(node.id), point, Qt.NoModifier)
+        assert canvas.selected_nodes() == [node.id] and page.snap_button.isEnabled()
+        return point
+
+    try:
+        point = press(cnn)
+        for step in range(1, 7):
+            canvas._drag_to(point + QPointF(5 * step, 2 * step))
+            pump(10)
+            assert page.panel_form is None
+        canvas._end_drag()
+        pump(100)
+        assert page._panel_node is cnn and page.panel_form
+        current = page.panel_form
+        canvas._drag_to(press(load) + QPointF(18, 3))
+        assert page.panel_form is current and page._panel_node is cnn
+        canvas._cancel_drag()
+        assert page._panel_node is load and page.panel_form is not current
+        page.panel_button.click()
+        canvas._drag_to(press(cnn) + QPointF(28, 4))
+        canvas._end_drag()
+        pump(100)
+        assert page.panel.isHidden() and page.panel_form is None
+        page.panel_button.click()
+        assert page.panel.isVisible() and page._panel_node is cnn and page.panel_form
+        press(load)
+        canvas._end_drag()
+        assert page._panel_node is load
+        canvas.clear_selection()
+        assert page.panel_form is None
+    finally:
+        page.close()
+        page.deleteLater()
+
+
 @check("重命名请求立即把首个按键交给新标题框，取消时不写历史")
 def _():
     from PySide6.QtCore import Qt
