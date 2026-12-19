@@ -42,7 +42,7 @@ from InstructionX_UIKit.components import (
 from InstructionX_UIKit.theme import T, set_font, set_property
 from InstructionX_UIKit.tokens import MONO_FAMILY
 
-from .common import Section, flow_row, hint_label, make_page, row
+from .common import Section, flow_row, hint_label, make_page
 
 __all__ = [
     "create_page", "create_json_page", "create_markdown_page", "create_diff_page",
@@ -863,10 +863,13 @@ class DiffDemoPage(QWidget):
 
         self.btn_update = Button("更新对比", variant="primary", size="sm")
         self.btn_reset = Button("还原示例", size="sm")
+        self.btn_large = Button("对比 2 万行", size="sm")
         self.btn_update.clicked.connect(self.update_diff)
         self.btn_reset.clicked.connect(self._reset_samples)
+        self.btn_large.clicked.connect(self._toggle_large)
 
         edits_row = QWidget(self)
+        self._inputs = edits_row
         edits_lay = QHBoxLayout(edits_row)
         edits_lay.setContentsMargins(0, 0, 0, 0)
         edits_lay.setSpacing(T("layout.inline.gap"))
@@ -881,6 +884,10 @@ class DiffDemoPage(QWidget):
         self.diff.setMinimumHeight(T("layout.control.h.md") * 15)
         self.diff.hunk_changed.connect(self._on_hunk)
         self.diff.hunk_reverted.connect(self._on_revert)
+        self.diff.load_finished.connect(self._large_ready)
+        self.diff.load_cancelled.connect(self._large_cancelled)
+        self.diff.load_failed.connect(self._large_failed)
+        self._large_active = False
         self._syncing_input = False
         self._pending_changes = False
         self.old_edit.textChanged.connect(self._mark_pending)
@@ -889,11 +896,11 @@ class DiffDemoPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(T("layout.card.gap"))
-        lay.addWidget(hint_label(
-            "修改左右文本后点击「更新对比」。下方工具栏可以切换并排、内联或自动模式。"))
+        self._hint = hint_label(
+            "修改左右文本后点击「更新对比」，或试用 2 万行示例。下方可切换并排、内联或自动模式。")
+        lay.addWidget(self._hint)
         lay.addWidget(edits_row)
-        lay.addWidget(row(self.btn_update, self.btn_reset,
-                          self.stats_label))
+        lay.addWidget(flow_row(self.btn_update, self.btn_reset, self.btn_large, self.stats_label))
         lay.addWidget(self.diff, 1)
 
         self.update_diff()
@@ -914,6 +921,9 @@ class DiffDemoPage(QWidget):
     # ------------------------------------------------------------------
     def update_diff(self) -> None:
         """读取左右文本框，实时重算差异。"""
+        self.diff.cancel_load()
+        self._large_active = False
+        self._set_large_controls()
         self.diff.set_documents(
             self.old_edit.toPlainText(),
             self.new_edit.toPlainText(),
@@ -922,7 +932,58 @@ class DiffDemoPage(QWidget):
         self.diff.set_revert_enabled(True)
         self._refresh_stats()
 
+    def _toggle_large(self) -> None:
+        """大文档只在用户点击后生成，不覆盖输入框中的草稿。"""
+        if self.diff.cancel_load():
+            return
+        if self._large_active:
+            self.update_diff()
+            return
+        old = [f"记录 {i:05d}    数量 {i % 173:03d}" for i in range(1, 20001)]
+        new = old.copy()
+        for index in range(499, len(old), 1000):
+            new[index] = old[index].replace("数量", "可用数量")
+        del new[900]
+        new.insert(18000, "新增记录    数量 015")
+        self.diff.set_documents_async("\n".join(old), "\n".join(new),
+                                      old_title="原始记录", new_title="修订记录")
+        self.diff.set_revert_enabled(False)
+        self._set_large_controls()
+        self._refresh_stats()
+
+    def _set_large_controls(self) -> None:
+        loading = self.diff.is_loading()
+        if loading:
+            label, tip = "取消对比", "取消载入，保留原对比"
+        elif self._large_active:
+            label, tip = "返回输入对比", "按保留的输入重新对比"
+        else:
+            label, tip = "对比 2 万行", "分批对比两份纯文本文档，可随时取消。原输入保留。"
+        self.btn_large.setText(label)
+        self.btn_large.setToolTip(tip)
+        self._inputs.setVisible(not self._large_active)
+        self._hint.setVisible(not self._large_active)
+        self.btn_update.setVisible(not self._large_active)
+        self.btn_reset.setVisible(not self._large_active)
+
+    def _large_ready(self) -> None:
+        self._large_active = True
+        self._set_large_controls()
+        self.diff.set_revert_enabled(True)
+        self._refresh_stats()
+
+    def _large_cancelled(self) -> None:
+        self._set_large_controls()
+        self.diff.set_revert_enabled(not self._pending_changes)
+        self._refresh_stats()
+
+    def _large_failed(self, message: str) -> None:
+        self._large_cancelled()
+        self.stats_label.setText(f"对比失败，{message}")
+
     def _mark_pending(self) -> None:
+        if not self._syncing_input:
+            self.diff.cancel_load()
         if not self._syncing_input and not self._pending_changes:
             self._pending_changes = True
             self.diff.set_revert_enabled(False)
@@ -930,7 +991,7 @@ class DiffDemoPage(QWidget):
 
     def _on_revert(self, _index: int) -> None:
         """示例负责将回滚结果写回输入区，保留用户尚未用于对比的草稿。"""
-        if not self._pending_changes:
+        if not self._large_active and not self._pending_changes:
             self._syncing_input = True
             try:
                 cursor = self.new_edit.textCursor()
@@ -953,7 +1014,11 @@ class DiffDemoPage(QWidget):
         if current is None:
             current = self.diff.current_hunk()
         pos = f"，当前 {current + 1}/{n}" if 0 <= current < n else ""
-        if self._pending_changes:
+        if self.diff.is_loading():
+            self.stats_label.setText("正在准备 2 万行示例，原输入已保留")
+        elif self._large_active:
+            self.stats_label.setText(f"2 万行示例，共 {n} 处差异块{pos}")
+        elif self._pending_changes:
             self.stats_label.setText("文本已更改，请更新对比")
         else:
             self.stats_label.setText(f"共 {n} 处差异块{pos}")
