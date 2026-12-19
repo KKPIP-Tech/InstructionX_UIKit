@@ -1239,17 +1239,15 @@ class BlueprintDemoPage(QWidget):
         self.graph.clear_history()
         if large:
             yield from self._large_graph_steps()
-            # 生成期间窗口可以调整大小。按占位区域适应视图，只为即将显示的
-            # 节点分批准备原生引脚，避免集中到画布重新显示的同一帧。
+            # 生成期间窗口可以调整大小。按占位区域适应视图，提前准备
+            # 即将显示的节点和连线，避免集中到画布重新显示的同一帧。
             while True:
                 size = self._graph_progress.size()
                 self.canvas.resize(size)
                 self.canvas.fit_view()
-                visible = [self.canvas.node_widget(n.id) for n in self.graph.nodes()]
-                visible = [widget for widget in visible if not widget.isHidden()]
-                for index, widget in enumerate(visible, 1):
-                    widget.pin_widget("out")
-                    yield "正在准备节点交互", index, len(visible)
+                for stage, done, total in self.canvas.iter_prepare_view(batch_size=12):
+                    label = "正在准备节点交互" if stage == "nodes" else "正在准备连线"
+                    yield label, done, total
                 if size == self._graph_progress.size():
                     break
             self._finish_large_graph()
