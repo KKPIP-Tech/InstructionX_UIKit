@@ -214,6 +214,43 @@ def _():
     assert empty["pending_at_end"] == 0
 
 
+@check("高提交频率不能掩盖过期折线和轮次首尾长停顿，合法合并仍可通过")
+def _():
+    from types import SimpleNamespace
+    from tests.perf.run_realtime import chart_result
+
+    frames = [0.01 * i for i in range(1, 101)]
+    writes = [stamp - 0.005 for stamp in frames]
+    rows = [(True, version, True) for version in range(1, 101)]
+    trace = SimpleNamespace(fresh=frames, rows=rows)
+    metric, _, errors = chart_result("左图", trace, frames, 0, writes, 0, 1.01)
+    assert metric["pass"] and not errors
+    assert metric["longest_gap_including_ends_ms"] < 11
+
+    # 同窗提交可能没有本图绘制，不误报过期。额外写入若已被新版本覆盖，也允许合并。
+    combined = SimpleNamespace(fresh=frames, rows=[(False, None, False)] +
+                               [(True, i, True) for i in range(2, 102)])
+    metric, _, errors = chart_result(
+        "左图", combined, [0.004, *frames], 0, [0.001, *writes], 0, 1.01
+    )
+    assert metric["pass"] and not errors and metric["combined_revisions"] == 1
+    assert metric["submissions_behind"] == 1 and metric["stale_paints"] == 0
+
+    # 100 次新绘制均落后一版，时间分位数依旧完全合格。
+    metric, _, errors = chart_result("左图", trace, frames, 0, [0.001, *writes], 0, 1.01)
+    assert metric["average_fps"] >= 99 and metric["p95_ms"] < 11
+    assert not metric["pass"] and metric["stale_paints"] == 100
+    assert len(errors) == 1 and "过期" in errors[0]
+
+    for start in (-0.2, 0):
+        metric, _, errors = chart_result("左图", trace, frames, 0, writes, start, 1.21)
+        assert not errors and not metric["pass"]
+        assert metric["longest_gap_including_ends_ms"] > 200
+    empty = SimpleNamespace(fresh=[], rows=[])
+    metric, _, errors = chart_result("右图", empty, [], 0, [], 0, 1)
+    assert errors and not metric["pass"]
+
+
 @check("蓝图流动层只计实际描边的新相位，空提交、重复绘制和整周期不计")
 def _():
     from types import SimpleNamespace

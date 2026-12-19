@@ -453,6 +453,27 @@ def chart_delivery(frames, rows, first_revision, writes):
     }, details
 
 
+def chart_result(name, trace, frames, first_revision, writes, start, elapsed):
+    """逐图检查实际绘制的版本、首尾等待和持续节拍，保留可回放的原始统计。"""
+    metric = frame_metrics(name, trace.fresh)
+    delivery, details = chart_delivery(frames, trace.rows, first_revision, writes)
+    errors = []
+    if delivery["stale_paints"]:
+        errors.append(f"{name} 实际绘制了 {delivery['stale_paints']} 次过期折线版本")
+    if not trace.fresh:
+        errors.append(f"{name} 本轮没有新版本随绘制提交")
+    stamps = [start, *trace.fresh, start + elapsed]
+    gaps = [(b - a) * 1000 for a, b in zip(stamps, stamps[1:])]
+    if elapsed <= 0 or any(gap < 0 for gap in gaps):
+        raise ValueError("新版本提交时间倒退或超出记录范围")
+    metric.update(delivery)
+    metric["longest_gap_including_ends_ms"] = max(gaps)
+    metric["per_recorded_second"] = len(trace.fresh) / elapsed
+    if errors or max(gaps) >= 100 or metric["per_recorded_second"] < 60:
+        metric["pass"] = False
+    return metric, details, errors
+
+
 def activate_measurement_window(window, app):
     """按平台激活测量窗口，原生输入另由平台专项脚本验收。"""
     if platform.system() == "Windows":
@@ -772,21 +793,19 @@ def main():
             for error in set(trace.errors):
                 fail(f"{name} {error}")
             if trace.chart:
-                metric = frame_metrics(name, trace.fresh)
                 try:
-                    delivery, deliveries[name] = chart_delivery(
-                        state["frames"][name], trace.rows, state["initial_tick"], writes)
-                    metric.update(delivery)
+                    metric, deliveries[name], errors = chart_result(
+                        name, trace, state["frames"][name], state["initial_tick"], writes,
+                        state["start"], elapsed)
+                    for error in errors:
+                        fail(error)
                     if len(writes) != state["tick"] - state["initial_tick"]:
                         fail(f"{name} 缺少入图时刻")
                 except ValueError as exc:
                     fail(f"{name} {exc}")
-                metric["per_recorded_second"] = len(trace.fresh) / elapsed
-                if metric.get("max_ms", 0) >= 100 or metric["per_recorded_second"] < 60:
+                    metric = frame_metrics(name, trace.fresh)
                     metric["pass"] = False
                 fresh.append(metric)
-                if not trace.fresh:
-                    fail(f"{name} 本轮没有新版本随绘制提交")
             else:
                 flow = trace.summary(state["start"], elapsed)
                 flow["timer_interval_ms"] = blueprint._flow_timer.interval()
@@ -877,6 +896,7 @@ def main():
             "slow_events": list(profile.events) if profile is not None else [],
             "round": round_index + 1,
             "requested_seconds": args.seconds, "elapsed_seconds": elapsed,
+            "start_counter": state["start"],
             "producer_ticks": state["tick"] - state["initial_tick"],
             "initial_tick": state["initial_tick"],
             "producer_work_ms": timing_summary(t[2] * 1000 for t in state["tasks"] if t[0] == "load"),
@@ -912,7 +932,8 @@ def main():
             "pass": passed, "external_presentation_verified": False,
             "measurement": "直接 Canvas 记录 frameSubmitted，显式 RHI 记录 frameSwapped。"
                            "直接折线另核对四条曲线同步版本与绘制快照，只计本轮新版本首次提交。"
-                           "写入延迟从该批图表全部写完计至同一版本首次提交。"
+                           "旧版本实际绘制记为失败。按整批写入至首次提交计算延迟，"
+                           "另检查新版本间隔及轮次首尾的最长等待。"
                            "蓝图另计实际描边相位变化，含首尾的最长停顿单独检查。"
                            "正文统计 Paint 事件及其文档版本，截止时另核对源文本、视图和待刷新分片。"
                            "任务耗时可重叠，不能相加。未测量系统最终呈现。",
