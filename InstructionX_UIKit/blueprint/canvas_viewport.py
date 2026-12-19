@@ -4,7 +4,7 @@
 import math
 import time
 
-from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPainterWidget, QCanvasPath
+from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QTransform
 
@@ -428,7 +428,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self._line_views = () if scene is None else (_FlowView(scene),)
             self._flow_key = flow_key
         if not painting:
-            QCanvasPainterWidget.update(self)
+            self._activity.request(self)
         # 节点均为视口的直接子控件，Qt 在视口上层合成它们。
         # 逐帧重新排列整个子控件树会产生多余的层级和重绘事件。
         self.sync_times.append((time.perf_counter() - started) * 1000)
