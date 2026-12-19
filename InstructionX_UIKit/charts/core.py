@@ -688,22 +688,20 @@ class Legend:
             else "horizontal"
 
     # -- 布局 -------------------------------------------------------------
-    def _entry(self, name: str):
-        """单条目的 (宽, 高) 与字体。"""
-        font = chart_font(T("font.xs"))
-        fm = QFontMetricsF(font)
-        h = max(18.0, fm.height() + 6)
-        w = 14 + 6 + fm.horizontalAdvance(name) + 14  # 色块+间距+文字+条距
-        return w, h
+    @staticmethod
+    def _entry_width(fm, name: str):
+        """色块、间距、文字和条目间距的总宽度。"""
+        return 14 + 6 + fm.horizontalAdvance(name) + 14
 
     def preferred_size(self, avail_w: float, avail_h: float):
         """按可用空间返回 (w, h)：横向为整行高度，纵向为列宽。"""
         if not self.shown:
             return 0.0, 0.0
+        fm = QFontMetricsF(chart_font(T("font.xs")))
         if self.orient == "horizontal":
-            h = max((self._entry(n)[1] for n, _ in self._items), default=0.0)
-            return avail_w, h + 4
-        w = max((self._entry(n)[0] for n, _ in self._items), default=0.0)
+            # 所有条目共用同一行高，预留高度不需逐项测量文字。
+            return avail_w, max(18.0, fm.height() + 6) + 4
+        w = max(self._entry_width(fm, n) for n, _ in self._items)
         return w, avail_h
 
     def layout(self, rect: QRectF) -> None:
@@ -712,22 +710,21 @@ class Legend:
         self._item_rects = []
         if not self.shown or rect.isNull():
             return
-        font = chart_font(T("font.xs"))
-        fm = QFontMetricsF(font)
+        fm = QFontMetricsF(chart_font(T("font.xs")))
         entry_h = max(18.0, fm.height() + 6)
+        # 只在本次布局内复用测量值，不跨字体、屏幕或主题保留旧宽度。
+        widths = [self._entry_width(fm, name) for name, _ in self._items]
         if self.orient == "horizontal":
-            total = sum(self._entry(n)[0] for n, _ in self._items) - 14
+            total = sum(widths) - 14
             x = rect.left() + max(0.0, (rect.width() - total) / 2)
             y = rect.top() + (rect.height() - entry_h) / 2
-            for name, _ in self._items:
-                w, _ = self._entry(name)
+            for w in widths:
                 self._item_rects.append(QRectF(x, y, w - 14, entry_h))
                 x += w
         else:
             x = rect.left() + 4
             y = rect.top() + 4
-            for name, _ in self._items:
-                w, _ = self._entry(name)
+            for w in widths:
                 self._item_rects.append(QRectF(x, y, w - 14, entry_h))
                 y += entry_h + 2
 
