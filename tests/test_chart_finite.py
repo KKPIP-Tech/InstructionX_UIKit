@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""缺失值、非有限值和大数组横纵轴范围回归。"""
+
+import os
+from pathlib import Path
+import sys
+import traceback
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+
+import numpy as np
+from PySide6.QtWidgets import QApplication
+
+from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.charts.axes import _grid_value_extent, _series_extent
+from InstructionX_UIKit.charts.data import NumericBuffer
+from InstructionX_UIKit.theme import ThemeManager
+
+app = QApplication.instance() or QApplication([])
+ThemeManager.instance().apply(app)
+_FAILURES = []
+
+
+def check(name):
+    def decorate(function):
+        try:
+            function()
+            print(f"[通过] {name}")
+        except Exception:
+            _FAILURES.append(name)
+            print(f"[失败] {name}")
+            traceback.print_exc()
+    return decorate
+
+
+def make_chart(data, **series):
+    chart = ChartWidget()
+    chart.resize(640, 350)
+    chart.set_option({"animation": False, "xAxis": {"type": "value"},
+                      "yAxis": {"type": "value"},
+                      "series": [{"type": "line", "showSymbol": False,
+                                  "data": data, **series}]})
+    chart._layout_all(force=True)
+    return chart
+
+
+@check("极值按列过滤，缺值不会把横坐标或点径混到纵轴")
+def _():
+    missing = [None, np.nan, np.inf, -np.inf]
+    rows = [[10000 + i, y, 90000] for i, y in enumerate(missing)]
+    for data in (missing, rows, [{"value": row} for row in rows],
+                 np.asarray(rows, dtype=np.float64), np.full(5000, np.nan)):
+        assert _series_extent(data, "y") is None
+        assert _grid_value_extent([{"type": "line", "data": data}]) == (0., 1.)
+        assert _grid_value_extent([{"type": "line", "data": data},
+                                   {"type": "line", "data": [-7., 4.]}]) == (-7., 4.)
+    rows.extend([[np.inf, -4, 12000], [-np.inf, 10, 8500], [np.nan, 7, 3200]])
+    for data in (rows, [{"value": row} for row in rows], np.asarray(rows, dtype=np.float64)):
+        assert _series_extent(data, "x") == (10000., 10003.)
+        assert _series_extent(data, "y") == (-4., 10.)
+    mixed = [None, {"value": [10, -3, 200]}, np.array([12, 7]), [np.nan, None]]
+    assert _series_extent(mixed, "x") == (10., 12.)
+    assert _series_extent(mixed, "y") == (-3., 7.)
+
+
+@check("列表、数组、只读跨步数据和缓冲在重新提交时按当前数值重新取范围")
+def _():
+    for n in (9, 255, 256, 500, 20000):
+        for sign in (-1, 1):
+            values = sign * (40. + np.arange(n * 2) % 15)[::-2]
+            values[[0, n // 2, n - 1]] = (np.nan, np.inf, -np.inf)
+            values.setflags(write=False)
+            valid = values[np.isfinite(values)]
+            for data in (values, values.tolist(), NumericBuffer(values),
+                         np.column_stack((np.arange(n), values))):
+                assert _series_extent(data, "y") == (valid.min(), valid.max())
+    samples = np.arange(20000) % 15 + 40.
+    chart = make_chart(samples)
+    try:
+        for sign in (1, -1, 1):
+            samples[:] = (np.arange(20000) % 15 + 40.) * sign
+            samples[len(samples) // 2] = sign * np.inf
+            assert chart.set_stream_data(samples)
+            chart._layout_all()
+            coord = chart.primary_coord()
+            assert coord.y_axis.vmin <= 54 * sign <= coord.y_axis.vmax
+            points = chart.series_renderers[0]._points
+            assert sum(p is not None and coord.plot.contains(p) for p in points) > 1000
+            assert coord.x_axis.vmax == len(samples) - 1
+        chart.update_option({"yAxis": {"min": 0, "max": 42}})
+        assert chart.set_stream_data(samples)
+        assert chart.primary_coord().y_axis.vmax == 42
+    finally:
+        chart.close()
+
+
+if __name__ == "__main__":
+    app.quit()
+    raise SystemExit(1 if _FAILURES else 0)
