@@ -2075,12 +2075,18 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
              "coordinateSystem": "singleAxis", "symbolSize": 10,
              "data": [62.5, 75.0, 88.5, 91.0]}]}
 
-# calendar 日历：GitHub 式年历网格（行=星期，列=周）
-{"calendar": {"year": 2026, "cellSize": "auto"},
+# 日历按整周换行，单元格最大边长为 18 个逻辑像素
+{"calendar": {"year": 2026, "cellSize": 18, "wrap": True},
  "series": [{"type": "heatmap", "name": "每日步数(千)",
              "coordinateSystem": "calendar",
              "data": [["2026-03-08", 8], ["2026-09-21", 11]]}]}
 ```
+
+默认的日历沿水平方向排列所有周。指定数字 `cellSize` 时保持固定格宽，使用
+`"auto"` 时自动适配一行。窄卡片可设置 `calendar.wrap=True`。引擎按整周
+换行，在可用高度内选择格宽，数字 `cellSize` 作为上限。每格至少 3 个逻辑像素，
+极小视口或超长日期区间需由调用方提供足够空间。换行后 `cell_rect()`、
+`map_point()` 和 `date_at()` 仍共用日期坐标，行间标题区不命中日期。
 
 ### 7.6 组件与地图
 

@@ -470,7 +470,7 @@ def _year_data(year, seed=9):
 def _build_heatmap_calendar(o):
     opt = {
         "tooltip": {"trigger": "item"},
-        "calendar": {"year": int(o["year"]), "cellSize": o["cell"]},
+        "calendar": {"year": int(o["year"]), "cellSize": o["cell"], "wrap": True},
         "series": [{"type": "heatmap", "name": "代码提交",
                     "coordinateSystem": "calendar",
                     "data": _year_data(int(o["year"]))}],
@@ -813,7 +813,7 @@ def _build_single_axis(o):
 def _build_calendar_coord(o):
     return {
         "tooltip": {"trigger": "item"},
-        "calendar": {"year": int(o["year"]), "cellSize": o["cell"]},
+        "calendar": {"year": int(o["year"]), "cellSize": o["cell"], "wrap": True},
         "visualMap": {"min": 0, "max": 12,
                       "inRange": {"colors": _HEAT_RAMP["warm"]},
                       "orient": "vertical"},
@@ -971,7 +971,7 @@ _CARTESIAN_CARDS = [
      [("choice", "year", "年份", 2026, list(_YEAR_OPTS)),
       ("choice", "cell", "单元格", "auto", list(_CELL_OPTS)),
       ("bool", "visualMap", "视觉映射", False)],
-     "coordinateSystem: calendar；calendar: {year, cellSize}"),
+     "日历按整周换行，单元格尺寸为上限，窄屏也能查看全年"),
     ("parallel 平行坐标 · 学生成绩", _build_parallel,
      [("int", "dims", "维度数", 5, 3, 5),
       ("int", "n", "学生数", 6, 3, 12)],
@@ -1066,7 +1066,7 @@ _COORD_CARDS = [
     ("calendar 坐标系 · 每日步数热力", _build_calendar_coord,
      [("choice", "year", "年份", 2026, list(_YEAR_OPTS)),
       ("choice", "cell", "单元格", "auto", list(_CELL_OPTS))],
-     "calendar: {year, cellSize} + heatmap(coordinateSystem=calendar)"),
+     "calendar.wrap 开启后，按可用空间调整每行周数与格宽"),
     ("map 地图 · 区域销量（示意数据）", _build_map,
      [("bool", "visualMap", "视觉映射", True),
       ("choice", "ramp", "色带", "blue", list(_RAMP_OPTS)),

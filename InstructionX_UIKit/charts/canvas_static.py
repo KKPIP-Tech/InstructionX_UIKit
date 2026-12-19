@@ -13,8 +13,6 @@ from .axes import (
     GridCoord,
     PolarCoord,
     SingleAxisCoord,
-    _MONTH_LABELS,
-    _WEEKDAY_LABELS,
     _label_step,
     chart_font,
     format_value,
@@ -298,24 +296,9 @@ def _calendar(commands, coord):
     color = QColor(T("color.text.tertiary"))
     font = chart_font(T("font.xs"))
     fm = QFontMetricsF(font)
-    for row, label in _WEEKDAY_LABELS.items():
-        y = coord._origin.y() + row * coord._cell
-        _text(commands, label,
-              QRectF(coord.rect.left(), y,
-                     max(8.0, coord._origin.x() - coord.rect.left() - 4), coord._cell),
-              font, color, QCanvasPainter.TextAlign.Right, QCanvasPainter.TextBaseline.Middle)
-    label_y = coord._origin.y() - fm.height() - 2
-    first = coord._first_monday()
-    last_col = -1
-    for day in coord._month_dates():
-        anchor = day if day >= coord.start else coord.start
-        col = (anchor - first).days // 7
-        if col == last_col:
-            continue
-        last_col = col
-        x = coord._origin.x() + col * coord._cell
-        _text(commands, _MONTH_LABELS[day.month - 1], QRectF(x, label_y, 40, fm.height()),
-              font, color, QCanvasPainter.TextAlign.Left, QCanvasPainter.TextBaseline.Middle)
+    for label, box, right in coord._axis_labels(fm):
+        align = QCanvasPainter.TextAlign.Right if right else QCanvasPainter.TextAlign.Left
+        _text(commands, label, box, font, color, align, QCanvasPainter.TextBaseline.Middle)
 
 
 def build_static_scene(chart):

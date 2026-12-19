@@ -1181,6 +1181,7 @@ class CalendarCoord(Coord):
     """日历坐标系：GitHub 式 周(列)×星期(行) 年历网格。
 
     option 键：``calendar`` {"year": int, "cellSize": px 或 "auto",
+    "wrap": True（可选，按整周换行，数字格宽作为上限，默认不换行），
     "range": ["YYYY-MM-DD", "YYYY-MM-DD"]（可选，默认全年；支持跨年 range，
     月份标签逐月遍历）}。``year`` 非法（如 "abc"）降级为当前年份，不崩溃。
     行 = 星期（0=周一 … 6=周日），列 = 周序（首列为 start 所在周的周一）。
@@ -1212,6 +1213,9 @@ class CalendarCoord(Coord):
         self._cell = 14.0
         self._origin = QPointF()  # 第一列（周）左上角
         self._weeks = 1
+        self._columns = 1
+        self._bands = 1
+        self._pitch = 0.0
 
     # -- 日期工具 ---------------------------------------------------------
     @staticmethod
@@ -1241,6 +1245,8 @@ class CalendarCoord(Coord):
         d = date(self.start.year, self.start.month, 1)
         while d <= self.end:
             out.append(d)
+            if d.year == self.end.year and d.month == self.end.month:
+                break
             if d.month == 12:
                 d = date(d.year + 1, 1, 1)
             else:
@@ -1250,23 +1256,42 @@ class CalendarCoord(Coord):
     # -- 协议 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
         super().layout(rect)
-        label_top = 16.0   # 月份标签高度
-        label_left = 28.0  # 星期标签宽度
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        label_top = max(16.0, fm.height() + 2)
+        label_left = max(28.0, max(fm.horizontalAdvance(v) for v in _WEEKDAY_LABELS.values()) + 4)
         first = self._first_monday()
         self._weeks = max(1, (self.end - first).days // 7 + 1)
         avail_w = max(20.0, rect.width() - label_left - 4)
-        avail_h = max(20.0, rect.height() - label_top - 4)
-        if str(self.cell_size_opt).lower() == "auto":
-            self._cell = max(3.0, min(avail_w / self._weeks, avail_h / 7.0))
-        else:
-            self._cell = max(3.0, _to_float(self.cell_size_opt, 14.0))
-        # 水平居中
-        grid_w = self._cell * self._weeks
+        avail_h = max(20.0, rect.height() - 4)
+        gap = 6.0
+        auto = str(self.cell_size_opt).lower() == "auto"
+        requested = math.inf if auto else max(3.0, _to_float(self.cell_size_opt, 14.0))
+        self._columns = self._weeks
+        self._bands = 1
+        self._cell = min(avail_w / self._weeks, (avail_h - label_top) / 7.0)
+        if self.cal_opt.get("wrap"):
+            # 从单行开始，优先保留指定尺寸。空间不足时取可容纳全部周的最大格宽。
+            limit = min(self._weeks, int((avail_h + gap) / (label_top + 7 * 3 + gap)))
+            for bands in range(2, limit + 1):
+                if self._cell >= requested:
+                    break
+                columns = math.ceil(self._weeks / bands)
+                room = ((avail_h + gap) / bands - label_top - gap) / 7.0
+                if room <= self._cell:
+                    break
+                fit = min(avail_w / columns, room)
+                if fit > self._cell:
+                    self._cell = fit
+                    self._columns = columns
+                    self._bands = math.ceil(self._weeks / columns)
+            self._cell = min(requested, self._cell)
+        elif not auto:
+            self._cell = requested
+        self._cell = max(3.0, self._cell)
+        self._pitch = self._cell * 7 + label_top + gap
+        grid_w = self._cell * self._columns
         ox = rect.left() + label_left + max(0.0, (avail_w - grid_w) / 2)
-        # 纵向同样居中。cellSize="auto" 时格子边长被**宽度**卡住
-        # （53 周摊在约 600px 上 → 约 11.5px），7 行只有 80px 高，而可用高度
-        # 有 300px 以上；不居中的话整块年历死死贴在顶部，下面四分之三全是空白。
-        grid_h = self._cell * 7.0
+        grid_h = self._bands * self._pitch - gap
         oy = rect.top() + label_top + max(0.0, (avail_h - grid_h) / 2)
         self._origin = QPointF(ox, oy)
 
@@ -1277,10 +1302,10 @@ class CalendarCoord(Coord):
             return QRectF()
         first = self._first_monday()
         delta = (d - first).days
-        col = delta // 7
+        band, col = divmod(delta // 7, self._columns)
         row = d.weekday()
         return QRectF(self._origin.x() + col * self._cell,
-                      self._origin.y() + row * self._cell,
+                      self._origin.y() + band * self._pitch + row * self._cell,
                       self._cell, self._cell)
 
     def map_point(self, x, y=None) -> QPointF:
@@ -1298,35 +1323,41 @@ class CalendarCoord(Coord):
         """总列数（周数）。"""
         return self._weeks
 
+    def _axis_labels(self, fm):
+        """按换行后的周序生成两条绘制路径共用的标签，避开跨行空隙。"""
+        height = fm.height()
+        first = self._first_monday()
+        for band in range(self._bands):
+            top = self._origin.y() + band * self._pitch
+            previous = -math.inf
+            for row, label in _WEEKDAY_LABELS.items():
+                y = top + (row + 0.5) * self._cell - height / 2
+                if y < previous:
+                    continue
+                previous = y + height
+                width = max(8.0, self._origin.x() - self.rect.left() - 4)
+                yield label, QRectF(self.rect.left(), y, width, height), True
+        last_band, previous = -1, -math.inf
+        for day in self._month_dates():
+            anchor = max(day, self.start)
+            band, col = divmod((anchor - first).days // 7, self._columns)
+            label = _MONTH_LABELS[day.month - 1]
+            width = fm.horizontalAdvance(label) + 2
+            x = min(self._origin.x() + col * self._cell, self.rect.right() - width)
+            if band == last_band and x < previous:
+                continue
+            last_band, previous = band, x + width
+            y = self._origin.y() + band * self._pitch - height - 2
+            yield label, QRectF(x, y, width, height), False
+
     def paint_axes(self, p: QPainter) -> None:
         p.save()
-        c_text = QColor(T("color.text.tertiary"))
         font = chart_font(T("font.xs"))
         p.setFont(font)
-        fm = QFontMetricsF(font)
-        p.setPen(c_text)
-        # 星期标签（Mon/Wed/Fri 三行）
-        for row, label in _WEEKDAY_LABELS.items():
-            y = self._origin.y() + row * self._cell
-            p.drawText(QRectF(self.rect.left(), y,
-                              max(8.0, self._origin.x() - self.rect.left() - 4),
-                              self._cell),
-                       Qt.AlignRight | Qt.AlignVCenter, label)
-        # 月份标签：每月 1 日所在列（去重，避免相邻列重复绘制；跨年逐月遍历）
-        # 纵向跟着网格走（_origin.y），不能钉在 rect.top()——网格在可用高度里
-        # 居中后，钉在顶部会与网格之间裂开一大片空白。
-        label_y = self._origin.y() - fm.height() - 2
-        first = self._first_monday()
-        last_col = -1
-        for d in self._month_dates():
-            anchor = d if d >= self.start else self.start
-            col = (anchor - first).days // 7
-            if col == last_col:
-                continue
-            last_col = col
-            x = self._origin.x() + col * self._cell
-            p.drawText(QRectF(x, label_y, 40, fm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, _MONTH_LABELS[d.month - 1])
+        p.setPen(QColor(T("color.text.tertiary")))
+        for label, box, right in self._axis_labels(QFontMetricsF(font)):
+            align = Qt.AlignRight if right else Qt.AlignLeft
+            p.drawText(box, align | Qt.AlignVCenter, label)
         p.restore()
 
     def paint_tooltip_marker(self, p: QPainter, pos: QPointF) -> None:
@@ -1344,11 +1375,14 @@ class CalendarCoord(Coord):
         """像素 → 日期（网格外返回 None）。"""
         if self._cell <= 0:
             return None
-        col = int((pos.x() - self._origin.x()) // self._cell)
-        row = int((pos.y() - self._origin.y()) // self._cell)
-        if col < 0 or col >= self._weeks or row < 0 or row > 6:
+        col = math.floor((pos.x() - self._origin.x()) / self._cell)
+        dy = pos.y() - self._origin.y()
+        band = math.floor(dy / self._pitch) if self._pitch else 0
+        row = math.floor((dy - band * self._pitch) / self._cell)
+        if not (0 <= band < self._bands and 0 <= col < self._columns and 0 <= row < 7):
             return None
-        d = self._first_monday() + timedelta(days=col * 7 + row)
-        if d < self.start or d > self.end:
+        delta = (band * self._columns + col) * 7 + row
+        first = self._first_monday()
+        if not (self.start - first).days <= delta <= (self.end - first).days:
             return None
-        return d
+        return first + timedelta(days=delta)
