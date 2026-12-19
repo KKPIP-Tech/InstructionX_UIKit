@@ -78,7 +78,7 @@ class BlueprintCanvas(QWidget):
         edge_reconnected(object): 已有连线改接（``Edge``，保持原 ID）。
         edge_removed(str): 边被移除（边 id）。
         selection_changed(list): 选区变化时发送最终节点 ID，边可由 selected_edges() 读取。
-        selection_settled(list): 选区变化后发送，按下节点或分组时延至松手或取消。
+        selection_settled(list): 选区变化后发送，拖动选中时优先等落点帧提交。
 
     交互注记：``body_builder`` 注入的节点体容器被画布整体置为鼠标透明
     （``WA_TransparentForMouseEvents``），保证节点体区域按下仍能拖动
@@ -136,6 +136,9 @@ class BlueprintCanvas(QWidget):
         self._selected_edges = []
         self._selection_pending = False
         self._selection_unsettled = False
+        self._selection_timer = QTimer(self)
+        self._selection_timer.setSingleShot(True)
+        self._selection_timer.timeout.connect(self._settle_selection)
 
         # 网格平铺纹理缓存（键：间距档位 / 颜色 / DPR）
         self._grid_tile_cache = None
@@ -882,6 +885,7 @@ class BlueprintCanvas(QWidget):
         self.update()
 
     def _notify_selection(self) -> None:
+        self._selection_timer.stop()
         self._selection_unsettled = True
         self.selection_changed.emit(self.selected_nodes())
         self._settle_selection()
@@ -889,6 +893,7 @@ class BlueprintCanvas(QWidget):
     def _settle_selection(self) -> None:
         # 按下至松手期间只保留一次通知，不缓存对象或过时的节点列表。
         if (self._selection_unsettled and self._drag is None
+                and not self._selection_timer.isActive()
                 and not self._selection_pending and not self.graph._removal_depth):
             self._selection_unsettled = False
             self.selection_settled.emit(self.selected_nodes())
@@ -1032,6 +1037,7 @@ class BlueprintCanvas(QWidget):
                   if (node := self.graph.node(nid)) is not None}
         if not starts:
             return False
+        self._selection_timer.stop()
         self._drag = (QPointF(view_pos), starts)
         self._drag_moved = False
         return True
@@ -1184,6 +1190,11 @@ class BlueprintCanvas(QWidget):
         if self.graph.record_node_positions(starts, after):
             for nid, position in after.items():
                 self.node_moved.emit(nid, QPointF(position))
+            if (self._selection_unsettled and self._drag is None and self._ui_active
+                    and self._viewport.isVisible() and finish is not None):
+                # 默认视口在同步落点并提交后将计时器改为下一轮派发。
+                # 窗口被遮挡、设备重建等情况可能没有提交，保留有界等待。
+                self._selection_timer.start(80)
         self._settle_selection()
 
     # ------------------------------------------------------------------
@@ -1854,6 +1865,7 @@ class BlueprintCanvas(QWidget):
 
     def on_ui_deactivated(self) -> None:
         self._ui_active = False
+        self._selection_timer.stop()
         self._cancel_wire()
         self._cancel_drag()
         self._stop_view_input()
@@ -1870,6 +1882,7 @@ class BlueprintCanvas(QWidget):
         self._ui_active = True
         self._ensure_flow_timer()
         self._update_view()
+        self._settle_selection()
         for widget in self._node_widgets.values():
             if widget.node.status == "running":
                 widget._sync_activity()
