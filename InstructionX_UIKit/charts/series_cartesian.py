@@ -712,10 +712,13 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             return list(zip(x.tolist(), values[indices].tolist()))
         return [(i if xs is None else float(xs[i]), values[i]) for i in indices]
 
-    def _numeric_arrays(self, coord, rect):
+    def _numeric_arrays(self, coord, rect, *, direct=False):
+        """映射标量缓冲区。直接画实线时，阈值内也能一次映射所有原始点。"""
         if _np is None or not isinstance(coord, GridCoord):
             return None
-        if coord.x_axis.type != "value" or coord.y_axis.type != "value":
+        if coord.y_axis.type != "value":
+            return None
+        if coord.x_axis.type != "value" and not (direct and coord.x_axis.type == "category"):
             return None
         data = self.data_view()
         if not isinstance(data, NumericBuffer) or not isinstance(data.raw, _np.ndarray):
@@ -725,12 +728,16 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         if not options.enabled or not viewport_px:
             return None
         threshold = visible_threshold(viewport_px, options.safety)
-        if threshold < 2 or len(data) <= threshold:
+        if threshold < 2 or (len(data) <= threshold and not direct):
             return None
         raw = data.raw
         if raw.ndim != 1:
             return None
-        indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px))
+        if len(data) <= threshold:
+            # 与逐点布局一致，保留包括裁剪区外在内的所有点，不按像素桶取极值。
+            indices = _np.arange(len(data), dtype=_np.int64)
+        else:
+            indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px))
         values = _np.asarray(raw[indices], dtype=_np.float64)
         mapped = self._map_sampled_fast(coord, indices, values, as_points=False)
         if mapped is None:
