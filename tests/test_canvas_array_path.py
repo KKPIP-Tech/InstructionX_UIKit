@@ -42,5 +42,36 @@ def _():
     assert array_painter_path([], []).isEmpty()
 
 
+@check("只读跨步与反向数组的批量路径保持重复坐标，输入更新后旧路径独立")
+def _():
+    from InstructionX_UIKit.charts.canvas_paths import array_painter_path
+
+    rng = np.random.default_rng(1105)
+    data = rng.normal(size=4800)
+    data[10:22] = 3.0
+    xs, ys = data[::2], data[1::2]
+    xs.setflags(write=False)
+    ys.setflags(write=False)
+    for x, y in ((xs, ys), (xs[::-1], ys[::-1]), (xs[:1], ys[:1])):
+        path = array_painter_path(x, y)
+        assert path.elementCount() == path.commandsSize() == len(x)
+        assert path.commandsDataSize() == 2 * len(x)
+        for i in range(len(x)):
+            point = path.elementAt(i)
+            kind = QPainterPath.LineToElement if i else QPainterPath.MoveToElement
+            assert point.type == kind and point.x == x[i] and point.y == y[i]
+    old = array_painter_path(xs, ys)
+    expected = data.copy()
+    data.fill(0.0)
+    assert old != array_painter_path(xs, ys)
+    assert old == array_painter_path(expected[::2], expected[1::2])
+    try:
+        array_painter_path(xs, ys[:-1])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("长度不一致时应明确拒绝构造路径")
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)
