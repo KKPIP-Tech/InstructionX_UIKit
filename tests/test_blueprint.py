@@ -369,6 +369,76 @@ def _():
     assert_true(not index._large and not index._cells)
 
 
+@check("画布活动边与全量顺序、流动绘制和同 ID 撤销重建一致")
+def _():
+    import random
+    from InstructionX_UIKit.blueprint.canvas_scene import (
+        _edge_paths, blueprint_flow_key, blueprint_scene_key, build_blueprint_flow,
+    )
+
+    graph = BlueprintGraph()
+    for i in range(70):
+        node = BlueprintNode("sample", str(i), node_id=str(i))
+        node.add_input("in")
+        node.add_output("out")
+        node.pos = QPointF(i * 160, 40)
+        graph.add_node(node)
+        if i:
+            graph.add_edge(str(i - 1), "out", str(i), "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(900, 555)
+
+    def verify():
+        expected = tuple((k, e.hovered, e.selected, e.flowing)
+                         for k, e in canvas._edge_widgets.items()
+                         if e.hovered or e.selected or e.flowing)
+        key = blueprint_scene_key(canvas)
+        assert key.active_edges == expected
+        assert key.active_edges is canvas._active_edge_states()
+        assert blueprint_flow_key(canvas) == blueprint_flow_key(canvas, key)
+        reference = []
+        _edge_paths(reference, canvas, canvas._edge_spatial_index.query(canvas._visible_scene_rect()), True)
+        layer = build_blueprint_flow(canvas)
+        if layer is not None:
+            assert layer.commands[3:-1] == tuple(reference)
+        else:
+            assert not reference
+        return key
+
+    try:
+        rng = random.Random(44)
+        edges = list(canvas._edge_widgets.values())
+        for _ in range(100):
+            edge = rng.choice(edges)
+            field = rng.choice(["hovered", "selected", "flowing"])
+            snapshot = verify()
+            setattr(edge, field, not getattr(edge, field))
+            assert snapshot != verify()
+        canvas._update_edge_hover(QPointF(-360, -320))
+        assert not any(e.hovered for e in edges)
+        canvas._tick_flow()
+        verify()
+        key = edges[0].edge.id
+        edges[0].set_flowing(True)
+        graph.remove_edge(key)
+        verify()
+        assert graph.undo()
+        new = canvas.edge_widget(key)
+        assert new is not edges[0] and not new.flowing
+        edges[0].hovered = True
+        verify()
+        new.flowing = True
+        verify()
+        graph.clear()
+        verify()
+        assert not canvas._active_edge_ids
+        canvas._tick_flow()
+        assert not canvas._flow_timer.isActive()
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+
+
 @check("图模型：节点元数据搜索")
 def _():
     graph = BlueprintGraph()

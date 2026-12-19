@@ -81,7 +81,7 @@ def _():
             time.sleep(0.005)
 
 
-@check("同帧几何、连线状态与流动层共用一次遍历，原地修改不污染旧键")
+@check("同帧几何与流动层共用活动边快照，不扫描全部边且原地修改不污染旧键")
 def _():
     from InstructionX_UIKit.blueprint.canvas_scene import (
         blueprint_flow_key, blueprint_scene_key, build_blueprint_scenes,
@@ -117,7 +117,7 @@ def _():
         assert len(scene.active_edges) == 3
         build_blueprint_scenes(canvas, scene)
         flow = blueprint_flow_key(canvas, scene)
-        assert canvas._edge_widgets.scans == 1
+        assert canvas._edge_widgets.scans == 0
         assert flow == blueprint_flow_key(canvas)
         assert len(flow[-1]) == 1 and flow[-1][0][0] == moving.edge.id
         canvas._wire.end.setX(80)
