@@ -118,6 +118,39 @@ def exercise_controls(window, page, charts):
     assert calendars == 2
 
 
+def exercise_live(window, page, massive):
+    """通过侧栏切页，检查采样、计时、绘制均回到同一会话。"""
+    chart = massive.chart
+    top = chart.mapTo(page.widget(), QPoint()).y()
+    page.verticalScrollBar().setValue(top - (page.viewport().height() - chart.height()) // 2)
+    QTest.qWait(120)
+    massive.form.controls["live"].setChecked(True)
+    try:
+        session, sensor = massive._sess, massive._sensor
+        assert session is not None and sensor is not None
+        deadline = time.monotonic() + 5
+        while session.ring.total_written < 64 and time.monotonic() < deadline:
+            QTest.qWait(30)
+        assert session.ring.total_written >= 64 and sensor.isRunning()
+        click_page(window, "tokens")
+        paused, elapsed = session.ring.total_written, massive._live_elapsed()
+        QTest.qWait(250)
+        assert not sensor.isRunning() and not massive._fps_timer.isActive()
+        assert not session._timer.isActive()
+        assert session.ring.total_written == paused and massive._live_elapsed() == elapsed
+        click_page(window, "charts")
+        deadline = time.monotonic() + 5
+        while session.ring.total_written < paused + 64 and time.monotonic() < deadline:
+            QTest.qWait(30)
+        assert session is massive._sess and sensor is massive._sensor and sensor.isRunning()
+        assert massive._fps_timer.isActive() and session._timer.isActive()
+        assert session.ring.total_written >= paused + 64 and massive._live_elapsed() > elapsed
+        QTest.qWait(250)
+        inspect_rows(window, page, [chart], "实时采集暂停并恢复后")
+    finally:
+        massive.stop()
+
+
 def exercise(window):
     """由 main.py 创建应用、设置主题、显示窗口并进入正常事件循环。"""
     counts = Counter()
@@ -183,6 +216,7 @@ def exercise(window):
             wall.clear_button.click()
             QTest.qWait(120)
             assert not wall.charts and len(page.findChildren(ChartWidget)) == 28
+            exercise_live(window, page, massive)
             assert not invalid, ("图表绘制时无数据或尺寸过期", invalid[:8])
             print(f"[通过] 检查 {sum(counts.values())} 次绘制，首帧、布局和换肤均有对应场景")
     finally:
