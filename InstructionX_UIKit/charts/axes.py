@@ -152,9 +152,7 @@ class Coord:
     #: 供 ChartWidget.coord_for 按 series.coordinateSystem 匹配。
     kind = ""
 
-    #: 轴范围重算计数（``set_series`` 每次执行自增）。
-    #: 静态层（坐标轴/网格/刻度文字）的缓存键用它判断「轴相关的东西是否变了」：
-    #: 若沿用 option 版本号，纯数据更新也会让整幅静态位图重建（实测 8.15 ms/帧）。
+    #: 轴范围重算计数。重算结果可能相同，静态层单独核对解析后的轴与刻度。
     data_extent_version = 0
 
     def __init__(self, chart=None, option: dict = None):
@@ -208,14 +206,6 @@ def _iter_data_values(data):
                     yield float(sub)
         elif isinstance(v, Real) and not isinstance(v, bool):
             yield float(v)
-
-
-#: 数据对象标识 → (min, max) 的极值缓存。
-#: 轴范围只取决于 series 数据本身（不含 dataZoom 窗口），而 ``ChartWidget._rebuild``
-#: 在**每次缩放 / 平移 / 数据更新**时都会重算——百万点逐点扫描要 400 ms 以上，
-#: 是缩放卡顿的真正来源。按数据对象身份缓存后，缩放时零成本。
-_EXTENT_CACHE: dict = {}
-_EXTENT_CACHE_LIMIT = 64
 
 
 def _numeric_extent(data):
@@ -292,14 +282,14 @@ _MARKER_AXIS_PAD = 0.03
 
 
 def _series_extent(data, key):
-    """带缓存的系列极值。
+    """按目标轴计算本次提交的系列极值。
 
     ``key`` 为目标轴：``"y"`` 取 y 值，``"x"`` 取自带 x 值。**标量数据没有
     自带 x**（渲染器按下标取值），此时 ``"x"`` 返回 ``None``，由调用方改用
     ``[0, n-1]`` 的下标范围。
 
-    缓存键用数据对象的 ``id`` 与长度，并**同时持有该对象的强引用**——否则
-    对象被回收后 ``id`` 可能被复用，造成把别的数据的极值当成自己的。
+    缩放直接使用坐标系保存的全量范围。这里不持有已被替换的数据，
+    也不会把同一可变容器再次提交后的极值误判为旧值。
     """
     if _np is not None and isinstance(data, _np.ndarray):
         if data.ndim == 2:
@@ -307,20 +297,10 @@ def _series_extent(data, key):
             column = 1 if key == "y" else 0
             return _numeric_extent(data[:, column]) if data.shape[1] > column else None
         return _numeric_extent(data) if data.ndim == 1 and key == "y" else None
-    ck = (id(data), len(data) if hasattr(data, "__len__") else 0, key)
-    hit = _EXTENT_CACHE.get(ck)
-    if hit is not None and hit[0] is data:
-        return hit[1]
     if key == "y":
         ext = _numeric_extent(data)
-        if ext is None:
-            ext = _structured_extent(data, 1)
-    else:
-        ext = _x_extent(data)
-    if len(_EXTENT_CACHE) >= _EXTENT_CACHE_LIMIT:
-        _EXTENT_CACHE.clear()
-    _EXTENT_CACHE[ck] = (data, ext)
-    return ext
+        return ext if ext is not None else _structured_extent(data, 1)
+    return _x_extent(data)
 
 
 def _x_extent(data):
@@ -515,6 +495,9 @@ class AxisModel:
         self._ticks = [0.0, 1.0]
 
     # -- 范围 ------------------------------------------------------------
+    def _fixed_range(self) -> bool:
+        return (_opt_bound(self.min) is not None and _opt_bound(self.max) is not None)
+
     def set_extent(self, data_min: float = None, data_max: float = None,
                    segments: int = 5) -> None:
         """按数据范围计算 value 轴 nice ticks（min/max 可覆盖端点）。
@@ -772,16 +755,20 @@ class GridCoord(Coord):
                                                         "grid")]
         self._horizontal_bars = self.y_axis.type == "category" and any(
             s.get("type") in ("bar", "pictorialBar") for s in grid_series)
+        value_axis = self.x_axis if self._horizontal_bars else self.y_axis
+        if value_axis.type == "value":
+            if value_axis._fixed_range():
+                value_axis.set_extent()
+            else:
+                value_axis.set_extent(*_grid_value_extent(grid_series))
         if self._horizontal_bars:
             # 水平条的值在 x 轴，必须在 dataZoom 保存并裁剪完整范围前确定。
-            self.x_axis.set_extent(*_grid_value_extent(grid_series))
             if not self.y_axis.categories:
                 count = max((len(_data_sequence(s.get("data"))) for s in grid_series),
                             default=0)
                 self.y_axis.vmin, self.y_axis.vmax = 0, count
             self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
             return
-        self.y_axis.set_extent(*_grid_value_extent(grid_series))
         if self.x_axis.type == "value" or not self.x_axis.categories:
             # 需要补「隐式下标范围」的两种情形：
             # - value 轴：标量数据（``data: [y, ...]``）没有自带 x，各渲染器按

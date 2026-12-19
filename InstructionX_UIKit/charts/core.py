@@ -919,7 +919,7 @@ class ChartWidget(QWidget):
         self._series_state = {}  # name -> bool（legend 显隐状态）
         self._opt_version = 0    # option 版本号（set_option/update_option 递增）
         self._layout_key = None  # 布局缓存键（脏标记，见 invalidate_layout）
-        #: 流式入口记录的各系列数据长度（仅在长度变化时重算轴范围）
+        #: 会话限制自动量程更新频率时，长度变化仍要立即同步横轴。
         self._stream_len = {}
         self.title = Title()
         self.legend = Legend(self)
@@ -1518,8 +1518,7 @@ class ChartWidget(QWidget):
         本方法的行为：
 
         - 数据按引用持有（``NumericBuffer``，零拷贝），与 ``set_option`` 一致；
-        - 只失效**布局缓存**（数据变了要重新采样映射），不动静态层缓存
-          ——坐标轴范围未变时静态层照旧命中；
+        - 即使长度不变也同步自动范围和显式横坐标，轴与刻度不变时复用静态层；
         - 不启动入场动画（动画会让新点延迟可见，且会禁用布局缓存）；
         - 不重建渲染器实例，故调用方持有的 ``opt`` 增量（如 ``gpuDirect``）
           与 RHI 资源身份都保持稳定。
@@ -1547,11 +1546,19 @@ class ChartWidget(QWidget):
                 return False
         except (TypeError, KeyError, IndexError):
             return False
+        previous = series_option.get("data")
         renderers[idx].opt["data"] = data
         series_option["data"] = data
         length_changed = self._stream_len.get(idx) != length
         self._stream_len[idx] = length
-        if length_changed or refresh_axes is True or y_range is not None:
+        if refresh_axes is None:
+            # 公开入口也接受同长度的新横坐标和量程。固定纵轴的标量流只需看长度。
+            coord = self.coord_for(series_option)
+            refresh_axes = not (
+                isinstance(coord, GridCoord) and coord.y_axis.type == "value"
+                and coord.y_axis._fixed_range()
+                and isinstance(previous, NumericBuffer) and isinstance(data, NumericBuffer))
+        if length_changed or refresh_axes or y_range is not None:
             if y_range is not None:
                 low, high = y_range
                 axis_option = self._option.get("yAxis")
@@ -1567,8 +1574,6 @@ class ChartWidget(QWidget):
                         axis.min = low
                         axis.max = high
             self._refresh_axes_extent()
-            self._static_key = None
-            self._series_key = None
         self._layout_key = None
         self._paint_only_dirty = True
         # 会话重新激活时会同步写回最新窗口，保留调用方暂停前启动的动画。
@@ -1579,7 +1584,7 @@ class ChartWidget(QWidget):
         return True
 
     def _refresh_axes_extent(self) -> None:
-        """让各坐标系按当前 option 重算轴范围（流式入口在数据长度变化时调用）。
+        """让各坐标系按当前 option 重算轴范围，同步可视窗口。
 
         复用 ``set_series`` 的既有实现，避免两处范围推导逻辑分叉；坐标系
         各自已对数据形态做容灾，异常只记录不抛出（与布局路径一致）。
@@ -2053,9 +2058,7 @@ class ChartWidget(QWidget):
         dz = tuple((getattr(c, "start", 0.0), getattr(c, "end", 100.0))
                    for c in self._components
                    if getattr(c, "option_key", "") == "dataZoom")
-        return (self._opt_version, self.width(), self.height(), theme, sel, dz, tuple(axes),
-                tuple(getattr(c, "data_extent_version", 0)
-                      for c in self._coords))
+        return (self._opt_version, self.width(), self.height(), theme, sel, dz, tuple(axes))
 
     def invalidate_static_layer(self) -> None:
         """使静态层缓存失效（option / 尺寸 / 主题变化时调用）。"""
