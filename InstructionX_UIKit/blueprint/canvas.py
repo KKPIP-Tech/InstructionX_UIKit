@@ -255,6 +255,39 @@ class BlueprintCanvas(QWidget):
         """当前缩放系数。"""
         return self._zoom
 
+    def iter_prepare_view(self, batch_size: int = 64):
+        """按批准备当前视野内的原生引脚和可用的矢量缓存，返回进度迭代器。
+
+        在 GUI 线程中按需迭代，每次返回（阶段、已处理数、该阶段总数）。
+        阶段为 nodes 或 edges。调用方负责调度，可随时停止或关闭迭代器。
+        图结构变化或画布销毁后停止，未完成的准备不影响正常显示。
+        """
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError("batch_size 必须为正整数")
+        return self._prepare_view_batches(batch_size)
+
+    def _prepare_view_batches(self, batch_size):
+        if not isValid(self):
+            return
+        viewport = self._viewport
+        revision = self.graph.revision
+        ids = self._spatial_index.query(self._visible_scene_rect())
+        prepare_node = getattr(viewport, "_prepare_node_commands", None)
+        for start in range(0, len(ids), batch_size):
+            if not isValid(self) or viewport is not self._viewport or revision != self.graph.revision:
+                return
+            group = ids[start:start + batch_size]
+            for node_id in group:
+                widget = self._node_widgets.get(node_id)
+                if widget is not None:
+                    widget._ensure_handles()
+                    if prepare_node is not None:
+                        prepare_node(widget)
+            yield "nodes", start + len(group), len(ids)
+        if (isValid(self) and viewport is self._viewport and revision == self.graph.revision
+                and hasattr(viewport, "_prepare_edge_batches")):
+            yield from viewport._prepare_edge_batches(batch_size)
+
     def center_on(self, node_id: str) -> None:
         """把视图中心对准某节点（缩放不变）。
 
