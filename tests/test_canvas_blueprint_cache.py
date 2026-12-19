@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.pop("QT_QPA_PLATFORM", None)
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
-from PySide6.QtCore import QEvent, QPointF
+from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
@@ -370,10 +370,21 @@ def _():
         edge = next(iter(canvas._edge_widgets.values()))
         edge.set_flowing(True)
         canvas._ensure_flow_timer()
+        timer = canvas._flow_timer
+        assert timer.isActive() and timer.interval() == 50
+        assert timer.timerType() == Qt.TimerType.PreciseTimer
         QTest.qWait(100)
         previous = viewport._flow_key
         QTest.qWait(150)
         assert previous and previous != viewport._flow_key
+        canvas.on_ui_deactivated()
+        frozen = edge._dash_offset
+        QTest.qWait(120)
+        assert not timer.isActive() and edge._dash_offset == frozen
+        canvas.on_ui_activated()
+        QTest.qWait(150)
+        assert timer.isActive() and edge._dash_offset < frozen
+        assert timer.timerType() == Qt.TimerType.PreciseTimer and timer.interval() == 50
         canvas.hide()
         edge.set_flowing(False)
         first.set_title("恢复显示")
