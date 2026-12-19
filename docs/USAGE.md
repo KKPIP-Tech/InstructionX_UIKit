@@ -1325,6 +1325,10 @@ diagnostics = docks.restore_layout(snapshot, include_toolbars=True)
 ```
 
 `TabWorkspace` 通过稳定 ID 管理标签顺序和关闭请求，标签内容由调用方提供。
+当标签标题获得焦点时，按方向键切换，按 Delete 请求关闭当前标签。
+仅启用且可见的默认关闭按钮支持该操作。长按不会连续请求关闭，
+内容编辑器内的 Delete 仍交给编辑器。宿主决定是否移除标签。
+普通 `Tabs` 开启默认关闭按钮后也可通过 Delete 发出 `tabCloseRequested`。
 
 ```python
 from InstructionX_UIKit import TabWorkspace
