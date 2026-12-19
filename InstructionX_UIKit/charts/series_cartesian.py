@@ -504,8 +504,8 @@ def _pin_endpoints(entries, data, xs=None):
     return merged
 
 
-def _line_window(coord, n, xs):
-    """折线可见区间 [lo, hi)，显式横坐标仅在单调时才可按连续下标截取。"""
+def _index_window(coord, n, xs):
+    """可见区间 [lo, hi)，显式横坐标仅在单调时才可按连续下标截取。"""
     if not isinstance(coord, GridCoord):
         return 0, n
     axis = coord.x_axis
@@ -594,7 +594,7 @@ class LineSeriesRenderer(SeriesRenderer):
     def _line_indices(self, coord, values, xs, threshold, buckets):
         """只在可见区间内分桶，另取跨边界线段和光滑曲线所需的相邻点。"""
         n = len(values)
-        lo, hi = _line_window(coord, n, xs)
+        lo, hi = _index_window(coord, n, xs)
         margin = 2 if self.opt.get("smooth") else 1
         start, stop = max(0, lo - margin), min(n, hi + margin)
         if lo == hi and lo in (0, n):
@@ -1116,71 +1116,66 @@ class ScatterSeriesRenderer(SeriesRenderer):
         opts = sampling_options(self.opt)
         return bool(raw) or opts.enabled
 
-    def _large_x_values(self, coord, single):
-        """``large`` 聚合所需的 x 序列；无需显式 x 时返回 ``None``。
-
-        标量数据（``NumericBuffer`` / 数值列表）在数值 x 轴下的 x 即**下标**。
-        若误用「桶中点下标」当 x，下标量级（0..n-1）会远超实际 x 轴范围
-        （标量数据的 x 轴范围是 [0,1]），点会被全部映射到坐标区之外——
-        实测百万散点整幅**空白**。故此处与折线同样按下标取值。
-        """
-        if single:
-            return None
-        data = self.data_view()
-        n = len(data)
-        if n == 0:
-            return None
-        if isinstance(data, NumericBuffer) or (
-                _np is not None and isinstance(data, _np.ndarray)):
-            if _np is not None:
-                return _np.arange(n, dtype=_np.float64)
-            return list(range(n))
-        # 结构型数据（[x, y] 对）：取各点的真实 x
-        out = []
-        for i in range(n):
-            x, _y = parse_data_point(data[i], i)
-            out.append(x if isinstance(x, (int, float))
-                       and not isinstance(x, bool) else i)
-        return out
-
-    def _large_dots(self, coord, rect):
-        """按像素桶聚合散点，返回 ``[dot, ...]`` 或 ``None``（未聚合）。"""
+    def _large_dots(self, coord, rect, fixed):
+        """只聚合可见标量数据，窗口足够窄时恢复原始点径与下标。"""
         if rect is None:
             return None
-        plot_rect = getattr(coord, "plot", None)
-        px = None
-        getter = getattr(plot_rect, "width", None)
-        if callable(getter):
-            px = getter()
-        if not isinstance(px, (int, float)) or px <= 0:
-            px = rect.width() if callable(getattr(rect, "width", None)) \
-                else rect.width
-        if not isinstance(px, (int, float)) or px <= 0:
+        plot = getattr(coord, "plot", None)
+        px = plot.width() if plot is not None else rect.width()
+        if px <= 0:
             return None
-        opts = sampling_options(self.opt)
         data = self.data_view()
         n = len(data)
-        threshold = visible_threshold(px, opts.safety)
+        threshold = visible_threshold(px, sampling_options(self.opt).safety)
         if threshold < 2 or n <= threshold:
             return None
-        single = getattr(coord, "kind", "") == "singleAxis"
-        xs = self._large_x_values(coord, single)
-        buckets, done = column_aggregate(data, bucket_count(px),
-                                         x_values=xs)
-        if not done or not buckets:
+        # 结构数据的横坐标和第三维有独立含义，保留原有逐点绘制语义。
+        if not isinstance(data, NumericBuffer):
+            if _np is not None and isinstance(data, _np.ndarray):
+                if data.ndim != 1 or data.dtype.kind not in "iuf":
+                    return None
+            elif any(not isinstance(v, numbers.Real) or isinstance(v, bool) for v in data):
+                return None
+        raw = data.raw if isinstance(data, NumericBuffer) else data
+        lo, hi = _index_window(coord, n, None)
+        if hi <= lo:
+            return []
+        buckets = bucket_count(px)
+        if hi - lo <= max(threshold, buckets):
+            radius = self._symbol_radius(fixed, None, 0., 1.)
+            dots = []
+            for i in range(lo, hi):
+                y = _to_float(raw[i], None)
+                if y is not None:
+                    dots.append({"pt": coord.map_point(i, y), "r": radius, "value": y,
+                                 "index": i, "x": i})
+            return dots
+        aggregated, done = column_aggregate(raw[lo:hi], buckets)
+        if not done:
             return None
         dots = []
-        for b in buckets:
-            try:
-                pt = coord.map_point(b["value"]) if single \
-                    else coord.map_point(b["x"], b["value"])
-            except Exception:
-                continue
-            dots.append({"pt": pt, "r": 3.0, "value": b["value"],
-                         "index": int(b["index"]),
-                         "x": b["x"], "count": b["count"],
-                         "min": b["min"], "max": b["max"]})
-        return dots or None
+        for b in aggregated:
+            i = lo + b["index"]
+            dots.append({"pt": coord.map_point(i, b["value"]), "r": 3.0,
+                         "value": b["value"], "index": i, "x": i,
+                         "count": b["count"], "min": b["min"], "max": b["max"]})
+        self._aggregated = True
+        return dots
+
+    @staticmethod
+    def _symbol_radius(size, third, zmin, zmax):
+        if isinstance(size, (list, tuple)) and len(size) >= 2:
+            # 点径区间按数据第三维线性映射。
+            lo = max(1.0, (_to_float(size[0], 6.0) or 6.0) / 2)
+            hi = max(lo, (_to_float(size[1], 24.0) or 24.0) / 2)
+        elif isinstance(size, numbers.Real):
+            return max(1.0, size / 2)
+        elif third is not None:
+            lo, hi = 3.0, 12.0
+        else:
+            return 4.0
+        f = .5 if zmax == zmin or third is None else (third - zmin) / (zmax - zmin)
+        return _lerp(lo, hi, f)
 
     # -- 布局 -------------------------------------------------------------
     def _third_dim(self, item):
@@ -1203,10 +1198,9 @@ class ScatterSeriesRenderer(SeriesRenderer):
         # 能力），改为按像素桶聚合，每桶一个图元。阈值与折线同源：可见点数
         # 未超视口像素量级时不聚合。
         if self._large_enabled() and not single:
-            agg = self._large_dots(coord, rect)
-            if agg is not None:
-                self._dots = agg
-                self._aggregated = True
+            dots = self._large_dots(coord, rect, fixed)
+            if dots is not None:
+                self._dots = dots
                 return
         thirds = [self._third_dim(it) for it in self.data_view()]
         known = [t for t in thirds if t is not None]
@@ -1220,22 +1214,7 @@ class ScatterSeriesRenderer(SeriesRenderer):
                 pt = coord.map_point(y) if single else coord.map_point(x, y)
             except Exception:
                 continue
-            if isinstance(fixed, (list, tuple)) and len(fixed) >= 2:
-                # symbolSize: [min, max] —— 第三维映射到该区间（ECharts 语义）。
-                # 此前只接受标量，导致「点径」控件在开启第三维映射时完全失效。
-                lo_r = max(1.0, (_to_float(fixed[0], 6.0) or 6.0) / 2)
-                hi_r = max(lo_r, (_to_float(fixed[1], 24.0) or 24.0) / 2)
-                span = zmax - zmin
-                f = 0.5 if span == 0 else (thirds[i] - zmin) / span if thirds[i] is not None else 0.5
-                r = _lerp(lo_r, hi_r, f)
-            elif fixed is not None:
-                r = max(1.0, fixed / 2)
-            elif thirds[i] is not None:
-                span = zmax - zmin
-                f = 0.5 if span == 0 else (thirds[i] - zmin) / span
-                r = _lerp(6.0, 24.0, f) / 2
-            else:
-                r = 4.0
+            r = self._symbol_radius(fixed, thirds[i], zmin, zmax)
             self._dots.append({"pt": pt, "r": r, "value": y,
                                "index": i, "x": x})
         if single and self.visible:
