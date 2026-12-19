@@ -138,6 +138,28 @@ def _():
         close_editor(editor)
 
 
+@check("无缩进文档跳过逐行扫描，编辑产生缩进后恢复折叠与括号深度")
+def _():
+    editor = CodeEditor()
+    try:
+        with patch.object(editor, "_line_indents", wraps=editor._line_indents) as scan:
+            editor.set_text("甲(\r\n乙\u2028  软换行\u2029丙)\n" + "正文\n" * 5000)
+            assert not editor.fold_points() and not scan.called
+            assert editor._bracket_start_depths()[:4] == [0, 1, 1, 0]
+            cursor = editor.text_area().textCursor()
+            cursor.setPosition(editor.text_area().document().findBlockByNumber(1).position())
+            cursor.insertText("\u00a0\t[")
+            editor._recompute_folds()
+            assert scan.call_count == 1 and editor.fold_points() == {1: 2}
+            assert editor._bracket_start_depths()[:4] == [0, 1, 2, 1]
+            editor.fold(1)
+            editor.set_text("无缩进\n尾")
+            assert not editor.fold_points() and not editor.folded_lines()
+            assert editor.text_area().document().lastBlock().isVisible()
+    finally:
+        close_editor(editor)
+
+
 @check("文本、光标、只读、诊断与折叠")
 def _():
     editor = make_editor("def foo():\n    return 1\n" * 30)
