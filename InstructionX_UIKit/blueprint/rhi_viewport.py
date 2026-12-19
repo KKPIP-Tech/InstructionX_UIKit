@@ -167,10 +167,10 @@ class _RhiViewport(_ViewportMixin, QWidget):
         return self._canvas
 
     def _mouse_event(self, target, event):
-        view_position = event.position().toPoint()
-        global_position = self._container.mapToGlobal(view_position)
+        # 命中控件后保留原始浮点位置，使快照输入与原生子控件的位移一致。
+        global_position = self._container.mapToGlobal(event.position())
         local = target.mapFromGlobal(global_position)
-        return QMouseEvent(event.type(), QPointF(local), QPointF(global_position),
+        return QMouseEvent(event.type(), local, global_position,
                            event.button(), event.buttons(), event.modifiers())
 
     def _send_mouse(self, event):

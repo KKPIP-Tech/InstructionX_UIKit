@@ -976,7 +976,8 @@ class BlueprintCanvas(QWidget):
 
     def view_pos_of_event(self, obj, event) -> QPointF:
         """把子控件上的事件坐标换算为画布视图坐标。"""
-        return QPointF(obj.mapTo(self, event.position().toPoint()))
+        # 小数缩放下，按下和移动若分别取整会把不足阈值的移动误判为拖动。
+        return obj.mapTo(self, event.position())
 
     # -- 节点拖动 ---------------------------------------------------------
     def _node_press(self, widget: NodeWidget, view_pos: QPointF, modifiers) -> None:
