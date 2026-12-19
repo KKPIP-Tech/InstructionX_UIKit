@@ -1114,6 +1114,10 @@ QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled, QDateEdit::d
 QTimeEdit::down-arrow:disabled, QDateTimeEdit::down-arrow:disabled {{
     {img('chev_down_dis')}
 }}
+/* 日期弹层使用下拉子控件，原生立体边框会越过输入框右侧圆角。 */
+QDateEdit::drop-down {{
+    background-color: transparent; border: none;
+}}
 
 /* 下拉框 */
 QComboBox {{
