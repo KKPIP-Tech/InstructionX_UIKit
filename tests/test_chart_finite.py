@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 import numpy as np
 from PySide6.QtWidgets import QApplication
 
-from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.charts import ChartWidget, parse_data_point
 from InstructionX_UIKit.charts.axes import _grid_value_extent, _series_extent
 from InstructionX_UIKit.charts.data import NumericBuffer
 from InstructionX_UIKit.theme import ThemeManager
@@ -93,6 +93,32 @@ def _():
         chart.update_option({"yAxis": {"min": 0, "max": 42}})
         assert chart.set_stream_data(samples)
         assert chart.primary_coord().y_axis.vmax == 42
+    finally:
+        chart.close()
+
+
+@check("普通折线的断点、坐标对和悬停在缓冲区切换前后语义一致")
+def _():
+    for invalid in (None, np.nan, np.inf, -np.inf, 10 ** 400):
+        assert parse_data_point(invalid, 12) == (12, None)
+        assert parse_data_point({"value": ["甲", invalid]}, 10) == ("甲", None)
+        assert parse_data_point([invalid, 12], 10)[1] is None
+    assert parse_data_point({"value": ["乙", 3.]}) == ("乙", 3.)
+    chart = make_chart([4.] * 8)
+    try:
+        for size in (8, 255, 256, 500):
+            for invalid in (None, np.nan, np.inf, -np.inf):
+                values = [4.] * size
+                values[size // 2] = invalid
+                for data in (values, np.asarray(values, dtype=float),
+                             [[i, value] for i, value in enumerate(values)]):
+                    assert chart.set_stream_data(data)
+                    chart._layout_all()
+                    renderer = chart.series_renderers[0]
+                    assert len(renderer._points) == size and renderer._points[size // 2] is None
+                    assert renderer.value_at_index(size // 2) is None
+                    assert renderer.value_at_index(size // 2 + 1)["value"] == 4.
+                    assert renderer.hit_test(chart.primary_coord().map_point(size // 2, 0)) is None
     finally:
         chart.close()
 
