@@ -140,6 +140,34 @@ def main() -> int:
             assert changes == [True, False] and grid._empty_label.text() == "没有匹配记录"
             grid.close()
 
+    def audit_overlays() -> None:
+        from tools.audit_components import audit_widget
+
+        model = DataModel(["甲", "乙"])
+        grid = DataGrid(model)
+        grid.resize(360, 160)
+        grid.show()
+        app.processEvents()
+        label = grid._empty_label
+
+        def collision():
+            return any(issue.kind == "COLLIDE" for issue in audit_widget(grid, "data_grid"))
+
+        assert label.isVisible() and not collision()
+        label.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+        assert collision()
+        label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        label.move(label.x(), label.y() - 5)
+        assert collision()
+        label.setGeometry(grid.viewport().geometry())
+        assert not collision()
+        model.append_rows([[1, 2]])
+        app.processEvents()
+        assert not label.isVisible() and not collision()
+        label.show()
+        assert collision()
+        grid.close()
+
     def column_state_round_trip() -> None:
         grid = DataGrid(model=DataModel(["a", "b", "c"], [["1", "2", "3"]]))
         grid.resize(500, 200)
@@ -166,6 +194,7 @@ def main() -> int:
     check("模型替换与旧模型监听清理", empty_state_tracks_model)
     check("冻结区空态与增量加载提示不改变选区和滚动位置", loading_and_incremental_data)
     check("小窗口收起放不下的提示，恢复尺寸后仍显示最新加载状态并允许鼠标穿透", status_bounds)
+    check("版面审计仍报告拦截鼠标、偏离视口或覆盖已有数据的错误提示", audit_overlays)
     check("列顺序、宽度和显隐状态", column_state_round_trip)
     return 1 if _FAILURES else 0
 
