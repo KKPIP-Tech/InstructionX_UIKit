@@ -22,6 +22,7 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import T, ThemeManager
 from run_canvas_line_features import series_ink_bbox
 from tests.perf.backend_policy import verify_rhi
+from tests.perf.qt_workspace import passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -48,10 +49,10 @@ def check(name):
 
 def make_view(chart):
     from InstructionX_UIKit.charts.canvas_series import CanvasHeatmapChartViewport
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasHeatmapChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
 
@@ -137,6 +138,9 @@ def assert_matches(viewport, chart, name):
         if component.option_key != "visualMap":
             continue
         bar = component._bar
+        for box in [bar] + [rect for _, rect, _ in component._labels()]:
+            assert not box.intersects(chart._content_rect())
+            assert all(not cell["rect"].intersects(box) for cell in renderer._cells)
         for fraction in (0.15, 0.5, 0.85):
             point = bar.center() if component.orient == "vertical" else None
             if point is None:

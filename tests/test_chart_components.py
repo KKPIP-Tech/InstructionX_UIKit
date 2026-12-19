@@ -601,6 +601,31 @@ def _():
     chart.deleteLater()
 
 
+@check("色条和端点标签在绘图区外，长数字、图例和数据格互不遮挡")
+def _():
+    from demo.pages.charts import _build_calendar_coord, _build_heatmap_grid
+
+    for width, height in [(384, 264), (516, 264), (1000, 520)]:
+        for orient in ("vertical", "horizontal"):
+            for option in (_build_heatmap_grid({"visualMap": True, "ramp": "warm"}),
+                           _build_calendar_coord({"year": 2026, "cell": "auto"})):
+                chart = make_chart(width, height)
+                option["visualMap"].update(orient=orient, min=-12345.67, max=123456.78)
+                chart.set_option(option)
+                chart.anim.stop()
+                chart.anim.set_progress(1.0)
+                chart._layout_all(force=True)
+                vm = find_comp(chart, VisualMapComponent)
+                cells = chart.series_renderers[0]._cells
+                assert cells and not vm._bar.isEmpty()
+                for rect in [vm._bar] + [box for _, box, _ in vm._labels()]:
+                    assert QRectF(chart.rect()).contains(rect), rect
+                    assert not rect.intersects(chart._content_rect()), rect
+                    assert not rect.intersects(chart.legend.rect), rect
+                    assert all(not cell["rect"].intersects(rect) for cell in cells)
+                chart.deleteLater()
+
+
 @check("timeline：切帧更新 option + 播放按钮切换")
 def _():
     chart = make_chart()
