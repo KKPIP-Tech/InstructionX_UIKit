@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """交互冒烟测试（开发辅助，不属于 Kit 运行时）。
 
-只做一件事：**用真实鼠标事件点击**，而不是直接调内部方法。
+用 QTest 向导航项派发鼠标事件，检查信号、搜索、选中态和换肤。
 
 起因：早期版本的截图验证全部通过，但因为截图脚本直接调用
 ``MainWindow.navigate()``，绕过了「导航项点击 -> 信号 -> 主窗口」这条链路，
@@ -60,7 +60,16 @@ def _click(app, widget) -> None:
 
 
 def main() -> int:
+    previous = sys.excepthook
+    _SEEN_TRACEBACKS.clear()
     sys.excepthook = _hook
+    try:
+        return _exercise()
+    finally:
+        sys.excepthook = previous
+
+
+def _exercise() -> int:
     app = QApplication(sys.argv)
     ThemeManager.instance().apply(app)
 
@@ -109,7 +118,7 @@ def main() -> int:
     sb = win._sidebar._search
     sb.setText("表格")
     _pump(app, 150)
-    visible = [it for _c, items in win._sidebar._categories for it in items if it.isVisible()]
+    visible = [item for _, _, item in win.nav_leaves() if item.isVisible()]
     if not visible:
         failures.append("搜索『表格』后没有可见导航项")
     else:
@@ -136,14 +145,14 @@ def main() -> int:
         print("[ok] 亮/暗主题切换往返正常")
 
     # ---- 汇总 ----
-    stray = [t for t in _SEEN_TRACEBACKS
-             if "Traceback" in t and "AttributeError" in t]
-    if stray:
-        failures.append(f"事件循环中出现 {len(stray)} 处未捕获异常")
-
+    win.close()
+    win.deleteLater()
     app.processEvents()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     app.processEvents()
+    if _SEEN_TRACEBACKS:
+        failures.append(f"事件循环中出现 {len(_SEEN_TRACEBACKS)} 处未捕获异常")
+        failures.extend(dict.fromkeys(_SEEN_TRACEBACKS))
     if failures:
         print("\n[FAIL]")
         for f in failures:
