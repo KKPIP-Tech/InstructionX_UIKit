@@ -416,7 +416,9 @@ class ChatConversation(QWidget):
         self._ui_active = True
         self._generation = 0
         self._timer_generation = 0
-        self._pending_chunks = {}
+        # 消息已持有全部源文。每条只记录首个待显示字符的位置，
+        # 页面长时间隐藏时也无需保留或拼接第二份正文。
+        self._pending_offsets: dict[int, int] = {}
         self._stats_pending = set()
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -550,29 +552,35 @@ class ChatConversation(QWidget):
         """
         if not 0 <= index < len(self._messages):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
-        self._messages[index]["content"] += chunk
+        message = self._messages[index]
+        before = len(message["content"])
+        message["content"] += chunk
         st = self._stats[index]
         now = time.monotonic()
         if st["first"] is None:
             st["first"] = now
         st["last"] = now
         st["chunks"] += 1
-        self._pending_chunks[index] = self._pending_chunks.get(index, "") + chunk
         self._stats_pending.add(index)
-        if len(self._pending_chunks[index]) >= _MAX_PENDING_CHARS:
-            self._flush_stream(index)
-        else:
-            self._schedule_stream()
         self._schedule_stats()
+        if chunk:
+            offset = self._pending_offsets.setdefault(index, before)
+            if len(message["content"]) - offset >= _MAX_PENDING_CHARS:
+                self._flush_stream(index)
+            else:
+                self._schedule_stream()
 
     def finish_message(self, index: int) -> None:
-        """冲刷最后一批文本并冻结消息计时。"""
+        """冻结消息计时。可见时立即显示最后一批，后台等待恢复时合并显示。"""
         if not 0 <= index < len(self._messages):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
+        self._stats[index]["finished"] = time.monotonic()
+        if not self._can_flush():
+            self._stats_pending.add(index)
+            return
         self._stats_pending.discard(index)
         if not self._stats_pending:
             self._stats_timer.stop()
-        self._stats[index]["finished"] = time.monotonic()
         self._refresh_stats(index)
         # 追加文本可能触发宿主同步清空、重排或替换消息，此后不再使用旧索引。
         self._flush_stream(index)
@@ -700,27 +708,29 @@ class ChatConversation(QWidget):
         """丢弃将被替换的文本，其他气泡沿用原定时器及待刷新的统计。"""
         if index is None:
             self._generation += 1
-            self._pending_chunks.clear()
+            self._pending_offsets.clear()
             self._stats_pending.clear()
         else:
-            self._pending_chunks.pop(index, None)
+            self._pending_offsets.pop(index, None)
             self._stats_pending.discard(index)
             if removed:
-                self._pending_chunks = {
+                self._pending_offsets = {
                     (key - 1 if key > index else key): value
-                    for key, value in self._pending_chunks.items()
+                    for key, value in self._pending_offsets.items()
                 }
                 self._stats_pending = {
                     key - 1 if key > index else key for key in self._stats_pending
                 }
-        if not self._pending_chunks:
+        if not self._pending_offsets:
             self._render_timer.stop()
         if not self._stats_pending:
             self._stats_timer.stop()
 
+    def _can_flush(self) -> bool:
+        return self._ui_active and self.isVisible()
+
     def _schedule_stream(self) -> None:
-        if (not self._ui_active or not self.isVisible()
-                or self._render_timer.isActive()):
+        if self._render_timer.isActive() or not self._can_flush():
             return
         self._timer_generation = self._generation
         self._render_timer.start()
@@ -731,14 +741,17 @@ class ChatConversation(QWidget):
 
     def _flush_stream(self, index: int = None) -> None:
         flushed = False
-        indices = tuple(self._pending_chunks) if index is None else (index,)
+        indices = tuple(self._pending_offsets) if index is None else (index,)
         for item_index in indices:
-            # 文档信号可能同步替换或删除其他消息，每次重新取得当前索引下的分片。
-            text = self._pending_chunks.pop(item_index, "")
-            if text and 0 <= item_index < len(self._bubbles):
+            # 文档信号可能同步隐藏页面、替换或删除其他消息，逐条确认状态。
+            if not self._can_flush():
+                return
+            offset = self._pending_offsets.pop(item_index, None)
+            if offset is not None and 0 <= item_index < len(self._bubbles):
+                text = self._messages[item_index]["content"][offset:]
                 self._bubbles[item_index].view.append_markdown(text)
                 flushed = True
-        if not self._pending_chunks:
+        if not self._pending_offsets:
             self._render_timer.stop()
         else:
             self._schedule_stream()
@@ -746,11 +759,12 @@ class ChatConversation(QWidget):
             self._follow_after_doc_change()
 
     def _schedule_stats(self) -> None:
-        if (self._ui_active and self.isVisible() and self._stats_pending
-                and not self._stats_timer.isActive()):
+        if self._stats_pending and not self._stats_timer.isActive() and self._can_flush():
             self._stats_timer.start()
 
     def _flush_stats(self) -> None:
+        if not self._can_flush():
+            return
         indices = sorted(self._stats_pending)
         self._stats_pending.clear()
         for index in indices:
@@ -937,15 +951,14 @@ class ChatConversation(QWidget):
 
     def _follow_after_doc_change(self) -> None:
         """文档尺寸或滚动范围变化后合并为一次延迟跟随。"""
-        if (not self._follow or not self._ui_active or not self.isVisible()
-                or self._follow_pending):
+        if not self._follow or self._follow_pending or not self._can_flush():
             return
         self._follow_pending = True
         self._follow_timer.start(0)
 
     def _flush_follow_once(self) -> None:
         self._follow_pending = False
-        if self._follow and self._ui_active and self.isVisible():
+        if self._follow and self._can_flush():
             self._follow_scroll()
 
     def _on_send(self) -> None:
