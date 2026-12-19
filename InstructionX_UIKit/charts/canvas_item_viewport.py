@@ -160,6 +160,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
     """保持既有 QWidget 公共接口的局部 RHI 视口。"""
 
     _continuous_sync = False
+    _prepare_on_paint = False
     supports_direct_resize = True
 
     frameSwapped = Signal()
@@ -340,9 +341,15 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         """连续写入或指针移动复用首次排队的同步，执行时读取最新内容。"""
         if not self._ready:
             return
+        first = not self._sync_dirty
         self._sync_dirty = True
-        if (self._chart._ui_active and self.isVisible()
-                and not self._waiting_for_frame and not self._sync_timer.isActive()):
+        if not self._chart._ui_active or not self.isVisible():
+            return
+        if first and self._prepare_on_paint:
+            # 同窗进度条等控件可能在零时定时器前触发合成。提前标脏，
+            # 只有能在绘制前同步场景的视口才可加入本次绘制。
+            super().update()
+        if not self._waiting_for_frame and not self._sync_timer.isActive():
             self._sync_timer.start(0)
 
     def _sync_series_model(self, model):
@@ -362,6 +369,10 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             model.set_paths(points)
 
     def _sync_now(self):
+        self._sync_chart_scene(painting=False)
+
+    def _sync_chart_scene(self, *, painting):
+        """定时器和 Qt 已要求的绘制共用一次准备，后者无需再申请下一帧。"""
         if not self._chart._ui_active or not self.isVisible() or self._view is None:
             return
         self._sync_timer.stop()
@@ -371,9 +382,16 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         try:
             self._prepare_chart_scene()
         except NotImplementedError as exc:
+            if painting:
+                # 退出 Qt 绘制栈后再由常规同步替换视口，避免在这里销毁自身。
+                self._waiting_for_frame = False
+                self._sync_dirty = True
+                self._sync_timer.start(0)
+                return
             self._fallback_to_rhi(exc)
             return
-        super().update()
+        if not painting:
+            super().update()
         self.sync_times.append((time.perf_counter() - started) * 1000)
         del self.sync_times[:-120]
 
