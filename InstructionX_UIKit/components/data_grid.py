@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
-from ._model_view import model_replacement
+from ._model_view import _TableNavigationMixin, model_replacement
 
 __all__ = ["DataGrid"]
 
@@ -33,7 +33,7 @@ _ROW_HEIGHT = 28
 _COMPACT_ROW_HEIGHT = 22
 
 
-class DataGrid(QTableView):
+class DataGrid(_TableNavigationMixin, QTableView):
     """高密度 Model/View 数据表格。
 
     参数:

@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from ._model_view import _TableNavigationMixin
 from .color_picker import ColorPicker
 
 _EDITOR_KINDS = frozenset(
@@ -635,7 +636,7 @@ class _PropertyDelegate(QStyledItemDelegate):
         editor.setGeometry(option.rect)
 
 
-class PropertyGrid(QTableView):
+class PropertyGrid(_TableNavigationMixin, QTableView):
     """展示和编辑属性条目的两列表格。"""
 
     property_changed = Signal(str, object)

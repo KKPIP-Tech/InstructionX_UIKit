@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from ._model_view import _TableNavigationMixin
 
 __all__ = ["Table"]
 
@@ -48,7 +49,7 @@ _ROW_H = 28
 _ROW_H_COMPACT = 22
 
 
-class Table(QTableWidget):
+class Table(_TableNavigationMixin, QTableWidget):
     """数据表格。
 
     参数:

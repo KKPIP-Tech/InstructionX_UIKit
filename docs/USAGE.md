@@ -574,6 +574,10 @@ grid.show()
 
 `export_selection()` 只返回分隔文本，不创建文件、不访问网络，数据落盘和业务权限由宿主负责。
 
+`DataGrid`、`Table` 和 `PropertyGrid` 按当前行列的显示顺序响应 Tab 和 Shift+Tab。
+越过最后或第一格时焦点移到表格外的下一项或上一项。默认单元格编辑器也遵循此规则。
+调用 Qt 的 `setTabKeyNavigation(False)` 可关闭视图内的逐格 Tab 导航。
+
 `set_loading(bool, text=None)` 只更新非阻塞提示，空表时居中显示，已有记录时
 在数据区角落显示，原有选区和滚动位置不变。空间不足时暂时隐藏，视口变大后自动恢复。`is_loading()` 查询当前状态，
 `loading_changed(bool)` 只在状态发生变化时发出。调用方负责启动和取消加载、

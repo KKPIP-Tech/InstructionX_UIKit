@@ -1,13 +1,46 @@
 # -*- coding: utf-8 -*-
-"""管理 Qt 在模型切换期间为表格及其表头自动创建的临时选区。"""
+"""共享表格的键盘导航和模型切换期间的选区管理。"""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 
-from PySide6.QtCore import QItemSelectionModel, Qt
-from PySide6.QtWidgets import QAbstractItemView, QApplication
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, Qt
+from PySide6.QtWidgets import QAbstractItemDelegate, QAbstractItemView, QApplication, QWidget
 from shiboken6 import isValid
+
+
+class _TableNavigationMixin:
+    """Tab 在表格内逐格移动，越过首末格时交回窗口焦点链。"""
+
+    def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
+        target = super().moveCursor(action, modifiers)
+        if action not in (QAbstractItemView.MoveNext, QAbstractItemView.MovePrevious):
+            return target
+        current = self.currentIndex()
+        if not current.isValid() or not target.isValid():
+            return target
+
+        # 让 Qt 先处理隐藏、禁用和跨格。只比较可视顺序，不扫描整个模型。
+        def position(index):
+            return (self.verticalHeader().visualIndex(index.row()),
+                    self.horizontalHeader().visualIndex(index.column()))
+
+        before, after = position(current), position(target)
+        forward = action == QAbstractItemView.MoveNext
+        if (forward and after <= before) or (not forward and after >= before):
+            return QModelIndex()
+        return target
+
+    def closeEditor(self, editor, hint) -> None:  # noqa: N802
+        # 委托编辑器用结束提示连续编辑，不经过视图的 Tab 键处理。
+        forward = hint == QAbstractItemDelegate.EditNextItem
+        advance = forward or hint == QAbstractItemDelegate.EditPreviousItem
+        current = self.currentIndex() if advance else QModelIndex()
+        super().closeEditor(editor, hint)
+        if (current.isValid() and isValid(self) and self.hasFocus()
+                and self.currentIndex() == current):
+            QWidget.focusNextPrevChild(self, forward)
 
 
 @contextmanager
