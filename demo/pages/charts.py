@@ -25,7 +25,7 @@ import random
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -1409,6 +1409,12 @@ class MassiveDataDemo(QWidget):
         self._fps_timer = QTimer(self)
         self._fps_timer.setInterval(_LIVE_READOUT_MS)
         self._fps_timer.timeout.connect(self._on_fps_tick)
+        self._benchmark_timer = QTimer(self)
+        self._benchmark_timer.setSingleShot(True)
+        self._benchmark_timer.setInterval(150)
+        self._benchmark_timer.timeout.connect(self._measure_visible_chart)
+        self._benchmark_pending = False
+        self._scroll_area = None
 
         self._rebuild()
 
@@ -1504,11 +1510,44 @@ class MassiveDataDemo(QWidget):
         self._last_set_ms = set_ms
         self._gen_ms = gen_ms
         self._threaded_used = threaded
-        self.chart.repaint()
-        QTimer.singleShot(30, self._refresh_benchmark)
+        self._benchmark_pending = True
+        self._schedule_benchmark()
+
+    def _watch_scroll_area(self, page) -> None:
+        self._scroll_area = page
+        page.verticalScrollBar().valueChanged.connect(self._schedule_benchmark)
+        page.verticalScrollBar().rangeChanged.connect(self._schedule_benchmark)
+
+    def _schedule_benchmark(self, *_args) -> None:
+        """等巨量数据图进入可见区域且滚动停稳后再测量，避免拖住首屏。"""
+        if self._benchmark_pending and self._sess is None and self.isVisible():
+            self._benchmark_timer.start()
+
+    def _measure_visible_chart(self) -> None:
+        if not self._benchmark_pending or self._sess is not None or not self.isVisible():
+            return
+        if self._scroll_area is not None:
+            # 不透明的图表子视口会完全覆盖父控件，父控件的 visibleRegion 可能为空。
+            viewport = self._scroll_area.viewport()
+            rect = QRect(self.chart.mapTo(viewport, QPoint()), self.chart.size())
+            if not rect.intersects(viewport.rect()):
+                return
+        self._refresh_benchmark()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._schedule_benchmark()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._benchmark_timer.stop()
+        super().hideEvent(event)
 
     def _refresh_benchmark(self) -> None:
         """测量 QPainter 参考光栅化耗时并刷新读数。"""
+        if self._sess is not None:
+            return
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
         try:
             res = self.chart.benchmark(frames=6)
         except Exception as exc:  # noqa: BLE001
@@ -1611,6 +1650,8 @@ class MassiveDataDemo(QWidget):
         环形缓冲，窗口满后丢最旧点，图表始终显示最近 ``window`` 个点。
         """
         self._stop_live()
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
         window = self._window()
         self.chart.set_option({
             "title": {"text": f"实时滚动 · 最近 {window:,} 点"},
@@ -1726,6 +1767,8 @@ class MassiveDataDemo(QWidget):
 
     def stop(self) -> None:
         """停止实时滚动与后台线程（页面销毁 / 测试收尾用）。"""
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
         self._stop_live()
         w = self._worker
         if w is not None and w.isRunning():
@@ -1780,7 +1823,8 @@ def create_page() -> QWidget:
     sec_multi = Section("同屏组合与长稳入口")
     sec_multi.layout().addWidget(MultiChartWallDemo())
 
-    return make_page(
+    massive = _massive_data_section()
+    page = make_page(
         "图表",
         "InstructionX_UIKit.charts 原生图表引擎（QWidget API + RHI 视口，无 WebView）："
         "ECharts 风格 set_option / update_option API，主题感知实时换肤。"
@@ -1788,4 +1832,6 @@ def create_page() -> QWidget:
         "map、组件综合与巨量数据演示（大图整行撑满）。参数修改即按新 option "
         "重建图表。",
         [sec_cart, sec_hier, sec_rel, sec_coord,
-         _comprehensive_section(), sec_multi, _massive_data_section()])
+         _comprehensive_section(), sec_multi, massive])
+    massive.demo._watch_scroll_area(page)
+    return page
