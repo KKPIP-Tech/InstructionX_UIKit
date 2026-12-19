@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionSlider, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import DensityManager, components as C
 from InstructionX_UIKit.theme import T, ThemeManager
@@ -68,6 +68,31 @@ def check_buttons(buttons) -> None:
         assert before == button.grab().toImage()
 
 
+def check_slider(slider: C.Slider) -> None:
+    """横向与纵向滑块在端点聚焦时应保持手柄位置，禁用后不留彩色滑槽。"""
+    for value in (0, 33, 100):
+        slider.setValue(value)
+        slider.clearFocus()
+        option = QStyleOptionSlider()
+        slider.initStyleOption(option)
+        knob = slider.style().subControlRect(
+            QStyle.CC_Slider, option, QStyle.SC_SliderHandle, slider
+        )
+        normal = slider.grab().toImage()
+        slider.setFocus(Qt.TabFocusReason)
+        focused = slider.grab().toImage()
+        center = knob.center() * focused.devicePixelRatio()
+        assert normal != focused and normal.pixelColor(center) == focused.pixelColor(center)
+        assert focused.pixelColor(focused.width() // 2, 0) == QColor(T("color.focus"))
+        slider.setEnabled(False)
+        disabled = slider.grab().toImage()
+        slider.setEnabled(True)
+        assert slider.value() == value
+        primary = QColor(T("color.primary"))
+        assert all(disabled.pixelColor(x, y) != primary
+                   for y in range(disabled.height()) for x in range(disabled.width()))
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -87,6 +112,12 @@ def main() -> int:
         ))
     for button in buttons:
         layout.addWidget(button)
+    sliders = (C.Slider(), C.Slider(Qt.Vertical))
+    sliders[0].setFixedWidth(160)
+    sliders[1].setFixedHeight(128)
+    for slider in sliders:
+        slider.set_tip_enabled(False)
+        layout.addWidget(slider)
     density = DensityManager(root)
     root.show()
     root.activateWindow()
@@ -98,6 +129,8 @@ def main() -> int:
                 app.processEvents()
                 check_swatch(picker)
                 check_buttons(buttons)
+                for slider in sliders:
+                    check_slider(slider)
                 print(f"[通过] {mode} / {name} 的焦点和交互状态")
     finally:
         root.close()
