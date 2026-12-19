@@ -524,6 +524,66 @@ def _():
     c.hide()
 
 
+@check("走马灯快速往返、回调内改页和重复切换只保留当前页及一组动画")
+def _():
+    from PySide6.QtCore import QAbstractAnimation, QParallelAnimationGroup, QPropertyAnimation
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLabel
+    from shiboken6 import delete, isValid
+    from InstructionX_UIKit.components import Carousel
+
+    carousel = Carousel()
+    carousel.resize(320, 180)
+    for i in range(3):
+        carousel.add_page(QLabel(f"第 {i + 1} 页"))
+    carousel.show()
+    _APP.processEvents()
+
+    def verify():
+        current = carousel.current_index()
+        assert [i for i in range(3) if carousel.page(i).isVisible()] == [current]
+        assert carousel.page(current).geometry() == carousel._viewport.rect()
+        assert len(carousel.findChildren(QParallelAnimationGroup)) == 1
+        assert len(carousel.findChildren(QPropertyAnimation)) == 2
+
+    try:
+        carousel.next()
+        carousel.prev()
+        assert carousel.current_index() == 0
+        verify()
+        QTest.qWait(450)
+        verify()
+        first = carousel._anim
+        for i in range(90):
+            carousel.next()
+            assert carousel._anim is first and first.state() == QAbstractAnimation.Running
+            first.setCurrentTime(first.duration() // 3)
+            if i % 5 == 0:
+                carousel.resize(320 + i % 7, 183 + i % 4)
+            first.setCurrentTime(first.duration())
+            verify()
+        assert carousel.current_index() == 0
+        seen = []
+
+        def redirect(index):
+            seen.append(index)
+            if index == 1:
+                carousel.go_to(2)
+
+        carousel.currentChanged.connect(redirect)
+        carousel.go_to(1)
+        assert seen == [1, 2] and carousel.current_index() == 2
+        verify()
+        carousel.currentChanged.disconnect(redirect)
+        carousel.currentChanged.connect(lambda _: delete(carousel))
+        carousel.prev()
+        assert not isValid(carousel) and not isValid(first)
+    finally:
+        if isValid(carousel):
+            carousel.close()
+            carousel.deleteLater()
+
+
 @check("二维码矩阵生成与导出")
 def _():
     from InstructionX_UIKit.components.qrcode_view import QRCodeView
