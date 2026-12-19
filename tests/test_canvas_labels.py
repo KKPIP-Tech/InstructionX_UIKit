@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """直接 Canvas 中文标签的窗口归属、像素密度和容量边界。"""
 
+import gc
 import os
 from pathlib import Path
 import sys
+import weakref
 
 if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
     print("[跳过] 中文标签回归需要真实桌面")
@@ -53,6 +55,26 @@ def check_cache(window, chart):
     return cache
 
 
+def collect_closed(app):
+    """关闭共享画笔的独立窗口后，循环回收不应触发已失效的 Python 槽。"""
+    def close_chart():
+        chart = ChartWidget()
+        passive(chart)
+        chart.set_option(option(1))
+        expose(chart, app.primaryScreen(), 536, 264)
+        cache = check_cache(chart, chart)
+        chart._viewport.close()
+        chart.close()
+        return weakref.ref(chart), weakref.ref(cache)
+
+    for _ in range(3):
+        window, labels = close_chart()
+        gc.collect()
+        app.processEvents()
+        assert window() is None and labels() is None
+    print("[通过] 独立视口和顶层窗口先后关闭，延迟回收无槽调用异常")
+
+
 def exercise(app):
     left, right = QWidget(), QWidget()
     for window in (left, right):
@@ -100,3 +122,4 @@ if __name__ == "__main__":
     ThemeManager.instance().apply(app)
     with checked_callbacks():
         exercise(app)
+        collect_closed(app)
