@@ -15,8 +15,10 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
@@ -53,26 +55,12 @@ def check(name):
 
 def make_view(chart):
     from InstructionX_UIKit.charts.canvas_blocks import CanvasBlocksChartViewport
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasBlocksChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("层级块图 RHI 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -121,13 +109,23 @@ def rotated_label_bbox(image, renderer, node, commands):
     center = renderer._pt((node.a0 + node.a1) / 2, (r0 + r1) / 2)
     radius = max(rect.width(), rect.height()) * 0.75 + 4
     dpr = image.devicePixelRatioF()
-    cropped = image.copy(round((center.x() - radius) * dpr),
-                         round((center.y() - radius) * dpr),
-                         round(radius * 2 * dpr), round(radius * 2 * dpr))
+    left, top = round((center.x() - radius) * dpr), round((center.y() - radius) * dpr)
+    cropped = image.copy(left, top, round(radius * 2 * dpr), round(radius * 2 * dpr))
     pixels = np.frombuffer(cropped.constBits(), dtype=np.uint8).reshape(
         cropped.height(), cropped.width(), 4)
-    ys, xs = np.where(np.all(pixels[:, :, :3] > 200, axis=2))
-    assert len(xs), node.name
+    # 排除外圈白底、环间描边与相邻扇区。按相对背景亮度判断字形覆盖率，
+    # 避免将 QPainter 的子像素抗锯齿从三个通道逐一阈值化。
+    row, col = np.indices(pixels.shape[:2])
+    dx = (left + col + 0.5) / dpr - renderer._center.x()
+    dy = (top + row + 0.5) / dpr - renderer._center.y()
+    distance = np.hypot(dx, dy)
+    angle = np.degrees(np.arctan2(dx, -dy)) % 360
+    inside = ((distance > r0 + 2) & (distance < r1 - 2)
+              & (angle > node.a0 + 1) & (angle < node.a1 - 1))
+    bg = np.array(QColor(node.color).getRgb()[:3])
+    coverage = (pixels[:, :, :3].mean(axis=2) - bg.mean()) / (255 - bg.mean())
+    ys, xs = np.where(inside & (coverage >= 0.5))
+    assert len(xs) > len(node.name) * 10, (node.name, len(xs))
     return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
 
 
@@ -223,6 +221,11 @@ def _():
             assert hit is not None and hit["depth"] == node.level
             points.append(point)
         actual, expected = grab(viewport), reference(chart, viewport.devicePixelRatioF())
+        renderer.opt["label"]["show"] = False
+        try:
+            no_labels = reference(chart, viewport.devicePixelRatioF())
+        finally:
+            renderer.opt["label"]["show"] = True
         for node in renderer._nodes:
             if not node.name:
                 continue
@@ -230,6 +233,12 @@ def _():
             expected_label = rotated_label_bbox(expected, renderer, node, model._scene.commands)
             assert all(abs(a - b) <= 2 for a, b in zip(actual_label, expected_label)), (
                 node.name, actual_label, expected_label)
+            try:
+                rotated_label_bbox(no_labels, renderer, node, model._scene.commands)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError(f"无字对照被误判为标签 {node.name}")
         assert_matches(viewport, chart, "sunburst", points)
         hover(viewport, points[0])
         assert chart.tooltip.active and viewport._tooltip_scene is not None
