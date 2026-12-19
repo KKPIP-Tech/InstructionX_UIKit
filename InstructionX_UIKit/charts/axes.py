@@ -29,7 +29,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from ..theme import T
 from ..tokens import FONT_FAMILY
 from ._utils import to_float as _utils_to_float
-from .data import _data_sequence
+from .data import _data_sequence, _is_data_row
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -196,15 +196,13 @@ class Coord:
 
 def _iter_data_values(data):
     """从系列 data 中迭代全部数值（支持 number / [x, y] / {"value": v}）。"""
-    if data is None:
-        return
-    for item in data:
+    for item in _data_sequence(data):
         if item is None:
             continue
         v = item
         if isinstance(item, dict):
             v = item.get("value")
-        if isinstance(v, (list, tuple)):
+        if _is_data_row(v):
             for sub in v:
                 if isinstance(sub, Real) and not isinstance(sub, bool):
                     yield float(sub)
@@ -235,7 +233,7 @@ def _numeric_extent(data):
         return None
     if _np is not None:
         raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray):
+        if isinstance(raw, _np.ndarray) and raw.ndim == 1:
             try:
                 arr = _np.asarray(raw, dtype=_np.float64)
             except (TypeError, ValueError):
@@ -303,6 +301,12 @@ def _series_extent(data, key):
     缓存键用数据对象的 ``id`` 与长度，并**同时持有该对象的强引用**——否则
     对象被回收后 ``id`` 可能被复用，造成把别的数据的极值当成自己的。
     """
+    if _np is not None and isinstance(data, _np.ndarray):
+        if data.ndim == 2:
+            # 按目标列取范围，避免横坐标和点径混入纵轴。数组可复写，不能按身份复用旧值。
+            column = 1 if key == "y" else 0
+            return _numeric_extent(data[:, column]) if data.shape[1] > column else None
+        return _numeric_extent(data) if data.ndim == 1 and key == "y" else None
     ck = (id(data), len(data) if hasattr(data, "__len__") else 0, key)
     hit = _EXTENT_CACHE.get(ck)
     if hit is not None and hit[0] is data:
@@ -348,16 +352,6 @@ def _x_extent(data):
             return None
     if not is_pair:
         return None
-    if _np is not None:
-        raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray) and raw.ndim == 2:
-            try:
-                col = _np.asarray(raw[:, 0], dtype=_np.float64)
-            except (TypeError, ValueError):
-                return None
-            if col.size == 0:
-                return None
-            return float(_np.nanmin(col)), float(_np.nanmax(col))
     xs = []
     for item in data:
         if isinstance(item, dict):
@@ -404,16 +398,6 @@ def _structured_extent(data, idx: int):
             return None
     if not structured:
         return None
-    if _np is not None:
-        raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray) and raw.ndim == 2 and raw.shape[1] > idx:
-            try:
-                col = _np.asarray(raw[:, idx], dtype=_np.float64)
-            except (TypeError, ValueError):
-                return None
-            if col.size == 0:
-                return None
-            return float(_np.nanmin(col)), float(_np.nanmax(col))
     ys = []
     for item in data:
         if isinstance(item, dict):
@@ -939,7 +923,7 @@ def _datum_y(item):
     if item is None:
         return None
     v = item.get("value") if isinstance(item, dict) else item
-    if isinstance(v, (list, tuple)):
+    if _is_data_row(v):
         if len(v) >= 2 and isinstance(v[1], Real):
             return float(v[1])
         if len(v) == 1 and isinstance(v[0], Real):

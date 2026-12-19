@@ -415,8 +415,11 @@ def _sample_kind(obj) -> str:
     （抽样点全落在前段），随后在 ``asarray`` 处抛异常。前后各抽一段并覆盖
     尾部即可识别这类结构。
     """
-    if isinstance(obj, NumericBuffer) or (_np is not None
-                                          and isinstance(obj, _np.ndarray)):
+    if _np is not None and isinstance(obj, _np.ndarray):
+        if obj.ndim == 2 and obj.shape[1] >= 2:
+            return "pair"
+        return "scalar" if obj.ndim == 1 else "other"
+    if isinstance(obj, NumericBuffer):
         return "scalar"
     if not isinstance(obj, (list, tuple)):
         return "other"

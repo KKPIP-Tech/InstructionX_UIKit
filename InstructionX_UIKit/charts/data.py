@@ -146,6 +146,12 @@ def _data_sequence(data):
     return ()
 
 
+def _is_data_row(value) -> bool:
+    """系列内单条多维记录，例如坐标对、带点径的散点或 K 线。"""
+    return isinstance(value, (list, tuple)) or (
+        _np is not None and isinstance(value, _np.ndarray) and value.ndim == 1)
+
+
 def to_buffer(data, min_len: int = _BUFFER_MIN_LEN):
     """把数值序列转为 ``NumericBuffer``；不值得包装时返回 ``None``。
 
@@ -159,6 +165,10 @@ def to_buffer(data, min_len: int = _BUFFER_MIN_LEN):
     if data is None or isinstance(data, NumericBuffer):
         return None
     if _is_array_like(data):
+        # 二维表的下标返回整行，不能交给只支持标量的 NumericBuffer。
+        if _np is not None and isinstance(data, _np.ndarray) and (
+                data.ndim != 1 or data.dtype.kind not in "iuf"):
+            return None
         try:
             n = len(data)
         except TypeError:

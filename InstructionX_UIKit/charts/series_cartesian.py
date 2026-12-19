@@ -36,7 +36,7 @@ from ..theme import T
 from ._utils import dist_point_segment, to_float as _to_float, with_alpha
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
-from .data import NumericBuffer, _data_sequence
+from .data import NumericBuffer, _data_sequence, _is_data_row
 from .sampling import (
     _sample_columns,
     bucket_count,
@@ -130,7 +130,7 @@ def _dist_to_segment(pos, a, b):
 def _datum_list(item):
     """取数据项的数值列表：[...] 或 {"value": [...]} → list[float]|None。"""
     v = item.get("value") if isinstance(item, dict) else item
-    if not isinstance(v, (list, tuple)):
+    if not _is_data_row(v):
         return None
     out = []
     for x in v:
@@ -1157,7 +1157,7 @@ class ScatterSeriesRenderer(SeriesRenderer):
     # -- 布局 -------------------------------------------------------------
     def _third_dim(self, item):
         v = item.get("value") if isinstance(item, dict) else item
-        if isinstance(v, (list, tuple)) and len(v) >= 3:
+        if _is_data_row(v) and len(v) >= 3:
             return _to_float(v[2], None)
         return None
 
