@@ -348,5 +348,23 @@ def _():
     assert stuck.summary(248, source, prefix, plain, len(prefix), value, value)[1]
 
 
+@check("同窗事件按新版本半开区间分组，边界事件不重记，异常样本拒绝汇总")
+def _():
+    from tests.perf.report_frame_gaps import group_gaps
+
+    times = [1, 2, 4, 7, 11, 16]
+    groups = group_gaps(times, [0, 4, 4.1, 8, 16], [2, 3, 7, 16])
+    assert groups == {"两者均无": [1000, 5000], "进度条": [2000],
+                      "正文": [3000], "正文与进度条": [4000]}
+    for args in (([], [], []), ([1], [], []), ([1, 1], [], []), ([1, 0], [], []),
+                 ([1, float("nan")], [], []), ([1, 2], [float("inf")], []),
+                 ([1, 2], [], [float("-inf")])):
+        try:
+            group_gaps(*args)
+        except ValueError:
+            continue
+        raise AssertionError(f"未拒绝错误时间 {args}")
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)
