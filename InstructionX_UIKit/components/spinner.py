@@ -17,8 +17,10 @@
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
 
 from .._draw import draw_arc
+from .._viewport_activity import ViewportActivity
 from ..theme import T, set_property
 from ..tokens import TokenState
 from .dialog import _connect_theme
@@ -75,12 +77,10 @@ class Spinner(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(_FRAME_MS)
         self._timer.timeout.connect(self._advance)
+        self._activity = ViewportActivity(self)
         _connect_theme(self, self.update)
         self.set_size(size)
         self._apply_tip()
-        # 定时器仅在可见时运行：隐藏期间不空转（showEvent 启动）
-        if self.isVisible():
-            self._timer.start()
 
     # -- 公开 API ---------------------------------------------------------
     def set_size(self, size: str) -> None:
@@ -121,23 +121,35 @@ class Spinner(QWidget):
     def start(self) -> None:
         """启动旋转动画（可见时定时器立即运行）。"""
         self._spinning = True
-        if self.isVisible() and not self._timer.isActive():
-            self._timer.start()
+        if self.isVisible() and self._activity.attach():
+            self._restore()
 
     def stop(self) -> None:
         """停止旋转动画。"""
         self._spinning = False
+        self._activity.detach()
         self._timer.stop()
         self.update()
 
-    def showEvent(self, event) -> None:
-        # 可见时按期望状态启停定时器，隐藏期间不空转
-        super().showEvent(event)
-        if self._spinning:
+    def _restore(self) -> None:
+        if (self._spinning and self.isVisible() and not self.window().isMinimized()
+                and not self._timer.isActive()):
             self._timer.start()
 
-    def hideEvent(self, event) -> None:
+    def _suspend(self) -> None:
         self._timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._spinning:
+            self.start()
+
+    def hideEvent(self, event) -> None:
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
         super().hideEvent(event)
 
     def sizeHint(self):
