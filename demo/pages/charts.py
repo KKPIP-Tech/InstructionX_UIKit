@@ -1429,6 +1429,8 @@ class MassiveDataDemo(QWidget):
         self._benchmark_timer.setInterval(150)
         self._benchmark_timer.timeout.connect(self._measure_visible_chart)
         self._benchmark_pending = False
+        self._res = None
+        self.chart.installEventFilter(self)
         self._scroll_area = None
         QApplication.instance().aboutToQuit.connect(self.stop)
 
@@ -1476,6 +1478,7 @@ class MassiveDataDemo(QWidget):
         self._cancel_generation()
         self._benchmark_timer.stop()
         self._benchmark_pending = False
+        self._res = None
         self._needs_load = not self._can_run()
         if self._needs_load:
             return
@@ -1600,7 +1603,14 @@ class MassiveDataDemo(QWidget):
             self._cancel_generation()
 
     def eventFilter(self, obj, event):  # noqa: N802
-        if event.type() == QEvent.WindowStateChange and obj is self.window():
+        if obj is self.chart and event.type() == QEvent.Resize:
+            # 只有绘图区宽度改变才会影响采样桶数。读数换行会改变高度，
+            # 不应触发循环测量。连续缩放和滚动共用一个延迟测量请求。
+            if (event.size().width() != event.oldSize().width() and self._sess is None
+                    and (self._res is not None or self._benchmark_pending)):
+                self._benchmark_pending = True
+                self._schedule_benchmark()
+        elif event.type() == QEvent.WindowStateChange and obj is self.window():
             if obj.isMinimized():
                 self._pause_demo()
             elif event.oldState() & Qt.WindowMinimized:
@@ -1645,7 +1655,7 @@ class MassiveDataDemo(QWidget):
         self.readout.set_rows(
             [(f"数据点数 {n:,}", ""), (f"采样后绘制点数 {res['points']:,}", ""),
              (f"{source} {self._gen_ms:.1f} ms", ""), (f"配置 {self._last_set_ms:.1f} ms", "")],
-            [(f"QPainter 参考 {reference}", ""),
+            [(f"QPainter 参考最短 {reference}", ""),
              (f"参考预算 {res['budget_ms']:.1f} ms", ""),
              (f"平台后端 {res.get('rhi', 'software')}", "")],
         )
@@ -1770,6 +1780,7 @@ class MassiveDataDemo(QWidget):
         self._needs_load = False
         self._benchmark_timer.stop()
         self._benchmark_pending = False
+        self._res = None
         self._stop_live()
         self._pending_count = None
         worker, self._worker = self._worker, None
