@@ -604,7 +604,9 @@ def _extract_math(text: str, mark: str, mermaid_mark: str = None):
                 i += 1
             if i < len(lines):  # 找到闭合行
                 i += 1  # 跳过闭合行
-                latex = "\n".join(body).strip()
+                # 同一个数学表达式可在源码中跨行。mathtext 在一对定界符内
+                # 不能解析物理换行，保留空格以免把命令名与下一行字母拼在一起。
+                latex = " ".join(body).strip()
                 if closer.startswith("\\end"):
                     latex = latex.replace("&", " ").replace("\\\\", " ")
                 if latex:
