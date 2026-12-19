@@ -58,17 +58,15 @@ class CanvasMapView(_CanvasHierarchyView):
 class CanvasComponentsChartViewport(CanvasNetworkChartViewport):
     """支持地图及全部既有系列的共享 Scene Graph 视口。"""
 
+    _prepare_on_paint = True
+
     def paintEvent(self, event):  # noqa: N802
-        # 首次显示、调整大小或切换主题时，Qt 可能在零时定时器之前要求绘制。
-        # 在基类开始 QRhi 帧之前准备场景，正常动画和流式更新仍走合并同步。
-        if (self._ready and self._view is not None and self._chart.isVisible()
-                and (self._static_scene is None or self._prepared_size != self._chart.size()
+        # 流式入图不改变 option 版本，常规同步和真正开画之间也可能有新数据。
+        if (self._ready and self._view is not None
+                and (self._sync_dirty or self._static_scene is None
+                     or self._prepared_size != self._chart.size()
                      or self._prepared_version != self._chart._opt_version)):
-            try:
-                self._prepare_chart_scene()
-            except NotImplementedError:
-                # 等常规同步再替换视口，不能在 Qt 的绘制栈内销毁自身。
-                self.update()
+            self._sync_chart_scene(painting=True)
         super().paintEvent(event)
 
     @staticmethod
