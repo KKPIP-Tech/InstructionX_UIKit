@@ -89,7 +89,7 @@ class DataZoomComponent(QObject):
         self.entries = [e for e in entries if isinstance(e, dict)]
         first = self.entries[0] if self.entries else {}
         self.init_start = _clamp(_to_float(first.get("start"), 0.0) or 0.0, 0, 100)
-        self.init_end = _clamp(_to_float(first.get("end"), 100.0) or 100.0, 0, 100)
+        self.init_end = _clamp(_to_float(first.get("end"), 100.0), 0, 100)
         if self.init_end < self.init_start:
             self.init_start, self.init_end = self.init_end, self.init_start
         self.start = self.init_start
@@ -98,8 +98,6 @@ class DataZoomComponent(QObject):
         self.has_slider = any(str(e.get("type")) == "slider" for e in self.entries)
         if not self.has_inside and not self.has_slider and self.entries:
             self.has_inside = True  # 未指明类型时按 inside 处理
-        # 完整轴数据缓存（首次布局时捕获）
-        self._full_range = None     # value 轴 (vmin, vmax)
         # 拖拽状态：("start"|"end"|"move"|"pan", last_x)
         self._drag = None
         self._track = QRectF()
@@ -107,22 +105,12 @@ class DataZoomComponent(QObject):
         self._h_end = QRectF()
 
     # -- 轴窗口 ------------------------------------------------------------
-    def _axis(self):
-        coord = self.chart.primary_coord()
-        if isinstance(coord, GridCoord):
-            return coord.x_axis
-        return None
-
-    def _capture_full(self, axis) -> None:
-        if axis.type == "value" and self._full_range is None:
-            self._full_range = (float(axis.vmin), float(axis.vmax))
-
     def apply(self) -> None:
         """按 start/end 幂等重放轴窗口（每次布局调用）。"""
-        axis = self._axis()
-        if axis is None:
+        coord = self.chart.primary_coord()
+        if not self.entries or not isinstance(coord, GridCoord):
             return
-        self._capture_full(axis)
+        axis = coord.x_axis
         start, end = self.start, self.end
         if axis.type == "category":
             n = len(axis._all_categories)
@@ -134,9 +122,7 @@ class DataZoomComponent(QObject):
             i1 = _clamp(max(i1, i0 + 1), 1, n)
             axis._set_category_window(i0, i1)
         else:
-            if self._full_range is None:
-                return
-            lo, hi = self._full_range
+            lo, hi = coord._full_x_range
             span = hi - lo
             axis.vmin = lo + start / 100.0 * span
             axis.vmax = lo + end / 100.0 * span
