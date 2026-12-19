@@ -595,19 +595,30 @@ class DataGrid(QTableView):
         )
         model = self.model()
         empty = model is None or model.rowCount(QModelIndex()) == 0
-        self._empty_label.setVisible(empty)
-        self._empty_label.raise_()
+        # 窗口被压缩时，表头和滚动条可能已经占满可用高度。没有一行文字
+        # 的空间时先保留加载状态，等视口恢复再显示，避免提示遮盖其他控件。
+        show_empty = (empty and bool(self._empty_label.text())
+                      and area.height() >= self._empty_label.sizeHint().height())
+        self._empty_label.setVisible(show_empty)
+        if show_empty:
+            self._empty_label.raise_()
         label = self._loading_label
-        label.setVisible(self._loading and not empty)
-        if self._loading and not empty:
-            gap = int(T("layout.inline.gap"))
-            label.setText(label.fontMetrics().elidedText(
-                self._loading_text, Qt.ElideRight, max(0, area.width() - 4 * gap),
-            ))
-            label.adjustSize()
-            label.move(max(area.left(), area.right() - label.width() - gap + 1),
-                       max(area.top(), area.bottom() - label.height() - gap + 1))
-            label.raise_()
+        if not self._loading or empty:
+            label.hide()
+            return
+        gap = int(T("layout.inline.gap"))
+        label.setText(label.fontMetrics().elidedText(
+            self._loading_text, Qt.ElideRight, max(0, area.width() - 4 * gap),
+        ))
+        size = label.sizeHint()
+        if not label.text() or size.width() > area.width() or size.height() > area.height():
+            label.hide()
+            return
+        label.resize(size)
+        label.move(max(area.left(), area.right() - label.width() - gap + 1),
+                   max(area.top(), area.bottom() - label.height() - gap + 1))
+        label.show()
+        label.raise_()
 
     # ------------------------------------------------------------------ 密度
     def set_compact(self, compact: bool) -> None:
