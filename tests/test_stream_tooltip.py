@@ -71,6 +71,66 @@ def check_stream(count, target):
     app.processEvents()
 
 
+def check_numeric_axis():
+    """按最近原始横坐标聚合，不能拿数值轴刻度当数组序号。"""
+    chart = ChartWidget()
+    chart.resize(536, 264)
+
+    def values_at(x, y):
+        chart._update_tooltip(chart.primary_coord().map_point(x, y))
+        return [line[2] for line in chart.tooltip._lines]
+
+    try:
+        for kind in ("line", "scatter"):
+            for n in (3, 20000):
+                values = np.arange(n, dtype=np.float64)
+                chart.set_option({"animation": False, "tooltip": {"trigger": "axis"},
+                                  "xAxis": {"type": "value"}, "yAxis": {"min": -10, "max": n},
+                                  "series": [{"type": kind, "name": "信号", "data": values}]})
+                i = 1 if n == 3 else 2001
+                assert values_at(i + .91, 0) == [str(i + 1)]
+                assert chart.tooltip._marker_pos == chart.primary_coord().map_point(i + 1, i + 1)
+                if kind == "scatter" and n > 3:
+                    assert chart.series_renderers[0]._aggregated
+                    continue
+                data = np.column_stack((values * 2.5 + 100.5, values))
+                assert chart.set_stream_data(data)
+                chart._layout_all()
+                x = data[i, 0]
+                assert values_at(x, 0) == [str(i)]
+                assert chart.tooltip._marker_pos == chart.primary_coord().map_point(x, i)
+                # 同一数组再次提交，必须刷新横坐标的单调性判断。
+                data[:] = data[::-1].copy()
+                assert chart.set_stream_data(data)
+                chart._layout_all()
+                assert values_at(x, 0) == [str(i)]
+                data[[0, 1]] = data[[1, 0]]
+                assert chart.set_stream_data(data)
+                chart._layout_all()
+                assert values_at(data[0, 0], 0) == [str(n - 2)]
+
+        chart.set_option({"animation": False, "tooltip": {"trigger": "axis"},
+                          "xAxis": {"type": "value"}, "yAxis": {"min": -10, "max": 300},
+                          "series": [{"type": "line", "data": [[4, 17], [12, 29]]},
+                                     {"type": "scatter", "data": np.array([[6, 77], [12, 34]])}]})
+        assert values_at(4.1, 50) == ["17"]
+        assert values_at(6.2, 50) == ["77"]
+        assert values_at(12, 50) == ["29", "34"]
+        for order in ([50, 40, 40, 36, 15], [15, 36, 40, 40, 50], [15, 40, 50, 40, 36]):
+            table = np.column_stack((order, np.arange(len(order)) + 60))
+            for rows in (table, table.tolist()):
+                chart.set_option({"animation": False, "tooltip": {"trigger": "axis"},
+                                  "xAxis": {"min": 25, "max": 44},
+                                  "series": [{"type": "line", "data": rows}]})
+                for x in (39.9, 40, 40.1):
+                    assert values_at(x, 61) == [str(order.index(40) + 60)]
+                assert values_at(25, 61) == [str(order.index(36) + 60)]
+        print("[通过] 数值轴原始点、不同采样频率、乱序和同一数组替换")
+    finally:
+        chart.close()
+
+
+check_numeric_axis()
 check_stream(20, 7)
 check_stream(20000, 10000)
 if errors:
