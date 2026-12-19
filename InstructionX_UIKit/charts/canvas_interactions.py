@@ -80,7 +80,7 @@ def _data_zoom(commands, component):
                     QColor(T("color.text.tertiary")))
     font = chart_font(T("font.xs"))
     fm = QFontMetricsF(font)
-    y = component._track.bottom() + 1
+    y = component._h_start.bottom() + 2
     color = QColor(T("color.text.tertiary"))
     _text(commands, f"{component.start:.0f}%",
           QRectF(component._track.left(), y, 40, fm.height()),

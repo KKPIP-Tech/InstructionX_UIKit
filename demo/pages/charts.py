@@ -888,7 +888,7 @@ def _build_comprehensive(o):
         "title": {"text": "年度销售总览", "subtext": "拖动时间轴切换年度"},
         "tooltip": {"trigger": "axis"},
         "legend": {"show": True},
-        "grid": {"left": 52, "right": 56, "top": 56, "bottom": 108},
+        "grid": {"left": 52, "right": 56, "top": 56, "bottom": 24},
         "xAxis": {"type": "category", "data": _MONTHS},
         "yAxis": {"type": "value", "name": "量"},
         "series": _comp_series(o, "2024"),
