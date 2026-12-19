@@ -10,7 +10,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
@@ -147,6 +149,36 @@ def _():
     session.close()
     assert not session.alive and not session._timer.isActive()
     chart.close()
+
+
+@check("关闭流式会话后切页不再写回旧数据，图表销毁后外部引用失效")
+def _():
+    chart = ChartWidget()
+    chart.resize(620, 360)
+    chart.show()
+    chart.set_option({"animation": False, "series": [{"type": "line", "data": [1, 2]}]})
+    baseline = len(chart.findChildren(QTimer))
+    for _ in range(8):
+        session = chart.stream(window=10, auto_scale=False)
+        session.write([7, 8, 9])
+        session.close()
+        session.close()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        session.set_active(True)
+        assert not chart._streams and len(chart.findChildren(QTimer)) == baseline
+        assert not session.alive and not isValid(session._timer)
+        assert session.write([1]) == 0 and session.coalescer.pending_points == 0
+    chart.set_option({"animation": False, "series": [{"type": "line", "data": [26, 31]}]})
+    chart.hide()
+    chart.show()
+    assert list(chart.option()["series"][0]["data"]) == [26, 31]
+    live = chart.stream(window=10, auto_scale=False)
+    chart.deleteLater()
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not isValid(chart) and not live.alive
+    assert live.write([62]) == 0
+    live.set_active(False)
+    live.close()
 
 
 @check("公共 set_stream_data 同长度也同步 option 且不重建")
