@@ -29,7 +29,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from ..theme import T
 from ..tokens import FONT_FAMILY
 from ._utils import to_float as _utils_to_float
-from .data import _data_sequence, _is_data_row
+from .data import NumericBuffer, _data_sequence, _is_data_row
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -192,57 +192,22 @@ class Coord:
 # 轴模型
 # ---------------------------------------------------------------------------
 
-def _iter_data_values(data):
-    """从系列 data 中迭代全部数值（支持 number / [x, y] / {"value": v}）。"""
-    for item in _data_sequence(data):
-        if item is None:
-            continue
-        v = item
-        if isinstance(item, dict):
-            v = item.get("value")
-        if _is_data_row(v):
-            for sub in v:
-                if isinstance(sub, Real) and not isinstance(sub, bool):
-                    yield float(sub)
-        elif isinstance(v, Real) and not isinstance(v, bool):
-            yield float(v)
-
-
-def _numeric_extent(data):
-    """数值序列的 (min, max)；非数值序列或空序列返回 ``None``。
-
-    快路径：``NumericBuffer`` / ndarray 直接走 numpy 的 min/max（微秒级），
-    避免对百万级数据做 Python 逐点迭代。
-    """
-    n = 0
+def _numeric_extent(column):
+    """数组按列取有限范围。全无效的列不贡献量程，也不展开为 Python 列表。"""
+    if not column.size:
+        return None
     try:
-        n = len(data)
-    except TypeError:
+        values = _np.asarray(column, dtype=_np.float64)
+    except (TypeError, ValueError, OverflowError):
         return None
-    if n == 0:
+    finite = _np.isfinite(values)
+    if finite.all():
+        return float(values.min()), float(values.max())
+    if not finite.any():
         return None
-    if _np is not None:
-        raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray) and raw.ndim == 1:
-            try:
-                arr = _np.asarray(raw, dtype=_np.float64)
-            except (TypeError, ValueError):
-                return None
-            if arr.size == 0 or not _np.isfinite(arr).any():
-                return None
-            return float(_np.nanmin(arr)), float(_np.nanmax(arr))
-    if isinstance(data, (list, tuple)):
-        lo = hi = None
-        for v in data:
-            if isinstance(v, bool) or not isinstance(v, Real):
-                return None
-            fv = float(v)
-            if lo is None or fv < lo:
-                lo = fv
-            if hi is None or fv > hi:
-                hi = fv
-        return (lo, hi) if lo is not None else None
-    return None
+    # nanmin/nanmax 仍会保留正负无穷，使整条轴回落到默认范围。
+    return (float(values.min(where=finite, initial=_np.inf)),
+            float(values.max(where=finite, initial=-_np.inf)))
 
 
 #: 类别标签之间的最小净距（px）
@@ -282,113 +247,26 @@ _MARKER_AXIS_PAD = 0.03
 
 
 def _series_extent(data, key):
-    """按目标轴计算本次提交的系列极值。
-
-    ``key`` 为目标轴：``"y"`` 取 y 值，``"x"`` 取自带 x 值。**标量数据没有
-    自带 x**（渲染器按下标取值），此时 ``"x"`` 返回 ``None``，由调用方改用
-    ``[0, n-1]`` 的下标范围。
-
-    缩放直接使用坐标系保存的全量范围。这里不持有已被替换的数据，
-    也不会把同一可变容器再次提交后的极值误判为旧值。
-    """
+    """只取目标维度的有限值。标量没有显式 x，由调用方按原始长度补下标。"""
+    if isinstance(data, NumericBuffer):
+        if key == "x":
+            return None
+        data = data.raw
     if _np is not None and isinstance(data, _np.ndarray):
         if data.ndim == 2:
-            # 按目标列取范围，避免横坐标和点径混入纵轴。数组可复写，不能按身份复用旧值。
             column = 1 if key == "y" else 0
             return _numeric_extent(data[:, column]) if data.shape[1] > column else None
         return _numeric_extent(data) if data.ndim == 1 and key == "y" else None
-    if key == "y":
-        ext = _numeric_extent(data)
-        return ext if ext is not None else _structured_extent(data, 1)
-    return _x_extent(data)
-
-
-def _x_extent(data):
-    """自带 x 值序列的 (min, max)；标量数据返回 ``None``。"""
-    n = 0
-    try:
-        n = len(data)
-    except TypeError:
-        return None
-    if n == 0:
-        return None
-    # 抽样判别：只有 [x, y] 这类结构型数据才自带 x
-    step = max(1, n // 32)
-    probe = list(range(0, min(n, 24))) + list(range(0, n, step)) \
-        + list(range(max(0, n - 24), n))
-    is_pair = False
-    for i in probe:
-        item = data[i]
-        if isinstance(item, dict):
-            v = item.get("value")
-            if isinstance(v, (list, tuple)) and len(v) >= 2:
-                is_pair = True
-                break
+    # 混合空项、字典和坐标对时也逐行按列读取。纵轴缺值不能用横坐标或点径填充。
+    low = high = None
+    datum = _datum_y if key == "y" else _datum_x
+    for item in _data_sequence(data):
+        value = datum(item)
+        if value is None:
             continue
-        if isinstance(item, (list, tuple)) and len(item) >= 2:
-            is_pair = True
-            break
-        if isinstance(item, bool) or not isinstance(item, Real):
-            return None
-    if not is_pair:
-        return None
-    xs = []
-    for item in data:
-        if isinstance(item, dict):
-            item = item.get("value")
-        if isinstance(item, (list, tuple)) and item:
-            x = item[0]
-            if isinstance(x, Real) and not isinstance(x, bool):
-                xs.append(float(x))
-    if not xs:
-        return None
-    return min(xs), max(xs)
-
-
-def _structured_extent(data, idx: int):
-    """``[x, y, ...]`` 结构型数据第 ``idx`` 维的 (min, max)。
-
-    与 :func:`_x_extent` 同源，只是取第 ``idx`` 维（y = 1）。
-
-    此前 y 方向**没有**对应的实现：``_series_extent(data, "y")`` 直接走
-    ``_numeric_extent``，而后者只认扁平标量列表，遇到 ``[x, y]`` / ``[x, y, z]``
-    一律返回 None，于是回退到 ``_iter_data_values`` —— 那会把**所有维度
-    展平**后求极值。散点带第三维（[气温, 湿度, AQI]）时 AQI 的 180 就把 y 轴
-    撑到 0~200，而湿度实际只在 25~95，六成绘图区空着。
-    """
-    n = 0
-    try:
-        n = len(data)
-    except TypeError:
-        return None
-    if n == 0:
-        return None
-    step = max(1, n // 64)
-    probe = list(range(0, min(n, 24))) + list(range(0, n, step)) \
-        + list(range(max(0, n - 24), n))
-    structured = False
-    for i in probe:
-        item = data[i]
-        if isinstance(item, dict):
-            item = item.get("value")
-        if isinstance(item, (list, tuple)) and len(item) > idx:
-            structured = True
-            break
-        if isinstance(item, bool) or not isinstance(item, Real):
-            return None
-    if not structured:
-        return None
-    ys = []
-    for item in data:
-        if isinstance(item, dict):
-            item = item.get("value")
-        if isinstance(item, (list, tuple)) and len(item) > idx:
-            y = item[idx]
-            if isinstance(y, Real) and not isinstance(y, bool):
-                ys.append(float(y))
-    if not ys:
-        return None
-    return min(ys), max(ys)
+        low = value if low is None else min(value, low)
+        high = value if high is None else max(value, high)
+    return (low, high) if low is not None else None
 
 
 def _lines_extent(data, key):
@@ -438,7 +316,7 @@ def _grid_value_extent(series):
             name = str(option["stack"])
             for index, item in enumerate(_data_sequence(data)):
                 y = _datum_y(item)
-                if y is not None and math.isfinite(y):
+                if y is not None:
                     key = (name, index, y >= 0)
                     stacks[key] = stacks.get(key, 0.0) + y
             continue
@@ -448,10 +326,6 @@ def _grid_value_extent(series):
             extent = _lines_extent(data, "y")
         else:
             extent = _series_extent(data, "y")
-            if extent is None:
-                values = list(_iter_data_values(data))
-                if values:
-                    extent = min(values), max(values)
         if extent is not None:
             limits.extend(extent)
     if stacks:
@@ -955,29 +829,31 @@ class GridCoord(Coord):
         p.restore()
 
 
+def _finite_value(value):
+    if not isinstance(value, Real) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _datum_y(item):
-    """取数据项的 y 值：number / [x, y] / {"value": ...}。"""
-    if item is None:
-        return None
-    v = item.get("value") if isinstance(item, dict) else item
-    if _is_data_row(v):
-        if len(v) >= 2 and isinstance(v[1], Real):
-            return float(v[1])
-        if len(v) == 1 and isinstance(v[0], Real):
-            return float(v[0])
-        return None
-    if isinstance(v, Real) and not isinstance(v, bool):
-        return float(v)
-    return None
+    """取标量或坐标记录的有限纵坐标。"""
+    value = item.get("value") if isinstance(item, dict) else item
+    if _is_data_row(value):
+        if not len(value):
+            return None
+        value = value[1] if len(value) > 1 else value[0]
+    return _finite_value(value)
 
 
 def _datum_x(item):
-    """取数据项的 x 值（无则 None，调用方用下标代替）。"""
-    if item is None:
-        return None
+    """取显式有限横坐标，标量序列保留隐式下标范围。"""
     v = item.get("value") if isinstance(item, dict) else item
-    if isinstance(v, (list, tuple)) and v:
-        return v[0]
+    if _is_data_row(v) and len(v) >= 2:
+        return _finite_value(v[0])
     return None
 
 
@@ -1158,8 +1034,6 @@ class SingleAxisCoord(Coord):
             extent = _series_extent(s.get("data"), "y")
             if extent is not None:
                 vs.extend(extent)
-            else:
-                vs.extend(_iter_data_values(s.get("data")))
         if vs:
             self.axis.set_extent(min(vs), max(vs))
         else:
