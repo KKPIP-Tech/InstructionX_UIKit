@@ -77,6 +77,46 @@ def verify(window):
     print("[通过] 暂停期间重置，恢复后不再启动已结束的节点")
 
 
+def verify_loading(window):
+    """在主 Demo 实测最小化、跨页、缩放与恢复后的生成状态。"""
+    page = window._page_cache["blueprint"]
+
+    def wait_until(predicate):
+        deadline = time.perf_counter() + 15
+        while not predicate() and time.perf_counter() < deadline:
+            QTest.qWait(4)
+        assert predicate(), page._graph_progress.text()
+
+    def still():
+        before = page.graph.revision
+        assert page._graph_steps is not None and not page._graph_timer.isActive()
+        QTest.qWait(120)
+        assert page.graph.revision == before and not page._graph_timer.isActive()
+
+    page.large_graph_button.click()
+    wait_until(lambda: page.graph.node("demo-large-node-1") is not None)
+    window.showMinimized()
+    still()
+    page.section_switch.set_current(1, animate=False)
+    window.showNormal()
+    still()
+    page.section_switch.set_current(0, animate=False)
+    assert page._graph_timer.isActive()
+    wait_until(lambda: len(page.graph.edges()) > 50)
+    window.navigate("tokens")
+    still()
+    window.resize(1360, 830)
+    window.navigate("blueprint")
+    wait_until(lambda: page._graph_steps is None)
+    assert page.canvas.isVisible() and not page._graph_timer.isActive()
+    assert len(page.graph.nodes()) == 1000 and len(page.graph.edges()) == 5000
+    assert not page.graph.can_undo() and not page.graph.can_redo()
+    page.restore_preset_button.click()
+    wait_until(lambda: page._graph_steps is None)
+    assert len(page.graph.nodes()) == 6 and len(page.graph.edges()) == 9
+    print("[通过] 大图建点和连线分别随最小化、切页暂停，恢复并还原示例图")
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -88,5 +128,6 @@ if __name__ == "__main__":
         host.show()
         try:
             verify(host)
+            verify_loading(host)
         finally:
             dispose(host)
