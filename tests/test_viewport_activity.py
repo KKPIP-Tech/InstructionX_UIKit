@@ -1,17 +1,15 @@
 # -*- coding: utf-8 -*-
-"""三条视口路径下，最小化时的迟到显示、切页与还原。"""
+"""三条视口路径下，最小化时的迟到显示、切页、还原与循环回收。"""
 
+import gc
 import os
 from pathlib import Path
 import sys
-
-if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
-    print("[跳过] 窗口状态回归需要真实桌面")
-    sys.exit(0)
+import weakref
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QEvent, QPointF
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
 
@@ -20,6 +18,34 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, expose, passive
+
+
+def collect_visible(app, backend):
+    """调用方直接丢弃独立可见窗口时，Qt 的晚到隐藏事件不应触发属性错误。"""
+    os.environ["UIKIT_BLUEPRINT_BACKEND"] = os.environ["UIKIT_CHART_BACKEND"] = backend
+
+    def build(kind):
+        instance = ChartWidget() if kind == "chart" else BlueprintCanvas(BlueprintGraph())
+        if kind == "chart":
+            instance.set_option({"animation": False,
+                                 "series": [{"type": "line", "data": [1, 3, 2]}]})
+        passive(instance)
+        instance.resize(384, 238)
+        instance.show()
+        QTest.qWait(70)
+        view = instance._viewport
+        actual = getattr(view, "active_backend", lambda: "raster")()
+        assert actual == {"canvas": "canvas-widget"}.get(backend, backend), (backend, actual)
+        return weakref.ref(instance), weakref.ref(view)
+
+    for kind in ("chart", "blueprint"):
+        for _ in range(2):
+            window, view = build(kind)
+            gc.collect()
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            app.processEvents()
+            assert window() is None and view() is None, (backend, kind)
+    print(f"[通过] {backend} 图表与蓝图直接回收，窗口和子视口均已释放")
 
 
 def exercise(app, backend):
@@ -106,5 +132,10 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
-        for mode in ("canvas", "raster", "rhi"):
-            exercise(app, mode)
+        if app.platformName().lower() in ("offscreen", "minimal", "minimalegl"):
+            collect_visible(app, "raster")
+            print("[跳过] 最小化和图形设备回归需要真实桌面")
+        else:
+            for mode in ("canvas", "raster", "rhi"):
+                exercise(app, mode)
+                collect_visible(app, mode)
