@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Demo Markdown 编辑器入口回归。"""
+"""Demo 代码、差异、JSON 和 Markdown 编辑器入口回归。"""
 
 from __future__ import annotations
 
@@ -63,7 +63,29 @@ def check_editor_pages(app):
                 example.reset.click()
                 assert "UIKit" in example.editor.markdown()
             else:
-                assert example.diff.hunk_count() > 0
+                original = example.new_edit.toPlainText()
+                total = example.diff.hunk_count()
+                assert total > 1 and example.diff.revert_hunk(0)
+                assert example.stats_label.text() == f"共 {total-1} 处差异块，当前 1/{total-1}"
+                assert example.new_edit.toPlainText() == example.diff.new_text() != original
+                example.btn_update.click()
+                assert example.diff.hunk_count() == total - 1
+                example.new_edit.undo()
+                assert example.new_edit.toPlainText() == original
+                assert not example.diff.revert_enabled() and "请更新" in example.stats_label.text()
+                example.diff.next_hunk()
+                assert "请更新" in example.stats_label.text()
+                assert example.diff.revert_hunk(0)
+                assert example.new_edit.toPlainText() == original
+                example.btn_update.click()
+                assert example.diff.revert_enabled() and example.diff.hunk_count() == total
+                example.old_edit.setPlainText("")
+                example.new_edit.setPlainText("草稿")
+                assert not example.diff.revert_enabled()
+                example.btn_update.click()
+                assert example.diff.revert_hunk(0)
+                assert example.new_edit.toPlainText() == "" and example.stats_label.text() == "共 0 处差异块"
+                example.btn_reset.click()
                 example.new_edit.setPlainText(example.old_edit.toPlainText())
                 example.btn_update.click()
                 assert example.diff.hunk_count() == 0
