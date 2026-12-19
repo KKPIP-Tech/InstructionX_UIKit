@@ -36,7 +36,7 @@ from ..theme import T
 from ._utils import dist_point_segment, to_float as _to_float, with_alpha
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
-from .data import NumericBuffer
+from .data import NumericBuffer, _data_sequence
 from .sampling import (
     _sample_columns,
     bucket_count,
@@ -173,7 +173,7 @@ def _grid_value_extent(chart):
     stack_neg = {}
     for s in _grid_series_opts(chart):
         stype = str(s.get("type") or "line")
-        data = s.get("data") or []
+        data = _data_sequence(s.get("data"))
         if stype == "bar" and s.get("stack"):
             key = str(s.get("stack"))
             for i, item in enumerate(data):

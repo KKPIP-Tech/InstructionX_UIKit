@@ -42,6 +42,7 @@ from ..theme import T
 from ._utils import clamp as _clamp, draw_arc, to_float as _to_float
 from .axes import GridCoord, chart_font, format_value, nice_ticks
 from .core import parse_data_point, register_component
+from .data import _data_sequence
 
 __all__ = [
     "DataZoomComponent",
@@ -703,7 +704,7 @@ class ChartTimeline(QObject):
         super().__init__()
         self.chart = chart
         self.opt = dict(opt or {})
-        self.labels = [str(d) for d in (self.opt.get("data") or [])]
+        self.labels = [str(d) for d in _data_sequence(self.opt.get("data"))]
         self.current = int(getattr(chart, "_timeline_index", 0) or 0)
         self.current = _clamp(self.current, 0, max(0, len(self.labels) - 1))
         playing = getattr(chart, "_timeline_playing", None)

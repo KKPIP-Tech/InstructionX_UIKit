@@ -139,6 +139,13 @@ def is_array_like(obj) -> bool:
     return _is_array_like(obj)
 
 
+def _data_sequence(data):
+    """保留列表与数组本身，只把缺失或不可迭代的值视为空序列。"""
+    if isinstance(data, Sequence) or (_is_array_like(data) and getattr(data, "ndim", 1) > 0):
+        return data
+    return ()
+
+
 def to_buffer(data, min_len: int = _BUFFER_MIN_LEN):
     """把数值序列转为 ``NumericBuffer``；不值得包装时返回 ``None``。
 

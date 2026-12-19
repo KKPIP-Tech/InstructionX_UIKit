@@ -29,6 +29,7 @@ import copy
 import math
 import os
 import time
+from numbers import Real
 
 from PySide6.QtCore import (
     QObject,
@@ -171,10 +172,10 @@ def parse_data_point(item, index: int = 0):
             return index, None
         x = v[0]
         y = v[1] if len(v) >= 2 else None
-        if isinstance(y, (int, float)) and not isinstance(y, bool):
+        if isinstance(y, Real) and not isinstance(y, bool):
             return x, float(y)
         return x, None
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
+    if isinstance(v, Real) and not isinstance(v, bool):
         return index, float(v)
     return index, None
 

@@ -21,6 +21,7 @@
 
 import math
 from datetime import date, timedelta
+from numbers import Real
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
@@ -28,6 +29,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from ..theme import T
 from ..tokens import FONT_FAMILY
 from ._utils import to_float as _utils_to_float
+from .data import _data_sequence
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -79,8 +81,8 @@ def format_value(v) -> str:
         return ""
     if isinstance(v, bool):
         return str(v)
-    if isinstance(v, (int, float)):
-        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+    if isinstance(v, Real):
+        if not math.isfinite(v):
             return ""
         if float(v).is_integer() and abs(v) < 1e15:
             return str(int(v))
@@ -204,9 +206,9 @@ def _iter_data_values(data):
             v = item.get("value")
         if isinstance(v, (list, tuple)):
             for sub in v:
-                if isinstance(sub, (int, float)) and not isinstance(sub, bool):
+                if isinstance(sub, Real) and not isinstance(sub, bool):
                     yield float(sub)
-        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+        elif isinstance(v, Real) and not isinstance(v, bool):
             yield float(v)
 
 
@@ -244,7 +246,7 @@ def _numeric_extent(data):
     if isinstance(data, (list, tuple)):
         lo = hi = None
         for v in data:
-            if isinstance(v, bool) or not isinstance(v, (int, float)):
+            if isinstance(v, bool) or not isinstance(v, Real):
                 return None
             fv = float(v)
             if lo is None or fv < lo:
@@ -342,7 +344,7 @@ def _x_extent(data):
         if isinstance(item, (list, tuple)) and len(item) >= 2:
             is_pair = True
             break
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
+        if isinstance(item, bool) or not isinstance(item, Real):
             return None
     if not is_pair:
         return None
@@ -362,7 +364,7 @@ def _x_extent(data):
             item = item.get("value")
         if isinstance(item, (list, tuple)) and item:
             x = item[0]
-            if isinstance(x, (int, float)) and not isinstance(x, bool):
+            if isinstance(x, Real) and not isinstance(x, bool):
                 xs.append(float(x))
     if not xs:
         return None
@@ -398,7 +400,7 @@ def _structured_extent(data, idx: int):
         if isinstance(item, (list, tuple)) and len(item) > idx:
             structured = True
             break
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
+        if isinstance(item, bool) or not isinstance(item, Real):
             return None
     if not structured:
         return None
@@ -418,7 +420,7 @@ def _structured_extent(data, idx: int):
             item = item.get("value")
         if isinstance(item, (list, tuple)) and len(item) > idx:
             y = item[idx]
-            if isinstance(y, (int, float)) and not isinstance(y, bool):
+            if isinstance(y, Real) and not isinstance(y, bool):
                 ys.append(float(y))
     if not ys:
         return None
@@ -429,7 +431,7 @@ def _lines_extent(data, key):
     """线图 ``coords`` 起终点的 x/y 极值；无有效坐标对时返回 ``None``。"""
     index = 0 if key == "x" else 1
     values = []
-    for item in data or []:
+    for item in _data_sequence(data):
         if not isinstance(item, dict):
             continue
         coords = item.get("coords")
@@ -439,7 +441,7 @@ def _lines_extent(data, key):
             if not isinstance(point, (list, tuple)) or len(point) <= index:
                 continue
             value = point[index]
-            if isinstance(value, (int, float)) and not isinstance(value, bool) \
+            if isinstance(value, Real) and not isinstance(value, bool) \
                     and math.isfinite(value):
                 values.append(float(value))
     return (min(values), max(values)) if values else None
@@ -460,7 +462,7 @@ class AxisModel:
         self.opt = opt
         self.type = str(opt.get("type") or default_type)
         self.name = str(opt.get("name") or "")
-        self.categories = [str(c) for c in (opt.get("data") or [])]
+        self.categories = [str(c) for c in _data_sequence(opt.get("data"))]
         #: dataZoom 全量类别缓存：``categories`` 可能被窗口替换（interact.py
         #: 幂等重放），本属性始终保留完整列表，供窗外类别映射与窗口偏移换算
         self._all_categories = list(self.categories)
@@ -523,7 +525,7 @@ class AxisModel:
         """
         if self.type != "category":
             return value
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, Real) and not isinstance(value, bool):
             return int(value) - self.window_offset()
         return self.category_index(value)
 
@@ -535,7 +537,7 @@ class AxisModel:
         ``local=True`` 表示 value 已是窗口内下标（轴刻度绘制用）。
         """
         if self.type == "category":
-            if local and isinstance(value, (int, float)) \
+            if local and isinstance(value, Real) \
                     and not isinstance(value, bool):
                 idx = int(value)
             else:
@@ -572,7 +574,7 @@ class AxisModel:
         配合 ``map`` 由 clipRect 裁剪；数字下标原样返回，不再钳到边缘。
         完全未知的名字仍返回 0（历史行为）。
         """
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, Real) and not isinstance(value, bool):
             return int(value)
         s = str(value)
         if s in self.categories:
@@ -699,7 +701,7 @@ class GridCoord(Coord):
         super().__init__(chart, option)
         xopt = dict(self.option.get("xAxis") or {})
         yopt = dict(self.option.get("yAxis") or {})
-        x_default = "category" if xopt.get("data") else "value"
+        x_default = "category" if len(_data_sequence(xopt.get("data"))) else "value"
         self.x_axis = AxisModel(xopt, x_default)
         self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
         self.y_axis = AxisModel(yopt, "value")
@@ -938,12 +940,12 @@ def _datum_y(item):
         return None
     v = item.get("value") if isinstance(item, dict) else item
     if isinstance(v, (list, tuple)):
-        if len(v) >= 2 and isinstance(v[1], (int, float)):
+        if len(v) >= 2 and isinstance(v[1], Real):
             return float(v[1])
-        if len(v) == 1 and isinstance(v[0], (int, float)):
+        if len(v) == 1 and isinstance(v[0], Real):
             return float(v[0])
         return None
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
+    if isinstance(v, Real) and not isinstance(v, bool):
         return float(v)
     return None
 
@@ -977,7 +979,7 @@ class PolarCoord(Coord):
         polar = dict(self.option.get("polar") or {})
         self.shape = str(polar.get("shape") or "polygon")
         aopt = dict(self.option.get("angleAxis") or {})
-        a_default = "category" if aopt.get("data") else "value"
+        a_default = "category" if len(_data_sequence(aopt.get("data"))) else "value"
         self.angle_axis = AxisModel(aopt, a_default)
         self.radius_axis = AxisModel(dict(self.option.get("radiusAxis") or {}), "value")
         self.center = QPointF()
@@ -989,7 +991,7 @@ class PolarCoord(Coord):
         for s in series_opts or []:
             if not isinstance(s, dict) or s.get("coordinateSystem") != "polar":
                 continue
-            for item in s.get("data") or []:
+            for item in _data_sequence(s.get("data")):
                 r = _datum_y(item)
                 if r is not None:
                     rs.append(r)
