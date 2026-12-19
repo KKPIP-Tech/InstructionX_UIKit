@@ -206,6 +206,53 @@ def _():
         manager.set_mode(original)
 
 
+@case("按钮和图标按钮的禁用色覆盖每个变体，文字与链接保留透明底")
+def _():
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QGridLayout
+
+    from InstructionX_UIKit import DensityManager
+    from InstructionX_UIKit.components import Button, IconButton
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    layout = QGridLayout(root)
+    variants = ("default", "primary", "danger", "dashed", "text", "link")
+    buttons = [Button("按钮", variant=key) for key in variants]
+    buttons += [Button("等待", variant=key, loading=True) for key in variants]
+    icons = [IconButton(text="+", shape="circle", variant=key)
+             for key in ("default", "primary", "danger", None)]
+    for index, widget in enumerate(buttons + icons):
+        widget.setEnabled(False)
+        layout.addWidget(widget, index // len(variants), index % len(variants))
+    manager = ThemeManager.instance()
+    original = manager.mode
+    density = DensityManager(root)
+    root.show()
+    try:
+        for name in ("compact", "standard", "touch"):
+            density.apply(name)
+            for mode in ("light", "dark"):
+                manager.set_mode(mode)
+                app.processEvents()
+                for widget in buttons + icons:
+                    key = widget.property("variant")
+                    context = (type(widget).__name__, key, mode, name)
+                    assert not widget.isEnabled(), context
+                    fg = widget.palette().color(widget.foregroundRole())
+                    assert fg == QColor(T("color.text.disabled")), (context, fg)
+                    image = widget.grab().toImage()
+                    fill = image.pixelColor(round(4 * image.devicePixelRatio()), image.height() // 2)
+                    if key in ("text", "link", None):
+                        assert fill.alpha() == 0, (context, fill)
+                    else:
+                        assert fill == QColor(T("color.bg.muted")), (context, fill)
+    finally:
+        root.close()
+        root.deleteLater()
+        manager.set_mode(original)
+
+
 if __name__ == "__main__":
     app.processEvents()
     raise SystemExit(1 if _FAILURES else 0)
