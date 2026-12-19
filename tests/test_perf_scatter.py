@@ -94,6 +94,58 @@ def _():
     chart.close()
 
 
+@check("散点只聚合窗口内原始值，放大后按真实半径和全量下标绘制")
+def _():
+    chart = ChartWidget()
+    chart.resize(480, 320)
+    values = np.arange(20000, dtype=np.float64)
+    for axis in ({"type": "category"}, {"type": "value", "min": 0, "max": 19999}):
+        for start, end in ((25, 75), (48, 52), (0, 100)):
+            option = {"animation": False, "xAxis": axis,
+                      "yAxis": {"type": "value", "min": 0, "max": 20000},
+                      "dataZoom": [{"type": "inside", "start": start, "end": end}],
+                      "series": [{"type": "scatter", "large": True,
+                                  "symbolSize": 14, "data": values}]}
+            chart.set_option(option)
+            coord = chart.primary_coord()
+            renderer = chart.series_renderers[0]
+            lo, hi = 200 * start, 200 * end
+            dots = renderer._dots
+            if end - start == 4:
+                assert not renderer._aggregated
+                assert [d["index"] for d in dots] == list(range(lo, hi))
+                assert all(d["r"] == 7 and d["x"] == d["value"] for d in dots)
+            else:
+                assert renderer._aggregated and len(dots) == int(coord.plot.width())
+                assert sum(d["count"] for d in dots) == hi - lo
+                for j, d in enumerate(dots):
+                    left = lo + (j * (hi - lo) + len(dots) - 1) // len(dots)
+                    right = lo + ((j + 1) * (hi - lo) + len(dots) - 1) // len(dots)
+                    assert d["index"] == d["x"] == (left + right - 1) // 2
+                    assert d["value"] == (left + right - 1) / 2
+                    assert (d["min"], d["max"]) == (left, right - 1)
+            assert all(coord.plot.contains(d["pt"]) for d in dots)
+            for d in (dots[0], dots[len(dots) // 2], dots[-1]):
+                assert renderer.hit_test(d["pt"])["dataIndex"] == d["index"]
+    chart.close()
+
+
+@check("结构散点在缩放后仍按原始第三维映射点径")
+def _():
+    x = np.arange(2400, dtype=np.float64)
+    table = np.column_stack((x[::-1] * 2 + 200, x, x))
+    for data in (table, table.tolist()):
+        chart, renderer = make_scatter(data, {"large": True, "symbolSize": [6, 24]})
+        chart.update_option({"dataZoom": [{"type": "inside", "start": 40, "end": 60}]})
+        renderer = chart.series_renderers[0]
+        assert not renderer._aggregated and len(renderer._dots) == len(x)
+        for d in renderer._dots:
+            i = d["index"]
+            assert d["x"] == table[i, 0] and d["value"] == i
+            assert abs(d["r"] - (3 + 9 * i / (len(x) - 1))) < 1e-6
+        chart.close()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)

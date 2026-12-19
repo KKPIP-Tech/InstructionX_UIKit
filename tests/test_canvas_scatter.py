@@ -141,6 +141,14 @@ def _():
             assert renderer._aggregated and model._aggregated
             assert 0 < len(model._areas) == len(renderer._dots) < 20000
             assert_matches(large_view, large, "large")
+            large.update_option({"xAxis": {"min": 9600, "max": 10399}})
+            large_view._sync_now()
+            renderer = large.series_renderers[0]
+            model = large_view._line_views[0]
+            assert not renderer._aggregated and not model._aggregated
+            assert len(model._areas) == len(model._outlines) == 800
+            assert [d["index"] for d in renderer._dots] == list(range(9600, 10400))
+            assert_matches(large_view, large, "zoomed")
         finally:
             large_view.close()
             large.close()
