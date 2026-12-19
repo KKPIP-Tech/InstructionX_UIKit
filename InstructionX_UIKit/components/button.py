@@ -8,7 +8,9 @@
 
 from contextlib import ExitStack
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, QVariantAnimation
+from PySide6.QtCore import (
+    QAbstractAnimation, QEvent, QPointF, QRectF, QSignalBlocker, Qt, QVariantAnimation,
+)
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
 
@@ -123,7 +125,7 @@ class Button(SizeMixin, QPushButton):
             if self.isDown():
                 self._cancelled_press = True
             self.setDown(False)
-            self._spin.start()
+            self._resume_spin()
         else:
             self._spin.stop()
         self.updateGeometry()
@@ -199,6 +201,24 @@ class Button(SizeMixin, QPushButton):
     # ------------------------------------------------------------------
     # 绘制
     # ------------------------------------------------------------------
+
+    def _resume_spin(self) -> None:
+        if not self._loading or not self.isVisible() or self.window().isMinimized():
+            return
+        if self._spin.state() == QAbstractAnimation.Paused:
+            self._spin.resume()
+        elif self._spin.state() == QAbstractAnimation.Stopped:
+            self._spin.start()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        self._resume_spin()
+
+    def hideEvent(self, event):  # noqa: N802
+        # 窗口最小化时子控件的 isVisible() 仍可能为真，以隐藏事件为准。
+        if self._spin.state() == QAbstractAnimation.Running:
+            self._spin.pause()
+        super().hideEvent(event)
 
     def _on_spin(self, value) -> None:
         self._angle = float(value)
