@@ -1270,64 +1270,109 @@ class TreeSeriesRenderer(SeriesRenderer):
         super().__init__(chart, opt)
         self._nodes = []   # [(node, QPointF)]
         self._edges = []   # [(QPointF parent, QPointF child)]
+        self._labels = []
 
     def layout(self, rect: QRectF) -> None:
         self._nodes = []
         self._edges = []
+        self._labels = []
         roots = _build_hierarchy(self.data())
         if not roots:
             return
         _assign_branch_colors(self.chart, roots)
-        # 逻辑布局：x = 深度，y = 叶子序号（内部节点取子级均值）
-        leaf_counter = [0]
 
-        def place(node, depth):
-            node.x = float(depth)
-            if not node.children:
-                node.y = float(leaf_counter[0])
-                leaf_counter[0] += 1
-            else:
-                for c in node.children:
-                    place(c, depth + 1)
-                node.y = sum(c.y for c in node.children) / len(node.children)
-
-        for root in roots:
-            place(root, 0)
-        max_depth = 0
-        leaf_total = max(1, leaf_counter[0])
-
-        def walk(node):
-            nonlocal max_depth
-            max_depth = max(max_depth, int(node.x))
-            for c in node.children:
-                walk(c)
-        for root in roots:
-            walk(root)
         orient = str(self.opt.get("orient") or "LR").upper()
-        pad = 36.0
-        span_x = max(1, max_depth)
-        span_y = max(1, leaf_total - 1)
-        usable_w = max(10.0, rect.width() - pad * 2)
-        usable_h = max(10.0, rect.height() - pad * 2)
+        label = dict(self.opt.get("label") or {})
+        show = bool(label.get("show", True))
+        self._label_font = _label_font(label.get("fontSize"))
+        fm = QFontMetricsF(self._label_font)
+        inset = 4.0
+        gap = _to_float(self.opt.get("symbolSize"), 8.0) / 2 + inset
+        bounds = rect.adjusted(inset, inset, -inset, -inset)
+        if bounds.isEmpty():
+            return
+        max_depth = leaf_total = 0
+        branch_width = leaf_width = 0.0
+
+        def measure(node):
+            nonlocal max_depth, leaf_total, branch_width, leaf_width
+            max_depth = max(max_depth, node.depth)
+            # 横坐标取深度，纵坐标取叶子序号，内部节点取子级均值。
+            node.x = float(node.depth)
+            if node.children:
+                for child in node.children:
+                    measure(child)
+                node.y = sum(c.y for c in node.children) / len(node.children)
+            else:
+                node.y = float(leaf_total)
+                leaf_total += 1
+            if show and node.name:
+                width = fm.horizontalAdvance(node.name) + inset
+                if node.children:
+                    branch_width = max(branch_width, width)
+                else:
+                    leaf_width = max(leaf_width, width)
+
+        for root in roots:
+            measure(root)
+
+        # 两侧按文字实宽预留，极长名称也要给连线和其它层级留出空间。
+        if orient == "TB":
+            left = right = max(32.0, max(branch_width, leaf_width) / 2)
+            top, bottom = 14.0, max(32.0, gap + fm.height())
+        else:
+            left, right = max(32.0, branch_width + gap), max(32.0, leaf_width + gap)
+            top = bottom = max(22.0, fm.height() / 2)
+        left = min(left, bounds.width() / 3)
+        right = min(right, bounds.width() / 3)
+        top = min(top, bounds.height() / 3)
+        bottom = min(bottom, bounds.height() / 3)
+        area = bounds.adjusted(left, top, -right, -bottom)
 
         def to_px(node):
-            fx = node.x / span_x if span_x else 0.5
-            fy = node.y / span_y if span_y else 0.5
+            fx = node.x / max_depth if max_depth else 0.5
+            fy = node.y / (leaf_total - 1) if leaf_total > 1 else 0.5
             if orient == "TB":
-                return QPointF(rect.left() + pad + fy * usable_w,
-                               rect.top() + pad * 0.5 + fx * (usable_h - pad * 0.5))
-            return QPointF(rect.left() + pad + fx * (usable_w - pad * 0.5),
-                           rect.top() + pad + fy * (usable_h - pad))
+                return QPointF(area.left() + fy * area.width(), area.top() + fx * area.height())
+            return QPointF(area.left() + fx * area.width(), area.top() + fy * area.height())
 
-        pos = {}
+        def place_label(node, pt):
+            # 每个方向都预留文字内边距，命中和提示仍使用未截断的节点名。
+            height = fm.height()
+            if orient == "TB":
+                limit = 2 * min(pt.x() - bounds.left(), bounds.right() - pt.x())
+                if leaf_total > 1 and not node.children:
+                    limit = min(limit, area.width() / (leaf_total - 1) - inset)
+                align = Qt.AlignHCenter
+            elif node.children:
+                limit = pt.x() - gap - bounds.left()
+                if node.depth:
+                    limit = min(limit, area.width() / max_depth - 2 * gap)
+                align = Qt.AlignRight
+            else:
+                limit = bounds.right() - pt.x() - gap
+                align = Qt.AlignLeft
+            text = fm.elidedText(node.name, Qt.ElideRight, max(0.0, limit - inset))
+            if not text:
+                return
+            width = min(limit, fm.horizontalAdvance(text) + inset)
+            if orient == "TB":
+                box = QRectF(pt.x() - width / 2, pt.y() + gap, width, height)
+            else:
+                x = pt.x() - gap - width if node.children else pt.x() + gap
+                box = QRectF(x, pt.y() - height / 2, width, height)
+            if rect.contains(box):
+                self._labels.append((text, box, align))
 
         def collect(node):
             pt = to_px(node)
-            pos[id(node)] = pt
             self._nodes.append((node, pt))
+            if show and node.name:
+                place_label(node, pt)
             for c in node.children:
-                collect(c)
-                self._edges.append((pt, pos[id(c)]))
+                self._edges.append((pt, collect(c)))
+            return pt
+
         for root in roots:
             collect(root)
 
@@ -1361,37 +1406,17 @@ class TreeSeriesRenderer(SeriesRenderer):
                     mid = QPointF(p0.x(), q1.y())
                 p.drawLine(p0, mid)
                 p.drawLine(mid, q1)
-        # 节点 + 标签
-        label_opt = dict(self.opt.get("label") or {})
-        label_show = bool(label_opt.get("show", True))
-        font = _label_font(label_opt.get("fontSize"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
+        # 标签底色隔开穿过文字的树枝，圆点最后绘制以保持清晰。
+        p.setFont(self._label_font)
+        p.setPen(_text_color("color.text.primary"))
+        for text, box, align in self._labels:
+            p.fillRect(box, QColor(T("color.bg.base")))
+            p.drawText(box, align | Qt.AlignVCenter, text)
         size = _to_float(self.opt.get("symbolSize"), 8.0)
         for node, pt in self._nodes:
             p.setPen(QPen(QColor(T("color.bg.elevated")), 1.5))
             p.setBrush(node.color or self.color())
             p.drawEllipse(pt, size / 2, size / 2)
-            if not label_show or not node.name:
-                continue
-            p.setPen(_text_color("color.text.primary"))
-            tw = fm.horizontalAdvance(node.name)
-            if orient == "TB":
-                p.drawText(QRectF(pt.x() - tw / 2, pt.y() + size / 2 + 2,
-                                  tw + 4, fm.height()),
-                           Qt.AlignHCenter | Qt.AlignTop, node.name)
-            else:
-                is_leaf = not node.children
-                if is_leaf:
-                    p.drawText(QRectF(pt.x() + size / 2 + 3,
-                                      pt.y() - fm.height() / 2,
-                                      tw + 4, fm.height()),
-                               Qt.AlignLeft | Qt.AlignVCenter, node.name)
-                else:
-                    p.drawText(QRectF(pt.x() - tw - size / 2 - 3,
-                                      pt.y() - fm.height() / 2,
-                                      tw + 4, fm.height()),
-                               Qt.AlignRight | Qt.AlignVCenter, node.name)
         p.restore()
 
     def hit_test(self, pos: QPointF):
