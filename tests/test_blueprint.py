@@ -1837,6 +1837,38 @@ def _():
 # 9. execution 运行指示
 # ---------------------------------------------------------------------------
 
+@check("执行重置仅刷新有变化的节点，重复重置不触发连线重算")
+def _():
+    register_test_types()
+    g, c = make_canvas()
+    try:
+        nodes = [c.add_node_at("resize", QPointF(20 + i * 120, 100))
+                 for i in range(6)]
+        g.add_edge(nodes[0].id, "out", nodes[1].id, "in")
+        ex = c.execution()
+        ex.set_path([nodes[0].id, nodes[1].id])
+        assert_true(ex.path_edge_ids())
+        ex.start(nodes[0].id)
+        ex.finish(nodes[1].id, 0)
+        ex.fail(nodes[2].id, "模拟错误")
+        nodes[3].set_elapsed_ms(0)
+        nodes[4].error_message = "残留提示"
+        changed = []
+        for node in nodes:
+            node.changed.connect(lambda key=node.id: changed.append(key))
+        ex.reset()
+        assert_eq(set(changed), {n.id for n in nodes[:5]})
+        assert_true(all(n.status == "idle" and n.elapsed_ms is None
+                        and n.error_message == "" for n in nodes))
+        assert_true(not ex.path_edge_ids() and not ex._active and not ex._t0)
+        changed.clear()
+        ex.reset()
+        assert_eq(changed, [])
+    finally:
+        c.close()
+        c.deleteLater()
+
+
 @check("execution：start/finish/fail/reset 与耗时徽标像素")
 def _():
     register_test_types()
