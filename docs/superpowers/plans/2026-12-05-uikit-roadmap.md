@@ -40,6 +40,8 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 
 `uniform_style` 已合入本地 `dev`，`uniform_test` 已合入本地 `test` 与源码分支。原计划的实现、配套任务和验收结果见[路线图逐项对照](../reports/2026-12-18-roadmap-coverage.md)。下表汇总各模块现状。
 
+[同窗合成和缩放复核](../reports/2026-12-19-canvas-composition.md)记录两图与普通控件共用窗口的开销及蓝图落点清理顺序。七轮 4K 性能均未通过。连续拖动另有一次 206.28 毫秒间隔，待定位。
+
 [蓝图大图按下与首次移动](../reports/2026-12-19-blueprint-first-move.md)记录了原始像素裁剪和选中反馈。普通窗口的千节点图三轮连续拖动最长间隔为 25.17～27.24 毫秒。主屏尺寸仍有超过 100 毫秒的样本，继续按未达标处理。
 
 最近一轮[窗口、分数缩放与 4K 回归](../reports/2026-12-19-window-regression.md)核对了 Demo 图表切换、节点连续拖动、实时 SVG 和显式 RHI 的首帧。窗口功能检查有进展，真实 4K 同窗性能仍未通过。
