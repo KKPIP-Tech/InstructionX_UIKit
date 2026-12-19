@@ -108,6 +108,80 @@ def _():
     chart.close()
 
 
+@check("限频间隔内的最后一批可见且只补算一次，不覆盖新配置和后续主动提交")
+def _():
+    for action in ("settle", "direct", "replace", "close"):
+        chart = ChartWidget()
+        chart.set_option({"animation": False, "series": [{"type": "line", "data": []}]})
+        chart.show()
+        session = chart.stream(window=3)
+        session._timer.stop()
+        with patch.object(stream_module.time, "monotonic") as clock:
+            clock.return_value = 0.
+            session.write([1, 2, 3])
+            session._on_tick()
+            axis = chart.primary_coord().y_axis
+            assert (axis.vmin, axis.vmax) == (.9, 3.1)
+            clock.return_value = .06
+            session.write([1000, 2000, 3000])
+            session._on_tick()
+            assert axis.vmax == 3.1 and session.stats["frames"] == 2
+            if action == "direct":
+                chart.set_stream_data([4, 6, 8])
+            elif action == "replace":
+                chart.update_option({"yAxis": {"min": -5, "max": 5}})
+                axis = chart.primary_coord().y_axis
+            elif action == "close":
+                session.close()
+            clock.return_value = .14
+            session._on_tick()
+            assert session.stats["frames"] == 2
+            if action == "settle":
+                assert (axis.vmin, axis.vmax) == (900, 3100)
+                assert chart.option()["yAxis"] == {"min": 900, "max": 3100}
+                chart._layout_all()
+                assert all(chart.primary_coord().plot.contains(p)
+                           for p in chart.series_renderers[0]._points)
+            elif action == "direct":
+                assert axis.vmax == 8 and chart.series_renderers[0].data() == [4, 6, 8]
+            elif action == "replace":
+                assert (axis.vmin, axis.vmax) == (-5, 5)
+            else:
+                assert axis.vmax == 3.1
+            clock.return_value = .4
+            with patch.object(chart, "update") as update:
+                session._on_tick()
+                update.assert_not_called()
+        session.close()
+        chart.close()
+
+
+@check("会话自动量程覆盖所有同轴系列、堆叠基线和调用方单侧约束")
+def _():
+    for kind, horizontal in (("line", False), ("bar", False), ("bar", True)):
+        chart = ChartWidget()
+        series = [{"type": kind, "name": "甲", "stack": "总计", "data": []},
+                  {"type": kind, "name": "乙", "stack": "总计", "data": [400, 300, 200]}]
+        option = {"animation": False, "series": series}
+        if horizontal:
+            option["yAxis"] = {"type": "category", "data": ["一", "二", "三"]}
+        chart.set_option(option)
+        session = chart.stream("甲")
+        axis_key = "xAxis" if horizontal else "yAxis"
+        coord = chart.primary_coord()
+        axis = coord.x_axis if horizontal else coord.y_axis
+        session._apply(np.array([1, 2, 3]))
+        assert axis.vmin <= 0 and axis.vmax >= (400 if kind == "line" else 401)
+        chart.update_option({axis_key: {"min": -35}})
+        session._apply(np.array([1000, 2000, 3000]))
+        coord = chart.primary_coord()
+        axis = coord.x_axis if horizontal else coord.y_axis
+        assert axis.vmin == -35 and axis.vmax >= (3000 if kind == "line" else 3200)
+        assert chart.option()[axis_key] == {"min": -35}
+        session.close()
+        chart.close()
+
+
 @check("固定 y 轴不计算数据范围")
 def _():
     chart, session = make_stream(fixed=True)
