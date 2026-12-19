@@ -95,6 +95,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._flow_key = None
         self._selection_synced = False
         self._release_after_paint = False
+        self._reveal_pending = False
         self._direct_drag = None
         self._edge_groups = {}
         self._reset_drag_layer()
@@ -306,9 +307,15 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
     def _sync_now(self):
         self._sync_blueprint_scene(painting=False)
 
+    def hideEvent(self, event):  # noqa: N802
+        # 画布停用时不投递 update，坐标等变化也可能不会推进图结构版本。
+        self._reveal_pending = True
+        super().hideEvent(event)
+
     def paintEvent(self, event):  # noqa: N802
         # 同窗控件可能在定时器之前触发重绘，输入也可能在同步和绘制之间到达。
-        if (self._ready and (self._static_scene is None
+        # 重新显示时也可能先绘制再收到激活通知，不能复用隐藏前的旧帧。
+        if (self._ready and (self._reveal_pending or self._static_scene is None
                             or (self._sync_dirty and self._canvas._ui_active))):
             self._sync_blueprint_scene(painting=True)
         super().paintEvent(event)
@@ -328,6 +335,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         active = self._canvas._ui_active
         if not visible or self._view is None or (not active and not painting):
             return
+        self._reveal_pending = False
         self._sync_timer.stop()
         self._sync_dirty = False
         self._release_after_paint = False
