@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -64,6 +65,32 @@ def check_editor_pages(app):
                 assert "UIKit" in example.editor.markdown()
             else:
                 original = example.new_edit.toPlainText()
+                assert example.btn_large.isVisible() and not example.diff.is_loading()
+                example.new_edit.setPlainText("未应用草稿")
+                example.btn_large.click()
+                assert example.diff.is_loading() and example.btn_large.text() == "取消对比"
+                example.btn_large.click()
+                assert not example.diff.is_loading() and not example.diff.revert_enabled()
+                example.btn_large.click()
+                example.new_edit.setPlainText("新草稿")
+                assert not example.diff.is_loading()
+                example.btn_large.click()
+                window.navigate("json_editor")
+                app.processEvents()
+                assert not example.diff._loader._timer.isActive() and example.diff.is_loading()
+                window.navigate(key)
+                deadline = time.monotonic() + 15
+                while example.diff.is_loading() and time.monotonic() < deadline:
+                    QTest.qWait(5)
+                assert not example.diff.is_loading() and example.diff.hunk_count() == 22
+                assert example.diff.old_text().count("\n") == example.diff.new_text().count("\n") == 19999
+                assert example.btn_large.text() == "返回输入对比" and example._inputs.isHidden()
+                assert example.diff.revert_hunk(1) and "21 处" in example.stats_label.text()
+                assert example.new_edit.toPlainText() == "新草稿"
+                example.btn_large.click()
+                assert example.diff.new_text() == "新草稿" and example.new_edit.isVisible()
+                example.btn_reset.click()
+                assert example.diff.new_text() == original
                 total = example.diff.hunk_count()
                 assert total > 1 and example.diff.revert_hunk(0)
                 assert example.stats_label.text() == f"共 {total-1} 处差异块，当前 1/{total-1}"
