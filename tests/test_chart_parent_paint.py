@@ -18,7 +18,7 @@ if not (ROOT / "InstructionX_UIKit").is_dir():
 sys.path.insert(0, str(ROOT))
 
 import numpy as np
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication, QProgressBar, QVBoxLayout, QWidget
 
@@ -128,6 +128,13 @@ def main():
     # Qt 的逻辑坐标在正半像素处向上舍入，不能使用 Python 的偶数舍入。
     x, y = (int(v * dpr + 0.5) for v in (chart.x(), chart.y()))
     canvas = images["chart"]
+    assert canvas.size() == chart.size() * dpr
+    assert chart.grab(chart.rect()).toImage().convertToFormat(canvas.format()) == canvas
+    crop = QRect(66, 74, 130, 162)
+    actual = chart.grab(crop).toImage().convertToFormat(canvas.format())
+    assert actual == canvas.copy(QRect(crop.topLeft() * dpr, crop.size() * dpr))
+    metrics = chart._perf_snapshot()
+    assert (metrics["physical_width"], metrics["physical_height"]) == canvas.size().toTuple()
     region = images["host"].copy(x, y, canvas.width(), canvas.height())
     assert np.array_equal(rgba(region), rgba(canvas)), "父控件合成与实际子视口不同"
     legacy, reference = historical_images(chart, images, x, y, snapshot=suffix == "real")
