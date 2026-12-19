@@ -92,6 +92,70 @@ def _():
     chat.close()
 
 
+@check("连续增高的气泡在首帧前对齐底部，上翻阅读时不抢滚动位置")
+def _():
+    for width in (340, 980):
+        chat = make_chat()
+        try:
+            chat.resize(width, 290)
+            QTest.qWait(40)
+            bar = chat._scroll.verticalScrollBar()
+            for i in range(42):
+                chat.append_to_message(0, f"\n\n{i} " + "一些测试的 **分片** 。" * 2)
+                chat._flush_stream()
+                immediate = bar.maximum(), bar.value()
+                assert immediate[0] == immediate[1] and chat._follow
+                QTest.qWait(3)
+                assert immediate == (bar.maximum(), bar.value()), (width, i, immediate)
+            assert bar.maximum() > 0
+            bar.setValue(5)
+            assert not chat._follow
+            chat.append_to_message(0, "\n\n用户正在阅读上一段")
+            chat.finish_message(0)
+            QTest.qWait(50)
+            assert bar.value() == 5 and not chat._follow
+            bar.setValue(bar.maximum())
+            chat.append_to_message(0, "\n\n继续到底部")
+            chat.finish_message(0)
+            before = bar.value()
+            QTest.qWait(50)
+            assert bar.maximum() == bar.value() == before
+            chat.update_message(0, "恢复短消息")
+            wait_until(lambda: bar.maximum() == 0)
+            assert not chat._scroll.horizontalScrollBar().maximum()
+            assert chat._follow
+        finally:
+            chat.close()
+            chat.deleteLater()
+
+
+@check("滚动范围通知同步停用后不补滚，重新激活再跟随")
+def _():
+    chat = make_chat()
+    bar = chat._scroll.verticalScrollBar()
+    try:
+        QTest.qWait(40)
+        observed = []
+
+        def suspend(_low, high):
+            if high > 0 and not observed:
+                observed.append(bar.value())
+                chat.on_ui_deactivated()
+
+        connection = bar.rangeChanged.connect(suspend)
+        chat.append_to_message(0, "\n\n流式换行" * 45)
+        chat.finish_message(0)
+        assert observed and not chat._ui_active
+        QTest.qWait(50)
+        assert bar.value() == observed[0] and not chat._follow_timer.isActive()
+        bar.disconnect(connection)
+        chat.on_ui_activated()
+        wait_until(lambda: bar.value() == bar.maximum() > 0)
+    finally:
+        chat.close()
+        chat.deleteLater()
+
+
 @check("清空消息后恢复自动跟随")
 def _():
     chat = make_chat()

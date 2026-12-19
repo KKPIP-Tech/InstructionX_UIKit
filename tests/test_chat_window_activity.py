@@ -101,6 +101,44 @@ def verify(embedded):
         dispose(host)
 
 
+def verify_first_scroll():
+    """记录一轮追加后的每次真实正文绘制，不能先用旧的滚动位置。"""
+    from PySide6.QtCore import QEvent, QObject
+
+    chat = ChatConversation(show_input=False)
+    passive(chat)
+    chat.resize(840, 310)
+    chat.add_message("assistant", "起始" + "\n\n准备正文" * 32)
+    bar = chat._scroll.verticalScrollBar()
+    viewport = chat._bubbles[0].view.viewport()
+    draws = []
+
+    class PaintObserver(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Paint:
+                draws.append((bar.value(), bar.maximum(), chat._scroll.widget().height()))
+            return False
+
+    observer = PaintObserver(chat)
+    viewport.installEventFilter(observer)
+    try:
+        chat.show()
+        QTest.qWait(160)
+        assert bar.maximum() > 0 and bar.value() == bar.maximum()
+        for i in range(12):
+            draws.clear()
+            previous = bar.maximum()
+            chat.append_to_message(0, f"\n\n第 {i} 段正文")
+            chat._flush_stream()
+            QTest.qWait(70)
+            latest = bar.maximum()
+            assert latest > previous and bar.value() == latest
+            assert draws and all(pos == bound == latest for pos, bound, _ in draws), (i, draws)
+        print("[通过] 连续 12 次增高，首次及后续正文绘制均在最新末尾")
+    finally:
+        dispose(chat)
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -111,3 +149,4 @@ if __name__ == "__main__":
         else:
             verify(False)
             verify(True)
+            verify_first_scroll()
