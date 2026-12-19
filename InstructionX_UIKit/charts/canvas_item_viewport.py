@@ -185,7 +185,9 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._sync_timer = QTimer(self)
         self._sync_timer.setSingleShot(True)
         self._sync_timer.timeout.connect(self._sync_now)
-        self.setSharedPainter(True)
+        # 同一窗口多图共享画笔时，切页或改文案后可能只显示部分中文字形。
+        # 画笔随视口释放，图形设备仍由顶层窗口的 QRhi 管理。
+        self.setSharedPainter(False)
         self.setFillColor(QColor(T("color.bg.base")))
         self.frameSubmitted.connect(self._emit_frames)
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
