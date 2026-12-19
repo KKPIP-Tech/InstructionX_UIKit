@@ -648,6 +648,66 @@ def _():
     assert _char_segments(left, left) == ([], [])
 
 
+@check("Diff 长行始终选最早的等长匹配，区间、相似度与标准库一致")
+def _():
+    import difflib
+    import itertools
+    import random
+    from InstructionX_UIKit.code_editor.diff_editor import _LongLineMatcher
+
+    # 小规模穷举能查出旧侧和新侧同长但起点优先级相反的情况。
+    texts = ["".join(p) for n in range(7) for p in itertools.product("甲乙", repeat=n)]
+    for a, b in itertools.product(texts, repeat=2):
+        ref = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        got = _LongLineMatcher(a, b)
+        assert got.get_matching_blocks() == ref.get_matching_blocks(), (a, b)
+        assert got.get_opcodes() == ref.get_opcodes()
+        assert got.ratio() == ref.ratio()
+
+    rng = random.Random(196)
+    got = _LongLineMatcher("", "")
+    for _case in range(150):
+        a, b = ("".join(rng.choices("ab甲乙𠀀", k=rng.randrange(130))) for _i in range(2))
+        ref = difflib.SequenceMatcher(None, a, b, autojunk=False)
+        got.set_seqs(a, b)
+        assert got.get_opcodes() == ref.get_opcodes(), (a, b)
+        for _i in range(4):
+            bounds = (sorted(rng.choices(range(len(a) + 1), k=2))
+                      + sorted(rng.choices(range(len(b) + 1), k=2)))
+            assert got.find_longest_match(*bounds) == ref.find_longest_match(*bounds)
+
+
+@check("Diff 超长重复正文、错位、密集替换与两种视图的 UTF-16 区间")
+def _():
+    from InstructionX_UIKit.code_editor.diff_editor import (
+        _char_segments, _line_matcher, _line_ratio, _LongLineMatcher,
+    )
+    common = "𠀀甲" * 2048
+    a, b = "左旧" + common + "右", "右" + common + "左新"
+    assert isinstance(_line_matcher(a, b)[2], _LongLineMatcher)
+    assert _line_ratio(a, b) == 4096 / 4099
+    old = [(0, 2), (6146, 6147)]
+    new = [(0, 1), (6145, 6147)]
+    assert _char_segments(a, b) == (old, new)
+    dense = [(i, i + 1) for i in range(3, 4096, 4)]
+    assert _char_segments("甲乙丙丁" * 1024, "甲乙丙戊" * 1024) == (dense, dense)
+    diff = DiffEditor()
+    try:
+        diff.set_documents(a, b)
+        left, right = diff.side_editors()
+        inline = diff.inline_editor()
+        removed = [(x, y, "delete") for x, y in old]
+        added = [(x, y, "insert") for x, y in new]
+        assert diff._char_ranges[left] == {0: removed}
+        assert diff._char_ranges[right] == {0: added}
+        assert diff._char_ranges[inline] == {0: removed, 1: added}
+        diff.set_view_mode("inline")
+        assert diff.revert_hunk(0) and diff.new_text() == a
+        assert all(not diff._char_ranges[ed] for ed in (left, right, inline))
+    finally:
+        close_editor(diff)
+
+
 @check("Diff 大文件的相邻锚点合并后保留整行插入、删除及首尾替换")
 def _():
     from InstructionX_UIKit.code_editor.diff_editor import diff_opcodes
