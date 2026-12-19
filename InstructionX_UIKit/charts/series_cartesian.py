@@ -36,6 +36,7 @@ from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
 from .data import NumericBuffer, _is_data_row
 from .sampling import (
+    _line_sample_indices,
     _sample_columns,
     bucket_count,
     bucket_sample,
@@ -655,7 +656,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
                 else rect.width
         return w if isinstance(w, (int, float)) and w > 0 else None
 
-    def _line_indices(self, coord, values, xs, threshold, buckets):
+    def _line_indices(self, coord, values, xs, threshold, buckets, *, split_gaps=False):
         """只在可见区间内分桶，另取跨边界线段和光滑曲线所需的相邻点。"""
         n = len(values)
         lo, hi = _index_window(coord, n, xs)
@@ -675,7 +676,10 @@ class LineSeriesRenderer(_XYSeriesRenderer):
                 return None
             middle = [i + lo for i, _ in _pin_endpoints(entries, visible)]
             return [*range(start, lo), *middle, *range(hi, stop)]
-        middle = sample_indices(visible, buckets)
+        if split_gaps:
+            middle = _line_sample_indices(visible, buckets, None if xs is None else xs[lo:hi])
+        else:
+            middle = sample_indices(visible, buckets)
         if lo == 0 and hi == n:
             return middle
         return _np.concatenate((_np.arange(start, lo, dtype=_np.int64), middle + lo,
@@ -696,7 +700,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             return None
         values = ys.raw if isinstance(ys, NumericBuffer) else ys
         try:
-            indices = self._line_indices(coord, values, xs, threshold, bucket_count(viewport_px))
+            indices = self._line_indices(coord, values, xs, threshold, bucket_count(viewport_px),
+                                         split_gaps=True)
         except (TypeError, ValueError):
             return None
         if indices is None:
@@ -781,12 +786,17 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         if sampled is not None:
             xs = [e[0] for e in sampled]
             ys = [e[1] for e in sampled]
-            self._entries = list(sampled)
             fast = self._map_sampled_fast(coord, xs, ys)
             if fast is not None:
+                self._entries = sampled
                 self._points = fast
                 return
-            for x, y in sampled:
+            for entry in sampled:
+                x, y = parse_data_point(entry)
+                self._entries.append((x, y))
+                if y is None:
+                    self._points.append(None)
+                    continue
                 try:
                     self._points.append(coord.map_point(y) if single
                                         else coord.map_point(x, y))
@@ -817,7 +827,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
 
         必须保持与 ``AxisModel.map`` 完全一致的数值语义：
 
-        - 非有限值走 ``axis.map`` 的中性分支（横向取区间中点、纵向取下界）；
+        - 数字坐标非有限时回到可表示断点的点列，不能补成坐标轴上的点；
         - 映射结果保持浮点，不做 ``trunc``，与 ``QPointF`` 的坐标一致；
         - category 数字下标先按 ``int()`` 向零截断，再减 dataZoom 窗口偏移；
           空类目使用隐式下标范围计算 band，不能取 ``max(1, 0)``。
@@ -850,11 +860,9 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             return None
         left, right = plot.left(), plot.right()
         bottom, top = plot.bottom(), plot.top()
-        okx = _np.isfinite(ax)
-        oky = _np.isfinite(ay)
+        if not _np.isfinite(ax).all() or not _np.isfinite(ay).all():
+            return None
         if x_type == "category":
-            if not bool(_np.all(okx)):
-                return None
             indices = _np.trunc(ax) - float(x_axis.window_offset())
             bands = x_axis._band_count()
             if bands <= 1e-9:
@@ -863,12 +871,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         else:
             if not (vmax > vmin):
                 return None
-            px = _np.where(okx,
-                           (ax - vmin) / (vmax - vmin) * (right - left) + left,
-                           (left + right) / 2.0)
-        py = _np.where(oky,
-                       (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom,
-                       bottom)
+            px = (ax - vmin) / (vmax - vmin) * (right - left) + left
+        py = (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom
         # 自检：首次使用时抽样比对矢量映射与逐点映射，一旦分歧即永久禁用。
         # 这条护栏的存在理由很实在——本快路径曾因「顺手对齐 int()」加了 trunc
         # 而与 map_point 的浮点语义不符，导致曲线整体偏移，但计数、非空等断言

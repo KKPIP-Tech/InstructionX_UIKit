@@ -291,6 +291,61 @@ def sample_indices(values, buckets: int):
     return result
 
 
+def _line_sample_indices(values, buckets, xs=None):
+    """只对含断点的桶重新选点，保持整列有效极值和折线的断开关系。"""
+    values = _np.asarray(values, dtype=_np.float64)
+    if xs is not None:
+        # 横坐标缺失也必须断开，不能原地修改调用方的数组。
+        finite_x = _np.isfinite(xs)
+        if not finite_x.all():
+            values = _np.where(finite_x, values, _np.nan)
+    indices = sample_indices(values, buckets)
+    if not 2 <= buckets < len(values):
+        return indices
+    # 原极值算法在含 NaN 的桶会选中首个 NaN，正负无穷也必为极值。
+    # 因此可从有界的输出识别异常桶，常规折线无需额外扫描原始纵坐标。
+    missing = ~_np.isfinite(values[indices])
+    if not missing.any():
+        return indices
+    n = len(values)
+    columns = indices * buckets // n
+    affected = _np.unique(columns[missing])
+    result = []
+    for column in affected.tolist():
+        start = -(-column * n // buckets)
+        stop = -(-(column + 1) * n // buckets)
+        row = values[start:stop]
+        finite = _np.isfinite(row)
+        if not finite.any():
+            result.append(start)
+            continue
+        # 至多四个锚点。两点之间遇到缺测时，保留两侧相邻值和一个断点。
+        # 即使整列连续交替缺测，也不会按原始样本量构造路径。
+        first = int(finite.argmax())
+        last = len(row) - 1 - int(finite[::-1].argmax())
+        low = int(_np.where(finite, row, _np.inf).argmin())
+        high = int(_np.where(finite, row, -_np.inf).argmax())
+        anchors = sorted({first, last, low, high})
+        if first:
+            result.append(start)
+        result.append(start + first)
+        for left, right in zip(anchors, anchors[1:]):
+            gaps = ~finite[left:right]
+            if gaps.any():
+                left_gap = left + int(gaps.argmax())
+                right_gap = right - 1 - int(gaps[::-1].argmax())
+                if left_gap - 1 > left:
+                    result.append(start + left_gap - 1)
+                result.append(start + left_gap)
+                if right_gap + 1 < right:
+                    result.append(start + right_gap + 1)
+            result.append(start + right)
+        if last < len(row) - 1:
+            result.append(stop - 1)
+    return _np.sort(_np.concatenate((indices[~_np.isin(columns, affected)],
+                                     _np.asarray(result, dtype=_np.int64))))
+
+
 def bucket_sample(values, threshold: int, x_values=None):
     """逐桶保留极值（min/max 包络）。
 
