@@ -974,14 +974,15 @@ class ChartWidget(QWidget):
         result = self._perf.snapshot()
         viewport = self._viewport
         dpr = float(viewport.devicePixelRatioF())
+        physical = viewport.size() * dpr
         get_api = getattr(viewport, "rhi_api", None)
         result.update({
             "backend": type(viewport).__name__,
             "graphics_api": get_api() if callable(get_api) else "software",
             "draw_ms": viewport._draw_snapshot() if self._ui_active else {},
             "dpr": dpr,
-            "physical_width": round(viewport.width() * dpr),
-            "physical_height": round(viewport.height() * dpr),
+            "physical_width": physical.width(),
+            "physical_height": physical.height(),
             "raw_points": sum(len(r.data_view()) for r in self._series),
             "screen_points": sum(_screen_point_count(r) for r in self._series),
         })
@@ -1857,9 +1858,7 @@ class ChartWidget(QWidget):
         if rectangle.isNull():
             return pixmap
         dpr = self.devicePixelRatioF()
-        x, y, width, height = rectangle.getRect()
-        return pixmap.copy(QRect(round(x * dpr), round(y * dpr),
-                                 round(width * dpr), round(height * dpr)))
+        return pixmap.copy(QRect(rectangle.topLeft() * dpr, rectangle.size() * dpr))
 
     def paintEvent(self, event) -> None:
         """父控件只铺底色，完整内容由重合的子视口绘制，避免整窗更新时画两遍。"""
@@ -1896,6 +1895,7 @@ class ChartWidget(QWidget):
         if pixmap is not None:
             p.drawPixmap(0, 0, pixmap)
         else:
+            p.fillRect(self.rect(), QColor(T("color.bg.base")))
             self._paint_static_prefix(p)
         self._paint_dynamic(p)
 
@@ -2010,7 +2010,7 @@ class ChartWidget(QWidget):
         if w <= 0 or h <= 0:
             return None
         try:
-            pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
+            pm = QPixmap(self.size() * dpr)
             pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             p2 = QPainter(pm)
@@ -2112,8 +2112,11 @@ class ChartWidget(QWidget):
         if w <= 0 or h <= 0:
             return None
         try:
-            pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
+            # QSize 与 QWidget.grab 在半像素处采用相同的舍入方式。
+            pm = QPixmap(self.size() * dpr)
             pm.setDevicePixelRatio(dpr)
+            # 先填满物理像素，避免抗锯齿填充逻辑矩形时最末一列或一行只覆盖一部分。
+            pm.fill(QColor(T("color.bg.base")))
             p2 = QPainter(pm)
             try:
                 self._paint_static_prefix(p2)
@@ -2132,14 +2135,13 @@ class ChartWidget(QWidget):
         return pm
 
     def _paint_static_prefix(self, p: QPainter) -> None:
-        """静态前缀：底色 + 坐标轴/网格 + 图例 + 标题。
+        """在已铺好底色的设备上绘制坐标轴、网格、图例和标题。
 
         调用方需已设置好抗锯齿（缓存路径在自己构造的 QPainter 上设置，
         直接绘制路径由 ``_paint_contents`` 设置）。
         """
         if not p.testRenderHint(QPainter.Antialiasing):
             p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor(T("color.bg.base")))
         self._layout_all()
         for c in self._coords:
             c.paint_axes(p)

@@ -146,8 +146,8 @@ class LinePrimitiveView(QWidget):
             if self._surface is not None:
                 return
             dpr = self.devicePixelRatioF()
-            geometry = self._geometry(max(1, round(self.width() * dpr)),
-                                      max(1, round(self.height() * dpr)))
+            size = self.size() * dpr
+            geometry = self._geometry(max(1, size.width()), max(1, size.height()))
             points = geometry.points
             if not len(points):
                 return
