@@ -127,7 +127,7 @@ class CanvasStaticScene:
 
 def static_scene_key(chart):
     return (
-        chart._static_layer_key(), chart._opt_version,
+        chart._static_layer_key(),
         repr(chart.title.opt), repr(chart.legend.opt),
         tuple((renderer.name, renderer.visible, renderer.color().getRgb())
               for renderer in chart.series_renderers),

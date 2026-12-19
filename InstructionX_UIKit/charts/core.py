@@ -2014,17 +2014,10 @@ class ChartWidget(QWidget):
 
     # ------------------------------------------------------------ 静态层缓存
     def _static_layer_key(self):
-        """静态层缓存键：**轴的解析结果** / 视口尺寸 / 主题 / 系列显隐。
+        """按配置版本、轴解析结果、视口尺寸、主题和显隐状态复用静态层。
 
-        为什么不用 ``_opt_version``：那个版本号在**每次数据更新时都会自增**，
-        于是每帧都判定「静态层失效」并重建整幅位图——实测 1400x500 / DPR 1.5
-        下重建一次 8.15 ms，而静态前缀（底色、坐标轴、网格、刻度文字、图例、
-        标题）**与数据值根本无关**。流式入图每帧都在改数据，这笔开销纯属浪费。
-
-        改用「轴解析结果」作键：轴的种类/名称/范围与刻度值一变，键就变，静态
-        层照旧重建；纯数据更新（轴范围未变）则命中缓存。刻度值本身就是静态层
-        画的东西，所以以它为键不会漏掉任何可见变化；``_data_extent_version``
-        在轴范围重算时自增，覆盖「刻度恰好不变但范围变了」的边界情形。
+        全量设置与合并配置会递增版本，即使刻度不变也要更新标题、图例和网格。
+        流式入口保留版本，轴范围与刻度稳定时仍可复用同一张位图。
         """
         try:
             theme = ThemeManager.instance().mode
@@ -2056,7 +2049,7 @@ class ChartWidget(QWidget):
         dz = tuple((getattr(c, "start", 0.0), getattr(c, "end", 100.0))
                    for c in self._components
                    if getattr(c, "option_key", "") == "dataZoom")
-        return (self.width(), self.height(), theme, sel, dz, tuple(axes),
+        return (self._opt_version, self.width(), self.height(), theme, sel, dz, tuple(axes),
                 tuple(getattr(c, "data_extent_version", 0)
                       for c in self._coords))
 
