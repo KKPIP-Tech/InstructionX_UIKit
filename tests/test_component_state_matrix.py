@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QStyle, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import DensityManager, components as C
 from InstructionX_UIKit.theme import T, ThemeManager
@@ -47,6 +47,27 @@ def check_swatch(widget: C.ColorPicker) -> None:
     assert widget.color() == QColor(T("color.focus"))
 
 
+def check_buttons(buttons) -> None:
+    """纯色填充与焦点色相同时，符号、图标和正文都应保留内侧对比线。"""
+    for button in buttons:
+        button.clearFocus()
+        before = button.grab().toImage()
+        button.setFocus(Qt.TabFocusReason)
+        assert button.hasFocus()
+        after = button.grab().toImage()
+        assert before != after
+        x = after.width() // 2
+        expected = QColor(T("color.on.primary"))
+        # 正圆顶点有抗锯齿。按逻辑像素位置换算采样行，允许边缘混色。
+        y = int(1.5 * after.devicePixelRatio())
+        actual = after.pixelColor(x, y)
+        assert max(abs(a - b) for a, b in zip(actual.getRgb(), expected.getRgb())) <= 65, (
+            button, actual, expected
+        )
+        button.clearFocus()
+        assert before == button.grab().toImage()
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -55,6 +76,17 @@ def main() -> int:
     layout = QVBoxLayout(root)
     picker = C.ColorPicker()
     layout.addWidget(picker)
+    icon = root.style().standardIcon(QStyle.SP_DialogApplyButton)
+    buttons = []
+    for key in ("primary", "danger"):
+        buttons.extend((
+            C.Button("执行", variant=key),
+            C.Button("+", variant=key, shape="circle"),
+            C.IconButton(text="+", variant=key, shape="circle"),
+            C.IconButton(icon=icon, variant=key, shape="circle"),
+        ))
+    for button in buttons:
+        layout.addWidget(button)
     density = DensityManager(root)
     root.show()
     root.activateWindow()
@@ -65,6 +97,7 @@ def main() -> int:
                 density.apply(name)
                 app.processEvents()
                 check_swatch(picker)
+                check_buttons(buttons)
                 print(f"[通过] {mode} / {name} 的焦点和交互状态")
     finally:
         root.close()
