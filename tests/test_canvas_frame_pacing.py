@@ -462,6 +462,118 @@ def _():
         dispose(window)
 
 
+@check("同窗合成只更新各自纹理，连续写入每图一次，改尺寸和重挂窗口后仍显示新数据")
+def _():
+    from unittest.mock import patch
+
+    import numpy as np
+    from PySide6.QtCore import QCoreApplication, QEvent, QPoint
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QProgressBar, QVBoxLayout, QWidget
+
+    from tests.perf.native_screen import read_window_client
+
+    windows = [QWidget(), QWidget()]
+    for window in windows:
+        passive(window)
+        window.resize(735, 616)
+        QVBoxLayout(window)
+    first, second = windows
+    charts = [ChartWidget(first) for _i in range(2)]
+    for chart in charts:
+        chart.set_option({
+            "animation": False, "xAxis": {"type": "value"},
+            "yAxis": {"type": "value", "min": 0, "max": 100},
+            "series": [{"type": "line", "showSymbol": False, "lineStyle": {"width": 5},
+                        "data": np.full(20000, 20.)}],
+        })
+        first.layout().addWidget(chart)
+    bar = QProgressBar(first)
+    first.layout().addWidget(bar)
+    a, b = charts
+    left, right = a._viewport, b._viewport
+    draw = type(left).paint
+    painted = []
+
+    def observe(view, painter):
+        if view in (left, right):
+            painted.append(("左图" if view is left else "右图", view._activity._dispatching))
+        draw(view, painter)
+
+    def verify(chart, value):
+        # 只读实际窗口客户区，不能用会补绘的 grabFramebuffer 掩盖空白或旧帧。
+        QTest.qWait(60)
+        window = chart.window()
+        image = read_window_client(window)
+        pixels = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), -1, 4)
+        color = np.array(chart.series_renderers[0].color().getRgb()[:3])
+        coord = chart.primary_coord()
+        ratio = window.devicePixelRatioF()
+        offset = chart.mapTo(window, QPoint())
+        x = round((offset.x() + coord.plot.center().x()) * ratio)
+        y = round((offset.y() + coord.map_point(10000, value).y()) * ratio)
+        region = pixels[y - 2:y + 3, x - 24:x + 24, :3].astype(int)
+        hits = (np.abs(region - color).max(axis=2) < 24).any(axis=0)
+        assert hits.sum() > 40, (value, x, y, hits.sum())
+
+    def submit(window):
+        QCoreApplication.sendPostedEvents(window, QEvent.UpdateRequest)
+
+    try:
+        with patch.object(type(left), "paint", observe):
+            first.show()
+            assert QTest.qWaitForWindowExposed(first, 3000)
+            verify(a, 20)
+            verify(b, 20)
+            def check_first_frames():
+                for key in ("左图", "右图"):
+                    draws = [direct for label, direct in painted if label == key]
+                    assert draws and not draws[0], (key, painted)
+
+            check_first_frames()
+            painted.clear()
+            for value in (38., 61., 78.):
+                assert a.set_stream_data(np.full(20000, value))
+                assert b.set_stream_data(np.full(20000, value - 10))
+            bar.setValue(32)
+            submit(first)
+            assert painted.count(("左图", True)) == painted.count(("右图", True)) == 1, painted
+            verify(a, 78)
+            verify(b, 68)
+            assert len(painted) == 2, painted
+
+            # 仍有请求时调整窗口，老纹理已经失效，第一帧应交由 Qt。
+            painted.clear()
+            assert a.set_stream_data(np.full(20000, 26.))
+            first.resize(795, 672)
+            submit(first)
+            verify(a, 26)
+            check_first_frames()
+
+            painted.clear()
+            assert a.set_stream_data(np.full(20000, 55.))
+            second.layout().addWidget(a)
+            submit(first)
+            assert not any(label == "左图" for label, _ in painted), painted
+            second.show()
+            a.show()
+            assert QTest.qWaitForWindowExposed(second, 3000)
+            verify(a, 55)
+            assert left.window() is second and ("左图", False) in painted
+            painted.clear()
+            assert a.set_stream_data(np.full(20000, 85.))
+            submit(first)
+            assert not painted
+            submit(second)
+            verify(a, 85)
+            assert painted == [("左图", True)], painted
+            # 仍有请求时销毁，不能再访问已释放的窗口或画笔。
+            assert a.set_stream_data(np.full(20000, 65.))
+    finally:
+        for window in windows:
+            dispose(window)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
