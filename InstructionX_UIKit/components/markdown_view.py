@@ -863,6 +863,7 @@ class MarkdownView(QTextBrowser):
             return False
         self._para_mode = "open"
         self._para_src = source
+        self._strong_checked = True
         # 由 Qt 返回 UTF-16 文档偏移，包含扩展汉字时不能用 Python 字符数代替。
         self._para_pos = block.position()
         self._para_rich = True
@@ -1409,6 +1410,7 @@ a {{ color: {T("color.primary")}; }}
         self._tail = ""                 # 未提交的源文本
         self._tail_line0_fresh = False  # 尾缓冲首行是否为全新块行
         self._para_src = ""             # 当前尾段段落已提交的源码
+        self._strong_checked = False    # 当前段只含已核对过的普通文本和完整加粗
         self._para_mode = "none"        # "none" 块边界 | "open" 段落中
         self._para_dirty = False        # 尾段段落含敏感内容，需重解析
         self._para_rich = False         # 尾段段落最近一次提交为重解析结果
@@ -1637,6 +1639,7 @@ a {{ color: {T("color.primary")}; }}
                 self._insert_parsed(f)
             self._para_mode = "none"
             self._para_src = ""
+            self._strong_checked = False
             self._para_dirty = False
             self._para_rich = False
             self._para_trail_space = False
@@ -1668,9 +1671,12 @@ a {{ color: {T("color.primary")}; }}
         if (self._para_mode == "open" and self._para_rich
                 and not self._para_dirty and text.startswith(" ")
                 and not text.startswith("  ") and not text.endswith(" ")
-                and "**" in text and _safe_strong_fragment(self._para_src)
-                and _safe_strong_fragment(text)):
+                and "**" in text and _safe_strong_fragment(text)
+                and (self._strong_checked or _safe_strong_fragment(self._para_src))):
+            # 已核对的两段以空格隔开，不会形成跨分片标记。后续只检查
+            # 本次追加的内容，不在长回答的每个分片上重复扫描整个段落。
             self._para_src += text
+            self._strong_checked = True
             body_format = self._body_format()
             bold_format = QTextCharFormat(body_format)
             bold_format.setFontWeight(QFont.Bold)
@@ -1713,6 +1719,7 @@ a {{ color: {T("color.primary")}; }}
             self._para_trail_space = False
         prev = self._para_src
         self._para_src += text
+        self._strong_checked = False
         cur = self.textCursor()
         cur.movePosition(QTextCursor.End)
         if text.startswith("\n") and self._para_trail_space:
@@ -1869,6 +1876,7 @@ a {{ color: {T("color.primary")}; }}
             # 被延迟的行终止符属于段落源（重解析时恢复块结构），
             # 仅显示层不提交
             self._para_src += leftover
+            self._strong_checked = False
         self._para_trail_space = False  # 文档末尾不再是段落末尾
         first_nl = pend.find("\n")
         if ptype == "fence":
