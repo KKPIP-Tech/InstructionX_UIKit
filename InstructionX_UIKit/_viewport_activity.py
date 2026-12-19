@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""图表与蓝图的 QWidget 视口按顶层窗口状态暂停和恢复。"""
+"""按顶层窗口状态暂停和恢复 QWidget 视口及组件动画。"""
 
 import weakref
 
