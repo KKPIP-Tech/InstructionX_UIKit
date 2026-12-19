@@ -121,6 +121,7 @@ class _SceneKey(NamedTuple):
     band: str
     dragging: bool
     panning: bool
+    zooming: bool
 
 
 def blueprint_scene_key(canvas):
@@ -141,6 +142,7 @@ def blueprint_scene_key(canvas):
             wire.magnet, wire.reverse, wire.data_type),
         repr(canvas._wire_target), repr(canvas._band), canvas._drag_moved,
         canvas._gesture_deferred and (canvas._panning or canvas._rpan),
+        canvas._gesture_deferred and canvas._zooming,
     )
 
 
@@ -395,6 +397,11 @@ def _node(commands, canvas, widget):
     commands.append(("save",))
     commands.append(("translate", canvas.scene_to_view(widget.node.pos)))
     commands.append(("scale", canvas._zoom, canvas._zoom))
+    commands.extend(_local_commands(widget))
+    commands.append(("restore",))
+
+
+def _local_commands(widget):
     key = (widget._layout_rev, widget._selected, widget.node.status, widget._pulse,
            ThemeManager.instance().mode)
     cached = getattr(widget, "_canvas_local", None)
@@ -403,8 +410,7 @@ def _node(commands, canvas, widget):
         _node_content(local, widget)
         cached = (key, tuple(local))
         widget._canvas_local = cached
-    commands.extend(cached[1])
-    commands.append(("restore",))
+    return cached[1]
 
 
 def _node_content(commands, widget):
@@ -564,13 +570,101 @@ def _clip_live_content(canvas, widget):
         widget._canvas_clipped = True
 
 
-def _pan_nodes(canvas, key, visible):
+_NODE_PAD = PIN_DOT_R + 6.0
+
+
+def _separated_nodes(widgets):
+    """仅合并相互隔开的普通节点。预留引脚、描边和抗锯齿外沿。"""
+    pad = _NODE_PAD
+    bounds = []
+    for widget in widgets:
+        node = widget.node
+        # 大坐标合并后再平移会丢失单精度路径的局部精度，沿用原来的局部坐标。
+        if (widget._body is not None or node.status != "idle"
+                or abs(node.pos.x()) > 32768 or abs(node.pos.y()) > 32768):
+            return False
+        rect = QRectF(node.pos, node.size).adjusted(-pad, -pad, pad, pad)
+        bounds.append((rect.left(), rect.right(), rect.top(), rect.bottom()))
+    active = []
+    for left, right, top, bottom in sorted(bounds):
+        active = [other for other in active if other[0] > left]
+        if any(y1 < bottom and y2 > top for _, y1, y2 in active):
+            return False
+        active.append((right, top, bottom))
+    return True
+
+
+def _batch_node_commands(widgets):
+    """同序号且同样式的命令跨节点合并，每个节点内部仍保持原次序。"""
+    # 按局部命令序号分桶，避免不同引脚数的节点改变命令执行先后。
+    layers = []
+    for widget in widgets:
+        pos = widget.node.pos
+        shift = QTransform.fromTranslate(pos.x(), pos.y())
+        for index, command in enumerate(_local_commands(widget)):
+            if len(layers) == index:
+                layers.append({})
+            layer = layers[index]
+            kind = command[0]
+            if kind == "text":
+                _, label, rect, font, color, align, baseline = command
+                if "\n" in label or "\r" in label:
+                    return None
+                style = (kind, font, color.rgba(), align, baseline)
+                run = layer.get(style)
+                if run is None:
+                    run = layer[style] = ("text_run", [], font, color, align, baseline)
+                run[1].append((label, rect.translated(pos)))
+            elif kind in ("stroke_pen", "fill"):
+                style = (kind, command[2].rgba(), *command[3:])
+                run = layer.get(style)
+                if run is None:
+                    run = layer[style] = (kind, QCanvasPath(), *command[2:])
+                run[1].addPath(command[1], shift)
+            else:
+                return None
+    return tuple((cmd[0], tuple(cmd[1]), *cmd[2:]) if cmd[0] == "text_run" else cmd
+                 for layer in layers for cmd in layer.values())
+
+
+def _gesture_vectors(canvas, key, widgets):
+    """手势中只缓存一片矢量命令。缩放与小数平移仍在当前分辨率绘制。"""
+    state = (key.revision, key.nodes, key.selection[0], key.view[-1])
+    cache = getattr(canvas, "_canvas_node_vectors", None)
+    if cache is not None and cache[0] == state:
+        # 预取的节点在视口外也会产生命令，避免放大时长期重放过大的区域。
+        area, commands = cache[1:]
+        visible = canvas._visible_scene_rect(_NODE_PAD * canvas._zoom)
+        if (area.contains(visible) and area.width() < visible.width() * 2.5
+                and area.height() < visible.height() * 2.5):
+            return commands
+    if len(widgets) < 64:
+        canvas._canvas_node_vectors = None
+        return None
+    margin = max(_NODE_PAD * canvas._zoom, min(128, min(canvas.width(), canvas.height()) // 5))
+    area = canvas._visible_scene_rect(margin)
+    candidates = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(area)
+                  if nid in canvas._node_widgets]
+    commands = _batch_node_commands(candidates) if _separated_nodes(candidates) else None
+    canvas._canvas_node_vectors = (state, area, commands)
+    return commands
+
+
+def _vector_commands(canvas, commands):
+    return (("save",), ("translate", QPointF(canvas._offset)),
+            ("scale", canvas._zoom, canvas._zoom), *commands, ("restore",))
+
+
+def _pan_nodes(canvas, key, visible, vectors):
     """只保留当前视口与短距离预取区，离开时按相同密度重建。"""
     cache_key = (key.revision, key.nodes, key.selection[0], key.view[:3], key.view[-1])
     margin = min(96, min(canvas.width(), canvas.height()) // 8)
-    direct = []
-    for widget in visible:
-        _node(direct, canvas, widget)
+    if vectors is not None:
+        direct = _vector_commands(canvas, vectors)
+    else:
+        direct = []
+        for widget in visible:
+            _node(direct, canvas, widget)
     cached = getattr(canvas, "_canvas_pan_nodes", None)
     if cached is not None and cached[0].key == cache_key:
         background, origin = cached
@@ -599,12 +693,21 @@ def _node_scenes(canvas, key, moving=()):
         if (widget._body is not None or widget.node.status == "running"
                 or widget._canvas_clipped):
             _clip_live_content(canvas, widget)
+    vectors = None
+    if ((key.panning or key.zooming) and not key.dragging
+            and canvas._band is None and not moving):
+        vectors = _gesture_vectors(canvas, key, widgets)
+    else:
+        canvas._canvas_node_vectors = None
     if (key.panning and not key.dragging and canvas._band is None and not moving
             and (len(widgets) >= 48 or getattr(canvas, "_canvas_pan_nodes", None))
             and not canvas._zooming and not any(w.node.status == "running" for w in widgets)):
         canvas._canvas_drag_background = None
-        return _pan_nodes(canvas, key, widgets)
+        return _pan_nodes(canvas, key, widgets, vectors)
     canvas._canvas_pan_nodes = None
+    if vectors is not None:
+        canvas._canvas_drag_background = None
+        return CanvasStaticScene(_vector_commands(canvas, vectors), key)
     # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
     # 新节点也保留在前景，以免合成改变重叠次序。
     split = 0
