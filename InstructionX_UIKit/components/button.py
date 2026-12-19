@@ -13,8 +13,10 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
+from shiboken6 import isValid
 
 from .._draw import draw_arc
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS, set_property
 from ..tokens import DURATION, EASING
 from ._mixin import SizeMixin
@@ -67,6 +69,7 @@ class Button(SizeMixin, QPushButton):
         self._cancelled_press = False
         self._cancelling_click = False
         self._angle = 0.0
+        self._spin_activity = None
         self._spin = QVariantAnimation(self)
         self._spin.setStartValue(0.0)
         self._spin.setEndValue(360.0)
@@ -128,6 +131,8 @@ class Button(SizeMixin, QPushButton):
             self._resume_spin()
         else:
             self._spin.stop()
+            if self._spin_activity is not None:
+                self._spin_activity.detach()
         self.updateGeometry()
         self.update()
         # 使用 Qt 自身的禁用语义，覆盖快捷键、默认按钮、无障碍操作与 click()。
@@ -203,6 +208,15 @@ class Button(SizeMixin, QPushButton):
     # ------------------------------------------------------------------
 
     def _resume_spin(self) -> None:
+        if not self._loading or not self.isVisible():
+            return
+        # 仅加载中的按钮需要观察顶层窗口，常规按钮不增加事件过滤器。
+        if self._spin_activity is None:
+            self._spin_activity = ViewportActivity(self)
+        if self._spin_activity.attach():
+            self._restore()
+
+    def _restore(self) -> None:
         if not self._loading or not self.isVisible() or self.window().isMinimized():
             return
         if self._spin.state() == QAbstractAnimation.Paused:
@@ -210,14 +224,21 @@ class Button(SizeMixin, QPushButton):
         elif self._spin.state() == QAbstractAnimation.Stopped:
             self._spin.start()
 
+    def _suspend(self) -> None:
+        if self._spin.state() == QAbstractAnimation.Running:
+            self._spin.pause()
+
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
         self._resume_spin()
 
     def hideEvent(self, event):  # noqa: N802
-        # 窗口最小化时子控件的 isVisible() 仍可能为真，以隐藏事件为准。
-        if self._spin.state() == QAbstractAnimation.Running:
-            self._spin.pause()
+        # 最小化期间仍要观察顶层窗口，实际还原时子控件未必再收到显示事件。
+        activity = getattr(self, "_spin_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
         super().hideEvent(event)
 
     def _on_spin(self, value) -> None:
