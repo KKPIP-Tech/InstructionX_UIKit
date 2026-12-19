@@ -316,11 +316,17 @@ def create_time_picker_page() -> QWidget:
 
 def create_rating_page() -> QWidget:
     s = Section("评分")
+    rating = Rating(value=3.5, allow_half=True)
+    rating.setAccessibleName("满意度")
+    example = Rating(value=4, read_only=True)
+    example.setAccessibleName("只读评分")
+    disabled = _disabled(Rating(value=3, read_only=True))
+    disabled.setAccessibleName("不可用评分")
     s.layout().addWidget(row(
-        Rating(value=3.5, allow_half=True),
-        Rating(value=4, read_only=True),
-        _disabled(Rating(value=3, read_only=True))))
-    return make_page("Rating 评分", "自绘星级，允许半星，value 信号。", [s])
+        rating, example, disabled))
+    s.layout().addWidget(hint_label(
+        "按 Tab 聚焦评分。用方向键调整半星，Home 清零，End 选择满分。", role="tertiary"))
+    return make_page("Rating 评分", "星级评分支持整星、半星和只读展示。", [s])
 
 
 def create_color_picker_page() -> QWidget:

@@ -360,6 +360,10 @@ print(tp.time_str())                            # "HH:mm"
 
 **Rating**（`rating.py`）—— 星级评分，支持半星与只读。
 
+使用 Tab 聚焦，方向键按当前精度加减分值。Home 清零，End 选择满分。只读状态
+允许聚焦查看，不会因键盘或鼠标操作改变分值。调用方可用 `setAccessibleName()`
+提供评分对象的名称。
+
 ```python
 from InstructionX_UIKit.components.rating import Rating
 rt = Rating(count=5, value=3.5, allow_half=True, star_size=20)
