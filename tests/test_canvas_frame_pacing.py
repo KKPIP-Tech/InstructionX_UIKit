@@ -574,6 +574,72 @@ def _():
             dispose(window)
 
 
+@check("图表与蓝图同窗缩放各绘制一次新尺寸，旧帧未提交时保留同步")
+def _():
+    import numpy as np
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    host = QWidget()
+    passive(host)
+    host.resize(842, 615)
+    layout = QVBoxLayout(host)
+    chart = ChartWidget(host)
+    data = np.arange(20000) % 23
+    chart.set_option({
+        "animation": False, "xAxis": {"type": "value"},
+        "yAxis": {"type": "value", "min": 0, "max": 100},
+        "series": [{"type": "line", "showSymbol": False, "data": data}],
+    })
+    graph = BlueprintGraph()
+    node = BlueprintNode("perf", "尺寸", node_id="a")
+    node.pos = QPointF(60, 50)
+    graph.add_node(node)
+    canvas = BlueprintCanvas(graph, parent=host)
+    layout.addWidget(chart)
+    layout.addWidget(canvas)
+    host.show()
+    try:
+        assert QTest.qWaitForWindowExposed(host, 3000)
+        QTest.qWait(120)
+        a, b = chart._viewport, canvas._viewport
+        submissions = []
+        for i, view in enumerate((a, b)):
+            view.frameSubmitted.connect(lambda index=i: submissions.append(index))
+        for offset, size in enumerate(((853, 677), (936, 705), (725, 532), (939, 699)), 1):
+            submissions.clear()
+            for view in (a, b):
+                view.paint_times.clear()
+                assert not view._waiting_for_frame
+            assert chart.set_stream_data(data + offset)
+            b.update()
+            host.resize(*size)
+            QCoreApplication.sendPostedEvents(host, QEvent.UpdateRequest)
+            QTest.qWait(65)
+            assert set(submissions) == {0, 1}
+            assert a._prepared_size == a.size() == chart.size()
+            assert b._scene_key.view[:2] == b.size().toTuple() == canvas.size().toTuple()
+            indices, values = a._line_views[0]._renderer._gpu_entries
+            assert np.array_equal(values, indices % 23 + offset)
+            for view in (a, b):
+                assert len(view.paint_times) == 1, (size, type(view), view.paint_times)
+                assert not view._sync_timer.isActive() and not view._sync_dirty
+                assert not view._waiting_for_frame
+        # 已准备的版本还没画出时，即使尺寸变化也必须继续交付后来的写入。
+        assert chart.set_stream_data(data + 10)
+        a._sync_now()
+        assert a._waiting_for_frame
+        host.resize(752, 644)
+        assert chart.set_stream_data(data + 30)
+        QTest.qWait(100)
+        indices, values = a._line_views[0]._renderer._gpu_entries
+        assert np.array_equal(values, indices % 23 + 30)
+        assert not a._waiting_for_frame and not a._sync_dirty
+    finally:
+        dispose(host)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
