@@ -578,6 +578,10 @@ def _():
         ("前文\n\n```py", ["\n\n```", "\n\n最后"]),
         ("```\n\nabc", ["\n```", "\n\n正文"]),
         ("前文\n\n~~~sh", ["\n\nabc\n~~~\n\n正文"]),
+        ("既有\n\n$$\ny=2\n\nx", ["+ 1\n$$\n\n结束"]),
+        ("前文\n\n\\[\ny=2\n\nx", ["+ 1\n\\]\n\n结束"]),
+        ("前文\n\n\\begin{align}\ny=2\n\nx", ["+ 1\n\\end{align}\n\n结束"]),
+        ("前文\n\n\\begin{equation}\ny=\\sin\n\nx", ["+ 1\n\\end{equation}\n\n结束"]),
         ("既有\n\n$$\n\nx", ["+ 1\n$$\n\n结束"]),
         ("前文\n\n\\[\n\nx", ["+ 1\n\\]\n\n结束"]),
         ("前文\n\n\\begin{align}\n\nx", ["+ 1\n\\end{align}\n\n结束"]),
@@ -628,6 +632,21 @@ def _():
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             tm.set_mode("light")
             pump(30)
+
+
+@check("跨行数学命令不与后续变量粘连，代码块保留原文")
+def _():
+    from InstructionX_UIKit.components.markdown_view import _extract_math
+
+    for start, end in (("$$", "$$"), (r"\[", r"\]"),
+                       (r"\begin{equation}", r"\end{equation}"),
+                       (r"\begin{align*}", r"\end{align*}")):
+        code = start + "\ny=\\sin\n\nx + 1\n" + end
+        latex, display = _extract_math(code, "tmp{}")[1][0]
+        assert_true(display, start)
+        assert_eq(latex.split(), [r"y=\sin", "x", "+", "1"], start)
+        fenced = "```\n" + code + "\n```"
+        assert_eq(_extract_math(fenced, "tmp{}"), (fenced, [], []), start)
 
 
 @check("独立脚本退出前等待公式线程停止")
