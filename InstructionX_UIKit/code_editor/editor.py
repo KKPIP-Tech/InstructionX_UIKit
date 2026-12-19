@@ -760,7 +760,7 @@ class CodeEditor(QWidget):
             start = end + 1
         prepared.fold_points = folds.finish()
 
-    def _adopt_document(self, prepared):
+    def _adopt_document(self, prepared, *, loader=None):
         """一次换入已准备的文档，旧文档交由原父对象或本控件精确释放。"""
         old = self._text.document()
         doc = prepared.document
@@ -770,7 +770,10 @@ class CodeEditor(QWidget):
         for connection in self._document_connections:
             old.disconnect(connection)
         if old is self._loaded_document:
-            old.deleteLater()
+            if loader is not None:
+                loader.retire(old)
+            else:
+                old.deleteLater()
         if self._engine is not None and self._engine.parent() is not old:
             self._engine.setDocument(None)
             self._engine.deleteLater()

@@ -913,7 +913,7 @@ class DiffEditor(QWidget):
                     left, right, inline, prepared)
         except (Exception, GeneratorExit):
             for draft in prepared:
-                draft.discard()
+                draft.discard(self._loader)
             raise
 
     def _commit_loaded(self, ready):
@@ -932,7 +932,7 @@ class DiffEditor(QWidget):
             with ExitStack() as areas:
                 for ed, draft in zip(views, prepared):
                     areas.enter_context(QSignalBlocker(ed.text_area()))
-                    ed._adopt_document(draft)
+                    ed._adopt_document(draft, loader=self._loader)
             self._finish_rebuild()
         for ed, language in zip(views, languages):
             if language != self._language:
