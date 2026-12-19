@@ -158,6 +158,11 @@ def grab(widget: QWidget) -> QImage:
     assert data[:, :, 3].any() and np.ptp(data, axis=(0, 1)).max() > 0, type(widget).__name__
     if isinstance(widget, (C.Button, C.IconButton)):
         assert image.pixelColor(0, 0) == QColor(T("color.bg.base")), type(widget).__name__
+    if isinstance(widget, C.DatePicker):
+        x = image.width() - 1
+        y = image.height() - 1
+        assert image.pixelColor(x, y) == QColor(T("color.bg.base")), "日期框右下角出现直角边框"
+        assert widget.lineEdit().width() >= widget.fontMetrics().horizontalAdvance(widget.text())
     return image
 
 
@@ -249,6 +254,18 @@ def save_matrix(root, rows, mode, density, height) -> None:
     print(f"[通过] {file.relative_to(ROOT)}，{len(rows)} 个组件，{len(rows) * 4} 组画面")
 
 
+def check_date_popup(group) -> None:
+    """验证移除原生边框后点击箭头仍能打开日历，取消后不更改原日期。"""
+    widget = next(w for w in group if isinstance(w, C.DatePicker))
+    before = widget.date()
+    QTest.mouseClick(widget, Qt.LeftButton, pos=QPoint(widget.width() - 8, widget.height() // 2))
+    QApplication.processEvents()
+    assert widget.calendar().isVisible()
+    QTest.keyClick(widget.calendar(), Qt.Key_Escape)
+    QApplication.processEvents()
+    assert not widget.calendar().isVisible() and widget.date() == before
+
+
 def check_matrix(app: QApplication, manager: ThemeManager) -> None:
     root, groups = example_board()
     density = DensityManager(root)
@@ -261,6 +278,7 @@ def check_matrix(app: QApplication, manager: ThemeManager) -> None:
                 height = density.spec.control_height
                 rows = capture_states(root, groups, height)
                 save_matrix(root, rows, mode, name, height)
+                check_date_popup(groups[0])
     finally:
         root.close()
         root.deleteLater()
