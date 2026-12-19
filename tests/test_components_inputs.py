@@ -182,6 +182,62 @@ def _():
         theme.set_mode(original)
 
 
+@check("窄按钮加载弧完整可见，文字按可用宽度显示且不改变原值")
+def _():
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from InstructionX_UIKit import DensityManager
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    layout = QHBoxLayout(root)
+    text = "确认开始更新任务"
+    button = Button(text, variant="primary", loading=True)
+    layout.addWidget(button)
+    root.resize(300, 92)
+    root.show()
+    manager = DensityManager(root)
+    theme = ThemeManager.instance()
+    original = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for density in ("compact", "standard", "touch"):
+                manager.apply(density)
+                _APP.processEvents()
+                if button._spin.state() == button._spin.State.Running:
+                    button._spin.pause()
+                button._spin.setCurrentTime(0)
+                for width in (22, 48, 88, 200):
+                    button.setFixedWidth(width)
+                    _APP.processEvents()
+                    assert_eq(button.width(), width)
+                    image = button.grab().toImage()
+                    assert_eq(button.text(), text)
+                    button.setText("")
+                    empty = button.grab().toImage()
+                    button.setText(text)
+                    if width == 22:
+                        assert_eq(image, empty, "窄按钮只显示加载弧")
+                    if width >= 88:
+                        assert_true(image != empty, "有空间时应绘制文字")
+                    # 主色填充内的前景墨迹两侧必须留出边距。
+                    y = image.height() // 2 - 1
+                    foreground = QColor(T("color.on.primary"))
+                    ink = [x for x in range(image.width())
+                           if image.pixelColor(x, y) == foreground]
+                    assert_true(ink and min(ink) >= 2 and max(ink) < image.width() - 2,
+                                (mode, density, width, ink))
+                button.setMinimumWidth(0)
+                button.setMaximumWidth(300)
+    finally:
+        root.close()
+        root.deleteLater()
+        theme.set_mode(original)
+
+
 @check("加载态取消未完成按压，快捷键和按钮组不会重复提交")
 def _():
     from PySide6.QtCore import Qt
