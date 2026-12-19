@@ -16,7 +16,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QButtonGroup, QRadioButton, QWidget
 
 from ..theme import T, ThemeManager, set_font
 from ..tokens import DENSITY_PROFILES, DURATION, EASING, TokenState
@@ -36,6 +36,38 @@ _RADIUS = float(T("radius.md"))
 _THUMB_RADIUS = float(T("radius.sm"))
 #: 尺寸档 → 字阶（契约 §6 的字阶表），与按钮 / 输入框同源
 _FONT_SCALE = {"sm": "sm", "md": "md", "lg": "lg"}
+
+
+class _SegmentChoice(QRadioButton):
+    """提供原生互斥选项语义，绘制与按键导航统一由所在分组处理。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.ClickFocus)
+
+    def paintEvent(self, event):
+        pass
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Space and event.modifiers() == Qt.NoModifier:
+            super().keyPressEvent(event)
+            return
+        event.ignore()
+
+    def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key_Space:
+            super().keyReleaseEvent(event)
+            return
+        event.ignore()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.parentWidget().update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.parentWidget().update()
 
 
 class SegmentedControl(SizeMixin, QWidget):
@@ -71,6 +103,9 @@ class SegmentedControl(SizeMixin, QWidget):
         self._items = []
         self._enabled = []
         self._current = -1
+        self._choices = []
+        self._group = QButtonGroup(self)
+        self._group.idToggled.connect(self._on_choice_toggled)
         self._thumb_x = 0.0
         self._thumb_w = 0.0
         self._anim_group = QParallelAnimationGroup(self)
@@ -125,12 +160,15 @@ class SegmentedControl(SizeMixin, QWidget):
             emit: 是否发射 ``currentChanged``；构造路径传 ``False``
                 静默初始化（见类 docstring）。
         """
+        focused = self.hasFocus()
         self._items = [str(x) for x in items]
         self._enabled = [True] * len(self._items)
         self._current = -1
         self._anim_group.stop()
-        self._update_focus_policy()
+        self._sync_choices()
         if self._items:
+            if focused and not self.hasFocus():
+                self.setFocus(Qt.OtherFocusReason)
             self.set_current(0, animate=False, emit=emit)
         self.updateGeometry()
         self.update()
@@ -139,7 +177,7 @@ class SegmentedControl(SizeMixin, QWidget):
         """追加一个分段。"""
         self._items.append(str(text))
         self._enabled.append(True)
-        self._update_focus_policy()
+        self._sync_choices()
         if self._current < 0:
             self.set_current(0, animate=False)
         self.updateGeometry()
@@ -148,8 +186,10 @@ class SegmentedControl(SizeMixin, QWidget):
     def set_item_enabled(self, index: int, enabled: bool) -> None:
         """启用 / 禁用某个分段。"""
         if 0 <= index < len(self._items):
+            focused = self.hasFocus()
             self._enabled[index] = bool(enabled)
-            self._update_focus_policy()
+            self._choices[index].setEnabled(bool(enabled))
+            self._update_focus_policy(focused)
             self.update()
 
     def count(self) -> int:
@@ -182,6 +222,8 @@ class SegmentedControl(SizeMixin, QWidget):
             return
         changed = index != self._current
         self._current = index
+        self._choices[index].setChecked(True)
+        self._update_focus_policy()
         x, w = self._thumb_target(index)
         self._anim_group.stop()
         if animate and changed:
@@ -225,6 +267,7 @@ class SegmentedControl(SizeMixin, QWidget):
 
     def _realign_thumb(self) -> None:
         """字体或密度变化后立即对齐，不让旧动画再写入过期坐标。"""
+        self._place_choices()
         if 0 <= self._current < len(self._items):
             self._anim_group.stop()
             self._thumb_x, self._thumb_w = self._thumb_target(self._current)
@@ -262,8 +305,52 @@ class SegmentedControl(SizeMixin, QWidget):
     # 交互
     # ------------------------------------------------------------------
 
-    def _update_focus_policy(self):
+    def _sync_choices(self):
+        """复用仍在用的原生选项，移除的选项立即退出互斥组和焦点顺序。"""
+        while len(self._choices) > len(self._items):
+            choice = self._choices.pop()
+            if self.focusProxy() is choice:
+                self.setFocusProxy(None)
+            self._group.removeButton(choice)
+            choice.hide()
+            choice.deleteLater()
+        for index, text in enumerate(self._items):
+            if index == len(self._choices):
+                choice = _SegmentChoice(self)
+                self._group.addButton(choice, index)
+                # 运行中追加的控件默认进入整个窗口的焦点链末尾，需放回本组。
+                if not self._choices:
+                    self.setFocusPolicy(Qt.StrongFocus)
+                QWidget.setTabOrder(self._choices[-1] if self._choices else self, choice)
+                self._choices.append(choice)
+                choice.show()
+            choice = self._choices[index]
+            choice.setAccessibleName(text)
+            choice.setEnabled(self._enabled[index])
+        self._place_choices()
+        self._update_focus_policy()
+
+    def _place_choices(self):
+        for choice, rect in zip(self._choices, self._item_rects()):
+            choice.setGeometry(int(rect.x()), 0, int(rect.width()), self.height())
+
+    def _on_choice_toggled(self, index: int, checked: bool):
+        if checked and index != self._current:
+            self.set_current(index)
+
+    def _update_focus_policy(self, focused=None):
+        """只让当前项参与 Tab 导航，选中项被禁用时仍可用方向键移出。"""
+        if focused is None:
+            focused = self.hasFocus()
+        current = self._current
+        proxy = self._choices[current] if current >= 0 and self._enabled[current] else None
+        if self.focusProxy() is not proxy:
+            self.setFocusProxy(proxy)
         self.setFocusPolicy(Qt.StrongFocus if any(self._enabled) else Qt.NoFocus)
+        for choice in self._choices:
+            choice.setFocusPolicy(Qt.StrongFocus if choice is proxy else Qt.ClickFocus)
+        if focused and not self.hasFocus() and any(self._enabled):
+            self.setFocus(Qt.OtherFocusReason)
 
     def keyPressEvent(self, event):
         if self.isEnabled() and event.modifiers() == Qt.NoModifier:
@@ -271,7 +358,9 @@ class SegmentedControl(SizeMixin, QWidget):
             if key in (Qt.Key_Up, Qt.Key_Left, Qt.Key_Right, Qt.Key_Down,
                        Qt.Key_Home, Qt.Key_End):
                 step = -1 if key in (Qt.Key_Up, Qt.Key_Left, Qt.Key_End) else 1
-                target = self._current + step
+                start = next((i for i, choice in enumerate(self._choices)
+                              if choice.hasFocus()), self._current)
+                target = start + step
                 if key == Qt.Key_Home:
                     target = 0
                 elif key == Qt.Key_End:
@@ -334,6 +423,10 @@ class SegmentedControl(SizeMixin, QWidget):
             p.drawRoundedRect(thumb, _THUMB_RADIUS, _THUMB_RADIUS)
         # 文案
         for i, rect in enumerate(self._item_rects()):
+            if i != self._current and self._choices[i].hasFocus() and self.isEnabled():
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QColor(T("color.focus")))
+                p.drawRoundedRect(rect, _THUMB_RADIUS, _THUMB_RADIUS)
             if not self.isEnabled() or not self._enabled[i]:
                 color = QColor(T("color.text.disabled"))
             elif i == self._current:
