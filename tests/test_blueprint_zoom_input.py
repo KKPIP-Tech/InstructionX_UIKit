@@ -47,7 +47,7 @@ def exercise(screen, backend):
         # 通过原生窗口让 Qt 自己选子控件，不能预先把事件发给期望的节点。
         handle = view._view if backend == "rhi" else window.windowHandle()
 
-        def mouse(kind, point):
+        def mouse(kind, point, modifiers=Qt.NoModifier):
             # QQuickView 在小数 DPR 屏幕上单独对齐原生窗口。按最终承载画面
             # 的窗口换算，避免跨两次全局整数坐标映射造成边界偏移。
             local = point if backend == "rhi" else canvas.mapTo(window, point)
@@ -56,7 +56,7 @@ def exercise(screen, backend):
                 kind, QPointF(local), QPointF(global_pos),
                 Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
                 Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton,
-                Qt.NoModifier)
+                modifiers)
             QApplication.sendEvent(handle, event)
 
         def zoom(delta):
@@ -67,6 +67,7 @@ def exercise(screen, backend):
             assert wheel.isAccepted() and canvas._zooming
             assert canvas._gesture_deferred == view.supports_node_proxy
 
+        check_pin_dots(canvas, mouse)
         first, adjacent = graph.node("first"), graph.node("next")
         start, other = QPointF(first.pos), QPointF(adjacent.pos)
         zoom(120)
@@ -107,7 +108,7 @@ def exercise(screen, backend):
         assert not canvas.selected_nodes()
 
         zoom(240)
-        source = canvas.scene_to_view(canvas.pin_scene_pos("first", "o")) - QPointF(4, 0)
+        source = canvas.scene_to_view(canvas.pin_scene_pos("first", "o")) + QPointF(4, 0)
         target = canvas.scene_to_view(canvas.pin_scene_pos("other", "i")) + QPointF(3, 0)
         mouse(QEvent.MouseButtonPress, source)
         assert canvas._wire_src and canvas._wire_src[0] == "first"
@@ -125,9 +126,63 @@ def exercise(screen, backend):
         assert canvas._zoom_window is None and not canvas._zoom_settle.isActive()
         assert not canvas._gesture_deferred
         print(f"[通过] {backend} DPR {window.devicePixelRatioF()} 缩放后立即拖动、"
-              "小数坐标、轻点阈值、空白命中、引脚连线、撤销、超时及隐藏时清理")
+              "小数坐标、轻点阈值、引脚双侧、重叠、改接、撤销、超时及隐藏时清理")
     finally:
         dispose(window)
+
+
+def check_pin_dots(canvas, mouse):
+    """不指定命中控件，核对外侧可见圆点、既有边和节点层级。"""
+    graph = canvas.graph
+    for pin, sign in (("o", 1), ("i", -1)):
+        center = canvas.scene_to_view(canvas.pin_scene_pos("other", pin))
+        for dx in (-3, 0, 3, 6):
+            point = center + QPointF(dx * sign, 0)
+            mouse(QEvent.MouseButtonPress, point)
+            if dx == 6:
+                assert canvas._wire is None and canvas._band is not None
+            else:
+                assert canvas._wire_src and canvas._wire_src[0] == "other"
+                assert canvas._wire_src[1].id == pin
+                canvas._cancel_wire()
+            mouse(QEvent.MouseButtonRelease, point)
+
+    source = canvas.scene_to_view(canvas.pin_scene_pos("other", "o")) + QPointF(3, 0)
+    target = canvas.scene_to_view(canvas.pin_scene_pos("first", "i")) - QPointF(3, 0)
+    mouse(QEvent.MouseButtonPress, source)
+    mouse(QEvent.MouseMove, target)
+    mouse(QEvent.MouseButtonRelease, target)
+    edge, = graph.edges()
+    assert (edge.from_node, edge.to_node) == ("other", "first")
+    mouse(QEvent.MouseButtonPress, target, Qt.ShiftModifier)
+    assert canvas._wire_edge is edge
+    replacement = canvas.scene_to_view(canvas.pin_scene_pos("next", "i")) - QPointF(3, 0)
+    mouse(QEvent.MouseMove, replacement)
+    mouse(QEvent.MouseButtonRelease, replacement)
+    assert len(graph.edges()) == 1 and graph.edges()[0].to_node == "next"
+    assert graph.undo() and graph.edges()[0].to_node == "first"
+    assert graph.undo() and not graph.edges()
+
+    # 后加的节点从下方盖住已有圆点，点击必须属于上层节点。
+    cover = BlueprintNode("test", "遮挡", node_id="cover")
+    cover.pos = canvas.view_to_scene(source) - QPointF(45, 40)
+    cover.add_input("in", "输入")
+    graph.add_node(cover)
+    mouse(QEvent.MouseButtonPress, source)
+    assert canvas._wire is None and "cover" in canvas._drag[1]
+    mouse(QEvent.MouseButtonRelease, source)
+    # 上层输入圆点落在原节点内部，实际接收鼠标的仍是下层 QWidget。
+    above = canvas.scene_to_view(canvas.pin_scene_pos("cover", "in")) - QPointF(3, 0)
+    mouse(QEvent.MouseButtonPress, above)
+    assert canvas._wire_src and canvas._wire_src[0] == "cover"
+    assert canvas._drag is None
+    mouse(QEvent.MouseMove, source)
+    assert canvas._wire_target and canvas._wire_target[0] == "other"
+    mouse(QEvent.MouseButtonRelease, source)
+    assert len(graph.edges()) == 1 and graph.edges()[0].to_node == "cover"
+    graph.remove_node("cover")
+    assert not graph.edges()
+    graph.clear_history()
 
 
 def check_drag_updates(canvas, widget, mouse, press):
