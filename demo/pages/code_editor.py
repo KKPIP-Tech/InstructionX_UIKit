@@ -22,7 +22,7 @@
 import re
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainter, QTextCursor
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
                                QWidget)
 
@@ -880,6 +880,11 @@ class DiffDemoPage(QWidget):
         self.diff = DiffEditor(parent=self)
         self.diff.setMinimumHeight(T("layout.control.h.md") * 15)
         self.diff.hunk_changed.connect(self._on_hunk)
+        self.diff.hunk_reverted.connect(self._on_revert)
+        self._syncing_input = False
+        self._pending_changes = False
+        self.old_edit.textChanged.connect(self._mark_pending)
+        self.new_edit.textChanged.connect(self._mark_pending)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -913,6 +918,26 @@ class DiffDemoPage(QWidget):
             self.old_edit.toPlainText(),
             self.new_edit.toPlainText(),
             "python", old_title="库存服务 v1", new_title="库存服务 v2")
+        self._pending_changes = False
+        self.diff.set_revert_enabled(True)
+        self._refresh_stats()
+
+    def _mark_pending(self) -> None:
+        if not self._syncing_input and not self._pending_changes:
+            self._pending_changes = True
+            self.diff.set_revert_enabled(False)
+            self._refresh_stats()
+
+    def _on_revert(self, _index: int) -> None:
+        """示例负责将回滚结果写回输入区，保留用户尚未用于对比的草稿。"""
+        if not self._pending_changes:
+            self._syncing_input = True
+            try:
+                cursor = self.new_edit.textCursor()
+                cursor.select(QTextCursor.Document)
+                cursor.insertText(self.diff.new_text())
+            finally:
+                self._syncing_input = False
         self._refresh_stats()
 
     def _reset_samples(self) -> None:
@@ -928,7 +953,10 @@ class DiffDemoPage(QWidget):
         if current is None:
             current = self.diff.current_hunk()
         pos = f"，当前 {current + 1}/{n}" if 0 <= current < n else ""
-        self.stats_label.setText(f"共 {n} 处差异块{pos}")
+        if self._pending_changes:
+            self.stats_label.setText("文本已更改，请更新对比")
+        else:
+            self.stats_label.setText(f"共 {n} 处差异块{pos}")
 
 
 class JsonEditorDemoPage(QWidget):
