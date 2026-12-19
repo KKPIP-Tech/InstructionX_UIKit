@@ -373,7 +373,10 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
 
     def _sync_chart_scene(self, *, painting):
         """定时器和 Qt 已要求的绘制共用一次准备，后者无需再申请下一帧。"""
-        if not self._chart._ui_active or not self.isVisible() or self._view is None:
+        # 父图已显示而子视口尚未收到 showEvent 时，Qt 也会请求首帧。
+        # 仅在真实绘制调用中以父图可见性为准，定时器仍须等视口显示。
+        visible = self._chart.isVisible() if painting else self.isVisible()
+        if not self._chart._ui_active or not visible or self._view is None:
             return
         self._sync_timer.stop()
         self._sync_dirty = False
