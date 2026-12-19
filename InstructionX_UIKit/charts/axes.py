@@ -431,6 +431,61 @@ def _lines_extent(data, key):
     return (min(values), max(values)) if values else None
 
 
+def _financial_extent(data, width):
+    """K 线与箱线按完整记录取极值，记录内没有独立的横坐标。"""
+    low = high = None
+    for item in _data_sequence(data):
+        row = item.get("value") if isinstance(item, dict) else item
+        if not _is_data_row(row) or len(row) < width:
+            continue
+        values = [_utils_to_float(v, None) for v in row[:width]]
+        if None in values:
+            continue
+        lo, hi = min(values), max(values)
+        low = lo if low is None else min(low, lo)
+        high = hi if high is None else max(high, hi)
+    return (low, high) if low is not None else None
+
+
+def _grid_value_extent(series):
+    """在布局任一系列之前合并数值范围，同组柱按原始下标分正负累加。"""
+    limits = []
+    stacks = {}
+    for option in series:
+        kind = option.get("type")
+        data = option.get("data")
+        if kind == "bar" and option.get("stack"):
+            name = str(option["stack"])
+            for index, item in enumerate(_data_sequence(data)):
+                y = _datum_y(item)
+                if y is not None and math.isfinite(y):
+                    key = (name, index, y >= 0)
+                    stacks[key] = stacks.get(key, 0.0) + y
+            continue
+        if kind in ("candlestick", "boxplot"):
+            extent = _financial_extent(data, 4 if kind == "candlestick" else 5)
+        elif kind == "lines":
+            extent = _lines_extent(data, "y")
+        else:
+            extent = _series_extent(data, "y")
+            if extent is None:
+                values = list(_iter_data_values(data))
+                if values:
+                    extent = min(values), max(values)
+        if extent is not None:
+            limits.extend(extent)
+    if stacks:
+        limits.extend((min(stacks.values()), max(stacks.values())))
+    if not limits:
+        return 0.0, 1.0
+    low, high = min(limits), max(limits)
+    if high > low and any(s.get("type") in _MARKER_SERIES for s in series):
+        pad = (high - low) * _MARKER_AXIS_PAD
+        low -= pad
+        high += pad
+    return low, high
+
+
 class AxisModel:
     """坐标轴模型：category（list[str]）或 value（自动 nice ticks）。
 
@@ -689,6 +744,7 @@ class GridCoord(Coord):
         self.x_axis = AxisModel(xopt, x_default)
         self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
         self.y_axis = AxisModel(yopt, "value")
+        self._horizontal_bars = False
         grid = dict(self.option.get("grid") or {})
         self._m_left = _parse_margin(grid.get("left"), 48)
         self._m_right = _parse_margin(grid.get("right"), 24)
@@ -714,39 +770,18 @@ class GridCoord(Coord):
                        if isinstance(s, dict)
                        and s.get("coordinateSystem") in (None, "cartesian2d",
                                                         "grid")]
-        # y 范围：数值序列走 numpy / 缓存快路径；结构型数据回退逐点迭代。
-        # 轴范围只取决于数据本身（与 dataZoom 窗口无关），而 _rebuild 在每次
-        # 缩放 / 平移时都会调用本方法——百万点逐点扫描要 400 ms 以上，是缩放
-        # 卡顿的真正来源，故必须缓存。
-        y_lo = y_hi = None
-        for s in grid_series:
-            if s.get("type") == "lines":
-                ext = _lines_extent(s.get("data"), "y")
-                if ext is None:
-                    continue
-            else:
-                ext = _series_extent(s.get("data"), "y")
-            if ext is None:
-                vals = list(_iter_data_values(s.get("data")))
-                if not vals:
-                    continue
-                ext = (min(vals), max(vals))
-            if y_lo is None or ext[0] < y_lo:
-                y_lo = ext[0]
-            if y_hi is None or ext[1] > y_hi:
-                y_hi = ext[1]
-        # 带可见圆点标记的系列：极值点若正好压在轴范围端点上，绘制时的
-        # setClipRect(coord.plot) 会把它切掉一半（实测最左 / 最右各缺半个圆）。
-        # 数值轴按跨度的固定比例两端各留一点余量。
-        if any(s.get("type") in _MARKER_SERIES for s in grid_series):
-            if y_lo is not None and y_hi is not None and y_hi > y_lo:
-                pad = (y_hi - y_lo) * _MARKER_AXIS_PAD
-                y_lo -= pad
-                y_hi += pad
-        if y_lo is None:
-            self.y_axis.set_extent(0.0, 1.0)
-        else:
-            self.y_axis.set_extent(y_lo, y_hi)
+        self._horizontal_bars = self.y_axis.type == "category" and any(
+            s.get("type") in ("bar", "pictorialBar") for s in grid_series)
+        if self._horizontal_bars:
+            # 水平条的值在 x 轴，必须在 dataZoom 保存并裁剪完整范围前确定。
+            self.x_axis.set_extent(*_grid_value_extent(grid_series))
+            if not self.y_axis.categories:
+                count = max((len(_data_sequence(s.get("data"))) for s in grid_series),
+                            default=0)
+                self.y_axis.vmin, self.y_axis.vmax = 0, count
+            self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
+            return
+        self.y_axis.set_extent(*_grid_value_extent(grid_series))
         if self.x_axis.type == "value" or not self.x_axis.categories:
             # 需要补「隐式下标范围」的两种情形：
             # - value 轴：标量数据（``data: [y, ...]``）没有自带 x，各渲染器按
@@ -778,6 +813,8 @@ class GridCoord(Coord):
                     ext_x = _lines_extent(data, "x")
                     if ext_x is None:
                         continue
+                elif s.get("type") in ("candlestick", "boxplot"):
+                    ext_x = None
                 else:
                     ext_x = _series_extent(data, "x")
                 if ext_x is not None:

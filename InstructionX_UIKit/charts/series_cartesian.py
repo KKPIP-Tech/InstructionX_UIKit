@@ -9,9 +9,7 @@ heatmap / parallel / themeRiver。
 - 坐标映射经 ``self.chart.coord_for(self.opt)``；柱 / K线 / 箱线 / 热力为
   支持「yAxis 为 category」（水平条 / 双类别轴），直接用 AxisModel 双向映射，
   不走 ``GridCoord.map_point``（其 y 只按数值处理）。
-- 数值轴范围：core 只按单点值统计，stack 柱 / K线高低 / 箱线极值会溢出，
-  故这些渲染器在 ``layout`` 中用 ``_grid_value_extent`` 重设数值轴范围
-  （幂等，多次布局结果一致）。
+- 数值轴范围由 GridCoord 在缩放与系列布局前统一统计，包含正负堆叠与金融记录极值。
 - 涨跌配色（candlestick）遵循 A 股习惯：红涨绿跌 —— 涨用
   ``color.danger``、跌用 ``color.success``，可用 option 的
   ``colorUp`` / ``colorDown`` 覆盖。
@@ -36,7 +34,7 @@ from ..theme import T
 from ._utils import dist_point_segment, to_float as _to_float, with_alpha
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
-from .data import NumericBuffer, _data_sequence, _is_data_row
+from .data import NumericBuffer, _is_data_row
 from .sampling import (
     _sample_columns,
     bucket_count,
@@ -141,74 +139,6 @@ def _datum_list(item):
     return out
 
 
-def _grid_series_opts(chart):
-    """当前 option 中落在 grid 坐标系的系列 option 列表。
-
-    内部引用路径：经 ``chart._option_ref()`` 直接读取（无 deepcopy），
-    布局每帧调用零拷贝；公共 API ``chart.option()`` 的拷贝语义不变。
-    """
-    out = []
-    for s in chart._option_ref().get("series") or []:
-        if not isinstance(s, dict):
-            continue
-        if s.get("coordinateSystem") in (None, "cartesian2d", "grid"):
-            out.append(s)
-    return out
-
-
-def _grid_value_extent(chart):
-    """grid 数值轴真实范围（类型感知）：stack 柱按堆叠和、K线按低/高、
-    箱线按 min/max，其余按单点值。返回 (dmin, dmax) 或 None。"""
-    dmin = None
-    dmax = None
-
-    def feed(v):
-        nonlocal dmin, dmax
-        if v is None:
-            return
-        dmin = v if dmin is None else min(dmin, v)
-        dmax = v if dmax is None else max(dmax, v)
-
-    stack_pos = {}
-    stack_neg = {}
-    for s in _grid_series_opts(chart):
-        stype = str(s.get("type") or "line")
-        data = _data_sequence(s.get("data"))
-        if stype == "bar" and s.get("stack"):
-            key = str(s.get("stack"))
-            for i, item in enumerate(data):
-                _, y = parse_data_point(item, i)
-                if y is None:
-                    continue
-                if y >= 0:
-                    stack_pos[(key, i)] = stack_pos.get((key, i), 0.0) + y
-                else:
-                    stack_neg[(key, i)] = stack_neg.get((key, i), 0.0) + y
-        elif stype == "candlestick":
-            for item in data:
-                nums = _datum_list(item)
-                if nums and len(nums) >= 4:
-                    feed(min(nums[2], nums[0], nums[1]))
-                    feed(max(nums[3], nums[0], nums[1]))
-        elif stype == "boxplot":
-            for item in data:
-                nums = _datum_list(item)
-                if nums and len(nums) >= 5:
-                    feed(nums[0])
-                    feed(nums[4])
-        else:
-            for i, item in enumerate(data):
-                _, y = parse_data_point(item, i)
-                feed(y)
-    for v in stack_pos.values():
-        feed(v)
-    for v in stack_neg.values():
-        feed(v)
-    if dmin is None:
-        return None
-    return dmin, dmax
-
-
 def _axis_label(axis, x):
     """类别轴标签（x 为类别名或下标；dataZoom 窗口外经全量类别解析）；
     数值轴退回 format_value。"""
@@ -221,15 +151,6 @@ def _axis_label(axis, x):
         if 0 <= idx < len(all_cats):
             return all_cats[idx]
     return format_value(x)
-
-
-def _fix_value_axis(axis, chart):
-    """按 ``_grid_value_extent`` 重设数值轴范围（category 轴自动跳过）。"""
-    if axis is None or axis.type != "value":
-        return
-    ext = _grid_value_extent(chart)
-    if ext is not None:
-        axis.set_extent(ext[0], ext[1])
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +183,6 @@ class BarSeriesRenderer(SeriesRenderer):
         self._horizontal = coord.y_axis.type == "category"
         cat_axis = coord.y_axis if self._horizontal else coord.x_axis
         val_axis = coord.x_axis if self._horizontal else coord.y_axis
-        _fix_value_axis(val_axis, self.chart)
         self._plot = coord.plot
 
         # 槽位：grid 内全部 bar 系列按 stack 名 / 自身序号分槽。
@@ -349,7 +269,7 @@ class BarSeriesRenderer(SeriesRenderer):
     def _stack_bases(self):
         """同 stack 前序可见 bar 系列的逐点基线 ``(pos, neg)`` 双桶。
 
-        与 ``_grid_value_extent`` 同构：正值 / 负值**分桶**累加（互不抵消），
+        与坐标系的范围统计一致，正值和负值分开累加，互不抵消。
         负值柱自 0 向下、正值柱自 0 向上，正负同桶不再叠加。
         """
         pos, neg = {}, {}
@@ -1348,7 +1268,6 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return
-        _fix_value_axis(coord.y_axis, self.chart)
         band = coord.x_axis.band_width(coord.plot.left(), coord.plot.right())
         if band <= 0:
             band = coord.plot.width() / max(1, len(self.data()))
@@ -1475,7 +1394,6 @@ class BoxplotSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return
-        _fix_value_axis(coord.y_axis, self.chart)
         band = coord.x_axis.band_width(coord.plot.left(), coord.plot.right())
         if band <= 0:
             band = coord.plot.width() / max(1, len(self.data()))
