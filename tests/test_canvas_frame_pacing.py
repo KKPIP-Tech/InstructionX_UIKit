@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.pop("QT_QPA_PLATFORM", None)
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 os.environ["UIKIT_CHART_BACKEND"] = "canvas"
+os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
 
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
@@ -19,6 +20,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_workspace import dispose, passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -37,40 +39,39 @@ def check(name):
     return decorate
 
 
-@check("交换帧继续调度下一次同步且保持隐藏暂停")
+@check("静止蓝图不空转，隐藏暂停并在恢复后显示最新节点")
 def _():
     graph = BlueprintGraph()
     node = BlueprintNode("perf", "静态节点", node_id="a")
     node.pos = QPointF(80, 90)
     graph.add_node(node)
     canvas = BlueprintCanvas(graph)
+    passive(canvas)
     canvas.resize(900, 600)
     canvas.show()
-    viewport = CanvasBlueprintViewport(canvas, parent=canvas)
-    old = canvas._viewport
-    canvas._viewport = viewport
-    for widget in canvas._node_widgets.values():
-        widget.setParent(viewport)
-    old.close()
-    old.deleteLater()
-    viewport.show()
+    viewport = canvas._viewport
+    assert isinstance(viewport, CanvasBlueprintViewport)
     try:
         viewport._sync_now()
-        viewport._sync_timer.stop()
-        assert not viewport._sync_timer.isActive()
         viewport._emit_frames()
+        assert not viewport._sync_timer.isActive(), "静止蓝图不得每帧重复构建场景"
+        viewport.update()
         assert viewport._sync_timer.isActive()
-        viewport._suspend()
-        viewport._sync_timer.stop()
+        canvas.hide()
+        assert not canvas._ui_active and not viewport._sync_timer.isActive()
+        node.pos = QPointF(170, 105)
+        canvas._update_view()
+        viewport._emit_frames()
+        assert not viewport._sync_timer.isActive()
+        before = viewport._scene_key
+        canvas.show()
+        assert canvas._ui_active and viewport._sync_timer.isActive()
+        viewport._sync_now()
+        assert viewport._scene_key != before
         viewport._emit_frames()
         assert not viewport._sync_timer.isActive()
     finally:
-        viewport.close()
-        canvas.close()
-        deadline = time.perf_counter() + 0.1
-        while time.perf_counter() < deadline:
-            app.processEvents()
-            time.sleep(0.005)
+        dispose(canvas)
 
 
 @check("数据更新与交换帧合并为每个呈现周期一次同步")
@@ -80,16 +81,11 @@ def _():
     node.pos = QPointF(80, 90)
     graph.add_node(node)
     canvas = BlueprintCanvas(graph)
+    passive(canvas)
     canvas.resize(900, 600)
     canvas.show()
-    viewport = CanvasBlueprintViewport(canvas, parent=canvas)
-    old = canvas._viewport
-    canvas._viewport = viewport
-    for widget in canvas._node_widgets.values():
-        widget.setParent(viewport)
-    old.close()
-    old.deleteLater()
-    viewport.show()
+    viewport = canvas._viewport
+    assert isinstance(viewport, CanvasBlueprintViewport)
     try:
         viewport._sync_now()
         viewport._sync_timer.stop()
@@ -101,17 +97,13 @@ def _():
         viewport.update()
         assert not viewport._sync_timer.isActive()
     finally:
-        viewport.close()
-        canvas.close()
-        deadline = time.perf_counter() + 0.1
-        while time.perf_counter() < deadline:
-            app.processEvents()
-            time.sleep(0.005)
+        dispose(canvas)
 
 
 @check("干净图表不重复同步而更新后下一帧必须同步")
 def _():
     chart = ChartWidget()
+    passive(chart)
     chart.set_option({"animation": False, "xAxis": {"type": "value"},
                       "yAxis": {"type": "value"},
                       "series": [{"type": "line", "data": [0, 1, 0],
