@@ -936,6 +936,83 @@ def _():
         QTest.qWait(60)
 
 
+@check("节点选择不重查连线，首次拖动只沿用端点与样式匹配的静止路径")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtCore import Qt
+    from InstructionX_UIKit.blueprint import canvas_scene
+    from InstructionX_UIKit.blueprint.edge_widget import EdgeWidget
+
+    graph = BlueprintGraph()
+    for i in range(158):
+        node = BlueprintNode("perf", str(i), node_id=str(i))
+        node.pos = QPointF(i % 14 * 202, i // 14 * 100)
+        node.add_input("in")
+        node.add_output("out")
+        graph.add_node(node)
+        if i:
+            graph.add_edge(str(i - 1), "out", str(i), "in")
+    canvas = passive_canvas(graph)
+    canvas.resize(863, 544)
+    canvas.set_zoom(0.4)
+    canvas.center_on("72")
+    calls = []
+    original = EdgeWidget.path
+    active = {e.id for nid in ("72", "73") for e in graph.edges_of(nid)}
+
+    def tracked(widget):
+        calls.append(widget.edge.id)
+        return original(widget)
+
+    def sync():
+        calls.clear()
+        key = canvas_scene.blueprint_scene_key(canvas)
+        commands = []
+        with patch.object(EdgeWidget, "path", tracked):
+            canvas_scene._edges(commands, canvas, False, scene=key)
+        return commands
+
+    try:
+        for change in ("无", "改位置", "改样式", "改布局", "移入新区域"):
+            canvas.clear_selection()
+            sync()
+            before = canvas._canvas_view_edges
+            canvas.select_nodes(["73", "72"])
+            sync()
+            assert not calls and canvas._canvas_view_edges is before
+            canvas._node_press(canvas.node_widget("72"), QPointF(31, 11), Qt.NoModifier)
+            canvas._drag_to(QPointF(42.25, 17))
+            ref = graph.node("70")
+            if change == "改位置":
+                ref.pos.setX(ref.pos.x() + 0.125)
+            elif change == "改样式":
+                canvas.edge_widget(graph.edges()[69].id).hovered = True
+            elif change == "改布局":
+                ref.set_title("修改左侧节点的标题和布局")
+            elif change == "移入新区域":
+                canvas._offset += QPointF(-350, 0)
+                visible = set(canvas._edge_spatial_index.query(canvas._visible_scene_rect()))
+                added = visible - before[3].keys() - active
+                assert added and visible.intersection(before[3]), "需要覆盖新区域和重叠区域"
+            cached = sync()
+            assert canvas._canvas_view_edges is None
+            if change == "无":
+                assert set(calls) == active and len(calls) == len(active)
+            elif change == "移入新区域":
+                assert set(calls) - active == added
+            else:
+                assert set(calls) - active, change
+            # 与全量重算的逐批路径和样式比较，保留活动边的插入顺序。
+            canvas._canvas_drag_edges = None
+            direct = sync()
+            assert cached == direct, change
+            canvas._cancel_drag()
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+        QTest.qWait(60)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
