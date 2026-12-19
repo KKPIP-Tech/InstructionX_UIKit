@@ -121,6 +121,7 @@ _INLINE_SIG = set("*_`~$[]()|\\<>&!")
 
 #: 行首块级标记（标题 / 列表 / 引用 / 分割线等）
 _BLOCK_MARK_RE = re.compile(r"^[ \t]*(?:(?:[-+*>]|#{1,6}|\d+[.)])\s|(?:-+|=+)[ \t]*$)")
+_LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)", re.MULTILINE)
 
 #: 段落级重解析的规模保护阈值（字符），超过后按间隔节流
 _RERENDER_SIZE_LIMIT = 4096
@@ -463,7 +464,7 @@ def _scan_inline_math(line: str, maths: list, mark: str) -> str:
 _MATH_ENVS = ("equation", "align", "gather", "multline", "displaymath", "math")
 
 
-def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
+def _blank_boundary(text: str, last: bool, fresh0: bool, in_list: bool = False) -> int:
     """text 中位于围栏 / 块级公式之外的空行边界偏移（无则 -1）。
 
     与 ``_scan_tail`` 共用行级构造状态：已闭合构造（围栏 / 块级公式）
@@ -474,6 +475,7 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
         last: True 返回末个边界之后（整块冲刷的 f/p 切分点）；
             False 返回首个边界之前（段落收尾的 c0 终点）。
         fresh0: 首行是否为全新块行（延续段落的行不作构造起点）。
+        in_list: 已有尾段是列表，后续同段的列表项需要一起交给 Qt 编号。
     """
     lines = text.split("\n")
     offs = [0]
@@ -494,6 +496,7 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
             if m and m.group(1).rstrip("*") in _MATH_ENVS:
                 closer = "\\end{" + m.group(1) + "}"
         if mark is not None or closer is not None:
+            in_list = False
             # 跳过整个已闭合构造：构造内的空行不作段落边界
             j = i + 1
             if mark is not None:
@@ -505,6 +508,15 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
             i = j + 1 if j < n else n
             continue
         if lines[i] == "" and 0 < i < n - 1:
+            # 松散列表允许项间留空行。下一行可能还只收到编号、缩进或
+            # 空串，先保留段落上下文，避免将后一个列表项拼进前一个。
+            following = lines[i + 1]
+            if in_list and (not following or following.startswith((" ", "\t"))
+                            or _LIST_ITEM_RE.match(following)
+                            or (i + 2 == n and following.strip().isdigit())):
+                i += 1
+                continue
+            in_list = False
             # 空行（须为被终止的中间行：split 在文本以 \n 结尾时会产生
             # 尾部空串 artifact，它不是空行）：last 取空行终止符之后
             # （offs[i]+1），否则取空行前换行符之前（offs[i]-1），
@@ -512,6 +524,8 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
             found = offs[i] + 1 if last else offs[i] - 1
             if not last:
                 return found
+        elif _LIST_ITEM_RE.match(lines[i]):
+            in_list = True
         i += 1
     return found
 
@@ -1574,11 +1588,15 @@ a {{ color: {T("color.primary")}; }}
         Qt 折叠），段落结束时按全量渲染语义剥离。
         """
         tail = self._tail
+        # 缩进的续行本身不是列表块，仍属于上一个列表项。只在可能
+        # 跨段时查询当前段的列表起点，普通正文逐字追加不扫描旧内容。
+        in_list = ("\n\n" in tail and self._para_mode != "none"
+                   and _LIST_ITEM_RE.search(self._para_src) is not None)
         if self._para_mode != "none":
             # 构造感知的段落收尾边界：构造（围栏 / 块级公式）内的空行
             # 不是段落边界，不得在此切分
             idx = _blank_boundary(tail, last=False,
-                                  fresh0=self._tail_line0_fresh)
+                                  fresh0=self._tail_line0_fresh, in_list=in_list)
             c0 = tail if idx == -1 else tail[:idx]
             commit = c0.rstrip("\n")
             if idx != -1:
@@ -1602,7 +1620,7 @@ a {{ color: {T("color.primary")}; }}
             if commit:
                 self._commit_paragraph_text(commit)
             tail = c0[len(commit):] + tail[len(c0):]
-        idx = _blank_boundary(tail, last=True, fresh0=True)
+        idx = _blank_boundary(tail, last=True, fresh0=True, in_list=in_list)
         if idx == -1:
             f, p = "", tail
         else:
@@ -1717,7 +1735,8 @@ a {{ color: {T("color.primary")}; }}
         if _INLINE_SIG.isdisjoint(chunk) and "\n" not in chunk:
             lines = chunk.split("\n")
             fresh = lines if first_fresh else lines[1:]
-            if not (any(_BLOCK_MARK_RE.match(ln) for ln in fresh)
+            if not ((self._para_rich and "\n\n" in self._para_src)
+                    or any(_BLOCK_MARK_RE.match(ln) for ln in fresh)
                     or _block_mark_line(self._para_src)):
                 return
         if (len(self._para_src) > _RERENDER_SIZE_LIMIT
@@ -1737,6 +1756,8 @@ a {{ color: {T("color.primary")}; }}
         src = self._para_src
         core = src.rstrip(" ")
         tail_spaces = src[len(core):]
+        if tail_spaces and _LIST_ITEM_RE.fullmatch(core.rsplit("\n", 1)[-1]):
+            tail_spaces = ""
         cur = self.textCursor()
         cur.setPosition(self._para_pos)
         cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
@@ -1797,7 +1818,11 @@ a {{ color: {T("color.primary")}; }}
         ruler = (not first.text() and first.next().isValid()
                  and first.next().blockFormat().hasProperty(QTextFormat.BlockTrailingHorizontalRulerWidth))
         shared = ruler or _fragment_starts_with_table(html) or _fragment_starts_with_list(html)
-        return QTextDocumentFragment(scratch), first.blockFormat(), shared
+        initial = first.blockFormat()
+        # 列表对象编号只在所属文档中有效。目标文档可能恰好有同号的
+        # 无关列表，交由 insertFragment 负责映射对象，不能直接沿用编号。
+        initial.setObjectIndex(-1)
+        return QTextDocumentFragment(scratch), initial, shared
 
     def _insert_parsed(self, text: str) -> None:
         """解析自含内容并插入末尾，使用与尾段重排相同的首块格式。"""
