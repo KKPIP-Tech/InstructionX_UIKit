@@ -1809,9 +1809,7 @@ class BlueprintCanvas(QWidget):
         if rectangle.isNull():
             return pixmap
         dpr = self.devicePixelRatioF()
-        x, y, width, height = rectangle.getRect()
-        return pixmap.copy(QRect(round(x * dpr), round(y * dpr),
-                                 round(width * dpr), round(height * dpr)))
+        return pixmap.copy(QRect(rectangle.topLeft() * dpr, rectangle.size() * dpr))
 
     def paintEvent(self, _event) -> None:
         # 画布本体被视口 1:1 覆盖；此处仅在视口尚未就位时兜底填底。
@@ -1969,7 +1967,10 @@ class BlueprintCanvas(QWidget):
             dirty_view: 局部重绘脏矩形（控件坐标）；``None`` 表示整幅。
                 边按包围盒与脏矩形求交做视口裁剪。
         """
-        p.fillRect(self.rect(), QColor(str(T("color.bg.base"))))
+        # 与 Qt 分配的整像素表面对齐，避免末行、末列只被底色部分覆盖。
+        dpr = p.device().devicePixelRatioF()
+        bounds = QRectF(QPointF(), QSizeF(self.size() * dpr) / dpr)
+        p.fillRect(bounds, QColor(str(T("color.bg.base"))))
         self._draw_grid(p)
         self._draw_groups(p)
         self._draw_selection_glow(p)
