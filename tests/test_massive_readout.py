@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -52,6 +53,27 @@ def exercise(backend):
         assert "QPainter 参考" in demo.readout.text()
         assert "采样后绘制点数" in demo.readout.text()
         verify_layout(demo)
+        original = demo._res["points"]
+        with patch.object(demo.chart, "benchmark", wraps=demo.chart.benchmark) as measure:
+            for width in (890, 660, 740, 600):
+                demo.resize(width, 740)
+            assert demo._benchmark_pending and not measure.called
+            wait_until(lambda: not demo._benchmark_pending, "缩小后未重测")
+            sampled = demo.chart._perf_snapshot()["screen_points"]
+            assert 0 < sampled == demo._res["points"] < original
+            assert f"采样后绘制点数 {sampled:,}" in demo.readout.text()
+            demo.resize(600, 800)
+            QTest.qWait(220)
+            assert measure.call_count == 1
+            demo.resize(980, 740)
+            demo.hide()
+            QTest.qWait(200)
+            assert demo._benchmark_pending and not demo._benchmark_timer.isActive()
+            assert measure.call_count == 1
+            demo.show()
+            wait_until(lambda: not demo._benchmark_pending, "切回后未补测")
+            assert measure.call_count == 2 and demo._res["points"] == original
+            print(f"[通过] {backend} 最终宽度采样 {original} → {sampled} → {original}")
         demo.form.controls["live"].setChecked(True)
         session = demo._sess
         wait_until(lambda: " Hz" in demo.readout.text() and
@@ -68,6 +90,7 @@ def exercise(backend):
             QTest.qWait(220)
             assert demo.chart.geometry() == geometry
             assert session is demo._sess and session.alive
+            assert not demo._benchmark_pending and not demo._benchmark_timer.isActive()
             print(f"[通过] {backend} {mode} 可用宽度 {width}，各行文字宽度 {sizes}")
         # 保留一批未消费的数据，证明界面报告系列点数，而非环形缓冲长度。
         demo._sensor.stop()

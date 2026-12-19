@@ -264,6 +264,10 @@ def exercise(window):
             window.resize(1100, 860)
             QTest.qWait(350)
             inspect_rows(window, page, charts, "隐藏时换肤并切换单列")
+            QTest.qWait(250)
+            resized = massive.chart._perf_snapshot()["screen_points"]
+            assert 0 < resized != sampled and resized == massive._res["points"]
+            assert f"采样后绘制点数 {resized:,}" in massive.readout.text()
             assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
             wall = page.findChild(MultiChartWallDemo)
             window.resize(1440, 900)
