@@ -35,6 +35,7 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     Qt,
+    QTimer,
     QVariantAnimation,
 )
 from PySide6.QtGui import (
@@ -338,6 +339,37 @@ def _reattach_big_data(dst: dict, buffers: dict) -> None:
 # ---------------------------------------------------------------------------
 # 系列渲染器协议
 # ---------------------------------------------------------------------------
+
+class _AnimatedSeries:
+    """涟漪和移动亮点共用的定时器，生命周期由所在图表管理。"""
+
+    _timer = None
+
+    def _create_effect_timer(self, interval):
+        self._timer = QTimer(self.chart)
+        self._timer.setInterval(interval)
+        self._timer.timeout.connect(self._on_tick)
+
+    def _release_effect_timer(self):
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer.deleteLater()
+            self._timer = None
+
+    def _on_visible_changed(self):
+        timer = self._timer
+        if timer is None:
+            return
+        active = self.visible and self.chart._ui_active and not self.chart._resize_preview.active
+        if active and not timer.isActive():
+            timer.start()
+        elif not active and timer.isActive():
+            timer.stop()
+
+    def _on_tick(self):
+        if self._timer is not None and self._timer.isActive():
+            self._tick()
+
 
 class SeriesRenderer:
     """系列渲染器协议基类（CHART_SPEC §3）。
@@ -1258,6 +1290,11 @@ class ChartWidget(QWidget):
         for c in self._coords:
             c.set_series(series_opts)
 
+        # 重建时立即释放旧定时器。隐藏时不再有下一次 timeout 可用于清理。
+        for old in self._series:
+            if isinstance(old, _AnimatedSeries):
+                old._release_effect_timer()
+
         # 系列渲染器
         self._series = []
         for i, s in enumerate(series_opts):
@@ -1279,6 +1316,8 @@ class ChartWidget(QWidget):
                 r.opt.setdefault("name", r.name)
             r.visible = self.is_series_visible(r.name)
             self._series.append(r)
+            if isinstance(r, _AnimatedSeries):
+                r._on_visible_changed()
 
         # 组件（C4 协议：类属性 option_key + 构造 (chart, opt)）
         self._components = []
@@ -1610,6 +1649,9 @@ class ChartWidget(QWidget):
         finally:
             self._restoring_streams = False
         self.anim._set_suspended(not active)
+        for renderer in self._series:
+            if isinstance(renderer, _AnimatedSeries):
+                renderer._on_visible_changed()
 
     def on_ui_deactivated(self) -> None:
         # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。
