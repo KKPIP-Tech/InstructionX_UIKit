@@ -172,4 +172,3 @@ class MarkdownEditor(QWidget):
             half = max(1, self._splitter.width() // 2)
             self._splitter.setSizes(self._split_sizes or [half, half])
         self._layout_pending = False
-
