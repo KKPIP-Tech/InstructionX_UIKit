@@ -449,6 +449,8 @@ def _():
         cache = canvas._canvas_view_edges
         assert cache[1].contains(canvas._visible_scene_rect())
         assert len(cache[2]) <= len(canvas._edge_widgets)
+        visible = canvas._edge_spatial_index.query(cache[1])
+        assert list(cache[3]) == [eid for eid in visible if not canvas.edge_widget(eid).flowing]
         return cache
 
     def pixels():
@@ -487,6 +489,9 @@ def _():
         canvas._view_changed(gesture=True)
         previous = sync()
         assert previous is not first
+        shared = first[3].keys() & previous[3].keys()
+        assert shared and all(previous[3][eid] is first[3][eid] for eid in shared)
+        assert first[3].keys() - previous[3].keys() and previous[3].keys() - first[3].keys()
         canvas._settle_view_gesture()
         compare()
         edge = canvas.edge_widget(graph.edges()[79].id)
@@ -498,6 +503,8 @@ def _():
             change()
             current = sync()
             assert current is not previous
+            shared = previous[3].keys() & current[3].keys()
+            assert shared and all(current[3][eid] is not previous[3][eid] for eid in shared)
             previous = current
         assert edge.edge.from_node == "76"
         compare()
