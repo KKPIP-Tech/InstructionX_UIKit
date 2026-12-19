@@ -1176,57 +1176,17 @@ _MASSIVE_DEFAULT_N = 1_500_000
 #: 点数滑块上限（数据接入本身在毫秒级，此处上限取 500 万以显示余量）
 _MASSIVE_MAX_N = 5_000_000
 
-#: 实时滚动流的生产者节奏：每 ``_LIVE_SAMPLE_INTERVAL_MS`` 毫秒推一批
-#: ``_LIVE_BATCH`` 个点，合计约 ``_LIVE_RATE`` 点/秒（高速传感器量级）。
-#:
-#: **批小频高**，不要反过来：图表只在有新数据到达时才入图，故**发射频率就是
-#: 帧率上限**。曾用「30 ms × 30 点」= 33 次/秒，于是无论绘制多快，帧率都被
-#: 压在 33 Hz（实测 单帧绘制 仅 3.57 ms，能力 280 Hz）。现取 4 ms × 4 点 =
-#: 250 次/秒，让帧率由图表能力与显示器刷新节奏决定，而不是被数据节奏限制。
+# 采集、会话入图与读数显示各自调度。以下配置是目标节拍，实际间隔取决于运行环境。
 _LIVE_SAMPLE_INTERVAL_MS = 4
 _LIVE_BATCH = 4
 _LIVE_RATE = int(_LIVE_BATCH * 1000 / _LIVE_SAMPLE_INTERVAL_MS)
-
-#: 实时滚动流的**入图节奏**（毫秒）：会话按它把环形缓冲里的新数据写进图表。
-#: **不得设为 0**：那会让事件循环不停地堆积重绘请求，在单帧长达数秒的极端
-#: 配置下会把进程拖垮。
-#:
-#: 取 8 ms（125 Hz）而不是 16 ms：这个定时器本身就是帧率上限，而 90 fps
-#: 需要 11.1 ms 的节奏，16 ms 只能给到 62.5 Hz——**那会把图表的余量藏起来**。
-#: 放开到 8 ms 后，帧率由绘制能力与显示器刷新节奏决定。
 _LIVE_INTERVAL_MS = 8
-
-#: 读数条刷新节奏（毫秒）。**与入图节奏是两件事**，不要合并：读数条改文字会
-#: 触发 QLabel 的高度重算与父级布局，实测同一份 2 万点流下 16 ms 刷新会把
-#: 帧率从约 32 Hz 压到 17 Hz。人眼读数字 100~250 ms 一次足够。
 _LIVE_READOUT_MS = 100
-
-#: 实时滚动流默认保留的窗口点数（写入环形缓冲的容量上界）。
-#:
-#: 默认取 20,000 点（约 20 秒 / 1000 点每秒）：信号主频是 ``sin(0.9·t)``，
-#: 周期约 7 秒，故 20 秒窗口里能看到约 3 个完整周期——曲线一眼可辨。窗口太小
-#: （如 500 点 = 0.5 秒）只会截到相位的一小段，画出来近似一条斜线。
 _LIVE_WINDOW = 20_000
-
-#: 单帧超过该耗时（毫秒）时暂停实时滚动：此时测到的是「几秒一帧」，
-#: 既无参考价值，又会把界面拖住。读数条会说明原因。
-_LIVE_MAX_FRAME_MS = 120.0
 
 
 class _LiveSensor(QThread):
-    """模拟高速传感器：按固定节奏产出一批采样点（独立线程）。
-
-    采集线程直接调用流式会话的线程安全写入口，避免每批样本都在 GUI 队列
-    里排队。界面更新仍全部交给会话的 GUI 定时器。
-
-    **节拍用「绝对截止时间 + 最多睡 2 ms」而不是 ``msleep(整拍)``**：
-    Windows 线程休眠粒度约 15.6 ms（未调用 ``timeBeginPeriod`` 时），请求
-    睡 30 ms 实测要 47~53 ms——生产者只跑到约 19 批/秒、采样吞吐掉到约
-    768 点/秒（目标 1000）。而**图表只在新数据到达时才入图**，于是读数里
-    的「实测入图 19 Hz」其实是生产者节拍，不是渲染能力：绘图区一帧只要
-    约 8.6 ms（_apply 6.1 + 单帧绘制 2.5），占 4 秒里的 15%。按截止时间对齐
-    后节拍误差降到毫秒级，读数才反映图表的真实能力。
-    """
+    """Demo 按截止时间分批模拟信号，只通过线程安全的写入口投递数据。"""
 
     def __init__(self, write, interval_ms: int = _LIVE_SAMPLE_INTERVAL_MS,
                  batch: int = _LIVE_BATCH, parent=None) -> None:
@@ -1312,7 +1272,7 @@ class _MassiveDataWorker(QThread):
         self.obsolete = False
         self.result = None
         self.error = None
-        self.gen_ms = 0
+        self.gen_ms = 0.0
 
     def run(self) -> None:  # noqa: D102 - QThread 覆写
         t0 = time.perf_counter()
@@ -1321,7 +1281,7 @@ class _MassiveDataWorker(QThread):
                                           cancelled=self.isInterruptionRequested)
         except Exception as exc:  # noqa: BLE001 - 由 GUI 线程显示生成失败原因
             self.error = str(exc)
-        self.gen_ms = round((time.perf_counter() - t0) * 1000.0)
+        self.gen_ms = (time.perf_counter() - t0) * 1000.0
 
     def cancel(self) -> None:
         """GUI 线程标记过期，即使完成信号已经排队也不会再入图。"""
@@ -1332,6 +1292,60 @@ class _MassiveDataWorker(QThread):
         """仅在退出或销毁控件时等待正在计算的数据块。"""
         self.cancel()
         self.wait()
+
+
+class _ChartReadout(QLabel):
+    """按完整字段排版，预留数字宽度，避免读数跳动导致图表反复伸缩。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._rows = ()
+        self.setTextFormat(Qt.PlainText)
+        self.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.setWordWrap(False)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        set_property(self, "role", "secondary")
+        self.set_message("准备中…")
+
+    def set_message(self, text):
+        self._rows = ()
+        self.setText(text)
+
+    def set_rows(self, *rows):
+        self._rows = rows
+        self._arrange()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._arrange()
+
+    def changeEvent(self, event):  # noqa: N802
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._arrange()
+
+    def _arrange(self):
+        if not self._rows:
+            return
+        fm = self.fontMetrics()
+        width = self.contentsRect().width() - fm.horizontalAdvance(" ")
+        separator = " ｜ "
+        gap = fm.horizontalAdvance(separator)
+        lines = []
+        for row in self._rows:
+            line, used = [], 0
+            for text, reserve in row:
+                size = max(fm.horizontalAdvance(text), fm.horizontalAdvance(reserve))
+                if line and used + gap + size > width:
+                    lines.append(separator.join(line))
+                    line, used = [], 0
+                used += size + (gap if line else 0)
+                line.append(text)
+            if line:
+                lines.append(separator.join(line))
+        text = "\n".join(lines)
+        if text != self.text():
+            self.setText(text)
 
 
 class MassiveDataDemo(QWidget):
@@ -1358,48 +1372,22 @@ class MassiveDataDemo(QWidget):
         self._worker = None
         self._pending_count = None
         self._needs_load = True
-        self._busy = False
-        # 实时滚动流状态（生产者线程 + 流式会话 + 实测读数）
         self._sensor = None
         self._sess = None
         self._live_paused_at = None
-        self._live_halted = False
-        self._live_last = 0.0
-        self._live_gaps = []
-        self._live_samples = 0
-        self._live_target = 0
-        self._live_apply_ms = 0.0
-        self._live_frame_ms = 0.0
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
 
         # -- 读数条 --------------------------------------------------------
-        self.readout = hint_label("准备中…", role="secondary")
-        self.readout.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        # **读数条不得参与布局重算**：``hint_label`` 默认开自动换行，而
-        # ``QLabel`` 的 heightForWidth 会在文字变化时让父级重算几何——实时
-        # 滚动每秒改 60 次文字，整窗布局就跟着每秒重算 60 次。实测同一份
-        # 2 万点流：读数条 16 ms 刷新 → 17.2 Hz，改成 300 ms → 31.9 Hz，
-        # 1000 ms 只再多 1 Hz（说明帧率被这条标签吃掉了，与渲染无关）。
-        # 故关掉换行、固定高度，让文字变化只触发自身重绘。
-        self.readout.setWordWrap(False)
-        self.readout.setSizePolicy(QSizePolicy.Policy.Ignored,
-                                   QSizePolicy.Policy.Fixed)
+        self.readout = _ChartReadout(self)
         lay.addWidget(self.readout)
         lay.addWidget(hint_label(
-            "「采样」不是可选项而是物理下限：绘图区只有 1000 多像素宽，150 万点里"
-            "每列有上千个点落在同一个像素列上，多出来的点既看不到也点不到。"
-            "引擎按「视口像素宽 × 2」设阈值并逐桶保留极值，"
-            "逐像素列极值与全量直绘严格一致——所以本演示里没有「关闭采样」这一档，"
-            "关掉只会白烧 CPU（单帧从毫秒级涨到秒级，界面随即失去响应）。"
-            "QPainter 读数是同一条采样后曲线的参考光栅化耗时；实际窗口由 Qt RHI "
-            "按平台自动选择图形后端。默认在后台生成 50 万点及以上的数据。"
-            "打开「实时滚动流」后，独立线程按约 1000 点/秒提供数据，"
-            "图表仅保留最近一个窗口的采样点，写满时丢弃最旧的点。"
-            "读数显示实测入图频率、采样吞吐与入图耗时。入图间隔还会受到采集、"
-            "事件调度和窗口呈现节拍的影响。",
+            "长曲线按像素列保留极值。静态数据达到 50 万点时默认在后台生成。"
+            f"实时流由 Demo 模拟，目标每秒 {int(_LIVE_RATE):,} 点，窗口写满后覆盖最旧的点。"
+            "采集按有效运行时间统计，入图频率取最近 60 个成功提交间隔的均值再取倒数。"
+            "绘制耗时只计对应阶段，均不代表屏幕帧率。",
             role="tertiary"))
 
         # -- 图表 ----------------------------------------------------------
@@ -1497,7 +1485,9 @@ class MassiveDataDemo(QWidget):
             self._loading.setText(f"正在准备 {n:,} 个采样点…")
             self._start_worker(n)
             return
-        self._apply(_massive_signal(n), 0, threaded=False)
+        started = time.perf_counter()
+        values = _massive_signal(n)
+        self._apply(values, (time.perf_counter() - started) * 1000.0, threaded=False)
 
     def _cancel_generation(self) -> None:
         self._pending_count = None
@@ -1532,7 +1522,7 @@ class MassiveDataDemo(QWidget):
             elif worker.result is not None:
                 self._apply(worker.result, worker.gen_ms, threaded=True)
 
-    def _apply(self, ys, gen_ms: int, threaded: bool) -> None:
+    def _apply(self, ys, gen_ms: float, threaded: bool) -> None:
         self._ys = ys
         n = len(ys)
         series = {
@@ -1643,83 +1633,53 @@ class MassiveDataDemo(QWidget):
         self._update_readout()
 
     def _update_readout(self) -> None:
-        """刷新读数条：离线配置报参考耗时，实时滚动流报实测吞吐。"""
-        res = getattr(self, "_res", None)
-        if self._sess is not None:
-            self._live_readout()
-            return
-        if res is None:
-            return
+        """静态模式单独显示离屏参考值，不用它判断真实窗口帧率。"""
+        res = self._res
         n = self._n if self._ys is None else len(self._ys)
-        parts = [f"数据点数 {n:,}",
-                 f"采样后绘制点数 {res['points']:,}"]
-        if getattr(self, "_gen_ms", 0):
-            parts.append(f"数据生成 {self._gen_ms} ms"
-                         + ("（后台线程）" if getattr(self, "_threaded_used",
-                                                      False) else ""))
-        parts.append(f"set_option {getattr(self, '_last_set_ms', 0):.0f} ms")
         if res.get("overload"):
-            # 护栏生效：此时 cpu_ms 只反映「画提示文案」，不能作为性能依据
-            parts.append("已暂停绘制（点数超过安全上限，请调小点数）")
-            self.readout.setText(" ｜ ".join(parts))
+            self._readout(f"数据点数 {n:,} ｜ 超过安全上限，已暂停绘制，请调小点数")
             return
         cpu = res["cpu_ms"]
-        parts.append(f"QPainter 参考单帧 {cpu:.2f} ms" if cpu is not None else
-                     "QPainter 参考单帧 —")
-        budget = res["budget_ms"]
-        flag = "达标" if res["ok"] else "未达标"
-        parts.append(f"90 fps 参考预算 {budget:.1f} ms → {flag}")
-        parts.append(f"平台后端 {res.get('rhi', 'software')}")
-        self.readout.setText(" ｜ ".join(parts))
+        reference = f"{cpu:.2f} ms" if cpu is not None else "—"
+        source = "后台生成" if self._threaded_used else "数据生成"
+        self.readout.set_rows(
+            [(f"数据点数 {n:,}", ""), (f"采样后绘制点数 {res['points']:,}", ""),
+             (f"{source} {self._gen_ms:.1f} ms", ""), (f"配置 {self._last_set_ms:.1f} ms", "")],
+            [(f"QPainter 参考 {reference}", ""),
+             (f"参考预算 {res['budget_ms']:.1f} ms", ""),
+             (f"平台后端 {res.get('rhi', 'software')}", "")],
+        )
 
     def _live_readout(self) -> None:
-        """实时滚动流的读数：只报**实测**量，不掺重绘请求数。
-
-        - **入图频率 / 间隔**：会话每次把新数据写进图表的时间差。有新数据才
-          刷新，故它等于「屏幕上的曲线多久前进一步」；上限受读数定时器节奏
-          （1000/_LIVE_INTERVAL_MS）与合成刷新率约束，**不是**图表能力上限。
-        - **采样吞吐**：生产者累计写入点数 / 运行时长，只由采集线程决定，
-          与界面节奏无关——两者一起看才说明「数据没有被界面拖住」。
-        - **丢弃点数**：窗口写满后覆盖掉的旧点数，即「滚动」的证据。
-        """
+        """分开显示生产者吞吐、系列实际接收的窗口和最近完成的绘制阶段。"""
         sess = self._sess
         if sess is None:
             return
-        parts = [f"滚动窗口 {sess.ring.capacity:,} 点",
-                 f"已入图 {len(sess.ring):,}"]
-        # 入图频率取**会话记录的入图间隔滑动平均**，不要用读数定时器的间隔、
-        # 也不要用瞬时值：前者是读数条刷新节奏（与图表无关，曾把 30 Hz 报成
-        # 9 Hz），后者在成批到达时会被压到极小（曾报出 432 Hz 的假读数）。
-        mean_interval = 0.0
-        try:
-            mean_interval = sess.mean_apply_interval()
-        except AttributeError:            # 兼容旧版 Kit
-            mean_interval = sess.last_apply_interval
-        interval_ms = mean_interval * 1000.0
-        if interval_ms > 0:
-            parts.append(f"实测入图 {1000.0 / interval_ms:.1f} Hz"
-                         f"（间隔 {interval_ms:.1f} ms）")
-        # 单帧绘制耗时与 90 fps 预算判定：端到端帧率受显示器垂直同步约束
-        # （本机 60 Hz 屏，读数约 60 Hz 就是屏幕的上限），而**能不能跑 90 fps
-        # 要看单帧耗时**是否落在 1000/90 = 11.11 ms 预算内。两者一起给，
-        # 才不会把「屏幕限制」误读成「图表能力不足」。
-        frame_ms = self._live_frame_ms
-        if frame_ms:
-            parts.append(f"单帧绘制 {frame_ms:.2f} ms")
-            parts.append(f"90 fps 预算 11.1 ms → "
-                         f"{'达标' if frame_ms <= 1000.0 / 90.0 else '未达标'}")
-        if self._live_target:
-            rate = self._live_samples / max(self._live_elapsed(), 0.1)
-            parts.append(f"采样 {rate:.0f} 点/秒（目标 {self._live_target}）")
-        parts.append(f"丢弃旧点 {sess.ring.dropped:,}")
-        if self._live_apply_ms:
-            parts.append(f"入图耗时 {self._live_apply_ms:.1f} ms")
-        if self._live_halted:
-            parts.append("实时滚动已暂停（单帧耗时过长）")
-        get_api = getattr(self.chart._viewport, "rhi_api", None)
-        api = get_api() if callable(get_api) else "software"
-        parts.append(f"平台后端 {api}")
-        self.readout.setText(" ｜ ".join(parts))
+        elapsed = self._live_elapsed()
+        written = sess.ring.total_written
+        rate = f"{written / elapsed:,.0f} 点/秒" if written and elapsed > 0 else "—"
+        interval = sess.mean_apply_interval()
+        hz = f"{1 / interval:.1f} Hz" if interval > 0 else "—"
+        apply_ms = sess.last_apply_seconds * 1000
+        duration = f"{apply_ms:.2f} ms" if apply_ms > 0 else "—"
+        stats = self.chart._perf_snapshot()
+        drawing = []
+        for key, label in (("prepare", "场景准备"), ("commands", "绘制指令"),
+                           ("snapshot", "快照生成"), ("raster", "软件绘制")):
+            if key in stats["draw_ms"]:
+                ms = stats["draw_ms"][key]
+                drawing.append((f"{label} {ms:.2f} ms", f"{label} 888.88 ms"))
+        if not drawing:
+            drawing.append(("等待绘制", "绘制指令 888.88 ms"))
+        self.readout.set_rows(
+            [(f"滚动窗口 {sess.ring.capacity:,} 点", ""),
+             (f"已入图 {stats['raw_points']:,}", "已入图 888,888"),
+             (f"覆盖旧点 {sess.ring.dropped:,}", "覆盖旧点 888,888,888")],
+            [(f"采集 {rate}", "采集 8,888 点/秒"),
+             (f"实测入图 {hz}", "实测入图 888.8 Hz"),
+             (f"入图耗时 {duration}", "入图耗时 888.88 ms")],
+            [*drawing, (f"平台后端 {stats['graphics_api']}", "平台后端 Direct3D11")],
+        )
 
     def _live_elapsed(self) -> float:
         """计算有效采样时长，排除离开页面和窗口最小化的时间。"""
@@ -1729,7 +1689,7 @@ class MassiveDataDemo(QWidget):
         return max(0.0, end - self._live_t0)
 
     def _readout(self, text: str) -> None:
-        self.readout.setText(text)
+        self.readout.set_message(text)
 
     # -- 实时滚动流 --------------------------------------------------------
     def _start_live(self) -> None:
@@ -1763,18 +1723,8 @@ class MassiveDataDemo(QWidget):
         self._sess = self.chart.stream(series="传感器信号", window=window,
                                        interval=_LIVE_INTERVAL_MS / 1000.0,
                                        auto_scale=False)
-        self._live_last = 0.0
-        self._live_gaps = []
-        self._live_samples = 0
-        self._live_target = _LIVE_RATE
         self._live_t0 = time.perf_counter()
         self._live_paused_at = self._live_t0
-        self._live_halted = False
-        self._live_apply_ms = 0.0
-        self._live_frame_ms = 0.0
-        # 清掉离线配置的读数：流运行期间不再做离屏测量（实测入图本身仅
-        # 0.01~0.05 ms，而 benchmark 首次调用要 220 ms 重建缓存，会把刷新
-        # 节奏和读数一起带偏），故只保留流的实测值。
         self._res = None
         self._sensor = _LiveSensor(self._sess.write, parent=self)
         self.destroyed.connect(self._sensor.stop)
@@ -1792,11 +1742,10 @@ class MassiveDataDemo(QWidget):
 
     def _resume_live(self) -> None:
         """只恢复此前开启的采集，不重建会话或补发隐藏时段的数据。"""
-        if self._sensor is None or self._live_paused_at is None or self._live_halted:
+        if self._sensor is None or self._live_paused_at is None:
             return
         self._live_t0 += time.perf_counter() - self._live_paused_at
         self._live_paused_at = None
-        self._live_last = 0.0
         self._sensor.start()
         self._fps_timer.start()
 
@@ -1812,51 +1761,9 @@ class MassiveDataDemo(QWidget):
         self._live_paused_at = None
 
     def _on_fps_tick(self) -> None:
-        """刷新实时滚动读数：实测入图间隔、采样吞吐、入图耗时、单帧耗时。
-
-        **不再把重绘请求数当帧率**：那样量到的是定时器节奏（约 1000/16 ≈ 62
-        「fps」），与下面画的是 6 ms 的 QPainter 还是 0.29 ms 的 GPU 无关，
-        两条路径读数永远一样。这里改为量三个真实量：
-
-        - **入图间隔**：会话每次真正把新数据写进图表的时间差——只有有新数据时
-          才刷新，故它反映「屏幕上的曲线多久前进一步」；
-        - **采样吞吐**：生产者累计写入点数 / 运行时长（与 UI 节奏无关）；
-        - **入图耗时**：``update_option`` + 重排的实际计算时间。它与入图间隔的
-          差额就是走窗口合成/交换的等待——实测 2 万点窗口：计算约 6 ms、间隔
-          约 40 ms，其余是每帧的合成阻塞，不是图表算法。
-
-        安全阀：单帧耗时过大时停表并说明原因，避免界面被拖住。
-        """
-        if self._busy or self._sess is None:
-            return
-        self._busy = True
-        try:
-            res = getattr(self, "_res", None)
-            if res is not None and res.get("cpu_ms") \
-                    and res["cpu_ms"] > _LIVE_MAX_FRAME_MS \
-                    and not res.get("gpu_ms"):
-                self._pause_live()
-                self._live_halted = True
-                self._update_readout()
-                return
-            self._live_samples = self._sess.ring.total_written
-            self._live_apply_ms = self._sess.last_apply_seconds * 1000.0
-            # 单帧绘制耗时：取视口最近若干帧的滑动平均（口径见 viewport.py），
-            # 用它判定 90 fps 预算，避免用端到端帧率（受垂直同步约束）。
-            paint_mean = 0.0
-            try:
-                paint_mean = self.chart._viewport.mean_paint_ms()
-            except AttributeError:
-                paint_mean = 0.0
-            self._live_frame_ms = paint_mean
-            now = time.perf_counter()
-            if self._live_last:
-                self._live_gaps.append((now - self._live_last) * 1000.0)
-                del self._live_gaps[:-240]
-            self._live_last = now
-            self._update_readout()
-        finally:
-            self._busy = False
+        """定时刷新读数，不驱动入图或额外离屏绘制。"""
+        if self._live_paused_at is None:
+            self._live_readout()
 
     def stop(self) -> None:
         """停止实时滚动与后台线程（页面销毁 / 测试收尾用）。"""
