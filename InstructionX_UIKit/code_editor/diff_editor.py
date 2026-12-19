@@ -28,7 +28,6 @@ delete / insert / replace；相邻非 equal 操作之间间隔不超过
 
 import bisect
 import difflib
-from collections import Counter
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QPoint, QRect, Qt, Signal
@@ -222,10 +221,20 @@ def _align_replace_rows(old_lines, new_lines):
     return rows
 
 
+def _unique_positions(lines, start, end):
+    """保持首次出现顺序，重复行统一标为 -1，避免对子区间再切片计数。"""
+    positions = {}
+    for i in range(start, end):
+        line = lines[i]
+        positions[line] = -1 if line in positions else i
+    return positions
+
+
 def _lis_pairs(pairs):
     """按第二个坐标求最长递增子序列，返回升序锚点对。"""
-    if not pairs:
-        return []
+    # 局部增删改通常不改变共有行的顺序，此时全部锚点本身就是答案。
+    if all(pairs[i - 1][1] < pairs[i][1] for i in range(1, len(pairs))):
+        return pairs
     tails = []
     tail_idx = []
     prev = [-1] * len(pairs)
@@ -281,13 +290,11 @@ def _patience_opcodes(a, b):
             for tag, i1, i2, j1, j2 in sub.get_opcodes():
                 out.append((tag, a0 + i1, a0 + i2, b0 + j1, b0 + j2))
         else:
-            ca = Counter(a[a0:a1c])
-            cb = Counter(b[b0:b1c])
-            pos_b = {line: j for j, line in enumerate(b[b0:b1c], start=b0)
-                     if cb[line] == 1}
-            anchors = [(i, pos_b[line])
-                       for i, line in enumerate(a[a0:a1c], start=a0)
-                       if ca[line] == 1 and line in pos_b]
+            pos_a = _unique_positions(a, a0, a1c)
+            pos_b = _unique_positions(b, b0, b1c)
+            anchors = [(i, j) for line, i in pos_a.items()
+                       if i >= 0 and (j := pos_b.get(line, -1)) >= 0]
+            del pos_a, pos_b
             anchors = _lis_pairs(anchors)
             if not anchors:
                 out.append(("replace", a0, a1c, b0, b1c))
@@ -316,8 +323,8 @@ def _patience_opcodes(a, b):
 
 def diff_opcodes(old_lines, new_lines):
     """行级 diff 的 opcode 列表（patience 实现，兼容 difflib 语义）。"""
-    a = list(old_lines)
-    b = list(new_lines)
+    a = old_lines if isinstance(old_lines, (list, tuple)) else list(old_lines)
+    b = new_lines if isinstance(new_lines, (list, tuple)) else list(new_lines)
     return _patience_opcodes(a, b)
 
 
