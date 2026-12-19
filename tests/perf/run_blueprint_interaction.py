@@ -115,7 +115,7 @@ def check_geometry(canvas, node_id):
         assert canvas._spatial_index.rect(item.node.id) == QRectF(item.node.pos, item.node.size)
 
 
-def measure(page, action, seconds, path, profile=False):
+def measure(page, action, seconds, path, profile=False, *, resources=True):
     canvas = page.canvas
     viewport = canvas._viewport
     canvas.clear_selection()
@@ -132,7 +132,7 @@ def measure(page, action, seconds, path, profile=False):
         assert canvas.rect().contains(corner.toPoint())
         assert canvas._edge_at(canvas.view_to_scene(corner)) is None
     nodes = [(node.id, QRectF(node.pos, node.size)) for node in page.graph.nodes()]
-    before = process_sample()
+    before = process_sample() if resources else None
     probe = Submission(canvas)
     rows = []
     samples = []
@@ -152,6 +152,8 @@ def measure(page, action, seconds, path, profile=False):
     previous_cpu = thread_time()
 
     def checkpoint(label):
+        if not resources:
+            return
         samples.append({"event": label, "at_ms": (perf_counter() - initial) * 1000,
                         **process_sample()})
 
@@ -167,8 +169,9 @@ def measure(page, action, seconds, path, profile=False):
                      (cpu - previous_cpu) * 1000,
                      int(getattr(viewport._component_scene, "image", None) is not None)))
         previous_cpu = cpu
-        if profile and (submitted - last >= 0.1 or kind == "release"
-                        or submitted - (samples[-1] if samples else before)["time"] >= 1):
+        if profile and resources and (
+                submitted - last >= 0.1 or kind == "release"
+                or submitted - (samples[-1] if samples else before)["time"] >= 1):
             checkpoint(kind)
         last = submitted
 
@@ -250,7 +253,7 @@ def measure(page, action, seconds, path, profile=False):
         "zoom_settle_including_timer_ms": settle_ms,
         "resource_samples": samples, "slow_events": diagnostics.events if profile else [],
         "longest_event_ms": diagnostics.longest if profile else None,
-        "before": before, "after": process_sample(),
+        "before": before, "after": process_sample() if resources else None,
     }
 
 
@@ -258,6 +261,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=float, default=2)
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--no-resources", action="store_true",
+                        help="仅核对交互和提交耗时，不采集资源，不能用于完整性能验收")
     parser.add_argument("--profile-events", action="store_true",
                         help="附加记录每秒和长间隔的资源及 Qt 最慢事件，计时开销单列")
     parser.add_argument("--actions", choices=("pan", "pan_pixels", "zoom", "band"), nargs="+",
@@ -302,6 +307,7 @@ def main():
             "scope": "定向 Qt 输入到对应 Canvas 场景提交，不含真实鼠标与外部呈现",
             "rounds": args.rounds, "seconds": args.seconds, "actions": args.actions,
             "profile_events": args.profile_events,
+            "resource_sampling": not args.no_resources,
             "status": "incomplete", "cases": [],
         }
 
@@ -313,7 +319,8 @@ def main():
         for index in range(1, args.rounds + 1):
             for action in args.actions:
                 path = args.output.with_suffix(f".{index:02d}.{action}.csv")
-                case = measure(page, action, args.seconds, path, args.profile_events)
+                case = measure(page, action, args.seconds, path, args.profile_events,
+                               resources=not args.no_resources)
                 report["cases"].append({"round": index, **case})
                 print(f"第 {index} 轮 {action} 共 {case['steps']} 步，"
                       f"提交间隔 {case['submission_gap']}", flush=True)

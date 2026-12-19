@@ -143,7 +143,8 @@ class Trace(QObject):
         self.deleteLater()
 
 
-def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None):
+def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None,
+         *, resources=True):
     if native:
         from tests.perf.native_input import (
             client_to_physical, cursor_pos, is_foreground, left_button,
@@ -177,7 +178,7 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
     origin = cursor_pos() if native else None
     current = origin
     pressed = False
-    resources_before = process_sample()
+    resources_before = process_sample() if resources else None
     trace = Trace(canvas, target)
     history = tuple(page.graph._undo_stack), tuple(page.graph._redo_stack)
 
@@ -282,7 +283,8 @@ def drag(window, page, node_id, zoom, native=False, seconds=1.1, trace_path=None
         result = {
             "node": target.node.type_name, "zoom": zoom, "seconds": released - began,
             "start_counter": began,
-            "resources_before": resources_before, "resources_after": process_sample(),
+            "resources_before": resources_before,
+            "resources_after": process_sample() if resources else None,
             "canvas_size": [canvas.width(), canvas.height()],
             "pointer_updates": len(sent), "mouse_moves": len(trace.moves),
             "max_send_gap_ms": float(max(np.diff([began] + sent + [released])) * 1000),
@@ -344,6 +346,8 @@ def main():
                         help="Qt 事件模式下允许因失焦回滚而重测的总次数，默认不重测")
     parser.add_argument("--large", action="store_true", help="使用千节点示例")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--no-resources", action="store_true",
+                        help="仅核对交互和提交耗时，不采集资源，不能用于完整性能验收")
     parser.add_argument("--memory-trace", action="store_true",
                         help="Windows 独立进程每 250 毫秒采集系统内存与本进程硬缺页")
     parser.add_argument("--trace", action="store_true",
@@ -351,6 +355,8 @@ def main():
     parser.add_argument("--profile-events", action="store_true",
                         help="额外测量 Qt 事件的墙钟与线程 CPU 耗时，可能增加分发开销")
     args = parser.parse_args()
+    if args.no_resources and args.memory_trace:
+        parser.error("跳过资源采样与启用内存跟踪不可同时指定")
     if args.native_mouse and sys.platform != "win32":
         parser.error("系统指针模式仅支持 Windows，其他平台请使用默认 Qt 事件")
     if args.retry_deactivated < 0 or (args.native_mouse and args.retry_deactivated):
@@ -405,6 +411,7 @@ def main():
             "test": subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
             "memory_trace": args.output.with_suffix(".memory.csv").name if args.memory_trace else None,
+            "resource_sampling": not args.no_resources,
             "source": subprocess.check_output(
                 ["git", "rev-parse", "uniform_style"], cwd=ROOT, text=True).strip(),
             "api": viewport.rhi_api(), "dpr": window.devicePixelRatioF(),
@@ -440,7 +447,7 @@ def measure_rounds(args, ids, report, save, window, page):
                 started = time.perf_counter()
                 try:
                     result = drag(window, page, node_id, args.zoom, args.native_mouse,
-                                  args.seconds, trace_path)
+                                  args.seconds, trace_path, resources=not args.no_resources)
                 except DeactivatedDrag as exc:
                     report["deactivated"].append({
                         "round": index + 1, "node": page.graph.node(node_id).type_name,
