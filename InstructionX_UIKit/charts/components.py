@@ -174,7 +174,7 @@ class MarkPointComponent(_SeriesMarkBase):
         if coord is None:
             return
         pts = self._points()
-        data = self.opt.get("data") or []
+        data = self.opt.get("data")
         if not isinstance(data, list):
             return
         for item in data:
@@ -279,7 +279,7 @@ class MarkLineComponent(_SeriesMarkBase):
         if not isinstance(coord, GridCoord):
             return
         pts = self._points()
-        data = self.opt.get("data") or []
+        data = self.opt.get("data")
         if not isinstance(data, list):
             return
         for item in data:
@@ -415,7 +415,7 @@ class MarkAreaComponent(_SeriesMarkBase):
         if not isinstance(coord, GridCoord):
             return
         plot = coord.plot
-        data = self.opt.get("data") or []
+        data = self.opt.get("data")
         if not isinstance(data, list):
             return
         for pair in data:
