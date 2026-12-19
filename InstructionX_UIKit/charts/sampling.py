@@ -450,6 +450,24 @@ def _sample_kind(obj) -> str:
     return "scalar" if seen_scalar else "other"
 
 
+def _sample_columns(data):
+    """分离可采样的横纵坐标，标量序列用原始下标作横坐标。"""
+    kind = _sample_kind(data)
+    if kind == "scalar":
+        return None, data
+    if kind != "pair":
+        return None, None
+    try:
+        if _np is not None:
+            arr = _np.asarray(data, dtype=_np.float64)
+            if arr.ndim != 2 or arr.shape[1] < 2:
+                return None, None
+            return arr[:, 0], arr[:, 1]
+        return [item[0] for item in data], [float(item[1]) for item in data]
+    except (TypeError, ValueError, IndexError):
+        return None, None
+
+
 def sample_entries(data, threshold: int, buckets: int = None,
                    x_of_index=None, x_values=None):
     """按数据承载形态选择采样路径。
@@ -474,39 +492,19 @@ def sample_entries(data, threshold: int, buckets: int = None,
     """
     if x_values is not None and x_of_index is not None:
         raise ValueError("sample_entries: x_values 与 x_of_index 不可同时传入")
-    kind = _sample_kind(data)
-    if kind == "other":
+    try:
+        n = len(data)
+    except TypeError:
         return None, False
-    n = len(data)
     if n <= threshold or threshold < 2:
         return None, False
     if buckets is None:
         buckets = threshold
 
-    if kind == "scalar":
-        if x_values is not None:
-            entries, _ = bucket_sample(data, buckets, x_values)
-        elif x_of_index is not None:
-            xs = [x_of_index(i) for i in range(n)]
-            entries, _ = bucket_sample(data, buckets, xs)
-        else:
-            entries, _ = bucket_sample(data, buckets)
-        return entries, entries is not None
-
-    # pair：[x, y] 序列
-    if _np is not None:
-        try:
-            arr = _np.asarray(data, dtype=_np.float64)
-        except (TypeError, ValueError):
-            return None, False
-        if arr.ndim != 2 or arr.shape[1] < 2:
-            return None, False
-        entries, _ = bucket_sample(arr[:, 1], buckets, arr[:, 0])
-        return entries, entries is not None
-    try:
-        ys = [float(item[1]) for item in data]
-        xs = [item[0] for item in data]
-    except (TypeError, ValueError, IndexError):
+    xs, ys = _sample_columns(data)
+    if ys is None:
         return None, False
+    if xs is None:
+        xs = [x_of_index(i) for i in range(n)] if x_of_index is not None else x_values
     entries, _ = bucket_sample(ys, buckets, xs)
     return entries, entries is not None

@@ -38,9 +38,10 @@ from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
 from .data import NumericBuffer
 from .sampling import (
+    _sample_columns,
     bucket_count,
+    bucket_sample,
     column_aggregate,
-    sample_entries,
     sample_indices,
     sampling_options,
     visible_threshold,
@@ -532,33 +533,20 @@ class PictorialBarSeriesRenderer(BarSeriesRenderer):
 # line 折线（完整版，覆盖 core 自检版）
 # ---------------------------------------------------------------------------
 
-def _pin_endpoints(entries, data, xs):
-    """把数据首尾端点并入采样结果，并保持 x 升序。
-
-    ``entries`` 为 ``[(x, y), ...]``；``xs`` 为数值 x 轴下的真实 x 列表，
-    为 ``None`` 时按「x 即下标」处理。返回新的列表。
-    """
-    try:
-        n = len(data)
-    except TypeError:
-        return entries
+def _pin_endpoints(entries, data, xs=None):
+    """按数据顺序补齐有效端点。折线在替换显式横坐标前先按下标去重。"""
+    n = len(data)
     if n < 2:
         return entries
+    first_x = 0 if xs is None else xs[0]
+    last_x = n - 1 if xs is None else xs[-1]
     first_y = _to_float(data[0], None)
-    last_y = _to_float(data[n - 1], None)
-    extra = []
-    if first_y is not None:
-        extra.append((0 if xs is None else xs[0], first_y))
-    if last_y is not None:
-        extra.append((n - 1 if xs is None else xs[n - 1], last_y))
-    if not extra:
-        return entries
+    last_y = _to_float(data[-1], None)
     merged = list(entries)
-    have = {e[0] for e in merged}
-    for e in extra:
-        if e[0] not in have:
-            merged.append(e)
-    merged.sort(key=lambda e: e[0])
+    if first_y is not None and (not merged or merged[0][0] != first_x):
+        merged.insert(0, (first_x, first_y))
+    if last_y is not None and (not merged or merged[-1][0] != last_x):
+        merged.append((last_x, last_y))
     return merged
 
 
@@ -583,6 +571,7 @@ class LineSeriesRenderer(SeriesRenderer):
         self._points = []        # [QPointF|None]
         self._prev_points = []   # 上一次布局的点（同长度时用于兜底插值）
         self._entries = []       # [(x, y)]
+        self._data_indices = None  # 采样位置到原数据下标，未采样时一一对应
         self._gpu_geometry = None
         self._gpu_entries = None
         # 保留 gpuDirect 选项的读取语义；渲染由平台 RHI 统一承载。
@@ -619,77 +608,27 @@ class LineSeriesRenderer(SeriesRenderer):
                 else rect.width
         return w if isinstance(w, (int, float)) and w > 0 else None
 
-    def _auto_x_limit(self) -> int:
-        """数值 x 轴的 x 提取扫描上限（避免百万级下标逐点解析开销）。"""
-        return 200_000
-
-    def _line_x_values(self, coord, single):
-        """数值 x 轴下各数据点的真实 x 列表；category 轴返回 ``None``。
-
-        这一步是**必需的**：category 轴与 singleAxis 下 x 就是数据下标，
-        直接用下标采样即可；但**数值 x 轴下 x 是真实数据坐标**，若仍拿下标
-        当 x 传给采样器，0..n-1 会被当成 x 坐标，曲线会缩到坐标轴左端的一小
-        段里（实测首点 x 由 48 变成 644688，只覆盖约 4% 图宽）。
-
-        性能：数值序列（``NumericBuffer`` / ``ndarray``）没有任何元素携带
-        自己的 x，x 即下标，于是直接用 numpy 生成——逐点调 ``parse_data_point``
-        解析百万级元素要 60 ms 以上，而这里只要微秒级。
-        """
-        if single:
-            return None
-        x_axis = getattr(coord, "x_axis", None)
-        if getattr(x_axis, "type", "") != "value":
+    def _sample_line(self, coord, rect):
+        """先保留极值在原数据中的下标，再还原横坐标，允许重复或折返的 x。"""
+        opts = sampling_options(self.opt)
+        viewport_px = self._line_viewport_px(coord, rect)
+        if not opts.enabled or not viewport_px:
             return None
         data = self.data_view()
-        n = len(data)
-        if n == 0:
-            return None
-        # 快路径：数值序列的 x 恒为下标（Python list 的 int 项同理）
-        if isinstance(data, NumericBuffer) or (
-                _np is not None and isinstance(data, _np.ndarray)):
-            if _np is not None:
-                return _np.arange(n, dtype=_np.float64)
-            return list(range(n))
-        lim = min(n, self._auto_x_limit())
-        out = []
-        for i in range(lim):
-            x, _y = parse_data_point(data[i], i)
-            out.append(x if isinstance(x, (int, float))
-                       and not isinstance(x, bool) else i)
-        if lim < n:
-            # 超出扫描上限：其余点按下标处理（极端大数据下的保守退化）
-            out.extend(range(lim, n))
-        return out
-
-    def _sample_line(self, coord, single, rect):
-        """在渲染器内完成采样，显式区分 category / 数值 x 两种语义。
-
-        返回 ``[(x, y), ...]`` 或 ``None``（未采样）。
-        """
-        opts = sampling_options(self.opt)
-        if not opts.enabled:
-            return None
-        viewport_px = self._line_viewport_px(coord, rect)
-        if not viewport_px:
-            return None
-        n = len(self.data_view())
         threshold = visible_threshold(viewport_px, opts.safety)
-        if threshold < 2 or n <= threshold:
+        if threshold < 2 or len(data) <= threshold:
             return None
-        buckets = bucket_count(viewport_px)
-        xs = self._line_x_values(coord, single)
+        xs, ys = _sample_columns(data)
+        if ys is None:
+            return None
+        entries, _ = bucket_sample(ys, bucket_count(viewport_px))
+        if not entries:
+            return None
+        entries = _pin_endpoints(entries, ys, None)
+        self._data_indices = [int(i) for i, _ in entries]
         if xs is None:
-            entries, sampled = sample_entries(self.data_view(), threshold,
-                                              buckets)
-        else:
-            entries, sampled = sample_entries(self.data_view(), threshold,
-                                              buckets, x_values=xs)
-        if not sampled or not entries:
-            return None
-        # 强制保留数据首尾端点：逐桶取极值时，末尾不足一桶的零头点可能完全
-        # 落不进任何桶的 min/max（实测 150 万点下首点 x=0 与末点被丢掉），
-        # 曲线两端会凭空少一截。折线采样必须钉住端点。
-        return _pin_endpoints(entries, self.data_view(), xs)
+            return entries
+        return [(float(xs[i]), y) for i, y in entries]
 
     def _numeric_arrays(self, coord, rect):
         if _np is None or not isinstance(coord, GridCoord):
@@ -710,16 +649,18 @@ class LineSeriesRenderer(SeriesRenderer):
         if raw.ndim != 1:
             return None
         indices = sample_indices(raw, bucket_count(viewport_px))
-        mapped = self._map_sampled_fast(coord, indices, raw[indices], as_points=False)
+        values = raw[indices]
+        mapped = self._map_sampled_fast(coord, indices, values, as_points=False)
         if mapped is None:
             return None
-        return indices, raw[indices], mapped
+        return indices, values, mapped
 
     def _numeric_layout(self, coord, rect):
         arrays = self._numeric_arrays(coord, rect)
         if arrays is None:
             return None
         indices, values, (px, py) = arrays
+        self._data_indices = indices
         self._points = [QPointF(float(x), float(y)) for x, y in zip(px, py)]
         self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
         return self._points
@@ -729,6 +670,7 @@ class LineSeriesRenderer(SeriesRenderer):
         if geometry is None:
             return
         indices, values = self._gpu_entries
+        self._data_indices = indices
         self._points = [QPointF(float(x), float(y)) for x, y in zip(*geometry)]
         self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
         self._gpu_geometry = None
@@ -744,6 +686,7 @@ class LineSeriesRenderer(SeriesRenderer):
         self._prev_points = list(self._points)
         self._points = []
         self._entries = []
+        self._data_indices = None
         self._gpu_geometry = None
         self._gpu_entries = None
         if coord is None:
@@ -757,7 +700,7 @@ class LineSeriesRenderer(SeriesRenderer):
         # 阈值用**绘图区像素宽**（GridCoord.plot.width）而非坐标区宽：两者
         # 相差左右边距（实测 480 的坐标区里绘图区只有 408），用坐标区宽会
         # 多产出约 18% 的点，既浪费也削弱「逐像素列一桶」的对齐关系。
-        sampled = self._sample_line(coord, single, rect)
+        sampled = self._sample_line(coord, rect)
         if sampled is not None:
             xs = [e[0] for e in sampled]
             ys = [e[1] for e in sampled]
@@ -1062,6 +1005,20 @@ class LineSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        if self._gpu_geometry is not None:
+            # 直接 Canvas 更新时兼容点列可能仍属于上一帧，不要为悬停展开全部点。
+            px, py = self._gpu_geometry
+            if not len(px):
+                return None
+            distances = _np.hypot(px - pos.x(), py - pos.y())
+            # 与下方逐点比较的等距规则一致，后画的点优先。
+            best = len(px) - 1 - int(distances[::-1].argmin())
+            if distances[best] > 10.0:
+                return None
+            indices, values = self._gpu_entries
+            index = int(indices[best])
+            return {"name": self.name, "value": float(values[best]),
+                    "series": self.name, "dataIndex": index, "x": index}
         best = None
         best_d = 10.0  # 命中半径 px
         for i, pt in enumerate(self._points):
@@ -1074,8 +1031,9 @@ class LineSeriesRenderer(SeriesRenderer):
         if best is None:
             return None
         x, y = self._entries[best]
+        index = best if self._data_indices is None else int(self._data_indices[best])
         return {"name": self.name, "value": y, "series": self.name,
-                "dataIndex": best, "x": x}
+                "dataIndex": index, "x": x}
 
     def value_at_index(self, index: int):
         idx = self._full_index(index)  # dataZoom 窗口偏移换算
