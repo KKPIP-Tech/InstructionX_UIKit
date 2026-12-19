@@ -55,7 +55,9 @@ from ..tokens import DURATION, EASING
 from .._metrics import MetricRing
 from .._resize_preview import ResizePreview
 from ._utils import warn_once
-from .data import NumericBuffer, _is_data_row, is_array_like as _is_array_like, to_buffer
+from .data import (
+    NumericBuffer, _is_data_row, _series_position, is_array_like as _is_array_like, to_buffer,
+)
 from .sampling import (
     bucket_count,
     sample_entries,
@@ -1299,7 +1301,9 @@ class ChartWidget(QWidget):
 
         # 系列渲染器
         self._series = []
-        for i, s in enumerate(series_opts):
+        for i, s in enumerate(opt.get("series") or []):
+            if not isinstance(s, dict):
+                continue
             type_name = str(s.get("type") or "line")
             cls = SERIES_REGISTRY.get(type_name)
             if cls is None:
@@ -1523,7 +1527,8 @@ class ChartWidget(QWidget):
         - 不重建渲染器实例，故调用方持有的 ``opt`` 增量（如 ``gpuDirect``）
           与 RHI 资源身份都保持稳定。
 
-        返回是否成功写入（系列序号越界 / 数据不可用时为 ``False``）。
+        ``series`` 可用当前渲染器序号或系列名，重名时选择第一项。
+        找不到目标或数据不可用时返回 ``False``，保留原图。
         """
         return self._apply_stream_data(values, series)
 
@@ -1531,17 +1536,14 @@ class ChartWidget(QWidget):
                            refresh_axes=None) -> bool:
         """原子提交流式数据与可选轴范围，保留原渲染器和静态缓存。"""
         renderers = self._series
-        try:
-            idx = int(series)
-        except (TypeError, ValueError):
-            idx = 0
-        if idx < 0 or idx >= len(renderers) or values is None:
+        idx = _series_position(renderers, series)
+        if idx < 0 or values is None:
             return False
         buffer = to_buffer(values)
         data = buffer if buffer is not None else values
         try:
             length = len(data)
-            series_option = self._option["series"][idx]
+            series_option = self._option["series"][renderers[idx]._series_index]
             if not isinstance(series_option, dict):
                 return False
         except (TypeError, KeyError, IndexError):

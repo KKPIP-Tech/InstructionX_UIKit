@@ -21,6 +21,8 @@ import math
 import threading
 import time
 
+from .data import _series_position
+
 __all__ = ["RingBuffer", "FrameCoalescer", "StreamSession"]
 try:  # pragma: no cover - 环境相关分支
     import numpy as _np
@@ -508,59 +510,26 @@ class StreamSession:
                     self._last_axis_sync = now
                     return
             return atomic(vals, series=idx, refresh_axes=False)
-        # 优先走流式专用入口：只换数据、不重建 option / 渲染器。实测 2 万点
-        # 窗口每帧可省掉 ``_rebuild`` 6.83 ms 与两次多余重排（合计十余毫秒），
-        # 这是 90 fps 预算内的关键一步。入口不可用时（旧版 Kit / 自定义图表）
-        # 自动退回 update_option 全量路径。
+        # 旧宿主若不支持原子提交，完整保留其他系列及样式。
         setter = getattr(chart, "set_stream_data", None)
-        if callable(setter):
-            if self.auto_scale and len(vals):
-                lo, hi = min(vals), max(vals)
-                pad = (hi - lo) * 0.05 or 1.0
-                renderers = chart.series_renderers
-                base = dict(renderers[idx].opt) if idx < len(renderers) else {}
-                base["data"] = vals
-                patch = {"yAxis": {"min": lo - pad, "max": hi + pad},
-                         "series": [base if i == idx else {}
-                                    for i in range(len(renderers))]}
-                prev_anim = chart.anim
-                chart.update_option(patch)
-                try:
-                    chart.anim.stop()
-                    chart.anim.set_progress(1.0)
-                except Exception:  # noqa: BLE001
-                    del prev_anim
-                return
-            setter(vals, series=idx)
-            return
+        if callable(setter) and not (self.auto_scale and len(vals)):
+            return setter(vals, series=idx)
         renderers = chart.series_renderers
-        item = dict(renderers[idx].opt) if idx < len(renderers) else {}
-        item["data"] = vals
-        patch = {"series": [item if i == idx else {}
-                            for i in range(len(renderers))]}
+        series = [dict(renderer.opt) for renderer in renderers]
+        series[idx]["data"] = vals
+        patch = {"series": series}
         if self.auto_scale and len(vals):
-            lo = min(vals)
-            hi = max(vals)
-            pad = (hi - lo) * 0.05 or 1.0
-            patch["yAxis"] = {"min": lo - pad, "max": hi + pad}
-        # 实时场景不播放入场动画：动画会让新点延迟可见
-        prev_anim = chart.anim
+            bounds = self._auto_axis_range(vals)
+            if bounds is not None:
+                patch["yAxis"] = {"min": bounds[0], "max": bounds[1]}
         chart.update_option(patch)
-        try:
-            chart.anim.stop()
-            chart.anim.set_progress(1.0)
-        except Exception:  # noqa: BLE001
-            del prev_anim
+        animation = getattr(chart, "anim", None)
+        if animation is not None:
+            animation.stop()
+            animation.set_progress(1.0)
 
     def _resolve_series_index(self) -> int:
-        key = self._series_key
-        renderers = self.chart.series_renderers
-        if isinstance(key, int):
-            return key if 0 <= key < len(renderers) else -1
-        for i, r in enumerate(renderers):
-            if r.name == str(key):
-                return i
-        return 0 if renderers else -1
+        return _series_position(self.chart.series_renderers, self._series_key)
 
     # -- 生命周期 ---------------------------------------------------------
     def _detach(self, *_args) -> None:

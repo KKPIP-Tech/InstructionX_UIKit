@@ -28,6 +28,7 @@
 """
 
 from collections.abc import Sequence
+from operator import index as _index
 
 __all__ = [
     "numpy_available",
@@ -150,6 +151,19 @@ def _is_data_row(value) -> bool:
     """系列内单条多维记录，例如坐标对、带点径的散点或 K 线。"""
     return isinstance(value, (list, tuple)) or (
         _np is not None and isinstance(value, _np.ndarray) and value.ndim == 1)
+
+
+def _series_position(renderers, key) -> int:
+    """按当前系列名或整数序号定位，目标被移除时跳过本次写入。"""
+    if isinstance(key, str):
+        return next((i for i, renderer in enumerate(renderers) if renderer.name == key), -1)
+    if isinstance(key, bool):
+        return -1
+    try:
+        position = _index(key)
+    except TypeError:
+        return -1
+    return position if 0 <= position < len(renderers) else -1
 
 
 def to_buffer(data, min_len: int = _BUFFER_MIN_LEN):
