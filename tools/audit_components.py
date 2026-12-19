@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QFrame, QLabel, QLayout, QWidget,
+    QAbstractItemView, QApplication, QFrame, QLabel, QLayout, QWidget,
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T  # noqa: E402
@@ -94,6 +94,19 @@ def _visible(w: QWidget) -> bool:
     return w.isVisible() and w.width() > 0 and w.height() > 0
 
 
+def _empty_view_overlay(root, a, b) -> bool:
+    """空表上完整覆盖视口、允许鼠标穿透的提示不与数据争用空间。"""
+    if not isinstance(root, QAbstractItemView):
+        return False
+    viewport = root.viewport()
+    label = b if a is viewport else a if b is viewport else None
+    if (not isinstance(label, QLabel) or not label.testAttribute(Qt.WA_TransparentForMouseEvents)
+            or label.geometry() != viewport.geometry()):
+        return False
+    model = root.model()
+    return model is None or model.rowCount(root.rootIndex()) == 0
+
+
 def audit_widget(root: QWidget, name: str) -> list:
     """对一个已实例化的组件根控件做几何审计。"""
     issues = []
@@ -146,7 +159,8 @@ def audit_widget(root: QWidget, name: str) -> list:
             rb = QRect(b.mapTo(root, QPoint(0, 0)), b.size())
             # 同级控件重叠：允许 1px 贴边
             inter = ra.intersected(rb)
-            if inter.width() > 1 and inter.height() > 1:
+            if (inter.width() > 1 and inter.height() > 1
+                    and not _empty_view_overlay(root, a, b)):
                 issues.append(Issue(
                     "COLLIDE", f"{name}/{type(a).__name__}×{type(b).__name__}",
                     f"重叠区域 {inter.width()}x{inter.height()}px"))
