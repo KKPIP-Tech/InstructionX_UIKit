@@ -153,6 +153,38 @@ def _axis_label(axis, x):
     return format_value(x)
 
 
+def _category_point(data, axis, index):
+    """按窗口内类别找原始数据。标量流直接取下标，显式横坐标允许稀疏或乱序。"""
+    if not isinstance(index, int) or not 0 <= index < axis._band_count():
+        return None
+    full = index + axis.window_offset()
+    if isinstance(data, NumericBuffer) or getattr(data, "ndim", 0) == 1:
+        if 0 <= full < len(data):
+            x, y = parse_data_point(data[full], full)
+            if y is not None:
+                return x, y
+        return None
+    if _np is not None and isinstance(data, _np.ndarray) and data.ndim == 2 \
+            and data.shape[1] >= 2 and data.dtype.kind in "iuf":
+        matches = _np.flatnonzero(_np.trunc(data[:, 0]) == full)
+        if matches.size:
+            i = int(matches[0])
+            return parse_data_point(data[i], i)
+        return None
+    # 比较名称时直接取目标类别，避免每行都在完整类别表里查找一次。
+    name = axis.categories[index] if axis.categories else None
+    for i, item in enumerate(data):
+        x, y = parse_data_point(item, i)
+        if y is None:
+            continue
+        if isinstance(x, numbers.Real) and not isinstance(x, bool):
+            if math.isfinite(x) and int(x) == full:
+                return x, y
+        elif str(x) == name and axis.local_index(x) == index:
+            return x, y
+    return None
+
+
 # ---------------------------------------------------------------------------
 # bar 柱状图
 # ---------------------------------------------------------------------------
@@ -1026,15 +1058,21 @@ class LineSeriesRenderer(SeriesRenderer):
                 "dataIndex": index, "x": x}
 
     def value_at_index(self, index: int):
-        idx = self._full_index(index)  # dataZoom 窗口偏移换算
         data = self.data_view()
-        if not isinstance(idx, int) or not (0 <= idx < len(data)):
-            return None
         # 采样只减少绘制项；tooltip 始终读取原始数据，不能用采样数组下标取数。
-        x, y = parse_data_point(data[idx], idx)
+        coord = self.chart.coord_for(self.opt)
+        if isinstance(coord, GridCoord) and coord.x_axis.type == "category":
+            point = _category_point(data, coord.x_axis, index)
+            if point is None:
+                return None
+            x, y = point
+        else:
+            idx = self._full_index(index)
+            if not isinstance(idx, int) or not (0 <= idx < len(data)):
+                return None
+            x, y = parse_data_point(data[idx], idx)
         if y is None:
             return None
-        coord = self.chart.coord_for(self.opt)
         pos = None
         if coord is not None:
             try:
@@ -1257,7 +1295,15 @@ class ScatterSeriesRenderer(SeriesRenderer):
                 "series": self.name, "dataIndex": best["index"], "x": best["x"]}
 
     def value_at_index(self, index: int):
-        idx = self._full_index(index)  # dataZoom 窗口偏移换算
+        coord = self.chart.coord_for(self.opt)
+        if isinstance(coord, GridCoord) and coord.x_axis.type == "category":
+            point = _category_point(self.data_view(), coord.x_axis, index)
+            if point is None:
+                return None
+            x, y = point
+            return {"name": self.name, "value": y, "series": self.name,
+                    "pos": coord.map_point(x, y)}
+        idx = self._full_index(index)
         for d in self._dots:
             if d["index"] == idx:
                 return {"name": self.name, "value": d["value"],

@@ -2218,6 +2218,9 @@ class ChartWidget(QWidget):
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         coord = self.primary_coord()
+        if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
+            self.tooltip.hide()
+            return
         horizontal = isinstance(coord, GridCoord) and coord._horizontal_bars
         lines = []
         marker = None
@@ -2225,9 +2228,6 @@ class ChartWidget(QWidget):
         if coord is not None:
             try:
                 if horizontal:
-                    if not coord.plot.contains(pos):
-                        self.tooltip.hide()
-                        return
                     anchor = coord.y_axis.invert(pos.y(), coord.plot.top(), coord.plot.bottom())
                 else:
                     anchor = coord.invert_x(pos)
@@ -2236,7 +2236,7 @@ class ChartWidget(QWidget):
         if anchor is not None:
             idx = int(anchor) if isinstance(anchor, (int, float)) else anchor
             for r in self._series:
-                if not r.visible:
+                if not r.visible or self.coord_for(r.opt) is not coord:
                     continue
                 info = None
                 try:
