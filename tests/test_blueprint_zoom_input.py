@@ -75,10 +75,23 @@ def exercise(screen, backend):
         mouse(QEvent.MouseButtonPress, press)
         assert canvas._drag and tuple(canvas._drag[1]) == ("first",)
         assert canvas._zoom_window is None and not canvas._gesture_deferred
-        mouse(QEvent.MouseMove, press + QPointF(13, 6))
-        mouse(QEvent.MouseButtonRelease, press + QPointF(15, 10))
+        assert (canvas._drag[0] - press).manhattanLength() < 1e-6
+        # 两轴各自取整会把不到两个逻辑像素的轻微晃动误判为拖动。
+        jitter = press + QPointF(1.1, 0.6)
+        mouse(QEvent.MouseMove, jitter)
+        assert not canvas._drag_moved and first.pos == start
+        mouse(QEvent.MouseButtonRelease, jitter)
+        assert not graph.can_undo() and first.pos == start
+
+        mouse(QEvent.MouseButtonPress, press)
+        delta = QPointF(13.4, 6.8)
+        mouse(QEvent.MouseMove, press + delta)
+        assert (first.pos - start - delta / canvas.zoom()).manhattanLength() < 1e-6
+        # 松手在最后一次移动之后反向越过按下点，只记录一条撤销。
+        final = QPointF(15.8, -9.4)
+        mouse(QEvent.MouseButtonRelease, press + final)
         assert adjacent.pos == other
-        assert (first.pos - start - QPointF(15, 10) / canvas.zoom()).manhattanLength() < 1e-6
+        assert (first.pos - start - final / canvas.zoom()).manhattanLength() < 1e-6
         assert graph.undo() and first.pos == start and not graph.can_undo()
 
         zoom(-240)
@@ -107,7 +120,7 @@ def exercise(screen, backend):
         assert canvas._zoom_window is None and not canvas._zoom_settle.isActive()
         assert not canvas._gesture_deferred
         print(f"[通过] {backend} DPR {window.devicePixelRatioF()} 缩放后立即拖动、"
-              "空白命中、引脚连线、撤销、超时及隐藏时清理")
+              "小数坐标、轻点阈值、空白命中、引脚连线、撤销、超时及隐藏时清理")
     finally:
         dispose(window)
 
