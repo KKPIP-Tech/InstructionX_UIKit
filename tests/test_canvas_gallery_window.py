@@ -15,8 +15,9 @@ if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "mi
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import main as demo_entry  # noqa: E402
 import numpy as np  # noqa: E402
-from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -24,11 +25,10 @@ from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
 from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport  # noqa: E402
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
-from demo.main_window import MainWindow  # noqa: E402
 from demo.pages.charts import ChartDemoCard, MassiveDataDemo, MultiChartWallDemo  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
-from tests.perf.qt_workspace import dispose, expose, passive  # noqa: E402
+from tests.perf.qt_workspace import dispose, passive  # noqa: E402
 
 
 def click_page(window, key):
@@ -118,9 +118,8 @@ def exercise_controls(window, page, charts):
     assert calendars == 2
 
 
-def exercise(app):
-    window = MainWindow()
-    passive(window)
+def exercise(window):
+    """由 main.py 创建应用、设置主题、显示窗口并进入正常事件循环。"""
     counts = Counter()
     invalid = []
     original = CanvasComponentsChartViewport.paint
@@ -135,7 +134,8 @@ def exercise(app):
         original(viewport, painter)
 
     try:
-        expose(window, app.primaryScreen(), 1440, 900)
+        assert window.isVisible() and QTest.qWaitForWindowExposed(window, 2500)
+        assert window.size().toTuple() == (1440, 900), window.size()
         with patch.object(CanvasComponentsChartViewport, "paint", observe):
             click_page(window, "charts")
             page = window._page_cache["charts"]
@@ -186,12 +186,38 @@ def exercise(app):
             assert not invalid, ("图表绘制时无数据或尺寸过期", invalid[:8])
             print(f"[通过] 检查 {sum(counts.values())} 次绘制，首帧、布局和换肤均有对应场景")
     finally:
-        dispose(window)
+        window.close()
+
+
+def run_entry():
+    """仅给入口创建的窗口加被动标记和测试回调，保留实际启动流程。"""
+    create = demo_entry.MainWindow
+    window = None
+    finished = False
+
+    def drive():
+        nonlocal finished
+        try:
+            exercise(window)
+            finished = True
+        finally:
+            QApplication.instance().exit(0 if finished else 1)
+
+    def create_window():
+        nonlocal window
+        window = create()
+        passive(window)
+        QTimer.singleShot(0, window, drive)
+        return window
+
+    with checked_callbacks(), patch.object(demo_entry, "MainWindow", create_window):
+        try:
+            result = demo_entry.main()
+            assert finished and result == 0, ("入口提前退出", result)
+        finally:
+            if window is not None:
+                dispose(window)
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(False)
-    ThemeManager.instance().apply(app)
-    with checked_callbacks():
-        exercise(app)
+    run_entry()
