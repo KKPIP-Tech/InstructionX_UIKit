@@ -727,9 +727,13 @@ class NodeWidget(QFrame):
         self._sync_activity()
 
     def hideEvent(self, event) -> None:
-        if self._spinner is not None:
-            self._pulse_timer.stop()
-            self._spinner.stop()
+        # 独立可见画布被直接回收时，Qt 仍会在清理子控件前发送隐藏事件。
+        spinner = getattr(self, "_spinner", None)
+        timer = getattr(self, "_pulse_timer", None)
+        if timer is not None and isValid(timer):
+            timer.stop()
+        if spinner is not None and isValid(spinner):
+            spinner.stop()
         super().hideEvent(event)
 
     def _on_status_changed(self, status: str) -> None:
