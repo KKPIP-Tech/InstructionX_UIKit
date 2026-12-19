@@ -113,6 +113,53 @@ def check_selection(canvas, target):
     pixels(view)
 
 
+def check_release(canvas, target):
+    """一个提交周期内两次绘制，都不能提前释放静止层。"""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QPaintEvent
+
+    view = canvas._viewport
+    canvas.clear_selection()
+    canvas.graph.clear_history()
+    start = canvas.scene_to_view(target.node.pos)
+    press = start + QPointF(9, 4)
+    canvas._node_press(target, press, Qt.NoModifier)
+    canvas._drag_to(press + QPointF(41, 24))
+    QTest.qWait(80)
+    image = view._drag_image
+    assert image is not None
+    frames = []
+
+    def record():
+        scene = view._canvas_renderer._component_scene
+        frames.append((getattr(scene, "image", None) is image,
+                       [c[1] for c in scene.commands if c[0] == "translate"]))
+
+    connection = view.frameSubmitted.connect(record)
+    try:
+        offset = QPointF(67.25, 29.5)
+        canvas._end_drag(press + offset)
+        view._sync_now()
+        final = view._component_scene
+        for _ in range(2):
+            QCoreApplication.sendEvent(view, QPaintEvent(view.rect()))
+            assert not frames and not view._sync_dirty
+            assert view._component_scene is final and final.image is image
+        QCoreApplication.sendPostedEvents(canvas, QEvent.UpdateRequest)
+        assert frames and frames[0] == (True, [start + offset])
+        QTest.qWait(140)
+        assert not frames[-1][0] and start + offset in frames[-1][1]
+        assert not view._sync_dirty and not view._sync_timer.isActive()
+        assert view._drag_canvas is view._drag_image is view._drag_source is None
+        assert not canvas._selection_timer.isActive()
+    finally:
+        view.disconnect(connection)
+    assert canvas.graph.undo() and not canvas.graph.can_undo()
+    assert canvas.scene_to_view(target.node.pos) == start
+    canvas.clear_selection()
+    QTest.qWait(90)
+
+
 def exercise(screen, mode):
     ThemeManager.instance().set_mode(mode)
     canvas = create_canvas()
@@ -125,6 +172,7 @@ def exercise(screen, mode):
         view = canvas._viewport
         assert view.active_backend() == "canvas-widget"
         target = canvas.node_widget("120")
+        check_release(canvas, target)
         check_selection(canvas, target)
         errors = []
         for delta in (QPointF(145.75, 22.5), QPointF(-151.25, -62.5)):
@@ -175,7 +223,7 @@ def exercise(screen, mode):
         canvas.set_zoom(1.0)
         QTest.qWait(210)
         assert view._drag_canvas is view._drag_source is None
-        print(f"[通过] {mode} DPR {view.devicePixelRatioF()} 单节点复用、遮挡、取消、"
+        print(f"[通过] {mode} DPR {view.devicePixelRatioF()} 松手重复绘制、单节点复用、遮挡、取消、"
               f"多选、重画、运行中与缩放，最大平均通道差 {max(errors):.6f}")
     finally:
         canvas._cancel_drag()
