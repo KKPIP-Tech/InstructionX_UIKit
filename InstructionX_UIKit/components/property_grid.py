@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ._model_view import _TableNavigationMixin
+from ._model_view import close_table_editor, table_cursor_target
 from .color_picker import ColorPicker
 
 _EDITOR_KINDS = frozenset(
@@ -636,7 +636,7 @@ class _PropertyDelegate(QStyledItemDelegate):
         editor.setGeometry(option.rect)
 
 
-class PropertyGrid(_TableNavigationMixin, QTableView):
+class PropertyGrid(QTableView):
     """展示和编辑属性条目的两列表格。"""
 
     property_changed = Signal(str, object)
@@ -693,6 +693,12 @@ class PropertyGrid(_TableNavigationMixin, QTableView):
             self.set_entries(entries)
         else:
             self._update_empty_overlay()
+
+    def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
+        return table_cursor_target(self, action, super().moveCursor(action, modifiers))
+
+    def closeEditor(self, editor, hint) -> None:  # noqa: N802
+        close_table_editor(self, editor, hint, super().closeEditor)
 
     def set_entries(
         self,

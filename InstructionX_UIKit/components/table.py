@@ -21,7 +21,7 @@
 viewport 绘制（viewport 重绘会擦除）。
 """
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ._model_view import _TableNavigationMixin
+from ._model_view import close_table_editor, table_cursor_target
 
 __all__ = ["Table"]
 
@@ -49,7 +49,7 @@ _ROW_H = 28
 _ROW_H_COMPACT = 22
 
 
-class Table(_TableNavigationMixin, QTableWidget):
+class Table(QTableWidget):
     """数据表格。
 
     参数:
@@ -103,6 +103,12 @@ class Table(_TableNavigationMixin, QTableWidget):
         # 挂在 viewport 的 Resize 上比只接 Table.resizeEvent 更完整。
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
+
+    def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
+        return table_cursor_target(self, action, super().moveCursor(action, modifiers))
+
+    def closeEditor(self, editor, hint) -> None:  # noqa: N802
+        close_table_editor(self, editor, hint, super().closeEditor)
 
     # ------------------------------------------------------------------ 数据
     def set_data(self, headers, rows) -> None:
