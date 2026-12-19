@@ -113,10 +113,23 @@ def main():
     check_chunked_signal()
     demo = charts.MassiveDataDemo()
     demo.resize(960, 680)
-    demo.show()
     try:
-        demo.form.controls["threaded"].setChecked(True)
+        assert demo._threaded() and demo._worker is None and demo._ys is None
+        demo.show()
+        assert demo._loading.isVisible() and not demo.chart.isVisible()
+        assert "1,500,000" in demo._loading.text() and demo._worker is not None
+        waiting_size = demo._plot.size()
+        demo.hide()
+        demo.form.controls["points"].setValue(900_000)
         settle(app, demo)
+        assert demo._needs_load and demo._ys is None
+        demo.show()
+        settle(app, demo)
+        assert demo._threaded_used and len(demo._ys) == 900_000
+        assert demo.chart.isVisible() and not demo._loading.isVisible()
+        assert demo._plot.size() == waiting_size
+        assert demo._plot.geometry().bottom() < demo.panel.geometry().top()
+        print("[通过] 首次显示才准备曲线，隐藏停止、再次显示读最新参数且布局稳定")
         check_pending(app, demo)
         check_stale(app, demo)
         with patch.object(charts, "_massive_signal", side_effect=RuntimeError("模拟错误")):

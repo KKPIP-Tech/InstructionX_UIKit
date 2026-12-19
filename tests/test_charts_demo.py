@@ -49,7 +49,13 @@ def main():
 
     demo.chart.benchmark = record
     page.show()
-    QTest.qWait(350)
+    assert demo._loading.isVisible() and not demo.chart.isVisible()
+    deadline = time.monotonic() + 8
+    while demo._worker is not None and time.monotonic() < deadline:
+        QTest.qWait(30)
+    assert demo._threaded_used and demo.chart.isVisible()
+    assert demo._plot.geometry().bottom() < demo.panel.geometry().top()
+    QTest.qWait(200)
     assert not calls and demo._benchmark_pending
     page.ensureWidgetVisible(demo.chart)
     page.hide()

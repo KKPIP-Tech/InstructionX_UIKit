@@ -5,6 +5,7 @@ from collections import Counter
 import os
 from pathlib import Path
 import sys
+import time
 from unittest.mock import patch
 
 if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
@@ -96,6 +97,9 @@ def exercise(app):
             page = window._page_cache["charts"]
             charts = page.findChildren(ChartWidget)
             assert len(charts) == 28
+            massive = page.findChild(MassiveDataDemo)
+            assert massive._loading.isVisible() and not massive.chart.isVisible()
+            assert massive._worker is not None
             # 不等待事件循环完成首帧，立即切页。父控件与视口都会收到停用通知。
             assert any(chart.anim.is_running() for chart in charts)
             click_page(window, "tokens")
@@ -103,9 +107,14 @@ def exercise(app):
             QTest.qWait(60)
             click_page(window, "charts")
             QTest.qWait(850)
+            deadline = time.monotonic() + 8
+            while not counts[id(massive.chart)] and time.monotonic() < deadline:
+                QTest.qWait(50)
+            assert massive._threaded_used and len(massive._ys) == 1_500_000
+            assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
+            assert massive.rect().contains(massive._plot.geometry())
             assert all(counts[id(c)] > 0 for c in charts)
             inspect_rows(window, page, charts, "快速离开后返回")
-            massive = page.findChild(MassiveDataDemo)
             QTest.qWait(250)
             sampled = massive.chart._perf_snapshot()["screen_points"]
             assert massive._res["points"] == sampled and 0 < sampled < massive._n
@@ -118,6 +127,7 @@ def exercise(app):
             window.resize(1100, 860)
             QTest.qWait(350)
             inspect_rows(window, page, charts, "隐藏时换肤并切换单列")
+            assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
             wall = page.findChild(MultiChartWallDemo)
             window.resize(1440, 900)
             QTest.qWait(250)
