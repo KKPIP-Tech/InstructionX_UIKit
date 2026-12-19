@@ -778,6 +778,93 @@ def _():
         QTest.qWait(65)
 
 
+@check("拖动选区只在提交落点后通知，连续手势、切页与删除不重放过期 ID")
+def _():
+    from PySide6.QtCore import Qt
+
+    graph = BlueprintGraph()
+    for i, key in enumerate("abc"):
+        node = BlueprintNode("perf", key, node_id=key)
+        node.pos = QPointF(30 + i * 250, 95)
+        graph.add_node(node)
+    canvas = passive_canvas(graph)
+    canvas.resize(900, 560)
+    canvas.show()
+    viewport = canvas._viewport
+    assert isinstance(viewport, CanvasBlueprintViewport)
+    events = []
+
+    def submitted():
+        if canvas._drag is None:
+            scene = viewport._canvas_renderer._component_scene
+            if scene is not None:
+                events.append(("帧", [c[1] for c in scene.commands if c[0] == "translate"]))
+
+    def settled(ids):
+        events.append(("选区", ids))
+
+    def drag(key):
+        widget = canvas.node_widget(key)
+        press = canvas.scene_to_view(widget.node.pos) + QPointF(30.25, 11.5)
+        canvas._node_press(widget, press, Qt.NoModifier)
+        canvas._drag_to(press + QPointF(9, 2))
+        canvas._end_drag(press + QPointF(26.25, 8.5))
+        assert canvas._selection_timer.isActive()
+        return canvas.scene_to_view(widget.node.pos)
+
+    def selections():
+        return [ids for tag, ids in events if tag == "选区"]
+
+    connection = viewport.frameSubmitted.connect(submitted)
+    canvas.selection_settled.connect(settled)
+    try:
+        QTest.qWait(180)
+        events.clear()
+        point = drag("a")
+        assert not selections()
+        QTest.qWait(140)
+        assert selections() == [["a"]], events
+        before = events[:events.index(("选区", ["a"]))]
+        assert any(point in points for tag, points in before if tag == "帧"), events
+        events.clear()
+        drag("b")
+        canvas.select_nodes(["c"])
+        assert selections() == [["c"]]
+        QTest.qWait(120)
+        assert selections() == [["c"]]
+        events.clear()
+        drag("a")
+        drag("b")
+        QTest.qWait(130)
+        assert selections() == [["b"]]
+        events.clear()
+        drag("c")
+        canvas.hide()
+        QTest.qWait(120)
+        assert not selections() and not canvas._selection_timer.isActive()
+        canvas.show()
+        QTest.qWait(120)
+        assert selections() == [["c"]]
+        events.clear()
+        drag("b")
+        graph.remove_node("b")
+        QTest.qWait(100)
+        assert selections() == [[]]
+        events.clear()
+        viewport.setUpdatesEnabled(False)
+        drag("a")
+        QTest.qWait(150)
+        assert selections() == [["a"]] and not canvas._selection_timer.isActive()
+        viewport.setUpdatesEnabled(True)
+        QTest.qWait(100)
+        assert selections() == [["a"]]
+    finally:
+        viewport.disconnect(connection)
+        canvas.close()
+        canvas.deleteLater()
+        QTest.qWait(60)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
