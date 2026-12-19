@@ -3,6 +3,7 @@
 
 import os
 import sys
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -11,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import numpy as np  # noqa: E402
+from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
@@ -63,14 +66,44 @@ def main():
     QTest.qWait(800)
     assert demo._sess is not None and demo._sess.ring.total_written > 0
     assert calls == [1] and not demo._benchmark_timer.isActive()
+    sess, sensor = demo._sess, demo._sensor
+    for _ in range(3):
+        page.hide()
+        assert not sensor.isRunning() and not demo._fps_timer.isActive()
+        assert not sess._timer.isActive()
+        before = sess.ring.total_written
+        previous_window = sess.ring.read()
+        elapsed = demo._live_elapsed()
+        QTest.qWait(120)
+        assert sess.ring.total_written == before and demo._live_elapsed() == elapsed
+        page.show()
+        assert sess is demo._sess and sensor is demo._sensor
+        assert sensor.isRunning() and demo._fps_timer.isActive()
+        # 不派发 GUI 事件，采集线程仍可直接写入有界窗口。
+        deadline = time.monotonic() + 1
+        while sess.ring.total_written == before and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert sess.ring.total_written > before
+        assert np.array_equal(previous_window, sess.ring.read()[:len(previous_window)])
+        QTest.qWait(80)
+        assert sess._timer.isActive()
     demo.panel.reset_button.click()
     app.processEvents()
     assert demo._sess is None and not demo.form.controls["live"].isChecked()
+    assert not sess.alive and not demo._fps_timer.isActive()
 
     demo.stop()
     assert not demo._benchmark_timer.isActive()
     page.close()
     app.processEvents()
+    demo.form.controls["live"].setChecked(True)
+    assert not demo._sensor.isRunning() and not demo._fps_timer.isActive()
+    page.show()
+    assert demo._sensor.isRunning()
+    session = demo._sess
+    page.deleteLater()
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not session.alive
     print("[通过] 图表页无失效 GL 残留，UIKit 按钮与巨量数据交互正常")
     return 0
 

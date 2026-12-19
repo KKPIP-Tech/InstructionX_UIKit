@@ -14,8 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
-from PySide6.QtCore import QTimer  # noqa: E402
+import numpy as np  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
+from tests.perf.qt_workspace import passive  # noqa: E402
+from tests.perf.native_screen import read_window_client  # noqa: E402
+from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -25,6 +28,7 @@ from demo.pages.charts import MassiveDataDemo  # noqa: E402
 app = QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 demo = MassiveDataDemo()
+passive(demo)
 demo.resize(1200, 700)
 demo.show()
 errors = []
@@ -49,6 +53,18 @@ def poll():
 
 
 def exercise(sess):
+    sensor = demo._sensor
+    demo.hide()
+    paused = sess.ring.total_written
+    QTest.qWait(220)
+    assert not sensor.isRunning() and not demo._fps_timer.isActive()
+    assert not sess._timer.isActive() and sess.ring.total_written == paused
+    demo.show()
+    QTest.qWait(240)
+    assert sess is demo._sess and sensor is demo._sensor and sensor.isRunning()
+    assert demo._fps_timer.isActive() and sess._timer.isActive()
+    assert sess.ring.total_written > paused
+    print("[通过] 切出后暂停采样和计时，返回后原会话继续写入", flush=True)
     original_apply = demo._apply
     demo._apply = lambda *args, **kwargs: (
         apply_calls.append(args) or original_apply(*args, **kwargs))
@@ -114,11 +130,19 @@ def verify_live_again():
 
 def finish():
     global finished
-    if not activate_window(demo):
-        errors.append("测试窗口未能置前")
-    else:
-        QTest.qWait(250)
-        save_window(demo, "massive_live_threading.png")
+    QTest.qWait(250)
+    frame = read_window_client(demo)
+    scale = frame.width() / demo.width()
+    point = demo.chart.mapTo(demo, QPoint())
+    chart = frame.copy(round(point.x() * scale), round(point.y() * scale),
+                       round(demo.chart.width() * scale), round(demo.chart.height() * scale))
+    h, w = chart.height(), chart.width()
+    body = np.frombuffer(chart.constBits(), np.uint8).reshape(h, w, 4)
+    if np.count_nonzero(np.ptp(body[h // 6:-h // 7, w // 8:-w // 10, :3], axis=2) > 35) < 100:
+        errors.append("实时图主体区域缺少曲线")
+    path = ROOT / "tests" / "shots" / "massive_live_threading.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    assert frame.save(str(path))
     for error in errors:
         print(f"[失败] {error}")
     finished = True
