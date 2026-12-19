@@ -377,6 +377,7 @@
 - 选中（checked / selected）用 `primary.subtle` 底 + `primary` 文字，如菜单项、列表项、分段控件指示块。
 - 只读（read_only）与禁用区分：只读保留正文色与边框，仅禁止编辑（Rating、LineEdit）。
 - 禁用态必须对自绘组件同样生效：`paintEvent` 中检测 `isEnabled()` 并改用 `text.disabled` 绘制。
+- Switch 在关闭时将 `text.tertiary` 向 `text.secondary` 混合，常态、悬停和按下分别取 25%、55% 和 100%。开启时使用对应的主色色阶。两端的手柄保持 `on.primary`，禁用时轨道统一用 `text.disabled`，由手柄位置指示开关。焦点线内侧用 `on.primary` 分隔，以便在主色轨道上辨认焦点。
 
 ## 10. 控件尺寸体系
 

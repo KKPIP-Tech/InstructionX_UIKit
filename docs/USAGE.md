@@ -276,7 +276,7 @@ group.idToggled.connect(lambda i, on: on and print("选中", i, group.checked_te
 
 ```python
 from InstructionX_UIKit.components.switch import Switch
-sw = Switch(checked=True, size="md")           # size: sm/md
+sw = Switch(checked=True, size="md")           # 支持 sm / md / lg
 sw.toggled.connect(lambda on: print("开关", on))
 ```
 
