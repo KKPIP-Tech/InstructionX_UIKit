@@ -13,8 +13,8 @@ CSS 生效（正文字族 / 字阶 / 颜色、标题字阶、代码块 ``bg.subt
 生成样式表并重渲染，无需重启（实测 toHtml 把样式烘入内联 span，
 仅换默认样式表无法重着色，必须重渲染）。代码块 / 表格与正文段落
 之间带令牌间距（margin）；代码块经单元格表格包裹获得内边距
-（Qt 富文本不支持块级 padding，且 ``insertHtml`` 不解析默认样式表，
-间距与内边距均以行内属性烘焙，详见 ``_polish_block_spacing``）。
+（Qt 富文本不支持块级 padding，间距与内边距均以行内属性设置，
+详见 ``_polish_block_spacing``）。
 
 按设计约定不做语法高亮；代码块文字颜色与正文一致
 （``color.text.primary``），仅以等宽字族 + ``bg.subtle`` 底色区分。
@@ -80,6 +80,8 @@ from PySide6.QtGui import (
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextDocumentFragment,
+    QTextFormat,
 )
 from PySide6.QtWidgets import QTextBrowser
 from shiboken6 import isValid
@@ -309,8 +311,7 @@ def _polish_block_spacing(html: str) -> str:
       块间间距取 ``layout.card.gap``，与 ``Card`` / ``Collapse``
       的分区间距同一节奏。
 
-    所有样式必须以行内属性烘焙进 HTML：``insertHtml`` 导入片段时不解析
-    文档默认样式表（实测），类选择器 CSS 仅对 ``setHtml`` 全量路径生效。
+    直接改写行内属性，覆盖 Qt 在 Markdown 往返时生成的边距和背景。
     """
     gap = T("layout.card.gap")
     pad = T("layout.code.pad")
@@ -367,11 +368,11 @@ def _fragment_starts_with_table(html: str) -> bool:
 def _fragment_starts_with_list(html: str) -> bool:
     """片段 HTML 的 body 后是否为需前置块处理的列表（<ul>/<ol> 且首项非空）。
 
-    与表格同理：``insertHtml`` 插入列表片段时残留的前置空块会成为
+    与表格同理：插入列表片段时残留的前置空块会成为
     独立空块，使段落 → 列表之间多出一个空行（纯文本与一次性渲染
     不一致），需复用表格同款前置块处理。例外：流式中不完整的列表
     标记（如 ``"-"``）被 Qt 解析为首项为空的列表
-    （``-qt-paragraph-type:empty``），空首项会被 ``insertHtml``
+    （``-qt-paragraph-type:empty``），空首项会被 Qt
     并入当前空块、残留空块自然消耗——此时删除前置块反而会把列表
     内容并入上一段落块。
     """
@@ -908,9 +909,8 @@ a {{ color: {T("color.primary")}; }}
     def _apply_document_font(self) -> None:
         """把正文字族 / 字阶写入文档默认字体。
 
-        ``insertHtml`` 导入片段时不解析文档默认样式表，未显式携带字族
-        的片段按文档默认字体排版——默认字体与令牌对齐后，增量插入的
-        富文本片段与全量渲染（CSS ``body`` 规则）字体一致。
+        未显式携带字族的片段按文档默认字体排版。增量插入和全量渲染
+        使用相同字体与 CSS ``body`` 规则。
 
         同时锁定**文档内边距**：``QTextDocument`` 默认 4px（Qt 内部
         常量，不在任何令牌体系里），会让 MarkdownView 的正文左缘与
@@ -1000,16 +1000,10 @@ a {{ color: {T("color.primary")}; }}
         img.setDevicePixelRatio(2)
         return img
 
-    def _embed_math(self, doc, html: str, maths: list, pending: set,
-                    centered_urls: set = None) -> str:
-        """把 HTML 中的公式占位标记替换为公式图片。
+    def _embed_math(self, doc, html: str, maths: list, pending: set) -> str:
+        """把公式替换为带资源地址的图片，仅独占段落的块级公式居中。
 
-        命中缓存的公式直接注册渲染产物；未命中的公式先注册源码占位图，
-        键加入 ``pending`` 并请求后台异步渲染（失败键的重试节奏由
-        MathRenderHub 控制），完成后经资源替换就地更新。
-        ``centered_urls`` 非 None 时收集块级公式图片的 URL——
-        ``insertHtml`` 会丢失片段的 ``align`` 属性，调用方需在插入后
-        用块格式显式居中。
+        未命中缓存时先用公式源码占位，异步完成后按同一地址更新图片。
         """
         if self._math_hub is None:
             self._math_hub = MathRenderHub.instance()
@@ -1032,8 +1026,6 @@ a {{ color: {T("color.primary")}; }}
                 img = self._math_placeholder(latex, display)
             doc.addResource(QTextDocument.ImageResource, QUrl(url), img)
             tag = f'<img src="{url}" />'
-            if display and centered_urls is not None:
-                centered_urls.add(url)
             if display:
                 # 独占段落的块级公式居中
                 html, n = re.subn(
@@ -1161,14 +1153,11 @@ a {{ color: {T("color.primary")}; }}
         doc.markContentsDirty(0, doc.characterCount())
         self.viewport().update()
 
-    def _embed_diagrams(self, doc, html: str, diagrams: list, pending: set,
-                        centered_urls: set = None) -> str:
-        """把 HTML 中的 Mermaid 占位标记替换为图表图片（块级居中）。
+    def _embed_diagrams(self, doc, html: str, diagrams: list, pending: set) -> str:
+        """把 Mermaid 占位标记替换为居中的图表图片。
 
-        缓存命中直接注册渲染产物（经 ``_diagram_fit`` 适配宽度）；未命中
-        注册占位图并请求后台异步渲染（失败键注册失败占位图，重试节奏由
-        MermaidRenderHub 控制）。图表一律按块级居中处理，
-        ``centered_urls`` 语义与 ``_embed_math`` 相同。
+        缓存命中直接注册渲染产物（经 ``_diagram_fit`` 适配宽度），未命中
+        注册占位图并请求后台渲染，失败占位图的重试节奏由 MermaidRenderHub 控制。
         """
         if self._diagram_hub is None:
             self._diagram_hub = _mermaid_hub()
@@ -1197,8 +1186,6 @@ a {{ color: {T("color.primary")}; }}
                     img = self._diagram_placeholder(failed=hub.is_failed(key))
             doc.addResource(QTextDocument.ImageResource, QUrl(url), img)
             tag = f'<img src="{url}" />'
-            if centered_urls is not None:
-                centered_urls.add(url)
             html, n = re.subn(
                 r"<p[^>]*>\s*" + re.escape(marker) + r"\s*</p>",
                 lambda _m: f'<p align="center">{tag}</p>', html)
@@ -1754,24 +1741,18 @@ a {{ color: {T("color.primary")}; }}
         cur.setPosition(self._para_pos)
         cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
         cur.removeSelectedText()
-        html, centered = self._parse_html(core)
-        table = _fragment_starts_with_table(html)
-        listing = _fragment_starts_with_list(html)
-        if cur.block().text() == "":
-            # 删除后的残留空块仍带旧块格式（列表成员 / 标题级别）：
-            # 不重置会让 insertHtml 片段首块并入旧列表，有序列表
-            # 编号从 1 重头开始（实测）；重置为默认格式再插入
-            cur.setBlockFormat(_fresh_format(not table and not listing))
-        if (table or listing) and self._para_pos > 0:
-            # 表格 / 列表需前置块：纯文本段落删除后残留清空块，移除后使
-            # 片段紧接上一块（对齐全量渲染）；若删除的是既有表格，Qt 会连
-            # 同前置关系一并移除、光标落入上一块末尾，此时不可再删
-            if cur.block().text() == "":
+        fragment, first, shared = self._parse_html(core)
+        if not cur.block().text():
+            # 删除选区后 Qt 保留原块的列表、缩进等格式。插入片段时
+            # 首块与当前块合并，必须先设置解析出的首块格式。
+            cur.setBlockFormat(first)
+            if shared and self._para_pos > 0:
+                previous = cur.block().previous()
+                saved = previous.blockFormat()
                 cur.deletePreviousChar()
-        first_block = cur.blockNumber()
-        cur.insertHtml(html)
-        if centered:
-            self._apply_math_alignment(first_block, centered)
+                if saved.hasProperty(QTextFormat.BlockTrailingHorizontalRulerWidth):
+                    cur.setBlockFormat(saved)
+        cur.insertFragment(fragment)
         if keep_trailing and tail_spaces:
             cur.movePosition(QTextCursor.End)
             cur.setCharFormat(self._body_format())
@@ -1782,17 +1763,12 @@ a {{ color: {T("color.primary")}; }}
         self._para_trail_space = bool(keep_trailing and tail_spaces)
 
     def _parse_html(self, text: str):
-        """文本 → (样式化 HTML, 居中图片 URL 集合)（与全量渲染同管线）。
-
-        居中 URL 集合含块级公式与 Mermaid 图表图片，用于插入后显式
-        居中（``insertHtml`` 会丢失片段的 ``align`` 属性）。
-        """
+        """按全量管线导入当前片段，返回富文本、首块格式和前置块复用标志。"""
         processed, maths, diagrams = _extract_math(
             text, self._math_mark, self._mermaid_mark)
         scratch = QTextDocument()
         scratch.setDefaultStyleSheet(self._stylesheet())
-        # toHtml 会把 scratch 的默认字体烘进 <body style>，insertHtml
-        # 导入时随片段应用——与令牌对齐，避免片段回退到应用默认字体
+        # toHtml 会把默认字体写入 <body style>，与全量管线保持一致。
         scratch.setDefaultFont(_token_body_font())
         if (self.document().characterCount() > 1
                 and re.match(r"\s*(?:```|~~~)[^\n]*\n\n", processed)):
@@ -1809,48 +1785,30 @@ a {{ color: {T("color.primary")}; }}
         else:
             scratch.setMarkdown(processed)
         html = scratch.toHtml()
-        centered = set()
         if maths:
-            html = self._embed_math(self.document(), html, maths,
-                                    self._pending_math, centered)
+            html = self._embed_math(self.document(), html, maths, self._pending_math)
         if diagrams:
-            html = self._embed_diagrams(self.document(), html, diagrams,
-                                        self._pending_diagrams, centered)
-        return _polish_block_spacing(html), centered
-
-    def _apply_math_alignment(self, first_block: int, centered: set) -> None:
-        """把新插入区域中含块级公式 / 图表图片的段落设为居中。"""
-        doc = self.document()
-        for n in range(max(0, first_block), doc.blockCount()):
-            block = doc.findBlockByNumber(n)
-            it = block.begin()
-            while not it.atEnd():
-                fmt = it.fragment().charFormat()
-                if fmt.isImageFormat() and fmt.toImageFormat().name() in centered:
-                    cur = QTextCursor(block)
-                    bfmt = cur.blockFormat()
-                    bfmt.setAlignment(Qt.AlignHCenter)
-                    cur.setBlockFormat(bfmt)
-                    break
-                it += 1
+            html = self._embed_diagrams(self.document(), html, diagrams, self._pending_diagrams)
+        html = _polish_block_spacing(html)
+        scratch.setHtml(html)
+        first = scratch.firstBlock()
+        # 表格、非空列表与水平分隔线要和前一段共用前置块。其余段落
+        # 保留 Qt 解析的标题、引用、图片居中及边距，不手工推断数值。
+        ruler = (not first.text() and first.next().isValid()
+                 and first.next().blockFormat().hasProperty(QTextFormat.BlockTrailingHorizontalRulerWidth))
+        shared = ruler or _fragment_starts_with_table(html) or _fragment_starts_with_list(html)
+        return QTextDocumentFragment(scratch), first.blockFormat(), shared
 
     def _insert_parsed(self, text: str) -> None:
-        """把一段自含文本按完整管线解析后插入文档末尾（块级冲刷）。
-
-        表格 / 列表片段直接插入上一块末尾（片段自带前置块需求，额外
-        insertBlock 会留下并入片段结构的空块）；其余片段先建块。
-        """
-        html, centered = self._parse_html(text)
+        """解析自含内容并插入末尾，使用与尾段重排相同的首块格式。"""
+        fragment, first, shared = self._parse_html(text)
         cur = self.textCursor()
         cur.movePosition(QTextCursor.End)
-        first_block = self.document().blockCount() - 1
-        if (not _fragment_starts_with_table(html)
-                and not _fragment_starts_with_list(html)
-                and self.document().characterCount() > 1):
-            _insert_fresh_block(cur)
-        cur.insertHtml(html)
-        if centered:
-            self._apply_math_alignment(first_block, centered)
+        if self.document().characterCount() == 1:
+            cur.setBlockFormat(first)
+        elif not shared:
+            cur.insertBlock(first, QTextCharFormat())
+        cur.insertFragment(fragment)
         self.setTextCursor(cur)
 
     def _delete_from(self, pos: int) -> None:
