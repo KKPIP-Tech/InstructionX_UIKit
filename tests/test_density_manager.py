@@ -19,10 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit import DENSITY_PROFILES, DensityManager, ThemeManager
+from InstructionX_UIKit import DENSITY_PROFILES, DensityManager, ThemeManager, components
 from InstructionX_UIKit.theme import T
+from InstructionX_UIKit.components._mixin import SizeMixin
 from InstructionX_UIKit.components import (
-    Button, Cascader, CheckBox, ColorPicker, ComboBox, DataGrid, DatePicker,
+    AutoComplete, Button, Cascader, CheckBox, ColorPicker, ComboBox, DataGrid, DatePicker,
     DoubleSpinBox, IconButton, LineEdit, NavMenu, Pagination, RadioButton,
     Rating, SegmentedControl,
     Slider, SpinBox, Switch, TimePicker, TreeTable,
@@ -87,8 +88,13 @@ def main() -> int:
             Button("动作"), IconButton(text="+", shape="circle"), LineEdit(),
             switch, SegmentedControl(["甲", "乙"]), Slider(), check_box,
             ComboBox(), DatePicker(), TimePicker(), DoubleSpinBox(), SpinBox(),
-            radio, Rating(), picker, Cascader(),
+            radio, Rating(), picker, Cascader(), AutoComplete(),
         ]
+        public = {cls for name, cls in vars(components).items()
+                  if not name.startswith("_") and isinstance(cls, type)
+                  and issubclass(cls, SizeMixin)}
+        tested = {type(widget) for widget in controls}
+        assert tested == public, ("统一尺寸测试与公开控件不一致", public ^ tested)
         for widget in controls:
             layout.addWidget(widget)
         grid, tree = DataGrid(parent=root), TreeTable(parent=root)
