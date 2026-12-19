@@ -1834,9 +1834,8 @@ class BlueprintCanvas(QWidget):
             self._preview_capturing = False
             self._preview_nodes = {}
             self._preview_flow = False
-            vp.setGeometry(self.rect())
             self._update_node_visibility()
-            self.update()
+            vp._resize_from_owner(self.rect())
             super().resizeEvent(event)
             return
         if self._preview_capturing:
