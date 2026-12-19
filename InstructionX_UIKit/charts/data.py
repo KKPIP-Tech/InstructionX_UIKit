@@ -27,7 +27,9 @@
 无 numpy 环境的健壮性，导入失败时降级为 ``array('d')`` 承载，语义一致。
 """
 
+import math
 from collections.abc import Sequence
+from numbers import Real
 from operator import index as _index
 
 __all__ = [
@@ -145,6 +147,17 @@ def _data_sequence(data):
     if isinstance(data, Sequence) or (_is_array_like(data) and getattr(data, "ndim", 1) > 0):
         return data
     return ()
+
+
+def _finite_value(value):
+    """仅保留可作为坐标的有限实数，布尔值和缺失值不作为零。"""
+    if not isinstance(value, Real) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _is_data_row(value) -> bool:
