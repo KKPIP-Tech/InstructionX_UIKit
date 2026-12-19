@@ -19,7 +19,7 @@ from .._draw import draw_arc
 from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager, set_property
 from ..tokens import DURATION, EASING
-from ._mixin import SizeMixin
+from ._mixin import SizeMixin, _draw_button_focus
 
 __all__ = ["Button"]
 
@@ -310,9 +310,11 @@ class Button(SizeMixin, QPushButton):
             p.drawText(QPointF(cx - ink.center().x(), cy - ink.center().y()),
                        self.text())
             p.end()
+            _draw_button_focus(self)
             return
         if not self._loading:
             super().paintEvent(event)
+            _draw_button_focus(self)
             return
         # 1) 交给样式表绘制按钮底板（背景 / 边框 / 圆角）
         painter = QStylePainter(self)
