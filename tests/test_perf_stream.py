@@ -474,6 +474,76 @@ def _():
     chart.close()
 
 
+@check("会话只统计成功入图，失败和例外不污染读数或吞掉待校正量程")
+def _():
+    chart, session = make_stream()
+    session.set_active(True)
+    session._timer.stop()
+    with patch.object(stream_module, "time") as clock:
+        clock.monotonic.return_value = 1.0
+
+        def tick(value, *times):
+            clock.perf_counter.side_effect = times
+            session.write(value)
+            session._on_tick()
+            return (session.last_apply_seconds, session.last_apply_interval,
+                    session.mean_apply_interval())
+
+        assert tick(1, -0.125, 0.0) == (0.125, 0.0, 0.0)
+        pair = (0.25, 0.5, 0.5)
+        assert tick(2, 0.25, 0.5) == pair
+        pending = session._pending_axis
+        assert pending is not None
+        with patch.object(chart, "_apply_stream_data", return_value=False):
+            assert tick(3, 0.625) == pair
+        with patch.object(chart, "_apply_stream_data", side_effect=ValueError("模拟异常")), \
+                patch("InstructionX_UIKit.charts._utils.warn_once") as warn:
+            assert tick(4, 0.75) == pair
+            warn.assert_called_once()
+        assert session._pending_axis == pending
+        clock.monotonic.return_value = 2.0
+        session._on_tick()
+        assert session._pending_axis is None
+        assert len(chart.series_renderers[0].data_view()) == 2
+        with patch.object(session, "_series_key", "已移除"):
+            assert tick(5, 0.875) == pair
+        assert tick(6, 1.375, 1.5) == (0.125, 1.0, 0.75)
+        assert session.stats["frames"] == 6
+        assert len(chart.series_renderers[0].data_view()) == 6
+    session.close()
+    chart.close()
+
+
+@check("入图均值只保留本次激活的最近 60 个间隔，恢复时补写不参与计时")
+def _():
+    for auto_scale, fixed in ((False, False), (True, True), (True, False)):
+        chart, session = make_stream(auto_scale, fixed)
+        session.set_active(True)
+        session._timer.stop()
+        with patch.object(stream_module, "time") as clock:
+            clock.monotonic.return_value = 2.0
+            for end in [1, *range(10, 71)]:
+                clock.perf_counter.side_effect = [end - 0.125, end]
+                session.write(end)
+                session._on_tick()
+            assert session.mean_apply_interval() == 1.0
+            assert len(session._apply_intervals) == 60
+            session.set_active(False)
+            session.write(71)
+            assert session.last_apply_seconds == session.last_apply_interval == 0
+            assert session.mean_apply_interval() == 0
+            session.set_active(True)
+            session._timer.stop()
+            assert len(chart.series_renderers[0].data_view()) == 63
+            clock.perf_counter.side_effect = [999.875, 1000.0]
+            session.write(72)
+            session._on_tick()
+            assert session.last_apply_seconds == 0.125
+            assert session.last_apply_interval == session.mean_apply_interval() == 0
+        session.close()
+        chart.close()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
