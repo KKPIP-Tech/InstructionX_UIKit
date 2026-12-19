@@ -79,6 +79,28 @@ def inspect_rows(window, page, charts, stage):
     print(f"[通过] {stage}，{checked} 张图表均有数据图形")
 
 
+def exercise_timeline(page, charts):
+    """在实际客户区的年度图中点击原来与缩放滑块重叠的播放区域。"""
+    chart = next(c for c in charts if any(
+        item.option_key == "timeline" for item in c.components))
+    page.verticalScrollBar().setValue(chart.mapTo(page.widget(), QPoint()).y() - 40)
+    QTest.qWait(100)
+    components = {item.option_key: item for item in chart.components}
+    timeline, zoom = components["timeline"], components["dataZoom"]
+    assert not timeline._band.intersects(zoom._h_start.adjusted(-6, -6, 6, 6))
+    assert not timeline._band.intersects(zoom._track)
+    for playing in (True, False):
+        point = timeline._play_rect.center().toPoint() + QPoint(-2, 4)
+        QTest.mouseClick(chart._viewport, Qt.LeftButton, Qt.NoModifier, point)
+        assert timeline.playing == playing and zoom._drag is None
+    QTest.mouseClick(chart._viewport, Qt.LeftButton, Qt.NoModifier,
+                     timeline._node_pts[1].toPoint())
+    QTest.qWait(850)
+    assert next(item for item in chart.components if item.option_key == "timeline").current == 1
+    assert chart.option()["series"][0]["data"] == chart.option()["options"][1]["series"][0]["data"]
+    print("[通过] 时间轴播放、暂停和切换年份不触发滑块")
+
+
 def exercise_controls(window, page, charts):
     """逐项改变参数，再在新配置下检查全部真实客户区。"""
     cards = page.findChildren(ChartDemoCard)
@@ -204,6 +226,7 @@ def exercise(window):
             assert massive.rect().contains(massive._plot.geometry())
             assert all(counts[id(c)] > 0 for c in charts)
             inspect_rows(window, page, charts, "快速离开后返回")
+            exercise_timeline(page, charts)
             QTest.qWait(250)
             sampled = massive.chart._perf_snapshot()["screen_points"]
             assert massive._res["points"] == sampled and 0 < sampled < massive._n

@@ -465,6 +465,58 @@ def _zoom_option(entries):
     }
 
 
+@check("时间轴、缩放滑块、色带和图例各自留位，播放和拖动不串键")
+def _():
+    from itertools import product
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts.axes import chart_font
+
+    chart = make_chart()
+    height = QFontMetricsF(chart_font(T("font.xs"))).height()
+    for size, orient, slider, labels, legend in product(
+            ((320, 300), (480, 340), (560, 420), (960, 540)),
+            (None, "vertical", "horizontal"), (True, False), (True, False), (True, False)):
+        chart.resize(*size)
+        option = _zoom_option([{"type": "slider" if slider else "inside"}])
+        option.update({"animation": False, "title": {"text": "记录", "subtext": "年度"},
+                       "legend": {"show": legend},
+                       "timeline": {"data": ["2024", "2025", "2026"] if labels else []}})
+        if orient:
+            option["visualMap"] = {"orient": orient}
+        chart.set_option(option)
+        chart._layout_all()
+        dz = find_comp(chart, DataZoomComponent)
+        tl = find_comp(chart, ChartTimeline)
+        vm = find_comp(chart, VisualMapComponent)
+        bottom = chart.primary_coord().plot.bottom() + 4 + height
+        if labels:
+            assert bottom <= tl._band.top()
+            assert max(p.y() for p in tl._node_pts) + 8 + height <= tl._band.bottom()
+            bottom = tl._band.bottom()
+            hit = tl._play_rect.center() + QPointF(-2, 4)
+            for playing in (True, False):
+                mouse_press(chart, hit)
+                mouse_release(chart, hit)
+                assert tl.playing == playing and dz._drag is None
+        else:
+            assert tl._band.isNull() and not tl.on_mouse_press(QPointF())
+        if slider:
+            assert bottom <= dz._h_start.top() - 6
+            bottom = dz._h_start.bottom() + 2 + height
+            mouse_press(chart, dz._h_start.center())
+            assert dz._drag[0] == "start" and not tl.playing
+            mouse_release(chart, dz._h_start.center())
+        else:
+            assert dz._track.isNull()
+        if legend:
+            assert bottom <= chart.legend.rect.top()
+        if orient == "horizontal":
+            assert bottom <= min(box.top() for _, box, _ in vm._labels())
+        if orient == "vertical":
+            assert max(tl._band.right(), dz._h_end.right()) <= vm._bar.left()
+    chart.deleteLater()
+
+
 @check("dataZoom slider：把手拖动改变可视范围 + restore")
 def _():
     chart = make_chart()
