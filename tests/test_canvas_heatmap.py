@@ -315,6 +315,21 @@ def _():
         assert_matches(viewport, chart, "calendar_resize")
         hover(viewport, QPointF(2, 2))
         assert not chart.tooltip.active and viewport._tooltip_scene is None
+        chart.resize(536, 264)
+        chart.update_option({"calendar": {"wrap": True, "cellSize": 18},
+                             "visualMap": {"orient": "vertical"}})
+        chart.anim.stop()
+        chart.anim.set_progress(1.0)
+        viewport._sync_now()
+        coord = chart.primary_coord()
+        assert coord._bands == 2
+        names = [cmd[1] for cmd in viewport._static_scene.commands if cmd[0] == "text"]
+        assert names.count("周一") == 2 and "12月" in names
+        assert_matches(viewport, chart, "calendar_wrapped")
+        hover(viewport, coord.map_point("2026-12-31"))
+        assert chart.tooltip.active and any(
+            cmd[0] == "text" and cmd[1] == "提交: 6"
+            for cmd in viewport._tooltip_scene.commands), chart.tooltip._lines
     finally:
         viewport.close()
         chart.close()

@@ -323,6 +323,53 @@ def _():
     chart.deleteLater()
 
 
+@check("日历按整周换行，闰年、跨年与末行留空反查，默认固定格宽兼容")
+def _():
+    from datetime import timedelta
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts.axes import chart_font
+
+    fm = QFontMetricsF(chart_font(T("font.xs")))
+    for width, height in [(338, 239), (490, 239), (740, 260), (1100, 360)]:
+        rect = QRectF(12, 20, width, height)
+        for year in (2024, 2025, 2026):
+            for cell in ("auto", 10, 14, 18):
+                coord = CalendarCoord(option={"calendar": {
+                    "year": year, "cellSize": cell, "wrap": True}})
+                coord.layout(rect)
+                if cell != "auto":
+                    assert coord.cell_size() <= cell
+                for offset in range((coord.end - coord.start).days + 1):
+                    day = coord.start + timedelta(days=offset)
+                    assert rect.contains(coord.cell_rect(day)), (day, rect)
+                    assert coord.date_at(coord.map_point(day)) == day
+                labels = list(coord._axis_labels(fm))
+                months = {text for text, _, right in labels if not right}
+                assert months == {f"{i}月" for i in range(1, 13)}, months
+                for _, box, _ in labels:
+                    assert rect.contains(box) and coord.date_at(box.center()) is None
+                if width == 338 and cell == 18:
+                    assert coord._bands == 2
+                    second = coord.map_point(coord.end)
+                    point = QPointF(coord._origin.x() + (coord._columns - 0.5) * coord.cell_size(),
+                                    second.y())
+                    if coord._columns * coord._bands > coord.weeks():
+                        assert coord.date_at(point) is None
+
+    rect = QRectF(0, 0, 384, 264)
+    fixed = CalendarCoord(option={"calendar": {"year": 2026, "cellSize": 18}})
+    fixed.layout(rect)
+    assert fixed._bands == 1 and fixed.cell_size() == 18
+    for start, end in (("2023-10-05", "2025-01-22"), ("9999-11-15", "9999-12-31")):
+        coord = CalendarCoord(option={"calendar": {"range": [start, end], "wrap": True}})
+        coord.layout(rect)
+        assert list(coord._axis_labels(fm))
+        for day in (coord.start, coord.end):
+            assert coord.date_at(coord.map_point(day)) == day
+        assert coord.date_at(QPointF(-1, -1)) is None
+
+
 # ---------------------------------------------------------------------------
 # 测试渲染器经注册表挂载（协议链路）
 # ---------------------------------------------------------------------------
