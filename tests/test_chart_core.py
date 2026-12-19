@@ -514,6 +514,64 @@ def _():
 # legend 点击切换系列显隐
 # ---------------------------------------------------------------------------
 
+@check("图例两种方向保留文字尺寸和点击区，横排一轮每项只测一次")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts import core
+    from InstructionX_UIKit.charts.axes import chart_font
+
+    chart = ChartWidget()
+    legend = chart.legend
+    manager = ThemeManager.instance()
+    original = manager.mode
+    calls = []
+
+    class Meter(QFontMetricsF):
+        def horizontalAdvance(self, name):  # noqa: N802
+            calls.append(name)
+            return super().horizontalAdvance(name)
+
+    try:
+        for mode in ("light", "dark"):
+            manager.set_mode(mode)
+            for names in (["短", "中文 1/系列 3", "数据增量"], ["较长条目" * 12]):
+                legend.set_items([(n, None) for n in names])
+                for horizontal in (True, False):
+                    legend.set_option({"orient": "horizontal" if horizontal else "vertical"})
+                    for band in (QRectF(4.25, 12.5, 150.75, 192.4), QRectF(0, 1, 1225, 36)):
+                        fm = QFontMetricsF(chart_font(T("font.xs")))
+                        height = max(18.0, fm.height() + 6)
+                        widths = [34 + fm.horizontalAdvance(n) for n in names]
+                        size = ((band.width(), height + 4) if horizontal
+                                else (max(widths), band.height()))
+                        calls.clear()
+                        with patch.object(core, "QFontMetricsF", Meter):
+                            assert legend.preferred_size(band.width(), band.height()) == size
+                            legend.layout(band)
+                        if horizontal:
+                            assert calls == names
+                        x = band.left() + (max(0.0, (band.width() - (sum(widths) - 14)) / 2)
+                                           if horizontal else 4)
+                        y = band.top() + ((band.height() - height) / 2 if horizontal else 4)
+                        assert len(legend._item_rects) == len(names)
+                        for name, width, rect in zip(names, widths, legend._item_rects):
+                            assert rect == QRectF(x, y, width - 14, height)
+                            assert legend.hit_test(rect.center()) == name
+                            if horizontal:
+                                x += width
+                            else:
+                                y += height + 2
+            legend.set_items([])
+            assert legend.preferred_size(10, 20) == (0.0, 0.0)
+            legend.layout(QRectF(0, 0, 80, 42))
+            assert not legend._item_rects
+    finally:
+        manager.set_mode(original)
+        chart.deleteLater()
+
+
 @check("legend 点击切换系列显隐")
 def _():
     chart = make_chart()
