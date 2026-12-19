@@ -820,6 +820,7 @@ class Tooltip:
     def hide(self) -> None:
         self._active = False
         self._lines = []
+        self._marker_pos = None
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter) -> None:
@@ -1048,6 +1049,7 @@ class ChartWidget(QWidget):
             stripped, buffers = _strip_big_data(option)
             self._option = copy.deepcopy(stripped)
             _reattach_big_data(self._option, buffers)
+        self.tooltip.hide()
         self._opt_version += 1
         self._rebuild()
         if self._option.get("animation", True):
@@ -1652,6 +1654,9 @@ class ChartWidget(QWidget):
                 except Exception as exc:
                     warn_once(f"component-layout:{comp.__class__.__name__}",
                               f"组件布局异常（{comp.__class__.__name__}）: {exc!r}")
+        # 鼠标静止时也要更新旧浮层。只在几何完成后取数，不能在绘制中再次请求重绘。
+        if self.tooltip.active:
+            self._resolve_tooltip(self.tooltip._pos)
         self._perf.add("layout_ms", time.perf_counter() - started)
 
     # ------------------------------------------------------------- Qt 事件
@@ -1744,6 +1749,7 @@ class ChartWidget(QWidget):
         if not self._ui_active:
             return
         self._ui_active = False
+        self.tooltip.hide()
         self._resize_preview.cancel()
         self._sync_playback()
 
@@ -2189,16 +2195,18 @@ class ChartWidget(QWidget):
 
     # -- tooltip 聚合 ------------------------------------------------------
     def _update_tooltip(self, pos: QPointF) -> None:
-        if not self.tooltip.shown or not self._series:
-            if self.tooltip.active:
-                self.tooltip.hide()
-                self.update()
+        if not self.tooltip.active and (not self.tooltip.shown or not self._series):
             return
-        if self.tooltip.trigger == "axis":
+        self._resolve_tooltip(pos)
+        self.update()
+
+    def _resolve_tooltip(self, pos: QPointF) -> None:
+        if not self.tooltip.shown or not self._series:
+            self.tooltip.hide()
+        elif self.tooltip.trigger == "axis":
             self._tooltip_axis(pos)
         else:
             self._tooltip_item(pos)
-        self.update()
 
     def _tooltip_item(self, pos: QPointF) -> None:
         for r in reversed(self._series):
