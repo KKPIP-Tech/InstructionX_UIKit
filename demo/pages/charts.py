@@ -1214,8 +1214,8 @@ _LIVE_MAX_FRAME_MS = 120.0
 class _LiveSensor(QThread):
     """模拟高速传感器：按固定节奏产出一批采样点（独立线程）。
 
-    线程只做「造数 + 发信号」，信号在 GUI 线程被投进流式会话的环形缓冲，
-    因此这里不触碰任何界面对象。信号用队列连接，天然跨线程安全。
+    采集线程直接调用流式会话的线程安全写入口，避免每批样本都在 GUI 队列
+    里排队。界面更新仍全部交给会话的 GUI 定时器。
 
     **节拍用「绝对截止时间 + 最多睡 2 ms」而不是 ``msleep(整拍)``**：
     Windows 线程休眠粒度约 15.6 ms（未调用 ``timeBeginPeriod`` 时），请求
@@ -1226,19 +1226,17 @@ class _LiveSensor(QThread):
     后节拍误差降到毫秒级，读数才反映图表的真实能力。
     """
 
-    #: 一批采样点（长度 ``_LIVE_BATCH`` 的 ndarray）
-    batch = Signal(object)
-
-    def __init__(self, interval_ms: int = _LIVE_SAMPLE_INTERVAL_MS,
+    def __init__(self, write, interval_ms: int = _LIVE_SAMPLE_INTERVAL_MS,
                  batch: int = _LIVE_BATCH, parent=None) -> None:
         super().__init__(parent)
+        self._write = write
+        self._rnd = np.random.default_rng(7)
         self._interval = max(1, int(interval_ms)) / 1000.0
         self._batch = max(1, int(batch))
         self._phase = 0.0
         self._rate = self._batch / self._interval     # 采样率（点/秒）
 
     def run(self) -> None:  # noqa: N802 - Qt 覆写
-        rnd = np.random.default_rng(7)
         step = 1.0 / self._rate                      # 相邻采样点的时间间隔
         next_due = time.perf_counter()
         while not self.isInterruptionRequested():
@@ -1246,9 +1244,9 @@ class _LiveSensor(QThread):
             # 连续，故滚动窗口内是一条连续前进的曲线而非重复片段。
             t = self._phase + step * np.arange(self._batch)
             self._phase += step * self._batch
-            self.batch.emit(np.sin(t * 0.9) * 45.0
-                            + np.sin(t * 11.0) * 5.0
-                            + rnd.normal(0.0, 0.6, self._batch))
+            self._write(np.sin(t * 0.9) * 45.0
+                        + np.sin(t * 11.0) * 5.0
+                        + self._rnd.normal(0.0, 0.6, self._batch))
             next_due += self._interval
             while not self.isInterruptionRequested():
                 remaining = next_due - time.perf_counter()
@@ -1262,10 +1260,10 @@ class _LiveSensor(QThread):
                 next_due = time.perf_counter()       # 落后逾一拍则重新对齐
 
     def stop(self) -> None:
-        """请求停止并等待线程退出（最长约一个采样周期）。"""
-        self.requestInterruption()
+        """等待当前小批次写完，保留相位和随机序列供下次显示时续采。"""
         if self.isRunning():
-            self.wait(2000)
+            self.requestInterruption()
+            self.wait()
 
 
 def _massive_signal(n: int, seed: int = 2026):
@@ -1342,6 +1340,7 @@ class MassiveDataDemo(QWidget):
         # 实时滚动流状态（生产者线程 + 流式会话 + 实测读数）
         self._sensor = None
         self._sess = None
+        self._live_paused_at = None
         self._live_halted = False
         self._live_last = 0.0
         self._live_gaps = []
@@ -1536,10 +1535,12 @@ class MassiveDataDemo(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._resume_live()
         self._schedule_benchmark()
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._benchmark_timer.stop()
+        self._pause_live()
         super().hideEvent(event)
 
     def _refresh_benchmark(self) -> None:
@@ -1636,8 +1637,11 @@ class MassiveDataDemo(QWidget):
         self.readout.setText(" ｜ ".join(parts))
 
     def _live_elapsed(self) -> float:
-        """实时滚动流已运行秒数（未开启时为 0）。"""
-        return max(0.0, time.perf_counter() - getattr(self, "_live_t0", 0.0))
+        """计算有效采样时长，排除离开页面和窗口最小化的时间。"""
+        if self._sess is None:
+            return 0.0
+        end = self._live_paused_at or time.perf_counter()
+        return max(0.0, end - self._live_t0)
 
     def _readout(self, text: str) -> None:
         self.readout.setText(text)
@@ -1676,47 +1680,48 @@ class MassiveDataDemo(QWidget):
         self._live_samples = 0
         self._live_target = _LIVE_RATE
         self._live_t0 = time.perf_counter()
+        self._live_paused_at = self._live_t0
         self._live_halted = False
         self._live_apply_ms = 0.0
+        self._live_frame_ms = 0.0
         # 清掉离线配置的读数：流运行期间不再做离屏测量（实测入图本身仅
         # 0.01~0.05 ms，而 benchmark 首次调用要 220 ms 重建缓存，会把刷新
         # 节奏和读数一起带偏），故只保留流的实测值。
         self._res = None
-        self._sensor = _LiveSensor(parent=self)
-        self._sensor.batch.connect(self._on_sample)
+        self._sensor = _LiveSensor(self._sess.write, parent=self)
+        self.destroyed.connect(self._sensor.stop)
+        self._live_readout()
+        if self.isVisible() and not self.window().isMinimized():
+            self._resume_live()
+
+    def _pause_live(self) -> None:
+        """保留会话和历史曲线，暂停演示采集及读数刷新。"""
+        if self._sensor is None or self._live_paused_at is not None:
+            return
+        self._fps_timer.stop()
+        self._sensor.stop()
+        self._live_paused_at = time.perf_counter()
+
+    def _resume_live(self) -> None:
+        """只恢复此前开启的采集，不重建会话或补发隐藏时段的数据。"""
+        if self._sensor is None or self._live_paused_at is None or self._live_halted:
+            return
+        self._live_t0 += time.perf_counter() - self._live_paused_at
+        self._live_paused_at = None
+        self._live_last = 0.0
         self._sensor.start()
         self._fps_timer.start()
 
     def _stop_live(self) -> None:
         """断开传感器并结束流式会话（可重复调用）。"""
-        try:
-            self._fps_timer.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        self._pause_live()
         sensor, self._sensor = self._sensor, None
         if sensor is not None:
-            try:
-                sensor.batch.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
-            sensor.stop()
             sensor.deleteLater()
         sess, self._sess = self._sess, None
         if sess is not None:
-            try:
-                sess.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _on_sample(self, values) -> None:
-        """生产者信号（GUI 线程）：写入环形缓冲，入图由会话按节奏完成。"""
-        sess = self._sess
-        if sess is None:
-            return
-        try:
-            sess.write(values)
-        except Exception:  # noqa: BLE001 - 单次写入失败不应终止流
-            return
+            sess.close()
+        self._live_paused_at = None
 
     def _on_fps_tick(self) -> None:
         """刷新实时滚动读数：实测入图间隔、采样吞吐、入图耗时、单帧耗时。
@@ -1742,7 +1747,7 @@ class MassiveDataDemo(QWidget):
             if res is not None and res.get("cpu_ms") \
                     and res["cpu_ms"] > _LIVE_MAX_FRAME_MS \
                     and not res.get("gpu_ms"):
-                self._fps_timer.stop()
+                self._pause_live()
                 self._live_halted = True
                 self._update_readout()
                 return
