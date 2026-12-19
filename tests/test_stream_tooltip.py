@@ -4,6 +4,7 @@
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -130,6 +131,54 @@ def check_numeric_axis():
         chart.close()
 
 
+def check_stationary_mouse():
+    """鼠标静止时随布局同步浮层，不在布局里发起下一次重绘。"""
+    chart = ChartWidget()
+    chart.resize(536, 264)
+    chart.show()
+    try:
+        for trigger in ("item", "axis"):
+            option = {"animation": False, "tooltip": {"trigger": trigger},
+                      "xAxis": {"type": "category", "data": list("甲乙丙")},
+                      "yAxis": {"min": 0, "max": 5},
+                      "series": [{"type": "line", "data": [1, 3, 2], "name": "信号"}]}
+            chart.set_option(option)
+            coord = chart.primary_coord()
+            chart._update_tooltip(coord.map_point(1, 3))
+            assert chart.tooltip._lines[-1][2] == "3"
+            assert chart.set_stream_data([4, 2, 3])
+            with patch.object(chart, "update") as update:
+                chart._layout_all()
+                update.assert_not_called()
+            if trigger == "axis":
+                assert chart.tooltip._lines[-1][2] == "2"
+                assert chart.tooltip._marker_pos == coord.map_point(1, 2)
+            else:
+                assert not chart.tooltip.active
+            for action in ("legend", "hide", "disable", "clear"):
+                chart.set_option(option)
+                chart.set_series_visible("信号", True)
+                chart._layout_all()
+                chart._update_tooltip(chart.primary_coord().map_point(1, 3))
+                assert chart.tooltip.active
+                if action == "legend":
+                    chart.set_series_visible("信号", False)
+                elif action == "hide":
+                    chart.hide()
+                    chart.show()
+                elif action == "disable":
+                    chart.update_option({"tooltip": {"show": False}})
+                else:
+                    chart.set_option({"animation": False, "series": []})
+                chart._layout_all()
+                assert not chart.tooltip.active and not chart.tooltip._lines, (trigger, action)
+                assert chart.tooltip._marker_pos is None
+        print("[通过] 鼠标静止时提示随实时数据更新，失效后清空")
+    finally:
+        chart.close()
+
+
+check_stationary_mouse()
 check_numeric_axis()
 check_stream(20, 7)
 check_stream(20000, 10000)

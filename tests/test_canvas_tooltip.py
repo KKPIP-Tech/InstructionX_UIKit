@@ -168,6 +168,16 @@ def _():
         dark.save(str(destination / "dark.png"))
         assert color_count(dark, QColor(T("color.bg.elevated")).getRgb(), scene.box) > 0
         assert color_count(dark, QColor(T("color.text.primary")).getRgb(), scene.box) > 0
+        assert chart.set_stream_data([0, 1, 0, 1.25, .5, 1, 0])
+        viewport._sync_now()
+        scene = viewport._tooltip_scene
+        assert scene is not None and scene is not light_scene
+        assert any(cmd[0] == "text" and cmd[1] == "输入: 1.25" for cmd in scene.commands)
+        assert chart.tooltip._marker_pos == chart.primary_coord().map_point(3, 1.25)
+        chart.set_series_visible("输入", False)
+        viewport._sync_now()
+        assert not any(cmd[0] == "text" and cmd[1].startswith("输入:")
+                       for cmd in viewport._tooltip_scene.commands)
         leave(viewport)
         pump(50)
         viewport._sync_now()
