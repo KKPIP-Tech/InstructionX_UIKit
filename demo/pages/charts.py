@@ -25,8 +25,9 @@ import random
 import time
 
 import numpy as np
-from PySide6.QtCore import QPoint, QRect, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, Qt, QThread, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QSizePolicy,
@@ -1266,7 +1267,7 @@ class _LiveSensor(QThread):
             self.wait()
 
 
-def _massive_signal(n: int, seed: int = 2026):
+def _massive_signal(n: int, seed: int = 2026, *, cancelled=None):
     """生成巨量传感器风格信号（低频趋势 + 平滑高频细节 + 少量尖峰）。
 
     频率选择是**为了可读性**：若含高频成分（如 ``sin(i * 0.1)``），150 万点
@@ -1275,13 +1276,20 @@ def _massive_signal(n: int, seed: int = 2026):
 
     纯数值向量，直接交给 `set_option`：数值序列会按**引用**持有并零拷贝摄入。
     """
-    idx = np.arange(n, dtype=np.float64)
+    ys = np.empty(n, dtype=np.float64)
     rnd = np.random.default_rng(seed)
     # 主导低频段（约 40 万个点一个周期，全宽约 4 个周期，舒展可读）
     # + 一条缓变的中频段（约 5000 个点一个周期）+ 噪声
-    ys = (np.sin(idx * 0.000016) * 45.0
-          + np.sin(idx * 0.00125) * 5.0
-          + rnd.normal(0.0, 0.6, n))
+    # 过期请求最多再计算一块。各块沿用同一随机源，分块不改变曲线。
+    chunk = 100_000
+    for start in range(0, n, chunk):
+        if cancelled is not None and cancelled():
+            return None
+        end = min(start + chunk, n)
+        idx = np.arange(start, end, dtype=np.float64)
+        ys[start:end] = (np.sin(idx * 0.000016) * 45.0
+                         + np.sin(idx * 0.00125) * 5.0
+                         + rnd.normal(0.0, 0.6, end - start))
     for s in np.random.default_rng(seed + 1).integers(0, n, 24):
         ys[s] += rnd.uniform(60.0, 120.0)
     return ys
@@ -1294,23 +1302,35 @@ def _sparkline_ticks(n: int) -> list:
 
 
 class _MassiveDataWorker(QThread):
-    """后台线程生成巨量数据，经信号回到 GUI 线程入图。
-
-    演示两个事实：**数据准备不阻塞界面**；跨线程投递只需信号，无需手动加锁。
-    """
-
-    ready = Signal(object, int)      # (ndarray, 生成耗时毫秒)
+    """后台准备一份静态曲线，GUI 仅在 finished 后读取结果。"""
 
     def __init__(self, n: int, seed: int = 2026, parent=None):
         super().__init__(parent)
         self._n = int(n)
         self._seed = int(seed)
+        self.obsolete = False
+        self.result = None
+        self.error = None
+        self.gen_ms = 0
 
     def run(self) -> None:  # noqa: D102 - QThread 覆写
         t0 = time.perf_counter()
-        ys = _massive_signal(self._n, self._seed)
-        dt = (time.perf_counter() - t0) * 1000.0
-        self.ready.emit(ys, int(round(dt)))
+        try:
+            self.result = _massive_signal(self._n, self._seed,
+                                          cancelled=self.isInterruptionRequested)
+        except Exception as exc:  # noqa: BLE001 - 由 GUI 线程显示生成失败原因
+            self.error = str(exc)
+        self.gen_ms = round((time.perf_counter() - t0) * 1000.0)
+
+    def cancel(self) -> None:
+        """GUI 线程标记过期，即使完成信号已经排队也不会再入图。"""
+        self.obsolete = True
+        self.requestInterruption()
+
+    def stop(self) -> None:
+        """仅在退出或销毁控件时等待正在计算的数据块。"""
+        self.cancel()
+        self.wait()
 
 
 class MassiveDataDemo(QWidget):
@@ -1336,6 +1356,7 @@ class MassiveDataDemo(QWidget):
         self._n = _MASSIVE_DEFAULT_N
         self._ys = None
         self._worker = None
+        self._pending_count = None
         self._busy = False
         # 实时滚动流状态（生产者线程 + 流式会话 + 实测读数）
         self._sensor = None
@@ -1414,6 +1435,7 @@ class MassiveDataDemo(QWidget):
         self._benchmark_timer.timeout.connect(self._measure_visible_chart)
         self._benchmark_pending = False
         self._scroll_area = None
+        QApplication.instance().aboutToQuit.connect(self.stop)
 
         self._rebuild()
 
@@ -1457,26 +1479,47 @@ class MassiveDataDemo(QWidget):
         """重建离线静态图；实时会话期间离线参数只保存、不重建。"""
         if self._sess is not None:
             return
+        self._cancel_generation()
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
         n = self._n
         if n >= 500_000 and self._threaded():
-            self._readout("后台线程生成 %s 点数据…" % f"{n:,}")
+            self._readout(f"后台线程生成 {n:,} 点数据…")
             self._start_worker(n)
             return
         self._apply(_massive_signal(n), 0, threaded=False)
 
+    def _cancel_generation(self) -> None:
+        self._pending_count = None
+        if self._worker is not None:
+            self._worker.cancel()
+
     def _start_worker(self, n: int) -> None:
-        if self._worker is not None and self._worker.isRunning():
-            self._worker.ready.disconnect()
-            self._worker.quit()
-            self._worker.wait(2000)
+        if self._worker is not None:
+            # 连续调参只留下最后一个请求，不在 GUI 线程等旧任务。
+            self._pending_count = n
+            return
         self._worker = _MassiveDataWorker(n, parent=self)
-        self._worker.ready.connect(self._on_data_ready)
+        self.destroyed.connect(self._worker.stop)
+        self._worker.finished.connect(self._on_generation_finished, Qt.QueuedConnection)
         self._worker.start()
 
-    def _on_data_ready(self, ys, gen_ms: int) -> None:
-        if self._sess is not None or self.sender() is not self._worker:
+    def _on_generation_finished(self) -> None:
+        worker = self._worker
+        if worker is None or self.sender() is not worker:
             return
-        self._apply(ys, gen_ms, threaded=True)
+        self._worker = None
+        worker.deleteLater()
+        pending, self._pending_count = self._pending_count, None
+        if self._sess is not None:
+            return
+        if pending is not None:
+            self._start_worker(pending)
+        elif not worker.obsolete:
+            if worker.error is not None:
+                self._readout(f"后台数据生成失败，调整点数可重试。{worker.error}")
+            elif worker.result is not None:
+                self._apply(worker.result, worker.gen_ms, threaded=True)
 
     def _apply(self, ys, gen_ms: int, threaded: bool) -> None:
         self._ys = ys
@@ -1654,6 +1697,7 @@ class MassiveDataDemo(QWidget):
         环形缓冲，窗口满后丢最旧点，图表始终显示最近 ``window`` 个点。
         """
         self._stop_live()
+        self._cancel_generation()
         self._benchmark_timer.stop()
         self._benchmark_pending = False
         window = self._window()
@@ -1775,32 +1819,16 @@ class MassiveDataDemo(QWidget):
         self._benchmark_timer.stop()
         self._benchmark_pending = False
         self._stop_live()
-        w = self._worker
-        if w is not None and w.isRunning():
-            try:
-                w.ready.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
-            w.quit()
-            w.wait(3000)
+        self._pending_count = None
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.stop()
+            worker.deleteLater()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 覆写
         """关闭时停掉后台线程（否则 Qt 会报线程仍在运行的销毁告警）。"""
         self.stop()
         super().closeEvent(event)
-
-    def __del__(self) -> None:
-        """析构兜底：尽力停止后台线程。
-
-        说明：QThread 随控件一起被销毁时若仍在运行，Qt 只会打印告警而不会等待，
-        因此「后台线程生成」默认**关闭**——默认路径不做跨线程生命周期管理，
-        演示与测试都只走同步生成。开启该选项时应显式调用 :meth:`stop`
-        （或让控件正常 close）。
-        """
-        try:
-            self.stop()
-        except Exception:  # noqa: BLE001
-            pass
 
 
 def _massive_data_section() -> Section:
