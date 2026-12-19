@@ -304,6 +304,32 @@ def _():
     chart.deleteLater()
 
 
+@check("分组和堆叠横条按行显示全部提示，重名、负数和窗外位置独立判断")
+def _():
+    for stack in (None, "总量"):
+        labels = ["同名", "同名", "末行"]
+        chart, _ = make_chart({
+            "animation": False, "tooltip": {"trigger": "axis"},
+            "xAxis": {"type": "value"}, "yAxis": {"type": "category", "data": labels},
+            "series": [{"type": "bar", "name": "甲", "data": [20, -32, 18], "stack": stack},
+                       {"type": "bar", "name": "乙", "data": [42, -17, 59], "stack": stack}],
+        })
+        coord = chart.primary_coord()
+        first, second = chart.series_renderers
+        ticks = list(coord._y_ticks())
+        assert len(ticks) == 3 and ticks[0][1] < ticks[1][1] < ticks[2][1]
+        for i, ((label, y), a, b) in enumerate(zip(ticks, first._bars, second._bars, strict=True)):
+            assert label == labels[i] == a["label"] == b["label"]
+            assert abs(y - (a["center"] + b["center"]) / 2) < .001
+            for bar in (a, b):
+                chart._update_tooltip(bar["rect"].center())
+                values = [entry[2] for entry in chart.tooltip._lines]
+                assert values == [label, str(int(a["y"])), str(int(b["y"]))]
+        chart._update_tooltip(coord.plot.topLeft() - QPointF(2, 2))
+        assert not chart.tooltip.active
+        chart.close()
+
+
 @check("bar：update_option 数据变化动画（prev_data 插值）")
 def _():
     chart, _ = make_chart({

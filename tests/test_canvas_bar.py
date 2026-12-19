@@ -149,6 +149,7 @@ def _():
         horizontal = ChartWidget()
         horizontal.set_option({
             "animation": False,
+            "tooltip": {"trigger": "axis"},
             "xAxis": {"type": "value"},
             "yAxis": {"type": "category", "data": ["甲", "乙", "丙"]},
             "series": [{"type": "bar", "name": "水平", "data": [3, -1, 2],
@@ -168,6 +169,19 @@ def _():
             expected.save(str(destination / "horizontal_reference.png"))
             actual_bbox, expected_bbox = series_ink_bbox(actual), series_ink_bbox(expected)
             assert all(abs(a - b) <= 2 for a, b in zip(actual_bbox, expected_bbox))
+            bars = horizontal.series_renderers[0]._bars
+            ticks = [cmd for cmd in horizontal_view._static_scene.commands
+                     if cmd[0] == "text" and cmd[1] in ("甲", "乙", "丙")]
+            assert len(ticks) == len(bars) == 3
+            for tick, bar in zip(ticks, bars, strict=True):
+                assert tick[1] == bar["label"]
+                assert abs(tick[2].center().y() - bar["center"]) < .01
+                hover(horizontal_view, bar["rect"].center())
+                values = [entry[2] for entry in horizontal.tooltip._lines]
+                assert values == [bar["label"], str(int(bar["y"]))], values
+                endpoint = bar["rect"].right() if bar["y"] > 0 else bar["rect"].left()
+                assert horizontal.tooltip._marker_pos.x() == endpoint
+                assert horizontal_view._tooltip_scene is not None
         finally:
             horizontal_view.close()
             horizontal.close()
