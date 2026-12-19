@@ -46,6 +46,31 @@ def create_canvas():
     return canvas
 
 
+def check_paths():
+    paths = canvas_scene._node_paths
+    paths.cache_clear()
+    first = paths(160, 110, 6)
+    assert paths(160, 110, 6) is first
+    for geometry in ((161, 110, 6), (160, 111, 6), (160, 110, 7)):
+        assert paths(*geometry) is not first
+    for height in range(120, 192):
+        paths(160, height, 6)
+    assert paths.cache_info().currsize == 64 and paths(160, 110, 6) is not first
+    canvas = create_canvas()
+    try:
+        a, b = canvas.node_widget("120"), canvas.node_widget("123")
+        a.set_selected(True)
+        commands = canvas_scene._local_commands
+        assert commands(a)[0][1] is commands(b)[0][1]
+        assert commands(a)[1][1] is commands(b)[1][1]
+        assert commands(a)[-1][2:] != commands(b)[-1][2:]
+        paths.cache_clear()
+        assert commands(a)[0][1] is commands(b)[0][1]
+        print("[通过] 轮廓按几何复用且容量有界，选中样式互不影响")
+    finally:
+        dispose(canvas)
+
+
 def pixels(view):
     frame = QCanvasPainterWidget.grabFramebuffer(view).convertToFormat(QImage.Format_RGBA8888)
     assert not frame.isNull()
@@ -174,6 +199,7 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
+        check_paths()
         for index in range(min(2, len(app.screens()))):
             for theme in ("light", "dark"):
                 exercise(app.screens()[index], theme)
