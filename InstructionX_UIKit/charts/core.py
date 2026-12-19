@@ -340,6 +340,12 @@ def _reattach_big_data(dst: dict, buffers: dict) -> None:
 # 系列渲染器协议
 # ---------------------------------------------------------------------------
 
+def _screen_point_count(renderer):
+    """折线可直接提供屏幕坐标数组，此时兼容点列可能为空或仍是上次布局。"""
+    geometry = getattr(renderer, "_gpu_geometry", None)
+    return len(geometry[0]) if geometry is not None else len(renderer._points)
+
+
 class _AnimatedSeries:
     """涟漪和移动亮点共用的定时器，生命周期由所在图表管理。"""
 
@@ -963,9 +969,7 @@ class ChartWidget(QWidget):
             "physical_width": round(viewport.width() * dpr),
             "physical_height": round(viewport.height() * dpr),
             "raw_points": sum(len(r.data_view()) for r in self._series),
-            "screen_points": sum(
-                len(r._gpu_geometry[0]) if getattr(r, "_gpu_geometry", None) is not None
-                else len(r._points) for r in self._series),
+            "screen_points": sum(_screen_point_count(r) for r in self._series),
         })
         return result
 
@@ -1721,7 +1725,7 @@ class ChartWidget(QWidget):
         get_api = getattr(viewport, "rhi_api", None)
         api = get_api() if callable(get_api) else "software"
         info = {
-            "points": max((len(r._points) for r in self._series), default=0),
+            "points": 0,
             "series": len(self._series),
             "cpu_ms": None,
             "gpu_ms": None,
@@ -1730,7 +1734,7 @@ class ChartWidget(QWidget):
             "rhi": api,
             "budget_ms": 1000.0 / 90.0,
             "ok": False,
-            "overload": self.overload_limited(),
+            "overload": False,
         }
         image = QImage(max(1, self.width()), max(1, self.height()),
                        QImage.Format.Format_RGB32)
@@ -1748,6 +1752,10 @@ class ChartWidget(QWidget):
             elapsed = (time.perf_counter() - started) * 1000.0
             if index > 0:
                 best = elapsed if best is None else min(best, elapsed)
+        # 以当前尺寸最终布局为准，避免把上次窗口尺寸或空兼容点列计入结果。
+        info["points"] = max((_screen_point_count(r) for r in self._series if r.visible),
+                             default=0)
+        info["overload"] = self.overload_limited()
         info["cpu_ms"] = best
         info["ok"] = bool(best is not None and best <= info["budget_ms"])
         return info
@@ -1805,7 +1813,7 @@ class ChartWidget(QWidget):
             if not renderer.visible:
                 continue
             try:
-                if len(renderer._points) > _MAX_GEOMETRY_POINTS:
+                if _screen_point_count(renderer) > _MAX_GEOMETRY_POINTS:
                     return True
             except (AttributeError, TypeError):
                 continue
