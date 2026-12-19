@@ -38,7 +38,7 @@ from .edge_widget import (
 from .execution import ExecutionController
 from .menu import NodeContextMenu, NodeCreationMenu
 from .model import BlueprintGraph, BlueprintNode, PinDirection, _pair, types_compatible
-from .node_widget import NodeWidget, PinHandle
+from .node_widget import PIN_DOT_R, NodeWidget, PinHandle
 from .registry import NodeRegistry
 from .spatial_index import SpatialIndex
 from .visual import GraphNodeVisualRegistry
@@ -923,10 +923,16 @@ class BlueprintCanvas(QWidget):
             return False
         if etype == QEvent.MouseButtonDblClick:
             return False
-        if isinstance(obj, PinHandle):
+        if isinstance(obj, (PinHandle, NodeWidget)):
             if etype == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
-                self._begin_wire(obj, reconnect=bool(event.modifiers() & Qt.ShiftModifier))
-                return True
+                # 上层节点的外半个引脚可能盖在下层节点或其热区上。
+                node = obj.node_widget if isinstance(obj, PinHandle) else obj
+                handle = self._pin_dot_at(self.view_pos_of_event(obj, event), node._stack_order)
+                if handle is None and isinstance(obj, PinHandle):
+                    handle = obj
+                if handle is not None:
+                    self._begin_wire(handle, reconnect=bool(event.modifiers() & Qt.ShiftModifier))
+                    return True
             if self._wire is not None:
                 if etype == QEvent.MouseMove:
                     self._update_wire(self.view_pos_of_event(obj, event))
@@ -934,7 +940,8 @@ class BlueprintCanvas(QWidget):
                 if etype == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
                     self._finish_wire(self.view_pos_of_event(obj, event))
                     return True
-            return False
+            if isinstance(obj, PinHandle):
+                return False
         if isinstance(obj, NodeWidget):
             if etype == QEvent.MouseButtonPress:
                 view_pos = self.view_pos_of_event(obj, event)
@@ -1148,6 +1155,32 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     # 连线（引脚拖拽）
     # ------------------------------------------------------------------
+    def _pin_dot_at(self, view_pos: QPointF, above: int = -1) -> PinHandle | None:
+        """补足被父控件矩形裁掉的引脚圆点，优先命中最上层可见节点。"""
+        if above == self._stack_order:
+            return None
+        point = self.view_to_scene(view_pos)
+        # 空间索引只计有面积的相交，粗筛需包含恰好相切的外沿。
+        radius = PIN_DOT_R + 1e-6
+        probe = QRectF(point, point).adjusted(-radius, -radius, radius, radius)
+        result = None
+        for nid in self._spatial_index.query(probe):
+            widget = self._node_widgets.get(nid)
+            if (widget is None or widget._stack_order <= above
+                    or not widget.isVisibleTo(self) or not widget.isEnabled()):
+                continue
+            local = point - widget.node.pos
+            pins = widget.node.inputs if local.x() < radius else widget.node.outputs
+            for pin in pins:
+                delta = widget.pin_logical_center(pin) - local
+                if QPointF.dotProduct(delta, delta) <= PIN_DOT_R * PIN_DOT_R:
+                    handle = widget.pin_widget(pin.id, pin.direction)
+                    if handle is not None and handle.isVisibleTo(self) and handle.isEnabled():
+                        result = handle
+                        above = widget._stack_order
+                    break
+        return result
+
     def _reconnect_candidate(self, node_id, pin):
         """多条边共用引脚时只允许改接唯一选中的那条边。"""
         if pin.direction is PinDirection.Input:
@@ -1332,6 +1365,10 @@ class BlueprintCanvas(QWidget):
         if event.button() == Qt.LeftButton:
             if self._space_down:
                 self._start_pan(pos, Qt.LeftButton)
+                return
+            handle = self._pin_dot_at(pos)
+            if handle is not None:
+                self._begin_wire(handle, reconnect=bool(event.modifiers() & Qt.ShiftModifier))
                 return
             hit = self._edge_at(self.view_to_scene(pos))
             if hit is not None:
