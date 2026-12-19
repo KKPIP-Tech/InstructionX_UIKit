@@ -589,6 +589,47 @@ def _():
     chart.deleteLater()
 
 
+@check("流式隐式类别的首尾中心、缩放、刷选、反查和采样遵循同一组下标")
+def _():
+    import math
+    import numpy as np
+
+    chart = make_chart()
+    for zoomed in (False, True):
+        option = _zoom_option([{"type": "inside", "start": 25, "end": 75}] if zoomed else [])
+        option.update({"animation": False, "brush": {}})
+        option["series"][0]["data"] = []
+        option["xAxis"]["data"] = []
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        axis = coord.x_axis
+        brush = find_comp(chart, BrushComponent)
+        for count in (0, 1, 2, 8, 25, 101, 20000, 0, 5):
+            assert chart.set_stream_data(np.arange(count, dtype=np.float64))
+            chart._layout_all()
+            renderer = chart.series_renderers[0]
+            first, end = (count // 4, math.ceil(count * .75)) if zoomed else (0, count)
+            assert axis.window_offset() == first and axis._band_count() == end - first
+            assert not axis.categories and not axis._all_categories
+            if not count:
+                assert not renderer._points
+                continue
+            for i in (first, (first + end) // 2, end - 1):
+                point = coord.map_point(i, i)
+                assert coord.plot.left() < point.x() < coord.plot.right()
+                assert coord.invert_x(point) == i - first
+                assert renderer.value_at_index(i - first)["value"] == i
+            if count < 20000:
+                brush._rect = coord.plot
+                brush._collect()
+                assert [item["dataIndex"] for item in brush.selected_items] == list(range(first, end))
+            else:
+                assert 0 < len(renderer._points) < count
+                for point, (x, y) in zip(renderer._points, renderer._entries, strict=True):
+                    assert abs(point.x() - coord.map_point(x, y).x()) < .001
+    chart.deleteLater()
+
+
 @check("流式数值轴随长度重算缩放，空数组、同长度复用和显式边界不绘制越界刻度")
 def _():
     import numpy as np
