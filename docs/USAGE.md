@@ -2915,6 +2915,23 @@ diff.revert_hunk(0); diff.hunk_reverted.connect(lambda index: ...)
 replace 行左侧 danger 底 / 右侧 success 底（VS Code 风格）；内联模式删除行前缀 `-`、
 插入行前缀 `+`，前缀列自绘。
 
+若需要在大文本对比过程中继续操作界面，可调用 `set_documents_async()`。
+参数顺序与 `set_documents()` 相同，旧结果保留到并排、内联两种视图都已就绪。
+
+```python
+diff.load_finished.connect(lambda: print("差异块数", diff.hunk_count()))
+diff.load_cancelled.connect(lambda: print("已取消对比"))
+diff.load_failed.connect(lambda message: print("准备失败", message))
+diff.set_documents_async(old_text, new_text, language="plain")
+# diff.is_loading() 查询待处理状态，diff.cancel_load() 取消本次对比
+```
+
+控件隐藏或窗口最小化时暂停，重新显示后继续。重新提交对比、调用同步接口或有效回滚会取消待处理请求。
+空字符串是合法文档。分批接口要求文档、语言和标题均为字符串，类型错误同步抛出 `TypeError`。
+语言服务在准备时改变可能导致载入失败，可在服务就绪后重试。只读子编辑器在成功后更换底层文档，
+需要读取最新内容时监听 `DiffEditor.load_finished`。高密度差异、超长单行、语言高亮和三栏切换仍需实测。
+回滚更新组件内的新文档，宿主可通过 `hunk_reverted` 读取 `new_text()` 并决定如何保存。
+
 ### 10.9 JsonEditor JSON 编辑器
 
 `JsonEditor` 复用 `CodeEditor` 的 JSON 高亮，提供 JSON 值格式化、文本校验和

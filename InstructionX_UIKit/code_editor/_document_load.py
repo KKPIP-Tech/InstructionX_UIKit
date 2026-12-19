@@ -6,7 +6,7 @@ from time import perf_counter
 
 from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtGui import QTextCursor, QTextDocument
-from PySide6.QtWidgets import QPlainTextDocumentLayout
+from PySide6.QtWidgets import QPlainTextDocumentLayout, QPlainTextEdit
 from shiboken6 import isValid
 
 from .highlight import _engine_factory
@@ -117,6 +117,7 @@ class PreparedDocument:
         if original.maximumBlockCount():
             doc.setMaximumBlockCount(original.maximumBlockCount())
         self.language = language
+        self.tab_size = editor.tab_size()
         self.factory = _engine_factory(language)
         self.engine = None
         self.fold_points = {}
@@ -164,6 +165,21 @@ class PreparedDocument:
         self._cursor = None
         self.document.setModified(False)
         yield from editor._prepare_structure(self, text)
+
+    def prepare_layout(self, editor):
+        """多栏一起切换前，逐栏完成 Qt 首次布局，避免一次事件连续排版三份大文档。"""
+        if self.document.blockCount() < 8192:
+            return
+        area = editor.text_area()
+        staging = QPlainTextEdit(area)
+        staging.hide()
+        try:
+            staging.resize(area.size())
+            staging.setLineWrapMode(area.lineWrapMode())
+            staging.setFont(area.font())
+            staging.setDocument(self.document)
+        finally:
+            staging.deleteLater()
 
 
 class FoldBuilder:

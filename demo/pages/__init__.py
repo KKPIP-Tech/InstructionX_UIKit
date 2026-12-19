@@ -147,7 +147,7 @@ USAGE = {
     "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
     # -- 代码编辑器 --------------------------------------------------------
     "json_editor": 'from InstructionX_UIKit.code_editor import JsonEditor\neditor = JsonEditor(value, indent=2)\neditor.validation_changed.connect(on_validation)\nif editor.validate():\n    editor.set_json(editor.json_value())',
-    "diff_editor": 'from InstructionX_UIKit.code_editor import DiffEditor\ndiff = DiffEditor()\ndiff.set_documents(old_text, new_text, language="python")\ndiff.set_view_mode("auto")\ndiff.next_hunk()',
+    "diff_editor": 'from InstructionX_UIKit.code_editor import DiffEditor\ndiff = DiffEditor()\ndiff.set_documents(old_text, new_text, language="python")\ndiff.set_view_mode("auto")\ndiff.next_hunk()\n# 大文本可改用分批对比，完成后读取行号和差异\n# diff.load_finished.connect(on_loaded)\n# diff.set_documents_async(old_text, new_text, language="plain")\n# diff.cancel_load()',
     "markdown_editor": 'from InstructionX_UIKit.code_editor import MarkdownEditor\neditor = MarkdownEditor(markdown, mode="source")\neditor.markdown_changed.connect(on_edit)\neditor.set_mode("split")  # 显示时按需创建预览',
     "log_viewer": 'from InstructionX_UIKit.components import LogViewer\nviewer = LogViewer(max_lines=48)\nviewer.append_lines(lines)\nviewer.set_auto_scroll(True)\nviewer.set_filter_text(keyword)',
     "task_panel": 'from InstructionX_UIKit.components import TaskItem, TaskPanel\ntasks = TaskPanel(max_tasks=20)\ntasks.set_status_labels(status_labels)\ntasks.upsert_task(TaskItem(task_id, title, "running", 25))\ntasks.update_task(task_id, status="success", progress=100)',
