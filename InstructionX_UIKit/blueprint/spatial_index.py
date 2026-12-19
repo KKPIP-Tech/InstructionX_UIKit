@@ -121,18 +121,28 @@ class SpatialIndex:
 
     def query(self, rect: QRectF) -> list:
         """返回与查询矩形相交的 ID，按插入顺序排列。"""
+        return self._query_including(rect, ())
+
+    def _query_including(self, rect: QRectF, include) -> list:
+        """按同一插入次序合并可见项和可能在手势中移入视口的项。"""
         query_rect = QRectF(rect).normalized()
         cells = self._keys_for(query_rect)
-        if cells is None:
-            return [key for key, bounds in self._rects.items() if bounds.intersects(query_rect)]
-        candidates = self._large.copy()
-        for cell in cells:
-            candidates.update(self._cells.get(cell, ()))
-        return [
-            item_id for item_id in sorted(
-                candidates, key=lambda value: self._order[value])
-            if self._rects[item_id].intersects(query_rect)
-        ]
+        if cells is not None:
+            candidates = self._large.copy()
+            limit = len(self._rects) // 4
+            for cell in cells:
+                candidates.update(self._cells.get(cell, ()))
+                if len(candidates) > limit:
+                    break
+            else:
+                found = {key for key in candidates if self._rects[key].intersects(query_rect)}
+                if include:
+                    found.update(key for key in include if key in self._rects)
+                return sorted(found, key=self._order.__getitem__)
+        # 范围很大或候选密集时，直接按字典插入次序精确求交。
+        # 更新已有矩形不改变次序，删除再插入的项移到末尾。
+        return [key for key, bounds in self._rects.items()
+                if key in include or bounds.intersects(query_rect)]
 
     def rect(self, item_id: str):
         """返回 ID 的矩形副本，未知 ID 返回 None。"""

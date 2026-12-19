@@ -440,7 +440,8 @@ def _drag_edge_runs(canvas, visible_scene, moving, scene):
                 and tuple(row for row in geometry if row[0] not in moving) == fixed):
             previous = view[3]
     dynamic = {e.id for nid in moving for e in canvas.graph.edges_of(nid)}
-    visible = set(canvas._edge_spatial_index.query(visible_scene))
+    # 运动边即使暂时在屏幕外也要占据原来的顺序，逐帧再核对实际可见性。
+    visible = canvas._edge_spatial_index._query_including(visible_scene, dynamic)
     runs = []
     batch = []
 
@@ -451,13 +452,13 @@ def _drag_edge_runs(canvas, visible_scene, moving, scene):
             runs.append((tuple(paths), None))
             batch.clear()
 
-    for eid in canvas._edge_widgets:
+    for eid in visible:
         if eid in dynamic:
             flush()
             if not runs or runs[-1][0] is not None:
                 runs.append((None, []))
             runs[-1][1].append(eid)
-        elif eid in visible:
+        else:
             batch.append(eid)
     flush()
     canvas._canvas_drag_edges = (key, runs)
