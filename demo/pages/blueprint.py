@@ -575,6 +575,12 @@ class BlueprintDemoPage(QWidget):
         self._paused_at = None
         self._remaining_ms = None
         self._node_started_at = 0.0
+        self._graph_steps = None
+        self._progress_due = 0.0
+        self._graph_timer = QTimer(self)
+        self._graph_timer.setSingleShot(True)
+        self._graph_timer.setTimerType(Qt.PreciseTimer)
+        self._graph_timer.timeout.connect(self._advance_graph_change)
         self._mode = "run"     # "run"（QTimer 连续）/ "step"（逐节点）
 
         self.graph = BlueprintGraph()
@@ -636,6 +642,13 @@ class BlueprintDemoPage(QWidget):
         body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         body.addWidget(self.canvas, 1)
+        self._graph_progress = QLabel(self.editor)
+        self._graph_progress.setAlignment(Qt.AlignCenter)
+        self._graph_progress.setWordWrap(True)
+        self._graph_progress.setMinimumSize(self.canvas.minimumSize())
+        self._graph_progress.setSizePolicy(self.canvas.sizePolicy())
+        self._graph_progress.hide()
+        body.addWidget(self._graph_progress, 1)
         self.panel = self._build_panel()
         body.addWidget(self.panel, 0)
         editor_layout.addLayout(body, 1)
@@ -697,13 +710,16 @@ class BlueprintDemoPage(QWidget):
         return self.editor.isVisible() and not self.window().isMinimized()
 
     def on_ui_deactivated(self) -> None:
-        """切页、隐藏或最小化时保留当前节点剩余的模拟时间。"""
+        """切页、隐藏或最小化时暂停建图并保留节点模拟时间。"""
+        self._graph_timer.stop()
         if getattr(self, "_timer", None) is not None and self._timer.isActive():
             self._remaining_ms = max(0, self._timer.remainingTime())
             self._paused_at = time.perf_counter()
             self._timer.stop()
 
     def on_ui_activated(self) -> None:
+        if self._graph_steps is not None and self._can_run():
+            self._graph_timer.start(1)
         if self._paused_at is not None and self._can_run():
             elapsed = time.perf_counter() - self._paused_at
             self._t0 += elapsed
@@ -759,6 +775,8 @@ class BlueprintDemoPage(QWidget):
                 self.owner_canvas.set_zoom(1.0)
 
     def _update_history_buttons(self, undo: bool, redo: bool) -> None:
+        if self._graph_steps is not None:
+            return
         self.undo_button.setEnabled(undo)
         self.redo_button.setEnabled(redo)
 
@@ -786,9 +804,9 @@ class BlueprintDemoPage(QWidget):
         self.load_button = Button("加载 JSON", size="sm")
         self.load_button.clicked.connect(self.load_json)
         self.restore_preset_button = Button("恢复示例图", size="sm")
-        self.restore_preset_button.clicked.connect(self.restore_preset)
+        self.restore_preset_button.clicked.connect(self._request_preset)
         self.large_graph_button = Button("大图基准", size="sm")
-        self.large_graph_button.clicked.connect(self.build_large_graph)
+        self.large_graph_button.clicked.connect(self._request_large_graph)
         self.panel_button = Button("收起工具", size="sm", parent=self.editor)
         self.panel_button.clicked.connect(self._toggle_panel)
         for btn in (self.run_button, self.step_button, self.reset_button,
@@ -1134,22 +1152,145 @@ class BlueprintDemoPage(QWidget):
                            n_cnn.id, n_post.id, n_save.id]
         g.clear_history()
 
-    def restore_preset(self) -> None:
-        """清空当前 Demo 图并恢复六节点示例图。"""
+    def _request_large_graph(self) -> None:
+        self._start_graph_change(large=True)
+
+    def _request_preset(self) -> None:
+        if (self._graph_steps is None and len(self.graph.nodes()) <= 64
+                and len(self.graph.edges()) <= 256):
+            self.restore_preset()
+            return
+        self._start_graph_change(large=False)
+
+    def _start_graph_change(self, *, large: bool) -> None:
+        """仅按钮操作分批执行。用恢复示例图中断正在生成的大图。"""
+        self._graph_timer.stop()
+        if self._graph_steps is not None:
+            self._graph_steps.close()
+        self.reset_run()
+        self.canvas.clear_selection()
+        self._graph_steps = self._change_graph(large)
+        self._progress_due = 0.0
+        self.undo_button.setEnabled(False)
+        self.redo_button.setEnabled(False)
+        self.restore_preset_button.setEnabled(large)
+        self.status_label.setText("生成中，点击“恢复示例图”可取消" if large else "正在恢复示例图")
+        self._graph_progress.setText(self.status_label.text())
+        self.canvas.hide()
+        self._graph_progress.show()
+        self._enable_graph_tools(False)
+        if self._can_run():
+            self._graph_timer.start(1)
+
+    def _enable_graph_tools(self, enabled: bool) -> None:
+        for control in (self.run_button, self.step_button, self.reset_button,
+                        self.fit_button, self.save_button, self.load_button,
+                        self.large_graph_button, self.panel, self.panel_button):
+            control.setEnabled(enabled)
+
+    def _advance_graph_change(self) -> None:
+        """每批在主线程中限制生成时间，不递归处理事件或跨线程访问控件。"""
+        steps = self._graph_steps
+        if steps is None or not self._can_run():
+            return
+        deadline = time.perf_counter() + 0.006
+        try:
+            while True:
+                stage, done, total = next(steps)
+                if time.perf_counter() >= deadline:
+                    break
+        except StopIteration:
+            self._end_graph_change()
+            return
+        except Exception:
+            self.restore_preset()
+            self.status_label.setText("建图失败，已恢复示例图")
+            raise
+        self.graph.clear_history()
+        # 大窗口每次更新文字也需要合成，进度显示不必追随每个小批次。
+        now = time.perf_counter()
+        if now >= self._progress_due:
+            self._graph_progress.setText(f"{stage}  {done} / {total}")
+            self._progress_due = now + 0.04
+        if self._can_run():
+            self._graph_timer.start(1)
+
+    def _end_graph_change(self) -> None:
+        self._graph_timer.stop()
+        self._graph_steps.close()
+        self._graph_steps = None
+        self.graph.clear_history()
+        self._graph_progress.hide()
+        self.canvas.show()
+        self.restore_preset_button.setEnabled(True)
+        self._enable_graph_tools(True)
+
+    def _change_graph(self, large: bool):
+        # 先移除边再移除节点，避免单个高连接度节点一次清理全部连线。
+        for items, batch, key, stage in (
+            (self.graph.edges(), 192, "edge_ids", "正在清理连线"),
+            (self.graph.nodes(), 32, "node_ids", "正在清理节点"),
+        ):
+            for start in range(0, len(items), batch):
+                part = items[start:start + batch]
+                self.graph.remove_items(**{key: [item.id for item in part]})
+                yield stage, start + len(part), len(items)
+        self.graph.clear()
+        self.graph.clear_history()
+        if large:
+            yield from self._large_graph_steps()
+            # 生成期间窗口可以调整大小。按占位区域适应视图，只为即将显示的
+            # 节点分批准备原生引脚，避免集中到画布重新显示的同一帧。
+            while True:
+                size = self._graph_progress.size()
+                self.canvas.resize(size)
+                self.canvas.fit_view()
+                visible = [self.canvas.node_widget(n.id) for n in self.graph.nodes()]
+                visible = [widget for widget in visible if not widget.isHidden()]
+                for index, widget in enumerate(visible, 1):
+                    widget.pin_widget("out")
+                    yield "正在准备节点交互", index, len(visible)
+                if size == self._graph_progress.size():
+                    break
+            self._finish_large_graph()
+        else:
+            self.canvas.resize(self._graph_progress.size())
+            self._finish_preset()
+
+    def _prepare_graph(self) -> None:
+        if self._graph_steps is not None:
+            # 程序化请求可以取代未完成的批次，在新图完成前不显示半张图。
+            self._graph_timer.stop()
+            self._graph_steps.close()
+            self.canvas.resize(self._graph_progress.size())
         self.reset_run()
         self.graph.clear()
         self.graph.clear_history()
+
+    def restore_preset(self) -> None:
+        """同步清空当前 Demo 图并恢复六节点示例图。"""
+        self._prepare_graph()
+        self._finish_preset()
+        if self._graph_steps is not None:
+            self._end_graph_change()
+
+    def _finish_preset(self) -> None:
         self._build_preset()
         self.canvas.clear_selection()
         self._frame_preset()
         self.status_label.setText("已恢复示例图（6 节点 / 9 边）")
 
     def build_large_graph(self) -> None:
-        """构建由 Demo 提供数据的 1000 节点／5000 连线图基准。"""
-        self.reset_run()
-        self.graph.clear()
-        self.graph.clear_history()
+        """同步构建相同规模的基准图，供调用方直接使用已就绪的图。"""
+        self._prepare_graph()
+        for _ in self._large_graph_steps():
+            pass
+        self.canvas.fit_view()
+        self._finish_large_graph()
+        if self._graph_steps is not None:
+            self._end_graph_change()
 
+    def _large_graph_steps(self):
         nodes = []
         input_count = LARGE_GRAPH_EDGE_COUNT // LARGE_GRAPH_NODE_COUNT
         # 画布收到节点后会按字体、引脚和宿主属性计算真实尺寸。
@@ -1174,6 +1315,7 @@ class BlueprintDemoPage(QWidget):
             self.graph.add_node(node)
             x += node.size.width() + 80.0
             row_height = max(row_height, node.size.height())
+            yield "正在创建节点", index + 1, LARGE_GRAPH_NODE_COUNT
 
         for edge_index in range(LARGE_GRAPH_EDGE_COUNT):
             target = edge_index % LARGE_GRAPH_NODE_COUNT
@@ -1185,11 +1327,12 @@ class BlueprintDemoPage(QWidget):
                 nodes[target].id,
                 f"in-{slot}",
             )
+            yield "正在连接引脚", edge_index + 1, LARGE_GRAPH_EDGE_COUNT
 
+    def _finish_large_graph(self) -> None:
         # 基准图是 Demo 数据快照，构建完成后不让生成过程污染用户撤销历史。
         self.graph.clear_history()
         self.canvas.clear_selection()
-        self.canvas.fit_view()
         self.status_label.setText(
             f"已构建大图基准（{LARGE_GRAPH_NODE_COUNT} 节点 / "
             f"{LARGE_GRAPH_EDGE_COUNT} 边）")
