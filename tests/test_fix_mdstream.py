@@ -487,6 +487,136 @@ def _():
     ])
 
 
+@check("非空内容转流式后保留原始换行、代码首行、末段样式与跨片段结构")
+def _():
+    check_stream_images([
+        ("开头", ["继续", "测试"]),
+        ("开头", [" 继续", " 第 3 个 **分片**"]),
+        ("最初", [" **后续**", " 第 4 个 **分片**"]),
+        ("**最初**", [" 更长", " 结尾"]),
+        ("前段\n\n", ["新段"]),
+        ("姓名\n", ["下一行"]),
+        ("姓名\n", ["\n第二段"]),
+        ("标题\n\n正文", [" 续写", " **后续**"]),
+        ("# 标题\n\n正文", [" 续写", " **后续**"]),
+        ("前段\n\n- 清单甲", ["\n- 清单乙", "\n\n完成"]),
+        ("前段\n\n**已有", ["内容** 之后", " 续写"]),
+        ("# 标题", ["延续", "\n\n正文"]),
+        ("前段\n\n```py\nprint(1)", ["\nprint(2)", "\n```", "\n\n结束"]),
+        ("|列|另|\n|---|---|\n|甲|一|", ["\n|乙|二|", "\n\n完毕"]),
+        ("标题\n第一行", [" 继续", "\n第二行"]),
+        ("文字\n\n- a\n- b\n\n后续", ["下半段", " **分片**"]),
+        ("文字\n\n```py\nx=1\n```\n\n后续", [" 继续", " **分片**"]),
+        ("**加粗** 前段", [" **测试**", " 继续"]),
+        ("前面 **加粗** ", ["接着", " 继续"]),
+        ("前缀 ", ["拼接", " 继续"]),
+        ("前缀 ", [" **加粗**", " 继续"]),
+        ("", ["第一段"]),
+        ("一二\n\n三 **加粗**", [" 继续", " 第 1 个 **文本**"]),
+        ("简体中文 𠀀", ["后缀", " **强调**"]),
+        ("前面 **加粗**", [" 继续", "\n下一行"]),
+        ("前言\n\n1. 一\n2. 二", ["\n3. 三", "\n\n正文"]),
+        ("\n\n", ["段落", " 追记"]),
+        ("一\n\n\n", ["段落", " 追记"]),
+        ("前\n\n结束\n", ["下一行", " **更多**"]),
+        ("前\n\n正文 ", ["普通分片", " **更多**"]),
+        ("**边界**", ["**相邻**", " 更新"]),
+        ("a  ", ["b  ", "c"]),
+        ("正文\n\n后段", ["\n\n新段", " 追加"]),
+        ("正文\n\n后段", ["\n- 清单", "\n- 第二", "\n\n新段"]),
+        ("正文", ["\n", "下一行", " **加粗**"]),
+        ("正文", ["\n", "\n下一段"]),
+        ("正文", ["\n\n", "下一段"]),
+        ("\n", ["\n正文"]),
+        ("*斜体*", [" 继续", " **加粗**"]),
+        ("[链接](https://example.org)", [" 继续", " **加粗**"]),
+        ("1. 项目", ["二", "\n2. 第二项"]),
+        ("\n### 头", [" 签", "、文字"]),
+        ("\n```\nabc\n\n", ["def", "\n```", "\n\n文本"]),
+        ("\n```\nabc\n\nxyz", ["续接", "\n```", "\n\n文本"]),
+        ("\n```\nabc\n```", ["\n追加", " 部分"]),
+        ("\n```\nabc\n```\n\n", ["段落", " 部分"]),
+        ("\n> 引用", ["内追加", "\n> 原文", "\n\n其他"]),
+        ("中文与 **英文**\n续行", [" 追加", "，测试"]),
+        ("前段\n\n内容", [" **加粗**", "。", " **继续**"]),
+        ("前段\n\n- 甲\n- 乙", ["\n- 丙\n- 丁", " 续写"]),
+        ("参考\n\n\n末尾", ["，追加"]),
+        ("测试\r\n", ["另一行"]),
+        ("第一。\r\n\r\n", ["第二。"]),
+        ("一个中文标题", ["\n---", "\n正文"]),
+        ("上一行\n\n正文", ["\n\n## 下一标题", "\n\n正文"]),
+        ("前一段\n\n正文", ["\n\n| 列一 | 列二 |\n|---|---|\n|甲|乙|", "\n\n最后"]),
+        ("文本", ["\n\n```py\nprint(1)", "\n```", "\n\n结尾"]),
+        ("甲乙", ["A", "B", "C", "**变化**"]),
+        ("带 CR\r", ["\n继续"]),
+        ("段落", ["\r", "\n", "\r", "\n下一段"]),
+        ("前文\n\n```\nabc\n\nxyz", [" **粗体**", "\n```", "\n\n正文"]),
+        ("前文\n\n```\nabc\n\nxyz", ["续写 **粗体**", "\n```", "\n\n正文"]),
+        ("前文\n\n~~~\n\nxyz", [" **粗体**", "\n~~~", "\n\n正文"]),
+        ("段落\n\n收尾", ["\n=", "=", "\n正文"]),
+        ("尾行", ["\n----", "\n\n第二段"]),
+        ("**片段**", [" **加粗**", "  两个空格", " **再见**"]),
+        ("**前段**", ["\n`代码`", " **更多**"]),
+        ("前文\n\n```py\n\nx=1", ["\n```", "\n\n正文"]),
+        ("前文\n\n```\n\n", ["```", "\n\n正文"]),
+        ("前文\n\n```\n\n", ["```"]),
+        ("前文\n\n```\n\nabc", ["\n\nx", "\n```\n\n下文"]),
+        ("前文\n\n```py", ["\n\n\nx=1\n```", "\n\n最后"]),
+        ("前文\n\n```py", ["\n\n```", "\n\n最后"]),
+        ("```\n\nabc", ["\n```", "\n\n正文"]),
+        ("前文\n\n~~~sh", ["\n\nabc\n~~~\n\n正文"]),
+        ("既有\n\n$\ny=2\n\nx", ["+ 1\n$\n\n结束"]),
+        ("前文\n\n\\[\ny=2\n\nx", ["+ 1\n\\]\n\n结束"]),
+        ("前文\n\n\\begin{align}\ny=2\n\nx", ["+ 1\n\\end{align}\n\n结束"]),
+    ])
+
+
+@check("长文切换主题后续写仍保留阅读位置，复杂结构只在开始时恢复一次上下文")
+def _():
+    from unittest.mock import patch
+
+    tm = ThemeManager.instance()
+    prefix = "段落内容。\n\n" * 80
+    for end, more, resets in (
+        ("正文", [], 0),
+        ("**小节**", [], 0),
+        ("### 标题", ["\n\n开始"], 1),
+        ("- 甲\n- 乙", ["\n\n开始"], 1),
+        ("```py\nx=1", ["\nprint(x)", "\n```\n\n完成"], 1),
+    ):
+        source = prefix + end
+        chunks = more + [f" 第 {i} 个 **分片**" for i in range(36)]
+        view = MarkdownView(source, variant="plain")
+        ref = MarkdownView(source + "".join(chunks), variant="plain")
+        try:
+            view.resize(750, 260)
+            view.show()
+            tm.set_mode("dark")
+            pump(30)
+            bar = view.verticalScrollBar()
+            bar.setValue(bar.maximum() // 3)
+            before = bar.value()
+            assert_true(0 < before < bar.maximum(), end)
+            with (patch.object(view, "_render_full", wraps=view._render_full) as full,
+                  patch.object(view, "_reset_document", wraps=view._reset_document) as reset):
+                for chunk in chunks:
+                    view.append_markdown(chunk)
+                pump(30)
+                assert_eq(full.call_count, 0, end)
+                assert_eq(reset.call_count, resets, end)
+            assert_eq(bar.value(), before, end)
+            assert_eq(view.markdown(), ref.markdown(), end)
+            assert_eq(view.toPlainText(), ref.toPlainText(), end)
+            assert_eq(view.document().blockCount(), ref.document().blockCount(), end)
+        finally:
+            view.close()
+            view.deleteLater()
+            ref.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            tm.set_mode("light")
+            pump(30)
+
+
 print("\n==== test_fix_mdstream ====")
 
 if _FAILURES:
