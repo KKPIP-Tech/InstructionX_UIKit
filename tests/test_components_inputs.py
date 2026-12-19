@@ -507,6 +507,34 @@ def _():
     up.setEnabled(False)
 
 
+@check("上传列表移除及清空后释放选择器，处理延迟销毁事件不递归析构")
+def _():
+    import weakref
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QToolButton
+    from InstructionX_UIKit.components.upload import UploadWidget
+
+    def cycle(click):
+        selector = UploadWidget()
+        ref = weakref.ref(selector)
+        values = []
+        selector.filesChanged.connect(values.append)
+        selector.add_files(["/tmp/a.txt", "/tmp/b.txt"])
+        if click:
+            row = selector._list.itemWidget(selector._list.item(0))
+            row.findChild(QToolButton).click()
+        else:
+            selector.remove_file("/tmp/a.txt")
+        selector.clear()
+        assert values == [["/tmp/a.txt", "/tmp/b.txt"], ["/tmp/b.txt"], []]
+        return ref
+
+    for index in range(12):
+        ref = cycle(index % 2 == 0)
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert ref() is None
+
+
 @check("segmented: SegmentedControl 切换 / 禁用项 / 动画")
 def _():
     from PySide6.QtWidgets import QApplication
