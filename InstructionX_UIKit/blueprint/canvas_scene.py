@@ -34,17 +34,14 @@ __all__ = ["build_blueprint_scenes", "build_blueprint_flow",
 class _RestNodeScene(CanvasStaticScene):
     """大图的静止节点层。保留原始命令，设备或几何不匹配时直接绘制。"""
 
-    def __init__(self, commands, key, canvas, widgets, spans):
+    def __init__(self, commands, key, view_size, spans, bounds):
         super().__init__(commands, key)
-        self.view_size = canvas.size()
+        self.view_size = view_size
         self.image = None
         self.destination = None
         self.pieces = self.foreground = None
         self.spans = spans
-        self.bounds = {
-            w.node.id: QRectF(canvas.scene_to_view(w.node.pos), w.node.size * canvas._zoom)
-            for w in widgets
-        }
+        self.bounds = bounds
 
     def draw(self, painter):
         if self.image is None:
@@ -56,21 +53,39 @@ class _RestNodeScene(CanvasStaticScene):
         else:
             painter.drawImage(self.image, self.destination)
 
-    def reuse_selection(self, source, size):
-        """旧纹理仍是完整静止画面，只在选中状态变化的原位置补绘一个节点。"""
-        old, new = source.key, self.key
+    def _changed_selection(self, new):
+        """只有一个可见节点的选中标志改变时，才可沿用其他节点的命令与边界。"""
+        old = self.key
         if old.revision != new.revision or old.view != new.view:
-            return False
-        if old.nodes == new.nodes:
-            return True
+            return None
         changed = set(old.selection[0]) ^ set(new.selection[0])
         if len(changed) != 1 or len(old.nodes) != len(new.nodes):
-            return False
+            return None
         node_id, = changed
         if any(a != b and (a[0] != node_id or a[:-1] != b[:-1])
                for a, b in zip(old.nodes, new.nodes)):
-            return False
-        if node_id not in self.spans:
+            return None
+        return node_id if node_id in self.spans else None
+
+    def with_selection(self, canvas, key):
+        node_id = self._changed_selection(key)
+        if node_id is None:
+            return None
+        span = self.spans[node_id]
+        changed = []
+        _node(changed, canvas, canvas._node_widgets[node_id])
+        if len(changed) != span.stop - span.start:
+            return None
+        commands = self.commands[:span.start] + tuple(changed) + self.commands[span.stop:]
+        return _RestNodeScene(commands, key, self.view_size, self.spans, self.bounds)
+
+    def reuse_selection(self, source, size):
+        """旧纹理仍是完整静止画面，只在选中状态变化的原位置补绘一个节点。"""
+        if (source.key.revision == self.key.revision and source.key.view == self.key.view
+                and source.key.nodes == self.key.nodes):
+            return True
+        node_id = source._changed_selection(self.key)
+        if node_id is None or node_id not in self.spans:
             return False
         pieces = source._exclude(node_id, size)
         if pieces is None:
@@ -80,8 +95,8 @@ class _RestNodeScene(CanvasStaticScene):
         self.pieces = pieces
         return True
 
-    def without_node(self, state, size):
-        """只移去原处可独立裁出的一个节点，其他节点的内容、次序必须未变。"""
+    def moving_node(self, state):
+        """确认只移动一个普通节点，其他节点的内容和次序均未改变。"""
         if (state is None or len(state.front) != 1 or state.view != self.key.view
                 or state.revision != self.key.revision):
             return None
@@ -90,7 +105,11 @@ class _RestNodeScene(CanvasStaticScene):
                 or tuple(row for row in self.key.nodes if row[0] != node_id) != state.fixed
                 or not any(row[0] == node_id and row[1] == rev for row in self.key.nodes)):
             return None
-        return self._exclude(node_id, size)
+        return node_id if node_id in self.spans else None
+
+    def without_node(self, state, size):
+        node_id = self.moving_node(state)
+        return None if node_id is None else self._exclude(node_id, size)
 
     def _exclude(self, node_id, size):
         rect = self.bounds.get(node_id)
@@ -926,6 +945,21 @@ def _node_scenes(canvas, key, moving=()):
         moving = canvas._drag[1]
     state = _drag_node_state(key, moving) if canvas._band is None else None
     background = getattr(canvas, "_canvas_drag_background", None)
+    previous = getattr(canvas._viewport, "_component_scene", None)
+    if isinstance(previous, _RestNodeScene) and canvas._band is None:
+        if not moving and not key.panning and not key.zooming:
+            selected = previous.with_selection(canvas, key)
+            if selected is not None:
+                return selected
+        elif state is not None:
+            node_id = previous.moving_node(state)
+            if node_id is not None:
+                # 首次移动直接移走原有命令段，保留完整矢量命令供纹理失效时回退。
+                span = previous.spans[node_id]
+                fixed = previous.commands[:span.start] + previous.commands[span.stop:]
+                background = CanvasStaticScene(fixed, None)
+                background.drag_state = state
+                canvas._canvas_drag_background = background
     if state is not None and getattr(background, "drag_state", None) == state:
         # 复用上次查询的静止层。前景逐个判断进出视口，保持原有层级。
         commands = []
@@ -977,7 +1011,11 @@ def _node_scenes(canvas, key, moving=()):
                 spans[widget.node.id] = slice(start, len(commands))
         if rest and not any(cmd[0] == "text" and ("\n" in cmd[1] or "\r" in cmd[1])
                             for cmd in commands):
-            return _RestNodeScene(commands, key, canvas, widgets, spans)
+            bounds = {
+                w.node.id: QRectF(canvas.scene_to_view(w.node.pos), w.node.size * canvas._zoom)
+                for w in widgets
+            }
+            return _RestNodeScene(commands, key, canvas.size(), spans, bounds)
         return CanvasStaticScene(commands, key)
 
     fixed = widgets[:split]
