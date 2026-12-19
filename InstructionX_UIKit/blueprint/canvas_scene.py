@@ -655,22 +655,42 @@ def _vector_commands(canvas, commands):
             ("scale", canvas._zoom, canvas._zoom), *commands, ("restore",))
 
 
-def _pan_nodes(canvas, key, visible, vectors):
+def _aligned_pan(canvas, delta):
+    """相对手势起点或上次缓存按实际目标像素判断，不调整鼠标坐标。"""
+    target = getattr(canvas._viewport, "renderTarget", None)
+    target = target() if target is not None else None
+    if target is None or canvas.size().isEmpty():
+        return False
+    size = target.pixelSize()
+    dx = delta.x() * size.width() / canvas.width()
+    dy = delta.y() * size.height() / canvas.height()
+    return not size.isEmpty() and abs(dx - round(dx)) <= 1e-6 and abs(dy - round(dy)) <= 1e-6
+
+
+def _pan_nodes(canvas, key, visible):
     """只保留当前视口与短距离预取区，离开时按相同密度重建。"""
     cache_key = (key.revision, key.nodes, key.selection[0], key.view[:3], key.view[-1])
     margin = min(96, min(canvas.width(), canvas.height()) // 8)
+    cached = getattr(canvas, "_canvas_pan_nodes", None)
+    if cached is not None and cached[0].key != cache_key:
+        cached = None
+    origin = cached[1] if cached is not None else canvas._offset_start
+    delta = canvas._offset - origin
+    aligned = _aligned_pan(canvas, delta)
+    # 整像素只准备静止层，连续小数位移只准备矢量命令。
+    # 短暂离开像素边界时保留已经命中的层，下一帧可继续使用。
+    vectors = None if aligned else _gesture_vectors(canvas, key, visible)
     if vectors is not None:
         direct = _vector_commands(canvas, vectors)
     else:
         direct = []
         for widget in visible:
             _node(direct, canvas, widget)
-    cached = getattr(canvas, "_canvas_pan_nodes", None)
-    if cached is not None and cached[0].key == cache_key:
-        background, origin = cached
-        delta = canvas._offset - origin
-        if max(abs(delta.x()), abs(delta.y())) <= margin:
-            return _PanNodeScene(background, key, canvas.size(), delta, margin, direct)
+    if cached is not None and max(abs(delta.x()), abs(delta.y())) <= margin:
+        return _PanNodeScene(cached[0], key, canvas.size(), delta, margin, direct)
+    if not aligned:
+        canvas._canvas_pan_nodes = None
+        return CanvasStaticScene(direct, key)
     # 节点层只需要覆盖预取范围和边界引脚，不能把视口预取区再叠加一遍。
     scene = canvas._visible_scene_rect(margin + (PIN_DOT_R + 5) * canvas._zoom)
     widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(scene)
@@ -693,21 +713,19 @@ def _node_scenes(canvas, key, moving=()):
         if (widget._body is not None or widget.node.status == "running"
                 or widget._canvas_clipped):
             _clip_live_content(canvas, widget)
-    vectors = None
-    if ((key.panning or key.zooming) and not key.dragging
-            and canvas._band is None and not moving):
-        vectors = _gesture_vectors(canvas, key, widgets)
-    else:
-        canvas._canvas_node_vectors = None
     if (key.panning and not key.dragging and canvas._band is None and not moving
             and (len(widgets) >= 48 or getattr(canvas, "_canvas_pan_nodes", None))
             and not canvas._zooming and not any(w.node.status == "running" for w in widgets)):
         canvas._canvas_drag_background = None
-        return _pan_nodes(canvas, key, widgets, vectors)
+        return _pan_nodes(canvas, key, widgets)
     canvas._canvas_pan_nodes = None
-    if vectors is not None:
-        canvas._canvas_drag_background = None
-        return CanvasStaticScene(_vector_commands(canvas, vectors), key)
+    if key.zooming and not key.dragging and canvas._band is None and not moving:
+        vectors = _gesture_vectors(canvas, key, widgets)
+        if vectors is not None:
+            canvas._canvas_drag_background = None
+            return CanvasStaticScene(_vector_commands(canvas, vectors), key)
+    else:
+        canvas._canvas_node_vectors = None
     # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
     # 新节点也保留在前景，以免合成改变重叠次序。
     split = 0
