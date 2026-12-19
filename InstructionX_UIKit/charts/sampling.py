@@ -206,10 +206,12 @@ def _blocked_numpy_extrema(values, bounds, block=64):
 
 _SAMPLE_PLAN_CACHE = {}
 _SAMPLE_PLAN_CACHE_MAX = 8
+# 每批最多聚集 65536 个数。大桶直接在原数据切片上求极值。
+_SAMPLE_BATCH_VALUES = 65_536
 
 
 def _sample_plan(n, buckets):
-    """按数据长度与桶数复用只读索引计划，缓存规模有界。"""
+    """只保留各宽度的桶序号及起点，计划大小随像素列数增长。"""
     key = (n, buckets)
     cached = _SAMPLE_PLAN_CACHE.get(key)
     if cached is not None:
@@ -223,9 +225,7 @@ def _sample_plan(n, buckets):
     groups = []
     for width in _np.unique(lengths):
         selected = _np.flatnonzero(lengths == width)
-        selected_starts = starts[selected]
-        positions = selected_starts[:, None] + _np.arange(width)
-        groups.append((selected, selected_starts, positions))
+        groups.append((int(width), selected, starts[selected]))
     if len(_SAMPLE_PLAN_CACHE) >= _SAMPLE_PLAN_CACHE_MAX:
         _SAMPLE_PLAN_CACHE.pop(next(iter(_SAMPLE_PLAN_CACHE)))
     cached = tuple(groups)
@@ -242,23 +242,53 @@ def sample_indices(values, buckets: int):
     n = len(values)
     if buckets < 2 or buckets >= n or values.ndim != 1:
         return _np.arange(n, dtype=_np.int64)
-    minima = _np.empty(buckets, dtype=_np.int64)
-    maxima = _np.empty(buckets, dtype=_np.int64)
-    for selected, selected_starts, positions in _sample_plan(n, buckets):
-        bucket_values = values[positions]
-        minima[selected] = selected_starts + _np.argmin(bucket_values, axis=1)
-        maxima[selected] = selected_starts + _np.argmax(bucket_values, axis=1)
-    indices = _np.stack((minima, maxima), axis=1).reshape(-1)
-    indices.sort()
-    keep = _np.empty(indices.size, dtype=bool)
-    keep[0] = True
-    keep[1:] = indices[1:] != indices[:-1]
-    indices = indices[keep]
-    if _np.isfinite(values[0]) and (not indices.size or indices[0] != 0):
-        indices = _np.concatenate((_np.asarray([0], dtype=_np.int64), indices))
-    if _np.isfinite(values[-1]) and (not indices.size or indices[-1] != n - 1):
-        indices = _np.concatenate((indices, _np.asarray([n - 1], dtype=_np.int64)))
-    return indices.astype(_np.int64, copy=False)
+    # 桶互不交叠，桶内按先后顺序填入两个下标即可，首末各预留一位。
+    indices = _np.empty(2 * buckets + 2, dtype=_np.int64)
+    first, last = indices[1:-1:2], indices[2:-1:2]
+    for width, selected, starts in _sample_plan(n, buckets):
+        if len(selected) == buckets and values.flags.c_contiguous:
+            matrix = values.reshape(buckets, width)
+            low = starts + matrix.argmin(axis=1)
+            high = starts + matrix.argmax(axis=1)
+            _np.minimum(low, high, out=first)
+            _np.maximum(low, high, out=last)
+            continue
+        batch = _SAMPLE_BATCH_VALUES // width
+        if batch <= 1:
+            for index, start in zip(selected.tolist(), starts.tolist()):
+                segment = values[start:start + width]
+                low = start + segment.argmin()
+                high = start + segment.argmax()
+                first[index], last[index] = (low, high) if low < high else (high, low)
+            continue
+        # 只从滑动窗口读取一批完整的桶，不为每个原始点建索引。
+        if values.flags.c_contiguous:
+            # 连续一维数组的最后一行从 n-width 开始，末元素恰好是 values[-1]。
+            # 跳过小数组在通用滑窗函数中的形状推导，倒序和跨步输入由 NumPy 处理。
+            stride = values.itemsize
+            windows = _np.ndarray((n - width + 1, width), values.dtype,
+                                  buffer=values, strides=(stride, stride))
+        else:
+            windows = _np.lib.stride_tricks.sliding_window_view(values, width)
+        for offset in range(0, len(selected), batch):
+            columns = selected[offset:offset + batch]
+            begin = starts[offset:offset + batch]
+            rows = windows[begin]
+            low = begin + rows.argmin(axis=1)
+            high = begin + rows.argmax(axis=1)
+            first[columns] = _np.minimum(low, high)
+            last[columns] = _np.maximum(low, high)
+            del rows
+    indices[0], indices[-1] = 0, n - 1
+    left = 0 if first[0] != 0 and _np.isfinite(values[0]) else 1
+    right = len(indices) - int(last[-1] == n - 1 or not _np.isfinite(values[-1]))
+    result = indices[left:right]
+    if (first == last).any():
+        keep = _np.empty(result.size, dtype=bool)
+        keep[0] = True
+        keep[1:] = result[1:] != result[:-1]
+        result = result[keep]
+    return result
 
 
 def bucket_sample(values, threshold: int, x_values=None):
