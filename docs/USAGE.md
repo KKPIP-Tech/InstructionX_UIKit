@@ -422,8 +422,12 @@ up.remove_file("/tmp/a.txt")                    # 编程移除；clear() 清空
 ```python
 from InstructionX_UIKit.components.segmented import SegmentedControl
 seg = SegmentedControl(["日", "周", "月"], current=1, size="md")
+seg.setAccessibleName("时间范围")
 seg.currentChanged.connect(lambda i: print("切到", seg.current_text()))
 ```
+
+每组占一个 Tab 停靠点。方向键向前或向后选择，跳过禁用项，到达边界时停留。
+Home 和 End 分别选择首个和末个可用项。空组及全部禁用的组不参与 Tab 导航。
 
 **FormLayout / FormItem**（`form.py`）—— 表单布局与校验。
 

@@ -43,7 +43,7 @@ class SegmentedControl(SizeMixin, QWidget):
 
     用途:
         在 2 个及以上互斥选项间切换（如日 / 周 / 月视图），
-        选中指示块随点击平滑滑动。
+        选中指示块随点击或方向键切换平滑滑动。Home / End 选择首末可用项。
 
     参数:
         items: 分段文案列表。
@@ -129,6 +129,7 @@ class SegmentedControl(SizeMixin, QWidget):
         self._enabled = [True] * len(self._items)
         self._current = -1
         self._anim_group.stop()
+        self._update_focus_policy()
         if self._items:
             self.set_current(0, animate=False, emit=emit)
         self.updateGeometry()
@@ -138,6 +139,7 @@ class SegmentedControl(SizeMixin, QWidget):
         """追加一个分段。"""
         self._items.append(str(text))
         self._enabled.append(True)
+        self._update_focus_policy()
         if self._current < 0:
             self.set_current(0, animate=False)
         self.updateGeometry()
@@ -147,6 +149,7 @@ class SegmentedControl(SizeMixin, QWidget):
         """启用 / 禁用某个分段。"""
         if 0 <= index < len(self._items):
             self._enabled[index] = bool(enabled)
+            self._update_focus_policy()
             self.update()
 
     def count(self) -> int:
@@ -259,6 +262,38 @@ class SegmentedControl(SizeMixin, QWidget):
     # 交互
     # ------------------------------------------------------------------
 
+    def _update_focus_policy(self):
+        self.setFocusPolicy(Qt.StrongFocus if any(self._enabled) else Qt.NoFocus)
+
+    def keyPressEvent(self, event):
+        if self.isEnabled() and event.modifiers() == Qt.NoModifier:
+            key = event.key()
+            if key in (Qt.Key_Up, Qt.Key_Left, Qt.Key_Right, Qt.Key_Down,
+                       Qt.Key_Home, Qt.Key_End):
+                step = -1 if key in (Qt.Key_Up, Qt.Key_Left, Qt.Key_End) else 1
+                target = self._current + step
+                if key == Qt.Key_Home:
+                    target = 0
+                elif key == Qt.Key_End:
+                    target = len(self._items) - 1
+                event.accept()
+                while 0 <= target < len(self._items):
+                    if self._enabled[target]:
+                        if target != self._current:
+                            self.set_current(target)
+                        break
+                    target += step
+                return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
+
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or not self.isEnabled():
             return
@@ -293,7 +328,8 @@ class SegmentedControl(SizeMixin, QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T("color.bg.elevated")))
             p.drawRoundedRect(thumb, _THUMB_RADIUS, _THUMB_RADIUS)
-            p.setPen(QColor(T("color.border")))
+            focused = self.hasFocus() and self.isEnabled() and any(self._enabled)
+            p.setPen(QColor(T("color.focus" if focused else "color.border")))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(thumb, _THUMB_RADIUS, _THUMB_RADIUS)
         # 文案
