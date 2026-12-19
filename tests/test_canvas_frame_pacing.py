@@ -269,6 +269,64 @@ def _():
         dispose(window)
 
 
+@check("父图开始显示及换肤后恢复的第一帧都有场景，补图不唤醒停用的页面")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    window = QWidget()
+    passive(window)
+    chart = ChartWidget(window)
+    QVBoxLayout(window).addWidget(chart)
+    chart.set_option({
+        "animation": False, "xAxis": {"type": "value"},
+        "yAxis": {"type": "value"},
+        "series": [{"type": "line", "showSymbol": False, "data": [0, 3, 2]}],
+    })
+    window.resize(650, 320)
+    view = chart._viewport
+    draw = type(view).paint
+    frames = []
+    manager = ThemeManager.instance()
+    old_mode = manager.mode
+
+    def observe(viewport, painter):
+        if viewport is view:
+            frames.append((viewport._static_scene is not None, bool(viewport._line_views),
+                           viewport._prepared_size == chart.size(),
+                           viewport._prepared_version == chart._opt_version))
+        draw(viewport, painter)
+
+    try:
+        with patch.object(type(view), "paint", observe):
+            window.show()
+            assert QTest.qWaitForWindowExposed(window, 3000)
+            QTest.qWait(60)
+            assert frames and all(all(row) for row in frames), frames
+            chart.on_ui_deactivated()
+            previous = view._static_scene
+            frames.clear()
+            manager.toggle()
+            view.repaint()
+            QTest.qWait(60)
+            assert frames and all(all(row) for row in frames), frames
+            assert view._static_scene is not previous
+            assert not chart._ui_active and not view._sync_timer.isActive()
+            count = len(view.sync_times)
+            assert chart.set_stream_data([1, 4, 0])
+            view.repaint()
+            QTest.qWait(40)
+            assert len(view.sync_times) == count
+            chart.on_ui_activated()
+            QTest.qWait(80)
+            assert len(view.sync_times) > count
+            assert all(all(row) for row in frames)
+    finally:
+        dispose(window)
+        manager.set_mode(old_mode)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
