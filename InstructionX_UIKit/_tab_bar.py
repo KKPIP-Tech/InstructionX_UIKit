@@ -117,24 +117,21 @@ class _TabBar(QTabBar):
         return size.expandedTo(QSize(side, length) if vertical else QSize(length, side))
 
 
-class _TabContainer(QTabWidget):
-    """与 QTabWidget 的标题更新、运行中启用关闭按钮保持同步。"""
+def _set_tab_text(tabs: QTabWidget, index: int, text: str) -> None:
+    """同步 Qt 标签标题和默认关闭按钮的无障碍名称。"""
+    QTabWidget.setTabText(tabs, index, text)
+    bar = tabs.tabBar()
+    if isinstance(bar, _TabBar) and 0 <= index < tabs.count():
+        bar._sync_close(index)
 
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setTabBar(_TabBar(self))
 
-    def setTabText(self, index, text):
-        super().setTabText(index, text)
-        if isinstance(self.tabBar(), _TabBar) and 0 <= index < self.count():
-            self.tabBar()._sync_close(index)
-
-    def setTabsClosable(self, closable):
-        changed = bool(closable) != self.tabsClosable()
-        super().setTabsClosable(closable)
-        bar = self.tabBar()
-        if changed and closable and isinstance(bar, _TabBar):
-            for index in range(self.count()):
-                bar._adopt_close(index)
-                bar._sync_close(index)
-            bar._relayout()
+def _set_tabs_closable(tabs: QTabWidget, closable: bool) -> None:
+    """在运行中启用关闭按钮时，同步已有标签的命中区域。"""
+    changed = bool(closable) != tabs.tabsClosable()
+    QTabWidget.setTabsClosable(tabs, closable)
+    bar = tabs.tabBar()
+    if changed and closable and isinstance(bar, _TabBar):
+        for index in range(tabs.count()):
+            bar._adopt_close(index)
+            bar._sync_close(index)
+        bar._relayout()
