@@ -17,6 +17,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_workspace import passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -44,6 +45,7 @@ def pump(milliseconds):
 
 def make_chart():
     chart = ChartWidget()
+    passive(chart)
     chart.resize(800, 400)
     chart.set_option({"xAxis": {"type": "value"}, "yAxis": {"type": "value"},
                       "series": [{"type": "line", "data": [1, 3, 2, 5, 4]}]})
@@ -58,12 +60,13 @@ def make_chart():
 def make_blueprint():
     from demo.pages.blueprint import create_page
     page = create_page()
-    canvas = page.findChild(__import__(
-        "InstructionX_UIKit.blueprint", fromlist=["BlueprintCanvas"]).BlueprintCanvas)
+    passive(page)
+    canvas = page.canvas
     page.resize(800, 500)
     page.move(100, 100)
     page.show()
-    app.processEvents()
+    pump(180)
+    assert canvas.isVisible() and not canvas._resize_preview.active
     return page, canvas
 
 
@@ -221,9 +224,11 @@ def _():
     try:
         # 复杂窗口首次显示可能需要一小段时间完成平台窗口调度，
         # 0.5 秒仍是短测，但足以让移动和缩放阶段观察到真实变化。
-        results = measure_case(app, "complex", 0.5, ROOT, output, AudioProbe(False))
+        results = measure_case(app, "complex", 0.5, ROOT, output, AudioProbe(False),
+                               functional_only=True)
         assert len(results) == 4
         assert all(item["interaction_ok"] for item in results)
+        assert all(not item["performance_gate_pass"] and not item["resources"] for item in results)
     finally:
         os.environ.pop("UIKIT_CHART_BACKEND", None)
         os.environ.pop("UIKIT_BLUEPRINT_BACKEND", None)
