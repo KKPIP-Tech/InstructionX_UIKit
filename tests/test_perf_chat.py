@@ -373,6 +373,50 @@ def _():
         chat.deleteLater()
 
 
+@check("切页或主动停用时只保留最后一次重生成和统计，前一条删除不改变归属")
+def _():
+    from unittest.mock import patch
+
+    for hide in (True, False):
+        chat = make_chat()
+        try:
+            chat.add_message("assistant", "第一版")
+            b = chat._bubbles[1]
+            if hide:
+                chat.hide()
+            else:
+                chat.on_ui_deactivated()
+            with (patch.object(b.view, "set_markdown", wraps=b.view.set_markdown) as full,
+                  patch.object(b.view, "append_markdown", wraps=b.view.append_markdown) as append,
+                  patch.object(b, "set_stats_text", wraps=b.set_stats_text) as stats):
+                chat.append_to_message(1, " 不显示")
+                for piece in ("过期", "不保留", "**最新**"):
+                    chat.update_message(1, piece)
+                    chat.append_to_message(1, " 最后")
+                chat.set_message_info(1, "说明")
+                chat.set_message_stats(1, tokens=25, elapsed=3.0, speed=2.5)
+                chat._delete_message(0)
+                chat.finish_message(0)
+                assert not full.called and not append.called and not stats.called
+                assert chat.messages()[0]["content"] == "**最新** 最后"
+                assert b.view.markdown() == "第一版" and chat._pending_offsets == {0: None}
+                if hide:
+                    chat.show()
+                else:
+                    chat.on_ui_activated()
+                full.assert_called_once_with("**最新** 最后")
+                stats.assert_called_once_with("说明 · 约 25 tokens · 2.5 tok/s · 用时 3.0s")
+                assert not append.called and b.view.toPlainText() == "最新 最后"
+                assert not chat._pending_offsets and not chat._stats_pending
+                chat.hide()
+                chat.update_message(0, "")
+                chat.show()
+                assert b.view.markdown() == b.view.toPlainText() == ""
+        finally:
+            chat.close()
+            chat.deleteLater()
+
+
 if __name__ == "__main__":
     hub = MathRenderHub._instance
     if hub is not None:
