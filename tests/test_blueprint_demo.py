@@ -402,6 +402,35 @@ def _():
 # 4. 属性编辑写回
 # ---------------------------------------------------------------------------
 
+@check("重命名请求立即把首个按键交给新标题框，取消时不写历史")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    page = make_page()
+    try:
+        page.activateWindow()
+        pump(25)
+        page.graph.clear_history()
+        for index in (3, 1, 2):
+            if page.panel.isVisible():
+                page.panel_button.click()
+            node = page.graph.node(page.preset_ids[index])
+            old = node.title
+            page.canvas.setFocus()
+            page.canvas.node_rename_requested.emit(node.id)
+            edit = page.title_edit
+            # 不推进事件循环，用真实焦点而非直接向期望的控件输入。
+            assert edit.isVisible() and edit.hasFocus() and edit.selectedText() == old
+            QTest.keyClicks(app.focusWidget(), "abc")
+            assert edit.text() == "abc"
+            QTest.keyClick(app.focusWidget(), Qt.Key_Escape)
+            assert edit.text() == old and node.title == old and not page.graph.can_undo()
+    finally:
+        page.close()
+        page.deleteLater()
+
+
 @check("节点右键菜单从画布转发到 Demo，支持编辑、取消、撤销和定位属性")
 def _():
     from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
