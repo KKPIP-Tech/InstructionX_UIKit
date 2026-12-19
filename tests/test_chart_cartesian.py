@@ -161,6 +161,42 @@ def _():
         expected.close()
 
 
+@check("二维数组与列表的坐标、第三维点径、像素和折线采样下标相同")
+def _():
+    import numpy as np
+    from InstructionX_UIKit.charts.data import to_buffer
+
+    for n in (3, 300, 20000):
+        x = np.arange(n, dtype=np.float32) * 2 + 480
+        y = np.sin(x) * 10 + 16
+        y[n // 2] = 30
+        table = np.column_stack((x, y, x * 100))
+        assert to_buffer(table) is None
+        for kind in (("line", "scatter", "bar") if n < 500 else ("line",)):
+            def option(data):
+                return {"animation": False, "xAxis": {"type": "value"},
+                        "series": [{"type": kind, "data": data}]}
+
+            chart, img = make_chart(option(table))
+            expected, expected_img = make_chart(option(table.tolist()))
+            coord = chart.primary_coord()
+            renderer = chart.series_renderers[0]
+            assert coord.x_axis.vmax >= x[-1] and 30 <= coord.y_axis.vmax <= 50
+            assert renderer.data() == table.tolist()
+            if kind == "line":
+                assert 0 < len(renderer._points) <= 2 * coord.plot.width() + 2
+                hit = renderer.hit_test(coord.map_point(x[n // 2], 30))
+                assert hit["dataIndex"] == n // 2
+            if kind == "bar":
+                assert len(renderer._bars) == n
+            if kind == "scatter":
+                assert len(renderer._dots) == n
+                assert renderer._dots[0]["r"] < renderer._dots[-1]["r"]
+            assert img == expected_img, (kind, n)
+            chart.close()
+            expected.close()
+
+
 @check("bar：最小 option 出图 + hit_test + value_at_index")
 def _():
     chart, img = make_chart({
