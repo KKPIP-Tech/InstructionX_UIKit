@@ -148,6 +148,43 @@ def check_view_indices():
     print("[通过] 视图收尾未改写静止索引，原地移动与改名更新关联边")
 
 
+def check_view_batches():
+    """空图、非法参数、结构变化与迭代中销毁。"""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    graph = BlueprintGraph()
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(740, 520)
+    assert not list(canvas.iter_prepare_view())
+    for invalid in (0, -1, 2.5, True, "1", None):
+        try:
+            canvas.iter_prepare_view(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(invalid)
+    for i in range(4):
+        node = BlueprintNode("sample", str(i), node_id=str(i))
+        node.pos = QPointF(20 + i * 220 if i < 3 else 4000, 80)
+        node.add_output("o")
+        graph.add_node(node)
+    graph.clear_history()
+    pending = canvas.iter_prepare_view(1)
+    assert next(pending) == ("nodes", 1, 3)
+    assert canvas.node_widget("0")._handles_ready
+    assert not canvas.node_widget("1")._handles_ready
+    graph.remove_node("2")
+    assert not list(pending) and graph.undo()
+    assert list(canvas.iter_prepare_view(5)) == [("nodes", 3, 3)]
+    assert not canvas.node_widget("3")._handles_ready
+    pending = canvas.iter_prepare_view(1)
+    assert next(pending) == ("nodes", 1, 3)
+    canvas.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not list(pending)
+    print("[通过] 按批准备视野内节点，不提前创建远处引脚，图变化与销毁安全退出")
+
+
 def check_graph_buttons(page):
     """真实按钮走分批路径，切页、调整尺寸和取消均不暴露半成品。"""
     from time import perf_counter
@@ -229,6 +266,7 @@ def main() -> int:
     app = QApplication.instance() or QApplication([])
     check_gesture_visibility()
     check_view_indices()
+    check_view_batches()
     page = BlueprintDemoPage()
     page.resize(1280, 800)
     page.show()

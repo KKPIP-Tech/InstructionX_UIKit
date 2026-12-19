@@ -38,6 +38,11 @@ def exercise(screen, backend):
     graph.clear_history()
     view = canvas._viewport
     try:
+        progress = list(canvas.iter_prepare_view(2))
+        assert progress == [("nodes", 2, 3), ("nodes", 3, 3)], progress
+        assert not graph.can_undo() and not canvas.isVisible()
+        for widget in canvas._node_widgets.values():
+            assert widget._handles_ready and not widget.isVisible()
         expose(window, screen, 1060, 662)
         QTest.qWait(160)
         if backend == "raster":

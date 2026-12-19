@@ -1013,6 +1013,101 @@ def _():
         QTest.qWait(60)
 
 
+@check("分批准备与全量命令一致，取消、修改和销毁不发布过时的路径")
+def _():
+    from PySide6.QtCore import QCoreApplication
+    from InstructionX_UIKit.blueprint import canvas_scene as scene
+
+    graph = BlueprintGraph()
+    for i in range(151):
+        node = BlueprintNode("perf", str(i), node_id=str(i))
+        node.pos = QPointF(i % 15 * 211, i // 15 * 109)
+        node.add_input("in")
+        node.add_output("out")
+        graph.add_node(node)
+        if i:
+            graph.add_edge(str(i - 1), "out", str(i), "in")
+    graph.clear_history()
+    canvas = passive_canvas(graph)
+    canvas.resize(900, 560)
+    canvas.fit_view()
+    assert isinstance(canvas._viewport, CanvasBlueprintViewport)
+    manager = ThemeManager.instance()
+    mode = manager.mode
+
+    def prepare_edges():
+        canvas._canvas_view_edges = None
+        batches = canvas.iter_prepare_view(batch_size=11)
+        progress = next(batches)
+        assert progress[0] == "nodes" and progress[1] == 11
+        for stage, done, total in batches:
+            if stage == "edges":
+                assert done == 11 and total == 150
+                return batches
+        raise AssertionError("未分批准备可见连线")
+
+    def verify():
+        canvas._canvas_view_edges = None
+        progress = list(canvas.iter_prepare_view(9))
+        for kind, count in (("nodes", 151), ("edges", 150)):
+            rows = [(done, total) for stage, done, total in progress if stage == kind]
+            assert rows == [(min(i + 9, count), count) for i in range(0, count, 9)]
+        cache = canvas._canvas_view_edges
+        key = scene.blueprint_scene_key(canvas)
+        visible = canvas._visible_scene_rect()
+        assert scene._view_edge_paths(canvas, visible, key) is cache[2]
+        prepared = scene._node_scenes(canvas, key).commands
+        for widget in canvas._node_widgets.values():
+            assert widget._handles_ready and widget._canvas_local is not None
+            widget._canvas_local = None
+        assert prepared == scene._node_scenes(canvas, key).commands
+        canvas._canvas_view_edges = None
+        direct = scene._view_edge_paths(canvas, visible, key)
+        assert direct == cache[2]
+        assert tuple(canvas._canvas_view_edges[3]) == tuple(cache[3])
+        assert not graph.can_undo() and not graph.can_redo()
+
+    try:
+        verify()
+        batches = prepare_edges()
+        batches.close()
+        assert canvas._canvas_view_edges is None
+        target = graph.node("16")
+        old = QPointF(target.pos)
+        batches = prepare_edges()
+        target.pos.setX(old.x() + 10)
+        # 本批涉及第 16 个节点，下一轮宿主即使移回原位也不得混入错误端点。
+        step = next(batches, None)
+        target.pos = old
+        assert step is None and canvas._canvas_view_edges is None
+        batches = prepare_edges()
+        edge = canvas.edge_widget(graph.edges()[23].id)
+        edge.selected = True
+        assert not list(batches) and canvas._canvas_view_edges is None
+        edge.flowing = True
+        canvas.edge_widget(graph.edges()[37].id).hovered = True
+        verify()
+        batches = prepare_edges()
+        manager.toggle()
+        assert not list(batches) and canvas._canvas_view_edges is None
+        verify()
+        batches = prepare_edges()
+        canvas.set_zoom(0.8)
+        assert not list(batches) and canvas._canvas_view_edges is None
+        canvas.fit_view()
+        batches = prepare_edges()
+        graph.remove_node("16")
+        assert not list(batches) and canvas._canvas_view_edges is None
+        assert graph.undo()
+        batches = prepare_edges()
+    finally:
+        manager.set_mode(mode)
+        canvas.close()
+        canvas.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not list(batches)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
