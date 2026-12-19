@@ -376,11 +376,12 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         # 父图已显示而子视口尚未收到 showEvent 时，Qt 也会请求首帧。
         # 仅在真实绘制调用中以父图可见性为准，定时器仍须等视口显示。
         visible = self._chart.isVisible() if painting else self.isVisible()
-        if not self._chart._ui_active or not visible or self._view is None:
+        active = self._chart._ui_active
+        if not visible or self._view is None or (not active and not painting):
             return
         self._sync_timer.stop()
         self._sync_dirty = False
-        self._waiting_for_frame = True
+        self._waiting_for_frame = active
         started = time.perf_counter()
         try:
             self._prepare_chart_scene()
@@ -389,7 +390,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
                 # 退出 Qt 绘制栈后再由常规同步替换视口，避免在这里销毁自身。
                 self._waiting_for_frame = False
                 self._sync_dirty = True
-                self._sync_timer.start(0)
+                if active:
+                    self._sync_timer.start(0)
                 return
             self._fallback_to_rhi(exc)
             return
