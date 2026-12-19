@@ -17,7 +17,7 @@
   间距同源。
 """
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QColorDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
@@ -56,6 +56,7 @@ class _SwatchButton(QPushButton):
         super().__init__(parent)
         self._color = QColor(T("color.primary"))
         self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
         ThemeManager.instance().theme_changed.connect(self.update)
 
     def set_color(self, color: QColor) -> None:
@@ -81,10 +82,20 @@ class _SwatchButton(QPushButton):
                    else QColor(T("color.text.disabled")))
         p.drawRoundedRect(rect, radius, radius)
         # 边框（深色 / 浅色块上均可见）
-        pen_color = QColor(T("color.border.strong"))
-        p.setPen(pen_color)
+        border = "color.border.strong"
+        if self.isEnabled():
+            if self.isDown():
+                border = "color.primary.pressed"
+            elif self.underMouse():
+                border = "color.primary.hover"
+        p.setPen(QColor(T(border)))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(rect, radius, radius)
+        if self.isEnabled() and self.hasFocus():
+            # 焦点线放在色块外侧，用户选择的颜色可与焦点色完全相同。
+            p.setPen(QColor(T("color.focus")))
+            frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            p.drawRoundedRect(frame, radius + inset, radius + inset)
         p.end()
 
 
@@ -126,6 +137,7 @@ class ColorPicker(SizeMixin, QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(int(T("layout.inline.gap")))
         self._swatch = _SwatchButton(self)
+        self.setFocusProxy(self._swatch)
         self._swatch.set_color(self._color)
         self._swatch.clicked.connect(self._open_dialog)
         layout.addWidget(self._swatch)
