@@ -12,12 +12,14 @@ sys.path.insert(0, str(ROOT))
 os.environ.pop("QT_QPA_PLATFORM", None)
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QEvent, QPointF
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import passive, send_mouse
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -27,13 +29,20 @@ ThemeManager.instance().apply(app)
 def check(name):
     def decorate(function):
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
             print(f"  [失败] {name}")
             traceback.print_exc()
     return decorate
+
+
+def passive_canvas(graph):
+    canvas = BlueprintCanvas(graph)
+    passive(canvas)
+    return canvas
 
 
 @check("流动边独立更新，网格和节点场景复用")
@@ -48,7 +57,7 @@ def _():
     graph.add_node(first)
     graph.add_node(second)
     graph.add_edge("a", "out", "b", "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(900, 600)
     canvas.show()
     viewport = CanvasBlueprintViewport(canvas, parent=canvas)
@@ -104,7 +113,7 @@ def _():
         graph.add_node(node)
         if index:
             graph.add_edge(str(index - 1), "out", str(index), "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     try:
         canvas._edge_widgets = EdgeMap(canvas._edge_widgets)
         moving, selected, hovered = list(canvas._edge_widgets.values())[:3]
@@ -145,7 +154,7 @@ def _():
     graph.add_node(first)
     graph.add_node(second)
     graph.add_edge("a", "out", "b", "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(900, 600)
     canvas.show()
     app.processEvents()
@@ -201,7 +210,7 @@ def _():
     graph = BlueprintGraph()
     node = BlueprintNode("perf", "节点", node_id="node")
     graph.add_node(node)
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(600, 400)
     canvas.show()
     app.processEvents()
@@ -238,7 +247,7 @@ def _():
     graph.add_node(first)
     graph.add_node(second)
     edge = graph.add_edge("a", "out", "b", "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(600, 400)
     canvas.show()
     app.processEvents()
@@ -276,7 +285,7 @@ def _():
         graph.add_node(node)
     graph.add_edge("source", "out", "target-a", "in")
     graph.add_edge("source", "out", "target-b", "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(800, 500)
     canvas.show()
     app.processEvents()
@@ -312,7 +321,7 @@ def _():
     graph.add_node(first)
     graph.add_node(second)
     graph.add_edge("a", "out", "b", "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(680, 430)
     canvas.show()
     viewport = canvas._viewport
@@ -364,7 +373,7 @@ def _():
         graph.add_node(node)
     first_edge = graph.add_edge("0", "out", "1", "in")
     last_edge = graph.add_edge("1", "out", "2", "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(880, 480)
     canvas.show()
     viewport = canvas._viewport
@@ -428,10 +437,7 @@ def _():
         graph.add_node(node)
         if i:
             graph.add_edge(str(i - 1), "out", str(i), "in")
-    canvas = BlueprintCanvas(graph)
-    canvas.setAttribute(Qt.WA_ShowWithoutActivating)
-    canvas.setWindowFlag(Qt.WindowTransparentForInput)
-    canvas.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
+    canvas = passive_canvas(graph)
     canvas.resize(817, 532)
     canvas.show()
     canvas.set_zoom(0.65)
@@ -521,7 +527,7 @@ def _():
         graph.add_node(node)
     for i in range(150):
         graph.add_edge(str(i), "out", str(i + 1), "in")
-    canvas = BlueprintCanvas(graph)
+    canvas = passive_canvas(graph)
     canvas.resize(860, 560)
     canvas.set_zoom(0.4)
     canvas.center_on("74")
@@ -581,10 +587,7 @@ def _():
         graph.add_node(node)
     for i in range(79):
         graph.add_edge(str(i), "out", str(i + 1), "in")
-    canvas = BlueprintCanvas(graph)
-    canvas.setAttribute(Qt.WA_ShowWithoutActivating)
-    canvas.setWindowFlag(Qt.WindowTransparentForInput)
-    canvas.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
+    canvas = passive_canvas(graph)
     canvas.resize(853, 513)
     canvas.show()
     canvas.fit_view()
@@ -669,8 +672,8 @@ def _():
             QTest.qWait(100)
         for canceled in (True, False):
             start = QPoint(8, 8)
-            QTest.mousePress(viewport, Qt.LeftButton, pos=start)
-            QTest.mouseMove(viewport, QPoint(280, 174))
+            send_mouse(viewport, QEvent.MouseButtonPress, viewport.mapToGlobal(start))
+            send_mouse(viewport, QEvent.MouseMove, viewport.mapToGlobal(QPoint(280, 174)))
             QTest.qWait(160)
             first = viewport._drag_source
             layer = viewport._drag_canvas
@@ -679,7 +682,7 @@ def _():
             compare()
             commands = viewport._static_scene.commands
             previous_overlay = viewport._overlay_scene
-            QTest.mouseMove(viewport, QPoint(384, 276))
+            send_mouse(viewport, QEvent.MouseMove, viewport.mapToGlobal(QPoint(384, 276)))
             QTest.qWait(135)
             assert viewport._static_scene.commands is commands
             assert viewport._overlay_scene is not previous_overlay
@@ -692,7 +695,7 @@ def _():
             compare()
             if canceled:
                 QTest.keyClick(canvas, Qt.Key_Escape)
-            QTest.mouseRelease(viewport, Qt.LeftButton, pos=QPoint(460, 277))
+            send_mouse(viewport, QEvent.MouseButtonRelease, viewport.mapToGlobal(QPoint(460, 277)))
             QTest.qWait(165)
             assert canvas._band is None and viewport._overlay_scene is None
             assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
