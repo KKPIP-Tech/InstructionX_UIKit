@@ -306,11 +306,16 @@ class StreamSession:
         self._timer = QTimer(chart)
         self._timer.setInterval(max(1, int(interval * 1000)))
         self._timer.timeout.connect(self._on_tick)
+        # 图表销毁时，连接到图表自身的槽可能已被 Qt 断开。定时器由
+        # 图表持有，直接监听其销毁即可让外部仍持有的会话同步失效。
+        self._timer.destroyed.connect(self._detach)
         self._timer.start()
 
     # -- 写侧（任意线程） -------------------------------------------------
     def write(self, values) -> int:
         """写入一个或多个点；返回写入点数。可在任意线程调用，不阻塞。"""
+        if not self._alive:
+            return 0
         n = self.ring.write(values)
         if n:
             self.coalescer.push(values)
@@ -366,14 +371,13 @@ class StreamSession:
     def set_active(self, active: bool) -> None:
         """切换页面激活状态；恢复后只使用有界缓冲中的最新窗口。"""
         active = bool(active)
-        if active == self._active:
+        if not self._alive or active == self._active:
             return
         self._active = active
         if not active:
             self._timer.stop()
             return
-        if self._alive:
-            self._timer.start()
+        self._timer.start()
         self._last_axis_sync = None
         data = self.ring.read()
         if data is not None:
@@ -505,14 +509,24 @@ class StreamSession:
         return 0 if renderers else -1
 
     # -- 生命周期 ---------------------------------------------------------
+    def _detach(self, *_args) -> None:
+        """结束后不再参与图表的停用和恢复，也不保留待处理批次。"""
+        self._alive = False
+        self._active = False
+        self.coalescer.reset()
+        sessions = getattr(self.chart, "_streams", None)
+        if sessions and self in sessions:
+            sessions.remove(self)
+
     def close(self) -> None:
         """停止会话并释放定时器（不修改图表已显示的数据）。"""
         if not self._alive:
             return
-        self._alive = False
+        self._detach()
         try:
             self._timer.stop()
             self._timer.timeout.disconnect(self._on_tick)
+            self._timer.deleteLater()
         except (RuntimeError, TypeError):
             pass
 

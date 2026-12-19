@@ -1233,23 +1233,11 @@ class ChartWidget(QWidget):
         from .stream import StreamSession
         sess = StreamSession(self, series=series, window=window,
                              interval=interval, auto_scale=auto_scale)
-        # 图表销毁时自动停掉会话定时器，避免悬空定时器继续回调
+        # 仅保留未关闭的会话，切页时不能把历史数据重新写回图表。
         self._streams = getattr(self, "_streams", None) or []
         self._streams.append(sess)
         sess.set_active(self._ui_active and self.isVisible() and not self._resize_preview.active)
-        if not getattr(self, "_stream_cleanup_hooked", False):
-            self._stream_cleanup_hooked = True
-            self.destroyed.connect(self._close_streams)
         return sess
-
-    def _close_streams(self, *_args) -> None:
-        """关闭全部实时会话（图表销毁路径，保守清理）。"""
-        for s in list(getattr(self, "_streams", None) or []):
-            try:
-                s.close()
-            except Exception:  # noqa: BLE001 - 清理路径不得抛异常
-                pass
-        self._streams = []
 
     # ------------------------------------------------------------- 内部构建
     def _rebuild(self) -> None:
