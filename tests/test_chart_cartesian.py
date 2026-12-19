@@ -243,6 +243,49 @@ def _():
     chart.deleteLater()
 
 
+@check("混合图先算堆叠正负值、K 线与箱线极值，折线坐标不受系列顺序影响")
+def _():
+    line = {"type": "line", "data": [15, 9, 30]}
+    for others in (
+        [{"type": "bar", "stack": "组", "data": [50, -12, 7]},
+         {"type": "bar", "stack": "组", "data": [50, -20, -9]}],
+        [{"type": "candlestick", "data": [[15, 20, -32, 100]] * 3}],
+        [{"type": "boxplot", "data": [[-32, 20, 40, 60, 100]] * 3}],
+    ):
+        previous = None
+        for first in (True, False):
+            series = [line, *others] if first else [*others, line]
+            chart, _ = make_chart({"animation": False, "series": series,
+                                   "xAxis": {"type": "category", "data": []}})
+            coord = chart.primary_coord()
+            assert coord.x_axis._band_count() == 3
+            assert coord.y_axis.vmin <= -32 and coord.y_axis.vmax >= 100
+            points = chart.series_renderers[0 if first else -1]._points
+            assert points == [coord.map_point(i, y) for i, y in enumerate(line["data"])]
+            if previous is not None:
+                assert points == previous
+            previous = points
+            chart.close()
+
+
+@check("水平条按实际数据范围缩放，空类别按行留位并保持窗口")
+def _():
+    for labels in ([], CATS[:3]):
+        chart, _ = make_chart({"animation": False, "xAxis": {"type": "value"},
+                               "yAxis": {"type": "category", "data": labels},
+                               "series": [{"type": "bar", "data": [10, 60, 100]}],
+                               "dataZoom": [{"type": "inside", "start": 20, "end": 80}]})
+        coord = chart.primary_coord()
+        for _frame in range(3):
+            chart._layout_all(force=True)
+            assert coord._full_x_range == (0, 100)
+            assert (coord.x_axis.vmin, coord.x_axis.vmax) == (20, 80)
+            bars = chart.series_renderers[0]._bars
+            assert all(coord.plot.top() < b["center"] < coord.plot.bottom() for b in bars)
+            assert [b["rect"].intersects(coord.plot) for b in bars] == [False, True, True]
+        chart.close()
+
+
 @check("bar：yAxis category 自动水平条形")
 def _():
     chart, img = make_chart({
