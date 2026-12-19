@@ -118,8 +118,8 @@ def exercise_controls(window, page, charts):
     assert calendars == 2
 
 
-def exercise_live(window, page, massive):
-    """通过侧栏切页，检查采样、计时、绘制均回到同一会话。"""
+def exercise_live(window, page, massive, charts):
+    """切页和最小化后检查采样、计时、绘制均回到同一会话。"""
     chart = massive.chart
     top = chart.mapTo(page.widget(), QPoint()).y()
     page.verticalScrollBar().setValue(top - (page.viewport().height() - chart.height()) // 2)
@@ -147,6 +147,18 @@ def exercise_live(window, page, massive):
         assert session.ring.total_written >= paused + 64 and massive._live_elapsed() > elapsed
         QTest.qWait(250)
         inspect_rows(window, page, [chart], "实时采集暂停并恢复后")
+        window.showMinimized()
+        paused, elapsed = session.ring.total_written, massive._live_elapsed()
+        QTest.qWait(350)
+        assert window.isMinimized() and all(not item._ui_active for item in charts)
+        assert not sensor.isRunning() and not massive._fps_timer.isActive()
+        assert not session._timer.isActive() and session.ring.total_written == paused
+        assert massive._live_elapsed() == elapsed
+        window.showNormal()
+        QTest.qWait(450)
+        assert massive._sess is session and session.ring.total_written > paused
+        assert sensor.isRunning() and massive._fps_timer.isActive() and session._timer.isActive()
+        inspect_rows(window, page, charts, "最小化并还原")
     finally:
         massive.stop()
 
@@ -216,7 +228,7 @@ def exercise(window):
             wall.clear_button.click()
             QTest.qWait(120)
             assert not wall.charts and len(page.findChildren(ChartWidget)) == 28
-            exercise_live(window, page, massive)
+            exercise_live(window, page, massive, charts)
             assert not invalid, ("图表绘制时无数据或尺寸过期", invalid[:8])
             print(f"[通过] 检查 {sum(counts.values())} 次绘制，首帧、布局和换肤均有对应场景")
     finally:
