@@ -68,6 +68,9 @@ _MERGE_GAP = 1
 #: 锚点分治，避免 SequenceMatcher 在大量相似行上的 O(n²) 退化。
 _DIFF_BRUTE_LIMIT = 250_000
 
+#: 字符级匹配单独限量，保留原有的长行前后缀剔除边界与行配对规则。
+_CHAR_BRUTE_LIMIT = 65_536
+
 #: replace 行块内部的相似度对齐上限；超过则退回逐行配对，避免大块
 #: O(n*m) 的相似度计算。
 _REPLACE_ALIGN_LIMIT = 40_000
@@ -156,6 +159,92 @@ def _merge_opcodes(ops):
     return out
 
 
+class _LongLineMatcher(difflib.SequenceMatcher):
+    """长行用后缀自动机找最长公共子串，其余分段和操作序列仍由 difflib 生成。
+
+    仅用于没有忽略字符且关闭 autojunk 的文本。等长匹配优先取旧行中最早
+    的位置，再取新行中最早的位置，与 SequenceMatcher 的选择顺序一致。
+    """
+
+    def __init__(self, old, new):
+        super().__init__(None, old, new, autojunk=False)
+        self._previous = None
+
+    def find_longest_match(self, alo=0, ahi=None, blo=0, bhi=None):
+        ahi = len(self.a) if ahi is None else ahi
+        bhi = len(self.b) if bhi is None else bhi
+        if alo >= ahi or blo >= bhi:
+            return difflib.Match(alo, blo, 0)
+
+        # 子区间的最长匹配不会超过父区间。密集的短替换常常重复同一
+        # 长度。按旧行从左到右只试前四个起点，命中上限时取新行最早位置。
+        if self._previous:
+            a, b, a0, a1, b0, b1, bound = self._previous
+            if (a is self.a and b is self.b and bound
+                    and a0 <= alo <= ahi <= a1 and b0 <= blo <= bhi <= b1):
+                for i in range(alo, min(alo + 4, ahi - bound + 1)):
+                    j = self.b.find(self.a[i:i + bound], blo, bhi)
+                    if j >= 0:
+                        return difflib.Match(i, j, bound)
+
+        # 在较短的一侧建索引。转移和后缀链接只存整数，返回后即可释放。
+        index_old = ahi - alo < bhi - blo
+        if index_old:
+            source, first, stop = self.a, alo, ahi
+            target, begin, end = self.b, blo, bhi
+        else:
+            source, first, stop = self.b, blo, bhi
+            target, begin, end = self.a, alo, ahi
+        edges, links, lengths, ends = [{}], [-1], [0], [first - 1]
+        last = 0
+        for pos in range(first, stop):
+            ch = source[pos]
+            current = len(edges)
+            edges.append({})
+            links.append(0)
+            lengths.append(lengths[last] + 1)
+            ends.append(pos)
+            p, last = last, current
+            while p >= 0 and ch not in edges[p]:
+                edges[p][ch] = current
+                p = links[p]
+            if p < 0:
+                continue
+            q = edges[p][ch]
+            if lengths[p] + 1 == lengths[q]:
+                links[current] = q
+                continue
+            # 分裂状态时继承原串的最早结束位置，保证同长子串的定位稳定。
+            clone = len(edges)
+            edges.append(edges[q].copy())
+            links.append(links[q])
+            lengths.append(lengths[p] + 1)
+            ends.append(ends[q])
+            while p >= 0 and edges[p].get(ch) == q:
+                edges[p][ch] = clone
+                p = links[p]
+            links[current] = links[q] = clone
+
+        state = size = best = 0
+        left, right = alo, blo
+        for pos in range(begin, end):
+            ch = target[pos]
+            while state and ch not in edges[state]:
+                state = links[state]
+                size = lengths[state]
+            state = edges[state].get(ch, 0)
+            size = size + 1 if state else 0
+            if not size or size < best:
+                continue
+            i, j = ends[state] - size + 1, pos - size + 1
+            if not index_old:
+                i, j = j, i
+            if size > best or (i, j) < (left, right):
+                left, right, best = i, j, size
+        self._previous = self.a, self.b, alo, ahi, blo, bhi, best
+        return difflib.Match(left, right, best)
+
+
 def _line_matcher(old: str, new: str):
     """长行先剔除相同前后缀，避免重复字符在巨大匹配表中两两比较。"""
     start = end = 0
@@ -166,8 +255,11 @@ def _line_matcher(old: str, new: str):
             start += 1
         while end < common - start and old[n - end - 1] == new[m - end - 1]:
             end += 1
-    matcher = difflib.SequenceMatcher(None, old[start:n - end], new[start:m - end],
-                                      autojunk=False)
+    left, right = old[start:n - end], new[start:m - end]
+    if len(left) * len(right) > _CHAR_BRUTE_LIMIT:
+        matcher = _LongLineMatcher(left, right)
+    else:
+        matcher = difflib.SequenceMatcher(None, left, right, autojunk=False)
     return start, end, matcher
 
 
