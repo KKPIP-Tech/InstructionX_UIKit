@@ -185,6 +185,90 @@ def _():
             dispose(widget)
 
 
+@check("进度条提前合成或同步后又有写入时，当帧使用最新折线且不补画旧版本")
+def _():
+    import numpy as np
+    from unittest.mock import patch
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QProgressBar, QVBoxLayout, QWidget
+
+    window = QWidget()
+    passive(window)
+    layout = QVBoxLayout(window)
+    charts = [ChartWidget(window) for _ in range(2)]
+    base = np.arange(20000) % 23
+    for chart in charts:
+        layout.addWidget(chart)
+        chart.set_option({
+            "animation": False, "xAxis": {"type": "value"},
+            "yAxis": {"type": "value", "min": 0, "max": 100},
+            "series": [{"type": "line", "showSymbol": False, "data": base}],
+        })
+    bar = QProgressBar(window)
+    layout.addWidget(bar)
+    window.resize(840, 600)
+    window.show()
+    try:
+        assert QTest.qWaitForWindowExposed(window, 3000)
+        QTest.qWait(100)
+        chart, other = charts
+        view = chart._viewport
+        frames = []
+        view.frameSubmitted.connect(lambda: frames.append(1))
+        untouched = len(other._viewport.sync_times)
+
+        def check_latest(offset):
+            assert frames, "更新请求没有提交"
+            model = view._line_views[0]
+            indices, data = model._renderer._gpu_entries
+            assert np.array_equal(data, indices % 23 + offset)
+            assert model._screen_geometry is model._renderer._gpu_geometry
+            assert view._canvas_renderer._views[0]._screen_geometry is model._screen_geometry
+            assert not view._sync_dirty and not view._sync_timer.isActive()
+            assert len(other._viewport.sync_times) == untouched, "同窗静态图不应重新布局"
+
+        for offset in (1, 8, 15, 22):
+            count = len(view.sync_times)
+            frames.clear()
+            for value in range(offset, offset + 4):
+                assert chart.set_stream_data(base + value)
+            pending = offset % 2 == 0
+            if pending:
+                view._sync_now()
+                assert chart.set_stream_data(base + offset + 4)
+            # 限定在该窗口的 UpdateRequest，禁止先跑完定时器再检查。
+            bar.setValue(offset * 3)
+            QCoreApplication.sendPostedEvents(window, QEvent.UpdateRequest)
+            check_latest(offset + 3 + int(pending))
+            assert len(view.sync_times) == count + 1 + int(pending)
+        count = len(view.sync_times)
+        chart.on_ui_deactivated()
+        assert chart.set_stream_data(base + 41)
+        bar.setValue(90)
+        QTest.qWait(60)
+        assert len(view.sync_times) == count
+        frames.clear()
+        chart.on_ui_activated()
+        QTest.qWait(100)
+        check_latest(41)
+        # 不能在 paintEvent 的调用栈内直接销毁或替换视口。
+        with patch.object(view, "_prepare_chart_scene", side_effect=NotImplementedError(
+                "测试能力不足")), patch.object(view, "_fallback_to_rhi") as fallback:
+            assert chart.set_stream_data(base + 45)
+            QCoreApplication.sendPostedEvents(window, QEvent.UpdateRequest)
+            assert view._sync_dirty and view._sync_timer.isActive()
+            assert not view._waiting_for_frame and not fallback.called
+            QTest.qWait(60)
+            fallback.assert_called_once()
+        frames.clear()
+        view.update()
+        QTest.qWait(100)
+        check_latest(45)
+    finally:
+        dispose(window)
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
