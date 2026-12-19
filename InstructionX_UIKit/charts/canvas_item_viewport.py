@@ -171,6 +171,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._renderer_ids = ()
         self._line_views = []
         self._static_scene = None
+        self._prepared_size = None
+        self._prepared_version = None
         self._component_scene = None
         self._overlay_scene = None
         self._tooltip_scene = None
@@ -194,7 +196,11 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
     _line_models = staticmethod(CanvasLineChartViewport._line_models)
 
     def _model_for(self, renderer, coord):
-        return CanvasLineViewport(renderer, coord, self)
+        model = CanvasLineViewport(renderer, coord, self)
+        # 此处只复用折线几何，实际绘制由外层视口完成。父级首次显示时
+        # Qt 会连带显示未显式隐藏的子控件，不能让它多叠一层小画布。
+        model.hide()
+        return model
 
     def _sync_structure(self):
         current = self._line_models(self._chart.series_renderers)
@@ -354,11 +360,18 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._waiting_for_frame = True
         started = time.perf_counter()
         try:
-            self._sync_structure()
-            component_scene_key(self._chart)
+            self._prepare_chart_scene()
         except NotImplementedError as exc:
             self._fallback_to_rhi(exc)
             return
+        super().update()
+        self.sync_times.append((time.perf_counter() - started) * 1000)
+        del self.sync_times[:-120]
+
+    def _prepare_chart_scene(self):
+        """在 GUI 线程准备当前尺寸的绘制数据，不发起重绘或替换视口。"""
+        self._sync_structure()
+        component_scene_key(self._chart)
         self._chart._layout_all()
         for model in self._line_views:
             self._sync_series_model(model)
@@ -373,9 +386,8 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         elif self._tooltip_scene is None or self._tooltip_scene.key != tooltip_scene.key:
             self._tooltip_scene = tooltip_scene
         self._overlay_scene = self._tooltip_scene
-        super().update()
-        self.sync_times.append((time.perf_counter() - started) * 1000)
-        del self.sync_times[:-120]
+        self._prepared_size = self._chart.size()
+        self._prepared_version = self._chart._opt_version
 
     def _fallback_to_rhi(self, reason):
         chart = self._chart
