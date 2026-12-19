@@ -5,6 +5,7 @@
 """
 
 import argparse
+import gc
 import json
 from pathlib import Path
 import sys
@@ -115,8 +116,15 @@ def measure(page, node_id, hold_ms):
 
     connection = canvas.selection_settled.connect(on_settled)
     capture = canvas._viewport.frameSubmitted.connect(on_frame)
+    collections = []
+
+    def observe_gc(phase, info):
+        collections.append((perf_counter(), phase, info["generation"]))
+
+    gc.callbacks.append(observe_gc)
     try:
         began, pressed, moved, released = gesture(canvas, press, trace, settled, hold_ms)
+        gc.callbacks.remove(observe_gc)
         if hold_ms:
             assert selection, "按住期间未提交选中状态"
         assert trace.release is not None and canvas._drag is None
@@ -132,8 +140,22 @@ def measure(page, node_id, hold_ms):
         # 按住期间没有位移请求，分开评估按下反馈和第一笔位移，避免掩盖选中卡顿。
         intervals = np.diff([moved if hold_ms else began, *frames, trace.final_frame]) * 1000
         middle, p95, worst = np.percentile(intervals, [50, 95, 100])
+        # 用同一时钟记录事件和匹配的画面。保留未匹配的输入，不能用下一帧冒充。
+        def elapsed(stamp):
+            return (stamp - began) * 1000
+
+        submissions = {index: stamp for index, stamp, _ in trace.frames if stamp < released}
+        raw = [{"input_ms": elapsed(stamp),
+                "submitted_ms": elapsed(submissions[i]) if i in submissions else None}
+               for i, (stamp, _) in enumerate(trace.moves)]
         result = {
             "node": widget.node.type_name, "zoom": canvas.zoom(),
+            "start_counter": began,
+            "first_dispatch_ms": elapsed(moved), "release_dispatch_ms": elapsed(released),
+            "final_submission_ms": elapsed(trace.final_frame),
+            "trace": raw,
+            "gc": [{"at_ms": elapsed(t), "phase": phase, "generation": generation}
+                   for t, phase, generation in collections],
             "hold_ms": hold_ms, "actual_hold_ms": (moved - pressed) * 1000,
             "selection_ms": (selection[0] - began) * 1000 if selection else None,
             "move_to_submit_ms": (frames[0] - moved) * 1000,
@@ -147,6 +169,8 @@ def measure(page, node_id, hold_ms):
             "position_error": error,
         }
     finally:
+        if observe_gc in gc.callbacks:
+            gc.callbacks.remove(observe_gc)
         canvas._viewport.disconnect(capture)
         canvas.disconnect(connection)
         trace.detach()
