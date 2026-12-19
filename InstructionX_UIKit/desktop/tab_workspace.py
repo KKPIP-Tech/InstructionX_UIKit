@@ -3,13 +3,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QTabBar, QTabWidget, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QWidget
+
+from .._tab_bar import _TabBar, _TabContainer
 
 __all__ = ["TabWorkspace"]
 
 
-class TabWorkspace(QTabWidget):
+class TabWorkspace(_TabContainer):
     """管理稳定 tab ID 和内容 QWidget 的标签工作区。
 
     标签的标题、内容和业务状态都由调用方提供。移除标签时组件会解除内容
@@ -35,6 +37,15 @@ class TabWorkspace(QTabWidget):
         self.setUsesScrollButtons(True)
         self.tabCloseRequested.connect(self._on_tab_close_requested)
 
+    def setTabsClosable(self, closable):
+        """恢复全局关闭入口时保留每个固定标签的限制。"""
+        super().setTabsClosable(closable)
+        self._closable = bool(closable)
+        if self._closable and isinstance(self.tabBar(), _TabBar):
+            for index in range(self.count()):
+                if self.widget(index).property("uikclosable") is False:
+                    self.tabBar().remove_close_button(index)
+
     def add_tab(
         self,
         tab_id: str,
@@ -56,8 +67,8 @@ class TabWorkspace(QTabWidget):
         index = self.addTab(widget, str(title))
         widget_closable = self._closable if closable is None else bool(closable)
         widget.setProperty("uikclosable", widget_closable)
-        if self._closable and not widget_closable:
-            self.tabBar().setTabButton(index, QTabBar.RightSide, None)
+        if self._closable and not widget_closable and isinstance(self.tabBar(), _TabBar):
+            self.tabBar().remove_close_button(index)
         return index
 
     def tab_id(self, index: int) -> str | None:

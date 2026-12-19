@@ -16,8 +16,9 @@
 ======== ==================== ====================================
 """
 
-from PySide6.QtWidgets import QStackedWidget, QTabWidget, QWidget
+from PySide6.QtWidgets import QStackedWidget, QWidget
 
+from .._tab_bar import _TabContainer
 from ..theme import T, ThemeManager, set_property
 from shiboken6 import isValid as _shiboken_is_valid
 
@@ -41,7 +42,7 @@ __all__ = ["Tabs"]
 #: QTabWidget 内部 QStackedWidget 的 objectName（Qt 内部约定）。
 _STACK_NAME = "qt_tabwidget_stackedwidget"
 
-class Tabs(QTabWidget):
+class Tabs(_TabContainer):
     """标签页容器，支持 line / card / segmented 三种样式。
 
     用途：在同一区域内切换多组内容页。
