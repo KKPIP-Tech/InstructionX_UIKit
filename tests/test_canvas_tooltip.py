@@ -14,7 +14,9 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
@@ -42,20 +44,6 @@ def check(name):
             print(f"  [失败] {name}")
             traceback.print_exc()
     return decorate
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("tooltip 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -113,10 +101,10 @@ def _():
     chart.anim.stop()
     chart.anim.set_progress(1.0)
     chart.resize(900, 600)
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasItemLineChartViewport)
-    chart.activateWindow()
     destination = ROOT / "temp" / "canvas_tooltip"
     destination.mkdir(parents=True, exist_ok=True)
     try:

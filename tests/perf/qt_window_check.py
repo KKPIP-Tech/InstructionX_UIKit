@@ -4,9 +4,10 @@
 from contextlib import contextmanager
 from pathlib import Path
 import sys
+import time
 
 from PySide6.QtCore import QCoreApplication, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 
 
 @contextmanager
@@ -30,6 +31,20 @@ def checked_callbacks():
         sys.excepthook = previous
         if failures and sys.exc_info()[0] is None:
             raise AssertionError(f"Qt 回调异常，验收失败：{failures[0]}")
+
+
+def grab_canvas(viewport, timeout_ms=6000):
+    """取一次异步回读，不留下可中止下一次测试的应用退出计时器。"""
+    from PySide6.QtTest import QTest
+
+    frames = []
+    deadline = time.monotonic() + timeout_ms / 1000
+    viewport.grab_canvas(lambda image: frames.append(image.copy()))
+    while not frames and time.monotonic() < deadline:
+        QTest.qWait(2)
+    if not frames or frames[0].isNull():
+        raise AssertionError(f"{type(viewport).__name__} 未返回有效画面")
+    return frames[0].convertToFormat(QImage.Format_RGBA8888)
 
 
 def activate_window(widget):
