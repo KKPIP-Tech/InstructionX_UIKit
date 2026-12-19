@@ -431,6 +431,7 @@ class CodeEditor(QWidget):
         self._search_index = -1
         #: 括号层级着色的每块起始深度缓存（None 表示需重建）
         self._bracket_depth_cache = None
+        self._unindented_plain_text = False
         self._last_selection = None
         self._completion_provider = None       # 全局 fallback provider
         self._completion_providers = {}        # language -> provider
@@ -674,8 +675,22 @@ class CodeEditor(QWidget):
     def set_text(self, text: str) -> None:
         """设置全部文本（按「新文档」语义重置行级状态）。"""
         self._begin_document_reset()
+        doc = self._text.document()
+        revision = doc.revision()
         self._text.setPlainText(text)
+        if (doc.revision() == revision + 1 and not doc.maximumBlockCount()
+                and isinstance(text, str) and "\r" not in text
+                and doc.blockCount() == text.count("\n") + 1):
+            self._remember_plain_structure(text)
         self._end_document_reset()
+
+    def _remember_plain_structure(self, text):
+        """已知其余部分无缩进、无括号时，只需检查新文本即可确定折叠与括号层级。"""
+        if (not text.startswith((" ", "\t", "\u00a0"))
+                and not any("\n" + ch in text for ch in " \t\u00a0")
+                and not any(ch in text for ch in _BRACKETS)):
+            self._unindented_plain_text = True
+            self._bracket_depth_cache = [0] * self._text.blockCount()
 
     def _replace_readonly_rows(self, rows: range, lines: list) -> None:
         """仅供只读差异视图回滚。用 Qt 块位置替换连续行，保留全文重置语义。"""
@@ -689,6 +704,9 @@ class CodeEditor(QWidget):
                 end += 1
             elif start:
                 start -= 1
+        plain = self._unindented_plain_text
+        revision = doc.revision()
+        expected_rows = doc.blockCount() - len(rows) + len(lines)
         self._begin_document_reset()
         undo = doc.isUndoRedoEnabled()
         try:
@@ -704,6 +722,9 @@ class CodeEditor(QWidget):
         finally:
             doc.setUndoRedoEnabled(undo)
         doc.setModified(False)
+        if (plain and doc.revision() == revision + 1 and doc.blockCount() == expected_rows
+                and not doc.maximumBlockCount()):
+            self._remember_plain_structure(text)
         self._text.setTextCursor(QTextCursor(doc))
         self._text.verticalScrollBar().setValue(0)
         self._text.horizontalScrollBar().setValue(0)
@@ -727,6 +748,7 @@ class CodeEditor(QWidget):
         self._folded.clear()
         self._fold_points = {}
         self._bracket_depth_cache = None
+        self._unindented_plain_text = False
         self._last_selection = None
         self._regions.clear_all()
 
@@ -736,7 +758,8 @@ class CodeEditor(QWidget):
         self._fold_timer.stop()
         self._search_timer.stop()
         self._bracket_timer.stop()
-        self._recompute_folds(new_document=True)
+        if not self._unindented_plain_text:
+            self._recompute_folds(new_document=True)
         self._gutter.refresh()
         self._minimap.schedule_refresh()
         self._regions.set_current_line(self._text.textCursor().position())
@@ -918,6 +941,7 @@ class CodeEditor(QWidget):
             self._clear_multi()
 
     def _on_contents_changed(self) -> None:
+        self._unindented_plain_text = False
         self.text_edited.emit()
         self._bracket_depth_cache = None
         self._fold_timer.start()
