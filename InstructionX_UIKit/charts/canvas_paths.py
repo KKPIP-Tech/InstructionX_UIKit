@@ -5,7 +5,6 @@
 """
 
 from PySide6.QtCanvasPainter import QCanvasPath
-from PySide6.QtCore import QPointF
 from PySide6.QtGui import QPainterPath
 
 __all__ = ["line_path", "line_paths", "line_path_arrays", "path_from_qpainter",
@@ -83,21 +82,22 @@ def line_paths(points) -> list[QCanvasPath]:
 
 def path_from_qpainter(path: QPainterPath, close=False) -> QCanvasPath:
     """保留 ``QPainterPath`` 的直线与三次贝塞尔命令及点序。"""
-    command_count = sum(path.elementAt(index).type != QPainterPath.CurveToDataElement
-                        for index in range(path.elementCount()))
-    result = QCanvasPath(command_count, path.elementCount() * 2)
-    for index in range(path.elementCount()):
+    # 每个元素含一对坐标。三次曲线一次消费三个元素，控制点不再单独遍历。
+    # PySide6 的路径命令可直接接收 QPainterPath.Element。
+    count = path.elementCount()
+    result = QCanvasPath(count, count * 2)
+    index = 0
+    while index < count:
         element = path.elementAt(index)
-        point = QPointF(element.x, element.y)
-        if element.type == QPainterPath.MoveToElement:
-            result.moveTo(point)
-        elif element.type == QPainterPath.LineToElement:
-            result.lineTo(point)
-        elif element.type == QPainterPath.CurveToElement:
-            control2 = path.elementAt(index + 1)
-            end = path.elementAt(index + 2)
-            result.bezierCurveTo(point, QPointF(control2.x, control2.y),
-                                 QPointF(end.x, end.y))
+        kind = element.type
+        if kind == QPainterPath.MoveToElement:
+            result.moveTo(element)
+        elif kind == QPainterPath.LineToElement:
+            result.lineTo(element)
+        elif kind == QPainterPath.CurveToElement:
+            result.bezierCurveTo(element, path.elementAt(index + 1), path.elementAt(index + 2))
+            index += 2
+        index += 1
     if close:
         result.closePath()
     return result
