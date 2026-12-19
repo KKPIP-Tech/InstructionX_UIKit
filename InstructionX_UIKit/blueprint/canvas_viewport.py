@@ -98,7 +98,6 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._scene_key = None
         self._flow_key = None
         self._selection_synced = False
-        self._release_after_paint = False
         self._reveal_pending = False
         self._direct_drag = None
         self._edge_groups = {}
@@ -106,6 +105,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
 
     def _reset_drag_layer(self):
         self._settling = ()
+        self._release_on_submit = False
         self._drag_canvas = None
         self._drag_image = None
         self._drag_source = None
@@ -335,6 +335,12 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self.update()
 
     def _emit_frames(self):
+        # 一次窗口合成可能先刷新纹理，再因子控件移动收到第二次绘制。
+        # 落点场景实际提交前，两次绘制都要沿用同一静止层。
+        if (self._release_on_submit
+                and self._canvas_renderer._component_scene is self._component_scene):
+            self._release_on_submit = False
+            self._sync_dirty = True
         # 其他控件也可能触发整窗提交。只接收本次松手后实际绘制过的帧，
         # 并在退出绘制调用栈后通知宿主，避免在提交期间增删控件。
         if self._selection_synced:
@@ -364,10 +370,6 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         super()._draw_canvas(painter)
         timer = self._canvas._selection_timer
         self._selection_synced = timer.isActive() and timer.interval() > 0
-        if self._release_after_paint:
-            # 已用静止层画出最终落点，下一次提交后才能释放缓存。
-            self._release_after_paint = False
-            self._sync_dirty = True
 
     def _sync_blueprint_scene(self, *, painting):
         # 首次显示或换肤时，父画布可见后可能先绘制再收到子视口激活通知。
@@ -378,7 +380,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._reveal_pending = False
         self._sync_timer.stop()
         self._sync_dirty = False
-        self._release_after_paint = False
+        self._release_on_submit = False
         self._waiting_for_frame = active
         started = time.perf_counter()
         key = blueprint_scene_key(self._canvas)
@@ -407,7 +409,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self._scene_key = key
             if settling and isinstance(component, _DragNodeScene):
                 # 这里不能直接标脏，否则开画时会把待提交的落点误当成旧帧。
-                self._release_after_paint = True
+                self._release_on_submit = True
             elif settling:
                 self._canvas._canvas_drag_edges = None
         elif (not key.panning and not self._canvas._drag_moved and self._canvas._band is None
