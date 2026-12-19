@@ -123,6 +123,83 @@ def _():
         chart.close()
 
 
+@check("长序列分桶保留有限极值和缺测位置，不跨缺口连线或退回全量点")
+def _():
+    from InstructionX_UIKit.charts.sampling import _line_sample_indices, sample_indices
+
+    rng = np.random.default_rng(4624)
+    for size, columns in ((3, 2), (50, 22), (256, 43), (2056, 160), (20000, 257)):
+        for fraction in (0., 0.02, 0.5, 0.95, 1.):
+            for invalid in (np.nan, np.inf, -np.inf):
+                data = rng.integers(-6, 7, size).astype(float)
+                data[rng.random(size) < fraction] = invalid
+                xs = np.arange(size, dtype=float)
+                xs[rng.random(size) < fraction] = invalid
+                for values, x in ((data, None), (data[::-1], None), (data, xs)):
+                    values.setflags(write=False)
+                    idx = _line_sample_indices(values, columns, x)
+                    assert idx.size <= 15 * columns and idx[0] >= 0 and idx[-1] < size
+                    assert (np.diff(idx) > 0).all()
+                    good = np.isfinite(values)
+                    if x is not None:
+                        good &= np.isfinite(x)
+                    if good.all():
+                        assert np.array_equal(idx, sample_indices(values, columns))
+                    kept = np.zeros(size, dtype=bool)
+                    kept[idx] = True
+                    for k in range(columns):
+                        start = -(-k * size // columns)
+                        stop = -(-(k + 1) * size // columns)
+                        valid = np.flatnonzero(good[start:stop]) + start
+                        assert kept[start:stop].any()
+                        if len(valid):
+                            assert kept[valid[values[valid].argmin()]]
+                            assert kept[valid[values[valid].argmax()]]
+                    for i, j in zip(idx, idx[1:]):
+                        if good[i] and good[j]:
+                            assert good[i:j].all()
+    alternating = np.resize([1., np.nan, -1., np.inf], 1500000)
+    assert len(_line_sample_indices(alternating, 1328)) <= 15 * 1328
+
+
+@check("坐标对、类目、单轴、缩放和样式切换保留断点及原始命中下标")
+def _():
+    values = np.full(20000, 45.)
+    values[8000:12000] = np.nan
+    values[12050:12054] = [-np.inf, np.inf, 54., 33.]
+    chart = make_chart(values)
+    try:
+        for mode in ("value", "category", "singleAxis"):
+            for pairs in (False, True):
+                data = np.column_stack((np.arange(len(values)), values)) if pairs else values
+                series = {"type": "line", "data": data, "showSymbol": False, "sampling": None}
+                if mode == "singleAxis":
+                    series["coordinateSystem"] = mode
+                chart.set_option({"animation": False, "singleAxis": {},
+                                  "xAxis": {"type": "value" if mode == "value" else "category"},
+                                  "yAxis": {"type": "value"}, "series": [series]})
+                chart._layout_all(force=True)
+                renderer = chart.series_renderers[0]
+                idx = renderer._data_indices
+                assert idx is not None and len(idx) < 20000
+                assert 12052 in idx and 12053 in idx
+                for original, point in zip(idx, renderer._points, strict=True):
+                    assert (point is None) == (not np.isfinite(values[original]))
+                assert renderer.value_at_index(8500) is None
+                if mode == "value":
+                    point = chart.primary_coord().map_point(12052, 54.)
+                    assert renderer.hit_test(point)["dataIndex"] == 12052
+                    chart.update_option({"xAxis": {"min": 12025, "max": 12085},
+                                         "series": [dict(series, smooth=True, areaStyle=True)]})
+                    renderer = chart.series_renderers[0]
+                    chart._layout_all(force=True)
+                    assert list(renderer._data_indices) == list(range(12023, 12088))
+                    assert [i for i, p in zip(renderer._data_indices, renderer._points)
+                            if p is None] == [12050, 12051]
+    finally:
+        chart.close()
+
+
 if __name__ == "__main__":
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)
