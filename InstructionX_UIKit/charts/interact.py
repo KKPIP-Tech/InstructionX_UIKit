@@ -630,10 +630,15 @@ class VisualMapComponent:
 
     def content_reserve(self, content: QRectF):
         """给色带、间距和端点数值预留右侧或底部区域。"""
-        width, height = self._label_metrics()
         if self.orient == "vertical":
+            width, _ = self._label_metrics()
             return min(max(0.0, content.width() - 1), _VM_BAR_W + 2 * _VM_GAP + width), 0.0
-        return 0.0, min(max(0.0, content.height() - 1), _VM_BAR_W + 2 * _VM_GAP + height)
+        return 0.0, min(max(0.0, content.height() - 1), self._bottom_reserve())
+
+    def _bottom_reserve(self):
+        if self.orient == "vertical":
+            return 0.0
+        return _VM_BAR_W + 2 * _VM_GAP + self._label_metrics()[1]
 
     def layout(self, rect: QRectF) -> None:
         # 传入的 rect 已经扣掉预留区。色带须从绘图区右边或下边向外排布。
@@ -924,6 +929,9 @@ class ToolboxComponent:
         self._buttons = []  # [(name, QRectF)]
 
     # -- 布局 ----------------------------------------------------------------
+    def _top_reserve(self):
+        return self.BTN + 8 if self.features else 0.0
+
     def layout(self, rect: QRectF) -> None:
         self._buttons = []
         n = len(self.features)

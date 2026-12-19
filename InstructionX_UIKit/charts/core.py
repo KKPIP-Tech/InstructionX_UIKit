@@ -26,6 +26,7 @@ C4 组件协议（components.py / interact.py）：
 """
 
 import copy
+import math
 import os
 import time
 
@@ -903,6 +904,7 @@ class ChartWidget(QWidget):
         super().__init__(parent)
         self.setMouseTracking(True)
         self.setMinimumSize(200, 150)
+        self._base_min_height = self._managed_min_height = self.minimumHeight()
         self._perf = MetricRing()
         self._option = {}
         self._option_model: ChartOptionModel | None = None
@@ -1217,6 +1219,7 @@ class ChartWidget(QWidget):
         self._components.append(comp)
         self._opt_version += 1
         self.invalidate_layout()
+        self._sync_minimum_height()
         self.update()
 
     def stream(self, series=0, window: int = 20000,
@@ -1337,6 +1340,7 @@ class ChartWidget(QWidget):
         for i, r in enumerate(self._series):
             items.append((r.name, self.color_for_series(r)))
         self.legend.set_items(items)
+        self._sync_minimum_height()
         self._layout_all(force=True)
         self._perf.add("_rebuild_ms", time.perf_counter() - started)
 
@@ -1359,6 +1363,33 @@ class ChartWidget(QWidget):
         if series_opt is not None:
             comp.series_opt = series_opt
         self._components.append(comp)
+
+    def _sync_minimum_height(self):
+        """按实际条带计算默认最小高度，保留宿主指定的最小、最大和固定尺寸。"""
+        bands = toolbar = 0.0
+        for comp in self._components:
+            for name in ("_footer_height", "_bottom_reserve"):
+                measure = getattr(comp, name, None)
+                if callable(measure):
+                    bands += measure()
+            measure = getattr(comp, "_top_reserve", None)
+            if callable(measure):
+                toolbar = max(toolbar, measure())
+        if self.legend.shown and self.legend.orient == "horizontal":
+            bands += self.legend.preferred_size(self.width(), self.height())[1]
+        required = self._base_min_height
+        if bands:
+            grid_height = max((coord._reserve_labels(toolbar) for coord in self._coords
+                               if isinstance(coord, GridCoord)), default=toolbar)
+            required = max(required, math.ceil(self.title.height() + bands + grid_height))
+        if (self.minimumHeight() != self._managed_min_height
+                or self.minimumHeight() == self.maximumHeight()):
+            return
+        # 不能把宿主的高度上限变成固定尺寸，否则移除组件后布局无法收缩。
+        target = required if required <= self.maximumHeight() else self._base_min_height
+        if target != self.minimumHeight():
+            self._managed_min_height = target
+            self.setMinimumHeight(target)
 
     def _content_rect(self, *, component_rects=None) -> QRectF:
         """扣除标题、图例、色带和底部交互条后可用于绘图的区域。"""
@@ -1720,6 +1751,7 @@ class ChartWidget(QWidget):
         self._series_key = None
         self._series_pixmap_cache = None
         self._paint_only_dirty = False
+        self._sync_minimum_height()
         self.update()
 
     def invalidate_all_caches(self) -> None:
