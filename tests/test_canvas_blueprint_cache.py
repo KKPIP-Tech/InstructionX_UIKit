@@ -141,9 +141,12 @@ def _():
         canvas.close()
 
 
-@check("相同流动相位复用路径且几何变化立即失效")
+@check("流动虚线保留逐段端点与圆头，相位有界复用且几何变化立即失效")
 def _():
+    from PySide6.QtCanvasPainter import QCanvasPainter
+    from PySide6.QtGui import QColor
     from InstructionX_UIKit.blueprint import canvas_scene
+    from InstructionX_UIKit.theme import T
     graph = BlueprintGraph()
     first = BlueprintNode("perf", "甲", node_id="a")
     first.add_output("out")
@@ -179,6 +182,7 @@ def _():
             assert left[0] == right[0]
             if left[0] != "stroke_pen":
                 continue
+            assert left[1] is right[1]
             assert left[1].commandsSize() == right[1].commandsSize()
             for index in range(left[1].commandsSize()):
                 delta = left[1].positionAt(index) - right[1].positionAt(index)
@@ -194,6 +198,28 @@ def _():
         app.processEvents()
         canvas_scene.build_blueprint_flow(canvas)
         assert len(calls) == 3, "节点移动后必须重建新几何"
+        for step in range(16):
+            edge._dash_offset = -step * 1.6
+            scene = canvas_scene.build_blueprint_flow(canvas)
+            strokes = [row for row in scene.commands if row[0] == "stroke_pen"]
+            assert len(strokes) == 1
+            _, path, color, width, cap, join = strokes[0]
+            assert color == QColor(T("color.primary")) and width == 2.4
+            assert cap == QCanvasPainter.LineCap.Round and join == QCanvasPainter.LineJoin.Miter
+            phase = round(edge._dash_offset % 6.0, 9) % 6.0
+            separate = original(edge.path(), (3.0, 3.0), phase)
+            assert len(separate) > 1
+            index = 0
+            for dash in separate:
+                for j in range(dash.commandsSize()):
+                    assert (path.positionAt(index) - dash.positionAt(j)).manhattanLength() < 1e-6
+                    index += 1
+            assert index == path.commandsSize()
+        for step in range(40):
+            edge._dash_offset = step / 10
+            canvas_scene.build_blueprint_flow(canvas)
+            phases = canvas_scene._DASH_CACHE[edge][2]
+            assert 0 < len(phases) <= canvas_scene._DASH_CACHE_MAX_PHASES
     finally:
         canvas_scene.dashed_paths = original
         canvas.close()

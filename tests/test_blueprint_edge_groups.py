@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""核对千节点蓝图中静止连线的像素、更新顺序和路径组回收。"""
+"""核对蓝图静止与流动连线的像素、更新顺序和路径组回收。"""
 
 from itertools import islice
 import os
@@ -100,6 +100,79 @@ def compare(view):
     return float(delta.mean())
 
 
+def check_flow_paths(screen):
+    """不同曲率与交叠的流动边，对照逐段独立圆头描边。"""
+    from PySide6.QtCanvasPainter import QCanvasPainter
+    from PySide6.QtGui import QColor
+    from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
+    from InstructionX_UIKit.theme import T
+
+    graph = BlueprintGraph()
+    ids = []
+    for i in range(12):
+        node = BlueprintNode("sample", f"节点 {i}", node_id=str(i))
+        node.pos = QPointF((i % 4) * 220, (i // 4) * 170)
+        node.add_input("in")
+        node.add_output("out")
+        graph.add_node(node)
+        ids.append(node.id)
+        if i:
+            graph.add_edge(ids[-2], "out", ids[-1], "in")
+    canvas = BlueprintCanvas(graph)
+    passive(canvas)
+    view = canvas._viewport
+    manager = ThemeManager.instance()
+    mode = manager.mode
+
+    def reference(commands, edge):
+        phase = round(edge._dash_offset % 6.0, 9) % 6.0
+        for path in canvas_scene.dashed_paths(edge.path(), (3.0, 3.0), phase):
+            canvas_scene._stroke(commands, path, QColor(T("color.primary")), 2.4,
+                                 cap=QCanvasPainter.LineCap.Round)
+
+    def capture():
+        view._flow_key = None
+        view._sync_now()
+        strokes = [row for row in view._line_views[0]._scene.commands if row[0] == "stroke_pen"]
+        return pixels(view), strokes
+
+    try:
+        expose(canvas, screen, 930, 560)
+        canvas.execution().set_path(ids)
+        canvas._flow_timer.stop()
+        for theme in ("light", "dark"):
+            manager.set_mode(theme)
+            errors = []
+            for zoom in (0.25, 0.75, 1.0, 1.5, 2.25):
+                canvas.set_zoom(zoom)
+                canvas.center_on(ids[6])
+                canvas._flow_timer.stop()
+                first = None
+                for step in (0, 1, 4, 8, 14):
+                    for edge in canvas._edge_widgets.values():
+                        edge._dash_offset = -step * 1.6
+                    actual, merged = capture()
+                    if first is None:
+                        first = actual
+                    elif zoom == 1.0:
+                        movement = np.abs(first.astype(np.int16) - actual.astype(np.int16))
+                        assert (movement.max(axis=2) > 8).sum() > 20, (theme, step, movement.max())
+                    with patch.object(canvas_scene, "_cached_dashed", reference):
+                        baseline, separate = capture()
+                    assert 0 < len(merged) <= 11 < len(separate)
+                    assert sum(row[1].commandsSize() for row in merged) == sum(
+                        row[1].commandsSize() for row in separate)
+                    delta = np.abs(actual.astype(np.int16) - baseline.astype(np.int16)).max(axis=2)
+                    assert baseline.std() > 8 and delta.mean() < 0.05 and (delta > 30).mean() < 0.0001, (
+                        theme, zoom, step, delta.mean(), delta.max(), (delta > 30).mean())
+                    errors.append(int(delta.max()))
+            print(f"[通过] 流动虚线 {theme} DPR {canvas.devicePixelRatioF()}，"
+                  f"{len(errors)} 组逐段对照，最大通道差 {max(errors)}")
+    finally:
+        dispose(canvas)
+        manager.set_mode(mode)
+
+
 def exercise(screen):
     window = MainWindow()
     passive(window)
@@ -189,5 +262,7 @@ if __name__ == "__main__":
     ThemeManager.instance().apply(app)
     with checked_callbacks():
         check_capacity()
-        for current in app.screens()[:2]:
-            exercise(current)
+        # 顶层窗口销毁后旧 QScreen 包装可能已失效，每次按屏幕名重新获取。
+        for name in [screen.name() for screen in app.screens()[:2]]:
+            for run in (check_flow_paths, exercise):
+                run(next(screen for screen in app.screens() if screen.name() == name))
