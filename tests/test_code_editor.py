@@ -689,6 +689,27 @@ def _():
     assert diff_opcodes(tuple(old), iter(new)) == expected
 
 
+@check("Diff 匹配和字符配对可以分批运行，中途丢弃不会改写原文")
+def _():
+    from InstructionX_UIKit.code_editor import diff_editor as de
+
+    old = [f"字段{i}" for i in range(36000)]
+    new = ["新首", *old[1:300], *old[330:420], *old[300:330], *old[420:-1], "新末"]
+    expected = de.diff_opcodes(old, new)
+    task = de._opcode_steps(old, new)
+    next(task)
+    task.close()
+    task = de._opcode_steps(old, new)
+    next(task)
+    next(task)
+    assert de._finish_steps(task) == expected
+    assert old[300] == "字段300" and new[300] == "字段330"
+    pairs = de._align_replace_rows(old[:24], new[:24])
+    task = de._align_replace_rows(old[:24], new[:24], steps=True)
+    next(task)
+    assert de._finish_steps(task) == pairs
+
+
 @check("Diff 一次配对生成两种视图，保留中间未改行、占位和双列行号")
 def _():
     from InstructionX_UIKit.code_editor import diff_editor
