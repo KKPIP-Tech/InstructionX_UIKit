@@ -157,7 +157,7 @@ class CanvasTreemapView(_CanvasHierarchyView):
             _stroke(commands, path, QColor(T("color.bg.base")))
             if not show or not node.name:
                 continue
-            if rect.width() < fm.horizontalAdvance(node.name) * 0.9 \
+            if rect.width() - 6 < fm.horizontalAdvance(node.name) \
                     or rect.height() < fm.height() + 2:
                 continue
             text_color = QColor(ON_FILL_WHITE) if node.depth == 0 \
@@ -167,9 +167,7 @@ class CanvasTreemapView(_CanvasHierarchyView):
                   font, text_color, QCanvasPainter.TextAlign.Left,
                   QCanvasPainter.TextBaseline.Middle)
         if renderer._crumb:
-            _text(commands, renderer._crumb,
-                  QRectF(6, renderer._crumb_y, max(20.0, renderer.chart.width() - 12),
-                         fm.height() + 2),
+            _text(commands, renderer._crumb, renderer._crumb_rect,
                   font, QColor(T("color.text.secondary")), QCanvasPainter.TextAlign.Left,
                   QCanvasPainter.TextBaseline.Middle)
         self._finish(renderer, commands)
