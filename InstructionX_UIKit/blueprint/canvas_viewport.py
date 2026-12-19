@@ -4,14 +4,15 @@
 import math
 import time
 
-from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPainterWidget
+from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPainterWidget, QCanvasPath
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QTransform
 
 from ..charts.canvas_item_viewport import CanvasItemLineChartViewport
 from ..charts.canvas_static import CanvasStaticScene
 from .canvas_scene import (
     _DragNodeScene,
+    _EDGE_GROUP_IDS,
     _PanNodeScene,
     _overlay_scene,
     blueprint_flow_key,
@@ -22,6 +23,30 @@ from .canvas_scene import (
 from .viewport import _ViewportMixin
 
 __all__ = ["CanvasBlueprintViewport"]
+
+
+class _EdgeGroup:
+    """在当前缩放下缓存连线矢量。只让画笔的路径组处理平移。"""
+
+    def __init__(self, path, zoom, number):
+        self.source = path
+        self.zoom = zoom
+        self.number = number
+        self.scaled = QCanvasPath()
+        self.scaled.addPath(path, QTransform.fromScale(zoom, zoom))
+
+    def draw(self, painter, width):
+        transform = painter.getTransform()
+        painter.save()
+        try:
+            # 路径组对缩放后的细线抗锯齿与普通描边不同。路径和线宽都
+            # 先换算为视图坐标，保留原始小数偏移，避免线条变粗或变淡。
+            painter.resetTransform()
+            painter.translate(transform.dx(), transform.dy())
+            painter.setLineWidth(width * self.zoom)
+            painter.stroke(self.scaled, self.number)
+        finally:
+            painter.restore()
 
 
 class _FlowView:
@@ -69,6 +94,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._scene_key = None
         self._flow_key = None
         self._direct_drag = None
+        self._edge_groups = {}
         self._reset_drag_layer()
 
     def _reset_drag_layer(self):
@@ -82,6 +108,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         # Qt 已销毁原画笔管理的图形资源，禁止向新画笔传入旧句柄。
         self._reset_drag_layer()
         self._direct_drag = None
+        self._edge_groups.clear()
         self._canvas_renderer._grid_cache.clear()
         super().graphicsResourcesInvalidated()
 
@@ -92,8 +119,30 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             painter.destroyCanvas(self._drag_canvas)
         self._reset_drag_layer()
 
+    def _prepare_edge_groups(self, painter):
+        """仅在画笔有效期间增删路径组，不将旧句柄带入设备重建后的画笔。"""
+        scene = self._static_scene
+        paths = getattr(scene, "edge_paths", ())
+        if not paths and not self._edge_groups:
+            return
+        keep = {id(path): path for path in paths}
+        zoom = scene.key[1].view[2] if paths else None
+        groups = self._edge_groups
+        for key, group in tuple(groups.items()):
+            if keep.get(key) is not group.source or group.zoom != zoom:
+                painter.removePathGroup(group.number)
+                del groups[key]
+        if keep:
+            available = set(_EDGE_GROUP_IDS) - {group.number for group in groups.values()}
+            for key, path in keep.items():
+                if key not in groups:
+                    groups[key] = _EdgeGroup(path, zoom, available.pop())
+        if scene is not None:
+            scene.stroke_groups = groups or None
+
     def prePaint(self, painter):  # noqa: N802
         """拖动、平移或框选期间最多保留一张原生分辨率透明节点层。"""
+        self._prepare_edge_groups(painter)
         scene = self._component_scene
         if not isinstance(scene, _DragNodeScene):
             if self._canvas._drag is None:
@@ -268,6 +317,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             # 选区、尺寸、主题、节点内容或任何边状态变化均走完整同步。
             static = self._static_scene
             self._static_scene = CanvasStaticScene(static.commands, (static.key[0], key))
+            self._static_scene.edge_paths = static.edge_paths
             self._component_scene = _DragNodeScene(
                 self._component_scene.background, (), key, self._canvas.size())
             self._overlay_scene = _overlay_scene(self._canvas)

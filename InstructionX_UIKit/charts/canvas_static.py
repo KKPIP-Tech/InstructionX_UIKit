@@ -26,6 +26,7 @@ class CanvasStaticScene:
     def __init__(self, commands, key):
         self.commands = tuple(commands)
         self.key = key
+        self.stroke_groups = None
 
     def draw(self, painter):
         painter.resetClipping()
@@ -54,7 +55,11 @@ class CanvasStaticScene:
                     painter.setLineWidth(width)
                     painter.setLineCap(cap)
                     painter.setLineJoin(join)
-                    painter.stroke(path)
+                    group = self.stroke_groups.get(id(path)) if self.stroke_groups else None
+                    if group is None:
+                        painter.stroke(path)
+                    else:
+                        group.draw(painter, width)
                 elif kind == "fill_circle":
                     _kind, rect, color = command
                     painter.setFillStyle(color)
