@@ -10,8 +10,8 @@
 （全局 QSS 只有一套固定的 12px 手柄，sm 档会显得过大）。
 """
 
-from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QCursor, QEventPoint
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
+from PySide6.QtGui import QColor, QCursor, QEventPoint, QPainter
 from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider, QToolTip
 
 from ..theme import T
@@ -118,6 +118,19 @@ class Slider(SizeMixin, QSlider):
         qss = _size_qss(size)
         if self.styleSheet() != qss:
             self.setStyleSheet(qss)
+
+    def paintEvent(self, event):
+        """焦点线叠在控件内部，滑槽、手柄和触摸命中区继续由原生样式计算。"""
+        super().paintEvent(event)
+        if not (self.hasFocus() and self.isEnabled()):
+            return
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QColor(T("color.focus")))
+            painter.setBrush(Qt.NoBrush)
+            frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            radius = float(T("radius.sm"))
+            painter.drawRoundedRect(frame, radius, radius)
 
     # ------------------------------------------------------------------
     # 触摸
