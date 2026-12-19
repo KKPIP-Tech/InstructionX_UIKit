@@ -31,6 +31,7 @@ from InstructionX_UIKit.charts.rhi_viewport import _RhiViewport
 from InstructionX_UIKit.charts.viewport import _RasterViewport
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.backend_policy import verify_rhi
+from tests.perf.qt_workspace import passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -61,6 +62,11 @@ def backend(name):
         os.environ.pop("UIKIT_CHART_BACKEND", None)
     else:
         os.environ["UIKIT_CHART_BACKEND"] = name
+
+
+def show_chart(chart):
+    passive(chart)
+    chart.show()
 
 
 def grid():
@@ -145,7 +151,7 @@ def _():
             chart = ChartWidget()
             chart.resize(640, 400)
             chart.set_option(dict(option, animation=False))
-            chart.show()
+            show_chart(chart)
             pump()
             try:
                 viewport = chart._viewport
@@ -179,14 +185,14 @@ def _():
         backend("canvas")
         chart = ChartWidget()
         chart.set_option({"series": [{"type": "canvasUnsupported", "data": [1, 2]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         assert isinstance(chart._viewport, _RhiViewport)
         assert getattr(chart, "_backend_fallback_reason", None)
         chart.close()
         chart = ChartWidget()
         chart.set_option({"canvasUnsupported": {}, "series": [{"type": "line", "data": [1, 2]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         assert isinstance(chart._viewport, _RhiViewport)
         assert getattr(chart, "_backend_fallback_reason", None)
@@ -205,7 +211,7 @@ def _():
     try:
         chart.resize(640, 400)
         chart.set_option({"animation": False, "series": [{"type": "line", "data": [1, 2, 3]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         old = chart._viewport
         assert isinstance(old, CanvasComponentsChartViewport)
@@ -241,7 +247,7 @@ def _():
                 assert "无图形设备" in chart._backend_fallback_reason
                 chart.set_option(dict(category(), animation=False,
                                       series=[{"type": "line", "data": [1, 3, 2]}]))
-                chart.show()
+                show_chart(chart)
                 pump()
                 assert not chart.grab().isNull()
                 chart.close()
@@ -257,14 +263,12 @@ def _():
     try:
         for hidden in (False, True):
             chart = ChartWidget()
-            chart.setAttribute(Qt.WA_ShowWithoutActivating)
-            chart.setWindowFlag(Qt.WindowTransparentForInput)
             chart.resize(640, 360)
             chart.set_option(dict(category(), animation=False,
                                   series=[{"type": "line", "data": [1, 9, 2]}]))
             chart.anim.stop()
             chart.anim.set_progress(1.0)
-            chart.show()
+            show_chart(chart)
             pump(120)
             stream = chart.stream(window=3, interval=0.01, auto_scale=False)
             original = chart.series_renderers[0]
@@ -301,20 +305,19 @@ def _():
         backend(None)
 
 
-@check("旧信号、同步耗时与真实键盘输入兼容")
+@check("旧信号、同步耗时与定向键盘事件兼容")
 def _():
     backend("canvas")
     chart = KeyChart()
     try:
         chart.resize(640, 400)
         chart.set_option({"animation": False, "series": [{"type": "line", "data": [1, 2, 3]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         viewport = chart._viewport
         viewport._sync_now()
         assert viewport.mean_sync_ms() >= 0
         assert hasattr(viewport, "frameSwapped")
-        chart.activateWindow()
         viewport.setFocus(Qt.OtherFocusReason)
         QTest.keyClick(viewport._view, Qt.Key_A)
         pump()
