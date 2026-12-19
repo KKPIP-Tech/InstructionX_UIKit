@@ -1159,22 +1159,31 @@ class TreemapSeriesRenderer(SeriesRenderer):
         super().__init__(chart, opt)
         self._nodes = []  # 所有可见节点（父先子后，绘制时子覆盖父）
         self._crumb = ""
-        self._crumb_y = 2.0
+        self._crumb_rect = QRectF()
 
     def layout(self, rect: QRectF) -> None:
         self._nodes = []
+        self._crumb = ""
+        self._crumb_rect = QRectF()
         roots = _build_hierarchy(self.data())
         if not roots:
-            self._crumb = ""
             return
         _assign_branch_colors(self.chart, roots)
         crumb_opt = dict(self.opt.get("breadcrumb") or {})
-        top_pad = 20.0 if bool(crumb_opt.get("show", False)) else 0.0
+        top_pad = 0.0
+        if crumb_opt.get("show", False):
+            font = _label_font(dict(self.opt.get("label") or {}).get("fontSize"))
+            fm = QFontMetricsF(font)
+            path = " / ".join(r.name for r in roots if r.name)
+            width = max(0.0, rect.width() - 12)
+            if rect.height() >= fm.height() + 12:
+                self._crumb = fm.elidedText(path, Qt.ElideRight, width)
+            if self._crumb:
+                self._crumb_rect = QRectF(rect.left() + 6, rect.top() + 2, width, fm.height() + 2)
+                top_pad = max(20.0, fm.height() + 4)
         area = QRectF(rect.left() + 2, rect.top() + top_pad + 2,
                       max(4.0, rect.width() - 4),
                       max(4.0, rect.height() - top_pad - 4))
-        self._crumb = " / ".join(r.name for r in roots if r.name)
-        self._crumb_y = rect.top() + 2  # 内容区顶部（避开 title 条带）
         gap = _clamp(_to_float(self.opt.get("gapWidth"), 1.0), 0.0, 8.0)
 
         def lay(node, r):
@@ -1220,7 +1229,7 @@ class TreemapSeriesRenderer(SeriesRenderer):
             p.drawRect(r)
             if not label_show or not node.name:
                 continue
-            if r.width() < fm.horizontalAdvance(node.name) * 0.9 \
+            if r.width() - 6 < fm.horizontalAdvance(node.name) \
                     or r.height() < fm.height() + 2:
                 continue  # 矩形过小省略标签
             p.setPen(QColor(ON_FILL_WHITE) if node.depth == 0
@@ -1232,10 +1241,7 @@ class TreemapSeriesRenderer(SeriesRenderer):
         if self._crumb:
             p.setFont(font)
             p.setPen(_text_color("color.text.secondary"))
-            p.drawText(QRectF(6, self._crumb_y,
-                              max(20.0, self.chart.width() - 12),
-                              fm.height() + 2),
-                       Qt.AlignLeft | Qt.AlignVCenter, self._crumb)
+            p.drawText(self._crumb_rect, Qt.AlignLeft | Qt.AlignVCenter, self._crumb)
         p.restore()
 
     def hit_test(self, pos: QPointF):
