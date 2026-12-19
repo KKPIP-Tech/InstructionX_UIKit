@@ -177,7 +177,12 @@ def _line_ratio(old: str, new: str) -> float:
     return 2 * matched / (len(old) + len(new))
 
 
-def _align_replace_rows(old_lines, new_lines):
+def _align_replace_rows(old_lines, new_lines, *, steps=False):
+    work = _align_steps(old_lines, new_lines)
+    return work if steps else _finish_steps(work)
+
+
+def _align_steps(old_lines, new_lines):
     """把 replace 行块按相似度重新配对，返回 ``[(old_i|None, new_i|None)]``。
 
     直接按 index 配对会把 ``if not line.strip():`` 和
@@ -196,6 +201,8 @@ def _align_replace_rows(old_lines, new_lines):
     if n * m > _REPLACE_ALIGN_LIMIT:
         out = []
         for k in range(max(n, m)):
+            if k and k % 16384 == 0:
+                yield
             out.append((k if k < n else None, k if k < m else None))
         return out
 
@@ -215,6 +222,8 @@ def _align_replace_rows(old_lines, new_lines):
                 best, choice = left, 2
             dp[i][j] = best
             move[i][j] = choice
+            if ((i - 1) * m + j) % 256 == 0:
+                yield
 
     rows = []
     i, j = n, m
@@ -232,16 +241,39 @@ def _align_replace_rows(old_lines, new_lines):
     return rows
 
 
-def _unique_positions(lines, start, end):
+def _finish_steps(steps):
+    """同步调用沿用同一计算过程，直接取得生成器的最终结果。"""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def _unique_positions(lines, start, end, *, steps=False):
+    work = _position_steps(lines, start, end)
+    return work if steps else _finish_steps(work)
+
+
+def _position_steps(lines, start, end):
     """保持首次出现顺序，重复行统一标为 -1，避免对子区间再切片计数。"""
     positions = {}
-    for i in range(start, end):
-        line = lines[i]
-        positions[line] = -1 if line in positions else i
+    for offset in range(start, end, 16384):
+        stop = min(end, offset + 16384)
+        for i in range(offset, stop):
+            line = lines[i]
+            positions[line] = -1 if line in positions else i
+        if stop - offset == 16384:
+            yield
     return positions
 
 
-def _lis_pairs(pairs):
+def _lis_pairs(pairs, *, steps=False):
+    work = _lis_steps(pairs)
+    return work if steps else _finish_steps(work)
+
+
+def _lis_steps(pairs):
     """按第二个坐标求最长递增子序列，返回升序锚点对。"""
     # 局部增删改通常不改变共有行的顺序，此时全部锚点本身就是答案。
     if all(pairs[i - 1][1] < pairs[i][1] for i in range(1, len(pairs))):
@@ -250,6 +282,8 @@ def _lis_pairs(pairs):
     tail_idx = []
     prev = [-1] * len(pairs)
     for idx, (_ai, bi) in enumerate(pairs):
+        if idx and idx % 16384 == 0:
+            yield
         k = bisect.bisect_left(tails, bi)
         if k == len(tails):
             tails.append(bi)
@@ -268,6 +302,10 @@ def _lis_pairs(pairs):
 
 
 def _patience_opcodes(a, b):
+    return _finish_steps(_opcode_steps(a, b))
+
+
+def _opcode_steps(a, b):
     """Patience 风格行 diff：唯一行锚点 + LIS 分治，避免 O(n²) 退化。
 
     小区间仍用 ``difflib.SequenceMatcher`` 保证边界与 hunk 质量；大区间
@@ -301,34 +339,40 @@ def _patience_opcodes(a, b):
             for tag, i1, i2, j1, j2 in sub.get_opcodes():
                 out.append((tag, a0 + i1, a0 + i2, b0 + j1, b0 + j2))
         else:
-            pos_a = _unique_positions(a, a0, a1c)
-            pos_b = _unique_positions(b, b0, b1c)
-            anchors = [(i, j) for line, i in pos_a.items()
-                       if i >= 0 and (j := pos_b.get(line, -1)) >= 0]
+            pos_a = yield from _unique_positions(a, a0, a1c, steps=True)
+            pos_b = yield from _unique_positions(b, b0, b1c, steps=True)
+            anchors = []
+            for k, (line, i) in enumerate(pos_a.items(), 1):
+                if i >= 0 and (j := pos_b.get(line, -1)) >= 0:
+                    anchors.append((i, j))
+                if k % 16384 == 0:
+                    yield
             del pos_a, pos_b
-            anchors = _lis_pairs(anchors)
+            anchors = yield from _lis_pairs(anchors, steps=True)
             if not anchors:
                 out.append(("replace", a0, a1c, b0, b1c))
             else:
                 pa, pb = a0, b0
                 # 相邻且位置同步的锚点直接合并，避免逐行递归空区间和创建短元组。
                 run_a = run_b = None
-                for ai, bi in anchors:
+                for k, (ai, bi) in enumerate(anchors, 1):
+                    if k % 32768 == 0:
+                        yield
                     if ai != pa or bi != pb or run_a is None:
                         if run_a is not None:
                             out.append(("equal", run_a, pa, run_b, pb))
                         if ai != pa or bi != pb:
-                            rec(pa, ai, pb, bi)
+                            yield from rec(pa, ai, pb, bi)
                         run_a, run_b = ai, bi
                     pa, pb = ai + 1, bi + 1
                 out.append(("equal", run_a, pa, run_b, pb))
                 if pa < a1c or pb < b1c:
-                    rec(pa, a1c, pb, b1c)
+                    yield from rec(pa, a1c, pb, b1c)
 
         if suffix:
             out.append(("equal", a1c, a1, b1c, b1))
 
-    rec(0, len(a), 0, len(b))
+    yield from rec(0, len(a), 0, len(b))
     return _merge_opcodes(out)
 
 
@@ -820,8 +864,9 @@ class DiffEditor(QWidget):
 
         if reverted is None or not self._patch_reverted_rows(reverted, hunks):
             self._hunks = hunks
-            left, right = self._build_side(self._old_lines, self._new_lines, hunks)
-            inline = self._build_inline(self._old_lines, self._new_lines, hunks, left, right)
+            left, right = _finish_steps(self._build_side(self._old_lines, self._new_lines, hunks))
+            inline = _finish_steps(self._build_inline(self._old_lines, self._new_lines,
+                                                       hunks, left, right))
             self._render_side(left, right)
             self._render_inline(inline)
             for editor, column in ((self._ed_left, left), (self._ed_right, right),
@@ -1288,7 +1333,9 @@ class DiffEditor(QWidget):
             left_labels.extend(range(a0 + 1, a1 + 1))
             right_labels.extend(range(b0 + 1, b0 + count + 1))
 
-        for hunk in hunks:
+        for i, hunk in enumerate(hunks):
+            if i and i % 128 == 0:
+                yield
             emit_equal(prev_old, hunk.old_start, prev_new)
             hunk.side_line = len(left_lines)
             for tag, a0, a1, b0, b1 in hunk.ops:
@@ -1296,6 +1343,8 @@ class DiffEditor(QWidget):
                     emit_equal(a0, a1, b0)
                 elif tag == "delete":
                     for k in range(a1 - a0):
+                        if k and k % 8192 == 0:
+                            yield
                         left_lines.append(old[a0 + k])
                         right_lines.append("")
                         left_kinds.append("delete")
@@ -1304,6 +1353,8 @@ class DiffEditor(QWidget):
                         right_labels.append(None)
                 elif tag == "insert":
                     for k in range(b1 - b0):
+                        if k and k % 8192 == 0:
+                            yield
                         left_lines.append("")
                         right_lines.append(new[b0 + k])
                         left_kinds.append("placeholder")
@@ -1311,8 +1362,10 @@ class DiffEditor(QWidget):
                         left_labels.append(None)
                         right_labels.append(b0 + k + 1)
                 else:  # replace：按相似度配对，余量补 delete / insert 占位
-                    for old_i, new_i in _align_replace_rows(
-                            old[a0:a1], new[b0:b1]):
+                    pairs = yield from _align_replace_rows(old[a0:a1], new[b0:b1], steps=True)
+                    for k, (old_i, new_i) in enumerate(pairs):
+                        if k and k % 128 == 0:
+                            yield
                         bn = len(left_lines)
                         if old_i is not None:
                             left_lines.append(old[a0 + old_i])
@@ -1371,12 +1424,16 @@ class DiffEditor(QWidget):
             right_labels.extend(range(b0 + 1, b0 + a1 - a0 + 1))
 
         prev_old = prev_new = 0
-        for hunk in hunks:
+        for i, hunk in enumerate(hunks):
+            if i and i % 4096 == 0:
+                yield
             emit_equal(prev_old, hunk.old_start, prev_new)
             hunk.inline_line = len(lines)
             row = hunk.side_line
             prev_old, prev_new = hunk.old_start, hunk.new_start
             while prev_old < hunk.old_end or prev_new < hunk.new_end:
+                if row > hunk.side_line and row % 8192 == 0:
+                    yield
                 a, b = left[row], right[row]
                 if left_column.kinds[row] == "equal":
                     # 合并相邻差异块时夹在中间的未修改行只输出一次。
