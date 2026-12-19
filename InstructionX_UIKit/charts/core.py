@@ -1588,7 +1588,8 @@ class ChartWidget(QWidget):
         if previous != self._static_layer_key():
             self._layout_key = None
             self.invalidate_series_layer()
-            self.update()
+            if self._ui_active and self.isVisible() and not self._resize_preview.active:
+                self.update()
 
     def _refresh_axes_extent(self) -> None:
         """让各坐标系按当前 option 重算轴范围，同步可视窗口。
