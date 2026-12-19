@@ -119,11 +119,12 @@ def make_blueprint():
     from demo.pages.blueprint import create_page
 
     page = create_page()
-    canvas = page.findChild(__import__(
-        "InstructionX_UIKit.blueprint", fromlist=["BlueprintCanvas"]).BlueprintCanvas)
+    # 页面还有一块隐藏的用法画布，Qt 子控件的遍历顺序不保证编辑画布排在首位。
+    canvas = page.canvas
     page.resize(800, 500)
     page.show()
-    app.processEvents()
+    QTest.qWait(180)
+    assert canvas.isVisible() and not canvas._resize_preview.active
     return page, canvas
 
 
