@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from demo.pages import layout_samples as samples
 from demo.pages.layouts import _build_chat_conversation
@@ -96,6 +96,43 @@ def exercise(view):
     print("[通过] 清空旧文档时回调同步删除，模拟任务同步取消")
 
 
+def verify_activity(host, chat):
+    for mode in ("切页", "最小化", "停用后还原", "隐藏时重生成"):
+        chat.set_messages(INITIAL)
+        if mode == "隐藏时重生成":
+            chat.hide()
+            action(chat, 1, "regenerate")
+        else:
+            submit(chat, mode)
+            chat._next_chunks()
+            if mode == "切页":
+                chat.hide()
+            elif mode == "最小化":
+                host.showMinimized()
+                chat.hide()
+                chat.show()
+                assert host.isMinimized()
+            else:
+                chat.on_ui_deactivated()
+                host.showMinimized()
+                host.showNormal()
+        paused = chat.messages()[-1]["content"]
+        assert paused == ("" if mode == "隐藏时重生成" else REPLY[:6])
+        assert not chat._reply_timer.isActive()
+        QTest.qWait(175)
+        assert chat.messages()[-1]["content"] == paused and not chat._reply_timer.isActive()
+        if mode == "最小化":
+            host.showNormal()
+        elif mode == "停用后还原":
+            chat.on_ui_activated()
+        else:
+            chat.show()
+        assert chat._reply_timer.isActive()
+        wait_done(chat)
+        assert chat.messages()[-1]["content"] == REPLY and chat._stats[-1]["finished"] is not None
+        print("[通过]", mode, "停止模拟，再次可见且激活时从原位置完成")
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -103,12 +140,16 @@ if __name__ == "__main__":
     with (checked_callbacks(), patch.object(samples, "CHAT_MESSAGES", INITIAL),
           patch.object(samples, "CHAT_STREAM_REPLY", REPLY),
           patch.object(samples, "CHAT_STREAM_CONTINUE", EXTRA)):
+        host = QWidget()
+        passive(host)
+        host.setWindowTitle("UIKit 对话示例检查")
         chat = _build_chat_conversation()
-        passive(chat)
-        chat.resize(720, 560)
-        chat.show()
+        QVBoxLayout(host).addWidget(chat)
+        host.resize(720, 560)
+        host.show()
         try:
             QTest.qWait(65)
             exercise(chat)
+            verify_activity(host, chat)
         finally:
-            dispose(chat)
+            dispose(host)
