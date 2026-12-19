@@ -4,6 +4,8 @@
 import sys
 import weakref
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import patch
 import traceback
 from pathlib import Path
 
@@ -191,6 +193,58 @@ def _():
     coalescer.push([3, 4, 5])
     assert list(coalescer.take()) == [1, 2, 3, 4, 5]
     assert coalescer.take() is None
+
+
+@check("超长批次累计输入和丢点计数完整，快照不随下一次写入改变")
+def _():
+    for backend in (np, None):
+        with patch.object(stream_module, "_np", backend):
+            ring = stream_module.RingBuffer(5)
+            assert ring.write([0, 1, 2]) == 3
+            assert ring.write(list(range(3, 12))) == 5
+            snapshot = ring.read()
+            assert list(snapshot) == list(range(7, 12))
+            assert ring.total_written == 12 and ring.dropped == 7
+            assert ring.write([12, 13]) == 2
+            assert list(snapshot) == list(range(7, 12))
+            assert list(ring.read()) == list(range(9, 14))
+            assert list(ring.read(2)) == [12, 13]
+            assert ring.read(0) is None and ring.read(-1) is None
+            assert ring.write([14, 15, 16, 17]) == 4
+            assert list(ring.read()) == list(range(13, 18))
+            ring.clear()
+            assert ring.read() is None and ring.write(None) == 0
+
+
+@check("采集线程持续跨越缓冲末端时，读取的每个快照都严格连续")
+def _():
+    capacity = 32768
+    ring = stream_module.RingBuffer(capacity)
+    ring.write(np.arange(capacity))
+    stop = Event()
+    started = Event()
+
+    def produce():
+        index = capacity
+        while not stop.is_set():
+            size = 8193
+            ring.write(np.arange(index, index + size, dtype=np.float64))
+            index += size
+            started.set()
+        return index
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        task = pool.submit(produce)
+        try:
+            assert started.wait(timeout=5)
+            for _ in range(240):
+                snapshot = ring.read()
+                assert len(snapshot) == capacity and np.all(np.diff(snapshot) == 1)
+        finally:
+            stop.set()
+        count = task.result(timeout=5)
+    assert ring.total_written == count and ring.dropped == count - capacity
+    assert np.array_equal(ring.read(), np.arange(count - capacity, count))
 
 
 @check("关闭流式会话后切页不再写回旧数据，图表销毁后外部引用失效")
