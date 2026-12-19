@@ -332,7 +332,7 @@ class StreamSession:
       取数并调用 ``option 追加 + 重绘``，因此不跨线程操作 Qt 对象；
     - **帧合并**：投递频率高于刷新节奏时按时间窗口聚合，一次投递成批入图，
       避免事件队列堆积（堆积会让界面反而更卡）；
-    - **无新数据不重绘**：本帧没有数据时直接跳过，空闲期零开销。
+    - **空闲期按需更新**：仅在最后一批量程仍待校正时补算一次。
 
     参数:
         chart: 目标 ``ChartWidget``。
@@ -433,7 +433,6 @@ class StreamSession:
         if not active:
             self._timer.stop()
             self._last_apply_at = 0.0
-            self._pending_axis = None
             return
         self._timer.start()
         self._last_axis_sync = None
@@ -466,10 +465,12 @@ class StreamSession:
             return "line"
         return "shared"
 
-    def _settle_axis(self):
+    def _settle_axis(self, *, closing=False):
         """最后一批落在限频间隔内时，只校正仍属本次写入的坐标，不重放数据。"""
         pending = self._pending_axis
-        if pending is None or self._last_axis_sync is None or time.monotonic() - self._last_axis_sync < 0.125:
+        if pending is None or self._last_axis_sync is None:
+            return
+        if not closing and time.monotonic() - self._last_axis_sync < 0.125:
             return
         self._pending_axis = None
         idx = self._resolve_series_index()
@@ -576,16 +577,19 @@ class StreamSession:
             sessions.remove(self)
 
     def close(self) -> None:
-        """停止会话并释放定时器（不修改图表已显示的数据）。"""
+        """在界面线程结束会话，仅补齐已入图数据的量程，丢弃尚未入图的批次。"""
         if not self._alive:
             return
-        self._detach()
         try:
-            self._timer.stop()
-            self._timer.timeout.disconnect(self._on_tick)
-            self._timer.deleteLater()
-        except (RuntimeError, TypeError):
-            pass
+            self._settle_axis(closing=True)
+        finally:
+            self._detach()
+            try:
+                self._timer.stop()
+                self._timer.timeout.disconnect(self._on_tick)
+                self._timer.deleteLater()
+            except (RuntimeError, TypeError):
+                pass
 
     @property
     def alive(self) -> bool:
