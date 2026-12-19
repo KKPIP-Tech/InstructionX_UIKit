@@ -735,8 +735,7 @@ class ChartTimeline(QObject):
         self._timer.setInterval(int(_to_float(self.opt.get("playInterval"), 1500) or 1500))
         self._timer.timeout.connect(self._advance)
         chart._timeline_timer = self._timer
-        if self._playing:
-            self._timer.start()
+        self._sync_timeline_timer()
         self._band = QRectF()
         self._play_rect = QRectF()
         self._node_pts = []  # [QPointF]
@@ -754,18 +753,28 @@ class ChartTimeline(QObject):
         else:
             self.chart.update()
 
+    def _sync_timeline_timer(self) -> None:
+        """保留播放意愿，隐藏时不切换数据帧或重建图表。"""
+        if self.chart._timeline_timer is not self._timer:
+            return
+        active = (self._playing and self.labels and self.chart._ui_active
+                  and not self.chart._resize_preview.active)
+        if active and not self._timer.isActive():
+            self._timer.start()
+        elif not active and self._timer.isActive():
+            self._timer.stop()
+
     def _advance(self) -> None:
-        if self.labels:
+        if self.chart._timeline_timer is self._timer and self._timer.isActive() and self.labels:
             self.goto(self.current + 1)
 
     def toggle_play(self) -> None:
         """播放 / 暂停切换。"""
+        if self.chart._timeline_timer is not self._timer:
+            return
         self._playing = not self._playing
         self.chart._timeline_playing = self._playing
-        if self._playing:
-            self._timer.start()
-        else:
-            self._timer.stop()
+        self._sync_timeline_timer()
         self.chart.update()
 
     @property

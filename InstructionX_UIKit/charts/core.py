@@ -1320,6 +1320,12 @@ class ChartWidget(QWidget):
                 r._on_visible_changed()
 
         # 组件（C4 协议：类属性 option_key + 构造 (chart, opt)）
+        # 即使新配置没有时间轴，也要回收旧的自动播放定时器。
+        timer = getattr(self, "_timeline_timer", None)
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
+            self._timeline_timer = None
         self._components = []
         for key, cls in list(COMPONENT_REGISTRY.items()):
             option_key = getattr(cls, "option_key", key)
@@ -1328,6 +1334,9 @@ class ChartWidget(QWidget):
             for s in series_opts:
                 if isinstance(s.get(option_key), (dict, list)):
                     self._spawn_component(cls, s[option_key], s)
+        if timer is not None and self._timeline_timer is None:
+            self._timeline_index = 0
+            self._timeline_playing = None
 
         # 图例条目
         items = []
@@ -1652,6 +1661,11 @@ class ChartWidget(QWidget):
         for renderer in self._series:
             if isinstance(renderer, _AnimatedSeries):
                 renderer._on_visible_changed()
+        if getattr(self, "_timeline_timer", None) is not None:
+            for component in self._components:
+                sync = getattr(component, "_sync_timeline_timer", None)
+                if callable(sync):
+                    sync()
 
     def on_ui_deactivated(self) -> None:
         # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。
