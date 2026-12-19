@@ -1898,7 +1898,7 @@ CoverFlow(items=["一月", "二月", "三月", "四月", "五月"])   # 立体�
 
 ## 7. 图表用法（InstructionX_UIKit.charts 原生引擎）
 
-`InstructionX_UIKit.charts` 是类 ECharts 的原生图表引擎：**纯 QPainter 自绘，无 WebView / 无 JS、无 QtCharts 依赖**，主题感知（亮 / 暗切换自动换肤），全部 option 经 `T()` 实时取令牌配色。Demo「图表」页（`demo/pages/charts.py`）对 21 个系列、4 个坐标系与全部组件各配了可交互演示卡，另有惰性加载的 16 图同屏入口和巨量数据入口，以下示例均提取自该演示页，可直接运行。
+`InstructionX_UIKit.charts` 提供 QWidget 接口和 ECharts 风格的 option。真实窗口默认用 `QCanvasPainterWidget` 直接绘制，Qt 通过 QRhi 自动选择平台后端。图表不依赖 WebView、JavaScript 或 QtCharts。默认配色来自主题令牌，支持亮暗切换。Demo「图表」页（`demo/pages/charts.py`）包含 21 个系列、4 个坐标系、交互组件、按需加载的 16 图同屏和巨量数据示例。
 
 ### 7.1 快速上手
 
@@ -2121,10 +2121,11 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
              "style": {"text": "水印文本", "fill": "#C78A2B", "fontSize": 14}}]
 ```
 
-### 7.7 与 QtCharts 的关系
+### 7.7 图表后端与数据来源
 
-- **推荐 `InstructionX_UIKit.charts`**：原生 QWidget API 与 RHI 视口，无 WebView / JS 桥接，主题令牌实时联动，ECharts 风格 option 覆盖面更广（21 系列 + 4 坐标系 + 标注/缩放/刷选/时间轴等组件）。
-- Demo「图表」页已全面切换到 `InstructionX_UIKit.charts` 演示；`PySide6.QtCharts` 不再是图表页依赖，仅当你已有基于 QtCharts 的旧代码时才需要它，两者可共存互不影响。
+- 默认直接绘制。显式设置 `UIKIT_CHART_BACKEND=rhi` 时使用 QQuickView 呈现 QPainter 绘制的完整快照。离屏环境和设备不可用时支持软件绘制。宿主不需要指定具体图形 API。
+- 由调用方传入数据、文案和事件处理函数。Demo 自己生成示例数据、管理采集线程，并在切页或最小化时暂停采集。图表只管理自身的动画、入图定时器和绘制。自行接入外部数据源时，调用方仍需管理生产者的暂停与关闭。
+- 在仓库根目录运行 `uv run main.py`，打开「图表」页。巨量数据示例默认在后台准备 150 万点，滚动到曲线并停稳后再测量。参考绘制耗时、采样点数、流式入图频率和窗口呈现帧率分别统计。
 - 图表公共契约见本节及 `InstructionX_UIKit/charts/core.py`、`series_cartesian.py`、`series_hierarchy.py` 的公开 API；可经 `register_series` / `register_component` 扩展自定义系列与组件。仓库不依赖未随发行包分发的私有 SPEC 文件。
 
 ### 7.8 实验性折线图元
