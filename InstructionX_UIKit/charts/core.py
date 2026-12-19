@@ -470,6 +470,7 @@ class ChartAnimation(QObject):
         super().__init__(parent)
         self._t = 0.0
         self._on_update = on_update
+        self._suspended = False
         self._anim = QVariantAnimation(self)
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
@@ -485,7 +486,19 @@ class ChartAnimation(QObject):
     def start(self) -> None:
         """从头播放（set_option / update_option 时调用）。"""
         self._anim.stop()
+        # 前一组配置可能手动置为末帧，此时 Qt 内部值仍为零，不会发出变化信号。
+        self._t = 0.0
         self._anim.start()
+        if self._suspended and self.is_running():
+            self._anim.pause()
+
+    def _set_suspended(self, suspended: bool) -> None:
+        """暂停时保留 Qt 的时间轴，只有仍在暂停的动画可以续播。"""
+        self._suspended = suspended
+        if suspended and self.is_running():
+            self._anim.pause()
+        elif not suspended and self._anim.state() == QVariantAnimation.Paused:
+            self._anim.resume()
 
     def stop(self) -> None:
         self._anim.stop()
@@ -880,7 +893,7 @@ class ChartWidget(QWidget):
         self._series_dpr = 1.0
         self._series_was_running = False
         self._ui_active = True
-        self._animation_was_running = False
+        self._restoring_streams = False
         #: 数据/主题变更后置位：下一帧直接绘制、不为建缓存多渲染一帧
         self._paint_only_dirty = False
         #: GL 后端因点数超安全上限而暂停绘制（由视口置位，见 viewport.py）
@@ -888,7 +901,6 @@ class ChartWidget(QWidget):
         self._preview_capturing = False
         self._resize_preview = ResizePreview(
             self, on_settle=self._finish_resize_preview)
-        self._preview_animation = None
         # 真实窗口由 RHI 子视口承载；离屏测试使用同一绘制体的软件视口。
         # 本控件自身只铺底色，避免与子视口重复绘制。
         self._viewport = create_viewport(self)
@@ -1192,7 +1204,7 @@ class ChartWidget(QWidget):
         # 图表销毁时自动停掉会话定时器，避免悬空定时器继续回调
         self._streams = getattr(self, "_streams", None) or []
         self._streams.append(sess)
-        sess.set_active(self._ui_active and self.isVisible())
+        sess.set_active(self._ui_active and self.isVisible() and not self._resize_preview.active)
         if not getattr(self, "_stream_cleanup_hooked", False):
             self._stream_cleanup_hooked = True
             self.destroyed.connect(self._close_streams)
@@ -1463,8 +1475,10 @@ class ChartWidget(QWidget):
             self._series_key = None
         self._layout_key = None
         self._paint_only_dirty = True
-        self.anim.stop()
-        self.anim.set_progress(1.0)
+        # 会话重新激活时会同步写回最新窗口，保留调用方暂停前启动的动画。
+        if not self._restoring_streams:
+            self.anim.stop()
+            self.anim.set_progress(1.0)
         self.update()
         return True
 
@@ -1546,10 +1560,9 @@ class ChartWidget(QWidget):
         enabled = self._preview_enabled()
         if vp is not None and getattr(vp, "supports_direct_resize", False):
             if self._resize_preview.active:
-                self._finish_resize_preview()
+                self._resize_preview.finish()
             self._resize_preview.cancel()
             self._preview_capturing = False
-            self._preview_animation = None
             vp.setGeometry(self.rect())
             self._layout_all()
             self.update()
@@ -1573,10 +1586,7 @@ class ChartWidget(QWidget):
         elif vp is not None:
             vp.setGeometry(self.rect())
         if started:
-            self._preview_animation = (self.anim.is_running(), self.anim.t)
-            self.anim.stop()
-            for session in getattr(self, "_streams", []):
-                session.set_active(False)
+            self._sync_playback()
         elif enabled and self._resize_preview.active:
             self._resize_preview.touch()
         else:
@@ -1584,45 +1594,34 @@ class ChartWidget(QWidget):
         self.update()
 
     def _finish_resize_preview(self):
-        running, progress = self._preview_animation or (False, 1.0)
-        self._preview_animation = None
-        self.anim.set_progress(progress)
+        self._sync_playback()
         self._layout_all(force=True)
         self._static_key = None
         self._series_key = None
-        for session in getattr(self, "_streams", []):
-            session.set_active(self._ui_active)
-        if running:
-            self.anim.start()
-            self.anim.set_progress(progress)
         self.update()
 
+    def _sync_playback(self) -> None:
+        """缩放预览和页面停用可重叠，两个条件都解除后才恢复。"""
+        active = self._ui_active and not self._resize_preview.active
+        self._restoring_streams = active and self.anim._anim.state() == QVariantAnimation.Paused
+        try:
+            for session in getattr(self, "_streams", []):
+                session.set_active(active)
+        finally:
+            self._restoring_streams = False
+        self.anim._set_suspended(not active)
+
     def on_ui_deactivated(self) -> None:
-        # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。只在第一次
-        # 保存进度，否则第二次会把已暂停的动画误记为原本就没有运行。
+        # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。
         if not self._ui_active:
             return
         self._ui_active = False
-        self._animation_was_running = self.anim.is_running()
-        self._animation_progress = self.anim.t
-        if self._animation_was_running:
-            self.anim._anim.pause()
-        for session in getattr(self, "_streams", []):
-            session.set_active(False)
         self._resize_preview.cancel()
-        self._preview_animation = None
+        self._sync_playback()
 
     def on_ui_activated(self) -> None:
         self._ui_active = True
-        for session in getattr(self, "_streams", []):
-            session.set_active(True)
-        if self._animation_was_running:
-            if self.anim._anim.state() == QVariantAnimation.Paused:
-                self.anim._anim.resume()
-            else:
-                self.anim.start()
-            self.anim.set_progress(self._animation_progress)
-        self._animation_was_running = False
+        self._sync_playback()
         self._layout_all(force=True)
         self.update()
 
