@@ -4,14 +4,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QTabWidget, QWidget
 
-from .._tab_bar import _TabBar, _TabContainer
+from .._tab_bar import _TabBar, _set_tab_text, _set_tabs_closable
 
 __all__ = ["TabWorkspace"]
 
 
-class TabWorkspace(_TabContainer):
+class TabWorkspace(QTabWidget):
     """管理稳定 tab ID 和内容 QWidget 的标签工作区。
 
     标签的标题、内容和业务状态都由调用方提供。移除标签时组件会解除内容
@@ -28,6 +28,7 @@ class TabWorkspace(_TabContainer):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        self.setTabBar(_TabBar(self))
         self.setAccessibleName("标签工作区")
         self._closable = bool(closable)
         self._movable = bool(movable)
@@ -37,9 +38,12 @@ class TabWorkspace(_TabContainer):
         self.setUsesScrollButtons(True)
         self.tabCloseRequested.connect(self._on_tab_close_requested)
 
+    def setTabText(self, index, text):
+        _set_tab_text(self, index, text)
+
     def setTabsClosable(self, closable):
         """恢复全局关闭入口时保留每个固定标签的限制。"""
-        super().setTabsClosable(closable)
+        _set_tabs_closable(self, closable)
         self._closable = bool(closable)
         if self._closable and isinstance(self.tabBar(), _TabBar):
             for index in range(self.count()):
