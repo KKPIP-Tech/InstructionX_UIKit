@@ -314,7 +314,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             return
         self._canvas_renderer.synchronizeData(self)
         if not self.hasSharedPainter():
-            self._canvas_renderer.paint(painter)
+            self._draw_canvas(painter)
             return
         # 共享资源随窗口持有。画笔切换后不能向新设备传入旧纹理句柄。
         owner = self.window()
@@ -325,9 +325,14 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         previous = getattr(painter, "_uikit_labels", None)
         painter._uikit_labels = cache
         try:
-            self._canvas_renderer.paint(painter)
+            self._draw_canvas(painter)
         finally:
             painter._uikit_labels = previous
+
+    def _draw_canvas(self, painter):
+        # 命令计时不含图形设备执行及窗口合成。沿用已准备的场景版本。
+        self._canvas_renderer.paint(painter)
+        self._draw_times["commands"] = (self._prepared_version, self.paint_times[-1])
 
     def update(self, *_args):
         """连续写入或指针移动复用首次排队的同步，执行时读取最新内容。"""
@@ -372,6 +377,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
 
     def _prepare_chart_scene(self):
         """在 GUI 线程准备当前尺寸的绘制数据，不发起重绘或替换视口。"""
+        started = time.perf_counter()
         self._sync_structure()
         component_scene_key(self._chart)
         self._chart._layout_all()
@@ -390,6 +396,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._overlay_scene = self._tooltip_scene
         self._prepared_size = self._chart.size()
         self._prepared_version = self._chart._opt_version
+        self._draw_times["prepare"] = (self._prepared_version, (time.perf_counter() - started) * 1000)
 
     def _fallback_to_rhi(self, reason):
         chart = self._chart

@@ -972,8 +972,11 @@ class ChartWidget(QWidget):
         result = self._perf.snapshot()
         viewport = self._viewport
         dpr = float(viewport.devicePixelRatioF())
+        get_api = getattr(viewport, "rhi_api", None)
         result.update({
             "backend": type(viewport).__name__,
+            "graphics_api": get_api() if callable(get_api) else "software",
+            "draw_ms": viewport._draw_snapshot() if self._ui_active else {},
             "dpr": dpr,
             "physical_width": round(viewport.width() * dpr),
             "physical_height": round(viewport.height() * dpr),
@@ -1748,6 +1751,7 @@ class ChartWidget(QWidget):
         if not self._ui_active:
             return
         self._ui_active = False
+        self._viewport._draw_times.clear()
         self.tooltip.hide()
         self._resize_preview.cancel()
         self._sync_playback()
