@@ -27,7 +27,6 @@ from InstructionX_UIKit.code_editor import DiffEditor
 from InstructionX_UIKit.code_editor.diff_editor import diff_opcodes, stats_from_opcodes
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
-from tests.perf.run_realtime import process_sample
 
 
 def documents(count: int, changes: int):
@@ -68,7 +67,14 @@ def scroll(editor, steps, other=None):
 
 def measure(old, new, args):
     app = QApplication.instance()
-    stats = {"before": process_sample(), "widgets_before": len(app.allWidgets())}
+    stats = {"widgets_before": len(app.allWidgets())}
+
+    def sample(stage):
+        if args.resources:
+            from tests.perf.run_realtime import process_sample
+            stats[stage] = process_sample()
+
+    sample("before")
     diff = DiffEditor()
     diff.setAttribute(Qt.WA_ShowWithoutActivating)
     diff.setWindowFlag(Qt.WindowTransparentForInput)
@@ -79,7 +85,7 @@ def measure(old, new, args):
     assert diff.isVisible()
     try:
         stats["load"] = timed(lambda: diff.set_documents(old, new))
-        stats["loaded"] = process_sample()
+        sample("loaded")
         assert diff.old_text() == old and diff.new_text() == new
         assert diff.hunk_count() == args.changes + 2
         assert (diff._adds, diff._dels) == (args.changes + 1, args.changes + 1)
@@ -99,7 +105,7 @@ def measure(old, new, args):
         assert inline.text_area().textCursor().blockNumber() == diff._hunks[1].inline_line
         assert diff.inline_prefixes().count("+") == args.changes + 1
         stats["inline_scroll"] = scroll(inline, args.steps)
-        stats["both_modes"] = process_sample()
+        sample("both_modes")
         stats["side_again"] = timed(lambda: diff.set_view_mode("side-by-side"))
         assert diff.current_hunk() == 1
         changed = []
@@ -110,7 +116,7 @@ def measure(old, new, args):
         line = 2 * (args.lines // (args.changes + 3))
         expected[line] = expected[line].replace("新值", "原值")
         assert diff.new_text() == "\n".join(expected)
-        stats["reverted"] = process_sample()
+        sample("reverted")
         stats["replace"] = timed(lambda: diff.set_documents("甲\n", "甲\n"))
         assert diff.hunk_count() == 0 and diff.current_hunk() == -1
         for ed in (left, right, diff.inline_editor()):
@@ -126,7 +132,7 @@ def measure(old, new, args):
         app.processEvents()
     stats["released"] = not isValid(diff)
     stats["widgets_after"] = len(app.allWidgets())
-    stats["after"] = process_sample()
+    sample("after")
     assert stats["released"] and stats["widgets_after"] == stats["widgets_before"]
     return stats
 
@@ -137,6 +143,8 @@ def main():
     parser.add_argument("--changes", type=int, default=20)
     parser.add_argument("--steps", type=int, default=30)
     parser.add_argument("--cycles", type=int, default=3)
+    parser.add_argument("--no-resources", action="store_false", dest="resources",
+                        help="只检查功能、计时与控件释放，不采样进程资源")
     parser.add_argument("--output", type=Path, default=ROOT / "temp/diff-editor.json")
     args = parser.parse_args()
     if (args.steps < 2 or args.cycles < 1 or args.changes < 2
@@ -157,7 +165,9 @@ def main():
         "time": datetime.now(timezone.utc).isoformat(), "qpa": app.platformName(),
         "lines": args.lines, "changes": args.changes, "steps": args.steps,
         "cycles": args.cycles, "model_ms": model_ms, "results": [],
-        "scope": "同步 API、一次事件处理、进程与 Qt 对象计数，不测外部呈现",
+        "resources": args.resources,
+        "scope": ("同步 API、一次事件处理、进程与 Qt 对象计数，不测外部呈现"
+                  if args.resources else "同步 API、一次事件处理与控件释放，不采样进程资源和外部呈现"),
         "status": "incomplete",
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
