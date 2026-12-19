@@ -330,9 +330,11 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             painter._uikit_labels = previous
 
     def _draw_canvas(self, painter):
-        # 命令计时不含图形设备执行及窗口合成。沿用已准备的场景版本。
         self._canvas_renderer.paint(painter)
-        self._draw_times["commands"] = (self._prepared_version, self.paint_times[-1])
+        # 蓝图也复用这条绘制路径，只有完成图表场景准备后才有配置版本。
+        # 命令计时不含图形设备执行及窗口合成。
+        if self._prepared_version is not None:
+            self._draw_times["commands"] = (self._prepared_version, self.paint_times[-1])
 
     def update(self, *_args):
         """连续写入或指针移动复用首次排队的同步，执行时读取最新内容。"""
