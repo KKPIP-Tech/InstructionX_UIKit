@@ -43,7 +43,7 @@ InstructionX 通过公开 UI Contribution API 使用 UIKit。Graph 只提供编�
 | 方向 | 当前基础 | 路线状态 |
 |---|---|---|
 | Foundation | tokens、theme、icons、QSS、动画令牌、DensityManager | 主题、三档公共尺寸和宿主 QWidget 树密度切换已具备，平台触控矩阵仍待验收 |
-| Components | 组件包公开导出 [66 个 QWidget 控件](../../USAGE.md#本轮新增界面类) | 已有基础，统一密度入口、API 和状态矩阵已具备，完整视觉矩阵仍待验收 |
+| Components | 组件包公开导出 [66 个 QWidget 控件](../../USAGE.md#本轮新增界面类) | [17 个输入控件的状态对照与加载恢复](../reports/2026-12-19-component-states.md)覆盖两套主题、三档密度和四档离屏缩放。全组件与真实平台视觉矩阵仍待验收 |
 | Layouts | 13 个响应式布局、WorkspaceView、DockManager、TabWorkspace、FloatingPanel、多窗口布局 | 已形成可组合 Workspace/Docking 骨架，复杂拖动和跨平台原生窗口证据仍待建设 |
 | Visualization | ChartWidget、ChartOptionModel、采样、流式、Canvas/RHI、导出 | 功能分层、option schema v1、模型绑定和导出已完成。[28 张图与参数切换](../reports/2026-12-19-chart-gallery.md)和[数据交互复测](../reports/2026-12-19-chart-data.md)已通过。[同窗绘制与写入延迟](../reports/2026-12-19-chart-delivery.md)记录了合并和首次提交。[逐项更新间隔](../reports/2026-12-19-content-cadence.md)和[4K 与 16 图性能](../reports/2026-12-18-chart-window.md)未达标 |
 | Editors | CodeEditor、JsonEditor、DiffEditor、MarkdownView、JSON/SQL/Log 语言支持、LogViewer | JSON/SQL/Log、JsonEditor 校验、LogViewer 有界增量视图、文本过滤、自动滚动控制、IME、诊断、补全、折叠、剪贴板和[20 万行分批载入与差异回滚复测](../reports/2026-12-19-editor-load.md)已具备。[流式回复与公式复测](../reports/2026-12-19-chat-stream.md)另记后台暂停、续写与演示页交互。Windows 分批对比三轮最长定时器间隔 68.17 毫秒，同步载入仍超过一秒，真实输入法、文件 IO 和长期稳定性仍待验证 |
