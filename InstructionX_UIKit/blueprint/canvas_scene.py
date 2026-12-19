@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QPainterPath, QRegion, QTransform
 from ..theme import T, ThemeManager
 from ..charts.canvas_paths import dashed_paths, line_path, path_from_qpainter
 from ..charts.canvas_static import CanvasStaticScene, _text
-from .canvas import GRID_DOT_R
+from .canvas import GRID_DOT_R, VIEW_CULL_MARGIN
 from .node_widget import (
     BODY_LINE_H,
     PAD_X,
@@ -607,6 +607,7 @@ def _batch_node_commands(widgets):
     layers = []
     for widget in widgets:
         pos = widget.node.pos
+        bounds = QRectF(pos, widget.node.size)
         shift = QTransform.fromTranslate(pos.x(), pos.y())
         for index, command in enumerate(_local_commands(widget)):
             if len(layers) == index:
@@ -620,8 +621,9 @@ def _batch_node_commands(widgets):
                 style = (kind, font, color.rgba(), align, baseline)
                 run = layer.get(style)
                 if run is None:
-                    run = layer[style] = ("text_run", [], font, color, align, baseline)
-                run[1].append((label, rect.translated(pos)))
+                    run = layer[style] = ("node_labels", [], font, color, align, baseline)
+                # 单侧长引脚名可能超过排版框的一半，按整个节点裁剪。
+                run[1].append((bounds, (label, rect.translated(pos))))
             elif kind in ("stroke_pen", "fill"):
                 style = (kind, command[2].rgba(), *command[3:])
                 run = layer.get(style)
@@ -630,7 +632,7 @@ def _batch_node_commands(widgets):
                 run[1].addPath(command[1], shift)
             else:
                 return None
-    return tuple((cmd[0], tuple(cmd[1]), *cmd[2:]) if cmd[0] == "text_run" else cmd
+    return tuple((cmd[0], tuple(cmd[1]), *cmd[2:]) if cmd[0] == "node_labels" else cmd
                  for layer in layers for cmd in layer.values())
 
 
@@ -648,7 +650,9 @@ def _gesture_vectors(canvas, key, widgets):
     if len(widgets) < 64:
         canvas._canvas_node_vectors = None
         return None
-    margin = max(_NODE_PAD * canvas._zoom, min(128, min(canvas.width(), canvas.height()) // 5))
+    # 首帧复用静止视图已准备的节点。连续移动越出此范围后才扩大预取区。
+    limit = VIEW_CULL_MARGIN if cache is None else VIEW_CULL_MARGIN * 2
+    margin = max(_NODE_PAD * canvas._zoom, min(limit, min(canvas.width(), canvas.height()) // 5))
     area = canvas._visible_scene_rect(margin)
     candidates = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(area)
                   if nid in canvas._node_widgets]
@@ -658,8 +662,19 @@ def _gesture_vectors(canvas, key, widgets):
 
 
 def _vector_commands(canvas, commands):
-    return (("save",), ("translate", QPointF(canvas._offset)),
-            ("scale", canvas._zoom, canvas._zoom), *commands, ("restore",))
+    """仅提交与本帧视口相交的节点文字，保留局部坐标原始精度和整行字形。"""
+    intersects = canvas._visible_scene_rect(_NODE_PAD * canvas._zoom).intersects
+    result = [("save",), ("translate", QPointF(canvas._offset)),
+              ("scale", canvas._zoom, canvas._zoom)]
+    for command in commands:
+        if command[0] == "node_labels":
+            labels = tuple(item for rect, item in command[1] if intersects(rect))
+            if labels:
+                result.append(("text_run", labels, *command[2:]))
+        else:
+            result.append(command)
+    result.append(("restore",))
+    return tuple(result)
 
 
 def _aligned_pan(canvas, delta):
