@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 import main as demo_entry  # noqa: E402
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QFontMetricsF  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -36,6 +37,21 @@ def click_page(window, key):
     window._sidebar._scroll.ensureWidgetVisible(item)
     QTest.mouseClick(item, Qt.LeftButton)
     assert window._current == key
+
+
+def check_warning_label(pixels, chart, ratio):
+    """命令中有完整字符串不代表所有字形都绘制，核对客户区首尾的实际墨迹。"""
+    command = next(cmd for cmd in chart._viewport._component_scene.commands
+                   if cmd[0] == "text" and cmd[1] == "警戒线 300")
+    _, text, box, font, color, *_ = command
+    width = QFontMetricsF(font).horizontalAdvance(text)
+    patch = pixels[round(box.top() * ratio):round(box.bottom() * ratio),
+                   round(box.left() * ratio):round(box.right() * ratio), :3]
+    fg = np.array(color.getRgb()[:3])
+    ink = np.flatnonzero(np.any(np.max(np.abs(patch - fg), axis=2) < 56, axis=0))
+    span = ink[-1] - ink[0] + 1 if ink.size else 0
+    assert span >= .86 * width * ratio, (text, span, width * ratio)
+    print(f"[通过] {text} 客户区字形跨度 {span} 像素，预期约 {width * ratio:.1f}")
 
 
 def inspect_rows(window, page, charts, stage):
@@ -68,6 +84,8 @@ def inspect_rows(window, page, charts, stage):
                                  round(chart.width() * ratio), round(chart.height() * ratio))
         pixels = np.frombuffer(patch_image.constBits(), dtype=np.uint8)
         pixels = pixels.reshape(patch_image.height(), patch_image.width(), 4)
+        if any(comp.option_key == "timeline" for comp in chart.components) and "调整" in stage:
+            check_warning_label(pixels, chart, ratio)
         # 忽略四边和左上角的标题。检查数据所在主体区域，避免只有图例时误通过。
         h, w = pixels.shape[:2]
         body = pixels[h // 8:-h // 6, w // 10:-w // 12, :3]
