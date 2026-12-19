@@ -775,7 +775,7 @@ class Tooltip:
     """提示框组件：{"show": True, "trigger": "item|axis"}。
 
     - trigger=item：命中单个数据点（系列 hit_test）；
-    - trigger=axis：经 ``coord.invert_x`` + 系列 ``value_at_index`` 聚合，
+    - trigger=axis：类别轴按类别取值，数值轴上的折线和散点查找最近横坐标。
       十字线经 ``coord.paint_tooltip_marker`` 绘制；
     - 浮层框自绘：圆角 + 近似阴影（多层低透明度扩散圆角矩形），跟随鼠标。
     """
@@ -2235,19 +2235,29 @@ class ChartWidget(QWidget):
                 anchor = None
         if anchor is not None:
             idx = int(anchor) if isinstance(anchor, (int, float)) else anchor
+            numeric = isinstance(coord, GridCoord) and not horizontal and coord.x_axis.type == "value"
+            candidates = []
             for r in self._series:
                 if not r.visible or self.coord_for(r.opt) is not coord:
                     continue
                 info = None
                 try:
-                    info = r.value_at_index(idx)
+                    lookup = getattr(r, "_nearest_value", None) if numeric else None
+                    info = lookup(coord, anchor) if lookup else r.value_at_index(idx)
                 except Exception:
                     info = None
                 if info:
-                    lines.append((r.color(), str(info.get("series") or r.name),
-                                  format_value(info.get("value"))))
-                    if marker is None and info.get("pos") is not None:
-                        marker = info["pos"]
+                    candidates.append((r, info))
+            # 不同采样频率的系列只合并同一横坐标上的值，避免把邻近时刻误认成同步。
+            xs = [info["x"] for _, info in candidates if numeric and isinstance(info.get("x"), Real)]
+            selected = min(xs, key=lambda x: (abs(x - anchor), x)) if xs else None
+            for r, info in candidates:
+                if selected is not None and "x" in info and info["x"] != selected:
+                    continue
+                lines.append((r.color(), str(info.get("series") or r.name),
+                              format_value(info.get("value"))))
+                if marker is None and info.get("pos") is not None:
+                    marker = info["pos"]
         else:
             # 坐标系不支持反查：退化为 item 模式
             self._tooltip_item(pos)

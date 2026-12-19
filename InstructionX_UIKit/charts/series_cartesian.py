@@ -533,7 +533,71 @@ def _index_window(coord, n, xs):
     return (n - hi, n - lo) if reverse else (lo, hi)
 
 
-class LineSeriesRenderer(SeriesRenderer):
+class _XYSeriesRenderer(SeriesRenderer):
+    """折线和散点共用的数值轴反查，始终从当前原始数据读取提示值。"""
+
+    def _nearest_value(self, coord, anchor):
+        data = self.data_view()
+        n = len(data)
+        if not n:
+            return None
+        axis = coord.x_axis
+        low, high = axis.vmin, axis.vmax
+        if isinstance(data, NumericBuffer) or getattr(data, "ndim", 0) == 1:
+            first, end = _index_window(coord, n, None)
+            if first >= end:
+                return None
+            i = max(first, min(end - 1, math.ceil(anchor - .5)))
+        else:
+            i = self._nearest_row(data, low, high, anchor)
+            if i is None:
+                return None
+        x, y = parse_data_point(data[i], i)
+        if y is None or not math.isfinite(y):
+            return None
+        return {"series": self.name, "value": y, "pos": coord.map_point(x, y),
+                "x": float(x), "dataIndex": i}
+
+    def _nearest_row(self, data, low, high, anchor):
+        """有序数值表二分查找。乱序点按距离选择，不能重排折线或假定等间隔。"""
+        if _np is not None and isinstance(data, _np.ndarray) and data.ndim == 2 \
+                and data.shape[1] >= 2 and data.dtype.kind in "iuf":
+            xs = data[:, 0]
+            if getattr(self, "_x_order_revision", None) != self._stream_revision:
+                self._x_order = (1 if _np.all(xs[:-1] <= xs[1:]) else
+                                 -1 if _np.all(xs[:-1] >= xs[1:]) else 0)
+                self._x_order_revision = self._stream_revision
+            if self._x_order:
+                ordered = xs[::self._x_order]
+                j = int(ordered.searchsorted(anchor))
+                offsets = (j - 1, j)
+                if self._x_order < 0:
+                    offsets = (len(xs) - j, len(xs) - j - 1)
+                valid = (i for i in offsets if 0 <= i < len(xs) and low <= xs[i] <= high)
+                i = min(valid, key=lambda i: abs(float(xs[i]) - anchor), default=None)
+                if i is not None and i > 0 and xs[i - 1] == xs[i]:
+                    # 重复横坐标取原始输入中的首项，与普通列表逐个比较一致。
+                    if self._x_order > 0:
+                        return int(ordered.searchsorted(xs[i]))
+                    return len(xs) - int(ordered.searchsorted(xs[i], side="right"))
+                return i
+            distance = _np.abs(xs.astype(_np.float64, copy=False) - anchor)
+            distance[~((xs >= low) & (xs <= high))] = _np.inf
+            i = int(distance.argmin())
+            return i if math.isfinite(distance[i]) else None
+        best, distance, best_x = None, math.inf, math.inf
+        for i, item in enumerate(data):
+            x, y = parse_data_point(item, i)
+            x = _to_float(x, None)
+            if x is None or y is None or not low <= x <= high:
+                continue
+            delta = abs(x - anchor)
+            if delta < distance or (delta == distance and x < best_x):
+                best, distance, best_x = i, delta, x
+        return best
+
+
+class LineSeriesRenderer(_XYSeriesRenderer):
     """折线图（完整版，注册时覆盖 core 的 SimpleLineSeriesRenderer）。
 
     option 键：
@@ -1087,7 +1151,7 @@ class LineSeriesRenderer(SeriesRenderer):
 # scatter 散点
 # ---------------------------------------------------------------------------
 
-class ScatterSeriesRenderer(SeriesRenderer):
+class ScatterSeriesRenderer(_XYSeriesRenderer):
     """散点图。
 
     option 键：
