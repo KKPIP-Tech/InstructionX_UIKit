@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from ..theme import T, ThemeManager
 from ..tokens import MONO_FAMILY
+from ._document_load import DocumentLoader, FoldBuilder, PreparedDocument
 from .completion import completion_provider_for
 from .gutter import Gutter
 from .highlight import _engine_factory
@@ -329,6 +330,8 @@ class _TextArea(QPlainTextEdit):
 
     def inputMethodEvent(self, event):  # noqa: N802
         ed = self._editor
+        if not self.isReadOnly() and (event.preeditString() or event.commitString()):
+            ed.cancel_load()
         if not ed._multi or self.isReadOnly():
             super().inputMethodEvent(event)
             return
@@ -410,11 +413,17 @@ class CodeEditor(QWidget):
     language_changed = Signal(str)
     #: 断点切换 ``(line, on)``
     breakpoint_toggled = Signal(int, bool)
+    #: 分批载入成功、显式取消或准备失败。普通 set_text 不发送成功信号。
+    load_finished = Signal()
+    load_cancelled = Signal()
+    load_failed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         # 状态
         self._language = "plain"
+        self._loader = None
+        self._loaded_document = None
         self._engine = None
         self._current_factory = None
         self._tab_size = 4
@@ -497,8 +506,7 @@ class CodeEditor(QWidget):
         self._on_language_service_changed(self._language)
         self._text.cursorPositionChanged.connect(self._on_cursor_moved)
         self._text.selectionChanged.connect(self._on_selection_changed)
-        self._text.document().contentsChanged.connect(self._on_contents_changed)
-        self._text.document().contentsChange.connect(self._on_text_range_changed)
+        self._connect_document()
         self._text.verticalScrollBar().valueChanged.connect(
             lambda _v: (self._gutter.update(), self._minimap.update()))
         self._text.horizontalScrollBar().valueChanged.connect(
@@ -674,6 +682,7 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def set_text(self, text: str) -> None:
         """设置全部文本（按「新文档」语义重置行级状态）。"""
+        self.cancel_load()
         self._begin_document_reset()
         doc = self._text.document()
         revision = doc.revision()
@@ -684,11 +693,109 @@ class CodeEditor(QWidget):
             self._remember_plain_structure(text)
         self._end_document_reset()
 
+    def set_text_async(self, text: str) -> None:
+        """分批准备新文档，成功前保留已有内容。用户编辑或重复请求会取消旧任务。"""
+        if not isinstance(text, str):
+            raise TypeError("载入内容必须为字符串")
+        if self._loader is None:
+            self._loader = DocumentLoader(self)
+        self.cancel_load()
+        self._loader.start(self._prepare_text(text))
+
+    def is_loading(self) -> bool:
+        """是否有正在准备或因隐藏而暂停的文档。"""
+        return self._loader is not None and self._loader.pending()
+
+    def cancel_load(self) -> bool:
+        """取消尚未提交的分批载入，返回是否取消了请求。"""
+        if self._loader is None or not self._loader.discard():
+            return False
+        self.load_cancelled.emit()
+        return True
+
+    def _prepare_text(self, text):
+        prepared = PreparedDocument(self, self._language)
+        try:
+            yield from prepared.prepare(self, text)
+            if prepared.factory is not _engine_factory(self._language):
+                raise RuntimeError("文档准备期间语言服务已改变")
+            return prepared
+        except (Exception, GeneratorExit):
+            prepared.discard()
+            raise
+
+    def _connect_document(self):
+        doc = self._text.document()
+        self._document_connections = (
+            doc.contentsChanged.connect(self._on_contents_changed),
+            doc.contentsChange.connect(self._on_text_range_changed))
+
+    def _commit_loaded(self, prepared):
+        self._adopt_document(prepared)
+        self.load_finished.emit()
+
+    def _prepare_structure(self, prepared, text):
+        """单独准备折叠和括号数据。每批只处理已写入临时文档的一段。"""
+        doc = prepared.document
+        if ("\r" not in text and doc.blockCount() == text.count("\n") + 1
+                and self._is_plain_structure(text)):
+            prepared.plain = True
+            prepared.depths = [0] * doc.blockCount()
+            yield
+            return
+        raw = doc.toRawText()
+        yield
+        folds = FoldBuilder()
+        depth = start = 0
+        while True:
+            end = raw.find("\u2029", start + 32768)
+            chunk = raw[start:end] if end != -1 else raw[start:]
+            folds.feed(self._line_indents(chunk))
+            depth = self._append_depths(chunk, prepared.depths, depth)
+            yield
+            if end == -1:
+                break
+            start = end + 1
+        prepared.fold_points = folds.finish()
+
+    def _adopt_document(self, prepared):
+        """一次换入已准备的文档，旧文档交由原父对象或本控件精确释放。"""
+        old = self._text.document()
+        doc = prepared.document
+        doc.setUndoRedoEnabled(old.isUndoRedoEnabled())
+        doc.setModified(False)
+        self._begin_document_reset()
+        for connection in self._document_connections:
+            old.disconnect(connection)
+        if old is self._loaded_document:
+            old.deleteLater()
+        if self._engine is not None and self._engine.parent() is not old:
+            self._engine.setDocument(None)
+            self._engine.deleteLater()
+        self._engine = prepared.engine
+        self._current_factory = prepared.factory
+        previous_language = self._language
+        self._language = prepared.language
+        self._unindented_plain_text = prepared.plain
+        self._bracket_depth_cache = prepared.depths
+        self._fold_points = prepared.fold_points
+        self._loaded_document = doc
+        self._text.setDocument(doc)
+        self._connect_document()
+        self._end_document_reset(structure_ready=True)
+        if self._language != previous_language:
+            self.language_changed.emit(self._language)
+        self.text_edited.emit()
+
+    @staticmethod
+    def _is_plain_structure(text):
+        return (not text.startswith((" ", "\t", "\u00a0"))
+                and not any("\n" + ch in text for ch in " \t\u00a0")
+                and not any(ch in text for ch in _BRACKETS))
+
     def _remember_plain_structure(self, text):
         """已知其余部分无缩进、无括号时，只需检查新文本即可确定折叠与括号层级。"""
-        if (not text.startswith((" ", "\t", "\u00a0"))
-                and not any("\n" + ch in text for ch in " \t\u00a0")
-                and not any(ch in text for ch in _BRACKETS)):
+        if self._is_plain_structure(text):
             self._unindented_plain_text = True
             self._bracket_depth_cache = [0] * self._text.blockCount()
 
@@ -752,13 +859,13 @@ class CodeEditor(QWidget):
         self._last_selection = None
         self._regions.clear_all()
 
-    def _end_document_reset(self) -> None:
+    def _end_document_reset(self, *, structure_ready=False) -> None:
         # 文本替换会同步触发 contentsChanged，上面已停掉去抖定时器，
         # 这里显式重算一次，避免新文档等待 200ms 才建立折叠点。
         self._fold_timer.stop()
         self._search_timer.stop()
         self._bracket_timer.stop()
-        if not self._unindented_plain_text:
+        if not structure_ready and not self._unindented_plain_text:
             self._recompute_folds(new_document=True)
         self._gutter.refresh()
         self._minimap.schedule_refresh()
@@ -777,6 +884,8 @@ class CodeEditor(QWidget):
 
     def set_language(self, name: str) -> None:
         """设置语言（经 highlight 注册表创建引擎）。"""
+        if name != self._language:
+            self.cancel_load()
         if name == self._language and self._engine is not None:
             return
         self._apply_language_service(name)
@@ -785,6 +894,7 @@ class CodeEditor(QWidget):
 
     def _on_language_service_changed(self, name: str) -> None:
         if name == self._language:
+            self.cancel_load()
             self._apply_language_service(name)
 
     def _apply_language_service(self, name: str) -> None:
@@ -851,7 +961,10 @@ class CodeEditor(QWidget):
         return self._line_number_mode
 
     def set_tab_size(self, n: int) -> None:
-        self._tab_size = max(1, int(n))
+        size = max(1, int(n))
+        if size != self._tab_size:
+            self.cancel_load()
+        self._tab_size = size
         self._update_tab_stop()
         self._text.viewport().update()
         self._recompute_folds()
@@ -937,6 +1050,8 @@ class CodeEditor(QWidget):
         self._update_word_occurrences()
 
     def _on_text_range_changed(self, _position, removed, added) -> None:
+        if (removed or added) and self.is_loading():
+            self.cancel_load()
         if self._multi and not self._updating_multi and (removed or added):
             self._clear_multi()
 
@@ -1013,16 +1128,20 @@ class CodeEditor(QWidget):
             depths = [0] * n
         else:
             depths = []
-            depth = 0
-            for line in raw.split("\u2029"):
-                depths.append(depth)
-                for ch in _BRACKET_RE.findall(line):
-                    if ch in _BRACKETS_OPEN:
-                        depth += 1
-                    elif depth:
-                        depth -= 1
+            self._append_depths(raw, depths, 0)
         self._bracket_depth_cache = depths
         return depths
+
+    @staticmethod
+    def _append_depths(raw, depths, depth):
+        for line in raw.split("\u2029"):
+            depths.append(depth)
+            for ch in _BRACKET_RE.findall(line):
+                if ch in _BRACKETS_OPEN:
+                    depth += 1
+                elif depth:
+                    depth -= 1
+        return depth
 
     def _update_bracket_colors(self) -> None:
         """用 ExtraSelections 前景色给可见括号按嵌套深度着色。
@@ -1684,10 +1803,6 @@ class CodeEditor(QWidget):
                     block.setVisible(True)
                 block = block.next()
 
-        points = {}
-        stack = []
-        previous = 0
-        previous_indent = 0
         # 折叠和括号共享同一次 Qt 文本读取。无缩进时无需逐行拆分或计算层级。
         raw = doc.toRawText()
         if self._bracket_colorization:
@@ -1695,20 +1810,9 @@ class CodeEditor(QWidget):
         indented = (raw.startswith((" ", "\t", "\u00a0"))
                     or any("\u2029" + ch in raw for ch in " \t\u00a0"))
         indents = self._line_indents(raw) if indented else ()
-        for line, indent in enumerate(indents, 1):
-            if indent is None:
-                continue
-            while stack and stack[-1][0] >= indent:
-                _, start = stack.pop()
-                points[start] = previous
-            if previous and indent > previous_indent:
-                # 先登记起点以保持接口按行号返回，缩进回退时再写入末行。
-                points[previous] = line
-                stack.append((previous_indent, previous))
-            previous = line
-            previous_indent = indent
-        for _, start in stack:
-            points[start] = previous
+        folds = FoldBuilder()
+        folds.feed(indents)
+        points = folds.finish()
         # 保留仍合法的折叠状态，并按新范围重新隐藏
         self._fold_points = points
         self._folded = {line for line in self._folded if line in points}
