@@ -436,6 +436,57 @@ def _():
             reference.deleteLater()
 
 
+def check_stream_images(cases):
+    """同时核对 Markdown 源文、Qt 文档、块数量与实际视口。"""
+    tm = ThemeManager.instance()
+    try:
+        for mode in ("light", "dark"):
+            tm.set_mode(mode)
+            pump(30)
+            for start, chunks in cases:
+                source = start + "".join(chunks)
+                streamed = MarkdownView(start, variant="plain")
+                reference = MarkdownView(source, variant="plain")
+                name = f"{mode} {start!r} 续写 {chunks!r}"
+                try:
+                    for chunk in chunks:
+                        streamed.append_markdown(chunk)
+                    assert_eq(streamed.markdown(), source, name)
+                    assert_eq(streamed.toPlainText(), reference.toPlainText(), name)
+                    assert_eq(streamed.document().blockCount(), reference.document().blockCount(), name)
+                    for view in (streamed, reference):
+                        view.resize(590, 205)
+                        view.show()
+                    app.processEvents()
+                    assert_true(streamed.grab().toImage() == reference.grab().toImage(),
+                                f"{name} 流式与一次性渲染像素不同")
+                finally:
+                    streamed.close()
+                    reference.close()
+                    streamed.deleteLater()
+                    reference.deleteLater()
+                    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    finally:
+        tm.set_mode("light")
+        pump(30)
+
+
+@check("标题、代码块、列表与表格后追加正文的亮暗间距和像素与一次性相同")
+def _():
+    check_stream_images([
+        ("", ["# 标题\n\n正文"]),
+        ("", ["标题\n\n## 次标题", "\n\n正文"]),
+        ("", ["```py\na=1\n```\n\n正文"]),
+        ("", ["| 列 |\n|---|\n|值|", "\n\n正文"]),
+        ("", ["# 标题\n\n**正文**"]),
+        ("", ["# 标题\n\n第一句话", " 第二句 **加粗**"]),
+        ("", ["# 标题\n\n普通", "\n\n第二句"]),
+        ("", ["- 一\n- 二\n\n最后"]),
+        ("", ["# 标题\n\n第一句话\n\n第二句"]),
+        ("", ["前段\n\n```py\n1\n\n2\n```", "\n\n正文"]),
+    ])
+
+
 print("\n==== test_fix_mdstream ====")
 
 if _FAILURES:
