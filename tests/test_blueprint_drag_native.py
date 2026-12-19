@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """主 Demo 默认 Canvas 的拖动中间帧、连线、松手与撤销。"""
 
+import argparse
 import os
 from pathlib import Path
 import sys
@@ -20,7 +21,9 @@ from PySide6.QtWidgets import QApplication
 
 from demo.main_window import MainWindow
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.native_screen import read_window_client
 from tests.perf.qt_window_check import activate_window, checked_callbacks
+from tests.perf.qt_workspace import passive
 
 
 def send_mouse(canvas, target, kind, point):
@@ -36,7 +39,9 @@ def send_mouse(canvas, target, kind, point):
 def capture(canvas, name=None):
     """从系统客户区提取画布像素，避免 grab 主动刷新场景掩盖拖动失效。"""
     window = canvas.window()
-    if sys.platform == "win32":
+    if window.test_client_only:
+        image = read_window_client(window)
+    elif sys.platform == "win32":
         from tests.perf.native_screen import grab_native_window
         image = grab_native_window(window)
     else:
@@ -51,7 +56,8 @@ def capture(canvas, name=None):
     if name is not None:
         directory = Path(__file__).resolve().parent / "shots"
         directory.mkdir(exist_ok=True)
-        assert cropped.save(str(directory / f"blueprint_drag_{name}.png"))
+        source = "client_" if window.test_client_only else ""
+        assert cropped.save(str(directory / f"blueprint_drag_{source}{name}.png"))
     rgba = cropped.convertToFormat(QImage.Format_RGBA8888)
     return np.frombuffer(rgba.constBits(), np.uint8).reshape(
         rgba.height(), rgba.width(), 4,
@@ -216,15 +222,26 @@ def check_overlap(page):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client", action="store_true",
+                        help="不置前，仅检查测试窗口客户区，不代表桌面最终呈现")
+    args = parser.parse_args()
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     window = MainWindow()
+    window.test_client_only = args.client
+    if args.client:
+        passive(window)
+        print("定向 Qt 输入，仅检查测试窗口的客户区")
     window.resize(1440, 900)
     window.show()
     window.navigate("blueprint")
     QTest.qWait(600)
     try:
-        assert activate_window(window)
+        if args.client:
+            assert window.windowHandle().isExposed()
+        else:
+            assert activate_window(window)
         page = window._page_cache["blueprint"]
         assert page.canvas._viewport.active_backend() == "canvas-widget"
         check_drag(page, 1)
