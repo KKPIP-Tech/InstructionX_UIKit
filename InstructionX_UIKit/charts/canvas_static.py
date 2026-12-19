@@ -103,6 +103,14 @@ class CanvasStaticScene:
                     painter.setTextAlign(align)
                     painter.setTextBaseline(baseline)
                     painter.fillText(text, rect)
+                elif kind == "text_run":
+                    _kind, labels, font, color, align, baseline = command
+                    painter.setFont(font)
+                    painter.setFillStyle(color)
+                    painter.setTextAlign(align)
+                    painter.setTextBaseline(baseline)
+                    for label, bounds in labels:
+                        painter.fillText(label, bounds)
                 elif kind == "grid_pattern":
                     _kind, rect, path, ox, oy, step, color = command
                     renderer = getattr(self, "grid_renderer", None)

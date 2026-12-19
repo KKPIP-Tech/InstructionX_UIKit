@@ -207,6 +207,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         canvas._canvas_view_edges = None
         canvas._canvas_drag_background = None
         canvas._canvas_pan_nodes = None
+        canvas._canvas_node_vectors = None
         for edge in canvas._edge_widgets.values():
             edge._canvas_path = None
         self.close()
@@ -227,6 +228,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._canvas._canvas_view_edges = None
         self._canvas._canvas_drag_background = None
         self._canvas._canvas_pan_nodes = None
+        self._canvas._canvas_node_vectors = None
         super()._on_theme_changed(*_args)
 
     def update(self, *_args):
