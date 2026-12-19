@@ -185,6 +185,7 @@ class NodeWidget(QFrame):
         self._visual_suspended = False
         self._selected = False
         self._canvas_clipped = False
+        self._drag_updates_paused = False
         self._scale = 1.0
         self._handles = {}
         self._handles_ready = False
@@ -513,6 +514,23 @@ class NodeWidget(QFrame):
     # ------------------------------------------------------------------
     # RHI 代理绘制（位图缓存）
     # ------------------------------------------------------------------
+    def _pause_drag_updates(self) -> None:
+        """直接 Canvas 已画出普通节点，仅暂停透明输入层的窗口重绘。"""
+        if (self._body is not None or self._visual_id is not None
+                or self.node.status == "running" or not self.updatesEnabled()):
+            return
+        # 宿主附加的真实控件仍须随拖动绘制。只在首个有效位移检查一次。
+        if any(isinstance(child, QWidget) and not isinstance(child, PinHandle)
+               and child is not self._spinner for child in self.children()):
+            return
+        self._drag_updates_paused = True
+        self.setUpdatesEnabled(False)
+
+    def _resume_drag_updates(self) -> None:
+        if self._drag_updates_paused:
+            self._drag_updates_paused = False
+            self.setUpdatesEnabled(True)
+
     def _move_to_raster(self, viewport: QWidget) -> None:
         """保留正文和引脚控件，移除只用于直接绘制的遮罩与代理状态。"""
         self.end_gesture_proxy()
@@ -739,6 +757,7 @@ class NodeWidget(QFrame):
     def _on_status_changed(self, status: str) -> None:
         running = status == "running"
         if running:
+            self._resume_drag_updates()
             self._ensure_activity()
         # 手势代理期间旋转圈由 begin_gesture_proxy 隐藏并冻结进位图，
         # 状态切换不得将其重新显示（手势结束由 end_gesture_proxy 恢复）

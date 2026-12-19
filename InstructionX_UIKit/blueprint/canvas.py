@@ -906,6 +906,10 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     def eventFilter(self, obj, event):
         etype = event.type()
+        if etype == QEvent.ChildAdded and isinstance(obj, NodeWidget):
+            # 拖动中若宿主插入控件，必须在首次显示之前恢复原生绘制。
+            obj._resume_drag_updates()
+            return False
         # 回收画布时，节点和引脚可能在 Python 属性清空后才收到隐藏或销毁事件。
         if etype not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
                          QEvent.MouseMove, QEvent.MouseButtonDblClick):
@@ -1019,6 +1023,7 @@ class BlueprintCanvas(QWidget):
             widget.end_gesture_proxy()
             point = self.scene_to_view(start)
             widget.move(int(point.x()), int(point.y()))
+            widget._resume_drag_updates()
             self._spatial_index.update(nid, QRectF(start, widget.node.size))
         for nid in starts:
             self._refresh_edge_spatial_index(nid)
@@ -1028,6 +1033,7 @@ class BlueprintCanvas(QWidget):
     def _drag_to(self, view_pos: QPointF) -> None:
         start_view, starts = self._drag
         delta = (QPointF(view_pos) - start_view) / self._zoom
+        live_children = getattr(self._viewport, "live_node_children", False)
         if not self._drag_moved and delta.manhattanLength() * self._zoom < 2.0:
             return
         if self._drag_moved:
@@ -1046,9 +1052,10 @@ class BlueprintCanvas(QWidget):
                 self._stack_order += 1
                 widget._stack_order = self._stack_order
                 widget.raise_()
+                if live_children:
+                    widget._pause_drag_updates()
         self._drag_moved = True
         defer = bool(getattr(self._viewport, "supports_node_proxy", False))
-        live_children = getattr(self._viewport, "live_node_children", False)
         # 受影响边（两端任一在被拖节点上）的旧包围盒仅软件模式的局部
         # 重绘需要；RHI代理模式整幅重绘，跳过该统计开销
         affected = {}
@@ -1129,6 +1136,7 @@ class BlueprintCanvas(QWidget):
             widget.end_gesture_proxy()
             point = self.scene_to_view(widget.node.pos)
             widget.move(int(point.x()), int(point.y()))
+            widget._resume_drag_updates()
         self._update_node_visibility(node_ids=after)
         finish = getattr(self._viewport, "finish_node_drag", None)
         if finish is not None:
