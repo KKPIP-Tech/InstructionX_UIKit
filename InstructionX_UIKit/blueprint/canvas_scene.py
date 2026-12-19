@@ -314,16 +314,31 @@ def _edge_paths(commands, canvas, edge_ids, flowing, *, previous=None, current=N
     flush_batch()
 
 
+def _edge_geometry(scene, moving=()):
+    """只复制影响端点的布局和位置。选中节点、脉冲与运行状态不改变连线。"""
+    return tuple((nid, rev, x, y) for nid, rev, _, x, y, _, _ in scene.nodes
+                 if nid not in moving)
+
+
 def _drag_edge_runs(canvas, visible_scene, moving, scene):
     """将静止路径按运动边分段，保留重叠处先后顺序和跨视口进出的边。"""
     if scene is None:
         scene = blueprint_scene_key(canvas)
-    key = (scene.revision, scene.view, visible_scene, tuple(moving),
-           tuple((nid, rev, x, y) for nid, rev, _, x, y, _, _ in scene.nodes if nid not in moving),
-           scene.active_edges)
+    fixed = _edge_geometry(scene, moving)
+    key = (scene.revision, scene.view, visible_scene, tuple(moving), fixed, scene.active_edges)
     cache = getattr(canvas, "_canvas_drag_edges", None)
     if cache is not None and cache[0] == key:
         return cache[1]
+    # 第一次移动前视图已有静止路径。仅复用不接触移动节点、几何和样式
+    # 仍匹配的部分。运动边始终走实时路径，静止批次也保留原来的绘制顺序。
+    view = getattr(canvas, "_canvas_view_edges", None)
+    canvas._canvas_view_edges = None
+    previous = None
+    if view is not None:
+        revision, geometry, states, mode = view[0]
+        if (revision == scene.revision and mode == scene.view[-1] and states == scene.active_edges
+                and tuple(row for row in geometry if row[0] not in moving) == fixed):
+            previous = view[3]
     dynamic = {e.id for nid in moving for e in canvas.graph.edges_of(nid)}
     visible = set(canvas._edge_spatial_index.query(visible_scene))
     runs = []
@@ -332,7 +347,7 @@ def _drag_edge_runs(canvas, visible_scene, moving, scene):
     def flush():
         if batch:
             paths = []
-            _edge_paths(paths, canvas, batch, False)
+            _edge_paths(paths, canvas, batch, False, previous=previous)
             runs.append((tuple(paths), None))
             batch.clear()
 
@@ -353,7 +368,7 @@ def _view_edge_paths(canvas, visible_scene, scene):
     """复用一片覆盖视口及预取边距的场景路径，变换仍逐帧应用。"""
     # 不缓存屏幕像素或变换结果。图、节点几何、主题和任意边状态变动时
     # 必须重新取路径。仅保留最近一个区域，边数上限为当前画布的边数。
-    key = (scene.revision, scene.nodes, scene.active_edges, scene.view[-1])
+    key = (scene.revision, _edge_geometry(scene), scene.active_edges, scene.view[-1])
     cached = getattr(canvas, "_canvas_view_edges", None)
     previous = None
     if cached is not None and cached[0] == key:
@@ -382,7 +397,6 @@ def _edges(commands, canvas, flowing=None, moving=(), scene=None):
                    if active and visible_scene.intersects(canvas._edge_widgets[eid].bounding_rect()))
         _edge_paths(commands, canvas, visible, True)
     elif flowing is False and moving and len(canvas._edge_widgets) >= 128:
-        canvas._canvas_view_edges = None
         for batch, ids in _drag_edge_runs(canvas, visible_scene, moving, scene):
             if batch is not None:
                 commands.extend(batch)
