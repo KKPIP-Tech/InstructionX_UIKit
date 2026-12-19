@@ -74,6 +74,65 @@ def _():
         dispose(canvas)
 
 
+@check("恢复子画布的首帧即使用新位置与新图，不提前唤醒停用页面")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    graph = BlueprintGraph()
+    node = BlueprintNode("perf", "第一个", node_id="a")
+    node.pos = QPointF(50, 30)
+    graph.add_node(node)
+    window = QWidget()
+    passive(window)
+    canvas = BlueprintCanvas(graph, window)
+    QVBoxLayout(window).addWidget(canvas)
+    window.resize(680, 420)
+    view = canvas._viewport
+    draw = type(view).paint
+    frames = []
+
+    def observe(current, painter):
+        if current is view:
+            scene = view._component_scene
+            points = [c[1] for c in scene.commands if c[0] == "translate"] if scene else []
+            frames.append((view._scene_key.revision if view._scene_key else None, points))
+        draw(current, painter)
+
+    try:
+        with patch.object(type(view), "paint", observe):
+            window.show()
+            assert QTest.qWaitForWindowExposed(window, 3000)
+            QTest.qWait(80)
+            for step in range(3):
+                canvas.hide()
+                QTest.qWait(20)
+                if step == 1:
+                    graph.clear()
+                    node = BlueprintNode("perf", "第二个", node_id="b")
+                    graph.add_node(node)
+                node.pos = QPointF(95 + step * 20, 101 + step * 11)
+                canvas._update_view()
+                assert not canvas._ui_active and not view._sync_timer.isActive()
+                frames.clear()
+                canvas.show()
+                QTest.qWait(90)
+                point = canvas.scene_to_view(node.pos)
+                assert frames and all(version == graph.revision and point in points
+                                      for version, points in frames), (step, frames)
+            canvas.on_ui_deactivated()
+            count = len(view.sync_times)
+            node.pos = QPointF(80, 25)
+            view.update()
+            view.repaint()
+            QTest.qWait(50)
+            assert not canvas._ui_active and len(view.sync_times) == count
+            assert not view._sync_timer.isActive()
+    finally:
+        dispose(window)
+
+
 @check("数据更新与交换帧合并为每个呈现周期一次同步")
 def _():
     graph = BlueprintGraph()
