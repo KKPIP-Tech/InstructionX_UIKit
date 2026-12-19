@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QLabel,
     QWidget,
@@ -1357,6 +1358,7 @@ class MassiveDataDemo(QWidget):
         self._ys = None
         self._worker = None
         self._pending_count = None
+        self._needs_load = True
         self._busy = False
         # 实时滚动流状态（生产者线程 + 流式会话 + 实测读数）
         self._sensor = None
@@ -1394,7 +1396,7 @@ class MassiveDataDemo(QWidget):
             "逐像素列极值与全量直绘严格一致——所以本演示里没有「关闭采样」这一档，"
             "关掉只会白烧 CPU（单帧从毫秒级涨到秒级，界面随即失去响应）。"
             "QPainter 读数是同一条采样后曲线的参考光栅化耗时；实际窗口由 Qt RHI "
-            "按平台自动选择图形后端。需要时可在后台线程生成数据，避免阻塞界面。"
+            "按平台自动选择图形后端。默认在后台生成 50 万点及以上的数据。"
             "打开「实时滚动流」后，独立线程按约 1000 点/秒提供数据，"
             "图表仅保留最近一个窗口的采样点，写满时丢弃最旧的点。"
             "读数显示实测入图频率、采样吞吐与入图耗时。入图间隔还会受到采集、"
@@ -1402,11 +1404,17 @@ class MassiveDataDemo(QWidget):
             role="tertiary"))
 
         # -- 图表 ----------------------------------------------------------
-        self.chart = ChartWidget(self)
-        self.chart.setMinimumHeight(340)
-        self.chart.setSizePolicy(QSizePolicy.Policy.Expanding,
-                                 QSizePolicy.Policy.Expanding)
-        lay.addWidget(self.chart, 1)
+        # 先保留最终图表的布局尺寸，首份数据到达前不显示空的原生画布。
+        self._plot = QStackedWidget(self)
+        self._plot.setMinimumHeight(340)
+        self._plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.chart = ChartWidget(self._plot)
+        self._loading = hint_label("正在准备曲线…", role="secondary")
+        self._loading.setWordWrap(False)
+        self._loading.setAlignment(Qt.AlignCenter)
+        self._plot.addWidget(self._loading)
+        self._plot.addWidget(self.chart)
+        lay.addWidget(self._plot, 1)
 
         # -- 参数面板 ------------------------------------------------------
         panel = PlaygroundPanel("巨量数据参数", width=280)
@@ -1419,7 +1427,7 @@ class MassiveDataDemo(QWidget):
                                  ("20,000 点（约 20 秒）", 20_000),
                                  ("100,000 点（约 100 秒）", 100_000)],
                         _LIVE_WINDOW, self._on_window, key="window")
-        form.add_bool("后台线程生成", False, self._on_threaded, key="threaded")
+        form.add_bool("后台线程生成", True, self._on_threaded, key="threaded")
         lay.addWidget(panel)
         self.panel = panel
         self.form = form
@@ -1437,8 +1445,6 @@ class MassiveDataDemo(QWidget):
         self._scroll_area = None
         QApplication.instance().aboutToQuit.connect(self.stop)
 
-        self._rebuild()
-
     # -- 参数回调 ----------------------------------------------------------
     def _on_points(self, value) -> None:
         self._n = int(value)
@@ -1450,6 +1456,7 @@ class MassiveDataDemo(QWidget):
             self._start_live()
         else:
             self._stop_live()
+            self._plot.setCurrentWidget(self._loading)
             self._rebuild()
 
     def _on_window(self, value) -> None:
@@ -1482,9 +1489,13 @@ class MassiveDataDemo(QWidget):
         self._cancel_generation()
         self._benchmark_timer.stop()
         self._benchmark_pending = False
+        self._needs_load = not self.isVisible()
+        if self._needs_load:
+            return
         n = self._n
         if n >= 500_000 and self._threaded():
             self._readout(f"后台线程生成 {n:,} 点数据…")
+            self._loading.setText(f"正在准备 {n:,} 个采样点…")
             self._start_worker(n)
             return
         self._apply(_massive_signal(n), 0, threaded=False)
@@ -1518,6 +1529,7 @@ class MassiveDataDemo(QWidget):
         elif not worker.obsolete:
             if worker.error is not None:
                 self._readout(f"后台数据生成失败，调整点数可重试。{worker.error}")
+                self._loading.setText("曲线生成失败，请调整点数重试。")
             elif worker.result is not None:
                 self._apply(worker.result, worker.gen_ms, threaded=True)
 
@@ -1552,6 +1564,9 @@ class MassiveDataDemo(QWidget):
         self._last_set_ms = set_ms
         self._gen_ms = gen_ms
         self._threaded_used = threaded
+        self._plot.setCurrentWidget(self.chart)
+        self._readout(f"数据点数 {n:,} ｜ 参考绘制耗时待测")
+        self._res = None
         self._benchmark_pending = True
         self._schedule_benchmark()
 
@@ -1578,12 +1593,18 @@ class MassiveDataDemo(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if self._needs_load:
+            self._rebuild()
         self._resume_live()
         self._schedule_benchmark()
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._benchmark_timer.stop()
         self._pause_live()
+        if self._pending_count is not None or (
+                self._worker is not None and not self._worker.obsolete):
+            self._needs_load = True
+            self._cancel_generation()
         super().hideEvent(event)
 
     def _refresh_benchmark(self) -> None:
@@ -1697,6 +1718,7 @@ class MassiveDataDemo(QWidget):
         环形缓冲，窗口满后丢最旧点，图表始终显示最近 ``window`` 个点。
         """
         self._stop_live()
+        self._needs_load = False
         self._cancel_generation()
         self._benchmark_timer.stop()
         self._benchmark_pending = False
@@ -1716,6 +1738,7 @@ class MassiveDataDemo(QWidget):
         })
         self.chart.anim.stop()
         self.chart.anim.set_progress(1.0)
+        self._plot.setCurrentWidget(self.chart)
         self._sess = self.chart.stream(series="传感器信号", window=window,
                                        interval=_LIVE_INTERVAL_MS / 1000.0,
                                        auto_scale=False)
@@ -1816,6 +1839,7 @@ class MassiveDataDemo(QWidget):
 
     def stop(self) -> None:
         """停止实时滚动与后台线程（页面销毁 / 测试收尾用）。"""
+        self._needs_load = False
         self._benchmark_timer.stop()
         self._benchmark_pending = False
         self._stop_live()
