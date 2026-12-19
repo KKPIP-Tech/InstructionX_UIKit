@@ -316,6 +316,26 @@ def _():
         ThemeManager.instance().set_mode("dark")
         viewport._sync_now()
         assert_matches(viewport, chart, "treemap_dark")
+        for enabled in (False, True, False):
+            chart.update_option({
+                "legend": {"show": True, "orient": "vertical", "left": 0},
+                "series": [{"type": "treemap", "name": "库存", "data": updated,
+                            "breadcrumb": {"show": enabled},
+                            "label": {"show": False, "fontSize": 24}}],
+            })
+            chart.anim.stop()
+            chart.anim.set_progress(1.0)
+            viewport._sync_now()
+            renderer = chart.series_renderers[0]
+            commands = viewport._line_views[0]._scene.commands
+            labels = [cmd[1] for cmd in commands if cmd[0] == "text"]
+            assert labels == (["水果 / 饮料"] if enabled else [])
+            if enabled:
+                assert chart._content_rect().contains(renderer._crumb_rect)
+                assert not any(n.rect.intersects(renderer._crumb_rect) for n in renderer._nodes)
+            else:
+                assert not renderer._crumb and renderer._crumb_rect.isEmpty()
+            assert_matches(viewport, chart, f"treemap_path_{enabled}")
     finally:
         viewport.close()
         chart.close()
