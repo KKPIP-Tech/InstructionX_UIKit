@@ -840,8 +840,11 @@ class CodeEditor(QWidget):
         self._text.setReadOnly(bool(on))
         self._find_bar.replace_btn.setEnabled(not on)
         self._find_bar.replace_all_btn.setEnabled(not on)
-        if on and self._completion is not None:
-            self._completion.hide()
+        if on:
+            self._completion_symbols_timer.stop()
+            self._completion_symbols_cache = None
+            if self._completion is not None:
+                self._completion.hide()
 
     def set_indent_guides(self, on: bool) -> None:
         self._indent_guides = bool(on)
@@ -919,7 +922,12 @@ class CodeEditor(QWidget):
         self._bracket_depth_cache = None
         self._fold_timer.start()
         self._bracket_timer.start()
-        self._completion_symbols_timer.start()
+        if self._text.isReadOnly():
+            # 差异视图等只读文档无须在载入、回滚后扫描全文。恢复编辑时按需生成。
+            self._completion_symbols_cache = None
+            self._completion_symbols_timer.stop()
+        else:
+            self._completion_symbols_timer.start()
         self._gutter.refresh()
         self._minimap.schedule_refresh()
         if not self._find_bar.isHidden() and self._find_bar.pattern():
