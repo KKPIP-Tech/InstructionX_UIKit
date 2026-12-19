@@ -2691,6 +2691,25 @@ Log 文件可直接传入 `set_language("log")`，或通过
 > `set_text()` 按「新文档」语义重置断点、诊断、搜索高亮、多选与折叠状态；
 > 切换文件请直接调用它，不要复用旧文档的行级状态。
 
+大文本可由宿主先取到字符串，再调用 `set_text_async(text)`。控件在 Qt 界面线程分批准备文档、
+语法高亮、折叠和括号层级，完成前仍可查看旧文档。控件隐藏或窗口最小化时暂停，恢复显示后继续。
+调用方如果需要立即读取结果，仍可调用同步接口 `set_text(text)`。
+
+```python
+editor.load_finished.connect(lambda: print("文档已载入"))
+editor.load_cancelled.connect(lambda: print("已取消载入"))
+editor.load_failed.connect(lambda message: print("载入失败", message))
+editor.set_text_async(text)
+# editor.is_loading() 包含因隐藏而暂停的任务
+# editor.cancel_load() 返回是否取消了尚未提交的请求
+```
+
+成功时替换底层 `QTextDocument`，重置撤销历史和行级状态。已持有文档或光标的调用方需在
+`load_finished` 后重新从 `text_area()` 获取。再次载入、同步设置文本、编辑旧文档、输入法开始预编辑、
+改变语言服务或制表宽度会取消待处理请求。非字符串输入同步抛出 `TypeError`。
+准备失败发出 `load_failed(str)` 并保留旧文本。语法引擎、自定义回调、长单行、换肤与最终文档切换
+仍有同步工作，分批载入不保证单次耗时上限。
+
 ### 10.2 视图选项
 
 ```python
