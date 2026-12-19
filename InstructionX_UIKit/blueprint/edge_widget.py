@@ -104,9 +104,9 @@ class EdgeWidget(QObject):
         super().__init__(parent or canvas)
         self.canvas = canvas
         self.edge = edge
-        self.hovered = False
-        self.selected = False
-        self.flowing = False
+        self._hovered = False
+        self._selected = False
+        self._flowing = False
         self._dash_offset = 0.0
         # 几何缓存（端点几何键未变时零重建；见 _ensure_path）
         self._geo_key = None
@@ -209,6 +209,39 @@ class EdgeWidget(QObject):
         self._base_color = None
 
     # -- 状态 ------------------------------------------------------------
+    def _set_activity(self, field, value):
+        value = bool(value)
+        if getattr(self, field) == value:
+            return
+        setattr(self, field, value)
+        changed = getattr(self.canvas, "_edge_activity_changed", None)
+        if changed is not None:
+            changed(self)
+
+    @property
+    def hovered(self):
+        return self._hovered
+
+    @hovered.setter
+    def hovered(self, value):
+        self._set_activity("_hovered", value)
+
+    @property
+    def selected(self):
+        return self._selected
+
+    @selected.setter
+    def selected(self, value):
+        self._set_activity("_selected", value)
+
+    @property
+    def flowing(self):
+        return self._flowing
+
+    @flowing.setter
+    def flowing(self, value):
+        self._set_activity("_flowing", value)
+
     def set_flowing(self, on: bool) -> None:
         """设置 / 取消流动虚线动画（由 ExecutionController.set_path 驱动）。
 

@@ -125,6 +125,9 @@ class BlueprintCanvas(QWidget):
         self._node_widgets = {}
         self._stack_order = 0
         self._edge_widgets = {}
+        self._edge_order = 0
+        self._active_edge_ids = set()
+        self._edge_states = ()
         self._spatial_index = SpatialIndex()
         self._edge_spatial_index = SpatialIndex()
         self._selected_nodes = []
@@ -708,6 +711,8 @@ class BlueprintCanvas(QWidget):
 
     def _on_edge_added(self, edge) -> None:
         widget = EdgeWidget(self, edge, self)
+        self._edge_order += 1
+        widget._draw_order = self._edge_order
         self._edge_widgets[edge.id] = widget
         self._edge_spatial_index.insert(edge.id, widget.bounding_rect())
         self._execution._refresh_path()
@@ -729,6 +734,9 @@ class BlueprintCanvas(QWidget):
             self._cancel_wire()
         self._edge_spatial_index.remove(edge_id)
         widget = self._edge_widgets.pop(edge_id, None)
+        if edge_id in self._active_edge_ids:
+            self._active_edge_ids.remove(edge_id)
+            self._edge_states = None
         if widget is not None:
             widget.deleteLater()
         if edge_id in self._selected_edges:
@@ -1531,6 +1539,26 @@ class BlueprintCanvas(QWidget):
         self.graph.remove_items(node_ids=self._selected_nodes, edge_ids=self._selected_edges)
 
     # -- 边 hover / 命中 ---------------------------------------------------
+    def _edge_activity_changed(self, widget):
+        """维护当前活动边，忽略删除后尚未销毁或已被同 ID 替换的对象。"""
+        eid = widget.edge.id
+        if self._edge_widgets.get(eid) is not widget:
+            return
+        if widget.hovered or widget.selected or widget.flowing:
+            self._active_edge_ids.add(eid)
+        else:
+            self._active_edge_ids.discard(eid)
+        self._edge_states = None
+
+    def _active_edge_states(self):
+        """只在状态变动后生成不可变快照，维持画布绘制顺序。"""
+        if self._edge_states is None:
+            active = sorted((self._edge_widgets[eid] for eid in self._active_edge_ids),
+                            key=lambda widget: widget._draw_order)
+            self._edge_states = tuple((w.edge.id, w.hovered, w.selected, w.flowing)
+                                      for w in active)
+        return self._edge_states
+
     def _edge_at(self, scene_pt: QPointF):
         tol = 7.0 / self._zoom + 3.0
         probe = QRectF(
@@ -1550,10 +1578,15 @@ class BlueprintCanvas(QWidget):
     def _update_edge_hover(self, scene_pt: QPointF) -> None:
         hit = self._edge_at(scene_pt)
         rects = []
-        for eid, ew in self._edge_widgets.items():
-            want = eid == hit
-            if ew.hovered != want:
-                ew.hovered = want
+        for eid, hovered, _, _ in self._active_edge_states():
+            if hovered and eid != hit:
+                ew = self._edge_widgets[eid]
+                ew.hovered = False
+                rects.append(ew.bounding_rect())
+        if hit is not None:
+            ew = self._edge_widgets[hit]
+            if not ew.hovered:
+                ew.hovered = True
                 rects.append(ew.bounding_rect())
         if rects:
             self._update_scene_rects(rects)
@@ -1593,21 +1626,20 @@ class BlueprintCanvas(QWidget):
     # ------------------------------------------------------------------
     def _ensure_flow_timer(self) -> None:
         if (self._ui_active and not self._flow_timer.isActive()
-                and any(ew.flowing for ew in self._edge_widgets.values())):
+                and any(state[3] for state in self._active_edge_states())):
             self._flow_timer.start()
 
     def _tick_flow(self) -> None:
         if not self._ui_active:
             self._flow_timer.stop()
             return
-        any_flowing = False
         rects = []
-        for ew in self._edge_widgets.values():
-            if ew.flowing:
+        for eid, _, _, flowing in self._active_edge_states():
+            if flowing:
+                ew = self._edge_widgets[eid]
                 ew.advance_dash()
                 rects.append(ew.bounding_rect())
-                any_flowing = True
-        if not any_flowing:
+        if not rects:
             self._flow_timer.stop()
             return
         # 仅重绘流动边的包围盒（原实现为全画布重绘）
