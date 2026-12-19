@@ -589,6 +589,36 @@ def _():
     chart.deleteLater()
 
 
+@check("流式数值轴随长度重算缩放，空数组、同长度复用和显式边界不绘制越界刻度")
+def _():
+    import numpy as np
+
+    chart = make_chart()
+    option = _zoom_option([{"type": "inside", "start": 25, "end": 75}])
+    option.update({"xAxis": {"type": "value"}, "animation": False})
+    for initial in (8, 0, 2):
+        option["series"][0]["data"] = list(range(initial))
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        axis = coord.x_axis
+        for count in (25, 14, 0, 9, 101, 25):
+            assert chart.set_stream_data(np.arange(count, dtype=np.float64))
+            span = max(1, count - 1)
+            assert (axis.vmin, axis.vmax) == (span * .25, span * .75)
+            assert axis.ticks() and all(axis.vmin <= t <= axis.vmax for t in axis.ticks())
+            chart._layout_all()
+            points = chart.series_renderers[0]._points
+            assert len(points) == count
+            for i, point in enumerate(points):
+                assert abs(point.x() - coord.map_point(i, i).x()) < .01
+    option["xAxis"].update({"min": 3.1, "max": 11.2})
+    option["dataZoom"] = []
+    chart.set_option(option)
+    axis = chart.primary_coord().x_axis
+    assert axis.ticks() and all(3.1 <= t <= 11.2 for t in axis.ticks())
+    chart.deleteLater()
+
+
 @check("首帧按窗口放点，具名窗外点、重复类别和提示值保持原下标")
 def _():
     chart = make_chart()
