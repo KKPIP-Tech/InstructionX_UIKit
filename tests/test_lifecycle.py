@@ -57,6 +57,8 @@ def _():
     chart._viewport.update = lambda *args: updates.append(args) or original_update(*args)
     chart.anim.start()
     assert chart.anim.is_running()
+    chart.anim._anim.setCurrentTime(chart.anim._anim.duration() // 3)
+    progress = chart.anim.t
     chart.hide()
     assert not chart.anim.is_running()
     assert not session._timer.isActive()
@@ -69,6 +71,7 @@ def _():
     chart.show()
     assert session._timer.isActive()
     assert chart.anim.is_running()
+    assert chart.anim.t == progress and 0 < progress < 1
     assert list(chart.series_renderers[0].data_view()) == [1, 2, 3]
     assert updates, "恢复应请求最新帧"
     session.close()
@@ -101,6 +104,34 @@ def _():
         chart.on_ui_deactivated()
         chart.show()
         assert not chart.anim.is_running() and chart.anim.t == 1
+    finally:
+        chart.close()
+        chart.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+@case("隐藏中更新图表时以最新动画配置和显式停止为准")
+def _():
+    chart = ChartWidget()
+    chart.show()
+    try:
+        chart.set_option({"series": [{"type": "pie", "data": [3, 1, 4]}]})
+        chart.hide()
+        chart.update_option({"animation": False})
+        chart.show()
+        assert not chart.anim.is_running() and chart.anim.t == 1
+        chart.hide()
+        chart.set_option({"series": [{"type": "pie", "data": [2, 7, 1]}]})
+        QTest.qWait(90)
+        assert not chart.anim.is_running() and chart.anim.t == 0
+        chart.show()
+        assert chart.anim.is_running() and chart.anim.t == 0
+        chart.anim._anim.setCurrentTime(chart.anim._anim.duration() // 3)
+        progress = chart.anim.t
+        chart.hide()
+        chart.anim.stop()
+        chart.show()
+        assert not chart.anim.is_running() and chart.anim.t == progress
     finally:
         chart.close()
         chart.deleteLater()

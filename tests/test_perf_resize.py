@@ -101,6 +101,28 @@ def _():
     os.environ.pop("UIKIT_RESIZE_PREVIEW", None)
 
 
+@check("预览中切页保留动画位置，隐藏期间暂停，重新显示抵达末帧")
+def _():
+    chart = make_chart()
+    try:
+        chart.anim.start()
+        chart.anim._anim.setCurrentTime(chart.anim._anim.duration() // 4)
+        progress = chart.anim.t
+        assert 0 < progress < 1
+        chart.resize(860, 420)
+        assert chart._resize_preview.active and not chart.anim.is_running()
+        chart.hide()
+        assert not chart._resize_preview.active
+        QTest.qWait(150)
+        assert not chart.anim.is_running() and chart.anim.t == progress
+        chart.show()
+        assert chart.anim.is_running() and chart.anim.t == progress
+        QTest.qWait(chart.anim._anim.duration() + 130)
+        assert chart.anim.t == 1 and not chart.anim.is_running()
+    finally:
+        chart.close()
+
+
 @check("关闭预览保持逐次全量布局")
 def _():
     os.environ["UIKIT_RESIZE_PREVIEW"] = "off"
