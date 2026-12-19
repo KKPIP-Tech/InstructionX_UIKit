@@ -120,6 +120,11 @@ def exercise(screen):
                 QTest.qWait(75)
                 counts = events.counts
                 assert min(counts[v] for v in views) >= 2 and counts[label] > 0
+                # 蓝图共享画笔实现，但不应读取图表的配置或计时字段。
+                times = chart._perf_snapshot()["draw_ms"]
+                assert set(times) == {"prepare", "commands"}
+                assert times["commands"] == views[0].paint_times[-1]
+                assert views[1].paint_times and views[1]._prepared_version is None
                 parent_paints.append((counts[chart], counts[canvas]))
                 images.append(client_pixels(window))
                 verify_ink(window, images[-1], chart, canvas.node_widget(node.id))
