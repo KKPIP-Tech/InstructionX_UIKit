@@ -82,6 +82,7 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import QTextBrowser
+from shiboken6 import isValid
 
 from ..theme import T, ThemeManager, set_property
 from ..tokens import FONT_FAMILY, MONO_FAMILY
@@ -750,11 +751,15 @@ class MarkdownView(QTextBrowser):
             self._append_incremental(chunk)
         except Exception:
             # 缓冲状态复杂 / 意外异常：回退全量重渲染（重置增量状态）
+            if not isValid(self):
+                return
             self._render()
-        if at_bottom:
-            bar.setValue(bar.maximum())
-        else:
-            bar.setValue(min(old_value, bar.maximum()))
+        self._restore_scroll(bar, at_bottom, old_value)
+
+    def _restore_scroll(self, bar, at_bottom: bool, old_value: int) -> None:
+        # 文档信号可能同步移除气泡或更换滚动条，不向新控件写入旧的位置。
+        if isValid(self) and isValid(bar):
+            bar.setValue(bar.maximum() if at_bottom else min(old_value, bar.maximum()))
 
     def clear(self) -> None:
         """清空内容，回到空占位状态。"""
@@ -868,10 +873,7 @@ a {{ color: {T("color.primary")}; }}
         self.setPalette(pal)
         self._reset_incremental()
         self._schedule_overlay_sync()  # 布局稳定后按图片位置叠加交互查看器
-        if at_bottom:
-            bar.setValue(bar.maximum())
-        else:
-            bar.setValue(min(old_value, bar.maximum()))
+        self._restore_scroll(bar, at_bottom, old_value)
         self.viewport().update()
 
     @staticmethod

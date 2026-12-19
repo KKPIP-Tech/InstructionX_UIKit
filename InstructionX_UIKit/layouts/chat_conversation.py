@@ -569,12 +569,13 @@ class ChatConversation(QWidget):
         """冲刷最后一批文本并冻结消息计时。"""
         if not 0 <= index < len(self._messages):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
-        self._flush_stream(index)
         self._stats_pending.discard(index)
         if not self._stats_pending:
             self._stats_timer.stop()
         self._stats[index]["finished"] = time.monotonic()
         self._refresh_stats(index)
+        # 追加文本可能触发宿主同步清空、重排或替换消息，此后不再使用旧索引。
+        self._flush_stream(index)
 
     def update_message(self, index: int, content: str) -> None:
         """整体替换消息内容（重新生成用），并重置该条计时为新一轮。
@@ -586,13 +587,13 @@ class ChatConversation(QWidget):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
         if content is None:
             content = ""
-        self._invalidate_stream()
+        self._discard_pending(index)
         bubble = self._bubbles[index]
         bubble.cancel_edit()
         self._messages[index]["content"] = str(content)
-        bubble.view.set_markdown(str(content))
         self._stats[index] = self._fresh_stats()
         self._refresh_stats(index)
+        bubble.view.set_markdown(str(content))
         self._follow_scroll()
 
     def set_message_stats(self, index: int, tokens: int = None,
@@ -655,7 +656,7 @@ class ChatConversation(QWidget):
         是 no-op，必须逐行 takeAt 移除行内条目再从列表布局摘除行
         本身，否则行随消息数永久累积。
         """
-        self._invalidate_stream()
+        self._discard_pending()
         for row in self._rows:
             while row.count():
                 item = row.takeAt(0)
@@ -695,12 +696,27 @@ class ChatConversation(QWidget):
         """重算并写入指定气泡操作条的统计文案。"""
         self._bubbles[index].set_stats_text(self._stats_text(index))
 
-    def _invalidate_stream(self) -> None:
-        self._generation += 1
-        self._render_timer.stop()
-        self._stats_timer.stop()
-        self._flush_stream()
-        self._stats_pending.clear()
+    def _discard_pending(self, index: int | None = None, *, removed=False) -> None:
+        """丢弃将被替换的文本，其他气泡沿用原定时器及待刷新的统计。"""
+        if index is None:
+            self._generation += 1
+            self._pending_chunks.clear()
+            self._stats_pending.clear()
+        else:
+            self._pending_chunks.pop(index, None)
+            self._stats_pending.discard(index)
+            if removed:
+                self._pending_chunks = {
+                    (key - 1 if key > index else key): value
+                    for key, value in self._pending_chunks.items()
+                }
+                self._stats_pending = {
+                    key - 1 if key > index else key for key in self._stats_pending
+                }
+        if not self._pending_chunks:
+            self._render_timer.stop()
+        if not self._stats_pending:
+            self._stats_timer.stop()
 
     def _schedule_stream(self) -> None:
         if (not self._ui_active or not self.isVisible()
@@ -714,18 +730,18 @@ class ChatConversation(QWidget):
             self._flush_stream()
 
     def _flush_stream(self, index: int = None) -> None:
-        if index is None:
-            items = tuple(self._pending_chunks.items())
-            self._pending_chunks.clear()
-        else:
-            items = ((index, self._pending_chunks.pop(index, "")),)
         flushed = False
-        for item_index, text in items:
+        indices = tuple(self._pending_chunks) if index is None else (index,)
+        for item_index in indices:
+            # 文档信号可能同步替换或删除其他消息，每次重新取得当前索引下的分片。
+            text = self._pending_chunks.pop(item_index, "")
             if text and 0 <= item_index < len(self._bubbles):
                 self._bubbles[item_index].view.append_markdown(text)
                 flushed = True
         if not self._pending_chunks:
             self._render_timer.stop()
+        else:
+            self._schedule_stream()
         if flushed:
             self._follow_after_doc_change()
 
@@ -800,7 +816,7 @@ class ChatConversation(QWidget):
     def _confirm_edit(self, index: int, bubble: _Bubble) -> None:
         """内联编辑「确定」：更新消息与视图，退出编辑态并发射信号。"""
         text = bubble.edit_text()
-        self._invalidate_stream()
+        self._discard_pending(index)
         bubble.cancel_edit()
         self._messages[index]["content"] = text
         bubble.view.set_markdown(text)
@@ -814,7 +830,7 @@ class ChatConversation(QWidget):
         删除流式中的消息不作特殊处理，计时随状态一并移除；调用方
         若持有进行中的流式任务需自行停止。
         """
-        self._invalidate_stream()
+        self._discard_pending(index, removed=True)
         row = self._rows.pop(index)
         while row.count():
             item = row.takeAt(0)
