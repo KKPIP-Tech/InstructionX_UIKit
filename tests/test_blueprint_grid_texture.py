@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import T, ThemeManager
+from tests.perf.qt_workspace import dispose, expose, passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -52,11 +53,11 @@ def _():
     node.pos = QPointF(80, 90)
     graph.add_node(node)
     canvas = BlueprintCanvas(graph)
+    passive(canvas)
     canvas.resize(900, 600)
     canvas.show()
     viewport = canvas._viewport
     assert isinstance(viewport, CanvasBlueprintViewport)
-    canvas.activateWindow()
     try:
         viewport._sync_now()
         commands = viewport._static_scene.commands
@@ -110,7 +111,7 @@ def _():
         canvas.close()
 
 
-@check("节点位移复用当前网格，平移、缩放和调整尺寸重新生成点阵")
+@check("节点位移与平移复用网格，缩放改变间距及调整尺寸重新生成点阵")
 def _():
     from InstructionX_UIKit.blueprint.canvas_scene import build_blueprint_scenes
     graph = BlueprintGraph()
@@ -133,25 +134,36 @@ def _():
         assert resized is not path and resized.commandsSize() > path.commandsSize()
         canvas._offset += QPointF(4.2, 3.7)
         moved = current()
-        assert moved is not resized
+        assert moved is resized
         canvas.set_zoom(1.25)
         assert current() is not moved
     finally:
         canvas.close()
 
 
-@check("八组网格路径有界复用，尺寸或相位改变释放旧几何")
+@check("八组网格路径有界复用，平移保留几何，尺寸变化释放旧几何")
 def _():
     from InstructionX_UIKit.charts.canvas_item_viewport import _CanvasItemRenderer
 
     class Painter:
         def __init__(self):
             self.paths = {}
+            self.origin = None
+
+        def save(self):
+            assert self.origin is None
+
+        def translate(self, x, y):
+            self.origin = (x, y)
+
+        def restore(self):
+            self.origin = None
 
         def setFillStyle(self, _color):
             pass
 
         def fill(self, path, group):
+            assert self.origin == (ox, 0)
             assert group not in self.paths or self.paths[group] is path
             self.paths[group] = path
 
@@ -162,12 +174,73 @@ def _():
     painter = Painter()
     color = QColor(T("color.border"))
     for index in range(20):
+        path = object()
         for width, ox in ((720, 0), (720, 5), (980, 5)):
-            path = object()
+            if width == 980:
+                path = object()
             for _ in range(2):
                 renderer.grid_pattern(QRectF(0, 0, width, 480), path, ox, 0,
                                       24 + index, color, painter)
             assert len(renderer._grid_cache) == len(painter.paths) == min(index + 1, 8)
+            assert painter.origin is None
+
+
+@check("亮暗主题小数平移与逐点绘制在真实 Canvas 上保持一致")
+def _():
+    from PySide6.QtCanvasPainter import QCanvasPainterWidget, QCanvasPath
+    from InstructionX_UIKit.blueprint.canvas import GRID_DOT_R
+    from InstructionX_UIKit.blueprint.canvas_scene import _grid_scene
+    from InstructionX_UIKit.charts.canvas_static import CanvasStaticScene
+
+    def reference(canvas):
+        step = canvas._grid_spacing()
+        ox, oy = canvas._offset.x() % step, canvas._offset.y() % step
+        path = QCanvasPath()
+        x = ox - step if ox else 0
+        while x <= canvas.width() + step:
+            y = oy - step if oy else 0
+            while y <= canvas.height() + step:
+                path.ellipse(QRectF(x - GRID_DOT_R, y - GRID_DOT_R,
+                                    GRID_DOT_R * 2, GRID_DOT_R * 2))
+                y += step
+            x += step
+        rect = QRectF(canvas.rect()).adjusted(-1, -1, 1, 1)
+        return CanvasStaticScene([
+            ("fill_rect", rect, QColor(T("color.bg.base"))),
+            ("fill", path, QColor(T("color.border"))),
+        ], None)
+
+    def capture(view, scene):
+        view._static_scene = scene
+        image = QCanvasPainterWidget.grabFramebuffer(view).convertToFormat(QImage.Format_RGBA8888)
+        return np.frombuffer(image.constBits(), np.uint8).reshape(
+            image.height(), -1, 4)[:, :image.width(), :3].copy()
+
+    for mode in ("light", "dark"):
+        ThemeManager.instance().set_mode(mode)
+        for index in range(min(2, len(app.screens()))):
+            canvas = BlueprintCanvas(BlueprintGraph())
+            passive(canvas)
+            try:
+                expose(canvas, app.screens()[index], 673, 471)
+                view = canvas._viewport
+                assert view.active_backend() == "canvas-widget"
+                worst = []
+                for zoom in (1, 1.15, 0.55, 0.25, 1.7, 2.5):
+                    canvas._zoom = zoom
+                    for point in ((0, 0), (21, 4), (2.25, 9.75), (-90.804, 62.5),
+                                  (100.5, -47.25), (-115.3, -780.2)):
+                        canvas._offset = QPointF(*point)
+                        before = capture(view, reference(canvas))
+                        after = capture(view, _grid_scene(canvas))
+                        diff = np.abs(after.astype(np.int16) - before).max(axis=2)
+                        assert before.std() > 0.4
+                        assert diff.mean() < 0.001 and diff.max() <= 10, (zoom, point, diff.max())
+                        worst.append(int(diff.max()))
+                print(f"  {mode} DPR {view.devicePixelRatioF()} 共 {len(worst)} 组，最大差值 {max(worst)}")
+            finally:
+                dispose(canvas)
+    ThemeManager.instance().set_mode("light")
 
 
 if __name__ == "__main__":
