@@ -77,6 +77,36 @@ def _():
     app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+@case("图表与子视口重复停用时，保留第一次暂停的进度并完成绘制")
+def _():
+    chart = ChartWidget()
+    chart.resize(520, 260)
+    chart.show()
+    try:
+        chart.set_option({"series": [{"type": "pie", "data": [3, 1, 4]}]})
+        chart.anim._anim.setCurrentTime(chart.anim._anim.duration() // 4)
+        progress = chart.anim.t
+        assert 0 < progress < 1
+        chart.on_ui_deactivated()
+        chart.hide()
+        chart.on_ui_deactivated()
+        QTest.qWait(40)
+        assert not chart.anim.is_running() and chart.anim.t == progress
+        chart.show()
+        chart.on_ui_activated()
+        assert chart.anim.is_running() and chart.anim.t == progress
+        QTest.qWait(chart.anim._anim.duration() + 150)
+        assert not chart.anim.is_running() and chart.anim.t == 1
+        chart.hide()
+        chart.on_ui_deactivated()
+        chart.show()
+        assert not chart.anim.is_running() and chart.anim.t == 1
+    finally:
+        chart.close()
+        chart.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 @case("Blueprint 隐藏停止流动且恢复已有流动状态")
 def _():
     graph = BlueprintGraph()
