@@ -126,17 +126,24 @@ class _SceneKey(NamedTuple):
     zooming: bool
 
 
+def _node_states(canvas):
+    """在 GUI 线程复制坐标值，避免可变 QPointF 回写已经准备好的帧。"""
+    states = []
+    for node_id, widget in canvas._node_widgets.items():
+        node = widget.node
+        x, y = node.pos.toTuple()
+        states.append((node_id, widget._layout_rev, widget._pulse,
+                       x, y, node.status, widget._selected))
+    return tuple(states)
+
+
 def blueprint_scene_key(canvas):
     wire = canvas._wire
     return _SceneKey(
         canvas.graph.revision,
         (canvas.width(), canvas.height(), canvas._zoom, canvas._offset.x(),
          canvas._offset.y(), ThemeManager.instance().mode),
-        # 拖动逐帧更新模型坐标，不触发布局或历史修订。必须复制数值，
-        # 不能把可变 QPointF 本身作为旧帧的键。
-        tuple((node_id, widget._layout_rev, widget._pulse,
-               widget.node.pos.x(), widget.node.pos.y(), widget.node.status)
-              for node_id, widget in canvas._node_widgets.items()),
+        _node_states(canvas),
         (tuple(canvas._selected_nodes), tuple(canvas._selected_edges)),
         canvas._active_edge_states(),
         None if wire is None else (
@@ -312,7 +319,7 @@ def _drag_edge_runs(canvas, visible_scene, moving, scene):
     if scene is None:
         scene = blueprint_scene_key(canvas)
     key = (scene.revision, scene.view, visible_scene, tuple(moving),
-           tuple((nid, rev, x, y) for nid, rev, _, x, y, _ in scene.nodes if nid not in moving),
+           tuple((nid, rev, x, y) for nid, rev, _, x, y, _, _ in scene.nodes if nid not in moving),
            scene.active_edges)
     cache = getattr(canvas, "_canvas_drag_edges", None)
     if cache is not None and cache[0] == key:
@@ -727,14 +734,48 @@ def _pan_nodes(canvas, key, visible):
     return _PanNodeScene(background, key, canvas.size(), QPointF(), margin, direct)
 
 
+class _DragNodeState(NamedTuple):
+    revision: int
+    view: tuple
+    fixed: tuple
+    front: tuple
+
+
+def _drag_node_state(key, moving):
+    """普通节点按叠放顺序置顶后，仅移动节点的位置允许逐帧变化。"""
+    split = len(key.nodes) - len(moving)
+    if not moving or split < 48 or key.panning or key.zooming:
+        return None
+    front = key.nodes[split:]
+    if not all(row[0] in moving for row in front):
+        # 手势中新增了前景节点，仍需按完整的叠放顺序判断遮挡。
+        return None
+    return _DragNodeState(
+        key.revision, key.view, key.nodes[:split],
+        tuple((nid, rev, status) for nid, rev, _, _, _, status, _ in front))
+
+
 def _node_scenes(canvas, key, moving=()):
     visible_scene = canvas._visible_scene_rect()
+    if canvas._drag_moved and canvas._drag is not None:
+        moving = canvas._drag[1]
+    state = _drag_node_state(key, moving) if canvas._band is None else None
+    background = getattr(canvas, "_canvas_drag_background", None)
+    if state is not None and getattr(background, "drag_state", None) == state:
+        # 复用上次查询的静止层。前景逐个判断进出视口，保持原有层级。
+        commands = []
+        for nid, _, _ in state.front:
+            widget = canvas._node_widgets[nid]
+            if canvas._node_in_visible_scene(widget.node, visible_scene):
+                _node(commands, canvas, widget)
+        return _DragNodeScene(background, commands, key, canvas.size())
     widgets = [canvas._node_widgets[nid] for nid in canvas._spatial_index.query(visible_scene)
                if nid in canvas._node_widgets]
     widgets.sort(key=lambda item: item._stack_order)
     for widget in widgets:
         if (widget._body is not None or widget.node.status == "running"
                 or widget._canvas_clipped):
+            state = None
             _clip_live_content(canvas, widget)
     if (key.panning and not key.dragging and canvas._band is None and not moving
             and (len(widgets) >= 48 or getattr(canvas, "_canvas_pan_nodes", None))
@@ -752,8 +793,6 @@ def _node_scenes(canvas, key, moving=()):
     # 拖动开始后，移动节点按原顺序置顶。若期间又创建了新节点，
     # 新节点也保留在前景，以免合成改变重叠次序。
     split = 0
-    if canvas._drag_moved and canvas._drag is not None:
-        moving = canvas._drag[1]
     if canvas._band is not None and not moving:
         # 框选仅改变最上层矩形，节点与框选开始时的选中描边均保持不动。
         split = len(widgets)
@@ -773,13 +812,20 @@ def _node_scenes(canvas, key, moving=()):
                  ThemeManager.instance().mode,
                  tuple((w.node.id, w._layout_rev, w.node.pos.x(), w.node.pos.y(),
                         w._pulse, w.node.status, w._selected) for w in fixed))
-    background = getattr(canvas, "_canvas_drag_background", None)
     if background is None or background.key != cache_key:
         fixed_commands = []
         for widget in fixed:
             _node(fixed_commands, canvas, widget)
         background = CanvasStaticScene(fixed_commands, cache_key)
         canvas._canvas_drag_background = background
+    # 从屏外拖入的节点也可能含真实子控件，不能跳过后续遮罩更新。
+    if state is not None:
+        for nid in moving:
+            widget = canvas._node_widgets[nid]
+            if widget._body is not None or widget.node.status == "running" or widget._canvas_clipped:
+                state = None
+                break
+    background.drag_state = state
     for widget in widgets[split:]:
         _node(commands, canvas, widget)
     return _DragNodeScene(background, commands, key, canvas.size())
