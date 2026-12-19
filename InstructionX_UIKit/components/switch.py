@@ -5,21 +5,16 @@
 切换时使用 QVariantAnimation 平滑过渡滑块位置与轨道颜色，
 动画时长与缓动取自设计令牌 ``tokens.DURATION`` / ``tokens.EASING``。
 
-**几何口径**：轨道高度严格等于该尺寸档的控件高度
-（``theme._INPUT_HEIGHTS``，契约 §1：sm 22 / md 28 / lg 34），
-不另设私有几何表——否则「声明的档位」与「实际渲染高度」会脱节，
-消费者把开关放进表单行时无法与其他控件对齐。
-
-轨道宽度由高度推导，而非手写三组字面量：手柄直径 = 高度 − 2×内缩，
-手柄行程 = 自身直径，故 宽 = 2×手柄 + 2×内缩。三档宽高比因此恒定在
-1.82~1.88 之间（不是拍脑袋的三组数字）。
+轨道高度由 SizeMixin 结合尺寸档和当前密度计算，与表单行控件对齐。
+手柄直径等于高度减去两侧内缩，手柄行程等于自身直径。
+轨道宽度因此等于两个手柄直径加上两侧内缩。
 """
 
 from PySide6.QtCore import QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QAbstractButton
 
-from ..theme import T, ThemeManager, _INPUT_HEIGHTS
+from ..theme import T, ThemeManager
 from ..tokens import DURATION, EASING, TokenState
 from ._mixin import SizeMixin
 
@@ -27,13 +22,6 @@ __all__ = ["Switch"]
 
 #: 手柄与轨道边缘的内缩（px），取 2px 基网格半档（space.05）
 _INSET = int(T("space.05"))
-
-#: 各尺寸档 (宽, 高)。高度直接引用 theme._INPUT_HEIGHTS（唯一刻度来源），
-#: 宽度按上面推导式算出，保证宽高比在三档间恒定。
-_GEOMETRY = {
-    size: (int(h - 2 * _INSET) * 2 + 2 * int(_INSET), h)
-    for size, h in _INPUT_HEIGHTS.items()
-}
 
 
 def _blend(c1: QColor, c2: QColor, ratio: float) -> QColor:
@@ -67,8 +55,6 @@ class Switch(SizeMixin, QAbstractButton):
         （非文本 UI 元素的对比度要求）。
     """
 
-    #: 合法尺寸档（SizeMixin 校验用）
-    _SIZES = tuple(_INPUT_HEIGHTS)
     _size_label = "开关"
 
     def __init__(self, checked: bool = False, size: str = "md", parent=None):
@@ -95,9 +81,9 @@ class Switch(SizeMixin, QAbstractButton):
     # ------------------------------------------------------------------
 
     def _apply_size(self, size: str) -> None:
-        """SizeMixin 钩子：按尺寸档固定宽高（高度 = 该档控件高度）。"""
-        w, h = _GEOMETRY[size]
-        self.setFixedSize(w, h)
+        """按密度和尺寸共同确定轨道高度，保留完整的手柄行程。"""
+        h = self._control_height(size)
+        self.setFixedSize(2 * (h - _INSET), h)
 
     # ------------------------------------------------------------------
     # 动画
