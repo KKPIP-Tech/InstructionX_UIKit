@@ -1490,7 +1490,9 @@ def _():
         graph.add_node(node)
     edge = graph.add_edge("a", "o", "b", "i")
     events = []
+    settled = []
     canvas.selection_changed.connect(lambda ids: events.append((ids, canvas.selected_edges())))
+    canvas.selection_settled.connect(lambda ids: settled.append((ids, canvas.selected_edges())))
     canvas.clear_selection()
     canvas.select_nodes(iter(["b", "a", "b", "缺失"]))
     canvas.select_nodes(["b", "a"])
@@ -1526,7 +1528,74 @@ def _():
         (["c", "a"], [edge.id]), (["c", "a", "b"], [edge.id]),
         (["c", "a", "b"], []), ([], [edge.id]), ([], []),
     ])
+    assert_eq(settled, events)
     canvas.close()
+
+
+@check("蓝图按下后延至手势结束通知选区，撤销、失焦和删除不留下旧节点")
+def _():
+    from PySide6.QtCore import QEvent
+
+    graph, canvas = make_canvas()
+    for i, key in enumerate("abcd"):
+        node = BlueprintNode("item", key, node_id=key)
+        node.pos = QPointF(40 + 215 * i, 120)
+        graph.add_node(node)
+    group = graph.create_group(["a", "b"])
+    graph.clear_history()
+    early, late = [], []
+    canvas.selection_changed.connect(early.append)
+    canvas.selection_settled.connect(late.append)
+
+    def press(key, modifiers=Qt.NoModifier):
+        widget = canvas.node_widget(key)
+        canvas._node_press(widget, QPointF(widget.pos()) + QPointF(24, 10), modifiers)
+
+    try:
+        press("a")
+        assert_eq(early, [["a"]])
+        assert_eq(late, [])
+        canvas._end_drag()
+        assert_eq(late, early)
+        press("a")
+        canvas._drag_to(QPointF(160, 130))
+        canvas._end_drag()
+        assert_eq(late, [["a"]])
+        assert graph.undo()
+        press("b")
+        canvas._drag_to(QPointF(350, 155))
+        assert_eq(late, [["a"]])
+        QTest.keyClick(canvas, Qt.Key_Escape)
+        assert_eq(late, [["a"], ["b"]])
+        press("a", Qt.ControlModifier)
+        assert_eq(early[-1], ["b", "a"])
+        assert len(late) == 2
+        QApplication.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
+        assert_eq(late, early)
+        press("a", Qt.ControlModifier)
+        assert canvas._drag is None and late[-1] == ["b"]
+        header = canvas.scene_to_view(canvas.group_bounds(group.id).topLeft()) + QPointF(25, 10)
+        QTest.mousePress(canvas, Qt.LeftButton, pos=header.toPoint())
+        assert canvas._drag and early[-1] == ["a", "b"] and late[-1] == ["b"]
+        QTest.mouseRelease(canvas, Qt.LeftButton, pos=header.toPoint())
+        assert_eq(late, early)
+        press("c")
+        canvas._drag_to(QPointF(490, 145))
+        n = len(late)
+        graph.remove_items(node_ids=["c", "b"])
+        assert_eq(late[n:], [[]])
+        assert canvas._drag is None
+
+        def drop_immediately(ids):
+            if "d" in ids:
+                graph.remove_node("d")
+
+        canvas.selection_changed.connect(drop_immediately)
+        press("d")
+        assert_eq(late[n:], [[], []])
+        assert canvas._drag is None and not canvas.selected_nodes()
+    finally:
+        canvas.close()
 
 
 @check("图与画布一次删除多个节点和连线，撤销恢复对象、顺序、分组和关联索引")
