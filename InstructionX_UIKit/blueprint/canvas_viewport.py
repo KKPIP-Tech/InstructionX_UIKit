@@ -83,6 +83,7 @@ class _FlowView:
 
 class CanvasBlueprintViewport(CanvasItemLineChartViewport):
     supports_node_proxy = True
+    _prepare_on_paint = True
     # 直接 Canvas 绘制节点框和引脚，嵌入的 QWidget 保留原生合成与输入。
     live_node_children = True
 
@@ -93,6 +94,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         self._scene_key = None
         self._flow_key = None
         self._selection_synced = False
+        self._release_after_paint = False
         self._direct_drag = None
         self._edge_groups = {}
         self._reset_drag_layer()
@@ -292,7 +294,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self.update()
 
     def _emit_frames(self):
-        # 其他控件也可能触发整窗提交。只接收本次松手后同步过场景的帧，
+        # 其他控件也可能触发整窗提交。只接收本次松手后实际绘制过的帧，
         # 并在退出绘制调用栈后通知宿主，避免在提交期间增删控件。
         if self._selection_synced:
             self._selection_synced = False
@@ -302,11 +304,34 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
         super()._emit_frames()
 
     def _sync_now(self):
-        if not self._canvas._ui_active or not self.isVisible() or self._view is None:
+        self._sync_blueprint_scene(painting=False)
+
+    def paintEvent(self, event):  # noqa: N802
+        # 同窗控件可能在定时器之前触发重绘，输入也可能在同步和绘制之间到达。
+        if (self._ready and (self._static_scene is None
+                            or (self._sync_dirty and self._canvas._ui_active))):
+            self._sync_blueprint_scene(painting=True)
+        super().paintEvent(event)
+
+    def _draw_canvas(self, painter):
+        super()._draw_canvas(painter)
+        timer = self._canvas._selection_timer
+        self._selection_synced = timer.isActive() and timer.interval() > 0
+        if self._release_after_paint:
+            # 已用静止层画出最终落点，下一次提交后才能释放缓存。
+            self._release_after_paint = False
+            self._sync_dirty = True
+
+    def _sync_blueprint_scene(self, *, painting):
+        # 首次显示或换肤时，父画布可见后可能先绘制再收到子视口激活通知。
+        visible = self._canvas.isVisible() if painting else self.isVisible()
+        active = self._canvas._ui_active
+        if not visible or self._view is None or (not active and not painting):
             return
         self._sync_timer.stop()
         self._sync_dirty = False
-        self._waiting_for_frame = True
+        self._release_after_paint = False
+        self._waiting_for_frame = active
         started = time.perf_counter()
         key = blueprint_scene_key(self._canvas)
         settling = self._settling if self._canvas._drag is None else ()
@@ -333,9 +358,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             self._overlay_scene = overlay
             self._scene_key = key
             if settling and isinstance(component, _DragNodeScene):
-                # _emit_frames 只在落点提交后安排收尾。静止图发生改变时
-                # 继续按正常场景键失效，不能让旧缓存遮住外部更新。
-                self._sync_dirty = True
+                # 这里不能直接标脏，否则开画时会把待提交的落点误当成旧帧。
+                self._release_after_paint = True
             elif settling:
                 self._canvas._canvas_drag_edges = None
         elif (not key.panning and not self._canvas._drag_moved and self._canvas._band is None
@@ -355,9 +379,8 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             scene = build_blueprint_flow(self._canvas, flow_key)
             self._line_views = () if scene is None else (_FlowView(scene),)
             self._flow_key = flow_key
-        timer = self._canvas._selection_timer
-        self._selection_synced = timer.isActive() and timer.interval() > 0
-        QCanvasPainterWidget.update(self)
+        if not painting:
+            QCanvasPainterWidget.update(self)
         # 节点均为视口的直接子控件，Qt 在视口上层合成它们。
         # 逐帧重新排列整个子控件树会产生多余的层级和重绘事件。
         self.sync_times.append((time.perf_counter() - started) * 1000)
