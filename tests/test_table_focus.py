@@ -13,7 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QLineEdit, QPushButton, QTableView,
+    QTableWidget, QVBoxLayout, QWidget,
+)
 
 from InstructionX_UIKit import DataColumn, DataModel, ThemeManager
 from InstructionX_UIKit.components import DataGrid, PropertyGrid, Table
@@ -66,6 +69,7 @@ def check_editor(view, before, after, row, column, reverse=False):
 
 
 def exercise(kind):
+    assert kind.__bases__ == ((QTableWidget,) if kind is Table else (QTableView,))
     window = QWidget()
     layout = QVBoxLayout(window)
     before = QPushButton("之前", window)
@@ -102,8 +106,11 @@ def exercise(kind):
         view.setTabKeyNavigation(False)
         check_chain(view, before, after, [(0, 1)])
         view.setTabKeyNavigation(True)
-        if kind in (DataGrid, PropertyGrid):
-            check_editor(view, before, after, 1, 1)
+        if kind is Table:
+            assert view.editTriggers() == QAbstractItemView.NoEditTriggers
+            view.setEditTriggers(QAbstractItemView.EditKeyPressed)
+            check_editor(view, before, after, 0, 0, True)
+        check_editor(view, before, after, 1, 1)
         if kind is DataGrid:
             check_editor(view, before, after, 0, 0, True)
             view.setFocus()
