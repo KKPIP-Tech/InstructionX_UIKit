@@ -138,6 +138,39 @@ def _():
         close_editor(editor)
 
 
+@check("纯文本差异回滚只检查变更行，特殊段落或新增缩进与括号时重建结构")
+def _():
+    diff = DiffEditor()
+    try:
+        old = [f"字段{i}" for i in range(5000)]
+        new = ["起始", *old[:800], "新增", *old[800:3300], *old[3302:-1], "末"]
+        with patch.object(CodeEditor, "_recompute_folds", side_effect=AssertionError("额外全文扫描")):
+            diff.set_documents("\n".join(old), "\n".join(new))
+            for i in (2, 0, 1, 0):
+                assert diff.revert_hunk(i)
+                for editor in (*diff.side_editors(), diff.inline_editor()):
+                    assert not editor.fold_points() and not editor._fold_timer.isActive()
+                    assert editor._bracket_start_depths() == [0] * editor.text_area().blockCount()
+        diff.set_documents("首\n  层(\n尾", "首\n内容\n尾")
+        right = diff.side_editors()[1]
+        assert right._unindented_plain_text
+        assert diff.revert_hunk(0)
+        assert right.fold_points() == {1: 2}
+        assert right._bracket_start_depths() == [0, 0, 1]
+        for sep in ("\r", "\r\n", "\u2029", "\ufdd0", "\ufdd1"):
+            right.set_text("主" + sep + "\u00a0子")
+            assert right.fold_points() == {1: 2}
+            assert not right._unindented_plain_text
+        right.set_text("普通\n行")
+        assert right._unindented_plain_text
+        right.text_area().textCursor().insertText("起始(\n  ")
+        assert not right._unindented_plain_text
+        right._recompute_folds()
+        assert right.fold_points() == {1: 2} and right._bracket_start_depths() == [0, 1, 1]
+    finally:
+        close_editor(diff)
+
+
 @check("无缩进文档跳过逐行扫描，编辑产生缩进后恢复折叠与括号深度")
 def _():
     editor = CodeEditor()
