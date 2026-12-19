@@ -29,7 +29,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from ..theme import T
 from ..tokens import FONT_FAMILY
 from ._utils import to_float as _utils_to_float
-from .data import NumericBuffer, _data_sequence, _is_data_row
+from .data import NumericBuffer, _data_sequence, _finite_value, _is_data_row
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -827,16 +827,6 @@ class GridCoord(Coord):
         p.drawLine(QPointF(x, self.plot.top()), QPointF(x, self.plot.bottom()))
         p.drawLine(QPointF(self.plot.left(), y), QPointF(self.plot.right(), y))
         p.restore()
-
-
-def _finite_value(value):
-    if not isinstance(value, Real) or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    return number if math.isfinite(number) else None
 
 
 def _datum_y(item):

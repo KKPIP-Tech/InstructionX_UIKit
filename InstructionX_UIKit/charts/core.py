@@ -56,7 +56,8 @@ from .._metrics import MetricRing
 from .._resize_preview import ResizePreview
 from ._utils import warn_once
 from .data import (
-    NumericBuffer, _is_data_row, _series_position, is_array_like as _is_array_like, to_buffer,
+    NumericBuffer, _finite_value, _is_data_row, _series_position, is_array_like as _is_array_like,
+    to_buffer,
 )
 from .sampling import (
     bucket_count,
@@ -164,7 +165,7 @@ def parse_data_point(item, index: int = 0):
     """解析系列数据项 → ``(x, y)``。
 
     支持：``number``（x=index）、``[x, y]``、``{"value": ...}``；
-    无法解析返回 ``(index, None)``。
+    纵坐标缺失或数字坐标非有限时保留横坐标并返回空值，折线在此断开。
     """
     if item is None:
         return index, None
@@ -174,12 +175,10 @@ def parse_data_point(item, index: int = 0):
             return index, None
         x = v[0]
         y = v[1] if len(v) >= 2 else None
-        if isinstance(y, Real) and not isinstance(y, bool):
-            return x, float(y)
-        return x, None
-    if isinstance(v, Real) and not isinstance(v, bool):
-        return index, float(v)
-    return index, None
+        if x is None or (isinstance(x, Real) and _finite_value(x) is None):
+            return x, None
+        return x, _finite_value(y)
+    return index, _finite_value(v)
 
 
 #: coordinateSystem 缺省（None / "cartesian2d" / "grid"）时落在 grid 直角
