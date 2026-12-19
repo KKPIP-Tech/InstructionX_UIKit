@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """图表演示页：InstructionX_UIKit.charts 原生图表引擎全系列演示（ECharts 风格 set_option）。
 
-纯 QPainter 自绘（无 WebView / 无 QtCharts 依赖），覆盖：
+默认使用直接 Canvas 视口和 Qt 自动选择的 RHI 后端，无 WebView 和 QtCharts 依赖。
 
 - 直角坐标系列：bar / pictorialBar / line / scatter / effectScatter /
   candlestick / boxplot / heatmap（grid 与日历两式）/ parallel / themeRiver；
@@ -1339,14 +1339,13 @@ class MassiveDataDemo(QWidget):
 
     演示要点：
 
-    - **点数滑块实时重建**：从 5 万到 500 万，观察「每帧成本与数据总量解耦」
-      ——因为绘制点数由视口像素宽决定，与数据总量无关；
+    - 从 5 万到 500 万点调整原始数据量，比较不同视口宽度的采样点数。
     - **平台 RHI 呈现**：Qt 自动选择 Direct3D 11、Metal、Vulkan 等后端，
       QPainter 读数只表示参考光栅化耗时，不代表实际窗口呈现帧率；
     - **实时滚动流**：模拟约 1000 点/秒的高速传感器（独立线程按批次提供数据），
       图表只保留最近 N 点并持续左移；读数报实测入图频率与采样吞吐，而不是
       重绘请求数（后者只会量到定时器节奏）；
-    - **后台线程生成**：点数较大时在 QThread 中准备数据，界面不卡。
+    - 默认在 QThread 中准备 50 万点及以上的数据，切页或最小化时取消待处理请求。
 
     本演示**不提供**「关闭采样」档位：采样阈值就是屏幕像素宽，超过它的点
     既看不到也点不到，关掉只会让单帧从毫秒级涨到秒级并令窗口失去响应。
