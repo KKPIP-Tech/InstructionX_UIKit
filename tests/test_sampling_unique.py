@@ -105,5 +105,41 @@ def _():
     assert np.array_equal(actual, expected)
 
 
+@check("大桶、跨批边界和只读跨步输入按原始次序保留首个极值")
+def _():
+    from InstructionX_UIKit.charts import sampling
+    from InstructionX_UIKit.charts.data import NumericBuffer
+
+    rng = np.random.default_rng(196)
+    for n, buckets in ((3, 2), (77, 76), (2000, 326), (20000, 1000),
+                       (20000, 1196), (260003, 5), (500000, 7), (1500000, 1328)):
+        data = rng.normal(size=n)
+        data[::31] = 0
+        data[::53] = -0.0
+        data[0] = data[-1] = np.nan
+        data.setflags(write=False)
+        for x in (data, data[::-1], data[1::3], np.zeros(n),
+                  np.resize([1., -2., np.inf, -np.inf, np.nan, np.nan], n)):
+            if len(x) <= buckets:
+                continue
+            expected = set()
+            if np.isfinite(x[0]):
+                expected.add(0)
+            if np.isfinite(x[-1]):
+                expected.add(len(x) - 1)
+            for k in range(buckets):
+                start = -(-k * len(x) // buckets)
+                end = -(-(k + 1) * len(x) // buckets)
+                column = x[start:end]
+                expected.add(start + int(column.argmin()))
+                expected.add(start + int(column.argmax()))
+            actual = sample_indices(NumericBuffer(x), buckets)
+            assert actual.dtype == np.int64 and actual.tolist() == sorted(expected)
+            assert len(sampling._SAMPLE_PLAN_CACHE) <= sampling._SAMPLE_PLAN_CACHE_MAX
+            plan = sampling._sample_plan(len(x), buckets)
+            assert sum(col.size + start.size for _, col, start in plan) == 2 * buckets
+            assert all(col.ndim == start.ndim == 1 for _, col, start in plan)
+
+
 if __name__ == "__main__":
     raise SystemExit(1 if _FAILURES else 0)
