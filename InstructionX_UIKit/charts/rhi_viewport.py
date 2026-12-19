@@ -129,9 +129,11 @@ class _RhiViewport(_ViewportMixin, QWidget):
         if not self._chart._ui_active or not self.isVisible() or not self._scene_valid():
             return
         started = time.perf_counter()
+        version = self._chart._opt_version
         self._scene.sync(self._chart, self.devicePixelRatioF())
         self._sync_times.append(time.perf_counter() - started)
         del self._sync_times[:-120]
+        self._draw_times["snapshot"] = (version, self._sync_times[-1] * 1000)
 
     def mean_sync_ms(self, window=60):
         samples = self._sync_times[-window:]

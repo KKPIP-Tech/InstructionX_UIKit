@@ -9,6 +9,7 @@
 
 import logging
 import os
+import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
@@ -30,10 +31,17 @@ class _ViewportMixin:
 
     def _init_viewport(self, chart) -> None:
         self._chart = chart
+        self._draw_times = {}
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAutoFillBackground(False)
         self.setMinimumSize(0, 0)
+
+    def _draw_snapshot(self):
+        """每个绘制阶段只保留最后一个耗时，旧配置的数据不进入新配置。"""
+        current = self._chart._opt_version
+        return {stage: ms for stage, (version, ms) in self._draw_times.items()
+                if version == current}
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self._chart.mousePressEvent(event)
@@ -78,9 +86,11 @@ class _RasterViewport(RasterActivityMixin, _ViewportMixin, QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        started = time.perf_counter()
         painter = QPainter(self)
         try:
             chart = self._chart
+            version = chart._opt_version
             snapshot = chart._resize_preview.snapshot
             if snapshot is not None:
                 painter.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -94,6 +104,7 @@ class _RasterViewport(RasterActivityMixin, _ViewportMixin, QWidget):
                 chart._paint_contents(painter)
         finally:
             painter.end()
+        self._draw_times["raster"] = (version, (time.perf_counter() - started) * 1000)
 
 
 def create_viewport(chart) -> QWidget:
