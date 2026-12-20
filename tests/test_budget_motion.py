@@ -134,6 +134,57 @@ def check_notifications(host):
     print("[通过] 键盘单次通知、批量回填和调整上限只公布最终值，回调中重建安全")
 
 
+def check_precision(host):
+    group = BudgetSliderGroup(specs=[BudgetSpec("甲", value=2),
+                                     BudgetSpec("乙", value=3.4, decimals=1)],
+                              cap=6, parent=host)
+    group.show()
+    assert group.summary.total_label.text() == "5.4"
+    assert group.remaining == 0.6 and group.row(0).slider.wall_units() == 2
+    group.set_value(0, 7)
+    assert group.values() == [2, 3.4]
+    group.set_value(1, 5)
+    assert group.values() == [2, 4] and group.remaining == 0
+    group.set_cap(0.95)
+    assert group.total <= group.cap and group.summary.cap_label.text() == "/ 0.95"
+    group.set_values([1, 0.4])
+    assert group.values() == [0, 0.4]
+    group.set_cap(0)
+    assert group.total == 0 and not group.summary.bar._segments and group.summary.bar._tail == 0
+    group.set_specs([BudgetSpec("甲", value=2, minimum=1),
+                     BudgetSpec("乙", minimum=0.5, value=5.3, decimals=1),
+                     BudgetSpec("丙", minimum=0.1, value=1.2, decimals=2)])
+    group.set_cap(5)
+    before = group.values()
+    try:
+        group.set_cap(1.5)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("未拒绝低于所有下限之和的上限")
+    assert group.values() == before and group.cap == 5
+    from random import Random
+    rng = Random(20261220)
+    for _ in range(120):
+        cap = rng.randrange(160, 5000) / 100
+        group.set_cap(cap)
+        group.set_values([rng.randint(1, 50), rng.randint(5, 600) / 10, rng.randint(10, 5000) / 100])
+        assert group.total <= group.cap, (group.values(), group.cap)
+        assert round(group.total + group.remaining, 2) == group.cap
+        assert float(group.summary.total_label.text()) == group.total
+        for row in group.rows:
+            slider = row.slider
+            assert slider.minimum() <= slider.value() <= slider.wall_units() <= slider.maximum()
+            room = (slider.wall_units() - slider.value()) / slider._scale
+            assert room <= group.remaining
+            assert room + 1 / slider._scale > group.remaining or slider.wall_units() == slider.maximum()
+        current = group.values()
+        group.set_values(current)
+        assert current == group.values()
+    group.hide()
+    print("[通过] 混合精度行、零上限、无解上限与 120 组固定种子分配和回填")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -146,6 +197,7 @@ def main():
         app.processEvents()
         check_drag(host)
         check_notifications(host)
+        check_precision(host)
     host.close()
 
 
