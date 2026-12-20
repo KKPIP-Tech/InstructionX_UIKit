@@ -458,6 +458,92 @@ def check_step_hits(a):
         flush()
 
 
+def check_data(a):
+    from PySide6.QtGui import QStandardItem, QStandardItemModel
+    from InstructionX_UIKit.data.filter import DataFilterProxyModel
+
+    h = a.host
+    model = QStandardItemModel(h)
+    model.setHorizontalHeaderLabels(["项目"])
+    for text in ["一月", "二月", "三月"]:
+        model.appendRow(QStandardItem(text))
+    grid = a.open(C.DataGrid(model, parent=h), 368, 186)
+    index = model.index(1, 0)
+    QTest.mouseClick(grid.viewport(), Qt.LeftButton, pos=grid.visualRect(index).center())
+    assert grid.currentIndex().data() == "二月" and grid.selectionModel().isSelected(index)
+    a.changed(grid)
+
+    proxy = DataFilterProxyModel(h)
+    proxy.setSourceModel(model)
+    panel = a.open(C.FilterPanel(proxy, parent=h), 326, 60)
+    panel.set_filter_text("三")
+    assert proxy.rowCount() == 1 and proxy.index(0, 0).data() == "三月"
+    a.changed(panel)
+    proxy.deleteLater()
+
+    model.item(0).appendRow(QStandardItem("子项"))
+    hierarchy = a.open(C.TreeTable(model, parent=h), 360, 185)
+    first = model.index(0, 0)
+    hierarchy.expand(first)
+    assert hierarchy.isExpanded(first)
+    a.changed(hierarchy)
+    model.deleteLater()
+
+    inspector = a.open(C.DataInspector(parent=h), 400, 218)
+    inspector.set_entries({"名称": "窗口"})
+    assert len(inspector.entries()) == 1
+    a.changed(inspector)
+
+    props = a.open(C.PropertyGrid([C.PropertyEntry("w", "宽度", 42)], parent=h), 388, 167)
+    assert props.set_value("w", 72) and props.value("w") == 72
+    a.changed(props)
+
+    items = C.ListWidget(parent=h)
+    items.add_items(["甲", "乙", "丙"])
+    a.open(items, 318, 152)
+    QTest.mouseClick(items.viewport(), Qt.LeftButton, pos=items.visualItemRect(items.item(1)).center())
+    assert items.currentRow() == 1 and items.currentItem().text() == "乙"
+    a.changed(items)
+
+    logs = a.open(C.LogViewer(max_lines=3, parent=h), 360, 186)
+    logs.append_lines(["一", "二", "三", "四"])
+    assert logs.line_count() == 3 and logs.toPlainText() == "二\n三\n四"
+    logs.set_filter_text("三")
+    assert not logs.document().firstBlock().isVisible()
+    assert logs.document().findBlockByNumber(1).isVisible()
+    a.changed(logs)
+
+    markdown = a.open(C.MarkdownView(parent=h), 386, 188)
+    markdown.set_markdown("## 标题\n\n**内容**")
+    assert "**内容**" in markdown.markdown()
+    a.changed(markdown)
+
+    table = a.open(C.Table(parent=h), 375, 188)
+    table.set_data(["列"], [["第一行"], ["第二行"]])
+    table.setCurrentCell(1, 0)
+    assert table.currentRow() == 1 and table.rowCount() == 2
+    a.changed(table)
+
+    tasks = a.open(C.TaskPanel([C.TaskItem("a", "处理")], parent=h), 406, 188)
+    assert tasks.update_task("a", status="running", progress=55)
+    assert tasks.task("a").progress == 55
+    a.changed(tasks)
+
+    tree = C.Tree(parent=h)
+    parent = tree.add_item("父项", children=[("子项", [])])
+    a.open(tree, 360, 180)
+    tree.setCurrentItem(parent)
+    QTest.keyClick(tree, Qt.Key_Right)
+    assert parent.isExpanded() and parent.childCount() == 1
+    a.changed(tree)
+
+    files = a.open(C.UploadWidget(parent=h), 420, 236)
+    files.add_files(["甲.txt", "乙.txt", "甲.txt"])
+    files.remove_file("甲.txt")
+    assert files.files() == ["乙.txt"]
+    a.changed(files)
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -475,6 +561,7 @@ def main():
         check_paths(a)
         check_directions(a)
         check_step_hits(a)
+        check_data(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
