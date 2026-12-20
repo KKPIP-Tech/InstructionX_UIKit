@@ -199,15 +199,32 @@ def check_dialogs(section):
             dialog = QApplication.activeModalWidget()
             if dialog is not None:
                 try:
-                    seen.append((type(dialog), dialog.windowTitle(), dialog.isVisible()))
-                    if isinstance(dialog, QColorDialog):
+                    seen.append((type(dialog), dialog.windowTitle(), dialog.isVisible(),
+                                 dialog.isModal()))
+                    if isinstance(dialog, QMessageBox):
+                        assert dialog.text() == "这是 QMessageBox 信息对话框。"
+                        assert dialog.icon() == QMessageBox.Information
+                        assert dialog.standardButtons() == QMessageBox.Ok
+                        assert dialog.button(QMessageBox.Ok).isVisible()
+                    elif isinstance(dialog, QFileDialog):
+                        assert dialog.fileMode() == QFileDialog.ExistingFile
+                        assert dialog.acceptMode() == QFileDialog.AcceptOpen
+                    elif isinstance(dialog, QColorDialog):
                         assert dialog.currentColor() == QColor(T("color.primary"))
+                    elif isinstance(dialog, QInputDialog):
+                        assert dialog.inputMode() == QInputDialog.TextInput
+                        assert dialog.labelText() == "请输入文本："
                 finally:
                     dialog.reject()
 
         QTimer.singleShot(0, section, inspect)
         click(button)
-        assert len(seen) == 1 and seen[0][0] is cls and name in seen[0][1] and seen[0][2], seen
+        assert len(seen) == 1, (name, seen)
+        actual, title, visible, modal = seen[0]
+        assert actual is cls and visible and modal, (name, seen)
+        # macOS 的 QMessageBox 忽略窗口标题，此时仍核对正文、信息图标和可见的确定按钮。
+        if not (sys.platform == "darwin" and cls is QMessageBox):
+            assert name in title, (name, title)
         assert QApplication.activeModalWidget() is None
 
 
