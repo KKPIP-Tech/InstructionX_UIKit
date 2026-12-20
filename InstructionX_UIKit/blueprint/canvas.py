@@ -1584,7 +1584,10 @@ class BlueprintCanvas(QWidget):
         self._zoom_settle.stop()
         self._detach_zoom_window()
         self._zooming = False
-        self._settle_view_gesture()
+        # fit_view / set_zoom 的防抖可能在平移中途到期。此时由仍按下的
+        # 平移手势负责最后落位，避免静止节点层提前释放并整图重排。
+        if not (self._panning or self._rpan):
+            self._settle_view_gesture()
         self.update()
 
     def keyPressEvent(self, event) -> None:
