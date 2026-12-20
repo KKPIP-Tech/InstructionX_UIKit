@@ -1918,7 +1918,7 @@ Shimmer(overlay=True)                                    # 任意区域微光（
 ProgressStriped(value=0.6, height=10)                    # 条纹流动进度条
 pa = ParallaxArea(); pa.addLayer(label, factor=0.5)      # 视差滚动容器，factor 越小越慢
 ScrollReveal(content=page, threshold=0.85)               # 子控件入视口渐显
-HorizontalScrollStrip(items=["苹果", "香蕉", "橙子"])      # 横向无缝循环（字符串或控件），悬停暂停
+HorizontalScrollStrip(items=["苹果", "香蕉", "橙子"])      # 纯文本超宽时无缝循环，含控件时末尾回卷，悬停暂停
 sh = StickyHeader(); sh.setHeaderWidget(bar); sh.setBody(body, cover_height=120)  # 粘性固定头
 ScrollProgressBar(area=scroll_area, height=4)            # 滚动进度条
 st = ScrollStoryArea(); st.addStep("第一步", "准备环境")   # 滚动驱动叙事时间线
