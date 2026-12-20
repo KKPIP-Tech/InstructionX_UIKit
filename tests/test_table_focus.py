@@ -6,12 +6,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QLineEdit, QPushButton, QTableView,
@@ -20,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit import DataColumn, DataModel, ThemeManager
 from InstructionX_UIKit.components import DataGrid, PropertyGrid, Table
+from InstructionX_UIKit.components import _model_view
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose
 
@@ -66,6 +69,68 @@ def check_editor(view, before, after, row, column, reverse=False):
         assert changed == [True], changed
     finally:
         model.disconnect(connection)
+
+
+def check_cell_notifications():
+    """首格通知必须绑定真实焦点和原索引，离开、换模、销毁后不可补报。"""
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    before = QPushButton("进入前", root)
+    model = DataModel([DataColumn("n", "名称"), DataColumn("u", "单位")],
+                      [["电压", "伏特"]], parent=root)
+    grid = DataGrid(model=model, parent=root)
+    table = Table(sortable=False, parent=root)
+    table.set_data(["名称"], [["电压"]])
+    prop = PropertyGrid({"名称": "电压"}, parent=root)
+    for item in (before, grid, table, prop):
+        layout.addWidget(item)
+    root.show()
+    QTest.qWait(40)
+    events = []
+
+    def record(event):
+        cell = event.accessibleInterface()
+        assert event.type() == QAccessible.Focus and cell.role() == QAccessible.Cell
+        assert cell.state().focused
+        events.append(cell.text(QAccessible.Name))
+
+    def enter(view, reason=Qt.TabFocusReason):
+        before.setFocus()
+        view.setFocus(reason)
+        assert view.hasFocus()
+
+    with patch.object(_model_view, "QAccessible", wraps=QAccessible) as api:
+        api.isActive.return_value = True
+        api.Cell = QAccessible.Cell
+        api.Focus = QAccessible.Focus
+        api.updateAccessibility.side_effect = record
+        try:
+            for view in (grid, table, prop):
+                enter(view)
+                QApplication.processEvents()
+            assert events == ["电压", "电压", "名称"], events
+            events.clear()
+            enter(grid, Qt.BacktabFocusReason)
+            QApplication.processEvents()
+            assert events == ["电压"]
+            events.clear()
+            enter(grid)
+            before.setFocus()
+            QApplication.processEvents()
+            enter(grid)
+            grid.setCurrentIndex(model.index(0, 1))
+            QApplication.processEvents()
+            enter(grid)
+            grid.setModel(None)
+            QApplication.processEvents()
+            enter(table, Qt.MouseFocusReason)
+            QApplication.processEvents()
+            enter(prop)
+            assert prop._cell_focus_timer.isActive()
+        finally:
+            dispose(root)
+        assert not events, events
+    print("[通过] 进入表格后的焦点通知、移焦、换模与销毁保护")
 
 
 def exercise(kind):
@@ -139,6 +204,7 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
+        check_cell_notifications()
         for theme in ("light", "dark"):
             ThemeManager.instance().set_mode(theme)
             for cls in (Table, DataGrid, PropertyGrid):
