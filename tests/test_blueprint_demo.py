@@ -72,6 +72,7 @@ ThemeManager.instance().apply(app)
 from InstructionX_UIKit.blueprint import NodeRegistry  # noqa: E402
 from InstructionX_UIKit.blueprint.scene_snapshot import build_scene_snapshot  # noqa: E402
 from demo.pages import blueprint as bp  # noqa: E402
+from tests.perf.qt_window_check import wait_for_scene  # noqa: E402
 
 
 def pump(ms=0):
@@ -484,7 +485,7 @@ def _():
 
     page = make_page()
     page.activateWindow()
-    pump(25)
+    assert QTest.qWaitForWindowActive(page, 2000)
     graph, canvas = page.graph, page.canvas
     node = graph.node(page.preset_ids[3])
     original = node.title
@@ -528,9 +529,17 @@ def _():
         QTest.mouseClick(canvas.node_widget(key), Qt.RightButton, pos=QPoint(20, 8))
         timer.stop()
         guard.stop()
-        pump(20)
+        wait_for_scene(lambda: app.activePopupWidget() is None, "蓝图节点菜单关闭")
         app.sendPostedEvents(None, QEvent.DeferredDelete)
         assert actions == [key] and not canvas.findChildren(NodeContextMenu)
+        # 离屏插件有时关闭弹窗后不再激活宿主。只恢复活动窗口，由 Demo 选择焦点。
+        if app.platformName() == "offscreen" and app.focusWindow() is not page.windowHandle():
+            page.activateWindow()
+        assert QTest.qWaitForWindowActive(page, 2000)
+        if label == "重命名":
+            wait_for_scene(lambda: page.title_edit is not None and page.title_edit.hasFocus(),
+                           "菜单重命名请求将焦点交给标题框")
+            assert page.title_edit.selectedText() == graph.node(key).title
 
     try:
         trigger(node.id, "重命名")

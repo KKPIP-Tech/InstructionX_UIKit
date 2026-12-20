@@ -169,6 +169,10 @@ def grab(widget: QWidget) -> QImage:
 def capture_states(root: QWidget, groups: list[list[QWidget]], height: int):
     """实际发送 Tab，包括日期和时间的多字段停靠，记录各控件第一次到达的画面。"""
     normal, alternate, disabled = groups
+    # 日历弹出窗关闭后，离屏平台可能还没把活动窗口交还给测试宿主。
+    assert QApplication.activePopupWidget() is None
+    root.activateWindow()
+    assert QTest.qWaitForWindowActive(root, 2000), "输入控件宿主未激活"
     QTest.mouseMove(root, QPoint(1, 1))
     previous = QApplication.focusWidget()
     if previous:
@@ -185,11 +189,12 @@ def capture_states(root: QWidget, groups: list[list[QWidget]], height: int):
         result[label] = [baseline, changed, None, inactive]
 
     reached = set()
-    for _ in range(5 * len(normal)):
+    for step in range(5 * len(normal)):
         QTest.keyClick(QApplication.focusWidget() or root, Qt.Key_Tab)
         QApplication.processEvents()
         current = QApplication.focusWidget()
-        assert current is not None and current.isEnabled()
+        assert current is not None and current.isEnabled() and root.isAncestorOf(current), (
+            step, root.isActiveWindow(), type(current).__name__)
         for control in normal:
             if current != control and not control.isAncestorOf(current):
                 continue
