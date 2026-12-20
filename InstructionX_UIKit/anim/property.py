@@ -1395,6 +1395,10 @@ class _HoverLiftFilter(QObject):
             self._session.abort()
             self._session = None
         self._k = 0.0
+        if getattr(self._target, "_uik_hover_filter", None) is self:
+            del self._target._uik_hover_filter
+        if _shiboken_is_valid(self):
+            self.setParent(None)
 
     # ParamCard 等统一按 stop() 清理句柄
     stop = uninstall
@@ -1511,6 +1515,9 @@ def hover_lift(target, **opts):
             # 口径与 theme.apply_shadow 一致（非法值不落到令牌字典的裸 KeyError）
             raise ValueError(f"未知阴影级别: {level!r}，应为 sm/md/lg 之一")
     use_shadow = bool(opts.get("use_shadow", True))
+    existing = getattr(target, "_uik_hover_filter", None)
+    if existing is not None and _shiboken_is_valid(existing):
+        existing.uninstall()
     filt = _HoverLiftFilter(target, dy, duration, easing,
                             shadow_from, shadow_to, use_shadow)
     target.installEventFilter(filt)
@@ -1684,7 +1691,7 @@ def ripple(target, **opts):
     color = opts.get("color")
     if color is None:
         variant = target.property("variant")
-        color = "#FFFFFF" if variant in ("primary", "danger", "success") else T("color.primary")
+        color = T("color.on.primary" if variant in ("primary", "danger", "success") else "color.primary")
     overlay = _Overlay(target, QColor(color), float(opts.get("corner", T("radius.md"))))
     filt = _RippleFilter(target, overlay, _dur(opts, "slow"), _ease(opts),
                          float(opts.get("max_opacity", 0.35)))
@@ -1732,6 +1739,9 @@ def clear_ripple(target):
         delattr(target, "_uik_ripple")
     except (RuntimeError, AttributeError):
         pass
+    if _shiboken_is_valid(filt):
+        filt._anim = None
+        filt.setParent(None)
 
 
 def switch_toggle(switch, **opts):
