@@ -69,6 +69,59 @@ def check_scroll(host):
     print("[通过] 阅读进度条反复挂载、旧区域独立订阅、销毁和低百分比读数")
 
 
+def check_handles(host):
+    import gc
+    from weakref import ref
+
+    stripe = P.ProgressStriped(parent=host)
+    number = P.NumberRollLabel(parent=host)
+    check = P.CheckDraw(parent=host)
+    flow = P.CoverFlow(["甲", "乙", "丙"], parent=host)
+    for widget in (stripe, number, check, flow):
+        widget.show()
+    QApplication.processEvents()
+    for widget, start in ((stripe, lambda: stripe.animateTo(84)),
+                          (number, lambda: number.rollTo(160)),
+                          (check, check.start)):
+        refs = []
+        for i in range(80):
+            handle = start()
+            refs.append(ref(handle))
+            if i % 2:
+                handle.setCurrentTime(handle.duration())
+            else:
+                handle.setCurrentTime(handle.duration() // 3)
+                handle.stop()
+            if i % 10 == 9:
+                QApplication.processEvents()
+                assert len(widget.findChildren(QVariantAnimation)) <= 1
+        QApplication.processEvents()
+        gc.collect()
+        assert sum(item() is not None for item in refs) <= 1
+        assert handle.state() == QAbstractAnimation.Stopped and not widget._uik_anims
+    assert stripe.value() == 84 and number.value() == 160 and check.progress() == 1
+    old = check.start()
+    assert check.progress() == 0
+    old.setCurrentTime(old.duration() // 3)
+    check.setProgress(0.25)
+    assert old.state() == QAbstractAnimation.Stopped and check.progress() == 0.25
+    first = flow.slideTo(2)
+    first.setCurrentTime(first.duration() // 4)
+    assert flow.slideTo(0) is None
+    first.stop()
+    QApplication.processEvents()
+    assert first.state() == QAbstractAnimation.Stopped
+    second = flow.slideTo(0)
+    assert second is not None
+    second.setCurrentTime(second.duration())
+    assert flow.currentIndex() == 0
+    for widget in (stripe, number, check, flow):
+        widget.hide()
+        widget.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 进度条、数字和对勾各重放 80 次后旧动画已释放，轮播中断可再切换")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -80,6 +133,7 @@ def main():
         theme.set_mode(mode)
         app.processEvents()
         check_scroll(host)
+        check_handles(host)
     host.close()
 
 
