@@ -10,7 +10,7 @@
 轨道宽度因此等于两个手柄直径加上两侧内缩。
 """
 
-from PySide6.QtCore import QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import QRectF, QSignalBlocker, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QAbstractButton
 
@@ -90,11 +90,42 @@ class Switch(SizeMixin, QAbstractButton):
     # 动画
     # ------------------------------------------------------------------
 
+    def _settle(self) -> None:
+        self._anim.stop()
+        self._pos = float(self.isChecked())
+        self.update()
+
+    def checkStateSet(self) -> None:
+        super().checkStateSet()
+        # 表单静默回填时 Qt 不发 toggled，但手柄仍需反映新状态。
+        if self.signalsBlocked() and hasattr(self, "_anim"):
+            self._settle()
+
+    def nextCheckState(self) -> None:
+        # 鼠标、空格键释放时 Qt 会跳过 checkStateSet。
+        blocked = self.signalsBlocked()
+        super().nextCheckState()
+        if blocked:
+            self._settle()
+
+    def setCheckable(self, checkable: bool) -> None:
+        super().setCheckable(checkable)
+        if not checkable and hasattr(self, "_anim"):
+            self._settle()
+
+    def hideEvent(self, event):
+        self._settle()
+        super().hideEvent(event)
+
     def _start_transition(self, checked: bool) -> None:
         """从当前位置动画过渡到目标位置。"""
+        if not self.isVisible() or not self.isEnabled() or self._pos == float(checked):
+            self._settle()
+            return
         self._anim.stop()
-        self._anim.setStartValue(self._pos)
-        self._anim.setEndValue(1.0 if checked else 0.0)
+        with QSignalBlocker(self._anim):
+            self._anim.setStartValue(self._pos)
+            self._anim.setEndValue(float(checked))
         self._anim.start()
 
     def _on_anim(self, value) -> None:
