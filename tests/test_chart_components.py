@@ -436,6 +436,7 @@ def _():
                      {"name": "西北", "value": 55}],
         }],
     })
+    chart.anim.stop()
     chart.anim.set_progress(1.0)
     img = grab_image(chart)
     assert_not_blank(img, "map")
@@ -443,21 +444,34 @@ def _():
     assert_true(isinstance(r, MapSeriesRenderer), "map 渲染器类型")
     assert_eq(len(r._polys), len(DEMO_REGIONS), "区域多边形数")
     polys = dict(r._polys)
-    center = polys["华北"].boundingRect().center()
-    hit = r.hit_test(center)
-    assert_true(hit is not None and hit["name"] == "华北"
-                and hit["value"] == 80.0, f"map 命中 {hit}")
-    # 有值区域着色（非背景色），visualMap 端值=色带末端
-    px = img.pixelColor(int(center.x()), int(center.y()))
-    vm = find_comp(chart, VisualMapComponent)
-    assert_true(color_close(px, vm.map_color(80), 30),
-                f"华北区域像素 {px.name()} 应接近 map_color(80) "
-                f"{vm.map_color(80).name()}")
+
+    def check_regions(image):
+        vm = find_comp(chart, VisualMapComponent)
+        dpr = image.devicePixelRatioF()
+        for name, value in (("华北", 80), ("华南", 30), ("西北", 55)):
+            bounds = polys[name].boundingRect()
+            center = bounds.center()
+            hit = r.hit_test(center)
+            assert_true(hit is not None and hit["name"] == name
+                        and hit["value"] == value, f"map 命中 {hit}")
+            # 区域中心绘制了文字，检验填色要避开标签和多边形边缘。
+            offset = bounds.height() / 4
+            assert_true(offset > 9, f"{name} 取样点落在标签内")
+            for dy in (-offset, offset):
+                point = center + QPointF(0, dy)
+                assert_true(r.hit_test(point)["name"] == name, f"{name} 取样点越界")
+                px = image.pixelColor(int(point.x() * dpr), int(point.y() * dpr))
+                expected = vm.map_color(value)
+                assert_true(color_close(px, expected, 2),
+                            f"{name} {point} 像素 {px.name()} 应接近 {expected.name()}")
+
+    check_regions(img)
     img.save(str(SHOTS / "chartcomp_map_light.png"))
     mgr = ThemeManager.instance()
     mgr.set_mode("dark")
     img = grab_image(chart)
     assert_not_blank(img, "map dark")
+    check_regions(img)
     img.save(str(SHOTS / "chartcomp_map_dark.png"))
     mgr.set_mode("light")
     chart.deleteLater()
