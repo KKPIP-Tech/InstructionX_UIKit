@@ -31,11 +31,13 @@ class _CanvasActivity(ViewportActivity):
 
     def invalidate(self):
         self._pending = False
+        self._request_size = None
         self._target = None
         self._submitted = False
 
     def painted(self, view):
         self._pending = False
+        self._request_size = None
         self._target = (view.size(), view.devicePixelRatioF())
         self._submitted = False
 
@@ -52,6 +54,7 @@ class _CanvasActivity(ViewportActivity):
             return
         # 同窗 UpdateRequest 由 Qt 合并，保留普通控件的真实更新区域。
         self._pending = True
+        self._request_size = window.size()
         QCoreApplication.postEvent(window, QEvent(QEvent.UpdateRequest), Qt.LowEventPriority.value)
 
     def _can_dispatch(self, view, window):
@@ -77,7 +80,12 @@ class _CanvasActivity(ViewportActivity):
             view = self.parent()
             if (view._ready and view._view is view and view.isVisible()
                     and view._chart._ui_active and view.updatesEnabled()):
-                if self._can_dispatch(view, obj):
+                if self._request_size is not None and obj.size() != self._request_size:
+                    # 顶层尺寸已改变，子布局可能还未收到 resizeEvent。让布局
+                    # 先更新纹理。每次最多让出一次，连续缩放也能更新固定视口。
+                    self.request(view)
+                    self._request_size = None
+                elif self._can_dispatch(view, obj):
                     # 仅更新 QRhiWidget 已有的离屏目标，Qt 随后执行原有的合成和提交。
                     self._dispatching = True
                     self.invalidate()
