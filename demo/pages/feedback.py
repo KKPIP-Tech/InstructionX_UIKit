@@ -209,13 +209,14 @@ class StepsEx(Steps):
 
     # -- 点击切换当前步骤（基类无此交互，可选开启） ------------------------
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if self.clickable and self.steps():
+        if self.clickable and self.steps() and event.button() == Qt.LeftButton:
             n = len(self.steps())
             pos = event.position()
             if self.orientation() == Qt.Horizontal:
-                idx = int(pos.x() // (self.width() / n))
+                x = self.width() - pos.x() if self.isRightToLeft() else pos.x()
+                idx = int(x * n / max(1, self.width()))
             else:
-                idx = int(pos.y() // max(56.0, self.height() / max(n, 1)))
+                idx = int(pos.y() * n / max(1, self.height()))
             idx = max(0, min(idx, n - 1))
             self.set_current(idx)
         super().mousePressEvent(event)
