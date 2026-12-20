@@ -29,8 +29,6 @@
 - 内容区自身也是透明容器，不会在卡体上再叠一层 ``bg.base`` 底色。
 """
 
-import math
-
 from PySide6.QtCore import (
     QEasingCurve,
     QPoint,
@@ -95,8 +93,14 @@ class Popover(QWidget):
         self.setAutoFillBackground(False)
         self._placement = "top"
         self._anchor_center = None  # 锚点中心（全局坐标），用于箭头的对齐
-        self._anim_opacity = None
-        self._anim_pos = None
+        # 同一张卡片可反复弹出。只创建一组动画，关闭时停止，复用时重定向。
+        self._anim_opacity = QPropertyAnimation(self, b"windowOpacity", self)
+        self._anim_opacity.setStartValue(0.0)
+        self._anim_opacity.setEndValue(1.0)
+        self._anim_pos = QPropertyAnimation(self, b"pos", self)
+        for animation in (self._anim_opacity, self._anim_pos):
+            animation.setDuration(_ENTER_MS)
+            animation.setEasingCurve(QEasingCurve.OutCubic)
 
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -159,6 +163,7 @@ class Popover(QWidget):
         """
         if placement not in ("top", "bottom", "left", "right"):
             raise ValueError(f"未知方位: {placement!r}")
+        self._stop_enter_animation()
         self._placement = placement
         self._anchor_center = anchor.mapToGlobal(anchor.rect().center())
         self._apply_margins()
@@ -252,31 +257,14 @@ class Popover(QWidget):
 
     def _start_enter_animation(self, pos: QPoint) -> None:
         """120ms 淡入 + 轻微上移入场（OutCubic），避免生硬瞬间出现。"""
-        self._stop_enter_animation()
-        self.setWindowOpacity(0.0)
-        self._anim_opacity = QPropertyAnimation(self, b"windowOpacity", self)
-        self._anim_opacity.setDuration(_ENTER_MS)
-        self._anim_opacity.setStartValue(0.0)
-        self._anim_opacity.setEndValue(1.0)
-        self._anim_opacity.setEasingCurve(QEasingCurve.OutCubic)
-        self._anim_pos = QPropertyAnimation(self, b"pos", self)
-        self._anim_pos.setDuration(_ENTER_MS)
         self._anim_pos.setStartValue(pos + QPoint(0, _ENTER_DY))
         self._anim_pos.setEndValue(pos)
-        self._anim_pos.setEasingCurve(QEasingCurve.OutCubic)
-        self._anim_opacity.finished.connect(self._on_enter_finished)
-        self._anim_opacity.start()
         self._anim_pos.start()
+        self._anim_opacity.start()
 
     def _stop_enter_animation(self) -> None:
-        for anim in (self._anim_opacity, self._anim_pos):
-            if anim is not None:
-                anim.stop()
-        self._anim_opacity = None
-        self._anim_pos = None
-        self.setWindowOpacity(1.0)
-
-    def _on_enter_finished(self) -> None:
+        self._anim_pos.stop()
+        self._anim_opacity.stop()
         self.setWindowOpacity(1.0)
 
     def _compute_pos(self, anchor: QWidget, placement: str) -> QPoint:
