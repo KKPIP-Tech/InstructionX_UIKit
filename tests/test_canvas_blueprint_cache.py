@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from tests.perf.qt_workspace import passive, send_mouse
 
 _FAILURES = []
@@ -621,6 +621,7 @@ def _():
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
     from InstructionX_UIKit.charts.canvas_static import CanvasStaticScene
+    from InstructionX_UIKit.blueprint.canvas_scene import blueprint_scene_key
 
     graph = BlueprintGraph()
     for i in range(80):
@@ -637,6 +638,27 @@ def _():
     canvas.fit_view()
     viewport = canvas._viewport
     target = canvas.node_widget("35")
+
+    def wait_for_draw(description):
+        # 到达新坐标的场景也必须被 Canvas 真正绘制，避免把上一帧当成手势结果。
+        expected = blueprint_scene_key(canvas)
+
+        def drawn():
+            scene = viewport._component_scene
+            return (scene is not None and scene.key == expected
+                    and viewport._canvas_renderer._component_scene is scene
+                    and not viewport._sync_dirty)
+
+        try:
+            wait_for_scene(drawn, description)
+        except AssertionError as exc:
+            actual = getattr(viewport._component_scene, "key", None)
+            raise AssertionError((
+                description, expected.view, getattr(actual, "view", None),
+                expected.panning, getattr(actual, "panning", None),
+                canvas._panning, canvas._gesture_deferred, canvas._ui_active,
+                viewport._sync_dirty, viewport._waiting_for_frame,
+            )) from exc
 
     def pixels():
         image = QCanvasPainterWidget.grabFramebuffer(viewport)
@@ -665,7 +687,11 @@ def _():
             error.mean(), (error > 60).mean())
 
     try:
-        QTest.qWait(180)
+        assert QTest.qWaitForWindowExposed(canvas, 3000)
+        # fit_view 自带缩放防抖，在它结束前平移仍走缩放期间的直接绘制路径。
+        wait_for_scene(lambda: not canvas._zooming and not canvas._zoom_settle.isActive(),
+                       "适应视图缩放结束")
+        wait_for_draw("大图初始场景")
         from PySide6.QtCore import QPoint
         # 取实际目标尺寸，奇数逻辑宽高时它与报告的 DPR 可能略有差别。
         size = viewport.renderTarget().pixelSize()
@@ -679,7 +705,7 @@ def _():
             def pan(x, y):
                 canvas._offset = origin + QPointF(x * ux, y * uy)
                 canvas._view_changed(gesture=True)
-                QTest.qWait(120)
+                wait_for_draw(f"平移到 {x}, {y}")
                 assert viewport._component_scene.key.panning
                 compare()
 
@@ -707,13 +733,13 @@ def _():
                 QTest.keyClick(canvas, Qt.Key_Escape)
             else:
                 canvas._finish_pan(start)
-            QTest.qWait(180)
+            wait_for_draw("平移结束")
             assert not canvas._panning and not viewport._component_scene.key.panning
             assert canvas._canvas_pan_nodes is None
             assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
             canvas._offset = QPointF(origin)
             canvas._update_view()
-            QTest.qWait(100)
+            wait_for_draw("恢复平移起点")
         for canceled in (True, False):
             start = QPoint(8, 8)
             send_mouse(viewport, QEvent.MouseButtonPress, viewport.mapToGlobal(start))
