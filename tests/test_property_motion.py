@@ -81,6 +81,39 @@ def check_parallel(host):
     print("[通过] 组合动画停止后还原快照，成员仍由动画组持有")
 
 
+def check_filters(host):
+    from PySide6.QtCore import QPointF
+
+    button = QPushButton("悬停与涟漪", host)
+    button.resize(180, 56)
+    button.show()
+    for _ in range(24):
+        previous = A.hover_lift(button, use_shadow=False)
+        previous._lift()
+        previous._anim.setCurrentTime(50)
+        active = A.hover_lift(button, dy=6)
+        assert button.isVisible() and previous.overlay is None
+        assert button.findChildren(A._HoverLiftFilter) == [active]
+        previous.uninstall()
+        assert button._uik_hover_filter is active
+        active.uninstall()
+        active.uninstall()
+        ripple = A.ripple(button)
+        assert A.ripple(button) is ripple
+        for _ in range(4):
+            ripple.start(QPointF(20, 20)).setCurrentTime(80)
+        A.clear_ripple(button)
+        A.clear_ripple(button)
+        flush()
+        assert not button.findChildren(A._HoverLiftFilter)
+        assert not button.findChildren(A._RippleFilter)
+        assert not button.findChildren(QAbstractAnimation)
+        assert not host.findChildren(A._SnapshotOverlay)
+    button.deleteLater()
+    flush()
+    print("[通过] 悬停与涟漪重复安装、触发和中途卸载均不累积监听")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -93,6 +126,7 @@ def main():
         flush()
         check_lifetime(host)
         check_parallel(host)
+        check_filters(host)
     host.close()
 
 
