@@ -37,7 +37,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSlider,
     QSpinBox,
-    QStatusBar,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -429,11 +428,11 @@ def _window_parts_section():
     tb.addAction(QAction("帮助", win))
     win.addToolBar(tb)
     win.setCentralWidget(QLabel("中央内容区", alignment=Qt.AlignCenter))
-    sb = QStatusBar()
+    # 复用主窗口的状态栏，避免替换后旧实例在延迟销毁前仍留在子控件树中。
+    sb = win.statusBar()
     # 右下角点状抓手由 QStatusBar 自己绘制，QSS 压不住，直接用 API 关掉
     sb.setSizeGripEnabled(False)
     sb.showMessage("就绪")
-    win.setStatusBar(sb)
 
     def show_action(action):
         sb.showMessage(f"已触发「{action.text()}」")
