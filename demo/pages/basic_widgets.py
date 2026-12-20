@@ -8,8 +8,8 @@ QColorDialog / QFontDialog / QInputDialog）的触发按钮。亮 / 暗主题自
 
 import math
 
-from PySide6.QtCore import Qt, QDate, QTime, QDateTime, QLocale, QRectF
-from PySide6.QtGui import QAction, QColor
+from PySide6.QtCore import Qt, QDate, QTime, QDateTime, QEvent, QLocale, QPointF, QRectF
+from PySide6.QtGui import QAction, QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCalendarWidget,
     QColorDialog,
@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QFontComboBox,
     QFontDialog,
     QGroupBox,
-    QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QKeySequenceEdit,
@@ -31,7 +30,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMainWindow,
-    QMenuBar,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -53,12 +51,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtGui import QFont, QPainter, QPen
 
-from InstructionX_UIKit.charts._utils import draw_arc
-from InstructionX_UIKit.theme import T, set_property
+from InstructionX_UIKit._draw import arc_points
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
-from .common import Section, col, hint_label, make_page, row
+from .common import Section, hint_label, make_page, row
 
 __all__ = ["create_page"]
 
@@ -73,18 +70,13 @@ class _FlatDial(QDial):
     这里自绘，把语言对齐到 Slider：中性凹面 + 灰色轨道 + 主色进度弧 +
     主色环指示点 + 居中数值。
 
-    **必须连鼠标处理一起接管。** 只覆写 ``paintEvent`` 是不够的：QDial
-    自带的「角度 → 数值」映射和这里画的弧带根本不是一套 —— 实测原生
-    QDial 的最小值落在 ~112°、最大值落在 ~75°，跨度约 323°；而本组件用
-    的是 225° 起顺时针 270°。两套映射各走各的，拖动时数值按 Qt 的规则跳、
-    圆环按本组件的规则画，圆环完全跟不住光标（实测 13 个采样角度全部
-    错位，最大偏差 161.9°）。所以 ``mousePress/Move/Release`` 一并覆写，
-    让取值和绘制共用同一套角度换算，从根子上杜绝两者跑偏。
+    原生 QDial 的鼠标角度映射与这里的 270° 轨道不同。按同一圆心换算输入，
+    直接取进度折线末点画手柄。按下、拖动预览和松手提交交给原生滑块状态。
     """
 
     #: 弧带宽度，与 Slider 的 lg 槽宽一致
     _TRACK = 6
-    #: 指示点直径，与 Slider 的 lg 手柄一致
+    #: 指示点直径
     _KNOB = 10
     #: 指示点描边宽度
     _KNOB_RING = 2
@@ -100,79 +92,92 @@ class _FlatDial(QDial):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._dragging = False
+        self._gap_end = None
         # 本组件的弧带有缺口，不做首尾相接，交给自己的角度换算
         self.setWrapping(False)
         self.setNotchesVisible(False)
         self.setRange(0, 100)
+        ThemeManager.instance().theme_changed.connect(self.update)
 
-    # -- 角度换算：绘制与取值共用这一对互逆函数 ----------------------------
-    # 画和动必须同源。QDial 自带的「角度 → 数值」映射与这里画的弧带不是
-    # 一套（实测原生最小值在 ~112°、最大值在 ~75°，跨度约 323°），
-    # 所以下面三个鼠标回调全部接管，不让 Qt 的映射掺进来。
-
-    def _angle_for(self, frac: float) -> float:
-        """进度 0~1 → Qt 画弧角度。"""
-        return self._START + self._SPAN * frac
-
-    def _frac_for(self, angle: float) -> float:
-        """Qt 画弧角度 → 进度 0~1。缺口区按就近端点吸附。"""
-        span = abs(self._SPAN)
+    def _move_to(self, pos: QPointF) -> None:
+        """点在缺口时吸附到最近端，连续拖过正下方时保持已到达的一端。"""
+        delta = pos - QRectF(self.rect()).center()
+        if math.hypot(delta.x(), delta.y()) < self._KNOB / 2:
+            return  # 圆心没有方向，经过数值中心时不让微小抖动变成大幅跳转
+        angle = math.degrees(math.atan2(-delta.y(), delta.x()))
         off = (self._START - angle) % 360.0
+        span = abs(self._SPAN)
         if off > span:
-            gap = 360.0 - span
-            return 0.0 if off - span <= gap / 2 else 1.0
-        return off / span
-
-    def _angle_at(self, pos) -> float:
-        """控件坐标 → Qt 画弧约定的角度（逆时针为正）。"""
-        c = self.rect().center()
-        return (-math.degrees(
-            math.atan2(pos.y() - c.y(), pos.x() - c.x()))) % 360.0
-
-    def _value_at(self, pos) -> int:
-        """控件坐标 → 数值，按 singleStep 对齐。"""
-        rng = max(1, self.maximum() - self.minimum())
+            if self._gap_end is None:
+                self._gap_end = 1.0 if off - span <= 360.0 - off else 0.0
+            frac = self._gap_end
+        else:
+            self._gap_end = None
+            frac = off / span
+        if self.invertedAppearance():
+            frac = 1.0 - frac
+        extent = self.maximum() - self.minimum()
         step = self.singleStep() or 1
-        raw = self.minimum() + self._frac_for(self._angle_at(pos)) * rng
-        val = self.minimum() + round((raw - self.minimum()) / step) * step
-        return max(self.minimum(), min(self.maximum(), val))
+        raw = frac * extent
+        offset = round(raw / step) * step
+        # 最后一格可能短于步长，最大值仍需可达。
+        if extent - raw < abs(offset - raw):
+            offset = extent
+        self.setSliderPosition(self.minimum() + offset)
 
     # -- 接管鼠标：与 paintEvent 共用 _START / _SPAN ------------------------
 
     def mousePressEvent(self, event):  # noqa: N802 - Qt 回调
         if event.button() == Qt.LeftButton:
-            self._dragging = True
-            self.setValue(self._value_at(event.position().toPoint()))
+            self._gap_end = None
+            self.setSliderDown(True)
+            self._move_to(event.position())
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):  # noqa: N802 - Qt 回调
-        if self._dragging:
-            self.setValue(self._value_at(event.position().toPoint()))
+        if self.isSliderDown() and event.buttons() & Qt.LeftButton:
+            self._move_to(event.position())
             event.accept()
             return
-        super().mouseMoveEvent(event)
+        event.ignore()
 
     def mouseReleaseEvent(self, event):  # noqa: N802 - Qt 回调
-        if self._dragging and event.button() == Qt.LeftButton:
-            self._dragging = False
+        if event.button() == Qt.LeftButton:
+            if self.isSliderDown():
+                self._move_to(event.position())
+                self.setSliderDown(False)
             event.accept()
             return
-        super().mouseReleaseEvent(event)
+        event.ignore()
+
+    def event(self, event):
+        if event.type() in (QEvent.Hide, QEvent.UngrabMouse, QEvent.WindowDeactivate,
+                            QEvent.EnabledChange) and self.isSliderDown():
+            if not self.hasTracking():
+                self.setSliderPosition(self.value())
+            self.setSliderDown(False)
+        return super().event(event)
 
     def paintEvent(self, event):  # noqa: N802 - Qt 回调
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, True)
         side = min(self.width(), self.height())
         m = self._INSET
-        box = QRectF(m, m, side - 2 * m, side - 2 * m)
+        if side <= 2 * m + self._TRACK:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        box = QRectF(0, 0, side - 2 * m, side - 2 * m)
+        box.moveCenter(QRectF(self.rect()).center())
         # 描边以路径为中心向两侧各扩 _TRACK/2，所以弧带的中心线
         # 落在 inner 上，而不是 box 上 —— 指示点必须用这个半径。
         inner = box.adjusted(self._TRACK / 2, self._TRACK / 2,
                              -self._TRACK / 2, -self._TRACK / 2)
-        r_band = inner.width() / 2
+        active = QColor(T("color.primary" if self.isEnabled() else "color.text.disabled"))
+        if self.hasFocus() and self.isEnabled():
+            p.setPen(QColor(T("color.focus")))
+            gap = T("space.1")
+            p.drawEllipse(box.adjusted(-gap, -gap, gap, gap))
 
         # 凹面
         p.setPen(Qt.NoPen)
@@ -183,33 +188,32 @@ class _FlatDial(QDial):
         # 同为 #FFFFFF，暗色下又比凹面 bg.muted 更暗，两个主题方向相反，
         # 回拨时轨道既不与凹面区分也不与背景区分。border.strong 在两个
         # 主题里都是中灰，与凹面、卡片底色都拉得开。
-        draw_arc(p, inner, self._START, self._SPAN,
-                 QPen(QColor(T("color.border.strong")), self._TRACK,
-                      Qt.SolidLine, Qt.FlatCap))
+        # 整条折线一次描边，避免每段的平笔帽在转角处露出底色。
+        p.setPen(QPen(QColor(T("color.border.strong")), self._TRACK,
+                      Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin))
+        p.drawPolyline([QPointF(x, y) for x, y in arc_points(inner, self._START, self._SPAN)])
 
-        # 进度弧
+        value = self.sliderPosition()
         rng = max(1, self.maximum() - self.minimum())
-        frac = min(1.0, max(0.0, (self.value() - self.minimum()) / rng))
+        frac = (value - self.minimum()) / rng
+        if self.invertedAppearance():
+            frac = 1.0 - frac
+        progress = arc_points(inner, self._START, self._SPAN * frac)
         if frac > 0:
-            draw_arc(p, inner, self._START, self._SPAN * frac,
-                     QPen(QColor(T("color.primary")), self._TRACK,
-                          Qt.SolidLine, Qt.FlatCap))
+            p.setPen(QPen(active, self._TRACK, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin))
+            p.drawPolyline([QPointF(x, y) for x, y in progress])
 
         # 居中数值
-        p.setPen(QColor(T("color.text.primary")))
-        p.drawText(box, Qt.AlignCenter, str(self.value()))
+        p.setPen(QColor(T("color.text.primary" if self.isEnabled() else "color.text.disabled")))
+        p.drawText(box, Qt.AlignCenter, str(value))
 
-        # 指示点。角度一律来自 _angle_for()，不自己另算一套。
-        ang = math.radians(self._angle_for(frac))
-        c = box.center()
-        kx = c.x() + math.cos(ang) * r_band
-        ky = c.y() + math.sin(ang) * r_band
+        kx, ky = progress[-1]
         # 圆环填主色、描边用凹面色：圆环坐在**亮蓝弧**末端，不是滑块那种灰槽上。
         # 试过「白/近黑填充 + 主色描边」——亮色好看，但暗色下 on.primary 近黑、
         # bg.elevated 深灰，压在亮蓝弧上读起来像弧被挖了个洞。
         # 反过来「主色填充 + 凹面描边」在两个主题下都读作弧上的一个节点。
         p.setPen(QPen(QColor(T("color.bg.muted")), self._KNOB_RING))
-        p.setBrush(QColor(T("color.primary")))
+        p.setBrush(active)
         p.drawEllipse(QRectF(kx - self._KNOB / 2, ky - self._KNOB / 2,
                              self._KNOB, self._KNOB))
         p.end()
