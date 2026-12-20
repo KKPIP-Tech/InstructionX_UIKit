@@ -873,7 +873,8 @@ class ToolboxComponent:
         "toolbox": {"feature": ["saveAsImage", "dataZoom", "restore"]}
 
     - saveAsImage：``chart.grab()`` 后经 QFileDialog 存 PNG；
-      offscreen / 对话框不可用时降级保存到当前目录 ``chart_export.png``；
+      offscreen / 对话框不可用时降级保存到当前目录 ``chart_export.png``。
+      用户取消时不写入文件，取消或写入失败时清空 ``last_saved``；
     - restore：重置全部 dataZoom 组件窗口 + 恢复所有系列显隐；
     - dataZoom：切换 inside 缩放可用状态（``chart.datazoom_enabled``）。
 
@@ -902,7 +903,7 @@ class ToolboxComponent:
         self.features = [n for n in names if n in self._KNOWN] or list(self._KNOWN)
         #: 动作回调（可注入）：fn(feature_name)
         self.on_action = None
-        #: 最近一次 saveAsImage 的保存路径
+        #: 最近一次 saveAsImage 的保存路径，取消或失败时为 None
         self.last_saved = None
         self._buttons = []  # [(name, QRectF)]
 
@@ -945,21 +946,25 @@ class ToolboxComponent:
 
     def _save_image(self) -> None:
         pm = self.chart.grab()
+        self.last_saved = None
         path = None
+        if QGuiApplication.platformName() != "offscreen":
+            try:
+                path, _ = QFileDialog.getSaveFileName(
+                    self.chart, "保存图表", "chart.png", "PNG 图片 (*.png)")
+            except Exception:
+                # 对话框不可用时沿用离屏保存路径。
+                pass
+            else:
+                if not path:
+                    return
         try:
-            if QGuiApplication.platformName() == "offscreen":
-                raise RuntimeError("offscreen 环境不使用文件对话框")
-            path, _ = QFileDialog.getSaveFileName(
-                self.chart, "保存图表", "chart.png", "PNG 图片 (*.png)")
-        except Exception:
-            path = None
-        if not path:
-            path = os.path.abspath("chart_export.png")
-        try:
-            pm.save(path, "PNG")
-            self.last_saved = path
-        except Exception:
-            self.last_saved = None
+            if path is None:
+                path = os.path.abspath("chart_export.png")
+            if pm.save(path, "PNG"):
+                self.last_saved = path
+        except (OSError, RuntimeError):
+            return
 
     def _restore(self) -> None:
         for comp in self.chart.components:
