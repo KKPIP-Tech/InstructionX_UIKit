@@ -12,7 +12,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QStandardItemModel
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication, QMenu, QTableView, QToolButton, QVBoxLayout, QWidget,
+)
 from shiboken6 import delete
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,8 +27,8 @@ from InstructionX_UIKit.components._mixin import SizeMixin
 from InstructionX_UIKit.components import (
     AutoComplete, Button, Cascader, CheckBox, ColorPicker, ComboBox, DataGrid, DatePicker,
     DoubleSpinBox, IconButton, LineEdit, NavMenu, Pagination, RadioButton,
-    Rating, SegmentedControl,
-    Slider, SpinBox, Switch, TimePicker, TreeTable,
+    PropertyGrid, Rating, SegmentedControl,
+    Slider, SpinBox, Switch, Table, TimePicker, TreeTable,
 )
 
 
@@ -77,6 +79,41 @@ def main() -> int:
         manager.apply()
         assert manager.density == "touch"
         root.close()
+
+    def fixed_table_rows() -> None:
+        root = QWidget()
+        layout = QVBoxLayout(root)
+        model = QStandardItemModel(3, 2, root)
+        grid = DataGrid(model=model, parent=root)
+        grid.set_frozen_columns([0])
+        table = Table(parent=root)
+        table.setColumnCount(1)
+        table.setRowCount(2)
+        properties = PropertyGrid({"name": "示例"}, parent=root)
+        host = QTableView(root)
+        host.setModel(model)
+        host.verticalHeader().setMinimumSectionSize(31)
+        for view in (grid, table, properties, host):
+            layout.addWidget(view)
+        root.resize(640, 720)
+        root.show()
+        try:
+            manager = DensityManager(root)
+            for mode in ("compact", "touch", "standard", "compact"):
+                manager.apply(mode)
+                app.processEvents()
+                height = DENSITY_PROFILES[mode].row_height
+                for view in (grid, grid._frozen_view, table, properties):
+                    assert view.verticalHeader().defaultSectionSize() == height
+                    assert view.rowHeight(0) == height, (mode, type(view), view.rowHeight(0))
+                assert host.verticalHeader().minimumSectionSize() == 31
+                assert host.rowHeight(0) == max(31, height)
+            for view in (grid, table):
+                view.set_row_height(1)
+                assert view.rowHeight(0) == view.row_height() == 16
+            assert grid._frozen_view.rowHeight(0) == 16
+        finally:
+            root.close()
 
     def measured_heights() -> None:
         root = QWidget()
@@ -214,6 +251,7 @@ def main() -> int:
         root.close()
 
     check("密度档位和 QWidget 树应用", profiles_and_widget_tree)
+    check("组件表格与冻结列行高一致，保留宿主表格的最小行高", fixed_table_rows)
     check("亮暗切换后十六种输入控件与数据视图实测高度、触控点击", measured_heights)
     check("重扫新增和已销毁控件，不触发宿主业务方法", rescan_and_host_boundary)
     check("大号切触控、导航分组、菜单与分页点击区域匹配档位", navigation_targets)
