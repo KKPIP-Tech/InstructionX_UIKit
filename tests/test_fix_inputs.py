@@ -39,6 +39,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 _APP = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
+from tests.ink_pixels import ink_bbox  # noqa: E402
 
 ThemeManager.instance().apply(_APP)
 
@@ -110,11 +111,11 @@ def _():
 
     def check_center(btn, ink_color, tag):
         btn.ensurePolished()
+        assert_eq(btn.palette().color(btn.foregroundRole()), ink_color, f"{tag} 前景色")
         img = btn.grab().toImage()
         w, h = img.width(), img.height()
-        bb = _ink_bbox(img, ink_color, range(2, w - 2), range(2, h - 2),
-                       tol=60, min_alpha=100)
-        assert_true(bb is not None, f"{tag}: 未找到墨迹")
+        btn.set_symbol(" ")
+        bb = ink_bbox(img, btn.grab().toImage(), ink_color, tag)
         cx = (bb[0] + bb[1]) / 2.0
         cy = (bb[2] + bb[3]) / 2.0
         dx = cx - (w - 1) / 2.0
@@ -139,17 +140,16 @@ def _():
                 check_center(b, ink, f"text+ {size}/{shape}/{variant}")
                 b.set_symbol("×")
                 check_center(b, ink, f"text× {size}/{shape}/{variant}")
-                # QIcon（白色实心方块，墨迹即在图标中心）
+                # 用当前变体的前景色，白底按钮也必须能看见图标。
                 pm = QPixmap(32, 32)
                 pm.fill(Qt.transparent)
                 p = QPainter(pm)
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor("white"))
+                p.setBrush(ink)
                 p.drawRect(12, 12, 8, 8)
                 p.end()
                 b.set_icon(QIcon(pm))
-                check_center(b, QColor("white"),
-                             f"qicon {size}/{shape}/{variant}")
+                check_center(b, ink, f"qicon {size}/{shape}/{variant}")
 
 
 # ---------------------------------------------------------------------------

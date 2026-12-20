@@ -42,6 +42,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 _APP = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
+from tests.ink_pixels import ink_bbox  # noqa: E402
 
 ThemeManager.instance().apply(_APP)
 
@@ -113,6 +114,16 @@ def _slot_ink_bbox(img, tert, x_range, y_range, tol=24, min_alpha=120):
     return min(xs), max(xs), min(ys), max(ys)
 
 
+def _suffix_ink_bbox(edit, img, color):
+    """只省去手绘后缀，保留正文、焦点、图标和相同的槽位几何。"""
+    from unittest.mock import patch
+
+    assert_true(edit._suffix_manual and not edit._prefix_manual, "应只手绘宽后缀")
+    with patch.object(edit, "_paint_slot_symbol", return_value=None):
+        blank = edit.grab().toImage()
+    return ink_bbox(img, blank, color, "手绘后缀")
+
+
 # ---------------------------------------------------------------------------
 # 1. LineEdit：三档文本垂直居中
 # ---------------------------------------------------------------------------
@@ -138,11 +149,11 @@ def _():
             e.clearFocus()  # 去掉光标竖线，避免污染墨迹盒
             settle(_APP, 30)
             img = e.grab().toImage()
-            bb = _ink_bbox(img, dark, range(2, img.width() - 2),
-                           range(2, img.height() - 2), tol=60, min_alpha=100)
-            assert_true(bb is not None, f"{size} {text!r} 未找到文本墨迹")
+            assert_true(e.palette().text().color() == dark, f"{size} 正文色")
+            e.setText(" ")  # 非空，保持清除按钮、后缀和边框状态不变。
+            bb = ink_bbox(img, e.grab().toImage(), dark, f"{size} {text!r}")
             cy = (bb[2] + bb[3]) / 2.0
-            dy = cy - (h - 1) / 2.0
+            dy = cy - (img.height() - 1) / 2.0
             assert_true(abs(dy) <= 1.0,
                         f"{size} {text!r} 墨迹中心偏移 {dy:+.2f}px 超差 "
                         f"(bbox={bb}, h={h})")
@@ -184,16 +195,12 @@ def _():
         assert_true(eye_btn.geometry().right() >= w - 30,
                     f"{size} 眼睛应位于最右槽位: {eye_btn.geometry()}")
 
-        # 各槽位墨迹（同取 text.tertiary，按几何区域分离，蓝灰判据）
+        # 单独测量完整后缀，不能先按清除按钮边界截断，否则会掩盖重叠。
         y_all = range(1, h - 1)
-        # 后缀区域只覆盖其真实文本延伸范围，排除左侧焦点边框与正文。
-        suffix_left = max(0, int(suffix_btn.x()
-                                 - e._symbol_ink(".com").width() - 8))
-        suf = _slot_ink_bbox(img, tert, range(suffix_left, clear_btn.x()), y_all)
+        suf = _suffix_ink_bbox(e, img, tert)
         clr = _slot_ink_bbox(img, tert, range(clear_btn.x(), eye_btn.x()),
                              y_all)
         eye = _slot_ink_bbox(img, tert, range(eye_btn.x(), w), y_all)
-        assert_true(suf is not None, f"{size} 未找到后缀墨迹")
         assert_true(clr is not None, f"{size} 未找到清除×墨迹")
         assert_true(eye is not None, f"{size} 未找到眼睛墨迹")
         assert_true(suf[1] < clr[0],
@@ -233,21 +240,16 @@ def _():
     suffix_btn = e._slot_button(e._suffix_action)
     clear_btn = e._slot_button(e._clear_action())
     assert_true(suffix_btn is not None and clear_btn is not None, "槽位按钮缺失")
-    # 用槽位几何和实际字宽定位后缀，避免正文抗锯齿或焦点边框误命中。
-    suffix_left = max(0, int(suffix_btn.x()
-                             - e._symbol_ink("@gmail.com").width() - 8))
-    suf = _slot_ink_bbox(img, tert, range(suffix_left, clear_btn.x()),
-                         range(1, e.height() - 1), tol=8, min_alpha=220)
-    assert_true(suf is not None, "未找到后缀墨迹")
+    suf = _suffix_ink_bbox(e, img, tert)
     suf_x0, suf_x1 = suf[0], suf[1]
     assert_true(suf_x1 - suf_x0 + 1 >= 30,
                 f"后缀墨迹簇过窄（疑似正文误判）: {suf_x1 - suf_x0 + 1}px")
     # 正文墨迹右缘不得进入后缀墨迹带。
     txt = _ink_bbox(img, dark, range(0, suf_x1 + 1),
                     range(1, e.height() - 1), tol=60)
-    if txt is not None:
-        assert_true(txt[1] < suf_x0,
-                    f"正文与后缀墨迹相交: text_x1={txt[1]} suffix_x0={suf_x0}")
+    assert_true(txt is not None, "长后缀前应保留可见正文")
+    assert_true(txt[1] < suf_x0,
+                f"正文与后缀墨迹相交: text_x1={txt[1]} suffix_x0={suf_x0}")
     e.close()
 
 
