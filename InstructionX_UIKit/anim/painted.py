@@ -2788,7 +2788,7 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         就近一面。
         """
         if self._anim is not None:
-            if self._anim.state() == QAbstractAnimation.Running:
+            if self._anim.state() != QAbstractAnimation.Stopped:
                 return None
             # 过半则视为已翻到另一面（angle 归 0，与 _finish 同构），
             # 未过半则回到当前面——角度复位保证画面不卡在侧棱空帧
@@ -2915,11 +2915,11 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 
         动画句柄若被外部 ``stop()``（如演示卡重放停止旧句柄），
         ``on_finish`` 不会触发、``_anim`` 不复位会导致之后点击 /
-        调用全部失效；这里检测「非 Running 的残留句柄」并自动解锁，
+        调用全部失效；这里检测已停止的残留句柄并自动解锁，
         角度取就近一面吸附。
         """
         if self._anim is not None:
-            if self._anim.state() == QAbstractAnimation.Running:
+            if self._anim.state() != QAbstractAnimation.Stopped:
                 return None
             # 被外部停止的残留句柄：解锁并吸附到就近一面
             self._anim = None
@@ -2992,7 +2992,7 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 # ---------------------------------------------------------------------------
 
 
-class CoverFlow(_HiddenPauseMixin, QWidget):
+class CoverFlow(QWidget):
     """立体轮播：3~5 项卡片以伪 3D 透视堆叠，居中聚焦、两侧旋转退后。
 
     用途：专辑封面、商品推荐、图片精选等强调当前项的横向浏览。
@@ -3015,10 +3015,36 @@ class CoverFlow(_HiddenPauseMixin, QWidget):
         self._titles = [str(t) for t in items]
         self._pos = 0.0
         self._anim = None
+        self._activity = ViewportActivity(self)
         self._persp = float(persp)
         self.setMinimumSize(520, 280)
         self.setFocusPolicy(Qt.StrongFocus)
         _theme_refresh(self)
+
+    def _suspend(self):
+        if self._anim is not None:
+            _HiddenPauseMixin._pause_handle(self._anim)
+
+    def _restore(self):
+        anim = self._anim
+        if (self.isVisible() and not self.window().isMinimized() and anim is not None
+                and getattr(anim, "_paused_by_view", False)):
+            anim._paused_by_view = False
+            if anim.state() == QAbstractAnimation.Paused:
+                anim.resume()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):
+        activity = getattr(self, "_activity", None)
+        if activity is not None and _shiboken_is_valid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
 
     def setItems(self, items):
         """重置条目并回到第一项。"""
@@ -3059,6 +3085,8 @@ class CoverFlow(_HiddenPauseMixin, QWidget):
             self, duration if duration else DURATION["slow"], EASING["standard"],
             lambda v: self._set_pos(start + (target - start) * v),
             on_finish=lambda: self._finish(target))
+        if not self.isVisible() or self.window().isMinimized():
+            self._suspend()
         return self._anim
 
     def _set_pos(self, v):
