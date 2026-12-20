@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QDate, QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCalendarWidget, QTableView
+from PySide6.QtWidgets import QApplication, QCalendarWidget, QTableView, QToolButton
 
 from InstructionX_UIKit.components import Calendar, DatePicker
 from InstructionX_UIKit.theme import T, ThemeManager
@@ -89,10 +89,42 @@ def check_popup():
     picker.close()
 
 
+def check_arrows(app, calendar):
+    theme = ThemeManager.instance()
+    for direction in (Qt.LeftToRight, Qt.RightToLeft):
+        calendar.setLayoutDirection(direction)
+        for mode in ("dark", "light"):
+            theme.set_mode(mode)
+            app.processEvents()
+            calendar.setCurrentPage(2026, 1)
+            for prev in (True, False):
+                name = "qt_calendar_prevmonth" if prev else "qt_calendar_nextmonth"
+                button = calendar.findChild(QToolButton, name)
+                image = button.grab().toImage()
+                bg = image.pixelColor(1, 1)
+                contrast = 0
+                for y in range(image.height() // 3, image.height() * 2 // 3):
+                    for x in range(image.width() // 3, image.width() * 2 // 3):
+                        contrast = max(contrast, abs(image.pixelColor(x, y).lightness() - bg.lightness()))
+                assert contrast >= 65, (mode, name, contrast)
+                QTest.mouseClick(button, Qt.LeftButton)
+                assert (calendar.yearShown(), calendar.monthShown()) == (
+                    (2025, 12) if prev else (2026, 1))
+    calendar.setLayoutDirection(Qt.LeftToRight)
+    print("[通过] 双向排版、亮暗换肤和跨年翻月时日历箭头可辨且点击方向正确")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     theme = ThemeManager.instance()
     theme.apply(app)
+    for cls in (Calendar, QCalendarWidget):
+        calendar = cls()
+        calendar.resize(360, 260)
+        calendar.show()
+        app.processEvents()
+        check_arrows(app, calendar)
+        calendar.close()
     check_grid(Calendar())
     for mode in ("light", "dark"):
         theme.set_mode(mode)
