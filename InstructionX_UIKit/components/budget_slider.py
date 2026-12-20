@@ -29,6 +29,7 @@ N 条滑块共享一个合计上限：每条轨道画满自身量程，组内剩
 """
 
 from dataclasses import dataclass
+import math
 from typing import List, Optional, Sequence
 
 from PySide6.QtCore import (
@@ -479,14 +480,13 @@ class _BudgetSlider(QAbstractSlider):
         """原始值变化：越墙则夹回并报 limitReached，否则落定。"""
         if self._internal:
             return
-        limit = self._limit_from(self._settled)
-        if self.value() > limit:
-            self._internal = True
-            self.setValue(limit)
-            self._internal = False
-            self.limitReached.emit(limit / self._scale)
-        self._settled = self.value()
-        self.valueSettled.emit(self.real_value)
+        previous = self._settled
+        clamped = self._reclamp()
+        value = self.real_value
+        if self._settled != previous:
+            self.valueSettled.emit(value)
+        if clamped and _shiboken_is_valid(self):
+            self.limitReached.emit(value)
 
     def flash(self) -> None:
         """撞墙提示在可见时播放。"""
@@ -590,17 +590,6 @@ class _BudgetSlider(QAbstractSlider):
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         """双击：跳值（与单击一致）。"""
         self.mousePressEvent(event)
-
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        """键盘步进前后各报一次落定（组预算即时重算）。"""
-        self.valueSettled.emit(self.real_value)
-        super().keyPressEvent(event)
-        self.valueSettled.emit(self.real_value)
-
-    def wheelEvent(self, event) -> None:  # noqa: N802
-        """滚轮步进后报一次落定。"""
-        super().wheelEvent(event)
-        self.valueSettled.emit(self.real_value)
 
     # ---------------- 绘制 ----------------
 
@@ -1252,6 +1241,7 @@ class BudgetSliderGroup(QFrame):
         self._busy = False
         self._dirty = False
         self._suspend = False
+        self._revision = 0
         self._placeholder: Optional[QLabel] = None
 
         layout = QVBoxLayout(self)
@@ -1319,11 +1309,11 @@ class BudgetSliderGroup(QFrame):
         row = _BudgetRow(spec, self._theme, index, self._rows_host)
         row._auto_color = auto_color
         row.set_row_color(color)
-        row.valueChanged.connect(
-            lambda value, i=index: self._on_row_value(i, value))
-        row.limitReached.connect(lambda i=index: self._on_row_limit(i))
+        row.valueChanged.connect(self._on_row_value)
+        row.limitReached.connect(self._on_row_limit)
         self._rows_layout.addWidget(row)
         self._rows.append(row)
+        self._revision += 1
         self._cap_override = None
         self._update_placeholder()
         self._recompute()
@@ -1331,6 +1321,7 @@ class BudgetSliderGroup(QFrame):
 
     def clear(self) -> None:
         """清空所有行（空组显示空占位）。"""
+        self._revision += 1
         while self._rows_layout.count():
             item = self._rows_layout.takeAt(0)
             widget = item.widget()
@@ -1378,10 +1369,12 @@ class BudgetSliderGroup(QFrame):
 
     def set_cap(self, cap: Optional[float]) -> None:
         """收紧（或 None 回到 Σmax）合计上限。"""
-        if cap is not None and float(cap) < 0:
-            raise ValueError(f"set_cap: 合计上限不能为负，收到 {cap}")
+        if cap is not None and (not math.isfinite(float(cap)) or float(cap) < 0):
+            raise ValueError(f"set_cap: 合计上限必须为有限非负数，收到 {cap}")
+        before, old_cap = self.values(), self.cap
         self._cap_override = None if cap is None else float(cap)
         self._recompute()
+        self._notify_changes(before, old_cap != self.cap)
 
     def values(self) -> List[float]:
         """各行当前值。"""
@@ -1398,20 +1391,24 @@ class BudgetSliderGroup(QFrame):
         if len(values) != len(self._rows):
             raise ValueError(
                 f"set_values: 期望 {len(self._rows)} 个值，收到 {len(values)} 个")
+        values = [float(v) for v in values]
+        if not all(math.isfinite(v) for v in values):
+            raise ValueError("set_values: 各行数值必须为有限数")
+        before = self.values()
         self._suspend = True
         try:
             for row in self._rows:
-                row.slider._remaining_units = row.slider.maximum()
+                row.slider._remaining_units = row.slider.maximum() - row.slider.minimum()
             for row, value in zip(self._rows, values):
-                row.setValue(float(value))
+                row.setValue(value)
         finally:
             self._suspend = False
-        self._recompute()
+            self._recompute()
+        self._notify_changes(before)
 
     def set_value(self, index: int, value: float) -> None:
         """单行写入。"""
         self._rows[index].setValue(float(value))
-        self._recompute()
 
     def set_label_width(self, width: int) -> None:
         """重设行首标签列宽（px）。"""
@@ -1481,20 +1478,40 @@ class BudgetSliderGroup(QFrame):
 
     # ---------------- 内部 ----------------
 
-    def _on_row_value(self, index: int, value: float) -> None:
+    def _on_row_value(self, _value: float) -> None:
         """行值落定：重算预算；非簿记期间转发三组信号。"""
+        row = self.sender()
+        if self._suspend or row not in self._rows:
+            return
         was_busy = self._busy
         self._recompute()
-        if was_busy:
-            return          # 内部簿记，非用户编辑
-        self.valueChanged.emit(index, value)
-        self.valuesChanged.emit(self.values())
+        if not was_busy:
+            self._publish([self._rows.index(row)])
+
+    def _notify_changes(self, before: List[float], cap_changed: bool = False) -> None:
+        """批量操作仅在重算结束后通知一次，避免宿主读到超额的中间值。"""
+        changed = [i for i, (old, new) in enumerate(zip(before, self.values())) if old != new]
+        if changed or cap_changed:
+            self._publish(changed)
+
+    def _publish(self, changed: List[int]) -> None:
+        self._revision += 1
+        revision = self._revision
+        for index in changed:
+            self.valueChanged.emit(index, self._rows[index].value)
+            if not _shiboken_is_valid(self) or self._revision != revision:
+                return
+        if changed:
+            self.valuesChanged.emit(self.values())
+            if not _shiboken_is_valid(self) or self._revision != revision:
+                return
         self.budgetChanged.emit(self.total, self.cap, self.remaining)
 
-    def _on_row_limit(self, index: int) -> None:
+    def _on_row_limit(self) -> None:
         """行撞墙：非簿记期间转发。"""
-        if not self._busy:
-            self.limitReached.emit(index)
+        row = self.sender()
+        if not self._busy and not self._suspend and row in self._rows:
+            self.limitReached.emit(self._rows.index(row))
 
     def _rebalance_once(self) -> None:
         """合计超 cap 时按比例削回（幂等）。"""
