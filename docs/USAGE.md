@@ -357,6 +357,9 @@ print(group.values(), group.total, group.remaining)
 一次按键只在实际值改变时通知。调用 `set_values()` 或 `set_cap()` 后，
 发生变化的行分别触发 `valueChanged`，整组 `valuesChanged` 只发一次。
 仅改变上限且各行数值不变时，只触发 `budgetChanged`。
+可以混用整数行和小数行。汇总保留各行和上限所需的小数位，每行只允许使用
+其精度可表示的剩余额度。上限低于各行最小值之和时，`set_cap()` 抛出
+`ValueError` 并保持原状态。
 
 **DatePicker**（`date_picker.py`）—— 日期选择（自定义日历弹层）。
 
