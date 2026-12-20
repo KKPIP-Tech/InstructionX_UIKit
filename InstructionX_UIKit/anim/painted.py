@@ -2182,6 +2182,7 @@ class ScrollProgressBar(QWidget):
         self._value = 0.0
         self._range = (0, 0)
         self._sb = None
+        self._links = ()
         self.setFixedHeight(int(height))
         self.setMinimumWidth(60)
         _theme_refresh(self)
@@ -2191,10 +2192,21 @@ class ScrollProgressBar(QWidget):
     def attach(self, area: QScrollArea):
         """挂载到一个 QScrollArea（垂直滚动条）。"""
         sb = area.verticalScrollBar()
-        self._sb = sb
-        sb.valueChanged.connect(self._on_scroll)
-        sb.rangeChanged.connect(self._on_range)
+        if sb is not self._sb:
+            if self._sb is not None and _shiboken_is_valid(self._sb):
+                for connection in self._links:
+                    self._sb.disconnect(connection)
+            self._sb = sb
+            self._links = (sb.valueChanged.connect(self._on_scroll),
+                           sb.rangeChanged.connect(self._on_range),
+                           sb.destroyed.connect(self._detach))
         self._on_range(sb.minimum(), sb.maximum())
+
+    def _detach(self):
+        self._sb = None
+        self._links = ()
+        self._range = (0, 0)
+        self.setValue(0)
 
     def value(self) -> float:
         """当前进度 0~1。"""
@@ -2226,8 +2238,9 @@ class ScrollProgressBar(QWidget):
         p.drawRoundedRect(QRectF(0, 0, w, h), radius, radius)
         if self._value > 0.0:
             p.setBrush(_qcolor("primary"))
-            p.drawRoundedRect(QRectF(0, 0, max(h, w * self._value), h),
-                              radius, radius)
+            width = w * self._value
+            x = w - width if self.layoutDirection() == Qt.RightToLeft else 0.0
+            p.drawRoundedRect(QRectF(x, 0, width, h), min(radius, width / 2), radius)
         p.end()
 
 
