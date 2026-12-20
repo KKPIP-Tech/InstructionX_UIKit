@@ -313,6 +313,17 @@ def _():
 # 4. CardTilt
 # ---------------------------------------------------------------------------
 
+def _has_border_near(image, x, y, match):
+    """投影结果是逻辑坐标，按原有 8 个逻辑像素半径检查完整物理像素。"""
+    ratio = image.devicePixelRatioF()
+    left = max(0, math.floor((x - 8) * ratio))
+    top = max(0, math.floor((y - 8) * ratio))
+    right = min(image.width(), math.floor((x + 8) * ratio) + 1)
+    bottom = min(image.height(), math.floor((y + 8) * ratio) + 1)
+    return any(match(image.pixelColor(xx, yy).rgb() & 0xFFFFFF)
+               for yy in range(top, bottom) for xx in range(left, right))
+
+
 @case("CardTilt 最大倾角四角不裁切")
 def _():
     content = QLabel("封面内容ABC")
@@ -357,14 +368,7 @@ def _():
         mx, my = corner_map(px, py)
         if not (1 <= mx < W - 1 and 1 <= my < H - 1):
             raise AssertionError(f"{name} 角映射越出控件 rect: ({mx:.1f},{my:.1f})")
-        found = False
-        for dx in range(-8, 9):
-            for dy in range(-8, 9):
-                xx, yy = int(mx + dx), int(my + dy)
-                if 0 <= xx < W and 0 <= yy < H:
-                    if bluish(img.pixelColor(xx, yy).rgb() & 0xFFFFFF):
-                        found = True
-        if not found:
+        if not _has_border_near(img, mx, my, bluish):
             raise AssertionError(f"{name} 角附近未找到边框内容像素（被裁切）")
 
 
@@ -401,11 +405,18 @@ def _():
     w.resize(260, 170)
     w.show()
     pump(app, 120)
-    w._set_angle(45.0)
+    # 内部进度 0~180 对应一个直角，进度 90 时相邻两面各偏转 45°。
+    w._set_angle(90.0)
     pump(app, 80)
     img = save_shot(w, "cuberotator_45")
-    mid, dark = _text_band_metrics(img)
-    # 修复前（1x 快照）: mid≈0.047 dark≈0.007；3x 超采样后: mid≈0.016 dark≈0.020
+    # 共用竖棱位于正中。标题中心离棱半个面宽，按深度独立算出投影落点。
+    cx, cy = w.width() / 2, w.height() / 2
+    sine = math.sin(math.pi / 4)
+    scale = min(1.0, (1 + w.width() * sine / w._persp) / (2 * sine))
+    k = scale / (1 + cx * sine / w._persp)
+    title = QPointF(cx - cx * sine * k, cy - (w.height() - 1) * 0.19 * k)
+    mid, dark = _text_band_metrics(img, title)
+    print(f"  立方体标题 45° 中间调 {mid:.4f}，深笔画 {dark:.4f}")
     if mid > 0.028:
         raise AssertionError(f"45° 文字中间调过多（模糊）: {mid:.3f}")
     if dark < 0.010:
@@ -509,14 +520,7 @@ def _():
     for name, (px, py) in {"TL": (m + 1, m + 1), "TR": (W - m - 2, m + 1),
                            "BL": (m + 1, H - m - 2), "BR": (W - m - 2, H - m - 2)}.items():
         mx, my = corner_map(px, py)
-        found = False
-        for dx in range(-8, 9):
-            for dy in range(-8, 9):
-                xx, yy = int(mx + dx), int(my + dy)
-                if 0 <= xx < W and 0 <= yy < H:
-                    if bluish(img.pixelColor(xx, yy).rgb() & 0xFFFFFF):
-                        found = True
-        if not found:
+        if not _has_border_near(img, mx, my, bluish):
             raise AssertionError(f"暗色 {name} 角附近未找到边框像素（被裁切）")
 
     tm.set_mode("light")
