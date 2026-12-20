@@ -1302,7 +1302,9 @@ QLCDNumber:disabled {{ color: {c('text.disabled')}; }}
    （实测：轨道只剩一条蓝线，文字完全不可见）。
    细轨道样式由 components/progress_bar.py 自绘实现，不该由全局 QSS 兜。 */
 QProgressBar {{
-    background-color: {c('bg.muted')};
+    /* 兼容原生进度条已有的轨道色。旧版 :disabled::chunk 错误命中了
+       整条轨道，需把轨道与禁用填充的颜色分开指定。 */
+    background-color: {c('text.disabled')};
     border: none;
     border-radius: {t['radius.sm']}px;
     min-height: {_INPUT_HEIGHTS['md']}px;
@@ -1310,6 +1312,9 @@ QProgressBar {{
     text-align: center;
     color: {c('on.primary')};
     font-size: {t['font.xs']}px;
+}}
+QProgressBar:disabled, QProgressBar[uikProgressInfo="outside"] {{
+    background-color: {c('bg.muted')};
 }}
 /* 由调用方选择在独立列显示百分比，保持原生控件默认轨道宽度不变。
    给整条留边，不能给 chunk 留边，
