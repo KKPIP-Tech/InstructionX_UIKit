@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict, dataclass
-from typing import Sequence
+from typing import Iterator, Sequence
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,17 @@ def discover_tests(root: Path, pattern: str = "test_*.py") -> list[Path]:
     if not tests_dir.is_dir():
         raise FileNotFoundError(f"测试目录不存在: {tests_dir}")
     return sorted(path for path in tests_dir.glob(pattern) if path.is_file())
+
+
+def _test_cases(root: Path, tests: Sequence[Path]) -> Iterator[tuple[str, Path, tuple[str, ...]]]:
+    """独立执行两套完整的逐页对照，保留每次启动的超时和退出码。"""
+    for path in tests:
+        name = path.relative_to(root).as_posix()
+        if name == "tests/test_visual_compat.py":
+            for mode in ("light", "dark"):
+                yield f"{name}[{mode}]", path, ("--modes", mode)
+        else:
+            yield name, path, ()
 
 
 def run_test_wall(
@@ -62,15 +73,15 @@ def run_test_wall(
         environment["QT_QPA_FONTDIR"] = font_dir
 
     results: list[TestResult] = []
-    for test_path in tests:
+    for name, test_path, arguments in _test_cases(root, tests):
         started = time.monotonic()
         timed_out = False
         skip_reason = None
-        print(f"START {test_path.relative_to(root).as_posix()}", file=sys.stderr, flush=True)
+        print(f"START {name}", file=sys.stderr, flush=True)
         try:
             # 原生异常可能在 Python 正常退出前发生。逐条写出进度，并保留故障时的线程栈。
             completed = subprocess.run(
-                [sys.executable, "-X", "faulthandler", "-u", str(test_path)],
+                [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
                 cwd=root,
                 env=environment,
                 check=False,
@@ -98,13 +109,12 @@ def run_test_wall(
                         stream = stream.decode("utf-8", errors="replace")
                     print(stream, file=sys.stderr, end="")
             print(
-                f"TIMEOUT {test_path.relative_to(root).as_posix()} "
-                f"after {timeout_seconds:g}s",
+                f"TIMEOUT {name} after {timeout_seconds:g}s",
                 file=sys.stderr,
             )
         results.append(
             TestResult(
-                name=test_path.relative_to(root).as_posix(),
+                name=name,
                 returncode=returncode,
                 duration_seconds=time.monotonic() - started,
                 timed_out=timed_out,
@@ -112,7 +122,7 @@ def run_test_wall(
             )
         )
         print(
-            f"END {test_path.relative_to(root).as_posix()} exit={returncode} "
+            f"END {name} exit={returncode} "
             f"seconds={results[-1].duration_seconds:.3f}",
             file=sys.stderr,
             flush=True,
@@ -133,7 +143,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--timeout",
         type=float,
         default=300.0,
-        help="每个独立测试脚本的超时秒数，0 表示不设超时",
+        help="每次独立执行的超时秒数，逐页对照按主题分组，0 表示不设超时",
     )
     parser.add_argument("--json", action="store_true", help="输出 JSON 摘要")
     parser.add_argument("--require-all", action="store_true", help="有脚本跳过时也返回非零退出码")
