@@ -148,8 +148,17 @@ def check_tracking(host):
 def check_native_progress(host):
     original = QProgressBar(host)
     original.resize(240, 28)
-    original.setValue(100)
     original.show()
+    original.setValue(25)
+    for enabled in (True, False, True):
+        original.setEnabled(enabled)
+        image = original.grab().toImage()
+        y = image.height() // 2
+        fill = "color.primary" if enabled else "color.text.disabled"
+        track = "color.text.disabled" if enabled else "color.bg.muted"
+        assert image.pixelColor(image.width() // 8, y) == QColor(T(fill))
+        assert image.pixelColor(image.width() * 7 // 8, y) == QColor(T(track))
+    original.setValue(100)
     frame = original.grab().toImage()
     assert frame.pixelColor(frame.width() - 3, frame.height() // 2) == QColor(T("color.primary"))
     original.hide()
