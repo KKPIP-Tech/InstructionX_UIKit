@@ -23,6 +23,8 @@ import sys
 import traceback
 import warnings
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 # 模拟 QMouseEvent 构造在 Qt 6.11 标记 deprecated（功能正常），静默之
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -85,6 +87,7 @@ from InstructionX_UIKit.charts.components import (  # noqa: E402
     MarkLineComponent,
     MarkPointComponent,
 )
+from InstructionX_UIKit.charts import interact  # noqa: E402
 from InstructionX_UIKit.charts.interact import (  # noqa: E402
     BrushComponent,
     ChartTimeline,
@@ -987,18 +990,37 @@ def _():
     grab_image(chart)
     assert_true("restore" in got, "restore 回调")
     assert_true(abs(dz.end - 100) < 1e-6, "restore 未重置 dataZoom")
-    # saveAsImage：offscreen 降级写 cwd chart_export.png
-    saved_path = None
-    try:
+    # 重定向离屏导出，避免覆盖或删除用户在工作目录中的同名文件。
+    with TemporaryDirectory(dir=SHOTS) as tmp, patch.object(interact, "os") as paths, \
+            patch.object(interact, "QGuiApplication") as platform, \
+            patch.object(interact, "QFileDialog") as dialog:
+        saved = Path(tmp) / "chart_export.png"
+        paths.path.abspath.side_effect = lambda name: str(Path(tmp) / name)
+        platform.platformName.return_value = "offscreen"
         mouse_press(chart, tb.button_rect("saveAsImage").center())
         assert_true("saveAsImage" in got, "saveAsImage 回调")
-        saved_path = tb.last_saved
-        assert_true(saved_path and os.path.exists(saved_path),
-                    f"降级保存未生成文件: {saved_path}")
-        assert_true(saved_path.endswith("chart_export.png"), "降级文件名")
-    finally:
-        if saved_path and os.path.exists(saved_path):
-            os.remove(saved_path)
+        dialog.getSaveFileName.assert_not_called()
+        paths.path.abspath.assert_called_once_with("chart_export.png")
+        assert_eq(tb.last_saved, str(saved), "离屏保存路径")
+        assert_true(saved.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "离屏导出 PNG")
+        saved.write_bytes(b"existing")
+        platform.platformName.return_value = "xcb"
+        dialog.getSaveFileName.return_value = ("", "")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, None, "取消清空上次路径")
+        assert_eq(saved.read_bytes(), b"existing", "取消不得覆盖同名文件")
+        chosen = Path(tmp) / "图表.png"
+        dialog.getSaveFileName.return_value = (str(chosen), "")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, str(chosen), "用户选择的路径")
+        assert_true(chosen.is_file(), "用户选择的文件应写入成功")
+        dialog.getSaveFileName.return_value = (str(chosen / "缺失.png"), "")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, None, "写入失败清空上次路径")
+        dialog.getSaveFileName.side_effect = RuntimeError("文件对话框不可用")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, str(saved), "对话框异常沿用离屏保存")
+        assert_true(saved.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "降级保存 PNG")
     # 空白处点击不消费
     consumed = tb.on_mouse_press(QPointF(2, chart.height() - 2))
     assert_true(consumed is False, "空白处不应命中")
