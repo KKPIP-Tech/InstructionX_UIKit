@@ -29,7 +29,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QAbstractButton, QWidget
 from shiboken6 import isValid
 
 from InstructionX_UIKit._viewport_activity import ViewportActivity
@@ -59,15 +59,14 @@ _CHEVRON_RX = T("space.1")
 _CHEVRON_RY = T("space.1") + T("space.05")
 
 
-class _ArrowButton(QWidget):
+class _ArrowButton(QAbstractButton):
     """圆形自绘箭头按钮（左 / 右）：常态半透明面色、hover 才描边。"""
-
-    clicked = Signal()
 
     def __init__(self, direction: str, parent=None):
         super().__init__(parent)
         assert direction in ("left", "right")
         self._direction = direction
+        self.setAccessibleName("上一页" if direction == "left" else "下一页")
         self._hovered = False
         self.setFixedSize(_ARROW_BTN, _ARROW_BTN)
         self.setCursor(Qt.PointingHandCursor)
@@ -84,11 +83,6 @@ class _ArrowButton(QWidget):
         self.update()
         super().leaveEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(event)
-
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -97,8 +91,10 @@ class _ArrowButton(QWidget):
         # 常态半透明：内容透出一点，箭头不与页面内容抢视觉；
         # hover 才实心 + 描边（先常后显的减法式装饰）
         bg.setAlpha(230 if self._hovered else 180)
-        painter.setPen(QPen(QColor(T("color.border"))) if self._hovered
-                       else QPen(Qt.NoPen))
+        if self.hasFocus() and self.isEnabled():
+            painter.setPen(QColor(T("color.focus")))
+        else:
+            painter.setPen(QPen(QColor(T("color.border"))) if self._hovered else QPen(Qt.NoPen))
         painter.setBrush(bg)
         painter.drawEllipse(rect)
         # 箭头
@@ -145,10 +141,12 @@ class _DotsBar(QWidget):
         self.update()
 
     def mousePressEvent(self, event) -> None:
-        if self._count > 0:
+        if event.button() == Qt.LeftButton and self._count > 0:
             index = (int(event.position().x()) - _DOT_PAD_X) // _DOT_PITCH
             if 0 <= index < self._count:
+                event.accept()
                 self.clicked.emit(index)
+                return
         super().mousePressEvent(event)
 
     def paintEvent(self, event) -> None:
@@ -157,9 +155,9 @@ class _DotsBar(QWidget):
         painter.setPen(Qt.NoPen)
         cy = self.height() / 2
         for i in range(self._count):
-            x = _DOT_PAD_X + i * _DOT_PITCH
+            x = _DOT_PAD_X + i * _DOT_PITCH + (_DOT_PITCH - _DOT_ACTIVE_W) // 2
             if i == self._current:
-                # 当前项：长条（与圆点同径的胶囊），首尾左缘与槽位对齐
+                # 当前项与圆点都对齐命中区中心。
                 painter.setBrush(QColor(T("color.primary")))
                 painter.drawRoundedRect(
                     QRect(x, int(cy - _DOT_SIZE / 2), _DOT_ACTIVE_W, _DOT_SIZE),
@@ -254,6 +252,9 @@ class Carousel(QWidget):
     # ------------------------------------------------------------------ 切换
     def go_to(self, index: int) -> None:
         """滑动切换到指定页。"""
+        self._slide_to(index)
+
+    def _slide_to(self, index: int, direction: int = 0) -> None:
         n = len(self._pages)
         if n == 0 or index == self._current or not (0 <= index < n):
             return
@@ -267,12 +268,12 @@ class Carousel(QWidget):
             self.currentChanged.emit(index)
             return
 
-        if index == (old_index + 1) % n:
-            direction = 1
-        elif index == (old_index - 1) % n:
-            direction = -1
-        else:
-            direction = 1 if index > old_index else -1
+        # 只有两页时，上下页的目标索引完全相同，必须保留触发操作的方向。
+        if not direction:
+            if n > 2 and abs(index - old_index) == n - 1:
+                direction = 1 if index == 0 else -1
+            else:
+                direction = 1 if index > old_index else -1
         self._anim_dir = direction
 
         old_page = self._pages[old_index]
@@ -314,12 +315,12 @@ class Carousel(QWidget):
     def next(self) -> None:
         """下一页（循环）。"""
         if self._pages:
-            self.go_to((self._current + 1) % len(self._pages))
+            self._slide_to((self._current + 1) % len(self._pages), 1)
 
     def prev(self) -> None:
         """上一页（循环）。"""
         if self._pages:
-            self.go_to((self._current - 1) % len(self._pages))
+            self._slide_to((self._current - 1) % len(self._pages), -1)
 
     # ------------------------------------------------------------------ 自动播放
     def set_autoplay(self, interval_ms: int) -> None:
