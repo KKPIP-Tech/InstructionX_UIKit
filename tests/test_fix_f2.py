@@ -133,7 +133,7 @@ _HEIGHTS = {"sm": 22, "md": 28, "lg": 34}
 
 @check("line_edit: sm/md/lg 三档文本墨迹精确垂直居中（±1px）")
 def _():
-    from PySide6.QtGui import QColor
+    from PySide6.QtGui import QColor, QFontInfo
 
     from InstructionX_UIKit.components.line_edit import LineEdit
 
@@ -149,6 +149,9 @@ def _():
             e.clearFocus()  # 去掉光标竖线，避免污染墨迹盒
             settle(_APP, 30)
             img = e.grab().toImage()
+            assert_true(e.height() == h, f"{size} 档高度 {e.height()} 应为 {h}")
+            font = QFontInfo(e.font())
+            margins = e.textMargins()
             assert_true(e.palette().text().color() == dark, f"{size} 正文色")
             e.setText(" ")  # 非空，保持清除按钮、后缀和边框状态不变。
             bb = ink_bbox(img, e.grab().toImage(), dark, f"{size} {text!r}")
@@ -156,8 +159,56 @@ def _():
             dy = cy - (img.height() - 1) / 2.0
             assert_true(abs(dy) <= 1.0,
                         f"{size} {text!r} 墨迹中心偏移 {dy:+.2f}px 超差 "
-                        f"(bbox={bb}, h={h})")
+                        f"(bbox={bb}, h={h}, 字体={font.family()} {font.pixelSize()}px, "
+                        f"上下边距={margins.top()}/{margins.bottom()})")
             e.close()
+
+
+@check("line_edit: 切换字号和中西文回退时首字基线稳定，后缀占位不变")
+def _():
+    from PySide6.QtGui import QFontDatabase
+
+    from InstructionX_UIKit.components.line_edit import LineEdit
+
+    edit = LineEdit("H", clearable=True)
+    edit.set_suffix_icon("@example.org")
+    edit.resize(300, _HEIGHTS["md"])
+    edit.show()
+    try:
+        _APP.processEvents()
+        edit.clearFocus()
+        settle(_APP, 200)
+        families = [None]
+        if "DejaVu Sans" in QFontDatabase.families():
+            families.append("DejaVu Sans")
+        for family in families:
+            if family:
+                edit.setStyleSheet(f'LineEdit {{ font-family: "{family}"; }}')
+            for size in ("sm", "md", "lg", "sm"):
+                edit.set_size(size)
+                _APP.processEvents()
+                assert edit.height() == _HEIGHTS[size]
+                margin = edit.textMargins().right()
+                assert margin > 0
+                ink = edit.palette().text().color()
+                edit.setText(" ")
+                blank = edit.grab().toImage()
+                edit.setText("H")
+                first = edit.grab().toImage()
+                x0, x1, y0, y1 = ink_bbox(first, blank, ink, "首字")
+                for text in ("H    汉", "H    中文", "H    字母", "H"):
+                    edit.setText(text)
+                    image = edit.grab().toImage()
+                    assert edit.textMargins().right() == margin
+                    first_col = image.copy(x0, 0, x1 - x0 + 1, image.height())
+                    base = blank.copy(x0, 0, x1 - x0 + 1, blank.height())
+                    actual = ink_bbox(first_col, base, ink, text)
+                    assert actual[2:] == (y0, y1), (family, size, text, actual, (y0, y1))
+                edit.clear()
+                assert edit.textMargins().right() == margin
+    finally:
+        edit.close()
+        edit.deleteLater()
 
 
 # ---------------------------------------------------------------------------
