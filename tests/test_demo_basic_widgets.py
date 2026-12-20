@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from demo.pages.basic_widgets import create_page
 from InstructionX_UIKit.theme import T, ThemeManager
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def named(section, cls, name):
@@ -104,11 +104,13 @@ def check_numbers(section):
 
 def check_combos(section):
     combo = next(c for c in section.findChildren(QComboBox) if type(c) is QComboBox)
+    combo.setFocus()
+    QApplication.processEvents()
     combo.showPopup()
     view = combo.view()
-    assert view.isVisible()
+    wait_for_scene(view.isVisible, "下拉列表显示")
     click(view.viewport(), view.visualRect(combo.model().index(2, 0)).center())
-    assert combo.currentIndex() == 2 and not view.isVisible()
+    wait_for_scene(lambda: combo.currentIndex() == 2 and not view.isVisible(), "选择第三项并关闭列表")
     fonts = section.findChild(QFontComboBox)
     assert fonts.count() > 0
     fonts.setCurrentIndex(0)
