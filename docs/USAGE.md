@@ -1896,7 +1896,9 @@ animp.shared_element(thumb, to_widget=detail_slot)      # 共享元素从 A 几�
 
 ### 6.2 自绘类动画（`InstructionX_UIKit/anim/painted.py`，24 个控件）
 
-统一约定：`from InstructionX_UIKit.anim.painted import Xxx`，都是主题感知的 QWidget 子类，构造即运行（部分有 `start()/stop()`）。
+使用 `from InstructionX_UIKit.anim.painted import Xxx` 导入自绘动画控件。
+默认循环的控件在显示时开始计时。切页和窗口最小化会暂停计时，回到页面后从原进度继续。
+调用方主动暂停的动画由调用方恢复。在隐藏期间调用 `stop()` 后，再次显示也会保持停止。
 
 ```python
 from InstructionX_UIKit.anim.painted import SpinnerArc, LikeBurstButton, MagneticButton, CheckDraw
