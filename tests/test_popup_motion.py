@@ -10,11 +10,11 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint
+from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, QPropertyAnimation
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
 
-from InstructionX_UIKit.components import Message, Notification
+from InstructionX_UIKit.components import Message, Notification, Popover
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -80,11 +80,41 @@ def check_stack(cls):
     print(f"[通过] {cls.__name__} 淡入淡出、宿主随动、入场中重排、关闭和直删")
 
 
+def check_popover():
+    host = QWidget()
+    host.resize(560, 370)
+    host.move(host.screen().availableGeometry().center() - host.rect().center())
+    anchor = QWidget(host)
+    anchor.setGeometry(245, 168, 70, 30)
+    host.show()
+    flush()
+    card = Popover("浮层", "内容", parent=host)
+    for i in range(40):
+        position = ("top", "right", "bottom", "left")[i % 4]
+        card.show_for(anchor, position)
+        assert card.placement() == position
+        assert len(card.findChildren(QPropertyAnimation)) == 2
+        assert card.windowOpacity() == 0
+        advance(card._anim_pos, 25)
+        advance(card._anim_opacity, 25)
+        assert 0 < card.windowOpacity() < 1
+        if i % 5:
+            advance(card._anim_pos, 100)
+            advance(card._anim_opacity, 100)
+            assert card.windowOpacity() == 1
+            assert card.pos() == card._compute_pos(anchor, position)
+        card.hide()
+        assert card._anim_pos.state() == card._anim_opacity.state() == QAbstractAnimation.Stopped
+    host.close()
+    print("[通过] 气泡卡片四个方位重复开关 40 次，复用两条动画，隐藏时停止")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     check_stack(Message)
     check_stack(Notification)
+    check_popover()
 
 
 if __name__ == "__main__":
