@@ -360,6 +360,7 @@ print(group.values(), group.total, group.remaining)
 可以混用整数行和小数行。汇总保留各行和上限所需的小数位，每行只允许使用
 其精度可表示的剩余额度。上限低于各行最小值之和时，`set_cap()` 抛出
 `ValueError` 并保持原状态。
+追加或重建滑块行时保留显式上限，调用 `set_cap(None)` 可恢复按各行最大值求和。
 
 **DatePicker**（`date_picker.py`）—— 日期选择（自定义日历弹层）。
 

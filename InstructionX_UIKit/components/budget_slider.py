@@ -807,6 +807,7 @@ class _BudgetRow(QWidget):
     def set_row_color(self, color: str) -> None:
         """换身份色（色点 + 堆叠条分段取这里）。"""
         self._row_color = QColor(color)
+        self.slider.set_row_color(color)
         self.update()
 
     @property
@@ -1292,23 +1293,42 @@ class BudgetSliderGroup(QFrame):
 
     def set_specs(self, specs: Sequence[BudgetSpec]) -> None:
         """一次性重建全部行。"""
+        specs = list(specs)
         for spec in specs:
             if not isinstance(spec, BudgetSpec):
                 raise ValueError(
                     f"set_specs: 元素必须是 BudgetSpec，收到 {type(spec).__name__}")
+        cap = self._cap_override
+        self._check_minima(specs, cap)
         self.clear()
         for spec in specs:
             self.add_slider(spec)
+        if cap is not None:
+            self._cap_override = cap
+            self._recompute()
+
+    @staticmethod
+    def _check_minima(specs, cap):
+        """按滑块实际精度检查下限，重建失败时保留先前的行与读数。"""
+        if cap is None:
+            return
+        floor = Decimal(0)
+        for spec in specs:
+            scale = 10 ** int(spec.decimals)
+            floor += Decimal(round(spec.minimum * scale)) / scale
+        if Decimal(str(cap)) < floor:
+            raise ValueError(f"合计上限不能低于各行最小值之和 {floor}")
 
     def add_slider(self, spec: BudgetSpec) -> _BudgetRow:
         """追加一行（未显式给色时按五色轮自动分配身份色）。"""
         if not isinstance(spec, BudgetSpec):
             raise ValueError(
                 f"add_slider: 参数必须是 BudgetSpec，收到 {type(spec).__name__}")
+        if self._cap_override is not None:
+            self._check_minima([*(row.spec for row in self._rows), spec], self._cap_override)
         index = len(self._rows)
         auto_color = spec.color is None
         color = spec.color or self._theme.row_color(index)
-        spec.color = color
         row = _BudgetRow(spec, self._theme, index, self._rows_host)
         row._auto_color = auto_color
         row.set_row_color(color)
@@ -1317,7 +1337,6 @@ class BudgetSliderGroup(QFrame):
         self._rows_layout.addWidget(row)
         self._rows.append(row)
         self._revision += 1
-        self._cap_override = None
         self._update_placeholder()
         self._recompute()
         return row
@@ -1386,10 +1405,7 @@ class BudgetSliderGroup(QFrame):
         """收紧（或 None 回到 Σmax）合计上限。"""
         if cap is not None and (not math.isfinite(float(cap)) or float(cap) < 0):
             raise ValueError(f"set_cap: 合计上限必须为有限非负数，收到 {cap}")
-        floor = round(math.fsum(row.slider.real_minimum() for row in self._rows),
-                      self._row_decimals())
-        if cap is not None and float(cap) < floor:
-            raise ValueError(f"set_cap: 合计上限不能低于各行最小值之和 {floor}")
+        self._check_minima((row.spec for row in self._rows), cap)
         before, old_cap = self.values(), self.cap
         self._cap_override = None if cap is None else float(cap)
         self._recompute()
