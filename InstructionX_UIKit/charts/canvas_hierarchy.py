@@ -243,10 +243,10 @@ class CanvasGaugeView(_CanvasHierarchyView):
                       radius * 2, radius * 2)
         points = [QPointF(x, y) for x, y in arc_points(rect, -a_lo, a_lo - a_hi)]
         self._arcs.append((a_lo, a_hi, radius, width, QColor(color)))
-        for start, end in zip(points, points[1:]):
-            path = line_path([start, end])
-            self._outlines.append((path, QColor(color), width))
-            _stroke(commands, path, color, width, cap=QCanvasPainter.LineCap.Butt)
+        # 连续描边让相邻弦共用接头，色段两端仍与软件视口一致。
+        path = line_path(points)
+        self._outlines.append((path, QColor(color), width))
+        _stroke(commands, path, color, width, cap=QCanvasPainter.LineCap.Butt)
 
     def set_geometry(self, renderer, anim_t):
         self._reset(renderer, anim_t)
