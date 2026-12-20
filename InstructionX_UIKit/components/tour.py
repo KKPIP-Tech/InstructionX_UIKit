@@ -17,7 +17,8 @@
   （契约 §7），不依赖 ``QLabel.setWordWrap``。
 """
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, Qt, Signal
+from shiboken6 import isValid
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -293,6 +294,11 @@ class Tour(QWidget):
         super().__init__(parent)
         self._steps = []     # [(target, title, content)]
         self._index = -1
+        self._watched = []
+        self._target_connection = None
+        self._follow = QTimer(self)
+        self._follow.setSingleShot(True)
+        self._follow.timeout.connect(self._follow_target)
         self._bubble = _TourBubble(self)
         self._bubble.hide()
         self._bubble.skipClicked.connect(self.skip)
@@ -329,6 +335,8 @@ class Tour(QWidget):
 
     def next(self) -> None:
         """下一步；最后一步时完成并发射 finished。"""
+        if not self.is_running():
+            return
         if self._index >= len(self._steps) - 1:
             self.stop()
             self.finished.emit()
@@ -348,6 +356,8 @@ class Tour(QWidget):
     def stop(self) -> None:
         """停止引导（不发射任何信号）。"""
         self._index = -1
+        self._follow.stop()
+        self._watch_target()
         self._bubble.hide()
         self.hide()
 
@@ -365,6 +375,7 @@ class Tour(QWidget):
     def _goto(self, index: int) -> None:
         index = max(0, min(index, len(self._steps) - 1))
         self._index = index
+        self._watch_target()
         target, title, content = self._steps[index]
         self._bubble.set_data(index, len(self._steps), title, content)
         self._bubble.show()
@@ -373,17 +384,55 @@ class Tour(QWidget):
         self.currentChanged.emit(index)
         self.update()
 
+    def _watch_target(self) -> None:
+        """只跟踪当前目标及其到宿主之间的祖先，滚动和嵌套布局都会改变坐标。"""
+        if self._target_connection is not None:
+            QObject.disconnect(self._target_connection)
+            self._target_connection = None
+        for widget in self._watched:
+            if isValid(widget):
+                widget.removeEventFilter(self)
+        self._watched.clear()
+        if self.is_running():
+            widget = self._steps[self._index][0]
+            if widget is not None and isValid(widget):
+                self._target_connection = widget.destroyed.connect(self._target_removed)
+            while widget is not None and isValid(widget) and widget is not self.parent():
+                widget.installEventFilter(self)
+                self._watched.append(widget)
+                widget = widget.parentWidget()
+
+    def _target_removed(self) -> None:
+        # destroyed 发射时包装对象可能仍有效，等 Qt 完成析构再测量。
+        self._target_connection = None
+        self._follow.start(0)
+
+    def _follow_target(self) -> None:
+        if self.is_running():
+            if self._watched and not isValid(self._watched[0]):
+                self._watch_target()
+            self._reposition()
+            self.update()
+
     def _target_rect(self) -> QRect:
         """目标控件矩形（外扩 ``_HOLE_PAD``）；目标不可见时返回空矩形。"""
         if not (0 <= self._index < len(self._steps)) or self.parent() is None:
             return QRect()
         target = self._steps[self._index][0]
-        if target is None or not target.isVisible() or target.width() <= 0:
+        if (target is None or not isValid(target) or not target.isVisible()
+                or target.size().isEmpty()
+                or (target is not self.parent() and not self.parent().isAncestorOf(target))):
             return QRect()
         # Tour 几何与父窗口一致，映射到父窗口坐标即可
         top_left = target.mapTo(self.parent(), QPoint(0, 0))
-        return QRect(top_left, target.size()).adjusted(
-            -_HOLE_PAD, -_HOLE_PAD, _HOLE_PAD, _HOLE_PAD)
+        rect = QRect(top_left, target.size())
+        for ancestor in self._watched[1:]:
+            if isValid(ancestor) and self.parent().isAncestorOf(ancestor):
+                rect = rect.intersected(QRect(ancestor.mapTo(self.parent(), QPoint()),
+                                              ancestor.size()))
+        rect = rect.intersected(self.rect())
+        return (rect.adjusted(-_HOLE_PAD, -_HOLE_PAD, _HOLE_PAD, _HOLE_PAD)
+                if rect.isValid() else QRect())
 
     def _reposition(self) -> None:
         """按可用空间挑方位，再把气泡钳制在窗口内并让箭头对准挖空。"""
@@ -441,11 +490,18 @@ class Tour(QWidget):
         self._bubble.set_anchor(self._bubble.mapFrom(self, QPoint(hx, hy)))
 
     def eventFilter(self, watched, event) -> bool:
-        if watched is self.parent() and self.isVisible() \
-                and event.type() in (QEvent.Resize, QEvent.Move):
-            self.setGeometry(self.parent().rect())
-            if self.is_running():
-                self._reposition()
+        if self.is_running():
+            kind = event.type()
+            if watched is self.parent() and kind in (QEvent.Resize, QEvent.Show):
+                self.setGeometry(self.parent().rect())
+                self._follow.start(0)
+            elif watched in self._watched and kind in (
+                QEvent.Resize, QEvent.Move, QEvent.Show, QEvent.Hide,
+                QEvent.ParentChange,
+            ):
+                if kind == QEvent.ParentChange:
+                    self._watch_target()
+                self._follow.start(0)
         return super().eventFilter(watched, event)
 
     def mousePressEvent(self, event) -> None:
