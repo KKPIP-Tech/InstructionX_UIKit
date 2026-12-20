@@ -330,6 +330,75 @@ def check_cube(host):
     print("[通过] 立方体往返时两面共用一条竖棱，中间帧各占一半")
 
 
+def check_strip(host):
+    from shiboken6 import isValid
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton
+
+    def layout():
+        for _ in range(6):
+            QApplication.processEvents()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    strip = P.HorizontalScrollStrip(["甲乙丙", "丁戊己", "庚辛壬", "癸"],
+                                    step=0.5, autoplay=False, parent=host)
+    strip.resize(170, 60)
+    strip.show()
+    layout()
+    strip._paused = False
+    sb = strip.horizontalScrollBar()
+    first, duplicate = strip._chips[0], strip._copies[0]
+    span = abs(duplicate.x() - first.x())
+    assert 0 < span == strip._copy_span <= sb.maximum()
+    for i in range(1, 13):
+        strip._advance(0, 0)
+        assert sb.value() == i // 2
+    strip._step = 1.5
+    for _ in range(span * 2):
+        strip._advance(0, 0)
+    assert sb.value() == 6
+    sb.setValue(span - 1)
+    strip._advance(0, 0)
+    assert sb.value() == 0
+    strip.resize(span + 48, 60)
+    layout()
+    assert sb.maximum() == 0 and not duplicate.isVisible()
+    strip.resize(170, 60)
+    layout()
+    assert sb.maximum() >= span and duplicate.isVisible()
+    strip.hide()
+    strip.deleteLater()
+
+    buttons = [QPushButton(str(i), host) for i in range(6)]
+    for button in buttons:
+        button.setFixedWidth(94)
+    calls = []
+    buttons[0].clicked.connect(lambda: calls.append(True))
+    strip = P.HorizontalScrollStrip(buttons, step=1, autoplay=False, parent=host)
+    strip.resize(200, 60)
+    strip.show()
+    layout()
+    for i in range(4):
+        strip.addItem(str(i))
+        layout()
+        assert all(isValid(w) and w.isVisible() for w in buttons)
+        assert strip._layout.count() == strip.items()
+    strip._paused = False
+    sb = strip.horizontalScrollBar()
+    last = sb.maximum()
+    assert last > 0
+    for _ in range(last):
+        strip._advance(0, 0)
+    assert sb.value() == last
+    strip._advance(0, 0)
+    assert sb.value() == 0
+    QTest.mouseClick(buttons[0], Qt.LeftButton)
+    assert calls == [True]
+    strip.hide()
+    strip.deleteLater()
+    print("[通过] 横滚条带小数步进、循环边界、宽窄切换和原按钮事件")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -345,6 +414,7 @@ def main():
         check_resume(host)
         check_timers(host)
         check_minimize(host)
+        check_strip(host)
         check_cube(host)
         check_projection(host)
     host.close()
