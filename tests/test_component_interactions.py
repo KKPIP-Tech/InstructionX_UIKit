@@ -165,6 +165,97 @@ def check_inputs(a):
     a.changed(group)
 
 
+def check_display(a):
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QLabel
+
+    h = a.host
+    avatar = a.open(C.Avatar("甲", parent=h))
+    avatar.set_text("乙")
+    assert avatar.text() == "乙"
+    a.changed(avatar)
+
+    badge = a.open(C.Badge(QLabel("收件", h), count=0, parent=h), 126, 52)
+    badge.set_count(108)
+    assert badge.count() == 108
+    a.changed(badge)
+
+    card = a.open(C.Card(parent=h), 320, 112)
+    card.set_title("更新卡片")
+    assert card.title() == "更新卡片"
+    a.changed(card)
+
+    for cls, size in ((C.ProgressBar, (291, 34)), (C.CircleProgress, (110, 110))):
+        meter = a.open(cls(value=10, parent=h), *size)
+        if cls is C.ProgressBar:
+            meter.setValue(73)
+        else:
+            meter.set_value(73)
+        assert meter.value() == 73
+        a.changed(meter)
+
+    comment = a.open(C.CommentView(author="作者", content="原文", parent=h), 382, 158)
+    comment.set_content("修订后的内容")
+    assert comment.content() == "修订后的内容"
+    a.changed(comment)
+
+    details = a.open(C.Descriptions(column=2, parent=h), 394, 120)
+    details.add_item("状态", "完成")
+    assert len(details.items()) == 1
+    a.changed(details)
+
+    empty = a.open(C.Empty(parent=h), 360, 204)
+    empty.set_description("清空筛选后重试")
+    assert empty.description() == "清空筛选后重试"
+    a.changed(empty)
+
+    image = a.open(C.ImageView(parent=h), 224, 126)
+    source = QPixmap(88, 66)
+    source.fill(QColor(T("color.primary")))
+    image.set_source(source)
+    assert not image.is_failed() and not image.pixmap().isNull()
+    a.changed(image)
+
+    header = a.open(C.PageHeader("原页", parent=h), 380, 88)
+    header.set_title("下一页")
+    assert header.title() == "下一页"
+    a.changed(header)
+
+    qr = a.open(C.QRCodeView(parent=h), 164, 164)
+    qr.set_text("UIKit")
+    assert qr.text() == "UIKit" and not qr.to_pixmap().isNull()
+    a.changed(qr)
+
+    result = a.open(C.ResultView(title="完成", parent=h), 396, 226)
+    result.set_status("warning")
+    result.set_title("请检查")
+    assert result.icon().isVisible()
+    a.changed(result)
+
+    skeleton = a.open(C.Skeleton(active=False, parent=h), 326, 126)
+    skeleton.start()
+    skeleton._phase = 0.26
+    assert skeleton.is_active() and skeleton._timer.isActive()
+    a.changed(skeleton)
+
+    spinner = a.open(C.Spinner(parent=h), 118, 64)
+    for _ in range(4):
+        spinner._advance()
+    assert spinner.is_spinning()
+    a.changed(spinner)
+
+    stat = a.open(C.Statistic("计数", value=0, parent=h), 338, 110)
+    stat.set_value(125)
+    assert stat.value() == 125
+    a.changed(stat)
+
+    timeline = a.open(C.Timeline(parent=h), 380, 180)
+    timeline.add_item("到达", time="12:00")
+    timeline.set_pending("处理中")
+    assert len(timeline.items()) == 1 and timeline.pending() == "处理中"
+    a.changed(timeline)
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -177,6 +268,7 @@ def main():
         flush()
         a = Audit(host)
         check_inputs(a)
+        check_display(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
