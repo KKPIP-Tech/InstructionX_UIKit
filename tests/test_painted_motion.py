@@ -399,6 +399,61 @@ def check_strip(host):
     print("[通过] 横滚条带小数步进、循环边界、宽窄切换和原按钮事件")
 
 
+def check_reveal(host):
+    from PySide6.QtWidgets import QVBoxLayout
+
+    def make_content():
+        container = QWidget(host)
+        layout = QVBoxLayout(container)
+        labels = []
+        for i in range(10):
+            label = QLabel(str(i), container)
+            label.setFixedHeight(48)
+            layout.addWidget(label)
+            labels.append(label)
+        labels[1].hide()
+        keep = labels[3].sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        labels[3].setSizePolicy(keep)
+        return container, labels
+
+    def flush():
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        QApplication.processEvents()
+
+    content, labels = make_content()
+    reveal = P.ScrollReveal(content, parent=host)
+    reveal.resize(260, 168)
+    reveal.show()
+    flush()
+    reveal.refresh()
+    count = len(reveal._fades)
+    assert 0 < count < len(labels)
+    for _ in range(40):
+        reveal.refresh()
+    assert len(reveal._fades) == count == len(content.findChildren(P._SnapshotOverlay))
+    labels[0].deleteLater()
+    flush()
+    reveal.refresh()
+    assert labels[0] not in reveal._revealed
+    reveal.verticalScrollBar().setValue(reveal.verticalScrollBar().maximum())
+    content, labels = make_content()
+    reveal.setContent(content)
+    flush()
+    reveal.refresh()
+    assert all(c in labels for c in reveal._pre_hidden)
+    reveal.verticalScrollBar().setValue(reveal.verticalScrollBar().maximum())
+    for _, anim in list(reveal._fades.values()):
+        anim.setCurrentTime(anim.duration())
+    flush()
+    assert not reveal._pre_hidden and not reveal._fades
+    assert [i for i, label in enumerate(labels) if label.isHidden()] == [1]
+    assert [i for i, label in enumerate(labels) if label.sizePolicy().retainSizeWhenHidden()] == [3]
+    reveal.hide()
+    reveal.deleteLater()
+    print("[通过] 渐显不重复捕获自身，换页、删除和完成后恢复原布局与显隐")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -414,6 +469,7 @@ def main():
         check_resume(host)
         check_timers(host)
         check_minimize(host)
+        check_reveal(host)
         check_strip(host)
         check_cube(host)
         check_projection(host)
