@@ -66,6 +66,7 @@ class Anchor(QWidget):
         self._current = None
         self._scroll_area = None
         self._scroll_conn = None  # 滚动条 valueChanged 连接（重绑时断开）
+        self._scrolling_to = False
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(0)
@@ -120,8 +121,9 @@ class Anchor(QWidget):
             except (RuntimeError, TypeError):
                 pass
         self._scroll_area = area
-        self._scroll_conn = area.verticalScrollBar().valueChanged.connect(
-            self._on_scroll)
+        bar = area.verticalScrollBar()
+        self._scroll_conn = bar.valueChanged.connect(self._on_scroll)
+        self._on_scroll(bar.value())
 
     def set_current(self, key: str) -> None:
         """设置当前高亮锚点。"""
@@ -138,13 +140,32 @@ class Anchor(QWidget):
 
     def scroll_to(self, key: str) -> None:
         """滚动到指定锚点对应的目标控件。"""
-        if self._scroll_area is None or self._scroll_area.widget() is None:
+        area = self._scroll_area
+        if area is None or not _shiboken_is_valid(area):
             return
         for k, _t, target in self._items:
-            if k == key and target is not None:
-                y = target.mapTo(self._scroll_area.widget(), QPoint(0, 0)).y()
-                self._scroll_area.verticalScrollBar().setValue(max(0, y))
+            if k != key:
+                continue
+            y = self._target_y(area.widget(), target)
+            if y is None:
                 return
+            # 多个短段落可能共享同一滚动终点，保留用户明确选择的段落。
+            self._scrolling_to = True
+            try:
+                area.verticalScrollBar().setValue(max(0, y))
+            finally:
+                self._scrolling_to = False
+            self.set_current(key)
+            return
+
+    @staticmethod
+    def _target_y(content, target):
+        """仅映射仍属于当前滚动内容的目标，允许换页期间分步重绑。"""
+        if content is None or target is None or not _shiboken_is_valid(target):
+            return None
+        if target is not content and not content.isAncestorOf(target):
+            return None
+        return target.mapTo(content, QPoint(0, 0)).y()
 
     # -- 内部 -------------------------------------------------------------
     def _append(self, key: str, title: str, target: QWidget) -> None:
@@ -161,20 +182,23 @@ class Anchor(QWidget):
         self.scroll_to(key)
 
     def _on_scroll(self, value: int) -> None:
-        area_widget = self._scroll_area.widget() if self._scroll_area else None
-        if area_widget is None:
+        area = self._scroll_area
+        if self._scrolling_to or area is None or not _shiboken_is_valid(area):
             return
-        best = None
+        bar = area.verticalScrollBar()
+        at_end = value == bar.maximum() and value > bar.minimum()
+        visible = []
         for key, _title, target in self._items:
-            if target is None:
-                continue
-            y = target.mapTo(area_widget, QPoint(0, 0)).y()
-            if y <= value + _SCROLL_LEAD:
-                best = key
-            elif best is None:
-                best = key
-        if best is not None:
-            self.set_current(best)
+            y = self._target_y(area.widget(), target)
+            if y is not None:
+                visible.append((y, key))
+        if not visible:
+            return
+        # 最后一段不足一屏，滚到底时它的顶边通常无法到达高亮线。
+        reached = [item for item in visible if at_end or item[0] <= value + _SCROLL_LEAD]
+        best = (max(reached, key=lambda item: item[0]) if reached
+                else min(visible, key=lambda item: item[0]))
+        self.set_current(best[1])
 
     def _reload_style(self) -> None:
         c = lambda k: T(f"color.{k}")  # noqa: E731
