@@ -99,6 +99,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 from InstructionX_UIKit.theme import ThemeManager, T  # noqa: E402
 from InstructionX_UIKit.anim import property as A  # noqa: E402
 from InstructionX_UIKit.anim import painted as P  # noqa: E402
+from tests.perf.qt_window_check import wait_for_scene  # noqa: E402
 
 ThemeManager.instance().set_mode("light")
 ThemeManager.instance().apply(app)
@@ -229,17 +230,26 @@ def _():
             dpr = target.devicePixelRatioF()
             anim = trigger(target)
             try:
-                pump(int(dur * 0.45))
+                # 在同一进度比较画面，避免慢速事件循环把起始透明帧当成中间帧。
+                assert anim.state() == QAbstractAnimation.Running, tag
+                anim.pause()
+                middle = int(dur * 0.45)
+                anim.setCurrentTime(middle)
+                assert anim.currentTime() == middle, tag
                 check_snap_mid(anim, target, tag, dpr)
                 if name in _SHOT_ANIMS and not layout:
                     shot(win, name)
+                anim.resume()
                 if is_loop:
+                    wait_for_scene(lambda: anim.currentTime() > middle, f"{tag} 自动推进")
                     if anim.state() != QAbstractAnimation.Running:
                         raise AssertionError(f"{tag}: 循环动画应保持 Running")
                     anim.stop()  # 循环型：验证 stop() 还原
                     pump(40)
                 else:
-                    pump(dur + 200)
+                    wait_for_scene(lambda: anim.state() == QAbstractAnimation.Stopped,
+                                   f"{tag} 自然结束")
+                    assert anim.currentTime() == anim.totalDuration(), tag
                     if anim.state() != QAbstractAnimation.Stopped:
                         raise AssertionError(f"{tag}: 动画应已自然结束")
                 check_restored(target, geo0, tag)
