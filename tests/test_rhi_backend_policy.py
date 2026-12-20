@@ -109,7 +109,7 @@ def main():
     )
     result = subprocess.run(
         [sys.executable, "-c", probe], cwd=ROOT, env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        check=False)
     check("RHI 纹理模块导入不改变全局调度，显式工厂才启用 basic",
           result.returncode == 0)
 

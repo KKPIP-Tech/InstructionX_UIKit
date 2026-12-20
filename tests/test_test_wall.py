@@ -6,6 +6,8 @@ from __future__ import annotations
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
+import subprocess
 import tempfile
 from pathlib import Path
 import sys
@@ -27,7 +29,7 @@ def main() -> int:
         tests_dir.mkdir()
         (tests_dir / "test_fast.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
         (tests_dir / "test_slow.py").write_text(
-            "import time\nprint('等待超时', flush=True)\ntime.sleep(3)\n", encoding="utf-8"
+            "import time\nprint('等待超时')\ntime.sleep(3)\n", encoding="utf-8"
         )
 
         discovered = discover_tests(root)
@@ -58,6 +60,21 @@ def main() -> int:
         with redirect_stderr(StringIO()):
             result = run_test_wall(root, pattern="test_native.py")[0]
         check(result.returncode == 1 and result.skip_reason is None, "失败优先于跳过标记")
+        # 模拟没有机会刷新缓冲区的退出，不触发系统崩溃或转储。
+        (tests_dir / "test_exit.py").write_text(
+            "import faulthandler, os\nassert faulthandler.is_enabled()\n"
+            "print('最后一次窗口检查')\nos._exit(13)\n", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="cp1252")
+        env.pop("PYTHONUNBUFFERED", None)
+        env.pop("PYTHONFAULTHANDLER", None)
+        script = Path(__file__).resolve().parents[1] / "tools" / "run_test_wall.py"
+        run = subprocess.run(
+            [sys.executable, str(script), *args, "--pattern", "test_exit.py"],
+            env=env, capture_output=True, encoding="utf-8", timeout=15)
+        result = json.loads(run.stdout)
+        check(run.returncode == 1 and result["results"][0]["returncode"] == 13,
+              "异常退出码必须保留")
+        check("最后一次窗口检查" in run.stderr, "异常退出前的中文进度必须原样保留")
     print("[通过] 测试墙发现、退出码和超时边界")
     return 0
 
