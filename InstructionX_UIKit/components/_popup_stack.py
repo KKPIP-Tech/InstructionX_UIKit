@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""轻提示与通知共用的堆叠定位和移除逻辑。"""
+"""轻提示与通知共用的折行、堆叠定位和移除逻辑。"""
 
 from functools import partial
 from weakref import ref
 
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, Qt
 from shiboken6 import isValid
+
+# 优先按词折行，连续路径、文件名等超长单词允许在行内断开。
+WRAP_FLAGS = Qt.TextWordWrap | Qt.TextWrapAnywhere
 
 
 def _discard(active, item_ref, *_):

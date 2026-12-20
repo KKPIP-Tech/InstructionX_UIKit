@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..theme import T, ThemeManager
-from ._popup_stack import PopupStackEntry
+from ._popup_stack import PopupStackEntry, WRAP_FLAGS
 from .alert import ICON_D, ICON_GAP, _type_icon
 from shiboken6 import isValid as _shiboken_is_valid
 
@@ -173,11 +173,13 @@ class Message(QWidget):
         """
         fm = QFontMetrics(self.font())
         max_w = self._text_max_w()
-        advance = fm.horizontalAdvance(self._text)
-        if advance <= max_w:
+        lines = self._text.split("\n")
+        advance = max(fm.horizontalAdvance(line) for line in lines)
+        if len(lines) == 1 and advance <= max_w:
             return advance, fm.height(), False
-        br = fm.boundingRect(QRect(0, 0, max_w, 0), Qt.TextWordWrap, self._text)
-        return max_w, br.height(), True
+        width = max(1, min(max_w, advance))
+        br = fm.boundingRect(QRect(0, 0, width, 0), WRAP_FLAGS, self._text)
+        return width, br.height(), True
 
     def sizeHint(self) -> QSize:
         """按文本内容自适应尺寸。
@@ -272,6 +274,6 @@ class Message(QWidget):
         text_x = _PAD_X + ICON_D + ICON_GAP
         text_rect = self.rect().adjusted(text_x, 0, -_PAD_X, 0)
         painter.drawText(text_rect,
-                         Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap,
+                         Qt.AlignVCenter | Qt.AlignLeft | WRAP_FLAGS,
                          self._text)
         painter.end()
