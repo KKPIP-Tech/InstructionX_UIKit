@@ -31,7 +31,9 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ._model_view import close_table_editor, table_cursor_target
+from ._model_view import (
+    MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, table_cursor_target,
+)
 
 __all__ = ["Table"]
 
@@ -74,10 +76,7 @@ class Table(QTableWidget):
 
         header = self.horizontalHeader()
         self.setAlternatingRowColors(True)
-        self.verticalHeader().setVisible(False)
-        # 行高锁定：默认竖向表头允许拖拽调宽，这里固定档位，保证「行高一致」
-        self.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        self.verticalHeader().setDefaultSectionSize(self._row_h)
+        configure_fixed_rows(self.verticalHeader(), self._row_h)
         header.setSectionResizeMode(QHeaderView.Stretch)
         header.setHighlightSections(False)
         # 表头默认左对齐：Qt 的 QHeaderView 默认是居中（defaultAlignment
@@ -219,7 +218,7 @@ class Table(QTableWidget):
 
     def set_row_height(self, height: int) -> None:
         """设置统一行高（px），表头高度同步跟随，保持纵向节奏一致。"""
-        self._row_h = max(16, int(height))
+        self._row_h = max(MIN_ROW_HEIGHT, int(height))
         self.verticalHeader().setDefaultSectionSize(self._row_h)
         self.horizontalHeader().setFixedHeight(self._row_h)
 

@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ._model_view import close_table_editor, table_cursor_target
+from ._model_view import close_table_editor, configure_fixed_rows, table_cursor_target
 from .color_picker import ColorPicker
 
 _EDITOR_KINDS = frozenset(
@@ -669,10 +669,7 @@ class PropertyGrid(QTableView):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
 
-        vertical = self.verticalHeader()
-        vertical.setVisible(False)
-        vertical.setSectionResizeMode(QHeaderView.Fixed)
-        vertical.setDefaultSectionSize(28)
+        configure_fixed_rows(self.verticalHeader(), 28)
         horizontal = self.horizontalHeader()
         horizontal.setHighlightSections(False)
         horizontal.setStretchLastSection(False)

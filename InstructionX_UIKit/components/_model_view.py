@@ -1,13 +1,26 @@
 # -*- coding: utf-8 -*-
-"""共享表格的键盘导航和模型切换期间的选区管理。"""
+"""共享表格的行高、键盘导航和模型切换期间的选区管理。"""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, Qt
-from PySide6.QtWidgets import QAbstractItemDelegate, QAbstractItemView, QApplication, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemDelegate, QAbstractItemView, QApplication, QHeaderView, QWidget,
+)
 from shiboken6 import isValid
+
+
+MIN_ROW_HEIGHT = 16
+
+
+def configure_fixed_rows(header: QHeaderView, height: int) -> None:
+    """锁定组件自有表格的行高，避免平台字体推导的默认下限覆盖紧凑档。"""
+    header.setVisible(False)
+    header.setSectionResizeMode(QHeaderView.Fixed)
+    header.setMinimumSectionSize(MIN_ROW_HEIGHT)
+    header.setDefaultSectionSize(height)
 
 
 def table_cursor_target(view, action, target: QModelIndex) -> QModelIndex:
