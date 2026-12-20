@@ -20,6 +20,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import wait_for_scene
 from tests.perf.qt_workspace import dispose, passive
 
 _FAILURES = []
@@ -577,7 +578,6 @@ def _():
 @check("图表与蓝图同窗缩放各绘制一次新尺寸，旧帧未提交时保留同步")
 def _():
     import numpy as np
-    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -602,8 +602,16 @@ def _():
     host.show()
     try:
         assert QTest.qWaitForWindowExposed(host, 3000)
-        QTest.qWait(120)
         a, b = chart._viewport, canvas._viewport
+
+        def settled():
+            return all(view._activity._submitted
+                       and view._activity._target == (view.size(), view.devicePixelRatioF())
+                       and not view._activity._pending and not view._waiting_for_frame
+                       and not view._sync_timer.isActive() and not view._sync_dirty
+                       for view in (a, b))
+
+        wait_for_scene(settled, "同窗图表和蓝图首帧提交")
         submissions = []
         for i, view in enumerate((a, b)):
             view.frameSubmitted.connect(lambda index=i: submissions.append(index))
@@ -615,7 +623,10 @@ def _():
             assert chart.set_stream_data(data + offset)
             b.update()
             host.resize(*size)
-            QCoreApplication.sendPostedEvents(host, QEvent.UpdateRequest)
+            # 让窗口系统先交付尺寸和暴露事件。单独提取 UpdateRequest 会提前合成旧尺寸。
+            wait_for_scene(lambda: set(submissions) == {0, 1} and settled(),
+                           f"同窗缩放至 {size} 的两张新纹理提交")
+            # 继续处理事件，捕获迟到的冗余绘制。
             QTest.qWait(65)
             assert set(submissions) == {0, 1}
             assert a._prepared_size == a.size() == chart.size()
@@ -632,7 +643,7 @@ def _():
         assert a._waiting_for_frame
         host.resize(752, 644)
         assert chart.set_stream_data(data + 30)
-        QTest.qWait(100)
+        wait_for_scene(settled, "尺寸变化期间的最新写入提交")
         indices, values = a._line_views[0]._renderer._gpu_entries
         assert np.array_equal(values, indices % 23 + 30)
         assert not a._waiting_for_frame and not a._sync_dirty
