@@ -493,6 +493,8 @@ class NodeWidget(QFrame):
         缩放跨过 ``BODY_MIN_ZOOM`` 时触发一次 ``_relayout``：隐藏 / 恢复
         节点体并把节点逻辑尺寸收窄为标题栏 + 引脚（或还原）。
         """
+        # 画布保留浮点坐标。仅在放置输入控件时按 Qt 鼠标坐标的规则取最近整数。
+        origin = scene_pos.toPoint()
         scale = max(0.05, float(scale))
         same_layout = self._scale == scale and self._placed_rev == self._layout_rev
         self._scale = scale
@@ -502,9 +504,9 @@ class NodeWidget(QFrame):
               and self.height() == max(20, int(self.node.size.height() * scale))):
             # 纯平移不影响局部坐标。原生子控件随父容器移动即可，避免松手时
             # 重排整张图的所有引脚、正文和运行指示器。
-            self.move(int(scene_pos.x()), int(scene_pos.y()))
+            self.move(origin)
             return
-        self.setGeometry(int(scene_pos.x()), int(scene_pos.y()),
+        self.setGeometry(origin.x(), origin.y(),
                          max(20, int(self.node.size.width() * self._scale)),
                          max(20, int(self.node.size.height() * self._scale)))
         self._arrange_children()
