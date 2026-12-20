@@ -373,6 +373,49 @@ def check_paths(a):
     a.changed(tabs)
 
 
+def check_directions(a):
+    def ink(button):
+        # 只比较图标墨迹，忽略鼠标落点引起的悬停颜色变化。
+        image = button.icon().pixmap(20, 20).toImage()
+        return [image.pixelColor(x, y).alpha() for y in range(image.height())
+                for x in range(image.width())]
+
+    pages = a.open(C.Pagination(total=100, current=3, parent=a.host), 450, 48)
+    transfer = C.Transfer(["甲", "乙"], parent=a.host)
+    for panel, forward, back in (
+        (pages, pages._next_btn, pages._prev_btn),
+        (transfer, transfer._btn_right, transfer._btn_left),
+    ):
+        if panel is transfer:
+            a.open(panel, 458, 180)
+        panel.setLayoutDirection(Qt.LeftToRight)
+        flush()
+        right, left = ink(forward), ink(back)
+        assert right != left
+        panel.setLayoutDirection(Qt.RightToLeft)
+        flush()
+        assert ink(forward) == left and ink(back) == right
+        if panel is transfer:
+            assert (
+                transfer._source.mapTo(transfer, QPoint()).x()
+                > transfer._target.mapTo(transfer, QPoint()).x())
+            transfer._source.setCurrentRow(1)
+        QTest.mouseClick(forward, Qt.LeftButton)
+        if panel is pages:
+            assert pages.current() == 4
+        else:
+            assert transfer.source_items() == ["甲"] and transfer.target_items() == ["乙"]
+        if panel is pages:
+            QTest.mouseClick(back, Qt.LeftButton)
+        panel.setLayoutDirection(Qt.LeftToRight)
+        flush()
+        assert ink(forward) == right and ink(back) == left
+        if panel is pages:
+            assert pages.current() == 3
+            pages.set_current(1)
+        a.changed(panel)
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -388,6 +431,7 @@ def main():
         check_display(a)
         check_navigation(a)
         check_paths(a)
+        check_directions(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
