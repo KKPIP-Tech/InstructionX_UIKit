@@ -159,10 +159,40 @@ def _is_dark() -> bool:
     return ThemeManager.instance().mode == "dark"
 
 
-def _drop_anim(owner, anim) -> None:
-    anims = getattr(owner, "_uik_anims", None)
-    if anims is not None and anim in anims:
-        anims.remove(anim)
+class _PaintedAnimation(QVariantAnimation):
+    """运行期间归控件所有，停止后解除控件和回调引用，保留外部可查询的句柄。"""
+
+    def __init__(self, owner, on_value, on_finish):
+        super().__init__(owner)
+        self._apply = on_value
+        self._finish = on_finish
+        self.valueChanged.connect(self._on_value)
+        self.finished.connect(self._on_finished)
+        self.stateChanged.connect(self._on_state)
+
+    def _on_value(self, value):
+        if self._apply is not None:
+            self._apply(float(value))
+
+    def _on_finished(self):
+        if self._finish is not None:
+            self._finish()
+
+    def _on_state(self, state, _old):
+        if state != QAbstractAnimation.Stopped:
+            return
+        # 自然完成的 finished 紧跟在 Stopped 之后，手动停止则只有 Stopped。
+        # 等本次信号分发完再解绑，避免最后一个引用在 Qt 通知途中释放。
+        anims = getattr(self.parent(), "_uik_anims", ())
+        if self in anims:
+            anims.remove(self)
+        QTimer.singleShot(0, self, self._release)
+
+    def _release(self):
+        if self.state() == QAbstractAnimation.Stopped:
+            self._apply = self._finish = None
+            if self.group() is None:
+                self.setParent(None)
 
 
 def _run_anim(owner, duration, easing, on_value, on_finish=None):
@@ -170,7 +200,7 @@ def _run_anim(owner, duration, easing, on_value, on_finish=None):
 
     动画挂在 ``owner`` 下并保存引用，结束后自动释放，便于中途 ``stop()``。
     """
-    anim = QVariantAnimation(owner)
+    anim = _PaintedAnimation(owner, on_value, on_finish)
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
     anim.setDuration(max(1, int(duration)))
@@ -178,15 +208,6 @@ def _run_anim(owner, duration, easing, on_value, on_finish=None):
         anim.setEasingCurve(QEasingCurve(easing))
     elif isinstance(easing, QEasingCurve):
         anim.setEasingCurve(easing)
-    anim.valueChanged.connect(lambda v: on_value(float(v)))
-    if on_finish is not None:
-        anim.finished.connect(on_finish)
-    anim.finished.connect(lambda: _drop_anim(owner, anim))
-    # 手动 stop() 不发射 finished：捕获 Stopped 状态同步清理句柄，
-    # 否则反复 start/stop 时 _uik_anims 死句柄无限累积（_drop_anim 幂等）
-    anim.stateChanged.connect(
-        lambda new, _old, a=anim, o=owner: _drop_anim(o, a)
-        if new == QAbstractAnimation.Stopped else None)
     anims = getattr(owner, "_uik_anims", None)
     if anims is None:
         anims = []
@@ -571,6 +592,7 @@ class CheckDraw(_HiddenPauseMixin, QWidget):
         """从头播放描绘动画，返回动画句柄。"""
         if self._anim is not None:
             self._anim.stop()
+        self._set_progress(0.0)
         self._anim = _run_anim(self, self._duration, EASING["emphasis"],
                                self._set_progress)
         return self._anim
@@ -585,6 +607,9 @@ class CheckDraw(_HiddenPauseMixin, QWidget):
 
     def setProgress(self, value: float):
         """直接设置进度 0~1（供外部时间线驱动）。"""
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
         self._set_progress(value)
 
     def progress(self) -> float:
@@ -2935,9 +2960,6 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 
 
 class CoverFlow(QWidget):
-    # 注意：不混入 _HiddenPauseMixin——slideTo 对「_anim 非 None」直接
-    # 返回 None 且无解锁逻辑，隐藏停机会让后续导航永久失效；其切换
-    # 动画仅 slow(320) 且非定时器空转，隐藏期间短时运行可接受。
     """立体轮播：3~5 项卡片以伪 3D 透视堆叠，居中聚焦、两侧旋转退后。
 
     用途：专辑封面、商品推荐、图片精选等强调当前项的横向浏览。
@@ -2992,7 +3014,9 @@ class CoverFlow(QWidget):
 
     def slideTo(self, index: int, duration=None):
         """切换到指定项，返回动画句柄（无变化或动画中返回 None）。"""
-        if not self._titles or self._anim is not None:
+        if not self._titles:
+            return None
+        if self._anim is not None and self._anim.state() != QAbstractAnimation.Stopped:
             return None
         target = max(0, min(len(self._titles) - 1, int(index)))
         if abs(target - self._pos) < 1e-3:
