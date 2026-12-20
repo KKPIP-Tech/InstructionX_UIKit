@@ -21,6 +21,7 @@ from InstructionX_UIKit.components import Button  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages.charts import MassiveDataDemo, create_page  # noqa: E402
 from demo.pages.playground import PlaygroundPanel  # noqa: E402
+from tests.perf.qt_window_check import wait_for_scene, wait_for_worker  # noqa: E402
 
 
 def main():
@@ -50,10 +51,13 @@ def main():
     demo.chart.benchmark = record
     page.show()
     assert demo._loading.isVisible() and not demo.chart.isVisible()
-    deadline = time.monotonic() + 8
-    while demo._worker is not None and time.monotonic() < deadline:
-        QTest.qWait(30)
-    assert demo._threaded_used and demo.chart.isVisible()
+    assert demo._worker is not None and demo._ys is None
+    wait_for_worker(lambda: demo._worker is None and demo._pending_count is None,
+                    "巨量数据页首次后台任务完成并处理结果")
+    assert demo._ys is not None and demo.chart.isVisible(), demo.readout.text()
+    assert demo._threaded_used and len(demo._ys) == 1_500_000
+    assert np.shares_memory(demo.chart._option["series"][0]["data"].raw, demo._ys)
+    assert not demo._loading.isVisible()
     assert demo._plot.geometry().bottom() < demo.panel.geometry().top()
     QTest.qWait(200)
     assert not calls and demo._benchmark_pending
@@ -63,13 +67,15 @@ def main():
     assert not calls and not demo._benchmark_timer.isActive()
     page.show()
     page.ensureWidgetVisible(demo.chart)
-    QTest.qWait(450)
+    wait_for_scene(lambda: calls and not demo._benchmark_pending, "图表滚动到可见区后测量")
+    QTest.qWait(200)
     assert calls == [1] and not demo._benchmark_pending
     assert "平台后端" in demo.readout.text()
     assert "GL 后端" not in demo.readout.text()
 
     demo.form.controls["live"].setChecked(True)
-    QTest.qWait(800)
+    wait_for_worker(lambda: demo._sess is not None and demo._sess.ring.total_written > 0,
+                    "实时传感器首批写入", timeout_ms=3000)
     assert demo._sess is not None and demo._sess.ring.total_written > 0
     assert calls == [1] and not demo._benchmark_timer.isActive()
     sess, sensor = demo._sess, demo._sensor

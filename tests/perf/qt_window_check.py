@@ -44,6 +44,16 @@ def wait_for_scene(ready, description, timeout_ms=3000):
         QTest.qWait(5)
 
 
+def wait_for_worker(ready, description, timeout_ms=8000):
+    """处理排队的 Qt 信号，并主动释放 GIL 给运行 Python 的后台线程。"""
+    deadline = time.monotonic() + timeout_ms / 1000
+    while not ready():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"等待{description}超过 {timeout_ms} 毫秒")
+        time.sleep(0.005)
+        QCoreApplication.processEvents()
+
+
 def grab_canvas(viewport, timeout_ms=6000):
     """取一次异步回读，不留下可中止下一次测试的应用退出计时器。"""
     from PySide6.QtTest import QTest

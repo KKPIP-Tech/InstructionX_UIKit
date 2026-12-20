@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import sys
 from threading import Event
-import time
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -20,12 +19,12 @@ from shiboken6 import isValid  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages import charts  # noqa: E402
+from tests.perf.qt_window_check import wait_for_worker  # noqa: E402
 
 
 def settle(app, demo):
-    deadline = time.monotonic() + 8
-    while demo._worker is not None and time.monotonic() < deadline:
-        QTest.qWait(30)
+    wait_for_worker(lambda: demo._worker is None and demo._pending_count is None,
+                    "曲线生成与待处理请求完成")
     assert demo._worker is None and demo._pending_count is None
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     assert not demo.findChildren(charts._MassiveDataWorker), "已完成的线程尚未释放"
