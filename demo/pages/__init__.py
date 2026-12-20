@@ -129,7 +129,7 @@ USAGE = {
     "nav_menu": 'NavMenu()  # add_group("组") / add_item(key, text, icon)',
     "page_header": 'PageHeader(title="标题", subtitle="副标题")',
     "pagination": 'Pagination(total=128, page_size=10)',
-    "steps": 'Steps(Qt.Horizontal)  # 方向为构造参数，add_item(...) 加节点',
+    "steps": 'steps = Steps(Qt.Horizontal)\nsteps.add_step("填写信息")\nsteps.add_step("确认订单")\nsteps.set_current(1)',
     "alert": 'Alert(type="info", title="提示", description="说明文本")',
     "dialog": 'Dialog.confirm(parent, "标题", "内容", on_result=fn)  # 或 Dialog.info(...)',
     "drawer": 'Drawer(parent, position="right", size=300, title="标题")',

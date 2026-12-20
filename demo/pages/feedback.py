@@ -5,7 +5,7 @@
 触发按钮演示；其余以内联变体演示。亮 / 暗主题切换自动换肤。
 """
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -179,6 +179,8 @@ class StepsEx(Steps):
     demo 专属交互（基类无鼠标交互），数据经公开 steps() / orientation()。
     """
 
+    step_clicked = Signal(int)
+
     def __init__(self, orientation=Qt.Horizontal, parent=None):
         super().__init__(orientation, parent)
         self.clickable = False  # 点击节点切换当前步骤
@@ -219,6 +221,7 @@ class StepsEx(Steps):
                 idx = int(pos.y() * n / max(1, self.height()))
             idx = max(0, min(idx, n - 1))
             self.set_current(idx)
+            self.step_clicked.emit(idx)
         super().mousePressEvent(event)
 
 
@@ -255,11 +258,14 @@ def create_steps_page() -> QWidget:
         st.clickable = state["clickable"]
         st.set_steps(_STEPS_POOL[:state["count"]])
         st.set_current(state["current"])
+        st.step_clicked.connect(cur_spin.setValue)
         for idx, status in state["status"].items():
             if status and idx < state["count"]:
                 st.set_status(idx, status)
         swap_widget(host, st, alignment=Qt.AlignmentFlag.AlignTop)
-        cur_spin.setMaximum(state["count"] - 1)
+        maximum = state["count"] - 1
+        cur_spin.parentWidget().slider.setMaximum(maximum)
+        cur_spin.setMaximum(maximum)
 
     def apply_status(idx):
         def apply(v):
