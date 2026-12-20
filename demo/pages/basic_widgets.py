@@ -299,18 +299,29 @@ def _combo_section():
 
 def _slider_dial_section():
     box = Section("滑块 / 表盘 / 进度 / 数码（QSlider / QDial / QProgressBar / QLCDNumber）")
-    sl = QSlider(Qt.Horizontal, value=55)
+    sl = QSlider(Qt.Horizontal)
+    sl.setAccessibleName("演示数值滑块")
     sl.setMinimumWidth(240)
     dial = _FlatDial()
-    dial.setValue(40)
+    dial.setAccessibleName("演示数值表盘")
     box.layout().addWidget(row(sl, dial))
-    pb = QProgressBar(value=65)
-    pb.setMinimumWidth(240)
+    pb = QProgressBar()
+    # 为百分比列多留出空间，使实际填充轨道和上面的滑块对齐。
+    pb.setMinimumWidth(sl.minimumWidth() + T("space.12"))
     pb.setFormat("%p%")
-    lcd = QLCDNumber()
-    lcd.display("1234")
-    lcd.setFixedHeight(60)
+    lcd = QLCDNumber(3)
+    lcd.setSegmentStyle(QLCDNumber.Flat)
+    lcd.setFixedSize(T("space.16") + T("space.4"), T("space.12"))
     box.layout().addWidget(row(pb, lcd))
+    # 演示页共用一个取值，拖动任一输入都能对照手柄、弧线、进度与读数。
+    sl.setRange(dial.minimum(), dial.maximum())
+    dial.rangeChanged.connect(sl.setRange)
+    dial.rangeChanged.connect(pb.setRange)
+    sl.valueChanged.connect(dial.setValue)
+    dial.valueChanged.connect(sl.setValue)
+    dial.valueChanged.connect(pb.setValue)
+    dial.valueChanged.connect(lcd.display)
+    dial.setValue(40)
     return box
 
 
