@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
 from PySide6.QtCore import (
-    Property, QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
+    Property, QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
     Signal,
 )
 from PySide6.QtGui import (
@@ -76,6 +76,7 @@ _ROW_MARGIN_L = _DOT_CENTER_X + _DOT_RADIUS + _pad_gutter  # 22（令牌推导�
 # 可读性，同时让两者落在同一刻度上。
 _TRACK_H = 6             # 轨道高（= Slider lg 档槽厚）
 _HANDLE_D = 14           # 手柄直径（= Slider lg 档手柄）
+_HANDLE_MARGIN = T("space.1") + T("space.05")
 _ROW_GAP = _pad_gutter   # 行间距
 _LABEL_W = 104           # 行首标签列宽默认值
 _VALUE_W = 92            # 数值读数列宽下限
@@ -369,7 +370,7 @@ class _BudgetSlider(QAbstractSlider):
         self.setSingleStep(max(1, int(round(spec.step * self._scale))))
         self.setPageStep(max(1, int(round(spec.page_step * self._scale))))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumHeight(theme.handle_d + 8)
+        self.setMinimumHeight(theme.handle_d + 2 * _HANDLE_MARGIN)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
 
@@ -377,7 +378,8 @@ class _BudgetSlider(QAbstractSlider):
         self._settled = self.minimum()
         self._pulse = 0.0
         self._internal = False
-        self._dragging = False
+        self._drag_offset = 0.0
+        self._at_limit = False
 
         self._anim = QPropertyAnimation(self, b"pulseLevel", self)
         self._anim.setDuration(_FLASH_DURATION_MS)
@@ -487,7 +489,9 @@ class _BudgetSlider(QAbstractSlider):
         self.valueSettled.emit(self.real_value)
 
     def flash(self) -> None:
-        """撞墙提示：色块闪一下白光。"""
+        """撞墙提示在可见时播放。"""
+        if not self.isVisible():
+            return
         self._anim.stop()
         self._anim.setStartValue(1.0)
         self._anim.setEndValue(0.0)
@@ -499,7 +503,8 @@ class _BudgetSlider(QAbstractSlider):
         """轨道矩形（两端为手柄各留半个手柄的内缩）。"""
         width = self.width()
         height = self._theme.track_h
-        inset = self._theme.handle_d / 2 + 1
+        # 即使在端点，放大的手柄、阴影和键盘焦点环也要留在绘制区域内。
+        inset = self._theme.handle_d / 2 + _HANDLE_MARGIN
         return QRectF(inset, (self.height() - height) / 2.0,
                       max(1.0, width - inset * 2), height)
 
@@ -528,36 +533,63 @@ class _BudgetSlider(QAbstractSlider):
 
     # ---------------- 鼠标：按本组件轨道映射，而非 style groove ----------------
 
+    def _drag_to(self, x: float) -> None:
+        target = self._value_at(x - self._drag_offset)
+        limit = self.wall_units()
+        reached = target > limit
+        notify = reached and not self._at_limit
+        self._at_limit = reached
+        self.setSliderPosition(min(target, limit))
+        if notify and _shiboken_is_valid(self):
+            self.limitReached.emit(limit / self._scale)
+
+    def event(self, event):
+        if event.type() in (QEvent.Hide, QEvent.EnabledChange, QEvent.UngrabMouse,
+                            QEvent.WindowDeactivate):
+            if self.isSliderDown():
+                if not self.hasTracking():
+                    self.setSliderPosition(self.value())
+                self.setSliderDown(False)
+            if event.type() in (QEvent.Hide, QEvent.EnabledChange) and hasattr(self, "_anim"):
+                self._anim.stop()
+                self.set_pulse_level(0.0)
+        return super().event(event)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        """左键按下：开始拖拽并把值设到点击处。"""
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self.setValue(self._value_at(event.position().x()))
+        """抓手柄时保留指针偏移，点击远处的轨道时直接跳转。"""
+        if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            x = event.position().x()
+            offset = x - self._pos(self.value())
+            self._drag_offset = offset if abs(offset) <= self._theme.handle_d / 2 else 0.0
+            self._at_limit = False
             event.accept()
+            self.setSliderDown(True)
+            if _shiboken_is_valid(self) and self.isSliderDown():
+                self._drag_to(x)
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        """拖拽移动：跟随指针设值（夹取在 _on_raw_value）。"""
-        if self._dragging:
-            self.setValue(self._value_at(event.position().x()))
+        """拖动中只预览或提交预算范围内的位置。"""
+        if self.isSliderDown() and event.buttons() & Qt.MouseButton.LeftButton:
             event.accept()
+            self._drag_to(event.position().x())
             return
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         """左键抬起：结束拖拽。"""
-        if self._dragging and event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-            self.setValue(self._value_at(event.position().x()))
+        if self.isSliderDown() and event.button() == Qt.MouseButton.LeftButton:
             event.accept()
+            self._drag_to(event.position().x())
+            if _shiboken_is_valid(self):
+                self.setSliderDown(False)
             return
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         """双击：跳值（与单击一致）。"""
-        self.setValue(self._value_at(event.position().x()))
-        event.accept()
+        self.mousePressEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         """键盘步进前后各报一次落定（组预算即时重算）。"""
@@ -584,7 +616,7 @@ class _BudgetSlider(QAbstractSlider):
         radius = track.height() / 2.0
 
         p_min = self._pos(self.minimum())
-        p_val = self._pos(self.value())
+        p_val = self._pos(min(self.sliderPosition(), self.wall_units()))
         p_max = self._pos(self.maximum())
         p_wall = self._pos(self.wall_units())
 
@@ -651,9 +683,11 @@ class _BudgetSlider(QAbstractSlider):
     def _paint_pulse(self, painter: QPainter, track: QRectF, radius: float,
                      p_val: float, p_wall: float) -> None:
         """5. 撞墙闪光：色块上扫一道白光（动画驱动）。"""
-        if self._pulse <= 0.01 or p_wall <= p_val:
+        if self._pulse <= 0.01:
             return
-        area = QRectF(p_val, track.top(), p_wall - p_val, track.height())
+        # 撞墙时剩余宽度恰好为零，改在上限线内侧显示提示。
+        start = max(track.left(), p_wall - self._theme.handle_d * 2)
+        area = QRectF(start, track.top(), p_wall - start, track.height())
         # 闪光取 on.primary（主色之上的前景色），而非写死的纯白 RGB——
         # 暗色主题下纯白会过曝，改用令牌后两种主题表现一致
         glow = QColor(T("color.on.primary"))
