@@ -245,6 +245,7 @@ def _():
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QButtonGroup, QDialog, QLineEdit, QVBoxLayout
     from InstructionX_UIKit.components import Button
+    from tests.perf.qt_window_check import wait_for_scene
 
     dialog = QDialog()
     layout = QVBoxLayout(dialog)
@@ -298,8 +299,12 @@ def _():
             calls.clear()
             button.setChecked(False)
         button.animateClick()
-        QTest.qWait(160)
-        assert calls == ["点击", "组"] and button.isChecked()
+        assert button.isDown() and not calls
+        wait_for_scene(lambda: calls and not button.isDown(), "按钮完成延迟点击",
+                       timeout_ms=1000)
+        assert calls == ["点击", "组"] and button.isChecked(), calls
+        QTest.qWait(160)  # 再等一个点击周期，确认没有重放已取消的按压。
+        assert calls == ["点击", "组"] and button.isChecked(), calls
     finally:
         dialog.close()
         dialog.deleteLater()
