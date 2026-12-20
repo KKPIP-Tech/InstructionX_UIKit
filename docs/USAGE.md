@@ -1063,6 +1063,18 @@ cp = CircleProgress(value=75, width=110, stroke=8, status="normal")
 cp.valueChanged.connect(lambda v: print(v)); cp.set_value(90)
 ```
 
+原生水平 `QProgressBar` 保留默认轨道宽度。若希望标准百分比始终显示在轨道右侧，
+可用下面的动态属性启用独立文字列。为控件预留额外的 `T("space.12")` 宽度即可保持轨道长度。
+
+```python
+from PySide6.QtWidgets import QProgressBar
+from InstructionX_UIKit.theme import set_property
+
+bar = QProgressBar()
+bar.setFormat("%p%")
+set_property(bar, "uikProgressInfo", "outside")
+```
+
 **Tour**（`tour.py`）—— 漫游式引导。
 
 ```python

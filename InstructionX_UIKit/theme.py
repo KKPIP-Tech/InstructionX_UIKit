@@ -1311,9 +1311,10 @@ QProgressBar {{
     color: {c('on.primary')};
     font-size: {t['font.xs']}px;
 }}
-/* 原生水平百分比在独立列显示。给整条留边，不能给 chunk 留边，
+/* 由调用方选择在独立列显示百分比，保持原生控件默认轨道宽度不变。
+   给整条留边，不能给 chunk 留边，
    后者会从每一帧的填充宽度里扣去固定像素，使低值看不到进度。 */
-.QProgressBar[orientation="Horizontal"][textVisible="true"][format="%p%"] {{
+.QProgressBar[uikProgressInfo="outside"][orientation="Horizontal"][textVisible="true"][format="%p%"] {{
     color: {c('text.primary')};
     text-align: right;
     margin-right: {t['space.12']}px;

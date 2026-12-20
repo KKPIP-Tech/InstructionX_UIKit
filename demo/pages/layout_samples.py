@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.layouts.helpers import (
     TokenColorChip,
     apply_token_font,
@@ -364,6 +364,8 @@ def build_dashboard_cards() -> list:
         quota_lay.addWidget(label)
         bar = QProgressBar()
         bar.setRange(0, 100)
+        bar.setFormat("%p%")
+        set_property(bar, "uikProgressInfo", "outside")
         bar.setValue(value)
         quota_lay.addWidget(bar)
     quota_lay.addStretch(1)
