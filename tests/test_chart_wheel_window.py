@@ -11,7 +11,7 @@ if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "mi
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QPoint, QPointF
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QScrollArea
 
@@ -19,6 +19,37 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, expose, passive
+
+
+class _WheelProbe(QObject):
+    """仅拦截校准事件，业务输入仍由 Qt 从窗口分派到真实子控件。"""
+
+    position = None
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Wheel:
+            self.position = event.position()
+            return True
+        return False
+
+
+def wheel_scale(target):
+    """不同 Qt 版本的 QTest 滚轮入口可能使用原生像素或逻辑坐标。"""
+    ratio = target.devicePixelRatio()
+    if ratio == 1:
+        return 1.0
+    probe = _WheelProbe()
+    point = QPointF(120, 120)
+    target.installEventFilter(probe)
+    try:
+        QTest.wheelEvent(target, point, QPoint(0, 120))
+    finally:
+        target.removeEventFilter(probe)
+    assert probe.position is not None, "测试窗口未收到滚轮校准事件"
+    for factor in (1.0, ratio):
+        if (probe.position * factor - point).manhattanLength() < 0.5:
+            return factor
+    raise AssertionError(("滚轮坐标换算异常", point, probe.position, ratio))
 
 
 def exercise(app, backend):
@@ -35,24 +66,26 @@ def exercise(app, backend):
     }
     chart.set_option(option)
     try:
-        expose(window, app.primaryScreen(), 650, 520)
+        # 四分之一档缩放时也保持偶数物理宽高，避免窗口居中后往返取整。
+        expose(window, app.primaryScreen(), 656, 520)
         viewport = chart._viewport
         name = getattr(viewport, "active_backend", lambda: "raster")()
         assert name == {"canvas": "canvas-widget"}.get(backend, backend), (backend, name)
         bar = window.verticalScrollBar()
         bar.setValue(100)
         QTest.qWait(60)
+        target = viewport._view if backend == "rhi" else window.windowHandle()
+        factor = wheel_scale(target)
 
         def wheel(delta, pixels=0, pos=None):
             center = pos if pos is not None else chart.primary_coord().plot.center()
-            target = viewport._view if backend == "rhi" else window.windowHandle()
-            # 从窗口注入原生像素坐标，让 Qt 完成实际的子控件分派和事件冒泡。
             local = center if backend == "rhi" else chart.mapTo(window, center)
-            point = QPointF(local) * target.devicePixelRatio()
+            point = QPointF(local) * factor
             QTest.wheelEvent(target, point, QPoint(0, delta), QPoint(0, pixels))
             QTest.qWait(60)
 
         zoom = chart.components[0]
+        assert (zoom.start, zoom.end, bar.value()) == (25, 75, 100)
         wheel(120)
         assert abs(zoom.start - 30) < 0.1 and abs(zoom.end - 70) < 0.1, (
             backend, zoom.start, zoom.end)
