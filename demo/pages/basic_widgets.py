@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -221,14 +222,26 @@ class _FlatDial(QDial):
 
 def _buttons_section():
     box = Section("按钮（QPushButton / QToolButton）")
-    box.layout().addWidget(row(
+    feedback = hint_label("", role="secondary")
+    buttons = (
         QPushButton("默认按钮"),
         _v("主要按钮", "primary"),
         _v("危险按钮", "danger"),
-        _v("禁用按钮", None, False)))
-    tb1 = QToolButton(); tb1.setText("工具按钮")
-    tb2 = QToolButton(); tb2.setText("带菜单")
+        _v("禁用按钮", None, False))
+    box.layout().addWidget(row(*buttons))
+    tb1 = QToolButton()
+    tb1.setText("工具按钮")
+    tb2 = QToolButton()
+    tb2.setText("带菜单")
     tb2.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+    menu = QMenu(tb2)
+    menu.addAction("菜单项一")
+    menu.addAction("菜单项二")
+    tb2.setMenu(menu)
+    for button in (*buttons, tb1, tb2):
+        button.clicked.connect(
+            lambda checked=False, text=button.text(): feedback.setText(f"已点击「{text}」"))
+    menu.triggered.connect(lambda action: feedback.setText(f"已选择「{action.text()}」"))
     # 默认 QToolButton 是无边框工具型（仅 hover 显形）；演示页给 default 变体，
     # 让它与上方 QPushButton 行形成可比的按钮外观。
     set_property(tb1, "variant", "default")
@@ -239,7 +252,7 @@ def _buttons_section():
     set_property(tb2, "size", "md")
     # 菜单按钮占 20px，按钮太窄时文字会被压到下拉箭头下面
     tb2.setMinimumWidth(112)
-    box.layout().addWidget(row(tb1, tb2))
+    box.layout().addWidget(row(tb1, tb2, feedback))
     return box
 
 
@@ -255,7 +268,9 @@ def _text_inputs_section():
     box = Section("文本输入（QLineEdit / QTextEdit / QPlainTextEdit）")
     le = QLineEdit("单行输入框")
     le.setMinimumWidth(200)
-    box.layout().addWidget(row(le, QLineEdit("placeholder 占位")))
+    placeholder = QLineEdit()
+    placeholder.setPlaceholderText("placeholder 占位")
+    box.layout().addWidget(row(le, placeholder))
     te = QTextEdit("QTextEdit 富文本编辑：支持 <b>加粗</b> 与 <i>斜体</i>。")
     te.setFixedHeight(90)
     pe = QPlainTextEdit("QPlainTextEdit 纯文本编辑：\n第二行内容。")
@@ -400,6 +415,7 @@ def _window_parts_section():
     box = Section("窗口部件（QMenuBar / QToolBar / QStatusBar）")
     win = QMainWindow()
     mb = win.menuBar()
+    mb.setNativeMenuBar(False)
     m_file = mb.addMenu("文件")
     m_file.addAction("新建")
     m_file.addAction("打开")
@@ -417,6 +433,12 @@ def _window_parts_section():
     sb.setSizeGripEnabled(False)
     sb.showMessage("就绪")
     win.setStatusBar(sb)
+
+    def show_action(action):
+        sb.showMessage(f"已触发「{action.text()}」")
+
+    mb.triggered.connect(show_action)
+    tb.actionTriggered.connect(show_action)
     win.setFixedHeight(240)
     box.layout().addWidget(win)
     return box
@@ -432,10 +454,10 @@ def _dialogs_section(page):
         QFileDialog.getOpenFileName(page, "QFileDialog 选择文件")
 
     def _color():
-        QColorDialog.getColor(QColor("#3F5E8C"), page, "QColorDialog 选择颜色")
+        QColorDialog.getColor(QColor(T("color.primary")), page, "QColorDialog 选择颜色")
 
     def _font():
-        QFontDialog.getFont(page, "QFontDialog 选择字体")
+        QFontDialog.getFont(page.font(), page, "QFontDialog 选择字体")
 
     def _input():
         QInputDialog.getText(page, "QInputDialog", "请输入文本：")
@@ -453,7 +475,6 @@ def _dialogs_section(page):
 
 
 def create_page() -> QWidget:
-    page_placeholder = QWidget()  # 仅用于对话框 parent 占位（运行时为窗口）
     sections = [
         _buttons_section(),
         _text_inputs_section(),
@@ -474,5 +495,4 @@ def create_page() -> QWidget:
     content = page.widget()
     content.layout().insertWidget(
         content.layout().count() - 1, _dialogs_section(content))
-    page_placeholder.deleteLater()
     return page
