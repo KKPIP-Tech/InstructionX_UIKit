@@ -109,12 +109,67 @@ def check_popover():
     print("[通过] 气泡卡片四个方位重复开关 40 次，复用两条动画，隐藏时停止")
 
 
+def check_confirm(host):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton
+    from InstructionX_UIKit.components import Popconfirm
+
+    area = host.screen().availableGeometry()
+    anchor = QPushButton("确认", host)
+    anchor.resize(92, 32)
+    anchor.show()
+    results = []
+    for text in ("这是一个需要用户确认的操作，请先检查所有选项是否正确。", "A" * 80,
+                 "第一行\n第二行"):
+        popup = Popconfirm(anchor, text, on_result=results.append, parent=host)
+        for above in (True, False):
+            target = QPoint(area.center().x() - anchor.width() // 2,
+                            area.bottom() - 48 if above else area.top() + 30)
+            anchor.move(host.mapFromGlobal(target))
+            popup.show_popup()
+            flush()
+            title = popup._title
+            lines = title.text().split("\n")
+            assert len(lines) > 1 and "".join(lines) == text.replace("\n", "")
+            assert all(title.fontMetrics().horizontalAdvance(line) <= title.width() for line in lines)
+            assert title.height() >= title.sizeHint().height()
+            assert popup._above == above
+            rect = popup.geometry()
+            assert area.contains(rect)
+            if above:
+                assert rect.bottom() < target.y()
+            else:
+                assert rect.top() >= target.y() + anchor.height()
+            frame = popup.grab().toImage()
+            x = round(popup._arrow_x * frame.devicePixelRatio())
+            y = frame.height() - 2 if above else 1
+            assert frame.pixelColor(x, y).alpha() > frame.pixelColor(x + 24, y).alpha()
+            button = popup.ok_button() if above else popup.cancel_button()
+            QTest.mouseClick(button, Qt.LeftButton)
+            assert not popup.isVisible() and results[-1] is above
+        popup.deleteLater()
+        flush()
+    anchor.deleteLater()
+    flush()
+    assert results == [True, False] * 3
+    print("[通过] 确认气泡长文本、换行、屏幕上下边界及箭头指向")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     check_stack(Message)
     check_stack(Notification)
     check_popover()
+    host = QWidget()
+    host.setGeometry(40, 50, 580, 430)
+    host.show()
+    for mode in ("light", "dark"):
+        ThemeManager.instance().set_mode(mode)
+        flush()
+        check_confirm(host)
+    host.close()
 
 
 if __name__ == "__main__":
