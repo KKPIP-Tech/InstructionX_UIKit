@@ -33,6 +33,17 @@ def checked_callbacks():
             raise AssertionError(f"Qt 回调异常，验收失败：{failures[0]}")
 
 
+def wait_for_scene(ready, description, timeout_ms=3000):
+    """在有界时间内处理窗口事件，按实际场景状态判断是否可以开始功能断言。"""
+    from PySide6.QtTest import QTest
+
+    deadline = time.monotonic() + timeout_ms / 1000
+    while not ready():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"等待{description}超过 {timeout_ms} 毫秒")
+        QTest.qWait(5)
+
+
 def grab_canvas(viewport, timeout_ms=6000):
     """取一次异步回读，不留下可中止下一次测试的应用退出计时器。"""
     from PySide6.QtTest import QTest

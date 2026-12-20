@@ -4,7 +4,6 @@
 import os
 from pathlib import Path
 import sys
-import time
 import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,30 +15,26 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from tests.perf.qt_window_check import grab_canvas as grab
-from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import T, ThemeManager
 from run_canvas_line_features import series_ink_bbox
 from tests.perf.backend_policy import verify_rhi
-from tests.perf.qt_workspace import passive
+from tests.perf.qt_window_check import checked_callbacks, grab_canvas as grab, wait_for_scene
+from tests.perf.qt_workspace import dispose, passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
 
 
-def pump(milliseconds=250):
-    deadline = time.perf_counter() + milliseconds / 1000
-    while time.perf_counter() < deadline:
-        app.processEvents()
-        time.sleep(0.005)
-
-
 def check(name):
     def decorate(function):
         try:
-            function()
+            print(f"  [开始] {name}", flush=True)
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -52,8 +47,11 @@ def make_view(chart):
     from InstructionX_UIKit.charts.canvas_series import CanvasHeatmapChartViewport
     passive(chart)
     chart.show()
+    assert QTest.qWaitForWindowExposed(chart, 3000), "热力图窗口未显示"
     viewport = chart._viewport
     assert isinstance(viewport, CanvasHeatmapChartViewport)
+    wait_for_scene(lambda: viewport.paint_times, "热力图首次绘制")
+    verify_rhi(viewport, viewport.rhi_api())
     viewport._sync_now()
     return viewport
 
@@ -91,6 +89,7 @@ def ink_bbox(image, rect):
 
 
 def assert_matches(viewport, chart, name):
+    print(f"  [回读] {name}，{viewport.rhi_api()}，DPR {viewport.devicePixelRatioF()}", flush=True)
     actual = grab(viewport)
     expected = reference(chart, viewport.devicePixelRatioF())
     destination = ROOT / "temp" / "canvas_heatmap"
@@ -108,13 +107,17 @@ def assert_matches(viewport, chart, name):
         assert actual_bbox is not None and expected_bbox is not None, (name, index)
         assert all(abs(a - b) <= 2 for a, b in zip(actual_bbox, expected_bbox)), (
             name, index, actual_bbox, expected_bbox)
-        sample = cell["rect"].center()
-        if chart.tooltip.active and not viewport._line_views[0]._calendar:
-            sample += QPointF(4, 4)
-        actual_center = center_rgb(actual, sample)
-        expected_center = center_rgb(expected, sample)
-        assert np.max(np.abs(actual_center.astype(int) - expected_center.astype(int))) <= 2, (
-            name, index, actual_center, expected_center)
+        center = cell["rect"].center()
+        # 直角坐标的网格线在格心交叉，半透明动画会透出抗锯齿边缘。
+        # 在交叉点两侧逐一对照真实填色，日历小格仍在格心取样。
+        samples = [center] if viewport._line_views[0]._calendar else [
+            center + QPointF(dx, dy) for dx in (-4, 4) for dy in (-4, 4)]
+        for sample in samples:
+            assert cell["rect"].contains(sample)
+            actual_center = center_rgb(actual, sample)
+            expected_center = center_rgb(expected, sample)
+            assert np.max(np.abs(actual_center.astype(int) - expected_center.astype(int))) <= 2, (
+                name, index, sample, actual_center, expected_center)
     if bounds is not None:
         actual_bbox = ink_bbox(actual, bounds)
         expected_bbox = ink_bbox(expected, bounds)
@@ -172,8 +175,8 @@ def _():
                              [0, 1, 3], [1, 1, 10], [2, 1, 8]]}],
     })
     chart.resize(800, 500)
-    viewport = make_view(chart)
     try:
+        viewport = make_view(chart)
         chart.anim.stop()
         chart.anim.set_progress(0.5)
         viewport._sync_now()
@@ -182,7 +185,7 @@ def _():
         assert isinstance(viewport, CanvasHeatmapChartViewport)
         assert len(model._areas) == 6
         for (_path, color), cell in zip(model._areas, renderer._cells):
-            expected = cell["color"]
+            expected = QColor(cell["color"])
             expected.setAlpha(127)
             assert color.getRgb() == expected.getRgb(), (color.getRgb(), expected.getRgb())
         component = next(comp for comp in chart.components
@@ -191,7 +194,6 @@ def _():
         assert command[1] == component._bar
         assert command[3].startColor().name() == "#3f5e8c"
         assert command[3].endColor().name() == "#ebeff5"
-        verify_rhi(viewport, viewport.rhi_api())
         assert_matches(viewport, chart, "grid_half")
         chart.anim.set_progress(1.0)
         viewport._sync_now()
@@ -239,9 +241,7 @@ def _():
                                    round(rect.left() * dpr):round(rect.right() * dpr)]
             assert int(np.count_nonzero(np.all(patch == color, axis=2))) == 0
     finally:
-        viewport.close()
-        chart.close()
-        pump(100)
+        dispose(chart)
 
 
 @check("日历中文标签、日期标记、水平色带与主题")
@@ -262,8 +262,8 @@ def _():
                              ["2026-10-01", 2], ["2026-12-31", 6]]}],
     })
     chart.resize(900, 400)
-    viewport = make_view(chart)
     try:
+        viewport = make_view(chart)
         chart.anim.stop()
         chart.anim.set_progress(1.0)
         viewport._sync_now()
@@ -318,10 +318,8 @@ def _():
             cmd[0] == "text" and cmd[1] == "提交: 6"
             for cmd in viewport._tooltip_scene.commands), chart.tooltip._lines
     finally:
-        viewport.close()
-        chart.close()
+        dispose(chart)
         ThemeManager.instance().set_mode(previous)
-        pump(100)
 
 
 if __name__ == "__main__":
