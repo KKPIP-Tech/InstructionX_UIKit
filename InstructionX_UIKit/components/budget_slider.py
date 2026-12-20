@@ -29,6 +29,7 @@ N 条滑块共享一个合计上限：每条轨道画满自身量程，组内剩
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
 import math
 from typing import List, Optional, Sequence
 
@@ -1193,6 +1194,8 @@ class _BudgetSummary(QFrame):
             segments = [(row.row_color_hex, max(0.0, row.value) / cap)
                         for row in rows]
             self.bar.set_data(segments, max(0.0, (cap - total) / cap))
+        else:
+            self.bar.set_data([], 0.0)
         self.bar.update()
 
     @staticmethod
@@ -1348,7 +1351,8 @@ class BudgetSliderGroup(QFrame):
     @property
     def auto_cap(self) -> float:
         """各行 maximum 之和（与生效 cap 分离，便于对比）。"""
-        return sum(row.slider.real_maximum() for row in self._rows)
+        return round(math.fsum(row.slider.real_maximum() for row in self._rows),
+                     self._row_decimals())
 
     @property
     def cap(self) -> float:
@@ -1360,17 +1364,32 @@ class BudgetSliderGroup(QFrame):
     @property
     def total(self) -> float:
         """当前合计。"""
-        return sum(row.value for row in self._rows)
+        return round(math.fsum(row.value for row in self._rows), self._row_decimals())
 
     @property
     def remaining(self) -> float:
         """剩余预算（不为负）。"""
-        return max(0.0, self.cap - self.total)
+        return max(0.0, round(self.cap - self.total, self._precision()))
+
+    def _row_decimals(self) -> int:
+        return max((row.slider.decimals for row in self._rows), default=0)
+
+    def _precision(self) -> int:
+        """汇总同时保留各行量程精度与上限的小数位，去掉浮点运算尾差。"""
+        decimals = self._row_decimals()
+        if self._cap_override is not None:
+            cap = Decimal(str(self._cap_override)).normalize()
+            decimals = max(decimals, -cap.as_tuple().exponent)
+        return decimals
 
     def set_cap(self, cap: Optional[float]) -> None:
         """收紧（或 None 回到 Σmax）合计上限。"""
         if cap is not None and (not math.isfinite(float(cap)) or float(cap) < 0):
             raise ValueError(f"set_cap: 合计上限必须为有限非负数，收到 {cap}")
+        floor = round(math.fsum(row.slider.real_minimum() for row in self._rows),
+                      self._row_decimals())
+        if cap is not None and float(cap) < floor:
+            raise ValueError(f"set_cap: 合计上限不能低于各行最小值之和 {floor}")
         before, old_cap = self.values(), self.cap
         self._cap_override = None if cap is None else float(cap)
         self._recompute()
@@ -1514,34 +1533,35 @@ class BudgetSliderGroup(QFrame):
             self.limitReached.emit(self._rows.index(row))
 
     def _rebalance_once(self) -> None:
-        """合计超 cap 时按比例削回（幂等）。"""
-        cap = self.cap
-        over = self.total - cap
-        if over <= 1e-9:
+        """把不同小数位换算成同一整数单位，按各行可削空间分配。"""
+        if self.total <= self.cap:
             return
-        # 各行可削空间（到下界为止）
-        pool = [(row, max(0.0, row.value - row.slider.real_minimum()))
-                for row in self._rows]
-        total_pool = sum(space for _row, space in pool)
-        if total_pool <= 0:
+        scale = 10 ** self._row_decimals()
+        units = [scale // row.slider._scale for row in self._rows]
+        minima = [row.slider.minimum() for row in self._rows]
+        space = [row.slider.value() - low for row, low in zip(self._rows, minima)]
+        pool = sum(n * unit for n, unit in zip(space, units))
+        if pool <= 0:
             return
-        for row, space in pool:
-            if space <= 0:
-                continue
-            take = over * (space / total_pool)
-            if take > 0:
-                row.setValue(max(row.slider.real_minimum(), row.value - take))
+        budget = int(Decimal(str(self.cap)) * scale)
+        available = max(0, budget - sum(low * unit for low, unit in zip(minima, units)))
+        # 每行先向下取整，再按余数从大到小补齐可支付的一格。
+        parts = [divmod(n * available, pool) for n in space]
+        allocated = [whole for whole, _ in parts]
+        left = available - sum(n * unit for n, unit in zip(allocated, units))
+        for i in sorted(range(len(parts)), key=lambda i: parts[i][1], reverse=True):
+            if allocated[i] < space[i] and left >= units[i]:
+                allocated[i] += 1
+                left -= units[i]
+        # 整数行无法使用的小数余额，可由有余量的小数行承接。
+        for i in sorted(range(len(parts)), key=units.__getitem__, reverse=True):
+            extra = min(space[i] - allocated[i], left // units[i])
+            allocated[i] += extra
+            left -= extra * units[i]
+        for row, low, amount in zip(self._rows, minima, allocated):
+            if row.slider.value() != low + amount:
+                row.slider.setValue(low + amount)
                 self._dirty = True
-        # 第二遍兜底浮点残差
-        residue = self.total - cap
-        if residue > 1e-9:
-            for row, space in pool:
-                if space <= 0 or row.value <= row.slider.real_minimum():
-                    continue
-                row.setValue(max(row.slider.real_minimum(),
-                                 row.value - residue))
-                self._dirty = True
-                break
 
     def _recompute(self) -> None:
         """预算重算入口（挂起 / 重入保护，收敛轮数封顶）。"""
@@ -1562,10 +1582,11 @@ class BudgetSliderGroup(QFrame):
     def _recompute_once(self) -> None:
         """把剩余预算推进各行轨道并刷新头卡。"""
         cap = self.cap
-        total = sum(row.value for row in self._rows)
-        remaining = max(0.0, cap - total)
+        total, remaining = self.total, self.remaining
+        decimals = self._precision()
+        scale = 10 ** decimals
+        balance = int(Decimal(str(remaining)) * scale)
         for row in self._rows:
-            units = int(round(remaining * row.slider._scale))
+            units = balance // (scale // row.slider._scale)
             row.slider.set_budget(units)
-        decimals = self._rows[0].slider.decimals if self._rows else 0
         self.summary.update_state(total, cap, remaining, self._rows, decimals)
