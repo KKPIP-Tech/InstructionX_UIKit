@@ -221,12 +221,15 @@ class SegmentedControl(SizeMixin, QWidget):
         if not self._enabled[index]:
             return
         changed = index != self._current
+        # 二次点击或宿主回填同一项时保持动画进度，显式取消动画仍立即对齐。
+        if not changed and animate:
+            return
         self._current = index
         self._choices[index].setChecked(True)
         self._update_focus_policy()
         x, w = self._thumb_target(index)
         self._anim_group.stop()
-        if animate and changed:
+        if animate and self.isVisible() and self.isEnabled():
             for slot, (start, target) in enumerate(((self._thumb_x, x), (self._thumb_w, w))):
                 anim = self._anim_group.animationAt(slot)
                 anim.setStartValue(start)
@@ -278,6 +281,10 @@ class SegmentedControl(SizeMixin, QWidget):
         if event.type() == QEvent.FontChange and hasattr(self, "_anim_group"):
             self._realign_thumb()
             self.updateGeometry()
+
+    def hideEvent(self, event):
+        self._realign_thumb()
+        super().hideEvent(event)
 
     def _item_rects(self) -> list:
         rects = []
