@@ -153,6 +153,8 @@ def exercise(app, backend):
             if backend == "rhi":
                 assert not view._view.isVisible() and not view._container.isVisible()
         window.showNormal()
+        # 窗口管理器确认重新可见后，才开始测量流式数据和连线的恢复。
+        assert QTest.qWaitForWindowExposed(window, 2500), (backend, "图表和蓝图窗口未还原")
         QTest.qWait(350)
         assert chart._ui_active and canvas._ui_active and not window.isMinimized()
         assert session._timer.isActive() and canvas._flow_timer.isActive()
@@ -167,6 +169,7 @@ def exercise(app, backend):
         assert not session._timer.isActive() and not canvas._flow_timer.isActive()
         chart.hide()
         window.showNormal()
+        assert QTest.qWaitForWindowExposed(window, 2500), (backend, "仅蓝图可见时窗口未还原")
         QTest.qWait(220)
         assert canvas._ui_active and not chart._ui_active and not session._timer.isActive()
         chart.show()
