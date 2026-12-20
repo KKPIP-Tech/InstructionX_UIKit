@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit import components as C
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from tests.perf.qt_window_check import checked_callbacks
 
 
@@ -146,11 +146,19 @@ def check_tracking(host):
 
 
 def check_native_progress(host):
+    original = QProgressBar(host)
+    original.resize(240, 28)
+    original.setValue(100)
+    original.show()
+    frame = original.grab().toImage()
+    assert frame.pixelColor(frame.width() - 3, frame.height() // 2) == QColor(T("color.primary"))
+    original.hide()
     for rtl in (False, True):
         for text in (True, False):
             bar = QProgressBar(host)
             bar.setFormat("%p%")
             bar.setTextVisible(text)
+            set_property(bar, "uikProgressInfo", "outside")
             bar.setLayoutDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
             bar.resize(240, 28)
             bar.show()
