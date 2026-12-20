@@ -383,6 +383,15 @@ def _rot_y(deg: float, persp: float) -> QTransform:
     return QTransform(c, 0.0, s / d, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
 
 
+def _project_card(half_width, angle, persp, scale=1.0) -> QTransform:
+    """在以卡片中心为原点的坐标系投影，最近的竖边也不超出原高度。"""
+    distance = max(1.0, float(persp))
+    depth = half_width * abs(math.sin(math.radians(angle)))
+    # 先缩放再透视，避免宽卡片或短视距下近边穿过投影平面。
+    fit = min(scale, distance / (distance + depth))
+    return QTransform.fromScale(fit, fit) * _rot_y(angle, distance)
+
+
 def _rot_x(deg: float, persp: float) -> QTransform:
     """绕水平轴（X）旋转的伪透视变换：W = 1 + y*sin/d。"""
     rad = math.radians(deg)
@@ -2978,11 +2987,10 @@ class FlipCard(_HiddenPauseMixin, QWidget):
             shown = 1
             face_angle = angle - 180.0
         pm = self._face_pixmap(shown)
-        transform = QTransform()
-        transform.translate(cx, cy)
-        transform = transform * _rot_y(face_angle, self._persp)
-        transform.translate(-cx, -cy)
-        p.setTransform(transform)
+        # QTransform 按行向量顺序复合，先将卡片移到原点，再投影并移回。
+        p.setTransform(QTransform.fromTranslate(-cx, -cy)
+                       * _project_card(cx, face_angle, self._persp)
+                       * QTransform.fromTranslate(cx, cy))
         p.drawPixmap(QRectF(0.0, 0.0, float(w), float(h)), pm, QRectF(pm.rect()))
         p.end()
 
@@ -3141,7 +3149,7 @@ class CoverFlow(QWidget):
         ch = min(240.0, h * 0.72)
         cx, cy = w / 2.0, h / 2.0
         order = sorted(range(n), key=lambda i: -abs(i - self._pos))
-        dim_color = QColor(0, 0, 0) if _is_dark() else QColor(255, 255, 255)
+        dim_color = _qcolor("bg.base")
         for i in order:
             d = i - self._pos
             if abs(d) > 2.6:
@@ -3149,14 +3157,12 @@ class CoverFlow(QWidget):
             xoff = d * cw * 0.74
             scale = max(0.5, 1.0 - 0.16 * abs(d))
             ry = -52.0 * max(-1.0, min(1.0, d))
-            transform = QTransform()
-            transform.translate(cx + xoff, cy)
-            transform = transform * _rot_y(ry, self._persp)
-            transform.scale(scale, scale)
-            p.setTransform(transform)
+            # 每张卡片自有局部原点，水平排布的偏移不参与透视。
+            p.setTransform(_project_card(cw / 2.0, ry, self._persp, scale)
+                           * QTransform.fromTranslate(cx + xoff, cy))
             card = QRectF(-cw / 2.0, -ch / 2.0, cw, ch)
             # 卡面：纵向渐变 + 序号 + 标题
-            top = _mix(self._card_color(i), QColor(255, 255, 255), 0.18)
+            top = _mix(self._card_color(i), _qcolor("on.primary"), 0.18)
             bottom = self._card_color(i)
             grad = QLinearGradient(card.topLeft(), card.bottomLeft())
             grad.setColorAt(0.0, top)
