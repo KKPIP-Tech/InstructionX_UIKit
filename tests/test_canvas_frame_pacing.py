@@ -575,16 +575,25 @@ def _():
             dispose(window)
 
 
-@check("图表与蓝图同窗缩放各绘制一次新尺寸，旧帧未提交时保留同步")
-def _():
+def check_shared_resize(*, early=False, fixed=False):
     import numpy as np
+    from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    class EarlyLayout(QVBoxLayout):
+        """模拟顶层已经变更尺寸，原生窗口先于子布局交付合成请求。"""
+
+        def setGeometry(self, rect):  # noqa: N802
+            window = self.parentWidget()
+            if window.isVisible() and self.geometry().size() != rect.size():
+                QCoreApplication.sendPostedEvents(window, QEvent.UpdateRequest)
+            super().setGeometry(rect)
 
     host = QWidget()
     passive(host)
     host.resize(842, 615)
-    layout = QVBoxLayout(host)
+    layout = EarlyLayout(host) if early else QVBoxLayout(host)
     chart = ChartWidget(host)
     data = np.arange(20000) % 23
     chart.set_option({
@@ -597,6 +606,9 @@ def _():
     node.pos = QPointF(60, 50)
     graph.add_node(node)
     canvas = BlueprintCanvas(graph, parent=host)
+    if fixed:
+        chart.setFixedSize(600, 200)
+        canvas.setFixedSize(600, 200)
     layout.addWidget(chart)
     layout.addWidget(canvas)
     host.show()
@@ -613,17 +625,27 @@ def _():
 
         wait_for_scene(settled, "同窗图表和蓝图首帧提交")
         submissions = []
+        drawn = {a: [], b: []}
         for i, view in enumerate((a, b)):
             view.frameSubmitted.connect(lambda index=i: submissions.append(index))
+            def record(v, original=view._activity.painted):
+                drawn[v].append((v.size().toTuple(), v._activity._dispatching))
+                original(v)
+
+            view._activity.painted = record
         for offset, size in enumerate(((853, 677), (936, 705), (725, 532), (939, 699)), 1):
             submissions.clear()
             for view in (a, b):
+                drawn[view].clear()
                 view.paint_times.clear()
                 assert not view._waiting_for_frame
             assert chart.set_stream_data(data + offset)
             b.update()
             host.resize(*size)
-            # 让窗口系统先交付尺寸和暴露事件。单独提取 UpdateRequest 会提前合成旧尺寸。
+            if fixed:
+                # 连续缩放不能反复延后固定视口的更新。
+                host.resize(size[0] + 2, size[1] + 2)
+                assert not a._activity._pending and not b._activity._pending
             wait_for_scene(lambda: set(submissions) == {0, 1} and settled(),
                            f"同窗缩放至 {size} 的两张新纹理提交")
             # 继续处理事件，捕获迟到的冗余绘制。
@@ -634,9 +656,13 @@ def _():
             indices, values = a._line_views[0]._renderer._gpu_entries
             assert np.array_equal(values, indices % 23 + offset)
             for view in (a, b):
-                assert len(view.paint_times) == 1, (size, type(view), view.paint_times)
+                trace = (size, type(view), early, fixed, drawn[view], view.paint_times)
+                assert len(view.paint_times) == len(drawn[view]) == 1, trace
+                assert drawn[view][0][0] == view.size().toTuple(), trace
                 assert not view._sync_timer.isActive() and not view._sync_dirty
                 assert not view._waiting_for_frame
+        if fixed:
+            return
         # 已准备的版本还没画出时，即使尺寸变化也必须继续交付后来的写入。
         assert chart.set_stream_data(data + 10)
         a._sync_now()
@@ -648,7 +674,20 @@ def _():
         assert np.array_equal(values, indices % 23 + 30)
         assert not a._waiting_for_frame and not a._sync_dirty
     finally:
+        for view in (chart._viewport, canvas._viewport):
+            vars(view._activity).pop("painted", None)
         dispose(host)
+
+
+@check("图表与蓝图同窗缩放各绘制一次新尺寸，旧帧未提交时保留同步")
+def _():
+    check_shared_resize()
+
+
+@check("窗口先交付合成请求也不绘制旧尺寸，连续缩放仍刷新固定视口")
+def _():
+    check_shared_resize(early=True)
+    check_shared_resize(early=True, fixed=True)
 
 
 if __name__ == "__main__":
