@@ -156,6 +156,40 @@ def check_confirm(host):
     print("[通过] 确认气泡长文本、换行、屏幕上下边界及箭头指向")
 
 
+def check_wrap(cls):
+    host = QWidget()
+    host.setGeometry(40, 50, 590, 480)
+    host.show()
+    flush()
+
+    def create(text):
+        if cls is Message:
+            return Message.info(host, text, duration=0)
+        return Notification.info(host, text, text, duration=0)
+
+    for text in ("第一行\n第二行", "FileName" * 18, "较长的通知内容" * 12):
+        short = create("短")
+        tall = create(text)
+        last = create("末尾")
+        for popup in (short, tall, last):
+            advance(popup._slide, 100)
+            advance(popup._fade, 100)
+        assert tall.height() > short.height()
+        assert short.geometry().bottom() < tall.y() and tall.geometry().bottom() < last.y()
+        if cls is Notification:
+            assert tall._title_h > short._title_h and tall._msg_h > short._msg_h
+            assert tall._icon_y == short._icon_y and tall._msg_y > short._msg_y
+        short.close()
+        advance(tall._slide, 100)
+        advance(last._slide, 100)
+        assert tall.geometry().bottom() < last.y()
+        tall.close()
+        last.close()
+        flush()
+    host.close()
+    print(f"[通过] {cls.__name__} 多行、长文件名与中文折行，进出场后堆叠不重叠")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -169,6 +203,8 @@ def main():
         ThemeManager.instance().set_mode(mode)
         flush()
         check_confirm(host)
+        check_wrap(Message)
+        check_wrap(Notification)
     host.close()
 
 
