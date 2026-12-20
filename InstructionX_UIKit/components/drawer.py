@@ -15,9 +15,9 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QPoint,
-    QPropertyAnimation,
     QRect,
     QRectF,
+    QSignalBlocker,
     Qt,
     QVariantAnimation,
 )
@@ -67,7 +67,7 @@ class _Grip(QWidget):
     def __init__(self, drawer: "Drawer"):
         super().__init__(drawer._panel)
         self._drawer = drawer
-        self._dragging = False
+        self._offset = None
         self.setCursor(Qt.SizeHorCursor if drawer.position() in ("left", "right")
                        else Qt.SizeVerCursor)
         self._reposition()
@@ -85,17 +85,31 @@ class _Grip(QWidget):
             self.setGeometry(0, 0, panel.width(), _GRIP)
 
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton:
-            self._dragging = True
+        if event.button() == Qt.LeftButton and not self._drawer._closing:
+            # 记录按下点到实际边界的距离，避免第一次移动时跳过半个手柄。
+            panel = self._drawer.panel()
+            corner = panel.rect().topLeft()
+            if self._drawer.position() in ("left", "top"):
+                corner += QPoint(panel.width(), panel.height())
+            self._offset = panel.mapToGlobal(corner) - event.globalPosition().toPoint()
             event.accept()
 
     def mouseMoveEvent(self, event) -> None:
-        if not self._dragging:
-            return
-        self._drawer._drag_to(event.globalPosition().toPoint())
+        if self._offset is not None and event.buttons() & Qt.LeftButton:
+            self._drawer._drag_to(event.globalPosition().toPoint() + self._offset)
+            event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
-        self._dragging = False
+        if event.button() == Qt.LeftButton and self._offset is not None:
+            offset, self._offset = self._offset, None
+            self._drawer._drag_to(event.globalPosition().toPoint() + offset)
+            event.accept()
+
+    def event(self, event):
+        if event.type() in (QEvent.Hide, QEvent.UngrabMouse, QEvent.WindowDeactivate,
+                            QEvent.EnabledChange):
+            self._offset = None
+        return super().event(event)
 
 
 def _corner(path, rect, start_deg: float) -> None:
@@ -173,6 +187,7 @@ class Drawer(QDialog):
         self._position = position
         self._size = max(_MIN_SIZE, int(size))
         self._overlay_alpha = 0.0
+        self._progress = 0.0
         self._opened = False
         self._closing = False
 
@@ -211,9 +226,10 @@ class Drawer(QDialog):
         self._grip = _Grip(self) if resizable else None
         self._panel.hide()
 
-        self._anim = QPropertyAnimation(self._panel, b"pos", self)
+        self._anim = QVariantAnimation(self)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.setDuration(T("duration.slow"))
+        self._anim.valueChanged.connect(self._place_panel)
         self._anim.finished.connect(self._on_anim_finished)
         self._fade = QVariantAnimation(self)
         self._fade.setEasingCurve(QEasingCurve.OutCubic)
@@ -256,35 +272,29 @@ class Drawer(QDialog):
 
     def open(self) -> None:
         """打开抽屉（滑入动画，非阻塞）。"""
+        if self._opened and not self._closing and self.isVisible():
+            self.raise_()
+            return
         self._sync_geometry()
         self._closing = False
+        self._opened = True
+        self._place_panel(self._progress)
         self.show()
         self.raise_()
-        target, hidden = self._panel_positions()
-        self._panel.resize(target.size())
-        self._panel.move(hidden.topLeft())
         self._panel.show()
         if self._grip is not None:
             self._grip._reposition()
             self._grip.show()
-        self._anim.stop()
-        self._anim.setStartValue(hidden.topLeft())
-        self._anim.setEndValue(target.topLeft())
-        self._anim.start()
-        self._start_fade(1.0)
-        self._opened = True
+        self._transition(1.0)
 
     def close(self) -> None:  # noqa: A003 - 保持 QDialog 接口
         """关闭抽屉（滑出动画，结束后隐藏）。"""
         if not self.isVisible() or self._closing:
             return
         self._closing = True
-        _target, hidden = self._panel_positions()
-        self._anim.stop()
-        self._anim.setStartValue(self._panel.pos())
-        self._anim.setEndValue(hidden.topLeft())
-        self._anim.start()
-        self._start_fade(0.0)
+        if self._grip is not None:
+            self._grip.hide()
+        self._transition(0.0)
 
     def reject(self) -> None:
         """Esc / 右上角关闭：走滑出动画。"""
@@ -303,7 +313,7 @@ class Drawer(QDialog):
     def _panel_positions(self):
         """返回 (目标矩形, 隐藏矩形)。"""
         w, h = self.width(), self.height()
-        s = self._size
+        s = min(self._size, w if self._position in ("left", "right") else h)
         if self._position == "right":
             return QRect(w - s, 0, s, h), QRect(w, 0, s, h)
         if self._position == "left":
@@ -312,11 +322,25 @@ class Drawer(QDialog):
             return QRect(0, 0, w, s), QRect(0, -s, w, s)
         return QRect(0, h - s, w, s), QRect(0, h, w, s)
 
-    def _start_fade(self, end: float) -> None:
-        self._fade.stop()
-        self._fade.setStartValue(self._overlay_alpha)
-        self._fade.setEndValue(end)
-        self._fade.start()
+    def _place_panel(self, progress: float) -> None:
+        """只记录展开比例。窗口移动、缩放及反向操作都按当前边界定位。"""
+        self._progress = float(progress)
+        target, hidden = self._panel_positions()
+        target.translate((hidden.topLeft() - target.topLeft()) * (1.0 - self._progress))
+        resized = self._panel.size() != target.size()
+        self._panel.setGeometry(target)
+        if resized and self._grip is not None:
+            self._grip._reposition()
+        self.update()
+
+    def _transition(self, end: float) -> None:
+        for animation, start in ((self._anim, self._progress), (self._fade, self._overlay_alpha)):
+            animation.stop()
+            # 更新端点也会按上一次的播放时间发出中间值，避免短暂挪动面板和手柄。
+            with QSignalBlocker(animation):
+                animation.setStartValue(start)
+                animation.setEndValue(end)
+            animation.start()
 
     def _on_fade(self, value) -> None:
         self._overlay_alpha = float(value)
@@ -324,12 +348,20 @@ class Drawer(QDialog):
 
     def _on_anim_finished(self) -> None:
         if self._closing:
-            self._closing = False
-            self._opened = False
-            self._panel.hide()
             self.hide()
 
+    def hideEvent(self, event) -> None:
+        if self.isHidden():
+            self._anim.stop()
+            self._fade.stop()
+            self._closing = self._opened = False
+            self._overlay_alpha = self._progress = 0.0
+            self._panel.hide()
+        super().hideEvent(event)
+
     def _drag_to(self, global_pos: QPoint) -> None:
+        if self._closing:
+            return
         geo = self.geometry()
         if self._position == "right":
             new = geo.x() + geo.width() - global_pos.x()
@@ -341,21 +373,18 @@ class Drawer(QDialog):
             new = geo.y() + geo.height() - global_pos.y()
         limit = int((self.width() if self._position in ("left", "right")
                      else self.height()) * 0.9)
+        visible = self.rect().intersected(self._panel.geometry())
+        if new == (visible.width() if self._position in ("left", "right") else visible.height()):
+            return
+        self._anim.stop()
         self._size = max(_MIN_SIZE, min(int(new), max(_MIN_SIZE, limit)))
-        target, _hidden = self._panel_positions()
-        self._panel.setGeometry(target)
-        if self._grip is not None:
-            self._grip._reposition()
+        self._place_panel(1.0)
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parent() and event.type() in (
                 QEvent.Resize, QEvent.Move) and self.isVisible():
             self._sync_geometry()
-            if self._opened and not self._closing:
-                target, _hidden = self._panel_positions()
-                self._panel.setGeometry(target)
-                if self._grip is not None:
-                    self._grip._reposition()
+            self._place_panel(self._progress)
         return super().eventFilter(watched, event)
 
     def mousePressEvent(self, event) -> None:
