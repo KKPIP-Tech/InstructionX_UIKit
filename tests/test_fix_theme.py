@@ -254,6 +254,7 @@ def build_fix_page():
 @check("截图: 修复验证页亮/暗双主题 grab")
 def _():
     from PySide6.QtWidgets import QApplication, QPushButton
+    from tests.button_pixels import check_primary_button
 
     from InstructionX_UIKit import tokens as tk
     from InstructionX_UIKit.theme import ThemeManager
@@ -274,12 +275,8 @@ def _():
         path = SHOTS / f"fix_page_{mode}.png"
         assert_true(pm.save(str(path)), f"截图保存失败: {path}")
         img = pm.toImage()
-        # 主按钮中心像素 = 新主色
         btn = win.findChild(QPushButton, "primaryBtn")
-        center = btn.mapTo(win, btn.rect().center())
-        px = img.pixelColor(center.x(), center.y())
-        assert_true(near(px, expect_primary, tol=20),
-                    f"{mode} 主按钮背景应为 {expect_primary}，实际 {px.name()}")
+        check_primary_button(img, win, btn, expect_primary, 20)
         # 与令牌一致（即配色确实来自 tokens）
         assert_eq(tk.LIGHT["color.primary"] if mode == "light"
                   else tk.DARK["color.primary"], expect_primary)

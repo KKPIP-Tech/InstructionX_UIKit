@@ -448,7 +448,8 @@ def _():
     tm = ThemeManager.instance()
     SHOTS.mkdir(parents=True, exist_ok=True)
 
-    from PySide6.QtWidgets import QTabWidget
+    from PySide6.QtWidgets import QPushButton, QTabWidget
+    from tests.button_pixels import check_primary_button
 
     win = build_showcase()
     win.show()
@@ -466,6 +467,11 @@ def _():
         if not pm.save(str(path)):
             raise AssertionError(f"截图保存失败: {path}")
         grabbed[mode] = pm.toImage()
+        primary = [w for w in win.findChildren(QPushButton)
+                   if w.property("variant") == "primary"]
+        assert primary, "展示页缺少主按钮"
+        colors = tk.LIGHT if mode == "light" else tk.DARK
+        check_primary_button(grabbed[mode], win, primary[0], colors["color.primary"], 16)
         # 翻到日历页补拍一张，验证 QCalendarWidget 主题化
         if tabs is not None:
             tabs.setCurrentIndex(1)
@@ -485,7 +491,7 @@ def _():
         if not path.exists() or path.stat().st_size < 4096:
             raise AssertionError(f"截图缺失或过小: {path}")
 
-    # 像素比对 1：窗口背景应贴近 bg.base（亮 #FFFFFF / 暗 #1B1F27）
+    # 窗口背景应贴近 bg.base（亮 #FFFFFF / 暗 #1B1F27）
     def near(px, hex_color, tol=12):
         from PySide6.QtGui import QColor
         qc = QColor(hex_color)
@@ -501,21 +507,6 @@ def _():
         raise AssertionError(f"暗色背景采样异常: {bg_d.getRgb()}")
     if bg_l.getRgb() == bg_d.getRgb():
         raise AssertionError("亮暗截图背景必须不同")
-
-    # 像素比对 2：主按钮中心应贴近 color.primary
-    from PySide6.QtWidgets import QPushButton
-
-    primary = [w for w in win.findChildren(QPushButton)
-               if w.property("variant") == "primary"]
-    if primary:
-        btn = primary[0]
-        center = btn.mapTo(win, btn.rect().center())
-        pl = grabbed["light"].pixelColor(center.x(), center.y())
-        pd = grabbed["dark"].pixelColor(center.x(), center.y())
-        if not near(pl, tk.LIGHT["color.primary"], tol=16):
-            raise AssertionError(f"亮色主按钮采样异常: {pl.getRgb()}")
-        if not near(pd, tk.DARK["color.primary"], tol=16):
-            raise AssertionError(f"暗色主按钮采样异常: {pd.getRgb()}")
 
     print(f"  截图: {SHOTS / 'core_light.png'}")
     print(f"  截图: {SHOTS / 'core_dark.png'}")
