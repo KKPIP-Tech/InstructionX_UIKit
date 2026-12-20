@@ -299,8 +299,10 @@ def main():
     window.resize(1440, 900)
     window.show()
     window.navigate("blueprint")
-    QTest.qWait(600)
     try:
+        # 首次初始化桌面与画布的时间不计入后续各个拖动帧的等待上限。
+        assert QTest.qWaitForWindowExposed(window, 5000), "蓝图测试窗口未实际显示"
+        QTest.qWait(600)
         if args.client:
             assert window.windowHandle().isExposed()
         else:
