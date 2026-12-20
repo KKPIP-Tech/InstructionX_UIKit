@@ -144,6 +144,9 @@ def check_resume(host):
         if cls is P.CubeRotator:
             assert not widget._auto.isActive()
         handle.pause()
+        if cls in (P.FlipCard, P.CubeRotator, P.CoverFlow):
+            assert getattr(widget, method)(*params) is None
+            assert widget._anim is handle
         widget.hide()
         widget.show()
         assert handle.state() == QAbstractAnimation.Paused
