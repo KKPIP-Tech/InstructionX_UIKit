@@ -209,6 +209,26 @@ def _():
     assert vector_ms < reference_ms / 2, (reference_ms, vector_ms)
 
 
+@check("分批聚集与大桶切片保持只读、跨步、反向数据的极值下标")
+def _():
+    rng = np.random.default_rng(20261220)
+    for n, buckets in ((260003, 5), (210017, 2001), (300001, 4), (131072, 2048)):
+        values = rng.normal(size=n)
+        values[7::1753] = np.nan
+        values[12::719] = np.inf
+        values[22::716] = -np.inf
+        values.setflags(write=False)
+        for view in (values, values[::-1], values[2::3]):
+            actual, count = bucket_sample(view, buckets)
+            expected = reference(view, buckets)
+            assert count == len(expected)
+            assert_entries(actual, expected)
+    # 同宽分组必须使用调用者提供的起点，不能把不连续范围推算成等分区间。
+    parts = [(4, 7), (21, 52), (107, 110), (210, 241)]
+    assert sampling._blocked_numpy_extrema(values, parts) == _reference_blocked_extrema(values, parts)
+    assert bucket_sample(np.ones((97, 2)), 9) == (None, 0)
+
+
 def _expanded_extrema(values, bounds):
     starts = np.asarray([start for start, _end in bounds], dtype=np.int64)
     ends = np.asarray([end for _start, end in bounds], dtype=np.int64)
@@ -252,6 +272,9 @@ def _():
                 function(values, bounds)
             samples.append((time.perf_counter() - started) * 1000 / 20)
         timings[name] = min(samples)
+    print(f"  极值分桶每次 {timings['current']:.4f} 毫秒，"
+          f"对照 {timings['expanded']:.4f} 毫秒，"
+          f"耗时比 {timings['current'] / timings['expanded']:.1%}")
     assert timings["current"] < timings["expanded"] * 0.85, timings
 
 
