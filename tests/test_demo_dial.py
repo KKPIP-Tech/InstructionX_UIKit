@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDial
+from PySide6.QtWidgets import QApplication, QDial, QLCDNumber, QProgressBar, QSlider
 
 from demo.main_window import MainWindow
 from demo.pages.basic_widgets import _FlatDial
@@ -125,6 +125,25 @@ def check_gestures(dial):
     assert dial.value() == 20
 
 
+def check_values(page, dial):
+    slider = page.findChild(QSlider)
+    bar = page.findChild(QProgressBar)
+    lcd = page.findChild(QLCDNumber)
+    assert slider.value() == dial.value() == bar.value() == lcd.intValue() == 40
+    for source in (slider, dial):
+        for value in range(101):
+            source.setValue(value)
+            assert slider.value() == dial.value() == bar.value() == lcd.intValue() == value
+    QTest.mousePress(dial, Qt.LeftButton, pos=point(dial, -135))
+    for degrees in range(-135, 136, 5):
+        QTest.mouseMove(dial, point(dial, degrees))
+        assert slider.value() == dial.value() == bar.value() == lcd.intValue()
+    QTest.mouseRelease(dial, Qt.LeftButton, pos=point(dial, 135))
+    QTest.keyClick(slider, Qt.Key_Home)
+    assert slider.value() == dial.value() == bar.value() == lcd.intValue() == 0
+    print("[通过] 两个方向逐值设置、拖动中与键盘操作后四个控件同步")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     theme = ThemeManager.instance()
@@ -137,6 +156,8 @@ def main():
     dial = page.findChild(QDial)
     assert isinstance(dial, _FlatDial)
     app.processEvents()
+    page.ensureWidgetVisible(dial)
+    check_values(page, dial)
     for mode in ("light", "dark"):
         theme.set_mode(mode)
         theme.apply(app)
