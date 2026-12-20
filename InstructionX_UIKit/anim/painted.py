@@ -1882,6 +1882,8 @@ class ScrollReveal(QScrollArea):
         self._threshold = float(threshold)
         self._revealed = set()
         self._pre_hidden = {}   # 被预隐藏的子控件 → 原 QSizePolicy
+        self._fades = {}
+        self._scanning = False
         self._scan_retries = 0
         self._scan_timer = QTimer(self)
         self._scan_timer.setSingleShot(True)
@@ -1893,11 +1895,9 @@ class ScrollReveal(QScrollArea):
 
     def setContent(self, content: QWidget):
         """设置内容控件并对其直接子控件启用渐显。"""
-        for child in self._pre_hidden:
-            try:
-                child.show()
-            except RuntimeError:
-                pass
+        self._scan_timer.stop()
+        for child in tuple(self._pre_hidden):
+            self._restore_child(child)
         self._revealed.clear()
         self._pre_hidden.clear()
         self._scan_retries = 0
@@ -1919,10 +1919,12 @@ class ScrollReveal(QScrollArea):
 
     def hideEvent(self, event):
         self._scan_timer.stop()
+        for child in tuple(self._fades):
+            self._restore_child(child)
         super().hideEvent(event)
 
     def _scan(self):
-        if not _shiboken_is_valid(self):
+        if not _shiboken_is_valid(self) or self._scanning:
             return
         content = self.widget()
         if content is None or not self.isVisible():
@@ -1935,23 +1937,33 @@ class ScrollReveal(QScrollArea):
                 self._scan_timer.start(30)
             return
         self._scan_retries = 0
+        self._scanning = True
+        try:
+            self._scan_children(content, viewport)
+        finally:
+            self._scanning = False
+
+    def _scan_children(self, content, viewport):
         vh = max(1, viewport.height())
         sb = self.verticalScrollBar()
         # 已滚到底（或不可滚动）时，视口内的子控件一律渐显——否则顶边
         # 永远到不了阈值线的矮块会卡在 opacity=0（不渲染）。
         at_end = sb.value() >= sb.maximum()
-        for child in content.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
-            if child in self._revealed:
+        children = [child for child in content.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+                    if not isinstance(child, _SnapshotOverlay) and not child.isWindow()]
+        self._revealed.intersection_update(children)
+        for removed in self._pre_hidden.keys() - set(children):
+            self._restore_child(removed)
+        for child in children:
+            if child in self._revealed or (child.isHidden() and child not in self._pre_hidden):
                 continue
             # 视口判定统一用 mapTo(viewport) 的视口坐标系
             top = child.mapTo(viewport, QPoint(0, 0)).y()
             bottom = top + child.height()
             if bottom <= 0:
                 # 已滚过视口上方：直接置为可见（无需再播动画）
-                self._revealed.add(child)
                 self._reveal(child, instant=True)
             elif top < vh and (top < vh * self._threshold or at_end):
-                self._revealed.add(child)
                 self._reveal(child)
             else:
                 self._pre_hide(child)
@@ -1962,12 +1974,27 @@ class ScrollReveal(QScrollArea):
             return
         if child.isHidden():
             return  # 外部已隐藏的控件不接管
-        sp = QSizePolicy(child.sizePolicy())
+        self._pre_hidden[child] = child.sizePolicy()
+        sp = QSizePolicy(self._pre_hidden[child])
         if not sp.retainSizeWhenHidden():
             sp.setRetainSizeWhenHidden(True)
             child.setSizePolicy(sp)
         child.hide()
-        self._pre_hidden[child] = sp
+
+    def _restore_child(self, child):
+        fade = self._fades.pop(child, None)
+        if fade is not None:
+            overlay, anim = fade
+            if _shiboken_is_valid(anim):
+                anim.stop()
+            if _shiboken_is_valid(overlay):
+                overlay.hide()
+                overlay.deleteLater()
+        policy = self._pre_hidden.pop(child, None)
+        if policy is not None and _shiboken_is_valid(child):
+            child.setSizePolicy(policy)
+            if child.parentWidget() is self.widget():
+                child.show()
 
     def _reveal(self, child, instant=False):
         """渐显一个子控件；``instant=True`` 时直接显示（已滚过视口的情况）。
@@ -1976,46 +2003,24 @@ class ScrollReveal(QScrollArea):
         结束换回原控件——快照抓取对隐藏控件同样有效，全程无
         QGraphicsOpacityEffect。
         """
-        orig_policy = self._pre_hidden.pop(child, None)
+        if not instant:
+            self._pre_hide(child)
+        self._revealed.add(child)
         if instant:
-            if orig_policy is not None:
-                child.setSizePolicy(orig_policy)
-            child.show()
+            self._restore_child(child)
             return
-        if orig_policy is None and not child.isHidden():
-            # 直接进入视口（从未被预隐藏）：先隐藏再快照淡入
-            sp = QSizePolicy(child.sizePolicy())
-            if not sp.retainSizeWhenHidden():
-                sp.setRetainSizeWhenHidden(True)
-                child.setSizePolicy(sp)
-            child.hide()
-            orig_policy = sp  # 结束后还原用户原策略
         pixmap = _grab_pixmap(child)
         overlay = _SnapshotOverlay(child, pixmap, margin=1)
         overlay.opacity = 0.0
 
-        def _finish(c=child, o=overlay, p=orig_policy):
-            if p is not None:
-                try:
-                    c.setSizePolicy(p)
-                except RuntimeError:
-                    pass
-            try:
-                c.show()
-            except RuntimeError:
-                pass
-            try:
-                o.hide()
-                o.deleteLater()
-            except RuntimeError:
-                pass
+        def _fade(v):
+            if _shiboken_is_valid(overlay):
+                overlay.opacity = float(v)
+                overlay.update()
 
-        def _fade(v, o=overlay):
-            o.opacity = float(v)
-            o.update()  # opacity 是普通属性，须显式触发逐帧重绘
-
-        _run_anim(self, DURATION["normal"], EASING["standard"],
-                  _fade, on_finish=_finish)
+        anim = _run_anim(self, DURATION["normal"], EASING["standard"],
+                         _fade, on_finish=lambda: self._restore_child(child))
+        self._fades[child] = (overlay, anim)
 
 
 # ---------------------------------------------------------------------------
