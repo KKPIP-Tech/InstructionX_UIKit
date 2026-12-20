@@ -91,6 +91,49 @@ def check_drag(host):
     print("[通过] 预算滑块抓取偏移、预算墙、越界反馈、取消与松手提交")
 
 
+def check_notifications(host):
+    group = BudgetSliderGroup(specs=[BudgetSpec("甲", value=25), BudgetSpec("乙", value=50)],
+                              cap=90, parent=host)
+    group.show()
+    slider = group.row(0).slider
+    rows, values, budgets, limits = [], [], [], []
+    group.valueChanged.connect(lambda i, value: rows.append((i, value)))
+    group.valuesChanged.connect(values.append)
+    group.budgetChanged.connect(lambda *args: budgets.append(args))
+    group.limitReached.connect(limits.append)
+    QTest.keyClick(slider, Qt.Key_Right)
+    QTest.keyClick(slider, Qt.Key_Shift)
+    assert rows == [(0, 26)] and values == [[26, 50]] and budgets == [(76, 90, 14)]
+    QTest.keyClick(slider, Qt.Key_End)
+    QTest.keyClick(slider, Qt.Key_End)
+    assert group.values() == [40, 50] and rows[-1] == (0, 40)
+    assert len(values) == len(budgets) == len(rows) == 2 and limits == [0, 0]
+    group.set_values([85, 72])
+    assert values[-1] == group.values() == [49, 41] and budgets[-1] == (90, 90, 0)
+    assert rows[-2:] == [(0, 49), (1, 41)] and len(values) == 3
+    group.set_values([49, 41])
+    assert len(values) == len(budgets) == 3
+    group.set_cap(28)
+    assert group.total == 28 and budgets[-1] == (28, 28, 0)
+    assert values[-1] == group.values() and len(values) == 4
+    assert all(sum(items) <= 90 for items in values)
+    before = group.values()
+    try:
+        group.set_values([8, float("nan")])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("未拒绝非法数值")
+    assert group.values() == before
+    group.valueChanged.connect(lambda *_: group.clear())
+    group.set_values([7, 10])
+    assert not group.rows
+    slider.setValue(5)
+    assert not group.rows and len(values) == 4
+    group.hide()
+    print("[通过] 键盘单次通知、批量回填和调整上限只公布最终值，回调中重建安全")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -102,6 +145,7 @@ def main():
         theme.set_mode(mode)
         app.processEvents()
         check_drag(host)
+        check_notifications(host)
     host.close()
 
 
