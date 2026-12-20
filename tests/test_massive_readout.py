@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import ThemeManager, set_font
 from demo.pages.charts import MassiveDataDemo
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
@@ -36,6 +36,36 @@ def verify_layout(demo):
     assert label.geometry().bottom() < demo._plot.geometry().top()
     assert demo._plot.geometry().bottom() < demo.panel.geometry().top()
     return widths
+
+
+def verify_wrapped_height(demo):
+    """放大说明和读数，模拟平台字体度量较大时窄窗需要的额外行数。"""
+    hint = demo.layout().itemAt(1).widget()
+    assert hint.wordWrap()
+    previous = (hint.styleSheet(), demo.readout.styleSheet())
+    try:
+        set_font(hint, "title.md")
+        set_font(demo.readout, "lg")
+        demo.resize(380, 740)
+        wait_until(lambda: (
+            demo.minimumHeight() == demo.layout().totalHeightForWidth(demo.width())
+            and hint.height() >= hint.heightForWidth(hint.width())
+            and demo._plot.geometry().bottom() < demo.panel.y()
+        ), "大字体下的说明、图表和参数区未完整排开")
+        assert demo.width() == 380 and demo._plot.height() >= 340
+        assert demo.readout.geometry().bottom() < hint.y()
+        assert hint.geometry().bottom() < demo._plot.y()
+        assert demo.panel.geometry().bottom() < demo.height()
+        verify_layout(demo)
+        narrow = demo.minimumHeight()
+    finally:
+        hint.setStyleSheet(previous[0])
+        demo.readout.setStyleSheet(previous[1])
+    demo.resize(980, 740)
+    wait_until(lambda: (demo.minimumHeight() < narrow
+                        and demo.minimumHeight() == demo.layout().totalHeightForWidth(980)),
+               "窗口变宽后没有回收窄窗预留高度")
+    verify_layout(demo)
 
 
 def exercise(backend):
@@ -119,6 +149,7 @@ def exercise(backend):
         QTest.qWait(60)
         verify_layout(demo)
         assert "实测入图" not in demo.readout.text()
+        verify_wrapped_height(demo)
         print(f"[通过] {backend} 静态、缓冲待写、入图频率、绘制阶段和切页恢复")
     finally:
         demo.stop()
