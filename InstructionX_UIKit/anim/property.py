@@ -141,10 +141,32 @@ def _ease(opts: dict, key: str = "standard") -> QEasingCurve:
     return QEasingCurve(e)
 
 
+class _AnimationLifetime(QObject):
+    """运行时由目标保活，信号分发结束后释放已停止的独立动画。"""
+
+    def __init__(self, anim):
+        super().__init__(anim)
+        anim.stateChanged.connect(self._on_state)
+        if anim.state() == QAbstractAnimation.Stopped:
+            QTimer.singleShot(0, self, self._release)
+
+    def _on_state(self, state, _old):
+        if state == QAbstractAnimation.Stopped:
+            QTimer.singleShot(0, self, self._release)
+
+    def _release(self):
+        anim = self.parent()
+        if anim is not None and anim.group() is None and anim.state() == QAbstractAnimation.Stopped:
+            anim.setParent(None)
+
+
 def _own(target: QObject, anim):
-    """防止动画对象被 GC：无 parent 时挂到 target 下，然后返回动画。"""
-    if isinstance(anim, QObject) and anim.parent() is None and isinstance(target, QObject):
-        anim.setParent(target)
+    """保留外部仍持有的动画句柄，不让停止的动画积压在控件下。"""
+    if isinstance(anim, QAbstractAnimation):
+        if anim.parent() is None and isinstance(target, QObject):
+            anim.setParent(target)
+        if not hasattr(anim, "_uik_lifetime"):
+            anim._uik_lifetime = _AnimationLifetime(anim)
     return anim
 
 
@@ -789,9 +811,9 @@ class _SnapSession:
         target.installEventFilter(guard)
         self._guard = guard
         try:
-            target.destroyed.connect(self.abort)
+            self._connection = target.destroyed.connect(self.abort)
         except (RuntimeError, TypeError):
-            pass
+            self._connection = None
 
     def _clear_guard(self) -> None:
         """释放删除哨兵回调：目标存活期间不持有会话引用。"""
@@ -799,6 +821,13 @@ class _SnapSession:
         if guard is not None:
             guard.callback = None
             self._guard = None
+            if _shiboken_is_valid(guard):
+                if _shiboken_is_valid(self.target):
+                    self.target.removeEventFilter(guard)
+                guard.deleteLater()
+        if self._connection is not None and _shiboken_is_valid(self.target):
+            QObject.disconnect(self._connection)
+        self._connection = None
 
     def finish(self, end_hidden=None) -> None:
         if self._done:
@@ -855,7 +884,8 @@ class _SnapAnimation(QVariantAnimation):
         # 句柄被 deleteLater / 随目标销毁时 destroyed 在本机 PySide6 不
         # 保证触达 Python 接收方：加 DeferredDelete 哨兵兜底还原目标
         guard = _DeleteGuard(self)
-        guard.callback = lambda: self._teardown(final=False)
+        guard.callback = self._on_destroyed
+        self._guard = guard
         self.installEventFilter(guard)
 
     # -- 结束处理 ----------------------------------------------------------
@@ -867,11 +897,11 @@ class _SnapAnimation(QVariantAnimation):
         if new == QAbstractAnimation.Stopped and not self._finished:
             # 自然结束时 stateChanged 与 finished 同步连续发射；
             # 延迟一拍即可区分手动停止（abort）与自然结束（final）
-            QTimer.singleShot(0, self._abort_if_unfinished)
+            QTimer.singleShot(0, self, self._abort_if_unfinished)
 
     def _abort_if_unfinished(self) -> None:
         try:
-            if not self._finished:
+            if not self._finished and self.state() == QAbstractAnimation.Stopped:
                 self._teardown(final=False)
         except RuntimeError:
             pass
@@ -880,6 +910,7 @@ class _SnapAnimation(QVariantAnimation):
         self._teardown(final=False)
 
     def _teardown(self, final: bool) -> None:
+        self._guard.callback = None
         sessions, self._sessions = self._sessions, []
         overlays, self._overlays = self._overlays, []
         if final and self.on_finalize is not None:
@@ -887,7 +918,7 @@ class _SnapAnimation(QVariantAnimation):
                 self.on_finalize()
             except RuntimeError:
                 pass
-            self.on_finalize = None
+        self.on_finalize = None
         for session in sessions:
             if final:
                 session.finish(self._end_hidden)
@@ -1406,7 +1437,7 @@ class _HoverLiftFilter(QObject):
         anim.setEasingCurve(self._easing)
         anim.valueChanged.connect(lambda v: self._apply(float(v)))
         anim.start()
-        self._anim = anim
+        self._anim = _own(self._target, anim)
 
     def _settle(self, *_args) -> None:
         session, self._session = self._session, None
@@ -1429,7 +1460,7 @@ class _HoverLiftFilter(QObject):
         anim.valueChanged.connect(lambda v: self._apply(start_k * (1.0 - float(v))))
         anim.finished.connect(self._clear)
         anim.start()
-        self._anim = anim
+        self._anim = _own(self._target, anim)
 
     def _clear(self, *_args) -> None:
         self._session = None
@@ -1618,7 +1649,7 @@ class _RippleFilter(QObject):
         )
         anim.finished.connect(self.overlay.clear)
         anim.start()
-        self._anim = anim
+        self._anim = _own(self.overlay, anim)
         return anim
 
 
@@ -1927,7 +1958,7 @@ def flash_highlight(target, **opts):
 
     anim.finished.connect(_cleanup)
     anim.stateChanged.connect(
-        lambda new, _old: QTimer.singleShot(0, _cleanup)
+        lambda new, _old: QTimer.singleShot(0, overlay, _cleanup)
         if new == QAbstractAnimation.Stopped else None)
     anim.destroyed.connect(_cleanup)
     anim.start()
