@@ -14,7 +14,8 @@ import math
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QSlider, QStyle, QStyleOptionSlider, QToolTip, QWidget
 
 from InstructionX_UIKit import components as C
 from InstructionX_UIKit.theme import T, ThemeManager
@@ -74,6 +75,74 @@ def check_circle(host):
     print("[通过] 三种环形进度条从十二点顺时针推进，检查已填和未填弧段")
 
 
+def check_slider(host):
+    for size in ("sm", "md", "lg", None):
+        for vertical in (False, True):
+            for direction in (Qt.LeftToRight, Qt.RightToLeft):
+                for reverse in (False, True):
+                    orientation = Qt.Vertical if vertical else Qt.Horizontal
+                    if size:
+                        sl = C.Slider(size=size, parent=host)
+                        sl.setFixedWidth(230)
+                        thickness = sl.height()
+                        sl.show()
+                        sl.setOrientation(orientation)
+                        assert sorted([sl.width(), sl.height()]) == [thickness, 230]
+                    else:
+                        sl = QSlider(orientation, parent=host)
+                        sl.resize(28, 230) if vertical else sl.resize(230, 28)
+                    sl.setRange(-25, 75)
+                    sl.setLayoutDirection(direction)
+                    sl.setInvertedAppearance(reverse)
+                    sl.show()
+                    flipped = bool(vertical or direction == Qt.RightToLeft) != reverse
+                    for enabled in (True, False):
+                        sl.setEnabled(enabled)
+                        for percent in (0, 25, 50, 75, 100):
+                            sl.setValue(percent - 25)
+                            opt = QStyleOptionSlider()
+                            sl.initStyleOption(opt)
+                            knob = sl.style().subControlRect(
+                                QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, sl)
+                            axis = knob.center().y() if vertical else knob.center().x()
+                            span = 230 - (knob.height() if vertical else knob.width())
+                            expected = 115 + (50 - percent if flipped else percent - 50) * span / 100
+                            assert abs(axis - expected) <= 1.5, (axis, expected)
+                            image = sl.grab().toImage()
+                            dpr = image.devicePixelRatio()
+                            for pos in range(12, 222, 8):
+                                if abs(pos - axis) < 15:
+                                    continue
+                                x, y = (sl.width() // 2, pos) if vertical else (pos, sl.height() // 2)
+                                token = "color.bg.muted"
+                                if (pos < axis) != flipped:
+                                    token = "color.primary" if enabled else "color.text.disabled"
+                                got = image.pixelColor(round(x * dpr), round(y * dpr))
+                                assert got == QColor(T(token)), (
+                                    size, vertical, direction, reverse, enabled, percent, pos, got, token)
+                    sl.hide()
+    print("[通过] 滑块切换方向、反向、禁用及双向排版，手柄两侧逐段核对")
+
+def check_tracking(host):
+    slider = C.Slider(value=10, parent=host)
+    slider.resize(240, slider.height())
+    slider.setTracking(False)
+    slider.show()
+    opt = QStyleOptionSlider()
+    slider.initStyleOption(opt)
+    start = slider.style().subControlRect(
+        QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, slider).center()
+    end = QPoint(180, start.y())
+    QTest.mousePress(slider, Qt.LeftButton, pos=start)
+    QTest.mouseMove(slider, end)
+    assert slider.value() == 10 and slider.sliderPosition() > 65
+    assert QToolTip.text() == str(slider.sliderPosition())
+    QTest.mouseRelease(slider, Qt.LeftButton, pos=end)
+    assert slider.value() == slider.sliderPosition() > 65
+    slider.hide()
+    print("[通过] 关闭跟踪时按手柄实时位置提示，松手才提交数值")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -86,6 +155,8 @@ def main():
         app.processEvents()
         check_progress(host)
         check_circle(host)
+        check_slider(host)
+        check_tracking(host)
     host.close()
 
 
