@@ -25,7 +25,10 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
-from ._model_view import close_table_editor, model_replacement, table_cursor_target
+from ._model_view import (
+    MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, model_replacement,
+    table_cursor_target,
+)
 
 __all__ = ["DataGrid"]
 
@@ -61,7 +64,7 @@ class DataGrid(QTableView):
         super().__init__(parent)
         if accessible_name is not None:
             self.setAccessibleName(str(accessible_name))
-        self._row_height = max(16, int(row_height))
+        self._row_height = max(MIN_ROW_HEIGHT, int(row_height))
         self._empty_text = str(empty_text)
         self._loading = False
         self._loading_text = "正在加载"
@@ -89,9 +92,7 @@ class DataGrid(QTableView):
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
 
         vertical = self.verticalHeader()
-        vertical.setVisible(False)
-        vertical.setSectionResizeMode(QHeaderView.Fixed)
-        vertical.setDefaultSectionSize(self._row_height)
+        configure_fixed_rows(vertical, self._row_height)
 
         horizontal = self.horizontalHeader()
         horizontal.setHighlightSections(False)
@@ -136,9 +137,7 @@ class DataGrid(QTableView):
         frozen_header.setSectionsClickable(True)
         frozen_header.sectionResized.connect(self._on_frozen_resize)
         frozen_header.sectionClicked.connect(self._sort_frozen_column)
-        self._frozen_view.verticalHeader().setVisible(False)
-        self._frozen_view.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        self._frozen_view.verticalHeader().setDefaultSectionSize(self._row_height)
+        configure_fixed_rows(self._frozen_view.verticalHeader(), self._row_height)
         self._frozen_view.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self._frozen_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self._frozen_view.hide()
@@ -635,7 +634,7 @@ class DataGrid(QTableView):
 
     def set_row_height(self, height: int) -> None:
         """设置统一数据行高，最小值为 16px。"""
-        self._row_height = max(16, int(height))
+        self._row_height = max(MIN_ROW_HEIGHT, int(height))
         self.verticalHeader().setDefaultSectionSize(self._row_height)
         self._frozen_view.verticalHeader().setDefaultSectionSize(self._row_height)
         self.viewport().update()
