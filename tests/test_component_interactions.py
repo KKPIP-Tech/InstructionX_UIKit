@@ -608,6 +608,92 @@ def check_tour(a):
     flush()
 
 
+def check_feedback(a):
+    from PySide6.QtWidgets import QDialog, QPushButton
+
+    h = a.host
+    alert = a.open(C.Alert(title="提示", description="等待操作", parent=h), 382, 96)
+    alert.set_type("warning")
+    alert.set_description("需要处理")
+    assert alert.type() == "warning"
+    a.changed(alert)
+
+    dialog = C.Dialog(parent=h, title="确认")
+    dialog.set_text("是否继续")
+    dialog.show()
+    flush()
+    a.before = dialog.grab().toImage()
+    dialog.set_title("再次确认")
+    dialog.set_text("请检查选择的内容")
+    QTest.mouseClick(dialog.cancel_button(), Qt.LeftButton)
+    assert dialog.result() == QDialog.Rejected and not dialog.isVisible()
+    dialog.show()
+    flush()
+    a.changed(dialog)
+
+    drawer = C.Drawer(parent=h, title="面板", position="left", size=255)
+    drawer.open()
+    complete(drawer)
+    assert drawer.panel().isVisible()
+    a.before = drawer.grab().toImage()
+    drawer.close()
+    drawer._anim.setCurrentTime(drawer._anim.duration() // 2)
+    mid = drawer.panel().pos()
+    drawer.open()
+    assert drawer.panel().pos() == mid
+    complete(drawer)
+    drawer.set_title("重新打开")
+    a.changed(drawer)
+
+    anchor = QPushButton("操作", h)
+    anchor.setGeometry(245, 142, 84, 32)
+    anchor.show()
+    flush()
+    popup = C.Popconfirm(anchor, "确认操作", parent=h)
+    accepted = []
+    popup.confirmed.connect(lambda: accepted.append(True))
+    popup.show_popup()
+    flush()
+    a.before = popup.grab().toImage()
+    QTest.mouseClick(popup.ok_button(), Qt.LeftButton)
+    assert accepted == [True] and not popup.isVisible()
+    popup.ok_button().setText("继续处理")
+    popup.show_popup()
+    flush()
+    a.changed(popup)
+
+    card = C.Popover("标题", "内容", parent=h)
+    card.show_for(anchor, "bottom")
+    complete(card)
+    a.before = card.grab().toImage()
+    card.hide()
+    card.set_title("另一个标题")
+    card.show_for(anchor, "top")
+    complete(card)
+    assert card.isVisible() and card.windowOpacity() == 1
+    a.changed(card)
+    anchor.deleteLater()
+    flush()
+
+    for cls in (C.Message, C.Notification):
+        widget = (cls.info(h, "消息", duration=0) if cls is C.Message
+                  else cls.info(h, "通知", "待办", duration=0))
+        start = widget.pos()
+        widget._slide.setCurrentTime(widget._slide.duration() // 2)
+        assert widget.pos() != start
+        complete(widget)
+        assert widget.pos() == widget._target_pos() and widget.windowOpacity() == 1
+        assert not widget.grab().isNull()
+        widget.dismiss()
+        widget._fade.setCurrentTime(widget._fade.duration() // 2)
+        assert 0 < widget.windowOpacity() < 1
+        widget._fade.setCurrentTime(widget._fade.duration())
+        assert not widget.isVisible() and widget not in cls._active
+        a.seen.add(type(widget).__name__)
+        widget.deleteLater()
+        flush()
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -615,6 +701,8 @@ def main():
     host = QWidget()
     host.setGeometry(80, 60, 740, 570)
     host.show()
+    exported = {name for name, cls in vars(C).items()
+                if not name.startswith("_") and isinstance(cls, type) and issubclass(cls, QWidget)}
     for mode in ("light", "dark"):
         theme.set_mode(mode)
         flush()
@@ -627,6 +715,8 @@ def main():
         check_step_hits(a)
         check_data(a)
         check_tour(a)
+        check_feedback(a)
+        assert a.seen == exported, f"控件清单与逐项验证不一致：{sorted(a.seen ^ exported)}"
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
