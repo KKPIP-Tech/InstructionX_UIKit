@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import sys
+import time
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -21,6 +22,21 @@ def idle(chat):
     assert not chat._follow_timer.isActive() and not chat._follow_pending
 
 
+def minimize(host):
+    """等窗口管理器真正收起窗口，避免还原请求被迟到的最小化覆盖。"""
+    host.showMinimized()
+    deadline = time.monotonic() + 2.5
+    while (not host.isMinimized() or host.windowHandle().isExposed()) and time.monotonic() < deadline:
+        QTest.qWait(10)
+    assert host.isMinimized() and not host.windowHandle().isExposed(), "对话窗口未实际最小化"
+
+
+def restore(host):
+    host.showNormal()
+    assert QTest.qWaitForWindowExposed(host, 2500), "对话窗口未实际还原"
+    assert not host.isMinimized()
+
+
 def verify(embedded):
     if embedded:
         host = QWidget()
@@ -35,13 +51,14 @@ def verify(embedded):
     bubble = chat._bubbles[0]
     host.show()
     try:
+        assert QTest.qWaitForWindowExposed(host, 2500)
         QTest.qWait(100)
         assert chat.isVisible() and not host.isMinimized()
         with (patch.object(bubble.view, "append_markdown", wraps=bubble.view.append_markdown) as append,
               patch.object(bubble, "set_stats_text", wraps=bubble.set_stats_text) as stats):
             chat.append_to_message(0, " 先到")
             assert chat._render_timer.isActive() and chat._stats_timer.isActive()
-            host.showMinimized()
+            minimize(host)
             QTest.qWait(100)
             assert host.isMinimized()
             idle(chat)
@@ -57,7 +74,7 @@ def verify(embedded):
             assert finished is not None and chat.messages()[0]["content"] == "起始 先到 **后到**"
             idle(chat)
             assert not append.called and not stats.called and bubble.view.markdown() == "起始"
-            host.showNormal()
+            restore(host)
             QTest.qWait(160)
             assert not host.isMinimized() and chat._stats[0]["finished"] == finished
             append.assert_called_once_with(" 先到 **后到**")
@@ -68,9 +85,9 @@ def verify(embedded):
             append.reset_mock()
             stats.reset_mock()
             chat.on_ui_deactivated()
-            host.showMinimized()
+            minimize(host)
             chat.append_to_message(0, " 继续")
-            host.showNormal()
+            restore(host)
             if embedded:
                 chat.hide()
                 chat.show()
@@ -86,10 +103,10 @@ def verify(embedded):
 
             if embedded:
                 append.reset_mock()
-                host.showMinimized()
+                minimize(host)
                 chat.hide()
                 chat.append_to_message(0, " 再次显示")
-                host.showNormal()
+                restore(host)
                 QTest.qWait(165)
                 assert not append.called and not chat.isVisible()
                 idle(chat)
@@ -123,6 +140,7 @@ def verify_first_scroll():
     viewport.installEventFilter(observer)
     try:
         chat.show()
+        assert QTest.qWaitForWindowExposed(chat, 2500)
         QTest.qWait(160)
         assert bar.maximum() > 0 and bar.value() == bar.maximum()
         for i in range(12):
