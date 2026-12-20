@@ -486,6 +486,7 @@ def _build_assets(tokens: dict) -> dict:
         "chev_up": _save_asset(f"chev_up_{key}.png", _draw_chevron(c("text.secondary"), "up")),
         "chev_down": _save_asset(f"chev_down_{key}.png", _draw_chevron(c("text.secondary"), "down")),
         "chev_right": _save_asset(f"chev_right_{key}.png", _draw_chevron(c("text.secondary"), "right")),
+        "chev_left": _save_asset(f"chev_left_{key}.png", _draw_chevron(c("text.secondary"), "left")),
         "chev_up_dis": _save_asset(f"chev_up_{dis}.png", _draw_chevron(c("text.disabled"), "up")),
         "chev_down_dis": _save_asset(f"chev_down_{dis}.png", _draw_chevron(c("text.disabled"), "down")),
         "grip": _save_asset(f"grip_{dis}.png", _draw_grip(c("text.disabled")), (8, 14)),
@@ -522,10 +523,32 @@ def build_qss(tokens: dict) -> str:
         _qss_buttons(c, tokens, img),
         _qss_inputs(c, tokens, img),
         _qss_views(c, tokens, img),
+        _qss_calendar_arrows(assets),
         _qss_touch(),
         _qss_menu_density(tokens),
     ]
     return "\n".join(sections)
+
+
+def _qss_calendar_arrows(assets: dict) -> str:
+    """首次显示或换肤时给按钮换色，切换布局方向时由日历重新取标准图标。"""
+    left, right = assets.get("chev_left"), assets.get("chev_right")
+    if not left or not right:
+        return ""
+    return f"""
+QCalendarWidget {{
+    leftarrow-icon: url("{left}");
+    rightarrow-icon: url("{right}");
+}}
+QCalendarWidget[layoutDirection="LeftToRight"] QToolButton#qt_calendar_prevmonth,
+QCalendarWidget[layoutDirection="RightToLeft"] QToolButton#qt_calendar_nextmonth {{
+    qproperty-icon: url("{left}");
+}}
+QCalendarWidget[layoutDirection="LeftToRight"] QToolButton#qt_calendar_nextmonth,
+QCalendarWidget[layoutDirection="RightToLeft"] QToolButton#qt_calendar_prevmonth {{
+    qproperty-icon: url("{right}");
+}}
+"""
 
 
 def _qss_menu_density(tokens: dict) -> str:
