@@ -321,6 +321,47 @@ def check_segments(host):
     print("[通过] 分段滑块在重复选择、反向、显式终止和切页时保持位置与宽度")
 
 
+def check_spin(host):
+    from InstructionX_UIKit.components.spinner import _ARC, _STROKE
+
+    for size in ("sm", "md", "lg"):
+        button = C.Button(variant="primary", shape="circle", size=size, loading=True, parent=host)
+        for widget in (button, C.Spinner(size=size, parent=host),
+                       C.Spinner(size=size, tip="载入中", parent=host)):
+            widget.resize(widget.sizeHint())
+            widget.show()
+            QApplication.processEvents()
+            if widget is button:
+                button._spin.pause()
+                radius = button._arc_diameter() / 2
+                color = QColor(T("color.on.primary"))
+            else:
+                widget.stop()
+                radius = (_ARC[size] - _STROKE[size]) / 2
+                color = QColor(T("color.primary"))
+            cx, cy = widget.width() / 2, T(f"layout.control.h.{size}") / 2
+            for deg in range(0, 360, 15):
+                if widget is button:
+                    button._spin.setCurrentTime(button._spin.duration() * deg // 360)
+                else:
+                    widget._angle = deg
+                image = widget.grab().toImage()
+                dpr = image.devicePixelRatio()
+                for i in range(4):
+                    angle = math.radians(45 + deg + 90 * i)
+                    x = int((cx + math.cos(angle) * radius) * dpr)
+                    y = int((cy + math.sin(angle) * radius) * dpr)
+                    # 零度时缺口位于右下，以后每 90 度依次朝向左下、左上和右上。
+                    distance = min(
+                        sum(abs(a - b) for a, b in zip(image.pixelColor(x + dx, y + dy).getRgb(),
+                                                       color.getRgb()))
+                        for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                        if 0 <= x + dx < image.width() and 0 <= y + dy < image.height())
+                    assert (distance < 90) == (i != 0), (widget, size, deg, i, distance)
+            widget.hide()
+    print("[通过] 三档加载按钮与带文案、无文案的指示器按同一圆心和方向旋转")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -339,6 +380,7 @@ def main():
         check_rating(host)
         check_switch(host)
         check_segments(host)
+        check_spin(host)
     host.close()
 
 
