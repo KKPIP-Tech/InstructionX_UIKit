@@ -1431,6 +1431,11 @@ class MassiveDataDemo(QWidget):
         self._benchmark_pending = False
         self._res = None
         self.chart.installEventFilter(self)
+        # 说明换行、读数行数和字体会共同改变面板所需的高度。
+        self._height_timer = QTimer(self)
+        self._height_timer.setSingleShot(True)
+        self._height_timer.timeout.connect(self._sync_minimum_height)
+        self.installEventFilter(self)
         self._scroll_area = None
         QApplication.instance().aboutToQuit.connect(self.stop)
 
@@ -1602,8 +1607,19 @@ class MassiveDataDemo(QWidget):
             self._needs_load = True
             self._cancel_generation()
 
+    def _sync_minimum_height(self) -> None:
+        """让外层滚动页为折行后的文字留足高度，避免图表覆盖参数面板。"""
+        if not self.isVisible():
+            return
+        height = self.layout().totalHeightForWidth(self.width())
+        if height >= 0 and self.minimumHeight() != height:
+            self.setMinimumHeight(height)
+
     def eventFilter(self, obj, event):  # noqa: N802
-        if obj is self.chart and event.type() == QEvent.Resize:
+        if obj is self and event.type() in (QEvent.Show, QEvent.Resize, QEvent.LayoutRequest):
+            if self.isVisible() and not self._height_timer.isActive():
+                self._height_timer.start(0)
+        elif obj is self.chart and event.type() == QEvent.Resize:
             # 只有绘图区宽度改变才会影响采样桶数。读数换行会改变高度，
             # 不应触发循环测量。连续缩放和滚动共用一个延迟测量请求。
             if (event.size().width() != event.oldSize().width() and self._sess is None
@@ -1623,6 +1639,7 @@ class MassiveDataDemo(QWidget):
         self._resume_demo()
 
     def hideEvent(self, event) -> None:  # noqa: N802
+        self._height_timer.stop()
         if not event.spontaneous():
             self.window().removeEventFilter(self)
         self._pause_demo()
