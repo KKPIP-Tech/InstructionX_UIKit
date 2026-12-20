@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
-from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, wait_for_worker  # noqa: E402
 from tests.perf.qt_workspace import passive  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
@@ -42,19 +42,16 @@ def start():
     demo.form.controls["points"].setValue(5_000_000)
     demo.showMinimized()
     assert demo._needs_load and demo._worker.obsolete
-    end = time.monotonic() + 8
-    while demo._worker is not None and time.monotonic() < end:
-        QTest.qWait(30)
+    wait_for_worker(lambda: demo._worker is None, "最小化后取消后台请求")
     assert demo.isMinimized() and demo._worker is None
     for count in (50_000, 800_000, 550_000):
         demo.form.controls["points"].setValue(count)
         assert demo._needs_load and not demo._benchmark_timer.isActive()
         assert demo._worker is None and demo._pending_count is None
     demo.showNormal()
-    end = time.monotonic() + 8
-    while (demo._worker is not None or demo._needs_load or demo._benchmark_pending):
-        assert time.monotonic() < end, "还原后未完成最后一次参数对应的加载与测量"
-        QTest.qWait(30)
+    wait_for_worker(lambda: demo._worker is None and not demo._needs_load
+                    and not demo._benchmark_pending and demo._res is not None,
+                    "还原后完成最后一次参数对应的加载与测量")
     assert len(demo._ys) == 550_000 and demo._threaded_used
     print("[通过] 最小化时取消未完成请求，还原后只生成最后选择的点数", flush=True)
     demo.form.controls["points"].setValue(750_000)
@@ -82,7 +79,7 @@ def exercise(sess):
     assert not demo._fps_timer.isActive() and not sess._timer.isActive()
     assert sess.ring.total_written == paused and demo._live_elapsed() == elapsed
     demo.showNormal()
-    QTest.qWait(300)
+    wait_for_worker(lambda: sess.ring.total_written > paused, "还原后恢复写入", 3000)
     assert sess is demo._sess and sensor is demo._sensor and sensor.isRunning()
     assert sess.ring.total_written > paused and demo._live_elapsed() > elapsed
     print("[通过] 窗口最小化期间采样数和有效采样时长保持不变", flush=True)
@@ -92,7 +89,7 @@ def exercise(sess):
     assert not sensor.isRunning() and not demo._fps_timer.isActive()
     assert not sess._timer.isActive() and sess.ring.total_written == paused
     demo.show()
-    QTest.qWait(240)
+    wait_for_worker(lambda: sess.ring.total_written > paused, "切回后恢复写入", 3000)
     assert sess is demo._sess and sensor is demo._sensor and sensor.isRunning()
     assert demo._fps_timer.isActive() and sess._timer.isActive()
     assert sess.ring.total_written > paused

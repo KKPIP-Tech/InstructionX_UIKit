@@ -5,7 +5,6 @@ from collections import Counter
 import os
 from pathlib import Path
 import sys
-import time
 from unittest.mock import patch
 
 if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
@@ -28,7 +27,7 @@ from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages.charts import ChartDemoCard, MassiveDataDemo, MultiChartWallDemo  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
-from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene, wait_for_worker  # noqa: E402
 from tests.perf.qt_workspace import dispose, passive  # noqa: E402
 
 
@@ -62,6 +61,8 @@ def check_warning_label(pixels, chart, ratio):
 
 def inspect_rows(window, page, charts, stage):
     """只从顶层客户区取样，避免 chart.grab() 自己补绘而掩盖视口空白。"""
+    wait_for_scene(lambda: all(c.anim.t == 1 and not c.anim.is_running() for c in charts),
+                   f"{stage}的图表动画到达终帧")
     previous = None
     checked = 0
     for index, chart in enumerate(charts):
@@ -175,9 +176,7 @@ def exercise_live(window, page, massive, charts):
     try:
         session, sensor = massive._sess, massive._sensor
         assert session is not None and sensor is not None
-        deadline = time.monotonic() + 5
-        while session.ring.total_written < 64 and time.monotonic() < deadline:
-            QTest.qWait(30)
+        wait_for_worker(lambda: session.ring.total_written >= 64, "实时采集 64 点", 5000)
         assert session.ring.total_written >= 64 and sensor.isRunning()
         click_page(window, "tokens")
         paused, elapsed = session.ring.total_written, massive._live_elapsed()
@@ -186,9 +185,8 @@ def exercise_live(window, page, massive, charts):
         assert not session._timer.isActive()
         assert session.ring.total_written == paused and massive._live_elapsed() == elapsed
         click_page(window, "charts")
-        deadline = time.monotonic() + 5
-        while session.ring.total_written < paused + 64 and time.monotonic() < deadline:
-            QTest.qWait(30)
+        wait_for_worker(lambda: session.ring.total_written >= paused + 64,
+                        "切回后再采集 64 点", 5000)
         assert session is massive._sess and sensor is massive._sensor and sensor.isRunning()
         assert massive._fps_timer.isActive() and session._timer.isActive()
         assert session.ring.total_written >= paused + 64 and massive._live_elapsed() > elapsed
@@ -250,10 +248,9 @@ def exercise(window):
             assert all(not c.anim.is_running() for c in charts)
             QTest.qWait(60)
             click_page(window, "charts")
-            QTest.qWait(850)
-            deadline = time.monotonic() + 8
-            while not counts[id(massive.chart)] and time.monotonic() < deadline:
-                QTest.qWait(50)
+            wait_for_worker(lambda: massive._ys is not None and massive._worker is None
+                            and massive.chart.isVisible() and all(counts[id(c)] for c in charts),
+                            "切回后巨量曲线入图和所有图表完成首帧")
             assert massive._threaded_used and len(massive._ys) == 1_500_000
             assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
             assert massive.rect().contains(massive._plot.geometry())
