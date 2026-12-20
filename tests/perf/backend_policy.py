@@ -14,7 +14,9 @@ _PLATFORM_BACKENDS = {
 def backend_name(value):
     """返回 Qt 图形 API 的稳定名称。"""
     name = getattr(value, "name", str(value))
-    return {"D3D11": "Direct3D11", "D3D12": "Direct3D12"}.get(name, name)
+    # 同一设备在 QRhi.Implementation 和视口 API 枚举中使用不同名称。
+    return {"D3D11": "Direct3D11", "D3D12": "Direct3D12",
+            "OpenGLES2": "OpenGL"}.get(name, name)
 
 
 def backend_supported(value, system=None):

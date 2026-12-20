@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests.perf.backend_policy import backend_supported, verify_rhi
+from tests.perf.backend_policy import backend_name, backend_supported, verify_rhi
 
 
 def check(name, condition):
@@ -72,6 +72,11 @@ def main():
           backend_supported("D3D11", "Windows") and backend_supported("D3D12", "Windows"))
     check("Linux 接受 Qt 自动选择的 Vulkan",
           backend_supported("Vulkan", "Linux"))
+    device_api = SimpleNamespace(name="OpenGLES2")
+    check("Qt 视口与 QRhi 对同一设备的不同名称可比较，平台限制保持不变",
+          backend_name(device_api) == backend_name("OpenGL")
+          and backend_supported(device_api, "Linux")
+          and not backend_supported(device_api, "Darwin"))
     check("macOS 接受 Qt 自动选择的 Metal",
           backend_supported("Metal", "Darwin"))
     check("macOS 不把 OpenGL 作为预期后端",
@@ -80,13 +85,13 @@ def main():
           not backend_supported("Unknown", "Linux"))
     rejected = []
     for name, backend in (("Null", None), ("Software", "Software"), ("Unknown", "Unknown"),
-                          ("Vulkan", None), ("Vulkan", "Metal")):
+                          ("Vulkan", None), ("Vulkan", "Metal"), ("Vulkan", device_api)):
         try:
             device = SimpleNamespace(backend=lambda: backend) if backend is not None else None
             verify_rhi(SimpleNamespace(rhi=lambda: device), name)
         except AssertionError:
             rejected.append(name)
-    check("真实 RHI 路径拒绝缺失、软件和不匹配的后端", len(rejected) == 5)
+    check("真实 RHI 路径拒绝缺失、软件和不匹配的后端", len(rejected) == 6)
 
     realtime = ROOT / "tests" / "perf" / "run_realtime.py"
     realtime_text = realtime.read_text(encoding="utf-8")
