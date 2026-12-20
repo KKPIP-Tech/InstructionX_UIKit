@@ -159,6 +159,18 @@ def gradient_command(viewport):
     return commands[0]
 
 
+def assert_gradient(viewport, component, *colors):
+    _, bar, _, gradient, _, _ = gradient_command(viewport)
+    assert bar == component._bar
+    assert gradient.start == bar.topLeft()
+    assert gradient.end == (bar.bottomLeft() if component.orient == "vertical" else bar.topRight())
+    assert gradient.colors == tuple(QColor(color) for color in colors)
+    # 不能读取已传给 setFillStyle 的原生渐变。复用参数，每次取得独立的画刷。
+    first, second = gradient.build(), gradient.build()
+    assert first is not second
+    return gradient
+
+
 @check("直角热力格、动画、visualMap 与更新")
 def _():
     from InstructionX_UIKit.charts.canvas_series import CanvasHeatmapChartViewport
@@ -190,11 +202,11 @@ def _():
             assert color.getRgb() == expected.getRgb(), (color.getRgb(), expected.getRgb())
         component = next(comp for comp in chart.components
                          if comp.option_key == "visualMap")
-        command = gradient_command(viewport)
-        assert command[1] == component._bar
-        assert command[3].startColor().name() == "#3f5e8c"
-        assert command[3].endColor().name() == "#ebeff5"
+        assert component.orient == "vertical"
+        gradient = assert_gradient(viewport, component, "#3f5e8c", "#ebeff5")
         assert_matches(viewport, chart, "grid_half")
+        assert_matches(viewport, chart, "grid_half_repeat")
+        assert assert_gradient(viewport, component, "#3f5e8c", "#ebeff5") is gradient
         chart.anim.set_progress(1.0)
         viewport._sync_now()
         assert_matches(viewport, chart, "grid")
@@ -208,7 +220,7 @@ def _():
         assert_matches(viewport, chart, "grid_tooltip")
         chart.update_option({
             "visualMap": {"min": 0, "max": 20,
-                          "inRange": {"colors": ["#fff7bc", "#d95f0e"]}},
+                          "inRange": {"colors": ["#fff7bc", "#fec44f", "#d95f0e"]}},
             "series": [{"type": "heatmap", "name": "热度",
                         "data": [[0, 0, 0], [1, 0, 20], [2, 0, 4],
                                  [0, 1, 6], [1, 1, 15], [2, 1, 8]]}],
@@ -220,11 +232,9 @@ def _():
         model = viewport._line_views[0]
         assert model._source_cells is renderer._cells
         assert len(model._areas) == 6
-        command = gradient_command(viewport)
-        assert command[3].startColor().name() == "#d95f0e"
-        assert command[3].endColor().name() == "#fff7bc"
         component = next(comp for comp in chart.components
                          if comp.option_key == "visualMap")
+        assert_gradient(viewport, component, "#d95f0e", "#fec44f", "#fff7bc")
         assert component.max == 20 and any(command[0] == "text" and command[1] == "20"
                                             for command in viewport._component_scene.commands)
         assert_matches(viewport, chart, "grid_update")
@@ -276,10 +286,8 @@ def _():
         assert {"周一", "周三", "周五", "1月", "2月", "12月", "提交热力"} <= texts
         component = next(comp for comp in chart.components
                          if comp.option_key == "visualMap")
-        command = gradient_command(viewport)
-        assert component.orient == "horizontal" and command[1] == component._bar
-        assert command[3].startPosition().x() == component._bar.left()
-        assert command[3].endPosition().x() == component._bar.right()
+        assert component.orient == "horizontal"
+        assert_gradient(viewport, component, "#ebedf0", "#216e39")
         assert_matches(viewport, chart, "calendar")
         cell = renderer._cells[1]
         hover(viewport, cell["rect"].center())
@@ -295,7 +303,7 @@ def _():
         ThemeManager.instance().set_mode("dark")
         viewport._sync_now()
         assert_matches(viewport, chart, "calendar_dark")
-        assert gradient_command(viewport)[3].startColor().name() == "#ebedf0"
+        assert_gradient(viewport, component, "#ebedf0", "#216e39")
         chart.resize(700, 280)
         viewport._sync_now()
         assert model._source_cells is renderer._cells
