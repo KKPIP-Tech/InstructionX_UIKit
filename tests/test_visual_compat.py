@@ -19,8 +19,10 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit import theme as theme_module
+from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
+from tests.perf.qt_window_check import wait_for_scene
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -35,6 +37,20 @@ def pump(ms):
 
 def _rgba(widget):
     return widget.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+
+
+def _settle_charts(window):
+    """让响应式分栏和高清恢复先完成，三次换样式均比较同一个动画末帧。"""
+    app.processEvents()
+    charts = window.findChildren(ChartWidget)
+    assert any(chart.isVisible() for chart in charts), "图表页没有可见图表"
+    wait_for_scene(lambda: all(not chart._resize_preview.active for chart in charts),
+                   "图表页缩放预览结束")
+    for chart in charts:
+        chart.anim.stop()
+        chart.anim.set_progress(1.0)
+    app.sendPostedEvents(None, QEvent.LayoutRequest)
+    assert all(chart.anim.t == 1.0 and not chart.anim.is_running() for chart in charts)
 
 
 def _close(window):
@@ -85,6 +101,8 @@ def main():
                 window.show()
                 window.navigate(key)
                 pump(args.settle)
+                if key == "charts":
+                    _settle_charts(window)
                 after = _rgba(window)
                 theme_module.build_qss = lambda _tokens: legacy
                 try:
@@ -128,13 +146,14 @@ def main():
         "mismatches": mismatches,
         "pages": compared,
     }
-    (output / "result.json").write_text(
+    # 测试墙按主题分开执行时，两组结果互不覆盖。直接执行仍输出合并报告。
+    filename = f"result_{args.modes[0]}.json" if len(args.modes) == 1 else "result.json"
+    (output / filename).write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    expected = args.pages is None and set(args.modes) == {"light", "dark"}
     expected_count = len(keys) * len(args.modes)
-    if expected and len(compared) != expected_count:
+    if len(compared) != expected_count:
         raise AssertionError(
-            f"必须比较全部 {expected_count} 个亮暗页面状态: {len(compared)}"
+            f"必须比较全部 {expected_count} 个页面状态: {len(compared)}"
         )
     if mismatches:
         raise AssertionError(f"QSS 对照存在像素差异: {mismatches}")
