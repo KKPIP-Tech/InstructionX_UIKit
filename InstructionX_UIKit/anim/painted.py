@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
 )
 
 from .._draw import draw_arc
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from ..tokens import DURATION, EASING
 from .property import _SnapshotOverlay, _grab_pixmap
@@ -214,7 +215,35 @@ def _run_anim(owner, duration, easing, on_value, on_finish=None):
         owner._uik_anims = anims
     anims.append(anim)
     anim.start()
+    if isinstance(owner, _HiddenPauseMixin) and not owner._can_animate():
+        owner._pause_handle(anim)
     return anim
+
+
+class _MotionTimer(QTimer):
+    """分开记录调用方的启动意图和实际计时状态，切页期间仍接受显式停止。"""
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self._requested = False
+
+    def start(self, interval=None):
+        if interval is not None:
+            self.setInterval(interval)
+        self._requested = True
+        if self.parent()._can_animate():
+            super().start()
+
+    def stop(self):
+        self._requested = False
+        super().stop()
+
+    def suspend(self):
+        super().stop()
+
+    def restore(self):
+        if self._requested and not self.isActive():
+            super().start()
 
 
 class _Ticker:
@@ -226,7 +255,7 @@ class _Ticker:
     """
 
     def __init__(self, owner, callback, interval=16):
-        self._timer = QTimer(owner)
+        self._timer = _MotionTimer(owner)
         self._timer.setInterval(max(5, int(interval)))
         self._elapsed = 0
         self._callback = callback
@@ -240,10 +269,20 @@ class _Ticker:
         self._callback(self._elapsed, dt)
 
     def start(self):
-        self._timer.start()
+        if not self.isActive():
+            self._stopwatch.restart()
+            self._timer.start()
 
     def stop(self):
         self._timer.stop()
+
+    def suspend(self):
+        self._timer.suspend()
+
+    def restore(self):
+        if not self.isActive():
+            self._stopwatch.restart()
+            self._timer.restore()
 
     def isActive(self) -> bool:
         return self._timer.isActive()
@@ -258,48 +297,54 @@ class _Ticker:
 
 
 class _HiddenPauseMixin:
-    """自绘动画控件混入：隐藏时暂停动画源、重新显示时恢复（§7.2 约定）。
+    """切页或最小化时冻结各自的动画源，恢复时保留原句柄和已有进度。"""
 
-    隐藏控件定时器空转不仅耗电，TypewriterLabel 等回调还会继续推进
-    状态。约定动画源成员名：``_ticker``（_Ticker）/ ``_timer``（QTimer）
-    / ``_auto``（QTimer 自动轮播）/ ``_anim``（QVariantAnimation）。
-    hideEvent 记录并暂停在跑的源；showEvent 调用 ``_resume_anim()``
-    恢复（默认重调 ``start()``，子类按需覆写，如无 start() 的类）。
-    """
+    def _can_animate(self):
+        return self.isVisible() and not self.window().isMinimized()
 
-    def _anim_sources(self):
-        """生成 (名称, 在跑的动画源) 对。"""
-        for name in ("_ticker", "_timer", "_auto"):
+    def _timers(self):
+        for name in ("_ticker", "_timer", "_blink_timer", "_auto"):
             src = getattr(self, name, None)
-            if src is not None and src.isActive():
-                yield name, src
-        anim = getattr(self, "_anim", None)
-        if anim is not None and anim.state() == QAbstractAnimation.Running:
-            yield "_anim", anim
+            if src is not None:
+                yield src
 
-    def _anim_active(self) -> bool:
-        return any(True for _ in self._anim_sources())
+    @staticmethod
+    def _pause_handle(anim):
+        if anim.state() == QAbstractAnimation.Running:
+            anim._paused_by_view = True
+            anim.pause()
 
-    def _pause_anim(self) -> None:
-        for _name, src in self._anim_sources():
-            src.stop()
+    def _suspend(self):
+        for timer in self._timers():
+            timer.suspend()
+        for anim in tuple(getattr(self, "_uik_anims", ())):
+            self._pause_handle(anim)
 
-    def _resume_anim(self) -> None:
-        start = getattr(self, "start", None)
-        if callable(start):
-            start()
+    def _restore(self):
+        if not self._can_animate():
+            return
+        for timer in self._timers():
+            timer.restore()
+        for anim in tuple(getattr(self, "_uik_anims", ())):
+            if getattr(anim, "_paused_by_view", False):
+                anim._paused_by_view = False
+                if anim.state() == QAbstractAnimation.Paused:
+                    anim.resume()
 
     def hideEvent(self, event):
-        self._uik_was_animating = self._anim_active()
-        if self._uik_was_animating:
-            self._pause_anim()
+        activity = getattr(self, "_motion_activity", None)
+        if activity is not None and _shiboken_is_valid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
         super().hideEvent(event)
 
     def showEvent(self, event):
         super().showEvent(event)
-        if getattr(self, "_uik_was_animating", False):
-            self._uik_was_animating = False
-            self._resume_anim()
+        if not hasattr(self, "_motion_activity"):
+            self._motion_activity = ViewportActivity(self)
+        if self._motion_activity.attach():
+            self._restore()
 
 
 def _snapshot_ratio(widget) -> float:
@@ -741,10 +786,6 @@ class LikeBurstButton(_HiddenPauseMixin, QAbstractButton):
         self._scale_anim = None
         self._ticker.start()  # 唤醒 ticker 走一次停机判定
 
-    def _resume_anim(self):
-        # 无公共 start()：恢复时重启动 ticker（_tick 空闲判定会自动停机）
-        self._ticker.start()
-
     def _spawn(self):
         now = self._ticker.elapsed
         for i in range(self._count):
@@ -949,10 +990,6 @@ class MagneticButton(_HiddenPauseMixin, QAbstractButton):
             nx = QPointF(self._target)
         self._offset = nx
         self.update()
-
-    def _resume_anim(self):
-        # 无公共 start()：恢复跟踪 ticker（_track 空闲判定会自动停机）
-        self._ticker.start()
 
     # -- 绘制 -----------------------------------------------------------
     def paintEvent(self, _event):
@@ -1402,10 +1439,10 @@ class TypewriterLabel(_HiddenPauseMixin, QLabel):
         self._shown = 0
         self._cursor = bool(cursor)
         self._blink = True
-        self._timer = QTimer(self)
+        self._timer = _MotionTimer(self)
         self._timer.setInterval(max(10, int(interval)))
         self._timer.timeout.connect(self._step)
-        self._blink_timer = QTimer(self)
+        self._blink_timer = _MotionTimer(self)
         self._blink_timer.setInterval(460)
         self._blink_timer.timeout.connect(self._toggle_blink)
         _theme_refresh(self)
@@ -1496,7 +1533,7 @@ class TextDecodeLabel(_HiddenPauseMixin, QLabel):
         self._span = max(1, int(span))
         self._interval = max(10, int(interval))
         self._elapsed = 0
-        self._timer = QTimer(self)
+        self._timer = _MotionTimer(self)
         self._timer.setInterval(self._interval)
         self._timer.timeout.connect(self._tick)
         _theme_refresh(self)
@@ -2711,7 +2748,7 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         self._persp = float(persp)
         self._snap_cache = {}    # 面快照缓存（键含面序号 / 尺寸 / 内容 / 主题）
         self.setMinimumSize(240, 160)
-        self._auto = QTimer(self)
+        self._auto = _MotionTimer(self)
         self._auto.timeout.connect(self.rotate)
         _theme_refresh(self)
 
@@ -2775,10 +2812,6 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
     def stopAuto(self):
         """停止自动旋转。"""
         self._auto.stop()
-
-    def _resume_anim(self):
-        # 无公共 start()：恢复自动轮播定时器（隐藏前在跑才被调用）
-        self._auto.start()
 
     def _set_angle(self, deg):
         self._angle = deg
@@ -2959,7 +2992,7 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 # ---------------------------------------------------------------------------
 
 
-class CoverFlow(QWidget):
+class CoverFlow(_HiddenPauseMixin, QWidget):
     """立体轮播：3~5 项卡片以伪 3D 透视堆叠，居中聚焦、两侧旋转退后。
 
     用途：专辑封面、商品推荐、图片精选等强调当前项的横向浏览。
