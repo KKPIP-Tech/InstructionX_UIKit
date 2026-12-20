@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import math
 
 from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, QSignalBlocker, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication, QProgressBar, QSlider, QStyle, QStyleOptionSlider, QToolTip, QWidget,
@@ -175,6 +175,14 @@ def check_native_progress(host):
     print("[通过] 原生进度条启用与禁用配色、低值填充和独立百分比文字")
 
 
+def move_over(widget, point):
+    # 原生平台的 QTest.mouseMove 可能合并消息或先发 Enter。
+    # 定向投递局部坐标，逐个检查悬停边界，不移动系统光标。
+    event = QMouseEvent(QEvent.MouseMove, point.toPointF(), widget.mapToGlobal(point).toPointF(),
+                        Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+    QApplication.sendEvent(widget, event)
+
+
 def check_rating(host):
     for size in ("sm", "md", "lg"):
         rating = C.Rating(value=1, allow_half=True, size=size, parent=host)
@@ -191,12 +199,12 @@ def check_rating(host):
         for k in range(rating.width()):
             assert rating._value_at(k) <= rating._value_at(k + 1)
         point = QPoint(4 * cell + star // 4, mid)
-        QTest.mouseMove(rating, QPoint(1, mid))
-        QTest.mouseMove(rating, point)
+        move_over(rating, QPoint(1, mid))
+        move_over(rating, point)
         assert rating._hover == 4.5
         rating.set_value(2.5, animate=False)
         assert rating._hover is None and rating._display == rating.value() == 2.5
-        QTest.mouseMove(rating, point + QPoint(1, 0))
+        move_over(rating, point + QPoint(1, 0))
         assert rating._hover == 4.5
         QTest.mouseClick(rating, Qt.LeftButton, pos=point)
         QApplication.sendEvent(rating, QEvent(QEvent.Leave))
@@ -212,7 +220,7 @@ def check_rating(host):
         rating.set_value(5, animate=False)
         assert rating._display == 5 and rating._anim.state() == QAbstractAnimation.Stopped
         assert events == [2.5, 4.5, 1, 5]
-        QTest.mouseMove(rating, point + QPoint(2, 0))
+        move_over(rating, point + QPoint(2, 0))
         rating.set_allow_half(False)
         assert rating._hover is None
         rating.set_value(2)
@@ -224,12 +232,12 @@ def check_rating(host):
             pixel = image.pixelColor(round((cell * i + star / 2) * dpr), round(mid * dpr))
             assert pixel == QColor(T("color.text.disabled" if i < 2 else "color.border"))
         rating.setEnabled(True)
-        QTest.mouseMove(rating, point)
+        move_over(rating, point)
         rating.set_read_only(True)
         QTest.mouseClick(rating, Qt.LeftButton, pos=point)
         assert rating._hover is None and rating.value() == 2
         rating.set_read_only(False)
-        QTest.mouseMove(rating, QPoint(2, mid))
+        move_over(rating, QPoint(2, mid))
         rating.set_value(4)
         assert rating._display == 1
         rating.hide()
