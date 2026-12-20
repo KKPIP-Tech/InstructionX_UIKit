@@ -698,6 +698,41 @@ def _():
         ux = viewport.width() / size.width()
         uy = viewport.height() / size.height()
         origin = QPointF(canvas._offset)
+        # 程序化缩放的计时器在平移中途到期，不得提前结束仍在按住的手势。
+        from PySide6.QtGui import QMouseEvent
+
+        for button in (Qt.MiddleButton, Qt.RightButton):
+            canvas.fit_view()
+            start = QPointF(40, 35)
+            move = start + QPointF(14 * ux, 9 * uy)
+            end = move + QPointF(3 * ux, 2 * uy)
+
+            def send_pan(kind, point):
+                event = QMouseEvent(
+                    kind, point, canvas.mapToGlobal(point),
+                    Qt.NoButton if kind == QEvent.MouseMove else button,
+                    Qt.NoButton if kind == QEvent.MouseButtonRelease else button,
+                    Qt.NoModifier,
+                )
+                QApplication.sendEvent(canvas, event)
+
+            send_pan(QEvent.MouseButtonPress, start)
+            send_pan(QEvent.MouseMove, move)
+            assert canvas._zooming and canvas._gesture_deferred
+            wait_for_scene(lambda: not canvas._zooming, "平移中缩放计时器到期")
+            wait_for_draw("缩放结束后保留平移")
+            assert canvas._gesture_deferred and viewport._component_scene.key.panning
+            assert canvas._offset == origin + (move - start)
+            assert viewport._component_scene.image is not None
+            compare()
+            send_pan(QEvent.MouseButtonRelease, end)
+            wait_for_draw("在最终释放点结束平移")
+            assert canvas._offset == origin + (end - start)
+            assert not (canvas._panning or canvas._rpan or canvas._gesture_deferred)
+            assert canvas._canvas_pan_nodes is None
+        canvas._offset = QPointF(origin)
+        canvas._update_view()
+        wait_for_draw("交叠手势后恢复原视图")
         for canceled in (True, False):
             start = QPointF(40, 35)
             canvas._start_pan(start, Qt.MiddleButton)
