@@ -15,7 +15,9 @@ import math
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QSlider, QStyle, QStyleOptionSlider, QToolTip, QWidget
+from PySide6.QtWidgets import (
+    QApplication, QProgressBar, QSlider, QStyle, QStyleOptionSlider, QToolTip, QWidget,
+)
 
 from InstructionX_UIKit import components as C
 from InstructionX_UIKit.theme import T, ThemeManager
@@ -143,6 +145,36 @@ def check_tracking(host):
     print("[通过] 关闭跟踪时按手柄实时位置提示，松手才提交数值")
 
 
+def check_native_progress(host):
+    for rtl in (False, True):
+        for text in (True, False):
+            bar = QProgressBar(host)
+            bar.setFormat("%p%")
+            bar.setTextVisible(text)
+            bar.setLayoutDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
+            bar.resize(240, 28)
+            bar.show()
+            for enabled in (True, False):
+                bar.setEnabled(enabled)
+                fill = QColor(T("color.primary" if enabled else "color.text.disabled"))
+                for value in (0, 10, 45, 50, 55, 90, 100):
+                    bar.setValue(value)
+                    image = bar.grab().toImage()
+                    dpr = image.devicePixelRatio()
+                    split = round((240 - (T("space.12") if text else 0)) * dpr)
+                    row = [image.pixelColor(x, image.height() // 2) for x in range(split)]
+                    assert abs(row.count(fill) - split * value / 100) < 3, (rtl, enabled, value)
+                    if value <= 90:
+                        assert QColor(T("color.bg.muted")) in row
+                    if text and enabled:
+                        ink = QColor(T("color.text.primary"))
+                        pixels = [image.pixelColor(x, y) for x in range(split, image.width())
+                                  for y in range(image.height())]
+                        assert min(abs(c.lightness() - ink.lightness()) for c in pixels) < 50
+            bar.hide()
+    print("[通过] 原生进度条启用与禁用配色、低值填充和独立百分比文字")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -154,6 +186,7 @@ def main():
         manager.set_mode(mode)
         app.processEvents()
         check_progress(host)
+        check_native_progress(host)
         check_circle(host)
         check_slider(host)
         check_tracking(host)
