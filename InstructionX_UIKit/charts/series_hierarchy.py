@@ -32,8 +32,8 @@ from PySide6.QtGui import (
 )
 
 from ..theme import T
-from ._utils import ON_FILL_WHITE, annular_sector, clamp as _clamp, \
-    dist_point_segment, draw_arc, to_float as _to_float, with_alpha
+from ._utils import ON_FILL_WHITE, annular_sector, arc_points, clamp as _clamp, \
+    dist_point_segment, to_float as _to_float, with_alpha
 from .axes import chart_font, format_value
 from .core import _AnimatedSeries, SeriesRenderer, register_series
 
@@ -603,10 +603,12 @@ class GaugeSeriesRenderer(SeriesRenderer):
         rect = QRectF(self._center.x() - r, self._center.y() - r, 2 * r, 2 * r)
         pen = QPen(color, width)
         pen.setCapStyle(Qt.FlatCap)
+        pen.setJoinStyle(Qt.MiterJoin)
         p.setBrush(Qt.NoBrush)
-        # draw_arc 走折线：Qt 的 drawArc 在离屏光栅下会丢段，
-        # 仪表盘的长弧会缺一截（见 InstructionX_UIKit/_draw.py 模块 docstring）
-        draw_arc(p, rect, -a_lo, a_lo - a_hi, pen)
+        p.setPen(pen)
+        # 每个色段只在两端使用平头。逐条画弦会在粗弧外侧留下透明接缝。
+        points = arc_points(rect, -a_lo, a_lo - a_hi)
+        p.drawPolyline(QPolygonF([QPointF(x, y) for x, y in points]))
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         p.save()
