@@ -60,6 +60,12 @@ def _save(pm, name):
     print(f"    截图: {path.name} ({pm.width()}x{pm.height()})")
 
 
+def _badge_pixel(image, x, y):
+    """在控件逻辑像素中心取样，避免高分屏抓图坐标偏移。"""
+    dpr = image.devicePixelRatioF()
+    return image.pixelColor(int((x + 0.5) * dpr), int((y + 0.5) * dpr))
+
+
 def _red_dominant(c) -> bool:
     """像素是否红色主导（danger 角标色，亮 #D94848 / 暗 #E86060）。"""
     return c.alpha() > 200 and c.red() > 150 and c.red() > c.green() + 40 \
@@ -194,9 +200,9 @@ def main() -> int:
             # 像素级 z-order：角标与被包裹控件重叠区仍显示角标红
             img = b.grab().toImage()
             g = b._pill.geometry()
-            c = img.pixelColor(g.x() + 3, g.center().y())  # 左端深入子控件区
+            c = _badge_pixel(img, g.x() + 3, g.center().y())  # 左端深入子控件区
             assert _red_dominant(c), (c.red(), c.green(), c.blue(), c.alpha())
-            c2 = img.pixelColor(g.center().x(), g.y() + _PILL_H - 3)  # 下部重叠区
+            c2 = _badge_pixel(img, g.center().x(), g.y() + _PILL_H - 3)  # 下部重叠区
             assert _red_dominant(c2), (c2.red(), c2.green(), c2.blue(), c2.alpha())
             # 换绑子控件后角标仍是 children 末尾
             b.set_widget(QPushButton("新按钮"))
@@ -205,7 +211,7 @@ def main() -> int:
             assert b.children()[-1] is b._pill
             img2 = b.grab().toImage()
             g2 = b._pill.geometry()
-            c3 = img2.pixelColor(g2.x() + 3, g2.center().y())
+            c3 = _badge_pixel(img2, g2.x() + 3, g2.center().y())
             assert _red_dominant(c3), (c3.red(), c3.green(), c3.blue(), c3.alpha())
         finally:
             b.close()
@@ -229,8 +235,10 @@ def main() -> int:
             assert b.rect().contains(b._pill.geometry())
             img = b.grab().toImage()
             g = b._pill.geometry()
-            c = img.pixelColor(g.center().x(), g.center().y())
-            assert _red_dominant(c), (c.red(), c.green(), c.blue(), c.alpha())
+            # 中央可能落在数字笔画上。左侧覆盖按钮，右侧验证角标另一端也完整绘制。
+            for x in (g.left() + 3, g.right() - 3):
+                c = _badge_pixel(img, x, g.center().y())
+                assert _red_dominant(c), (x, g, c.getRgb())
         finally:
             b.close()
             b.deleteLater()
@@ -249,7 +257,7 @@ def main() -> int:
             app.processEvents()
             assert d._pill.width() == _DOT_D and d._pill.height() == _DOT_D
             img = d.grab().toImage()
-            c = img.pixelColor(d.width() // 2, d.height() // 2)
+            c = _badge_pixel(img, d.width() // 2, d.height() // 2)
             assert _red_dominant(c), (c.red(), c.green(), c.blue(), c.alpha())
         finally:
             d.close()
