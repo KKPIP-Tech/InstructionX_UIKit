@@ -20,7 +20,9 @@
 import math
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPolygonF
+from PySide6.QtGui import (
+    QAccessible, QAccessibleValueChangeEvent, QColor, QPainter, QPainterPath, QPolygonF,
+)
 from PySide6.QtWidgets import QDoubleSpinBox, QWidget
 
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
@@ -81,6 +83,8 @@ class _RatingInput(QDoubleSpinBox):
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
+        # 星级没有可编辑文本。Tab 聚焦时的默认全选会让读屏把清零误读为删除。
+        self.lineEdit().deselect()
         self.parentWidget().update()
 
     def focusOutEvent(self, event):
@@ -231,6 +235,9 @@ class Rating(SizeMixin, QWidget):
         else:
             self._display = float(value)
             self.update()
+        # 键盘和鼠标由星级自身处理，绕过了微调框的常规数值通知路径。
+        if self._input.hasFocus() and QAccessible.isActive():
+            QAccessible.updateAccessibility(QAccessibleValueChangeEvent(self._input, value))
         self.valueChanged.emit(self._value)
 
     def set_allow_half(self, on: bool) -> None:
