@@ -7,6 +7,7 @@ import gc
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 import weakref
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,12 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
-from PySide6.QtGui import QAccessible, QAccessibleActionInterface
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QAccessibleValueChangeEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import DensityManager, ThemeManager, set_accessible
 from InstructionX_UIKit.components import Rating, SegmentedControl
+from InstructionX_UIKit.components import rating as rating_module
 from InstructionX_UIKit.desktop import FocusManager
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -47,6 +49,7 @@ def check_rating(app):
         first.setFocus()
         QTest.keyClick(first, Qt.Key_Tab)
         assert rating.hasFocus() and focus.current_widget is rating
+        assert not rating._input.lineEdit().hasSelectedText()
         group = QAccessible.queryAccessibleInterface(rating)
         assert group.childCount() == 1
         control = group.child(0)
@@ -95,6 +98,45 @@ def check_rating(app):
             assert not control.state().invisible
     finally:
         focus.close()
+        dispose(root)
+
+
+def check_rating_notifications(app):
+    """清零、满分和只读边界只通知真实变化，读屏对象为当前焦点控件。"""
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    first = QPushButton("之前", root)
+    rating = Rating(value=3.5, allow_half=True, parent=root)
+    layout.addWidget(first)
+    layout.addWidget(rating)
+    root.show()
+    QTest.qWait(40)
+    events = []
+
+    def record(event):
+        assert isinstance(event, QAccessibleValueChangeEvent)
+        events.append((event.object(), event.value()))
+
+    try:
+        first.setFocus()
+        QTest.keyClick(first, Qt.Key_Tab)
+        target = app.focusWidget()
+        assert target is rating._input and not target.lineEdit().hasSelectedText()
+        with patch.object(rating_module, "QAccessible") as api:
+            api.isActive.return_value = True
+            api.updateAccessibility.side_effect = record
+            for key in (Qt.Key_Right, Qt.Key_Home, Qt.Key_Home, Qt.Key_End, Qt.Key_End):
+                QTest.keyClick(target, key)
+            rating.set_read_only(True)
+            QTest.keyClick(target, Qt.Key_Left)
+            assert rating.value() == 5
+            first.setFocus()
+            rating.set_value(3)
+            api.isActive.return_value = False
+            rating.setFocus()
+            rating.set_value(2)
+        assert events == [(target, 4), (target, 0), (target, 5)], events
+    finally:
         dispose(root)
 
 
@@ -207,6 +249,7 @@ def main():
         for mode in ("light", "dark"):
             ThemeManager.instance().set_mode(mode)
             check_rating(app)
+            check_rating_notifications(app)
             check_segments(app)
         check_lifetime()
     print("[通过] 评分与分段的无障碍接口、动作、禁用、焦点顺序和销毁")
