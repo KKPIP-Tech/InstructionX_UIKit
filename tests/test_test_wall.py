@@ -75,6 +75,17 @@ def main() -> int:
         check(run.returncode == 1 and result["results"][0]["returncode"] == 13,
               "异常退出码必须保留")
         check("最后一次窗口检查" in run.stderr, "异常退出前的中文进度必须原样保留")
+        (tests_dir / "test_visual_compat.py").write_text(
+            "import sys\nassert sys.argv[1] == '--modes' and len(sys.argv) == 3\n"
+            "raise SystemExit({'light': 7, 'dark': 0}[sys.argv[2]])\n", encoding="utf-8")
+        with redirect_stderr(StringIO()):
+            groups = run_test_wall(root, pattern="test_visual_compat.py")
+            first = run_test_wall(root, pattern="test_visual_compat.py", fail_fast=True)
+        check([(case.name, case.returncode) for case in groups] == [
+            ("tests/test_visual_compat.py[light]", 7),
+            ("tests/test_visual_compat.py[dark]", 0),
+        ], "两个主题必须分别执行，某组失败也应保留另一组结果")
+        check(len(first) == 1 and first[0].returncode == 7, "按主题分组后仍须支持首错即停")
     print("[通过] 测试墙发现、退出码和超时边界")
     return 0
 
