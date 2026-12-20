@@ -1285,14 +1285,20 @@ QProgressBar {{
     min-height: {_INPUT_HEIGHTS['md']}px;
     max-height: {_INPUT_HEIGHTS['md']}px;
     text-align: center;
-    /* 文字居中压在 chunk 上，必须用反色：深色字压蓝底几乎看不清 */
     color: {c('on.primary')};
     font-size: {t['font.xs']}px;
+}}
+/* 原生水平百分比在独立列显示。给整条留边，不能给 chunk 留边，
+   后者会从每一帧的填充宽度里扣去固定像素，使低值看不到进度。 */
+.QProgressBar[orientation="Horizontal"][textVisible="true"][format="%p%"] {{
+    color: {c('text.primary')};
+    text-align: right;
+    margin-right: {t['space.12']}px;
 }}
 QProgressBar::chunk {{ background-color: {c('primary')}; border-radius: {t['radius.sm']}px; }}
 /* ProgressBar 状态色由 paintEvent 自绘（见 components/progress_bar.py），
    QSS status 选择器不会生效，不在此输出。 */
-QProgressBar:disabled::chunk {{ background-color: {c('text.disabled')}; }}
+QProgressBar::chunk:disabled {{ background-color: {c('text.disabled')}; }}
 
 /* 复选框 */
 QCheckBox {{ color: {c('text.primary')}; spacing: 8px; background-color: transparent; }}
