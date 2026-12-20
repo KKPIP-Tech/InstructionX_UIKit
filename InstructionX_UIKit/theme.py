@@ -1184,11 +1184,24 @@ QSlider::groove:horizontal {{
     height: {_GROOVE_MD}px; background-color: {c('bg.muted')};
     border-radius: {_GROOVE_MD // 2}px;
 }}
-QSlider::sub-page:horizontal {{
+/* QSS 子轨道按屏幕的左/上与右/下分区。始终从最小值一侧填充。 */
+QSlider::sub-page:horizontal,
+QSlider::add-page:vertical {{
     background-color: {c('primary')}; border-radius: {_GROOVE_MD // 2}px;
 }}
-QSlider::add-page:horizontal {{
+QSlider::add-page:horizontal,
+QSlider::sub-page:vertical {{
     background-color: {c('bg.muted')}; border-radius: {_GROOVE_MD // 2}px;
+}}
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="true"]::sub-page:horizontal,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="false"]::sub-page:horizontal,
+QSlider[invertedAppearance="true"]::add-page:vertical {{
+    background-color: {c('bg.muted')};
+}}
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="true"]::add-page:horizontal,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="false"]::add-page:horizontal,
+QSlider[invertedAppearance="true"]::sub-page:vertical {{
+    background-color: {c('primary')};
 }}
 QSlider::handle:horizontal {{
     background-color: {c('on.primary')};
@@ -1210,12 +1223,6 @@ QSlider::groove:vertical {{
     width: {_GROOVE_MD}px; background-color: {c('bg.muted')};
     border-radius: {_GROOVE_MD // 2}px;
 }}
-QSlider::sub-page:vertical {{
-    background-color: {c('primary')}; border-radius: {_GROOVE_MD // 2}px;
-}}
-QSlider::add-page:vertical {{
-    background-color: {c('bg.muted')}; border-radius: {_GROOVE_MD // 2}px;
-}}
 QSlider::handle:vertical {{
     background-color: {c('on.primary')};
     border: 2px solid {c('primary')};
@@ -1227,7 +1234,12 @@ QSlider::handle:vertical:pressed {{
     background-color: {c('primary.pressed')}; border-color: {c('primary.pressed')};
 }}
 QSlider::handle:vertical:disabled {{ border-color: {c('text.disabled')}; }}
-QSlider::sub-page:horizontal:disabled, QSlider::sub-page:vertical:disabled {{
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="false"]::sub-page:horizontal:disabled,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="true"]::sub-page:horizontal:disabled,
+QSlider[invertedAppearance="false"]::add-page:vertical:disabled,
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="true"]::add-page:horizontal:disabled,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="false"]::add-page:horizontal:disabled,
+QSlider[invertedAppearance="true"]::sub-page:vertical:disabled {{
     background-color: {c('text.disabled')};
 }}
 /* 尺寸档：与 components/slider.py 的 _HANDLE 逐档对齐 */

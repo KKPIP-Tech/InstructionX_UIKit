@@ -91,7 +91,7 @@ class Slider(SizeMixin, QSlider):
         self.setRange(minimum, maximum)
         self.setValue(value)
         self._tip_enabled = True
-        self.valueChanged.connect(self._maybe_show_tip)
+        self.sliderMoved.connect(self._maybe_show_tip)
         self.sliderReleased.connect(QToolTip.hideText)
         self.set_size(size)
 
@@ -118,6 +118,35 @@ class Slider(SizeMixin, QSlider):
         qss = _size_qss(size)
         if self.styleSheet() != qss:
             self.setStyleSheet(qss)
+
+    def sliderChange(self, change):
+        super().sliderChange(change)
+        if change == self.SliderChange.SliderOrientationChange and hasattr(self, "_finger"):
+            # 原先锁定的厚度成为长度轴，连同调用方给出的长度约束一起转置。
+            self._finish_touch(cancel=True)
+            minimum, maximum = self.minimumSize(), self.maximumSize()
+            previous = self.size()
+            self.setMinimumSize(minimum.transposed())
+            self.setMaximumSize(maximum.transposed())
+            self.resize(previous.transposed())
+            self._apply_size(self.size_name())
+            self.updateGeometry()
+
+    def _refresh_direction(self):
+        # QSS 对属性选择器的结果有缓存。方向改变后需立即让轨道重新匹配。
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def setInvertedAppearance(self, invert):
+        if self.invertedAppearance() != invert:
+            super().setInvertedAppearance(invert)
+            self._refresh_direction()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.LayoutDirectionChange:
+            self._refresh_direction()
 
     def paintEvent(self, event):
         """焦点线叠在控件内部，滑槽、手柄和触摸命中区继续由原生样式计算。"""
