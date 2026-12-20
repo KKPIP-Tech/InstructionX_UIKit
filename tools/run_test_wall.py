@@ -68,8 +68,9 @@ def run_test_wall(
         skip_reason = None
         print(f"START {test_path.relative_to(root).as_posix()}", file=sys.stderr, flush=True)
         try:
+            # 原生异常可能在 Python 正常退出前发生。逐条写出进度，并保留故障时的线程栈。
             completed = subprocess.run(
-                [sys.executable, str(test_path)],
+                [sys.executable, "-X", "faulthandler", "-u", str(test_path)],
                 cwd=root,
                 env=environment,
                 check=False,
@@ -176,4 +177,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Windows CI 重定向到管道时主进程也可能使用系统代码页。
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     raise SystemExit(main())
