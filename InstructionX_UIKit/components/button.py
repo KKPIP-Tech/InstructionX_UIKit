@@ -356,7 +356,8 @@ class Button(SizeMixin, QPushButton):
         p.setPen(pen)
         if d > 0:
             arc_rect = QRectF(x0, cy - d / 2.0, d, d)
-            draw_arc(p, arc_rect, self._angle, 270.0)
+            # Qt 的正角为逆时针，加载弧和 Spinner 保持顺时针。
+            draw_arc(p, arc_rect, -self._angle, 270.0)
         # 文本：左缘对齐到「弧的右缘 + 间距」，垂直方向按墨迹盒对齐到
         # 与弧同一条中心线（契约 §3 图标与文字共线）。
         # drawText 的锚点是 (left, baseline)：水平方向要减去墨迹盒的**左

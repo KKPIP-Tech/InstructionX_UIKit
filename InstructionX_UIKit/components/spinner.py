@@ -39,7 +39,7 @@ def _height(size: str) -> int:
 _STROKE = {"sm": 2.0, "md": 2.0, "lg": 3.0}
 #: 旋转弧覆盖角度（度）：留一段缺口，旋转才可读
 _SWEEP = 270
-#: 刷新节拍（ms）与步进角（度）：16ms × 8° = 800ms 一圈，慢而稳
+#: 刷新节拍（ms）与步进角（度），每 45 步一圈。
 _FRAME_MS = 16
 _STEP = 8
 #: 弧与提示文案之间的间距
@@ -194,7 +194,8 @@ class Spinner(QWidget):
         d = float(_ARC[self._size])
         pen_w = _STROKE[self._size]
         x = (self.width() - d) / 2.0
-        rect = QRectF(x + pen_w / 2, pen_w / 2, d - pen_w, d - pen_w)
+        y = (_height(self._size) - d) / 2.0
+        rect = QRectF(x + pen_w / 2, y + pen_w / 2, d - pen_w, d - pen_w)
         # 轨道（与 ProgressBar 同一枚底色）
         track = QColor(T("color.bg.muted"))
         pen = QPen(track)
