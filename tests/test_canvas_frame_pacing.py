@@ -463,6 +463,31 @@ def _():
         dispose(window)
 
 
+def fit_resize_steps(window, steps):
+    """为最大一档留出完整窗口边框，避免系统另发一次受限尺寸。"""
+    available = window.screen().availableGeometry()
+    frame = window.frameGeometry().size() - window.size()
+    minimum = window.minimumSize()
+    # 给工作区四边和固定视口的额外 2px 缩放留出余量。
+    limit = available.size() - frame
+    max_width, max_height = (max(dimension) for dimension in zip(*steps))
+
+    def fit(value, low, high, maximum):
+        assert low < high, (available, frame, minimum)
+        if high >= maximum:
+            return value
+        return low + round((value - low) * (high - low) / (maximum - low))
+
+    sizes = [(fit(w, minimum.width(), limit.width() - 34, max_width),
+              fit(h, minimum.height(), limit.height() - 34, max_height)) for w, h in steps]
+    width, height = (max(dimension) for dimension in zip(*sizes))
+    window.move(available.x() + (limit.width() - width) // 2,
+                available.y() + (limit.height() - height) // 2)
+    assert len(set(sizes)) == len(steps), (available, minimum, sizes)
+    print(f"  [尺寸] 工作区 {available}，边框增量 {frame}，客户区 {sizes}")
+    return sizes
+
+
 @check("同窗合成只更新各自纹理，连续写入每图一次，改尺寸和重挂窗口后仍显示新数据")
 def _():
     from unittest.mock import patch
@@ -475,9 +500,10 @@ def _():
     from tests.perf.native_screen import read_window_client
 
     windows = [QWidget(), QWidget()]
+    steps = ((735, 616), (795, 672))
     for window in windows:
         passive(window)
-        window.resize(735, 616)
+        window.resize(*steps[0])
         QVBoxLayout(window)
     first, second = windows
     charts = [ChartWidget(first) for _i in range(2)]
@@ -495,14 +521,27 @@ def _():
     left, right = a._viewport, b._viewport
     draw = type(left).paint
     painted = []
+    checking_resize = False
+    resize_frames = []
 
     def observe(view, painter):
         if view in (left, right):
             painted.append(("左图" if view is left else "右图", view._activity._dispatching))
         draw(view, painter)
+        if view is left and checking_resize:
+            # 在实际首帧记录本次绘制的几何和数据，不能让后续合成掩盖旧帧。
+            series = view._line_views[0]._renderer
+            indices, data = series._gpu_entries
+            geometry = view._canvas_renderer._views[0]._screen_geometry
+            resize_frames.append((view.size(), len(indices), bool(np.all(data == 26.)),
+                                  geometry is not None and geometry is series._gpu_geometry))
 
     def verify(chart, value):
         # 只读实际窗口客户区，不能用会补绘的 grabFramebuffer 掩盖空白或旧帧。
+        view = chart._viewport
+        wait_for_scene(lambda: view._activity._submitted and not view._waiting_for_frame
+                       and view._activity._target == (chart.size(), chart.devicePixelRatioF())
+                       and not view._sync_dirty, f"折线值 {value} 的当前尺寸纹理提交")
         QTest.qWait(60)
         window = chart.window()
         image = read_window_client(window)
@@ -515,7 +554,8 @@ def _():
         y = round((offset.y() + coord.map_point(10000, value).y()) * ratio)
         region = pixels[y - 2:y + 3, x - 24:x + 24, :3].astype(int)
         hits = (np.abs(region - color).max(axis=2) < 24).any(axis=0)
-        assert hits.sum() > 40, (value, x, y, hits.sum())
+        assert hits.sum() > 40, (value, x, y, hits.sum(), image.size(), window.size(),
+                                 chart.geometry(), ratio, resize_frames)
 
     def submit(window):
         QCoreApplication.sendPostedEvents(window, QEvent.UpdateRequest)
@@ -524,8 +564,12 @@ def _():
         with patch.object(type(left), "paint", observe):
             first.show()
             assert QTest.qWaitForWindowExposed(first, 3000)
+            initial, enlarged = fit_resize_steps(first, steps)
+            first.resize(*initial)
             verify(a, 20)
             verify(b, 20)
+            assert first.size().toTuple() == initial, first.geometry()
+
             def check_first_frames():
                 for key in ("左图", "右图"):
                     draws = [direct for label, direct in painted if label == key]
@@ -546,9 +590,16 @@ def _():
             # 仍有请求时调整窗口，老纹理已经失效，第一帧应交由 Qt。
             painted.clear()
             assert a.set_stream_data(np.full(20000, 26.))
-            first.resize(795, 672)
+            checking_resize = True
+            first.resize(*enlarged)
             submit(first)
             verify(a, 26)
+            checking_resize = False
+            assert first.size().toTuple() == enlarged, first.geometry()
+            assert resize_frames and all(
+                size == a.size() and count and latest and same_geometry
+                for size, count, latest, same_geometry in resize_frames
+            ), resize_frames
             check_first_frames()
 
             painted.clear()
@@ -556,10 +607,12 @@ def _():
             second.layout().addWidget(a)
             submit(first)
             assert not any(label == "左图" for label, _ in painted), painted
+            second.resize(*initial)
             second.show()
             a.show()
             assert QTest.qWaitForWindowExposed(second, 3000)
             verify(a, 55)
+            assert second.size().toTuple() == initial, second.geometry()
             assert left.window() is second and ("左图", False) in painted
             painted.clear()
             assert a.set_stream_data(np.full(20000, 85.))
@@ -573,31 +626,6 @@ def _():
     finally:
         for window in windows:
             dispose(window)
-
-
-def fit_resize_steps(window):
-    """为最大一档留出完整窗口边框，避免系统另发一次受限尺寸。"""
-    available = window.screen().availableGeometry()
-    frame = window.frameGeometry().size() - window.size()
-    minimum = window.minimumSize()
-    # 给工作区四边和固定视口的额外 2px 缩放留出余量。
-    limit = available.size() - frame
-    steps = ((842, 615), (853, 677), (936, 705), (725, 532), (939, 699), (752, 644))
-
-    def fit(value, low, high, maximum):
-        assert low < high, (available, frame, minimum)
-        if high >= maximum:
-            return value
-        return low + round((value - low) * (high - low) / (maximum - low))
-
-    sizes = [(fit(w, minimum.width(), limit.width() - 34, 939),
-              fit(h, minimum.height(), limit.height() - 34, 705)) for w, h in steps]
-    width, height = (max(dimension) for dimension in zip(*sizes))
-    window.move(available.x() + (limit.width() - width) // 2,
-                available.y() + (limit.height() - height) // 2)
-    assert len(set(sizes)) == len(steps), (available, minimum, sizes)
-    print(f"  [尺寸] 工作区 {available}，边框增量 {frame}，客户区 {sizes}")
-    return sizes
 
 
 def check_shared_resize(*, early=False, fixed=False):
@@ -640,7 +668,8 @@ def check_shared_resize(*, early=False, fixed=False):
     try:
         assert QTest.qWaitForWindowExposed(host, 3000)
         a, b = chart._viewport, canvas._viewport
-        initial, *sizes, final = fit_resize_steps(host)
+        steps = ((842, 615), (853, 677), (936, 705), (725, 532), (939, 699), (752, 644))
+        initial, *sizes, final = fit_resize_steps(host, steps)
         host.resize(*initial)
 
         def settled():
