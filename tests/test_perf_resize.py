@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit._resize_preview import ResizePreview
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import wait_for_scene
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -82,7 +83,7 @@ def _():
     assert not calls
     chart.resize(1000, 440)
     assert not calls
-    QTest.qWait(160)
+    wait_for_scene(lambda: not chart._resize_preview.active, "图表缩放预览结束")
     assert calls.count(True) == 1, calls
     assert not chart._resize_preview.active
     chart.resize(1000, 440)
@@ -145,7 +146,8 @@ def make_blueprint():
     canvas = page.canvas
     page.resize(800, 500)
     page.show()
-    QTest.qWait(180)
+    wait_for_scene(lambda: canvas.isVisible() and not canvas._resize_preview.active,
+                   "蓝图首屏布局完成")
     assert canvas.isVisible() and not canvas._resize_preview.active
     return page, canvas
 
@@ -161,7 +163,7 @@ def _():
     assert not calls
     canvas.resize(1000, 540)
     assert not calls
-    QTest.qWait(160)
+    wait_for_scene(lambda: not canvas._resize_preview.active, "蓝图缩放预览结束")
     assert calls == [1], calls
     assert not canvas._resize_preview.active
     assert not canvas._gesture_deferred
@@ -183,7 +185,7 @@ def _():
         assert canvas._flow_timer.isActive()
         canvas.resize(1040, 560)
         assert not canvas._flow_timer.isActive()
-        QTest.qWait(160)
+        wait_for_scene(lambda: not canvas._resize_preview.active, "流动连线预览结束")
         assert canvas._flow_timer.isActive()
     page.close()
     reference.close()
