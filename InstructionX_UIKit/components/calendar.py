@@ -53,25 +53,18 @@ def _token_font(base: QFont, scale: str, weight: str = "regular") -> QFont:
 
 
 class _CellDelegate(QStyledItemDelegate):
-    """日历单元格代理：接管表头带绘制，日期格转交 ``Calendar.paintCell``。
-
-    网格第 0 行是「周一起始的表头带」（属于视图模型的一部分，不是
-    ``QHeaderView``），默认代理按模型里写死的 ``Qt::red`` 画周末，与主题
-    色板冲突；这里改为按令牌着色。其余 42 个日期格交回组件的
-    ``paintCell``——那里有 ``QDate``，才能精确区分今天 / 选中 / 跨月。
-    """
+    """星期与周次表头使用主题色，其余 42 个日期格交给 Calendar 绘制。"""
 
     def __init__(self, calendar: "Calendar", parent=None):
         super().__init__(parent)
         self._calendar = calendar
 
     def paint(self, painter, option, index) -> None:
-        if index.row() == 0:
+        date = self._calendar.date_at(index.row(), index.column())
+        if not date.isValid():
             self._paint_header_band(painter, option.rect, str(index.data()))
             return
-        self._calendar.paintCell(painter, option.rect,
-                                 self._calendar.date_at(index.row(),
-                                                        index.column()))
+        self._calendar.paintCell(painter, option.rect, date)
 
     def _paint_header_band(self, painter, rect, text: str) -> None:
         """表头带：透明底 + text.tertiary 文案（周末不再标红）。
@@ -115,10 +108,6 @@ class Calendar(QCalendarWidget):
         self.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
         self.setHorizontalHeaderFormat(QCalendarWidget.ShortDayNames)
         self.setGridVisible(False)
-        # 跟踪当前显示页：自绘单元格需要知道「哪一天属于跨月」
-        today = QDate.currentDate()
-        self._page = (today.year(), today.month())
-        self.currentPageChanged.connect(self._on_page_changed)
         if framed:
             # 浮层边界：浮层必须有边框与圆角，否则只是一块白底色块
             self.setStyleSheet(
@@ -152,20 +141,16 @@ class Calendar(QCalendarWidget):
         view.setItemDelegate(_CellDelegate(self, view))
         view.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
 
-    def _on_page_changed(self, year: int, month: int) -> None:
-        self._page = (int(year), int(month))
-
     def date_at(self, row: int, column: int) -> QDate:
-        """网格坐标 → ``QDate``（行 0 为表头带，日期从第 1 行开始）。
-
-        QCalendarWidget 的月视图固定为「含当月 1 号的那一周起、每周一起、
-        逐日推进」的 6 × 7 布局；跨月判定也依赖该布局，故与视图模型共用
-        同一套推导。
-        """
-        year, month = self._page
-        first = QDate(year, month, 1)
-        offset = (first.dayOfWeek() - self.firstDayOfWeek().value) % 7
-        return first.addDays(-offset + (row - 1) * 7 + column)
+        """按当前月视图定位日期。星期、周次表头及越界位置返回无效日期。"""
+        row -= int(self.horizontalHeaderFormat() != QCalendarWidget.NoHorizontalHeader)
+        column -= int(self.verticalHeaderFormat() != QCalendarWidget.NoVerticalHeader)
+        if not (0 <= row < 6 and 0 <= column < 7):
+            return QDate()
+        first = self.calendar().dateFromParts(self.yearShown(), self.monthShown(), 1)
+        # Qt 的第一格总在上个月。月初恰为周首时，会先显示上一整周。
+        offset = (first.dayOfWeek() - self.firstDayOfWeek().value) % 7 or 7
+        return first.addDays(row * 7 + column - offset)
 
     # ------------------------------------------------------------------
     # 单元格绘制
@@ -176,8 +161,10 @@ class Calendar(QCalendarWidget):
         today = QDate.currentDate()
         selected = date == self.selectedDate()
         is_today = date == today
-        weekend = date.dayOfWeek() in (Qt.Saturday, Qt.Sunday)
-        outside = (date.year(), date.month()) != self._page
+        weekend = date.dayOfWeek() in (Qt.Saturday.value, Qt.Sunday.value)
+        calendar = self.calendar()
+        outside = (date.year(calendar), date.month(calendar)) != (self.yearShown(), self.monthShown())
+        disabled = not self.isEnabled() or not self.minimumDate() <= date <= self.maximumDate()
 
         inset = int(T("space.05"))
         cell = rect.adjusted(inset, inset, -inset, -inset)
@@ -189,7 +176,9 @@ class Calendar(QCalendarWidget):
         # primary.subtle 高亮（全局 QTableView::item:selected 规则），不铺底
         # 就会在与选中无关的格子上留下一块浅色方块
         painter.fillRect(rect, QColor(T("color.bg.base")))
-        if selected:
+        if disabled:
+            bg, fg = None, T("color.text.disabled")
+        elif selected:
             bg, fg = T("color.primary"), T("color.on.primary")
         elif is_today:
             bg, fg = T("color.primary.subtle"), T("color.primary")
@@ -205,7 +194,7 @@ class Calendar(QCalendarWidget):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(bg))
             painter.drawRoundedRect(cell, radius, radius)
-        if is_today and not selected:
+        if is_today and not selected and not disabled:
             # 1px 描边：QSS 边框为 1px，绘制时内缩半像素才是真正 1px（光学补偿）
             ring = QRectF(cell).adjusted(0.5, 0.5, -0.5, -0.5)
             pen = QPen(QColor(T("color.primary")))
@@ -217,5 +206,5 @@ class Calendar(QCalendarWidget):
                                     "medium" if (selected or is_today)
                                     else "regular"))
         painter.setPen(QColor(fg))
-        painter.drawText(cell, Qt.AlignCenter, str(date.day()))
+        painter.drawText(cell, Qt.AlignCenter, str(date.day(calendar)))
         painter.restore()
