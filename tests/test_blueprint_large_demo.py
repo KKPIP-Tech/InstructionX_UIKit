@@ -76,12 +76,62 @@ def check_gesture_visibility():
             check_visible()
             for node in graph.nodes():
                 point = canvas.scene_to_view(node.pos)
-                assert canvas.node_widget(node.id).pos() == QPoint(int(point.x()), int(point.y()))
+                assert canvas.node_widget(node.id).pos() == point.toPoint()
             canvas.on_ui_activated()
     finally:
         canvas.close()
         canvas.deleteLater()
     print("[通过] 两种代理手势均仅显示与预取范围相交的节点并恢复几何")
+
+
+def check_fractional_positions():
+    """节点体和输入热区跟随浮点绘制位置，手势期间和结束时均与 Qt 取整一致。"""
+    graph = BlueprintGraph()
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(640, 430)
+    canvas._viewport.live_node_children = True
+    canvas._viewport.supports_node_proxy = True
+    node = BlueprintNode("sample", "半像素", node_id="floating")
+    node.pos = QPointF(-12.75, 78.5)
+    node.add_input("in")
+    graph.add_node(node)
+    widget = canvas.node_widget(node.id)
+    initial = QPointF(node.pos)
+    graph.clear_history()
+
+    def check(expected):
+        assert node.pos == expected
+        view = canvas.scene_to_view(expected)
+        assert widget.pos() == view.toPoint(), (view, widget.pos(), view.toPoint())
+        assert canvas._spatial_index.rect(node.id) == QRectF(expected, node.size)
+
+    try:
+        check(initial)
+        for zoom in (1.0, 0.5, 1.25):
+            canvas.set_zoom(zoom)
+            canvas._offset = QPointF(-19.5, 0.75)
+            canvas._update_view()
+            check(initial)
+            start = QPointF(32, 43)
+            for cancel in (True, False):
+                assert canvas._begin_node_drag(start, [node.id])
+                delta = QPointF(80, 25)
+                canvas._drag_to(start + delta)
+                check(initial + delta / zoom)
+                if cancel:
+                    canvas._cancel_drag()
+                    check(initial)
+                    assert not graph.can_undo()
+                else:
+                    release = QPointF(95, 20)
+                    canvas._end_drag(start + release)
+                    check(initial + release / zoom)
+                    assert graph.undo() and not graph.can_undo()
+                    check(initial)
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+    print("[通过] 分数位置的初次布局、拖动、取消、松手和撤销保持几何一致")
 
 
 def check_view_indices():
@@ -104,7 +154,7 @@ def check_view_indices():
         area = canvas._visible_scene_rect()
         for widget in canvas._node_widgets.values():
             point = canvas.scene_to_view(widget.node.pos)
-            assert widget.pos() == QPoint(int(point.x()), int(point.y()))
+            assert widget.pos() == point.toPoint()
             rect = QRectF(widget.node.pos, widget.node.size)
             assert rect == canvas._spatial_index.rect(widget.node.id)
             assert widget.isHidden() != area.intersects(rect)
@@ -272,6 +322,7 @@ def check_graph_buttons(page):
 
 def main() -> int:
     app = QApplication.instance() or QApplication([])
+    check_fractional_positions()
     check_gesture_visibility()
     check_view_indices()
     check_view_batches()
@@ -324,7 +375,7 @@ def main() -> int:
         assert canvas._offset == initial + QPointF(32, 28)
         assert not calls and pin.geometry() == bounds
         origin = canvas.scene_to_view(widget.node.pos)
-        assert widget.pos() == QPoint(int(origin.x()), int(origin.y()))
+        assert widget.pos() == origin.toPoint()
         canvas.set_zoom(1.0)
         assert calls and pin.geometry() != bounds
         calls.clear()

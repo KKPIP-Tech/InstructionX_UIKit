@@ -152,7 +152,7 @@ def check_drag(page, index):
                 raise AssertionError(f"拖动第 {step} 步未出现坐标 {expected}")
             timings.append((matched - started) * 1000)
             assert canvas.scene_to_view(node.pos) == expected
-            assert target.pos() == expected.toPoint()
+            assert target.pos() == expected.toPoint(), (step, target.pos(), expected, canvas.zoom())
             assert target.updatesEnabled() == (target._body is not None)
             for pin in node.inputs + node.outputs:
                 handle = target.pin_widget(pin.id, pin.direction)

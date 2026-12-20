@@ -102,7 +102,7 @@ def summarize(values):
 def check_geometry(canvas, node_id):
     widget = canvas.node_widget(node_id)
     origin = canvas.scene_to_view(widget.node.pos)
-    assert widget.pos() == QPoint(int(origin.x()), int(origin.y()))
+    assert widget.pos() == origin.toPoint()
     assert not canvas._gesture_deferred and not canvas._zooming
     assert not canvas._panning and canvas._band is None
     assert not canvas.graph.can_undo()
@@ -111,7 +111,7 @@ def check_geometry(canvas, node_id):
         if item.isHidden():
             continue
         pos = canvas.scene_to_view(item.node.pos)
-        assert item.pos() == QPoint(int(pos.x()), int(pos.y())), item.node.id
+        assert item.pos() == pos.toPoint(), item.node.id
         assert canvas._spatial_index.rect(item.node.id) == QRectF(item.node.pos, item.node.size)
 
 
