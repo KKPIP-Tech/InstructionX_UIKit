@@ -323,7 +323,7 @@ combo.currentTextChanged.connect(print)
 combo.set_items(["杭州", "南京"])               # 运行时替换选项
 ```
 
-**Slider**（`slider.py`）—— 滑块，刻度与悬停提示值。
+**Slider**（`slider.py`）—— 滑块支持刻度和拖动提示，轨道从最小值一侧填充。
 
 ```python
 from PySide6.QtCore import Qt
@@ -333,6 +333,11 @@ sl.set_ticks(10)                                # 刻度间隔
 sl.set_tip_enabled(True)                        # 拖动时显示当前值
 sl.valueChanged.connect(print)
 ```
+
+运行中可直接调用 `sl.setOrientation(Qt.Vertical)`、`sl.setInvertedAppearance(True)`
+或 `sl.setLayoutDirection(Qt.RightToLeft)`，手柄和填充方向会一起更新。
+如果自行使用原生 `QSlider`，请在显示前指定方向。显示后变更反向属性时用
+`InstructionX_UIKit.theme.set_property(sl, "invertedAppearance", True)` 刷新 Qt 的样式缓存。
 
 **BudgetSliderGroup**（`budget_slider.py`）—— 多滑块总和上限约束，预算墙夹取与超额再分配。
 
