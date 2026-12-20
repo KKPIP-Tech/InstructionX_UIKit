@@ -248,6 +248,50 @@ def check_minimize(host):
     print("[通过] 最小化时计时和进度一起暂停，窗口还原后继续")
 
 
+def check_projection(host):
+    from math import radians, sin
+    for distance in (125, 520):
+        card = P.FlipCard("问题", "答案", persp=distance, parent=host)
+        card.resize(287, 177)
+        card.show()
+        cx, cy = card.width() / 2, card.height() / 2
+        for a in (15, 45, 65, 82, 98, 115, 135, 165, 195, 255, 285, 345):
+            card._set_angle(a)
+            frame = card.grab().toImage()
+            dpr = frame.devicePixelRatio()
+            bg = frame.pixelColor(0, 0)
+            mid = int(cy * dpr)
+            # 原实现绕左上角转，接近侧棱时中心整条竖线都会变成底色。
+            assert frame.pixelColor(int(cx * dpr), mid) != bg, (a, distance)
+            xs = [x for x in range(frame.width()) if frame.pixelColor(x, mid) != bg]
+            assert min(xs) > 0 and max(xs) < frame.width() - 1
+            if sin(radians(a * 2)) > 0:
+                assert cx * dpr - min(xs) >= max(xs) - cx * dpr - 1
+            else:
+                assert cx * dpr - min(xs) <= max(xs) - cx * dpr + 2
+        card.hide()
+        card.deleteLater()
+    flow = P.CoverFlow(["甲", "乙", "丙", "丁", "戊"], parent=host)
+    flow.resize(540, 284)
+    flow.show()
+    motion = flow.slideTo(2)
+    for time in (0.2, 0.4, 0.6, 0.8, 1.0):
+        motion.setCurrentTime(round(time * motion.duration()))
+        frame = flow.grab().toImage()
+        bg = QColor(T("color.bg.base"))
+        dpr = frame.devicePixelRatio()
+        for i in range(5):
+            x = round((270 + (i - flow._pos) * 540 * 0.34 * 0.74) * dpr)
+            if not 0 <= x < frame.width():
+                continue
+            ys = [y for y in range(frame.height()) if frame.pixelColor(x, y) != bg]
+            assert ys and min(ys) > 0 and max(ys) < frame.height() - 1
+            assert abs(min(ys) + max(ys) + 1 - 284 * dpr) <= 3, (i, time)
+    flow.hide()
+    flow.deleteLater()
+    print("[通过] 翻转卡片和立体轮播中间帧居中，轮播近远两侧无上下裁剪")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -263,6 +307,7 @@ def main():
         check_resume(host)
         check_timers(host)
         check_minimize(host)
+        check_projection(host)
     host.close()
 
 

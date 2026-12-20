@@ -89,7 +89,7 @@ def row_colors(img, y, step=8):
 # ---------------------------------------------------------------------------
 
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent, QTransform  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QGraphicsOpacityEffect,
@@ -424,12 +424,10 @@ def _():
     w._set_angle(45.0)
     pump(app, 80)
     img = save_shot(w, "flipcard_45")
-    # 正面标题的布局框高度占面板的 62%。45° 后中心约在 (75, 41)，
-    # 原中央采样带从 y=63 才开始，主要采到副标题和留白。
+    # 标题位于竖直旋转轴上，水平居中。按近边深度独立计算标题缩放。
     cx, cy = w.width() / 2, w.height() / 2
-    transform = QTransform().translate(cx, cy) * P._rot_y(45.0, w._persp)
-    transform.translate(-cx, -cy)
-    center = transform.map(QPointF(cx, 0.5 + (w.height() - 1) * 0.31))
+    scale = w._persp / (w._persp + cx * math.sin(math.pi / 4))
+    center = QPointF(cx, cy + (0.5 + (w.height() - 1) * 0.31 - cy) * scale)
     mid, dark = _text_band_metrics(img, center)
     print(f"  翻转标题 45° 中间调 {mid:.4f}，深笔画 {dark:.4f}")
     if mid > 0.035:
