@@ -1,0 +1,112 @@
+# -*- coding: utf-8 -*-
+"""控制动画时间逐帧核对面板的可见位置、反向切换和尺寸变化。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
+
+from InstructionX_UIKit import components as C
+from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def phase(animation, percent):
+    animation.setCurrentTime(animation.duration() * percent // 100)
+
+
+def check_drawer(host):
+    for position, delta in (("left", QPoint(26, 0)), ("right", QPoint(-26, 0)),
+                            ("top", QPoint(0, 26)), ("bottom", QPoint(0, -26))):
+        host.resize(590, 420)
+        drawer = C.Drawer(host, position=position, title="内容", size=230)
+        panel = drawer.panel()
+        horizontal = position in ("left", "right")
+
+        def visible():
+            rect = panel.geometry().intersected(drawer.rect())
+            if not rect.isEmpty():
+                if position == "left":
+                    assert rect.left() == 0
+                elif position == "right":
+                    assert rect.right() == drawer.width() - 1
+                elif position == "top":
+                    assert rect.top() == 0
+                else:
+                    assert rect.bottom() == drawer.height() - 1
+                assert rect.height() == drawer.height() if horizontal else rect.width() == drawer.width()
+            return rect.width() if horizontal else rect.height()
+
+        def advance(percent):
+            phase(drawer._anim, percent)
+            phase(drawer._fade, percent)
+
+        drawer.open()
+        advance(30)
+        extent = visible()
+        assert 0 < extent < 230
+        host.resize(670, 500)
+        assert extent == visible() and drawer.size() == host.size()
+        drawer.open()
+        assert extent == visible()
+        advance(100)
+        assert visible() == 230
+        drawer.close()
+        advance(20)
+        extent, alpha = visible(), drawer._overlay_alpha
+        assert 0 < extent < 230 and 0 < alpha < 1
+        host.resize(640, 470)
+        assert extent == visible()
+        drawer.open()
+        assert extent == visible() and alpha == drawer._overlay_alpha
+        advance(100)
+        assert visible() == 230
+        grip = drawer._grip
+        assert panel.childAt(grip.geometry().center()) is grip
+        point = grip.rect().center()
+        QTest.mousePress(grip, Qt.LeftButton, pos=point)
+        QTest.mouseMove(grip, point + delta)
+        assert visible() == drawer.panel_size() == 256
+        # 手柄已随第一次移动重新定位，第二次在新位置上再拖一段，直接松手。
+        QTest.mouseRelease(grip, Qt.LeftButton, pos=point + delta)
+        assert visible() == drawer.panel_size() == 282
+        QTest.keyClick(drawer, Qt.Key_Escape)
+        advance(100)
+        assert not drawer.isVisible() and not panel.isVisible()
+        drawer.open()
+        advance(20)
+        drawer.hide()
+        for animation in (drawer._anim, drawer._fade):
+            assert animation.state() == QAbstractAnimation.Stopped
+        drawer.open()
+        assert visible() == 0
+        advance(100)
+        assert visible() == 282
+        drawer.hide()
+        drawer.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 四边抽屉滑入滑出、宿主缩放、反向、拖动和中断重开")
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
+    host = QWidget()
+    host.setGeometry(40, 40, 590, 420)
+    host.show()
+    app.processEvents()
+    check_drawer(host)
+    host.close()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        main()
