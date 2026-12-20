@@ -21,6 +21,7 @@ candlestick / boxplot / pie / sankey 等**结构型数据**（列表项为 ``[o,
 
 import math
 import numbers
+from operator import itemgetter
 
 from .data import NumericBuffer
 
@@ -180,27 +181,50 @@ def _bucket_bounds(n: int, threshold: int):
     return out
 
 
-def _blocked_numpy_extrema(values, bounds, block=64):
-    """用二维索引计算每桶 argmin/argmax，保持首命中与 NaN 语义。
+def _bucket_windows(values, width):
+    """只创建滑窗视图，按桶起点读取连续行，避免为每个样本构造整型下标。"""
+    if values.flags.c_contiguous:
+        # 最后一行从 n-width 开始，末元素恰好是 values[-1]。
+        stride = values.itemsize
+        return _np.ndarray((len(values) - width + 1, width), values.dtype,
+                           buffer=values, strides=(stride, stride))
+    return _np.lib.stride_tricks.sliding_window_view(values, width)
 
-    与原逐桶分块实现的输出逐项一致；额外数组规模只取决于输入点数，
-    不保留历史数据。``block`` 仅为旧调用签名保留，不影响分桶边界。
+
+def _blocked_numpy_extrema(values, bounds, block=64):
+    """逐桶返回首个最小值和最大值的原始下标，保持 NaN 语义。
+
+    同宽的桶分批聚集，超大桶直接从原始切片读取。
+    ``block`` 仅为旧调用签名保留，不影响分桶边界。
     """
     del block
     if not bounds:
         return []
-    starts = _np.asarray([start for start, _end in bounds], dtype=_np.int64)
-    ends = _np.asarray([end for _start, end in bounds], dtype=_np.int64)
+    count = len(bounds)
+    starts = _np.fromiter(map(itemgetter(0), bounds), dtype=_np.int64, count=count)
+    ends = _np.fromiter(map(itemgetter(1), bounds), dtype=_np.int64, count=count)
     lengths = ends - starts
-    min_indices = _np.empty(len(bounds), dtype=_np.int64)
-    max_indices = _np.empty(len(bounds), dtype=_np.int64)
+    min_indices = _np.empty(count, dtype=_np.int64)
+    max_indices = _np.empty(count, dtype=_np.int64)
     for width in _np.unique(lengths):
+        width = int(width)
         selected = _np.flatnonzero(lengths == width)
-        selected_starts = starts[selected]
-        positions = selected_starts[:, None] + _np.arange(width)
-        bucket_values = values[positions]
-        min_indices[selected] = selected_starts + _np.argmin(bucket_values, axis=1)
-        max_indices[selected] = selected_starts + _np.argmax(bucket_values, axis=1)
+        batch = _SAMPLE_BATCH_VALUES // width
+        if batch <= 1:
+            for i in selected:
+                start = starts[i]
+                row = values[start:start + width]
+                min_indices[i] = start + row.argmin()
+                max_indices[i] = start + row.argmax()
+            continue
+        windows = _bucket_windows(values, width)
+        for offset in range(0, len(selected), batch):
+            columns = selected[offset:offset + batch]
+            begin = starts[columns]
+            rows = windows[begin]
+            min_indices[columns] = begin + rows.argmin(axis=1)
+            max_indices[columns] = begin + rows.argmax(axis=1)
+            del rows
     return list(zip(min_indices.tolist(), max_indices.tolist()))
 
 
@@ -261,15 +285,7 @@ def sample_indices(values, buckets: int):
                 high = start + segment.argmax()
                 first[index], last[index] = (low, high) if low < high else (high, low)
             continue
-        # 只从滑动窗口读取一批完整的桶，不为每个原始点建索引。
-        if values.flags.c_contiguous:
-            # 连续一维数组的最后一行从 n-width 开始，末元素恰好是 values[-1]。
-            # 跳过小数组在通用滑窗函数中的形状推导，倒序和跨步输入由 NumPy 处理。
-            stride = values.itemsize
-            windows = _np.ndarray((n - width + 1, width), values.dtype,
-                                  buffer=values, strides=(stride, stride))
-        else:
-            windows = _np.lib.stride_tricks.sliding_window_view(values, width)
+        windows = _bucket_windows(values, width)
         for offset in range(0, len(selected), batch):
             columns = selected[offset:offset + batch]
             begin = starts[offset:offset + batch]
@@ -375,6 +391,8 @@ def bucket_sample(values, threshold: int, x_values=None):
             x = x_values.raw if isinstance(x_values, NumericBuffer) else x_values
         try:
             v = _np.asarray(v, dtype=_np.float64)
+            if v.ndim != 1:
+                return None, 0
             if x is not None:
                 x = _np.asarray(x, dtype=_np.float64)
         except (TypeError, ValueError):
