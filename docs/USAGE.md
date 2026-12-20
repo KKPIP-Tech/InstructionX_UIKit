@@ -997,6 +997,8 @@ Notification.close_all()
 
 **Message**（`message.py`）—— 顶部居中轻提示。
 
+`Message` 和 `Notification` 的 `duration` 单位为毫秒。设为 0 时保留到手动关闭，调用返回实例的 `dismiss()` 可淡出，`close()` 可立即关闭。
+
 ```python
 from InstructionX_UIKit.components.message import Message
 Message.show(window, "已保存", type="success", duration=2000)

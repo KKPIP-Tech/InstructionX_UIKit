@@ -21,23 +21,10 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, Q
 from PySide6.QtWidgets import QWidget
 
 from ..theme import T, ThemeManager
+from ._popup_stack import PopupStackEntry
 from .alert import ICON_D, ICON_GAP, _close_icon, _type_icon
 from shiboken6 import isValid as _shiboken_is_valid
 
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
 
 __all__ = ["Notification"]
 
@@ -69,7 +56,7 @@ class Notification(QWidget):
         title: 标题。
         message: 正文（自动换行）。
         type: ``"info"`` / ``"success"`` / ``"warning"`` / ``"error"``。
-        duration: 自动关闭时长（毫秒）。
+        duration: 自动关闭时长（毫秒），设为 0 时保留至手动关闭。
 
     示例::
 
@@ -105,8 +92,6 @@ class Notification(QWidget):
         # 锚点销毁时同步清理：退出活动列表并关闭自身，避免后续
         # 对死包装器调用 mapToGlobal 抛 RuntimeError。
         anchor.destroyed.connect(self._on_anchor_destroyed)
-        # 自身销毁时从活动列表移除（deleteLater 直删不走 closeEvent）
-        self.destroyed.connect(self._on_destroyed)
         self._type = type
         self._title = title
         self._message = message
@@ -151,7 +136,8 @@ class Notification(QWidget):
         self._slide.setDuration(T("duration.slow"))
         self._slide.setEasingCurve(QEasingCurve.OutCubic)
 
-        _connect_theme(self, self.update)
+        self._stack_entry = PopupStackEntry(self)
+        ThemeManager.instance().theme_changed.connect(self.update)
 
     # -- 静态管理器 API ---------------------------------------------------
     @staticmethod
@@ -159,8 +145,7 @@ class Notification(QWidget):
                type: str = "info", duration: int = 4000) -> "Notification":
         """弹出一条通知并返回实例（非阻塞）。"""
         n = Notification(anchor, title, message, type, duration)
-        Notification._active.append(n)
-        n._move_to_stack(animate=False, entrance=True)
+        n._stack_entry.enter(QPoint(_WIDTH // 4, 0))
         n.show()
         n._elapsed.start()
         if n._duration > 0:
@@ -195,8 +180,7 @@ class Notification(QWidget):
     def close_all() -> None:
         """立即关闭所有存活通知。"""
         # 先剔除死包装器（调用方可能已 deleteLater），再逐一关闭
-        Notification._active = [n for n in Notification._active
-                                if _shiboken_is_valid(n)]
+        Notification._active[:] = [n for n in Notification._active if _shiboken_is_valid(n)]
         for n in list(Notification._active):
             n._timer.stop()
             n.close()
@@ -208,11 +192,6 @@ class Notification(QWidget):
             Notification._active.remove(self)
         self._timer.stop()
         self.deleteLater()
-
-    def _on_destroyed(self, _obj=None) -> None:
-        """自身销毁（deleteLater 等不走 closeEvent 的路径）：清理活动列表。"""
-        Notification._active = [n for n in Notification._active
-                                if n is not self and _shiboken_is_valid(n)]
 
     def _main_color(self) -> str:
         return {"info": T("color.primary"),
@@ -238,29 +217,6 @@ class Notification(QWidget):
         x = base.x() + self._anchor.width() - self.width() - _MARGIN
         return QPoint(x, y)
 
-    def _move_to_stack(self, animate: bool, entrance: bool = False) -> None:
-        target = self._target_pos()
-        if entrance:
-            self.move(target + QPoint(_WIDTH // 4, 0))
-            self.setWindowOpacity(0.0)
-            self._slide.stop()
-            self._slide.setStartValue(self.pos())
-            self._slide.setEndValue(target)
-            self._slide.start()
-            self._fade.stop()
-            self._fade.finished.disconnect(self._on_fade_finished)
-            self._fade.setStartValue(0.0)
-            self._fade.setEndValue(1.0)
-            self._fade.start()
-            self._fade.finished.connect(self._on_fade_finished)
-        elif animate:
-            self._slide.stop()
-            self._slide.setStartValue(self.pos())
-            self._slide.setEndValue(target)
-            self._slide.start()
-        else:
-            self.move(target)
-
     def _tick(self) -> None:
         if self._elapsed.elapsed() >= self._duration:
             self._timer.stop()
@@ -284,16 +240,8 @@ class Notification(QWidget):
             self.close()
 
     def closeEvent(self, event) -> None:
-        if self in Notification._active:
-            Notification._active.remove(self)
-        self._reflow()
+        self._stack_entry.remove()
         super().closeEvent(event)
-
-    def _reflow(self) -> None:
-        if not _shiboken_is_valid(self._anchor):
-            return
-        for n in self._siblings():
-            n._move_to_stack(animate=True)
 
     def showEvent(self, event) -> None:
         # 倒计时定时器仅在可见时运行（隐藏/关闭期间不空转）
