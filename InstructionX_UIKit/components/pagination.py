@@ -19,7 +19,7 @@
 > 分不出；这里把悬停退回中性底色，把 primary.subtle + 2px 描边留给当前页。
 """
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -231,20 +231,11 @@ class Pagination(QWidget):
 
     def _rebuild(self) -> None:
         """按当前状态增量同步控件（仅结构变化时重建，不销毁可复用控件）。"""
-        count = self.page_count()
-
         # 1) 导航按钮：长期持有，仅更新图标与可用态（主题切换刷新图标）
         if self._prev_btn is None:
-            self._prev_btn = self._nav_button(
-                "left", True, lambda: self.set_current(self._current - 1))
-            self._next_btn = self._nav_button(
-                "right", True, lambda: self.set_current(self._current + 1))
-        self._prev_btn.setEnabled(self._current > 1)
-        self._prev_btn.setIcon(_chevron(
-            "left", None if self._current > 1 else T("color.text.disabled")))
-        self._next_btn.setEnabled(self._current < count)
-        self._next_btn.setIcon(_chevron(
-            "right", None if self._current < count else T("color.text.disabled")))
+            self._prev_btn = self._nav_button(lambda: self.set_current(self._current - 1))
+            self._next_btn = self._nav_button(lambda: self.set_current(self._current + 1))
+        self._sync_navigation()
 
         # 2) 页码按钮序列：结构相同则原位更新，不同才重建中段
         self._sync_page_buttons()
@@ -383,14 +374,26 @@ class Pagination(QWidget):
             btn.clicked.connect(lambda _=False, page=p: self.set_current(page))
             self._page_widgets.append(btn)
 
-    def _nav_button(self, direction: str, enabled: bool, slot) -> QToolButton:
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.LayoutDirectionChange and getattr(self, "_next_btn", None):
+            self._sync_navigation()
+
+    def _sync_navigation(self) -> None:
+        rtl = self.isRightToLeft()
+        for button, direction, enabled in (
+            (self._prev_btn, "right" if rtl else "left", self._current > 1),
+            (self._next_btn, "left" if rtl else "right", self._current < self.page_count()),
+        ):
+            button.setEnabled(enabled)
+            button.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
+            button.setIcon(_chevron(direction, None if enabled else T("color.text.disabled")))
+
+    def _nav_button(self, slot) -> QToolButton:
         btn = QToolButton(self)
         set_property(btn, "uikPg", "nav")
         set_property(btn, "size", self._size)
         self._apply_box(btn)
-        btn.setIcon(_chevron(direction))
-        btn.setEnabled(enabled)
-        btn.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
         btn.clicked.connect(lambda _=False: slot())
         return btn
 

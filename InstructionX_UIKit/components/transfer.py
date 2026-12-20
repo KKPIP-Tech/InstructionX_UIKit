@@ -15,7 +15,7 @@
 - 间距全部取 ``layout.*`` / ``space.*`` 令牌，不再有 8 / 4 这样的字面量。
 """
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -217,11 +217,17 @@ class Transfer(QWidget):
     def _apply_btn_icons(self) -> None:
         # 图标是调用时烘进 QIcon 的位图，所以 hover / 切主题都要重烘一次；
         # 否则边框变主色而图标还是常规色，按钮看起来少了一半反馈。
-        for btn, name in ((self._btn_right, "arrow-right"),
-                          (self._btn_left, "arrow-left")):
+        rtl = self.isRightToLeft()
+        for btn, name in ((self._btn_right, "arrow-left" if rtl else "arrow-right"),
+                          (self._btn_left, "arrow-right" if rtl else "arrow-left")):
             color = (T("color.primary") if btn.underMouse()
                      else T("color.text.primary"))
             btn.setIcon(get_icon(name, size=_BTN_ICON, color=color))
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.LayoutDirectionChange and hasattr(self, "_btn_left"):
+            self._apply_btn_icons()
 
     def _on_theme_changed(self, _mode) -> None:
         self._apply_btn_icons()
