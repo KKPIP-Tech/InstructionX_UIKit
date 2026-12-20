@@ -20,9 +20,10 @@ from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit import theme as theme_module
 from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
-from tests.perf.qt_window_check import wait_for_scene
+from tests.perf.qt_window_check import wait_for_scene, wait_for_worker
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -35,8 +36,10 @@ def pump(ms):
         time.sleep(0.004)
 
 
-def _rgba(widget):
-    return widget.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+def _rgba(window, key):
+    if key == "chat_conversation":
+        _settle_chat(window)
+    return window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
 
 
 def _settle_charts(window):
@@ -51,6 +54,29 @@ def _settle_charts(window):
         chart.anim.set_progress(1.0)
     app.sendPostedEvents(None, QEvent.LayoutRequest)
     assert all(chart.anim.t == 1.0 and not chart.anim.is_running() for chart in charts)
+
+
+def _settle_chat(window):
+    """公式和图表替换占位图后还会改变上方气泡高度，等布局和滚动跟随都完成。"""
+    chat = window.findChild(ChatConversation)
+    assert chat is not None and chat.isVisible() and chat._bubbles
+    views = [bubble.view for bubble in chat._bubbles]
+    bar = chat._scroll.verticalScrollBar()
+
+    def ready():
+        for view in views:
+            if view._pending_math:
+                assert not any(view._math_hub.is_failed(k) for k in view._pending_math), "对话公式渲染失败"
+                return False
+            if view._pending_diagrams or view._overlay_sync_pending:
+                return False
+        return not chat._follow_pending and bar.value() == bar.maximum()
+
+    wait_for_worker(ready, "对话公式、图表和末条消息就位", timeout_ms=35000)
+    # 资源回调与布局请求可能分属相邻事件轮次，不能只检查初始滚动范围。
+    app.sendPostedEvents(None, QEvent.LayoutRequest)
+    app.processEvents()
+    wait_for_scene(ready, "对话布局完成后滚动条停在底部")
 
 
 def _close(window):
@@ -103,15 +129,15 @@ def main():
                 pump(args.settle)
                 if key == "charts":
                     _settle_charts(window)
-                after = _rgba(window)
+                after = _rgba(window, key)
                 theme_module.build_qss = lambda _tokens: legacy
                 try:
                     tm.apply(app)
                 finally:
                     theme_module.build_qss = build_qss
-                before = _rgba(window)
+                before = _rgba(window, key)
                 tm.apply(app)
-                restored = _rgba(window)
+                restored = _rgba(window, key)
                 if after.size() != before.size() or after != before:
                     before.save(str(output / f"{mode}_{key}_before.png"))
                     after.save(str(output / f"{mode}_{key}_after.png"))
