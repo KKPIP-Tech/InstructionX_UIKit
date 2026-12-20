@@ -286,6 +286,41 @@ def check_switch(host):
     print("[通过] 开关正向与中途反向的实际手柄位置，静默回填、切页和取消勾选")
 
 
+def check_segments(host):
+    control = C.SegmentedControl(["一", "二二", "第三个选项"], parent=host)
+    control.resize(control.sizeHint())
+    control.show()
+    QApplication.processEvents()
+    changes = []
+    control.currentChanged.connect(changes.append)
+    target = control._item_rects()[2].center().toPoint()
+    QTest.mouseClick(control, Qt.LeftButton, pos=target)
+    animation = control._anim_group
+    animation.setCurrentTime(animation.duration() // 4)
+    start = control._thumb_x, control._thumb_w
+    assert control._thumb_target(0)[0] < start[0] < control._thumb_target(2)[0]
+    assert control._thumb_target(0)[1] < start[1] < control._thumb_target(2)[1]
+    QTest.mouseClick(control, Qt.LeftButton, pos=target)
+    assert animation.state() == QAbstractAnimation.Running
+    assert start == (control._thumb_x, control._thumb_w)
+    control.set_current(0)
+    assert start == (control._thumb_x, control._thumb_w)
+    control.set_current(0, animate=False)
+    assert animation.state() == QAbstractAnimation.Stopped
+    assert control._thumb_target(0) == (control._thumb_x, control._thumb_w)
+    control.set_item_enabled(1, False)
+    QTest.keyClick(control, Qt.Key_Right)
+    assert changes == [2, 0, 2]
+    control.hide()
+    assert animation.state() == QAbstractAnimation.Stopped
+    assert control._thumb_target(2) == (control._thumb_x, control._thumb_w)
+    control.set_current(0)
+    control.show()
+    assert control._thumb_target(0) == (control._thumb_x, control._thumb_w)
+    control.hide()
+    print("[通过] 分段滑块在重复选择、反向、显式终止和切页时保持位置与宽度")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -303,6 +338,7 @@ def main():
         check_tracking(host)
         check_rating(host)
         check_switch(host)
+        check_segments(host)
     host.close()
 
 
