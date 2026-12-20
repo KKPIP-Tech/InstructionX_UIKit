@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QEvent
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -19,12 +21,14 @@ from PySide6.QtWidgets import (
     QToolBar,
     QWidget,
 )
+from shiboken6 import isValid
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from InstructionX_UIKit import (
+    DENSITY_PROFILES,
     PageContribution,
     PageContributionHost,
     PageContributionRegistry,
@@ -48,6 +52,7 @@ from InstructionX_UIKit import (
     TabWorkspace,
 )
 from InstructionX_UIKit.components import NavMenu
+from tests.perf.qt_window_check import checked_callbacks
 
 
 _FAILURES: list[str] = []
@@ -306,6 +311,37 @@ def main() -> int:
             pass
         else:
             raise AssertionError("未注册页面未抛出 KeyError")
+
+    def workspace_teardown() -> None:
+        registry = PageContributionRegistry()
+        registry.register(PageContribution(
+            "page", "页", factory=lambda _, parent: QLabel("标题", parent),
+        ))
+        for turn in range(12):
+            workspace = TabWorkspace()
+            host = PageContributionHost(workspace, registry)
+            assert host.mount("page") == 0
+            widget = host.widget("page")
+            bar = workspace.tabBar()
+            _, close = bar._close_button(0)
+            original = close.minimumSize(), close.maximumSize()
+            for name in ("touch", "standard", "touch", None):
+                bar.setProperty("density", name)
+                assert bar.property("density") == name
+                if name == "touch":
+                    assert min(close.minimumSize().toTuple()) >= DENSITY_PROFILES["touch"].hit_target
+                else:
+                    assert (close.minimumSize(), close.maximumSize()) == original
+            if turn % 2:
+                assert host.unmount("page")
+                assert host.mount("page") == 0
+            workspace.deleteLater()
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            app.processEvents()
+            assert not any(isValid(obj) for obj in (bar, close, widget, host, workspace))
+        gc.collect()
+        assert registry.unregister("page")
+        app.processEvents()
 
     def panel_registry_and_host_lifecycle() -> None:
         registry = PanelContributionRegistry()
@@ -841,6 +877,7 @@ def main() -> int:
     check("宿主挂载、刷新和卸载", host_mount_refresh_and_unmount)
     check("外部移除与 owner 清理", host_external_removal_and_owner_cleanup)
     check("宿主异常挂载与全部清理", host_invalid_mounts_and_full_clear)
+    check("切换密度及重复卸载后标签栏和页面跟随宿主销毁", workspace_teardown)
     check("面板贡献注册与 Dock 宿主生命周期", panel_registry_and_host_lifecycle)
     check("面板贡献规格校验与 owner 清理", panel_invalid_specs_and_cleanup)
     check("命令贡献注册与命令宿主生命周期", command_registry_and_host_lifecycle)
@@ -857,4 +894,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with checked_callbacks():
+        result = main()
+    raise SystemExit(result)
