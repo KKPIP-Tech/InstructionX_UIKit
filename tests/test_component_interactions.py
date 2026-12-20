@@ -416,6 +416,48 @@ def check_directions(a):
         a.changed(panel)
 
 
+def check_step_hits(a):
+    from demo.pages.feedback import StepsEx
+
+    for orientation in (Qt.Horizontal, Qt.Vertical):
+        widget = StepsEx(orientation=orientation, parent=a.host)
+        widget.clickable = True
+        widget.set_steps(["甲", "乙", "丙", "丁", "戊"])
+        widget.set_size("sm")
+        widget.resize(505 if orientation == Qt.Horizontal else 235, widget.minimumHeight())
+        widget.show()
+        for direction in (Qt.LeftToRight, Qt.RightToLeft):
+            widget.setLayoutDirection(direction)
+            flush()
+            for index in (0, 2, 4, 1, 3):
+                if orientation == Qt.Horizontal:
+                    x = round(index * widget.width() / 5 + widget.node_radius)
+                    y = widget.height() // 2
+                else:
+                    x = widget.node_radius + 12
+                    y = round((index + 0.5) * widget.height() / 5)
+                if direction == Qt.RightToLeft:
+                    x = widget.width() - x
+                QTest.mouseClick(widget, Qt.LeftButton, pos=QPoint(x, y))
+                assert widget.current() == index, (orientation, direction, index)
+                frame = widget.grab().toImage()
+                radius = round(widget.node_radius * frame.devicePixelRatio())
+                cx = round(x * frame.devicePixelRatio())
+                cy = round(y * frame.devicePixelRatio())
+                active = QColor(T("color.primary"))
+                pixels = sum(frame.pixelColor(xx, yy) == active
+                             for xx in range(max(0, cx - radius), min(cx + radius, frame.width()))
+                             for yy in range(max(0, cy - radius), min(cy + radius, frame.height())))
+                assert pixels > radius * radius, (orientation, direction, index, pixels)
+            QTest.mouseClick(widget, Qt.RightButton, pos=QPoint(2, 2))
+            assert widget.current() == 3
+        widget.set_steps([])
+        assert widget.current() == 0 and not widget.steps()
+        widget.hide()
+        widget.deleteLater()
+        flush()
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -432,6 +474,7 @@ def main():
         check_navigation(a)
         check_paths(a)
         check_directions(a)
+        check_step_hits(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
