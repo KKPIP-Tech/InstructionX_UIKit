@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, Q
 from PySide6.QtWidgets import QWidget
 
 from ..theme import T, ThemeManager
-from ._popup_stack import PopupStackEntry
+from ._popup_stack import PopupStackEntry, WRAP_FLAGS
 from .alert import ICON_D, ICON_GAP, _close_icon, _type_icon
 from shiboken6 import isValid as _shiboken_is_valid
 
@@ -112,14 +112,16 @@ class Notification(QWidget):
         # 不再拿「剩余高度」反推，避免正文被压缩（契约 §7）
         self._text_x = _PAD + ICON_D + ICON_GAP
         self._text_w = _WIDTH - self._text_x - _PAD - _CLOSE_GUTTER
-        self._title_h = QFontMetrics(title_font).height()
+        bounds = QRect(0, 0, self._text_w, 0)
+        title_metrics = QFontMetrics(title_font)
+        self._title_h = max(title_metrics.height(),
+                            title_metrics.boundingRect(bounds, WRAP_FLAGS, title).height())
         self._title_y = _PAD
         self._msg_y = _PAD + self._title_h + _TITLE_GAP
         self._msg_h = (QFontMetrics(msg_font).boundingRect(
-            QRect(0, 0, self._text_w, 1000),
-            Qt.TextWordWrap, message).height() if message else 0)
+            bounds, WRAP_FLAGS, message).height() if message else 0)
         # 图标顶边与标题首行光学中心对齐（而非与卡片顶边齐平）
-        self._icon_y = _PAD + (self._title_h - ICON_D) // 2
+        self._icon_y = _PAD + (title_metrics.height() - ICON_D) // 2
         body_h = _PAD + self._title_h + self._msg_h \
             + (_TITLE_GAP if self._msg_h else 0) + _PAD
         self.setFixedSize(_WIDTH, body_h + _PROGRESS_H)
@@ -288,7 +290,7 @@ class Notification(QWidget):
         pen.setWidthF(1.0)
         painter.setPen(pen)
         painter.drawPath(path)
-        # 图标：顶边与标题首行中心对齐（标题恒为单行，故不存在多行歧义）
+        # 图标与关闭按钮在标题首行居中。
         pm = _type_icon(self._type, self._main_color())
         painter.drawPixmap(_PAD, self._icon_y, pm)
         # 标题 / 正文
@@ -296,13 +298,13 @@ class Notification(QWidget):
         painter.setPen(QColor(c("text.primary")))
         painter.drawText(QRect(self._text_x, self._title_y, self._text_w,
                                self._title_h),
-                         Qt.AlignLeft | Qt.AlignVCenter, self._title)
+                         Qt.AlignLeft | Qt.AlignTop | WRAP_FLAGS, self._title)
         if self._msg_h:
             painter.setFont(self._msg_font)
             painter.setPen(QColor(c("text.secondary")))
             painter.drawText(QRect(self._text_x, self._msg_y, self._text_w,
                                    self._msg_h),
-                             Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
+                             Qt.AlignLeft | Qt.AlignTop | WRAP_FLAGS,
                              self._message)
         # 关闭按钮
         icon = _close_icon(int(T("space.2"))).pixmap(int(T("space.2")),
