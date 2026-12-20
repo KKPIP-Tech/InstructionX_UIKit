@@ -292,6 +292,44 @@ def check_projection(host):
     print("[通过] 翻转卡片和立体轮播中间帧居中，轮播近远两侧无上下裁剪")
 
 
+def check_cube(host):
+    from PySide6.QtGui import QPainter
+
+    class SolidPanel(QWidget):
+        def paintEvent(self, event):
+            painter = QPainter(self)
+            painter.fillRect(self.rect(), self.color)
+            painter.end()
+
+    cube = P.CubeRotator(parent=host)
+    colors = [QColor(T("color.primary")), QColor(T("color.success"))]
+    for adopt, color in zip((cube.setFrontWidget, cube.setSideWidget), colors):
+        panel = SolidPanel(cube)
+        panel.color = color
+        adopt(panel)
+    cube.resize(301, 175)
+    cube.show()
+    for turn in range(2):
+        motion = cube.rotate(duration=1000)
+        previous = 0
+        for percent in range(0, 101, 5):
+            motion.setCurrentTime(10 * percent)
+            frame = cube.grab().toImage()
+            n = frame.width()
+            y = frame.height() // 2
+            row = [frame.pixelColor(x, y) for x in range(n)]
+            first, second = row.count(colors[turn]), row.count(colors[1 - turn])
+            assert second >= previous - 2 and first + second >= n - 4, (percent, first, second, n)
+            if percent == 50:
+                assert abs(first - second) <= 3 and row[n // 4] == colors[turn]
+                assert row[n * 3 // 4] == colors[1 - turn]
+            previous = second
+        assert previous >= n - 2 and cube.face() == 1 - turn
+    cube.hide()
+    cube.deleteLater()
+    print("[通过] 立方体往返时两面共用一条竖棱，中间帧各占一半")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -307,6 +345,7 @@ def main():
         check_resume(host)
         check_timers(host)
         check_minimize(host)
+        check_cube(host)
         check_projection(host)
     host.close()
 
