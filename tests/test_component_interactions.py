@@ -256,6 +256,51 @@ def check_display(a):
     a.changed(timeline)
 
 
+def check_navigation(a):
+    from PySide6.QtWidgets import QLabel, QScrollArea
+
+    h = a.host
+    area = QScrollArea(h)
+    area.setGeometry(370, 5, 280, 224)
+    content = QWidget(area)
+    content.resize(200, 720)
+    area.setWidget(content)
+    area.show()
+    labels = []
+    for y in (0, 250, 580, 660):
+        label = QLabel(str(y), content)
+        label.move(0, y)
+        label.show()
+        labels.append(label)
+    anchor = C.Anchor(parent=h)
+    anchor.set_items([(str(i), f"段落 {i}", label) for i, label in enumerate(labels)])
+    area.verticalScrollBar().setValue(300)
+    anchor.bind_scroll_area(area)
+    a.open(anchor, 170, 175)
+    assert anchor.current() == "1"
+    selections = []
+    anchor.currentChanged.connect(selections.append)
+    QTest.mouseClick(anchor._buttons["3"], Qt.LeftButton)
+    assert selections == ["3"] and anchor.current() == "3"
+    bar = area.verticalScrollBar()
+    assert bar.value() == bar.maximum()
+    anchor.scroll_to("2")
+    assert anchor.current() == "2"
+    bar.setValue(0)
+    bar.setValue(bar.maximum())
+    assert anchor.current() == "3"
+    labels[3].deleteLater()
+    flush()
+    bar.setValue(0)
+    bar.setValue(bar.maximum())
+    assert anchor.current() == "2"
+    area.deleteLater()
+    flush()
+    anchor.scroll_to("1")
+    assert anchor.current() == "2"
+    a.changed(anchor)
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -269,6 +314,7 @@ def main():
         a = Audit(host)
         check_inputs(a)
         check_display(a)
+        check_navigation(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
