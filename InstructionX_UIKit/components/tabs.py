@@ -16,26 +16,11 @@
 ======== ==================== ====================================
 """
 
+from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QStackedWidget, QTabWidget, QWidget
 
 from .._tab_bar import _TabBar, _set_tab_text, _set_tabs_closable
 from ..theme import T, ThemeManager, set_property
-from shiboken6 import isValid as _shiboken_is_valid
-
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
 
 __all__ = ["Tabs"]
 
@@ -66,7 +51,7 @@ class Tabs(QTabWidget):
         super().__init__(parent)
         self.setTabBar(_TabBar(self))
         self._variant = "line"
-        _connect_theme(self, self._reload_style)
+        ThemeManager.instance().theme_changed.connect(self._reload_style)
         self.set_variant(variant)
 
     # -- 公开 API ---------------------------------------------------------
@@ -113,6 +98,7 @@ class Tabs(QTabWidget):
                                 T("layout.card.pad_x"),
                                 T("layout.card.pad_bottom"))
 
+    @Slot()
     def _reload_style(self) -> None:
         """按当前主题令牌重建局部 QSS。"""
         self._sync_pane_insets()
