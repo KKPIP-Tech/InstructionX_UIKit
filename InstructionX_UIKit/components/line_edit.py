@@ -8,7 +8,7 @@
 修复要点（fix/f2）：
 
 - **文本垂直居中**：按当前字体的中西文墨迹和基线选择光学补偿。
-  仅字体变化时重新度量，输入过程中保持基线稳定。
+  回退字体使原生行高增加时抵消额外偏移，输入过程中保持基线稳定。
 - **右侧槽位顺序与遮挡**：Qt 侧槽按钮宽度被 ``QLineEditPrivate`` 固定为
   ``iconSize + 6``（图标强制压入正方形），多字符后缀文本（如 ".com"）
   会被挤压不可读，且 Qt 强制清除按钮位于最左槽位。组件对放不下的文本
@@ -67,24 +67,21 @@ def _icon_edge(size: str) -> int:
     return int(T(_ICON_TOKEN.get(size, "space.4")))
 
 
-def _vertical_margins(metrics) -> tuple[int, int]:
-    """按三档偶数高度下的原生基线，估算西文与汉字的共同视觉中心。"""
+def _measure_baseline(metrics) -> tuple[int, int]:
+    """返回主字体基线的光学修正量和汉字回退产生的额外行高偏移。"""
+    # 偶数高度下，QLineEdit 居中后的基线相对中心为
+    # ascent - floor(行高 / 2)。回退字体占用的额外行高另行处理。
+    half = metrics.height() // 2
+    baseline = metrics.ascent() - half
     centers = []
     for glyph in ("H", "永"):
         ink = metrics.tightBoundingRect(glyph)
         if ink.isEmpty():
             continue
-        # 偶数高度下，QLineEdit 居中后的基线相对中心为
-        # ascent - floor(行高 / 2)。回退字形的行高可能大于主字体。
-        height = max(metrics.height(), metrics.boundingRect(glyph).height())
-        baseline = metrics.ascent() - height // 2
         centers.append(baseline + ink.y() + ink.height() / 2)
     offset = sum(centers) / len(centers) if centers else 0.0
-    if offset > 0.5:
-        return 0, _OPTICAL_STEP
-    if offset < -0.5:
-        return _OPTICAL_STEP, 0
-    return 0, 0
+    optical = -1 if offset > 0.5 else 1 if offset < -0.5 else 0
+    return optical, max(0, metrics.boundingRect("永").height() // 2 - half)
 
 
 def _render_icon(draw, color: str, size: int = 16, dpr: float = 1.0) -> QIcon:
@@ -205,7 +202,8 @@ class LineEdit(SizeMixin, QLineEdit):
         self._icons_dpr = 0.0  # 已渲染图标的 DPR（0 = 未渲染）
         self._slot_buttons = {}       # QAction -> QToolButton 缓存（免每帧扫描）
         self._clear_action_ref = None  # 内置清除按钮 QAction 缓存
-        self._vertical_insets = _vertical_margins(self.fontMetrics())
+        self._baseline_offsets = _measure_baseline(self.fontMetrics())
+        self.textChanged.connect(self._on_text_height_changed)
         if placeholder:
             self.setPlaceholderText(placeholder)
         self.set_size(size)
@@ -322,6 +320,26 @@ class LineEdit(SizeMixin, QLineEdit):
         right = (self.width() - 1) - r.right()
         return max(0, left), max(0, right)
 
+    def _vertical_margins(self, text=None) -> tuple[int, int]:
+        shift, extra = self._baseline_offsets
+        if extra:
+            # 只在中西文行高有差异的字体上测量。密文仍按原生控件用于
+            # 计算行高的正文处理，不保存文字，不按每个字的墨迹移动光标。
+            if text is None:
+                text = self.text()
+            if not text.isascii():
+                metrics = self.fontMetrics()
+                diff = metrics.boundingRect(text).height() // 2 - metrics.height() // 2
+                shift += min(max(0, diff), extra)
+        return max(0, shift) * _OPTICAL_STEP, max(0, -shift) * _OPTICAL_STEP
+
+    def _on_text_height_changed(self, text: str) -> None:
+        if self._baseline_offsets[1]:
+            current = self.textMargins()
+            top, bottom = self._vertical_margins(text)
+            if (top, bottom) != (current.top(), current.bottom()):
+                self.setTextMargins(current.left(), top, current.right(), bottom)
+
     def _apply_text_margins(self) -> None:
         """设置 textMargins：按字体垂直居中，左右为超宽手工符号预留。
 
@@ -340,7 +358,7 @@ class LineEdit(SizeMixin, QLineEdit):
             w = math.ceil(self._symbol_ink(self._suffix_symbol).width())
             tm_r = max(0, w + _SLOT_GAP + _SLOT_INSET + margin
                        - stride - inset_r)
-        top, bottom = self._vertical_insets
+        top, bottom = self._vertical_margins()
         margins = (tm_l, top, tm_r, bottom)
         current = self.textMargins()
         if (current.left(), current.top(), current.right(),
@@ -487,8 +505,8 @@ class LineEdit(SizeMixin, QLineEdit):
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.FontChange and hasattr(self, "_vertical_insets"):
-            self._vertical_insets = _vertical_margins(self.fontMetrics())
+        if event.type() == QEvent.FontChange and hasattr(self, "_baseline_offsets"):
+            self._baseline_offsets = _measure_baseline(self.fontMetrics())
             self._apply_text_margins()
 
     def resizeEvent(self, event) -> None:
