@@ -136,6 +136,52 @@ def check_collapse(host):
 
 
 
+def check_carousel(host):
+    from InstructionX_UIKit.components.carousel import _DOT_PAD_X, _DOT_PITCH
+
+    for count in (2, 3, 5):
+        carousel = C.Carousel(parent=host)
+        for _ in range(count):
+            carousel.add_page(QWidget())
+        carousel.resize(361, 185)
+        carousel.show()
+        QApplication.processEvents()
+        for direction in (-1, 1, 1, -1):
+            index = carousel.current_index()
+            old = carousel.page(index)
+            button = carousel._prev_btn if direction < 0 else carousel._next_btn
+            QTest.mouseClick(button, Qt.LeftButton)
+            expected = (index + direction) % count
+            assert carousel.current_index() == expected
+            new = carousel.page(expected)
+            last = 0.0
+            for percent in range(0, 100):
+                phase(carousel._anim, percent)
+                if percent in (9, 29):
+                    carousel.resize(678 - carousel.width(), 170 + percent)
+                width = carousel.width()
+                assert new.x() - old.x() == width * direction, (count, percent, old.x(), new.x())
+                assert old.size() == new.size() == carousel.size()
+                progress = -old.x() * direction / width
+                assert last - 1 / width <= progress <= 1
+                last = progress
+            phase(carousel._anim, 100)
+            assert not old.isVisible() and new.geometry() == carousel._viewport.rect()
+        dots = carousel._dots
+        last_dot = QPoint(dots.width() - _DOT_PAD_X - _DOT_PITCH // 2, dots.height() // 2)
+        QTest.mouseClick(dots, Qt.RightButton, pos=last_dot)
+        assert carousel.current_index() == 0
+        QTest.mouseClick(dots, Qt.LeftButton, pos=last_dot)
+        assert carousel.current_index() == count - 1
+        phase(carousel._anim, 100)
+        QTest.keyClick(carousel._next_btn, Qt.Key_Space)
+        assert carousel.current_index() == 0
+        phase(carousel._anim, 100)
+        carousel.hide()
+        carousel.deleteLater()
+    print("[通过] 两页、三页和五页轮播前后切换逐帧核对方向、接缝与缩放")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -145,6 +191,7 @@ def main():
     app.processEvents()
     check_drawer(host)
     check_collapse(host)
+    check_carousel(host)
     host.close()
 
 
