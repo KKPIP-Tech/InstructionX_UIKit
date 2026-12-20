@@ -14,10 +14,8 @@ md      28      6           sm     右缘右对齐，距轨道 8
 lg      34      8           md     右缘右对齐，距轨道 8
 ======  ======  ==========  =====  ==========================
 
-**必须显式覆盖全局 QSS 的高度钳制**：``theme.build_qss`` 给
-``QProgressBar`` 写了 ``min-height/max-height: 8px``（为原生 chunk 准备的），
-它会把控件压到 8px，百分比文字随即被裁掉（这是本组件此前不可见的缺陷）。
-本组件在实例级样式表里按档位重设高度，并用 ``setFixedHeight`` 兜底。
+实例级样式表按档位覆盖全局 QProgressBar 的默认高度。百分比列宽保持固定，
+确保 9% 到 10%、99% 到 100% 等位数变化不会改变轨道长度。
 """
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -118,7 +116,7 @@ class ProgressBar(QProgressBar):
         self._size = size
         set_property(self, "size", size)
         h = _height(size)
-        # 解除全局 QSS 的 8px 高度钳制（否则百分比文字被裁掉）
+        # 各档高度独立于原生 QProgressBar 的默认高度。
         self.setStyleSheet(f"QProgressBar {{ min-height: {h}px;"
                            f" max-height: {h}px; }}")
         self.setFixedHeight(h)
@@ -157,7 +155,7 @@ class ProgressBar(QProgressBar):
 
         text_w = 0.0
         if self._show_info:
-            text_w = QFontMetrics(self._text_font()).horizontalAdvance(text)
+            text_w = QFontMetrics(self._text_font()).horizontalAdvance("100%")
         # 空间不够时先让位给轨道：百分比是补充信息，不是主体
         room = self.width() - text_w - (_TEXT_GAP if text_w else 0)
         show_text = self._show_info and room >= bar_h * 2
@@ -171,11 +169,12 @@ class ProgressBar(QProgressBar):
         if ratio > 0.0 and track_w > 0:
             fill = QColor(T("color.text.disabled")) if not enabled \
                 else _status_color(self._status)
-            chunk = QRectF(track.x(), track.y(),
-                           min(track.width(), max(bar_h, track.width() * ratio)),
-                           bar_h)
+            width = track.width() * ratio
+            reverse = self.invertedAppearance() != (self.layoutDirection() == Qt.RightToLeft)
+            start = track.right() - width if reverse else track.left()
+            chunk = QRectF(start, track.y(), width, bar_h)
             painter.setBrush(fill)
-            painter.drawRoundedRect(chunk, radius, radius)
+            painter.drawRoundedRect(chunk, min(radius, width / 2), radius)
         if show_text:
             painter.setFont(self._text_font())
             color = QColor(T("color.text.disabled")) if not enabled else (
