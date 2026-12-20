@@ -151,6 +151,7 @@ def check_precision(host):
     assert group.values() == [0, 0.4]
     group.set_cap(0)
     assert group.total == 0 and not group.summary.bar._segments and group.summary.bar._tail == 0
+    group.set_cap(None)
     group.set_specs([BudgetSpec("甲", value=2, minimum=1),
                      BudgetSpec("乙", minimum=0.5, value=5.3, decimals=1),
                      BudgetSpec("丙", minimum=0.1, value=1.2, decimals=2)])
@@ -185,6 +186,38 @@ def check_precision(host):
     print("[通过] 混合精度行、零上限、无解上限与 120 组固定种子分配和回填")
 
 
+def check_rebuild(host):
+    specs = [BudgetSpec("甲", value=25), BudgetSpec("乙", value=50)]
+    group = BudgetSliderGroup(specs=specs, cap=90, parent=host)
+    group.show()
+    group.add_slider(BudgetSpec("丙", value=40))
+    assert group.cap == group.total == 90
+    assert all(spec.color is None for spec in specs)
+    group.set_specs(specs)
+    assert group.cap == 90 and group.total == 75
+    original = group.row(1).row_color_hex
+    manager = ThemeManager.instance()
+    current = manager.mode
+    manager.set_mode("light" if current == "dark" else "dark")
+    QApplication.processEvents()
+    assert group.row(1).row_color_hex != original
+    assert group.row(1).slider._label_color.name() == group.row(1).row_color_hex
+    manager.set_mode(current)
+    for method in (group.add_slider, lambda spec: group.set_specs([spec])):
+        try:
+            method(BudgetSpec("新行", minimum=100))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("重建时允许累加的下限超过上限")
+        assert group.cap == 90 and group.values() == [25, 50]
+    group.set_cap(None)
+    group.add_slider(BudgetSpec("丁", value=40))
+    assert group.cap == 300 and group.total == 115
+    group.hide()
+    print("[通过] 追加、重建和换肤时的显式上限、自动上限和行颜色")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -198,6 +231,7 @@ def main():
         check_drag(host)
         check_notifications(host)
         check_precision(host)
+        check_rebuild(host)
     host.close()
 
 
