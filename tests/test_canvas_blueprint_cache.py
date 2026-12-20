@@ -913,15 +913,19 @@ def _():
     def selections():
         return [ids for tag, ids in events if tag == "选区"]
 
+    def expect_settled(ids):
+        wait_for_scene(lambda: selections() and not canvas._selection_timer.isActive(),
+                       f"蓝图选区 {ids} 完成通知", timeout_ms=1000)
+        assert selections() == [ids] and not canvas._selection_unsettled, events
+
     connection = viewport.frameSubmitted.connect(submitted)
     canvas.selection_settled.connect(settled)
     try:
-        QTest.qWait(180)
+        wait_for_scene(lambda: events and canvas._ui_active, "蓝图首帧提交")
         events.clear()
         point = drag("a")
         assert not selections()
-        QTest.qWait(140)
-        assert selections() == [["a"]], events
+        expect_settled(["a"])
         before = events[:events.index(("选区", ["a"]))]
         assert any(point in points for tag, points in before if tag == "帧"), events
         events.clear()
@@ -933,27 +937,35 @@ def _():
         events.clear()
         drag("a")
         drag("b")
+        expect_settled(["b"])
         QTest.qWait(130)
-        assert selections() == [["b"]]
+        assert selections() == [["b"]], events
         events.clear()
         drag("c")
         canvas.hide()
         QTest.qWait(120)
         assert not selections() and not canvas._selection_timer.isActive()
         canvas.show()
-        QTest.qWait(120)
-        assert selections() == [["c"]]
+        expect_settled(["c"])
         events.clear()
         drag("b")
         graph.remove_node("b")
+        expect_settled([])
         QTest.qWait(100)
-        assert selections() == [[]]
+        assert selections() == [[]], events
         events.clear()
         viewport.setUpdatesEnabled(False)
-        drag("a")
-        QTest.qWait(150)
-        assert selections() == [["a"]] and not canvas._selection_timer.isActive()
+        point = drag("a")
+        # 无法呈现落点时，必须由 80ms 的后备计时器完成通知。
+        assert canvas._selection_timer.interval() == 80 and not selections()
+        expect_settled(["a"])
+        # 同窗其他控件仍可触发提交，此时只能看到旧坐标。
+        def landing_submitted():
+            return any(point in points for tag, points in events if tag == "帧")
+
+        assert not landing_submitted(), events
         viewport.setUpdatesEnabled(True)
+        wait_for_scene(landing_submitted, "蓝图恢复绘制并提交实际落点")
         QTest.qWait(100)
         assert selections() == [["a"]]
     finally:
