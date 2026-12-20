@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit import DataColumn, DataModel, ThemeManager
 from InstructionX_UIKit.components import DataGrid, PropertyGrid, Table
 from InstructionX_UIKit.components import _model_view
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from tests.perf.qt_workspace import dispose
 
 
@@ -50,6 +50,17 @@ def check_chain(view, before, after, positions):
     assert before.hasFocus(), QApplication.focusWidget()
 
 
+def start_edit(view):
+    """通过 QAbstractItemView 对应平台的 EditKeyPressed 路径进入编辑。"""
+    assert view.hasFocus() and view.currentIndex().isValid()
+    key(Qt.Key_Return if sys.platform == "darwin" else Qt.Key_F2)
+    wait_for_scene(lambda: view.state() == QAbstractItemView.EditingState,
+                   f"{type(view).__name__} 响应键盘编辑")
+    editor = QApplication.focusWidget()
+    assert isinstance(editor, QLineEdit) and view.isAncestorOf(editor), type(editor)
+    return editor
+
+
 def check_editor(view, before, after, row, column, reverse=False):
     changed = []
     model = view.model()
@@ -58,9 +69,7 @@ def check_editor(view, before, after, row, column, reverse=False):
         view.setFocus()
         index = model.index(row, column)
         view.setCurrentIndex(index)
-        key(Qt.Key_F2)
-        editor = QApplication.focusWidget()
-        assert isinstance(editor, QLineEdit), editor
+        editor = start_edit(view)
         editor.selectAll()
         QTest.keyClicks(editor, "123")
         key(Qt.Key_Backtab if reverse else Qt.Key_Tab, Qt.ShiftModifier if reverse else Qt.NoModifier)
@@ -180,7 +189,7 @@ def exercise(kind):
             check_editor(view, before, after, 0, 0, True)
             view.setFocus()
             view.setCurrentIndex(model.index(0, 0))
-            key(Qt.Key_F2)
+            start_edit(view)
             key()
             assert isinstance(QApplication.focusWidget(), QLineEdit)
             assert view.currentIndex() == model.index(0, 1)
