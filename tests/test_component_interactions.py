@@ -301,6 +301,78 @@ def check_navigation(a):
     a.changed(anchor)
 
 
+def check_paths(a):
+    from PySide6.QtWidgets import QLabel
+
+    h = a.host
+    crumbs = a.open(C.Breadcrumb(["首页", "列表", "详情"], parent=h), 328, 44)
+    crumbs.set_item_enabled(1, False)
+    crumbs.set_separator(">")
+    assert not crumbs.item_enabled(1) and crumbs.item_enabled(2)
+    a.changed(crumbs)
+
+    carousel = C.Carousel(parent=h)
+    for title in ("第一页", "第二页"):
+        carousel.add_page(QLabel(title, carousel))
+    a.open(carousel, 382, 142)
+    carousel.prev()
+    complete(carousel)
+    assert carousel.current_index() == 1
+    a.changed(carousel)
+
+    collapse = C.Collapse(accordion=True, parent=h)
+    collapse.add_panel("第一节", "内容一", expanded=True)
+    collapse.add_panel("第二节", "内容二")
+    a.open(collapse, 320, 240)
+    collapse.set_expanded(1, True)
+    assert collapse.is_expanded(1) and not collapse.is_expanded(0)
+    a.changed(collapse)
+
+    drop = a.open(C.DropdownButton("操作", parent=h), 180)
+    fired = []
+    drop.triggered.connect(fired.append)
+    action = drop.add_item("已选", "选择", callback=drop.setText)
+    action.trigger()
+    assert fired == ["已选"] and drop.text() == "已选"
+    a.changed(drop)
+
+    nav = C.NavMenu(parent=h)
+    nav.add_item("one", "第一项")
+    nav.add_item("two", "第二项")
+    nav.set_current("one")
+    a.open(nav, 228, 188)
+    nav.set_item_enabled("two", False)
+    nav.set_current("two")
+    assert nav.current() == "one"
+    nav.set_item_enabled("two", True)
+    QTest.mouseClick(nav._items["two"], Qt.LeftButton)
+    assert nav.current() == "two"
+    a.changed(nav)
+
+    pages = a.open(C.Pagination(total=124, page_size=10, current=12, parent=h), 436, 50)
+    QTest.mouseClick(pages._next_btn, Qt.LeftButton)
+    assert pages.current() == 13 and not pages._next_btn.isEnabled()
+    pages.set_total(24)
+    assert pages.current() == 3 and pages.page_count() == 3
+    a.changed(pages)
+
+    steps = C.Steps(parent=h)
+    steps.set_steps(["第一步", "第二步", "第三步"])
+    a.open(steps, 448, 92)
+    steps.set_current(1)
+    assert [steps.status_of(i) for i in range(3)] == ["finish", "process", "wait"]
+    a.changed(steps)
+
+    tabs = C.Tabs(parent=h)
+    for title in ("甲", "乙"):
+        tabs.addTab(QLabel(title, tabs), title)
+    a.open(tabs, 368, 174)
+    bar = tabs.tabBar()
+    QTest.mouseClick(bar, Qt.LeftButton, pos=bar.tabRect(1).center())
+    assert tabs.currentIndex() == 1 and tabs.currentWidget().isVisible()
+    a.changed(tabs)
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -315,6 +387,7 @@ def main():
         check_inputs(a)
         check_display(a)
         check_navigation(a)
+        check_paths(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
