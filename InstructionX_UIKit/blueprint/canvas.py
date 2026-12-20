@@ -1101,7 +1101,7 @@ class BlueprintCanvas(QWidget):
             widget.node.pos = QPointF(start)
             widget.end_gesture_proxy()
             point = self.scene_to_view(start)
-            widget.move(int(point.x()), int(point.y()))
+            widget.move(point.toPoint())
             widget._resume_drag_updates()
             self._spatial_index.update(nid, QRectF(start, widget.node.size))
         for nid in starts:
@@ -1160,7 +1160,7 @@ class BlueprintCanvas(QWidget):
                 # 直接 Canvas 不消费手势位图。仅平移真实子控件的容器，
                 # 不重排布局，不抓图或隐藏自定义节点体与运行指示器。
                 point = self.scene_to_view(node.pos)
-                w.move(int(point.x()), int(point.y()))
+                w.move(point.toPoint())
             elif w is not None and defer:
                 w.begin_gesture_proxy()
             elif w is not None:
@@ -1218,7 +1218,7 @@ class BlueprintCanvas(QWidget):
             after[nid] = QPointF(widget.node.pos)
             widget.end_gesture_proxy()
             point = self.scene_to_view(widget.node.pos)
-            widget.move(int(point.x()), int(point.y()))
+            widget.move(point.toPoint())
             widget._resume_drag_updates()
         self._update_node_visibility(node_ids=after)
         finish = getattr(self._viewport, "finish_node_drag", None)
