@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import math
 
-from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, Qt
+from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, QSignalBlocker, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -237,6 +237,55 @@ def check_rating(host):
     print("[通过] 评分半星边界、悬停时改值、点选移开、动画中断和禁用读数")
 
 
+def check_switch(host):
+    for size in ("sm", "md", "lg"):
+        switch = C.Switch(size=size, parent=host)
+        switch.show()
+        QApplication.processEvents()
+        seen = []
+        switch.toggled.connect(seen.append)
+
+        def knob():
+            image = switch.grab().toImage()
+            y = image.height() // 2
+            xs = [x for x in range(4, image.width() - 4)
+                  if image.pixelColor(x, y) == QColor(T("color.on.primary"))]
+            assert xs
+            # 焦点线在外沿，取连续手柄的中位数。
+            return xs[len(xs) // 2] / image.devicePixelRatio()
+
+        left = knob()
+        QTest.mouseClick(switch, Qt.LeftButton)
+        positions = []
+        for percent in range(0, 95, 5):
+            switch._anim.setCurrentTime(switch._anim.duration() * percent // 100)
+            positions.append(knob())
+        assert positions == sorted(positions) and len(set(positions)) > 5
+        assert abs(positions[-1] - (switch.width() - left)) < 2
+        switch.toggle()
+        switch._anim.setCurrentTime(switch._anim.duration() // 3)
+        previous = knob()
+        switch.toggle()
+        assert abs(knob() - previous) < 1
+        with QSignalBlocker(switch):
+            for operation in (lambda: switch.setChecked(False), switch.toggle,
+                              lambda: QTest.mouseClick(switch, Qt.LeftButton), switch.click):
+                operation()
+                assert switch._anim.state() == QAbstractAnimation.Stopped
+                assert switch._pos == float(switch.isChecked())
+                assert (knob() > switch.width() / 2) == switch.isChecked()
+        assert seen == [True, False, True]
+        switch.setCheckable(False)
+        assert not switch.isChecked() and abs(left - knob()) < 1
+        switch.setCheckable(True)
+        switch.toggle()
+        switch.hide()
+        assert switch._pos == 1 and switch._anim.state() == QAbstractAnimation.Stopped
+        switch.setChecked(False)
+        assert switch._pos == 0
+    print("[通过] 开关正向与中途反向的实际手柄位置，静默回填、切页和取消勾选")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     manager = ThemeManager.instance()
@@ -253,6 +302,7 @@ def main():
         check_slider(host)
         check_tracking(host)
         check_rating(host)
+        check_switch(host)
     host.close()
 
 
