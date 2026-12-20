@@ -312,10 +312,13 @@ def create_rating_page() -> QWidget:
     s = Section("评分")
     rating = Rating(value=3.5, allow_half=True)
     rating.setAccessibleName("满意度")
+    rating.setAccessibleDescription("评分范围为零到五星。每次调整半星。")
     example = Rating(value=4, read_only=True)
     example.setAccessibleName("只读评分")
+    example.setAccessibleDescription("评分范围为零到五星。只读。")
     disabled = _disabled(Rating(value=3, read_only=True))
     disabled.setAccessibleName("不可用评分")
+    disabled.setAccessibleDescription("评分范围为零到五星。此项不可用。")
     s.layout().addWidget(row(
         rating, example, disabled))
     s.layout().addWidget(hint_label(
