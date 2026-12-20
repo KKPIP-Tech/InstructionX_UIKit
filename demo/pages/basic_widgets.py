@@ -324,6 +324,7 @@ def _slider_dial_section():
     # 为百分比列多留出空间，使实际填充轨道和上面的滑块对齐。
     pb.setMinimumWidth(sl.minimumWidth() + T("space.12"))
     pb.setFormat("%p%")
+    set_property(pb, "uikProgressInfo", "outside")
     lcd = QLCDNumber(3)
     lcd.setSegmentStyle(QLCDNumber.Flat)
     lcd.setFixedSize(T("space.16") + T("space.4"), T("space.12"))
