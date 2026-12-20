@@ -8,10 +8,9 @@
 ``PAD_X``），与 Alert / Message / Notification 的观感一致。
 """
 
-from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import (
     QColor,
-    QFontMetrics,
     QGuiApplication,
     QPainter,
     QPainterPath,
@@ -27,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..theme import T, ThemeManager, set_property
-from .alert import ICON_D, ICON_GAP, PAD_X, _type_icon
+from .alert import ICON_D, ICON_GAP, PAD_X, _type_icon, _wrap_text
 from shiboken6 import isValid as _shiboken_is_valid
 
 
@@ -94,6 +93,8 @@ class Popconfirm(QFrame):
         self._anchor = anchor
         self._on_result = on_result
         self._arrow_x = _ARROW_W * 2
+        self._above = False
+        self._raw_title = title
 
         layout = QVBoxLayout(self)
         # 顶部为箭头留 _ARROW_H，其上再加一个内边距档；其余三边统一用
@@ -110,6 +111,7 @@ class Popconfirm(QFrame):
         # 标题可能多行：图标顶部对齐，不做垂直居中（契约 §4）
         row.addWidget(self._icon, 0, Qt.AlignTop)
         self._title = QLabel(title, self)
+        self._title.setTextFormat(Qt.PlainText)
         set_property(self._title, "uikPc", "title")
         # 关闭 wordWrap：宽度与高度在 _relayout() 里按折行结果锁定，
         # 避免 QLabel 在布局中被压成一行（契约 §7）
@@ -139,39 +141,45 @@ class Popconfirm(QFrame):
     # -- 公开 API ---------------------------------------------------------
     def _relayout(self) -> None:
         """按折行结果锁定标题宽高，使气泡宽度确定且不被布局压缩。"""
-        fm = QFontMetrics(self._title.font())
+        self._title.ensurePolished()
+        fm = self._title.fontMetrics()
         max_w = _TEXT_MAX_W - ICON_D - ICON_GAP
-        one_line = fm.horizontalAdvance(self._title.text())
-        if one_line <= max_w:
-            self._title.setFixedSize(one_line, fm.height())
-            return
-        br = fm.boundingRect(QRect(0, 0, max_w, 0), Qt.TextWordWrap,
-                             self._title.text())
-        # 折行后宽度取满上限，保证绘制/测量用的是同一段断行结果
-        self._title.setFixedSize(max_w, max(fm.height(), br.height()))
+        lines = _wrap_text(self._raw_title, fm, max_w) or [""]
+        self._title.setText("\n".join(lines))
+        width = max_w if len(lines) > 1 else fm.horizontalAdvance(lines[0])
+        self._title.setFixedSize(width, max(fm.height(), self._title.sizeHint().height()))
 
     def show_popup(self) -> None:
-        """在锚点控件下方弹出气泡（空间不足时仍尽量贴边）。"""
+        """优先在锚点下方弹出，底部空间不足时翻到上方。"""
+        anchor = self._anchor
+        if not _shiboken_is_valid(anchor):
+            return
         self._relayout()
         self.adjustSize()
-        anchor = self._anchor
         gap = T("layout.icon.gap")
-        top_left = anchor.mapToGlobal(QPoint(0, anchor.height() + gap))
-        x = top_left.x() + anchor.width() // 2 - self.width() // 2
-        y = top_left.y()
-        screen = QGuiApplication.screenAt(top_left) or \
-            QGuiApplication.primaryScreen()
+        center = anchor.mapToGlobal(anchor.rect().center())
+        x = center.x() - self.width() // 2
+        top = anchor.mapToGlobal(QPoint()).y()
+        y = top + anchor.height() + gap
+        screen = QGuiApplication.screenAt(center) or anchor.screen()
+        self._above = False
         if screen is not None:
             area = screen.availableGeometry()
+            upper = top - gap - self.height()
+            if (y + self.height() + _EDGE > area.bottom() + 1
+                    and top - area.top() > area.bottom() + 1 - (y - gap)):
+                self._above = True
+                y = upper
             x = max(area.left() + _EDGE,
-                    min(x, area.right() - self.width() - _EDGE))
+                    min(x, area.right() + 1 - self.width() - _EDGE))
             y = max(area.top() + _EDGE,
-                    min(y, area.bottom() - self.height() - _EDGE))
+                    min(y, area.bottom() + 1 - self.height() - _EDGE))
+        near = _ARROW_H + T("space.2")
+        self.layout().setContentsMargins(PAD_X, PAD_X if self._above else near,
+                                         PAD_X, near if self._above else PAD_X)
         # 箭头始终贴着锚点水平中心，且不越出气泡圆角
         half = _ARROW_W // 2 + int(T("radius.lg"))
-        self._arrow_x = max(half, min(
-            anchor.mapToGlobal(QPoint(anchor.width() // 2, 0)).x() - x,
-            self.width() - half))
+        self._arrow_x = max(half, min(center.x() - x, self.width() - half))
         self.move(x, y)
         self.show()
         self.update()
@@ -223,15 +231,15 @@ QLabel[uikPc="title"] {{
         radius = T("radius.lg")
         w, h = self.width() - 1, self.height() - 1
         path = QPainterPath()
-        # 圆角气泡主体（顶部留箭头高度）
-        body_top = _ARROW_H
-        path.addRoundedRect(0, body_top, w, h - body_top, radius, radius)
-        # 顶部箭头
+        # 箭头始终朝向锚点，上下翻转时同时调换内容边距。
+        body_top = 0 if self._above else _ARROW_H
+        path.addRoundedRect(0, body_top, w, h - _ARROW_H, radius, radius)
         ax = self._arrow_x
+        base = h - _ARROW_H - 0.5 if self._above else _ARROW_H + 0.5
         arrow = QPainterPath()
-        arrow.moveTo(ax - _ARROW_W / 2, body_top + 0.5)
-        arrow.lineTo(ax, 0)
-        arrow.lineTo(ax + _ARROW_W / 2, body_top + 0.5)
+        arrow.moveTo(ax - _ARROW_W / 2, base)
+        arrow.lineTo(ax, h if self._above else 0)
+        arrow.lineTo(ax + _ARROW_W / 2, base)
         arrow.closeSubpath()
         united = path.united(arrow)
         painter.fillPath(united, QColor(c("bg.elevated")))
