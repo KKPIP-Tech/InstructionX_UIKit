@@ -246,7 +246,18 @@ def main() -> int:
             QApplication.sendEvent(st4, ev)
         if st4.current() != 4:
             raise AssertionError(f"点击切换步骤失败: current={st4.current()}")
+        spin = panel.controls["current"]
+        slider = spin.parentWidget().slider
+        assert spin.value() == slider.value() == st4.current() == 4
+        assert spin.maximum() == slider.maximum() == 4
+        panel.controls["orientation"].setCurrentIndex(1)
+        assert st_page.findChild(StepsEx).current() == 4
+        panel.controls["count"].setValue(2)
+        assert spin.maximum() == slider.maximum() == 1
+        assert st_page.findChild(StepsEx).current() == slider.value() == spin.value() == 1
         panel.reset()
+        assert spin.maximum() == slider.maximum() == 3
+        assert st_page.findChild(StepsEx).current() == slider.value() == spin.value() == 1
 
     @case("Steps 页截图")
     def _():
