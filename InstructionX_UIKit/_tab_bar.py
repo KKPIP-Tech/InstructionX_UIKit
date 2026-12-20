@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """普通标签和工作区共用的触控标签栏，保留 Qt 的绘制与输入行为。"""
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt
+from PySide6.QtCore import Property, QCoreApplication, QEvent, QSize, Qt
 from PySide6.QtGui import QInputDevice, QMouseEvent
 from PySide6.QtWidgets import QAbstractButton, QStyle, QTabBar, QTabWidget
 
@@ -14,6 +14,7 @@ class _TabBar(QTabBar):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self._density = None
         self.setObjectName("qt_tabwidget_tabbar")
         self.setDrawBase(False)
         self._last_touch = -1
@@ -105,13 +106,19 @@ class _TabBar(QTabBar):
         QCoreApplication.sendEvent(self, QEvent(QEvent.StyleChange))
         self.updateGeometry()
 
-    def event(self, event):
-        handled = super().event(event)
-        if event.type() == QEvent.DynamicPropertyChange and bytes(event.propertyName()) == b"density":
-            for index in range(self.count()):
-                self._sync_close(index)
-            self._relayout()
-        return handled
+    # 只处理密度写入。销毁期的子控件事件继续由 Qt 直接分发，避免回调已失效的标签栏。
+    @Property("QVariant")
+    def density(self):
+        return self._density
+
+    @density.setter
+    def density(self, value):
+        if value == self._density:
+            return
+        self._density = value
+        for index in range(self.count()):
+            self._sync_close(index)
+        self._relayout()
 
     def tabInserted(self, index):
         super().tabInserted(index)
