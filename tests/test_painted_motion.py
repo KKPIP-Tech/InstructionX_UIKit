@@ -122,6 +122,129 @@ def check_handles(host):
     print("[通过] 进度条、数字和对勾各重放 80 次后旧动画已释放，轮播中断可再切换")
 
 
+def check_resume(host):
+    for cls, args, method, params in (
+        (P.CheckDraw, (), "start", ()), (P.ProgressStriped, (), "animateTo", (65,)),
+        (P.NumberRollLabel, (), "rollTo", (65,)), (P.FlipCard, ("正", "反"), "flip", ()),
+        (P.CubeRotator, ("正", "侧"), "rotate", ()), (P.CoverFlow, (["甲", "乙"],), "next", ()),
+    ):
+        widget = cls(*args, parent=host)
+        handle = getattr(widget, method)(*params)
+        assert handle.state() == QAbstractAnimation.Paused, cls
+        widget.show()
+        assert handle.state() == QAbstractAnimation.Running, cls
+        stamp = handle.duration() * 2 // 5
+        handle.setCurrentTime(stamp)
+        widget.hide()
+        assert handle.state() == QAbstractAnimation.Paused
+        QApplication.processEvents()
+        widget.show()
+        assert widget._anim is handle and handle.state() == QAbstractAnimation.Running
+        assert handle.currentTime() == stamp, cls
+        if cls is P.CubeRotator:
+            assert not widget._auto.isActive()
+        handle.pause()
+        widget.hide()
+        widget.show()
+        assert handle.state() == QAbstractAnimation.Paused
+        handle.resume()
+        handle.setCurrentTime(handle.duration())
+        if cls is P.CheckDraw:
+            assert widget.progress() == 1
+        elif cls in (P.NumberRollLabel, P.ProgressStriped):
+            assert widget.value() == 65
+        elif cls is P.CubeRotator:
+            assert widget.face() == 1
+            widget.startAuto(900)
+            widget.hide()
+            assert not widget._auto.isActive()
+            widget.show()
+            assert widget._auto.isActive() and widget._auto.interval() == 900
+            widget.hide()
+            widget.stopAuto()
+            widget.show()
+            assert not widget._auto.isActive()
+        elif cls is P.FlipCard:
+            assert widget.isFlipped()
+        else:
+            assert widget.currentIndex() == 1
+        widget.hide()
+        widget.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 六种自绘动画保留原句柄、进度与显式暂停意图，手动旋转不触发自动轮播")
+
+
+def check_timers(host):
+    from PySide6.QtTest import QTest
+
+    for cls in (P.SpinnerArc, P.BouncingDots, P.SkeletonShimmer, P.Shimmer, P.ProgressStriped,
+                P.MarqueeLabel, P.FluidBackground, P.LetterStaggerLabel, P.HorizontalScrollStrip):
+        widget = cls(parent=host)
+        widget.start()
+        assert not widget._ticker.isActive()
+        widget.show()
+        assert widget._ticker.isActive()
+        widget.hide()
+        assert not widget._ticker.isActive()
+        widget.stop()
+        widget.show()
+        assert not widget._ticker.isActive()
+        widget.hide()
+        widget.deleteLater()
+
+    for cls in (P.TypewriterLabel, P.TextDecodeLabel, P.LetterStaggerLabel):
+        widget = cls("切换页面后仍继续原来的动画", parent=host)
+        widget.show()
+        widget.start()
+        if cls is P.TypewriterLabel:
+            widget._step()
+            field = "_shown"
+            assert widget._blink_timer.isActive()
+        elif cls is P.TextDecodeLabel:
+            widget._tick()
+            field = "_elapsed"
+        else:
+            widget._advance(110, 16)
+            field = "_elapsed"
+        before = getattr(widget, field)
+        assert before > 0
+        widget.hide()
+        assert not any(timer.isActive() for timer in widget._timers())
+        QTest.qWait(40)
+        widget.show()
+        assert getattr(widget, field) == before
+        widget.hide()
+        widget.stop()
+        widget.show()
+        assert not any(timer.isActive() for timer in widget._timers())
+        widget.hide()
+        widget.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 动画节拍和逐字进度正确暂停，隐藏时停止不会在切回后自行启动")
+
+
+def check_minimize(host):
+    from PySide6.QtTest import QTest
+    from tests.perf.qt_window_check import wait_for_scene
+
+    stripe = P.ProgressStriped(value=2, parent=host)
+    stripe.show()
+    handle = stripe.animateTo(80, 10000)
+    handle.setCurrentTime(2800)
+    host.showMinimized()
+    wait_for_scene(lambda: handle.state() == QAbstractAnimation.Paused, "窗口最小化后暂停")
+    position = handle.currentTime()
+    assert not stripe._ticker.isActive()
+    QTest.qWait(50)
+    assert position == handle.currentTime()
+    host.showNormal()
+    wait_for_scene(lambda: stripe._ticker.isActive() and handle.currentTime() > position,
+                   "窗口恢复后继续动画")
+    stripe.hide()
+    stripe.deleteLater()
+    print("[通过] 最小化时计时和进度一起暂停，窗口还原后继续")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -134,6 +257,9 @@ def main():
         app.processEvents()
         check_scroll(host)
         check_handles(host)
+        check_resume(host)
+        check_timers(host)
+        check_minimize(host)
     host.close()
 
 
