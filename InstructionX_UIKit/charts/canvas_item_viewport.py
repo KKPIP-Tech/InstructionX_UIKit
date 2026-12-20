@@ -74,12 +74,13 @@ class _CanvasActivity(ViewportActivity):
         return True
 
     def eventFilter(self, obj, event):  # noqa: N802
-        if (self._pending and event.type() == QEvent.UpdateRequest
-                and self._window_ref is not None and obj is self._window_ref()):
+        # 顶层窗口循环回收时，Qt 可能仍在给已清空 Python 属性的过滤器投递事件。
+        if (getattr(self, "_pending", False) and event.type() == QEvent.UpdateRequest
+                and getattr(self, "_window_ref", None) is not None and obj is self._window_ref()):
             self._pending = False
             view = self.parent()
-            if (view._ready and view._view is view and view.isVisible()
-                    and view._chart._ui_active and view.updatesEnabled()):
+            if (getattr(view, "_ready", False) and view._view is view and view.isVisible()
+                    and getattr(view._chart, "_ui_active", False) and view.updatesEnabled()):
                 if self._request_size is not None and obj.size() != self._request_size:
                     # 顶层尺寸已改变，子布局可能还未收到 resizeEvent。让布局
                     # 先更新纹理。每次最多让出一次，连续缩放也能更新固定视口。

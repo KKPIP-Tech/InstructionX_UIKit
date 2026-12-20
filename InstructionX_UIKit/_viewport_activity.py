@@ -44,14 +44,19 @@ class ViewportActivity(QObject):
             viewport._restore()
 
     def eventFilter(self, obj, event):  # noqa: N802
-        if event.type() == QEvent.WindowStateChange and self._window_ref is not None:
-            if obj is self._window_ref():
-                if obj.isMinimized():
-                    self._resume.stop()
-                    self.parent()._suspend()
-                elif event.oldState() & Qt.WindowMinimized:
-                    # 还原时 Qt 未必会再次派发 showEvent，等当前状态分发完再同步。
-                    self._resume.start(0)
+        if event.type() != QEvent.WindowStateChange:
+            return False
+        # Python 循环回收可能先于 Qt 卸下过滤器。此时不能再向宿主分派事件。
+        window_ref = getattr(self, "_window_ref", None)
+        resume = getattr(self, "_resume", None)
+        if window_ref is None or obj is not window_ref() or resume is None or not isValid(resume):
+            return False
+        if obj.isMinimized():
+            resume.stop()
+            self.parent()._suspend()
+        elif event.oldState() & Qt.WindowMinimized:
+            # 还原时 Qt 未必会再次派发 showEvent，等当前状态分发完再同步。
+            resume.start(0)
         return False
 
 
