@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
 from ._model_view import (
     MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, model_replacement,
-    table_cursor_target,
+    notify_table_entry, table_cursor_target,
 )
 
 __all__ = ["DataGrid"]
@@ -154,6 +154,10 @@ class DataGrid(QTableView):
             self.setModel(model)
         else:
             self._update_empty_overlay()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        notify_table_entry(self, event.reason())
 
     def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
         return table_cursor_target(self, action, super().moveCursor(action, modifiers))

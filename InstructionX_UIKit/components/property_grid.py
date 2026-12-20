@@ -47,7 +47,9 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ._model_view import close_table_editor, configure_fixed_rows, table_cursor_target
+from ._model_view import (
+    close_table_editor, configure_fixed_rows, notify_table_entry, table_cursor_target,
+)
 from .color_picker import ColorPicker
 
 _EDITOR_KINDS = frozenset(
@@ -690,6 +692,10 @@ class PropertyGrid(QTableView):
             self.set_entries(entries)
         else:
             self._update_empty_overlay()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        notify_table_entry(self, event.reason())
 
     def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
         return table_cursor_target(self, action, super().moveCursor(action, modifiers))
