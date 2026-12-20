@@ -9,15 +9,40 @@ import weakref
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEvent, QPointF
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QWindowStateChangeEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.charts.canvas_item_viewport import _CanvasActivity
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, expose, passive
+
+
+def check_late_events():
+    """主动覆盖循环回收的不同顺序，不依赖某次运行恰好在此处触发回收。"""
+    view = QWidget()
+    activity = _CanvasActivity(view)
+    try:
+        assert activity.attach()
+        # 先清理视口自身的状态，仍可能有一次排队的合成请求。
+        activity._pending = True
+        assert activity.eventFilter(view, QEvent(QEvent.UpdateRequest)) is False
+        assert not activity._pending
+        # Qt 尚未移除过滤器，但过滤器的 Python 属性已被回收。
+        del activity._pending
+        del activity._resume
+        assert activity.eventFilter(view, QWindowStateChangeEvent(Qt.WindowMinimized)) is False
+        del activity._window_ref
+        for event in (QEvent(QEvent.Hide), QEvent(QEvent.Destroy), QEvent(QEvent.UpdateRequest),
+                      QWindowStateChangeEvent(Qt.WindowMinimized)):
+            assert activity.eventFilter(view, event) is False
+    finally:
+        dispose(view)
+    print("[通过] 视口或过滤器属性已回收时，迟到的绘制和窗口状态事件不会重启视口")
 
 
 def collect_visible(app, backend):
@@ -158,6 +183,7 @@ if __name__ == "__main__":
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
+        check_late_events()
         if app.platformName().lower() in ("offscreen", "minimal", "minimalegl"):
             collect_visible(app, "raster")
             print("[跳过] 最小化和图形设备回归需要真实桌面")
