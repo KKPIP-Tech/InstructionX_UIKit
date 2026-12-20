@@ -2031,7 +2031,7 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         items: 字符串序列（自动生成胶囊标签）或 QWidget 序列；
         step: 每帧像素步进，默认 1.5；interval: 帧间隔（ms），默认 30；
         autoplay: 是否自动滚动，默认 True。
-    说明：字符串条目自动复制一份实现无缝循环（valueChanged 驱动回卷）。
+    说明：纯字符串超出视口时无缝循环，含控件时只排布一份并在末尾回卷。
     示例::
 
         strip = HorizontalScrollStrip(["设计", "令牌", "组件", "动画", "布局"])
@@ -2045,11 +2045,12 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._step = float(step)
+        self._remainder = 0.0
         self._items = list(items)
         self._chips = []
         self._copy_span = 0
         self._paused = False
-        self._container = QWidget()
+        self._container = QWidget(self)
         self._layout = QHBoxLayout(self._container)
         self._layout.setContentsMargins(12, 6, 12, 6)
         self._layout.setSpacing(int(T("space.3")))
@@ -2060,7 +2061,7 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         self._ticker = _Ticker(self, self._advance, interval)
         sb = self.horizontalScrollBar()
         sb.valueChanged.connect(self._wrap)
-        sb.rangeChanged.connect(lambda *_: self._measure())
+        sb.rangeChanged.connect(self._queue_measure)
         _theme_refresh(self)
         ThemeManager.instance().theme_changed.connect(self._restyle)
         self._rebuild()
@@ -2077,7 +2078,7 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         return len(self._items)
 
     def _make_chip(self, text: str) -> QLabel:
-        chip = QLabel(text)
+        chip = QLabel(text, self._container)
         chip.setProperty("uik_chip", True)
         self._style_chip(chip)
         self._chips.append(chip)
@@ -2093,31 +2094,51 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
     def _restyle(self):
         for chip in self._chips:
             self._style_chip(chip)
+        self._queue_measure()
 
     def _rebuild(self):
-        self._chips = []
+        self._copy_span = 0
+        self._remainder = 0.0
         while self._layout.count():
-            item = self._layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.setParent(None)
-                w.deleteLater()
-        for _copy in range(2):
-            for entry in self._items:
-                if isinstance(entry, str):
-                    self._layout.addWidget(self._make_chip(entry))
-                elif isinstance(entry, QWidget):
-                    if _copy == 0:
-                        self._layout.addWidget(entry)
-        self._container.adjustSize()
+            self._layout.takeAt(0)
+        # 只释放内部创建的标签。调用方的控件会再次加入布局。
+        for chip in self._chips:
+            chip.hide()
+            chip.deleteLater()
+        self._chips.clear()
+        for entry in self._items:
+            if isinstance(entry, str):
+                self._layout.addWidget(self._make_chip(entry))
+            elif isinstance(entry, QWidget):
+                self._layout.addWidget(entry)
+        self._copies = []
+        if len(self._items) == len(self._chips):
+            for text in self._items:
+                chip = self._make_chip(text)
+                self._layout.addWidget(chip)
+                self._copies.append(chip)
+        self._queue_measure()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._queue_measure()
+
+    def _queue_measure(self):
         self._measure_timer.start(0)
 
     def _measure(self):
+        if not self._copies:
+            return
         margins = self._layout.contentsMargins()
         spacing = self._layout.spacing()
-        self._copy_span = max(
-            0, (self._container.width() - margins.left() - margins.right()
-                + spacing) // 2)
+        original = self._chips[:len(self._items)]
+        span = sum(chip.minimumSizeHint().width() + spacing for chip in original)
+        overflow = span - spacing + margins.left() + margins.right() > self.viewport().width()
+        self._copy_span = span if overflow else 0
+        for chip in self._copies:
+            chip.setVisible(overflow)
+        self._layout.activate()
+        self._wrap(self.horizontalScrollBar().value())
 
     # -- 滚动 -----------------------------------------------------------
     def start(self):
@@ -2142,11 +2163,16 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         sb = self.horizontalScrollBar()
         if sb.maximum() <= 0:
             return
-        sb.setValue(sb.value() + self._step)
+        # 滚动条只接受整数，逐帧保留不足一个像素的位移。
+        self._remainder += self._step
+        delta = int(self._remainder)
+        self._remainder -= delta
+        period = self._copy_span or (sb.maximum() + 1)
+        sb.setValue((sb.value() + delta) % period)
 
     def _wrap(self, value):
         if self._copy_span > 0 and value >= self._copy_span:
-            self.horizontalScrollBar().setValue(int(value - self._copy_span))
+            self.horizontalScrollBar().setValue(value % self._copy_span)
 
 
 # ---------------------------------------------------------------------------
