@@ -354,6 +354,10 @@ group.budgetChanged.connect(lambda total, cap, remaining: print(total, cap, rema
 print(group.values(), group.total, group.remaining)
 ```
 
+一次按键只在实际值改变时通知。调用 `set_values()` 或 `set_cap()` 后，
+发生变化的行分别触发 `valueChanged`，整组 `valuesChanged` 只发一次。
+仅改变上限且各行数值不变时，只触发 `budgetChanged`。
+
 **DatePicker**（`date_picker.py`）—— 日期选择（自定义日历弹层）。
 
 ```python
