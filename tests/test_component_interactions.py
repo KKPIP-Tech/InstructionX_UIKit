@@ -544,6 +544,70 @@ def check_data(a):
     a.changed(files)
 
 
+def check_tour(a):
+    from PySide6.QtWidgets import QPushButton, QScrollArea
+
+    h = a.host
+    scroll = QScrollArea(h)
+    scroll.setGeometry(54, 30, 460, 350)
+    content = QWidget(scroll)
+    content.resize(380, 780)
+    scroll.setWidget(content)
+    scroll.show()
+    first = QPushButton("甲", content)
+    first.setGeometry(100, 124, 96, 32)
+    second = QPushButton("乙", content)
+    second.setGeometry(250, 229, 96, 32)
+    first.show()
+    second.show()
+    flush()
+    tour = C.Tour(h)
+    tour.add_step(first, "第一步", "请查看第一个按钮")
+    tour.add_step(second, "第二步", "请查看第二个按钮")
+    tour.start()
+    flush()
+    a.before = tour.grab().toImage()
+
+    def check_center(target):
+        flush()
+        center = target.mapTo(h, target.rect().center())
+        assert tour._target_rect().center() == center
+        assert tour.bubble().mapTo(tour, tour.bubble()._anchor) == center
+
+    check_center(first)
+    first.move(161, 136)
+    check_center(first)
+    scroll.move(10, 70)
+    check_center(first)
+    scroll.verticalScrollBar().setValue(90)
+    check_center(first)
+    scroll.verticalScrollBar().setValue(240)
+    flush()
+    assert not tour._target_rect().isValid() and tour.bubble()._anchor is None
+    scroll.verticalScrollBar().setValue(45)
+    tour.next()
+    check_center(second)
+    second.hide()
+    flush()
+    assert tour.bubble()._anchor is None
+    second.show()
+    check_center(second)
+    second.deleteLater()
+    flush()
+    flush()
+    assert not tour._target_rect().isValid() and tour.bubble()._anchor is None
+    tour.prev()
+    check_center(first)
+    tour.stop()
+    tour.next()
+    assert not tour.is_running() and not tour.isVisible()
+    tour.start(1)
+    assert tour.is_running()
+    a.changed(tour)
+    scroll.deleteLater()
+    flush()
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -562,6 +626,7 @@ def main():
         check_directions(a)
         check_step_hits(a)
         check_data(a)
+        check_tour(a)
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
 
