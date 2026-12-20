@@ -118,9 +118,11 @@ def check_inputs(a):
     assert rating.value() == 0.5
     a.changed(rating)
 
-    combo = a.open(C.ComboBox(["红", "蓝"], parent=h))
+    # 缺少中文字体时等长汉字可能都画成方框，用不同编号保留逐像素变化检查。
+    combo = a.open(C.ComboBox(["1 红", "2 蓝"], parent=h))
+    assert combo.currentIndex() == 0 and combo.currentText() == "1 红"
     QTest.keyClick(combo, Qt.Key_End)
-    assert combo.currentText() == "蓝"
+    assert combo.currentIndex() == 1 and combo.currentText() == "2 蓝"
     a.changed(combo)
 
     completion = a.open(C.AutoComplete(["甲乙", "乙丙", "丁"], parent=h))
@@ -170,9 +172,9 @@ def check_display(a):
     from PySide6.QtWidgets import QLabel
 
     h = a.host
-    avatar = a.open(C.Avatar("甲", parent=h))
-    avatar.set_text("乙")
-    assert avatar.text() == "乙"
+    avatar = a.open(C.Avatar("A 组", parent=h))
+    avatar.set_text("B 组")
+    assert avatar.text() == "B 组"
     a.changed(avatar)
 
     badge = a.open(C.Badge(QLabel("收件", h), count=0, parent=h), 126, 52)
@@ -331,9 +333,9 @@ def check_paths(a):
     drop = a.open(C.DropdownButton("操作", parent=h), 180)
     fired = []
     drop.triggered.connect(fired.append)
-    action = drop.add_item("已选", "选择", callback=drop.setText)
+    action = drop.add_item("已选 1 项", "选择", callback=drop.setText)
     action.trigger()
-    assert fired == ["已选"] and drop.text() == "已选"
+    assert fired == ["已选 1 项"] and drop.text() == "已选 1 项"
     a.changed(drop)
 
     nav = C.NavMenu(parent=h)
