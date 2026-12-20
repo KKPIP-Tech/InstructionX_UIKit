@@ -31,9 +31,11 @@ _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
 
 def pump(ms):
     deadline = time.monotonic() + ms / 1000
+    # 即使选择零等待，也须先处理页面首次布局排队的滚动条显隐。
+    app.processEvents()
     while time.monotonic() < deadline:
-        app.processEvents()
         time.sleep(0.004)
+        app.processEvents()
 
 
 def _rgba(window, key):
