@@ -575,6 +575,31 @@ def _():
             dispose(window)
 
 
+def fit_resize_steps(window):
+    """为最大一档留出完整窗口边框，避免系统另发一次受限尺寸。"""
+    available = window.screen().availableGeometry()
+    frame = window.frameGeometry().size() - window.size()
+    minimum = window.minimumSize()
+    # 给工作区四边和固定视口的额外 2px 缩放留出余量。
+    limit = available.size() - frame
+    steps = ((842, 615), (853, 677), (936, 705), (725, 532), (939, 699), (752, 644))
+
+    def fit(value, low, high, maximum):
+        assert low < high, (available, frame, minimum)
+        if high >= maximum:
+            return value
+        return low + round((value - low) * (high - low) / (maximum - low))
+
+    sizes = [(fit(w, minimum.width(), limit.width() - 34, 939),
+              fit(h, minimum.height(), limit.height() - 34, 705)) for w, h in steps]
+    width, height = (max(dimension) for dimension in zip(*sizes))
+    window.move(available.x() + (limit.width() - width) // 2,
+                available.y() + (limit.height() - height) // 2)
+    assert len(set(sizes)) == len(steps), (available, minimum, sizes)
+    print(f"  [尺寸] 工作区 {available}，边框增量 {frame}，客户区 {sizes}")
+    return sizes
+
+
 def check_shared_resize(*, early=False, fixed=False):
     import numpy as np
     from PySide6.QtCore import QCoreApplication, QEvent
@@ -615,6 +640,8 @@ def check_shared_resize(*, early=False, fixed=False):
     try:
         assert QTest.qWaitForWindowExposed(host, 3000)
         a, b = chart._viewport, canvas._viewport
+        initial, *sizes, final = fit_resize_steps(host)
+        host.resize(*initial)
 
         def settled():
             return all(view._activity._submitted
@@ -624,6 +651,8 @@ def check_shared_resize(*, early=False, fixed=False):
                        for view in (a, b))
 
         wait_for_scene(settled, "同窗图表和蓝图首帧提交")
+        QTest.qWait(65)
+        assert host.size().toTuple() == initial and settled(), host.geometry()
         submissions = []
         drawn = {a: [], b: []}
         for i, view in enumerate((a, b)):
@@ -633,7 +662,7 @@ def check_shared_resize(*, early=False, fixed=False):
                 original(v)
 
             view._activity.painted = record
-        for offset, size in enumerate(((853, 677), (936, 705), (725, 532), (939, 699)), 1):
+        for offset, size in enumerate(sizes, 1):
             submissions.clear()
             for view in (a, b):
                 drawn[view].clear()
@@ -650,6 +679,8 @@ def check_shared_resize(*, early=False, fixed=False):
                            f"同窗缩放至 {size} 的两张新纹理提交")
             # 继续处理事件，捕获迟到的冗余绘制。
             QTest.qWait(65)
+            requested = (size[0] + 2, size[1] + 2) if fixed else size
+            assert host.size().toTuple() == requested, (requested, host.geometry(), host.frameGeometry())
             assert set(submissions) == {0, 1}
             assert a._prepared_size == a.size() == chart.size()
             assert b._scene_key.view[:2] == b.size().toTuple() == canvas.size().toTuple()
@@ -667,9 +698,10 @@ def check_shared_resize(*, early=False, fixed=False):
         assert chart.set_stream_data(data + 10)
         a._sync_now()
         assert a._waiting_for_frame
-        host.resize(752, 644)
+        host.resize(*final)
         assert chart.set_stream_data(data + 30)
         wait_for_scene(settled, "尺寸变化期间的最新写入提交")
+        assert host.size().toTuple() == final, (final, host.geometry())
         indices, values = a._line_views[0]._renderer._gpu_entries
         assert np.array_equal(values, indices % 23 + 30)
         assert not a._waiting_for_frame and not a._sync_dirty
