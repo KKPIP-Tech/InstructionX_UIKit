@@ -338,6 +338,35 @@ def _():
     chart.deleteLater()
 
 
+@check("仪表盘宽弧多档缩放下内部连续、开口透明")
+def _():
+    import numpy as np
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from InstructionX_UIKit.theme import T
+
+    chart = ChartWidget()
+    render(chart, GAUGE_OPTION)
+    renderer = chart.series_renderers[0]
+    renderer._center = QPointF(200, 200)
+    angles = np.deg2rad(np.linspace(-224, 44, 1801))
+    for dpr in (1, 1.25, 1.5, 2):
+        side = round(400 * dpr)
+        image = QImage(side, side, QImage.Format_RGBA8888)
+        image.setDevicePixelRatio(dpr)
+        image.fill(Qt.transparent)
+        with QPainter(image) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            renderer._arc(painter, 45, -225, 161, 14, QColor(T("color.primary")))
+        alpha = np.frombuffer(image.constBits(), np.uint8).reshape(side, side, 4)[:, :, 3]
+        for radius in (158, 161, 164):
+            x = np.floor((200 + radius * np.cos(angles)) * dpr).astype(int)
+            y = np.floor((200 + radius * np.sin(angles)) * dpr).astype(int)
+            assert alpha[y, x].min() == 255, (dpr, radius, alpha[y, x].min())
+        assert alpha[round(361 * dpr), round(200 * dpr)] == 0
+    chart.close()
+
+
 @check("gauge hit_test 弧内命中 / 缺口不命中")
 def _():
     chart = make_chart()

@@ -267,7 +267,19 @@ def _():
         viewport._sync_now()
         points = [renderer._pt((start + end) / 2, radius)
                   for start, end, radius, _width, _color in model._arcs]
-        assert_matches(viewport, chart, "gauge", points)
+        actual, _ = assert_matches(viewport, chart, "gauge", points)
+        assert len(model._outlines) == len(model._arcs)
+        start, end, radius, width, color = model._arcs[-1]
+        angles = np.deg2rad(np.linspace(start + 1, end - 1, 1000))
+        cx, cy = renderer._center.toTuple()
+        pixels = np.frombuffer(actual.constBits(), np.uint8).reshape(
+            actual.height(), actual.width(), 4)
+        # 密集检查进度弧的中心及两侧，避免两条弦的拼接处漏底。
+        for r in (radius, radius - width / 5, radius + width / 5):
+            x = np.floor((cx + r * np.cos(angles)) * actual.devicePixelRatioF()).astype(int)
+            y = np.floor((cy + r * np.sin(angles)) * actual.devicePixelRatioF()).astype(int)
+            delta = np.abs(pixels[y, x, :3].astype(int) - color.getRgb()[:3])
+            assert delta.max() <= 2, (r, delta.max())
         assert renderer.hit_test(renderer._center) is not None
         hover(viewport, renderer._center)
         assert chart.tooltip.active and viewport._tooltip_scene is not None
