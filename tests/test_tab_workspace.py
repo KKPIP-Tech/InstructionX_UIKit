@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
+import weakref
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from InstructionX_UIKit import TabWorkspace
+from InstructionX_UIKit import TabWorkspace, ThemeManager
 from InstructionX_UIKit.components import Tabs
 from tests.perf.qt_touch import close_button
 from tests.perf.qt_window_check import checked_callbacks
@@ -147,10 +149,44 @@ def main() -> int:
         else:
             raise AssertionError("非 QWidget 内容未被拒绝")
 
+    def theme_lifetime() -> None:
+        manager = ThemeManager.instance()
+        previous = manager.mode
+
+        def temporary_tabs(variant, visible):
+            tabs = Tabs(variant)
+            tabs.setTabsClosable(True)
+            tabs.addTab(QLabel("内容", tabs), "标题")
+            if visible:
+                tabs.show()
+                app.processEvents()
+            tabs.close()
+            # 最后一个调用方引用消失时，主题单例不能继续持有窗口或其标签栏。
+            return weakref.ref(tabs), weakref.ref(tabs.tabBar())
+
+        manager.set_mode("light")
+        retained = Tabs()
+        try:
+            light = retained.styleSheet()
+            refs = [ref for variant in Tabs.VARIANTS for visible in (False, True)
+                    for ref in temporary_tabs(variant, visible)]
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            gc.collect()
+            assert all(ref() is None for ref in refs)
+            manager.set_mode("dark")
+            assert retained.styleSheet() != light
+            manager.set_mode("light")
+            assert retained.styleSheet() == light
+        finally:
+            retained.deleteLater()
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            manager.set_mode(previous)
+
     check("稳定 ID、顺序和内容所有权", stable_ids_and_order)
     check("可关闭标签请求", close_request)
     with checked_callbacks():
         check("标题键盘关闭、重排、固定项、长按及编辑器隔离", keyboard_close)
+        check("主题切换保留存活订阅并释放所有无主标签页", theme_lifetime)
     check("非法标签参数", invalid_inputs)
     app.processEvents()
     return 1 if _FAILURES else 0
