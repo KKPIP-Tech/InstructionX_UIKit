@@ -32,7 +32,8 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 from ._model_view import (
-    MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, table_cursor_target,
+    MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, notify_table_entry,
+    table_cursor_target,
 )
 
 __all__ = ["Table"]
@@ -102,6 +103,10 @@ class Table(QTableWidget):
         # 挂在 viewport 的 Resize 上比只接 Table.resizeEvent 更完整。
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        notify_table_entry(self, event.reason())
 
     def moveCursor(self, action, modifiers) -> QModelIndex:  # noqa: N802
         return table_cursor_target(self, action, super().moveCursor(action, modifiers))

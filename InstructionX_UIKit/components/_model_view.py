@@ -5,7 +5,10 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, Qt
+from PySide6.QtCore import (
+    QItemSelectionModel, QModelIndex, QPersistentModelIndex, Qt, QTimer, Slot,
+)
+from PySide6.QtGui import QAccessible, QAccessibleEvent
 from PySide6.QtWidgets import (
     QAbstractItemDelegate, QAbstractItemView, QApplication, QHeaderView, QWidget,
 )
@@ -21,6 +24,43 @@ def configure_fixed_rows(header: QHeaderView, height: int) -> None:
     header.setSectionResizeMode(QHeaderView.Fixed)
     header.setMinimumSectionSize(MIN_ROW_HEIGHT)
     header.setDefaultSectionSize(height)
+
+
+class _CellFocusTimer(QTimer):
+    """等待 Qt 完成整表的焦点通知，再报告本次键盘进入的单元格。"""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.setSingleShot(True)
+        self.timeout.connect(self._notify)
+
+    def schedule(self, index):
+        self._index = QPersistentModelIndex(index)
+        self.start(0)
+
+    @Slot()
+    def _notify(self):
+        view = self.parent()
+        index, self._index = self._index, QPersistentModelIndex()
+        if (not QAccessible.isActive() or not view.hasFocus() or not view.isVisible()
+                or not index.isValid() or index != view.currentIndex()):
+            return
+        table = QAccessible.queryAccessibleInterface(view)
+        cell = table.focusChild() if table and table.isValid() else None
+        if (cell and cell.isValid() and cell.role() == QAccessible.Cell
+                and cell.state().focused):
+            QAccessible.updateAccessibility(QAccessibleEvent(cell, QAccessible.Focus))
+
+
+def notify_table_entry(view, reason) -> None:
+    """Tab 进入时整表通知可能覆盖首格的焦点，格间移动仍由 Qt 原生处理。"""
+    if reason not in (Qt.TabFocusReason, Qt.BacktabFocusReason) or not QAccessible.isActive():
+        return
+    index = view.currentIndex()
+    if index.isValid():
+        if not hasattr(view, "_cell_focus_timer"):
+            view._cell_focus_timer = _CellFocusTimer(view)
+        view._cell_focus_timer.schedule(index)
 
 
 def table_cursor_target(view, action, target: QModelIndex) -> QModelIndex:
