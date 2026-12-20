@@ -11,7 +11,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from PySide6.QtCore import QEvent, Qt, QTimer, qVersion
+from PySide6.QtCore import QEvent, QEventLoop, Qt, QTimer, qVersion
 from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
@@ -109,17 +109,28 @@ class ReaderWindow(QWidget):
             self.tabs.remove_tab(key).deleteLater()
 
 
+def wait_for_reader(ms):
+    """在等待语音期间保持事件循环运行，让系统读屏服务随时查询焦点。"""
+    loop = QEventLoop()
+    timer = QTimer(loop)
+    timer.setSingleShot(True)
+    timer.timeout.connect(loop.quit)
+    timer.start(ms)
+    loop.exec()
+    timer.stop()
+
+
 def exercise(window, interactive, delay):
     """只把 Qt 按键事件交给测试窗口当前拥有焦点的子控件。"""
     if interactive:
         print("请在读屏软件就绪后按开始检查。运行期间切换窗口将中止检查。", flush=True)
         deadline = time.monotonic() + 120
         while window.isVisible() and not window.started and time.monotonic() < deadline:
-            QTest.qWait(50)
+            wait_for_reader(50)
         if not window.started:
             raise SystemExit("已关闭或等待开始超时，未执行读屏复核")
         window.begin.setFocus()
-        QTest.qWait(delay)
+        wait_for_reader(delay)
     else:
         QTest.keyClick(window.begin, Qt.Key_Space)
         assert window.started
@@ -134,7 +145,7 @@ def exercise(window, interactive, delay):
 
     def press(key=Qt.Key_Tab, modifier=Qt.NoModifier):
         QTest.keyClick(active_target(), key, modifier)
-        QTest.qWait(delay)
+        wait_for_reader(delay)
         active_target()
 
     def changes(name):
@@ -148,11 +159,14 @@ def exercise(window, interactive, delay):
     press()
     focus(window.score, "满意度")
     assert window.score.value() == 3.5
+    assert "零到五星" in window.score.accessibleDescription()
+    assert "半星" in window.score.accessibleDescription()
     for key in (Qt.Key_Right, Qt.Key_Home, Qt.Key_Home, Qt.Key_End, Qt.Key_End):
         press(key)
     assert changes("评分") == [4, 0, 5]
     press()
     focus(window.readonly, "只读评分")
+    assert "只读" in window.readonly.accessibleDescription()
     press(Qt.Key_Left)
     assert window.readonly.value() == 4 and changes("评分") == [4, 0, 5]
     press(Qt.Key_Backtab, Qt.ShiftModifier)
@@ -171,6 +185,8 @@ def exercise(window, interactive, delay):
     focus(window.mode, "卡片")
     assert changes("展示方式") == [1]
     assert not window.disabled.isEnabled() and not window.unavailable.isEnabled()
+    disabled = QAccessible.queryAccessibleInterface(window.disabled.focusProxy())
+    assert disabled.state().disabled and "不可用" in disabled.text(QAccessible.Description)
     assert QAccessible.queryAccessibleInterface(window.mode).child(2).state().disabled
     for _ in range(4):
         press()
