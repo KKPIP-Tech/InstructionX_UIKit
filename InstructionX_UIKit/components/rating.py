@@ -19,7 +19,7 @@
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QAccessible, QAccessibleValueChangeEvent, QColor, QPainter, QPainterPath, QPolygonF,
 )
@@ -212,7 +212,6 @@ class Rating(SizeMixin, QWidget):
         if value == self._value:
             return
         if self.isEnabled() and not self._read_only:
-            self._hover = None
             self.set_value(value)
         if self._input.value() != self._value:
             self._input.setValue(self._value)
@@ -223,18 +222,26 @@ class Rating(SizeMixin, QWidget):
         分值必须为有限数值（NaN / ±inf 抛 ``ValueError``）。
         """
         value = self._normalize(self._finite(value))
-        if value == self._value:
+        changed = value != self._value
+        if not changed and self._hover is None and animate:
             return
+        # 点击时星形可能已预览到目标，改值后移开不能重新露出旧帧。
+        start = self._hover if self._hover is not None else self._display
+        self._hover = None
+        self._anim.stop()
         self._value = value
         self._input.setValue(value)
-        self._anim.stop()
-        if animate:
-            self._anim.setStartValue(self._display)
-            self._anim.setEndValue(float(value))
+        if animate and start != value and self.isVisible() and self.isEnabled():
+            with QSignalBlocker(self._anim):
+                self._anim.setStartValue(start)
+                self._anim.setEndValue(value)
+            self._display = start
             self._anim.start()
         else:
-            self._display = float(value)
-            self.update()
+            self._display = value
+        self.update()
+        if not changed:
+            return
         # 键盘和鼠标由星级自身处理，绕过了微调框的常规数值通知路径。
         if self._input.hasFocus() and QAccessible.isActive():
             QAccessible.updateAccessibility(QAccessibleValueChangeEvent(self._input, value))
@@ -242,6 +249,8 @@ class Rating(SizeMixin, QWidget):
 
     def set_allow_half(self, on: bool) -> None:
         """设置是否允许半星。"""
+        if self._allow_half == bool(on):
+            return
         self._allow_half = bool(on)
         self._input.setSingleStep(0.5 if self._allow_half else 1.0)
         self.set_value(self._normalize(self._value))
@@ -287,25 +296,31 @@ class Rating(SizeMixin, QWidget):
 
     def _value_at(self, x: float) -> float:
         """把 x 坐标换算为分值。"""
+        if x < 0:
+            return 0.0
         touch = self._touch_cell()
-        if touch:
-            if x < 0:
-                return 0.0
-            index, within = divmod(x, touch)
-            step = 0.5 if self._allow_half and within < touch / 2 else 1.0
-            return min(float(self._count), index + step)
-        cell = self._star + self._gap
-        idx = int(x // cell)
-        frac = (x - idx * cell) / self._star
-        frac = max(0.0, min(1.0, frac))
-        if self._allow_half:
-            frac = math.ceil(frac * 2) / 2.0
-        else:
-            frac = 1.0 if frac > 0 else 0.0
-        return self._normalize(idx + frac)
+        index, within = divmod(x, touch or self._star + self._gap)
+        # 与触控一致，左边界归本颗星，中心线归右半颗。
+        step = 0.5 if self._allow_half and within < (touch or self._star) / 2 else 1.0
+        return min(float(self._count), index + step)
+
+    def _settle(self):
+        self._anim.stop()
+        self._hover = None
+        self._display = self._value
+        self.update()
+
+    def hideEvent(self, event):
+        self._settle()
+        super().hideEvent(event)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.EnabledChange and not self.isEnabled():
+            self._settle()
+        super().changeEvent(event)
 
     def mouseMoveEvent(self, event):
-        if self._read_only or self._touch_cell():
+        if self._read_only or not self.isEnabled() or self._touch_cell():
             return
         self._hover = self._value_at(event.position().x())
         self.update()
@@ -316,7 +331,7 @@ class Rating(SizeMixin, QWidget):
         super().leaveEvent(event)
 
     def mousePressEvent(self, event):
-        if self._read_only:
+        if self._read_only or not self.isEnabled():
             return
         if event.button() == Qt.LeftButton:
             self.set_value(self._value_at(event.position().x()))
@@ -325,9 +340,7 @@ class Rating(SizeMixin, QWidget):
         """按当前精度调整分值，键盘操作时结束悬停预览。"""
         if self._read_only or not self.isEnabled():
             return
-        self._hover = None
         self.set_value(self._value + steps * (0.5 if self._allow_half else 1.0))
-        self.update()
 
     def keyPressEvent(self, event):
         if not self._read_only and self.isEnabled() and event.modifiers() == Qt.NoModifier:
@@ -372,7 +385,7 @@ class Rating(SizeMixin, QWidget):
         empty = QColor(T("color.text.tertiary"))
         if not self.isEnabled():
             filled = QColor(T("color.text.disabled"))
-            empty = QColor(T("color.text.disabled"))
+            empty = QColor(T("color.border"))
         touch = self._touch_cell()
         for i in range(self._count):
             cx = (i + 0.5) * touch if touch else i * (self._star + self._gap) + self._star / 2.0
