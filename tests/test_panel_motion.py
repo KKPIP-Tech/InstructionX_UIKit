@@ -96,6 +96,46 @@ def check_drawer(host):
     print("[通过] 四边抽屉滑入滑出、宿主缩放、反向、拖动和中断重开")
 
 
+def check_collapse(host):
+    def sync():
+        for _ in range(4):
+            QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+
+    collapse = C.Collapse(parent=host)
+    collapse.resize(220, 600)
+    collapse.add_panel("折叠", "这是需要换行的正文。" * 14)
+    collapse.show()
+    sync()
+    panel = collapse._panels[0]
+    area = panel._content_area
+
+    def height(percent):
+        phase(panel._anim, percent)
+        sync()
+        return area.height()
+
+    QTest.mouseClick(panel._header, Qt.LeftButton)
+    frames = [height(p) for p in (0, 15, 40, 75, 95, 100)]
+    assert frames[0] == 0 and frames[0] < frames[1] < frames[2] < frames[-1], frames
+    assert frames == sorted(frames) and frames[-1] - frames[-2] <= 1, frames
+    assert area.height() == area.heightForWidth(collapse.width())
+    collapse.set_expanded(0, False)
+    partial = height(25)
+    assert 0 < partial < frames[-1]
+    collapse.set_expanded(0, True)
+    assert height(0) == partial
+    collapse.resize(410, 600)
+    sync()
+    end = height(95)
+    assert abs(height(100) - end) <= 1 and area.height() < frames[-1]
+    collapse.set_expanded(0, False)
+    assert height(100) == 0 and area.isHidden()
+    collapse.hide()
+    collapse.deleteLater()
+    print("[通过] 折叠面板按宽度换行、动画中反向和终点高度")
+
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
@@ -104,6 +144,7 @@ def main():
     host.show()
     app.processEvents()
     check_drawer(host)
+    check_collapse(host)
     host.close()
 
 
