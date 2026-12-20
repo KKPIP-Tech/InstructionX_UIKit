@@ -4,7 +4,6 @@
 import time
 
 from PySide6.QtCanvasPainter import (
-    QCanvasLinearGradient,
     QCanvasOffscreenCanvas,
     QCanvasPainter,
     QCanvasPainterWidget,
@@ -15,6 +14,7 @@ from shiboken6 import isValid as _shiboken_is_valid
 
 from ..theme import T, ThemeManager
 from .axes import GridCoord
+from .canvas_brush import LinearGradient
 from .canvas_paths import array_painter_path, line_paths, path_from_qpainter
 from .series_cartesian import LineSeriesRenderer, _to_float, _with_alpha
 from .viewport import _ViewportMixin
@@ -137,9 +137,9 @@ class CanvasLineViewport(QCanvasPainterWidget):
                     fill.lineTo(QPointF(spine[0].x(), base_y))
                     fill.closeSubpath()
                     top = min(point.y() for point in spine)
-                    brush = QCanvasLinearGradient(QPointF(0, top), QPointF(0, base_y))
-                    brush.setStartColor(_with_alpha(self._color, 255 * opacity))
-                    brush.setEndColor(_with_alpha(self._color, 0))
+                    brush = LinearGradient(
+                        QPointF(0, top), QPointF(0, base_y),
+                        (_with_alpha(self._color, 255 * opacity), _with_alpha(self._color, 0)))
                 else:
                     fill = None
                 if fill is not None:
@@ -219,7 +219,7 @@ class CanvasLineViewport(QCanvasPainterWidget):
             painter.setLineCap(QCanvasPainter.LineCap.Round)
             painter.setLineJoin(QCanvasPainter.LineJoin.Round)
             for path, brush in self._areas:
-                painter.setFillStyle(brush)
+                painter.setFillStyle(brush.build() if isinstance(brush, LinearGradient) else brush)
                 painter.fill(path)
             if self._dashes:
                 painter.setFillStyle(self._color)
