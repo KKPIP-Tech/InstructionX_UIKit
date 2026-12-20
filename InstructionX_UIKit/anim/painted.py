@@ -2739,7 +2739,7 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
     主要参数：
         front / side: 两个面的文本（也可用 setFrontWidget / setSideWidget
         传入控件）；persp: 透视距离，默认 520；
-        rotate(): 旋转 180° 切换到另一面；时长取 ``DURATION["slower"]``。
+        rotate(): 转过一个直角切换到相邻面；时长取 ``DURATION["slower"]``。
     示例::
 
         cube = CubeRotator("正面", "侧面")
@@ -2752,7 +2752,7 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         self._texts = [str(front), str(side)]
         self._widgets = [None, None]
         self._face = 0
-        self._angle = 0.0        # 动画进行中的角度 0~180
+        self._angle = 0.0        # 沿用 0~180 的切换进度，相邻面各转过 90 度
         self._anim = None
         self._persp = float(persp)
         self._snap_cache = {}    # 面快照缓存（键含面序号 / 尺寸 / 内容 / 主题）
@@ -2792,21 +2792,20 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         """旋转到另一面；动画进行中调用无效，返回动画句柄或 None。
 
         句柄被外部 ``stop()``（如演示卡重放停止旧句柄）时 ``on_finish``
-        不触发、``_anim`` 不复位会导致之后调用全部失效，且角度可能停在
-        90°（侧棱朝前、画面全空）；这里检测残留句柄自动解锁并吸附到
-        就近一面。
+        不触发、``_anim`` 不复位会导致之后调用全部失效。检测到残留
+        句柄时自动解锁并吸附到就近一面。
         """
         if self._anim is not None:
             if self._anim.state() != QAbstractAnimation.Stopped:
                 return None
             # 过半则视为已翻到另一面（angle 归 0，与 _finish 同构），
-            # 未过半则回到当前面——角度复位保证画面不卡在侧棱空帧
+            # 未过半则回到当前面。
             if self._angle >= 90.0:
                 self._face = 1 - self._face
             self._anim = None
             self._angle = 0.0
             self.update()
-        # InOutSine：同 FlipCard，避免起步段即冲到侧棱空帧
+        # 起步时逐渐加速，结束时逐渐减速。
         self._anim = _run_anim(
             self, duration if duration else DURATION["slower"],
             QEasingCurve(QEasingCurve.InOutSine),
@@ -2843,18 +2842,25 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.width(), self.height()
         cx, cy = w / 2.0, h / 2.0
-        angle = self._angle
-        if angle < 90.0:
-            shown, face_angle = self._face, angle
-        else:
-            shown, face_angle = 1 - self._face, angle - 180.0
-        pm = self._face_pixmap(shown)
-        transform = QTransform()
-        transform.translate(cx, cy)
-        transform = transform * _rot_y(face_angle, self._persp)
-        transform.translate(-cx, -cy)
-        p.setTransform(transform)
-        p.drawPixmap(QRectF(0.0, 0.0, float(w), float(h)), pm, QRectF(pm.rect()))
+        # 两面以共同的竖棱为局部原点。远离棱的两端向后退，投影后再
+        # 一起居中，避免把立方体画成中途消失的单张翻转卡片。
+        angle = self._angle / 2.0
+        left = _rot_y(-angle, self._persp)
+        right = _rot_y(90.0 - angle, self._persp)
+        lw = -left.map(QPointF(-w, 0.0)).x()
+        rw = right.map(QPointF(w, 0.0)).x()
+        scale = min(1.0, w / max(1.0, lw + rw))
+        seam = cx + (lw - rw) * scale / 2.0
+        place = QTransform.fromScale(scale, scale) * QTransform.fromTranslate(seam, cy)
+        for idx, offset, projection, width in (
+            (self._face, -w, left, lw),
+            (1 - self._face, 0, right, rw),
+        ):
+            if width < 0.01:
+                continue
+            pm = self._face_pixmap(idx)
+            p.setTransform(QTransform.fromTranslate(offset, -cy) * projection * place)
+            p.drawPixmap(QRectF(0.0, 0.0, float(w), float(h)), pm, QRectF(pm.rect()))
         p.end()
 
 
