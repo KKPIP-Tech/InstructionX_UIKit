@@ -173,16 +173,18 @@ def check_window(section):
     win = section.findChild(QMainWindow)
     menus = win.findChild(QMenuBar)
     toolbar = win.findChild(QToolBar)
-    status = win.findChild(QStatusBar)
+    status = win.statusBar()
+    assert win.findChildren(QStatusBar) == [status] and status.isVisible()
+    assert status.currentMessage() == "就绪" and not status.isSizeGripEnabled()
     assert menus.isVisible() and not menus.isNativeMenuBar()
     for top in menus.actions():
         for action in top.menu().actions():
             action.trigger()
-            assert action.text() in status.currentMessage()
+            assert status.currentMessage() == f"已触发「{action.text()}」"
     for action in toolbar.actions():
         if not action.isSeparator():
             click(toolbar.widgetForAction(action))
-            assert action.text() in status.currentMessage()
+            assert status.currentMessage() == f"已触发「{action.text()}」"
 
 
 def check_dialogs(section):
