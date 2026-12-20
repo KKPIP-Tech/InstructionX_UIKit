@@ -108,15 +108,19 @@ def _():
     chart.show()
     QTest.qWait(160)
     app.processEvents()
-    image = chart.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    captured = chart.grab().toImage()
     dpr = chart.devicePixelRatioF()
+    # 用与视口相同的像素格式混合抗锯齿边缘，再统一通道顺序逐像素比较。
+    # 直接向非预乘的 RGBA8888 绘制会引入不同的舍入结果。
     reference = QImage(round(chart.width() * dpr), round(chart.height() * dpr),
-                       QImage.Format_RGBA8888)
+                       captured.format())
     reference.setDevicePixelRatio(dpr)
     reference.fill(0)
     painter = QPainter(reference)
     chart._paint_contents(painter)
     painter.end()
+    image = captured.convertToFormat(QImage.Format_RGBA8888)
+    reference = reference.convertToFormat(QImage.Format_RGBA8888)
     assert image == reference, "完成态图像与同 DPR 的 QPainter 参考不一致"
     path = ROOT / "tests" / "shots" / "perf" / "line_stable_before.png"
     path.parent.mkdir(parents=True, exist_ok=True)
