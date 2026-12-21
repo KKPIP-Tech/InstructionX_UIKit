@@ -85,37 +85,72 @@ class TraceModel:
 
     def __init__(self, spans: Iterable[TraceSpan | Mapping]):
         self.by_id = {}
-        children = {"": []}
-        for source in spans:
+        self.children = {"": []}
+        self.depth = {}
+        self.spans = ()
+        self.groups = ()
+        self.end = 0.0
+        self.has_failures = False
+        self.has_children = False
+        self.append(spans)
+
+    def append(self, sources: Iterable[TraceSpan | Mapping]) -> tuple[TraceSpan, ...]:
+        """分批接收已知区间。先独立校验这批数据，不改动已提交的树。"""
+        batch = {}
+        for source in sources:
             span = TraceSpan(**source) if isinstance(source, Mapping) else source
             if not isinstance(span, TraceSpan):
                 raise TypeError("调用区间必须是 TraceSpan 或字段映射")
-            if span.span_id in self.by_id:
+            if span.span_id in self.by_id or span.span_id in batch:
                 raise ValueError(f"调用标识重复 {span.span_id!r}")
-            self.by_id[span.span_id] = span
-            children[span.span_id] = []
-        for span in self.by_id.values():
-            if span.parent_id:
-                parent = self.by_id.get(span.parent_id)
+            batch[span.span_id] = span
+        if not batch:
+            return ()
+
+        additions = {}
+        roots = []
+        for span in batch.values():
+            parent_id = span.parent_id
+            if parent_id:
+                parent = batch.get(parent_id) or self.by_id.get(parent_id)
                 if parent is None:
-                    raise ValueError(f"父区间不存在 {span.parent_id!r}")
+                    raise ValueError(f"父区间不存在 {parent_id!r}")
                 if span.start < parent.start or span.end > parent.end:
                     raise ValueError(f"子区间超出父区间 {span.span_id!r}")
-            children[span.parent_id].append(span)
-        self.children = {key: tuple(items) for key, items in children.items()}
-        self.depth = {}
+            if parent_id not in batch:
+                roots.append(span)
+            additions.setdefault(parent_id, []).append(span)
+
+        depths = {}
         ordered = []
-        pending = list(reversed(self.children[""]))
+        pending = list(reversed(roots))
         while pending:
             span = pending.pop()
             ordered.append(span)
-            self.depth[span.span_id] = self.depth.get(span.parent_id, -1) + 1
-            pending.extend(reversed(self.children[span.span_id]))
-        if len(ordered) != len(self.by_id):
+            parent_depth = depths.get(span.parent_id, self.depth.get(span.parent_id, -1))
+            depths[span.span_id] = parent_depth + 1
+            pending.extend(reversed(additions.get(span.span_id, ())))
+        if len(ordered) != len(batch):
             raise ValueError("调用树不能成环")
-        self.spans = tuple(ordered)
-        self.groups = tuple(dict.fromkeys(s.group for s in ordered if s.group))
-        self.end = max((s.end for s in ordered), default=0.0)
+
+        # 同一批中允许子项先于父项。只给受影响的父项追加子项，原分组保留配色次序。
+        self.by_id.update(batch)
+        self.depth.update(depths)
+        for key in batch:
+            self.children[key] = []
+        for key, spans in additions.items():
+            self.children[key].extend(spans)
+        added = tuple(ordered)
+        self.end = max(self.end, max(span.end for span in added))
+        if any(root.parent_id for root in roots):
+            # 新增子项可能插在两棵既有子树之间。
+            self.spans = tuple(self.visible(self.end, set()))
+        else:
+            self.spans += added
+        self.groups = tuple(dict.fromkeys((*self.groups, *(s.group for s in added if s.group))))
+        self.has_failures |= any(s.status == "failed" for s in added)
+        self.has_children |= any(bool(s.parent_id) for s in added)
+        return added
 
     def visible(self, position: float, collapsed: set[str]):
         """父节点折叠时一次跳过整棵子树。"""
