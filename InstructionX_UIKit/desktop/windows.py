@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
+from .._screen import window_screen
 from ._window_geometry import restore_geometry
 
 __all__ = [
@@ -249,7 +250,7 @@ class WorkspaceWindowManager(QObject):
         layout = WorkspaceWindowLayout(self._workspace_id)
         for window_id, window in self._windows.items():
             rect = window.frameGeometry()
-            screen = window.screen() or QGuiApplication.screenAt(rect.center())
+            screen = window_screen(window)
             layout.add_window(
                 WindowPlacement(
                     window_id=window_id,

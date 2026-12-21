@@ -7,6 +7,8 @@ from PySide6.QtCore import QEvent, QMargins, QObject, QPoint, QRect
 from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import QWidget
 
+from .._screen import window_screen
+
 
 def _fit_client(window: QWidget, geometry, screen: QScreen, frame: bool) -> QRect:
     """标题栏也须留在工作区内，过大的最小尺寸优先保证左上角可达。"""
@@ -66,14 +68,15 @@ class _FitOnShow(QObject):
             window.removeEventFilter(self)
             window._uik_fit_on_show = None
             self.deleteLater()
-            if window.isWindow() and window.screen() is not None:
+            screen = window_screen(window) if window.isWindow() else None
+            if screen is not None:
                 current = window.geometry()
                 # 首次显示前宿主也可以自行重设几何，这时只校正当前边界。
                 frame = (self.frame_request is not None
                          and current.size() == self.frame_request.size()
                          and current.topLeft() in (self.frame_request.topLeft(), self.system_position))
                 rect = self.frame_request if frame else current
-                _apply(window, rect.getRect(), window.screen(), frame)
+                _apply(window, rect.getRect(), screen, frame)
         return False
 
 

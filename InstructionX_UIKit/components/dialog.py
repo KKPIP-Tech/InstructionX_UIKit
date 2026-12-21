@@ -26,7 +26,6 @@ from PySide6.QtCore import QEvent, QRect, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFontMetrics,
-    QGuiApplication,
     QIcon,
     QPainter,
     QPen,
@@ -44,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid as _shiboken_is_valid
 
+from .._screen import window_screen
 from .._shadow import PathShadow, shadow_inset
 from .._window_drag import move_frameless
 from ..desktop.screen_adaptation import set_screen_adaptation
@@ -423,7 +423,7 @@ class Dialog(QDialog):
             if window is not None and window.isVisible():
                 area = window.frameGeometry()
         if area is None or not area.isValid():
-            screen = self.screen() or QGuiApplication.primaryScreen()
+            screen = window_screen(self)
             area = screen.availableGeometry() if screen is not None else QRect()
         self.move(area.x() + (area.width() - self.width()) // 2,
                   area.y() + (area.height() - self.height()) // 2)

@@ -2,9 +2,10 @@
 """附件编辑器内部的多行输入、工具按钮和模型选择，使用 Qt 原生事件。"""
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QMenu, QPlainTextEdit, QSizePolicy
 
+from .._screen import window_screen
 from .._shadow import PathShadow, shadow_inset
 from ..icons import get_icon, get_pixmap
 from ..theme import T, set_font, set_property
@@ -348,7 +349,8 @@ class ModelButton(ToolAction):
         self._host._wake()
         m = self.menu.inset
         self.menu.setMinimumWidth(self.width() + m * 2)
-        screen = self.screen().availableGeometry()
+        target = QGuiApplication.screenAt(self.mapToGlobal(self.rect().center())) or window_screen(self)
+        screen = target.availableGeometry()
         origin = self.mapToGlobal(QPoint())
         gap = T("space.1")
         size = self.menu.sizeHint().expandedTo(self.menu.minimumSize())
