@@ -87,7 +87,7 @@ def main():
     with checked_callbacks():
         check_brand()
         entries = lessons()
-        expected = {key for group, _, pages in NAV if group in {"inputs"}
+        expected = {key for group, _, pages in NAV if group in {"display", "inputs"}
                     for key, _, _ in pages}
         assert expected == set(entries), expected ^ set(entries)
         for key, lesson in entries.items():
