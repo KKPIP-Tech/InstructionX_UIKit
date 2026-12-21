@@ -156,6 +156,31 @@ def check_waterfall():
     delete(view)
 
 
+def check_editorial():
+    cover, note = QLabel("封面"), QLabel("内嵌内容")
+    view = layouts.create_single_column(title="文章", cover_key=cover, paragraphs=["正文", note])
+    resize(view, 1190)
+    assert note.isVisible() and cover.width() == 760
+    resize(view, 390)
+    assert cover.width() < 390 and note.isVisible()
+    delete(view)
+    media = [QLabel("一"), QLabel("二")]
+    view = layouts.MediaLeftRight(
+        sections=[(title, "一段介绍", widget) for title, widget in zip("甲乙", media)],
+        link_text="操作",
+    )
+    resize(view, 1120)
+    assert len(view.link_buttons) == 2
+    view.link_buttons[1].clicked.connect(lambda: media[1].setText("已点击"))
+    view.link_buttons[1].click()
+    assert abs(media[0].width() - media[1].width()) <= 1
+    assert media[0].x() < media[1].x()
+    resize(view, 390)
+    assert media[1].text() == "已点击"
+    assert media[0].x() == media[1].x() and media[1].width() <= 390
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -165,6 +190,7 @@ def main():
         check_holy_grail,
         check_split_panel,
         check_waterfall,
+        check_editorial,
     ]
     with checked_callbacks():
         for check in cases:
