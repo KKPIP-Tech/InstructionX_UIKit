@@ -28,59 +28,6 @@ from InstructionX_UIKit.layouts.helpers import (
 )
 
 # ---------------------------------------------------------------------------
-# 圣杯布局
-# ---------------------------------------------------------------------------
-
-HOLY_GRAIL = dict(
-    title="圣杯布局",
-    nav_items=("概览", "分析", "报表", "成员", "设置"),
-    header_actions=("刷新", "设置"),
-    footer_note="页脚：拖拽中间分栏手柄可调整侧栏宽度",
-    status="就绪",
-)
-
-
-def build_holy_grail_center() -> QWidget:
-    """圣杯布局主内容区示例：标题 + 色块 + 说明段落。"""
-    panel = QWidget()
-    lay = QVBoxLayout(panel)
-    lay.setContentsMargins(T("space.2"), T("space.2"), T("space.2"), T("space.2"))
-    lay.setSpacing(T("space.3"))
-    title = QLabel("主内容区")
-    apply_token_font(title, "font.title.md", "font.weight.semibold")
-    lay.addWidget(title)
-    chip = TokenColorChip("color.primary.subtle", "radius.md")
-    chip.setMinimumHeight(T("space.16") * 2)
-    lay.addWidget(chip)
-    for text in (
-        "圣杯布局由页头、页脚、左右侧栏与主内容区组成，中间三区放在 QSplitter 中，"
-        "拖拽分栏手柄即可调整各栏宽度。",
-        "窗口变窄时按断点依次隐藏右侧栏与左侧栏，保证主内容区始终可用。",
-    ):
-        para = QLabel(text)
-        para.setProperty("role", "secondary")
-        para.setWordWrap(True)
-        lay.addWidget(para)
-    lay.addStretch(1)
-    return panel
-
-
-def build_holy_grail_side() -> QWidget:
-    """圣杯布局右侧栏示例：相关信息列表。"""
-    panel = QWidget()
-    lay = QVBoxLayout(panel)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(T("space.2"))
-    head = QLabel("相关信息")
-    apply_token_font(head, "font.sm", "font.weight.semibold")
-    head.setProperty("role", "tertiary")
-    lay.addWidget(head)
-    listing = QListWidget()
-    listing.addItems(("更新日志 v1.0", "设计规范", "组件清单", "常见问题"))
-    lay.addWidget(listing, 1)
-    return panel
-
-# ---------------------------------------------------------------------------
 # 卡片网格
 # ---------------------------------------------------------------------------
 
