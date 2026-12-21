@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
 
+from InstructionX_UIKit.density import DensityManager
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.components.attachment_composer import Attachment, AttachmentComposer
@@ -112,6 +113,29 @@ def main():
         else:
             raise AssertionError(args)
     assert w.mode() == "改写说明" and w.model() == "名称二" and w.presentation() == "chips"
+    density = DensityManager(w)
+    w.set_attachments(Attachment(str(i), f"文档 {i}") for i in range(6))
+    w.resize(392, w.sizeHint().height())
+    for layout in ("cards", "chips"):
+        w.set_presentation(layout)
+        for mode in ("standard", "touch", "compact", "touch"):
+            density.apply(mode)
+            app.processEvents()
+            w.resize(392, w.sizeHint().height())
+            app.processEvents()
+            tools = [*w._tools, w._mode_list]
+            for i, tool in enumerate(tools):
+                assert tool.height() == density.spec.control_height and tool.isVisible()
+                assert w._panel.rect().contains(tool.geometry())
+                assert all(not tool.geometry().intersects(t.geometry()) for t in tools[i + 1:])
+            box = w._row._rect(w._row._tiles[0])
+            close = w._row._close_rect(box)
+            assert box.contains(close) and w._row._rail == close.width()
+            if mode == "touch":
+                assert close.width() == close.height() == density.spec.hit_target
+                assert w._row._hit(close.center()) == ("0", "remove")
+            assert w.mode() == "改写说明" and len(w.attachments()) == 6
+    print("[通过] 附件双布局的触控移除区域、工具尺寸和模式保留")
     w.set_text("输入")
     w.setDisabled(True)
     assert not w.submit()
