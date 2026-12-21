@@ -300,6 +300,42 @@ def check_dashboard():
     delete(view)
 
 
+def check_conversation():
+    from demo.pages import layout_samples as samples
+
+    view = pages._build_chat_conversation()
+    resize(view, 1080)
+    view.input_edit.setPlainText("保留这段草稿")
+    options = view.examples.menu().actions()
+    assert len(options) == len(samples.CHAT_TOPICS) + 2
+    options[1].trigger()
+    resize(view, 390)
+    answer = view.messages()[-1]["content"]
+    assert "|" in answer and view.messages()[-1]["info"] == samples.CHAT_TOPICS[1]
+    view._bubbles[0]._action_buttons["delete"].click()
+    view._bubbles[-1]._action_buttons["regenerate"].click()
+    assert view._reply_timer.isActive()
+    for _ in range(len(answer) + 2):
+        view._next_chunks()
+    assert view.messages()[-1]["content"] == answer and not view._replies
+    options[-1].trigger()
+    view._next_chunks()
+    assert view._reply_timer.isActive()
+    part = view.messages()[-1]["content"]
+    assert part and samples.CHAT_FORMAT_STREAM.startswith(part)
+    view.reset.click()
+    resize(view, 320)
+    assert not view._reply_timer.isActive() and not view._example_text
+    assert [m["content"] for m in view.messages()] == [m["content"] for m in samples.CHAT_MESSAGES]
+    assert view.input_edit.toPlainText() == "保留这段草稿"
+    view.send_button.click()
+    assert not view.input_edit.toPlainText()
+    view._next_chunks()
+    assert view.messages()[-1]["content"] == samples.CHAT_STREAM_REPLY[:6]
+    view.reset.click()
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -317,6 +353,7 @@ def main():
         check_inbox,
         check_study,
         check_dashboard,
+        check_conversation,
     ]
     with checked_callbacks():
         for check in cases:
