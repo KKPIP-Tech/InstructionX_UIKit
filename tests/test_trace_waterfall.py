@@ -87,6 +87,32 @@ def main():
     app.processEvents()
     assert w._compact.isVisible() and not w._buttons
     assert not w.is_playing() and w.position() == 1
+    w.set_reduced_motion(False)
+    w.set_spans([TraceSpan("a", "批次", 0, 4), TraceSpan("b", "任务", 0, 4, parent_id="a")] + [
+        TraceSpan(str(i), "子任务", 1, 3, parent_id="b") for i in range(150)
+    ])
+    events, activated = [], []
+    w.span_activated.connect(activated.append)
+    w.collapsed_changed.connect(lambda *args: events.append(args))
+    w.set_collapsed("a", True)
+    w.set_collapsed("b", True)
+    w.replay()
+    assert not w.reveal_span("不存在") and w.is_playing() and w.is_collapsed("a")
+    assert w.reveal_span("131") and not w.is_playing()
+    v = w._view
+    wait_for_scene(lambda: not v._tip_box.isEmpty() and not v._frame_timer.isActive(), "选中屏外行")
+    assert v._pinned == "131" and v._scroll.value() > 0 and w.position() == 3
+    assert events[-2:] == [("a", False), ("b", False)] and not activated
+    before = v._tip_box.center()
+    v._scroll.setValue(v._scroll.value() + 50)
+    wait_for_scene(lambda: (not v._tip_box.isEmpty() and v._tip_box.center() != before
+                           and not v._frame_timer.isActive()), "详情跟随滚动")
+    assert w.reveal_span("1", pin=False) and v._current == "1" and not v._pinned
+    w.set_query("子任务")
+    w._compact.setCurrentIndex(1)
+    w.clear_highlights()
+    assert not w.query() and not w._choice and not v._current and w.position() == 3
+    print("[通过] 多级展开、定位屏外行、详情跟随及清除高亮")
     theme.toggle()
     w.grab()
     w.replay()

@@ -38,11 +38,15 @@ def main():
     labels = {b.text(): b for b in page.findChildren(QPushButton)}
     assert w.stats().errors == 1 and w.stats().slowest_id == "retry"
     w.set_collapsed("guide", True)
+    w.set_collapsed(w.span("draft").parent_id, True)
+    w._compact.setCurrentIndex(1)
     labels["定位失败步骤"].click()
     assert not w.is_collapsed("guide")
     assert w.query() == w.span("draft").name and w.position() == w.span("draft").end
+    wait_for_scene(lambda: not w._view._tip_box.isEmpty(), "故障详情")
+    assert w._view._pinned == "draft" and w._choice is None
     labels["查看全程"].click()
-    assert not w.query() and w.position() == w.duration()
+    assert not w.query() and not w._view._pinned and w.position() == w.duration()
     w.replay()
     wait_for_scene(lambda: w.position() > 0.05, "开始回放")
     window.navigate("tokens")
