@@ -79,20 +79,20 @@ def main():
     window.resize(1240, 780)
     window.show()
     window.navigate("tokens")
-    notice = next(label for label in window._sidebar.findChildren(QLabel) if label.text() == MISANS_NOTICE)
-    assert "使用了 MiSans 字体" in notice.text()
-    wait_for_scene(notice.isVisible, "侧栏声明显示")
-    assert notice.contentsRect().width() >= notice.fontMetrics().horizontalAdvance(notice.text())
-    assert any(MISANS_NOTICE in label.text() for label in window._page_cache["tokens"].findChildren(QLabel))
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert MISANS_NOTICE in readme.split("## 致谢与第三方")[1].split("## 文档")[0]
+    sidebar = window._sidebar
+    wait_for_scene(sidebar._scroll.isVisible, "侧栏导航显示")
     for _ in range(2):
         manager.toggle()
         app.processEvents()
-        assert notice.isVisible()
+        assert not any(MISANS_NOTICE in label.text() for label in window.findChildren(QLabel))
+        assert sidebar._scroll.geometry().bottom() >= sidebar.height() - 2
         assert app._instructionx_misans_ids == ids
-        assert runs("本软件使用了 MiSans 字体。", notice.font()) == {"misans vf"}
+        assert runs("设计令牌", sidebar.font()) == {"misans vf"}
     delete(window)
     app.processEvents()
-    print("[通过] Demo 常驻署名、字体说明与热切换不重复注册")
+    print("[通过] README 署名、侧栏可用高度与热切换不重复注册")
 
 
 if __name__ == "__main__":
