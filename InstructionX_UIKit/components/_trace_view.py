@@ -307,9 +307,9 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self._offset.snap(self._offset.target)
             self._follow_append = False
         elif self._offset.value > limit or self._offset.value < 0:
-            target = self._offset.target
+            scroll_target = self._offset.target
             self._offset.snap(max(0, min(limit, self._offset.value)))
-            self._offset.target = target
+            self._offset.target = scroll_target
         offset = self._offset.value
         bar_w = self._scroll.sizeHint().width() if limit else 0
         with QSignalBlocker(self._scroll):
