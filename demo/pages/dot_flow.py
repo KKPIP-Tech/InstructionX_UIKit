@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """点阵多步骤示例。时间、日志及成功或失败均由本页面模拟。"""
 
-from PySide6.QtCore import QElapsedTimer, QTime, QTimer
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtCore import QElapsedTimer, QSignalBlocker, QTime, QTimer, Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
 from InstructionX_UIKit._viewport_activity import ViewportActivity
-from InstructionX_UIKit.components import Button, CheckBox, DotFlow, DotFlowStep
+from InstructionX_UIKit.components import (
+    Button, CheckBox, DotFlow, DotFlowStep, SegmentedControl, Slider,
+)
 from InstructionX_UIKit.theme import T, set_property
 
 from .common import Section, flow_row, hint_label, make_page
@@ -18,15 +20,19 @@ _STEPS = (
     DotFlowStep("解析依赖", "git-branch"),
     DotFlowStep("生成预览", "cube", "warning"),
     DotFlowStep("核对资源", "search", "primary"),
+    DotFlowStep("打包文件", "cube-scan"),
+    DotFlowStep("验证清单", "clipboard-check", "success"),
     DotFlowStep("发布预览", "send", "success"),
 )
-_DURATIONS = (1.2, 2.2, 2.8, 4.5, 2.6, 1.8)
+_DURATIONS = (1.2, 2.2, 2.8, 4.5, 3.6, 3.2, 2.6, 1.8)
 _LOGS = (
     ("创建临时目录", "准备配置文件"),
     ("扫描源文件", "找到 216 个文件"),
     ("读取依赖清单", "依赖关系已确认"),
     ("生成页面和索引", "整理静态资源"),
     ("检查链接和图片", "预览检查通过"),
+    ("收集打包文件", "预览文件已打包"),
+    ("读取文件清单", "清单核对通过"),
     ("准备只读预览", "更新预览地址"),
 )
 
@@ -40,10 +46,24 @@ class _Preview(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(T("layout.gutter"))
         layout.setContentsMargins(0, 0, 0, 0)
+        self.mode = SegmentedControl(["等宽列表", "横向时间线"], parent=self)
+        self.mode.setAccessibleName("步骤展示方式")
+        layout.addWidget(self.mode, 0, Qt.AlignLeft)
         self.flow = DotFlow(_STEPS, done_text="预览已就绪", parent=self)
         layout.addWidget(self.flow)
-        tools = Section("模拟任务", description="可随时重播。勾选故障后重新运行，会在生成预览时中止。")
+        tools = Section("模拟任务", description="拖动进度条可暂停并调整当前步骤。勾选失败后重新运行，会在生成预览时中止。")
         layout.addWidget(tools)
+        progress_row = QHBoxLayout()
+        progress_row.setSpacing(T("layout.inline.gap"))
+        progress_row.addWidget(QLabel("当前进度", tools))
+        self.progress = Slider(parent=tools)
+        self.progress.setAccessibleName("当前步骤进度")
+        self.percent = QLabel(tools)
+        self.percent.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.percent.setMinimumWidth(T("space.12"))
+        progress_row.addWidget(self.progress, 1)
+        progress_row.addWidget(self.percent)
+        tools.layout().addLayout(progress_row)
         again = Button("重新运行", variant="primary", parent=tools)
         self.pause_button = Button("暂停", parent=tools)
         self.failed = CheckBox("下次模拟失败", parent=tools)
@@ -62,15 +82,40 @@ class _Preview(QWidget):
         self._paused = self._will_fail = False
         self._seconds = 0.0
         self._offset = 0.0
+        self.mode.currentChanged.connect(self._switch_mode)
+        self.progress.sliderPressed.connect(self._begin_seek)
+        self.progress.valueChanged.connect(self._seek)
+        self.flow.progress_changed.connect(self._display_progress)
         again.clicked.connect(self.restart)
         self.pause_button.clicked.connect(self._toggle)
         reduced.toggled.connect(self.flow.set_reduced_motion)
         # 首屏给出正在处理的样例，重播时从第一步开始。
         self.flow.set_step(0)
-        for seconds in _DURATIONS[:3]:
+        completed = _DURATIONS[:4]
+        for seconds in completed:
             self.flow.advance(elapsed=seconds)
-        self._offset = sum(_DURATIONS[:3])
-        self._seconds = 2.6
+        self._offset = sum(completed)
+        self._seconds = 1.3
+        self._present()
+
+    def _switch_mode(self, index):
+        self.flow.set_presentation("timeline" if index == 1 else "stack")
+
+    def _display_progress(self, fraction):
+        value = round(100 * fraction)
+        with QSignalBlocker(self.progress):
+            self.progress.setValue(value)
+        self.percent.setText(f"{value}%")
+
+    def _begin_seek(self):
+        self.set_paused(True)
+
+    def _seek(self, value):
+        if self.flow.status() != "running":
+            return
+        if not self._paused:
+            self.set_paused(True)
+        self._seconds = value / 100 * _DURATIONS[self.flow.current_step()]
         self._present()
 
     def _stamp(self, seconds):
@@ -107,6 +152,7 @@ class _Preview(QWidget):
             self.flow.advance(elapsed=duration)
         self._timer.stop()
         self.pause_button.setEnabled(False)
+        self.progress.setEnabled(False)
 
     def restart(self):
         self._seconds = self._offset = 0.0
@@ -115,6 +161,7 @@ class _Preview(QWidget):
         self.flow.set_step(0)
         self._present()
         self.pause_button.setEnabled(True)
+        self.progress.setEnabled(True)
         self.set_paused(False)
 
     def _toggle(self):
@@ -158,6 +205,6 @@ class _Preview(QWidget):
 def create_page():
     return make_page(
         "DotFlow 点阵任务流",
-        "点阵、进度环和日志展示当前步骤，已完成的步骤收在上方。数据由本页模拟，不会启动真实构建或发布。",
+        "等宽列表保留最近 3 个已完成步骤，可展开回看。横向时间线可查看整个流程。进度和日志均由本页模拟。",
         [_Preview()],
     )
