@@ -20,7 +20,6 @@ from InstructionX_UIKit.layouts.master_detail import create_master_detail
 from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 from InstructionX_UIKit.layouts.single_column import create_single_column
-from InstructionX_UIKit.layouts.waterfall import create_waterfall
 
 from . import layout_samples as samples
 from .common import make_page
@@ -75,7 +74,8 @@ def _build_centered_container() -> QWidget:
 
 
 def _build_waterfall() -> QWidget:
-    return create_waterfall(items=samples.WATERFALL_ITEMS)
+    from .presets.gallery import Gallery
+    return Gallery()
 
 
 def _build_media_left_right() -> QWidget:
@@ -218,7 +218,7 @@ _LAYOUTS = [
      _build_hero_section, 480),
     ("centered_container", "居中容器", "内容限宽 960 居中展示。",
      _build_centered_container, 560),
-    ("waterfall", "瀑布流", "2-4 列不等高卡片瀑布流。",
+    ("waterfall", "瀑布流", "点击风景插图放大，或加入收藏。调整宽度，观察不同高度的作品如何补到较短的列。",
      _build_waterfall, 640),
     ("media_left_right", "图文左右", "图左文右 / 图右文左交替段落。",
      _build_media_left_right, 640),
