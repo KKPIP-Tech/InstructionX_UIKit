@@ -62,12 +62,14 @@ def check_example(key, lesson):
     namespace = {"__name__": "copied_sample"}
     exec(compile(program, f"<示例 {key}>", "exec"), namespace)
     view = namespace[key]()
+    host = namespace["_frame"](view) if lesson.framed else view
     try:
         assert isinstance(view, QWidget), key
-        view.setAttribute(Qt.WA_ShowWithoutActivating)
-        view.show()
+        host.setAttribute(Qt.WA_ShowWithoutActivating)
+        host.show()
         QApplication.processEvents()
         assert view.isVisible() and min(view.width(), view.height()) > 4, key
+        assert host.width() >= 200 and host.height() >= 100, (key, host.size())
         if key == "button":
             view.click()
             assert view.is_loading()
@@ -108,8 +110,8 @@ def check_example(key, lesson):
             assert flow.current_step() == 4 and flow.progress() == 0.76
             assert flow.presentation() == "timeline"
     finally:
-        view.close()
-        delete(view)
+        host.close()
+        delete(host)
         QApplication.processEvents()
 
 
