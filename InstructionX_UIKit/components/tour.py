@@ -124,15 +124,25 @@ class _TourBubble(QFrame):
         layout.addLayout(footer)
 
         # 关闭按钮不参与布局：卡片上不摆关闭，靠「跳过 / Esc」退出
-        self.setStyleSheet("QFrame#uikTourBubble { background: transparent;"
-                           " border: none; }")
-        _connect_theme(self, self.update)
+        self.setStyleSheet("QFrame#uikTourBubble, QFrame#uikTourBubble QLabel {"
+                           " background: transparent; border: none; }")
+        _connect_theme(self, self._refresh_shadow)
+
+    def _refresh_shadow(self) -> None:
+        margin = shadow_margin(_SHADOW_LEVEL)
+        if self._shadow != margin:
+            self._shadow = margin
+            self._apply_margins()
+            self.adjustSize()
+        self.update()
 
     # -- 几何 -------------------------------------------------------------
     def set_placement(self, placement: str) -> None:
         """设置方位（决定箭头预留的边距），随后重算尺寸。"""
         if placement not in ("bottom", "top", "left", "right"):
             raise ValueError(f"未知气泡方位: {placement!r}")
+        if self._placement == placement:
+            return
         self._placement = placement
         self._apply_margins()
         self.adjustSize()
@@ -140,9 +150,11 @@ class _TourBubble(QFrame):
 
     def set_anchor(self, anchor: QPoint | None) -> None:
         """设置箭头对准点（气泡局部坐标）；``None`` 表示不画箭头。"""
+        resize = (self._anchor is None) != (anchor is None)
         self._anchor = anchor
-        self._apply_margins()
-        self.adjustSize()
+        if resize:
+            self._apply_margins()
+            self.adjustSize()
         self.update()
 
     def arrow_extra(self) -> tuple:
@@ -152,28 +164,20 @@ class _TourBubble(QFrame):
         return {
             "bottom": (0, _ARROW, 0, 0),      # 气泡在挖空下方，箭头朝上
             "top": (0, 0, 0, _ARROW),
-            "left": (_ARROW, 0, 0, 0),
-            "right": (0, 0, _ARROW, 0),
+            "left": (0, 0, _ARROW, 0),
+            "right": (_ARROW, 0, 0, 0),
         }[self._placement]
 
     def card_offset(self) -> tuple:
-        """卡体相对气泡左上角的偏移 (x, y)（含投影留白、箭头预留与内边距）。"""
+        """卡体原点只计投影和箭头，文字内边距在卡体之内。"""
         ax = self.arrow_extra()
-        return (self._shadow + ax[0] + _PAD_X, self._shadow + ax[1] + _PAD_Y)
+        return self._shadow + ax[0], self._shadow + ax[1]
 
     def card_size(self) -> tuple:
-        """卡体尺寸 (w, h)。
-
-        由「布局内容尺寸 + 卡体内边距」推出，**与方位无关**——换方位只改变
-        箭头留在气泡哪一侧，不改变卡体大小，因此定位可以先定方位再排版。
-        注意 ``QLayout.sizeHint()`` 含边距、``contentsSize()`` 不含，两者
-        混用会让卡体凭空大出一圈（多出来的部分画到气泡矩形之外）。
-        """
-        self._layout.activate()
-        m = self._layout.contentsMargins()
-        hint = self._layout.sizeHint()
-        return (max(0, hint.width() - m.left() - m.right()) + _PAD_X * 2,
-                max(0, hint.height() - m.top() - m.bottom()) + _PAD_Y * 2)
+        """从布局已分配的实际区域扣除投影和箭头，保留文字内边距。"""
+        left, top, right, bottom = self.arrow_extra()
+        return (max(0, self.width() - self._shadow * 2 - left - right),
+                max(0, self.height() - self._shadow * 2 - top - bottom))
 
     def _apply_margins(self) -> None:
         ax = self.arrow_extra()
@@ -312,7 +316,7 @@ class Tour(QWidget):
         self._esc.setContext(Qt.WindowShortcut)
         self._esc.activated.connect(self._on_escape)
         self.hide()
-        _connect_theme(self, self.update)
+        _connect_theme(self, self._follow_target)
 
     # -- 公开 API ---------------------------------------------------------
     def add_step(self, target: QWidget, title: str, content: str) -> None:
@@ -437,26 +441,30 @@ class Tour(QWidget):
     def _reposition(self) -> None:
         """按可用空间挑方位，再把气泡钳制在窗口内并让箭头对准挖空。"""
         hole = self._target_rect()
-        card_w, card_h = self._bubble.card_size()
         if not hole.isValid():
             # 目标不可见：卡片居中，不画箭头
             self._bubble.set_anchor(None)
             self._bubble.set_placement("bottom")
-            x = max(_EDGE, (self.width() - self._bubble.width()) // 2)
-            y = max(_EDGE, (self.height() - self._bubble.height()) // 2)
+            x = (self.width() - self._bubble.width()) // 2
+            y = (self.height() - self._bubble.height()) // 2
             self._bubble.move(x, y)
             return
 
-        bounds = QRect(_EDGE, _EDGE,
-                       max(0, self.width() - _EDGE * 2),
-                       max(0, self.height() - _EDGE * 2))
+        # 第一次弹出、目标重新可见时先把箭头计入尺寸，避免定位后才挤动卡体。
+        if self._bubble._anchor is None:
+            self._bubble.set_anchor(QPoint())
+        card_w, card_h = self._bubble.card_size()
+        edge = max(_EDGE, self._bubble._shadow)
+        inset_x = min(edge, max(0, (self.width() - card_w) // 2))
+        inset_y = min(edge, max(0, (self.height() - card_h) // 2))
+        bounds = self.rect().adjusted(inset_x, inset_y, -inset_x, -inset_y)
         hx, hy = hole.center().x(), hole.center().y()
         candidates = {
-            "bottom": QRect(hx - card_w // 2, hole.bottom() + _ARROW,
+            "bottom": QRect(hx - card_w // 2, hole.bottom() + 1 + _ARROW,
                             card_w, card_h),
             "top": QRect(hx - card_w // 2, hole.top() - _ARROW - card_h,
                          card_w, card_h),
-            "right": QRect(hole.right() + _ARROW, hy - card_h // 2,
+            "right": QRect(hole.right() + 1 + _ARROW, hy - card_h // 2,
                            card_w, card_h),
             "left": QRect(hole.left() - _ARROW - card_w, hy - card_h // 2,
                           card_w, card_h),
@@ -465,6 +473,11 @@ class Tour(QWidget):
         placement, card = None, None
         for key in ("bottom", "top", "right", "left"):
             rect = candidates[key]
+            # 锚点靠近窗口角落时，优先沿边移动卡体，让箭头在卡体内跟随。
+            if key in ("bottom", "top"):
+                rect.moveLeft(max(bounds.left(), min(rect.x(), bounds.right() - card_w + 1)))
+            else:
+                rect.moveTop(max(bounds.top(), min(rect.y(), bounds.bottom() - card_h + 1)))
             if bounds.contains(rect):
                 placement, card = key, rect
                 break
@@ -485,7 +498,13 @@ class Tour(QWidget):
         # 方位决定箭头留在哪一侧 → 先切方位（气泡尺寸随之变化），再落位
         self._bubble.set_placement(placement)
         off_x, off_y = self._bubble.card_offset()
-        self._bubble.move(card.left() - off_x, card.top() - off_y)
+        # 箭头额外占据一侧。若整张气泡能放下，连同阴影一起钳制进窗口。
+        x, y = card.left() - off_x, card.top() - off_y
+        if self.width() >= self._bubble.width():
+            x = max(0, min(x, self.width() - self._bubble.width()))
+        if self.height() >= self._bubble.height():
+            y = max(0, min(y, self.height() - self._bubble.height()))
+        self._bubble.move(x, y)
         # 箭头对准挖空中心；被边界钳制时在卡体内平移（见 _bubble_path）
         self._bubble.set_anchor(self._bubble.mapFrom(self, QPoint(hx, hy)))
 
