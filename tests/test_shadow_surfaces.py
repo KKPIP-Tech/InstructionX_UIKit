@@ -228,8 +228,16 @@ def check_popover(host):
     assert popup.windowFlags() & Qt.NoDropShadowWindowHint
     for side in ("top", "bottom", "left", "right"):
         popup.show_for(anchor, side)
-        popup._anim_pos.setCurrentTime(popup._anim_pos.duration())
-        popup._anim_opacity.setCurrentTime(popup._anim_opacity.duration())
+        delta = popup._anim_pos.endValue() - popup._anim_pos.startValue()
+        assert delta == {"top": QPoint(0, -4), "bottom": QPoint(0, 4),
+                         "left": QPoint(-4, 0), "right": QPoint(4, 0)}[side]
+        keys = set()
+        for t in range(0, popup._anim_pos.duration() + 1, 10):
+            popup._anim_pos.setCurrentTime(t)
+            popup._anim_opacity.setCurrentTime(t)
+            popup.grab()
+            keys.add(popup._shadow._image.cacheKey())
+        assert len(keys) == 1 and 0 not in keys, (side, "入场时箭头滑动导致重复模糊", keys)
         initial = popup._card_rect().size()
         for level in ("md", "sm", "lg", None, "md"):
             popup.set_shadow(level)
@@ -261,6 +269,7 @@ def check_popover(host):
     # 在角落两轴同时越界时也要沿弹出轴翻转。
     anchor.move(host.mapFromGlobal(area.topLeft() + QPoint(4, 4)))
     popup.show_for(anchor, "top")
+    assert popup._anim_pos.endValue() - popup._anim_pos.startValue() == QPoint(0, 4)
     popup._anim_pos.setCurrentTime(popup._anim_pos.duration())
     assert popup.placement() == "bottom" and area.contains(popup.geometry())
     popup.set_title("展开详情")
