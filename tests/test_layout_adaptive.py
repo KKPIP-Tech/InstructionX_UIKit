@@ -196,6 +196,30 @@ def check_hero():
     delete(view)
 
 
+def check_grids():
+    for factory in (layouts.CenteredContainer, layouts.CardGrid, layouts.DashboardGrid):
+        items = [QLabel(f"项目 {i}") for i in range(8)]
+        for i, item in enumerate(items):
+            item.setMinimumHeight(160)
+        if factory is layouts.CenteredContainer:
+            view = factory(title="应用设置", actions=[("重置", "default")], cards=items)
+        else:
+            view = factory(items)
+        resize(view, 1220)
+        assert all(item.isVisible() for item in items)
+        resize(view, 390)
+        bar = view.findChild(QScrollArea).verticalScrollBar()
+        assert bar.maximum() > 500, factory
+        assert len({item.x() for item in items}) == 1
+        if factory is layouts.CenteredContainer:
+            assert view.action_buttons[0].y() > 0
+        resize(view, 1280)
+        assert len({item.x() for item in items}) >= 3
+        if factory is layouts.CenteredContainer:
+            assert items[0].parent().width() == 960
+        delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -207,6 +231,7 @@ def main():
         check_waterfall,
         check_editorial,
         check_hero,
+        check_grids,
     ]
     with checked_callbacks():
         for check in cases:
