@@ -302,6 +302,7 @@ def _force_transparent(widget: QWidget) -> None:
       （实例样式表优先级高于应用程序级样式表）。
     """
     widget.setAttribute(Qt.WA_TranslucentBackground, True)
+    widget.setAttribute(Qt.WA_NoSystemBackground, True)
     widget.setAutoFillBackground(False)
     widget.setStyleSheet("background: transparent; border: none;")
 
@@ -388,7 +389,12 @@ def _grab_pixmap(target: QWidget) -> QPixmap:
     pm = QPixmap(w, h)
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.transparent)
-    target.render(pm)
+    # 子控件快照只保留自身和子树的绘制。默认的 DrawWindowBackground
+    # 会把圆角外和自绘留空处补成窗口底色，投影也会跟着变成实心矩形。
+    if target.isWindow():
+        target.render(pm)
+    else:
+        target.render(pm, renderFlags=QWidget.DrawChildren)
     return pm
 
 
@@ -421,6 +427,9 @@ def _tinted_pixmap(pm: QPixmap, color: QColor, pad: int = 0) -> QPixmap:
     """
     dpr = pm.devicePixelRatio() or 1.0
     img = pm.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    # 此处边距与画布尺寸都是设备像素。禁止 drawImage 再把剪影除以 DPR，
+    # 否则高分屏只会在左上角留下缩小的光晕。完成着色后再恢复 DPR。
+    img.setDevicePixelRatio(1.0)
     p = int(round(pad * dpr))
     if p > 0:
         canvas = QImage(img.width() + 2 * p, img.height() + 2 * p,
