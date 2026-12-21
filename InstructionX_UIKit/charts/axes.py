@@ -27,7 +27,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
 from ..theme import T
-from ..tokens import FONT_FAMILY
+from ..tokens import _ui_font
 from ._utils import to_float as _utils_to_float
 from .data import NumericBuffer, _data_sequence, _finite_value, _is_data_row
 
@@ -53,26 +53,9 @@ __all__ = [
 # 工具：字体 / 数值格式化 / nice ticks
 # ---------------------------------------------------------------------------
 
-def _font_families() -> list:
-    """把 FONT_FAMILY 字符串解析为字族列表（剔除 generic 族）。"""
-    generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-    result = []
-    for item in FONT_FAMILY.split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in generic:
-            result.append(name)
-    return result
-
-
 def chart_font(px: int = None, weight: int = None) -> QFont:
-    """构造图表用字体（FONT_FAMILY 字族；px 默认 font.xs）。"""
-    font = QFont()
-    font.setFamilies(_font_families())
-    font.setStyleHint(QFont.SansSerif)
-    font.setPixelSize(int(px if px else T("font.xs")))
-    if weight:
-        font.setWeight(QFont.Weight(int(weight)))
-    return font
+    """构造图表用字体，默认采用界面的 font.xs 字阶。"""
+    return _ui_font(px or T("font.xs"), weight or None)
 
 
 def format_value(v) -> str:

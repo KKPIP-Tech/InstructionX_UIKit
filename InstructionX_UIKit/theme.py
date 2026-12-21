@@ -36,7 +36,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
 
 from ._misans import register_fonts
-from .tokens import DARK, DENSITY_PROFILES, FONT_FAMILY, LIGHT, TokenState
+from .tokens import DARK, DENSITY_PROFILES, LIGHT, TokenState, _ui_font
 
 __all__ = [
     "ThemeManager",
@@ -315,24 +315,9 @@ def apply_shadow(widget: QWidget, level: str = "sm") -> None:
 # 应用字体 / 调色板（QSS 之外的底座）
 # ---------------------------------------------------------------------------
 
-def _families(qss_family: str):
-    """把 QSS font-family 字符串解析为字族列表（剔除 generic 族）。"""
-    generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-    result = []
-    for item in qss_family.split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in generic:
-            result.append(name)
-    return result
-
-
 def _build_font(tokens: dict) -> QFont:
-    """按字族与正文字阶构造应用字体。"""
-    font = QFont()
-    font.setFamilies(_families(FONT_FAMILY))
-    font.setStyleHint(QFont.SansSerif)
-    font.setPixelSize(tokens["font.md"])
-    return font
+    """应用级界面字体，自绘与原生控件沿用同一绘制偏好。"""
+    return _ui_font(tokens["font.md"])
 
 
 def _build_palette(tokens: dict) -> QPalette:

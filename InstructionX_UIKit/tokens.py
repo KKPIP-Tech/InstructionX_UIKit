@@ -386,6 +386,21 @@ def _families(qss_family: str):
     return result
 
 
+_UI_FAMILIES = tuple(_families(FONT_FAMILY))
+
+
+def _ui_font(px: int, weight: int | None = None) -> QFont:
+    """逻辑像素随目标绘制设备缩放，避免把同一汉字的横画分别吸附到整像素。"""
+    font = QFont()
+    font.setFamilies(_UI_FAMILIES)
+    font.setStyleHint(QFont.SansSerif, QFont.PreferAntialias)
+    font.setHintingPreference(QFont.PreferNoHinting)
+    font.setPixelSize(int(px))
+    if weight is not None:
+        font.setWeight(QFont.Weight(int(weight)))
+    return font
+
+
 class TokenState(QObject):
     """设计令牌状态机（单例）。
 
@@ -496,13 +511,9 @@ class TokenState(QObject):
             scale: 字阶名（``xs`` / ``sm`` / ``md`` / ``lg`` / ``title.sm`` 等）。
             weight: 字重名（``regular`` / ``medium`` / ``semibold`` / ``bold``）。
         """
-        f = QFont()
-        f.setFamilies(_families(FONT_FAMILY))
-        f.setStyleHint(QFont.SansSerif)
-        f.setPixelSize(int(self.value(f"font.{scale}", LIGHT["font.md"])))
-        w = int(self.value(f"font.weight.{weight}", LIGHT["font.weight.regular"]))
-        f.setWeight(QFont.Weight(w))
-        return f
+        px = self.value(f"font.{scale}", LIGHT["font.md"])
+        w = self.value(f"font.weight.{weight}", LIGHT["font.weight.regular"])
+        return _ui_font(px, w)
 
     def shadow(self, level: str = "sm") -> dict:
         """取阴影令牌（``sm`` / ``md`` / ``lg``），返回 dict 副本。"""
