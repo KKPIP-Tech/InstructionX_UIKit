@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
 """调用链示例。全部名称、模拟耗时、用量、故障和回放章节均在演示层定义。"""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from shiboken6 import isValid
 
+from InstructionX_UIKit._viewport_activity import ViewportActivity
 from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.checkbox import CheckBox
 from InstructionX_UIKit.components.trace_waterfall import TraceSpan, TraceWaterfall
 from InstructionX_UIKit.theme import T
 
-from .common import Section, flow_row, hint_label, make_page
+from .common import Card, flow_row, hint_label, make_page
 
 
 def _example():
@@ -41,11 +43,96 @@ def _example():
     ]
 
 
+class _TraceTools(Card):
+    """一次最多模拟八批新记录，切页或最小化时暂停产生数据。"""
+
+    def __init__(self, trace):
+        super().__init__("回放与实时追加", "在末尾自动跟随。回看或固定详情时保留当前位置，点击「查看全程」跳到最新时刻。")
+        self._trace = trace
+        self._count = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(1100)
+        self._timer.timeout.connect(self.append)
+        self._activity = ViewportActivity(self)
+        self.single = Button("追加一步", parent=self)
+        self.live = Button("连续追加", parent=self)
+        self.live.setCheckable(True)
+        reset = Button("恢复示例", parent=self)
+        self._status = hint_label("")
+        self._status.setAccessibleName("实时记录数量")
+        self.layout().addWidget(flow_row(self.single, self.live, reset, self._status))
+        self.single.clicked.connect(self.append)
+        self.live.toggled.connect(self._toggle)
+        reset.clicked.connect(self.reset)
+        self._refresh()
+
+    def _refresh(self):
+        self._status.setText(f"{len(self._trace.spans())} 个步骤 · 已追加 {self._count} / 8 批")
+        self.single.setEnabled(self._count < 8 and not self.live.isChecked())
+        self.live.setEnabled(self._count < 8)
+
+    def append(self):
+        if self._count >= 8:
+            return
+        i = self._count
+        self._count += 1
+        start = self._trace.duration()
+        key = f"sync-{i}"
+        if i % 2 == 0:
+            self._trace.append_span(TraceSpan(key, "同步索引", start, start + 1.6,
+                                              group="发布", kind="tool", icon="database"))
+        else:
+            self._trace.append_spans([
+                TraceSpan(key, "验证预览", start, start + 3.2, group="发布", kind="agent"),
+                TraceSpan(key + "-read", "读取导览", start, start + 1.2, key, "发布", "tool"),
+                TraceSpan(key + "-check", "比对资源", start + 1.3, start + 3.2, key, "发布", "tool"),
+            ])
+        if self._count == 8:
+            self.live.setChecked(False)
+        self._refresh()
+
+    def reset(self):
+        self.live.setChecked(False)
+        self._count = 0
+        self._trace.clear_highlights()
+        self._trace.set_spans(_example())
+        self._refresh()
+
+    def _toggle(self, enabled):
+        self.live.setText("停止追加" if enabled else "连续追加")
+        if enabled:
+            self.append()
+            self._restore()
+        else:
+            self._suspend()
+        self._refresh()
+
+    def _restore(self):
+        if self.live.isChecked() and self.isVisible() and not self.window().isMinimized():
+            self._timer.start()
+
+    def _suspend(self):
+        self._timer.stop()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):  # noqa: N802
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
+
 def create_page():
     spans = _example()
     trace = TraceWaterfall(spans, title="城市导览 · 调用记录", cost_unit="¥", speed=1.5)
     trace.setMinimumHeight(T("space.16") * 8)
-    tools = Section("回放定位", description="播放时统计随时间更新。这里的耗时、费用和用量均为模拟值。")
+    tools = _TraceTools(trace)
     reduced = CheckBox("减少动效", parent=tools)
     reduced.toggled.connect(trace.set_reduced_motion)
     stats = CheckBox("显示统计", parent=tools)
@@ -79,7 +166,7 @@ def create_page():
     def show_all():
         trace.pause()
         trace.clear_highlights()
-        for span in spans:
+        for span in trace.spans():
             if span.kind == "agent":
                 trace.set_collapsed(span.span_id, False)
         trace.seek(trace.duration())
@@ -98,6 +185,6 @@ def create_page():
     tools.layout().addWidget(summary)
     return make_page(
         "TraceWaterfall 调用链瀑布图",
-        "展开步骤查看分段，悬停进度条查看用量。拖动标尺定位，点击图例突出分组，空格播放或暂停。",
+        "展开步骤查看分段，拖动标尺定位，点击图例突出分组，空格播放或暂停。所有记录均由本页模拟。",
         [trace, tools],
     )
