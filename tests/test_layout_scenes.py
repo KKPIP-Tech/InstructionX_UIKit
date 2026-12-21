@@ -215,6 +215,23 @@ def check_templates():
     delete(window)
 
 
+def check_preferences():
+    view = pages._build_centered_container()
+    resize(view, 1120)
+    restore, save = view.action_buttons
+    initial = view._values()
+    assert not save.isEnabled()
+    for item in view.options:
+        item.click()
+    assert save.isEnabled() and str(len(view.options)) in save.text()
+    resize(view, 390)
+    save.click()
+    assert view._saved == view._values() and not save.isEnabled()
+    restore.click()
+    assert initial == view._values() and save.isEnabled()
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -228,6 +245,7 @@ def main():
         check_studio,
         check_layers,
         check_templates,
+        check_preferences,
     ]
     with checked_callbacks():
         for check in cases:
