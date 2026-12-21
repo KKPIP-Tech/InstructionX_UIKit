@@ -612,10 +612,10 @@ class _SnapshotOverlay(QWidget):
         return self._shadow_frames.frame(radius, color)
 
     def _draw_glow(self, painter: QPainter, image: QImage, cx: float, cy: float,
-                   w: float, h: float) -> None:
+                   w: float, h: float, *, covered: bool = False) -> None:
         m = float(self._margin)
         rect = QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m, w + 2 * m, h + 2 * m)
-        self._shadow_frames.draw(painter, image, rect)
+        self._shadow_frames.draw(painter, image, rect, covered=covered)
 
     def _apply_clip(self, painter: QPainter, w: float, h: float) -> None:
         p = max(0.0, min(1.0, self.clip_progress))
@@ -672,7 +672,9 @@ class _SnapshotOverlay(QWidget):
             # 半径从零开始时逐渐引入剪影，避免半透明边缘突然加深。
             strength = min(1.0, self.glow_radius)
             painter.setOpacity(max(0.0, min(1.0, self.opacity)) * strength)
-            self._draw_glow(painter, glow, cx + self.dx, cy + self.dy, w, h)
+            covered = (self.opacity == 1.0 and self.angle == 0.0 and self.scale == 1.0
+                       and self.blur == 0.0 and self.clip_mode is None)
+            self._draw_glow(painter, glow, cx + self.dx, cy + self.dy, w, h, covered=covered)
             painter.restore()
         if (self.shadow_blur > 0.0 and self.shadow_color is not None
                 and self.shadow_opacity > 0.0):
