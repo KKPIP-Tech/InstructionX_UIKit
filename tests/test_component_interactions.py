@@ -77,6 +77,28 @@ def check_inputs(a):
     assert called == [True] and icon.text() == "×"
     a.changed(icon)
 
+    hold = a.open(C.HoldToButton("按住发布", color="success", duration=1500, parent=h))
+    confirmed = []
+    hold.confirmed.connect(lambda: confirmed.append(True))
+    QTest.keyPress(hold.button(), Qt.Key_Space)
+    assert hold.phase() == "holding"
+    QTest.keyClick(hold.button(), Qt.Key_Escape)
+    QTest.keyRelease(hold.button(), Qt.Key_Space)
+    hold.set_color(QColor(T("color.warning")))
+    hold.set_text("按住同步", "确认同步", holding_text="准备同步 · {percent}%")
+    assert not confirmed and hold.phase() == "idle" and hold.text() == "按住同步"
+    assert hold.color() == QColor(T("color.warning"))
+    a.changed(hold)
+
+    editor = a.open(C.AttachmentComposer([C.Attachment("doc", "草稿.txt")], parent=h), 420)
+    drafts = []
+    editor.submitted.connect(drafts.append)
+    QTest.keyClicks(editor.editor(), "abc")
+    QTest.keyClick(editor.editor(), Qt.Key_Return, Qt.ControlModifier)
+    assert drafts == [editor.draft()] and drafts[0].text == "abc"
+    assert drafts[0].attachments[0].attachment_id == "doc"
+    a.changed(editor)
+
     for cls in (C.CheckBox, C.RadioButton, C.Switch):
         control = a.open(cls(parent=h))
         QTest.keyClick(control, Qt.Key_Space)
@@ -530,6 +552,23 @@ def check_data(a):
     assert tasks.update_task("a", status="running", progress=55)
     assert tasks.task("a").progress == 55
     a.changed(tasks)
+
+    trace = a.open(C.TraceWaterfall([
+        C.TraceSpan("main", "处理", 0, 2),
+        C.TraceSpan("child", "校验", 0.5, 1.5, parent_id="main", status="failed"),
+    ], parent=h), 540, 320)
+    assert trace.stats().errors == 1
+    trace.seek(1)
+    assert trace.stats().errors == 0 and trace.position() == 1
+    a.changed(trace)
+
+    flow = a.open(C.DotFlow(["同步", "校验"], reduced_motion=True, parent=h), 480)
+    flow.set_step(0)
+    flow.advance(elapsed=1.5, message="正在校验")
+    flow.set_progress(0.4, elapsed=0.5)
+    assert flow.current_step() == 1 and flow.step_durations() == (1.5, None)
+    assert flow.log()[1] == "正在校验" and flow.progress() == 0.4
+    a.changed(flow)
 
     tree = C.Tree(parent=h)
     parent = tree.add_item("父项", children=[("子项", [])])
