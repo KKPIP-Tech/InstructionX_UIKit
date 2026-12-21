@@ -1019,6 +1019,14 @@ def _qss_inputs(c, t, img) -> str:
     ssm, smd, slg = _SPIN_BOX["sm"], _SPIN_BOX["md"], _SPIN_BOX["lg"]
     return f"""
 /* ==================== 输入控件 ==================== */
+/* Qt 会从样式表中的正文色重新派生半透明占位符，显式保留辅助文字对比度。 */
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
+    placeholder-text-color: {c('text.tertiary')};
+}}
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
+QComboBox:disabled, QAbstractSpinBox:disabled {{
+    placeholder-text-color: {c('text.disabled')};
+}}
 QLineEdit {{
     background-color: {c('bg.elevated')};
     color: {c('text.primary')};

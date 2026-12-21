@@ -42,7 +42,7 @@
 | `color.border.subtle` | `#EEF0F4` | `#21262F` | 弱分割：代码块边框、表头列分隔 |
 | `color.text.primary` | `#1C2330` | `#E7EAF0` | 主要文字 |
 | `color.text.secondary` | `#59636F` | `#A6AEBB` | 次要文字、表头、说明 |
-| `color.text.tertiary` | `#98A0AC` | `#6E7684` | 占位符、辅助提示 |
+| `color.text.tertiary` | `#616D7D` | `#909BAA` | 占位符、辅助提示 |
 | `color.text.disabled` | `#C2C8D0` | `#4A515C` | 禁用态文字 / 图标 |
 | `color.primary` | `#3F5E8C` | `#7C98C4` | 品牌主色（钢蓝系） |
 | `color.focus` | `#3F5E8C` | `#7C98C4` | 焦点边框与自绘焦点环，可独立调整 |
@@ -96,7 +96,7 @@
 |---|---|---|---|
 | text.primary / bg.base | 15.76:1 | 13.70:1 | AAA（正文） |
 | text.secondary / bg.base | 6.11:1 | 7.39:1 | AA（正文） |
-| text.tertiary / bg.base | 2.64:1 | 3.61:1 | 仅用于占位 / 辅助信息，不承载关键内容 |
+| text.tertiary / bg.base | 5.26:1 | 5.86:1 | AA（提示与占位信息） |
 | on.primary / primary | 6.58:1 | 6.05:1 | AA（按钮文字） |
 | primary / bg.base | 6.58:1 | 5.62:1 | AA（链接、图标） |
 | success / bg.base | 4.82:1 | 6.03:1 | AA（正文 / 状态图标） |
@@ -105,7 +105,7 @@
 
 结论：除亮色 `warning`（3.02:1，旧配色遗留短板，仅作图标与状态块用途、不承载正文）外，
 语义色在亮 / 暗两套主题下均达到 AA（≥4.5:1）。正文一律使用 `text.primary` / `text.secondary`；
-`text.tertiary` 仅用于占位 / 辅助信息。`primary.subtle` 作为选中底时，其上的 `text.primary`
+`text.tertiary` 用于占位与辅助信息，在基础、画布、浅底、弱底、浮层和选中底上均达到 4.5∶1。启用态输入框通过 `placeholder-text-color` 显式使用该令牌，禁用时使用 `text.disabled`。`primary.subtle` 作为选中底时，其上的 `text.primary`
 对比度为 13.66:1（亮）/ 10.64:1（暗），同样安全。
 
 ### 2.5 暗色模式策略

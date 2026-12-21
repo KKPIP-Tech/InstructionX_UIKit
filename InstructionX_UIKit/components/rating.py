@@ -11,9 +11,7 @@
   现接入 :class:`~InstructionX_UIKit.components._mixin.SizeMixin`，
   星径按档位取 ``space.4 / 5 / 6``（16 / 20 / 24）。触控档扩大每颗星的
   命中区，星形本身保持大号尺寸。
-- **空星对比度达标**：空星原用 ``text.disabled``（亮 2.04:1 / 暗 2.52:1，
-  低于契约 §5 对装饰性元素的 3:1 下限），改用 ``text.tertiary``
-  （亮 3.41:1 / 暗 4.14:1）；禁用态仍用 ``text.disabled``（禁用态豁免）。
+- 空星使用 ``text.tertiary``，与基础底色的对比度应满足契约 §5。
 - 星间距由裸数字 4 改为 ``T("space.1")``。
 """
 
@@ -380,8 +378,6 @@ class Rating(SizeMixin, QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         shown = self._hover if self._hover is not None else self._display
         filled = QColor(T("color.warning"))
-        # 空星用 text.tertiary（对 bg.base 亮 3.41:1 / 暗 4.14:1，满足
-        # 契约 §5 对装饰性元素的 3:1 下限）；text.disabled 仅用于禁用态
         empty = QColor(T("color.text.tertiary"))
         if not self.isEnabled():
             filled = QColor(T("color.text.disabled"))
