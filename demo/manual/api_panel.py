@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """按类型或成员筛选声明。默认只创建首批按钮，详情按需展开。"""
 
-from PySide6.QtCore import QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QRect, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton, QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QWidget,
@@ -223,6 +223,26 @@ class ReferencePanel(QWidget):
                            if row.member.name.casefold() == self.search.text().strip().casefold()),
                           self._drawn[0])
             target.setChecked(True)
+
+    def state(self):
+        """记录筛选条件与已展开的成员，不保留控件引用。"""
+        anchor = self._selected.member.anchor if self._selected else None
+        return self.search.text(), self.kind.currentIndex(), len(self._drawn), anchor
+
+    def restore(self, state):
+        text, category, count, anchor = state
+        with QSignalBlocker(self.search), QSignalBlocker(self.kind):
+            self.search.setText(text)
+            self.kind.setCurrentIndex(category)
+        self.filter()
+        if count > len(self._drawn):
+            self._render(min(count, len(self._filtered)))
+        if anchor:
+            with QSignalBlocker(self):
+                for button in self._drawn:
+                    if button.member.anchor == anchor:
+                        button.setChecked(True)
+                        break
 
     def reveal(self, anchor):
         """从全局检索精确定位声明，展开参数、说明与可复制签名。"""

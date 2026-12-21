@@ -13,6 +13,7 @@ from InstructionX_UIKit.tokens import TokenState
 
 from ..pages import NAV, NEW_COMPONENTS
 from .catalog import groups
+from .search import find_symbols, normalized
 from .primitives import Link, Rule, column, icon, ink, label
 
 
@@ -27,10 +28,6 @@ _ALIASES = {
 }
 
 
-def normalized(text: str) -> str:
-    return "".join(ch for ch in text.casefold() if ch.isalnum())
-
-
 class _Entry(QAbstractButton):
     """保留完整的可访问名称，首选在一行里并列类名与中文释义。"""
 
@@ -39,6 +36,7 @@ class _Entry(QAbstractButton):
     def __init__(self, parent, item, original):
         super().__init__(parent)
         self._page_key = item.key
+        self.match = None
         self.topic = item
         self._active = False
         self.setText(item.label)
@@ -54,6 +52,18 @@ class _Entry(QAbstractButton):
             item.name, item.title, item.key, original, item.label, *_ALIASES.get(item.key, ()),
         ) if s)
         self.clicked.connect(self._choose)
+
+    def show_match(self, match):
+        if self.match == match:
+            return
+        self.match = match
+        text = self.topic.label
+        if match:
+            text += " · " + match.caption
+        self.setAccessibleName(text)
+        self.setToolTip(text + "\n" + self.topic.summary)
+        self.setFixedHeight(T("space.12") if match else T("layout.nav.row_h"))
+        self.update()
 
     def _choose(self):
         self.requested.emit(self._page_key)
@@ -81,6 +91,13 @@ class _Entry(QAbstractButton):
         topic = self.topic
         left = T("layout.nav.pad_x")
         rect = self.rect().adjusted(left, 0, -T("space.2"), 0)
+        if self.match:
+            p.setPen(ink("primary"))
+            p.setFont(TokenState.instance().font("sm", "medium"))
+            hint = self.match.caption
+            p.drawText(rect.adjusted(0, T("space.5"), 0, 0), Qt.AlignVCenter | Qt.AlignLeft,
+                       p.fontMetrics().elidedText(hint, Qt.ElideRight, rect.width()))
+            rect.setHeight(T("space.6"))
         name = topic.name or topic.title
         if topic.group == "layouts":
             name = topic.title
@@ -133,6 +150,7 @@ class Sidebar(QFrame):
     """分类树、按名称筛选和键盘定位。"""
 
     navigate_requested = Signal(str)
+    location_requested = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -219,7 +237,7 @@ class Sidebar(QFrame):
         pad = T("layout.gutter")
         layout.setContentsMargins(pad, T("space.4"), pad, T("space.1"))
         edit = self._search = QLineEdit(host)
-        edit.setPlaceholderText("搜索手册")
+        edit.setPlaceholderText("搜索组件、方法或信号")
         edit.setAccessibleName("搜索手册，回车打开结果")
         edit.setClearButtonEnabled(True)
         edit.setFocusPolicy(Qt.ClickFocus)
@@ -295,6 +313,8 @@ class Sidebar(QFrame):
         self._rule.setVisible(not query)
         for link in self._shortcuts.values():
             link.setVisible(not query or query in link.text())
+        direct = any(value in item._aliases for item in self._items.values())
+        matches = find_symbols(value) if not (direct or by_release) else {}
         hits = []
         for header, title, items in self._categories:
             open_group = header.group.key in self._expanded
@@ -307,6 +327,9 @@ class Sidebar(QFrame):
                     show = item._page_key in NEW_COMPONENTS
                 else:
                     show = group_hit or bool(value and any(value in a for a in item._aliases))
+                match = matches.get(item._page_key) if not show else None
+                item.show_match(match)
+                show = show or match is not None
                 item.setVisible(show)
                 if show:
                     matched.append(item)
@@ -325,6 +348,8 @@ class Sidebar(QFrame):
 
     def set_active(self, page):
         self._current = page
+        if page not in self._items:
+            self._search.clear()
         for key, link in self._shortcuts.items():
             link.setChecked(page == key)
         for header in self._headers.values():
@@ -342,7 +367,11 @@ class Sidebar(QFrame):
             self._scroll.verticalScrollBar().setValue(0)
 
     def _open_topic(self, key):
-        self.navigate_requested.emit(key)
+        match = self._items[key].match
+        if match is not None:
+            self.location_requested.emit(key, match.location)
+        else:
+            self.navigate_requested.emit(key)
 
     def select_first(self):
         query = self._search.text().strip()
@@ -353,7 +382,8 @@ class Sidebar(QFrame):
                     return
         if self._results:
             exact = normalized(query)
-            item = next((i for i in self._results if exact in i._aliases), self._results[0])
+            item = min(self._results, key=lambda i: -2 if exact in i._aliases else (
+                i.match.score if i.match else -1))
             self._open_topic(item._page_key)
         elif not query:
             self.navigate_requested.emit("home")
