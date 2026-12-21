@@ -25,6 +25,7 @@ class Article(QObject):
         self.topic = topics()[key]
         self.lesson = lessons()[key]
         self.page = page
+        self.editor = None
         self.root = page.widget()
         self.layout = self.root.layout()
         self.anchors = []
@@ -138,6 +139,8 @@ class Article(QObject):
         self.layout.addLayout(footer)
 
     def scroll_to(self, widget):
+        if self.editor is not None:
+            self.editor.section_switch.set_current(2, animate=False)
         self._target = widget
         self.layout.activate()
         self._position()
@@ -150,6 +153,9 @@ class Article(QObject):
             self.page.verticalScrollBar().setValue(max(0, y - T("layout.page.pad")))
 
     def jump(self, caption):
+        if self.editor is not None and caption == "节点编辑":
+            self.editor.section_switch.set_current(0)
+            return True
         for title, target in self.anchors:
             if title == caption:
                 self.scroll_to(target)
@@ -159,6 +165,15 @@ class Article(QObject):
 
 def attach(page, key):
     """保留原厂构造的示例对象与 Qt 输入链路。"""
-    if key in lessons() and isinstance(page, QScrollArea):
+    if key == "blueprint":
+        # 两个画布的页签索引保持固定。教程使用自己的滚动区，编辑时保留整块视口。
+        from ..pages.common import make_page
+        tutorial = make_page("BlueprintCanvas", lessons()[key].summary, [])
+        page.sections.addWidget(tutorial)
+        page.section_switch.set_items(["节点编辑", "命名空间", "代码与接口"], emit=False)
+        page.article = Article(tutorial, key)
+        page.article._tool("返回画布", "节点编辑", "network")
+        page.article.editor = page
+    elif key in lessons() and isinstance(page, QScrollArea):
         page.article = Article(page, key)
     return page
