@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 from PySide6.QtCore import QAbstractAnimation, QEvent, QParallelAnimationGroup
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStackedWidget, QWidget
 
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
@@ -57,6 +57,49 @@ def check_lifetime(host):
         widget.deleteLater()
         flush()
     print("[通过] 属性动画重复播放和中断后释放已停止对象，外部保留句柄可查询")
+
+
+def check_retained_handles(host):
+    """调用方保留已结束的句柄时，内部绘制回调不能占住快照或访问已删除的层。"""
+    import gc
+    import weakref
+
+    first = QLabel("起始", host)
+    second = QLabel("目标", host)
+    stack = QStackedWidget(host)
+    stack.addWidget(QLabel("前页"))
+    stack.addWidget(QLabel("后页"))
+    stack.show()
+    for create in (lambda: A.pulse_glow(first, loops=1),
+                   lambda: A.zoom_in(first),
+                   lambda: A.stagger_in(host, children=[first]),
+                   lambda: A.cross_fade(first, to=second),
+                   lambda: A.slide_transition(first, to=second),
+                   lambda: A.page_transition(stack, 1 - stack.currentIndex(), kind="slide"),
+                   lambda: A.page_transition(stack, 1 - stack.currentIndex(), kind="fade")):
+        for finish in (True, False):
+            first.show()
+            second.hide()
+            handle = create()
+            handle.setCurrentTime(handle.duration() // 2)
+            refs = [weakref.ref(o._pm) for o in host.findChildren(A._SnapshotOverlay)]
+            assert refs
+            seen = []
+            handle.valueChanged.connect(seen.append)
+            if finish:
+                handle.setCurrentTime(handle.totalDuration())
+            else:
+                handle.stop()
+            flush()
+            gc.collect()
+            assert not any(ref() is not None for ref in refs), "已结束的句柄保留了快照"
+            seen.clear()
+            handle.setCurrentTime(5)
+            assert seen and not host.findChildren(A._SnapshotOverlay), "不得断开调用方的监听"
+    for widget in (first, second, stack):
+        widget.deleteLater()
+    flush()
+    print("[通过] 自然完成或停止后保留句柄不占用快照，调整进度仅触发外部监听")
 
 
 def check_parallel(host):
@@ -125,6 +168,7 @@ def main():
         theme.set_mode(mode)
         flush()
         check_lifetime(host)
+        check_retained_handles(host)
         check_parallel(host)
         check_filters(host)
     host.close()

@@ -556,10 +556,14 @@ def check_reflow():
         policy.setRetainSizeWhenHidden(True)
         button.setSizePolicy(policy)
         glow, zoom = anim.pulse_glow(button), anim.zoom_in(button)
+        image = weakref.ref(glow.sessions[0].overlay._pm)
+        assert image() is zoom.sessions[0].overlay._pm
         glow.stop()
-        assert button.isHidden()
+        flush()
+        assert button.isHidden() and image() is not None
         zoom.stop()
         flush()
+        assert image() is None, "所有动画结束后仍保留共享快照"
         assert button.isVisible() and button.sizePolicy() == policy
         extra = QPushButton("预先隐藏", host)
         row.addWidget(extra)
@@ -578,12 +582,14 @@ def check_reflow():
             row.addWidget(temp)
             flush()
             handle = anim.pulse_glow(temp)
+            image = weakref.ref(handle.sessions[0].overlay._pm)
             if immediate:
                 shiboken6.delete(temp)
             else:
                 temp.deleteLater()
             flush()
             assert row.count() == 1 and not host.findChildren(anim._SnapshotOverlay)
+            assert image() is None, "销毁目标后仍由无效句柄持有快照"
         host.close()
         host.deleteLater()
         flush()
