@@ -249,6 +249,28 @@ def check_inbox():
     delete(view)
 
 
+def check_study():
+    view = pages._build_sidebar_layout()
+    resize(view, 390, 560)
+    destinations = []
+    view.navigate_requested.connect(destinations.append)
+    view.nav_buttons[1].click()
+    view.lines[0][1].click()
+    view.lines[0][2].click()
+    assert destinations == ["hold_to_button"] and view.progress.value() == 25
+    view.toggle_sidebar()
+    resize(view, 390, 560)
+    view.nav_buttons[-1].click()
+    view.only_open.click()
+    view.nav_buttons[1].click()
+    assert view.lines[0][0].isHidden()
+    view.nav_buttons[-1].click()
+    view.clear.click()
+    view.nav_buttons[1].click()
+    assert view.lines[0][0].isVisible() and view.progress.value() == 0
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -264,6 +286,7 @@ def main():
         check_templates,
         check_preferences,
         check_inbox,
+        check_study,
     ]
     with checked_callbacks():
         for check in cases:
