@@ -11,17 +11,42 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
 
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.components._trace_model import TraceModel, TraceSpan
 from InstructionX_UIKit.components._trace_view import TraceView
 from InstructionX_UIKit.components._trace_paint import _ticks
 from tests.test_trace_model import samples
+
+
+def check_guides(view, theme):
+    """从两条引导线中段采样，排除条形、文字和横向分隔线。"""
+    def contrast():
+        image = view.grab().toImage()
+        dpr = image.devicePixelRatio()
+        base = QColor(T("color.bg.base")).getRgb()[:3]
+        y = round((view._centers["child"] - 18) * dpr)
+        def ink(x):
+            colors = (image.pixelColor(round(x * dpr) + i, y).getRgb()[:3] for i in range(-2, 3))
+            return sum(abs(a - b) for rgb in colors for a, b in zip(rgb, base))
+        return ink(view._x(1)), ink(view._arrow_x("root") + view._arrow_w / 2)
+
+    view.set_reduced_motion(True)
+    for _ in range(2):
+        full = contrast()
+        view.filter("再次", None)
+        dim = contrast()
+        assert all(0 < d < f * 0.6 for d, f in zip(dim, full)), (dim, full)
+        view.filter("", None)
+        assert contrast() == full
+        theme.toggle()
+    view.set_reduced_motion(False)
+    print("[通过] 亮暗主题下的树引导线、时间轴转折线随检索淡化和恢复")
 
 
 def main():
@@ -37,6 +62,7 @@ def main():
     QTest.qWait(60)
     assert view.position == 10 and len(view._shown) == 6
     assert view._cols == 6
+    check_guides(view, theme)
     for seconds in (0.001, 3, 4000, 86400):
         ticks = list(_ticks(seconds, 390))
         assert 1 <= len(ticks) <= 7 and ticks[0][0] == 0
