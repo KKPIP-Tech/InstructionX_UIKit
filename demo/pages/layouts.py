@@ -16,7 +16,6 @@ from InstructionX_UIKit.layouts.centered_container import create_centered_contai
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
 from InstructionX_UIKit.layouts.hero_section import create_hero_section
-from InstructionX_UIKit.layouts.holy_grail import create_holy_grail
 from InstructionX_UIKit.layouts.master_detail import create_master_detail
 from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
@@ -35,11 +34,8 @@ def _build_top_nav_bar() -> QWidget:
 
 
 def _build_holy_grail() -> QWidget:
-    return create_holy_grail(
-        **samples.HOLY_GRAIL,
-        center=samples.build_holy_grail_center(),
-        side=samples.build_holy_grail_side(),
-    )
+    from .presets.drafts import Drafts
+    return Drafts()
 
 
 def _build_card_grid() -> QWidget:
@@ -207,7 +203,7 @@ def _build_chat_conversation() -> QWidget:
 _LAYOUTS = [
     ("top_nav_bar", "顶部导航栏", "按类别、标题或作者查找文档。点头像只看自己的内容，窄屏可从「菜单」进入收藏。",
      _build_top_nav_bar, 520),
-    ("holy_grail", "圣杯布局", "header / footer / 双侧栏 / 主区，QSplitter 可拖拽调整。",
+    ("holy_grail", "圣杯布局", "在左栏切换草稿，中间编辑正文，右栏核对进度。拖动分隔线可调节各栏宽度。",
      _build_holy_grail, 560),
     ("card_grid", "卡片网格", "按断点 1 / 2 / 3 / 4 列自适应的卡片网格。",
      _build_card_grid, 560),
