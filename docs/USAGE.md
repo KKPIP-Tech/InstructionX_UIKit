@@ -1286,7 +1286,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_master_detail()` | 列表-详情页：左列表右详情，窄断点垂直堆叠 |
 | `create_split_panel()` | 多栏工作台。三栏与两栏分别记忆宽度，单栏通过菜单和下拉框操作原来的 `nav_buttons` 与 `list_widget` |
 | `create_dashboard_grid()` | 仪表盘：12 列网格，卡片跨 3/4/6/12 |
-| `create_hero_section()` | 首页英雄区：大标题 + 副文案 + 双按钮 + 插图占位 |
+| `create_hero_section()` | 首页主视觉。自定义 `illustration` 接收交互控件，按钮由 `primary_button` 与 `secondary_button` 暴露 |
 | `create_centered_container()` | 内容限宽 960 的居中容器页 |
 | `create_waterfall()` | 瀑布流按最短列分配。自定义卡使用 `card_height` 动态属性或自身尺寸提示，`set_items()` 保留当前列数 |
 | `create_media_left_right()` | 产品介绍页：图左文右 / 图右文左交替段落 |

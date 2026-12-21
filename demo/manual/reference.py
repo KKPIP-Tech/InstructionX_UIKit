@@ -34,6 +34,7 @@ _SUPPORT = {
     "data_inspector": (components.DataInspector, components.PropertyEntry),
     "task_panel": (components.TaskPanel, components.TaskItem),
     "charts": (ChartWidget,),
+    "hero_section": (layouts.HeroSection, layouts.create_hero_section, layouts.HeroIllustration),
     "media_left_right": (layouts.MediaLeftRight, layouts.create_media_left_right, layouts.MediaSection),
     "line_primitive": (LinePrimitiveView,),
     "blueprint": (blueprint.BlueprintCanvas, blueprint.BlueprintGraph, blueprint.BlueprintNode, blueprint.Pin),
