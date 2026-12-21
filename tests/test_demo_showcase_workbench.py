@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication, QComboBox
 
 from InstructionX_UIKit.blueprint import BlueprintCanvas
@@ -29,6 +30,8 @@ def check(name, condition):
 
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    manager = ThemeManager.instance()
+    manager.set_mode("dark")
     page = create_page()
     app.processEvents()
     workbench = page.findChild(ShowcaseWorkbench)
@@ -53,6 +56,11 @@ def main() -> int:
           and [theme.itemData(i) for i in range(theme.count())]
           == ["light", "dark", "system"])
     if theme is not None:
+        check("工作台创建时采用外部的暗色主题", theme.currentData() == "dark")
+        changes = QSignalSpy(manager.theme_changed)
+        manager.set_mode("light")
+        check("外部换肤同步下拉框且不会重复应用", theme.currentData() == "light"
+              and changes.count() == 1)
         theme.setCurrentIndex(1)
         app.processEvents()
         check("Showcase 可以切换暗色主题", ThemeManager.instance().mode == "dark")
@@ -62,7 +70,8 @@ def main() -> int:
         theme.setCurrentIndex(2)
         app.processEvents()
         check("Showcase 可以跟随系统主题",
-              ThemeManager.instance().mode == "system"
+              theme.currentData() == "system" and changes.count() == 4
+              and ThemeManager.instance().mode == "system"
               and ThemeManager.instance().effective_mode in ("light", "dark"))
         theme.setCurrentIndex(0)
         app.processEvents()
