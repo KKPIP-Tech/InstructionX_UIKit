@@ -42,63 +42,6 @@ SIDEBAR_NAV_ITEMS = (
 )
 
 
-def _stat_card(title, value, note):
-    """构造内容区顶部的统计卡片。"""
-    card = QFrame()
-    card.setFrameShape(QFrame.StyledPanel)
-    lay = QVBoxLayout(card)
-    lay.setContentsMargins(T("space.4"), T("space.3"), T("space.4"), T("space.3"))
-    lay.setSpacing(T("space.1"))
-    head = QLabel(title)
-    head.setProperty("role", "secondary")
-    lay.addWidget(head)
-    number = QLabel(value)
-    apply_token_font(number, "font.display", "font.weight.bold")
-    lay.addWidget(number)
-    foot = QLabel(note)
-    foot.setProperty("role", "tertiary")
-    apply_token_font(foot, "font.sm")
-    lay.addWidget(foot)
-    return card
-
-
-def build_sidebar_content() -> QWidget:
-    """侧边栏布局内容区示例：面包屑 + 标题 + 统计卡 + 内容面板。"""
-    content = QWidget()
-    lay = QVBoxLayout(content)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(T("space.4"))
-
-    crumb = QLabel("首页 / 概览")
-    crumb.setProperty("role", "tertiary")
-    apply_token_font(crumb, "font.sm")
-    lay.addWidget(crumb)
-    title = QLabel("项目概览")
-    apply_token_font(title, "font.title.lg", "font.weight.semibold")
-    lay.addWidget(title)
-
-    stats = QGridLayout()
-    stats.setSpacing(T("space.4"))
-    stats.addWidget(_stat_card("访问用户", "12,846", "较上周 +8.2%"), 0, 0)
-    stats.addWidget(_stat_card("活跃项目", "36", "本周新增 4 个"), 0, 1)
-    stats.addWidget(_stat_card("待办事项", "9", "3 项即将到期"), 0, 2)
-    lay.addLayout(stats)
-
-    panel = QFrame()
-    panel.setFrameShape(QFrame.StyledPanel)
-    panel_lay = QVBoxLayout(panel)
-    panel_lay.setContentsMargins(T("space.4"), T("space.4"), T("space.4"), T("space.4"))
-    panel_lay.setSpacing(T("space.2"))
-    chip = TokenColorChip("color.primary.subtle", "radius.md")
-    chip.setMinimumHeight(T("space.16") * 2)
-    panel_lay.addWidget(chip)
-    note = QLabel("内容区：可替换为表格、表单或图表。侧栏在窄窗口下会自动折叠为图标栏。")
-    note.setProperty("role", "secondary")
-    note.setWordWrap(True)
-    panel_lay.addWidget(note)
-    lay.addWidget(panel, 1)
-    return content
-
 # ---------------------------------------------------------------------------
 # 仪表盘网格
 # ---------------------------------------------------------------------------
