@@ -137,6 +137,45 @@ def check_handle_destruction(host):
     print("[通过] 直接或延迟销毁辉光和缩放句柄时，仅最后一次释放还原控件")
 
 
+def check_zero_loops(host):
+    import gc
+    import weakref
+
+    class Target(QLabel):
+        hides = 0
+
+        def hideEvent(self, event):
+            self.hides += 1
+            super().hideEvent(event)
+
+    target = Target("零次播放", host)
+    empty_handles = []
+    for effect in (A.pulse_glow, A.pulse, A.bounce, A.shake, A.swing, A.float_loop, A.breathing):
+        for hidden in (True, False):
+            target.setHidden(hidden)
+            before = target.hides
+            handle = effect(target, loops=0)
+            empty_handles.append(weakref.ref(handle))
+            assert handle.loopCount() == 0 and handle.state() == QAbstractAnimation.Stopped
+            assert not handle.sessions and target.isHidden() == hidden
+            assert target.hides == before and not host.findChildren(A._SnapshotOverlay)
+        for paused in (False, True):
+            handle = effect(target)
+            handle.setCurrentTime(50)
+            if paused:
+                handle.pause()
+            handle.setLoopCount(0)
+            assert target.isVisible() and not handle.sessions
+            assert handle.loopCount() == 0 and handle.state() == QAbstractAnimation.Stopped
+            flush()
+            assert not host.findChildren(A._SnapshotOverlay)
+    gc.collect()
+    assert all(ref() is None for ref in empty_handles)
+    target.deleteLater()
+    flush()
+    print("[通过] 七种快照动效零次播放不隐藏目标，运行或暂停时归零立即还原")
+
+
 def check_glow_visibility():
     """原控件始终隐藏，按快照所在页面和顶层窗口判定是否需要更新。"""
     stack = QStackedWidget()
@@ -321,6 +360,7 @@ def main():
         check_lifetime(host)
         check_retained_handles(host)
         check_handle_destruction(host)
+        check_zero_loops(host)
         check_glow_visibility()
         check_glow_group(host)
         check_parallel(host)
