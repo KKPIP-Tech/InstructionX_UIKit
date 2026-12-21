@@ -20,6 +20,8 @@ from shiboken6 import delete
 
 from InstructionX_UIKit import MISANS_NOTICE, MONO_FAMILY, ThemeManager, TokenState
 from InstructionX_UIKit import _misans
+from InstructionX_UIKit.charts.axes import chart_font
+from InstructionX_UIKit.components.markdown_view import _body_font, _token_body_font
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
@@ -90,6 +92,11 @@ def main():
         assert sidebar._scroll.geometry().bottom() >= sidebar.height() - 2
         assert app._instructionx_misans_ids == ids
         assert runs("设计令牌", sidebar.font()) == {"misans vf"}
+        for font in (app.font(), sidebar.font(), TokenState.instance().font(),
+                     _body_font(), _token_body_font(), chart_font()):
+            assert font.hintingPreference() == QFont.PreferNoHinting
+            assert font.styleStrategy() & QFont.PreferAntialias
+            assert QFontInfo(font).family().casefold() == "misans vf"
     delete(window)
     app.processEvents()
     print("[通过] README 署名、侧栏可用高度与热切换不重复注册")
