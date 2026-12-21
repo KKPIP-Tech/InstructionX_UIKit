@@ -137,6 +137,25 @@ def check_split_panel():
     delete(view)
 
 
+def check_waterfall():
+    view = layouts.Waterfall()
+    resize(view, 390)
+    items = [QWidget() for _ in range(5)]
+    for item, height in zip(items, (280, 90, 110, 75, 110)):
+        item.setFixedHeight(height)
+    view.set_items(items)
+    settle()
+    assert view.column_cards() == [[items[0], items[-1]], items[1:4]]
+    resize(view, 815)
+    view.set_items([(str(i), "color.primary.subtle", i % 4 + 2) for i in range(8)])
+    settle()
+    assert len(view.column_cards()) == 3
+    view.set_items([])
+    settle()
+    assert view._placeholder.width() > view.width() / 2
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -145,6 +164,7 @@ def main():
         check_top_nav,
         check_holy_grail,
         check_split_panel,
+        check_waterfall,
     ]
     with checked_callbacks():
         for check in cases:
