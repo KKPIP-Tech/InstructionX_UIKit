@@ -12,7 +12,6 @@ from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import QWidget
 
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
-from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
 
 from . import layout_samples as samples
 from .common import make_page
@@ -55,7 +54,8 @@ def _build_split_panel() -> QWidget:
 
 
 def _build_dashboard_grid() -> QWidget:
-    return create_dashboard_grid(cards=samples.build_dashboard_cards())
+    from .presets.metrics import ActivityDashboard
+    return ActivityDashboard()
 
 
 def _build_hero_section() -> QWidget:
@@ -208,7 +208,7 @@ _LAYOUTS = [
      _build_master_detail, 560),
     ("split_panel", "分栏面板", "从目录和条目进入文章，标记阅读进度。拖动分隔线，或收窄到单栏继续阅读。",
      _build_split_panel, 456),
-    ("dashboard_grid", "仪表盘网格", "12 列网格，卡片跨 3 / 4 / 6 / 12 列。",
+    ("dashboard_grid", "仪表盘网格", "切换本周和上周的数据，悬停折线查看每天的运动时长。拖动滑块调整每周目标。",
      _build_dashboard_grid, 640),
     ("hero_section", "英雄区", "试用首页的主次操作。合起或展开插图，再切换配色，观察文案与图形如何重排。",
      _build_hero_section, 480),
