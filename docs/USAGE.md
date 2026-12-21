@@ -40,13 +40,32 @@ numpy>=2.0
 
 ## 2. 快速开始
 
-### 2.1 运行 Demo 演示
+### 2.1 使用开发手册
 
-```bash
-python main.py
-```
+在仓库根目录使用已安装依赖的 Python 运行 `python main.py`。已有 uv 环境可执行 `uv run --no-sync main.py`。入口创建 `QApplication`，调用 `ThemeManager.instance().apply(app)`，再显示手册主窗口。初始尺寸为 1440 × 900 逻辑像素，空间不足时按所在屏幕调整。
 
-Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instance().apply(app)` → 显示 1440x900 的 `MainWindow`，左侧导航含设计令牌 / 布局 / 组件 / 动画全部分页。
+#### 从一个按钮开始
+
+1. 打开「快速开始」，选择「运行示例」。点击预览窗口中的「保存」，观察加载状态和完成反馈。
+2. 进入「输入与选择 → Button」，试用不同尺寸、图标与加载状态。点击「查看代码」，用「完整脚本」切换到包含应用、主题和事件循环的代码。将它复制为仓库根目录下的 `first_button.py`，即可执行 `python first_button.py`。
+3. 选择「接口参考」，搜索 `set_loading`。展开声明可查看参数和用途。点击「导入语句」可查看所属类的导入方式，「复制」对应当前展示的内容。也可以按类型筛选方法、信号、属性和数据字段。
+4. 通过面包屑返回分类，或在「相关条目」里找到 `HoldToButton`。手册窗口一次保留一个独立预览，再运行示例会替换上一次预览。
+
+#### 查找、导航与返回
+
+| 操作 | 方法 |
+|---|---|
+| 定位组件、方法或信号 | 按 `Ctrl+K` 聚焦搜索框，macOS 用 `⌘K`。试用「点阵任务流」、`DotFlow.set_progress` 或 `AttachmentComposer.submitted` |
+| 选择搜索结果 | 用上下方向键移动焦点，按回车打开。结果上按 `Esc` 返回搜索框，在框内再按 `Esc` 清空筛选 |
+| 在页内跳转 | 使用右侧「本页内容」。空间有限或画布较宽时，使用顶栏同名菜单 |
+| 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
+| 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
+
+目录有 15 类、107 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+
+「Qt 原生控件」「属性动画」「自绘动画」和「图表与图元」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
+
+#### 接入数据模型
 
 侧栏「数据视图 → DataGrid 数据表格」演示筛选、冻结首列、三档行高、排序、
 编辑校验、分批追加和选区导出。Demo 页面持有样本数据和加载计时器，
@@ -58,22 +77,22 @@ Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instanc
 
 #### 本轮新增界面类
 
-在 Demo 左侧点 **「本轮新增（22）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部页面」或清空搜索可恢复全部 15 类、107 页。筛选本身不会创建示例或启动数据生成。
+在 Demo 左侧点 **「新增组件（22）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部」或清空搜索可恢复全部 15 类、107 个主条目。筛选本身不会创建示例或启动数据生成。
 
 | 导航分类 | 公开类 | 可以尝试的操作 |
 |---|---|---|
 | 数据视图 | `DataGrid`、`TreeTable`、`PropertyGrid`、`FilterPanel`、`DataInspector` | 排序后跟踪选区、展开子项、编辑属性、组合筛选和查看写回结果 |
 | 日志与任务 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
-| 组件 · 输入 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
+| 输入与选择 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
 | 数据视图 | `TraceWaterfall` | 回放嵌套调用、定位耗时区间和失败步骤 |
-| 组件 · 输入 | `AttachmentComposer` | 添加附件、编辑多行正文、切换模式和提交草稿 |
+| 输入与选择 | `AttachmentComposer` | 添加附件、编辑多行正文、切换模式和提交草稿 |
 | 日志与任务 | `DotFlow` | 跟踪阶段进度、暂停和模拟中止后重新运行 |
 | 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
 | 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
-| 代码编辑器 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
-| 图表 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
+| 代码与文档 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
+| 图表与图元 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
 
-相对 `dev@16342a9`，本表中的 11 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 70 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「桌面扩展 → UIKit Showcase Workbench」。演示数据、业务回调和权限逻辑均保留在 Demo。
+相对 `dev@16342a9`，本表中的 11 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 70 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「扩展与集成 → 组合工作台」。演示数据、业务回调和权限逻辑均保留在 Demo。
 
 ### 2.2 最小应用骨架
 
@@ -239,7 +258,7 @@ ICON_NAMES       # 完整 Iconoir 名列表（1,671 个）
 ICONOIR_NAMES    # 完整 Iconoir 名列表（1,671 个）
 ```
 
-Demo 左侧「设计令牌 → 图标库」可搜索、按 Regular/Solid 过滤、切换尺寸与描边，并通过调色盘实时设置图标颜色，同时查看 `get_icon` 调用示例。
+Demo 左侧「设计基础 → 图标库」可搜索、按 Regular/Solid 过滤、切换尺寸与描边，并通过调色盘实时设置图标颜色，同时查看 `get_icon` 调用示例。
 
 第三方来源与完整 MIT 许可证见项目根目录 [THIRD-PARTY.md](../THIRD-PARTY.md)。
 
@@ -2353,7 +2372,7 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 
 ### 7.8 实验性折线图元
 
-主 Demo 的「图表 → LinePrimitiveView 折线原型」提供 5 万、150 万和 500 万点波形，
+主 Demo 的「图表与图元 → LinePrimitiveView 折线图元」提供 5 万、150 万和 500 万点波形，
 支持局部浏览、自动移动和单点脉冲写入。示例数据、分批生成和浏览节奏由 Demo 管理。
 硬件路径显示最近一次顶点更新字节数，软件回退只显示实际采样数。
 
@@ -2590,7 +2609,7 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
-类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。生成期间可按“恢复示例图”取消，切页或最小化会暂停进度。此时运行、编辑、保存与撤销暂时停用，恢复或生成完毕后可继续操作。该示例数据只属于 Demo，UIKit 不内置这组数据。
+类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图编辑器 → BlueprintCanvas 节点画布」（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。生成期间可按“恢复示例图”取消，切页或最小化会暂停进度。此时运行、编辑、保存与撤销暂时停用，恢复或生成完毕后可继续操作。该示例数据只属于 Demo，UIKit 不内置这组数据。
 
 打开 Demo 的「蓝图（节点图）」后，默认显示六个节点。按住节点或分组标题拖动，松手后可一次撤销整组位移。
 标题旁的“撤销”和“重做”按钮会随当前图的编辑历史更新。画布获得焦点时可使用系统标准撤销、重做快捷键，按钮提示会显示本机键位。手势尚未结束时，首次快捷键只取消当前手势。
@@ -2601,7 +2620,7 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 
 右侧“编辑工具”支持按标题、类型或 ID 循环查找，按 Enter 跳到下一项。窄窗口可以从工具栏展开面板。框选或按住 Ctrl 多选后，可以分组、解组、六向对齐或吸附到可见点阵。按钮使用 `canvas.snap_nodes(canvas.visible_grid_size())`，其中 `visible_grid_size()` 提供跟随缩放变化的场景点距。`snap_nodes()` 的默认固定步长仍为 20。
 按 Esc、切换页面或窗口失焦会取消尚未提交的拖动。右键拖动画布，滚轮缩放，右上角可以收起或展开属性面板。
-切换「节点编辑」与「用法与命名空间」会保留当前编辑视图。示例的节点位置、属性面板与模拟执行均由 Demo 管理。
+在「节点编辑」「命名空间」「代码与接口」之间切换会保留当前编辑视图。示例的节点位置、属性面板与模拟执行均由 Demo 管理。
 
 ### 9.1 核心概念
 
@@ -2832,7 +2851,7 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 - `NodeRegistry` 内部键为 `(owner, type_name)`；`NodeSpec.owner` 为信息性字段，`register` 未显式传 owner 时回退取它。
 - `NodeRegistry.clear_owner(owner)` 只清理精确 owner 的节点类型，返回按注册顺序排列的类型名；重复调用幂等，传入 `None` 会拒绝，且不会影响全局类型或其他 owner。已创建节点不会因注册项清理而自动销毁。
 
-完整演示见 Demo「蓝图」页的「用法与命名空间」页签（`demo/pages/blueprint.py`）。
+完整演示见 Demo「蓝图编辑器 → BlueprintCanvas 节点画布」的「命名空间」页签（`demo/pages/blueprint.py`）。
 
 ### 9.5 节点视觉贡献契约
 
