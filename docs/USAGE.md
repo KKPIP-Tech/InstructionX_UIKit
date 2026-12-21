@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、69 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、70 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -58,7 +58,7 @@ Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instanc
 
 #### 本轮新增界面类
 
-在 Demo 左侧点 **「本轮新增（21）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部页面」或清空搜索可恢复全部 15 类、106 页。筛选本身不会创建示例或启动数据生成。
+在 Demo 左侧点 **「本轮新增（22）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部页面」或清空搜索可恢复全部 15 类、107 页。筛选本身不会创建示例或启动数据生成。
 
 | 导航分类 | 公开类 | 可以尝试的操作 |
 |---|---|---|
@@ -67,12 +67,13 @@ Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instanc
 | 组件 · 输入 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
 | 数据视图 | `TraceWaterfall` | 回放嵌套调用、定位耗时区间和失败步骤 |
 | 组件 · 输入 | `AttachmentComposer` | 添加附件、编辑多行正文、切换模式和提交草稿 |
+| 日志与任务 | `DotFlow` | 跟踪阶段进度、暂停和模拟中止后重新运行 |
 | 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
 | 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
 | 代码编辑器 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
 | 图表 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
 
-相对 `dev@16342a9`，本表中的 10 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 69 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「桌面扩展 → UIKit Showcase Workbench」。演示数据、业务回调和权限逻辑均保留在 Demo。
+相对 `dev@16342a9`，本表中的 11 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 70 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「桌面扩展 → UIKit Showcase Workbench」。演示数据、业务回调和权限逻辑均保留在 Demo。
 
 ### 2.2 最小应用骨架
 
@@ -1029,6 +1030,24 @@ pg.set_show_size_changer(True, options=[10, 20, 50])
 pg.currentChanged.connect(lambda p: print("页码", p))
 pg.pageSizeChanged.connect(lambda s: print("每页", s))
 ```
+
+**DotFlow**（`dot_flow.py`）—— 点阵任务流
+
+```python
+from InstructionX_UIKit.components import DotFlow, DotFlowStep
+
+flow = DotFlow([DotFlowStep("准备", "flash"), DotFlowStep("处理", "cube", "success")])
+flow.set_step(0, message="读取清单", timestamp="09:00:00")
+flow.set_progress(0.4, elapsed=1.2)
+flow.advance(elapsed=3.0, message="开始处理")
+flow.set_progress(1.0, elapsed=2.0)
+flow.finish("处理完成")
+```
+
+- `set_steps()` 支持步骤名称、`DotFlowStep(title, icon, color)` 或同字段映射，按输入顺序显示。组件不读取系统时间生成任务数据。进度使用 0 到 1，耗时使用秒，日志时间戳为宿主提供的字符串。
+- 用 `set_step(index)` 进入指定阶段，用 `set_progress(value, elapsed=...)` 更新进度，`set_log(message, timestamp)` 替换当前日志。填满后由应用调用 `advance(elapsed=...)` 记录本步耗时并切换，最后一步推进后显示摘要。也可以调用 `finish(message, total=...)` 显式完成，未记录耗时的步骤不补值。
+- `fail(message, timestamp=...)` 保留失败位置并停止波纹，重新调用 `set_step()` 可重试，`reset()` 清除记录。`step_durations()` 返回各步耗时，`elapsed()` 在完成后返回总耗时。
+- `status()` 返回 `idle`、`running`、`failed` 或 `done`。可连接 `step_changed`、`progress_changed` 和 `status_changed`。`set_paused()` 只控制点阵动画，`set_reduced_motion(True)` 保留进度显示并关闭装饰动效。宿主负责暂停任务与数据推送。
 
 **Steps**（`steps.py`）—— 步骤条。
 

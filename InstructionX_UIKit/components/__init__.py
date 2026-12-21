@@ -23,6 +23,7 @@ from .data_grid import DataGrid
 from .data_inspector import DataInspector
 from .descriptions import Descriptions
 from .dialog import Dialog
+from .dot_flow import DotFlow, DotFlowStep
 from .drawer import Drawer
 from .dropdown import DropdownButton
 from .empty import Empty

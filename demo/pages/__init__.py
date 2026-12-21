@@ -23,6 +23,7 @@ from . import (
     desktop_contributions,
     display,
     docking,
+    dot_flow,
     feedback,
     icon_library,
     inputs,
@@ -37,6 +38,7 @@ from .common import usage_section
 
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
+    "dot_flow": "DotFlow",
     "attachment_composer": "AttachmentComposer",
     "trace_waterfall": "TraceWaterfall",
     "hold_to_button": "HoldToButton",
@@ -70,6 +72,7 @@ PAGE_CLASSES = {
 
 #: 页面键 -> 最小调用示例（注入到页面顶部「用法」分区；布局页自带用法，不在此列）
 USAGE = {
+    "dot_flow": 'from InstructionX_UIKit.components import DotFlow\nflow = DotFlow(steps)  # 步骤、进度和日志由调用方提供\nflow.set_step(0, message="准备中")\nflow.set_progress(0.6, elapsed=1.2)',
     "attachment_composer": 'from InstructionX_UIKit.components import Attachment, AttachmentComposer\neditor = AttachmentComposer(presentation="cards", placeholder="请输入说明")\neditor.add_attachment(Attachment("a", "说明.pdf", tag="PDF"))\neditor.submitted.connect(handle_draft)',
     "trace_waterfall": 'from InstructionX_UIKit.components import TraceSpan, TraceWaterfall\nview = TraceWaterfall(spans, title="调用记录")  # spans 由调用方提供\nview.replay()',
     "hold_to_button": 'from InstructionX_UIKit.components import HoldToButton\nconfirm = HoldToButton("按住发布", color="success",\n                       holding_text="准备发布 · {percent}%", done_text="已确认发布")\nconfirm.confirmed.connect(on_confirm)',
@@ -217,6 +220,7 @@ NAV = [
     ("activity", "日志与任务", _register([
         ("log_viewer", "LogViewer 日志查看器", activity.create_log_page),
         ("task_panel", "TaskPanel 任务面板", activity.create_task_page),
+        ("dot_flow", "DotFlow 点阵任务流", dot_flow.create_page),
     ])),
     ("anim_property", "动画 · 属性", _register([
         ("anim_property", "属性动画（28）", anim_property.create_page),
