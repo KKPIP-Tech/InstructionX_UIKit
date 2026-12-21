@@ -18,7 +18,7 @@ from shiboken6 import delete
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from demo.main_window import MainWindow
-from InstructionX_UIKit.components import AttachmentComposer
+from InstructionX_UIKit.components import AttachmentComposer, Button, CheckBox, ComboBox, SegmentedControl
 
 
 def main():
@@ -39,7 +39,21 @@ def main():
     assert chips.mapTo(page, chips.rect().center()).y() < cards.mapTo(page, cards.rect().topLeft()).y()
     assert page.horizontalScrollBar().maximum() == 0
     assert len(chips.attachments()) == len(cards.attachments()) == 4
-    chips._add.click()
+    custom = next(x for x in page.findChildren(CheckBox) if x.text() == "替换工具栏控件")
+    custom.click()
+    assert isinstance(chips.tool_widget("add"), Button)
+    assert isinstance(chips.tool_widget("mode"), ComboBox)
+    assert isinstance(chips.tool_widget("model"), SegmentedControl)
+    chips.tool_widget("add").click()
+    chips.tool_widget("mode").setCurrentIndex(1)
+    chips.tool_widget("model").set_current(2)
+    saved = chips.draft(), cards.draft()
+    assert chips.mode() == "编辑" and chips.model() == "长文分析"
+    for _ in range(4):
+        custom.click()
+        app.processEvents()
+        assert (chips.draft(), cards.draft()) == saved
+    print("[通过] 切换工具栏时保留独立草稿及模式与模型选择")
     assert len(chips.attachments()) == 5
     assert len(cards.attachments()) == 4
     cards.files_received.emit(("样本/测试.txt", "样本/测试.txt"))
@@ -57,6 +71,7 @@ def main():
     assert cards.mapTo(page, cards.rect().topLeft()).x() > chips.mapTo(page, chips.rect().topRight()).x()
     assert chips.text() == "独立草稿" and not page.horizontalScrollBar().maximum()
     next(b for b in page.findChildren(QPushButton) if b.text() == "恢复示例").click()
+    assert not custom.isChecked() and chips.tool_widget("add") is chips._add
     assert len(chips.attachments()) == len(cards.attachments()) == 4
     assert not chips.text() and not cards.text()
     changes = []
