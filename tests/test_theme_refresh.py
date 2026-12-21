@@ -37,6 +37,8 @@ class Seen(QWidget):
 
 def panel(parent):
     root = QFrame(parent)
+    # 新旧面板叠放，同一指针只能悬停在上层。两者均按静止状态逐像素对照。
+    root.setAttribute(Qt.WA_TransparentForMouseEvents)
     layout = QVBoxLayout(root)
     layout.addWidget(Button("新建", variant="primary", parent=root))
     layout.addWidget(LineEdit("已输入的中文", parent=root))
