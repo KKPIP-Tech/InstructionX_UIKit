@@ -240,6 +240,14 @@ class ReferencePanel(QWidget):
                           self._drawn[0])
             target.setChecked(True)
 
+    def show_owner(self, name):
+        """切换单项演示时只列出对应接口，清除上一个条目的筛选。"""
+        with QSignalBlocker(self.search), QSignalBlocker(self.kind), QSignalBlocker(self.owner):
+            self.owner.setCurrentIndex(max(0, self.owner.findText(name)))
+            self.kind.setCurrentIndex(0)
+            self.search.clear()
+        self.filter()
+
     def state(self):
         """记录筛选条件与已展开的成员，不保留控件引用。"""
         anchor = self._selected.member.anchor if self._selected else None

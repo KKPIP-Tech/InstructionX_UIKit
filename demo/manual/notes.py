@@ -43,6 +43,28 @@ COMMON = {
 }
 
 NOTES = {
+    "SpinnerArc": {"isRunning": "检查旋转动画是否正在运行。"},
+    "CheckDraw": {"progress": "读取当前对勾绘制进度，范围为 0 到 1。"},
+    "LikeBurstButton": {"likedChanged": "点赞状态变化时给出是否已赞。"},
+    "MagneticButton": {"setText": "修改磁吸按钮上显示的文字。"},
+    "TypewriterLabel": {"finished": "最后一个字符显示完成后发出。"},
+    "TextDecodeLabel": {
+        "finished": "文字解码结束后发出。",
+        "fullText": "取得解码完成时显示的完整文字。",
+    },
+    "NumberRollLabel": {"valueChanged": "数值滚动时给出更新后的数值。"},
+    "LetterStaggerLabel": {"finished": "所有字符完成入场动画后发出。"},
+    "HorizontalScrollStrip": {"items": "返回条目数量。"},
+    "StickyHeader": {"headerWidget": "获得固定在顶部的页头控件。"},
+    "CardTilt": {"contentWidget": "取得卡片内部承载内容的控件。"},
+    "FlipCard": {
+        "flipped": "翻转完成时给出当前是否展示背面。",
+        "isFlipped": "读取当前是否展示背面。",
+    },
+    "CoverFlow": {
+        "count": "读取轮播条目数。",
+        "currentIndex": "取得当前条目索引。没有条目时返回 -1。",
+    },
     "Icon": {
         "name": "当前的 Iconoir 图标名称。",
         "set_name": "改用另一个名称并返回当前对象，方便继续设置颜色和大小。",
