@@ -18,7 +18,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from InstructionX_UIKit.anim import property as anim
 from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow
@@ -188,6 +188,37 @@ def check_live_theme(host, target):
     print("[通过] 暂停中换肤、自定义颜色、悬停投影双轴偏移与点击区域")
 
 
+def check_perspective_faces(host):
+    from InstructionX_UIKit.anim import CardTilt, CubeRotator, FlipCard
+
+    for cls in (CardTilt, CubeRotator, FlipCard):
+        widget = cls(parent=host)
+        widget.resize(252, 168)
+        widget.show()
+        sides = [widget.setContent] if cls is CardTilt else [
+            widget.setFrontWidget,
+            widget.setSideWidget if cls is CubeRotator else widget.setBackWidget,
+        ]
+        faces = []
+        for setter in sides:
+            content = QLabel("卡片")
+            content.setStyleSheet(f"background: {T('color.primary')}")
+            apply_shadow(content, "md")
+            faces.append(content)
+            setter(content)
+        for mode in ("light", "dark", "light"):
+            ThemeManager.instance().set_mode(mode)
+            for i, face in enumerate(faces):
+                pm = (widget._content_pixmap() if cls is CardTilt else widget._face_pixmap(i))
+                assert pm.devicePixelRatio() >= 3
+                assert pm.toImage().pixelColor(pm.rect().center()).alpha() == 255
+                assert face.graphicsEffect().isEnabled() and face.isHidden()
+            assert len(widget._snap_cache) == len(faces)
+        widget.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 倾斜、立方体和翻转的各面保留带投影内容，换肤不累积快照")
+
+
 def check_adjacent_buttons(host):
     button = QPushButton("上浮", host)
     button.setGeometry(52, 60, 104, 32)
@@ -281,6 +312,7 @@ def main():
     check_live_theme(host, target)
     check_static_effect(host, target)
     check_adjacent_buttons(host)
+    check_perspective_faces(host)
     host.close()
     check_demo_limits()
 
