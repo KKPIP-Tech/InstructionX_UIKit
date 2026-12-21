@@ -189,6 +189,7 @@ def _describe(cls, name, raw) -> Member:
 @lru_cache(maxsize=256)
 def reference(key: str) -> tuple[Member, ...]:
     """延迟提取声明，不实例化控件，也不读取用户的应用数据。"""
+    from .attributes import ATTRIBUTES
     from .qt_members import common_members
     topic = topics()[key]
     result = []
@@ -200,6 +201,9 @@ def reference(key: str) -> tuple[Member, ...]:
                              (topic.summary if i == 0 else summary), detail))
         for method, raw in exports(cls).items():
             result.append(_describe(cls, method, raw))
+        for signature, description in ATTRIBUTES.get(name, ()):
+            field = signature.partition(":")[0]
+            result.append(Member(name, field, "实例属性", signature, description))
         if i == 0 and inspect.isclass(cls):
             for method, signature, note in common_members(cls):
                 attr = getattr(cls, method)

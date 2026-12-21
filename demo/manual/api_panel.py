@@ -20,7 +20,7 @@ def _category(member):
         return "继承自 Qt"
     if member.kind in {"构造器", "函数"}:
         return "构造与函数"
-    if member.kind == "属性":
+    if member.kind in {"属性", "实例属性"}:
         return "属性"
     if member.kind == "信号":
         return "信号"
