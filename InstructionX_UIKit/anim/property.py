@@ -1043,6 +1043,13 @@ class _SnapAnimation(QVariantAnimation):
         super().stop()
         self._abort_if_unfinished()
 
+    def setLoopCount(self, loopCount: int) -> None:  # noqa: N802
+        # Qt 在循环次数为零时会忽略状态切换，需先释放正在播放的快照。
+        if loopCount == 0 and (self._sessions or self._overlays
+                               or self.state() != QAbstractAnimation.Stopped):
+            self.stop()
+        super().setLoopCount(loopCount)
+
     def restore(self) -> None:
         """``stop()`` 的语义别名，便于「应用 ↔ 还原」式调用。"""
         self.stop()
@@ -1111,7 +1118,8 @@ def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
     ``mapper(overlay, t)``：t ∈ [0,1]（已按 easing 缓动，除非 easing 传
     Linear 自行分段），负责设置叠加层属性；每帧调用后自动 ``update()``。
     """
-    session = _SnapSession(target, margin, mouse_transparent)
+    # 零次播放不触发 finished，不能创建会隐藏目标的快照会话。
+    session = _SnapSession(target, margin, mouse_transparent) if loops else ()
     animation_type = _LoopGlow if pause_hidden else _SnapAnimation
     anim = animation_type(session, target, end_hidden=end_hidden)
     anim.setDuration(max(1, int(duration)))
@@ -1120,6 +1128,8 @@ def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
     anim.setEasingCurve(easing if easing is not None
                         else QEasingCurve(QEasingCurve.Linear))
     anim.setLoopCount(int(loops))
+    if not loops:
+        return _own(target, anim)
 
     def _apply(value):
         overlay = session.overlay
