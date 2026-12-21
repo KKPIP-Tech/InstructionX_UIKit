@@ -5,19 +5,23 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QScrollBar, QSizePolicy, QWidget
 from shiboken6 import isValid
 
 from .._draw import draw_arc
-from ..icons import get_pixmap
+from ..icons import get_icon, get_pixmap
 from ..theme import T, set_property
 from ..tokens import TokenState
 from ._dot_field import DotField
 from ._motion import MotionMixin, Spring, blend, unit
+from .button import Button
 
 __all__ = ["DotFlow", "DotFlowStep"]
+
+_COLLAPSED = 5
+_MAX_ROWS = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +73,7 @@ class DotFlow(MotionMixin, QWidget):
     step_changed = Signal(int)
     status_changed = Signal(str)
     progress_changed = Signal(float)
+    history_expanded_changed = Signal(bool)
 
     def __init__(self, steps: Iterable[DotFlowStep | Mapping | str] = (), *,
                  empty_text: str = "暂无步骤", done_text: str = "已完成",
@@ -97,6 +102,17 @@ class DotFlow(MotionMixin, QWidget):
         self._wave = self._transition = 0.0
         self._stack = Spring(stiffness=220, damping=26)
         self._future = Spring(stiffness=220, damping=26)
+        self._expanded = False
+        self._slide_history = False
+        self._fold = Button(variant="text", size="sm", parent=self)
+        self._fold.setCheckable(True)
+        self._fold.clicked.connect(self.set_history_expanded)
+        self._fold.hide()
+        self._scroll = QScrollBar(Qt.Vertical, self)
+        self._scroll.setAccessibleName("已完成步骤")
+        self._scroll.valueChanged.connect(self.update)
+        self._scroll.hide()
+        self._history_area = QRectF()
         self.set_steps(steps)
 
     def sizeHint(self):  # noqa: N802
@@ -106,15 +122,105 @@ class DotFlow(MotionMixin, QWidget):
         return QSize(T("space.16") * 3, self._height())
 
     def _height(self):
-        if not self._steps:
-            return T("space.16") * 2
-        return (T("space.16") * 2 + min(3, len(self._steps)) * T("space.8")
-                + min(3, len(self._steps) - 1) * T("layout.inline.gap") + T("space.2"))
+        rows = max(0, min(_MAX_ROWS, self._stack.value))
+        return (self._base_height() + self._fold_height()
+                + round(rows * self._row_height()))
+
+    def _row_height(self):
+        return max(T("space.8"), self._fold.sizeHint().height())
+
+    def _base_height(self):
+        future = max(0, min(3, len(self._steps) - 1))
+        return T("space.16") * 2 + future * T("layout.inline.gap") + T("space.2")
+
+    def _completed(self):
+        return max(0, self._index + int(self._state == "done"))
+
+    def history_expanded(self) -> bool:
+        return self._expanded
+
+    def set_history_expanded(self, expanded: bool) -> None:
+        """切换完成记录的展开状态，超过十行时通过滚动条回看。"""
+        value = bool(expanded) and self._completed() > _COLLAPSED
+        if self._expanded == value:
+            return
+        self._expanded = value
+        self._sync_history()
+        self.history_expanded_changed.emit(value)
+
+    def _fold_height(self):
+        if self._fold.isHidden():
+            return 0
+        return self._fold.sizeHint().height() + T("space.1")
+
+    def _sync_history(self):
+        count = self._completed()
+        if count <= _COLLAPSED:
+            self._expanded = False
+        self._fold.setVisible(count > _COLLAPSED)
+        self._fold.setChecked(self._expanded)
+        if count > _COLLAPSED:
+            label = (f"收起至最近 {_COLLAPSED} 步" if self._expanded else
+                     f"展开前 {count - _COLLAPSED} 步")
+            self._fold.setText(label)
+            self._fold.setAccessibleName(label)
+            icon = "nav-arrow-up" if self._expanded else "nav-arrow-down"
+            self._fold.setIcon(get_icon(icon, 14, T("color.text.secondary")))
+        self._stack.target = min(_MAX_ROWS if self._expanded else _COLLAPSED, count)
+        if self._reduced_motion or self._state == "idle" or not self.isVisible():
+            self._stack.snap(self._stack.target)
+        self._place_history()
+        self.updateGeometry()
+        self._wake()
+        self.update()
+
+    def _place_history(self):
+        pad = T("space.1")
+        width = max(0, self.width() - 2 * pad)
+        header = self._fold_height()
+        if header:
+            self._fold.setGeometry(pad, pad, min(width, self._fold.sizeHint().width()),
+                                   self._fold.sizeHint().height())
+        height = max(0, min(self.height(), self._height()) - self._base_height() - header)
+        self._history_area = QRectF(pad, pad + header, width, height)
+        line = self._row_height()
+        total = self._completed() if self._expanded else min(self._completed(), _COLLAPSED)
+        limit = max(0, total * line - height)
+        at_end = self._scroll.value() == self._scroll.maximum()
+        self._scroll.setPageStep(height)
+        self._scroll.setSingleStep(line)
+        self._scroll.setRange(0, limit)
+        if at_end or not self._expanded:
+            self._scroll.setValue(limit)
+        bar_w = self._scroll.sizeHint().width()
+        self._scroll.setGeometry(self.width() - pad - bar_w, pad + header, bar_w, height)
+        self._scroll.setVisible(limit > 0 and height > 0 and
+                                (total > _MAX_ROWS or self._stack.value == self._stack.target))
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._place_history()
+
+    def event(self, event):
+        result = super().event(event)
+        if hasattr(self, "_fold") and event.type() == QEvent.LayoutRequest:
+            self._place_history()
+            self.updateGeometry()
+        return result
+
+    def wheelEvent(self, event):  # noqa: N802
+        if not self._scroll.isHidden() and self._history_area.contains(event.position()):
+            delta = event.pixelDelta().y() or event.angleDelta().y() * self._row_height() / 120
+            target = max(0, min(self._scroll.maximum(), self._scroll.value() - delta))
+            if target != self._scroll.value():
+                self._scroll.setValue(round(target))
+                event.accept()
+                return
+        super().wheelEvent(event)
 
     def _motion_theme(self, _key):
         self._icons.clear()
-        self.updateGeometry()
-        self.update()
+        self._sync_history()
 
     def steps(self) -> tuple[DotFlowStep, ...]:
         return self._steps
@@ -164,17 +270,23 @@ class DotFlow(MotionMixin, QWidget):
         self._wake()
 
     def _notify(self, before):
-        rows = min(3, max(0, self._index + int(self._state == "done")))
+        was_expanded = self._expanded
+        if before[:2] != (self._index, self._state) or self._state == "idle":
+            self._slide_history = (self._completed() > _COLLAPSED and
+                                   self._completed() == before[0] + 1 and before[1] == "running")
+            self._sync_history()
         future = max(0, min(3, len(self._steps) - max(0, self._index) - 1))
-        self._stack.target = rows
         self._future.target = 0 if self._state == "done" else future
         if self._reduced_motion or self._state == "idle" or not self.isVisible():
-            self._stack.snap(self._stack.target)
             self._future.snap(self._future.target)
         self._describe()
         self._wake()
         self.update()
         after = self._index, self._state, self._progress
+        if was_expanded != self._expanded:
+            self.history_expanded_changed.emit(self._expanded)
+            if not isValid(self) or self._values() != after:
+                return
         for i, signal in enumerate((self.step_changed, self.status_changed, self.progress_changed)):
             if before[i] != after[i]:
                 signal.emit(after[i])
@@ -318,9 +430,13 @@ class DotFlow(MotionMixin, QWidget):
 
     def _advance(self, seconds):
         moving = False
+        previous_height = self._stack.value
         for motion in (self._fill, self._step_blend, self._roll, self._log_blend,
                        self._stack, self._future):
             moving |= motion.advance(seconds, self._reduced_motion)
+        if previous_height != self._stack.value:
+            self._place_history()
+            self.updateGeometry()
         if self._reduced_motion:
             self._transition, self._sweep = 1.0, 1.0
             return False
@@ -353,33 +469,51 @@ class DotFlow(MotionMixin, QWidget):
         r = T("radius.lg")
         p.drawRoundedRect(box, r, r)
 
-    def _history(self, p, main, transition, done):
-        count = self._index + int(done)
-        line = T("space.8")
-        inset = T("layout.gutter")
-        for age in range(min(3, count), 0, -1):
-            index = count - age
+    def _history(self, p, main, transition):
+        count = self._completed()
+        area = self._history_area
+        if not count or area.isEmpty():
+            return
+        line = self._row_height()
+        # 展开朝上显示更早的记录，收起时底部最近的记录保持稳定。
+        total = count if self._expanded else min(count, _COLLAPSED)
+        offset = self._scroll.value()
+        if self._stack.value != self._stack.target and self._scroll.isHidden():
+            total = count
+            offset = max(0, count * line - area.height())
+        if self._slide_history and not self._expanded and transition < 1:
+            total = count
+            offset = max(0, (count - _COLLAPSED - 1 + transition) * line)
+        width = main.width()
+        if not self._scroll.isHidden():
+            width -= self._scroll.width() + T("space.1")
+        p.save()
+        p.setClipRect(area, Qt.IntersectClip)
+        first = int(offset // line)
+        last = min(total, math.ceil((offset + area.height()) / line))
+        for j in range(first, last):
+            index = count - total + j
             step = self._steps[index]
-            depth = age - (1 - transition)
-            box = QRectF(main.left() + depth * inset, main.top() - depth * line,
-                         main.width() - depth * inset * 2, line + 4)
+            top = area.top() + j * line - offset
+            box = QRectF(main.left(), top, width, line - T("space.05"))
             p.save()
-            visibility = transition if age == 1 else 1
-            if count <= 3:
-                visibility *= unit(self._stack.value - age + 1)
-            p.setOpacity((1 - 0.08 * age) * visibility)
+            if index == count - 1 and self._state != "failed":
+                p.setOpacity(transition)
+                p.translate(0, (1 - transition) * T("layout.inline.gap"))
             self._panel(p, box, _ink("bg.base"), _ink("border"))
-            y = box.top() + line / 2
-            x = box.left() + T("space.4")
+            y = box.center().y()
+            x = box.left() + T("layout.card.pad_x") + 8
             self._icon(p, step.icon, _ink(step.color), QPointF(x, y), 14)
             p.setFont(TokenState.instance().font("sm", "medium"))
             duration = _time_text(self._times[index])
-            w = p.fontMetrics().horizontalAdvance(duration) + 4
-            _label(p, QRectF(x + 14, y - 12, box.width() - w - 48, 24),
+            w = min(p.fontMetrics().horizontalAdvance(duration) + 4, width * 0.35)
+            _label(p, QRectF(x + 14, y - 12, width - w - 62, 24),
                    step.title, _ink("text.secondary"))
-            _label(p, QRectF(box.right() - w - 12, y - 12, w, 24),
+            _label(p, QRectF(box.right() - w - 34, y - 12, w, 24),
                    duration, _ink("text.secondary"), Qt.AlignRight)
+            self._icon(p, "check", _ink("success"), QPointF(box.right() - 18, y), 14)
             p.restore()
+        p.restore()
 
     def _header(self, p, box, step, accent, transition):
         done = self._state == "done"
@@ -490,12 +624,10 @@ class DotFlow(MotionMixin, QWidget):
             age = 1.0 if self._reduced_motion else self._transition
             fail_mix = unit((age - 0.09) / 0.22) if failed else 0
             transition = (unit(age / 0.33) if done else unit(self._step_blend.value))
-            rows = max(0, self._stack.value)
             future = max(0, self._future.value)
             h = T("space.16") * 2
-            # 只在绘制中移动内容，避免每个阶段改变外层布局。
             pad = T("space.1")
-            y = (self.height() - h - future * T("layout.inline.gap") + rows * T("space.8")) / 2
+            y = self._history_area.bottom()
             main = QRectF(pad, y, self.width() - pad * 2, h)
             if failed and age < 0.38:
                 shake = 2.7 * math.sin(age * 86) * (1 - age / 0.38)
@@ -505,7 +637,7 @@ class DotFlow(MotionMixin, QWidget):
                 inset = level * T("layout.gutter")
                 box = main.adjusted(inset, 0, -inset, 0).translated(0, min(future, level) * gap)
                 self._panel(p, box, _ink("bg.subtle"), _ink("border"))
-            self._history(p, main, transition, done)
+            self._history(p, main, transition)
             surface = blend(_ink("bg.base"), _ink("danger.subtle"), fail_mix * 0.62)
             self._panel(p, main, surface, blend(_ink("border"), _ink("danger"), fail_mix * 0.48))
             if not self._steps:
