@@ -153,6 +153,24 @@ def check_journal():
     delete(view)
 
 
+def check_studio():
+    view = pages._build_media_left_right()
+    resize(view, 1020)
+    variant = view.cover.variant
+    view.link_buttons[0].click()
+    assert view.cover.variant != variant
+    view.amount.setValue(3)
+    assert view.ring.value() == 15
+    resize(view, 390)
+    view.link_buttons[1].click()
+    assert view.ring.value() == 100 and view.ring.status() == "success"
+    view.action.confirmed.emit()
+    assert "20" in view.status.text()
+    view.link_buttons[2].click()
+    assert "20" not in view.status.text()
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -163,6 +181,7 @@ def main():
         check_reader,
         check_gallery,
         check_journal,
+        check_studio,
     ]
     with checked_callbacks():
         for check in cases:
