@@ -14,6 +14,7 @@ from .brand import BrandMark, window_icon
 from .manual.article import attach
 from .manual.catalog import groups, topics
 from .manual.overview import Overview, TopicIndex
+from .manual.outline import Outline
 from .manual.primitives import Link, label
 from .manual.sidebar import Sidebar
 from .manual.start import GettingStarted
@@ -130,6 +131,8 @@ class MainWindow(QMainWindow):
         self._stack = _Stacked(self._stack_host)
         stack_lay.addWidget(self._stack)
         body_lay.addWidget(self._stack_host, 1)
+        self._outline = Outline(body, self._contents)
+        body_lay.addWidget(self._outline)
         root.addWidget(body, 1)
 
         self._history = []
@@ -150,12 +153,25 @@ class MainWindow(QMainWindow):
 
     def _search(self):
         self._sidebar.show()
+        self._adapt_outline()
         search = self._sidebar._search
         search.setFocus(Qt.ShortcutFocusReason)
         search.selectAll()
 
     def _toggle_sidebar(self):
         self._sidebar.setVisible(self._sidebar.isHidden())
+        self._adapt_outline()
+
+    def _adapt_outline(self):
+        width = self.centralWidget().width()
+        if not self._sidebar.isHidden():
+            width -= self._sidebar.width()
+        self._outline.adapt(width)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "_outline"):
+            self._adapt_outline()
 
     def _build_topbar(self) -> QWidget:
         """在同一行显示品牌、阅读路径与主题按钮。"""
@@ -186,6 +202,9 @@ class MainWindow(QMainWindow):
         self._path = _Path(bar)
         self._path.navigate_requested.connect(self.navigate)
         row.addWidget(self._path, 1)
+        self._contents = Link("本页内容", parent=bar, after="nav-arrow-down",
+                              scale="md", pad="space.2")
+        row.addWidget(self._contents)
 
         tm = ThemeManager.instance()
         version = label(bar, __version__, "sm", "medium", "tertiary")
@@ -281,6 +300,8 @@ class MainWindow(QMainWindow):
         title = self._path.show_path(page_key)
         self.setWindowTitle(f"{title} · InstructionX UIKit")
         self._sidebar.set_active(page_key)
+        self._outline.bind(page)
+        self._adapt_outline()
         if previous is not page:
             activate = getattr(page, "on_ui_activated", None)
             if callable(activate):
