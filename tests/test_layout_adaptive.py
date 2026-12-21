@@ -273,6 +273,52 @@ def check_sidebar():
     delete(view)
 
 
+def check_chat_column():
+    rows = [
+        dict(role="user", content="如何接收流式数据？"),
+        dict(role="assistant", content="使用 `append_to_message()` 实时追加。" * 3,
+             info="本地数据 " * 20),
+    ]
+    view = layouts.create_chat_conversation(messages=rows)
+    view.set_actions_always_visible(True)
+    for messages in (rows, rows * 4, rows):
+        view.set_messages(messages)
+        for width in (1140, 390, 320, 1140):
+            resize(view, width)
+            column, bar = view._column, view._input_bar
+            assert bar.width() == column.width() <= 760
+            assert abs(column.mapTo(view, column.rect().topLeft()).x() - bar.x()) <= 1
+            for bubble in view._bubbles:
+                footer = bubble._footer
+                assert bubble.view.geometry().bottom() < footer.y()
+                assert footer.geometry().bottom() < bubble.height()
+                for button in bubble._action_buttons.values():
+                    assert footer.rect().contains(button.geometry())
+                    assert button.accessibleName()
+            label = view._bubbles[1]._stats_label
+            assert label.accessibleName() == label.toolTip() == label.text()
+            assert label.text().startswith(rows[1]["info"].strip())
+
+    user = view._bubbles[0]
+    user.start_edit("改写一段文字" * 16)
+    heights = []
+    for width in (1140, 390, 320, 1140, 320, 1140):
+        resize(view, width)
+        assert user._editor.geometry().bottom() < user._edit_bar.y()
+        assert user._edit_bar.geometry().bottom() < user.height()
+        if width == 1140:
+            heights.append(user.height())
+    assert len(set(heights)) == 1, heights
+    user.cancel_edit()
+    settle()
+    assert user._footer.isVisible() and not user._edit_bar.isVisible()
+    delete(view)
+    view = layouts.create_chat_conversation(messages=rows, show_input=False)
+    resize(view, 320)
+    assert view.input_edit is None and view.send_button is None
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -287,6 +333,7 @@ def main():
         check_grids,
         check_master_detail,
         check_sidebar,
+        check_chat_column,
     ]
     with checked_callbacks():
         for check in cases:
