@@ -277,6 +277,22 @@ def check_popover(host):
     QApplication.processEvents()
     assert popup._card_rect().height() > initial.height()
     assert popup._card_host.geometry() == popup._card_rect().toRect()
+    popup.set_content("字号调整后需要同步更新气泡。")
+    QApplication.processEvents()
+    original = popup.geometry()
+    state = TokenState.instance()
+    try:
+        state.set_token("font.sm", T("font.sm") + 6)
+        QApplication.processEvents()
+        assert popup.geometry() != original
+        assert popup.size() == popup.sizeHint()
+        assert popup._card_host.geometry() == popup._card_rect().toRect()
+        assert area.contains(popup.geometry())
+        check_clear_edges(alpha(popup.grab().toImage()))
+    finally:
+        state.reset_token("font.sm")
+    QApplication.processEvents()
+    assert popup.geometry() == original
     QTest.keyClick(popup, Qt.Key_Escape)
     assert not popup.isVisible()
     try:
