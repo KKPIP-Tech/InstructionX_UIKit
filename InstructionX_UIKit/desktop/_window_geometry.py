@@ -28,6 +28,9 @@ def _fit_client(window: QWidget, geometry, screen: QScreen, frame: bool) -> QRec
 
 def _apply(window: QWidget, geometry, screen: QScreen, frame: bool) -> None:
     requested = _fit_client(window, geometry, screen, frame)
+    adaptation = getattr(window, "_uik_screen_adaptation", None)
+    if adaptation is not None:
+        adaptation.align_size(requested.size())
     window.setGeometry(requested)
     handle = window.windowHandle()
     if handle is None or not window.isWindow():
