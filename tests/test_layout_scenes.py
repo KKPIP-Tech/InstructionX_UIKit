@@ -271,6 +271,35 @@ def check_study():
     delete(view)
 
 
+def check_dashboard():
+    from PySide6.QtTest import QTest
+
+    view = pages._build_dashboard_grid()
+    resize(view, 1110, 640)
+    assert len(view.metrics) == 4 and view.metrics[0].value.value() == sum(view.daily)
+    current = view.metrics[0].value.value()
+    view.period.set_current(1)
+    assert view.metrics[0].value.value() == sum(view.daily) != current
+    assert sum(m.value.value() for m in view.metrics[1:]) == sum(view.daily)
+    view.target.setValue(300)
+    assert view.ring.value() == 100
+    view.target.setValue(900)
+    assert view.ring.value() == round(sum(view.daily) * 100 / 900)
+    for width in (768, 390, 1100):
+        resize(view, width, 640)
+        view.findChild(QScrollArea).ensureWidgetVisible(view.chart)
+        QTest.qWait(220)
+        assert view.chart._ui_active and not view.chart._resize_preview.active
+        image = view.chart.grab().toImage()
+        assert not image.isNull()
+        colors = {image.pixel(x, y) for y in range(0, image.height(), 3)
+                  for x in range(0, image.width(), 3)}
+        assert len(colors) >= 15, (width, len(colors))
+    view.hide()
+    assert not view.chart._ui_active
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -287,6 +316,7 @@ def main():
         check_preferences,
         check_inbox,
         check_study,
+        check_dashboard,
     ]
     with checked_callbacks():
         for check in cases:
