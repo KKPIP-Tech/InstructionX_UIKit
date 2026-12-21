@@ -117,6 +117,23 @@ def _draw_slices(painter: QPainter, image: QImage, target: QRectF,
     if target.isEmpty() or image.isNull():
         return
     transform = painter.deviceTransform()
+    mapped = transform.mapRect(target)
+    scale = transform.m11()
+    tiled = (center and transform.isAffine() and not transform.isRotating()
+             and scale == transform.m22() == image.devicePixelRatio()
+             and abs(mapped.width() - full_width) < 1e-6
+             and abs(mapped.height() - full_height) < 1e-6)
+    if tiled:
+        # 整图按设备像素一比一绘制时 Qt 对起点取整。先对所有切片做
+        # 同一次对齐，避免拉伸直边的亚像素插值与四角产生深浅差。
+        # Qt 在无缩放时将负半像素向外舍入，缩放映射则向正方向取整。
+        # 清除分数 DPR 乘除后刚好低于半像素的浮点尾差。
+        origin = (mapped.topLeft().toPoint() if scale == 1 else
+                  QPointF(math.floor(round(mapped.x(), 9) + 0.5),
+                          math.floor(round(mapped.y(), 9) + 0.5)))
+        target = QRectF((origin.x() - transform.dx()) / scale,
+                        (origin.y() - transform.dy()) / scale,
+                        target.width(), target.height())
 
     def segments(pixels, full, start, size, scale, origin):
         if pixels == full:
@@ -141,13 +158,6 @@ def _draw_slices(painter: QPainter, image: QImage, target: QRectF,
                   transform.m22(), transform.dy())
     # 大幅辉光的渐变只沿直边的法线变化。源图与输出的设备像素一一对应
     # 时，重复一小段同色行列可避免在整条边上反复双线性插值。
-    mapped = transform.mapRect(target)
-    tiled = (center and transform.isAffine() and not transform.isRotating()
-             and transform.m11() == transform.m22() == image.devicePixelRatio()
-             and abs(mapped.width() - full_width) < 1e-6
-             and abs(mapped.height() - full_height) < 1e-6
-             and abs(mapped.x() - round(mapped.x())) < 1e-6
-             and abs(mapped.y() - round(mapped.y())) < 1e-6)
     for i, (sx, sw, x, w) in enumerate(xs):
         for j, (sy, sh, y, h) in enumerate(ys):
             if i == j == 1 and not center:
