@@ -83,6 +83,37 @@ def check_motion(window, key):
     print(f"[通过] {len(entries)} 个动效的分类、双语直达、单项参数和宽窄屏重排")
 
 
+def check_native(window):
+    entries = examples("basic_widgets")
+    assert len(entries) == 33
+    edit = window._sidebar._search
+    window.navigate("basic_widgets")
+    page = window._stack._current
+    article = page.article
+    for item in entries:
+        edit.setText(item.name)
+        QTest.keyClick(edit, Qt.Key_Return)
+        settle()
+        assert article.chooser._current == item, item
+        assert sum(section.isVisible() for section in article._sections) == 1
+        assert not article.sample.isVisible()
+        assert article.jump("当前代码")
+        code = article.chooser._codes[None].code.text.toPlainText()
+        assert code == item.source(None)
+        script = item.source(None, True)
+        script = script.replace("app = QApplication([])", "app = QApplication.instance()")
+        script = script.replace("view.show()", "view.setAttribute(quiet)\nview.show()")
+        ns = {"quiet": Qt.WA_ShowWithoutActivating}
+        exec(compile(script.replace("app.exec()", ""), item.name, "exec"), ns)
+        assert ns["control"].isVisible()
+        delete(ns["view"])
+    article.chooser.all.click()
+    settle()
+    assert len(article._sections) == 10 and all(section.isVisible() for section in article._sections)
+    assert article.sample.isVisible()
+    print("[通过] 原生控件逐一检索、展示同组控件、运行独立脚本并恢复总览")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -94,6 +125,7 @@ def main():
             w.show()
             check_motion(w, "anim_property")
             check_motion(w, "anim_painted")
+            check_native(w)
         finally:
             w.close()
             delete(w)
