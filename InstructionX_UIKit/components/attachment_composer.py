@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QRectF, QSize, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QComboBox, QHBoxLayout, QLayout, QPlainTextEdit, QSizePolicy, QVBoxLayout, QWidget,
+)
 from shiboken6 import isValid
 
 from ..theme import T, set_property
@@ -14,6 +16,7 @@ from ._attachment_row import Attachment, AttachmentRow
 from ._composer_controls import DraftEdit, ModeControl, ModelButton, ToolAction, local_files
 from ._motion import MotionMixin, Spring, blend, unit
 from .combo_box import ComboBox
+from .segmented import SegmentedControl
 
 __all__ = ["Attachment", "ComposerDraft", "AttachmentComposer"]
 
@@ -77,6 +80,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._height = Spring()
         self._focus = Spring()
         self._root = QVBoxLayout(self)
+        self._root.setSizeConstraint(QLayout.SetNoConstraint)
         self._root.setSpacing(0)
         inset = T("space.05")
         self._root.setContentsMargins(inset, inset, inset, inset)
@@ -102,7 +106,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._row.changed.connect(self.attachments_changed)
         self._root.insertWidget(0 if presentation == "chips" else 1, self._row)
 
-        self._toolbar = QHBoxLayout()
+        self._toolbar = QVBoxLayout()
         self._toolbar.setSpacing(T("layout.icon.gap"))
         panel.addLayout(self._toolbar)
         self._add = ToolAction("add", "添加附件", self, self._panel)
@@ -121,15 +125,15 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._mode_list.setMinimumWidth(72)
         self._mode_list.setMaximumWidth(144)
         self._tools = (self._add, self._assist, self._model, self._send)
-        self._toolbar.addWidget(self._add)
-        self._toolbar.addWidget(self._assist)
-        self._toolbar.addWidget(self._mode, 1)
-        self._toolbar.addWidget(self._mode_list, 1)
-        self._toolbar.addWidget(self._model)
-        self._toolbar.addStretch()
-        self._toolbar.addWidget(self._send)
+        self._defaults = dict(add=self._add, assist=self._assist, mode=self._mode,
+                              model=self._model, submit=self._send)
+        self._custom = {}
+        self._bindings = {}
+        self._hidden = set() if show_assist else {"assist"}
+        self._lines = ()
+        self._fitting = False
         self._add.clicked.connect(self._request)
-        self._assist.toggled.connect(self.assist_changed)
+        self._assist.toggled.connect(self._assist_changed)
         self._mode.currentChanged.connect(self._mode_changed)
         self._mode_list.currentIndexChanged.connect(self._mode.set_current)
         self._model.changed.connect(self.set_model)
@@ -149,6 +153,13 @@ class AttachmentComposer(MotionMixin, QWidget):
         return QSize(max(self.minimumSizeHint().width(), T("breakpoint.sm")),
                      self._root.sizeHint().height())
 
+    def minimumSizeHint(self):  # noqa: N802
+        # 当前行的总宽度不应阻止父布局继续缩窄，否则永远没有机会换行。
+        width = max((max(tool.minimumWidth(), tool.minimumSizeHint().width()) for tool in self._custom.values()
+                     if isValid(tool) and not tool.isHidden()), default=0)
+        return QSize(max(T("space.16") * 3, width + 2 * (T("layout.card.pad_x") + T("space.05"))),
+                     self._root.minimumSize().height())
+
     def _request(self):
         self._add.add_feedback()
         self.add_requested.emit()
@@ -156,6 +167,8 @@ class AttachmentComposer(MotionMixin, QWidget):
     def _sync_send(self):
         ready = bool(self.text().strip()) and not self._submitting and self._feedback <= 0
         self._send.setEnabled(ready)
+        if "submit" in self._bindings:
+            self._custom["submit"].setEnabled(ready)
 
     def _text_change(self):
         # 有正文时立即让出文本区域，只有清空后才淡入占位符。
@@ -276,6 +289,7 @@ class AttachmentComposer(MotionMixin, QWidget):
             self._mode_list.setCurrentIndex(options.index(current) if current else -1)
         if options:
             self._mode.set_current(options.index(current), animate=False, emit=False)
+        self._sync_choice("mode", reset=True)
         self._fit_modes()
         if current != old:
             self.mode_changed.emit(current)
@@ -291,6 +305,7 @@ class AttachmentComposer(MotionMixin, QWidget):
     def _mode_changed(self, _index):
         with QSignalBlocker(self._mode_list):
             self._mode_list.setCurrentIndex(_index)
+        self._sync_choice("mode")
         self.mode_changed.emit(self.mode())
 
     def set_models(self, models: Iterable[str], current: str = "") -> None:
@@ -299,6 +314,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         old = self.model()
         self._models = options
         self._model.set_options(options, current)
+        self._sync_choice("model", reset=True)
         self._fit_modes()
         if current != old:
             self.model_changed.emit(current)
@@ -312,18 +328,138 @@ class AttachmentComposer(MotionMixin, QWidget):
         if self.model() != model:
             self._model.set_value(model)
             self._model.theme_icons()
+            self._sync_choice("model")
             self._fit_modes()
             self.model_changed.emit(model)
 
     def set_assist_visible(self, visible: bool) -> None:
-        self._assist.setVisible(visible)
-        self._fit_modes()
+        self.set_tool_visible("assist", visible)
 
     def set_assist(self, checked: bool) -> None:
         self._assist.setChecked(checked)
 
     def assist(self) -> bool:
         return self._assist.isChecked()
+
+    def _assist_changed(self, checked):
+        if "assist" in self._bindings:
+            button = self._custom["assist"]
+            with QSignalBlocker(button):
+                button.setChecked(checked)
+        self.assist_changed.emit(checked)
+
+    def _validate_tool(self, slot):
+        if slot not in self._defaults:
+            raise ValueError("工具位置应为 add、assist、mode、model 或 submit")
+
+    def tool_widget(self, slot: str) -> QWidget:
+        """返回此位置的控件，包括窄栏自动使用的模式下拉框。"""
+        self._validate_tool(slot)
+        if slot == "mode" and not self._mode_list.isHidden():
+            return self._mode_list
+        return self._custom.get(slot, self._defaults[slot])
+
+    def set_tool_visible(self, slot: str, visible: bool) -> None:
+        """显隐单个工具，保留草稿及选择。"""
+        self._validate_tool(slot)
+        if visible:
+            self._hidden.discard(slot)
+        else:
+            self._hidden.add(slot)
+        self._fit_modes()
+
+    def set_tool_widget(self, slot: str, widget: QWidget | None, *, bind: bool = True) -> QWidget | None:
+        """替换一个工具，传 None 恢复内置控件。返回已隐藏、解除父子关系的旧自定义控件。
+
+        默认绑定按钮、分段和下拉框。其它控件由宿主自行绑定，可用 bind=False
+        保留任意自定义控件的选项和行为。编辑器接管所传控件的所有权。
+        """
+        self._validate_tool(slot)
+        old = self._custom.get(slot)
+        if widget is old:
+            return None
+        if widget is not None:
+            if not isinstance(widget, QWidget) or not isValid(widget):
+                raise TypeError("请传入有效的 QWidget 或 None")
+            if (widget is self or widget.isAncestorOf(self) or widget in self._defaults.values()
+                    or widget is self._mode_list or widget in self._custom.values()
+                    or widget in (self._row, self._panel)
+                    or (self.isAncestorOf(widget) and widget.parentWidget() is not self)):
+                raise ValueError("工具控件不能复用内部控件、祖先或其它位置的控件")
+        if old is not None:
+            self._custom.pop(slot)
+            if link := self._bindings.pop(slot, None):
+                old.disconnect(link)
+            old.destroyed.disconnect(self._discard_tools)
+            old.hide()
+            old.setParent(None)
+        if slot == "model":
+            self._model.menu.hide()
+        if widget is not None:
+            widget.setParent(self._panel)
+            self._custom[slot] = widget
+            widget.destroyed.connect(self._discard_tools)
+            if bind:
+                self._bind_tool(slot, widget)
+        self._fit_modes()
+        return old
+
+    def _discard_tools(self):
+        """宿主主动销毁自定义工具时，下一轮布局恢复内置控件。"""
+        for slot, widget in tuple(self._custom.items()):
+            if not isValid(widget):
+                self._custom.pop(slot)
+                self._bindings.pop(slot, None)
+        self._panel.updateGeometry()
+
+    def _bind_tool(self, slot, widget):
+        if slot in ("mode", "model") and isinstance(widget, (QComboBox, SegmentedControl)):
+            changed = (widget.currentIndexChanged if isinstance(widget, QComboBox)
+                       else widget.currentChanged)
+            self._bindings[slot] = changed.connect(self._custom_selected)
+            self._sync_choice(slot, reset=True)
+        elif isinstance(widget, QAbstractButton):
+            if slot == "assist":
+                with QSignalBlocker(widget):
+                    widget.setCheckable(True)
+                    widget.setChecked(self.assist())
+                self._bindings[slot] = widget.toggled.connect(self.set_assist)
+            elif slot == "add":
+                self._bindings[slot] = widget.clicked.connect(self._request)
+            elif slot == "submit":
+                self._bindings[slot] = widget.clicked.connect(self.submit)
+                self._sync_send()
+
+    def _custom_selected(self, index):
+        if index < 0:
+            return
+        sender = self.sender()
+        if sender is self._custom.get("mode") and index < len(self._modes):
+            self.set_mode(self._modes[index])
+        elif sender is self._custom.get("model") and index < len(self._models):
+            self.set_model(self._models[index])
+
+    def _sync_choice(self, slot, *, reset=False):
+        if slot not in self._bindings:
+            return
+        widget = self._custom[slot]
+        options, current = ((self._modes, self.mode()) if slot == "mode"
+                            else (self._models, self.model()))
+        index = options.index(current) if current else -1
+        with QSignalBlocker(widget):
+            if isinstance(widget, QComboBox):
+                if reset:
+                    if isinstance(widget, ComboBox):
+                        widget.set_items(options)
+                    else:
+                        widget.clear()
+                        widget.addItems(options)
+                widget.setCurrentIndex(index)
+            else:
+                if reset:
+                    widget.set_items(options, emit=False)
+                if index >= 0 and widget.current() != index:
+                    widget.set_current(index, animate=not (reset or self._reduced_motion), emit=False)
 
     def draft(self) -> ComposerDraft:
         return ComposerDraft(self.text(), self.attachments(), self.mode(), self.model(), self.assist())
@@ -366,16 +502,76 @@ class AttachmentComposer(MotionMixin, QWidget):
         return super().eventFilter(obj, event)
 
     def _fit_modes(self):
-        shown = [b for b in self._tools if not b.isHidden()]
-        reserved = sum(b.sizeHint().width() for b in shown)
-        reserved += (len(shown) + 1) * self._toolbar.spacing() + 2 * T("layout.card.pad_x")
-        room = self.width() - 2 * self._root.contentsMargins().left() - reserved
-        needed = self._mode.sizeHint().width()
-        if self._mode.maximumWidth() != needed:
-            self._mode.setMaximumWidth(needed)
-        narrow = room < needed
-        self._mode.setVisible(bool(self._modes) and not narrow)
-        self._mode_list.setVisible(bool(self._modes) and narrow)
+        if not hasattr(self, "_lines") or self._fitting:
+            return
+        self._fitting = True
+        try:
+            self._arrange_tools()
+        finally:
+            self._fitting = False
+
+    def _arrange_tools(self):
+        # 所有位置共用一份显隐状态。窄栏先收起内置分段，再将放不下的工具换行。
+        gap = self._toolbar.spacing()
+        room = self.width() - 2 * (self._root.contentsMargins().left() + T("layout.card.pad_x"))
+        visible = {}
+        for slot, default in self._defaults.items():
+            tool = self._custom.get(slot, default)
+            if slot in self._hidden:
+                continue
+            if (slot not in self._custom or slot in self._bindings) and (
+                    (slot == "mode" and not self._modes) or (slot == "model" and not self._models)):
+                continue
+            visible[slot] = tool
+
+        def width(widget):
+            if widget is self._mode_list:
+                return widget.minimumWidth()
+            return max(widget.minimumWidth(), min(widget.maximumWidth(), widget.sizeHint().width()))
+
+        if visible.get("mode") is self._mode:
+            needed = self._mode.sizeHint().width()
+            if self._mode.maximumWidth() != needed:
+                self._mode.setMaximumWidth(needed)
+            if sum(width(w) for w in visible.values()) + len(visible) * gap > room:
+                visible["mode"] = self._mode_list
+        for widget in (*self._defaults.values(), self._mode_list, *self._custom.values()):
+            show = widget in visible.values()
+            if widget.isHidden() == show:
+                widget.setVisible(show)
+
+        lines = []
+        used = 0
+        for slot, widget in visible.items():
+            length = width(widget)
+            if not lines or (used + gap + length > room):
+                lines.append([])
+                used = 0
+            lines[-1].append((slot, widget))
+            used += length + (gap if len(lines[-1]) > 1 else 0)
+        if lines == self._lines:
+            return
+        self._lines = lines
+        while self._toolbar.count():
+            row = self._toolbar.takeAt(0).layout()
+            while row.count():
+                row.takeAt(0)
+            row.deleteLater()
+        previous = self._editor
+        for items in lines:
+            row = QHBoxLayout()
+            row.setSpacing(gap)
+            self._toolbar.addLayout(row)
+            for slot, widget in items:
+                if slot == "submit":
+                    row.addStretch()
+                row.addWidget(widget, int(widget in (self._mode, self._mode_list)))
+                if widget.focusPolicy() & Qt.TabFocus:
+                    QWidget.setTabOrder(previous, widget)
+                    previous = widget
+            if items[-1][0] != "submit":
+                row.addStretch()
+        self.updateGeometry()
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)

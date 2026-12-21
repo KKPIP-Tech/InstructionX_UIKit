@@ -360,6 +360,22 @@ editor.submitted.connect(handle_draft)
 - 批量追加可用 `add_attachments(items)`。整批校验成功后才更新列表，滚动到最后一项并发出一次 `attachments_changed`。标识重复或数据无效时保留原列表。
 - 加号发出 `add_requested`。拖入或粘贴本地文件时，`files_received` 提供路径元组，由宿主校验后显式添加。选择、读取、预览数据生成、上传与权限判断均由宿主处理。移除仅影响当前草稿。
 - `set_modes()`、`set_models()` 设置可选项。可用 `set_mode()`、`set_model()`、`set_assist()` 改变选择并监听相应的 `mode_changed`、`model_changed`、`assist_changed`。模式过多时自动改用下拉框。使用 `set_reduced_motion(True)` 减少过渡。
+
+**替换附件编辑器的工具栏控件**
+
+```python
+from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl
+
+editor.set_tool_widget("add", Button("添加附件", parent=editor))
+editor.set_tool_widget("mode", ComboBox(parent=editor))
+editor.set_tool_widget("model", SegmentedControl(parent=editor))
+editor.set_tool_visible("assist", False)
+previous = editor.set_tool_widget("mode", None)  # 恢复默认的自适应模式选择器
+```
+
+- 可替换 `add`、`assist`、`mode`、`model`、`submit` 五个位置。用 `tool_widget(slot)` 获取当前控件，`set_tool_visible(slot, visible)` 单独控制显隐。空间不足时内置模式选择器优先转为下拉框，工具栏按需换行。
+- 添加、辅助与提交位置自动绑定 `QAbstractButton` 的子类，沿用 `add_requested`、`assist_changed` 与 `submit()`。模式与模型位置自动绑定 `ComboBox`、`QComboBox` 或 `SegmentedControl`，列表以编辑器的 `set_modes()` 和 `set_models()` 为准，选中值与提交快照双向同步。
+- 也可以放入任意自定义 QWidget，或传入 `bind=False` 保留自己的选项与逻辑。此时由应用连接信号并回填相应的选择或调用 `submit()`。编辑器接管传入控件的所有权。替换或恢复时会断开自动绑定，并返回已隐藏且脱离父级的旧自定义控件，供调用方复用或释放。
 - 回车换行，Ctrl 或 Command 加回车调用 `submit()`。仅正文含非空白字符时发出 `submitted(ComposerDraft)`，包含 `text`、`attachments`、`mode`、`model`、`assist`。可用 `draft()` 单独取快照。异步处理时由宿主调用 `set_submitting(True)` 防止重复提交，成功后调用 `show_sent()`，失败后用 `set_submitting(False)` 解除等待。回执保留当前编辑内容，宿主可显式调用 `clear()` 清空正文和附件。
 
 **SpinBox / DoubleSpinBox**（`spin_box.py`）—— 数字调节框。
