@@ -153,16 +153,17 @@ def check_large_mask(dpr):
     w, h, pad = 451, 291, 32
     color = QColor(40, 99, 124, 132)
 
-    def draw(cache, radius, offset):
+    def draw(cache, radius, offset, aligned=False):
         image = QImage(QSize(w + pad * 2 + 10, h + pad * 2 + 10) * dpr,
                        QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         image.setDevicePixelRatio(dpr)
         painter = QPainter(image)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        painter.setOpacity(0.78)
-        cache.draw(painter, cache.frame(radius, color),
-                   QRectF(offset, offset + 1, w + pad * 2, h + pad * 2))
+        painter.setOpacity(1.0 if aligned else 0.78)
+        target = (QRectF(0, 0, cache._width / dpr, cache._height / dpr) if aligned else
+                  QRectF(offset, offset + 1, w + pad * 2, h + pad * 2))
+        cache.draw(painter, cache.frame(radius, color), target)
         painter.end()
         return np.frombuffer(image.constBits(), np.uint8).astype(np.int16)
 
@@ -195,6 +196,9 @@ def check_large_mask(dpr):
             error = np.abs(draw(cache, radius, offset) - draw(reference, radius, offset))
             assert error.max() <= 3 and error.mean() < 0.15, (
                 dpr, shape, radius, error.max(), error.mean())
+        direct = np.abs(draw(cache, 18.5, 0, True) - draw(reference, 18.5, 0, True))
+        assert direct.max() <= 1 and direct.mean() < 0.005, (
+            dpr, shape, "直边平铺", direct.max(), direct.mean())
         if shape == "圆角" and dpr <= 2:
             cache = _shadow.ShadowFrames(pm, 64)
             cache.frame(64, color)
