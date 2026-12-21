@@ -5,8 +5,6 @@ InstructionX_UIKit 的 13 个布局预设全部为 API 驱动、不含任何假�
 本模块集中存放演示用的示例内容（原是布局内置的占位数据，已迁入
 Demo），``layouts.py`` 各演示页从这里取数据并传给布局。
 
-同时，每个布局给出 ``USAGE`` 单行调用示例，演示页顶部以灰字代码
-标签展示，开发者照此即可用 Kit 复现相同效果。
 """
 
 from PySide6.QtCore import Qt
@@ -28,26 +26,6 @@ from InstructionX_UIKit.layouts.helpers import (
     apply_token_font,
     titled_card,
 )
-
-# ---------------------------------------------------------------------------
-# 各布局的单行用法示例（演示页顶部灰字代码标签）
-# ---------------------------------------------------------------------------
-
-USAGE = {
-    "top_nav_bar": 'create_top_nav_bar(brand="控制台", menu_items=[...], cards=[(标题, 描述, 色块键), ...])',
-    "holy_grail": 'create_holy_grail(title="圣杯布局", nav_items=[...], center=widget, side=widget)',
-    "card_grid": 'create_card_grid(items=[("数据看板", "描述", "color.primary.subtle"), ...])',
-    "single_column": 'create_single_column(title=..., subtitle=..., paragraphs=[...], actions=[(文本, variant)])',
-    "sidebar_layout": 'create_sidebar_layout(brand="控制台", nav_items=[(图标名, 文本)], content=widget)',
-    "master_detail": 'create_master_detail(items=[(标题, 摘要, 正文)], title="收件箱")',
-    "split_panel": 'create_split_panel(nav_items=[...], list_items=[...], content=widget)',
-    "dashboard_grid": 'create_dashboard_grid(cards=[card × 9])  # 依次占 3/3/3/3/8/4/6/6/12 列跨度',
-    "hero_section": 'create_hero_section(kicker=..., title=..., primary_text="开始使用", secondary_text="查看文档")',
-    "centered_container": 'create_centered_container(title=..., actions=[...], cards=[(标题, 描述, 色块键)])',
-    "waterfall": 'create_waterfall(items=[(标题, 色块键, 档位2-6), ...])',
-    "media_left_right": 'create_media_left_right(sections=[(标题, 正文, 色块键)], link_text="了解更多")',
-    "chat_conversation": 'create_chat_conversation(messages=[{"role": "user", "content": ...}, {"role": "assistant", "content": "# markdown"}])',
-}
 
 # ---------------------------------------------------------------------------
 # 顶部导航栏

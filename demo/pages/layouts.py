@@ -3,14 +3,13 @@
 
 布局本身（InstructionX_UIKit.layouts）为 API 驱动、不含假数据；
 本页负责生成示例内容（见 ``layout_samples.py``）并传入布局。
-每个演示页顶部有「用法」分区，展示该布局的单行调用示例，
-开发者照此即可用 Kit 复现相同效果。
+每页均提供实尺寸预览，手册统一附上核心用法、独立脚本和接口说明。
 """
 
 from collections import deque
 
 from PySide6.QtCore import QEvent, QTimer, Qt
-from PySide6.QtWidgets import QFrame, QWidget
+from PySide6.QtWidgets import QWidget
 
 from InstructionX_UIKit.layouts.card_grid import create_card_grid
 from InstructionX_UIKit.layouts.centered_container import create_centered_container
@@ -27,7 +26,8 @@ from InstructionX_UIKit.layouts.top_nav_bar import create_top_nav_bar
 from InstructionX_UIKit.layouts.waterfall import create_waterfall
 
 from . import layout_samples as samples
-from .common import Section, make_page, usage_section
+from .common import make_page
+from ..manual.layout_preview import LayoutPreview
 
 
 def _build_top_nav_bar() -> QWidget:
@@ -234,22 +234,10 @@ _LAYOUTS = [
 ]
 
 
-def _embed(key: str, factory, height: int) -> QFrame:
-    """把布局以实尺寸嵌入一个分区容器（顶部附「用法」代码标签）。"""
-    box = Section("实时预览")
-    widget = factory()
-    widget.setMinimumHeight(height)
-    box.layout().addWidget(widget)
-    return box
-
-
 def _make(key: str) -> QWidget:
     for k, title, desc, factory, height in _LAYOUTS:
         if k == key:
-            return make_page(title, desc, [
-                usage_section(samples.USAGE[key]),
-                _embed(key, factory, height),
-            ])
+            return make_page(title, desc, [LayoutPreview(factory(), height)])
     raise KeyError(f"未知布局: {key}")
 
 
