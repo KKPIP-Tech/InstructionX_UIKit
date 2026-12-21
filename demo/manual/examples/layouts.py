@@ -39,7 +39,7 @@ def holy_grail():
 
     输入一段文字，点击统计后查看反馈。拖动分隔线，比较左右辅助栏占用的宽度。
 
-    center 和 side 可以传入任意控件，运行中通过 set_center() 或 set_side() 替换。窄屏逐步隐藏右栏和左栏。
+    center 和 side 可以传入任意控件，运行中通过 set_center() 或 set_side() 替换。set_status() 更新页脚。窄屏通过菜单访问左栏导航。
     """
     from PySide6.QtWidgets import QLabel
     from InstructionX_UIKit.components import TextArea
@@ -55,7 +55,7 @@ def holy_grail():
     def count():
         text = f"{len(editor.toPlainText())} 字"
         info.setText(text)
-        view.action_buttons[0].setText(text)
+        view.set_status(text)
 
     view.action_buttons[0].clicked.connect(count)
     for button in view.nav_buttons:

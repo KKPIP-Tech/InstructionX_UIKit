@@ -12,7 +12,7 @@
 
 - ``md`` 及以上：左右侧栏同时显示；
 - ``sm``：隐藏右侧栏，保留左导航；
-- ``xs``：左右侧栏均隐藏，主内容区占满。
+- ``xs`` 隐藏两侧栏，在页头的「菜单」中继续访问导航。
 
 示例::
 
@@ -30,16 +30,17 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QLayout,
     QSplitter,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..theme import T, set_property
+from ..components import Button
+from ..theme import T
 from ..tokens import Breakpoint
-from .helpers import TokenColorChip, apply_token_font, empty_placeholder
+from ._navigation import CompactMenu, NavigationPane
+from .helpers import apply_token_font, empty_placeholder
 
 __all__ = ["HolyGrail", "create_holy_grail"]
 
@@ -48,7 +49,7 @@ class HolyGrail(QWidget):
     """圣杯布局：页头 / 页脚 / 双侧栏 / 主区，中间以 QSplitter 可调。
 
     参数:
-        title: 页头标题（Logo 色块旁）。
+        title: 页头标题。
         nav_items: 左导航项文本列表（可选项组，首项默认选中）。
         header_actions: 页头右侧文本按钮列表（如 ``("刷新", "设置")``），
             按钮保存在 ``action_buttons`` 属性中供连接信号。
@@ -68,21 +69,25 @@ class HolyGrail(QWidget):
         self._bp = ""
         self.action_buttons = []
         root = QVBoxLayout(self)
-        root.setContentsMargins(T("space.4"), T("space.4"), T("space.4"), T("space.4"))
-        root.setSpacing(T("space.3"))
-        root.addWidget(self._build_header(title, header_actions))
-
-        self._splitter = QSplitter(Qt.Horizontal)
-        self._left = self._build_left(nav_items)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSizeConstraints(QLayout.SetNoConstraint, QLayout.SetDefaultConstraint)
+        root.setSpacing(0)
+        self._splitter = QSplitter(Qt.Horizontal, self)
+        self._left = NavigationPane(nav_items, self._splitter)
+        self.nav_buttons = self._left.buttons
+        self._ratios = {}
+        self._header = self._build_header(title, header_actions)
+        root.addWidget(self._header)
         self._center_host = self._build_panel()
         self._side_host = self._build_panel()
         self._splitter.addWidget(self._left)
         self._splitter.addWidget(self._center_host)
         self._splitter.addWidget(self._side_host)
-        self._splitter.setCollapsible(1, False)
-        self._splitter.setStretchFactor(1, 1)
+        self._splitter.setChildrenCollapsible(False)
+        self._splitter.splitterMoved.connect(self._remember)
         root.addWidget(self._splitter, 1)
-        root.addWidget(self._build_footer(footer_note, status))
+        self._footer = self._build_footer(footer_note, status)
+        root.addWidget(self._footer)
         self.set_center(center)
         self.set_side(side)
         # 初始按宽屏断点构建，首次 resize 时再按实际宽度修正
@@ -90,77 +95,55 @@ class HolyGrail(QWidget):
 
     # -- 页头 / 页脚 ------------------------------------------------------
     def _build_header(self, title, header_actions):
-        bar = QFrame()
-        bar.setFrameShape(QFrame.StyledPanel)
+        bar = QFrame(self)
+        bar.setProperty("role", "topbar")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(T("space.4"), T("space.2"), T("space.4"), T("space.2"))
-        lay.setSpacing(T("space.3"))
-        chip = TokenColorChip("color.primary", "radius.md")
-        chip.setFixedSize(T("space.5"), T("space.5"))
-        lay.addWidget(chip)
+        pad = T("layout.page.pad")
+        lay.setContentsMargins(pad, T("space.3"), pad, T("space.3"))
+        lay.setSpacing(T("layout.inline.gap"))
+        self._compact = CompactMenu(self.nav_buttons, bar)
+        lay.addWidget(self._compact)
         if title:
-            title_label = QLabel(title)
-            apply_token_font(title_label, "font.title.sm", "font.weight.semibold")
+            title_label = QLabel(title, bar)
+            apply_token_font(title_label, "title.md", "semibold")
+            title_label.setWordWrap(True)
             lay.addWidget(title_label)
         lay.addStretch(1)
         for text in header_actions:
-            btn = QPushButton(text)
-            set_property(btn, "variant", "text")
+            btn = Button(text, variant="text", parent=bar)
             lay.addWidget(btn)
             self.action_buttons.append(btn)
+        self._has_header = bool(title or self.action_buttons)
         return bar
 
     def _build_footer(self, footer_note, status):
-        bar = QFrame()
-        bar.setFrameShape(QFrame.StyledPanel)
+        bar = QFrame(self)
+        bar.setProperty("role", "canvas")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(T("space.4"), T("space.1"), T("space.4"), T("space.1"))
-        if footer_note:
-            note = QLabel(footer_note)
-            note.setProperty("role", "tertiary")
-            lay.addWidget(note)
+        pad = T("layout.page.pad")
+        lay.setContentsMargins(pad, T("space.2"), pad, T("space.2"))
+        self._note = QLabel(footer_note, bar)
+        self._note.setProperty("role", "secondary")
+        self._note.setWordWrap(True)
+        self._note.setVisible(bool(footer_note))
+        lay.addWidget(self._note)
         lay.addStretch(1)
-        if status:
-            status_label = QLabel(status)
-            status_label.setProperty("role", "secondary")
-            lay.addWidget(status_label)
+        self._status = QLabel(status, bar)
+        self._status.setWordWrap(True)
+        self._status.setTextFormat(Qt.PlainText)
+        lay.addWidget(self._status)
+        bar.setVisible(bool(footer_note or status))
         return bar
 
-    # -- 三区 ------------------------------------------------------------
-    def _build_left(self, nav_items):
-        panel = QFrame()
-        panel.setFrameShape(QFrame.StyledPanel)
-        lay = QVBoxLayout(panel)
-        lay.setContentsMargins(T("space.2"), T("space.3"), T("space.2"), T("space.3"))
-        lay.setSpacing(T("space.1"))
-        if nav_items:
-            head = QLabel("导航")
-            apply_token_font(head, "font.sm", "font.weight.semibold")
-            head.setProperty("role", "tertiary")
-            lay.addWidget(head)
-        self.nav_buttons = []
-        first = None
-        for name in nav_items:
-            btn = QToolButton()
-            btn.setText(name)
-            btn.setCheckable(True)
-            btn.setAutoExclusive(True)
-            lay.addWidget(btn)
-            self.nav_buttons.append(btn)
-            if first is None:
-                first = btn
-        if first is not None:
-            first.setChecked(True)
-        lay.addStretch(1)
-        return panel
+    def set_status(self, text: str) -> None:
+        """更新页脚右侧的状态文字。说明和状态同时为空时收起页脚。"""
+        self._status.setText(text)
+        self._footer.setVisible(bool(self._note.text() or text))
 
     def _build_panel(self):
-        """构造内容宿主面板：StyledPanel 卡片框 + 内容布局，供
-        :meth:`set_center` / :meth:`set_side` 装入内容。"""
-        panel = QFrame()
-        panel.setFrameShape(QFrame.StyledPanel)
+        panel = QWidget(self._splitter)
         lay = QVBoxLayout(panel)
-        lay.setContentsMargins(T("space.3"), T("space.3"), T("space.3"), T("space.3"))
+        lay.setContentsMargins(*(T("layout.page.pad"),) * 4)
         return panel
 
     def _set_host_content(self, host, widget):
@@ -170,11 +153,15 @@ class HolyGrail(QWidget):
             item = lay.takeAt(0)
             old = item.widget()
             if old is not None:
+                if old is widget:
+                    lay.addWidget(old, 1)
+                    return
                 old.hide()
                 old.setParent(None)
         if widget is None:
             widget = empty_placeholder()
         lay.addWidget(widget, 1)
+        widget.show()
 
     def set_center(self, widget):
         """设置主内容区控件；``None`` 时显示空占位。"""
@@ -194,19 +181,24 @@ class HolyGrail(QWidget):
         if bp == self._bp:
             return
         self._bp = bp
-        # 目标可见性自行跟踪（窗口未 show 时 isVisible() 恒为 False，不可依赖）
-        left_vis = bp in ("sm", "md", "lg", "xl")
-        right_vis = bp in ("md", "lg", "xl")
-        self._left.setVisible(left_vis)
-        self._side_host.setVisible(right_vis)
-        # 侧栏显隐后重新分配三区宽度
-        total = max(self._splitter.width(), T("space.16") * 8)
-        if left_vis and right_vis:
-            self._splitter.setSizes([int(total * 0.2), int(total * 0.6), int(total * 0.2)])
-        elif left_vis:
-            self._splitter.setSizes([int(total * 0.24), int(total * 0.76), 0])
-        else:
-            self._splitter.setSizes([0, total, 0])
+        left = bool(self.nav_buttons) and bp != "xs"
+        right = bp not in ("xs", "sm")
+        compact = bool(self.nav_buttons) and not left
+        self._compact.setVisible(compact)
+        self._header.setVisible(self._has_header or compact)
+        self._left.setVisible(left)
+        self._side_host.setVisible(right)
+        self._panes = (left, right)
+        # 拖动比例按可见区组合单独保存，避免从小窗切回时覆盖三栏设置。
+        weights = self._ratios.get(self._panes, [1 if left else 0, 3, 1 if right else 0])
+        total = max(self.width(), T("breakpoint.sm"))
+        self._splitter.setSizes([round(value * total / sum(weights)) for value in weights])
+
+    def _remember(self):
+        sizes = self._splitter.sizes()
+        if (len(sizes) == 3 and sizes[1] and bool(sizes[0]) == self._panes[0]
+                and bool(sizes[2]) == self._panes[1]):
+            self._ratios[self._panes] = [size / sum(sizes) for size in sizes]
 
 
 def create_holy_grail(title="", nav_items=(), header_actions=(),

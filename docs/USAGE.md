@@ -1263,7 +1263,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | 布局 | 内容参数 |
 |---|---|
 | `create_top_nav_bar(...)` | `brand` / `menu_items` / `search_placeholder` / `user_text` / `title` / `subtitle` / `cards=[(标题, 描述, 色块键)]` 或 `cards=[widget]`，支持 `set_brand_widget(widget)` |
-| `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget` |
+| `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget`，`set_status(text)` 更新页脚，`nav_buttons` 与 `action_buttons` 连接操作 |
 | `create_card_grid(...)` | `items=[(标题, 描述, 色块键)]`（或 QWidget）；`set_items()` |
 | `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key` / `paragraphs` / `quote` / `actions=[(文本, variant)]` |
 | `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`；`set_content()` |
@@ -1279,7 +1279,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | 函数 | 适用场景 |
 |---|---|
 | `create_top_nav_bar()` | 应用级顶栏，窄屏通过「菜单」访问原按钮，内容区独立滚动 |
-| `create_holy_grail()` | 经典后台框架：头 / 尾 / 双侧栏 / 主区，QSplitter 可拖拽调宽 |
+| `create_holy_grail()` | 双侧栏编辑工作区。各档分别记住分栏比例，最窄档通过页头菜单切换导航 |
 | `create_card_grid()` | 卡片列表页：按断点 1/2/3/4 列重排 |
 | `create_single_column()` | 阅读 / 表单页：限宽 760 居中，垂直节奏统一 |
 | `create_sidebar_layout()` | 左侧导航 + 右侧内容，窄断点折叠为图标栏 |
