@@ -4,7 +4,7 @@
 页面 = 标题 + 说明 + 分区演示，紧凑排布；亮 / 暗主题切换自动换肤。
 """
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from InstructionX_UIKit._theme_refresh import defer_update
 from InstructionX_UIKit.components.avatar import Avatar
 from InstructionX_UIKit.components.badge import Badge
 from InstructionX_UIKit.components.calendar import Calendar
@@ -35,9 +36,9 @@ from InstructionX_UIKit.components.table import Table
 from InstructionX_UIKit.components.timeline import Timeline
 from InstructionX_UIKit.components.tooltip import set_tooltip
 from InstructionX_UIKit.components.tree import Tree
-from InstructionX_UIKit.theme import T, set_property
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
-from .common import Section, col, flow_row, hint_label, make_page, row
+from .common import ColorBlock, Section, col, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, with_playground
 
 
@@ -53,6 +54,26 @@ def _gradient_pixmap(w=240, h=160, c1=None, c2=None):
     return pm
 
 
+class _GradientSample(QObject):
+    """只为手册生成的插图换色，图片来源和生命周期由演示页负责。"""
+
+    def __init__(self, target: Avatar | ImageView, width: int, height: int):
+        super().__init__(target)
+        self._size = width, height
+        ThemeManager.instance().theme_changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        if defer_update(self.refresh):
+            return
+        target = self.parent()
+        image = _gradient_pixmap(*self._size)
+        if isinstance(target, Avatar):
+            target.set_image(image)
+        else:
+            target.set_source(image)
+
+
 def _disabled(widget) -> QWidget:
     widget.setEnabled(False)
     return widget
@@ -60,8 +81,8 @@ def _disabled(widget) -> QWidget:
 
 def create_avatar_page() -> QWidget:
     s = Section("头像")
-    img = Avatar(size="lg")
-    img.set_image(_gradient_pixmap(80, 80))
+    img = Avatar(size="lg", parent=s)
+    _GradientSample(img, 80, 80)
     s.layout().addWidget(row(
         Avatar("张三", size="lg"), Avatar("李", shape="square", size="lg"),
         img, Avatar(size="lg"), Avatar("王芳", size=28)))
@@ -322,25 +343,23 @@ def create_calendar_page() -> QWidget:
 
 def create_carousel_page() -> QWidget:
     s = Section("走马灯")
-    carousel = Carousel()
-    # 演示底色取自语义令牌（primary / success / warning），亮暗主题自动换肤
-    for i, color_key in enumerate(("color.primary", "color.success", "color.warning")):
-        page = QLabel(f"第 {i + 1} 屏")
-        page.setAlignment(Qt.AlignCenter)
-        page.setStyleSheet(
-            f"background-color: {T(color_key)}; color: {T('color.on.primary')}; "
-            f"font-size: 20px; border-radius: 8px; margin: 4px;")
+    carousel = Carousel(parent=s)
+    for i, role in enumerate(("primary", "success", "warning"), start=1):
+        title = f"第 {i} 屏"
+        page = ColorBlock(title, f"{role}.subtle", text_on="text.primary", parent=carousel)
+        page.setAccessibleName(title)
         carousel.add_page(page)
     carousel.setFixedSize(520, 260)
     s.layout().addWidget(row(carousel))
-    return make_page("Carousel 走马灯", "QStackedLayout + 指示点 + 左右箭头，autoplay。", [s])
+    return make_page("Carousel 走马灯", "用左右箭头或底部指示点切换页面，切换主题后保留当前页。", [s])
 
 
 def create_image_view_page() -> QWidget:
     s = Section("图片")
-    ok = ImageView(_gradient_pixmap(400, 300))
+    ok = ImageView(parent=s)
+    _GradientSample(ok, 400, 300)
     ok.setFixedSize(220, 165)
-    bad = ImageView("/nonexistent/path/to/image.png")
+    bad = ImageView("/nonexistent/path/to/image.png", parent=s)
     bad.setFixedSize(220, 165)
     s.layout().addWidget(row(ok, bad))
     s.layout().addWidget(hint_label("左：圆角图片 + hover 预览蒙层；右：加载失败占位。", role="tertiary"))

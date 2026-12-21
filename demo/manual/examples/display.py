@@ -190,13 +190,25 @@ def image_view():
     """
     from InstructionX_UIKit import get_icon
     from InstructionX_UIKit.components import ImageView
-    from InstructionX_UIKit.theme import T
+    from InstructionX_UIKit.theme import T, ThemeManager
 
-    def picture(name):
-        return get_icon(name, size=96, color=T("color.primary")).pixmap(96, 96)
+    class Picture(ImageView):
+        def __init__(self):
+            super().__init__()
+            self.symbol = "star"
+            self.clicked.connect(self.choose)
+            ThemeManager.instance().theme_changed.connect(self.refresh)
+            self.refresh()
 
-    view = ImageView(picture("star"))
-    view.clicked.connect(lambda: view.set_source(picture("heart")))
+        def choose(self):
+            self.symbol = "heart"
+            self.refresh()
+
+        def refresh(self):
+            icon = get_icon(self.symbol, size=96, color=T("color.primary"))
+            self.set_source(icon.pixmap(96, 96))
+
+    view = Picture()
     view.resize(160, 160)
     return view
 
