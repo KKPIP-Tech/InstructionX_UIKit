@@ -22,23 +22,58 @@
     win.show()
 """
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QListWidget,
-    QPushButton,
-    QSplitter,
-    QVBoxLayout,
-    QWidget,
+    QFrame, QHBoxLayout, QLabel, QLayout, QListWidget, QListWidgetItem,
+    QScrollArea, QSplitter, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from ..theme import T, set_property
-from ..tokens import Breakpoint
-from .helpers import TokenColorChip, apply_token_font, empty_placeholder
+from ..components import Button
+from ..theme import T, ThemeManager
+from ..tokens import Breakpoint, TokenState
+from .helpers import apply_token_font, empty_placeholder
 
 __all__ = ["MasterDetail", "create_master_detail"]
+
+
+class _Summary(QStyledItemDelegate):
+    """两行摘要使用真实字阶，标题与副文案各自省略，保留列表的键盘导航。"""
+
+    def sizeHint(self, option, index):
+        return QSize(T("space.16") * 3, T("space.16"))
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = option.rect.adjusted(1, 1, -1, -1)
+        selected = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        focus = bool(option.state & QStyle.State_HasFocus)
+        if selected or hover or focus:
+            painter.setPen(QPen(QColor(T("color.focus")), 1) if focus else Qt.NoPen)
+            painter.setBrush(QColor(T("color.primary.subtle" if selected else "color.bg.muted")))
+            painter.drawRoundedRect(rect, T("radius.md"), T("radius.md"))
+        pad = T("layout.card.pad_x")
+        x, w = rect.x() + pad, max(0, rect.width() - 2 * pad)
+        title, summary = index.data(Qt.UserRole) or ("", "")
+        primary = "primary" if selected else "text.primary"
+        for i, (value, scale, weight, tone) in enumerate((
+            (title, "lg", "semibold", primary),
+            (summary, "md", "regular", "text.secondary"),
+        )):
+            if not value:
+                continue
+            font = TokenState.instance().font(scale, weight)
+            painter.setFont(font)
+            painter.setPen(QColor(T("color." + tone)))
+            h = T("space.6")
+            y = rect.y() + (rect.height() - h) // 2
+            if title and summary:
+                y += (2 * i - 1) * h // 2
+            text = QFontMetrics(font).elidedText(value, Qt.ElideRight, w)
+            painter.drawText(QRect(x, y, w, h), Qt.AlignLeft | Qt.AlignVCenter, text)
+        painter.restore()
 
 
 class MasterDetail(QWidget):
@@ -57,13 +92,16 @@ class MasterDetail(QWidget):
     更换条目。
     """
 
+    currentChanged = Signal(int)
+
     def __init__(self, items=None, title="", actions=(), parent=None):
         super().__init__(parent)
         self._bp = ""
         self._items = []
         self.action_buttons = []
         root = QVBoxLayout(self)
-        root.setContentsMargins(T("space.4"), T("space.4"), T("space.4"), T("space.4"))
+        root.setContentsMargins(0, 0, 0, 0)
+        self._ratios = {}
         root.setSpacing(0)
 
         self._splitter = QSplitter(Qt.Horizontal)
@@ -71,7 +109,7 @@ class MasterDetail(QWidget):
         self._splitter.addWidget(self._build_detail(actions))
         self._splitter.setCollapsible(0, False)
         self._splitter.setCollapsible(1, False)
-        self._splitter.setStretchFactor(1, 1)
+        self._splitter.splitterMoved.connect(self._remember)
         root.addWidget(self._splitter, 1)
 
         self.set_items(items)
@@ -80,8 +118,7 @@ class MasterDetail(QWidget):
 
     # -- 列表侧 ----------------------------------------------------------
     def _build_master(self, title):
-        panel = QFrame()
-        panel.setFrameShape(QFrame.StyledPanel)
+        panel = QWidget(self)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(T("space.3"), T("space.3"), T("space.3"), T("space.3"))
         lay.setSpacing(T("space.2"))
@@ -89,79 +126,136 @@ class MasterDetail(QWidget):
             head = QLabel(title)
             apply_token_font(head, "font.title.sm", "font.weight.semibold")
             lay.addWidget(head)
-        self._list = QListWidget()
-        self._list.currentRowChanged.connect(self._show_detail)
+        self._list = QListWidget(panel)
+        self._list.setAccessibleName(title or "条目")
+        self._list.setItemDelegate(_Summary(self._list))
+        self._list.setMouseTracking(True)
+        self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._list.setFrameShape(QFrame.NoFrame)
+        self._list.currentRowChanged.connect(self._select)
+        ThemeManager.instance().theme_changed.connect(self._list.viewport().update)
         lay.addWidget(self._list, 1)
         return panel
 
     # -- 详情侧 ----------------------------------------------------------
     def _build_detail(self, actions):
-        panel = QFrame()
-        panel.setFrameShape(QFrame.StyledPanel)
-        self._detail_lay = QVBoxLayout(panel)
-        lay = self._detail_lay
-        lay.setContentsMargins(T("space.5"), T("space.5"), T("space.5"), T("space.5"))
-        lay.setSpacing(T("space.3"))
+        panel = QWidget(self)
+        main = QVBoxLayout(panel)
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
+        self._scroll = QScrollArea(panel)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        main.addWidget(self._scroll, 1)
+        body = QWidget(self._scroll)
+        lay = QVBoxLayout(body)
+        lay.setSizeConstraint(QLayout.SetMinimumSize)
+        lay.setContentsMargins(*(T("layout.page.pad"),) * 4)
+        lay.setSpacing(T("layout.gutter"))
 
-        self._d_title = QLabel()
-        apply_token_font(self._d_title, "font.title.md", "font.weight.semibold")
-        self._d_title.setWordWrap(True)
-        lay.addWidget(self._d_title)
-        self._d_meta = QLabel()
-        self._d_meta.setProperty("role", "tertiary")
-        apply_token_font(self._d_meta, "font.sm")
-        lay.addWidget(self._d_meta)
+        self._d_title = QLabel(body)
+        apply_token_font(self._d_title, "display", "bold")
+        self._d_meta = QLabel(body)
+        self._d_meta.setProperty("role", "secondary")
+        self._d_body = QLabel(body)
+        apply_token_font(self._d_body, "lg")
+        for line in (self._d_title, self._d_meta, self._d_body):
+            line.setTextFormat(Qt.PlainText)
+            line.setWordWrap(True)
+            line.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(line)
 
-        self._d_chip = TokenColorChip("color.primary.subtle", "radius.md")
-        self._d_chip.setFixedHeight(T("space.16") + T("space.8"))
-        lay.addWidget(self._d_chip)
-
-        self._d_body = QLabel()
-        self._d_body.setProperty("role", "secondary")
-        self._d_body.setWordWrap(True)
-        lay.addWidget(self._d_body)
-
-        self._placeholder = empty_placeholder()
-        self._placeholder.hide()
+        self._custom = None
+        self._slot = QVBoxLayout()
+        self._slot.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(self._slot)
+        self._placeholder = empty_placeholder(parent=body)
         lay.addWidget(self._placeholder, 1)
-        lay.addStretch(1)
+        self._tail = QWidget(body)
+        lay.addWidget(self._tail, 1)
+        self._scroll.setWidget(body)
 
-        if actions:
-            action_row = QHBoxLayout()
-            action_row.setSpacing(T("space.3"))
-            for text, variant in actions:
-                btn = QPushButton(text)
-                set_property(btn, "variant", variant)
-                action_row.addWidget(btn)
-                self.action_buttons.append(btn)
-            action_row.addStretch(1)
-            lay.addLayout(action_row)
+        self._tools = QWidget(panel)
+        action_row = QHBoxLayout(self._tools)
+        pad = T("layout.page.pad")
+        action_row.setContentsMargins(pad, T("space.2"), pad, pad)
+        action_row.setSpacing(T("layout.inline.gap"))
+        for text, variant in actions:
+            btn = Button(text, variant=variant, parent=self._tools)
+            action_row.addWidget(btn)
+            self.action_buttons.append(btn)
+        action_row.addStretch(1)
+        main.addWidget(self._tools)
         return panel
 
-    # -- 内容 ------------------------------------------------------------
     def set_items(self, items):
-        """设置条目列表（``(标题, 摘要, 详情正文)`` 三元组列表）。"""
-        self._items = list(items or [])
-        self._list.clear()
-        for title, summary, _body in self._items:
-            self._list.addItem(f"{title}\n{summary}")
-        if self._items:
-            self._list.setCurrentRow(0)
-        else:
-            self._show_detail(-1)
+        """替换全部条目并选中首项。仅索引改变时发出 currentChanged，空列表为 -1。"""
+        previous = self.current_index()
+        records = [(str(name), str(summary), str(body)) for name, summary, body in (items or [])]
+        with QSignalBlocker(self._list):
+            self._items = records
+            self._list.clear()
+            for title, summary, _body in records:
+                item = QListWidgetItem(f"{title}\n{summary}")
+                item.setData(Qt.UserRole, (title, summary))
+                self._list.addItem(item)
+            if records:
+                self._list.setCurrentRow(0)
+        index = self.current_index()
+        self._show_detail(index)
+        if previous != index:
+            self.currentChanged.emit(index)
+
+    def current_index(self) -> int:
+        """返回当前行，从 0 开始。空列表返回 -1。"""
+        return self._list.currentRow()
+
+    def set_current_index(self, index: int) -> None:
+        """选中指定行并更新详情。超出范围时抛出 IndexError。"""
+        if not 0 <= index < len(self._items):
+            raise IndexError("选择的行超出列表范围")
+        self._list.setCurrentRow(index)
+
+    def set_detail_widget(self, widget: QWidget | None) -> QWidget | None:
+        """在正文后嵌入一个由调用方更新的控件，传入 None 即可移除。
+
+        该控件跨条目复用。用 currentChanged 连接内容更新。替换时返回已隐藏、
+        脱离父级的旧控件，由调用方复用或释放。
+        """
+        previous = self._custom
+        if previous is widget:
+            return None
+        if previous is not None:
+            self._slot.removeWidget(previous)
+            previous.hide()
+            previous.setParent(None)
+        self._custom = widget
+        if widget is not None:
+            self._slot.addWidget(widget)
+            widget.setVisible(self.current_index() >= 0)
+        return previous
+
+    def _select(self, row):
+        self._show_detail(row)
+        self.currentChanged.emit(row)
 
     def _show_detail(self, row):
-        """按当前行刷新详情面板；无选中时显示空占位。"""
         has = 0 <= row < len(self._items)
-        for w in (self._d_title, self._d_meta, self._d_chip, self._d_body):
-            w.setVisible(has)
+        lines = (self._d_title, self._d_meta, self._d_body)
+        for line, text in zip(lines, self._items[row] if has else ("", "", "")):
+            line.setText(text)
+            line.setVisible(bool(text))
         self._placeholder.setVisible(not has)
-        if not has:
-            return
-        title, summary, body = self._items[row]
-        self._d_title.setText(title)
-        self._d_meta.setText(summary)
-        self._d_body.setText(body)
+        self._tail.setVisible(has)
+        self._tools.setVisible(has and bool(self.action_buttons))
+        if self._custom is not None:
+            self._custom.setVisible(has)
+        self._scroll.verticalScrollBar().setValue(0)
+
+    def _remember(self):
+        sizes = self._splitter.sizes()
+        if all(sizes):
+            self._ratios[self._splitter.orientation()] = sizes[0] / sum(sizes)
 
     # -- 响应式 ----------------------------------------------------------
     def resizeEvent(self, event):
@@ -174,10 +268,11 @@ class MasterDetail(QWidget):
             return
         self._bp = bp
         horizontal = bp in ("md", "lg", "xl")
-        self._splitter.setOrientation(Qt.Horizontal if horizontal else Qt.Vertical)
-        extent = self._splitter.width() if horizontal else self._splitter.height()
-        extent = max(extent, T("space.16") * 4)
-        self._splitter.setSizes([int(extent * 0.34), int(extent * 0.66)])
+        orientation = Qt.Horizontal if horizontal else Qt.Vertical
+        self._splitter.setOrientation(orientation)
+        extent = self.width() if horizontal else self.height()
+        ratio = self._ratios.get(orientation, .34)
+        self._splitter.setSizes([round(extent * ratio), round(extent * (1 - ratio))])
 
 
 def create_master_detail(items=None, title="", actions=(), parent=None) -> QWidget:

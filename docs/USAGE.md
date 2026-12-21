@@ -1267,7 +1267,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_card_grid(...)` | `items=[(标题, 描述, 色块键)]`（或 QWidget）；`set_items()` |
 | `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key`（控件或色彩令牌） / `paragraphs`（可混排文本与控件） / `quote` / `actions=[(文本, variant)]` |
 | `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`；`set_content()` |
-| `create_master_detail(...)` | `items=[(标题, 摘要, 正文)]` / `title` / `actions`；`set_items()` |
+| `create_master_detail(...)` | `items=[(标题, 摘要, 正文)]` / `title` / `actions`，`set_items()` 替换列表，`set_detail_widget(widget)` 在正文后嵌入控件 |
 | `create_split_panel(...)` | `nav_items` / `list_items` / `content=widget`；`set_content()` |
 | `create_dashboard_grid(...)` | `cards=[QWidget × 9]`（依次占 3/3/3/3/8/4/6/6/12 列跨度）；`set_cards()` |
 | `create_hero_section(...)` | `kicker` / `title` / `subtitle` / `primary_text` / `secondary_text` / `hint` / `illustration` |
@@ -1291,6 +1291,8 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_waterfall()` | 瀑布流按最短列分配。自定义卡使用 `card_height` 动态属性或自身尺寸提示，`set_items()` 保留当前列数 |
 | `create_media_left_right()` | 产品介绍页：图左文右 / 图右文左交替段落 |
 | `create_chat_conversation()` | AI 对话页：Markdown 消息气泡 + 流式追加 + 气泡操作条 + 底部输入区 |
+
+`MasterDetail.current_index()` 返回从 0 开始的行号，空列表为 -1。`set_current_index(index)` 选中指定行，越界抛出 `IndexError`。用 `currentChanged(int)` 订阅索引变化。调用 `set_items()` 后默认选中首行，同索引的内容替换由宿主自行更新附加控件。`set_detail_widget(None)` 可移除附加控件，替换时返回已隐藏且脱离父级的旧控件。
 
 **流式对话的气泡操作条**：每个气泡底部悬停显现一行操作条（`set_actions_always_visible(True)` 可常显）。左侧为统计文案「约 N tokens」（AI 消息追加「· M tok/s · 用时 X.Xs」，token 数为启发式估算，可用 `set_message_stats()` 传入真实值覆盖）；AI 消息可在统计区最前段显示开发者自定义文案（`add_message(..., info="模型名")` 或 `set_message_info(index, text)`，如模型名称、运行状态，流式途中可多次更新）。右侧图标按钮：共有复制 / 删除，AI 消息加重新生成 / 继续生成，用户消息加编辑（内联编辑）。流式输出结束时调用 `finish_message(index)` 冻结计时。
 
