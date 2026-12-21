@@ -59,16 +59,14 @@ def create_page():
 
     def locate_failure():
         span = next(s for s in spans if s.status == "failed")
-        trace.pause()
-        trace.set_collapsed("guide", False)
-        trace.set_collapsed(span.parent_id, False)
-        trace.seek(span.end)
+        trace.clear_highlights()
+        trace.reveal_span(span.span_id)
         trace.set_query(span.name)
         describe(span.span_id)
 
     def show_all():
         trace.pause()
-        trace.set_query("")
+        trace.clear_highlights()
         for span in spans:
             if span.kind == "agent":
                 trace.set_collapsed(span.span_id, False)

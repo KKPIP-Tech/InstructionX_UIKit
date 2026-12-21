@@ -784,6 +784,7 @@ view.replay()
 - `stats()` 返回 `TraceStats`。按已播放比例展示叶子区间的 `cost`、`tokens_in`、`tokens_out`，父行只汇总后代。调用数按开始时刻统计，错误数和最慢标记按完成时刻计算。费用只是展示值。可用 `set_stats_visible(False)` 隐藏统计。
 - 初始显示全程。`play()`、`pause()`、`replay()`、`set_speed()`、`seek(seconds)` 控制回放，`duration()`、`position()`、`is_playing()` 读取状态。支持 `playing_changed`、`position_changed`、`finished` 信号。隐藏或最小化暂停时钟，恢复显示后续播。`set_reduced_motion(True)` 省略过渡。
 - 在组件内用系统查找快捷键或 `focus_search()` 聚焦搜索框。`set_query()` 和图例会弱化无关行。上下键选行，左右键折叠或展开，回车固定详情，Esc 关闭。也可用 `set_collapsed(id, value)` 控制展开状态并监听 `collapsed_changed`。
+- `reveal_span(id, pin=True)` 暂停回放、展开祖先、跳到该区间末尾并滚动到目标行。设 `pin=False` 只选行。目标不存在时返回 `False` 并保持原状态。程序定位不触发用户操作信号 `span_activated`。`clear_highlights()` 清除搜索、图例高亮、选中行和详情，保留当前进度及折叠状态。
 
 **TreeTable**（`tree_table.py`）—— 基于调用方层级模型的多列表格。组件提供
 统一行高、列交互、排序开关和空态，不复制节点或处理业务树结构。

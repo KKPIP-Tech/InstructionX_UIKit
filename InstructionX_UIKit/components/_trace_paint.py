@@ -324,11 +324,14 @@ class TracePaint:
         y = min(y, self.height() - height - pad)
         if width <= 0 or y < 0:
             return
-        self._tip_x.target, self._tip_y.target = x, y
         if self._snap_tip or self._reduced_motion:
             self._tip_x.snap(x)
             self._tip_y.snap(y)
             self._snap_tip = False
+        elif (x, y) != (self._tip_x.target, self._tip_y.target):
+            # 静止后调整窗口或直接拖动滚动条时，提示也要跟随目标行。
+            self._tip_x.target, self._tip_y.target = x, y
+            self._wake()
         x = min(self.width() - width - pad, max(pad, self._tip_x.value))
         y = min(self.height() - height - pad, max(pad, self._tip_y.value))
         self._tip_box = QRectF(x, y, width, height)

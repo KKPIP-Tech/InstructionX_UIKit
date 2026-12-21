@@ -257,7 +257,11 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._offset.target = max(0, min(limit, self._offset.target))
         if self._reduced_motion:
             self._offset.snap(self._offset.target)
-        offset = max(0, min(limit, self._offset.value))
+        elif self._offset.value > limit or self._offset.value < 0:
+            target = self._offset.target
+            self._offset.snap(max(0, min(limit, self._offset.value)))
+            self._offset.target = target
+        offset = self._offset.value
         bar_w = self._scroll.sizeHint().width() if limit else 0
         with QSignalBlocker(self._scroll):
             self._scroll.setPageStep(h)
@@ -285,8 +289,6 @@ class TraceView(TracePaint, MotionMixin, QWidget):
                 self._layout[key] = row
                 self._visible.append(row)
             y += rh
-        if not limit and self._offset.value > 0:
-            self._offset.snap(0)
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
@@ -350,6 +352,39 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._manual.start()
         self.update()
 
+    def reveal(self, key, *, pin):
+        """一次展开整个祖先链，跳到区间末尾并让所选行进入视口。"""
+        model = self.model
+        span = model.by_id.get(key)
+        if span is None:
+            return False
+        self.pause()
+        if not isValid(self) or model is not self.model:
+            return False
+        self._scrubbing = self._resume_play = False
+        parents = []
+        parent = span.parent_id
+        while parent:
+            if parent in self.collapsed:
+                parents.append(parent)
+                self.collapsed.remove(parent)
+                self._fold[parent].snap(1)
+            parent = model.by_id[parent].parent_id
+        self._clear_selection()
+        self.seek(span.end)
+        if not isValid(self) or model is not self.model or key not in self._shown:
+            return False
+        self._offset.snap(self._offset.value)
+        self._select(key)
+        if pin:
+            self._pinned = key
+            self._show_tip(key)
+        for parent in reversed(parents):
+            self.collapsed_changed.emit(parent, False)
+            if not isValid(self) or model is not self.model:
+                return False
+        return True
+
     def _activate(self, key):
         if key == self._pinned:
             self._clear_selection()
@@ -367,9 +402,9 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         if event.button() != Qt.LeftButton:
             return super().mousePressEvent(event)
         pos = event.position()
-        if self._close_box.contains(pos):
+        if self._tip_alpha.target and self._close_box.contains(pos):
             self._clear_selection()
-        elif self._tip_box.contains(pos) and self._tip_id:
+        elif self._tip_alpha.target and self._tip_box.contains(pos) and self._tip_id:
             if not self._pinned:
                 self._activate(self._tip_id)
         elif (self._stats_h <= pos.y() < self._body_top and pos.x() >= self._track.left()

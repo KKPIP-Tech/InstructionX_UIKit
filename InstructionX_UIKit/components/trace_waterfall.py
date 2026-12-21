@@ -294,6 +294,17 @@ class TraceWaterfall(QWidget):
         self._search.setFocus(Qt.ShortcutFocusReason)
         self._search.selectAll()
 
+    def clear_highlights(self) -> None:
+        """清除搜索、图例高亮和详情，保留播放位置和折叠状态。"""
+        self._search.clear()
+        self._compact.setCurrentIndex(0)
+        self._filter()
+        self._view._clear_selection()
+
+    def reveal_span(self, span_id: str, *, pin: bool = True) -> bool:
+        """暂停并定位到指定区间末尾。默认固定详情，不模拟用户点击。"""
+        return self._view.reveal(span_id, pin=pin)
+
     def set_collapsed(self, span_id: str, collapsed: bool) -> bool:
         return self._view.set_collapsed(span_id, bool(collapsed))
 
