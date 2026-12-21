@@ -11,6 +11,7 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from collections import Counter
+from dataclasses import fields, is_dataclass
 import ast
 import inspect
 
@@ -46,6 +47,10 @@ def main():
             assert item.signature.startswith(item.name), item.signature
             assert " at 0x" not in item.signature and "(self," not in item.signature
             cls = classes[item.owner]
+            if item.kind == "数据字段":
+                assert is_dataclass(cls) and ": " in item.signature
+                assert item.name in inspect.signature(cls).parameters
+                continue
             if item.kind == "实例属性":
                 assert item.name in instance_fields(cls) and ": " in item.signature
                 continue
@@ -68,6 +73,10 @@ def main():
             exec(source, scope)
             assert scope[cls.__name__] is cls, (key, source)
             entries = {item.name for item in refs if item.owner == cls.__name__}
+            if is_dataclass(cls):
+                expected = {f.name for f in fields(cls) if f.init and not f.name.startswith("_")}
+                found = {m.name for m in refs if m.kind == "数据字段" and m.owner == cls.__name__}
+                assert expected == found, (cls.__name__, expected ^ found)
             for name, attr in vars(cls).items():
                 if not name.startswith("_") and (
                     isinstance(attr, (property, Signal, staticmethod, classmethod))
@@ -80,6 +89,7 @@ def main():
             target = getattr(module, name)
             if not name.startswith("_") and (inspect.isclass(target) or inspect.isfunction(target)):
                 assert target in documented, (module.__name__, name)
+    assert counts["数据字段"] >= 254
     assert counts["实例属性"] >= 37
     assert QApplication.instance() is None
     assert counts["信号"] >= 140 and counts["方法"] >= 960

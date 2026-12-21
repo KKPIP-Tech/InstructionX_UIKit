@@ -50,6 +50,9 @@ def check_locations(w):
         "PaintContributionHost.paint_error": "PaintContributionHost.paint_error",
         "ShortcutManager.conflict_detected": "ShortcutManager.conflict_detected",
         "TopNavBar.menu_buttons": "TopNavBar.menu_buttons",
+        "TraceSpan.parent_id": "TraceSpan.parent_id",
+        "Attachment.thumbnail": "Attachment.thumbnail",
+        "Pin.multi": "Pin.multi",
     }
     for query, anchor in cases.items():
         edit.setText(query)
@@ -122,6 +125,16 @@ def check_owners(w):
     w.back()
     settle()
     assert panel.state() == state and panel._selected.member.name == "unregistered"
+    w.navigate("trace_waterfall")
+    settle()
+    fields = w._stack._current.article.api
+    fields.owner.setCurrentText("TraceSpan")
+    fields.kind.setCurrentText("属性")
+    fields.search.setText("父调用")
+    settle()
+    assert [row.member.anchor for row in fields._drawn] == ["TraceSpan.parent_id"]
+    fields._drawn[0].click()
+    assert fields._detail.findChild(CodeSample).text.toPlainText() == "parent_id: str = ''"
     w.navigate("button")
     settle()
     assert not w._stack._current.article.api.owner.isVisible()
