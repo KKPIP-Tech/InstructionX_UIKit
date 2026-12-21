@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """从公开的 UIKit 类型派生手册签名，Qt 的通用入口只收录与示例有关的部分。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from functools import lru_cache
 import inspect
 import re
@@ -255,6 +255,23 @@ def _describe(cls, name, raw) -> Member:
     return Member(owner, name, kind, signature, summary, detail)
 
 
+def _data_fields(cls):
+    """单独展示可由调用方传入的字段，避免把默认值和类型再抄一遍。"""
+    if not is_dataclass(cls):
+        return
+    from .data_fields import field_note
+
+    signature = inspect.signature(cls)
+    owner = cls.__name__
+    for field in fields(cls):
+        if field.name.startswith("_") or field.name not in signature.parameters:
+            continue
+        parameter = signature.parameters[field.name]
+        single = signature.replace(parameters=[parameter], return_annotation=inspect.Signature.empty)
+        text = single.format(quote_annotation_strings=False)[1:-1].removeprefix("*, ")
+        yield Member(owner, field.name, "数据字段", _clean(text), field_note(owner, field.name))
+
+
 @lru_cache(maxsize=256)
 def reference(key: str) -> tuple[Member, ...]:
     """延迟提取声明，不实例化控件，也不读取用户的应用数据。"""
@@ -275,6 +292,7 @@ def reference(key: str) -> tuple[Member, ...]:
         elif i == 0 and name == topic.name:
             summary = topic.summary
         result.append(Member(name, name, kind, signature, summary, detail))
+        result.extend(_data_fields(cls))
         for method, raw in exports(cls).items():
             result.append(_describe(cls, method, raw))
         for signature, description in ATTRIBUTES.get(name, ()):
