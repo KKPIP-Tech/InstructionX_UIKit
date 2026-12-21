@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""InstructionX_UIKit · Demo 演示应用入口。
+"""InstructionX UIKit 原生开发手册入口。
 
 用法::
 

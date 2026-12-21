@@ -82,9 +82,9 @@ def _exercise() -> int:
 
     failures: list[str] = []
 
-    # ---- 1. 初始页：构造期 select_first() 应已选中第一个叶子页 ----
-    if win._current is None:
-        failures.append("初始化后未选中任何页面（select_first 未生效）")
+    # 首次打开只加载手册首页。
+    if win._current != "home":
+        failures.append("初始化后未显示手册首页")
     else:
         print(f"[ok] 初始页 = {win._current}")
 
@@ -92,8 +92,11 @@ def _exercise() -> int:
     leaves = win.nav_leaves()
     clicked = 0
     for key, _title, item in leaves:
+        win._sidebar.reveal(key)
+        _pump(app, 20)
         if not item.isVisible():
-            continue
+            failures.append(f"展开分类后无法看到 {key!r}")
+            break
         _click(app, item)
         if win._current != key:
             failures.append(f"点击 {key!r} 后当前页为 {win._current!r}")

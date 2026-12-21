@@ -129,7 +129,7 @@ class _Header(QWidget):
         self.fold.update()
 
 
-class Sidebar(QWidget):
+class Sidebar(QFrame):
     """分类树、按名称筛选和键盘定位。"""
 
     navigate_requested = Signal(str)
@@ -207,6 +207,11 @@ class Sidebar(QWidget):
         self._scroll.setStyleSheet("QScrollArea#manualList {background: transparent; border: none;}")
         self._scroll.viewport().setAutoFillBackground(False)
         self._content.setAutoFillBackground(False)
+        self._content.setObjectName("manualEntries")
+        self._content.setAttribute(Qt.WA_StyledBackground)
+        self._content.setStyleSheet(
+            f"QWidget#manualEntries {{background: {T('color.bg.subtle')};}}"
+        )
 
     def _make_search(self):
         host = QWidget(self)
