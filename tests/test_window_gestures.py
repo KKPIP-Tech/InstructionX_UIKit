@@ -119,7 +119,9 @@ def _():
                 send_mouse(bar, QEvent.MouseButtonPress, press)
                 assert dialog._drag is not None
                 send_mouse(bar, QEvent.MouseMove, dest)
-                wait_for_scene(lambda: bar.mapToGlobal(local) == dest, "对话框标题栏移动")
+                wait_for_scene(lambda: (bar.mapToGlobal(local) == dest
+                                        and handle.geometry() == dialog.geometry()),
+                               "对话框和原生窗口同时移动到标题栏的目标位置")
                 assert dialog.size() == origin.size()
                 if end == QEvent.MouseButtonRelease:
                     send_mouse(bar, end, dest)

@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """顶层窗口缩放与工作区变动、布局优先级和监听清理。"""
 
+import gc
 import os
 from pathlib import Path
 import sys
+import weakref
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow
 from shiboken6 import isValid
 
 from InstructionX_UIKit import AutoHideDockWidget, FloatingPanel, set_screen_adaptation
+from InstructionX_UIKit._screen import window_screen
 from InstructionX_UIKit.desktop.screen_adaptation import _ScreenAdaptation, _increment_base
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
@@ -39,7 +42,7 @@ def check_window(app, window):
     QTest.qWait(110)
     assert len(guard._bindings) == 2
     normal = window.size()
-    screen = window.screen()
+    screen = window_screen(window)
     native = screen.availableGeometry()
     smaller = QRect(native.topLeft(), QSize(420, 320))
 
@@ -124,10 +127,33 @@ def check_increment():
     print("[通过] 分数缩放窗口步长、宿主自定义约束及停用后的恢复")
 
 
+def check_shared_screens(app):
+    """带事件过滤器的窗口被回收，别的窗口仍须能使用同一块屏幕。"""
+    from demo.window_host import WindowHost
+
+    screens = app.screens()
+    for _ in range(8):
+        window = WindowHost()
+        passive(window)
+        window.show()
+        app.processEvents()
+        assert window_screen(window) in screens
+        reference = weakref.ref(window)
+        window.close()
+        del window
+        gc.collect()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert reference() is None
+        assert all(isValid(screen) for screen in screens)
+        assert app.screens() == screens
+    print("[通过] 关闭与回收窗口后，应用共享的屏幕仍然有效")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
     with checked_callbacks():
+        check_shared_screens(app)
         check_increment()
         for window in (QMainWindow(), FloatingPanel("独立面板"), AutoHideDockWidget("目录")):
             check_window(app, window)
