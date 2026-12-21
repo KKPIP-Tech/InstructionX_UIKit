@@ -44,6 +44,27 @@ def resize(view, width, height=510):
             assert area.horizontalScrollBar().maximum() == 0, (view, area, width)
 
 
+def check_embedded_widths():
+    # 使用普通父布局，让 Qt 实际结合子控件的 minimumSizeHint() 约束窗口。
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    for key, _, _, build, height in pages._LAYOUTS:
+        host = QWidget()
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(0, 0, 0, 0)
+        scene = build()
+        layout.addWidget(scene)
+        try:
+            for width in (1090, 390, 1080):
+                resize(host, width, height)
+                assert scene.width() == width, (key, width, scene.width())
+                assert scene.minimumSizeHint().width() <= 390, (key, scene.minimumSizeHint())
+        finally:
+            host.close()
+            delete(host)
+            settle()
+
+
 def check_library():
     view = pages._build_top_nav_bar()
     resize(view, 1080)
@@ -348,6 +369,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     cases = [
+        check_embedded_widths,
         check_library,
         check_drafts,
         check_reader,
