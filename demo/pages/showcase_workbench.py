@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date
 from enum import Enum
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QColor, QPen
 from PySide6.QtWidgets import (
     QComboBox,
@@ -143,13 +143,22 @@ class ShowcaseWorkbench(QMainWindow):
         theme_combo.addItem("亮色", "light")
         theme_combo.addItem("暗色", "dark")
         theme_combo.addItem("跟随系统", "system")
-        theme_combo.currentIndexChanged.connect(
-            lambda index: ThemeManager.instance().set_mode(
-                theme_combo.itemData(index)
-            )
-        )
+        self._theme_combo = theme_combo
+        self._sync_theme()
+        theme_combo.currentIndexChanged.connect(self._select_theme)
+        ThemeManager.instance().theme_changed.connect(self._sync_theme)
         toolbar.addWidget(theme_combo)
         toolbar.addWidget(self._status)
+
+    def _sync_theme(self) -> None:
+        """保留跟随系统的选择，同时响应工作台之外的主题修改。"""
+        combo = self._theme_combo
+        with QSignalBlocker(combo):
+            combo.setCurrentIndex(combo.findData(ThemeManager.instance().mode))
+
+    def _select_theme(self, index: int) -> None:
+        if index >= 0:
+            ThemeManager.instance().set_mode(self._theme_combo.itemData(index))
 
     def _build_tabs(self) -> None:
         tabs = self._workspace.tab_workspace
