@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from InstructionX_UIKit import set_screen_adaptation
+from InstructionX_UIKit._theme_refresh import defer_update
 from InstructionX_UIKit.components import Button
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import MONO_FAMILY
@@ -33,6 +34,8 @@ class _PythonColors(QSyntaxHighlighter):
         ThemeManager.instance().theme_changed.connect(self._refresh)
 
     def _refresh(self):
+        if defer_update(self._refresh):
+            return
         for key, role in (("keyword", "primary"), ("type", "primary"),
                           ("value", "success"), ("comment", "text.tertiary")):
             fmt = QTextCharFormat()

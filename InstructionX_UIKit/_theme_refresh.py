@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """更新应用级样式后按父子顺序为已初始化的控件刷新一次。"""
 
+from weakref import WeakKeyDictionary
+
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
@@ -13,6 +15,7 @@ class DeferredStyle(QObject):
         super().__init__(page)
         self.inactive = False
         self.pending = False
+        self._updates = WeakKeyDictionary()
         page._uik_deferred_style = self
 
     def suspend(self):
@@ -25,12 +28,37 @@ class DeferredStyle(QObject):
         if self.pending:
             self.pending = False
             refresh_tree(self.parent())
+        updates, self._updates = self._updates, WeakKeyDictionary()
+        for target, (method, args) in updates.items():
+            if isValid(target):
+                method(target, *args)
+
+
+def defer_update(slot, *args) -> bool:
+    """只合并显式挂起子树中的主题回调，每个接收者至多保存一次。
+
+    调用方传入 QObject 的绑定方法及主题参数。只弱引用接收者，页面
+    隐藏期间删除或替换的编辑器、文档等不会因待办刷新而延长生命周期。
+    """
+    target = slot.__self__
+    current = target
+    while current is not None:
+        scope = getattr(current, "_uik_deferred_style", None)
+        if scope is not None:
+            if scope.inactive and current.isHidden():
+                scope._updates[target] = (slot.__func__, args)
+                return True
+            return False
+        if isinstance(current, QWidget) and current.isWindow() and not _closed_popup(current):
+            break
+        current = QObject.parent(current)
+    return False
 
 
 def _closed_popup(widget: QWidget) -> bool:
     # 关闭的选择列表也是顶层窗口。跟随所属控件刷新，确保下次展开前
     # 已有正确的行高。可见弹层与独立窗口仍走各自的顶层刷新入口。
-    return (widget.windowType() == Qt.Popup and not widget.isVisible()
+    return (widget.windowType() in (Qt.Popup, Qt.ToolTip) and not widget.isVisible()
             and widget.parentWidget() is not None)
 
 

@@ -86,6 +86,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QTextBrowser
 from shiboken6 import isValid
 
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
 from ..tokens import FONT_FAMILY, MONO_FAMILY, _families, _ui_font
 from .math_render import MathRenderHub
@@ -1375,7 +1376,8 @@ a {{ color: {T("color.primary")}; }}
         是进程级单例，绑定方法以视图为接收上下文，视图销毁时 PySide6
         自动断开，避免连接残留与对已销毁对象的回调。
         """
-        self._render()
+        if not defer_update(self._on_theme_changed):
+            self._render()
 
     def _on_anchor_clicked(self, url: QUrl) -> None:
         self.linkActivated.emit(url.toString())
