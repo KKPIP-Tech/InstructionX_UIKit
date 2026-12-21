@@ -21,8 +21,7 @@ from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.theme import ThemeManager
-from run_canvas_line_features import series_ink_bbox
+from InstructionX_UIKit.theme import T, ThemeManager
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -84,6 +83,18 @@ def center_rgb(image, point):
     return pixels[round(point.y() * dpr), round(point.x() * dpr), :3]
 
 
+def visible_bounds(image):
+    """对齐后的图像仍可能有单通道 1 级舍入噪声，单独验证外沿没有可见内容。"""
+    assert not image.isNull()
+    pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+        image.height(), image.width(), 4)
+    rgb = np.array(QColor(T("color.bg.base")).getRgb()[:3], dtype=np.int16)
+    delta = np.abs(pixels[:, :, :3] - rgb).max(axis=2)
+    ys, xs = np.where(delta > 1)
+    assert len(xs) > 100
+    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+
+
 def assert_matches(viewport, chart, name, points=()):
     actual = grab(viewport)
     expected = reference(chart, viewport.devicePixelRatioF())
@@ -91,8 +102,7 @@ def assert_matches(viewport, chart, name, points=()):
     destination.mkdir(parents=True, exist_ok=True)
     actual.save(str(destination / f"{name}.png"))
     expected.save(str(destination / f"{name}_reference.png"))
-    actual_bbox, expected_bbox = series_ink_bbox(actual), series_ink_bbox(expected)
-    assert actual_bbox is not None and expected_bbox is not None, name
+    actual_bbox, expected_bbox = visible_bounds(actual), visible_bounds(expected)
     assert all(abs(a - b) <= 2 for a, b in zip(actual_bbox, expected_bbox)), (
         name, actual_bbox, expected_bbox)
     for point in points:
@@ -124,9 +134,21 @@ def rotated_label_bbox(image, renderer, node, commands):
               & (angle > node.a0 + 1) & (angle < node.a1 - 1))
     bg = np.array(QColor(node.color).getRgb()[:3])
     coverage = (pixels[:, :, :3].mean(axis=2) - bg.mean()) / (255 - bg.mean())
-    ys, xs = np.where(inside & (coverage >= 0.5))
-    assert len(xs) > len(node.name) * 10, (node.name, len(xs))
-    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+    # 角度旋转后单个笔画可能被分摊到两列像素。保留实心笔画门槛，
+    # 以累计覆盖率计算墨迹边界，避免把最外一根细笔画丢掉。
+    weights = np.where(inside, np.clip(coverage, 0.0, 1.0), 0.0)
+    assert np.count_nonzero(weights >= 0.5) > len(node.name) * 10, node.name
+    total = float(weights.sum())
+
+    def extent(values):
+        mass = np.cumsum(values)
+        return (int(np.searchsorted(mass, total * 0.01)),
+                int(np.searchsorted(mass, total * 0.99)))
+
+    x1, x2 = extent(weights.sum(axis=0))
+    y1, y2 = extent(weights.sum(axis=1))
+    center = [float((axis * weights).sum() / total) for axis in (col, row)]
+    return [x1, y1, x2, y2], center, total
 
 
 def hover(viewport, pos):
@@ -229,8 +251,13 @@ def _():
         for node in renderer._nodes:
             if not node.name:
                 continue
-            actual_label = rotated_label_bbox(actual, renderer, node, model._scene.commands)
-            expected_label = rotated_label_bbox(expected, renderer, node, model._scene.commands)
+            actual_label, center_a, mass_a = rotated_label_bbox(
+                actual, renderer, node, model._scene.commands)
+            expected_label, center_b, mass_b = rotated_label_bbox(
+                expected, renderer, node, model._scene.commands)
+            assert all(abs(a - b) <= 1.25 for a, b in zip(center_a, center_b)), (
+                node.name, center_a, center_b)
+            assert 0.85 <= mass_a / mass_b <= 1.15, (node.name, mass_a, mass_b)
             assert all(abs(a - b) <= 2 for a, b in zip(actual_label, expected_label)), (
                 node.name, actual_label, expected_label)
             try:
