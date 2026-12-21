@@ -167,7 +167,8 @@ def check_large_mask(dpr):
         painter = QPainter(image)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         painter.setOpacity(1.0 if aligned else 0.78)
-        target = (QRectF(0, 0, cache._width / dpr, cache._height / dpr) if aligned else
+        target = (QRectF(offset / dpr, (offset + 2) / dpr,
+                         cache._width / dpr, cache._height / dpr) if aligned else
                   QRectF(offset, offset + 1, w + pad * 2, h + pad * 2))
         cache.draw(painter, cache.frame(radius, color), target)
         painter.end()
@@ -202,9 +203,11 @@ def check_large_mask(dpr):
             error = np.abs(draw(cache, radius, offset) - draw(reference, radius, offset))
             assert error.max() <= 3 and error.mean() < 0.15, (
                 dpr, shape, radius, error.max(), error.mean())
-        direct = np.abs(draw(cache, 18.5, 0, True) - draw(reference, 18.5, 0, True))
-        assert direct.max() <= 1 and direct.mean() < 0.005, (
-            dpr, shape, "直边平铺", direct.max(), direct.mean())
+        for radius, offset in ((18.5, 0), (1.5, 2.5), (0.25, -0.5)):
+            direct = np.abs(draw(cache, radius, offset, True) -
+                            draw(reference, radius, offset, True))
+            assert direct.max() <= 1 and direct.mean() < 0.005, (
+                dpr, shape, "直边平铺", offset, direct.max(), direct.mean())
         check_cache_bounds(cache, 1024 ** 2)
         if shape == "圆角" and dpr <= 2:
             cache = _shadow.ShadowFrames(pm, 64)
