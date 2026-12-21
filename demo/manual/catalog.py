@@ -84,12 +84,7 @@ def _topic(group: str, key: str, text: str) -> Topic:
     else:
         name = PAGE_CLASSES.get(key, text.split()[0])
         title = text.removeprefix(name).strip()
-    entry = lessons().get(key)
-    if entry:
-        summary = entry.summary
-    else:
-        from ..pages.layouts import _LAYOUTS
-        summary = next(desc for ident, _, desc, *_ in _LAYOUTS if ident == key)
+    summary = lessons()[key].summary
     return Topic(key, group, name, title, summary)
 
 

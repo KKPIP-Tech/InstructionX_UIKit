@@ -77,7 +77,7 @@ NAV = [
         ("tokens", "设计令牌总览", tokens.create_page),
         ("icon_library", "图标库", icon_library.create_page),
     ]),
-    ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),  # 布局页自带「用法」分区
+    ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
     ("inputs", "组件 · 输入", inputs.INPUT_PAGES),
     ("display", "组件 · 展示", display.DISPLAY_PAGES),
     ("data_views", "数据视图", [

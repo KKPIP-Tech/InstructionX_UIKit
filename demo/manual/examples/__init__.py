@@ -12,7 +12,7 @@ from typing import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from . import basics, data, desktop, display, editors, feedback, inputs
+from . import basics, data, desktop, display, editors, feedback, inputs, layouts
 
 
 def _frame(content):
@@ -95,5 +95,5 @@ def _entries(module: ModuleType):
 @lru_cache(maxsize=1)
 def lessons() -> dict[str, Lesson]:
     """索引不创建窗口。仅在点击运行时实例化示例。"""
-    modules = (basics, data, desktop, display, editors, feedback, inputs)
+    modules = (basics, data, desktop, display, editors, feedback, inputs, layouts)
     return {key: entry for module in modules for key, entry in _entries(module)}
