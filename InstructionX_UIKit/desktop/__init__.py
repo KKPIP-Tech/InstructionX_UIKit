@@ -2,6 +2,7 @@
 """UIKit 桌面工作区的无 QWidget 布局模型。"""
 
 from .layout import PanelPlacement, WorkspaceLayout
+from .screen_adaptation import set_screen_adaptation
 from .persistence import LayoutPersistence
 from .dock import AutoHideDockWidget, DockManager, DockPanelSpec, MissingDockPanel
 from .tab_workspace import TabWorkspace
@@ -56,7 +57,7 @@ __all__ = [
     "PanelPlacement", "WorkspaceLayout", "LayoutPersistence",
     "DockPanelSpec", "MissingDockPanel", "AutoHideDockWidget", "DockManager",
     "TabWorkspace",
-    "FloatingPanel",
+    "FloatingPanel", "set_screen_adaptation",
     "CommandSpec", "CommandRegistry",
     "ShortcutManager", "FocusManager",
     "DragDropManager", "DragDropPayload", "ClipboardManager",

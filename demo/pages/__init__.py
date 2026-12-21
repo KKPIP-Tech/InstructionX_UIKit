@@ -175,7 +175,7 @@ USAGE = {
     "bottom_panel": 'from InstructionX_UIKit.desktop import BottomPanel\npanel = BottomPanel("输出", output)\npanel.set_panel_visible(True)\nprevious = panel.set_content(note)  # 宿主复用或销毁原内容',
     "floating_panel": 'from InstructionX_UIKit.desktop import FloatingPanel\npanel = FloatingPanel(title, content, parent=window)\npanel.show_panel()\nsaved = panel.geometry_state()\npanel.restore_geometry(saved)',
     "command_palette": 'from InstructionX_UIKit.desktop import CommandPalette, CommandRegistry, CommandSpec\ncommands = CommandRegistry(window)\ncommands.register(CommandSpec(command_id, title), callback)\npalette = CommandPalette(commands, parent=window)\npalette.open_palette()',
-    "showcase_workbench": 'snapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)\ntasks.set_status_labels(status_labels)  # TaskPanel 展示宿主提供的状态文案',
+    "showcase_workbench": 'from InstructionX_UIKit import set_screen_adaptation\nset_screen_adaptation(window)  # 让工作台适应屏幕可用区和缩放变化\nsnapshot = docks.save_layout(include_toolbars=True)\ndocks.restore_layout(snapshot, show_missing=True, include_toolbars=True)\ntasks.set_status_labels(status_labels)  # TaskPanel 展示宿主提供的状态文案',
 }
 
 

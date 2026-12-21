@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 from ._window_geometry import restore_client_geometry
+from .screen_adaptation import set_screen_adaptation
 from .layout import _DOCK_STATE_LIMIT, PanelPlacement, WorkspaceLayout
 
 __all__ = [
@@ -170,6 +171,7 @@ class AutoHideDockWidget(QDockWidget):
 
     def __init__(self, title: str, parent=None) -> None:
         super().__init__(title, parent)
+        set_screen_adaptation(self)
         self._content: QWidget | None = None
         self._title_bar: _AutoHideTitleBar | None = None
         self._auto_hide_enabled = False

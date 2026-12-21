@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.theme import T
 from ._window_geometry import restore_client_geometry
+from .screen_adaptation import set_screen_adaptation
 
 __all__ = ["FloatingPanel"]
 
@@ -27,6 +28,7 @@ class FloatingPanel(QDialog):
     def __init__(self, title: str = "", content: QWidget | None = None, parent=None):
         flags = Qt.Tool | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
         super().__init__(parent, flags)
+        set_screen_adaptation(self)
         self.setModal(False)
         self.setWindowTitle(str(title))
         self._content: QWidget | None = None
