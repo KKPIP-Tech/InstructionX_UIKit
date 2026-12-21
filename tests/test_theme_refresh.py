@@ -112,6 +112,12 @@ def check_pages(app, theme):
     page = window._stack._current
     edit = page.findChild(LineEdit)
     edit.setText("切换前的草稿")
+    combo = ComboBox(["首项", "中间", "末项"], parent=page)
+    combo.ensurePolished()
+    view = combo.view()
+    observer = Seen(view)
+    observer.ensurePolished()
+    observer.hide()
     probe = Seen(page)
     probe.ensurePolished()
     floating = Seen(page, window=True)
@@ -125,21 +131,22 @@ def check_pages(app, theme):
         app.processEvents()
         active = Seen(window._stack._current)
         active.ensurePolished()
-        active.changes = floating.changes = probe.changes = 0
+        observer.changes = active.changes = floating.changes = probe.changes = 0
         original = page.verticalScrollBar()
         original.setValue(min(original.maximum(), 125))
         position = original.value()
         for i in range(3):
             window._theme_seg.set_current(1 - window._theme_seg.current(), animate=False)
             app.processEvents()
-            assert probe.changes == 0
+            assert probe.changes == observer.changes == 0
             for widget in (active, floating):
                 assert widget.changes == i + 1
                 assert widget.palette().color(QPalette.Window) == QColor(T("color.bg.base"))
         window.navigate("line_edit")
         # 在显示调用返回的同一时刻核对颜色，不能靠下一轮定时器再补刷新。
         assert window._stack._current is page
-        assert probe.changes == 1
+        assert probe.changes == observer.changes == 1
+        assert view.palette().color(QPalette.Text) == QColor(T("color.text.primary"))
         assert edit.text() == "切换前的草稿"
         assert edit.palette().color(QPalette.Text) == QColor(T("color.text.primary"))
         app.processEvents()
