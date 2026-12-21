@@ -18,6 +18,7 @@ from demo.main_window import MainWindow
 from demo.pages import USAGE, docking, workspaces
 from InstructionX_UIKit.desktop import AutoHideDockWidget, MissingDockPanel, set_screen_adaptation
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import wait_for_scene
 
 
 def open_example(window, key, cls, component):
@@ -184,6 +185,8 @@ def check_docks(window):
     assert demo.tools in demo.host.tabifiedDockWidgets(demo.outline)
     demo.split_button.click()
     QApplication.processEvents()
+    wait_for_scene(lambda: demo.host.height() >= demo.host.sizeHint().height(),
+                   "滚动页扩展至上下分栏的完整高度")
     assert demo.outline.geometry().bottom() < demo.tools.y()
     demo.host.resizeDocks([demo.outline, demo.tools], [128, 170], Qt.Vertical)
     QApplication.processEvents()
@@ -223,6 +226,7 @@ def check_dock_sizes():
         window.resize(*size)
         window.show()
         try:
+            assert QTest.qWaitForWindowExposed(window, 3000)
             check_docks(window)
         finally:
             window.close()

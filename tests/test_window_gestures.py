@@ -39,7 +39,9 @@ def check(name):
 def make_host():
     host = WindowHost()
     host.show()
-    app.processEvents()
+    assert QTest.qWaitForWindowExposed(host, 3000)
+    wait_for_scene(lambda: host.geometry() == host.windowHandle().geometry(),
+                   "窗口管理器确定无边框窗口的位置与大小")
     return host
 
 
