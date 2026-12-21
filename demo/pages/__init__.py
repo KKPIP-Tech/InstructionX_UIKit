@@ -134,7 +134,7 @@ USAGE = {
                 'pop.show_for(anchor, placement="bottom")'),
     "markdown_view": 'MarkdownView("# 标题\\n正文")  # append_markdown(chunk) 流式追加',
     # -- 组件 · 反馈 ------------------------------------------------------
-    "tabs": 'Tabs(variant="line")  # addTab("标签一", widget)',
+    "tabs": 'Tabs(variant="line")  # addTab(widget, "标签一")',
     "anchor": 'Anchor()  # set_items([(key, title, target_widget), ...])',
     "breadcrumb": 'Breadcrumb(items=["首页", "列表", "详情"])',
     "dropdown": 'DropdownButton("更多操作")  # set_items([...]) 或 add_item(...)',
