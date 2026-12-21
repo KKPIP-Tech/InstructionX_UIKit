@@ -27,10 +27,19 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     theme = ThemeManager.instance()
     theme.apply(app)
-    w = AttachmentComposer()
+    w = AttachmentComposer(text="预填草稿", placeholder="清空后才能看到的占位提示")
     w.setAttribute(Qt.WA_ShowWithoutActivating)
     w.resize(390, w.sizeHint().height())
     w.show()
+    w.editor().setReadOnly(True)
+    app.processEvents()
+    before = w.editor().viewport().grab().toImage()
+    w.set_placeholder("")
+    assert before == w.editor().viewport().grab().toImage() and not w.editor().fade.value
+    w.editor().setReadOnly(False)
+    w.set_placeholder("描述附件")
+    w.set_text("")
+    assert w.editor().fade.target == 1
     QTest.qWait(60)
     assert not w.attachments() and not w.text() and not w.submit()
     assert not w.mode() and not w.model() and not w.assist()
@@ -104,6 +113,7 @@ def main():
     w.set_reduced_motion(True)
     w.clear()
     assert not w.text() and not w.attachments() and w.mode() == "改写说明"
+    assert w.editor().fade.value == 1
     for method, args in ((w.set_mode, "未知"), (w.set_model, "未知"), (w.set_presentation, "无效"),
                          (w.set_models, ["同名", "同名"]), (w.set_modes, [""])):
         try:
