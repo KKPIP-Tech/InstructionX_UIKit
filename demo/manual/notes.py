@@ -296,12 +296,57 @@ NOTES = {
         "regenerateRequested": "请求重新生成指定消息，宿主决定如何获取内容。",
         "continueRequested": "请求继续生成指定消息，后续内容由宿主追加。",
     },
+    "ChartOptionModel": {"option_changed": "配置变更后给出独立的选项快照，修改它不影响原模型。"},
+    "ChartAnimation": {
+        "stop": "停止当前动画。",
+        "is_running": "检查动画是否正在播放。",
+    },
+    "Title": {
+        "set_option": "设置标题与副标题的内容和样式。",
+        "subtext": "读取副标题文字。",
+        "paint": "在给定的逻辑矩形内绘制标题和副标题。",
+    },
+    "Legend": {
+        "set_option": "配置图例的可见性、排列方向与位置。",
+        "set_items": "传入名称和备用颜色的二元组序列。",
+        "shown": "检查图例是否启用且有条目可以显示。",
+        "orient": "读取图例排列方向，值为 horizontal 或 vertical。",
+        "toggle": "按系列名称请求切换显隐状态。",
+        "paint": "按既有布局绘制图例文字和色块。",
+    },
+    "Tooltip": {
+        "set_option": "配置提示框的可见性和触发方式。",
+        "shown": "读取配置是否允许显示提示。",
+        "trigger": "读取提示的触发方式。",
+        "active": "检查当前是否有活动提示。",
+        "hide": "清除当前提示和关联标记。",
+        "paint": "在图表上绘制当前提示。",
+    },
     "ChartWidget": {
         "is_series_visible": "检查目标系列是否处于可见状态。",
     },
     "LinePrimitiveView": {
         "frame_submitted": "视口提交一帧时发出，不代表显示器已呈现此帧。",
         "backend_changed": "绘制后端切换时报告当前后端名。",
+    },
+    "PinDirection": {"PinDirection": "引脚方向。Input 用于输入，Output 用于输出。"},
+    "EdgeWidget": {
+        "hovered": "连线是否处在悬停状态。",
+        "selected": "连线是否处在选中状态。",
+        "flowing": "当前是否在连线上显示流动效果。",
+    },
+    "NodeCreationMenu": {"type_chosen": "选定节点后传出类型名，交给宿主创建节点。"},
+    "NodeContextMenu": {
+        "rename_requested": "请求修改指定节点的标题。",
+        "duplicate_requested": "请求复制指定节点。",
+        "disconnect_requested": "请求断开与指定节点相连的所有边。",
+        "delete_requested": "请求删除指定节点。",
+        "properties_requested": "请求查看或编辑指定节点的属性。",
+    },
+    "ExecutionController": {
+        "node_started": "节点进入运行状态时给出节点 ID。",
+        "node_finished": "节点完成时给出节点 ID 和用时毫秒数。",
+        "finished": "所有运行中的节点都结束后发出，包含执行失败的情况。",
     },
     "BlueprintCanvas": {
         "node_moved": "报告已移动的节点 ID 及其场景坐标。",
@@ -322,6 +367,19 @@ NOTES = {
     "BlueprintNode": {
         "changed": "标题、引脚、属性或位置等数据变化时通知画布。",
         "status_changed": "节点执行状态改变时传出新状态。",
+    },
+    "Gutter": {
+        "breakpoint_clicked": "点击断点位置时给出行号，从 1 开始。",
+        "fold_clicked": "点击折叠箭头时给出行号，从 1 开始。",
+    },
+    "FindReplaceBar": {
+        "close_requested": "请求关闭查找栏并返回编辑区。",
+        "pattern": "读取要查找的文本。",
+        "replacement": "读取用于替换的文本。",
+    },
+    "CompletionPopup": {
+        "item_chosen": "确认候选项时给出要插入的文本。",
+        "count": "读取补全列表中的候选项数量。",
     },
     "CodeEditor": {
         "cursor_position_changed": "光标移动后报告当前行号和列号。",
