@@ -41,8 +41,9 @@ class _ExampleCode(QWidget):
         self.entry = entry
         if entry:
             self.summary.setText(entry.summary)
-            form = card.panel.form if hasattr(card, "panel") else card.form
-            self._connection = form.changed.connect(self.refresh)
+            if card is not None:
+                form = card.panel.form if hasattr(card, "panel") else card.form
+                self._connection = form.changed.connect(self.refresh)
             self.refresh()
 
     def refresh(self, *_):
@@ -72,6 +73,12 @@ class Chooser(QWidget):
         article.layout.insertWidget(1, self)
 
     def _register(self, examples):
+        if self.article.key == "basic_widgets":
+            from .native_examples import section_index
+            for entry in examples:
+                section = self.article._sections[section_index(entry.group)]
+                self._targets[entry.name] = (section, None, None)
+            return
         cards = []
         for box in self.article._sections:
             for grid in box.findChildren(ResponsiveCardGrid):
@@ -146,14 +153,18 @@ class Chooser(QWidget):
                 self._codes[grid].hide()
             elif not entry or self._targets[name][1] is not grid:
                 grid.focus_card()
-            self._buttons[self._current.name].show()
+            if self._current.name in self._buttons:
+                self._buttons[self._current.name].show()
         self._current = entry
         index = list(self.entries).index(name) + 1 if entry else 0
         with QSignalBlocker(self.choices):
             self.choices.setCurrentIndex(index)
         for link in (self.previous, self.next, self.all):
             link.setVisible(entry is not None)
-        self.notes.setVisible(entry is not None)
+        self.notes.setVisible(bool(entry and entry.detail))
+        for widget in article._intro_widgets:
+            widget.setVisible(entry is None)
+        article._code_link.target = "当前代码" if entry else "使用方法"
         article.anchors[:] = self._normal
         if not entry:
             for section in article._sections:
@@ -164,10 +175,14 @@ class Chooser(QWidget):
         self.previous.target = self.choices.itemData(index - 1) or ""
         self.next.target = self.choices.itemData(index + 1) or ""
         box, grid, card = self._targets[name]
-        self._buttons[name].hide()
+        if name in self._buttons:
+            self._buttons[name].hide()
         for section in article._sections:
             section.setVisible(section is box)
-        if grid not in self._codes:
+        if card is None and grid not in self._codes:
+            self._codes[grid] = _ExampleCode(article.root)
+            article.layout.insertWidget(article.layout.indexOf(self.notes), self._codes[grid])
+        elif grid not in self._codes:
             self._codes[grid] = _ExampleCode(grid or box)
             if grid is None:
                 box.layout().addWidget(self._codes[grid])
@@ -177,11 +192,14 @@ class Chooser(QWidget):
             companion.show()
         else:
             grid.focus_card(card, companion)
-        self.signature.set_literal(entry.signature, title=entry.label)
-        self.detail.setText(entry.detail)
+        if entry.detail:
+            self.signature.set_literal(entry.signature, title=entry.label)
+            self.detail.setText(entry.detail)
         current = [(name, widget) for name, widget in self._normal
-                   if widget not in article._sections]
-        current[1:1] = [(entry.label, self), ("参数与行为", self.notes)]
+                   if widget not in article._sections and widget not in article._intro_widgets]
+        current[1:1] = [(entry.label, self), ("当前代码", companion)]
+        if entry.detail:
+            current.insert(3, ("参数与行为", self.notes))
         article.anchors[:] = current
         article.scroll_to(self)
         return True

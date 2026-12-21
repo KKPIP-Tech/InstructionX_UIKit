@@ -94,17 +94,20 @@ class Article(QObject):
             self.anchors.append((caption, section))
 
     def _make_lesson(self):
+        first = self.layout.count()
         self.layout.addSpacing(T("space.1"))
         self.layout.addWidget(Rule(self.root))
         heading = label(self.root, "使用方法", "title.lg", "semibold")
         self.layout.addWidget(heading)
         self.anchors.append(("使用方法", heading))
-        self._tool("查看代码", "使用方法", "code")
+        self._code_link = self._tool("查看代码", "使用方法", "code")
         self.layout.addWidget(label(self.root, self.lesson.summary, "lg", wrap=True))
         self.sample = CodeSample(self.root, self.lesson, name=self.topic.label)
         self.layout.addWidget(self.sample)
         self.layout.addWidget(label(self.root, self.lesson.action, "lg", role="secondary", wrap=True))
         self.layout.addWidget(label(self.root, self.lesson.note, "lg", role="secondary", wrap=True))
+        self._intro_widgets = [self.layout.itemAt(i).widget() for i in range(first, self.layout.count())
+                               if self.layout.itemAt(i).widget() is not None]
         if targets(self.key):
             self.api = ReferencePanel(self.key, self.root)
             self.api.located.connect(self.scroll_to)
@@ -116,6 +119,7 @@ class Article(QObject):
         link = Link(caption, anchor, self._head, symbol=symbol, scale="md")
         link.requested.connect(self.jump)
         self.tools.addWidget(link)
+        return link
 
     def _make_links(self):
         self.layout.addWidget(Rule(self.root))
