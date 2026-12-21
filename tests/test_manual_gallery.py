@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+"""验证动效画廊、单项用法、分类链接和实时参数。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit.theme import ThemeManager
+from demo.main_window import MainWindow
+from demo.manual.showcase import examples
+from demo.manual.overview import _TopicRow
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def settle():
+    for _ in range(3):
+        QApplication.processEvents()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def check_motion(window, key):
+    window.resize(1080, 720)
+    window.navigate("group/" + key)
+    settle()
+    catalog = window._stack._current
+    rows = {link.target: link for link in catalog.findChildren(_TopicRow)}
+    entries = examples(key)
+    rows[entries[0].route].click()
+    settle()
+    page = window._stack._current
+    chooser = page.article.chooser
+    assert chooser._current == entries[0]
+    _, grid, _ = chooser._targets[entries[0].name]
+    cards = grid.cards
+    edit = window._sidebar._search
+    for item in entries:
+        for text in (item.title, item.name):
+            edit.setText(text)
+            QTest.keyClick(edit, Qt.Key_Return)
+            assert chooser._current == item
+            assert window._current == key and window._location == "example/" + item.name
+        settle()
+        assert item.route in rows and window._path.title.text() == item.label
+        _, group, card = chooser._targets[item.name]
+        assert grid is group
+        assert [c for c in cards if c.isVisible()] == [card]
+        assert not page.horizontalScrollBar().maximum(), item
+        companion = chooser._codes[grid]
+        assert companion.code.text.toPlainText() == item.source(card).rstrip()
+        assert chooser.signature.text.toPlainText() == item.signature
+        if item.name == "pulse_glow":
+            card.controls["duration"].setValue(1942)
+            assert "duration=1942" in companion.code.text.toPlainText()
+            companion.full.click()
+            assert companion.code.text.toPlainText() == item.source(card, True).rstrip()
+            companion.full.click()
+            chooser.next.click()
+            window.back()
+            settle()
+            assert chooser._current == item
+    chooser.all.click()
+    settle()
+    assert grid.cols == 2 and grid.cards == cards and all(c.isVisible() for c in cards)
+    if key == "anim_property":
+        assert chooser._targets["pulse_glow"][2].opts["duration"] == 1942
+    window.resize(1440, 860)
+    settle()
+    assert grid.cols == 3 and grid.cards == cards
+    chooser._buttons[entries[0].name].click()
+    settle()
+    assert chooser._current == entries[0]
+    print(f"[通过] {len(entries)} 个动效的分类、双语直达、单项参数和宽窄屏重排")
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    with checked_callbacks():
+        w = MainWindow()
+        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        try:
+            w.show()
+            check_motion(w, "anim_property")
+            check_motion(w, "anim_painted")
+        finally:
+            w.close()
+            delete(w)
+            settle()
+
+
+if __name__ == "__main__":
+    main()
