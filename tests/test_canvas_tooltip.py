@@ -49,8 +49,8 @@ def check(name):
 
 
 def reference(chart, dpr):
-    image = QImage(round(chart.width() * dpr), round(chart.height() * dpr),
-                   QImage.Format_ARGB32_Premultiplied)
+    # 分数缩放时 Qt 对半像素向上取整，Python round 可能向偶数取整。
+    image = QImage(chart.size() * dpr, QImage.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(dpr)
     image.fill(Qt.transparent)
     chart._static_pixmap_cache = None

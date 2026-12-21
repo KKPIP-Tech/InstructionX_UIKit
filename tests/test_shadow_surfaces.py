@@ -128,7 +128,8 @@ def check_dialog(host):
     dialog = Dialog(host, title="柔影检查")
     dialog.set_text("对话框内容")
     dialog.show()
-    QApplication.processEvents()
+    # X11 可能仍在使用创建原生窗口时的临时尺寸，等首帧可呈现再量边界。
+    assert QTest.qWaitForWindowExposed(dialog, 3000)
     card = dialog._card
     before = card.size()
     dpr = dialog.devicePixelRatioF()
@@ -315,6 +316,7 @@ def main():
     host = QWidget()
     host.resize(804, 588)
     host.show()
+    assert QTest.qWaitForWindowExposed(host, 3000)
     for mode in ("light", "dark"):
         theme.set_mode(mode)
         app.processEvents()
