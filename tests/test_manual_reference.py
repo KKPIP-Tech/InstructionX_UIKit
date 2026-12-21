@@ -1,0 +1,73 @@
+# -*- coding: utf-8 -*-
+"""逐项核对公开的 UIKit 声明、继承信号和手册索引。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from collections import Counter
+import inspect
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QApplication
+
+from demo.manual.catalog import topics
+from demo.manual.reference import reference, targets
+
+
+def main():
+    counts = Counter()
+    for key in topics():
+        refs = reference(key)
+        if key in ("anim_property", "anim_painted", "basic_widgets"):
+            continue
+        assert refs, key
+        classes = {cls.__name__: cls for cls in targets(key)}
+        assert len({item.anchor for item in refs}) == len(refs)
+        for item in refs:
+            counts[item.kind] += 1
+            assert item.summary and "SPEC" not in item.summary, item
+            assert item.summary.count("（") == item.summary.count("）"), item.summary
+            assert item.signature.startswith(item.name), item.signature
+            assert " at 0x" not in item.signature and "(self," not in item.signature
+            cls = classes[item.owner]
+            raw = cls if item.name == item.owner else getattr(cls, item.name)
+            if isinstance(raw, Signal):
+                assert item.kind.endswith("信号")
+            elif item.kind == "属性":
+                assert isinstance(raw, property)
+            elif not item.kind.startswith("Qt"):
+                for parameter in inspect.signature(raw).parameters:
+                    if parameter not in ("self", "cls"):
+                        assert parameter in item.signature, item
+        for cls in classes.values():
+            entries = {item.name for item in refs if item.owner == cls.__name__}
+            for name, attr in vars(cls).items():
+                if not name.startswith("_") and (
+                    isinstance(attr, (property, Signal, staticmethod, classmethod))
+                    or (inspect.isfunction(attr) and "_" in name)
+                ):
+                    assert name in entries, (key, name)
+    assert QApplication.instance() is None
+    assert counts["信号"] >= 140 and counts["方法"] >= 960
+    for key, names in {
+        "button": {"clicked", "set_loading", "set_variant"},
+        "attachment_composer": {"set_tool_widget", "submitted", "ComposerDraft"},
+        "dot_flow": {"set_progress", "set_presentation", "advance"},
+        "charts": {"set_stream_data", "set_option"},
+        "blueprint": {"selection_settled", "add_edge", "add_input"},
+        "trace_waterfall": {"append_spans", "reveal_span", "detail_closed"},
+        "task_panel": {"task_changed", "upsert_task"},
+        "code_editor": {"set_text_async", "load_cancelled", "register_language_provider"},
+    }.items():
+        assert names <= {member.name for member in reference(key)}, key
+    print(f"[通过] {sum(counts.values())} 条声明及说明，未创建 QApplication 或示例窗口")
+
+
+if __name__ == "__main__":
+    main()
