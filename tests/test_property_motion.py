@@ -12,10 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 from PySide6.QtCore import QAbstractAnimation, QEvent, QParallelAnimationGroup
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStackedWidget, QWidget
 
 from InstructionX_UIKit.theme import ThemeManager
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.anim import property as A
 
 
@@ -134,6 +135,78 @@ def check_handle_destruction(host):
     print("[通过] 直接或延迟销毁辉光和缩放句柄时，仅最后一次释放还原控件")
 
 
+def check_glow_visibility():
+    """原控件始终隐藏，按快照所在页面和顶层窗口判定是否需要更新。"""
+    stack = QStackedWidget()
+    page = QWidget()
+    stack.addWidget(page)
+    stack.addWidget(QWidget())
+    target = QLabel("循环辉光", page)
+    target.setGeometry(72, 72, 152, 44)
+    stack.resize(450, 280)
+    stack.show()
+    assert QTest.qWaitForWindowExposed(stack, 5000)
+    running = QAbstractAnimation.Running
+    paused = QAbstractAnimation.Paused
+    try:
+        glow = A.pulse_glow(target)
+        updates = []
+        glow.valueChanged.connect(updates.append)
+        glow.setCurrentTime(370)
+        for hide, show in ((lambda: stack.setCurrentIndex(1), lambda: stack.setCurrentIndex(0)),
+                           (stack.showMinimized, stack.showNormal), (stack.hide, stack.show)):
+            hide()
+            wait_for_scene(lambda: glow.state() == paused, "隐藏后暂停辉光")
+            position = glow.currentTime()
+            updates.clear()
+            QTest.qWait(60)
+            assert not updates and glow.currentTime() == position
+            show()
+            wait_for_scene(lambda: glow.state() == running and glow.currentTime() > position,
+                           "返回页面后从原进度继续辉光")
+            assert updates
+
+        glow.pause()
+        stack.setCurrentIndex(1)
+        stack.setCurrentIndex(0)
+        assert glow.state() == paused
+        for resume in (glow.resume, lambda: glow.setPaused(False), glow.start):
+            stack.setCurrentIndex(1)
+            resume()
+            assert glow.state() == paused
+            stack.setCurrentIndex(0)
+            assert glow.state() == running
+            stack.setCurrentIndex(1)
+            glow.pause()
+            stack.setCurrentIndex(0)
+            assert glow.state() == paused
+        stack.setCurrentIndex(1)
+        glow.stop()
+        stack.setCurrentIndex(0)
+        flush()
+        assert glow.state() == QAbstractAnimation.Stopped and target.isVisible()
+        assert not page.findChildren(A._SnapshotOverlay)
+
+        stack.setCurrentIndex(1)
+        glow = A.pulse_glow(target)
+        assert glow.state() == paused
+        stack.setCurrentIndex(0)
+        assert glow.state() == running
+        glow.stop()
+        stack.setCurrentIndex(1)
+        once = A.pulse_glow(target, loops=1)
+        assert once.state() == running
+        once.setCurrentTime(once.totalDuration())
+        stack.setCurrentIndex(0)
+        flush()
+        assert target.isVisible() and not page.findChildren(A._SnapshotOverlay)
+    finally:
+        stack.close()
+        stack.deleteLater()
+        flush()
+    print("[通过] 循环辉光切页、最小化、隐藏后零回调，手动暂停和有限次数的时序保持")
+
+
 def check_parallel(host):
     label = QLabel("组合", host)
     label.show()
@@ -202,6 +275,7 @@ def main():
         check_lifetime(host)
         check_retained_handles(host)
         check_handle_destruction(host)
+        check_glow_visibility()
         check_parallel(host)
         check_filters(host)
     host.close()
