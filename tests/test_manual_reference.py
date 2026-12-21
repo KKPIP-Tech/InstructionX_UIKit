@@ -66,6 +66,17 @@ def main():
         "code_editor": {"set_text_async", "load_cancelled", "register_language_provider"},
     }.items():
         assert names <= {member.name for member in reference(key)}, key
+    for key, name, terms in (
+        ("attachment_composer", "set_tool_widget", ("bind=False", "deleteLater", "model")),
+        ("dot_flow", "set_progress", ("elapsed", "advance", "RuntimeError")),
+        ("button", "set_variant", ("dashed", "link", "primary")),
+        ("charts", "set_stream_data", ("series", "False")),
+        ("blueprint", "add_edge", ("multi", "自连")),
+        ("trace_waterfall", "append_spans", ("follow", "标尺")),
+    ):
+        entry = next(item for item in reference(key) if item.name == name)
+        assert all(term in entry.detail for term in terms), entry
+        assert "**" not in entry.summary
     print(f"[通过] {sum(counts.values())} 条声明及说明，未创建 QApplication 或示例窗口")
 
 
