@@ -39,7 +39,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 _APP = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
-from tests.ink_pixels import ink_bbox  # noqa: E402
+from tests.ink_pixels import ink_bbox, line_edit_slot_bbox  # noqa: E402
 
 ThemeManager.instance().apply(_APP)
 
@@ -200,7 +200,7 @@ def _():
     from InstructionX_UIKit.components.line_edit import LineEdit, _icon_edge
 
     edges = {"sm": T("space.3"), "md": T("space.4"), "lg": T("space.5")}
-    heights = {"sm": 24, "md": 32, "lg": 40}
+    heights = {"sm": 22, "md": 28, "lg": 34}
     for size in ("sm", "md", "lg"):
         assert_eq(_icon_edge(size), edges[size], f"{size} 图标边长应取令牌")
         edit = LineEdit("user", size=size, clearable=True)
@@ -252,18 +252,18 @@ def _():
         # ---- 位置：前缀在左槽位内纵向居中，后缀/眼睛在右侧，不压文字 ----
         edit.resize(220, heights[size])
         edit.show()
-        _APP.processEvents()
+        settle(_APP, 250)  # 等待原生清除按钮淡入，保持对照图一致
         img = edit.grab().toImage()
         w, h = img.width(), img.height()
         tert = QColor(T("color.text.tertiary"))
-        pre = _ink_bbox(img, tert, range(2, 30))  # 避开焦点描边抗锯齿像素
+        pre = line_edit_slot_bbox(edit, img, edit._prefix_action, tert, "前缀")
         assert_true(pre is not None, f"{size} 未找到前缀墨迹")
         pcy = (pre[2] + pre[3]) / 2.0
         assert_true(abs(pcy - (h - 1) / 2.0) <= 1.5,
                     f"{size} 前缀纵向偏移 {pcy - (h - 1) / 2.0:+.2f}px")
         assert_true(pre[0] >= 2 and pre[1] <= 30,
                     f"{size} 前缀应位于左侧槽位内: x[{pre[0]},{pre[1]}]")
-        suf = _ink_bbox(img, tert, range(w - 60, w))
+        suf = line_edit_slot_bbox(edit, img, edit._suffix_action, tert, "后缀")
         assert_true(suf is not None, f"{size} 未找到后缀墨迹")
         scy = (suf[2] + suf[3]) / 2.0
         assert_true(abs(scy - (h - 1) / 2.0) <= 1.5,

@@ -42,7 +42,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 _APP = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
-from tests.ink_pixels import ink_bbox  # noqa: E402
+from tests.ink_pixels import ink_bbox, line_edit_slot_bbox  # noqa: E402
 
 ThemeManager.instance().apply(_APP)
 
@@ -99,29 +99,10 @@ def _ink_bbox(img, target, x_range, y_range=None, tol=40, min_alpha=120):
     return min(xs), max(xs), min(ys), max(ys)
 
 
-def _slot_ink_bbox(img, tert, x_range, y_range, tol=24, min_alpha=120):
-    """text.tertiary 墨迹盒；附加蓝灰判据，排除正文抗锯齿的近似灰像素。"""
-    xs, ys = [], []
-    for y in y_range:
-        for x in x_range:
-            c = img.pixelColor(x, y)
-            if (_near(c, tert, tol) and c.alpha() >= min_alpha
-                    and c.blue() - c.red() >= 10):
-                xs.append(x)
-                ys.append(y)
-    if not xs:
-        return None
-    return min(xs), max(xs), min(ys), max(ys)
-
-
 def _suffix_ink_bbox(edit, img, color):
     """只省去手绘后缀，保留正文、焦点、图标和相同的槽位几何。"""
-    from unittest.mock import patch
-
     assert_true(edit._suffix_manual and not edit._prefix_manual, "应只手绘宽后缀")
-    with patch.object(edit, "_paint_slot_symbol", return_value=None):
-        blank = edit.grab().toImage()
-    return ink_bbox(img, blank, color, "手绘后缀")
+    return line_edit_slot_bbox(edit, img, edit._suffix_action, color, "手绘后缀")
 
 
 # ---------------------------------------------------------------------------
@@ -247,13 +228,9 @@ def _():
                     f"{size} 眼睛应位于最右槽位: {eye_btn.geometry()}")
 
         # 单独测量完整后缀，不能先按清除按钮边界截断，否则会掩盖重叠。
-        y_all = range(1, h - 1)
         suf = _suffix_ink_bbox(e, img, tert)
-        clr = _slot_ink_bbox(img, tert, range(clear_btn.x(), eye_btn.x()),
-                             y_all)
-        eye = _slot_ink_bbox(img, tert, range(eye_btn.x(), w), y_all)
-        assert_true(clr is not None, f"{size} 未找到清除×墨迹")
-        assert_true(eye is not None, f"{size} 未找到眼睛墨迹")
+        clr = line_edit_slot_bbox(e, img, e._clear_action(), tert, "清除")
+        eye = line_edit_slot_bbox(e, img, e._pwd_action, tert, "眼睛")
         assert_true(suf[1] < clr[0],
                     f"{size} 后缀与清除×墨迹相交: {suf} vs {clr}")
         assert_true(clr[1] < eye[0],
