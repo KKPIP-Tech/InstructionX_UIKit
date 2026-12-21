@@ -9,9 +9,24 @@ from textwrap import dedent
 from types import ModuleType
 from typing import Callable
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from . import basics, data, desktop, display, editors, feedback, inputs
+
+
+def _frame(content):
+    """给独立的小控件加一扇可调整大小的演示窗口。"""
+    window = QWidget()
+    layout = QVBoxLayout(window)
+    layout.addStretch()
+    if content.maximumWidth() < 440:
+        layout.addWidget(content, 0, Qt.AlignHCenter)
+    else:
+        layout.addWidget(content)
+    layout.addStretch()
+    window.resize(440, max(220, content.sizeHint().height() + 48))
+    return window
 
 
 @dataclass(frozen=True)
@@ -23,6 +38,21 @@ class Lesson:
     action: str
     note: str
 
+    @property
+    def framed(self) -> bool:
+        if self.build.__name__ in {"floating_panel", "command_palette"}:
+            return True
+        return self.build.__module__.endswith((".inputs", ".display", ".feedback", ".basics")) and (
+            self.build.__name__ not in {
+                "anchor", "basic_widgets", "carousel", "drawer", "markdown_view", "message",
+                "notification", "skeleton", "steps", "tabs", "tour",
+            }
+        )
+
+    def window(self) -> QWidget:
+        example = self.build()
+        return _frame(example) if self.framed else example
+
     def source(self, *, runnable: bool = False) -> str:
         """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
         source = dedent(getsource(self.build))
@@ -33,14 +63,23 @@ class Lesson:
             # 只展示完整的核心语句，最后的 return 由示例宿主接收。
             return dedent("".join(lines[first.lineno - 1:last.lineno - 1])).rstrip()
         code = "".join(lines[:doc.lineno - 1] + lines[first.lineno - 1:]).rstrip()
+        imports = "from PySide6.QtWidgets import QApplication\n"
+        if self.framed:
+            imports = (
+                "from PySide6.QtCore import Qt\n"
+                "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
+            )
+            code += "\n\n\n" + getsource(_frame).rstrip()
+        view = f"{self.build.__name__}()"
+        if self.framed:
+            view = f"_frame({view})"
         return (
-            "from PySide6.QtWidgets import QApplication\n"
-            "from InstructionX_UIKit.theme import ThemeManager\n\n\n"
+            imports + "from InstructionX_UIKit.theme import ThemeManager\n\n\n"
             + code + "\n\n\n"
             'if __name__ == "__main__":\n'
             "    app = QApplication([])\n"
             "    ThemeManager.instance().apply(app)\n"
-            f"    view = {self.build.__name__}()\n"
+            f"    view = {view}\n"
             "    view.show()\n"
             "    app.exec()\n"
         )
