@@ -20,6 +20,7 @@ from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QStackedWidget, QTabWidget, QWidget
 
 from .._tab_bar import _TabBar, _set_tab_text, _set_tabs_closable
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
 
 __all__ = ["Tabs"]
@@ -51,7 +52,7 @@ class Tabs(QTabWidget):
         super().__init__(parent)
         self.setTabBar(_TabBar(self))
         self._variant = "line"
-        ThemeManager.instance().theme_changed.connect(self._reload_style)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self.set_variant(variant)
 
     # -- 公开 API ---------------------------------------------------------
@@ -99,6 +100,10 @@ class Tabs(QTabWidget):
                                 T("layout.card.pad_bottom"))
 
     @Slot()
+    def _on_theme_changed(self) -> None:
+        if not defer_update(self._reload_style):
+            self._reload_style()
+
     def _reload_style(self) -> None:
         """按当前主题令牌重建局部 QSS。"""
         self._sync_pane_insets()
