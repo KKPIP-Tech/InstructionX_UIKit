@@ -27,9 +27,13 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     theme = ThemeManager.instance()
     theme.apply(app)
-    w = TraceWaterfall(title="记录")
-    w.setAttribute(Qt.WA_ShowWithoutActivating)
-    w.show()
+    # X11 的顶层窗口经过物理像素取整。用子控件精确覆盖每个逻辑宽度。
+    host = QWidget()
+    host.setAttribute(Qt.WA_ShowWithoutActivating)
+    host.resize(980, 540)
+    w = TraceWaterfall(title="记录", parent=host)
+    w.resize(800, 440)
+    host.show()
     app.processEvents()
     assert not w.spans() and w.duration() == 0 and not w._play.isEnabled()
     w.set_spans(samples())
@@ -45,7 +49,7 @@ def main():
     for width in (380, 800, 395, 856):
         w.resize(width, 440)
         app.processEvents()
-        assert w.width() == width
+        assert w.minimumSizeHint().width() <= width == w.width()
         assert w._compact.isVisible() == (width < 400)
         assert w._compact.currentData() == ("group", "乙") and w._buttons[1].isChecked()
         assert not w._rate.geometry().intersects(w._restart.geometry())
@@ -58,7 +62,7 @@ def main():
         for width in (900, 570, 530, 500, 466, 380, 620):
             w.resize(width, 456)
             app.processEvents()
-            assert w.width() == width
+            assert w.minimumSizeHint().width() <= width == w.width()
             for button in w._buttons:
                 assert button.height() == manager.spec.control_height
                 if button.isVisible():
@@ -139,6 +143,7 @@ def main():
     w.grab()
     w.replay()
     delete(w)
+    delete(host)
     app.processEvents()
     print("[通过] 回放控制、图例窄栏、检索、重配与销毁")
 
