@@ -11,6 +11,7 @@ from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .brand import BrandMark, window_icon
+from .manual.article import attach
 from .manual.catalog import groups, topics
 from .manual.overview import Overview, TopicIndex
 from .manual.primitives import Link, label
@@ -280,7 +281,9 @@ class MainWindow(QMainWindow):
     def _load_page(self, page_key: str, factory) -> QWidget:
         """首次访问时创建并缓存页面。"""
         if page_key not in self._page_cache:
-            page = factory()
+            page = attach(factory(), page_key)
+            if hasattr(page, "article"):
+                page.article.navigate_requested.connect(self.navigate)
             if hasattr(page, "navigate_requested"):
                 page.navigate_requested.connect(self.navigate)
             self._page_cache[page_key] = page
