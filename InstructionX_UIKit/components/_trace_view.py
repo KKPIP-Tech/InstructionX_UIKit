@@ -141,7 +141,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             spring.snap(1.18)
             spring.target = 1.0
 
-    def _set_time(self, position, *, instant=False):
+    def _set_time(self, position, *, instant):
         old = self.position
         self.position = position
         prev = self.stats
@@ -156,10 +156,11 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         if instant or self._reduced_motion:
             self._scale.snap(self._scale.target)
         self._refresh_rows(instant)
-        self._geometry()
-        self.update()
-        if old != position:
-            self.position_changed.emit(position)
+        if instant:
+            self._geometry()
+            self.update()
+            if old != position:
+                self.position_changed.emit(position)
 
     def _limit(self, position):
         # 为行尾数值预留空间，毫秒级短调用同样可观察。
@@ -204,17 +205,9 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self.play()
 
     def _advance(self, seconds):
+        old = self.position
         if self.playing:
-            self._set_time(min(self.model.end, self.position + seconds * self.speed))
-            if not isValid(self):
-                return False
-            if self.playing and self.position >= self.model.end:
-                self.pause()
-                if not isValid(self):
-                    return False
-                self.finished.emit()
-                if not isValid(self):
-                    return False
+            self._set_time(min(self.model.end, self.position + seconds * self.speed), instant=False)
         moving = False
         for motion in (self._offset, self._scale, self._head, self._badge, self._tip_alpha,
                        self._tip_x, self._tip_y, *self._pops, *self._fold.values()):
@@ -224,7 +217,19 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             moving |= row.emphasis.advance(seconds, self._reduced_motion)
         if self._tip_alpha.value == 0:
             self._tip_id = ""
+        # 回放一帧只排一次版，观察者拿到信号时几何与时间已经同步。
         self._geometry()
+        if old != self.position:
+            self.position_changed.emit(self.position)
+            if not isValid(self):
+                return False
+        if self.playing and self.position >= self.model.end:
+            self.pause()
+            if not isValid(self):
+                return False
+            self.finished.emit()
+            if not isValid(self):
+                return False
         return self.playing or moving or self._offset.value != self._offset.target
 
     def _bar(self, span, y):
@@ -232,6 +237,10 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         right = self._x(min(self.position, span.end))
         h = T("space.4")
         return QRectF(x, y - h / 2, max(4, right - x), h)
+
+    def _arrow_x(self, key):
+        indent = 4 + self.model.depth[key] * T("space.4")
+        return max(0, min(self._track.left() - 88, indent))
 
     def _geometry(self):
         self._cols = 6 if self.width() >= T("breakpoint.sm") else 3
@@ -258,20 +267,22 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self._scroll.setVisible(limit > 0)
         x = min(360, round(self.width() * 0.40))
         self._track = QRectF(x, self._body_top, max(1, self.width() - x - bar_w - 4), h)
-        self._layout, self._branches, self._visible = {}, {}, []
+        # 屏外仅保留行中心和分支终点，键盘定位及跨边界的父子连线仍能使用。
+        self._centers, self._branches = {}, {}
+        self._layout, self._visible = {}, []
         y = self._body_top - offset
+        bottom = self.height()
         for key, amount in rows:
             span = self.model.by_id[key]
-            rh = row_h * unit(amount)
-            depth = self.model.depth[key]
-            arrow_x = max(0, min(x - 88, 4 + depth * T("space.4")))
+            rh = row_h * min(1, amount)
             center = y + rh / 2
-            arrow = QRectF(arrow_x, center - 12, 20, 24)
-            row = VisibleRow(span, center, amount, rh, arrow, self._bar(span, center))
-            self._layout[key] = row
+            self._centers[key] = center
             if span.parent_id:
                 self._branches[span.parent_id] = center
-            if y + rh > self._body_top and y < self.height():
+            if y + rh > self._body_top and y < bottom:
+                arrow = QRectF(self._arrow_x(key), center - 12, 20, 24)
+                row = VisibleRow(span, center, amount, rh, arrow, self._bar(span, center))
+                self._layout[key] = row
                 self._visible.append(row)
             y += rh
         if not limit and self._offset.value > 0:
@@ -328,9 +339,10 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._show_tip("")
         span = self.model.by_id[key]
         self.setAccessibleDescription(f"{span.name}，{span.subtitle}，{span.duration:g} 秒")
-        row = self._layout.get(key)
-        if row:
-            top, bottom = row.y - row.height / 2, row.y + row.height / 2
+        center = self._centers.get(key)
+        if center is not None:
+            half = T("layout.control.h.lg") * unit(self._rows[key].amount.value) / 2
+            top, bottom = center - half, center + half
             if top < self._body_top:
                 self._scrolled(max(0, self._offset.value + top - self._body_top))
             elif bottom > self.height():

@@ -165,24 +165,22 @@ class TracePaint:
 
     def _paint_connectors(self, p):
         for key, end in self._branches.items():
-            row = self._layout.get(key)
-            if row is None:
+            center = self._centers.get(key)
+            if center is None or end < self._body_top or center > self.height():
                 continue
-            if end < self._body_top or row.y > self.height():
-                continue
-            x = row.arrow.center().x()
-            _line(p, color("border.strong"), x, row.y + row.height * 0.4, x, end)
+            x = self._arrow_x(key) + 10
+            height = T("layout.control.h.lg") * unit(self._rows[key].amount.value)
+            _line(p, color("border.strong"), x, center + height * 0.4, x, end)
             # 父行中的斜纹段表示等待该子树，交接线连接到对应子行。
-            if not row.span.parent_id:
+            span = self.model.by_id[key]
+            root = self._centers.get(span.parent_id)
+            if root is None or center < self._body_top:
                 continue
-            root = self._layout.get(row.span.parent_id)
-            if root is None or row.y < self._body_top:
-                continue
-            x = self._x(row.span.start)
-            path = QPainterPath(QPointF(x, root.y))
-            path.lineTo(x, row.y - 6)
-            path.quadTo(x, row.y, x + 6, row.y)
-            p.setPen(QPen(blend(self._ink(row.span), color("bg.base"), 0.35), 1.25))
+            x = self._x(span.start)
+            path = QPainterPath(QPointF(x, root))
+            path.lineTo(x, center - 6)
+            path.quadTo(x, center, x + 6, center)
+            p.setPen(QPen(blend(self._ink(span), color("bg.base"), 0.35), 1.25))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
 
@@ -301,7 +299,7 @@ class TracePaint:
     def _paint_tip(self, p):
         self._tip_box = self._close_box = QRectF()
         row = self._layout.get(self._tip_id)
-        if row is None or self._tip_alpha.value <= 0.01 or row not in self._visible:
+        if row is None or self._tip_alpha.value <= 0.01:
             return
         span = row.span
         run = self.position < span.end
