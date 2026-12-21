@@ -34,6 +34,7 @@ from InstructionX_UIKit.components.upload import UploadWidget
 
 from InstructionX_UIKit.theme import T
 
+from .attachment_composer import create_page as create_composer_page
 from .common import ExamplePair, Section, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, swap_widget, with_playground
 
@@ -506,6 +507,7 @@ INPUT_PAGES = [
     ("switch", "Switch 开关", create_switch_page),
     ("line_edit", "LineEdit 输入框", create_line_edit_page),
     ("text_area", "TextArea 文本域", create_text_area_page),
+    ("attachment_composer", "AttachmentComposer 附件编辑器", create_composer_page),
     ("spin_box", "SpinBox 数字框", create_spin_box_page),
     ("double_spin_box", "DoubleSpinBox 小数框", create_double_spin_box_page),
     ("combo_box", "ComboBox 下拉框", create_combo_box_page),

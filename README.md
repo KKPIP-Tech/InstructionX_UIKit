@@ -1,6 +1,6 @@
 # InstructionX_UIKit
 
-基于 PySide6（Qt for Python）的纯桌面 UI 组件库，提供设计令牌、亮暗主题、68 个 QWidget 组件、13 个响应式布局预设、52 个动画预设，以及桌面工作区、图表、蓝图与代码编辑器。
+基于 PySide6（Qt for Python）的纯桌面 UI 组件库，提供设计令牌、亮暗主题、69 个 QWidget 组件、13 个响应式布局预设、52 个动画预设，以及桌面工作区、图表、蓝图与代码编辑器。
 
 ![Python](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-6.11.1%2B-41CD52?logo=qt&logoColor=white)
@@ -10,7 +10,7 @@
 ## 特性
 
 - **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换。
-- **68 个 QWidget 组件**覆盖输入、展示、反馈、数据视图、日志与任务。`components` 包在 `dev` 的 59 个组件上新增 DataGrid、TreeTable、PropertyGrid、FilterPanel、DataInspector、LogViewer、TaskPanel、HoldToButton 和 TraceWaterfall。
+- **69 个 QWidget 组件**覆盖输入、展示、反馈、数据视图、日志与任务。`components` 包在 `dev` 的 59 个组件上新增 DataGrid、TreeTable、PropertyGrid、FilterPanel、DataInspector、LogViewer、TaskPanel、HoldToButton、TraceWaterfall 和 AttachmentComposer。
 - **桌面工作区**支持多标签页、底栏、停靠面板、浮窗、命令面板与布局恢复。工作区、编辑器和实验视图单独统计。
 - **13 个响应式布局预设**：API 驱动的工厂函数（`create_card_grid(items=...)` 等），基于断点的响应式重排，空数据自动显示优雅占位。
 - **52 个动画预设**：28 个属性动画（快照覆盖层方案，规避 Qt6 + QSS + 高 DPI 下 QGraphicsEffect 失效问题）+ 24 个 QTimer 自绘动画组件。
@@ -20,7 +20,7 @@
 - **蓝图节点图**：类 UE5 Blueprint / ComfyUI 的节点图编辑器，支持右键建节点、引脚拖线、类型校验、序列化与执行状态模拟。
 - **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器、JSON 编辑器和 Markdown 源码／预览编辑器。
 - **完整图标库**：内置 Iconoir v7.12.1 的 1,383 Regular + 288 Solid（共 1,671 个 SVG），提供 `Icon` / `get_icon` / `get_pixmap` / `icon_svg` / `search_icons` / `icon_names` 接口，可设置尺寸、颜色与描边宽度；Demo「设计令牌 → 图标库」可搜索、过滤与预览全部图标。
-- **职责分离**由调用方通过 API 提供内容。独立演示程序 `demo/` 有 **15 类、105 页**，所有示例数据和业务处理都留在 Demo 中。
+- **职责分离**由调用方通过 API 提供内容。独立演示程序 `demo/` 有 **15 类、106 页**，所有示例数据和业务处理都留在 Demo 中。
 
 ## 界面预览
 
@@ -100,7 +100,7 @@ tm.set_mode("dark")   # 或 tm.toggle() 亮暗互切
 python main.py
 ```
 
-点击左侧搜索框下方的 **「本轮新增（20）」**，即可筛选[相对 dev 新增的公开界面类](docs/USAGE.md#本轮新增界面类)。输入中文名称或英文类名，按回车打开页面。选择「查看全部页面」或清空搜索可返回完整目录。顶栏可切换亮暗主题。
+点击左侧搜索框下方的 **「本轮新增（21）」**，即可筛选[相对 dev 新增的公开界面类](docs/USAGE.md#本轮新增界面类)。输入中文名称或英文类名，按回车打开页面。选择「查看全部页面」或清空搜索可返回完整目录。顶栏可切换亮暗主题。
 
 「桌面扩展 → UIKit Showcase Workbench」演示如何组合工作区、数据、图表、蓝图、编辑器、日志与任务。各组件的独立页提供最小调用示例。
 
@@ -115,7 +115,7 @@ python main.py
 │   ├── theme.py                 # ThemeManager + 全局 QSS 生成
 │   ├── icons.py                 # Iconoir SVG 图标（QtSvg 渲染 + QPainter 回退）
 │   ├── iconoir_icons.py         # Iconoir v7.12.1 完整图标资产（1,671 个，MIT）
-│   ├── components/              # 68 个公开 QWidget 组件
+│   ├── components/              # 69 个公开 QWidget 组件
 │   ├── layouts/                 # 13 个响应式布局预设（API 驱动）
 │   ├── data/                    # DataModel / DataColumn 通用模型层
 │   ├── desktop/                 # 工作区、停靠、命令、布局模型与宿主扩展
@@ -138,7 +138,7 @@ python main.py
 │   │   └── pyramid.py           #   分层采样金字塔（可选组件，默认不接入）
 │   ├── blueprint/               # 蓝图节点图（模型 / 画布 / 连线 / 菜单 / 执行模拟）
 │   └── code_editor/             # 仿 VS Code 代码编辑器（高亮 / 小地图 / Diff）
-├── demo/                        # 独立 Demo 程序（15 类、105 页，按需加载）
+├── demo/                        # 独立 Demo 程序（15 类、106 页，按需加载）
 ├── docs/                        # Design.md（设计规范）/ USAGE.md（使用手册）/ screenshots/
 ├── main.py                      # Demo 启动入口
 └── requirements.txt

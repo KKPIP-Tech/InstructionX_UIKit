@@ -431,8 +431,9 @@ def flow_row(*widgets, spacing: int = 0, row_spacing: int = 0) -> QWidget:
 class ExamplePair(QWidget):
     """按示例区实际宽度在并排和上下排布之间切换，保留控件状态与焦点。"""
 
-    def __init__(self, first, second, parent=None):
+    def __init__(self, first, second, parent=None, *, breakpoint="md"):
         super().__init__(parent)
+        self._breakpoint = f"breakpoint.{breakpoint}"
         set_property(self, "role", "plain")
         self._pair = QBoxLayout(QBoxLayout.TopToBottom, self)
         self._pair.setContentsMargins(0, 0, 0, 0)
@@ -442,7 +443,7 @@ class ExamplePair(QWidget):
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
-        wide = event.size().width() >= T("breakpoint.md")
+        wide = event.size().width() >= T(self._breakpoint)
         self._pair.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
 
 
