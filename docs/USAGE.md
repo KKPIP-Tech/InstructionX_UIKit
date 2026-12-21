@@ -1259,9 +1259,9 @@ print(accessibility_state(button))
 
 ## 5. 布局用法
 
-每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，并导出同名 `QWidget` 子类可直接实例化；全部在 `resizeEvent` 中按断点响应（行为见 Design.md §7.2）。
+每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
 
-**布局为 API 驱动、不含任何假数据**：内容（卡片 / 条目 / 文案 / 内容区控件）全部由调用方传入；不传内容时显示优雅的空占位（「在此放置内容」）。运行期可用 `set_items(...)` / `set_content(...)` 更换内容。示例内容见 Demo 的 `demo/pages/layout_samples.py`。
+卡片、列表条目、文案及内容控件均由调用方提供。没有数据时显示空态。按布局选用 `set_items(...)`、`set_content(...)` 或 `set_cards(...)` 更换内容。交互示例位于 [demo/pages/presets/](../demo/pages/presets/)，仅供手册使用。
 
 ```python
 from InstructionX_UIKit.layouts.top_nav_bar import create_top_nav_bar, TopNavBar
@@ -1295,21 +1295,23 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_media_left_right(...)` | `sections=[(标题, 正文, QWidget 或色彩令牌)]` / `link_text`，按 `link_buttons` 顺序连接操作 |
 | `create_chat_conversation(...)` | `messages=[{"role": "user"/"assistant", "content": markdown, "info": 自定义文案}]` / `show_input`；`add_message(info=...)` / `append_to_message()` 流式追加 / `finish_message()` 冻结计时 / `update_message()` 整体替换 / `set_message_stats()` 覆盖统计 / `set_message_info()` 更新 AI 气泡自定义文案 / `set_actions_always_visible()`；气泡操作条（复制 / 删除 / 编辑 / 重新生成 / 继续生成）；信号 `messageSubmitted` / `messageDeleted` / `messageEdited` / `regenerateRequested` / `continueRequested` |
 
-| 函数 | 适用场景 |
-|---|---|
-| `create_top_nav_bar()` | 应用级顶栏，窄屏通过「菜单」访问原按钮，内容区独立滚动 |
-| `create_holy_grail()` | 双侧栏编辑工作区。各档分别记住分栏比例，最窄档通过页头菜单切换导航 |
-| `create_card_grid()` | 卡片列表页：按断点 1/2/3/4 列重排 |
-| `create_single_column()` | 阅读 / 表单页：限宽 760 居中，垂直节奏统一 |
-| `create_sidebar_layout()` | 左侧导航 + 右侧内容，窄断点折叠为图标栏 |
-| `create_master_detail()` | 列表-详情页：左列表右详情，窄断点垂直堆叠 |
-| `create_split_panel()` | 多栏工作台。三栏与两栏分别记忆宽度，单栏通过菜单和下拉框操作原来的 `nav_buttons` 与 `list_widget` |
-| `create_dashboard_grid()` | 仪表盘：12 列网格，卡片跨 3/4/6/12 |
-| `create_hero_section()` | 首页主视觉。自定义 `illustration` 接收交互控件，按钮由 `primary_button` 与 `secondary_button` 暴露 |
-| `create_centered_container()` | 内容限宽 960，支持纵向滚动。单列时操作区移动到标题下方 |
-| `create_waterfall()` | 瀑布流按最短列分配。自定义卡使用 `card_height` 动态属性或自身尺寸提示，`set_items()` 保留当前列数 |
-| `create_media_left_right()` | 产品介绍页：图左文右 / 图右文左交替段落 |
-| `create_chat_conversation()` | AI 对话页：Markdown 消息气泡 + 流式追加 + 气泡操作条 + 底部输入区 |
+下表把工厂函数和手册里的操作一一对应。预览宽度是上限，实际值还受可用空间约束。预览区改变同一实例的逻辑宽度，右上角显示实际宽度和对应断点。可以先输入内容，再切换宽度检查控件重排和状态保留。
+
+| 函数 | 布局行为 | 在「布局预设」中试一试 |
+|---|---|---|
+| `create_top_nav_bar()` | 窄屏用「菜单」访问折叠的按钮，正文独立滚动 | 按标题或作者检索文档，点击头像只看自己的内容，再从菜单打开收藏 |
+| `create_holy_grail()` | 按档位记住分栏比例，最窄时保留导航菜单 | 切换草稿、编辑正文，拖动分隔线并核对页脚状态 |
+| `create_card_grid()` | 每行按断点放置 1 至 4 张卡片 | 收藏一个布局，从缩略图打开教程，再后退查看收藏状态 |
+| `create_single_column()` | 版心居中，最大宽度 760 px | 为带封面的手记切换正文字号并收藏 |
+| `create_sidebar_layout()` | 窄屏收为图标栏，内容与导航可独立滚动 | 在学习清单中勾选任务，从「学习」打开对应教程 |
+| `create_master_detail()` | 宽屏左右分栏，窄屏列表在上、详情在下 | 给不同条目写批注并标记完成 |
+| `create_split_panel()` | 三栏与两栏分别记忆宽度，单栏沿用原来的 `nav_buttons` 与 `list_widget` | 选择目录和文章，缩窄后从菜单和下拉框切换，标记阅读进度 |
+| `create_dashboard_grid()` | 12 列网格，卡片可跨 3、4、6 或 12 列 | 切换本周和上周，悬停检查折线，拖动滑块调整运动目标 |
+| `create_hero_section()` | 插图接收自定义控件，通过 `primary_button` 和 `secondary_button` 连接操作 | 合起或展开图层，再切换插图配色 |
+| `create_centered_container()` | 内容限宽 960 px，单列时操作区移到标题下方 | 修改偏好，检查待保存数量，批量保存或重置 |
+| `create_waterfall()` | 按最短列放置卡片，高度取自 `card_height` 或尺寸提示，`set_items()` 沿用当前列数 | 放大风景插画、加入收藏并调整可用宽度 |
+| `create_media_left_right()` | 图文左右交替，窄屏时演示区移到文案上方 | 挑选封面，调整进度，按住按钮演练发布 |
+| `create_chat_conversation()` | 消息列与输入区对齐，正文支持 Markdown 和流式追加 | 发送本机消息，选择「插入示例」试用公式和图表，再编辑或续写 |
 
 `MasterDetail.current_index()` 返回从 0 开始的行号，空列表为 -1。`set_current_index(index)` 选中指定行，越界抛出 `IndexError`。用 `currentChanged(int)` 订阅索引变化。调用 `set_items()` 后默认选中首行，同索引的内容替换由宿主自行更新附加控件。`set_detail_widget(None)` 可移除附加控件，替换时返回已隐藏且脱离父级的旧控件。
 
