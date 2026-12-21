@@ -131,7 +131,7 @@ def check_outline(w):
     settle()
     outline = w._outline
     assert outline.isVisible() and not w._contents.isVisible()
-    assert len(outline._connections) == 2
+    assert len(outline._connections) == 3
     page = w._stack._current
     for index, (caption, _) in enumerate(outline._anchors):
         link = outline._buttons[index]
@@ -147,6 +147,14 @@ def check_outline(w):
     assert outline._line == 0
     assert not page.horizontalScrollBar().maximum()
     w.resize(1440, 800)
+    w.navigate("home")
+    settle()
+    assert len(outline._connections) == 2
+    for caption in ("动画与图形", "编辑器与桌面集成", "动画与图形", "概览"):
+        outline.jump(caption)
+        settle()
+        assert outline._anchors[outline._line][0] == caption
+    assert outline._page.verticalScrollBar().value() == 0
     w.navigate("charts")
     settle()
     assert not outline.isVisible() and w._contents.isVisible()

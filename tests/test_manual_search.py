@@ -54,6 +54,8 @@ def check_locations(w):
         view = article.page.viewport()
         assert 0 <= button.mapTo(view, QPoint()).y() <= view.height() - button.height()
         assert article.api._detail.isVisible()
+        outline = w._outline
+        assert outline._anchors[outline._line][0] == "接口参考", (query, outline._line)
     for _ in cases:
         w.back()
         settle()
@@ -62,6 +64,17 @@ def check_locations(w):
     w.forward()
     settle()
     assert panel._selected.member.name == "set_tool_widget"
+    for caption in ("相关条目", "接口参考", "相关条目", "接口参考"):
+        outline.jump(caption)
+        settle()
+        assert outline._anchors[outline._line][0] == caption
+    bar = area.verticalScrollBar()
+    bar.setValue(0)
+    settle()
+    assert outline._line == 0
+    bar.setValue(bar.maximum())
+    settle()
+    assert outline._anchors[outline._line][0] == "相关条目"
     w.navigate("home")
     assert not edit.text()
     print("[通过] 类名、方法、信号与跨页回退恢复原滚动和筛选")
