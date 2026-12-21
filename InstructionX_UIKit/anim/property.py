@@ -1054,6 +1054,36 @@ class _LoopGlow(_SnapAnimation):
     # None 表示由 Qt 正常计时，隐藏期间的布尔值表示再次显示时是否继续。
     _resume_on_show = None
 
+    def __init__(self, session, parent, **kwargs):
+        super().__init__(session, parent, **kwargs)
+        parent.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.ChildRemoved and event.child() is self:
+            obj.removeEventFilter(self)
+            group = self.group()
+            if group is not None and self.state() != QAbstractAnimation.Stopped:
+                # Qt 接管运行中的无限动画时会先停止它，并同步发出 finished。
+                # 提前交还时钟，避免误结束动画组或提前拆掉快照。
+                self._resume_on_show = None
+                with QSignalBlocker(self):
+                    QAbstractAnimation.stop(self)
+                self._group_state = group.stateChanged.connect(self._on_group_state)
+                self._target_gone = obj.destroyed.connect(self.stop)
+        return False
+
+    def _on_group_state(self, state, _old):
+        # 顺序组可能在尚未播放到辉光时被停止。
+        if state == QAbstractAnimation.Stopped and self.group() is self.sender():
+            self._abort_if_unfinished()
+
+    def _teardown(self, final):
+        if getattr(self, "_group_state", None) is not None:
+            QObject.disconnect(self._group_state)
+            QObject.disconnect(self._target_gone)
+            self._group_state = self._target_gone = None
+        super()._teardown(final)
+
     def start(self, policy=QAbstractAnimation.DeletionPolicy.KeepWhenStopped):
         super().start(policy)
         if self._resume_on_show is not None and self.group() is None and self._sessions:
