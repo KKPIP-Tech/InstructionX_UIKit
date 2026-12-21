@@ -76,6 +76,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._shadow import ShadowFrames
 from ..theme import T, ThemeManager
 from ..tokens import DURATION, EASING
 
@@ -420,36 +421,6 @@ def _blur_pixmap(pm: QPixmap, radius_logical: float) -> QPixmap:
     return out
 
 
-def _tinted_pixmap(pm: QPixmap, color: QColor, pad: int = 0) -> QPixmap:
-    """保留 alpha、整体替换为单色的剪影位图（辉光 / 投影用）。
-
-    ``pad``（逻辑像素）在四周补透明边距，避免模糊光晕在边缘被裁断。
-    """
-    dpr = pm.devicePixelRatio() or 1.0
-    img = pm.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
-    # 此处边距与画布尺寸都是设备像素。禁止 drawImage 再把剪影除以 DPR，
-    # 否则高分屏只会在左上角留下缩小的光晕。完成着色后再恢复 DPR。
-    img.setDevicePixelRatio(1.0)
-    p = int(round(pad * dpr))
-    if p > 0:
-        canvas = QImage(img.width() + 2 * p, img.height() + 2 * p,
-                        QImage.Format_ARGB32_Premultiplied)
-        canvas.fill(Qt.transparent)
-        cp = QPainter(canvas)
-        cp.drawImage(p, p, img)
-        cp.end()
-        img = canvas
-    tint = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
-    tint.fill(color)
-    tp = QPainter(tint)
-    tp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-    tp.drawImage(0, 0, img)
-    tp.end()
-    out = QPixmap.fromImage(tint)
-    out.setDevicePixelRatio(dpr)
-    return out
-
-
 class _SnapshotOverlay(QWidget):
     """浮于目标控件位置的快照自绘层（不依赖 ``QGraphicsEffect``）。
 
@@ -508,9 +479,7 @@ class _SnapshotOverlay(QWidget):
         self.on_leave = None
         self.forward_to = None
         self._blur_cache = {}
-        self._tint_cache = None
-        self._tint_color = None
-        self._tint_blur_cache = {}
+        self._shadow_frames = None
         if mouse_transparent:
             self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setFocusPolicy(Qt.NoFocus)
@@ -532,26 +501,17 @@ class _SnapshotOverlay(QWidget):
             self._blur_cache[key] = _blur_pixmap(self._pm, key)
         return self._blur_cache[key]
 
-    def _tint(self, color: QColor) -> QPixmap:
-        if self._tint_cache is None or self._tint_color != color:
-            self._tint_cache = _tinted_pixmap(self._pm, color, pad=self._margin)
-            self._tint_color = QColor(color)
-            self._tint_blur_cache = {}
-        return self._tint_cache
+    def _glow_image(self, radius: float, color: QColor) -> QImage:
+        if self._shadow_frames is None:
+            self._shadow_frames = ShadowFrames(self._pm, self._margin)
+        return self._shadow_frames.frame(radius, color)
 
-    def _glow_pixmap(self, radius: float, color: QColor) -> QPixmap:
-        tint = self._tint(color)
-        key = max(1, int(round(radius)))
-        if key not in self._tint_blur_cache:
-            self._tint_blur_cache[key] = _blur_pixmap(tint, key)
-        return self._tint_blur_cache[key]
-
-    def _draw_glow(self, painter: QPainter, pm: QPixmap, cx: float, cy: float,
+    def _draw_glow(self, painter: QPainter, image: QImage, cx: float, cy: float,
                    w: float, h: float) -> None:
         m = float(self._margin)
-        painter.drawPixmap(QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m,
-                                  w + 2 * m, h + 2 * m),
-                           pm, QRectF(pm.rect()))
+        painter.drawImage(QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m,
+                                 w + 2 * m, h + 2 * m),
+                          image, QRectF(image.rect()))
 
     def _apply_clip(self, painter: QPainter, w: float, h: float) -> None:
         p = max(0.0, min(1.0, self.clip_progress))
@@ -601,14 +561,16 @@ class _SnapshotOverlay(QWidget):
         cx, cy = m + w / 2.0, m + h / 2.0
         # 辉光 / 投影（内容之下，跟随平移；缩放旋转仅作用于内容）
         if self.glow_radius > 0.0 and self.glow_color is not None:
-            glow = self._glow_pixmap(self.glow_radius, self.glow_color)
+            glow = self._glow_image(self.glow_radius, self.glow_color)
             painter.save()
-            painter.setOpacity(max(0.0, min(1.0, self.opacity)))
+            # 半径从零开始时逐渐引入剪影，避免半透明边缘突然加深。
+            strength = min(1.0, self.glow_radius)
+            painter.setOpacity(max(0.0, min(1.0, self.opacity)) * strength)
             self._draw_glow(painter, glow, cx + self.dx, cy + self.dy, w, h)
             painter.restore()
         if (self.shadow_blur > 0.0 and self.shadow_color is not None
                 and self.shadow_opacity > 0.0):
-            sh = self._glow_pixmap(self.shadow_blur, self.shadow_color)
+            sh = self._glow_image(self.shadow_blur, self.shadow_color)
             painter.save()
             painter.setOpacity(max(0.0, min(1.0, self.shadow_opacity)))
             self._draw_glow(painter, sh,
@@ -983,10 +945,10 @@ def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
     anim.setEasingCurve(easing if easing is not None
                         else QEasingCurve(QEasingCurve.Linear))
     anim.setLoopCount(int(loops))
-    overlay = session.overlay
 
     def _apply(value):
-        if session.overlay is None:  # 已还原（中途 stop），忽略尾帧
+        overlay = session.overlay
+        if overlay is None:  # 已还原（中途 stop），忽略尾帧
             return
         mapper(overlay, float(value))
         overlay.update()
@@ -2051,8 +2013,8 @@ def pulse_glow(target, **opts):
         glow = pulse_glow(cta_button)   # glow.stop() 停止
     """
     color = QColor(opts.get("color", T("color.primary")))
-    mn = float(opts.get("min_blur", 8))
-    mx = float(opts.get("max_blur", 28))
+    mn, mx = sorted((max(0.0, float(opts.get("min_blur", 8))),
+                     max(0.0, float(opts.get("max_blur", 28)))))
 
     def mapper(ov, t):
         ov.glow_color = color
