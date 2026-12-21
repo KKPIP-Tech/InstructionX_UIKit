@@ -16,7 +16,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from shiboken6 import delete
 
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.anim import ScrollReveal
+from InstructionX_UIKit.theme import T, ThemeManager
+from demo.pages.playground import ParamCard
 from demo.manual import motion
 from demo.pages import anim_property, anim_painted
 from tests.perf.qt_window_check import checked_callbacks
@@ -66,6 +68,34 @@ def check_examples(module, count):
     print(f"[通过] {count} 项动效的标题、参数、完整脚本和播放中的窗口销毁")
 
 
+def check_theme():
+    page = anim_painted.create_page()
+    page.setAttribute(Qt.WA_ShowWithoutActivating)
+    page.resize(1100, 780)
+    page.show()
+    try:
+        QTest.qWait(60)
+        cards = page.findChildren(ParamCard)
+        original = [card.demo for card in cards]
+        assert len(original) == 24
+        scroll = page.findChild(ScrollReveal).verticalScrollBar()
+        scroll.setValue(scroll.maximum() // 2)
+        offset = scroll.value()
+        assert offset > 0
+        labels = page.findChildren(anim_painted._Fill)
+        assert labels
+        for _ in range(2):
+            ThemeManager.instance().toggle()
+            settle()
+            assert [card.demo for card in cards] == original
+            assert all(T("color." + item._bg_key) in item.styleSheet() for item in labels)
+            assert scroll.value() == offset
+        print("[通过] 24 张动画卡换肤时保留控件和滚动位置，演示内容同步更新颜色")
+    finally:
+        page.close()
+        delete(page)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -73,6 +103,7 @@ def main():
     with checked_callbacks():
         check_examples(anim_property, 28)
         check_examples(anim_painted, 24)
+        check_theme()
 
 
 if __name__ == "__main__":
