@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
 
 from InstructionX_UIKit.components import Message, Notification, Popover
+from InstructionX_UIKit._screen import window_screen
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -83,7 +84,7 @@ def check_stack(cls):
 def check_popover():
     host = QWidget()
     host.resize(560, 370)
-    host.move(host.screen().availableGeometry().center() - host.rect().center())
+    host.move(window_screen(host).availableGeometry().center() - host.rect().center())
     anchor = QWidget(host)
     anchor.setGeometry(245, 168, 70, 30)
     host.show()
@@ -115,7 +116,7 @@ def check_confirm(host):
     from PySide6.QtWidgets import QPushButton
     from InstructionX_UIKit.components import Popconfirm
 
-    area = host.screen().availableGeometry()
+    area = window_screen(host).availableGeometry()
     anchor = QPushButton("确认", host)
     anchor.resize(92, 32)
     anchor.show()
@@ -190,12 +191,83 @@ def check_wrap(cls):
     print(f"[通过] {cls.__name__} 多行、长文件名与中文折行，进出场后堆叠不重叠")
 
 
+def check_anchor_lifecycle():
+    from PySide6.QtTest import QTest
+    from shiboken6 import delete
+    from InstructionX_UIKit.components import AttachmentComposer, Popconfirm
+    from tests.perf.qt_window_check import wait_for_scene
+    from tests.perf.qt_workspace import dispose, passive
+
+    host = QWidget()
+    passive(host)
+    host.resize(620, 460)
+    host.move(QApplication.primaryScreen().availableGeometry().center() - host.rect().center())
+    holder = QWidget(host)
+    holder.setGeometry(28, 26, 560, 370)
+    host.show()
+    QTest.qWait(90)
+    for cls in (Popover, Popconfirm):
+        for action in ("hide", "delete", "hide_popup", "reparent"):
+            anchor = QWidget(holder)
+            anchor.setGeometry(158, 106, 102, 36)
+            anchor.show()
+            if cls is Popover:
+                popup = cls("提示", "跟随")
+                passive(popup)
+                popup.show_for(anchor, "bottom")
+                advance(popup._anim_pos, 100)
+                advance(popup._anim_opacity, 100)
+            else:
+                popup = cls(anchor, "确认")
+                passive(popup)
+                popup.show_popup()
+            flush()
+            before = popup.pos()
+            assert len(popup._follow._targets) == 3
+            holder.move(holder.pos() + QPoint(4, 4))
+            anchor.move(anchor.pos() + QPoint(16, 8))
+            expected = before + QPoint(20, 12)
+            wait_for_scene(lambda: (popup.pos() - expected).manhattanLength() <= 1, "嵌套锚点移动")
+            assert popup.isVisible()
+            anchor.move(18, 23)
+            if action == "hide":
+                anchor.hide()
+            elif action == "delete":
+                delete(anchor)
+            elif action == "hide_popup":
+                popup.hide()
+            else:
+                anchor.setParent(host)
+            flush()
+            assert not popup.isVisible() and not popup._follow._targets
+            assert not popup._follow._timer.isActive()
+            dispose(popup)
+    composer = AttachmentComposer(models=["甲", "乙"], parent=host)
+    composer.setGeometry(30, 90, 530, 200)
+    composer.show()
+    flush()
+    button = composer.tool_widget("model")
+    passive(button.menu)
+    button.click()
+    flush()
+    before = button.menu.pos()
+    composer.move(58, 110)
+    wait_for_scene(lambda: (button.menu.pos() - button._menu_position()).manhattanLength() <= 1,
+                   "模型下拉菜单跟随编辑框")
+    assert before != button.menu.pos() and button.menu.isVisible()
+    button.hide()
+    assert not button.menu.isVisible() and not button._follow._targets
+    dispose(host)
+    print("[通过] 嵌套锚点和模型菜单移动、隐藏、销毁、换父级与延迟任务取消")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     check_stack(Message)
     check_stack(Notification)
     check_popover()
+    check_anchor_lifecycle()
     host = QWidget()
     host.setGeometry(40, 50, 580, 430)
     host.show()
