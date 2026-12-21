@@ -55,7 +55,7 @@ from InstructionX_UIKit import (
 )
 from InstructionX_UIKit.components import NavMenu
 
-from .common import Section, hint_label, make_page, usage_section
+from .common import Section, make_page
 from ..standalone_host import StandaloneHostWindow
 
 __all__ = ["create_page"]
@@ -361,20 +361,12 @@ def create_page() -> QWidget:
     """创建桌面扩展 Demo 页面。"""
     preview = _ContributionPreview()
     box = Section(
-        "宿主扩展闭环",
-        description="页面、导航、命令、菜单、工具栏和 Dock 均由 Demo 提供上下文，Kit 只负责通用宿主适配。",
+        "导航、命令与上下文菜单",
+        description="切换左侧导航，试用菜单和工具栏的命令。右击状态文字可以打开上下文菜单。",
     )
     box.layout().addWidget(preview)
     return make_page(
-        "桌面 UI Contribution",
-        "展示宿主如何组合 UIKit 的扩展契约。所有示例内容、菜单动作和页面状态都在 Demo 内创建。",
-        [
-            usage_section(
-                "PageContribution / PanelContribution / PropertyEditorContribution / EditorContribution / CommandContribution / NavigationContribution / MenuContribution / ContextMenuContribution / ToolbarContribution"
-            ),
-            hint_label(
-                "点击左侧导航切换 Demo 页面，编辑器和属性编辑器由 Demo 工厂提供，工具栏、菜单、上下文菜单和 Dock 内容也由 Demo 提供。"
-            ),
-            box,
-        ],
+        "桌面扩展",
+        "使用扩展注册表，把应用提供的页面、编辑器、命令和面板接入同一个桌面窗口。",
+        [box],
     )
