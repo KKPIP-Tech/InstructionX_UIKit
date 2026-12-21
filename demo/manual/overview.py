@@ -205,15 +205,16 @@ class Overview(Document):
         header = QHBoxLayout(intro)
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(T("space.8"))
+        header.setSizeConstraint(QHBoxLayout.SetMinimumSize)
         lead = QWidget(intro)
         lead_layout = column(lead, "space.3")
-        lead_layout.addWidget(label(lead, "开发手册", "md", "medium", "secondary"))
+        lead_layout.addWidget(label(lead, "框架", "md", "medium", "secondary"))
         title = label(lead, "InstructionX UIKit", "hero", "bold")
         lead_layout.addWidget(title)
         desc = label(lead, "用 PySide6 构建跨平台桌面界面。浏览组件、运行示例，"
                            "将完整的 Python 代码带到你的项目中。",
                      "title.sm", role="secondary", wrap=True)
-        desc.setMaximumWidth(520)
+        desc.setMaximumWidth(T("layout.sidebar.w") * 2 + T("space.6"))
         lead_layout.addWidget(desc)
         paths = QHBoxLayout()
         paths.setSpacing(T("space.3"))

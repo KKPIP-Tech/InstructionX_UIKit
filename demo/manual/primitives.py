@@ -21,8 +21,19 @@ def icon(name: str, side: int, role="text.secondary"):
     return get_icon(name, size=side, color=T("color." + role))
 
 
+class _Text(QLabel):
+    """按真实文本宽度锁定所需行高，避免滚动容器压住最后一行。"""
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.wordWrap() and event.size().width() > 0:
+            wanted = self.heightForWidth(event.size().width())
+            if wanted > 0 and self.minimumHeight() != wanted:
+                self.setMinimumHeight(wanted)
+
+
 def label(parent, text, scale="lg", weight="regular", role="primary", *, wrap=False):
-    line = QLabel(text, parent)
+    line = _Text(text, parent)
     line.setTextFormat(Qt.PlainText)
     line.setTextInteractionFlags(Qt.TextSelectableByMouse)
     set_property(line, "role", role)
@@ -30,6 +41,8 @@ def label(parent, text, scale="lg", weight="regular", role="primary", *, wrap=Fa
     if wrap:
         line.setWordWrap(True)
         line.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+    else:
+        line.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
     return line
 
 
