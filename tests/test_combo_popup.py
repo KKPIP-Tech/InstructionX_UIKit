@@ -11,7 +11,8 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QVBoxLayout, QWidget
 from shiboken6 import delete
@@ -61,9 +62,14 @@ def check_combo(combo):
         QApplication.processEvents()
         rows = check_rows(view)
     assert view.viewport().rect().contains(rows[-1].center())
-    # Qt 会忽略紧随弹出手势的释放事件。几何断言在等待前已经完成。
-    QTest.qWait(QApplication.doubleClickInterval() + 30)
-    QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, rows[-1].center())
+    # 真实用户会从箭头移到目标行。把移动事件也交给视口，Qt 就能区分
+    # 展开手势的释放与新的选择，无需等待平台各异的双击保护定时器。
+    viewport = view.viewport()
+    pos = rows[-1].center()
+    event = QMouseEvent(QEvent.MouseMove, QPointF(pos), QPointF(viewport.mapToGlobal(pos)),
+                        Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+    QApplication.sendEvent(viewport, event)
+    QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, pos)
     wait_for_scene(lambda: not view.isVisible(), "点击末项后关闭列表")
     assert combo.currentIndex() == combo.count() - 1, combo.currentIndex()
     combo.showPopup()
