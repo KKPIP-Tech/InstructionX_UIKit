@@ -25,7 +25,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.theme import ThemeManager
 from InstructionX_UIKit.tokens import TokenState
 from run_canvas_line_features import series_ink_bbox
-from tests.perf.qt_window_check import grab_canvas
+from tests.perf.qt_window_check import grab_canvas, wait_for_scene
 from tests.perf.qt_workspace import passive, send_mouse
 
 _FAILURES = []
@@ -314,8 +314,10 @@ def _():
     canvas.show()
     viewport = replace_viewport(canvas)
     canvas.activateWindow()
-    app.processEvents()
     try:
+        # 窗口管理器异步激活画布，在此之前发送点击无法同步判断编辑器焦点。
+        wait_for_scene(lambda: canvas.isActiveWindow() and canvas.windowHandle().isExposed(),
+                       "自定义节点的画布显示并激活")
         widget = canvas.node_widget("body")
         widget._body.setAttribute(Qt.WA_TransparentForMouseEvents, False)
         editor = widget._body.findChild(QLineEdit, "canvasBodyEditor")
