@@ -11,14 +11,14 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QKeyEvent, QAccessible
+from PySide6.QtGui import QColor, QKeyEvent, QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
 
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import ThemeManager, T
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
-from InstructionX_UIKit.components.hold_to_delete import HoldToDelete
+from InstructionX_UIKit.components.hold_to_button import HoldToButton
 
 
 def main():
@@ -26,7 +26,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     theme = ThemeManager.instance()
     theme.apply(app)
-    w = HoldToDelete("按住清空", duration=800, title="清空项目", description="说明" * 12,
+    w = HoldToButton("按住清空", duration=800, title="清空项目", description="说明" * 12,
                      name="<b>very-long-filename-0123456789.file</b>", detail="2 项", badge="A")
     w.resize(272, 100)
     w.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -91,6 +91,32 @@ def main():
         w.show()
         app.processEvents()
     print("[通过] 提前松开、续接、移出、失焦、隐藏、重配均不会误确认")
+    for role in ("primary", "success", "warning", "danger"):
+        w.set_color(role)
+        assert w.color() == QColor(T("color." + role))
+        theme.toggle()
+        assert w.color() == QColor(T("color." + role))
+    w.set_color(QColor(Qt.yellow))
+    w.color().setAlpha(0)
+    w.set_icon("send")
+    theme.toggle()
+    assert w.color() == QColor(Qt.yellow)
+    w.set_color(w.color().name())
+    try:
+        w.set_color("错误颜色")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("不接受无效颜色")
+    assert w.color() == QColor(Qt.yellow)
+    w.set_text("按住发布", "已确认发布", holding_text="剩余 {seconds} 秒 · {percent}%")
+    w.set_text("按住同步")
+    assert w.display_text() == "按住同步" and w.done_text() == "已确认发布"
+    press()
+    assert "剩余" in w.display_text() and "%" in w.display_text() and "{" not in w.display_text()
+    w.set_text("继续", holding_text="正在确认")
+    assert w.phase() == "idle" and not done
+    release()
     w.set_duration(180)
     press()
     wait_for_scene(lambda: bool(done), "鼠标确认")
@@ -98,6 +124,7 @@ def main():
     QTest.mouseClick(b, Qt.LeftButton)
     assert done == ["done"] and w.progress() == 1.0
     assert min(values) == 0.0 and max(values) == 1.0
+    assert w.display_text() == "已确认发布"
     completed = b.grab().toImage()
     theme.toggle()
     assert completed != b.grab().toImage()

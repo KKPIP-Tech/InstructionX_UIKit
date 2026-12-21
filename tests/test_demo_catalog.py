@@ -56,7 +56,7 @@ def check_search(window):
 
     all_keys = visible_keys()
     expected = {
-        "HoldToDelete",
+        "HoldToButton",
         "DataGrid", "TreeTable", "PropertyGrid", "FilterPanel", "DataInspector",
         "LogViewer", "TaskPanel", "WorkspaceView", "TabWorkspace", "BottomPanel",
         "FloatingPanel", "CommandPalette", "JsonEditor", "MarkdownEditor",
@@ -92,7 +92,7 @@ def check_search(window):
     QTest.keyClick(edit, Qt.Key_Return)
     assert sidebar._empty.isVisible() and window._current == "tokens"
     assert set(window._page_cache) == initial
-    for name, key in (("hold-to-delete", "hold_to_delete"), ("SpinBox", "spin_box"), ("Tree", "tree"),
+    for name, key in (("hold-to-delete", "hold_to_button"), ("SpinBox", "spin_box"), ("Tree", "tree"),
                       ("Table", "table"), ("CircleProgress", "circle_progress")):
         edit.setText(name)
         QTest.keyClick(edit, Qt.Key_Return)
