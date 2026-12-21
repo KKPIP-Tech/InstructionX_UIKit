@@ -58,10 +58,22 @@ def _palette(rgba: int) -> tuple[int, ...]:
 
 def colorize(mask: QImage, color: QColor) -> QImage:
     """把 8 位透明度作为色表下标，在合成时保留指定颜色自身的透明度。"""
-    image = QImage(mask)
-    image.reinterpretAsFormat(QImage.Format_Indexed8)
+    if mask.isNull():
+        return QImage()
+    # 只在此函数内借用扫描线，设置色表不必分离并复制整张透明度图。
+    image = QImage(mask.constBits(), mask.width(), mask.height(), mask.bytesPerLine(),
+                   QImage.Format_Indexed8)
     image.setColorTable(_palette(color.rgba()))
-    return image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    if mask.sizeInBytes() < 1024 ** 2:
+        return image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    # 大图让 Qt 光栅引擎按块展开色表，直接覆盖目标，保留预乘像素精度。
+    result = QImage(mask.size(), QImage.Format_ARGB32_Premultiplied)
+    if not result.isNull():
+        painter = QPainter(result)
+        painter.setCompositionMode(QPainter.CompositionMode_Source)
+        painter.drawImage(0, 0, image)
+        painter.end()
+    return result
 
 
 def _fold_axis(mask: QImage, edge: int, pad: int, horizontal: bool) -> QImage:
