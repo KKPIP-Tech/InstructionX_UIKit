@@ -12,7 +12,7 @@
 无障碍使用。
 
 **本模块同时是轨道6 浮层的私有原语库**：``close_icon``（关闭图标）、
-``wrap_text``（折行助手）、``paint_soft_shadow``（柔和投影）、``overlay_color``
+``wrap_text``（折行助手）、``overlay_color``
 （遮罩色）由 ``drawer`` / ``tour`` 复用，避免同一套浮层装饰在三处各写一遍
 而逐渐漂移。
 
@@ -29,7 +29,6 @@ from PySide6.QtGui import (
     QGuiApplication,
     QIcon,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -45,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid as _shiboken_is_valid
 
+from .._shadow import PathShadow, shadow_margin
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
 
@@ -92,53 +92,6 @@ def _connect_theme(widget, slot) -> None:
                 pass
 
     widget.destroyed.connect(_cleanup)
-
-
-def shadow_margin(level: str) -> int:
-    """某投影等级所需的画布留白（四边），由令牌本身推出而非写死。
-
-    留白须不小于「模糊半径的一半 + 位移」，否则投影会被窗口边界裁掉。
-    """
-    spec = T(f"shadow.{level}")
-    dx, dy = spec["offset"]
-    return int(round(max(spec["blur"] / 2.0 + abs(dy),
-                         spec["blur"] / 2.0 + abs(dx))))
-
-
-def paint_soft_shadow(painter: QPainter, path: QPainterPath, rect: QRectF,
-                      level: str = "md", layers: int = 12,
-                      spread: float = 6.0, offset_y: float = 2.0) -> None:
-    """在 ``path`` 外缘铺一层令牌驱动的柔和投影（**仅浮层可用**）。
-
-    不用 ``QGraphicsDropShadowEffect``：无边框 + 半透明背景的窗口上它会把
-    整窗涂成不透明色块（暗色即「黑方块」）。这里用多层等比外扩叠加，
-    权重按 ``(1-t)^2`` 二次衰减近似高斯模糊；颜色 / 模糊 / 位移全部取自
-    ``shadow.<level>`` 令牌。``path`` 含箭头时整条路径一起带阴影。
-    """
-    if rect.width() <= 0 or rect.height() <= 0:
-        return
-    r, g, b, a = T(f"shadow.{level}")["color"]
-    weights = [(1.0 - (i + 0.5) / layers) ** 2 for i in range(layers)]
-    total = sum(weights)
-    cx, cy = rect.center().x(), rect.center().y()
-    painter.setPen(Qt.NoPen)
-    # 由外层画到内层：外层单层透明度低、内层高，叠加后边缘无分层感。
-    # save/restore 必须**在循环体内**：translate+scale 是对当前变换的累乘，
-    # 放外面会让 12 层的缩放连乘（1.04^12 ≈ 1.67），阴影糊满整个留白区。
-    for i in range(layers - 1, -1, -1):
-        t = (layers - i) / layers                     # 1 -> 1/layers
-        grow = t * spread
-        alpha = round(a * weights[i] / total)
-        if alpha <= 0:
-            continue
-        painter.save()
-        painter.translate(cx, cy + 0.5 + t * offset_y)
-        painter.scale((rect.width() + 2 * grow) / rect.width(),
-                      (rect.height() + 2 * grow) / rect.height())
-        painter.translate(-cx, -cy)
-        painter.setBrush(QColor(r, g, b, alpha))
-        painter.drawPath(path)
-        painter.restore()
 
 
 def overlay_color(alpha: float = 1.0) -> QColor:
@@ -268,7 +221,8 @@ class Dialog(QDialog):
     def __init__(self, parent: QWidget = None, title: str = "",
                  ok_text: str = "确定", cancel_text: str = "取消",
                  show_cancel: bool = True):
-        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog)
+        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog | Qt.NoDropShadowWindowHint)
+        self.setObjectName("uikDialogRoot")
         self.setAttribute(Qt.WA_TranslucentBackground)
         # 与 Popover 同理：只给 WA_TranslucentBackground 不够，Qt 仍会用
         # 窗口的系统背景刷子把整个窗口矩形填成不透明色（真机上表现为
@@ -277,7 +231,6 @@ class Dialog(QDialog):
         self._title_text = title
         self._raw_text = ""
         self.setWindowTitle(title or "对话框")
-        self.setMinimumWidth(_MIN_W)
         self.setWindowModality(Qt.WindowModal if parent is not None
                                else Qt.ApplicationModal)
         self._drag_offset = None
@@ -286,6 +239,7 @@ class Dialog(QDialog):
 
         # 阴影留白：整窗比卡片大出一圈，四边透明
         self._margin = shadow_margin(_SHADOW_LEVEL)
+        self._shadow = PathShadow(_SHADOW_LEVEL)
         root = QVBoxLayout(self)
         root.setContentsMargins(self._margin, self._margin,
                                 self._margin, self._margin)
@@ -293,6 +247,7 @@ class Dialog(QDialog):
 
         self._card = QFrame(self)
         self._card.setObjectName("uikDialogCard")
+        self._card.setMinimumWidth(_MIN_W)
         card = QVBoxLayout(self._card)
         card.setContentsMargins(0, 0, 0, 0)
         card.setSpacing(0)
@@ -445,12 +400,8 @@ class Dialog(QDialog):
         card = QRectF(m, m, self.width() - 2 * m, self.height() - 2 * m)
         if card.width() <= 0 or card.height() <= 0:
             return
-        radius = T(_CARD_RADIUS)
-        path = QPainterPath()
-        path.addRoundedRect(card, radius, radius)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        paint_soft_shadow(painter, path, card, _SHADOW_LEVEL)
+        self._shadow.draw_panel(painter, card, T(_CARD_RADIUS))
         painter.end()
 
     def _center(self) -> None:
@@ -468,9 +419,19 @@ class Dialog(QDialog):
                   area.y() + (area.height() - self.height()) // 2)
 
     def _reload_style(self) -> None:
+        margin = shadow_margin(_SHADOW_LEVEL)
+        if self._margin != margin:
+            delta = margin - self._margin
+            outer = self.geometry().adjusted(-delta, -delta, delta, delta)
+            self._margin = margin
+            self.layout().setContentsMargins(margin, margin, margin, margin)
+            self.layout().activate()
+            if self.isVisible():
+                self.setGeometry(outer)
+        self.update()
         c = lambda k: T(f"color.{k}")  # noqa: E731
         # 暗色下 elevated 与 canvas 亮度接近，用 strong 描边拉开层次
-        border = ("border.strong" if ThemeManager.instance().mode == "dark"
+        border = ("border.strong" if ThemeManager.instance().effective_mode == "dark"
                   else "border")
         radius = T(_CARD_RADIUS)
         # 关闭按钮走实例级样式表：只影响自身，不会覆盖全局按钮变体规则
@@ -480,6 +441,7 @@ class Dialog(QDialog):
             f"QToolButton:hover {{ background-color: {c('bg.muted')}; }}"
             f"QToolButton:pressed {{ background-color: {c('border')}; }}")
         self.setStyleSheet(f"""
+QDialog#uikDialogRoot {{ background-color: transparent; }}
 QFrame#uikDialogCard {{
     background-color: {c('bg.elevated')};
     border: 1px solid {c(border)};
