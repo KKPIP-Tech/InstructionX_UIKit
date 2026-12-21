@@ -511,12 +511,14 @@ class _ElideLabel(QLabel):
         hint = super().minimumSizeHint()
         return QSize(0, hint.height())
 
+    def display_text(self) -> str:
+        """布局已经预留标签间距，只有实际内容区不足时才省略。"""
+        return self.fontMetrics().elidedText(self.text(), self._mode, self.contentsRect().width())
+
     def paintEvent(self, event):  # noqa: N802 - Qt 回调
         p = QPainter(self)
         p.setPen(QColor(T(self._tone)) if self._tone else self.palette().color(self.foregroundRole()))
-        text = p.fontMetrics().elidedText(self.text(), self._mode,
-                                         max(0, self.width() - 2))
-        p.drawText(self.rect(), int(self.alignment()), text)
+        p.drawText(self.contentsRect(), int(self.alignment()), self.display_text())
         p.end()
 
 
