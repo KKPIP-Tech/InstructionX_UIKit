@@ -17,28 +17,13 @@
 ======== ==================== ==========================================
 """
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
 from ..tokens import DENSITY_PROFILES
-from shiboken6 import isValid as _shiboken_is_valid
-
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
 
 __all__ = ["NavMenu"]
 
@@ -96,7 +81,7 @@ class NavMenu(QWidget):
         self._groups = {}   # title -> {"header", "body", "layout", "collapsed", "collapsible"}
         self._items = {}    # key -> QPushButton
         self._current = None
-        _connect_theme(self, self._reload_style)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self._reload_style()
 
     # -- 公开 API ---------------------------------------------------------
@@ -232,6 +217,11 @@ class NavMenu(QWidget):
         if info["collapsible"]:
             info["header"].setIcon(
                 _chevron_icon("right" if info["collapsed"] else "down"))
+
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        if not defer_update(self._reload_style):
+            self._reload_style()
 
     def _reload_style(self) -> None:
         c = lambda k: T(f"color.{k}")  # noqa: E731

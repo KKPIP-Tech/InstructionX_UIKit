@@ -35,7 +35,7 @@ from typing import List, Optional, Sequence
 
 from PySide6.QtCore import (
     Property, QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
-    Signal,
+    Signal, Slot,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QFontMetricsF, QLinearGradient, QPainter,
@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid as _shiboken_is_valid
 
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
 from ..tokens import TokenState
 
@@ -289,28 +290,6 @@ class _Theme:
     @property
     def fs_caption(self) -> int:
         return int(T("font.xs"))
-
-
-def _connect_theme_signals(widget, slot) -> None:
-    """连接主题 / 令牌切换信号；组件销毁时断开（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    state = TokenState.instance()
-
-    def _receiver(*_args):
-        if _shiboken_is_valid(widget):
-            slot()
-
-    manager.theme_changed.connect(_receiver)
-    state.token_changed.connect(_receiver)
-
-    def _cleanup(_obj=None):
-        for sig in (manager.theme_changed, state.token_changed):
-            try:
-                sig.disconnect(_receiver)
-            except (RuntimeError, TypeError):
-                pass
-
-    widget.destroyed.connect(_cleanup)
 
 
 def _font(theme: _Theme, size: int,
@@ -1290,7 +1269,8 @@ class BudgetSliderGroup(QFrame):
         layout.addWidget(self._rows_host)
 
         self._apply_frame_style()
-        _connect_theme_signals(self, self._on_theme_changed)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
+        TokenState.instance().token_changed.connect(self._on_theme_changed)
 
         if specs:
             self.set_specs(specs)
@@ -1467,8 +1447,11 @@ class BudgetSliderGroup(QFrame):
 
     # ---------------- 主题 ----------------
 
+    @Slot()
     def _on_theme_changed(self) -> None:
-        """主题 / 令牌变化：重烤烘焙处，自动身份色强制按新令牌重取。"""
+        """按当前主题和令牌更新显式样式与自动配色。"""
+        if defer_update(self._on_theme_changed):
+            return
         theme = self._theme
         for index, row in enumerate(self._rows):
             if row._auto_color:

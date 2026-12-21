@@ -19,7 +19,7 @@
 > 分不出；这里把悬停退回中性底色，把 primary.subtle + 2px 描边留给当前页。
 """
 
-from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -30,24 +30,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
 from ..tokens import DENSITY_PROFILES
-from shiboken6 import isValid as _shiboken_is_valid
-
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
 
 __all__ = ["Pagination"]
 
@@ -126,7 +111,7 @@ class Pagination(QWidget):
         self._combo_options = None
         self._jump_edit = None
         self._jump_labels = None
-        _connect_theme(self, self._on_theme_changed)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self._reload_style()
         self.set_current(current)
 
@@ -403,7 +388,10 @@ class Pagination(QWidget):
         if text.isdigit():
             self.set_current(int(text))
 
+    @Slot()
     def _on_theme_changed(self) -> None:
+        if defer_update(self._on_theme_changed):
+            return
         # 样式表与箭头图标都需要按新主题重建
         self._reload_style()
         self._rebuild()
