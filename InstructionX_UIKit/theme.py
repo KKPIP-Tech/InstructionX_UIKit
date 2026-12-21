@@ -169,9 +169,11 @@ class ThemeManager(QObject):
         tokens = self.tokens
         register_fonts(app)
         app.setStyle("Fusion")
-        app.setFont(_build_font(tokens))
         app.setPalette(_build_palette(tokens))
         app.setStyleSheet(build_qss(tokens))
+        # Qt 首次安装样式表代理会重置菜单、列表等控件的分类字体。
+        # 统一在代理就绪后应用字族与栅格化偏好，避免首开与换肤后字体不同。
+        app.setFont(_build_font(tokens))
 
     def _bind_system_theme(self, app: QApplication) -> None:
         """监听 Qt 系统色彩提示，保持 system 模式可热更新。"""
