@@ -1205,7 +1205,7 @@ QComboBox QAbstractItemView {{
     background-color: {c('bg.elevated')};
     color: {c('text.primary')};
     border: 1px solid {c('border')};
-    border-radius: {t['radius.md']}px;
+    border-radius: {t['radius.lg']}px;
     padding: {t['space.1']}px;
     outline: none;
     selection-background-color: {c('primary.subtle')};
