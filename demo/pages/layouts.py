@@ -15,7 +15,6 @@ from InstructionX_UIKit.layouts.card_grid import create_card_grid
 from InstructionX_UIKit.layouts.centered_container import create_centered_container
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
-from InstructionX_UIKit.layouts.hero_section import create_hero_section
 from InstructionX_UIKit.layouts.master_detail import create_master_detail
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 
@@ -65,7 +64,8 @@ def _build_dashboard_grid() -> QWidget:
 
 
 def _build_hero_section() -> QWidget:
-    return create_hero_section(**samples.HERO_SECTION)
+    from .presets.layers import LayerIntro
+    return LayerIntro()
 
 
 def _build_centered_container() -> QWidget:
@@ -214,7 +214,7 @@ _LAYOUTS = [
      _build_split_panel, 456),
     ("dashboard_grid", "仪表盘网格", "12 列网格，卡片跨 3 / 4 / 6 / 12 列。",
      _build_dashboard_grid, 640),
-    ("hero_section", "英雄区", "大标题 + 副文案 + 双按钮 + 右侧插图占位。",
+    ("hero_section", "英雄区", "试用首页的主次操作。合起或展开插图，再切换配色，观察文案与图形如何重排。",
      _build_hero_section, 480),
     ("centered_container", "居中容器", "内容限宽 960 居中展示。",
      _build_centered_container, 560),
