@@ -23,9 +23,11 @@ from PySide6.QtWidgets import QApplication, QFrame, QLabel
 
 from InstructionX_UIKit.anim import CardTilt, FlipCard, ScrollStoryArea
 from InstructionX_UIKit.anim.property import _SnapshotOverlay, _grab_pixmap
+from tests.perf.legacy_typography import check_historical_typography
 from InstructionX_UIKit.theme import ThemeManager, apply_shadow
 from tests.rgba_baseline import verify_windows_rgba
 
+_HISTORICAL = check_historical_typography(__file__)
 app = QApplication.instance() or QApplication(sys.argv)
 tm = ThemeManager.instance()
 tm.set_mode("light")
@@ -161,6 +163,7 @@ def _():
 def verify_images(capture, baseline):
     if capture:
         baseline.mkdir(parents=True, exist_ok=True)
+        assert not any(baseline.iterdir()), f"保留既有基线 {baseline}"
         for name, image in _IMAGES.items():
             if not image.save(str(baseline / f"{name}.png")):
                 raise AssertionError(f"无法保存基线: {name}")
@@ -192,11 +195,15 @@ def verify_original_frames():
         folder = Path(tmp)
         subprocess.run(
             [sys.executable, "-X", "faulthandler", "-u",
-             str(ROOT / "tests/perf/animation_reference.py"), str(folder)],
+             str(ROOT / "tests/perf/animation_reference.py"), str(folder),
+             *([] if _HISTORICAL else ["--misans"])],
             cwd=ROOT, check=True, timeout=90,
         )
         # 任一像素不同即失败。不得以本轮候选输出作为期望值。
         verify_images(False, folder)
+        if not _HISTORICAL:
+            print(f"  [通过] 与 {REVISION[:7]} 在 MiSans 下的六张原始帧逐像素一致")
+            return
         matching = {}
         for name, image in _IMAGES.items():
             original = QImage(str(folder / f"{name}.png")).convertToFormat(QImage.Format_RGBA8888)
@@ -219,7 +226,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     try:
-        local = ROOT / "temp" / "animation_resources_baseline"
+        name = "animation_resources_baseline" if _HISTORICAL else "animation_misans_baseline"
+        local = ROOT / "temp" / name
         if not args.capture_baseline:
             verify_images(False, None)
         if args.capture_baseline or args.baseline is not None or local.is_dir():

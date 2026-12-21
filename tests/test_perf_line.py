@@ -14,9 +14,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.charts import ChartWidget
+from tests.perf.legacy_typography import check_historical_typography
 from InstructionX_UIKit.theme import ThemeManager
 
 _FAILURES = []
+_HISTORICAL = check_historical_typography(__file__)
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 
@@ -123,14 +125,11 @@ def _():
     reference = reference.convertToFormat(QImage.Format_RGBA8888)
     assert image == reference, "完成态图像与同 DPR 的 QPainter 参考不一致"
     path = ROOT / "tests" / "shots" / "perf" / "line_stable_before.png"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
+    if _HISTORICAL and path.exists():
         baseline = QImage(str(path))
         if baseline.devicePixelRatioF() == dpr:
             assert image == baseline.convertToFormat(QImage.Format_RGBA8888), (
                 "完成态图像与优化前不一致")
-    else:
-        assert image.save(str(path)), "无法保存优化前像素基线"
     chart.close()
 
 

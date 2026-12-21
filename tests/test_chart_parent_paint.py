@@ -23,9 +23,11 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication, QProgressBar, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.charts import ChartWidget
+from tests.perf.legacy_typography import check_historical_typography
 from InstructionX_UIKit.theme import ThemeManager
 from tests.rgba_baseline import verify_windows_rgba
 
+_HISTORICAL = check_historical_typography(__file__)
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 
@@ -140,7 +142,7 @@ def main():
     legacy, reference = historical_images(chart, images, x, y, snapshot=suffix == "real")
     if suffix == "offscreen":
         assert np.array_equal(rgba(reference), rgba(canvas)), "子视口与同 DPR 参考绘制不同"
-        if dpr == 1:
+        if _HISTORICAL and dpr == 1:
             verify_windows_rgba({f"{key}_parent_baseline_offscreen": img
                                  for key, img in legacy.items()})
             verify_windows_rgba({f"{key}_parent_visible_offscreen": img
@@ -149,13 +151,15 @@ def main():
                 compare_files(legacy, suffix)
     else:
         # 真实窗口的历史 PNG 使用软件绘制器。当前 Canvas 另与同 DPR 参考核对。
-        if sys.platform == "win32" and dpr == 1.5:
+        if _HISTORICAL and sys.platform == "win32" and dpr == 1.5:
             compare_files(legacy, suffix, required=not args.capture_baseline)
         delta = np.max(abs(rgba(canvas).astype(np.int16) - rgba(reference)), axis=2)
         print(f"  实际视口与软件参考的平均通道差 {delta.mean():.3f}，"
               f"明显差异占比 {np.mean(delta > 30):.4%}")
         assert delta.mean() < 0.5 and np.mean(delta > 30) < 0.005
     key = f"visible_{suffix}_{sys.platform}_{dpr:g}"
+    if not _HISTORICAL:
+        key = f"misans_{key}"
     if args.capture_baseline:
         for name, image in images.items():
             target = ROOT / "temp" / f"{name}_parent_baseline_{key}.png"

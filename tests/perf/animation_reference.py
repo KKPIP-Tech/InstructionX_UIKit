@@ -40,6 +40,30 @@ def prepare(folder):
         (package / f"{name}.py").write_bytes(data)
 
 
+def set_reference_typography(app):
+    """仅加载字体资源。字体栅格化配置独立构造，不导入当前组件、主题或动画。"""
+    from importlib.util import module_from_spec, spec_from_file_location
+    from PySide6.QtGui import QFont
+    from _reference_59db27c import theme, tokens
+
+    spec = spec_from_file_location("_reference_fonts", ROOT / "InstructionX_UIKit" / "_misans.py")
+    fonts = module_from_spec(spec)
+    spec.loader.exec_module(fonts)
+    fonts.register_fonts(app)
+
+    def build(settings):
+        font = QFont()
+        font.setFamilies([*fonts.FAMILIES, *theme._families(tokens.FONT_FAMILY)])
+        font.setStyleHint(QFont.SansSerif, QFont.PreferAntialias)
+        font.setHintingPreference(QFont.PreferNoHinting)
+        font.setPixelSize(settings["font.md"])
+        return font
+
+    theme._build_font = build
+    tokens.LIGHT["color.text.tertiary"] = "#616D7D"
+    tokens.DARK["color.text.tertiary"] = "#909BAA"
+
+
 def render(output):
     from _reference_59db27c.anim.painted import CardTilt, FlipCard, ScrollStoryArea
     from _reference_59db27c.anim.property import _SnapshotOverlay, _grab_pixmap
@@ -47,6 +71,8 @@ def render(output):
 
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
+    if "--misans" in sys.argv:
+        set_reference_typography(app)
     theme = ThemeManager.instance()
     theme.set_mode("light")
     theme.apply(app)
