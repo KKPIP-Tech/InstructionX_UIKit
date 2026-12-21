@@ -133,6 +133,26 @@ def check_gallery():
     delete(view)
 
 
+def check_journal():
+    view = pages._build_single_column()
+    resize(view, 390)
+    line = view.paragraphs[0]
+    standard = line.height()
+    view.font_size.set_current(1)
+    settle()
+    assert line.height() > standard and line.height() >= line.heightForWidth(line.width())
+    view.font_size.set_current(0)
+    settle()
+    assert line.height() == standard
+    bar = view.findChild(QScrollArea).verticalScrollBar()
+    bar.setValue(bar.maximum())
+    view.action_buttons[0].click()
+    view.action_buttons[1].click()
+    settle()
+    assert bar.value() == 0 and view.action_buttons[0].isChecked()
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -142,6 +162,7 @@ def main():
         check_drafts,
         check_reader,
         check_gallery,
+        check_journal,
     ]
     with checked_callbacks():
         for check in cases:
