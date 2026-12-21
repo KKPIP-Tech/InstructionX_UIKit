@@ -53,7 +53,7 @@ class _ResultIcon(QWidget):
         super().__init__(parent)
         self._status = status
         self.setFixedSize(_ICON_SIDE, _ICON_SIDE)
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
 
     def set_status(self, status: str) -> None:
         self._status = status

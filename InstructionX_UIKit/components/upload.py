@@ -59,7 +59,7 @@ class _DropArea(QFrame):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._hover = False
         self._drag = False
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
 
     # -- 视觉状态 ------------------------------------------------------
     def enterEvent(self, event):

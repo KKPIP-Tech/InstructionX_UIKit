@@ -130,7 +130,7 @@ class _TourBubble(QFrame):
         # 关闭按钮不参与布局：卡片上不摆关闭，靠「跳过 / Esc」退出
         self.setStyleSheet("QFrame#uikTourBubble, QFrame#uikTourBubble QLabel {"
                            " background: transparent; border: none; }")
-        _connect_theme(self, self._refresh_shadow)
+        _connect_theme(self._refresh_shadow)
 
     def _refresh_shadow(self) -> None:
         margin = shadow_inset(_SHADOW_LEVEL)
@@ -318,7 +318,7 @@ class Tour(QWidget):
         self._esc.setContext(Qt.WindowShortcut)
         self._esc.activated.connect(self._on_escape)
         self.hide()
-        _connect_theme(self, self._follow_target)
+        _connect_theme(self._follow_target)
 
     # -- 公开 API ---------------------------------------------------------
     def add_step(self, target: QWidget, title: str, content: str) -> None:

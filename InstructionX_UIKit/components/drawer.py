@@ -199,7 +199,7 @@ class Drawer(QDialog):
 
         if parent is not None:
             parent.installEventFilter(self)
-        _connect_theme(self, self._reload_style)
+        _connect_theme(self._reload_style)
         self._reload_style()
 
     # -- 公开 API ---------------------------------------------------------

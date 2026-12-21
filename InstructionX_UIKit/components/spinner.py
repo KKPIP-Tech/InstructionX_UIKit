@@ -78,7 +78,7 @@ class Spinner(QWidget):
         self._timer.setInterval(_FRAME_MS)
         self._timer.timeout.connect(self._advance)
         self._activity = ViewportActivity(self)
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
         self.set_size(size)
         self._apply_tip()
 

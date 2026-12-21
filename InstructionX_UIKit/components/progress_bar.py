@@ -84,7 +84,7 @@ class ProgressBar(QProgressBar):
         self._status = "normal"
         self._show_info = bool(show_info)
         self._size = "md"
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
         self.set_status(status)
         self.set_size(size)
         self.setValue(value)
@@ -218,7 +218,7 @@ class CircleProgress(QWidget):
         self._width = max(48, int(width))
         self._stroke = max(2, int(stroke))
         self._status = "normal"
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
         self.set_status(status)
         self.set_value(value)
         self.setFixedSize(self._width, self._width)
