@@ -130,6 +130,9 @@ def check_increment():
 def check_shared_screens(app):
     """带事件过滤器的窗口被回收，别的窗口仍须能使用同一块屏幕。"""
     from demo.window_host import WindowHost
+    from InstructionX_UIKit.components import Dialog, ProgressBar
+    from InstructionX_UIKit.theme import ThemeManager
+    from InstructionX_UIKit.tokens import TokenState
 
     screens = app.screens()
     for _ in range(8):
@@ -146,6 +149,20 @@ def check_shared_screens(app):
         assert reference() is None
         assert all(isValid(screen) for screen in screens)
         assert app.screens() == screens
+        dialog = Dialog(title="回收后再次打开")
+        passive(dialog)
+        progress = ProgressBar(parent=dialog)
+        dialog.show()
+        app.processEvents()
+        ThemeManager.instance().toggle()
+        TokenState.instance().token_changed.emit("color.text.primary")
+        dialog.close()
+        refs = weakref.ref(dialog), weakref.ref(progress)
+        del progress, dialog
+        gc.collect()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert all(ref() is None for ref in refs)
+        assert all(isValid(screen) for screen in screens)
     print("[通过] 关闭与回收窗口后，应用共享的屏幕仍然有效")
 
 
