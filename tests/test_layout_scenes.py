@@ -190,6 +190,31 @@ def check_layers():
     delete(view)
 
 
+def check_templates():
+    from demo.main_window import MainWindow
+    from demo.manual.layout_preview import LayoutPreview
+
+    window = MainWindow()
+    window.setAttribute(Qt.WA_ShowWithoutActivating)
+    window.resize(1420, 880)
+    window.show()
+    window.navigate("card_grid")
+    settle()
+    preview = window._page_cache["card_grid"].findChild(LayoutPreview)
+    preview.control.set_current(2)
+    for i, card in enumerate(preview.content.templates):
+        card.pin.click()
+        (card.cover if i % 2 == 0 else card.open).click()
+        settle()
+        assert window._current == card.key
+        window.back()
+        settle()
+        assert window._current == "card_grid" and preview.content.width() == 390
+        assert card.pin.isChecked()
+    window.close()
+    delete(window)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -202,6 +227,7 @@ def main():
         check_journal,
         check_studio,
         check_layers,
+        check_templates,
     ]
     with checked_callbacks():
         for check in cases:
