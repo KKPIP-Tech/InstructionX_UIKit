@@ -76,15 +76,21 @@ class _ScreenAdaptation(QObject):
         """只调整 XCB 的默认步长基准，不改宿主设置的网格或最小尺寸。"""
         if not self._xcb:
             return
-        handle = self.parent().windowHandle()
+        window = self.parent()
+        handle = window.windowHandle()
         if handle is None:
+            return
+        # QWidget 的尺寸约束不一定同步到原生句柄，两个层级均需尊重。
+        if (not window.baseSize().isNull() or not window.sizeIncrement().isNull()
+                or not handle.sizeIncrement().isEmpty()):
+            self._restore_hint(handle)
             return
         base = _increment_base(size, handle.devicePixelRatio())
         if (self._hint and self._hint[0] is handle and self._hint[2] == base
-                and handle.baseSize() == base and handle.sizeIncrement().isEmpty()):
+                and handle.baseSize() == base):
             return
         self._restore_hint(handle)
-        if not handle.baseSize().isEmpty() or not handle.sizeIncrement().isEmpty():
+        if handle.baseSize().isValid() and not handle.baseSize().isNull():
             return
         if base.isValid():
             self._hint = (handle, handle.baseSize(), base)
