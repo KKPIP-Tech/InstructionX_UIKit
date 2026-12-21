@@ -66,12 +66,37 @@ def check_library():
     delete(view)
 
 
+def check_drafts():
+    view = pages._build_holy_grail()
+    resize(view, 900, 560)
+    first = view.editors[0]
+    original = first.toPlainText()
+    first.setPlainText("小路上的树")
+    assert view.words.value() == 5 and view.action_buttons[1].isEnabled()
+    view.checks[0][-1].click()
+    assert view.progress.value() == 100
+    resize(view, 390)
+    view._compact.menu().actions()[1].trigger()
+    assert view.editors[1].isVisible() and view.progress.value() < 100
+    view._compact.menu().actions()[0].trigger()
+    assert first.toPlainText() == "小路上的树" and view.progress.value() == 100
+    view.action_buttons[0].click()
+    assert first.toPlainText() == original
+    first.setPlainText("新标题")
+    view.action_buttons[1].click()
+    first.clear()
+    view.action_buttons[0].click()
+    assert first.toPlainText() == "新标题"
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     cases = [
         check_library,
+        check_drafts,
     ]
     with checked_callbacks():
         for check in cases:
