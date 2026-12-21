@@ -38,6 +38,7 @@ __all__ = [
     "ParamForm",
     "PlaygroundPanel",
     "ParamCard",
+    "ResponsiveCardGrid",
     "with_playground",
     "swap_widget",
     "add_specs",
@@ -402,6 +403,59 @@ def _stop_handle(handle):
         pass
 
 
+class ResponsiveCardGrid(QWidget):
+    """演示卡自适应网格：按可用宽度以 1~max_cols 列断点重排，图表和动画页共用。
+
+    卡片水平 Expanding，同排等宽、整排撑满（各列等拉伸，无排内空洞）；
+    宽度变化触发 resizeEvent 时仅在实际列数变化时重排，避免布局抖动。
+    """
+
+    def __init__(self, cards, min_card_width=420, max_cols=3, spacing=10,
+                 parent=None):
+        super().__init__(parent)
+        self._cards = list(cards)
+        self._min_card_width = max(1, int(min_card_width))
+        self._max_cols = max(1, int(max_cols))
+        self._cols = -1
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(int(spacing))
+        self._grid = grid
+        self._reflow()
+
+    @property
+    def cards(self) -> list:
+        """网格内全部演示卡（按加入顺序）。"""
+        return list(self._cards)
+
+    @property
+    def cols(self) -> int:
+        """当前列数（1~max_cols，随宽度断点变化）。"""
+        return self._cols
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._reflow()
+
+    def _reflow(self) -> None:
+        spacing = self._grid.spacing()
+        avail = max(1, self.width())
+        cols = int((avail + spacing) // (self._min_card_width + spacing))
+        cols = max(1, min(self._max_cols, len(self._cards) or 1, cols))
+        if cols == self._cols:
+            return
+        # 清空旧列拉伸（防止残留空列占位）
+        for c in range(max(self._grid.columnCount(), self._cols, 0)):
+            self._grid.setColumnStretch(c, 0)
+        while self._grid.count():
+            self._grid.takeAt(0)
+        for i, card in enumerate(self._cards):
+            self._grid.addWidget(card, i // cols, i % cols)
+        for c in range(cols):
+            self._grid.setColumnStretch(c, 1)  # 同排等宽、整排撑满
+        self._cols = cols
+
+
 class ParamCard(QFrame):
     """带参数区的动画演示卡片：标题 + 演示区 + 参数表单 + 「播放」。
 
@@ -426,6 +480,8 @@ class ParamCard(QFrame):
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(6)
 
+        self.title_text = title
+        self.hint = hint
         head = QLabel(title)
         head_font = QFont()
         head_font.setWeight(QFont.Weight(T("font.weight.semibold")))
@@ -470,6 +526,12 @@ class ParamCard(QFrame):
         """替换演示控件（旧控件销毁），用于按新参数重建演示对象。"""
         self.demo = swap_widget(self._demo_host, widget)
         return self.demo
+
+    def rebuild_demo(self, *_):
+        """刷新借助主题令牌生成的演示内容，保留表单当前值。"""
+        rebuild = getattr(self, "_rebuild", None)
+        if rebuild:
+            rebuild()
 
     def set_play(self, play) -> None:
         self._play = play

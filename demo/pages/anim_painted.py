@@ -7,11 +7,8 @@
 「播放」重放，滚动型组件点击「播放」驱动滚动条演示。
 """
 
-import weakref
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QGridLayout,
     QLabel,
     QScrollArea,
     QVBoxLayout,
@@ -22,7 +19,7 @@ from InstructionX_UIKit.anim import painted as P
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .common import Section, make_page
-from .playground import ParamCard, add_specs
+from .playground import ParamCard, ResponsiveCardGrid, add_specs
 
 __all__ = ["create_page"]
 
@@ -447,13 +444,9 @@ def _cards() -> list:
 
 def create_page() -> QWidget:
     box = Section("自绘 / 定时器动画（24 个预设 · 调参数即重建，点「播放」重放）")
-    grid_host = QWidget()
-    grid = QGridLayout(grid_host)
-    grid.setContentsMargins(0, 0, 0, 0)
-    grid.setSpacing(12)
-    for i, card in enumerate(_cards()):
-        grid.addWidget(card, i // 3, i % 3)
-    box.layout().addWidget(grid_host)
+    grid = ResponsiveCardGrid(_cards(), min_card_width=T("layout.sidebar.w") + T("space.16"),
+                              spacing=T("layout.gutter"), parent=box)
+    box.layout().addWidget(grid)
     page = make_page(
         "动画 · 自绘",
         "基于 QTimer + paintEvent 的 24 个自绘动画预设。每张卡片带 2-4 个构造"
@@ -462,29 +455,8 @@ def create_page() -> QWidget:
         "驱动滚动演示。",
         [box])
 
-    # 主题切换：整页重建各卡演示控件，刷新 demo 内的令牌色样式
-    # （自绘控件自身已监听 theme_changed；此处主要覆盖 _fill 等 QSS 标签）。
+    # 连接到 QObject 接收者。销毁页面时 Qt 自动断开各演示卡。
     tm = ThemeManager.instance()
-    root_ref = weakref.ref(page.widget())
-
-    def _on_theme(*_):
-        root = root_ref()
-        if root is None:
-            tm.theme_changed.disconnect(_on_theme)
-            return
-        try:
-            cards = root.findChildren(ParamCard)
-        except RuntimeError:
-            tm.theme_changed.disconnect(_on_theme)
-            return
-        for c in cards:
-            rb = getattr(c, "_rebuild", None)
-            if rb is None:
-                continue
-            try:
-                rb()
-            except RuntimeError:
-                pass  # 卡片 C++ 侧已销毁（页面重建竞态），忽略
-
-    tm.theme_changed.connect(_on_theme)
+    for card in grid.cards:
+        tm.theme_changed.connect(card.rebuild_demo)
     return page

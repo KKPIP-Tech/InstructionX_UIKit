@@ -9,7 +9,7 @@
 
 from PySide6.QtCore import QPoint, QRect, QTimer, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QStackedWidget, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QStackedWidget, QWidget
 
 from InstructionX_UIKit.anim import clear_ripple, property as A
 from InstructionX_UIKit.components.button import Button
@@ -17,7 +17,7 @@ from InstructionX_UIKit.components.switch import Switch
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .common import ColorBlock, Section, make_page
-from .playground import ParamCard, add_specs
+from .playground import ParamCard, ResponsiveCardGrid, add_specs
 
 __all__ = ["create_page"]
 
@@ -119,7 +119,7 @@ def _cards() -> list:
                 pass
         # 仅当动画自然结束（隐藏）时延时复原；中途被 replay stop 已还原可见
         anim.finished.connect(
-            lambda: QTimer.singleShot(700, _auto_restore))
+            lambda: QTimer.singleShot(700, t, _auto_restore))
         return anim
     cards.append(_pcard(
         "fade_out 淡出", "渐隐直至隐藏（稍后自动复原）", st, _fade_out,
@@ -453,13 +453,9 @@ def _cards() -> list:
 
 def create_page() -> QWidget:
     box = Section("属性动画（28 个预设 · 调参数后点「播放」重放）")
-    grid_host = QWidget()
-    grid = QGridLayout(grid_host)
-    grid.setContentsMargins(0, 0, 0, 0)
-    grid.setSpacing(12)
-    for i, card in enumerate(_cards()):
-        grid.addWidget(card, i // 3, i % 3)
-    box.layout().addWidget(grid_host)
+    grid = ResponsiveCardGrid(_cards(), min_card_width=T("layout.sidebar.w") + T("space.16"),
+                              spacing=T("layout.gutter"), parent=box)
+    box.layout().addWidget(grid)
     return make_page(
         "动画 · 属性",
         "基于 QPropertyAnimation / QVariantAnimation / 动画组的 28 个属性动画预设。"
