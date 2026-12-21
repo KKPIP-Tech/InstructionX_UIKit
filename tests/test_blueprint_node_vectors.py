@@ -95,6 +95,15 @@ def compare(canvas):
         if visible.intersects(QRectF(widget.node.pos, widget.node.size))
         for cmd in canvas_scene._local_commands(widget) if cmd[0] == "text")
     assert labels == expected_labels
+    # 节点边缘的圆点独立填充，避免多个轮廓共用抗锯齿覆盖。
+    expected_pins = sum(
+        len(widget.node.inputs) + len(widget.node.outputs)
+        for widget in canvas._node_widgets.values()
+        if visible.intersects(QRectF(widget.node.pos, widget.node.size)))
+    dots = [path for cmd in scene.commands if cmd[0] == "fill_run" for path in cmd[1]]
+    assert len(dots) == expected_pins > 0
+    assert len({id(path) for path in dots}) == len(dots)
+    assert all(not path.isEmpty() for path in dots)
     actual = pixels(view)
     with patch.object(canvas_scene, "_gesture_vectors", return_value=None):
         direct = canvas_scene._node_scenes(canvas, scene.key)
