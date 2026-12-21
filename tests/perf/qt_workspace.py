@@ -9,6 +9,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from shiboken6 import isValid
 
+from InstructionX_UIKit._screen import window_screen
 from tests.perf.qt_frame_probe import position_window
 
 
@@ -27,7 +28,7 @@ def expose(window, screen, width, height):
     if window.size().toTuple() != (width, height):
         position_window(window, screen, width, height)
         QTest.qWait(50)
-    assert window.screen() is screen and window.windowHandle().isExposed()
+    assert window_screen(window) is screen and window.windowHandle().isExposed()
     assert window.size().toTuple() == (width, height)
 
 

@@ -28,6 +28,7 @@ from InstructionX_UIKit import (
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit._screen import window_screen
 from tests.perf.qt_frame_probe import device_info
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, expose, passive, send_mouse
@@ -39,7 +40,7 @@ def screen_at(index):
 
 def assert_geometry(window, screen, rect, *, frame=False):
     assert window.isVisible() and window.windowHandle().isExposed()
-    assert window.screen() is screen
+    assert window_screen(window) is screen
     assert window.devicePixelRatioF() == screen.devicePixelRatio()
     assert screen.availableGeometry().contains(window.frameGeometry()), window.frameGeometry()
     current = window.frameGeometry() if frame else window.geometry()
@@ -208,7 +209,7 @@ def exercise(indices, report):
             assert floating.restore_geometry(available.getRect(), screen=screen)
             QTest.qWait(65)
             assert screen.availableGeometry().contains(floating.frameGeometry())
-            assert floating.screen() is screen
+            assert window_screen(floating) is screen
             assert_geometry(floating, screen, available, frame=True)
         report["full_area"] = True
         assert docks.set_panel_area("inspect", "right")
