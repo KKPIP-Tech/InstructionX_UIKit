@@ -102,6 +102,24 @@ def _():
     os.environ.pop("UIKIT_RESIZE_PREVIEW", None)
 
 
+@check("软件图表视口首次缩放时即覆盖新区域，不留下过期黑边")
+def _():
+    chart = make_chart()
+    try:
+        if not getattr(chart._viewport, "_paint_on_grab", False):
+            return
+        wait_for_scene(lambda: not chart._resize_preview.active, "初始图表完成")
+        for width, height in ((384, 264), (911, 529), (440, 320)):
+            chart.resize(width, height)
+            first = chart._resize_preview.snapshot
+            assert first is not None
+            assert first.size() == chart.size() * chart._viewport.devicePixelRatioF()
+            wait_for_scene(lambda: not chart._resize_preview.active, "缩放预览完成")
+            assert first.toImage() == chart._viewport.grab().toImage(), (width, height)
+    finally:
+        chart.close()
+
+
 @check("预览中切页保留动画位置，隐藏期间暂停，重新显示抵达末帧")
 def _():
     chart = make_chart()
@@ -160,6 +178,9 @@ def _():
     canvas._update_view = lambda: calls.append(1) or original()
     canvas.resize(900, 520)
     assert canvas._resize_preview.active
+    if getattr(canvas._viewport, "_paint_on_grab", False):
+        first = canvas._resize_preview.snapshot
+        assert first.size() == canvas.size() * canvas._viewport.devicePixelRatioF()
     assert not calls
     canvas.resize(1000, 540)
     assert not calls
