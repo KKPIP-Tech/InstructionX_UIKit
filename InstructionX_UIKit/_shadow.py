@@ -309,7 +309,8 @@ class ShadowFrames:
         image.setDevicePixelRatio(self._dpr)
         return image
 
-    def draw(self, painter: QPainter, frame: QImage, target: QRectF) -> None:
+    def draw(self, painter: QPainter, frame: QImage, target: QRectF,
+             *, covered: bool = False) -> None:
         width, height = self._width, self._height
         if frame.width() == width and frame.height() == height:
             painter.drawImage(target, frame, QRectF(frame.rect()))
@@ -320,7 +321,11 @@ class ShadowFrames:
             width, height = self._crop.width(), self._crop.height()
             target = QRectF(target.x() + self._crop.x() * sx, target.y() + self._crop.y() * sy,
                             width * sx, height * sy)
-        _draw_slices(painter, frame, target, width, height, center=True, tiled=tiled)
+        # 两轴都折叠时，中心矩形的每个像素都与这个采样点完全相同。
+        # 只有原位、不透明的内容会完整覆盖它，细缝与半透明内容仍画全图。
+        skip = (covered and tiled and frame.width() < width and frame.height() < height
+                and self._mask.pixelColor(self._mask.rect().center()).alpha() == 255)
+        _draw_slices(painter, frame, target, width, height, center=not skip, tiled=tiled)
 
 
 def shadow_key(level: str) -> tuple:
