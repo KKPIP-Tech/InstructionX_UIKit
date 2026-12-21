@@ -27,6 +27,13 @@ class DeferredStyle(QObject):
             refresh_tree(self.parent())
 
 
+def _closed_popup(widget: QWidget) -> bool:
+    # 关闭的选择列表也是顶层窗口。跟随所属控件刷新，确保下次展开前
+    # 已有正确的行高。可见弹层与独立窗口仍走各自的顶层刷新入口。
+    return (widget.windowType() == Qt.Popup and not widget.isVisible()
+            and widget.parentWidget() is not None)
+
+
 def refresh_tree(root: QWidget) -> None:
     """每个窗口独立处理，包括有父控件的弹窗和浮动面板。"""
     pending = [root]
@@ -49,7 +56,7 @@ def refresh_tree(root: QWidget) -> None:
             if not isValid(widget):
                 continue
         for child in widget.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
-            if not child.isWindow():
+            if not child.isWindow() or _closed_popup(child):
                 pending.append(child)
 
 
@@ -66,4 +73,5 @@ def replace_sheet(app: QApplication, sheet: str) -> None:
         if isValid(style):
             style.polish(app)
     for window in app.topLevelWidgets():
-        refresh_tree(window)
+        if isValid(window) and not _closed_popup(window):
+            refresh_tree(window)
