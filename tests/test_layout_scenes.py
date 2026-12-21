@@ -90,6 +90,26 @@ def check_drafts():
     delete(view)
 
 
+def check_reader():
+    view = pages._build_split_panel()
+    resize(view, 930)
+    before = view.progress.value()
+    view.done.click()
+    assert view.progress.value() > before
+    resize(view, 390)
+    view.next.click()
+    title = view.title.text()
+    assert title == view._selector.currentText()
+    view._menu.menu().actions()[1].trigger()
+    assert view.title.text() != title
+    view._menu.menu().actions()[0].trigger()
+    assert view.title.text() == title
+    view._selector.activated.emit(0)
+    resize(view, 1000)
+    assert view.list_widget.currentRow() == 0 and view.done.isChecked()
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -97,6 +117,7 @@ def main():
     cases = [
         check_library,
         check_drafts,
+        check_reader,
     ]
     with checked_callbacks():
         for check in cases:
