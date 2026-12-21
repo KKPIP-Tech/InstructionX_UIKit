@@ -1415,6 +1415,27 @@ def _():
         canvas.close()
 
 
+@check("节点：不同缩放下输入输出热区中心精确对准引脚")
+def _():
+    from InstructionX_UIKit.blueprint import BlueprintNode, NodeWidget
+
+    node = BlueprintNode("test", "非整数缩放")
+    node.add_input("i")
+    node.add_output("o")
+    node.add_output("next")
+    view = NodeWidget(node)
+    try:
+        for scale in (1.0, 0.93103448, 0.4375, 0.667, 1.125, 1.375, 1.786, 2.0):
+            view.apply_view(QPointF(3.4, 6.7), scale)
+            for key in ("i", "o", "next"):
+                pin = view.pin_widget(key)
+                center = pin.mapTo(view, pin.rect().center())
+                expected = (pin.logical_center() * scale).toPoint()
+                assert center == expected, (key, scale, center, expected)
+    finally:
+        view.deleteLater()
+
+
 @check("画布：运行时新增同名输入输出后可直接拖线，方向内禁止重复")
 def _():
     graph, canvas = make_canvas()
