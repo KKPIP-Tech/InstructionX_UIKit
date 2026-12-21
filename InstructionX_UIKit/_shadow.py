@@ -10,7 +10,7 @@ try:
 except ImportError:  # 部分精简 Python 未编译可选的 _zstd 模块。
     zstd = None
 
-from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 
 from .theme import T
@@ -76,6 +76,27 @@ def colorize(mask: QImage, color: QColor) -> QImage:
     return result
 
 
+def _ink_bounds(mask: QImage) -> QRect:
+    """按行检查所有非零透明度，忽略扫描线补齐，保留重采样所需的透明边缘。"""
+    pixels = mask.constBits()
+    width, stride = mask.width(), mask.bytesPerLine()
+    blank = bytes(width)
+    left, top, right, bottom = width, mask.height(), 0, 0
+    for y in range(mask.height()):
+        row = pixels[y * stride:y * stride + width].tobytes()
+        if row == blank:
+            continue
+        top, bottom = min(top, y), y + 1
+        if left:
+            left = min(left, width - len(row.lstrip(b"\0")))
+        if right < width:
+            right = max(right, len(row.rstrip(b"\0")))
+    if not bottom:
+        return QRect(0, 0, 1, 1)
+    bounds = QRect(left, top, right - left, bottom - top)
+    return bounds.adjusted(-2, -2, 2, 2).intersected(mask.rect())
+
+
 def _fold_axis(mask: QImage, edge: int, pad: int, horizontal: bool) -> QImage:
     """仅合并完全相同的行或列，两侧各保留完整卷积半径和中间采样点。"""
     width, height = mask.width(), mask.height()
@@ -111,29 +132,31 @@ def _fold_axis(mask: QImage, edge: int, pad: int, horizontal: bool) -> QImage:
     return result
 
 
+def _align_frame(painter: QPainter, target: QRectF, dpr: float,
+                 width: int, height: int) -> tuple[QRectF, bool]:
+    """在截取或延展局部剪影前，按原图的绘制范围统一对齐设备像素。"""
+    transform = painter.deviceTransform()
+    mapped = transform.mapRect(target)
+    scale = transform.m11()
+    if (not transform.isAffine() or transform.isRotating()
+            or scale != dpr or transform.m22() != dpr
+            or abs(mapped.width() - width) >= 1e-6 or abs(mapped.height() - height) >= 1e-6):
+        return target, False
+    # Qt 在无缩放时将负半像素向外舍入，缩放映射则向正方向取整。
+    # 清除分数 DPR 乘除后刚好低于半像素的浮点尾差。
+    origin = (mapped.topLeft().toPoint() if scale == 1 else
+              QPointF(math.floor(round(mapped.x(), 9) + 0.5),
+                      math.floor(round(mapped.y(), 9) + 0.5)))
+    return QRectF((origin.x() - transform.dx()) / scale, (origin.y() - transform.dy()) / scale,
+                  target.width(), target.height()), True
+
+
 def _draw_slices(painter: QPainter, image: QImage, target: QRectF,
-                 full_width: int, full_height: int, *, center: bool) -> None:
+                 full_width: int, full_height: int, *, center: bool, tiled: bool = False) -> None:
     """两侧保留设备像素边界，只延展内部完全相同的窄条。"""
     if target.isEmpty() or image.isNull():
         return
     transform = painter.deviceTransform()
-    mapped = transform.mapRect(target)
-    scale = transform.m11()
-    tiled = (center and transform.isAffine() and not transform.isRotating()
-             and scale == transform.m22() == image.devicePixelRatio()
-             and abs(mapped.width() - full_width) < 1e-6
-             and abs(mapped.height() - full_height) < 1e-6)
-    if tiled:
-        # 整图按设备像素一比一绘制时 Qt 对起点取整。先对所有切片做
-        # 同一次对齐，避免拉伸直边的亚像素插值与四角产生深浅差。
-        # Qt 在无缩放时将负半像素向外舍入，缩放映射则向正方向取整。
-        # 清除分数 DPR 乘除后刚好低于半像素的浮点尾差。
-        origin = (mapped.topLeft().toPoint() if scale == 1 else
-                  QPointF(math.floor(round(mapped.x(), 9) + 0.5),
-                          math.floor(round(mapped.y(), 9) + 0.5)))
-        target = QRectF((origin.x() - transform.dx()) / scale,
-                        (origin.y() - transform.dy()) / scale,
-                        target.width(), target.height())
 
     def segments(pixels, full, start, size, scale, origin):
         if pixels == full:
@@ -189,8 +212,17 @@ class ShadowFrames:
         source.setDevicePixelRatio(1.0)
         self._width = source.width() + 2 * pad
         self._height = source.height() + 2 * pad
+        self._crop = None
         self._radii = _radii(pad)
-        if self._width * self._height * len(self._radii) > self.MAX_BYTES:
+        area = self._width * self._height
+        if area * len(self._radii) > self.MAX_BYTES and not source.isNull():
+            # 大号透明标签常常只有居中的少量文字。先裁去空白再补齐卷积
+            # 半径，记录原图中的位置，避免把局部剪影拉伸到整个控件。
+            bounds = _ink_bounds(source)
+            width, height = bounds.width() + 2 * pad, bounds.height() + 2 * pad
+            if width * height <= area * 0.75:
+                self._crop = QRect(bounds.x(), bounds.y(), width, height)
+                source = source.copy(bounds)
             edge = max(0, math.ceil(2 * T("radius.lg") * self._dpr))
             source = _fold_axis(source, edge, pad, True)
             source = _fold_axis(source, edge, pad, False)
@@ -278,10 +310,17 @@ class ShadowFrames:
         return image
 
     def draw(self, painter: QPainter, frame: QImage, target: QRectF) -> None:
-        if frame.width() == self._width and frame.height() == self._height:
+        width, height = self._width, self._height
+        if frame.width() == width and frame.height() == height:
             painter.drawImage(target, frame, QRectF(frame.rect()))
-        else:
-            _draw_slices(painter, frame, target, self._width, self._height, center=True)
+            return
+        target, tiled = _align_frame(painter, target, self._dpr, width, height)
+        if self._crop is not None:
+            sx, sy = target.width() / width, target.height() / height
+            width, height = self._crop.width(), self._crop.height()
+            target = QRectF(target.x() + self._crop.x() * sx, target.y() + self._crop.y() * sy,
+                            width * sx, height * sy)
+        _draw_slices(painter, frame, target, width, height, center=True, tiled=tiled)
 
 
 def shadow_key(level: str) -> tuple:
