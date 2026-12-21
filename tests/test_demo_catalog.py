@@ -49,12 +49,15 @@ def check_search(window):
     sidebar = window._sidebar
     edit = sidebar._search
     initial = set(window._page_cache)
-    assert initial == {"tokens"}
+    assert initial == {"home"}
 
     def visible_keys():
         return {key for key, item in sidebar._items.items() if not item.isHidden()}
 
+    assert not visible_keys()
+    QTest.mouseClick(sidebar._fold_all, Qt.LeftButton)
     all_keys = visible_keys()
+    assert all_keys == set(sidebar._items)
     expected = {
         "TraceWaterfall",
         "AttachmentComposer",
@@ -93,7 +96,7 @@ def check_search(window):
             assert key in visible_keys(), key
     edit.setText("不会匹配的页面")
     QTest.keyClick(edit, Qt.Key_Return)
-    assert sidebar._empty.isVisible() and window._current == "tokens"
+    assert sidebar._empty.isVisible() and window._current == "home"
     assert set(window._page_cache) == initial
     for name, key in (("trace-waterfall", "trace_waterfall"),
                       ("attachment-composer", "attachment_composer"),

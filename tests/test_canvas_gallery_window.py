@@ -32,7 +32,9 @@ from tests.perf.qt_workspace import dispose, passive  # noqa: E402
 
 
 def click_page(window, key):
+    window._sidebar.reveal(key)
     item = window._sidebar._items[key]
+    assert item.isVisible()
     window._sidebar._scroll.ensureWidgetVisible(item)
     QTest.mouseClick(item, Qt.LeftButton)
     assert window._current == key

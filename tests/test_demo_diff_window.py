@@ -29,7 +29,9 @@ from tests.perf.qt_workspace import dispose, passive
 
 
 def navigate(window, key):
+    window._sidebar.reveal(key)
     button = window._sidebar._items[key]
+    assert button.isVisible()
     window._sidebar._scroll.ensureWidgetVisible(button)
     QTest.mouseClick(button, Qt.LeftButton)
     assert window._current == key

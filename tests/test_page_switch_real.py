@@ -125,7 +125,9 @@ def main():
         key = keys[state["index"]]
         state["index"] += 1
         monitor.phase = phase = key
+        window._sidebar.reveal(key)
         item = window._sidebar._items[key]
+        assert item.isVisible()
         window._sidebar.findChild(QScrollArea).ensureWidgetVisible(item)
         app.processEvents()
         QTest.mouseClick(item, Qt.LeftButton)
