@@ -16,10 +16,13 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+)
 
 from InstructionX_UIKit import _shadow
 from InstructionX_UIKit.anim import property as anim
@@ -363,6 +366,103 @@ def check_adjacent_buttons(host):
     print("[通过] 上浮时相邻按钮可点击，上沿跟随位移，投影与原底边不误触")
 
 
+def check_reflow():
+    """缩放时验证原控件、光晕与命中区，暂停后仍应跟随嵌套布局。"""
+    def flush():
+        for _ in range(2):
+            QApplication.processEvents()
+            QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    for fixed in (True, False):
+        host = QWidget()
+        root = QVBoxLayout(host)
+        row = QHBoxLayout()
+        root.addLayout(row)
+        button = QPushButton("操作", host)
+        if fixed:
+            button.setFixedWidth(92)
+        row.addWidget(button)
+        host.resize(330, 190)
+        host.show()
+        flush()
+        for effect in ("辉光", "上浮"):
+            policy = button.sizePolicy()
+            before = button.geometry()
+            if effect == "辉光":
+                handle = anim.pulse_glow(button)
+                handle.pause()
+                handle.setCurrentTime(800)
+                overlay = handle.sessions[0].overlay
+            else:
+                handle = anim.hover_lift(button, duration=140, dy=6)
+                handle._lift()
+                handle._anim.setCurrentTime(140)
+                overlay = handle.overlay
+            flush()
+            cache = overlay._shadow_frames
+            assert row.itemAt(0).widget() is button and button.isHidden()
+            assert button.sizePolicy().retainSizeWhenHidden()
+            host.resize(host.width() + 60, host.height() + 52)
+            flush()
+            after = button.geometry()
+            m = overlay._margin
+            assert after != before and after.width() == before.width() + (0 if fixed else 60)
+            assert overlay.geometry() == after.adjusted(-m, -m, m, m)
+            overlay.grab()
+            assert overlay._tw == after.width()
+            if fixed and cache:
+                assert overlay._shadow_frames is cache, "仅平移时应复用剪影"
+            if effect == "上浮":
+                hit = overlay._hit_area
+                assert hit.geometry() == after.adjusted(0, -6, 0, 0)
+                clicks = []
+                button.clicked.connect(lambda: clicks.append(True))
+                QTest.mouseClick(hit, Qt.LeftButton, pos=QPoint(after.width() - 6, 5))
+                assert clicks == [True]
+            handle.stop()
+            flush()
+            assert button.isVisible() and button.geometry() == after
+            assert button.sizePolicy() == policy and not host.findChildren(anim._SnapshotOverlay)
+
+        # 已由调用方设置保留占位时，最后一个会话还原后也必须保留。
+        policy = button.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        button.setSizePolicy(policy)
+        glow, zoom = anim.pulse_glow(button), anim.zoom_in(button)
+        glow.stop()
+        assert button.isHidden()
+        zoom.stop()
+        flush()
+        assert button.isVisible() and button.sizePolicy() == policy
+        extra = QPushButton("预先隐藏", host)
+        row.addWidget(extra)
+        extra.hide()
+        flush()
+        old = button.geometry()
+        handle = anim.pulse_glow(extra)
+        flush()
+        assert button.geometry() == old
+        handle.stop()
+        assert extra.isHidden()
+        extra.deleteLater()
+        flush()
+        for immediate in (True, False):
+            temp = QPushButton("临时", host)
+            row.addWidget(temp)
+            flush()
+            handle = anim.pulse_glow(temp)
+            if immediate:
+                shiboken6.delete(temp)
+            else:
+                temp.deleteLater()
+            flush()
+            assert row.count() == 1 and not host.findChildren(anim._SnapshotOverlay)
+        host.close()
+        host.deleteLater()
+        flush()
+    print("[通过] 嵌套布局缩放、暂停辉光、上浮点击、同时播放和销毁期间的布局占位")
+
+
 def check_demo_limits():
     from demo.pages.anim_property import create_page
     from demo.pages.playground import ParamCard
@@ -421,6 +521,7 @@ def main():
     check_perspective_faces(host)
     check_tilt_shadow(host)
     host.close()
+    check_reflow()
     check_demo_limits()
 
 
