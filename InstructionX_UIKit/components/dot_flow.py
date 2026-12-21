@@ -4,10 +4,11 @@
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from html import escape
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QScrollBar, QSizePolicy, QWidget
+from PySide6.QtWidgets import QScrollBar, QSizePolicy, QToolTip, QWidget
 from shiboken6 import isValid
 
 from .._draw import draw_arc
@@ -76,7 +77,7 @@ class DotFlow(MotionMixin, QWidget):
     history_expanded_changed = Signal(bool)
 
     def __init__(self, steps: Iterable[DotFlowStep | Mapping | str] = (), *,
-                 empty_text: str = "暂无步骤", done_text: str = "已完成",
+                 presentation: str = "stack", empty_text: str = "暂无步骤", done_text: str = "已完成",
                  reduced_motion: bool = False, parent=None):
         super().__init__(parent)
         set_property(self, "role", "plain")
@@ -112,7 +113,16 @@ class DotFlow(MotionMixin, QWidget):
         self._scroll.setAccessibleName("已完成步骤")
         self._scroll.valueChanged.connect(self.update)
         self._scroll.hide()
+        self._track = QScrollBar(Qt.Horizontal, self)
+        self._track.setAccessibleName("步骤时间线")
+        self._track.setFocusPolicy(Qt.StrongFocus)
+        self._track.valueChanged.connect(self.update)
+        self._track.hide()
+        self._timeline_index = None
+        self._stride = 0
         self._history_area = QRectF()
+        self._presentation = "stack"
+        self.set_presentation(presentation)
         self.set_steps(steps)
 
     def sizeHint(self):  # noqa: N802
@@ -121,7 +131,49 @@ class DotFlow(MotionMixin, QWidget):
     def minimumSizeHint(self):  # noqa: N802
         return QSize(T("space.16") * 3, self._height())
 
+    def presentation(self) -> str:
+        return self._presentation
+
+    def set_presentation(self, value: str) -> None:
+        """在等宽完成记录和横向时间线之间切换，保留任务状态。"""
+        if value not in ("stack", "timeline"):
+            raise ValueError("任务流展示应为 stack 或 timeline")
+        if self._presentation != value:
+            self._presentation = value
+            self._slide_history = False
+            self._sync_history()
+
+    def _timeline_height(self):
+        if not self._steps:
+            return 0
+        return (T("space.8") + T("space.1") * 2 + 2 * max(T("space.5"), T("font.sm") + 4)
+                + self._track.sizeHint().height())
+
+    def _place_timeline(self, width, pad):
+        count = len(self._steps)
+        self._scroll.hide()
+        height = self._timeline_height()
+        self._history_area = QRectF(pad, pad, width, height)
+        bar = self._track
+        old_width = bar.pageStep()
+        stride = max(T("space.12") * 2, width / max(1, count))
+        self._stride = stride
+        limit = max(0, round(count * stride - width))
+        bar.setPageStep(width)
+        bar.setSingleStep(round(stride))
+        bar.setRange(0, limit)
+        bar.setGeometry(pad, height - bar.sizeHint().height(), width, bar.sizeHint().height())
+        bar.setVisible(limit > 0 and width > 0)
+        # 推进或缩窄时才跟随当前节点，进度和日志更新不打断回看。
+        if self._timeline_index != self._index or width != old_width:
+            self._timeline_index = self._index
+            left = max(0, self._index) * stride
+            if left < bar.value() or left + stride > bar.value() + width:
+                bar.setValue(round(left + (stride - width) / 2))
+
     def _height(self):
+        if self._presentation == "timeline":
+            return self._base_height() + self._timeline_height()
         rows = max(0, min(_MAX_ROWS, self._stack.value))
         return (self._base_height() + self._fold_height()
                 + round(rows * self._row_height()))
@@ -130,7 +182,8 @@ class DotFlow(MotionMixin, QWidget):
         return max(T("space.8"), self._fold.sizeHint().height())
 
     def _base_height(self):
-        future = max(0, min(3, len(self._steps) - 1))
+        future = (0 if self._presentation == "timeline" else
+                  max(0, min(3, len(self._steps) - 1)))
         return T("space.16") * 2 + future * T("layout.inline.gap") + T("space.2")
 
     def _completed(self):
@@ -157,9 +210,10 @@ class DotFlow(MotionMixin, QWidget):
         count = self._completed()
         if count <= _COLLAPSED:
             self._expanded = False
-        self._fold.setVisible(count > _COLLAPSED)
+        timeline = self._presentation == "timeline"
+        self._fold.setVisible(not timeline and count > _COLLAPSED)
         self._fold.setChecked(self._expanded)
-        if count > _COLLAPSED:
+        if not timeline and count > _COLLAPSED:
             label = (f"收起至最近 {_COLLAPSED} 步" if self._expanded else
                      f"展开前 {count - _COLLAPSED} 步")
             self._fold.setText(label)
@@ -167,7 +221,7 @@ class DotFlow(MotionMixin, QWidget):
             icon = "nav-arrow-up" if self._expanded else "nav-arrow-down"
             self._fold.setIcon(get_icon(icon, 14, T("color.text.secondary")))
         self._stack.target = min(_MAX_ROWS if self._expanded else _COLLAPSED, count)
-        if self._reduced_motion or self._state == "idle" or not self.isVisible():
+        if timeline or self._reduced_motion or self._state == "idle" or not self.isVisible():
             self._stack.snap(self._stack.target)
         self._place_history()
         self.updateGeometry()
@@ -177,6 +231,10 @@ class DotFlow(MotionMixin, QWidget):
     def _place_history(self):
         pad = T("space.1")
         width = max(0, self.width() - 2 * pad)
+        if self._presentation == "timeline":
+            self._place_timeline(width, pad)
+            return
+        self._track.hide()
         header = self._fold_height()
         if header:
             self._fold.setGeometry(pad, pad, min(width, self._fold.sizeHint().width()),
@@ -202,6 +260,14 @@ class DotFlow(MotionMixin, QWidget):
         self._place_history()
 
     def event(self, event):
+        if (event.type() == QEvent.ToolTip and self._presentation == "timeline"
+                and self._history_area.contains(event.pos()) and self._stride):
+            x = event.pos().x() - self._history_area.left() + self._track.value()
+            index = int(x // self._stride)
+            if 0 <= index < len(self._steps):
+                title = escape(self._steps[index].title)
+                QToolTip.showText(event.globalPos(), f"<span>{index + 1} · {title}</span>", self)
+                return True
         result = super().event(event)
         if hasattr(self, "_fold") and event.type() == QEvent.LayoutRequest:
             self._place_history()
@@ -209,11 +275,17 @@ class DotFlow(MotionMixin, QWidget):
         return result
 
     def wheelEvent(self, event):  # noqa: N802
-        if not self._scroll.isHidden() and self._history_area.contains(event.position()):
-            delta = event.pixelDelta().y() or event.angleDelta().y() * self._row_height() / 120
-            target = max(0, min(self._scroll.maximum(), self._scroll.value() - delta))
-            if target != self._scroll.value():
-                self._scroll.setValue(round(target))
+        horizontal = self._presentation == "timeline"
+        bar = self._track if horizontal else self._scroll
+        if not bar.isHidden() and self._history_area.contains(event.position()):
+            pixels, angles = event.pixelDelta(), event.angleDelta()
+            delta = (pixels.x() if horizontal else 0) or pixels.y()
+            if not delta:
+                angle = (angles.x() if horizontal else 0) or angles.y()
+                delta = angle * bar.singleStep() / 120
+            target = max(0, min(bar.maximum(), round(bar.value() - delta)))
+            if target != bar.value():
+                bar.setValue(target)
                 event.accept()
                 return
         super().wheelEvent(event)
@@ -469,6 +541,65 @@ class DotFlow(MotionMixin, QWidget):
         r = T("radius.lg")
         p.drawRoundedRect(box, r, r)
 
+    def _timeline(self, p, transition):
+        area = self._history_area
+        if area.isEmpty() or not self._steps:
+            return
+        step_width = self._stride
+        offset = self._track.value()
+        # 只处理可见节点和边缘连接线，不遍历长流程。
+        first = max(0, math.floor(offset / step_width) - 1)
+        last = min(len(self._steps), math.ceil((offset + area.width()) / step_width) + 1)
+        completed = self._completed()
+        center_y = area.top() + T("space.4")
+        line = max(T("space.5"), T("font.sm") + 4)
+        gap = T("space.1")
+        tokens = TokenState.instance()
+        success, muted, edge = _ink("success"), _ink("text.secondary"), _ink("border.strong")
+        p.save()
+        p.setClipRect(area, Qt.IntersectClip)
+        for i in range(first, last):
+            x = area.left() + (i + 0.5) * step_width - offset
+            if i:
+                linked = i < completed or (i == self._index and self._state != "done")
+                p.setPen(QPen(success if linked else edge, 2, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(x - step_width + 16, center_y), QPointF(x - 16, center_y))
+            step = self._steps[i]
+            current = i == self._index and self._state != "done"
+            failed = current and self._state == "failed"
+            accent = _ink("danger" if failed else step.color) if current else muted
+            ring = QRectF(x - 12, center_y - 12, 24, 24)
+            p.setPen(QPen(success if i < completed else edge, 1))
+            p.setBrush(_ink("success.subtle" if i < completed else "bg.base"))
+            p.drawEllipse(ring)
+            p.setFont(tokens.font("sm", "medium"))
+            if i < completed:
+                pulse = math.sin(transition * math.pi) if i == completed - 1 else 0
+                self._icon(p, "check", success, ring.center(), 16, 1 + 0.18 * pulse)
+                meta = _time_text(self._times[i])
+            elif current:
+                fraction = unit(self._fill.value)
+                if fraction or failed:
+                    draw_arc(p, ring, 90, -360 if failed else -360 * fraction,
+                             QPen(accent, 2, Qt.SolidLine, Qt.RoundCap))
+                self._icon(p, "xmark" if failed else step.icon, accent, ring.center(), 14)
+                meta = "失败" if failed else f"{round(100 * self._progress)}%"
+            else:
+                number = str(i + 1)
+                if p.fontMetrics().horizontalAdvance(number) <= ring.width() - gap:
+                    _label(p, ring, number, muted, Qt.AlignCenter)
+                    meta = ""
+                else:
+                    self._icon(p, step.icon, muted, ring.center(), 14)
+                    meta = number
+            label = QRectF(x - step_width / 2 + gap, area.top() + T("space.8"),
+                           step_width - gap * 2, line)
+            p.setFont(tokens.font("sm", "semibold" if current else "medium"))
+            _label(p, label, step.title, accent, Qt.AlignCenter)
+            p.setFont(tokens.font("xs"))
+            _label(p, label.translated(0, line), meta, accent, Qt.AlignCenter)
+        p.restore()
+
     def _history(self, p, main, transition):
         count = self._completed()
         area = self._history_area
@@ -624,7 +755,8 @@ class DotFlow(MotionMixin, QWidget):
             age = 1.0 if self._reduced_motion else self._transition
             fail_mix = unit((age - 0.09) / 0.22) if failed else 0
             transition = (unit(age / 0.33) if done else unit(self._step_blend.value))
-            future = max(0, self._future.value)
+            timeline = self._presentation == "timeline"
+            future = 0 if timeline else max(0, self._future.value)
             h = T("space.16") * 2
             pad = T("space.1")
             y = self._history_area.bottom()
@@ -637,7 +769,10 @@ class DotFlow(MotionMixin, QWidget):
                 inset = level * T("layout.gutter")
                 box = main.adjusted(inset, 0, -inset, 0).translated(0, min(future, level) * gap)
                 self._panel(p, box, _ink("bg.subtle"), _ink("border"))
-            self._history(p, main, transition)
+            if timeline:
+                self._timeline(p, transition)
+            else:
+                self._history(p, main, transition)
             surface = blend(_ink("bg.base"), _ink("danger.subtle"), fail_mix * 0.62)
             self._panel(p, main, surface, blend(_ink("border"), _ink("danger"), fail_mix * 0.48))
             if not self._steps:
