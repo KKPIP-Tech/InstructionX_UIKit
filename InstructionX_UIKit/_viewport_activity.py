@@ -63,6 +63,8 @@ class ViewportActivity(QObject):
 class RasterActivityMixin:
     """让软件回退与直接画布遵循相同的窗口生命周期。"""
 
+    _paint_on_grab = True
+
     def _init_activity(self, owner):
         self._activity_owner = owner
         self._activity = ViewportActivity(self)
