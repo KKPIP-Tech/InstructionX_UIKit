@@ -16,7 +16,7 @@ from shiboken6 import isValid
 
 from demo.main_window import MainWindow
 from demo.pages import USAGE, docking, workspaces
-from InstructionX_UIKit.desktop import AutoHideDockWidget, MissingDockPanel
+from InstructionX_UIKit.desktop import AutoHideDockWidget, MissingDockPanel, set_screen_adaptation
 from InstructionX_UIKit.theme import ThemeManager
 
 
@@ -213,6 +213,24 @@ def check_docks(window):
     print("[通过] 停靠页合并拆分、浮动回收、手调高度保存与恢复")
 
 
+def check_dock_sizes():
+    """滚动区跨过换行和滚动条阈值时，同一尺寸的原生分栏应精确往返。"""
+    for size in ((1080, 796), (1220, 845), (1440, 900)):
+        window = MainWindow()
+        window.setAttribute(Qt.WA_ShowWithoutActivating)
+        # 分别固定三种逻辑尺寸，隔离测试机当前屏幕可用区对窗口的限制。
+        set_screen_adaptation(window, False)
+        window.resize(*size)
+        window.show()
+        try:
+            check_docks(window)
+        finally:
+            window.close()
+            window.deleteLater()
+            QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 窄屏、临界宽度与默认尺寸下恢复嵌入式停靠区的分栏比例")
+
+
 def check_auto_hide(window):
     demo = open_example(window, "auto_hide_dock", docking.AutoHideExample, "AutoHideDockWidget")
     assert isinstance(demo.dock, AutoHideDockWidget)
@@ -273,6 +291,7 @@ def main():
     finally:
         window.close()
         app.processEvents()
+    check_dock_sizes()
 
 
 if __name__ == "__main__":
