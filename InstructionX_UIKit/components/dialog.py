@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid as _shiboken_is_valid
 
-from .._shadow import PathShadow, shadow_margin
+from .._shadow import PathShadow, shadow_inset
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
 
@@ -238,7 +238,7 @@ class Dialog(QDialog):
         self._text_label = None
 
         # 阴影留白：整窗比卡片大出一圈，四边透明
-        self._margin = shadow_margin(_SHADOW_LEVEL)
+        self._margin = shadow_inset(_SHADOW_LEVEL)
         self._shadow = PathShadow(_SHADOW_LEVEL)
         root = QVBoxLayout(self)
         root.setContentsMargins(self._margin, self._margin,
@@ -419,7 +419,7 @@ class Dialog(QDialog):
                   area.y() + (area.height() - self.height()) // 2)
 
     def _reload_style(self) -> None:
-        margin = shadow_margin(_SHADOW_LEVEL)
+        margin = shadow_inset(_SHADOW_LEVEL)
         if self._margin != margin:
             delta = margin - self._margin
             outer = self.geometry().adjusted(-delta, -delta, delta, delta)

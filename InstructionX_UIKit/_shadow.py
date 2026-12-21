@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 
 from .theme import T
+from .tokens import TokenState
 
 
 def _radii(maximum: int) -> list[int]:
@@ -226,6 +227,14 @@ def shadow_margin(level: str) -> int:
     """为双轴偏移和柔化核最远的像素预留透明边缘。"""
     spec = T(f"shadow.{level}")
     return math.ceil(max(0, spec["blur"]) + max(map(abs, spec["offset"]))) + 1
+
+
+def shadow_inset(level: str) -> int:
+    """浮层布局向上取最近的偶数间距档，超出刻度的自定义阴影仍保留完整留白。"""
+    minimum = shadow_margin(level)
+    steps = TokenState.instance().spacing().values()
+    return min((v for v in steps if isinstance(v, int) and v >= minimum and v % 2 == 0),
+               default=minimum + minimum % 2)
 
 
 class PathShadow:
