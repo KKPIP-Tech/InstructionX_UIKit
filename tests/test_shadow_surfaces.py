@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import QApplication, QWidget
 
 from InstructionX_UIKit._shadow import PathShadow
-from InstructionX_UIKit.components import Dialog, Drawer
+from InstructionX_UIKit.components import Dialog, Drawer, Tour
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import TokenState
 from tests.perf.qt_window_check import checked_callbacks
@@ -117,6 +117,42 @@ def check_drawer(host):
     print("[通过] 四向抽屉随面板平移复用投影，不缓存整窗图像")
 
 
+def check_tour(host):
+    target = QWidget(host)
+    target.show()
+    tour = Tour(host)
+    tour.add_step(target, "步骤", "靠近边缘的引导气泡")
+    bubble = tour.bubble()
+    tour.start()
+    positions = (("bottom", (4, 4, 108, 33)), ("top", (24, 540, 108, 30)),
+                 ("left", (580, 40, 132, 490)), ("right", (70, 40, 132, 490)))
+    for side, rect in positions:
+        target.setGeometry(*rect)
+        QApplication.processEvents()
+        assert bubble._placement == side
+        assert tour.rect().contains(bubble.geometry())
+        assert bubble.mapTo(tour, bubble._anchor) == target.geometry().center()
+        card = bubble._card_rect()
+        assert bubble.title().x() - card.x() == T("space.4")
+        assert bubble.title().y() - card.y() == T("space.3")
+        assert card.contains(QRectF(bubble.next_button().geometry()))
+        path = bubble._bubble_path(card).boundingRect()
+        gap = bubble._shadow - 1
+        assert QRectF(bubble.rect()).contains(path.adjusted(-gap, -gap, gap, gap))
+        check_clear_edges(alpha(bubble.grab().toImage()))
+        target.hide()
+        QApplication.processEvents()
+        assert bubble._anchor is None
+        target.show()
+        QApplication.processEvents()
+        assert bubble._placement == side
+        assert bubble.mapTo(tour, bubble._anchor) == target.geometry().center()
+    tour.stop()
+    tour.deleteLater()
+    target.deleteLater()
+    print("[通过] 引导气泡四向箭头、内容内边距及目标重新可见时的投影边界")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -130,6 +166,7 @@ def main():
         check_tiles()
         check_dialog(host)
         check_drawer(host)
+        check_tour(host)
         app.sendPostedEvents(None, QEvent.DeferredDelete)
     host.close()
 
