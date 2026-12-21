@@ -27,14 +27,14 @@ class _Text(QLabel):
     def setText(self, text):  # noqa: N802
         super().setText(text)
         if self.isVisible():
-            self._fit()
+            self.reflow()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if event.oldSize().width() != event.size().width():
-            self._fit()
+            self.reflow()
 
-    def _fit(self):
+    def reflow(self):
         if self.wordWrap() and self.width() > 0:
             # QLabel.heightForWidth 包含原最小高度。首次展示或窄屏换行后
             # 必须先清空该限制，才能在更宽的页面重新测得较少的行数。

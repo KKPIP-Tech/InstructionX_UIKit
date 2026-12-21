@@ -19,7 +19,6 @@ from InstructionX_UIKit.layouts.hero_section import create_hero_section
 from InstructionX_UIKit.layouts.master_detail import create_master_detail
 from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
-from InstructionX_UIKit.layouts.single_column import create_single_column
 
 from . import layout_samples as samples
 from .common import make_page
@@ -41,7 +40,8 @@ def _build_card_grid() -> QWidget:
 
 
 def _build_single_column() -> QWidget:
-    return create_single_column(**samples.SINGLE_COLUMN)
+    from .presets.journal import Journal
+    return Journal()
 
 
 def _build_sidebar_layout() -> QWidget:
@@ -204,7 +204,7 @@ _LAYOUTS = [
      _build_holy_grail, 560),
     ("card_grid", "卡片网格", "按断点 1 / 2 / 3 / 4 列自适应的卡片网格。",
      _build_card_grid, 560),
-    ("single_column", "单列堆叠", "最大宽 760 居中的单列垂直节奏布局。",
+    ("single_column", "单列堆叠", "阅读一篇有封面的手记，切换正文字号并收藏。宽屏下版心最大为 760 像素。",
      _build_single_column, 560),
     ("sidebar_layout", "侧边栏布局", "左侧导航 + 右侧内容，可折叠为图标栏。",
      _build_sidebar_layout, 560),
