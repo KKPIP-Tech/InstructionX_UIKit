@@ -165,6 +165,61 @@ def check_pages(app, theme):
         theme.set_mode("light")
 
 
+def check_local_styles(app, theme):
+    from demo.main_window import _Stacked
+    from InstructionX_UIKit.components import (
+        BudgetSliderGroup, BudgetSpec, NavMenu, Pagination, Tabs,
+    )
+
+    def controls(parent):
+        tabs = Tabs(parent=parent)
+        tabs.addTab(QWidget(tabs), "第一页")
+        tabs.addTab(QWidget(tabs), "第二页")
+        tabs.setCurrentIndex(1)
+        nav = NavMenu(parent=parent)
+        nav.add_item("a", "事项")
+        nav.set_current("a")
+        pages = Pagination(total=240, parent=parent)
+        pages.set_current(4)
+        pages.set_show_jumper(True)
+        pages._jump_edit.setText("6")
+        sliders = BudgetSliderGroup(specs=[BudgetSpec("保留数值", value=24)], parent=parent)
+        return tabs, nav, pages, sliders
+
+    stack = _Stacked()
+    page = stack.addWidget(QWidget(stack))
+    other = stack.addWidget(QWidget(stack))
+    items = controls(page)
+    layout = QVBoxLayout(page)
+    for widget in items:
+        layout.addWidget(widget)
+    stack.setCurrentWidget(page)
+    stack.setAttribute(Qt.WA_ShowWithoutActivating)
+    stack.show()
+    app.processEvents()
+    original = [widget.styleSheet() for widget in items]
+    stack.setCurrentWidget(other)
+    try:
+        for _ in range(3):
+            theme.toggle()
+            app.processEvents()
+            assert [widget.styleSheet() for widget in items] == original
+        stack.setCurrentWidget(page)
+        for widget, fresh, before in zip(items, controls(other), original):
+            assert widget.styleSheet() == fresh.styleSheet() != before, type(widget)
+        tabs, nav, pages, sliders = items
+        assert tabs.currentIndex() == 1 and nav.current() == "a"
+        assert pages.current() == 4 and pages._jump_edit.text() == "6"
+        assert sliders.values() == [24]
+        theme.toggle()
+        assert [widget.styleSheet() for widget in items] == original
+        print("[通过] 局部样式返回时与新建实例一致，保留标签、导航、跳页草稿和预算数值")
+    finally:
+        stack.close()
+        delete(stack)
+        theme.set_mode("light")
+
+
 def check_documents(app, theme):
     from demo.main_window import MainWindow
     from demo.manual.code import CodeText
@@ -243,6 +298,7 @@ def main():
     with checked_callbacks():
         check_refresh(app, theme)
         check_pages(app, theme)
+        check_local_styles(app, theme)
         check_documents(app, theme)
         check_editor(app, theme)
 
