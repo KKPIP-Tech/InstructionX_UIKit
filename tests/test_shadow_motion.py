@@ -15,12 +15,14 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from InstructionX_UIKit.anim import property as anim
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 from demo.pages.common import ColorBlock
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -105,6 +107,60 @@ def check_breath(target):
     print("[通过] 呼吸半径连续、反向对称、最外圈透明，缓存受限且停止后释放")
 
 
+def check_live_theme(host, target):
+    theme = ThemeManager.instance()
+    tokens = TokenState.instance()
+    for options in ({}, {"color": QColor(10, 224, 45, 169)}):
+        handle = anim.pulse_glow(target, duration=1600, **options)
+        handle.pause()
+        handle.setCurrentTime(550)
+        overlay = handle.sessions[0].overlay
+        for mode in ("light", "dark", "light"):
+            theme.set_mode(mode)
+            QApplication.processEvents()
+            image = overlay.grab().toImage()
+            assert image.pixelColor(image.rect().center()) == QColor(T("color.primary"))
+            assert overlay.glow_color == options.get("color", QColor(T("color.primary")))
+            assert handle.currentTime() == 550
+        handle.stop()
+
+    button = QPushButton("抬升后点击", host)
+    button.setGeometry(140, 110, 120, 30)
+    button.show()
+    clicks = []
+    button.clicked.connect(lambda: clicks.append(True))
+    lift = anim.hover_lift(button, duration=200, dy=14)
+    theme.set_mode("dark")
+    lift._lift()
+    lift._anim.setCurrentTime(200)
+    overlay = lift.overlay
+    for mode in ("dark", "light"):
+        theme.set_mode(mode)
+        assert overlay.shadow_color == QColor(*T("shadow.md")["color"])
+    try:
+        tokens.set_token("shadow.md", dict(blur=35, offset=(-16, 10), color=(99, 65, 75, 168)))
+        assert overlay.shadow_offset == (-16, 10) and overlay.shadow_blur == 35
+        assert overlay.shadow_color.getRgb() == (99, 65, 75, 168)
+        assert overlay._margin >= 35 + 16
+        pixels = rgba(overlay)[:, :, 3]
+        assert pixels[:, [0, -1]].max() <= 2
+        # 点新位置的上沿，原位置在它下方。再点投影，不能触发按钮。
+        QTest.mouseClick(overlay, Qt.LeftButton,
+                         pos=QPoint(overlay._margin + 60, overlay._margin - 11))
+        QTest.mouseClick(overlay, Qt.LeftButton,
+                         pos=QPoint(overlay._margin + 60, overlay._margin + 25))
+        assert clicks == [True]
+        lift._settle()
+        lift._settle()
+        lift._anim.setCurrentTime(200)
+        assert lift.overlay is None and button.isVisible()
+    finally:
+        tokens.reset_token("shadow.md")
+        lift.uninstall()
+        button.deleteLater()
+    print("[通过] 暂停中换肤、自定义颜色、悬停投影双轴偏移与点击区域")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -120,6 +176,7 @@ def main():
         check_contour(host, target)
         print(f"[通过] {mode} × {host.devicePixelRatioF():g} 圆角透明、四向辉光、悬停和停止还原")
     check_breath(target)
+    check_live_theme(host, target)
     host.close()
 
 
