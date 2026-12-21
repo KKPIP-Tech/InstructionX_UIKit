@@ -507,6 +507,7 @@ class _SnapshotOverlay(QWidget):
         _force_transparent(self)
         self._target_ref = target
         self._pm = pixmap
+        self._hold = None
         self._margin = max(1, int(math.ceil(margin)))
         self._tw = max(1, target.width())
         self._th = max(1, target.height())
@@ -581,6 +582,8 @@ class _SnapshotOverlay(QWidget):
         # 换肤期间可能连续更新多个令牌。等控件样式生效后在下一帧抓取一次。
         if not key.startswith("shadow."):
             self._shadow_dirty = True
+            if self._hold is not None:
+                self._hold.pixmap = None
         self.update()
 
     def _sync_shadow_source(self) -> None:
@@ -592,7 +595,7 @@ class _SnapshotOverlay(QWidget):
                 or self._tw != target.width() or self._th != target.height()):
             self._shadow_dirty = False
             self._tw, self._th = target.width(), target.height()
-            self._pm = _grab_pixmap(target)
+            self._pm = self._hold.snapshot() if self._hold is not None else _grab_pixmap(target)
             self._shadow_frames = None
             self._blur_cache.clear()
 
@@ -747,7 +750,9 @@ class _TargetHold:
     def __init__(self, target: QWidget):
         self.target = target
         self.was_hidden = target.isHidden()
-        self.pixmap = _grab_pixmap(target)
+        self._key = None
+        self.pixmap = None
+        self.snapshot()  # 在隐藏前抓取首帧
         self.count = 0
         self._retained = False
         parent = target.parentWidget()
@@ -758,6 +763,15 @@ class _TargetHold:
                 target.setSizePolicy(policy)
                 self._retained = True
         target.hide()
+
+    def snapshot(self) -> QPixmap:
+        """已有辉光和新加入的动画共用最新快照，尺寸、缩放或主题改变时再抓图。"""
+        target = self.target
+        key = (target.size(), target.devicePixelRatioF(), ThemeManager.instance().effective_mode)
+        if self.pixmap is None or self._key != key:
+            self.pixmap = _grab_pixmap(target)
+            self._key = key
+        return self.pixmap
 
     def release(self, end_hidden=None) -> None:
         """只恢复本次修改的占位标志，保留调用方在动画期间调整的其他策略。"""
@@ -817,8 +831,9 @@ class _SnapSession:
             target._uik_snap_hold = hold
         hold.count += 1
         self.hold = hold
-        self.overlay = _SnapshotOverlay(target, hold.pixmap, margin,
+        self.overlay = _SnapshotOverlay(target, hold.snapshot(), margin,
                                         mouse_transparent)
+        self.overlay._hold = hold
         self._done = False
         guard = _DeleteGuard(target)
         guard.callback = self.abort
@@ -868,6 +883,7 @@ class _SnapSession:
                 if overlay.parentWidget() is not None:
                     overlay.parentWidget().removeEventFilter(overlay)
                 overlay._on_shadow_change = None
+                overlay._hold = None
                 overlay._shadow_frames = None
                 overlay.on_leave = None
                 hit, overlay._hit_area = overlay._hit_area, None
