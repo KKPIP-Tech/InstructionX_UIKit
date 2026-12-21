@@ -10,8 +10,8 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QColor, QKeyEvent, QAccessible, QMouseEvent
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QKeyEvent, QAccessible, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
@@ -20,6 +20,24 @@ from InstructionX_UIKit.theme import ThemeManager, T
 from InstructionX_UIKit.density import DensityManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.components.hold_to_button import HoldToButton
+
+
+def check_transition(button):
+    """分别采样同一完成文案的描边前、中、后，排除背景扫光影响。"""
+    def paint(ms):
+        image = QImage(button.size(), QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        with QPainter(image) as painter:
+            painter.setFont(button.font())
+            button._paint_labels(painter, QRectF(button.rect()), button.width(), QColor(Qt.black), ms)
+        return image
+
+    before, middle, after = (paint(ms) for ms in (110, 150, 280))
+    assert before != middle and middle != after
+    assert after == paint(480)
+    button.set_reduced_motion(True)
+    assert paint(0) == after
+    button.set_reduced_motion(False)
 
 
 def main():
@@ -119,6 +137,9 @@ def main():
     w.set_text("按住同步")
     assert w.display_text() == "按住同步" and w.done_text() == "已确认发布"
     press()
+    start_color = b.grab().toImage()
+    w.set_color(QColor(Qt.black))
+    assert w.phase() == "holding" and start_color != b.grab().toImage()
     assert "剩余" in w.display_text() and "%" in w.display_text() and "{" not in w.display_text()
     w.set_text("继续", holding_text="正在确认")
     assert w.phase() == "idle" and not done
@@ -131,6 +152,7 @@ def main():
     assert done == ["done"] and w.progress() == 1.0
     assert min(values) == 0.0 and max(values) == 1.0
     assert w.display_text() == "已确认发布"
+    check_transition(b)
     completed = b.grab().toImage()
     theme.toggle()
     assert completed != b.grab().toImage()
