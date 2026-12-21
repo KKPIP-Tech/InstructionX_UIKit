@@ -784,6 +784,8 @@ view.replay()
 - `kind` 可为 `step`、`agent`、`model`、`tool`，`status` 可为 `done`、`failed`、`retry`。可选 `group`、`subtitle`、`icon`、`input_text`、`output_text`、`note` 由调用方提供。不要传入未获授权展示的敏感内容。
 - `stats()` 返回 `TraceStats`。按已播放比例展示叶子区间的 `cost`、`tokens_in`、`tokens_out`，父行只汇总后代。调用数按开始时刻统计，错误数和最慢标记按完成时刻计算。费用只是展示值。可用 `set_stats_visible(False)` 隐藏统计。
 - 初始显示全程。`play()`、`pause()`、`replay()`、`set_speed()`、`seek(seconds)` 控制回放，`duration()`、`position()`、`is_playing()` 读取状态。支持 `playing_changed`、`position_changed`、`finished` 信号。隐藏或最小化暂停时钟，恢复显示后续播。`set_reduced_motion(True)` 省略过渡。
+- 追加调用可用 `append_span(TraceSpan("save", "保存", 8, 10))` 或 `append_spans(batch)`。既有结点可追加子项，新增子项必须在父区间内。同批支持乱序，标识重复、缺父项、越界或成环时整批拒绝。接收工作线程的数据时应通过 Qt 信号将批次交到界面线程。
+- 追加保留原分组颜色、折叠、筛选、倍速及已固定的详情。在末尾且没有固定详情时自动跟随新数据，回看历史或回放时保留原播放位置。可指定 `follow=True` 定位最新时间或 `follow=False` 保持原时间。拖动标尺时以手势为准，手动滚动后短时间内不抢滚动位置。组件保留全部传入区间供回放，持续采集时由应用分批推送并用 `set_spans()` 切换记录范围。
 - 在组件内用系统查找快捷键或 `focus_search()` 聚焦搜索框。`set_query()` 和图例会弱化无关行。上下键选行，左右键折叠或展开，回车固定详情，Esc 关闭。也可用 `set_collapsed(id, value)` 控制展开状态并监听 `collapsed_changed`。
 - `reveal_span(id, pin=True)` 暂停回放、展开祖先、跳到该区间末尾并滚动到目标行。设 `pin=False` 只选行。目标不存在时返回 `False` 并保持原状态。程序定位不触发用户操作信号 `span_activated`。传入 `highlight=True` 时需保持 `pin=True`，会清除旧筛选并仅突出指定标识。点关闭、再点同一行、按 Esc 或切换选择会自动结束临时高亮，关闭固定详情时发出 `detail_closed(span_id)`。新的搜索或图例选择将取代临时高亮。`clear_highlights()` 清除搜索、图例高亮、选中行和详情，保留当前进度及折叠状态。
 

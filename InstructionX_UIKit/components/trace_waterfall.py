@@ -220,23 +220,31 @@ class TraceWaterfall(QWidget):
             index = self._buttons.index(button) + 1
             self._compact.setCurrentIndex(0 if self._choice == button.choice else index)
 
-    def _build_legend(self):
+    def _build_legend(self, *, keep_choice=False):
+        model = self._view.model
+        signature = (model.groups, model.has_children, model.has_failures)
+        if keep_choice and signature == self._legend_signature:
+            return
+        self._legend_signature = signature
+        previous = self._choice if keep_choice else None
         for button in self._buttons:
             self._legends.removeWidget(button)
             button.hide()
             button.deleteLater()
         self._buttons.clear()
-        model = self._view.model
         choices = [(name, ("group", name)) for name in model.groups]
-        if any(self._view.model.children[k] for k in model.by_id):
+        if model.has_children:
             choices.append(("等待", ("wait", "")))
-        if any(s.status == "failed" for s in model.spans):
+        if model.has_failures:
             choices.append(("失败", ("failed", "")))
+        selected = 0
         with QSignalBlocker(self._compact):
             self._compact.clear()
             self._compact.addItem("全部分组", None)
             for i, (text, choice) in enumerate(choices):
                 self._compact.addItem(text, choice)
+                if choice == previous:
+                    selected = i + 1
                 if len(choices) <= 8:
                     btn = _LegendButton(text, choice, i, self)
                     if self.property("density"):
@@ -246,7 +254,8 @@ class TraceWaterfall(QWidget):
                     btn.clicked.connect(self._click_choice)
                     self._buttons.append(btn)
                     self._legends.addWidget(btn)
-        self._select_choice(0)
+            self._compact.setCurrentIndex(selected)
+        self._select_choice(selected)
         self._fit_legend()
 
     def _fit_legend(self):
@@ -288,12 +297,35 @@ class TraceWaterfall(QWidget):
         """校验后整体替换并定位到结束时刻，保留查询、倍速和动效偏好。"""
         model = TraceModel(spans)
         self._view.set_model(model)
-        if not isValid(self):
+        if not isValid(self) or self._view.model is not model:
             return
         self._build_legend()
+        self._sync_controls()
+
+    def _sync_controls(self):
+        model = self._view.model
         for control in (self._play, self._restart, self._rate):
             control.setEnabled(model.end > 0)
         self._search.setEnabled(bool(model.spans))
+
+    def append_span(self, span: TraceSpan | Mapping, *, follow: bool | None = None) -> None:
+        """追加单个区间。默认只在停留于末尾且未固定详情时跟随。"""
+        self.append_spans((span,), follow=follow)
+
+    def append_spans(self, spans: Iterable[TraceSpan | Mapping], *,
+                     follow: bool | None = None) -> None:
+        """原子追加一批区间，保留播放、检索、选择和折叠。拖动标尺优先于跟随。"""
+        if follow is not None and not isinstance(follow, bool):
+            raise TypeError("follow 只接受 True、False 或 None")
+        view = self._view
+        if follow is None:
+            follow = not view.playing and not view._pinned and view.position >= view.model.end
+        added = view.model.append(spans)
+        if not added:
+            return
+        self._build_legend(keep_choice=True)
+        self._sync_controls()
+        view.rows_appended(added, follow and not view._scrubbing)
 
     def spans(self) -> tuple[TraceSpan, ...]:
         return self._view.model.spans

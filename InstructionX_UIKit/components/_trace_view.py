@@ -70,6 +70,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
     def set_model(self, model):
         was_playing = self.playing
         self.playing = self._scrubbing = self._resume_play = False
+        self._follow_append = False
         self.model = model
         self.group_indexes = {name: i for i, name in enumerate(model.groups)}
         self._rows = {s.span_id: _RowMotion() for s in model.spans}
@@ -87,6 +88,30 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._set_time(model.end, instant=True)
         if isValid(self) and was_playing:
             self.playing_changed.emit(False)
+
+    def rows_appended(self, added, follow):
+        """沿用原行的弹簧、折叠和选择。每一批只更新一次几何和统计。"""
+        model = self.model
+        self.group_indexes = {name: i for i, name in enumerate(model.groups)}
+        new_rows = {s.span_id: _RowMotion() for s in added}
+        self._rows.update(new_rows)
+        for span in added:
+            parent = span.parent_id
+            if parent and parent not in self._fold:
+                self._fold[parent] = Spring(1)
+        if any(s.parent_id and s.parent_id not in new_rows for s in added):
+            self._rows = {s.span_id: self._rows[s.span_id] for s in model.spans}
+        old = self.position
+        self._follow_append = (follow and not self._pinned and not self._scroll.isSliderDown()
+                               and (not self._manual.isValid() or self._manual.elapsed() >= 4000))
+        instant = self._reduced_motion or not self._active
+        self._set_time(model.end if follow else old, instant=instant)
+        if not instant:
+            self._geometry()
+            self._wake()
+            self.update()
+            if old != self.position:
+                self.position_changed.emit(self.position)
 
     def _motion_theme(self, _key):
         self._icons.clear()
@@ -186,6 +211,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
 
     def seek(self, seconds):
         position = max(0.0, min(self.model.end, finite(seconds, "回放时间")))
+        self._follow_append = False
         self._set_time(position, instant=True)
         if isValid(self) and self.position >= self.model.end:
             self.pause()
@@ -208,6 +234,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self.playing_changed.emit(False)
 
     def replay(self):
+        self._follow_append = False
         self._clear_selection()
         if not isValid(self):
             return
@@ -245,7 +272,10 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self.finished.emit()
             if not isValid(self):
                 return False
-        return self.playing or moving or self._offset.value != self._offset.target
+        more = self.playing or moving or self._offset.value != self._offset.target
+        if not more:
+            self._follow_append = False
+        return more
 
     def _bar(self, span, y):
         x = self._x(span.start)
@@ -269,12 +299,13 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         row_h = self._row_h = target if self._touch else T("layout.control.h.lg")
         total = row_h * sum(min(1, a) for _, a in rows)
         limit = max(0, ceil(total - h))
-        if (self.playing and not self._pinned and not self._scroll.isSliderDown()
+        if ((self.playing or self._follow_append) and not self._pinned and not self._scroll.isSliderDown()
                 and (not self._manual.isValid() or self._manual.elapsed() >= 4000)):
             self._offset.target = limit
         self._offset.target = max(0, min(limit, self._offset.target))
-        if self._reduced_motion:
+        if self._reduced_motion or (self._follow_append and not self._active):
             self._offset.snap(self._offset.target)
+            self._follow_append = False
         elif self._offset.value > limit or self._offset.value < 0:
             target = self._offset.target
             self._offset.snap(max(0, min(limit, self._offset.value)))
@@ -314,6 +345,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._geometry()
 
     def _scrolled(self, value):
+        self._follow_append = False
         self._manual.start()
         self._offset.snap(value)
         self._geometry()
@@ -325,6 +357,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         if event.position().y() < self._body_top or target == self._offset.target:
             event.ignore()
             return
+        self._follow_append = False
         self._manual.start()
         self._offset.target = target
         self._wake()
