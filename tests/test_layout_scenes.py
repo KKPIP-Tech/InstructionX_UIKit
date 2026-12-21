@@ -1,0 +1,84 @@
+# -*- coding: utf-8 -*-
+"""布局教程完整示例的实际操作、状态与响应式排版。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtWidgets import QApplication, QScrollArea
+from shiboken6 import delete
+
+from demo.pages import layouts as pages
+from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def settle():
+    for _ in range(5):
+        QApplication.processEvents()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def resize(view, width, height=510):
+    view.resize(width, height)
+    view.setAttribute(Qt.WA_ShowWithoutActivating)
+    view.show()
+    settle()
+    assert view.width() == width, (view, view.size(), view.minimumSizeHint())
+    for area in view.findChildren(QScrollArea):
+        if area.isVisible():
+            assert area.horizontalScrollBar().maximum() == 0, (view, area, width)
+
+
+def check_library():
+    view = pages._build_top_nav_bar()
+    resize(view, 1080)
+    doc = view.records[0]
+    header = view._columns.layout()
+    content = doc.layout().itemAt(0).layout()
+    for i in range(header.count()):
+        assert abs(header.itemAt(i).geometry().x() - content.itemAt(i).geometry().x()) <= 2
+    view.menu_buttons[3].click()
+    assert sum(d.isVisible() for d in view.records) == 2
+    resize(view, 390)
+    doc.open.click()
+    settle()
+    narrow = doc.details.height()
+    resize(view, 1080)
+    assert doc.details.height() < narrow
+    resize(view, 390)
+    assert doc.details.height() == narrow
+    doc.save.click()
+    assert not doc.isVisible()
+    view.search_field.setText("没有结果")
+    assert view.empty.isVisible()
+    view.reset.click()
+    assert not view.empty.isVisible()
+    view.user_button.click()
+    assert sum(d.isVisible() for d in view.records) == 2
+    delete(view)
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    cases = [
+        check_library,
+    ]
+    with checked_callbacks():
+        for check in cases:
+            check()
+            settle()
+            print(f"[通过] {check.__name__}")
+
+
+if __name__ == "__main__":
+    main()
