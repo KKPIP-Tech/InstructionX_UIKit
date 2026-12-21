@@ -18,7 +18,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QApplication
 
 import InstructionX_UIKit as kit
-from InstructionX_UIKit import components, layouts
+from InstructionX_UIKit import blueprint, charts, code_editor, components, layouts
 from demo.manual.catalog import topics
 from demo.manual.reference import reference, targets
 
@@ -50,7 +50,10 @@ def main():
                 assert item.name in instance_fields(cls) and ": " in item.signature
                 continue
             raw = cls if item.name == item.owner else getattr(cls, item.name)
-            if isinstance(raw, Signal):
+            if item.kind == "枚举":
+                assert raw is blueprint.PinDirection
+                assert all(f"PinDirection.{entry.name}" in item.signature for entry in raw)
+            elif isinstance(raw, Signal):
                 assert item.kind.endswith("信号")
             elif item.kind == "属性":
                 assert isinstance(raw, property)
@@ -67,7 +70,7 @@ def main():
                 ):
                     assert name in entries, (key, name)
     documented = {cls for key in topics() for cls in targets(key)}
-    for module in (kit, components, layouts):
+    for module in (kit, components, layouts, blueprint, charts, code_editor):
         for name in getattr(module, "__all__", vars(module)):
             target = getattr(module, name)
             if not name.startswith("_") and (inspect.isclass(target) or inspect.isfunction(target)):
@@ -81,8 +84,8 @@ def main():
         "chat_conversation": {"input_edit", "send_button"},
         "attachment_composer": {"set_tool_widget", "submitted", "ComposerDraft"},
         "dot_flow": {"set_progress", "set_presentation", "advance"},
-        "charts": {"set_stream_data", "set_option"},
-        "blueprint": {"selection_settled", "add_edge", "add_input"},
+        "charts": {"set_stream_data", "set_option", "register_series", "ChartOptionModel", "paint"},
+        "blueprint": {"selection_settled", "add_edge", "add_input", "ExecutionController", "NodeRegistry"},
         "trace_waterfall": {"append_spans", "reveal_span", "detail_closed"},
         "task_panel": {"task_changed", "upsert_task"},
         "code_editor": {"set_text_async", "load_cancelled", "register_language_provider"},
