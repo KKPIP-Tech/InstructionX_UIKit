@@ -308,6 +308,7 @@ def check_pictures(app, theme):
 
 def check_editor(app, theme):
     from demo.main_window import MainWindow
+    from demo.pages.code_editor import EditorDemoPage
     from InstructionX_UIKit.code_editor import CodeEditor
     from InstructionX_UIKit.code_editor.highlight import HighlightEngine
     from InstructionX_UIKit.code_editor.panels import FindReplaceBar
@@ -334,6 +335,34 @@ def check_editor(app, theme):
         assert bar.styleSheet() != sheet and T("color.bg.elevated") in bar.styleSheet()
         assert "保留输入" in editor.text()
         print("[通过] 编辑器高亮、查找面板合并更新，显示时恢复当前主题和编辑内容")
+
+        window.resize(1080, 800)
+        window.navigate("code_editor")
+        demo = window._stack._current.findChild(EditorDemoPage)
+        status = demo.status_diag
+        demo.inject_diagnostics()
+        for mode in ("light", "dark"):
+            window.navigate("home")
+            theme.set_mode(mode)
+            window.navigate("code_editor")
+            app.processEvents()
+            for part in (demo.status_pos, demo.status_sel, status, demo.status_lang,
+                         demo.status_indent, demo.status_enc):
+                assert part.width() > 0 and part.text() and part.display_text() == part.text()
+            assert not window._stack._current.horizontalScrollBar().maximum()
+            assert status.font() == demo.status_pos.font() and "1 错误" in status.text()
+            # 抗锯齿边缘允许少量混色，至少应有笔画接近当期错误色。
+            ink = QColor(T("color.danger")).getRgb()[:3]
+            image = status.grab().toImage()
+            assert any(
+                max(abs(a - b) for a, b in zip(ink, image.pixelColor(x, y).getRgb()[:3])) < 24
+                for y in range(image.height()) for x in range(image.width())
+            ), mode
+        demo._toggle_bp_at_cursor()
+        assert status.text().startswith("断点") and status._tone is None
+        demo.clear_diagnostics()
+        assert status.text() == "无诊断" and status.font() == demo.status_pos.font()
+        print("[通过] 状态栏不截字，错误色跟随当前主题，断点和清除状态保留等宽字体")
     finally:
         window.close()
         delete(window)
