@@ -102,6 +102,38 @@ def check_retained_handles(host):
     print("[通过] 自然完成或停止后保留句柄不占用快照，调整进度仅触发外部监听")
 
 
+def check_handle_destruction(host):
+    """直接删除句柄时同样还原控件，多个动效仍共享最后一个会话的占位。"""
+    import weakref
+
+    from shiboken6 import delete
+
+    for immediate in (True, False):
+        target = QLabel("辉光", host)
+        target.show()
+        glow = A.pulse_glow(target)
+        zoom = A.zoom_in(target, duration=10000)
+        zoom.pause()
+        glow.setCurrentTime(380)
+        image = weakref.ref(glow.sessions[0].hold.pixmap)
+        assert image() is zoom.sessions[0].hold.pixmap
+        for handle in (glow, zoom):
+            if immediate:
+                delete(handle)
+            else:
+                handle.deleteLater()
+            flush()
+            assert not handle.sessions
+            if handle is glow:
+                assert target.isHidden() and image() is not None
+                assert host.findChildren(A._SnapshotOverlay) == [zoom.sessions[0].overlay]
+        assert target.isVisible() and image() is None
+        assert not host.findChildren(A._SnapshotOverlay)
+        target.deleteLater()
+        flush()
+    print("[通过] 直接或延迟销毁辉光和缩放句柄时，仅最后一次释放还原控件")
+
+
 def check_parallel(host):
     label = QLabel("组合", host)
     label.show()
@@ -169,6 +201,7 @@ def main():
         flush()
         check_lifetime(host)
         check_retained_handles(host)
+        check_handle_destruction(host)
         check_parallel(host)
         check_filters(host)
     host.close()
