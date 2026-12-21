@@ -300,14 +300,20 @@ class MainWindow(QMainWindow):
         title = self._path.show_path(page_key)
         self.setWindowTitle(f"{title} · InstructionX UIKit")
         self._sidebar.set_active(page_key)
-        self._outline.bind(page)
-        self._adapt_outline()
         if previous is not page:
             activate = getattr(page, "on_ui_activated", None)
             if callable(activate):
                 activate()
         if hasattr(page, "article"):
             page.article.locate(location)
+            chooser = page.article.chooser
+            if chooser and chooser._current:
+                caption = chooser._current.label
+                self._path.title.setText(caption)
+                self._path.title.setToolTip(caption)
+                self.setWindowTitle(f"{caption} · InstructionX UIKit")
+        self._outline.bind(page)
+        self._adapt_outline()
 
     def _load_page(self, page_key: str, factory) -> QWidget:
         """首次访问时创建并缓存页面。"""

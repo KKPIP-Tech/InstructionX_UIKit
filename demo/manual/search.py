@@ -7,6 +7,7 @@ from functools import lru_cache
 from .catalog import topics
 from .examples import lessons
 from .reference import reference
+from .showcase import examples
 
 
 def normalized(text: str) -> str:
@@ -29,6 +30,10 @@ def _symbols():
         if key not in lessons():
             continue
         records = []
+        for entry in examples(key):
+            names = tuple(normalized(value) for value in
+                          (entry.name, entry.title, entry.label, "anim." + entry.name))
+            records.append((names, "example/" + entry.name, entry.label))
         for member in reference(key):
             name = member.name
             caption = f"{member.kind} · {name}"
@@ -41,11 +46,13 @@ def _symbols():
 @lru_cache(maxsize=64)
 def find_symbols(query: str) -> dict[str, Match]:
     """精确标识符优先，也允许省略下划线、点号和括号。"""
-    if len(query) < 3:
+    if len(query) < 2:
         return {}
     matches = {}
     for key, records in _symbols().items():
         for names, location, caption in records:
+            if len(query) < 3 and query not in names:
+                continue
             if query in names:
                 score = 0
             elif any(s.startswith(query) for s in names):

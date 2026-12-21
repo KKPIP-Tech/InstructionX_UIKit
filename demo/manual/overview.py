@@ -264,6 +264,7 @@ class TopicIndex(Document):
     """按分类列出用途、中文标题和准确的导入名称。"""
 
     def __init__(self, group: Group, parent=None):
+        from .showcase import examples
         super().__init__(parent)
         self.body.addWidget(label(self.paper, "主题", "md", "medium", "secondary"))
         self.body.addWidget(label(self.paper, group.title, "hero", "bold"))
@@ -276,4 +277,14 @@ class TopicIndex(Document):
         ])
         rows.requested.connect(self.navigate_requested)
         self.body.addWidget(rows)
+        for topic in group.topics:
+            entries = examples(topic.key)
+            for heading in dict.fromkeys(item.group for item in entries):
+                self.section(heading)
+                rows = _Rows(self.paper, [
+                    (item.route, item.name, item.summary, "", item.title)
+                    for item in entries if item.group == heading
+                ], paired=True)
+                rows.requested.connect(self.navigate_requested)
+                self.body.addWidget(rows)
         self.body.addStretch()

@@ -140,6 +140,7 @@ class CodeSample(QFrame):
         pad = T("layout.code.pad")
         content.setContentsMargins(pad, pad, pad, pad)
         tools = QHBoxLayout()
+        self.tools = tools
         tools.setSpacing(T("space.2"))
         content.addLayout(tools)
         self._caption = label(self, title, "md", "semibold", "secondary")
@@ -164,6 +165,11 @@ class CodeSample(QFrame):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._notice = QTimer(self, singleShot=True)
         self._notice.timeout.connect(self._reset)
+        self._change(False)
+
+    def set_literal(self, text, *, title):
+        self._literal = text
+        self._caption.setText(title)
         self._change(False)
 
     def _reset(self):

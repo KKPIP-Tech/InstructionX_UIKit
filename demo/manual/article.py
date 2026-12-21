@@ -12,6 +12,7 @@ from .code import CodeSample
 from .examples import lessons
 from .primitives import Link, Rule, column, label
 from .reference import targets
+from .showcase import examples
 
 
 class Article(QObject):
@@ -41,6 +42,10 @@ class Article(QObject):
         self._make_lesson()
         self._make_links()
         self.layout.addStretch(1)
+        self.chooser = None
+        if entries := examples(key):
+            from .focus import Chooser
+            self.chooser = Chooser(self, entries)
 
     def _make_head(self):
         existing = self.layout.takeAt(0).widget()
@@ -165,6 +170,8 @@ class Article(QObject):
             self.page.verticalScrollBar().setValue(max(0, y - T("layout.page.pad")))
 
     def locate(self, location):
+        if self.chooser and not location.startswith("example/"):
+            self.chooser.display()
         if not location:
             if self._reading is not None:
                 position, tab, state = self._reading
@@ -184,6 +191,8 @@ class Article(QObject):
                              self.editor.section_switch.current() if self.editor else None,
                              self.api.state() if self.api else None)
         kind, _, name = location.partition("/")
+        if kind == "example" and self.chooser:
+            return self.chooser.display(name)
         if kind == "api" and self.api is not None:
             return self.api.reveal(name)
         if kind == "section":
