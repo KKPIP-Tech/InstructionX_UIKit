@@ -10,7 +10,7 @@ from PySide6.QtCore import Signal
 
 import InstructionX_UIKit as kit
 from InstructionX_UIKit import components, layouts
-from InstructionX_UIKit import blueprint, code_editor
+from InstructionX_UIKit import blueprint, charts, code_editor
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
@@ -40,11 +40,28 @@ _SUPPORT = {
     "property_grid": (components.PropertyGrid, components.PropertyEntry, components.PropertyEditorSpec),
     "data_inspector": (components.DataInspector, components.PropertyEntry),
     "task_panel": (components.TaskPanel, components.TaskItem),
-    "charts": (ChartWidget,),
+    "charts": (
+        ChartWidget, charts.ChartOptionModel, charts.ChartAnimation, charts.Title,
+        charts.Legend, charts.Tooltip, charts.register_series, charts.register_component,
+        charts.SeriesRenderer, charts.SimpleLineSeriesRenderer, charts.AxisModel,
+        charts.Coord, charts.GridCoord, charts.PolarCoord, charts.SingleAxisCoord,
+        charts.CalendarCoord, charts.default_palette, charts.nice_ticks,
+        charts.format_value, charts.parse_data_point, charts.chart_font,
+    ),
     "hero_section": (layouts.HeroSection, layouts.create_hero_section, layouts.HeroIllustration),
     "media_left_right": (layouts.MediaLeftRight, layouts.create_media_left_right, layouts.MediaSection),
     "line_primitive": (LinePrimitiveView,),
-    "blueprint": (blueprint.BlueprintCanvas, blueprint.BlueprintGraph, blueprint.BlueprintNode, blueprint.Pin),
+    "blueprint": (
+        blueprint.BlueprintCanvas, blueprint.BlueprintGraph, blueprint.BlueprintNode,
+        blueprint.BlueprintGroup, blueprint.Pin, blueprint.PinDirection, blueprint.Edge,
+        blueprint.ExecutionController, blueprint.NodeRegistry, blueprint.NodeSpec,
+        blueprint.register_node_type, blueprint.register_pin_type, blueprint.pin_color,
+        blueprint.types_compatible, blueprint.GraphNodeVisualRegistry,
+        blueprint.GraphNodeVisualContribution, blueprint.NodeWidget, blueprint.PinHandle,
+        blueprint.EdgeWidget, blueprint.TempWire, blueprint.NodeCreationMenu,
+        blueprint.NodeContextMenu, blueprint.SpatialIndex, blueprint.bezier_path,
+        blueprint.format_elapsed,
+    ),
     "workspace_view": (kit.WorkspaceView, kit.FocusManager, kit.DragDropManager,
                        kit.DragDropPayload, kit.ClipboardManager, kit.UndoRedoManager,
                        kit.UndoRedoCommand),
@@ -69,8 +86,18 @@ _SUPPORT = {
         kit.WindowPlacement, kit.WorkspaceWindowLayout,
         kit.PaintContribution, kit.PaintContributionRegistry, kit.PaintContributionHost,
     ),
-    "code_editor": (code_editor.CodeEditor, code_editor.LanguageProvider,
-                    code_editor.register_language_provider, code_editor.unregister_language_provider),
+    "code_editor": (
+        code_editor.CodeEditor, code_editor.LanguageProvider,
+        code_editor.register_language_provider, code_editor.unregister_language_provider,
+        code_editor.language_provider_for, code_editor.register_language,
+        code_editor.unregister_language, code_editor.registered_languages,
+        code_editor.language_for_file, code_editor.create_engine, code_editor.syntax_palette,
+        code_editor.HighlightEngine, code_editor.HighlightRule, code_editor.register_completion,
+        code_editor.unregister_completion, code_editor.completion_languages,
+        code_editor.completion_provider_for, code_editor.CompletionPopup,
+        code_editor.RegionManager, code_editor.FindReplaceBar, code_editor.Gutter,
+        code_editor.MiniMap, code_editor.HoverBubble,
+    ),
 }
 
 # 由 Qt 自己调用的绘制、事件分发、模型虚函数和内部尺寸计算不作为业务操作入口。
@@ -82,6 +109,11 @@ _HOOKS = frozenset("""
     filterAcceptsRow lessThan data flags headerData rowCount columnCount setData
     update paint render
 """.split())
+
+
+# 这些协议对象没有 QWidget 基类，paint/data/update 属于它们公开的扩展接口。
+_PROTOCOLS = {charts.SeriesRenderer, charts.SimpleLineSeriesRenderer, charts.Title,
+              charts.Legend, charts.Tooltip, blueprint.SpatialIndex}
 
 
 def targets(key):
@@ -105,7 +137,9 @@ def exports(cls):
         if not base.__module__.startswith("InstructionX_UIKit"):
             continue
         for name, member in vars(base).items():
-            if name.startswith("_") or name in _HOOKS or name.endswith("Event"):
+            if name.startswith("_") or name.endswith("Event"):
+                continue
+            if name in _HOOKS and base not in _PROTOCOLS:
                 continue
             if isinstance(member, (Signal, property, staticmethod, classmethod)) or inspect.isfunction(member):
                 public[name] = member
@@ -219,7 +253,10 @@ def reference(key: str) -> tuple[Member, ...]:
         name = cls.__name__
         summary, detail = _doc(cls, name, name)
         kind = "构造器" if inspect.isclass(cls) else "函数"
-        result.append(Member(name, name, kind, _signature(name, cls),
+        signature = _signature(name, cls)
+        if cls is blueprint.PinDirection:
+            kind, signature = "枚举", "PinDirection.Input, PinDirection.Output"
+        result.append(Member(name, name, kind, signature,
                              (topic.summary if i == 0 else summary), detail))
         for method, raw in exports(cls).items():
             result.append(_describe(cls, method, raw))

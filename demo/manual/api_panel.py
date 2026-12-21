@@ -19,7 +19,7 @@ from .reference import reference
 def _category(member):
     if member.kind.startswith("Qt"):
         return "继承自 Qt"
-    if member.kind in {"构造器", "函数"}:
+    if member.kind in {"构造器", "函数", "枚举"}:
         return "构造与函数"
     if member.kind in {"属性", "实例属性"}:
         return "属性"
