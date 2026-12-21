@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication
 import InstructionX_UIKit as kit
 from InstructionX_UIKit import anim, blueprint, charts, code_editor, components, layouts
 from demo.manual.catalog import topics
-from demo.manual.reference import reference, targets
+from demo.manual.reference import import_line, reference, targets
 
 
 def instance_fields(cls):
@@ -62,6 +62,11 @@ def main():
                     if parameter not in ("self", "cls"):
                         assert parameter in item.signature, item
         for cls in classes.values():
+            scope = {}
+            source = import_line(key, cls.__name__)
+            assert source.startswith("from InstructionX_UIKit")
+            exec(source, scope)
+            assert scope[cls.__name__] is cls, (key, source)
             entries = {item.name for item in refs if item.owner == cls.__name__}
             for name, attr in vars(cls).items():
                 if not name.startswith("_") and (

@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
@@ -18,6 +19,7 @@ from shiboken6 import delete
 
 from InstructionX_UIKit.theme import ThemeManager
 from demo.main_window import MainWindow
+from demo.manual.code import CodeSample
 from tests.perf.qt_window_check import checked_callbacks
 
 
@@ -106,6 +108,17 @@ def check_owners(w):
     settle()
     assert panel.owner.currentText() == "ContextMenuContributionHost"
     assert panel._selected.member.signature == "shown(str, QWidget)"
+    code = panel._detail.findChild(CodeSample)
+    assert code.text.toPlainText() == panel._selected.member.signature
+    with patch.object(QApplication, "clipboard") as clipboard:
+        code.imports.click()
+        expected = "from InstructionX_UIKit import ContextMenuContributionHost"
+        assert code.text.toPlainText() == expected
+        code.copy.click()
+        clipboard.return_value.setText.assert_called_once_with(expected)
+        code.imports.click()
+        assert code.text.toPlainText() == panel._selected.member.signature
+        assert code.copy.text() == "复制"
     w.back()
     settle()
     assert panel.state() == state and panel._selected.member.name == "unregistered"
