@@ -19,6 +19,7 @@
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -35,6 +36,7 @@ from InstructionX_UIKit.tokens import MONO_FAMILY
 
 __all__ = [
     "make_page",
+    "ExamplePair",
     "Card",
     "Section",
     "row",
@@ -424,6 +426,24 @@ def flow_row(*widgets, spacing: int = 0, row_spacing: int = 0) -> QWidget:
         elif w is not None:
             lay.addLayout(w)
     return host
+
+
+class ExamplePair(QWidget):
+    """按示例区实际宽度在并排和上下排布之间切换，保留控件状态与焦点。"""
+
+    def __init__(self, first, second, parent=None):
+        super().__init__(parent)
+        set_property(self, "role", "plain")
+        self._pair = QBoxLayout(QBoxLayout.TopToBottom, self)
+        self._pair.setContentsMargins(0, 0, 0, 0)
+        self._pair.setSpacing(T("layout.gutter"))
+        for widget in (first, second):
+            self._pair.addWidget(widget, 1, Qt.AlignTop)
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        wide = event.size().width() >= T("breakpoint.md")
+        self._pair.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
 
 
 def col(*widgets, spacing: int = 0) -> QWidget:

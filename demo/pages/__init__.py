@@ -36,6 +36,7 @@ from .common import usage_section
 
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
+    "hold_to_delete": "HoldToDelete",
     "data_grid": "DataGrid",
     "tree_table": "TreeTable",
     "property_grid": "PropertyGrid",
@@ -66,6 +67,7 @@ PAGE_CLASSES = {
 
 #: 页面键 -> 最小调用示例（注入到页面顶部「用法」分区；布局页自带用法，不在此列）
 USAGE = {
+    "hold_to_delete": 'from InstructionX_UIKit.components import HoldToDelete\nconfirm = HoldToDelete("按住确认", duration=1500)\nconfirm.confirmed.connect(on_confirm)',
     # -- 设计令牌 / 基础 --------------------------------------------------
     "tokens": 'from InstructionX_UIKit.theme import T, ThemeManager\nfocus_color = T("color.focus")  # 焦点色可独立于主色设置',
     "icon_library": 'from InstructionX_UIKit import get_icon, search_icons  # get_icon("home", size=24, stroke_width=1.5)',
