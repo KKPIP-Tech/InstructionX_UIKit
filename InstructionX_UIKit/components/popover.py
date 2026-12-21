@@ -37,8 +37,8 @@ _CARD_HOST_ID = "uikPopoverCardHost"
 _CONTENT_HOST_ID = "uikPopoverContentHost"
 
 
-_ENTER_MS = 120   # 入场动画时长（淡入 + 轻微上移）
-_ENTER_DY = 4     # 入场起点的纵向偏移（上移到位的距离）
+_ENTER_MS = 120   # 入场动画时长（淡入 + 沿弹出方向移动）
+_ENTER_DISTANCE = 4
 
 #: 卡体内容内边距（令牌：浮层内部按控件内边距走 inset 档）
 _PAD_X = T("layout.inset.pad_x")
@@ -282,8 +282,14 @@ class Popover(QWidget):
         return QRectF(self.rect()).adjusted(left, top, -right, -bottom)
 
     def _start_enter_animation(self, pos: QPoint) -> None:
-        """120ms 淡入 + 轻微上移入场（OutCubic），避免生硬瞬间出现。"""
-        self._anim_pos.setStartValue(pos + QPoint(0, _ENTER_DY))
+        """从靠近锚点的一侧淡入，保持箭头在卡体上的位置和投影轮廓。"""
+        shift = {
+            "top": QPoint(0, _ENTER_DISTANCE),
+            "bottom": QPoint(0, -_ENTER_DISTANCE),
+            "left": QPoint(_ENTER_DISTANCE, 0),
+            "right": QPoint(-_ENTER_DISTANCE, 0),
+        }[self._placement]
+        self._anim_pos.setStartValue(pos + shift)
         self._anim_pos.setEndValue(pos)
         self._anim_pos.start()
         self._anim_opacity.start()
