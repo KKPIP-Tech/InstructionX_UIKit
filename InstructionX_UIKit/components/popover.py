@@ -18,7 +18,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from InstructionX_UIKit._shadow import PathShadow, shadow_margin
+from InstructionX_UIKit._shadow import PathShadow, shadow_inset
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
@@ -76,7 +76,7 @@ class Popover(QWidget):
         self._anchor_ref = None
         self._shadow_level = "md"
         self._shadow = PathShadow(self._shadow_level)
-        self._margin = max(_BORDER_M, shadow_margin(self._shadow_level))
+        self._margin = max(_BORDER_M, shadow_inset(self._shadow_level))
         self._anchor_center = None  # 锚点中心（全局坐标），用于箭头的对齐
         # 同一张卡片可反复弹出。只创建一组动画，关闭时停止，复用时重定向。
         self._anim_opacity = QPropertyAnimation(self, b"windowOpacity", self)
@@ -128,7 +128,7 @@ class Popover(QWidget):
             self._sync_margin()
 
     def _token_changed(self, key: str) -> None:
-        if key == f"shadow.{self._shadow_level}":
+        if key == f"shadow.{self._shadow_level}" or key.startswith("space."):
             self._sync_margin()
         elif key == "radius.lg" or key.startswith(("color.", "font.")):
             self._reload_style()
@@ -137,7 +137,7 @@ class Popover(QWidget):
 
     def _sync_margin(self) -> None:
         level = self._shadow_level
-        margin = max(_BORDER_M, shadow_margin(level)) if level else _BORDER_M
+        margin = max(_BORDER_M, shadow_inset(level)) if level else _BORDER_M
         if margin != self._margin:
             self._margin = margin
             self._apply_margins()

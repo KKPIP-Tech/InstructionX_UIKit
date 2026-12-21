@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .._shadow import PathShadow, shadow_margin
+from .._shadow import PathShadow, shadow_inset
 from ..theme import T, ThemeManager, set_font, set_property
 from .dialog import (
     _connect_theme,
@@ -83,13 +83,17 @@ class _TourBubble(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, False)
         self._placement = "bottom"
         self._anchor = None          # 箭头对准点（气泡局部坐标）
-        self._shadow = shadow_margin(_SHADOW_LEVEL)
+        self._shadow = shadow_inset(_SHADOW_LEVEL)
         self._projection = PathShadow(_SHADOW_LEVEL)
 
-        layout = QVBoxLayout(self)
-        self._layout = layout
-        layout.setSpacing(_GAP)
+        self._layout = QVBoxLayout(self)
+        self._layout.setSpacing(0)
         self._apply_margins()
+        # 外层只留投影和箭头，正文独立使用卡片内边距。
+        layout = QVBoxLayout()
+        layout.setContentsMargins(_PAD_X, _PAD_Y, _PAD_X, _PAD_Y)
+        layout.setSpacing(_GAP)
+        self._layout.addLayout(layout)
 
         self._title = QLabel(self)
         set_font(self._title, "lg", "semibold")
@@ -129,7 +133,7 @@ class _TourBubble(QFrame):
         _connect_theme(self, self._refresh_shadow)
 
     def _refresh_shadow(self) -> None:
-        margin = shadow_margin(_SHADOW_LEVEL)
+        margin = shadow_inset(_SHADOW_LEVEL)
         if self._shadow != margin:
             self._shadow = margin
             self._apply_margins()
@@ -182,9 +186,7 @@ class _TourBubble(QFrame):
     def _apply_margins(self) -> None:
         ax = self.arrow_extra()
         s = self._shadow
-        self._layout.setContentsMargins(
-            s + ax[0] + _PAD_X, s + ax[1] + _PAD_Y,
-            s + ax[2] + _PAD_X, s + ax[3] + _PAD_Y)
+        self._layout.setContentsMargins(s + ax[0], s + ax[1], s + ax[2], s + ax[3])
 
     def _card_rect(self) -> QRectF:
         x, y = self.card_offset()
