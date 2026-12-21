@@ -102,6 +102,13 @@ def check_static_effect(host, target):
     print("[通过] 静态投影叠加辉光、上浮及缩放，保留本体、投影对象和原开关状态")
 
 
+def check_cache_bounds(cache, budget=8 * 1024 ** 2):
+    assert not cache._levels.keys() & cache._packed.keys(), "同一档不应存两份"
+    assert len(cache._levels) + len(cache._packed) <= 16
+    size = sum(image.sizeInBytes() for image in cache._levels.values())
+    assert size + sum(map(len, cache._packed.values())) <= budget
+
+
 def check_breath(target):
     for lower, upper in ((8, 28), (0, 60), (28, -4)):
         handle = anim.pulse_glow(target, duration=1600, min_blur=lower, max_blur=upper)
@@ -135,8 +142,7 @@ def check_breath(target):
         handle.setCurrentTime(1200)
         assert int(rgba(overlay)[:, :pad, 3].sum()) == strength[40]
         cache = overlay._shadow_frames
-        assert len(cache._levels) <= 16
-        assert sum(a.sizeInBytes() for a in cache._levels.values()) <= 8 * 1024 * 1024
+        check_cache_bounds(cache)
         original = cache.frame(12.5, QColor.fromRgb(23, 121, 93, 96))
         assert original.pixelColor(original.rect().center()).alpha() == 96
         reference = weakref.ref(cache)
@@ -199,6 +205,7 @@ def check_large_mask(dpr):
         direct = np.abs(draw(cache, 18.5, 0, True) - draw(reference, 18.5, 0, True))
         assert direct.max() <= 1 and direct.mean() < 0.005, (
             dpr, shape, "直边平铺", direct.max(), direct.mean())
+        check_cache_bounds(cache, 1024 ** 2)
         if shape == "圆角" and dpr <= 2:
             cache = _shadow.ShadowFrames(pm, 64)
             cache.frame(64, color)
@@ -206,8 +213,45 @@ def check_large_mask(dpr):
                 for radius in (8, 16, 60, 25, 8):
                     cache.frame(radius, color)
                 assert not spread.called, "已预热的圆角卡片在收缩时重复模糊"
-            assert sum(im.sizeInBytes() for im in cache._levels.values()) <= 8 * 1024 ** 2
+            check_cache_bounds(cache)
     print("[通过] 大幅辉光复用卷积，保留透明度、分数位移、细缝和单点变化")
+
+
+def check_irregular_cache():
+    """奇数宽度保留扫描线补齐，往返取档时压缩和直接卷积必须逐像素相等。"""
+    source = QPixmap(261, 167)
+    source.fill(Qt.transparent)
+    painter = QPainter(source)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(60, 111, 250, 245))
+    painter.drawEllipse(QRectF(source.rect()))
+    painter.end()
+    reference = _shadow.ShadowFrames(source, 24)
+    size = reference._mask.sizeInBytes()
+    for codec in (_shadow.zstd, None):
+        for limit in (0, size - 1, size, size * 2, size * 4):
+            with patch.object(_shadow, "zstd", codec), patch.object(
+                    _shadow.ShadowFrames, "MAX_BYTES", limit):
+                cache = _shadow.ShadowFrames(source, 24)
+                color = QColor(90, 122, 234, 225)
+                assert cache.frame(24, color) == reference.frame(24, color)
+                check_cache_bounds(cache, limit)
+                reuse = codec is not None and limit == size * 4
+                if reuse:
+                    assert cache._packed
+                with patch.object(_shadow, "_spread", wraps=_shadow._spread) as spread:
+                    for i, radius in enumerate((0, 1, 2, 3.75, 23, 8.75, 4.5, 24, 1)):
+                        if i == 4:
+                            gc.collect()
+                        color.setAlpha(i * 31)
+                        assert cache.frame(radius, color) == reference.frame(radius, color)
+                        check_cache_bounds(cache, limit)
+                    if reuse:
+                        assert not spread.called, "已缓存的不规则轮廓不应从零重新模糊"
+                if codec is None:
+                    assert not cache._packed
+    print("[通过] 不规则辉光档位复用、零容量和无压缩模块时输出一致")
 
 
 def check_live_theme(host, target):
@@ -530,6 +574,7 @@ def main():
         print(f"[通过] {mode} × {host.devicePixelRatioF():g} 圆角透明、四向辉光、悬停和停止还原")
     check_breath(target)
     check_large_mask(host.devicePixelRatioF())
+    check_irregular_cache()
     check_live_theme(host, target)
     check_static_effect(host, target)
     check_adjacent_buttons(host)
