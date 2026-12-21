@@ -180,6 +180,8 @@ class _NavItem(QWidget):
             self._aliases += ("trace waterfall", "trace-waterfall", "009", "调用链", "瀑布图",)
         if page_key == "attachment_composer":
             self._aliases += ("attachment composer", "attachment-composer", "010", "附件输入", "附件编辑器",)
+        if page_key == "dot_flow":
+            self._aliases += ("dot flow", "dot-flow", "006", "点阵进度", "步骤流",)
         if page_key == "line_primitive":
             self._aliases += ("qrhi 折线图元",)
         full_title = text if public_name in text else f"{public_name} · {text}"
