@@ -78,7 +78,7 @@ from PySide6.QtWidgets import (
 
 from .._shadow import ShadowFrames
 from ..theme import T, ThemeManager
-from ..tokens import DURATION, EASING
+from ..tokens import DURATION, EASING, TokenState
 
 __all__ = [
     "fade_in",
@@ -480,6 +480,9 @@ class _SnapshotOverlay(QWidget):
         self.forward_to = None
         self._blur_cache = {}
         self._shadow_frames = None
+        self._shadow_dirty = False
+        self._theme_glow = False
+        self._on_shadow_change = None
         if mouse_transparent:
             self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setFocusPolicy(Qt.NoFocus)
@@ -491,6 +494,40 @@ class _SnapshotOverlay(QWidget):
         self.raise_()
 
     # -- 内部绘制辅助 ------------------------------------------------------
+    def track_shadow(self, *, theme_glow=False, on_change=None) -> None:
+        """仅长驻辉光和悬停订阅换肤，接收者随会话销毁。"""
+        self._theme_glow = theme_glow
+        self._on_shadow_change = on_change
+        ThemeManager.instance().theme_changed.connect(self._invalidate_shadow)
+        TokenState.instance().token_changed.connect(self._invalidate_shadow)
+
+    def _invalidate_shadow(self, key: str) -> None:
+        if key not in ("light", "dark") and not key.startswith(
+                ("color.", "font.", "radius.", "shadow.")):
+            return
+        if self._theme_glow:
+            self.glow_color = QColor(T("color.primary"))
+        if self._on_shadow_change is not None:
+            self._on_shadow_change()
+        # 换肤期间可能连续更新多个令牌。等控件样式生效后在下一帧抓取一次。
+        if not key.startswith("shadow."):
+            self._shadow_dirty = True
+        self.update()
+
+    def _sync_shadow_source(self) -> None:
+        target = self._target_ref
+        if not _shiboken_is_valid(target):
+            return
+        if (self._shadow_dirty or self._pm.devicePixelRatio() != target.devicePixelRatioF()
+                or self._tw != target.width() or self._th != target.height()):
+            self._shadow_dirty = False
+            self._tw, self._th = target.width(), target.height()
+            self._pm = _grab_pixmap(target)
+            self._shadow_frames = None
+            self._blur_cache.clear()
+            m = self._margin
+            self.setGeometry(target.geometry().adjusted(-m, -m, m, m))
+
     @staticmethod
     def _draw_pm(painter: QPainter, pm: QPixmap, w: float, h: float) -> None:
         painter.drawPixmap(QRectF(0.0, 0.0, w, h), pm, QRectF(pm.rect()))
@@ -551,6 +588,8 @@ class _SnapshotOverlay(QWidget):
 
     # -- Qt 虚函数 ---------------------------------------------------------
     def paintEvent(self, event) -> None:  # noqa: N802（Qt 虚函数）
+        if self.glow_color is not None or self.forward_to is not None:
+            self._sync_shadow_source()
         if self._pm.isNull():
             return
         painter = QPainter(self)
@@ -604,8 +643,8 @@ class _SnapshotOverlay(QWidget):
             event.ignore()
             return
         try:
-            delta = (event.position() + QPointF(self.geometry().topLeft())
-                     - QPointF(target.geometry().topLeft()))
+            delta = event.position() - QPointF(self._margin + self.dx,
+                                               self._margin + self.dy)
             forwarded = QMouseEvent(
                 event.type(), delta, event.globalPosition(),
                 event.button(), event.buttons(), event.modifiers())
@@ -822,6 +861,9 @@ class _SnapSession:
         overlay, self.overlay = self.overlay, None
         if overlay is not None:
             try:
+                overlay._on_shadow_change = None
+                overlay._shadow_frames = None
+                overlay.on_leave = None
                 overlay.hide()
                 overlay.deleteLater()
             except RuntimeError:
@@ -975,7 +1017,7 @@ def _interp_keys(keys, t: float) -> float:
 
 def _shadow_spec(level: str) -> dict:
     """读取主题阴影令牌（``shadow.sm/md/lg``）。"""
-    return ThemeManager.instance().tokens[f"shadow.{level}"]
+    return T(f"shadow.{level}")
 
 
 # ---------------------------------------------------------------------------
@@ -1341,8 +1383,8 @@ class _HoverLiftFilter(QObject):
         self._duration = duration
         self._easing = easing
         self._use_shadow = use_shadow
-        self._shadow_from = _shadow_spec(shadow_from) if use_shadow else None
-        self._shadow_to = _shadow_spec(shadow_to) if use_shadow else None
+        self._shadow_from = shadow_from
+        self._shadow_to = shadow_to
         self._session = None
         self._anim = None
         self._k = 0.0  # 当前抬升进度 0~1
@@ -1382,26 +1424,44 @@ class _HoverLiftFilter(QObject):
             return
         ov.dy = -self._dy * k
         if self._use_shadow:
-            sf, st = self._shadow_from, self._shadow_to
+            sf, st = _shadow_spec(self._shadow_from), _shadow_spec(self._shadow_to)
+            k = min(1.0, max(0.0, k))
             ov.shadow_blur = sf["blur"] + (st["blur"] - sf["blur"]) * k
-            oy = sf["offset"][1] + (st["offset"][1] - sf["offset"][1]) * k
-            ov.shadow_offset = (0.0, oy)
-            r, g, b, a = st["color"]
-            ov.shadow_color = QColor(r, g, b)
-            ov.shadow_opacity = (a / 255.0) * k
+            ov.shadow_offset = tuple(a + (b - a) * k
+                                     for a, b in zip(sf["offset"], st["offset"]))
+            ov.shadow_color = _lerp_color(QColor(*sf["color"]), QColor(*st["color"]), k)
+            ov.shadow_opacity = k
         ov.update()
+
+    def _margin(self) -> int:
+        # 两端都可能是较宽的投影，且令牌可沿任意方向偏移。
+        extent = 0.0
+        if self._use_shadow:
+            for level in (self._shadow_from, self._shadow_to):
+                spec = _shadow_spec(level)
+                extent = max(extent, spec["blur"] + max(map(abs, spec["offset"])))
+        return math.ceil(extent + abs(self._dy)) + 4
+
+    def _refresh_shadow(self) -> None:
+        ov = self.overlay
+        if ov is None:
+            return
+        margin = self._margin()
+        if ov._margin != margin:
+            ov._margin = margin
+            ov._shadow_frames = None
+            ov.setGeometry(self._target.geometry().adjusted(-margin, -margin, margin, margin))
+        self._apply(self._k)
 
     def _lift(self) -> None:
         if self._session is not None:
             return
-        margin = self._dy + 6
-        if self._use_shadow:
-            margin += int(self._shadow_to["blur"] + abs(self._shadow_to["offset"][1]))
-        session = _SnapSession(self._target, margin=margin,
+        session = _SnapSession(self._target, margin=self._margin(),
                                mouse_transparent=False)
         ov = session.overlay
         ov.forward_to = self._target
         ov.on_leave = self._settle
+        ov.track_shadow(on_change=self._refresh_shadow)
         self._session = session
         self._k = 0.0
 
@@ -1415,9 +1475,10 @@ class _HoverLiftFilter(QObject):
         self._anim = _own(self._target, anim)
 
     def _settle(self, *_args) -> None:
-        session, self._session = self._session, None
-        if session is None:
+        if self.overlay is None or self.overlay.on_leave is None:
             return
+        self.overlay.on_leave = None
+        session, self._session = self._session, None
         if self._anim is not None:
             self._anim.stop()  # 抬升动画不接管会话，仅停止插值
             self._anim = None
@@ -2004,20 +2065,22 @@ def pulse_glow(target, **opts):
         预模糊位图并呼吸其半径，平台无关。
 
     警告（重要）:
-        无限循环期间目标全程隐藏、以静态快照显示：**不可点击、内容
-        更新不显示**。请勿用于需要交互的控件（如主行动按钮本身）；
+        无限循环期间目标全程隐藏，主题或设备像素比变化时刷新快照。**不可
+        点击、不逐帧捕获内容更新**。请勿用于需要交互的控件（如主行动按钮本身）；
         保持交互的发光效果请改用 :func:`hover_lift` 阴影插值，或在
         交互前自行 ``glow.stop()`` 还原目标。
     示例::
 
         glow = pulse_glow(cta_button)   # glow.stop() 停止
     """
-    color = QColor(opts.get("color", T("color.primary")))
+    color = QColor(opts["color"]) if "color" in opts else None
     mn, mx = sorted((max(0.0, float(opts.get("min_blur", 8))),
                      max(0.0, float(opts.get("max_blur", 28)))))
 
     def mapper(ov, t):
-        ov.glow_color = color
+        if ov.glow_color is None:
+            ov.track_shadow(theme_glow=color is None)
+            ov.glow_color = QColor(T("color.primary")) if color is None else color
         ov.glow_radius = mn + (mx - mn) * (0.5 - 0.5 * math.cos(2.0 * math.pi * t))
 
     return _start_snap(target, int(opts.get("duration", 1600)), mapper,
