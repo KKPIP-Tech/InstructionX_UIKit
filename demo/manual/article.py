@@ -75,13 +75,18 @@ class Article(QObject):
         self.layout.insertWidget(0, header)
         self.anchors.append(("概览", header))
         self._head = header
-        if self._sections:
-            self.anchors.append(("交互示例", self._sections[0]))
-        if self.topic.group == "basic_widgets":
-            self.anchors.extend(
-                (section.section_title, section) for section in self._sections
-                if getattr(section, "section_title", "")
-            )
+        captions = set()
+        for index, section in enumerate(self._sections):
+            title = getattr(section, "section_title", "").strip()
+            if not title and index:
+                continue
+            caption = title.split("（", 1)[0] or "交互示例"
+            if caption in captions:
+                caption = title
+                if caption in captions:
+                    continue
+            captions.add(caption)
+            self.anchors.append((caption, section))
 
     def _make_lesson(self):
         self.layout.addSpacing(T("space.1"))
