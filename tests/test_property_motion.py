@@ -11,7 +11,9 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-from PySide6.QtCore import QAbstractAnimation, QEvent, QParallelAnimationGroup
+from PySide6.QtCore import (
+    QAbstractAnimation, QEvent, QParallelAnimationGroup, QSequentialAnimationGroup,
+)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStackedWidget, QWidget
 
@@ -207,6 +209,50 @@ def check_glow_visibility():
     print("[通过] 循环辉光切页、最小化、隐藏后零回调，手动暂停和有限次数的时序保持")
 
 
+def check_glow_group(host):
+    """Qt 会在接管已运行的无限动画时触发 finished，检查组时钟和实际快照。"""
+    page = QWidget(host)
+    page.resize(410, 210)
+    for kind, delay in ((QParallelAnimationGroup, 0), (QSequentialAnimationGroup, 0),
+                        (QSequentialAnimationGroup, 4000)):
+        for hidden in (False, True):
+            page.setVisible(not hidden)
+            target = QLabel("组内辉光", page)
+            target.setGeometry(72, 72, 152, 44)
+            target.show()
+            glow = A.pulse_glow(target)
+            ended = []
+            glow.finished.connect(lambda: ended.append(True))
+            group = kind(page)
+            if delay:
+                group.addPause(delay)
+            group.addAnimation(glow)
+            group.start()
+            assert group.state() == QAbstractAnimation.Running and not ended
+            if not delay or not hidden:
+                group.setCurrentTime(delay + 800)
+                assert glow.state() == QAbstractAnimation.Running
+                assert glow.sessions[0].overlay.glow_radius == 28
+                page.hide()
+                group.setCurrentTime(delay + 1600)
+                assert glow.sessions[0].overlay.glow_radius == 8
+                group.pause()
+                page.show()
+                assert glow.state() == QAbstractAnimation.Paused and not ended
+                assert target.isHidden() and glow.sessions[0].overlay.isVisible()
+            group.stop()
+            page.show()
+            flush()
+            assert not glow.sessions and target.isVisible()
+            assert not page.findChildren(A._SnapshotOverlay)
+            group.deleteLater()
+            target.deleteLater()
+            flush()
+    page.deleteLater()
+    flush()
+    print("[通过] 并行和顺序动画组接管循环辉光，暂停切页保留画面，提前停止也还原")
+
+
 def check_parallel(host):
     label = QLabel("组合", host)
     label.show()
@@ -276,6 +322,7 @@ def main():
         check_retained_handles(host)
         check_handle_destruction(host)
         check_glow_visibility()
+        check_glow_group(host)
         check_parallel(host)
         check_filters(host)
     host.close()
