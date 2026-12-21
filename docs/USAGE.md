@@ -3171,15 +3171,11 @@ self._anim = QPropertyAnimation(w, b"pos", self)   # 给 parent 或存成员变�
 self._anim.start()
 ```
 
-**Q4：slide_in / bounce / float_loop 等位移动画被「弹回」原位？**
-`pos` / `geometry` 动画作用于「被布局管理的控件」时，下一次布局刷新会把位置重置回布局计算值。处理方式：
+**Q4：布局会把 slide_in、bounce、float_loop 等动画弹回原位吗？**
+这些预设会为布局内的组件保留原来的位置，再在透明叠加层上绘制快照。若位移或光晕超出父容器的边界，请在容器内为动效留出空间。手动对布局中的组件执行 `pos` 或 `geometry` 动画时，布局刷新仍可能重置位置。
 
-- 对无布局（绝对定位）的控件使用位移动画；
-- 或在动画播放期间暂时移除布局约束；
-- 优先选用不依赖 `pos` 的预设：`fade_in`、`zoom_in`、`spring_pop`、`blur_in`、`mask_reveal`（基于图形效果或遮罩，布局中安全）。
-
-**Q5：阴影 / 模糊 / 缩放动画互相覆盖？**
-一个 QWidget 同时只能挂载一个 `QGraphicsEffect`：`apply_shadow()`、`blur_in()`、`zoom_in()`（内部 `_TransformEffect`）、`pulse_glow()` 会互相替换。需要「阴影 + 缩放」组合时，把阴影挂到父容器，缩放作用于内部子控件。
+**Q5：已经有静态投影的控件能播放辉光或缩放吗？**
+可以。`pulse_glow()`、`hover_lift()`、`blur_in()` 和 `zoom_in()` 取控件自身的快照，动画期间使用预设的视觉效果，结束后保留原有静态投影。每个 QWidget 只能安装一个 `QGraphicsEffect`，需要自行叠加其他 Qt 效果时，可分别挂在父容器和子控件上。
 
 **Q6：主题切换后哪些东西需要手动处理？**
 QSS 控件、组件库自绘控件和 `apply_shadow()` 安装的静态投影会自动跟随主题。修改或重置对应的 `shadow.*` 令牌时，已有投影也会立即更新。若调用方自行缓存了 `T()` 返回值，可在 `paintEvent` 中重新读取，或连接 `theme_changed` 信号更新缓存。

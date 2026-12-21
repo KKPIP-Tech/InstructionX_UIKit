@@ -55,6 +55,7 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     QSequentialAnimationGroup,
+    QSignalBlocker,
     Qt,
     QTimer,
     QVariantAnimation,
@@ -70,6 +71,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QGraphicsDropShadowEffect,
     QGraphicsEffect,
     QGraphicsOpacityEffect,
     QStackedWidget,
@@ -392,10 +394,21 @@ def _grab_pixmap(target: QWidget) -> QPixmap:
     pm.fill(Qt.transparent)
     # 子控件快照只保留自身和子树的绘制。默认的 DrawWindowBackground
     # 会把圆角外和自绘留空处补成窗口底色，投影也会跟着变成实心矩形。
+    flags = QWidget.DrawChildren
     if target.isWindow():
-        target.render(pm)
+        flags |= QWidget.DrawWindowBackground
+    effect = target.graphicsEffect()
+    if isinstance(effect, QGraphicsDropShadowEffect) and effect.isEnabled():
+        # Qt 对已挂投影的目标单独 render 时可能返回全透明图像。同步抓取
+        # 本体时短暂停用投影，保留同一效果对象，避免把投影再模糊一遍。
+        with QSignalBlocker(effect):
+            effect.setEnabled(False)
+            try:
+                target.render(pm, renderFlags=flags)
+            finally:
+                effect.setEnabled(True)
     else:
-        target.render(pm, renderFlags=QWidget.DrawChildren)
+        target.render(pm, renderFlags=flags)
     return pm
 
 
