@@ -306,17 +306,17 @@ WATERFALL_ITEMS = tuple(
     (title, key, ratio, f"作品 {i + 1:02d} · 演示")
     for i, (title, key, ratio) in enumerate((
         ("山间晨雾", "color.primary.subtle", 3),
-        ("城市夜景", "color.success.subtle", 5),
-        ("静物写生", "color.warning.subtle", 2),
-        ("海边日落", "color.danger.subtle", 4),
-        ("森林小径", "color.primary.subtle", 6),
-        ("老街巷口", "color.success.subtle", 3),
-        ("雨后屋檐", "color.warning.subtle", 5),
-        ("雪原足迹", "color.danger.subtle", 2),
-        ("沙漠星空", "color.primary.subtle", 4),
-        ("湖畔倒影", "color.success.subtle", 6),
-        ("窗台绿植", "color.warning.subtle", 3),
-        ("巷尾猫影", "color.danger.subtle", 5),
+        ("松湖倒影", "color.success.subtle", 5),
+        ("暖色丘陵", "color.warning.subtle", 2),
+        ("林间星夜", "color.danger.subtle", 4),
+        ("雪山镜湖", "color.primary.subtle", 6),
+        ("茶山日出", "color.success.subtle", 3),
+        ("秋日林地", "color.warning.subtle", 5),
+        ("海边日落", "color.danger.subtle", 2),
+        ("星空之下", "color.primary.subtle", 4),
+        ("森林小径", "color.success.subtle", 6),
+        ("夕照湖面", "color.warning.subtle", 3),
+        ("红土高原", "color.danger.subtle", 5),
     ))
 )
 
