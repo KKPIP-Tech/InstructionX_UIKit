@@ -3,9 +3,12 @@
 
 from bisect import bisect_left
 from functools import lru_cache
+import math
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
+
+from .theme import T
 
 
 def _radii(maximum: int) -> list[int]:
@@ -110,3 +113,109 @@ class ShadowFrames:
         image = colorize(mask, color)
         image.setDevicePixelRatio(self._dpr)
         return image
+
+
+def shadow_margin(level: str) -> int:
+    """为双轴偏移和柔化核最远的像素预留透明边缘。"""
+    spec = T(f"shadow.{level}")
+    return math.ceil(max(0, spec["blur"]) + max(map(abs, spec["offset"]))) + 1
+
+
+class PathShadow:
+    """每个浮层仅持有一张剪影，平移不改变缓存键。"""
+
+    def __init__(self, level: str):
+        self._level = level
+        self._key = None
+        self._image = QImage()
+
+    def _prepare(self, painter: QPainter, path: QPainterPath):
+        spec = T(f"shadow.{self._level}")
+        bounds = path.boundingRect()
+        if bounds.isEmpty() or not spec["color"][3]:
+            return None
+        dpr = painter.device().devicePixelRatioF()
+        radius = math.ceil(max(0, spec["blur"]) * dpr)
+        pad = radius + 1
+        dx, dy = spec["offset"]
+        # 所有切片共用同一组设备像素边界。分数缩放下不能让 Qt 分别
+        # 舍入各段起点和终点，否则相邻段会漏画或叠画一行。
+        pos = QPointF((round((bounds.x() + dx) * dpr) - pad) / dpr,
+                      (round((bounds.y() + dy) * dpr) - pad) / dpr)
+        local = path.translated(-bounds.topLeft())
+        key = (local, dpr, radius, tuple(spec["color"]))
+        if key != self._key:
+            width = math.ceil(bounds.width() * dpr) + 2 * pad
+            height = math.ceil(bounds.height() * dpr) + 2 * pad
+            mask = QImage(width, height, QImage.Format_Alpha8)
+            if mask.isNull():
+                return None
+            mask.fill(0)
+            brush = QPainter(mask)
+            brush.setRenderHint(QPainter.Antialiasing)
+            brush.translate(pad, pad)
+            brush.scale(dpr, dpr)
+            brush.fillPath(local, Qt.white)
+            brush.end()
+            radii = _radii(radius)
+            for low, high in zip(radii, radii[1:]):
+                mask = _spread(mask, high - low)
+            self._image = colorize(mask, QColor(*spec["color"]))
+            self._key = key
+        return pos, dpr
+
+    def draw(self, painter: QPainter, path: QPainterPath) -> None:
+        """按卡体与箭头合并后的实际轮廓绘制。"""
+        prepared = self._prepare(painter, path)
+        if prepared is None:
+            return
+        pos, dpr = prepared
+        painter.drawImage(QRectF(pos, QSizeF(self._image.size()) / dpr), self._image)
+
+    def draw_panel(self, painter: QPainter, rect: QRectF, radius: float,
+                   *, flat_edge: str = "") -> None:
+        """大面板只缓存四角与一小段直边，拉伸直边，跳过被面板遮住的中心。"""
+        if rect.isEmpty():
+            return
+        extent = math.ceil(radius) + shadow_margin(self._level)
+        size = 2 * extent + 4
+        width, height = min(rect.width(), size), min(rect.height(), size)
+        box = QRectF(rect.x(), rect.y(), width, height)
+        path = QPainterPath()
+        path.addRoundedRect(box, radius, radius)
+        if flat_edge:
+            # 抽屉与窗口相接的一侧保留直角。
+            path.setFillRule(Qt.WindingFill)
+            strip = QRectF(box)
+            if flat_edge in ("left", "right"):
+                strip.setWidth(min(radius, width))
+                if flat_edge == "right":
+                    strip.moveRight(box.right())
+            else:
+                strip.setHeight(min(radius, height))
+                if flat_edge == "bottom":
+                    strip.moveBottom(box.bottom())
+            path.addRect(strip)
+        prepared = self._prepare(painter, path)
+        if prepared is None:
+            return
+        pos, dpr = prepared
+
+        def segments(pixels, start, extra):
+            length = pixels / dpr
+            if extra <= 0:
+                return [(0, pixels, start, length)]
+            extra = round(extra * dpr) / dpr
+            edge = pixels // 2 - 1
+            cut = edge / dpr
+            return [(0, edge, start, cut),
+                    (edge, pixels - 2 * edge, start + cut, length + extra - 2 * cut),
+                    (pixels - edge, edge, start + length + extra - cut, cut)]
+
+        xs = segments(self._image.width(), pos.x(), rect.width() - width)
+        ys = segments(self._image.height(), pos.y(), rect.height() - height)
+        for i, (sx, sw, x, w) in enumerate(xs):
+            for j, (sy, sh, y, h) in enumerate(ys):
+                if i == j == 1:
+                    continue
+                painter.drawImage(QRectF(x, y, w, h), self._image, QRectF(sx, sy, sw, sh))

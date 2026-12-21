@@ -29,13 +29,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._shadow import PathShadow, shadow_margin
 from ..theme import T, ThemeManager, set_font, set_property
 from .dialog import (
     _connect_theme,
     body_font,
     overlay_color,
-    paint_soft_shadow,
-    shadow_margin,
     wrap_text,
 )
 
@@ -85,6 +84,7 @@ class _TourBubble(QFrame):
         self._placement = "bottom"
         self._anchor = None          # 箭头对准点（气泡局部坐标）
         self._shadow = shadow_margin(_SHADOW_LEVEL)
+        self._projection = PathShadow(_SHADOW_LEVEL)
 
         layout = QVBoxLayout(self)
         self._layout = layout
@@ -255,9 +255,9 @@ class _TourBubble(QFrame):
         painter.setRenderHint(QPainter.Antialiasing)
         card = self._card_rect()
         path = self._bubble_path(card)
-        paint_soft_shadow(painter, path, card, _SHADOW_LEVEL)
+        self._projection.draw(painter, path)
         c = lambda k: T(f"color.{k}")  # noqa: E731
-        border = ("border.strong" if ThemeManager.instance().mode == "dark"
+        border = ("border.strong" if ThemeManager.instance().effective_mode == "dark"
                   else "border")
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(c("bg.elevated")))

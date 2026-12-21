@@ -21,7 +21,7 @@ from PySide6.QtCore import (
     Qt,
     QVariantAnimation,
 )
-from PySide6.QtGui import QPainter, QPainterPath
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -32,13 +32,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .._draw import arc_points
+from .._shadow import PathShadow
 from ..theme import T, ThemeManager, set_font
 from .dialog import (
     _connect_theme,
     close_icon,
     overlay_color,
-    paint_soft_shadow,
 )
 
 __all__ = ["Drawer"]
@@ -112,46 +111,6 @@ class _Grip(QWidget):
         return super().event(event)
 
 
-def _corner(path, rect, start_deg: float) -> None:
-    """把一个 90° 圆角按点连线接进路径（不用 ``QPainterPath.arcTo``）。
-
-    90° 实测本来是安全区间，但这里统一走折线：与其在代码里记「哪些跨度
-    碰巧没事」，不如全包一个画法（见 ``_draw.py`` 的实测表）。
-    """
-    pts = arc_points(rect, start_deg, -90.0)
-    for x, y in pts:
-        path.lineTo(x, y)
-
-
-def _rounded_corners_path(rect: QRectF, radius: float,
-                          corners: tuple) -> QPainterPath:
-    """逐角圆角矩形路径（``corners`` 为 (左上, 右上, 右下, 左下) 半径）。
-
-    抽屉面板贴屏幕边的一侧必须是直角，否则会在窗口边界出现「半个圆角」
-    的缺口——这正是 QSS 的逐角 ``border-*-radius`` 做不到而这里需要的。
-    """
-    tl, tr, br, bl = corners
-    path = QPainterPath()
-    path.moveTo(rect.left() + tl, rect.top())
-    path.lineTo(rect.right() - tr, rect.top())
-    if tr:
-        _corner(path, QRectF(rect.right() - 2 * tr, rect.top(), 2 * tr, 2 * tr),
-                90.0)
-    path.lineTo(rect.right(), rect.bottom() - br)
-    if br:
-        _corner(path, QRectF(rect.right() - 2 * br, rect.bottom() - 2 * br,
-                             2 * br, 2 * br), 0.0)
-    path.lineTo(rect.left() + bl, rect.bottom())
-    if bl:
-        _corner(path, QRectF(rect.left(), rect.bottom() - 2 * bl, 2 * bl, 2 * bl),
-                270.0)
-    path.lineTo(rect.left(), rect.top() + tl)
-    if tl:
-        _corner(path, QRectF(rect.left(), rect.top(), 2 * tl, 2 * tl), 180.0)
-    path.closeSubpath()
-    return path
-
-
 class Drawer(QDialog):
     """抽屉：从四边滑入，宽度可拖拽，点击遮罩关闭。
 
@@ -174,7 +133,8 @@ class Drawer(QDialog):
 
     def __init__(self, parent: QWidget = None, position: str = "right",
                  size: int = 360, title: str = "", resizable: bool = True):
-        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog)
+        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog | Qt.NoDropShadowWindowHint)
+        self.setObjectName("uikDrawerRoot")
         self.setAttribute(Qt.WA_TranslucentBackground)
         # 与 Popover 同理：只给 WA_TranslucentBackground 不够，Qt 仍会用
         # 窗口的系统背景刷子把整个窗口矩形填成不透明色（真机上表现为
@@ -185,6 +145,7 @@ class Drawer(QDialog):
             raise ValueError(
                 f"未知抽屉方向: {position!r}，应为 {self.POSITIONS} 之一")
         self._position = position
+        self._shadow = PathShadow(_SHADOW_LEVEL)
         self._size = max(_MIN_SIZE, int(size))
         self._overlay_alpha = 0.0
         self._progress = 0.0
@@ -399,11 +360,9 @@ class Drawer(QDialog):
         painter.setRenderHint(QPainter.Antialiasing)
         if self._overlay_alpha > 0.0:
             painter.fillRect(self.rect(), overlay_color(self._overlay_alpha))
-        if self._panel.isVisible():
+        if self._panel.isVisible() and self._progress > 0:
             rect = QRectF(self._panel.geometry())
-            path = _rounded_corners_path(rect, T(_PANEL_RADIUS),
-                                         self._panel_corners())
-            paint_soft_shadow(painter, path, rect, _SHADOW_LEVEL)
+            self._shadow.draw_panel(painter, rect, T(_PANEL_RADIUS), flat_edge=self._position)
         painter.end()
 
     def _panel_corners(self) -> tuple:
@@ -417,6 +376,7 @@ class Drawer(QDialog):
         }[self._position]
 
     def _reload_style(self) -> None:
+        self.update()
         c = lambda k: T(f"color.{k}")  # noqa: E731
         radius = T(_PANEL_RADIUS)
         # 贴屏幕边的一侧不出圆角，否则窗口边界会缺一个角
@@ -425,7 +385,7 @@ class Drawer(QDialog):
             f"border-{name}-radius: {value:g}px;"
             for name, value in (("top-left", tl), ("top-right", tr),
                                 ("bottom-right", br), ("bottom-left", bl)))
-        border = ("border.strong" if ThemeManager.instance().mode == "dark"
+        border = ("border.strong" if ThemeManager.instance().effective_mode == "dark"
                   else "border")
         # 关闭按钮走实例级样式表：只影响自身，不污染全局按钮变体规则
         self._close_btn.setStyleSheet(
@@ -434,6 +394,7 @@ class Drawer(QDialog):
             f"QToolButton:hover {{ background-color: {c('bg.muted')}; }}"
             f"QToolButton:pressed {{ background-color: {c('border')}; }}")
         self.setStyleSheet(f"""
+QDialog#uikDrawerRoot {{ background-color: transparent; }}
 QFrame#uikDrawerPanel {{
     background-color: {c('bg.elevated')};
     border: 1px solid {c(border)};
