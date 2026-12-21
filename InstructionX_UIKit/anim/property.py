@@ -2105,6 +2105,21 @@ def shake(target, **opts):
                        loops=int(opts.get("loops", 1)))
 
 
+class _HighlightOverlay(_Overlay):
+    """以覆盖层本身接收动画信号，目标先销毁时由 Qt 同步断开。"""
+
+    def __init__(self, target, color, radius, opacity):
+        super().__init__(target, color, radius)
+        self._maximum_opacity = opacity
+
+    def set_phase(self, value):
+        self.set_fill(self._maximum_opacity * float(value))
+
+    def on_state(self, state, _old):
+        if state == QAbstractAnimation.Stopped:
+            self.deleteLater()
+
+
 def flash_highlight(target, **opts):
     """高亮闪烁：叠加层整面填充主题色并迅速淡出（可多次闪烁）。
 
@@ -2125,8 +2140,8 @@ def flash_highlight(target, **opts):
         flash_highlight(updated_row, times=2)
     """
     color = QColor(opts.get("color", T("color.warning")))
-    overlay = _Overlay(target, color, float(opts.get("corner", T("radius.md"))))
-    max_opacity = float(opts.get("max_opacity", 0.45))
+    overlay = _HighlightOverlay(target, color, float(opts.get("corner", T("radius.md"))),
+                                float(opts.get("max_opacity", 0.45)))
 
     # 动画 parent 到 target 而非 overlay：finished 时 overlay 先 deleteLater，
     # 若动画挂在 overlay 下会连同返回句柄一起被销毁。
@@ -2136,27 +2151,10 @@ def flash_highlight(target, **opts):
     anim.setEndValue(0.0)
     anim.setEasingCurve(_ease(opts))
     anim.setLoopCount(int(opts.get("times", 1)))
-    anim.valueChanged.connect(lambda p: overlay.set_fill(max_opacity * float(p)))
-
-    # 覆盖层清理三路兜底：自然结束（finished）/ 手动 stop（stateChanged
-    # 转 Stopped 但 finished 不发射——旧实现仅挂 finished 导致 stop 后
-    # 半透明色块永久残留）/ 动画随目标销毁（destroyed）。幂等。
-    cleaned = {"done": False}
-
-    def _cleanup():
-        if cleaned["done"]:
-            return
-        cleaned["done"] = True
-        try:
-            overlay.deleteLater()
-        except RuntimeError:
-            pass
-
-    anim.finished.connect(_cleanup)
-    anim.stateChanged.connect(
-        lambda new, _old: QTimer.singleShot(0, overlay, _cleanup)
-        if new == QAbstractAnimation.Stopped else None)
-    anim.destroyed.connect(_cleanup)
+    # 自然结束和手动停止都会进入 Stopped。若动画先被删除则单独清理覆盖层。
+    anim.valueChanged.connect(overlay.set_phase)
+    anim.stateChanged.connect(overlay.on_state)
+    anim.destroyed.connect(overlay.deleteLater)
     anim.start()
     return _own(target, anim)
 
