@@ -17,6 +17,8 @@ import inspect
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QApplication
 
+import InstructionX_UIKit as kit
+from InstructionX_UIKit import components, layouts
 from demo.manual.catalog import topics
 from demo.manual.reference import reference, targets
 
@@ -64,6 +66,12 @@ def main():
                     or (inspect.isfunction(attr) and "_" in name)
                 ):
                     assert name in entries, (key, name)
+    documented = {cls for key in topics() for cls in targets(key)}
+    for module in (kit, components, layouts):
+        for name in getattr(module, "__all__", vars(module)):
+            target = getattr(module, name)
+            if not name.startswith("_") and (inspect.isclass(target) or inspect.isfunction(target)):
+                assert target in documented, (module.__name__, name)
     assert counts["实例属性"] >= 37
     assert QApplication.instance() is None
     assert counts["信号"] >= 140 and counts["方法"] >= 960

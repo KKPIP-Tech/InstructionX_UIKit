@@ -44,6 +44,9 @@ def check_locations(w):
         "ChartWidget.set_stream_data": "ChartWidget.set_stream_data",
         "progress_changed": "HoldToButton.progress_changed",
         "ChatConversation.input_edit": "ChatConversation.input_edit",
+        "Icon.set_size": "Icon.set_size",
+        "PaintContributionHost.paint_error": "PaintContributionHost.paint_error",
+        "ShortcutManager.conflict_detected": "ShortcutManager.conflict_detected",
         "TopNavBar.menu_buttons": "TopNavBar.menu_buttons",
     }
     for query, anchor in cases.items():
