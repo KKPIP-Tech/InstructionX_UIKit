@@ -10,13 +10,14 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QColor, QKeyEvent, QAccessible
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QColor, QKeyEvent, QAccessible, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
 
 from InstructionX_UIKit.theme import ThemeManager, T
+from InstructionX_UIKit.density import DensityManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.components.hold_to_button import HoldToButton
 
@@ -76,8 +77,13 @@ def main():
     release()
     wait_for_scene(lambda: w.phase() == "idle", "回到待机")
     assert w.progress() == 0 and not done
+    def move_outside():
+        point = QPointF(-8, -8)
+        app.sendEvent(b, QMouseEvent(QEvent.MouseMove, point, b.mapToGlobal(point),
+                                     Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+
     for stop in (lambda: QTest.keyClick(b, Qt.Key_Escape),
-                 lambda: QTest.mouseMove(b, QPoint(-8, -8)),
+                 move_outside,
                  lambda: app.sendEvent(b, QEvent(QEvent.WindowDeactivate)),
                  lambda: app.sendEvent(b, QEvent(QEvent.FocusOut)),
                  lambda: w.setDisabled(True), w.hide, w.cancel,
@@ -136,6 +142,20 @@ def main():
     w.set_reduced_motion(True)
     app.processEvents()
     assert w.size_name() == "md" and w.height() == b.height()
+    density = DensityManager(w)
+    for card in (False, True):
+        w.set_prompt("同步" if card else "", "生成预览" if card else "")
+        for mode in ("compact", "touch", "standard"):
+            density.apply(mode)
+            wait_for_scene(lambda: b.height() == density.spec.control_height and
+                           w.height() == w.sizeHint().height(), "密度切换同步外框")
+            assert w.rect().contains(b.geometry())
+            if card:
+                assert w._head.height() >= w._icon.height()
+                assert w._head.geometry().bottom() < b.geometry().top()
+            else:
+                assert w.height() == b.height()
+    w.set_prompt("")
     for i, key in enumerate((Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter), 2):
         QTest.keyPress(b, key)
         app.sendEvent(b, QKeyEvent(QEvent.KeyRelease, key, Qt.NoModifier, "", True))
