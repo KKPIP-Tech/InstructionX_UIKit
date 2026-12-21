@@ -62,6 +62,36 @@ def check_lifetime(host):
     print("[通过] 属性动画重复播放和中断后释放已停止对象，外部保留句柄可查询")
 
 
+def check_highlight_shutdown(host):
+    """窗口和句柄可以任意顺序退出。结束后读取句柄不应再更新覆盖层。"""
+    from shiboken6 import delete, isValid
+
+    for action in ("关闭窗口", "删除动画", "中断动画", "自然结束"):
+        target = QLabel("保存", host)
+        target.show()
+        handle = A.flash_highlight(target, duration=400, times=2)
+        handle.setCurrentTime(148)
+        overlay = target.findChild(A._Overlay)
+        assert overlay is not None and overlay._opacity > 0
+        if action == "关闭窗口":
+            delete(target)
+        elif action == "删除动画":
+            delete(handle)
+        elif action == "中断动画":
+            handle.stop()
+        else:
+            handle.setCurrentTime(800)
+        flush()
+        assert not isValid(overlay), action
+        if isValid(handle):
+            handle.setCurrentTime(220)
+        if isValid(target):
+            assert not target.findChildren(A._Overlay)
+            delete(target)
+        flush()
+    print("[通过] 高亮覆盖层随目标、动画或播放状态释放，已结束的句柄仍可查询")
+
+
 def check_retained_handles(host):
     """调用方保留已结束的句柄时，内部绘制回调不能占住快照或访问已删除的层。"""
     import gc
@@ -358,6 +388,7 @@ def main():
         theme.set_mode(mode)
         flush()
         check_lifetime(host)
+        check_highlight_shutdown(host)
         check_retained_handles(host)
         check_handle_destruction(host)
         check_zero_loops(host)
