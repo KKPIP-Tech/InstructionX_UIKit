@@ -141,12 +141,15 @@ tm.toggle()                      # 亮暗互切
 print(tm.mode)                   # 当前模式
 ```
 
-- `apply(app)` 之后调用 `set_mode` / `toggle` 会自动重新生成 QSS 并设置到 QApplication，所有 QSS 控件即时换肤。`system` 使用 Qt 的公共 `styleHints().colorScheme()` 或调色板推断当前系统亮暗，不调用平台专用 API；`mode` 保留请求值，`effective_mode` 返回实际生效的 `light` 或 `dark`。
-- `theme_changed(str)` 信号发射实际生效的 `"light"` / `"dark"`，即使请求模式是 `system` 也不会发射 `"system"`。组件库自绘控件已在内部连接；业务自绘代码也应连接它触发 `update()`：
+调用 `apply(app)` 后，可用 `set_mode()` 或 `toggle()` 切换主题。选择 `system` 时，Qt 根据 `styleHints().colorScheme()` 或调色板判断系统亮暗。配置控件应读取 `tm.mode`，这样「跟随系统」能保持选中。绘图和配色应使用 `tm.effective_mode` 或 `T()`。
+
+`theme_changed(str)` 发出实际生效的 `"light"` 或 `"dark"`。自绘控件可在构造函数中连接绑定方法，让 Qt 在控件销毁时自动解除连接。
 
 ```python
-ThemeManager.instance().theme_changed.connect(lambda mode: self.update())
+ThemeManager.instance().theme_changed.connect(self.update)
 ```
+
+手册切换主题时会同步刷新当前页、独立窗口和已展开的弹层。已浏览的隐藏页保留实例，多次换肤后仅在返回前更新一次样式。宿主应用直接使用控件时无需处理手册的页面缓存。
 
 ### 3.2 T() 取令牌
 
@@ -428,7 +431,10 @@ from InstructionX_UIKit.components.combo_box import ComboBox
 combo = ComboBox(["北京", "上海", "广州"], searchable=True, placeholder="请选择城市")
 combo.currentTextChanged.connect(print)
 combo.set_items(["杭州", "南京"])               # 运行时替换选项
+combo.setMaxVisibleItems(8)                     # 显示行数上限，超出后滚动
 ```
+
+`size` 控制输入框尺寸。需要同时调整列表与菜单的行高时，使用 `DensityManager` 对宿主应用 `compact`、`standard` 或 `touch`，对应的行高下限为 22、28、44 个逻辑像素。搜索模式下，提交或离开编辑框时只接受与选项完全相同的文本，否则回到上一次有效选择。
 
 **Slider**（`slider.py`）—— 滑块支持刻度和拖动提示，轨道从最小值一侧填充。
 
