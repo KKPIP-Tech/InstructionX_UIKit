@@ -43,6 +43,41 @@ COMMON = {
 }
 
 NOTES = {
+    "Icon": {
+        "name": "当前的 Iconoir 图标名称。",
+        "set_name": "改用另一个名称并返回当前对象，方便继续设置颜色和大小。",
+        "size": "读取图标的逻辑边长。",
+        "set_size": "设置图标的逻辑边长，最小为 2 像素。",
+        "stroke_width": "读取当前描边宽度。",
+        "set_stroke_width": "设置描边宽度，取值会限制在 0.5 到 4 之间。",
+        "svg": "取得代入颜色与描边宽度后的 SVG 源码。",
+        "pixmap": "按当前参数生成 QPixmap，可交给 QLabel.setPixmap()。",
+        "qicon": "将当前图标转成 QIcon，可传入按钮的 setIcon()。",
+    },
+    "DensityManager": {"density_changed": "界面密度改变后给出当前档位名。"},
+    "FocusManager": {
+        "focus_changed": "焦点移动时返回命中焦点顺序的控件，离开时返回 None。",
+        "order_changed": "注册顺序改变时返回新的控件序列。",
+    },
+    "DragDropManager": {
+        "drag_state_changed": "进入或离开可接收拖放的状态时通知宿主。",
+        "payload_dropped": "放下时返回载荷和处理函数是否接受它。",
+    },
+    "ClipboardManager": {"changed": "系统剪贴板的内容变化时给出当前可用的格式。"},
+    "UndoRedoManager": {"history_changed": "历史变化后依次给出是否可撤销、是否可重做。"},
+    "ShortcutManager": {
+        "host": "承载快捷键的窗口或控件。",
+        "shortcut_added": "完成绑定后给出对应的命令 ID。",
+        "shortcut_removed": "解除绑定后给出对应的命令 ID。",
+        "conflict_detected": "发现冲突时给出快捷键和占用它的命令 ID 列表。",
+    },
+    "PaintContributionHost": {
+        "changed": "绘制贡献更新时通知宿主。",
+        "paint_error": "某个绘制回调失败时给出贡献 ID 和错误信息。",
+    },
+    "ContextMenuContributionHost": {"shown": "弹出菜单时给出菜单 ID 与触发它的控件。"},
+    "empty_placeholder": {"empty_placeholder": "用当前主题的字色显示一行居中的空状态说明。"},
+
     "MasterDetail": {"currentChanged": "当前行改变时给出新的行号，从 0 开始。清空后为 -1。"},
     "ThemeManager": {
         "theme_changed": "生效的亮暗主题改变时给出模式名，可在这里更新已生成的图标。",
