@@ -188,6 +188,45 @@ def check_live_theme(host, target):
     print("[通过] 暂停中换肤、自定义颜色、悬停投影双轴偏移与点击区域")
 
 
+def check_adjacent_buttons(host):
+    button = QPushButton("上浮", host)
+    button.setGeometry(52, 60, 104, 32)
+    button.setCursor(Qt.PointingHandCursor)
+    adjacent = QPushButton("相邻", host)
+    adjacent.setGeometry(164, 60, 104, 32)
+    button.show()
+    adjacent.show()
+    clicks = []
+    button.clicked.connect(lambda: clicks.append("上浮"))
+    adjacent.clicked.connect(lambda: clicks.append("相邻"))
+    lift = anim.hover_lift(button, dy=10, shadow_to="lg", duration=200)
+    try:
+        lift._lift()
+        lift._anim.setCurrentTime(200)
+        overlay = lift.overlay
+        assert overlay.geometry().contains(QPoint(172, 72))
+        assert host.childAt(172, 72) is adjacent
+        top = QPoint(button.geometry().center().x(), button.y() - 7)
+        bottom = QPoint(top.x(), button.geometry().bottom() - 2)
+        hit = host.childAt(top)
+        assert hit is host.childAt(bottom), "原底边不能反复触发进入与离开"
+        assert hit.cursor().shape() == Qt.PointingHandCursor
+        for pos in (QPoint(172, 72), top, bottom):
+            receiver = host.childAt(pos)
+            QTest.mouseClick(receiver, Qt.LeftButton, pos=receiver.mapFrom(host, pos))
+        assert clicks == ["相邻", "上浮"], clicks
+        QApplication.sendEvent(hit, QEvent(QEvent.Leave))
+        lift._anim.setCurrentTime(lift._anim.duration())
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert button.isVisible() and host.childAt(bottom) is button
+        assert not host.findChildren(anim._LiftHitArea)
+    finally:
+        lift.uninstall()
+        button.deleteLater()
+        adjacent.deleteLater()
+    print("[通过] 上浮时相邻按钮可点击，上沿跟随位移，投影与原底边不误触")
+
+
 def check_demo_limits():
     from demo.pages.anim_property import create_page
     from demo.pages.playground import ParamCard
@@ -241,6 +280,7 @@ def main():
     check_breath(target)
     check_live_theme(host, target)
     check_static_effect(host, target)
+    check_adjacent_buttons(host)
     host.close()
     check_demo_limits()
 
