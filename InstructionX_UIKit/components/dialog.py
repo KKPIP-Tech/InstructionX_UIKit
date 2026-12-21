@@ -46,6 +46,7 @@ from shiboken6 import isValid as _shiboken_is_valid
 
 from .._shadow import PathShadow, shadow_inset
 from .._window_drag import move_frameless
+from ..desktop.screen_adaptation import set_screen_adaptation
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
 
@@ -236,6 +237,7 @@ class Dialog(QDialog):
                                else Qt.ApplicationModal)
         self._drag = None
         self._centered = False
+        set_screen_adaptation(self)
         self._text_label = None
 
         # 阴影留白：整窗比卡片大出一圈，四边透明

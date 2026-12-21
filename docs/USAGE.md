@@ -1463,7 +1463,7 @@ dock.reveal_auto_hide()
 
 #### 不同缩放比例的显示器
 
-`FloatingPanel` 与浮动的 `AutoHideDockWidget` 默认随显示器调整。宿主可以为自己的
+`Dialog`、`FloatingPanel` 与浮动的 `AutoHideDockWidget` 默认随显示器调整。宿主可以为自己的
 顶层窗口单独启用 `set_screen_adaptation(window)`。在窗口创建后调用即可，不会提前
 创建窗口句柄。传入 `False` 停用并解除监听。
 

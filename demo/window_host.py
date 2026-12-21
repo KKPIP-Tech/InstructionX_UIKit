@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid as _shiboken_is_valid
 
 from InstructionX_UIKit._window_drag import move_frameless
+from InstructionX_UIKit.desktop import set_screen_adaptation
 from InstructionX_UIKit.theme import T, ThemeManager, set_font
 
 
@@ -143,6 +144,7 @@ class WindowHost(QMainWindow):
         self.setAutoFillBackground(False)
         self.setMinimumSize(320, 240)
         self.resize(900, 600)
+        set_screen_adaptation(self)
         central = QWidget(self)
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
