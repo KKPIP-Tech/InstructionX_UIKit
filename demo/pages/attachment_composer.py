@@ -7,7 +7,9 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF
 from PySide6.QtWidgets import QFileDialog
 
-from InstructionX_UIKit.components import Attachment, AttachmentComposer, Button, CheckBox
+from InstructionX_UIKit.components import (
+    Attachment, AttachmentComposer, Button, CheckBox, ComboBox, SegmentedControl,
+)
 from InstructionX_UIKit.theme import T
 from InstructionX_UIKit.tokens import LIGHT
 
@@ -52,15 +54,16 @@ def _examples():
 
 def create_page():
     files = _examples()
-    local = CheckBox("用加号选择本地文件")
+    local = CheckBox("选择本地文件")
+    custom = CheckBox("替换工具栏控件")
     reduced = CheckBox("减少动效")
     restore = Button("恢复示例")
     options = Section("附件和提交", description=(
-        "点击加号依次加入示例附件，也可拖入或粘贴本地文件。这里仅显示文件名，不读取内容或联网。"))
+        "点击加号或「添加附件」加入示例，也可拖入或粘贴本地文件。这里仅显示文件名，不读取内容或联网。"))
     status = hint_label("提交由本页模拟，提交后清空当前正文并保留附件。")
     status.setTextFormat(Qt.PlainText)
     status.setAccessibleName("附件操作结果")
-    options.layout().addWidget(flow_row(local, reduced, restore))
+    options.layout().addWidget(flow_row(custom, local, reduced, restore))
     options.layout().addWidget(status)
     examples = []
 
@@ -121,6 +124,7 @@ def create_page():
         return col(caption, editor, spacing=T("layout.card.gap"))
 
     def reset():
+        custom.setChecked(False)
         for editor in examples:
             editor.set_attachments(files[:4])
             editor.set_text("")
@@ -131,6 +135,22 @@ def create_page():
         reduced.setChecked(False)
         status.setText("两个编辑器均已恢复初始内容。")
 
+    def switch_tools(enabled):
+        for editor in examples:
+            for slot, label, control in (
+                ("add", "添加附件", Button("添加附件", parent=editor) if enabled else None),
+                ("mode", "编辑模式", ComboBox(parent=editor) if enabled else None),
+                ("model", "选择模型", SegmentedControl(parent=editor) if enabled else None),
+            ):
+                if control is not None:
+                    control.setAccessibleName(label)
+                previous = editor.set_tool_widget(slot, control)
+                if previous is not None:
+                    previous.deleteLater()
+        status.setText("已换用普通按钮、模式下拉框和模型分段选择器。正文、附件和选项保持不变。"
+                       if enabled else "已恢复默认工具栏，草稿保持不变。")
+
+    custom.toggled.connect(switch_tools)
     restore.clicked.connect(reset)
     pair = ExamplePair(build("chips", "顶部标签"), build("cards", "底部预览卡"),
                        breakpoint="xl")
