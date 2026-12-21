@@ -376,6 +376,42 @@ def check_live_theme(host, target):
     print("[通过] 暂停中换肤、自定义颜色、悬停投影双轴偏移与点击区域")
 
 
+def check_shared_snapshot(target):
+    """换肤后在重绘前后启动并发动画，都应复用已更新的同一份内容。"""
+    theme, tokens = ThemeManager.instance(), TokenState.instance()
+    theme.set_mode("light")
+    with patch.object(anim, "_grab_pixmap", wraps=anim._grab_pixmap) as grab:
+        first, second = anim.pulse_glow(target), anim.pulse_glow(target)
+        first.pause()
+        second.pause()
+        a, b = first.sessions[0].overlay, second.sessions[0].overlay
+        assert grab.call_count == 1 and a._pm is b._pm
+        try:
+            for index, mode in enumerate(("dark", "light", None), start=2):
+                if mode:
+                    theme.set_mode(mode)
+                else:
+                    tokens.set_token("color.primary", T("color.success"))
+                if index == 2:
+                    QApplication.processEvents()
+                    a.grab()
+                extra = anim.zoom_in(target)
+                extra.pause()
+                a.grab()
+                b.grab()
+                assert a._pm is b._pm is extra.sessions[0].overlay._pm
+                image = a._pm.toImage()
+                assert image.pixelColor(image.rect().center()) == QColor(T("color.primary"))
+                assert grab.call_count == index
+                extra.stop()
+        finally:
+            tokens.reset_token("color.primary")
+            first.stop()
+            second.stop()
+    assert target.isVisible()
+    print("[通过] 暂停辉光和新启动的动画在换肤、颜色覆盖后只抓一次最新快照")
+
+
 def check_perspective_faces(host):
     from InstructionX_UIKit.anim import CardTilt, CubeRotator, FlipCard
 
@@ -652,6 +688,7 @@ def main():
     check_center_coverage()
     check_irregular_cache()
     check_live_theme(host, target)
+    check_shared_snapshot(target)
     check_static_effect(host, target)
     check_adjacent_buttons(host)
     check_perspective_faces(host)
