@@ -434,6 +434,37 @@ def _blur_pixmap(pm: QPixmap, radius_logical: float) -> QPixmap:
     return out
 
 
+class _LiftHitArea(QWidget):
+    """悬停时只接管卡片本体与上浮前后扫过的区域，阴影不挡相邻控件。"""
+
+    def __init__(self, overlay):
+        super().__init__(overlay.parentWidget())
+        self._overlay = overlay
+        _force_transparent(self)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(overlay.forward_to.cursor())
+        self.sync()
+        self.show()
+        self.raise_()
+
+    def sync(self) -> None:
+        # 原位置也要维持悬停，否则从底边进入会在上浮和落回之间来回触发。
+        overlay = self._overlay
+        rect = overlay.forward_to.geometry()
+        self.setGeometry(rect.united(rect.translated(round(overlay.dx), round(overlay.dy))))
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._overlay._notify_leave()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._overlay._forward_mouse(event, self)
+
+    mouseMoveEvent = mousePressEvent
+    mouseReleaseEvent = mousePressEvent
+    mouseDoubleClickEvent = mousePressEvent
+
+
 class _SnapshotOverlay(QWidget):
     """浮于目标控件位置的快照自绘层（不依赖 ``QGraphicsEffect``）。
 
@@ -491,6 +522,7 @@ class _SnapshotOverlay(QWidget):
         self.clip_progress = 1.0
         self.on_leave = None
         self.forward_to = None
+        self._hit_area = None
         self._blur_cache = {}
         self._shadow_frames = None
         self._shadow_dirty = False
@@ -540,6 +572,8 @@ class _SnapshotOverlay(QWidget):
             self._blur_cache.clear()
             m = self._margin
             self.setGeometry(target.geometry().adjusted(-m, -m, m, m))
+            if self._hit_area is not None:
+                self._hit_area.sync()
 
     @staticmethod
     def _draw_pm(painter: QPainter, pm: QPixmap, w: float, h: float) -> None:
@@ -642,22 +676,27 @@ class _SnapshotOverlay(QWidget):
         painter.end()
 
     def leaveEvent(self, event) -> None:  # noqa: N802（Qt 虚函数）
+        self._notify_leave()
+        super().leaveEvent(event)
+
+    def _notify_leave(self) -> None:
         if self.on_leave is not None:
             try:
                 self.on_leave()
             except RuntimeError:
                 pass
-        super().leaveEvent(event)
 
-    def _forward_mouse(self, event) -> None:
+    def _forward_mouse(self, event, source=None) -> None:
         """把鼠标事件换算坐标后转发给被覆盖的目标控件（保持可点击）。"""
         target = self.forward_to
         if target is None:
             event.ignore()
             return
         try:
-            delta = event.position() - QPointF(self._margin + self.dx,
-                                               self._margin + self.dy)
+            pos = event.position()
+            if source is not None:
+                pos += QPointF(source.pos() - self.pos())
+            delta = pos - QPointF(self._margin + self.dx, self._margin + self.dy)
             forwarded = QMouseEvent(
                 event.type(), delta, event.globalPosition(),
                 event.button(), event.buttons(), event.modifiers())
@@ -877,6 +916,10 @@ class _SnapSession:
                 overlay._on_shadow_change = None
                 overlay._shadow_frames = None
                 overlay.on_leave = None
+                hit, overlay._hit_area = overlay._hit_area, None
+                if hit is not None and _shiboken_is_valid(hit):
+                    hit.hide()
+                    hit.deleteLater()
                 overlay.hide()
                 overlay.deleteLater()
             except RuntimeError:
@@ -1436,6 +1479,8 @@ class _HoverLiftFilter(QObject):
         if ov is None:
             return
         ov.dy = -self._dy * k
+        if ov._hit_area is not None:
+            ov._hit_area.sync()
         if self._use_shadow:
             sf, st = _shadow_spec(self._shadow_from), _shadow_spec(self._shadow_to)
             k = min(1.0, max(0.0, k))
@@ -1469,14 +1514,17 @@ class _HoverLiftFilter(QObject):
     def _lift(self) -> None:
         if self._session is not None:
             return
+        child = self._target.parentWidget() is not None
         session = _SnapSession(self._target, margin=self._margin(),
-                               mouse_transparent=False)
+                               mouse_transparent=child)
         ov = session.overlay
         ov.forward_to = self._target
         ov.on_leave = self._settle
         ov.track_shadow(on_change=self._refresh_shadow)
         self._session = session
         self._k = 0.0
+        if child:
+            ov._hit_area = _LiftHitArea(ov)
 
         anim = _SnapAnimation((), self._target)  # 不接管会话（落回动画负责还原）
         anim.setDuration(self._duration)
