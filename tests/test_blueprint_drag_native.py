@@ -256,6 +256,18 @@ def check_graph_switch(page, large):
         current = page.graph.revision
         assert current > revision
         assert submitted and all(actual == model == current for actual, model in submitted), submitted
+        if sys.platform == "win32" and canvas.window().test_client_only:
+            # Qt 刚提交时，PrintWindow 可能仍读取到上一次的桌面合成结果。
+            # 只等本进程已提交的画面，不处理 Qt 事件，也不允许后续提交替代首帧。
+            import ctypes
+
+            flush = ctypes.WinDLL("dwmapi").DwmFlush
+            flush.argtypes = []
+            flush.restype = ctypes.c_long
+            count = len(submitted)
+            result = flush()
+            assert result == 0, f"等待桌面合成失败，HRESULT={result:#x}"
+            assert len(submitted) == count, "等待桌面合成期间发生了额外的 Qt 提交"
     finally:
         viewport.disconnect(connection)
     assert len(page.graph.nodes()) == (1000 if large else 6)
