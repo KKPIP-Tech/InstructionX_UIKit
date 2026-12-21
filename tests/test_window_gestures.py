@@ -9,12 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from demo.window_host import WindowHost
+from InstructionX_UIKit.components import Dialog
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import wait_for_scene
+from tests.perf.qt_workspace import dispose, passive, send_mouse
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -78,10 +81,54 @@ def _():
     target_local = QPoint(50, 50)
     target_global = host.mapToGlobal(target_local)
     QTest.mouseMove(host, target_local)
-    assert host.geometry().topLeft() == origin.topLeft() + (
-        target_global - manual_origin), (host.geometry(), origin, manual_origin)
+    expected = origin.topLeft() + (target_global - manual_origin)
+    wait_for_scene(lambda: host.geometry().topLeft() == expected, "窗口收到原生移动事件")
+    assert host.geometry().size() == origin.size()
     QTest.mouseRelease(host._titlebar, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(50, 50))
     host.close()
+
+
+@check("对话框优先系统移动，手动回退保留锚点且失焦或释放时结束")
+def _():
+    from unittest.mock import patch
+
+    dialog = Dialog(title="测试拖动")
+    dialog.setWindowModality(Qt.NonModal)
+    passive(dialog)
+    dialog.resize(480, 260)
+    dialog.show()
+    QTest.qWait(60)
+    bar = dialog._header
+    handle = dialog.windowHandle()
+    local = QPoint(40, bar.height() // 2)
+    try:
+        with patch.object(handle, "startSystemMove", return_value=True) as start:
+            press = bar.mapToGlobal(local)
+            origin = dialog.geometry()
+            send_mouse(bar, QEvent.MouseButtonPress, press)
+            start.assert_called_once_with()
+            send_mouse(bar, QEvent.MouseMove, press + QPoint(36, 16))
+            send_mouse(bar, QEvent.MouseButtonRelease, press)
+            assert dialog.geometry() == origin and dialog._drag is None
+        with patch.object(handle, "startSystemMove", return_value=False):
+            for end in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.MouseButtonRelease):
+                press = bar.mapToGlobal(local)
+                dest = press + QPoint(16, 12)
+                send_mouse(bar, QEvent.MouseButtonPress, press)
+                assert dialog._drag is not None
+                send_mouse(bar, QEvent.MouseMove, dest)
+                wait_for_scene(lambda: bar.mapToGlobal(local) == dest, "对话框标题栏移动")
+                assert dialog.size() == origin.size()
+                if end == QEvent.MouseButtonRelease:
+                    send_mouse(bar, end, dest)
+                else:
+                    app.sendEvent(bar, QEvent(end))
+                assert dialog._drag is None
+                send_mouse(bar, QEvent.MouseMove, press)
+                app.processEvents()
+                assert bar.mapToGlobal(local) == dest
+    finally:
+        dispose(dialog)
 
 
 @check("手动右下角缩放保留最小尺寸")
