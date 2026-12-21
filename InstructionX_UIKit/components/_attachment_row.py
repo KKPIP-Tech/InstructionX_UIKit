@@ -3,6 +3,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from itertools import chain
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
@@ -130,6 +131,9 @@ class AttachmentRow(MotionMixin, QWidget):
     def items(self):
         return tuple(replace(item) for item in self._items)
 
+    def append_items(self, items):
+        self.set_items(chain(self._items, items), follow=True)
+
     def set_items(self, items, *, animate=True, follow=False):
         new = attachments(items)
         if new == self._items:
@@ -140,8 +144,10 @@ class AttachmentRow(MotionMixin, QWidget):
         index = next((i for i, item in enumerate(self._items)
                       if item.attachment_id == current), 0)
         self._items = new
-        self._current = current if current in ids else (
-            new[min(index, len(new) - 1)].attachment_id if new else "")
+        if follow and new:
+            self._current = new[-1].attachment_id
+        elif current not in ids:
+            self._current = new[min(index, len(new) - 1)].attachment_id if new else ""
         self._hot = self._hot if self._hot in ids else ""
         self._pressed = None
         self._following = follow

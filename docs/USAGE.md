@@ -357,6 +357,7 @@ editor.submitted.connect(handle_draft)
 
 - `presentation="chips"` 在上方显示标签，`"cards"` 在下方显示预览卡。`set_presentation()` 保留选择和正文。`editor()` 返回原生多行编辑框。`set_text()`、`text()` 和 `set_placeholder()` 控制正文及占位文案。
 - `Attachment` 必须有唯一 `attachment_id` 和 `name`。可提供 `title`、`detail`、`tag`、`icon`、`color` 和预先生成的 `thumbnail`（QImage）。通过 `attachments()`、`set_attachments()`、`add_attachment()`、`remove_attachment(id)`、`clear_attachments()` 管理附件。支持 `attachment_activated(id)`、`attachment_removed(id)`、`attachments_changed()`。
+- 批量追加可用 `add_attachments(items)`。整批校验成功后才更新列表，滚动到最后一项并发出一次 `attachments_changed`。标识重复或数据无效时保留原列表。
 - 加号发出 `add_requested`。拖入或粘贴本地文件时，`files_received` 提供路径元组，由宿主校验后显式添加。选择、读取、预览数据生成、上传与权限判断均由宿主处理。移除仅影响当前草稿。
 - `set_modes()`、`set_models()` 设置可选项。可用 `set_mode()`、`set_model()`、`set_assist()` 改变选择并监听相应的 `mode_changed`、`model_changed`、`assist_changed`。模式过多时自动改用下拉框。使用 `set_reduced_motion(True)` 减少过渡。
 - 回车换行，Ctrl 或 Command 加回车调用 `submit()`。仅正文含非空白字符时发出 `submitted(ComposerDraft)`，包含 `text`、`attachments`、`mode`、`model`、`assist`。可用 `draft()` 单独取快照。异步处理时由宿主调用 `set_submitting(True)` 防止重复提交，成功后调用 `show_sent()`，失败后用 `set_submitting(False)` 解除等待。回执保留当前编辑内容，宿主可显式调用 `clear()` 清空正文和附件。

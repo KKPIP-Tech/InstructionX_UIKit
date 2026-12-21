@@ -252,7 +252,11 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._row.set_items(items)
 
     def add_attachment(self, item: Attachment | Mapping) -> None:
-        self._row.set_items((*self.attachments(), item), follow=True)
+        self.add_attachments((item,))
+
+    def add_attachments(self, items: Iterable[Attachment | Mapping]) -> None:
+        """一次校验并追加整批附件。定位到最后一项，列表变更只通知一次。"""
+        self._row.append_items(items)
 
     def remove_attachment(self, attachment_id: str) -> bool:
         return self._row.remove(attachment_id)
