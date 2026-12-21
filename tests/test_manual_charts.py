@@ -66,6 +66,9 @@ def check_charts(window):
         assert "from demo" not in script and "app.exec()" in script
         ns = {"quiet": Qt.WA_ShowWithoutActivating}
         script = script.replace("app = QApplication([])", "app = QApplication.instance()")
+        # 共享进程已经应用同一份主题，逐个执行脚本时避免对整棵手册重复换肤。
+        assert script.count("ThemeManager.instance().apply(app)") == 1
+        script = script.replace("ThemeManager.instance().apply(app)", "")
         script = script.replace("chart.show()", "chart.setAttribute(quiet)\nchart.show()")
         exec(compile(script.replace("app.exec()", ""), entry.name, "exec"), ns)
         assert ns["option"] == card._build(dict(card.opts))

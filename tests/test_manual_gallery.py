@@ -115,6 +115,9 @@ def check_native(window):
         assert code == item.source(None)
         script = item.source(None, True)
         script = script.replace("app = QApplication([])", "app = QApplication.instance()")
+        # 共享进程已经应用同一份主题，逐个执行脚本时避免对整棵手册重复换肤。
+        assert script.count("ThemeManager.instance().apply(app)") == 1
+        script = script.replace("ThemeManager.instance().apply(app)", "")
         script = script.replace("view.show()", "view.setAttribute(quiet)\nview.show()")
         ns = {"quiet": Qt.WA_ShowWithoutActivating}
         exec(compile(script.replace("app.exec()", ""), item.name, "exec"), ns)

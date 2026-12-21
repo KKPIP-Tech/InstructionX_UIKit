@@ -46,6 +46,9 @@ def check_examples(module, count):
             compile(motion.source(name, title, card.opts), name, "exec")
             # 仅执行来自仓库固定默认值的测试样本，复用本进程应用。
             code = code.replace("app = QApplication([])", "app = QApplication.instance()")
+            # 共享进程已经应用同一份主题，逐个执行脚本时避免对整棵手册重复换肤。
+            assert code.count("ThemeManager.instance().apply(app)") == 1
+            code = code.replace("ThemeManager.instance().apply(app)", "")
             code = code.replace("view.show()", "view.setAttribute(quiet)\nview.show()")
             code = code.replace("app.exec()", "")
             ns = {"quiet": Qt.WA_ShowWithoutActivating}
