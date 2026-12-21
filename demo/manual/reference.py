@@ -184,7 +184,7 @@ def _signature(name: str, target) -> str:
 def _signal(member) -> str:
     text = str(member)
     for qt, python in (("QString", "str"), ("PyObject", "object"), ("QVariantList", "list"),
-                       ("double", "float")):
+                       ("double", "float"), ("QWidget*", "QWidget")):
         text = text.replace(qt, python)
     return text.replace(",", ", ")
 

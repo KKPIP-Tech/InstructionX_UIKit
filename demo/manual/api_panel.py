@@ -4,9 +4,10 @@
 from PySide6.QtCore import QRect, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton, QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QWidget,
+    QAbstractButton, QHBoxLayout, QLineEdit, QSizePolicy, QWidget,
 )
 
+from InstructionX_UIKit.components import ComboBox
 from InstructionX_UIKit.theme import T
 from InstructionX_UIKit.tokens import TokenState
 
@@ -122,17 +123,30 @@ class ReferencePanel(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.setPlaceholderText("筛选名称、参数或用途")
         self.search.setAccessibleName("在当前条目中筛选接口")
-        self.search.setFixedWidth(T("layout.sidebar.w") - T("space.8"))
-        header.addWidget(self.search)
-        self.kind = QComboBox(self)
+        owners = list(dict.fromkeys(member.owner for member in self.entries))
+        self.owner = ComboBox(["全部类型", *owners], parent=self)
+        self.owner.setAccessibleName("按所属类型或函数筛选")
+        self._layouts.addLayout(header)
+        if len(owners) > 1:
+            controls = QHBoxLayout()
+            controls.setSpacing(T("layout.gutter"))
+            self.owner.setMinimumWidth(T("layout.sidebar.w"))
+            controls.addWidget(self.owner)
+            controls.addWidget(self.search, 1)
+            self._layouts.addLayout(controls)
+        else:
+            self.owner.hide()
+            controls = header
+            self.search.setFixedWidth(T("layout.sidebar.w") - T("space.8"))
+            controls.addWidget(self.search)
+        self.kind = ComboBox(parent=self)
         self.kind.setAccessibleName("接口类型")
         self.kind.addItem("全部接口")
         kinds = {_category(member) for member in self.entries}
         for name in ("构造与函数", "方法", "属性", "信号", "继承自 Qt"):
             if name in kinds:
                 self.kind.addItem(name)
-        header.addWidget(self.kind)
-        self._layouts.addLayout(header)
+        controls.addWidget(self.kind)
         self.list = QWidget(self)
         self.body = column(self.list, "space.0")
         self._layouts.addWidget(self.list)
@@ -143,15 +157,17 @@ class ReferencePanel(QWidget):
         self._layouts.addWidget(self.empty)
         self.search.textChanged.connect(self.filter)
         self.kind.currentIndexChanged.connect(self.filter)
+        self.owner.currentIndexChanged.connect(self.filter)
         self.search.returnPressed.connect(self._select_first)
         self.filter()
 
     def filter(self, *_):
         query = self.search.text().strip().casefold()
         kind = self.kind.currentText() if self.kind.currentIndex() else ""
+        owner = self.owner.currentText() if self.owner.currentIndex() else ""
         self._filtered = [
             member for member in self.entries
-            if (not kind or _category(member) == kind)
+            if (not owner or member.owner == owner) and (not kind or _category(member) == kind)
             and query in f"{member.owner}.{member.signature} {member.summary}".casefold()
         ]
         self.count.setText(f"{len(self._filtered)} 项")
@@ -227,11 +243,12 @@ class ReferencePanel(QWidget):
     def state(self):
         """记录筛选条件与已展开的成员，不保留控件引用。"""
         anchor = self._selected.member.anchor if self._selected else None
-        return self.search.text(), self.kind.currentIndex(), len(self._drawn), anchor
+        return self.search.text(), self.kind.currentIndex(), self.owner.currentIndex(), len(self._drawn), anchor
 
     def restore(self, state):
-        text, category, count, anchor = state
-        with QSignalBlocker(self.search), QSignalBlocker(self.kind):
+        text, category, owner, count, anchor = state
+        with QSignalBlocker(self.search), QSignalBlocker(self.kind), QSignalBlocker(self.owner):
+            self.owner.setCurrentIndex(owner)
             self.search.setText(text)
             self.kind.setCurrentIndex(category)
         self.filter()
@@ -249,8 +266,11 @@ class ReferencePanel(QWidget):
         entry = next((m for m in self.entries if m.anchor == anchor), None)
         if not entry:
             return False
-        self.kind.setCurrentIndex(0)
-        self.search.setText(entry.name)
+        with QSignalBlocker(self.search), QSignalBlocker(self.kind), QSignalBlocker(self.owner):
+            self.owner.setCurrentIndex(self.owner.findText(entry.owner) if self.owner.count() > 2 else 0)
+            self.kind.setCurrentIndex(0)
+            self.search.setText(entry.name)
+        self.filter()
         if not any(b.member == entry for b in self._drawn):
             self._render(len(self._filtered))
         button = next(b for b in self._drawn if b.member == entry)
