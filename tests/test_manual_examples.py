@@ -87,6 +87,19 @@ def check_example(key, lesson):
             if key == "steps":
                 from InstructionX_UIKit.components import Steps
                 assert view.findChild(Steps).current() == 1
+        if key == "trace_waterfall":
+            from InstructionX_UIKit.components import TraceWaterfall
+            trace = view.findChild(TraceWaterfall)
+            for action in ["定位失败步骤", "取消定位", "追加记录"]:
+                next(b for b in view.findChildren(QPushButton) if b.text() == action).click()
+            assert len(trace.spans()) == 3 and trace.span("2").end == 3
+        if key == "dot_flow":
+            from InstructionX_UIKit.components import DotFlow, SegmentedControl, Slider
+            flow = view.findChild(DotFlow)
+            view.findChild(Slider).setValue(76)
+            view.findChild(SegmentedControl).set_current(1)
+            assert flow.current_step() == 4 and flow.progress() == 0.76
+            assert flow.presentation() == "timeline"
     finally:
         view.close()
         delete(view)
@@ -100,7 +113,7 @@ def main():
     with checked_callbacks():
         check_brand()
         entries = lessons()
-        expected = {key for group, _, pages in NAV if group in {"display", "feedback", "inputs"}
+        expected = {key for group, _, pages in NAV if group in {"activity", "data_views", "display", "feedback", "inputs"}
                     for key, _, _ in pages}
         assert expected == set(entries), expected ^ set(entries)
         for key, lesson in entries.items():
