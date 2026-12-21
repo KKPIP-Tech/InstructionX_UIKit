@@ -90,7 +90,7 @@ class Skeleton(QWidget):
         self._timer.setInterval(_FRAME_MS)
         self._timer.timeout.connect(self._advance)
         self._activity = ViewportActivity(self)
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
         self._update_minimum()
         self.set_active(active)
 

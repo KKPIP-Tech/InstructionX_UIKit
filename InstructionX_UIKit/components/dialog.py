@@ -41,7 +41,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from shiboken6 import isValid as _shiboken_is_valid
 
 from .._screen import window_screen
 from .._shadow import PathShadow, shadow_inset
@@ -74,26 +73,10 @@ _GAP = T("layout.card.gap")
 # 浮层原语（供 drawer / tour 复用）
 # ---------------------------------------------------------------------------
 
-def _connect_theme(widget, slot) -> None:
-    """连接主题 / 令牌变更信号；控件销毁时断开（shiboken 守卫双保险）。
-
-    自绘组件不走 QSS，令牌被会话级 ``set_token`` 覆盖时只有重绘才会生效，
-    因此 ``token_changed`` 与 ``theme_changed`` 同样要订阅。
-    """
-    manager = ThemeManager.instance()
-    tokens = TokenState.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-    tokens.token_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        for signal in (manager.theme_changed, tokens.token_changed):
-            try:
-                signal.disconnect(receiver)
-            except (RuntimeError, TypeError):
-                pass
-
-    widget.destroyed.connect(_cleanup)
+def _connect_theme(slot) -> None:
+    """连接控件自身的方法，Qt 在接收者销毁时自动解除主题与令牌订阅。"""
+    ThemeManager.instance().theme_changed.connect(slot)
+    TokenState.instance().token_changed.connect(slot)
 
 
 def overlay_color(alpha: float = 1.0) -> QColor:
@@ -314,7 +297,7 @@ class Dialog(QDialog):
         self._cancel.setVisible(show_cancel)
         card.addWidget(footer)
 
-        _connect_theme(self, self._reload_style)
+        _connect_theme(self._reload_style)
         self._reload_style()
 
     # -- 公开 API ---------------------------------------------------------
