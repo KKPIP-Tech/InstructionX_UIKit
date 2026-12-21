@@ -132,6 +132,8 @@ class Popover(QWidget):
             self._sync_margin()
         elif key == "radius.lg" or key.startswith(("color.", "font.")):
             self._reload_style()
+            if key.startswith("font."):
+                self._reposition()
 
     def _sync_margin(self) -> None:
         level = self._shadow_level
