@@ -78,7 +78,8 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._focus = Spring()
         self._root = QVBoxLayout(self)
         self._root.setSpacing(0)
-        self._root.setContentsMargins(1, 1, 1, 1)
+        inset = T("space.05")
+        self._root.setContentsMargins(inset, inset, inset, inset)
 
         self._panel = QWidget(self)
         set_property(self._panel, "role", "plain")
@@ -357,7 +358,8 @@ class AttachmentComposer(MotionMixin, QWidget):
         shown = [b for b in self._tools if not b.isHidden()]
         reserved = sum(b.sizeHint().width() for b in shown)
         reserved += (len(shown) + 1) * self._toolbar.spacing() + 2 * T("layout.card.pad_x")
-        narrow = self.width() - reserved < self._mode.sizeHint().width()
+        room = self.width() - 2 * self._root.contentsMargins().left() - reserved
+        narrow = room < self._mode.sizeHint().width()
         self._mode.setVisible(bool(self._modes) and not narrow)
         self._mode_list.setVisible(bool(self._modes) and narrow)
 
@@ -396,7 +398,7 @@ class AttachmentComposer(MotionMixin, QWidget):
     def paintEvent(self, event):  # noqa: N802
         with QPainter(self) as p:
             p.setRenderHint(QPainter.Antialiasing)
-            frame = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+            frame = QRectF(self.rect().marginsRemoved(self._root.contentsMargins()))
             radius = T("radius.lg")
             ink = QColor(T("color.focus" if self._dragging else "color.border"))
             if self._row.isVisible():
