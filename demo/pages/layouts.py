@@ -11,7 +11,6 @@ from collections import deque
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import QWidget
 
-from InstructionX_UIKit.layouts.centered_container import create_centered_container
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
 from InstructionX_UIKit.layouts.master_detail import create_master_detail
@@ -69,7 +68,8 @@ def _build_hero_section() -> QWidget:
 
 
 def _build_centered_container() -> QWidget:
-    return create_centered_container(**samples.CENTERED_CONTAINER)
+    from .presets.preferences import Preferences
+    return Preferences()
 
 
 def _build_waterfall() -> QWidget:
@@ -216,7 +216,7 @@ _LAYOUTS = [
      _build_dashboard_grid, 640),
     ("hero_section", "英雄区", "试用首页的主次操作。合起或展开插图，再切换配色，观察文案与图形如何重排。",
      _build_hero_section, 480),
-    ("centered_container", "居中容器", "内容限宽 960 居中展示。",
+    ("centered_container", "居中容器", "调整偏好并查看待保存的项目数。页面居中限宽 960 像素，窄屏时操作区移到标题下方。",
      _build_centered_container, 560),
     ("waterfall", "瀑布流", "点击风景插图放大，或加入收藏。调整宽度，观察不同高度的作品如何补到较短的列。",
      _build_waterfall, 640),
