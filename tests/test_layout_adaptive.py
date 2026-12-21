@@ -252,6 +252,27 @@ def check_master_detail():
     delete(view)
 
 
+def check_sidebar():
+    view = layouts.SidebarLayout(brand="文章", nav_items=[("home", f"首页 {i}") for i in range(24)])
+    resize(view, 390, 430)
+    assert view._collapsed and view._nav.verticalScrollBar().maximum() > 0
+    mark = QWidget()
+    mark.setFixedSize(32, 32)
+    view.set_brand_widget(mark)
+    settle()
+    assert abs(mark.x() + mark.width() / 2 - 28) <= 1
+    view.toggle_sidebar()
+    resize(view, 650, 430)
+    assert not view._collapsed
+    resize(view, 900, 430)
+    view.toggle_sidebar()
+    resize(view, 1120, 430)
+    assert view._collapsed and view.nav_buttons[0].accessibleName()
+    assert view.set_brand_widget(None) is mark and mark.isHidden()
+    delete(mark)
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -265,6 +286,7 @@ def main():
         check_hero,
         check_grids,
         check_master_detail,
+        check_sidebar,
     ]
     with checked_callbacks():
         for check in cases:
