@@ -30,12 +30,14 @@ from . import (
     line_primitive,
     showcase_workbench,
     tokens,
+    trace_waterfall,
     workspaces,
 )
 from .common import usage_section
 
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
+    "trace_waterfall": "TraceWaterfall",
     "hold_to_button": "HoldToButton",
     "data_grid": "DataGrid",
     "tree_table": "TreeTable",
@@ -67,6 +69,7 @@ PAGE_CLASSES = {
 
 #: 页面键 -> 最小调用示例（注入到页面顶部「用法」分区；布局页自带用法，不在此列）
 USAGE = {
+    "trace_waterfall": 'from InstructionX_UIKit.components import TraceSpan, TraceWaterfall\nview = TraceWaterfall(spans, title="调用记录")  # spans 由调用方提供\nview.replay()',
     "hold_to_button": 'from InstructionX_UIKit.components import HoldToButton\nconfirm = HoldToButton("按住发布", color="success",\n                       holding_text="准备发布 · {percent}%", done_text="已确认发布")\nconfirm.confirmed.connect(on_confirm)',
     # -- 设计令牌 / 基础 --------------------------------------------------
     "tokens": 'from InstructionX_UIKit.theme import T, ThemeManager\nfocus_color = T("color.focus")  # 焦点色可独立于主色设置',
@@ -201,6 +204,7 @@ NAV = [
     ("inputs", "组件 · 输入", _register(inputs.INPUT_PAGES)),
     ("display", "组件 · 展示", _register(display.DISPLAY_PAGES)),
     ("data_views", "数据视图", _register([
+        ("trace_waterfall", "TraceWaterfall 调用链瀑布图", trace_waterfall.create_page),
         ("data_grid", "DataGrid 数据表格", data_views.create_grid_page),
         ("tree_table", "TreeTable 层级表格", data_views.create_tree_page),
         ("filter_panel", "FilterPanel 筛选面板", data_views.create_filter_page),

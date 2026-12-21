@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""调用链示例。全部名称、模拟耗时、用量、故障和回放章节均在演示层定义。"""
+
+from PySide6.QtCore import Qt
+
+from InstructionX_UIKit.components.button import Button
+from InstructionX_UIKit.components.checkbox import CheckBox
+from InstructionX_UIKit.components.trace_waterfall import TraceSpan, TraceWaterfall
+from InstructionX_UIKit.theme import T
+
+from .common import Section, flow_row, hint_label, make_page
+
+
+def _example():
+    return [
+        TraceSpan("guide", "生成城市导览", 0, 42, kind="agent", subtitle="主流程"),
+        TraceSpan("outline", "规划路线", 0, 3.4, "guide", kind="model", subtitle="规划模型",
+                  tokens_in=3020, tokens_out=610, cost=0.024,
+                  input_text="半日步行线路，沿途须有无障碍入口", output_text="滨海步道与三座展馆"),
+        TraceSpan("collect", "资料收集", 3.6, 15.1, "guide", "调研", "agent", "地点服务", "search"),
+        TraceSpan("map", "检索地图", 3.6, 7.8, "collect", "调研", "tool", "路线", "search",
+                  cost=0.002, output_text="共找到 12 个候选地点"),
+        TraceSpan("hours", "核对开放时段", 8, 10.8, "collect", "调研", "tool", "场馆", "clock",
+                  cost=0.003, note="排除两处闭馆地点"),
+        TraceSpan("rank", "筛选候选地点", 11, 15.1, "collect", "调研", "model", "排序模型",
+                  tokens_in=6400, tokens_out=1320, cost=0.045, output_text="保留 5 个地点"),
+        TraceSpan("write", "撰写导览", 15.3, 30.8, "guide", "撰写", "agent", "内容服务", "page"),
+        TraceSpan("draft", "生成导览初稿", 15.3, 19.2, "write", "撰写", "model", "文本模型",
+                  status="failed", tokens_in=8200, tokens_out=260, cost=0.013, note="输出超时"),
+        TraceSpan("retry", "重新生成初稿", 19.6, 28.2, "write", "撰写", "model", "重试",
+                  status="retry", tokens_in=8300, tokens_out=2440, cost=0.067,
+                  output_text="生成 5 段语音讲解词", note="缩短单段长度后成功"),
+        TraceSpan("save", "保存草稿", 28.4, 30.8, "write", "撰写", "tool", "本地草稿", "folder"),
+        TraceSpan("review", "内容校对", 31.1, 37, "guide", "校对", "agent", "质检", "check"),
+        TraceSpan("proofread", "统一地名", 31.1, 34.8, "review", "校对", "model", "文本模型",
+                  tokens_in=3400, tokens_out=980, cost=0.018),
+        TraceSpan("links", "检查引用", 35, 37, "review", "校对", "tool", "链接", "network"),
+        TraceSpan("export", "导出预览", 37.2, 42, "guide", "导出", "agent", "资源包", "send"),
+        TraceSpan("render", "排版", 37.2, 40, "export", "导出", "tool", "图文", "multiple-pages"),
+        TraceSpan("package", "封装预览", 40.2, 42, "export", "导出", "tool", "文档", "folder"),
+    ]
+
+
+def create_page():
+    spans = _example()
+    trace = TraceWaterfall(spans, title="城市导览 · 调用记录", cost_unit="¥", speed=1.5)
+    trace.setMinimumHeight(T("space.16") * 8)
+    tools = Section("回放定位", description="播放时统计随时间更新。这里的耗时、费用和用量均为模拟值。")
+    reduced = CheckBox("减少动效", parent=tools)
+    reduced.toggled.connect(trace.set_reduced_motion)
+    stats = CheckBox("显示统计", parent=tools)
+    stats.setChecked(True)
+    stats.toggled.connect(trace.set_stats_visible)
+    jump = Button("定位失败步骤", parent=tools)
+    all_steps = Button("查看全程", parent=tools)
+    summary = hint_label("点击一行固定详情，也可以用方向键选择并按回车打开。")
+    summary.setTextFormat(Qt.PlainText)
+    summary.setAccessibleName("调用摘要")
+
+    def locate_failure():
+        span = next(s for s in spans if s.status == "failed")
+        trace.pause()
+        trace.set_collapsed("guide", False)
+        trace.set_collapsed(span.parent_id, False)
+        trace.seek(span.end)
+        trace.set_query(span.name)
+        describe(span.span_id)
+
+    def show_all():
+        trace.pause()
+        trace.set_query("")
+        for span in spans:
+            if span.kind == "agent":
+                trace.set_collapsed(span.span_id, False)
+        trace.seek(trace.duration())
+        summary.setText("已显示全程。点击左下角播放键，从第一步开始回放。")
+
+    def describe(key):
+        span = trace.span(key)
+        message = " · ".join(x for x in (span.name, span.subtitle, span.note) if x)
+        summary.setText(message)
+
+    trace.span_activated.connect(describe)
+    jump.clicked.connect(locate_failure)
+    all_steps.clicked.connect(show_all)
+    tools.layout().addWidget(flow_row(jump, all_steps, stats, reduced))
+    tools.layout().addWidget(summary)
+    return make_page(
+        "TraceWaterfall 调用链瀑布图",
+        "展开步骤查看分段，悬停进度条查看用量。拖动标尺定位，点击图例突出分组，空格播放或暂停。",
+        [trace, tools],
+    )

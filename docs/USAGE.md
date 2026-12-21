@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、67 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、68 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -58,19 +58,20 @@ Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instanc
 
 #### 本轮新增界面类
 
-在 Demo 左侧点 **「本轮新增（19）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部页面」或清空搜索可恢复全部 15 类、104 页。筛选本身不会创建示例或启动数据生成。
+在 Demo 左侧点 **「本轮新增（20）」** 或搜索「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。点击「查看全部页面」或清空搜索可恢复全部 15 类、105 页。筛选本身不会创建示例或启动数据生成。
 
 | 导航分类 | 公开类 | 可以尝试的操作 |
 |---|---|---|
 | 数据视图 | `DataGrid`、`TreeTable`、`PropertyGrid`、`FilterPanel`、`DataInspector` | 排序后跟踪选区、展开子项、编辑属性、组合筛选和查看写回结果 |
 | 日志与任务 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
 | 组件 · 输入 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
+| 数据视图 | `TraceWaterfall` | 回放嵌套调用、定位耗时区间和失败步骤 |
 | 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
 | 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
 | 代码编辑器 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
 | 图表 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
 
-相对 `dev@16342a9`，本表中的 8 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 67 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「桌面扩展 → UIKit Showcase Workbench」。演示数据、业务回调和权限逻辑均保留在 Demo。
+相对 `dev@16342a9`，本表中的 9 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 68 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「桌面扩展 → UIKit Showcase Workbench」。演示数据、业务回调和权限逻辑均保留在 Demo。
 
 ### 2.2 最小应用骨架
 
@@ -740,6 +741,26 @@ inspector.clear()
 `copy_selection()` 只复制选中的可见行，不带表头。无选区时返回空字符串并保留剪贴板。
 字段授权、敏感内容处理、权限提示与保存位置均由宿主决定。需要限制查看的字段应在传入
 检查器前由宿主移除。
+
+**TraceWaterfall**（`trace_waterfall.py`）—— 调用链瀑布图
+
+```python
+from InstructionX_UIKit.components import TraceSpan, TraceWaterfall
+
+spans = [
+    TraceSpan("job", "构建", 0, 8, kind="agent"),
+    TraceSpan("run", "运行", 1, 6, parent_id="job", group="构建组", kind="tool"),
+]
+view = TraceWaterfall(spans, title="调用记录", cost_unit="¥", speed=1.5)
+view.span_activated.connect(lambda key: print(view.span(key)))
+view.replay()
+```
+
+- `set_spans()` 接受 `TraceSpan` 或同字段映射的可迭代对象。区间使用相对秒数，允许并行或零时长。标识必须唯一，子区间须落在父区间内。可提供多棵树，父子输入顺序不限。校验失败时保留原图。
+- `kind` 可为 `step`、`agent`、`model`、`tool`，`status` 可为 `done`、`failed`、`retry`。可选 `group`、`subtitle`、`icon`、`input_text`、`output_text`、`note` 由调用方提供。不要传入未获授权展示的敏感内容。
+- `stats()` 返回 `TraceStats`。按已播放比例展示叶子区间的 `cost`、`tokens_in`、`tokens_out`，父行只汇总后代。调用数按开始时刻统计，错误数和最慢标记按完成时刻计算。费用只是展示值。可用 `set_stats_visible(False)` 隐藏统计。
+- 初始显示全程。`play()`、`pause()`、`replay()`、`set_speed()`、`seek(seconds)` 控制回放，`duration()`、`position()`、`is_playing()` 读取状态。支持 `playing_changed`、`position_changed`、`finished` 信号。隐藏或最小化暂停时钟，恢复显示后续播。`set_reduced_motion(True)` 省略过渡。
+- 在组件内用系统查找快捷键或 `focus_search()` 聚焦搜索框。`set_query()` 和图例会弱化无关行。上下键选行，左右键折叠或展开，回车固定详情，Esc 关闭。也可用 `set_collapsed(id, value)` 控制展开状态并监听 `collapsed_changed`。
 
 **TreeTable**（`tree_table.py`）—— 基于调用方层级模型的多列表格。组件提供
 统一行高、列交互、排序开关和空态，不复制节点或处理业务树结构。

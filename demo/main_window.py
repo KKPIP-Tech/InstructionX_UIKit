@@ -176,6 +176,8 @@ class _NavItem(QWidget):
         if page_key == "hold_to_button":
             self._aliases += ("hold to", "hold to button", "hold to delete", "hold-to-delete",
                               "holdtodelete", "hold_to_delete", "007", "长按确认", "长按删除")
+        if page_key == "trace_waterfall":
+            self._aliases += ("trace waterfall", "trace-waterfall", "009", "调用链", "瀑布图",)
         if page_key == "line_primitive":
             self._aliases += ("qrhi 折线图元",)
         full_title = text if public_name in text else f"{public_name} · {text}"
