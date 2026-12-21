@@ -11,6 +11,7 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from collections import Counter
+import ast
 import inspect
 
 from PySide6.QtCore import Signal
@@ -18,6 +19,13 @@ from PySide6.QtWidgets import QApplication
 
 from demo.manual.catalog import topics
 from demo.manual.reference import reference, targets
+
+
+def instance_fields(cls):
+    tree = ast.parse(inspect.getsource(cls))
+    return {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
+            and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name)
+            and n.value.id == "self" and not n.attr.startswith("_")}
 
 
 def main():
@@ -36,6 +44,9 @@ def main():
             assert item.signature.startswith(item.name), item.signature
             assert " at 0x" not in item.signature and "(self," not in item.signature
             cls = classes[item.owner]
+            if item.kind == "实例属性":
+                assert item.name in instance_fields(cls) and ": " in item.signature
+                continue
             raw = cls if item.name == item.owner else getattr(cls, item.name)
             if isinstance(raw, Signal):
                 assert item.kind.endswith("信号")
@@ -53,10 +64,13 @@ def main():
                     or (inspect.isfunction(attr) and "_" in name)
                 ):
                     assert name in entries, (key, name)
+    assert counts["实例属性"] >= 37
     assert QApplication.instance() is None
     assert counts["信号"] >= 140 and counts["方法"] >= 960
     for key, names in {
         "button": {"clicked", "set_loading", "set_variant"},
+        "top_nav_bar": {"menu_buttons", "user_button", "search_field"},
+        "chat_conversation": {"input_edit", "send_button"},
         "attachment_composer": {"set_tool_widget", "submitted", "ComposerDraft"},
         "dot_flow": {"set_progress", "set_presentation", "advance"},
         "charts": {"set_stream_data", "set_option"},

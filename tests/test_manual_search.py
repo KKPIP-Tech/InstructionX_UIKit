@@ -43,6 +43,8 @@ def check_locations(w):
         "BlueprintGraph.add_edge": "BlueprintGraph.add_edge",
         "ChartWidget.set_stream_data": "ChartWidget.set_stream_data",
         "progress_changed": "HoldToButton.progress_changed",
+        "ChatConversation.input_edit": "ChatConversation.input_edit",
+        "TopNavBar.menu_buttons": "TopNavBar.menu_buttons",
     }
     for query, anchor in cases.items():
         edit.setText(query)
