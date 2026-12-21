@@ -573,6 +573,8 @@ def _qss_menu_density(tokens: dict) -> str:
     return "\n".join(
         f'QMenu[density="{profile.name}"]::item {{ '
         f"padding: 0 {tokens['space.6']}px 0 {tokens['space.2']}px; "
+        f"min-height: {profile.row_height}px; }}\n"
+        f'QComboBox[density="{profile.name}"] QAbstractItemView::item {{ '
         f"min-height: {profile.row_height}px; }}"
         for profile in DENSITY_PROFILES.values()
     )
@@ -675,6 +677,11 @@ QMenu::item {{
     background-color: transparent;
     color: {c('text.primary')};
 }}
+QMenu[uikdropdown="true"]::item {{
+    padding: 0 {t['space.6']}px 0 {t['layout.card.pad_x']}px;
+    min-height: {t['layout.control.h.md']}px;
+}}
+QMenu[uikdropdown="true"][density]::item {{ padding-left: {t['layout.card.pad_x']}px; }}
 QMenu::item:selected {{ background-color: {c('primary.subtle')}; color: {c('primary')}; }}
 QMenu::item:disabled {{ color: {c('text.disabled')}; }}
 QMenu::separator {{ height: 1px; background-color: {c('border')}; margin: 4px 8px; }}
