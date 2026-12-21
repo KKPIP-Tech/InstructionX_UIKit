@@ -3,7 +3,7 @@
 
 import math
 
-from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
+from PySide6.QtCanvasPainter import QCanvasBoxShadow, QCanvasPainter, QCanvasPath
 from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor, QFontMetricsF, QTransform
 
@@ -82,6 +82,8 @@ class CanvasStaticScene:
                     painter.beginPath()
                     painter.roundRect(rect, radius)
                     painter.fill()
+                elif kind == "box_shadow":
+                    painter.drawBoxShadow(command[1])
                 elif kind == "gradient_path":
                     _kind, rect, path, gradient, border_color, width = command
                     painter.setFillStyle(gradient.build())
@@ -132,6 +134,17 @@ def static_scene_key(chart):
         tuple((renderer.name, renderer.visible, renderer.color().getRgb())
               for renderer in chart.series_renderers),
     )
+
+
+def _box_shadow(commands, rect, radius, spec):
+    """一次原生绘制完成整块柔影，避免相邻描边的暗纹和空隙。"""
+    blur, offset, color = spec
+    if not color[3]:
+        return
+    # Canvas 的 blur 表示滤波宽度，软件路径使用卷积支撑半径。
+    # 对齐两者直边从峰值到透明的衰减范围。
+    shadow = QCanvasBoxShadow(rect.translated(*offset), radius, blur * 0.75, QColor(*color))
+    commands.append(("box_shadow", shadow))
 
 
 def _line(commands, start, end, color, width=1.0):

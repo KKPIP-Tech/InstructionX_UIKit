@@ -115,6 +115,12 @@ class ShadowFrames:
         return image
 
 
+def shadow_key(level: str) -> tuple:
+    """冻结当帧的阴影参数，供 Canvas 比较场景与构建绘制命令。"""
+    spec = T(f"shadow.{level}")
+    return max(0, spec["blur"]), tuple(spec["offset"]), tuple(spec["color"])
+
+
 def shadow_margin(level: str) -> int:
     """为双轴偏移和柔化核最远的像素预留透明边缘。"""
     spec = T(f"shadow.{level}")
