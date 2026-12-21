@@ -81,12 +81,42 @@ def check_top_nav():
     delete(view)
 
 
+def check_holy_grail():
+    center = QLabel("正文")
+    view = layouts.HolyGrail(nav_items=["正文", "批注"], center=center, side=QLabel("统计"))
+    resize(view, 1100)
+    assert not view._footer.isVisible()
+    view.set_status("已保存")
+    assert view._footer.isVisible()
+    view.set_status("")
+    view._splitter.moveSplitter(280, 1)
+    wide = view._splitter.sizes()
+    resize(view, 670)
+    view._splitter.moveSplitter(142, 1)
+    mid = view._splitter.sizes()
+    resize(view, 390)
+    assert view._compact.isVisible()
+    view._compact.menu().actions()[1].trigger()
+    assert view.nav_buttons[1].isChecked() and center.isVisible()
+    assert view._splitter.sizes() == [0, view.width(), 0]
+    for width, expected in [(1100, wide), (670, mid)]:
+        resize(view, width)
+        assert all(abs(a - b) <= 2 for a, b in zip(view._splitter.sizes(), expected))
+    view.set_center(center)
+    assert center.isVisible()
+    view.set_center(None)
+    assert not center.isVisible() and center.parent() is None
+    delete(center)
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     cases = [
         check_top_nav,
+        check_holy_grail,
     ]
     with checked_callbacks():
         for check in cases:
