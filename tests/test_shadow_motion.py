@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """在真实的设备像素比下检查辉光与悬停投影的轮廓、方向及还原。"""
 
+import gc
 import os
 from pathlib import Path
 import subprocess
 import sys
+import weakref
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -13,8 +15,8 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QEvent
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication, QWidget
 
 from InstructionX_UIKit.anim import property as anim
@@ -66,6 +68,43 @@ def check_contour(host, target):
     assert not host.findChildren(anim._SnapshotOverlay)
 
 
+def check_breath(target):
+    for lower, upper in ((8, 28), (0, 60), (28, -4)):
+        handle = anim.pulse_glow(target, duration=1600, min_blur=lower, max_blur=upper)
+        handle.pause()
+        overlay = handle.sessions[0].overlay
+        strength = []
+        previous = None
+        for ms in range(0, 801, 10):
+            handle.setCurrentTime(ms)
+            alpha = rgba(overlay)[:, :, 3].astype(np.int16)
+            pad = round(overlay._margin * overlay.devicePixelRatioF())
+            strength.append(int(alpha[:, :pad].sum()))
+            assert max(alpha[[0, -1], :].max(), alpha[:, [0, -1]].max()) <= 2
+            if previous is not None:
+                limit = 5 if lower == 8 else 32
+                assert np.abs(alpha - previous).max() <= limit, (lower, upper, ms)
+            previous = alpha
+        assert len(set(strength)) > 60, "呼吸半径有过多停顿"
+        assert min(np.diff(strength)) >= -0.01 * max(strength)
+        assert overlay.glow_radius == max(lower, upper)
+        assert overlay._margin > overlay.glow_radius
+        handle.setCurrentTime(1200)
+        assert int(rgba(overlay)[:, :pad, 3].sum()) == strength[40]
+        cache = overlay._shadow_frames
+        assert len(cache._levels) <= 16
+        assert sum(a.sizeInBytes() for a in cache._levels.values()) <= 8 * 1024 * 1024
+        original = cache.frame(12.5, QColor.fromRgb(23, 121, 93, 96))
+        assert original.pixelColor(original.rect().center()).alpha() == 96
+        reference = weakref.ref(cache)
+        handle.stop()
+        del cache, overlay
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        gc.collect()
+        assert reference() is None, "调用方保留动画句柄时不应占住光晕缓存"
+    print("[通过] 呼吸半径连续、反向对称、最外圈透明，缓存受限且停止后释放")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -80,6 +119,7 @@ def main():
         app.processEvents()
         check_contour(host, target)
         print(f"[通过] {mode} × {host.devicePixelRatioF():g} 圆角透明、四向辉光、悬停和停止还原")
+    check_breath(target)
     host.close()
 
 
