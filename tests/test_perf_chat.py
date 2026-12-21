@@ -4,6 +4,9 @@
 import sys
 import traceback
 from pathlib import Path
+# 在公式工作线程启动前加载 mock，避免 Windows 下与 Matplotlib 同时
+# 首次导入原生模块，导致最后一项在进入断言前阻塞。
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -456,8 +459,6 @@ def _():
 
 @check("切页或主动停用时只保留最后一次重生成和统计，前一条删除不改变归属")
 def _():
-    from unittest.mock import patch
-
     for hide in (True, False):
         chat = make_chat()
         try:
