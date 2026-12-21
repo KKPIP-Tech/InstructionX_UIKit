@@ -14,13 +14,14 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QTimer, Qt, Signal
+from PySide6.QtCore import QByteArray, QCoreApplication, QEvent, QPoint, QTimer, Qt, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
     QLabel,
     QMainWindow,
+    QScrollArea,
     QSizePolicy,
     QToolBar,
     QToolButton,
@@ -708,6 +709,15 @@ class DockManager(QWidget):
         size = self._host.size()
         if not self._host.restoreState(state, _DOCK_STATE_VERSION):
             return False
+        # 可伸缩滚动区可能还在等待内容高度和滚动条联动。只送达祖先
+        # 滚动区已有的布局请求，不能在这里推进输入、定时器等其它事件。
+        parent = self._host
+        while not parent.isWindow():
+            parent = parent.parentWidget()
+            if parent is None:
+                break
+            if isinstance(parent, QScrollArea) and parent.widgetResizable():
+                QCoreApplication.sendPostedEvents(parent, QEvent.LayoutRequest)
         # 嵌入式 QMainWindow 的父布局可在 restoreState 内改变宿主尺寸。
         # 此时 Qt 仍按旧矩形分配面板。仅在尺寸确实改变时用新矩形重放一次，
         # 避免按两次比例缩放引入累计取整偏差。
