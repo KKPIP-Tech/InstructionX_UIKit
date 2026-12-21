@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 from ..components import Button, LineEdit
 from ..theme import T
 from ..tokens import Breakpoint
-from ._navigation import CompactMenu
+from ._navigation import CompactMenu, compact_width
 from .helpers import apply_token_font, content_card, empty_placeholder
 
 __all__ = ["TopNavBar", "create_top_nav_bar"]
@@ -71,7 +71,8 @@ class TopNavBar(QWidget):
         root.setSizeConstraints(QLayout.SetNoConstraint, QLayout.SetDefaultConstraint)
         self._bar = self._build_bar(brand, menu_items, search_placeholder, user_text)
         root.addWidget(self._bar)
-        root.addWidget(self._build_body(title, subtitle, cards), 1)
+        self._body = self._build_body(title, subtitle, cards)
+        root.addWidget(self._body, 1)
         self._sync()
 
     @property
@@ -168,6 +169,15 @@ class TopNavBar(QWidget):
         layout.addLayout(self._grid, 1)
         scroll.setWidget(body)
         return scroll
+
+    def minimumSizeHint(self):
+        """宿主最小宽度按菜单折叠、搜索框收起时的顶栏计算。"""
+        size = super().minimumSizeHint()
+        bar = compact_width(self._bar, self._mark, self._brand if self._brand.text() else None,
+                            self._menu_more if self.menu_buttons else None, self.user_button)
+        body = self._body.minimumSizeHint().width()
+        size.setWidth(max(body, bar + T("layout.gutter")))
+        return size
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

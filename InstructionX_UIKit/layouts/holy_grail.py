@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from ..components import Button
 from ..theme import T
 from ..tokens import Breakpoint
-from ._navigation import CompactMenu, NavigationPane
+from ._navigation import CompactMenu, NavigationPane, compact_width
 from .helpers import apply_token_font, empty_placeholder
 
 __all__ = ["HolyGrail", "create_holy_grail"]
@@ -103,11 +103,12 @@ class HolyGrail(QWidget):
         lay.setSpacing(T("layout.inline.gap"))
         self._compact = CompactMenu(self.nav_buttons, bar)
         lay.addWidget(self._compact)
+        self._title_label = None
         if title:
-            title_label = QLabel(title, bar)
-            apply_token_font(title_label, "title.md", "semibold")
-            title_label.setWordWrap(True)
-            lay.addWidget(title_label)
+            self._title_label = QLabel(title, bar)
+            apply_token_font(self._title_label, "title.md", "semibold")
+            self._title_label.setWordWrap(True)
+            lay.addWidget(self._title_label)
         lay.addStretch(1)
         for text in header_actions:
             btn = Button(text, variant="text", parent=bar)
@@ -172,6 +173,15 @@ class HolyGrail(QWidget):
         self._set_host_content(self._side_host, widget)
 
     # -- 响应式 ----------------------------------------------------------
+    def minimumSizeHint(self):
+        """给外层布局报告单栏所需宽度，左右栏随断点单独收起。"""
+        size = super().minimumSizeHint()
+        menu = self._compact if self.nav_buttons else None
+        top = compact_width(self._header, menu, self._title_label, *self.action_buttons)
+        bottom = 0 if self._footer.isHidden() else self._footer.minimumSizeHint().width()
+        size.setWidth(max(top, bottom, self._center_host.minimumSizeHint().width()))
+        return size
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._sync(Breakpoint.from_width(self.width()))
