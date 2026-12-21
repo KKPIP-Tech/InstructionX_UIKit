@@ -13,8 +13,9 @@ from PySide6.QtGui import QColor, QPainterPath, QRegion, QTransform
 from shiboken6 import isValid
 
 from ..theme import T, ThemeManager
+from .._shadow import shadow_key
 from ..charts.canvas_paths import dashed_paths, line_path, path_from_qpainter
-from ..charts.canvas_static import CanvasStaticScene, _text
+from ..charts.canvas_static import CanvasStaticScene, _box_shadow, _text
 from .canvas import GRID_DOT_R, VIEW_CULL_MARGIN
 from .node_widget import (
     BODY_LINE_H,
@@ -232,6 +233,7 @@ class _SceneKey(NamedTuple):
     view: tuple
     nodes: tuple
     selection: tuple
+    selection_shadow: tuple | None
     active_edges: tuple
     wire: tuple | None
     target: str
@@ -260,6 +262,7 @@ def blueprint_scene_key(canvas):
          canvas._offset.y(), ThemeManager.instance().mode),
         _node_states(canvas),
         (tuple(canvas._selected_nodes), tuple(canvas._selected_edges)),
+        shadow_key("md") if canvas._selected_nodes else None,
         canvas._active_edge_states(),
         None if wire is None else (
             wire.start.x(), wire.start.y(), wire.end.x(), wire.end.y(),
@@ -315,34 +318,6 @@ def _grid_scene(canvas):
     ]
     canvas._canvas_grid_scene = CanvasStaticScene(commands, key)
     return canvas._canvas_grid_scene
-
-
-def _selection_glow(commands, canvas):
-    if not canvas._selected_nodes:
-        return
-    visible_scene = canvas._visible_scene_rect()
-    spec = ThemeManager.instance().tokens["shadow.md"]
-    red, green, blue, alpha = spec["color"]
-    blur = float(spec["blur"])
-    ox, oy = spec["offset"]
-    steps = max(3, int(blur / 2))
-    base_radius = float(T("radius.lg")) * canvas._zoom
-    for node_id in canvas._selected_nodes:
-        node = canvas.graph.node(node_id)
-        if node is None or not visible_scene.intersects(QRectF(node.pos, node.size)):
-            continue
-        top_left = canvas.scene_to_view(node.pos)
-        rect = QRectF(top_left, node.size * canvas._zoom)
-        rect.translate(float(ox), float(oy))
-        for index in range(steps):
-            fraction = (index + 0.5) / steps
-            grow = fraction * blur * 0.75
-            opacity = int(alpha * (1.0 - fraction) * 0.9)
-            if opacity <= 0:
-                continue
-            radius = base_radius + grow
-            _stroke(commands, _rounded(rect.adjusted(-grow, -grow, grow, grow), radius),
-                    QColor(red, green, blue, opacity), max(1.0, blur / steps + 0.5))
 
 
 def _rounded(rect, radius):
@@ -1074,7 +1049,9 @@ def build_blueprint_scenes(canvas, key=None, *, settling=()):
     static = _grid_scene(canvas)
     static_commands = list(static.commands)
     _groups(static_commands, canvas)
-    _selection_glow(static_commands, canvas)
+    if key.selection_shadow is not None:
+        for rect, radius in canvas._selection_outlines():
+            _box_shadow(static_commands, rect, radius, key.selection_shadow)
     _edges(static_commands, canvas, flowing=False, moving=settling, scene=key)
     static = CanvasStaticScene(static_commands, (static.key, key))
     static.edge_paths = tuple(islice(_groupable_edges(canvas, key), len(_EDGE_GROUP_IDS)))

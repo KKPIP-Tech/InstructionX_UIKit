@@ -28,6 +28,8 @@ import math
 import os
 
 from ..theme import T, ThemeManager
+from ..tokens import TokenState
+from .._shadow import PathShadow, shadow_margin
 from .._resize_preview import ResizePreview
 from .edge_widget import (
     EdgeWidget,
@@ -134,6 +136,7 @@ class BlueprintCanvas(QWidget):
         self._edge_spatial_index = SpatialIndex()
         self._selected_nodes = []
         self._selected_edges = []
+        self._selection_shadow = PathShadow("md")
         self._selection_pending = False
         self._selection_unsettled = False
         self._selection_timer = QTimer(self)
@@ -209,6 +212,7 @@ class BlueprintCanvas(QWidget):
         # 绑定方法连接：receiver（本画布）销毁时 PySide 自动断连，
         # 单例信号上不会残留死对象包装（lambda 连接无法自动清理）
         ThemeManager.instance().theme_changed.connect(self._retheme)
+        TokenState.instance().token_changed.connect(self._on_shadow_token)
 
         for node in graph.nodes():
             self._on_node_added(node)
@@ -826,6 +830,10 @@ class BlueprintCanvas(QWidget):
                 self._edge_spatial_index.update(
                     edge.id, widget.bounding_rect())
 
+    def _on_shadow_token(self, key: str) -> None:
+        if key == "shadow.md" and self._selected_nodes:
+            self.update()
+
     def _retheme(self) -> None:
         self._settle_view_gesture()
         for widget in self._node_widgets.values():
@@ -1188,8 +1196,7 @@ class BlueprintCanvas(QWidget):
 
     def _drag_decoration_rects(self, starts):
         """软件视口还需擦除旧选中光晕与随节点移动的组框。"""
-        shadow = ThemeManager.instance().tokens["shadow.md"]
-        pad = (float(shadow["blur"]) + max(map(abs, shadow["offset"]))) / self._zoom
+        pad = shadow_margin("md") / self._zoom
         for nid in starts:
             node = self.graph.node(nid)
             if node is not None:
@@ -2054,41 +2061,21 @@ class BlueprintCanvas(QWidget):
                            Qt.AlignLeft | Qt.AlignVCenter, group.title)
         p.restore()
 
-    def _draw_selection_glow(self, p: QPainter) -> None:
-        """选中节点的 shadow.md 外发光（画布层自绘，替代 QGraphicsEffect）。
-
-        以多层递增外扩的圆角描边逼近高斯模糊：透明度由近及远递减。
-        绘制顺序在网格之上、边与节点之下（与节点控件下方投影视觉等价）。
-        """
+    def _selection_outlines(self):
+        """按视图缩放节点和圆角，阴影保持屏幕逻辑像素大小。"""
         if not self._selected_nodes:
             return
-        spec = ThemeManager.instance().tokens["shadow.md"]
-        r, g, b, a = spec["color"]
-        blur = float(spec["blur"])
-        ox, oy = spec["offset"]
-        steps = max(3, int(blur / 2))
-        base_radius = float(T("radius.lg")) * self._zoom
-        p.setBrush(Qt.NoBrush)
-        visible_scene = self._visible_scene_rect()
+        visible = self._visible_scene_rect(max(VIEW_CULL_MARGIN, shadow_margin("md")))
+        radius = float(T("radius.lg")) * self._zoom
         for nid in self._selected_nodes:
             node = self.graph.node(nid)
-            if node is None or not visible_scene.intersects(QRectF(node.pos, node.size)):
-                continue
-            tl = self.scene_to_view(node.pos)
-            rect = QRectF(tl, QSizeF(node.size.width() * self._zoom,
-                                     node.size.height() * self._zoom))
-            rect.translate(float(ox), float(oy))
-            for i in range(steps):
-                t = (i + 0.5) / steps
-                grow = t * blur * 0.75
-                alpha = int(a * (1.0 - t) * 0.9)
-                if alpha <= 0:
-                    continue
-                pen = QPen(QColor(r, g, b, alpha), max(1.0, blur / steps + 0.5))
-                p.setPen(pen)
-                rr = rect.adjusted(-grow, -grow, grow, grow)
-                rad = base_radius + grow
-                p.drawRoundedRect(rr, rad, rad)
+            if node is not None and visible.intersects(QRectF(node.pos, node.size)):
+                yield QRectF(self.scene_to_view(node.pos), node.size * self._zoom), radius
+
+    def _draw_selection_glow(self, p: QPainter) -> None:
+        """选中投影位于网格、分组之上，边与节点之下。"""
+        for rect, radius in self._selection_outlines():
+            self._selection_shadow.draw_panel(p, rect, radius)
 
     # ------------------------------------------------------------------
     # 网格（平铺纹理缓存）
