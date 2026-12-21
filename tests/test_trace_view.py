@@ -105,12 +105,21 @@ def main():
     wait_for_scene(lambda: bool(ended), "播放完毕")
     assert ended == [10] and not view.playing
     view.set_reduced_motion(True)
-    view.set_model(TraceModel(TraceSpan(str(i), str(i), 0, 1) for i in range(240)))
+    view.set_model(TraceModel([TraceSpan("root", "调用", 0, 1)] + [
+        TraceSpan(str(i), str(i), 0, 1, parent_id="root") for i in range(240)
+    ]))
     QTest.keyClick(view, Qt.Key_End)
     assert view._scroll.value() > 0 and view._visible[-1].span.span_id == "239"
     assert len(view._visible) <= 8
+    assert set(view._layout) == {row.span.span_id for row in view._visible}
+    assert "root" not in view._layout and view._centers["root"] < 0
+    assert view._branches["root"] == view._layout["239"].y
+    assert not view.grab().isNull()
     QTest.keyClick(view, Qt.Key_Home)
-    assert view._scroll.value() == 0
+    assert view._scroll.value() == 0 and "root" in view._layout
+    assert "239" not in view._layout and len(view._centers) == 241
+    view.set_collapsed("root", True)
+    assert set(view._layout) == {"root"} and not view._scroll.isVisible()
     view.set_model(TraceModel([]))
     assert not view._scroll.isVisible() and not view._layout
     view.grab()
