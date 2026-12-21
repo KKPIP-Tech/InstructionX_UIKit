@@ -96,7 +96,7 @@ def _():
     def border(widget):
         widget.setFocus()
         app.processEvents()
-        assert widget.hasFocus(), type(widget).__name__
+        wait_for_scene(widget.hasFocus, f"{type(widget).__name__} 获得焦点")
         image = widget.grab().toImage()
         return image.pixelColor(image.width() // 2, 0)
 
@@ -224,7 +224,7 @@ def _():
                     wait_for_scene(lambda: not control.underMouse(), "鼠标离开开关")
                     control.setFocus(Qt.TabFocusReason)
                     app.processEvents()
-                    assert control.hasFocus()
+                    wait_for_scene(control.hasFocus, "开关获得键盘焦点")
                     focused = control.grab().toImage()
                     control.clearFocus()
                     assert focused != control.grab().toImage()
