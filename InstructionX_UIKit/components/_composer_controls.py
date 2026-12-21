@@ -72,11 +72,12 @@ class DraftEdit(QPlainTextEdit):
 
     def paintEvent(self, event):  # noqa: N802
         super().paintEvent(event)
-        if self._preedit or not self.placeholder or self.fade.value <= 0.01:
+        if (self._preedit or not self.document().isEmpty()
+                or not self.placeholder or self.fade.value <= 0.01):
             return
         with QPainter(self.viewport()) as p:
             amount = unit(self.fade.value)
-            p.setOpacity(amount if self.document().isEmpty() else amount * amount * 0.25)
+            p.setOpacity(amount)
             p.setPen(QColor(T("color.text.tertiary")))
             box = QRectF(self.viewport().rect()).adjusted(2, -6 * (1 - amount), -2, 0)
             p.drawText(box, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.placeholder)
