@@ -125,6 +125,40 @@ def check_selections(w):
     print("[通过] 过滤、键盘选择、取消搜索、自动滚动定位、面包屑与历史容量")
 
 
+def check_outline(w):
+    w.resize(1440, 800)
+    w.navigate("button")
+    settle()
+    outline = w._outline
+    assert outline.isVisible() and not w._contents.isVisible()
+    assert len(outline._connections) == 2
+    page = w._stack._current
+    for index, (caption, _) in enumerate(outline._anchors):
+        link = outline._buttons[index]
+        assert link.text() == caption
+        QTest.keyClick(link, Qt.Key_Return)
+        settle()
+        assert link.isChecked() and outline._line == index, caption
+    w.resize(1080, 720)
+    settle()
+    assert not outline.isVisible() and w._contents.isVisible()
+    outline._actions[0].trigger()
+    settle()
+    assert outline._line == 0
+    assert not page.horizontalScrollBar().maximum()
+    w.resize(1440, 800)
+    w.navigate("charts")
+    settle()
+    assert not outline.isVisible() and w._contents.isVisible()
+    w.navigate("start")
+    settle()
+    assert outline.isVisible() and outline._page is w._stack._current
+    page.verticalScrollBar().setValue(page.verticalScrollBar().maximum())
+    settle()
+    assert outline._line == 0
+    print("[通过] 固定目录、窄屏菜单、画布宽度及切页解绑")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -138,6 +172,7 @@ def main():
             check_home(window)
             check_code(window)
             check_selections(window)
+            check_outline(window)
         finally:
             window.close()
             delete(window)
