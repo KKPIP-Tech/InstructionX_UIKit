@@ -14,7 +14,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QFrame, QLabel, QPushButton, QWidget
 from shiboken6 import isValid
 
 from InstructionX_UIKit._shadow import PathShadow
@@ -63,6 +63,34 @@ def check_static_shadow():
     theme.set_mode("light")
     assert card.graphicsEffect() is None
     print("[通过] 静态投影换肤、改档、覆盖及重置复用对象，移除后不再订阅")
+
+
+def check_shadow_samples():
+    from demo.pages.tokens import _shadow_section
+
+    section = _shadow_section()
+    section.show()
+    cards = [c for c in section.findChildren(QFrame) if c.graphicsEffect()]
+    assert len(cards) == 3
+    state = TokenState.instance()
+    try:
+        for mode in ("light", "dark"):
+            ThemeManager.instance().set_mode(mode)
+            for width, rows in ((720, 1), (460, 2), (310, 3)):
+                section.resize(width, section.heightForWidth(width))
+                QApplication.processEvents()
+                assert len({c.mapTo(section, QPoint()).y() for c in cards}) == rows
+                for card in cards:
+                    bounds = card.graphicsEffect().boundingRectFor(QRectF(card.geometry()))
+                    assert QRectF(card.parentWidget().rect()).contains(bounds)
+        state.set_token("shadow.sm", dict(blur=38, offset=(12, -8), color=(23, 45, 67, 89)))
+        QApplication.processEvents()
+        assert all(c.parentWidget().layout().contentsMargins().left() >= 50 for c in cards)
+    finally:
+        state.reset_token("shadow.sm")
+        section.deleteLater()
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 令牌页三档投影完整显示，窄窗口换行并跟随会话调参")
 
 
 def check_tiles():
@@ -297,6 +325,7 @@ def main():
         check_popover(host)
         app.sendPostedEvents(None, QEvent.DeferredDelete)
     host.close()
+    check_shadow_samples()
     check_popover_demo()
 
 
