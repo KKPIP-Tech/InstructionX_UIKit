@@ -13,6 +13,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.theme import ThemeManager
+from .brand import window_icon
 from .pages.showcase_workbench import ShowcaseWorkbench
 
 __all__ = ["main"]
@@ -29,6 +30,7 @@ def main() -> int:
                 f"{flags} --no-sandbox"
             ).strip()
     app = QApplication(sys.argv)
+    app.setWindowIcon(window_icon())
     ThemeManager.instance().apply(app)
     window = ShowcaseWorkbench()
     window.show()
