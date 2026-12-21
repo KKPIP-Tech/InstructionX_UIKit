@@ -26,6 +26,9 @@ class Example:
         return f"{self.key}#example/{self.name}"
 
     def source(self, card, runnable=False):
+        if self.key == "charts":
+            from . import chart_examples
+            return chart_examples.source(card, runnable=runnable)
         return motion.source(self.name, self.title, card.opts, runnable=runnable)
 
 
@@ -35,4 +38,7 @@ def examples(key):
     if key in motion.SECTIONS:
         return tuple(Example(key, group, name, title, *motion.description(name))
                      for group, items in motion.SECTIONS[key] for name, title in items)
+    if key == "charts":
+        from . import chart_examples
+        return tuple(Example(key, *row) for row in chart_examples.entries())
     return ()

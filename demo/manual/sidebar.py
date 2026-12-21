@@ -313,8 +313,11 @@ class Sidebar(QFrame):
         self._rule.setVisible(not query)
         for link in self._shortcuts.values():
             link.setVisible(not query or query in link.text())
-        direct = any(value in item._aliases for item in self._items.values())
-        matches = find_symbols(value) if not (direct or by_release) else {}
+        matches = find_symbols(value) if value and not by_release else {}
+        if any(value in item._aliases for item in self._items.values()):
+            # 同时保留 Tree 与图表 tree 等同名的精确结果。
+            matches = {key: hit for key, hit in matches.items()
+                       if hit.score == 0 and hit.location.startswith("example/")}
         hits = []
         for header, title, items in self._categories:
             open_group = header.group.key in self._expanded
@@ -383,7 +386,7 @@ class Sidebar(QFrame):
         if self._results:
             exact = normalized(query)
             item = min(self._results, key=lambda i: -2 if exact in i._aliases else (
-                i.match.score if i.match else -1))
+                i.match.score if i.match else 0.5))
             self._open_topic(item._page_key)
         elif not query:
             self.navigate_requested.emit("home")
