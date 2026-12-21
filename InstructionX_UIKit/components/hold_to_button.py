@@ -3,8 +3,10 @@
 
 import math
 
-from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QElapsedTimer, QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QAccessible, QAccessibleAnnouncementEvent, QColor, QFont, QPainter, QPainterPath, QPen,
+)
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
@@ -20,6 +22,10 @@ _KEYS = (Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return)
 _RETURN_MS = 240
 _DONE_MS = 1230
 _RESET_MS = 580
+_RESET_TEXT_MS = 250
+_TEXT_MS = 110
+_CHECK_DELAY_MS = 60
+_CHECK_MS = 220
 
 
 def _accent(value):
@@ -64,6 +70,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         self.progress = 0.0
         self._from = 0.0
         self._source = None
+        self._last_count = ""
         self._clock = QElapsedTimer()
         self._hover = Spring()
         self._press = Spring(stiffness=700, damping=44)
@@ -78,11 +85,11 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         set_property(self, "role", "plain")
-        set_font(self, "md", "semibold")
         self.set_size(size)
 
     def _apply_size(self, size):
         self.setFixedHeight(self._control_height(size))
+        set_font(self, size, "semibold")
         self.updateGeometry()
 
     def sizeHint(self):  # noqa: N802
@@ -107,7 +114,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
                 .replace("{percent}", str(min(99, int(fraction * 100)))))
 
     def display_text(self):
-        if self.phase == "done" or (self.phase == "reset" and self._clock.elapsed() < 250):
+        if self.phase == "done" or (self.phase == "reset" and self._clock.elapsed() < _RESET_TEXT_MS):
             return self.done_text
         if self.phase == "holding":
             return self._count(self.progress)
@@ -123,6 +130,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
 
     def reset(self):
         self._source = None
+        self._last_count = ""
         self.phase = "idle"
         self._press.snap(0)
         self.setDown(False)
@@ -148,6 +156,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         return self._from * (1.0 - t * t * (3 - 2 * t))
 
     def _finish(self):
+        self._last_count = self._count(self.progress)
         self._source = None
         self.phase = "done"
         self.setDown(False)
@@ -156,7 +165,12 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         self._wake()
         self._set_progress(1.0)
         if isValid(self) and self.phase == "done":
+            self._announce(self.done_text)
             self.confirmed.emit()
+
+    def _announce(self, message):
+        if message and self.isVisible() and QAccessible.isActive():
+            QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self, message))
 
     def _release(self, source):
         if source != self._source:
@@ -177,11 +191,13 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         if immediate or self._reduced_motion:
             self.reset()
         else:
+            self._last_count = self._count(self.progress)
             self._from = self.progress
             self.phase = "release"
             self._clock.restart()
             self._wake()
         if isValid(self):
+            self._announce(f"{self.text()}，已取消")
             self.canceled.emit()
 
     def _suspend(self):
@@ -201,7 +217,8 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
                 if not isValid(self):
                     return True
             if kind == QEvent.ShortcutOverride and event.key() in _KEYS + (Qt.Key_Escape,):
-                if event.key() != Qt.Key_Escape or self.phase == "holding":
+                if (event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier)
+                        and (event.key() != Qt.Key_Escape or self.phase == "holding")):
                     event.accept()
                     return True
         return super().event(event)
@@ -362,6 +379,63 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         return edge, ink
 
+    def _labels(self, ms):
+        """只在阶段交接时淡入淡出，百分比和倒计时的数字直接更新。"""
+        done = self.phase == "done" or (self.phase == "reset" and ms < _RESET_TEXT_MS)
+        previous, checked = "", False
+        if self.phase == "holding":
+            previous = self.text()
+        elif self.phase in ("release", "done"):
+            previous = self._last_count
+        elif self.phase == "reset" and not done:
+            previous, checked = self.done_text, True
+            ms -= _RESET_TEXT_MS
+        if self._reduced_motion or not previous or ms >= _TEXT_MS:
+            return ((self.display_text(), done, 1.0, 0.0),)
+        t = unit(ms / _TEXT_MS)
+        # 交接时错开基线，避免长文案与倒计时叠成一团。
+        delta = self.height() * 0.65
+        return ((previous, checked, 1 - t, -delta * t),
+                (self.display_text(), done, t, delta * (1 - t)))
+
+    def _paint_labels(self, p, rect, edge, filled_text, ms):
+        font = p.font()
+        font.setFeature(QFont.Tag("tnum"), 1)
+        p.setFont(font)
+        width, height = rect.width(), rect.height()
+        fm = p.fontMetrics()
+        normal = QColor(T("color.text.primary"))
+        if not self.isEnabled():
+            filled_text = normal = QColor(T("color.text.disabled"))
+        for text, done, opacity, dy in self._labels(ms):
+            if opacity <= 0:
+                continue
+            reserve = T("space.5") if done else 0
+            label = fm.elidedText(text, Qt.ElideRight, max(0, int(width) - 16 - reserve))
+            check = QPainterPath()
+            if done:
+                x = (width - fm.horizontalAdvance(label) - reserve) / 2
+                check.moveTo(x + 2, height / 2)
+                check.lineTo(x + 6, height / 2 + 4)
+                check.lineTo(x + 13, height / 2 - 4)
+                if self.phase == "done" and not self._reduced_motion:
+                    t = unit((ms - _CHECK_DELAY_MS) / _CHECK_MS)
+                    check = check.trimmed(0, 1 - (1 - t) ** 3)
+            for left, right, ink in ((0, edge, filled_text), (edge, width, normal)):
+                if right <= left:
+                    continue
+                p.save()
+                p.setClipRect(QRectF(left, 0, right - left, height), Qt.IntersectClip)
+                p.translate(0, dy)
+                p.setOpacity(opacity)
+                p.setPen(ink)
+                p.drawText(rect.translated(reserve / 2, 0), Qt.AlignCenter, label)
+                if done:
+                    p.setBrush(Qt.NoBrush)
+                    p.setPen(QPen(ink, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                    p.drawPath(check)
+                p.restore()
+
     def paintEvent(self, event):  # noqa: N802
         ms = self._clock.elapsed() if self._clock.isValid() else 0
         width, height = self.width(), self.height()
@@ -377,26 +451,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
             shape.addRoundedRect(rect, radius, radius)
             p.setClipPath(shape)
             edge, filled_text = self._paint_grid(p, rect, ms)
-            done = self.phase == "done" or (self.phase == "reset" and ms < 250)
-            label = self.display_text()
-            reserve = T("space.5") if done else 0
-            label = self.fontMetrics().elidedText(label, Qt.ElideRight, max(0, width - 16 - reserve))
-            for left, right, color in ((0, edge, filled_text),
-                                       (edge, width, QColor(T("color.text.primary")))):
-                if right <= left:
-                    continue
-                p.save()
-                p.setClipRect(QRectF(left, 0, right - left, height), Qt.IntersectClip)
-                if not self.isEnabled():
-                    color = QColor(T("color.text.disabled"))
-                p.setPen(color)
-                p.drawText(rect.translated(reserve / 2, 0), Qt.AlignCenter, label)
-                if done:
-                    x = (width - self.fontMetrics().horizontalAdvance(label) - reserve) / 2
-                    p.setPen(QPen(color, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                    p.drawPolyline([QPointF(x + 2, height / 2), QPointF(x + 6, height / 2 + 4),
-                                    QPointF(x + 13, height / 2 - 4)])
-                p.restore()
+            self._paint_labels(p, rect, edge, filled_text, ms)
             focus = self.hasFocus() and self.isEnabled()
             border = QColor(T("color.border"))
             if self.isEnabled():
