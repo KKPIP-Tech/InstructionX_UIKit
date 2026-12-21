@@ -14,7 +14,8 @@ import numpy as np
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QWidget
+from shiboken6 import isValid
 
 from InstructionX_UIKit._shadow import PathShadow
 from InstructionX_UIKit.components import Dialog, Drawer, Popover, Tour
@@ -221,6 +222,33 @@ def check_popover(host):
     print("[通过] 气泡四向三档阴影、关闭、箭尖间距、贴角翻转与动态换文")
 
 
+def check_popover_demo():
+    from demo.pages.display import create_popover_page
+
+    page = create_popover_page()
+    page.resize(740, 548)
+    page.show()
+    QApplication.processEvents()
+    fields = {box.accessibleName(): box for box in page.findChildren(QComboBox)}
+    button = next(b for b in page.findChildren(QPushButton) if "弹出气泡卡片" in b.text())
+    popup = button.findChild(Popover)
+    assert fields["投影等级"].currentData() == "md"
+    for i, side in enumerate(("bottom", "top", "left", "right")):
+        fields["弹出方向"].setCurrentIndex(i)
+        for j, level in enumerate(("sm", "md", "lg", None)):
+            fields["投影等级"].setCurrentIndex(j)
+            button.click()
+            assert popup.isVisible() and popup._shadow_level == level
+            assert popup._requested == side
+            QTest.keyClick(popup, Qt.Key_Escape)
+            assert not popup.isVisible()
+    button.click()
+    page.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not isValid(popup)
+    print("[通过] 演示页 16 种方向与投影组合，销毁页面时同步释放气泡")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -238,6 +266,7 @@ def main():
         check_popover(host)
         app.sendPostedEvents(None, QEvent.DeferredDelete)
     host.close()
+    check_popover_demo()
 
 
 if __name__ == "__main__":
