@@ -77,7 +77,7 @@ USAGE = {
     "trace_waterfall": 'from InstructionX_UIKit.components import TraceSpan, TraceWaterfall\nview = TraceWaterfall(spans, title="调用记录")  # spans 由调用方提供\n# view.append_spans(next_batch)  # 宿主收到新记录时追加\nview.replay()\n# view.reveal_span(span_id, highlight=True)  # 关闭详情时解除高亮',
     "hold_to_button": 'from InstructionX_UIKit.components import HoldToButton\nconfirm = HoldToButton("按住发布", color="success",\n                       holding_text="准备发布 · {percent}%", done_text="已确认发布")\nconfirm.confirmed.connect(on_confirm)',
     # -- 设计令牌 / 基础 --------------------------------------------------
-    "tokens": 'from InstructionX_UIKit import MISANS_NOTICE  # 请在软件的「关于」或「第三方声明」中展示该文字\nfrom InstructionX_UIKit.theme import T, ThemeManager\nfocus_color = T("color.focus")  # 焦点色可独立于主色设置',
+    "tokens": 'from InstructionX_UIKit.theme import T, ThemeManager\nfocus_color = T("color.focus")  # 焦点色可独立于主色设置',
     "icon_library": 'from InstructionX_UIKit import get_icon, search_icons  # get_icon("home", size=24, stroke_width=1.5)',
     "basic_widgets": 'from InstructionX_UIKit.components import Button, LineEdit, CheckBox  # 标准控件换肤',
     "charts": 'from InstructionX_UIKit.charts import ChartWidget\nchart = ChartWidget()\nchart.set_option({"calendar": {"year": year, "cellSize": 18, "wrap": True},\n                  "series": [{"type": "heatmap", "coordinateSystem": "calendar",\n                              "data": daily_values}]})\n\n# 调用方按系列名写入最新窗口，目标不存在时返回 False\n# latest_values 由调用方提供，缺测处可用 None 表示断点\nlive = ChartWidget()\nlive.set_option({"series": [{"type": "line", "name": "信号", "data": []}]})\nupdated = live.set_stream_data(latest_values, series="信号")',

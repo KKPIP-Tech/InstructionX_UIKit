@@ -164,10 +164,6 @@ python tests\test_core.py
 
 测试为独立可执行脚本（无 pytest 依赖），退出码 0 即通过。真实性能脚本位于 `tests/perf/`，用法见 `docs/USAGE.md` 与 `docs/superpowers/plans/`；离屏结果不能替代真实窗口验收。
 
-## 默认字体及署名
-
-**本软件使用了 MiSans 字体。** UIKit 在应用内加载 MiSans Global，保留代码等宽字族和系统后备字体。应用打包时请包含 `InstructionX_UIKit/resources/uikit.rcc`，在「关于」或「第三方声明」等用户可见的位置展示 `InstructionX_UIKit.MISANS_NOTICE`。嵌入和分发要求见[小米许可协议](https://hyperos.mi.com/font/zh/download/)及[第三方声明](THIRD-PARTY.md#5-misans-global-字体)。
-
 ## 许可证
 
 InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-only`）发布。完整许可证全文见根目录 [LICENSE](LICENSE)。
@@ -181,7 +177,9 @@ InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-
 
 ## 致谢与第三方
 
-感谢以下开源项目与社区的工作：
+**本软件使用了 MiSans 字体。** [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，作为 UIKit 默认界面字体。字体采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)，允许嵌入，要求在软件中明确注明使用 MiSans。下游应用可在第三方声明中使用 `InstructionX_UIKit.MISANS_NOTICE`，打包时请包含 `InstructionX_UIKit/resources/uikit.rcc`。详见[字体来源和使用条件](THIRD-PARTY.md#5-misans-global-字体)。
+
+感谢以下开源项目与社区的工作。
 
 - **[Iconoir](https://github.com/iconoir-icons/iconoir)**：本项目 `icons.py` 的主图标来源。Iconoir 由 Luca Burgio 创建，采用 MIT License；已内置 v7.12.1 完整图标集（1,383 Regular + 288 Solid，共 1,671 个），统一使用 Iconoir 原名，也可通过 `get_icon("iconoir:<名称>")` 显式入口；左侧「设计令牌 → 图标库」可视化全部图标，并支持调色盘实时换色。
 - **Qt for Python / PySide6**、**qrcode**、**Pillow**、**matplotlib**、**numpy**、**Mermaid** 等运行时依赖；它们让本项目的 GUI、二维码、公式、数据处理与图表渲染成为可能。
