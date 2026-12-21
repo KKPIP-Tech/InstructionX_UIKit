@@ -269,7 +269,7 @@
 
 ### 6.1 三级参数表
 
-阴影通过 `theme.apply_shadow(widget, level)` 应用，底层为 `QGraphicsDropShadowEffect`；令牌值为 dict：`{"blur", "offset", "color": (r, g, b, a)}`。
+每个阴影令牌包含模糊半径 `blur`、二维偏移 `offset` 和 RGBA 颜色 `color`。静态示例可通过 `theme.apply_shadow(widget, level)` 安装 `QGraphicsDropShadowEffect`。
 
 | 级别 | blur(px) | offset(x,y) | 亮色颜色 | 暗色颜色 |
 |---|---|---|---|---|
@@ -283,13 +283,15 @@
 
 | 级别 | 适用场景 |
 |---|---|
-| sm | 常驻抬升：卡片 hoverable 悬停、输入框聚焦物、徽章 |
-| md | 浮层：下拉菜单、Popover、Notification、Message |
-| lg | 模态：Dialog、Drawer、Tour 气泡 |
+| sm | 图表提示框、预算滑块手柄和 `hover_lift()` 的起始档 |
+| md | Popover 默认档、Drawer、Tour 气泡、蓝图选中节点和 `hover_lift()` 的结束档 |
+| lg | Dialog 及调用方显式选择的大投影 |
 
 亮色主题使用蓝灰投影（RGB=16,24,40），暗色主题使用纯黑投影并提高不透明度（40%/55%/70%）。`apply_shadow()` 安装的静态阴影会跟随主题和对应的 `shadow.*` 会话覆盖，重复调用时原位更新档位。Popover、Dialog 等浮层按自身轮廓自绘阴影。
 
-注意：一个 QWidget 同时只能挂载一个 `QGraphicsEffect`，阴影会与动画库的缩放 / 模糊 / 透明度效果互相替换，组合使用时见 USAGE.md 常见问题。
+Popover 的描边、底色与投影共用包含箭头的轮廓。入场位移沿实际弹出方向，箭头保持对准锚点。Dialog 和 Drawer 在设备像素上保留圆角，只延伸直边。透明浮层需要为模糊半径和双轴偏移留出空间，最外圈应保持透明。
+
+动画的 `pulse_glow()` 和 `hover_lift()` 根据控件快照的透明度绘制光晕和投影。一个 QWidget 只能挂载一个 `QGraphicsEffect`，上述预设在叠加层绘制，保留已有静态投影对象。具体用法见 [动画用法](USAGE.md#6-动画用法)。
 
 ## 7. 断点
 
@@ -365,7 +367,7 @@
 
 | 状态 | 视觉表达 | 实现方式 |
 |---|---|---|
-| hover | 边框加深（`border.strong`）或主色描边；填充类控件底色变为 `*.hover`；中性按钮 / 菜单项铺 `bg.muted`；hoverable 卡片叠加 sm 阴影 | QSS `:hover` |
+| hover | 填充类控件底色变为 `*.hover`，中性按钮和菜单项使用 `bg.muted`，可悬停卡片以主色描边高亮 | QSS `:hover` 或组件自绘 |
 | pressed | 主色控件底色 `*.pressed`；中性控件铺 `border` 级深底；可配 1~2px 下沉缩放（switch_toggle 预设） | QSS `:pressed` |
 | disabled | 底 `bg.muted`、边 `border`、文字 `text.disabled`；主色按钮退化为灰；禁止仅降透明度（Qt 中不可见度不可控） | QSS `:disabled` / `setEnabled(False)` |
 | focus | 边框 1px `focus`，自绘控件使用同一焦点色 | QSS `:focus` |

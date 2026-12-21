@@ -851,7 +851,7 @@ pop.set_shadow("md")   # 可选 sm、md（默认）、lg，传 None 仅保留描
 pop.show_for(anchor_button, placement="bottom")    # top/bottom/left/right，空间不足自动翻转
 ```
 
-卡体和箭头共用一层柔影，点击阴影、外部区域或按 Esc 可关闭气泡。运行中更换投影等级或替换正文时，气泡会重新计算尺寸并对齐锚点。指定方向和反方向都不足时会尝试另一个轴，实际方向可用 `pop.placement()` 读取。需要沿用紧凑的无投影外框时，可在弹出前调用 `pop.set_shadow(None)`。
+卡体和箭头共用一层柔影，点击阴影、外部区域或按 Esc 可关闭气泡。气泡沿实际弹出方向淡入。打开后更换投影等级、标题、正文或字号，气泡会重新计算尺寸并对齐锚点。指定方向和反方向都不足时会尝试另一个轴，实际方向可用 `pop.placement()` 读取。需要沿用紧凑的无投影外框时，可在弹出前调用 `pop.set_shadow(None)`。
 
 **MarkdownView**（`markdown_view.py`）—— Markdown 渲染（Qt 内置引擎，原生渲染，无 WebView）。
 
@@ -1898,7 +1898,7 @@ animp.swing(bell_icon, angle=12)                        # 摇摆衰减
 animp.shake(password_edit)                              # 水平抖动（表单错误反馈）
 animp.flash_highlight(row, times=2)                     # 高亮闪烁（默认 warning 色）
 animp.float_loop(tip_card)                              # 无限上下漂浮
-animp.pulse_glow(avatar)                                # 阴影半径呼吸（辉光）
+glow = animp.pulse_glow(avatar)                         # 只读头像的辉光呼吸，glow.stop() 停止
 animp.breathing(tip_label)                              # 透明度呼吸
 animp.gradient_flow(panel, colors=["#3F5E8C", "#3E7E5F"])  # 背景渐变流动（无限循环，用 anim.restore() 还原）
 animp.gradient_text_flow(title_label)                   # 文字逐字渐变流动
@@ -1908,6 +1908,12 @@ animp.slide_transition(panel_a, to=panel_b)             # 两控件间滑动过�
 animp.container_morph(card, size=(320, 200), radius=12) # 尺寸/圆角变形
 animp.shared_element(thumb, to_widget=detail_slot)      # 共享元素从 A 几何飞到 B
 ```
+
+#### 辉光和悬停投影
+
+`pulse_glow()` 默认以 1600 毫秒为周期，在 8 到 28 个逻辑像素之间改变半径。省略 `color` 时光晕跟随主题主色，传入的颜色会保留自身的透明度。需要更宽的光晕时，可用 `max_blur=60`，并在父容器四边各留出 64 个逻辑像素，避免被裁切。
+
+辉光期间显示控件快照，原控件隐藏且无法点击。主题、尺寸或屏幕像素比变化时会更新快照，普通内容变化不会逐帧采集。需要持续响应点击的按钮可用 `lift = animp.hover_lift(button, dy=4, shadow_to="md")`，用 `lift.uninstall()` 移除。布局重排时，光晕和上浮点击区跟随目标控件，外围投影允许点击相邻按钮。
 
 ### 6.2 自绘类动画（`InstructionX_UIKit/anim/painted.py`，24 个控件）
 
