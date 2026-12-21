@@ -67,7 +67,7 @@ class Study(SidebarLayout):
             entry.addWidget(Rule(line))
             tools = row()
             box = CheckBox(parent=line)
-            box.clicked.connect(lambda checked, index=i: self._mark(index, checked))
+            box.clicked.connect(lambda checked, index=i: self._set_done(index, checked))
             tools.addWidget(box)
             tools.addStretch(1)
             link = Button("学习", variant="link", parent=line)
@@ -144,7 +144,7 @@ class Study(SidebarLayout):
             self.count.setText(f"已完成 {done} / {len(items)}   ·   点「学习」打开教程。")
             self.progress.setValue(round(100 * done / len(items)))
 
-    def _mark(self, index, done):
+    def _set_done(self, index, done):
         key = _TRACKS[self._index][-1][index][1]
         if done:
             self._done.add(key)
