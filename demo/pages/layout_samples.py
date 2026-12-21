@@ -43,12 +43,30 @@ WATERFALL_ITEMS = tuple(
 # 流式对话
 # ---------------------------------------------------------------------------
 
-#: 示例对话：{"role": "user" | "assistant", "content": "<markdown>"}
+#: 初次打开给出可立即尝试的步骤，更多格式从插入菜单按需追加。
+CHAT_MESSAGES = [
+    {"role": "user", "content": "怎样让回复逐段显示？"},
+    {"role": "assistant", "info": "本机示例",
+     "content": "**先创建一条消息，再持续追加。**\n\n"
+                "用 `add_message()` 取得索引，每收到一段文字就调用 "
+                "`append_to_message()`。最后调用 `finish_message()` 结束计时。\n\n"
+                "现在可以发送一条消息，或从上方菜单插入表格、公式和流程图。"},
+]
+
+CHAT_STREAM_REPLY = (
+    "消息已收到。你正在看到由 **本机定时器** 分段送达的示例回复。\n\n"
+    "每隔 50 毫秒发送一段文字，所有片段共用一个消息索引。"
+    "上翻可以暂停自动跟随，滚回底部就能继续跟随。\n\n"
+    "试一下下方的「重新生成」或「继续生成」，观察同一条消息怎样更新。"
+)
+
+CHAT_TOPICS = ("列表和代码", "表格", "数学公式", "Mermaid 流程图", "标题和引用")
+
 #: 覆盖 MarkdownView 全部特性：六级标题、行内样式、三类列表、引用、
 #: 分割线、表格、代码围栏、行内 / 块级公式、Mermaid 图、链接。
-CHAT_MESSAGES = [
+CHAT_FORMATS = [
     {"role": "user", "content": "这个 UI Kit 的 Markdown 组件支持哪些语法？"},
-    {"role": "assistant", "info": "InstructionX-Lite",
+    {"role": "assistant",
      "content": "**MarkdownView** 基于 Qt 内置引擎，支持：\n\n"
                 "- 标题、**加粗**、*斜体*、~~删除线~~\n"
                 "- 有序 / 无序 / 任务列表\n"
@@ -57,20 +75,20 @@ CHAT_MESSAGES = [
                 "```python\nfrom InstructionX_UIKit.components import MarkdownView\n\n"
                 "view = MarkdownView(\"# 你好\")\n```"},
     {"role": "user", "content": "代码块会做语法高亮吗？"},
-    {"role": "assistant", "info": "InstructionX-Lite",
+    {"role": "assistant",
      "content": "不会。代码块文字颜色与正文一致，仅以等宽字族和底色区分。\n\n"
                 "| 特性 | 状态 |\n|------|------|\n"
                 "| 语法高亮 | 不支持 |\n| 等宽字族 | 支持 |\n| 底色 | `bg.subtle` 令牌 |"},
     {"role": "user", "content": "能渲染数学公式吗？"},
-    {"role": "assistant", "info": "InstructionX-Lite",
+    {"role": "assistant",
      "content": "可以，支持 LaTeX 语法。行内公式如 $E=mc^2$，块级公式：\n\n"
                 "$$\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$\n\n"
                 "公式由 matplotlib mathtext 后台异步渲染并缓存，"
-                "流式追加时命中缓存零耗时。"},
+                "再次出现相同公式时可复用缓存。"},
     {"role": "user", "content": "能画 Mermaid 图吗？"},
-    {"role": "assistant", "info": "InstructionX-Lite",
-     "content": "可以，由官方 mermaid.js 引擎渲染（WebEngine，随包分发不联网），"
-                "全量图型可用。图表可交互：**拖动平移、Ctrl+滚轮缩放**，"
+    {"role": "assistant",
+     "content": "可以。使用随包分发的 mermaid.js 和 WebEngine 时，"
+                "可以**拖动平移、Ctrl+滚轮缩放**，"
                 "右上角工具条支持放大 / 缩小 / 复位 / 适宽。\n\n"
                 "```mermaid\nflowchart LR\n"
                 "    A[用户提问] --> B{理解意图}\n"
@@ -86,8 +104,8 @@ CHAT_MESSAGES = [
                 "    A->>A: 推理与检索\n"
                 "    A-->>U: 流式返回回答\n```"},
     {"role": "user", "content": "剩下的格式一口气展示一下吧。"},
-    {"role": "assistant", "info": "InstructionX-Lite",
-     "content": "好的，以下是其余全部格式。\n\n"
+    {"role": "assistant",
+     "content": "下面是标题、引用、分割线和链接。\n\n"
                 "## 标题层级\n\n"
                 "支持 `#` 至 `######` 六级标题，正文段落自动换行。\n\n"
                 "### 引用与分割线\n\n"
@@ -106,7 +124,7 @@ CHAT_MESSAGES = [
 #: 流式回复演示文本（演示页用 QTimer 逐段追加）；
 #: 覆盖行内样式、列表、引用、表格、代码围栏、行内 / 块级公式与
 #: Mermaid 图——流式路径同样展示 MarkdownView 的全部渲染能力。
-CHAT_STREAM_REPLY = (
+CHAT_FORMAT_STREAM = (
     "好的，这是一次**全格式流式输出**演示：\n\n"
     "1. 调用方收到 token 后调用 `append_to_message(index, chunk)`；\n"
     "2. 布局自动增长气泡高度并跟随滚动；\n"

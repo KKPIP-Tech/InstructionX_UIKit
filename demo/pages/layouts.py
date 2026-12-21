@@ -2,18 +2,12 @@
 """布局预设演示页：13 个布局预设，每页以实尺寸嵌入对应布局。
 
 布局本身（InstructionX_UIKit.layouts）为 API 驱动、不含假数据；
-本页负责生成示例内容（见 ``layout_samples.py``）并传入布局。
+示例内容、交互和演示数据由 Demo 的 ``presets`` 与 ``layout_samples`` 提供。
 每页均提供实尺寸预览，手册统一附上核心用法、独立脚本和接口说明。
 """
 
-from collections import deque
-
-from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import QWidget
 
-from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
-
-from . import layout_samples as samples
 from .common import make_page
 from ..manual.layout_preview import LayoutPreview
 
@@ -78,118 +72,9 @@ def _build_media_left_right() -> QWidget:
     return Studio()
 
 
-class _ChatDemo(ChatConversation):
-    """由演示程序管理回复、生成进度与操作信号，不把示例业务交给布局。"""
-
-    def __init__(self):
-        super().__init__()
-        self._reply_active = True
-        self._replies: dict[int, deque[str]] = {}
-        self._reply_timer = QTimer(self)
-        self._reply_timer.setInterval(50)
-        self._reply_timer.timeout.connect(self._next_chunks)
-        self.set_messages(samples.CHAT_MESSAGES)
-        self.set_actions_always_visible(True)
-        self.messageSubmitted.connect(self._submit)
-        self.messageDeleted.connect(self._remove_reply)
-        self.regenerateRequested.connect(self._regenerate)
-        self.continueRequested.connect(self._continue_reply)
-
-    def _start_reply(self, index: int) -> None:
-        text = samples.CHAT_STREAM_REPLY
-        self._replies[index] = deque(text[i:i + 6] for i in range(0, len(text), 6))
-        self._schedule_replies()
-
-    def _schedule_replies(self) -> None:
-        if not self._reply_active or not self.isVisible() or self.window().isMinimized():
-            self._reply_timer.stop()
-        elif self._replies and not self._reply_timer.isActive():
-            self._reply_timer.start()
-
-    def on_ui_deactivated(self) -> None:
-        self._reply_active = False
-        self._reply_timer.stop()
-        super().on_ui_deactivated()
-
-    def on_ui_activated(self) -> None:
-        self._reply_active = True
-        super().on_ui_activated()
-        self._schedule_replies()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self.window().installEventFilter(self)
-        self._schedule_replies()
-
-    def hideEvent(self, event) -> None:  # noqa: N802
-        self._reply_timer.stop()
-        super().hideEvent(event)
-
-    def eventFilter(self, watched, event):  # noqa: N802
-        handled = super().eventFilter(watched, event)
-        if event.type() == QEvent.WindowStateChange and watched is self.window():
-            if watched.isMinimized() or event.oldState() & Qt.WindowMinimized:
-                self._schedule_replies()
-        return handled
-
-    def _next_chunks(self) -> None:
-        # 结束一条时文档信号可同步删除、重排或替换其他消息。跨过已失效的
-        # 下标，让仍存活的任务在下次定时器中按新下标继续。
-        for index, chunks in tuple(self._replies.items()):
-            if not self._reply_timer.isActive():
-                break
-            if self._replies.get(index) is not chunks:
-                continue
-            if chunks:
-                self.append_to_message(index, chunks.popleft())
-            else:
-                del self._replies[index]
-                self.finish_message(index)
-        if not self._replies:
-            self._reply_timer.stop()
-
-    def _remove_reply(self, deleted: int) -> None:
-        self._replies = {
-            index - 1 if index > deleted else index: chunks
-            for index, chunks in self._replies.items() if index != deleted
-        }
-        if not self._replies:
-            self._reply_timer.stop()
-
-    def clear_messages(self) -> None:
-        self._reply_timer.stop()
-        self._replies.clear()
-        super().clear_messages()
-
-    def update_message(self, index: int, content: str) -> None:
-        self._replies.pop(index, None)
-        if not self._replies:
-            self._reply_timer.stop()
-        super().update_message(index, content)
-
-    def _submit(self, text: str) -> None:
-        user = self.add_message("user", text)
-        self.finish_message(user)
-        self._start_reply(self.add_message("assistant", "", info="InstructionX-Lite"))
-
-    def _regenerate(self, index: int) -> None:
-        # 全量替换会同步发出文档信号，先登记本轮，删除或清空时才能取消。
-        self._start_reply(index)
-        super().update_message(index, "")
-
-    def _continue_reply(self, index: int) -> None:
-        chunks = self._replies.get(index)
-        if chunks is not None:
-            # 生成中点击继续，补充说明排在原文之后，连续点击只排一次。
-            if not chunks or chunks[-1] != samples.CHAT_STREAM_CONTINUE:
-                chunks.append(samples.CHAT_STREAM_CONTINUE)
-            return
-        self.append_to_message(index, samples.CHAT_STREAM_CONTINUE)
-        self.finish_message(index)
-
-
 def _build_chat_conversation() -> QWidget:
-    return _ChatDemo()
+    from .presets.conversation import Conversation
+    return Conversation()
 
 
 # (导航键, 标题, 说明, 布局工厂, 预览高度)
@@ -218,7 +103,7 @@ _LAYOUTS = [
      _build_waterfall, 640),
     ("media_left_right", "图文左右", "按图文步骤挑选封面、调整进度、演练按住发布。窄屏下控件会移到说明上方。",
      _build_media_left_right, 640),
-    ("chat_conversation", "流式对话", "AI 对话页面：Markdown 消息气泡 + 流式追加 + 底部输入区。",
+    ("chat_conversation", "流式对话", "发送消息观看本机模拟回复，或从「插入示例」选择公式、图表和综合流式演示。点击气泡下方的按钮试用编辑、续写和重新生成。",
      _build_chat_conversation, 560),
 ]
 
