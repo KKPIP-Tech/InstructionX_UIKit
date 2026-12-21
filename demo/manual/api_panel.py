@@ -13,7 +13,7 @@ from InstructionX_UIKit.tokens import TokenState
 
 from .code import CodeSample
 from .primitives import Link, Rule, column, icon, ink, label
-from .reference import reference
+from .reference import import_line, reference
 
 
 def _category(member):
@@ -26,6 +26,29 @@ def _category(member):
     if member.kind == "信号":
         return "信号"
     return "方法"
+
+
+class _DeclarationCode(CodeSample):
+    """切换可复制的公开导入语句和当前成员签名。"""
+
+    def __init__(self, parent, key, member):
+        self._member = member
+        self._title = f"{member.owner} · {member.kind}"
+        self._import = import_line(key, member.owner)
+        super().__init__(parent, member.signature, title=self._title)
+        self.imports = Link("导入语句", parent=self, scale="md")
+        self.imports.setCheckable(True)
+        self.imports.setToolTip(self._import)
+        self.imports.setAccessibleName(f"查看 {member.owner} 的导入语句")
+        self.imports.toggled.connect(self._switch)
+        self.tools.insertWidget(self.tools.indexOf(self.copy), self.imports)
+
+    def _switch(self, checked):
+        self.imports.setText("接口声明" if checked else "导入语句")
+        self.imports.setToolTip(self._member.signature if checked else self._import)
+        self.imports.setAccessibleName(f"查看 {self._member.owner} 的{self.imports.text()}")
+        self.set_literal(self._import if checked else self._member.signature,
+                         title="Python · 导入" if checked else self._title)
 
 
 class _Declaration(QAbstractButton):
@@ -225,8 +248,7 @@ class ReferencePanel(QWidget):
         self._detail = QWidget(self.list)
         box = column(self._detail, "space.2")
         box.setContentsMargins(T("space.2"), T("space.2"), T("space.2"), T("space.3"))
-        caption = f"{member.owner} · {member.kind}"
-        box.addWidget(CodeSample(self._detail, member.signature, title=caption))
+        box.addWidget(_DeclarationCode(self._detail, self.key, member))
         box.addWidget(label(self._detail, member.summary, wrap=True))
         if member.detail:
             box.addWidget(label(self._detail, member.detail, "md", role="secondary", wrap=True))

@@ -132,6 +132,15 @@ def targets(key):
     return ()
 
 
+def import_line(key: str, owner: str) -> str:
+    """优先从所属子包的公开入口导入，并确认同名对象的身份。"""
+    target = next(obj for obj in targets(key) if obj.__name__ == owner)
+    for module in (components, layouts, charts, blueprint, code_editor, anim, kit):
+        if getattr(module, owner, None) is target:
+            return f"from {module.__name__} import {owner}"
+    return f"from {target.__module__} import {owner}"
+
+
 def exports(cls):
     """遍历当前类和 Kit 混入类，子类同名实现覆盖基类。"""
     if not inspect.isclass(cls):
