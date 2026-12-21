@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
 from shiboken6 import isValid
 
 from ._misans import register_fonts
+from ._theme_refresh import replace_sheet
 from .tokens import DARK, DENSITY_PROFILES, LIGHT, TokenState, _ui_font
 
 __all__ = [
@@ -173,11 +174,16 @@ class ThemeManager(QObject):
         font = _build_font(tokens)
         # 重装基础风格会把已有菜单与列表重置成系统字体。换肤只刷新调色板
         # 和样式表，首次应用或调用方换掉基础风格时才安装 Fusion。
-        if self._fusion_style is None or not isValid(self._fusion_style):
+        install = self._fusion_style is None or not isValid(self._fusion_style)
+        if install:
             self._fusion_style = app.setStyle("Fusion")
             app.setFont(font)
         app.setPalette(_build_palette(tokens))
-        app.setStyleSheet(build_qss(tokens))
+        sheet = build_qss(tokens)
+        if install or not app.styleSheet():
+            app.setStyleSheet(sheet)
+        else:
+            replace_sheet(app, sheet)
         # Qt 首次安装样式表代理会重置菜单、列表等控件的分类字体。
         # 统一在代理就绪后应用字族与栅格化偏好，避免首开与换肤后字体不同。
         app.setFont(font)
