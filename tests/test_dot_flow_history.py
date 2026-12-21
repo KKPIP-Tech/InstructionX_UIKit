@@ -34,12 +34,12 @@ def main():
     layout.addStretch()
     host.show()
     w.set_step(0)
-    for _ in range(5):
+    for _ in range(3):
         w.advance(elapsed=2.25)
     w.set_paused(True)
-    wait_for_scene(lambda: not w._frame_timer.isActive(), "五步历史")
+    wait_for_scene(lambda: not w._frame_timer.isActive(), "三步历史")
     assert not w._fold.isVisible() and not w.history_expanded()
-    assert w._history_area.height() == 5 * w._row_height()
+    assert w._history_area.height() == 3 * w._row_height()
     boxes = []
     draw = w._panel
     def capture(painter, rect, fill, pen):
@@ -49,24 +49,24 @@ def main():
     w.grab()
     w._panel = draw
     history = [r for r in boxes if r.top() < w._history_area.bottom()]
-    assert len(history) == 5 and len({(r.left(), r.right()) for r in history}) == 1
+    assert len(history) == 3 and len({(r.left(), r.right()) for r in history}) == 1
     assert history[0].left() == T("space.1") and history[0].width() == boxes[-1].width()
     w.advance(elapsed=3.5)
     w.set_paused(True)
-    wait_for_scene(lambda: w._fold.isVisible() and not w._frame_timer.isActive(), "第六步折叠")
-    assert w._history_area.height() == 5 * w._row_height()
+    wait_for_scene(lambda: w._fold.isVisible() and not w._frame_timer.isActive(), "第四步折叠")
+    assert w._history_area.height() == 3 * w._row_height()
     changes = []
     w.history_expanded_changed.connect(changes.append)
     QTest.keyClick(w._fold, Qt.Key_Space)
     wait_for_scene(lambda: w.history_expanded() and not w._frame_timer.isActive(), "键盘展开")
-    assert w._history_area.height() == 6 * w._row_height()
+    assert w._history_area.height() == 4 * w._row_height()
     snapshot = w.step_durations()
     w._fold.click()
     wait_for_scene(lambda: not w._frame_timer.isActive(), "收回")
     assert changes == [True, False] and w.step_durations() == snapshot
-    print("[通过] 等宽上收、五步边界、键盘展开与折叠")
+    print("[通过] 等宽上收、三步边界、键盘展开与折叠")
     w.set_reduced_motion(True)
-    for i in range(20):
+    for i in range(22):
         w.advance(elapsed=i / 10)
     w.set_history_expanded(True)
     QTest.qWait(80)
