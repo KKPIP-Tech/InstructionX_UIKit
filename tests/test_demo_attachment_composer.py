@@ -59,6 +59,12 @@ def main():
     next(b for b in page.findChildren(QPushButton) if b.text() == "恢复示例").click()
     assert len(chips.attachments()) == len(cards.attachments()) == 4
     assert not chips.text() and not cards.text()
+    changes = []
+    cards.attachments_changed.connect(lambda: changes.append(len(cards.attachments())))
+    paths = tuple(f"样本/附件{i}.txt" for i in range(64))
+    cards.files_received.emit(paths + paths)
+    cards.files_received.emit(paths)
+    assert changes == [68] and len(chips.attachments()) == 4
     window.navigate("tokens")
     assert not cards._frame_timer.isActive() and not chips._row._frame_timer.isActive()
     print("[通过] 两种附件布局、路径去重、草稿隔离、提交和示例恢复")

@@ -146,6 +146,21 @@ def main():
                 assert w._row._hit(close.center()) == ("0", "remove")
             assert w.mode() == "改写说明" and len(w.attachments()) == 6
     print("[通过] 附件双布局的触控移除区域、工具尺寸和模式保留")
+    changes = []
+    w.attachments_changed.connect(lambda: changes.append(len(w.attachments())))
+    w.add_attachments(Attachment(str(i), f"文档 {i}") for i in range(6, 262))
+    assert changes == [262] and w._row._current == "261"
+    assert w._row._offset.value == w._row._maximum > 0
+    w.add_attachments([])
+    snapshot = w.draft()
+    try:
+        w.add_attachments([Attachment("新增", "新文档"), Attachment("0", "重复")])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("重复标识未拒绝")
+    assert changes == [262] and snapshot == w.draft()
+    print("[通过] 批量追加仅变更一次，拒绝无效批次且不影响旧草稿")
     w.set_text("输入")
     w.setDisabled(True)
     assert not w.submit()
