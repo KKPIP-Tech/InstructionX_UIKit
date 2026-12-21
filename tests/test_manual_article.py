@@ -82,7 +82,8 @@ def main():
             w.resize(1080, 720)
             w.show()
             for key in ("button", "trace_waterfall", "attachment_composer", "dot_flow",
-                        "table", "json_editor", "data_inspector", "command_palette"):
+                        "table", "json_editor", "data_inspector", "command_palette",
+                        "top_nav_bar", "chat_conversation"):
                 w.navigate(key)
                 settle()
                 check_article(key, w._page_cache[key])
