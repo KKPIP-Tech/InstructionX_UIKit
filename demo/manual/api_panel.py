@@ -1,0 +1,241 @@
+# -*- coding: utf-8 -*-
+"""按类型或成员筛选声明。默认只创建首批按钮，详情按需展开。"""
+
+from PySide6.QtCore import QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton, QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QWidget,
+)
+
+from InstructionX_UIKit.theme import T
+from InstructionX_UIKit.tokens import TokenState
+
+from .code import CodeSample
+from .primitives import Link, Rule, column, icon, ink, label
+from .reference import reference
+
+
+def _category(member):
+    if member.kind.startswith("Qt"):
+        return "继承自 Qt"
+    if member.kind in {"构造器", "函数"}:
+        return "构造与函数"
+    if member.kind == "属性":
+        return "属性"
+    if member.kind == "信号":
+        return "信号"
+    return "方法"
+
+
+class _Declaration(QAbstractButton):
+    """每项用一行声明和一行释义。完整签名可在展开后选择和复制。"""
+
+    activated = Signal(object)
+
+    def __init__(self, member, parent):
+        super().__init__(parent)
+        self.member = member
+        self.setText(member.signature)
+        self.setToolTip(member.signature)
+        self.setAccessibleName(f"{member.kind} {member.owner} {member.name}")
+        self.setAccessibleDescription(member.summary)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_Hover)
+        self.setFixedHeight(T("space.16"))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.toggled.connect(self._toggle)
+
+    def _toggle(self, value):
+        self.activated.emit(self)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        left = T("space.2")
+        width, height = self.width(), self.height()
+        expanded = self.isChecked()
+        if self.hasFocus() or self.underMouse() or expanded:
+            p.setPen(QPen(ink("focus")) if self.hasFocus() else Qt.NoPen)
+            p.setBrush(ink("primary.subtle" if expanded else "bg.subtle"))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1),
+                              T("radius.md"), T("radius.md"))
+        else:
+            p.setPen(ink("border.subtle"))
+            p.drawLine(left, height - 1, width - left, height - 1)
+        edge = T("space.4")
+        box = QRect(width - edge - left, (height - edge) // 2, edge, edge)
+        icon("nav-arrow-down" if expanded else "nav-arrow-right", edge).paint(p, box)
+        ts = TokenState.instance()
+        text_width = width - left * 4 - edge
+        p.setFont(ts.font("sm", "medium"))
+        kind = self.member.kind
+        tag_width = p.fontMetrics().horizontalAdvance(kind)
+        p.setPen(ink("text.secondary"))
+        middle = height // 2
+        p.drawText(QRect(left, 0, tag_width, middle), Qt.AlignLeft | Qt.AlignBottom, kind)
+        offset = tag_width + T("space.3")
+        p.setPen(ink("primary"))
+        p.setFont(ts.font("lg", "semibold"))
+        signature = p.fontMetrics().elidedText(self.member.signature, Qt.ElideRight, text_width - offset)
+        p.drawText(QRect(left + offset, 0, text_width - offset, middle),
+                   Qt.AlignLeft | Qt.AlignBottom, signature)
+        p.setPen(ink("text.secondary"))
+        p.setFont(ts.font("md"))
+        p.drawText(QRect(left, middle + T("space.1"), text_width, middle),
+                   Qt.AlignLeft | Qt.AlignTop,
+                   p.fontMetrics().elidedText(self.member.summary, Qt.ElideRight, text_width))
+        p.end()
+
+
+class ReferencePanel(QWidget):
+    """保持查询状态。关闭详情时销毁选中的代码和说明控件。"""
+
+    located = Signal(QWidget)
+    _BATCH = 10
+
+    def __init__(self, key, parent):
+        super().__init__(parent)
+        self.key = key
+        self.entries = reference(key)
+        self._selected = self._detail = None
+        self._drawn = []
+        self._filtered = []
+        self._layouts = column(self, "space.2")
+        self._layouts.addWidget(Rule(self))
+        self._layouts.addSpacing(T("space.1"))
+        header = QHBoxLayout()
+        header.setSpacing(T("layout.gutter"))
+        self.heading = label(self, "接口参考", "title.lg", "semibold")
+        header.addWidget(self.heading)
+        self.count = label(self, "", "md", role="secondary")
+        header.addWidget(self.count)
+        header.addStretch(1)
+        self.search = QLineEdit(self)
+        self.search.setClearButtonEnabled(True)
+        self.search.setPlaceholderText("筛选名称、参数或用途")
+        self.search.setAccessibleName("在当前条目中筛选接口")
+        self.search.setFixedWidth(T("layout.sidebar.w") - T("space.8"))
+        header.addWidget(self.search)
+        self.kind = QComboBox(self)
+        self.kind.setAccessibleName("接口类型")
+        self.kind.addItem("全部接口")
+        kinds = {_category(member) for member in self.entries}
+        for name in ("构造与函数", "方法", "属性", "信号", "继承自 Qt"):
+            if name in kinds:
+                self.kind.addItem(name)
+        header.addWidget(self.kind)
+        self._layouts.addLayout(header)
+        self.list = QWidget(self)
+        self.body = column(self.list, "space.0")
+        self._layouts.addWidget(self.list)
+        self.more = Link("", parent=self, after="nav-arrow-down")
+        self.more.clicked.connect(self._expand)
+        self._layouts.addWidget(self.more, 0, Qt.AlignLeft)
+        self.empty = label(self, "没有匹配的接口，试试缩短关键词或切换类型。", role="secondary")
+        self._layouts.addWidget(self.empty)
+        self.search.textChanged.connect(self.filter)
+        self.kind.currentIndexChanged.connect(self.filter)
+        self.search.returnPressed.connect(self._select_first)
+        self.filter()
+
+    def filter(self, *_):
+        query = self.search.text().strip().casefold()
+        kind = self.kind.currentText() if self.kind.currentIndex() else ""
+        self._filtered = [
+            member for member in self.entries
+            if (not kind or _category(member) == kind)
+            and query in f"{member.owner}.{member.signature} {member.summary}".casefold()
+        ]
+        self.count.setText(f"{len(self._filtered)} 项")
+        self.empty.setVisible(not self._filtered)
+        self._render(min(len(self._filtered), self._BATCH))
+
+    def _render(self, count):
+        self._detail = self._selected = None
+        self._drawn.clear()
+        while self.body.count():
+            widget = self.body.takeAt(0).widget()
+            widget.hide()
+            widget.deleteLater()
+        last = ""
+        for member in self._filtered[:count]:
+            if member.owner != last:
+                last = member.owner
+                title = label(self.list, last, "title.sm", "medium")
+                title.setContentsMargins(0, T("space.3"), 0, T("space.1"))
+                self.body.addWidget(title)
+            button = _Declaration(member, self.list)
+            button.activated.connect(self._open)
+            self._drawn.append(button)
+            self.body.addWidget(button)
+        remains = len(self._filtered) - count
+        self.more.setVisible(len(self._filtered) > self._BATCH)
+        self.more.setText(f"展开其余 {remains} 项" if remains else "收起接口列表")
+        self.more.after = "nav-arrow-down" if remains else "nav-arrow-up"
+        self.more.setAccessibleName(self.more.text())
+
+    def _expand(self):
+        if len(self._drawn) < len(self._filtered):
+            offset = len(self._drawn)
+            self._render(len(self._filtered))
+            self.located.emit(self._drawn[offset])
+        else:
+            self._render(self._BATCH)
+            self.located.emit(self.heading)
+
+    def _open(self, button):
+        if self._detail is not None:
+            self.body.removeWidget(self._detail)
+            self._detail.hide()
+            self._detail.deleteLater()
+            self._detail = None
+        previous, self._selected = self._selected, None
+        if previous is not None and previous is not button:
+            previous.blockSignals(True)
+            previous.setChecked(False)
+            previous.blockSignals(False)
+        if not button.isChecked():
+            return
+        self._selected = button
+        member = button.member
+        self._detail = QWidget(self.list)
+        box = column(self._detail, "space.2")
+        box.setContentsMargins(T("space.2"), T("space.2"), T("space.2"), T("space.3"))
+        caption = f"{member.owner} · {member.kind}"
+        box.addWidget(CodeSample(self._detail, member.signature, title=caption))
+        box.addWidget(label(self._detail, member.summary, wrap=True))
+        if member.detail:
+            box.addWidget(label(self._detail, member.detail, "md", role="secondary", wrap=True))
+        self.body.insertWidget(self.body.indexOf(button) + 1, self._detail)
+        self.located.emit(button)
+
+    def _select_first(self):
+        if self._drawn:
+            target = next((row for row in self._drawn
+                           if row.member.name.casefold() == self.search.text().strip().casefold()),
+                          self._drawn[0])
+            target.setChecked(True)
+
+    def reveal(self, anchor):
+        """从全局检索精确定位声明，展开参数、说明与可复制签名。"""
+        entry = next((m for m in self.entries if m.anchor == anchor), None)
+        if not entry:
+            return False
+        self.kind.setCurrentIndex(0)
+        self.search.setText(entry.name)
+        if not any(b.member == entry for b in self._drawn):
+            self._render(len(self._filtered))
+        button = next(b for b in self._drawn if b.member == entry)
+        if button.isChecked():
+            self.located.emit(button)
+        else:
+            button.setChecked(True)
+        return True
