@@ -80,6 +80,56 @@ def _():
     app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+@case("图表重复激活复用已有布局，隐藏期间的变化在恢复时生效一次")
+def _():
+    from unittest.mock import patch
+
+    chart = ChartWidget()
+    chart.resize(520, 260)
+    chart.set_option({
+        "xAxis": {"type": "category", "data": ["一", "二", "三"]},
+        "yAxis": {"type": "value"},
+        "series": [{"name": "折线", "type": "line", "data": [1, 2, 3]}],
+    })
+    chart.anim.stop()
+    chart.anim.set_progress(1)
+    theme = ThemeManager.instance()
+    original = theme.mode
+    try:
+        chart.show()
+        app.processEvents()
+        chart._layout_all()
+        series = chart.series_renderers[0]
+
+        def resume():
+            chart.show()
+            chart.on_ui_activated()
+            app.processEvents()
+            assert chart._layout_key == chart._layout_cache_key()
+
+        with patch.object(series, "layout", wraps=series.layout) as layout:
+            chart.hide()
+            resume()
+            assert not layout.called
+            for i, change in enumerate((
+                theme.toggle,
+                lambda: chart.set_stream_data([4, 3, 7]),
+                lambda: chart.resize(614, 320),
+                lambda: chart.set_series_visible("折线", False),
+                chart.invalidate_layout,
+            ), 1):
+                chart.hide()
+                change()
+                resume()
+                assert layout.call_count == i, (i, layout.call_count)
+            assert list(series.data_view()) == [4, 3, 7] and not series.visible
+    finally:
+        chart.close()
+        chart.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        theme.set_mode(original)
+
+
 @case("图表与子视口重复停用时，保留第一次暂停的进度并完成绘制")
 def _():
     chart = ChartWidget()
