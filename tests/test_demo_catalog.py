@@ -31,7 +31,7 @@ def check_catalog():
     widgets = [name for name, obj in vars(components).items()
                if not name.startswith("_") and inspect.isclass(obj)
                and issubclass(obj, QWidget)]
-    assert len(widgets) >= 67
+    assert len(widgets) >= 68
     count = f"{len(widgets)} 个 QWidget 组件"
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert count in meta["project"]["description"], "项目描述的组件数未随导出更新"
@@ -56,6 +56,7 @@ def check_search(window):
 
     all_keys = visible_keys()
     expected = {
+        "TraceWaterfall",
         "HoldToButton",
         "DataGrid", "TreeTable", "PropertyGrid", "FilterPanel", "DataInspector",
         "LogViewer", "TaskPanel", "WorkspaceView", "TabWorkspace", "BottomPanel",
@@ -92,7 +93,8 @@ def check_search(window):
     QTest.keyClick(edit, Qt.Key_Return)
     assert sidebar._empty.isVisible() and window._current == "tokens"
     assert set(window._page_cache) == initial
-    for name, key in (("hold-to-delete", "hold_to_button"), ("SpinBox", "spin_box"), ("Tree", "tree"),
+    for name, key in (("trace-waterfall", "trace_waterfall"),
+                      ("hold-to-delete", "hold_to_button"), ("SpinBox", "spin_box"), ("Tree", "tree"),
                       ("Table", "table"), ("CircleProgress", "circle_progress")):
         edit.setText(name)
         QTest.keyClick(edit, Qt.Key_Return)
