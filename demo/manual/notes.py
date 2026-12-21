@@ -362,3 +362,35 @@ NOTES = {
         "window_layout_changed": "窗口布局改变时返回对应的窗口 ID。",
     },
 }
+
+# 重要的输入范围、状态前提和对象所有权需要在展开处直接可见。
+DETAILS = {
+    "AttachmentComposer.set_tool_widget": (
+        "slot 取 add、mode、model、assist 或 submit。编辑器接管传入控件。"
+        "替换或恢复时，返回的旧自定义控件已被隐藏并解除父子关系，"
+        "请将它放到新的容器或调用 deleteLater() 释放。\n\n"
+        "按钮可沿用原操作。mode 和 model 也支持下拉框或分段控件，选项由 set_modes() 和 "
+        "set_models() 提供。设 bind=False 时由宿主自行填充选项并连接信号。"
+    ),
+    "TraceWaterfall.append_spans": (
+        "在界面线程提交已结束的区间。批内或现有标识发生冲突时整批拒绝。"
+        "follow=None 时，仅当停留在末尾、未播放且未固定详情时跟随。"
+        "可传 True 或 False 明确指定是否跟随，手动拖动标尺时优先保持拖动位置。"
+    ),
+    "DotFlow.set_progress": (
+        "先用 set_step(index) 选择运行中的步骤。progress 为 0 到 1 的比例，"
+        "elapsed 为该步已用的秒数，省略时沿用原值。完成时由宿主调用 advance()，"
+        "最后一步也可以调用 finish()。没有运行中步骤时会抛出 RuntimeError。"
+    ),
+    "DotFlow.set_presentation": (
+        "stack 将完成项等宽收在上方，完成项超过三条时提供展开和折叠。"
+        "timeline 依次横向排列各步，切换展示方式会保留当前进度。"
+    ),
+    "HoldToButton.set_duration": "传入正整数毫秒，例如 1500 表示 1.5 秒。修改时会重置正在进行的长按。",
+    "Button.set_variant": "可用值为 default、primary、dashed、text、link 或 danger。其他值会引发 ValueError。",
+    "ChartWidget.set_stream_data": (
+        "先通过 set_option() 创建系列。series 可传系列索引或名称，重名时选择第一项。"
+        "每次提交这一帧的完整数据，自动范围和显式横坐标同时更新，保留渲染器并跳过入场动画。"
+        "找不到目标或数据不可用时返回 False 并保留原图。"
+    ),
+}

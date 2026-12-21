@@ -112,14 +112,15 @@ def _clean(text: str) -> str:
 
 
 def _doc(target, owner: str, name: str) -> tuple[str, str]:
-    from .notes import COMMON, NOTES
+    from .notes import COMMON, DETAILS, NOTES
     custom = NOTES.get(owner, {}).get(name)
+    note = DETAILS.get(f"{owner}.{name}")
     text = inspect.getdoc(target) or ""
     if text.startswith(("Initialize self.", f"{owner}(")):
         text = ""
     if not text:
-        return custom or COMMON.get(name, ""), ""
-    parts = _clean(text).split("\n\n")
+        return custom or COMMON.get(name, ""), note or ""
+    parts = _clean(text).replace("**", "").split("\n\n")
     intro = parts[0].replace("\n", "")
     lead = intro.partition("。")[0]
     if lead.count("（") > lead.count("）"):
@@ -129,13 +130,23 @@ def _doc(target, owner: str, name: str) -> tuple[str, str]:
     lead = re.sub(r"（[^（）]*SPEC[^（）]*）", "", lead)
     lead = re.sub(r"，[^，]*SPEC[^）]*", "", lead)
     lead = lead.removesuffix("。") + "。" if lead else ""
+    summary = custom or lead or COMMON.get(name, "")
+    if note:
+        return summary, note
     details = []
+    if intro.startswith(lead) and lead and len(intro) > len(lead):
+        rest = intro[len(lead):].strip()
+        if "SPEC" not in rest and "::" not in rest:
+            details.append(rest)
     for part in parts[1:]:
+        if "::" in part or "SPEC" in part:
+            continue
         if part.startswith(("参数", "返回", "异常", "说明", "注意", "信号", "备注")):
-            if "::" in part or "SPEC" in part:
-                continue
             details.append(part)
-    return custom or lead or COMMON.get(name, ""), "\n\n".join(details)
+        elif name != owner and len(part) <= 220 and not re.search(
+                r"(^[\W]*_|\b_[a-zA-Z]|^示例|^用法|>>>|\.py\b|实测|历史版本|基线|内部实现)", part):
+            details.append(part.replace("\n", " ") if "\n-" not in part else part)
+    return summary, "\n\n".join(details)
 
 
 def _signature(name: str, target) -> str:
