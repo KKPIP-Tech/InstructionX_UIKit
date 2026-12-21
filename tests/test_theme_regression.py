@@ -139,6 +139,43 @@ def _contrast(a, b):
     return (light + 0.05) / (dark + 0.05)
 
 
+@case("辅助文字对比度与占位符实际调色板随主题、启用状态切换")
+def _():
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit, QTextEdit, QVBoxLayout
+
+    from InstructionX_UIKit.components import LineEdit, TextArea
+    from InstructionX_UIKit.theme import T
+
+    manager = ThemeManager.instance()
+    original = manager.mode
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    fields = [QLineEdit(), LineEdit(), QTextEdit(), TextArea(), QPlainTextEdit(), QComboBox()]
+    for field in fields:
+        field.setPlaceholderText("输入内容")
+        layout.addWidget(field)
+    root.show()
+    try:
+        for mode in ("light", "dark", "light"):
+            manager.set_mode(mode)
+            app.processEvents()
+            ink = QColor(T("color.text.tertiary"))
+            for surface in ("bg.base", "bg.subtle", "bg.canvas", "bg.muted", "bg.elevated", "primary.subtle"):
+                assert _contrast(ink, QColor(T("color." + surface))) >= 4.5, (mode, surface)
+            for field in fields:
+                for enabled in (True, False, True):
+                    field.setEnabled(enabled)
+                    app.processEvents()
+                    actual = field.palette().color(QPalette.PlaceholderText)
+                    expected = ink if enabled else QColor(T("color.text.disabled"))
+                    assert actual == expected, (field, mode, enabled, actual, expected)
+    finally:
+        root.close()
+        root.deleteLater()
+        manager.set_mode(original)
+
+
 @case("开关在两种主题和三档密度下的轨道、手柄、焦点与禁用像素")
 def _():
     from PySide6.QtCore import QPoint, Qt
