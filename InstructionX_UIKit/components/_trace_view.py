@@ -25,6 +25,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
     position_changed = Signal(float)
     playing_changed = Signal(bool)
     span_activated = Signal(str)
+    detail_closed = Signal(str)
     collapsed_changed = Signal(str, bool)
     finished = Signal()
 
@@ -52,6 +53,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._tip_id = self._current = self._hover = self._pinned = ""
         self._snap_tip = False
         self._query = ""
+        self._highlight = ""
         self._legend = None
         self._scrubbing = False
         self._resume_play = False
@@ -77,6 +79,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._offset.snap(0)
         self._manual.invalidate()
         self._clear_selection()
+        if not isValid(self) or self.model is not model:
+            return
         self._tip_alpha.snap(0)
         self._tip_id = ""
         self._tip_box = self._close_box = QRectF()
@@ -97,6 +101,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
                 row.amount.snap(row.amount.target)
         if self._current and self._current not in self._shown:
             self._clear_selection()
+            if not isValid(self):
+                return
         if self._tip_id not in self._shown:
             self._show_tip("")
         self._dim(instant)
@@ -106,6 +112,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         for key, row in self._rows.items():
             span = self.model.by_id[key]
             matches = not q or any(q in t.casefold() for t in (span.name, span.subtitle, span.group))
+            if self._highlight and not self._legend and not q:
+                matches = key == self._highlight
             if self._legend is not None:
                 kind, value = self._legend
                 if kind == "group":
@@ -132,6 +140,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self.collapsed.discard(key)
         self._fold[key].target = int(not collapsed)
         self._refresh_rows(False)
+        if not isValid(self):
+            return True
         self._geometry()
         self._wake()
         self.collapsed_changed.emit(key, bool(collapsed))
@@ -157,7 +167,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         if instant or self._reduced_motion:
             self._scale.snap(self._scale.target)
         self._refresh_rows(instant)
-        if instant:
+        if instant and isValid(self):
             self._geometry()
             self.update()
             if old != position:
@@ -199,6 +209,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
 
     def replay(self):
         self._clear_selection()
+        if not isValid(self):
+            return
         self._offset.snap(0)
         self._manual.invalidate()
         self._set_time(0, instant=True)
@@ -209,6 +221,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         old = self.position
         if self.playing:
             self._set_time(min(self.model.end, self.position + seconds * self.speed), instant=False)
+            if not isValid(self):
+                return False
         moving = False
         for motion in (self._offset, self._scale, self._head, self._badge, self._tip_alpha,
                        self._tip_x, self._tip_y, *self._pops, *self._fold.values()):
@@ -335,14 +349,20 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self._wake()
 
     def _clear_selection(self):
+        previous = self._pinned
         self._current = self._hover = self._pinned = ""
+        self._end_highlight()
         self._show_tip("")
         self.setAccessibleDescription("上下键选择，左右键展开或收起，回车查看详情，空格切换播放")
         self.update()
+        if previous:
+            self.detail_closed.emit(previous)
 
     def _select(self, key):
+        previous = self._pinned
         self._current = key
         self._pinned = ""
+        self._end_highlight()
         self._show_tip("")
         span = self.model.by_id[key]
         self.setAccessibleDescription(f"{span.name}，{span.subtitle}，{span.duration:g} 秒")
@@ -356,8 +376,16 @@ class TraceView(TracePaint, MotionMixin, QWidget):
                 self._scrolled(self._offset.value + bottom - self.height())
         self._manual.start()
         self.update()
+        if previous:
+            self.detail_closed.emit(previous)
 
-    def reveal(self, key, *, pin):
+    def _end_highlight(self):
+        if self._highlight:
+            self._highlight = ""
+            self._dim()
+            self._wake()
+
+    def reveal(self, key, *, pin, highlight=False):
         """一次展开整个祖先链，跳到区间末尾并让所选行进入视口。"""
         model = self.model
         span = model.by_id.get(key)
@@ -376,6 +404,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
                 self._fold[parent].snap(1)
             parent = model.by_id[parent].parent_id
         self._clear_selection()
+        if not isValid(self) or model is not self.model:
+            return False
         self.seek(span.end)
         if not isValid(self) or model is not self.model or key not in self._shown:
             return False
@@ -384,6 +414,10 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         if pin:
             self._pinned = key
             self._show_tip(key)
+            if highlight:
+                self._highlight = key
+                self._dim()
+                self._wake()
         for parent in reversed(parents):
             self.collapsed_changed.emit(parent, False)
             if not isValid(self) or model is not self.model:
@@ -395,6 +429,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             self._clear_selection()
         else:
             self._select(key)
+            if not isValid(self) or self._current != key:
+                return
             self._pinned = key
             self._show_tip(key)
             self.span_activated.emit(key)
