@@ -556,12 +556,6 @@ class ParamCard(QFrame):
         self.demo = swap_widget(self._demo_host, widget)
         return self.demo
 
-    def rebuild_demo(self, *_):
-        """刷新借助主题令牌生成的演示内容，保留表单当前值。"""
-        rebuild = getattr(self, "_rebuild", None)
-        if rebuild:
-            rebuild()
-
     def set_play(self, play) -> None:
         self._play = play
 
