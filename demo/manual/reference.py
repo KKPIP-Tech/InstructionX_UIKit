@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+"""从公开的 UIKit 类型派生手册签名，Qt 的通用入口只收录与示例有关的部分。"""
+
+from dataclasses import dataclass
+from functools import lru_cache
+import inspect
+import re
+
+from PySide6.QtCore import Signal
+
+import InstructionX_UIKit as kit
+from InstructionX_UIKit import components, layouts
+from InstructionX_UIKit import blueprint, code_editor
+from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
+from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from InstructionX_UIKit.tokens import TokenState
+
+from .catalog import topics
+
+
+_SUPPORT = {
+    "tokens": (ThemeManager, T, TokenState, set_font, set_property),
+    "icon_library": (kit.get_icon, kit.search_icons),
+    "radio": (components.RadioButton, components.RadioGroup),
+    "form": (components.FormLayout, components.FormItem, components.extract_value),
+    "budget_slider": (components.BudgetSliderGroup, components.BudgetSpec),
+    "attachment_composer": (components.AttachmentComposer, components.Attachment, components.ComposerDraft),
+    "dot_flow": (components.DotFlow, components.DotFlowStep),
+    "trace_waterfall": (components.TraceWaterfall, components.TraceSpan, components.TraceStats),
+    "data_grid": (components.DataGrid, kit.DataColumn, kit.DataModel),
+    "filter_panel": (components.FilterPanel, kit.DataFilterProxyModel),
+    "property_grid": (components.PropertyGrid, components.PropertyEntry, components.PropertyEditorSpec),
+    "data_inspector": (components.DataInspector, components.PropertyEntry),
+    "task_panel": (components.TaskPanel, components.TaskItem),
+    "charts": (ChartWidget,),
+    "line_primitive": (LinePrimitiveView,),
+    "blueprint": (blueprint.BlueprintCanvas, blueprint.BlueprintGraph, blueprint.BlueprintNode, blueprint.Pin),
+    "command_palette": (kit.CommandPalette, kit.CommandRegistry, kit.CommandSpec),
+    "dock_manager": (kit.DockManager, kit.DockPanelSpec, kit.WorkspaceLayout, kit.PanelPlacement),
+    "desktop_contributions": (kit.PageContribution, kit.PageContributionRegistry, kit.PageContributionHost,
+                              kit.PanelContribution, kit.PanelContributionHost, kit.CommandContribution,
+                              kit.CommandContributionHost, kit.NavigationContribution, kit.MenuContribution,
+                              kit.ContextMenuContribution, kit.ToolbarContribution,
+                              kit.PropertyEditorContribution, kit.EditorContribution),
+    "showcase_workbench": (kit.set_screen_adaptation, kit.WorkspaceWindowManager,
+                           kit.LayoutPersistence),
+    "code_editor": (code_editor.CodeEditor, code_editor.LanguageProvider,
+                    code_editor.register_language_provider, code_editor.unregister_language_provider),
+}
+
+# 由 Qt 自己调用的绘制、事件分发、模型虚函数和内部尺寸计算不作为业务操作入口。
+_HOOKS = frozenset("""
+    event eventFilter sizeHint minimumSizeHint heightForWidth hasHeightForWidth
+    hitButton checkStateSet nextCheckState sliderChange moveCursor closeEditor
+    updateGeometries paintCell styleHint initStyleOption inputMethodQuery
+    createMimeDataFromSelection canInsertFromMimeData insertFromMimeData
+    filterAcceptsRow lessThan data flags headerData rowCount columnCount setData
+    update paint render
+""".split())
+
+
+def targets(key):
+    if key in _SUPPORT:
+        return _SUPPORT[key]
+    topic = topics()[key]
+    if topic.group == "layouts":
+        return getattr(layouts, topic.name), getattr(layouts, "create_" + key)
+    for module in (components, code_editor, kit):
+        if hasattr(module, topic.name):
+            return (getattr(module, topic.name),)
+    return ()
+
+
+def exports(cls):
+    """遍历当前类和 Kit 混入类，子类同名实现覆盖基类。"""
+    if not inspect.isclass(cls):
+        return {}
+    public = {}
+    for base in reversed(cls.__mro__):
+        if not base.__module__.startswith("InstructionX_UIKit"):
+            continue
+        for name, member in vars(base).items():
+            if name.startswith("_") or name in _HOOKS or name.endswith("Event"):
+                continue
+            if isinstance(member, (Signal, property, staticmethod, classmethod)) or inspect.isfunction(member):
+                public[name] = member
+    return public
+
+
+@dataclass(frozen=True)
+class Member:
+    """同一份声明同时供页面可见文本和全局搜索使用。"""
+
+    owner: str
+    name: str
+    kind: str
+    signature: str
+    summary: str
+    detail: str = ""
+
+    @property
+    def anchor(self):
+        return f"{self.owner}.{self.name}"
+
+
+def _clean(text: str) -> str:
+    text = re.sub(r"(?:InstructionX_UIKit\.[\w.]+\.|PySide6\.Qt\w+\.|collections\.abc\.|typing\.)", "", text)
+    text = re.sub(r"<(\w+)\.(\w+): [^>]+>", r"\1.\2", text)
+    text = re.sub(r"<object object at 0x\w+>", "…", text)
+    return text.replace("<factory>", "…").replace("``", "").replace("；", "。")
+
+
+def _doc(target, owner: str, name: str) -> tuple[str, str]:
+    from .notes import COMMON, NOTES
+    custom = NOTES.get(owner, {}).get(name)
+    text = inspect.getdoc(target) or ""
+    if text.startswith(("Initialize self.", f"{owner}(")):
+        text = ""
+    if not text:
+        return custom or COMMON.get(name, ""), ""
+    parts = _clean(text).split("\n\n")
+    intro = parts[0].replace("\n", "")
+    lead = intro.partition("。")[0]
+    if lead.count("（") > lead.count("）"):
+        lead = intro.partition("）")[0] + "）"
+    if "_SIZES" in lead:
+        lead = COMMON["set_size"]
+    lead = re.sub(r"（[^（）]*SPEC[^（）]*）", "", lead)
+    lead = re.sub(r"，[^，]*SPEC[^）]*", "", lead)
+    lead = lead.removesuffix("。") + "。" if lead else ""
+    details = []
+    for part in parts[1:]:
+        if part.startswith(("参数", "返回", "异常", "说明", "注意", "信号", "备注")):
+            if "::" in part or "SPEC" in part:
+                continue
+            details.append(part)
+    return custom or lead or COMMON.get(name, ""), "\n\n".join(details)
+
+
+def _signature(name: str, target) -> str:
+    signature = inspect.signature(target)
+    params = list(signature.parameters.values())
+    if params and params[0].name in ("self", "cls"):
+        signature = signature.replace(parameters=params[1:])
+    return name + _clean(signature.format(quote_annotation_strings=False))
+
+
+def _signal(member) -> str:
+    text = str(member)
+    for qt, python in (("QString", "str"), ("PyObject", "object"), ("QVariantList", "list"),
+                       ("double", "float")):
+        text = text.replace(qt, python)
+    return text.replace(",", ", ")
+
+
+def _describe(cls, name, raw) -> Member:
+    owner = cls.__name__
+    if isinstance(raw, Signal):
+        kind = "信号"
+        signature = _signal(raw)
+    elif isinstance(raw, property):
+        kind = "属性"
+        signature = _signature(name, raw.fget).replace("()", "", 1)
+    else:
+        if isinstance(raw, (staticmethod, classmethod)):
+            kind = "静态方法" if isinstance(raw, staticmethod) else "类方法"
+            raw = raw.__func__
+        else:
+            kind = "方法"
+        signature = _signature(name, raw)
+    summary, detail = _doc(raw, owner, name)
+    return Member(owner, name, kind, signature, summary, detail)
+
+
+@lru_cache(maxsize=256)
+def reference(key: str) -> tuple[Member, ...]:
+    """延迟提取声明，不实例化控件，也不读取用户的应用数据。"""
+    from .qt_members import common_members
+    topic = topics()[key]
+    result = []
+    for i, cls in enumerate(targets(key)):
+        name = cls.__name__
+        summary, detail = _doc(cls, name, name)
+        kind = "构造器" if inspect.isclass(cls) else "函数"
+        result.append(Member(name, name, kind, _signature(name, cls),
+                             (topic.summary if i == 0 else summary), detail))
+        for method, raw in exports(cls).items():
+            result.append(_describe(cls, method, raw))
+        if i == 0 and inspect.isclass(cls):
+            for method, signature, note in common_members(cls):
+                attr = getattr(cls, method)
+                kind = "Qt 信号" if isinstance(attr, Signal) else "Qt 方法"
+                result.append(Member(name, method, kind, signature, note))
+    return tuple(result)
