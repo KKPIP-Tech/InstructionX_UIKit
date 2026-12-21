@@ -237,7 +237,8 @@ class Card(QFrame):
         lay = QVBoxLayout(host)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(T("layout.card.title_gap"))
-        lay.addWidget(_label(title, "font.title.sm", "semibold", "primary"))
+        self.section_heading = _label(title, "font.title.sm", "semibold", "primary")
+        lay.addWidget(self.section_heading)
         if description:
             lab = hint_label(description, role="tertiary")
             lay.addWidget(lab)

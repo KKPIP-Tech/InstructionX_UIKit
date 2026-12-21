@@ -53,20 +53,22 @@ _GROUPS = (
          'control = QFontComboBox()\ncontrol.currentFontChanged.connect(lambda font: print(font.family()))'),
     )),
     ("滑块和数值反馈", (
-        ("QSlider", "数值滑块", "将滑块绑定到进度条，拖动时同步更新。",
+        ("QSlider", "数值滑块", "通过 valueChanged 显示读数。回到总览可对照进度条与表盘。",
          'control = QSlider(Qt.Horizontal)\ncontrol.setRange(0, 100)\n'
-         'progress = QProgressBar()\nlayout.addWidget(progress)\n'
-         'control.valueChanged.connect(progress.setValue)\ncontrol.setValue(40)'),
+         'progress = QLabel("0")\nlayout.addWidget(progress)\n'
+         'control.valueChanged.connect(progress.setNum)\ncontrol.setValue(40)'),
         ("QDial", "旋钮表盘", "旋转表盘或用方向键调节。页内示例额外自绘了扁平轨道，独立脚本展示 Qt 原生外观。",
          'control = QDial()\ncontrol.setRange(0, 100)\ncontrol.setNotchesVisible(True)\n'
-         'slider = QSlider(Qt.Horizontal)\nslider.setRange(0, 100)\nlayout.addWidget(slider)\n'
-         'control.valueChanged.connect(slider.setValue)\nslider.valueChanged.connect(control.setValue)\n'
+         'control.valueChanged.connect(print)\n'
          'control.setValue(40)'),
         ("QProgressBar", "进度展示", "给定完成量和总量，用 %p% 显示百分比。",
-         'control = QProgressBar()\ncontrol.setRange(0, 200)\ncontrol.setFormat("%p%")\n'
-         'control.setValue(120)'),
+         'control = QProgressBar()\ncontrol.setRange(0, 100)\ncontrol.setFormat("%p%")\n'
+         'value = QSpinBox()\nvalue.setRange(0, 100)\nlayout.addWidget(value)\n'
+         'value.valueChanged.connect(control.setValue)\nvalue.setValue(40)'),
         ("QLCDNumber", "数码显示", "选择位数和段码风格，调用 display() 设置读数。",
-         'control = QLCDNumber(3)\ncontrol.setSegmentStyle(QLCDNumber.Flat)\ncontrol.display(120)'),
+         'control = QLCDNumber(3)\ncontrol.setSegmentStyle(QLCDNumber.Flat)\n'
+         'value = QSpinBox()\nvalue.setRange(0, 100)\nlayout.addWidget(value)\n'
+         'value.valueChanged.connect(control.display)\nvalue.setValue(40)'),
     )),
     ("文本与日期展示", (
         ("QTextBrowser", "只读文本", "展示只读富文本，在当前程序处理内部链接。",

@@ -55,7 +55,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit._draw import arc_points
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
-from .common import Section, hint_label, make_page, row
+from .common import Card, hint_label, make_page, row
 
 __all__ = ["create_page"]
 
@@ -219,15 +219,73 @@ class _FlatDial(QDial):
         p.end()
 
 
+class _NativeSection(Card):
+    """单项和总览复用原控件，只切换它们所在的行与可见范围。"""
+
+    def __init__(self, title):
+        super().__init__(title)
+        self.controls = {}
+        self.feedback = None
+        self._lines = []
+        self._value_input = None
+        self._readout = None
+
+    def add_row(self, *widgets, dialogs=False):
+        line = row(*widgets)
+        self.layout().addWidget(line)
+        self._lines.append((line, widgets))
+        for widget in widgets:
+            name = widget.text() if dialogs else type(widget).__name__
+            if isinstance(widget, QDial):
+                name = "QDial"
+            self.controls.setdefault(name, []).append(widget)
+
+    def bind_value(self, dial):
+        # 进度和数码显示没有交互输入。单独查看时给它们配一个宿主侧的数值输入。
+        self._value_input = QSpinBox(self)
+        self._value_input.setAccessibleName("设置演示数值")
+        self._value_input.setRange(dial.minimum(), dial.maximum())
+        self._value_input.setValue(dial.value())
+        self._value_input.valueChanged.connect(dial.setValue)
+        dial.valueChanged.connect(self._value_input.setValue)
+        dial.rangeChanged.connect(self._value_input.setRange)
+        self._readout = hint_label(str(dial.value()))
+        dial.valueChanged.connect(self._readout.setNum)
+        self.layout().addWidget(self._value_input, 0, Qt.AlignLeft)
+        self.layout().addWidget(self._readout)
+        self._value_input.hide()
+        self._readout.hide()
+
+    def focus_example(self, entry=None):
+        self.section_heading.setText(entry.label if entry else self.section_title)
+        if self.feedback:
+            self.feedback.clear()
+        name = entry.name if entry else ""
+        selected = self.controls.get(name, ())
+        for line, children in self._lines:
+            shown = not entry or any(widget in selected for widget in children)
+            line.setVisible(shown)
+            for widget in children:
+                widget.setVisible(not entry or widget in selected)
+        if not self._lines:
+            # 菜单栏、工具栏和状态栏需要可用的窗口宿主。
+            for key, widgets in self.controls.items():
+                for widget in widgets:
+                    widget.setVisible(not entry or key == name)
+        if self._value_input:
+            self._value_input.setVisible(name in ("QProgressBar", "QLCDNumber"))
+            self._readout.setVisible(name == "QSlider")
+
+
 def _buttons_section():
-    box = Section("按钮（QPushButton / QToolButton）")
-    feedback = hint_label("", role="secondary")
+    box = _NativeSection("按钮（QPushButton / QToolButton）")
+    box.feedback = feedback = hint_label("", role="secondary")
     buttons = (
         QPushButton("默认按钮"),
         _v("主要按钮", "primary"),
         _v("危险按钮", "danger"),
         _v("禁用按钮", None, False))
-    box.layout().addWidget(row(*buttons))
+    box.add_row(*buttons)
     tb1 = QToolButton()
     tb1.setText("工具按钮")
     tb2 = QToolButton()
@@ -251,7 +309,8 @@ def _buttons_section():
     set_property(tb2, "size", "md")
     # 菜单按钮占 20px，按钮太窄时文字会被压到下拉箭头下面
     tb2.setMinimumWidth(112)
-    box.layout().addWidget(row(tb1, tb2, feedback))
+    box.add_row(tb1, tb2)
+    box.layout().addWidget(feedback)
     return box
 
 
@@ -264,22 +323,22 @@ def _v(text, variant, enabled=True):
 
 
 def _text_inputs_section():
-    box = Section("文本输入（QLineEdit / QTextEdit / QPlainTextEdit）")
+    box = _NativeSection("文本输入（QLineEdit / QTextEdit / QPlainTextEdit）")
     le = QLineEdit("单行输入框")
     le.setMinimumWidth(200)
     placeholder = QLineEdit()
     placeholder.setPlaceholderText("placeholder 占位")
-    box.layout().addWidget(row(le, placeholder))
+    box.add_row(le, placeholder)
     te = QTextEdit("QTextEdit 富文本编辑：支持 <b>加粗</b> 与 <i>斜体</i>。")
     te.setFixedHeight(90)
     pe = QPlainTextEdit("QPlainTextEdit 纯文本编辑：\n第二行内容。")
     pe.setFixedHeight(90)
-    box.layout().addWidget(row(te, pe))
+    box.add_row(te, pe)
     return box
 
 
 def _number_date_section():
-    box = Section("数字 / 日期时间（QSpinBox / QDoubleSpinBox / QDate* / QKeySequenceEdit）")
+    box = _NativeSection("数字 / 日期时间（QSpinBox / QDoubleSpinBox / QDate* / QKeySequenceEdit）")
     kse = QKeySequenceEdit()
     # QKeySequenceEdit 既没有 setPlaceholderText() 也没有 lineEdit()，
     # 占位符只能落到它内部的 QLineEdit 上（对象名 qt_keysequenceedit_lineedit）。
@@ -287,38 +346,38 @@ def _number_date_section():
     _kse_edit = kse.findChild(QLineEdit)
     if _kse_edit is not None:
         _kse_edit.setPlaceholderText("按快捷键…")
-    box.layout().addWidget(row(
-        QSpinBox(value=42), QDoubleSpinBox(value=3.14), kse))
+    box.add_row(QSpinBox(value=42), QDoubleSpinBox(value=3.14), kse)
     # 原生控件默认走 Qt 的 M/d/yy 格式，中文界面里显示成 "6 10 2026"，
     # 与页面上其它日期文案完全不是一个语言，显式指定为 ISO 顺序。
     d_e = QDateEdit(QDate.currentDate())
     d_e.setDisplayFormat("yyyy-MM-dd")
+    d_e.setCalendarPopup(True)
     t_e = QTimeEdit(QTime.currentTime())
     t_e.setDisplayFormat("HH:mm")
     dt_e = QDateTimeEdit(QDateTime.currentDateTime())
     dt_e.setDisplayFormat("yyyy-MM-dd HH:mm")
-    box.layout().addWidget(row(d_e, t_e, dt_e))
+    box.add_row(d_e, t_e, dt_e)
     return box
 
 
 def _combo_section():
-    box = Section("下拉选择（QComboBox / QFontComboBox）")
+    box = _NativeSection("下拉选择（QComboBox / QFontComboBox）")
     cb = QComboBox()
     cb.addItems(["选项一", "选项二", "选项三"])
     fcb = QFontComboBox()
     fcb.setMinimumWidth(200)
-    box.layout().addWidget(row(cb, fcb))
+    box.add_row(cb, fcb)
     return box
 
 
 def _slider_dial_section():
-    box = Section("滑块 / 表盘 / 进度 / 数码（QSlider / QDial / QProgressBar / QLCDNumber）")
+    box = _NativeSection("滑块 / 表盘 / 进度 / 数码（QSlider / QDial / QProgressBar / QLCDNumber）")
     sl = QSlider(Qt.Horizontal)
     sl.setAccessibleName("演示数值滑块")
     sl.setMinimumWidth(240)
     dial = _FlatDial()
     dial.setAccessibleName("演示数值表盘")
-    box.layout().addWidget(row(sl, dial))
+    box.add_row(sl, dial)
     pb = QProgressBar()
     # 为百分比列多留出空间，使实际填充轨道和上面的滑块对齐。
     pb.setMinimumWidth(sl.minimumWidth() + T("space.12"))
@@ -327,7 +386,7 @@ def _slider_dial_section():
     lcd = QLCDNumber(3)
     lcd.setSegmentStyle(QLCDNumber.Flat)
     lcd.setFixedSize(T("space.16") + T("space.4"), T("space.12"))
-    box.layout().addWidget(row(pb, lcd))
+    box.add_row(pb, lcd)
     # 演示页共用一个取值，拖动任一输入都能对照手柄、弧线、进度与读数。
     sl.setRange(dial.minimum(), dial.maximum())
     dial.rangeChanged.connect(sl.setRange)
@@ -337,11 +396,12 @@ def _slider_dial_section():
     dial.valueChanged.connect(pb.setValue)
     dial.valueChanged.connect(lcd.display)
     dial.setValue(40)
+    box.bind_value(dial)
     return box
 
 
 def _display_section():
-    box = Section("文本显示 / 日历（QTextBrowser / QCalendarWidget）")
+    box = _NativeSection("文本显示 / 日历（QTextBrowser / QCalendarWidget）")
     tb = QTextBrowser()
     tb.setHtml("<h4>QTextBrowser</h4><p>只读富文本浏览器，支持链接与锚点。</p>"
                "<ul><li>项目一</li><li>项目二</li></ul>")
@@ -352,13 +412,14 @@ def _display_section():
     # 整页是中文排版，这里显式指定中文区域，避免语言混杂。
     cal.setLocale(QLocale(QLocale.Language.Chinese, QLocale.Country.China))
     cal.setFixedSize(360, 260)
-    box.layout().addWidget(row(tb, cal))
+    box.add_row(tb, cal)
     return box
 
 
 def _container_section():
-    box = Section("容器（QGroupBox / QTabWidget / QToolBox）")
+    box = _NativeSection("容器（QGroupBox / QTabWidget / QToolBox）")
     gb = QGroupBox("分组框")
+    gb.setCheckable(True)
     gl = QVBoxLayout(gb)
     gl.addWidget(QLabel("QGroupBox 内的内容"))
     gl.addWidget(QPushButton("按钮"))
@@ -373,12 +434,12 @@ def _container_section():
     # 竖排 QToolBox 的工具按钮列右缘是 Qt 原生斜切（QSS 改不掉）。
     # 给足宽度让斜边落在边框位置，看起来像刻意的收口而不是渲染破口。
     toolbox.setFixedWidth(208)
-    box.layout().addWidget(row(gb, tabs, toolbox))
+    box.add_row(gb, tabs, toolbox)
     return box
 
 
 def _views_section():
-    box = Section("数据视图（QListWidget / QTreeWidget / QTableWidget）")
+    box = _NativeSection("数据视图（QListWidget / QTreeWidget / QTableWidget）")
     lw = QListWidget()
     lw.addItems(["列表项 一", "列表项 二", "列表项 三", "列表项 四"])
     lw.setCurrentRow(1)
@@ -407,12 +468,12 @@ def _views_section():
         w.setFixedSize(240, 190)
     # 树有 3 组父子共 6 行 + 表头，190px 装不下，最后一行会被切掉并冒出滚动条
     tree.setFixedHeight(232)
-    box.layout().addWidget(row(lw, tree, table))
+    box.add_row(lw, tree, table)
     return box
 
 
 def _window_parts_section():
-    box = Section("窗口部件（QMenuBar / QToolBar / QStatusBar）")
+    box = _NativeSection("窗口部件（QMenuBar / QToolBar / QStatusBar）")
     win = QMainWindow()
     mb = win.menuBar()
     mb.setNativeMenuBar(False)
@@ -435,17 +496,20 @@ def _window_parts_section():
     sb.showMessage("就绪")
 
     def show_action(action):
-        sb.showMessage(f"已触发「{action.text()}」")
+        text = f"已触发「{action.text()}」"
+        sb.showMessage(text)
+        win.centralWidget().setText(text)
 
     mb.triggered.connect(show_action)
     tb.actionTriggered.connect(show_action)
+    box.controls = {"QMenuBar": [mb], "QToolBar": [tb], "QStatusBar": [sb]}
     win.setFixedHeight(240)
     box.layout().addWidget(win)
     return box
 
 
 def _dialogs_section(page):
-    box = Section("标准对话框（点击触发）")
+    box = _NativeSection("标准对话框（点击触发）")
 
     def _msg():
         QMessageBox.information(page, "QMessageBox", "这是 QMessageBox 信息对话框。")
@@ -469,7 +533,7 @@ def _dialogs_section(page):
         b = QPushButton(text)
         b.clicked.connect(fn)
         btns.append(b)
-    box.layout().addWidget(row(*btns))
+    box.add_row(*btns, dialogs=True)
     box.layout().addWidget(hint_label("点击按钮弹出对应的标准对话框。", role="tertiary"))
     return box
 
@@ -488,8 +552,7 @@ def create_page() -> QWidget:
     ]
     page = make_page(
         "基础控件",
-        "Qt 原生控件在全局 QSS 美化下的全家福：按钮、输入、数字日期、下拉、滑块表盘、"
-        "进度数码、文本显示、容器、数据视图与窗口部件，以及标准对话框触发。",
+        "查看 UIKit 主题在 Qt 原生控件上的效果。选择一个控件试用，或返回总览对照同组控件。",
         sections)
     # 对话框 section 需要页面作为 parent，最后追加
     content = page.widget()

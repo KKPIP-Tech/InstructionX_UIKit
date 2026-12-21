@@ -51,8 +51,9 @@ class _ExampleCode(QWidget):
             full = self.full.isChecked()
             self.full.setText("核心代码" if full else "完整脚本")
             self.full.setAccessibleName("查看" + self.full.text())
+            mode = "核心代码" if self.entry.key == "basic_widgets" else "当前参数"
             self.code.set_literal(self.entry.source(self.card, full),
-                                  title="Python · 完整脚本" if full else "Python · 当前参数")
+                                  title="Python · 完整脚本" if full else "Python · " + mode)
 
 
 class Chooser(QWidget):
@@ -144,10 +145,12 @@ class Chooser(QWidget):
             return False
         if self._current == entry:
             if entry:
-                article.scroll_to(self)
+                article.scroll_to(article._head if article.key == "basic_widgets" else self)
             return True
         if self._current:
-            _, grid, _ = self._targets[self._current.name]
+            old, grid, _ = self._targets[self._current.name]
+            if self.article.key == "basic_widgets":
+                old.focus_example()
             self._codes[grid].bind(None, None)
             if grid is None:
                 self._codes[grid].hide()
@@ -175,6 +178,8 @@ class Chooser(QWidget):
         self.previous.target = self.choices.itemData(index - 1) or ""
         self.next.target = self.choices.itemData(index + 1) or ""
         box, grid, card = self._targets[name]
+        if article.key == "basic_widgets":
+            box.focus_example(entry)
         if name in self._buttons:
             self._buttons[name].hide()
         for section in article._sections:
@@ -201,5 +206,5 @@ class Chooser(QWidget):
         if entry.detail:
             current.insert(3, ("参数与行为", self.notes))
         article.anchors[:] = current
-        article.scroll_to(self)
+        article.scroll_to(article._head if article.key == "basic_widgets" else self)
         return True
