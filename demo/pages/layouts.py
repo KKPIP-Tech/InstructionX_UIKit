@@ -22,7 +22,6 @@ from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 from InstructionX_UIKit.layouts.single_column import create_single_column
 from InstructionX_UIKit.layouts.split_panel import create_split_panel
-from InstructionX_UIKit.layouts.top_nav_bar import create_top_nav_bar
 from InstructionX_UIKit.layouts.waterfall import create_waterfall
 
 from . import layout_samples as samples
@@ -31,7 +30,8 @@ from ..manual.layout_preview import LayoutPreview
 
 
 def _build_top_nav_bar() -> QWidget:
-    return create_top_nav_bar(**samples.TOP_NAV_BAR)
+    from .presets.library import Library
+    return Library()
 
 
 def _build_holy_grail() -> QWidget:
@@ -205,7 +205,7 @@ def _build_chat_conversation() -> QWidget:
 
 # (导航键, 标题, 说明, 布局工厂, 预览高度)
 _LAYOUTS = [
-    ("top_nav_bar", "顶部导航栏", "Logo + 菜单 + 搜索 + 头像的窗口级顶部导航。",
+    ("top_nav_bar", "顶部导航栏", "按类别、标题或作者查找文档。点头像只看自己的内容，窄屏可从「菜单」进入收藏。",
      _build_top_nav_bar, 520),
     ("holy_grail", "圣杯布局", "header / footer / 双侧栏 / 主区，QSplitter 可拖拽调整。",
      _build_holy_grail, 560),

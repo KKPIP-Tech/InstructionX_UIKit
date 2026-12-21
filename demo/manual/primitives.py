@@ -24,11 +24,24 @@ def icon(name: str, side: int, role="text.secondary"):
 class _Text(QLabel):
     """按真实文本宽度锁定所需行高，避免滚动容器压住最后一行。"""
 
+    def setText(self, text):  # noqa: N802
+        super().setText(text)
+        if self.isVisible():
+            self._fit()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.wordWrap() and event.size().width() > 0:
-            wanted = self.heightForWidth(event.size().width())
-            if wanted > 0 and self.minimumHeight() != wanted:
+        if event.oldSize().width() != event.size().width():
+            self._fit()
+
+    def _fit(self):
+        if self.wordWrap() and self.width() > 0:
+            # QLabel.heightForWidth 包含原最小高度。首次展示或窄屏换行后
+            # 必须先清空该限制，才能在更宽的页面重新测得较少的行数。
+            if self.minimumHeight():
+                self.setMinimumHeight(0)
+            wanted = self.heightForWidth(self.width())
+            if wanted > 0:
                 self.setMinimumHeight(wanted)
 
 
