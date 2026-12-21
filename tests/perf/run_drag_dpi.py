@@ -15,13 +15,13 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, qVersion
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
 from shiboken6 import isValid
 
 from demo.window_host import WindowHost
 from InstructionX_UIKit import AutoHideDockWidget, FloatingPanel, set_screen_adaptation
 from InstructionX_UIKit._screen import window_screen
-from InstructionX_UIKit.components import Dialog
+from InstructionX_UIKit.components import Dialog, Drawer
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive, send_mouse
@@ -164,6 +164,63 @@ def check_fit(screens, rows):
             dispose(window)
 
 
+def check_drawer(screens, rows):
+    """让窗口的左上角和中心分居两屏，验证拖过中线时的遮罩与手柄。"""
+    a, b = sorted(screens, key=lambda s: s.geometry().left())
+    left, right = physical_rect(a), physical_rect(b)
+    horizontal = abs(left.right() + 1 - right.left()) <= 1
+    if not horizontal:
+        a, b = sorted(screens, key=lambda s: s.geometry().top())
+        left, right = physical_rect(a), physical_rect(b)
+    host = QWidget()
+    host.setWindowFlag(Qt.FramelessWindowHint)
+    passive(host)
+    set_screen_adaptation(host)
+    size = QSize(880, 600)
+    host.resize(size)
+    host.move(b.availableGeometry().center() - host.rect().center())
+    host.show()
+    QTest.qWait(145)
+    drawer = Drawer(host, position="left" if horizontal else "top", size=248)
+    passive(drawer)
+    drawer.open()
+    QTest.qWait(340)
+    errors = []
+    try:
+        cross = ((max(left.top(), right.top()) + min(left.bottom(), right.bottom())) // 2
+                 if horizontal else (max(left.left(), right.left()) + min(left.right(), right.right())) // 2)
+        for screen in (b, a, b):
+            shift = 80 if screen is b else -80
+            seam = QPoint(right.left() + shift, cross) if horizontal else QPoint(cross, right.top() + shift)
+            center = QPoint(size.width() // 2, size.height() // 2)
+            handle = host.windowHandle()
+            # 先把原生中心放到指定屏幕，再固定逻辑尺寸。只给本脚本的窗口发事件。
+            start = physical_rect(window_screen(host)).topLeft()
+            target = start + (QPointF(seam - start) / handle.devicePixelRatio()).toPoint() - center
+            handle.setFramePosition(target)
+            QTest.qWait(160)
+            assert window_screen(host) is screen
+            assert host.size() == size == handle.size() == drawer.size() == drawer.windowHandle().size()
+            assert host.devicePixelRatioF() == drawer.devicePixelRatioF()
+            errors.append(max(abs(x - y) for x, y in zip(window_rect(host), window_rect(drawer))))
+            assert errors[-1] <= 2, errors
+            grip = drawer._grip
+            point = grip.rect().center()
+            step = 186 if drawer.panel_size() < 300 else -186
+            delta = QPoint(step, 0) if horizontal else QPoint(0, step)
+            press, end = grip.mapToGlobal(point), grip.mapToGlobal(point + delta)
+            previous = drawer.panel_size()
+            send_mouse(grip, QEvent.MouseButtonPress, press)
+            send_mouse(grip, QEvent.MouseMove, end)
+            send_mouse(grip, QEvent.MouseButtonRelease, end)
+            assert abs(drawer.panel_size() - previous - step) <= 1
+        rows.append(dict(task="Drawer", frame_errors=errors))
+        print(f"[通过] 抽屉手柄与遮罩跟随宿主，四边偏差最大值 {errors} 物理像素")
+    finally:
+        drawer.hide()
+        dispose(host)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -194,6 +251,7 @@ def main():
         with checked_callbacks():
             check_drag(app, screens, report["cases"])
             check_fit(screens, report["cases"])
+            check_drawer(screens, report["cases"])
         report["passed"] = True
     except Exception as exc:
         report["error"] = repr(exc)
