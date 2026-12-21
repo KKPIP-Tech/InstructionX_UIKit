@@ -220,6 +220,38 @@ def check_grids():
         delete(view)
 
 
+def check_master_detail():
+    view = layouts.MasterDetail(actions=[("查看", "primary")])
+    resize(view, 900)
+    seen = []
+    view.currentChanged.connect(seen.append)
+    slot = QLabel("附加信息")
+    view.set_detail_widget(slot)
+    assert not slot.isVisible() and not view.action_buttons[0].isVisible()
+    items = [("标题", "摘要", "内容"), ("条目二", "第二条", "长段落" * 2500)]
+    view.set_items(items)
+    view.set_current_index(1)
+    resize(view, 390)
+    assert view._scroll.verticalScrollBar().maximum() > 500
+    assert view.current_index() == 1 and slot.isVisible()
+    assert view.action_buttons[0].isVisible()
+    for invalid in (-1, 2):
+        try:
+            view.set_current_index(invalid)
+        except IndexError:
+            pass
+        else:
+            raise AssertionError("越界索引没有报错")
+    view.set_items(items[:1])
+    view.set_items(items[:1])
+    view.set_items([])
+    assert not slot.isVisible() and view.current_index() == -1
+    assert seen == [0, 1, 0, -1], seen
+    assert view.set_detail_widget(None) is slot and not slot.parent()
+    delete(slot)
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -232,6 +264,7 @@ def main():
         check_editorial,
         check_hero,
         check_grids,
+        check_master_detail,
     ]
     with checked_callbacks():
         for check in cases:
