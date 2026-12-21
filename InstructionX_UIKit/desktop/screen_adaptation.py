@@ -198,15 +198,20 @@ class _ScreenAdaptation(QObject):
                 rect.moveTopLeft(current.topLeft())
         self._fitted = rect.size() if rect.size() != requested else QSize()
         self.align_size(rect.size())
-        if current != rect:
-            self._applying = True
-            try:
-                if current.topLeft() == rect.topLeft():
-                    window.resize(rect.size())
-                else:
-                    window.setGeometry(rect)
-            finally:
-                self._applying = False
+        self._applying = True
+        try:
+            if current.topLeft() != rect.topLeft():
+                window.setGeometry(rect)
+            elif current.size() != rect.size():
+                window.resize(rect.size())
+            # 跨屏的原生移动可能只更新 QWidget 的 DPR，句柄仍沿用原来的
+            # 物理像素。等窗口稳定后同步，否则下次移动会再次改变逻辑尺寸。
+            handle = window.windowHandle()
+            if (handle is not None and window.size() == rect.size()
+                    and handle.size() != rect.size() and QGuiApplication.platformName() == "windows"):
+                handle.resize(rect.size())
+        finally:
+            self._applying = False
 
 
 def set_screen_adaptation(window: QWidget, enabled: bool = True) -> None:

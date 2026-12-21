@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._screen import window_screen
 from .._shadow import PathShadow
 from ..theme import T, ThemeManager, set_font
 from .dialog import (
@@ -90,18 +91,22 @@ class _Grip(QWidget):
             corner = panel.rect().topLeft()
             if self._drawer.position() in ("left", "top"):
                 corner += QPoint(panel.width(), panel.height())
-            self._offset = panel.mapToGlobal(corner) - event.globalPosition().toPoint()
+            self._offset = panel.mapTo(self._drawer, corner) - self._point(event)
             event.accept()
+
+    def _point(self, event) -> QPoint:
+        # 屏幕之间可能有逻辑坐标空隙，按下、移动与释放都在遮罩内计算。
+        return self.mapTo(self._drawer, event.position()).toPoint()
 
     def mouseMoveEvent(self, event) -> None:
         if self._offset is not None and event.buttons() & Qt.LeftButton:
-            self._drawer._drag_to(event.globalPosition().toPoint() + self._offset)
+            self._drawer._drag_to(self._point(event) + self._offset)
             event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.LeftButton and self._offset is not None:
             offset, self._offset = self._offset, None
-            self._drawer._drag_to(event.globalPosition().toPoint() + offset)
+            self._drawer._drag_to(self._point(event) + offset)
             event.accept()
 
     def event(self, event):
@@ -241,6 +246,7 @@ class Drawer(QDialog):
         self._opened = True
         self._place_panel(self._progress)
         self.show()
+        self._sync_geometry()
         self.raise_()
         self._panel.show()
         if self._grip is not None:
@@ -267,9 +273,31 @@ class Drawer(QDialog):
 
     # -- 内部 -------------------------------------------------------------
     def _sync_geometry(self) -> None:
-        if self.parent() is not None:
-            top_left = self.parent().mapToGlobal(QPoint(0, 0))
-            self.setGeometry(QRect(top_left, self.parent().size()))
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        size = parent.size()
+        origin = parent.mapToGlobal(QPoint())
+        handle = self.windowHandle()
+        if handle is None or not self.isVisible():
+            self.setGeometry(QRect(origin, size))
+            return
+        # 横跨两屏时左上角与窗口中心可能不在同一屏。分别同步客户区大小和
+        # 局部位移，避免 Qt 按左上角的缩放再次缩小整个遮罩。
+        if parent.devicePixelRatioF() != self.devicePixelRatioF():
+            screen = window_screen(parent)
+            if screen is not None:
+                self.setScreen(screen)
+                handle = self.windowHandle()
+                if handle is None:
+                    return
+        if self.size() != size:
+            self.resize(size)
+        delta = handle.mapFromGlobal(origin)
+        if not delta.isNull():
+            handle.setFramePosition(handle.framePosition() + delta)
+        if handle.size() != size:
+            handle.resize(size)
 
     def _panel_positions(self):
         """返回 (目标矩形, 隐藏矩形)。"""
@@ -320,18 +348,17 @@ class Drawer(QDialog):
             self._panel.hide()
         super().hideEvent(event)
 
-    def _drag_to(self, global_pos: QPoint) -> None:
+    def _drag_to(self, pos: QPoint) -> None:
         if self._closing:
             return
-        geo = self.geometry()
         if self._position == "right":
-            new = geo.x() + geo.width() - global_pos.x()
+            new = self.width() - pos.x()
         elif self._position == "left":
-            new = global_pos.x() - geo.x()
+            new = pos.x()
         elif self._position == "top":
-            new = global_pos.y() - geo.y()
+            new = pos.y()
         else:
-            new = geo.y() + geo.height() - global_pos.y()
+            new = self.height() - pos.y()
         limit = int((self.width() if self._position in ("left", "right")
                      else self.height()) * 0.9)
         visible = self.rect().intersected(self._panel.geometry())
@@ -343,7 +370,7 @@ class Drawer(QDialog):
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parent() and event.type() in (
-                QEvent.Resize, QEvent.Move) and self.isVisible():
+                QEvent.Resize, QEvent.Move, QEvent.DevicePixelRatioChange) and self.isVisible():
             self._sync_geometry()
             self._place_panel(self._progress)
         return super().eventFilter(watched, event)
