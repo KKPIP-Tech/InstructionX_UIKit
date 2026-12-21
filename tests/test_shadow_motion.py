@@ -256,6 +256,35 @@ def check_mask_colors():
     print("[通过] 辉光逐档着色与完整预乘图相等，不改写或依赖原蒙版")
 
 
+def check_center_coverage():
+    """仅允许跳过被卡面完全盖住的部分，透明中心和半透明卡片仍须画底层。"""
+    color = QColor(79, 154, 78)
+    for alpha in (0, 127, 254, 255):
+        pm = QPixmap(537, 355)
+        pm.fill(Qt.transparent)
+        painter = QPainter(pm)
+        painter.fillRect(pm.rect(), QColor(78, 95, 172, alpha))
+        painter.fillRect(1, 1, 535, 8, color)
+        painter.end()
+        with patch.object(_shadow.ShadowFrames, "MAX_BYTES", 1024 ** 2):
+            cache = _shadow.ShadowFrames(pm, 24)
+        frame = cache.frame(18.5, color)
+
+        def compose(covered):
+            image = QImage(585, 403, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            p = QPainter(image)
+            cache.draw(p, frame, QRectF(image.rect()), covered=covered)
+            p.drawPixmap(24, 24, pm)
+            p.end()
+            return image
+
+        with patch.object(_shadow, "_draw_slices", wraps=_shadow._draw_slices) as draw:
+            assert compose(False) == compose(True)
+            assert draw.call_args.kwargs["center"] == (alpha != 255)
+    print("[通过] 仅跳过被不透明内容完全覆盖的中心区，合成结果逐像素一致")
+
+
 def check_irregular_cache():
     """奇数宽度保留扫描线补齐，往返取档时压缩和直接卷积必须逐像素相等。"""
     source = QPixmap(261, 167)
@@ -614,6 +643,7 @@ def main():
     check_breath(target)
     check_large_mask(host.devicePixelRatioF())
     check_mask_colors()
+    check_center_coverage()
     check_irregular_cache()
     check_live_theme(host, target)
     check_static_effect(host, target)
