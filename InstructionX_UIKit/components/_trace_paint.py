@@ -163,26 +163,37 @@ class TracePaint:
                 _text(p, QRectF(x + 4, top, self._track.right() - x - 4, base - top),
                       label, ink)
 
+    def _row_opacity(self, key):
+        motion = self._rows[key]
+        return unit(motion.amount.value) * unit(motion.emphasis.value)
+
     def _paint_connectors(self, p):
+        p.save()
         for key, end in self._branches.items():
             center = self._centers.get(key)
             if center is None or end < self._body_top or center > self.height():
                 continue
             x = self._arrow_x(key) + self._arrow_w / 2
             height = self._row_h * unit(self._rows[key].amount.value)
+            alpha = self._row_opacity(key)
+            p.setOpacity(alpha)
             _line(p, color("border.strong"), x, center + height * 0.4, x, end)
             # 父行中的斜纹段表示等待该子树，交接线连接到对应子行。
             span = self.model.by_id[key]
             root = self._centers.get(span.parent_id)
             if root is None or center < self._body_top:
                 continue
+            # 连接父行的等待段与子行，任一端被弱化，直线和转角一起淡出。
+            p.setOpacity(min(alpha, self._row_opacity(span.parent_id)))
             x = self._x(span.start)
+            bend = min(6, (center - root) / 2)
             path = QPainterPath(QPointF(x, root))
-            path.lineTo(x, center - 6)
-            path.quadTo(x, center, x + 6, center)
+            path.lineTo(x, center - bend)
+            path.quadTo(x, center, x + bend, center)
             p.setPen(QPen(blend(self._ink(span), color("bg.base"), 0.35), 1.25))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
+        p.restore()
 
     def _paint_label(self, p, row):
         span = row.span
@@ -287,7 +298,7 @@ class TracePaint:
                 ink = color("primary.subtle" if key == self._current else "bg.muted")
                 ink.setAlphaF(0.76)
                 p.fillRect(QRectF(0, row.y - row.height / 2, self.width(), row.height), ink)
-            p.setOpacity(unit(row.amount) * unit(self._rows[key].emphasis.value))
+            p.setOpacity(self._row_opacity(key))
             p.translate((row.amount - 1) * T("space.3"), 0)
             p.setClipRect(QRectF(0, row.y - row.height / 2, self.width(), row.height),
                           Qt.IntersectClip)
