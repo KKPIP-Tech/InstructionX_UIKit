@@ -17,7 +17,7 @@ from shiboken6 import delete
 
 from demo.pages import layouts as pages
 from InstructionX_UIKit.theme import ThemeManager
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def settle():
@@ -30,6 +30,13 @@ def resize(view, width, height=510):
     view.resize(width, height)
     view.setAttribute(Qt.WA_ShowWithoutActivating)
     view.show()
+    settle()
+    # 等待窗口管理器确认前一次显示及本次调整，避免在较晚到达的旧尺寸上断言。
+    wait_for_scene(
+        lambda: view.width() == width and view.windowHandle().width() == width
+        and view.windowHandle().isExposed(),
+        f"{type(view).__name__} 窗口确认宽度 {width}",
+    )
     settle()
     assert view.width() == width, (view, view.size(), view.minimumSizeHint())
     for area in view.findChildren(QScrollArea):
