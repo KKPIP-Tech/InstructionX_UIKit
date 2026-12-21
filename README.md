@@ -10,7 +10,7 @@
 ## 特性
 
 - **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换。
-- **67 个 QWidget 组件**覆盖输入、展示、反馈、数据视图、日志与任务。`components` 包在 `dev` 的 59 个组件上新增 DataGrid、TreeTable、PropertyGrid、FilterPanel、DataInspector、LogViewer、TaskPanel 和 HoldToDelete。
+- **67 个 QWidget 组件**覆盖输入、展示、反馈、数据视图、日志与任务。`components` 包在 `dev` 的 59 个组件上新增 DataGrid、TreeTable、PropertyGrid、FilterPanel、DataInspector、LogViewer、TaskPanel 和 HoldToButton。
 - **桌面工作区**支持多标签页、底栏、停靠面板、浮窗、命令面板与布局恢复。工作区、编辑器和实验视图单独统计。
 - **13 个响应式布局预设**：API 驱动的工厂函数（`create_card_grid(items=...)` 等），基于断点的响应式重排，空数据自动显示优雅占位。
 - **52 个动画预设**：28 个属性动画（快照覆盖层方案，规避 Qt6 + QSS + 高 DPI 下 QGraphicsEffect 失效问题）+ 24 个 QTimer 自绘动画组件。

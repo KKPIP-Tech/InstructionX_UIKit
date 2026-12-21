@@ -27,7 +27,7 @@ from .dropdown import DropdownButton
 from .empty import Empty
 from .form import extract_value, FormItem, FormLayout
 from .filter_panel import FilterPanel
-from .hold_to_delete import HoldToDelete
+from .hold_to_button import HoldToButton
 from .icon_button import IconButton
 from .image_view import ImageView
 from .line_edit import LineEdit

@@ -18,6 +18,7 @@ from InstructionX_UIKit.components.color_picker import ColorPicker
 from InstructionX_UIKit.components.combo_box import ComboBox
 from InstructionX_UIKit.components.date_picker import DatePicker
 from InstructionX_UIKit.components.form import FormLayout
+from InstructionX_UIKit.components.hold_to_button import HoldToButton
 from InstructionX_UIKit.components.icon_button import IconButton
 from InstructionX_UIKit.components.line_edit import LineEdit
 from InstructionX_UIKit.components.radio import RadioButton, RadioGroup
@@ -31,7 +32,9 @@ from InstructionX_UIKit.components.time_picker import TimePicker
 from InstructionX_UIKit.components.transfer import Transfer
 from InstructionX_UIKit.components.upload import UploadWidget
 
-from .common import Section, flow_row, hint_label, make_page, row
+from InstructionX_UIKit.theme import T
+
+from .common import ExamplePair, Section, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, swap_widget, with_playground
 
 
@@ -93,6 +96,88 @@ def create_checkbox_page() -> QWidget:
         CheckBox("未选中"), CheckBox("已选中", checked=True), tri,
         _disabled(CheckBox("禁用", checked=True))))
     return make_page("CheckBox 复选框", "QSS 自绘指示框，支持三态与禁用态。", [s])
+
+
+def create_hold_to_button_page() -> QWidget:
+    publish = HoldToButton(
+        "按住发布预览", title="发布预览", icon="send", color="success",
+        description="生成只读预览，组内成员可查看最新改动。",
+        name="海岸设计组", detail="3 个页面 · 2 条改动", badge="海",
+        holding_text="准备发布 · {percent}%", done_text="已确认发布",
+    )
+    remove = HoldToButton(
+        "按住删除工作区", title="删除工作区", icon="trash", color="danger",
+        description="删除后，工作区中的文件和历史版本将无法恢复。",
+        name="海岸设计组", detail="12 个文件 · 3 个版本", badge="海",
+        holding_text="再按住 {seconds} 秒删除", done_text="已确认删除",
+    )
+    settings = Section("自定义长按按钮", description=(
+        "下方按钮可独立选色和改文案。{seconds} 表示剩余秒数，{percent} 表示当前百分比。"))
+    compact = HoldToButton("按住同步", holding_text="同步准备中 · {percent}%", done_text="已确认同步",
+                           size="md", parent=settings)
+    roles = ("primary", "success", "warning", "danger")
+    colors = SegmentedControl(["主色", "成功", "警告", "危险", "自定义"], parent=settings)
+    colors.setAccessibleName("进度颜色")
+    picker = ColorPicker(T("color.primary"), parent=settings)
+    picker.setAccessibleName("自定义进度色")
+    fields = []
+    for label, text in (("待机", compact.text()), ("长按中", compact.holding_text()),
+                        ("完成", compact.done_text())):
+        edit = LineEdit(text, placeholder=label, parent=settings)
+        edit.setAccessibleName(label + "文案")
+        if label == "长按中":
+            edit.setMinimumWidth(T("space.16") * 4)
+        fields.append(edit)
+    settings.layout().addWidget(flow_row(QLabel("进度颜色"), colors, picker))
+    settings.layout().addWidget(flow_row(*(row(QLabel(e.placeholderText()), e) for e in fields)))
+    settings.layout().addWidget(compact)
+    times = (800, 1500, 3000)
+    duration = SegmentedControl(["0.8 秒", "1.5 秒", "3 秒"], current=1, parent=settings)
+    duration.setAccessibleName("长按时长")
+    reduced = CheckBox("减少动效", parent=settings)
+    clear = Button("重新体验", parent=settings)
+    status = hint_label("尚未确认，所有操作仅作演示。")
+    status.setAccessibleName("模拟操作结果")
+    settings.layout().addWidget(flow_row(QLabel("统一时长"), duration, reduced, clear))
+    settings.layout().addWidget(status)
+    examples = (publish, remove, compact)
+
+    def set_duration(index):
+        for item in examples:
+            item.set_duration(times[index])
+
+    def change_text():
+        compact.set_text(fields[0].text(), fields[2].text(), holding_text=fields[1].text())
+
+    def change_color(index):
+        compact.set_color(roles[index] if index < len(roles) else picker.color())
+
+    def pick_color(value):
+        colors.set_current(len(roles))
+        compact.set_color(value)
+
+    def reset():
+        for item in examples:
+            item.reset()
+        status.setText("尚未确认，所有操作仅作演示。")
+
+    for item in examples:
+        reduced.toggled.connect(item.set_reduced_motion)
+        item.canceled.connect(lambda: status.setText("已取消，本次操作未执行。"))
+    for edit in fields:
+        edit.textChanged.connect(change_text)
+    picker.colorChanged.connect(pick_color)
+    colors.currentChanged.connect(change_color)
+    duration.currentChanged.connect(set_duration)
+    publish.confirmed.connect(lambda: status.setText("已收到发布预览的确认，未实际发布。"))
+    remove.confirmed.connect(lambda: status.setText("已收到删除「海岸设计组」的确认，未实际删除。"))
+    compact.confirmed.connect(lambda: status.setText("自定义按钮已发出确认信号。"))
+    clear.clicked.connect(reset)
+    return make_page(
+        "HoldToButton 长按操作按钮",
+        "按住鼠标左键、空格或回车直至填满。提前松开会回退，按 Esc 立即取消。业务由调用方处理。",
+        [ExamplePair(publish, remove), settings],
+    )
 
 
 def create_radio_page() -> QWidget:
@@ -415,6 +500,7 @@ def create_form_page() -> QWidget:
 INPUT_PAGES = [
     ("button", "Button 按钮", create_button_page),
     ("icon_button", "IconButton 图标按钮", create_icon_button_page),
+    ("hold_to_button", "HoldToButton 长按操作按钮", create_hold_to_button_page),
     ("checkbox", "CheckBox 复选框", create_checkbox_page),
     ("radio", "RadioButton 单选框", create_radio_page),
     ("switch", "Switch 开关", create_switch_page),
