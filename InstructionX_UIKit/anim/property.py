@@ -28,10 +28,9 @@
 ``devicePixelRatioF`` 采样），用一个浮于目标位置的透明叠加 QWidget
 以纯 ``QPainter`` 路径施加 透明度 / 缩放 / 旋转 / 平移 / 模糊
 （预模糊级联）/ 裁剪揭示 / 辉光 / 投影；动画期间目标由
-:class:`_SnapSession` 隐藏（布局管理的目标先用同尺寸占位控件替换，
-避免隐藏触发兄弟重排），结束或 ``stop()`` 后自动还原目标可见性与
-布局位置。该路径不触碰目标的 ``pos`` / ``graphicsEffect``，在布局
-托管与绝对定位两种宿主下行为一致。
+:class:`_SnapSession` 隐藏，保留目标在布局中的位置和伸缩规则。
+结束或 ``stop()`` 后自动还原可见性和尺寸策略。动画变换只作用于
+叠加层，不替换目标的 ``graphicsEffect``。
 
 仍保留 ``QGraphicsEffect`` 的少数路径：``switch_toggle``（短促按压
 反馈，需实时反映 checked 变化）与 ``shared_element(fade=True)``；
@@ -548,8 +547,28 @@ class _SnapshotOverlay(QWidget):
         """仅长驻辉光和悬停订阅换肤，接收者随会话销毁。"""
         self._theme_glow = theme_glow
         self._on_shadow_change = on_change
+        if self.parentWidget() is not None:
+            self.parentWidget().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self._invalidate_shadow)
         TokenState.instance().token_changed.connect(self._invalidate_shadow)
+
+    def eventFilter(self, obj, event) -> bool:
+        # 目标隐藏期间 Qt 会推迟投递它的 Move 和 Resize。宿主完成排版时
+        # 同步位置，暂停中的光晕和已经停在最高点的上浮按钮也能跟随。
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest, QEvent.Show):
+            self._sync_shadow_geometry()
+        return False
+
+    def _sync_shadow_geometry(self) -> None:
+        target = self._target_ref
+        if not _shiboken_is_valid(target):
+            return
+        m = self._margin
+        bounds = target.geometry().adjusted(-m, -m, m, m)
+        if bounds != self.geometry():
+            self.setGeometry(bounds)
+            if self._hit_area is not None:
+                self._hit_area.sync()
 
     def _invalidate_shadow(self, key: str) -> None:
         if key not in ("light", "dark") and not key.startswith(
@@ -568,6 +587,7 @@ class _SnapshotOverlay(QWidget):
         target = self._target_ref
         if not _shiboken_is_valid(target):
             return
+        self._sync_shadow_geometry()
         if (self._shadow_dirty or self._pm.devicePixelRatio() != target.devicePixelRatioF()
                 or self._tw != target.width() or self._th != target.height()):
             self._shadow_dirty = False
@@ -575,10 +595,6 @@ class _SnapshotOverlay(QWidget):
             self._pm = _grab_pixmap(target)
             self._shadow_frames = None
             self._blur_cache.clear()
-            m = self._margin
-            self.setGeometry(target.geometry().adjusted(-m, -m, m, m))
-            if self._hit_area is not None:
-                self._hit_area.sync()
 
     @staticmethod
     def _draw_pm(painter: QPainter, pm: QPixmap, w: float, h: float) -> None:
@@ -720,120 +736,45 @@ class _SnapshotOverlay(QWidget):
 
 
 class _TargetHold:
-    """目标控件在快照动画期间的「占位隐藏」状态（多会话共享、引用计数）。
+    """同一控件上的快照会话共享一次隐藏，最后一个会话还原原始状态。
 
-    布局管理的目标先用同尺寸 spacer 经 ``QLayout.replaceWidget`` 替换，
-    避免隐藏触发布局重排（兄弟控件位移）；还原时换回原控件。
-
-    目标在动画期间被删除的兜底（三层，均幂等）：
-    1. ``destroyed`` 信号（真实事件循环下可靠）；
-    2. ``QEvent.DeferredDelete`` 哨兵（deleteLater 提前清理，目标仍存活、
-       可完整还原占位）；
-    3. spacer 上的看门狗定时器轮询 ``shiboken6.isValid(target)``——本机
-       PySide6 在裸 ``processEvents`` 泵（离屏测试框架）下前两层均不
-       触达，轮询是唯一可靠路径；目标死亡后仅摘除 spacer，不改引用
-       计数（会话稍后 release 时幂等）。
+    目标保留在原布局里，Qt 仍按它的拉伸系数、跨行列和高度约束排版。
+    这样窗口缩放时能取得实际几何，目标被删除后布局也能直接回收位置。
     """
 
     def __init__(self, target: QWidget):
         self.target = target
         self.was_hidden = target.isHidden()
         self.pixmap = _grab_pixmap(target)
-        self.spacer = None
         self.count = 0
-        # 缓存父对象 / 布局引用：目标在动画期间被删除后，release() 的
-        # spacer 清理不能依赖 target（target.parentWidget() 会抛
-        # RuntimeError，被 except 吞掉后 spacer.deleteLater() 永不执行，
-        # 布局里残留幽灵占位）
-        self._parent = None
-        self._layout = None
-        self._watch = None
+        self._retained = False
         parent = target.parentWidget()
-        if parent is not None:
-            lay = parent.layout()
-            if lay is not None and lay.indexOf(target) >= 0:
-                spacer = QWidget(parent)
-                # spacer 只是透明占位：全局 QSS 基座规则会把普通 QWidget
-                # 刷成不透明底色块，必须压制（否则动画期间出现实心矩形）。
-                _force_transparent(spacer)
-                spacer.setFixedSize(target.size())
-                spacer.setSizePolicy(target.sizePolicy())
-                spacer.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-                if lay.replaceWidget(target, spacer) is not None:
-                    self.spacer = spacer
-                    self._parent = parent
-                    self._layout = lay
-                    spacer.show()
-                    # 看门狗：随 spacer 一同销毁，无独立生命周期负担
-                    self._watch = QTimer(spacer)
-                    self._watch.setInterval(100)
-                    self._watch.timeout.connect(self._poll_target)
-                    self._watch.start()
-                else:
-                    spacer.deleteLater()
-        target.setVisible(False)
-
-    def _poll_target(self) -> None:
-        """看门狗：目标已销毁则摘除 spacer（不触碰引用计数）。"""
-        if _shiboken_is_valid(self.target):
-            return
-        if self._watch is not None:
-            self._watch.stop()
-            self._watch = None
-        spacer, self.spacer = self.spacer, None
-        if spacer is not None:
-            lay = self._layout
-            if lay is not None:
-                try:
-                    lay.removeWidget(spacer)
-                except RuntimeError:
-                    pass
-            spacer.deleteLater()
+        if not self.was_hidden and parent is not None and parent.layout() is not None:
+            policy = target.sizePolicy()
+            if not policy.retainSizeWhenHidden():
+                policy.setRetainSizeWhenHidden(True)
+                target.setSizePolicy(policy)
+                self._retained = True
+        target.hide()
 
     def release(self, end_hidden=None) -> None:
-        """引用计数减一；归零时还原目标可见性与布局占位。"""
+        """只恢复本次修改的占位标志，保留调用方在动画期间调整的其他策略。"""
         self.count -= 1
         if end_hidden is not None:
             self.was_hidden = bool(end_hidden)
-        if self.count > 0:
-            return
-        if self._watch is not None:
-            self._watch.stop()
-            self._watch = None
         target = self.target
-        try:
-            target._uik_snap_hold = None
-        except RuntimeError:
-            pass  # 目标已销毁：仅清理内部标记，余下工作只涉及 spacer 与布局
-        spacer, self.spacer = self.spacer, None
-        if spacer is not None:
-            lay = self._layout
-            if lay is not None:
-                try:
-                    lay.replaceWidget(spacer, target)
-                except RuntimeError:
-                    # 目标已销毁无法换回：仅把 spacer 摘出布局再销毁，
-                    # 保证布局不残留幽灵占位
-                    try:
-                        lay.removeWidget(spacer)
-                    except RuntimeError:
-                        pass
-            spacer.deleteLater()
-        try:
-            target.setHidden(self.was_hidden)
-        except RuntimeError:
-            pass
+        if self.count or not _shiboken_is_valid(target):
+            return
+        target._uik_snap_hold = None
+        if self._retained:
+            policy = target.sizePolicy()
+            policy.setRetainSizeWhenHidden(False)
+            target.setSizePolicy(policy)
+        target.setHidden(self.was_hidden)
 
 
 class _DeleteGuard(QObject):
-    """目标控件的删除哨兵：捕获 ``QEvent.DeferredDelete`` 提前执行清理。
-
-    真实事件循环下 ``deleteLater()`` 的 DeferredDelete 事件经 sendEvent
-    派发、必经事件过滤器（实测确认）；此时目标仍存活，可以完整还原
-    占位（replaceWidget 换回原控件）后再删除——比 ``destroyed`` 信号
-    的清理更干净。哨兵 parent 到目标控件，随目标一同销毁，无额外
-    生命周期负担。
-    """
+    """捕获延迟删除，在目标尚有效时释放会话和同级叠加层。"""
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -917,6 +858,8 @@ class _SnapSession:
         overlay, self.overlay = self.overlay, None
         if overlay is not None:
             try:
+                if overlay.parentWidget() is not None:
+                    overlay.parentWidget().removeEventFilter(overlay)
                 overlay._on_shadow_change = None
                 overlay._shadow_frames = None
                 overlay.on_leave = None
@@ -1512,7 +1455,7 @@ class _HoverLiftFilter(QObject):
         if ov._margin != margin:
             ov._margin = margin
             ov._shadow_frames = None
-            ov.setGeometry(self._target.geometry().adjusted(-margin, -margin, margin, margin))
+            ov._sync_shadow_geometry()
         self._apply(self._k)
 
     def _lift(self) -> None:
