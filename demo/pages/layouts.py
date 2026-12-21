@@ -11,7 +11,6 @@ from collections import deque
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtWidgets import QWidget
 
-from InstructionX_UIKit.layouts.card_grid import create_card_grid
 from InstructionX_UIKit.layouts.centered_container import create_centered_container
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
@@ -34,7 +33,8 @@ def _build_holy_grail() -> QWidget:
 
 
 def _build_card_grid() -> QWidget:
-    return create_card_grid(items=samples.CARD_GRID_ITEMS)
+    from .presets.templates import Templates
+    return Templates()
 
 
 def _build_single_column() -> QWidget:
@@ -202,7 +202,7 @@ _LAYOUTS = [
      _build_top_nav_bar, 520),
     ("holy_grail", "圣杯布局", "在左栏切换草稿，中间编辑正文，右栏核对进度。拖动分隔线可调节各栏宽度。",
      _build_holy_grail, 560),
-    ("card_grid", "卡片网格", "按断点 1 / 2 / 3 / 4 列自适应的卡片网格。",
+    ("card_grid", "卡片网格", "按缩略图查找布局。点击卡片预览或「打开」进入教程，返回后保留收藏和当前宽度。",
      _build_card_grid, 560),
     ("single_column", "单列堆叠", "阅读一篇有封面的手记，切换正文字号并收藏。宽屏下版心最大为 760 像素。",
      _build_single_column, 560),
@@ -230,7 +230,11 @@ _LAYOUTS = [
 def _make(key: str) -> QWidget:
     for k, title, desc, factory, height in _LAYOUTS:
         if k == key:
-            return make_page(title, desc, [LayoutPreview(factory(), height)])
+            example = factory()
+            page = make_page(title, desc, [LayoutPreview(example, height)])
+            if hasattr(example, "navigate_requested"):
+                page.navigate_requested = example.navigate_requested
+            return page
     raise KeyError(f"未知布局: {key}")
 
 
