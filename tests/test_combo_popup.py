@@ -16,7 +16,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QVBoxLayout, QWidget
 from shiboken6 import delete
 
-from InstructionX_UIKit.components import AutoComplete, ComboBox
+from InstructionX_UIKit import DensityManager
+from InstructionX_UIKit.components import AutoComplete, ComboBox, DropdownButton
+from InstructionX_UIKit.tokens import DENSITY_PROFILES
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
@@ -81,6 +83,38 @@ def check_suggestions(field):
         popup.hide()
 
 
+def check_density(host, combo, button):
+    manager = DensityManager(host)
+    menu = button.menu()
+    for name in (None, "compact", "standard", "touch", "compact"):
+        if name:
+            manager.apply(name)
+        height = DENSITY_PROFILES[name or "standard"].row_height
+        menu.popup(button.mapToGlobal(QPoint(0, button.height())))
+        try:
+            wait_for_scene(menu.isVisible, "菜单显示")
+            actions = menu.actions()
+            rects = [menu.actionGeometry(action) for action in actions]
+            for previous, current in zip(rects, rects[1:]):
+                assert current.top() > previous.bottom(), (name, previous, current)
+            for action, rect in zip(actions, rects):
+                assert rect.height() == max(menu.fontMetrics().height(), height), (name, rect)
+                assert menu.actionAt(rect.center()) is action
+            assert actions[1].defaultWidget().height() == rects[1].height()
+        finally:
+            menu.hide()
+        if name:
+            combo.setCurrentIndex(0)
+            combo.showPopup()
+            try:
+                rows = check_rows(combo.view())
+                assert rows[0].height() == max(combo.view().fontMetrics().height(), height)
+                assert rows[combo.maxVisibleItems()].top() >= combo.view().viewport().height()
+            finally:
+                combo.hidePopup()
+    print("[通过] 默认与三档密度的菜单行高、危险操作、禁用操作及下拉列表命中区")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -106,7 +140,12 @@ def main():
         menu.addAction("操作")
         completion = AutoComplete(data, parent=host)
         layout.addWidget(completion)
-        host.resize(360, 220)
+        button = DropdownButton("更多操作", host)
+        button.add_item("open", "打开文件")
+        button.add_item("remove", "移除文件", danger=True)
+        button.add_item("disabled", "暂不可用", enabled=False)
+        layout.addWidget(button)
+        host.resize(360, 300)
         host.show()
         try:
             wait_for_scene(host.windowHandle().isExposed, "下拉框宿主显示")
@@ -123,6 +162,7 @@ def main():
                 check_combo(ordinary)
                 ordinary.set_items(data)
                 print(f"[通过] {mode} 首次弹出、命中边界、滚动至末项、重开、重置、搜索补全")
+            check_density(host, ordinary, button)
         finally:
             host.close()
             delete(host)
