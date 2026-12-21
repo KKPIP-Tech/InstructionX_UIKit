@@ -66,6 +66,17 @@ def main():
     assert len(cards.attachments()) == 5
     label = next(w for w in page.findChildren(QLabel) if w.accessibleName() == "附件操作结果")
     assert "模拟提交 2 字" in label.text()
+    # 同一窗口折叠或展开手册侧栏，预览应依据可用空间重新排列且不重建编辑器。
+    window.resize(1600, 840)
+    QTest.qWait(130)
+    for wide in (False, True, False):
+        if wide != window._sidebar.isHidden():
+            window._nav_toggle.click()
+        QTest.qWait(100)
+        beside = cards.mapTo(page, cards.rect().topLeft()).x() > chips.mapTo(page, chips.rect().topRight()).x()
+        assert beside == wide and chips.text() == "独立草稿" and not page.horizontalScrollBar().maximum()
+        if wide:
+            assert all(c.width() >= c.sizeHint().width() for c in (chips, cards))
     window.resize(1820, 840)
     QTest.qWait(160)
     assert cards.mapTo(page, cards.rect().topLeft()).x() > chips.mapTo(page, chips.rect().topRight()).x()
