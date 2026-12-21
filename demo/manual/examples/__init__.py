@@ -11,7 +11,7 @@ from typing import Callable
 
 from PySide6.QtWidgets import QWidget
 
-from . import display, feedback, inputs
+from . import data, display, feedback, inputs
 
 
 @dataclass(frozen=True)
@@ -56,5 +56,5 @@ def _entries(module: ModuleType):
 @lru_cache(maxsize=1)
 def lessons() -> dict[str, Lesson]:
     """索引不创建窗口。仅在点击运行时实例化示例。"""
-    modules = (display, feedback, inputs)
+    modules = (data, display, feedback, inputs)
     return {key: entry for module in modules for key, entry in _entries(module)}
