@@ -63,6 +63,7 @@ from .time_picker import TimePicker
 from .timeline import Timeline
 from .tooltip import set_tooltip
 from .tour import Tour
+from .trace_waterfall import TraceSpan, TraceStats, TraceWaterfall
 from .transfer import Transfer
 from .tree import Tree
 from .tree_table import TreeTable
