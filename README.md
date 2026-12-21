@@ -19,8 +19,8 @@
 - **实时数据接入**支持通过 `chart.stream()` 从采集线程写入定长环形缓冲。界面按刷新节奏读取一致的窗口快照，写满时丢弃最旧的点，恢复显示时只提交最新窗口。
 - **蓝图节点图**：类 UE5 Blueprint / ComfyUI 的节点图编辑器，支持右键建节点、引脚拖线、类型校验、序列化与执行状态模拟。
 - **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器、JSON 编辑器和 Markdown 源码／预览编辑器。
-- **完整图标库**：内置 Iconoir v7.12.1 的 1,383 Regular + 288 Solid（共 1,671 个 SVG），提供 `Icon` / `get_icon` / `get_pixmap` / `icon_svg` / `search_icons` / `icon_names` 接口，可设置尺寸、颜色与描边宽度；Demo「设计令牌 → 图标库」可搜索、过滤与预览全部图标。
-- **职责分离**由调用方通过 API 提供内容。独立演示程序 `demo/` 有 **15 类、107 页**，所有示例数据和业务处理都留在 Demo 中。
+- **完整图标库**：内置 Iconoir v7.12.1 的 1,383 Regular + 288 Solid（共 1,671 个 SVG），提供 `Icon` / `get_icon` / `get_pixmap` / `icon_svg` / `search_icons` / `icon_names` 接口，可设置尺寸、颜色与描边宽度；Demo「设计基础 → 图标库」可搜索、过滤与预览全部图标。
+- **原生开发手册**提供 **15 类、107 个主条目**，支持按组件、方法和信号检索，查看交互、代码与接口。UIKit 从调用方接收内容，示例数据和业务处理都在 `demo/` 中。
 
 ## 界面预览
 
@@ -90,13 +90,20 @@ tm.set_mode("dark")   # 或 tm.toggle() 亮暗互切
 
 ## 运行 Demo
 
+在仓库根目录启动开发手册。环境已由 uv 同步时可直接运行以下命令。
+
 ```bash
-python main.py
+uv run --no-sync main.py
 ```
 
-点击左侧搜索框下方的 **「本轮新增（22）」**，即可筛选[相对 dev 新增的公开界面类](docs/USAGE.md#本轮新增界面类)。输入中文名称或英文类名，按回车打开页面。选择「查看全部页面」或清空搜索可返回完整目录。顶栏可切换亮暗主题。
+已在虚拟环境中安装依赖时也可以运行 `python main.py`。
 
-「桌面扩展 → UIKit Showcase Workbench」演示如何组合工作区、数据、图表、蓝图、编辑器、日志与任务。各组件的独立页提供最小调用示例。
+- **第一次使用**　打开「快速开始」，运行保存按钮示例，观察 `clicked` 和 `set_loading()` 如何配合。切换「核心代码」和「完整脚本」后，复制的是当前看到的代码。
+- **查控件或接口**　按 `Ctrl+K` 聚焦搜索框，在 macOS 上使用 `⌘K`。试着输入 `AttachmentComposer.set_tool_widget` 并按回车，查看参数、使用条件和导入语句。选择「新增组件（22）」可筛出[相对 dev 新增的公开界面类](docs/USAGE.md#本轮新增界面类)，选择「查看全部」可恢复目录。
+- **试动效和图表**　搜索 `QDial`、`CheckDraw` 或「折线图」进入单项演示。动效和图表的代码会跟随参数调整。点击「返回全部示例」可回到总览。
+- **搭建界面**　在「布局预设」里用自适应、768 px、390 px 三种预览检查重排。打开「扩展与集成 → 组合工作台」，查看数据、图表、蓝图、编辑器、日志和任务如何协作。
+
+顶栏可切换亮暗主题。手册按需创建页面，保留已打开页面的输入和阅读位置。详见[操作与快捷键](docs/USAGE.md#21-使用开发手册)。
 
 **图表页的巨量数据演示**默认展示 150 万点，允许选择 5 万到 500 万点。Demo 默认在后台生成 50 万点及以上的静态数据，连续调整参数时仅保留最后一个待处理请求。曲线进入可见区域且滚动停稳后，读数显示采样后的绘制点数、QPainter 参考绘制耗时与实际后端。开启「实时滚动流」可模拟目标速率约 1000 点/秒的传感器。切页或最小化时暂停采集，返回后沿用原会话。`benchmark()` 的 `gpu_ms` 仅用于接口兼容。参考绘制、入图间隔和 `frameSwapped` 均不能单独证明实际呈现帧率。
 
@@ -132,7 +139,10 @@ python main.py
 │   │   └── pyramid.py           #   分层采样金字塔（可选组件，默认不接入）
 │   ├── blueprint/               # 蓝图节点图（模型 / 画布 / 连线 / 菜单 / 执行模拟）
 │   └── code_editor/             # 仿 VS Code 代码编辑器（高亮 / 小地图 / Diff）
-├── demo/                        # 独立 Demo 程序（15 类、107 页，按需加载）
+├── demo/                        # 原生开发手册（15 类、107 个主条目，按需加载）
+│   ├── manual/                 # 分类、检索、教程源码和接口参考
+│   ├── pages/                  # 交互示例、布局场景和演示数据
+│   └── assets/                 # 品牌图标
 ├── docs/                        # Design.md（设计规范）/ USAGE.md（使用手册）/ screenshots/
 ├── main.py                      # Demo 启动入口
 └── requirements.txt
@@ -175,7 +185,7 @@ InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-
 
 感谢以下开源项目与社区的工作。
 
-- **[Iconoir](https://github.com/iconoir-icons/iconoir)**：本项目 `icons.py` 的主图标来源。Iconoir 由 Luca Burgio 创建，采用 MIT License；已内置 v7.12.1 完整图标集（1,383 Regular + 288 Solid，共 1,671 个），统一使用 Iconoir 原名，也可通过 `get_icon("iconoir:<名称>")` 显式入口；左侧「设计令牌 → 图标库」可视化全部图标，并支持调色盘实时换色。
+- **[Iconoir](https://github.com/iconoir-icons/iconoir)**：本项目 `icons.py` 的主图标来源。Iconoir 由 Luca Burgio 创建，采用 MIT License；已内置 v7.12.1 完整图标集（1,383 Regular + 288 Solid，共 1,671 个），统一使用 Iconoir 原名，也可通过 `get_icon("iconoir:<名称>")` 显式入口；左侧「设计基础 → 图标库」可视化全部图标，并支持调色盘实时换色。
 - **Qt for Python / PySide6**、**qrcode**、**Pillow**、**matplotlib**、**numpy**、**Mermaid** 等运行时依赖；它们让本项目的 GUI、二维码、公式、数据处理与图表渲染成为可能。
 
 完整的来源、版本、许可证文本和维护约定见 **[THIRD-PARTY.md](THIRD-PARTY.md)**。
