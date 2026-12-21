@@ -1788,11 +1788,16 @@ a {{ color: {T("color.primary")}; }}
             scratch.setMarkdown(".\n\n" + processed)
             cur = QTextCursor(scratch)
             first = scratch.firstBlock().next()
+            # 删除临时段落会让后面的首个空行继承正文字体，必须保留 Qt
+            # 为代码空行指定的字族和字号，避免不同字体下行高发生变化。
+            first_format = first.charFormat() if first.isValid() else None
             if first.isValid():
                 cur.setPosition(first.position(), QTextCursor.KeepAnchor)
             else:
                 cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
             cur.removeSelectedText()
+            if first_format is not None:
+                cur.setBlockCharFormat(first_format)
         else:
             scratch.setMarkdown(processed)
         html = scratch.toHtml()
