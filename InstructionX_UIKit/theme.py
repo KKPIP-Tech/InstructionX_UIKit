@@ -34,6 +34,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
+from shiboken6 import isValid
 
 from ._misans import register_fonts
 from .tokens import DARK, DENSITY_PROFILES, LIGHT, TokenState, _ui_font
@@ -108,6 +109,7 @@ class ThemeManager(QObject):
         self._effective_mode = "light"
         self._app = None  # 已 apply 过的 QApplication（弱语义，仅用于自动重应用）
         self._system_hints = None
+        self._fusion_style = None
 
     # -- 单例 ------------------------------------------------------------
     @classmethod
@@ -168,12 +170,17 @@ class ThemeManager(QObject):
         TokenState.instance()._sync_mode(self._effective_mode)
         tokens = self.tokens
         register_fonts(app)
-        app.setStyle("Fusion")
+        font = _build_font(tokens)
+        # 重装基础风格会把已有菜单与列表重置成系统字体。换肤只刷新调色板
+        # 和样式表，首次应用或调用方换掉基础风格时才安装 Fusion。
+        if self._fusion_style is None or not isValid(self._fusion_style):
+            self._fusion_style = app.setStyle("Fusion")
+            app.setFont(font)
         app.setPalette(_build_palette(tokens))
         app.setStyleSheet(build_qss(tokens))
         # Qt 首次安装样式表代理会重置菜单、列表等控件的分类字体。
         # 统一在代理就绪后应用字族与栅格化偏好，避免首开与换肤后字体不同。
-        app.setFont(_build_font(tokens))
+        app.setFont(font)
 
     def _bind_system_theme(self, app: QApplication) -> None:
         """监听 Qt 系统色彩提示，保持 system 模式可热更新。"""
