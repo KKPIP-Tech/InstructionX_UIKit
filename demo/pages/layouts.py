@@ -20,7 +20,6 @@ from InstructionX_UIKit.layouts.master_detail import create_master_detail
 from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 from InstructionX_UIKit.layouts.single_column import create_single_column
-from InstructionX_UIKit.layouts.split_panel import create_split_panel
 from InstructionX_UIKit.layouts.waterfall import create_waterfall
 
 from . import layout_samples as samples
@@ -59,10 +58,8 @@ def _build_master_detail() -> QWidget:
 
 
 def _build_split_panel() -> QWidget:
-    return create_split_panel(
-        **samples.SPLIT_PANEL,
-        content=samples.build_split_panel_content(),
-    )
+    from .presets.reader import Reader
+    return Reader()
 
 
 def _build_dashboard_grid() -> QWidget:
@@ -213,8 +210,8 @@ _LAYOUTS = [
      _build_sidebar_layout, 560),
     ("master_detail", "列表-详情", "左列表右详情，窄断点自动堆叠。",
      _build_master_detail, 560),
-    ("split_panel", "分栏面板", "QSplitter 2-3 栏，记忆拖拽比例。",
-     _build_split_panel, 560),
+    ("split_panel", "分栏面板", "从目录和条目进入文章，标记阅读进度。拖动分隔线，或收窄到单栏继续阅读。",
+     _build_split_panel, 456),
     ("dashboard_grid", "仪表盘网格", "12 列网格，卡片跨 3 / 4 / 6 / 12 列。",
      _build_dashboard_grid, 640),
     ("hero_section", "英雄区", "大标题 + 副文案 + 双按钮 + 右侧插图占位。",

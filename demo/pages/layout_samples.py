@@ -163,37 +163,6 @@ MASTER_DETAIL = dict(
 )
 
 # ---------------------------------------------------------------------------
-# 分栏面板
-# ---------------------------------------------------------------------------
-
-SPLIT_PANEL = dict(
-    nav_items=("工作台", "项目", "数据", "设置"),
-    list_items=("季度总结", "里程碑计划", "评审纪要", "发布检查单",
-                "访谈记录", "迭代草稿"),
-)
-
-
-def build_split_panel_content() -> QWidget:
-    """分栏面板内容区示例：标题 + 色块 + 说明。"""
-    panel = QWidget()
-    lay = QVBoxLayout(panel)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(T("space.3"))
-    title = QLabel("内容区")
-    apply_token_font(title, "font.title.md", "font.weight.semibold")
-    lay.addWidget(title)
-    chip = TokenColorChip("color.primary.subtle", "radius.md")
-    chip.setMinimumHeight(T("space.16") + T("space.8"))
-    lay.addWidget(chip)
-    note = QLabel("拖动分栏手柄调整栏宽，本布局会记忆调整后的比例；"
-                  "窗口尺寸变化时按比例重新分配。窄断点下依次隐藏导航栏与列表栏。")
-    note.setProperty("role", "secondary")
-    note.setWordWrap(True)
-    lay.addWidget(note)
-    lay.addStretch(1)
-    return panel
-
-# ---------------------------------------------------------------------------
 # 仪表盘网格
 # ---------------------------------------------------------------------------
 
