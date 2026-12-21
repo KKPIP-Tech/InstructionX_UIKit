@@ -95,6 +95,9 @@ def restore_geometry(window: QWidget, geometry, screen: QScreen | None, *, frame
             window._uik_fit_on_show = guard
             window.installEventFilter(guard)
     _apply(window, geometry, screen, frame)
+    adaptation = getattr(window, "_uik_screen_adaptation", None)
+    if adaptation is not None:
+        adaptation.reset()
     if guard is not None:
         guard.frame_request = window.geometry() if frame and window.windowHandle() is None else None
         guard.system_position = None

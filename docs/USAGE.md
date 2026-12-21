@@ -1461,6 +1461,23 @@ dock.collapse_auto_hide()
 dock.reveal_auto_hide()
 ```
 
+#### 不同缩放比例的显示器
+
+`FloatingPanel` 与浮动的 `AutoHideDockWidget` 默认随显示器调整。宿主可以为自己的
+顶层窗口单独启用 `set_screen_adaptation(window)`。在窗口创建后调用即可，不会提前
+创建窗口句柄。传入 `False` 停用并解除监听。
+
+```python
+from InstructionX_UIKit import set_screen_adaptation
+
+set_screen_adaptation(window)
+```
+
+系统负责拖动和窗口贴靠。切换屏幕、缩放比例或工作区后，组件根据当前屏幕可用区和
+窗口边框校正逻辑尺寸。可用区较小时暂时缩小，返回宽屏后恢复原尺寸。调用方设置的
+最小尺寸、布局恢复和主动调整大小优先。最大化、全屏、最小化期间不改写窗口。
+窗口可保留跨屏放置，系统窗口管理器决定最终位置。
+
 多窗口工作区使用 `WorkspaceWindowManager` 管理宿主提供的顶层 QWidget。布局模型
 保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态。`WindowPlacement.geometry`
 沿用含系统边框的桌面逻辑坐标。Dock 浮动几何和 `FloatingPanel.geometry_state()`
