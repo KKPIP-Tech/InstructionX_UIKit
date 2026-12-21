@@ -71,7 +71,10 @@ class _ScreenAdaptation(QObject):
             self._preferred = window.size()
         self.align_size(window.size())
         self._bindings.append((handle, handle.screenChanged.connect(self._screen_changed)))
-        self._screen_changed(window_screen(handle))
+        # 无头平台的虚拟屏幕通常只有 800×800。首次显示保留调用方指定的
+        # 画布尺寸，仍监听后续显式的显示器和可用区变动。
+        desktop = QGuiApplication.platformName() not in ("offscreen", "minimal", "minimalegl")
+        self._screen_changed(window_screen(handle), fit=desktop)
 
     def align_size(self, size):
         """只调整 XCB 的默认步长基准，不改宿主设置的网格或最小尺寸。"""
@@ -104,14 +107,15 @@ class _ScreenAdaptation(QObject):
             if previous is handle and handle.baseSize() == applied:
                 handle.setBaseSize(original)
 
-    def _screen_changed(self, screen):
+    def _screen_changed(self, screen, *, fit=True):
         if len(self._bindings) > 1:
             previous, connection = self._bindings.pop()
             if isValid(previous):
                 QObject.disconnect(connection)
         if screen is not None:
             self._bindings.append((screen, screen.availableGeometryChanged.connect(self._schedule)))
-            self._schedule()
+            if fit:
+                self._schedule()
 
     def _schedule(self):
         window = self.parent()
