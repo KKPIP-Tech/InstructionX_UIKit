@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QMenu, QVBoxLayout, QWidget
 from shiboken6 import delete
 
 from InstructionX_UIKit.components import AutoComplete, ComboBox
@@ -21,9 +21,18 @@ from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
+def check_font(widget):
+    font = widget.font()
+    original = QApplication.font()
+    assert font.families() == original.families(), (type(widget).__name__, font.families())
+    assert font.hintingPreference() == original.hintingPreference()
+    assert font.styleStrategy() == original.styleStrategy()
+
+
 def check_rows(view):
     wait_for_scene(lambda: view.isVisible() and view.viewport().height() > 0, "候选列表显示")
     QApplication.processEvents()
+    check_font(view)
     model = view.model()
     indexes = [model.index(row, 0) for row in range(model.rowCount())]
     rects = [view.visualRect(index) for index in indexes]
@@ -93,14 +102,18 @@ def main():
         for combo in boxes:
             combo.setMaxVisibleItems(7)
             layout.addWidget(combo)
+        menu = QMenu(host)
+        menu.addAction("操作")
         completion = AutoComplete(data, parent=host)
         layout.addWidget(completion)
         host.resize(360, 220)
         host.show()
         try:
             wait_for_scene(host.windowHandle().isExposed, "下拉框宿主显示")
-            for mode in ("light", "dark"):
+            for mode in ("light", "dark", "light"):
                 theme.set_mode(mode)
+                menu.ensurePolished()
+                check_font(menu)
                 for combo in boxes:
                     combo.setCurrentIndex(0)
                     check_combo(combo)
