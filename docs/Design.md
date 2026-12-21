@@ -323,7 +323,7 @@ Popover、Tour 气泡和 Dialog 的投影留白与正文内边距分开计算。
 | 单列堆叠 SingleColumn | 内容限宽 760 居中，宽度自适应 | 同左 | 同左 | 同左 |
 | 侧边栏 SidebarLayout | 侧栏折叠为 56px 图标栏 | 同 xs | 侧栏展开 208px | 同 md |
 | 列表-详情 MasterDetail | 垂直堆叠 | 同 xs | 水平分栏（QSplitter 可调） | 同 md |
-| 分栏面板 SplitPanel | 单栏 | 2 栏 | 3 栏 | 3 栏 |
+| 分栏面板 SplitPanel | 单栏、菜单和条目选择器 | 2 栏和菜单 | 3 栏 | 3 栏 |
 | 仪表盘网格 DashboardGrid | 全部卡片通栏（跨 12）逐行堆叠 | 同 xs | 统计卡跨 6（2x2）+ 跨 8/4 + 跨 6/6 + 通栏 | 统计卡跨 3（1x4）+ 跨 8/4 + 跨 6/6 + 通栏 |
 | 英雄区 HeroSection | 上下排布（文案在上） | 同 xs | 左右排布（文案左、插图右） | 同 md |
 | 居中容器 CenteredContainer | 1 列 | 2 列 | 3 列 | 3 列 |
