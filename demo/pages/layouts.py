@@ -13,7 +13,6 @@ from PySide6.QtWidgets import QWidget
 
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
-from InstructionX_UIKit.layouts.master_detail import create_master_detail
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 
 from . import layout_samples as samples
@@ -50,7 +49,8 @@ def _build_sidebar_layout() -> QWidget:
 
 
 def _build_master_detail() -> QWidget:
-    return create_master_detail(**samples.MASTER_DETAIL)
+    from .presets.review import Inbox
+    return Inbox()
 
 
 def _build_split_panel() -> QWidget:
@@ -208,7 +208,7 @@ _LAYOUTS = [
      _build_single_column, 560),
     ("sidebar_layout", "侧边栏布局", "左侧导航 + 右侧内容，可折叠为图标栏。",
      _build_sidebar_layout, 560),
-    ("master_detail", "列表-详情", "左列表右详情，窄断点自动堆叠。",
+    ("master_detail", "列表-详情", "选择待审阅的条目、写下批注并标记完成。窄屏下列表在上，详情在下。",
      _build_master_detail, 560),
     ("split_panel", "分栏面板", "从目录和条目进入文章，标记阅读进度。拖动分隔线，或收窄到单栏继续阅读。",
      _build_split_panel, 456),
