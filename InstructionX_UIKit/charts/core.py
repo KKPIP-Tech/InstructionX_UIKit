@@ -51,7 +51,8 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from ..theme import T, ThemeManager
-from ..tokens import DURATION, EASING
+from ..tokens import DURATION, EASING, TokenState
+from .._shadow import PathShadow, shadow_margin
 from .._metrics import MetricRing
 from .._resize_preview import ResizePreview
 from ._utils import warn_once
@@ -778,7 +779,7 @@ class Tooltip:
     - trigger=item：命中单个数据点（系列 hit_test）；
     - trigger=axis：类别轴按类别取值，数值轴上的折线和散点查找最近横坐标。
       十字线经 ``coord.paint_tooltip_marker`` 绘制；
-    - 浮层框自绘：圆角 + 近似阴影（多层低透明度扩散圆角矩形），跟随鼠标。
+    - 按 shadow.sm 令牌绘制跟随鼠标的圆角浮层，边缘自动翻转。
     """
 
     def __init__(self, chart: "ChartWidget", opt: dict = None):
@@ -789,6 +790,7 @@ class Tooltip:
         self._pos = QPointF()        # 鼠标位置（跟随）
         self._marker_pos = None      # 十字线锚点（None 用 _pos）
         self._lines = []             # [(QColor, name, value_str)]
+        self._shadow = PathShadow("sm")
 
     def set_option(self, opt: dict) -> None:
         if isinstance(opt, dict):
@@ -823,67 +825,64 @@ class Tooltip:
         self._lines = []
         self._marker_pos = None
 
-    # -- 绘制 -------------------------------------------------------------
+    def _layout(self):
+        """两种视口共用提示框、标记点与文字行的逻辑坐标。"""
+        font = chart_font(T("font.xs"))
+        fm = QFontMetricsF(font)
+        pad_x, pad_y, line_gap, dot = 10.0, 8.0, 3.0, 8.0
+        line_h = fm.height()
+        rows = [(color, f"{name}: {value}" if name else str(value))
+                for color, name, value in self._lines]
+        text_w = max((fm.horizontalAdvance(t) for _, t in rows), default=0.0)
+        w = pad_x * 2 + (dot + 5 if any(c is not None for c, _ in rows) else 0) + text_w
+        h = pad_y * 2 + len(rows) * line_h + max(0, len(rows) - 1) * line_gap
+        margin = shadow_margin("sm")
+
+        def place(mouse, span, limit):
+            # 空间不足时优先保住正文，只收窄投影留白。
+            inset = min(margin, max(0.0, (limit - span) / 2))
+            start = mouse + 14
+            if start + span > limit - inset:
+                start = mouse - span - 14
+            return min(max(start, inset), max(inset, limit - span - inset))
+
+        box = QRectF(place(self._pos.x(), w, self.chart.width()),
+                     place(self._pos.y(), h, self.chart.height()), w, h)
+        ty = box.top() + pad_y
+        lines = []
+        for color, label in rows:
+            tx = box.left() + pad_x
+            marker = None
+            if color is not None:
+                marker = QRectF(tx, ty + (line_h - dot) / 2, dot, dot)
+                tx += dot + 5
+            bounds = QRectF(tx, ty, box.right() - pad_x - tx, line_h)
+            lines.append((color, marker, label, bounds))
+            ty += line_h + line_gap
+        return box, float(T("radius.md")), font, lines
+
     def paint(self, p: QPainter) -> None:
         if not self.shown or not self.active:
             return
-        # 十字线 / 指示线
         marker = self._marker_pos if self._marker_pos is not None else self._pos
         coord = self.chart.primary_coord()
         if coord is not None:
             coord.paint_tooltip_marker(p, marker)
 
         p.save()
-        font = chart_font(T("font.xs"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
-        pad_x, pad_y, line_gap, dot = 10.0, 8.0, 3.0, 8.0
-        line_h = fm.height()
-        rows = []
-        for color, name, value in self._lines:
-            label = f"{name}: {value}" if name else str(value)
-            rows.append((color, label))
-        text_w = max((fm.horizontalAdvance(t) for _, t in rows), default=0.0)
-        w = pad_x * 2 + (dot + 5 if any(c is not None for c, _ in rows) else 0) + text_w
-        h = pad_y * 2 + len(rows) * line_h + max(0, len(rows) - 1) * line_gap
-        # 跟随鼠标：右侧偏移，越界翻转 / 收敛
-        area = QRectF(0, 0, self.chart.width(), self.chart.height())
-        x = self._pos.x() + 14
-        y = self._pos.y() + 14
-        if x + w > area.right() - 4:
-            x = self._pos.x() - w - 14
-        if y + h > area.bottom() - 4:
-            y = self._pos.y() - h - 14
-        x = min(max(x, 4.0), max(4.0, area.right() - w - 4))
-        y = min(max(y, 4.0), max(4.0, area.bottom() - h - 4))
-        box = QRectF(x, y, w, h)
-        radius = float(T("radius.md"))
-        # 近似阴影：三层外扩低透明度圆角矩形
-        shadow_c = QColor(T("color.text.primary"))
-        for i, alpha in ((6, 16), (4, 22), (2, 30)):
-            sc = QColor(shadow_c)
-            sc.setAlpha(alpha)
-            p.setPen(Qt.NoPen)
-            p.setBrush(sc)
-            p.drawRoundedRect(box.translated(0, 2).adjusted(-i / 2, -i / 2, i / 2, i / 2),
-                              radius + i / 2, radius + i / 2)
-        # 浮层本体
+        box, radius, font, lines = self._layout()
+        self._shadow.draw_panel(p, box, radius)
         p.setBrush(QColor(T("color.bg.elevated")))
         p.setPen(QPen(QColor(T("color.border")), 1))
         p.drawRoundedRect(box, radius, radius)
-        # 文本行（缩进仅对带圆点的行生效；标题行 color 为 None 不缩进）
-        ty = box.top() + pad_y
-        for color, label in rows:
-            tx = box.left() + pad_x
-            if color is not None:
+        p.setFont(font)
+        for color, dot, label, bounds in lines:
+            if dot is not None:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(color))
-                p.drawEllipse(QRectF(tx, ty + line_h / 2 - dot / 2, dot, dot))
-                tx += dot + 5
+                p.drawEllipse(dot)
             p.setPen(QColor(T("color.text.primary")))
-            p.drawText(QRectF(tx, ty, box.right() - pad_x - tx, line_h),
-                       Qt.AlignLeft | Qt.AlignVCenter, label)
-            ty += line_h + line_gap
+            p.drawText(bounds, Qt.AlignLeft | Qt.AlignVCenter, label)
         p.restore()
 
 
@@ -961,6 +960,11 @@ class ChartWidget(QWidget):
         self._theme_slot = self._on_theme_changed
         ThemeManager.instance().theme_changed.connect(self._theme_slot)
         self.destroyed.connect(self._disconnect_theme)
+        TokenState.instance().token_changed.connect(self._on_tooltip_token)
+
+    def _on_tooltip_token(self, key: str) -> None:
+        if key == "shadow.sm" and self.tooltip.active:
+            self.update()
 
     def _disconnect_theme(self, *_args) -> None:
         """销毁路径显式断开主题单例信号连接（保守处理，见 §七.21）。"""
