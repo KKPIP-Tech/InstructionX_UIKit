@@ -121,10 +121,30 @@ def _draw_slices(painter: QPainter, image: QImage, target: QRectF,
                   transform.m11(), transform.dx())
     ys = segments(image.height(), full_height, target.y(), target.height(),
                   transform.m22(), transform.dy())
+    # 大幅辉光的渐变只沿直边的法线变化。源图与输出的设备像素一一对应
+    # 时，重复一小段同色行列可避免在整条边上反复双线性插值。
+    mapped = transform.mapRect(target)
+    tiled = (center and transform.isAffine() and not transform.isRotating()
+             and transform.m11() == transform.m22() == image.devicePixelRatio()
+             and abs(mapped.width() - full_width) < 1e-6
+             and abs(mapped.height() - full_height) < 1e-6
+             and abs(mapped.x() - round(mapped.x())) < 1e-6
+             and abs(mapped.y() - round(mapped.y())) < 1e-6)
     for i, (sx, sw, x, w) in enumerate(xs):
         for j, (sy, sh, y, h) in enumerate(ys):
-            if center or i != 1 or j != 1:
-                painter.drawImage(QRectF(x, y, w, h), image, QRectF(sx, sy, sw, sh))
+            if i == j == 1 and not center:
+                continue
+            dest, src = QRectF(x, y, w, h), QRectF(sx, sy, sw, sh)
+            if i == j == 1 and painter.opacity() == 1.0:
+                painter.fillRect(dest, image.pixelColor(image.rect().center()))
+            elif tiled and (i == 1 or j == 1):
+                strip = image.copy(src.toRect())
+                # 窄条沿完全相同的轴重复为 64 像素小块，法线方向保持原分辨率。
+                tile = strip.scaled(64 if i == 1 else strip.width(),
+                                    64 if j == 1 else strip.height())
+                painter.drawTiledPixmap(dest, QPixmap.fromImage(tile))
+            else:
+                painter.drawImage(dest, image, src)
 
 
 class ShadowFrames:
