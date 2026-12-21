@@ -59,7 +59,7 @@ class DotField:
                 if distance < 5:
                     batches[8 if distance < 2.5 else 7].extend(dots)
                     continue
-                level = 0 if d >= glow else 9 + int(3 * d / glow)
+                level = 0 if front <= 0 or d >= glow else 9 + min(2, int(3 * d / glow))
                 for r, dot in enumerate(dots):
                     spark = noise[index + r + offset_b] > 252
                     batches[6 if spark else level].append(dot)
@@ -105,6 +105,7 @@ class DotField:
         self._prepare(box.width(), box.height(), dpr)
         batches = self._groups(unit(fraction), seconds, sweep, unit(failure))
         surface = QColor(T("color.bg.subtle"))
+        surface = blend(surface, QColor(T("color.danger.subtle")), failure * 0.54)
         muted = blend(surface, QColor(T("color.border.strong")), 0.62)
         ink = blend(accent, QColor(T("color.danger")), failure)
         palette = [
