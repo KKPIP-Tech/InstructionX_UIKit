@@ -5,6 +5,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QMenu, QPlainTextEdit, QSizePolicy
 
+from .._shadow import PathShadow, shadow_inset
 from ..icons import get_icon, get_pixmap
 from ..theme import T, set_font, set_property
 from ._mixin import SizeMixin
@@ -261,6 +262,48 @@ class ToolAction(SizeMixin, QAbstractButton):
                 self._glyph(p, self._icon, x, y, ink, self._angle.value)
 
 
+class _ModelMenu(QMenu):
+    """保留 QMenu 的键盘和命中，圆角面板与阴影只绘制一次。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.setObjectName("composerModelMenu")
+        self._shadow = PathShadow("md")
+        self.refresh_panel()
+
+    def refresh_panel(self):
+        self.inset = shadow_inset("md")
+        padding = self.inset + T("space.1")
+        self.setStyleSheet("QMenu#composerModelMenu { background: transparent; border: none; "
+                           f"padding: {padding}px; }}")
+        self.update()
+
+    def _panel(self):
+        m = self.inset
+        return QRectF(self.rect()).adjusted(m, m, -m, -m)
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if self.rect().contains(event.position().toPoint()) and not self._panel().contains(event.position()):
+            self.close()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def paintEvent(self, event):  # noqa: N802
+        panel = self._panel()
+        radius = T("radius.lg")
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            self._shadow.draw_panel(painter, panel, radius)
+            painter.setPen(QPen(QColor(T("color.border")), 1))
+            painter.setBrush(QColor(T("color.bg.elevated")))
+            painter.drawRoundedRect(panel.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        super().paintEvent(event)
+
+
 class ModelButton(ToolAction):
     """使用原生 QMenu 处理焦点、键盘、桌面边界和外部点击。"""
 
@@ -268,9 +311,7 @@ class ModelButton(ToolAction):
 
     def __init__(self, host, parent):
         super().__init__("model", "选择模型", host, parent)
-        self.menu = QMenu(self)
-        self.menu.setAttribute(Qt.WA_TranslucentBackground)
-        self.menu.setAttribute(Qt.WA_NoSystemBackground)
+        self.menu = _ModelMenu(self)
         self.menu.triggered.connect(self._picked)
         self.menu.aboutToHide.connect(self._closed)
         self.clicked.connect(self._open)
@@ -305,11 +346,15 @@ class ModelButton(ToolAction):
             return
         self._angle.target = 180
         self._host._wake()
-        self.menu.setMinimumWidth(self.width())
+        m = self.menu.inset
+        self.menu.setMinimumWidth(self.width() + m * 2)
         screen = self.screen().availableGeometry()
         origin = self.mapToGlobal(QPoint())
         gap = T("space.1")
-        y = origin.y() - self.menu.sizeHint().height() - gap
-        if y < screen.top():
-            y = origin.y() + self.height() + gap
-        self.menu.popup(QPoint(origin.x(), y))
+        size = self.menu.sizeHint().expandedTo(self.menu.minimumSize())
+        x = max(screen.left(), min(origin.x() - m, screen.right() + 1 - size.width()))
+        y = origin.y() - size.height() + m - gap
+        below = origin.y() + self.height() + gap - m
+        if y < screen.top() and below + size.height() <= screen.bottom() + 1:
+            y = below
+        self.menu.popup(QPoint(x, max(y, screen.top())))

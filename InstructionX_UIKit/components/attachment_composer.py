@@ -206,6 +206,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         for tool in self._tools:
             tool._icons.clear()
             tool.update()
+        self._model.menu.refresh_panel()
         self._model.theme_icons()
         self._editor.viewport().update()
         self._fit()
