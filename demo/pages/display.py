@@ -14,10 +14,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from InstructionX_UIKit._theme_refresh import defer_update
+from InstructionX_UIKit._viewport_activity import ViewportActivity
 from InstructionX_UIKit.components.avatar import Avatar
 from InstructionX_UIKit.components.badge import Badge
+from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.calendar import Calendar
 from InstructionX_UIKit.components.card import Card
 from InstructionX_UIKit.components.carousel import Carousel
@@ -701,34 +704,61 @@ pie title 本周时间分布
 """
 
 
-def _stream_section(title: str, text: str, height: int) -> Section:
-    """构造一个流式追加演示分区：自动播放 + 重新播放按钮。"""
+class _StreamExample(MarkdownView):
+    """示例可见时才追加文本，回到页面后接着上次的位置播放。"""
+
+    def __init__(self, text, parent):
+        super().__init__(parent=parent)
+        self._sample = text
+        self._offset = 0
+        self._activity = ViewportActivity(self)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+
+    def replay(self):
+        self._timer.stop()
+        self._offset = 0
+        self.clear()
+        self._restore()
+
+    def _tick(self):
+        start = self._offset
+        self._offset = min(len(self._sample), start + 8)
+        if self._offset == len(self._sample):
+            self._timer.stop()
+        self.append_markdown(self._sample[start:self._offset])
+
+    def _restore(self):
+        if (self.isVisible() and not self.window().isMinimized()
+                and self._offset < len(self._sample) and not self._timer.isActive()):
+            self._timer.start()
+
+    def _suspend(self):
+        self._timer.stop()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):  # noqa: N802
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
+
+def _stream_section(title: str, text: str, height: int) -> QWidget:
     sec = Section(title)
-    view = MarkdownView()
+    view = _StreamExample(text, parent=sec)
     view.setMinimumHeight(height)
-    chunks = [""]
-    timer = QTimer(view)
-
-    def _replay():
-        view.clear()
-        # 按小片段切分，模拟逐 token 到达
-        chunks[:] = [text[i:i + 8] for i in range(0, len(text), 8)]
-        timer.start(40)
-
-    def _tick():
-        if not chunks:
-            timer.stop()
-            return
-        view.append_markdown(chunks.pop(0))
-
-    timer.timeout.connect(_tick)
     sec.layout().addWidget(view)
-    btn = QPushButton("重新播放")
-    set_property(btn, "variant", "primary")
-    set_property(btn, "size", "sm")
-    btn.clicked.connect(_replay)
+    btn = Button("重新播放", variant="primary", size="sm", parent=sec)
+    btn.clicked.connect(view.replay)
     sec.layout().addWidget(row(btn))
-    _replay()
     return sec
 
 
