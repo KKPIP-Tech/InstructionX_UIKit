@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_item_viewport import CanvasItemLineChartViewport
 from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -227,6 +228,60 @@ def _():
         chart.close()
         chart.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+@check("亮暗提示框两条绘制路径的投影方向、渐隐、贴边翻转与令牌刷新")
+def _():
+    tm = ThemeManager.instance()
+    previous = tm.mode
+    state = TokenState.instance()
+    chart = ChartWidget()
+    chart.set_option({"animation": False, "tooltip": {"show": True}, "series": []})
+    chart.resize(430, 220)
+    passive(chart)
+    chart.show()
+    viewport = chart._viewport
+    try:
+        pump()
+        dpr = viewport.devicePixelRatioF()
+        lines = [(None, "", "提示框"), (QColor(T("color.primary")), "耗时", "26 ms")]
+        for mode in ("light", "dark"):
+            tm.set_mode(mode)
+            pump(60)
+            chart.tooltip.show_at(QPointF(68, 52), lines)
+            chart.update()
+            actual = grab(viewport)
+            scene = viewport._tooltip_scene
+            box = scene.box
+            assert sum(c[0] == "box_shadow" for c in scene.commands) == 1
+            for image in (actual, reference(chart, dpr)):
+                x = round(box.center().x() * dpr)
+                y = round(box.bottom() * dpr)
+                base = image.pixelColor(x, y + round(12 * dpr)).lightness()
+                samples = [base - image.pixelColor(x, y + i).lightness()
+                           for i in range(2, round(9 * dpr))]
+                assert min(samples) >= -1 and max(samples) >= 2, (mode, samples)
+                assert samples[-1] <= 1
+                assert np.diff(samples).max() <= 1, (mode, samples)
+            before = scene.key
+            state.set_token("shadow.sm", dict(blur=12, offset=(-8, -4), color=(8, 20, 41, 128)))
+            pump(90)
+            changed = viewport._tooltip_scene
+            assert changed.key != before and changed.box == box
+            shadow = next(c[1] for c in changed.commands if c[0] == "box_shadow")
+            assert shadow.rect() == box.translated(-8, -4)
+            assert shadow.color().getRgb() == (8, 20, 41, 128)
+            chart.tooltip.show_at(QPointF(chart.width() - 1, chart.height() - 1), lines)
+            viewport._sync_now()
+            box = viewport._tooltip_scene.box
+            assert box.right() <= chart.width() - 21 and box.bottom() <= chart.height() - 21
+            state.reset_token("shadow.sm")
+    finally:
+        state.reset_token("shadow.sm")
+        chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        tm.set_mode(previous)
 
 
 if __name__ == "__main__":
