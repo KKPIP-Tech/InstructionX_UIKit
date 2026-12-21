@@ -33,6 +33,7 @@ from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.icons import get_icon
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 
+from .brand import BrandMark, window_icon
 from .pages import NAV, NEW_COMPONENTS, PAGE_CLASSES
 
 # ---------------------------------------------------------------------------
@@ -97,30 +98,6 @@ def _icon(name: str, color: str) -> QIcon:
 # ---------------------------------------------------------------------------
 # 顶栏
 # ---------------------------------------------------------------------------
-
-class _BrandMark(QWidget):
-    """品牌标识：主色圆角方块 + 白色字形「IX」。"""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(26, 26)
-        ThemeManager.instance().theme_changed.connect(self.update)
-
-    def paintEvent(self, event):  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T("color.primary")))
-        p.drawRoundedRect(self.rect(), T("radius.md"), T("radius.md"))
-
-        f = QFont()
-        f.setPixelSize(11)
-        f.setWeight(QFont.Weight(QFont.Black))
-        p.setFont(f)
-        p.setPen(QPen(QColor(T("color.on.primary"))))
-        p.drawText(self.rect(), Qt.AlignCenter, "IX")
-        p.end()
-
 
 class _VersionTag(QWidget):
     """版本胶囊：圆角 + 细边 + 版本号（GitHub release 标签样式）。"""
@@ -504,6 +481,7 @@ class MainWindow(QMainWindow):
     def __init__(self, parent=None):
         super().__init__(parent)
         _prepare_rhi_surface(self)
+        self.setWindowIcon(window_icon())
         self.setWindowTitle("InstructionX_UIKit · Demo")
         self.resize(1440, 900)
         self.setMinimumSize(1080, 680)
@@ -552,7 +530,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(T("layout.page.pad"), 0, T("space.3"), 0)
         lay.setSpacing(T("space.2"))
 
-        lay.addWidget(_BrandMark())
+        lay.addWidget(BrandMark(bar))
 
         name = QLabel("InstructionX UIKit")
         set_font(name, "font.title.md", "bold")

@@ -31,12 +31,14 @@ if sys.platform == "win32" and os.environ.get(
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
+from demo.brand import window_icon  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 
 
 def main() -> int:
     # RHI 由 Qt 按平台自动选择，不在应用中强制 OpenGL。
     app = QApplication(sys.argv)
+    app.setWindowIcon(window_icon())
     ThemeManager.instance().apply(app)  # 生成并设置全局 QSS（默认亮色）
     # MainWindow 构造时已 resize 1440x900，此处不再重复设置
     window = MainWindow()
