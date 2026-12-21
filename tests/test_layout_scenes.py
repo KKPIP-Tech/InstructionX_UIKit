@@ -232,6 +232,23 @@ def check_preferences():
     delete(view)
 
 
+def check_inbox():
+    view = pages._build_master_detail()
+    resize(view, 1040)
+    view.note.setPlainText("保留批注")
+    view.action_buttons[0].click()
+    assert view.progress.value() == 20
+    view.action_buttons[1].click()
+    assert not view.note.toPlainText()
+    resize(view, 390)
+    view.set_current_index(0)
+    assert view.note.toPlainText() == "保留批注"
+    assert view.action_buttons[0].text() == "重新打开"
+    view.action_buttons[0].click()
+    assert view.progress.value() == 0
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -246,6 +263,7 @@ def main():
         check_layers,
         check_templates,
         check_preferences,
+        check_inbox,
     ]
     with checked_callbacks():
         for check in cases:
