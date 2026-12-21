@@ -440,13 +440,16 @@ class NodeWidget(QFrame):
     def _arrange_children(self) -> None:
         """把子控件（引脚热区 / 自定义体 / 旋转圈）按视图系数落位。"""
         s = self._scale
-        hs = max(8.0, PIN_HANDLE * s)
+        # 先量化半径，再围绕引脚圆心对称落位。奇数边长让 QRect.center()
+        # 指向中间像素，避免非整数缩放时左上角与边长分别截断造成偏移。
+        radius = max(4, int(PIN_HANDLE * s / 2))
+        side = 2 * radius + 1
         for key, handle in self._handles.items():
             c = self._pin_offsets.get(key)
             if c is None:
                 c = self.pin_logical_center(handle.pin)
-            handle.setGeometry(int(c.x() * s - hs / 2), int(c.y() * s - hs / 2),
-                               int(hs), int(hs))
+            center = (c * s).toPoint()
+            handle.setGeometry(center.x() - radius, center.y() - radius, side, side)
         if self._body is not None and not self._body.isHidden():
             y = (TITLE_H + max(len(self.node.inputs), len(self.node.outputs)) * PIN_ROW_H + 4.0) * s
             self._body.setGeometry(int(PAD_X * s), int(y),
