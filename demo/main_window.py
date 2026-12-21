@@ -345,7 +345,7 @@ class MainWindow(QMainWindow):
 
 
 class _Stacked(QWidget):
-    """极简页面栈：只做 show/hide，避免 QStackedWidget 默认页的底色残留。"""
+    """保留访问过的页面，只让当前页面参与尺寸计算。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -357,7 +357,6 @@ class _Stacked(QWidget):
 
     def addWidget(self, widget):  # noqa: N802 - 兼容 QStackedWidget 接口
         widget.setParent(self)
-        self._lay.addWidget(widget)
         widget.hide()
         self._styles[widget] = DeferredStyle(widget)
         self._styles[widget].suspend()
@@ -368,7 +367,11 @@ class _Stacked(QWidget):
             return
         if self._current is not None:
             self._current.hide()
+            # 抓取窗口时 Qt 会临时重新计算隐藏子树的布局。旧页保留父对象，
+            # 但不再占用布局槽位，避免工作台等隐藏页挤掉当前页的一半。
+            self._lay.removeWidget(self._current)
             self._styles[self._current].suspend()
         self._current = widget
+        self._lay.addWidget(widget)
         self._styles[widget].resume()
         widget.show()
