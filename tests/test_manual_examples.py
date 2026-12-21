@@ -87,6 +87,9 @@ def check_example(key, lesson):
             if key == "steps":
                 from InstructionX_UIKit.components import Steps
                 assert view.findChild(Steps).current() == 1
+        if key == "missing_dock":
+            view.centralWidget().click()
+            assert not view.centralWidget().isEnabled()
         if key == "blueprint":
             assert len(view.graph.nodes()) == 2 and len(view.graph.edges()) == 1
         if key == "charts":
@@ -117,11 +120,8 @@ def main():
     with checked_callbacks():
         check_brand()
         entries = lessons()
-        expected = {key for group, _, pages in NAV if group in {
-            "activity", "blueprint", "charts", "code_editor",
-            "data_views", "display", "feedback", "inputs",
-        }
-                    for key, _, _ in pages}
+        pending = {"layouts", "tokens", "anim_property", "anim_painted", "basic_widgets"}
+        expected = {key for group, _, pages in NAV if group not in pending for key, _, _ in pages}
         assert expected == set(entries), expected ^ set(entries)
         for key, lesson in entries.items():
             check_example(key, lesson)
