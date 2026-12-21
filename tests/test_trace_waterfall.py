@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
 
+from InstructionX_UIKit.density import DensityManager
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.components.trace_waterfall import TraceSpan, TraceWaterfall
@@ -50,6 +51,27 @@ def main():
         assert not w._rate.geometry().intersects(w._restart.geometry())
     w._buttons[1].click()
     assert w._choice is None
+    manager = DensityManager(w)
+    for density in ("compact", "touch", "standard"):
+        manager.apply(density)
+        w.set_spans(samples())
+        for width in (900, 570, 530, 500, 466, 380, 620):
+            w.resize(width, 456)
+            app.processEvents()
+            assert w.width() == width
+            for button in w._buttons:
+                assert button.height() == manager.spec.control_height
+                if button.isVisible():
+                    assert button.width() >= button.sizeHint().width()
+        if density == "touch":
+            assert w.reveal_span("bad")
+            wait_for_scene(lambda: not w._view._tip_box.isEmpty(), "触控详情")
+            v = w._view
+            target = manager.spec.hit_target
+            assert v._layout["root"].arrow.width() == v._layout["root"].arrow.height() == target
+            assert v._body_top - v._stats_h == target and v._close_box.height() == target
+            assert v._layout["bad"].height == target
+    print("[通过] 不同密度下的图例宽度、触控目标和重新载入")
     w.set_stats_visible(False)
     assert w._view._stats_h == 0
     w.set_collapsed("child", True)
