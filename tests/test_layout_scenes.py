@@ -110,6 +110,29 @@ def check_reader():
     delete(view)
 
 
+def check_gallery():
+    from InstructionX_UIKit.components import Dialog
+    from shiboken6 import isValid
+
+    view = pages._build_waterfall()
+    resize(view, 1100)
+    art = view.prints[0]
+    art.save.click()
+    for w, n in ((390, 2), (800, 3), (1100, 4)):
+        resize(view, w)
+        assert len(view.column_cards()) == n and art.save.isChecked()
+        assert art.cover.width() > 100
+    for _ in range(2):
+        art.cover.click()
+        settle()
+        dialog = view.findChild(Dialog)
+        assert dialog and dialog.isVisible()
+        dialog.ok_button().click()
+        settle()
+        assert not isValid(dialog)
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -118,6 +141,7 @@ def main():
         check_library,
         check_drafts,
         check_reader,
+        check_gallery,
     ]
     with checked_callbacks():
         for check in cases:
