@@ -39,7 +39,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QFontMetricsF, QLinearGradient, QPainter,
-    QPainterPath, QPen,
+    QPainterPath, QPen, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QAbstractSlider, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
@@ -252,10 +252,6 @@ class _Theme:
     def handle_edge(self) -> str:
         # 与 Slider 手柄描边同源：主色描边 + 浅色填充
         return T("color.primary")
-
-    @property
-    def handle_shadow(self) -> str:
-        return T("color.text.primary")
 
     @property
     def handle_locked(self) -> str:
@@ -616,8 +612,7 @@ class _BudgetSlider(QAbstractSlider):
         self._paint_allocation(painter, track, radius, p_min, p_val)
         self._paint_pulse(painter, track, radius, p_val, p_wall)
         self._paint_wall(painter, track, p_wall, p_max)
-        self._paint_handle(painter, p_val, track.center().y(),
-                           radius, p_wall < p_max - 1.0)
+        self._paint_handle(painter, p_val, track.center().y())
         painter.end()
 
     def _paint_track(self, painter: QPainter, track: QRectF,
@@ -707,32 +702,47 @@ class _BudgetSlider(QAbstractSlider):
         path.addRoundedRect(rect, radius, radius)
         return path
 
-    def _paint_handle(self, painter: QPainter, x: float, y: float,
-                      radius: float, constrained: bool) -> None:
+    def _paint_handle(self, painter: QPainter, x: float, y: float) -> None:
         """7. 手柄：预算耗尽变灰；撞墙时随闪光脉冲放大；焦点环保留。"""
         theme = self._theme
-        handle_r = theme.handle_d / 2.0
+        radius = theme.handle_d / 2.0 * (1.0 + 0.22 * min(1.0, max(0.0, self._pulse)))
         locked = self._remaining_units <= 0
-        pulse = 1.0 + 0.22 * self._pulse
-
-        shadow = QColor(theme.handle_shadow)
-        shadow.setAlpha(70)
+        # 保留轨道和命中位置。按手柄可用留白约束偏移与扩散，避免脉冲
+        # 放大后投影在轨道端点被切断。
+        spec = T("shadow.sm")
+        shadow = QColor(*spec["color"])
+        room = theme.handle_d / 2 + _HANDLE_MARGIN - radius - 0.5
+        dx, dy = spec["offset"]
+        feather = max(0, spec["blur"]) / 2
+        extent = max(abs(dx), abs(dy)) + feather
+        factor = room / extent if extent > room else 1.0
+        center = QPointF(x + dx * factor, y + dy * factor)
+        feather *= factor
+        outer = radius + feather
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shadow)
-        painter.drawEllipse(QPointF(x, y + 1.6),
-                            handle_r * pulse, handle_r * pulse)
+        if feather > 0:
+            shade = QRadialGradient(center, outer)
+            shade.setColorAt(max(0.0, (radius - feather) / outer), shadow)
+            edge_color = QColor(shadow)
+            edge_color.setAlpha(shadow.alpha() // 2)
+            shade.setColorAt(radius / outer, edge_color)
+            edge_color.setAlpha(0)
+            shade.setColorAt(1.0, edge_color)
+            painter.setBrush(shade)
+        else:
+            painter.setBrush(shadow)
+        painter.drawEllipse(center, outer, outer)
 
         fill = QColor(theme.handle_locked if locked else theme.handle)
         edge = QColor(theme.handle_locked_dark if locked else theme.handle_edge)
         painter.setBrush(fill)
         painter.setPen(QPen(edge, 1.4))
-        painter.drawEllipse(QPointF(x, y), handle_r * pulse, handle_r * pulse)
+        painter.drawEllipse(QPointF(x, y), radius, radius)
 
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor(T("color.focus")), 2.0))
-            painter.drawEllipse(QPointF(x, y),
-                                handle_r * pulse + 3.2, handle_r * pulse + 3.2)
+            painter.drawEllipse(QPointF(x, y), radius + 3.2, radius + 3.2)
 
 
 # ---------------------------------------------------------------------------
