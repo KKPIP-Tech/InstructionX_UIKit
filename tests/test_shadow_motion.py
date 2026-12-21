@@ -217,6 +217,27 @@ def check_large_mask(dpr):
     print("[通过] 大幅辉光复用卷积，保留透明度、分数位移、细缝和单点变化")
 
 
+def check_mask_colors():
+    """阈值两侧覆盖 256 个色阶、奇数行宽和寿命短于结果的原始蒙版。"""
+    for width in (1020, 1023, 1025):
+        mask = QImage(width, 1024, QImage.Format_Alpha8)
+        alpha = np.frombuffer(mask.bits(), np.uint8)
+        alpha[:] = np.arange(len(alpha), dtype=np.uint8)
+        saved = mask.copy()
+        for opacity in (0, 1, 127, 254, 255):
+            color = QColor(86, 192, 47, opacity)
+            indexed = QImage(mask)
+            indexed.reinterpretAsFormat(QImage.Format_Indexed8)
+            indexed.setColorTable([QColor(86, 192, 47, round(i * opacity / 255)).rgba()
+                                   for i in range(256)])
+            expected = indexed.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+            result = _shadow.colorize(mask, color)
+            assert result == expected and mask == saved, (width, opacity)
+        mask.fill(0)
+        assert result == expected
+    print("[通过] 辉光逐档着色与完整预乘图相等，不改写或依赖原蒙版")
+
+
 def check_irregular_cache():
     """奇数宽度保留扫描线补齐，往返取档时压缩和直接卷积必须逐像素相等。"""
     source = QPixmap(261, 167)
@@ -574,6 +595,7 @@ def main():
         print(f"[通过] {mode} × {host.devicePixelRatioF():g} 圆角透明、四向辉光、悬停和停止还原")
     check_breath(target)
     check_large_mask(host.devicePixelRatioF())
+    check_mask_colors()
     check_irregular_cache()
     check_live_theme(host, target)
     check_static_effect(host, target)
