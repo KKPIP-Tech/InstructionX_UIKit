@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.anim import painted as P
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .common import Section, make_page
 from .playground import ParamCard, add_specs
@@ -380,18 +380,24 @@ def _cards() -> list:
                        f"background:{T('color.bg.elevated')};"
                        f"color:{T('color.text.primary')};"
                        f"border:1px solid {T('color.primary')};"
-                       "border-radius:8px;")
+                       f"border-radius:{T('radius.md')}px;")
         tilt = P.CardTilt(content, max_angle=o["max_angle"],
                           persp=o["persp"])
+        tilt.set_shadow(o["shadow"])
         tilt.setMinimumSize(240, 150)
         return tilt
-    cards.append(_rcard(
-        "CardTilt 卡片倾斜", "鼠标移动查看 3D 倾斜",
+    tilt_card = _rcard(
+        "CardTilt 卡片倾斜", "移动鼠标，观察卡片底部的柔影如何随倾角变化。",
         _tilt,
         [("float", "max_angle", "最大倾角", 10.0, 2.0, 25.0, {"step": 1.0}),
          ("float", "persp", "透视距离", 700.0, 200.0, 1500.0,
-          {"step": 20.0, "decimals": 0})],
-        play=lambda w, o: None, demo_height=170))
+          {"step": 20.0, "decimals": 0}),
+         ("choice", "shadow", "底部投影", "md",
+          [("小", "sm"), ("中", "md"), ("大", "lg"), ("关闭", None),
+           ("经典椭圆", "classic")])],
+        play=lambda w, o: None, demo_height=170)
+    set_property(tilt_card.demo.parentWidget(), "role", "plain")
+    cards.append(tilt_card)
     # 22 立方体旋转
     def _cube(o):
         w = P.CubeRotator("正面 A", "侧面 B", persp=o["persp"])
