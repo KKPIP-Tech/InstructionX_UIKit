@@ -144,9 +144,13 @@ def _():
     assert_eq(DARK["shadow.sm"]["color"][:3], (0, 0, 0))
     assert DARK["shadow.sm"]["color"][3] > LIGHT["shadow.sm"]["color"][3]
 
-    # 字族字符串（SPEC §2.2 原文）
+    # 内嵌字库顺序和原有跨平台后备字族
     assert_eq(
         FONT_FAMILY,
+        '"MiSans VF", "MiSans Latin VF", "Misans TC VF", "MiSans L3", '
+        '"MiSans Tibetan VF", "MiSans Arabic VF", "MiSans Devanagari VF", '
+        '"MiSans Gurmukhi VF", "MiSans Gujarati VF", "MiSans Thai VF", '
+        '"MiSans Lao VF", "MiSans Myanmar VF", "MiSans Khmer VF", '
         '"Segoe UI", "PingFang SC", "Microsoft YaHei", '
         '"Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif',
     )
