@@ -42,6 +42,8 @@ def check_window(app, window):
     QTest.qWait(110)
     assert len(guard._bindings) == 2
     normal = window.size()
+    if app.platformName() in ("offscreen", "minimal", "minimalegl"):
+        assert normal == QSize(516, 316), normal
     screen = window_screen(window)
     native = screen.availableGeometry()
     smaller = QRect(native.topLeft(), QSize(420, 320))
@@ -62,8 +64,12 @@ def check_window(app, window):
         window.show()
         QTest.qWait(100)
         assert guard._preferred == normal
-    change()
-    assert window.size() == normal, (window.size(), normal)
+    # 高缩放下虚拟屏可能比初始画布还小，明确模拟移入更大的工作区。
+    larger = QRect(native.topLeft(), native.size().expandedTo(QSize(800, 600)))
+    with patch.object(screen, "availableGeometry", return_value=larger):
+        change()
+        assert window.size() == normal, (window.size(), normal)
+        assert larger.contains(window.frameGeometry()), window.frameGeometry()
     for i in range(5):
         guard._screen_changed(screen)
         assert len(guard._bindings) == 2
@@ -72,10 +78,12 @@ def check_window(app, window):
     assert window.size() == QSize(380, 288)
     guard._schedule()
     if isinstance(window, FloatingPanel):
-        assert window.restore_geometry((88, 114, 356, 234), screen=screen)
-        assert not guard._timer.isActive()
-        QTest.qWait(100)
-        assert window.geometry_state() == (88, 114, 356, 234)
+        with patch.object(screen, "availableGeometry", return_value=larger):
+            target = (larger.x() + 88, larger.y() + 114, 356, 234)
+            assert window.restore_geometry(target, screen=screen)
+            assert not guard._timer.isActive()
+            QTest.qWait(100)
+            assert window.geometry_state() == target
     guard._schedule()
     set_screen_adaptation(window, False)
     set_screen_adaptation(window, False)
