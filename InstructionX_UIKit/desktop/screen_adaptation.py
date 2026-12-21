@@ -8,6 +8,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QStyle, QWidget
 from shiboken6 import isValid
 
+from .._screen import window_screen
 from ._window_geometry import _fit_client
 
 __all__ = ["set_screen_adaptation"]
@@ -70,7 +71,7 @@ class _ScreenAdaptation(QObject):
             self._preferred = window.size()
         self.align_size(window.size())
         self._bindings.append((handle, handle.screenChanged.connect(self._screen_changed)))
-        self._screen_changed(handle.screen())
+        self._screen_changed(window_screen(handle))
 
     def align_size(self, size):
         """只调整 XCB 的默认步长基准，不改宿主设置的网格或最小尺寸。"""
@@ -117,7 +118,7 @@ class _ScreenAdaptation(QObject):
         if window.isWindow() and window.isVisible() and _normal(window) and not self._applying:
             # Qt 可能先发换屏信号，再分批更新原生边框。等待两个刷新周期，
             # 不跟随系统边框的中间尺寸来回排版。
-            screen = window.screen()
+            screen = window_screen(window)
             hz = screen.refreshRate() if screen is not None else 0
             self._timer.start(round(2000 / max(30, min(240, hz))))
 
@@ -180,17 +181,19 @@ class _ScreenAdaptation(QObject):
 
     def _settle(self):
         window = self.parent()
-        if (not window.isWindow() or not window.isVisible() or window.screen() is None
-                or not _normal(window)):
+        if not window.isWindow() or not window.isVisible() or not _normal(window):
+            return
+        screen = window_screen(window)
+        if screen is None:
             return
         current = window.geometry()
         requested = current.size() if self._preferred.isEmpty() else self._preferred
         rect = _fit_client(window, (*current.topLeft().toTuple(), *requested.toTuple()),
-                           window.screen(), frame=False)
+                           screen, frame=False)
         # 仅在需要适应可用区或标题栏不可达时调整位置，普通跨屏保留拖动落点。
         if rect.size() == requested and self._fitted.isEmpty():
             frame = window.frameGeometry()
-            area = window.screen().availableGeometry()
+            area = screen.availableGeometry()
             if area.intersects(frame) and area.top() <= frame.top() <= area.bottom():
                 rect.moveTopLeft(current.topLeft())
         self._fitted = rect.size() if rect.size() != requested else QSize()

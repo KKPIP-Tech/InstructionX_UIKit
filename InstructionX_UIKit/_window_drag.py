@@ -4,12 +4,13 @@
 from PySide6.QtCore import QPointF, QRectF, QSize
 from PySide6.QtGui import QGuiApplication
 
+from ._screen import window_screen
 
-def _displacement(handle, pointer: QPointF, anchor: QPointF, size: QSize, *, switched: bool):
+
+def _displacement(handle, screen, pointer: QPointF, anchor: QPointF, size: QSize, *, switched: bool):
     # 两块屏幕的全局逻辑坐标可能不连续。由 Qt 先经过原生坐标映射，
     # 再在同一个窗口局部坐标系内求位移。
     delta = handle.mapFromGlobal(pointer) - anchor
-    screen = handle.screen()
     if screen is None or delta.isNull():
         return delta.toPoint()
     center = QPointF(size.width() / 2, size.height() / 2)
@@ -56,13 +57,14 @@ def move_frameless(window, pointer: QPointF, anchor: QPointF, size: QSize) -> No
     # 空隙时可能连续放大或缩小。改用当前窗口的原生边框位置，只在
     # 屏幕实际切换后按新比例再定位一次，不创建窗口或强制重绘。
     for switched in (False, True):
-        screen = handle.screen()
-        delta = _displacement(handle, pointer, anchor, size, switched=switched)
+        screen = window_screen(handle)
+        dpr = handle.devicePixelRatio()
+        delta = _displacement(handle, screen, pointer, anchor, size, switched=switched)
         if handle.size() != size:
             handle.resize(size)
         if not delta.isNull():
             handle.setFramePosition(handle.framePosition() + delta)
-        if handle.screen() is screen:
+        if handle.devicePixelRatio() == dpr:
             return
     if handle.size() != size:
         handle.resize(size)

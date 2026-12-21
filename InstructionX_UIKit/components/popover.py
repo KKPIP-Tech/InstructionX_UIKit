@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from InstructionX_UIKit._shadow import PathShadow, shadow_inset
+from InstructionX_UIKit._screen import window_screen
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
@@ -310,7 +311,7 @@ class Popover(QWidget):
 
         # 只补偿投影留白，让箭尖与锚点的可见距离不随投影等级变化。
         pad = self._margin - _BORDER_M
-        screen = QGuiApplication.screenAt(center) or anchor.screen()
+        screen = QGuiApplication.screenAt(center) or window_screen(anchor)
         area = screen.availableGeometry()
         vertical = self._placement in ("top", "bottom")
         # 余量只沿弹出方向计算，另一轴可以平移。换轴时把箭头预留也换过去。

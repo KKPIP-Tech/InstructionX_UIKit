@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._screen import window_screen
 from ..theme import T, ThemeManager
 from ..tokens import MONO_FAMILY
 from ._document_load import DocumentLoader, FoldBuilder, PreparedDocument
@@ -1723,7 +1724,7 @@ class CodeEditor(QWidget):
         rect = self._text.cursorRect()
         pos = self._text.viewport().mapToGlobal(rect.bottomLeft())
         # 贴边/贴底时夹到可用屏幕内；否则底部行的候选会被屏幕裁掉。
-        screen = QGuiApplication.screenAt(pos) or self._text.screen()
+        screen = QGuiApplication.screenAt(pos) or window_screen(self._text)
         if screen is not None:
             avail = screen.availableGeometry()
             w, h = popup.width(), popup.height()

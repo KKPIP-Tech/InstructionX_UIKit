@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._screen import window_screen
 from ..theme import T, ThemeManager, set_property
 from .alert import ICON_D, ICON_GAP, PAD_X, _type_icon, _wrap_text
 from shiboken6 import isValid as _shiboken_is_valid
@@ -161,7 +162,7 @@ class Popconfirm(QFrame):
         x = center.x() - self.width() // 2
         top = anchor.mapToGlobal(QPoint()).y()
         y = top + anchor.height() + gap
-        screen = QGuiApplication.screenAt(center) or anchor.screen()
+        screen = QGuiApplication.screenAt(center) or window_screen(anchor)
         self._above = False
         if screen is not None:
             area = screen.availableGeometry()
