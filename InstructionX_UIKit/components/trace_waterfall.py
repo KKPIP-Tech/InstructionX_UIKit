@@ -11,6 +11,7 @@ from shiboken6 import isValid
 from ..icons import get_icon
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
+from ._mixin import SizeMixin
 from ._trace_model import TraceModel, TraceSpan, TraceStats, finite
 from ._trace_paint import color, group_color
 from ._trace_view import TraceView
@@ -21,7 +22,7 @@ from .line_edit import LineEdit
 __all__ = ["TraceSpan", "TraceStats", "TraceWaterfall"]
 
 
-class _LegendButton(QAbstractButton):
+class _LegendButton(SizeMixin, QAbstractButton):
     """图例项可悬停预览、点击锁定，也可通过键盘聚焦。"""
 
     preview = Signal(object)
@@ -31,17 +32,22 @@ class _LegendButton(QAbstractButton):
         self.choice = choice
         self.index = index
         self.setText(text)
-        self.setToolTip(text)
+        self.setToolTip(text.replace("<", "＜"))
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         set_property(self, "role", "plain")
         set_font(self, "sm")
+        self.set_size("md")
+
+    def _apply_size(self, size):
+        self.setFixedHeight(self._control_height(size))
         self.setMaximumWidth(self.sizeHint().width())
 
     def sizeHint(self):  # noqa: N802
-        return QSize(32 + self.fontMetrics().horizontalAdvance(self.text()), T("layout.control.h.md"))
+        width = 32 + self.fontMetrics().horizontalAdvance(self.text())
+        return QSize(max(self.height(), width), self.height())
 
     def enterEvent(self, event):  # noqa: N802
         self.preview.emit(self.choice)
@@ -122,7 +128,7 @@ class TraceWaterfall(QWidget):
         self._rate = ComboBox(parent=self)
         self._rate.setAccessibleName("播放倍速")
         self._rate.setMinimumContentsLength(4)
-        footer = self._bar()
+        footer = self._footer = self._bar()
         footer.addWidget(self._play)
         footer.addWidget(self._restart)
         footer.addWidget(self._rate)
@@ -130,7 +136,7 @@ class TraceWaterfall(QWidget):
         self._legends = QHBoxLayout()
         self._legends.setSpacing(T("space.05"))
         self._buttons = []
-        footer.addLayout(self._legends, 3)
+        footer.addLayout(self._legends)
         self._compact = ComboBox(parent=self)
         self._compact.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._compact.setMinimumWidth(84)
@@ -227,6 +233,9 @@ class TraceWaterfall(QWidget):
                 self._compact.addItem(text, choice)
                 if len(choices) <= 8:
                     btn = _LegendButton(text, choice, i, self)
+                    if self.property("density"):
+                        set_property(btn, "density", self.property("density"))
+                        btn.set_size(self._play.size_name())
                     btn.preview.connect(self._preview_choice)
                     btn.clicked.connect(self._click_choice)
                     self._buttons.append(btn)
@@ -235,8 +244,11 @@ class TraceWaterfall(QWidget):
         self._fit_legend()
 
     def _fit_legend(self):
-        room = self.width() - self._rate.sizeHint().width() - 2 * self._play.width() - 76
-        required = sum(b.sizeHint().width() + self._legends.spacing() for b in self._buttons)
+        padding = self._root.contentsMargins().left() + self._footer.contentsMargins().left()
+        controls = self._play.width() + self._restart.width() + self._rate.sizeHint().width()
+        room = self.width() - controls - 2 * padding - 4 * self._footer.spacing()
+        required = sum(b.sizeHint().width() for b in self._buttons)
+        required += max(0, len(self._buttons) - 1) * self._legends.spacing()
         full = bool(self._buttons) and required <= room
         for button in self._buttons:
             button.setVisible(full)
@@ -245,6 +257,12 @@ class TraceWaterfall(QWidget):
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
         self._fit_legend()
+
+    def event(self, event):
+        result = super().event(event)
+        if event.type() == QEvent.LayoutRequest:
+            self._fit_legend()
+        return result
 
     def eventFilter(self, obj, event):  # noqa: N802
         if obj is self._search and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
@@ -256,7 +274,7 @@ class TraceWaterfall(QWidget):
 
     def set_title(self, title: str) -> None:
         self._title.setText(title)
-        self._title.setToolTip(title)
+        self._title.setToolTip(title.replace("<", "＜"))
         self.setAccessibleName(title or "调用链瀑布图")
 
     def set_spans(self, spans: Iterable[TraceSpan | Mapping]) -> None:
