@@ -1265,7 +1265,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_top_nav_bar(...)` | `brand` / `menu_items` / `search_placeholder` / `user_text` / `title` / `subtitle` / `cards=[(标题, 描述, 色块键)]` 或 `cards=[widget]`，支持 `set_brand_widget(widget)` |
 | `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget`，`set_status(text)` 更新页脚，`nav_buttons` 与 `action_buttons` 连接操作 |
 | `create_card_grid(...)` | `items=[(标题, 描述, 色块键)]`（或 QWidget）；`set_items()` |
-| `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key` / `paragraphs` / `quote` / `actions=[(文本, variant)]` |
+| `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key`（控件或色彩令牌） / `paragraphs`（可混排文本与控件） / `quote` / `actions=[(文本, variant)]` |
 | `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`；`set_content()` |
 | `create_master_detail(...)` | `items=[(标题, 摘要, 正文)]` / `title` / `actions`；`set_items()` |
 | `create_split_panel(...)` | `nav_items` / `list_items` / `content=widget`；`set_content()` |
@@ -1273,7 +1273,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_hero_section(...)` | `kicker` / `title` / `subtitle` / `primary_text` / `secondary_text` / `hint` / `illustration` |
 | `create_centered_container(...)` | `title` / `subtitle` / `actions` / `cards=[(标题, 描述, 色块键)]` / `note` |
 | `create_waterfall(...)` | `items=[(标题, 色块键, 档位2-6[, 元信息])]`（或 QWidget） |
-| `create_media_left_right(...)` | `sections=[(标题, 正文, 色块键)]` / `link_text` |
+| `create_media_left_right(...)` | `sections=[(标题, 正文, QWidget 或色彩令牌)]` / `link_text`，按 `link_buttons` 顺序连接操作 |
 | `create_chat_conversation(...)` | `messages=[{"role": "user"/"assistant", "content": markdown, "info": 自定义文案}]` / `show_input`；`add_message(info=...)` / `append_to_message()` 流式追加 / `finish_message()` 冻结计时 / `update_message()` 整体替换 / `set_message_stats()` 覆盖统计 / `set_message_info()` 更新 AI 气泡自定义文案 / `set_actions_always_visible()`；气泡操作条（复制 / 删除 / 编辑 / 重新生成 / 继续生成）；信号 `messageSubmitted` / `messageDeleted` / `messageEdited` / `regenerateRequested` / `continueRequested` |
 
 | 函数 | 适用场景 |

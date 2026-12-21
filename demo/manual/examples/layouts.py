@@ -89,13 +89,14 @@ def single_column():
 
     改变窗口宽度，留意宽屏下的留白。点击收藏切换按钮状态。
 
-    paragraphs 按列表顺序显示。actions 接受按钮文字和样式组合，生成的按钮可通过 action_buttons 访问。
+    cover_key 既可接收控件也可接收色彩令牌。paragraphs 按顺序显示文字或控件。通过 action_buttons 连接末尾按钮。
     """
+    from InstructionX_UIKit.components import CheckBox
     from InstructionX_UIKit.layouts import create_single_column
 
     view = create_single_column(
         kicker="阅读笔记", title="控制一行文字的长度",
-        paragraphs=["长文应给两侧适当留白。", "在窄屏上为正文保留足够的宽度。"],
+        paragraphs=["长文应给两侧适当留白。", CheckBox("已阅读排版说明")],
         quote="让阅读的节奏跟随内容变化。", actions=[("收藏", "primary")],
     )
     button = view.action_buttons[0]
@@ -258,14 +259,18 @@ def media_left_right():
 
     从宽窗口缩到窄窗口，查看每一组媒体如何排到对应的正文上方。
 
-    sections 接收标题、正文和展示内容。各段顺序不随宽度改变，适合分步骤展示同一产品的操作。
+    sections 第三项可传入媒体控件或颜色令牌。指定 link_text 后可通过 link_buttons 按顺序连接每段操作。
     """
+    from InstructionX_UIKit.components import CheckBox
     from InstructionX_UIKit.layouts import create_media_left_right
 
+    steps = [CheckBox("已整理"), CheckBox("已核对")]
     view = create_media_left_right(sections=[
-        ("整理素材", "按项目给素材分组。", "color.primary.subtle"),
-        ("交付成果", "核对选中的文件后共享。", "color.success.subtle"),
-    ])
+        ("整理素材", "按项目给素材分组。", steps[0]),
+        ("交付成果", "核对选中的文件后共享。", steps[1]),
+    ], link_text="切换状态")
+    for button, step in zip(view.link_buttons, steps):
+        button.clicked.connect(step.toggle)
     view.resize(840, 480)
     return view
 
