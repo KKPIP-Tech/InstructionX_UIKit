@@ -31,7 +31,7 @@ def check_catalog():
     widgets = [name for name, obj in vars(components).items()
                if not name.startswith("_") and inspect.isclass(obj)
                and issubclass(obj, QWidget)]
-    assert len(widgets) >= 66
+    assert len(widgets) >= 67
     count = f"{len(widgets)} 个 QWidget 组件"
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert count in meta["project"]["description"], "项目描述的组件数未随导出更新"
@@ -56,23 +56,24 @@ def check_search(window):
 
     all_keys = visible_keys()
     expected = {
+        "HoldToDelete",
         "DataGrid", "TreeTable", "PropertyGrid", "FilterPanel", "DataInspector",
         "LogViewer", "TaskPanel", "WorkspaceView", "TabWorkspace", "BottomPanel",
         "FloatingPanel", "CommandPalette", "JsonEditor", "MarkdownEditor",
         "DockManager", "AutoHideDockWidget", "MissingDockPanel", "LinePrimitiveView",
     }
-    assert len(NEW_COMPONENTS) == 18 and set(NEW_COMPONENTS.values()) == expected
+    assert len(NEW_COMPONENTS) == len(expected) and set(NEW_COMPONENTS.values()) == expected
     QTest.mouseClick(sidebar._new_button, Qt.LeftButton)
     QApplication.processEvents()
     assert visible_keys() == set(NEW_COMPONENTS) and edit.text() == "新增"
     assert "全部" in sidebar._new_button.text()
-    assert sum(header.isVisible() for header, _, _ in sidebar._categories) == 5
+    assert sum(header.isVisible() for header, _, _ in sidebar._categories) == 6
     ThemeManager.instance().toggle()
     QApplication.processEvents()
     assert visible_keys() == set(NEW_COMPONENTS)
     QTest.mouseClick(sidebar._new_button, Qt.LeftButton)
     assert visible_keys() == all_keys and not edit.text()
-    assert "18" in sidebar._new_button.text()
+    assert str(len(expected)) in sidebar._new_button.text()
     for key, name in NEW_COMPONENTS.items():
         edit.setText(f" {name.swapcase()} ")
         assert visible_keys() == {key}, name
@@ -91,7 +92,7 @@ def check_search(window):
     QTest.keyClick(edit, Qt.Key_Return)
     assert sidebar._empty.isVisible() and window._current == "tokens"
     assert set(window._page_cache) == initial
-    for name, key in (("SpinBox", "spin_box"), ("Tree", "tree"),
+    for name, key in (("hold-to-delete", "hold_to_delete"), ("SpinBox", "spin_box"), ("Tree", "tree"),
                       ("Table", "table"), ("CircleProgress", "circle_progress")):
         edit.setText(name)
         QTest.keyClick(edit, Qt.Key_Return)
@@ -100,7 +101,7 @@ def check_search(window):
     edit.clear()
     ThemeManager.instance().toggle()
     assert visible_keys() == all_keys and not sidebar._empty.isVisible()
-    print("[通过] 精确筛选新增 18 页、布局和旧标题搜索、懒加载、亮暗切换与回车跳转")
+    print(f"[通过] 精确筛选新增 {len(expected)} 页、布局和旧标题搜索、懒加载、亮暗切换与回车跳转")
 
 
 def check_pages(window):
