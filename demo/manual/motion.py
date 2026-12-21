@@ -108,7 +108,7 @@ def _property_source(name, title, options):
     elif name == "container_morph":
         imports.extend(("from PySide6.QtWidgets import QFrame", "from InstructionX_UIKit.theme import T"))
         setup = ('target = QFrame(view)\n'
-                 'target.setStyleSheet("background:" + T("color.primary"))')
+                 'target.setStyleSheet("background: " + T("color.primary") + ";")')
         extra = "size=(170, 90), from_radius=0, "
     elif name == "flash_highlight":
         imports.extend(("from PySide6.QtGui import QColor", "from InstructionX_UIKit.theme import T"))

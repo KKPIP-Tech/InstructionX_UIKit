@@ -2730,12 +2730,25 @@ def container_morph(target, **opts):
         "min_h": target.minimumHeight(),
         "max_h": target.maximumHeight(),
         "sheet": target.styleSheet(),
+        "styled": target.testAttribute(Qt.WA_StyledBackground),
+        "marker": target.property("_uikMorph"),
     }
-    base_sheet = orig["sheet"]
+    base_sheet = orig["sheet"].rstrip()
+    selector = ""
     if end_radius is not None:
         target.setAttribute(Qt.WA_StyledBackground, True)
         if not base_sheet:
             base_sheet = "background: palette(base);"  # 保证圆角可见的最简背景
+        elif "{" in base_sheet:
+            # 规则表后只能追加规则，且不能把父容器的圆角套到所有后代。
+            marker = str(id(target))
+            target.setProperty("_uikMorph", marker)
+            name = target.objectName()
+            suffix = f"#{name}" if name.replace("-", "_").isidentifier() else ""
+            selector = f'QWidget{suffix}[_uikMorph="{marker}"]'
+        elif not base_sheet.endswith(";"):
+            # Qt 允许省略最后一条声明的分号，继续追加前必须补齐。
+            base_sheet += ";"
 
     anim = QVariantAnimation(target)
     anim.setDuration(_dur(opts, "slow"))
@@ -2759,7 +2772,10 @@ def container_morph(target, **opts):
             r = int(round(start_radius + (end_radius - start_radius) * t))
             if r != radius_state["r"]:
                 radius_state["r"] = r
-                target.setStyleSheet(f"{base_sheet} border-radius: {r}px;")
+                rule = f"border-radius: {r}px;"
+                if selector:
+                    rule = f"{selector} {{ {rule} }}"
+                target.setStyleSheet(f"{base_sheet}\n{rule}")
 
     anim.valueChanged.connect(apply)
 
@@ -2768,7 +2784,11 @@ def container_morph(target, **opts):
         anim.stop()
         target.setMinimumSize(orig["min_w"], orig["min_h"])
         target.setMaximumSize(orig["max_w"], orig["max_h"])
-        target.setStyleSheet(orig["sheet"])
+        if end_radius is not None:
+            if selector:
+                target.setProperty("_uikMorph", orig["marker"])
+            target.setStyleSheet(orig["sheet"])
+            target.setAttribute(Qt.WA_StyledBackground, orig["styled"])
 
     anim.restore = restore
     if not opts.get("keep", True):
