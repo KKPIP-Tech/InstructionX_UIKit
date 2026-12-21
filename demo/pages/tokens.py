@@ -5,6 +5,8 @@
 色板采用「亮 / 暗对照」：每个语义色同时展示两套主题的取值。
 """
 
+from math import ceil
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -19,7 +21,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit import tokens as tk
 from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow, set_property
 
-from .common import Section, col, hint_label, make_page, row
+from .common import Section, col, flow_row, hint_label, make_page, row
 
 __all__ = ["create_page"]
 
@@ -235,24 +237,40 @@ def _spacing_radius_section() -> QFrame:
 # 阴影 / 断点 / 动效
 # ---------------------------------------------------------------------------
 
-def _shadow_section() -> QFrame:
-    box = Section("阴影（shadow.sm / md / lg）")
-    host = QWidget()
-    lay = QHBoxLayout(host)
-    lay.setContentsMargins(12, 16, 12, 16)
-    lay.setSpacing(40)
-    for level, label in (("sm", "sm 小"), ("md", "md 中"), ("lg", "lg 大")):
-        card = QFrame()
+class _ShadowSample(QWidget):
+    """按三档中最宽的投影留白，使窄窗口自动换行时也能完整对照。"""
+
+    def __init__(self, level, text, parent):
+        super().__init__(parent)
+        set_property(self, "role", "plain")
+        lay = QVBoxLayout(self)
+        card = QFrame(self)
         card.setFrameShape(QFrame.Shape.StyledPanel)
         card.setFixedSize(140, 90)
         apply_shadow(card, level)
         inner = QVBoxLayout(card)
-        lab = QLabel(label)
+        lab = QLabel(text, card)
         lab.setAlignment(Qt.AlignCenter)
         inner.addWidget(lab)
-        lay.addWidget(card, 0, Qt.AlignCenter)
-    lay.addStretch(1)
-    box.layout().addWidget(host)
+        lay.addWidget(card)
+        self._update_padding()
+        tk.TokenState.instance().token_changed.connect(self._update_padding)
+        ThemeManager.instance().theme_changed.connect(self._update_padding)
+
+    def _update_padding(self, key=""):
+        if key and key not in ("light", "dark") and not key.startswith("shadow."):
+            return
+        specs = [T(f"shadow.{level}") for level in ("sm", "md", "lg")]
+        x, y = (2 * ceil(max(s["blur"] + abs(s["offset"][axis]) for s in specs) / 2)
+                for axis in (0, 1))
+        self.layout().setContentsMargins(x, y, x, y)
+
+
+def _shadow_section() -> QFrame:
+    box = Section("阴影（shadow.sm / md / lg）")
+    samples = [_ShadowSample(level, label, box)
+               for level, label in (("sm", "sm 小"), ("md", "md 中"), ("lg", "lg 大"))]
+    box.layout().addWidget(flow_row(*samples))
     return box
 
 
