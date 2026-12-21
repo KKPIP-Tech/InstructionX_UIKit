@@ -167,6 +167,36 @@ def check_outline(w):
     print("[通过] 固定目录、窄屏菜单、画布宽度及切页解绑")
 
 
+def check_page_geometry(w):
+    theme = ThemeManager.instance()
+    w.resize(1280, 800)
+    w.navigate("tokens")
+    settle()
+    page = w._stack._current
+    try:
+        for mode in ("light", "dark"):
+            w.navigate("showcase_workbench")
+            settle()
+            workbench = w._stack._current
+            w.navigate("home")
+            settle()
+            theme.set_mode(mode)
+            w.navigate("tokens")
+            settle()
+            before = page.geometry()
+            assert page is w._stack._current and before == w._stack.rect()
+            assert not w.grab().isNull()
+            assert page.geometry() == before, (mode, page.geometry(), before)
+            assert workbench.isHidden() and w._stack.layout().count() == 1
+            w.back()
+            w.back()
+            settle()
+            assert w._stack._current is workbench and workbench.isVisible()
+        print("[通过] 亮暗两色抓取、回访时隐藏工作台不占当前页空间，返回仍使用原实例")
+    finally:
+        theme.set_mode("light")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -181,6 +211,7 @@ def main():
             check_code(window)
             check_selections(window)
             check_outline(window)
+            check_page_geometry(window)
         finally:
             window.close()
             delete(window)
