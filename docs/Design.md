@@ -122,10 +122,10 @@
 
 | 用途 | QSS font-family 字符串 | 常量 |
 |---|---|---|
-| 正文 / 界面 | `"Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif` | `tokens.FONT_FAMILY` |
+| 正文 / 界面 | `"MiSans VF", "MiSans Latin VF", "Misans TC VF", "MiSans L3", "MiSans Tibetan VF", "MiSans Arabic VF", "MiSans Devanagari VF", "MiSans Gurmukhi VF", "MiSans Gujarati VF", "MiSans Thai VF", "MiSans Lao VF", "MiSans Myanmar VF", "MiSans Khmer VF", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif` | `tokens.FONT_FAMILY` |
 | 等宽 / 代码 | `"Cascadia Code", "JetBrains Mono", "Consolas", monospace` | `tokens.MONO_FAMILY` |
 
-栈顺序覆盖 Windows（Segoe UI / 雅黑）、macOS（PingFang SC）、Linux（Noto Sans CJK / 文泉驿），`ThemeManager.apply()` 会按此栈设置应用级 `QFont`，并带 `QFont.SansSerif` 回退提示。
+本软件使用了 MiSans 字体。`ThemeManager.apply()` 在首次应用主题时注册 13 个内嵌字库，按上述顺序设置应用级 `QFont`。主字库优先，语言扩展与 L3 补充缺字。系统后备字族覆盖 Windows、macOS 与 Linux。等宽字族与正文分开。字体来源和使用条件见[第三方声明](../THIRD-PARTY.md#5-misans-global-字体)。
 
 ### 3.2 字阶（9 级，px）
 
@@ -149,6 +149,8 @@
 | `font.weight.medium` | 500 | 强调正文、按钮 |
 | `font.weight.semibold` | 600 | 小标题、表头 |
 | `font.weight.bold` | 700 | 标题、面包屑末级 |
+
+上述数值是传给 Qt 的字重请求。MiSans 可变字重轴的范围为 150 到 700，平台可能匹配到最接近的命名字重。L3 仅提供常规字重。
 
 ### 3.4 行高
 

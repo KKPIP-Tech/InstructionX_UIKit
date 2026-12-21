@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from InstructionX_UIKit import __version__
+from InstructionX_UIKit import MISANS_NOTICE, __version__
 from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.icons import get_icon
@@ -349,6 +349,15 @@ class _Sidebar(QWidget):
         self._list_layout.setSpacing(0)
         scroll.setWidget(content)
         root.addWidget(scroll, 1)
+
+        notice = QLabel(MISANS_NOTICE, self)
+        notice.setAlignment(Qt.AlignCenter)
+        notice.setContentsMargins(pad, T("space.2"), pad, T("space.2"))
+        notice.setWordWrap(True)
+        notice.setAccessibleName(MISANS_NOTICE)
+        set_property(notice, "role", "secondary")
+        set_font(notice, "sm")
+        root.addWidget(notice)
 
         for cat_key, cat_title, pages in NAV:
             self._add_category(cat_key, cat_title, pages)

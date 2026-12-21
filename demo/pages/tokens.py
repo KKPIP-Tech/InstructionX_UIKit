@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from InstructionX_UIKit import tokens as tk
+from InstructionX_UIKit import MISANS_NOTICE, tokens as tk
 from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow, set_property
 
 from .common import Section, col, flow_row, hint_label, make_page, row
@@ -151,6 +151,9 @@ def _type_section() -> QFrame:
     ``label.font().pixelSize() / weight()`` 与令牌一致，便于自动化校验。
     """
     box = Section("字体排版（字阶 / 字重）")
+    box.layout().addWidget(hint_label(
+        MISANS_NOTICE + "MiSans Global 由小米联合蒙纳、汉仪制作，界面默认采用这一字族，代码保留等宽排版。"
+    ))
     box.layout().addWidget(hint_label("字阶（各级以真实像素大小渲染）", role="secondary"))
     for key, label in _FONT_SCALES:
         px = T(key)

@@ -96,6 +96,21 @@ sys.exit(app.exec())
 
 ## 3. 主题系统
 
+**默认界面字体与署名**
+
+本软件使用了 MiSans 字体。首次调用 `ThemeManager.instance().apply(app)` 会把 MiSans Global 注册到当前应用。嵌入的 12 个可变字库与 L3 生僻字库无需系统安装或在线下载，切换主题不会重复注册。代码编辑器保留等宽字体。若打包遗漏 `InstructionX_UIKit/resources/uikit.rcc`，应用会提示并使用系统后备字体。
+
+接入应用需在「关于」或「第三方声明」等可见界面特别注明使用 MiSans。下面的 `about_layout` 由宿主提供，UIKit 不会向宿主窗口插入界面。
+
+```python
+from PySide6.QtWidgets import QLabel
+from InstructionX_UIKit import MISANS_NOTICE
+
+about_layout.addWidget(QLabel(MISANS_NOTICE))
+```
+
+详见[小米授权条款](https://hyperos.mi.com/font/zh/download/)及[字库清单和重建步骤](../THIRD-PARTY.md#5-misans-global-字体)。请勿单独分发、改编或转授权字体。
+
 ### 3.1 模式切换
 
 ```python

@@ -85,7 +85,16 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - 完整性：发布 SHA-256 为 `b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af`，本地文件哈希一致，签名者为 Intel Corporation。
 - 权限说明：ETW 需要管理权限或 Performance Log Users 组权限；当前未获权限，未提权，未将 PresentMon 结果用于验收。
 
-## 5. 维护约定
+## 5. MiSans Global 字体
+
+**本软件使用了 MiSans 字体。** MiSans Global 由小米主导，联合蒙纳、汉仪共同制作。许可方为小米科技有限责任公司。
+
+- 请查阅[官方下载页及《MiSans 字体知识产权许可协议》](https://hyperos.mi.com/font/zh/download/)和[官方 FAQ](https://hyperos.mi.com/font/zh/faq/)。字体采用小米的独立许可，项目源代码的 GPL 授权不覆盖字体文件。
+- 官方允许免费商用和在软件内嵌入。使用时须在软件中明确标注使用了 MiSans 字体。请勿改编或二次开发字库，亦不得把字库或其组件单独分发、转授权或出售。具体权利与义务以小米的协议为准。
+- UIKit 的应用资源 `InstructionX_UIKit/resources/uikit.rcc` 嵌入简体主字库、Latin、TC、Tibetan、Arabic、Devanagari、Gurmukhi、Gujarati、Thai、Lao、Myanmar、Khmer 的完整可变字体及 L3 生僻字常规字重。字形、字重轴、字体内部名称及版权信息均保持原样。完整包中重复的静态导出格式不重复嵌入。
+- 本次使用的原始文件为官网下载的 `MiSans_Global_ALL.zip`，SHA-256 为 `2322a01e3138661a3d76980cfd8167f704bbea60445df94a00c79d3d6ae85b57`。已取得同版官方完整包的维护者可在仓库根目录运行 `python tools/build_misans.py <压缩包路径>`，使用 PySide6 随附的 Qt 资源编译器重建并逐个核验。请勿将原始压缩包或解压出的字库提交到仓库。
+
+## 6. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。
 - 若第三方资产要求保留版权声明，必须同时保留其完整许可证文本。
