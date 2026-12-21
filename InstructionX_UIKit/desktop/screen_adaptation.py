@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QStyle, QWidget
 from shiboken6 import isValid
 
@@ -14,6 +15,24 @@ __all__ = ["set_screen_adaptation"]
 
 def _normal(window):
     return not (window.isMinimized() or window.isMaximized() or window.isFullScreen())
+
+
+def _increment_base(size, dpr):
+    """让 X11 默认原生步长经过请求尺寸，基准只需匹配各轴余数。"""
+    step = (QSize(1, 1) * dpr).width()
+    if step <= 1 or dpr.is_integer():
+        return QSize()
+    pixels = size * dpr
+    # 常见分数缩放下 1 至 8 个逻辑像素即可覆盖所有余数。
+    # 非标准比例找不到小基准时仍交由窗口管理器处理。
+    values = {}
+    for span in range(1, 33):
+        values.setdefault((QSize(span, span) * dpr).width() % step, span)
+        if len(values) == step:
+            break
+    width = values.get(pixels.width() % step)
+    height = values.get(pixels.height() % step)
+    return QSize(width, height) if width and height else QSize()
 
 
 class _ScreenAdaptation(QObject):
@@ -28,6 +47,8 @@ class _ScreenAdaptation(QObject):
         self._bindings = []
         self._preferred = QSize()
         self._fitted = QSize()
+        self._xcb = QGuiApplication.platformName() == "xcb"
+        self._hint = None
         self._applying = False
         window.installEventFilter(self)
         if window.isVisible() and window.isWindow():
@@ -47,8 +68,34 @@ class _ScreenAdaptation(QObject):
             return
         if _normal(window) and self._fitted != window.size():
             self._preferred = window.size()
+        self.align_size(window.size())
         self._bindings.append((handle, handle.screenChanged.connect(self._screen_changed)))
         self._screen_changed(handle.screen())
+
+    def align_size(self, size):
+        """只调整 XCB 的默认步长基准，不改宿主设置的网格或最小尺寸。"""
+        if not self._xcb:
+            return
+        handle = self.parent().windowHandle()
+        if handle is None:
+            return
+        base = _increment_base(size, handle.devicePixelRatio())
+        if (self._hint and self._hint[0] is handle and self._hint[2] == base
+                and handle.baseSize() == base and handle.sizeIncrement().isEmpty()):
+            return
+        self._restore_hint(handle)
+        if not handle.baseSize().isEmpty() or not handle.sizeIncrement().isEmpty():
+            return
+        if base.isValid():
+            self._hint = (handle, handle.baseSize(), base)
+            handle.setBaseSize(base)
+
+    def _restore_hint(self, handle):
+        if self._hint is not None:
+            previous, original, applied = self._hint
+            self._hint = None
+            if previous is handle and handle.baseSize() == applied:
+                handle.setBaseSize(original)
 
     def _screen_changed(self, screen):
         if len(self._bindings) > 1:
@@ -70,6 +117,8 @@ class _ScreenAdaptation(QObject):
 
     def _resized(self, window, event):
         size = window.size()
+        if not event.spontaneous():
+            self.align_size(size)
         if size == self._fitted or not _normal(window):
             return
         if self._timer.isActive() and event.spontaneous() and self._preferred.isValid():
@@ -93,6 +142,7 @@ class _ScreenAdaptation(QObject):
     def detach(self):
         self._timer.stop()
         self._disconnect()
+        self._restore_hint(self.parent().windowHandle())
         self.parent().removeEventFilter(self)
         self.deleteLater()
 
@@ -103,6 +153,7 @@ class _ScreenAdaptation(QObject):
         if kind == QEvent.Hide:
             self._timer.stop()
             self._disconnect()
+            self._restore_hint(window.windowHandle())
         elif kind in (QEvent.Show, QEvent.WindowStateChange, QEvent.DevicePixelRatioChange,
                        QEvent.Move, QEvent.Resize) and window.isWindow():
             if kind == QEvent.Show:
@@ -135,6 +186,7 @@ class _ScreenAdaptation(QObject):
             if area.intersects(frame) and area.top() <= frame.top() <= area.bottom():
                 rect.moveTopLeft(current.topLeft())
         self._fitted = rect.size() if rect.size() != requested else QSize()
+        self.align_size(rect.size())
         if current != rect:
             self._applying = True
             try:
