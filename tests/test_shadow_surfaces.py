@@ -19,7 +19,7 @@ from shiboken6 import isValid
 
 from InstructionX_UIKit._shadow import PathShadow
 from InstructionX_UIKit.components import Dialog, Drawer, Popover, Tour
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow
 from InstructionX_UIKit.tokens import TokenState
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -33,6 +33,36 @@ def alpha(image):
 def check_clear_edges(a):
     assert max(a[:, [0, -1]].max(), a[[0, -1], :].max()) <= 1, "阴影在窗口边缘被截断"
     assert not a[:3, :3].any() and not a[-3:, -3:].any()
+
+
+def check_static_shadow():
+    card = QWidget()
+    theme, state = ThemeManager.instance(), TokenState.instance()
+    theme.set_mode("light")
+    apply_shadow(card, "md")
+    effect = card.graphicsEffect()
+    assert effect.color().getRgb() == T("shadow.md")["color"]
+    theme.set_mode("dark")
+    assert effect.color().getRgb() == T("shadow.md")["color"]
+    try:
+        spec = dict(blur=22, offset=(-7, 4), color=(23, 45, 67, 89))
+        state.set_token("shadow.md", spec)
+        assert effect.color().getRgb() == spec["color"]
+        assert effect.blurRadius() == 22
+        assert (effect.xOffset(), effect.yOffset()) == spec["offset"]
+        apply_shadow(card, "lg")
+        assert card.graphicsEffect() is effect
+        assert effect.color().getRgb() == T("shadow.lg")["color"]
+        apply_shadow(card, "md")
+        assert effect.color().getRgb() == spec["color"]
+    finally:
+        state.reset_token("shadow.md")
+    assert effect.color().getRgb() == T("shadow.md")["color"]
+    card.setGraphicsEffect(None)
+    assert not isValid(effect)
+    theme.set_mode("light")
+    assert card.graphicsEffect() is None
+    print("[通过] 静态投影换肤、改档、覆盖及重置复用对象，移除后不再订阅")
 
 
 def check_tiles():
@@ -253,6 +283,7 @@ def main():
     app = QApplication([])
     theme = ThemeManager.instance()
     theme.apply(app)
+    check_static_shadow()
     host = QWidget()
     host.resize(804, 588)
     host.show()
