@@ -82,6 +82,10 @@ class SidebarLayout(QWidget):
         root.setSpacing(0)
         root.setSizeConstraints(QLayout.SetNoConstraint, QLayout.SetDefaultConstraint)
         root.addWidget(self._build_sidebar(brand, nav_items))
+        # 分隔线单独占位，避免单侧边框令 56 像素的图标栏少一个像素。
+        divider = QFrame(self)
+        divider.setFrameShape(QFrame.VLine)
+        root.addWidget(divider)
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
@@ -98,7 +102,7 @@ class SidebarLayout(QWidget):
     # -- 侧栏 ------------------------------------------------------------
     def _build_sidebar(self, brand, nav_items):
         self._sidebar = QFrame(self)
-        self._sidebar.setProperty("role", "sidebar")
+        self._sidebar.setFrameShape(QFrame.NoFrame)
         layout = QVBoxLayout(self._sidebar)
         layout.setContentsMargins(0, T("space.3"), 0, T("space.2"))
         layout.setSpacing(T("layout.gutter"))
