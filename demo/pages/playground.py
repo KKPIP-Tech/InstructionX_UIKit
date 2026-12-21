@@ -537,7 +537,7 @@ class ParamCard(QFrame):
         self.changed = self.form.changed
 
         btn_row = QHBoxLayout()
-        self.actions = btn_row
+        self.action_row = btn_row
         btn_row.addStretch(1)
         self.play_button = _small_button("播放")
         self.play_button.clicked.connect(self.replay)
