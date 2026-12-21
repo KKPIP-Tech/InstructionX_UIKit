@@ -417,6 +417,8 @@ class ResponsiveCardGrid(QWidget):
         self._min_card_width = max(1, int(min_card_width))
         self._max_cols = max(1, int(max_cols))
         self._cols = -1
+        self._focus_card = None
+        self._companion = None
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(int(spacing))
@@ -442,6 +444,9 @@ class ResponsiveCardGrid(QWidget):
         avail = max(1, self.width())
         cols = int((avail + spacing) // (self._min_card_width + spacing))
         cols = max(1, min(self._max_cols, len(self._cards) or 1, cols))
+        if self._focus_card is not None:
+            needed = self._min_card_width + T("layout.sidebar.w") + T("space.16") + spacing
+            cols = 2 if avail >= needed else 1
         if cols == self._cols:
             return
         # 清空旧列拉伸（防止残留空列占位）
@@ -449,11 +454,34 @@ class ResponsiveCardGrid(QWidget):
             self._grid.setColumnStretch(c, 0)
         while self._grid.count():
             self._grid.takeAt(0)
+        if self._focus_card is not None:
+            self._grid.addWidget(self._focus_card, 0, 0, Qt.AlignTop)
+            self._grid.addWidget(self._companion, int(cols == 1), int(cols == 2), Qt.AlignTop)
+            self._grid.setColumnStretch(0, 2)
+            if cols == 2:
+                self._grid.setColumnStretch(1, 3)
+            self._cols = cols
+            return
         for i, card in enumerate(self._cards):
             self._grid.addWidget(card, i // cols, i % cols)
         for c in range(cols):
             self._grid.setColumnStretch(c, 1)  # 同排等宽、整排撑满
         self._cols = cols
+
+    def focus_card(self, card=None, companion=None):
+        """同一张演示卡在画廊和代码对照间切换，始终保留控件与参数值。"""
+        if card is self._focus_card and companion is self._companion:
+            return
+        if self._companion is not None:
+            self._companion.hide()
+        self._focus_card, self._companion = card, companion
+        for item in self._cards:
+            item.setVisible(card is None or item is card)
+        self._cols = -1
+        self._reflow()
+        if companion is not None:
+            companion.show()
+        self.updateGeometry()
 
 
 class ParamCard(QFrame):
@@ -509,6 +537,7 @@ class ParamCard(QFrame):
         self.changed = self.form.changed
 
         btn_row = QHBoxLayout()
+        self.actions = btn_row
         btn_row.addStretch(1)
         self.play_button = _small_button("播放")
         self.play_button.clicked.connect(self.replay)

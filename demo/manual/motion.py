@@ -208,15 +208,22 @@ def source(name, title, options, *, runnable=False):
     """根据演示参数生成一份能脱离 Demo 运行的代码。"""
     painter = name[0].isupper()
     core = _painted_source(name, options) if painter else _property_source(name, title, options)
+    imports, body = core.split("\n\n", 1) if not painter else core.split("\nlayout =", 1)
+    if painter:
+        body = "layout =" + body
+    base = ["QWidget"]
+    if painter:
+        base.insert(0, "QVBoxLayout")
+    if runnable:
+        base.insert(0, "QApplication")
+    prefix = "from PySide6.QtCore import QTimer\n" if "QTimer." in core else ""
+    prefix += "from PySide6.QtWidgets import " + ", ".join(base) + "\n" + imports + "\n"
     if not runnable:
-        preamble = "from PySide6.QtCore import QTimer\n" if "QTimer." in core else ""
-        return preamble + "from PySide6.QtWidgets import QVBoxLayout, QWidget\n\nview = QWidget()\n" + core
-    return ("from PySide6.QtCore import QTimer\n"
-            "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
-            "from InstructionX_UIKit.theme import ThemeManager\n\n"
+        return prefix + "\nview = QWidget()\nview.resize(440, 220)\n" + body
+    return (prefix + "from InstructionX_UIKit.theme import ThemeManager\n\n"
             "app = QApplication([])\n"
             "ThemeManager.instance().apply(app)\n"
             "view = QWidget()\n"
             f"view.setWindowTitle({title!r})\n"
             "view.resize(440, 220)\n\n"
-            + core + "\n\nview.show()\napp.exec()\n")
+            + body + "\n\nview.show()\napp.exec()\n")
