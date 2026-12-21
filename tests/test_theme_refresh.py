@@ -100,6 +100,61 @@ def check_refresh(app, tm):
         delete(window)
 
 
+def check_pages(app, theme):
+    from demo.main_window import MainWindow
+    from demo.manual.catalog import topics
+
+    window = MainWindow()
+    window.setAttribute(Qt.WA_ShowWithoutActivating)
+    window.resize(1360, 800)
+    window.show()
+    window.navigate("line_edit")
+    page = window._stack._current
+    edit = page.findChild(LineEdit)
+    edit.setText("切换前的草稿")
+    probe = Seen(page)
+    probe.ensurePolished()
+    floating = Seen(page, window=True)
+    floating.setAttribute(Qt.WA_ShowWithoutActivating)
+    floating.show()
+    try:
+        for key in list(topics())[3:14]:
+            window.navigate(key)
+            app.processEvents()
+        window.navigate("button")
+        app.processEvents()
+        active = Seen(window._stack._current)
+        active.ensurePolished()
+        active.changes = floating.changes = probe.changes = 0
+        original = page.verticalScrollBar()
+        original.setValue(min(original.maximum(), 125))
+        position = original.value()
+        for i in range(3):
+            window._theme_seg.set_current(1 - window._theme_seg.current(), animate=False)
+            app.processEvents()
+            assert probe.changes == 0
+            for widget in (active, floating):
+                assert widget.changes == i + 1
+                assert widget.palette().color(QPalette.Window) == QColor(T("color.bg.base"))
+        window.navigate("line_edit")
+        # 在显示调用返回的同一时刻核对颜色，不能靠下一轮定时器再补刷新。
+        assert window._stack._current is page
+        assert probe.changes == 1
+        assert edit.text() == "切换前的草稿"
+        assert edit.palette().color(QPalette.Text) == QColor(T("color.text.primary"))
+        app.processEvents()
+        assert original.value() == position
+        window.back()
+        window.forward()
+        assert probe.changes == 1
+        print("[通过] 隐藏页合并换肤，活动页和独立窗口即时刷新，返回时保留草稿和阅读位置")
+    finally:
+        floating.close()
+        window.close()
+        delete(window)
+        theme.set_mode("light")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -107,6 +162,7 @@ def main():
     theme.apply(app)
     with checked_callbacks():
         check_refresh(app, theme)
+        check_pages(app, theme)
 
 
 if __name__ == "__main__":
