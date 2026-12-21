@@ -128,8 +128,14 @@ def main():
                 window.resize(1280, 800)
                 window.show()
                 window.navigate(key)
+                if key == "chat_conversation":
+                    # 格式示例现由用户按需插入。保留公式、图表与长会话的像素对照。
+                    chat = window.findChild(ChatConversation)
+                    for action in chat.examples.menu().actions()[:-2]:
+                        action.trigger()
+                    assert len(chat.messages()) == 12
                 pump(args.settle)
-                if key == "charts":
+                if key in ("charts", "dashboard_grid"):
                     _settle_charts(window)
                 after = _rgba(window, key)
                 theme_module.build_qss = lambda _tokens: legacy
