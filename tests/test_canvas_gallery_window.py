@@ -251,8 +251,18 @@ def exercise(window):
             QTest.qWait(60)
             click_page(window, "charts")
             wait_for_worker(lambda: massive._ys is not None and massive._worker is None
-                            and massive.chart.isVisible() and all(counts[id(c)] for c in charts),
-                            "切回后巨量曲线入图和所有图表完成首帧")
+                            and massive.chart.isVisible(),
+                            "切回后巨量曲线入图")
+            # 异步完成时巨量图位于滚动区之外，平台可以推迟为其分配图形资源。
+            # 等待场景同步后把尚未绘制的图带入客户区，仅由 Qt 的实际呈现触发首帧。
+            for chart in charts:
+                if not counts[id(chart)]:
+                    view = chart._viewport
+                    wait_for_scene(lambda: view._prepared_version == chart._opt_version
+                                   and view._prepared_size == chart.size(), "首帧场景准备")
+                    if view.visibleRegion().isEmpty():
+                        page.ensureWidgetVisible(chart)
+                    wait_for_scene(lambda: counts[id(chart)] > 0, "图表进入视口后的首帧")
             assert massive._threaded_used and len(massive._ys) == 1_500_000
             assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
             assert massive.rect().contains(massive._plot.geometry())
