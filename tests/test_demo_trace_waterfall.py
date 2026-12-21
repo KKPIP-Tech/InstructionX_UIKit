@@ -18,6 +18,7 @@ from shiboken6 import delete
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from demo.main_window import MainWindow
+from demo.pages.trace_waterfall import _TraceTools
 from InstructionX_UIKit.components import TraceWaterfall
 
 
@@ -93,6 +94,25 @@ def main():
     window.navigate("trace_waterfall")
     wait_for_scene(lambda: w.position() > position, "恢复回放")
     print("[通过] 章节、筛选、切页和恢复状态")
+    tools = page.findChild(_TraceTools)
+    labels["查看全程"].click()
+    tools.single.click()
+    assert len(w.spans()) == 17 and w.position() == w.duration() > 42
+    w.seek(4)
+    tools._timer.setInterval(80)
+    tools.live.click()
+    assert len(w.spans()) == 20 and w.position() == 4
+    window.navigate("tokens")
+    count = len(w.spans())
+    QTest.qWait(175)
+    assert len(w.spans()) == count and not tools._timer.isActive()
+    window.navigate("trace_waterfall")
+    wait_for_scene(lambda: not tools.live.isChecked(), "追加结束")
+    assert len(w.spans()) == 32 and not tools._timer.isActive()
+    assert w.position() == 4 and not tools.single.isEnabled()
+    labels["恢复示例"].click()
+    assert len(w.spans()) == 16 and w.position() == 42 and tools.single.isEnabled()
+    print("[通过] 追加单项、批次、回看、后台暂停和恢复示例")
     delete(window)
     theme.toggle()
     app.processEvents()
