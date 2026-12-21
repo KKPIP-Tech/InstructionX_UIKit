@@ -161,6 +161,42 @@ def check_live_theme(host, target):
     print("[通过] 暂停中换肤、自定义颜色、悬停投影双轴偏移与点击区域")
 
 
+def check_demo_limits():
+    from demo.pages.anim_property import create_page
+    from demo.pages.playground import ParamCard
+
+    page = create_page()
+    page.resize(1120, 820)
+    page.show()
+    QApplication.processEvents()
+    cards = page.findChildren(ParamCard)
+    for index in (9, 19):
+        card = cards[index]
+        page.ensureWidgetVisible(card)
+        if index == 9:
+            card.controls["shadow_to"].setCurrentIndex(2)
+            card.controls["dy"].setValue(20)
+            card.play_button.click()
+            handle = card.handle
+            handle._lift()
+            handle._anim.setCurrentTime(handle._anim.duration())
+            overlay = handle.overlay
+            assert overlay.shadow_blur == T("shadow.lg")["blur"]
+        else:
+            card.controls["max_blur"].setValue(60)
+            handle = card.handle
+            handle.pause()
+            handle.setCurrentTime(handle.duration() // 2)
+            overlay = handle.sessions[0].overlay
+            assert overlay.glow_radius == 60
+        assert card.demo.rect().contains(overlay.geometry()), "演示画布截掉了光晕"
+        assert card.demo.parentWidget().property("role") == "plain"
+        handle.stop()
+    page.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 动画页最大辉光与最大上浮投影都完整落在透明画布内")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -178,6 +214,7 @@ def main():
     check_breath(target)
     check_live_theme(host, target)
     host.close()
+    check_demo_limits()
 
 
 if __name__ == "__main__":
