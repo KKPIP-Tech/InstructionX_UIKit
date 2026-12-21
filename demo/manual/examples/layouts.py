@@ -235,7 +235,7 @@ def waterfall():
 
     调整窗口宽度，观察原来的项目如何重新分配到不同列。
 
-    传入自定义控件时可以设置 card_height 指定排布时使用的高度。也可以传入标题、色彩令牌和高度档位。
+    传入自定义控件时默认使用尺寸提示，也可设置 card_height 指定排布高度。也可以传入标题、色彩令牌和高度档位。
     """
     from InstructionX_UIKit.components import Button
     from InstructionX_UIKit.layouts import create_waterfall
