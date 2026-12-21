@@ -22,7 +22,7 @@
 import re
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPainter, QTextCursor
+from PySide6.QtGui import QColor, QPainter, QTextCursor
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
                                QWidget)
 
@@ -496,8 +496,16 @@ class _ElideLabel(QLabel):
     def __init__(self, text: str = "", mode=Qt.ElideRight, parent=None):
         super().__init__(text, parent)
         self._mode = mode
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._tone = None
+        # 先按内容分配宽度，再把剩余空间给伸缩项。Ignored 会让所有标签宽度为零。
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.setMinimumWidth(0)
+
+    def show_status(self, text: str, tone: str | None = None):
+        """保留等宽字体，绘制时按当前主题解析状态颜色。"""
+        self._tone = tone
+        self.setText(text)
+        self.update()
 
     def minimumSizeHint(self):  # noqa: N802 - Qt 回调
         hint = super().minimumSizeHint()
@@ -505,7 +513,7 @@ class _ElideLabel(QLabel):
 
     def paintEvent(self, event):  # noqa: N802 - Qt 回调
         p = QPainter(self)
-        p.setPen(self.palette().color(self.foregroundRole()))
+        p.setPen(QColor(T(self._tone)) if self._tone else self.palette().color(self.foregroundRole()))
         text = p.fontMetrics().elidedText(self.text(), self._mode,
                                          max(0, self.width() - 2))
         p.drawText(self.rect(), int(self.alignment()), text)
@@ -613,7 +621,7 @@ class EditorDemoPage(QWidget):
 
         # -- 状态栏（信号实时反馈主程序示例） --------------------------------
         self.status_pos = _ElideLabel()
-        self.status_sel = _ElideLabel()
+        self.status_sel = _ElideLabel("未选择")
         self.status_lang = _ElideLabel()
         self.status_indent = _ElideLabel()
         self.status_enc = _ElideLabel("UTF-8")
@@ -622,10 +630,11 @@ class EditorDemoPage(QWidget):
                     self.status_indent, self.status_enc, self.status_diag):
             _apply_mono(lab)
             set_property(lab, "role", "secondary")
-        status_bar = QWidget()
+        status_bar = QWidget(self)
         status_lay = QHBoxLayout(status_bar)
-        status_lay.setContentsMargins(4, 2, 4, 2)
-        status_lay.setSpacing(14)
+        x, y = T("space.1"), T("space.05")
+        status_lay.setContentsMargins(x, y, x, y)
+        status_lay.setSpacing(T("layout.inline.gap"))
         for lab in (self.status_pos, self.status_sel, self.status_diag):
             status_lay.addWidget(lab)
         status_lay.addStretch(1)
@@ -772,7 +781,7 @@ class EditorDemoPage(QWidget):
         self.status_indent.setText(f"空格: {self.editor.tab_size()}")
 
     def _on_breakpoint(self, line: int, on: bool) -> None:
-        self.status_diag.setText(
+        self.status_diag.show_status(
             f"断点 {'+' if on else '-'} 第 {line} 行")
 
     def _update_diag_status(self) -> None:
@@ -782,16 +791,14 @@ class EditorDemoPage(QWidget):
             counts[sev] = counts.get(sev, 0) + 1
         total = sum(counts.values())
         if total == 0:
-            self.status_diag.setText("无诊断")
-            self.status_diag.setStyleSheet("")
-        else:
-            self.status_diag.setText(
-                f"诊断: {counts['error']} 错误 / "
-                f"{counts['warning']} 警告 / {counts['info']} 提示")
-            color_key = ("color.danger" if counts["error"]
-                         else "color.warning" if counts["warning"]
-                         else "color.primary")
-            self.status_diag.setStyleSheet(f"color: {T(color_key)};")
+            self.status_diag.show_status("无诊断")
+            return
+        color_key = ("color.danger" if counts["error"]
+                     else "color.warning" if counts["warning"]
+                     else "color.primary")
+        self.status_diag.show_status(
+            f"诊断: {counts['error']} 错误 / "
+            f"{counts['warning']} 警告 / {counts['info']} 提示", color_key)
 
 
 # ---------------------------------------------------------------------------
