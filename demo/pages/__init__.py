@@ -74,7 +74,7 @@ PAGE_CLASSES = {
 USAGE = {
     "dot_flow": 'from InstructionX_UIKit.components import DotFlow\nflow = DotFlow(steps)  # 步骤、进度和日志由调用方提供\nflow.set_step(0, message="准备中")\nflow.set_progress(0.6, elapsed=1.2)',
     "attachment_composer": 'from InstructionX_UIKit.components import Attachment, AttachmentComposer\neditor = AttachmentComposer(presentation="cards", placeholder="请输入说明")\neditor.add_attachment(Attachment("a", "说明.pdf", tag="PDF"))\neditor.submitted.connect(handle_draft)',
-    "trace_waterfall": 'from InstructionX_UIKit.components import TraceSpan, TraceWaterfall\nview = TraceWaterfall(spans, title="调用记录")  # spans 由调用方提供\nview.replay()',
+    "trace_waterfall": 'from InstructionX_UIKit.components import TraceSpan, TraceWaterfall\nview = TraceWaterfall(spans, title="调用记录")  # spans 由调用方提供\nview.replay()\n# view.reveal_span(span_id)  # 定位并固定详情',
     "hold_to_button": 'from InstructionX_UIKit.components import HoldToButton\nconfirm = HoldToButton("按住发布", color="success",\n                       holding_text="准备发布 · {percent}%", done_text="已确认发布")\nconfirm.confirmed.connect(on_confirm)',
     # -- 设计令牌 / 基础 --------------------------------------------------
     "tokens": 'from InstructionX_UIKit.theme import T, ThemeManager\nfocus_color = T("color.focus")  # 焦点色可独立于主色设置',
