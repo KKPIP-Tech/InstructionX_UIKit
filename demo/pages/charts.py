@@ -42,7 +42,7 @@ from InstructionX_UIKit.components import Button
 from InstructionX_UIKit.theme import set_font, set_property
 
 from .common import Section, hint_label, make_page
-from .playground import ParamForm, PlaygroundPanel, add_specs
+from .playground import ParamForm, PlaygroundPanel, ResponsiveCardGrid, add_specs
 
 __all__ = ["create_page", "ChartDemoCard", "ResponsiveCardGrid", "MultiChartWallDemo"]
 
@@ -126,59 +126,6 @@ class ChartDemoCard(QFrame):
     def finish_animation(self):
         """直接跳到动画末帧（测试 / 截图用）。"""
         self.chart.anim.set_progress(1.0)
-
-
-class ResponsiveCardGrid(QWidget):
-    """演示卡自适应网格：按可用宽度以 1~max_cols 列断点重排。
-
-    卡片水平 Expanding，同排等宽、整排撑满（各列等拉伸，无排内空洞）；
-    宽度变化触发 resizeEvent 时仅在实际列数变化时重排，避免布局抖动。
-    """
-
-    def __init__(self, cards, min_card_width=420, max_cols=3, spacing=10,
-                 parent=None):
-        super().__init__(parent)
-        self._cards = list(cards)
-        self._min_card_width = max(1, int(min_card_width))
-        self._max_cols = max(1, int(max_cols))
-        self._cols = -1
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(int(spacing))
-        self._grid = grid
-        self._reflow()
-
-    @property
-    def cards(self) -> list:
-        """网格内全部演示卡（按加入顺序）。"""
-        return list(self._cards)
-
-    @property
-    def cols(self) -> int:
-        """当前列数（1~max_cols，随宽度断点变化）。"""
-        return self._cols
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._reflow()
-
-    def _reflow(self) -> None:
-        spacing = self._grid.spacing()
-        avail = max(1, self.width())
-        cols = int((avail + spacing) // (self._min_card_width + spacing))
-        cols = max(1, min(self._max_cols, len(self._cards) or 1, cols))
-        if cols == self._cols:
-            return
-        # 清空旧列拉伸（防止残留空列占位）
-        for c in range(max(self._grid.columnCount(), self._cols, 0)):
-            self._grid.setColumnStretch(c, 0)
-        while self._grid.count():
-            self._grid.takeAt(0)
-        for i, card in enumerate(self._cards):
-            self._grid.addWidget(card, i // cols, i % cols)
-        for c in range(cols):
-            self._grid.setColumnStretch(c, 1)  # 同排等宽、整排撑满
-        self._cols = cols
 
 
 class MultiChartWallDemo(QFrame):
