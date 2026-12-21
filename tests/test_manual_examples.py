@@ -120,7 +120,7 @@ def main():
     with checked_callbacks():
         check_brand()
         entries = lessons()
-        pending = {"layouts", "tokens", "anim_property", "anim_painted", "basic_widgets"}
+        pending = {"layouts"}
         expected = {key for group, _, pages in NAV if group not in pending for key, _, _ in pages}
         assert expected == set(entries), expected ^ set(entries)
         for key, lesson in entries.items():
