@@ -23,6 +23,7 @@ import re
 from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 
+from .._theme_refresh import defer_update
 from ..theme import ThemeManager
 from .providers import _extensions, _notify_editors, _registered
 
@@ -217,6 +218,8 @@ class HighlightEngine(QSyntaxHighlighter):
 
     def _on_theme_changed(self, mode: str) -> None:
         """主题切换：取对应模式色板重刷。"""
+        if defer_update(self._on_theme_changed, mode):
+            return
         try:
             self._palette = syntax_palette(mode)
             self._rebuild_formats()

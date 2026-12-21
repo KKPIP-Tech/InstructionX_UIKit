@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager
 
 __all__ = ["FindReplaceBar", "CompletionPopup", "HoverBubble"]
@@ -36,18 +37,6 @@ _KIND_COLORS = {
     "property": "color.text.secondary",
     "text": "color.text.tertiary",
 }
-
-
-def _bind_theme(fn) -> None:
-    """订阅主题切换；控件销毁后回调静默忽略（防悬挂连接）。"""
-
-    def _cb(_mode):
-        try:
-            fn()
-        except RuntimeError:
-            pass
-
-    ThemeManager.instance().theme_changed.connect(_cb)
 
 
 def _panel_qss() -> str:
@@ -179,10 +168,12 @@ class FindReplaceBar(QFrame):
         self.replace_btn.clicked.connect(self._editor.replace_current)
         self.replace_all_btn.clicked.connect(self._editor.replace_all)
         self.close_btn.clicked.connect(self.close_requested.emit)
-        _bind_theme(self._apply_theme)
+        ThemeManager.instance().theme_changed.connect(self._apply_theme)
 
     def _apply_theme(self) -> None:
         """主题切换时刷新面板、计数标签与全部工具按钮。"""
+        if defer_update(self._apply_theme):
+            return
         self.setStyleSheet(_panel_qss())
         self.count_label.setStyleSheet(
             f"color: {T('color.text.tertiary')}; border: none;")
@@ -278,10 +269,12 @@ class CompletionPopup(QFrame):
         self._list.itemActivated.connect(self._activate)
         self._list.itemClicked.connect(self._activate)
         self._items = []
-        _bind_theme(self._apply_theme)
+        ThemeManager.instance().theme_changed.connect(self._apply_theme)
 
     def _apply_theme(self) -> None:
         """主题切换时刷新面板；补全项图标颜色按新令牌重建。"""
+        if defer_update(self._apply_theme):
+            return
         self.setStyleSheet(_panel_qss())
         self._list.setStyleSheet(_list_qss())
         if self._items:
@@ -398,10 +391,12 @@ class HoverBubble(QFrame):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.addWidget(self._label)
         self.setMaximumWidth(420)
-        _bind_theme(self._apply_theme)
+        ThemeManager.instance().theme_changed.connect(self._apply_theme)
 
     def _apply_theme(self) -> None:
         """主题切换时刷新面板与富文本正文颜色。"""
+        if defer_update(self._apply_theme):
+            return
         self.setStyleSheet(_panel_qss())
         self._label.setStyleSheet(
             f"color: {T('color.text.primary')}; border: none;")
