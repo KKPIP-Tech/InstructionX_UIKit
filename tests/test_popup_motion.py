@@ -17,7 +17,7 @@ from shiboken6 import isValid
 from InstructionX_UIKit.components import Message, Notification, Popover
 from InstructionX_UIKit._screen import window_screen
 from InstructionX_UIKit.theme import ThemeManager
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def advance(animation, percent):
@@ -40,6 +40,8 @@ def check_stack(cls):
             return Message.info(host, "提示", duration=0)
         return Notification.info(host, "提示", "内容", duration=0)
 
+    wait_for_scene(lambda: host.windowHandle().isExposed()
+                   and host.geometry() == host.windowHandle().geometry(), "宿主完成初次布局")
     first, second = create(), create()
     timer = second._dismiss_timer if cls is Message else second._timer
     assert not timer.isActive()
@@ -56,11 +58,14 @@ def check_stack(cls):
     advance(second._fade, 100)
     assert second.pos() == second._target_pos() and second.y() < end.y()
     assert second.windowOpacity() == 1
+    wait_for_scene(lambda: second.windowHandle().isExposed()
+                   and second.geometry() == second.windowHandle().geometry(), "提示实际显示")
     before = second.pos()
     host.move(host.pos() + QPoint(20, 12))
     host.resize(host.width() + 40, host.height())
     flush()
-    assert second.pos() == second._target_pos() and second.pos() != before
+    wait_for_scene(lambda: second.pos() == second._target_pos() and second.pos() != before,
+                   "提示随宿主移动并重新堆叠")
     third = create()
     second.deleteLater()
     flush()
@@ -195,7 +200,6 @@ def check_anchor_lifecycle():
     from PySide6.QtTest import QTest
     from shiboken6 import delete
     from InstructionX_UIKit.components import AttachmentComposer, Popconfirm
-    from tests.perf.qt_window_check import wait_for_scene
     from tests.perf.qt_workspace import dispose, passive
 
     host = QWidget()
