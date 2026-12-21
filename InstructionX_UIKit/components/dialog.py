@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid as _shiboken_is_valid
 
 from .._shadow import PathShadow, shadow_inset
+from .._window_drag import move_frameless
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
 
@@ -233,7 +234,7 @@ class Dialog(QDialog):
         self.setWindowTitle(title or "对话框")
         self.setWindowModality(Qt.WindowModal if parent is not None
                                else Qt.ApplicationModal)
-        self._drag_offset = None
+        self._drag = None
         self._centered = False
         self._text_label = None
 
@@ -363,18 +364,25 @@ class Dialog(QDialog):
 
     def eventFilter(self, watched, event):
         """标题区拖拽：只在标题区上生效。"""
-        if watched is self._header:
+        if watched is getattr(self, "_header", None):
             et = event.type()
             if et == QEvent.Type.MouseButtonPress and event.button() == Qt.LeftButton:
-                self._drag_offset = (event.globalPosition().toPoint()
-                                     - self.frameGeometry().topLeft())
+                self._drag = None
+                handle = self.windowHandle()
+                if handle is None or not handle.startSystemMove():
+                    self._drag = (watched.mapTo(self, event.position()), self.size())
                 return True
-            if et == QEvent.Type.MouseMove and self._drag_offset is not None:
-                self.move(event.globalPosition().toPoint() - self._drag_offset)
+            if et == QEvent.Type.MouseMove and self._drag is not None:
+                if not event.buttons() & Qt.LeftButton:
+                    self._drag = None
+                    return False
+                move_frameless(self, event.globalPosition(), *self._drag)
                 return True
-            if et == QEvent.Type.MouseButtonRelease:
-                self._drag_offset = None
+            if et == QEvent.Type.MouseButtonRelease and event.button() == Qt.LeftButton:
+                self._drag = None
                 return True
+            if et in (QEvent.Hide, QEvent.UngrabMouse, QEvent.WindowDeactivate):
+                self._drag = None
         return super().eventFilter(watched, event)
 
     def resizeEvent(self, event) -> None:
@@ -413,7 +421,7 @@ class Dialog(QDialog):
             if window is not None and window.isVisible():
                 area = window.frameGeometry()
         if area is None or not area.isValid():
-            screen = QGuiApplication.primaryScreen()
+            screen = self.screen() or QGuiApplication.primaryScreen()
             area = screen.availableGeometry() if screen is not None else QRect()
         self.move(area.x() + (area.width() - self.width()) // 2,
                   area.y() + (area.height() - self.height()) // 2)
