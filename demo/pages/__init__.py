@@ -72,7 +72,7 @@ PAGE_CLASSES = {
 
 #: 页面键 -> 最小调用示例（注入到页面顶部「用法」分区；布局页自带用法，不在此列）
 USAGE = {
-    "dot_flow": 'from InstructionX_UIKit.components import DotFlow\nflow = DotFlow(steps)  # 步骤、进度和日志由调用方提供\nflow.set_step(0, message="准备中")\nflow.set_progress(0.6, elapsed=1.2)  # 当前步骤实时进度\n# flow.set_history_expanded(True)  # 超过五条完成记录时可展开',
+    "dot_flow": 'from InstructionX_UIKit.components import DotFlow\nflow = DotFlow(steps)  # 步骤、进度和日志由调用方提供\nflow.set_step(0, message="准备中")\nflow.set_progress(0.6, elapsed=1.2)  # 当前步骤实时进度\n# flow.set_history_expanded(True)  # 超过 3 条完成记录时可展开',
     "attachment_composer": 'from InstructionX_UIKit.components import Attachment, AttachmentComposer, Button\neditor = AttachmentComposer(presentation="cards", placeholder="请输入说明")\neditor.set_tool_widget("add", Button("添加附件"))\neditor.add_attachments([Attachment("a", "说明.pdf", tag="PDF")])\neditor.submitted.connect(handle_draft)',
     "trace_waterfall": 'from InstructionX_UIKit.components import TraceSpan, TraceWaterfall\nview = TraceWaterfall(spans, title="调用记录")  # spans 由调用方提供\n# view.append_spans(next_batch)  # 宿主收到新记录时追加\nview.replay()\n# view.reveal_span(span_id, highlight=True)  # 关闭详情时解除高亮',
     "hold_to_button": 'from InstructionX_UIKit.components import HoldToButton\nconfirm = HoldToButton("按住发布", color="success",\n                       holding_text="准备发布 · {percent}%", done_text="已确认发布")\nconfirm.confirmed.connect(on_confirm)',

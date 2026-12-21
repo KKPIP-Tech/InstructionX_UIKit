@@ -1065,7 +1065,7 @@ flow.finish("处理完成")
 ```
 
 - `set_steps()` 支持步骤名称、`DotFlowStep(title, icon, color)` 或同字段映射，按输入顺序显示。组件不读取系统时间生成任务数据。进度使用 0 到 1，耗时使用秒，日志时间戳为宿主提供的字符串。
-- 已完成的步骤按等宽行显示在上方。第六条完成记录出现时，默认保留最近五条。可点击展开按钮或调用 `set_history_expanded(True)` 回看更早的记录。展开区域最多占十行，超出部分可滚动。用 `history_expanded()` 读取状态，`history_expanded_changed(bool)` 监听变化。
+- 已完成的步骤按等宽行显示在上方。第 4 条完成记录出现时，默认保留最近 3 条。可点击展开按钮或调用 `set_history_expanded(True)` 回看更早的记录。展开区域最多占十行，超出部分可滚动。用 `history_expanded()` 读取状态，`history_expanded_changed(bool)` 监听变化。
 - 用 `set_step(index)` 进入指定阶段，用 `set_progress(value, elapsed=...)` 更新进度，`set_log(message, timestamp)` 替换当前日志。填满后由应用调用 `advance(elapsed=...)` 记录本步耗时并切换，最后一步推进后显示摘要。也可以调用 `finish(message, total=...)` 显式完成，未记录耗时的步骤不补值。
 - `fail(message, timestamp=...)` 保留失败位置并停止波纹，重新调用 `set_step()` 可重试，`reset()` 清除记录。`step_durations()` 返回各步耗时，`elapsed()` 在完成后返回总耗时。
 - `status()` 返回 `idle`、`running`、`failed` 或 `done`。可连接 `step_changed`、`progress_changed` 和 `status_changed`。`set_paused()` 只控制点阵动画，`set_reduced_motion(True)` 保留进度显示并关闭装饰动效。宿主负责暂停任务与数据推送。

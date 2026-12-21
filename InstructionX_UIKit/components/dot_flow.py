@@ -20,7 +20,7 @@ from .button import Button
 
 __all__ = ["DotFlow", "DotFlowStep"]
 
-_COLLAPSED = 5
+_COLLAPSED = 3
 _MAX_ROWS = 10
 
 
