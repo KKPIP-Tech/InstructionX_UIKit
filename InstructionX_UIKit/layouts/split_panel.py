@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from ..components import ComboBox
 from ..theme import T
 from ..tokens import Breakpoint
-from ._navigation import CompactMenu, NavigationPane
+from ._navigation import CompactMenu, NavigationPane, compact_width
 from .helpers import empty_placeholder
 
 __all__ = ["SplitPanel", "create_split_panel"]
@@ -185,6 +185,15 @@ class SplitPanel(QWidget):
         self._splitter.setSizes(sizes)
 
     # -- 响应式 ----------------------------------------------------------
+    def minimumSizeHint(self):
+        """单栏时导航与列表在工具栏内，保留正文所需的宽度。"""
+        size = super().minimumSizeHint()
+        menu = self._menu if self.nav_buttons else None
+        selector = self._selector if self.list_widget.count() else None
+        top = compact_width(self._toolbar, menu, selector)
+        size.setWidth(max(top, self._panes[2].minimumSizeHint().width()))
+        return size
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         bp = Breakpoint.from_width(self.width())

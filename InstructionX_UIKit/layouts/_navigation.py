@@ -8,6 +8,18 @@ from ..components import DropdownButton
 from ..theme import T
 
 
+def compact_width(bar, *controls):
+    """以收起后的可见项估算顶栏最小宽度，避免上一档尺寸阻止缩窗。"""
+    layout = bar.layout()
+    margins = layout.contentsMargins()
+    width = margins.left() + margins.right()
+    items = [control for control in controls if control is not None]
+    for item in items:
+        hint = item.minimumWidth() or item.minimumSizeHint().width()
+        width += max(0, min(hint, item.maximumWidth()))
+    return width + max(0, len(items) - 1) * layout.spacing()
+
+
 class NavigationPane(QScrollArea):
     """分栏布局的可滚动导航，所有按钮保留独立焦点和选中状态。"""
 
