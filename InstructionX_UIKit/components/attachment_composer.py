@@ -111,6 +111,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._model = ModelButton(self, self._panel)
         self._send = ToolAction("submit", "提交", self, self._panel)
         self._mode = ModeControl(parent=self._panel)
+        self._panel.installEventFilter(self)
         self._mode.setAccessibleName("编辑模式")
         self._mode.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._mode.reduced = reduced_motion
@@ -266,7 +267,6 @@ class AttachmentComposer(MotionMixin, QWidget):
             self._mode_list.setCurrentIndex(options.index(current) if current else -1)
         if options:
             self._mode.set_current(options.index(current), animate=False, emit=False)
-        self._mode.setMaximumWidth(self._mode.sizeHint().width())
         self._fit_modes()
         if current != old:
             self.mode_changed.emit(current)
@@ -349,6 +349,8 @@ class AttachmentComposer(MotionMixin, QWidget):
             self.clear_attachments()
 
     def eventFilter(self, obj, event):  # noqa: N802
+        if obj is self._panel and event.type() == QEvent.LayoutRequest:
+            self._fit_modes()
         if obj is self._editor and event.type() in (QEvent.FocusIn, QEvent.FocusOut):
             self._focus.target = 1 if event.type() == QEvent.FocusIn else 0
             self._wake()
@@ -359,7 +361,10 @@ class AttachmentComposer(MotionMixin, QWidget):
         reserved = sum(b.sizeHint().width() for b in shown)
         reserved += (len(shown) + 1) * self._toolbar.spacing() + 2 * T("layout.card.pad_x")
         room = self.width() - 2 * self._root.contentsMargins().left() - reserved
-        narrow = room < self._mode.sizeHint().width()
+        needed = self._mode.sizeHint().width()
+        if self._mode.maximumWidth() != needed:
+            self._mode.setMaximumWidth(needed)
+        narrow = room < needed
         self._mode.setVisible(bool(self._modes) and not narrow)
         self._mode_list.setVisible(bool(self._modes) and narrow)
 

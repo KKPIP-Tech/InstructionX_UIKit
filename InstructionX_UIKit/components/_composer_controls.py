@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QAbstractButton, QMenu, QPlainTextEdit, QSizePolic
 
 from ..icons import get_icon, get_pixmap
 from ..theme import T, set_font, set_property
+from ._mixin import SizeMixin
 from ._motion import Spring, unit
 from .segmented import SegmentedControl
 
@@ -90,7 +91,7 @@ class ModeControl(SegmentedControl):
         super().set_current(index, animate=animate and not self.reduced, emit=emit)
 
 
-class ToolAction(QAbstractButton):
+class ToolAction(SizeMixin, QAbstractButton):
     """由宿主组件统一驱动悬停、按下、旋转、切换和完成反馈。"""
 
     def __init__(self, kind, name, host, parent):
@@ -112,18 +113,22 @@ class ToolAction(QAbstractButton):
         self.setAccessibleName(name)
         self.setToolTip(name)
         self.setCheckable(kind == "assist")
-        self.setFixedHeight(T("layout.control.h.md"))
         set_property(self, "role", "plain")
-        set_font(self, "md", "medium")
-        if self.kind != "model":
-            self.setFixedWidth(self.height())
-        else:
+        self.set_size("md")
+        if self.kind == "model":
             self.setMinimumWidth(66)
             self.setMaximumWidth(184)
             self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.pressed.connect(self._press)
         self.released.connect(self._release)
         self.toggled.connect(self._toggle)
+
+    def _apply_size(self, size):
+        self.setFixedHeight(self._control_height(size))
+        if self.kind != "model":
+            self.setFixedWidth(self.height())
+        set_font(self, size, "medium")
+        self.updateGeometry()
 
     def sizeHint(self):  # noqa: N802
         if self.kind == "model":

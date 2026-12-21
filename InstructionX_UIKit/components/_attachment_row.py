@@ -11,7 +11,7 @@ from shiboken6 import isValid
 
 from ..icons import get_pixmap
 from ..theme import T, set_property
-from ..tokens import TokenState
+from ..tokens import DENSITY_PROFILES, TokenState
 from ._motion import MotionMixin, Spring, blend, unit
 
 
@@ -112,8 +112,10 @@ class AttachmentRow(MotionMixin, QWidget):
             raise ValueError("附件展示应为 chips 或 cards")
         self._presentation = value
         cards = value == "cards"
+        self._touch = self.property("density") == "touch"
+        self._target = DENSITY_PROFILES["touch"].hit_target if self._touch else T("space.6")
         self._tile_w = T("space.16") * 2 + (T("space.6") if cards else T("space.3"))
-        self._tile_h = T("space.16") * 2 if cards else T("layout.control.h.lg")
+        self._tile_h = T("space.16") * 2 if cards else max(self._target, T("layout.control.h.lg"))
         self._gap = T("layout.inline.gap")
         self._pad = T("layout.inset.pad_y")
         self._offset.snap(0)
@@ -205,7 +207,7 @@ class AttachmentRow(MotionMixin, QWidget):
         self.setVisible(bool(self._tiles))
 
     def _scroll_limits(self):
-        self._rail = T("space.6") if self._total > self.width() else 0
+        self._rail = self._target if self._total > self.width() else 0
         self._maximum = max(0, self._total - self.width() + 2 * self._rail)
         self._offset.target = (self._maximum if self._following
                                else min(self._maximum, max(0, self._offset.target)))
@@ -251,6 +253,8 @@ class AttachmentRow(MotionMixin, QWidget):
                       max(0, tile.width.value), self._tile_h)
 
     def _close_rect(self, rect):
+        if self._touch:
+            return QRectF(rect.right() - self._target, rect.top(), self._target, self._target)
         y = (rect.top() + 14 if self._presentation == "cards" else rect.center().y())
         return QRectF(rect.right() - 26, y - 12, 24, 24)
 
@@ -362,6 +366,9 @@ class AttachmentRow(MotionMixin, QWidget):
             super().keyPressEvent(event)
 
     def event(self, event):
+        if (event.type() == QEvent.DynamicPropertyChange and event.propertyName() == b"density"
+                and hasattr(self, "_touch") and self._touch != (self.property("density") == "touch")):
+            self.set_presentation(self._presentation)
         if event.type() in (QEvent.WindowDeactivate, QEvent.UngrabMouse):
             self._pressed = None
         if event.type() == QEvent.ToolTip:
@@ -440,7 +447,7 @@ class AttachmentRow(MotionMixin, QWidget):
                 title = item.title or item.name
                 # 首行和次行按字形宽度折行，第二行省略超长尾部。
                 fm = p.fontMetrics()
-                room = width - 8
+                room = width - (self._target - pad if self._touch else 8)
                 first = fm.elidedText(title, Qt.ElideRight, room)
                 second = ""
                 if first != title:
@@ -470,11 +477,12 @@ class AttachmentRow(MotionMixin, QWidget):
             else:
                 self._icon(p, item.icon, x, cy, item.color)
             p.setFont(ts.font("md", "medium"))
-            self._text(p, QRectF(x + 22, cy - 12, self._tile_w - 62, 24), item.name, middle=True)
+            room = self._tile_w - pad - 26 - self._target
+            self._text(p, QRectF(x + 22, cy - 12, room, 24), item.name, middle=True)
 
-        if not cards or active or tile.lift.value > 0.02:
+        if not cards or self._touch or active or tile.lift.value > 0.02:
             center = self._close_rect(box).center()
-            if cards:
+            if cards and not self._touch:
                 p.setOpacity(p.opacity() * (1 if selected else unit(tile.lift.value)))
             if cards or self._pressed == (key, "remove"):
                 p.setPen(QPen(QColor(T("color.border")), 1))
@@ -499,5 +507,5 @@ class AttachmentRow(MotionMixin, QWidget):
                 for left, icon, enabled in ((0, "nav-arrow-left", self._offset.target > 0),
                                             (self.width() - self._rail, "nav-arrow-right",
                                              self._offset.target < self._maximum)):
-                    self._icon(p, icon, left + 4, self.height() / 2,
+                    self._icon(p, icon, left + (self._rail - 16) / 2, self.height() / 2,
                                "text.primary" if enabled else "text.disabled")
