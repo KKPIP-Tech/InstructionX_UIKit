@@ -19,6 +19,7 @@ class Article(QObject):
     """绑定现有的交互页。只需要接口摘要时无需再开第二个页面。"""
 
     navigate_requested = Signal(str)
+    positioned = Signal(QWidget)
 
     def __init__(self, page, key):
         super().__init__(page)
@@ -171,7 +172,9 @@ class Article(QObject):
             return
         if self._target is not None and isValid(self._target) and self.root.isAncestorOf(self._target):
             y = self._target.mapTo(self.root, QPoint()).y()
-            self.page.verticalScrollBar().setValue(max(0, y - T("layout.page.pad")))
+            position = 0 if self._target is self._head else max(0, y - T("layout.page.pad"))
+            self.page.verticalScrollBar().setValue(position)
+            self.positioned.emit(self._target)
 
     def locate(self, location):
         if self.chooser and not location.startswith("example/"):

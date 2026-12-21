@@ -44,6 +44,7 @@ class Outline(Paper):
         self._anchors = []
         self._article = self._page = None
         self._line = -1
+        self._requested = None
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self._sync)
         self.hide()
@@ -51,14 +52,16 @@ class Outline(Paper):
     def bind(self, page):
         article = getattr(page, "article", None)
         entries = list(getattr(article or page, "anchors", ()))
-        if self._page is page and entries == self._anchors:
+        viewport = article.page if article else page
+        if self._page is viewport and entries == self._anchors:
             return
         self._timer.stop()
         for connection in self._connections:
             QObject.disconnect(connection)
         self._connections.clear()
         self._article = article
-        self._page = article.page if article else page
+        self._page = viewport
+        self._requested = None
         self._anchors = entries
         self._line = -1
         self._menu.clear()
@@ -87,8 +90,10 @@ class Outline(Paper):
             link.hide()
         if len(entries) > 1:
             scroll = self._page.verticalScrollBar()
-            self._connections.append(scroll.valueChanged.connect(self._schedule))
+            self._connections.append(scroll.valueChanged.connect(self._moved))
             self._connections.append(scroll.rangeChanged.connect(self._schedule))
+            if article:
+                self._connections.append(article.positioned.connect(self._mark))
             self._schedule()
 
     def adapt(self, available):
@@ -118,9 +123,28 @@ class Outline(Paper):
             for name, target in self._anchors:
                 if name == caption:
                     y = target.mapTo(self._page.widget(), QPoint()).y()
-                    self._page.verticalScrollBar().setValue(max(0, y - T("space.7")))
+                    position = 0 if caption == "概览" else max(0, y - T("space.7"))
+                    self._page.verticalScrollBar().setValue(position)
+                    self._mark(target)
                     break
         self._line = -1
+        self._schedule()
+
+    def _mark(self, widget):
+        # 末尾多个章节的起点可能都被滚动范围钳在同一位置。
+        # 记下实际请求的章节，手动移开后再按视口推断。
+        for index, (_, section) in enumerate(self._anchors):
+            if section is widget or section.isAncestorOf(widget):
+                self._requested = index, self._page.verticalScrollBar().value()
+                self._schedule()
+                break
+
+    def _moved(self, value):
+        if self._requested:
+            index, previous = self._requested
+            # 筛选后布局常分几轮收缩。Qt 会自动把当前位置钳到新范围。
+            limit = self._page.verticalScrollBar().maximum()
+            self._requested = (index, value) if value == min(limit, previous) else None
         self._schedule()
 
     def _schedule(self, *_):
@@ -132,7 +156,9 @@ class Outline(Paper):
             return
         bar = self._page.verticalScrollBar()
         position = bar.value() + T("space.8")
-        if bar.maximum() and bar.value() == bar.maximum():
+        if self._requested:
+            index = self._requested[0]
+        elif bar.maximum() and bar.value() == bar.maximum():
             index = len(self._anchors) - 1
         else:
             index = 0
