@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow
 from shiboken6 import isValid
 
 from InstructionX_UIKit import AutoHideDockWidget, FloatingPanel, set_screen_adaptation
-from InstructionX_UIKit.desktop.screen_adaptation import _ScreenAdaptation
+from InstructionX_UIKit.desktop.screen_adaptation import _ScreenAdaptation, _increment_base
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
 
@@ -88,10 +88,47 @@ def check_window(app, window):
     print(f"[通过] {name} 的跨屏尺寸、主动调整和连接清理")
 
 
+def check_increment():
+    """X11 的默认尺寸步长不能在每次恢复时扣掉一个像素。"""
+    for ratio in (1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.5):
+        step = (QSize(1, 1) * ratio).width()
+        for width in range(390, 550):
+            size = QSize(width, width + 13)
+            base = _increment_base(size, ratio)
+            if ratio.is_integer() or step == 1:
+                assert not base.isValid()
+            else:
+                assert base.isValid()
+                delta = (size * ratio) - (base * ratio)
+                assert delta.width() % step == delta.height() % step == 0
+
+    for custom in (False, True):
+        window = QMainWindow()
+        passive(window)
+        if custom:
+            window.setSizeIncrement(8, 12)
+            window.setBaseSize(16, 24)
+        window.resize(416, 300)
+        window.show()
+        QTest.qWait(90)
+        handle = window.windowHandle()
+        original = (handle.sizeIncrement(), handle.baseSize())
+        set_screen_adaptation(window)
+        guard = window._uik_screen_adaptation
+        guard.align_size(QSize(418, 304))
+        if custom:
+            assert (handle.sizeIncrement(), handle.baseSize()) == original
+        set_screen_adaptation(window, False)
+        assert (handle.sizeIncrement(), handle.baseSize()) == original
+        dispose(window)
+    print("[通过] 分数缩放窗口步长、宿主自定义约束及停用后的恢复")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
     with checked_callbacks():
+        check_increment()
         for window in (QMainWindow(), FloatingPanel("独立面板"), AutoHideDockWidget("目录")):
             check_window(app, window)
 
