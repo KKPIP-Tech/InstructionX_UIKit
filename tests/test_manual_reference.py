@@ -18,7 +18,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QApplication
 
 import InstructionX_UIKit as kit
-from InstructionX_UIKit import blueprint, charts, code_editor, components, layouts
+from InstructionX_UIKit import anim, blueprint, charts, code_editor, components, layouts
 from demo.manual.catalog import topics
 from demo.manual.reference import reference, targets
 
@@ -34,7 +34,7 @@ def main():
     counts = Counter()
     for key in topics():
         refs = reference(key)
-        if key in ("anim_property", "anim_painted", "basic_widgets"):
+        if key == "basic_widgets":
             continue
         assert refs, key
         classes = {cls.__name__: cls for cls in targets(key)}
@@ -70,7 +70,7 @@ def main():
                 ):
                     assert name in entries, (key, name)
     documented = {cls for key in topics() for cls in targets(key)}
-    for module in (kit, components, layouts, blueprint, charts, code_editor):
+    for module in (kit, components, layouts, blueprint, charts, code_editor, anim):
         for name in getattr(module, "__all__", vars(module)):
             target = getattr(module, name)
             if not name.startswith("_") and (inspect.isclass(target) or inspect.isfunction(target)):

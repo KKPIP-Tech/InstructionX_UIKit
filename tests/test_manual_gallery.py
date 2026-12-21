@@ -52,6 +52,9 @@ def check_motion(window, key):
             assert window._current == key and window._location == "example/" + item.name
         settle()
         assert item.route in rows and window._path.title.text() == item.label
+        panel = page.article.api
+        assert panel.owner.currentText() == item.name
+        assert panel._drawn and all(b.member.owner == item.name for b in panel._drawn)
         _, group, card = chooser._targets[item.name]
         assert grid is group
         assert [c for c in cards if c.isVisible()] == [card]
@@ -69,8 +72,17 @@ def check_motion(window, key):
             window.back()
             settle()
             assert chooser._current == item
+    anchor = "clear_ripple.clear_ripple" if key == "anim_property" else "FlipCard.flip"
+    window.locate(key, "api/" + anchor)
+    settle()
+    assert panel._selected.member.anchor == anchor
+    if key == "anim_painted":
+        assert chooser._current.name == "FlipCard"
+    window.back()
+    settle()
     chooser.all.click()
     settle()
+    assert panel.owner.currentIndex() == 0
     assert grid.cols == 2 and grid.cards == cards and all(c.isVisible() for c in cards)
     if key == "anim_property":
         assert chooser._targets["pulse_glow"][2].opts["duration"] == 1942
