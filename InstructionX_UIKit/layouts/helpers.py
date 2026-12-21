@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -29,6 +30,18 @@ __all__ = [
     "titled_card",
     "content_card",
 ]
+
+
+class GridSurface(QScrollArea):
+    """给网格预设提供统一画布，保留卡片最小尺寸并允许纵向滚动。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.body = QWidget(self)
+        self.body.setProperty("role", "canvas")
+        self.setWidget(self.body)
 
 
 class TokenColorChip(QWidget):
@@ -131,7 +144,8 @@ def content_card(title, desc, chip_key="color.primary.subtle", *,
     if chip_expand:
         chip.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
     lay.addWidget(chip)
-    head = QLabel(title)
+    head = QLabel(title, card)
+    head.setWordWrap(True)
     apply_token_font(head, "font.title.sm", "font.weight.semibold")
     lay.addWidget(head)
     body = QLabel(desc)

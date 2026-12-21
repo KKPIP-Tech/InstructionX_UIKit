@@ -326,7 +326,7 @@ Popover、Tour 气泡和 Dialog 的投影留白与正文内边距分开计算。
 | 分栏面板 SplitPanel | 单栏、菜单和条目选择器 | 2 栏和菜单 | 3 栏 | 3 栏 |
 | 仪表盘网格 DashboardGrid | 全部卡片通栏（跨 12）逐行堆叠 | 同 xs | 统计卡跨 6（2x2）+ 跨 8/4 + 跨 6/6 + 通栏 | 统计卡跨 3（1x4）+ 跨 8/4 + 跨 6/6 + 通栏 |
 | 英雄区 HeroSection | 上下排布（文案在上） | 同 xs | 左右排布（文案左、插图右） | 同 md |
-| 居中容器 CenteredContainer | 1 列 | 2 列 | 3 列 | 3 列 |
+| 居中容器 CenteredContainer | 1 列，操作换至标题下方 | 2 列 | 3 列 | 3 列 |
 | 瀑布流 Waterfall | 2 列 | 2 列 | 3 列 | 4 列 |
 | 图文左右 MediaLeftRight | 上下堆叠 | 同 xs | 图左文右 / 图右文左交替 | 同 md |
 
