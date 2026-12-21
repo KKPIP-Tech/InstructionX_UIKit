@@ -24,25 +24,19 @@
 
 ## 界面预览
 
-| 亮色主题 | 暗色主题 |
-|---|---|
-| ![亮色主题](docs/screenshots/overview_light.png) | ![暗色主题](docs/screenshots/overview_dark.png) |
+从首页进入分类，选择一个控件即可交互。搜索方法名还能直接定位到参数、信号和导入语句。下图均来自 `main.py` 的实际窗口。
 
-| 原生图表引擎 | 图表 · 暗色 |
+| 开发手册首页 · 亮色 | 开发手册首页 · 暗色 |
 |---|---|
-| ![图表](docs/screenshots/charts_light.png) | ![图表暗色](docs/screenshots/charts_dark.png) |
-
-| 响应式仪表盘布局 | 蓝图节点图 |
-|---|---|
-| ![仪表盘布局](docs/screenshots/layout_dashboard_light.png) | ![蓝图](docs/screenshots/blueprint_light.png) |
-
-| 代码编辑器（仿 VS Code） | |
-|---|---|
-| ![代码编辑器](docs/screenshots/code_editor_light.png) | |
-
-| 自绘动画（24 预设） | |
-|---|---|
-| ![自绘动画](docs/screenshots/anim_painted_light.png) | |
+| ![亮色首页](docs/screenshots/overview_light.png) | ![暗色首页](docs/screenshots/overview_dark.png) |
+| **按钮的交互与用法** | **搜索 AttachmentComposer.set_tool_widget** |
+| ![按钮教程](docs/screenshots/button_light.png) | ![接口定位与工具替换](docs/screenshots/api_dark.png) |
+| **切换折线参数** | **查看参数对应的代码** |
+| ![折线演示](docs/screenshots/charts_light.png) | ![折线暗色主题](docs/screenshots/charts_dark.png) |
+| **响应式仪表盘** | **蓝图节点编辑器** |
+| ![运动仪表盘](docs/screenshots/layout_dashboard_light.png) | ![节点连接与属性面板](docs/screenshots/blueprint_light.png) |
+| **代码编辑器** | **可调整时长的自绘动画** |
+| ![代码编辑与诊断](docs/screenshots/code_editor_light.png) | ![对勾描绘](docs/screenshots/anim_painted_light.png) |
 
 ## 安装
 
