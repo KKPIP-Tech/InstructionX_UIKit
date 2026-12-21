@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
 from ..pages import NAV, NEW_COMPONENTS
@@ -146,6 +146,15 @@ class _Header(QWidget):
         self.fold.update()
 
 
+class _Entries(QWidget):
+    """侧栏底色由一层绘制，换肤无需重设所有导航项的局部样式表。"""
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(event.rect(), ink("bg.subtle"))
+        painter.end()
+
+
 class Sidebar(QFrame):
     """分类树、按名称筛选和键盘定位。"""
 
@@ -155,6 +164,7 @@ class Sidebar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedWidth(T("layout.sidebar.w"))
+        set_property(self, "role", "sidebar")
         self._items = {}
         self._categories = []
         self._headers = {}
@@ -171,11 +181,13 @@ class Sidebar(QFrame):
         self._scroll.setFrameShape(QFrame.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._scroll.setFocusPolicy(Qt.NoFocus)
-        self._content = QWidget(self._scroll)
+        self._content = _Entries(self._scroll)
         self._list = column(self._content, "space.0")
         pad = T("layout.nav.pad_x")
         self._list.setContentsMargins(pad, T("space.1"), pad, T("space.5"))
         self._scroll.setWidget(self._content)
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._content.setAutoFillBackground(False)
         root.addWidget(self._scroll, 1)
         self._shortcuts = {}
         for key, title, symbol in (("home", "手册首页", "open-book"), ("start", "快速开始", "play")):
@@ -215,21 +227,7 @@ class Sidebar(QFrame):
 
     def _refresh(self):
         self._search_icon.setIcon(icon("search", T("space.4"), "text.tertiary"))
-        self.setObjectName("manualSidebar")
-        self.setStyleSheet(
-            f"QWidget#manualSidebar {{background: {T('color.bg.subtle')}; "
-            f"border-right: 1px solid {T('color.border')};}}"
-        )
-        self.setAttribute(Qt.WA_StyledBackground)
-        self._scroll.setObjectName("manualList")
-        self._scroll.setStyleSheet("QScrollArea#manualList {background: transparent; border: none;}")
-        self._scroll.viewport().setAutoFillBackground(False)
-        self._content.setAutoFillBackground(False)
-        self._content.setObjectName("manualEntries")
-        self._content.setAttribute(Qt.WA_StyledBackground)
-        self._content.setStyleSheet(
-            f"QWidget#manualEntries {{background: {T('color.bg.subtle')};}}"
-        )
+        self._content.update()
 
     def _make_search(self):
         host = QWidget(self)
