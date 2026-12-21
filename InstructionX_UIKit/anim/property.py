@@ -38,6 +38,7 @@
 """
 
 import math
+import weakref
 from html import escape as _html_escape
 
 from shiboken6 import isValid as _shiboken_is_valid
@@ -78,6 +79,7 @@ from PySide6.QtWidgets import (
 )
 
 from .._shadow import ShadowFrames
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from ..tokens import DURATION, EASING, TokenState
 
@@ -544,6 +546,45 @@ class _SnapshotOverlay(QWidget):
         self.raise_()
 
     # -- 内部绘制辅助 ------------------------------------------------------
+    def watch_glow(self, animation) -> None:
+        """循环辉光按叠加层判断可见性。原控件在快照期间一直隐藏。"""
+        self._glow_clock = weakref.ref(animation)
+        self._glow_activity = ViewportActivity(self)
+        if self.isVisible():
+            self._glow_activity.attach()
+        else:
+            self._suspend()
+
+    def _suspend(self) -> None:
+        clock = self._glow_clock()
+        if clock is None or not _shiboken_is_valid(clock) or clock.group() is not None:
+            return
+        if clock._resume_on_show is None and clock.state() != QAbstractAnimation.Stopped:
+            clock._resume_on_show = clock.state() == QAbstractAnimation.Running
+            if clock._resume_on_show:
+                QAbstractAnimation.pause(clock)
+
+    def _restore(self) -> None:
+        clock = self._glow_clock()
+        if clock is not None and _shiboken_is_valid(clock):
+            resume, clock._resume_on_show = clock._resume_on_show, None
+            if resume and clock.group() is None and clock.state() == QAbstractAnimation.Paused:
+                clock.resume()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        activity = getattr(self, "_glow_activity", None)
+        if activity is not None and _shiboken_is_valid(activity) and activity.attach():
+            self._restore()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        activity = getattr(self, "_glow_activity", None)
+        if activity is not None and _shiboken_is_valid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
     def track_shadow(self, *, theme_glow=False, on_change=None) -> None:
         """仅长驻辉光和悬停订阅换肤，接收者随会话销毁。"""
         self._theme_glow = theme_glow
@@ -1007,15 +1048,42 @@ class _SnapAnimation(QVariantAnimation):
         self.stop()
 
 
+class _LoopGlow(_SnapAnimation):
+    """页面不可见时冻结独立循环，保留调用方的暂停和恢复意图。"""
+
+    # None 表示由 Qt 正常计时，隐藏期间的布尔值表示再次显示时是否继续。
+    _resume_on_show = None
+
+    def start(self, policy=QAbstractAnimation.DeletionPolicy.KeepWhenStopped):
+        super().start(policy)
+        if self._resume_on_show is not None and self.group() is None and self._sessions:
+            self._resume_on_show = True
+            super().pause()
+
+    def pause(self) -> None:
+        self.setPaused(True)
+
+    def resume(self) -> None:
+        self.setPaused(False)
+
+    def setPaused(self, paused: bool) -> None:  # noqa: N802
+        if (self._resume_on_show is not None and self.group() is None
+                and self.state() == QAbstractAnimation.Paused):
+            self._resume_on_show = not paused
+            return
+        super().setPaused(paused)
+
+
 def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
-                end_hidden=None, mouse_transparent=True):
+                end_hidden=None, mouse_transparent=True, pause_hidden=False):
     """创建快照会话 + 驱动动画并启动，返回 :class:`_SnapAnimation`。
 
     ``mapper(overlay, t)``：t ∈ [0,1]（已按 easing 缓动，除非 easing 传
     Linear 自行分段），负责设置叠加层属性；每帧调用后自动 ``update()``。
     """
     session = _SnapSession(target, margin, mouse_transparent)
-    anim = _SnapAnimation(session, target, end_hidden=end_hidden)
+    animation_type = _LoopGlow if pause_hidden else _SnapAnimation
+    anim = animation_type(session, target, end_hidden=end_hidden)
     anim.setDuration(max(1, int(duration)))
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
@@ -1033,6 +1101,8 @@ def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
     anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
+    if pause_hidden:
+        session.overlay.watch_glow(anim)
     return _own(target, anim)
 
 
@@ -2102,7 +2172,8 @@ def pulse_glow(target, **opts):
     实现说明:
         旧实现挂 QGraphicsDropShadowEffect（真机可能整片不绘制）；
         现改为叠加层在内容快照之下绘制「保留 alpha 的单色剪影」
-        预模糊位图并呼吸其半径，平台无关。
+        预模糊位图并呼吸其半径，平台无关。独立无限循环在页面隐藏或窗口
+        最小化时暂停，恢复显示后从原进度继续，手动暂停优先。
 
     警告（重要）:
         无限循环期间目标全程隐藏，主题或设备像素比变化时刷新快照。**不可
@@ -2128,9 +2199,9 @@ def pulse_glow(target, **opts):
         phase = min(elapsed, duration - elapsed) / duration
         ov.glow_radius = mn + (mx - mn) * (0.5 - 0.5 * math.cos(2.0 * math.pi * phase))
 
-    return _start_snap(target, duration, mapper,
-                       margin=int(math.ceil(mx)) + 4,
-                       loops=int(opts.get("loops", -1)))
+    loops = int(opts.get("loops", -1))
+    return _start_snap(target, duration, mapper, loops=loops,
+                       margin=int(math.ceil(mx)) + 4, pause_hidden=loops < 0)
 
 
 def breathing(target, **opts):
