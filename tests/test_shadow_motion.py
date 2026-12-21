@@ -397,6 +397,8 @@ def check_reflow():
         row.addWidget(button)
         host.resize(330, 190)
         host.show()
+        # X11 的首次映射会异步确认初始尺寸，等窗口就绪后再主动改变布局。
+        assert QTest.qWaitForWindowExposed(host, 5000), "嵌套布局测试窗口未就绪"
         flush()
         for effect in ("辉光", "上浮"):
             policy = button.sizePolicy()
