@@ -66,7 +66,7 @@ from .._draw import draw_arc
 from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from ..tokens import DURATION, EASING
-from .property import _SnapshotOverlay, _grab_pixmap
+from .property import _SnapshotOverlay, _grab_pixmap, _render_snapshot
 
 __all__ = [
     "SpinnerArc",
@@ -371,7 +371,7 @@ def _grab_widget(widget, ratio=None) -> QPixmap:
     pm = QPixmap(w, h)
     pm.setDevicePixelRatio(ratio)
     pm.fill(Qt.transparent)
-    widget.render(pm)
+    _render_snapshot(widget, pm, QWidget.DrawChildren | QWidget.DrawWindowBackground)
     return pm
 
 
@@ -470,7 +470,7 @@ def _face_pixmap(size: QSize, title: str, subtitle: str = "",
 
 
 def _cached_face_snapshot(holder, widget, text, subtitle, idx=0) -> QPixmap:
-    """按 (序号, 尺寸, 内容控件, 文本, 主题模式) 缓存伪 3D 组件的内容快照。
+    """每个面只保留当前尺寸、采样倍率、内容与生效主题的快照。
 
     paintEvent 每帧对内容 ``render()`` 不低于 3x 超采样位图代价高
     （大控件时 CPU / 内存峰值明显）；缓存后仅在尺寸变化（resizeEvent
@@ -479,17 +479,18 @@ def _cached_face_snapshot(holder, widget, text, subtitle, idx=0) -> QPixmap:
     必须经 render() 才能按新令牌重绘）。会话级 ``set_token`` 覆盖不
     换模式，缓存不感知（覆盖键仅作用于绘制时取色，属可接受边角）。
     """
-    key = (idx, holder.width(), holder.height(), widget, text,
-           ThemeManager.instance().mode)
-    pm = holder._snap_cache.get(key)
-    if pm is None:
+    ratio = _snapshot_ratio(holder)
+    key = (holder.width(), holder.height(), ratio, widget, text,
+           ThemeManager.instance().effective_mode)
+    cached = holder._snap_cache.get(idx)
+    if cached is None or cached[0] != key:
+        pm = None
         if widget is not None:
-            pm = _grab_widget(widget)
+            pm = _grab_widget(widget, ratio)
         if pm is None or pm.isNull():
-            pm = _face_pixmap(holder.size(), text, subtitle,
-                              ratio=_snapshot_ratio(holder))
-        holder._snap_cache[key] = pm
-    return pm
+            pm = _face_pixmap(holder.size(), text, subtitle, ratio=ratio)
+        cached = holder._snap_cache[idx] = (key, pm)
+    return cached[1]
 
 
 # ---------------------------------------------------------------------------

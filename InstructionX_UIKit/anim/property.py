@@ -397,6 +397,12 @@ def _grab_pixmap(target: QWidget) -> QPixmap:
     flags = QWidget.DrawChildren
     if target.isWindow():
         flags |= QWidget.DrawWindowBackground
+    _render_snapshot(target, pm, flags)
+    return pm
+
+
+def _render_snapshot(target: QWidget, pm: QPixmap, flags) -> None:
+    """属性动画和透视动画共用的控件抓取，采样倍率由调用方决定。"""
     effect = target.graphicsEffect()
     if isinstance(effect, QGraphicsDropShadowEffect) and effect.isEnabled():
         # Qt 对已挂投影的目标单独 render 时可能返回全透明图像。同步抓取
@@ -409,7 +415,6 @@ def _grab_pixmap(target: QWidget) -> QPixmap:
                 effect.setEnabled(True)
     else:
         target.render(pm, renderFlags=flags)
-    return pm
 
 
 def _blur_pixmap(pm: QPixmap, radius_logical: float) -> QPixmap:
