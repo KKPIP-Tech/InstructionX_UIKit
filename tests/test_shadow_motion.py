@@ -15,7 +15,7 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
@@ -219,6 +219,51 @@ def check_perspective_faces(host):
     print("[通过] 倾斜、立方体和翻转的各面保留带投影内容，换肤不累积快照")
 
 
+def check_tilt_shadow(host):
+    from InstructionX_UIKit.anim.painted import CardTilt, _tilt_transform
+    from demo.pages.anim_painted import create_page
+    from demo.pages.playground import ParamCard
+
+    widget = CardTilt(parent=host)
+    widget.resize(240, 150)
+    widget.show()
+    for mode in ("light", "dark"):
+        ThemeManager.instance().set_mode(mode)
+        widget.set_shadow(None)
+        original = rgba(widget)[:, :, :3].astype(np.int16)
+        totals = []
+        for level in ("sm", "md", "lg"):
+            widget.set_shadow(level)
+            delta = original - rgba(widget)[:, :, :3]
+            assert delta.min() >= 0 and len(np.unique(delta)) >= 10
+            assert not delta[-1].any() and not delta[:len(delta) // 2].any()
+            totals.append(int(delta.sum()))
+        assert 0 < totals[0] < totals[1] < totals[2]
+    widget.deleteLater()
+    page = create_page()
+    page.resize(960, 680)
+    page.show()
+    card = next(c for c in page.findChildren(ParamCard) if isinstance(c.demo, CardTilt))
+    page.ensureWidgetVisible(card)
+    assert card.demo._shadow_level == "md"
+    card.controls["max_angle"].setValue(25)
+    card.controls["persp"].setValue(200)
+    for i, level in enumerate(("sm", "md", "lg", None, "classic")):
+        card.controls["shadow"].setCurrentIndex(i)
+        widget = card.demo
+        assert widget._shadow_level == level
+        for width, height in ((240, 150), (520, 168), (860, 180)):
+            target = widget._card_target(width, height)
+            assert target.height() > 36
+            for rx in (-25, 0, 25):
+                for ry in (-25, 0, 25):
+                    transform = _tilt_transform(width / 2, height / 2, rx, ry, 200)
+                    assert QRectF(0, 0, width, height).contains(transform.mapRect(target))
+    page.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[通过] 卡片倾斜柔影连续渐变、三档强度与关闭，短视距极限下四角完整")
+
+
 def check_adjacent_buttons(host):
     button = QPushButton("上浮", host)
     button.setGeometry(52, 60, 104, 32)
@@ -313,6 +358,7 @@ def main():
     check_static_effect(host, target)
     check_adjacent_buttons(host)
     check_perspective_faces(host)
+    check_tilt_shadow(host)
     host.close()
     check_demo_limits()
 
