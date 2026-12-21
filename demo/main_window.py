@@ -173,6 +173,8 @@ class _NavItem(QWidget):
         self._page_key = page_key
         public_name = PAGE_CLASSES.get(page_key, text.split()[0])
         self._aliases = (page_key, page_key.replace("_", ""), public_name.lower())
+        if page_key == "hold_to_delete":
+            self._aliases += ("hold to delete", "hold-to-delete", "007", "长按确认",)
         if page_key == "line_primitive":
             self._aliases += ("qrhi 折线图元",)
         full_title = text if public_name in text else f"{public_name} · {text}"

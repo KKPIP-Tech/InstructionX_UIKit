@@ -20,9 +20,11 @@ from shiboken6 import isValid as _is_valid
 from InstructionX_UIKit.components.alert import Alert
 from InstructionX_UIKit.components.anchor import Anchor
 from InstructionX_UIKit.components.breadcrumb import Breadcrumb
+from InstructionX_UIKit.components.checkbox import CheckBox
 from InstructionX_UIKit.components.dialog import Dialog
 from InstructionX_UIKit.components.drawer import Drawer
 from InstructionX_UIKit.components.dropdown import DropdownButton
+from InstructionX_UIKit.components.hold_to_delete import HoldToDelete
 from InstructionX_UIKit.components.message import Message
 from InstructionX_UIKit.components.nav_menu import NavMenu
 from InstructionX_UIKit.components.notification import Notification
@@ -40,7 +42,7 @@ from InstructionX_UIKit.components.tabs import Tabs
 from InstructionX_UIKit.components.tour import Tour
 from InstructionX_UIKit.theme import T, set_property
 
-from .common import Section, col, flow_row, hint_label, make_page, row
+from .common import ExamplePair, Section, col, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, swap_widget, with_playground
 
 _KEEP = []  # 防止弹出层 / 引导层被 GC（关闭 / 销毁时移除，不累积）
@@ -416,6 +418,53 @@ def create_popconfirm_page() -> QWidget:
     return make_page("Popconfirm 气泡确认", "Popover 式气泡确认框。", [s])
 
 
+def create_hold_to_delete_page() -> QWidget:
+    prompt = HoldToDelete(
+        "按住删除工作区", title="删除工作区",
+        description="删除后，工作区中的文件和历史版本将无法恢复。",
+        name="海岸设计组", detail="12 个文件 · 3 个版本", badge="海",
+        done_text="已确认删除",
+    )
+    settings = Section("紧凑按钮与交互设置", description="修改时长和动效，两个示例会同步更新。")
+    times = (800, 1500, 3000)
+    duration = SegmentedControl(["0.8 秒", "1.5 秒", "3 秒"], current=1, parent=settings)
+    duration.setAccessibleName("长按时长")
+    reduced = CheckBox("减少动效", parent=settings)
+    compact = HoldToDelete("按住清除草稿", size="md", parent=settings)
+    clear = QPushButton("重置示例", settings)
+    status = hint_label("尚未确认，示例数据保持不变。")
+    status.setAccessibleName("模拟操作结果")
+    settings.layout().addWidget(flow_row(QLabel("长按时长"), duration, reduced))
+    settings.layout().addWidget(compact)
+    result = QHBoxLayout()
+    result.setSpacing(T("layout.inline.gap"))
+    result.addWidget(clear)
+    result.addWidget(status, 1)
+    settings.layout().addLayout(result)
+
+    def set_duration(index):
+        for item in (prompt, compact):
+            item.set_duration(times[index])
+
+    def reset():
+        prompt.reset()
+        compact.reset()
+        status.setText("尚未确认，示例数据保持不变。")
+
+    for item in (prompt, compact):
+        reduced.toggled.connect(item.set_reduced_motion)
+        item.canceled.connect(lambda: status.setText("已取消，本次操作未执行。"))
+    duration.currentChanged.connect(set_duration)
+    prompt.confirmed.connect(lambda: status.setText("已收到删除「海岸设计组」的确认，仅作演示。"))
+    compact.confirmed.connect(lambda: status.setText("已收到清除草稿的确认，仅作演示。"))
+    clear.clicked.connect(reset)
+    return make_page(
+        "HoldToDelete 长按删除确认",
+        "按住鼠标左键、空格或回车直至填满。提前松开会回退，按 Esc 立即取消。这里不会删除真实文件。",
+        [ExamplePair(prompt, settings)],
+    )
+
+
 def create_result_page() -> QWidget:
     s = Section("结果页")
     rv1 = ResultView("success", "提交成功", "我们已收到你的申请，将在 2 个工作日内处理完毕。")
@@ -519,6 +568,7 @@ FEEDBACK_PAGES = [
     ("notification", "Notification 通知提醒", create_notification_page),
     ("message", "Message 全局提示", create_message_page),
     ("popconfirm", "Popconfirm 气泡确认", create_popconfirm_page),
+    ("hold_to_delete", "HoldToDelete 长按删除确认", create_hold_to_delete_page),
     ("result", "ResultView 结果页", create_result_page),
     ("skeleton", "Skeleton 骨架屏", create_skeleton_page),
     ("spinner", "Spinner 加载中", create_spinner_page),
