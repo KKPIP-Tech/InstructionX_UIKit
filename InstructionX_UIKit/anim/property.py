@@ -2057,7 +2057,7 @@ def pulse_glow(target, **opts):
     """辉光呼吸：剪影光晕模糊半径在 min_blur ↔ max_blur 间呼吸。
 
     用途:
-        主行动按钮、重点卡片的持续吸引注意。
+        提示标记、头像或只读卡片的持续强调。
     参数:
         target: 目标 QWidget（布局托管 / 绝对定位均可）。
         color: 辉光颜色，默认主题 ``color.primary``。
@@ -2079,19 +2079,24 @@ def pulse_glow(target, **opts):
         交互前自行 ``glow.stop()`` 还原目标。
     示例::
 
-        glow = pulse_glow(cta_button)   # glow.stop() 停止
+        glow = pulse_glow(avatar)   # glow.stop() 停止
     """
     color = QColor(opts["color"]) if "color" in opts else None
     mn, mx = sorted((max(0.0, float(opts.get("min_blur", 8))),
                      max(0.0, float(opts.get("max_blur", 28)))))
+    duration = max(1, int(opts.get("duration", 1600)))
 
     def mapper(ov, t):
         if ov.glow_color is None:
             ov.track_shadow(theme_glow=color is None)
             ov.glow_color = QColor(T("color.primary")) if color is None else color
-        ov.glow_radius = mn + (mx - mn) * (0.5 - 0.5 * math.cos(2.0 * math.pi * t))
+        # 对称时刻走同一次余弦取值，避免 1/4 和 3/4 周期的浮点尾差
+        # 在分数缩放下恰好落到 Qt 混合透明度的不同量化档。
+        elapsed = round(t * duration)
+        phase = min(elapsed, duration - elapsed) / duration
+        ov.glow_radius = mn + (mx - mn) * (0.5 - 0.5 * math.cos(2.0 * math.pi * phase))
 
-    return _start_snap(target, int(opts.get("duration", 1600)), mapper,
+    return _start_snap(target, duration, mapper,
                        margin=int(math.ceil(mx)) + 4,
                        loops=int(opts.get("loops", -1)))
 
