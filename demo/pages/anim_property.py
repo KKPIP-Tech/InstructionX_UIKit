@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QStackedWidget, QWidg
 from InstructionX_UIKit.anim import clear_ripple, property as A
 from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.switch import Switch
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .common import ColorBlock, Section, make_page
 from .playground import ParamCard, add_specs
@@ -27,7 +27,8 @@ _DIRECTIONS = ["left", "right", "up", "down"]
 def _disconnect_theme_on_destroy(widget, connection):
     def _disconnect():
         try:
-            ThemeManager.instance().theme_changed.disconnect(connection)
+            if connection:
+                ThemeManager.instance().theme_changed.disconnect(connection)
         except (RuntimeError, TypeError):
             pass
     widget.destroyed.connect(_disconnect)
@@ -62,6 +63,8 @@ def _pcard(title, hint, stage, play, specs, demo_height=130,
     """
     card = ParamCard(title, stage, hint=hint, demo_height=demo_height,
                      continuous=continuous, on_stop=on_stop)
+    if stage.property("role") == "plain":
+        set_property(stage.parentWidget(), "role", "plain")
     opts = {}
     add_specs(card.form, opts, specs)
     card.opts = opts  # 暴露参数快照，便于审计 / 测试断言接线
@@ -71,6 +74,14 @@ def _pcard(title, hint, stage, play, specs, demo_height=130,
 
 def _block(text="", key="primary", size=(120, 66)):
     return ColorBlock(text, color_key=key, size=size)
+
+
+def _shadow_stage(outset):
+    """为最大光晕或上移距离保留透明画布，避免父控件截掉半圈投影。"""
+    margin = outset + T("space.1")
+    stage = _Stage(w=max(250, 120 + 2 * margin), h=66 + 2 * margin)
+    set_property(stage, "role", "plain")
+    return stage
 
 
 def _restore_handle(h):
@@ -174,13 +185,18 @@ def _cards() -> list:
           ["right", "left", "down", "up", "circle"]),
          ("int", "duration", "时长", 320, 100, 2000)]))
     # 10 悬停上浮（事件过滤器；重放 = 按新参数重装过滤器）
-    st = _Stage(); t = st.place(_block("悬停我", key="success"), 120, 66)
+    max_lift = 20
+    largest = T("shadow.lg")
+    st = _shadow_stage(max_lift + largest["blur"] + max(map(abs, largest["offset"])))
+    t = st.place(_block("悬停我", key="success"), 120, 66)
     cards.append(_pcard(
-        "hover_lift 悬停上浮", "鼠标悬停上浮（安装后悬停查看）", st,
+        "hover_lift 悬停上浮", "点击播放后，将鼠标移入和移出色块。", st,
         lambda o, t=t: A.hover_lift(t, **o),
-        [("int", "dy", "上移距离", 6, 0, 20),
+        [("int", "dy", "上移距离", 6, 0, max_lift),
          ("bool", "use_shadow", "阴影切换", True),
+         ("choice", "shadow_to", "投影等级", "md", [("小", "sm"), ("中", "md"), ("大", "lg")]),
          ("int", "duration", "时长", 120, 50, 600)],
+        demo_height=st.height() + T("space.1"),
         on_stop=lambda h: h.uninstall() if h is not None else None))
     # 11 按钮变形加载（应用 ↔ 还原）
     st = _Stage(); btn = st.place(Button("提交", variant="primary"), 120, 36)
@@ -280,14 +296,16 @@ def _cards() -> list:
          ("int", "loops", "循环次数", -1, -1, 5, {"special": "无限"})],
         continuous=True, on_stop=_float_stop))
     # 20 辉光呼吸
-    st = _Stage(); t = st.place(_block("辉光"), 120, 66)
+    max_glow = 60
+    st = _shadow_stage(max_glow)
+    t = st.place(_block("辉光"), 120, 66)
     cards.append(_pcard(
-        "pulse_glow 辉光呼吸", "投影半径呼吸（循环）", st,
+        "pulse_glow 辉光呼吸", "光晕沿圆角向四周扩散，循环呼吸。", st,
         lambda o, t=t: A.pulse_glow(t, **o),
         [("int", "min_blur", "最小半径", 8, 0, 20),
-         ("int", "max_blur", "最大半径", 28, 10, 60),
+         ("int", "max_blur", "最大半径", 28, 10, max_glow),
          ("int", "duration", "周期", 1600, 400, 4000)],
-        continuous=True))
+        demo_height=st.height() + T("space.1"), continuous=True))
     # 21 呼吸
     st = _Stage(); t = st.place(_block("呼吸"), 120, 66)
     cards.append(_pcard(
