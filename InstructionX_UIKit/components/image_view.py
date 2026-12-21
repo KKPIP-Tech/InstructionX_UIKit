@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QLabel
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
+from ._cover_pixmap import CoverPixmap
 
 __all__ = ["ImageView"]
 
@@ -53,11 +54,10 @@ class ImageView(QLabel):
     def __init__(self, source=None, radius: int = None, parent=None):
         super().__init__(parent)
         self._pixmap = QPixmap()
+        self._cover = CoverPixmap()
         self._failed = False
         self._radius = radius
         self._hovered = False
-        self._scaled = QPixmap()      # 缩放结果缓存（按 (宽, 高, DPR) 为键）
-        self._scaled_key = None
         set_property(self, "role", "plain")
         self.setAttribute(Qt.WA_Hover)
         self.setCursor(Qt.PointingHandCursor)
@@ -73,8 +73,8 @@ class ImageView(QLabel):
             self._pixmap = source
         else:
             self._pixmap = QPixmap(str(source))
+        self._cover.clear()
         self._failed = self._pixmap.isNull()
-        self._scaled_key = None  # 源图变化，缩放缓存失效
         self.update()
 
     def pixmap(self) -> QPixmap:  # noqa: A003 - 与 QLabel.pixmap 语义一致
@@ -163,20 +163,7 @@ class ImageView(QLabel):
         painter.setClipPath(path)
 
         if not self._failed and not self._pixmap.isNull():
-            # 按 (宽, 高, DPR) 缓存缩放结果：悬停 / 重绘不重复做全图
-            # SmoothTransformation 缩放（大图下开销显著）
-            key = (self.width(), self.height(), self.devicePixelRatioF())
-            if self._scaled_key != key:
-                self._scaled = self._pixmap.scaled(
-                    self.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
-                )
-                self._scaled_key = key
-            scaled = self._scaled
-            painter.drawPixmap(
-                (self.width() - scaled.width()) // 2,
-                (self.height() - scaled.height()) // 2,
-                scaled,
-            )
+            self._cover.draw(painter, self.rect(), self._pixmap)
         else:
             self._draw_placeholder(painter, rect)
 

@@ -18,6 +18,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QLabel
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
+from ._cover_pixmap import CoverPixmap
 
 __all__ = ["Avatar"]
 
@@ -62,6 +63,7 @@ class Avatar(QLabel):
         self._text = ""
         self._shape = "circle"
         self._pixmap = QPixmap()
+        self._cover = CoverPixmap()
         self._icon = QIcon()
         self._side = _SIZE_PX["md"]
         # 透明底：QLabel 基座底色会在圆形头像四角露出方块
@@ -114,6 +116,7 @@ class Avatar(QLabel):
             self._pixmap = source
         else:
             self._pixmap = QPixmap(str(source))
+        self._cover.clear()
         self.update()
 
     def set_icon(self, icon: QIcon) -> None:
@@ -152,12 +155,7 @@ class Avatar(QLabel):
 
         if not self._pixmap.isNull():
             painter.setClipPath(path)
-            scaled = self._pixmap.scaled(
-                side, side, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
-            )
-            painter.drawPixmap(
-                (side - scaled.width()) // 2, (side - scaled.height()) // 2, scaled
-            )
+            self._cover.draw(painter, self.rect(), self._pixmap)
             painter.end()
             return
 
