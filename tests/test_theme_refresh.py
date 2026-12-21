@@ -199,6 +199,40 @@ def check_documents(app, theme):
         theme.set_mode("light")
 
 
+def check_editor(app, theme):
+    from demo.main_window import MainWindow
+    from InstructionX_UIKit.code_editor import CodeEditor
+    from InstructionX_UIKit.code_editor.highlight import HighlightEngine
+    from InstructionX_UIKit.code_editor.panels import FindReplaceBar
+
+    window = MainWindow()
+    window.setAttribute(Qt.WA_ShowWithoutActivating)
+    window.show()
+    try:
+        window.navigate("json_editor")
+        app.processEvents()
+        page = window._stack._current
+        editor = page.findChild(CodeEditor)
+        editor.set_text('{"name": "保留输入"}')
+        bar = editor.findChild(FindReplaceBar)
+        colors = editor.findChild(HighlightEngine)
+        previous = colors._palette.copy()
+        sheet = bar.styleSheet()
+        window.navigate("button")
+        theme.toggle()
+        app.processEvents()
+        assert colors._palette == previous and bar.styleSheet() == sheet
+        window.navigate("json_editor")
+        assert colors._palette != previous
+        assert bar.styleSheet() != sheet and T("color.bg.elevated") in bar.styleSheet()
+        assert "保留输入" in editor.text()
+        print("[通过] 编辑器高亮、查找面板合并更新，显示时恢复当前主题和编辑内容")
+    finally:
+        window.close()
+        delete(window)
+        theme.set_mode("light")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -208,6 +242,7 @@ def main():
         check_refresh(app, theme)
         check_pages(app, theme)
         check_documents(app, theme)
+        check_editor(app, theme)
 
 
 if __name__ == "__main__":
