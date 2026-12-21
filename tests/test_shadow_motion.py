@@ -21,7 +21,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 from InstructionX_UIKit.anim import property as anim
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow
 from InstructionX_UIKit.tokens import TokenState
 from demo.pages.common import ColorBlock
 from tests.perf.qt_window_check import checked_callbacks
@@ -68,6 +68,33 @@ def check_contour(host, target):
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     assert target.isVisible() and target.geometry() == geo
     assert not host.findChildren(anim._SnapshotOverlay)
+
+
+def check_static_effect(host, target):
+    original = anim._grab_pixmap(target).toImage()
+    apply_shadow(target, "lg")
+    effect = target.graphicsEffect()
+    changes = []
+    effect.enabledChanged.connect(changes.append)
+    assert anim._grab_pixmap(target).toImage() == original
+    check_contour(host, target)
+    handle = anim.pulse_glow(target)
+    handle.pause()
+    overlay = handle.sessions[0].overlay
+    ThemeManager.instance().toggle()
+    assert rgba(overlay)[round(overlay.height() * overlay.devicePixelRatioF() / 2),
+                         round(overlay.width() * overlay.devicePixelRatioF() / 2), 3] == 255
+    assert overlay._pm.toImage() != original
+    handle.stop()
+    assert effect is target.graphicsEffect() and effect.isEnabled()
+    assert not changes, "内部抓图不得向调用方发出投影开关信号"
+    effect.setEnabled(False)
+    handle = anim.zoom_in(target)
+    assert not handle.sessions[0].overlay._pm.isNull()
+    handle.stop()
+    assert changes == [False] and not effect.isEnabled()
+    target.setGraphicsEffect(None)
+    print("[通过] 静态投影叠加辉光、上浮及缩放，保留本体、投影对象和原开关状态")
 
 
 def check_breath(target):
@@ -213,6 +240,7 @@ def main():
         print(f"[通过] {mode} × {host.devicePixelRatioF():g} 圆角透明、四向辉光、悬停和停止还原")
     check_breath(target)
     check_live_theme(host, target)
+    check_static_effect(host, target)
     host.close()
     check_demo_limits()
 
