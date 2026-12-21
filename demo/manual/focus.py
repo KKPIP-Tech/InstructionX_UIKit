@@ -159,6 +159,8 @@ class Chooser(QWidget):
             if self._current.name in self._buttons:
                 self._buttons[self._current.name].show()
         self._current = entry
+        if article.key in {"anim_property", "anim_painted"}:
+            article.api.show_owner(name)
         index = list(self.entries).index(name) + 1 if entry else 0
         with QSignalBlocker(self.choices):
             self.choices.setCurrentIndex(index)

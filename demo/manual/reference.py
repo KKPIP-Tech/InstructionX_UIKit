@@ -10,7 +10,7 @@ from PySide6.QtCore import Signal
 
 import InstructionX_UIKit as kit
 from InstructionX_UIKit import components, layouts
-from InstructionX_UIKit import blueprint, charts, code_editor
+from InstructionX_UIKit import anim, blueprint, charts, code_editor
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
@@ -117,6 +117,10 @@ _PROTOCOLS = {charts.SeriesRenderer, charts.SimpleLineSeriesRenderer, charts.Tit
 
 
 def targets(key):
+    if key in {"anim_property", "anim_painted"}:
+        from .motion import SECTIONS
+        types = tuple(getattr(anim, name) for _, group in SECTIONS[key] for name, _ in group)
+        return types + ((anim.clear_ripple,) if key == "anim_property" else ())
     if key in _SUPPORT:
         return _SUPPORT[key]
     topic = topics()[key]
@@ -256,14 +260,18 @@ def reference(key: str) -> tuple[Member, ...]:
         signature = _signature(name, cls)
         if cls is blueprint.PinDirection:
             kind, signature = "枚举", "PinDirection.Input, PinDirection.Output"
-        result.append(Member(name, name, kind, signature,
-                             (topic.summary if i == 0 else summary), detail))
+        if key in {"anim_property", "anim_painted"} and cls is not anim.clear_ripple:
+            from .motion import description
+            summary, _, detail = description(name)
+        elif i == 0 and name == topic.name:
+            summary = topic.summary
+        result.append(Member(name, name, kind, signature, summary, detail))
         for method, raw in exports(cls).items():
             result.append(_describe(cls, method, raw))
         for signature, description in ATTRIBUTES.get(name, ()):
             field = signature.partition(":")[0]
             result.append(Member(name, field, "实例属性", signature, description))
-        if i == 0 and inspect.isclass(cls):
+        if (i == 0 or key == "anim_painted") and inspect.isclass(cls):
             for method, signature, note in common_members(cls):
                 attr = getattr(cls, method)
                 kind = "Qt 信号" if isinstance(attr, Signal) else "Qt 方法"

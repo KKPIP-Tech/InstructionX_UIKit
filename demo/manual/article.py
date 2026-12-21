@@ -178,7 +178,8 @@ class Article(QObject):
 
     def locate(self, location):
         if self.chooser and not location.startswith("example/"):
-            self.chooser.display()
+            owner = location.removeprefix("api/").partition(".")[0]
+            self.chooser.display(owner if owner in self.chooser.entries else "")
         if not location:
             if self._reading is not None:
                 position, tab, state = self._reading
