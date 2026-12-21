@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication
 from shiboken6 import isValid
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode, PinDirection
 from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 from run_canvas_line_features import series_ink_bbox
 from tests.perf.qt_window_check import grab_canvas
 from tests.perf.qt_workspace import passive, send_mouse
@@ -191,6 +192,60 @@ def _():
         canvas.close()
         ThemeManager.instance().set_mode("light")
         pump()
+
+
+@check("选中投影连续贴边、随视图缩放并响应令牌变化")
+def _():
+    tm = ThemeManager.instance()
+    previous = tm.mode
+    state = TokenState.instance()
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    node = graph.node("a")
+    try:
+        for mode in ("light", "dark"):
+            tm.set_mode(mode)
+            canvas.select_nodes(["a"])
+            viewport._sync_now()
+            dpr = viewport.devicePixelRatioF()
+            box, radius = next(canvas._selection_outlines())
+            for image in (grab_canvas(viewport), reference(canvas, dpr)):
+                # 沿节点底部取多列的中值，消除背景点阵对衰减曲线的影响。
+                rgba = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+                    image.height(), image.width(), 4)
+                x = round(box.center().x() * dpr)
+                y = round(box.bottom() * dpr)
+                band = rgba[y + 2:y + round(23 * dpr), x - 15:x + 15, :3]
+                lightness = np.median(band, axis=1).mean(axis=1)
+                assert lightness[-1] - lightness[0] > 5, (mode, lightness)
+                assert np.diff(lightness).min() >= -1, (mode, lightness)
+            original = viewport._scene_key
+            state.set_token("shadow.md", dict(blur=24, offset=(8, -9), color=(12, 25, 37, 184)))
+            pump(90)
+            assert viewport._scene_key != original
+            shadows = [c[1] for c in viewport._static_scene.commands if c[0] == "box_shadow"]
+            assert len(shadows) == 1 and shadows[0].rect() == box.translated(8, -9)
+            assert shadows[0].color().getRgb() == (12, 25, 37, 184)
+            canvas.set_zoom(0.75)
+            canvas._end_zoom_gesture()
+            viewport._sync_now()
+            shadow = next(c[1] for c in viewport._static_scene.commands if c[0] == "box_shadow")
+            assert shadow.radius() == radius * canvas.zoom()
+            assert shadow.rect().size() == node.size * canvas.zoom()
+            assert shadow.rect().topLeft() == canvas.scene_to_view(node.pos) + QPointF(8, -9)
+            assert shadow.blur() == shadows[0].blur()
+            canvas.clear_selection()
+            viewport._sync_now()
+            assert not any(c[0] == "box_shadow" for c in viewport._static_scene.commands)
+            canvas.set_zoom(1.0)
+            canvas._end_zoom_gesture()
+            state.reset_token("shadow.md")
+    finally:
+        state.reset_token("shadow.md")
+        canvas.close()
+        canvas.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        tm.set_mode(previous)
 
 
 @check("真实节点拖动、Delete、resize 与关闭生命周期", foreground=True)
