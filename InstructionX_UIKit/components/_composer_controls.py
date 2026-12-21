@@ -11,6 +11,7 @@ from ..icons import get_icon, get_pixmap
 from ..theme import T, set_font, set_property
 from ._mixin import SizeMixin
 from ._motion import Spring, unit
+from ._popup_anchor import PopupAnchor
 from .segmented import SegmentedControl
 
 
@@ -313,6 +314,7 @@ class ModelButton(ToolAction):
     def __init__(self, host, parent):
         super().__init__("model", "选择模型", host, parent)
         self.menu = _ModelMenu(self)
+        self._follow = PopupAnchor(self.menu, self._reposition)
         self.menu.triggered.connect(self._picked)
         self.menu.aboutToHide.connect(self._closed)
         self.clicked.connect(self._open)
@@ -347,6 +349,15 @@ class ModelButton(ToolAction):
             return
         self._angle.target = 180
         self._host._wake()
+        self.menu.popup(self._menu_position())
+        if self.menu.isVisible():
+            self._follow.follow(self)
+
+    def _reposition(self):
+        if self.menu.isVisible():
+            self.menu.move(self._menu_position())
+
+    def _menu_position(self):
         m = self.menu.inset
         self.menu.setMinimumWidth(self.width() + m * 2)
         target = QGuiApplication.screenAt(self.mapToGlobal(self.rect().center())) or window_screen(self)
@@ -359,4 +370,4 @@ class ModelButton(ToolAction):
         below = origin.y() + self.height() + gap - m
         if y < screen.top() and below + size.height() <= screen.bottom() + 1:
             y = below
-        self.menu.popup(QPoint(x, max(y, screen.top())))
+        return QPoint(x, max(screen.top(), min(y, screen.bottom() + 1 - size.height())))

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from .._screen import window_screen
 from ..theme import T, ThemeManager, set_property
+from ._popup_anchor import PopupAnchor
 from .alert import ICON_D, ICON_GAP, PAD_X, _type_icon, _wrap_text
 from shiboken6 import isValid as _shiboken_is_valid
 
@@ -78,6 +79,7 @@ class Popconfirm(QFrame):
         # 一圈矩形色块）。本组件只由 paintEvent 绘制，明确交回背景控制权。
         self.setAttribute(Qt.WA_NoSystemBackground)
         self._anchor = anchor
+        self._follow = PopupAnchor(self, self._reposition)
         self._on_result = on_result
         self._arrow_x = _ARROW_W * 2
         self._above = False
@@ -138,6 +140,13 @@ class Popconfirm(QFrame):
 
     def show_popup(self) -> None:
         """优先在锚点下方弹出，底部空间不足时翻到上方。"""
+        if not _shiboken_is_valid(self._anchor):
+            return
+        self._reposition()
+        self.show()
+        self._follow.follow(self._anchor)
+
+    def _reposition(self):
         anchor = self._anchor
         if not _shiboken_is_valid(anchor):
             return
@@ -168,7 +177,6 @@ class Popconfirm(QFrame):
         half = _ARROW_W // 2 + int(T("radius.lg"))
         self._arrow_x = max(half, min(center.x() - x, self.width() - half))
         self.move(x, y)
-        self.show()
         self.update()
 
     def ok_button(self) -> QPushButton:

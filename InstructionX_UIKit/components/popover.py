@@ -22,6 +22,7 @@ from InstructionX_UIKit._shadow import PathShadow, shadow_inset
 from InstructionX_UIKit._screen import window_screen
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
+from ._popup_anchor import PopupAnchor
 
 __all__ = ["Popover"]
 
@@ -75,6 +76,7 @@ class Popover(QWidget):
         self.setAutoFillBackground(False)
         self._placement = self._requested = "top"
         self._anchor_ref = None
+        self._follow = PopupAnchor(self, self._reposition)
         self._shadow_level = "md"
         self._shadow = PathShadow(self._shadow_level)
         self._margin = max(_BORDER_M, shadow_inset(self._shadow_level))
@@ -198,6 +200,7 @@ class Popover(QWidget):
         self.setWindowOpacity(0.0)
         self.show()
         self.raise_()
+        self._follow.follow(anchor)
         self._start_enter_animation(pos)
 
     def _position_for(self, anchor: QWidget, placement: str) -> QPoint:
