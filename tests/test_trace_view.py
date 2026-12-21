@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import delete
 
 from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import DENSITY_PROFILES
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from InstructionX_UIKit.components._trace_model import TraceModel, TraceSpan
 from InstructionX_UIKit.components._trace_view import TraceView
@@ -49,11 +50,50 @@ def check_guides(view, theme):
     print("[通过] 亮暗主题下的树引导线、时间轴转折线随检索淡化和恢复")
 
 
+def check_touch():
+    """滚动到底部后，调高窗口和收起子树只改变滚动范围。"""
+    view = TraceView(False, None)
+    view.setAttribute(Qt.WA_ShowWithoutActivating)
+    view.setProperty("density", "touch")
+    target = DENSITY_PROFILES["touch"].hit_target
+    spans = [TraceSpan("root", "汇总", 0, 32, kind="agent")]
+    spans.extend(TraceSpan(str(i), str(i), i, i + 1, "root") for i in range(32))
+
+    def check_arrows():
+        assert view._visible
+        for row in view._visible:
+            assert row.arrow.height() == row.arrow.width() == target, row.arrow
+
+    try:
+        view.resize(800, 300)
+        view.set_model(TraceModel(spans))
+        view.show()
+        QTest.qWait(60)
+        scroll = view._scroll
+        original = scroll.maximum()
+        scroll.setValue(original)
+        check_arrows()
+        view.resize(800, 470)
+        assert 0 < scroll.value() == scroll.maximum() < original
+        check_arrows()
+        view.resize(800, 300)
+        scroll.setValue(scroll.maximum())
+        view.set_collapsed("root", True)
+        for _ in range(30):
+            view._advance(0.02)
+            check_arrows()
+        assert scroll.maximum() == 0
+    finally:
+        delete(view)
+    print("[通过] 调整窗口和收起子树时的触控箭头热区")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
     theme = ThemeManager.instance()
     theme.apply(app)
+    check_touch()
     view = TraceView(False, None)
     view.setAttribute(Qt.WA_ShowWithoutActivating)
     view.resize(800, 360)
