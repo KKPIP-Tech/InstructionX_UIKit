@@ -1,0 +1,89 @@
+# -*- coding: utf-8 -*-
+"""核对全局接口检索、原位阅读和历史导航。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit.theme import ThemeManager
+from demo.main_window import MainWindow
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def settle():
+    QApplication.processEvents()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.processEvents()
+
+
+def check_locations(w):
+    edit = w._sidebar._search
+    w.navigate("attachment_composer")
+    area = w._stack._current
+    panel = area.article.api
+    panel.search.setText("model")
+    settle()
+    area.verticalScrollBar().setValue(284)
+    state = panel.state()
+    cases = {
+        "set_tool_widget": "AttachmentComposer.set_tool_widget",
+        "DotFlow.set_progress()": "DotFlow.set_progress",
+        "TraceWaterfall.appendSpans": "TraceWaterfall.append_spans",
+        "BlueprintGraph.add_edge": "BlueprintGraph.add_edge",
+        "ChartWidget.set_stream_data": "ChartWidget.set_stream_data",
+        "progress_changed": "HoldToButton.progress_changed",
+    }
+    for query, anchor in cases.items():
+        edit.setText(query)
+        QTest.keyClick(edit, Qt.Key_Return)
+        QTest.qWait(80)
+        article = w._stack._current.article
+        button = article.api._selected
+        assert w._location == "api/" + anchor and button.member.anchor == anchor
+        view = article.page.viewport()
+        assert 0 <= button.mapTo(view, QPoint()).y() <= view.height() - button.height()
+        assert article.api._detail.isVisible()
+    for _ in cases:
+        w.back()
+        settle()
+    assert w._stack._current is area and panel.state() == state
+    assert area.verticalScrollBar().value() == 284
+    w.forward()
+    settle()
+    assert panel._selected.member.name == "set_tool_widget"
+    w.navigate("home")
+    assert not edit.text()
+    print("[通过] 类名、方法、信号与跨页回退恢复原滚动和筛选")
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    with checked_callbacks():
+        w = MainWindow()
+        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        w.resize(1280, 800)
+        w.show()
+        try:
+            settle()
+            check_locations(w)
+        finally:
+            w.close()
+            delete(w)
+            settle()
+
+
+if __name__ == "__main__":
+    main()
