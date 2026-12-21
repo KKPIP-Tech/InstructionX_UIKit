@@ -1044,9 +1044,8 @@ class _SnapAnimation(QVariantAnimation):
         self._abort_if_unfinished()
 
     def setLoopCount(self, loopCount: int) -> None:  # noqa: N802
-        # Qt 在循环次数为零时会忽略状态切换，需先释放正在播放的快照。
-        if loopCount == 0 and (self._sessions or self._overlays
-                               or self.state() != QAbstractAnimation.Stopped):
+        # Qt 在次数为零时会忽略状态切换。先清理快照，空句柄也要释放销毁回调。
+        if loopCount == 0:
             self.stop()
         super().setLoopCount(loopCount)
 
