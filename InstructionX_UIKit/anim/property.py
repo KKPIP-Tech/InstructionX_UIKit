@@ -765,7 +765,12 @@ class _TargetHold:
         if end_hidden is not None:
             self.was_hidden = bool(end_hidden)
         target = self.target
-        if self.count or not _shiboken_is_valid(target):
+        if self.count:
+            return
+        # 目标先于句柄销毁时，C++ 已释放，调用方仍可能保留 Python 句柄。
+        # 最后一个会话负责放开共享图像，不能依赖句柄被回收。
+        self.pixmap = None
+        if not _shiboken_is_valid(target):
             return
         target._uik_snap_hold = None
         if self._retained:
@@ -895,6 +900,7 @@ class _SnapAnimation(QVariantAnimation):
         self._overlays = list(overlays)
         self._end_hidden = end_hidden
         self.on_finalize = None
+        self._frame_connection = None
         self._finished = False
         self.finished.connect(self._on_finished)
         self.stateChanged.connect(self._on_state_changed)
@@ -905,6 +911,10 @@ class _SnapAnimation(QVariantAnimation):
         guard.callback = self._on_destroyed
         self._guard = guard
         self.installEventFilter(guard)
+
+    def _bind_frame(self, callback) -> None:
+        """只在本轮动画内持有绘制回调，结束时释放闭包引用的快照和会话。"""
+        self._frame_connection = self.valueChanged.connect(callback)
 
     # -- 结束处理 ----------------------------------------------------------
     def _on_finished(self) -> None:
@@ -929,6 +939,9 @@ class _SnapAnimation(QVariantAnimation):
 
     def _teardown(self, final: bool) -> None:
         self._guard.callback = None
+        if self._frame_connection is not None:
+            QObject.disconnect(self._frame_connection)
+            self._frame_connection = None
         sessions, self._sessions = self._sessions, []
         overlays, self._overlays = self._overlays, []
         if final and self.on_finalize is not None:
@@ -1000,7 +1013,7 @@ def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
         mapper(overlay, float(value))
         overlay.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
@@ -1294,7 +1307,7 @@ def stagger_in(target, **opts):
             ov.opacity = e_std.valueForProgress(local)
             ov.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
@@ -1480,7 +1493,7 @@ class _HoverLiftFilter(QObject):
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(self._easing)
-        anim.valueChanged.connect(lambda v: self._apply(float(v)))
+        anim._bind_frame(lambda v: self._apply(float(v)))
         anim.start()
         self._anim = _own(self._target, anim)
 
@@ -1503,7 +1516,7 @@ class _HoverLiftFilter(QObject):
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(self._easing)
-        anim.valueChanged.connect(lambda v: self._apply(start_k * (1.0 - float(v))))
+        anim._bind_frame(lambda v: self._apply(start_k * (1.0 - float(v))))
         anim.finished.connect(self._clear)
         anim.start()
         self._anim = _own(self._target, anim)
@@ -1636,7 +1649,7 @@ def button_morph_loading(button, **opts):
             overlay.opacity = 1.0 - 0.45 * math.sin(math.pi * float(value))
             overlay.update()
 
-        pulse_anim.valueChanged.connect(_breathe)
+        pulse_anim._bind_frame(_breathe)
         _breathe(0.0)
 
     pulse_anim.stateChanged.connect(_begin_pulse)
@@ -2343,7 +2356,7 @@ def cross_fade(target, **opts):
                 overlay.opacity = 1.0 - float(value)
                 overlay.update()
 
-        anim.valueChanged.connect(_fade)
+        anim._bind_frame(_fade)
         _fade(0.0)
         anim.start()
         return _own(target, anim)
@@ -2381,7 +2394,7 @@ def cross_fade(target, **opts):
             ov_b.opacity = k
             ov_b.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
@@ -2451,7 +2464,7 @@ def page_transition(stacked, index, kind="fade", **opts):
         overlay.dy = in_offset.y() * k
         overlay.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(stacked, anim)
@@ -2536,7 +2549,7 @@ def slide_transition(target, **opts):
             ov_b.dy = offset.y() * k
             ov_b.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
