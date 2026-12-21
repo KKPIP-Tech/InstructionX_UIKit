@@ -123,6 +123,15 @@ def check_breath(target):
         assert min(np.diff(strength)) >= -0.01 * max(strength)
         assert overlay.glow_radius == max(lower, upper)
         assert overlay._margin > overlay.glow_radius
+        # 225% 缩放下 14px 的半径恰落在两个混合透明度档的分界。
+        # 既对比四分之一周期，也核验不能用二进制精确表示的时刻。
+        for ms in (113, 247, 400, 501, 761):
+            handle.setCurrentTime(ms)
+            radius = overlay.glow_radius
+            frame = rgba(overlay)
+            handle.setCurrentTime(handle.duration() - ms)
+            assert radius == overlay.glow_radius, (lower, upper, ms)
+            assert np.array_equal(frame, rgba(overlay)), (lower, upper, ms)
         handle.setCurrentTime(1200)
         assert int(rgba(overlay)[:, :pad, 3].sum()) == strength[40]
         cache = overlay._shadow_frames
@@ -531,7 +540,7 @@ if __name__ == "__main__":
             main()
     else:
         # Qt 进程创建应用时读取倍率。独立进程可同时覆盖整倍和分数缩放。
-        for scale in ("1", "1.25", "1.5", "2"):
+        for scale in ("1", "1.25", "1.5", "2", "2.25"):
             subprocess.run(
                 [sys.executable, "-X", "faulthandler", __file__, "--scale"],
                 env={**os.environ, "QT_SCALE_FACTOR": scale,
