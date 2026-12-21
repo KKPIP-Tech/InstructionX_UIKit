@@ -13,7 +13,6 @@ from PySide6.QtWidgets import QWidget
 
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
-from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 
 from . import layout_samples as samples
 from .common import make_page
@@ -41,11 +40,8 @@ def _build_single_column() -> QWidget:
 
 
 def _build_sidebar_layout() -> QWidget:
-    return create_sidebar_layout(
-        brand="控制台",
-        nav_items=samples.SIDEBAR_NAV_ITEMS,
-        content=samples.build_sidebar_content(),
-    )
+    from .presets.study import Study
+    return Study()
 
 
 def _build_master_detail() -> QWidget:
@@ -206,7 +202,7 @@ _LAYOUTS = [
      _build_card_grid, 560),
     ("single_column", "单列堆叠", "阅读一篇有封面的手记，切换正文字号并收藏。宽屏下版心最大为 760 像素。",
      _build_single_column, 560),
-    ("sidebar_layout", "侧边栏布局", "左侧导航 + 右侧内容，可折叠为图标栏。",
+    ("sidebar_layout", "侧边栏布局", "从侧栏切换学习清单，勾选已完成内容。选择「学习」打开对应教程，返回时保留进度。",
      _build_sidebar_layout, 560),
     ("master_detail", "列表-详情", "选择待审阅的条目、写下批注并标记完成。窄屏下列表在上，详情在下。",
      _build_master_detail, 560),
