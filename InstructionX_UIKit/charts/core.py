@@ -1763,7 +1763,9 @@ class ChartWidget(QWidget):
             return
         self._ui_active = True
         self._sync_playback()
-        self._layout_all(force=True)
+        # 子视口和父图显示时可能连续激活。流式恢复、换肤和数据更新会
+        # 使布局失效；尺寸、缩放及显隐由缓存键核对，动画仍逐帧计算。
+        self._layout_all()
         self.update()
 
     def hideEvent(self, event) -> None:
