@@ -53,7 +53,7 @@ from ..components.icon_button import IconButton
 from ..components.markdown_view import MarkdownView
 from ..components.text_area import TextArea
 from ..icons import get_icon
-from ..theme import T, ThemeManager, set_property
+from ..theme import T, ThemeManager
 from ..tokens import Breakpoint
 from .helpers import apply_token_font, empty_placeholder
 
@@ -161,6 +161,29 @@ class _BubbleView(MarkdownView):
         self.setFixedHeight(max(h, T("font.md") + 8))
 
 
+class _StatsLabel(QLabel):
+    """短宽度只省略屏幕文字，读屏和工具提示继续提供完整统计。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setTextFormat(Qt.PlainText)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setProperty("role", "hint")
+        apply_token_font(self, "sm")
+
+    def setText(self, text):  # noqa: N802
+        super().setText(text)
+        self.setToolTip(text)
+        self.setAccessibleName(text)
+
+    def paintEvent(self, event):  # noqa: N802
+        painter = QPainter(self)
+        painter.setPen(QColor(T("color.text.secondary")))
+        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.width())
+        painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, text)
+        painter.end()
+
+
 class _Bubble(QFrame):
     """单条消息气泡：user 右对齐主色底，assistant 整宽 `bg.subtle` 底。
 
@@ -192,19 +215,20 @@ class _Bubble(QFrame):
         lay.addWidget(self.view)
 
         # 内联编辑区（默认隐藏）：原文本 + 确定 / 取消
-        self._editor = TextArea(auto_height=True, min_rows=1, max_rows=8)
+        self._editor = TextArea(auto_height=True, min_rows=1, max_rows=8, parent=self)
         self._editor.hide()
         # 编辑器高度随内容变化时同步气泡固定高度
         self._editor.document().documentLayout().documentSizeChanged.connect(
             self._on_editor_doc_size)
         lay.addWidget(self._editor)
         self._edit_bar = QWidget(self)
+        self._edit_bar.setProperty("role", "plain")
         edit_lay = QHBoxLayout(self._edit_bar)
         edit_lay.setContentsMargins(0, 0, 0, 0)
         edit_lay.setSpacing(T("space.2"))
         edit_lay.addStretch(1)
-        ok_btn = Button("确定", variant="primary", size="sm")
-        cancel_btn = Button("取消", size="sm")
+        ok_btn = Button("确定", variant="primary", size="sm", parent=self._edit_bar)
+        cancel_btn = Button("取消", size="sm", parent=self._edit_bar)
         ok_btn.clicked.connect(self._on_edit_ok)
         cancel_btn.clicked.connect(self._on_edit_cancel)
         edit_lay.addWidget(ok_btn)
@@ -214,19 +238,18 @@ class _Bubble(QFrame):
 
         # 操作条：高度常驻预留（避免悬停时布局跳动），内容默认隐藏
         self._footer = QWidget(self)
+        self._footer.setProperty("role", "plain")
         self._footer.setFixedHeight(_ACTION_BAR_HEIGHT)
         foot_lay = QHBoxLayout(self._footer)
         foot_lay.setContentsMargins(T("space.1"), 0, 0, 0)
         foot_lay.setSpacing(T("space.05"))
-        self._stats_label = QLabel(self._footer)
-        set_property(self._stats_label, "role", "hint")
-        apply_token_font(self._stats_label, "font.xs")
+        self._stats_label = _StatsLabel(self._footer)
         foot_lay.addWidget(self._stats_label, 1)
         self._action_icons = {}    # 操作名 -> 图标名（主题切换时重绘）
         self._action_buttons = {}  # 操作名 -> IconButton
         for action, icon_name, tip in _ACTIONS[role]:
             btn = IconButton(get_icon(icon_name, _ACTION_ICON_SIZE),
-                             size="sm", parent=self._footer)
+                             size="sm", parent=self._footer, accessible_name=tip)
             btn.setToolTip(tip)
             btn.clicked.connect(
                 lambda _checked=False, a=action: self._dispatch(a))
@@ -247,13 +270,12 @@ class _Bubble(QFrame):
         不依赖布局事件传播）。操作条高度常驻预留，不随显隐变化。"""
         lay = self.layout()
         m = lay.contentsMargins()
+        # 编辑工具条用首选高度，避免把上一轮分配的剩余空间反复累加。
         if self._editing:
-            content_h = (self._editor.height() + self._edit_bar.height()
-                         + lay.spacing())
+            content_h = self._editor.height() + self._edit_bar.sizeHint().height()
         else:
-            content_h = self.view.height()
-        h = (m.top() + m.bottom() + content_h + _ACTION_BAR_HEIGHT
-             + lay.spacing() * 2)
+            content_h = self.view.height() + _ACTION_BAR_HEIGHT
+        h = m.top() + m.bottom() + content_h + lay.spacing()
         self.setFixedHeight(h)
 
     def _on_editor_doc_size(self, _size) -> None:
@@ -306,6 +328,7 @@ class _Bubble(QFrame):
         self._editor.setPlainText(text)
         self._editor.show()
         self._edit_bar.show()
+        self._footer.hide()
         self._apply_actions_visibility()
         self._editor.setFocus()
         self._sync_bubble_height()
@@ -317,6 +340,7 @@ class _Bubble(QFrame):
         self._editing = False
         self._editor.hide()
         self._edit_bar.hide()
+        self._footer.show()
         self.view.show()
         self._apply_actions_visibility()
         self._sync_bubble_height()
@@ -332,6 +356,13 @@ class _Bubble(QFrame):
         self._dispatch("edit_cancel")
 
     # ------------------------------------------------------------------ 事件
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            # 正文会在 QBoxLayout 分配宽度的过程中同步换行。待本轮布局
+            # 退出后，按新的正文高度重排操作条，避免覆盖正文或越出气泡。
+            self.layout().invalidate()
+
     def enterEvent(self, event) -> None:  # noqa: N802
         self._hover = True
         self._apply_actions_visibility()
@@ -430,11 +461,12 @@ class ChatConversation(QWidget):
         self._stats_timer.setInterval(_STATS_FLUSH_MS)
         self._stats_timer.timeout.connect(self._flush_stats)
 
+        self._input_bar = None
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self._scroll = QScrollArea()
+        self._scroll = QScrollArea(self)
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.NoFrame)
         root.addWidget(self._scroll, 1)
@@ -445,7 +477,7 @@ class ChatConversation(QWidget):
         # 水平方向仍由断点和消息列宽度控制。
         self._center.setVerticalSizeConstraint(QLayout.SetMinimumSize)
         self._center.addStretch(1)
-        self._column = QFrame()
+        self._column = QFrame(host)
         self._column.setFrameShape(QFrame.NoFrame)
         self._column.setMaximumWidth(_MAX_CONTENT_WIDTH)
         self._list_lay = QVBoxLayout(self._column)
@@ -470,20 +502,26 @@ class ChatConversation(QWidget):
         self.input_edit = None
         self.send_button = None
         if show_input:
-            bar = QFrame()
+            self._input_bar = bar = QFrame(self)
             bar.setFrameShape(QFrame.NoFrame)
             bar_lay = QHBoxLayout(bar)
             margin = T("space.2")
-            bar_lay.setContentsMargins(margin, margin, margin, margin)
+            bar_lay.setContentsMargins(0, margin, 0, T("space.3"))
             bar_lay.setSpacing(T("space.2"))
             self.input_edit = TextArea(
                 placeholder="输入消息...", auto_height=True,
-                min_rows=1, max_rows=4)
-            self.send_button = Button("发送", variant="primary")
+                min_rows=1, max_rows=4, parent=bar)
+            self.input_edit.setAccessibleName("消息内容")
+            self.send_button = Button("发送", variant="primary", size="lg", parent=bar)
             self.send_button.clicked.connect(self._on_send)
             bar_lay.addWidget(self.input_edit, 1)
-            bar_lay.addWidget(self.send_button, 0, Qt.AlignBottom)
-            root.addWidget(bar)
+            bar_lay.addWidget(self.send_button, 0, Qt.AlignVCenter)
+            self._input_row = QHBoxLayout()
+            self._input_row.setSpacing(0)
+            self._input_row.addStretch()
+            self._input_row.addWidget(bar, 1)
+            self._input_row.addStretch()
+            root.addLayout(self._input_row)
 
         self._bp = ""
         self._sync("lg")
@@ -931,6 +969,13 @@ class ChatConversation(QWidget):
         m = self._center.contentsMargins()
         avail = self._scroll.viewport().width() - m.left() - m.right() - 2
         self._column.setFixedWidth(max(120, min(avail, _MAX_CONTENT_WIDTH)))
+        if self._input_bar is not None:
+            # 只限上界，旧列宽不能成为缩窄窗口的最小宽度。滚动条占用的
+            # 一侧也留出等宽空隙，输入区与消息列两端始终对齐。
+            viewport = self._scroll_viewport.geometry()
+            self._input_row.setContentsMargins(
+                viewport.left(), 0, self._scroll.width() - viewport.right() - 1, 0)
+            self._input_bar.setMaximumWidth(self._column.width())
         self._sync_bubble_caps()
         if self._follow:
             # 视口变矮使滚动范围增大后 value 不变、视图悬停在旧位置：
