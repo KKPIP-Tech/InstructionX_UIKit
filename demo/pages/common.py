@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 from InstructionX_UIKit.tokens import MONO_FAMILY
+from ..manual.primitives import Paper
 
 __all__ = [
     "make_page",
@@ -223,6 +224,7 @@ class Card(QFrame):
             outer.addSpacing(2 if description else 0)
 
         # 内容区：对外暴露的 layout() 就是它，Section() 的既有调用方式不变
+        self.section_title = title or ""
         self._body = QVBoxLayout()
         self._body.setContentsMargins(0, 0, 0, 0)
         self._body.setSpacing(spacing or T("layout.card.gap"))
@@ -472,7 +474,7 @@ def make_page(title: str, description: str, sections) -> QScrollArea:
     返回:
         QScrollArea；其 ``widget()`` 为内容根控件（供整页 grab() 截图）。
     """
-    content = QWidget()
+    content = Paper()
     set_property(content, "role", "canvas")
     lay = QVBoxLayout(content)
     pad = T("layout.page.pad")   # 四边同值：左右边距严格对称
