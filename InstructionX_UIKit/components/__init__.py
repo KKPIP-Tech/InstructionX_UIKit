@@ -2,6 +2,7 @@
 
 from .alert import Alert
 from .anchor import Anchor
+from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft
 from .auto_complete import AutoComplete
 from .avatar import Avatar
 from .badge import Badge
