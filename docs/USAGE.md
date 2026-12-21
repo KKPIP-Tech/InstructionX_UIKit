@@ -3182,10 +3182,7 @@ self._anim.start()
 一个 QWidget 同时只能挂载一个 `QGraphicsEffect`：`apply_shadow()`、`blur_in()`、`zoom_in()`（内部 `_TransformEffect`）、`pulse_glow()` 会互相替换。需要「阴影 + 缩放」组合时，把阴影挂到父容器，缩放作用于内部子控件。
 
 **Q6：主题切换后哪些东西需要手动处理？**
-QSS 控件与组件库自绘控件全部自动跟随。仅以下两种情况需手动：
-
-- 你自己 `apply_shadow()` 过的控件：阴影颜色来自生成时刻的令牌，切换后重新调用一次 `apply_shadow(widget, level)`；
-- 你自己缓存过 `T()` 返回值的代码：改为在 `paintEvent` / 槽函数中实时取，或连接 `theme_changed` 信号更新。
+QSS 控件、组件库自绘控件和 `apply_shadow()` 安装的静态投影会自动跟随主题。修改或重置对应的 `shadow.*` 令牌时，已有投影也会立即更新。若调用方自行缓存了 `T()` 返回值，可在 `paintEvent` 中重新读取，或连接 `theme_changed` 信号更新缓存。
 
 **Q7：Notification / Message / Popconfirm 的 anchor 传什么？**
 传依附的窗口级控件（通常是主窗口 `self`），用于定位弹层；它们是非阻塞的，静态方法调用即显示并返回实例，可继续连接信号或 `dismiss()`。
