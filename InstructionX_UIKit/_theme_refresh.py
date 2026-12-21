@@ -1,9 +1,30 @@
 # -*- coding: utf-8 -*-
 """更新应用级样式后按父子顺序为已初始化的控件刷新一次。"""
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
+
+
+class DeferredStyle(QObject):
+    """由页面宿主显式管理，未接入的控件和独立窗口仍然同步换肤。"""
+
+    def __init__(self, page: QWidget):
+        super().__init__(page)
+        self.inactive = False
+        self.pending = False
+        page._uik_deferred_style = self
+
+    def suspend(self):
+        """页面已经停止活动并隐藏。多次主题变化只需恢复一次。"""
+        self.inactive = True
+
+    def resume(self):
+        """显示前同步刷新，避免先展示上一次主题的内容。"""
+        self.inactive = False
+        if self.pending:
+            self.pending = False
+            refresh_tree(self.parent())
 
 
 def refresh_tree(root: QWidget) -> None:
@@ -13,6 +34,10 @@ def refresh_tree(root: QWidget) -> None:
     while pending:
         widget = pending.pop()
         if not isValid(widget):
+            continue
+        scope = getattr(widget, "_uik_deferred_style", None)
+        if scope is not None and scope.inactive and widget.isHidden():
+            scope.pending = True
             continue
         # 第一次显示前尚未初始化的控件由 Qt 正常完成 polish。
         if widget.testAttribute(Qt.WA_WState_Polished):

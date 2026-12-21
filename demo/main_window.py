@@ -7,6 +7,7 @@ from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMainWindow, QSizePolicy, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import __version__, set_screen_adaptation
+from InstructionX_UIKit._theme_refresh import DeferredStyle
 from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
@@ -351,17 +352,23 @@ class _Stacked(QWidget):
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self._lay.setSpacing(0)
-        self._pages = []
+        self._styles = {}
         self._current = None
 
     def addWidget(self, widget):  # noqa: N802 - 兼容 QStackedWidget 接口
         widget.setParent(self)
         self._lay.addWidget(widget)
-        self._pages.append(widget)
-        widget.setVisible(widget is self._current)
+        widget.hide()
+        self._styles[widget] = DeferredStyle(widget)
+        self._styles[widget].suspend()
         return widget
 
     def setCurrentWidget(self, widget):  # noqa: N802
-        for page in self._pages:
-            page.setVisible(page is widget)
+        if self._current is widget:
+            return
+        if self._current is not None:
+            self._current.hide()
+            self._styles[self._current].suspend()
         self._current = widget
+        self._styles[widget].resume()
+        widget.show()
