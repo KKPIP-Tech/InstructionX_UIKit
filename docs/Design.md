@@ -287,7 +287,7 @@
 | md | 浮层：下拉菜单、Popover、Notification、Message |
 | lg | 模态：Dialog、Drawer、Tour 气泡 |
 
-亮暗差异：亮色主题为蓝灰投影（RGB=16,24,40），暗色主题为纯黑投影且 alpha 显著提高（40%/55%/70%），保证在深色面上阴影仍然可辨。切换主题后需对已应用阴影的控件重新调用 `apply_shadow()`（自绘组件如 Popover / Dialog 已在内部处理）。
+亮色主题使用蓝灰投影（RGB=16,24,40），暗色主题使用纯黑投影并提高不透明度（40%/55%/70%）。`apply_shadow()` 安装的静态阴影会跟随主题和对应的 `shadow.*` 会话覆盖，重复调用时原位更新档位。Popover、Dialog 等浮层按自身轮廓自绘阴影。
 
 注意：一个 QWidget 同时只能挂载一个 `QGraphicsEffect`，阴影会与动画库的缩放 / 模糊 / 透明度效果互相替换，组合使用时见 USAGE.md 常见问题。
 

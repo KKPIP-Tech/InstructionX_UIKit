@@ -263,6 +263,36 @@ def set_font(widget: QWidget, scale: str = "md", weight: str = "regular") -> Non
     widget.setStyleSheet(f"font-size: {px}px; font-weight: {w};")
 
 
+class _TokenShadow(QGraphicsDropShadowEffect):
+    """只绑定当前档位的静态投影，控件移除效果时由 Qt 自动断开订阅。"""
+
+    def __init__(self, widget: QWidget, level: str):
+        super().__init__(widget)
+        self.set_level(level)
+        state = TokenState.instance()
+        state.mode_changed.connect(self._refresh)
+        state.token_changed.connect(self._on_token)
+
+    def set_level(self, level: str) -> None:
+        self._key = f"shadow.{level}"
+        self._refresh()
+
+    def _on_token(self, key: str) -> None:
+        if key == self._key:
+            self._refresh()
+
+    def _refresh(self) -> None:
+        spec = T(self._key)
+        color = QColor(*spec["color"])
+        offset = QPointF(*spec["offset"])
+        if self.blurRadius() != spec["blur"]:
+            self.setBlurRadius(spec["blur"])
+        if self.offset() != offset:
+            self.setOffset(offset)
+        if self.color() != color:
+            self.setColor(color)
+
+
 def apply_shadow(widget: QWidget, level: str = "sm") -> None:
     """按令牌为控件添加投影（QGraphicsDropShadowEffect）。
 
@@ -272,20 +302,11 @@ def apply_shadow(widget: QWidget, level: str = "sm") -> None:
     """
     if level not in ("sm", "md", "lg"):
         raise ValueError(f"未知阴影级别: {level!r}，应为 sm/md/lg 之一")
-    spec = ThemeManager.instance().tokens[f"shadow.{level}"]
-    r, g, b, a = spec["color"]
-    color = QColor(r, g, b, a)
     existing = widget.graphicsEffect()
-    if (isinstance(existing, QGraphicsDropShadowEffect)
-            and existing.blurRadius() == spec["blur"]
-            and existing.offset() == QPointF(*spec["offset"])
-            and existing.color() == color):
-        return
-    effect = QGraphicsDropShadowEffect(widget)
-    effect.setBlurRadius(spec["blur"])
-    effect.setOffset(*spec["offset"])
-    effect.setColor(color)
-    widget.setGraphicsEffect(effect)
+    if isinstance(existing, _TokenShadow):
+        existing.set_level(level)
+    else:
+        widget.setGraphicsEffect(_TokenShadow(widget, level))
 
 
 # ---------------------------------------------------------------------------
