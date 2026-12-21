@@ -153,7 +153,7 @@ def create_page():
     custom.toggled.connect(switch_tools)
     restore.clicked.connect(reset)
     pair = ExamplePair(build("chips", "顶部标签"), build("cards", "底部预览卡"),
-                       breakpoint="xl")
+                       breakpoint=None)
     return make_page(
         "AttachmentComposer 附件编辑器",
         "两个草稿互相独立。回车换行，Ctrl 或 Command 加回车提交。聚焦附件列表后，可用左右键选择、Delete 移除。",

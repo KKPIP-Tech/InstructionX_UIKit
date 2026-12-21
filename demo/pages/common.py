@@ -436,7 +436,7 @@ class ExamplePair(QWidget):
 
     def __init__(self, first, second, parent=None, *, breakpoint="md"):
         super().__init__(parent)
-        self._breakpoint = f"breakpoint.{breakpoint}"
+        self._breakpoint = f"breakpoint.{breakpoint}" if breakpoint is not None else None
         set_property(self, "role", "plain")
         self._pair = QBoxLayout(QBoxLayout.TopToBottom, self)
         self._pair.setContentsMargins(0, 0, 0, 0)
@@ -446,7 +446,13 @@ class ExamplePair(QWidget):
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
-        wide = event.size().width() >= T(self._breakpoint)
+        if self._breakpoint:
+            required = T(self._breakpoint)
+        else:
+            # 等宽双栏需同时容纳两个示例，预留各自的理想宽度及栏间距。
+            column = max(self._pair.itemAt(i).sizeHint().width() for i in range(2))
+            required = 2 * column + self._pair.spacing()
+        wide = event.size().width() >= required
         self._pair.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
 
 
