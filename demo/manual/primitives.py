@@ -127,7 +127,9 @@ class Link(QAbstractButton):
         gap = T("layout.icon.gap")
         rect = self.rect().adjusted(self._pad, 0, -self._pad, 0)
         if self.symbol:
-            area = QRect(rect.left(), 0, self._side, self.height()) if self.text() else self.rect()
+            area = QRect(rect.left(), 0, self._side, self.height())
+            if not self.text():
+                area.moveCenter(self.rect().center())
             icon(self.symbol, self._side, color).paint(p, area)
             rect.adjust(self._side + gap, 0, 0, 0)
         if self.after:

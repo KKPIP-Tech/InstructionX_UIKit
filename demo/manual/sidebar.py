@@ -1,0 +1,382 @@
+# -*- coding: utf-8 -*-
+"""手册导航，检索不创建示例，折叠状态在搜索前后保留。"""
+
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QSizePolicy,
+    QWidget,
+)
+
+from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import TokenState
+
+from ..pages import NAV, NEW_COMPONENTS
+from .catalog import groups
+from .primitives import Link, Rule, column, icon, ink, label
+
+
+_NEW = ("新增", "本轮新增", "新增组件")
+_ALIASES = {
+    "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
+    "trace_waterfall": ("009", "调用链", "瀑布图"),
+    "attachment_composer": ("010", "附件输入", "附件编辑器"),
+    "dot_flow": ("006", "点阵进度", "步骤流"),
+    "line_primitive": ("QRhi 折线图元",),
+    "tooltip": ("Tooltip",),
+}
+
+
+def normalized(text: str) -> str:
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+class _Entry(QAbstractButton):
+    """保留完整的可访问名称，首选在一行里并列类名与中文释义。"""
+
+    requested = Signal(str)
+
+    def __init__(self, parent, item, original):
+        super().__init__(parent)
+        self._page_key = item.key
+        self.topic = item
+        self._active = False
+        self.setText(item.label)
+        self.setToolTip(item.label + "\n" + item.summary)
+        self.setAccessibleName(item.label)
+        self.setAccessibleDescription(item.summary)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
+        self.setFixedHeight(T("layout.nav.row_h"))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._aliases = tuple(normalized(s) for s in (
+            item.name, item.title, item.key, original, item.label, *_ALIASES.get(item.key, ()),
+        ) if s)
+        self.clicked.connect(self._choose)
+
+    def _choose(self):
+        self.requested.emit(self._page_key)
+
+    def set_active(self, active):
+        if self._active != active:
+            self._active = active
+            self.update()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        selected = self._active or self.isDown()
+        if selected or self.underMouse() or self.hasFocus():
+            p.setPen(QPen(ink("focus")) if self.hasFocus() else Qt.NoPen)
+            p.setBrush(ink("primary.subtle" if selected else "bg.muted"))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1),
+                              T("radius.md"), T("radius.md"))
+        topic = self.topic
+        left = T("layout.nav.pad_x")
+        rect = self.rect().adjusted(left, 0, -T("space.2"), 0)
+        name = topic.name or topic.title
+        if topic.group == "layouts":
+            name = topic.title
+        color = "primary" if selected else "text.primary"
+        ts = TokenState.instance()
+        p.setFont(ts.font("md", "semibold" if selected else "regular"))
+        p.setPen(ink(color))
+        align = Qt.AlignVCenter | Qt.AlignLeft
+        p.drawText(rect, align, p.fontMetrics().elidedText(name, Qt.ElideRight, rect.width()))
+        rect.adjust(p.fontMetrics().horizontalAdvance(name) + T("space.2"), 0, 0, 0)
+        if topic.title != name and rect.width() > T("space.8"):
+            p.setPen(ink("primary" if selected else "text.tertiary"))
+            p.setFont(ts.font("sm"))
+            p.drawText(rect, align, p.fontMetrics().elidedText(topic.title, Qt.ElideRight, rect.width()))
+        p.end()
+
+
+class _Header(QWidget):
+    """展开箭头和分类页入口互相独立。"""
+
+    fold_requested = Signal(str)
+    navigate_requested = Signal(str)
+
+    def __init__(self, parent, group):
+        super().__init__(parent)
+        self.group = group
+        row = QHBoxLayout(self)
+        row.setSpacing(0)
+        row.setContentsMargins(0, T("space.05"), 0, T("space.05"))
+        self.link = Link(group.title, group.route, self, symbol=group.icon, tone="text.primary",
+                         pad="space.2", scale="md", weight="medium")
+        self.link.setCheckable(True)
+        self.link.requested.connect(self.navigate_requested)
+        row.addWidget(self.link, 1)
+        self.fold = Link("", group.key, self, symbol="nav-arrow-right", pad="space.2")
+        self.fold.requested.connect(self.fold_requested)
+        row.addWidget(self.fold)
+        self.set_open(False)
+
+    def set_open(self, expanded):
+        self.fold.symbol = "nav-arrow-down" if expanded else "nav-arrow-right"
+        verb = "收起" if expanded else "展开"
+        name = f"{verb}{self.group.title}（{len(self.group.topics)}）"
+        self.fold.setAccessibleName(name)
+        self.fold.setToolTip(name)
+        self.fold.update()
+
+
+class Sidebar(QWidget):
+    """分类树、按名称筛选和键盘定位。"""
+
+    navigate_requested = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(T("layout.sidebar.w"))
+        self._items = {}
+        self._categories = []
+        self._headers = {}
+        self._expanded = set()
+        self._current = None
+        self._pending = None
+        self._reveal_timer = QTimer(self, singleShot=True)
+        self._reveal_timer.timeout.connect(self._ensure_visible)
+        self._results = []
+        root = column(self, "space.0")
+        root.addWidget(self._make_search())
+        self._scroll = QScrollArea(self)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setFocusPolicy(Qt.NoFocus)
+        self._content = QWidget(self._scroll)
+        self._list = column(self._content, "space.0")
+        pad = T("layout.nav.pad_x")
+        self._list.setContentsMargins(pad, T("space.1"), pad, T("space.5"))
+        self._scroll.setWidget(self._content)
+        root.addWidget(self._scroll, 1)
+        self._shortcuts = {}
+        for key, title, symbol in (("home", "手册首页", "open-book"), ("start", "快速开始", "play")):
+            link = Link(title, key, self._content, symbol=symbol, tone="text.primary",
+                        pad="space.2", scale="md", weight="medium")
+            link.setCheckable(True)
+            link.requested.connect(self.navigate_requested)
+            self._shortcuts[key] = link
+            self._list.addWidget(link)
+        self._list.addSpacing(T("space.2"))
+        self._rule = Rule(self._content)
+        self._list.addWidget(self._rule)
+        self._list.addSpacing(T("space.2"))
+        titles = {key: title for _, _, pages in NAV for key, title, _ in pages}
+        for group in groups().values():
+            header = _Header(self._content, group)
+            header.navigate_requested.connect(self._show_group)
+            header.fold_requested.connect(self._toggle)
+            self._list.addWidget(header)
+            self._headers[group.key] = header
+            items = []
+            for topic in group.topics:
+                entry = _Entry(self._content, topic, titles[topic.key])
+                entry.requested.connect(self._open_topic)
+                entry.installEventFilter(self)
+                entry.hide()
+                self._list.addWidget(entry)
+                items.append(entry)
+                self._items[topic.key] = entry
+            self._categories.append((header, group.title, items))
+        self._empty = label(self._content, "没有匹配的条目", "md", role="tertiary")
+        self._empty.hide()
+        self._list.addWidget(self._empty)
+        self._list.addStretch(1)
+        ThemeManager.instance().theme_changed.connect(self._refresh)
+        self._refresh()
+
+    def _refresh(self):
+        self._search_icon.setIcon(icon("search", T("space.4"), "text.tertiary"))
+        self.setObjectName("manualSidebar")
+        self.setStyleSheet(
+            f"QWidget#manualSidebar {{background: {T('color.bg.subtle')}; "
+            f"border-right: 1px solid {T('color.border')};}}"
+        )
+        self.setAttribute(Qt.WA_StyledBackground)
+        self._scroll.setObjectName("manualList")
+        self._scroll.setStyleSheet("QScrollArea#manualList {background: transparent; border: none;}")
+        self._scroll.viewport().setAutoFillBackground(False)
+        self._content.setAutoFillBackground(False)
+
+    def _make_search(self):
+        host = QWidget(self)
+        layout = column(host, "space.2")
+        pad = T("layout.gutter")
+        layout.setContentsMargins(pad, T("space.4"), pad, T("space.1"))
+        edit = self._search = QLineEdit(host)
+        edit.setPlaceholderText("搜索手册")
+        edit.setAccessibleName("搜索手册，回车打开结果")
+        edit.setClearButtonEnabled(True)
+        edit.setFocusPolicy(Qt.ClickFocus)
+        edit.installEventFilter(self)
+        self._search_icon = edit.addAction(icon("search", T("space.4")), QLineEdit.LeadingPosition)
+        edit.textChanged.connect(self._filter)
+        edit.returnPressed.connect(self.select_first)
+        layout.addWidget(edit)
+        row = QHBoxLayout()
+        row.setSpacing(T("space.1"))
+        self._new_label = f"新增组件（{len(NEW_COMPONENTS)}）"
+        self._new_button = Link(self._new_label, parent=host, scale="sm", height="layout.control.h.sm")
+        self._new_button.clicked.connect(self._toggle_new)
+        row.addWidget(self._new_button)
+        row.addStretch()
+        self._fold_all = Link("全部展开", parent=host, scale="sm", height="layout.control.h.sm",
+                              tone="text.secondary")
+        self._fold_all.clicked.connect(self._toggle_all)
+        row.addWidget(self._fold_all)
+        self._count = label(host, "", "sm", role="tertiary")
+        self._count.hide()
+        row.addWidget(self._count)
+        layout.addLayout(row)
+        return host
+
+    def _toggle_new(self):
+        self._search.setText("" if self._search.text().strip() in _NEW else "新增")
+
+    def _toggle_all(self):
+        self._expanded = set() if self._expanded else set(groups())
+        self._filter(self._search.text())
+
+    def _toggle(self, group):
+        self._expanded.symmetric_difference_update((group,))
+        self._filter(self._search.text(), reset=False)
+        self._scroll.ensureWidgetVisible(self._headers[group])
+
+    def _show_group(self, route):
+        self.expand(route.split("/", 1)[1])
+        self.navigate_requested.emit(route)
+
+    def expand(self, key):
+        if key not in self._expanded:
+            self._expanded.add(key)
+            self._filter(self._search.text(), reset=False)
+
+    def reveal(self, page):
+        """从外部链接或键盘导航定位条目，保留可见的搜索上下文。"""
+        item = self._items[page]
+        if item.isHidden() and self._search.text():
+            self._search.clear()
+        self.expand(item.topic.group)
+        self._scroll_to(item)
+
+    def _scroll_to(self, item):
+        self._pending = item
+        self._list.activate()
+        self._ensure_visible()
+        self._reveal_timer.start(0)
+
+    def _ensure_visible(self):
+        if self._pending is not None and not self._pending.isHidden():
+            self._scroll.ensureWidgetVisible(self._pending, 0, T("space.6"))
+
+    def _filter(self, text, *, reset=True):
+        query = text.strip().casefold()
+        value = normalized(query)
+        by_release = query in _NEW
+        self._new_button.setText("查看全部" if by_release else self._new_label)
+        self._fold_all.setText("全部收起" if self._expanded else "全部展开")
+        self._fold_all.setVisible(not query)
+        self._count.setVisible(bool(query))
+        self._rule.setVisible(not query)
+        for link in self._shortcuts.values():
+            link.setVisible(not query or query in link.text())
+        hits = []
+        for header, title, items in self._categories:
+            open_group = header.group.key in self._expanded
+            group_hit = bool(query) and not by_release and query in title
+            matched = []
+            for item in items:
+                if not query:
+                    show = open_group
+                elif by_release:
+                    show = item._page_key in NEW_COMPONENTS
+                else:
+                    show = group_hit or bool(value and any(value in a for a in item._aliases))
+                item.setVisible(show)
+                if show:
+                    matched.append(item)
+            hits.extend(matched)
+            header.setVisible(not query or bool(matched))
+            header.fold.setVisible(not query)
+            header.set_open(open_group)
+        self._results = hits
+        self._empty.setVisible(bool(query) and not hits and all(
+            shortcut.isHidden() for shortcut in self._shortcuts.values()))
+        self._count.setText(f"{len(hits)} 个条目")
+        if reset:
+            self._reveal_timer.stop()
+            self._pending = None
+            self._scroll.verticalScrollBar().setValue(0)
+
+    def set_active(self, page):
+        self._current = page
+        for key, link in self._shortcuts.items():
+            link.setChecked(page == key)
+        for header in self._headers.values():
+            header.link.setChecked(page == header.group.route)
+        for key, item in self._items.items():
+            item.set_active(key == page)
+        if page in self._items:
+            self.reveal(page)
+        elif page.startswith("group/"):
+            key = page.split("/", 1)[1]
+            self.expand(key)
+            self._scroll_to(self._headers[key])
+        elif page in self._shortcuts:
+            self._reveal_timer.stop()
+            self._scroll.verticalScrollBar().setValue(0)
+
+    def _open_topic(self, key):
+        self.navigate_requested.emit(key)
+
+    def select_first(self):
+        query = self._search.text().strip()
+        if query:
+            for key, link in self._shortcuts.items():
+                if not link.isHidden():
+                    self.navigate_requested.emit(key)
+                    return
+        if self._results:
+            exact = normalized(query)
+            item = next((i for i in self._results if exact in i._aliases), self._results[0])
+            self._open_topic(item._page_key)
+        elif not query:
+            self.navigate_requested.emit("home")
+
+    def eventFilter(self, watched, event):
+        if watched is self._search and event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Escape:
+                self._search.clear()
+                if self._current in self._items:
+                    self.reveal(self._current)
+                return True
+            if event.key() in (Qt.Key_Up, Qt.Key_Down) and self._results:
+                item = self._results[0 if event.key() == Qt.Key_Down else -1]
+                item.setFocus(Qt.TabFocusReason)
+                self._scroll.ensureWidgetVisible(item)
+                return True
+        if isinstance(watched, _Entry) and event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Escape:
+                self._search.setFocus()
+                self._search.selectAll()
+                return True
+            if event.key() in (Qt.Key_Up, Qt.Key_Down) and watched in self._results:
+                index = self._results.index(watched) + (-1 if event.key() == Qt.Key_Up else 1)
+                if 0 <= index < len(self._results):
+                    item = self._results[index]
+                    item.setFocus(Qt.TabFocusReason)
+                    self._scroll_to(item)
+                else:
+                    self._search.setFocus()
+                return True
+        return super().eventFilter(watched, event)
