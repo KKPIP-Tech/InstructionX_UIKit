@@ -52,17 +52,29 @@ def create_page():
     stats.setChecked(True)
     stats.toggled.connect(trace.set_stats_visible)
     jump = Button("定位失败步骤", parent=tools)
+    jump.setCheckable(True)
     all_steps = Button("查看全程", parent=tools)
     summary = hint_label("点击一行固定详情，也可以用方向键选择并按回车打开。")
     summary.setTextFormat(Qt.PlainText)
     summary.setAccessibleName("调用摘要")
 
-    def locate_failure():
-        span = next(s for s in spans if s.status == "failed")
-        trace.clear_highlights()
-        trace.reveal_span(span.span_id)
-        trace.set_query(span.name)
-        describe(span.span_id)
+    def locate_failure(checked):
+        if not checked:
+            trace.clear_highlights()
+            return
+        span = next(s for s in trace.spans() if s.status == "failed")
+        if trace.reveal_span(span.span_id, highlight=True):
+            jump.setChecked(True)
+            jump.setText("取消定位")
+            jump.set_variant("primary")
+            trace.setFocus(Qt.OtherFocusReason)
+            describe(span.span_id)
+
+    def detail_closed(_key):
+        jump.setChecked(False)
+        jump.setText("定位失败步骤")
+        jump.set_variant("default")
+        summary.setText("已关闭详情。点击一行可再次查看。")
 
     def show_all():
         trace.pause()
@@ -79,6 +91,7 @@ def create_page():
         summary.setText(message)
 
     trace.span_activated.connect(describe)
+    trace.detail_closed.connect(detail_closed)
     jump.clicked.connect(locate_failure)
     all_steps.clicked.connect(show_all)
     tools.layout().addWidget(flow_row(jump, all_steps, stats, reduced))

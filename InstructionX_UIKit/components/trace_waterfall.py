@@ -85,6 +85,7 @@ class TraceWaterfall(QWidget):
     playing_changed = Signal(bool)
     finished = Signal()
     span_activated = Signal(str)
+    detail_closed = Signal(str)
     collapsed_changed = Signal(str, bool)
 
     def __init__(self, spans: Iterable[TraceSpan | Mapping] = (), *, title: str = "",
@@ -153,6 +154,7 @@ class TraceWaterfall(QWidget):
         self._view.playing_changed.connect(self.playing_changed)
         self._view.position_changed.connect(self.position_changed)
         self._view.span_activated.connect(self.span_activated)
+        self._view.detail_closed.connect(self.detail_closed)
         self._view.collapsed_changed.connect(self.collapsed_changed)
         self._view.finished.connect(self.finished)
         ThemeManager.instance().theme_changed.connect(self._theme)
@@ -197,6 +199,10 @@ class TraceWaterfall(QWidget):
             self._view._wake()
 
     def _filter(self, *_):
+        if self._view._highlight and (self._choice is not None or self._search.text()):
+            self._view._clear_selection()
+            if not isValid(self):
+                return
         self._view.filter(self._search.text(), self._choice)
 
     def _select_choice(self, index):
@@ -268,7 +274,8 @@ class TraceWaterfall(QWidget):
         if obj is self._search and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             self._search.clear()
             self._view._clear_selection()
-            self._view.setFocus()
+            if isValid(self):
+                self._view.setFocus()
             return True
         return super().eventFilter(obj, event)
 
@@ -319,9 +326,15 @@ class TraceWaterfall(QWidget):
         self._filter()
         self._view._clear_selection()
 
-    def reveal_span(self, span_id: str, *, pin: bool = True) -> bool:
-        """暂停并定位到指定区间末尾。默认固定详情，不模拟用户点击。"""
-        return self._view.reveal(span_id, pin=pin)
+    def reveal_span(self, span_id: str, *, pin: bool = True, highlight: bool = False) -> bool:
+        """定位到区间末尾。可在固定详情期间按标识临时突出此行，关闭时恢复。"""
+        if highlight and not pin:
+            raise ValueError("临时高亮需要固定详情")
+        if highlight and self.span(span_id) is not None:
+            self.clear_highlights()
+            if not isValid(self):
+                return False
+        return self._view.reveal(span_id, pin=pin, highlight=highlight)
 
     def set_collapsed(self, span_id: str, collapsed: bool) -> bool:
         return self._view.set_collapsed(span_id, bool(collapsed))
