@@ -87,6 +87,10 @@ def check_example(key, lesson):
             if key == "steps":
                 from InstructionX_UIKit.components import Steps
                 assert view.findChild(Steps).current() == 1
+        if key == "blueprint":
+            assert len(view.graph.nodes()) == 2 and len(view.graph.edges()) == 1
+        if key == "charts":
+            assert view.option()["series"][0]["data"] == [3, 7, 5, 8, 11]
         if key == "trace_waterfall":
             from InstructionX_UIKit.components import TraceWaterfall
             trace = view.findChild(TraceWaterfall)
@@ -113,7 +117,10 @@ def main():
     with checked_callbacks():
         check_brand()
         entries = lessons()
-        expected = {key for group, _, pages in NAV if group in {"activity", "data_views", "display", "feedback", "inputs"}
+        expected = {key for group, _, pages in NAV if group in {
+            "activity", "blueprint", "charts", "code_editor",
+            "data_views", "display", "feedback", "inputs",
+        }
                     for key, _, _ in pages}
         assert expected == set(entries), expected ^ set(entries)
         for key, lesson in entries.items():
