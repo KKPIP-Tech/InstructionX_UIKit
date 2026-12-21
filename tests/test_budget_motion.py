@@ -12,11 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
 from InstructionX_UIKit.components.budget_slider import BudgetSliderGroup, BudgetSpec
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 from tests.perf.qt_window_check import checked_callbacks
 
 
@@ -89,6 +91,46 @@ def check_drag(host):
     group.hide()
     assert slider.get_pulse_level() == 0
     print("[通过] 预算滑块抓取偏移、预算墙、越界反馈、取消与松手提交")
+
+
+def check_handle_shadow(host):
+    group = BudgetSliderGroup(specs=[BudgetSpec("甲", value=40)], parent=host)
+    group.resize(540, 180)
+    group.show()
+    QApplication.processEvents()
+    slider = group.row(0).slider
+    slider.clearFocus()
+    tokens = TokenState.instance()
+    spec = T("shadow.sm")
+    try:
+        for shadow in (spec, dict(blur=48, offset=(-11, 6), color=(10, 20, 35, 153))):
+            tokens.set_token("shadow.sm", shadow)
+            for pulse in (0, 1):
+                slider.set_pulse_level(pulse)
+                for value in (slider.minimum(), slider.maximum()):
+                    image = QImage(slider.size() * 2, QImage.Format_ARGB32_Premultiplied)
+                    image.setDevicePixelRatio(2)
+                    image.fill(Qt.transparent)
+                    x, y = slider._pos(value), slider.height() / 2
+                    painter = QPainter(image)
+                    painter.setRenderHint(QPainter.Antialiasing)
+                    slider._paint_handle(painter, x, y)
+                    painter.end()
+                    col = round(x * 2)
+                    edge = 0 if value == slider.minimum() else image.width() - 1
+                    assert max(image.pixelColor(edge, i).alpha() for i in range(image.height())) <= 1
+                    assert image.pixelColor(col, image.height() - 1).alpha() <= 1
+                    if not pulse and shadow is spec:
+                        start = round(y * 2) + slider._theme.handle_d + 2
+                        fade = [image.pixelColor(col, i) for i in range(start, image.height())]
+                        alpha = [c.alpha() for c in fade]
+                        assert len(set(alpha)) >= 5 and alpha == sorted(alpha, reverse=True)
+                        assert max(fade[0].getRgb()[:3]) < 64, "暗色手柄投影出现白边"
+    finally:
+        tokens.reset_token("shadow.sm")
+        group.hide()
+        group.deleteLater()
+    print("[通过] 手柄投影向外渐隐，最大脉冲与大幅令牌偏移不切断端点")
 
 
 def check_notifications(host):
@@ -229,6 +271,7 @@ def main():
         theme.set_mode(mode)
         app.processEvents()
         check_drag(host)
+        check_handle_shadow(host)
         check_notifications(host)
         check_precision(host)
         check_rebuild(host)
