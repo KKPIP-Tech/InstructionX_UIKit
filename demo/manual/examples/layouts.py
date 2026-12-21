@@ -134,7 +134,7 @@ def master_detail():
 
     选择另一份记录，观察标题和正文同步改变。缩窄后列表会移动到正文上方。
 
-    items 的每一项按标题、摘要、正文排列。set_items() 可刷新全部条目，传入空列表显示空态。
+    items 的每一项按标题、摘要、正文排列。set_detail_widget() 可在正文后插入控件。currentChanged 发出索引，清空后为 -1。
     """
     from InstructionX_UIKit.layouts import create_master_detail
 
@@ -142,7 +142,10 @@ def master_detail():
         ("调整版心", "排版", "阅读区限制最大宽度，保持长文的可读性。"),
         ("检查键盘焦点", "交互", "用 Tab 逐项移动，检查每个按钮的焦点。"),
     ]
-    view = create_master_detail(title="审阅记录", items=records)
+    view = create_master_detail(title="审阅记录", items=records, actions=[("下一条", "primary")])
+    view.action_buttons[0].clicked.connect(
+        lambda: view.set_current_index((view.current_index() + 1) % len(records))
+    )
     view.resize(840, 480)
     return view
 

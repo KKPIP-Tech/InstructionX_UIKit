@@ -43,6 +43,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MasterDetail": {"currentChanged": "当前行改变时给出新的行号，从 0 开始。清空后为 -1。"},
     "ThemeManager": {
         "theme_changed": "生效的亮暗主题改变时给出模式名，可在这里更新已生成的图标。",
     },
