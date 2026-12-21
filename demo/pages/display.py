@@ -21,6 +21,7 @@ from InstructionX_UIKit.components.calendar import Calendar
 from InstructionX_UIKit.components.card import Card
 from InstructionX_UIKit.components.carousel import Carousel
 from InstructionX_UIKit.components.collapse import Collapse
+from InstructionX_UIKit.components.combo_box import ComboBox
 from InstructionX_UIKit.components.comment import CommentView
 from InstructionX_UIKit.components.descriptions import Descriptions
 from InstructionX_UIKit.components.empty import Empty
@@ -36,10 +37,8 @@ from InstructionX_UIKit.components.tooltip import set_tooltip
 from InstructionX_UIKit.components.tree import Tree
 from InstructionX_UIKit.theme import T, set_property
 
-from .common import Section, col, hint_label, make_page, row
+from .common import Section, col, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, with_playground
-
-_POPOVERS = []  # 防止弹出层被 GC（销毁时自动移除，不累积）
 
 
 def _gradient_pixmap(w=240, h=160, c1=None, c2=None):
@@ -404,19 +403,35 @@ def create_tooltip_page() -> QWidget:
 
 
 def create_popover_page() -> QWidget:
-    s = Section("气泡卡片")
-    anchor = QPushButton("点击弹出气泡卡片")
+    s = Section("方向与投影")
+    side = ComboBox(parent=s)
+    side.setAccessibleName("弹出方向")
+    for name, value in (("下方", "bottom"), ("上方", "top"), ("左侧", "left"), ("右侧", "right")):
+        side.addItem(name, value)
+    shadow = ComboBox(parent=s)
+    shadow.setAccessibleName("投影等级")
+    for name, value in (("小", "sm"), ("中", "md"), ("大", "lg"), ("仅描边", None)):
+        shadow.addItem(name, value)
+    shadow.setCurrentIndex(1)
+    s.layout().addWidget(flow_row(row(QLabel("方向"), side), row(QLabel("投影"), shadow)))
+
+    preview = QWidget(s)
+    preview.setMinimumHeight(T("space.12") * 6)
+    layout = QVBoxLayout(preview)
+    layout.setContentsMargins(0, 0, 0, 0)
+    anchor = QPushButton("点击弹出气泡卡片", preview)
     set_property(anchor, "variant", "primary")
-    pop = Popover("快捷筛选", "按状态、时间或负责人筛选列表数据。\n点击外部区域关闭。")
-    _POPOVERS.append(pop)
-    # 弹层销毁时从防 GC 列表移除（销毁时连接随对象一并释放，不会累积；
-    # 幂等：进程退出期销毁顺序不定，remove 缺失元素会在槽里抛 SystemError）
-    pop.destroyed.connect(
-        lambda: _POPOVERS.remove(pop) if pop in _POPOVERS else None)
-    anchor.clicked.connect(lambda: pop.show_for(anchor, placement="bottom"))
-    s.layout().addWidget(row(anchor))
-    s.layout().addWidget(hint_label("点击按钮相对锚点弹出带箭头气泡卡片。", role="tertiary"))
-    return make_page("Popover 气泡卡片", "相对锚点弹出（QFrame, Popup），带箭头。", [s])
+    layout.addWidget(anchor, 0, Qt.AlignCenter)
+    pop = Popover("快捷筛选", "按状态、时间或负责人筛选列表数据。\n点击外部区域关闭。",
+                  parent=anchor)
+
+    def show_popover():
+        pop.set_shadow(shadow.currentData())
+        pop.show_for(anchor, placement=side.currentData())
+
+    anchor.clicked.connect(show_popover)
+    s.layout().addWidget(preview)
+    return make_page("Popover 气泡卡片", "选择方向和投影后点击按钮。点击卡片外部或按 Esc 关闭。", [s])
 
 
 _MARKDOWN_SAMPLE = """## 渲染能力一览
