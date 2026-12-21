@@ -19,6 +19,7 @@
     app.exec()
 """
 
+from ._misans import MISANS_NOTICE
 from .theme import ThemeManager, T, apply_shadow, build_qss, set_font, set_property
 from .tokens import (
     LIGHT,
@@ -122,6 +123,7 @@ __all__ = [
     # tokens
     "LIGHT",
     "DARK",
+    "MISANS_NOTICE",
     "FONT_FAMILY",
     "MONO_FAMILY",
     "Breakpoint",

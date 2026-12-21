@@ -35,6 +35,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
 
+from ._misans import register_fonts
 from .tokens import DARK, DENSITY_PROFILES, FONT_FAMILY, LIGHT, TokenState
 
 __all__ = [
@@ -166,6 +167,7 @@ class ThemeManager(QObject):
         self._effective_mode = self._resolve_mode(app)
         TokenState.instance()._sync_mode(self._effective_mode)
         tokens = self.tokens
+        register_fonts(app)
         app.setStyle("Fusion")
         app.setFont(_build_font(tokens))
         app.setPalette(_build_palette(tokens))

@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from PySide6.QtCore import QEasingCurve, QObject, Signal
 from PySide6.QtGui import QColor, QFont
 
+from ._misans import FAMILIES as _MISANS_FAMILIES
+
 __all__ = [
     "LIGHT",
     "DARK",
@@ -56,7 +58,7 @@ DENSITY_PROFILES = {
 # ---------------------------------------------------------------------------
 
 #: 正文字族（QSS font-family 字符串）
-FONT_FAMILY = (
+FONT_FAMILY = ", ".join(f'"{name}"' for name in _MISANS_FAMILIES) + ", " + (
     '"Segoe UI", "PingFang SC", "Microsoft YaHei", '
     '"Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif'
 )

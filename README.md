@@ -164,6 +164,10 @@ python tests\test_core.py
 
 测试为独立可执行脚本（无 pytest 依赖），退出码 0 即通过。真实性能脚本位于 `tests/perf/`，用法见 `docs/USAGE.md` 与 `docs/superpowers/plans/`；离屏结果不能替代真实窗口验收。
 
+## 默认字体及署名
+
+**本软件使用了 MiSans 字体。** UIKit 在应用内加载 MiSans Global，保留代码等宽字族和系统后备字体。应用打包时请包含 `InstructionX_UIKit/resources/uikit.rcc`，在「关于」或「第三方声明」等用户可见的位置展示 `InstructionX_UIKit.MISANS_NOTICE`。嵌入和分发要求见[小米许可协议](https://hyperos.mi.com/font/zh/download/)及[第三方声明](THIRD-PARTY.md#5-misans-global-字体)。
+
 ## 许可证
 
 InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-only`）发布。完整许可证全文见根目录 [LICENSE](LICENSE)。
