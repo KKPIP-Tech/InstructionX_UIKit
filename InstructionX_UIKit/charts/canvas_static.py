@@ -50,6 +50,11 @@ class CanvasStaticScene:
                     _kind, path, color = command
                     painter.setFillStyle(color)
                     painter.fill(path)
+                elif kind == "fill_run":
+                    _kind, paths, color = command
+                    painter.setFillStyle(color)
+                    for path in paths:
+                        painter.fill(path)
                 elif kind == "stroke_pen":
                     _kind, path, color, width, cap, join = command
                     painter.setStrokeStyle(color)

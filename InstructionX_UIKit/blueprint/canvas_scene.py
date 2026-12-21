@@ -180,11 +180,14 @@ def _stroke(commands, path, color, width=1.0, cap=QCanvasPainter.LineCap.Square,
     commands.append(("stroke_pen", path, QColor(color), float(width), cap, join))
 
 
-def _circle(commands, center, radius, fill=None, stroke=None, width=1.0):
+def _circle(commands, center, radius, fill=None, stroke=None, width=1.0, *, pin=False):
     path = QCanvasPath(2)
     path.ellipse(QRectF(center.x() - radius, center.y() - radius, radius * 2, radius * 2))
     if fill is not None:
-        commands.append(("fill", path, QColor(fill)))
+        if pin:
+            commands.append(("fill_run", (path,), QColor(fill)))
+        else:
+            commands.append(("fill", path, QColor(fill)))
     if stroke is not None:
         _stroke(commands, path, stroke, width)
 
@@ -631,7 +634,7 @@ def _node_content(commands, widget):
     for pin in node.inputs:
         center = widget.pin_logical_center(pin)
         color = QColor(pin_color(pin.data_type))
-        _circle(commands, center, PIN_DOT_R, fill=color)
+        _circle(commands, center, PIN_DOT_R, fill=color, pin=True)
         if pin.multi:
             _circle(commands, center, PIN_DOT_R + 3.0, stroke=color, width=1.4)
         _text(commands, pin.name,
@@ -641,7 +644,7 @@ def _node_content(commands, widget):
     for pin in node.outputs:
         center = widget.pin_logical_center(pin)
         color = QColor(pin_color(pin.data_type))
-        _circle(commands, center, PIN_DOT_R, fill=color)
+        _circle(commands, center, PIN_DOT_R, fill=color, pin=True)
         if pin.multi:
             _circle(commands, center, PIN_DOT_R + 3.0, stroke=color, width=1.4)
         _text(commands, pin.name,
@@ -791,6 +794,17 @@ def _batch_node_commands(widgets):
                     run = layer[style] = ("node_labels", [], font, color, align, baseline)
                 # 单侧长引脚名可能超过排版框的一半，按整个节点裁剪。
                 run[1].append((bounds, (label, rect.translated(pos))))
+            elif kind == "fill_run":
+                # 小圆合成单个多轮廓路径时，部分后端会改变亚像素边缘的
+                # 覆盖率。保留每个圆的独立路径，仅合并同一层的颜色设置。
+                style = (kind, command[2].rgba())
+                run = layer.get(style)
+                if run is None:
+                    run = layer[style] = ("pin_paths", [], command[2])
+                for source in command[1]:
+                    path = QCanvasPath()
+                    path.addPath(source, shift)
+                    run[1].append((bounds, path))
             elif kind in ("stroke_pen", "fill"):
                 style = (kind, command[2].rgba(), *command[3:])
                 run = layer.get(style)
@@ -799,7 +813,7 @@ def _batch_node_commands(widgets):
                 run[1].addPath(command[1], shift)
             else:
                 return None
-    return tuple((cmd[0], tuple(cmd[1]), *cmd[2:]) if cmd[0] == "node_labels" else cmd
+    return tuple((cmd[0], tuple(cmd[1]), *cmd[2:]) if cmd[0] in ("node_labels", "pin_paths") else cmd
                  for layer in layers for cmd in layer.values())
 
 
@@ -834,10 +848,11 @@ def _vector_commands(canvas, commands):
     result = [("save",), ("translate", QPointF(canvas._offset)),
               ("scale", canvas._zoom, canvas._zoom)]
     for command in commands:
-        if command[0] == "node_labels":
-            labels = tuple(item for rect, item in command[1] if intersects(rect))
-            if labels:
-                result.append(("text_run", labels, *command[2:]))
+        if command[0] in ("node_labels", "pin_paths"):
+            visible = tuple(item for rect, item in command[1] if intersects(rect))
+            if visible:
+                kind = "text_run" if command[0] == "node_labels" else "fill_run"
+                result.append((kind, visible, *command[2:]))
         else:
             result.append(command)
     result.append(("restore",))
