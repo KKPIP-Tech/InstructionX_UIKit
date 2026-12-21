@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from .._screen import window_screen
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager
 from ..tokens import MONO_FAMILY
 from ._document_load import DocumentLoader, FoldBuilder, PreparedDocument
@@ -2153,6 +2154,8 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def _on_theme_changed(self, _mode: str) -> None:
         """主题切换：引擎自动重刷，这里刷新自绘层。"""
+        if defer_update(self._on_theme_changed, _mode):
+            return
         try:
             self._refresh_text_style()
             self._regions.refresh_theme()

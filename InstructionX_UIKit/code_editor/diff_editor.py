@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 from ..components.button import Button
 from ..components.segmented import SegmentedControl
 from ..icons import get_icon
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager
 from ._document_load import DocumentLoader, PreparedDocument
 from .editor import CodeEditor, _qt_ranges
@@ -1846,6 +1847,8 @@ class DiffEditor(QWidget):
     # 主题
     # ------------------------------------------------------------------
     def _on_theme_changed(self, _mode: str) -> None:
+        if defer_update(self._on_theme_changed, _mode):
+            return
         try:
             self._refresh_style()
         except RuntimeError:
