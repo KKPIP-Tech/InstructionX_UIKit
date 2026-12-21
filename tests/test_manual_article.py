@@ -53,6 +53,9 @@ def check_article(key, page):
     assert 0 <= y < page.height() - rect.height(), (key, y)
     assert not page.horizontalScrollBar().maximum()
     panel.search.clear()
+    # 跳到辅助类型后，仅清空关键字仍保留类型筛选。先核对该类型，再看整页的信号。
+    assert panel._drawn and all(row.member.owner == target.owner for row in panel._drawn)
+    panel.owner.setCurrentIndex(0)
     panel.kind.setCurrentText("信号")
     settle()
     if panel.kind.currentText() == "信号":

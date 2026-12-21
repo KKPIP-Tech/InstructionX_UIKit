@@ -85,6 +85,36 @@ def check_locations(w):
     print("[通过] 类名、方法、信号与跨页回退恢复原滚动和筛选")
 
 
+def check_owners(w):
+    w.resize(1080, 720)
+    w.navigate("desktop_contributions")
+    settle()
+    article = w._stack._current.article
+    panel = article.api
+    assert article.jump("接口参考")
+    panel.owner.setCurrentText("PropertyEditorContributionRegistry")
+    panel.kind.setCurrentText("信号")
+    settle()
+    assert [row.member.name for row in panel._drawn] == ["registered", "unregistered"]
+    assert all(row.member.owner == panel.owner.currentText() for row in panel._drawn)
+    assert not article.page.horizontalScrollBar().maximum()
+    panel.search.setText("unregistered")
+    panel._drawn[0].click()
+    settle()
+    state = panel.state()
+    w.locate("desktop_contributions", "api/ContextMenuContributionHost.shown")
+    settle()
+    assert panel.owner.currentText() == "ContextMenuContributionHost"
+    assert panel._selected.member.signature == "shown(str, QWidget)"
+    w.back()
+    settle()
+    assert panel.state() == state and panel._selected.member.name == "unregistered"
+    w.navigate("button")
+    settle()
+    assert not w._stack._current.article.api.owner.isVisible()
+    print("[通过] 按类型、名称、接口分类联合筛选，独立类型自动精简筛选行")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -97,6 +127,7 @@ def main():
         try:
             settle()
             check_locations(w)
+            check_owners(w)
         finally:
             w.close()
             delete(w)
