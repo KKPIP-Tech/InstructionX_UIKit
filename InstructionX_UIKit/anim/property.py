@@ -598,9 +598,8 @@ class _SnapshotOverlay(QWidget):
     def _draw_glow(self, painter: QPainter, image: QImage, cx: float, cy: float,
                    w: float, h: float) -> None:
         m = float(self._margin)
-        painter.drawImage(QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m,
-                                 w + 2 * m, h + 2 * m),
-                          image, QRectF(image.rect()))
+        rect = QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m, w + 2 * m, h + 2 * m)
+        self._shadow_frames.draw(painter, image, rect)
 
     def _apply_clip(self, painter: QPainter, w: float, h: float) -> None:
         p = max(0.0, min(1.0, self.clip_progress))

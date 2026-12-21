@@ -58,6 +58,75 @@ def colorize(mask: QImage, color: QColor) -> QImage:
     return image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
 
 
+def _fold_axis(mask: QImage, edge: int, pad: int, horizontal: bool) -> QImage:
+    """仅合并完全相同的行或列，两侧各保留完整卷积半径和中间采样点。"""
+    width, height = mask.width(), mask.height()
+    length = width if horizontal else height
+    keep = edge + pad + 2
+    if length <= 2 * keep:
+        return mask
+    span = length - 2 * edge - 1
+    # 两个相差一个设备像素的区间逐像素相等，才能确定整段没有细线、
+    # 透明孔洞或文字剪影。只采样几条扫描线会漏掉中间的细节。
+    if horizontal:
+        first = mask.copy(edge, 0, span, height)
+        second = mask.copy(edge + 1, 0, span, height)
+    else:
+        first = mask.copy(0, edge, width, span)
+        second = mask.copy(0, edge + 1, width, span)
+    if first.isNull() or first != second:
+        return mask
+    del first, second
+    result = QImage(2 * keep if horizontal else width, height if horizontal else 2 * keep,
+                    QImage.Format_Alpha8)
+    if result.isNull():
+        return mask
+    painter = QPainter(result)
+    painter.setCompositionMode(QPainter.CompositionMode_Source)
+    if horizontal:
+        painter.drawImage(0, 0, mask, 0, 0, keep, height)
+        painter.drawImage(keep, 0, mask, width - keep, 0, keep, height)
+    else:
+        painter.drawImage(0, 0, mask, 0, 0, width, keep)
+        painter.drawImage(0, keep, mask, 0, height - keep, width, keep)
+    painter.end()
+    return result
+
+
+def _draw_slices(painter: QPainter, image: QImage, target: QRectF,
+                 full_width: int, full_height: int, *, center: bool) -> None:
+    """两侧保留设备像素边界，只延展内部完全相同的窄条。"""
+    if target.isEmpty() or image.isNull():
+        return
+    transform = painter.deviceTransform()
+
+    def segments(pixels, full, start, size, scale, origin):
+        if pixels == full:
+            return [(0, pixels, start, size)]
+
+        def snap(pos):
+            return (round(pos * scale + origin) - origin) / scale if scale else pos
+
+        # 共享边界对齐到目标设备像素，同时反推源切点。外侧的原始
+        # 缩放与平移不变，分数位移时也不叠加两次半透明覆盖。
+        cut = size * (pixels // 2 - 1) / full
+        end = start + size
+        left, right = snap(start + cut), snap(end - cut)
+        a, b = (left - start) * full / size, (end - right) * full / size
+        return [(0, a, start, left - start),
+                (a, pixels - a - b, left, right - left),
+                (pixels - b, b, right, end - right)]
+
+    xs = segments(image.width(), full_width, target.x(), target.width(),
+                  transform.m11(), transform.dx())
+    ys = segments(image.height(), full_height, target.y(), target.height(),
+                  transform.m22(), transform.dy())
+    for i, (sx, sw, x, w) in enumerate(xs):
+        for j, (sy, sh, y, h) in enumerate(ys):
+            if center or i != 1 or j != 1:
+                painter.drawImage(QRectF(x, y, w, h), image, QRectF(sx, sy, sw, sh))
+
+
 class ShadowFrames:
     """单次快照持有的单通道缓存。总档数和驻留字节均受限。"""
 
@@ -70,9 +139,15 @@ class ShadowFrames:
         pad = round(margin * self._dpr)
         source = pixmap.toImage().convertToFormat(QImage.Format_Alpha8)
         source.setDevicePixelRatio(1.0)
+        self._width = source.width() + 2 * pad
+        self._height = source.height() + 2 * pad
+        self._radii = _radii(pad)
+        if self._width * self._height * len(self._radii) > self.MAX_BYTES:
+            edge = max(0, math.ceil(2 * T("radius.lg") * self._dpr))
+            source = _fold_axis(source, edge, pad, True)
+            source = _fold_axis(source, edge, pad, False)
         self._mask = source.copy(-pad, -pad, source.width() + 2 * pad,
                                  source.height() + 2 * pad)
-        self._radii = _radii(pad)
         self._levels = {}
         self._capacity = min(self.MAX_LEVELS,
                              self.MAX_BYTES // max(1, self._mask.sizeInBytes()))
@@ -113,6 +188,12 @@ class ShadowFrames:
         image = colorize(mask, color)
         image.setDevicePixelRatio(self._dpr)
         return image
+
+    def draw(self, painter: QPainter, frame: QImage, target: QRectF) -> None:
+        if frame.width() == self._width and frame.height() == self._height:
+            painter.drawImage(target, frame, QRectF(frame.rect()))
+        else:
+            _draw_slices(painter, frame, target, self._width, self._height, center=True)
 
 
 def shadow_key(level: str) -> tuple:
@@ -207,21 +288,7 @@ class PathShadow:
             return
         pos, dpr = prepared
 
-        def segments(pixels, start, extra):
-            length = pixels / dpr
-            if extra <= 0:
-                return [(0, pixels, start, length)]
-            extra = round(extra * dpr) / dpr
-            edge = pixels // 2 - 1
-            cut = edge / dpr
-            return [(0, edge, start, cut),
-                    (edge, pixels - 2 * edge, start + cut, length + extra - 2 * cut),
-                    (pixels - edge, edge, start + length + extra - cut, cut)]
-
-        xs = segments(self._image.width(), pos.x(), rect.width() - width)
-        ys = segments(self._image.height(), pos.y(), rect.height() - height)
-        for i, (sx, sw, x, w) in enumerate(xs):
-            for j, (sy, sh, y, h) in enumerate(ys):
-                if i == j == 1:
-                    continue
-                painter.drawImage(QRectF(x, y, w, h), self._image, QRectF(sx, sy, sw, sh))
+        full_width = self._image.width() + round((rect.width() - width) * dpr)
+        full_height = self._image.height() + round((rect.height() - height) * dpr)
+        target = QRectF(pos, QSizeF(full_width / dpr, full_height / dpr))
+        _draw_slices(painter, self._image, target, full_width, full_height, center=False)
