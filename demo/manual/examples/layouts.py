@@ -111,7 +111,7 @@ def sidebar_layout():
 
     选择工作区或设置，右侧保留各自的控件。点击收起导航后再用图标切页。
 
-    nav_items 使用图标名和标题。把 QStackedWidget 作为 content 传入，切换页面时无需销毁输入状态。
+    nav_items 使用图标名和标题。把 QStackedWidget 作为 content 传入，可保留各页输入。set_brand_widget() 提供的标记在折叠时仍然可见。
     """
     from PySide6.QtWidgets import QLabel, QStackedWidget
     from InstructionX_UIKit.components import Switch

@@ -1266,7 +1266,7 @@ w.search_field.textChanged.connect(lambda text: print("搜索", text))
 | `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget`，`set_status(text)` 更新页脚，`nav_buttons` 与 `action_buttons` 连接操作 |
 | `create_card_grid(...)` | `items=[(标题, 描述, 色块键)]`（或 QWidget）；`set_items()` |
 | `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key`（控件或色彩令牌） / `paragraphs`（可混排文本与控件） / `quote` / `actions=[(文本, variant)]` |
-| `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`；`set_content()` |
+| `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`，支持 `set_content()` 与 `set_brand_widget(widget)`，后者返回被替换的标记控件 |
 | `create_master_detail(...)` | `items=[(标题, 摘要, 正文)]` / `title` / `actions`，`set_items()` 替换列表，`set_detail_widget(widget)` 在正文后嵌入控件 |
 | `create_split_panel(...)` | `nav_items` / `list_items` / `content=widget`；`set_content()` |
 | `create_dashboard_grid(...)` | `cards=[QWidget × 9]`（依次占 3/3/3/3/8/4/6/6/12 列跨度）；`set_cards()` |
