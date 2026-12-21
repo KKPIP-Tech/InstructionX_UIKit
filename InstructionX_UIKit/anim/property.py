@@ -795,19 +795,20 @@ class _TargetHold:
 
 
 class _DeleteGuard(QObject):
-    """捕获延迟删除，在目标尚有效时释放会话和同级叠加层。"""
+    """在对象销毁时释放会话和同级叠加层，延迟删除时提前清理。"""
 
     def __init__(self, parent):
         super().__init__(parent)
         self.callback = None
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        if event.type() == QEvent.DeferredDelete and self.callback is not None:
+    def cleanup(self) -> None:
+        if getattr(self, "callback", None) is not None:
             cb, self.callback = self.callback, None
-            try:
-                cb()
-            except RuntimeError:
-                pass
+            cb()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.DeferredDelete:
+            self.cleanup()
         return False
 
 
@@ -920,11 +921,11 @@ class _SnapAnimation(QVariantAnimation):
         self._finished = False
         self.finished.connect(self._on_finished)
         self.stateChanged.connect(self._on_state_changed)
-        self.destroyed.connect(self._on_destroyed)
-        # 句柄被 deleteLater / 随目标销毁时 destroyed 在本机 PySide6 不
-        # 保证触达 Python 接收方：加 DeferredDelete 哨兵兜底还原目标
+        # 直接销毁时句柄自身的槽可能已失效。由仍然存活的子对象接收
+        # destroyed，和 DeferredDelete 共用同一个一次性清理回调。
         guard = _DeleteGuard(self)
         guard.callback = self._on_destroyed
+        self.destroyed.connect(guard.cleanup)
         self._guard = guard
         self.installEventFilter(guard)
 
