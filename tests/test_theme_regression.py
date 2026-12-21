@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication, QWidget
 
 from InstructionX_UIKit.theme import ThemeManager, set_property
+from tests.perf.qt_window_check import wait_for_scene
 
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
@@ -183,6 +184,7 @@ def _():
                 for control in controls:
                     checked = control.isChecked()
                     QTest.mouseMove(root, QPoint(1, 1))
+                    wait_for_scene(lambda: not control.underMouse(), "鼠标离开开关")
                     control.setFocus(Qt.TabFocusReason)
                     app.processEvents()
                     assert control.hasFocus()
@@ -191,6 +193,7 @@ def _():
                     assert focused != control.grab().toImage()
                     normal = sample(control)
                     QTest.mouseMove(control, control.rect().center())
+                    wait_for_scene(control.underMouse, "开关收到悬停事件")
                     hover = sample(control)
                     QTest.mousePress(control, Qt.LeftButton)
                     pressed = sample(control)
@@ -198,7 +201,8 @@ def _():
                     QTest.mouseRelease(control, Qt.LeftButton)
                     disabled = sample(control)
                     assert control.isChecked() == checked
-                    assert len({normal, hover, pressed, disabled}) == 4, (theme, name, checked)
+                    colors = normal, hover, pressed, disabled
+                    assert len(set(colors)) == 4, (theme, name, checked, colors)
                     control.setEnabled(True)
     finally:
         root.close()

@@ -224,10 +224,17 @@ def _():
     tm.set_mode("system")
     assert_true(ts.mode in ("light", "dark"), "system 模式应同步实际令牌模式")
     assert_eq(ts.mode, tm.effective_mode, "TokenState 应与 ThemeManager 实效模式一致")
+    # 原生系统可以是暗色，进入系统主题后再切回亮色有两次实际的模式变化。
+    expected = ["dark", "light"]
+    if ts.mode == "dark":
+        expected.append("dark")
+    assert_eq(modes, expected, "仅在系统实效主题变化时发射")
     tm.set_mode("light")
-
-    tm.set_mode("light")  # 同模式不重复发射
-    assert_eq(modes, ["dark", "light"], "同模式 set_mode 不应重复发射")
+    if expected[-1] != "light":
+        expected.append("light")
+    assert_eq(modes, expected, "切回亮色应与先前实效模式对应")
+    tm.set_mode("light")
+    assert_eq(modes, expected, "同模式 set_mode 不应重复发射")
     ts.mode_changed.disconnect(modes.append)
 
 
