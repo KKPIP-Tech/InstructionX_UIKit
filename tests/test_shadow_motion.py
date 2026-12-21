@@ -174,7 +174,7 @@ def check_large_mask(dpr):
         painter.end()
         return np.frombuffer(image.constBits(), np.uint8).astype(np.int16)
 
-    for shape in ("圆角", "半透明", "横缝", "竖缝", "针孔", "单点"):
+    for shape in ("圆角", "半透明", "横缝", "竖缝", "针孔", "单点", "空白", "细线", "稀疏"):
         source = QImage(QSize(w, h) * dpr, QImage.Format_ARGB32_Premultiplied)
         source.fill(Qt.transparent)
         source.setDevicePixelRatio(dpr)
@@ -188,17 +188,32 @@ def check_large_mask(dpr):
             p.fillRect(0, 110, w, 2, Qt.transparent)
         if shape == "竖缝":
             p.fillRect(175, 0, 2, h, Qt.transparent)
+        if shape in ("空白", "细线", "稀疏"):
+            p.fillRect(0, 0, w, h, Qt.transparent)
+            if shape == "细线":
+                p.fillRect(208, 0, 1, h, QColor(75, 125, 59, 251))
+            if shape == "稀疏":
+                p.drawEllipse(QRectF(211, 102, 59, 25))
         p.end()
         if shape in ("针孔", "单点"):
             source.setPixelColor(round(92 * dpr), round(208 * dpr),
                                  QColor(75, 125, 59, 0 if shape == "针孔" else 254))
+        if shape == "稀疏":
+            source.setPixelColor(source.width() - 1, round(83 * dpr), QColor(75, 125, 59, 1))
         pm = QPixmap.fromImage(source)
-        with patch.object(_shadow, "_fold_axis", lambda image, *args: image):
+        with patch.object(_shadow.ShadowFrames, "MAX_BYTES", 1024 ** 3):
             reference = _shadow.ShadowFrames(pm, pad)
         with patch.object(_shadow.ShadowFrames, "MAX_BYTES", 1024 ** 2):
             cache = _shadow.ShadowFrames(pm, pad)
-        assert (cache._mask.width() < reference._mask.width()) == (shape in ("圆角", "半透明", "横缝"))
-        assert (cache._mask.height() < reference._mask.height()) == (shape in ("圆角", "半透明", "竖缝"))
+        if shape in ("空白", "细线", "稀疏"):
+            assert cache._crop is not None
+            assert cache._mask.sizeInBytes() < reference._mask.sizeInBytes() * 0.5
+            if shape == "稀疏":
+                assert cache._crop.right() == reference._width - 1, "丢失了最右侧的微弱像素"
+        else:
+            assert cache._crop is None
+            assert (cache._mask.width() < reference._mask.width()) == (shape in ("圆角", "半透明", "横缝"))
+            assert (cache._mask.height() < reference._mask.height()) == (shape in ("圆角", "半透明", "竖缝"))
         for radius, offset in ((8, 0), (15.45, 1.82), (28.5, 4.5), (32, 3)):
             error = np.abs(draw(cache, radius, offset) - draw(reference, radius, offset))
             assert error.max() <= 3 and error.mean() < 0.15, (
