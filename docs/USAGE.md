@@ -1252,14 +1252,17 @@ w = create_top_nav_bar(           # 工厂函数：内容全部参数化
     search_placeholder="搜索文档、组件...",
     cards=[("功能模块一", "模块说明。", "color.primary.subtle")],
 )
-w = TopNavBar()                   # 不传内容：结构 + 空占位
+w.menu_buttons[1].clicked.connect(lambda: print("产品"))
+w.search_field.textChanged.connect(lambda text: print("搜索", text))
 ```
+
+顶栏的 `set_brand_widget(widget)` 支持自行提供标记。传入 `None` 即可移除，替换时返回已隐藏、脱离父级的旧控件，由调用方复用或释放。未传入搜索提示或用户文字时，`search_field` 或 `user_button` 分别为 `None`。窄屏菜单沿用 `menu_buttons` 的点击、禁用和勾选状态。
 
 各布局内容参数一览：
 
 | 布局 | 内容参数 |
 |---|---|
-| `create_top_nav_bar(...)` | `brand` / `menu_items` / `search_placeholder` / `user_text` / `title` / `subtitle` / `cards=[(标题, 描述, 色块键)]` |
+| `create_top_nav_bar(...)` | `brand` / `menu_items` / `search_placeholder` / `user_text` / `title` / `subtitle` / `cards=[(标题, 描述, 色块键)]` 或 `cards=[widget]`，支持 `set_brand_widget(widget)` |
 | `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget` |
 | `create_card_grid(...)` | `items=[(标题, 描述, 色块键)]`（或 QWidget）；`set_items()` |
 | `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key` / `paragraphs` / `quote` / `actions=[(文本, variant)]` |
@@ -1275,7 +1278,7 @@ w = TopNavBar()                   # 不传内容：结构 + 空占位
 
 | 函数 | 适用场景 |
 |---|---|
-| `create_top_nav_bar()` | 应用级顶栏：Logo + 菜单 + 搜索 + 头像，窄断点菜单折叠为「更多」 |
+| `create_top_nav_bar()` | 应用级顶栏，窄屏通过「菜单」访问原按钮，内容区独立滚动 |
 | `create_holy_grail()` | 经典后台框架：头 / 尾 / 双侧栏 / 主区，QSplitter 可拖拽调宽 |
 | `create_card_grid()` | 卡片列表页：按断点 1/2/3/4 列重排 |
 | `create_single_column()` | 阅读 / 表单页：限宽 760 居中，垂直节奏统一 |
