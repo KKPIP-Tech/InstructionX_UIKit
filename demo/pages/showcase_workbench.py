@@ -51,7 +51,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 
 from .blueprint import DEMO_OWNER, register_demo_node_types
-from .common import Section, hint_label, make_page, usage_section
+from .common import Section, hint_label, make_page
 
 __all__ = ["create_page", "ShowcaseWorkbench"]
 
@@ -166,7 +166,7 @@ class ShowcaseWorkbench(QMainWindow):
         layout.setContentsMargins(T("layout.card.pad_x"), T("layout.card.pad_top"),
                                   T("layout.card.pad_x"), T("layout.card.pad_bottom"))
         layout.setSpacing(T("layout.card.gap"))
-        title = QLabel("UIKit Showcase Workbench")
+        title = QLabel("组合工作台")
         set_font(title, "font.title.lg", "bold")
         set_property(title, "role", "primary")
         layout.addWidget(title)
@@ -181,6 +181,7 @@ class ShowcaseWorkbench(QMainWindow):
             "工具栏的保存与恢复只操作 Demo 内存中的 WorkspaceLayout 快照。",
         ):
             item = QLabel(text)
+            item.setWordWrap(True)
             set_property(item, "role", "secondary")
             layout.addWidget(item)
         layout.addStretch(1)
@@ -437,21 +438,15 @@ class ShowcaseWorkbench(QMainWindow):
 def create_page() -> QWidget:
     """创建 Showcase Workbench 页面。"""
     workbench = ShowcaseWorkbench()
+    # 嵌入手册时与正文共享宽度，独立工作台仍保留原有窗口下限。
+    workbench.setMinimumWidth(0)
     box = Section(
-        "旗舰工作台组合",
-        description=(
-            "本页展示 UIKit 组件如何由 Demo 组合成多标签、多 Dock 的工作台。"
-            "所有示例数据和操作状态均由 Demo 提供，Kit 不承载业务。"
-        ),
+        "多标签工作台",
+        description="从左侧导航或上方标签切换视图。保存布局后拖动面板，再点「恢复布局」比较。",
     )
     box.layout().addWidget(workbench)
     return make_page(
-        "UIKit Showcase Workbench",
-        "独立于 InstructionX 业务服务的 UIKit 集成验收工作台。",
-        [
-            usage_section(
-                "WorkspaceView + DockManager + DataGrid + ChartWidget + BlueprintCanvas + CodeEditor"
-            ),
-            box,
-        ],
+        "组合工作台",
+        "用 WorkspaceView 和 DockManager 组织数据表、图表、蓝图与代码编辑器。",
+        [box],
     )
