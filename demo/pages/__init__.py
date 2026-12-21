@@ -146,7 +146,9 @@ USAGE = {
     "tour": 'Tour(window)  # add_step(target, title, content) 后 start()',
     # -- 动画 --------------------------------------------------------------
     "anim_property": 'from InstructionX_UIKit.anim import fade_in  # fade_in(widget, duration=...)',
-    "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
+    "anim_painted": ('from InstructionX_UIKit.anim import SpinnerArc, CardTilt\n'
+                     'tilt = CardTilt(content=card)\n'
+                     'tilt.set_shadow("md")  # sm、md、lg、None 或 classic'),
     # -- 代码编辑器 --------------------------------------------------------
     "json_editor": 'from InstructionX_UIKit.code_editor import JsonEditor\neditor = JsonEditor(value, indent=2)\neditor.validation_changed.connect(on_validation)\nif editor.validate():\n    editor.set_json(editor.json_value())',
     "diff_editor": 'from InstructionX_UIKit.code_editor import DiffEditor\ndiff = DiffEditor()\ndiff.set_documents(old_text, new_text, language="python")\ndiff.set_view_mode("auto")\ndiff.next_hunk()\n# 大文本可改用分批对比，完成后读取行号和差异\n# diff.load_finished.connect(on_loaded)\n# diff.set_documents_async(old_text, new_text, language="plain")\n# diff.cancel_load()',

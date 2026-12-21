@@ -1943,11 +1943,14 @@ TypewriterLabel(text="逐字打出这段话", interval=60)       # 打字机
 TextDecodeLabel(text="解码这段文字")                      # 乱码→明文解码
 nr = NumberRollLabel(value=0, decimals=0, prefix="¥"); nr.setValue(12800)   # 数字滚动 count-up
 LetterStaggerLabel(text="逐字进场标题")                   # 字符依次淡入上浮
-CardTilt(content=card, max_angle=10.0)                   # 鼠标 3D 透视倾斜
+tilt = CardTilt(content=card, max_angle=10.0)            # 鼠标 3D 透视倾斜
+tilt.set_shadow("md")                                    # 底部柔影随卡片底边移动
 CubeRotator(front="正面", side="侧面")                    # 立方体两面旋转
 FlipCard(front="正面", back="背面")                       # 点击翻转 180°；flip() 编程翻转
 CoverFlow(items=["一月", "二月", "三月", "四月", "五月"])   # 立体透视轮播（条目标题）
 ```
+
+`CardTilt.set_shadow()` 可选 `"sm"`、`"md"`、`"lg"` 三档柔影，传入 `None` 可关闭。未调用时沿用经典椭圆，可通过 `"classic"` 切回。Demo 的「自绘动画」页默认展示中档柔影。
 
 ## 7. 图表用法（InstructionX_UIKit.charts 原生引擎）
 

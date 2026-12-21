@@ -65,7 +65,7 @@ from PySide6.QtWidgets import (
 from .._draw import draw_arc
 from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
-from ..tokens import DURATION, EASING
+from ..tokens import DARK, DURATION, EASING, TokenState
 from .property import _SnapshotOverlay, _grab_pixmap, _render_snapshot
 
 __all__ = [
@@ -2637,6 +2637,7 @@ class CardTilt(_HiddenPauseMixin, QWidget):
     示例::
 
         tilt = CardTilt(QLabel("封面内容"))
+        tilt.set_shadow("md")
         tilt.resize(260, 170)
         tilt.show()
     """
@@ -2648,14 +2649,28 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._persp = float(persp)
         self._rx = 0.0
         self._ry = 0.0
+        self._shadow_level = "classic"
         self._anim = None
         self._margin_cache = {}
         self._snap_cache = {}     # 内容快照缓存（键含尺寸 / 内容 / 主题）
         self.setMouseTracking(True)
         self.setMinimumSize(220, 150)
         _theme_refresh(self)
+        TokenState.instance().token_changed.connect(self._on_shadow_token)
         if content is not None:
             self.setContent(content)
+
+    def set_shadow(self, level: str | None) -> None:
+        """设置底部柔影档位 sm、md、lg，None 关闭，classic 恢复原始椭圆。"""
+        if level not in (None, "sm", "md", "lg", "classic"):
+            raise ValueError(f"未知投影等级 {level!r}")
+        if self._shadow_level != level:
+            self._shadow_level = level
+            self.update()
+
+    def _on_shadow_token(self, key: str) -> None:
+        if key == f"shadow.{self._shadow_level}":
+            self.update()
 
     def setContent(self, widget: QWidget):
         """设置内容控件（其快照随倾斜渲染）。"""
@@ -2737,24 +2752,65 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._margin_cache[key] = margin
         return margin
 
+    def _card_target(self, w, h) -> QRectF:
+        """短视距下等比收缩，保证透视分母为正，避免卡片被大额留白压扁。"""
+        if self._shadow_level == "classic":
+            m = self._tilt_margin(w, h)
+            if m < min(w, h) / 4:
+                return QRectF(m, m, w - 2 * m, h - 2 * m)
+        # 角点深度的绝对值不超过两条半边长之和乘最大倾角正弦。
+        # 在最靠近观察者的一角留足空间，也给底部接触阴影预留柔化范围。
+        sine = math.sin(math.radians(min(90.0, abs(self._max_angle))))
+        depth = (w + h) * 0.5 * sine / max(1.0, self._persp)
+        pad = min(0.24, 2.0 * T("space.3") / min(w, h))
+        scale = (1 - pad) / (1 + (1 - pad) * depth)
+        return QRectF(w * (1 - scale) / 2, h * (1 - scale) / 2, w * scale, h * scale)
+
+    def _draw_contact_shadow(self, p, target, transform):
+        level = self._shadow_level
+        if level is None:
+            return
+        p.setPen(Qt.NoPen)
+        if level == "classic":
+            # 兼容原有卡片的底面轮廓和亮暗强度。
+            color = QColor(*DARK["shadow.sm"]["color"])
+            p.setBrush(_with_alpha(color, round(T("shadow.lg")["color"][3] / 2)))
+            x = self.width() * 0.12 + self._ry * 0.6
+            p.drawEllipse(QRectF(x, self.height() - 13.0, self.width() * 0.76, 9.0))
+            return
+        spec = T(f"shadow.{level}")
+        color = QColor(*spec["color"])
+        dx, dy = spec["offset"]
+        left = transform.map(target.bottomLeft())
+        right = transform.map(target.bottomRight())
+        # 接触影跟随投影后的底边中心与宽度，外沿渐隐至透明。
+        mid = (left + right) / 2
+        rx = min(self.width() / 2 - 1, abs(right.x() - left.x()) * 0.46)
+        ry = min(self.height() / 4, 3.0 + max(0, spec["blur"]) * 0.32)
+        x = min(self.width() - rx - 1, max(rx + 1, mid.x() + dx))
+        y = min(self.height() - ry - 1, max(ry + 1, mid.y() + dy))
+        shade = QRadialGradient(QPointF(), 1.0)
+        shade.setColorAt(0.0, color)
+        shade.setColorAt(0.45, _with_alpha(color, color.alpha() * 0.58))
+        shade.setColorAt(0.82, _with_alpha(color, color.alpha() * 0.09))
+        shade.setColorAt(1.0, _with_alpha(color, 0))
+        p.save()
+        p.translate(x, y)
+        p.scale(rx, ry)
+        p.setBrush(shade)
+        p.drawEllipse(QPointF(), 1.0, 1.0)
+        p.restore()
+
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.width(), self.height()
-        cx, cy = w / 2.0, h / 2.0
         pm = self._content_pixmap()
-        # 底部软影（随倾斜轻微偏移）
-        shadow_alpha = 46 if not _is_dark() else 90
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, shadow_alpha))
-        off = self._ry * 0.6
-        p.drawEllipse(QRectF(w * 0.12 + off, h - 13.0, w * 0.76, 9.0))
-        # 伪 3D 变换绘制内容：绕控件中心倾转；目标区域按最大倾角
-        # 预先内缩，四角在任意倾角下都不会被自身 rect 裁剪
-        m = self._tilt_margin(w, h)
-        target = QRectF(m, m, w - 2.0 * m, h - 2.0 * m)
-        p.setTransform(_tilt_transform(cx, cy, self._rx, self._ry, self._persp))
+        target = self._card_target(w, h)
+        transform = _tilt_transform(w / 2, h / 2, self._rx, self._ry, self._persp)
+        self._draw_contact_shadow(p, target, transform)
+        p.setTransform(transform)
         p.drawPixmap(target, pm, QRectF(pm.rect()))
         p.end()
 
