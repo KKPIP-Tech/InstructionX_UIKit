@@ -87,7 +87,7 @@ from PySide6.QtWidgets import QTextBrowser
 from shiboken6 import isValid
 
 from ..theme import T, ThemeManager, set_property
-from ..tokens import FONT_FAMILY, MONO_FAMILY
+from ..tokens import FONT_FAMILY, MONO_FAMILY, _families, _ui_font
 from .math_render import MathRenderHub
 
 __all__ = ["MarkdownView"]
@@ -199,26 +199,9 @@ def _unescape_display(text: str) -> str:
     return _UNESCAPE_SUB.sub(r"\1", text)
 
 
-def _families(qss_family: str):
-    """把 QSS font-family 字符串解析为字族列表（剔除 generic 族）。
-
-    与 theme.py / mermaid/render.py 的同名实现保持一致：整串直接传给
-    ``setFontFamily`` / ``QFont(...)`` 会被当作单一字族名而匹配失败，
-    必须拆分为字族列表后走 ``setFamilies``。
-    """
-    generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-    result = []
-    for item in qss_family.split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in generic:
-            result.append(name)
-    return result
-
-
 def _token_body_font() -> QFont:
     """令牌正文字体（字族列表 + 正文字阶，px → pt）。"""
-    font = QFont()
-    font.setFamilies(_families(FONT_FAMILY))
+    font = _ui_font(T("font.md"))
     font.setPointSizeF(T("font.md") * 0.75)
     return font
 
@@ -239,11 +222,7 @@ def _mono_font(px: int = None, weight: str = "regular") -> QFont:
 
 def _body_font(weight: str = "regular") -> QFont:
     """令牌正文字体 + 指定字重（自绘文字用；px 字阶，不做 px→pt 换算）。"""
-    font = QFont()
-    font.setFamilies(_families(FONT_FAMILY))
-    font.setPixelSize(T("font.md"))
-    font.setWeight(_qfont_weight(weight))
-    return font
+    return _ui_font(T("font.md"), _qfont_weight(weight))
 
 
 def _qfont_weight(name: str) -> QFont.Weight:
