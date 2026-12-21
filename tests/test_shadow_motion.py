@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 import weakref
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,11 +16,12 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
+from InstructionX_UIKit import _shadow
 from InstructionX_UIKit.anim import property as anim
 from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow
 from InstructionX_UIKit.tokens import TokenState
@@ -132,6 +134,64 @@ def check_breath(target):
         gc.collect()
         assert reference() is None, "调用方保留动画句柄时不应占住光晕缓存"
     print("[通过] 呼吸半径连续、反向对称、最外圈透明，缓存受限且停止后释放")
+
+
+def check_large_mask(dpr):
+    """逐像素对比完整卷积和切片绘制，覆盖半透明、细线及单像素变化。"""
+    w, h, pad = 451, 291, 32
+    color = QColor(40, 99, 124, 132)
+
+    def draw(cache, radius, offset):
+        image = QImage(QSize(w + pad * 2 + 10, h + pad * 2 + 10) * dpr,
+                       QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        image.setDevicePixelRatio(dpr)
+        painter = QPainter(image)
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        painter.setOpacity(0.78)
+        cache.draw(painter, cache.frame(radius, color),
+                   QRectF(offset, offset + 1, w + pad * 2, h + pad * 2))
+        painter.end()
+        return np.frombuffer(image.constBits(), np.uint8).astype(np.int16)
+
+    for shape in ("圆角", "半透明", "横缝", "竖缝", "针孔", "单点"):
+        source = QImage(QSize(w, h) * dpr, QImage.Format_ARGB32_Premultiplied)
+        source.fill(Qt.transparent)
+        source.setDevicePixelRatio(dpr)
+        p = QPainter(source)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(75, 125, 59, 165 if shape == "半透明" else 255))
+        p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 12, 12)
+        p.setCompositionMode(QPainter.CompositionMode_Source)
+        if shape == "横缝":
+            p.fillRect(0, 110, w, 2, Qt.transparent)
+        if shape == "竖缝":
+            p.fillRect(175, 0, 2, h, Qt.transparent)
+        p.end()
+        if shape in ("针孔", "单点"):
+            source.setPixelColor(round(92 * dpr), round(208 * dpr),
+                                 QColor(75, 125, 59, 0 if shape == "针孔" else 254))
+        pm = QPixmap.fromImage(source)
+        with patch.object(_shadow, "_fold_axis", lambda image, *args: image):
+            reference = _shadow.ShadowFrames(pm, pad)
+        with patch.object(_shadow.ShadowFrames, "MAX_BYTES", 1024 ** 2):
+            cache = _shadow.ShadowFrames(pm, pad)
+        assert (cache._mask.width() < reference._mask.width()) == (shape in ("圆角", "半透明", "横缝"))
+        assert (cache._mask.height() < reference._mask.height()) == (shape in ("圆角", "半透明", "竖缝"))
+        for radius, offset in ((8, 0), (15.45, 1.82), (28.5, 4.5), (32, 3)):
+            error = np.abs(draw(cache, radius, offset) - draw(reference, radius, offset))
+            assert error.max() <= 3 and error.mean() < 0.15, (
+                dpr, shape, radius, error.max(), error.mean())
+        if shape == "圆角" and dpr <= 2:
+            cache = _shadow.ShadowFrames(pm, 64)
+            cache.frame(64, color)
+            with patch.object(_shadow, "_spread", wraps=_shadow._spread) as spread:
+                for radius in (8, 16, 60, 25, 8):
+                    cache.frame(radius, color)
+                assert not spread.called, "已预热的圆角卡片在收缩时重复模糊"
+            assert sum(im.sizeInBytes() for im in cache._levels.values()) <= 8 * 1024 ** 2
+    print("[通过] 大幅辉光复用卷积，保留透明度、分数位移、细缝和单点变化")
 
 
 def check_live_theme(host, target):
@@ -354,6 +414,7 @@ def main():
         check_contour(host, target)
         print(f"[通过] {mode} × {host.devicePixelRatioF():g} 圆角透明、四向辉光、悬停和停止还原")
     check_breath(target)
+    check_large_mask(host.devicePixelRatioF())
     check_live_theme(host, target)
     check_static_effect(host, target)
     check_adjacent_buttons(host)
