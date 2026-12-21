@@ -168,8 +168,8 @@ class TracePaint:
             center = self._centers.get(key)
             if center is None or end < self._body_top or center > self.height():
                 continue
-            x = self._arrow_x(key) + 10
-            height = T("layout.control.h.lg") * unit(self._rows[key].amount.value)
+            x = self._arrow_x(key) + self._arrow_w / 2
+            height = self._row_h * unit(self._rows[key].amount.value)
             _line(p, color("border.strong"), x, center + height * 0.4, x, end)
             # 父行中的斜纹段表示等待该子树，交接线连接到对应子行。
             span = self.model.by_id[key]
@@ -319,8 +319,9 @@ class TracePaint:
         width = min(self.width() - 2 * pad, 320)
         height = 48 + 40 * math.ceil(len(fields) / 3) + 22 * len(details)
         x = min(self.width() - width - pad, max(pad, row.bar.center().x() - width / 2))
-        above = row.y - 18 - height
-        y = above if above >= pad else row.y + 18
+        gap = self._row_h / 2 + 1
+        above = row.y - gap - height
+        y = above if above >= pad else row.y + gap
         y = min(y, self.height() - height - pad)
         if width <= 0 or y < 0:
             return
@@ -335,7 +336,8 @@ class TracePaint:
         x = min(self.width() - width - pad, max(pad, self._tip_x.value))
         y = min(self.height() - height - pad, max(pad, self._tip_y.value))
         self._tip_box = QRectF(x, y, width, height)
-        self._close_box = QRectF(x + width - 32, y + 6, 26, 26)
+        self._close_box = (QRectF(x + width - self._arrow_w, y, self._arrow_w, self._arrow_w)
+                           if self._touch else QRectF(x + width - 32, y + 6, 26, 26))
         p.save()
         p.setOpacity(unit(self._tip_alpha.value))
         p.translate(x + width / 2, y + height / 2)

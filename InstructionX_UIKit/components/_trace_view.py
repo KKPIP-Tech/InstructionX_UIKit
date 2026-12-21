@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QScrollBar, QWidget
 from shiboken6 import isValid
 
 from ..theme import T, set_property
+from ..tokens import DENSITY_PROFILES
 from ._motion import MotionMixin, Spring, unit
 from ._trace_model import TraceModel, finite
 from ._trace_paint import TracePaint, VisibleRow
@@ -239,16 +240,19 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         return QRectF(x, y - h / 2, max(4, right - x), h)
 
     def _arrow_x(self, key):
-        indent = 4 + self.model.depth[key] * T("space.4")
-        return max(0, min(self._track.left() - 88, indent))
+        indent = (0 if self._touch else 4) + self.model.depth[key] * T("space.4")
+        return max(0, min(self._track.left() - 68 - self._arrow_w, indent))
 
     def _geometry(self):
         self._cols = 6 if self.width() >= T("breakpoint.sm") else 3
         self._stats_h = T("space.12") * (6 // self._cols) if self.show_stats else 0
-        self._body_top = self._stats_h + T("layout.control.h.md")
+        self._touch = self.property("density") == "touch"
+        target = DENSITY_PROFILES["touch"].hit_target
+        self._arrow_w = target if self._touch else 20
+        self._body_top = self._stats_h + (target if self._touch else T("layout.control.h.md"))
         h = max(0, self.height() - self._body_top)
         rows = [(key, row.amount.value) for key, row in self._rows.items() if row.amount.value > 0.001]
-        row_h = T("layout.control.h.lg")
+        row_h = self._row_h = target if self._touch else T("layout.control.h.lg")
         total = row_h * sum(min(1, a) for _, a in rows)
         limit = max(0, ceil(total - h))
         if (self.playing and not self._pinned and not self._scroll.isSliderDown()
@@ -284,7 +288,8 @@ class TraceView(TracePaint, MotionMixin, QWidget):
             if span.parent_id:
                 self._branches[span.parent_id] = center
             if y + rh > self._body_top and y < bottom:
-                arrow = QRectF(self._arrow_x(key), center - 12, 20, 24)
+                arrow_h = target if self._touch else 24
+                arrow = QRectF(self._arrow_x(key), center - arrow_h / 2, self._arrow_w, arrow_h)
                 row = VisibleRow(span, center, amount, rh, arrow, self._bar(span, center))
                 self._layout[key] = row
                 self._visible.append(row)
@@ -343,7 +348,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self.setAccessibleDescription(f"{span.name}，{span.subtitle}，{span.duration:g} 秒")
         center = self._centers.get(key)
         if center is not None:
-            half = T("layout.control.h.lg") * unit(self._rows[key].amount.value) / 2
+            half = self._row_h * unit(self._rows[key].amount.value) / 2
             top, bottom = center - half, center + half
             if top < self._body_top:
                 self._scrolled(max(0, self._offset.value + top - self._body_top))
@@ -465,6 +470,10 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         super().leaveEvent(event)
 
     def event(self, event):
+        if (event.type() == QEvent.DynamicPropertyChange and event.propertyName() == b"density"
+                and hasattr(self, "_rows")):
+            self._geometry()
+            self.update()
         if (event.type() in (QEvent.WindowDeactivate, QEvent.UngrabMouse)
                 and getattr(self, "_scrubbing", False)):
             self._scrubbing = self._resume_play = False
