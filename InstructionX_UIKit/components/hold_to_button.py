@@ -87,7 +87,8 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
 
     def sizeHint(self):  # noqa: N802
         fm = self.fontMetrics()
-        width = max(fm.horizontalAdvance(s) for s in (self.text(), self.done_text, self._count(0)))
+        texts = (self.text(), self.done_text, self._count(0), self._count(0.99))
+        width = max(fm.horizontalAdvance(s) for s in texts)
         return QSize(width + T("space.12"), self.height())
 
     def set_duration(self, ms):
@@ -531,6 +532,13 @@ class HoldToButton(QWidget):
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
         self._fit_height()
+
+    def event(self, event):
+        result = super().event(event)
+        if event.type() == QEvent.LayoutRequest:
+            # 密度管理器直接调整内部按钮，容器宽度不变时也要同步内容高度。
+            self._fit_height()
+        return result
 
     def _fit_height(self):
         # 让正文和对象信息随宽度换行，避免固定高度遮住风险说明。
