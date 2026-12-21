@@ -1,0 +1,125 @@
+# -*- coding: utf-8 -*-
+"""图形视口与文档编辑器，只使用组件的公开接口。"""
+
+
+def charts():
+    """用 ChartWidget 将坐标轴、系列和交互组合在同一张图中。
+
+    将鼠标移到折线上查看数值。试着把系列的 type 改为 bar，比较相同数据的表达。
+
+    set_option() 建立完整配置。更新时 series 列表整体替换，持续写入同一系列的窗口数据可以用 set_stream_data()。
+    """
+    from InstructionX_UIKit.charts import ChartWidget
+
+    chart = ChartWidget()
+    chart.set_option({
+        "tooltip": {"trigger": "axis"},
+        "xAxis": {"type": "category", "data": ["周一", "周二", "周三", "周四", "周五"]},
+        "yAxis": {"type": "value"},
+        "series": [{"type": "line", "name": "完成数", "data": [3, 7, 5, 8, 11]}],
+    })
+    chart.resize(620, 360)
+    return chart
+
+
+def line_primitive():
+    """直接把一维数据绘制为折线，并指定可见范围。
+
+    查看折线变化，调整 update_data() 的起点与数值，检查其余部分是否保持原样。
+
+    传入原始下标，set_visible_range() 的右端不包含在范围内。update_data() 等长替换，数据长度改变时用 set_data()。
+    """
+    from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
+
+    line = LinePrimitiveView(stroke_width=2)
+    values = [2, 6, 3, 9, 4, 6, 7, 4]
+    line.set_data(values)
+    line.set_visible_range(0, len(values))
+    line.update_data(3, [8, 5])
+    line.resize(520, 260)
+    return line
+
+
+def blueprint():
+    """将可编辑的节点图和显示它的画布分开维护。
+
+    拖动两个节点，观察连线随引脚移动。使用滚轮缩放，再框选节点。
+
+    先为节点定义输入与输出，再将节点加入图并用 ID 连接。add_edge() 会校验方向和类型，失败时返回 None。
+    """
+    from PySide6.QtCore import QPointF
+    from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode
+
+    graph = BlueprintGraph()
+    source = BlueprintNode("input", "输入")
+    source.add_output("out", "结果")
+    source.pos = QPointF(40, 84)
+    target = BlueprintNode("output", "输出")
+    target.add_input("in", "内容")
+    target.pos = QPointF(330, 136)
+    graph.add_node(source)
+    graph.add_node(target)
+    graph.add_edge(source.id, "out", target.id, "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(620, 340)
+    return canvas
+
+
+def code_editor():
+    """为源代码提供语法高亮、行号、查找和编辑能力。
+
+    修改函数里的内容，选中符号后使用编辑器的查找入口，再撤销更改。
+
+    用 set_language() 选择语言，set_text() 载入文本。大文件可使用 set_text_async() 并监听 load_finished。
+    """
+    from InstructionX_UIKit.code_editor import CodeEditor
+
+    editor = CodeEditor()
+    editor.set_language("python")
+    editor.set_text('def greet(name):\n    return f"你好，{name}"\n\nprint(greet("林岚"))\n')
+    editor.resize(640, 380)
+    return editor
+
+
+def json_editor():
+    """编辑结构化 JSON 数据，并即时检查语法。
+
+    删除一个双引号，再把它补回，观察校验反馈。
+
+    传 Python 对象用 set_json()，需要保留原始输入用 set_text()。确认 validate() 通过后再读取 json_value()。
+    """
+    from InstructionX_UIKit.code_editor import JsonEditor
+
+    editor = JsonEditor({"title": "概览", "items": [1, 2, 3]}, indent=2)
+    editor.resize(560, 320)
+    return editor
+
+
+def markdown_editor():
+    """把 Markdown 源码和实时预览放在同一个编辑器内。
+
+    在左侧追加一个列表项或修改标题，查看右侧排版更新。
+
+    用 set_mode() 在编辑、预览和分栏之间切换。要保存原始文本时读取 markdown()，不要从查看器反推源码。
+    """
+    from InstructionX_UIKit.code_editor import MarkdownEditor
+
+    editor = MarkdownEditor("# 交付说明\n\n- 准备材料\n- 复核版本", mode="split")
+    editor.resize(720, 400)
+    return editor
+
+
+def diff_editor():
+    """按差异块比较一份文档的前后版本。
+
+    改变示例窗口宽度，比较并排和行内两种模式下的增删标记。
+
+    set_documents() 先接收原文再接收新文本。使用 next_hunk() 与 prev_hunk() 定位差异，new_text() 读取新版本。
+    """
+    from InstructionX_UIKit.code_editor import DiffEditor
+
+    diff = DiffEditor()
+    diff.set_documents("count = 2\n", "count = 3\nprint(count)\n", language="python")
+    diff.set_view_mode("auto")
+    diff.resize(900, 360)
+    return diff
