@@ -35,6 +35,16 @@ def check_clear_edges(a):
     assert not a[:3, :3].any() and not a[-3:, -3:].any()
 
 
+def check_inset(widget, level, arrow=False):
+    """投影和箭头留在外层，正文边距不能叠算到外框。"""
+    expected = T({"sm": "space.2", "md": "space.6", "lg": "space.12",
+                  None: "space.05"}[level])
+    margins = widget.layout().contentsMargins()
+    sides = (margins.left(), margins.top(), margins.right(), margins.bottom())
+    assert sorted(sides) == [expected] * 3 + [expected + (T("space.2") if arrow else 0)]
+    assert all(value % 2 == 0 for value in sides), sides
+
+
 def check_static_shadow():
     card = QWidget()
     theme, state = ThemeManager.instance(), TokenState.instance()
@@ -131,6 +141,7 @@ def check_dialog(host):
     # X11 可能仍在使用创建原生窗口时的临时尺寸，等首帧可呈现再量边界。
     assert QTest.qWaitForWindowExposed(dialog, 3000)
     card = dialog._card
+    check_inset(dialog, "lg")
     before = card.size()
     dpr = dialog.devicePixelRatioF()
     a = alpha(dialog.grab().toImage())
@@ -190,9 +201,11 @@ def check_tour(host):
     for side, rect in positions:
         target.setGeometry(*rect)
         QApplication.processEvents()
+        assert tour.rect().contains(target.geometry()), (tour.rect(), target.geometry())
         assert bubble._placement == side
         assert tour.rect().contains(bubble.geometry())
         assert bubble.mapTo(tour, bubble._anchor) == target.geometry().center()
+        check_inset(bubble, "md", arrow=True)
         card = bubble._card_rect()
         assert bubble.title().x() - card.x() == T("space.4")
         assert bubble.title().y() - card.y() == T("space.3")
@@ -204,6 +217,7 @@ def check_tour(host):
         target.hide()
         QApplication.processEvents()
         assert bubble._anchor is None
+        check_inset(bubble, "md")
         target.show()
         QApplication.processEvents()
         assert bubble._placement == side
@@ -243,6 +257,7 @@ def check_popover(host):
             popup.set_shadow(level)
             QApplication.processEvents()
             assert popup.isVisible() and popup.placement() == side
+            check_inset(popup, level, arrow=True)
             assert popup._card_rect().size() == initial
             assert popup._card_host.geometry() == popup._card_rect().toRect()
             path = popup._bubble_path(popup._card_rect())
@@ -266,6 +281,29 @@ def check_popover(host):
         QTest.mouseClick(popup, Qt.LeftButton, pos=QPoint(5, 5))
         assert not popup.isVisible()
 
+    # 运行中修改间距刻度或自定义超大投影，锚点和可见卡体都应停在原位。
+    popup.show_for(anchor, "bottom")
+    popup._anim_pos.setCurrentTime(popup._anim_pos.duration())
+    popup._anim_opacity.setCurrentTime(popup._anim_opacity.duration())
+    QApplication.processEvents()
+    card = popup._card_rect().translated(popup.pos())
+    state = TokenState.instance()
+    try:
+        state.set_token("space.6", 19)
+        assert popup._margin == T("space.7")
+        assert popup._card_rect().translated(popup.pos()) == card
+        state.set_token("shadow.md", dict(blur=54, offset=(-12, 7), color=(22, 46, 98, 180)))
+        assert popup._margin == 68
+        assert popup._card_rect().translated(popup.pos()) == card
+        check_clear_edges(alpha(popup.grab().toImage()))
+    finally:
+        state.reset_token("shadow.md")
+        state.reset_token("space.6")
+    check_inset(popup, "md", arrow=True)
+    assert popup._card_rect().translated(popup.pos()) == card
+    popup.close()
+    print("[通过] 浮层留白对齐间距刻度，超大自定义投影和重置保留气泡位置")
+
     # 在角落两轴同时越界时也要沿弹出轴翻转。
     anchor.move(host.mapFromGlobal(area.topLeft() + QPoint(4, 4)))
     popup.show_for(anchor, "top")
@@ -280,7 +318,6 @@ def check_popover(host):
     popup.set_content("字号调整后需要同步更新气泡。")
     QApplication.processEvents()
     original = popup.geometry()
-    state = TokenState.instance()
     try:
         state.set_token("font.sm", T("font.sm") + 6)
         QApplication.processEvents()
@@ -340,6 +377,8 @@ def main():
     check_static_shadow()
     host = QWidget()
     host.resize(804, 588)
+    # 混合缩放桌面上由系统选初始位置可能先落到另一块屏，导致目标在窗口外。
+    host.move(host.screen().availableGeometry().center() - host.rect().center())
     host.show()
     assert QTest.qWaitForWindowExposed(host, 3000)
     for mode in ("light", "dark"):
