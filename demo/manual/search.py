@@ -31,7 +31,7 @@ def _symbols():
             continue
         records = []
         for entry in examples(key):
-            prefix = "charts." if key == "charts" else "anim."
+            prefix = {"charts": "charts.", "basic_widgets": "QtWidgets."}.get(key, "anim.")
             names = tuple(normalized(value) for value in
                           (entry.name, entry.title, entry.label, prefix + entry.name))
             records.append((names, "example/" + entry.name, entry.label))
