@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""长按确认。只有按住达到阈值才发出 confirmed，宿主自行处理操作结果。"""
+"""通用长按操作按钮。颜色、图标和各阶段文案由调用方设置。"""
 
 import math
 
@@ -10,16 +10,44 @@ from shiboken6 import isValid
 
 from ..icons import get_pixmap
 from ..theme import T, ThemeManager, set_font, set_property
-from ..tokens import TokenState
+from ..tokens import DARK, LIGHT, TokenState
 from ._mixin import SizeMixin
 from ._motion import MotionMixin, Spring, blend, unit
 
-__all__ = ["HoldToDelete"]
+__all__ = ["HoldToButton"]
 
 _KEYS = (Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return)
 _RETURN_MS = 240
 _DONE_MS = 1230
 _RESET_MS = 580
+
+
+def _accent(value):
+    if isinstance(value, str):
+        key = value.removeprefix("color.")
+        if key in ("primary", "success", "warning", "danger"):
+            return key
+    if isinstance(value, (QColor, str)) and (custom := QColor(value)).isValid():
+        return custom
+    raise ValueError("请提供主题颜色角色、有效的颜色字符串或 QColor")
+
+
+def _luminance(color):
+    def linear(channel):
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+    return sum(linear(c) * k for c, k in zip(color.getRgbF(), (0.2126, 0.7152, 0.0722)))
+
+
+def _contrast(a, b):
+    first, second = _luminance(a), _luminance(b)
+    return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+
+
+def _foreground(fill):
+    # 自定义浅色可能用于亮色主题，自定义深色也可能用于暗色主题。
+    candidates = [QColor(t["color.on.primary"]) for t in (LIGHT, DARK)]
+    return max(candidates, key=lambda item: _contrast(fill, item))
 
 
 class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
@@ -29,7 +57,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
     canceled = Signal()
     progress_changed = Signal(float)
 
-    def __init__(self, text, done_text, duration, size, reduced_motion, parent):
+    def __init__(self, text, holding_text, done_text, color, duration, size, reduced_motion, parent):
         super().__init__(parent)
         self._init_motion(reduced_motion)
         self.phase = "idle"
@@ -40,6 +68,8 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         self._hover = Spring()
         self._press = Spring(stiffness=700, damping=44)
         self._cells = None
+        self.accent = _accent(color)
+        self.holding_text = holding_text
         self.done_text = done_text
         self.set_duration(duration)
         self.setText(text)
@@ -72,7 +102,18 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
     def _count(self, fraction):
         # 未到阈值时不提前显示零。
         tenths = max(1, math.ceil((1 - fraction) * self.duration / 100))
-        return f"继续按住 {tenths / 10:.1f} 秒"
+        return (self.holding_text.replace("{seconds}", f"{tenths / 10:.1f}")
+                .replace("{percent}", str(min(99, int(fraction * 100)))))
+
+    def display_text(self):
+        if self.phase == "done" or (self.phase == "reset" and self._clock.elapsed() < 250):
+            return self.done_text
+        if self.phase == "holding":
+            return self._count(self.progress)
+        return self.text()
+
+    def color(self):
+        return QColor(T("color." + self.accent) if isinstance(self.accent, str) else self.accent)
 
     def _set_progress(self, value):
         if self.progress != value:
@@ -258,10 +299,17 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
             self._cells = (w, h), columns
         base = QColor(T("color.bg.muted"))
         text = QColor(T("color.text.primary"))
-        color = QColor(T("color.danger"))
-        ink = QColor(T("color.on.primary"))
+        color = self.color()
+        if color.alpha() < 255:
+            opacity = color.alphaF()
+            color.setAlpha(255)
+            color = blend(base, color, opacity)
+        ink = _foreground(color)
+        depth = QColor(DARK["color.on.primary"] if ink.lightnessF() > 0.5
+                       else LIGHT["color.on.primary"])
         hover = unit(self._hover.value) if self.isEnabled() else 0.0
-        idle = [blend(base, text, 0.035 + 0.013 * i + hover * 0.05) for i in range(5)]
+        idle_base = blend(base, color, 0.13 + 0.12 * hover) if self.isEnabled() else base
+        idle = [blend(idle_base, text, 0.035 + 0.013 * i) for i in range(5)]
         reduced = self._reduced_motion
         reset = self.phase == "reset"
         rag = 0 if reduced else min(w * (0.42 if reset else 0.12), 220 if reset else 24)
@@ -270,7 +318,8 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
                 1 - unit(ms / 80) if self.phase == "done" else 1.0)
         wave = (ms - 60) / 560
         if reset:
-            color = blend(color, base, 0.42 * unit(ms / 310))
+            color = blend(color, base, 0.28 * unit(ms / 310))
+            ink = _foreground(color)
         elif self.phase == "done" and not reduced:
             color = blend(color, ink, 0.09 * unit(ms / 400))
         p.fillRect(rect, base)
@@ -298,7 +347,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
                 else:
                     grid[index].append(cell)
         edge = max(0.0, front - rag * 0.5)
-        p.fillRect(QRectF(0, 0, min(w, edge), h), blend(color, text, 0.26))
+        p.fillRect(QRectF(0, 0, min(w, edge), h), blend(color, depth, 0.26))
         p.setPen(Qt.NoPen)
         for i, cells in enumerate(grid):
             if cells:
@@ -306,11 +355,11 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
                 p.drawRects(cells)
         for i, cells in enumerate(active):
             if cells:
-                shade = blend(color, text, 0.055 * (i % 5))
-                p.setBrush(blend(shade, ink, 0.07 * (i // 5)))
+                shade = blend(color, depth, 0.055 * (i % 5))
+                p.setBrush(blend(shade, ink, 0.055 * (i // 5)))
                 p.drawRects(cells)
         p.setRenderHint(QPainter.Antialiasing)
-        return edge
+        return edge, ink
 
     def paintEvent(self, event):  # noqa: N802
         ms = self._clock.elapsed() if self._clock.isValid() else 0
@@ -326,18 +375,19 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
             shape = QPainterPath()
             shape.addRoundedRect(rect, radius, radius)
             p.setClipPath(shape)
-            edge = self._paint_grid(p, rect, ms)
+            edge, filled_text = self._paint_grid(p, rect, ms)
             done = self.phase == "done" or (self.phase == "reset" and ms < 250)
-            label = self.done_text if done else (
-                self._count(self.progress) if self.phase == "holding" else self.text())
+            label = self.display_text()
             reserve = T("space.5") if done else 0
             label = self.fontMetrics().elidedText(label, Qt.ElideRight, max(0, width - 16 - reserve))
-            for left, right, key in ((0, edge, "on.primary"), (edge, width, "text.primary")):
+            for left, right, color in ((0, edge, filled_text),
+                                       (edge, width, QColor(T("color.text.primary")))):
                 if right <= left:
                     continue
                 p.save()
                 p.setClipRect(QRectF(left, 0, right - left, height), Qt.IntersectClip)
-                color = QColor(T("color." + (key if self.isEnabled() else "text.disabled")))
+                if not self.isEnabled():
+                    color = QColor(T("color.text.disabled"))
                 p.setPen(color)
                 p.drawText(rect.translated(reserve / 2, 0), Qt.AlignCenter, label)
                 if done:
@@ -347,7 +397,10 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
                                     QPointF(x + 13, height / 2 - 4)])
                 p.restore()
             focus = self.hasFocus() and self.isEnabled()
-            p.setPen(QPen(QColor(T("color.focus" if focus else "color.border")), 2 if focus else 1))
+            border = QColor(T("color.border"))
+            if self.isEnabled():
+                border = blend(border, self.color(), 0.36)
+            p.setPen(QPen(QColor(T("color.focus")) if focus else border, 2 if focus else 1))
             p.setBrush(Qt.NoBrush)
             margin = 1.0 if focus else 0.5
             p.drawRoundedRect(rect.adjusted(margin, margin, -margin, -margin), radius, radius)
@@ -371,10 +424,10 @@ class _PromptLabel(QLabel):
             p.drawText(self.rect(), flags, self.text())
 
 
-class HoldToDelete(QWidget):
+class HoldToButton(QWidget):
     """可独立嵌入的长按确认。提供标题、提示或对象时展开卡片。
 
-    监听 confirmed 处理确认，取消发出 canceled。组件不访问、不删除任何资源。
+    监听 confirmed 处理操作，取消发出 canceled。长按文案可插入 {seconds} 和 {percent}。
     """
 
     confirmed = Signal()
@@ -383,6 +436,8 @@ class HoldToDelete(QWidget):
 
     def __init__(self, text: str = "按住确认", *, title: str = "", description: str = "",
                  name: str = "", detail: str = "", badge: str = "", done_text: str = "已确认",
+                 holding_text: str = "继续按住 {seconds} 秒", color: str | QColor = "primary",
+                 icon: str = "check",
                  duration: int = 1500, size: str = "lg", reduced_motion: bool = False, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground)
@@ -395,6 +450,7 @@ class HoldToDelete(QWidget):
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(T("layout.gutter"))
         self._icon = QLabel(self._head)
+        self._icon_name = icon
         self._icon.setFixedSize(T("space.10"), T("space.10"))
         self._icon.setAlignment(Qt.AlignCenter)
         head.addWidget(self._icon, 0, Qt.AlignTop)
@@ -423,7 +479,7 @@ class HoldToDelete(QWidget):
         subject.addWidget(self._name, 1)
         subject.addWidget(self._detail, 1)
 
-        self._button = _HoldButton(text, done_text, duration, size, reduced_motion, self)
+        self._button = _HoldButton(text, holding_text, done_text, color, duration, size, reduced_motion, self)
         self._button.confirmed.connect(self.confirmed)
         self._button.canceled.connect(self.canceled)
         self._button.progress_changed.connect(self.progress_changed)
@@ -448,8 +504,18 @@ class HoldToDelete(QWidget):
 
     def _refresh(self, *_args):
         r = T("radius.md")
-        self._icon.setPixmap(get_pixmap("trash", T("space.5"), T("color.danger")))
-        self._icon.setStyleSheet(f"background: {T('color.danger.subtle')}; border-radius: {r}px;")
+        self._icon.setVisible(bool(self._icon_name))
+        if self._icon_name:
+            accent = self.color()
+            role = self._button.accent
+            base = QColor(T("color.bg.base"))
+            light = (QColor(T(f"color.{role}.subtle")) if isinstance(role, str)
+                     else blend(base, accent, 0.14))
+            if _contrast(accent, light) < 2.5:
+                accent = blend(accent, QColor(T("color.text.primary")), 0.6)
+            self._icon.setPixmap(get_pixmap(self._icon_name, T("space.5"), accent))
+            self._icon.setStyleSheet(f"background: {light.name()}; border-radius: {r}px;")
+        self._button.update()
         self._subject.setStyleSheet(
             f"#holdSubject {{ background: {T('color.bg.subtle')}; border-radius: {r}px; }}")
         set_font(self._badge, "sm", "semibold")
@@ -506,11 +572,44 @@ class HoldToDelete(QWidget):
         """返回可聚焦的实际按钮。确认操作只监听 confirmed。"""
         return self._button
 
-    def set_text(self, text: str, done_text: str = "已确认") -> None:
-        """更新操作和完成文案，同时作废正在进行的确认。"""
+    def set_color(self, color: str | QColor) -> None:
+        """设置 primary、success、warning、danger 或调用方颜色。"""
+        self._button.accent = _accent(color)
+        self._refresh()
+
+    def color(self) -> QColor:
+        """返回当前主题下的颜色副本。"""
+        return self._button.color()
+
+    def set_icon(self, icon: str) -> None:
+        """设置提示图标的名称，空字符串隐藏图标。"""
+        if icon:
+            get_pixmap(icon, T("space.5"), self.color())
+        self._icon_name = icon
+        self._refresh()
+
+    def text(self) -> str:
+        return self._button.text()
+
+    def holding_text(self) -> str:
+        return self._button.holding_text
+
+    def done_text(self) -> str:
+        return self._button.done_text
+
+    def display_text(self) -> str:
+        """当前阶段完整文案，未应用宽度省略。"""
+        return self._button.display_text()
+
+    def set_text(self, text: str, done_text: str | None = None, *,
+                 holding_text: str | None = None) -> None:
+        """更新文案，作废正在进行的确认。未提供的阶段保留原值。"""
         self.reset()
         self._button.setText(text)
-        self._button.done_text = done_text
+        if done_text is not None:
+            self._button.done_text = done_text
+        if holding_text is not None:
+            self._button.holding_text = holding_text
         self._button.setAccessibleName(text)
         self.setAccessibleName(self._title.text() or text)
         self._button.updateGeometry()

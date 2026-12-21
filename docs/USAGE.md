@@ -64,7 +64,7 @@ Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instanc
 |---|---|---|
 | 数据视图 | `DataGrid`、`TreeTable`、`PropertyGrid`、`FilterPanel`、`DataInspector` | 排序后跟踪选区、展开子项、编辑属性、组合筛选和查看写回结果 |
 | 日志与任务 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
-| 组件 · 反馈 | `HoldToDelete` | 按住确认、松手回退或按 Esc 取消 |
+| 组件 · 输入 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
 | 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
 | 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
 | 代码编辑器 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
@@ -258,6 +258,37 @@ ib = IconButton(text="搜索", variant="default", size="md", shape="circle")
 ib.set_symbol("?")           # 无 QIcon 时用文本符号；也可 set_icon(QIcon)
 ib.clicked.connect(lambda: print("icon clicked"))
 ```
+
+**HoldToButton**（`hold_to_button.py`）—— 通用长按操作按钮
+
+```python
+from InstructionX_UIKit.components import HoldToButton
+
+button = HoldToButton(
+    "按住发布", color="success", duration=1500, parent=panel,
+    holding_text="准备发布 · {percent}%", done_text="已确认发布",
+)
+button.confirmed.connect(on_confirm)
+button.canceled.connect(on_cancel)
+
+# 可选的完整卡片
+button.set_icon("send")
+button.set_prompt("发布预览", "发布后组内成员可查看。")
+button.set_subject(item_name, item_summary, badge=initials)
+
+# 也可以在运行时切换用途
+button.set_color("danger")
+button.set_icon("trash")
+button.set_prompt("删除所选项目", "删除后无法恢复。")
+button.set_text("按住删除", "已确认删除", holding_text="再按住 {seconds} 秒删除")
+```
+
+- `color` 和 `set_color()` 接受随主题变化的 `primary`（默认）、`success`、`warning`、`danger`，也可传入 `QColor` 或 Qt 颜色字符串。自定义色在切换主题时保持原值。用 `color()` 读取实际颜色副本。标题图标使用 UIKit 图标名，传入空字符串可隐藏。
+- `text`、`holding_text`、`done_text` 分别控制待机、长按和完成文案。长按文案中的 `{seconds}` 和 `{percent}` 分别替换为剩余秒数和整数百分比，也能直接使用固定文本。调用 `set_text()` 时可单独传入待机文案，省略的其他阶段保持原值。`display_text()` 返回当前阶段文本。
+- 省略标题、说明和对象信息即可嵌入工具栏。用 `set_size("sm" | "md" | "lg")` 和 `set_duration(ms)` 修改尺寸和时长。时长为正整数毫秒，默认 1500。
+- 按住左键、空格或回车至阈值后发出一次 `confirmed`，由宿主执行操作。普通点击和调用 `button().click()` 都不能触发确认。提前松开时发出 `canceled` 并回退，回退期间重新按住会从剩余进度继续。
+- 移出按钮、失焦、禁用、隐藏、Esc 或 `cancel()` 会立即取消。调用 `reset()` 或更换操作对象会清空状态。用 `progress_changed(float)`、`progress()` 读取 0 到 1 的显示进度，`phase()` 依次区分 `idle`、`holding`、`release`、`done`、`reset`。
+- `set_reduced_motion(True)` 关闭按压缩放、扫光和回退动画，确认仍需按满设定时间。
 
 **CheckBox**（`checkbox.py`）—— 复选框，支持三态。
 
@@ -1031,23 +1062,6 @@ pc = Popconfirm.confirm(del_button, "确认删除该记录？",
                         on_result=lambda ok: print("确认" if ok else "取消"))
 pc.confirmed.connect(lambda: print("do delete"))          # 也可连信号
 ```
-
-**HoldToDelete**（`hold_to_delete.py`）—— 长按确认
-
-```python
-from InstructionX_UIKit.components import HoldToDelete
-
-button = HoldToDelete("按住确认", duration=1500, parent=panel)
-button.set_prompt("删除所选项目", "删除后无法恢复。")
-button.set_subject(item_name, item_summary, badge=initials)
-button.confirmed.connect(on_confirm)
-button.canceled.connect(on_cancel)
-```
-
-- 省略标题、说明和对象信息即可嵌入工具栏。可通过 `set_text(text, done_text)`、`set_size("sm" | "md" | "lg")`、`set_duration(ms)` 修改按钮。时长为正整数毫秒，默认 1500。
-- 按住左键、空格或回车至阈值后发出一次 `confirmed`，由宿主执行操作。普通点击和调用 `button().click()` 都不能触发确认。提前松开时发出 `canceled` 并回退，回退期间重新按住会从剩余进度继续。
-- 移出按钮、失焦、禁用、隐藏、Esc 或 `cancel()` 会立即取消。调用 `reset()` 或更换操作对象会清空状态。用 `progress_changed(float)`、`progress()` 读取 0 到 1 的显示进度，`phase()` 依次区分 `idle`、`holding`、`release`、`done`、`reset`。
-- `set_reduced_motion(True)` 关闭按压缩放、扫光和回退动画，确认仍需按满设定时间。
 
 **ResultView**（`result.py`）—— 结果页。
 
