@@ -171,6 +171,25 @@ def check_studio():
     delete(view)
 
 
+def check_layers():
+    view = pages._build_hero_section()
+    resize(view, 1040)
+    layers = view.layers
+    view.secondary_button.click()
+    assert layers.color == 1
+    view.primary_button.click()
+    layers.motion.setCurrentTime(layers.motion.duration() // 3)
+    middle = layers.amount
+    assert 0 < middle < 1
+    view.primary_button.click()
+    assert abs(middle - layers.amount) < .01 and layers.target == 1
+    view.hide()
+    assert layers.amount == 1 and layers.motion.state() == layers.motion.State.Stopped
+    resize(view, 390)
+    assert layers.isVisible() and layers.color == 1
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -182,6 +201,7 @@ def main():
         check_gallery,
         check_journal,
         check_studio,
+        check_layers,
     ]
     with checked_callbacks():
         for check in cases:
