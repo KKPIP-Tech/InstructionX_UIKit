@@ -15,7 +15,7 @@ import hashlib
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 from shiboken6 import delete
 
 from InstructionX_UIKit.theme import ThemeManager
@@ -74,6 +74,19 @@ def check_example(key, lesson):
         if key == "icon_button":
             view.click()
             assert view.isChecked() and view.accessibleName() == "取消收藏"
+        if key in {"drawer", "message", "notification", "steps", "tour"}:
+            button = view.findChild(QPushButton)
+            button.click()
+            QApplication.processEvents()
+            if key == "drawer":
+                from InstructionX_UIKit.components import Drawer
+                assert view.findChild(Drawer).isVisible()
+            if key == "tour":
+                from InstructionX_UIKit.components import Tour
+                assert view.findChild(Tour).is_running()
+            if key == "steps":
+                from InstructionX_UIKit.components import Steps
+                assert view.findChild(Steps).current() == 1
     finally:
         view.close()
         delete(view)
@@ -87,7 +100,7 @@ def main():
     with checked_callbacks():
         check_brand()
         entries = lessons()
-        expected = {key for group, _, pages in NAV if group in {"display", "inputs"}
+        expected = {key for group, _, pages in NAV if group in {"display", "feedback", "inputs"}
                     for key, _, _ in pages}
         assert expected == set(entries), expected ^ set(entries)
         for key, lesson in entries.items():
