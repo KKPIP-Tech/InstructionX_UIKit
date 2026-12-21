@@ -96,6 +96,19 @@ def check_native(window):
         settle()
         assert article.chooser._current == item, item
         assert sum(section.isVisible() for section in article._sections) == 1
+        box = article.chooser._targets[item.name][0]
+        assert box.section_heading.text() == item.label
+        assert item.name in box.controls
+        for name, controls in box.controls.items():
+            assert all(widget.isVisible() == (name == item.name) for widget in controls)
+        if item.name == "QDial":
+            dial = box.controls["QDial"][0]
+            QTest.keyClick(dial, Qt.Key_End)
+        if item.name == "QProgressBar":
+            assert box.controls[item.name][0].value() == box._value_input.value() == 100
+            box._value_input.setValue(67)
+        if item.name == "QLCDNumber":
+            assert box.controls[item.name][0].intValue() == 67
         assert not article.sample.isVisible()
         assert article.jump("当前代码")
         code = article.chooser._codes[None].code.text.toPlainText()
@@ -111,7 +124,11 @@ def check_native(window):
     settle()
     assert len(article._sections) == 10 and all(section.isVisible() for section in article._sections)
     assert article.sample.isVisible()
-    print("[通过] 原生控件逐一检索、展示同组控件、运行独立脚本并恢复总览")
+    for group in article._sections:
+        assert group.section_heading.text() == group.section_title
+        assert all(w.isVisible() for controls in group.controls.values() for w in controls)
+    assert dial.isVisible() and dial.value() == 67
+    print("[通过] 33 个原生控件逐一检索、单独试用、运行独立脚本并恢复总览联动")
 
 
 def main():
