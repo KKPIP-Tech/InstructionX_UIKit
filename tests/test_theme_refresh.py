@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
@@ -162,6 +163,42 @@ def check_pages(app, theme):
         theme.set_mode("light")
 
 
+def check_documents(app, theme):
+    from demo.main_window import MainWindow
+    from demo.manual.code import CodeText
+    from InstructionX_UIKit.components import MarkdownView
+
+    window = MainWindow()
+    window.setAttribute(Qt.WA_ShowWithoutActivating)
+    window.show()
+    try:
+        window.navigate("markdown_view")
+        app.processEvents()
+        page = window._stack._current
+        doc = page.findChild(MarkdownView)
+        highlighter = page.findChild(CodeText)._color
+        window.navigate("home")
+        with patch.object(doc, "_render", wraps=doc._render) as render:
+            for _ in range(3):
+                theme.toggle()
+                app.processEvents()
+            assert not render.called
+            window.navigate("markdown_view")
+            render.assert_called_once_with()
+            assert highlighter._formats["keyword"].foreground().color() == QColor(T("color.primary"))
+        window.navigate("home")
+        extra = MarkdownView("临时内容", parent=page)
+        theme.toggle()
+        delete(extra)
+        window.navigate("markdown_view")
+        assert not page._uik_deferred_style._updates
+        print("[通过] 隐藏文档合并重排与配色，期间删除的控件不会被重新调用")
+    finally:
+        window.close()
+        delete(window)
+        theme.set_mode("light")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -170,6 +207,7 @@ def main():
     with checked_callbacks():
         check_refresh(app, theme)
         check_pages(app, theme)
+        check_documents(app, theme)
 
 
 if __name__ == "__main__":
