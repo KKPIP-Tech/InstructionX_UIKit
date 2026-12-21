@@ -7,18 +7,29 @@ def top_nav_bar():
 
     切换项目和收藏，确认下方内容跟随选择。把窗口缩窄，使用折叠菜单访问相同操作。
 
-    menu_buttons 按输入顺序提供按钮，user_button 仅在提供 user_text 时创建。内容卡可以直接传 QWidget。
+    按输入顺序连接 menu_buttons，窄屏菜单共用这些按钮。search_field 和 user_button 只在设置了相应文案时创建。用 set_brand_widget() 放入品牌标记。
     """
     from PySide6.QtWidgets import QLabel
     from InstructionX_UIKit.layouts import create_top_nav_bar
 
-    notes = QLabel("项目 · 本周发布")
+    notes = QLabel()
     view = create_top_nav_bar(
-        brand="工作区", menu_items=["项目", "收藏"], cards=[notes], user_text="林",
+        brand="工作区", menu_items=["项目", "收藏"], cards=[notes],
+        search_placeholder="查找", user_text="林",
     )
-    view.menu_buttons[0].clicked.connect(lambda: notes.setText("项目 · 本周发布"))
-    view.menu_buttons[1].clicked.connect(lambda: notes.setText("收藏 · 交互规范"))
-    view.user_button.clicked.connect(lambda: notes.setText("个人空间"))
+    items = ["项目 · 本周发布", "收藏 · 交互规范", "个人空间"]
+
+    def select(index):
+        view.search_field.clear()
+        notes.setText(items[index])
+
+    def search(text):
+        notes.setText("  /  ".join(s for s in items if text in s) or "未找到内容")
+
+    view.search_field.textChanged.connect(search)
+    for i, button in enumerate([*view.menu_buttons, view.user_button]):
+        button.clicked.connect(lambda checked, index=i: select(index))
+    select(0)
     view.resize(860, 420)
     return view
 
