@@ -74,14 +74,15 @@ def create_page():
 
         def include(paths):
             known = {a.attachment_id for a in editor.attachments()}
-            count = 0
+            batch = []
             for path in paths:
                 name = Path(path).name
                 if name and path not in known:
-                    editor.add_attachment(Attachment(path, name, detail="本地文件名", tag="本地"))
+                    batch.append(Attachment(path, name, detail="本地文件名", tag="本地"))
                     known.add(path)
-                    count += 1
-            status.setText(f"{label} · 已加入 {count} 个本地文件名。")
+            if batch:
+                editor.add_attachments(batch)
+            status.setText(f"{label} · 已加入 {len(batch)} 个本地文件名。")
 
         def add():
             if local.isChecked():
