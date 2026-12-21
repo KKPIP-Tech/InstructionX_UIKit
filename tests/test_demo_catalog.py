@@ -31,7 +31,7 @@ def check_catalog():
     widgets = [name for name, obj in vars(components).items()
                if not name.startswith("_") and inspect.isclass(obj)
                and issubclass(obj, QWidget)]
-    assert len(widgets) >= 69
+    assert len(widgets) >= 70
     count = f"{len(widgets)} 个 QWidget 组件"
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert count in meta["project"]["description"], "项目描述的组件数未随导出更新"
@@ -58,6 +58,7 @@ def check_search(window):
     expected = {
         "TraceWaterfall",
         "AttachmentComposer",
+        "DotFlow",
         "HoldToButton",
         "DataGrid", "TreeTable", "PropertyGrid", "FilterPanel", "DataInspector",
         "LogViewer", "TaskPanel", "WorkspaceView", "TabWorkspace", "BottomPanel",
@@ -96,6 +97,7 @@ def check_search(window):
     assert set(window._page_cache) == initial
     for name, key in (("trace-waterfall", "trace_waterfall"),
                       ("attachment-composer", "attachment_composer"),
+                      ("dot-flow", "dot_flow"),
                       ("hold-to-delete", "hold_to_button"), ("SpinBox", "spin_box"), ("Tree", "tree"),
                       ("Table", "table"), ("CircleProgress", "circle_progress")):
         edit.setText(name)
