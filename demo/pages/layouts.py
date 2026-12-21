@@ -17,7 +17,6 @@ from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
 from InstructionX_UIKit.layouts.hero_section import create_hero_section
 from InstructionX_UIKit.layouts.master_detail import create_master_detail
-from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
 from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
 
 from . import layout_samples as samples
@@ -79,7 +78,8 @@ def _build_waterfall() -> QWidget:
 
 
 def _build_media_left_right() -> QWidget:
-    return create_media_left_right(**samples.MEDIA_LEFT_RIGHT)
+    from .presets.studio import Studio
+    return Studio()
 
 
 class _ChatDemo(ChatConversation):
@@ -220,7 +220,7 @@ _LAYOUTS = [
      _build_centered_container, 560),
     ("waterfall", "瀑布流", "点击风景插图放大，或加入收藏。调整宽度，观察不同高度的作品如何补到较短的列。",
      _build_waterfall, 640),
-    ("media_left_right", "图文左右", "图左文右 / 图右文左交替段落。",
+    ("media_left_right", "图文左右", "按图文步骤挑选封面、调整进度、演练按住发布。窄屏下控件会移到说明上方。",
      _build_media_left_right, 640),
     ("chat_conversation", "流式对话", "AI 对话页面：Markdown 消息气泡 + 流式追加 + 底部输入区。",
      _build_chat_conversation, 560),
