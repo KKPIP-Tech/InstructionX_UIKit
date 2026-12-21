@@ -22,7 +22,40 @@ def samples():
     ]
 
 
+def check_append():
+    items = samples()
+    m = TraceModel([items[1], items[-1]])
+    first = m.spans
+    assert not m.has_failures and not m.has_children
+    assert not m.append(()) and m.spans is first
+    m.append([items[0]])
+    added = m.append(reversed([items[2], items[4], items[3]]))
+    assert [s.span_id for s in added] == ["child", "bad", "ok"]
+    assert len(first) == 2 and m.spans == TraceModel(items).spans
+    assert m.has_failures and m.has_children and m.groups == ("甲", "乙")
+    for t in (0, 1, 3.8, 5, 8, 10):
+        assert m.stats_at(t) == TraceModel(items).stats_at(t)
+    old = m.spans
+    before = (m.groups, m.stats_at(10), m.end, dict(m.by_id), dict(m.depth))
+    for wrong in ([items[0]], [TraceSpan("b", "无父项", 0, 2, "x")],
+                  [TraceSpan("b", "越界", 0, 11, "root")],
+                  [TraceSpan("b", "循环", 0, 1, "c"), TraceSpan("c", "循环", 0, 1, "b")],
+                  [items[3], items[3]], [object()]):
+        try:
+            m.append([TraceSpan("a", "合法", 12, 16, group="丙"), *wrong])
+        except (TypeError, ValueError):
+            pass
+        else:
+            raise AssertionError(wrong)
+        assert m.spans is old
+        assert (m.groups, m.stats_at(10), m.end, m.by_id, m.depth) == before
+    m.append([dict(span_id="a", name="新调用", start=12, end=16, group="丙")])
+    assert m.end == 16 and m.groups == ("甲", "乙", "丙")
+    print("[通过] 乱序子树追加、叶子费用转为汇总、快照保持及整批拒绝")
+
+
 def main():
+    check_append()
     m = TraceModel(samples())
     assert [s.span_id for s in m.spans] == ["root", "first", "child", "bad", "ok", "event"]
     assert m.depth["bad"] == 2 and m.groups == ("甲", "乙") and m.end == 10
