@@ -86,7 +86,8 @@ def main():
             w.show()
             for key in ("button", "trace_waterfall", "attachment_composer", "dot_flow",
                         "table", "json_editor", "data_inspector", "command_palette",
-                        "top_nav_bar", "chat_conversation"):
+                        "top_nav_bar", "chat_conversation", "desktop_contributions",
+                        "showcase_workbench"):
                 w.navigate(key)
                 settle()
                 check_article(key, w._page_cache[key])
