@@ -110,6 +110,33 @@ def check_holy_grail():
     delete(view)
 
 
+def check_split_panel():
+    view = layouts.SplitPanel(nav_items=["一", "二"], list_items=["甲", "乙", "丙"])
+    resize(view, 1080)
+    view._splitter.moveSplitter(252, 1)
+    wide = view._splitter.sizes()
+    resize(view, 680)
+    view._splitter.moveSplitter(173, 2)
+    mid = view._splitter.sizes()
+    resize(view, 390)
+    assert view._menu.isVisible() and view._selector.isVisible()
+    assert view._selector.model() is view.list_widget.model()
+    view._selector.activated.emit(2)
+    assert view.list_widget.currentRow() == 2
+    view._menu.menu().actions()[1].trigger()
+    assert view.nav_buttons[1].isChecked()
+    view.list_widget.clear()
+    assert view._selector.isHidden()
+    view.list_widget.addItems(["新条目", "最后一项"])
+    view.list_widget.setCurrentRow(1)
+    assert view._selector.currentText() == "最后一项"
+    for width, expected in [(1080, wide), (680, mid)]:
+        resize(view, width)
+        assert all(abs(a - b) <= 2 for a, b in zip(view._splitter.sizes(), expected))
+        assert view.list_widget.currentItem().text() == "最后一项"
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -117,6 +144,7 @@ def main():
     cases = [
         check_top_nav,
         check_holy_grail,
+        check_split_panel,
     ]
     with checked_callbacks():
         for check in cases:
