@@ -11,12 +11,13 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from InstructionX_UIKit._shadow import PathShadow
-from InstructionX_UIKit.components import Dialog, Drawer, Tour
+from InstructionX_UIKit.components import Dialog, Drawer, Popover, Tour
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import TokenState
 from tests.perf.qt_window_check import checked_callbacks
@@ -153,6 +154,73 @@ def check_tour(host):
     print("[通过] 引导气泡四向箭头、内容内边距及目标重新可见时的投影边界")
 
 
+def check_popover(host):
+    area = host.screen().availableGeometry()
+    anchor = QWidget(host)
+    anchor.resize(56, 30)
+    anchor.move(host.mapFromGlobal(area.center()) - anchor.rect().center())
+    anchor.show()
+    content = QLabel()
+    content.setFixedSize(68, 40)
+    popup = Popover("", content, parent=host)
+    assert popup.testAttribute(Qt.WA_TranslucentBackground)
+    assert popup.testAttribute(Qt.WA_NoSystemBackground)
+    assert popup.windowFlags() & Qt.NoDropShadowWindowHint
+    for side in ("top", "bottom", "left", "right"):
+        popup.show_for(anchor, side)
+        popup._anim_pos.setCurrentTime(popup._anim_pos.duration())
+        popup._anim_opacity.setCurrentTime(popup._anim_opacity.duration())
+        initial = popup._card_rect().size()
+        for level in ("md", "sm", "lg", None, "md"):
+            popup.set_shadow(level)
+            QApplication.processEvents()
+            assert popup.isVisible() and popup.placement() == side
+            assert popup._card_rect().size() == initial
+            assert popup._card_host.geometry() == popup._card_rect().toRect()
+            path = popup._bubble_path(popup._card_rect())
+            box = path.boundingRect().translated(popup.pos())
+            a = anchor.mapToGlobal(QPoint())
+            gap = {"top": a.y() - box.bottom(),
+                   "bottom": box.top() - a.y() - anchor.height(),
+                   "left": a.x() - box.right(),
+                   "right": box.left() - a.x() - anchor.width()}[side]
+            assert abs(gap - 3) <= 1, (level, side, gap)
+            values = alpha(popup.grab().toImage())
+            if level is not None:
+                check_clear_edges(values)
+                assert popup._shadow._image.cacheKey()
+                key = popup._shadow._image.cacheKey()
+                assert (alpha(popup.grab().toImage()) == values).all()
+                assert popup._shadow._image.cacheKey() == key
+                assert np.count_nonzero((values > 2) & (values < 120)) > 200
+            else:
+                assert popup._shadow is None and popup._margin == 2
+        QTest.mouseClick(popup, Qt.LeftButton, pos=QPoint(5, 5))
+        assert not popup.isVisible()
+
+    # 在角落两轴同时越界时也要沿弹出轴翻转。
+    anchor.move(host.mapFromGlobal(area.topLeft() + QPoint(4, 4)))
+    popup.show_for(anchor, "top")
+    popup._anim_pos.setCurrentTime(popup._anim_pos.duration())
+    assert popup.placement() == "bottom" and area.contains(popup.geometry())
+    popup.set_title("展开详情")
+    popup.set_content("动态替换长正文需要保留清晰的轮廓与箭尖。" * 3)
+    QApplication.processEvents()
+    assert popup._card_rect().height() > initial.height()
+    assert popup._card_host.geometry() == popup._card_rect().toRect()
+    QTest.keyClick(popup, Qt.Key_Escape)
+    assert not popup.isVisible()
+    try:
+        popup.set_shadow("invalid")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("未拒绝无效阴影等级")
+    popup.deleteLater()
+    anchor.deleteLater()
+    print("[通过] 气泡四向三档阴影、关闭、箭尖间距、贴角翻转与动态换文")
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -167,6 +235,7 @@ def main():
         check_dialog(host)
         check_drawer(host)
         check_tour(host)
+        check_popover(host)
         app.sendPostedEvents(None, QEvent.DeferredDelete)
     host.close()
 
