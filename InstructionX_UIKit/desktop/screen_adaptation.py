@@ -153,7 +153,9 @@ class _ScreenAdaptation(QObject):
         self.deleteLater()
 
     def eventFilter(self, window, event):  # noqa: N802
-        if self._applying:
+        # 带事件过滤器的窗口被循环回收时，Qt 仍可能在 Python 属性清空
+        # 之后发送最后的隐藏与销毁事件。此时交由父子对象自动释放。
+        if getattr(self, "_applying", True) or not isValid(self):
             return False
         kind = event.type()
         if kind == QEvent.Hide:
