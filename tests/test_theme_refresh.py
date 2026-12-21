@@ -256,6 +256,56 @@ def check_documents(app, theme):
         theme.set_mode("light")
 
 
+def check_pictures(app, theme):
+    from demo.main_window import MainWindow
+    from demo.manual.examples.display import image_view
+    from InstructionX_UIKit import get_icon
+    from InstructionX_UIKit.components import Avatar, Carousel, ImageView
+
+    window = MainWindow()
+    window.setAttribute(Qt.WA_ShowWithoutActivating)
+    window.show()
+
+    def visit(key):
+        window.navigate(key)
+        app.processEvents()
+        return window._stack._current
+
+    preview = image_view()
+    try:
+        preview.clicked.emit()
+        avatar = next(a for a in visit("avatar").findChildren(Avatar) if not a._pixmap.isNull())
+        views = visit("image_view").findChildren(ImageView)
+        image = next(v for v in views if not v.is_failed())
+        failed = next(v for v in views if v.is_failed())
+        carousel = visit("carousel").findChild(Carousel)
+        carousel.go_to(1)
+        wait_for_scene(lambda: not carousel.page(0).isVisible(), "轮播第二屏")
+        for mode in ("dark", "light"):
+            visit("home")
+            before = avatar._pixmap.cacheKey(), image.pixmap().cacheKey()
+            theme.set_mode(mode)
+            app.processEvents()
+            assert before == (avatar._pixmap.cacheKey(), image.pixmap().cacheKey())
+            primary = T("color.primary")
+            heart = get_icon("heart", size=96, color=primary).pixmap(96, 96)
+            assert preview.pixmap().toImage() == heart.toImage()
+            visit("avatar")
+            visit("image_view")
+            for pixmap in (avatar._pixmap, image.pixmap()):
+                assert pixmap.toImage().pixelColor(0, 0) == QColor(primary)
+            assert failed.is_failed()
+            visit("carousel")
+            assert carousel.current_index() == 1 and carousel.page(1).isVisible()
+            assert carousel.grab().toImage().pixelColor(30, 30) == QColor(T("color.success.subtle"))
+        print("[通过] 仅刷新手册插图，保留失败占位、独立图片选择和轮播位置")
+    finally:
+        delete(preview)
+        window.close()
+        delete(window)
+        theme.set_mode("light")
+
+
 def check_editor(app, theme):
     from demo.main_window import MainWindow
     from InstructionX_UIKit.code_editor import CodeEditor
@@ -300,6 +350,7 @@ def main():
         check_pages(app, theme)
         check_local_styles(app, theme)
         check_documents(app, theme)
+        check_pictures(app, theme)
         check_editor(app, theme)
 
 
