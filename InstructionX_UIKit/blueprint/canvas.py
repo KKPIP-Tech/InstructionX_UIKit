@@ -1857,9 +1857,7 @@ class BlueprintCanvas(QWidget):
                 and self.graph.nodes():
             self._preview_capturing = True
             try:
-                snapshot = vp.grab()
-                vp.setGeometry(self.rect())
-                started = self._resize_preview.begin(snapshot)
+                started = self._resize_preview.capture(vp, self.rect())
             finally:
                 self._preview_capturing = False
         elif vp is not None:
