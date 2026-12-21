@@ -181,6 +181,21 @@ def check_editorial():
     delete(view)
 
 
+def check_hero():
+    custom = QLabel("自定义内容")
+    view = layouts.HeroSection(
+        title="换一组来自设计令牌的颜色", subtitle="查看层次",
+        illustration=custom, primary_text="继续", secondary_text="返回",
+    )
+    resize(view, 1060)
+    assert custom.x() > view.primary_button.x()
+    resize(view, 390)
+    assert custom.y() >= view.secondary_button.geometry().bottom()
+    resize(view, 768)
+    assert custom.x() > view.primary_button.x() and custom.isVisible()
+    delete(view)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -191,6 +206,7 @@ def main():
         check_split_panel,
         check_waterfall,
         check_editorial,
+        check_hero,
     ]
     with checked_callbacks():
         for check in cases:
