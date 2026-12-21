@@ -846,9 +846,12 @@ set_tooltip(button, "快捷键 Ctrl+S", title="保存")   # title 可选；全�
 ```python
 from InstructionX_UIKit.components.popover import Popover
 from PySide6.QtWidgets import QLabel
-pop = Popover(title="筛选", content=QLabel("条件区域"))
+pop = Popover(title="筛选", content=QLabel("条件区域"), parent=anchor_button)
+pop.set_shadow("md")   # 可选 sm、md（默认）、lg，传 None 仅保留描边
 pop.show_for(anchor_button, placement="bottom")    # top/bottom/left/right，空间不足自动翻转
 ```
+
+卡体和箭头共用一层柔影，点击阴影、外部区域或按 Esc 可关闭气泡。运行中更换投影等级或替换正文时，气泡会重新计算尺寸并对齐锚点。指定方向和反方向都不足时会尝试另一个轴，实际方向可用 `pop.placement()` 读取。需要沿用紧凑的无投影外框时，可在弹出前调用 `pop.set_shadow(None)`。
 
 **MarkdownView**（`markdown_view.py`）—— Markdown 渲染（Qt 内置引擎，原生渲染，无 WebView）。
 

@@ -1,34 +1,13 @@
 # -*- coding: utf-8 -*-
-"""气泡卡片组件（SPEC §5.2 popover）。
+"""带箭头的气泡卡片，支持四向定位、自动翻转和点击外部关闭。
 
-相对锚点控件弹出的浮层卡片（``Qt.Popup``，点击外部自动关闭），
-支持上 / 下 / 左 / 右四个方位并绘制指向箭头；背景、边框与
-箭头自绘，主题实时感知。
-
-渲染要点（fix/f2 修订 + 扁平化收敛）：
-
-- 弹出窗使用 ``Qt.FramelessWindowHint | Qt.Popup`` + ``WA_TranslucentBackground``；
-  卡片圆角矩形（``radius.lg`` = 12px）与箭头合并为**一条** ``QPainterPath``
-  一次填充 / 描边，相接处无缝无黑边。
-- 箭头为 8px 高等腰三角形（底 14px），底边沉入主体 1px 保证无缝；
-  箭头始终对准锚点中心（窗口被屏幕边缘钳制时箭头在卡体内平移跟随）。
-- **不画阴影**。层次完全由 1px 实线描边承担（暗色下升级为
-  ``border.strong``），符合扁平化规范。曾用 16 层不同 alpha 的圆角路径
-  叠加模拟柔和投影，卡体外围形成一圈半透明过渡带；真机合成器如何处理这圈
-  alpha 无法在离屏环境保证，实测在 Windows 上表现为卡体外一圈矩形色块。
-  去掉投影后卡体与箭头全部不透明铺到窗口边缘，根除该类问题。
-- 弹出带 120ms 淡入 + 轻微上移入场动画（QPropertyAnimation
-  windowOpacity / pos，OutCubic），避免生硬瞬间出现。
-
-浮层内边距：
-
-- 布局内边距 = **描边预留（2px）+ 箭头预留（8px）**。内容内边距另由
-  ``layout.inset.*`` 承担，两段解耦：外层几何变化不会把文字挤到卡体边缘。
-- 因为没有投影，外层只需容纳 1px 描边与箭头，窗口里除箭头周围外全部被
-  不透明卡体铺满，不存在半透明过渡带。
-- 内容区自身也是透明容器，不会在卡体上再叠一层 ``bg.base`` 底色。
+圆角卡体与箭头合并为同一条路径。投影只使用这条路径的透明度，
+不采集窗口背景。绘制时保留 1px 描边，可用 ``set_shadow(None)`` 关闭投影。
 """
 
+import weakref
+
+from shiboken6 import isValid
 from PySide6.QtCore import (
     QEasingCurve,
     QPoint,
@@ -39,7 +18,9 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
+from InstructionX_UIKit._shadow import PathShadow, shadow_margin
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
+from InstructionX_UIKit.tokens import TokenState
 
 __all__ = ["Popover"]
 
@@ -81,7 +62,7 @@ class Popover(QWidget):
     """
 
     def __init__(self, title: str = "", content=None, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setObjectName(_ROOT_ID)
         self.setAttribute(Qt.WA_TranslucentBackground)
         # Windows 上只给 WA_TranslucentBackground 不够：Qt 仍会用窗口的
@@ -91,7 +72,11 @@ class Popover(QWidget):
         # 离屏平台（offscreen）不体现这个差异，必须靠它保证真机正确。
         self.setAttribute(Qt.WA_NoSystemBackground)
         self.setAutoFillBackground(False)
-        self._placement = "top"
+        self._placement = self._requested = "top"
+        self._anchor_ref = None
+        self._shadow_level = "md"
+        self._shadow = PathShadow(self._shadow_level)
+        self._margin = max(_BORDER_M, shadow_margin(self._shadow_level))
         self._anchor_center = None  # 锚点中心（全局坐标），用于箭头的对齐
         # 同一张卡片可反复弹出。只创建一组动画，关闭时停止，复用时重定向。
         self._anim_opacity = QPropertyAnimation(self, b"windowOpacity", self)
@@ -107,7 +92,7 @@ class Popover(QWidget):
         self._layout.setSpacing(0)
         self._apply_margins()
 
-        # 卡体内容宿主：透明层，只承担「描边 / 箭头预留」与
+        # 卡体内容宿主：透明层，只承担「投影 / 箭头预留」与
         # 「内容内边距」的解耦——外层管几何，内层管 inset，
         # 这样两段间距各自都是纯令牌值（改外层几何不会挤到文字）。
         self._card_host = QWidget(self)
@@ -131,18 +116,51 @@ class Popover(QWidget):
             self.set_content(content)
         self._reload_style()
         ThemeManager.instance().theme_changed.connect(self._reload_style)
+        TokenState.instance().token_changed.connect(self._token_changed)
+
+    def set_shadow(self, level: str | None) -> None:
+        """设置投影等级 sm、md（默认）、lg。传入 None 仅保留描边。"""
+        if level not in (None, "sm", "md", "lg"):
+            raise ValueError(f"未知投影等级 {level!r}")
+        if level != self._shadow_level:
+            self._shadow_level = level
+            self._shadow = PathShadow(level) if level else None
+            self._sync_margin()
+
+    def _token_changed(self, key: str) -> None:
+        if key == f"shadow.{self._shadow_level}":
+            self._sync_margin()
+        elif key == "radius.lg" or key.startswith(("color.", "font.")):
+            self._reload_style()
+
+    def _sync_margin(self) -> None:
+        level = self._shadow_level
+        margin = max(_BORDER_M, shadow_margin(level)) if level else _BORDER_M
+        if margin != self._margin:
+            self._margin = margin
+            self._apply_margins()
+            self._reposition()
+        self.update()
+
+    def _reposition(self) -> None:
+        anchor = self._anchor_ref() if self._anchor_ref is not None else None
+        if self.isVisible() and anchor is not None and isValid(anchor):
+            self._stop_enter_animation()
+            self.move(self._position_for(anchor, self._requested))
 
     # ------------------------------------------------------------------ 内容
     def set_title(self, title: str) -> None:
         """设置标题；空串隐藏标题行。"""
         self._title_label.setText(title)
         self._title_label.setVisible(bool(title))
+        self._reposition()
 
     def set_content(self, content) -> None:
         """设置内容：控件或文本（替换旧内容，旧控件销毁）。"""
         while self._content_layout.count():
             item = self._content_layout.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()
                 item.widget().deleteLater()
         if isinstance(content, str):
             label = QLabel(content, self._content_host)
@@ -151,6 +169,11 @@ class Popover(QWidget):
             label.setMaximumWidth(_CONTENT_MAX_W)
             content = label
         self._content_layout.addWidget(content)
+        if self.isVisible():
+            # 动态添加的子控件默认要等下一轮事件才显示。先纳入布局，
+            # 防止按旧正文尺寸定位后，箭头与新内容一起偏离锚点。
+            content.show()
+        self._reposition()
 
     # ------------------------------------------------------------------ 弹出
     def show_for(self, anchor: QWidget, placement: str = "top") -> None:
@@ -164,11 +187,9 @@ class Popover(QWidget):
         if placement not in ("top", "bottom", "left", "right"):
             raise ValueError(f"未知方位: {placement!r}")
         self._stop_enter_animation()
-        self._placement = placement
-        self._anchor_center = anchor.mapToGlobal(anchor.rect().center())
-        self._apply_margins()
-        self.adjustSize()
-        pos = self._compute_pos(anchor, placement)
+        self._requested = placement
+        self._anchor_ref = weakref.ref(anchor)
+        pos = self._position_for(anchor, placement)
         self.move(pos)
         # 先置透明再显示：慢机上避免 show 后闪一帧全不透明
         self.setWindowOpacity(0.0)
@@ -176,12 +197,31 @@ class Popover(QWidget):
         self.raise_()
         self._start_enter_animation(pos)
 
+    def _position_for(self, anchor: QWidget, placement: str) -> QPoint:
+        self._placement = placement
+        self._anchor_center = anchor.mapToGlobal(anchor.rect().center())
+        self._apply_margins()
+        self._content_layout.activate()
+        self._card_layout.activate()
+        self._layout.activate()
+        self.adjustSize()
+        return self._compute_pos(anchor, placement)
+
     def placement(self) -> str:
         return self._placement
 
     def hideEvent(self, event) -> None:
         self._stop_enter_animation()
+        self._anchor_ref = None
         super().hideEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        # 阴影虽然在透明窗口里，交互上属于气泡外部。
+        if not self._bubble_path(self._card_rect()).contains(event.position()):
+            self.close()
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def _reload_style(self) -> None:
         """窗口级样式表：透明底 + 标题 / 正文字阶。
@@ -223,31 +263,17 @@ class Popover(QWidget):
             color: {T("color.text.secondary")};
         }}
         """)
-        self.update()
+        self._sync_margin()
 
     # ------------------------------------------------------------------ 内部
     def _margins(self) -> tuple:
-        """窗口四边为「描边 + 箭头」预留的边距 (left, top, right, bottom)。
-
-        只剩两件事要预留：容纳 1px 描边（描边跨在路径上，向外多出 0.5px），
-        以及箭头所在那一侧的箭头自身长度。**没有阴影，也就不需要为投影
-        预留任何半透明过渡带**——窗口里除了箭头周围，其余像素全部由不透明
-        的卡体铺满，不存在可能被合成器显示成色块的半透明区域。
-        """
+        """外侧留足投影和箭头，卡体内边距独立由内容布局管理。"""
         side = {"top": "bottom", "bottom": "top",
                 "left": "right", "right": "left"}[self._placement]
-        margins = {"left": _BORDER_M, "top": _BORDER_M,
-                   "right": _BORDER_M, "bottom": _BORDER_M}
-        margins[side] = _BORDER_M + _ARROW_H
-        return (margins["left"], margins["top"],
-                margins["right"], margins["bottom"])
+        return tuple(self._margin + (_ARROW_H if edge == side else 0)
+                     for edge in ("left", "top", "right", "bottom"))
 
     def _apply_margins(self) -> None:
-        """外层布局内边距 = 描边宽度 + 箭头长度。
-
-        内容内边距由内层 ``_card_layout`` 的 ``_PAD_X / _PAD_Y`` 承担，
-        两段解耦：外层几何变化不会把文字挤到卡体边缘。
-        """
         self._layout.setContentsMargins(*self._margins())
 
     def _card_rect(self) -> QRectF:
@@ -274,37 +300,40 @@ class Popover(QWidget):
         w, h = self.width(), self.height()
         aw, ah = rect.width(), rect.height()
 
-        candidates = {
-            "top": QPoint(center.x() - w // 2, top_left.y() - h),
-            "bottom": QPoint(center.x() - w // 2, top_left.y() + ah),
-            "left": QPoint(top_left.x() - w, center.y() - h // 2),
-            "right": QPoint(top_left.x() + aw, center.y() - h // 2),
+        # 只补偿投影留白，让箭尖与锚点的可见距离不随投影等级变化。
+        pad = self._margin - _BORDER_M
+        screen = QGuiApplication.screenAt(center) or anchor.screen()
+        area = screen.availableGeometry()
+        vertical = self._placement in ("top", "bottom")
+        # 余量只沿弹出方向计算，另一轴可以平移。换轴时把箭头预留也换过去。
+        need_w = w + (_ARROW_H if vertical else 0) - pad
+        need_h = h + (0 if vertical else _ARROW_H) - pad
+        remaining = {
+            "top": top_left.y() - area.top() - need_h,
+            "bottom": area.bottom() + 1 - top_left.y() - ah - need_h,
+            "left": top_left.x() - area.left() - need_w,
+            "right": area.right() + 1 - top_left.x() - aw - need_w,
         }
-        pos = candidates[placement]
-        # 屏幕边界检查：超出则尝试翻转
-        screen = QGuiApplication.screenAt(center) or QGuiApplication.primaryScreen()
-        if screen is not None:
-            area = screen.availableGeometry()
-            opposite = {"top": "bottom", "bottom": "top",
-                        "left": "right", "right": "left"}
-            out = (
-                pos.x() < area.left() or pos.x() + w > area.right() + 1
-                or pos.y() < area.top() or pos.y() + h > area.bottom() + 1
-            )
-            if out:
-                flipped = opposite[placement]
-                alt = candidates[flipped]
-                still_out = (
-                    alt.x() < area.left() or alt.x() + w > area.right() + 1
-                    or alt.y() < area.top() or alt.y() + h > area.bottom() + 1
-                )
-                if not still_out:
-                    self._placement = flipped
-                    self._apply_margins()
-                    pos = alt
-            # 最终钳制在屏幕内
-            pos.setX(max(area.left(), min(pos.x(), area.right() - w + 1)))
-            pos.setY(max(area.top(), min(pos.y(), area.bottom() - h + 1)))
+        opposite = {"top": "bottom", "bottom": "top",
+                    "left": "right", "right": "left"}[placement]
+        perpendicular = (("right", "left") if placement in ("top", "bottom")
+                         else ("bottom", "top"))
+        order = (placement, opposite, *perpendicular)
+        side = next((key for key in order if remaining[key] >= 0),
+                    max(order, key=remaining.get))
+        if side != self._placement:
+            self._placement = side
+            self._apply_margins()
+            self.adjustSize()
+            w, h = self.width(), self.height()
+        pos = {
+            "top": QPoint(center.x() - w // 2, top_left.y() - h + pad),
+            "bottom": QPoint(center.x() - w // 2, top_left.y() + ah - pad),
+            "left": QPoint(top_left.x() - w + pad, center.y() - h // 2),
+            "right": QPoint(top_left.x() + aw - pad, center.y() - h // 2),
+        }[side]
+        pos.setX(max(area.left(), min(pos.x(), area.right() - w + 1)))
+        pos.setY(max(area.top(), min(pos.y(), area.bottom() - h + 1)))
         return pos
 
     # ------------------------------------------------------------------ 绘制
@@ -324,8 +353,10 @@ class Popover(QWidget):
         if self._anchor_center is not None:
             local = self.mapFromGlobal(self._anchor_center)
             cx, cy = local.x(), local.y()
-        cx = min(max(cx, card.left() + pad), card.right() - pad)
-        cy = min(max(cy, card.top() + pad), card.bottom() - pad)
+        pad_x = min(pad, card.width() / 2)
+        pad_y = min(pad, card.height() / 2)
+        cx = min(max(cx, card.left() + pad_x), card.right() - pad_x)
+        cy = min(max(cy, card.top() + pad_y), card.bottom() - pad_y)
 
         arrow = QPainterPath()
         if self._placement == "top":  # 气泡在锚点上方，箭头朝下
@@ -354,20 +385,14 @@ class Popover(QWidget):
         bg = QColor(T("color.bg.elevated"))
         # 暗色主题下以 border.strong 增强边缘层次
         border_token = ("color.border.strong"
-                        if ThemeManager.instance().mode == "dark"
+                        if ThemeManager.instance().effective_mode == "dark"
                         else "color.border")
         border = QColor(T(border_token))
 
         bubble = self._bubble_path(card)
 
-        # -- 卡体本体：圆角矩形 + 箭头合成一条路径，一次成型
-        #    （箭头与底色同色、相接处无接缝）
-        #
-        #    **不画阴影**。此前用 16 层不同 alpha 的圆角路径叠加模拟柔和
-        #    投影，卡体外围形成一圈半透明过渡带；真机合成器如何处理这圈
-        #    alpha 无法在离屏环境保证，实测在 Windows 上表现为卡体外一圈
-        #    矩形色块。改为 1px 实线描边承担层次（符合扁平化规范），
-        #    卡体与箭头全部不透明铺满窗口边缘，不再有半透明过渡带。
+        if self._shadow is not None:
+            self._shadow.draw(painter, bubble)
         painter.setPen(Qt.NoPen)
         painter.setBrush(bg)
         painter.drawPath(bubble)
