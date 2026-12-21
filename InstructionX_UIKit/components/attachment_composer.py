@@ -158,7 +158,11 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._send.setEnabled(ready)
 
     def _text_change(self):
-        self._editor.fade.target = 1.0 if self._editor.document().isEmpty() else 0.0
+        # 有正文时立即让出文本区域，只有清空后才淡入占位符。
+        if self._editor.document().isEmpty() and self._active and not self._reduced_motion:
+            self._editor.fade.target = 1.0
+        else:
+            self._editor.fade.snap(float(self._editor.document().isEmpty()))
         self._fit()
         self._sync_send()
         self._wake()
