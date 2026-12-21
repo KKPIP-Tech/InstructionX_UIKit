@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from InstructionX_UIKit import __version__
+from InstructionX_UIKit import __version__, set_screen_adaptation
 from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.segmented import SegmentedControl
 from InstructionX_UIKit.icons import get_icon
@@ -507,6 +507,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("InstructionX_UIKit · Demo")
         self.resize(1440, 900)
         self.setMinimumSize(1080, 680)
+        set_screen_adaptation(self)
         self._page_cache = {}   # page_key -> QWidget
         self._syncing = False   # 主题切换控件同步防抖
         self._current = None    # 当前 page_key

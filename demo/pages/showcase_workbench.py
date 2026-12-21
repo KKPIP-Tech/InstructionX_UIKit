@@ -45,6 +45,7 @@ from InstructionX_UIKit.desktop import (
     PaintContributionRegistry,
     WorkspaceLayout,
     WorkspaceView,
+    set_screen_adaptation,
 )
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
@@ -70,6 +71,7 @@ class ShowcaseWorkbench(QMainWindow):
         self.setWindowTitle("UIKit Showcase Workbench")
         self.resize(1120, 700)
         self.setMinimumSize(860, 560)
+        set_screen_adaptation(self)
         self._layout_snapshot: dict | None = None
         self._density_manager = DensityManager(self)
         self._status = QLabel("Demo 工作台已就绪", self)
