@@ -489,7 +489,7 @@ class _SnapshotOverlay(QWidget):
     """
 
     def __init__(self, target: QWidget, pixmap: QPixmap, margin: float = 1,
-                 mouse_transparent: bool = True):
+                 mouse_transparent: bool = True, *, source: QWidget | None = None):
         parent = target.parentWidget()
         if parent is not None:
             super().__init__(parent)
@@ -508,6 +508,8 @@ class _SnapshotOverlay(QWidget):
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         _force_transparent(self)
         self._target_ref = target
+        # 滑入时按当前页定位，内容来自尚未切入的新页。
+        self._source = target if source is None else source
         self._pm = pixmap
         self._hold = None
         self._margin = max(1, int(math.ceil(margin)))
@@ -627,16 +629,16 @@ class _SnapshotOverlay(QWidget):
                 self._hold.pixmap = None
         self.update()
 
-    def _sync_shadow_source(self) -> None:
+    def _sync_snapshot(self) -> None:
         target = self._target_ref
-        if not _shiboken_is_valid(target):
+        if not _shiboken_is_valid(target) or not _shiboken_is_valid(self._source):
             return
         self._sync_shadow_geometry()
-        if (self._shadow_dirty or self._pm.devicePixelRatio() != target.devicePixelRatioF()
+        if (self._shadow_dirty or self._pm.devicePixelRatio() != max(1.0, self._source.devicePixelRatioF())
                 or self._tw != target.width() or self._th != target.height()):
             self._shadow_dirty = False
             self._tw, self._th = target.width(), target.height()
-            self._pm = self._hold.snapshot() if self._hold is not None else _grab_pixmap(target)
+            self._pm = self._hold.snapshot() if self._hold is not None else _grab_pixmap(self._source)
             self._shadow_frames = None
             self._blur_cache.clear()
 
@@ -699,8 +701,11 @@ class _SnapshotOverlay(QWidget):
 
     # -- Qt 虚函数 ---------------------------------------------------------
     def paintEvent(self, event) -> None:  # noqa: N802（Qt 虚函数）
-        if self.glow_color is not None or self.forward_to is not None:
-            self._sync_shadow_source()
+        # 跨屏不一定触发逻辑尺寸变化。在新屏首次绘制时按源控件重新采样，
+        # 不打断动画进度，连续移动期间不重复抓图。
+        if (self.glow_color is not None or self.forward_to is not None
+                or self._pm.devicePixelRatio() != max(1.0, self.devicePixelRatioF())):
+            self._sync_snapshot()
         if self._pm.isNull():
             return
         painter = QPainter(self)
@@ -2576,7 +2581,7 @@ def page_transition(stacked, index, kind="fade", **opts):
     # 自然结束先切页（on_finalize，新页与叠加层末帧像素一致、无跳变）
     # 再移除叠加层；中途 stop() 不切页、仅移除叠加层。
     margin = max(abs(in_offset.x()), abs(in_offset.y())) + 2
-    overlay = _SnapshotOverlay(current, _grab_pixmap(new_page), margin=margin)
+    overlay = _SnapshotOverlay(current, _grab_pixmap(new_page), margin=margin, source=new_page)
     anim = _SnapAnimation((), stacked, overlays=[overlay])
     anim.on_finalize = lambda: stacked.setCurrentIndex(int(index))
     anim.setDuration(duration)
