@@ -5,6 +5,11 @@ from bisect import bisect_left
 from functools import lru_cache
 import math
 
+try:
+    from compression import zstd
+except ImportError:  # 部分精简 Python 未编译可选的 _zstd 模块。
+    zstd = None
+
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 
@@ -169,25 +174,65 @@ class ShadowFrames:
             source = _fold_axis(source, edge, pad, False)
         self._mask = source.copy(-pad, -pad, source.width() + 2 * pad,
                                  source.height() + 2 * pad)
-        self._levels = {}
-        self._capacity = min(self.MAX_LEVELS,
-                             self.MAX_BYTES // max(1, self._mask.sizeInBytes()))
+        self._levels: dict[int, QImage] = {}
+        self._packed: dict[int, bytes] = {}
+        size = max(1, self._mask.sizeInBytes())
+        self._capacity = min(self.MAX_LEVELS, self.MAX_BYTES // size)
+        self._reserve = 0
+        if zstd is not None and self._capacity < len(self._radii) - 1:
+            # 只有大幅、不规则剪影才需要压缩。插值最多同时读取相邻两档，
+            # 其余档位共用剩余空间，避免呼吸收缩时从零重新卷积。
+            # 即使预算恰好能容纳两张原图，也给冷档留出空间。
+            self._capacity = min(2, self.MAX_LEVELS, self.MAX_BYTES * 7 // (8 * size))
+            self._reserve = self.MAX_BYTES - self._capacity * size
+
+    def _remember(self, radius: int, mask: QImage) -> None:
+        """最近使用的两档优先留在内存，其余档位在同一预算内无损保存。"""
+        if self._capacity:
+            self._levels[radius] = mask
+            if len(self._levels) <= self._capacity:
+                return
+            radius = next(iter(self._levels))
+            mask = self._levels.pop(radius)
+        if not self._reserve or self._capacity >= self.MAX_LEVELS:
+            return
+        data = zstd.compress(mask.constBits(), level=1)
+        if len(data) > self._reserve:
+            return
+        while (len(self._packed) + self._capacity >= self.MAX_LEVELS
+               or sum(map(len, self._packed.values())) + len(data) > self._reserve):
+            del self._packed[next(iter(self._packed))]
+        self._packed[radius] = data
+
+    def _restore(self, radius: int) -> QImage:
+        """只读本次快照生成的透明度层，限制解压长度并保留扫描线对齐。"""
+        mask = self._mask
+        data = self._packed[radius]
+        raw = zstd.ZstdDecompressor().decompress(data, max_length=mask.sizeInBytes())
+        image = QImage(raw, mask.width(), mask.height(), mask.bytesPerLine(), QImage.Format_Alpha8)
+        if self._capacity:
+            del self._packed[radius]
+            self._remember(radius, image)
+        return image
 
     def _level(self, radius: int) -> QImage:
+        if radius == 0:
+            return self._mask
         if radius in self._levels:
-            return self._levels[radius]
-        start = max((key for key in self._levels if key < radius), default=0)
-        mask = self._levels.get(start, self._mask)
+            mask = self._levels.pop(radius)
+            self._levels[radius] = mask
+            return mask
+        keys = self._levels.keys() | self._packed.keys()
+        start = max((key for key in keys if key <= radius), default=0)
+        mask = (self._restore(start) if start in self._packed
+                else self._levels.get(start, self._mask))
         for end in self._radii:
             if end > radius:
                 break
             if end > start:
                 mask = _spread(mask, end - start)
                 start = end
-                if self._capacity:
-                    if len(self._levels) >= self._capacity:
-                        del self._levels[next(iter(self._levels))]
-                    self._levels[end] = mask
+                self._remember(end, mask)
         return mask
 
     def frame(self, radius: float, color: QColor) -> QImage:
