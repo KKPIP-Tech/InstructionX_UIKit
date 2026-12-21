@@ -30,6 +30,8 @@ class Article(QObject):
         self.layout = self.root.layout()
         self.anchors = []
         self.api = None
+        self._reading = None
+        self._restore_y = None
         self._target = None
         self._jump = QTimer(self, singleShot=True)
         self._jump.timeout.connect(self._position)
@@ -139,6 +141,7 @@ class Article(QObject):
         self.layout.addLayout(footer)
 
     def scroll_to(self, widget):
+        self._restore_y = None
         if self.editor is not None:
             self.editor.section_switch.set_current(2, animate=False)
         self._target = widget
@@ -148,9 +151,39 @@ class Article(QObject):
 
     def _position(self):
         from shiboken6 import isValid
+        if self._restore_y is not None:
+            self.page.verticalScrollBar().setValue(self._restore_y)
+            self._restore_y = None
+            return
         if self._target is not None and isValid(self._target) and self.root.isAncestorOf(self._target):
             y = self._target.mapTo(self.root, QPoint()).y()
             self.page.verticalScrollBar().setValue(max(0, y - T("layout.page.pad")))
+
+    def locate(self, location):
+        if not location:
+            if self._reading is not None:
+                position, tab, state = self._reading
+                self._reading = None
+                if state is not None and self.api.state() != state:
+                    self.api.restore(state)
+                if tab is not None:
+                    self.editor.section_switch.set_current(tab, animate=False)
+                self._target = None
+                self.layout.activate()
+                self.page.verticalScrollBar().setValue(position)
+                self._restore_y = position
+                self._jump.start(0)
+            return True
+        if self._reading is None:
+            self._reading = (self.page.verticalScrollBar().value(),
+                             self.editor.section_switch.current() if self.editor else None,
+                             self.api.state() if self.api else None)
+        kind, _, name = location.partition("/")
+        if kind == "api" and self.api is not None:
+            return self.api.reveal(name)
+        if kind == "section":
+            return self.jump(name)
+        return False
 
     def jump(self, caption):
         if self.editor is not None and caption == "节点编辑":

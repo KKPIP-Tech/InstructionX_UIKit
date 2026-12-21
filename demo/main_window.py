@@ -103,6 +103,7 @@ class MainWindow(QMainWindow):
         self._page_cache = {}   # page_key -> QWidget
         self._syncing = False   # 主题切换控件同步防抖
         self._current = None    # 当前 page_key
+        self._location = ""
 
         central = QWidget(self)
         self.setCentralWidget(central)
@@ -118,6 +119,7 @@ class MainWindow(QMainWindow):
         body_lay.setSpacing(0)
         self._sidebar = Sidebar(body)
         self._sidebar.navigate_requested.connect(self.navigate)
+        self._sidebar.location_requested.connect(self.locate)
         body_lay.addWidget(self._sidebar)
 
         self._stack_host = QWidget(body)
@@ -230,9 +232,14 @@ class MainWindow(QMainWindow):
 
     def navigate(self, page_key: str) -> None:
         """分类页、入门页与原有演示页共用同一个跳转入口。"""
-        factory = self._factories.get(page_key)
+        key, _, location = page_key.partition("#")
+        self.locate(key, location)
+
+    def locate(self, key, location=""):
+        """让目录、检索和阅读历史共享同一套页内定位。"""
+        factory = self._factories.get(key)
         if factory is not None:
-            self.show_page(page_key, factory)
+            self.show_page(key, factory, location=location)
 
     def back(self):
         if self._index > 0:
@@ -259,7 +266,7 @@ class MainWindow(QMainWindow):
             runner.close()
         super().closeEvent(event)
 
-    def show_page(self, page_key: str, factory):
+    def show_page(self, page_key: str, factory, *, location=""):
         """懒加载并切换到指定演示页（公开，供测试遍历调用）。"""
         page = self._load_page(page_key, factory)
         previous = self._stack._current
@@ -269,7 +276,8 @@ class MainWindow(QMainWindow):
                 deactivate()
         self._stack.setCurrentWidget(page)
         self._current = page_key
-        self._remember(page_key)
+        self._location = location
+        self._remember(page_key + ("#" + location if location else ""))
         title = self._path.show_path(page_key)
         self.setWindowTitle(f"{title} · InstructionX UIKit")
         self._sidebar.set_active(page_key)
@@ -277,6 +285,8 @@ class MainWindow(QMainWindow):
             activate = getattr(page, "on_ui_activated", None)
             if callable(activate):
                 activate()
+        if hasattr(page, "article"):
+            page.article.locate(location)
 
     def _load_page(self, page_key: str, factory) -> QWidget:
         """首次访问时创建并缓存页面。"""
