@@ -216,25 +216,25 @@ def _():
         edit.set_prefix_icon("@")
         edit.set_suffix_icon(".com")
         edge = edges[size]
-        # 前缀 / 后缀 action 图标按令牌边长注册
-        for act, tag in ((edit._prefix_action, "前缀"),
-                         (edit._suffix_action, "后缀")):
-            sizes = act.icon().availableSizes()
-            assert_true(any(s.width() == edge and s.height() == edge
-                            for s in sizes),
-                        f"{size} {tag}图标缺少 {edge}x{edge} 尺寸: {sizes}")
-        # 清除按钮（Qt 内置 action）图标同样被替换为令牌尺寸
+        # 令牌给出逻辑尺寸，位图按当前屏幕的物理尺寸注册。
+        def check_icon(action, tag, dpr):
+            icon = action.icon()
+            pixels = round(edge * dpr)
+            expected = QSize(pixels, pixels)
+            sizes = icon.availableSizes()
+            assert_true(expected in sizes,
+                        f"{size} {tag}图标缺少 {pixels}x{pixels} 物理尺寸: {sizes}")
+            pixmap = icon.pixmap(QSize(edge, edge), dpr)
+            assert_true(not pixmap.isNull(), f"{size} {tag}图标为空")
+            assert_eq(pixmap.devicePixelRatioF(), dpr, f"{size} {tag}图标 DPR")
+            assert_eq(pixmap.size(), expected, f"{size} {tag}图标物理尺寸")
+
+        dpr = edit.devicePixelRatioF()
+        check_icon(edit._prefix_action, "前缀", dpr)
+        check_icon(edit._suffix_action, "后缀", dpr)
         clear_act = edit._clear_action()
         assert_true(clear_act is not None, "未找到内置清除 action")
-        assert_true(not clear_act.icon().isNull(), "清除 action 图标为空")
-        cpm = clear_act.icon().pixmap(QSize(edge, edge),
-                                      edit.devicePixelRatioF())
-        assert_eq(cpm.devicePixelRatio(), edit.devicePixelRatioF(),
-                  "清除图标 DPR 应与控件一致")
-        assert_eq((cpm.width(), cpm.height()),
-                  (int(edge * edit.devicePixelRatioF()),
-                   int(edge * edit.devicePixelRatioF())),
-                  "清除图标设备尺寸")
+        check_icon(clear_act, "清除", dpr)
         # 清除功能仍可用（点击内部清除按钮控件）
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QWidget
@@ -252,11 +252,7 @@ def _():
         # 眼睛图标
         pwd = LineEdit("pw", size=size)
         pwd.set_password_mode(True)
-        eye_pm = pwd._pwd_action.icon().pixmap(QSize(edge, edge))
-        assert_true(not eye_pm.isNull(), "眼睛图标为空")
-        assert_true(any(s.width() == edge
-                        for s in pwd._pwd_action.icon().availableSizes()),
-                    f"{size} 眼睛图标边长应为 {edge}")
+        check_icon(pwd._pwd_action, "眼睛", pwd.devicePixelRatioF())
 
         # ---- 位置：前缀在左槽位内纵向居中，后缀/眼睛在右侧，不压文字 ----
         edit.resize(220, heights[size])
@@ -264,13 +260,14 @@ def _():
         settle(_APP, 250)  # 等待原生清除按钮淡入，保持对照图一致
         img = edit.grab().toImage()
         w, h = img.width(), img.height()
+        dpr = img.devicePixelRatioF()
         tert = QColor(T("color.text.tertiary"))
         pre = line_edit_slot_bbox(edit, img, edit._prefix_action, tert, "前缀")
         assert_true(pre is not None, f"{size} 未找到前缀墨迹")
         pcy = (pre[2] + pre[3]) / 2.0
         assert_true(abs(pcy - (h - 1) / 2.0) <= 1.5,
                     f"{size} 前缀纵向偏移 {pcy - (h - 1) / 2.0:+.2f}px")
-        assert_true(pre[0] >= 2 and pre[1] <= 30,
+        assert_true(pre[0] >= 2 * dpr and pre[1] <= 30 * dpr,
                     f"{size} 前缀应位于左侧槽位内: x[{pre[0]},{pre[1]}]")
         suf = line_edit_slot_bbox(edit, img, edit._suffix_action, tert, "后缀")
         assert_true(suf is not None, f"{size} 未找到后缀墨迹")
@@ -279,7 +276,7 @@ def _():
                     f"{size} 后缀纵向偏移 {scy - (h - 1) / 2.0:+.2f}px")
         # 文本不得与图标重叠：文本最左墨迹（text.primary）应在前缀右侧
         dark = QColor(T("color.text.primary"))
-        txt = _ink_bbox(img, dark, range(0, w - 60), tol=40)
+        txt = _ink_bbox(img, dark, range(0, w - round(60 * dpr)), tol=40)
         assert_true(txt is not None and txt[0] > pre[1],
                     f"{size} 文本与前缀图标重叠: text_x0={txt and txt[0]}"
                     f" prefix_x1={pre[1]}")
