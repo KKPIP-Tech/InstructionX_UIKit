@@ -411,8 +411,8 @@ class LineEdit(SizeMixin, QLineEdit):
         painter.setFont(font)
         painter.setPen(QColor(T("color.text.tertiary")))
         ink = QFontMetricsF(font).tightBoundingRect(symbol)
-        center_y = (self.height() - 1) / 2.0
-        baseline = center_y - ink.center().y()
+        # QPainter 使用连续坐标。减去一个逻辑像素再取中点会放大高分屏偏移。
+        baseline = self.height() / 2.0 - ink.center().y()
         if align_right:
             x = button.geometry().right() - _SLOT_INSET - ink.right()
         else:
