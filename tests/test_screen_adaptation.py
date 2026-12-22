@@ -16,14 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from unittest.mock import patch
 
 from PySide6.QtCore import QEvent, QRect, QSize
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QMainWindow
 from shiboken6 import isValid
 
 from InstructionX_UIKit import AutoHideDockWidget, FloatingPanel, set_screen_adaptation
 from InstructionX_UIKit._screen import window_screen
 from InstructionX_UIKit.desktop.screen_adaptation import _ScreenAdaptation, _increment_base
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 from tests.perf.qt_workspace import dispose, passive
 
 
@@ -39,7 +39,8 @@ def check_window(app, window):
     assert window.windowHandle() is None
     window.setGeometry(72, 84, 516, 316)
     window.show()
-    QTest.qWait(110)
+    wait_for_scene(lambda: window.windowHandle().isExposed() and not guard._timer.isActive(),
+                   "首次显示并完成屏幕适配")
     assert len(guard._bindings) == 2
     normal = window.size()
     if app.platformName() in ("offscreen", "minimal", "minimalegl"):
@@ -49,11 +50,14 @@ def check_window(app, window):
     smaller = QRect(native.topLeft(), QSize(420, 320))
 
     def change():
+        settled = QSignalSpy(guard._timer.timeout)
         for _ in range(5):
             app.sendEvent(window, QEvent(QEvent.DevicePixelRatioChange))
         assert guard._timer.isActive()
-        QTest.qWait(100)
-        assert not guard._timer.isActive()
+        # 有移动事件时适配会重新计时，必须等本次请求实际执行并停止。
+        wait_for_scene(lambda: settled.count() and not guard._timer.isActive(),
+                       "合并跨屏更新并完成窗口尺寸校正")
+        assert settled.count() == 1, settled.count()
 
     with patch.object(screen, "availableGeometry", return_value=smaller):
         change()
@@ -62,7 +66,9 @@ def check_window(app, window):
         window.hide()
         assert not guard._bindings
         window.show()
-        QTest.qWait(100)
+        wait_for_scene(lambda: window.windowHandle().isExposed() and not guard._timer.isActive(),
+                       "恢复显示并重新绑定屏幕")
+        assert len(guard._bindings) == 2
         assert guard._preferred == normal
     # 高缩放下虚拟屏可能比初始画布还小，明确模拟移入更大的工作区。
     larger = QRect(native.topLeft(), native.size().expandedTo(QSize(800, 600)))
