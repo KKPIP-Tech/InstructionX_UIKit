@@ -244,25 +244,15 @@ class Sidebar(QFrame):
         edit.textChanged.connect(self._filter)
         edit.returnPressed.connect(self.select_first)
         layout.addWidget(edit)
-        row = QHBoxLayout()
-        row.setSpacing(T("space.1"))
-        self._new_label = f"新增组件（{len(NEW_COMPONENTS)}）"
-        self._new_button = Link(self._new_label, parent=host, scale="sm", height="layout.control.h.sm")
-        self._new_button.clicked.connect(self._toggle_new)
-        row.addWidget(self._new_button)
-        row.addStretch()
         self._fold_all = Link("全部展开", parent=host, scale="sm", height="layout.control.h.sm",
                               tone="text.secondary")
         self._fold_all.clicked.connect(self._toggle_all)
-        row.addWidget(self._fold_all)
+        layout.addWidget(self._fold_all, alignment=Qt.AlignRight)
         self._count = label(host, "", "sm", role="tertiary")
+        self._count.setMinimumHeight(self._fold_all.height())
         self._count.hide()
-        row.addWidget(self._count)
-        layout.addLayout(row)
+        layout.addWidget(self._count, alignment=Qt.AlignRight)
         return host
-
-    def _toggle_new(self):
-        self._search.setText("" if self._search.text().strip() in _NEW else "新增")
 
     def _toggle_all(self):
         self._expanded = set() if self._expanded else set(groups())
@@ -304,8 +294,9 @@ class Sidebar(QFrame):
         query = text.strip().casefold()
         value = normalized(query)
         by_release = query in _NEW
-        self._new_button.setText("查看全部" if by_release else self._new_label)
-        self._fold_all.setText("全部收起" if self._expanded else "全部展开")
+        action = "全部收起" if self._expanded else "全部展开"
+        self._fold_all.setText(action)
+        self._fold_all.setAccessibleName(action)
         self._fold_all.setVisible(not query)
         self._count.setVisible(bool(query))
         self._rule.setVisible(not query)
