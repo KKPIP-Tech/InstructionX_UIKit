@@ -151,6 +151,15 @@ def _():
                 b.set_icon(QIcon(pm))
                 check_center(b, ink, f"qicon {size}/{shape}/{variant}")
 
+    # 同一实例跨档复用，切换字号时即使仍显示同一符号也要重算基线。
+    b = IconButton(text="+", shape="circle")
+    ink = QColor(T("color.text.primary"))
+    for size in ("lg", "sm", "lg", "md"):
+        b.set_symbol("+")
+        b.grab()
+        b.set_size(size)
+        check_center(b, ink, f"重复使用图标按钮 {size}")
+
 
 # ---------------------------------------------------------------------------
 # 2. LineEdit：图标 DPR / 令牌尺寸 / 颜色 / 位置 / 主题刷新
