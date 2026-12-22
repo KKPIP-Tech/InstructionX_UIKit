@@ -18,10 +18,10 @@ import numpy as np
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from tests.perf.qt_window_check import grab_canvas as grab
 from tests.perf.qt_workspace import passive
-from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
 from run_canvas_line_features import series_ink_bbox
 
 _FAILURES = []
@@ -161,7 +161,17 @@ def _():
         assert_matches(viewport, chart, "parallel_header")
         ThemeManager.instance().set_mode("dark")
         viewport._sync_now()
-        assert_matches(viewport, chart, "parallel_dark")
+        actual, expected = assert_matches(viewport, chart, "parallel_dark")
+        # 分数坐标的底边曾多画一条只有一个颜色通道相差 1 的横线。
+        # 取远离图例和竖轴的左下角，按物理像素检查底色。
+        dpr = actual.devicePixelRatioF()
+        left = round(10 * dpr)
+        right = round((renderer._area.left() - 5) * dpr)
+        bottom = round(chart._content_rect().bottom() * dpr)
+        bg = QColor(T("color.bg.base"))
+        for image in (actual, expected):
+            for y in range(bottom - 2, bottom + 2):
+                assert all(image.pixelColor(x, y) == bg for x in range(left, right)), y
     finally:
         viewport.close()
         chart.close()
@@ -229,6 +239,37 @@ def _():
         chart.close()
         ThemeManager.instance().set_mode("light")
         pump(100)
+
+
+@check("平行坐标和主题河只遮盖外部坐标轴或前序系列，切回单图时清除旧矩形")
+def _():
+    parallel = {"type": "parallel", "data": [["速度", "力量"], [7, 8], [5, 9]]}
+    river = {"type": "themeRiver", "data": [["一", 1, "甲"], ["二", 2, "甲"]]}
+    chart = ChartWidget()
+    chart.resize(900, 550)
+    chart.set_option({"animation": False, "series": [parallel]})
+    viewport = make_view(chart)
+    try:
+        assert viewport._line_views[0]._background is None
+        for series, axes, masks in (
+            ([parallel, river], {}, [False, True]),
+            ([river, parallel], {}, [False, True]),
+            ([river], {"grid": {}}, [True]),
+            ([parallel], {"xAxis": {}}, [True]),
+            ([river], {}, [False]),
+        ):
+            chart.set_option({"animation": False, "series": series, **axes})
+            viewport = chart._viewport
+            viewport._sync_now()
+            models = viewport._line_views
+            assert [m._background is not None for m in models] == masks
+            for model in models:
+                if model._background is not None:
+                    assert model._background.contains(model._area)
+    finally:
+        chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 if __name__ == "__main__":
