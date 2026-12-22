@@ -208,7 +208,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self._contents)
 
         tm = ThemeManager.instance()
-        version = label(bar, __version__, "sm", "medium", "tertiary")
+        version = label(bar, __version__.replace("-v", " v", 1), "sm", "medium", "tertiary")
         row.addWidget(version)
         row.addSpacing(T("space.3"))
         self._theme_seg = SegmentedControl(
