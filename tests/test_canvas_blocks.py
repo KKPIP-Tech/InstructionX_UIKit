@@ -151,6 +151,16 @@ def rotated_label_bbox(image, renderer, node, commands):
     return [x1, y1, x2, y2], center, total
 
 
+def assert_rotated_label(actual, expected, renderer, node, commands):
+    actual_label, center_a, mass_a = rotated_label_bbox(actual, renderer, node, commands)
+    expected_label, center_b, mass_b = rotated_label_bbox(expected, renderer, node, commands)
+    assert all(abs(a - b) <= 1.25 for a, b in zip(center_a, center_b)), (
+        node.name, center_a, center_b)
+    assert 0.85 <= mass_a / mass_b <= 1.15, (node.name, mass_a, mass_b)
+    assert all(abs(a - b) <= 2 for a, b in zip(actual_label, expected_label)), (
+        node.name, actual_label, expected_label)
+
+
 def hover(viewport, pos):
     global_pos = viewport.mapToGlobal(QPoint(round(pos.x()), round(pos.y())))
     event = QMouseEvent(QEvent.MouseMove, QPointF(pos), QPointF(pos),
@@ -251,15 +261,7 @@ def _():
         for node in renderer._nodes:
             if not node.name:
                 continue
-            actual_label, center_a, mass_a = rotated_label_bbox(
-                actual, renderer, node, model._scene.commands)
-            expected_label, center_b, mass_b = rotated_label_bbox(
-                expected, renderer, node, model._scene.commands)
-            assert all(abs(a - b) <= 1.25 for a, b in zip(center_a, center_b)), (
-                node.name, center_a, center_b)
-            assert 0.85 <= mass_a / mass_b <= 1.15, (node.name, mass_a, mass_b)
-            assert all(abs(a - b) <= 2 for a, b in zip(actual_label, expected_label)), (
-                node.name, actual_label, expected_label)
+            assert_rotated_label(actual, expected, renderer, node, model._scene.commands)
             try:
                 rotated_label_bbox(no_labels, renderer, node, model._scene.commands)
             except AssertionError:
@@ -286,6 +288,37 @@ def _():
         viewport.close()
         chart.close()
         ThemeManager.instance().set_mode("light")
+        pump(100)
+
+
+@check("旭日图同名标签按角度独立绘制，重复帧复用纹理")
+def _():
+    chart = ChartWidget()
+    chart.set_option({"animation": False, "series": [{
+        "type": "sunburst",
+        "data": [{"name": "同名", "value": v} for v in (5, 4, 3)],
+    }]})
+    chart.resize(900, 600)
+    viewport = make_view(chart)
+    try:
+        actual = grab(viewport)
+        expected = reference(chart, viewport.devicePixelRatioF())
+        renderer = chart.series_renderers[0]
+        commands = viewport._line_views[0]._scene.commands
+        assert len(renderer._nodes) == 3
+        for node in renderer._nodes:
+            assert_rotated_label(actual, expected, renderer, node, commands)
+        cache = chart._uikit_chart_labels
+        images = {key: item[0] for key, item in cache._labels.items() if key[0] == "同名"}
+        assert len(images) == 3
+        viewport._sync_now()
+        grab(viewport)
+        assert all(cache._labels[key][0] is image for key, image in images.items())
+        assert cache._bytes == sum(item[3] for item in cache._labels.values())
+        assert cache._bytes <= cache.MAX_BYTES and len(cache._labels) <= cache.MAX_LABELS
+    finally:
+        viewport.close()
+        chart.close()
         pump(100)
 
 
