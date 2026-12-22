@@ -38,6 +38,8 @@ def check_catalog():
     for path, content in (("README.md", (ROOT / "README.md").read_text(encoding="utf-8")),
                           ("docs/USAGE.md", docs)):
         assert count in content.partition("\n## ")[0], f"{path} 简介的组件数未随导出更新"
+    english = (ROOT / "README.en.md").read_text(encoding="utf-8")
+    assert f"{len(widgets)} QWidget components" in english.partition("\n## ")[0]
     for name in widgets:
         keys = [key for key, title in pages if title.split()[0] == name]
         assert len(keys) == 1, (name, keys)
