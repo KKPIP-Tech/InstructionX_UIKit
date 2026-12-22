@@ -6,7 +6,7 @@
 """
 
 from PySide6.QtCore import QPointF, QSize, Qt
-from PySide6.QtGui import QFontMetricsF, QIcon, QPainter
+from PySide6.QtGui import QFontMetricsF, QIcon, QPainter, QPainterPath
 from PySide6.QtWidgets import QStyle, QStyleOptionToolButton, QToolButton
 
 from ..theme import T, _INPUT_HEIGHTS, set_property
@@ -77,6 +77,8 @@ class IconButton(SizeMixin, QToolButton):
         self.setStyleSheet(_INSTANCE_QSS)
         self._size = "md"
         self._shape = None
+        self._symbol_key = None
+        self._symbol_center = QPointF()
         if icon is not None and not icon.isNull():
             self.setIcon(icon)
         elif text:
@@ -150,11 +152,6 @@ class IconButton(SizeMixin, QToolButton):
     # ------------------------------------------------------------------
     # 绘制：文本符号按墨迹盒精确居中（QIcon 由样式绘制，天然居中）
     # ------------------------------------------------------------------
-    #
-    # 根因：QToolButton 样式按字体行高盒（含 ascent/descent 空白）居中
-    # 文本，而可见墨迹（如 +、×）在行高盒内偏上，导致视觉中心下移
-    # 1~1.5px。此处背景仍交给样式绘制，文本符号改用 tightBoundingRect
-    # 求墨迹中心后自绘，保证任意尺寸 / 形状下精确居中。
 
     def paintEvent(self, event) -> None:
         """图标走样式默认绘制；纯文本符号自绘并按墨迹居中。"""
@@ -170,14 +167,22 @@ class IconButton(SizeMixin, QToolButton):
         font = self.font()
         font.setPixelSize(_ICON[self._size])
         p.setFont(font)
-        metrics = QFontMetricsF(font)
-        ink = metrics.tightBoundingRect(self.text())
-        # drawText 的锚点是 (left, baseline)，ink 相对该点定位；
-        # 反向平移使墨迹盒中心与控件几何中心重合。
-        cx = self.width() / 2.0
-        cy = self.height() / 2.0
+        text = self.text()
+        dpr = self.devicePixelRatioF()
+        key = (text, font, dpr)
+        if self._symbol_key != key:
+            # 部分平台的字体度量会取整细符号的边界。用实际轮廓定位，
+            # 位图字形回退到字体度量，最终仍由系统文字引擎绘制。
+            path = QPainterPath()
+            path.addText(QPointF(), font, text)
+            ink = (QFontMetricsF(font).tightBoundingRect(text)
+                   if path.isEmpty() else path.boundingRect())
+            self._symbol_center = ink.center()
+            self._symbol_key = key
+        # 首次解析与字形缓存命中的轮廓可能略有差异，起笔对齐设备像素。
+        anchor = QPointF(self.width() / 2, self.height() / 2) - self._symbol_center
         p.setPen(self.palette().color(self.foregroundRole()))
-        p.drawText(QPointF(cx - ink.center().x(), cy - ink.center().y()),
-                   self.text())
+        p.drawText(QPointF(round(anchor.x() * dpr) / dpr,
+                           round(anchor.y() * dpr) / dpr), text)
         p.end()
         _draw_button_focus(self)
