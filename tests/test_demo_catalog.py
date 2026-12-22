@@ -18,7 +18,7 @@ from shiboken6 import delete
 
 from demo.main_window import MainWindow
 from demo.pages import NAV, NEW_COMPONENTS, USAGE
-from InstructionX_UIKit import components
+from InstructionX_UIKit import __version__, components
 from InstructionX_UIKit.components import CircleProgress, DoubleSpinBox, SegmentedControl, Slider
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks
@@ -43,6 +43,20 @@ def check_catalog():
         assert len(keys) == 1, (name, keys)
         assert name in USAGE[keys[0]] and name in docs, name
     print(f"[通过] {len(widgets)} 个公开组件的独立入口、用法及手册，{len(pages)} 个页面键唯一")
+
+
+def check_version(window):
+    meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    versions = [pkg["version"] for pkg in lock["package"] if pkg["name"] == meta["name"]]
+    assert versions == [meta["version"]], "锁文件与项目版本不一致"
+    release, _, alpha = meta["version"].partition("a")
+    assert alpha.isdecimal() and __version__ == f"alpha-v{release}"
+    caption = f"alpha v{release}"
+    labels = [label for label in window.findChildren(QLabel) if label.text() == caption]
+    assert len(labels) == 1 and labels[0].isVisible(), caption
+    assert labels[0].width() >= labels[0].fontMetrics().horizontalAdvance(caption)
+    print(f"[通过] 项目、锁文件、包和手册顶栏版本同步，显示为 {caption}")
 
 
 def check_search(window):
@@ -171,6 +185,7 @@ def main():
     window.show()
     app.processEvents()
     try:
+        check_version(window)
         check_search(window)
         check_pages(window)
     finally:
