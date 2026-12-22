@@ -221,8 +221,10 @@ def check_local_styles(app, theme):
 
 
 def check_documents(app, theme):
-    from demo.main_window import MainWindow
+    # 窗口测试沿用 Demo 入口的 Mermaid 本机渲染配置。
+    from main import MainWindow
     from demo.manual.code import CodeText
+    from demo.pages.display import _StreamExample
     from InstructionX_UIKit.components import MarkdownView
 
     window = MainWindow()
@@ -234,22 +236,45 @@ def check_documents(app, theme):
         page = window._stack._current
         doc = page.findChild(MarkdownView)
         highlighter = page.findChild(CodeText)._color
+        streams = page.findChildren(_StreamExample)
+        assert len(streams) == 2
+        wait_for_scene(lambda: all(view.markdown() for view in streams), "两段文档开始追加")
         window.navigate("home")
+        before = [view.markdown() for view in streams]
+        assert all(not view._timer.isActive() for view in streams)
         with patch.object(doc, "_render", wraps=doc._render) as render:
             for _ in range(3):
                 theme.toggle()
                 app.processEvents()
             assert not render.called
+            assert before == [view.markdown() for view in streams]
             window.navigate("markdown_view")
             render.assert_called_once_with()
             assert highlighter._formats["keyword"].foreground().color() == QColor(T("color.primary"))
+        wait_for_scene(
+            lambda: all(len(v.markdown()) > len(s) for v, s in zip(streams, before)),
+            "文档续播")
+        assert all(v.markdown().startswith(s) for v, s in zip(streams, before))
+        window.showMinimized()
+        wait_for_scene(lambda: all(not v._timer.isActive() for v in streams), "最小化暂停文档")
+        window.showNormal()
+        wait_for_scene(lambda: all(v._timer.isActive() for v in streams), "还原继续文档")
+        stream = streams[0]
+        stream.replay()
+        assert not stream.markdown() and stream._timer.isActive()
+        for _ in range(len(stream._sample)):
+            if not stream._timer.isActive():
+                break
+            stream._tick()
+        assert stream.markdown() == stream._sample and not stream._timer.isActive()
         window.navigate("home")
         extra = MarkdownView("临时内容", parent=page)
         theme.toggle()
         delete(extra)
         window.navigate("markdown_view")
         assert not page._uik_deferred_style._updates
-        print("[通过] 隐藏文档合并重排与配色，期间删除的控件不会被重新调用")
+        assert not stream._timer.isActive() and stream.markdown() == stream._sample
+        print("[通过] 文档隐藏时合并换肤，暂停流式示例，恢复后续播，播放结束不重启")
     finally:
         window.close()
         delete(window)
