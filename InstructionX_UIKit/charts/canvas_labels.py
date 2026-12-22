@@ -6,7 +6,9 @@ from collections import OrderedDict
 
 from PySide6.QtCanvasPainter import QCanvasPainter
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Slot
-from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPainter, QPlatformSurfaceEvent
+from PySide6.QtGui import (
+    QFont, QFontMetricsF, QImage, QPainter, QPlatformSurfaceEvent, QTransform,
+)
 
 
 class CanvasLabelCache(QObject):
@@ -54,14 +56,29 @@ class CanvasLabelCache(QObject):
         self._used.clear()
         self.dpr = viewport.devicePixelRatioF()
 
-    def _upload(self, key, text, color, font):
+    def _rotated_bounds(self, rect, transform):
+        """将旋转标签外接框向外对齐到物理像素，保留框内的亚像素位置。"""
+        ratio = self.dpr
+        bounds = transform.mapRect(rect.adjusted(-3, -3, 3, 3))
+        left = math.floor(bounds.left() * ratio)
+        top = math.floor(bounds.top() * ratio)
+        width = math.ceil(bounds.right() * ratio) - left
+        height = math.ceil(bounds.bottom() * ratio) - top
+        target = QRectF(left / ratio, top / ratio, width / ratio, height / ratio)
+        local = transform * QTransform.fromTranslate(-target.x(), -target.y())
+        return target, (local, rect.getRect(), width, height)
+
+    def _upload(self, key, text, color, font, rotation):
         fm = QFontMetricsF(font)
         w, h = fm.horizontalAdvance(text), fm.height()
         ratio = self.dpr
-        width = math.ceil((w + 6) * ratio)
-        height = math.ceil((h + 6) * ratio)
+        if rotation is None:
+            width = math.ceil((w + 6) * ratio)
+            height = math.ceil((h + 6) * ratio)
+        else:
+            transform, bounds, width, height = rotation
         size = width * height * 4
-        if width > 2048 or height > 512 or size > self.MAX_BYTES:
+        if not (0 < width <= 2048 and 0 < height <= 512) or size > self.MAX_BYTES:
             return None
         while len(self._labels) >= self.MAX_LABELS or self._bytes + size > self.MAX_BYTES:
             oldest = next(iter(self._labels))
@@ -81,7 +98,13 @@ class CanvasLabelCache(QObject):
             pen.setRenderHint(QPainter.TextAntialiasing)
             pen.setFont(font)
             pen.setPen(color)
-            pen.drawText(QPointF(3, 3 + fm.ascent()), text)
+            if rotation is None:
+                pen.drawText(QPointF(3, 3 + fm.ascent()), text)
+            else:
+                # 在最终角度栅格化文字，避免横排标签旋转采样后笔画变粗。
+                pen.setRenderHint(QPainter.Antialiasing)
+                pen.setTransform(transform)
+                pen.drawText(QRectF(*bounds), Qt.AlignCenter, text)
         finally:
             pen.end()
         uploaded = self.painter.addImage(image, QCanvasPainter.ImageFlag.Premultiplied)
@@ -99,15 +122,30 @@ class CanvasLabelCache(QObject):
                                     QCanvasPainter.TextBaseline.Bottom)):
             return False
         key = (text, QFont(font), color.rgba(), self.dpr)
+        rotation = None
+        if (align == QCanvasPainter.TextAlign.Center
+                and baseline == QCanvasPainter.TextBaseline.Middle):
+            transform = self.painter.getTransform()
+            if transform.isRotating():
+                target, rotation = self._rotated_bounds(rect, transform)
+                key += (rotation,)
         item = self._labels.get(key)
         if item is None:
-            item = self._upload(key, text, color, font)
+            item = self._upload(key, text, color, font, rotation)
             if item is None:
                 return False
         else:
             self._labels.move_to_end(key)
         self._used.add(key)
         image, width, height, _ = item
+        if rotation is not None:
+            self.painter.save()
+            try:
+                self.painter.resetTransform()
+                self.painter.drawImage(image, target)
+            finally:
+                self.painter.restore()
+            return True
         x, y = rect.left(), rect.top()
         if align == QCanvasPainter.TextAlign.Right:
             x = rect.right() - width
