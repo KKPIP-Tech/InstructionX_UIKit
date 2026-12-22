@@ -244,14 +244,19 @@ class Sidebar(QFrame):
         edit.textChanged.connect(self._filter)
         edit.returnPressed.connect(self.select_first)
         layout.addWidget(edit)
+        # 共用一行，清空搜索时两个控件短暂同时可见也不会挤动目录。
+        row = QHBoxLayout()
+        row.setSpacing(T("space.1"))
+        row.addStretch()
         self._fold_all = Link("全部展开", parent=host, scale="sm", height="layout.control.h.sm",
                               tone="text.secondary")
         self._fold_all.clicked.connect(self._toggle_all)
-        layout.addWidget(self._fold_all, alignment=Qt.AlignRight)
+        row.addWidget(self._fold_all)
         self._count = label(host, "", "sm", role="tertiary")
         self._count.setMinimumHeight(self._fold_all.height())
         self._count.hide()
-        layout.addWidget(self._count, alignment=Qt.AlignRight)
+        row.addWidget(self._count)
+        layout.addLayout(row)
         return host
 
     def _toggle_all(self):
