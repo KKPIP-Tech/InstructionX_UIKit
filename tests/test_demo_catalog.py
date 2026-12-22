@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 from shiboken6 import delete
 
 from demo.main_window import MainWindow
@@ -54,10 +54,22 @@ def check_search(window):
     def visible_keys():
         return {key for key, item in sidebar._items.items() if not item.isHidden()}
 
+    def check_search_row(searching):
+        for button in sidebar.findChildren(QAbstractButton):
+            assert not button.text().startswith("新增组件") and button.text() != "查看全部"
+        assert sidebar._count.isVisible() == searching
+        assert sidebar._fold_all.isVisible() != searching
+        assert sidebar._fold_all.accessibleName() == sidebar._fold_all.text()
+        assert sidebar._scroll.y() == list_top
+
+    list_top = sidebar._scroll.y()
+    check_search_row(False)
+    assert sidebar._fold_all.text() == "全部展开"
     assert not visible_keys()
     QTest.mouseClick(sidebar._fold_all, Qt.LeftButton)
     all_keys = visible_keys()
     assert all_keys == set(sidebar._items)
+    assert sidebar._fold_all.text() == "全部收起"
     expected = {
         "TraceWaterfall",
         "AttachmentComposer",
@@ -69,17 +81,25 @@ def check_search(window):
         "DockManager", "AutoHideDockWidget", "MissingDockPanel", "LinePrimitiveView",
     }
     assert len(NEW_COMPONENTS) == len(expected) and set(NEW_COMPONENTS.values()) == expected
-    QTest.mouseClick(sidebar._new_button, Qt.LeftButton)
-    QApplication.processEvents()
-    assert visible_keys() == set(NEW_COMPONENTS) and edit.text() == "新增"
-    assert "全部" in sidebar._new_button.text()
+    for keyword in ("新增组件", "本轮新增", "新增"):
+        edit.setText(keyword)
+        QApplication.processEvents()
+        check_search_row(True)
+        assert visible_keys() == set(NEW_COMPONENTS)
+        assert sidebar._count.text() == f"{len(expected)} 个条目"
     assert sum(header.isVisible() for header, _, _ in sidebar._categories) == 6
     ThemeManager.instance().toggle()
     QApplication.processEvents()
+    check_search_row(True)
     assert visible_keys() == set(NEW_COMPONENTS)
-    QTest.mouseClick(sidebar._new_button, Qt.LeftButton)
+    QTest.keyClick(edit, Qt.Key_Escape)
+    QApplication.processEvents()
+    check_search_row(False)
     assert visible_keys() == all_keys and not edit.text()
-    assert str(len(expected)) in sidebar._new_button.text()
+    QTest.mouseClick(sidebar._fold_all, Qt.LeftButton)
+    assert not visible_keys() and sidebar._fold_all.text() == "全部展开"
+    QTest.mouseClick(sidebar._fold_all, Qt.LeftButton)
+    assert visible_keys() == all_keys
     for key, name in NEW_COMPONENTS.items():
         edit.setText(f" {name.swapcase()} ")
         assert visible_keys() == {key}, name
