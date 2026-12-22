@@ -146,9 +146,13 @@ def _box_shadow(commands, rect, radius, spec):
     blur, offset, color = spec
     if not color[3]:
         return
+    # Qt 6.11 和 6.12 都支持从矩形构造，再分别设置阴影属性。
+    shadow = QCanvasBoxShadow(rect.translated(*offset))
+    shadow.setRadius(radius)
     # Canvas 的 blur 表示滤波宽度，软件路径使用卷积支撑半径。
     # 对齐两者直边从峰值到透明的衰减范围。
-    shadow = QCanvasBoxShadow(rect.translated(*offset), radius, blur * 0.75, QColor(*color))
+    shadow.setBlur(blur * 0.75)
+    shadow.setColor(QColor(*color))
     commands.append(("box_shadow", shadow))
 
 
