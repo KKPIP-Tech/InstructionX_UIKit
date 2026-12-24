@@ -8,7 +8,7 @@ from shiboken6 import isValid
 
 from .drawing import ink
 from .panel_canvas import _DialPainter
-from .viewport import SurfaceUpdate
+from .viewport import SurfaceUpdate, report_failure
 
 
 class SceneSurface(QCanvasPainterWidget):
@@ -35,9 +35,7 @@ class SceneSurface(QCanvasPainterWidget):
         self._sync.submitted = False
 
     def _fail(self, reason=None):
-        if not self._failed:
-            self._failed = True
-            self.failed.emit(str(reason or "视景设备不可用"))
+        report_failure(self, "vision_unavailable", reason)
 
     def showEvent(self, event):
         super().showEvent(event)
