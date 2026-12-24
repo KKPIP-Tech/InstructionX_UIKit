@@ -121,6 +121,15 @@ class WeatherRadar(Radar):
         view = self._axis()
         return None if view is None else self._grid.at(view, angle, distance_nm)
 
+    def _marks_key(self):
+        view = self._axis()
+        if view is None:
+            return None
+        # 同一扇面只变强度时保留刻度，但游标所在距离门的值仍需单独核对。
+        gate = self._grid.at(view, *self._cursor) if self._cursor else None
+        return (view, self._status(), self._cursor, gate, self._config["ring_step_nm"],
+                *(self._format(key) for key in ("gain", "tilt", "mode", "range", "scan_id")))
+
     def _moved(self):
         self.cursor_moved.emit(*self._cursor)
 
@@ -239,6 +248,12 @@ class MarineRadar(LayerHost, Radar):
         if radius <= 1:
             return None
         return PolarView(body.center(), radius, extent, -self._origin())
+
+    def _marks_key(self):
+        if self._grid is None:
+            return None
+        return (self._axis(), self._status(), self._cursor, self._heading(), self._position_text(),
+                self._format("scan_id"), self._format("heading"), self._value("reference"))
 
     def _echo_axis(self, axis):
         # 第一束位于艏线，未知真艏向时仅保留相对回波。

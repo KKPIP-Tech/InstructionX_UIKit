@@ -21,7 +21,7 @@ class EchoViewport:
     """雷达和导航叠层共用的设备视口、输入及回退。"""
 
     def __init__(self, parent=None, *, clock=None):
-        self._viewport = self._foreground = None
+        self._viewport = self._foreground = self._painted_key = None
         super().__init__(parent, clock=clock)
         self._init_viewport()
 
@@ -58,12 +58,34 @@ class EchoViewport:
         super().resizeEvent(event)
         self._resize_viewport()
 
+    def _invalidate(self, *args):
+        self._painted_key = None
+        super()._invalidate(*args)
+
+    def _foreground_key(self):
+        if self._details or self._layers:
+            return None
+        content = self._marks_key()
+        if content is not None:
+            return (self.size(), self.devicePixelRatioF(), self.hasFocus(), self.isEnabled(), content)
+
+    def _marks_key(self):
+        return None
+
     def update(self, *args):
         if getattr(self, "_viewport", None) is None:
             super().update(*args)
         else:
-            self._viewport.update(*args)
-            self._foreground.update(*args)
+            # 只与实际画过的前景比较。Qt 合并连续发布时不能把排队帧视作完成。
+            if (args or self._painted_key is None or not self._running()
+                    or self._painted_key != self._foreground_key()):
+                self._viewport._sync.pending = None
+                self._viewport.update(*args)
+                self._foreground.update(*args)
+            elif self.isWindow():
+                self._viewport.update()
+            else:
+                self._viewport._sync.request()
 
     def paintEvent(self, event):
         if self._viewport is None:
