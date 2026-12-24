@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "NavigationLightStatus": {"lamp_selected": "点击灯位或用上下键选择一盏灯，联动突出对应状态行。灯位图只用于巡检，不接受开关指令。"},
     "NavtexInbox": {"message_opened": "点击或用上下键选报文，回车展开全文，按 Esc 返回列表。已读仅作用于收件箱，保留原始正文。"},
     "VoyageRecorderStatus": {"channel_selected": "点击通道或用上下键选择并展开缺失区间。查看记录不启停设备，进入回放后始终显示历史时标。"},
     "BridgeWatchStatus": {"phase_inspected": "只读。点击阶段或按回车查看设备状态详情。通信中断后标明最后回报时刻，不在本地续计或复位。"},

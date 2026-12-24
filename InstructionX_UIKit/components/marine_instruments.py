@@ -3708,3 +3708,148 @@ class NavtexInbox(IndexedSelection, PanelInstrument):
             label(p, row.translated(0, 30), self._time(key, True), align=Qt.AlignLeft)
             label(p, row.translated(0, 60), self._quality(key)+"  ·  "+self._status(key),
                   "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class NavigationLightStatus(RecordRows, DataInstrument):
+    """船体灯位检查。实况只响应可信的 actual，指令、灯具和线路故障另列。"""
+
+    lamp_selected = Signal(str, arguments=["lamp_id"])
+    _title = "M45"
+    _fields = {"lamps": "record[]"}
+    _defaults = {"show_labels": True, "bow_up": True}
+    _selection_signal = "lamp_selected"
+    _id_column = "lamps"
+    _head_height, _foot_height, _row_height = 46, 44, 46
+    _compact_width = 0
+    _minimum = (238, 216)
+    _locations = {"mast": (0, -.46), "port": (-1, -.04), "starboard": (1, -.04), "stern": (0, .92)}
+
+    def _loc(self, key):
+        v, q = self._at(key, "location", "str")
+        return v if q == "valid" else None
+
+    def _name_for(self, key):
+        loc = self._loc(key)
+        return self._text("lamp_"+loc) if loc in self._locations else loc or key
+
+    def _actual(self, key):
+        value, state = self._at(key, "actual", "bool")
+        return value if state == "valid" else None
+
+    def _indication(self, key):
+        actual = self._actual(key)
+        if actual is not None:
+            return self._text("lamp_lit" if actual else "lamp_off")
+        state = self._at(key, "actual", "bool")[1]
+        return self._text("lamp_pending" if state == "missing" else state)
+
+    def _order_text(self, key):
+        v, status = self._at(key, "ordered", "bool")
+        return self._text("on" if v else "off") if status == "valid" else self._text(status)
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        fault = self._row_text(k, "fault", "")
+        return " · ".join(filter(None, (k, self._name_for(k), self._text("lamp_order")+" "+self._order_text(k),
+                                         self._text("lamp_feedback")+" "+self._indication(k), fault)))
+
+    def _side(self):
+        return min(300., self.width()*.42) if self.width() >= 504 else 0
+
+    def _boxes(self):
+        return {k: box.adjusted(self._side(), 0, 0, 0) for k, box in super()._boxes().items()}
+
+    def _shape(self):
+        return QPointF(self._side()/2, (self.height()-self._foot_height)/2), min(48, self._side()*.17), (
+            self.height()-self._foot_height-48)/2
+
+    def _lights(self):
+        if not self._side():
+            return {}
+        center, w, h = self._shape()
+        sign = 1 if self._config["bow_up"] else -1
+        locations = {}
+        for k in self._index:
+            loc = self._loc(k)
+            if loc in self._locations:
+                locations[loc] = None if loc in locations else k
+        return {k: center+QPointF(w*x*sign, h*y*sign)
+                for loc, (x, y) in self._locations.items() if (k := locations.get(loc)) is not None}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and event.position().y() >= self.height()-self._foot_height:
+            self._step(-1 if event.position().x() < self.width()/2 else 1)
+            return
+        if event.button() == Qt.LeftButton and event.position().x() < self._side():
+            for k, pos in self._lights().items():
+                delta = event.position()-pos
+                if hypot(delta.x(), delta.y()) <= self._hit_size()/2:
+                    self.set_selected_id(k)
+                    break
+            return
+        super().mousePressEvent(event)
+
+    def _ship(self, p):
+        center, w, h = self._shape()
+        sign = 1 if self._config["bow_up"] else -1
+        p.setPen(pen("text.secondary", 2))
+        p.setBrush(ink("bg.muted"))
+        p.drawPolygon(QPolygonF([center+QPointF(x*w*sign, y*h*sign) for x,y in
+                                 ((0, -1), (1, -.56), (1, 1), (-1, 1), (-1, -.56))]))
+        for k, pos in self._lights().items():
+            loc = self._loc(k)
+            actual = self._actual(k)
+            role = {"port": "danger", "starboard": "success"}.get(loc, "text.primary")
+            p.setPen(pen(role, 1.5, dashed=actual is None))
+            p.setBrush(ink("bg.base"))
+            p.drawEllipse(disc(pos, 10))
+            if actual:
+                p.setBrush(ink(role))
+                p.drawEllipse(disc(pos, 5))
+            elif actual is None:
+                label(p, disc(pos, 9), "?", "instrument.draft", "sm", weight="medium")
+            if k == self._selected:
+                p.setPen(pen("focus", 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pos, 15))
+            if self._config["show_labels"]:
+                left = pos.x() < center.x()
+                x = 4 if left else pos.x()+18
+                width = pos.x()-22 if left else self._side()-x-4
+                label(p, QRectF(x, pos.y()-12, width, 24), self._name_for(k), role, "sm",
+                      align=Qt.AlignRight if left else Qt.AlignLeft)
+
+    def _columns(self, p, row, values, role):
+        for i, (x, w) in enumerate(((0, .39), (.39, .25), (.64, .36))):
+            box = QRectF(row.x()+x*row.width(), row.top(), w*row.width(), row.height())
+            label(p, box, values[i], role if i != 2 else "text.primary", "sm" if row.width()<292 else "md",
+                  align=Qt.AlignLeft if not i else Qt.AlignCenter, weight="medium")
+
+    def _draw_row(self, p, row, key, selected):
+        fault = self._row_text(key, "fault", "")
+        title = ("!  " if fault else "")+self._name_for(key)
+        self._columns(p, row, (title, self._order_text(key), self._indication(key)),
+                      "danger" if fault else "instrument.actual" if selected else "text.primary")
+
+    def _draw(self, p, area):
+        if not self._index:
+            super()._draw(p, area)
+            return
+        if self._side():
+            self._ship(p)
+        gap = T("layout.inline.gap")
+        row = QRectF(self._side()+gap*2, 0, area.width()-self._side()-4*gap, self._head_height)
+        self._columns(p, row, (self._name("lamps"), self._text("lamp_order"), self._text("lamp_feedback")),
+                      "text.secondary")
+        for key, rect in self._boxes().items():
+            selected = key == self._selected
+            if selected:
+                p.fillRect(rect, ink("primary.subtle"))
+            self._draw_row(p, rect.adjusted(gap, 0, -gap, 0), key, selected)
+        fault = self._row_text(self._selected, "fault", "")
+        pos = self._ordered().index(self._selected)+1
+        info = self._selected+"   "+(fault or self._indication(self._selected))
+        label(p, QRectF(8, area.bottom()-self._foot_height, area.width()-16, self._foot_height),
+              f"‹  {pos} / {len(self._index)}  ›     "+info, "danger" if fault else "text.secondary", "sm")

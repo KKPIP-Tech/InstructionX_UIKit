@@ -286,4 +286,8 @@ def alternatives(code, initial):
                 ("二级提醒", {"phase": "stage2", "remaining": 10}), ("设备故障", {"fault": True}))
     if code == "M42":
         return (("历史回放", {"mode": "replay"}), ("存储故障", {"storage_fault": True}), ("通信中断", {"online": False}))
+    if code == "M45":
+        return (("左舷线路异常", {"lamps": [dict(r, actual=False, fault="线路异常") if r["location"] == "port" else r
+                                       for r in initial["lamps"]]}),
+                ("全部待反馈", {"lamps": [dict(r, actual=None) for r in initial["lamps"]]}))
     return ()
