@@ -83,7 +83,9 @@ def compare(view, changes, packets):
 
 
 def dial(app, code, field, values, *, local=True):
-    view = lessons()[_ENTRIES[code][0]].build()
+    # 只对照软件路径的局部损伤。设备表面另由 test_instrument_panels_native 核验。
+    with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND="raster"):
+        view = lessons()[_ENTRIES[code][0]].build()
     base = view.frame() if code.startswith("B") else view.data()
     passive(view)
     view.setWindowFlag(Qt.FramelessWindowHint)
