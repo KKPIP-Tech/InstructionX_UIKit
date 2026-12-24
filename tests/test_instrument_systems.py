@@ -158,7 +158,42 @@ def check_a44():
     print("[通过] A44 发电机与汇流条（ELEC）")
 
 
+def check_a45():
+    page = _create("A45")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    assert view._style("WING")[1] and view._text("ice_cycle") in view._summary()
+    point = view._lines()["PITOT"][0].center().toPoint()
+    QTest.mouseClick(view, Qt.LeftButton, pos=point)
+    assert events == ["PITOT"] and view._text("ice_heat") in view._explain()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._expanded and "ICE CTRL" in view._summary()
+    QTest.keyClick(view, Qt.Key_End)
+    assert view._probe and "ICE 1" in view._summary() and "PITOT" not in view._summary()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._probe
+    QTest.keyClick(view, Qt.Key_Down)
+    assert not view._probe and events[-1] == "WING"
+    lab.choices.setCurrentIndex(2)
+    assert "DETECTED" in view._summary() and view._at("WING", "selected")[0] is False
+    lab.choices.setCurrentIndex(3)
+    assert view.quality("ice") == "missing" and "DETECTED" not in view._summary()
+    lab.clear()
+    view.set_frame({"ice": "DETECTED"})
+    assert "DETECTED" in view._summary() and not grab(view).isNull()
+    view.set_config(show_detector=False)
+    assert not view._detector() and "DETECTED" not in view._summary()
+    delete(page)
+    print("[通过] A45 防冰与除冰状态（ICE）")
+
+
 def main():
+    check_a45()
     check_a44()
     check_a43()
     check_a42()
