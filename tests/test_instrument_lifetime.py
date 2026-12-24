@@ -30,8 +30,66 @@ class Meter(DataInstrument):
     _limits = {"tick_deg": (1, 30)}
 
 
+def check_surface_messages():
+    """设备创建后切换语言，缺省原因跟随翻译目录和实例文案，保留设备错误原文。"""
+    from PySide6.QtWidgets import QWidget
+    from shiboken6 import delete
+
+    from InstructionX_UIKit import set_translations, translation_catalog
+    from InstructionX_UIKit.components import EngineAlertDisplay, SyntheticVisionView, WeatherRadar
+    from InstructionX_UIKit._instruments.echo_rhi import EchoSurface
+    from InstructionX_UIKit._instruments.panel_canvas import PanelSurface
+    from InstructionX_UIKit._instruments.vision_canvas import SceneSurface
+
+    for owner_type, surface_type, key in (
+        (WeatherRadar, EchoSurface, "echo_init_failed"),
+        (EngineAlertDisplay, PanelSurface, "panel_unavailable"),
+        (SyntheticVisionView, SceneSurface, "vision_unavailable"),
+    ):
+        owner = owner_type()
+        try:
+            full_key = "instrument." + key
+            for language in ("zh_CN", "en"):
+                surface = surface_type(owner)
+                messages = []
+                surface.failed.connect(messages.append)
+                set_language(language, root=owner)
+                surface._fail()
+                surface._fail("重复信号")
+                assert messages == [translation_catalog(language)[full_key]], (key, messages)
+                delete(surface)
+            set_translations({full_key: "自定义目录"}, root=owner)
+            for override, reason, expected in (
+                ({}, None, "自定义目录"),
+                ({key: "实例文案"}, "", "实例文案"),
+                ({key: ""}, None, ""),
+                ({key: "实例文案"}, RuntimeError("设备 7"), "设备 7"),
+            ):
+                surface = surface_type(owner)
+                messages = []
+                surface.failed.connect(messages.append)
+                owner.set_texts(override)
+                surface._fail(reason)
+                assert messages == [expected], (key, messages)
+                delete(surface)
+        finally:
+            delete(owner)
+    host = QWidget()
+    try:
+        surface = EchoSurface(host)
+        messages = []
+        surface.failed.connect(messages.append)
+        set_language("en", root=host)
+        surface._fail()
+        assert messages == [translation_catalog("en")["instrument.echo_init_failed"]]
+    finally:
+        delete(host)
+    print("[通过] 回波、面板与视景的故障信号、语言切换、文案覆盖与原始原因")
+
+
 def main():
     app = QApplication([])
+    check_surface_messages()
     history = []
     replay = Replay("A05")
     meter = Meter(clock=replay.clock)
