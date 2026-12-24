@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A20": ("dme_readout", "DmeReadout", "测距仪（DME）", ("A24", "A29")),
     "A17": ("course_deviation", "CourseDeviation", "航道偏差指示器（CDI）", ("A07",)),
     "A14": ("air_data_vector", "AirDataVector", "真空速、地速与风矢量（TAS/GS）", ("A01", "A05")),
     "A12": ("radio_altimeter", "RadioAltimeter", "无线电高度表（RAD ALT）", ("A03", "A21")),

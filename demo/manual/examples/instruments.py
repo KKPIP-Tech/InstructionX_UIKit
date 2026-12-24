@@ -717,3 +717,19 @@ def course_deviation():
     view.set_config(dots_each_side=5, show_flag=True)
     view.set_data({"source": "VOR1", "course": 100, "deviation": 2, "full": 10, "unit": "deg", "flag": "TO"})
     return view
+
+
+def dme_readout():
+    """确认测距台的身份与斜距保持状态，并读取相对台站的接近率。
+
+    只读。聚焦保持徽标时显示实际测距来源，识别码失效时不沿用上一台站的名称。
+
+    选台变化时标注保留的测距源。不得将航路点水平距离标作斜距。
+    """
+    from InstructionX_UIKit.components import DmeReadout
+
+    view = DmeReadout()
+    view.resize(552, 254)
+    view.set_config(distance_digits=1, show_closing=True)
+    view.set_data({"station": "JEN", "slant": 12.4, "closing": 103, "hold": True, "source": "DME1"})
+    return view
