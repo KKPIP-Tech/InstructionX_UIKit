@@ -2310,3 +2310,23 @@ def sailing_polar():
     curve = [dict(angle=a, speed=v) for a, v in samples]
     view.set_data(dict(version="P3", tws=14, twa=60, actual=6.8, target=8, curve=curve))
     return view
+
+
+def race_start_line():
+    """核对船艏与起航线的相对位置，读出按目前预测到线时将提前或落后多少秒。
+
+    点击端点或用左右键查看端点坐标，按回车查看交线预测。不能拖动旗标或重设起航时刻。
+
+    明确早到或晚到，倒计时过零后保留符号，缺少端点时停用交线预测。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import RaceStartLine
+
+    view = RaceStartLine()
+    view.resize(640, 326)
+    view.set_config(positive="late", show_crossing=True)
+    stamp = datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc)
+    view.set_data(dict(port_end=(37.832, -122.405), starboard_end=(37.834, -122.387),
+                       bow=(37.827, -122.399), crossing=(37.833, -122.396),
+                       start=stamp+timedelta(seconds=112), now=stamp, delta=-8))
+    return view

@@ -2,6 +2,20 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M39": ("起航线与到线时间差", "Race start line"),
+    "instrument.M39.port_end": ("左端", "Port end"),
+    "instrument.M39.starboard_end": ("右端", "Starboard end"),
+    "instrument.M39.bow": ("船艏", "Bow"),
+    "instrument.M39.crossing": ("预计交点", "Crossing"),
+    "instrument.M39.start": ("起航时刻", "Start"),
+    "instrument.M39.now": ("当前时刻", "Now"),
+    "instrument.M39.delta": ("预计到线时间差", "Delta"),
+    "instrument.race_count": ("距起航", "Time to start"),
+    "instrument.race_eta": ("预计到线还剩", "Time to line"),
+    "instrument.race_early": ("预计提前", "Early"),
+    "instrument.race_late": ("预计落后", "Late"),
+    "instrument.race_exact": ("预计准时", "On time"),
+    "instrument.race_no_line": ("起航线不完整", "Incomplete line"),
     "instrument.M38": ("船速极图与目标船速", "Sailing polar"),
     "instrument.M38.version": ("极图版本", "Version"),
     "instrument.M38.tws": ("真风速", "True wind speed"),

@@ -370,4 +370,8 @@ def alternatives(code, initial):
         return (("仅右舷极图", {"curve": initial["curve"][8:], "twa": -60}),
                 ("左舷对比", {"twa": -60, "target": 7.4}), ("实测超量程", {"actual": 12}),
                 ("目标缺失", {"target": None}))
+    if code == "M39":
+        return (("起航后两秒", {"now": initial["start"].replace(second=54), "delta": 6}),
+                ("缺少右端", {"starboard_end": None}), ("准时到线", {"delta": 0}),
+                ("几何交点待定", {"crossing": None}))
     return ()
