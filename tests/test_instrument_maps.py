@@ -200,7 +200,93 @@ def check_requests():
     print("[通过] 超时迟到、错误分辨率和服务先销毁")
 
 
+def check_coverage():
+    from datetime import datetime, timezone, timedelta
+    from InstructionX_UIKit.components import AviationMapView, FrameMeta
+    w = AviationMapView()
+    p = Source()
+    w.set_provider(p)
+    now = datetime(2026,1,1,tzinfo=timezone.utc)
+    w.set_view_state(ViewState(surface_id="map",own=(37.8,-122.38),track=0,fix="GNSS",cycle="A",
+                               meta=FrameMeta(sampled_at=now)))
+    w.show()
+    QApplication.processEvents()
+    for options,status in ((dict(projection="Mercator"),"projection_mismatch"),(dict(datum="other"),"ref_mismatch"),
+                           (dict(center=(37.81,-122.38)),"view_mismatch"), (dict(status="partial"),"uncovered"),
+                           (dict(sampled_at=now+timedelta(milliseconds=501)), "time_skew"),
+                           (dict(cycle="B"),"cycle_mismatch"),(dict(surface_id="other"),"cycle_mismatch"),
+                           (dict(bearing=4),"view_mismatch"), (dict(status="no_license"),"no_license")):
+        w.refresh_surface()
+        state,num = p.calls[-1]
+        p.ready.emit(num,None,MapTransform.from_request(state,**options))
+        assert w.surface_status()==status, (status,w.surface_status())
+        assert w.position_at(w._face().center()) is None and w.map_transform() is None
+    w.refresh_surface()
+    state,num = p.calls[-1]
+    dpr = state["dpr"]
+    base = QImage(*(round(n*dpr) for n in state["size"]), QImage.Format_ARGB32)
+    base.setDevicePixelRatio(dpr)
+    base.fill(Qt.red)
+    p.ready.emit(num,base,MapTransform.from_request(state,status="partial",coverage=(
+        (37.70,-122.48),(37.90,-122.48),(37.90,-122.28),(37.70,-122.28))))
+    assert w.surface_status()=="partial"
+    assert w.position_at(w._face().center())==(37.8,-122.38)
+    assert w.position_at(w._face().topLeft()+QPointF(25,25)) is None
+    assert w.project((37.92,-122.38)) is None
+    delete(w)
+    delete(p)
+    print("[通过] 检查覆盖、图源、版本、中心、方向、投影、基准及时差")
+
+
+def check_r24():
+    page = _create("R24")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.leg_selected.connect(seen.append)
+    frame = view.view_state()
+    assert view.map_transform() and view.map_transform().bearing == 82
+    a,b = [view.project(pt) for pt in frame["flight_plan"][1:3]]
+    QTest.mouseClick(view,Qt.LeftButton,pos=((a+b)/2).toPoint())
+    assert seen == [1] and view.view_state() is frame
+    for key,angle in ((Qt.Key_N,0),(Qt.Key_H,86),(Qt.Key_T,82)):
+        QTest.keyClick(view,key)
+        assert view.map_transform().bearing==angle and view.selected_leg()==1 and view.config()["range_nm"]==18
+        point = frame["flight_plan"][1]
+        back = view.position_at(view.project(point))
+        assert all(isclose(x,y,abs_tol=1.e-8) for x,y in zip(back,point))
+    QTest.keyClick(view,Qt.Key_PageDown)
+    assert seen[-1]==2 and view.view_state()["active_leg"]==1
+    start = view._face().center().toPoint()
+    end = start+QPoint(45,-18)
+    expected = view.position_at(QPointF(start-(end-start)))
+    QTest.mousePress(view, Qt.LeftButton, pos=start)
+    QTest.mouseMove(view, end)
+    assert view.center_position()==frame["own"]
+    QTest.mouseRelease(view, Qt.LeftButton, pos=end)
+    assert all(abs(x-y)<.003 for x,y in zip(view.center_position(),expected))
+    QTest.keyClick(view, Qt.Key_Home)
+    assert view.center_position()==frame["own"]
+    lab.choices.setCurrentIndex(1)
+    assert view._text("map_estimated")==view._fix()
+    for n, status in ((2,"map_no_position"),(3,"no_license"),(4,"stale"),(5,"map_no_direction")):
+        lab.choices.setCurrentIndex(n)
+        assert not view.map_transform() and view.surface_status()==status
+        QTest.keyClick(view,Qt.Key_Return)
+        assert view._details and view._route and not grab(view).isNull()
+        QTest.keyClick(view,Qt.Key_Escape)
+    lab.restore()
+    assert view.map_transform() and view.selected_leg() is None
+    delete(page)
+    print("[通过] R24 航空移动地图")
+
+
 def main():
+    check_r24()
+    check_coverage()
     check_requests()
     check_demo_region()
     check_transform()
