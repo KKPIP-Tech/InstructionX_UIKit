@@ -2308,7 +2308,8 @@ class ManOverboardMarker(DataLayer):
         if not self._value("event_id"):
             return self._text("M16")+" · "+self._text(self.quality("event_id"))
         return " · ".join([self._value("event_id"), self._value("source") or self._text("unknown"),
-                           *(self._description(k, True) for k in self._records())])
+                           *(self._description(k, True) for k in self._records()
+                             if self._selected is None or k == self._selected)])
 
     def _choose(self, key):
         self._selected = key
@@ -2318,6 +2319,10 @@ class ManOverboardMarker(DataLayer):
         self.event_selected.emit(event_id)
 
     def _input(self, event):
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape and self._selected is not None:
+            self._deselect()
+            self._update()
+            return True
         pts = self._points()
         if not pts:
             return False
@@ -2343,9 +2348,6 @@ class ManOverboardMarker(DataLayer):
                     self._choose(keys[(keys.index(self._selected)+step)%len(keys)])
                 elif key in (Qt.Key_Return, Qt.Key_Enter):
                     self._expanded = not self._expanded
-                    self._update()
-                elif key == Qt.Key_Escape:
-                    self._deselect()
                     self._update()
                 else:
                     return False
