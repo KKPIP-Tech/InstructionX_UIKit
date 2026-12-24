@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..i18n import bind_default, default_text, watch
+from ..i18n import bind_anchor, bind_default, default_text, watch
 from .._screen import window_screen
 from ..theme import T, ThemeManager, set_property
 from ._popup_anchor import PopupAnchor
@@ -80,6 +80,7 @@ class Popconfirm(QFrame):
         # 一圈矩形色块）。本组件只由 paintEvent 绘制，明确交回背景控制权。
         self.setAttribute(Qt.WA_NoSystemBackground)
         self._anchor = anchor
+        bind_anchor(self, anchor)
         self._follow = PopupAnchor(self, self._reposition)
         self._on_result = on_result
         self._arrow_x = _ARROW_W * 2
@@ -224,6 +225,8 @@ QLabel[uikPc="title"] {{
 
     def _retranslate(self):
         self._icon.setPixmap(_type_icon("warning", T("color.warning"), context=self))
+        if self.isVisible():
+            self._reposition()
         self.update()
 
     def paintEvent(self, event) -> None:
