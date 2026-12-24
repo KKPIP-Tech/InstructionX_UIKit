@@ -153,4 +153,7 @@ def alternatives(code, initial):
         return (("仅有液位", {"tanks": [dict(initial["tanks"][0], volume=None), *initial["tanks"][1:]]}),
                 ("标定溢出", {"tanks": [*initial["tanks"][:3], dict(initial["tanks"][3], volume=28)]}),
                 ("舱柜重排", {"tanks": list(reversed(initial["tanks"]))}))
+    if code == "M32":
+        return (("左舷横倾", {"heel": -9.2}), ("周期缺测", {"period": None}),
+                ("超出弧尺", {"heel": 33, "starboard_peak": 37}), ("横倾仪失效", {"heel": None}))
     return ()
