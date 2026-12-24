@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "M16": ("nautical_chart_view", "man_overboard_marker", "ManOverboardMarker", "人员落水标记（MOB）"),
     "A13": ("airspeed", "mach_readout", "MachReadout", "马赫数与限制标记（M）"),
     "R17": ("marine_radar", "target_trail_layer", "TargetTrailLayer", "尾迹与历史位置"),
     "R10": ("aviation_map_view", "datalink_weather_layer", "DatalinkWeatherLayer", "数据链天气图层"),
@@ -95,6 +96,11 @@ def sections_for(key):
         layer = view.layers()[-1]
         if code == "A08":
             _director_options(section, layer)
+        elif code == "M16":
+            _layer_samples(section, layer, (
+                ("仅有初始位置", {"latest": None, "updated_at": None}),
+                ("迟到的定位", {"updated_at": layer.data()["at"].replace(hour=13)}),
+                ("无覆盖位置", {"latest": (37.08, -122.63)})))
         elif code == "A13":
             _layer_samples(section, layer, (
                 ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),

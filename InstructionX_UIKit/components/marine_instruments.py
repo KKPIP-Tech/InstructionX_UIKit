@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from math import cos, degrees, hypot, radians, sin, tan
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument, PanelInstrument
@@ -15,6 +15,7 @@ from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import finite, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
 from .._instruments.axis import AxisSelection
+from .._instruments.layers import DataLayer
 from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
 from .._instruments.systems import tank
@@ -2242,3 +2243,152 @@ class KeelClearanceProfile(SampleCurve, DataInstrument):
             p.setBrush(ink("bg.base"))
             p.setPen(pen("instrument.draft", 3))
             p.drawEllipse(disc(point, 7))
+
+
+class ManOverboardMarker(DataLayer):
+    """只读位置记录。初始点和更新时间独立检查，不发送任何求救或设备操作命令。"""
+
+    event_selected = Signal(str, arguments=["event_id"])
+    _title = "M16"
+    _hosts = ("R14",)
+    _fields = {"event_id": "str", "initial": "point", "at": "datetime", "latest": "point?", "updated_at": "datetime?", "source": "str"}
+    _defaults = {"show_link": True, "time_zone": "UTC"}
+
+    def __init__(self):
+        self._selected = None
+        self._expanded = False
+        self._identity = None
+        super().__init__()
+
+    def _validate_config(self, options):
+        if not isinstance(options["time_zone"], str):
+            raise ValueError("时区名必须为字符串")
+        _zone(options["time_zone"])
+
+    def _deselect(self):
+        self._selected = None
+        self._expanded = False
+
+    def _changed(self):
+        key = self._value("event_id"), self._value("at")
+        if self._identity != key or self._selected not in self._records():
+            self._deselect()
+        self._identity = key
+
+    def _records(self):
+        if not self._value("event_id"):
+            return {}
+        result = {}
+        first = self._value("at")
+        for k, field in (("initial", "at"), ("latest", "updated_at")):
+            point, at = self._value(k), self._value(field)
+            if point is None or self._channels.readings[k].reference not in ("", "WGS84"):
+                continue
+            if k == "latest" and (at is None or first is None or at < first):
+                continue
+            result[k] = point, at
+        return result
+
+    def _points(self):
+        host = self._host()
+        if host is None or host.map_transform() is None:
+            return {}
+        return {k: pos for k, (point, at) in self._records().items() if (pos := host.project(point)) is not None}
+
+    def _description(self, key, full=False):
+        point, stamp = self._records()[key]
+        when = stamp.astimezone(_zone(self._config["time_zone"])) if stamp else None
+        time = when.strftime("%Y-%m-%d %H:%M:%S %Z" if full else "%H:%M:%S") if when else self._text("missing")
+        name = self._text(key, self._text("M16."+key))
+        if full:
+            return " · ".join((name, time, " ".join(coordinates(self, point, "dd"))))
+        return name+"  "+time
+
+    def _summary(self):
+        if not self._value("event_id"):
+            return self._text("M16")+" · "+self._text(self.quality("event_id"))
+        return " · ".join([self._value("event_id"), self._value("source") or self._text("unknown"),
+                           *(self._description(k, True) for k in self._records())])
+
+    def _choose(self, key):
+        self._selected = key
+        self._expanded = False
+        event_id = self._value("event_id")
+        self._update()
+        self.event_selected.emit(event_id)
+
+    def _input(self, event):
+        pts = self._points()
+        if not pts:
+            return False
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            def distance(key):
+                v = event.position()-pts[key]
+                return hypot(v.x(), v.y())
+            nearest = min(pts, key=distance)
+            if distance(nearest) <= self._host()._hit_size()/2:
+                self._choose(nearest)
+                return True
+            self._deselect()
+            self._update()
+        elif event.type() == QEvent.KeyPress:
+            key = event.key()
+            if key == Qt.Key_M and event.modifiers() == Qt.NoModifier:
+                self._choose(next(iter(pts)))
+                return True
+            if self._selected in pts:
+                if key in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Down, Qt.Key_Right):
+                    step = 1 if key in (Qt.Key_Down, Qt.Key_Right) else -1
+                    keys = tuple(pts)
+                    self._choose(keys[(keys.index(self._selected)+step)%len(keys)])
+                elif key in (Qt.Key_Return, Qt.Key_Enter):
+                    self._expanded = not self._expanded
+                    self._update()
+                elif key == Qt.Key_Escape:
+                    self._deselect()
+                    self._update()
+                else:
+                    return False
+                return True
+        return False
+
+    def _paint(self, p):
+        points = self._points()
+        face = self._host()._face()
+        if len(points) == 2 and self._config["show_link"]:
+            p.setPen(pen("instrument.draft", 2, dashed=True))
+            p.drawLine(points["initial"], points["latest"])
+        for key, pos in points.items():
+            role = "danger" if key == "initial" else "instrument.draft"
+            p.setPen(pen(role, 2.5))
+            p.setBrush(ink("bg.base"))
+            if key == "initial":
+                for angle in (0, 90):
+                    p.drawLine(polar(pos, -16, angle), polar(pos, 16, angle))
+                p.drawEllipse(disc(pos, 10))
+            else:
+                p.drawPolygon(QPolygonF([polar(pos, 10, a) for a in (0, 90, 180, 270)]))
+            if key == self._selected:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(pen("focus", 2))
+                p.drawEllipse(disc(pos, 20))
+            if face.width() >= 430:
+                x = max(face.left(), min(face.right()-152, pos.x()-76))
+                target = QRectF(x, pos.y()+(22 if key == "initial" else -46), 152, 24)
+                if face.contains(target):
+                    p.fillRect(target, ink("bg.base", .94))
+                    label(p, target, self._description(key), role, "sm", weight="medium")
+        if self._selected in points:
+            h = 72 if self._expanded else 30
+            align_top = points[self._selected].y() > face.center().y()
+            left = 56 if align_top else 4
+            y = face.top()+4 if align_top else face.bottom()-h-4
+            box = QRectF(face.left()+left, y, face.width()-left-4, h)
+            p.fillRect(box, ink("bg.elevated", .97))
+            line = QRectF(box.x(), box.y(), box.width(), 24)
+            label(p, line, self._value("event_id")+"  ·  "+(self._value("source") or self._text("unknown")),
+                  weight="semibold")
+            if self._expanded:
+                values = self._records()[self._selected]
+                label(p, line.translated(0, 22), self._description(self._selected), "text.secondary", "sm")
+                label(p, line.translated(0, 44), "  ".join(coordinates(self, values[0], "dd")))
