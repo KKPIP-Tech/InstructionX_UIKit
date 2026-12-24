@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "BilgeMonitor.set_data": "space:str, high:bool?, level:cm?, pump:str, pump_fault:bool?",
     "MarineSwitchboard.set_frame": "generators:{id:str, bus:str, breaker:str, power:kw}[], buses:{id:str, volts:v, frequency:hz}[], tie:str",
     "MarineFuelEndurance.set_data": "flow:l_h, available:l, capacity:l, hours:h?, range_nm:nm?, speed_ref:str",
     "ShaftPower.set_data": "shaft_id:str, speed:rpm?, torque:kn_m?, power:kw?",

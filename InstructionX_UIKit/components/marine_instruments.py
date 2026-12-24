@@ -2951,3 +2951,89 @@ class MarineSwitchboard(RecordRows, PanelInstrument):
         p.drawRoundedRect(boxes[self._selected].adjusted(1, 1, -1, -1), T("radius.sm"), T("radius.sm"))
         label(p, QRectF(8, area.bottom()-self._foot_height, area.width()-16, self._foot_height),
               self._summary() if self._expanded else self._heading(), "text.secondary")
+
+
+class BilgeMonitor(DeviceSelector, DataInstrument):
+    """高位开关与模拟液位相互独立。泵状态由外部反馈，浏览不会触发设备动作。"""
+
+    space_selected = Signal(str, arguments=["space"])
+    _title = "M31"
+    _fields = {"space": "str", "high": "bool?", "level": "cm?", "pump": "str", "pump_fault": "bool?"}
+    _defaults = {"show_section": True, "scale_cm": 60, "spaces": ()}
+    _limits = {"scale_cm": (.01, 1e6)}
+    _device_key, _device_list, _device_signal = "space", "spaces", "space_selected"
+    _preferred, _minimum = (572, 286), (210, 212)
+
+    def _fraction(self):
+        level = self._value("level", trusted=True)
+        if level is not None and 0 <= level <= self._config["scale_cm"]:
+            return level/self._config["scale_cm"]
+        return None
+
+    def _format(self, key):
+        v = self._value(key, trusted=True)
+        if v is None:
+            return self._text(self.quality(key))
+        if key == "high":
+            return self._text("bilge_trip" if v else "bilge_clear")
+        if key == "pump_fault":
+            return self._text("feedback_fault" if v else "feedback_ok")
+        if key == "pump" and v in ("running", "stopped"):
+            return self._text("pump_"+v)
+        if key == "level" and self._fraction() is None:
+            return self._text("out_of_range")+"  "+super()._format(key)
+        return super()._format(key)
+
+    def _section(self, p, box):
+        sump = box.adjusted(40, 24, -box.width()*.38, -18)
+        tank(p, sump, self._fraction())
+        for i in range(5):
+            y = sump.bottom()-i*sump.height()/4
+            p.setPen(pen("text.secondary"))
+            p.drawLine(QPointF(sump.left()-5, y), QPointF(sump.left(), y))
+            label(p, QRectF(box.left(), y-10, 32, 20), f"{self._config['scale_cm']*i/4:g}", "text.secondary", "xs")
+        state = self._value("high", trusted=True)
+        role = "instrument.draft" if state is True else "text.secondary"
+        indicator = QRectF(sump.x(), box.top(), sump.width(), 22)
+        label(p, indicator, self._name("high")+" · "+self._format("high"), role, "sm", weight="medium")
+        middle = QPointF(box.right()-box.width()*.17, sump.center().y())
+        active = self._value("pump", trusted=True)
+        fault = self._value("pump_fault", trusted=True)
+        role = "danger" if fault else "instrument.actual" if active == "running" else "text.secondary"
+        pipe = QPolygonF([sump.center()+QPointF(0, sump.height()*.4),
+                          QPointF(sump.center().x(), sump.bottom()-38),
+                          QPointF(middle.x(), sump.bottom()-38), QPointF(middle.x(), sump.top()),
+                          QPointF(box.right()-4, sump.top())])
+        p.setPen(pen("bg.base", 5))
+        p.drawPolyline(pipe)
+        p.setPen(pen(role, 2, dashed=active is None))
+        p.drawPolyline(pipe)
+        p.setBrush(ink("bg.elevated"))
+        p.drawEllipse(disc(middle, 18))
+        if active == "running":
+            marker(p, middle, 180, -8, 8, role=role)
+        else:
+            label(p, disc(middle, 16), self._text("pump_symbol") if active else "?", role)
+        label(p, QRectF(sump.right(), sump.bottom(), box.right()-sump.right(), 20),
+              self._name("pump"), role, "sm")
+
+    def _draw(self, p, area):
+        tab = self._device_tab(p)
+        gap = T("layout.inline.gap")
+        box = area.adjusted(gap, tab.bottom()+4, -gap, -gap)
+        wide = self._config["show_section"] and area.width() >= 446
+        if wide:
+            self._section(p, box.adjusted(0, 0, -188, 0))
+            box.setLeft(box.right()-172)
+        for i, k in enumerate(("level", "high", "pump", "pump_fault")):
+            row = QRectF(box.x(), box.top()+i*box.height()/4, box.width(), box.height()/4)
+            v = self._value(k, trusted=True)
+            role = ("danger" if k == "pump_fault" and v else "instrument.draft" if k == "high" and v
+                    else "instrument.actual" if k == "pump" and v == "running" else "text.primary")
+            if row.height() >= 48 and wide:
+                readout(self, p, row, k, role=role, wide=False)
+            else:
+                label(p, row.adjusted(0, 0, -row.width()*.56, 0), self._name(k), "text.secondary", "sm",
+                      align=Qt.AlignLeft)
+                label(p, row.adjusted(row.width()*.44, 0, 0, 0), self._format(k), role,
+                      align=Qt.AlignRight, weight="medium")

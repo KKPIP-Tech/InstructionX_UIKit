@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M31": ("舱底水监测", "Bilge monitor"),
+    "instrument.M31.space": ("舱位", "Space"),
+    "instrument.M31.high": ("高位开关", "High"),
+    "instrument.M31.level": ("当前液位", "Level"),
+    "instrument.M31.pump": ("排水泵", "Pump"),
+    "instrument.M31.pump_fault": ("泵故障", "Pump fault"),
+    "instrument.bilge_trip": ("触发", "Tripped"),
+    "instrument.bilge_clear": ("未触发", "Clear"),
+    "instrument.pump_running": ("运行中", "Running"),
+    "instrument.pump_stopped": ("停止", "Stopped"),
+    "instrument.feedback_fault": ("故障", "Fault"),
+    "instrument.feedback_ok": ("正常", "Normal"),
     "instrument.M28": ("发电机与母线负载", "Marine switchboard"),
     "instrument.M28.generators": ("发电机", "Generators"),
     "instrument.M28.buses": ("母线", "Buses"),

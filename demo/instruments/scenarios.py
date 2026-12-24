@@ -271,4 +271,7 @@ def alternatives(code, initial):
                 ("断路器反馈丢失", {"generators": [initial["generators"][0],
                                                 dict(initial["generators"][1], breaker=None)]}),
                 ("一段多机", {"generators": [*initial["generators"], dict(id="G3", bus="A", breaker="open", power=0)]}))
+    if code == "M31":
+        return (("仅开关反馈", {"space": "ER2", "level": None, "pump": "stopped"}),
+                ("泵故障", {"pump": "stopped", "pump_fault": True}), ("高位信号未知", {"high": None}))
     return ()

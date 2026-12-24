@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M31": ("bilge_monitor", "BilgeMonitor", "舱底水监测", ("M29",)),
     "M28": ("marine_switchboard", "MarineSwitchboard", "发电机与母线负载", ("M26",)),
     "M27": ("marine_fuel_endurance", "MarineFuelEndurance", "燃油消耗与续航", ("M02", "M26", "M29")),
     "M25": ("shaft_power", "ShaftPower", "轴系扭矩与功率", ("M11", "M23")),
