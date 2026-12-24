@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_default, bind_text, default_text
 from ..icons import get_icon
 from ..theme import T, ThemeManager, set_font, set_property
 from .list_view import ListWidget
@@ -86,8 +87,8 @@ class Transfer(QWidget):
     #: 目标列表变化信号（参数为目标条目文案列表）
     changed = Signal(list)
 
-    def __init__(self, items=(), source_title: str = "源列表",
-                 target_title: str = "目标列表", parent=None):
+    def __init__(self, items=(), source_title: str = default_text("transfer.source"),
+                 target_title: str = default_text("transfer.target"), parent=None):
         super().__init__(parent)
         set_property(self, "role", "plain")
         self._source_title = self._make_title(source_title)
@@ -110,8 +111,10 @@ class Transfer(QWidget):
             btn.hovered_changed.connect(lambda _h: self._apply_btn_icons())
         self._apply_btn_icons()
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
-        self._btn_right.setToolTip("移动选中项到目标列表")
-        self._btn_left.setToolTip("移动选中项回源列表")
+        for button, key in ((self._btn_right, "transfer.move_to"),
+                            (self._btn_left, "transfer.move_back")):
+            bind_text(button, key, "toolTip")
+            bind_text(button, key, "accessibleName")
         self._btn_right.clicked.connect(lambda: self._move(self._source, self._target))
         self._btn_left.clicked.connect(lambda: self._move(self._target, self._source))
         self._source.itemDoubleClicked.connect(
@@ -144,10 +147,10 @@ class Transfer(QWidget):
         if items:
             self.set_items(items, emit=False)
 
-    @staticmethod
-    def _make_title(text: str) -> QLabel:
+    def _make_title(self, text: str) -> QLabel:
         """面板标题：次要色 + 左缘缩进一个内边距单位，与列表文字对齐。"""
-        label = QLabel(text)
+        label = QLabel(self)
+        bind_default(label, text)
         set_property(label, "role", "secondary")
         set_font(label, "sm", "medium")
         label.setStyleSheet(
@@ -201,8 +204,8 @@ class Transfer(QWidget):
 
     def set_titles(self, source_title: str, target_title: str) -> None:
         """修改左右列表标题。"""
-        self._source_title.setText(source_title)
-        self._target_title.setText(target_title)
+        bind_default(self._source_title, source_title)
+        bind_default(self._target_title, target_title)
 
     # ------------------------------------------------------------------
     # 移动按钮图标
