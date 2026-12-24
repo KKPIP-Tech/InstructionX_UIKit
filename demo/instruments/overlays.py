@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "M37": ("nautical_chart_view", "sailing_laylines", "SailingLaylines", "左右舷换舷线（Laylines）"),
     "C10": ("engine_cluster", "channel_comparison", "ChannelComparison", "多设备对比"),
     "C08": ("baro_altitude", "reference_badge", "ReferenceBadge", "单位与基准标记"),
     "R19": ("marine_radar", "radar_zone_layer", "RadarZoneLayer", "警戒区与捕获区"),
@@ -189,6 +190,11 @@ def sections_for(key):
                     dict(id="C", value=860, state="valid", unit="rpm"),
                     dict(id="B", value=103, state="valid"),
                     dict(id="D", value=33, state="stale")]})))
+        elif code == "M37":
+            _layer_samples(section, layer, (
+                ("仅左舷预测", {"starboard": []}),
+                ("模型过期", {"model_at": components.Reading(layer.data()["model_at"], ttl_s=0)}),
+                ("换舷时刻待定", {"port_at": None, "starboard_at": None})))
         elif code == "A13":
             _layer_samples(section, layer, (
                 ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),

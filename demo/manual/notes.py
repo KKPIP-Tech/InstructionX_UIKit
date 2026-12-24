@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SailingLaylines": {"tack_selected": "点击线段或按左右键选受风舷，突出对应折点和时刻。模型过期后撤下预测线，不改变航路点。"},
     "WaveConditions": {"observation_inspected": "点击波向环或按回车查看方向约定和观测时刻。无有效波向时隐藏箭头，保留波高与周期。"},
     "BallastFlowDiagram": {"node_selected": "点击或用方向键选择泵阀，突出其相邻管段并查看反馈。点选设备不触发启停或开关操作。"},
     "AzimuthThruster": {"unit_selected": "点选设备或用左右键切换推进器，突出设备位置和箭头含义。不能通过拖动箭头改变推进方位。"},

@@ -2699,6 +2699,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 
 `direction` 分别使用 `from` 和 `to` 表示来向和传播方向，`ref` 使用 T 或 M。环缘标记给定方位，中心箭头按波浪实际传播方向绘制。点击圆盘或按回车检查来源，Esc 返回。无有效方向时仍可读取波高、峰值周期和带时区的观测时刻。
 
+#### SailingLaylines · 左右舷换舷线（Laylines）（M37）
+
+比较左右舷受风时到达目标点的预测路径，识别换舷位置和预计时刻。
+
+- 使用 `set_data(DataMap)` 发布 `target:point, port:point[], starboard:point[], port_at:datetime?, starboard_at:datetime?, model_at:datetime`。
+- 用 `set_config(show_tacks=True, time_zone="UTC")` 配置显示。
+- `tack_selected(side: str)`。点击线段或按左右键选受风舷，突出对应折点和时刻。模型过期后撤下预测线，不改变航路点。
+
+在 `NauticalChartView` 上挂载 `SailingLaylines()`。按行进顺序传入两条 WGS84 路径，终点省略时自动连接 `target`，目标前最后一点为换舷点。左右键分别选择左、右舷受风，也可点击路径。Esc 取消选择。由提供方给 `model_at` 添加 `Reading` 有效期，过期只保留独立目标。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

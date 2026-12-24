@@ -4595,3 +4595,174 @@ class WaveConditions(DataInstrument):
             readout(self, p, cell, field, wide=wide,
                     caption=self._format("direction") if field == "angle" else None,
                     role="instrument.actual" if field == "height" else "text.primary")
+
+
+class SailingLaylines(DataLayer):
+    """海图上的受风舷预测。仅显示宿主给出的路径，独立保留已配准的目标。"""
+
+    tack_selected = Signal(str, arguments=["side"])
+    _title = "M37"
+    _hosts = ("R14",)
+    _fields = {"target": "point", "port": "point[]", "starboard": "point[]", "port_at": "datetime?", "starboard_at": "datetime?", "model_at": "datetime"}
+    _defaults = {"show_tacks": True, "time_zone": "UTC"}
+
+    def __init__(self):
+        self._selected = None
+        super().__init__()
+
+    def _validate_config(self, options):
+        _zone(options["time_zone"])
+
+    def _deselect(self):
+        self._selected = None
+
+    def _changed(self):
+        if self._selected not in self._paths():
+            self._deselect()
+
+    def _target(self):
+        if self._channels.readings["target"].reference in ("", "WGS84"):
+            return self._value("target")
+
+    def _paths(self):
+        target = self._target()
+        if not target or not self._value("model_at"):
+            return {}
+        paths = {}
+        for side in ("port", "starboard"):
+            if self._channels.readings[side].reference not in ("", "WGS84"):
+                continue
+            points = []
+            for item in sequence(self._value(side)):
+                pt, _ = member(item, "point", self._now(), trusted=True)
+                if pt is None or getattr(item, "reference", "") not in ("", "WGS84"):
+                    points.clear()
+                    break
+                if not points or points[-1] != pt:
+                    points.append(pt)
+            if points and points[-1] != target:
+                points.append(target)
+            if len(points) >= 2:
+                paths[side] = tuple(points)
+        return paths
+
+    def _geometry(self):
+        host = self._host()
+        if not host or not host.map_transform() or not self._target():
+            return None, {}
+        target = host.project(self._target())
+        lines = {}
+        if target is not None:
+            for side, path in self._paths().items():
+                points = tuple(host.project(pt) for pt in path)
+                if all(pt is not None for pt in points):
+                    lines[side] = points
+        return target, lines
+
+    def _name(self, key):
+        return self._text(key, self._text("M37."+key))
+
+    def _when(self, key):
+        stamp = self._value(key)
+        if not stamp:
+            return self._text(self.quality(key))
+        return stamp.astimezone(_zone(self._config["time_zone"])).strftime("%H:%M %Z")
+
+    def _side_text(self, side):
+        name = self._name(side)
+        return name+"  "+self._when(side+"_at") if self._config["show_tacks"] else name
+
+    def _summary(self):
+        parts = [self._name("model_at")+"  "+self._when("model_at")]
+        if self._target():
+            parts.insert(0, self._name("target")+"  "+" ".join(coordinates(self, self._target(), "dd")))
+        paths = self._paths()
+        if self._selected in paths:
+            parts.append(self._side_text(self._selected))
+        else:
+            parts.extend(self._side_text(side) for side in paths)
+        return "  ·  ".join(parts)
+
+    def _select(self, side):
+        self._selected = side
+        self._update()
+        self.tack_selected.emit(side)
+
+    @staticmethod
+    def _distance(pos, start, end):
+        ab = end-start
+        t = QPointF.dotProduct(pos-start, ab)/max(1.e-9, QPointF.dotProduct(ab, ab))
+        offset = pos-start-ab*max(0, min(t, 1))
+        return hypot(offset.x(), offset.y())
+
+    def _input(self, event):
+        if event.type() not in (QEvent.KeyPress, QEvent.MouseButtonPress):
+            return False
+        _, lines = self._geometry()
+        if not lines:
+            return False
+        if event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Escape and self._selected is not None:
+                self._deselect()
+                self._update()
+                return True
+            side = {Qt.Key_Left: "port", Qt.Key_Right: "starboard"}.get(event.key())
+            if side in lines and event.modifiers() == Qt.NoModifier:
+                self._select(side)
+                return True
+        elif event.button() == Qt.LeftButton:
+            distances = [(self._distance(event.position(), a, b), side)
+                         for side, pts in self._shown(lines) for a, b in zip(pts, pts[1:])]
+            distance, side = min(distances)
+            if distance <= self._host()._hit_size()/2:
+                self._select(side)
+                return True
+            self._deselect()
+            self._update()
+        return False
+
+    def _shown(self, lines):
+        if self._host().width() < 390 and self._selected in lines:
+            return ((self._selected, lines[self._selected]),)
+        return tuple(lines.items())
+
+    def _paint(self, p):
+        target, lines = self._geometry()
+        if target is None:
+            return
+        face = self._host()._face()
+        for side, points in self._shown(lines):
+            role = "danger" if side == "port" else "success"
+            selected = self._selected == side
+            for i, (a, b) in enumerate(zip(points, points[1:])):
+                p.setPen(pen(role, 4 if selected else 2, i < len(points)-2))
+                p.drawLine(a, b)
+            turn = points[-2]
+            if self._config["show_tacks"]:
+                p.setPen(pen(role, 2))
+                p.setBrush(ink("bg.base"))
+                p.drawPolygon(QPolygonF([polar(turn, 10 if selected else 7, a) for a in (0, 90, 180, 270)]))
+            if face.width() >= 380:
+                w = min(174, face.width()/2-8)
+                x = turn.x()-w-14 if side == "port" else turn.x()+14
+                box = QRectF(max(face.x(), min(face.right()-w, x)), turn.y()-12, w, 24)
+                if face.contains(box):
+                    p.fillRect(box, ink("bg.elevated", .96))
+                    label(p, box, self._side_text(side), role, "sm", weight="semibold")
+        p.setPen(pen("text.primary", 2))
+        p.setBrush(ink("bg.base"))
+        p.drawEllipse(disc(target, 6))
+        high = target.y() < face.top()+64
+        pole = QPointF(1, 0) if high else QPointF(0, -1)
+        flag = QPointF(0, 1) if high else QPointF(1, 0)
+        p.drawLine(target+pole*6, target+pole*30)
+        p.setBrush(ink("text.primary"))
+        p.drawPolygon(QPolygonF([target+pole*y+flag*x for x, y in ((0, 30), (16, 25), (0, 20))]))
+        y = face.top()+4 if target.y() > face.top()+38 else face.bottom()-64
+        box = QRectF(face.x()+56, y, face.width()-60, 26)
+        p.fillRect(box, ink("bg.elevated", .96))
+        names = [self._side_text(side) for side, _ in self._shown(lines)
+                 if side == self._selected or face.width() < 380 and self._selected not in lines]
+        if not names or face.width() > 430:
+            names.append(self._name("model_at")+"  "+self._when("model_at"))
+        label(p, box, "   ·   ".join(names), "text.primary", "sm", weight="medium")

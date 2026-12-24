@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M37": ("左右舷换舷线（Laylines）", "Sailing laylines"),
+    "instrument.M37.target": ("目标", "Target"),
+    "instrument.M37.port": ("左舷受风", "Port tack"),
+    "instrument.M37.starboard": ("右舷受风", "Starboard tack"),
+    "instrument.M37.port_at": ("左舷换舷时刻", "Port at"),
+    "instrument.M37.starboard_at": ("右舷换舷时刻", "Starboard at"),
+    "instrument.M37.model_at": ("模型时刻", "Model at"),
     "instrument.M35": ("波高、波向与周期", "Wave conditions"),
     "instrument.M35.height": ("有效波高", "Significant wave height"),
     "instrument.M35.period": ("峰值周期", "Peak period"),

@@ -488,3 +488,30 @@ def channel_comparison():
     layer.set_data(dict(metric="发动机转速比", unit="%", channels=channels))
     layer.set_selected_id("B")
     return view
+
+
+def sailing_laylines():
+    """比较左右舷受风时到达目标点的预测路径，识别换舷位置和预计时刻。
+
+    点击线段或按左右键选受风舷，突出对应折点和时刻。模型过期后撤下预测线，不改变航路点。
+
+    两侧分别标明受风舷。预测过期后隐藏延伸线，保留原目标点。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import NauticalChartView, SailingLaylines
+    from demo.instruments.map_provider import BayProvider
+
+    view = NauticalChartView()
+    view.resize(672, 390)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="north", follow=False)
+    view.set_view_state(dict(surface_id="SF Bay", center=(37.832, -122.395), scale=154000,
+                             projection="Mercator", revision=8, own=(37.815, -122.395), heading=41, track=48))
+    stamp = datetime(2026, 6, 12, 14, 32, 8, tzinfo=timezone.utc)
+    layer = view.add_layer(SailingLaylines())
+    layer.set_config(show_tacks=True, time_zone="UTC")
+    boat = view.view_state()["own"]
+    layer.set_data(dict(target=(37.850, -122.395), port=[boat, (37.831, -122.419)],
+                        starboard=[boat, (37.831, -122.374)], model_at=stamp,
+                        port_at=stamp+timedelta(minutes=6), starboard_at=stamp+timedelta(minutes=9)))
+    return view
