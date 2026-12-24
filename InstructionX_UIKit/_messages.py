@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.link_state": ("链路状态", "Link state"),
+    "instrument.A48": ("遥测与控制链路（C2）", "Drone telemetry and control links"),
+    "instrument.A48.directions": ("链路方向", "Directions"),
+    "instrument.A48.age": ("心跳时龄", "Age"),
+    "instrument.A48.loss": ("丢包率", "Loss"),
+    "instrument.A48.rssi": ("信号强度", "Rssi"),
+    "instrument.A48.unit": ("强度单位", "Unit"),
+    "instrument.A48.window": ("统计窗", "Window"),
+    "instrument.drone_uplink": ("上行", "Uplink"),
+    "instrument.drone_downlink": ("下行", "Downlink"),
     "instrument.A47": ("总距、周期变距与脚蹬位置", "Rotorcraft control positions"),
     "instrument.A47.collective": ("总距", "Collective"),
     "instrument.A47.lateral": ("横向周期", "Lateral"),

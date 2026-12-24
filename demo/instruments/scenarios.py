@@ -336,4 +336,8 @@ def alternatives(code, initial):
     if code == "A47":
         return (("周期杆居中", {"lateral": 0, "forward": 0}),
                 ("脚蹬全行程", {"pedals": 100}), ("纵向通道失效", {"forward": None}))
+    if code == "A48":
+        return (("上行中断", {"age": [None, 130], "loss": [100, 1.5], "rssi": [None, -74]}),
+                ("下行中断", {"age": [85, Reading(130, quality="stale")]}),
+                ("强度未标定", {"unit": None, "rssi": [81, 58]}))
     return ()
