@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "HSI.set_data": "heading:deg, course:deg, source:str, deviation:float, full:float, unit:str, flag:str, reference:str",
     "Airspeed.set_data": "ias:kt",
     "Attitude.set_data": "pitch:deg, roll:deg",
     "BaroAltitude.set_data": "altitude:ft, pressure_mode:str, pressure_setting:hpa",

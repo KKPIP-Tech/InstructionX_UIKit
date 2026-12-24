@@ -381,3 +381,20 @@ def primary_flight_display():
     )
     view.set_frame(frame)
     return view
+
+
+def hsi():
+    """从航向、航道线和偏差杆之间的相对位置看清导航源给出的偏离量。
+
+    只读。聚焦航道或悬停偏差杆时展开满偏量、单位及导航源。切回简图保留当前数据源。
+
+    切换来源同步刷新标识和灵敏度。偏差失效时仍可保留有效航向。
+    """
+    from InstructionX_UIKit.components import HSI
+
+    view = HSI()
+    view.resize(600, 310)
+    view.set_config(dot_count=2, show_course_tail=True)
+    view.set_data({"heading": 82, "course": 100, "source": "VOR1", "deviation": 2,
+                   "full": 10, "unit": "deg", "flag": "TO", "reference": "M"})
+    return view
