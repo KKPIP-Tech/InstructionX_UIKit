@@ -259,7 +259,9 @@ def _checked_texts(texts):
             raise KeyError(key)
         if not isinstance(text, str):
             raise TypeError(f"{key} 的文案须为字符串")
-        fields = {name: spec for _, name, spec, _ in formatter.parse(MESSAGES[key][0]) if name}
+        # 不同语言可省略字段，例如英文页码后缀显示总页数，中文仅显示量词。
+        fields = {name: spec for template in MESSAGES[key]
+                  for _, name, spec, _ in formatter.parse(template) if name}
         for _, name, spec, conversion in formatter.parse(text):
             if name is not None and (name not in fields or conversion or spec not in ("", fields[name])):
                 raise ValueError(f"{key} 的占位符无效 {name!r}")

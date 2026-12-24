@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr, watch
 from ..theme import T, ThemeManager, set_font
 
 __all__ = ["FormLayout", "FormItem"]
@@ -106,6 +107,8 @@ class FormItem(QObject):
         self._error_label = None  # 由 FormLayout 注入
         self._label_widget = None
         self._error_msg = ""
+        self._error_key = None
+        watch(self)
 
     # ------------------------------------------------------------------
     # 取值与校验
@@ -119,18 +122,29 @@ class FormItem(QObject):
         """执行校验：必填 + 自定义校验器；通过返回 True。"""
         value = self.value()
         if self.required and _is_empty(value):
-            return self._fail(f"{self.label_text}不能为空")
+            return self._fail_default("form.required")
         if not _is_empty(value) and self.validator is not None:
             result = self.validator(value)
             if result is True or result is None:
                 pass
             elif result is False:
-                return self._fail(f"{self.label_text}不合法")
+                return self._fail_default("form.invalid")
             else:
                 return self._fail(str(result))
         self.clear_error()
         self.validated.emit(True)
         return True
+
+    def _fail_default(self, key: str) -> bool:
+        self._error_key = key
+        self._retranslate()
+        self.validated.emit(False)
+        return False
+
+    def _retranslate(self):
+        # 切换语言只更新上一次内置错误，不重新调用业务校验器。
+        if self._error_key:
+            self._show_error(tr(self, self._error_key, label=self.label_text))
 
     def _fail(self, message: str) -> bool:
         self.set_error(message)
@@ -143,13 +157,18 @@ class FormItem(QObject):
 
     def set_error(self, message: str) -> None:
         """显示错误提示行。"""
-        self._error_msg = str(message)
+        self._error_key = None
+        self._show_error(str(message))
+
+    def _show_error(self, message):
+        self._error_msg = message
         if self._error_label is not None:
             self._error_label.setText(self._error_msg)
             self._error_label.setVisible(True)
 
     def clear_error(self) -> None:
         """隐藏错误提示行。"""
+        self._error_key = None
         self._error_msg = ""
         if self._error_label is not None:
             self._error_label.clear()

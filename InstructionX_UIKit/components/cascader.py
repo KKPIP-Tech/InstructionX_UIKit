@@ -22,6 +22,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
 
+from ..i18n import default_text, resolve, watch
 from ..theme import T, set_property, _INPUT_HEIGHTS
 from ._mixin import SizeMixin
 
@@ -60,7 +61,7 @@ class Cascader(SizeMixin, QWidget):
     #: 选中路径变化信号（参数为 value 列表）
     pathChanged = Signal(list)
 
-    def __init__(self, options=(), placeholder: str = "请选择",
+    def __init__(self, options=(), placeholder: str = default_text("cascader.placeholder"),
                  size: str = "md", parent=None):
         super().__init__(parent)
         self._options = []
@@ -70,7 +71,7 @@ class Cascader(SizeMixin, QWidget):
         self._menu = None
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self._button = QPushButton(placeholder, self)
+        self._button = QPushButton(resolve(self, placeholder), self)
         self._button.setCursor(Qt.PointingHandCursor)
         self._apply_trigger_style()
         self._button.clicked.connect(self._popup)
@@ -80,6 +81,12 @@ class Cascader(SizeMixin, QWidget):
             self.set_options(options)
         else:
             self._update_min_width()
+        watch(self)
+
+    def _retranslate(self):
+        if not self._path:
+            self._button.setText(resolve(self, self._placeholder))
+        self._update_min_width()
 
     # ------------------------------------------------------------------
     # 选项与选中
@@ -98,9 +105,7 @@ class Cascader(SizeMixin, QWidget):
     def set_placeholder(self, text: str) -> None:
         """设置占位文案。"""
         self._placeholder = text
-        if not self._path:
-            self._button.setText(text)
-        self._update_min_width()
+        self._retranslate()
 
     def path(self) -> list:
         """当前选中的 value 路径。"""
@@ -135,7 +140,7 @@ class Cascader(SizeMixin, QWidget):
         """清空选中，恢复占位文案。"""
         self._path = []
         self._labels = []
-        self._button.setText(self._placeholder)
+        self._button.setText(resolve(self, self._placeholder))
 
     def _apply_trigger_style(self) -> None:
         """触发按钮的实例级 QSS：左对齐 + 与下拉框一致的左内边距。
@@ -171,7 +176,7 @@ class Cascader(SizeMixin, QWidget):
         宽度随字号档与数据自动伸缩，取代原先写死的 180px 裸数字。
         """
         fm = self._button.fontMetrics()
-        texts = [self._placeholder]
+        texts = [resolve(self, self._placeholder)]
         for node in self._options:
             texts.append(str(node.get("label", node.get("value"))))
         text_w = max((fm.horizontalAdvance(t) for t in texts), default=0)

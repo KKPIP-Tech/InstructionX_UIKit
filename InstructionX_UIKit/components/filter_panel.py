@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from ..i18n import bind_default, bind_text, default_text
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 from shiboken6 import isValid
@@ -30,7 +31,7 @@ class FilterPanel(QWidget):
         self,
         proxy: DataFilterProxyModel | None = None,
         *,
-        placeholder: str = "筛选",
+        placeholder: str = default_text("filter_panel.placeholder"),
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -41,17 +42,18 @@ class FilterPanel(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(T("layout.icon.gap"))
-        self._label = QLabel("筛选", self)
+        self._label = QLabel(self)
+        bind_text(self._label, "filter_panel.label")
         set_font(self._label, "sm", "semibold")
         layout.addWidget(self._label, 0)
         self._search = QLineEdit(self)
-        self._search.setPlaceholderText(str(placeholder))
+        bind_default(self._search, placeholder, "placeholderText")
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._on_search_changed)
         layout.addWidget(self._search, 1)
         self._clear_button = QToolButton(self)
-        self._clear_button.setText("清空")
-        self._clear_button.setAccessibleName("清空筛选")
+        bind_text(self._clear_button, "filter_panel.clear")
+        bind_text(self._clear_button, "filter_panel.clear_name", "accessibleName")
         self._clear_button.clicked.connect(self.clear_filter)
         layout.addWidget(self._clear_button, 0)
         self._update_clear_button()
@@ -132,7 +134,7 @@ class FilterPanel(QWidget):
 
     def set_placeholder_text(self, text: str) -> None:
         """设置输入框占位文案。"""
-        self._search.setPlaceholderText(str(text))
+        bind_default(self._search, str(text), "placeholderText")
 
     def _on_search_changed(self, text: str) -> None:
         self._update_clear_button()

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text, tr, watch
 from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
 from ..tokens import DENSITY_PROFILES
@@ -114,6 +115,7 @@ class Pagination(QWidget):
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self._reload_style()
         self.set_current(current)
+        watch(self)
 
     # -- 公开 API ---------------------------------------------------------
     def set_size(self, size: str) -> None:
@@ -214,12 +216,29 @@ class Pagination(QWidget):
             prev = p
         return result
 
+    def _retranslate(self):
+        # 保留跳转草稿、当前页与列表项的数值数据，不触发翻页。
+        if self._total_label is not None:
+            self._total_label.setText(tr(self, "pagination.total", count=self._total))
+        self._refresh_jump_suffix()
+        if self._combo is not None:
+            for index in range(self._combo.count()):
+                size = self._combo.itemData(index)
+                self._combo.setItemText(index, tr(self, "pagination.size", size=size))
+            self._combo.updateGeometry()
+
+    def _refresh_jump_suffix(self):
+        if self._jump_labels is not None:
+            self._jump_labels[1].setText(tr(self, "pagination.page", pages=self.page_count()))
+
     def _rebuild(self) -> None:
         """按当前状态增量同步控件（仅结构变化时重建，不销毁可复用控件）。"""
         # 1) 导航按钮：长期持有，仅更新图标与可用态（主题切换刷新图标）
         if self._prev_btn is None:
             self._prev_btn = self._nav_button(lambda: self.set_current(self._current - 1))
             self._next_btn = self._nav_button(lambda: self.set_current(self._current + 1))
+            bind_text(self._prev_btn, "pagination.previous", "accessibleName")
+            bind_text(self._next_btn, "pagination.next", "accessibleName")
         self._sync_navigation()
 
         # 2) 页码按钮序列：结构相同则原位更新，不同才重建中段
@@ -230,7 +249,7 @@ class Pagination(QWidget):
             if self._total_label is None:
                 self._total_label = QLabel(self)
                 set_property(self._total_label, "role", "tertiary")
-            self._total_label.setText(f"共 {self._total} 条")
+            self._total_label.setText(tr(self, "pagination.total", count=self._total))
         elif self._total_label is not None:
             self._total_label.deleteLater()
             self._total_label = None
@@ -239,13 +258,14 @@ class Pagination(QWidget):
         if self._show_size_changer:
             if self._combo is None:
                 self._combo = QComboBox(self)
+                bind_text(self._combo, "pagination.size_name", "accessibleName")
                 set_property(self._combo, "size", self._size)
                 self._combo.activated.connect(
                     lambda i, c=self._combo: self.set_page_size(c.itemData(i)))
             if self._combo_options != tuple(self._size_options):
                 self._combo.clear()
                 for n in self._size_options:
-                    self._combo.addItem(f"{n} 条/页", n)
+                    self._combo.addItem(tr(self, "pagination.size", size=n), n)
                 self._combo_options = tuple(self._size_options)
             idx = self._combo.findData(self._page_size)
             if idx >= 0:
@@ -258,17 +278,20 @@ class Pagination(QWidget):
         # 5) 跳转框：主题切换不重建，输入文本得以保留
         if self._show_jumper:
             if self._jump_edit is None:
-                lab = QLabel("跳至", self)
+                lab = QLabel(self)
+                bind_text(lab, "pagination.jump")
                 set_property(lab, "role", "secondary")
                 edit = QLineEdit(self)
+                bind_text(edit, "pagination.jump_name", "accessibleName")
                 set_property(edit, "size", self._size)
                 edit.setFixedWidth(_JUMP_W)
                 edit.setAlignment(Qt.AlignCenter)
                 edit.returnPressed.connect(lambda e=edit: self._jump(e))
-                lab2 = QLabel("页", self)
+                lab2 = QLabel(self)
                 set_property(lab2, "role", "secondary")
                 self._jump_edit = edit
                 self._jump_labels = (lab, lab2)
+            self._refresh_jump_suffix()
         elif self._jump_edit is not None:
             for w in self._jump_labels + (self._jump_edit,):
                 w.deleteLater()
