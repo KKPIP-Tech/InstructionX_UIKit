@@ -162,7 +162,44 @@ def check_sweeps():
     print("[通过] 气象雷达两种切片、遮蔽区、船用扫描、量测和样本接管")
 
 
+def check_sonar_history():
+    import numpy as np
+    from demo.instruments.live_sonar import source
+
+    for code in ("R21", "R22", "R23"):
+        page, live = open_demo(code)
+        view = live.view
+        assert view._scan is not None and live._timer.isActive()
+        build, _ = source(code, page.instrument_lab.initial)
+        for t in (1., 14.75, 63., 126.25):
+            first, second = build(t), build(t+.25)
+            if code == "R21":
+                assert first["at"][1:] == second["at"][:-1]
+                assert np.array_equal(first["strength"][:, 1:], second["strength"][:, :-1])
+                assert np.array_equal(first["valid"][1:], second["valid"][:-1])
+            elif code == "R23":
+                assert first["times"][2:] == second["times"][:-2]
+                for key in ("port", "starboard", "valid"):
+                    assert np.array_equal(first[key][2:], second[key][:-2])
+            else:
+                assert not np.array_equal(first["bins"], second["bins"])
+                assert np.array_equal(first["covered"], second["covered"])
+        old = view._scan
+        wait_for_scene(lambda: view._scan is not old, code+" 收到新一帧")
+        QTest.keyClick(view, Qt.Key_Space)
+        old, packet = view._scan, view.echo_frame()
+        wait_for_scene(lambda: view.echo_frame() is not packet, code+" 冻结期间仍有新帧")
+        assert view.is_frozen() and old is view._scan and live._timer.isActive()
+        QTest.keyClick(view, Qt.Key_Space)
+        assert not view.is_frozen() and old is not view._scan
+        QTest.keyClick(view, Qt.Key_Right)
+        assert not live._timer.isActive()
+        delete(page)
+    print("[通过] 三种声呐逐帧重叠采样与掩码、冻结窗口、最新帧和手工选点")
+
+
 def main():
+    check_sonar_history()
     check_sweeps()
     check_inputs()
     check_editor()
