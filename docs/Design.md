@@ -65,6 +65,7 @@
 | `color.instrument.horizon` | `#FFFFFF` | `#F5FAFF` | 天地线与姿态梯度 |
 | `color.instrument.airframe` | `#FFCE66` | `#FFD272` | 固定机身与坡度标记 |
 | `color.instrument.outline` | `#152333` | `#0C151D` | 固定符号轮廓 |
+| `color.instrument.hud` | `#9AFFC1` | `#92F0B7` | 深色衬底上的平视符号与读数 |
 | `color.instrument.actual` | `#006E73` | `#58DFD9` | 实测值与实线标记 |
 | `color.instrument.selected` | `#7640A5` | `#CBADFF` | 选定值与空心标记 |
 | `color.instrument.draft` | `#995A12` | `#FFD18A` | 草稿与虚线标记 |
