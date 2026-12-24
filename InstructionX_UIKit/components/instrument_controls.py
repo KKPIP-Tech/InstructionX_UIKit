@@ -68,6 +68,7 @@ class TargetSelector(DataInstrument):
             for button, key in zip(self._buttons, ("cancel_edit", primary)):
                 button.setText(self._text(key))
                 button.setAccessibleName(button.text())
+            self.setToolTip(self._status())
         super()._retranslate()
 
     def _context(self):
