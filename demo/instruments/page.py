@@ -1,0 +1,140 @@
+# -*- coding: utf-8 -*-
+"""仪表试用页。场景、播放、跳转和业务事件均由 Demo 驱动。"""
+
+from PySide6.QtCore import QSignalBlocker, QTimer
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+from InstructionX_UIKit import components
+from InstructionX_UIKit._viewport_activity import ViewportActivity
+from InstructionX_UIKit.components import Button, Slider
+from InstructionX_UIKit.theme import T, set_property
+
+from ..manual.examples import lessons
+from ..pages.common import Section, flow_row, hint_label, make_page
+from .replay import Replay
+
+
+class Playback(QWidget):
+    """主动开始播放。切页与最小化冻结逻辑时间，恢复时只前进一步。"""
+
+    def __init__(self, parent, code, name):
+        super().__init__(parent)
+        self.replay = Replay(code)
+        self._playing = False
+        self._timer = QTimer(self, singleShot=True)
+        self._timer.timeout.connect(self._tick)
+        self._activity = ViewportActivity(self)
+        set_property(self, "role", "plain")
+        body = QVBoxLayout(self)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(T("layout.gutter"))
+        self.view = getattr(components, name)(self, clock=self.replay.clock)
+        self.view.setMinimumHeight(344 if code.startswith("R") else 292)
+        body.addWidget(self.view)
+        self.play = Button("播放", variant="primary", parent=self)
+        self.play.clicked.connect(self._toggle)
+        self.back = Button("上一步", parent=self)
+        self.back.clicked.connect(self._back)
+        self.forward = Button("下一步", parent=self)
+        self.forward.clicked.connect(self._next)
+        start = Button("回到起点", variant="text", parent=self)
+        start.clicked.connect(self._start)
+        self.time = QLabel(self)
+        body.addWidget(flow_row(self.play, self.back, self.forward, start, self.time))
+        self.track = Slider(maximum=len(self.replay.steps) - 1, parent=self)
+        self.track.setAccessibleName("回放检查点")
+        self.track.valueChanged.connect(self.seek)
+        body.addWidget(self.track)
+        self.caption = hint_label("")
+        self.caption.setWordWrap(True)
+        self.caption.setMinimumHeight(44)
+        body.addWidget(self.caption)
+        self.seek(0)
+
+    def _reset(self):
+        self.view.reset_stream()
+        self.view.set_config(**self.replay.config)
+
+    def _deliver(self, step):
+        if step.reconnect:
+            meta = step.packet.meta
+            self.view.activate_session(meta.source, meta.session, meta.channel)
+        if step.packet is None:
+            self.view.refresh_data()
+        elif hasattr(self.view, "set_echo_frame"):
+            self.view.set_echo_frame(step.packet)
+        else:
+            self.view.set_data(step.packet)
+        if step.probe:
+            self.view.set_cursor(*step.probe)
+        if step.key:
+            self.view.set_orientation({"H": "heading", "N": "north"}[step.key])
+
+    def _sync(self):
+        index = self.replay.index
+        step = self.replay.steps[index]
+        with QSignalBlocker(self.track):
+            self.track.setValue(index)
+        self.back.setEnabled(index > 0)
+        self.forward.setEnabled(index < self.track.maximum())
+        self.play.setText("暂停" if self._playing else "播放")
+        self.time.setText(f"{index + 1} / {len(self.replay.steps)}    {step.seconds:g} s")
+        self.caption.setText(step.expected)
+
+    def seek(self, index):
+        self._playing = False
+        self._timer.stop()
+        self.replay.seek(index, self._reset, self._deliver)
+        self._sync()
+
+    def _start(self):
+        self.seek(0)
+
+    def _back(self):
+        self.seek(self.replay.index - 1)
+
+    def _next(self):
+        self._playing = False
+        self._timer.stop()
+        self.replay.advance(self._deliver)
+        self._sync()
+
+    def _toggle(self):
+        if self.replay.index == self.track.maximum():
+            self.seek(0)
+        self._playing = not self._playing
+        self._sync()
+        self._restore()
+
+    def _tick(self):
+        if self._playing and self.isVisible() and not self.window().isMinimized():
+            self.replay.advance(self._deliver)
+            self._playing = self.replay.index < self.track.maximum()
+            self._sync()
+            self._restore()
+
+    def _suspend(self):
+        self._timer.stop()
+
+    def _restore(self):
+        self._timer.stop()
+        if self._playing and self.isVisible() and not self.window().isMinimized():
+            following = self.replay.steps[self.replay.index + 1]
+            self._timer.start(round((following.seconds - self.replay.clock()) * 1000))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):
+        self._activity.detach()
+        self._suspend()
+        super().hideEvent(event)
+
+
+def create_page(code, key, name, title):
+    lesson = lessons()[key]
+    panel = Section("离线回放", description=lesson.action)
+    panel.layout().addWidget(Playback(panel, code, name))
+    return make_page(name + " " + title, lesson.summary, [panel])

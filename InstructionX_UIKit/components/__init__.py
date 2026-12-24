@@ -1,5 +1,8 @@
 """components 包级再导出（由编排器自动生成）"""
 
+from .._instruments.model import (
+    DataMap, EchoFrame, FlightFrame, FrameMeta, PanelFrame, Reading, TargetBatch, VesselFrame, ViewState,
+)
 from .alert import Alert
 from .anchor import Anchor
 from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft
@@ -29,6 +32,7 @@ from .dropdown import DropdownButton
 from .empty import Empty
 from .form import extract_value, FormItem, FormLayout
 from .filter_panel import FilterPanel
+from .flight_instruments import Attitude
 from .hold_to_button import HoldToButton
 from .icon_button import IconButton
 from .image_view import ImageView

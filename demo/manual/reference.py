@@ -125,6 +125,9 @@ def targets(key):
     if key in _SUPPORT:
         return _SUPPORT[key]
     topic = topics()[key]
+    if topic.group == "flight_instruments":
+        from ..instruments.catalog import supporting_types
+        return (getattr(components, topic.name), *supporting_types(key))
     if topic.group == "layouts":
         return getattr(layouts, topic.name), getattr(layouts, "create_" + key)
     for module in (components, code_editor, kit):
@@ -154,6 +157,8 @@ def exports(cls):
             if name.startswith("_") or name.endswith("Event"):
                 continue
             if name in _HOOKS and base not in _PROTOCOLS:
+                if name == "data" and base.__module__.startswith("InstructionX_UIKit._instruments"):
+                    public[name] = member
                 continue
             if isinstance(member, (Signal, property, staticmethod, classmethod)) or inspect.isfunction(member):
                 public[name] = member

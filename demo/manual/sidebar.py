@@ -12,6 +12,7 @@ from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
 from ..pages import NAV, NEW_COMPONENTS
+from ..instruments.catalog import INSTRUMENT_ALIASES
 from .catalog import groups, sections
 from .search import find_symbols, normalized
 from .primitives import Link, Rule, column, icon, ink, label
@@ -19,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    **INSTRUMENT_ALIASES,
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),
     "attachment_composer": ("010", "附件输入", "附件编辑器"),
@@ -228,6 +230,7 @@ class Sidebar(QFrame):
                 terms.append(group.key)
             if group.key == "advanced":
                 terms.append("Advanced Components")
+            if group.key in {"advanced", "flight_instruments"}:
                 for key, title, items in sections(group):
                     match = (f"{group.route}#{key}", frozenset(item.key for item in items))
                     for term in (key, title):
@@ -341,6 +344,7 @@ class Sidebar(QFrame):
         # 分类名和分区名精确命中时不启动 API 索引，也不混入同名成员。
         _, category = self._category_matches.get(value, (None, None))
         matches = find_symbols(value) if value and not by_release and category is None else {}
+        exact_instrument = any(value in self._items[key]._aliases for key in INSTRUMENT_ALIASES)
         if any(value in item._aliases for item in self._items.values()):
             # 同时保留 Tree 与图表 tree 等同名的精确结果。
             matches = {key: hit for key, hit in matches.items()
@@ -358,7 +362,9 @@ class Sidebar(QFrame):
                 elif category is not None:
                     show = item._page_key in category
                 else:
-                    show = group_hit or bool(value and any(value in a for a in item._aliases))
+                    show = (value in item._aliases) if exact_instrument else (
+                        group_hit or bool(value and any(value in a for a in item._aliases))
+                    )
                 match = matches.get(item._page_key) if not show else None
                 item.show_match(match)
                 show = show or match is not None
