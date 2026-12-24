@@ -13,7 +13,8 @@ from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import finite, member, sequence
-from .._instruments.vectors import DirectionView, vessel
+from .._instruments.vectors import DirectionView, vessel, vector
+from .._instruments.axis import AxisSelection
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
@@ -1402,3 +1403,94 @@ class AnchorWatchPlot(DataInstrument):
         if self._current() and wide:
             label(p, QRectF(face.left()+6, face.bottom()-28, face.width()-12, 24), self._stamp(),
                   "text.secondary", "sm")
+
+
+class DockingVelocity(AxisSelection, DataInstrument):
+    """船体坐标下的纵向及两个独立横移速度。选中测点不改变速度基准。"""
+
+    station_selected = Signal(str, arguments=["station"])
+    _title = "M17"
+    _fields = {"surge": "cm_s", "bow": "cm_s?", "stern": "cm_s?", "reference": "str"}
+    _axes = ("surge", "bow", "stern")
+    _defaults = {"positive": "ahead_starboard", "vector_scale": 3}
+    _choices = {"positive": ("ahead_starboard", "ahead_port", "astern_starboard", "astern_port")}
+    _limits = {"vector_scale": (.001, 1.e4)}
+    _preferred = (600, 316)
+    _minimum = (268, 213)
+
+    def _selected_changed(self, key):
+        self.station_selected.emit(key)
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _velocity(self, key):
+        value = self._value(key, trusted=True)
+        ref = self._value("reference", trusted=True)
+        own = self._channels.readings[key].reference
+        if not ref or value is None or own and ref != own:
+            return None
+        normal = "ahead" if key == "surge" else "starboard"
+        return value if normal in self._config["positive"] else -value
+
+    def _direction(self, key):
+        value = self._velocity(key)
+        if value is None:
+            return self._text("ref_mismatch" if self.quality(key) == "valid" else self.quality(key))
+        if value == 0:
+            return self._text("still")
+        if key == "surge":
+            return self._text("ahead" if value > 0 else "astern")
+        return self._text("starboard_side" if value > 0 else "port_side")
+
+    def _summary(self):
+        return " · ".join((self._describe(self._selected), self._direction(self._selected),
+                           self._describe("reference"), super()._summary()))
+
+    def _face(self):
+        gap = T("layout.gutter")
+        return split(QRectF(self.rect()).adjusted(gap, gap, -gap, -gap), 3, side=206, breakpoint=452)
+
+    def _rows(self):
+        face, cells, wide = self._face()
+        if wide:
+            return dict(zip(self._axes, cells))
+        h = (self.height()-42)/3
+        return {key: QRectF(6, 36+i*h, self.width()-12, h) for i, key in enumerate(self._axes)}
+
+    def _inspect(self, point):
+        face, cells, wide = self._face()
+        if wide and face.contains(point) and not self._details:
+            x, y = point.x()-face.center().x(), point.y()-face.center().y()
+            self._select("surge" if abs(x) < face.width()*.12 else "bow" if y < 0 else "stern")
+        else:
+            super()._inspect(point)
+
+    def _draw(self, p, area):
+        face, cells, wide = self._face()
+        if wide:
+            p.fillRect(face, ink("instrument.scope"))
+            center = face.center()
+            r = min(face.width(), face.height())*.32
+            vessel(p, center, r)
+            for key in self._axes:
+                value = self._velocity(key)
+                if not value:
+                    continue
+                straight = key == "surge"
+                start = center if straight else center+QPointF(0, r*(-.55 if key == "bow" else .66))
+                angle = (0 if value > 0 else 180) if straight else (90 if value > 0 else 270)
+                gap = r*.68 if straight else r*.34
+                maximum = (face.height() if straight else face.width())/2-12
+                length = min(maximum, gap+max(9, abs(value)*self._config["vector_scale"]))
+                color = "instrument.actual" if key == self._selected else "instrument.selected"
+                vector(p, start, gap, length, angle, r, color)
+        top = QRectF(face.left()+6, face.top()+2, face.width()*.38 if wide else face.width(), 22)
+        reference = self._value("reference")
+        text = self._text("wind_"+reference) if reference in ("ground", "water") else self._format("reference")
+        label(p, top, text, "text.secondary", "sm", align=Qt.AlignLeft)
+        for key, box in self._rows().items():
+            caption = self._name(key)+" · "+self._direction(key)
+            selected = self._selected == key
+            readout(self, p, box, key, caption=caption, wide=wide, selected=selected,
+                    role="instrument.actual" if selected else "text.primary")

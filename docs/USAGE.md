@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、123 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、124 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、161 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、162 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1931,6 +1931,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `sample_selected(index: int)`。点击轨迹或用左右键查看历史点，按 Esc 返回最新位置。缩放只改视野，不能拖移锚位。
 
 相对位置按球面等距方位投影显示。`outside` 只接受上游结果。`north_up=False` 时用 `up_deg` 指定顶部方位。滚轮或加减键调整视野。轨迹缺测时只保留同锚位、同源最后有效记录，清空或切换锚位即撤下。
+
+#### DockingVelocity · 船体纵移与艏艉横移速度（M17）
+
+分辨船舶整体的进退方向，以及船艏和船艉是否在向同一侧横移。
+
+- 使用 `set_data(DataMap)` 发布 `surge:cm_s, bow:cm_s?, stern:cm_s?, reference:str`。
+- 用 `set_config(positive="ahead_starboard", vector_scale=3)` 配置显示。
+- `station_selected(station: str)`。点击测点或用上下键依次聚焦，突出对应箭头及测点名称。各通道只读，切换不影响速度基准。
+
+`positive` 可按设备约定取 `ahead_starboard`、`ahead_port`、`astern_starboard` 或 `astern_port`。零速显示静止，单路缺失撤下该箭头。`vector_scale` 是每 cm/s 的逻辑像素长度。
 
 ## 5. 布局用法
 

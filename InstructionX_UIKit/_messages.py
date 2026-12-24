@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M17": ("船体纵移与艏艉横移速度", "Docking velocity"),
+    "instrument.M17.surge": ("纵移", "Surge"),
+    "instrument.M17.bow": ("艏横移", "Bow"),
+    "instrument.M17.stern": ("艉横移", "Stern"),
+    "instrument.M17.reference": ("速度基准", "Reference"),
+    "instrument.ahead": ("前进", "Ahead"),
+    "instrument.astern": ("后退", "Astern"),
+    "instrument.port_side": ("左舷", "Port"),
+    "instrument.starboard_side": ("右舷", "Starboard"),
+    "instrument.still": ("静止", "Still"),
     "instrument.M15": ("锚泊监视与走锚警戒", "Anchor watch"),
     "instrument.M15.anchor": ("锚位", "Anchor"),
     "instrument.M15.radius": ("警戒半径", "Radius"),
