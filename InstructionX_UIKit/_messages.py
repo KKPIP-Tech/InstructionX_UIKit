@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R16": ("安全等深线与水深标注", "Depth contours and soundings"),
+    "instrument.R16.requested": ("请求值", "Requested"),
+    "instrument.R16.effective": ("实际采用", "Effective"),
+    "instrument.R16.datum": ("深度基准", "Datum"),
+    "instrument.R16.contours": ("等深线", "Contours"),
+    "instrument.R16.soundings": ("水深注记", "Soundings"),
+    "instrument.R16.revision": ("视口版本", "View revision"),
+    "instrument.R16.surface_id": ("图面标识", "Surface ID"),
+    "instrument.R16.source": ("图层来源", "Layer source"),
+    "instrument.contour_pending": ("等待同版图层", "Awaiting layer"),
+    "instrument.contour_active": ("采用", "In use"),
+    "instrument.contour_wanted": ("请求", "Requested"),
     "instrument.R13": ("机场场面图", "Airport surface view"),
     "instrument.R13.airport": ("机场", "Airport"),
     "instrument.R13.surface_id": ("图源", "Surface id"),

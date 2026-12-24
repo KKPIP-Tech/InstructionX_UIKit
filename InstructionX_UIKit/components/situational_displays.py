@@ -2355,3 +2355,212 @@ class AirportSurfaceView(MapView):
             p.drawEllipse(disc(point, radius))
             p.setPen(pen("instrument.selected", 1.5))
             p.drawEllipse(disc(point, radius))
+
+
+class DepthContourLayer(DataLayer):
+    """外部等深线和图载水深标注。只接受同图源、同视口版本，独立于换能器读数。"""
+
+    contour_selected = Signal(float, arguments=["depth_m"])
+    _title = "R16"
+    _hosts = ("R14",)
+    _fields = {"requested": "m", "effective": "m", "datum": "str", "contours": "record[]",
+               "soundings": "record[]", "revision": "int?", "surface_id": "str?", "source": "str?"}
+    _defaults = {"show_soundings": True, "label_step_px": 96}
+    _limits = {"label_step_px": (24, 4096)}
+    _base_layer = True
+
+    def __init__(self):
+        self._bound = self._bound_frame = None
+        self._selected = None
+        self._requested = None
+        self._pending_update = False
+        super().__init__()
+
+    def _deselect(self):
+        self._selected = None
+
+    def set_requested(self, depth_m: float) -> None:
+        """标记宿主正在等待的新设定，同步返回同值、同图源和同版本数据后恢复显示。"""
+        self._check_thread()
+        if not finite(depth_m) or depth_m < 0:
+            raise ValueError("请求的深度必须是非负有限米值")
+        self._requested = depth_m
+        self._pending_update = True
+        self._deselect()
+        self._update()
+
+    def _context(self):
+        host = self._host()
+        if host is None or host.view_state() is None:
+            return None
+        return host._value("surface_id", trusted=True), host.viewport_revision()
+
+    def set_data(self, payload) -> None:
+        """提交完整图层。已有同版结果时，迟到的其他版本不能将其替换。"""
+        self._check_thread()
+        context = self._context()
+        if context and payload and isinstance(payload, Mapping) and self._bound == context and self.data() is not None:
+            sid, rev = context
+            now = self._now()
+            incoming = (member(payload.get("surface_id", sid), "str", now, trusted=True)[0],
+                        member(payload.get("revision", rev), "int", now, trusted=True)[0])
+            if incoming != context:
+                return
+            if self._requested is not None and member(payload.get("requested"), "m", now, trusted=True)[0] != self._requested:
+                return
+        if payload is self._bound_frame and payload is not None:
+            payload = type(payload)(dict(payload), meta=payload.meta)
+        super().set_data(payload)
+
+    def _changed(self):
+        context = self._context()
+        data = self.data()
+        if not data:
+            self._bound = self._bound_frame = self._requested = None
+            self._pending_update = False
+        elif self._bound_frame is not data:
+            self._bound_frame = data
+            sid = self._value("surface_id") if "surface_id" in data else (context[0] if context else None)
+            rev = self._value("revision") if "revision" in data else (context[1] if context else None)
+            self._bound = sid, rev
+            if self._bound == context and self._requested == self._value("requested"):
+                self._pending_update = False
+        self._deselect()
+
+    def _ready(self):
+        host = self._host()
+        if not host or not host.map_transform() or not self._value("datum") or self._bound != self._context():
+            return False
+        if self._pending_update or self._requested is not None and self._value("requested") != self._requested:
+            return False
+        if any(k in self.data() and self.quality(k) != "valid" for k in ("surface_id", "revision")):
+            return False
+        requested, effective = self._value("requested"), self._value("effective")
+        return (requested is not None and requested >= 0 and effective is not None and effective >= 0
+                and self._value("contours") is not None)
+
+    def _segments(self):
+        if not self._ready():
+            return
+        host, now = self._host(), self._now()
+        for row in sequence(self._value("contours")):
+            if not isinstance(row, Mapping):
+                continue
+            depth = member(row.get("depth"), "m", now, trusted=True)[0]
+            if depth is None or getattr(row.get("path"), "reference", "") not in ("", "WGS84"):
+                continue
+            previous = None
+            for raw in sequence(member(row.get("path"), "point[]", now, trusted=True)[0]):
+                pt = member(raw, "point", now, trusted=True)[0]
+                position = host._screen(pt) if pt and getattr(raw, "reference", "") in ("", "WGS84") else None
+                if previous is not None and position is not None:
+                    yield float(depth), previous, position
+                previous = position
+
+    def _source(self):
+        if self.data() is None:
+            return self._text("unknown")
+        return self._value("source") or self.data().meta.source or self._text("unknown")
+
+    def _info(self):
+        value = self._value("requested") if self._requested is None else self._requested
+        meter = self._text("unit.m")
+        wanted = f"{value:g} "+meter if value is not None else self._text("blank")
+        datum = self._value("datum") or self._text("unknown")
+        if self._ready():
+            adopted = self._text("contour_active")+f" {self._value('effective'):g} "+meter
+        else:
+            adopted = self._text("contour_pending")
+        return datum+"    "+self._text("contour_wanted")+" "+wanted+"    "+adopted
+
+    def _summary(self):
+        text = self._info()
+        if self._selected is not None and self._ready():
+            text += f"   ·   {self._selected:g} "+self._text("unit.m")+"   "+self._source()
+        return text
+
+    def _select(self, value):
+        self._selected = value
+        self._update()
+        if value is not None:
+            self.contour_selected.emit(value)
+
+    def _input(self, event):
+        if event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Escape and self._selected is not None:
+                self._select(None)
+                return True
+            if event.key() not in (Qt.Key_Tab, Qt.Key_Backtab) or event.modifiers() & Qt.ControlModifier:
+                return False
+            depths = tuple(dict.fromkeys(d for d, a, b in self._segments()))
+            if not depths:
+                return False
+            step = -1 if event.key() == Qt.Key_Backtab or event.modifiers() & Qt.ShiftModifier else 1
+            idx = depths.index(self._selected)+step if self._selected in depths else (0 if step > 0 else len(depths)-1)
+            if not 0 <= idx < len(depths):
+                self._select(None)
+                return False
+            self._select(depths[idx])
+            return True
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            host = self._host()
+            if not host._coverage.contains(event.position()):
+                return False
+            hits = ((distance_to_segment(event.position(), a, b), d) for d, a, b in self._segments())
+            best = min(hits, default=None)
+            if best and best[0] <= host._hit_size()/2:
+                self._select(best[1])
+                return True
+            self._select(None)
+        return False
+
+    def _paint(self, p):
+        if not self._ready():
+            return
+        host = self._host()
+        labels, last = [], {}
+        def place(point, text, role):
+            box = QRectF(point.x()-21, point.y()-10, 42, 20)
+            if host._coverage.contains(box) and not any(r.intersects(box) for r, _, _ in labels):
+                labels.append((box, text, role))
+        for depth, a, b in self._segments():
+            effective = depth == self._value("effective")
+            role = "instrument.draft" if effective else "instrument.actual"
+            if depth == self._selected:
+                p.setPen(pen("instrument.selected", 8, opacity=.4))
+                p.drawLine(a, b)
+            p.setPen(pen(role, 3.6 if effective else 1.5))
+            p.drawLine(a, b)
+            point = (a+b)*.5
+            if (host._coverage.contains(point) and (depth not in last
+                    or hypot(*(point-last[depth]).toTuple()) > self._config["label_step_px"])):
+                last[depth] = point
+                place(point, f"{depth:g} "+self._text("unit.m"), role)
+        if self._config["show_soundings"]:
+            now = self._now()
+            for row in sequence(self._value("soundings")):
+                if not isinstance(row, Mapping):
+                    continue
+                depth = member(row.get("depth"), "m", now, trusted=True)[0]
+                point = member(row.get("pos"), "point", now, trusted=True)[0]
+                if getattr(row.get("pos"), "reference", "") not in ("", "WGS84"):
+                    continue
+                pos = host.project(point)
+                if pos is not None and depth is not None:
+                    place(pos, f"{depth:g}", "text.primary")
+        for box, text, role in labels:
+            p.fillRect(box, ink("bg.elevated", .92))
+            label(p, box, text, role, "sm", weight="medium")
+
+    def _paint_status(self, p):
+        if not self._visible:
+            return
+        face = self._host()._face()
+        bar = QRectF(face.left()+54, face.top()+4, face.width()-58, 26)
+        p.fillRect(bar, ink("bg.elevated", .96))
+        label(p, bar, self._info(), "text.primary", "sm", weight="medium")
+        if self._selected is not None and self._ready():
+            row = bar.translated(0, 26)
+            p.fillRect(row, ink("bg.elevated", .96))
+            label(p, row, f"{self._selected:g} "+self._text("unit.m")+"   ·   "+self._source(),
+                  "instrument.selected", "sm")

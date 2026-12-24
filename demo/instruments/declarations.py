@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "DepthContourLayer.set_data": "requested:m, effective:m, datum:str, contours:{depth:m, path:point[]}[], soundings:{pos:point, depth:m}[], revision:int?, surface_id:str?, source:str?",
     "AirportSurfaceView.set_view_state": "airport:str, surface_id:str, cycle:str, own:point?, accuracy:m?, heading:deg?, center:point?",
     "LightningLayer.set_data": "events:{id:str, bearing:deg, range:nm?, age:s, source:str}[]",
     "NavigationLightStatus.set_data": "lamps:{id:str, location:str, ordered:bool, actual:bool?, fault:str?}[]",

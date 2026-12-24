@@ -339,3 +339,56 @@ def lightning_layer():
     layer.set_config(window_s=600, recent_s=120)
     layer.set_data(dict(events=events))
     return view
+
+
+def depth_contour_layer():
+    """在海图中区分用户设定的安全等深线数值、引擎实际采用的线和图上水深注记。
+
+    点击或 Tab 聚焦线段查看出处。设置变化先显示待更新状态，收到同版本图层后才替换线。
+
+    呈现上游选取结果。和换能器瞬时测深分列，避免混用。
+    """
+    from InstructionX_UIKit.components import DepthContourLayer, NauticalChartView
+    from demo.instruments.map_provider import BayProvider
+
+    view = NauticalChartView()
+    view.resize(694, 436)
+    view.set_provider(BayProvider(view))
+    view.set_config(follow=False, orientation="north")
+    view.set_view_state(dict(surface_id="SF Bay", center=(37.853, -122.387), scale=56000,
+                             projection="Mercator", revision=8, own=(37.847, -122.371), heading=35))
+    # 旧金山湾 Mapzen N37W123 粗网格负高程截线，示意参考面，不是海图水深。
+    contours = [
+        dict(depth=6, path=[
+            (37.87, -122.391111), (37.866667, -122.389722), (37.863333, -122.385556),
+            (37.86, -122.382222), (37.856667, -122.381667), (37.853333, -122.378611),
+            (37.85, -122.371944), (37.846667, -122.365), (37.843333, -122.360556),
+            (37.84, -122.358056), (37.836667, -122.354722),
+        ]),
+        dict(depth=10, path=[
+            (37.87, -122.395556), (37.866667, -122.394722), (37.863333, -122.394167),
+            (37.86, -122.393889), (37.856667, -122.393056), (37.853333, -122.391389),
+            (37.85, -122.391944), (37.846667, -122.3925), (37.843333, -122.392778),
+            (37.84, -122.393333), (37.836667, -122.392222),
+        ]),
+        dict(depth=15, path=[
+            (37.87, -122.401667), (37.866667, -122.399444), (37.863333, -122.398056),
+            (37.86, -122.396944), (37.856667, -122.396944), (37.853333, -122.3975),
+            (37.85, -122.398333), (37.846667, -122.399722), (37.843333, -122.401111),
+            (37.84, -122.401667), (37.836667, -122.4025),
+        ]),
+    ]
+    marks = [dict(pos=(37.866667, -122.381667), depth=4), dict(pos=(37.850278, -122.359722), depth=3),
+             dict(pos=(37.837778, -122.410278), depth=22), dict(pos=(37.861944, -122.401111), depth=21),
+             dict(pos=(37.840278, -122.388056), depth=8)]
+    layer = view.add_layer(DepthContourLayer())
+    layer.set_config(show_soundings=True, label_step_px=96)
+    layer.set_data(dict(requested=8, effective=10, datum="DEMO", contours=contours, soundings=marks,
+                        revision=8, surface_id="SF Bay", source="Mapzen · 示意，禁止导航"))
+
+    def align(revision, center, scale):
+        if layer.data():
+            layer.set_data(dict(layer.data()) | {"revision": revision})
+
+    view.viewport_changed.connect(align)
+    return view

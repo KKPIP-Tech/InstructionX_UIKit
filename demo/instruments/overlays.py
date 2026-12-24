@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R16": ("nautical_chart_view", "depth_contour_layer", "DepthContourLayer", "安全等深线与水深标注"),
     "R11": ("aviation_map_view", "lightning_layer", "LightningLayer", "闪电活动"),
     "M16": ("nautical_chart_view", "man_overboard_marker", "ManOverboardMarker", "人员落水标记（MOB）"),
     "A13": ("airspeed", "mach_readout", "MachReadout", "马赫数与限制标记（M）"),
@@ -82,6 +83,25 @@ def _layer_samples(section, layer, samples):
     section.layout().addWidget(choice)
 
 
+def _contour_samples(section, layer):
+    from InstructionX_UIKit.components import ComboBox
+
+    original = dict(layer.data())
+    choice = ComboBox(["请求 8 米", "等待上游更新", "收到 15 米线", "基准缺失"], parent=section)
+    choice.setAccessibleName("切换等深线请求和回报")
+
+    def publish(index):
+        requested = 11 if index in (1, 2) else 8
+        layer.set_requested(requested)
+        if index != 1:
+            layer.set_data(original | dict(requested=requested, effective=15 if index == 2 else 10,
+                                           datum=None if index == 3 else original["datum"],
+                                           revision=layer.parent().viewport_revision()))
+
+    choice.currentIndexChanged.connect(publish)
+    section.layout().addWidget(choice)
+
+
 def sections_for(key):
     from InstructionX_UIKit.components import CheckBox
     from ..manual.code import CodeSample
@@ -106,6 +126,8 @@ def sections_for(key):
             _layer_samples(section, layer, (
                 ("仅有方位", {"events": [dict(row, range=None) for row in layer.data()["events"]]}),
                 ("清空放电记录", {"events": []})))
+        elif code == "R16":
+            _contour_samples(section, layer)
         elif code == "A13":
             _layer_samples(section, layer, (
                 ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),
