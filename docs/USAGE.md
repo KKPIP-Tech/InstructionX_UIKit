@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、136 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、137 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、174 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、175 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2118,6 +2118,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `setting_requested(key: str, value: object, revision: int)`。默认只读。授权后 Tab 选参数，方向键改草稿，回车提交一次请求，Esc 取消。回读前保持原值。
 
 `marine` 显示海雨杂波，`airborne` 显示倾角。通过 `ranges_nm`、`gain_modes`、`tilt_range`、`tilt_step` 和 `clutter_step` 配置选项。开启 `editable=True` 才能编辑。提交后读取 `request_id()`，再用 `resolve_request(id, state, payload)` 回填。生效需同源、同设备与模式、版本递增，且字段与草稿一致。宿主负责权限与实际应用，视口缩放不触发设备请求。
+
+#### EchoSounder · 时深回波图（R21）
+
+按采样时间查看水下回波随深度的分布，辨别底部回波、悬浮反射和数据中断。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `sensor:str, at:datetime[], depth:m[], strength:int[][], valid:bool[], datum:str`。
+- 用 `set_config(window_s=60, auto_range=True)` 配置显示。
+- `column_selected(index: int, depth_m: float)`。空格冻结本地历史窗，用鼠标或左右键查列。恢复实时视图时跳到最新样本并保留断流缺口。
+
+`at` 为严格递增的带时区时间，`valid` 按时间列，`depth` 为每行的递增米数。`strength` 行为深度、列为时次，0 至 4 对应强度等级，负值缺测。只传单值水深时，省略强度或传空数组，并按时次给 `depth`。`cadence_s` 为预期采样间隔，0 采用相邻时差的中位数，缺口不补值。关闭 `auto_range` 时用 `range_m` 指定纵轴。`set_frozen()` 只冻结显示，`echo_frame()` 保持最新输入。`selected_sample()` 返回原始列号和查看的深度，未覆盖时为空。
 
 ## 5. 布局用法
 

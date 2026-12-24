@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R21": ("echo_sounder", "EchoSounder", "时深回波图", ("M05",)),
     "R20": ("radar_status_bar", "RadarStatusBar", "雷达状态与参数栏", ("R01", "R02")),
     "R15": ("chart_coverage", "ChartCoverage", "海图覆盖与版本", ("R14",)),
     "R14": ("nautical_chart_view", "NauticalChartView", "电子海图视口", ("R15", "R16", "M09")),

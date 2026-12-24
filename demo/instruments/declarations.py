@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "EchoSounder.set_echo_frame": "sensor:str, at:datetime[], depth:m[], strength:int[][], valid:bool[], datum:str",
     "RadarStatusBar.set_data": "device:str, mode:str, range:nm, gain:str, tilt:deg?, sea:pct?, rain:pct?, revision:int",
     "TargetTrailLayer.set_data": "track_id:str, mode:str, path_type:str, points:point[], age:s[], origin:point",
     "ChartCoverage.set_data": "cell_id:str, edition:str, updated:datetime, compiled_scale:int, view_scale:int, coverage:str, cells:str[][]?",
