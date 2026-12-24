@@ -70,7 +70,36 @@ def check_a41():
     print("[通过] A41 飞行操纵面监视（F/CTL）")
 
 
+def check_a42():
+    page = _create("A42")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._direction() == view._text("up") and "6200 ft" in view._summary()
+    base = dict(view.frame())
+    view.set_frame(base | {"cabin_rate": -45, "differential": 0})
+    assert view._direction() == view._text("down") and view._format("differential") == "0 psi"
+    a = grab(view)
+    view.set_config(show_rate_arrow=False)
+    assert a != grab(view)
+    view.set_frame(base | {"cabin_rate": 0, "differential": None})
+    assert not view._direction() and view.quality("differential") == "missing"
+    b = grab(view)
+    view.set_config(show_rate_arrow=True)
+    assert b == grab(view)
+    view.set_frame(base | {"cabin_rate": Reading(22, unit="m/s")})
+    assert not view._direction() and view.quality("cabin_rate") == "invalid"
+    assert view.quality("cabin_alt") == "valid"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(psi_scale=(0, 0))
+    delete(page)
+    print("[通过] A42 座舱增压表（CAB PRESS）")
+
+
 def main():
+    check_a42()
     check_a41()
 
 
