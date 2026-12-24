@@ -122,7 +122,37 @@ def check_a32():
     print("[通过] A32 涡轮温度（EGT/ITT/TGT）")
 
 
+def check_a36():
+    page = _create("A36")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    initial = view.frame()
+    seen = []
+    view.pressure_unit_changed.connect(seen.append)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert "399.9 kPa" in view._format("pressure") and "262.0–565.4 kPa" in view._working()
+    assert view._format("temperature") == "87 °C" and view.frame() is initial
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._unit_box().center().toPoint())
+    assert seen == ["kPa", "psi"] and view.frame() is initial
+    QTest.keyClick(view, Qt.Key_Down)
+    assert "56–112" in view._working()
+    lab.choices.setCurrentIndex(1)
+    assert view._text("below") in view._format("pressure") and view._text("above") in view._format("temperature")
+    lab.choices.setCurrentIndex(2)
+    assert view.quality("pressure") == "invalid" and view.quality("temperature") == "valid"
+    lab.choices.setCurrentIndex(3)
+    assert view.quality("temperature") == "missing" and view.quality("pressure") == "valid"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(oil_bands={"pressure": (80, 110)})
+    delete(page)
+    print("[通过] A36 滑油压力与温度（OIL）")
+
+
 def main():
+    check_a36()
     check_a32()
     check_a31()
     check_a30()
