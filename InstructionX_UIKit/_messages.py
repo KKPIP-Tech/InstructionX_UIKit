@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A24": ("导航电台调谐（NAV）", "Navigation radio"),
+    "instrument.A24.receiver": ("接收机", "Receiver"),
+    "instrument.A24.active": ("主频", "Active"),
+    "instrument.A24.standby": ("备频", "Standby"),
+    "instrument.A24.ident": ("台标", "Ident"),
+    "instrument.A24.status": ("接收状态", "Status"),
+    "instrument.tune_step": ("步进", "Step"),
     "instrument.A23": ("通信电台调谐（COM）", "Communication radio"),
     "instrument.A23.radio": ("电台", "Radio"),
     "instrument.A23.active": ("使用中", "Active"),

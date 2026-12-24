@@ -91,6 +91,8 @@ class IntentHost(QObject):
         payload = dict(self.lab.getter())
         if self.lab.code == "A23":
             payload.update(active=values[1], standby=payload["active"])
+        elif self.lab.code == "A24":
+            payload.update(active=values[1], standby=payload["active"], ident=None, status="TUNED")
         valid = view.resolve_request(self.request, state, payload if state == "applied" else None)
         self.lab.result.setText(view._status() if valid else "该回执不再匹配当前状态。")
         self.lab._load()

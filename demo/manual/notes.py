@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "NavTuner": {"tune_requested": "点备频或用方向键逐档预览，回车发出模拟调谐请求。未获确认时，主用频率和台标均保持原样。"},
     "ComTuner": {"swap_requested": "点击待用信道或用方向键预览。回车仅提交模拟交换意图，显示待确认。按 Esc 撤销编辑。"},
     "ApproachMinimums": {"minimum_state_changed": "只读图层。聚焦宿主高度带时并读标准与事件状态。仅在上游报告到达时点亮到达标识。"},
     "ReplayTimeline": {"playback_requested": "拖动先预览，松开只发送一次定位请求。左右键逐帧移动，空格请求暂停或继续，最终位置以宿主为准。"},

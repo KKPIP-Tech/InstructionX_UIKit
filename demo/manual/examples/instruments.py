@@ -750,3 +750,20 @@ def com_tuner():
     view.set_data({"radio": "COM1", "active": "123.450", "standby": "118.000", "spacing": 25, "activity": "RX"})
     view.swap_requested.connect(lambda radio, value: print("交换意图", radio, value))
     return view
+
+
+def nav_tuner():
+    """核对导航接收机主备频率、收到的台站识别码和当前信号状态。
+
+    点备频或用方向键逐档预览，回车发出模拟调谐请求。未获确认时，主用频率和台标均保持原样。
+
+    主用频率变化后清除旧台标。调谐完成与有效识别分别表示。
+    """
+    from InstructionX_UIKit.components import NavTuner
+
+    view = NavTuner()
+    view.resize(608, 236)
+    view.set_config(step_khz=50, decimals=2, range_mhz=(108., 117.95))
+    view.set_data({"receiver": "NAV1", "active": 113.7, "standby": 110.3, "ident": "JEN", "status": "IDENT"})
+    view.tune_requested.connect(lambda receiver, value: print("模拟调谐", receiver, value))
+    return view

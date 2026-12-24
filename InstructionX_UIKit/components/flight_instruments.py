@@ -1624,3 +1624,82 @@ class ComTuner(RadioTuner):
 
     def _footer(self):
         return self._name("spacing")+"  "+self._format("spacing")
+
+
+class NavTuner(RadioTuner):
+    """导航接收机。步进以整数千赫累计，生效与台站识别是独立事件。"""
+
+    tune_requested = Signal(str, float, arguments=["receiver", "frequency"])
+    _title = "A24"
+    _fields = {"receiver": "str", "active": "mhz", "standby": "mhz", "ident": "str?", "status": "str"}
+    _device, _activity_field = "receiver", "status"
+    _defaults = {"step_khz": 50, "decimals": 2, "read_only": False, "show_swap": True,
+                 "range_mhz": ()}
+    _limits = {"step_khz": (1, 1000000), "decimals": (0, 6)}
+
+    def __init__(self, parent=None, *, clock=None):
+        self._last_station = self._retired = None
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        step, digits, limits = (candidate[k] for k in ("step_khz", "decimals", "range_mhz"))
+        if (type(step) is not int or type(digits) is not int or step*10**digits%1000
+                or not isinstance(limits, tuple) or limits and not interval(limits, positive=True)):
+            raise ValueError("请设置足以显示步进的小数位和递增频率区间")
+
+    def _context_fields(self):
+        return "receiver", "active", "standby"
+
+    def _available(self):
+        bounds = self._config["range_mhz"]
+        active = self._value("active", trusted=True)
+        standby = self._value("standby", trusted=True)
+        return (bool(self._value("receiver", trusted=True)) and active is not None and standby is not None
+                and 0 < active < 1.e10 and 0 < standby < 1.e10
+                and (not bounds or bounds[0] <= standby <= bounds[1]))
+
+    def _change(self, direction):
+        start = self._draft if self._draft is not None else self._value("standby")
+        value = (round(start*1000)+self._config["step_khz"]*direction)/1000
+        bounds = self._config["range_mhz"]
+        if 0 < value < 1.e10 and (not bounds or bounds[0] <= value <= bounds[1]):
+            self._stage(value)
+
+    def _matches_applied(self, get):
+        return (get("receiver") == self._value("receiver") and get("active") == self._draft
+                and finite(get("standby")) and get("standby") > 0)
+
+    def _send(self, value):
+        self.tune_requested.emit(self._value("receiver"), value)
+
+    def _changed(self, previous):
+        anchor = self._value("receiver", trusted=True), self._value("active", trusted=True)
+        ident = self._value("ident", trusted=True)
+        if self._last_station is not None and anchor != self._last_station[:2]:
+            self._retired = self._last_station[2]
+        if ident != self._retired or self.data() is None:
+            self._retired = None
+        self._last_station = (*anchor, ident) if self.data() is not None else None
+        super()._changed(previous)
+
+    def station_ident(self) -> str | None:
+        """仅在主频有效且收到新台标后返回识别码。换台保留的旧识别码会被抑制。"""
+        ident = self._value("ident", trusted=True)
+        if (not self._value("receiver", trusted=True) or not self._value("active", trusted=True)
+                or self._value("status", trusted=True) != "IDENT" or ident == self._retired):
+            return None
+        return ident or None
+
+    def _display(self, value):
+        return f"{value:.{self._config['decimals']}f} "+self._unit("active")
+
+    def _format(self, field):
+        if field == "ident":
+            return self.station_ident() or self._text("blank")
+        if field in ("active", "standby") and self._value(field) is not None:
+            return self._display(self._value(field))
+        return super()._format(field)
+
+    def _footer(self):
+        return (self._name("ident")+"  "+self._format("ident")+"    ·    "+
+                self._text("tune_step")+f"  {self._config['step_khz']} "+self._text("unit.kHz", "kHz"))
