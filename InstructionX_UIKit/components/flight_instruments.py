@@ -3760,3 +3760,124 @@ class AirTemperature(AxisSelection, DataInstrument):
         if compact:
             label(p, QRectF(0, area.height()-30, area.width(), 26),
                   f"{lo:g} – {hi:g} "+self._unit(self._selected), "text.secondary", "sm")
+
+
+class RadioMagneticIndicator(IndexedSelection, DataInstrument):
+    """机头朝上的双针罗盘。只有与航向同基准的绝对方位才转换至卡面。"""
+
+    selection_changed = Signal(str, arguments=["source"])
+    _title = "A19"
+    _fields = {"heading": "deg", "bearings": "deg[]", "stations": "str[]", "sources": "str[]", "reference": "str"}
+    _defaults = {"needle_styles": ("single", "double")}
+    _id_column = "sources"
+    _minimum = (254, 250)
+    _preferred = (570, 322)
+
+    def _validate_config(self, options):
+        styles = options["needle_styles"]
+        if not isinstance(styles, tuple) or len(styles) != 2 or set(styles) != {"single", "double"}:
+            raise ValueError("两路需分别配置单针与双针")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _identifiers(self):
+        for key, index in super()._identifiers():
+            if index < 2:
+                yield key, index
+
+    def _reference(self, key=None):
+        ref = self._value("reference", trusted=True)
+        field = "heading" if key is None else "bearings"
+        col = self._channels.readings[field]
+        explicit = col.reference
+        if key is not None:
+            i = self._index[key]
+            values = sequence(col.value)
+            if i < len(values):
+                item = getattr(values[i], "reference", "")
+                if explicit and item and item != explicit:
+                    return ""
+                explicit = item or explicit
+        return ref if ref and (not explicit or ref == explicit) else ""
+
+    def relative_bearing(self, source: str) -> float | None:
+        """按接收机编号返回相对机头的有向短弧。无共同基准则不画该针。"""
+        if source not in self._index:
+            return None
+        bearing, status = self._at(source, "bearings")
+        heading = self._value("heading", trusted=True)
+        if (status != "valid" or heading is None or not self._reference()
+                or self._reference() != self._reference(source)):
+            return None
+        return delta(bearing, heading)
+
+    def _angle_text(self, key):
+        value, state = ((self._value("heading"), self.quality("heading")) if key is None
+                        else self._at(key, "bearings"))
+        if state != "valid":
+            return self._text(state)
+        ref = self._reference(key)
+        if not ref:
+            return self._text("ref_mismatch")
+        return f"{round(value)%360:03d}"+self._text("unit.deg", "°")+" "+ref
+
+    def _channel(self, key):
+        style = self._config["needle_styles"][self._index[key]]
+        return self._text("needle_"+style)+"  "+key+" / "+self._cell(key, "stations")
+
+    def _summary(self):
+        parts = [self._name("heading")+" "+self._angle_text(None)]
+        if self._selected is not None:
+            parts.extend((self._channel(self._selected), self._angle_text(self._selected)))
+        else:
+            parts.append(self._text("empty"))
+        return " · ".join(parts)
+
+    def _layout(self):
+        gap = T("layout.inline.gap")
+        return split(QRectF(self.rect()).adjusted(gap, gap, -gap, -gap), 3, side=216, breakpoint=446)
+
+    def _boxes(self):
+        cells = self._layout()[1]
+        return {k: cells[i+1] for k, i in self._index.items()}
+
+    def _draw(self, p, area):
+        face, boxes, wide = self._layout()
+        center, r = face.center(), min(face.width(), face.height())*.45
+        heading = self._value("heading", trusted=True)
+        if heading is not None and self._reference():
+            compass_ring(self, p, center, r, origin=heading%360)
+            marker(p, center, 0, r, 5, role="text.primary")
+        else:
+            label(p, face, self._angle_text(None), "text.secondary")
+        for i in range(3):
+            box = boxes[i]
+            key = next((k for k, j in self._index.items() if j == i-1), None)
+            if i and key is None:
+                label(p, box, self._text("missing"), "text.secondary")
+                continue
+            style = self._config["needle_styles"][i-1] if i else ""
+            role = ("text.primary" if not i else
+                    "instrument.actual" if style == "single" else "instrument.draft")
+            selected = i > 0 and key == self._selected
+            if selected:
+                p.fillRect(box, ink("primary.subtle"))
+            title = self._name("heading") if not i else (self._channel(key) if wide else key)
+            label(p, box.adjusted(2, 0, -2, -box.height()*.54), title, "text.secondary", "sm")
+            label(p, box.adjusted(2, box.height()*.40, -2, 0), self._angle_text(key), role,
+                  "title.lg" if wide else "md", weight="semibold")
+            angle = self.relative_bearing(key) if i else None
+            if angle is None or r < 16:
+                continue
+            p.save()
+            p.translate(center)
+            p.rotate(angle)
+            p.setPen(pen(role, 2.5 if selected else 1.5))
+            for offset in ((0,) if style == "single" else (-3, 3)):
+                p.drawLine(QPointF(offset, r*.64), QPointF(offset, -r*.69+5))
+            marker(p, QPointF(), 180, -r*.69, 6, role=role)
+            p.setBrush(ink("bg.base"))
+            p.setPen(pen("text.primary"))
+            p.drawEllipse(disc(QPointF(), 4))
+            p.restore()

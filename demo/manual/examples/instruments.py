@@ -1513,3 +1513,20 @@ def air_temperature():
     view.set_config(unit="C", scale=(-50, 20))
     view.set_data(dict(oat=-18, sat=-20, tat=-6, probes=["T1", "ADC1", "T2"]))
     return view
+
+
+def radio_magnetic_indicator():
+    """把两座导航台的方位投到同一旋转罗盘上，比较它们相对机头的方向。
+
+    点击台标或用上下键切换高亮通道，保留另一支针及台标。聚焦时读出接收机和方位基准。
+
+    相对方位转换须有同基准航向。一路失锁仅撤相应指针。
+    """
+    from InstructionX_UIKit.components import RadioMagneticIndicator
+
+    view = RadioMagneticIndicator()
+    view.resize(576, 326)
+    view.set_config(needle_styles=("single", "double"))
+    view.set_data(dict(heading=82, bearings=[46, 132], stations=["KQ", "JEN"],
+                       sources=["ADF1", "VOR2"], reference="M"))
+    return view

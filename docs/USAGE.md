@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、147 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、148 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、185 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、186 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2238,6 +2238,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(channel: str)`。点击测点名或用上下键聚焦对应通道，突出测点和探头编号。切换温标时全部通道同时换算。
 
 输入始终为摄氏度，`scale` 也以摄氏度定义。`unit` 可取 C 或 F，空格键切换显示温标。探头按 OAT、SAT、TAT 顺序绑定，缺测保留原行。
+
+#### RadioMagneticIndicator · 双针无线电磁指示器（RMI）（A19）
+
+把两座导航台的方位投到同一旋转罗盘上，比较它们相对机头的方向。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, bearings:deg[], stations:str[], sources:str[], reference:str`。
+- 用 `set_config(needle_styles=("single","double"))` 配置显示。
+- `selection_changed(source: str)`。点击台标或用上下键切换高亮通道，保留另一支针及台标。聚焦时读出接收机和方位基准。
+
+每个接收机按原下标绑定台标、绝对方位和针型。用 `relative_bearing(source)` 查询有向短弧。未给出统一基准时保留独立读数，隐藏无法换算的指针。
 
 ## 5. 布局用法
 

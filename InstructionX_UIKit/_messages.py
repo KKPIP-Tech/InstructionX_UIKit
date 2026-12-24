@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A19": ("双针无线电磁指示器（RMI）", "Radio magnetic indicator"),
+    "instrument.A19.heading": ("机头航向", "Heading"),
+    "instrument.A19.bearings": ("方位", "Bearings"),
+    "instrument.A19.stations": ("台标", "Stations"),
+    "instrument.A19.sources": ("接收机", "Sources"),
+    "instrument.A19.reference": ("方位基准", "Reference"),
+    "instrument.needle_single": ("单针", "Single"),
+    "instrument.needle_double": ("双针", "Double"),
     "instrument.A16": ("大气温度表（OAT/SAT/TAT）", "Outside, static and total air temperature"),
     "instrument.A16.oat": ("外界温度 OAT", "Outside air OAT"),
     "instrument.A16.sat": ("静温 SAT", "Static air SAT"),
