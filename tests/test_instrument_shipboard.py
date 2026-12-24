@@ -153,7 +153,47 @@ def check_m18():
     print("[通过] M18 艏艉距岸与靠近速率")
 
 
+def check_m23():
+    page = _create("M23")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.shaft_selected.connect(events.append)
+    assert round(view._angle("actual"),2) == 33.12
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["S2"] and view.data()["shaft_id"] == "S2"
+    assert view.config()["limits"] == (-20, 30) and view._format("actual").endswith("°")
+    assert abs(view._angle("ordered")+7/22*72) < 1e-6
+    assert view._text("astern") in view._caption("actual")
+    view.set_config(positive="astern")
+    assert view._text("ahead") in view._caption("actual")
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._selector().center().toPoint())
+    assert events[-1] == "P1" and view.config()["limits"] == (-100, 100)
+    lab.choices.setCurrentIndex(2)
+    assert view._angle("actual") == 0
+    view.set_data(dict(view.data()) | {"zero": 100})
+    assert view._angle("actual") is None and view._angle("ordered") is None
+    lab.restore()
+    view.set_data(dict(view.data()) | {"actual": -101})
+    assert view._angle("actual") is None and view._angle("ordered") is not None
+    standalone = type(view)()
+    standalone.set_data(view.data())
+    standalone.set_config(shaft_ids=("P1", "S2"))
+    standalone.shaft_selected.connect(events.append)
+    QTest.keyClick(standalone, Qt.Key_Left)
+    assert events[-1] == "S2" and standalone.data()["shaft_id"] == "P1"
+    with TestCase().assertRaises(ValueError):
+        standalone.set_config(shaft_ids=("P1","P1"))
+    delete(standalone)
+    delete(page)
+    print("[通过] M23 可调螺距桨（CPP）")
+
+
 def main():
+    check_m23()
     check_m18()
     check_m16()
     check_m14()
