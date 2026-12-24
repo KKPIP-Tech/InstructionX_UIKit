@@ -106,6 +106,7 @@ from .instrument_controls import BatteryMonitor
 from .instrument_controls import InstrumentEventLog
 from .instrument_panels import AircraftSystemsDisplay
 from .instrument_panels import MultiFunctionDisplay
+from .instrument_panels import FlightManagementPanel
 from .alert import Alert
 from .instrument_controls import ChannelComparison
 from .instrument_controls import ReferenceBadge

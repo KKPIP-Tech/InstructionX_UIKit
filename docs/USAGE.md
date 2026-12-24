@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、173 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、174 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、211 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、212 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2568,6 +2568,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `page_changed(key: str)`。点击标签或按左右键换页，软键只改变视图或打开详情。返回原页时恢复选中对象和缩放比例。
 
 `page` 支持 NAV、ENG、SYS，`layout` 为 `single` 或 `split`。`set_provider()` 接入外部导航图源。`set_active_page()`、`show_alerts()` 和软键只改查看状态。左右键切页，Shift 加左右键操作当前子表，PageUp 和 PageDown 切换系统。公共告警入口保持可用，返回页面保留选择和缩放。
+
+#### FlightManagementPanel · 飞行管理显示与操作面板（B07）
+
+检查航路页面的行列内容与版本，区分正在编辑的片段、已提交草稿和已生效航路。
+
+- 使用 `set_frame(PanelFrame)` 发布 `page:str, rows:{key:str, left:str, right:str}[], scratch:str, revision:int, status:str`。
+- 用 `set_config(row_count=5, show_line_keys=True)` 配置显示。
+- `draft_submitted(key: str, text: str, revision: int)`。点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。
+
+点击左右行选键、按上下键定位，F2 进入原生暂存区。`select_field(key, column)` 指定 left 或 right。`edit(text)` 仅更新草稿。`submit()` 或回车发送行键、内容与版本，宿主同步读取 `selected_field()` 与 `request_id()`。`resolve_request()` 的 accepted 只确认校验，applied 需要同源完整帧、递增版本和一致的目标单元，拒绝或超时不会改写航路。Esc 只撤销尚未提交的输入。`read_only=True` 禁止提交。
 
 ## 5. 布局用法
 

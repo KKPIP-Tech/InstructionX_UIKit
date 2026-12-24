@@ -10,7 +10,9 @@ from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath
 
 from .._instruments.model import FlightFrame, VesselFrame, TargetBatch, ViewState
-from .._instruments.base import DataInstrument
+from .._instruments.base import DataInstrument, PanelInstrument
+from .._instruments.indexed import IndexedSelection
+from .._instruments.intent import IntentEditor
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
@@ -27,6 +29,8 @@ from .flight_instruments import EngineCluster, FlightLegProgress
 from .flight_instruments import (AircraftElectrical, AircraftFuelSystem, AircraftHydraulics,
                                  CabinPressure, FlightControlSurfaces)
 from .instrument_controls import AlertList
+from .button import Button
+from .line_edit import LineEdit
 from .radar import MarineRadar, WeatherRadar
 from .situational_displays import AviationMapView, NauticalChartView
 from .marine_instruments import Depth, MarineHeading, MarineSpeed, RateOfTurn, RudderAngle, SteeringMode
@@ -1875,3 +1879,260 @@ class MultiFunctionDisplay(Composite):
             p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
             label(p, box, self._text(key), "instrument.actual" if active else "text.primary",
                   "md" if box.width() > 94 else "sm", weight="medium")
+
+
+class FlightManagementPanel(IntentEditor, IndexedSelection, PanelInstrument):
+    """飞行管理行选面板。暂存、提交、校验与权威航路帧分离。"""
+
+    draft_submitted = Signal(str, str, int, arguments=["key", "text", "revision"])
+    _title = "B07"
+    _fields = {"page": "str", "rows": "record[]", "scratch": "str", "revision": "int", "status": "str"}
+    _defaults = {"row_count": 5, "show_line_keys": True, "read_only": False}
+    _limits = {"row_count": (1, 32)}
+    _record_key = "key"
+    _id_column = "rows"
+    _preferred = (796, 386)
+    _minimum = (314, 310)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._column = "left"
+        self._editor = self._submit = None
+        super().__init__(parent, clock=clock)
+        self._editor = LineEdit(parent=self)
+        self._editor.textEdited.connect(self._edit_text)
+        self._editor.installEventFilter(self)
+        self._submit = Button(variant="primary", parent=self)
+        self._submit.clicked.connect(self.submit)
+        self._retranslate()
+        self._arrange()
+
+    def _validate_config(self, candidate):
+        if type(candidate["row_count"]) is not int:
+            raise ValueError("显示行数必须为整数")
+
+    def _retranslate(self):
+        if self._editor is not None:
+            self._editor.setAccessibleName(self._name("scratch"))
+            self._editor.setPlaceholderText(self._name("scratch"))
+            self._submit.setText(self._text("submit_route"))
+            self._submit.setAccessibleName(self._submit.text())
+            self._arrange()
+        super()._retranslate()
+
+    def _context_fields(self):
+        return ("page", "rows", "revision", "scratch")
+
+    def _context(self):
+        context = super()._context()
+        return (*context, self._selected, self._column) if context else None
+
+    def _available(self):
+        version = self._value("revision", trusted=True)
+        return bool(self._selected in self._index and self._value("page", trusted=True)
+                    and self._value("status", trusted=True) and version is not None
+                    and 0 <= version <= 2147483647 and self.quality("scratch") == "valid"
+                    and self._at(self._selected, self._column, "str")[1] == "valid")
+
+    def _matches_applied(self, field):
+        rev = field("revision")
+        if (type(rev) is not int or rev <= self._submitted_version or not field("status")
+                or not isinstance(field("scratch"), str) or field("page") != self._submitted_page):
+            return False
+        rows = [row for row in sequence(field("rows")) if isinstance(row, Mapping)
+                and member(row.get("key"), "str", self._now(), trusted=True)[0] == self._selected]
+        return (len(rows) == 1 and member(rows[0].get(self._column), "str", self._now(), trusted=True)[0]
+                == self._draft)
+
+    def selected_field(self) -> str:
+        """当前行选键对应的 left 或 right 列。提交信号中可同步读取。"""
+        return self._column
+
+    def select_field(self, key: str, column: str = "left") -> None:
+        """定位到唯一行号对应的列。等待回执期间锁定提交对象。"""
+        self._check_thread()
+        if column not in ("left", "right"):
+            raise ValueError(column)
+        if key not in self._index:
+            raise KeyError(key)
+        if self._pending or (key, column) == (self._selected, self._column):
+            return
+        self.cancel_edit()
+        self._selected, self._column = key, column
+        self._accessible()
+        self.update()
+
+    def set_selected_id(self, key) -> None:
+        """移动到指定行并保留行选键的左右方向。"""
+        self.select_field(key, self._column)
+
+    def _edit_text(self, text):
+        self._stage(text)
+
+    def edit(self, text: str) -> None:
+        """替换暂存区草稿，不修改已生效的航路。"""
+        self._check_thread()
+        if not isinstance(text, str) or len(text) > self._editor.maxLength():
+            raise ValueError("草稿应为可在暂存区显示的字符串")
+        self._stage(text)
+
+    def submit(self) -> None:
+        """提交暂存区及其行键和快照版本，等待宿主校验。"""
+        self._check_thread()
+        if self._draft is None:
+            text = self._value("scratch", trusted=True)
+            if not text:
+                return
+            self.edit(text)
+        super().submit()
+
+    def _send(self, text):
+        self._submitted_version = self._value("revision", trusted=True)
+        self._submitted_page = self._value("page", trusted=True)
+        self.draft_submitted.emit(self._selected, text, self._submitted_version)
+
+    def _accessible(self):
+        if self._editor is not None:
+            text = self._draft if self._draft is not None else self._value("scratch", trusted=True) or ""
+            if self._editor.text() != text:
+                self._editor.setText(text)
+            self._editor.setReadOnly(not self._can_edit())
+            self._submit.setEnabled(self._can_edit() and (self._draft is not None or bool(text)))
+        super()._accessible()
+
+    def _changed(self, previous):
+        super()._changed(previous)
+        self._accessible()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange and self._editor is not None:
+            self._accessible()
+
+    def _summary(self):
+        row = self._selected
+        text = self._cell(row, self._column, "str") if row in self._index else self._text("empty")
+        return " · ".join(filter(None, (self._format("page"), self._describe("revision"), self._format("status"),
+                                        row, self._text("route_"+self._column), text,
+                                        self._draft if self._draft is not None else self._format("scratch"),
+                                        self._status())))
+
+    def _wide(self):
+        return self.width() >= 634
+
+    def _width(self):
+        return self.width()-min(244, int(self.width()*.29)) if self._wide() else self.width()
+
+    def _arrange(self):
+        gap = T("layout.inline.gap")
+        w = self._width()
+        button = min(w//2, max(116, self._submit.sizeHint().width()))
+        y = self.height()-gap-max(self._editor.height(), self._submit.height())
+        self._editor.setGeometry(gap, y, w-gap*3-button, self._editor.height())
+        self._submit.setGeometry(w-button-gap, y, button, self._submit.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+    def _boxes(self):
+        keys = tuple(self._index)
+        if not keys:
+            return {}
+        gap = T("layout.inline.gap")
+        area = QRectF(gap, 46, self._width()-gap*2, self._editor.y()-52-(0 if self._wide() else 36))
+        count = min(len(keys), self._config["row_count"], max(1, int(area.height()/self._hit_size())))
+        start = min(len(keys)-count, keys.index(self._selected)//count*count)
+        step = area.height()/count
+        return {k: QRectF(area.x(), area.y()+i*step, area.width(), step)
+                for i, k in enumerate(keys[start:start+count])}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, box in self._boxes().items():
+                if box.contains(event.position()):
+                    self.select_field(key, "left" if event.position().x() < box.center().x() else "right")
+                    self._editor.setFocus(Qt.MouseFocusReason)
+                    self._editor.selectAll()
+                    return
+        PanelInstrument.mousePressEvent(self, event)
+
+    def _operation(self, event):
+        key = event.key()
+        if key in (Qt.Key_Down, Qt.Key_Up):
+            self._step(1 if key == Qt.Key_Down else -1)
+        elif key == Qt.Key_Escape:
+            self.cancel_edit()
+            self.setFocus(Qt.OtherFocusReason)
+        elif key in (Qt.Key_Enter, Qt.Key_Return):
+            if not event.isAutoRepeat():
+                self.submit()
+        else:
+            return False
+        return True
+
+    def eventFilter(self, obj, event):
+        if obj is self._editor and event.type() == QEvent.KeyPress and self._operation(event):
+            return True
+        return super().eventFilter(obj, event)
+
+    def keyPressEvent(self, event):
+        if self._operation(event):
+            return
+        if self._selected and event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self.select_field(self._selected, "left" if event.key() == Qt.Key_Left else "right")
+        elif event.key() == Qt.Key_F2:
+            self._editor.setFocus()
+            self._editor.selectAll()
+        elif event.text().isprintable() and event.text() and self._can_edit() and not (
+                event.modifiers() & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)):
+            self._editor.setFocus()
+            self._editor.selectAll()
+            self._editor.insert(event.text())
+        else:
+            super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        w = self._width()
+        head = QRectF(gap, 4, w-2*gap, 38)
+        label(p, head.adjusted(0, 0, -head.width()*.5, 0), self._format("page"), "text.primary",
+              "title.sm", align=Qt.AlignLeft, weight="semibold")
+        version = self._name("revision")+"  "+self._format("revision")
+        label(p, head.adjusted(head.width()*.5, 0, 0, 0), version, "text.secondary", align=Qt.AlignRight)
+        boxes = self._boxes()
+        if not boxes:
+            state = self.quality("rows")
+            label(p, QRectF(0, 48, w, self._editor.y()-96), self._text("empty" if state == "valid" else state))
+        for k, box in boxes.items():
+            for index, col in enumerate(("left", "right")):
+                cell = QRectF(box.x()+index*box.width()/2, box.y()+2, box.width()/2, box.height()-4)
+                selected = k == self._selected and col == self._column
+                if selected:
+                    p.fillRect(cell, ink("primary.subtle"))
+                    p.fillRect(QRectF(cell.left() if index == 0 else cell.right()-3, cell.y(),
+                                      3, cell.height()), ink("instrument.actual"))
+                key_width = min(42, cell.width()*.24) if self._config["show_line_keys"] else 0
+                role = "instrument.actual" if selected else "text.primary"
+                if key_width:
+                    rect = QRectF(cell.x()+6 if index == 0 else cell.right()-key_width+2,
+                                  cell.center().y()-13, key_width-8, 26)
+                    p.setBrush(ink("bg.muted"))
+                    p.setPen(pen("focus" if selected else "border.strong"))
+                    p.drawRoundedRect(rect, T("radius.sm"), T("radius.sm"))
+                    label(p, rect, "—", role)
+                content = cell.adjusted(4 if index else key_width+6, 0, -key_width-6 if index else -4, 0)
+                label(p, content, self._cell(k, col, "str"), role, "title.sm" if w > 500 else "md",
+                      align=Qt.AlignRight if index else Qt.AlignLeft, weight="medium")
+        if self._wide():
+            info = area.adjusted(w+gap, gap, -gap, -gap)
+            p.fillRect(info, ink("bg.muted"))
+            items = [self._name("revision"), self._format("revision"), self._name("status"),
+                     self._format("status"), self._selected or self._text("empty"), self._status()]
+            step = min(58, info.height()/len(items))
+            for i, value in enumerate(items):
+                box = QRectF(info.x()+10, info.y()+step*i, info.width()-20, step)
+                label(p, box, value, "instrument.actual" if i == 5 else "text.secondary" if i in (0, 2)
+                      else "text.primary", "title.md" if i in (1, 4) else "md", align=Qt.AlignLeft)
+        else:
+            label(p, QRectF(gap, self._editor.y()-36, w-2*gap, 32),
+                  self._format("status")+"  ·  "+self._status(), "instrument.actual", "sm")

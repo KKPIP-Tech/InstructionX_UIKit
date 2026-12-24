@@ -2036,3 +2036,24 @@ def multi_function_display():
     view.set_frame(dict(page="NAV", layout="split", navigation=navigation, engine=engine,
                         systems=systems, alerts=alerts))
     return view
+
+
+def flight_management_panel():
+    """检查航路页面的行列内容与版本，区分正在编辑的片段、已提交草稿和已生效航路。
+
+    点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。
+
+    修改草稿不写已生效航路，外部模型处理航路校验和执行。
+    """
+    from InstructionX_UIKit.components import FlightManagementPanel
+
+    view = FlightManagementPanel()
+    view.resize(796, 386)
+    view.set_config(row_count=5, show_line_keys=True)
+    rows = [dict(key=key, left=name, right=limit) for key, name, limit in (
+        ("L1", "SOREN", "210 / 4500"), ("L2", "NEXAL", "210 / 6200"),
+        ("L3", "RAMIN", "230 / 9000"), ("L4", "VESPA", "--- / FL120"),
+        ("L5", "LUMEN", "--- / -----"))]
+    view.set_frame(dict(page="LEGS", rows=rows, scratch="LUMEN", revision=12, status="已载入"))
+    view.select_field("L5")
+    return view
