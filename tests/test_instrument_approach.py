@@ -66,7 +66,40 @@ def check_a11():
     print("[通过] A11 迎角指示器（AoA）")
 
 
+def check_a12():
+    page = _create("A12")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._height() == (380, "valid")
+    assert "RA 1" in view._summary() and "2500 ft" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert view._height() == (0, "valid")
+    zero = grab(view)
+    lab.choices.setCurrentIndex(2)
+    assert view._height() == (None, "out_of_range") and grab(view) != zero
+    lab.choices.setCurrentIndex(3)
+    assert view._height() == (None, "invalid")
+    lab.restore()
+    view.set_config(range_ft=300)
+    assert view._height() == (None, "out_of_range")
+    view.set_config(range_ft=380)
+    assert view._height()[0] == 380
+    visible = grab(view)
+    view.set_config(show_ground=False)
+    assert grab(view) != visible
+    view.set_data(dict(view.data()) | {"height": Reading(380, unit="m")})
+    assert view._height() == (None, "invalid")
+    with TestCase().assertRaises(TypeError):
+        view.set_data({"altitude": 380})
+    delete(page)
+    print("[通过] A12 无线电高度表（RAD ALT）")
+
+
 def main():
+    check_a12()
     check_a11()
 
 
