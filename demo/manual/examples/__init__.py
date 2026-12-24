@@ -51,6 +51,9 @@ class Lesson:
 
     def window(self) -> QWidget:
         example = self.build()
+        if self.build.__module__.endswith((".examples.instruments", ".instruments.overlay_examples")):
+            from ...instruments.preview import window
+            return window(self.build.__name__, example)
         return _frame(example) if self.framed else example
 
     def source(self, *, runnable: bool = False) -> str:
