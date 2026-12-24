@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、133 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、134 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、171 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、172 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2078,6 +2078,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `product_selected(product: str, issued_at: str)`。点击时间标签或用左右键切换已缓存时次，回车查看生成时刻。切换时保持地图中心。
 
 在 `AviationMapView` 中绑定 `DatalinkWeatherLayer(utc_now=...)`。将带时区的生成时间、有效截止、WGS84 纬经矩形、由北到南和从西到东排列的整型网格以及同形覆盖掩码作为完整快照提交。0 透明，1 至 4 依次着色，更高等级沿用第 4 级，负值缺测。`product_times()` 最多保留同一来源、会话及产品的八个 UTC 时次，`selected_time()` 返回正在查看的时间。`data()` 仍是最近接收的数据。过期、时间超前和失配的产品不叠图。可注入回放时钟并在跳转后调用宿主的 `refresh_data()`。
+
+#### NauticalChartView · 电子海图视口（R14）
+
+承载海图引擎的视图，将本船、活动航线和外部标绘对象放在统一地理参考下。
+
+- 使用 `set_view_state(ViewState)` 发布 `surface_id:str, center:point, scale:int, projection:str, revision:int, own:point?, heading:deg?, track:deg?, route:point[]?`。
+- 用 `set_config(orientation="north", follow=True)` 配置显示。
+- `viewport_changed(revision: int, center: tuple, scale: int)`。拖动或方向键平移，加减键缩放，Home 恢复跟船。缩放结束再请求新视口，过期响应按版本丢弃。
+
+用 `set_provider(provider)` 连接外部图源，详见 `MapTransform`。`scale` 是比例尺分母，每逻辑像素按 `pixel_mm` 毫米换算，默认 0.28。真北、真艏向、真航迹对应 `north`、`heading`、`track`。`follow` 为初始跟船偏好，手动平移后 `is_following()` 变为假。`view_scale()`、`viewport_revision()` 和 `center_position()` 为当前视野。图源返回的 `MapTransform.revision` 应与请求快照的 `revision` 一致。它和 `ready` 的服务请求号各自校验，鼠标滚轮停下 110 毫秒后才请求新图。航线为 WGS84 坐标序列，缺口不连接。演示轮廓只作示意，真实海图、航线、图源许可及叠加数据由外部提供。
 
 ## 5. 布局用法
 

@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "NauticalChartView": {"viewport_changed": "手动改变视野后发出版本号、中心纬经度与比例尺分母，外部设值不发信号。"},
     "DatalinkWeatherLayer": {"product_selected": "用户切换产品时次后发送名称与生成时刻的 UTC ISO 字符串。"},
     "TerrainAwareness": {"cell_selected": "鼠标或方向键选中采样格后，发出从零起算的行号和列号。"},
     "AviationMapView": {"leg_selected": "鼠标或方向键平移，Home 回到本机。切换北向上与航迹向上时保留选中对象和当前范围。"},
