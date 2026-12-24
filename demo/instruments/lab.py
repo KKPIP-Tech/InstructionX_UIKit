@@ -27,7 +27,15 @@ class Lab:
             self.view = view = self.playback.view
             panel.layout().addWidget(self.playback)
         else:
-            view = self.view = lesson.build()
+            view = lesson.build()
+            if code == "C01":
+                original = view
+                view = type(original)(panel)
+                view.resize(original.size())
+                view.set_config(**original.config())
+                view.set_data(original.data())
+                original.deleteLater()
+            self.view = view
             view.setParent(panel)
             view.setMinimumHeight(max(228, min(view.height(), 540)))
             panel.layout().addWidget(view)
@@ -59,6 +67,10 @@ class Lab:
         self.result = hint_label(lesson.note)
         self.result.setWordWrap(True)
         panel.layout().addWidget(self.result)
+        self.host = None
+        if code == "C01":
+            from .transactions import TargetHost
+            self.host = TargetHost(self, panel)
         self.fields.currentIndexChanged.connect(self._load)
         self.number.valueChanged.connect(self._apply)
         self.state.currentIndexChanged.connect(self._apply)
@@ -126,7 +138,15 @@ class Lab:
             sample[key] = replace(item, value=value, quality=quality)
         else:
             sample[key] = Reading(value, quality=quality)
+        if self.host:
+            sample.pop("request_id", None)
+            if key != "state":
+                sample["state"] = "active"
+            if key == "draft" and quality == "valid" and value is not None:
+                self.view.edit(value)
         self.setter(sample)
+        if self.host:
+            self.host.refresh()
         self.result.setText(self.view._summary() if self.code == "R06" else self.view._describe(key))
         self._load()
 
@@ -140,10 +160,14 @@ class Lab:
             self.view.reset_stream()
             self.view.set_config(**self.initial_config)
             self.setter(self.initial)
+        if self.host:
+            self.host.reset()
         self._load()
         self.result.setText("已恢复本页的示例输入和显示选项。")
 
     def clear(self):
         self.setter(None)
+        if self.host:
+            self.host.reset()
         self._load()
         self.result.setText("已清空外部输入。选择恢复示例可重新接入。")

@@ -522,3 +522,28 @@ def propulsion_monitor():
         {"id": "S1", "order": "前进半速", "speed": 96, "rotation": "cw", "valid": True},
     ]})
     return view
+
+
+def target_selector():
+    """在提交目标前对照实测、当前生效值与编辑草稿，追踪请求是否已经收到回执。
+
+    方向键或拖拽调整本地草稿，Esc 取消。回车或点击提交后等候同一请求号的外部回执。单独运行时，示例宿主拒绝请求。
+
+    取消不发请求。超时结果未知，过期回执不改实测或生效值。
+    """
+    from InstructionX_UIKit.components import TargetSelector
+
+    view = TargetSelector()
+    view.resize(600, 316)
+    view.set_config(minimum=0, maximum=359, step=1, wrap=True, display_span=180)
+    view.set_data({"active": 90, "draft": 105, "measured": 84, "unit": "deg",
+                   "reference": "T", "state": "editing", "revision": 1, "mode": "HDG"})
+
+    def receive(value, request_id):
+        print("离线意图", value, request_id)
+        report = dict(view.data())
+        report.update(request_id=request_id, state="rejected", reason="离线示例")
+        view.set_data(report)
+
+    view.target_requested.connect(receive)
+    return view
