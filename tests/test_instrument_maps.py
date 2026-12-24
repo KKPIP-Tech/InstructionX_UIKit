@@ -656,7 +656,7 @@ def check_bay_outlines():
 
 
 def check_chart_cache():
-    """底图序号不变的转向只画船形，航线、图层和缩放变化不能保留旧符号。"""
+    """转向复用底图和航线几何，编号直接绘制，换线、隐藏和缩放不能残留旧标注。"""
     from unittest.mock import patch
     from InstructionX_UIKit._instruments.maps import MapView
     from InstructionX_UIKit.components import NauticalChartView
@@ -683,13 +683,37 @@ def check_chart_cache():
                     with patch.object(NauticalChartView, "_base_map", MapView._base_map):
                         assert actual == grab(view), (code, width, heading)
                     assert cached is view._static._pixmap
+                if code == "R14":
+                    route = view._route()
+                    assert route
+                    if view.width() >= 520:
+                        # 仅比较缓存与直绘会漏掉两边都缺失编号的情况。
+                        with patch.object(NauticalChartView, "_route_number"):
+                            assert grab(view) != actual
+                        assert [index for _, index in view._route_labels] == list(range(1, len(route)+1))
+                        view.set_view_state(dict(base, route=route[:2]))
+                        grab(view)
+                        reduced = grab(view)
+                        assert [index for _, index in view._route_labels] == [1, 2]
+                        with patch.object(NauticalChartView, "_base_map", MapView._base_map):
+                            assert grab(view) == reduced
+                        assert reduced != actual and view._static._pixmap is not cached
+                    else:
+                        assert not view._route_labels
                 view.set_view_state(dict(base, route=()))
                 grab(view)
                 assert grab(view) != actual and view._static._pixmap is not cached
+                assert not view._route_labels
                 view.set_view_state(base)
                 grab(view)
             host.hide()
-            assert view._static._pixmap is None
+            assert view._static._pixmap is None and not view._route_labels
+            host.show()
+            host.resize(982, 621)
+            grab(view)
+            restored = grab(view)
+            with patch.object(NauticalChartView, "_base_map", MapView._base_map):
+                assert grab(view) == restored
         finally:
             delete(host)
     print("[通过] R14 与 B10 转向时复用图面和航线，逐像素核对、失效和释放")
