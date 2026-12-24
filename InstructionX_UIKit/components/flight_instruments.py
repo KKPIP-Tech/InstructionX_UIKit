@@ -5063,3 +5063,172 @@ class DroneLinkStatus(IndexedSelection, DataInstrument):
               self._summary() if len(self._index) == 1 else
               "   ·   ".join((self._name_for(self._selected), self._strength(self._selected)[1],
                               self._name("window")+" "+self._window())), "text.secondary", "sm")
+
+
+class HomeVector(DataInstrument):
+    """纯只读返航点向量。方位、水平距离与相对高度来自同一位置快照。"""
+
+    details_changed = Signal(bool, arguments=["expanded"])
+    _title = "A49"
+    _fields = {"home_id": "str?", "distance": "m?", "bearing": "deg?", "relative_alt": "m?", "reference": "str"}
+    _defaults = {"orientation": "north_up", "range_m": 1000}
+    _limits = {"range_m": (.01, 1.e9)}
+    _choices = {"orientation": ("north_up", "reference_up")}
+    _preferred = (594, 308)
+    _minimum = (228, 218)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._expanded = False
+        self._home_key = None
+        super().__init__(parent, clock=clock)
+
+    def _home(self):
+        return self._value("home_id", trusted=True)
+
+    def _changed(self, previous):
+        home = self._home()
+        packet = self.data()
+        key = (home, packet.meta.source, packet.meta.session) if home else None
+        if key != self._home_key:
+            self._home_key = key
+            self.set_expanded(False)
+        self._accessible()
+
+    def set_expanded(self, expanded: bool) -> None:
+        """显示或收起当前返航点的标识与基准，不改变距离和高度。"""
+        self._check_thread()
+        state = bool(expanded and self._home())
+        if state != self._expanded:
+            self._expanded = state
+            self._accessible()
+            self.update()
+            self.details_changed.emit(state)
+
+    def is_expanded(self) -> bool:
+        """是否正在查看基准说明。"""
+        return self._expanded
+
+    def _reference(self):
+        raw = self._value("reference", trusted=True)
+        if raw in ("T", "M") and (raw == "T" or self._config["orientation"] == "reference_up"):
+            return raw
+
+    def _bearing(self):
+        ref = self._reference()
+        own = self._channels.readings["bearing"].reference
+        angle = self._value("bearing", trusted=True)
+        if self._home() and ref and angle is not None and (not own or own == ref):
+            return angle % 360
+
+    def _distance(self):
+        value = self._value("distance", trusted=True)
+        return value if self._home() and value is not None and value >= 0 else None
+
+    def _caption(self):
+        if not self._home():
+            return self._text("home_none")
+        alt_ref = self._channels.readings["relative_alt"].reference or self._home()
+        return "   ·   ".join((self._home(), self._name("reference")+" "+self._format("reference"),
+                               self._text("home_datum")+" "+alt_ref))
+
+    def _reading(self, key):
+        if not self._home():
+            return self._text("blank")
+        if self.quality(key) != "valid":
+            return self._text(self.quality(key))
+        if key == "bearing":
+            angle = self._bearing()
+            return (f"{round(angle)%360:03d}"+self._unit(key)+" "+self._reference()
+                    if angle is not None else self._text("ref_mismatch"))
+        if key == "distance":
+            d = self._distance()
+            if d is None:
+                return self._text("invalid")
+            return ("↑ " if d > self._config["range_m"] else "")+self._format(key)
+        ref = self._channels.readings["relative_alt"].reference
+        if ref and ref != self._home():
+            return self._text("ref_mismatch")
+        return f"{self._value(key):+g} "+self._unit(key)
+
+    def _summary(self):
+        if not self._home():
+            return self._text("home_none")
+        return " · ".join((self._caption(), *(self._name(k)+" "+self._reading(k)
+                           for k in ("bearing", "distance", "relative_alt"))))
+
+    def _layout(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -36)
+        compact = area.width() < 380
+        w = min(area.width()*.37, 116) if compact else area.width()*.55
+        face = QRectF(area.x(), area.y(), w, area.height())
+        r = max(10, min(w, area.height())/2-(7 if compact else 24))
+        return face.center(), r, area.adjusted(w+gap, 0, 0, 0), compact
+
+    def _symbol(self):
+        distance, angle = self._distance(), self._bearing()
+        c, r, _, compact = self._layout()
+        if distance == 0:
+            return c
+        if distance is not None and angle is not None:
+            return polar(c, min(1, distance/self._config["range_m"])*(r-8), angle)
+
+    def mousePressEvent(self, event):
+        pos = self._symbol()
+        if (event.button() == Qt.LeftButton and pos is not None
+                and (pos-event.position()).manhattanLength() <= self._hit_size()*.8):
+            self.set_expanded(not self._expanded)
+            return
+        super().mousePressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() != Qt.MouseFocusReason:
+            self.set_expanded(True)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Enter, Qt.Key_Return, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                self.set_expanded(not self._expanded)
+        elif event.key() == Qt.Key_Escape:
+            self.set_expanded(False)
+        else:
+            super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        if not self._home():
+            label(p, area, self._text("home_none"), "text.secondary")
+            return
+        c, r, values, compact = self._layout()
+        p.setPen(pen("instrument.grid", 1.4))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(disc(c, r))
+        if not compact:
+            p.drawEllipse(disc(c, r*.5))
+            ticks(p, c, r, 0, 360, 12, 3, length=11)
+            for i, side in enumerate(("north", "east", "south", "west")):
+                label(p, disc(polar(c, r+12, i*90), 16), self._text(side), "text.secondary", "sm")
+        p.setBrush(ink("text.primary"))
+        p.drawEllipse(disc(c, 4))
+        home = self._symbol()
+        if home is not None:
+            p.setPen(pen("instrument.actual", 2))
+            p.drawLine(c, home)
+            if compact and self._bearing() is not None and self._distance() > 0:
+                marker(p, home, self._bearing()+180, 0, 7, role="instrument.actual")
+            else:
+                p.setBrush(ink("instrument.actual"))
+                p.drawPolygon(QPolygonF([home+QPointF(x, y) for x, y in
+                                         ((-10, -1), (0, -10), (10, -1), (7, -1), (7, 8),
+                                          (2, 8), (2, 1), (-2, 1), (-2, 8), (-7, 8), (-7, -1))]))
+        for i, key in enumerate(("bearing", "distance", "relative_alt")):
+            h = values.height()/3
+            label(p, QRectF(values.x(), values.y()+h*i, values.width(), h*.42),
+                  self._name(key), "text.secondary", "sm", align=Qt.AlignLeft)
+            label(p, QRectF(values.x(), values.y()+h*(i+.42), values.width(), h*.58),
+                  self._reading(key), "instrument.actual" if i == 0 else "text.primary",
+                  "title.sm" if compact or h < 68 else "title.lg", weight="semibold", align=Qt.AlignLeft)
+        info = "   ·   ".join((self._home(), self._text("range")+f" {self._config['range_m']:g} "
+                               +self._unit("distance")))
+        label(p, QRectF(6, area.bottom()-34, area.width()-12, 30), self._caption() if self._expanded else info,
+              "text.secondary", "sm")

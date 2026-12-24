@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A49": ("返航点相对位置（HOME）", "Home vector"),
+    "instrument.A49.home_id": ("返航点", "Home id"),
+    "instrument.A49.distance": ("水平距离", "Distance"),
+    "instrument.A49.bearing": ("方位", "Bearing"),
+    "instrument.A49.relative_alt": ("飞机相对高度", "Relative alt"),
+    "instrument.A49.reference": ("北向基准", "Reference"),
+    "instrument.home_none": ("未设置返航点", "Home not set"),
+    "instrument.home_datum": ("高度基准", "Altitude reference"),
     "instrument.link_state": ("链路状态", "Link state"),
     "instrument.A48": ("遥测与控制链路（C2）", "Drone telemetry and control links"),
     "instrument.A48.directions": ("链路方向", "Directions"),
