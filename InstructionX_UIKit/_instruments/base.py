@@ -355,9 +355,13 @@ class Instrument(QWidget):
         with QPainter(self) as p:
             # 不透明背景先覆盖完整设备像素，防止分数缩放时最下行或最右列混入上一帧。
             p.fillRect(self.rect(), ink("bg.base"))
-            self._paint_foreground(p)
+            self._paint_foreground(p, event.region())
 
-    def _paint_foreground(self, p):
+    def _draw_visible(self, p, area, region):
+        """局部刷新时仍按完整表面布局，复杂的标注可跳过更新范围以外的部分。"""
+        self._draw(p, area)
+
+    def _paint_foreground(self, p, region):
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
         area = QRectF(self.rect())
         if not self.isEnabled():
@@ -368,7 +372,7 @@ class Instrument(QWidget):
             elif self._details:
                 self._draw_details(p, area)
             else:
-                self._draw(p, area)
+                self._draw_visible(p, area, region)
                 self._draw_layers(p)
         if self.hasFocus():
             p.setBrush(Qt.NoBrush)

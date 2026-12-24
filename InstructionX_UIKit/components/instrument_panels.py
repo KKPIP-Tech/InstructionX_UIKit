@@ -2900,26 +2900,33 @@ class _HeadUpScene(SyntheticVisionView):
         if before[4] != after[4]:
             dirty |= QRegion(0, h-42, w, 42)
         if before[5] != after[5]:
+            area = QRectF(self.rect())
+            center = area.center()
+            clip = self.parent()._ladder_clip(area).adjusted(-2, -2, 2, 2).toAlignedRect()
+            symbols = QRegion()
             for pitch, roll, fov, vector, director in (before[5], after[5]):
                 focal = w*.5/tan(radians(fov*.5))
-                center = QRectF(self.rect()).center()
                 if after[0][1] and after[0][0] != "minimal":
                     # 覆盖最长水平线、数字和抗锯齿边界，横滚时同时清除上一次的位置。
                     limit = hypot(w, h)*.55+16
                     transform = QTransform().translate(w*.5, h*.5).rotate(-float(roll % 360))
                     bounds = transform.mapRect(QRectF(-136, -limit, 272, 2*limit))
-                    dirty |= QRegion(bounds.toAlignedRect())
+                    symbols |= QRegion(bounds.toAlignedRect())
                 if vector is not None:
                     pt = center+QPointF(focal*tan(radians(vector[0])), -focal*tan(radians(vector[1])))
-                    if QRectF(self.rect()).contains(pt):
-                        dirty |= QRegion(disc(pt, 25).toAlignedRect())
+                    if area.contains(pt):
+                        symbols |= QRegion(disc(pt, 25).toAlignedRect())
                 if director is not None and abs(director[1]) < 89:
                     y = -focal*tan(radians(director[1]))
                     if abs(y) < h*.5:
-                        dirty |= QRegion(disc(center+QPointF(0, y), 50).toAlignedRect())
+                        symbols |= QRegion(disc(center+QPointF(0, y), 50).toAlignedRect())
+            dirty |= symbols & QRegion(clip)
         return dirty & QRegion(self.rect())
 
     def _draw(self, p, area):
+        self._draw_visible(p, area, QRegion(self.rect()))
+
+    def _draw_visible(self, p, area, region):
         if self.is_registered():
             tint = self._paint_scene(p, area)
         else:
@@ -2927,7 +2934,7 @@ class _HeadUpScene(SyntheticVisionView):
             tint = True
         if tint:
             p.fillRect(area, self._scene_tint())
-        self.parent()._draw_hud(p, area)
+        self.parent()._draw_hud(p, area, region)
 
 
 class HeadUpDisplay(Composite):
@@ -3128,12 +3135,16 @@ class HeadUpDisplay(Composite):
         p.drawPolyline(QPolygonF([QPointF(center+dx, y) for dx, y in ((-6, 47), (0, 38), (6, 47))]))
         label(p, QRectF(area.right()-58, 6, 46, 24), ref, color, "sm")
 
-    def _draw_ladder(self, p, area, focal):
+    @staticmethod
+    def _ladder_clip(area):
+        margin = max(84, min(area.width()*.14, 116)+24)
+        return area.adjusted(margin, 50, -margin, -48)
+
+    def _draw_ladder(self, p, area, focal, center):
         c = area.center()
         pitch, roll = self._field("attitude", "pitch"), self._field("attitude", "roll")
         side = min(area.width()*.14, 116)
         color = "instrument.hud"
-        center = area.adjusted(max(84, side+24), 50, -max(84, side+24), -48)
         if center.isEmpty():
             return
         with clipped(p, center):
@@ -3142,19 +3153,25 @@ class HeadUpDisplay(Composite):
                 p.translate(c)
                 p.rotate(-float(roll % 360))
                 step = 10 if area.width() < 500 else 5
+                # 在俯仰梯坐标中剔除裁剪框以外的数字，保留字框以及边缘抗锯齿。
+                unroll = QTransform().rotate(float(roll % 360))
+                visible = unroll.mapRect(center.translated(-c)).adjusted(-14, -14, 14, 14)
+                limit = hypot(center.width(), center.height())*.55
+                numbers = area.width() >= 486 and focal*tan(radians(step)) >= 19
+                solid, dashed = pen(color, 1.6), pen(color, 1.6, True)
                 for a in range(-90, 91, step):
                     if abs(a-pitch) >= 88:
                         continue
                     y = focal*tan(radians(pitch-a))
-                    if abs(y) > hypot(center.width(), center.height())*.55:
+                    if abs(y) > limit or not visible.top() <= y <= visible.bottom():
                         continue
                     w = min(center.width()*.32, (1 if a else 1.44)*side*.78)
                     for direction in (-1, 1):
-                        p.setPen(pen(color, 1.6, a < 0))
+                        p.setPen(dashed if a < 0 else solid)
                         p.drawLine(QPointF(direction*w*.55, y), QPointF(direction*w, y))
                         if a:
                             p.drawLine(QPointF(direction*w, y), QPointF(direction*w, y+(4 if a > 0 else -4)))
-                            if area.width() >= 486 and focal*tan(radians(step)) >= 19:
+                            if numbers:
                                 label(p, QRectF(direction*(w+18)-15, y-11, 30, 22), str(a), color, "sm")
                 p.restore()
             if (command := self._director()) is not None:
@@ -3177,13 +3194,16 @@ class HeadUpDisplay(Composite):
                     for a in (0, 90, 270):
                         p.drawLine(polar(pt, 10, a), polar(pt, 21, a))
 
-    def _draw_hud(self, p, area):
+    def _draw_hud(self, p, area, region):
         c = area.center()
         color = "instrument.hud"
-        self._draw_heading(p, area)
-        if self.projection_ready():
+        if region.intersects(QRect(0, 0, int(area.width()), 52)):
+            self._draw_heading(p, area)
+        ready = self.projection_ready()
+        center = self._ladder_clip(area)
+        if ready and region.intersects(center.adjusted(-2, -2, 2, 2).toAlignedRect()):
             focal = area.width()*.5/tan(radians(self._value("fov")*.5))
-            self._draw_ladder(p, area, focal)
+            self._draw_ladder(p, area, focal, center)
         p.setPen(pen("instrument.horizon", 2.5))
         p.drawPolyline(QPolygonF([c+QPointF(dx, abs(dx)*.42) for dx in (-16, 0, 16)]))
         compact = area.width() < 500
@@ -3192,6 +3212,8 @@ class HeadUpDisplay(Composite):
             part = self._parts[key]
             x = area.right()-width-10 if side else 10
             box = QRectF(x, c.y()-20, width, 40)
+            if not region.intersects(box.adjusted(-4, -44, 4, 40).toAlignedRect()):
+                continue
             p.setBrush(ink("instrument.outline", .68))
             p.setPen(pen(color, 1.6))
             p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
@@ -3200,12 +3222,14 @@ class HeadUpDisplay(Composite):
             number = self._field(key, field)
             value = f"{number:g}" if number is not None else self._text(part.quality(field))
             label(p, box.adjusted(2, 0, -2, 0), value, color, "title.md" if compact else "display", weight="semibold")
-            if self._config["density"] == "full" or not self.projection_ready():
+            if self._config["density"] == "full" or not ready:
                 axis = "roll" if side else "pitch"
                 part = self._parts["attitude"]
                 text = self._text("bank" if side else "pitch")+"  "+part._format(axis)
                 label(p, box.translated(0, 36), text, color, "sm", weight="medium")
         footer = QRectF(10, area.bottom()-38, area.width()-20, 34)
+        if not region.intersects(footer.adjusted(-2, -2, 2, 2).toAlignedRect()):
+            return
         if self._hover or self._inspect:
             p.fillRect(footer, ink("instrument.outline", .88))
             source = self._channels.readings["calibrated"].source or (self.frame().meta.source if self.frame() else "")
@@ -3217,7 +3241,7 @@ class HeadUpDisplay(Composite):
                 info += "   ·   "+self._text("hud_"+self._config["density"])
             label(p, footer.adjusted(0, 0, -footer.width()*.46, 0), info, color, "sm", align=Qt.AlignLeft)
             label(p, footer.adjusted(footer.width()*.55, 0, 0, 0), self._status(),
-                  color if self.projection_ready() else "instrument.airframe", "sm", align=Qt.AlignRight)
+                  color if ready else "instrument.airframe", "sm", align=Qt.AlignRight)
 
 
 class _TrackMap(MapView):
