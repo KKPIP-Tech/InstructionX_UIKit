@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M04": ("舵角及舵令", "Rudder angle"),
+    "instrument.M04.actual": ("实舵", "Actual"),
+    "instrument.M04.ordered": ("舵令", "Ordered"),
+    "instrument.M04.rudder_id": ("舵号", "Rudder id"),
+    "instrument.port": ("左舵", "Port"),
+    "instrument.starboard": ("右舵", "Starboard"),
+    "instrument.midships": ("正舵", "Midships"),
     "instrument.M01": ("船首向与对地航迹", "Marine heading"),
     "instrument.M01.heading": ("船首向", "Heading"),
     "instrument.M01.course_over_ground": ("对地航迹", "Course over ground"),

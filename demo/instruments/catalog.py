@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M04": ("rudder_angle", "RudderAngle", "舵角及舵令", ("M06", "B03")),
     "M01": ("marine_heading", "MarineHeading", "船首向与对地航迹", ("M02", "B03")),
     "A05": ("heading", "Heading", "航向仪", ("B02",)),
     "A02": ("attitude", "Attitude", "姿态仪", ("B01", "B02")),

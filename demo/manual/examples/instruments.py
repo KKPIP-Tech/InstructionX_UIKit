@@ -55,3 +55,28 @@ def marine_heading():
         "heading_ref": "T", "course_ref": "T",
     })
     return view
+
+
+def rudder_angle():
+    """比较当前舵令与实舵位置，识别舵机反馈滞后和两者方向相反的情况。
+
+    以左右键或点击舵号切换查看通道，始终显示当前舵号。拖动刻度不会改变舵令。
+
+    只改变舵令时实舵保持，左右舵通道可分开显示。
+    """
+    from InstructionX_UIKit.components import Reading, RudderAngle
+
+    view = RudderAngle()
+    view.resize(580, 240)
+    view.set_config(port_limit=35, starboard_limit=35, rudder_ids=("R1", "R2"))
+    samples = {
+        "R1": {"actual": Reading(6, "deg", source="sensor-1"),
+               "ordered": Reading(10, "deg", source="pilot-1")},
+        "R2": {"actual": Reading(-4, "deg", source="sensor-2")},
+    }
+    def show_channel(key):
+        view.set_data({"rudder_id": key, **samples[key]})
+
+    view.rudder_changed.connect(show_channel)
+    show_channel("R1")
+    return view

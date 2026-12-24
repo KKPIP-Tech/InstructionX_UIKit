@@ -29,6 +29,9 @@ class Playback(QWidget):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(T("layout.gutter"))
         self.view = getattr(components, name)(self, clock=self.replay.clock)
+        if code == "M04":
+            self.replay.config["rudder_ids"] = ("R1", "R2")
+            self.view.rudder_changed.connect(self._rudder)
         self.view.setMinimumHeight(344 if code.startswith("R") else 292)
         body.addWidget(self.view)
         self.play = Button("播放", variant="primary", parent=self)
@@ -50,6 +53,10 @@ class Playback(QWidget):
         self.caption.setMinimumHeight(44)
         body.addWidget(self.caption)
         self.seek(0)
+
+    def _rudder(self, key):
+        self.seek(next(i for i, step in enumerate(self.replay.steps)
+                       if step.packet and step.packet.get("rudder_id") == key))
 
     def _reset(self):
         self.view.reset_stream()
