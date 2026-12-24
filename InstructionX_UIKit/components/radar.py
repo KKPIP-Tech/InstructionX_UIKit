@@ -9,7 +9,7 @@ from numbers import Real
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
-from .._instruments.channels import Channels, finite, matches
+from .._instruments.channels import Channels, finite, matches, sequence
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.echo import PolarView
 from .._instruments.model import EchoFrame, TargetBatch, ViewState, DataMap
@@ -891,7 +891,7 @@ class BearingRangeTool(DataLayer):
         previous = self._current
         self._deselect()
         self._markers = {}
-        for entry in (self._value("markers") or ())[:2]:
+        for entry in sequence(self._value("markers"))[:2]:
             if not isinstance(entry, Mapping):
                 continue
             key = entry.get("id")

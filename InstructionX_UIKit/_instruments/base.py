@@ -174,10 +174,11 @@ class Instrument(QWidget):
         if self._layers:
             for layer in self.layers():
                 if layer._refresh(now):
+                    self._accessible()
                     self.update()
-        if changes or published:
+        if changes or published or self._channels.member_expired:
             self._changed(previous)
-            if changes or self.hasFocus() or self._channels.packet is None:
+            if changes or self._channels.member_expired or self.hasFocus() or self._channels.packet is None:
                 self._accessible()
             self.update()
         self._schedule(now)
