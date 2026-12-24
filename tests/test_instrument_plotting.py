@@ -76,7 +76,59 @@ def check_r11():
     print("[通过] R11 闪电活动")
 
 
+def check_r13():
+    page = _create("R13")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    page.ensureWidgetVisible(view)
+    for _ in range(5):
+        QApplication.processEvents()
+    events = []
+    view.feature_selected.connect(events.append)
+    assert view.map_transform() and len(view._features()) == 17
+    assert view.view_state()["airport"] == "KSFO" and view._own() == view.center_position()
+    before = view.view_state()
+    for obj in view.map_transform().features:
+        assert all(37.6 <= a <= 37.64 and -122.40 <= b <= -122.35 for a, b in obj["path"])
+    def hit():
+        start, end = view._features()["10L–28R"][0]
+        return (.75*start+.25*end).toPoint()
+    QTest.mouseClick(view, Qt.LeftButton, pos=hit())
+    assert events == ["10L–28R"] and "3618" in view._footer()
+    old = hit()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert hit() != old and view.center_position() != view._own()
+    QTest.keyClick(view, Qt.Key_Home)
+    assert hit() == old
+    QTest.keyClick(view, Qt.Key_Plus)
+    view.set_config(orientation="heading")
+    assert hit() != old and view.view_state() is before
+    QTest.keyClick(view, Qt.Key_Escape)
+    QTest.mouseClick(view, Qt.LeftButton, pos=hit())
+    assert view.selected_feature() == "10L–28R"
+    lab.choices.setCurrentIndex(1)
+    assert view._own() is None and view.map_transform() and view.center_position() == before["center"]
+    lab.choices.setCurrentIndex(2)
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert view._own() is None and view._text("map_no_position") in view._footer()
+    lab.choices.setCurrentIndex(3)
+    assert view.map_transform() is None and view.surface_status() == "cycle_mismatch"
+    lab.choices.setCurrentIndex(4)
+    assert view.map_transform() is None and view.selected_feature() is None and view._center is None
+    lab.restore()
+    QTest.keyClick(view, Qt.Key_F)
+    assert view.selected_feature() == "10L–28R"
+    view.set_provider(None)
+    assert view.selected_feature() is None and not view._features()
+    delete(page)
+    print("[通过] R13 机场场面图")
+
+
 def main():
+    check_r13()
     check_r11()
 
 
