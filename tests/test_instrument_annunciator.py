@@ -22,7 +22,7 @@ from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit.components import Reading
 from tests.instrument_page import paused_page as _create
 from demo.instruments.page import Playback
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def grab(widget):
@@ -55,8 +55,11 @@ def check_a09():
     view.show()
     view.set_config(highlight_ms=24)
     view.set_data(base)
-    QTest.qWait(80)
-    assert not view._highlights
+    assert "lateral" in view._highlights and view._expiry.isActive()
+    deadline = view._highlights["lateral"]
+    # 首帧较慢时，固定等待结束并不保证 Qt 已派发超时。确认实际到期且没有提前清除。
+    wait_for_scene(lambda: not view._highlights, "飞行模式变更框到期")
+    assert view._now() >= deadline and not view._expiry.isActive()
     view.set_reduced_motion(True)
     view.set_data(base | {"vertical": "VNAV"})
     QTest.qWait(56)
@@ -73,7 +76,33 @@ def check_a09():
     print("[通过] A09 飞行模式栏 FMA")
 
 
+def check_highlight_deadline():
+    """在可控时钟上验证到期边界以及第二次模式切换续期。"""
+    from InstructionX_UIKit.components import FlightModeAnnunciator
+
+    now = 0.
+    view = FlightModeAnnunciator(clock=lambda: now)
+    try:
+        view.set_config(highlight_ms=24)
+        view.set_data({"lateral": "HDG"})
+        view.set_data({"lateral": "LNAV"})
+        now = .023
+        view.refresh_data()
+        assert "lateral" in view._highlights
+        view.set_data({"lateral": "HDG"})
+        now = .024
+        view.refresh_data()
+        assert "lateral" in view._highlights
+        now = .047
+        view.refresh_data()
+        assert not view._highlights
+    finally:
+        delete(view)
+    print("[通过] 飞行模式变更框按时到期，连续切换从最新一次开始计时")
+
+
 def main():
+    check_highlight_deadline()
     check_a09()
 
 
