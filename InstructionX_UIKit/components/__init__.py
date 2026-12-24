@@ -62,6 +62,7 @@ from .marine_instruments import MarineEngineVitals
 from .marine_instruments import TankLevelBank
 from .marine_instruments import MarineInclinometer
 from .marine_instruments import SailingVmg
+from .marine_instruments import HeadingSourceMonitor
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation

@@ -2089,3 +2089,93 @@ class SailingVmg(DataInstrument):
         vessel(p, center, min(19, r*.18), angle)
         if not valid:
             label(p, line.translated(0, face.height()-25), self._text("vmg_mismatch"), "instrument.draft", "sm")
+
+
+class HeadingSourceMonitor(RecordRows, DataInstrument):
+    """只比对同一基准、对时合格且质量有效的航向。查看来源不会改变主用罗经。"""
+
+    source_inspected = Signal(str, arguments=["source_id"])
+    _title = "M46"
+    _fields = {"primary": "str", "sources": "record[]"}
+    _defaults = {"span": 5, "max_skew_ms": 500}
+    _limits = {"span": (.01, 180), "max_skew_ms": (0, 86400000)}
+    _id_column = "sources"
+    _selection_signal = "source_inspected"
+    _preferred = (656, 334)
+    _row_height = 52
+
+    def _sample(self, key):
+        def valid(field, kind):
+            value, state = self._at(key, field, kind)
+            return value if state == "valid" else None
+        ref = valid("ref", "str")
+        stamp = valid("at", "datetime")
+        quality = valid("quality", "str")
+        value = valid("heading", "deg")
+        reference = getattr(self._entry(key).get("heading"), "reference", "")
+        if quality != "valid" or not ref or (reference and ref != reference) or not stamp:
+            value = None
+        return value, ref, stamp, quality
+
+    def _compare(self, key):
+        primary = self._value("primary", trusted=True)
+        current, ref, stamp, quality = self._sample(key)
+        origin, other_ref, at, _ = self._sample(primary)
+        if origin is None:
+            return None, self._text("compass_unavailable")
+        if current is None:
+            return None, self._text(quality if quality in ("stale", "missing", "suspect") else "invalid")
+        if ref != other_ref:
+            return None, self._text("ref_mismatch")
+        if abs((stamp-at).total_seconds())*1000 > self._config["max_skew_ms"]:
+            return None, self._text("time_skew")
+        value = delta(current, origin)
+        text = self._text("compass_primary") if key == primary else f"{value:+.4g}"+self._text("unit.heading","°")
+        return value, text
+
+    def _heading(self):
+        return self._title_text()+"  ·  "+self._name("primary")+" "+self._format("primary")
+
+    def _summary(self):
+        if not self._selected:
+            return super()._summary()
+        key = self._selected
+        _, ref, stamp, quality = self._sample(key)
+        at = stamp.isoformat(timespec="milliseconds") if stamp else self._text("missing")
+        status = quality if quality in ("valid","suspect","invalid","stale","missing") else "invalid"
+        return " · ".join((key, self._cell(key, "heading", "deg"), ref or self._text("blank"),
+                           at, self._text(status), self._compare(key)[1]))
+
+    def _draw_row(self, p, row, key, selected):
+        wide = row.width() >= 452
+        is_primary = key == self._value("primary", trusted=True)
+        angle, ref, _, _ = self._sample(key)
+        heading = (f"{angle%360:03g}"+self._text("unit.heading","°") if angle is not None
+                   else self._cell(key, "heading", "deg"))
+        value, text = self._compare(key)
+        unit = "instrument.actual" if is_primary else "text.primary"
+        top = row if wide else row.adjusted(0, 0, 0, -row.height()/2)
+        label(p, top.adjusted(0, 0, -row.width()*(.79 if wide else .48), 0),
+              ("◆ " if is_primary else "")+key, unit, align=Qt.AlignLeft, weight="semibold")
+        label(p, top.adjusted(row.width()*(.22 if wide else .54), 0, -row.width()*.61 if wide else 0, 0),
+              heading+" "+(ref or self._text("blank")), align=Qt.AlignLeft if wide else Qt.AlignRight)
+        remaining = row.adjusted(row.width()*.4, 0, 0, 0) if wide else top.translated(0,top.height())
+        if value is not None:
+            x = remaining.x()+remaining.width()*.29
+            y = remaining.center().y()
+            half = remaining.width()*.27
+            span = self._config["span"]
+            dx = min(1.,max(-1.,value/span))*half
+            p.setPen(pen("instrument.grid", 3))
+            p.drawLine(QPointF(x-half,y), QPointF(x+half,y))
+            p.fillRect(QRectF(x+min(0.,dx),y-5,abs(dx),10),
+                       ink("instrument.actual" if value >= 0 else "instrument.selected"))
+            p.setPen(pen("text.primary", 1))
+            p.drawLine(QPointF(x,y-10), QPointF(x,y+10))
+            if is_primary:
+                marker(p, QPointF(x,y+5),0,0,5,hollow=True)
+            if abs(value)>span:
+                text += " ↑"
+            remaining.adjust(remaining.width()*.58, 0, 0, 0)
+        label(p, remaining, text, unit if value is not None else "instrument.draft",
+              "md" if wide else "sm", align=Qt.AlignRight, weight="semibold")
