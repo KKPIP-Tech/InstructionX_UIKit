@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A11": ("迎角指示器（AoA）", "Angle of attack"),
+    "instrument.A11.angle": ("迎角", "Angle"),
+    "instrument.A11.ratio": ("标定比例", "Ratio"),
+    "instrument.A11.config_id": ("当前构型", "Configuration"),
+    "instrument.A11.probe": ("探头", "Probe"),
+    "instrument.degrees": ("角度", "Degrees"),
+    "instrument.normalized": ("比例", "Ratio"),
+    "instrument.uncalibrated": ("未标定", "Uncalibrated"),
+    "instrument.band_unit": ("刻度", "Scale"),
     "instrument.C09": ("多通道回放条", "Replay timeline"),
     "instrument.C09.duration": ("时长", "Duration"),
     "instrument.C09.cursor": ("游标", "Cursor"),

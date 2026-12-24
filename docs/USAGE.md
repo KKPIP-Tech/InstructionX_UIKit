@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、102 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、103 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、140 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、141 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1701,6 +1701,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `playback_requested(action: str, value: float)`。拖动先预览，松开只发送一次定位请求。左右键逐帧移动，空格请求暂停或继续，最终位置以宿主为准。
 
 宿主响应 `seek` 时使用秒数，`rate` 使用倍速，`previous`、`next`、`play`、`pause` 携带当前游标秒数。可通过 `rates` 指定可选倍速。拖动时 `preview_position()` 仅读取预览，返回 `None` 表示无预览。宿主用完整快照更新，跳转时同步重置各面板时序。
+
+#### AngleOfAttack · 迎角指示器（AoA）（A11）
+
+结合当前襟翼构型和探头标定区间，检查迎角所在区段和剩余刻度。
+
+- 使用 `set_data(DataMap)` 发布 `angle:deg?, ratio:float?, config_id:str, probe:str`。
+- 用 `set_config(scale="degrees", calibration_id="FLAP 10", bands=[{"low":0, "high":9, "role":"success"}])` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停分段条或按 Tab 聚焦时显示当前标定单位及各段端点。无标定时读出原始量。
+
+每个分段可有 `name` 和语义色 `role`。`calibration_id` 为空时使用首次有效构型。切换构型不匹配时仅展示原始量，切换至 `scale="ratio"` 时请提供独立的比例分段与 `ratio` 读数。
 
 ## 5. 布局用法
 

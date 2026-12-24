@@ -61,4 +61,7 @@ def alternatives(code, initial):
         rows = initial["channels"]
         return (("航向源切换", {"channels": [dict(rows[0], device="GYRO 3", previous="GYRO 2",
                                              age=0, state="valid", reason="已切换"), *rows[1:]]}),)
+    if code == "A11":
+        return (("无对应标定", {"config_id": "FLAP 20"}), ("超出标尺", {"angle": 18}),
+                ("零角度", {"angle": 0}), ("探头失效", {"angle": Reading(quality="invalid")}))
     return ()
