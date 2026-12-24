@@ -25,6 +25,12 @@ from InstructionX_UIKit.components import DataInspector, DataGrid, LogViewer, Ta
 
 
 def check_properties():
+    from InstructionX_UIKit.components import PropertyEntry, PropertyGrid
+    grouped = PropertyGrid([PropertyEntry("font", "字体", "MiSans", "样式")])
+    set_translations({"property_grid.group": "{label} @ {group}"}, root=grouped)
+    assert grouped.model().index(0, 0).data() == "字体 @ 样式"
+    assert grouped.model().index(0, 1).data() == "MiSans"
+    delete(grouped)
     inspector = DataInspector({"enabled": True, "label": "原文"})
     grid = inspector.property_grid()
     model = grid.model()

@@ -23,7 +23,7 @@ from InstructionX_UIKit.desktop import LayoutPersistence, WorkspaceWindowLayout
 from PySide6.QtWidgets import QLabel, QMainWindow, QToolButton
 
 from InstructionX_UIKit.desktop import (
-    BottomPanel, CommandPalette, CommandRegistry, DockManager, DockPanelSpec, PanelPlacement,
+    BottomPanel, CommandPalette, CommandRegistry, CommandSpec, DockManager, DockPanelSpec, PanelPlacement,
     TabWorkspace, WorkspaceLayout,
 )
 
@@ -49,7 +49,16 @@ def main():
     layout.add_panel(PanelPlacement("extra", area="left"))
     layout.add_panel(PanelPlacement("known", area="right"))
     known = manager.add_panel(DockPanelSpec("known", "我的面板", area="right"), QWidget(host))
-    palette = CommandPalette(CommandRegistry(), parent=host)
+    registry = CommandRegistry()
+    registry.register(CommandSpec("cmd", "打开", "文件", "Ctrl+O"))
+    palette = CommandPalette(registry, parent=host)
+    palette.search_input().setText("打开")
+    current = palette.results_view().currentItem()
+    set_translations({"commands.category": "{category}: {title}",
+                      "commands.shortcut": "{shortcut} {title}"}, root=palette)
+    assert current.text() == "Ctrl+O 文件: 打开"
+    assert palette.results_view().currentItem() is current
+    assert palette.search_input().text() == "打开" and palette.visible_command_ids() == ("cmd",)
     tabs = TabWorkspace(parent=host)
     bottom = BottomPanel(parent=host)
     set_language("en", root=host)

@@ -49,6 +49,9 @@ def check_hold_and_budget():
     set_translations({"hold.holding": "{percent}%", "budget.more": "Extra: {room}"}, root=host)
     assert button.display_text() == "20%" and not events
     assert "Extra: 15" in budget._rows[0].toolTip() and budget.values() == [15]
+    set_translations({"budget.row_limit": "Max <{maximum}>{suffix}"}, root=budget)
+    assert "Max &lt;100&gt;" in budget._rows[0].value_label.text()
+    assert budget.values() == [15] and not events
     button.set_text("按住确认", "完成", holding_text="再按 {seconds}")
     set_language(None, root=host)
     set_language("de_DE", root=host)
