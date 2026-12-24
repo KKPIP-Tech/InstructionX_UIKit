@@ -26,10 +26,11 @@ import math
 import weakref
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from ..i18n import resolve, tr, watch
 from ..anim.painted import SpinnerArc
 from ..theme import T, ThemeManager
 from ..tokens import DURATION
@@ -90,12 +91,16 @@ def format_elapsed(ms) -> str:
 
     规则：小于 1000 毫秒取整显示 ``ms``，否则保留一位小数显示 ``s``。
     """
+    return _elapsed(None, ms)
+
+
+def _elapsed(context, ms):
     if ms is None:
         return ""
     ms = float(ms)
     if ms < 1000.0:
-        return f"{ms:.0f} ms"
-    return f"{ms / 1000.0:.1f} s"
+        return tr(context, "blueprint.elapsed_ms", ms=ms)
+    return tr(context, "blueprint.elapsed_s", seconds=ms / 1000.0)
 
 
 class _VisualRelease:
@@ -136,7 +141,7 @@ class PinHandle(QWidget):
         self.pin = pin
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
         self.setCursor(Qt.CrossCursor)
-        self.setToolTip(f"{pin.name} ({pin.data_type})")
+        self.setToolTip(node_widget._pin_tip(pin))
         _transparent(self)
 
     def logical_center(self) -> QPointF:
@@ -240,6 +245,33 @@ class NodeWidget(QFrame):
 
         self._relayout()
         self._on_status_changed(node.status)
+        if not hasattr(parent, "_canvas"):
+            watch(self)
+
+    def _pin_tip(self, pin):
+        return tr(self, "blueprint.pin", name=resolve(self, pin.name), type_name=pin.data_type)
+
+    def _display_title(self):
+        title = resolve(self, self.node.title)
+        if title is self.node.title:
+            return title
+        width = self.node.size.width() - 2 * PAD_X - 24.0
+        return QFontMetrics(self._title_font()).elidedText(title, Qt.ElideRight, int(width))
+
+    def _pin_label(self, pin):
+        text = resolve(self, pin.name)
+        if text is pin.name:
+            return text
+        width = self.node.size.width() / 2 - 12
+        return QFontMetrics(self._pin_font()).elidedText(text, Qt.ElideRight, int(width))
+
+    def _retranslate(self):
+        # 翻译只影响显示缓存。不能改写图模型的标题、位置、尺寸或历史。
+        for handle in self._handles.values():
+            handle.setToolTip(self._pin_tip(handle.pin))
+        self._canvas_local = None
+        self._invalidate_cache()
+        self.update()
 
     def _new_body_container(self) -> QWidget:
         """创建节点体容器，统一透明背景和布局参数。"""
@@ -364,7 +396,6 @@ class NodeWidget(QFrame):
         """按内容重算逻辑尺寸并写回 ``node.size``，再重排子控件。"""
         fm_title = self.fontMetrics()
         title_font = self._title_font()
-        from PySide6.QtGui import QFontMetrics
         tw = QFontMetrics(title_font).horizontalAdvance(self.node.title) + 64.0
         pin_font = self._pin_font()
         pfm = QFontMetrics(pin_font)
@@ -429,7 +460,7 @@ class NodeWidget(QFrame):
                 handle.show()
             else:
                 handle.pin = pin
-                handle.setToolTip(f"{pin.name} ({pin.data_type})")
+                handle.setToolTip(self._pin_tip(pin))
 
     def _ensure_handles(self) -> None:
         """首次可见或显式访问时建立原生热区，后续隐藏保留已交给宿主的对象。"""
@@ -692,7 +723,7 @@ class NodeWidget(QFrame):
     def elapsed_text(self) -> str:
         """当前耗时徽标文本（done 状态有值，其余为空串）。"""
         if self.node.status == "done" and self.node.elapsed_ms is not None:
-            return format_elapsed(self.node.elapsed_ms)
+            return _elapsed(self, self.node.elapsed_ms)
         return ""
 
     def badge_rect(self) -> QRectF:
@@ -702,7 +733,6 @@ class NodeWidget(QFrame):
             return QRectF()
         f = QFont(self.font())
         f.setPixelSize(int(T("font.xs")))
-        from PySide6.QtGui import QFontMetrics
         tw = QFontMetrics(f).horizontalAdvance(text)
         bw, bh = tw + 14.0, 18.0
         return QRectF(self.node.size.width() - bw - 6.0,
@@ -853,7 +883,7 @@ class NodeWidget(QFrame):
         p.setFont(self._title_font())
         p.setPen(_text_on(accent))
         title_rect = QRectF(PAD_X, 0.0, w - 2 * PAD_X - 24.0, TITLE_H)
-        p.drawText(title_rect, Qt.AlignVCenter | Qt.AlignLeft, self.node.title)
+        p.drawText(title_rect, Qt.AlignVCenter | Qt.AlignLeft, self._display_title())
 
         # 状态图标区（标题右侧）
         if status == "done":
@@ -938,7 +968,7 @@ class NodeWidget(QFrame):
             p.setPen(text_color)
             p.drawText(QRectF(c.x() + 10.0, c.y() - PIN_ROW_H / 2,
                               w / 2, PIN_ROW_H),
-                       Qt.AlignVCenter | Qt.AlignLeft, pin.name)
+                       Qt.AlignVCenter | Qt.AlignLeft, self._pin_label(pin))
         for pin in self.node.outputs:
             c = self.pin_logical_center(pin)
             color = QColor(pin_color(pin.data_type))
@@ -952,7 +982,7 @@ class NodeWidget(QFrame):
             p.setPen(text_color)
             p.drawText(QRectF(c.x() - 10.0 - w / 2, c.y() - PIN_ROW_H / 2,
                               w / 2, PIN_ROW_H),
-                       Qt.AlignVCenter | Qt.AlignRight, pin.name)
+                       Qt.AlignVCenter | Qt.AlignRight, self._pin_label(pin))
 
     # ------------------------------------------------------------------
     # 事件

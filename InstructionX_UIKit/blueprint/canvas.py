@@ -27,6 +27,7 @@ from shiboken6 import isValid
 import math
 import os
 
+from ..i18n import resolve, watch
 from ..theme import T, ThemeManager
 from ..tokens import TokenState
 from .._shadow import PathShadow, shadow_margin
@@ -213,6 +214,7 @@ class BlueprintCanvas(QWidget):
         # 单例信号上不会残留死对象包装（lambda 连接无法自动清理）
         ThemeManager.instance().theme_changed.connect(self._retheme)
         TokenState.instance().token_changed.connect(self._on_shadow_token)
+        watch(self)
 
         for node in graph.nodes():
             self._on_node_added(node)
@@ -231,7 +233,7 @@ class BlueprintCanvas(QWidget):
 
             node = canvas.add_node_at("start", QPointF(80, 100))
         """
-        node = NodeRegistry.instance().create(type_name, owner=self._owner)
+        node = NodeRegistry.instance()._create(type_name, self._owner, self)
         node.pos = QPointF(scene_pos)
         self.graph.add_node(node)
         return node
@@ -310,7 +312,10 @@ class BlueprintCanvas(QWidget):
 
     def search_nodes(self, query: str = "") -> list:
         """搜索当前图节点，返回模型节点列表。"""
-        return self.graph.search_nodes(query)
+        keyword = str(query or "").strip().casefold()
+        return [node for node in self.graph.nodes() if not keyword
+                or keyword in node.id.casefold() or keyword in node.type_name.casefold()
+                or keyword in resolve(self, node.title).casefold()]
 
     def focus_node(self, node_id: str, select: bool = True) -> bool:
         """将视图定位到节点，可选中该节点并返回是否找到。"""
@@ -833,6 +838,13 @@ class BlueprintCanvas(QWidget):
     def _on_shadow_token(self, key: str) -> None:
         if key == "shadow.md" and self._selected_nodes:
             self.update()
+
+    def _retranslate(self):
+        # 批量刷新，避免为每个节点创建订阅或触发图模型更改。
+        for widget in self._node_widgets.values():
+            widget._retranslate()
+            widget._layout_rev += 1
+        self._viewport.update()
 
     def _retheme(self) -> None:
         self._settle_view_gesture()
