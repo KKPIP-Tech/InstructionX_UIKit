@@ -362,6 +362,12 @@ class RateOfTurn(DataInstrument):
         super().mouseReleaseEvent(event)
 
     def _draw(self, p, area):
+        if area.height() < 124:
+            fields = (("rate_of_turn", self._name("rate_of_turn")), ("derived", self._text("source")))
+            for i, (field, name) in enumerate(fields):
+                readout(self, p, QRectF(i*area.width()/2, 0, area.width()/2, area.height()),
+                        field, wide=False, caption=name, role="instrument.actual" if not i else "text.primary")
+            return
         face, cells, wide = split(area.adjusted(8, 8, -8, -8), 2)
         r = min(face.width()*.43, face.height()*.76)
         center = QPointF(face.center().x(), face.center().y() + r*.4)

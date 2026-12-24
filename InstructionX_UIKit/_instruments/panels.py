@@ -96,6 +96,18 @@ class Mosaic(PanelInstrument):
             for child in self._parts.values():
                 child.refresh_data()
         self._reconcile()
+        if self._compact():
+            self._schedule(now)
+            self._accessible()
+            self.update()
+
+    def _schedule(self, now):
+        if self._compact():
+            ends = [c._channels.deadline for c in self._parts.values() if c._channels.deadline is not None]
+            if self._channels.deadline is not None:
+                ends.append(self._channels.deadline)
+            self._channels.deadline = min(ends, default=None)
+        super()._schedule(now)
 
     def _reconcile(self):
         """嵌套通道可能拒绝旧包，公开帧查询反映最终接受的同一组读数。"""
@@ -142,8 +154,14 @@ class Mosaic(PanelInstrument):
                              round((x+1)*w/cols)-round(x*w/cols),
                              round((y+1)*h/rows)-round(y*h/rows))
 
+    def _compact(self):
+        return self.width() < self._minimum[0] or self.height() < self._minimum[1]
+
     def _arrange(self):
         self._slots = dict(self._rects())
+        if self._compact():
+            self._compact_layout()
+            return
         head = 24 if self._config.get("show_labels", False) else 0
         for key, child in self._parts.items():
             active = not self._zoomed or self._zoomed == key
@@ -153,7 +171,58 @@ class Mosaic(PanelInstrument):
             child.setVisible(active)
         self.update()
 
+    def _compact_layout(self):
+        for child in self._parts.values():
+            child.hide()
+        self._schedule(self._now())
+        self.update()
+
+    def _cycle(self, step):
+        keys = tuple(self._parts)
+        self.set_focus_instrument(keys[(keys.index(self._current)+step) % len(keys)])
+
+    def _draw_compact(self, p, area):
+        child = self._parts[self._current]
+        height = self._hit_size()
+        gap = T("layout.inline.gap")
+        head = QRectF(0, 0, area.width(), height)
+        p.fillRect(head, ink("bg.muted"))
+        label(p, QRectF(0, 0, height, height), "‹", "primary", "title.lg")
+        label(p, QRectF(area.width()-height, 0, height, height), "›", "primary", "title.lg")
+        index = tuple(self._parts).index(self._current)+1
+        label(p, head.adjusted(height, 0, -height, 0),
+              f"{index}/{len(self._parts)}   "+self._name(self._current), weight="semibold")
+        cols = 2 if area.width() >= 320 and len(child._fields) > 3 else 1
+        fields = tuple(child._fields)
+        size = (len(fields)+cols-1)//cols
+        step = min(54., max(20., (area.height()-height)/size))
+        for i, key in enumerate(fields):
+            cell = QRectF(i%cols*area.width()/cols, height+i//cols*step, area.width()/cols, step)
+            state = child.quality(key)
+            text = child._format(key) if state == "valid" else child._text(state)
+            p.setPen(pen("border"))
+            p.drawLine(cell.bottomLeft(), cell.bottomRight())
+            label(p, cell.adjusted(gap, 0, -cell.width()*.56, 0), child._name(key),
+                  "text.secondary", "sm", align=Qt.AlignLeft)
+            label(p, cell.adjusted(cell.width()*.44, 0, -gap, 0), text,
+                  "instrument.actual" if state == "valid" else "text.primary",
+                  "md", align=Qt.AlignRight, weight="medium")
+
+    def _draw_details(self, p, area):
+        if self._compact():
+            self._parts[self._current]._draw_details(p, area)
+        else:
+            super()._draw_details(p, area)
+
+    def mousePressEvent(self, event):
+        if self._compact() and event.button() == Qt.LeftButton and event.position().y() <= self._hit_size():
+            self._cycle(-1 if event.position().x() < self.width()/2 else 1)
+            return
+        super().mousePressEvent(event)
+
     def resizeEvent(self, event):
+        if not self._compact():
+            self._details = False
         self._arrange()
         super().resizeEvent(event)
 
@@ -177,6 +246,17 @@ class Mosaic(PanelInstrument):
 
     def keyPressEvent(self, event):
         key = event.key()
+        if self._compact():
+            if self._details and key in (Qt.Key_Up, Qt.Key_Down):
+                self._parts[self._current]._details = True
+                self._parts[self._current].keyPressEvent(event)
+                self._parts[self._current]._details = False
+                self.update()
+            elif key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right):
+                self._cycle(-1 if key in (Qt.Key_Up, Qt.Key_Left) else 1)
+            else:
+                super().keyPressEvent(event)
+            return
         if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right):
             self._move_focus(key)
         elif key == Qt.Key_Escape:
@@ -195,6 +275,9 @@ class Mosaic(PanelInstrument):
             super().keyPressEvent(event)
 
     def _draw(self, p, area):
+        if self._compact():
+            self._draw_compact(p, area)
+            return
         for key, box in self._slots.items():
             if self._zoomed and key != self._zoomed:
                 continue

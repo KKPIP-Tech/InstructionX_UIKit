@@ -127,6 +127,8 @@ class PrimaryFlightDisplay(Mosaic):
         super()._schedule(now)
 
     def mousePressEvent(self, event):
+        if self._compact():
+            return super().mousePressEvent(event)
         if event.button() == Qt.LeftButton:
             for key, rect in reversed(self._slots.items()):
                 if rect.contains(event.position()):
@@ -137,6 +139,8 @@ class PrimaryFlightDisplay(Mosaic):
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event):
+        if self._compact():
+            return super().keyPressEvent(event)
         if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
             self._inspecting = not self._inspecting and event.key() != Qt.Key_Escape
             self.update()
@@ -262,6 +266,9 @@ class PrimaryFlightDisplay(Mosaic):
         self._window(p, QRectF(box.center().x()-55, box.center().y()-18, 110, 36), part._format("heading"))
 
     def _draw(self, p, area):
+        if self._compact():
+            self._draw_compact(p, area)
+            return
         self._tape(p, "airspeed", "ias", 10, "ias")
         self._tape(p, "baro_altitude", "altitude", self._parts["baro_altitude"].config()["tick_ft"], "alt")
         self._attitude(p)
