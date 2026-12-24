@@ -151,7 +151,38 @@ def check_a36():
     print("[通过] A36 滑油压力与温度（OIL）")
 
 
+def check_a37():
+    page = _create("A37")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._sum("flow") == "1655 kg/h" and view._sum("used") == "1245 kg"
+    seen = []
+    view.selection_changed.connect(seen.append)
+    QTest.keyClick(view, Qt.Key_Down)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert "615 kg" in view._totals() and view.selected_id() == "R"
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert seen == ["L", "R", ""] and view._sum("used") == "1245 kg"
+    view.set_config(display_unit="L")
+    assert view._reading("L", "flow") == (None, "density_required")
+    view.set_config(display_unit="kg")
+    lab.choices.setCurrentIndex(1)
+    assert view._sum("flow") == "1655 kg/h" and view._sum("used") == "1245 kg"
+    lab.choices.setCurrentIndex(2)
+    assert view._sum("used") == view._text("incomplete") and "1655" in view._sum("flow")
+    lab.choices.setCurrentIndex(3)
+    assert view._sum("flow") == "0 kg/h" and "1245" in view._sum("used")
+    view.set_data(dict(lab.initial) | {"flow": [Reading(80, unit="L/h"), 99]})
+    assert view._reading("L", "flow")[1] == "invalid" and view._reading("R", "flow")[0] == 99
+    delete(page)
+    print("[通过] A37 耗油率与累计耗油（FF）")
+
+
 def main():
+    check_a37()
     check_a36()
     check_a32()
     check_a31()
