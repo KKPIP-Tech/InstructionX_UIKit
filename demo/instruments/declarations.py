@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "CabinPressure.set_frame": "cabin_alt:ft, cabin_rate:ft_min, differential:psi",
     "FlightControlSurfaces.set_frame": "ids:str[], ordered:deg[], actual:deg[], available:bool[]",
     "BridgeDisplay.set_frame": "conning:B03, radar:R02?, tracks:R03, chart:R14?, selected:str?, alerts:C02",
     "EngineAlertDisplay.set_frame": "engines:A10, phase:str, alerts:C02",

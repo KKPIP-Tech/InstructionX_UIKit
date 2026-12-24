@@ -208,4 +208,7 @@ def alternatives(code, initial):
         return (("右副翼不可用", {"available": [True, False, True, True]}),
                 ("左右扰流板独立", {"ids": ["SPL L", "SPL R"], "ordered": [4, 8],
                                  "actual": [3, 8], "available": [True, True]}))
+    if code == "A42":
+        return (("高度保持", {"cabin_rate": 0}), ("减压", {"cabin_rate": 830, "differential": 0}),
+                ("下降", {"cabin_rate": -190}), ("压差缺测", {"differential": None}))
     return ()

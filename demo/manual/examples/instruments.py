@@ -1412,3 +1412,19 @@ def flight_control_surfaces():
     view.set_frame(dict(ids=["AIL L", "AIL R", "ELEV", "SPL"], ordered=Reading([6, -6, 2, 0], source="FCC"),
                         actual=Reading([5, -6, 2, 0], source="LVDT"), available=[True]*4))
     return view
+
+
+def cabin_pressure():
+    """同时读取座舱高度、座舱升降率与内外压差，分辨客舱压力变化的方向。
+
+    只读。聚焦时依次播报座舱高度、升降方向和压力差，按 Tab 离开。零升降率时收起箭头。
+
+    座舱高度和飞机高度用不同标签。零压差与压力数据缺失分开。
+    """
+    from InstructionX_UIKit.components import CabinPressure
+
+    view = CabinPressure()
+    view.resize(580, 248)
+    view.set_config(psi_scale=(-1, 10), show_rate_arrow=True)
+    view.set_frame(dict(cabin_alt=6200, cabin_rate=240, differential=6.8))
+    return view
