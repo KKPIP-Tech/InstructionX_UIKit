@@ -66,6 +66,11 @@ def check_composed_labels(chart):
 
 
 def main():
+    from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
+    primitive = LinePrimitiveView(software=True)
+    set_translations({"chart.software": "CPU"}, root=primitive)
+    assert primitive.render_stats()["fallback_reason"] == "CPU"
+    delete(primitive)
     chart = ChartWidget()
     chart.resize(920, 340)
     chart.set_option({

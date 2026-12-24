@@ -73,6 +73,12 @@ def main():
     assert widget._display_title() == "开始"
     set_translations({"blueprint.elapsed_ms": "{ms:.0f} ms!"})
     assert format_elapsed(400) == "400 ms!"
+    node.set_properties({"项目": "UIKit"})
+    set_translations({"blueprint.property": "{value} ({name})"}, root=canvas)
+    commands = []
+    _node_content(commands, widget)
+    assert "UIKit (项目)" in [c[1] for c in commands if c[0] == "text"]
+    assert node.properties == {"项目": "UIKit"}
     delete(host)
     set_language(None)
     set_translations(None)
