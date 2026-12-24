@@ -17,6 +17,7 @@ from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
 from tests.perf.qt_window_check import checked_callbacks
+from InstructionX_UIKit.components import Attachment, AttachmentComposer, Button
 
 
 from InstructionX_UIKit.components import BudgetSliderGroup, BudgetSpec, HoldToButton
@@ -55,7 +56,34 @@ def check_hold_and_budget():
     print("[通过] 按住期间切换倒计时、百分比和提示不触发动作，不重算预算")
 
 
+def check_composer():
+    host = QWidget()
+    composer = AttachmentComposer(items=[Attachment("a", "计划.txt")], text="草稿",
+                                  modes=["问答", "编辑"], models=["模型1", "模型2"], parent=host)
+    draft = composer.draft()
+    set_language("en", root=host)
+    assert composer.tool_widget("add").accessibleName() == "Add attachment"
+    assert composer.editor().accessibleName() == "Message body"
+    assert composer._row.accessibleDescription().startswith("计划.txt. Use Left")
+    assert composer._model.accessibleName() == "Select model: 模型1"
+    assert composer._mode.accessibleName() == composer._mode_list.accessibleName() == "Editing mode"
+    custom = Button("上传", parent=composer)
+    custom.setToolTip("我的操作")
+    composer.set_tool_widget("add", custom)
+    set_translations({"composer.add": "选择", "composer.model_name": "Model: {name}"}, root=composer)
+    assert composer.draft() == draft and composer._model.accessibleName() == "Model: 模型1"
+    composer.set_model("模型2")
+    set_language("zh", root=host)
+    assert composer._model.accessibleName() == "Model: 模型2"
+    assert custom.text() == "上传" and custom.toolTip() == "我的操作"
+    composer.set_tool_widget("add", None)
+    assert composer.tool_widget("add").toolTip() == "选择"
+    delete(host)
+    print("[通过] 附件名称、草稿、模型和模式不被替换，工具栏自定义控件保持原样")
+
+
 def main():
+    check_composer()
     check_hold_and_budget()
 
 
