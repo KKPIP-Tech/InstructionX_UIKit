@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "BridgeWatchStatus.set_data": "mode:str, phase:str, remaining:s?, fault:bool?, online:bool",
     "TideStationCurve.set_data": "station:str, datum:str, samples:{at:datetime, height:m, forecast:bool}[], turns:{at:datetime, high:bool}[]",
     "DraftAndTrim.set_data": "forward:m?, midship:m?, aft:m?, trim:m?, positive:str",
     "BilgeMonitor.set_data": "space:str, high:bool?, level:cm?, pump:str, pump_fault:bool?",

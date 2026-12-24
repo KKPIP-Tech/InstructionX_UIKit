@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "BridgeWatchStatus": {"phase_inspected": "只读。点击阶段或按回车查看设备状态详情。通信中断后标明最后回报时刻，不在本地续计或复位。"},
     "TideStationCurve": {"sample_selected": "点击曲线或用左右键逐时查看潮位，游标标明实测或预报。切换潮站时清除旧曲线和游标。"},
     "DraftAndTrim": {"station_selected": "点击水尺或用左右键查看测点和最近读数。切换测点时纵倾正负约定保持可见，不更改校准值。"},
     "BilgeMonitor": {"space_selected": "点击舱位或用左右键切换查看。缺连续液位时仅保留开关与泵的回读，浏览不会启动排水。"},

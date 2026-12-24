@@ -3231,3 +3231,119 @@ class TideStationCurve(SampleCurve, DataInstrument):
             else:
                 p.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
             label(p, QRectF(x-30, box.top()-21, 60, 20), self._time(stamp), "instrument.draft", "sm")
+
+
+class BridgeWatchStatus(DataInstrument):
+    """驾驶台值班报告。使用设备给出的阶段与余时，控件不计时、不确认也不复位。"""
+
+    phase_inspected = Signal(str, arguments=["phase"])
+    _title = "M41"
+    _fields = {"mode": "str", "phase": "str", "remaining": "s?", "fault": "bool?", "online": "bool"}
+    _defaults = {"show_stages": True, "format": "mm_ss",
+                 "stages": ("dormant", "visual", "stage1", "stage2", "stage3")}
+    _choices = {"format": ("mm_ss", "seconds")}
+    _preferred, _minimum = (612, 258), (242, 200)
+
+    def _validate_config(self, options):
+        keys = options["stages"]
+        if (not isinstance(keys, tuple) or not keys or not all(isinstance(k, str) and k for k in keys)
+                or len(set(keys)) != len(keys)):
+            raise ValueError("请提供非空且唯一的设备阶段序列")
+
+    def _stage(self, key):
+        if key in self._defaults["stages"] or key in ("manual_on", "manual_off", "auto"):
+            return self._text("watch_"+key)
+        return self._text("stage."+key, key)
+
+    def _report(self):
+        reading = self._channels.readings["phase"]
+        at = reading.sampled_at or (self.data().meta.sampled_at if self.data() is not None else None)
+        return self._text("device_report")+"  "+(at.isoformat(timespec="seconds") if at else self._text("unknown"))
+
+    def _format(self, key):
+        v = self._value(key, trusted=True)
+        if v is None:
+            return self._text(self.quality(key))
+        if key in ("mode", "phase"):
+            return self._stage(v)
+        if key == "online":
+            return self._text("device_link" if v else "device_lost")
+        if key == "fault":
+            return self._text("feedback_fault" if v else "feedback_ok")
+        if key == "remaining":
+            if self._value("online", trusted=True) is not True:
+                return self._text("blank")
+            if v < 0:
+                return self._text("invalid")
+            if self._config["format"] == "seconds":
+                return f"{v:g} "+self._unit(key)
+            minutes, seconds = divmod(int(v), 60)
+            return f"{minutes:02}:{seconds:02}"
+        return super()._format(key)
+
+    def _summary(self):
+        return super()._summary()+" · "+self._report()
+
+    def _band(self):
+        box = QRectF(self.rect()).adjusted(10, 46, -10, -48)
+        if (self._config["show_stages"] and box.width() >= len(self._config["stages"])*66+176):
+            box.adjust(0, 0, -176, 0)
+        return box
+
+    def _inspect(self):
+        self._details = True
+        self._detail_index = 1
+        self.update()
+        if phase := self._value("phase", trusted=True):
+            self.phase_inspected.emit(phase)
+
+    def mousePressEvent(self, event):
+        if (event.button() == Qt.LeftButton and not self._details
+                and self._band().contains(event.position())):
+            self._inspect()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Enter, Qt.Key_Return) and not event.isAutoRepeat():
+            self._inspect()
+            return
+        super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        online = self._value("online", trusted=True) is True
+        role = "instrument.actual" if online else "instrument.draft"
+        title = QRectF(8, 6, area.width()-16, 32)
+        label(p, title.adjusted(0, 0, -title.width()*.52, 0), self._format("mode"), align=Qt.AlignLeft)
+        fault = "  ·  "+self._format("fault") if online else ""
+        label(p, title.adjusted(title.width()*.48, 0, 0, 0), self._format("online")+fault,
+              "danger" if self._value("fault") else role, "sm", align=Qt.AlignRight)
+        band = self._band()
+        if band.right() < area.right()-80:
+            stages = self._config["stages"]
+            step = band.width()/len(stages)
+            y = band.center().y()-16
+            p.setPen(pen("instrument.grid", 3))
+            p.drawLine(QPointF(band.left()+step/2, y), QPointF(band.right()-step/2, y))
+            for i, name in enumerate(stages):
+                selected = online and self._value("phase", trusted=True) == name
+                color = "instrument.actual" if selected else "text.secondary"
+                x = band.left()+step*(i+.5)
+                p.setPen(pen(color, 2))
+                p.setBrush(ink(color if selected else "bg.base"))
+                p.drawEllipse(disc(QPointF(x, y), 9 if selected else 6))
+                label(p, QRectF(x-step/2, y+14, step, 26), self._stage(name), color, "sm")
+            timer = QRectF(band.right()+8, band.y(), 168, band.height())
+        else:
+            timer = band.adjusted(0, 30, 0, 0)
+        label(p, QRectF(timer.x(), timer.center().y()-32, timer.width(), 22),
+              self._name("remaining"), "text.secondary", "sm")
+        label(p, QRectF(timer.x(), timer.center().y()-10, timer.width(), 42),
+              self._format("remaining"), role, "display", weight="semibold")
+        detail = self._name("phase")+"   "+self._format("phase") if online else self._report()
+        if timer.width() == band.width():
+            label(p, QRectF(band.x(), band.top(), band.width(), 24),
+                  self._format("phase") if online else self._text("device_lost"), role, "title.sm")
+            if online:
+                detail = self._text("target_locked")
+        label(p, QRectF(6, area.bottom()-46, area.width()-12, 42), detail, "text.secondary", "sm")

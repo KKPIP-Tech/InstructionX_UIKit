@@ -2,6 +2,23 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M41": ("驾驶台值班报警状态（BNWAS）", "Bridge watch status"),
+    "instrument.M41.mode": ("工作模式", "Mode"),
+    "instrument.M41.phase": ("当前阶段", "Phase"),
+    "instrument.M41.remaining": ("设备回报剩余时间", "Remaining"),
+    "instrument.M41.fault": ("设备故障", "Fault"),
+    "instrument.M41.online": ("通信状态", "Online"),
+    "instrument.watch_dormant": ("休眠", "Dormant"),
+    "instrument.watch_visual": ("视觉提示", "Visual"),
+    "instrument.watch_stage1": ("一级", "Stage 1"),
+    "instrument.watch_stage2": ("二级", "Stage 2"),
+    "instrument.watch_stage3": ("三级", "Stage 3"),
+    "instrument.watch_manual_on": ("手动启用", "Manual on"),
+    "instrument.watch_manual_off": ("手动停用", "Manual off"),
+    "instrument.watch_auto": ("自动", "Automatic"),
+    "instrument.device_link": ("通信正常", "Online"),
+    "instrument.device_lost": ("通信中断", "Offline"),
+    "instrument.device_report": ("最后回报", "Last report"),
     "instrument.M34": ("潮位与高低潮时刻", "Tide station curve"),
     "instrument.M34.station": ("潮站", "Station"),
     "instrument.M34.datum": ("基准", "Datum"),

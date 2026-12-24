@@ -281,4 +281,7 @@ def alternatives(code, initial):
         return (("缺少垂直基准", {"datum": None}), ("潮站切换", {"station": "T04", "datum": "MSL",
                                                  "samples": [dict(r, height=r["height"]-1.7) for r in initial["samples"]]}),
                 ("无预报", {"samples": initial["samples"][:7], "turns": initial["turns"][:1]}))
+    if code == "M41":
+        return (("视觉提醒", {"phase": "visual", "remaining": 14}), ("通信中断", {"online": False}),
+                ("二级提醒", {"phase": "stage2", "remaining": 10}), ("设备故障", {"fault": True}))
     return ()
