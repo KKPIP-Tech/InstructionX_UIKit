@@ -14,14 +14,43 @@ from unittest import TestCase
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit._instruments.drawing import delta, ink
 from InstructionX_UIKit._instruments.echo import EchoGrid, PolarView
+from InstructionX_UIKit._instruments.sonar import raster
+
+
+def check_sonar_pixels():
+    """整图对照独立公式，包含小视口、大输入、不规则索引和像素行尾填充。"""
+    rng = np.random.default_rng(745)
+    rgba = np.array([ink(role).rgba() for role in (
+        "instrument.scope", "instrument.grid", "instrument.actual", "instrument.echo.2",
+        "instrument.echo.3")], np.uint32)
+    for dpr in (1, 1.25, 1.5, 2):
+        for w, h in ((1, 1), (361, 29), (134, 237), (880, 353), (170, 3)):
+            for shape in ((25, 36), (1, 1), (377, 640), (5, 88)):
+                data = rng.integers(-1, 5, shape, dtype=np.int8)
+                x = rng.integers(0, shape[1], w)
+                y = rng.integers(0, shape[0], h)
+                vx, vy = rng.random(w) > .2, rng.random(h) > .2
+                target = QImage(w, h, QImage.Format_RGB32)
+                target.setDevicePixelRatio(dpr)
+                with QPainter(target) as painter:
+                    raster(painter, QRectF(0, 0, w/dpr, h/dpr), dpr, data, x, y, valid_x=vx, valid_y=vy)
+                out = np.frombuffer(target.constBits(), np.uint32).reshape(h, w)
+                cells = data[np.ix_(y, x)]
+                pattern = np.add.outer(np.arange(h), np.arange(w)) % round(8*dpr) < 1.6*dpr
+                gap = np.where(pattern, ink("instrument.uncovered").rgba(), ink("bg.muted").rgba())
+                expected = np.where((cells >= 0) & vx[None, :] & vy[:, None], rgba[cells], gap)
+                assert np.array_equal(out, expected), (dpr, w, h, shape)
+    print("[通过] 三类声呐共用栅格的 80 组全像素及掩码对照")
 
 
 def main():
     app = QApplication([])
+    check_sonar_pixels()
     frame = EchoGrid([[0, 1], [2, 3], [4, 0]], [[True, True]] * 3)
     for vertical in (False, True):
         view = PolarView(QPointF(140, 140), 110, 60, 90 if vertical else 0, False, -60, 60, vertical)
