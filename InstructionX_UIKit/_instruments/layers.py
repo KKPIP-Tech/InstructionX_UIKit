@@ -47,6 +47,10 @@ class Layer(QObject):
         host = self._host()
         return host._now() if host else monotonic()
 
+    def _paint_key(self):
+        """只读视觉状态。默认无法判定，宿主应完整绘制。"""
+        return None
+
     def _update(self):
         host = self._host()
         if host is not None:
@@ -207,6 +211,16 @@ class LayerHost:
             self._schedule(self._now())
             self._accessible()
             self.update()
+
+    def _layer_key(self):
+        values = []
+        for layer in self.layers():
+            if layer.is_visible():
+                key = layer._paint_key()
+                if key is None:
+                    return None
+                values.append((type(layer), key))
+        return tuple(values)
 
     def layers(self) -> tuple:
         """按绘制顺序返回仍在宿主上的图层。"""
