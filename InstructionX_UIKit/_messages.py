@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M25": ("轴系扭矩与功率", "Shaft torque and power"),
+    "instrument.M25.shaft_id": ("轴号", "Shaft id"),
+    "instrument.M25.speed": ("轴转速", "Shaft speed"),
+    "instrument.M25.torque": ("扭矩", "Torque"),
+    "instrument.M25.power": ("轴功率", "Power"),
     "instrument.M23": ("可调螺距桨（CPP）", "Controllable pitch propeller"),
     "instrument.M23.shaft_id": ("轴号", "Shaft id"),
     "instrument.M23.ordered": ("指令", "Ordered"),

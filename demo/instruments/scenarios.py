@@ -261,4 +261,6 @@ def alternatives(code, initial):
     if code == "M23":
         return (("右轴角度反馈", {"shaft_id": "S2", "ordered": -5, "actual": -2, "unit": "°", "zero": 2}),
                 ("零桨距", {"actual": 0, "ordered": 0}), ("未收到反馈", {"actual": None}))
+    if code == "M25":
+        return (("反向扭矩", {"torque": -19.75}), ("功率失联", {"power": None}))
     return ()

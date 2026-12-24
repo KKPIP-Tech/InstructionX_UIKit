@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、157 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、158 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、195 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、196 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2348,6 +2348,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `shaft_selected(shaft_id: str)`。点击或按左右键查看指定轴的桨距，切换时同时更新单位和量程。表针只读，不接受拖拽调节。
 
 用 `shaft_ids` 指定可查看的轴。点击轴号或按左右键发出 `shaft_selected`，宿主收到后更新对应量程、零位、单位和实测数据。`positive` 取 `ahead` 或 `astern`。标尺将两段分别映射到 `zero` 两侧。量程外的数据仅以数字展示。
+
+#### ShaftPower · 轴系扭矩与功率（M25）
+
+在同一轴号下核对转速、扭矩和实测功率，识别方向变化或单路数据缺失。
+
+- 使用 `set_data(DataMap)` 发布 `shaft_id:str, speed:rpm?, torque:kn_m?, power:kw?`。
+- 用 `set_config(show_sign=True, torque_digits=1)` 配置显示。
+- `channel_selected(field: str)`。点击测点或用方向键切换聚焦读数，查看采样质量和时间。传感器离线时仅对应位置出现缺测。
+
+每路可携带自己的 `Reading.sampled_at` 与 `source`，也能从 `DataMap.meta` 继承。`show_sign=False` 隐藏显式正号，负值始终保留负号。
 
 ## 5. 布局用法
 
