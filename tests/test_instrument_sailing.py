@@ -132,7 +132,52 @@ def check_m24():
     print("[通过] M24 全回转推进器")
 
 
+def check_m30():
+    page = _create("M30")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.node_selected.connect(events.append)
+    snapshot = view.frame()
+    assert view.selected_id() == "P1" and view._pulse.isActive()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["V1"].center().toPoint())
+    assert events == ["V1"] and view.frame() is snapshot
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_PageDown)
+    assert view._page == 1 and view.selected_id() == "P1"
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == ["V1", "P1", "V2"] and view._page == 0
+    lab.choices.setCurrentIndex(1)
+    assert view._cell("V2", "state", "str") == "OPEN" and not view._pulse.isActive()
+    assert "→" not in view._summary()
+    lab.choices.setCurrentIndex(2)
+    assert all(q == -52 for _, _, q, _ in view._pipes) and view._pulse.isActive()
+    assert "←" in view._summary()
+    view.set_reduced_motion(True)
+    assert not view._pulse.isActive() and not grab(view).isNull()
+    view.set_reduced_motion(False)
+    view.on_ui_deactivated()
+    assert not view._pulse.isActive()
+    view.on_ui_activated()
+    assert view._pulse.isActive()
+    view.hide()
+    assert not view._pulse.isActive()
+    view.show()
+    assert view._pulse.isActive()
+    lab.choices.setCurrentIndex(3)
+    assert not view._pulse.isActive() and all(q is None for _, _, q, _ in view._pipes)
+    view.set_frame(dict(snapshot, pipes=[dict(start="P1", end="V2", flow=Reading(50, ttl_s=0)),
+                                       dict(start="V2", end="?", flow=80)]))
+    assert len(view._pipes) == 1 and view._pipes[0][2] is None and not view._pulse.isActive()
+    delete(page)
+    print("[通过] M30 压载泵阀与管路状态")
+
+
 def main():
+    check_m30()
     check_m24()
     check_m21()
     check_m20()
