@@ -85,7 +85,9 @@ class Playback(QWidget):
         self._playing = False
         self.replay.clock.set_time(0.)
         self.replay.index = -1
-        self._reset()
+        # 连续扫描和量测不依赖回放序号。保留首次计时前已选的切片、朝向及游标。
+        if not self.scan or self.live.seconds == 0:
+            self._reset()
         self._reduce(True)
         self.play.setText("播放样本")
         self.back.setEnabled(False)

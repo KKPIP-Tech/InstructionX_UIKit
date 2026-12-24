@@ -137,6 +137,7 @@ class LiveBar(QWidget):
         self._build, interval = simulation(code, base)
         self._timer.setInterval(interval)
         self._first = True
+        self.manual = False
         self.seconds = 0.
         self.running = run
         self.setEnabled(True)
