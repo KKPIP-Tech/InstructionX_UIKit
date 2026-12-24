@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "ParallelIndexLayer": {"line_edited": "选择线后以左右键调整偏置，上下键改变方位，Esc 撤销当前编辑。只保存在本地标绘中。"},
     "DepthContourLayer": {"contour_selected": "点击或 Tab 聚焦线段查看出处。设置变化先显示待更新状态，收到同版本图层后才替换线。"},
     "AirportSurfaceView": {"feature_selected": "拖动或方向键平移，用加减键缩放，Home 回到本机。选中对象可查属性，不发出滑行指令。"},
     "LightningLayer": {"window_changed": "选择时间窗或用加减键调整，聚焦点位读取来源与年龄。筛选只影响显示，原始事件仍可回看。"},
