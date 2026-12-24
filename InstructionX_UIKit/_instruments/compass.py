@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from math import gcd
+from time import monotonic
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QPolygonF
@@ -24,6 +25,7 @@ class Compass(DataInstrument):
     def __init__(self, parent=None, *, clock=None):
         self._display = self._source = self._target = None
         self._hover = self._reduced = False
+        self._stream_until = 0.
         self._inspect = None
         super().__init__(parent, clock=clock)
         self._turn = QVariantAnimation(self)
@@ -36,6 +38,7 @@ class Compass(DataInstrument):
             self._snap()
 
     def _snap(self):
+        self._stream_until = 0.
         self._turn.stop()
         self._display = self._target
         self.update()
@@ -73,9 +76,15 @@ class Compass(DataInstrument):
                 or prior != source or not source[-1] or not T("duration.fast")):
             self._snap()
             return
-        self._turn.stop()
+        # 短弧未走完就收到新角度时改为跟随输入。反复重启动画会让盘面留在旧航向。
+        now = monotonic()
+        duration = T("duration.fast")
+        if self._turn.state() == QVariantAnimation.Running or now < self._stream_until:
+            self._snap()
+            self._stream_until = now + duration / 1000
+            return
         start = self._display
-        self._turn.setDuration(T("duration.fast"))
+        self._turn.setDuration(duration)
         self._turn.setStartValue(float(start))
         self._turn.setEndValue(float(start + delta(target, start)))
         self._turn.start()
