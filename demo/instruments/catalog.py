@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M36": ("sailing_vmg", "SailingVmg", "有效航速（VMG）", ("M02", "M07", "M09")),
     "M32": ("marine_inclinometer", "MarineInclinometer", "电子倾斜仪与横摇周期", ("M03",)),
     "M29": ("tank_level_bank", "TankLevelBank", "舱柜液位与容量", ()),
     "M26": ("marine_engine_vitals", "MarineEngineVitals", "主机温压监视", ("M11", "M25")),

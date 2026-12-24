@@ -1976,3 +1976,116 @@ class MarineInclinometer(AxisSelection, DataInstrument):
         readout(self, p, cells[0], "heel", caption=self._caption(), role="instrument.actual", wide=wide)
         readout(self, p, cells[1], "period", wide=wide)
         readout(self, p, cells[2], "window", wide=wide)
+
+
+class SailingVmg(DataInstrument):
+    """沿所选目标轴投影。向标和向风各用一整条输入，不跨目标拼接数据。"""
+
+    vmg_mode_changed = Signal(str, arguments=["kind"])
+    _title = "M36"
+    _fields = {"modes": "record[]"}
+    _defaults = {"kind": "waypoint", "show_projection": True}
+    _kinds = ("waypoint", "wind")
+    _choices = {"kind": _kinds}
+    _preferred = (568, 324)
+    _minimum = (264, 232)
+
+    def _mode(self, kind):
+        def field(row, name, unit):
+            return member(row.get(name), unit, self._now(), trusted=True)[0]
+
+        rows = [row for row in sequence(self._value("modes", trusted=True))
+                if isinstance(row, Mapping) and field(row, "kind", "str") == kind]
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        target = field(row, "target", "str")
+        if not target or not target.strip():
+            return None
+        return dict(target=target, speed=field(row, "speed", "kt"), vmg=field(row, "vmg", "kt"),
+                    delta=field(row, "delta", "deg"), source=field(row, "source", "str"))
+
+    def _tabs(self):
+        width = self.width()/2
+        return {k: QRectF(i*width+4, 4, width-8, self._hit_size()) for i, k in enumerate(self._kinds)}
+
+    def _choose(self, kind):
+        if self._mode(kind) is not None and kind != self._config["kind"]:
+            self.set_config(kind=kind)
+            self.vmg_mode_changed.emit(kind)
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self._choose(self._kinds[int(self._config["kind"] == "waypoint")])
+            return
+        super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton:
+            for key, box in self._tabs().items():
+                if box.contains(event.position()):
+                    self._choose(key)
+                    return
+        super().mousePressEvent(event)
+
+    def _values(self):
+        mode = self._mode(self._config["kind"])
+        missing = self._text("missing")
+        if mode is None:
+            return (missing,)*3
+        v = mode["vmg"]
+        return (missing if v is None else f"{v:+g} "+self._text("unit.vmg", "kt"),
+                mode["target"], mode["source"] or missing)
+
+    def _summary(self):
+        return " · ".join((self._text("vmg_"+self._config["kind"]), *self._values()))
+
+    def _draw(self, p, area):
+        active = self._config["kind"]
+        for key, tab in self._tabs().items():
+            enabled = self._mode(key) is not None
+            p.setBrush(ink("primary.subtle" if active == key else "bg.muted"))
+            p.setPen(pen("instrument.selected" if key == active else "border", dashed=not enabled))
+            p.drawRoundedRect(tab, T("radius.sm"), T("radius.sm"))
+            text = self._text("vmg_"+key)+("" if enabled else " · "+self._text("missing"))
+            label(p, tab, text, "text.primary" if enabled else "text.secondary", "sm", weight="medium")
+        face, cells, wide = split(area.adjusted(4, self._hit_size()+10, -4, -4), 3, side=180)
+        for i, (box, value, title) in enumerate(zip(cells, self._values(), ("vmg_"+active, "vmg_target", "source"))):
+            readout(self, p, box, "modes", wide=wide, value=value, caption=self._text(title),
+                    role="text.primary" if i else "instrument.actual")
+        mode = self._mode(active)
+        if not mode:
+            label(p, face, self._text("missing"), "text.secondary")
+            return
+        speed, angle, vmg = mode["speed"], mode["delta"], mode["vmg"]
+        if speed is None or angle is None or speed < 0:
+            label(p, face, self._text("invalid"), "text.secondary")
+            return
+        angle = delta(angle, 0)
+        show = self._config["show_projection"] and vmg is not None
+        valid = not show or abs(speed*cos(radians(angle))-vmg) <= max(.1, speed*.01)
+        line = QRectF(face.x(), face.y(), face.width(), 24)
+        label(p, line, self._text("vmg_speed")+f"  {speed:g} "+self._text("unit.speed","kt")+
+              f"    ·    {angle:+g}"+self._text("unit.delta","°"), "text.secondary", "sm")
+        body = face.adjusted(20, 32, -20, -26)
+        r = min(body.height()*.78, body.width()*.62)
+        center = QPointF(body.center().x()-sin(radians(angle))*r*.32,
+                         body.center().y()+cos(radians(angle))*r*.45)
+        p.setPen(pen("instrument.grid", 1.5, True))
+        p.drawLine(QPointF(center.x(), body.top()-4), QPointF(center.x(),body.bottom()+8))
+        marker(p, QPointF(center.x(),body.top()-4), 180, 0, 4, role="instrument.selected")
+        if speed > 0:
+            vector(p, center, 0, r, angle, r, role="text.primary")
+            if show and valid:
+                endpoint = polar(center, r, angle)
+                target = QPointF(center.x(), endpoint.y())
+                p.setPen(pen("text.secondary", 1.5, True))
+                p.drawLine(target, endpoint)
+                if vmg:
+                    vector(p, center, 0, r*abs(cos(radians(angle))), 0 if vmg > 0 else 180, r)
+        vessel(p, center, min(19, r*.18), angle)
+        if not valid:
+            label(p, line.translated(0, face.height()-25), self._text("vmg_mismatch"), "instrument.draft", "sm")
