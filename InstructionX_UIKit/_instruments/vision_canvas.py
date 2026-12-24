@@ -64,12 +64,15 @@ class SceneSurface(QCanvasPainterWidget):
                 painter.setFillStyle(QColor(scene.background))
                 painter.fillRect(0, 0, face.width(), face.height())
                 painter.scale(face.width()/scene.size[0], face.height()/scene.size[1])
+                previous = None
                 for points, fill, opacity in scene.polygons:
-                    path = QCanvasPath(len(points)+1)
-                    path.moveTo(*points[0])
-                    for x, y in points[1:]:
-                        path.lineTo(x, y)
-                    path.closePath()
+                    if points is not previous:
+                        path = QCanvasPath(len(points)+1)
+                        path.moveTo(*points[0])
+                        for x, y in points[1:]:
+                            path.lineTo(x, y)
+                        path.closePath()
+                        previous = points
                     if isinstance(fill, str):
                         brush = QColor(fill)
                     else:

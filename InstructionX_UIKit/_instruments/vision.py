@@ -57,12 +57,16 @@ class ProjectedScene:
         if QColor(_color(self.background)).alpha() != 255:
             raise ValueError("视景底色必须不透明")
         layers = []
+        previous = None
         for points, fill, opacity in self.polygons:
             if type(opacity) not in (int, float) or not 0 <= opacity <= 1:
                 raise ValueError("视景不透明度必须为零至一之间的数值")
-            coords = tuple(_point(pt) for pt in points)
-            if len(coords) < 3:
-                raise ValueError("多边形至少需要三个顶点")
+            # 相邻填色可共用不可变轮廓。生成器复用的可变缓冲区仍需逐层冻结。
+            if previous is None or points is not previous:
+                coords = tuple(_point(pt) for pt in points)
+                if len(coords) < 3:
+                    raise ValueError("多边形至少需要三个顶点")
+                previous = points if type(points) is tuple and all(type(pt) is tuple for pt in points) else None
             layers.append((coords, _brush(fill), opacity))
         if not layers:
             raise ValueError("未提供视景图形时应返回无图状态")
