@@ -17,12 +17,35 @@ from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
 from tests.perf.qt_window_check import checked_callbacks
+from InstructionX_UIKit.code_editor import DiffEditor
 
 
 from InstructionX_UIKit.code_editor import CodeEditor, completion_provider_for, JsonEditor, MarkdownEditor
 
 
+def check_diff():
+    view = DiffEditor()
+    middle = "\n".join(str(n) for n in range(20))
+    view.set_documents("a\n" + middle + "\nb", "c\n" + middle + "\nd")
+    view.set_view_mode("inline")
+    view.next_hunk()
+    state = view.current_hunk(), view.old_text(), view.new_text(), view._document_versions()
+    assert state[0] > 0
+    events = []
+    view._seg.currentChanged.connect(events.append)
+    set_language("en", root=view)
+    assert view._title_left.text() == "Original" and view._title_right.text() == "Modified"
+    assert view._seg.current_text() == "Inline" and view.view_mode() == "inline"
+    assert not events and state == (view.current_hunk(), view.old_text(), view.new_text(), view._document_versions())
+    view.set_documents("a", "b", old_title="原始", new_title="")
+    set_translations({"diff.old": "Before", "diff.new": "After"}, root=view)
+    assert view._title_left.text() == "原始" and view._title_right.text() == ""
+    delete(view)
+    print("[通过] 差异视图语言切换不重建文档，不改变当前差异位置")
+
+
 def main():
+    check_diff()
     host = QWidget()
     editor = CodeEditor(parent=host)
     editor.set_language("python")
