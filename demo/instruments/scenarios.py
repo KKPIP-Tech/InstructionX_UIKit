@@ -232,4 +232,7 @@ def alternatives(code, initial):
     if code == "A19":
         return (("一号台失锁", {"bearings": [None, 132]}),
                 ("航向失效", {"heading": None}), ("跨过北向", {"heading": 359, "bearings": [2, 351]}))
+    if code == "A22":
+        return (("进入下一段等待更新", {"leg": "BIRCH-PINE", "anp": None, "monitor": "WAIT"}),
+                ("实际值超出要求", {"anp": .41, "monitor": "CHECK"}))
     return ()

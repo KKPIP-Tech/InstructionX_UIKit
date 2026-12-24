@@ -3881,3 +3881,114 @@ class RadioMagneticIndicator(IndexedSelection, DataInstrument):
             p.setPen(pen("text.primary"))
             p.drawEllipse(disc(QPointF(), 4))
             p.restore()
+
+
+class NavigationPerformance(DataInstrument):
+    """按航段对照性能。没有完整可信的同航段输入时保留单值而撤下比较条。"""
+
+    _title = "A22"
+    _fields = {"leg": "str", "rnp": "nm", "anp": "nm?", "monitor": "str"}
+    _defaults = {"scale_nm": .5, "digits": 2}
+    _limits = {"scale_nm": (.000001, 1e6), "digits": (0, 6)}
+    _minimum = (236, 188)
+    _preferred = (552, 246)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._previous_leg = None
+        self._old = set()
+        self._hover = False
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, options):
+        if type(options["digits"]) is not int:
+            raise ValueError("小数位使用整数")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _changed(self, previous):
+        leg = self._value("leg", trusted=True)
+        if self.data() is None:
+            self._old.clear()
+        elif self.data() is not previous:
+            for field in ("anp", "rnp", "monitor"):
+                item = self.data().get(field)
+                if not (getattr(item, "sequence", None) is not None and previous is not None
+                        and item is previous.get(field)):
+                    self._old.discard(field)
+                elif leg != self._previous_leg:
+                    self._old.add(field)
+        self._previous_leg = leg
+        self._accessible()
+
+    def _describe(self, field):
+        if field in self._old:
+            return self._name(field)+" "+self._text("stale")
+        if field in ("anp", "rnp") and self.quality(field) == "valid" and self._amount(field) is None:
+            return self._name(field)+" "+self._text("invalid")
+        return super()._describe(field)
+
+    def _amount(self, key):
+        value = self._value(key, trusted=True)
+        return value if key not in self._old and value is not None and value >= 0 else None
+
+    def _format(self, field):
+        if field in self._old:
+            return self._text("stale")
+        if field not in ("anp", "rnp"):
+            return super()._format(field)
+        value = self._amount(field)
+        if value is None:
+            state = self.quality(field)
+            return self._text("invalid" if state == "valid" else state)
+        return f"{value:.{self._config['digits']}f} "+self._unit(field)
+
+    def comparison(self) -> tuple[float, float] | None:
+        """返回同一航段的 ANP 和 RNP 海里值。不会据此推断监视或合规状态。"""
+        anp, rnp = self._amount("anp"), self._amount("rnp")
+        if self._value("leg", trusted=True) and anp is not None and rnp is not None:
+            return anp, rnp
+        return None
+
+    def _heading(self):
+        return QRectF(12, 8, self.width()*(.9 if self.width() < 400 else .57), 32)
+
+    def mouseMoveEvent(self, event):
+        self._hover = self._heading().contains(event.position())
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def _draw(self, p, area):
+        header = self._heading()
+        compact = self.width() < 400 or self.height() < 170
+        if self._hover:
+            p.fillRect(header, ink("primary.subtle"))
+        label(p, header, self._format("leg"), "text.primary", "title.md", align=Qt.AlignLeft, weight="semibold")
+        status = QRectF(12, area.bottom()-40, area.width()-24, 32) if compact else QRectF(
+            header.right(), 8, area.width()-header.right()-12, 32)
+        label(p, status, self._format("monitor"), "text.secondary", "md",
+              align=Qt.AlignCenter if compact else Qt.AlignRight, weight="medium")
+        row = QRectF(4, 44, area.width()-8, area.height()-86 if compact else area.height()*.35)
+        for i, key in enumerate(("anp", "rnp")):
+            cell = QRectF(row.x()+i*row.width()/2, row.y(), row.width()/2, row.height())
+            label(p, cell.adjusted(2, 0, -2, -cell.height()*.54), self._name(key), "text.secondary", "sm")
+            role = "instrument.actual" if not i else "instrument.draft"
+            label(p, cell.adjusted(2, cell.height()*.41, -2, 0), self._format(key),
+                  role if self._amount(key) is not None else "text.secondary",
+                  "title.sm" if compact else "title.lg", weight="medium")
+        if not compact:
+            scale = self._config["scale_nm"]
+            bar = QRectF(28, area.height()*.69, area.width()-56, 10)
+            pair = self.comparison()
+            rail(p, bar, pair[0] if pair else None, 0, scale, limit=pair[1] if pair else None, filled=True)
+            for i in range(11):
+                x = bar.x()+bar.width()*i/10
+                p.setPen(pen("text.secondary"))
+                p.drawLine(QPointF(x, bar.bottom()+5), QPointF(x, bar.bottom()+(9 if i%2 else 14)))
+                if not i%2:
+                    label(p, QRectF(x-26, bar.bottom()+14, 52, 20), f"{scale*i/10:.4g}", "text.secondary", "sm")

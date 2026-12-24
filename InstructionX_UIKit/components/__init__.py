@@ -81,6 +81,7 @@ from .flight_instruments import IceProtection
 from .flight_instruments import LoadFactor
 from .flight_instruments import AirTemperature
 from .flight_instruments import RadioMagneticIndicator
+from .flight_instruments import NavigationPerformance
 from .alert import Alert
 from .flight_instruments import MachReadout
 from .situational_displays import TargetTrailLayer

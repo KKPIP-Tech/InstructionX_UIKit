@@ -1530,3 +1530,19 @@ def radio_magnetic_indicator():
     view.set_data(dict(heading=82, bearings=[46, 132], stations=["KQ", "JEN"],
                        sources=["ADF1", "VOR2"], reference="M"))
     return view
+
+
+def navigation_performance():
+    """在当前航段的同一距离尺度上比较所需与实际导航性能，核对监视状态。
+
+    只读。悬停航段或按 Tab 聚焦后读出标识、两项性能和监视状态。切换航段时清空未更新的比较条。
+
+    航段切换时成对更新。缺少实际性能时不推断满足要求。
+    """
+    from InstructionX_UIKit.components import NavigationPerformance
+
+    view = NavigationPerformance()
+    view.resize(554, 238)
+    view.set_config(scale_nm=.5, digits=2)
+    view.set_data(dict(leg="AZURE-BIRCH", rnp=.3, anp=.08, monitor="ACTIVE"))
+    return view
