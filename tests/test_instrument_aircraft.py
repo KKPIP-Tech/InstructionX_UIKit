@@ -65,7 +65,40 @@ def check_a46():
     print("[通过] A46 旋翼与发动机双针转速（Nr/Ne）")
 
 
+def check_a47():
+    page = _create("A47")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    frame = view.frame()
+    center = view._cyclic(True)
+    assert view._cyclic().x() > center.x() and view._cyclic().y() < center.y()
+    events = []
+    view.selection_changed.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["forward"]
+    view.set_config(neutral=(3, 7, -4), positive="left_aft")
+    assert view._position("lateral") == -18 and view._position("forward") == -24
+    assert view._position("pedals") == 12 and view._neutral("pedals") == 4
+    assert view._cyclic().x() < center.x() and view._cyclic().y() > center.y()
+    QTest.mousePress(view, Qt.LeftButton, pos=view._cyclic().toPoint())
+    QTest.mouseMove(view, pos=QPoint(11, 11))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=QPoint(11, 11))
+    assert view.frame() is frame and view._position("collective") == 62
+    with TestCase().assertRaises(ValueError):
+        view.set_config(neutral=(0, 0, 101))
+    lab.choices.setCurrentIndex(3)
+    assert view._cyclic() is None and view._position("lateral") == -18
+    view.set_frame(dict(frame, collective=-1))
+    assert view._position("collective") is None and not grab(view).isNull()
+    delete(page)
+    print("[通过] A47 总距、周期变距与脚蹬位置")
+
+
 def main():
+    check_a47()
     check_a46()
 
 
