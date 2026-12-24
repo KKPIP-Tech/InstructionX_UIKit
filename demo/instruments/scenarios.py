@@ -149,4 +149,8 @@ def alternatives(code, initial):
                 ("切至主机二", {"engine_id": "ME2", "channels": [
                     dict(initial["channels"][1], value=62, high=82),
                     dict(initial["channels"][2], value=86, high=98)]}))
+    if code == "M29":
+        return (("仅有液位", {"tanks": [dict(initial["tanks"][0], volume=None), *initial["tanks"][1:]]}),
+                ("标定溢出", {"tanks": [*initial["tanks"][:3], dict(initial["tanks"][3], volume=28)]}),
+                ("舱柜重排", {"tanks": list(reversed(initial["tanks"]))}))
     return ()

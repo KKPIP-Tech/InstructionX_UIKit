@@ -1093,3 +1093,23 @@ def marine_engine_vitals():
         {"name": "冷却液温度", "value": 93, "unit": "°C", "low": 70, "high": 95},
     ]})
     return view
+
+
+def tank_level_bank():
+    """按油、水等介质分别核对每个舱柜的液位、实际容积和可用容量。
+
+    点击舱号或用左右键选择舱柜，详情列出标定容量与来源。只有液位的舱柜隐藏容积填充。
+
+    非规则舱体不可按高度线性换算容积。水舱与油舱分组汇总。
+    """
+    from InstructionX_UIKit.components import TankLevelBank
+
+    view = TankLevelBank()
+    view.resize(692, 320)
+    view.set_config(group_by="fluid", show_level=True)
+    view.set_data({"tanks": [
+        dict(id="F01", fluid="燃油", level=1.8, volume=18, capacity=30, source="LT01"),
+        dict(id="F02", fluid="燃油", level=1.35, volume=14, capacity=30, source="LT02"),
+        dict(id="FW1", fluid="淡水", level=2.16, volume=21, capacity=25, source="LT03"),
+        dict(id="FW2", fluid="淡水", level=.98, volume=10, capacity=25, source="LT04")]})
+    return view

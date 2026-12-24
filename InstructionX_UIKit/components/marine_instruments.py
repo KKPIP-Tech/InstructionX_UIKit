@@ -1749,3 +1749,113 @@ class MarineEngineVitals(RecordRows, PanelInstrument):
             label(p, box, self._summary()+"  ·  "+detail, "text.primary", "sm")
         else:
             super()._draw_footer(p, box)
+
+
+class TankLevelBank(RecordRows, DataInstrument):
+    """有标定容积才绘制占比，严禁用液面高度推断非规则舱体存量。"""
+
+    tank_selected = Signal(str, arguments=["tank_id"])
+    _title = "M29"
+    _fields = {"tanks": "record[]"}
+    _id_column = "tanks"
+    _selection_signal = "tank_selected"
+    _defaults = {"group_by": "fluid", "show_level": True}
+    _choices = {"group_by": ("fluid", "source")}
+    _preferred = (692, 320)
+    _foot_height = 58
+    _row_height = 58
+
+    def _ordered(self):
+        return tuple(sorted(self._index, key=lambda k: self._row_text(k, self._config["group_by"])))
+
+    def _numbers(self, key):
+        def measure(name, kind):
+            number, state = self._at(key, name, kind)
+            return number if state == "valid" and number >= 0 else None
+        cap = measure("capacity", "m3") or None
+        volume = measure("volume", "m3")
+        level = measure("level", "m")
+        fraction = volume/cap if volume is not None and cap and volume <= cap else None
+        return level, volume, cap, fraction
+
+    def _total(self, key):
+        fluid, quality = self._at(key, "fluid", "str")
+        if not fluid or quality != "valid" or len(self._index) != len(sequence(self._value("tanks"))):
+            return None
+        total = 0.
+        for other in self._index:
+            group, quality = self._at(other, "fluid", "str")
+            if not group or quality != "valid":
+                return None
+            if group == fluid:
+                level, volume, cap, fraction = self._numbers(other)
+                if fraction is None:
+                    return None
+                total += volume
+        return total
+
+    def _volumes(self, key):
+        _, volume, cap, fraction = self._numbers(key)
+        number = lambda v: f"{v:g}" if v is not None else self._text("blank")
+        text = number(volume)+" / "+number(cap)+" "+self._text("unit.volume", "m³")
+        if volume is not None and fraction is None:
+            text += " "+self._text("invalid")
+        return text
+
+    def _level(self, key):
+        if not self._config["show_level"]:
+            return ""
+        level = self._numbers(key)[0]
+        return f"{level:g} "+self._text("unit.level", "m") if level is not None else self._text("missing")
+
+    def _lines(self):
+        key = self._selected
+        total = self._total(key)
+        amount = self._text("tank_incomplete") if total is None else f"{total:g} "+self._text("unit.volume", "m³")
+        return (" · ".join(filter(None, (key, self._row_text(key, "source"), self._volumes(key), self._level(key)))),
+                " · ".join((self._row_text(key, "fluid"), self._text("tank_sum"), amount)))
+
+    def _summary(self):
+        return " · ".join(self._lines()) if self._selected else super()._summary()
+
+    def _boxes(self):
+        if self.width() < 510 or self.height() < 253 or not self._index:
+            return super()._boxes()
+        keys = self._ordered()
+        gap = T("layout.inline.gap")
+        n = min(len(keys), int(self.width()//144))
+        start = min(len(keys)-n, keys.index(self._selected)//n*n)
+        w = (self.width()-gap)/n
+        return {key: QRectF(gap+i*w, self._head_height, w-gap, self.height()-self._head_height-self._foot_height)
+                for i, key in enumerate(keys[start:start+n])}
+
+    def _draw_row(self, p, row, key, selected):
+        group = self._row_text(key, self._config["group_by"])
+        fraction = self._numbers(key)[3]
+        ratio = f"{fraction:.0%}" if fraction is not None else self._text("blank")
+        role = "instrument.actual" if selected else "instrument.selected"
+        top = QRectF(row.x(), row.y(), row.width(), 26)
+        if self.width() < 510 or self.height() < 253:
+            label(p, top.adjusted(0, 0, -76, 0), group+"  ·  "+key, align=Qt.AlignLeft, weight="medium")
+            label(p, top, self._level(key), "text.secondary", "sm", align=Qt.AlignRight)
+            bar = QRectF(row.x(), top.bottom()+8, row.width()-58, 8)
+            p.fillRect(bar, ink("instrument.grid", .45))
+            if fraction is not None:
+                bar.setWidth(bar.width()*fraction)
+                p.fillRect(bar, ink(role))
+            label(p, top.translated(0, 25), ratio, role, "sm", align=Qt.AlignRight)
+            return
+        label(p, top, group, role, weight="semibold")
+        body = row.adjusted(0, 30, 0, -50)
+        rect = QRectF(body.x()+body.width()*.06, body.y(), body.width()*.46, body.height())
+        tank(p, rect, fraction, role)
+        side = body.adjusted(body.width()*.56, 0, 0, 0)
+        label(p, side.translated(0, -10), ratio, role, weight="semibold")
+        label(p, side.translated(0, 11), self._level(key), "text.secondary", "sm")
+        label(p, top.translated(0, row.height()-50), key, weight="semibold")
+        label(p, top.translated(0, row.height()-28), self._volumes(key), "text.secondary", "sm")
+
+    def _draw_footer(self, p, box):
+        for i, text in enumerate(self._lines()):
+            line = QRectF(box.x(), box.y()+i*box.height()/2, box.width(), box.height()/2)
+            label(p, line, text, "text.secondary" if i else "text.primary", "sm")

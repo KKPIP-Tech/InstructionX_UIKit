@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "TankLevelBank": {"tank_selected": "点击舱号或用左右键选择舱柜，详情列出标定容量与来源。只有液位的舱柜隐藏容积填充。"},
     "MarineEngineVitals": {"channel_selected": "点击或用上下键逐行查看上下限与测量来源，选中行高亮。切换主机后旧机组详情自动收起。"},
     "EngineOrderTelegraph": {"entry_inspected": "只读。点击车令或回令，或按左右键切换详情，显示控制站与时间。选择档位不会发出应答。"},
     "TunnelThruster": {"unit_selected": "按上下键或点击设备编号查看单机状态，选中行突出显示。推力条只读，拖动不会发送指令。"},
