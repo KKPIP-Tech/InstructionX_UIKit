@@ -12,11 +12,11 @@ from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument
 from .._instruments.channels import Channels, finite, member, sequence
-from .._instruments.drawing import clipped, disc, ink, label, marker, pen, polar
+from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
 from .._instruments.intent import IntentEditor
 from .._instruments.maps import MapView, distance_to_segment
-from .._instruments.geo import coordinates, east_north
+from .._instruments.geo import coordinates, destination, east_north
 from .._instruments.geogrid import MapGridLayer
 from .._instruments.vectors import aircraft, vessel
 from .._instruments.model import ViewState
@@ -1996,3 +1996,178 @@ class EchoSounder(sonar.SonarHistory):
         label(p,foot,f"−{self._window():g} "+unit,"text.secondary","sm",align=Qt.AlignLeft)
         label(p,foot.adjusted(60,0,-38,0),self._info(),"text.primary","sm",weight="medium")
         label(p,foot,"0 "+unit,"text.secondary","sm",align=Qt.AlignRight)
+
+
+class LightningLayer(DataLayer):
+    """真方位闪电叠层。时龄由外部快照给出，筛选不删除较早记录。"""
+
+    window_changed = Signal(int, arguments=["seconds"])
+    _title = "R11"
+    _hosts = ("R24",)
+    _fields = {"events": "record[]"}
+    _defaults = {"window_s": 600, "recent_s": 120, "step_s": 60}
+    _limits = {"window_s": (1, 86400), "recent_s": (0, 86400), "step_s": (1, 86400)}
+
+    def __init__(self):
+        self._selected = None
+        super().__init__()
+
+    def _validate_config(self, options):
+        if any(type(v) is not int for v in options.values()):
+            raise ValueError("时间窗必须为整秒")
+
+    def set_config(self, **options):
+        """设置显示窗口和近期分界。更新后移除已不在窗口内的焦点。"""
+        super().set_config(**options)
+        self._changed()
+        self._update()
+
+    def _deselect(self):
+        self._selected = None
+
+    def _changed(self):
+        if self._selected not in self._records():
+            self._deselect()
+
+    def _records(self):
+        records = {}
+        now = self._now()
+        for row in sequence(self._value("events")):
+            if not isinstance(row, Mapping):
+                continue
+            def get(key, kind):
+                return member(row.get(key), kind, now, trusted=True)[0]
+            key, age = get("id", "str"), get("age", "s")
+            angle, distance = get("bearing", "deg"), get("range", "nm")
+            if (not key or age is None or not 0 <= age <= self._config["window_s"] or angle is None
+                    or getattr(row.get("bearing"), "reference", "") not in ("", "T")
+                    or (distance is not None and distance < 0)):
+                continue
+            records[key] = angle%360, distance, age, get("source", "str")
+        return records
+
+    def _circle(self):
+        host = self._host()
+        if not host or not host.map_transform() or host._own() is None:
+            return None, 0
+        pos = host.project(host._own())
+        if pos is None:
+            return None, 0
+        face = host._face()
+        return pos, min(pos.x()-face.x(), face.right()-pos.x(), pos.y()-face.y(), face.bottom()-pos.y())-14
+
+    def _points(self):
+        host = self._host()
+        center, radius = self._circle()
+        if center is None:
+            return {}
+        points = {}
+        for k, (angle, distance, age, source) in self._records().items():
+            if distance is None:
+                if radius < 32:
+                    continue
+                pos = polar(center, radius, angle-host.map_transform().bearing)
+            else:
+                pos = host.project(destination(host._own(), angle, distance))
+            if pos is not None and host._coverage.contains(pos):
+                points[k] = pos
+        return points
+
+    def _window(self):
+        return f"{self._config['window_s']} "+self._text("unit.s")
+
+    def _info(self):
+        rows = self._records()
+        if self._selected not in rows:
+            n = sum(v[2] <= self._config["recent_s"] for v in rows.values())
+            return f"{self._text('flash_recent')} {n}   {self._text('flash_older')} {len(rows)-n}"
+        a, d, age, source = rows[self._selected]
+        dist = self._text("flash_bearing") if d is None else f"{d:g} "+self._text("unit.NM")
+        return " · ".join((self._selected, source or self._text("unknown"),
+                           f"{age:g} "+self._text("unit.s"), f"{a:g}"+self._text("unit.deg", "°"), dist))
+
+    def _summary(self):
+        return " · ".join((self._text("R11"), self._text("flash_window"), self._window(), self._info()))
+
+    def _buttons(self):
+        face = self._host()._face()
+        h = self._host()._hit_size()
+        return QRectF(face.right()-92-2*h, face.top()+4, h, h), QRectF(face.right()-4-h, face.top()+4, h, h)
+
+    def _step(self, delta):
+        prev = self._config["window_s"]
+        value = min(86400, max(1, prev+delta*self._config["step_s"]))
+        if value != prev:
+            self.set_config(window_s=value)
+            self.window_changed.emit(value)
+
+    def _input(self, event):
+        if event.type() == QEvent.KeyPress:
+            key = event.key()
+            if key in (Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus) and not event.modifiers() & Qt.ControlModifier:
+                self._step(-1 if key == Qt.Key_Minus else 1)
+                return True
+            if key == Qt.Key_Escape and self._selected:
+                self._deselect()
+            elif key == Qt.Key_L or self._selected and key in (Qt.Key_Left, Qt.Key_Right):
+                keys = tuple(self._points())
+                if not keys:
+                    return False
+                i = keys.index(self._selected) if self._selected in keys else -1
+                self._selected = keys[(i+(-1 if key == Qt.Key_Left else 1)) % len(keys)]
+            else:
+                return False
+        elif event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            for i, box in enumerate(self._buttons()):
+                if box.contains(event.position()):
+                    self._step(-1 if i == 0 else 1)
+                    return True
+            distances = {key: hypot(*(event.position()-pt).toTuple()) for key, pt in self._points().items()}
+            if not distances or min(distances.values()) > self._host()._hit_size()/2:
+                self._deselect()
+                self._update()
+                return False
+            self._selected = min(distances, key=distances.get)
+        else:
+            return False
+        self._update()
+        return True
+
+    def _paint(self, p):
+        host = self._host()
+        rows = self._records()
+        center, radius = self._circle()
+        for key, pos in self._points().items():
+            angle, distance, age, source = rows[key]
+            recent = age <= self._config["recent_s"]
+            role = "instrument.draft" if recent else "text.secondary"
+            if distance is None:
+                arc(p, center, radius, angle-host.map_transform().bearing-7, 14, role, 5 if recent else 2)
+            elif recent:
+                p.setPen(pen("bg.base", 1.5))
+                p.setBrush(ink(role))
+                p.drawPolygon(QPolygonF([pos+QPointF(x,y) for x,y in
+                                         ((7,-13), (-10,2), (-2,2), (-6,13), (10,-3), (2,-3))]))
+            else:
+                p.setPen(pen(role, 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pos, 5))
+            if key == self._selected:
+                p.setPen(pen("focus", 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pos, 15))
+
+    def _paint_status(self, p):
+        if not self._visible:
+            return
+        left, right = self._buttons()
+        bar = left.united(right)
+        p.fillRect(bar, ink("bg.elevated", .96))
+        label(p, left, "−", "instrument.actual", "title.sm", weight="medium")
+        label(p, right, "+", "instrument.actual", "title.sm", weight="medium")
+        label(p, bar.adjusted(left.width(), 0, -right.width(), 0), self._window(), weight="semibold")
+        face = self._host()._face()
+        w = min(320, face.width()-8)
+        desc = QRectF(face.right()-4-w, face.bottom()-(32 if face.width() >= w+222 else 64), w, 28)
+        p.fillRect(desc, ink("bg.elevated", .95))
+        label(p, desc, self._info(), "text.secondary", "sm")

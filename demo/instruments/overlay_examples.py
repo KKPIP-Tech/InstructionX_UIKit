@@ -308,3 +308,34 @@ def man_overboard_marker():
     layer.set_data(dict(event_id="M07", initial=(37.785, -122.419), at=stamp,
                         latest=(37.873, -122.35), updated_at=stamp+timedelta(minutes=24), source="Beacon"))
     return view
+
+
+def lightning_layer():
+    """按发生时间呈现闪电活动，在同一视图内分辨近期观测和较早观测。
+
+    选择时间窗或用加减键调整，聚焦点位读取来源与年龄。筛选只影响显示，原始事件仍可回看。
+
+    不同时间窗分级显示。只有方向时不虚构距离。
+    """
+    from InstructionX_UIKit.components import AviationMapView, LightningLayer
+    from demo.instruments.map_provider import BayProvider
+
+    view = AviationMapView()
+    view.resize(664, 410)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="track", range_nm=18)
+    view.set_view_state(dict(surface_id="SF Bay", own=(37.775,-122.354), track=82, heading=86,
+                             flight_plan=[(37.62,-122.655),(37.754,-122.533),
+                                          (37.798,-122.151),(37.977,-122.06)],
+                             active_leg=1, cycle="2022", fix="GNSS"))
+    events = [
+        dict(id="L1", bearing=42, range=12, age=37, source="WX"),
+        dict(id="L2", bearing=145, range=9, age=295, source="WX"),
+        dict(id="L3", bearing=325, range=None, age=63, source="DF"),
+        dict(id="L4", bearing=281, range=14, age=560, source="WX"),
+        dict(id="L5", bearing=31, range=8, age=90, source="WX"),
+    ]
+    layer = view.add_layer(LightningLayer())
+    layer.set_config(window_s=600, recent_s=120)
+    layer.set_data(dict(events=events))
+    return view

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """仪表使用的地理坐标显示与局部相对位置。不参与导航决策。"""
 
-from math import atan2, cos, hypot, radians, sin
+from math import asin, atan2, cos, degrees, hypot, radians, sin
 
 
 def coordinates(view, point, style):
@@ -30,3 +30,14 @@ def east_north(origin, point):
         return (0., 0.) if dot > 0 else None
     scale = 6371008.8*atan2(norm, dot)/norm
     return east*scale, north*scale
+
+
+def destination(origin, bearing, distance_nm):
+    """由 WGS84 纬经度、真方位和海里数得到球面终点，用于局部标绘。"""
+    lat, lon = map(radians, origin)
+    angle = radians(bearing % 360)
+    length = distance_nm*(1852/6371008.8)
+    north = cos(lat)*sin(length)*cos(angle)
+    end = asin(max(-1., min(1., sin(lat)*cos(length)+north)))
+    delta = atan2(sin(angle)*sin(length)*cos(lat), cos(length)-sin(lat)*sin(end))
+    return degrees(end), (degrees(lon+delta)+180)%360-180

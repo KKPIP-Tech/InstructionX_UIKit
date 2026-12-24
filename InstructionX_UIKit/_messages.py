@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R11": ("闪电活动", "Lightning activity"),
+    "instrument.R11.events": ("放电事件", "Events"),
+    "instrument.flash_bearing": ("仅方位", "Bearing only"),
+    "instrument.flash_recent": ("近期", "Recent"),
+    "instrument.flash_older": ("历史", "History"),
+    "instrument.flash_window": ("时间窗", "Window"),
     "instrument.M45": ("航行灯与信号灯监视", "Navigation lights"),
     "instrument.M45.lamps": ("灯位", "Lamps"),
     "instrument.lamp_mast": ("桅灯", "Masthead"),

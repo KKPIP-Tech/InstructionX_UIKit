@@ -2449,6 +2449,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 `location` 取 `mast`、`port`、`starboard`、`stern`。重复或其他灯位只在列表中呈现。`actual` 缺失时保留待反馈状态。`fault` 由宿主提供可读说明，点击灯位不会切换照明。
 
+#### LightningLayer · 闪电活动（R11）
+
+按发生时间呈现闪电活动，在同一视图内分辨近期观测和较早观测。
+
+- 使用 `set_data(DataMap)` 发布 `events:{id:str, bearing:deg, range:nm?, age:s, source:str}[]`。
+- 用 `set_config(window_s=600, recent_s=120)` 配置显示。
+- `window_changed(seconds: int)`。选择时间窗或用加减键调整，聚焦点位读取来源与年龄。筛选只影响显示，原始事件仍可回看。
+
+传入相对本机的真方位和时龄，距离未知时用弧段表示方向。点击或按 L 聚焦，左右键逐个查看来源和时龄，Esc 返回。加减键修改时间窗，Ctrl 加减或滚轮仍缩放地图。时龄由外部更新，调整时间窗不删除原始数据。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
