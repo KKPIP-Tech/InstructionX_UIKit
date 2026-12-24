@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "ManOverboardMarker.set_data": "event_id:str, initial:point, at:datetime, latest:point?, updated_at:datetime?, source:str",
     "KeelClearanceProfile.set_data": "profile:{along:nm, clearance:m?, at:datetime}[], issued_at:datetime",
     "CylinderTemperatures.set_data": "cyl:int[], cht:celsius[], egt:celsius[], peaks:celsius[]?",
     "PistonPower.set_frame": "engine:str, speed:rpm, map_inhg:float",

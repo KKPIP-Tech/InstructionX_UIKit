@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "ManOverboardMarker": {"event_selected": "点击标记或在图层内用方向键选择事件，回车展开坐标和时间。仅浏览记录，不发射任何消息。"},
     "KeelClearanceProfile": {"sample_selected": "移动光标或用左右键逐点查看净空预测，按 Home 返回起点。跳至缺测区时明确显示无预测。"},
     "CylinderTemperatures": {"selection_changed": "点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。"},
     "PistonPower": {"selection_changed": "只读。点击表面或用左右键聚焦一项以查看机型区间。另一项保持更新，按 Esc 返回双表。"},

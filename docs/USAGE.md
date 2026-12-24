@@ -2319,6 +2319,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 `along` 按海里递增，`clearance` 按米，时刻需含时区。缺测、不单调或无效的记录将断开相邻线段。可用 `minimum_index()` 和 `selected_index()` 读原始序号。净空由宿主预测，和当前测深独立。
 
+#### ManOverboardMarker · 人员落水标记（MOB）（M16）
+
+识别人员落水事件的初始记录点与后续外部定位，核对时间和来源。
+
+- 使用 `set_data(DataMap)` 发布 `event_id:str, initial:point, at:datetime, latest:point?, updated_at:datetime?, source:str`。
+- 用 `set_config(show_link=True, time_zone="UTC")` 配置显示。
+- `event_selected(event_id: str)`。点击标记或在图层内用方向键选择事件，回车展开坐标和时间。仅浏览记录，不发射任何消息。
+
+在 `NauticalChartView` 用 `add_layer(ManOverboardMarker())` 挂载。点十字圆环或菱形，也可以按 M 进入，方向键切换原始与更新定位，回车展开，Esc 返回底图。只接受 WGS84，更新定位需提供不早于初始记录的时刻。没有设备控制和对外发送操作。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

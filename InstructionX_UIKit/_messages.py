@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M16": ("人员落水标记（MOB）", "Man overboard marker"),
+    "instrument.M16.event_id": ("事件编号", "Event id"),
+    "instrument.M16.initial": ("初始记录", "Initial"),
+    "instrument.M16.at": ("记录时刻", "At"),
+    "instrument.M16.latest": ("更新位置", "Latest"),
+    "instrument.M16.updated_at": ("更新时刻", "Updated at"),
+    "instrument.M16.source": ("来源", "Source"),
     "instrument.M14": ("沿航线龙骨下净空（UKC）", "Under-keel clearance forecast"),
     "instrument.M14.profile": ("预计净空", "Profile"),
     "instrument.M14.issued_at": ("发布时间", "Issued at"),

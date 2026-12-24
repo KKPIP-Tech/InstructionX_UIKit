@@ -89,6 +89,7 @@ from .flight_instruments import PistonPower
 from .flight_instruments import CylinderTemperatures
 from .marine_instruments import KeelClearanceProfile
 from .alert import Alert
+from .marine_instruments import ManOverboardMarker
 from .flight_instruments import MachReadout
 from .situational_displays import TargetTrailLayer
 from .situational_displays import DatalinkWeatherLayer

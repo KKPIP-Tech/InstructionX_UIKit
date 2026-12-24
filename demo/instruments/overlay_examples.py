@@ -283,3 +283,28 @@ def mach_readout():
     mach.set_config(digits=3, scale=(.5, .9))
     mach.set_data(dict(mach=.764, limit=.82, source="ADC 1"))
     return view
+
+
+def man_overboard_marker():
+    """识别人员落水事件的初始记录点与后续外部定位，核对时间和来源。
+
+    点击标记或按 M 进入记录，方向键切换位置，回车展开坐标和时间，Esc 返回底图。仅用于浏览，不发送消息。
+
+    保留初始标记和后续定位。点选标记只查看详情，不触发求救发射。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import NauticalChartView, ManOverboardMarker
+    from demo.instruments.map_provider import BayProvider
+
+    view = NauticalChartView()
+    view.resize(672, 390)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="north", follow=False)
+    view.set_view_state(dict(surface_id="SF Bay", center=(37.805, -122.366), scale=510000,
+                             projection="Mercator", revision=8, own=(37.789, -122.354), heading=41, track=48))
+    stamp = datetime(2026, 6, 12, 14, 32, 8, tzinfo=timezone.utc)
+    layer = view.add_layer(ManOverboardMarker())
+    layer.set_config(show_link=True, time_zone="UTC")
+    layer.set_data(dict(event_id="M07", initial=(37.785, -122.419), at=stamp,
+                        latest=(37.873, -122.35), updated_at=stamp+timedelta(minutes=24), source="Beacon"))
+    return view
