@@ -77,50 +77,65 @@ _DRIVERS = {
 }
 
 
-def simulation(code, base):
-    """按原始样本创建本页独有的生成函数，第二项为刷新间隔（毫秒）。"""
+def driver_for(code):
+    """手册窗口和独立脚本共用的输入定义，返回函数、间隔和是否按编号分派。"""
     if code in ("C03", "C04", "C06"):
         from .live_status import MONITORS
-        model, interval = MONITORS[code]
-        return (lambda t: model(base, t)), interval
+        return *MONITORS[code], False
     if code.startswith(("R", "B")):
         from .live_navigation import CHARTS, PANELS, chart
         if code in CHARTS:
-            return (lambda t: chart(code, base, t)), 32
+            return chart, 32, True
         if code in PANELS:
-            return (lambda t: PANELS[code](base, t)), 16 if code in ("B08", "B09") else 32
+            return PANELS[code], 16 if code in ("B08", "B09") else 32, False
     if code.startswith("M") or code in ("B11", "B12"):
         from .live_marine import DOCKING, ENGINE, WATCH, docking, engine, watch
         if code in DOCKING:
-            return (lambda t: docking(code, base, t)), 16
+            return docking, 16, True
         if code in ENGINE:
-            return (lambda t: engine(code, base, t)), {"M22": 250, "M30": 100}.get(code, 32)
+            return engine, {"M22": 250, "M30": 100}.get(code, 32), True
         if code in WATCH:
-            return (lambda t: watch(code, base, t)), 250
+            return watch, 250, True
     if code.startswith("M"):
         from .live_sailing import ROUTE, SAILING, route, sailing
         if code in ROUTE:
-            interval = {"M12": 250, "M15": 200, "M34": 200}.get(code, 16)
-            return (lambda t: route(code, base, t)), interval
+            return route, {"M12": 250, "M15": 200, "M34": 200}.get(code, 16), True
         if code in SAILING:
-            return (lambda t: sailing(code, base, t)), 250 if code == "M40" else 16
+            return sailing, 250 if code == "M40" else 16, True
     if code.startswith("A"):
         from .live_flight import ENGINES, NAVIGATION, SYSTEMS, engines, navigation, systems
         if code in NAVIGATION:
-            return (lambda t: navigation(code, base, t)), 250 if code == "A09" else 16
+            return navigation, 250 if code == "A09" else 16, True
         if code in ENGINES:
-            return (lambda t: engines(code, base, t)), 16
+            return engines, 16, True
         if code in SYSTEMS:
-            return (lambda t: systems(code, base, t)), 250 if code in ("A40", "A45") else 16
+            return systems, 250 if code in ("A40", "A45") else 16, True
     if code in ("B06", "B13", "B14", "R12"):
-        from .live_avionics import source
-        return source(code, base)
+        from .live_avionics import _hover, _vehicle, _vision
+        if code in ("R12", "B06"):
+            return _vision, 16, True
+        return (_hover, 16, False) if code == "B14" else (_vehicle, 50, False)
     if code in ("R01", "R02"):
-        from .sweep import source
-        return source(code, base)
+        from .sweep import _marine, _weather
+        return (_weather if code == "R01" else _marine), 16, False
     if code in ("R21", "R22", "R23"):
         from .live_sonar import source
-        return source(code, base)
+        return source, None, True
     if driver := _DRIVERS.get(code):
-        return (lambda seconds: driver(code, base, seconds)), 16
+        return driver, 16, True
     return None
+
+
+def simulation(code, base):
+    """按原始样本创建本页独有的生成函数，第二项为刷新间隔（毫秒）。"""
+    spec = driver_for(code)
+    if spec is None:
+        return None
+    model, interval, shared = spec
+    if interval is None:
+        return model(code, base)
+    if code in ("R01", "R02"):
+        return model(base), interval
+    if shared:
+        return (lambda t: model(code, base, t)), interval
+    return (lambda t: model(base, t)), interval
