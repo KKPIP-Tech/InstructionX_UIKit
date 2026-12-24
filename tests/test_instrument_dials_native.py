@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""真实仪表窗口逐像素比较局部更新、完整绘制与禁用静态底图的结果。"""
+
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal", "minimalegl"):
+    print("[跳过] 仪表局部刷新回归需要真实窗口")
+    sys.exit(0)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import numpy as np
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QImage, QRegion
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from InstructionX_UIKit import ThemeManager
+from InstructionX_UIKit._instruments.drawing import StaticLayer
+from demo.instruments.catalog import _ENTRIES
+from demo.manual.examples import lessons
+from tests.perf.qt_frame_probe import position_window
+from tests.perf.qt_workspace import dispose, passive
+from tests.perf.qt_window_check import checked_callbacks
+
+
+class Changes(QObject):
+    """保留实际收到的绘制区域。客户端抓图本身引发的额外绘制不计入。"""
+
+    def __init__(self, widget):
+        super().__init__(widget)
+        self.area = QRegion()
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Paint:
+            self.area |= event.region()
+        return False
+
+
+def pixels(view):
+    if sys.platform == "win32":
+        from tests.perf.native_screen import read_window_client
+        image = read_window_client(view)
+    else:
+        image = view.grab().toImage()
+    image = image.convertToFormat(QImage.Format_RGB32)
+    return np.frombuffer(image.constBits(), np.uint32).reshape(image.height(), image.width()).copy()
+
+
+def check_damage(before, after, region, dpr):
+    """即使系统只允许 QWidget.grab，也用两帧像素检查未失效区域是否遗漏变化。"""
+    delta = before != after
+    for box in region:
+        x, y, w, h = box.getRect()
+        delta[max(0, int(y*dpr)):int((y+h)*dpr)+1, max(0, int(x*dpr)):int((x+w)*dpr)+1] = False
+    assert not delta.any(), np.count_nonzero(delta)
+
+
+def compare(view, changes, packets):
+    before = pixels(view)
+    changes.area = QRegion()
+    for packet in packets:
+        view.set_data(packet)
+    QApplication.processEvents()
+    QTest.qWait(55)
+    area = QRegion(changes.area)
+    actual = pixels(view)
+    check_damage(before, actual, area, view.devicePixelRatioF())
+    with patch.object(StaticLayer, "base", lambda self, p, owner, key, render: render(p)):
+        view.update()
+        QApplication.processEvents()
+        QTest.qWait(55)
+        reference = pixels(view)
+    assert np.array_equal(actual, reference), (view.size(), np.count_nonzero(actual != reference))
+    return not area.isEmpty() and area != QRegion(view.rect())
+
+
+def dial(app, code, field, values, *, local=True):
+    view = lessons()[_ENTRIES[code][0]].build()
+    base = view.data()
+    passive(view)
+    view.setWindowFlag(Qt.FramelessWindowHint)
+    view.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    if hasattr(view, "set_reduced_motion"):
+        view.set_reduced_motion(True)
+    changes = Changes(view)
+    try:
+        partial = 0
+        checks = 0
+        for i, (width, height) in enumerate(((937, 673), (391, 295), (1123, 749))):
+            screen = app.primaryScreen() if i != 2 else app.screens()[-1]
+            position_window(view, screen, width, height)
+            ThemeManager.instance().set_mode("light" if i == 1 else "dark")
+            view.show()
+            assert QTest.qWaitForWindowExposed(view, 5000)
+            QTest.qWait(120)
+            for value in values:
+                updates = value if isinstance(value, tuple) else (value,)
+                packets = [dict(base, **(x if isinstance(x, dict) else {field: x})) for x in updates]
+                partial += compare(view, changes, packets)
+                checks += 1
+            if code == "M01":
+                view.set_config(card_up="north")
+                QTest.qWait(100)
+                compare(view, changes, [dict(base, heading=62)])
+                checks += 1
+                view.set_config(card_up="heading")
+        if local and sys.platform == "win32":
+            assert partial > 0, code
+        print("[通过]", code, checks, "组逐像素对照，局部刷新", partial)
+    finally:
+        dispose(view)
+
+
+def main():
+    app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    ThemeManager.instance().apply(app)
+    with checked_callbacks():
+        dial(app, "A01", "ias", (123, 127, (147, 2, 102), -21, 230, None, 89))
+        for code in ("A05", "M01"):
+            dial(app, code, "heading", (0, 359, 1, 87, None, 63), local=False)
+
+
+if __name__ == "__main__":
+    main()
