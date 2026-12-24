@@ -12,6 +12,7 @@ from PySide6.QtGui import QPainterPath, QPolygonF
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.bands import band_text, check_bands
 from .._instruments.indexed import IndexedSelection
+from .._instruments.radios import RadioTuner
 from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval
 from .._instruments.compass import Compass
@@ -1580,3 +1581,46 @@ class ApproachMinimums(DataLayer):
         marker(p, target-QPointF(0, 6), 180, 0, 6, hollow=True, role=role)
         if abs(shift) > span:
             marker(p, target, 0 if shift > 0 else 180, -12, 4, role=role)
+
+
+class ComTuner(RadioTuner):
+    """通信电台。仅按调用方给出的有序信道表预览，保持标识符字符串原貌。"""
+
+    swap_requested = Signal(str, str, arguments=["radio", "standby"])
+    _title = "A23"
+    _fields = {"radio": "str", "active": "str", "standby": "str", "spacing": "khz", "activity": "str"}
+    _device, _activity_field = "radio", "activity"
+    _defaults = {"channel_plan": (), "show_swap": True, "read_only": False}
+
+    def _validate_config(self, candidate):
+        plan = candidate["channel_plan"]
+        if (not isinstance(plan, tuple) or not all(isinstance(s, str) and s.strip() for s in plan)
+                or len(set(plan)) != len(plan)):
+            raise ValueError("请按顺序提供互不重复的非空信道字符串")
+
+    def _context_fields(self):
+        return "radio", "active", "standby", "spacing"
+
+    def _available(self):
+        plan = self._config["channel_plan"]
+        return (bool(self._value("radio", trusted=True))
+                and (self._value("spacing", trusted=True) or 0) > 0
+                and all(self._value(field, trusted=True) in plan for field in ("active", "standby")))
+
+    def _change(self, direction):
+        plan = self._config["channel_plan"]
+        start = self._draft if self._draft is not None else self._value("standby")
+        self._stage(plan[(plan.index(start)+direction) % len(plan)])
+
+    def _matches_applied(self, get):
+        return (get("radio") == self._value("radio") and get("spacing") == self._value("spacing")
+                and get("active") == self._draft and get("standby") in self._config["channel_plan"])
+
+    def _send(self, value):
+        self.swap_requested.emit(self._value("radio"), value)
+
+    def _display(self, value):
+        return value
+
+    def _footer(self):
+        return self._name("spacing")+"  "+self._format("spacing")

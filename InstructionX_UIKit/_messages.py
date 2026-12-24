@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A23": ("通信电台调谐（COM）", "Communication radio"),
+    "instrument.A23.radio": ("电台", "Radio"),
+    "instrument.A23.active": ("使用中", "Active"),
+    "instrument.A23.standby": ("待用", "Standby"),
+    "instrument.A23.spacing": ("信道间隔", "Spacing"),
+    "instrument.A23.activity": ("收发状态", "Activity"),
+    "instrument.exchange": ("交换", "Swap"),
     "instrument.A21": ("进近最低标准标记（DA/DH/MDA）", "Approach minimums"),
     "instrument.A21.kind": ("类别", "Kind"),
     "instrument.A21.minimum": ("最低标准", "Minimum"),

@@ -733,3 +733,20 @@ def dme_readout():
     view.set_config(distance_digits=1, show_closing=True)
     view.set_data({"station": "JEN", "slant": 12.4, "closing": 103, "hold": True, "source": "DME1"})
     return view
+
+
+def com_tuner():
+    """区分通信电台正在使用的信道和待用信道，辨认收听与发话状态。
+
+    点击待用信道或用方向键预览。回车仅提交模拟交换意图，显示待确认。按 Esc 撤销编辑。
+
+    保留信道标识末尾零。交换请求须等外部确认才改变使用中信道。
+    """
+    from InstructionX_UIKit.components import ComTuner
+
+    view = ComTuner()
+    view.resize(590, 236)
+    view.set_config(channel_plan=["118.000", "118.025", "118.050", "123.450"], show_swap=True)
+    view.set_data({"radio": "COM1", "active": "123.450", "standby": "118.000", "spacing": 25, "activity": "RX"})
+    view.swap_requested.connect(lambda radio, value: print("交换意图", radio, value))
+    return view

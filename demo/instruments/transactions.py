@@ -58,3 +58,50 @@ class TargetHost(QObject):
         self.refresh()
         self.lab._load()
         self.lab.result.setText("旧回执已忽略，当前请求不变。" if late else view.accessibleDescription())
+
+
+class IntentHost(QObject):
+    """演示主机决定是否接收、生效或拒绝，所有操作均留在页面内。"""
+
+    def __init__(self, lab, parent, signal):
+        super().__init__(parent)
+        self.lab = lab
+        self.buttons = {}
+        self.request = None
+        self.arguments = ()
+        for state, text in (("accepted", "接收"), ("applied", "生效"), ("rejected", "拒绝"),
+                            ("timeout", "超时")):
+            button = self.buttons[state] = Button(text, parent=parent)
+            button.setProperty("result", state)
+            button.clicked.connect(self._answer)
+        parent.layout().addWidget(flow_row(*self.buttons.values()))
+        signal.connect(self._receive)
+        self.reset()
+
+    def _receive(self, *values):
+        self.request = self.lab.view.request_id()
+        self.arguments = values
+        self.lab.result.setText("模拟主机收到 " + " · ".join(map(str, values)) + "，请选择回执。")
+        self.refresh()
+
+    def _answer(self):
+        state = self.sender().property("result")
+        view = self.lab.view
+        values = self.arguments
+        payload = dict(self.lab.getter())
+        if self.lab.code == "A23":
+            payload.update(active=values[1], standby=payload["active"])
+        valid = view.resolve_request(self.request, state, payload if state == "applied" else None)
+        self.lab.result.setText(view._status() if valid else "该回执不再匹配当前状态。")
+        self.lab._load()
+        self.refresh()
+
+    def refresh(self):
+        active = bool(self.request and self.request == self.lab.view.request_id())
+        for key, button in self.buttons.items():
+            button.setEnabled(active and (key != "accepted" or self.lab.view.edit_state() != "accepted"))
+
+    def reset(self):
+        self.request = None
+        self.arguments = ()
+        self.refresh()

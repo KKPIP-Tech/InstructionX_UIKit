@@ -39,6 +39,7 @@ from .flight_instruments import RadioAltimeter
 from .flight_instruments import AirDataVector
 from .flight_instruments import CourseDeviation
 from .flight_instruments import DmeReadout
+from .flight_instruments import ComTuner
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation

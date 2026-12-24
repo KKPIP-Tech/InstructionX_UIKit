@@ -76,4 +76,7 @@ def alternatives(code, initial):
     if code == "A20":
         return (("跟随选台", {"station": "SFO", "hold": False, "source": "DME2", "slant": 8.7}),
                 ("离台", {"closing": -34}), ("失去台标", {"station": Reading(quality="invalid")}))
+    if code == "A23":
+        return (("发射状态", {"activity": "TX"}), ("切换电台", {"radio": "COM2", "standby": "118.025"}),
+                ("间隔不可用", {"spacing": None}))
     return ()
