@@ -1941,3 +1941,31 @@ def battery_monitor():
     view.set_config(current_positive="discharge", show_estimate=True)
     view.set_data(dict(packs=packs))
     return view
+
+
+def instrument_event_log():
+    """对比源事件时刻与接收时刻，按设备、版本及确认历史追溯迟到事件的实际顺序。
+
+    点选行查看事件详情，左右键切换相邻事件，回车向宿主请求定位源时刻。晚到记录保留接收时间。
+
+    晚到事件可以检索。跳转回放时保留原因和原有先后关系。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import InstrumentEventLog
+
+    view = InstrumentEventLog()
+    view.resize(670, 364)
+    start = datetime(2026, 6, 12, 14, 26, tzinfo=timezone.utc)
+    events = [
+        dict(id=key, source=source, source_at=start+timedelta(seconds=a),
+             received_at=start+timedelta(seconds=b), revision=rev, history=history)
+        for key, source, a, b, rev, history in (
+            ("E24", "ADC 1", 1.1, 1.5, 1, ["模拟采样"]),
+            ("E25", "GYRO 2", 2.8, 7.5, 2, ["模拟传输延迟", "操作员已阅"]),
+            ("E26", "GNSS 1", 5.4, 5.9, 1, ["定位恢复"]),
+            ("E27", "GYRO 2", 8.6, 9.3, 3, ["模拟采样"]),
+        )
+    ]
+    view.set_config(order_by="source_at", show_delay=True)
+    view.set_data(dict(events=events))
+    return view

@@ -1278,3 +1278,180 @@ class BatteryMonitor(IndexedSelection, DataInstrument):
             p.fillRect(row, ink("bg.muted"))
             label(p, row, self._text("cell_stamp" if self._expanded else "cell_time")+"   "+self._remaining(),
                   "text.primary", "sm" if compact else "md", weight="medium")
+
+
+class InstrumentEventLog(RecordRows, DataInstrument):
+    """同一时间轴上的源时刻和接收时刻。回放定位按事件编号请求，绝不修改原始次序。"""
+
+    seek_requested = Signal(str, arguments=["event_id"])
+    _title = "C07"
+    _fields = {"events": "record[]"}
+    _defaults = {"order_by": "source_at", "show_delay": True}
+    _choices = {"order_by": ("source_at", "received_at")}
+    _id_column = "events"
+    _head_height, _title_height, _foot_height = 58, 34, 84
+    _row_height, _compact_width = 42, 462
+    _minimum, _preferred = (276, 248), (672, 340)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._extent = None
+        self._history_index = 0
+        super().__init__(parent, clock=clock)
+
+    def _time(self, k, field):
+        value, state = self._at(k, field, "datetime")
+        return value.astimezone(timezone.utc) if state == "valid" else None
+
+    def _stamp(self, k, field, full=False):
+        dt = self._time(k, field)
+        if dt is None:
+            return self._text(self._at(k, field, "datetime")[1])
+        return dt.strftime("%Y-%m-%d %H:%M:%S.%f" if full else "%H:%M:%S.%f")[:-3]
+
+    def _ordered(self):
+        field = self._config["order_by"]
+        def order(key):
+            stamp = self._time(key, field)
+            return stamp is None, stamp
+        return tuple(sorted(self._index, key=order))
+
+    def _changed(self, previous):
+        super()._changed(previous)
+        times = [v for k in self._index for field in ("source_at", "received_at")
+                 if (v := self._time(k, field)) is not None]
+        self._extent = (min(times), max(times)) if times else None
+        self._history_index = 0
+        self._accessible()
+
+    def _selection_changed(self, key):
+        self._history_index = 0
+
+    def _history(self, key):
+        values, state = self._at(key, "history", "str[]")
+        if state != "valid":
+            return ()
+        now = self._now()
+        return tuple(v for field in sequence(values) if (v := member(field, "str", now, trusted=True)[0]))
+
+    def find_events(self, query: str) -> tuple[str, ...]:
+        """在当前排序中按编号、来源、版本或历史文字查找事件，返回匹配的原编号。"""
+        text = query.casefold().strip()
+        return tuple(k for k in self._ordered() if any(text in word.casefold() for word in
+                     (k, self._row_text(k, "source"), self._cell(k, "revision", "int"), *self._history(k))))
+
+    def _delay(self, key):
+        a, b = self._time(key, "source_at"), self._time(key, "received_at")
+        if a is None or b is None:
+            return self._text("blank")
+        return f"{(b-a).total_seconds():+.3f} "+self._text("unit.s")
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        return " · ".join((k, self._row_text(k, "source"), self._cell(k, "revision", "int"),
+                           self._stamp(k, "source_at", True), self._stamp(k, "received_at", True),
+                           self._delay(k), *self._history(k)))
+
+    def _seek(self):
+        if self._selected and self._time(self._selected, "source_at") is not None:
+            self.seek_requested.emit(self._selected)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Enter, Qt.Key_Return):
+            if not event.isAutoRepeat():
+                self._seek()
+        elif key in (Qt.Key_PageUp, Qt.Key_PageDown):
+            history = self._history(self._selected)
+            if history:
+                self._history_index = (self._history_index+(1 if key == Qt.Key_PageDown else -1))%len(history)
+                self.update()
+        else:
+            super().keyPressEvent(event)
+
+    def _button(self):
+        return QRectF(self.width()-112, self.height()-44, 104, 36)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._button().contains(event.position()):
+            self._seek()
+            return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        super()._draw(p, area)
+        row = QRectF(8, 33, area.width()-16, 23)
+        for i, key in enumerate(("event_time", "event_arrival")):
+            x = row.x()+row.width()*i/2
+            point = QPointF(x+8, row.center().y())
+            p.setPen(Qt.NoPen)
+            p.setBrush(ink("instrument.actual" if not i else "text.primary"))
+            if i:
+                p.drawRect(disc(point, 4))
+            else:
+                p.drawEllipse(disc(point, 4))
+            title = self._text(key)+"  "+self._text("wx_utc")
+            label(p, QRectF(x+18, row.y(), row.width()/2-18, row.height()), title,
+                  "text.secondary", "sm", align=Qt.AlignLeft)
+
+    def _draw_row(self, p, row, key, selected):
+        x, y, w, h = row.getRect()
+        compact = w < self._compact_width
+        name = key+"  ·  "+self._row_text(key, "source")
+        label(p, QRectF(x, y, w if compact else 152, h/2 if compact else h),
+              name, "text.primary", "sm", align=Qt.AlignLeft, weight="medium")
+        if compact:
+            for i, field in enumerate(("source_at", "received_at")):
+                label(p, QRectF(x+i*w/2, y+h/2, w/2, h/2), self._stamp(key, field),
+                      "instrument.actual" if not i else "text.primary", "sm", align=Qt.AlignLeft)
+            return
+        if self._config["show_delay"]:
+            label(p, QRectF(x+w-90, y, 90, h), self._delay(key), "text.secondary", "sm", align=Qt.AlignRight)
+        if not self._extent:
+            return
+        lo, hi = self._extent
+        span = (hi-lo).total_seconds()
+        points = []
+        length = w-176-(92 if self._config["show_delay"] else 0)
+        for field in ("source_at", "received_at"):
+            stamp = self._time(key, field)
+            if stamp is not None:
+                frac = (stamp-lo).total_seconds()/span if span else .5
+                points.append(QPointF(x+164+length*frac, y+h/2))
+            else:
+                points.append(None)
+        a, b = points
+        if a is not None and b is not None:
+            p.setPen(pen("instrument.draft" if selected else "text.secondary", 2))
+            p.drawLine(a, b)
+        p.setPen(Qt.NoPen)
+        if b is not None:
+            p.setBrush(ink("text.primary"))
+            p.drawRect(disc(b, 5))
+        if a is not None:
+            p.setBrush(ink("instrument.actual"))
+            p.drawEllipse(disc(a, 4))
+
+    def _draw_footer(self, p, box):
+        k = self._selected
+        times = "    ".join(self._stamp(k, field) for field in ("source_at", "received_at"))
+        line = QRectF(box.x(), box.y(), box.width(), 24)
+        label(p, line, k+"    "+times, "text.primary", "sm", weight="medium", align=Qt.AlignLeft)
+        revision = self._text("event_revision")+" "+self._cell(k, "revision", "int")
+        when = self._time(k, "source_at")
+        title = revision+("  ·  "+when.date().isoformat() if when else "")
+        if self._config["show_delay"] and self.width() >= 418:
+            title += "    "+self._text("event_delay")+" "+self._delay(k)
+        label(p, line.translated(0, 22), title, "text.secondary", "sm", align=Qt.AlignLeft)
+        history = self._history(k)
+        if history:
+            i = self._history_index % len(history)
+            note = (f"{i+1} / {len(history)}   " if len(history)>1 else "")+history[i]
+            label(p, line.translated(0, 48).adjusted(0, 0, -112, 0), note,
+                  "text.secondary", "sm", align=Qt.AlignLeft)
+        button = self._button()
+        p.setBrush(ink("primary.subtle"))
+        p.setPen(pen("focus"))
+        p.drawRoundedRect(button, T("radius.sm"), T("radius.sm"))
+        label(p, button, self._text("event_seek"), "text.primary", "sm", weight="medium")

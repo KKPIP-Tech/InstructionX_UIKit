@@ -299,4 +299,7 @@ def alternatives(code, initial):
     if code == "C06":
         return (("余时预测过期", {"packs": [dict(initial["packs"][0], remaining=Reading(1440, quality="stale"))]}),
                 ("温度缺测", {"packs": [dict(initial["packs"][0], temp=None)]}))
+    if code == "C07":
+        return (("源时刻缺测", {"events": [dict(initial["events"][1], source_at=None)]}),
+                ("重排记录", {"events": list(reversed(initial["events"]))}))
     return ()

@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、170 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、171 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、208 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、209 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2518,6 +2518,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `pack_selected(pack_id: str)`。只读。按左右键轮换电池组并同步刷新单位和来源。点击余时可查看估算时间，失效后不延续旧预测。
 
 设置 `current_positive="charge"` 反转充放电约定。可额外给每个电池组传入 `source`。点击余时或回车查看 `estimated`，预测不跟随本机时间倒数。余时缺失或过期不会沿用上一组的数据。
+
+#### InstrumentEventLog · 仪表事件时间线（C07）
+
+对比源事件时刻与接收时刻，按设备、版本及确认历史追溯迟到事件的实际顺序。
+
+- 使用 `set_data(DataMap)` 发布 `events:{id:str, source:str, source_at:datetime, received_at:datetime, revision:int, history:str[]}[]`。
+- 用 `set_config(order_by="source_at", show_delay=True)` 配置显示。
+- `seek_requested(event_id: str)`。点选行查看事件详情，左右键切换相邻事件，回车向宿主请求定位源时刻。晚到记录保留接收时间。
+
+按 `source_at` 或 `received_at` 排序。`find_events(text)` 查找来源和历史，`set_selected_id(id)` 选中。PageUp 或 PageDown 逐条核对历史。回车和定位按钮只发事件 ID，宿主根据原始记录定位源时刻，不修正传输顺序。
 
 ## 5. 布局用法
 
