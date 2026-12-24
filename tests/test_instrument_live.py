@@ -474,7 +474,57 @@ def check_preview():
     print("[通过] 独立窗口的实时输入、舵机切换、载具回传和退出休眠")
 
 
+def check_copied_scripts():
+    from ast import Import, ImportFrom, parse, walk
+    from demo.instruments.preview import codes
+    from demo.instruments.overlays import attached, MOUNTS
+    from demo.manual.examples import lessons
+
+    books = lessons().copy()
+    for host in {item[0] for item in MOUNTS.values()}:
+        for _, _, _, lesson in attached(host):
+            books[lesson.build.__name__] = lesson
+    count = 0
+    for key, code in codes().items():
+        source = books[key].source(runnable=True)
+        for node in walk(parse(source)):
+            if isinstance(node, ImportFrom):
+                assert not node.level and not node.module.startswith("demo"), code
+            if isinstance(node, Import):
+                assert all(not alias.name.startswith("demo") for alias in node.names), code
+        if "def run_example(" not in source:
+            continue
+        assert f"view = run_example({key}())" in source
+        scope = {"__name__": "standalone_instrument"}
+        # 仅在测试中执行本仓库导出的示例，界面不执行文本。
+        exec(compile(source, f"<仪表示例 {key}>", "exec"), scope)
+        view = scope[key]()
+        window = scope["run_example"](view)
+        window.setAttribute(Qt.WA_ShowWithoutActivating)
+        window.setWindowFlag(Qt.WindowStaysOnBottomHint)
+        window.show()
+        QApplication.processEvents()
+        assert window.timer.isActive(), code
+        window.toggle()
+        assert not window.timer.isActive()
+        for t in (.1, 1.5, 4., 15., 60.):
+            window.seconds = t
+            window.refresh()
+            QApplication.processEvents()
+        assert not window.grab().isNull()
+        window.rewind()
+        assert window.timer.isActive() and window.seconds < 1
+        window.hide()
+        assert not window.timer.isActive()
+        delete(window)
+        QApplication.processEvents()
+        count += 1
+    assert count == 124
+    print("[通过]", count, "份完整脚本直接运行、推进连续输入、重播和离开休眠")
+
+
 def main():
+    check_copied_scripts()
     check_preview()
     check_sea_layers()
     check_flight_layers()
