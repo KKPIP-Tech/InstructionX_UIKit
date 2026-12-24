@@ -13,6 +13,18 @@ from .motion import change
 
 def instrument_driver(code, view, layer):
     """所有数据都从该窗口自己的示例取初值，保留使用者操作的指令与选中项。"""
+    if code == "R16":
+        # 在示意海图内加速沿小圆航行。不修改等深线请求、待回报的版本与用户选中项。
+        state = view.view_state()
+        radius = .54
+        center = destination(state["own"], state["heading"]+90, radius)
+
+        def ship(t):
+            heading = (state["heading"]+degrees(.22*t)) % 360
+            point = destination(center, heading-90, radius)
+            return change(state, own=point, heading=heading)
+
+        return ship, 32, view.set_view_state
     if code in ("R04", "R18", "R19"):
         # 只发布雷达本身的回波。标绘线、活动原点、手柄和待确认区域始终归用户。
         frame = view.echo_frame()

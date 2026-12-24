@@ -316,7 +316,7 @@ def depth_contour_layer():
 
     点击或 Tab 聚焦线段查看出处。设置变化先显示待更新状态，收到同版本图层后才替换线。
 
-    呈现上游选取结果。和换能器瞬时测深分列，避免混用。
+    船位沿示例区域加速移动。等深线只呈现图源选取结果，与换能器瞬时测深分列，禁止用于导航。
     """
     from InstructionX_UIKit.components import DepthContourLayer, NauticalChartView
     from demo.instruments.map_provider import BayProvider
