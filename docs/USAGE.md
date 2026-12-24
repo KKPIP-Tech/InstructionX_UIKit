@@ -2800,6 +2800,8 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 #### SideScanSonar · 侧扫声呐（R23）
 
+宽窗将同一时间轴的两舷回波并排显示，也支持各舷的采样列数不同。窄窗只绘制所选舷侧，切换时从原始矩阵取值。缺失一舷时另一舷仍可浏览。设备绘制不可用时自动保留相同的时间方向、斜距、调色板和缺测斜纹。
+
 比较左右舷回波随时间的变化，识别单侧断流并核对当前使用的距离类型。
 
 - 使用 `set_echo_frame(EchoFrame)` 发布 `port:int[][], starboard:int[][], times:datetime[], slant_range:m, valid:bool[][]`。
