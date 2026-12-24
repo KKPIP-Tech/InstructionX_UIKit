@@ -194,7 +194,8 @@ class _PropertyModel(QAbstractTableModel):
         entry = self._entries[index.row()]
         if index.column() == 0:
             if role == Qt.DisplayRole:
-                return f"{entry.group} / {entry.label}" if entry.group else entry.label
+                return (tr(self, "property_grid.group", group=entry.group, label=entry.label)
+                        if entry.group else entry.label)
             if role == Qt.ToolTipRole and entry.group:
                 return entry.group
             return None

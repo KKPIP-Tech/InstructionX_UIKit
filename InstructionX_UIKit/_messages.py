@@ -396,4 +396,8 @@ MESSAGES = {
     "calendar.weekday_5": ("{name}", "{name}"),
     "calendar.weekday_6": ("{name}", "{name}"),
     "calendar.weekday_7": ("{name}", "{name}"),
+    "commands.category": ("{category} / {title}", "{category} / {title}"),
+    "commands.shortcut": ("{title}  [{shortcut}]", "{title}  [{shortcut}]"),
+    "property_grid.group": ("{group} / {label}", "{group} / {label}"),
+    "budget.row_limit": ("/ {maximum}{suffix}", "/ {maximum}{suffix}"),
 }
