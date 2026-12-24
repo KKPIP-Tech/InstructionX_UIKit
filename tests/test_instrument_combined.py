@@ -1,0 +1,112 @@
+# -*- coding: utf-8 -*-
+"""组合导航、机组告警与综合驾驶台的输入隔离和跨图选择。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from unittest import TestCase
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
+from InstructionX_UIKit._instruments.drawing import ink
+from InstructionX_UIKit.components import Reading
+from demo.instruments.catalog import _create
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def grab(widget):
+    QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def color(img, x, y):
+    dpr = img.devicePixelRatio()
+    return img.pixelColor(round(x*dpr), round(y*dpr))
+
+
+def check_b04():
+    page = _create("B04")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from datetime import datetime,timezone
+    from InstructionX_UIKit._instruments.drawing import polar
+    from InstructionX_UIKit.components import EchoFrame, FrameMeta, NavigationDisplay, PanelFrame
+    chart = view.instrument("map_data")
+    frame = view.frame()
+    assert view._true_heading()==70 and view._available("radar")
+    assert all(37.04<=y<=38.55 and -123.20<=x<=-121.55 for y,x in (*frame["map_data"]["flight_plan"],frame["map_data"]["own"]))
+    seen = []
+    view.waypoint_selected.connect(seen.append)
+    for key,bearing in ((Qt.Key_H,70),(Qt.Key_T,82),(Qt.Key_N,0)):
+        QTest.keyClick(view,key)
+        image = grab(chart)
+        assert chart.map_transform().bearing==bearing
+        if key!=Qt.Key_N:
+            point = polar(chart._face().center(),chart._radius()*37.5/48,70-bearing-65+130*11/63)
+            pixel = color(image,point.x(),point.y())
+            assert pixel.red()>pixel.green()+50,(pixel.name(),point)
+            view.set_config(show_weather=False)
+            assert color(grab(chart),point.x(),point.y())!=pixel
+            view.set_config(show_weather=True)
+        pt = chart.project(frame["map_data"]["flight_plan"][1])
+        QTest.mouseClick(chart,Qt.LeftButton,pos=pt.toPoint())
+        assert view.selected_waypoint()=="BIRCH"
+    assert seen==["BIRCH"] and view.frame()["map_data"]["active_leg"]==0
+    QTest.keyClick(view,Qt.Key_Right)
+    assert seen[-1]=="CEDAR"
+    QTest.keyClick(view,Qt.Key_Return)
+    assert view._expanded and not grab(view).isNull()
+    QTest.keyClick(view,Qt.Key_Escape)
+    QTest.keyClick(view,Qt.Key_Plus)
+    assert chart.config()["range_nm"]==9 and view.frame() is frame
+    lab.choices.setCurrentIndex(1)
+    assert not view._available("radar") and view._available("traffic")
+    lab.choices.setCurrentIndex(2)
+    QTest.keyClick(view,Qt.Key_H)
+    assert view._true_heading() is None and chart.surface_status()=="map_no_direction"
+    lab.choices.setCurrentIndex(3)
+    assert not view._available("traffic") and view._available("radar")
+    lab.choices.setCurrentIndex(4)
+    assert chart.surface_status()=="no_license" and view.instrument("leg").data()["end"]=="BIRCH"
+    lab.restore()
+    with TestCase().assertRaises(TypeError):
+        view.set_frame(dict(frame)|{"map_data":{"invalid_field":1}})
+    assert view.frame()["map_data"]["surface_id"]=="SF Bay"
+    clock = [5.]
+    w = NavigationDisplay(clock=lambda:clock[0])
+    sample = EchoFrame(dict(frame["radar"]),meta=FrameMeta(ttl_s=1.))
+    w.set_frame(dict(frame)|{"radar":sample})
+    assert w._available("radar")
+    clock[0]+=1
+    w.refresh_data()
+    assert not w._available("radar") and w._available("traffic")
+    w.set_frame(dict(frame)|{"radar":EchoFrame(sample,meta=FrameMeta(sampled_at=datetime.now(timezone.utc)))})
+    assert not w._available("radar") and w._layer_text("radar")==w._text("time_skew")
+    delete(w)
+    delete(page)
+    print("[通过] B04 导航显示 ND")
+
+
+def main():
+    check_b04()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        ThemeManager.instance().apply(app)
+        main()
