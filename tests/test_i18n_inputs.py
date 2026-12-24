@@ -74,6 +74,20 @@ def main():
     assert transfer._target_title.text() == "" and transfer._source_title.text() == "Source"
     assert filters.search_input().placeholderText() == "Filter"
 
+    set_translations({"form.required_marker": "<req> ", "form.invalid": "Check {label}."}, root=row)
+    row.label_text = "A < B & C"
+    assert "&lt;req&gt;" in row._label_widget.text()
+    assert "A &lt; B &amp; C" in row._label_widget.text()
+    assert row.error() == "自定义" and calls == ["test"]
+    row.validator = lambda _: False
+    assert not row.validate() and row.error() == "Check A < B & C."
+    row.label_text = "Client"
+    assert row.error() == "Check Client."
+    set_translations({"form.required_marker": "", "form.invalid": ""}, root=row)
+    assert row._label_widget.text() == "Client"
+    assert row.error() == "" and row._error_label.isHidden()
+    assert calls == ["test"] and not row.validate()
+
     picker.set_options([{"value": 1, "label": "A", "children": [{"value": 2, "label": "B"}]}])
     assert picker.set_path([1, 2])
     set_translations({"cascader.separator": " > "}, root=picker)
