@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import lru_cache
 from math import atan2, ceil, cos, degrees, hypot, radians, sin
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 
 from .._draw import annular_sector, draw_arc
 from ..theme import T
@@ -51,9 +52,21 @@ def ink(role: str, opacity: float = 1.0) -> QColor:
     return c
 
 
+def _make_pen(color, width, dashed, opacity):
+    c = QColor(color)
+    c.setAlphaF(opacity)
+    return QPen(c, width, Qt.DashLine if dashed else Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+
+
+_stroke = lru_cache(maxsize=192)(_make_pen)
+
+
 def pen(role: str, width: float = 1, dashed: bool = False, opacity: float = 1.0) -> QPen:
-    return QPen(ink(role, opacity), width, Qt.DashLine if dashed else Qt.SolidLine,
-                Qt.RoundCap, Qt.RoundJoin)
+    # 直接以解析后的颜色为键。按值返回，调用处变更画笔不会影响后续读数。
+    color = T("color." + role)
+    if isinstance(color, str):
+        return QPen(_stroke(color, width, dashed, opacity))
+    return _make_pen(color, width, dashed, opacity)
 
 
 def arc(p, center, radius, start, span, role="instrument.grid", width=1):
@@ -65,12 +78,13 @@ def ticks(p, center, radius, start, span, count, major=5, role="text.secondary",
     """均匀径向分度。整圆的首尾只绘制一次，窄表可隐藏次刻度。"""
     if not 0 < count <= 1440 or major < 1:
         raise ValueError("分度数超出绘制范围")
+    primary, secondary = pen(role, 1.6), pen(role, 1, opacity=.64)
     for i in range(count + int(abs(span) < 360)):
         big = i % major == 0
         if not big and not minor:
             continue
         a = start + i * span / count
-        p.setPen(pen(role, 1.6 if big else 1, opacity=1 if big else .64))
+        p.setPen(primary if big else secondary)
         p.drawLine(polar(center, radius, a), polar(center, radius - length * (1 if big else .55), a))
 
 
@@ -88,12 +102,43 @@ def marker(p, center, angle, radius, size=6, *, hollow=False, role=None):
     p.drawPolygon(QPolygonF(points))
 
 
+class _LabelStyles(QObject):
+    """应用级有限样式。只保留字体和度量对象，读数、地名和业务文案不存入缓存。"""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.entries = {}
+        app.fontChanged.connect(self.clear)
+        app.fontDatabaseChanged.connect(self.clear)
+        app.primaryScreenChanged.connect(self.clear)
+        TokenState.instance().token_changed.connect(self.clear)
+        TokenState.instance().mode_changed.connect(self.clear)
+
+    def clear(self, *_):
+        self.entries.clear()
+
+    def style(self, scale, weight, device):
+        key = scale, weight, device.logicalDpiY(), device.devicePixelRatioF()
+        if key not in self.entries:
+            if len(self.entries) >= 64:
+                self.entries.clear()
+            font = TokenState.instance().font(scale, weight)
+            self.entries[key] = font, QFontMetricsF(font)
+        return self.entries[key]
+
+
+def _label_style(scale, weight, device):
+    app = QGuiApplication.instance()
+    if (styles := getattr(app, "_uikit_instrument_labels", None)) is None:
+        styles = app._uikit_instrument_labels = _LabelStyles(app)
+    return styles.style(scale, weight, device)
+
+
 def label(p, box: QRectF, value, role="text.primary", scale="md", *,
           align=Qt.AlignCenter, weight="regular", elide=True):
     """按实际字体测量，避免绘制越过相邻列。返回未经省略的文字宽度。"""
     text = str(value)
-    font = TokenState.instance().font(scale, weight)
-    metrics = QFontMetricsF(font)
+    font, metrics = _label_style(scale, weight, p.device())
     width = metrics.horizontalAdvance(text)
     if box.width() > 0 and box.height() > 0:
         p.setFont(font)
