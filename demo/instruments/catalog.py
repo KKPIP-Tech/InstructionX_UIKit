@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A45": ("ice_protection", "IceProtection", "防冰与除冰状态（ICE）", ("A16", "A44")),
     "A44": ("aircraft_electrical", "AircraftElectrical", "发电机与汇流条（ELEC）", ()),
     "A43": ("aircraft_hydraulics", "AircraftHydraulics", "液压回路监视（HYD）", ("A40", "A41")),
     "A42": ("cabin_pressure", "CabinPressure", "座舱增压表（CAB PRESS）", ("A03", "A06")),

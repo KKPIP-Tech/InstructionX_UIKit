@@ -1463,3 +1463,21 @@ def aircraft_electrical():
     view.set_frame(dict(sources=["G1", "G2"], volts=[115, 116], amps=[62, 57],
                         freq=[400, 400], contacts=["CLOSED", "CLOSED"], tie="OPEN", buses=["ON", "ON"]))
     return view
+
+
+def ice_protection():
+    """从机体分区辨认已选择的防护、实际工作状态和独立结冰探测信息。
+
+    点击分区或用上下键定位，展开加热或周期除冰的反馈详情。聚焦探测标志只查看探头状态。
+
+    区分防冰加热和周期除冰。开启防护不能清除独立结冰探测状态。
+    """
+    from InstructionX_UIKit.components import IceProtection, Reading
+
+    view = IceProtection()
+    view.resize(686, 324)
+    view.set_config(layout="twin", show_detector=True)
+    view.set_frame(dict(zones=["WING", "ENG L", "ENG R", "PITOT"], selected=[True]*4,
+                        status=Reading(["CYCLE", "ON", "ON", "HEAT"], source="ICE CTRL"),
+                        ice=Reading("DETECTED", source="ICE 1")))
+    return view

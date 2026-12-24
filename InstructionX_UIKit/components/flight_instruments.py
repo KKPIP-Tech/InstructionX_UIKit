@@ -3346,3 +3346,114 @@ class AircraftElectrical(IndexedSelection, PanelInstrument):
         note = f"‹  {pos} / {len(self._index)}  ›    " if len(boxes) < len(self._index) else ""
         label(p, QRectF(6, area.bottom()-40, area.width()-12, 34), note+(
             self._summary() if self._expanded else footer), "text.secondary", "sm")
+
+
+class IceProtection(AirframeOverview, PanelInstrument):
+    """防冰区和独立结冰探测。选择防护不会改变任何反馈或探测结果。"""
+
+    selection_changed = Signal(str, arguments=["zone"])
+    _title = "A45"
+    _fields = {"zones": "str[]", "selected": "bool[]", "status": "str[]", "ice": "str"}
+    _id_column = "zones"
+    _foot_height = 76
+    _defaults = {"layout": "twin", "show_detector": True, "positions": {}}
+    _choices = {"layout": ("twin",)}
+    _columns = ("zones", "selected", "status")
+    _segments = {
+        "WING": ((-.11, -.27, -.91, .10), (.11, -.27, .91, .10)),
+        "ENG L": ((-.52, -.26, -.45, -.32), (-.45, -.32, -.38, -.26)),
+        "ENG R": ((.52, -.26, .45, -.32), (.45, -.32, .38, -.26)),
+        "PITOT": ((.10, -.61, .19, -.74),),
+    }
+
+    def __init__(self, parent=None, *, clock=None):
+        self._probe = False
+        super().__init__(parent, clock=clock)
+
+    def _configured(self, previous):
+        if not self._config["show_detector"]:
+            self._probe = False
+        super()._configured(previous)
+
+    def _changed(self, previous):
+        if self.frame() is None:
+            self._probe = False
+        super()._changed(previous)
+
+    def _style(self, key):
+        status, state = self._at(key, "status")
+        if state != "valid":
+            return "text.secondary", True
+        status = status.upper()
+        if status in ("HEAT", "ON", "CYCLE"):
+            return "instrument.actual", status == "CYCLE"
+        return ("warning" if status in ("FAULT", "FAIL") else "text.secondary"), False
+
+    def _readout(self, key, column):
+        if column == 0:
+            return key, "instrument.actual" if key == self._selected else "text.primary"
+        field = self._columns[column]
+        value, state = self._at(key, field)
+        if state != "valid":
+            return self._text(state), "text.secondary"
+        if column == 1:
+            return self._text("on" if value else "off"), "text.primary"
+        return value, self._style(key)[0]
+
+    def _explain(self):
+        key = self._selected
+        if key is None:
+            return self._text("empty")
+        status, state = self._at(key, "status")
+        if state == "valid" and status.upper() in ("CYCLE", "HEAT"):
+            detail = self._text("ice_cycle" if status.upper() == "CYCLE" else "ice_heat")
+        else:
+            detail = self._readout(key, 2)[0]
+        return " · ".join((key, detail, origin(self, "status", self._index[key])))
+
+    def _detector(self):
+        if not self._config["show_detector"]:
+            return ""
+        text = self._format("ice") if self.quality("ice") == "valid" else self._text(self.quality("ice"))
+        return " ".join((self._name("ice"), text, origin(self, "ice") if self._probe else "")).strip()
+
+    def _summary(self):
+        if self._probe:
+            return self._detector()
+        if self._selected is None:
+            return self._detector() or self._text("empty")
+        return " · ".join(filter(None, (self._explain(), self._name("selected"),
+                                         self._readout(self._selected, 1)[0], self._detector())))
+
+    def _probe_focus(self, value):
+        self._probe = value and self._config["show_detector"]
+        self._accessible()
+        self.update()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_End and self._config["show_detector"]:
+            self._probe_focus(True)
+        elif self._probe and event.key() in (Qt.Key_Enter, Qt.Key_Return):
+            return
+        else:
+            self._probe_focus(False)
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if (event.button() == Qt.LeftButton and self._config["show_detector"] and
+                event.position().y() >= self.height()-38 and event.position().x() >= self._plane().width()):
+            self._probe_focus(True)
+            return
+        self._probe_focus(False)
+        super().mousePressEvent(event)
+
+    def _draw_footer(self, p, box):
+        if self._expanded and not self._probe:
+            label(p, box.adjusted(0, -20, 0, -32), self._explain(), "text.secondary", "sm")
+        if self._config["show_detector"]:
+            value = self._value("ice", trusted=True)
+            role = "warning" if value and value.upper() == "DETECTED" else "text.primary"
+            p.setPen(pen("focus" if self._probe else role, 1.5))
+            p.setBrush(ink("bg.muted"))
+            p.drawRoundedRect(box.adjusted(0, 3, 0, -1), T("radius.sm"), T("radius.sm"))
+            label(p, box, self._detector(), role, "md", weight="medium")

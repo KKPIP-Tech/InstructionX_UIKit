@@ -219,4 +219,8 @@ def alternatives(code, initial):
         return (("联络闭合", {"tie": "CLOSED", "contacts": ["CLOSED", "OPEN"]}),
                 ("右侧触点未知", {"contacts": ["CLOSED", None], "buses": ["ON", None]}),
                 ("未提供频率", {"freq": None}))
+    if code == "A45":
+        return (("已选但失效", {"status": ["FAULT", "ON", "ON", "HEAT"]}),
+                ("防护关闭仍有结冰", {"selected": [False]*4, "status": ["OFF"]*4}),
+                ("探测器断开", {"ice": None}))
     return ()
