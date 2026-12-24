@@ -131,7 +131,52 @@ def check_a24():
     print("[通过] A24 导航电台调谐（NAV）")
 
 
+def check_a26():
+    page = _create("A26")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._code() == "0423"
+    events = []
+    view.code_requested.connect(events.append)
+    QTest.keyClicks(view, "89")
+    assert view.draft() is None
+    QTest.keyClicks(view, "0071")
+    assert view.draft() == "0071" and view._code() == "0423"
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert view.draft() is None
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._cells()[2].center().toPoint())
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._keys()[7].center().toPoint())
+    assert view.draft() == "0473"
+    QTest.keyClick(view, Qt.Key_Enter)
+    QTest.keyClick(view, Qt.Key_Enter)
+    assert events == ["0473"] and not view._value("ident")
+    lab.host.buttons["accepted"].click()
+    assert view._code() == "0423"
+    lab.host.buttons["applied"].click()
+    assert view._code() == "0473" and view.draft() is None
+    lab.choices.setCurrentIndex(1)
+    assert view._value("ident")
+    QTest.keyClick(view, Qt.Key_Left)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert view.draft() and view._value("ident")
+    lab.choices.setCurrentIndex(3)
+    assert view.draft() is None and view.edit_state() == "conflict"
+    for bad in (1234, "", "047", "8888", "1239", "12345"):
+        view.set_frame(dict(lab.initial) | {"code": bad})
+        assert view._code() is None and view.edit_state() == "locked"
+    lab.restore()
+    view.set_config(allow_preview=False)
+    QTest.keyClicks(view, "0123")
+    assert not view.draft() and events == ["0473"]
+    delete(page)
+    print("[通过] A26 应答机与识别状态（XPDR）")
+
+
 def main():
+    check_a26()
     check_a24()
     check_a23()
 
