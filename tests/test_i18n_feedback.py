@@ -24,7 +24,35 @@ from InstructionX_UIKit.components import (
 )
 
 
+def check_anchors():
+    host = QWidget()
+    anchor = QWidget(host)
+    set_translations({"popconfirm.ok": "Proceed", "popconfirm.cancel": "Back"}, root=host)
+    popup = Popconfirm(anchor, "允许操作")
+    assert popup.ok_button().text() == "Proceed" and popup.cancel_button().text() == "Back"
+    assert popup.parent() is None
+    child = Popconfirm(popup.ok_button(), "二次确认")
+    set_translations({"popconfirm.ok": "Go!"}, root=popup)
+    assert child.ok_button().text() == "Go!"
+    set_translations({"popconfirm.cancel": "Nope"}, root=host)
+    assert child.cancel_button().text() == popup.cancel_button().text() == "Nope"
+    other = QWidget()
+    set_translations({"popconfirm.cancel": "Other"}, root=other)
+    independent = Popconfirm(anchor, "单独指定父级", parent=host)
+    anchor.setParent(other)
+    assert child.cancel_button().text() == popup.cancel_button().text() == "Other"
+    assert independent.cancel_button().text() == "Nope"
+    delete(anchor)
+    set_language("en")
+    assert popup.ok_button().text() == "Go!" and child.cancel_button().text() == "Cancel"
+    for widget in [other, host, popup, child]:
+        delete(widget)
+    set_language(None)
+    print("[通过] 嵌套弹窗、跨窗口更换锚点、显式父级和锚点销毁")
+
+
 def main():
+    check_anchors()
     host = QWidget()
     dlg = Dialog(parent=host)
     fixed = Dialog(parent=host, title="对话框", ok_text="确定", cancel_text="")
