@@ -146,35 +146,50 @@ def matrix(raw,shape):
     return np.minimum(data,4).clip(-1,4).astype(np.int8)
 
 
-def raster(p,box,dpr,levels,x_index,y_index,*,valid_x=None,valid_y=None,palette=None):
-    """沿每个轴分别定位原始采样，未覆盖使用设备像素对齐的斜纹。"""
+def raster(p, box, dpr, levels, x_index, y_index, *, valid_x=None, valid_y=None, palette=None):
+    """按原坐标的最近邻展开。每个色阶用两个色槽，只有缺测槽随斜纹交替。"""
     import numpy as np
-    colors = palette or ("instrument.scope","instrument.grid","instrument.actual","instrument.echo.2",
-                         "instrument.echo.3")
-    rgba = np.array([ink(role).rgba() for role in colors],np.uint32)
-    width,height = len(x_index),len(y_index)
+    width, height = len(x_index), len(y_index)
     if not width or not height:
         return
-    image = QImage(width,height,QImage.Format_ARGB32)
+    image = QImage(width, height, QImage.Format_Indexed8)
     if image.isNull():
         return
     image.setDevicePixelRatio(dpr)
-    out = np.frombuffer(image.bits(),dtype=np.uint32).reshape(height,width)
-    tint = ink("instrument.uncovered").rgba()
-    bg = ink("bg.muted").rgba()
-    x = np.arange(width)[None,:]
-    for start in range(0,height,128):
-        cols = slice(start,start+128)
-        z = levels[np.ix_(y_index[cols],x_index)]
-        covered = z>=0
-        if valid_x is not None:
-            covered &= valid_x[None,:]
-        if valid_y is not None:
-            covered &= valid_y[cols,None]
-        y = np.arange(start,start+z.shape[0])[:,None]
-        mask = ((x+y)%max(1,round(8*dpr)))<1.6*dpr
-        out[cols] = np.where(covered,rgba[z],np.where(mask,tint,bg))
-    p.drawImage(box,image)
+    colors = palette or ("instrument.scope", "instrument.grid", "instrument.actual",
+                         "instrument.echo.2", "instrument.echo.3")
+    table = [ink(role).rgba() for role in colors for _ in range(2)]
+    # 有符号 -1 的字节左移一位成为 254，最低位只表示斜纹相位。
+    table.extend([0] * (254 - len(table)))
+    table.extend((ink("bg.muted").rgba(), ink("instrument.uncovered").rgba()))
+    image.setColorTable(table)
+    out = np.frombuffer(image.bits(), np.uint8).reshape(height, image.bytesPerLine())[:, :width]
+
+    # 先按列定位，再整行展开。同一深度或时次的多行无需重复采样和判别有效性。
+    # 源图远大于视口时只取可见的行列，避免构造源高乘目标宽的中间图。
+    source = levels.view(np.uint8)
+    if len(source) <= height and source.size <= width * height:
+        lines = np.take(source << 1, x_index, axis=1, mode="clip")
+        rows = y_index
+    else:
+        unique, rows = np.unique(y_index, return_inverse=True)
+        lines = source[np.ix_(unique, x_index)] << 1
+    if valid_x is not None:
+        lines[:, ~valid_x] = 254
+    np.take(lines, rows, axis=0, out=out, mode="clip")
+    if valid_y is not None:
+        out[~valid_y] = 254
+
+    period = max(1, round(8 * dpr))
+    # 一周期的所有相位均为同一行的滑窗，纹理对齐物理像素原点。
+    phases = min(period, height)
+    line = ((np.arange(width + phases - 1) % period) < 1.6 * dpr).astype(np.uint8)
+    pattern = np.lib.stride_tricks.sliding_window_view(line, width)
+    whole = height // period * period
+    if whole:
+        out[:whole].reshape(-1, period, width)[:] |= pattern
+    out[whole:] |= pattern[:height - whole]
+    p.drawImage(box, image)
 
 
 class TimeDepth:
