@@ -99,6 +99,7 @@ from .marine_instruments import TideStationCurve
 from .marine_instruments import BridgeWatchStatus
 from .marine_instruments import VoyageRecorderStatus
 from .marine_instruments import NavtexInbox
+from .marine_instruments import NavigationLightStatus
 from .alert import Alert
 from .marine_instruments import ManOverboardMarker
 from .flight_instruments import MachReadout

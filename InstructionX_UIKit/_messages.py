@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M45": ("航行灯与信号灯监视", "Navigation lights"),
+    "instrument.M45.lamps": ("灯位", "Lamps"),
+    "instrument.lamp_mast": ("桅灯", "Masthead"),
+    "instrument.lamp_port": ("左舷灯", "Port"),
+    "instrument.lamp_starboard": ("右舷灯", "Starboard"),
+    "instrument.lamp_stern": ("艉灯", "Stern"),
+    "instrument.lamp_order": ("指令", "Order"),
+    "instrument.lamp_feedback": ("实况", "Status"),
+    "instrument.lamp_pending": ("待反馈", "Pending"),
+    "instrument.lamp_lit": ("已亮", "Lit"),
+    "instrument.lamp_off": ("熄灭", "Unlit"),
     "instrument.M43": ("航行安全信息收件箱（NAVTEX）", "NAVTEX inbox"),
     "instrument.M43.messages": ("接收记录", "Messages"),
     "instrument.navtex_text": ("报文原文", "Message text"),

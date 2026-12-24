@@ -1858,3 +1858,25 @@ def navtex_inbox():
     view.set_config(time_zone="UTC", unread_first=True)
     view.set_frame(dict(messages=messages))
     return view
+
+
+def navigation_light_status():
+    """根据船体灯位核对航行灯的亮灭反馈，分辨待反馈、灯具故障和线路异常。
+
+    点击灯位或用上下键选择一盏灯，联动突出对应状态行。灯位图只用于巡检，不接受开关指令。
+
+    用文字和位置区分左右舷。收到开灯指令但无反馈时不可点亮实况图标。
+    """
+    from InstructionX_UIKit.components import NavigationLightStatus
+
+    view = NavigationLightStatus()
+    view.resize(644, 316)
+    lamps = [
+        dict(id="N1", location="mast", ordered=True, actual=True),
+        dict(id="P1", location="port", ordered=True, actual=True),
+        dict(id="S1", location="starboard", ordered=True, actual=True),
+        dict(id="N2", location="stern", ordered=True, actual=None),
+    ]
+    view.set_config(show_labels=True, bow_up=True)
+    view.set_data(dict(lamps=lamps))
+    return view

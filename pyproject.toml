@@ -4,7 +4,7 @@ name = "instructionx-uikit"
 version = "1.0.5a1"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
-description = "基于 PySide6 的纯桌面 UI 组件库：设计令牌双主题、166 个 QWidget 组件、13 布局、52 动画、原生图表引擎与蓝图节点图"
+description = "基于 PySide6 的纯桌面 UI 组件库：设计令牌双主题、167 个 QWidget 组件、13 布局、52 动画、原生图表引擎与蓝图节点图"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
