@@ -896,47 +896,42 @@ class _HNode:
         self.y = 0.0
 
 
+def _hierarchy_node(item, depth):
+    if not isinstance(item, dict):
+        return None
+    node = _HNode(str(item.get("name") or ""), 0.0, depth)
+    raw = item.get("value")
+    for child in item.get("children") or []:
+        c = _hierarchy_node(child, depth + 1)
+        if c is not None:
+            node.children.append(c)
+    node.value = max(0.0, _to_float(raw, 0.0)) if raw is not None else 0
+    if node.value <= 0 and node.children:
+        node.value = sum(c.value for c in node.children)
+    return node
+
+
 def _build_hierarchy(data):
     """[{"name","value","children"}] → [_HNode] 根列表；value 自动累计子级。"""
     roots = []
-
-    def build(item, depth):
-        if not isinstance(item, dict):
-            return None
-        node = _HNode(str(item.get("name") or ""), 0.0, depth)
-        raw = item.get("value")
-        own = _to_float(raw, 0.0) if raw is not None else 0.0
-        for child in item.get("children") or []:
-            c = build(child, depth + 1)
-            if c is not None:
-                node.children.append(c)
-        node.value = max(0.0, own) if raw is not None else \
-            sum(c.value for c in node.children)
-        if raw is not None and node.children:
-            node.value = max(0.0, own)
-        if node.value <= 0 and node.children:
-            node.value = sum(c.value for c in node.children)
-        return node
-
     for item in data or []:
-        node = build(item, 0)
+        node = _hierarchy_node(item, 0)
         if node is not None:
             roots.append(node)
     return roots
 
 
+def _color_branch(node, color):
+    node.color = color
+    lighter = color.lighter(115)
+    for child in node.children:
+        _color_branch(child, lighter)
+
+
 def _assign_branch_colors(chart, roots):
     """顶层分支取调色板色；子级同色相逐级递减明度。"""
     for i, root in enumerate(roots):
-        base = _series_palette_color(chart, i)
-
-        def rec(node, color, depth):
-            node.color = color
-            lighter = color.lighter(115)
-            for c in node.children:
-                rec(c, lighter, depth + 1)
-
-        rec(root, base, 0)
+        _color_branch(root, _series_palette_color(chart, i))
 
 
 # ---------------------------------------------------------------------------
@@ -985,13 +980,13 @@ class SunburstSeriesRenderer(SeriesRenderer):
             span = root.value / total * 360.0
             self._assign_angles(root, acc, acc + span, 0)
             acc += span
-        # 收集全部节点
-        def collect(node):
-            self._nodes.append(node)
-            for c in node.children:
-                collect(c)
         for root in self._roots:
-            collect(root)
+            self._collect_nodes(root)
+
+    def _collect_nodes(self, node):
+        self._nodes.append(node)
+        for child in node.children:
+            self._collect_nodes(child)
 
     def _depth_of(self, node):
         if not node.children:
@@ -1205,27 +1200,27 @@ class TreemapSeriesRenderer(SeriesRenderer):
                       max(4.0, rect.height() - top_pad - 4))
         gap = _clamp(_to_float(self.opt.get("gapWidth"), 1.0), 0.0, 8.0)
 
-        def lay(node, r):
-            node.rect = r
-            self._nodes.append(node)  # 父先子后，绘制顺序正确（子覆盖父）
-            if not node.children or r.width() < 10 or r.height() < 10:
-                return
-            inner = QRectF(r).adjusted(1, 1, -1, -1)
-            items = [(id(c), c.value) for c in node.children]
-            rects = _squarify(items, inner)
-            for c in node.children:
-                cr = rects.get(id(c))
-                if cr is None:
-                    continue
-                lay(c, cr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2))
-
         items = [(id(r_), r_.value) for r_ in roots]
         rects = _squarify(items, area)
         for root in roots:
             rr = rects.get(id(root))
             if rr is None:
                 continue
-            lay(root, rr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2))
+            self._layout_branch(root, rr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2), gap)
+
+    def _layout_branch(self, node, r, gap):
+        node.rect = r
+        self._nodes.append(node)  # 父先子后，绘制顺序正确（子覆盖父）
+        if not node.children or r.width() < 10 or r.height() < 10:
+            return
+        inner = QRectF(r).adjusted(1, 1, -1, -1)
+        items = [(id(c), c.value) for c in node.children]
+        rects = _squarify(items, inner)
+        for c in node.children:
+            cr = rects.get(id(c))
+            if cr is None:
+                continue
+            self._layout_branch(c, cr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2), gap)
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._nodes:
@@ -1338,8 +1333,13 @@ class TreeSeriesRenderer(SeriesRenderer):
                 else:
                     leaf_width = max(leaf_width, width)
 
-        for root in roots:
-            measure(root)
+        # 递归函数会引用自身。退出遍历时断开闭包，让字体度量在布局线程释放，
+        # 避免重排译文留下旧的 Qt 对象，等到后台线程触发循环回收时才析构。
+        try:
+            for root in roots:
+                measure(root)
+        finally:
+            del measure
 
         # 两侧按文字实宽预留，极长名称也要给连线和其它层级留出空间。
         if orient == "TB":
@@ -1398,8 +1398,11 @@ class TreeSeriesRenderer(SeriesRenderer):
                 self._edges.append((pt, collect(c)))
             return pt
 
-        for root in roots:
-            collect(root)
+        try:
+            for root in roots:
+                collect(root)
+        finally:
+            del collect
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._nodes:
