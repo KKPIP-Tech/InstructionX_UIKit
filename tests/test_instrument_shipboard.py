@@ -379,7 +379,40 @@ def check_m34():
     print("[通过] M34 潮位与高低潮时刻")
 
 
+def check_m41():
+    page = _create("M41")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.phase_inspected.connect(events.append)
+    initial = view.data()
+    assert view._format("remaining") == "03:04"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._band().center().toPoint())
+    assert events == ["dormant"] and view._details
+    QTest.keyClick(view, Qt.Key_Escape)
+    view.refresh_data()
+    assert view.data() is initial and view._format("remaining") == "03:04"
+    lab.choices.setCurrentIndex(2)
+    assert "14:30" in view._report() and view._format("remaining") == view._text("blank")
+    assert view._value("remaining") == 184
+    lab.choices.setCurrentIndex(3)
+    view.set_config(format="seconds", show_stages=False)
+    assert view._format("remaining") == "10 s"
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events[-1] == "stage2"
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._value("phase") == "stage2"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(stages=("x", "x"))
+    delete(page)
+    print("[通过] M41 驾驶台值班报警状态（BNWAS）")
+
+
 def main():
+    check_m41()
     check_m34()
     check_m33()
     check_m31()
