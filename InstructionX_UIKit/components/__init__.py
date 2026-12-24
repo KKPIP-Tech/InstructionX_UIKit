@@ -105,6 +105,7 @@ from .instrument_controls import InstrumentClock
 from .instrument_controls import BatteryMonitor
 from .instrument_controls import InstrumentEventLog
 from .alert import Alert
+from .instrument_controls import ReferenceBadge
 from .situational_displays import RadarZoneLayer
 from .situational_displays import ParallelIndexLayer
 from .situational_displays import DepthContourLayer

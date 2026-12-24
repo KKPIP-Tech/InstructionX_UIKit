@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "ReferenceBadge.set_data": "unit:str, reference:str, source:str, label:str",
     "InstrumentEventLog.set_data": "events:{id:str, source:str, source_at:datetime, received_at:datetime, revision:int, history:str[]}[]",
     "BatteryMonitor.set_data": "packs:{id:str, charge:pct, voltage:v, current:a, power:kw, temp:celsius, remaining:s?, estimated:datetime?}[]",
     "InstrumentClock.set_data": "utc:datetime, zone:str, elapsed:s, remaining:s?, state:str, clock:str",

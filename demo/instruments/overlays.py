@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "C08": ("baro_altitude", "reference_badge", "ReferenceBadge", "单位与基准标记"),
     "R19": ("marine_radar", "radar_zone_layer", "RadarZoneLayer", "警戒区与捕获区"),
     "R18": ("marine_radar", "parallel_index_layer", "ParallelIndexLayer", "平行标绘线 PI"),
     "R16": ("nautical_chart_view", "depth_contour_layer", "DepthContourLayer", "安全等深线与水深标注"),
@@ -176,6 +177,10 @@ def sections_for(key):
                 ("仅一条标绘线", {"lines": layer.data()["lines"][:1]}), ("基准丢失", {"reference": None})))
         elif code == "R19":
             _zone_controls(section, layer)
+        elif code == "C08":
+            _layer_samples(section, layer, (
+                ("切换基准但未更新主表", {"reference": "QFE"}),
+                ("单位不一致", {"unit": "m"}), ("来源缺失", {"source": None})))
         elif code == "A13":
             _layer_samples(section, layer, (
                 ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),

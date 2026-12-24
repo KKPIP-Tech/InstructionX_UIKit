@@ -15,7 +15,7 @@ from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.radios import RadioTuner
 from .._instruments.intent import IntentEditor
 from .._instruments.zones import zone as _zone
-from .._instruments.layers import DataLayer, LayerHost, VariantHost
+from .._instruments.layers import BadgeHost, DataLayer, LayerHost, VariantHost
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
 from .._instruments.airframe import AirframeOverview, origin
@@ -328,7 +328,7 @@ class Airspeed(VariantHost, DataInstrument):
             label(p, strip, self._band_text(self._band), scale="sm")
 
 
-class BaroAltitude(UnitTape):
+class BaroAltitude(BadgeHost, UnitTape):
     """气压高度带。压力显示换算不会影响原始高度和设定模式。"""
 
     pressure_unit_changed = Signal(str, arguments=["unit"])
@@ -340,6 +340,9 @@ class BaroAltitude(UnitTape):
     _unit_option = "pressure_unit"
     _unit_signal = "pressure_unit_changed"
     _count = 3
+
+    def _layout(self):
+        return super()._layout(self._value_band())
 
     def _format(self, field):
         value = self._value(field)
