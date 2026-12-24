@@ -286,10 +286,13 @@ class TopicIndex(Document):
             self.body.addWidget(rows)
         for topic in group.topics:
             entries = examples(topic.key)
-            for heading in dict.fromkeys(item.group for item in entries):
-                caption = f"图表示例 · {heading}" if topic.key == "charts" else heading
-                self.locations.setdefault("examples/" + topic.key, caption)
+            if topic.key == "charts" and entries:
+                self.body.addWidget(Rule(self.paper))
+                caption = f"图表示例（{len(entries)}）"
+                self.locations["examples/charts"] = caption
                 self.section(caption)
+            for heading in dict.fromkeys(item.group for item in entries):
+                self.section(heading)
                 rows = _Rows(self.paper, [
                     (item.route, item.name, item.summary, "", item.title)
                     for item in entries if item.group == heading
