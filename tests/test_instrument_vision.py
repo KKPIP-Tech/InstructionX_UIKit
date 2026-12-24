@@ -104,7 +104,53 @@ def check_r12():
     print("[通过] R12 合成视景 SVS")
 
 
+def check_r22():
+    page = _create("R22")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    import numpy as np
+    events = []
+    view.point_selected.connect(lambda x, z: events.append((x, z)))
+    assert view._scan and abs(view._box().width()/view._box().height()-40/12) < .0001
+    QTest.mouseMove(view, pos=view._xy(60, 10).toPoint())
+    assert view.selected_point() == (15, 2) and events[-1] == (15, 2)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._text("sonar_slant") in view._info() and not view._details
+    count = len(events)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._xy(5, 48).toPoint())
+    assert len(events) == count and view._info() == view._text("sonar_unswept")
+    lab.choices.setCurrentIndex(1)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._xy(60, 10).toPoint())
+    assert not view.selected_point()
+    lab.choices.setCurrentIndex(2)
+    assert view._scan and view.quality("pitch") == "missing"
+    lab.choices.setCurrentIndex(3)
+    assert view._scan is None and view._info() == view._text("missing")
+    frame = dict(sensor="RX", ahead=[1, 2, 10, 30], depth=[1, 4, 6],
+                 bins=np.array([[0, 2, 3, 4]]*3, dtype=np.int16), pitch=-1,
+                 covered=np.ones((3, 4), dtype=bool))
+    view.set_echo_frame(frame)
+    view._pick(view._box().topLeft())
+    assert view.selected_point() is None
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._xy(1, 1).toPoint())
+    assert view.selected_point() == (2, 4)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_point() == (10, 4)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert view.selected_point() == (10, 6) and not grab(view).isNull()
+    view.set_echo_frame(dict(frame, covered=[[True]]))
+    assert view._scan is None and view._info() == view._text("invalid")
+    view.set_echo_frame(dict(frame, ahead=[0, 3, 2, 4]))
+    assert view._scan is None
+    delete(page)
+    print("[通过] R22 前视声呐")
+
+
 def main():
+    check_r22()
     check_r12()
 
 
