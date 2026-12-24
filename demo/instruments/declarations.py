@@ -1,0 +1,59 @@
+# -*- coding: utf-8 -*-
+"""供开发手册展开阅读的输入结构、嵌套字段、显示默认值与单位约定。"""
+
+from __future__ import annotations
+
+
+SCHEMAS = {
+    "Airspeed.set_data": "ias:kt",
+    "Attitude.set_data": "pitch:deg, roll:deg",
+    "BaroAltitude.set_data": "altitude:ft, pressure_mode:str, pressure_setting:hpa",
+    "TurnCoordinator.set_data": "turn_indication:float?, slip:float?, turn_rate:deg_s?",
+    "Heading.set_data": "heading:deg, selected_heading:deg?, reference:str",
+    "VerticalSpeed.set_data": "vertical_speed:ft_min, selected_rate:ft_min?",
+    "MarineHeading.set_data": "heading:deg, course_over_ground:deg?, heading_ref:str, course_ref:str",
+    "MarineSpeed.set_data": "speed_over_ground:kt?, speed_through_water:kt?, sog_source:str, stw_source:str",
+    "RateOfTurn.set_data": "rate_of_turn:deg_min, derived:bool",
+    "RudderAngle.set_data": "actual:deg, ordered:deg?, rudder_id:str",
+    "Depth.set_data": "depth:m, reference:str, transducer_id:str",
+    "SteeringMode.set_data": "mode:str, control_source:str, active_target:deg?, target_type:str, feedback_at:datetime",
+    "WeatherRadar.set_echo_frame": "scan_id:str, range:nm, sector:deg[], intensity:int[][], valid:bool[][], reason:str[][]?, tilt:deg, gain:str, mode:str",
+    "MarineRadar.set_echo_frame": "scan_id:str, range:nm, own:point?, heading:deg?, reference:str, intensity:int[][], valid:bool[][]",
+    "VesselTargetLayer.set_targets": "source:str, tracks:{id:str, pos:point, course:deg?, speed:kt?, age:s, state:str, link:str?}[]",
+    "BearingRangeTool.set_data": "markers:{id:str, origin:point, bearing:deg, radius:nm, ref:str}[]",
+    "VesselTargetCard.set_data": "source:str, track_id:str, bearing:deg, distance:nm, cpa:nm?, tcpa:s?, age:s",
+    "AirTrafficDisplay.set_targets": "source:str, traffic:{id:str, bearing:deg?, range:nm?, relative_alt:ft?, trend:str, state:str}[]",
+    "SixPack.set_frame": "airspeed:A01, attitude:A02, baro_altitude:A03, turn:A04, heading:A05, climb:A06",
+    "PrimaryFlightDisplay.set_frame": "airspeed:A01, attitude:A02, baro_altitude:A03, turn:A04, heading:A05, climb:A06",
+    "ConningDisplay.set_frame": "heading:M01, speed:M02, turn:M03, rudder:M04, depth:M05, steering:M06",
+}
+
+
+def describe(cls, name):
+    """从类型读取实际默认值与合法范围，不实例化控件或读取样例数据。"""
+    schema = SCHEMAS.get(f"{cls.__name__}.{name}")
+    if schema:
+        notes = ["输入字段", schema, "数字按字段标出的单位传入。各通道可使用 Reading 标记来源、质量和有效期。"]
+        if "?" in schema:
+            notes.append("带 ? 的字段可以省略。")
+        if "point" in schema:
+            notes.append("point 按纬度、经度排列，单位为度。")
+        if "datetime" in schema:
+            notes.append("datetime 需要带时区。")
+        if name == "set_frame":
+            notes.append("编号对应子表的输入结构。可按编号在侧栏搜索。")
+        return "\n".join(notes)
+    if name == "set_config" and getattr(cls, "_defaults", None):
+        lines = ["显示选项和默认值"]
+        for key, default in cls._defaults.items():
+            hint = ""
+            if key in getattr(cls, "_limits", {}):
+                low, high = cls._limits[key]
+                hint = f"  范围 {low} 至 {high}"
+            if key in getattr(cls, "_choices", {}):
+                hint = "  可选 " + "、".join(map(repr, cls._choices[key]))
+            lines.append(f"{key} = {default!r}{hint}")
+        return "\n".join(lines)
+    if name == "set_texts":
+        return "title 为标题。字段名可独立指定，unit.字段名 指定单位。通过 missing、invalid 和 stale 修改状态文字。"
+    return ""

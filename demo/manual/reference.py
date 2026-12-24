@@ -259,6 +259,9 @@ def _describe(cls, name, raw) -> Member:
             kind = "方法"
         signature = _signature(name, raw)
     summary, detail = _doc(raw, owner, name)
+    if getattr(cls, "_title", "") and hasattr(cls, "_fields"):
+        from ..instruments.declarations import describe
+        detail = "\n\n".join(filter(None, (detail, describe(cls, name))))
     return Member(owner, name, kind, signature, summary, detail)
 
 
