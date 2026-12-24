@@ -134,6 +134,9 @@ def _label_style(scale, weight, device):
     return styles.style(scale, weight, device)
 
 
+_TEXT_FLAGS = Qt.AlignVCenter.value | Qt.TextSingleLine.value
+
+
 def label(p, box: QRectF, value, role="text.primary", scale="md", *,
           align=Qt.AlignCenter, weight="regular", elide=True):
     """按实际字体测量，避免绘制越过相邻列。返回未经省略的文字宽度。"""
@@ -145,7 +148,7 @@ def label(p, box: QRectF, value, role="text.primary", scale="md", *,
         p.setPen(ink(role))
         if elide and width > box.width():
             text = metrics.elidedText(text, Qt.ElideRight, box.width())
-        p.drawText(box, align | Qt.AlignVCenter | Qt.TextSingleLine, text)
+        p.drawText(box, int(align) | _TEXT_FLAGS, text)
     return width
 
 
