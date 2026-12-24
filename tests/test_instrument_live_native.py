@@ -72,7 +72,7 @@ def check(window):
         live = window._stack._current.findChild(LiveBar)
         exercise(window, live, code)
     print("[通过] 单表、面板、视景、回波、声呐和质量监测共 20 个动态页面")
-    for code in ("A08", "A13", "A18", "R03", "R17", "M37", "C10"):
+    for code in ("A08", "A13", "A18", "R03", "R04", "R17", "R18", "R19", "M37", "C10"):
         key, _, anchor, _ = MOUNTS[code]
         window.navigate(key+"#instrument/"+anchor)
         page = window._stack._current
@@ -81,7 +81,7 @@ def check(window):
         assert not page.findChild(LiveBar)._timer.isActive(), code
     window.navigate("home")
     assert all(not b._timer.isActive() for b in window.findChildren(LiveBar))
-    print("[通过] 七个挂载图层的定位、自动绘制及后台停表")
+    print("[通过] 十个挂载图层的定位、自动绘制及后台停表")
 
 
 def main():

@@ -361,6 +361,7 @@ def check_state_channels():
 
 
 def verify_layers(ids):
+    import numpy as np
     from demo.instruments.overlays import MOUNTS, sections_for
     from InstructionX_UIKit.components import ComboBox
 
@@ -379,6 +380,25 @@ def verify_layers(ids):
             section.show()
             wait_for_scene(lambda: live.seconds > 0, code+" 图层开始运行")
             live.pause()
+            read_edit = None
+            if code in ("R04", "R18", "R19"):
+                original = layer.data()
+                if code == "R04":
+                    read_edit = layer.markers
+                elif code == "R18":
+                    QTest.keyClick(view, Qt.Key_P)
+                    read_edit = lambda: layer.line_values(layer._current)
+                else:
+                    read_edit = layer.draft_vertices
+                before = read_edit()
+                QTest.keyClick(view, Qt.Key_Right)
+                if code == "R19":
+                    QTest.keyClick(view, Qt.Key_Return)
+                draft = read_edit()
+                assert draft and draft != before
+                QTest.keyClick(view, Qt.Key_H)
+                initial = live._build(0.)["intensity"]
+                assert initial.shape == (720, 192) and initial[636, 115] == 3
             first = None
             changed = False
             for t in (0., 1., 3., 4., 7., 9., 16., 21., 3600.):
@@ -392,6 +412,12 @@ def verify_layers(ids):
                 if code == "R03":
                     assert {k: layer.quality(k) for k in layer.targets()} == {"AIS": "valid", "TT": "valid"}
                     assert layer.targets()["TT"]["tracks"][-1]["pos"] == (37.772, -122.423)
+                if read_edit:
+                    assert view.config()["orientation"] == "heading"
+                    assert view.scan_state() == "echo" and layer.data() is original
+                    assert draft == read_edit() and (code != "R19" or layer.is_pending())
+                    if t:
+                        assert not np.array_equal(view.echo_frame()["intensity"], initial)
                 if code == "M16":
                     assert layer.data()["initial"] == (37.785, -122.419)
                     assert layer.data()["updated_at"] > layer.data()["at"]
@@ -425,7 +451,7 @@ def check_flight_layers():
 
 
 def check_sea_layers():
-    verify_layers("R03 R11 R17 M16 M37 R08")
+    verify_layers("R03 R04 R11 R17 R18 R19 M16 M37 R08")
 
 
 def check_preview():
@@ -437,7 +463,7 @@ def check_preview():
     for host in {item[0] for item in MOUNTS.values()}:
         for _, _, _, lesson in attached(host):
             books[lesson.build.__name__] = lesson
-    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01 R19 R18 R16 R10 R04".split())
+    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01 R16 R10".split())
     assert len(codes()) == 144 and len(set(codes().values())) == 144
     for key, code in codes().items():
         preview = books[key].window()
@@ -519,7 +545,7 @@ def check_copied_scripts():
         delete(window)
         QApplication.processEvents()
         count += 1
-    assert count == 124
+    assert count == 127
     print("[通过]", count, "份完整脚本直接运行、推进连续输入、重播和离开休眠")
 
 
