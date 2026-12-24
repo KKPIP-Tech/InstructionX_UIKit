@@ -283,7 +283,41 @@ def check_m29():
     print("[通过] M29 舱柜液位与容量")
 
 
+def check_m32():
+    page = _create("M32")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit._instruments.drawing import polar
+    seen = []
+    view.peak_selected.connect(seen.append)
+    frame = view.data()
+    assert view._heel() == 8 and view._text("starboard_side") in view._caption()
+    _, _, _, center, radius = view._layout()
+    peaks = dict(view._peaks())
+    assert peaks["port"] < 0 < peaks["starboard"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=polar(center,radius+7,peaks["starboard"]).toPoint())
+    assert seen == ["starboard"] and "14°" in view._summary()
+    QTest.keyClick(view,Qt.Key_Left)
+    view.clearFocus()
+    assert seen[-1] == "port" and view.data() is frame and dict(view._peaks()) == peaks
+    view.set_config(positive="port")
+    assert view._heel() == -8 and view._text("port_side") in view._caption()
+    lab.restore()
+    lab.choices.setCurrentIndex(2)
+    assert view._value("period") is None and view._heel()==8
+    lab.choices.setCurrentIndex(3)
+    assert view._format("heel").endswith("↑") and dict(view._peaks())["starboard"] == 74
+    lab.choices.setCurrentIndex(4)
+    assert view._heel() is None and view._value("period")==9.6
+    delete(page)
+    print("[通过] M32 电子倾斜仪与横摇周期")
+
+
 def main():
+    check_m32()
     check_m29()
     check_m26()
     check_m22()
