@@ -292,6 +292,9 @@ def _checked_texts(texts):
         # 不同语言可省略字段，例如英文页码后缀显示总页数，中文仅显示量词。
         fields = {name: spec for template in MESSAGES[key]
                   for _, name, spec, _ in formatter.parse(template) if name}
+        # 纯文字键不走 format。文件名、数学表达式或代码中的花括号均按原样显示。
+        if not fields:
+            continue
         if key == "hold.holding":
             # 原有按住按钮既支持剩余秒数，也允许仅显示进度百分比。
             fields["percent"] = ""

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ..i18n import default_text, resolve, tr, watch
+from ..i18n import default_text, resolve, text_value, tr, watch
 from ._model_view import model_replacement
 
 __all__ = ["TreeTable"]
@@ -55,7 +55,7 @@ class TreeTable(QTreeView):
     ) -> None:
         super().__init__(parent)
         self._row_height = max(16, int(row_height))
-        self._empty_text = empty_text
+        self._empty_text = text_value(empty_text)
         self._model_signals = []
         self._model_refresh = QTimer(self)
         self._model_refresh.setSingleShot(True)

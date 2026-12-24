@@ -8,7 +8,7 @@ from PySide6.QtGui import QBrush, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from ..i18n import bind_default, bind_text, default_text, tr, watch
+from ..i18n import bind_default, bind_text, default_text, text_value, tr, watch
 from ..icons import get_icon
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
@@ -117,7 +117,7 @@ class TraceWaterfall(QWidget):
 
         self._view = TraceView(reduced_motion, self)
         self._view.cost_unit = str(cost_unit)
-        self._view.empty_text = empty_text
+        self._view.empty_text = text_value(empty_text)
         self._view.show_stats = bool(show_stats)
         self._view.setMinimumHeight(T("space.16") * 4)
         self._root.addWidget(self._view, 1)

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ..i18n import bind_default, bind_text, default_text
+from ..i18n import bind_default, bind_text, default_text, text_value
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 from shiboken6 import isValid
@@ -47,7 +47,7 @@ class FilterPanel(QWidget):
         set_font(self._label, "sm", "semibold")
         layout.addWidget(self._label, 0)
         self._search = QLineEdit(self)
-        bind_default(self._search, placeholder, "placeholderText")
+        bind_default(self._search, text_value(placeholder), "placeholderText")
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._on_search_changed)
         layout.addWidget(self._search, 1)

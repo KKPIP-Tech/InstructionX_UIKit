@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 
-from ..i18n import bind_default, default_text
+from ..i18n import bind_default, default_text, text_value
 from .progress_bar import ProgressBar
 
 __all__ = ["TaskItem", "TaskPanel"]
@@ -170,13 +170,13 @@ class TaskPanel(QWidget):
         return self._max_tasks
 
     def set_title(self, title: str) -> None:
-        bind_default(self._title, title)
+        bind_default(self._title, text_value(title))
 
     def title(self) -> str:
         return self._title.text()
 
     def set_empty_text(self, text: str) -> None:
-        bind_default(self._empty, text)
+        bind_default(self._empty, text_value(text))
         self._empty.setVisible(not self._items)
 
     def empty_text(self) -> str:

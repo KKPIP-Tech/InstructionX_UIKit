@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
-from ..i18n import bind_locale, bind_text, default_text, resolve, tr, watch
+from ..i18n import bind_locale, bind_text, default_text, resolve, text_value, tr, watch
 from ._model_view import (
     close_table_editor, configure_fixed_rows, notify_table_entry, table_cursor_target,
 )
@@ -681,7 +681,7 @@ class PropertyGrid(QTableView):
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self._empty_text = empty_text
+        self._empty_text = text_value(empty_text)
         self._model = _PropertyModel(self)
         self._model.value_changed.connect(self.property_changed)
         self.setModel(self._model)

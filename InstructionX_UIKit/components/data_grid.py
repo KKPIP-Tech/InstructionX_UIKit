@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
-from ..i18n import bind_default, default_text, resolve, tr, watch
+from ..i18n import bind_default, default_text, resolve, text_value, tr, watch
 from ._model_view import (
     MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, model_replacement,
     notify_table_entry, table_cursor_target,
@@ -64,9 +64,9 @@ class DataGrid(QTableView):
     ) -> None:
         super().__init__(parent)
         if accessible_name is not None:
-            bind_default(self, accessible_name, "accessibleName")
+            bind_default(self, text_value(accessible_name), "accessibleName")
         self._row_height = max(MIN_ROW_HEIGHT, int(row_height))
-        self._empty_text = empty_text
+        self._empty_text = text_value(empty_text)
         self._loading = False
         self._loading_text = default_text("data_grid.loading")
         self._model_signals = []
