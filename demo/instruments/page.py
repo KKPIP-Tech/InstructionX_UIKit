@@ -16,11 +16,12 @@ from .overlays import sections_for
 
 
 class Playback(QWidget):
-    """主动开始播放。切页与最小化冻结逻辑时间，恢复时只前进一步。"""
+    """实时模拟、检查点回放与手动量测互斥。"""
 
     def __init__(self, parent, code, name, *, replay=None):
         super().__init__(parent)
         self.replay = Replay(code) if replay is None else replay
+        self.live = None
         self._playing = False
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self._tick)
@@ -63,6 +64,41 @@ class Playback(QWidget):
         self.seek(0)
         if self.scan:
             self._scan()
+        self._add_live(code, display, body)
+
+    def _add_live(self, code, display, body):
+        from .live import LiveBar
+        base = self.replay.steps[0].packet
+        if base.meta.sequence is not None:
+            base = type(base)(dict(base))
+        self.live = LiveBar.create(self, display, code, base, self._send_live)
+        if self.live:
+            self.live.started.connect(self._begin_live)
+            body.insertWidget(0, self.live)
+
+    def _begin_live(self):
+        self._timer.stop()
+        self._playing = False
+        self.replay.clock.set_time(0.)
+        self.replay.index = -1
+        self._reset()
+        self._reduce(True)
+        self.play.setText("播放样本")
+        self.back.setEnabled(False)
+        self.forward.setEnabled(True)
+        with QSignalBlocker(self.track):
+            self.track.setValue(0)
+        self.track.setEnabled(True)
+        self.time.setText("逐帧检查")
+        self.caption.setText("当前为连续模拟。选择「播放样本」或拖动进度条可检查预设场景。")
+
+    def _send_live(self, packet):
+        self.view.set_data(packet)
+
+    def _stop_live(self):
+        if self.live and not self.live.manual:
+            self.live.release()
+            self._reduce(False)
 
     def _display(self, name):
         self.view = getattr(components, name)(self, clock=self.replay.clock)
@@ -73,6 +109,7 @@ class Playback(QWidget):
 
     def _scan(self):
         from .scans import weather, marine
+        self._stop_live()
         self._playing = False
         self._timer.stop()
         self._reset()
@@ -127,12 +164,13 @@ class Playback(QWidget):
             self.track.setValue(index)
         self.back.setEnabled(index > 0)
         self.forward.setEnabled(index < self.track.maximum())
-        self.play.setText("暂停" if self._playing else "播放")
+        self.play.setText("暂停样本" if self._playing else "播放样本")
         self.track.setEnabled(True)
         self.time.setText(f"{index + 1} / {len(self.replay.steps)}    {step.seconds:g} s")
         self.caption.setText(step.expected)
 
     def seek(self, index):
+        self._stop_live()
         self._playing = False
         self._timer.stop()
         self._reduce(True)
@@ -153,6 +191,7 @@ class Playback(QWidget):
         self.seek(self.replay.index - 1)
 
     def _next(self):
+        self._stop_live()
         if self.replay.index < 0:
             self.seek(0)
             return
@@ -162,6 +201,7 @@ class Playback(QWidget):
         self._sync()
 
     def _toggle(self):
+        self._stop_live()
         if self.replay.index in (-1, self.track.maximum()):
             self.seek(0)
         self._playing = not self._playing
@@ -200,6 +240,6 @@ def create_page(code, key, name, title):
     if code not in SCENARIOS:
         from .lab import Lab
         return Lab(lesson, code, name, title).page
-    panel = Section("离线回放", description=lesson.action)
+    panel = Section("交互示例", description=lesson.action)
     panel.layout().addWidget(Playback(panel, code, name))
     return make_page(name + " " + title, lesson.summary, [panel, *sections_for(key)])

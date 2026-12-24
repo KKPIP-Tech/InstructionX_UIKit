@@ -46,6 +46,13 @@ class Lab:
         self.initial_config = dict(view.config())
         self.getter, self.setter = self._ports()
         self.initial = self.getter()
+        if self.playback:
+            self.live = self.playback.live
+        else:
+            from .live import LiveBar
+            self.live = LiveBar.create(panel, view, code, self.initial, self.setter)
+            if self.live:
+                panel.layout().insertWidget(panel.layout().indexOf(view), self.live)
         from .scenarios import alternatives
         self.scenarios = alternatives(code, self.initial)
         if self.scenarios:
@@ -67,7 +74,8 @@ class Lab:
         clear.clicked.connect(self.clear)
         self.controls = flow_row(self.fields, self.number, self.state, reset, clear)
         panel.layout().addWidget(self.controls)
-        self.result = hint_label(lesson.note)
+        self._note = lesson.note
+        self.result = hint_label(self._note)
         self.result.setWordWrap(True)
         panel.layout().addWidget(self.result)
         self.host = None
@@ -129,10 +137,29 @@ class Lab:
         self._states = ("valid", "missing", "suspect", "stale", "invalid")
         if self.playback:
             self.playback.advanced.connect(self._load)
+        if self.live:
+            self.live.watch_editor(self.number)
+            self.live.sampled.connect(self._load)
+            self.live.started.connect(self._on_simulation)
         self._load()
         from .overlays import sections_for
         self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
+
+    def _on_simulation(self):
+        if not self.playback:
+            self.view.set_config(**self.initial_config)
+        if self.scenarios:
+            with QSignalBlocker(self.choices):
+                self.choices.setCurrentIndex(0)
+        if self.result.text() != self._note:
+            self.result.setText(self._note)
+
+    def _take_control(self):
+        if self.playback:
+            self.playback._stop_live()
+        elif self.live:
+            self.live.release()
 
     def _find_event(self):
         ids = self.view.find_events(self.search_event.text())
@@ -190,6 +217,7 @@ class Lab:
             self.choices.setCurrentIndex(index)
 
     def _scene(self, index):
+        self._take_control()
         if self.code == "B13" and not index:
             self.setter(self._vehicle_sample)
             self._load()
@@ -239,6 +267,7 @@ class Lab:
                 self.number.setAccessibleName(self.view._name(key) + " " + self.view._unit(key))
 
     def _apply(self):
+        self._take_control()
         key, item = self._entry()
         if item is None and self.initial is not None:
             initial = self._vehicle_sample if self.code == "B13" else self.initial
@@ -269,6 +298,7 @@ class Lab:
         self._load()
 
     def restore(self):
+        self._take_control()
         if self.scenarios:
             with QSignalBlocker(self.choices):
                 self.choices.setCurrentIndex(0)
@@ -287,6 +317,7 @@ class Lab:
         self.result.setText("已恢复本页的示例输入和显示选项。")
 
     def clear(self):
+        self._take_control()
         if self.code == "B13":
             self._response.stop()
             self.choices.setEnabled(True)
