@@ -342,7 +342,70 @@ def check_r08():
     print("[通过] R08 地形与障碍物")
 
 
+def check_r10():
+    from InstructionX_UIKit.components import DatalinkWeatherLayer
+    page = _create("R24")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(DatalinkWeatherLayer)
+    view = layer.parent()
+    from datetime import timedelta
+    from InstructionX_UIKit.components import DataMap,FrameMeta
+    latest,stamps = layer.data(),layer.product_times()
+    assert len(stamps)==4 and layer.selected_time()==stamps[-1]
+    assert "8" in layer._age() and "08:20" in layer._summary() and not layer._problem()
+    assert all(37.04<=y<=38.55 and -123.20<=x<=-121.55 for y,x in latest["bounds"])
+    seen = []
+    layer.product_selected.connect(lambda name,stamp: seen.append((name,stamp)))
+    center = view.center_position()
+    before = grab(view)
+    QTest.keyClick(view,Qt.Key_Left)
+    assert seen==[(latest["product"],stamps[-2].isoformat())]
+    assert layer.data() is latest and grab(view)!=before
+    QTest.keyClick(view,Qt.Key_Return)
+    assert layer._expanded and not view._details and not grab(view).isNull()
+    QTest.keyClick(view,Qt.Key_Escape)
+    rect = layer._tabs()[0][1]
+    QTest.mouseClick(view,Qt.LeftButton,pos=rect.center().toPoint())
+    assert layer.selected_time()==stamps[0] and layer._problem()=="stale"
+    assert view.center_position()==center
+    layer.set_data(DataMap(dict(latest)|{"product":"x"},meta=FrameMeta(source="SIM",sequence=1)))
+    assert layer.data() is latest and len(layer.product_times())==4
+    layer.set_visible(False)
+    assert layer.selected_time()==stamps[-1] and "WX · SIM" not in view.accessibleDescription()
+    layer.set_visible(True)
+    layer.set_config(show_age=False,opacity=.5)
+    assert "08:20" in layer._age()
+    with TestCase().assertRaises(ValueError):
+        layer.set_config(opacity=1.01)
+    layer.reset_stream()
+    assert not layer.product_times() and not layer.selected_time()
+    frame = dict(latest)
+    for i in range(11):
+        layer.set_data(frame | {"issued_at":stamps[-1]+timedelta(seconds=30*i)})
+    assert len(layer.product_times())==8 and layer.product_times()[0]==stamps[-1]+timedelta(seconds=90)
+    layer.set_data(frame|{"product":"P2"})
+    assert layer.product_times()==(stamps[-1],)
+    now = layer._utc_now()
+    layer.set_data(frame|{"issued_at":now+timedelta(minutes=1)})
+    assert layer._problem()=="wx_future"
+    layer._utc_now = lambda: now+timedelta(minutes=1)
+    view.refresh_data()
+    assert not layer._problem()
+    layer._utc_now = lambda: frame["valid_until"]
+    view.refresh_data()
+    assert layer._problem()=="stale" and layer._text("stale") in view.accessibleDescription()
+    layer.set_data(frame|{"valid_until":stamps[-1]})
+    assert layer._problem()=="invalid" and not layer.product_times()
+    layer.set_data(frame|{"issued_at":now.replace(tzinfo=None)})
+    assert layer._problem()=="invalid"
+    delete(page)
+    print("[通过] R10 数据链天气图层")
+
+
 def main():
+    check_r10()
     check_r08()
     check_r24()
     check_coverage()
