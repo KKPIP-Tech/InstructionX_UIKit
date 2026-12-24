@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "TurbineTemperature.set_data": "engine:str, probe:str, temperature:celsius, phase:str, limit:celsius?",
     "TurbineSpeed.set_data": "engine:str, rotors:str[], speeds:pct[], limits:pct[], refs:rpm[]",
     "FlightTrim.set_data": "pitch:pct, roll:pct, yaw:pct, neutral:pct[]",
     "FlightLegProgress.set_data": "start:str, end:str, track:deg, remaining:nm, total:nm, eta:datetime, reference:str",

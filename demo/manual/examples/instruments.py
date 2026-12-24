@@ -855,3 +855,19 @@ def turbine_speed():
     view.set_data({"engine": "L", "rotors": ["N1", "N2"], "speeds": [83.2, 91.4],
                    "limits": [101, 103], "refs": [5000, 15000]})
     return view
+
+
+def turbine_temperature():
+    """查看选定发动机的测温位置、实时温度和当前运行阶段对应的允许上限。
+
+    只读。聚焦限制线时显示对应运行阶段和测点。更换测点后重新载入适用量程及限制标记。
+
+    不同测点单独标注。阶段改变时只更新适用限值和对应标记。
+    """
+    from InstructionX_UIKit.components import TurbineTemperature
+
+    view = TurbineTemperature()
+    view.resize(546, 294)
+    view.set_config(max_c=1000, step_c=100, probe_ranges={"ITT": (900, 100)})
+    view.set_data({"engine": "L", "probe": "EGT", "temperature": 642, "phase": "CLB", "limit": 860})
+    return view

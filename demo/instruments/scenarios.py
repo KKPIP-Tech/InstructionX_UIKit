@@ -99,4 +99,8 @@ def alternatives(code, initial):
         return (("超过百分之百", {"speeds": [102.3, 114]}), ("单转子无效", {"speeds": [None, 88.1]}),
                 ("切换发动机", {"engine": "R", "rotors": ["Ng"], "speeds": [85],
                          "limits": [99], "refs": [14000]}))
+    if code == "A32":
+        return (("改用 ITT", {"probe": "ITT", "temperature": 531, "limit": 785}),
+                ("阶段无上限", {"phase": "IDLE", "limit": None}),
+                ("换发与测点", {"engine": "R", "probe": "TGT", "temperature": 773, "limit": 850}))
     return ()
