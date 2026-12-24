@@ -655,7 +655,48 @@ def check_bay_outlines():
     print("[通过] 湾区局部轮廓的投影、旋转和包围框", count, "个顶点")
 
 
+def check_chart_cache():
+    """底图序号不变的转向只画船形，航线、图层和缩放变化不能保留旧符号。"""
+    from unittest.mock import patch
+    from InstructionX_UIKit._instruments.maps import MapView
+    from InstructionX_UIKit.components import NauticalChartView
+    from demo.instruments.catalog import _ENTRIES
+    from demo.manual.examples import lessons
+
+    for code in ("R14", "B10"):
+        host = lessons()[_ENTRIES[code][0]].build()
+        view = host if code == "R14" else host.instrument("chart")
+        host.show()
+        try:
+            for width, height in ((982, 621), (1460, 804), (505, 416)):
+                host.resize(width, height)
+                QApplication.processEvents()
+                if not view.isVisible():
+                    continue
+                base = view.view_state()
+                for heading in (0, 1, 179, 333, None):
+                    view.set_view_state(dict(base, heading=heading))
+                    grab(view)
+                    actual = grab(view)
+                    assert view._static._pixmap is not None
+                    cached = view._static._pixmap
+                    with patch.object(NauticalChartView, "_base_map", MapView._base_map):
+                        assert actual == grab(view), (code, width, heading)
+                    assert cached is view._static._pixmap
+                view.set_view_state(dict(base, route=()))
+                grab(view)
+                assert grab(view) != actual and view._static._pixmap is not cached
+                view.set_view_state(base)
+                grab(view)
+            host.hide()
+            assert view._static._pixmap is None
+        finally:
+            delete(host)
+    print("[通过] R14 与 B10 转向时复用图面和航线，逐像素核对、失效和释放")
+
+
 def main():
+    check_chart_cache()
     check_bay_outlines()
     check_static_provider()
     check_palette()
