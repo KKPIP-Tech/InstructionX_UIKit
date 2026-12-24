@@ -1481,3 +1481,19 @@ def ice_protection():
                         status=Reading(["CYCLE", "ON", "ON", "HEAT"], source="ICE CTRL"),
                         ice=Reading("DETECTED", source="ICE 1")))
     return view
+
+
+def load_factor():
+    """读取机体法向瞬时过载，并对照当前统计时间窗内出现过的正负峰值。
+
+    只读。聚焦或悬停峰值线显示统计时长和对应极值。回放时间窗变化后重新读取两端标记。
+
+    回放跳转后按当前片段重载峰值。负过载不取绝对值。
+    """
+    from InstructionX_UIKit.components import LoadFactor
+
+    view = LoadFactor()
+    view.resize(550, 312)
+    view.set_config(scale=(-3, 6), show_peaks=True)
+    view.set_data(dict(normal_g=1.3, min_g=-.4, max_g=2.6, window=60))
+    return view
