@@ -13,6 +13,14 @@ from .motion import change
 
 def instrument_driver(code, view, layer):
     """所有数据都从该窗口自己的示例取初值，保留使用者操作的指令与选中项。"""
+    if code == "R10":
+        # 只在缓存里的历史产品之间切换，保留生成时间、空白遮罩和过期状态。
+        def history(t):
+            times = layer.product_times()
+            if times and layer.is_visible():
+                return times[int(t/2) % len(times)]
+
+        return history, 100, layer.set_selected_time
     if code == "R16":
         # 在示意海图内加速沿小圆航行。不修改等深线请求、待回报的版本与用户选中项。
         state = view.view_state()
@@ -177,7 +185,7 @@ def attach(section, code, view, layer):
     driver = instrument_driver(code, view, layer)
     if driver is None:
         return
-    live = LiveBar(section, view, *driver)
+    live = LiveBar(section, view, *driver, history=code == "R10")
     if code == "A21":
         frame = view.frame()
         live.stopped.connect(lambda: view.set_frame(frame) if live.manual else None)
