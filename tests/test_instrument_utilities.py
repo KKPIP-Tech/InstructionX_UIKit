@@ -201,7 +201,62 @@ def check_c08():
     print("[通过] C08 单位与基准标记")
 
 
+def check_c10():
+    from InstructionX_UIKit.components import ChannelComparison
+    page = _create("A10")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(ChannelComparison)
+    view = layer.parent()
+    from InstructionX_UIKit.components import PropulsionMonitor
+    page.ensureWidgetVisible(view)
+    QApplication.processEvents()
+    events = []
+    layer.channel_selected.connect(events.append)
+    original = view.frame()
+    initial = dict(layer.data())
+    assert layer.selected_id() == "B" and "72" in view.accessibleDescription()
+    assert layer._reading("C")[0] is None and layer._reading("D")[0] == 0
+    QTest.keyClick(view, Qt.Key_Down)
+    QTest.mouseClick(view, Qt.LeftButton, pos=layer._boxes()["D"].center().toPoint())
+    assert events == ["C", "D"]
+    layer.set_data(initial | {"channels": list(reversed(initial["channels"]))})
+    assert layer.selected_id() == "D" and view.frame() is original
+    layer.set_config(scale_min=-100, scale_max=50, layout="table")
+    assert not layer._bars() and "↑" in layer._reading("B")[1]
+    with TestCase().assertRaises(ValueError):
+        layer.set_config(scale_min=50)
+    layer.set_data(initial | {"channels": [
+        dict(id="D", value=Reading(55, unit="rpm"), state="valid"),
+        dict(id="B", value=48, unit="V", state="valid"),
+        dict(id="C", value=Reading(45, ttl_s=0), state="valid"),
+        dict(id="A", value=0, state="stale")]})
+    assert all(layer._reading(k)[0] is None for k in "ABCD")
+    assert "rpm" in layer._reading("D")[1] and "V" in layer._reading("B")[1]
+    assert not grab(view).isNull()
+    view.set_variant(None)
+    assert view._variant() is None and view.frame() is original and view.selected_id() == "A"
+    assert view.set_variant("channel_comparison") is layer
+    view.remove_layer(layer)
+    other = PropulsionMonitor()
+    other.add_layer(layer)
+    other.resize(230, 270)
+    layer.set_data(initial)
+    layer.set_config(layout="bars")
+    assert not layer._bars() and layer.selected_id() == "D"
+    assert not grab(other).isNull()
+    QTest.keyClick(other, Qt.Key_Down)
+    assert events[-1] == "A"
+    layer.set_data(initial | {"channels": initial["channels"]*2})
+    assert not layer._boxes()
+    delete(other)
+    delete(page)
+    print("[通过] C10 多设备对比")
+
+
 def main():
+    check_c10()
     check_c08()
     check_c07()
     check_c06()
