@@ -285,7 +285,37 @@ def check_m28():
     print("[通过] M28 发电机与母线负载")
 
 
+def check_m31():
+    page = _create("M31")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.space_selected.connect(events.append)
+    assert view._fraction() == .7 and view._format("high") == view._text("bilge_trip")
+    assert view._format("pump") == view._text("pump_running")
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["ER2"] and view._fraction() is None
+    assert view._value("high") is True and view._value("pump") == "stopped"
+    snapshot = grab(view)
+    view.set_config(show_section=False)
+    assert grab(view) != snapshot
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._selector().center().toPoint())
+    assert events[-1] == "ER1" and view._fraction() == .7
+    lab.choices.setCurrentIndex(2)
+    assert view._value("pump_fault") and view._value("high")
+    lab.choices.setCurrentIndex(3)
+    assert view._value("high") is None and view._value("pump_fault") is False
+    with TestCase().assertRaises(ValueError):
+        view.set_config(scale_cm=0)
+    delete(page)
+    print("[通过] M31 舱底水监测")
+
+
 def main():
+    check_m31()
     check_m28()
     check_m27()
     check_m25()
