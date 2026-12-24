@@ -68,7 +68,35 @@ def check_atomic():
     print("[通过] 乱序回波不消耗整帧和分路序号，原帧准时失效，横纵切片拒收旧会话")
 
 
+def check_blocked():
+    """同一缺测原因遇到掩码、网格和缺测原因的更新。"""
+    from weakref import ref
+    widget = WeatherRadar()
+    packet = EchoFrame(scan_id="A", mode="WX", sector=(-60, 60), range=40,
+                       intensity=[[0, 1], [2, 3]], valid=[[True, True], [False, True]],
+                       reason=[["", ""], ["blocked", ""]])
+    widget.set_echo_frame(packet)
+    old = ref(widget._grid)
+    blocked = widget._grid._blocked
+    assert widget.gate_at(60, 1) == -2 and not blocked.flags.writeable
+    widget.set_echo_frame(dict(packet, valid=[[True, True], [True, True]]))
+    assert old() is None and widget._grid._blocked is blocked
+    assert widget.gate_at(60, 1) == 2 and not widget._grid.has_blocked
+    widget.set_echo_frame(packet)
+    assert widget.gate_at(60, 1) == -2
+    widget.set_echo_frame(dict(packet, valid=[[False]], intensity=[[3]]))
+    assert widget._grid is None and widget.scan_state() == "invalid"
+    widget.set_echo_frame(packet)
+    widget.set_echo_frame(dict(packet, reason=[["", ""], ["other", ""]]))
+    assert widget.gate_at(60, 1) == -1 and not widget._grid.has_blocked
+    widget.set_echo_frame(None)
+    assert widget._grid is None
+    delete(widget)
+    print("[通过] 同形缺测原因复用、有效掩码独立更新、变形和旧矩阵释放")
+
+
 def main():
+    check_blocked()
     check_atomic()
     page = _create("R01")
     page.resize(850, 620)
