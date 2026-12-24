@@ -198,7 +198,37 @@ def check_m19():
     print("[通过] M19 侧推器指令与反馈")
 
 
+def check_m22():
+    page = _create("M22")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.entry_inspected.connect(seen.append)
+    snapshot = view.data()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert seen == ["reply"] and view.data() is snapshot
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["order"].center().toPoint())
+    assert seen[-1] == "order" and view.data() is snapshot
+    assert view._result() == view._text("order_waiting")
+    lab.choices.setCurrentIndex(1)
+    assert view._value("replied_at") == snapshot["replied_at"] and view._value("order") == "FULL"
+    lab.choices.setCurrentIndex(2)
+    assert view._result() == view._text("order_match")
+    view.set_config(time_zone="UTC+08:00")
+    assert view._format("replied_at").startswith("22:32:15")
+    lab.choices.setCurrentIndex(3)
+    assert view._result() == view._text("order_waiting") and view._value("replied_at") is None
+    with TestCase().assertRaises(ValueError):
+        view.set_config(steps=("STOP", "STOP"))
+    delete(page)
+    print("[通过] M22 主机车钟应答")
+
+
 def main():
+    check_m22()
     check_m19()
     check_m17()
     check_m15()
