@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、192 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、193 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、230 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、231 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2768,6 +2768,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `point_selected(ahead_m: float, depth_m: float)`。移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。
 
 `bins`、`covered` 的行对应深度，列对应前距，两个轴都使用严格递增的非负米数。掩码为假时只显示未扫，有效零级表示无回波。`equal` 使用等比例轴，`stretch` 铺满。悬停或方向键查原始网格，回车在前距及深度与换能器斜距之间切换。空格冻结或恢复。
+
+#### SideScanSonar · 侧扫声呐（R23）
+
+比较左右舷回波随时间的变化，识别单侧断流并核对当前使用的距离类型。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `port:int[][], starboard:int[][], times:datetime[], slant_range:m, valid:bool[][]`。
+- 用 `set_config(palette="amber", time_axis="down")` 配置显示。
+- `sample_selected(side: str, column: int, slant_m: float)`。点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。
+
+两舷分别提供按时间行、斜距列的二维强度矩阵。每行从近到远，`valid` 每行依次标记左、右舷。`sample_selected` 传回原始距离列和列中心的米数，`selected_sample()` 同时返回时间行。上下键移动时间，左右切舷，正负键移动距离，空格冻结或恢复同一时间窗。`time_axis` 可选 `down` 或 `up`，`palette` 可选 `amber` 或 `echo`。
 
 ## 5. 布局用法
 

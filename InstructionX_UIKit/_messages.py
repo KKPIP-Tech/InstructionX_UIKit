@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R23": ("侧扫声呐", "Side-scan sonar"),
+    "instrument.R23.port": ("左舷", "Port"),
+    "instrument.R23.starboard": ("右舷", "Starboard"),
+    "instrument.R23.times": ("采样时刻", "Times"),
+    "instrument.R23.slant_range": ("斜距", "Slant range"),
+    "instrument.R23.valid": ("双舷有效性", "Valid"),
+    "instrument.sonar_tx": ("换能器", "Transducer"),
+    "instrument.scan_port_gap": ("左舷缺测", "Port missing"),
+    "instrument.scan_starboard_gap": ("右舷缺测", "Starboard missing"),
     "instrument.R22": ("前视声呐", "Forward sonar"),
     "instrument.R22.sensor": ("换能器", "Sensor"),
     "instrument.R22.ahead": ("前距", "Ahead"),

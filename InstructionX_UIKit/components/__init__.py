@@ -125,6 +125,7 @@ from .marine_instruments import WindShiftHistory
 from .marine_instruments import DscCallLog
 from .situational_displays import SyntheticVisionView
 from .situational_displays import ForwardSonar
+from .situational_displays import SideScanSonar
 from .alert import Alert
 from .marine_instruments import SailingLaylines
 from .instrument_controls import ChannelComparison

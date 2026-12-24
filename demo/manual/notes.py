@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SideScanSonar": {"sample_selected": "点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。"},
     "ForwardSonar": {"point_selected": "移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。"},
     "SyntheticVisionView": {"registration_changed": "Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。"},
     "DscCallLog": {"call_selected": "点击或按上下键浏览呼叫，回车展开位置详情。未附位置时明确提示，查看记录不会自动应答。"},
