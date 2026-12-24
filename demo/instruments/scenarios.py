@@ -110,4 +110,8 @@ def alternatives(code, initial):
     if code == "A37":
         return (("体积输入", {"unit": "L", "flow": [1050, 1018.75], "used": [787.5, 768.75], "density_kg_l": .8}),
                 ("缺少右发累计量", {"used": [630, None]}), ("流量归零", {"flow": [0, 0]}))
+    if code == "A38":
+        return (("交输开但无流动", {"crossfeed": "OPEN", "flow": [False, False]}),
+                ("右箱失效", {"fuel": [1180, None], "usable": [1160, None]}),
+                ("单泵工作", {"pumps": [True, False], "flow": [True, False]}))
     return ()

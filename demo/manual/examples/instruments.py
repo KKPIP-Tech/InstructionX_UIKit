@@ -904,3 +904,20 @@ def fuel_consumption():
     view.set_data({"ids": ["L", "R"], "flow": [840, 815], "used": [630, 615],
                    "unit": "kg", "elapsed": 2700})
     return view
+
+
+def aircraft_fuel_system():
+    """结合各油箱余量、可用燃油、泵和阀门反馈，检查当前供油路径。
+
+    点击油箱或方向键聚焦节点，高亮相连管线并展开可用量。泵和阀符号只提供状态详情。
+
+    单箱失效时总量注明不完整。阀门开启不自动判定燃油在流动。
+    """
+    from InstructionX_UIKit.components import AircraftFuelSystem
+
+    view = AircraftFuelSystem()
+    view.resize(636, 312)
+    view.set_config(tank_capacity=(1600, 1600), layout="twin")
+    view.set_frame({"ids": ["L", "R"], "fuel": [1180, 1120], "usable": [1160, 1100],
+                    "pumps": [True, True], "crossfeed": "CLOSED", "flow": [True, True]})
+    return view

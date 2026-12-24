@@ -19,6 +19,7 @@ from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
 from .._instruments.scales import gauge, rail
+from .._instruments.systems import connection, tank, valve
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
@@ -2593,3 +2594,118 @@ class FuelConsumption(RecordRows, DataInstrument):
             label(p, line, self._totals(), weight="semibold")
         label(p, line.translated(0, line.height()), self._name("elapsed")+" "+self._format("elapsed"),
               "text.secondary", "sm")
+
+
+class AircraftFuelSystem(IndexedSelection, PanelInstrument):
+    """油箱、泵与交输阀拓扑。泵通电和交输开关不参与流动反馈判定。"""
+
+    selection_changed = Signal(str, arguments=["node_id"])
+    _title = "A38"
+    _fields = {"ids": "str[]", "fuel": "kg[]", "usable": "kg[]", "pumps": "bool[]", "crossfeed": "str", "flow": "bool[]"}
+    _defaults = {"tank_capacity": (), "layout": "twin"}
+    _choices = {"layout": ("twin", "list")}
+    _preferred = (640, 312)
+    _minimum = (264, 238)
+
+    def _validate_config(self, options):
+        caps = options["tank_capacity"]
+        values = caps.values() if isinstance(caps, Mapping) else caps
+        if (not isinstance(caps, (tuple, Mapping)) or
+                not all(finite(v) and v > 0 for v in values)):
+            raise ValueError("请按油箱编号或输入顺序提供正容量")
+
+    def _measured(self, key, field):
+        value, state = self._at(key, field)
+        if state != "valid" or field in ("fuel", "usable") and value < 0:
+            return None
+        return value
+
+    def _level(self, key):
+        capacities = self._config["tank_capacity"]
+        i = self._index[key]
+        cap = (capacities.get(key) if isinstance(capacities, Mapping)
+               else capacities[i] if i < len(capacities) else None)
+        fuel = self._measured(key, "fuel")
+        return fuel/cap if cap and fuel is not None else None
+
+    def _total(self):
+        values = [self._measured(key, "fuel") for key in self._index]
+        if not values or None in values or len(values) != len(sequence(self._value("ids"))):
+            return self._text("incomplete")
+        return f"{sum(values):g} "+self._text("unit.kg", "kg")
+
+    def _summary(self):
+        if not self._selected:
+            return super()._summary()
+        return " · ".join((self._selected, *(self._name(f)+" "+self._cell(self._selected, f)
+                          for f in ("fuel", "usable", "pumps", "flow")),
+                          self._describe("crossfeed"), self._text("total")+" "+self._total()))
+
+    def _twin(self):
+        return (self._config["layout"] == "twin" and self.width() >= 492
+                and self.height() >= 246 and len(self._index) == 2)
+
+    def _boxes(self):
+        keys = tuple(self._index)
+        if not keys:
+            return {}
+        gap = T("layout.gutter")
+        if self._twin():
+            w = self.width()*.37
+            return {key: QRectF(gap if i == 0 else self.width()-gap-w, gap, w, self.height()*.34)
+                    for i, key in enumerate(keys)}
+        count = max(1, min(len(keys), int((self.height()-72)/72)))
+        h = (self.height()-76)/count
+        start = min(len(keys)-count, keys.index(self._selected)//count*count)
+        return {key: QRectF(gap, 6+i*h, self.width()-gap*2, h-4)
+                for i, key in enumerate(keys[start:start+count])}
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            return super()._draw(p, area)
+        twin = self._twin()
+        y = area.height()*.62
+        if twin:
+            a, b = (box.center().x() for box in boxes.values())
+            connection(p, QPointF(a, y), QPointF(b, y), False)
+            state = self._value("crossfeed", trusted=True)
+            valve(p, QPointF(area.center().x(), y), {"OPEN": True, "CLOSED": False}.get(state))
+            label(p, QRectF(a+20, y-40, b-a-40, 24), self._name("crossfeed"), "text.secondary", "sm")
+            label(p, QRectF(a+20, y+14, b-a-40, 24), self._format("crossfeed"), weight="medium")
+        for key, box in boxes.items():
+            chosen = key == self._selected
+            role = "instrument.actual" if chosen else "text.primary"
+            p.setPen(pen(role if chosen else "border", 1.5))
+            p.setBrush(ink("primary.subtle" if chosen else "bg.muted"))
+            p.drawRoundedRect(box, T("radius.md"), T("radius.md"))
+            tank(p, QRectF(box.x()+8, box.y()+8, 16, box.height()-16), self._level(key))
+            top = QRectF(box.left()+32, box.top()+4, box.width()-38, (box.height()-8)/(2 if twin else 3))
+            label(p, top, key+" · "+self._cell(key, "fuel"), role, "title.sm" if twin else "sm",
+                  weight="semibold", align=Qt.AlignLeft)
+            label(p, top.translated(0, top.height()), self._name("usable")+" "+self._cell(key, "usable"),
+                  "text.primary", "sm", align=Qt.AlignLeft)
+            pump, active = (self._measured(key, f) for f in ("pumps", "flow"))
+            if not twin:
+                status = " · ".join(self._name(f)+" "+self._cell(key, f) for f in ("pumps", "flow"))
+                label(p, top.translated(0, 2*top.height()), status, "text.secondary", "sm", align=Qt.AlignLeft)
+                continue
+            x = box.center().x()
+            end = area.bottom()-72
+            connection(p, QPointF(x, box.bottom()), QPointF(x, end), active, chosen)
+            center = QPointF(x, (box.bottom()+y)/2)
+            p.setPen(pen("instrument.actual" if pump else "instrument.grid", 2, dashed=pump is None))
+            p.setBrush(ink("bg.base"))
+            p.drawEllipse(disc(center, 13))
+            label(p, disc(center, 13), self._text("pump_symbol") if pump is not None else "?", "text.primary", "sm")
+            label(p, QRectF(x+18, center.y()-12, 68, 24), self._cell(key, "pumps"), "text.secondary", "sm",
+                  align=Qt.AlignLeft)
+            label(p, QRectF(box.x(), end+4, box.width(), 28), self._text("engine")+" "+key, weight="medium")
+        extra = "" if twin else self._name("crossfeed")+" "+self._format("crossfeed")+"  ·  "
+        label(p, QRectF(4, area.bottom()-(38 if twin else 66), area.width()-8, 32),
+              extra+self._text("total")+" "+self._total(), weight="medium")
+        if not twin:
+            footer = self._selected+" · "+self._name("usable")+" "+self._cell(self._selected, "usable")
+            if len(boxes) < len(self._index):
+                footer = "‹    "+footer+"    ›"
+            label(p, QRectF(4, area.bottom()-34, area.width()-8, 30), footer, "text.secondary", "sm")
