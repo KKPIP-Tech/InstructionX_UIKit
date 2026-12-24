@@ -2127,6 +2127,8 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 #### EchoSounder · 时深回波图（R21）
 
+强度矩阵可在真实窗口使用由 Qt 选择设备的 QRhiWidget。时刻、深度与缺测索引在软件和设备路径上共用，锐利度跟随窗口所在屏幕。仅传单值水深时仍绘制趋势线。设备不支持时保留原数据和标注并转为软件绘制。启动前可设 `UIKIT_INSTRUMENT_BACKEND=raster` 核对软件画面。
+
 按采样时间查看水下回波随深度的分布，辨别底部回波、悬浮反射和数据中断。
 
 - 使用 `set_echo_frame(EchoFrame)` 发布 `sensor:str, at:datetime[], depth:m[], strength:int[][], valid:bool[], datum:str`。

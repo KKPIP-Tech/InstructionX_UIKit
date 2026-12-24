@@ -13,7 +13,7 @@ from PySide6.QtGui import QShader
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("line", "echo"), default="line", nargs="?")
+    parser.add_argument("name", choices=("line", "echo", "sonar"), default="line", nargs="?")
     name = parser.parse_args().name
     folder = "charts" if name == "line" else "_instruments"
     directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit" / folder / "shaders"
@@ -25,7 +25,8 @@ def main() -> int:
         raise SystemExit("当前 PySide6 未附带 qsb，可直接使用已提交的着色器包")
     outputs = {}
     with tempfile.TemporaryDirectory(dir=directory) as temp:
-        for filename in (f"{name}.vert", f"{name}.frag"):
+        # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
+        for filename in (("sonar.frag",) if name == "sonar" else (f"{name}.vert", f"{name}.frag")):
             source = directory / filename
             target = Path(temp) / f"{filename}.qsb"
             subprocess.run([str(tool), "--qt6", "-o", str(target), str(source)],
