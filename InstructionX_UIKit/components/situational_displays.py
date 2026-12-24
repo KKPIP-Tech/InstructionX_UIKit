@@ -1978,7 +1978,7 @@ class EchoSounder(sonar.SonarHistory):
         if not data or box.isEmpty():
             label(p,area,self._info(),"text.secondary","title.md")
             return
-        self._static.draw(p,self,(self._window(),data.maximum),self._raster)
+        self._raster(p)
         for i in range(5):
             y = box.top()+box.height()*i/4
             p.setPen(pen("instrument.grid",1,True,.64))
@@ -3305,7 +3305,7 @@ class ForwardSonar(sonar.SonarHistory):
         if not data or box.isEmpty():
             label(p, area, self._info(), "text.secondary")
             return
-        self._static.draw(p, self, self._config["aspect"], self._raster)
+        self._raster(p)
         p.setPen(pen("instrument.actual", 1.5))
         p.drawLine(box.topLeft(), box.topRight())
         p.drawLine(box.topLeft(), box.bottomLeft())
@@ -3500,8 +3500,7 @@ class SideScanSonar(sonar.SonarHistory):
         wide = len(boxes) > 1
         data = self._scan
         if data is not None and not any(box.isEmpty() for box in boxes.values()):
-            self._static.draw(p, self, (self._side if not wide else "", self._config["palette"],
-                                      self._config["time_axis"]), self._raster)
+            self._raster(p)
         else:
             label(p, area, self._info(), "text.secondary")
         for i, side in enumerate(("port", "starboard")):
