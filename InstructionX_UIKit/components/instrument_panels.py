@@ -2867,14 +2867,18 @@ class _HeadUpScene(SyntheticVisionView):
         if getattr(self.parent(), "_scene", None) is self:
             self.parent()._accessible()
 
+    def _scene_tint(self):
+        return ink("instrument.outline", .68)
+
     def _draw(self, p, area):
-        panel = self.parent()
         if self.is_registered():
-            p.drawImage(area, self._surface)
+            tint = self._paint_scene(p, area)
         else:
             p.fillRect(area, ink("instrument.scope"))
-        p.fillRect(area, ink("instrument.outline", .68))
-        panel._draw_hud(p, area)
+            tint = True
+        if tint:
+            p.fillRect(area, self._scene_tint())
+        self.parent()._draw_hud(p, area)
 
 
 class HeadUpDisplay(Composite):
