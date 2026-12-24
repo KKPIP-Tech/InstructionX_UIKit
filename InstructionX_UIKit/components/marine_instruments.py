@@ -5353,3 +5353,138 @@ class WindShiftHistory(SampleCurve, DataInstrument):
                 event = self._text("shift_tack")+"  "+self._points[last][3].strftime("%H:%M")
                 label(p, QRectF(box.x()+28, box.bottom()+36, box.width()-56, 22), event, "text.secondary", "sm")
         label(p, QRectF(4, area.bottom()-44, area.width()-8, 38), self._sample_text(), weight="semibold")
+
+
+class DscCallLog(RecordRows, DataInstrument):
+    """数字选择性呼叫收件记录。保留台号字符串，浏览和展开均无应答操作。"""
+
+    call_selected = Signal(int, arguments=["index"])
+    _title = "M44"
+    _fields = {"calls": "record[]"}
+    _defaults = {"time_zone": "UTC", "sort": "newest"}
+    _choices = {"sort": ("newest", "oldest", "input")}
+    _id_column, _record_key = "calls", "mmsi"
+    _preferred, _minimum = (642, 302), (260, 226)
+    _head_height = 44
+
+    def _validate_config(self, options):
+        _zone(options["time_zone"])
+
+    def _identifiers(self):
+        seen = {}
+        now = self._now()
+        for i, row in enumerate(sequence(self._value("calls", trusted=True))):
+            if not isinstance(row, Mapping):
+                continue
+            subject = tuple(member(row.get(k), "datetime" if k == "at" else "str", now, trusted=True)[0]
+                            for k in ("mmsi", "kind", "at"))
+            rank = seen.get(subject, 0)
+            seen[subject] = rank+1
+            yield (*subject, rank), i
+
+    def _ordered(self):
+        if self._config["sort"] == "input":
+            return tuple(self._index)
+        keys = [key for key in self._index if key[2] is not None]
+        keys.sort(key=lambda key: key[2].astimezone(timezone.utc), reverse=self._config["sort"] == "newest")
+        return (*keys, *(key for key in self._index if key[2] is None))
+
+    def _changed(self, previous):
+        super()._changed(previous)
+        self._accessible()
+
+    def selected_index(self) -> int | None:
+        """当前呼叫在原始 calls 数组中的下标。"""
+        return self._index.get(self._selected)
+
+    def _selection_changed(self, key):
+        self.call_selected.emit(self._index[key])
+
+    def _time(self, key, full=False):
+        if not key[2]:
+            return self._text(self._at(key, "at", "datetime")[1])
+        stamp = key[2].astimezone(_zone(self._config["time_zone"]))
+        return stamp.strftime("%Y-%m-%d %H:%M:%S %Z" if full else "%H:%M")
+
+    def _position(self, key):
+        pt, status = self._at(key, "pos", "point")
+        if status != "valid":
+            return (self._text("dsc_absent" if status == "missing" else status),)
+        if getattr(self._entry(key).get("pos"), "reference", "") not in ("", "WGS84"):
+            return (self._text("ref_mismatch"),)
+        return coordinates(self, pt, "dd" if self._expanded else "dm")
+
+    def _identifier(self, key):
+        return key[0] or self._text(self._at(key, "mmsi", "str")[1] if key[0] is None else "missing")
+
+    def _summary(self):
+        key = self.selected_id()
+        if key is None:
+            return self._text("empty" if self.quality("calls") == "valid" else self.quality("calls"))
+        return "  ·  ".join((key[1] or self._text("unknown"), self._identifier(key),
+                            self._time(key, True), *self._position(key), self._text("dsc_readonly")))
+
+    def _wide(self):
+        return self.width() >= 524
+
+    def _boxes(self):
+        rows = super()._boxes()
+        if self._wide():
+            for box in rows.values():
+                box.setWidth(self.width()*.49-T("layout.inline.gap"))
+        return rows
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            label(p, area, self._summary(), "text.secondary")
+            return
+        w = next(iter(boxes.values())).width()
+        head = QRectF(T("layout.inline.gap"), 0, w, self._head_height)
+        label(p, head.adjusted(12, 0, -82, 0), self._text("dsc_kind")+"   ·   "+self._config["time_zone"],
+              "text.secondary", "sm", align=Qt.AlignLeft, weight="medium")
+        index = self._ordered().index(self._selected)+1
+        label(p, head.adjusted(0, 0, -6, 0), f"‹  {index} / {len(self._index)}  ›", "text.secondary",
+              "sm", align=Qt.AlignRight)
+        for key, box in boxes.items():
+            selected = key == self._selected
+            role = "instrument.actual" if selected else "text.primary"
+            if selected:
+                p.setPen(Qt.NoPen)
+                p.setBrush(ink("primary.subtle"))
+                p.drawRoundedRect(box, T("radius.md"), T("radius.md"))
+            center = QPointF(box.left()+15, box.center().y())
+            p.setPen(pen("border.strong"))
+            p.drawLine(QPointF(center.x(), box.top()), QPointF(center.x(), box.bottom()))
+            p.setPen(pen(role, 2))
+            p.setBrush(ink(role if selected else "bg.base"))
+            p.drawEllipse(disc(center, 5))
+            row = box.adjusted(32, 0, -10, 0)
+            if not self._wide():
+                row.setHeight(box.height()/2)
+                label(p, row.translated(0, row.height()), self._identifier(key), role, align=Qt.AlignLeft)
+            label(p, row.adjusted(0, 0, -64, 0), key[1] or self._text("unknown"), role, "md",
+                  align=Qt.AlignLeft, weight="semibold")
+            label(p, row, self._time(key), role, "sm", align=Qt.AlignRight)
+        key = self._selected
+        foot = QRectF(8, self.height()-46, self.width()-16, 40)
+        if self._wide():
+            panel = QRectF(self.width()*.52, 6, self.width()*.48-12, self.height()-54)
+            p.setPen(pen("border"))
+            p.drawLine(panel.topLeft(), panel.bottomLeft())
+            row = panel.adjusted(18, 0, -4, 0)
+            row.setHeight(panel.height()/6)
+            label(p, row, self._text("dsc_station"), "text.secondary", "sm", align=Qt.AlignLeft)
+            label(p, row.translated(0, row.height()), self._identifier(key), "instrument.actual",
+                  "display" if row.height() > 32 else "title.lg", align=Qt.AlignLeft, weight="semibold")
+            label(p, row.translated(0, 2*row.height()), self._time(key, True), "text.secondary", "sm",
+                  align=Qt.AlignLeft)
+            label(p, row.translated(0, 3*row.height()), self._text("dsc_position"), "text.secondary", "sm",
+                  align=Qt.AlignLeft)
+            for i, text in enumerate(self._position(key)):
+                label(p, row.translated(0, (i+4)*row.height()), text, "text.primary", "title.md",
+                      align=Qt.AlignLeft, weight="medium")
+            label(p, foot, self._text("dsc_readonly"), "text.secondary", "sm", align=Qt.AlignRight)
+        else:
+            detail = "    ".join(self._position(key))
+            label(p, foot, detail if self._expanded else self._time(key, True), "text.secondary", "sm")

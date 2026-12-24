@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "DscCallLog": {"call_selected": "点击或按上下键浏览呼叫，回车展开位置详情。未附位置时明确提示，查看记录不会自动应答。"},
     "WindShiftHistory": {"sample_selected": "拖动游标或用左右键回看各时刻的风向与受风舷，按 End 回到最新点。回看期间不停止接收数据。"},
     "RaceStartLine": {"end_selected": "点击端点或用左右键查看端点坐标，按回车查看交线预测。不能拖动旗标或重设起航时刻。"},
     "SailingPolar": {"angle_selected": "点击曲线或用左右键选取采样风角，显示该点参考速度。浏览极图不会改变当前真风角的实测标记。"},

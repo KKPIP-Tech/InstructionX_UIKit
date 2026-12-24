@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M44": ("数字选择性呼叫记录（DSC）", "Digital selective calling log"),
+    "instrument.M44.calls": ("呼叫记录", "Calls"),
+    "instrument.dsc_kind": ("呼叫类型", "Call type"),
+    "instrument.dsc_station": ("呼叫台 MMSI", "Station MMSI"),
+    "instrument.dsc_position": ("随附位置", "Included position"),
+    "instrument.dsc_absent": ("未附位置", "No position included"),
+    "instrument.dsc_readonly": ("仅查看", "Read only"),
     "instrument.M40": ("风向摆动与换舷记录", "Wind shift history"),
     "instrument.M40.samples": ("风向记录", "Samples"),
     "instrument.M40.ref": ("方向基准", "Reference"),
