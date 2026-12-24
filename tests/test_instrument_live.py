@@ -237,7 +237,46 @@ def check_avionics():
     print("[通过] 视景、平视指引、悬停与返航点配准，载具切换隔离")
 
 
+def check_family(ids):
+    for code in ids.split():
+        page, live = open_demo(code)
+        lab = page.instrument_lab
+        view = lab.view
+        live.pause()
+        required = [k for k in view._fields if not view._fields[k].endswith("?")
+                    and view.quality(k) == "valid"]
+        first = None
+        changed = False
+        for t in (0., .5, 2.3, 3.4, 4.1, 7.5, 11.4, 16., 60., 3600.):
+            packet = live._build(t)
+            if packet is None:
+                continue
+            live._publish(packet)
+            assert all(view.quality(k) == "valid" for k in required), (code, t, view._channels.states)
+            image = view.grab().toImage()
+            assert not image.isNull()
+            if first is None:
+                first = image
+            changed |= first != image
+        assert changed, (code, "仪表画面未随通道更新")
+        if lab.scenarios:
+            live.restart.click()
+            lab.choices.setCurrentIndex(1)
+            assert not live.running and live.manual
+            live.toggle.click()
+            assert live.running and lab.choices.currentIndex() == 0
+            assert all(view.quality(k) == "valid" for k in required), code
+        delete(page)
+        QApplication.processEvents()
+    print("[通过]", len(ids.split()), "个交互示例连续绘制、必填通道、场景接管与模拟重新接入")
+
+
+def check_flight_channels():
+    check_family("A09 A10 A11 A12 A14 A15 A16 A17 A19 A20 A22 A28 A29 A30 A31 A32 A33 A34 A35 A36 A37 A38 A39 A40 A41 A42 A43 A44 A45 A46 A47 A48 A49 A50")
+
+
 def main():
+    check_flight_channels()
     check_avionics()
     check_sonar_history()
     check_sweeps()
