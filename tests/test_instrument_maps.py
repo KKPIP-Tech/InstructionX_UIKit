@@ -719,7 +719,36 @@ def check_chart_cache():
     print("[通过] R14 与 B10 转向时复用图面和航线，逐像素核对、失效和释放")
 
 
+def check_embedded_chart():
+    """从宿主抓取偏离原点的海图，检查未覆盖区的斜纹和边缘是否随缓存切换漂移。"""
+    from unittest.mock import patch
+
+    from PySide6.QtWidgets import QWidget
+    from InstructionX_UIKit._instruments.maps import MapView
+    from InstructionX_UIKit.components import NauticalChartView
+    from demo.manual.examples import lessons
+
+    host = QWidget()
+    host.resize(1100, 616)
+    view = lessons()["nautical_chart_view"].build()
+    view.setParent(host)
+    view.resize(966, 420)
+    host.show()
+    try:
+        for offset in (QPoint(17, 65), QPoint(33, 12), QPoint(2, 2)):
+            view.move(offset)
+            grab(host)
+            actual = grab(host)
+            assert view._static._pixmap is not None
+            with patch.object(NauticalChartView, "_base_map", MapView._base_map):
+                assert grab(host) == actual, (offset, view.devicePixelRatioF())
+    finally:
+        delete(host)
+    print("[通过] 嵌入海图在不同偏移下的边缘、航路标注与完整绘制逐像素一致")
+
+
 def main():
+    check_embedded_chart()
     check_chart_cache()
     check_bay_outlines()
     check_static_provider()
