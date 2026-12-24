@@ -254,7 +254,37 @@ def check_m26():
     print("[通过] M26 主机温压监视")
 
 
+def check_m29():
+    page = _create("M29")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.tank_selected.connect(events.append)
+    assert view._total("FW1") == 31 and view._total("F01") == 32
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["F01"].center().toPoint())
+    assert events == ["F01"] and "LT01" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert view._numbers("F01") == (1.8,None,30,None) and view._total("F02") is None
+    assert view._total("FW1") == 31
+    lab.choices.setCurrentIndex(2)
+    assert view._numbers("FW2")[3] is None and view._total("FW1") is None
+    lab.choices.setCurrentIndex(3)
+    assert view.selected_id() == "F01" and view._total("F01") == 32
+    view.set_config(group_by="source", show_level=False)
+    assert not view._level("F01") and view._ordered()[0] == "F01"
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events[-1] == "F02" and view._total("F02") == 32
+    view.set_data({"tanks":[*lab.initial["tanks"], lab.initial["tanks"][0]]})
+    assert "F01" not in view._index and view._total("F02") is None
+    delete(page)
+    print("[通过] M29 舱柜液位与容量")
+
+
 def main():
+    check_m29()
     check_m26()
     check_m22()
     check_m19()
