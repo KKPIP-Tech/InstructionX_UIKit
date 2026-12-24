@@ -88,7 +88,62 @@ def check_b06():
     print("[通过] B06 平视显示 HUD")
 
 
+def check_b13():
+    page = _create("B13")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    page.ensureWidgetVisible(view)
+    QApplication.processEvents()
+    events = []
+    view.vehicle_selected.connect(events.append)
+    first = view.frame()
+    assert view.selected_vehicle() == "U07" and view.instrument("battery")._charge() == 76
+    assert view._map.map_transform() and view._home_point()
+    assert all(37.04 <= a <= 38.55 and -123.2 <= b <= -121.55 for a, b in view._path)
+    QTest.mouseClick(view._map, Qt.LeftButton, pos=view._map._home_pos().toPoint())
+    assert view._expanded and "H7" in view.accessibleDescription() and not events
+    view.setFocus()
+    QTest.keyClick(view, Qt.Key_Tab)
+    assert view._selector.hasFocus()
+    QTest.keyClick(view._selector, Qt.Key_Down)
+    assert events == ["U12"] and view.selected_vehicle() == "U12"
+    assert view.frame() is None and not view._path and not view._expanded and not view._map.map_transform()
+    assert not view.instrument("link")._index and not view.instrument("battery")._index
+    view.set_frame(first)
+    assert view.frame() is None and "U07" not in view.accessibleDescription()
+    QTest.qWait(485)
+    second = view.frame()
+    assert second["vehicle"] == "U12" and view.instrument("battery")._charge() == 52
+    assert view._map.map_transform().surface_id == "U12" and view._map._home_pos()
+    view.set_frame(first)
+    assert view.frame() is second and view._field("home", "home_id") == "H12"
+    lab.choices.setCurrentIndex(1)
+    assert not view._path and not view._home_point() and view._field("attitude", "roll") == 14
+    lab.choices.setCurrentIndex(3)
+    assert view._text("device_lost") in view._link_text() and view.selected_vehicle() == "U12"
+    lab.choices.setCurrentIndex(0)
+    assert view._path == second["path"]
+    view.set_config(show_home=False, orientation="track_up", trail_size=2)
+    assert not view._home_point() and len(view._path) == 2
+    view.set_provider(None)
+    assert view._map._transform() is not None and not view._map.map_transform() and not grab(view).isNull()
+    with TestCase().assertRaises(KeyError):
+        view.select_vehicle("U99")
+    view.select_vehicle("U07")
+    lab.clear()
+    QTest.qWait(450)
+    assert view.frame() is None
+    lab.restore()
+    assert view.selected_vehicle() == "U07" and view._field("home","home_id") == "H7"
+    delete(page)
+    print("[通过] B13 无人机地面站")
+
+
 def main():
+    check_b13()
     check_b06()
 
 
