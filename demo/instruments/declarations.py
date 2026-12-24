@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "RadioMagneticIndicator.set_data": "heading:deg, bearings:deg[], stations:str[], sources:str[], reference:str",
     "AirTemperature.set_data": "oat:celsius, sat:celsius, tat:celsius, probes:str[]",
     "LoadFactor.set_data": "normal_g:float, min_g:float, max_g:float, window:s",
     "MachReadout.set_data": "mach:float, limit:float?, source:str",

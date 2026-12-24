@@ -229,4 +229,7 @@ def alternatives(code, initial):
                 ("未提供峰值", {"min_g": None, "max_g": None}))
     if code == "A16":
         return (("静温探头断开", {"sat": None}), ("跨零读数", {"oat": -2, "sat": 0, "tat": 4}))
+    if code == "A19":
+        return (("一号台失锁", {"bearings": [None, 132]}),
+                ("航向失效", {"heading": None}), ("跨过北向", {"heading": 359, "bearings": [2, 351]}))
     return ()
