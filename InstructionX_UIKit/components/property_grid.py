@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from ..i18n import bind_locale, bind_text, default_text, resolve, tr, watch
 from ._model_view import (
     close_table_editor, configure_fixed_rows, notify_table_entry, table_cursor_target,
 )
@@ -160,7 +161,7 @@ class _PropertyModel(QAbstractTableModel):
     """PropertyGrid 的内部两列表格模型。"""
 
     value_changed = Signal(str, object)
-    _HEADERS = ("属性", "值")
+    _HEADERS = ("property_grid.name", "property_grid.value")
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -204,13 +205,13 @@ class _PropertyModel(QAbstractTableModel):
         if role == Qt.CheckStateRole and isinstance(entry.value, bool):
             return Qt.Checked if entry.value else Qt.Unchecked
         if role == Qt.DisplayRole:
-            return _display_value(entry.value)
+            return _display_value(entry.value, self)
         return None
 
     def headerData(self, section: int, orientation, role=Qt.DisplayRole):  # noqa: N802
         if role != Qt.DisplayRole or orientation != Qt.Horizontal:
             return None
-        return self._HEADERS[section] if 0 <= section < len(self._HEADERS) else None
+        return tr(self, self._HEADERS[section]) if 0 <= section < len(self._HEADERS) else None
 
     def flags(self, index: QModelIndex):
         flags = super().flags(index)
@@ -230,6 +231,14 @@ class _PropertyModel(QAbstractTableModel):
         if not entry.editable:
             return False
         try:
+            if isinstance(value, str) and (isinstance(entry.value, bool)
+                                           or _editor_spec(entry).kind == "bool"):
+                # 原有布尔输入别名保持有效，另接受当前界面唯一的显示名。
+                yes = tr(self, "property_grid.yes").strip().casefold()
+                no = tr(self, "property_grid.no").strip().casefold()
+                candidate = value.strip().casefold()
+                if candidate and yes != no and candidate in (yes, no):
+                    value = candidate == yes
             normalized = _coerce_editor_value(entry, value, role)
         except (TypeError, ValueError):
             return False
@@ -255,11 +264,11 @@ class _PropertyModel(QAbstractTableModel):
         return self.setData(self.index(row, 1), value, Qt.EditRole)
 
 
-def _display_value(value: object) -> str:
+def _display_value(value: object, context=None) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
-        return "是" if value else "否"
+        return tr(context, "property_grid.yes" if value else "property_grid.no")
     if isinstance(value, Enum):
         return str(value.value)
     if isinstance(value, QColor):
@@ -279,9 +288,9 @@ def _coerce_value(old: object, value: object, role: int) -> object:
             return value == Qt.Checked
         if isinstance(value, str):
             normalized = value.strip().casefold()
-            if normalized in {"true", "1", "yes", "是"}:
+            if normalized in {"true", "1", "yes", default_text("property_grid.yes")}:
                 return True
-            if normalized in {"false", "0", "no", "否"}:
+            if normalized in {"false", "0", "no", default_text("property_grid.no")}:
                 return False
             raise ValueError("布尔值格式无效")
         return bool(value)
@@ -478,7 +487,8 @@ class _PathEditor(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(int(T("space.1")))
         self.line_edit = QLineEdit(self)
-        self.button = QPushButton("浏览", self)
+        self.button = QPushButton(self)
+        bind_text(self.button, "property_grid.browse")
         self.button.clicked.connect(self._browse)
         layout.addWidget(self.line_edit, 1)
         layout.addWidget(self.button, 0)
@@ -490,7 +500,8 @@ class _PathEditor(QWidget):
         self.line_edit.setText("" if value is None else str(value))
 
     def _browse(self) -> None:
-        title = str(self._options.get("dialog_title", "选择目录" if self._kind == "directory" else "选择文件"))
+        key = "property_grid.directory" if self._kind == "directory" else "property_grid.file"
+        title = str(self._options.get("dialog_title", tr(self, key)))
         current = self.line_edit.text()
         if self._kind == "directory":
             path = QFileDialog.getExistingDirectory(self, title, current)
@@ -499,10 +510,25 @@ class _PathEditor(QWidget):
                 self,
                 title,
                 current,
-                str(self._options.get("filter", "所有文件 (*)")),
+                str(self._options.get("filter", tr(self, "property_grid.filter"))),
             )
         if path:
             self.line_edit.setText(path)
+
+
+class _BooleanEditor(QComboBox):
+    """刷新可见选项，保留正在编辑的布尔值。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.addItem("", False)
+        self.addItem("", True)
+        self._retranslate()
+        watch(self)
+
+    def _retranslate(self):
+        self.setItemText(0, tr(self, "property_grid.no"))
+        self.setItemText(1, tr(self, "property_grid.yes"))
 
 
 class _PropertyDelegate(QStyledItemDelegate):
@@ -524,36 +550,39 @@ class _PropertyDelegate(QStyledItemDelegate):
                 raise TypeError("custom factory 必须返回 QWidget")
             return editor
         if kind == "enum" or kind == "bool":
-            editor = QComboBox(parent)
-            if kind == "bool":
-                editor.addItem("否", False)
-                editor.addItem("是", True)
-            else:
+            editor = _BooleanEditor(parent) if kind == "bool" else QComboBox(parent)
+            if kind == "enum":
                 for label, value in _enum_choices(options, entry.value):
                     editor.addItem(label, value)
             editor.activated.connect(lambda *_: self.commitData.emit(editor))
             return editor
         if kind == "integer":
             editor = QSpinBox(parent)
+            bind_locale(editor)
             editor.setRange(int(options.get("minimum", -2147483647)), int(options.get("maximum", 2147483647)))
             editor.setSingleStep(max(1, int(options.get("single_step", 1))))
             return editor
         if kind == "number":
             editor = QDoubleSpinBox(parent)
+            bind_locale(editor)
             editor.setRange(float(options.get("minimum", -1e12)), float(options.get("maximum", 1e12)))
             editor.setDecimals(max(0, int(options.get("decimals", 3))))
             editor.setSingleStep(float(options.get("single_step", 0.1)))
             return editor
         if kind == "date":
             editor = QDateEdit(parent)
+            bind_locale(editor)
             editor.setCalendarPopup(bool(options.get("calendar_popup", True)))
             return editor
         if kind == "datetime":
             editor = QDateTimeEdit(parent)
+            bind_locale(editor)
             editor.setCalendarPopup(bool(options.get("calendar_popup", True)))
             return editor
         if kind == "time":
-            return QTimeEdit(parent)
+            editor = QTimeEdit(parent)
+            bind_locale(editor)
+            return editor
         if kind == "color":
             return ColorPicker(size="md", parent=parent)
         if kind in {"file", "directory"}:
@@ -575,12 +604,12 @@ class _PropertyDelegate(QStyledItemDelegate):
             elif hasattr(editor, "setValue"):
                 editor.setValue(value)
             elif hasattr(editor, "setText"):
-                editor.setText(_display_value(value))
+                editor.setText(_display_value(value, editor))
             return
         if kind in {"enum", "bool"}:
             target = editor.findData(value)
             if target < 0:
-                target = editor.findText(_display_value(value))
+                target = editor.findText(_display_value(value, editor))
             if target >= 0:
                 editor.setCurrentIndex(target)
         elif kind == "integer":
@@ -647,11 +676,11 @@ class PropertyGrid(QTableView):
         self,
         entries: Sequence[PropertyEntry] | Mapping[str, object] | None = None,
         *,
-        empty_text: str = "暂无属性",
+        empty_text: str = default_text("property_grid.empty"),
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self._empty_text = str(empty_text)
+        self._empty_text = empty_text
         self._model = _PropertyModel(self)
         self._model.value_changed.connect(self.property_changed)
         self.setModel(self._model)
@@ -688,10 +717,17 @@ class PropertyGrid(QTableView):
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
         self._model.modelReset.connect(self._update_empty_overlay)
+        watch(self)
         if entries is not None:
             self.set_entries(entries)
         else:
             self._update_empty_overlay()
+
+    def _retranslate(self):
+        # 仅更新表头与绘制内容。重置模型或发出编辑通知会丢弃未提交的输入。
+        self._model.headerDataChanged.emit(Qt.Horizontal, 0, 1)
+        self._update_empty_overlay()
+        self.viewport().update()
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
@@ -734,7 +770,7 @@ class PropertyGrid(QTableView):
 
     def empty_text(self) -> str:
         """返回当前空态文案。"""
-        return self._empty_text
+        return resolve(self, self._empty_text)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.viewport() and event.type() == QEvent.Resize:
@@ -751,7 +787,7 @@ class PropertyGrid(QTableView):
         available = max(0, viewport.width() - T("space.6"))
         self._empty_label.setText(
             self._empty_label.fontMetrics().elidedText(
-                self._empty_text, Qt.ElideRight, available
+                self.empty_text(), Qt.ElideRight, available
             )
         )
         self._empty_label.setVisible(self._model.rowCount() == 0)
