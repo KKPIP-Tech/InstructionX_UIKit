@@ -98,7 +98,110 @@ def check_demo_region():
     print("[通过] 旧金山湾局部轮廓、模拟连线、航路、锚位与雷达回放的坐标范围和包边界")
 
 
+from InstructionX_UIKit._instruments.surface import ExternalView
+from InstructionX_UIKit.components import ViewState
+
+
+class TestSurface(ExternalView):
+    _fields = {"surface_id":"str"}
+    _defaults = {"request_timeout_ms":1000}
+    _limits = {"request_timeout_ms":(1,5000)}
+
+    def _prepare_request(self):
+        return ViewState(self._request_fields((self.width(),self.height()))), None
+
+    def _validate_surface(self, state, transform):
+        return "ok" if transform is True else "view_mismatch"
+
+
+class Source(QObject):
+    ready = Signal(int,object,object)
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+        self.cancelled = []
+
+    def request(self, state, revision):
+        self.calls.append((state,revision))
+
+    def cancel(self, revision):
+        self.cancelled.append(revision)
+        self.ready.emit(revision,None,None)
+        raise RuntimeError("模拟服务不能取消")
+
+    def deliver(self, index=-1, valid=True):
+        state, revision = self.calls[index]
+        image = QImage(*(round(n*state["dpr"]) for n in state["size"]), QImage.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(state["dpr"])
+        image.fill(Qt.red)
+        self.ready.emit(revision,image,valid)
+        image.fill(Qt.black)
+
+
+def check_requests():
+    a,b = Source(),Source()
+    widget = TestSurface()
+    widget.set_view_state({"surface_id":"id"})
+    widget.set_provider(a)
+    assert not a.calls and widget.surface_status()=="waiting"
+    widget.show()
+    QApplication.processEvents()
+    assert len(a.calls)==1 and widget.surface_status()=="waiting"
+    widget.refresh_surface()
+    assert len(a.cancelled)==1 and len(a.calls)==2
+    a.deliver(0)
+    assert widget.surface_status()=="waiting"
+    widget.set_provider(b)
+    a.deliver()
+    a.ready.emit(b.calls[-1][1],None,None)
+    assert widget.surface_status()=="waiting"
+    b.deliver()
+    assert widget.surface_status()=="ok" and widget._surface.pixelColor(0,0)==Qt.red
+    b.deliver(valid=False)
+    assert widget.surface_status()=="ok"
+    widget.set_config(request_timeout_ms=1100)
+    assert len(b.calls)==2
+    widget.hide()
+    assert widget._surface is None and b.cancelled[-1]==b.calls[-1][1]
+    widget.show()
+    QApplication.processEvents()
+    b.deliver()
+    assert widget.surface_status()=="ok"
+    widget.set_provider(None)
+    assert widget.surface_status()=="no_provider"
+    widget.set_provider(a)
+    revision = a.calls[-1][1]
+    delete(widget)
+    assert revision in a.cancelled
+    delete(a)
+    delete(b)
+    print("[通过] 切换服务、拒绝旧请求与重复结果、原图隔离和销毁取消")
+    w = TestSurface()
+    p = Source()
+    w.set_provider(p)
+    w.set_view_state({"surface_id":"X"})
+    w.show()
+    QApplication.processEvents()
+    w.set_config(request_timeout_ms=35)
+    QTest.qWait(95)
+    assert w.surface_status()=="provider_timeout" and w._pending.revision is None
+    p.deliver()
+    assert w._surface is None
+    w.refresh_surface()
+    p.ready.emit(p.calls[-1][1],QImage(10,10,QImage.Format_ARGB32),True)
+    assert w.surface_status()=="view_mismatch"
+    w.refresh_surface()
+    delete(p)
+    assert w.surface_status()=="no_provider"
+    with TestCase().assertRaises(TypeError):
+        w.set_provider(object())
+    delete(w)
+    print("[通过] 超时迟到、错误分辨率和服务先销毁")
+
+
 def main():
+    check_requests()
     check_demo_region()
     check_transform()
 
