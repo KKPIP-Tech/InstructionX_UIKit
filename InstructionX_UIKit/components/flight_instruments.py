@@ -11,7 +11,7 @@ from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.bands import band_text, check_bands
-from .._instruments.indexed import IndexedSelection
+from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.radios import RadioTuner
 from .._instruments.intent import IntentEditor
 from .._instruments.zones import zone as _zone
@@ -2453,3 +2453,143 @@ class EngineOil(AxisSelection, PanelInstrument):
                           "text.secondary", "sm")
                     last = x
         label(p, QRectF(4, area.bottom()-32, area.width()-8, 32), self._working(), "text.secondary", "sm")
+
+
+class FuelConsumption(RecordRows, DataInstrument):
+    """不在组件内积分。每台的流量和累计值都由外部计量提供。"""
+
+    selection_changed = Signal(str, arguments=["engine_id"])
+    _title = "A37"
+    _fields = {"ids": "str[]", "flow": "float[]", "used": "float[]", "unit": "str", "elapsed": "s", "density_kg_l": "float?"}
+    _defaults = {"flow_max": 1200, "show_total": True, "display_unit": "source"}
+    _limits = {"flow_max": (.0001, 1e10)}
+    _choices = {"display_unit": ("source", "kg", "L")}
+    _record_key = ""
+    _preferred = (624, 268)
+    _foot_height = 62
+
+    def __init__(self, parent=None, *, clock=None):
+        self._all = True
+        super().__init__(parent, clock=clock)
+
+    def _changed(self, previous):
+        current = self._selected
+        super()._changed(previous)
+        if current is not None and current not in self._index:
+            self._all = True
+
+    def set_selected_id(self, key) -> None:
+        """选择发动机。传入空字符串返回全机汇总，不改变输入读数。"""
+        self._check_thread()
+        if key == "":
+            if not self._all:
+                self._all = True
+                self._expanded = False
+                self._accessible()
+                self.update()
+                self.selection_changed.emit("")
+            return
+        if key not in self._index:
+            raise KeyError(key)
+        before = self._all and self._selected == key
+        self._all = False
+        super().set_selected_id(key)
+        if before:
+            self._accessible()
+            self.update()
+            self.selection_changed.emit(key)
+
+    def selected_id(self):
+        """返回已选发动机编号，全机汇总时返回空字符串。"""
+        return "" if self._all else self._selected
+
+    def _step(self, delta):
+        if self._all and self._index:
+            self.set_selected_id(tuple(self._index)[0 if delta > 0 else -1])
+        else:
+            super()._step(delta)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.set_selected_id("")
+            return
+        super().keyPressEvent(event)
+
+    def _units(self):
+        incoming = self._value("unit", trusted=True)
+        source = {"kg": "kg", "kg/h": "kg", "L": "L", "l": "L", "L/h": "L"}.get(incoming)
+        unit = self._config["display_unit"]
+        return source, source if unit == "source" else unit
+
+    def _reading(self, key, field):
+        value, status = self._at(key, field)
+        if status != "valid" or value is None:
+            return None, status
+        source, unit = self._units()
+        if not source or value < 0:
+            return None, "invalid"
+        raw = sequence(self._value(field))[self._index[key]]
+        declared = getattr(raw, "unit", "") or self._channels.readings[field].unit
+        expected = source+("/h" if field == "flow" else "")
+        if declared and declared.lower().replace("_", "/") != expected.lower():
+            return None, "invalid"
+        if source != unit:
+            density = self._value("density_kg_l", trusted=True)
+            if density is None or density <= 0:
+                return None, "density_required"
+            value = value/density if source == "kg" else value*density
+            if not finite(value):
+                return None, "invalid"
+        return value, status
+
+    def _amount(self, key, field):
+        value, state = self._reading(key, field)
+        return self._with_unit(value, field) if value is not None else self._text(state)
+
+    def _with_unit(self, value, field):
+        unit = self._units()[1]
+        suffix = self._text("unit."+unit, unit)
+        if field == "flow":
+            suffix += "/"+self._text("unit_hour")
+        return f"{value:.7g} "+suffix
+
+    def _sum(self, field):
+        if not self._index or len(self._index) != len(sequence(self._value("ids"))):
+            return self._text("incomplete")
+        values = [self._reading(key, field)[0] for key in self._index]
+        return self._text("incomplete") if None in values else self._with_unit(sum(values), field)
+
+    def _heading(self):
+        return self._name("flow")+"   /   "+self._name("used")
+
+    def _totals(self):
+        if self._all:
+            return "   ·   ".join((self._text("total"), self._sum("flow"), self._sum("used")))
+        return "   ·   ".join((self._selected, self._amount(self._selected, "flow"),
+                              self._amount(self._selected, "used")))
+
+    def _summary(self):
+        return self._totals()+" · "+self._describe("elapsed")
+
+    def _draw_row(self, p, row, key, selected):
+        role = "instrument.actual" if not self._all and selected else "text.primary"
+        w = row.width()
+        h = row.height() if w >= 460 else row.height()/2
+        line = QRectF(row.x(), row.y(), w, h)
+        label(p, line.adjusted(0, 0, -w*.82, 0), key, role, align=Qt.AlignLeft, weight="semibold")
+        value, _ = self._reading(key, "flow")
+        right = 240 if w >= 460 else 114
+        bar = QRectF(row.x()+w*.19, line.center().y()-5, w*.81-right, 10)
+        rail(p, bar, value, 0, self._config["flow_max"], role="instrument.actual", filled=True)
+        label(p, QRectF(bar.right()+2, line.y(), 110, h), self._amount(key, "flow"), role,
+              align=Qt.AlignRight, weight="medium")
+        used = (line.adjusted(w-118, 0, 0, 0) if w >= 460 else line.translated(0, h))
+        label(p, used, (self._name("used")+"  " if w < 460 else "")+self._amount(key, "used"),
+              role, align=Qt.AlignRight, weight="medium")
+
+    def _draw_footer(self, p, box):
+        line = box.adjusted(0, 0, 0, -box.height()/2)
+        if self._config["show_total"] or not self._all:
+            label(p, line, self._totals(), weight="semibold")
+        label(p, line.translated(0, line.height()), self._name("elapsed")+" "+self._format("elapsed"),
+              "text.secondary", "sm")

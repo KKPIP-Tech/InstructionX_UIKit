@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A37": ("耗油率与累计耗油（FF）", "Fuel consumption"),
+    "instrument.A37.ids": ("发动机", "Ids"),
+    "instrument.A37.flow": ("瞬时耗油率", "Flow"),
+    "instrument.A37.used": ("累计耗油", "Used"),
+    "instrument.A37.unit": ("输入单位", "Unit"),
+    "instrument.A37.elapsed": ("计量时长", "Elapsed"),
+    "instrument.A37.density_kg_l": ("燃油密度", "Density kg l"),
+    "instrument.total": ("合计", "Total"),
+    "instrument.incomplete": ("不完整", "Incomplete"),
+    "instrument.density_required": ("缺少有效密度", "Valid density required"),
+    "instrument.unit_hour": ("h", "h"),
     "instrument.A36": ("滑油压力与温度（OIL）", "Engine oil"),
     "instrument.A36.engine": ("发动机", "Engine"),
     "instrument.A36.pressure": ("压力", "Pressure"),

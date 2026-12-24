@@ -887,3 +887,20 @@ def engine_oil():
     view.set_config(pressure_unit="psi", oil_bands={"pressure": (38, 82), "temperature": (56, 112)})
     view.set_frame({"engine": "L", "pressure": 58, "temperature": 87})
     return view
+
+
+def fuel_consumption():
+    """对比各发动机当前耗油率与同一计量起点以来的累计用油量。
+
+    点发动机编号或按上下键选行，突出该台的流量与累计耗量。按 Esc 回到全机汇总，计量不中断。
+
+    质量与体积换算须有密度。累计耗量不能直接替代油箱实测量。
+    """
+    from InstructionX_UIKit.components import FuelConsumption
+
+    view = FuelConsumption()
+    view.resize(616, 248)
+    view.set_config(flow_max=1200, show_total=True)
+    view.set_data({"ids": ["L", "R"], "flow": [840, 815], "used": [630, 615],
+                   "unit": "kg", "elapsed": 2700})
+    return view

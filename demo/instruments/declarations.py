@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "FuelConsumption.set_data": "ids:str[], flow:float[], used:float[], unit:str, elapsed:s, density_kg_l:float?",
     "EngineOil.set_frame": "engine:str, pressure:psi, temperature:celsius",
     "TurbineTemperature.set_data": "engine:str, probe:str, temperature:celsius, phase:str, limit:celsius?",
     "TurbineSpeed.set_data": "engine:str, rotors:str[], speeds:pct[], limits:pct[], refs:rpm[]",

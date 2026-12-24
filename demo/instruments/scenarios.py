@@ -107,4 +107,7 @@ def alternatives(code, initial):
         return (("低压高温", {"pressure": 22, "temperature": 134}),
                 ("仅压力失效", {"pressure": Reading(quality="invalid")}),
                 ("仅温度失效", {"temperature": None}))
+    if code == "A37":
+        return (("体积输入", {"unit": "L", "flow": [1050, 1018.75], "used": [787.5, 768.75], "density_kg_l": .8}),
+                ("缺少右发累计量", {"used": [630, None]}), ("流量归零", {"flow": [0, 0]}))
     return ()

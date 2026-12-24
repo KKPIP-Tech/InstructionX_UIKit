@@ -48,6 +48,7 @@ from .flight_instruments import FlightTrim
 from .flight_instruments import TurbineSpeed
 from .flight_instruments import TurbineTemperature
 from .flight_instruments import EngineOil
+from .flight_instruments import FuelConsumption
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation
