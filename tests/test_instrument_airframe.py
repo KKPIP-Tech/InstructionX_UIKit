@@ -1,0 +1,76 @@
+# -*- coding: utf-8 -*-
+"""动力与机体通道的量纲、设备绑定与只读选择"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from unittest import TestCase
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
+from InstructionX_UIKit._instruments.drawing import ink
+from InstructionX_UIKit.components import Reading
+from demo.instruments.catalog import _create
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def grab(widget):
+    QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def color(img, x, y):
+    dpr = img.devicePixelRatio()
+    return img.pixelColor(round(x*dpr), round(y*dpr))
+
+
+def check_a30():
+    page = _create("A30")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    initial = view.data()
+    seen = []
+    view.selection_changed.connect(seen.append)
+    view.set_config(axis_order=("pitch", "yaw", "roll"))
+    QTest.keyClick(view, Qt.Key_Down)
+    assert seen == ["yaw"] and view.selected_axis() == "yaw" and view._neutral("yaw") == 0
+    QTest.mouseMove(view, view._rows()["pitch"].center().toPoint())
+    assert view.selected_axis() == "pitch" and view._neutral("pitch") == 10
+    assert view.data() is initial
+    view.set_texts(pitch_low="NEG", pitch_high="POS")
+    assert "NEG / POS" in view._info()
+    lab.choices.setCurrentIndex(1)
+    assert view._neutral("roll") == -3 and view._neutral("yaw") == 6
+    lab.choices.setCurrentIndex(2)
+    assert view._value("roll") is None and view._value("pitch") == 24
+    view.set_data(dict(initial) | {"neutral": [10, None, -4]})
+    assert view._neutral("roll") is None and view._neutral("yaw") == -4
+    with TestCase().assertRaises(ValueError):
+        view.set_config(axis_order=("pitch", "pitch", "roll"))
+    delete(page)
+    print("[通过] A30 三轴配平指示（TRIM）")
+
+
+def main():
+    check_a30()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        ThemeManager.instance().apply(app)
+        main()
