@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A12": ("无线电高度表（RAD ALT）", "Radio altimeter"),
+    "instrument.A12.height": ("地表上方高度", "Height"),
+    "instrument.A12.sensor": ("测高源", "Sensor"),
+    "instrument.A12.in_range": ("信号在量程内", "In range"),
+    "instrument.out_of_range": ("范围外", "Out of range"),
     "instrument.A11": ("迎角指示器（AoA）", "Angle of attack"),
     "instrument.A11.angle": ("迎角", "Angle"),
     "instrument.A11.ratio": ("标定比例", "Ratio"),

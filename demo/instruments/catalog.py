@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A12": ("radio_altimeter", "RadioAltimeter", "无线电高度表（RAD ALT）", ("A03", "A21")),
     "A11": ("angle_of_attack", "AngleOfAttack", "迎角指示器（AoA）", ("A02", "A39")),
     "C09": ("replay_timeline", "ReplayTimeline", "多通道回放条", ("C05", "C07")),
     "C04": ("source_status", "SourceStatus", "数据源与质量", ("C03", "C07")),

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "RadioAltimeter.set_data": "height:ft, sensor:str, in_range:bool",
     "AngleOfAttack.set_data": "angle:deg?, ratio:float?, config_id:str, probe:str",
     "ReplayTimeline.set_data": "duration:s, cursor:s, rate:float, paused:bool, tracks:str[], gaps:{track:str, start:s, end:s}[], markers:s[]",
     "SourceStatus.set_data": "channels:{key:str, device:str, age:s, ttl:s, state:str, reason:str?, previous:str?}[]",

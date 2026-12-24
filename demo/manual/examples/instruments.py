@@ -668,3 +668,19 @@ def angle_of_attack():
     view.set_config(scale="degrees", calibration_id="FLAP 10", bands=bands)
     view.set_data({"angle": 7.5, "config_id": "FLAP 10", "probe": "AOA 1"})
     return view
+
+
+def radio_altimeter():
+    """读取无线电测高源给出的地表上方高度，确认读数是否落在可测范围内。
+
+    只读。聚焦时附报测高源、量程及信号状态。超量程后隐藏测距端点，明确显示范围外。
+
+    超出探测范围与零英尺明确区分。气压高度不可代填。
+    """
+    from InstructionX_UIKit.components import RadioAltimeter
+
+    view = RadioAltimeter()
+    view.resize(544, 258)
+    view.set_config(range_ft=2500, show_ground=True)
+    view.set_data({"height": 380, "sensor": "RA 1", "in_range": True})
+    return view

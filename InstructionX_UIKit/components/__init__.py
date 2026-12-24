@@ -35,6 +35,7 @@ from .instrument_controls import GnssStatus
 from .instrument_controls import SourceStatus
 from .instrument_controls import ReplayTimeline
 from .flight_instruments import AngleOfAttack
+from .flight_instruments import RadioAltimeter
 from .alert import Alert
 from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool
