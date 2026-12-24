@@ -293,4 +293,7 @@ def alternatives(code, initial):
     if code == "R13":
         return (("精度不足", {"accuracy": 190}), ("位置缺测", {"own": None}), ("周期不匹配", {"cycle": "DEMO-2"}),
                 ("机场无覆盖", {"airport": "UNKNOWN", "own": None, "surface_id": "empty"}))
+    if code == "C05":
+        return (("暂停快照", {"state": "paused"}), ("跨到翌日", {"zone": "UTC+10:00", "utc": initial["utc"].replace(hour=22)}),
+                ("系统挂钟", {"clock": "wall", "state": "paused"}), ("倒计时未设置", {"remaining": None}))
     return ()

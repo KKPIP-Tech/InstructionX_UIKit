@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、168 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、169 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、206 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、207 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2498,6 +2498,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `zone_requested(key: str, vertices: list, version: int)`。拖动或用方向键微调手柄，Esc 取消，确认后提交编辑意图。外部确认前保持原区域。
 
 WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键选顶点，方向键微调或拖动手柄。Esc 撤销未提交草稿，回车只发 `zone_requested`。同版等待时不可重复提交。宿主用更新版本的 `set_data` 回报实况，或用 `reject_request(id, version)` 退回。可用 `selected_zone()`、`draft_vertices()`、`is_pending()` 检查。
+
+#### InstrumentClock · 世界时与航程计时（C05）
+
+同时查看世界时、当地时间、航程耗时与倒计时，明确目前使用的时钟及暂停状态。
+
+- 使用 `set_data(DataMap)` 发布 `utc:datetime, zone:str, elapsed:s, remaining:s?, state:str, clock:str`。
+- 用 `set_config(show_seconds=True, use_24h=True)` 配置显示。
+- `timer_requested(action: str)`。点击计时区切换查看经过或剩余时间，按空格只向宿主请求暂停或继续，状态以回传的时钟为准。
+
+`utc` 必须含时区，`zone` 支持 `local`、`UTC`、固定 UTC 偏移和本机可用的时区名。跨日用相对 UTC 日期的有符号日差表示。`clock` 可为 `sim` 或 `wall`。空格触发 `pause`、`resume` 意图，宿主回传 `running`、`paused` 状态和同一时钟的计时值。
 
 ## 5. 布局用法
 
