@@ -284,4 +284,6 @@ def alternatives(code, initial):
     if code == "M41":
         return (("视觉提醒", {"phase": "visual", "remaining": 14}), ("通信中断", {"online": False}),
                 ("二级提醒", {"phase": "stage2", "remaining": 10}), ("设备故障", {"fault": True}))
+    if code == "M42":
+        return (("历史回放", {"mode": "replay"}), ("存储故障", {"storage_fault": True}), ("通信中断", {"online": False}))
     return ()

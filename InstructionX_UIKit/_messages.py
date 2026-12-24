@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M42": ("航行数据记录仪状态（VDR）", "Voyage recorder status"),
+    "instrument.M42.mode": ("工作模式", "Mode"),
+    "instrument.M42.channels": ("记录通道", "Channels"),
+    "instrument.M42.written_at": ("写入时刻", "Written at"),
+    "instrument.M42.storage_fault": ("存储故障", "Storage fault"),
+    "instrument.M42.online": ("通信状态", "Online"),
+    "instrument.vdr_record": ("记录中", "Recording"),
+    "instrument.vdr_replay": ("回放中", "Replay"),
+    "instrument.vdr_storage": ("存储", "Storage"),
+    "instrument.vdr_gaps": ("缺失区间", "Gaps"),
+    "instrument.vdr_ok": ("连续", "Complete"),
+    "instrument.vdr_interrupted": ("曾中断", "Interrupted"),
     "instrument.M41": ("驾驶台值班报警状态（BNWAS）", "Bridge watch status"),
     "instrument.M41.mode": ("工作模式", "Mode"),
     "instrument.M41.phase": ("当前阶段", "Phase"),
