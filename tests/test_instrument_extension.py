@@ -106,7 +106,36 @@ def check_a15():
     print("[通过] A15 法向过载表（G）")
 
 
+def check_a16():
+    page = _create("A16")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == ["sat"] and "ADC1" in view._summary()
+    a = grab(view)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert view._format("sat") == "-4 °F" and view._format("tat") == "+21.2 °F"
+    assert view.data()["sat"] == -20 and grab(view) != a
+    lab.choices.setCurrentIndex(1)
+    assert view.quality("sat") == "missing" and view._format("tat") == "+21.2 °F"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["tat"].center().toPoint())
+    assert events[-1] == "tat" and "T2" in view._summary()
+    view.set_data(dict(oat=Reading(35, unit="°F"), sat=-20, tat=0, probes=["P0", None, "P2"]))
+    assert view.quality("oat") == "invalid" and view._format("tat") == "+32 °F"
+    assert view._probe("sat") == view._text("missing") and view._probe("tat") == "P2"
+    view.set_config(unit="C")
+    assert view._format("tat") == "+0 °C"
+    delete(page)
+    print("[通过] A16 大气温度表（OAT/SAT/TAT）")
+
+
 def main():
+    check_a16()
     check_a15()
     check_a13()
 
