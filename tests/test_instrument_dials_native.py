@@ -98,6 +98,9 @@ def dial(app, code, field, values, *, local=True):
             view.show()
             assert QTest.qWaitForWindowExposed(view, 5000)
             QTest.qWait(120)
+            if code == "M02" and i == 2:
+                view._select(1)
+                QTest.qWait(100)
             for value in values:
                 updates = value if isinstance(value, tuple) else (value,)
                 packets = [dict(base, **(x if isinstance(x, dict) else {field: x})) for x in updates]
@@ -128,6 +131,10 @@ def main():
             {"turn_indication": None, "turn_rate": -2}, {"turn_indication": .2, "slip": .2}))
         dial(app, "A06", "vertical_speed", (900, -920, 3000, (-87, 10, 0), None,
              {"vertical_speed": 351, "selected_rate": -491}, {"vertical_speed": -351, "selected_rate": 901}))
+        dial(app, "M02", "speed_over_ground", (0, 7.8, 25, -1, None, {
+            "speed_over_ground": 7.8, "speed_through_water": 0, "stw_source": "备用通道"}))
+        dial(app, "M05", "depth", (4., 3., {"depth": 6., "reference": "waterline"},
+             {"depth": 5.5, "reference": "transducer"}, None, 2.4))
         for code in ("A05", "M01"):
             dial(app, code, "heading", (0, 359, 1, 87, None, 63), local=False)
 
