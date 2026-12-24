@@ -82,6 +82,12 @@ def main():
     set_translations({"chat.edit": "修改", "chat.send": "提交", "chat.tokens": "{tokens} 个"}, root=chat)
     assert user._action_buttons["edit"].accessibleName() == "修改"
     assert chat.send_button.text() == "提交" and "17 个" in chat._stats_text(second)
+    set_translations({"chat.tokens": "", "chat.elapsed": "", "chat.separator": " | ",
+                      "chat.speed": "{speed:.1f} units", "chat.copy": "Duplicate"}, root=chat)
+    assert chat._stats_text(second) == "自定义 | 8.5 units"
+    last = chat.add_message("user", "新消息")
+    assert chat._bubbles[last]._action_buttons["copy"].toolTip() == "Duplicate"
+    assert chat._stats_text(last) == ""
     assert chat.input_edit.toPlainText() == "草稿" and user.edit_text() == "内容"
     assert chat._messages[first]["content"] == "用户" and chat._messages[second]["content"] == "回答"
     delete(root)

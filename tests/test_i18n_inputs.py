@@ -73,6 +73,21 @@ def main():
     assert picker._button.text() == "请选择"
     assert transfer._target_title.text() == "" and transfer._source_title.text() == "Source"
     assert filters.search_input().placeholderText() == "Filter"
+
+    picker.set_options([{"value": 1, "label": "A", "children": [{"value": 2, "label": "B"}]}])
+    assert picker.set_path([1, 2])
+    set_translations({"cascader.separator": " > "}, root=picker)
+    assert picker._button.text() == "A > B" and picker.path() == [1, 2]
+    picker._select([(1, "C"), (2, "D")])
+    assert picker._button.text() == "C > D"
+    set_translations({"pagination.number": "Page {page}", "pagination.ellipsis": "more"}, root=pager)
+    pager.set_total(3000)
+    pager.set_current(17)
+    assert {"Page 17", "more"} <= {w.text() for w in pager._page_widgets}
+    for w in pager._page_widgets:
+        assert w.width() >= w.fontMetrics().horizontalAdvance(w.text())
+    next(w for w in pager._page_widgets if w.text() == "Page 18").click()
+    assert pager.current() == 18 and "Page 19" in {w.text() for w in pager._page_widgets}
     delete(host)
     print("[通过] 不重跑校验器、不重置选择与用户输入，支持分语言模板和显式空文案")
 
