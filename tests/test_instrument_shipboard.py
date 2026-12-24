@@ -343,7 +343,44 @@ def check_m33():
     print("[通过] M33 艏艉吃水与纵倾")
 
 
+def check_m34():
+    page = _create("M34")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.sample_selected.connect(events.append)
+    assert view.selected_index() == 6 and view._text("measured") in view._sample_text()
+    assert "11:00" in view._note() and "17:00" in view._note()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == [7] and view._text("forecast") in view._sample_text()
+    QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(view._x(view._points[3][0])), round(view._plot().center().y())))
+    assert events[-1] == 3
+    lab.choices.setCurrentIndex(1)
+    assert view._text("unknown") in view._heading() and view.selected_index() == 6
+    QTest.keyClick(view, Qt.Key_End)
+    lab.choices.setCurrentIndex(2)
+    assert view.selected_index() == 6 and "T04" in view._heading() and "MSL" in view._heading()
+    view.set_config(time_zone="UTC-07:00")
+    assert "07:00" in view._sample_text() and "10:00" in view._note()
+    img = grab(view)
+    view.set_config(show_extrema=False)
+    assert not view._note() and img != grab(view)
+    rows = list(view.data()["samples"])
+    rows[3] = dict(rows[3], height=None)
+    rows[5] = dict(rows[5], forecast=None)
+    view.set_data(dict(view.data()) | {"samples": rows})
+    assert (2,3) not in tuple(view._segments()) and (4,5) not in tuple(view._segments())
+    view.set_data({"station": "T08", "samples": []})
+    assert view.selected_index() is None and not view._points
+    delete(page)
+    print("[通过] M34 潮位与高低潮时刻")
+
+
 def main():
+    check_m34()
     check_m33()
     check_m31()
     check_m28()
