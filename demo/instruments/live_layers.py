@@ -4,6 +4,8 @@
 from datetime import timedelta
 from math import cos, degrees, sin
 
+import numpy as np
+
 from InstructionX_UIKit._instruments.geo import destination
 
 from .motion import change
@@ -11,6 +13,26 @@ from .motion import change
 
 def instrument_driver(code, view, layer):
     """所有数据都从该窗口自己的示例取初值，保留使用者操作的指令与选中项。"""
+    if code in ("R04", "R18", "R19"):
+        # 只发布雷达本身的回波。标绘线、活动原点、手柄和待确认区域始终归用户。
+        frame = view.echo_frame()
+        beams, gates = 720, 192
+        valid = np.ones((beams, gates), dtype=bool)
+        offsets = np.arange(-6, 7)
+
+        def scan(t):
+            cells = np.zeros((beams, gates), dtype=np.uint8)
+            for angle, distance in ((42+16*sin(.48*t), 3.6+.75*sin(.38*t)),
+                                    (252+13*sin(.66*t), 1.65+.58*sin(.51*t)),
+                                    (116+13*cos(.37*t), 2.2+.72*cos(.48*t)),
+                                    (322+19*sin(.26*t), 3.7+.92*cos(.39*t))):
+                row = round((angle-frame["heading"])*beams/360)
+                gate = round(distance*gates/frame["range"])
+                cells[(row+offsets) % beams, gate-3:gate+4] = 1
+                cells[(row+offsets[3:-3]) % beams, gate-1:gate+2] = 3
+            return change(frame, valid=valid, intensity=cells)
+
+        return scan, 32, view.set_echo_frame
     if code == "R03":
         tracks = layer.targets()
 
