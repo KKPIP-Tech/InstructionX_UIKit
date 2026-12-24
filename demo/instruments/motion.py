@@ -79,6 +79,13 @@ _DRIVERS = {
 
 def simulation(code, base):
     """按原始样本创建本页独有的生成函数，第二项为刷新间隔（毫秒）。"""
+    if code.startswith("M"):
+        from .live_sailing import ROUTE, SAILING, route, sailing
+        if code in ROUTE:
+            interval = {"M12": 250, "M15": 200, "M34": 200}.get(code, 16)
+            return (lambda t: route(code, base, t)), interval
+        if code in SAILING:
+            return (lambda t: sailing(code, base, t)), 250 if code == "M40" else 16
     if code.startswith("A"):
         from .live_flight import ENGINES, NAVIGATION, SYSTEMS, engines, navigation, systems
         if code in NAVIGATION:
