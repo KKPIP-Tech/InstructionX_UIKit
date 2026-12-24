@@ -110,6 +110,8 @@ class Submission:
             self.connection = self.view.frameSubmitted.connect(self.submitted)
 
     def _matches(self):
+        if self.load.code in ("B01", "B02", "B03"):
+            return self.view.painted_frame is self.load.view.frame()
         if self.load.radar:
             return self.radar._grid is not None and self.view._state.uploaded is self.radar._grid
         if self.load.code in ("R12", "B06"):
