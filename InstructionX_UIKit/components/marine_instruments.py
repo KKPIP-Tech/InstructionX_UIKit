@@ -24,7 +24,7 @@ from .._instruments.scales import rail
 from .._instruments.systems import breaker, tank, valve
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
-from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
+from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, segment_distance, ticks
 from .._instruments.readouts import readout, split
 from ..theme import T
 
@@ -4688,13 +4688,6 @@ class SailingLaylines(DataLayer):
         self._update()
         self.tack_selected.emit(side)
 
-    @staticmethod
-    def _distance(pos, start, end):
-        ab = end-start
-        t = QPointF.dotProduct(pos-start, ab)/max(1.e-9, QPointF.dotProduct(ab, ab))
-        offset = pos-start-ab*max(0, min(t, 1))
-        return hypot(offset.x(), offset.y())
-
     def _input(self, event):
         if event.type() not in (QEvent.KeyPress, QEvent.MouseButtonPress):
             return False
@@ -4711,7 +4704,7 @@ class SailingLaylines(DataLayer):
                 self._select(side)
                 return True
         elif event.button() == Qt.LeftButton:
-            distances = [(self._distance(event.position(), a, b), side)
+            distances = [(segment_distance(event.position(), a, b), side)
                          for side, pts in self._shown(lines) for a, b in zip(pts, pts[1:])]
             distance, side = min(distances)
             if distance <= self._host()._hit_size()/2:
@@ -4766,3 +4759,193 @@ class SailingLaylines(DataLayer):
         if not names or face.width() > 430:
             names.append(self._name("model_at")+"  "+self._when("model_at"))
         label(p, box, "   ·   ".join(names), "text.primary", "sm", weight="medium")
+
+
+class SailingPolar(DataInstrument):
+    """按有符号真风角绘制左右舷独立极图。参考点、实测值和外部目标互相独立。"""
+
+    angle_selected = Signal(float, arguments=["angle"])
+    _title = "M38"
+    _fields = {"version": "str", "tws": "kt", "twa": "deg", "actual": "kt", "target": "kt?", "curve": "record[]"}
+    _defaults = {"max_kn": 10, "rings": 4}
+    _limits = {"max_kn": (.01, 10000), "rings": (1, 12)}
+    _preferred = (635, 360)
+    _minimum = (236, 226)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._points = {}
+        self._segments = ()
+        self._selected = None
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        if type(candidate["rings"]) is not int:
+            raise ValueError("环数应为整数")
+
+    def _changed(self, previous):
+        ring = {}
+        split_at = set()
+        for row in sequence(self._value("curve", trusted=True)):
+            if not isinstance(row, Mapping):
+                continue
+            angle = member(row.get("angle"), "deg", self._now(), trusted=True)[0]
+            speed = member(row.get("speed"), "kt", self._now(), trusted=True)[0]
+            if angle is None or not -180 <= angle <= 180:
+                continue
+            if angle in ring or speed is None or speed < 0:
+                split_at.add(angle)
+            else:
+                ring[angle] = speed
+        keys = sorted(set(ring) | split_at)
+        self._points = {a: ring[a] for a in keys if a not in split_at}
+        self._segments = tuple((a, b) for a, b in zip(keys, keys[1:])
+                               if a in self._points and b in self._points and not a < 0 < b)
+        if self._selected not in self._points:
+            self._selected = None
+        self._accessible()
+
+    def _angle(self):
+        angle = self._value("twa", trusted=True)
+        if angle is not None and -180 <= angle <= 180:
+            return angle
+
+    def _speed(self, field):
+        value = self._value(field, trusted=True)
+        if value is None or value < 0:
+            return None
+        if field == "target":
+            angle = self._angle()
+            if (angle is None or not self._value("version", trusted=True)
+                    or angle not in self._points and not any(a < angle < b for a, b in self._segments)):
+                return None
+        return value
+
+    def _format(self, field):
+        if field == "twa" and self._angle() is None:
+            return self._text("out_of_range" if self.quality(field) == "valid" else self.quality(field))
+        if field in ("target", "actual", "tws"):
+            speed = self._speed(field)
+            if speed is None:
+                if self.quality(field) not in ("valid", "missing"):
+                    return self._text(self.quality(field))
+                return self._text("polar_none" if field == "target" else "invalid")
+            return f"{speed:g} "+self._unit(field)
+        return super()._format(field)
+
+    def _inspection(self):
+        if self._selected is None:
+            return self._format("version")+"   ·   "+self._text("range")+"  "+str(self._config["max_kn"])+" "+self._unit("actual")
+        return (self._text("polar_sample")+f"  {self._selected:+g}"+self._unit("twa")+
+                f"   ·   {self._points[self._selected]:g} "+self._unit("actual"))
+
+    def _summary(self):
+        return "   ·   ".join([self._inspection(), *(self._describe(k) for k in ("tws", "twa", "actual", "target"))])
+
+    def _layout_chart(self):
+        area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
+        if area.width() >= 436:
+            face, cells, _ = split(area, 4, side=188, breakpoint=436)
+            plot = face.adjusted(0, 28, 0, 0)
+            return face, cells, (plot.center(), min(plot.width()-86, plot.height()-44)/2)
+        rows = area.adjusted(0, 30, 0, 0)
+        h = rows.height()/4
+        return area, [QRectF(rows.x(), rows.y()+i*h, rows.width(), h) for i in range(4)], None
+
+    def _select(self, angle):
+        self._selected = angle
+        self._accessible()
+        self.update()
+        if angle is not None:
+            self.angle_selected.emit(float(angle))
+
+    def _point(self, center, radius, angle, speed):
+        return polar(center, radius*min(1, speed/self._config["max_kn"]), angle)
+
+    def mousePressEvent(self, event):
+        _, _, chart = self._layout_chart()
+        if event.button() == Qt.LeftButton and chart and self._points and not self._details:
+            def distance(a):
+                d = self._point(*chart, a, self._points[a])-event.position()
+                return hypot(d.x(), d.y())
+            best = min(self._points, key=distance)
+            if distance(best) <= self._hit_size()/2:
+                self._select(best)
+                return
+            angle, _ = bearing_distance(chart[0], event.position())
+            angle = angle if angle <= 180 else angle-360
+            for a, b in self._segments:
+                if a <= angle <= b:
+                    start, end = (self._point(*chart, x, self._points[x]) for x in (a, b))
+                    if segment_distance(event.position(), start, end) <= self._hit_size()/2:
+                        self._select(min((a, b), key=distance))
+                        return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self._selected is not None and not self._details:
+            return self._select(None)
+        if event.key() in (Qt.Key_Left, Qt.Key_Right) and self._points and not self._details:
+            angles = tuple(self._points)
+            if self._selected is None:
+                return self._select(min(angles, key=lambda a: abs(a-(self._angle() or 0))))
+            step = 1 if event.key() == Qt.Key_Right else -1
+            return self._select(angles[(angles.index(self._selected)+step)%len(angles)])
+        super().keyPressEvent(event)
+
+    def _plot(self, p, c, r):
+        p.setPen(pen("instrument.grid", opacity=.65))
+        p.setBrush(Qt.NoBrush)
+        rings = self._config["rings"]
+        for i in range(1, rings+1):
+            p.drawEllipse(disc(c, r*i/rings))
+        for a in range(0, 360, 30):
+            p.setPen(pen("instrument.grid", opacity=.65))
+            p.drawLine(c, polar(c, r, a))
+            if a % 90 == 0:
+                center = polar(c, r+(23 if a%180 else 11), a)
+                value = (f"{a:g}" if a in (0, 180) else "+90" if a == 90 else "−90")
+                label(p, QRectF(center.x()-22, center.y()-10, 44, 20), value+self._unit("twa"), "text.secondary", "sm")
+        pts = {a: self._point(c, r, a, v) for a, v in self._points.items()}
+        p.setPen(pen("instrument.selected", 2))
+        for a, b in self._segments:
+            p.drawLine(pts[a], pts[b])
+        for a, pt in pts.items():
+            if self._points[a] > self._config["max_kn"]:
+                marker(p, pt, a+180, 0, 4, role="instrument.draft")
+                p.setPen(pen("instrument.selected", 2))
+            else:
+                p.drawPoint(pt)
+        angle = self._angle()
+        if angle is not None:
+            p.setPen(pen("instrument.actual", 1.5))
+            p.drawLine(c, polar(c, r, angle))
+            for key, role in (("target", "instrument.selected"), ("actual", "instrument.actual")):
+                speed = self._speed(key)
+                if speed is None:
+                    continue
+                pt = self._point(c, r, angle, speed)
+                p.setPen(pen(role, 2.4))
+                p.setBrush(ink("bg.base"))
+                if key == "target":
+                    p.drawPolygon(QPolygonF([polar(pt, 8, a) for a in (0, 90, 180, 270)]))
+                else:
+                    p.drawEllipse(disc(pt, 5))
+                if speed > self._config["max_kn"]:
+                    marker(p, c, angle, r+6, 4, role="instrument.draft")
+        if self._selected in pts:
+            p.setPen(pen("focus", 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(disc(pts[self._selected], 11))
+
+    def _draw(self, p, area):
+        face, cells, chart = self._layout_chart()
+        label(p, QRectF(face.x(), face.y(), face.width(), 26), self._inspection(),
+              "focus" if self._selected is not None else "text.secondary", "sm", weight="medium")
+        if chart:
+            self._plot(p, *chart)
+        for cell, field in zip(cells, ("tws", "twa", "target", "actual")):
+            role = {"actual": "instrument.actual", "target": "instrument.selected"}.get(field, "text.primary")
+            if field == "target" and self.quality(field) == "missing":
+                label(p, cell, self._text("polar_none"), "text.secondary")
+            else:
+                readout(self, p, cell, field, wide=bool(chart), role=role)

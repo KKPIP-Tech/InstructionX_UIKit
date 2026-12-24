@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SailingPolar": {"angle_selected": "点击曲线或用左右键选取采样风角，显示该点参考速度。浏览极图不会改变当前真风角的实测标记。"},
     "SailingLaylines": {"tack_selected": "点击线段或按左右键选受风舷，突出对应折点和时刻。模型过期后撤下预测线，不改变航路点。"},
     "WaveConditions": {"observation_inspected": "点击波向环或按回车查看方向约定和观测时刻。无有效波向时隐藏箭头，保留波高与周期。"},
     "BallastFlowDiagram": {"node_selected": "点击或用方向键选择泵阀，突出其相邻管段并查看反馈。点选设备不触发启停或开关操作。"},

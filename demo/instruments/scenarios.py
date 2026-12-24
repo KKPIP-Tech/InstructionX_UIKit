@@ -366,4 +366,8 @@ def alternatives(code, initial):
     if code == "M35":
         return (("改用传播方向", {"angle": 300, "direction": "to"}), ("波向暂缺", {"angle": None}),
                 ("无周期反馈", {"period": None}))
+    if code == "M38":
+        return (("仅右舷极图", {"curve": initial["curve"][8:], "twa": -60}),
+                ("左舷对比", {"twa": -60, "target": 7.4}), ("实测超量程", {"actual": 12}),
+                ("目标缺失", {"target": None}))
     return ()

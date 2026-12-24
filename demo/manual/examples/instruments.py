@@ -2290,3 +2290,23 @@ def wave_conditions():
     view.set_data(dict(height=2.4, period=8.2, angle=120, direction="from", ref="T",
                        observed_at=datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc)))
     return view
+
+
+def sailing_polar():
+    """在当前真风条件下对比实速与极图目标船速，判断与参考性能相差多少。
+
+    点击曲线或用左右键选取采样风角，显示该点参考速度。浏览极图不会改变当前真风角的实测标记。
+
+    极图范围外显示无对应目标。左右舷数据不对称时不得自动镜像。
+    """
+    from InstructionX_UIKit.components import SailingPolar
+
+    view = SailingPolar()
+    view.resize(632, 362)
+    view.set_config(max_kn=10, rings=4)
+    samples = [(-180, 5.3), (-150, 7.4), (-120, 8.5), (-90, 8.8), (-60, 7.4),
+               (-45, 7.1), (-30, 4.2), (0, 0), (30, 4.8), (45, 7.5), (60, 8.0),
+               (90, 9.2), (120, 8.8), (150, 7.3), (180, 5.3)]
+    curve = [dict(angle=a, speed=v) for a, v in samples]
+    view.set_data(dict(version="P3", tws=14, twa=60, actual=6.8, target=8, curve=curve))
+    return view
