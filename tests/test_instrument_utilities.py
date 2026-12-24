@@ -115,7 +115,41 @@ def check_c06():
     print("[通过] C06 电池与能量")
 
 
+def check_c07():
+    page = _create("C07")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.seek_requested.connect(events.append)
+    before = view.data()
+    assert view._ordered() == ("E24", "E25", "E26", "E27")
+    lab.search_event.setText("gyro")
+    QTest.keyClick(lab.search_event, Qt.Key_Return)
+    assert view.selected_id() == "E25" and view._delay("E25") == "+4.700 s"
+    assert view.find_events("传输延迟") == ("E25",)
+    QTest.keyClick(view, Qt.Key_PageDown)
+    assert view._history_index == 1
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events == ["E25"] and "14:26:02.800" in lab.result.text()
+    view.set_config(order_by="received_at")
+    assert view._ordered() == ("E24", "E26", "E25", "E27") and view.selected_id() == "E25"
+    assert view.data() is before and "操作员已阅" in view._summary()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_id() == "E27"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._button().center().toPoint())
+    assert events[-1] == "E27"
+    lab.choices.setCurrentIndex(1)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events == ["E25","E27"] and not grab(view).isNull()
+    delete(page)
+    print("[通过] C07 仪表事件时间线")
+
+
 def main():
+    check_c07()
     check_c06()
     check_c05()
 
