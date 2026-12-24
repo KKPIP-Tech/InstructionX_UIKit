@@ -516,6 +516,48 @@ def _():
     chart.deleteLater()
 
 
+@check("重排层级图及更换文案后立即释放字体度量和废弃的系列")
+def _():
+    import gc
+    from unittest.mock import patch
+    from weakref import ref
+
+    from InstructionX_UIKit import set_translations
+    from InstructionX_UIKit.charts import series_hierarchy
+
+    chart = make_chart()
+    previous = []
+    metrics = []
+    factory = series_hierarchy.QFontMetricsF
+
+    def track_metrics(*args):
+        item = factory(*args)
+        metrics.append(ref(item))
+        return item
+
+    # 临时关掉自动循环回收，避免碰巧在断言前回收而掩盖递归闭包持有的对象。
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        with patch.object(series_hierarchy, "QFontMetricsF", track_metrics):
+            for delimiter in (" / ", " > ", " → "):
+                for kind in ("sunburst", "treemap", "tree"):
+                    chart.set_option({"animation": False, "series": [{
+                        "type": kind, "data": HIER_DATA, "breadcrumb": {"show": True},
+                    }]})
+                    chart._layout_all(force=True)
+                    previous.append(ref(chart.series_renderers[0]))
+                    set_translations({"chart.breadcrumb": delimiter}, root=chart)
+                    chart._layout_all(force=True)
+            chart.set_option({"series": []})
+        assert metrics and all(item() is None for item in metrics)
+        assert all(item() is None for item in previous)
+    finally:
+        if enabled:
+            gc.enable()
+        chart.deleteLater()
+
+
 @check("树图中文名称完整可见，超长标签省略不丢失命中原名")
 def _():
     from demo.pages.charts import _build_tree
