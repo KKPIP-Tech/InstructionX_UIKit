@@ -22,6 +22,7 @@
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 
+from ..i18n import tr
 from ..theme import T
 from ._utils import ON_FILL_WHITE, to_float as _to_float, with_alpha
 from .axes import GridCoord, chart_font, format_value
@@ -250,7 +251,7 @@ class MarkPointComponent(_SeriesMarkBase):
 # markLine
 # ---------------------------------------------------------------------------
 
-_TYPE_LABELS = {"average": "平均值", "max": "最大值", "min": "最小值"}
+_TYPE_LABELS = {"average": "chart.average", "max": "chart.max", "min": "chart.min"}
 
 
 class MarkLineComponent(_SeriesMarkBase):
@@ -297,7 +298,7 @@ class MarkLineComponent(_SeriesMarkBase):
                 else:
                     value = min(vals)
                 orient = "h"
-                default_label = _TYPE_LABELS[typ]
+                default_label = tr(self.chart, _TYPE_LABELS[typ])
             elif "yAxis" in item:
                 value = _to_float(item.get("yAxis"), None)
                 orient = "h"
@@ -306,10 +307,10 @@ class MarkLineComponent(_SeriesMarkBase):
                 orient = "v"
             if orient is None or value is None:
                 continue
-            name = str(item.get("name") or default_label)
+            name = default_label if item.get("name") is None else str(item["name"])
             vtxt = format_value(value) if isinstance(value, (int, float)) \
                 else str(value)
-            text = f"{name} {vtxt}" if name else vtxt
+            text = tr(self.chart, "chart.mark_label", name=name, value=vtxt) if name else vtxt
             plot = coord.plot
             if orient == "h":
                 py = coord.y_axis.map(value, plot.bottom(), plot.top())

@@ -38,6 +38,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFileDialog
 
+from ..i18n import tr
 from ..theme import T
 from ._utils import clamp as _clamp, draw_arc, to_float as _to_float
 from .axes import GridCoord, chart_font, format_value, nice_ticks
@@ -951,7 +952,8 @@ class ToolboxComponent:
         if QGuiApplication.platformName() != "offscreen":
             try:
                 path, _ = QFileDialog.getSaveFileName(
-                    self.chart, "保存图表", "chart.png", "PNG 图片 (*.png)")
+                    self.chart, tr(self.chart, "chart.save"), tr(self.chart, "chart.filename"),
+                    tr(self.chart, "chart.filter"))
             except Exception:
                 # 对话框不可用时沿用离屏保存路径。
                 pass
