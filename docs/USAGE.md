@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、110 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、111 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、148 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、149 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1801,6 +1801,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `code_requested(code: str)`。点数位或用左右键定位，输入零至七。回车只发出模拟代码请求，按 Esc 恢复最近的确认值。
 
 代码必须是四位八进制字符串。点击数字窗后可点下方数字，或用左右键选位、上下键循环。`allow_preview=False` 禁止编辑。`code_requested` 仅报告意图，匹配 `request_id()` 的 `resolve_request` 生效回执必须包含同模式完整帧。
+
+#### AutoflightSelector · 自动飞行目标选择器（MCP/FCU）（A27）
+
+在同一面板核对自动飞行各轴的实测量、已接受目标和编辑中的新数值。
+
+- 使用 `set_frame(PanelFrame)` 发布 `ias:kt, heading:deg, alt:ft, vs:ft_min, sel_ias:kt?, sel_mach:float?, sel_hdg:deg, sel_alt:ft, sel_vs:ft_min`。
+- 用 `set_config(alt_step_ft=100, heading_step=1, vs_step=100)` 配置显示。
+- `target_requested(axis: str, value: float)`。点击目标或用方向键修改草稿。回车发出模拟选择事件，等待宿主回报，拒绝或取消时还原。
+
+左右键选轴，上下键预览，回车只发送 `sel_ias`、`sel_mach`、`sel_hdg`、`sel_alt` 或 `sel_vs` 对应意图。`speed_mode` 为 `auto`、`ias` 或 `mach`。速度基准变化会撤销旧意图。确认生效须调用 `resolve_request(编号, "applied", 完整帧)`，由宿主负责实际限制。
 
 ## 5. 布局用法
 
