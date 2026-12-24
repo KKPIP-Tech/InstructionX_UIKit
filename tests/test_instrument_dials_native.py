@@ -140,6 +140,9 @@ def main():
              {"depth": 5.5, "reference": "transducer"}, None, 2.4))
         for code in ("A05", "M01"):
             dial(app, code, "heading", (0, 359, 1, 87, None, 63))
+        dial(app, "A02", "pitch", [dict(pitch=p, roll=r) for p, r in (
+            (0, 0), (8, 32), (-45, 31), (40, 5), (9, 88), (-13, 91), (-65, 108),
+            (2, 179), (-20, 182), (-12, 265), (28, 270), (18, 251), (None, 0), (0, -3))])
         dial(app, "B14", "forward", [dict(forward=x, right=y) for x, y in (
             (1, 0), (0, 0), (-1, 2), (None, .5), (.8, -.7), (16, -22))])
         original = lessons()[_ENTRIES["B08"][0]].build()
