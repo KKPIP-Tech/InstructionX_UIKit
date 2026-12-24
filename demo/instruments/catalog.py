@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "B13": ("ground_station_display", "GroundStationDisplay", "无人机地面站", ("A02", "A48", "A49", "C03", "C06")),
     "B06": ("head_up_display", "HeadUpDisplay", "平视显示 HUD", ("A01", "A02", "A03", "A08", "A05")),
     "R23": ("side_scan_sonar", "SideScanSonar", "侧扫声呐", ("R21",)),
     "R22": ("forward_sonar", "ForwardSonar", "前视声呐", ("R21",)),

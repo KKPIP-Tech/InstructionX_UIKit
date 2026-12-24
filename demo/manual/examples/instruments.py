@@ -2467,3 +2467,44 @@ def head_up_display():
                         vector=(1, -2), director=dict(pitch_cmd=4, roll_cmd=0, pitch=2,
                                                       roll=0, active=True, mode="FD1")))
     return view
+
+
+def ground_station_display():
+    """按载具核对当前位置、回传航迹、返航点和遥测状态，同时监视姿态、链路与剩余电量。
+
+    按 Tab 聚焦载具列表，选择另一架后等待对应快照。点返航点或按 H 查看位置。清空或切换载具时旧航迹同时撤下。
+
+    切换载具后禁止混入上一架飞机的数据。视频、飞控和指令均由宿主管理。
+    """
+    from PySide6.QtCore import QTimer
+    from InstructionX_UIKit.components import GroundStationDisplay
+    from demo.instruments.map_provider import BayProvider
+
+    view = GroundStationDisplay()
+    view.resize(876, 414)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="north_up", show_home=True, trail_size=80, vehicle_ids=("U07", "U12"))
+    first = dict(vehicle="U07", attitude=dict(pitch=2, roll=-8),
+                 path=[(37.8141, -122.3635), (37.816, -122.3631), (37.817, -122.362),
+                       (37.8173, -122.3601), (37.8171, -122.358)],
+                 battery=dict(packs=[dict(id="B1", charge=76, remaining=1440, voltage=48.6, current=12)]),
+                 link=dict(directions=["UP", "DOWN"], age=[60, 84], loss=[0, .2], rssi=[-63, -67],
+                           unit="dBm", window=10),
+                 home=dict(home_id="H7", distance=594, bearing=235, relative_alt=82, reference="T"),
+                 fix=dict(fix="3D", used=14, accuracy=1.8, correction="DGPS", integrity="valid"))
+    second = dict(vehicle="U12", attitude=dict(pitch=-4, roll=14),
+                  path=[(37.806, -122.376), (37.807, -122.378), (37.810, -122.381)],
+                  battery=dict(packs=[dict(id="B2", charge=52, remaining=720, voltage=45.2, current=10)]),
+                  link=dict(directions=["DOWN"], age=[122], loss=[.5], rssi=[-76], unit="dBm", window=10),
+                  home=dict(home_id="H12", distance=610, bearing=130, relative_alt=45, reference="T"),
+                  fix=dict(fix="3D", used=9, accuracy=2.4, correction="DGPS", integrity="valid"))
+    view.set_frame(first)
+
+    # 仅演示延迟回传。真实应用在自己的数据源回调中发布载具快照。
+    reply = QTimer(view, singleShot=True, interval=380, objectName="vehicleReply")
+    def publish():
+        if view.selected_vehicle() in ("U07", "U12") and view.frame() is None:
+            view.set_frame(first if view.selected_vehicle() == "U07" else second)
+    reply.timeout.connect(publish)
+    view.vehicle_selected.connect(lambda vehicle: reply.start())
+    return view

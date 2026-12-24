@@ -399,4 +399,8 @@ def alternatives(code, initial):
         return (("未标定", {"calibrated": False}), ("外景错时", {"scene_id": "late"}),
                 ("指引停用", {"director": None}), ("航向跨北", {"heading": dict(heading=358, reference="T")}),
                 ("空速失效", {"airspeed": None}), ("左倾姿态", {"attitude": _snapshot(initial["attitude"], roll=-18)}))
+    if code == "B13":
+        return (("定位中断", {"fix": dict(initial["fix"], integrity="invalid")}),
+                ("无返航点", {"home": None}), ("链路失联", {"link": dict(initial["link"], loss=[100]*len(initial["link"]["directions"]))}),
+                ("电池遥测过期", {"battery": Reading(initial["battery"], quality="stale")}))
     return ()

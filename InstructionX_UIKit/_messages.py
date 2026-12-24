@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B13": ("无人机地面站", "Ground station"),
+    "instrument.B13.vehicle": ("载具", "Vehicle"),
+    "instrument.B13.attitude": ("姿态", "Attitude"),
+    "instrument.B13.path": ("航迹", "Path"),
+    "instrument.B13.battery": ("电池", "Battery"),
+    "instrument.B13.link": ("链路", "Link"),
+    "instrument.B13.home": ("返航点", "Home"),
+    "instrument.B13.fix": ("定位", "Position fix"),
+    "instrument.ground_local": ("局部航迹", "Local track"),
+    "instrument.ground_pending": ("等待载具回传", "Awaiting vehicle data"),
+    "instrument.ground_home": ("H", "H"),
     "instrument.B06": ("平视显示 HUD", "Head-up display"),
     "instrument.B06.scene_id": ("外景编号", "Scene id"),
     "instrument.B06.fov": ("水平视场", "Horizontal field of view"),

@@ -74,6 +74,12 @@ class Lab:
         if code == "C01":
             from .transactions import TargetHost
             self.host = TargetHost(self, panel)
+        elif code == "B13":
+            from PySide6.QtCore import QTimer
+            self._response = view.findChild(QTimer, "vehicleReply")
+            self._response.timeout.connect(self._received_vehicle)
+            self._vehicle_sample = self.initial
+            view.vehicle_selected.connect(self._waiting_vehicle)
         elif code == "M24":
             view.unit_selected.connect(self._device)
         elif code == "M23":
@@ -157,6 +163,23 @@ class Lab:
             self.setter(sample | {"messages": value})
             self.result.setText("仅在本页副本中标为已读，未对外发送告警确认。")
 
+    def _waiting_vehicle(self, key):
+        self.choices.setEnabled(False)
+        self.state.setEnabled(False)
+        self.result.setText(f"已选择 {key}，等待模拟遥测回传。")
+
+    def _received_vehicle(self):
+        self.choices.setEnabled(True)
+        self.state.setEnabled(True)
+        if self.getter() is not None:
+            self._vehicle_sample = self.getter()
+            from .scenarios import alternatives
+            self.scenarios = alternatives(self.code, self._vehicle_sample)
+            with QSignalBlocker(self.choices):
+                self.choices.setCurrentIndex(0)
+            self._load()
+            self.result.setText("已收到 "+self.view.selected_vehicle()+" 的模拟遥测。")
+
     def _device(self, key):
         field = self.view._device_key
         index = next((i for i, (_, changes) in enumerate(self.scenarios, 1)
@@ -167,13 +190,19 @@ class Lab:
             self.choices.setCurrentIndex(index)
 
     def _scene(self, index):
+        if self.code == "B13" and not index:
+            self.setter(self._vehicle_sample)
+            self._load()
+            self.result.setText("已恢复当前载具的遥测。")
+            return
         if not index:
             self.restore()
             return
         title, changes = self.scenarios[index - 1]
         if self.code == "M23":
             self.view.set_config(limits=(-20, 30) if changes.get("shaft_id") == "S2" else (-100, 100))
-        self.setter(dict(self.initial) | changes)
+        initial = self._vehicle_sample if self.code == "B13" else self.initial
+        self.setter(dict(initial) | changes)
         if self.host:
             self.host.refresh()
         self._load()
@@ -212,7 +241,8 @@ class Lab:
     def _apply(self):
         key, item = self._entry()
         if item is None and self.initial is not None:
-            item = self.initial.get(key)
+            initial = self._vehicle_sample if self.code == "B13" else self.initial
+            item = initial.get(key)
         value = item.value if isinstance(item, Reading) else item
         if type(value) in (int, float):
             value = type(value)(self.number.value())
@@ -248,12 +278,19 @@ class Lab:
             self.view.reset_stream()
             self.view.set_config(**self.initial_config)
             self.setter(self.initial)
+            if self.code == "B13":
+                self._response.stop()
+                self._received_vehicle()
         if self.host:
             self.host.reset()
         self._load()
         self.result.setText("已恢复本页的示例输入和显示选项。")
 
     def clear(self):
+        if self.code == "B13":
+            self._response.stop()
+            self.choices.setEnabled(True)
+            self.state.setEnabled(True)
         self.setter(None)
         if self.host:
             self.host.reset()
