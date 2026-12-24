@@ -86,6 +86,7 @@ from .flight_instruments import AudioSelector
 from .flight_instruments import AutothrottleStatus
 from .flight_instruments import ShaftTorque
 from .flight_instruments import PistonPower
+from .flight_instruments import CylinderTemperatures
 from .alert import Alert
 from .flight_instruments import MachReadout
 from .situational_displays import TargetTrailLayer

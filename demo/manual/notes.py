@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "CylinderTemperatures": {"selection_changed": "点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。"},
     "PistonPower": {"selection_changed": "只读。点击表面或用左右键聚焦一项以查看机型区间。另一项保持更新，按 Esc 返回双表。"},
     "ShaftTorque": {"unit_changed": "点击单位或按空格切换扭矩与额定比例。参考值缺失或无效时禁用切换，并展示原因。"},
     "AutothrottleStatus": {"selection_changed": "只读。点击发动机标签或左右键切换查看对象，当前台高亮。脱开后撤去目标，保留实测量。"},

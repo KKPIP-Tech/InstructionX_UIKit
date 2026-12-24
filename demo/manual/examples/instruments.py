@@ -1616,3 +1616,20 @@ def piston_power():
     view.set_config(rpm_max=3000, map_max=40, bands=piston_bands)
     view.set_frame(dict(engine="E1", speed=2340, map_inhg=24.6))
     return view
+
+
+def cylinder_temperatures():
+    """按气缸编号比较缸头与排气温度分布，定位当前热点和记录峰值。
+
+    点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。
+
+    按气缸身份固定列序。坏探头保留空列，两个温标各有图例。
+    """
+    from InstructionX_UIKit.components import CylinderTemperatures
+
+    view = CylinderTemperatures()
+    view.resize(642, 324)
+    view.set_config(cht_max=250, egt_max=900, peak_channel="EGT")
+    view.set_data(dict(cyl=[1, 2, 3, 4], cht=[173, 189, 166, 176],
+                       egt=[715, 742, 708, 732], peaks=[732, 761, 723, 740]))
+    return view

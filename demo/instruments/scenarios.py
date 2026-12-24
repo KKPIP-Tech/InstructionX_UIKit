@@ -248,4 +248,8 @@ def alternatives(code, initial):
     if code == "A34":
         return (("转速信号失效", {"speed": None}), ("绝对压力缺失", {"map_inhg": None}),
                 ("已停机", {"speed": 0, "map_inhg": 29.6}))
+    if code == "A35":
+        return (("二号缸排气探头断开", {"egt": [715, None, 708, 732]}),
+                ("八缸", {"cyl": list(range(1, 9)), "cht": [166, 187, 161, 185, 193, 178, 182, 189],
+                         "egt": [702, 684, 711, 705, 732, 701, 696, 690], "peaks": None}))
     return ()
