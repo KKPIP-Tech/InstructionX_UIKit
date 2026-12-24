@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QLabel
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
+from ..i18n import tr, watch
 from ._cover_pixmap import CoverPixmap
 
 __all__ = ["ImageView"]
@@ -65,6 +66,7 @@ class ImageView(QLabel):
         if source is not None:
             self.set_source(source)
         ThemeManager.instance().theme_changed.connect(self.update)
+        watch(self, "update")
 
     # ------------------------------------------------------------------ 配置
     def set_source(self, source) -> None:
@@ -151,7 +153,7 @@ class ImageView(QLabel):
         painter.setPen(QColor(T("color.text.tertiary")))
         painter.drawText(QRectF(rect.left(), icon.bottom() + _ICON_TEXT_GAP,
                                 rect.width(), _TEXT_H),
-                         Qt.AlignHCenter | Qt.AlignVCenter, "加载失败")
+                         Qt.AlignHCenter | Qt.AlignVCenter, tr(self, "image_view.failed"))
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt 回调
         painter = QPainter(self)
@@ -194,5 +196,5 @@ class ImageView(QLabel):
                              int(cy + handle + _ICON_TEXT_GAP))
             painter.drawText(QRectF(rect.left(), cy + _LENS_D / 2 + _ICON_TEXT_GAP,
                                     rect.width(), _TEXT_H),
-                             Qt.AlignHCenter | Qt.AlignVCenter, "预览")
+                             Qt.AlignHCenter | Qt.AlignVCenter, tr(self, "image_view.preview"))
         painter.end()

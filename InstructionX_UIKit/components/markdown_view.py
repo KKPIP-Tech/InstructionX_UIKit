@@ -86,6 +86,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QTextBrowser
 from shiboken6 import isValid
 
+from ..i18n import default_text, resolve, tr, watch
 from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
 from ..tokens import FONT_FAMILY, MONO_FAMILY, _families, _ui_font
@@ -701,7 +702,7 @@ class MarkdownView(QTextBrowser):
         self._render_pending = False
         self._render_timer = None
         self._links_enabled = True
-        self._empty_text = "暂无内容"
+        self._empty_text = default_text("markdown.empty")
         self._pending_math = set()      # 等待异步渲染的公式缓存键
         # 实例级公式占位标记（含内存地址，跨实例零碰撞；结尾字母 q 是
         # 终止符：避免 "…z1" 成为 "…z10" 的前缀导致 replace 误替换）
@@ -734,6 +735,8 @@ class MarkdownView(QTextBrowser):
         # 首次遇到公式或完整图表时再连接，纯文本不创建渲染线程。
         self._math_hub = None
         self._diagram_hub = None
+        self._diagram_placeholders = {}  # 当前文档的占位资源 URL → 是否失败
+        watch(self)
         if markdown:
             self.set_markdown(markdown)
 
@@ -876,7 +879,7 @@ class MarkdownView(QTextBrowser):
         self.viewport().update()
 
     def empty_text(self) -> str:
-        return self._empty_text
+        return resolve(self, self._empty_text)
 
     # ------------------------------------------------------------------ 渲染
     def _stylesheet(self) -> str:
@@ -963,6 +966,7 @@ a {{ color: {T("color.primary")}; }}
         self._pending_diagrams = set()
         self._diagram_keys = set()
         self._diagram_codes = {}
+        self._diagram_placeholders.clear()
         self._diagram_live = set()
         self._destroy_overlays()
 
@@ -1079,8 +1083,7 @@ a {{ color: {T("color.primary")}; }}
 
     def _diagram_placeholder(self, failed: bool) -> QImage:
         """待渲染 / 渲染失败的图表占位图（等宽字体，2x 超采样）。"""
-        text = "Mermaid 图表渲染中…" if not failed else \
-            "Mermaid 图表语法不受支持或渲染失败"
+        text = tr(self, "markdown.diagram_error" if failed else "markdown.diagram_loading")
         font = _mono_font()
         fm = QFontMetricsF(font)
         w = max(1, math.ceil(fm.horizontalAdvance(text)))
@@ -1170,6 +1173,7 @@ a {{ color: {T("color.primary")}; }}
             if hub is None:
                 img = self._diagram_placeholder(failed=True)
                 url = self._mermaid_url(code)
+                self._diagram_placeholders[url] = True
             else:
                 key = hub.key_for(code, style, pt)
                 url = self._mermaid_url(key)
@@ -1178,11 +1182,14 @@ a {{ color: {T("color.primary")}; }}
                 img = hub.get(key)
                 if img is not None:
                     pending.discard(key)
+                    self._diagram_placeholders.pop(url, None)
                     img = self._underlay_image(key, self._diagram_fit(img))
                 else:
                     pending.add(key)
                     hub.request(key, code, style, pt)
-                    img = self._diagram_placeholder(failed=hub.is_failed(key))
+                    failed = hub.is_failed(key)
+                    self._diagram_placeholders[url] = failed
+                    img = self._diagram_placeholder(failed=failed)
             doc.addResource(QTextDocument.ImageResource, QUrl(url), img)
             tag = f'<img src="{url}" />'
             html, n = re.subn(
@@ -1207,9 +1214,12 @@ a {{ color: {T("color.primary")}; }}
         if img is None and not hub.is_failed(key):
             return  # 理论上不发生：就绪信号时缓存必有图或已标记失败
         self._pending_diagrams.discard(key)
+        url = self._mermaid_url(key)
         if img is None:
+            self._diagram_placeholders[url] = True
             img = self._diagram_placeholder(failed=True)
         else:
+            self._diagram_placeholders.pop(url, None)
             img = self._underlay_image(key, self._diagram_fit(img))
         bar = self.verticalScrollBar()
         at_bottom = bar.value() >= bar.maximum() - _SCROLL_MARGIN
@@ -1368,6 +1378,15 @@ a {{ color: {T("color.primary")}; }}
         super().resizeEvent(event)
         if self._diagram_keys:
             self._fit_timer.start()
+
+    def _retranslate(self):
+        # 仅重绘当前的占位资源，保留选区、流式增量和已就绪的矢量查看器。
+        if self._diagram_placeholders:
+            doc = self.document()
+            for url, failed in tuple(self._diagram_placeholders.items()):
+                doc.addResource(QTextDocument.ImageResource, QUrl(url), self._diagram_placeholder(failed))
+            doc.markContentsDirty(0, doc.characterCount())
+        self.viewport().update()
 
     def _on_theme_changed(self, *_args) -> None:
         """主题切换：全量重渲染。
@@ -1994,5 +2013,5 @@ a {{ color: {T("color.primary")}; }}
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QColor(T("color.text.tertiary")))
         painter.setFont(_body_font())
-        painter.drawText(self.viewport().rect(), Qt.AlignCenter, self._empty_text)
+        painter.drawText(self.viewport().rect(), Qt.AlignCenter, self.empty_text())
         painter.end()
