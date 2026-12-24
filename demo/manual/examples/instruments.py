@@ -1113,3 +1113,19 @@ def tank_level_bank():
         dict(id="FW1", fluid="淡水", level=2.16, volume=21, capacity=25, source="LT03"),
         dict(id="FW2", fluid="淡水", level=.98, volume=10, capacity=25, source="LT04")]})
     return view
+
+
+def marine_inclinometer():
+    """查看当前船体向哪一舷倾斜，比较观测窗内两侧最大横摇幅度和横摇周期。
+
+    点击峰值或用左右键选择舷侧，显示观测时段和对应峰值。切换焦点不会清除峰值或重置零点。
+
+    瞬时角与两侧峰值分别标记。周期缺失时保留有效横倾角。
+    """
+    from InstructionX_UIKit.components import MarineInclinometer
+
+    view = MarineInclinometer()
+    view.resize(566, 308)
+    view.set_config(positive="starboard", span=30)
+    view.set_data(dict(heel=8, port_peak=11, starboard_peak=14, period=9.6, window=300))
+    return view

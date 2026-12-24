@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M32": ("电子倾斜仪与横摇周期", "Heel and roll period"),
+    "instrument.M32.heel": ("当前横倾", "Heel"),
+    "instrument.M32.port_peak": ("左舷峰值", "Port peak"),
+    "instrument.M32.starboard_peak": ("右舷峰值", "Starboard peak"),
+    "instrument.M32.period": ("横摇周期", "Period"),
+    "instrument.M32.window": ("观测窗口", "Window"),
+    "instrument.upright_hull": ("船体正浮", "Upright"),
     "instrument.M29": ("舱柜液位与容量", "Tank levels and capacities"),
     "instrument.M29.tanks": ("舱柜", "Tanks"),
     "instrument.tank_volume": ("容积", "Volume"),

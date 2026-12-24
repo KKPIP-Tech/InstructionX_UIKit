@@ -1859,3 +1859,120 @@ class TankLevelBank(RecordRows, DataInstrument):
         for i, text in enumerate(self._lines()):
             line = QRectF(box.x(), box.y()+i*box.height()/2, box.width(), box.height()/2)
             label(p, line, text, "text.secondary" if i else "text.primary", "sm")
+
+
+class MarineInclinometer(AxisSelection, DataInstrument):
+    """从船尾观察的横摇，正号可选。峰值为两个独立的无符号舷侧幅值。"""
+
+    peak_selected = Signal(str, arguments=["side"])
+    _title = "M32"
+    _fields = {"heel": "deg", "port_peak": "deg", "starboard_peak": "deg", "period": "s?", "window": "s"}
+    _axes = ("port", "starboard")
+    _defaults = {"positive": "starboard", "span": 30}
+    _choices = {"positive": _axes}
+    _limits = {"span": (1, 90)}
+    _preferred = (566, 308)
+    _minimum = (246, 232)
+
+    def _selected_changed(self, key):
+        self.peak_selected.emit(key)
+
+    def _heel(self):
+        angle = self._value("heel", trusted=True)
+        if angle is not None and abs(angle) <= 180:
+            return angle if self._config["positive"] == "starboard" else -angle
+
+    def _caption(self):
+        angle = self._heel()
+        if angle is None:
+            return self._name("heel")
+        if angle == 0:
+            return self._text("upright_hull")
+        return self._text("port_side" if angle < 0 else "starboard_side")+" · "+self._name("heel")
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is not None:
+            if field in ("period", "window") and value <= 0:
+                return self._text("invalid")
+            if field == "heel" or field.endswith("_peak"):
+                if abs(value) > 180 or (field != "heel" and value < 0):
+                    return self._text("invalid")
+                return f"{abs(value):g}"+self._unit(field)+(" ↑" if abs(value) > self._config["span"] else "")
+        return super()._format(field)
+
+    def _summary(self):
+        return " · ".join((self._caption(), self._format("heel"), self._describe("period"),
+                           self._describe(self._selected+"_peak"), self._describe("window")))
+
+    def _layout(self):
+        face, cells, wide = split(QRectF(self.rect()), 3, side=184, breakpoint=438)
+        h = self._hit_size()
+        center = QPointF(face.center().x(), face.y()+(face.height()-h)*.76)
+        radius = min(face.width()*.48, center.y()-face.y()-16)
+        return face, cells, wide, center, radius
+
+    def _rows(self):
+        face = self._layout()[0]
+        h = self._hit_size()
+        return {key: QRectF(face.x()+i*face.width()/2, face.bottom()-h, face.width()/2, h)
+                for i, key in enumerate(self._axes)}
+
+    def _sweep(self, value):
+        return min(1., max(-1., value/self._config["span"]))*74
+
+    def _peaks(self):
+        for i, key in enumerate(self._axes):
+            value = self._value(key+"_peak", trusted=True)
+            if value is not None and 0 <= value <= 180:
+                yield key, self._sweep(value if i else -value)
+
+    def mousePressEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton:
+            _, _, _, center, radius = self._layout()
+            hits = [(hypot(d.x(), d.y()), key) for key, a in self._peaks()
+                    for d in [event.position()-polar(center, radius+7, a)]]
+            if hits and min(hits)[0] < self._hit_size()/2:
+                self._select(min(hits)[1])
+                return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        face, cells, wide, center, r = self._layout()
+        arc(p, center, r, -74, 148)
+        ticks(p, center, r, -74, 148, 30, 5, length=9, minor=r >= 80)
+        for i in range(-3, 4, 1 if r > 110 else 3):
+            value = self._config["span"]*i/3
+            label(p, disc(polar(center, r-21, self._sweep(value)), 17), f"{abs(value):.3g}", "text.secondary", "sm")
+        peaks = dict(self._peaks())
+        if len(peaks) == 2:
+            arc(p, center, r+6, peaks["port"], peaks["starboard"]-peaks["port"], "instrument.selected", 3)
+        for key, angle in peaks.items():
+            marker(p, center, angle, r+2, 6 if key == self._selected else 4, hollow=True)
+        heel = self._heel()
+        if heel is not None:
+            p.setPen(pen("instrument.actual", 3))
+            theta = self._sweep(heel)
+            p.drawLine(polar(center, r*.36, theta), polar(center, r-2, theta))
+            p.save()
+            p.translate(center)
+            p.rotate(heel)
+            u = min(r*.51, (face.height()-self._hit_size())*.215)
+            p.setPen(pen("text.primary", 2))
+            p.setBrush(ink("bg.muted"))
+            p.drawRect(QRectF(-u*.45, -u*.55, u*.9, u*.54))
+            p.setBrush(ink("instrument.actual", .36))
+            p.drawPolygon(QPolygonF([QPointF(x*u,y*u) for x,y in
+                                    ((-1,-.16),(1,-.16),(.64,.43),(-.64,.43))]))
+            p.restore()
+        p.setPen(pen("instrument.grid", 1.5, True))
+        p.drawLine(center-QPointF(r*.86,0), center+QPointF(r*.86,0))
+        for key, row in self._rows().items():
+            field = key+"_peak"
+            if key == self._selected:
+                p.fillRect(row.adjusted(4, 1, -4, -2), ink("primary.subtle"))
+            label(p, row, self._name(field)+" "+self._format(field), "instrument.selected", "sm",
+                  weight="semibold" if key == self._selected else "regular")
+        readout(self, p, cells[0], "heel", caption=self._caption(), role="instrument.actual", wide=wide)
+        readout(self, p, cells[1], "period", wide=wide)
+        readout(self, p, cells[2], "window", wide=wide)
