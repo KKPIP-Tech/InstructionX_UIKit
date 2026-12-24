@@ -69,7 +69,55 @@ def check_m14():
     print("[通过] M14 沿航线龙骨下净空（UKC）")
 
 
+def check_m16():
+    from InstructionX_UIKit.components import ManOverboardMarker
+    page = _create("R14")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(ManOverboardMarker)
+    view = layer.parent()
+    page.ensureWidgetVisible(view)
+    for _ in range(5):
+        QApplication.processEvents()
+    events = []
+    layer.event_selected.connect(events.append)
+    assert set(layer._points()) == {"initial", "latest"}
+    data = dict(layer.data())
+    assert all(37.04 <= data[k][0] <= 38.55 and -123.20 <= data[k][1] <= -121.55 for k in ("initial", "latest"))
+    original = view.view_state()
+    QTest.mouseClick(view, Qt.LeftButton, pos=layer._points()["initial"].toPoint())
+    assert events == ["M07"] and layer._selected == "initial" and view._inspected is None
+    QTest.keyClick(view, Qt.Key_Right)
+    assert layer._selected == "latest" and events[-1] == "M07"
+    QTest.keyClick(view, Qt.Key_Return)
+    assert layer._expanded and not view._details and "14:56:08" in layer._summary()
+    assert not grab(view).isNull()
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert layer._selected is None
+    before = layer._points()["initial"]
+    view.set_config(orientation="heading")
+    assert before != layer._points()["initial"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=layer._points()["latest"].toPoint())
+    assert layer._selected == "latest" and view.view_state() is original
+    layer.set_data(data | {"updated_at": data["at"].replace(hour=13)})
+    assert set(layer._points()) == {"initial"} and layer._selected is None
+    layer.set_data(data | {"latest": Reading(data["latest"], reference="LOCAL")})
+    assert set(layer._points()) == {"initial"}
+    layer.set_data(data | {"latest": (37.08, -122.63)})
+    assert set(layer._points()) == {"initial"}
+    QTest.keyClick(view, Qt.Key_M)
+    assert layer._selected == "initial"
+    view.set_provider(None)
+    assert not layer._points()
+    layer.set_visible(False)
+    assert layer._selected is None
+    delete(page)
+    print("[通过] M16 人员落水标记（MOB）")
+
+
 def main():
+    check_m16()
     check_m14()
 
 
