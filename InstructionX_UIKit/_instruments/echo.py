@@ -10,6 +10,7 @@ from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QImage
 
 from .drawing import bearing_distance, delta, ink, polar
+from .model import _FrozenSequence
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ class PolarView:
 class EchoGrid:
     """单次扫描。负值只在内部表示缺测和遮蔽，源强度不得为负。"""
 
-    def __init__(self, intensity, valid, reason=None):
+    def __init__(self, intensity, valid, reason=None, *, previous=None):
         import numpy as np
         levels = np.asarray(intensity)
         mask = np.asarray(valid)
@@ -53,11 +54,22 @@ class EchoGrid:
         self.rows, self.cols = levels.shape
         self.cells = np.minimum(levels, 4).astype(np.int8)
         self.cells[~mask] = -1
+        self._reasons = self._blocked = None
         if reason is not None:
-            causes = np.asarray(reason)
-            if causes.shape != mask.shape or causes.dtype.kind != "U":
-                raise ValueError("回波缺测原因应为同形文字矩阵")
-            self.cells[(~mask) & (causes == "blocked")] = -2
+            # 只借用前一帧相同只读原因的判定结果。有效掩码随扫描变化，必须重新组合。
+            if previous is not None and previous._reasons is reason:
+                blocked = previous._blocked
+                if blocked.shape != mask.shape:
+                    raise ValueError("回波缺测原因尺寸与本次扫描不同")
+            else:
+                causes = np.asarray(reason)
+                if causes.shape != mask.shape or causes.dtype.kind != "U":
+                    raise ValueError("回波缺测原因应为同形文字矩阵")
+                blocked = causes == "blocked"
+                blocked.setflags(write=False)
+            if type(reason) is _FrozenSequence:
+                self._reasons, self._blocked = reason, blocked
+            self.cells[(~mask) & blocked] = -2
         self.has_echo = bool(np.any(self.cells > 0))
         self.has_blocked = bool(np.any(self.cells == -2))
         self.has_missing = bool(np.any(self.cells == -1))

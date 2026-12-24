@@ -116,7 +116,7 @@ class Radar(EchoViewport, EchoInstrument):
 
     def _changed(self, previous):
         self._static.clear()
-        self._grid = None
+        old_grid, self._grid = self._grid, None
         keys = ("range", "intensity", "valid")
         for key in keys:
             if self.quality(key) != "valid":
@@ -127,7 +127,7 @@ class Radar(EchoViewport, EchoInstrument):
             return
         reason = self._value("reason") if "reason" in self._fields else None
         try:
-            self._grid = EchoGrid(self._value("intensity"), self._value("valid"), reason)
+            self._grid = EchoGrid(self._value("intensity"), self._value("valid"), reason, previous=old_grid)
         except (TypeError, ValueError, OverflowError):
             self._scan_state = "invalid"
             return
