@@ -395,4 +395,8 @@ def alternatives(code, initial):
         return (("左舷断流", {"port": None}), ("右舷断流", {"starboard": None}),
                 ("时间断点", {k: initial[k][:32]+initial[k][42:] for k in ("port", "starboard", "times", "valid")}),
                 ("全部扫描无效", {"valid": [(False, False)]*len(initial["times"])}))
+    if code == "B06":
+        return (("未标定", {"calibrated": False}), ("外景错时", {"scene_id": "late"}),
+                ("指引停用", {"director": None}), ("航向跨北", {"heading": dict(heading=358, reference="T")}),
+                ("空速失效", {"airspeed": None}), ("左倾姿态", {"attitude": _snapshot(initial["attitude"], roll=-18)}))
     return ()

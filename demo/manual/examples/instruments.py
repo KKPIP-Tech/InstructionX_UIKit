@@ -2442,3 +2442,28 @@ def side_scan_sonar():
     view.set_echo_frame(dict(port=port, starboard=starboard, times=times, slant_range=30,
                              valid=[(True, not 30 <= i < 43) for i in range(96)]))
     return view
+
+
+def head_up_display():
+    """在模拟外景上核对航向、速度、高度、姿态和航迹矢量，观察配准状态对可用符号的影响。
+
+    仅供模拟观察。空格或 D 循环切换符号密度，悬停或按回车查看标定来源。切换未标定样本，观察依赖视场的符号撤下。
+
+    视场未标定时禁用依赖配准的符号。仅用于模拟显示。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import DataMap, FrameMeta, HeadUpDisplay, Reading
+    from demo.instruments.scene_provider import SceneProvider
+
+    view = HeadUpDisplay()
+    view.resize(828, 398)
+    view.set_provider(SceneProvider(view))
+    view.set_config(density="normal", show_ladder=True, show_director=True)
+    stamp = datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc)
+    pose = DataMap(pitch=2, roll=0, meta=FrameMeta(source="AHRS", sampled_at=stamp))
+    view.set_frame(dict(scene_id="SIM1", fov=54, calibrated=Reading(True, source="SIM CAM"),
+                        attitude=pose, airspeed=dict(ias=120), heading=dict(heading=80, reference="M"),
+                        altitude=dict(altitude=4500, pressure_mode="QNH", pressure_setting=1016),
+                        vector=(1, -2), director=dict(pitch_cmd=4, roll_cmd=0, pitch=2,
+                                                      roll=0, active=True, mode="FD1")))
+    return view
