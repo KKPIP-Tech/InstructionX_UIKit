@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B02": ("基础主飞行显示 PFD", "Primary flight display"),
+    "instrument.B02.airspeed": ("指示空速", "Airspeed"),
+    "instrument.B02.attitude": ("姿态", "Attitude"),
+    "instrument.B02.baro_altitude": ("气压高度", "Baro altitude"),
+    "instrument.B02.turn": ("转弯协调", "Turn"),
+    "instrument.B02.heading": ("航向", "Heading"),
+    "instrument.B02.climb": ("垂直速度", "Climb"),
+    "instrument.alt": ("高度", "ALT"),
+    "instrument.vs": ("升降率", "V/S"),
+    "instrument.pitch": ("俯仰", "Pitch"),
+    "instrument.bank": ("滚转", "Bank"),
     "instrument.B03": ("操船综合显示", "Conning display"),
     "instrument.B03.heading": ("船首与航迹", "Heading"),
     "instrument.B03.speed": ("航速", "Speed"),

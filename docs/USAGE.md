@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、88 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、89 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、126 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、127 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1545,6 +1545,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `focus_changed(instrument: str)`。只读。点选罗盘标记或按左右键轮换查看方向来源，焦点随标记移动。点击模式栏只查看控制来源。
 
 `heading_up` 为艏向上，`north_up` 为北向上。`show_order` 可单独隐藏舵令。左右键检查船首或航迹来源。`instrument("speed")` 和 `instrument("heading")` 允许检查各自独立的输入时效。
+
+#### PrimaryFlightDisplay · 基础主飞行显示 PFD（B02）
+
+将姿态、空速、高度、升降率和方向合在一个视野内，便于对照同一帧的变化。
+
+- 使用 `set_frame(FlightFrame)` 发布 `airspeed:A01, attitude:A02, baro_altitude:A03, turn:A04, heading:A05, climb:A06`。
+- 用 `set_config(show_slip=True, heading_span=100, show_pressure=True)` 配置显示。
+- `focus_changed(instrument: str)`。只读。聚焦带尺可查看原始读数和质量。切换到六联表时保留回放位置，不允许拖动指针修改目标。
+
+与 `SixPack` 共用同一 `FlightFrame`。`show_slip` 控制侧滑球，`heading_span` 控制底部可视角度，`show_pressure` 切换气压显示。点击表位或按方向键后回车可查看相应原始通道。
 
 ## 5. 布局用法
 

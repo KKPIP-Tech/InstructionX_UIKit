@@ -357,3 +357,27 @@ def conning_display():
                   "target_type": "HDG_T", "feedback_at": datetime(2026, 1, 1, 14, 32, 8, tzinfo=timezone.utc)},
     ))
     return view
+
+
+def primary_flight_display():
+    """将姿态、空速、高度、升降率和方向合在一个视野内，便于对照同一帧的变化。
+
+    只读。聚焦带尺可查看原始读数和质量。切换到六联表时保留回放位置，不允许拖动指针修改目标。
+
+    回放暂停与六联表交叉比对。可选进近与模式栏不冒充基础数据。
+    """
+    from InstructionX_UIKit.components import FlightFrame, PrimaryFlightDisplay
+
+    view = PrimaryFlightDisplay()
+    view.resize(960, 600)
+    view.set_config(show_slip=True, heading_span=100, show_pressure=True)
+    frame = FlightFrame(
+        airspeed={"ias": 120},
+        attitude={"pitch": 5, "roll": 15},
+        baro_altitude={"altitude": 4500, "pressure_mode": "QNH", "pressure_setting": 1013},
+        turn={"turn_indication": 0.6, "slip": 0.2, "turn_rate": 1.8},
+        heading={"heading": 82, "selected_heading": 100, "reference": "M"},
+        climb={"vertical_speed": 500, "selected_rate": 1000},
+    )
+    view.set_frame(frame)
+    return view
