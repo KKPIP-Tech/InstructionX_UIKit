@@ -534,7 +534,7 @@ print(dp.date_str())                            # "yyyy-MM-dd"
 from InstructionX_UIKit.components.time_picker import TimePicker
 tp = TimePicker(size="md")                      # 默认当前时间
 tp.timeChanged.connect(print)
-print(tp.time_str())                            # "HH:mm"
+print(tp.time_str())                            # "HH:mm:ss"
 ```
 
 **Rating**（`rating.py`）—— 星级评分，支持半星与只读。
@@ -947,13 +947,21 @@ st.set_prefix("¥"); st.set_suffix("元")
 st.set_trend(12.5)            # >=0 绿色上升箭头；<0 红色下降；clear_trend() 清除
 ```
 
-**Calendar**（`calendar.py`）—— 日历（中文表头、周一为首日）。
+**Calendar**（`calendar.py`）—— 日历。独立日历与 `DatePicker` 弹层的表头和每周首日跟随组件地区，默认使用中文、周一为首日。
 
 ```python
+from PySide6.QtCore import Qt
+from InstructionX_UIKit import set_language, set_translations
 from InstructionX_UIKit.components.calendar import Calendar
+
 cal = Calendar()
+set_language("en_US", root=cal)
+cal.setFirstDayOfWeek(Qt.Monday)                # 手动指定后，切换地区仍从周一开始
+set_translations({"calendar.weekday_1": "Mon", "calendar.month_1": "Jan"}, root=cal)
 cal.clicked.connect(lambda d: print(d.toString("yyyy-MM-dd")))
 ```
+
+用 `set_language("en_US", root=dp)` 同时设置日期输入框与弹层。只改弹层时将 `root` 设为 `dp.calendar()`。星期键的编号固定为周一 1 至周日 7，月份键为 1 至 12。
 
 **Carousel**（`carousel.py`）—— 走马灯。
 
