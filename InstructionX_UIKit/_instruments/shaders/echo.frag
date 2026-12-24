@@ -19,6 +19,7 @@ layout(std140, binding = 0) uniform Projection {
     vec4 blocked;
 } params;
 layout(binding = 1) uniform sampler2D echoes;
+layout(binding = 2) uniform sampler2D backdrop;
 
 vec4 levelColor(float level, vec2 pixel)
 {
@@ -61,13 +62,14 @@ void main()
 {
     vec2 center = floor(position) + 0.5;
     vec2 pixel = center - params.region.xy;
-    result = params.base;
+    bool overlay = params.zero.a < 0.5;
+    result = overlay ? texture(backdrop, center / params.screen.xy) : params.base;
     if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, params.region.zw))) return;
     vec2 delta = center - params.axis.xy;
     float dist = length(delta);
     float clipAlpha = params.axis.w > 0.0 ? clamp(params.axis.w + 0.5 - dist, 0.0, 1.0) : 1.0;
     if (clipAlpha <= 0.0) return;
-    result = mix(params.base, params.surround, clipAlpha);
+    if (!overlay) result = mix(params.base, params.surround, clipAlpha);
     if (dist > params.axis.z) return;
     float az = bearing(delta);
     float angle = az - params.angles.x;
@@ -88,5 +90,5 @@ void main()
     float col = min(params.scan.x - 1.0, floor(dist / params.axis.z * params.scan.x));
     float level = texture(echoes, (vec2(col, row) + 0.5) / params.scan.xy).r * 255.0;
     vec4 color = levelColor(level, floor(pixel));
-    result = mix(result, color, params.screen.w * color.a * clipAlpha);
+    result.rgb = mix(result.rgb, color.rgb, params.screen.w * color.a * clipAlpha);
 }

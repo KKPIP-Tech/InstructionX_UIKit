@@ -17,13 +17,11 @@ from .drawing import disc, ink, label, pen
 from .echo import EchoGrid
 
 
-class Radar(EchoInstrument):
-    """接收整帧扫描，游标仅保留观测坐标。"""
+class EchoViewport:
+    """雷达和导航叠层共用的设备视口、输入及回退。"""
 
     def __init__(self, parent=None, *, clock=None):
         self._viewport = self._foreground = None
-        self._grid = self._cursor = None
-        self._scan_state = "missing"
         super().__init__(parent, clock=clock)
         self._init_viewport()
 
@@ -70,6 +68,15 @@ class Radar(EchoInstrument):
     def paintEvent(self, event):
         if self._viewport is None:
             super().paintEvent(event)
+
+
+class Radar(EchoViewport, EchoInstrument):
+    """接收整帧扫描，游标仅保留观测坐标。"""
+
+    def __init__(self, parent=None, *, clock=None):
+        self._grid = self._cursor = None
+        self._scan_state = "missing"
+        super().__init__(parent, clock=clock)
 
     def _echo_layer(self):
         if self._details or self._grid is None:

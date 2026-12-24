@@ -8,7 +8,7 @@ from datetime import timezone
 from math import atan2, degrees, floor, hypot, log10, radians, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QPainterPath, QPolygonF
+from PySide6.QtGui import QImage, QPainter, QPainterPath, QPolygonF
 
 from .._instruments.model import FlightFrame, FrameMeta, VesselFrame, TargetBatch, ViewState
 from .._instruments.base import DataInstrument, PanelInstrument
@@ -20,6 +20,7 @@ from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
 from .._instruments.systems import breaker, tank, valve
 from .._instruments.echo import PolarView
+from .._instruments.radar import EchoViewport
 from .._instruments.geo import coordinates, destination, east_north
 from .._instruments.maps import MapView
 from .._instruments.projection import MapTransform
@@ -344,8 +345,10 @@ class _TrafficInput(DataInstrument):
                            get("trend","str"),get("state","str"))
 
 
-class _NavigationMap(AviationMapView):
+class _NavigationMap(EchoViewport, AviationMapView):
     """弧形视口与外部图源共用同一个中心，截取以本机为原点的前方扇面。"""
+
+    _background_key = _background = None
 
     def _face(self):
         r = self._radius()
@@ -383,20 +386,64 @@ class _NavigationMap(AviationMapView):
     def wheelEvent(self,event):
         self.parent().wheelEvent(event)
 
-    def _weather(self,p,center,radius,angle):
+    def _weather_axis(self, center, radius, angle):
         panel = self.parent()
         wx = panel.instrument("radar")
-        if not panel._available("radar"):
-            return
-        sector = wx._value("sector",trusted=True)
+        if angle is None or not panel._available("radar"):
+            return None
+        sector = wx._value("sector", trusted=True)
         extent = wx._extent()
-        axis = PolarView(center,radius*extent/self._config["range_nm"],extent,
-                         panel._true_heading()-angle,False,float(sector[0]),float(sector[1]))
+        return PolarView(center, radius*extent/self._config["range_nm"], extent,
+                         panel._true_heading()-angle, False, float(sector[0]), float(sector[1]))
+
+    def _backdrop(self, p, area, center, radius):
+        p.fillRect(area, ink("instrument.scope"))
+        if self._registration:
+            path = QPainterPath()
+            path.addEllipse(disc(center, radius))
+            with clipped(p, path), clipped(p, self._coverage):
+                p.setOpacity(.58)
+                p.drawImage(self._face(), self._surface)
+
+    def _surface_changed(self):
+        self._background_key = self._background = None
+        super()._surface_changed()
+
+    def _echo_layer(self):
+        from .._instruments.echo_rhi import EchoLayer
+        if self._details:
+            return None
+        center, radius = self._face().center(), self._radius()
+        axis = self._weather_axis(center, radius, self._direction())
+        if axis is None:
+            return None
+        dpr = self.devicePixelRatioF()
+        key = (self.size(), dpr, self.isEnabled(), T("color.bg.base"), T("color.instrument.scope"),
+               self._surface.cacheKey() if self._surface is not None else None)
+        if key != self._background_key:
+            image = QImage(self.size() * dpr, QImage.Format_RGBA8888_Premultiplied)
+            if image.isNull():
+                raise RuntimeError("无法分配导航图层")
+            image.setDevicePixelRatio(dpr)
+            image.fill(ink("bg.base"))
+            with QPainter(image) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                if not self.isEnabled():
+                    p.setOpacity(.6)
+                area = QRectF(self.rect())
+                with clipped(p, area.adjusted(2, 2, -2, -2)):
+                    self._backdrop(p, area, center, radius)
+            self._background_key, self._background = key, image
+        wx = self.parent().instrument("radar")
+        return EchoLayer(wx._grid, axis, QRectF(self.rect()), radius, self._background)
+
+    def _weather(self, p, axis):
+        wx = self.parent().instrument("radar")
         box = QRectF(self.rect())
-        image = wx._grid.image(axis,box,self.devicePixelRatioF(),transparent_zero=True)
+        image = wx._grid.image(axis, box, self.devicePixelRatioF(), transparent_zero=True)
         p.save()
         p.setOpacity(.85)
-        p.drawImage(box.topLeft(),image)
+        p.drawImage(box.topLeft(), image)
         p.restore()
 
     def _traffic(self,p,center,radius,angle):
@@ -444,20 +491,18 @@ class _NavigationMap(AviationMapView):
         center,r = self._face().center(),self._radius()
         angle = self._direction()
         main = self._config["range_nm"]
-        p.fillRect(area,ink("instrument.scope"))
         if angle is None:
+            p.fillRect(area, ink("instrument.scope"))
             label(p,area,self._text("map_no_direction"),"text.primary","title.sm")
             return
+        weather = self._weather_axis(center, r, angle)
+        if self._viewport is None or weather is None:
+            self._backdrop(p, area, center, r)
         path = QPainterPath()
         path.addEllipse(disc(center,r))
         with clipped(p,path):
-            if self._registration:
-                with clipped(p,self._coverage):
-                    p.save()
-                    p.setOpacity(.58)
-                    p.drawImage(self._face(),self._surface)
-                    p.restore()
-            self._weather(p,center,r,angle)
+            if self._viewport is None and weather is not None:
+                self._weather(p, weather)
             p.setPen(pen("instrument.grid",1,True))
             p.drawLine(center,polar(center,r,0))
             arc(p,center,r*.5,-90,180,"instrument.grid",1.2)
