@@ -13,6 +13,7 @@ from PySide6.QtGui import QKeySequence, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from ..accessibility import set_accessible
+from .._viewport_activity import ViewportActivity
 from ..i18n import tr, watch
 from ..theme import T, ThemeManager
 from ..tokens import DENSITY_PROFILES, TokenState
@@ -49,7 +50,7 @@ class Instrument(QWidget):
         self._expiry.setSingleShot(True)
         self._expiry.setTimerType(Qt.PreciseTimer)
         self._expiry.timeout.connect(self.refresh_data)
-        self._observed_window = None
+        self._activity = ViewportActivity(self)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
@@ -248,23 +249,21 @@ class Instrument(QWidget):
         self._active = True
         self.refresh_data()
 
-    def eventFilter(self, obj, event):
-        if obj is self._observed_window and event.type() == QEvent.WindowStateChange:
-            self.refresh_data()
-        return super().eventFilter(obj, event)
+    def _suspend(self):
+        self._expiry.stop()
+
+    def _restore(self):
+        self.refresh_data()
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._observed_window = self.window()
-        self._observed_window.installEventFilter(self)
-        self.refresh_data()
+        if self._activity.attach():
+            self._restore()
         self._accessible()
 
     def hideEvent(self, event):
-        self._expiry.stop()
-        if self._observed_window is not None:
-            self._observed_window.removeEventFilter(self)
-            self._observed_window = None
+        self._activity.detach()
+        self._suspend()
         super().hideEvent(event)
 
     def changeEvent(self, event):
