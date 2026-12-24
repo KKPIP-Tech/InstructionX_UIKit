@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C09": ("多通道回放条", "Replay timeline"),
+    "instrument.C09.duration": ("时长", "Duration"),
+    "instrument.C09.cursor": ("游标", "Cursor"),
+    "instrument.C09.rate": ("倍速", "Rate"),
+    "instrument.C09.paused": ("暂停", "Paused"),
+    "instrument.C09.tracks": ("轨道", "Tracks"),
+    "instrument.C09.gaps": ("缺测区", "Gaps"),
+    "instrument.C09.markers": ("事件标记", "Markers"),
+    "instrument.prev_frame": ("上一帧", "Previous frame"),
+    "instrument.next_frame": ("下一帧", "Next frame"),
+    "instrument.play_track": ("播放", "Play"),
+    "instrument.pause_track": ("暂停", "Pause"),
+    "instrument.replay_gaps": ("缺测", "Gaps"),
+    "instrument.replay_preview": ("预览", "Preview"),
+    "instrument.change_rate": ("切换回放倍速", "Change replay speed"),
     "instrument.C04": ("数据源与质量", "Source and channel quality"),
     "instrument.C04.channels": ("通道列表", "Channels"),
     "instrument.previous_source": ("上次来源", "Previous source"),

@@ -28,7 +28,7 @@ class Lab:
             panel.layout().addWidget(self.playback)
         else:
             view = lesson.build()
-            if code == "C01":
+            if code in ("C01", "C09"):
                 original = view
                 view = type(original)(panel)
                 view.resize(original.size())
@@ -71,6 +71,9 @@ class Lab:
         if code == "C01":
             from .transactions import TargetHost
             self.host = TargetHost(self, panel)
+        elif code == "C09":
+            from .timeline import TimelineHost
+            self.host = TimelineHost(self)
         self.fields.currentIndexChanged.connect(self._load)
         self.number.valueChanged.connect(self._apply)
         self.state.currentIndexChanged.connect(self._apply)
@@ -138,7 +141,7 @@ class Lab:
             sample[key] = replace(item, value=value, quality=quality)
         else:
             sample[key] = Reading(value, quality=quality)
-        if self.host:
+        if self.code == "C01":
             sample.pop("request_id", None)
             if key != "state":
                 sample["state"] = "active"

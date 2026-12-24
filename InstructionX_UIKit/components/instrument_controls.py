@@ -13,7 +13,7 @@ from .._instruments.base import DataInstrument
 from .._instruments.channels import finite, member, sequence
 from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.readouts import readout
-from .._instruments.drawing import arc, bearing_distance, disc, ink, label, marker, pen, polar, ticks
+from .._instruments.drawing import arc, bearing_distance, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.model import DataMap, Reading
 from ..theme import T
 from .button import Button
@@ -765,3 +765,253 @@ class SourceStatus(RecordRows, DataInstrument):
         key = self._selected
         label(p, box, self._summary() if self._expanded else key+"  "+self._reason(key),
               "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class ReplayTimeline(DataInstrument):
+    """多轨时间轴。按钮和拖动仅发送意图，宿主负责发布同一回放时钟的结果。"""
+
+    playback_requested = Signal(str, float, arguments=["action", "value"])
+    _title = "C09"
+    _fields = {"duration": "s", "cursor": "s", "rate": "float", "paused": "bool",
+               "tracks": "str[]", "gaps": "record[]", "markers": "s[]"}
+    _defaults = {"snap_to_events": True, "show_gaps": True, "rates": (.5, 1., 2., 4.)}
+    _preferred = (680, 264)
+    _minimum = (268, 208)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._preview = None
+        self._origin = None
+        self._buttons = ()
+        self._tracks = ()
+        self._breaks = {}
+        self._markers = ()
+        super().__init__(parent, clock=clock)
+        self._buttons = tuple(Button(variant=v, parent=self)
+                              for v in ("default", "primary", "default", "text"))
+        for button in self._buttons:
+            button.clicked.connect(self._button)
+        self._retranslate()
+
+    def _validate_config(self, candidate):
+        rates = candidate["rates"]
+        if (not isinstance(rates, tuple) or not rates or len(rates) > 32
+                or not all(finite(rate) and 0 < rate <= 1000 for rate in rates)):
+            raise ValueError("倍速必须为正数，最多设置 32 档")
+
+    def _span(self):
+        duration = self._value("duration", trusted=True)
+        return duration if duration is not None and 0 < duration <= 1e12 else None
+
+    def _position(self):
+        cursor = self._value("cursor", trusted=True)
+        return cursor if cursor is not None and self._span() and 0 <= cursor <= self._span() else None
+
+    def _changed(self, previous):
+        end = self._span()
+        now = self._now()
+        def values(key, kind):
+            for item in sequence(self._value(key, trusted=True)):
+                value, _ = member(item, kind, now, trusted=True)
+                if value is not None:
+                    yield value
+        tracks = tuple(filter(None, values("tracks", "str")))
+        self._tracks = tracks if len(set(tracks)) == len(tracks) else ()
+        self._markers = tuple(sorted(set(t for t in values("markers", "s") if end and 0 <= t <= end)))
+        self._breaks = {key: [] for key in self._tracks}
+        for row in sequence(self._value("gaps", trusted=True)):
+            if not isinstance(row, Mapping) or not end:
+                continue
+            key, start, stop = (member(row.get(k), typ, now, trusted=True)[0]
+                                for k, typ in (("track", "str"), ("start", "s"), ("end", "s")))
+            if key in self._breaks and None not in (start, stop) and 0 <= start < stop <= end:
+                self._breaks[key].append((start, stop))
+        meta = self.data().meta if self.data() is not None else None
+        origin = (end, self._tracks, (meta.source, meta.session) if meta else None)
+        if self._origin != origin or self._position() is None:
+            self._preview = None
+        self._origin = origin
+        self._controls()
+
+    def _retranslate(self):
+        self._controls()
+        super()._retranslate()
+
+    def _controls(self):
+        if not self._buttons:
+            return
+        rate = self._value("rate", trusted=True)
+        paused = self._value("paused", trusted=True)
+        valid = self._position() is not None and paused is not None and rate is not None and rate > 0
+        gap = T("layout.inline.gap")
+        w = min(116, (self.width()-5*gap)//4)
+        compact = w < 100
+        for i, (button, key) in enumerate(zip(self._buttons, (
+                "prev_frame", "play_track" if paused is not False else "pause_track",
+                "next_frame", "change_rate"))):
+            text = self._text(key)
+            shown = text if not compact or i in (1, 3) else ("‹" if i == 0 else "›")
+            if i == 3:
+                shown = f"{rate:g}×" if rate is not None and rate > 0 else self._text("blank")
+            button.setText(shown)
+            button.setToolTip(text)
+            button.setAccessibleName(text + (" "+shown if i == 3 else ""))
+            button.setEnabled(valid)
+            button.setGeometry(gap+i*(w+gap), self.height()-button.height()-gap, w, button.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._controls()
+
+    def _button(self):
+        self._intent(("previous", "toggle", "next", "rate")[self._buttons.index(self.sender())])
+
+    def _intent(self, action, target=None):
+        self._preview = None
+        if not self._buttons[0].isEnabled():
+            self.update()
+            return
+        if action == "toggle":
+            action = "play" if self._value("paused") else "pause"
+        if action == "rate":
+            rates = self._config["rates"]
+            rate = self._value("rate")
+            target = rates[(rates.index(rate)+1) % len(rates)] if rate in rates else rates[0]
+        self.update()
+        self.playback_requested.emit(action, self._position() if target is None else target)
+
+    def preview_position(self) -> float | None:
+        """拖动时返回预览秒数。松开或取消后返回 None，确认位置始终从数据读取。"""
+        return self._preview
+
+    def _track_rect(self):
+        pad = 16 if self.width() < 440 else min(126, self.width()*.18)
+        return QRectF(pad, 82, self.width()-pad-32, max(30, self.height()-138))
+
+    def _preview_at(self, x):
+        rect = self._track_rect()
+        target = min(1., max(0., (x-rect.left())/rect.width())) * self._span()
+        if self._markers and self._config["snap_to_events"]:
+            nearest = min(self._markers, key=lambda t: abs(t-target))
+            if abs(nearest-target)/self._span()*rect.width() <= 8:
+                target = nearest
+        self._preview = target
+        self.update()
+
+    def mousePressEvent(self, event):
+        if (not self._details and event.button() == Qt.LeftButton and self._buttons[0].isEnabled()
+                and self._track_rect().adjusted(-8, -24, 8, 8).contains(event.position())):
+            self._preview_at(event.position().x())
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._preview is not None:
+            self._preview_at(event.position().x())
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._preview is not None and event.button() == Qt.LeftButton:
+            self._preview_at(event.position().x())
+            self._intent("seek", self._preview)
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key == Qt.Key_Escape and self._preview is not None:
+            self._preview = None
+            self.update()
+        elif key in (Qt.Key_Left, Qt.Key_Right):
+            self._intent("previous" if key == Qt.Key_Left else "next")
+        elif key == Qt.Key_Space:
+            if not event.isAutoRepeat():
+                self._intent("toggle")
+        elif key in (Qt.Key_Home, Qt.Key_End):
+            self._intent("seek", 0. if key == Qt.Key_Home else self._span())
+        else:
+            super().keyPressEvent(event)
+            for button in self._buttons:
+                button.setHidden(self._details)
+
+    def focusOutEvent(self, event):
+        self._preview = None
+        super().focusOutEvent(event)
+        for button in self._buttons:
+            button.setHidden(False)
+
+    def _suspend(self):
+        self._preview = None
+        super()._suspend()
+
+    def _summary(self):
+        return " · ".join(filter(None, (super()._summary(), ", ".join(self._tracks),
+                         *(f"{key} {start:g}–{stop:g} "+self._text("unit.s")
+                           for key in self._tracks for start, stop in self._breaks[key][:4]))))
+
+    @staticmethod
+    def _time(seconds, fine=False):
+        value = round(seconds*100)
+        mins, rest = divmod(value, 6000)
+        return f"{mins:02d}:{rest//100:02d}"+(f".{rest%100:02d}" if fine else "")
+
+    def _draw(self, p, area):
+        box = area.adjusted(12, 0, -12, -46)
+        end = self._span()
+        if not end or not self._tracks:
+            state = self.quality("duration" if not end else "tracks")
+            label(p, box, self._text(state if state != "valid" else "invalid"), "text.secondary")
+            return
+        rect = self._track_rect()
+        def x(time):
+            return rect.left()+time/end*rect.width()
+        current = self._preview if self._preview is not None else self._position()
+        narrow = self.width() < 440
+        merged = narrow or len(self._tracks)*24 > rect.height()
+        top = QRectF(box.left(), 0, box.width(), 36)
+        names = " / ".join(self._tracks)
+        caption = self._text("replay_preview") if self._preview is not None else (
+            names if merged else self._title_text())
+        label(p, top.adjusted(0, 0, -148, 0), caption, weight="semibold", align=Qt.AlignLeft)
+        time = self._time(current, end < 60) if current is not None else self._text("blank")
+        label(p, top, time+" / "+self._time(end), "instrument.actual", "title.sm", align=Qt.AlignRight)
+        n = max(1, int(rect.width()/80))
+        for i in range(n+1):
+            t = i/n*end
+            px = x(t)
+            label(p, QRectF(max(1, min(self.width()-66, px-33)), 36, 66, 22),
+                  self._time(t, end < n), "text.secondary", "sm")
+            p.setPen(pen("border.strong", dashed=True))
+            p.drawLine(QPointF(px, 60), QPointF(px, rect.bottom()))
+        for t in self._markers:
+            marker(p, QPointF(x(t), 74), 0, 0, 5, role="instrument.draft")
+        rows = [self._tracks] if merged else [(t,) for t in self._tracks]
+        step = rect.height()/len(rows)
+        for i, names in enumerate(rows):
+            y = rect.y()+(i+.5)*step
+            if not merged:
+                label(p, QRectF(box.left(), y-step/2, rect.left()-box.left()-10, step),
+                      names[0], align=Qt.AlignLeft, weight="medium")
+            h = min(step*.64, 24)
+            strip = QRectF(rect.left(), y-h/2, rect.width(), h)
+            p.fillRect(strip, ink("bg.muted"))
+            role = ("instrument.actual", "primary", "instrument.selected")[i % 3]
+            p.fillRect(strip.adjusted(0, h*.28, 0, -h*.28), ink(role))
+            if self._config["show_gaps"]:
+                for key in names:
+                    for start, stop in self._breaks[key]:
+                        gap = QRectF(x(start), strip.top(), x(stop)-x(start), h)
+                        p.fillRect(gap, ink("bg.muted"))
+                        with clipped(p, gap):
+                            p.setPen(pen("text.secondary", 1.5))
+                            for j in range(-10, int(gap.width())+8, 7):
+                                p.drawLine(gap.bottomLeft()+QPointF(j, 0), gap.topLeft()+QPointF(j+10, 0))
+        if current is not None:
+            role = "instrument.draft" if self._preview is not None else "text.primary"
+            p.setPen(pen(role, 2, dashed=self._preview is not None))
+            p.drawLine(QPointF(x(current), 76), QPointF(x(current), rect.bottom()))
+            p.setBrush(ink(role))
+            p.drawEllipse(QPointF(x(current), rect.bottom()), 3, 3)
+        if self._config["show_gaps"] and self.width() > 580:
+            label(p, QRectF(self.width()-110, self.height()-44, 96, 40),
+                  "///   "+self._text("replay_gaps"), "text.secondary", align=Qt.AlignRight)
