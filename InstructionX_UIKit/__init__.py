@@ -20,6 +20,7 @@
 """
 
 from ._misans import MISANS_NOTICE
+from .i18n import retranslate, set_language, set_translations, translate, translation_catalog
 from .theme import ThemeManager, T, apply_shadow, build_qss, set_font, set_property
 from .tokens import (
     LIGHT,
@@ -114,6 +115,7 @@ __version__ = "alpha-v1.0.5"
 
 __all__ = [
     "__version__",
+    "set_language", "set_translations", "translation_catalog", "translate", "retranslate",
     # theme
     "ThemeManager",
     "T",

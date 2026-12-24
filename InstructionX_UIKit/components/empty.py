@@ -22,6 +22,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
+from InstructionX_UIKit.i18n import bind_default, default_text
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 
 __all__ = ["Empty"]
@@ -142,7 +143,7 @@ class Empty(QWidget):
         empty.set_action("去创建", callback=create_order)
     """
 
-    def __init__(self, description: str = "暂无数据", title: str = "",
+    def __init__(self, description: str = default_text("empty.description"), title: str = "",
                  parent=None):
         super().__init__(parent)
         # 透明层：空状态是被放进卡片 / 页面里的占位，不能自己再画一块面
@@ -171,7 +172,8 @@ class Empty(QWidget):
         self._title_label.setVisible(bool(title))
         text_layout.addWidget(self._title_label)
 
-        self._desc_label = QLabel(description, text_host)
+        self._desc_label = QLabel(text_host)
+        bind_default(self._desc_label, description)
         set_font(self._desc_label, "md", "regular")
         set_property(self._desc_label, "role", "secondary")
         self._desc_label.setAlignment(Qt.AlignCenter)
@@ -202,7 +204,7 @@ class Empty(QWidget):
 
     def set_description(self, text: str) -> None:
         """设置描述文本。"""
-        self._desc_label.setText(text)
+        bind_default(self._desc_label, text)
 
     def description(self) -> str:
         return self._desc_label.text()
