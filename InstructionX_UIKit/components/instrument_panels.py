@@ -2864,11 +2864,14 @@ class _HeadUpScene(SyntheticVisionView):
 
     def _surface_changed(self):
         super()._surface_changed()
-        if getattr(self.parent(), "_scene", None) is self:
+        if not self._refreshing_scene and getattr(self.parent(), "_scene", None) is self:
             self.parent()._accessible()
 
     def _scene_tint(self):
         return ink("instrument.outline", .68)
+
+    def _marks_key(self):
+        return None
 
     def _draw(self, p, area):
         if self.is_registered():
