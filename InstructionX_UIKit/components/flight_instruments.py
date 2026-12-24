@@ -1368,7 +1368,7 @@ class ApproachDeviation(DataLayer):
             p.fillRect(row, ink("bg.muted"))
             label(p, row, self._summary(), "instrument.selected", "sm")
             return
-        box = host._slots["attitude"]
+        box = host._guidance_area()
         bottom = QRectF(box.x(), box.bottom()-34, box.width()-44, 32)
         right = QRectF(box.right()-40, box.top()+26, 40, box.height()-62)
         for i, (track, f) in enumerate(zip((bottom, right), self.axis_fractions())):
@@ -1481,3 +1481,102 @@ class DmeReadout(DataInstrument):
               self._format("slant"), "instrument.actual", align=Qt.AlignRight, weight="medium")
         label(p, QRectF(origin.x()+8, end.y()+6, end.x()-origin.x()-32, 26),
               self._format("station"), align=Qt.AlignRight, weight="semibold")
+
+
+class ApproachMinimums(DataLayer):
+    """独立高度基准的最低标准标记。到达由宿主显式报告。"""
+
+    minimum_state_changed = Signal(bool, arguments=["reached"])
+    _title = "A21"
+    _hosts = ("B02",)
+    _fields = {"kind": "str", "minimum": "ft", "source": "str", "current": "ft", "reached": "bool"}
+    _defaults = {"tick_ft": 100, "edge_marker": True}
+    _limits = {"tick_ft": (1, 1.e6)}
+
+    def __init__(self):
+        super().__init__()
+        self._reported = None
+
+    def _basis(self):
+        if not self._value("source") or self._value("kind") not in ("DA", "DH", "MDA"):
+            return False
+        refs = {self._channels.readings[k].reference for k in ("current", "minimum")}
+        return len(refs-{""}) < 2 and self._value("minimum") is not None
+
+    def minimum_state(self) -> bool | None:
+        """读取当前来源明确报告的到达事件，失去基准或未报告时为 None。"""
+        if not self._basis():
+            return None
+        origin = self._channels.readings["reached"].reference
+        if origin and origin != self._value("source"):
+            return None
+        return self._value("reached")
+
+    def _changed(self):
+        current = self.minimum_state()
+        context = self._value("source"), self._value("kind"), self._value("minimum"), current
+        if self._reported != context:
+            self._reported = context
+            if current is not None:
+                self.minimum_state_changed.emit(current)
+
+    def _state_text(self):
+        state = self.minimum_state()
+        if state is None:
+            return self._text("blank")
+        return self._text("minimum_reached" if state else "minimum_pending")
+
+    def _summary(self):
+        if not self._basis():
+            return self._text("A21")+" · "+self._text("invalid")
+        return " · ".join((self._value("kind"), f"{self._value('minimum'):g} "+self._text("unit.ft"),
+                           self._value("source"), self._state_text()))
+
+    def _paint(self, p):
+        host = self._host()
+        role = "instrument.draft" if self.minimum_state() else "instrument.selected"
+        if host._compact():
+            rows = 1+int(any(v._title == "A18" and v.is_visible() for v in host.layers()))
+            line = QRectF(4, host.height()-rows*32, host.width()-8, 30)
+            p.fillRect(line, ink("bg.muted"))
+            label(p, line, self._summary(), role, "sm")
+            return
+        slot = host._slots["attitude"]
+        strip = QRectF(slot.right()-56, slot.y(), 56, slot.height())
+        p.fillRect(strip, ink("bg.muted"))
+        row = QRectF(strip.x(), strip.top(), strip.width(), 24)
+        label(p, row, self._value("kind") or self._text("blank"), role, weight="semibold")
+        label(p, row.translated(0, 24), self._value("source") or self._text("blank"), scale="sm")
+        state = row.translated(0, strip.height()-24)
+        if self.minimum_state():
+            p.fillRect(state, ink("warning.subtle"))
+        label(p, state, self._state_text(), "text.primary", "sm", weight="medium")
+        if not self._basis():
+            label(p, strip, "×", role, "title.lg")
+            return
+        minimum = self._value("minimum")
+        label(p, row.translated(0, 48), f"{minimum:g} "+self._text("unit.ft"), role, "sm", weight="semibold")
+        current = self._value("current")
+        if current is None:
+            label(p, strip, self._text(self.quality("current")), "text.secondary", "sm")
+            return
+        rail = strip.adjusted(0, 84, 0, -40)
+        if rail.height() < 36:
+            return
+        x = strip.right()-9
+        mid = rail.center().y()
+        span = rail.height()/2
+        step = max(24, rail.height()/6)
+        shift = (current-minimum)/self._config["tick_ft"]*step
+        p.setPen(pen("instrument.grid"))
+        p.drawLine(QPointF(x, rail.top()), QPointF(x, rail.bottom()))
+        for i in range(-3, 4):
+            if abs(i*step) <= span:
+                p.drawLine(QPointF(x-5, mid+i*step), QPointF(x, mid+i*step))
+        label(p, QRectF(strip.x(), mid-11, strip.width()-16, 22), f"{current:g}", "text.primary", "sm")
+        if abs(shift) > span and not self._config["edge_marker"]:
+            return
+        target = QPointF(x, mid+max(-span, min(span, shift)))
+        marker(p, target-QPointF(0, 6), 180, 0, 6, hollow=True, role=role)
+        if abs(shift) > span:
+            marker(p, target, 0 if shift > 0 else 180, -12, 4, role=role)

@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "ApproachMinimums": {"minimum_state_changed": "只读图层。聚焦宿主高度带时并读标准与事件状态。仅在上游报告到达时点亮到达标识。"},
     "ReplayTimeline": {"playback_requested": "拖动先预览，松开只发送一次定位请求。左右键逐帧移动，空格请求暂停或继续，最终位置以宿主为准。"},
     "SourceStatus": {"channel_selected": "点击一行或按上下键查看来源切换记录，回车展开异常原因。选择仅定位问题，不改变当前数据源。"},
     "GnssStatus": {"satellite_selected": "只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。"},
