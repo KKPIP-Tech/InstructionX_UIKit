@@ -347,9 +347,10 @@ class Instrument(QWidget):
 
     def paintEvent(self, event):
         with QPainter(self) as p:
+            # 不透明背景先覆盖完整设备像素，防止分数缩放时最下行或最右列混入上一帧。
+            p.fillRect(self.rect(), ink("bg.base"))
             p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
             area = QRectF(self.rect())
-            p.fillRect(area, ink("bg.base"))
             if not self.isEnabled():
                 p.setOpacity(.6)
             with clipped(p, area.adjusted(2, 2, -2, -2)):
