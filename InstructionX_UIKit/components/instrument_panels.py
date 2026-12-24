@@ -1186,7 +1186,7 @@ class BridgeDisplay(Composite):
                     self._selection_side = self._active_view
         self._previous_request = req
         self._parts["radar"].update()
-        self._parts["chart"].update()
+        self._parts["chart"]._update_data()
 
     def selected_target(self) -> tuple | None:
         """返回来源和目标编号的复合键。未匹配或已取消时为空。"""

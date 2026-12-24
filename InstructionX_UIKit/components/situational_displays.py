@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from math import atan2, ceil, degrees, floor, hypot, radians, sqrt, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPainterPath, QPolygonF
+from PySide6.QtGui import QPainterPath, QPolygonF, QRegion
 
 from .._instruments.base import DataInstrument
 from .._instruments.surface import ExternalView
@@ -934,6 +934,7 @@ class NauticalChartView(MapView):
     _limits = {"pixel_mm":(.01,10),"max_skew_ms":(0,86400000),"request_timeout_ms":(1,300000)}
 
     def __init__(self,parent=None,*,clock=None):
+        self._painted_map = None
         self._local_scale = None
         self._revision = 0
         self._wheel = None
@@ -942,6 +943,37 @@ class NauticalChartView(MapView):
         super().__init__(parent,clock=clock)
         self._wheel = QTimer(self,singleShot=True,interval=110)
         self._wheel.timeout.connect(self._navigate)
+
+    def _chart_key(self):
+        if (self._details or self._origin is not None or self._registration is None
+                or self._surface is None or self._own() is None or not self._running()):
+            return None
+        layers = self._layer_key()
+        if layers is None:
+            return None
+        return (self.size(), self.devicePixelRatioF(), self.hasFocus(), self.isEnabled(),
+                self._surface.cacheKey(), self._route(), self._own(), self._inspected,
+                self._heading(), self._footer(), layers)
+
+    def _update_data(self):
+        # 只有底图、配准、航路、目标与本船位置均不变时，新艏向才只影响船形。
+        if self._painted_map is not None and self._painted_map == self._chart_key():
+            position = self.project(self._own())
+            if position is not None:
+                self.update(disc(position, 24).toAlignedRect())
+                return
+        self._painted_map = None
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        key = self._chart_key()
+        if key != self._painted_map:
+            self._painted_map = key if QRegion(self.rect()).subtracted(event.region()).isEmpty() else None
+
+    def _invalidate(self, *args):
+        self._painted_map = None
+        super()._invalidate(*args)
 
     def _projection(self):
         return self._value("projection",trusted=True)

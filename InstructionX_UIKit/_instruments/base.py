@@ -180,10 +180,14 @@ class Instrument(QWidget):
             self._changed(previous)
             if changes or self._channels.member_expired or self.hasFocus() or self._channels.packet is None:
                 self._accessible()
-            self.update()
+            self._update_data()
         self._schedule(now)
         for change in changes:
             self.quality_changed.emit(*change)
+
+    def _update_data(self):
+        """由本次观测触发的绘制。未知影响范围时重画整个仪表。"""
+        self.update()
 
     def _changed(self, previous):
         """在字段失效或整帧发布后更新依赖的显示状态。"""
