@@ -22,4 +22,13 @@ def alternatives(code, initial):
             ("左发停转", {"n1": [0, 82.8], "egt": [46, 639], "oil": [0, 57]}),
             ("单路温度过期", {"egt": [Reading(quality="stale"), 639]}),
         )
+    if code == "M07":
+        a, b = initial["winds"]
+        return (
+            ("来自正北", {"winds": [dict(a, from_angle=0), b]}),
+            ("仅有真风", {"winds": [a]}),
+            ("仅有视风", {"winds": [b]}),
+        )
+    if code == "M08":
+        return (("向东流", {"set_angle": 90}), ("静流", {"drift": 0, "set_angle": None}))
     return ()

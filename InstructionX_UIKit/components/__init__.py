@@ -24,6 +24,8 @@ from .instrument_panels import PrimaryFlightDisplay
 from .flight_instruments import HSI
 from .flight_instruments import FlightModeAnnunciator
 from .flight_instruments import EngineCluster
+from .marine_instruments import Wind
+from .marine_instruments import Current
 from .alert import Alert
 from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -10,6 +11,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument
+from .._instruments.channels import member, sequence
+from .._instruments.vectors import DirectionView
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
@@ -592,3 +595,138 @@ class SteeringMode(DataInstrument):
                 row = QRectF(rect.x()+i%2*w, rect.y()+i//2*rect.height()/2, w, rect.height()/2)
                 readout(self, p, row, field, role="instrument.selected" if field == "active_target"
                         else "instrument.actual" if field == "mode" else "text.primary")
+
+
+class Wind(DirectionView):
+    """真风与视风按各自来源展示，箭头始终从来向指向盘心。"""
+
+    wind_kind_changed = Signal(str, arguments=["kind"])
+    _title = "M07"
+    _fields = {"winds": "record[]"}
+    _defaults = {"kind": "true", "digits": 1}
+    _choices = {"kind": ("true", "apparent")}
+    _limits = {"digits": (0, 4)}
+    _incoming = True
+
+    def available_kinds(self) -> tuple:
+        """当前接入且编号唯一的风型。缺测或重复的记录不参与切换。"""
+        return tuple(k for k in self._choices["kind"] if self._sample(k) is not None)
+
+    def _sample(self, kind):
+        rows = sequence(self._value("winds", trusted=True))
+        found = [row for row in rows if isinstance(row, Mapping) and row.get("kind") == kind]
+        return found[0] if len(found) == 1 else None
+
+    def _cycle(self):
+        keys = self.available_kinds()
+        kind = self._config["kind"]
+        other = "true" if kind == "apparent" else "apparent"
+        if other in keys:
+            self.set_config(kind=other)
+            self.wind_kind_changed.emit(other)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self._cycle()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._face()[1][0].contains(event.position()):
+            self._cycle()
+            return
+        super().mousePressEvent(event)
+
+    def _configured(self, previous):
+        self._accessible()
+        self._set_availability()
+
+    def _set_availability(self):
+        self.setToolTip(self._summary())
+
+    def _changed(self, previous):
+        self._set_availability()
+
+    def _retranslate(self):
+        super()._retranslate()
+        self._set_availability()
+
+    def _vector_info(self):
+        kind = self._config["kind"]
+        data = self._sample(kind) or {}
+        now = self._now()
+        direction, state = member(data.get("from_angle"), "deg", now, trusted=True)
+        speed, quality = member(data.get("speed"), "kt", now, trusted=True)
+        ref, _ = member(data.get("angle_ref"), "str", now, trusted=True)
+        base, _ = member(data.get("speed_ref"), "str", now, trusted=True)
+        if self.quality("winds") != "valid":
+            state = quality = self.quality("winds")
+        if speed is not None and speed < 0:
+            speed, quality = None, "invalid"
+        speed_text = self._text(quality) if speed is None else (
+            f"{speed:.{self._config['digits']}f} "+self._text("unit.kn"))
+        direction_text = self._text(state) if direction is None else (
+            f"{round(direction)%360:03}"+self._text("unit.deg", "°")+" "+(ref or self._text("blank")))
+        basis = self._text("wind_"+base) if base in ("ground", "water") else base or self._text("blank")
+        kind_text = self._text("wind_"+kind)
+        if not data:
+            kind_text += " · "+self._text(state)
+        return (direction if speed and speed > 0 else None), ref, (
+            (self._text("wind_type")+" · "+basis, kind_text),
+            (self._text("wind_from"), direction_text),
+            (self._text("wind_speed"), speed_text),
+        )
+
+    def _summary(self):
+        rows = self._vector_info()[2]
+        available = self.available_kinds()
+        missing = [self._text("wind_"+key)+" "+self._text("missing")
+                   for key in self._choices["kind"] if key not in available]
+        return " · ".join([*(a+" "+b for a, b in rows), *missing])
+
+    def _draw_details(self, p, area):
+        for i, key in enumerate(self._choices["kind"]):
+            box = QRectF(area.x(), area.y()+i*area.height()/2, area.width(), area.height()/2)
+            state = "valid" if key in self.available_kinds() else "missing"
+            label(p, box, self._text("wind_"+key)+" · "+self._text(state),
+                  "text.primary" if state == "valid" else "text.secondary")
+
+
+class Current(DirectionView):
+    """流向从中心指向去向。零流速保留数字，撤下方向箭头。"""
+
+    source_inspected = Signal(str, arguments=["field"])
+    _title = "M08"
+    _fields = {"set_angle": "deg?", "drift": "kt", "reference": "str", "source": "str"}
+    _defaults = {"show_streamlines": True, "digits": 1}
+    _limits = {"digits": (0, 4)}
+
+    def _vector_info(self):
+        drift = self._value("drift", trusted=True)
+        angle = self._value("set_angle", trusted=True)
+        ref = self._value("reference", trusted=True)
+        if drift is None or drift <= 0:
+            angle = None
+        text = self._text("steady_water") if drift == 0 else self._text("blank")
+        if angle is not None:
+            text = f"{round(angle)%360:03}"+self._unit("set_angle")+" "+(ref or self._text("blank"))
+        elif drift and self.quality("set_angle") != "valid":
+            text = self._text(self.quality("set_angle"))
+        speed = self._text(self.quality("drift")) if drift is None else (
+            f"{drift:.{self._config['digits']}f} "+self._text("unit.kn") if drift >= 0 else self._text("invalid"))
+        return angle, ref, ((self._name("set_angle"), text), (self._name("drift"), speed),
+                            (self._name("source"), self._format("source")))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._face()[1][0].contains(event.position()):
+            self._details = True
+            self.source_inspected.emit("set_angle")
+            self.update()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        before = self._details
+        super().keyPressEvent(event)
+        if not before and self._details:
+            self.source_inspected.emit("set_angle")

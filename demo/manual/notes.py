@@ -44,6 +44,8 @@ COMMON = {
 }
 
 NOTES = {
+    "Wind": {"wind_kind_changed": "点击风型或用左右键选择已有的真风、视风通道。未接入的选项禁用并解释缺少的来源。"},
+    "Current": {"source_inspected": "点击流向读数或按回车查看来源和方位基准。静流时收起方向箭头并保留零速。"},
     "EngineCluster": {"selection_changed": "点击发动机编号或用左右键选列。框线跟随选择，回车显示该台的限制区间与传感器状态。"},
     "FlightModeAnnunciator": {"mode_changed": "只读。外部模式切换时短暂框选变化的单元格，减少动态效果时保留静态边框。聚焦可读全称。"},
     "PrimaryFlightDisplay": {"focus_changed": "只读。聚焦带尺可查看原始读数和质量。切换到六联表时保留回放位置，不允许拖动指针修改目标。"},
