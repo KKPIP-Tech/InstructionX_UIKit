@@ -235,4 +235,7 @@ def alternatives(code, initial):
     if code == "A22":
         return (("进入下一段等待更新", {"leg": "BIRCH-PINE", "anp": None, "monitor": "WAIT"}),
                 ("实际值超出要求", {"anp": .41, "monitor": "CHECK"}))
+    if code == "A25":
+        return (("静音仍接收", {"volume": 0}), ("单路监听", {"monitors": ["COM2"]}),
+                ("接收信号缺失", {"receiving": None}))
     return ()

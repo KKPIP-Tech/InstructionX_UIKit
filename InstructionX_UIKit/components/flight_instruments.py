@@ -3992,3 +3992,193 @@ class NavigationPerformance(DataInstrument):
                 p.drawLine(QPointF(x, bar.bottom()+5), QPointF(x, bar.bottom()+(9 if i%2 else 14)))
                 if not i%2:
                     label(p, QRectF(x-26, bar.bottom()+14, 52, 20), f"{scale*i/10:.4g}", "text.secondary", "sm")
+
+
+class AudioSelector(IntentEditor, PanelInstrument):
+    """多路监听状态和选择意图。无音频设备访问，发射与接收状态由应用提供。"""
+
+    monitor_requested = Signal(str, bool, arguments=["channel", "enabled"])
+    _title = "A25"
+    _fields = {"mic": "str", "monitors": "str[]", "receiving": "str[]", "isolation": "str", "volume": "pct"}
+    _defaults = {"channels": (), "show_volume": True, "read_only": False}
+    _minimum = (268, 248)
+    _preferred = (625, 312)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._channel = None
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, options):
+        names = options["channels"]
+        if (not isinstance(names, tuple) or not all(isinstance(k, str) and k for k in names)
+                or len(names) != len(set(names))):
+            raise ValueError("监听通道必须使用唯一的非空标识")
+
+    def _configured(self, previous):
+        names = self._config["channels"]
+        if self._channel not in names:
+            self._channel = names[0] if names else None
+        super()._configured(previous)
+
+    def selected_channel(self) -> str | None:
+        """当前键盘焦点所在通道。"""
+        return self._channel
+
+    def _context_fields(self):
+        return "mic", "monitors", "isolation"
+
+    def _names(self, data):
+        if not isinstance(data, tuple):
+            return None
+        result = set()
+        for value in data:
+            name, state = member(value, "str", self._now(), trusted=True)
+            if not name or state != "valid":
+                return None
+            result.add(name)
+        return result
+
+    def _flag(self, key, field):
+        value = self._value(field, trusted=True)
+        if field == "mic":
+            return value == key if value is not None else None
+        names = self._names(value)
+        return key in names if names is not None else None
+
+    def _available(self):
+        return self._channel is not None and self._flag(self._channel, "monitors") is not None
+
+    def _matches_applied(self, get):
+        channel, enabled = self._draft
+        names = self._names(get("monitors"))
+        return (names is not None and (channel in names) == enabled and
+                get("mic") == self._value("mic", trusted=True) and
+                get("isolation") == self._value("isolation", trusted=True))
+
+    def _send(self, value):
+        self.monitor_requested.emit(*value)
+
+    def _toggle(self):
+        if not self._can_edit():
+            return
+        if self._draft is not None and self._draft[0] == self._channel:
+            self.cancel_edit()
+        else:
+            self._stage((self._channel, not self._flag(self._channel, "monitors")))
+
+    def _focus(self, channel):
+        if channel != self._channel:
+            self.cancel_edit()
+            self._channel = channel
+            self._accessible()
+            self.update()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        names = self._config["channels"]
+        if names and key in (Qt.Key_Up, Qt.Key_Left, Qt.Key_Right, Qt.Key_Down):
+            i = names.index(self._channel)
+            self._focus(names[(i+(-1 if key in (Qt.Key_Up, Qt.Key_Left) else 1))%len(names)])
+        elif key == Qt.Key_Space and not event.isAutoRepeat():
+            self._toggle()
+        else:
+            super().keyPressEvent(event)
+
+    def _boxes(self):
+        names = self._config["channels"]
+        if not names:
+            return {}
+        gap = T("layout.inline.gap")
+        compact = self.width() < 458
+        w, h = self.width()-gap*2, self.height()-122
+        count = min(len(names), max(1, int(h//self._hit_size() if compact else (w-110)//86)))
+        start = min(len(names)-count, names.index(self._channel)//count*count)
+        if compact:
+            return {k: QRectF(gap, 52+i*h/count, w, h/count) for i, k in enumerate(names[start:start+count])}
+        step = (w-110)/count
+        return {k: QRectF(gap+110+i*step, 10, step, h+42) for i, k in enumerate(names[start:start+count])}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, box in self._boxes().items():
+                if box.contains(event.position()):
+                    self._focus(key)
+                    if self.width() < 458 or .5 <= (event.position().y()-box.y())/box.height() <= .75:
+                        self._toggle()
+                    return
+        super().mousePressEvent(event)
+
+    def _format(self, field):
+        if field in ("monitors", "receiving"):
+            names = self._names(self._value(field, trusted=True))
+            if names is not None:
+                return ", ".join(sorted(names)) or self._text("off")
+            return self._text("invalid" if self.quality(field) == "valid" else self.quality(field))
+        return super()._format(field)
+
+    def _draft_status(self):
+        if self._draft is None:
+            return self._status()
+        name, enabled = self._draft
+        state = self._text("on" if enabled else "off")
+        return " · ".join((self._text("audio_draft"), name+" "+state, self._status()))
+
+    def _summary(self):
+        return " · ".join(filter(None, (self._channel, PanelInstrument._summary(self), self._draft_status())))
+
+    def _lamp(self, p, point, field, value):
+        if value is None:
+            label(p, disc(point, 11), "?", "text.secondary")
+            return
+        role = "instrument.actual" if value else "border.strong"
+        p.setPen(pen(role, 2))
+        p.setBrush(Qt.NoBrush)
+        if field == "mic":
+            p.drawEllipse(disc(point, 8))
+            if value:
+                p.setBrush(ink(role))
+                p.drawEllipse(disc(point, 3))
+        elif field == "monitors":
+            p.drawRoundedRect(disc(point, 8), 2, 2)
+            if value:
+                p.drawPolyline(QPolygonF([point+QPointF(x, y) for x, y in ((-5, 0), (-1, 4), (5, -4))]))
+        else:
+            for i, h in enumerate((4, 7, 11, 6, 3)):
+                v = h if value else 2
+                px = point.x()+(i-2)*4
+                p.drawLine(QPointF(px, point.y()-v), QPointF(px, point.y()+v))
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            label(p, area, self._text("empty"), "text.secondary")
+            return
+        narrow = self.width() < 458
+        sample = next(iter(boxes.values()))
+        cols = ("mic", "monitors", "receiving")
+        label(p, QRectF(4, 4, 104, 40), self._format("isolation"), "instrument.actual", weight="medium")
+        for i, field in enumerate(cols):
+            pos = (QRectF(area.width()*(.34+i*.21), 6, area.width()*.21, 36) if narrow else
+                   QRectF(4, sample.y()+(i+1)*sample.height()/4, 106, sample.height()/4))
+            label(p, pos, self._name(field), "text.secondary", "sm")
+        for key, box in boxes.items():
+            if key == self._channel:
+                p.setPen(pen("focus"))
+                p.setBrush(ink("primary.subtle"))
+                p.drawRoundedRect(box.adjusted(2, 2, -2, -2), T("radius.sm"), T("radius.sm"))
+            name = (box.adjusted(0, 0, -box.width()*.68, 0) if narrow else
+                    box.adjusted(0, 0, 0, -box.height()*.75))
+            label(p, name, key, weight="semibold")
+            for i, field in enumerate(cols):
+                center = QPointF(area.width()*(.445+i*.21), box.center().y()) if narrow else QPointF(
+                    box.center().x(), box.top()+(i+1.5)*box.height()/4)
+                self._lamp(p, center, field, self._flag(key, field))
+        if self._config["show_volume"]:
+            y = self.height()-50
+            value = self._value("volume", trusted=True)
+            text = self._text("audio_muted") if value == 0 else self._format("volume")
+            label(p, QRectF(4, y-14, 92, 28), self._name("volume"), "text.secondary", "sm")
+            rail(p, QRectF(98, y-3, self.width()-190, 6), value, 0, 100, filled=True)
+            label(p, QRectF(area.right()-90, y-14, 88, 28), text, weight="medium")
+        label(p, QRectF(4, area.bottom()-28, area.width()-8, 24), self._draft_status(),
+              "instrument.draft" if self._draft else "text.secondary", "sm")
