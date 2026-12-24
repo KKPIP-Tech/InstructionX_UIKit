@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "TideStationCurve": {"sample_selected": "点击曲线或用左右键逐时查看潮位，游标标明实测或预报。切换潮站时清除旧曲线和游标。"},
     "DraftAndTrim": {"station_selected": "点击水尺或用左右键查看测点和最近读数。切换测点时纵倾正负约定保持可见，不更改校准值。"},
     "BilgeMonitor": {"space_selected": "点击舱位或用左右键切换查看。缺连续液位时仅保留开关与泵的回读，浏览不会启动排水。"},
     "MarineSwitchboard": {"node_selected": "点选节点或按方向键沿拓扑移动，突出关联支路并显示实测状态。点击断路器不会改变分合状态。"},

@@ -277,4 +277,8 @@ def alternatives(code, initial):
     if code == "M33":
         return (("艏倾为正", {"positive": "forward", "trim": -.6}), ("艉水尺缺测", {"aft": None, "trim": None}),
                 ("艏倾", {"aft": 5.8, "forward": 6.4, "trim": -.6}))
+    if code == "M34":
+        return (("缺少垂直基准", {"datum": None}), ("潮站切换", {"station": "T04", "datum": "MSL",
+                                                 "samples": [dict(r, height=r["height"]-1.7) for r in initial["samples"]]}),
+                ("无预报", {"samples": initial["samples"][:7], "turns": initial["turns"][:1]}))
     return ()
