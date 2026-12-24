@@ -1,0 +1,77 @@
+# -*- coding: utf-8 -*-
+"""迎角、进近与空中数据各通道的状态和单位"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from unittest import TestCase
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
+from InstructionX_UIKit._instruments.drawing import ink
+from InstructionX_UIKit.components import Reading
+from demo.instruments.catalog import _create
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def grab(widget):
+    QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def color(img, x, y):
+    dpr = img.devicePixelRatio()
+    return img.pixelColor(round(x*dpr), round(y*dpr))
+
+
+def check_a11():
+    page = _create("A11")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert len(view._bands()) == 3 and "13–16°" in view._summary()
+    QTest.mouseMove(view, view._layout()[0].center().toPoint())
+    assert view._hover["name"] == "区段一"
+    lab.choices.setCurrentIndex(1)
+    assert not view._bands() and "7.5°" in view._summary()
+    lab.choices.setCurrentIndex(2)
+    assert view._value("angle") == 18 and len(view._bands()) == 3
+    lab.choices.setCurrentIndex(3)
+    assert view._value("angle") == 0
+    lab.choices.setCurrentIndex(4)
+    assert view.quality("angle") == "invalid"
+    lab.restore()
+    view.set_config(scale="ratio")
+    assert not view._bands() and view._field() == "ratio"
+    view.set_config(bands=[dict(low=0, high=1)])
+    view.set_data({"ratio": .45, "config_id": "FLAP 10", "probe": "X"})
+    assert "0.45" in view._summary() and "°" not in view._summary()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(bands=[dict(low=2, high=1)])
+    assert view._bands()[0]["low"] == 0
+    delete(page)
+    print("[通过] A11 迎角指示器（AoA）")
+
+
+def main():
+    check_a11()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        ThemeManager.instance().apply(app)
+        main()
