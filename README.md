@@ -131,6 +131,7 @@ app.exec()
 ### 数据与编辑器
 
 - **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
+- **[飞行与航行仪表](docs/USAGE.md#44-飞行与航行仪表)** · 搜索 `B01` 或 `B02`，暂停并切换六联表与主飞行显示，对照同一时刻的读数。搜索 `B03` 复现定位断流。搜索 `R03`、`R04` 可在船用雷达上试用目标层与量测工具。所有样本都在本地生成。
 - **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
 - **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
 - **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。
