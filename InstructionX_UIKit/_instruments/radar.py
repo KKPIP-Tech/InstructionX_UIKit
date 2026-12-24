@@ -3,113 +3,24 @@
 
 from __future__ import annotations
 
-import logging
 from math import ceil
-import os
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QGuiApplication
 
 from ..theme import T
 from .base import EchoInstrument
 from .channels import finite
 from .drawing import disc, ink, label, pen
 from .echo import EchoGrid
+from .viewport import LayeredViewport
 
 
-class EchoViewport:
-    """雷达和导航叠层共用的设备视口、输入及回退。"""
+class EchoViewport(LayeredViewport):
+    """雷达与导航叠层共用的自适应回波纹理。"""
 
-    def __init__(self, parent=None, *, clock=None):
-        self._viewport = self._foreground = self._painted_key = None
-        super().__init__(parent, clock=clock)
-        self._init_viewport()
-
-    def _init_viewport(self):
-        # 离屏或设备不支持时保留同一套 QWidget、读数、鼠标命中与软件参考图。
-        if (QGuiApplication.platformName() in ("offscreen", "minimal", "minimalegl")
-                or os.environ.get("UIKIT_INSTRUMENT_BACKEND", "").lower() == "raster"):
-            return
-        try:
-            from .echo_rhi import EchoSurface, Foreground
-        except (ImportError, OSError):
-            return
-        self._viewport = EchoSurface(self)
-        self._viewport.failed.connect(self._fallback, Qt.QueuedConnection)
-        self._foreground = Foreground(self)
-        self._resize_viewport()
-
-    def _fallback(self, reason):
-        if self._viewport is None:
-            return
-        logging.getLogger(__name__).warning("回波视口回退软件绘制，%s", reason)
-        for part in (self._viewport, self._foreground):
-            part.hide()
-            part.deleteLater()
-        self._viewport = self._foreground = None
-        self._invalidate()
-
-    def _resize_viewport(self):
-        if self._viewport is not None:
-            self._viewport.setGeometry(self.rect())
-            self._foreground.setGeometry(self.rect())
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._resize_viewport()
-
-    def _invalidate(self, *args):
-        self._painted_key = None
-        super()._invalidate(*args)
-
-    def _foreground_key(self):
-        if self._details:
-            return None
-        layers = self._layer_key() if self._layers else ()
-        if layers is None:
-            return None
-        content = self._marks_key()
-        if content is not None:
-            return (self.size(), self.devicePixelRatioF(), self.hasFocus(), self.isEnabled(), layers, content)
-
-    def _marks_key(self):
-        return None
-
-    def _marks_damage(self, before, after):
-        """已绘制前景与当前前景的变化范围。未知变化使用完整绘制。"""
-        return None
-
-    def _foreground_damage(self, current):
-        old = self._painted_key
-        if old is None or current is None or old[:-1] != current[:-1]:
-            return None
-        return self._marks_damage(old[-1], current[-1])
-
-    def update(self, *args):
-        if getattr(self, "_viewport", None) is None:
-            super().update(*args)
-            return
-        # 仅比较实际画过的前景。发布被合并时，仍要包含旧线条和最新线条所在区域。
-        if not args and self._painted_key is not None and self._running():
-            current = self._foreground_key()
-            if current == self._painted_key:
-                if self.isWindow():
-                    self._viewport.update()
-                else:
-                    self._viewport._sync.request()
-                return
-            dirty = self._foreground_damage(current)
-            if dirty is not None:
-                self._foreground.update(dirty)
-                self._viewport._sync.request()
-                return
-        self._viewport._sync.pending = self._painted_key = None
-        self._viewport.update(*args)
-        self._foreground.update(*args)
-
-    def paintEvent(self, event):
-        if self._viewport is None:
-            super().paintEvent(event)
+    def _create_viewport(self):
+        from .echo_rhi import EchoSurface
+        return EchoSurface(self)
 
 
 class Radar(EchoViewport, EchoInstrument):

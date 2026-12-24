@@ -7,20 +7,20 @@ from dataclasses import dataclass
 from math import ceil, floor
 from pathlib import Path
 from struct import pack
-from weakref import ref
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QImage, QPaintEvent, QPainter, QRegion, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline, QRhiSampler,
+    QImage, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline, QRhiSampler,
     QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture, QRhiTextureSubresourceUploadDescription,
     QRhiTextureUploadEntry, QRhiVertexInputAttribute, QRhiVertexInputBinding,
     QRhiVertexInputLayout, QRhiViewport, QShader,
 )
-from PySide6.QtWidgets import QRhiWidget, QWidget
+from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
 from .drawing import ink
 from .echo import EchoGrid, PolarView
+from .viewport import SurfaceUpdate
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,99 +154,6 @@ class _Resources:
             raise
 
 
-class Foreground(QWidget):
-    """透明前景与纹理共用父控件坐标。全部输入留给仪表处理。"""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WA_NoSystemBackground)
-        self.setFocusPolicy(Qt.NoFocus)
-
-    def paintEvent(self, event):
-        owner = self.parentWidget()
-        with QPainter(self) as painter:
-            owner._paint_foreground(painter)
-        key = owner._foreground_key()
-        area = QRegion(self.rect())
-        if not area.subtracted(event.region()).isEmpty() and key != owner._painted_key:
-            dirty = owner._foreground_damage(key)
-            if dirty is None or not (dirty & area).subtracted(event.region()).isEmpty():
-                key = None
-        owner._painted_key = key
-
-
-class _EchoUpdate(QObject):
-    """在同窗合成前仅更新已就绪的回波纹理，避免扩大其他控件的重绘区域。"""
-
-    def __init__(self, view):
-        super().__init__(view)
-        self.window_ref = self.pending = self.painted = None
-        self.submitted = False
-        view.frameSubmitted.connect(self._submitted)
-
-    def _submitted(self):
-        self.submitted = self.painted is not None
-
-    def attach(self):
-        self.detach()
-        window = self.parent().window()
-        self.window_ref = ref(window)
-        window.installEventFilter(self)
-
-    def detach(self):
-        window_ref = getattr(self, "window_ref", None)
-        window = window_ref() if window_ref else None
-        if window is not None and isValid(window):
-            window.removeEventFilter(self)
-        self.window_ref = self.pending = self.painted = None
-        self.submitted = False
-
-    def request(self):
-        view = self.parent()
-        window = self.window_ref() if self.window_ref else None
-        if not self.submitted or window is None or window is not view.window():
-            view.update()
-        elif self.pending is None:
-            self.pending = window.size()
-            QCoreApplication.postEvent(window, QEvent(QEvent.UpdateRequest), Qt.LowEventPriority.value)
-
-    def _stable(self, view, window):
-        handle = window.windowHandle()
-        if (not self.submitted or handle is None or not handle.isExposed()
-                or self.pending != window.size() or self.painted != (view.size(), view.devicePixelRatioF())
-                or view.nativeParentWidget() is not window or view.testAttribute(Qt.WA_NativeWindow)
-                or window.testAttribute(Qt.WA_DontShowOnScreen) or view.rhi() is None):
-            return False
-        widget = view
-        while widget is not None:
-            if widget.graphicsEffect() is not None or widget.testAttribute(Qt.WA_WState_InPaintEvent):
-                return False
-            widget = widget.parentWidget()
-        return True
-
-    def eventFilter(self, obj, event):
-        if (getattr(self, "pending", None) is None or event.type() != QEvent.UpdateRequest
-                or not getattr(self, "window_ref", None) or obj is not self.window_ref()):
-            return False
-        view = self.parent()
-        if (not getattr(view, "_failed", True) and view.isVisible() and view.updatesEnabled()
-                and view.parentWidget()._running()):
-            ready = self._stable(view, obj)
-            self.pending = None
-            if ready:
-                self.painted = None
-                self.submitted = False
-                QCoreApplication.sendEvent(view, QPaintEvent(view.rect()))
-                if self.painted is None and isValid(view):
-                    view.update()
-            else:
-                view.update()
-        else:
-            self.pending = None
-        return False
-
-
 class EchoSurface(QRhiWidget):
     """普通控件仍处理焦点、手势和读屏。回波视口只负责一层原生纹理。"""
 
@@ -255,7 +162,7 @@ class EchoSurface(QRhiWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self._state = _Resources()
-        self._sync = _EchoUpdate(self)
+        self._sync = SurfaceUpdate(self)
         self._failed = False
         self.destroyed.connect(self._state.release)
         self.renderFailed.connect(self._fail)
