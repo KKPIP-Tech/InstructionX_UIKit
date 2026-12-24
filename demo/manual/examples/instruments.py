@@ -104,3 +104,24 @@ def weather_radar():
     view.set_slice("vertical", {**frame, "scan_id": "V1", "sector": [-15, 18],
                                 "intensity": [[0, 0, 0, 1], [0, 2, 0, 0], [1, 1, 0, 0]]})
     return view
+
+
+def marine_radar():
+    """以本船为量测原点，对照雷达回波、船首方向以及独立的船舶目标。
+
+    按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。
+
+    失去回波时撤下旧图，仍有效的目标保留来源标识。
+    """
+    from InstructionX_UIKit.components import MarineRadar
+
+    view = MarineRadar()
+    view.resize(700, 454)
+    view.set_config(orientation="north", motion="relative", ring_step_nm=2)
+    view.set_echo_frame({
+        "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
+        "own": (30, 124), "intensity": [[0, 2, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0]],
+        "valid": [[True] * 3 for _ in range(4)],
+    })
+    view.set_cursor(42, 3.6)
+    return view

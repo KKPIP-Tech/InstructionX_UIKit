@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R02": ("marine_radar", "MarineRadar", "船用导航雷达 PPI", ("M01", "R03", "R04")),
     "R01": ("weather_radar", "WeatherRadar", "机载气象雷达 WX", ("R20", "R10")),
     "M04": ("rudder_angle", "RudderAngle", "舵角及舵令", ("M06", "B03")),
     "M01": ("marine_heading", "MarineHeading", "船首向与对地航迹", ("M02", "B03")),
