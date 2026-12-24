@@ -4896,3 +4896,170 @@ class RotorControlPositions(AxisSelection, PanelInstrument):
                 rail(p, bar, value, -100, 100, limit=self._neutral(key))
         note = QRectF(read.x(), read.bottom(), read.width(), 27)
         label(p, note, self._note(), "text.secondary", "sm")
+
+
+class DroneLinkStatus(IndexedSelection, DataInstrument):
+    """按方向独立显示心跳、丢包率和信号。只有明确提供了单位才标出信号计量单位。"""
+
+    selection_changed = Signal(str, arguments=["direction"])
+    _title = "A48"
+    _fields = {"directions": "str[]", "age": "ms[]", "loss": "pct[]", "rssi": "float[]", "unit": "str", "window": "s"}
+    _defaults = {"signal_scale": (-110, -40), "show_age": True}
+    _id_column = "directions"
+    _preferred = (652, 301)
+    _minimum = (228, 226)
+
+    def _validate_config(self, options):
+        if not interval(options["signal_scale"]):
+            raise ValueError("信号量程需要递增上下限")
+
+    def _name_for(self, key):
+        if key in ("UP", "DOWN"):
+            return self._text("drone_uplink" if key == "UP" else "drone_downlink")
+        return key
+
+    def _strength(self, key):
+        value, state = self._at(key, "rssi")
+        if state != "valid":
+            return None, self._text(state)
+        unit = self._value("unit", trusted=True)
+        if not unit:
+            return None, f"{value:g} · "+self._text("uncalibrated")
+        values = self._value("rssi")
+        declared = getattr(values[self._index[key]], "unit", "") or self._channels.readings["rssi"].unit
+        if declared and declared != unit:
+            return None, self._text("invalid")
+        return value, f"{value:g} "+unit
+
+    def _loss(self, key):
+        value, state = self._at(key, "loss")
+        if state != "valid" or not 0 <= value <= 100:
+            return self._text(state if state != "valid" else "invalid")
+        return self._cell(key, "loss")
+
+    def _connected(self, key):
+        age, quality = self._at(key, "age")
+        loss, status = self._at(key, "loss")
+        return quality == "valid" and age >= 0 and not (status == "valid" and loss == 100)
+
+    def _age_text(self, key):
+        if not self._connected(key):
+            age, quality = self._at(key, "age")
+            loss, status = self._at(key, "loss")
+            if status == "valid" and loss == 100 or quality == "stale":
+                return self._text("device_lost")
+            return self._text(quality if quality != "valid" else "invalid")
+        return self._cell(key, "age") if self._config["show_age"] else self._text("device_link")
+
+    def _window(self):
+        value = self._value("window", trusted=True)
+        return self._format("window") if value is not None and value > 0 else self._text("unknown")
+
+    def _summary(self):
+        key = self._selected
+        if not key:
+            return super()._summary()
+        return " · ".join((self._name_for(key), self._age_text(key), self._name("loss")+" "+self._loss(key),
+                           self._strength(key)[1], self._name("window")+" "+self._window()))
+
+    def _arrows(self):
+        if self.width() < 462 or self.height() < 248:
+            return {}
+        h = min(92, self.height()*.29)
+        return {k: QRectF(108, 4+i*h/2, self.width()-216, h/2)
+                for i, k in enumerate(("UP", "DOWN")) if k in self._index}
+
+    def _boxes(self):
+        if not self._index:
+            return {}
+        g = T("layout.inline.gap")
+        top = min(92, self.height()*.29)+40 if self._arrows() else g
+        area = QRectF(self.rect()).adjusted(g, top, -g, -38)
+        keys = tuple(self._index)
+        count = max(1, min(len(keys), int(area.height()/(48 if self._arrows() else 68))))
+        start = min(len(keys)-count, keys.index(self._selected)//count*count)
+        step = min(90, area.height()/count)
+        return {k: QRectF(g, area.y()+i*step, area.width(), step) for i, k in enumerate(keys[start:start+count])}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for k, box in self._arrows().items():
+                if box.contains(event.position()):
+                    self.set_selected_id(k)
+                    return
+        super().mousePressEvent(event)
+
+    def _diagram(self, p, arrows):
+        y = min(92, self.height()*.29)/2+4
+        ground = QPointF(58, y-6)
+        p.setPen(pen("text.primary", 2))
+        p.setBrush(ink("text.primary"))
+        p.drawEllipse(disc(ground, 4))
+        for sign in (-1, 1):
+            p.drawLine(ground, ground+QPointF(sign*13, 33))
+            for r in (14, 23):
+                arc(p, ground, r, sign*90-36, 72, "text.primary", 2)
+        center = QPointF(self.width()-58, y)
+        p.setPen(pen("text.primary", 2))
+        p.setBrush(ink("bg.muted"))
+        for dx in (-20, 20):
+            for dy in (-15, 15):
+                end = center+QPointF(dx, dy)
+                p.drawLine(center, end)
+                p.drawEllipse(disc(end, 9))
+        p.setBrush(ink("text.primary"))
+        p.drawRoundedRect(disc(center, 8), 3, 3)
+        for key, rect in arrows.items():
+            up = key == "UP"
+            a, b = QPointF(rect.x(), rect.center().y()), QPointF(rect.right(), rect.center().y())
+            ok = self._connected(key)
+            role = ("instrument.actual" if key == self._selected else "primary") if ok else "text.secondary"
+            p.setPen(pen(role, 3 if key == self._selected else 2, dashed=not ok))
+            p.drawLine(a, b)
+            if ok:
+                marker(p, b if up else a, 270 if up else 90, 0, 8, role=role)
+            else:
+                p.fillRect(disc(rect.center(), 12), ink("bg.base"))
+                label(p, disc(rect.center(), 15), "×", "warning", "title.md", weight="semibold")
+        width = self.width()-16
+        for start, length, name in ((0, .19, "directions"), (.19, .23, "age"),
+                                    (.42, .19, "loss"), (.61, .39, "rssi")):
+            title = self._name(name) if name != "age" or self._config["show_age"] else self._text("link_state")
+            label(p, QRectF(8+width*start, 2*y, width*length, 30), title, "text.secondary", "sm")
+
+    def _draw(self, p, area):
+        if not self._index:
+            return super()._draw(p, area)
+        arrows = self._arrows()
+        if arrows:
+            self._diagram(p, arrows)
+        for key, box in self._boxes().items():
+            selected = key == self._selected
+            if selected:
+                p.fillRect(box.adjusted(0, 2, 0, -2), ink("primary.subtle"))
+            role = "instrument.actual" if selected else "text.primary"
+            x, y, w, h = box.getRect()
+            line = h if arrows else h/2
+            label(p, QRectF(x, y, w*(.19 if arrows else .32), line),
+                  self._name_for(key), role, weight="semibold")
+            age_box = QRectF(x+w*.19, y, w*.23, h) if arrows else QRectF(x+w*.32, y, w*.68, line)
+            label(p, age_box, self._age_text(key),
+                  "text.primary" if self._connected(key) else "warning", weight="medium")
+            loss_box = QRectF(x+w*.42, y, w*.19, h) if arrows else QRectF(x, y+line, w*.36, line)
+            label(p, loss_box, self._loss(key))
+            value, text = self._strength(key)
+            sx = x+w*(.62 if arrows else .36)
+            mid = y+h*(.5 if arrows else .75)
+            if value is not None and self._connected(key):
+                lo, hi = self._config["signal_scale"]
+                bars = round(5*max(0, min(1, (value-lo)/(hi-lo))))
+                for i in range(5):
+                    height = 4+i*4
+                    p.fillRect(QRectF(sx+8*i, mid+10-height, 5, height),
+                               ink(role if i < bars else "border.strong"))
+                sx += 42
+            label(p, QRectF(sx, mid-line/2, box.right()-sx-4, line), text, role, weight="medium")
+        label(p, QRectF(4, area.bottom()-38, area.width()-8, 34),
+              self._summary() if len(self._index) == 1 else
+              "   ·   ".join((self._name_for(self._selected), self._strength(self._selected)[1],
+                              self._name("window")+" "+self._window())), "text.secondary", "sm")

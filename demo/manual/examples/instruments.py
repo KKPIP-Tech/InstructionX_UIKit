@@ -2149,3 +2149,20 @@ def rotor_control_positions():
     view.set_config(neutral=(0, 0, 0), positive="right_forward")
     view.set_frame(dict(collective=62, lateral=18, forward=24, pedals=-12))
     return view
+
+
+def drone_link_status():
+    """分别查看上行控制和下行遥测链路的心跳年龄、信号质量与丢包情况。
+
+    点方向箭头或用上下键查看该链路的计量单位与统计窗。一路中断时仅在该行显示断开标记。
+
+    遥测与控制分开判断。未标定的信号强度不能直接显示为 dBm。
+    """
+    from InstructionX_UIKit.components import DroneLinkStatus
+
+    view = DroneLinkStatus()
+    view.resize(632, 306)
+    view.set_config(signal_scale=(-110, -40), show_age=True)
+    view.set_data(dict(directions=["UP", "DOWN"], age=[85, 130], loss=[.2, 1.5],
+                       rssi=[-61, -74], unit="dBm", window=10))
+    return view
