@@ -241,7 +241,7 @@ class PrimaryFlightDisplay(LayerHost, Mosaic):
                 p.fillRect(face, ink("bg.muted"))
                 label(p, face, self._text(part.quality("pitch" if pitch is None else "roll")))
             else:
-                part._horizon(p, face, pitch, roll)
+                part._horizon(p, face, pitch, roll, circular=True)
         if self._config["show_slip"]:
             turn = self._parts["turn"]
             slip = turn._fraction("slip", "slip_span")
@@ -3618,7 +3618,7 @@ class GroundStationDisplay(Composite):
         with clipped(p, mask):
             pose = self._field("attitude", "pitch"), self._field("attitude", "roll")
             if None not in pose:
-                attitude._horizon(p, face, *pose)
+                    attitude._horizon(p, face, *pose, circular=True)
             else:
                 p.fillRect(face, ink("bg.muted"))
                 label(p, face, self._text("missing"), "text.secondary", "sm")
