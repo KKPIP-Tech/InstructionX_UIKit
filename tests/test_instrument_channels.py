@@ -16,7 +16,32 @@ from InstructionX_UIKit._instruments.channels import Channels
 from InstructionX_UIKit._instruments.model import DataMap, EchoFrame, FrameMeta, Reading
 
 
+def check_array():
+    from InstructionX_UIKit._instruments.channels import Channels, member
+    from InstructionX_UIKit.components import Reading
+    import numpy as np
+    assert Reading(np.longdouble(2.5)).value == 2.5
+    c = Channels({"group": "pct[]", "rows":"record[]"})
+    assert c.publish({"group":[0, Reading(39, ttl_s=1)],"rows":[{"x":Reading(0,ttl_s=2)}]}, 3)
+    c.refresh(3)
+    assert c.deadline==4
+    assert c.value("group")[1].received_at==3
+    assert c.value("rows")[0]["x"].received_at==3
+    assert member(c.value("group")[1],"pct",3)==(39,"valid")
+    assert member(c.value("group")[1],"pct",4)==(None,"stale")
+    c.refresh(4)
+    assert c.member_expired and c.deadline==5
+    c.refresh(6)
+    assert c.member_expired and c.deadline is None
+    print("设备子项计时、精度和重新绘制通过")
+    c.refresh(7)
+    assert not c.member_expired
+    assert member(np.float32(0), "pct", 1) == (0, "valid")
+    assert member(Reading(0, "kt"), "pct", 1) == (None, "invalid")
+
+
 def main():
+    check_array()
     c = Channels({"actual": "deg", "ordered": "deg?", "rudder": "str"})
     assert c.publish({"actual": Reading(0, "°", ttl_s=1, sequence=4),
                       "ordered": Reading(-3, "deg", quality="suspect", ttl_s=2)}, 1)
