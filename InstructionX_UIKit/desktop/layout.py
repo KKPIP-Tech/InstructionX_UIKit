@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ..i18n import tr
+
 __all__ = ["PanelPlacement", "WorkspaceLayout"]
 
 _AREAS = frozenset(("left", "right", "top", "bottom", "center", "float"))
@@ -22,7 +24,7 @@ _DOCK_STATE_LIMIT = 1_048_576
 def _text(value: Any, name: str) -> str:
     result = str(value).strip()
     if not result:
-        raise ValueError(f"{name} 不能为空")
+        raise ValueError(tr(None, "layout.required", name=name))
     return result
 
 
@@ -30,12 +32,12 @@ def _geometry(value: Any) -> tuple[int, int, int, int] | None:
     if value is None:
         return None
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
-        raise ValueError("floating_geometry 必须是四元数")
+        raise ValueError(tr(None, "layout.geometry_format"))
     if len(value) != 4:
-        raise ValueError("floating_geometry 必须是四元数")
+        raise ValueError(tr(None, "layout.geometry_format"))
     x, y, width, height = (int(item) for item in value)
     if width <= 0 or height <= 0:
-        raise ValueError("floating_geometry 的宽高必须为正数")
+        raise ValueError(tr(None, "layout.geometry_size"))
     return x, y, width, height
 
 
@@ -57,9 +59,9 @@ class PanelPlacement:
         panel_type = _text(self.panel_type, "panel_type")
         area = _text(self.area, "area")
         if area not in _AREAS:
-            raise ValueError(f"未知面板区域: {area!r}")
+            raise ValueError(tr(None, "layout.area", area=repr(area)))
         if area == "float" and self.floating_geometry is None:
-            raise ValueError("浮动面板必须提供 floating_geometry")
+            raise ValueError(tr(None, "layout.floating"))
         object.__setattr__(self, "panel_id", panel_id)
         object.__setattr__(self, "panel_type", panel_type)
         object.__setattr__(self, "area", area)
@@ -98,7 +100,7 @@ class PanelPlacement:
     def from_dict(cls, payload: Mapping[str, Any]) -> "PanelPlacement":
         """从 JSON 友好字典构造面板位置。"""
         if not isinstance(payload, Mapping):
-            raise ValueError("面板布局必须是对象")
+            raise ValueError(tr(None, "layout.object"))
         return cls(
             panel_id=payload.get("panel_id", ""),
             panel_type=payload.get("panel_type", "panel"),
@@ -125,7 +127,7 @@ class WorkspaceLayout:
         self.workspace_id = _text(workspace_id, "workspace_id")
         self.layout_version = int(layout_version)
         if self.layout_version != _CURRENT_VERSION:
-            raise ValueError(f"不支持的布局版本: {self.layout_version}")
+            raise ValueError(tr(None, "layout.version", version=self.layout_version))
         self._panels: dict[str, PanelPlacement] = {}
         self._split_tree: dict[str, Any] | None = None
         self._active_panel: str | None = None
@@ -164,7 +166,7 @@ class WorkspaceLayout:
         if not isinstance(placement, PanelPlacement):
             raise TypeError("placement 必须是 PanelPlacement")
         if placement.panel_id in self._panels:
-            raise ValueError(f"面板 ID 已存在: {placement.panel_id!r}")
+            raise ValueError(tr(None, "layout.duplicate", panel_id=repr(placement.panel_id)))
         self._panels[placement.panel_id] = placement
         self._dock_state = None
 
@@ -212,35 +214,35 @@ class WorkspaceLayout:
     def from_dict(cls, payload: Mapping[str, Any]) -> "WorkspaceLayout":
         """从布局快照恢复，跳过不可恢复的单个面板并记录诊断。"""
         if not isinstance(payload, Mapping):
-            raise ValueError("工作区布局必须是对象")
+            raise ValueError(tr(None, "layout.workspace"))
         version = payload.get("layout_version", payload.get("version", _CURRENT_VERSION))
         layout = cls(payload.get("workspace_id", "default"), version)
         panels = payload.get("panels", ())
         if not isinstance(panels, Sequence) or isinstance(panels, (str, bytes, bytearray)):
-            layout._diagnostics.append("panels 不是数组，已忽略")
+            layout._diagnostics.append(tr(None, "layout.invalid_panels"))
             panels = ()
         for index, raw_panel in enumerate(panels):
             try:
                 placement = PanelPlacement.from_dict(raw_panel)
                 layout.add_panel(placement)
             except (TypeError, ValueError) as exc:
-                layout._diagnostics.append(f"面板 {index} 已忽略: {exc}")
+                layout._diagnostics.append(tr(None, "layout.skipped_panel", index=index, error=exc))
         raw_split_tree = payload.get("split_tree")
         if raw_split_tree is not None:
             if isinstance(raw_split_tree, Mapping):
                 layout.set_split_tree(raw_split_tree)
             else:
-                layout._diagnostics.append("split_tree 不是对象，已忽略")
+                layout._diagnostics.append(tr(None, "layout.invalid_tree"))
         active_panel = payload.get("active_panel")
         if active_panel is not None:
             if isinstance(active_panel, str) and active_panel in layout._panels:
                 layout._active_panel = active_panel
             else:
-                layout._diagnostics.append("active_panel 不存在，已清除")
+                layout._diagnostics.append(tr(None, "layout.no_active"))
         state = payload.get("dock_state")
         if state is not None and not layout._diagnostics:
             if isinstance(state, str) and 0 < len(state) <= _DOCK_STATE_LIMIT:
                 layout._dock_state = state
             else:
-                layout._diagnostics.append("Dock 窗口状态格式或大小无效，已忽略")
+                layout._diagnostics.append(tr(None, "layout.invalid_state"))
         return layout
