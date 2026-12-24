@@ -1180,6 +1180,29 @@ class BridgeDisplay(Composite):
             self._active_view = self._config["layout"]
         super()._configured(previous)
 
+    def _deliver(self, key, child, payload):
+        if key not in ("radar", "chart"):
+            return super()._deliver(key, child, payload)
+        # 目标和航迹可能排在图面之后。保留质量事件，同一帧只在选中项确定后做一次符号投影。
+        previous = child._defer_data_update
+        child._defer_data_update = True
+        try:
+            super()._deliver(key, child, payload)
+        finally:
+            child._defer_data_update = previous
+
+    def _update_data(self):
+        if self._updating_parts:
+            return
+        if self._details or self._layers:
+            self.update()
+            return
+        # 雷达与海图独立更新，宿主只画告警栏、页签和操船读数。
+        head = 76 if self.width() < 574 else 48
+        area = QRegion(0, 0, self.width(), head)
+        area |= self._info_box.adjusted(-2, -2, 2, 2).toAlignedRect()
+        self.update(area)
+
     def _after_sync(self):
         rows = self._parts["tracks"].rows
         supplied = self._value("selected",trusted=True)

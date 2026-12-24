@@ -32,6 +32,7 @@ class Instrument(QWidget):
     _limits = {}
     _title = "title"
     _payload = DataMap
+    _defer_data_update = False
     _preferred = (240, 240)
     _minimum = (160, 160)
 
@@ -182,7 +183,8 @@ class Instrument(QWidget):
             self._changed(previous)
             if changes or self._channels.member_expired or self.hasFocus() or self._channels.packet is None:
                 self._accessible()
-            self._update_data()
+            if not self._defer_data_update:
+                self._update_data()
         self._schedule(now)
         for change in changes:
             self.quality_changed.emit(*change)
