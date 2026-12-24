@@ -160,4 +160,10 @@ def alternatives(code, initial):
         return (("无风向目标", {"modes": initial["modes"][:1]}),
                 ("背离航标", {"modes": [dict(initial["modes"][0], delta=120, vmg=-4), initial["modes"][1]]}),
                 ("校验投影", {"modes": [dict(initial["modes"][0], vmg=20)]}))
+    if code == "M46":
+        return (("主用失效", {"sources": [dict(initial["sources"][0], quality="invalid"), *initial["sources"][1:]]}),
+                ("时间错位", {"sources": [*initial["sources"][:2],
+                    dict(initial["sources"][2], at=initial["sources"][2]["at"].replace(second=2)),
+                    initial["sources"][3]]}),
+                ("外部切换主用", {"primary": "GYRO2"}))
     return ()

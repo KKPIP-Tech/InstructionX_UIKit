@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M46": ("多罗经航向比对", "Heading source comparison"),
+    "instrument.M46.primary": ("主用罗经", "Primary"),
+    "instrument.M46.sources": ("罗经来源", "Sources"),
+    "instrument.compass_primary": ("主用", "Primary"),
+    "instrument.compass_unavailable": ("主用失效", "Primary unavailable"),
+    "instrument.time_skew": ("采样错时", "Time mismatch"),
     "instrument.M36": ("有效航速（VMG）", "Velocity made good"),
     "instrument.M36.modes": ("投影模式", "Modes"),
     "instrument.vmg_waypoint": ("向标 VMG", "Waypoint VMG"),

@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、130 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、131 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、168 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、169 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2001,6 +2001,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `vmg_mode_changed(kind: str)`。点击模式或用左右键选择向风与向标视图。缺失相应目标时禁用该选项，切换不改变导航目标。
 
 kind 支持 waypoint 和 wind，船速矢量相对所选目标轴顺时针为正。输入投影与船速和角差显著不符时保留读数并提示，取消投影图形。
+
+#### HeadingSourceMonitor · 多罗经航向比对（M46）
+
+查看主用和备用罗经的航向读数，判断哪些来源能够对齐比较以及相差多少。
+
+- 使用 `set_data(DataMap)` 发布 `primary:str, sources:{id:str, heading:deg?, ref:str, at:datetime, quality:str}[]`。
+- 用 `set_config(span=5, max_skew_ms=500)` 配置显示。
+- `source_inspected(source_id: str)`。点击或用上下键选择来源查看采样时刻和质量。更换查看行不会切换主用罗经，不可比时列明原因。
+
+采样时刻必须带时区。max_skew_ms 为含端点的最大时间差，quality 使用 valid、suspect、stale、invalid 或 missing。检查选中行只发出 source_inspected。
 
 ## 5. 布局用法
 

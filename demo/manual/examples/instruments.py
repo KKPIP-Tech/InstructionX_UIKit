@@ -1147,3 +1147,25 @@ def sailing_vmg():
         dict(kind="waypoint", vmg=6.4, speed=8, delta=36.9, target="WP4", source="SOG"),
         dict(kind="wind", vmg=-4, speed=8, delta=-120, target="TWD", source="STW")]})
     return view
+
+
+def heading_source_monitor():
+    """查看主用和备用罗经的航向读数，判断哪些来源能够对齐比较以及相差多少。
+
+    点击或用上下键选择来源查看采样时刻和质量。更换查看行不会切换主用罗经，不可比时列明原因。
+
+    仅在基准一致且时间对齐时显示角差。主用源失效不擅自切换。
+    """
+    from InstructionX_UIKit.components import HeadingSourceMonitor
+
+    view = HeadingSourceMonitor()
+    view.resize(656, 334)
+    from datetime import datetime, timezone
+    at = datetime(2026, 1, 2, 12, 0, tzinfo=timezone.utc)
+    view.set_config(span=5, max_skew_ms=500)
+    view.set_data(dict(primary="GYRO1", sources=[
+        dict(id="GYRO1", heading=359, ref="T", at=at, quality="valid"),
+        dict(id="GYRO2", heading=1, ref="T", at=at.replace(microsecond=350000), quality="valid"),
+        dict(id="GNSS", heading=358, ref="T", at=at, quality="valid"),
+        dict(id="MAG", heading=352, ref="M", at=at, quality="valid")]))
+    return view

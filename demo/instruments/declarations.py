@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "HeadingSourceMonitor.set_data": "primary:str, sources:{id:str, heading:deg?, ref:str, at:datetime, quality:str}[]",
     "SailingVmg.set_data": "modes:{kind:str, vmg:kt, speed:kt, delta:deg, target:str, source:str}[]",
     "MarineInclinometer.set_data": "heel:deg, port_peak:deg, starboard_peak:deg, period:s?, window:s",
     "TankLevelBank.set_data": "tanks:{id:str, fluid:str, level:m?, volume:m3?, capacity:m3, source:str}[]",
