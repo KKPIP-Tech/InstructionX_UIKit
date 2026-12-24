@@ -35,7 +35,46 @@ def color(img, x, y):
     return img.pixelColor(round(x*dpr), round(y*dpr))
 
 
+def continuous_heading():
+    from unittest.mock import patch
+    from InstructionX_UIKit.components import Heading, MarineHeading
+
+    for cls, refs in ((Heading, {"reference": "T"}), (MarineHeading, {"heading_ref": "T", "course_ref": "T"})):
+        view = cls()
+        view.show()
+        QApplication.processEvents()
+
+        def publish(angle):
+            view.set_data(dict(refs, heading=angle))
+
+        with patch("InstructionX_UIKit._instruments.compass.monotonic") as now:
+            now.return_value = 10.
+            publish(359)
+            publish(1)
+            assert view._turn.endValue()-view._turn.startValue() == 2
+            for value in range(2, 80):
+                now.return_value += .012
+                publish(value)
+                assert view._display == value and view._turn.state() == view._turn.State.Stopped
+            now.return_value += view._turn.duration()/1000 + .1
+            publish(75)
+            assert view._turn.state() == view._turn.State.Running
+            assert view._turn.endValue()-view._turn.startValue() == -4
+            view._turn.setCurrentTime(view._turn.duration()//2)
+            publish(74)
+            assert view._display == 74
+            view.hide()
+            view.show()
+            publish(75)
+            assert view._turn.state() == view._turn.State.Running
+            view.set_data(None)
+            assert view._display is None and view._turn.state() == view._turn.State.Stopped
+        delete(view)
+    print("[通过] A05 和 M01 连续输入逐值跟随，停流与切页后恢复短弧")
+
+
 def main():
+    continuous_heading()
     from InstructionX_UIKit.components import Heading
     view = Heading()
     view.resize(560, 320)
