@@ -218,7 +218,39 @@ def check_m25():
     print("[通过] M25 轴系扭矩与功率")
 
 
+def check_m27():
+    page = _create("M27")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.estimate_inspected.connect(events.append)
+    assert view._ratio() == .6
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._predictions().center().toPoint())
+    assert events == ["SOG"] and view._details
+    QTest.keyClick(view, Qt.Key_Escape)
+    lab.choices.setCurrentIndex(1)
+    assert view._format("hours") == view._text("missing") and view._value("flow") == 0
+    assert "inf" not in view._summary()
+    lab.choices.setCurrentIndex(2)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events[-1] == "STW"
+    QTest.keyClick(view, Qt.Key_Escape)
+    lab.choices.setCurrentIndex(3)
+    assert view.quality("hours") == "stale" and view._format("range_nm") == view._text("stale")
+    assert view._value("available") == 3600 and view.quality("flow") == "valid"
+    view.set_data(dict(lab.initial) | {"speed_ref": "?", "capacity": 0})
+    assert view._ratio() is None and view._format("range_nm") == view._text("no_prediction")
+    QTest.keyClick(view, Qt.Key_Return)
+    assert len(events) == 2
+    delete(page)
+    print("[通过] M27 燃油消耗与续航")
+
+
 def main():
+    check_m27()
     check_m25()
     check_m23()
     check_m18()
