@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "AirTemperature": {"selection_changed": "点击测点名或用上下键聚焦对应通道，突出测点和探头编号。切换温标时全部通道同时换算。"},
     "IceProtection": {"selection_changed": "点击分区或用上下键定位，展开加热或周期除冰的反馈详情。聚焦探测标志只查看探头状态。"},
     "AircraftElectrical": {"selection_changed": "点击母线或键盘聚焦节点，高亮上游连接并展示电压、电流和频率。触点图标只读，无法合闸。"},
     "AircraftHydraulics": {"selection_changed": "点击回路或用上下键切换高亮路径。聚焦泵或阀门只展开状态来源，不改变任何部件位置。"},

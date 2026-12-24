@@ -1497,3 +1497,19 @@ def load_factor():
     view.set_config(scale=(-3, 6), show_peaks=True)
     view.set_data(dict(normal_g=1.3, min_g=-.4, max_g=2.6, window=60))
     return view
+
+
+def air_temperature():
+    """在统一温标上比较外气温、静温与总温，并能查到相应的探头通道。
+
+    点击一行或按上下键切换测点，按空格让三个通道及标尺一起切换摄氏或华氏温度。
+
+    总温和静温分别标注。某一测量缺失时不套用另一读数。
+    """
+    from InstructionX_UIKit.components import AirTemperature
+
+    view = AirTemperature()
+    view.resize(636, 280)
+    view.set_config(unit="C", scale=(-50, 20))
+    view.set_data(dict(oat=-18, sat=-20, tat=-6, probes=["T1", "ADC1", "T2"]))
+    return view

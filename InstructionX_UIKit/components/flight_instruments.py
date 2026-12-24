@@ -3664,3 +3664,99 @@ class LoadFactor(DataInstrument):
                                else self._text(self.quality("window")))
             readout(self, p, row, key, wide=True, caption=name, selected=key == self._hover,
                     role="instrument.actual" if key == "normal_g" else "instrument.draft")
+
+
+class AirTemperature(AxisSelection, DataInstrument):
+    """共用温标和参考线的独立温度探头。输入及配置端点始终使用摄氏度。"""
+
+    selection_changed = Signal(str, arguments=["channel"])
+    _title = "A16"
+    _fields = {"oat": "celsius", "sat": "celsius", "tat": "celsius", "probes": "str[]"}
+    _defaults = {"unit": "C", "scale": (-50, 20)}
+    _choices = {"unit": ("C", "F")}
+    _axes = ("oat", "sat", "tat")
+    _minimum = (246, 206)
+    _preferred = (596, 274)
+
+    def _validate_config(self, options):
+        if not interval(options["scale"]):
+            raise ValueError("温度范围需要递增的端点")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _probe(self, key):
+        values = sequence(self._value("probes", trusted=True))
+        i = self._axes.index(key)
+        if i >= len(values):
+            return self._text(self.quality("probes") if self.quality("probes") != "valid" else "missing")
+        name, state = member(values[i], "str", self._now(), trusted=True)
+        return name if name is not None else self._text(state)
+
+    def _convert(self, value):
+        return value*1.8+32 if self._config["unit"] == "F" else value
+
+    def _unit(self, field):
+        if field in self._axes:
+            symbol = "°"+self._config["unit"]
+            return self._text("unit."+field, self._text("unit."+symbol, symbol))
+        return super()._unit(field)
+
+    def _format(self, field):
+        value = self._value(field)
+        if field in self._axes and value is not None:
+            return f"{self._convert(value):+g} "+self._unit(field)
+        if field == "probes":
+            return " · ".join(self._probe(k) for k in self._axes)
+        return super()._format(field)
+
+    def _summary(self):
+        return self._describe(self._selected)+" · "+self._probe(self._selected)
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() == Qt.Key_Space:
+            self.set_config(unit="C" if self._config["unit"] == "F" else "F")
+            return
+        super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        rows = self._rows()
+        compact = area.width() < 430
+        left, right = 148, area.width()-128
+        lo, hi = (self._convert(v) for v in self._config["scale"])
+        def x(value):
+            return left+(right-left)*max(0., min(1., (value-lo)/(hi-lo)))
+        if not compact:
+            count = 7 if right-left > 336 else 4 if right-left >= 214 else 2
+            values = [lo+i*(hi-lo)/count for i in range(count+1)]
+            if lo < 0 < hi:
+                values = [v for v in values if abs(x(v)-x(0)) > 38]+[0]
+            for v in values:
+                px = x(v)
+                p.setPen(pen("text.secondary" if v == 0 else "border.strong", 1, dashed=v != 0))
+                p.drawLine(QPointF(px, 12), QPointF(px, area.height()-36))
+                label(p, QRectF(px-22, area.height()-33, 44, 24), f"{v:.4g}", "text.secondary", "sm")
+        for key, row in rows.items():
+            selected = key == self._selected
+            role = "instrument.actual" if selected else "text.primary"
+            name = QRectF(row.x(), row.y()+2, 126 if not compact else row.width()*.50, row.height()-4)
+            if selected:
+                p.setPen(pen("focus"))
+                p.setBrush(ink("primary.subtle"))
+                p.drawRoundedRect(name, T("radius.sm"), T("radius.sm"))
+            label(p, name.adjusted(3, 0, -3, -name.height()*.43), self._name(key), role, "md", weight="medium")
+            label(p, name.adjusted(3, name.height()*.48, -3, 0), self._probe(key), "text.secondary", "sm")
+            value = self._value(key, trusted=True)
+            if value is not None and not compact:
+                pt = QPointF(x(self._convert(value)), row.center().y())
+                p.setPen(pen(role, 6))
+                p.drawLine(QPointF(x(0), pt.y()), pt)
+                p.setPen(pen(role, 2))
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(pt, 6))
+            text = self._format(key) if value is not None else self._text(self.quality(key))
+            label(p, row.adjusted(row.width()*.5 if compact else row.width()-110, 0, -4, 0), text, role,
+                  "title.sm" if compact else "title.md", weight="semibold", align=Qt.AlignRight)
+        if compact:
+            label(p, QRectF(0, area.height()-30, area.width(), 26),
+                  f"{lo:g} – {hi:g} "+self._unit(self._selected), "text.secondary", "sm")
