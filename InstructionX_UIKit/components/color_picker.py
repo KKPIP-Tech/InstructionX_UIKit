@@ -122,7 +122,7 @@ class ColorPicker(SizeMixin, QWidget):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "颜色选择器"
+    _size_label = "control.color_picker"
 
     #: 颜色变化信号
     colorChanged = Signal(QColor)

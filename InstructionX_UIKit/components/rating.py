@@ -117,7 +117,7 @@ class Rating(SizeMixin, QWidget):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "评分"
+    _size_label = "control.rating"
 
     #: 分值变化信号（提交后发射，参数为 float 分值）
     valueChanged = Signal(float)

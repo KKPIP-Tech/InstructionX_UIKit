@@ -2,7 +2,7 @@
 """组件私有共享混入（不进组件包 ``__init__`` 导出）。
 
 ``SizeMixin`` 统一输入组件的 ``set_size`` / ``size_name``
-逻辑：尺寸档校验（中文 ``ValueError``）、动态属性 ``size``（映射
+逻辑：尺寸档校验（``ValueError``）、动态属性 ``size``（映射
 ``uiksize``）设置与尺寸名查询；尺寸相关的附加动作（固定几何、图标
 边长、文本边距等）由子类覆写 ``_apply_size`` 钩子实现。
 
@@ -13,6 +13,7 @@
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
+from ..i18n import tr
 from ..theme import T, _INPUT_HEIGHTS, set_property
 from ..tokens import DENSITY_PROFILES
 
@@ -43,19 +44,20 @@ class SizeMixin:
 
     约定:
         子类定义类属性 ``_SIZES``（合法尺寸档元组）与 ``_size_label``
-        （中文组件名，用于报错文案，如 ``"按钮"`` → ``未知按钮尺寸``）。
+        （对应的组件名称键，用于生成尺寸校验提示）。
 
     参数:
-        size: ``_SIZES`` 中的尺寸档名，非法值抛中文 ``ValueError``。
+        size: ``_SIZES`` 中的尺寸档名，非法值抛 ``ValueError``。
     """
 
     _SIZES = ("sm", "md", "lg")
-    _size_label = "控件"
+    _size_label = "control.widget"
 
     def set_size(self, size: str) -> None:
         """设置尺寸档（合法取值见子类 ``_SIZES``）。"""
         if size not in self._SIZES:
-            raise ValueError(f"未知{self._size_label}尺寸: {size!r}")
+            raise ValueError(tr(self, "control.invalid_size",
+                                control=tr(self, self._size_label), size=repr(size)))
         set_property(self, "size", size)
         self._apply_size(size)
 

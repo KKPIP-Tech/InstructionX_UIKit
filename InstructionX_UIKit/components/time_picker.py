@@ -53,7 +53,7 @@ class TimePicker(SizeMixin, QTimeEdit):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "时间选择器"
+    _size_label = "control.time_picker"
 
     def __init__(self, time: QTime = None, size: str = "md",
                  stepper: bool = True, parent=None):

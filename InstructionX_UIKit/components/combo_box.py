@@ -48,7 +48,7 @@ class ComboBox(SizeMixin, QComboBox):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "下拉框"
+    _size_label = "control.combo_box"
 
     def __init__(self, items=(), size: str = "md", searchable: bool = False,
                  placeholder: str = "", parent=None):

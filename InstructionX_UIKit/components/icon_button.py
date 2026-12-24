@@ -67,7 +67,7 @@ class IconButton(SizeMixin, QToolButton):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "图标按钮"
+    _size_label = "control.icon_button"
 
     def __init__(self, icon: QIcon = None, text: str = "", variant: str = None,
                  size: str = "md", shape: str = None, parent=None, *,

@@ -80,7 +80,7 @@ class Slider(SizeMixin, QSlider):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "滑块"
+    _size_label = "control.slider"
 
     def __init__(self, orientation: Qt.Orientation = Qt.Horizontal,
                  minimum: int = 0, maximum: int = 100, value: int = 0,
