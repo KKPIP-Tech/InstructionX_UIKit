@@ -18,6 +18,7 @@ from .marine_instruments import RateOfTurn
 from .marine_instruments import Depth
 from .marine_instruments import SteeringMode
 from .alert import Alert
+from .radar import VesselTargetLayer
 from .anchor import Anchor
 from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft
 from .auto_complete import AutoComplete

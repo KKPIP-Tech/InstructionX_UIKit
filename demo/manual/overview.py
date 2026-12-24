@@ -284,6 +284,15 @@ class TopicIndex(Document):
             ], paired=group.key in {"advanced", "flight_instruments"})
             rows.requested.connect(self.navigate_requested)
             self.body.addWidget(rows)
+        if group.key == "flight_instruments":
+            from ..instruments.overlays import attached
+            self.section("图层与变体")
+            layers = _Rows(self.paper, [
+                (topic.key + "#instrument/" + name, name, lesson.summary, "", title)
+                for topic in group.topics for code, name, title, lesson in attached(topic.key)
+            ], paired=True)
+            layers.requested.connect(self.navigate_requested)
+            self.body.addWidget(layers)
         for topic in group.topics:
             entries = examples(topic.key)
             if topic.key == "charts" and entries:

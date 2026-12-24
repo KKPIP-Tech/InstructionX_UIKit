@@ -3,18 +3,18 @@
 
 from __future__ import annotations
 
-from math import cos, radians, sin
+from math import atan2, cos, degrees, hypot, radians, sin
 from numbers import Real
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
-from .._instruments.channels import Channels, finite
+from .._instruments.channels import Channels, finite, matches
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.echo import PolarView
 from .._instruments.model import EchoFrame, TargetBatch, ViewState, DataMap
 from .._instruments.base import Instrument
-from .._instruments.layers import LayerHost
+from .._instruments.layers import DataLayer, Layer, LayerHost
 from .._instruments.targets import TargetStore
 from .._instruments.radar import Radar
 from ..theme import T
@@ -192,9 +192,12 @@ class MarineRadar(LayerHost, Radar):
 
     def __init__(self, parent=None, *, clock=None):
         self._range_nm = None
+        self._navigation = {}
         super().__init__(parent, clock=clock)
 
     def _heading(self):
+        if "heading" in self._navigation:
+            return self._navigation["heading"]
         value = self._value("heading", trusted=True)
         ref = self._value("reference", trusted=True)
         channel_ref = self._channels.readings["heading"].reference
@@ -242,26 +245,69 @@ class MarineRadar(LayerHost, Radar):
         self.set_config(orientation=orientation)
 
     def set_view_state(self, payload: ViewState | dict | None) -> None:
-        """设置 orientation 和 range_nm。None 恢复北向上和原扫描量程。"""
+        """设置朝向、量程及可选的独立位置和真艏向。None 恢复扫描自身信息。"""
         self._check_thread()
         if payload is None:
-            payload = {"orientation": "north", "range_nm": None}
-        if not isinstance(payload, (dict, ViewState)) or payload.keys() - {"orientation", "range_nm"}:
+            payload = {"orientation": "north", "range_nm": None, "own": None, "heading": None}
+        if not isinstance(payload, (dict, ViewState)) or payload.keys() - {
+            "orientation", "range_nm", "own", "heading"
+        }:
             raise TypeError("未知雷达视口字段")
+        nav = self._navigation.copy()
+        for key in ("own", "heading"):
+            if key in payload:
+                v = payload[key]
+                if v is None:
+                    nav.pop(key, None)
+                elif key == "heading" and finite(v):
+                    nav[key] = v % 360
+                elif key == "own" and isinstance(v, (list, tuple)) and matches("point", tuple(v)):
+                    nav[key] = tuple(v)
+                else:
+                    raise ValueError(key)
         extent = payload.get("range_nm", self._range_nm)
         if extent is not None and (not finite(extent) or not .0001 <= extent <= 1e6):
             raise ValueError("视口海里数超出范围")
         self.set_orientation(payload.get("orientation", self._config["orientation"]))
         self._range_nm = extent
+        self._navigation = nav
         self._invalidate()
 
     def view_state(self) -> ViewState:
         """当前实际朝向配置和视口量程。"""
-        return ViewState(orientation=self._config["orientation"], range_nm=self._extent())
+        return ViewState(self._navigation, orientation=self._config["orientation"], range_nm=self._extent())
+
+    def _own(self):
+        return self._navigation.get("own", self._value("own", trusted=True))
 
     def geographic_available(self) -> bool:
         """只有本船位置和真艏向同时有效时允许地理叠加。"""
-        return self._value("own", trusted=True) is not None and self._heading() is not None
+        return self._own() is not None and self._heading() is not None
+
+    def project_position(self, position) -> QPointF | None:
+        """在本船附近使用局部等距近似投影纬经度，仅供显示和拾取。"""
+        if (not self.geographic_available() or not isinstance(position, (list, tuple))
+                or not matches("point", tuple(position))):
+            return None
+        lat, lon = self._own()
+        north = 60 * (position[0] - lat)
+        east = 60 * ((position[1]-lon+180) % 360 - 180) * cos(radians(lat))
+        return self.project(degrees(atan2(east, north)), hypot(east, north))
+
+    def position_at(self, point: QPointF):
+        """反算视口拾取位置。缺少本船定位、极区或点在视口外时返回 None。"""
+        value = self.unproject(point)
+        if not self.geographic_available() or value is None:
+            return None
+        angle, distance = value
+        lat, lon = self._own()
+        if abs(cos(radians(lat))) < 1e-8:
+            return None
+        new_lat = lat + distance*cos(radians(angle))/60
+        new_lon = lon + distance*sin(radians(angle))/(60*cos(radians(lat)))
+        if abs(new_lat) <= 90:
+            return new_lat, (new_lon+180) % 360-180
+        return None
 
     def project(self, bearing: float, distance_nm: float) -> QPointF | None:
         """真方位、海里转为控件逻辑像素。无法配准时不生成虚假坐标。"""
@@ -351,7 +397,7 @@ class MarineRadar(LayerHost, Radar):
         ])
 
     def _position_text(self):
-        own = self._value("own", trusted=True)
+        own = self._own()
         return f"{own[0]:.3f}, {own[1]:.3f}" if own is not None else self._text("no_position")
 
     def _scope(self, p, axis):
@@ -623,3 +669,199 @@ class AirTrafficDisplay(Instrument):
                 p.drawEllipse(disc(pt, 12))
             label(p, QRectF(pt.x()-31, pt.y()-27, 62, 18), self._altitude(row), role, "sm",
                   weight="medium")
+
+
+class VesselTargetLayer(Layer):
+    """AIS 与雷达跟踪目标。只用来源和编号关联选择，显式 link 才标注关联。"""
+
+    target_selected = Signal(str, str, arguments=["source", "track_id"])
+    _hosts = ("R02",)
+    _title = "R03"
+    _defaults = {"show_labels": True, "vector_minutes": 6}
+    _limits = {"vector_minutes": (0, 1440)}
+
+    def __init__(self):
+        super().__init__()
+        self._store = TargetStore("tracks")
+        self._channels.gate = self._store.gate
+        self._rows = {}
+        self._states = {}
+        self._expanded = False
+        self._hits = []
+
+    def set_targets(self, payload: TargetBatch | dict | None) -> None:
+        """来源内完整替换，空列表表示本次无目标，None 移除全部来源。"""
+        self._check_thread()
+        now = self._now()
+        if self._store.publish(payload, now):
+            self._refresh(now)
+            self._update()
+
+    def targets(self):
+        """返回按来源索引的只读快照。"""
+        return self._store.snapshot()
+
+    def quality(self, field: str) -> str:
+        """按来源查询质量。独立过期不会替换另一来源。"""
+        return self._states.get(field, "missing")
+
+    def reset_stream(self) -> None:
+        """在跳转时重置全部来源与序号。"""
+        self._check_thread()
+        self._store.gate.clear()
+        self.set_targets(None)
+
+    def _deadline(self, now):
+        return self._store.deadline(now)
+
+    def _refresh(self, now):
+        old = self._states
+        self._states = {k: self._store.state(b, now) for k, b in self._store.batches.items()}
+        self._rows = self._store.rows(now)
+        for key in dict.fromkeys((*old, *self._states)):
+            previous = old.get(key, "missing")
+            if self.quality(key) != previous:
+                self.quality_changed.emit(key, previous, self.quality(key))
+        return old != self._states
+
+    def selected_target(self) -> tuple[str, str] | None:
+        """取得当前选中目标的来源和编号。"""
+        return self._store.selected
+
+    def _deselect(self):
+        self._store.selected = None
+        self._expanded = False
+        self._hits.clear()
+
+    def select_target(self, source: str, track_id: str) -> None:
+        """按复合标识同步外部选择。仅用户选择发出 target_selected。"""
+        self._check_thread()
+        key = source, track_id
+        if key not in self._rows:
+            raise KeyError(key)
+        self._store.selected = key
+        self._expanded = False
+        self._update()
+
+    def target_position(self, source: str, track_id: str) -> QPointF | None:
+        """取得配准后可见的目标点。无本船位置时仅保留列表。"""
+        row, host = self._rows.get((source, track_id)), self._host()
+        if row is None or host is None or not self.is_visible():
+            return None
+        point = host.project_position(row.get("pos"))
+        axis = host._axis()
+        if point is not None and axis and hypot(*(point-axis.center).toTuple()) <= axis.radius:
+            return point
+        return None
+
+    def _choose(self, key):
+        if key != self._store.selected:
+            self.select_target(*key)
+            self.target_selected.emit(*key)
+        self._host()._accessible()
+
+    def _input(self, event):
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            for box, key in reversed(self._hits):
+                if box.contains(event.position()) and key in self._rows:
+                    self._choose(key)
+                    return True
+        if event.type() != QEvent.KeyPress:
+            return False
+        keys = list(self._rows)
+        key = event.key()
+        current = self._store.selected
+        if keys and key in (Qt.Key_Up, Qt.Key_Down):
+            sign = 1 if key == Qt.Key_Down else -1
+            pos = keys.index(current) if current in keys else (-1 if sign == 1 else 0)
+            self._choose(keys[(pos+sign) % len(keys)])
+            return True
+        if current and key in (Qt.Key_Enter, Qt.Key_Return, Qt.Key_Escape):
+            if key == Qt.Key_Escape:
+                self._deselect()
+            else:
+                self._expanded = True
+            self._host()._accessible()
+            return True
+        return False
+
+    def _report(self, key):
+        row = self._rows[key]
+        extra = []
+        if row.get("state") in ("lost", "sleeping"):
+            extra.append(self._text(row["state"]))
+        if row.get("link"):
+            extra.append(self._text("link") + " " + str(row["link"]))
+        if self._expanded and self.selected_target() == key:
+            if finite(row.get("age")):
+                extra.append(f"{row['age']:g} {self._text('unit.s')}")
+            if finite(row.get("speed")):
+                extra.append(f"{row['speed']:g} {self._text('unit.kn')}")
+        return "  ".join((*key, *extra))
+
+    def _summary(self):
+        current = self.selected_target()
+        if current in self._rows:
+            return self._report(current)
+        return self._text("target_layer") + " " + str(len(self._rows))
+
+    def _paint(self, p):
+        host = self._host()
+        axis = host._axis()
+        self._hits.clear()
+        for key, row in self._rows.items():
+            point = self.target_position(*key)
+            if point is None:
+                continue
+            self._hits.append((disc(point, host._hit_size()/2), key))
+            lost = row.get("state") in ("lost", "sleeping")
+            role = ("text.secondary" if lost else "instrument.actual" if key[0].upper()=="AIS"
+                    else "text.primary")
+            p.setPen(pen(role, 1.8, lost))
+            p.setBrush(ink("bg.base", .7))
+            course, speed = row.get("course"), row.get("speed")
+            rotation = course - host._origin() if finite(course) else 0
+            if not lost and finite(course) and finite(speed) and 0 <= speed <= 1e5:
+                length = min(axis.radius * 2, axis.radius * speed * self._config["vector_minutes"]
+                             / 60 / axis.extent)
+                end = polar(point, length, rotation)
+                p.drawLine(point, end)
+            if key[0].upper() == "AIS":
+                p.drawPolygon(QPolygonF([polar(point, 9, rotation+a) for a in (0, 140, 220)]))
+            else:
+                p.drawEllipse(disc(point, 6))
+            if lost:
+                p.drawLine(point-QPointF(6, 6), point+QPointF(6, 6))
+            if self.selected_target() == key:
+                p.setPen(pen("instrument.draft", 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(point, 12))
+            if self._config["show_labels"] and (host.width() >= 530 or lost or self.selected_target()==key):
+                label(p, QRectF(point.x()+10, point.y()-18, 100, 20), key[1], role, "sm", align=Qt.AlignLeft)
+        self._list(p)
+
+    def _list(self, p):
+        host = self._host()
+        _, body, side, foot = host._areas()
+        current = self.selected_target()
+        if side.isEmpty():
+            p.fillRect(foot, ink("bg.base"))
+            label(p, foot, self._summary(), "instrument.actual", "sm")
+            return
+        p.fillRect(side, ink("bg.base"))
+        line = max(host._hit_size(), 36)
+        capacity = max(1, int(side.height() / line)-1)
+        head = QRectF(side.x(), side.y(), side.width(), line)
+        label(p, head, self._text("target_layer") + f"  {len(self._rows)}",
+              "text.primary", weight="semibold", align=Qt.AlignLeft)
+        keys = list(self._rows)
+        first = max(0, keys.index(current)-capacity+1) if current in keys else 0
+        for i, key in enumerate(keys[first:first+capacity], 1):
+            row = head.translated(0, i*line)
+            if key == current:
+                p.fillRect(row, ink("primary.subtle"))
+            self._hits.append((row, key))
+            label(p, row, self._report(key), "instrument.actual" if key == current else "text.primary",
+                  "sm", align=Qt.AlignLeft, weight="medium")
+        if bad := [k + " " + self._text(v) for k, v in self._states.items() if v != "valid"]:
+            label(p, foot, " · ".join(bad), "text.secondary", "sm", align=Qt.AlignRight)

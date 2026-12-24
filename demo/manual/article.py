@@ -198,6 +198,12 @@ class Article(QObject):
                              self.editor.section_switch.current() if self.editor else None,
                              self.api.state() if self.api else None)
         kind, _, name = location.partition("/")
+        if kind == "instrument":
+            for section in self._sections:
+                if getattr(section, "instrument_anchor", None) == name:
+                    self.scroll_to(section)
+                    return True
+            return False
         if kind == "example" and self.chooser:
             return self.chooser.display(name)
         if kind == "api" and self.api is not None:

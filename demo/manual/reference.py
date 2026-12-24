@@ -127,7 +127,8 @@ def targets(key):
     topic = topics()[key]
     if topic.group == "flight_instruments":
         from ..instruments.catalog import supporting_types
-        return (getattr(components, topic.name), *supporting_types(key))
+        from ..instruments.overlays import types_for
+        return (getattr(components, topic.name), *supporting_types(key), *types_for(key))
     if topic.group == "layouts":
         return getattr(layouts, topic.name), getattr(layouts, "create_" + key)
     for module in (components, code_editor, kit):

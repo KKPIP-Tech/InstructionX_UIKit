@@ -12,6 +12,7 @@ from InstructionX_UIKit.theme import T, set_property
 from ..manual.examples import lessons
 from ..pages.common import Section, flow_row, hint_label, make_page
 from .replay import Replay, SCENARIOS
+from .overlays import sections_for
 
 
 class Playback(QWidget):
@@ -191,4 +192,4 @@ def create_page(code, key, name, title):
         return Lab(lesson, code, name, title).page
     panel = Section("离线回放", description=lesson.action)
     panel.layout().addWidget(Playback(panel, code, name))
-    return make_page(name + " " + title, lesson.summary, [panel])
+    return make_page(name + " " + title, lesson.summary, [panel, *sections_for(key)])
