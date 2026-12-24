@@ -46,6 +46,12 @@ class WeatherRadar(Radar):
             self._sync(self._now(), None, True)
             self._accessible()
 
+    def activate_session(self, source: str, session: str, channel: str = "") -> None:
+        """两种切片分别排序，共同切换指定来源和通道的活动会话。"""
+        self._check_thread()
+        for channels in self._slices.values():
+            channels.gate.activate(source, channel, session)
+
     def reset_stream(self) -> None:
         """同时清除两种切片及游标，避免重放时带入上一次的扫描。"""
         self._check_thread()

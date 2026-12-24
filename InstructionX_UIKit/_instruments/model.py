@@ -223,6 +223,12 @@ class SequenceGate:
             raise ValueError("单个仪表最多跟踪 1024 路有序通道")
         self._streams[key] = session, sequence
 
+    def staged(self) -> SequenceGate:
+        """复制有限的时序表，整帧校验通过后才替换当前表。"""
+        gate = SequenceGate()
+        gate._streams = self._streams.copy()
+        return gate
+
     def accept(self, reading: FrameMeta | Reading, fallback: str = "") -> bool:
         key = reading.source, reading.channel or fallback
         session, high = self._streams.get(key, (reading.session, None))

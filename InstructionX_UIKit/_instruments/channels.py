@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import datetime
 from math import isfinite
 
-from .model import DataMap, FrameMeta, Reading, SequenceGate, freeze
+from .model import DataMap, EchoFrame, FrameMeta, Reading, SequenceGate, freeze
 
 # 单位别名只统一等价拼写。不同量纲及参考系换算由外部完成。
 _ALIASES = {
@@ -135,14 +135,19 @@ class Channels:
             raise TypeError(f"未知字段 {unknown}")
         packet = data if type(data) is self.payload else self.payload(data)
         frame = packet.meta.received(now)
-        if not self.gate.accept(frame):
+        # 回波矩阵、坐标和覆盖掩码不可拆分。拒收某一路时不能消耗整帧或其他路的序号。
+        atomic = self.payload is EchoFrame
+        gate = self.gate.staged() if atomic else self.gate
+        if not gate.accept(frame):
             return False
         readings = {}
         updates = {}
         for key, kind in self.fields.items():
             value = packet.get(key)
             if isinstance(value, Reading):
-                if not self.gate.accept(value, key):
+                if not gate.accept(value, key):
+                    if atomic:
+                        return False
                     readings[key] = self.readings[key]
                     updates[key] = self.packet.get(key) if self.packet is not None else None
                     continue
@@ -169,6 +174,7 @@ class Channels:
             packet = self.payload(dict(packet) | updates, meta=frame)
         elif frame is not packet.meta:
             packet = self.payload(packet, meta=frame)
+        self.gate = gate
         self.packet, self.readings = packet, readings
         return True
 
