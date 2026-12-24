@@ -387,4 +387,8 @@ def alternatives(code, initial):
         return (("右坡度", {"roll": 19, "pitch": -2}), ("画面晚到", {"surface_id": "late"}),
                 ("视场失配", {"surface_id": "mismatch"}), ("停用配准", {"registered": False}),
                 ("姿态单轴失效", {"roll": None}))
+    if code == "R22":
+        return (("扇面缺口", {"covered": [[v and not 56 <= i < 82 for i, v in enumerate(row)]
+                                    for row in initial["covered"]]}), ("失去俯仰读数", {"pitch": None}),
+                ("未提供覆盖", {"covered": None}))
     return ()

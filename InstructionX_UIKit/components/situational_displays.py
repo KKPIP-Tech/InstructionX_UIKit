@@ -3173,3 +3173,168 @@ class SyntheticVisionView(ExternalView):
             label(p, head, self._text("svs_sim")+"  ·  "+self._status(), role, weight="semibold")
         for key, box in zip(("fov", "pitch", "roll"), cells):
             readout(self, p, box, key, wide=False)
+
+
+class ForwardSonar(sonar.SonarHistory):
+    """换能器原点的前视剖面。拾取始终返回同一物理网格的前距和深度。"""
+
+    point_selected = Signal(float, float, arguments=["ahead_m", "depth_m"])
+    _title = "R22"
+    _fields = {"sensor": "str", "ahead": "m[]", "depth": "m[]", "bins": "int[][]", "covered": "bool[][]", "pitch": "deg"}
+    _identity_fields = ("sensor",)
+    _defaults = {"aspect": "equal", "show_cursor": True}
+    _choices = {"aspect": ("equal", "stretch")}
+    _preferred = (692, 342)
+    _minimum = (298, 228)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._inspect_point = False
+        super().__init__(parent, clock=clock)
+
+    def _parse(self, channels):
+        self._inspect_point = False
+        if any(channels.states[k] != "valid" for k in ("sensor", "ahead", "depth", "bins", "covered")):
+            return None
+        return sonar.ForwardScan(self, channels)
+
+    def _box(self):
+        box = QRectF(self.rect()).adjusted(48, 60, -26, -72)
+        if self._scan and self._config["aspect"] == "equal":
+            x, z = self._scan.x[-1], self._scan.z[-1]
+            scale = min(box.width()/x, box.height()/z)
+            center = box.center()
+            box.setWidth(float(scale*x))
+            box.setHeight(float(scale*z))
+            box.moveCenter(center)
+        return box
+
+    def _xy(self, col, row):
+        box = self._box()
+        x, z = self._scan.x, self._scan.z
+        return QPointF(box.x()+box.width()*float(x[col]/x[-1]), box.y()+box.height()*float(z[row]/z[-1]))
+
+    def selected_point(self) -> tuple[float, float] | None:
+        """有效测点的前距和深度，单位为米。未扫描区不产生坐标。"""
+        if self._selection is not None and min(self._selection) >= 0 and self._scan:
+            col, row = self._selection
+            if self._scan.levels[row, col] >= 0:
+                return float(self._scan.x[col]), float(self._scan.z[row])
+
+    def _select(self, point):
+        if point != self._selection:
+            self._selection = point
+            self._accessible()
+            self.update()
+            if (coords := self.selected_point()) is not None:
+                self.point_selected.emit(*coords)
+
+    def _pick(self, pos):
+        data, box = self._scan, self._box()
+        if data and not self._details and not box.isEmpty() and box.contains(pos):
+            x = (pos.x()-box.x())/box.width()*data.x[-1]
+            z = (pos.y()-box.y())/box.height()*data.z[-1]
+            if x < data.x[0] or z < data.z[0]:
+                self._select((-1, -1))
+            else:
+                self._select((int(sonar.nearest(data.x, x)), int(sonar.nearest(data.z, z))))
+        elif self._selection is not None:
+            self._select(None)
+
+    def mouseMoveEvent(self, event):
+        self._pick(event.position())
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._pick(event.position())
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if self._scan and not self._details:
+            if key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+                x, y = self._selection or (0, 0)
+                x = max(0, min(len(self._scan.x)-1, x+int(key == Qt.Key_Right)-int(key == Qt.Key_Left)))
+                y = max(0, min(len(self._scan.z)-1, y+int(key == Qt.Key_Down)-int(key == Qt.Key_Up)))
+                self._select((x, y))
+                return
+            if key in (Qt.Key_Return, Qt.Key_Enter):
+                if self._selection is None:
+                    self._select((0, 0))
+                self._inspect_point = not self._inspect_point
+                self._accessible()
+                self.update()
+                return
+            if key == Qt.Key_Escape:
+                self._inspect_point = False
+        super().keyPressEvent(event)
+
+    def _info(self):
+        if not self._scan:
+            return self._text(self._reason)
+        if self._selection is None:
+            return self._text("sonar_unswept") if self._scan.uncovered else ""
+        coords = self.selected_point()
+        if coords is None:
+            return self._text("sonar_unswept")
+        x, z = coords
+        unit = self._text("unit.m")
+        level = self._scan.levels[self._selection[1], self._selection[0]]
+        if self._inspect_point:
+            return f"{self._text('sonar_slant')} {hypot(x, z):.3g} {unit}   ·   {self._text('sonar_strength')} {level}"
+        return f"{self._name('ahead')} {x:g} {unit}   ·   {self._name('depth')} {z:g} {unit}"
+
+    def _header(self):
+        pitch = self._read("pitch")
+        return "  ·  ".join(filter(None, (self._read("sensor"), self._text("trail_freeze") if self.is_frozen() else "",
+                        self._name("pitch")+"  "+(f"{pitch:g}"+self._unit("pitch") if pitch is not None
+                                                  else self._text("blank")))))
+
+    def _summary(self):
+        return self._header()+"   "+self._info()
+
+    def _raster(self, p):
+        self._scan.image(p, self._box(), self.devicePixelRatioF())
+
+    def _draw(self, p, area):
+        box, data = self._box(), self._scan
+        head = QRectF(8, 4, area.width()-16, 28)
+        label(p, head.adjusted(0, 0, -90, 0), self._header(), weight="semibold", align=Qt.AlignLeft)
+        label(p, head, self._name("ahead")+" / "+self._text("unit.m"), "instrument.actual",
+              "sm", weight="medium", align=Qt.AlignRight)
+        if not data or box.isEmpty():
+            label(p, area, self._info(), "text.secondary")
+            return
+        self._static.draw(p, self, self._config["aspect"], self._raster)
+        p.setPen(pen("instrument.actual", 1.5))
+        p.drawLine(box.topLeft(), box.topRight())
+        p.drawLine(box.topLeft(), box.bottomLeft())
+        cols, rows = (4 if box.width() >= 240 else 2), (4 if box.height() >= 122 else 2)
+        for i in range(cols+1):
+            x = box.x()+box.width()*i/cols
+            label(p, QRectF(x-25, box.y()-24, 50, 22), f"{data.x[-1]*i/cols:.3g}", "text.secondary", "sm")
+        for i in range(1, rows+1):
+            y = box.y()+box.height()*i/rows
+            label(p, QRectF(box.left()-46, y-11, 40, 22), f"{data.z[-1]*i/rows:.3g}",
+                  "text.secondary", "sm", align=Qt.AlignRight)
+        if self._config["show_cursor"] and self._selection and min(self._selection) >= 0:
+            pt = self._xy(*self._selection)
+            valid = self.selected_point() is not None
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen("text.primary", 1.5, not valid))
+            p.drawLine(QPointF(box.x(), pt.y()), QPointF(box.right(), pt.y()))
+            p.drawLine(QPointF(pt.x(), box.y()), QPointF(pt.x(), box.bottom()))
+            if valid:
+                p.setPen(pen("instrument.selected", 2))
+                p.drawEllipse(disc(pt, 6))
+        line = QRectF(10, area.bottom()-66, area.width()-20, 28)
+        label(p, line, self._name("depth")+" / "+self._text("unit.m"), "text.secondary", "sm", align=Qt.AlignLeft)
+        if self._selection is None and self._scan.uncovered:
+            p.setPen(pen("text.secondary"))
+            p.setBrush(Qt.NoBrush)
+            for i in range(4):
+                x = line.right()-72+i*4
+                p.drawLine(QPointF(x, line.bottom()-8), QPointF(x+6, line.y()+8))
+            label(p, line, self._text("sonar_unswept"), "text.secondary", "sm", align=Qt.AlignRight)
+        if self._selection is not None:
+            label(p, line.translated(0, 30), self._info(), weight="medium")

@@ -227,3 +227,33 @@ class TimeDepth:
                    valid_y=(y>=self.depth[0])&(y<=self.depth[-1]))
         else:
             raster(p,box,dpr,np.zeros((1,len(self.at)),np.int8),x,np.zeros(rows,int),valid_x=mask)
+
+
+class ForwardScan:
+    """前方垂直截面。深度行、前距列，非均匀物理坐标和掩码使用相同索引。"""
+
+    def __init__(self, owner, channels):
+        import numpy as np
+        if not owner._read("sensor"):
+            raise ValueError("缺少换能器标识")
+        now = owner._now()
+        self.x = depth_axis(owner._read("ahead"), now)
+        self.z = depth_axis(owner._read("depth"), now)
+        if self.x[-1] <= 0 or self.z[-1] <= 0:
+            raise ValueError("截面必须有正的距离和深度范围")
+        shape = (len(self.z), len(self.x))
+        mask = np.asarray(owner._read("covered"))
+        if mask.shape != shape or mask.dtype.kind != "b":
+            raise ValueError("每个测点必须提供布尔覆盖信息")
+        self.levels = matrix(owner._read("bins"), shape)
+        self.levels[~mask] = -1
+        self.uncovered = self.x[0] > 0 or self.z[0] > 0 or bool((self.levels < 0).any())
+
+    def image(self, painter, box, dpr):
+        import numpy as np
+        cols = max(1, round(dpr*box.width()))
+        rows = max(1, round(dpr*box.height()))
+        x = (np.arange(cols)+.5)/cols*self.x[-1]
+        z = (np.arange(rows)+.5)/rows*self.z[-1]
+        raster(painter, box, dpr, self.levels, nearest(self.x, x), nearest(self.z, z),
+               valid_x=x >= self.x[0], valid_y=z >= self.z[0])

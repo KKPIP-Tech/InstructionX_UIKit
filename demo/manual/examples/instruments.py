@@ -2395,3 +2395,25 @@ def synthetic_vision_view():
     view.set_view_state(dict(surface_id="SVS", pose_at=datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc),
                              fov=60, pitch=3, roll=0, registered=True))
     return view
+
+
+def forward_sonar():
+    """以换能器为原点查看船艏前方的垂直剖面，同时读取前向距离、深度和实际扫描边界。
+
+    移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。
+
+    标出未扫区域，船首距离与换能器斜距有不同轴标。
+    """
+    from math import sin
+    from InstructionX_UIKit.components import ForwardSonar
+
+    view = ForwardSonar()
+    view.resize(692, 338)
+    view.set_config(aspect="equal", show_cursor=True)
+    xs = [i*.25 for i in range(161)]
+    zs = [i*.20 for i in range(61)]
+    mask = [[z <= .34*x and x*x+z*z <= 1600 for x in xs] for z in zs]
+    echo = [[(3 if x < 25 else 2) if x > 4 and abs(z-min(.28*x, 6+sin(x/3))) < .18 else 0
+             for x in xs] for z in zs]
+    view.set_echo_frame(dict(sensor="FWD", ahead=xs, depth=zs, bins=echo, covered=mask, pitch=0))
+    return view

@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R22": ("前视声呐", "Forward sonar"),
+    "instrument.R22.sensor": ("换能器", "Sensor"),
+    "instrument.R22.ahead": ("前距", "Ahead"),
+    "instrument.R22.depth": ("深度", "Depth"),
+    "instrument.R22.bins": ("回波", "Bins"),
+    "instrument.R22.covered": ("扫描覆盖", "Covered"),
+    "instrument.R22.pitch": ("俯仰", "Pitch"),
+    "instrument.sonar_unswept": ("未扫", "Unscanned"),
+    "instrument.sonar_slant": ("换能器斜距", "Slant range"),
+    "instrument.sonar_strength": ("强度", "Level"),
     "instrument.R12": ("合成视景 SVS", "Synthetic vision"),
     "instrument.R12.surface_id": ("视景编号", "Surface id"),
     "instrument.R12.pose_at": ("位姿时刻", "Pose at"),
