@@ -98,7 +98,36 @@ def check_a12():
     print("[通过] A12 无线电高度表（RAD ALT）")
 
 
+def check_a14():
+    page = _create("A14")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._angles() == (0, 82, 35) and "035° T" in view._summary()
+    assert view._value("tas") == 152 and view._value("gs") == 141
+    lab.choices.setCurrentIndex(1)
+    assert view._angles()[-1] is None and view._value("wind_speed") == 0
+    lab.choices.setCurrentIndex(2)
+    view.set_config(orientation="heading_up")
+    assert view._angles() == (82, 0, 8)
+    lab.choices.setCurrentIndex(3)
+    assert view._angles() == (None, None, None)
+    lab.choices.setCurrentIndex(4)
+    assert view._angles() == (None, None, None)
+    lab.restore()
+    view.set_frame(dict(view.frame()) | {"wind_from": Reading(35, reference="M")})
+    assert view._angles() == (0, 82, None)
+    before = grab(view)
+    view.set_config(draw_aircraft=False)
+    assert before != grab(view)
+    delete(page)
+    print("[通过] A14 真空速、地速与风矢量（TAS/GS）")
+
+
 def main():
+    check_a14()
     check_a12()
     check_a11()
 
