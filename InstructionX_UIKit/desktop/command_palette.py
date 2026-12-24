@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 
-from ..i18n import bind_text
+from ..i18n import bind_text, tr, watch
 from .commands import CommandRegistry, CommandSpec
 
 __all__ = ["CommandPalette"]
@@ -64,6 +64,7 @@ class CommandPalette(QDialog):
         registry.unregistered.connect(self._on_registry_changed)
         registry.changed.connect(self._on_registry_changed)
         self._refresh_results()
+        watch(self)
 
     def search_input(self) -> QLineEdit:
         """返回搜索输入控件，供宿主绑定快捷键或自动聚焦。"""
@@ -153,11 +154,19 @@ class CommandPalette(QDialog):
         haystack = " ".join((spec.command_id, spec.title, spec.category)).casefold()
         return query in haystack
 
-    @staticmethod
-    def _display_text(spec: CommandSpec) -> str:
-        shortcut = f"  [{spec.shortcut}]" if spec.shortcut else ""
-        category = f"{spec.category} / " if spec.category else ""
-        return f"{category}{spec.title}{shortcut}"
+    def _display_text(self, spec: CommandSpec) -> str:
+        title = (tr(self, "commands.category", category=spec.category, title=spec.title)
+                 if spec.category else spec.title)
+        return (tr(self, "commands.shortcut", title=title, shortcut=spec.shortcut)
+                if spec.shortcut else title)
+
+    def _retranslate(self):
+        # 就地更新文字，保留输入、选中项、滚动位置和命令 ID。
+        for row in range(self._results.count()):
+            item = self._results.item(row)
+            spec = self._registry.command(item.data(Qt.UserRole))
+            if spec is not None:
+                item.setText(self._display_text(spec))
 
     def _current_id(self) -> str | None:
         item = self._results.currentItem()

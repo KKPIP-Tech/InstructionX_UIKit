@@ -30,6 +30,7 @@ N 条滑块共享一个合计上限：每条轨道画满自身量程，组内剩
 
 from dataclasses import dataclass
 from decimal import Decimal
+from html import escape
 import math
 from typing import List, Optional, Sequence
 
@@ -841,11 +842,14 @@ class _BudgetRow(QWidget):
         need = (QFontMetricsF(value_font).horizontalAdvance(maximum)
                 + int(T("space.1"))
                 + QFontMetricsF(caption_font).horizontalAdvance(
-                    f"/ {maximum}{self._suffix}")
+                    self._limit_text(maximum))
                 + int(T("space.05")))
         want = max(theme.value_w, int(need))
         if self.value_label.width() != want:
             self.value_label.setFixedWidth(want)
+
+    def _limit_text(self, maximum):
+        return tr(self, "budget.row_limit", maximum=maximum, suffix=self._suffix)
 
     def _paint_value(self) -> None:
         """读数：当前值主色加粗 + 上限弱化。"""
@@ -855,7 +859,7 @@ class _BudgetRow(QWidget):
         self.value_label.setText(
             f'<span style="color:{theme.text}; font-weight:700;">{value}</span>'
             f'<span style="color:{theme.text_faint};">'
-            f"  / {maximum}{self._suffix}</span>")
+            f"  {escape(self._limit_text(maximum))}</span>")
 
     def _on_settled(self, value: float) -> None:
         """值落定：重画读数与 tooltip，转发宿主。"""
@@ -873,13 +877,10 @@ class _BudgetRow(QWidget):
                       else "budget.exhausted")
         else:
             tail = tr(self, "budget.more", room=room_text, suffix=self._suffix)
-        text = (f"{self._label_text}\n"
-                + tr(self, "budget.current",
-                    value=slider.text_for(slider.value()),
-                    maximum=slider.text_for(slider.maximum()))
-                + f"\n{tail}")
-        if self._spec.tooltip:
-            text += f"\n{self._spec.tooltip}"
+        current = tr(self, "budget.current", value=slider.text_for(slider.value()),
+                     maximum=slider.text_for(slider.maximum()))
+        parts = (self._label_text, current, tail, self._spec.tooltip)
+        text = "\n".join(part for part in parts if part)
         for widget in (self, slider):
             widget.setToolTip(text)
 
@@ -1276,6 +1277,7 @@ class BudgetSliderGroup(QFrame):
     def _retranslate(self):
         # 仅刷新读数和提示，不在语言切换时重分配各行预算。
         for row in self._rows:
+            row._restyle()
             row._update_tooltip()
         self.summary.update_state(self.total, self.cap, self.remaining, self._rows, self._precision())
 
