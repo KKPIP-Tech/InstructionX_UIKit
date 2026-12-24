@@ -44,6 +44,9 @@ COMMON = {
 }
 
 NOTES = {
+    "AlertList": {"event_changed": "同步报告事件编号及变化前后的状态，确认与解除独立更新。",
+                    "event_selected": "选择一个告警编号时发出，不更改来源状态。",
+                    "ack_requested": "上下键选事件，回车展开记录。选中确认按钮后只发出确认意图，收到宿主反馈才更新确认时间。"},
     "TargetSelector": {"target_requested": "方向键按步长调整草稿，回车仅提交一次意图，Esc 放弃草稿。等待回执时锁定重复提交并显示请求号。"},
     "PropulsionMonitor": {"shaft_selected": "点击桨图或用左右键选择轴系，突出对应车令和反馈。回车查看详情，不改变车钟档位。"},
     "LegProgress": {"leg_inspected": "点击目标点或按回车预览航段详情。切换预览只改变选中项，活动航段以外部回报为准。"},

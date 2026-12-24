@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "C02": ("alert_list", "AlertList", "集中告警与确认", ("B08", "B10")),
     "C01": ("target_selector", "TargetSelector", "目标选择器", ("M06", "A27")),
     "M11": ("propulsion_monitor", "PropulsionMonitor", "推进状态总览", ("B12", "C10")),
     "M09": ("leg_progress", "LegProgress", "航段进度", ("M10", "R14")),

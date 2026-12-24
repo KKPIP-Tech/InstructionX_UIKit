@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AlertList.set_data": "events:{id:str, source:str, level:str, title:str, raised:datetime, ack:datetime?, cleared:datetime?, state:str}[]",
     "TargetSelector.set_data": "active:float, draft:float, measured:float?, unit:str, reference:str, request_id:str?, state:str, revision:int?, mode:str?, reason:str?",
     "PropulsionMonitor.set_frame": "shafts:{id:str, order:str, speed:rpm?, rotation:str, valid:bool}[]",
     "LegProgress.set_data": "leg_id:str, origin:str, target:str, remaining:nm, eta:datetime?, planned:deg, bearing:deg, ref:str, fraction:float?",

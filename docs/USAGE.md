@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、98 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、99 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、136 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、137 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1661,6 +1661,16 @@ rotation 接收 cw 或 ccw。valid=False 仅使本轴反馈失效，车令仍可
 - `target_requested(value: float, request_id: str)`。方向键按步长调整草稿，回车仅提交一次意图，Esc 放弃草稿。等待回执时锁定重复提交并显示请求号。
 
 用 edit(value)、cancel_edit() 和 submit() 操作草稿，用 draft()、request_id() 和 edit_state() 查询。set_config(read_only=True) 允许只读检查。宿主回填完整快照和相同请求号，accepted 继续等待，applied 由权威数据给出生效值，rejected、timeout 或 conflict 结束等待。超时不自动重发，迟到和不同会话的回执不写入状态。revision、mode 和 reason 为可选修订、模式和原因。
+
+#### AlertList · 集中告警与确认（C02）
+
+按事件和来源查看告警优先级、出现顺序以及确认和解除进度，保留每次状态变化。
+
+- 使用 `set_data(DataMap)` 发布 `events:{id:str, source:str, level:str, title:str, raised:datetime, ack:datetime?, cleared:datetime?, state:str}[]`。
+- 用 `set_config(sort_by="priority", show_cleared=True)` 配置显示。
+- `ack_requested(event_id: str)`。上下键选事件，回车展开记录。选中确认按钮后只发出确认意图，收到宿主反馈才更新确认时间。
+
+每个事件使用唯一 id。按 source、raised、ack、cleared 和 state 接收外部结果，event_changed 同步报告记录变化。request_ack() 只发送意图，宿主可以回填确认时间或用 release_ack(key) 释放失败请求。事件从快照移除不代表解除。支持 sort_by 为 priority、time 或 input。
 
 ## 5. 布局用法
 

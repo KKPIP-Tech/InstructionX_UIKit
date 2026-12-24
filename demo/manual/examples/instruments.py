@@ -547,3 +547,37 @@ def target_selector():
 
     view.target_requested.connect(receive)
     return view
+
+
+def alert_list():
+    """按事件和来源查看告警优先级、出现顺序以及确认和解除进度，保留每次状态变化。
+
+    上下键选事件，回车展开记录。选中确认按钮后只发出确认意图，收到宿主反馈才更新确认时间。
+
+    确认与解除分列。失联不自动结案，快速恢复不吞事件。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import AlertList
+
+    view = AlertList()
+    view.resize(674, 326)
+    view.set_config(sort_by="priority", show_cleared=True)
+    def moment(minute, second):
+        return datetime(2026, 1, 1, 14, minute, second, tzinfo=timezone.utc)
+
+    view.set_data({"events": [
+        {"id": "E27", "source": "GYRO 2", "level": "warning", "title": "航向数据过期",
+         "raised": moment(26, 3), "state": "active"},
+        {"id": "E18", "source": "GNSS 1", "level": "caution", "title": "定位精度降低",
+         "raised": moment(23, 10), "ack": moment(23, 18), "state": "active"},
+        {"id": "E11", "source": "BUS A", "level": "info", "title": "总线数据延迟",
+         "raised": moment(11, 4), "ack": moment(11, 12), "cleared": moment(12, 30), "state": "cleared"},
+    ]})
+
+    def acknowledge(event_id):
+        updated = [dict(row, ack=moment(27, 5)) if row["id"] == event_id else row
+                   for row in view.data()["events"]]
+        view.set_data({"events": updated})
+
+    view.ack_requested.connect(acknowledge)
+    return view

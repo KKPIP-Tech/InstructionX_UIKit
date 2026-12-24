@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from uuid import uuid4
+from datetime import timezone
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 
 from .._instruments.base import DataInstrument
-from .._instruments.channels import finite
+from .._instruments.channels import finite, member, sequence
+from .._instruments.indexed import RecordRows
 from .._instruments.drawing import arc, bearing_distance, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.model import DataMap, Reading
 from ..theme import T
@@ -342,3 +344,176 @@ class TargetSelector(DataInstrument):
                   align=Qt.AlignRight, weight="semibold")
         status = QRectF(panel.x(), panel.y()+3*height, panel.width(), 38)
         label(p, status, self._status(), "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class AlertList(RecordRows, DataInstrument):
+    """按编号跟踪源告警。确认和解除是两个独立时间，来源中断不制造解除事件。"""
+
+    ack_requested = Signal(str, arguments=["event_id"])
+    event_changed = Signal(str, str, str, arguments=["event_id", "old", "new"])
+    event_selected = Signal(str, arguments=["event_id"])
+    _title = "C02"
+    _fields = {"events": "record[]"}
+    _defaults = {"sort_by": "priority", "show_cleared": True}
+    _choices = {"sort_by": ("priority", "time", "input")}
+    _id_column = "events"
+    _selection_signal = "event_selected"
+    _priority = ("critical", "warning", "caution", "info")
+    _compact_width = 524
+    _foot_height = 66
+
+    def __init__(self, parent=None, *, clock=None):
+        self._states = {}
+        self._waiting = set()
+        self._ack = None
+        super().__init__(parent, clock=clock)
+        self._ack = Button(variant="primary", parent=self)
+        self._ack.clicked.connect(self.request_ack)
+        self._retranslate()
+        self._sync_ack()
+
+    def _retranslate(self):
+        if self._ack is not None:
+            self._ack.setText(self._text("ack_request"))
+            self._ack.setAccessibleName(self._ack.text())
+        super()._retranslate()
+
+    def _ordered(self):
+        keys = [key for key in self._index
+                if self._config["show_cleared"] or self._at(key, "cleared", "datetime")[0] is None]
+        order = self._config["sort_by"]
+        if order == "input":
+            return tuple(keys)
+        def compare(k):
+            level = self._row_text(k, "level")
+            priority = self._priority.index(level) if level in self._priority else len(self._priority)
+            at, _ = self._at(k, "raised", "datetime")
+            return (priority if order == "priority" else 0, at is None, at)
+        return tuple(sorted(keys, key=compare))
+
+    def _changed(self, previous):
+        super()._changed(previous)
+        if self.data() is None:
+            self._waiting.clear()
+            self._states.clear()
+        elif self.quality("events") == "valid":
+            changes = []
+            states = {}
+            for key in self._index:
+                state = self._row_text(key, "state")
+                stamp = (state, self._at(key, "ack", "datetime")[0],
+                         self._at(key, "cleared", "datetime")[0], self._row_text(key, "source"))
+                states[key] = stamp
+                old = self._states.get(key)
+                if old != stamp:
+                    self._waiting.discard(key)
+                    changes.append((key, old[0] if old else "", state))
+            self._states = states
+            self._waiting.intersection_update(states)
+            for change in changes:
+                self.event_changed.emit(*change)
+        self._sync_ack()
+        self._accessible()
+
+    def _selection_changed(self, key):
+        self._sync_ack()
+        super()._selection_changed(key)
+
+    def _sync_ack(self):
+        if self._ack is None:
+            return
+        key = self.selected_id()
+        available = key in self._ordered() and key not in self._waiting
+        if available:
+            available = (self._at(key, "ack", "datetime")[1] == "missing"
+                         and self._at(key, "raised", "datetime")[1] == "valid"
+                         and self._at(key, "source", "str")[1] == "valid")
+        self._ack.setEnabled(available)
+
+    def request_ack(self) -> None:
+        """请求宿主确认当前事件。需要宿主更新 ack，按钮本身不会改写事件。"""
+        self._check_thread()
+        self.refresh_data()
+        key = self._selected
+        if self._ack.isEnabled() and key:
+            self._waiting.add(key)
+            self._sync_ack()
+            self._accessible()
+            self.update()
+            self.ack_requested.emit(key)
+
+    def release_ack(self, key: str) -> None:
+        """在确认失败后显式解除请求锁，不会更改事件的来源或确认时刻。"""
+        self._check_thread()
+        self._waiting.discard(key)
+        self._sync_ack()
+        self._accessible()
+        self.update()
+
+    def _timestamp(self, key, field):
+        value, state = self._at(key, field, "datetime")
+        if value:
+            return value.astimezone(timezone.utc).strftime("%H:%M:%S")
+        if state != "missing" or field == "raised":
+            return self._text(state)
+        if field == "ack":
+            return self._text("ack_wait" if key in self._waiting else "ack_needed")
+        return self._text("not_cleared")
+
+    def _level(self, key):
+        level = self._row_text(key, "level")
+        return self._text("alert_"+level) if level in self._priority else level
+
+    def _heading(self):
+        return self._title_text()+" · "+self._text("unit.UTC", "UTC")
+
+    def _summary(self):
+        key = self._selected
+        if key not in self._index:
+            return self._text(self.quality("events")) if self.quality("events") != "valid" else self._text("empty")
+        return " · ".join((key, self._level(key), self._row_text(key, "source"), self._row_text(key, "title"),
+                           self._timestamp(key, "raised"), self._timestamp(key, "ack"),
+                           self._timestamp(key, "cleared"), self._row_text(key, "state")))
+
+    def _draw_row(self, p, row, key, selected):
+        level = self._row_text(key, "level")
+        role = {"critical": "danger", "warning": "instrument.draft",
+                "caution": "instrument.selected"}.get(level, "instrument.actual")
+        p.fillRect(QRectF(row.x(), row.y()+4, 4, row.height()-8), ink(role))
+        row = row.adjusted(10, 0, 0, 0)
+        w, h = row.width(), row.height()
+        title = self._row_text(key, "title")
+        source = self._row_text(key, "source")
+        stamps = [self._timestamp(key, field) for field in ("raised", "ack", "cleared")]
+        if w < self._compact_width:
+            line = QRectF(row.x(), row.y(), w, h/2)
+            label(p, line, " · ".join((self._level(key), key, title)), "text.primary", align=Qt.AlignLeft)
+            label(p, line.translated(0, h/2), "    ".join(stamps), "text.secondary", "sm", align=Qt.AlignLeft)
+            return
+        label(p, QRectF(row.x(), row.y(), w*.14, h), self._level(key), role, weight="medium")
+        head = QRectF(row.x()+w*.15, row.y(), w*.36, h*.5)
+        label(p, head, title, align=Qt.AlignLeft, weight="medium")
+        label(p, head.translated(0, head.height()), key+" · "+source, "text.secondary", "sm", align=Qt.AlignLeft)
+        for i, stamp in enumerate(stamps):
+            cell = QRectF(row.x()+w*(.52+i*.16), row.y(), w*.16, h/2)
+            label(p, cell, self._text(("raised_at", "acked_at", "cleared_at")[i]), "text.secondary", "sm")
+            label(p, cell.translated(0, h/2), stamp, weight="medium")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        gap = T("layout.inline.gap")
+        width = min(self.width()//2, max(108, self._ack.sizeHint().width()))
+        self._ack.setGeometry(self.width()-width-gap, self.height()-self._foot_height//2-self._ack.height()//2,
+                              width, self._ack.height())
+
+    def _draw_footer(self, p, box):
+        row = box.adjusted(0, 0, -self._ack.width()-T("layout.inline.gap"), 0)
+        key = self._selected
+        if self._expanded:
+            top = row.adjusted(0, 0, 0, -row.height()/2)
+            label(p, top, key+" · "+self._row_text(key, "source")+" · "+self._row_text(key, "state"),
+                  align=Qt.AlignLeft, weight="semibold")
+            label(p, top.translated(0, top.height()), self._row_text(key, "title"),
+                  "text.secondary", "sm", align=Qt.AlignLeft)
+        else:
+            label(p, row, key+" · "+self._timestamp(key, "ack"), "text.secondary", align=Qt.AlignLeft)
