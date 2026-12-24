@@ -331,6 +331,16 @@ class Instrument(QWidget):
     def _draw(self, p, area):
         label(p, area, self._text("empty"), "text.secondary")
 
+    def _draw_layers(self, p):
+        if self._layers:
+            for layer in self.layers():
+                if layer._visible:
+                    p.save()
+                    try:
+                        layer._paint(p)
+                    finally:
+                        p.restore()
+
     def paintEvent(self, event):
         with QPainter(self) as p:
             p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
@@ -343,14 +353,7 @@ class Instrument(QWidget):
                     self._draw_details(p, area)
                 else:
                     self._draw(p, area)
-                    if self._layers:
-                        for layer in self.layers():
-                            if layer._visible:
-                                p.save()
-                                try:
-                                    layer._paint(p)
-                                finally:
-                                    p.restore()
+                    self._draw_layers(p)
             if self.hasFocus():
                 p.setBrush(Qt.NoBrush)
                 p.setPen(pen("focus"))

@@ -56,6 +56,11 @@ class Lesson:
     def source(self, *, runnable: bool = False) -> str:
         """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
         source = dedent(getsource(self.build))
+        # 完整脚本附上外部图源及地理样本，不依赖 Demo 的包和资源文件。
+        import_provider = "    from demo.instruments.map_provider import BayProvider\n"
+        include_map = import_provider in source
+        if include_map:
+            source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
         function = parse(source).body[0]
         lines = source.splitlines(keepends=True)
         doc, first, last = function.body[0], function.body[1], function.body[-1]
@@ -70,6 +75,9 @@ class Lesson:
                 "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
             )
             code += "\n\n\n" + getsource(_frame).rstrip()
+        if include_map:
+            from ...instruments.map_provider import provider_source
+            code += "\n\n\n" + provider_source()
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"
