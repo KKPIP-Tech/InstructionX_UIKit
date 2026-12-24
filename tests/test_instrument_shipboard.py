@@ -110,6 +110,8 @@ def check_m16():
     assert layer._selected == "initial"
     view.set_provider(None)
     assert not layer._points()
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert layer._selected is None and not layer._expanded
     layer.set_visible(False)
     assert layer._selected is None
     delete(page)
