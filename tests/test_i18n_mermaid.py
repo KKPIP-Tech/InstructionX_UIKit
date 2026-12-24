@@ -92,10 +92,48 @@ def check_web():
     print("[通过] 独立 SVG 工具条纯文本更新，保留内容、平移和缩放")
 
 
+def check_shared_errors():
+    from InstructionX_UIKit.mermaid.hub import MermaidRenderHub
+    hub = MermaidRenderHub.instance()
+    original = viewer._webengine_ok
+    viewer._webengine_ok = False
+    hub._web_failed = True
+    try:
+        first, second = viewer.MermaidView(), viewer.MermaidView()
+        set_translations({"mermaid.no_nodes": "Missing", "mermaid.failed": "{error}"}, root=first)
+        set_language("en", root=second)
+        code = "flowchart LR"
+        style, pt = viewer._mermaid_style(), viewer._pt()
+        key = hub.key_for(code, style, pt)
+        try:
+            hub.render_sync(code, style, pt)
+        except ValueError as error:
+            assert "流程图无任何节点" in str(error)
+        else:
+            raise AssertionError("无节点的流程图应报告错误")
+        assert hub._error_for(key, first) == "Missing"
+        assert hub._error_for(key, second) == "The flowchart contains no nodes"
+        assert hub.last_error(key) == "流程图无任何节点"
+        messages = []
+        first.render_failed.connect(messages.append)
+        first.set_code(code)
+        assert messages == ["Missing"]
+        set_translations({"mermaid.no_nodes": "", "mermaid.failed": "{error}"}, root=first)
+        first._on_canvas_ready(key)
+        assert messages == ["Missing", ""]
+        delete(first)
+        delete(second)
+        print("[通过] 共享图示失败记录按实例生成提示，不保留异常堆栈")
+    finally:
+        hub.shutdown()
+        viewer._webengine_ok = original
+
+
 def main():
     check_canvas()
     if QApplication.platformName() not in ("offscreen", "minimal"):
         check_web()
+    check_shared_errors()
 
 
 if __name__ == "__main__":
