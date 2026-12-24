@@ -222,7 +222,67 @@ def check_r18():
     print("[通过] R18 平行标绘线 PI")
 
 
+def check_r19():
+    from InstructionX_UIKit.components import RadarZoneLayer
+    page = _create("R02")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(RadarZoneLayer)
+    view = layer.parent()
+    page.ensureWidgetVisible(view)
+    for _ in range(5):
+        QApplication.processEvents()
+    from InstructionX_UIKit.components import Button
+    events = []
+    layer.zone_requested.connect(lambda *args: events.append(args))
+    buttons = {b.text(): b for b in page.findChildren(Button)}
+    assert not buttons["模拟采用"].isEnabled()
+    initial = layer.data()
+    point = layer._points("Z1")[0].toPoint()
+    QTest.mousePress(view, Qt.LeftButton, pos=point)
+    QTest.mouseMove(view, point+QPoint(16, 2))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=point+QPoint(16, 2))
+    assert layer.draft_vertices() and not events and layer.data() is initial
+    assert layer.draft_vertices()[0] != initial["zones"][0]["vertices"][0]
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert layer.draft_vertices() is None
+    QTest.keyClick(view, Qt.Key_Z)
+    assert layer.selected_zone() == "Z2"
+    QTest.keyClick(view, Qt.Key_BracketRight)
+    QTest.keyClick(view, Qt.Key_Right)
+    draft = layer.draft_vertices()
+    assert draft[1] != initial["zones"][1]["vertices"][1] and draft[0] == initial["zones"][1]["vertices"][0]
+    QTest.keyClick(view, Qt.Key_H)
+    assert layer.draft_vertices() == draft
+    QTest.keyClick(view, Qt.Key_Return)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert len(events) == 1 and events[0][0] == "Z2" and tuple(events[0][1]) == draft and events[0][2] == 17
+    assert layer.is_pending() and layer.data() is initial and buttons["模拟采用"].isEnabled()
+    layer.set_visible(False)
+    layer.set_visible(True)
+    assert layer.is_pending() and len(events) == 1
+    layer.reject_request("Z1", 17)
+    assert layer.is_pending()
+    buttons["模拟拒绝"].click()
+    assert not layer.is_pending() and layer.draft_vertices() == draft
+    QTest.keyClick(view, Qt.Key_Return)
+    buttons["模拟采用"].click()
+    assert not layer.is_pending() and not layer.draft_vertices()
+    assert layer.data()["version"] == 18 and layer.data()["zones"][1]["vertices"] == draft
+    layer.set_data(initial)
+    assert layer.data()["version"] == 18
+    layer.set_data(dict(layer.data()) | {"editable": False})
+    QTest.keyClick(view, Qt.Key_Up)
+    assert not layer.draft_vertices()
+    layer.set_data(dict(initial) | {"version": 19, "zones": [dict(id="x", vertices=[(37.7,-122.22)]*3, enabled=True)]})
+    assert not layer.selected_zone() and not grab(view).isNull()
+    delete(page)
+    print("[通过] R19 警戒区与捕获区")
+
+
 def main():
+    check_r19()
     check_r18()
     check_r16()
     check_r13()
