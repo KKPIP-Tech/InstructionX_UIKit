@@ -69,6 +69,7 @@ from .situational_displays import AviationMapView
 from .situational_displays import NauticalChartView
 from .situational_displays import ChartCoverage
 from .alert import Alert
+from .situational_displays import TargetTrailLayer
 from .situational_displays import DatalinkWeatherLayer
 from .situational_displays import TerrainAwareness
 from .situational_displays import ResolutionAdvisoryLayer

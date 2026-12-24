@@ -240,3 +240,28 @@ def datalink_weather_layer():
                                covered=[[not (r>23 and 14<c<29) for c in range(48)] for r in range(32)],
                                meta=FrameMeta(source="SIM", sequence=index)))
     return view
+
+
+def target_trail_layer():
+    """区分雷达回波余迹、历史目标点与当前目标，核对各自使用的时间窗和参考系。
+
+    按方向键或点击查看历史位置，空格暂停本层或跳到最新路径。H 与 N 切换艏向与北向。
+
+    全部轨迹和回波由 Demo 模拟。切换参考、原点跳变或数据过期后重建历史。
+    """
+    from InstructionX_UIKit.components import MarineRadar, TargetTrailLayer
+
+    view = MarineRadar()
+    view.resize(720, 416)
+    view.set_echo_frame({
+        "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
+        "own": (37.806, -122.377), "intensity": [[0]*3 for _ in range(8)],
+        "valid": [[True]*3 for _ in range(8)],
+    })
+    layer = view.add_layer(TargetTrailLayer())
+    layer.set_config(window_s=360, interval_s=60)
+    layer.set_data(dict(track_id="V17", mode="true", path_type="target", origin=(37.806,-122.377),
+                        points=[(37.849,-122.324),(37.841,-122.339),(37.836,-122.354),(37.833,-122.372),
+                                (37.834,-122.389),(37.839,-122.407),(37.847,-122.423)],
+                        age=[0,60,120,180,240,300,360]))
+    return view

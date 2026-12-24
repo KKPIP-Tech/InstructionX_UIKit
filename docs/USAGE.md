@@ -2099,6 +2099,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 传入当前图幅的版次和带时区的更新时间。可选 `cells` 为按视口从上到下、从左到右排列的等大分区编号矩阵，空字符串为缺图。可用 `full`、`partial`、`uncovered`、`removed`、`waiting`、`stale`、`no_license` 表示覆盖状态。图幅切换只发信号，外部保持视口并在加载完成后回填。`is_overscale()` 对比两档有效分母，隐藏提示不影响查询。
 
+#### TargetTrailLayer · 尾迹与历史位置（R17）
+
+区分雷达回波余迹、历史目标点与当前目标，核对各自使用的时间窗和参考系。
+
+- 使用 `set_data(DataMap)` 发布 `track_id:str, mode:str, path_type:str, points:point[], age:s[], origin:point`。
+- 用 `set_config(window_s=360, interval_s=60)` 配置显示。
+- `history_selected(track_id: str, age_s: int)`。方向键在历史点间移动，空格暂停局部查看。切换参考时重建路径，避免形成跨段假轨迹。
+
+在 `MarineRadar` 上挂载 `TargetTrailLayer()`。每次按同一索引提供全部 WGS84 位置和非负秒龄。`mode` 为 `true` 或 `relative`，相对运动按宿主提供的参考原点对齐。`path_type` 为 `target` 或 `echo`。间隔从最新有效点起算，重复秒龄或缺失点不绘制。`selected_age()` 返回所选秒龄，信号给出四舍五入后的整数秒。`set_frozen(True)` 冻结一份路径，切源、切换参考或原点跳变超过 `jump_nm` 后解除。组件不跟踪目标，不拼接跨批数据。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

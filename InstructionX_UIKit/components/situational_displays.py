@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from math import ceil, floor, hypot
+from math import atan2, ceil, degrees, floor, hypot
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPolygonF
@@ -15,7 +15,7 @@ from .._instruments.channels import Channels, finite, member, sequence
 from .._instruments.drawing import clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
 from .._instruments.maps import MapView, distance_to_segment
-from .._instruments.geo import coordinates
+from .._instruments.geo import coordinates, east_north
 from .._instruments.geogrid import MapGridLayer
 from .._instruments.vectors import aircraft, vessel
 from .._instruments.model import ViewState
@@ -1364,3 +1364,208 @@ class ChartCoverage(DataInstrument):
             else:
                 role = "instrument.draft" if key=="warning" else "text.primary" if key=="title" else "instrument.actual"
                 label(p,row,value,role,"title.sm" if key=="title" else "md",align=Qt.AlignLeft,weight="semibold")
+
+
+class TargetTrailLayer(DataLayer):
+    """分开呈现回波余迹和目标历史，始终只使用一份完整路径，不拼接相邻快照。"""
+
+    history_selected = Signal(str,int,arguments=["track_id","age_s"])
+    _title = "R17"
+    _fields = {"track_id": "str", "mode": "str", "path_type": "str", "points": "point[]", "age": "s[]", "origin": "point"}
+    _hosts = ("R02",)
+    _defaults = {"window_s":360,"interval_s":60,"max_skew_ms":500,"jump_nm":1}
+    _limits = {"window_s":(.001,1.e8),"interval_s":(.001,1.e8),"max_skew_ms":(0,86400000),
+               "jump_nm":(0,100000)}
+
+    def __init__(self):
+        super().__init__()
+        self._frozen = self._age = self._context = self._anchor = None
+
+    def _deselect(self):
+        self._frozen = self._age = None
+
+    def _changed(self):
+        meta = self.data().meta if self.data() is not None else None
+        origin = self._value("origin")
+        context = (self._value("track_id"),self._value("mode"),self._value("path_type"),
+                   meta.source if meta else "",meta.session if meta else "")
+        movement = east_north(self._anchor,origin) if origin and self._anchor else None
+        if (self._context!=context or movement is None or
+                hypot(*movement)>1852*self._config["jump_nm"] or not all(
+                    state=="valid" for state in self._channels.states.values())):
+            self._deselect()
+        self._context,self._anchor = context,origin
+        if self._age is not None and self._age not in self._samples():
+            self._age = None
+
+    def _channel(self):
+        return self._frozen or self._channels
+
+    def _read(self,field):
+        return self._channel().value(field,trusted=True)
+
+    def is_frozen(self) -> bool:
+        """局部回看是否已冻结。宿主仍接收扫描和最新路径。"""
+        return self._frozen is not None
+
+    def set_frozen(self,frozen: bool) -> None:
+        """冻结当前路径，恢复时直接使用最新完整样本。冻结不延长有效期。"""
+        self._check_thread()
+        if frozen and not self._frozen and self._samples():
+            self._frozen = Channels(self._fields)
+            self._frozen.publish(self.data(),self._now())
+            self._frozen.refresh(self._now())
+        if not frozen:
+            self._deselect()
+        self._update()
+
+    def _deadline(self,now):
+        if self._frozen and self._frozen.deadline is not None:
+            return min(self._frozen.deadline,super()._deadline(now) or self._frozen.deadline)
+        return super()._deadline(now)
+
+    def _refresh(self,now):
+        changed = super()._refresh(now)
+        if self._frozen and (self._frozen.refresh(now) or self._frozen.member_expired):
+            self._deselect()
+            return True
+        return changed
+
+    def _problem(self):
+        for state in self._channel().states.values():
+            if state!="valid":
+                return state
+        if (not self._read("track_id") or self._read("mode") not in ("relative","true") or
+                self._read("path_type") not in ("target","echo") or
+                len(sequence(self._read("points")))!=len(sequence(self._read("age")))):
+            return "invalid"
+        if any(self._channel().readings[k].reference not in ("","WGS84") for k in ("points","origin")):
+            return "ref_mismatch"
+        host = self._host()
+        if host is None or not host.geographic_available():
+            return "no_position"
+        if host._channels.readings["own"].reference not in ("","WGS84"):
+            return "ref_mismatch"
+        if not self._frozen:
+            stamp = host.echo_frame().meta.sampled_at if host.echo_frame() else None
+            received = self.data().meta.sampled_at
+            if (stamp or received) and (not stamp or not received or
+                    abs((stamp-received).total_seconds())*1000>self._config["max_skew_ms"]):
+                return "time_skew"
+
+    def _samples(self):
+        if self._problem():
+            return {}
+        now,points = self._now(),{}
+        for pos,seconds in zip(sequence(self._read("points")),sequence(self._read("age"))):
+            xy = member(pos,"point",now,trusted=True)[0]
+            age = member(seconds,"s",now,trusted=True)[0]
+            if (xy and getattr(pos,"reference","") in ("","WGS84") and age is not None
+                    and 0<=age<=self._config["window_s"]):
+                points[age] = xy if age not in points else None
+        result = {}
+        for age in sorted(points):
+            if points[age] is not None and (not result or age-next(reversed(result))>=self._config["interval_s"]):
+                result[age] = points[age]
+        return result
+
+    def _locations(self):
+        host = self._host()
+        axis = host._axis() if host else None
+        result = {}
+        if axis is None:
+            return result
+        for age,pos in self._samples().items():
+            if self._read("mode")=="true":
+                point = host.project_position(pos)
+            else:
+                delta = east_north(self._read("origin"),pos)
+                if delta is None:
+                    continue
+                point = host.project(degrees(atan2(*delta)),hypot(*delta)/1852)
+            if point is not None and hypot(*(point-axis.center).toTuple())<=axis.radius:
+                result[age] = point
+        return result
+
+    def selected_age(self) -> float | None:
+        """返回选中的秒龄，不存在或超出窗口时返回空。"""
+        return self._age if self._age in self._samples() else None
+
+    def _select(self,age):
+        if age!=self._age:
+            self._age = age
+            self._update()
+            if age is not None:
+                self.history_selected.emit(self._read("track_id"),round(age))
+
+    def _input(self,event):
+        if event.type()==QEvent.MouseButtonPress and event.button()==Qt.LeftButton:
+            hits = [(hypot(*(event.position()-pt).toTuple()),age) for age,pt in self._locations().items()]
+            if hits and min(hits)[0]<=self._host()._hit_size()/2:
+                self._select(min(hits)[1])
+                return True
+        if event.type()!=QEvent.KeyPress:
+            return False
+        key = event.key()
+        if key==Qt.Key_Space and not event.isAutoRepeat():
+            self.set_frozen(not self.is_frozen())
+            return True
+        if key==Qt.Key_Escape and self._age is not None:
+            self._select(None)
+            return True
+        if key in (Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down):
+            keys = tuple(reversed(self._locations()))
+            if keys:
+                step = 1 if key in (Qt.Key_Right,Qt.Key_Down) else -1
+                i = keys.index(self._age)+step if self._age in keys else (0 if step>0 else -1)
+                self._select(keys[i%len(keys)])
+                return True
+        return False
+
+    def _summary(self):
+        problem = self._problem()
+        if problem:
+            return self._text("R17")+" · "+self._text(problem)
+        kind = self._text("trail_echo" if self._read("path_type")=="echo" else "trail_track")
+        mode = self._text("true_motion" if self._read("mode")=="true" else "relative")
+        items = [self._read("track_id"),mode,kind]
+        if self._frozen:
+            items.insert(0,self._text("trail_freeze"))
+        if self.selected_age() is not None:
+            items.append(f"{self._age:g} "+self._text("unit.s"))
+        if not self._samples():
+            items.append(self._text("uncovered"))
+        return " · ".join(items)
+
+    def _paint(self,p):
+        host = self._host()
+        _,_,side,foot = host._areas()
+        locations = self._locations()
+        for age,pt in reversed(locations.items()):
+            k = 1-age/self._config["window_s"]
+            p.setBrush(ink("instrument.actual",.32+k*.68))
+            p.setPen(pen("bg.base",1))
+            if age==0:
+                p.drawPolygon(QPolygonF([pt+QPointF(a,b) for a,b in ((0,-9),(8,6),(-8,6))]))
+                label(p,QRectF(pt.x()+10,pt.y()-16,100,22),self._read("track_id"),
+                      "text.primary","sm",align=Qt.AlignLeft,weight="medium")
+            elif self._read("path_type")=="echo":
+                p.drawRect(disc(pt,2+3*k))
+            else:
+                p.drawEllipse(disc(pt,3+3*k))
+            if self._age==age:
+                p.setPen(pen("instrument.selected",2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pt,11))
+        # 同一宿主上存在目标表时保留目标表，仅借用底行。
+        if not side.isEmpty() and not any(v is not self and v.is_visible() for v in host.layers()):
+            p.fillRect(side,ink("bg.base"))
+            unit = self._text("unit.s")
+            host._panel(p,side,[(self._text("R17"),self._read("track_id") or self._text("blank")),
+                               (self._text("trail_interval"),f'{self._config["interval_s"]:g} '+unit),
+                               (self._text("trail_window"),f'{self._config["window_s"]:g} '+unit),
+                               (self._text("trail_points"),str(len(self._samples())))])
+        box = foot.adjusted(foot.width()*.26,0,0,0) if host.width()>500 else foot
+        p.fillRect(box,ink("bg.base"))
+        label(p,box,self._summary(),"instrument.draft" if self._frozen else "text.primary","sm",
+              align=Qt.AlignRight,weight="semibold")

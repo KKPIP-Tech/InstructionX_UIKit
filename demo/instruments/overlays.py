@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R17": ("marine_radar", "target_trail_layer", "TargetTrailLayer", "尾迹与历史位置"),
     "R10": ("aviation_map_view", "datalink_weather_layer", "DatalinkWeatherLayer", "数据链天气图层"),
     "R08": ("aviation_map_view", "terrain_awareness", "TerrainAwareness", "地形与障碍物"),
     "R07": ("vertical_speed", "resolution_advisory_layer", "ResolutionAdvisoryLayer", "避撞决断咨询 RA"),
@@ -93,6 +94,11 @@ def sections_for(key):
         layer = view.layers()[-1]
         if code == "A08":
             _director_options(section, layer)
+        elif code == "R17":
+            _layer_samples(section,layer,(
+                ("相对余迹", {"mode":"relative","path_type":"echo","origin":(37.798,-122.393)}),
+                ("定位跳变", {"origin":(37.808,-122.418),"points":[(37.781,-122.426)],"age":[0]}),
+                ("历史缺口", {"age":[0,60,120,None,240,None,360]})))
         elif code == "R08":
             _layer_samples(section, layer, (
                 ("上游抑制", {"taws": "INHIBIT"}),
