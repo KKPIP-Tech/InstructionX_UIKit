@@ -18,7 +18,7 @@ from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
 from .._instruments.axis import AxisSelection, ColumnAxes
 from .._instruments.device import DeviceSelector
-from .._instruments.layers import BadgeHost, DataLayer
+from .._instruments.layers import BadgeHost, ComparisonHost, DataLayer
 from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
 from .._instruments.systems import breaker, tank
@@ -915,7 +915,7 @@ class CrossTrackError(DataInstrument):
               self._text("range")+" ±"+self._distance(self._config["half_span"]), "text.secondary")
 
 
-class PropulsionMonitor(IndexedSelection, PanelInstrument):
+class PropulsionMonitor(ComparisonHost, IndexedSelection, PanelInstrument):
     """按轴系并排或逐行展示车令、实测转速和旋向。"""
 
     shaft_selected = Signal(str, arguments=["shaft_id"])

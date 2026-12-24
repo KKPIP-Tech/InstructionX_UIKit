@@ -2539,6 +2539,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 
 在高度表或水深表上用 `add_layer(ReferenceBadge())` 添加一个只读标记。`anchor` 可选 `value_end` 或 `below`。`label` 提供基准全称，紧凑模式聚焦主表后展开。标注与主表的显示单位、基准或有明确来源的读数冲突时显示提示。切换水深单位时由宿主在 `unit_changed` 信号中同步标注，组件不改变原始值。
 
+#### ChannelComparison · 多设备对比（C10）
+
+把同一物理量的多路读数放在统一尺度上比较，观察设备间差异及各通道有效性。
+
+- 使用 `set_data(DataMap)` 发布 `metric:str, unit:str, channels:{id:str, value:float?, state:str}[]`。
+- 用 `set_config(scale_min=0, scale_max=100, layout="bars")` 配置显示。
+- `channel_selected(device_id: str)`。用上下键逐行浏览，点击设备可突出该行便于对照。切换列表次序后仍以设备编号保留选择。
+
+在 `EngineCluster` 或 `PropulsionMonitor` 使用 `set_variant("channel_comparison")`，以 `set_variant(None)` 还原。按上下键或点击行选择，也可用 `set_selected_id()`。`state` 按通道质量提供，只有 `valid` 的同单位读数绘制条形。不同单位可由 `Reading.unit` 或行内 `unit` 指明，单独显示。调整 `layout` 为 `table` 可固定表格。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

@@ -15,7 +15,7 @@ from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.radios import RadioTuner
 from .._instruments.intent import IntentEditor
 from .._instruments.zones import zone as _zone
-from .._instruments.layers import BadgeHost, DataLayer, LayerHost, VariantHost
+from .._instruments.layers import BadgeHost, ComparisonHost, DataLayer, LayerHost, VariantHost
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
 from .._instruments.airframe import AirframeOverview, origin
@@ -869,7 +869,7 @@ class FlightModeAnnunciator(DataInstrument):
                       scale, weight="semibold")
 
 
-class EngineCluster(IndexedSelection, PanelInstrument):
+class EngineCluster(ComparisonHost, IndexedSelection, PanelInstrument):
     """按发动机编号显示等量程转速弧及独立温压读数。限制区间由宿主提供。"""
 
     selection_changed = Signal(str, arguments=["engine_id"])

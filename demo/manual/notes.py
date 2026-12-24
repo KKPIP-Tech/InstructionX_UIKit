@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "ChannelComparison": {"channel_selected": "用上下键逐行浏览，点击设备可突出该行便于对照。切换列表次序后仍以设备编号保留选择。"},
     "InstrumentEventLog": {"seek_requested": "点选行查看事件详情，左右键切换相邻事件，回车向宿主请求定位源时刻。晚到记录保留接收时间。"},
     "BatteryMonitor": {"pack_selected": "只读。按左右键轮换电池组并同步刷新单位和来源。点击余时可查看估算时间，失效后不延续旧预测。"},
     "InstrumentClock": {"timer_requested": "点击计时区切换查看经过或剩余时间，按空格只向宿主请求暂停或继续，状态以回传的时钟为准。"},
