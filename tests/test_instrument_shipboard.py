@@ -489,7 +489,44 @@ def check_m43():
     print("[通过] M43 航行安全信息收件箱（NAVTEX）")
 
 
+def check_m45():
+    page = _create("M45")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.lamp_selected.connect(events.append)
+    before = view.data()
+    points = view._lights()
+    assert points["P1"].x() < points["S1"].x() and view._actual("N2") is None
+    QTest.mouseClick(view, Qt.LeftButton, pos=points["P1"].toPoint())
+    assert events == ["P1"] and view.data() is before
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events[-1] == "S1"
+    view.set_config(bow_up=False)
+    assert view._lights()["P1"].x() > view._lights()["S1"].x()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._lights()["P1"].toPoint())
+    lab.choices.setCurrentIndex(1)
+    assert "线路异常" in view._summary() and view._actual("P1") is False
+    lab.choices.setCurrentIndex(2)
+    assert all(view._actual(k) is None and view._order_text(k) == view._text("on") for k in view._index)
+    assert view._indication("S1") == view._text("lamp_pending")
+    view.set_data({"lamps": [dict(id="X", location="port", actual=Reading(True, quality="suspect")),
+                             dict(id="Y", location="port", actual=True)]})
+    assert not view._lights() and view._actual("X") is None and view._actual("Y")
+    view.setFixedSize(258, 226)
+    QApplication.processEvents()
+    view.set_selected_id("X")
+    QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(200, 203))
+    assert view.selected_id() == "Y" and not grab(view).isNull()
+    delete(page)
+    print("[通过] M45 航行灯与信号灯监视")
+
+
 def main():
+    check_m45()
     check_m43()
     check_m42()
     check_m41()
