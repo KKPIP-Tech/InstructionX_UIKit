@@ -141,7 +141,36 @@ def check_m15():
     print("[通过] M15 锚泊监视与走锚警戒")
 
 
+def check_m17():
+    page = _create("M17")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._velocity("bow") == 9 and view._velocity("stern") == -5
+    events = []
+    view.station_selected.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == ["bow"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["stern"].center().toPoint())
+    assert events[-1] == "stern"
+    view.set_config(positive="astern_port")
+    assert view._direction("surge") == view._text("astern") and view._velocity("bow") == -9
+    assert view._direction("stern") == view._text("starboard_side")
+    lab.restore()
+    lab.choices.setCurrentIndex(1)
+    assert view._direction("surge") == view._text("still")
+    lab.choices.setCurrentIndex(2)
+    assert view._velocity("bow") == 9 and view._velocity("stern") is None
+    view.set_data(dict(lab.initial) | {"bow":Reading(1, reference="water")})
+    assert view._velocity("bow") is None and view._velocity("surge") == 18
+    delete(page)
+    print("[通过] M17 船体纵移与艏艉横移速度")
+
+
 def main():
+    check_m17()
     check_m15()
     check_m13()
     check_m12()
