@@ -309,14 +309,17 @@ def _build_scatter(o):
 
 
 def _build_effect_scatter(o):
-    pts = [[116, 40], [121, 31], [113, 23], [120, 30], [104, 31], [109, 34]]
+    from ..instruments.bay import route_nodes
+    nodes = route_nodes()
+    pts = [list(nodes[key]) for key in ("Berkeley", "Fremont", "Half Moon Bay",
+                                       "Hayward", "Novato", "San Rafael")]
     return {
         "tooltip": {"trigger": "item"},
         "grid": {"left": 44, "right": 16, "top": 30, "bottom": 34},
         "xAxis": {"type": "value", "name": "经度", "min": -122.8, "max": -121.8},
         "yAxis": {"type": "value", "name": "纬度", "min": 37.2, "max": 38.3},
         "series": [{
-            "type": "effectScatter", "name": "热门签到城市",
+            "type": "effectScatter", "name": "湾区样本点",
             "symbolSize": o["size"],
             "rippleEffect": {"period": o["period"], "scale": o["scale"]},
             "data": pts,
@@ -884,7 +887,7 @@ _CARTESIAN_CARDS = [
       ("bool", "zmap", "第三维映射大小", True),
       ("int", "size", "点径", 24, 6, 24)],
      "symbolSize：关第三维映射时为固定点径，开时把 AQI 映射到 6~点径"),
-    ("effectScatter 涟漪散点 · 热门签到城市", _build_effect_scatter,
+    ("effectScatter 涟漪散点 · 湾区样本点", _build_effect_scatter,
      [("float", "period", "涟漪周期(秒)", 3.0, 1.0, 6.0, {"step": 0.5}),
       ("float", "scale", "扩散倍数", 2.6, 1.5, 4.0, {"step": 0.1}),
       ("int", "size", "点径", 12, 6, 20)],
