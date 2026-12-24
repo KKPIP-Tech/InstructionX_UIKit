@@ -16,7 +16,8 @@ from .._instruments.radios import RadioTuner
 from .._instruments.intent import IntentEditor
 from .._instruments.zones import zone as _zone
 from .._instruments.layers import DataLayer, LayerHost
-from .._instruments.channels import finite, interval
+from .._instruments.channels import finite, interval, member, sequence
+from .._instruments.axis import AxisSelection
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
@@ -2079,3 +2080,82 @@ class FlightLegProgress(DataInstrument):
             stamp = self._value("eta").astimezone(_zone(self._config["time_zone"])).strftime("%Y-%m-%d")
         label(p, QRectF(rect.x(), h-44, rect.width(), 38), stamp,
               "instrument.selected" if self._expanded else "text.secondary", weight="medium")
+
+
+class FlightTrim(AxisSelection, DataInstrument):
+    """三轴配平。中立点数组固定按俯仰、横滚、偏航排序，与视觉顺序无关。"""
+
+    selection_changed = Signal(str, arguments=["axis"])
+    _title = "A30"
+    _fields = {"pitch": "pct", "roll": "pct", "yaw": "pct", "neutral": "pct[]"}
+    _axes = ("pitch", "roll", "yaw")
+    _defaults = {"axis_order": _axes, "span": 100}
+    _limits = {"span": (.001, 1.e6)}
+    _preferred = (624, 250)
+    _minimum = (250, 202)
+
+    def _validate_config(self, candidate):
+        order = candidate["axis_order"]
+        if not isinstance(order, tuple) or len(order) != 3 or not all(k in order for k in self._axes):
+            raise ValueError("轴顺序必须恰好包含俯仰、横滚和偏航")
+
+    def _neutral(self, key):
+        values = sequence(self._value("neutral", trusted=True))
+        i = self._axes.index(key)
+        return member(values[i], "pct", self._now(), trusted=True)[0] if i < len(values) else None
+
+    def _ends(self, key):
+        lo, hi = ("pitch_down", "pitch_up") if key == "pitch" else ("left", "right")
+        return self._text(key+"_low", self._text(lo)), self._text(key+"_high", self._text(hi))
+
+    def _info(self):
+        key = self._selected
+        low, high = self._ends(key)
+        neutral = self._neutral(key)
+        text = self._text("blank") if neutral is None else f"{neutral:g}"+self._unit(key)
+        return (low+" / "+high+f"   ±{self._config['span']:g}"+self._unit(key)
+                +"   ·   "+self._name("neutral")+" "+text)
+
+    def _summary(self):
+        return " · ".join((self._describe(self._selected), self._info(), super()._summary()))
+
+    def _draw(self, p, area):
+        span = self._config["span"]
+        for key, box in self._rows().items():
+            selected = key == self._selected
+            wide = box.width() > 440
+            if selected:
+                p.fillRect(box, ink("primary.subtle"))
+            y = box.center().y()
+            left = box.left()+(114 if wide else 56)
+            right = box.right()-(132 if wide else 68)
+            center, half = (left+right)/2, (right-left)/2
+            def x(value):
+                return center+max(-1, min(1, value/span))*half
+            role = "instrument.actual" if selected else "text.primary"
+            label(p, QRectF(box.x()+6, y-16, 48, 32), self._name(key), role,
+                  "md" if wide else "sm", align=Qt.AlignLeft, weight="semibold")
+            if wide:
+                low, high = self._ends(key)
+                label(p, QRectF(left-54, y-16, 50, 32), low, "text.secondary", "sm")
+                label(p, QRectF(right+4, y-16, 50, 32), high, "text.secondary", "sm")
+            p.setPen(pen("instrument.grid", 2))
+            p.drawLine(QPointF(left, y), QPointF(right, y))
+            p.setPen(pen("text.secondary"))
+            for j in range(-10, 11, 1 if wide else 5):
+                at = center+half*j/10
+                p.drawLine(QPointF(at, y+2), QPointF(at, y+(11 if j%5 == 0 else 6)))
+            neutral = self._neutral(key)
+            if neutral is not None and abs(neutral) <= span:
+                p.setPen(pen("instrument.draft", 3 if selected else 2))
+                p.drawLine(QPointF(x(neutral), y-9), QPointF(x(neutral), y+12))
+            value = self._value(key, trusted=True)
+            if value is not None:
+                marker(p, QPointF(x(value), y-2), 0, 0, 7)
+                prefix = "‹" if value < -span else "›" if value > span else ""
+                text = prefix+f"{value:+g}"+self._unit(key)
+            else:
+                text = self._text(self.quality(key))
+            label(p, QRectF(box.right()-68, y-16, 62, 32), text, role, "title.sm" if wide else "sm",
+                  align=Qt.AlignRight, weight="semibold")
+        label(p, QRectF(4, self.height()-34, self.width()-8, 32), self._info(), "text.secondary", "sm")

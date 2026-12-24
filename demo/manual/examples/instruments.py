@@ -822,3 +822,19 @@ def flight_leg_progress():
     view.set_data({"start": "AZURE", "end": "BIRCH", "track": 104, "remaining": 18.2,
                    "total": 52, "eta": eta, "reference": "M"})
     return view
+
+
+def flight_trim():
+    """按机型给出的中立点读取俯仰、横滚与偏航配平位置和偏移方向。
+
+    只读。用上下键聚焦各轴，突出该轴的中立点及读数。悬停显示端点名称和量程，不可拖动调节。
+
+    按机型标明抬头低头与左右方向。零刻度和中立区允许不同。
+    """
+    from InstructionX_UIKit.components import FlightTrim
+
+    view = FlightTrim()
+    view.resize(604, 252)
+    view.set_config(axis_order=("pitch", "roll", "yaw"), span=100)
+    view.set_data({"pitch": 24, "roll": -8, "yaw": 5, "neutral": [10, 0, 0]})
+    return view
