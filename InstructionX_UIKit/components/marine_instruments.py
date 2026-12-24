@@ -274,6 +274,14 @@ class MarineSpeed(DataInstrument):
         else:
             super().keyPressEvent(event)
 
+    def _update_data(self):
+        if self.height() < 200:
+            self._update_marks(None)
+            return
+        # 两条读数各自居中。取数设备、源时间、上下越界和缺测文案也在带内。
+        self._update_marks(self._inspect, *(QRectF(0, self.height()*y-36, self.width(), 80)
+                                           for y in (.25, .75)))
+
     def _draw(self, p, area):
         gap = T("layout.gutter")
         if area.height() < 130:
@@ -469,6 +477,23 @@ class Depth(BadgeHost, DataInstrument):
             return f"{depth:.{self._config['digits']}f} " + self._text("unit."+unit)
         return super()._format(field)
 
+    def _depth_origin(self):
+        known = self._value("depth", trusted=True) is not None
+        baseline = self._value("reference", trusted=True)
+        origin = {"surface": .30, "waterline": .30, "keel": .43, "transducer": .455}.get(baseline)
+        return known, origin if known else None
+
+    def _update_data(self):
+        if self.width() < 400 or self.height() < 186 or self._layers:
+            self._update_marks(None)
+            return
+        face, cells, _ = split(QRectF(self.rect()).adjusted(8, 8, -8, -8), 3, breakpoint=370)
+        known, start = self._depth_origin()
+        if start is not None:
+            y = face.y()+face.height()*(start+.87)/2
+            cells.append(QRectF(face.x()-2, y-18, .83*face.width()+4, 36))
+        self._update_marks((known, start), *cells)
+
     def _draw(self, p, area):
         area = area.adjusted(0, 0, 0, -self._value_band())
         content = area.adjusted(8, 8, -8, -8)
@@ -482,10 +507,7 @@ class Depth(BadgeHost, DataInstrument):
                       "title.sm", weight="medium", align=Qt.AlignRight)
             return
         face, cells, wide = split(content, 3, breakpoint=370)
-        known = self._value("depth", trusted=True) is not None
-        baseline = self._value("reference", trusted=True)
-        origin = {"surface": .30, "waterline": .30, "keel": .43, "transducer": .455}.get(baseline)
-        start = origin if known else None
+        known, start = self._depth_origin()
         self._static.base(p, self, (face, known, start), lambda q: self._depth_chart(q, face, known, start))
         if start is not None:
             rect = QRectF(face.x(), face.y()+face.height()*(start+.87)/2-14, .83*face.width()-12, 28)
