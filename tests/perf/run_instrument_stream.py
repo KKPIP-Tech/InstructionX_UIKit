@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""真实窗口，记录输入到 QWidget 绘制完成和每次窗口更新。无显示器呈现结论。"""
+"""真实窗口，记录输入到 QWidget 绘制完成和每次窗口更新。Windows 可另用 PresentMon 服务关联显示。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import csv
 from datetime import datetime, timezone
 import json
 from math import ceil
+import os
 from pathlib import Path
 import platform
 import subprocess
@@ -242,7 +243,18 @@ def _round(app, screen, args, code, folder):
                 # 重建告警序列，不让预热状态被算作测量期间的事件。
                 load.view.instrument("alerts").reset_stream()
         assert _capture(window, folder/"before.png") == tuple(args.pixels)
-        rows, result = _exercise(app, load, args.seconds, args.hz, paced=args.paced)
+        if args.presentmon:
+            from tests.perf.presentmon_service import trace, write_report
+            with trace() as query:
+                # 新会话要先见到同一交换链的上一帧才能计算指标，预先提交两次原始画面。
+                for _ in range(2):
+                    window.update()
+                    QTest.qWait(90)
+                rows, result = _exercise(app, load, args.seconds, args.hz, paced=args.paced)
+                query.finish(window, result["stop_ns"])
+                write_report(query, rows, result, folder/"display.csv", stats)
+        else:
+            rows, result = _exercise(app, load, args.seconds, args.hz, paced=args.paced)
         with (folder/"events.csv").open("x", newline="", encoding="utf8") as stream:
             writer = csv.writer(stream)
             writer.writerow(("sequence", "prepare_ns", "received_ns", "accepted_ns", "update_ns",
@@ -279,6 +291,7 @@ def main():
     parser.add_argument("--hz", type=int, default=0, help="0 为最大吞吐，30 为交接包持续负载")
     parser.add_argument("--paced", action="store_true", help="每次窗口更新完成后立即发下一帧，验证逐帧吞吐和完整性")
     parser.add_argument("--theme", choices=("light", "dark"), default="dark")
+    parser.add_argument("--presentmon", action="store_true", help="仅跟踪当前进程，要求 Windows 本机 PresentMon 服务")
     args = parser.parse_args()
     if args.paced and args.hz:
         parser.error("逐帧试验不支持固定频率")
@@ -295,7 +308,9 @@ def main():
     def sha(branch):
         return subprocess.check_output(["git", "rev-parse", branch], text=True).strip()
     header = {
-        "scope": "真实窗口的 Qt 更新、绘制结束与可关联的帧提交，不包含显示器实际呈现。",
+        "scope": ("真实窗口更新与 PresentMon 服务确认的新数据实际显示。" if args.presentmon else
+                  "真实窗口的 Qt 更新、绘制结束与可关联的帧提交，不包含显示器实际呈现。"),
+        "qt_widgets_rhi": os.getenv("QT_WIDGETS_RHI"),
         "date": datetime.now(timezone.utc).isoformat(), "qt": qVersion(), "python": sys.version,
         "platform": app.platformName(), "os": platform.platform(), "source": sha("uniform_style"),
         "tests": sha("HEAD"), "theme": args.theme, "input_hz": args.hz, "warmup": args.warmup,
@@ -309,6 +324,11 @@ def main():
                 target.mkdir()
                 result = header | _round(app, app.primaryScreen(), args, code, target)
                 (target/"report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
+                if args.presentmon:
+                    pm = result["presentmon"]
+                    print(code, run, "实际新内容 FPS", pm["displayed_fps"],
+                          "P95/P99", pm["period"]["p95_ms"], pm["period"]["p99_ms"],
+                          "丢弃", pm["dropped_updates"], "未匹配更新", pm["unmatched_updates"], flush=True)
                 qt = result["qt_submission"]
                 print(code, run, "新输入绘制/秒", result["draws_per_second"],
                       "Qt 提交/秒", qt["matched_per_second"] if qt else "无此信号",
