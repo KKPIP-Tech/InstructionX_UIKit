@@ -27,23 +27,25 @@ def number(base, key):
 
 def flight(code, base, t):
     """同一条往复转弯轨迹驱动六联表、单表与主飞行显示。"""
-    turn = cos(.24*t)
-    climb = cos(.32*t)
     if code == "A01":
         return change(base, ias=round(base["ias"]+24*sin(.55*t), 1))
     if code == "A02":
-        return change(base, pitch=round(7*climb, 1), roll=round(18*turn, 1))
+        # 独立姿态回放从平飞开始。其余示例沿用首个姿态，平滑并入同一条轨迹。
+        initial = max(0., 1.-t/3.8)**2
+        return change(base, pitch=round(number(base, "pitch")*initial+7*sin(.32*t), 1),
+                      roll=round(number(base, "roll")*initial+18*sin(.24*t), 1))
     if code == "A03":
-        return change(base, altitude=round(base["altitude"]+62*sin(.32*t)))
+        return change(base, altitude=round(base["altitude"]+62*(1-cos(.32*t))))
     if code == "A04":
+        turn = sin(.24*t)
         return change(base, slip=round(.28*sin(1.5*t), 2), turn_indication=round(.92*turn, 2),
                       turn_rate=round(2.76*turn, 2))
     if code == "A05":
-        return change(base, heading=(number(base, "heading")+11.5*sin(.24*t)) % 360)
+        return change(base, heading=round(number(base, "heading")+11.5*(1-cos(.24*t)), 1) % 360)
     if code == "A06":
-        return change(base, vertical_speed=round(60*62*.32*climb))
+        return change(base, vertical_speed=round(60*62*.32*sin(.32*t)))
     if code == "A07":
-        return change(base, heading=(base["heading"]+11.5*sin(.24*t)) % 360,
+        return change(base, heading=round(base["heading"]+11.5*(1-cos(.24*t)), 1) % 360,
                       deviation=round(4.5*sin(.63*t), 2))
     return change(base, **{field: flight(item, base[field], t) for field, item in (
         ("airspeed", "A01"), ("attitude", "A02"), ("baro_altitude", "A03"),
@@ -53,19 +55,19 @@ def flight(code, base, t):
 def vessel(code, base, t):
     """舵令领先实际舵角，船首向与航迹保留偏差。"""
     if code == "M01":
-        return change(base, heading=(number(base, "heading")+6*sin(.41*t)) % 360,
-                      course_over_ground=(number(base, "course_over_ground")+5*sin(.41*t-.35)) % 360)
+        return change(base, heading=round(number(base, "heading")+2.4*sin(.16*t), 1) % 360,
+                      course_over_ground=round(number(base, "course_over_ground")+4.6*sin(.16*t-.35), 1) % 360)
     if code == "M02":
         return change(base, speed_over_ground=round(8.4+1.7*sin(.58*t), 2),
                       speed_through_water=round(7.1+1.4*sin(.58*t-.24), 2))
     if code == "M03":
-        return change(base, rate_of_turn=round(19*cos(.41*t), 1))
+        return change(base, rate_of_turn=round(60*2.4*.16*cos(.16*t), 1))
     if code == "M04":
-        return change(base, actual=round(19*cos(.41*t+.28), 1), ordered=round(21*cos(.41*t+.62), 1))
+        return change(base, actual=round(19*cos(.16*t+.28), 1), ordered=round(21*cos(.16*t+.62), 1))
     if code == "M05":
         return change(base, depth=round(4.2+1.5*sin(.56*t)+.22*sin(1.6*t), 2))
     if code == "M06":
-        return change(base, active_target=round(90+8*sin(.41*t+.8)))
+        return change(base, active_target=round(90+8*sin(.16*t+.8)))
     return change(base, **{field: vessel(item, base[field], t) for field, item in (
         ("heading", "M01"), ("speed", "M02"), ("turn", "M03"),
         ("rudder", "M04"), ("depth", "M05"), ("steering", "M06"))})
