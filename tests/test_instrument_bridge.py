@@ -49,7 +49,7 @@ def check_m12():
     assert events == ["WP05"] and view._value("active") == "WP04"
     QTest.keyClick(view, Qt.Key_Return)
     assert view._expanded and "R08" in view._summary() and "R07" in view._summary()
-    assert "122°20.5" in view._summary()
+    assert "122°23.8′W" in view._summary() and "37°47.7′N" in view._summary()
     lab.choices.setCurrentIndex(1)
     assert view._value("active") == "WP05" and view._value("revision") == "R08"
     assert view._value("draft") is None and len(events) == 1

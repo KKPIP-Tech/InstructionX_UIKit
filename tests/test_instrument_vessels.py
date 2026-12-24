@@ -47,8 +47,8 @@ def main():
     events = []
     layer.target_selected.connect(lambda *args: events.append(args))
     host.resize(640, 410)
-    host.set_view_state({"own": (30, 124), "heading": 84, "range_nm": 6})
-    row = {"id": "17", "pos": (30.01, 124.02), "age": 0, "state": "live"}
+    host.set_view_state({"own": (37.806, -122.377), "heading": 84, "range_nm": 6})
+    row = {"id": "17", "pos": (37.816, -122.357), "age": 0, "state": "live"}
     for source, ttl in (("AIS", 5), ("TT", 2)):
         layer.set_targets(TargetBatch(source=source, tracks=[row], meta=FrameMeta(ttl_s=ttl)))
     host.show()

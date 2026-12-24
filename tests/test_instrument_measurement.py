@@ -58,9 +58,9 @@ def main():
     value = tool.markers()["01"]
     assert abs(value["bearing"]-90)<2 and abs(value["radius"]-2.5)<.05
     drag(origin, host.project(220, 1))
-    assert tool.markers()["01"]["origin"] != (30, 124) and origins
+    assert tool.markers()["01"]["origin"] != (37.806, -122.377) and origins
     QTest.keyClick(host, Qt.Key_Home)
-    assert tool.markers()["01"]["origin"] == (30,124)
+    assert tool.markers()["01"]["origin"] == (37.806, -122.377)
     assert tool.markers()["02"] == second
     values = tool.markers()
     QTest.keyClick(host, Qt.Key_H)
