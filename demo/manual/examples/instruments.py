@@ -871,3 +871,19 @@ def turbine_temperature():
     view.set_config(max_c=1000, step_c=100, probe_ranges={"ITT": (900, 100)})
     view.set_data({"engine": "L", "probe": "EGT", "temperature": 642, "phase": "CLB", "limit": 860})
     return view
+
+
+def engine_oil():
+    """从同一发动机的两条尺度读取滑油压力和温度，核对各自的工作区间。
+
+    点击压力单位或按空格切换压力显示。温度通道不受影响，聚焦任一刻度可查看工作区间。
+
+    压力和温度独立越限或失效。更换压力单位同步转换区间端点。
+    """
+    from InstructionX_UIKit.components import EngineOil
+
+    view = EngineOil()
+    view.resize(594, 234)
+    view.set_config(pressure_unit="psi", oil_bands={"pressure": (38, 82), "temperature": (56, 112)})
+    view.set_frame({"engine": "L", "pressure": 58, "temperature": 87})
+    return view

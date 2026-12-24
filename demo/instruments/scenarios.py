@@ -103,4 +103,8 @@ def alternatives(code, initial):
         return (("改用 ITT", {"probe": "ITT", "temperature": 531, "limit": 785}),
                 ("阶段无上限", {"phase": "IDLE", "limit": None}),
                 ("换发与测点", {"engine": "R", "probe": "TGT", "temperature": 773, "limit": 850}))
+    if code == "A36":
+        return (("低压高温", {"pressure": 22, "temperature": 134}),
+                ("仅压力失效", {"pressure": Reading(quality="invalid")}),
+                ("仅温度失效", {"temperature": None}))
     return ()
