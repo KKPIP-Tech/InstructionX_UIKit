@@ -91,18 +91,19 @@ def _driver(code, view):
     return build, interval, publish
 
 
-def window(key, view):
+def window(key, view, *, parent=None):
     """只给连续数据示例加控制栏，保留录入与请求确认示例原有的焦点行为。"""
     code = codes()[key]
     driver = _driver(code, view)
     if not driver:
         return view
     build, interval, publish = driver
-    host = QWidget()
+    host = QWidget(parent)
     body = QVBoxLayout(host)
-    pad = T("layout.gutter")
+    gap = T("layout.gutter")
+    pad = gap if parent is None else 0
     body.setContentsMargins(pad, pad, pad, pad)
-    body.setSpacing(pad)
+    body.setSpacing(gap)
     width, height = view.width(), view.height()
     view.setParent(host)
     if code in ("R01", "R02"):
@@ -118,7 +119,8 @@ def window(key, view):
         view.set_reduced_motion(True)
     live = LiveBar(host, view, build, interval, publish)
     live._flow = code == "M30"
-    body.addWidget(live)
     body.addWidget(view, 1)
-    host.resize(max(560, width)+2*pad, height+3*pad+live.sizeHint().height())
+    body.insertWidget(0 if parent is None else 1, live)
+    if parent is None:
+        host.resize(max(560, width)+2*pad, height+3*pad+live.sizeHint().height())
     return host
