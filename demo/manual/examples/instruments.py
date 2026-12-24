@@ -1998,3 +1998,41 @@ def aircraft_systems_display():
     view.set_frame(dict(page="ELEC", electric=electric, hydraulic=hydraulic, controls=controls,
                         pressure=pressure, fuel=fuel, focus="G2", load=62, faults=["G2:负载采样延迟"]))
     return view
+
+
+def multi_function_display():
+    """在不同页面组合中浏览航图、发动机和系统信息，换页时持续看到公共告警。
+
+    左右键切换导航、动力、系统，按 A 展开公共告警，Esc 退回。底部软键从左至右对应 F1 到 F5。用上下键选航点，加减键改变导航量程。
+
+    页面切换保留选择与缩放，关闭页停绘，公共告警始终可访问。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import MultiFunctionDisplay, ViewState
+    from demo.instruments.map_provider import BayProvider
+
+    view = MultiFunctionDisplay()
+    view.resize(1040, 504)
+    view.set_provider(BayProvider(view))
+    view.set_config(show_softkeys=True, side_ratio=.30)
+    view.instrument("navigation").set_config(range_nm=18, orientation="north_up")
+    view.instrument("systems").instrument("electric").set_config(bus_ids=("AC 1", "AC 2"))
+    nav = ViewState(surface_id="SF Bay", own=(37.769, -122.365), track=48, heading=42,
+                    flight_plan=[(37.722, -122.413), (37.822, -122.31), (37.936, -122.16)],
+                    active_leg=0, cycle="2022", fix="GNSS")
+    leg = dict(start="CYPRESS", end="BIRCH", track=46, remaining=4.3, total=7, reference="T")
+    navigation = dict(map_data=nav, leg=leg, heading=dict(heading=42, reference="T"),
+                      waypoint_ids=["CYPRESS", "BIRCH", "CEDAR"],
+                      traffic=dict(source="ADS-B", traffic=[dict(id="T20", bearing=95, range=6,
+                                                                 relative_alt=510, trend="up", state="TA")]))
+    alerts = dict(events=[dict(id="W13", source="ENG 2", level="warning", title="滑油压力信号",
+                               raised=datetime(2026, 4, 18, 8, 20, tzinfo=timezone.utc), state="active")])
+    engine = dict(engines=dict(ids=["L", "R"], n1=[82.5, 81.7], egt=[684, 692], oil=[58, None],
+                               phase="CLB"), phase="CLB", alerts=alerts)
+    electric = dict(sources=["G1", "G2"], volts=[115, 115], amps=[58, 61], freq=[400, 400],
+                    contacts=["CLOSED", "CLOSED"], tie="OPEN", buses=["ON", "ON"])
+    systems = dict(page="ELEC", electric=electric, focus="G2", load=62,
+                   pressure=dict(cabin_alt=6200, cabin_rate=240, differential=6.8))
+    view.set_frame(dict(page="NAV", layout="split", navigation=navigation, engine=engine,
+                        systems=systems, alerts=alerts))
+    return view

@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、172 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、173 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、210 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、211 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2558,6 +2558,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `device_selected(device_id: str)`。用方向键沿连接线查看相邻节点，回车展开来源与关联告警。开关只反映上游状态，不能在图上操作。
 
 `page` 支持 FUEL、HYD、ELEC、FCTL 和 PRESS，`set_active_page()` 保留各系统当前选择。通过 `instrument("electric").set_config(bus_ids=...)` 指定母线。`faults` 可提供整页说明，也可用 `设备编号:说明` 关联选中设备。面板只显示上游已知状态，点击连接线不会发送控制命令。
+
+#### MultiFunctionDisplay · 多功能显示 MFD（B05）
+
+在不同页面组合中浏览航图、发动机和系统信息，换页时持续看到公共告警。
+
+- 使用 `set_frame(PanelFrame)` 发布 `page:str, layout:str, navigation:B04?, engine:B08?, systems:B09?, alerts:C02`。
+- 用 `set_config(show_softkeys=True, side_ratio=0.32)` 配置显示。
+- `page_changed(key: str)`。点击标签或按左右键换页，软键只改变视图或打开详情。返回原页时恢复选中对象和缩放比例。
+
+`page` 支持 NAV、ENG、SYS，`layout` 为 `single` 或 `split`。`set_provider()` 接入外部导航图源。`set_active_page()`、`show_alerts()` 和软键只改查看状态。左右键切页，Shift 加左右键操作当前子表，PageUp 和 PageDown 切换系统。公共告警入口保持可用，返回页面保留选择和缩放。
 
 ## 5. 布局用法
 
