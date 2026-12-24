@@ -2032,6 +2032,14 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 通过 VerticalSpeed 或 PrimaryFlightDisplay 的 add_layer 挂载。仅 RA 与 SIM 显示，须同时提供两个区间数组，无区间的一组传空数组。按 F2 或点状态标记查看范围、来源和剩余秒数。可注入 utc_now 用于回放。
 
+#### MapTransform · 外部图面配准
+
+`MapTransform.from_request(state)` 从视口的请求中提取图面标识、中心、逻辑尺寸、每逻辑像素米数、顺时针朝向、投影、基准、周期及带时区采样时刻。图源可用关键字补充实际的 `status`、`cycle`、`sampled_at` 与 `features`。只传入与成图时相符的参数。
+
+- `to_pixel((lat, lon))` 返回相对图面左上角的 `QPointF`，`to_geo(point)` 反查纬经度。地理基准为 WGS84，跨日期变更线取近侧。中心纬度须在南北纬 89.99 度以内。
+- `Equirectangular` 采用中心纬度为标准纬线的等距圆柱，`Mercator` 采用按中心纬度归一化的球面墨卡托，半径 6378137 米。仅供本地显示和拾取。其他投影、无效坐标及极点返回空，外部服务须先将数据投影到支持的图面。
+- 图片物理分辨率由请求中的 `dpr` 和逻辑像素尺寸共同决定。手册与离线示例中的底图由示例程序单独生成。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
