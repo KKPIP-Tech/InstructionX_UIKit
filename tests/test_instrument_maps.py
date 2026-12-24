@@ -404,7 +404,70 @@ def check_r10():
     print("[通过] R10 数据链天气图层")
 
 
+def check_r14():
+    page = _create("R14")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from PySide6.QtGui import QWheelEvent
+    frame = view.view_state()
+    assert view.view_scale()==510000 and view.map_transform().revision==8 and view.is_following()
+    assert view.center_position()==frame["own"]
+    assert all(37.04<=y<=38.55 and -123.2<=x<=-121.55 for y,x in (*frame["route"],frame["own"],frame["center"]))
+    seen = []
+    view.viewport_changed.connect(lambda *v: seen.append(v))
+    QTest.keyClick(view,Qt.Key_Left)
+    assert not view.is_following() and seen[-1]==(9,view.center_position(),510000)
+    QTest.keyClick(view,Qt.Key_Home)
+    assert view.is_following() and view.viewport_revision()==10
+    QTest.keyClick(view,Qt.Key_Plus)
+    assert seen[-1]==(11,frame["own"],255000) and view.surface_status()=="overscale"
+    view.set_config(orientation="heading",follow=False)
+    assert view.center_position()==frame["center"] and view.map_transform().bearing==41
+    view.set_config(orientation="track")
+    assert view.map_transform().bearing==48
+    view.set_view_state(dict(frame)|{"revision":7,"scale":40})
+    assert view.view_state() is frame and len(seen)==3
+    view.set_view_state(dict(frame)|{"revision":12,"scale":Reading(600000)})
+    assert view.view_scale()==600000 and view.map_transform().revision==12
+    lab.restore()
+    for n,status in ((1,"overscale"),(2,"ok"),(3,"no_license"),(4,"stale"),(5,"partial"),
+                     (6,"projection_mismatch"),(7,"uncovered")):
+        lab.choices.setCurrentIndex(n)
+        assert view.surface_status()==status, (n,view.surface_status())
+    lab.restore()
+    view.set_view_state(dict(frame)|{"scale":0})
+    assert view.surface_status()=="chart_scale_error"
+    lab.restore()
+    source = Source()
+    view.set_provider(source)
+    view.setFocus()
+    QApplication.processEvents()
+    n = len(source.calls)
+    pos = view._face().center()
+    for _ in range(3):
+        event = QWheelEvent(pos,pos,QPoint(),QPoint(0,120),Qt.NoButton,Qt.NoModifier,Qt.ScrollUpdate,False)
+        QApplication.sendEvent(view,event)
+    assert len(source.calls)==n and view._wheel.isActive()
+    QTest.qWait(170)
+    assert len(source.calls)==n+1 and view.view_scale()==63750
+    prev,num = source.calls[-2]
+    source.ready.emit(num,None,MapTransform.from_request(prev))
+    assert view.surface_status()=="waiting"
+    state,num = source.calls[-1]
+    source.ready.emit(num,None,MapTransform.from_request(state,revision=state["revision"]-1))
+    assert view.surface_status()=="view_mismatch"
+    view.set_provider(None)
+    assert view.surface_status()=="no_provider" and view._text("no_chart")==view._status()
+    delete(source)
+    delete(page)
+    print("[通过] R14 电子海图视口")
+
+
 def main():
+    check_r14()
     check_r10()
     check_r08()
     check_r24()
