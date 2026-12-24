@@ -76,7 +76,7 @@ class Attitude(LayerHost, DataInstrument):
         pad = T("layout.inset.pad_x")
         return split(QRectF(self.rect()).adjusted(pad, pad, -pad, -pad), 2)[0]
 
-    def _horizon(self, p, face, pitch, roll):
+    def _horizon(self, p, face, pitch, roll, *, circular=False):
         center = face.center()
         size = min(face.width(), face.height())
         unit = size / 44
@@ -88,8 +88,12 @@ class Attitude(LayerHost, DataInstrument):
         y = min(edge, max(-edge, pitch * unit))
         p.fillRect(QRectF(-edge, -edge, 2 * edge, edge + y), ink("instrument.sky"))
         p.fillRect(QRectF(-edge, y, 2 * edge, edge - y), ink("instrument.ground"))
-        p.setPen(pen("instrument.horizon", max(1.5, size * .009)))
-        p.drawLine(QPointF(-edge, y), QPointF(edge, y))
+        width = max(1.5, size * .009)
+        # 遮罩外的端点也参与旋转描边。圆面取半径，矩形取半对角线，圆头留在裁剪区外。
+        limit = (size if circular else edge)*.5 + width + 2
+        if abs(y) <= limit:
+            p.setPen(pen("instrument.horizon", width))
+            p.drawLine(QPointF(-limit, y), QPointF(limit, y))
         step = self._config["ladder_step"]
         p.setPen(pen("instrument.horizon", max(1, size * .006)))
         for index in range(-floor(90 / step), floor(90 / step) + 1):
