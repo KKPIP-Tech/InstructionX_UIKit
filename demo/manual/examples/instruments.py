@@ -1428,3 +1428,21 @@ def cabin_pressure():
     view.set_config(psi_scale=(-1, 10), show_rate_arrow=True)
     view.set_frame(dict(cabin_alt=6200, cabin_rate=240, differential=6.8))
     return view
+
+
+def aircraft_hydraulics():
+    """按液压回路追踪油量、泵源、隔离阀位置与实际压力之间的关系。
+
+    点击回路或用上下键切换高亮路径。聚焦泵或阀门只展开状态来源，不改变任何部件位置。
+
+    按回路追踪各自供压状态。泵指令接通不代表已经建立压力。
+    """
+    from InstructionX_UIKit.components import AircraftHydraulics, Reading
+
+    view = AircraftHydraulics()
+    view.resize(646, 288)
+    view.set_config(scale_psi=3500, show_isolation=True)
+    view.set_frame(dict(circuits=["A", "B"], pressure=Reading([3010, 2960], source="PT"),
+                        fluid=[84, 79], pump=Reading(["ENG", "ELEC"], source="P1"),
+                        valve=Reading(["OPEN", "OPEN"], source="V1")))
+    return view

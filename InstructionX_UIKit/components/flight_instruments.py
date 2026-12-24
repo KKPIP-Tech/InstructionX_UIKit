@@ -3111,3 +3111,99 @@ class CabinPressure(PanelInstrument):
             p.drawLine(QPointF(xx, bar.bottom()), QPointF(xx, bar.bottom()+8))
             offset = 28 if v == 0 and min(xx-bar.x(), bar.right()-xx) < 36 and lo < 0 < hi else 10
             label(p, QRectF(xx-22, bar.bottom()+offset, 44, 20), f"{v:g}", "text.secondary", "sm")
+
+
+class AircraftHydraulics(RecordRows, PanelInstrument):
+    """只读机载液压回路。开泵、阀位、压力和储液量来自独立输入。"""
+
+    selection_changed = Signal(str, arguments=["circuit"])
+    _title = "A43"
+    _fields = {"circuits": "str[]", "pressure": "psi[]", "fluid": "pct[]", "pump": "str[]", "valve": "str[]"}
+    _defaults = {"scale_psi": 3500, "show_isolation": True}
+    _limits = {"scale_psi": (.01, 1e8)}
+    _record_key = ""
+    _id_column = "circuits"
+    _row_height = 74
+    _foot_height = 38
+    _compact_width = 0
+    _minimum = (256, 218)
+    _preferred = (640, 288)
+
+    def _boxes(self):
+        if self.width() < 454 and len(self._index) == 2:
+            gap = T("layout.inline.gap")
+            h = (self.height()-self._head_height-self._foot_height)/2
+            return {key: QRectF(gap, self._head_height+i*h, self.width()-gap*2, h)
+                    for i, key in enumerate(self._ordered())}
+        return super()._boxes()
+
+    def _status(self, key, field):
+        value, state = self._at(key, field)
+        return self._text(state) if state != "valid" else self._cell(key, field)
+
+    def _path(self, key):
+        position, state = self._at(key, "valve")
+        return {"OPEN": True, "CLOSED": False}.get(position.upper()) if state == "valid" else None
+
+    def _sources(self, key):
+        return " · ".join(self._name(k)+" "+origin(self, k, self._index[key])
+                          for k in ("pump", "valve", "pressure"))
+
+    def _summary(self):
+        key = self._selected
+        if key is None:
+            return super()._summary()
+        return " · ".join([key, *(self._name(k)+" "+self._status(key, k)
+                                   for k in ("fluid", "pump", "valve", "pressure")), self._sources(key)])
+
+    def _draw_row(self, p, row, key, selected):
+        x, y, w, h = row.getRect()
+        cy = row.center().y()
+        role = "instrument.actual" if selected else "text.primary"
+        isolation = self._config["show_isolation"]
+        compact = w < 416
+        label(p, QRectF(x, y, w*.16, h/2 if compact else h), key, role, "title.md", weight="semibold")
+        pressure = self._status(key, "pressure")
+        if compact:
+            info = " · ".join(self._status(key, k) for k in ("fluid", "pump", "valve")
+                              if isolation or k != "valve")
+            label(p, QRectF(x, cy, w, h/2), info, "text.secondary")
+            label(p, QRectF(x+w*.16, y, w*.84, h/2), pressure, role, "title.sm", align=Qt.AlignRight)
+            return
+        source = QPointF(x+w*.32, cy)
+        end = QPointF(x+w*.77, cy)
+        valve_state = self._path(key)
+        connection(p, source, end, None if valve_state is None else False, selected)
+        fluid, state = self._at(key, "fluid")
+        tank(p, QRectF(x+w*.15, cy-20, 18, 40), fluid/100 if state == "valid" else None, role)
+        label(p, QRectF(x+w*.15+20, cy-18, w*.17-20, 36), self._status(key, "fluid"), role, "sm")
+        pump = QPointF(x+w*(.47 if isolation else .55), cy)
+        radius = min(w*.073, h*.35)
+        p.setBrush(ink("bg.base"))
+        p.setPen(pen(role, 2))
+        p.drawEllipse(disc(pump, radius))
+        label(p, disc(pump, radius-2), self._status(key, "pump"), role, "sm", weight="medium")
+        if isolation:
+            center = QPointF(x+w*.65, cy)
+            valve(p, center, valve_state, 11)
+            label(p, QRectF(center.x()-.1*w, cy+14, .2*w, 18), self._status(key, "valve"),
+                  "text.secondary", "sm")
+        box = QRectF(x+w*.79, cy-22, w*.21, 30)
+        label(p, box, pressure, role, "title.sm" if w > 486 else "md", weight="semibold")
+        value, state = self._at(key, "pressure")
+        rail(p, QRectF(box.x(), cy+14, box.width(), 5), value if state == "valid" else None,
+             0, self._config["scale_psi"], filled=True, role=role)
+
+    def mousePressEvent(self, event):
+        super().mousePressEvent(event)
+        box = self._boxes().get(self._selected)
+        if box and event.button() == Qt.LeftButton and box.contains(event.position()):
+            self._expand(.36 <= (event.position().x()-box.x())/max(1, box.width()) < .76)
+
+    def _draw_footer(self, p, box):
+        if self._selected is not None:
+            fields = ("fluid", "pump", "valve", "pressure") if self._config["show_isolation"] else (
+                "fluid", "pump", "pressure")
+            caption = "    /    ".join(self._name(k) for k in fields)
+            label(p, box, self._sources(self._selected) if self._expanded else caption,
+                  "text.secondary", "sm", align=Qt.AlignLeft)

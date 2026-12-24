@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A43": ("液压回路监视（HYD）", "Aircraft hydraulics"),
+    "instrument.A43.circuits": ("回路", "Circuits"),
+    "instrument.A43.pressure": ("压力", "Pressure"),
+    "instrument.A43.fluid": ("油量", "Fluid"),
+    "instrument.A43.pump": ("泵源", "Pump"),
+    "instrument.A43.valve": ("隔离阀", "Valve"),
     "instrument.A42": ("座舱增压表（CAB PRESS）", "Cabin pressure"),
     "instrument.A42.cabin_alt": ("座舱高度", "Cabin alt"),
     "instrument.A42.cabin_rate": ("座舱升降率", "Cabin rate"),
