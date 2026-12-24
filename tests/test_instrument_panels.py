@@ -124,7 +124,44 @@ def check_b03():
     print("[通过] B03 操船综合显示")
 
 
+def check_b02():
+    page = _create("B02")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import SixPack, FlightFrame
+    other = SixPack()
+    other.set_frame(view.frame())
+    for key in view._parts:
+        child, peer = view.instrument(key), other.instrument(key)
+        assert child.data() == peer.data()
+        assert child._channels.states == peer._channels.states
+        assert all(child._format(k) == peer._format(k) for k in child._fields)
+    assert view.instrument("turn")._value("slip") == other.instrument("turn")._value("slip")
+    image = grab(view)
+    frame = view.frame()
+    view.set_frame(FlightFrame(dict(frame) | {"baro_altitude": Reading(quality="invalid")}))
+    assert view.instrument("baro_altitude").quality("altitude") == "invalid"
+    for key in ("attitude", "heading", "climb", "airspeed"):
+        assert view.instrument(key).data() == other.instrument(key).data()
+    updated = grab(view)
+    assert image != updated
+    assert image.copy(180, 50, 260, 210) == updated.copy(180, 50, 260, 210)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._inspecting
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not view._inspecting
+    view.set_config(show_slip=False, heading_span=70, show_pressure=False)
+    assert not grab(view).isNull()
+    delete(other)
+    delete(page)
+    print("[通过] B02 基础主飞行显示 PFD")
+
+
 def main():
+    check_b02()
     check_b03()
     check_b01()
 
