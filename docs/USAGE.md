@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、151 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、152 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、189 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、190 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2278,6 +2278,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(engine_id: str)`。只读。点击发动机标签或左右键切换查看对象，当前台高亮。脱开后撤去目标，保留实测量。
 
 `ENGAGED` 显示目标。脱开与预位时撤下目标并保留实测。`SPD`、`SPEED`、`IAS`、`MACH` 使用速度目标标题和可选 `speed_max` 量程。百分比采用 `range_pct`，没有适用标尺时仅给出数值。
+
+#### ShaftTorque · 轴扭矩表（TRQ）（A33）
+
+读取动力轴输出扭矩，在有额定参考值的情况下查看当前负载比例。
+
+- 使用 `set_data(DataMap)` 发布 `shaft:str, torque_nm:float?, torque_pct:pct?, rated_nm:float?, limit_nm:float?`。
+- 用 `set_config(unit="N*m", max_nm=2500)` 配置显示。
+- `unit_changed(unit: str)`。点击单位或按空格切换扭矩与额定比例。参考值缺失或无效时禁用切换，并展示原因。
+
+`N*m` 和 `%` 表示两种显示单位，`max_nm`、`rated_nm`、`limit_nm` 以牛米表示。仅当原通道缺省且额定值有效时推导另一量纲。额定值缺失时停止换算并保留原始单位，`displayed_unit()` 返回主读数的单位。
 
 ## 5. 布局用法
 

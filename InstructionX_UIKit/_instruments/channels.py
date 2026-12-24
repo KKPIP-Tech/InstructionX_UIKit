@@ -15,6 +15,7 @@ _ALIASES = {
     "°": "deg", "kn": "kt", "°/s": "deg_s", "°/min": "deg_min", "m/s": "m_s",
     "cm/s": "cm_s", "ft/min": "ft_min", "l/h": "l_h", "m³": "m3", "m³/h": "m3_h",
     "%": "pct", "°c": "celsius", "kn·m": "kn_m", "nm_torque": "n_m",
+    "n*m": "n_m", "n·m": "n_m", "n m": "n_m",
 }
 _UNITS = {
     "deg": "°", "kt": "kt", "nm": "NM", "m": "m", "cm": "cm", "ft": "ft", "deg_s": "°/s",

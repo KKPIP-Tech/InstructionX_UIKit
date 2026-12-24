@@ -242,4 +242,7 @@ def alternatives(code, initial):
         return (("已脱开", {"state": "DISENGAGED"}), ("预位", {"state": "ARMED"}),
                 ("空速控制", {"mode": "SPD", "unit": "kt", "targets": [172, 172], "actual": [169, 170]}),
                 ("右侧反馈缺失", {"actual": [83.2, None]}))
+    if code == "A33":
+        return (("只有百分比", {"torque_nm": None, "torque_pct": 78}),
+                ("额定值缺失", {"rated_nm": None}), ("零扭矩", {"torque_nm": 0}))
     return ()

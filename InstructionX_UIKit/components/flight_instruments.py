@@ -4274,3 +4274,146 @@ class AutothrottleStatus(RecordRows, DataInstrument):
             scale = self._scale()
             text = f"0 – {scale:g} {unit}" if scale is not None and unit else self._heading()
         label(p, box, text, "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class ShaftTorque(DataInstrument):
+    """轴扭矩。额定值可信且大于零时才允许在绝对读数和百分比间切换。"""
+
+    unit_changed = Signal(str, arguments=["unit"])
+    _title = "A33"
+    _fields = {"shaft": "str", "torque_nm": "n_m?", "torque_pct": "pct?", "rated_nm": "n_m?",
+               "limit_nm": "n_m?"}
+    _defaults = {"unit": "N*m", "max_nm": 2500}
+    _choices = {"unit": ("N*m", "%")}
+    _limits = {"max_nm": (.01, 1e10)}
+    _minimum = (232, 212)
+    _preferred = (552, 302)
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _basis(self):
+        rated = self._value("rated_nm", trusted=True)
+        return rated if rated is not None and rated > 0 else None
+
+    def _values(self):
+        torque = self._value("torque_nm", trusted=True)
+        percent = self._value("torque_pct", trusted=True)
+        rated = self._basis()
+        if rated is not None:
+            if torque is None and percent is not None and self.quality("torque_nm") == "missing":
+                torque = percent/100*rated
+            elif percent is None and torque is not None and self.quality("torque_pct") == "missing":
+                percent = torque/rated*100
+        return tuple(v if finite(v) else None for v in (torque, percent))
+
+    def displayed_unit(self) -> str:
+        """当前主读数单位。无法换算时优先保留仍有效的原始读数。"""
+        unit = self._config["unit"]
+        absolute, ratio = self._values()
+        if unit == "%" and ratio is None and absolute is not None:
+            return "N*m"
+        if unit == "N*m" and absolute is None and ratio is not None:
+            return "%"
+        return unit
+
+    def _toggle_unit(self):
+        if self._basis() is None or None in self._values():
+            return
+        unit = "%" if self.displayed_unit() == "N*m" else "N*m"
+        self.set_config(unit=unit)
+        self.unit_changed.emit(unit)
+
+    def _format(self, field):
+        if field not in ("torque_nm", "torque_pct"):
+            return super()._format(field)
+        value = self._values()[int(field == "torque_pct")]
+        if value is None:
+            return self._text(self.quality(field))
+        number = f"{value:.1f}" if field == "torque_pct" else f"{value:g}"
+        return number+" "+self._unit(field)
+
+    def _describe(self, field):
+        if field == "rated_nm" and self._basis() is None and self.quality(field) == "valid":
+            return self._name(field)+" "+self._text("invalid")
+        if field in ("torque_pct", "torque_nm") and self.quality(field) == "missing":
+            if self._values()[int(field == "torque_pct")] is not None:
+                return self._name(field)+" "+self._format(field)
+        return super()._describe(field)
+
+    def _summary(self):
+        primary = "torque_pct" if self.displayed_unit() == "%" else "torque_nm"
+        other = "torque_pct" if primary == "torque_nm" else "torque_nm"
+        return " · ".join(filter(None, (self._format("shaft"), self._format(primary), self._format(other),
+                                         self._describe("rated_nm"), self._describe("limit_nm"),
+                                         self._text("torque_basis") if self._basis() is None else "")))
+
+    def _layout(self):
+        rect = QRectF(self.rect()).adjusted(10, 10, -10, -34)
+        wide = rect.width() >= 400 and rect.height() > 152
+        face = rect.adjusted(0, 0, -min(202, rect.width()*.4), 0) if wide else QRectF()
+        side = rect.adjusted(face.width()+4, 0, 0, 0)
+        fields = ["torque_nm", "torque_pct", "rated_nm", "limit_nm"]
+        if wide:
+            fields.remove("torque_pct" if self.displayed_unit() == "%" else "torque_nm")
+        h = side.height()/len(fields)
+        return face, {k: QRectF(side.x(), side.y()+i*h, side.width(), h) for i, k in enumerate(fields)}
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Space and not self._details and not event.isAutoRepeat():
+            self._toggle_unit()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._details:
+            face, rows = self._layout()
+            if face.contains(event.position()) or any(row.contains(event.position()) for key, row in rows.items()
+                                                      if key.startswith("torque_")):
+                self._toggle_unit()
+                return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        face, rows = self._layout()
+        pct = self.displayed_unit() == "%"
+        primary = "torque_pct" if pct else "torque_nm"
+        if not face.isEmpty():
+            basis = self._basis()
+            value = self._values()[int(pct)]
+            maximum, limit = self._config["max_nm"], self._value("limit_nm", trusted=True)
+            if pct:
+                maximum = maximum/basis*100 if basis else 100.
+                limit = limit/basis*100 if basis and limit is not None else None
+            c, r = face.center(), min(face.width(), face.height())*.45
+            if finite(maximum) and maximum > 0:
+                gauge(p, c, r, value, 0, maximum, limit=limit if finite(limit) else None, needle=True,
+                      start=-126, sweep=252, zone=True)
+                for i in range(6):
+                    pt = polar(c, r*.66, -126+i*252/5)
+                    label(p, QRectF(pt.x()-24, pt.y()-10, 48, 20), f"{maximum*i/5:.4g}",
+                          "text.secondary", "sm")
+            label(p, QRectF(c.x()-r*.78, c.y()+r*.19, r*1.56, 34), self._format(primary),
+                  "instrument.actual", "title.md" if r > 100 else "md", weight="semibold")
+        for key, row in rows.items():
+            active = key == primary
+            title = self._name(key)
+            val = self._format(key)
+            if key == "limit_nm" and self.quality(key) != "valid":
+                val = self._text(self.quality(key))
+            if key == "rated_nm" and self._basis() is None:
+                val = self._text("invalid" if self.quality(key) == "valid" else self.quality(key))
+            role = "instrument.actual" if active or key.startswith("torque_") and not face.isEmpty() else (
+                "instrument.draft" if key == "limit_nm" else "text.primary")
+            if row.height() >= 58 and not face.isEmpty():
+                label(p, row.adjusted(0, 0, 0, -row.height()*.53), title, "text.secondary", "sm")
+                label(p, row.adjusted(0, row.height()*.36, 0, 0), val, role, "title.md", weight="medium")
+            else:
+                if active:
+                    p.fillRect(row, ink("primary.subtle"))
+                label(p, row.adjusted(4, 0, -row.width()*.55, 0), title, "text.secondary", "sm", align=Qt.AlignLeft)
+                label(p, row.adjusted(row.width()*.45, 0, -4, 0), val, role, "md", align=Qt.AlignRight)
+        note = self._name("shaft")+" "+self._format("shaft")
+        if self._basis() is None:
+            note += " · "+self._text("torque_basis")
+        label(p, QRectF(4, area.bottom()-33, area.width()-8, 28), note, "text.secondary", "sm")

@@ -1580,3 +1580,19 @@ def autothrottle_status():
     view.set_data(dict(state="ENGAGED", mode="N1", unit="%", targets=[85, 85],
                        actual=[83.2, 82.8], ids=["L", "R"]))
     return view
+
+
+def shaft_torque():
+    """读取动力轴输出扭矩，在有额定参考值的情况下查看当前负载比例。
+
+    点击单位或按空格切换扭矩与额定比例。参考值缺失或无效时禁用切换，并展示原因。
+
+    无额定基准时禁止在绝对扭矩与百分比间换算。保留原始单位。
+    """
+    from InstructionX_UIKit.components import ShaftTorque
+
+    view = ShaftTorque()
+    view.resize(560, 326)
+    view.set_config(unit="N*m", max_nm=2500)
+    view.set_data(dict(shaft="P1", torque_nm=1680, rated_nm=2100, limit_nm=2200))
+    return view
