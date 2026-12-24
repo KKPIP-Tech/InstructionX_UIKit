@@ -21,7 +21,7 @@ from .model import DataMap, freeze
 class Layer(QObject):
     """一个图层只能绑定一个兼容视口，移除后可显式挂到另一个宿主。"""
 
-    quality_changed = Signal(str, str, str)
+    quality_changed = Signal(str, str, str, arguments=["field", "old", "new"])
     _hosts = ()
     _title = "title"
     _defaults = {}
