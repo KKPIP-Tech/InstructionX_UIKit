@@ -211,4 +211,8 @@ def alternatives(code, initial):
     if code == "A42":
         return (("高度保持", {"cabin_rate": 0}), ("减压", {"cabin_rate": 830, "differential": 0}),
                 ("下降", {"cabin_rate": -190}), ("压差缺测", {"differential": None}))
+    if code == "A43":
+        return (("已开泵但没有压力", {"pressure": [0, 2960]}),
+                ("未知阀位", {"valve": [None, "CLOSED"]}),
+                ("压力探头断开", {"pressure": [3010, None]}))
     return ()
