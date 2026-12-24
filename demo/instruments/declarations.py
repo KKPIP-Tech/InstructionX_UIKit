@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "TargetTrailLayer.set_data": "track_id:str, mode:str, path_type:str, points:point[], age:s[], origin:point",
     "ChartCoverage.set_data": "cell_id:str, edition:str, updated:datetime, compiled_scale:int, view_scale:int, coverage:str, cells:str[][]?",
     "NauticalChartView.set_view_state": "surface_id:str, center:point, scale:int, projection:str, revision:int, own:point?, heading:deg?, track:deg?, route:point[]?",
     "DatalinkWeatherLayer.set_data": "product:str, issued_at:datetime, valid_until:datetime, bounds:point[], bins:int[][], covered:bool[][]",

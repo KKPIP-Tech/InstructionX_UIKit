@@ -2,6 +2,19 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R17": ("尾迹与历史位置", "Target trail and history"),
+    "instrument.R17.track_id": ("目标编号", "Track id"),
+    "instrument.R17.mode": ("运动参考", "Mode"),
+    "instrument.R17.path_type": ("尾迹类别", "Path type"),
+    "instrument.R17.points": ("历史位置", "Points"),
+    "instrument.R17.age": ("点龄", "Age"),
+    "instrument.R17.origin": ("参考原点", "Origin"),
+    "instrument.trail_echo": ("回波余迹", "Echo trail"),
+    "instrument.trail_track": ("历史位置", "History"),
+    "instrument.trail_freeze": ("局部冻结", "Frozen"),
+    "instrument.trail_interval": ("取样间隔", "Interval"),
+    "instrument.trail_window": ("历史窗", "Window"),
+    "instrument.trail_points": ("采样数", "Samples"),
     "instrument.R15": ("海图覆盖与版本", "Chart coverage and edition"),
     "instrument.R15.cell_id": ("图幅号", "Cell id"),
     "instrument.R15.edition": ("版次", "Edition"),
