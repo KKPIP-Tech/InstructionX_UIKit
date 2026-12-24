@@ -55,8 +55,9 @@ def device_info(viewport):
         kind = QRhiDriverInfo.DeviceType(driver.deviceType).name
     except ValueError:
         kind = str(driver.deviceType)
+    backend = getattr(viewport, "active_backend", None)
     return {
-        "backend": viewport.active_backend(), "api": rhi.backend().name,
+        "backend": backend() if backend else type(viewport).__name__, "api": rhi.backend().name,
         "device": bytes(driver.deviceName).decode("utf-8", "replace"),
         "type": kind, "vendor_id": driver.vendorId, "device_id": driver.deviceId,
         "target_pixels": viewport.renderTarget().pixelSize().toTuple(),

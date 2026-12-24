@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QWidget
 from InstructionX_UIKit import ThemeManager
 from tests.perf.instrument_load import CASES, Load
 from tests.perf.native_screen import read_window_client
-from tests.perf.qt_frame_probe import EventStats, ProfiledApplication
+from tests.perf.qt_frame_probe import EventStats, ProfiledApplication, device_info
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
 from tests.perf.run_realtime import process_sample
@@ -76,7 +76,7 @@ def report(rows, start, stop, profiler):
     seconds = (stop-start)/1.e9
     gaps = np.diff([r[6] for r in end])
     assert len(end) >= 2, "没有足够的新数据绘制结束事件"
-    assert all(all(x <= y for x, y in zip(r, r[1:])) for r in end)
+    assert all(all(x <= y for x, y in zip(r, r[1:7])) for r in end)
     return {
         "seconds": seconds, "sent": len(rows), "drawn": len(end),
         "coalesced": sum(not r[6] for r in rows), "draws_per_second": round(len(end)/seconds, 3),
@@ -87,6 +87,50 @@ def report(rows, start, stop, profiler):
         "longest_event_ms": round(profiler.longest, 4), "slow_events": profiler.events,
         "presented_fps": None,
     }
+
+
+class Submission:
+    """只计入本次发布已经绘制且纹理对应本次扫描的 Qt 提交。"""
+
+    def __init__(self, app, load):
+        from InstructionX_UIKit._instruments.echo_rhi import EchoSurface
+        self.app, self.load = app, load
+        self.total = 0
+        views = [v for v in load.view.findChildren(EchoSurface) if v.isVisible()]
+        assert len(views) <= 1, "多视口需要分别关联序号"
+        self.view = views[0] if views else None
+        if self.view is not None:
+            self.radar = load.view if load.code.startswith("R") else load.view.instrument("radar")
+            self.device = device_info(self.view)
+            self.connection = self.view.frameSubmitted.connect(self.submitted)
+
+    def submitted(self):
+        now = perf_counter_ns()
+        self.total += 1
+        row = self.app.current
+        if (row is not None and row[5] and not row[7] and self.radar._grid is not None
+                and self.view._state.uploaded is self.radar._grid
+                and self.load.view._channels.packet.meta.sequence == row[0]):
+            row[7] = now
+
+    def close(self):
+        if self.view is not None:
+            self.view.disconnect(self.connection)
+            assert self.view.isVisible() and not self.view._failed, "测试期间视口降级"
+
+    def report(self, rows, start, stop):
+        if self.view is None:
+            return None
+        submitted = [r for r in rows if start <= r[7] <= stop and r[6]]
+        assert len(submitted) >= 2, "没有足够的扫描提交记录"
+        assert all(r[4] <= r[7] <= r[6] for r in submitted)
+        gaps = np.diff([r[7] for r in submitted])
+        return {
+            "signal": "frameSubmitted", "device": self.device, "signals": self.total,
+            "matched": len(submitted), "matched_per_second": round(len(submitted)*1.e9/(stop-start), 3),
+            "input_to_submit": stats([r[7]-r[2] for r in submitted]),
+            "period": stats(gaps), "gaps_100_ms": int(np.count_nonzero(gaps >= 100_000_000)),
+        }
 
 
 def _capture(window, path):
@@ -106,6 +150,7 @@ def _exercise(app, load, seconds, rate):
     rows = []
     memory = [process_sample()]
     profiler = EventStats()
+    submission = Submission(app, load)
     start = perf_counter_ns()
     deadline = start+round(seconds*1.e9)
 
@@ -117,7 +162,7 @@ def _exercise(app, load, seconds, rate):
         n = len(rows)+1
         if now-start >= len(memory)*1_000_000_000:
             memory.append(process_sample())
-        row = [n, perf_counter_ns(), 0, 0, 0, 0, 0]
+        row = [n, perf_counter_ns(), 0, 0, 0, 0, 0, 0]
         packet = load.payload(n)
         row[2] = perf_counter_ns()
         load.send(packet)
@@ -137,9 +182,11 @@ def _exercise(app, load, seconds, rate):
     finally:
         timer.stop()
         app.target = app.profiler = app.pending = app.current = None
+        submission.close()
     memory.append(process_sample())
     count = load.verify(len(rows))
     result = report(rows, start, stop, profiler)
+    result["qt_submission"] = submission.report(rows, start, stop)
     result.update(alert_transitions=count, resources=memory, start_ns=start, stop_ns=stop)
     return rows, result
 
@@ -175,11 +222,20 @@ def _round(app, screen, args, code, folder):
         with (folder/"events.csv").open("x", newline="", encoding="utf8") as stream:
             writer = csv.writer(stream)
             writer.writerow(("sequence", "prepare_ns", "received_ns", "accepted_ns", "update_ns",
-                             "last_paint_ns", "flushed_ns"))
+                             "last_paint_ns", "flushed_ns", "qt_submitted_ns"))
             writer.writerows(rows)
         QTest.qWait(80)
         assert _capture(window, folder/"after.png") == tuple(args.pixels)
-        assert (folder/"before.png").read_bytes() != (folder/"after.png").read_bytes()
+        initial = (folder/"before.png").read_bytes()
+        if initial == (folder/"after.png").read_bytes():
+            # 循环移位有可能恰好回到起点。保留原始证据，计时结束后再核对下一次移位。
+            assert code in ("R01", "R21", "R22", "R23")
+            load.send(load.payload(len(rows)+1))
+            QTest.qWait(120)
+            load.verify(len(rows)+1)
+            assert _capture(window, folder/"next.png") == tuple(args.pixels)
+            assert initial != (folder/"next.png").read_bytes()
+            result["periodic_return"] = True
         assert window.windowHandle().isExposed() and not window.isMinimized()
         result.update(code=code, dpr=dpr, physical_size=args.pixels, screen=window.screen().name(),
                       logical_size=window.size().toTuple(), refresh_hz=window.screen().refreshRate())
@@ -212,7 +268,7 @@ def main():
     def sha(branch):
         return subprocess.check_output(["git", "rev-parse", branch], text=True).strip()
     header = {
-        "scope": "真实窗口的 Qt 更新与绘制结束，不包含显示器实际呈现。",
+        "scope": "真实窗口的 Qt 更新、绘制结束与可关联的帧提交，不包含显示器实际呈现。",
         "date": datetime.now(timezone.utc).isoformat(), "qt": qVersion(), "python": sys.version,
         "platform": app.platformName(), "os": platform.platform(), "source": sha("uniform_style"),
         "tests": sha("HEAD"), "theme": args.theme, "input_hz": args.hz, "warmup": args.warmup,
@@ -225,7 +281,9 @@ def main():
                 target.mkdir()
                 result = header | _round(app, app.primaryScreen(), args, code, target)
                 (target/"report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
+                qt = result["qt_submission"]
                 print(code, run, "新输入绘制/秒", result["draws_per_second"],
+                      "Qt 提交/秒", qt["matched_per_second"] if qt else "无此信号",
                       "更新间隔 P95", result["update_period"]["p95_ms"],
                       "接收到绘制 P95", result["input_to_paint"]["p95_ms"],
                       "最长事件", result["longest_event_ms"], "ms，告警", result["alert_transitions"],
