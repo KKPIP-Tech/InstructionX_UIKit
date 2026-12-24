@@ -167,10 +167,13 @@ class Foreground(QWidget):
         owner = self.parentWidget()
         with QPainter(self) as painter:
             owner._paint_foreground(painter)
-        if QRegion(self.rect()).subtracted(event.region()).isEmpty():
-            owner._painted_key = owner._foreground_key()
-        else:
-            owner._painted_key = None
+        key = owner._foreground_key()
+        area = QRegion(self.rect())
+        if not area.subtracted(event.region()).isEmpty() and key != owner._painted_key:
+            dirty = owner._foreground_damage(key)
+            if dirty is None or not (dirty & area).subtracted(event.region()).isEmpty():
+                key = None
+        owner._painted_key = key
 
 
 class _EchoUpdate(QObject):

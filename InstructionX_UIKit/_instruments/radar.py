@@ -72,20 +72,37 @@ class EchoViewport:
     def _marks_key(self):
         return None
 
+    def _marks_damage(self, before, after):
+        """已绘制前景与当前前景的变化范围。未知变化使用完整绘制。"""
+        return None
+
+    def _foreground_damage(self, current):
+        old = self._painted_key
+        if old is None or current is None or old[:-1] != current[:-1]:
+            return None
+        return self._marks_damage(old[-1], current[-1])
+
     def update(self, *args):
         if getattr(self, "_viewport", None) is None:
             super().update(*args)
-        else:
-            # 只与实际画过的前景比较。Qt 合并连续发布时不能把排队帧视作完成。
-            if (args or self._painted_key is None or not self._running()
-                    or self._painted_key != self._foreground_key()):
-                self._viewport._sync.pending = None
-                self._viewport.update(*args)
-                self._foreground.update(*args)
-            elif self.isWindow():
-                self._viewport.update()
-            else:
+            return
+        # 仅比较实际画过的前景。发布被合并时，仍要包含旧线条和最新线条所在区域。
+        if not args and self._painted_key is not None and self._running():
+            current = self._foreground_key()
+            if current == self._painted_key:
+                if self.isWindow():
+                    self._viewport.update()
+                else:
+                    self._viewport._sync.request()
+                return
+            dirty = self._foreground_damage(current)
+            if dirty is not None:
+                self._foreground.update(dirty)
                 self._viewport._sync.request()
+                return
+        self._viewport._sync.pending = self._painted_key = None
+        self._viewport.update(*args)
+        self._foreground.update(*args)
 
     def paintEvent(self, event):
         if self._viewport is None:
