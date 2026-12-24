@@ -84,7 +84,7 @@ def _fixed_chinese(path, node, parents):
         return False
     if isinstance(parents.get(node), ast.Expr):  # 模块、类、函数文档字符串
         return False
-    if (path, value) in {("components/line_edit.py", "永"), ("components/math_render.py", "中"),
+    if (path, value) in {("components/line_edit.py", "永"), ("components/_math_worker.py", "中"),
                          ("_misans.py", "本软件使用了 MiSans 字体。")}:
         return False  # 墨迹和字形探测，字体许可声明
     value = re.sub(r"/\*.*?\*/", "", value, flags=re.S)
