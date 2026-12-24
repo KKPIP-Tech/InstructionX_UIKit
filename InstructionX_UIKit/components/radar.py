@@ -486,6 +486,8 @@ class MarineRadar(LayerHost, Radar):
                 if echo:
                     self._paint_echo(p, echo, disc(c, r))
             self._graduations(p, axis)
+        elif getattr(p, "_instrument_canvas", False):
+            self._graduations(p, axis)
         else:
             key = (c, r, axis.extent, self._config["ring_step_nm"])
             self._static.draw(p, self, key, lambda painter: self._graduations(painter, axis))

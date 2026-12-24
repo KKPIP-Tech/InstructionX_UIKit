@@ -31,6 +31,10 @@ class Radar(EchoViewport, EchoInstrument):
         self._scan_state = "missing"
         super().__init__(parent, clock=clock)
 
+    def _direct_marks(self):
+        # 自定义附加图层可能需要任意 QPainter 操作，维持独立透明标注层。
+        return self._large_surface() and not self._layers and self._grid is not None and not self._details
+
     def _echo_layer(self):
         if self._details or self._grid is None:
             return None

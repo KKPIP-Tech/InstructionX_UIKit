@@ -59,6 +59,8 @@ class LayeredViewport:
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._resize_viewport()
+        if self._viewport is not None and self._foreground.isHidden() != self._direct_marks():
+            self.update()
 
     def _invalidate(self, *args):
         self._painted_key = None
@@ -87,9 +89,30 @@ class LayeredViewport:
             return None
         return self._marks_damage(old[-1], current[-1])
 
+    def event(self, event):
+        result = super().event(event)
+        if event.type() == QEvent.DevicePixelRatioChange and getattr(self, "_viewport", None) is not None:
+            self._invalidate()
+        return result
+
+    def _large_surface(self):
+        return self.width() >= 1024 and self.width()*self.height()*self.devicePixelRatioF()**2 >= 1920*1080
+
+    def _direct_marks(self):
+        """允许明确支持整套标注的后端一次完成大图和符号。"""
+        return False
+
     def update(self, *args):
         if getattr(self, "_viewport", None) is None:
             super().update(*args)
+            return
+        direct = self._direct_marks()
+        if self._foreground.isHidden() != direct:
+            self._painted_key = None
+            self._viewport._sync.pending = None
+            self._foreground.setVisible(not direct)
+        if direct:
+            self._viewport.update()
             return
         # 仅比较实际画过的前景。发布被合并时，仍要包含旧线条和最新线条所在区域。
         if not args and self._painted_key is not None and self._running():
