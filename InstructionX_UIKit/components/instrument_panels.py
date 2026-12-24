@@ -1032,22 +1032,27 @@ class _BridgeMarks(Layer):
         panel = host.parent()
         if not isinstance(panel, BridgeDisplay):
             return
+        axis = panel._track_axis(self.key)
+        if axis is None:
+            return
+        if self.key == "radar":
+            origin, factor = -axis.angle, axis.radius/axis.extent
+        else:
+            origin, factor = axis.bearing, 1852/axis.meters_per_pixel
+        minutes = panel._config["vector_minutes"]
         now = self._now()
         for key, entry in panel.instrument("tracks").rows.items():
-            pos = panel.target_position(self.key, *key)
+            pos = panel._target_at(self.key, key, axis)
             if pos is None:
                 continue
             selected = panel._marked(self.key, key)
             lost = entry.get("state") in ("lost", "sleeping")
             course = member(entry.get("course"), "deg", now, trusted=True)[0]
             speed = member(entry.get("speed"), "kt", now, trusted=True)[0]
-            origin = host._origin() if self.key == "radar" else host.map_transform().bearing
             rotation = course-origin if course is not None else 0
             length = None
             if course is not None and speed is not None and 0 <= speed <= 1.e5 and not lost:
-                factor = (host._axis().radius/host._axis().extent if self.key == "radar"
-                          else 1852/host.map_transform().meters_per_pixel)
-                length = min(host.width(), factor*speed*panel.config()["vector_minutes"]/60)
+                length = min(host.width(), factor*speed*minutes/60)
             yield key, pos, selected, lost, rotation, length
 
     def _paint_key(self):
@@ -1089,13 +1094,18 @@ class _BridgeMarks(Layer):
         panel = host.parent()
         if not isinstance(panel,BridgeDisplay):
             return False
-        hits = []
+        axis = panel._track_axis(self.key)
+        if axis is None:
+            return False
+        nearest = None
         for key in panel.instrument("tracks").rows:
-            pos = panel.target_position(self.key,*key)
+            pos = panel._target_at(self.key, key, axis)
             if pos is not None:
-                hits.append((hypot(*(pos-event.position()).toTuple()),key))
-        if hits and min(hits)[0]<=host._hit_size()/2:
-            panel._select(min(hits)[1],self.key)
+                hit = hypot(*(pos-event.position()).toTuple()), key
+                if nearest is None or hit < nearest:
+                    nearest = hit
+        if nearest and nearest[0] <= host._hit_size()/2:
+            panel._select(nearest[1],self.key)
             return True
         return False
 
@@ -1226,16 +1236,29 @@ class BridgeDisplay(Composite):
         """返回指定子视口中的逻辑像素坐标。无覆盖、错时、基准不同均返回空。"""
         if view not in ("radar","chart"):
             raise ValueError("未知视图")
+        axis = self._track_axis(view)
+        if axis is not None:
+            return self._target_at(view, (source, track_id), axis)
+
+    def _track_axis(self, view):
+        """绘制和拾取各自校验本批目标，不跨帧缓存时效和坐标。"""
+        if not self._aligned("tracks", view):
+            return None
         part = self._parts[view]
-        point = self._parts["tracks"].point((source,track_id))
-        if point is None or not self._aligned("tracks",view):
+        if view == "chart":
+            return part.map_transform()
+        if part._channels.readings["own"].reference in ("", "WGS84") and part.geographic_available():
+            return part._axis()
+
+    def _target_at(self, view, key, axis):
+        part = self._parts[view]
+        point = self._parts["tracks"].point(key)
+        if point is None:
             return None
         if view=="chart":
             return part.project(point)
-        if part._channels.readings["own"].reference not in ("","WGS84"):
-            return None
-        pos,axis = part.project_position(point),part._axis()
-        if pos is not None and axis and hypot(*(pos-axis.center).toTuple())<=axis.radius:
+        pos = part._project_position(point, axis)
+        if hypot(*(pos-axis.center).toTuple()) <= axis.radius:
             return pos
 
     def _tabs(self):

@@ -343,10 +343,15 @@ class MarineRadar(LayerHost, Radar):
         if (not self.geographic_available() or not isinstance(position, (list, tuple))
                 or not matches("point", tuple(position))):
             return None
+        axis = self._axis()
+        return self._project_position(position, axis) if axis is not None else None
+
+    def _project_position(self, position, axis):
+        """对已校验的经纬度复用同一帧的量程和方向。"""
         lat, lon = self._own()
         north = 60 * (position[0] - lat)
         east = 60 * ((position[1]-lon+180) % 360 - 180) * cos(radians(lat))
-        return self.project(degrees(atan2(east, north)), hypot(east, north))
+        return axis.project(degrees(atan2(east, north)) % 360, hypot(east, north))
 
     def position_at(self, point: QPointF):
         """反算视口拾取位置。缺少本船定位、极区或点在视口外时返回 None。"""
