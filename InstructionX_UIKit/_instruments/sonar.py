@@ -3,16 +3,55 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timezone
-from math import ceil
+from math import ceil, floor
 from statistics import median_low
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QImage
 
 from .base import EchoInstrument
 from .channels import Channels, member, sequence
 from .drawing import ink
+
+
+_ECHO = ("instrument.scope", "instrument.grid", "instrument.actual",
+         "instrument.echo.2", "instrument.echo.3")
+AMBER = ("instrument.scope", "instrument.ground", "instrument.echo.2",
+         "instrument.draft", "instrument.airframe")
+
+
+@dataclass(frozen=True, slots=True)
+class Section:
+    """物理像素范围与对应的原始列、行索引。负索引表示超出覆盖。"""
+
+    rect: QRect
+    levels: object
+    columns: object
+    rows: object
+    palette: tuple = _ECHO
+
+    def paint(self, painter, dpr):
+        import numpy as np
+        box = QRectF(*(v / dpr for v in self.rect.getRect()))
+        raster(painter, box, dpr, self.levels, np.maximum(0, self.columns), np.maximum(0, self.rows),
+               valid_x=self.columns >= 0, valid_y=self.rows >= 0, palette=self.palette)
+
+
+def _samples(box, dpr):
+    """分别对齐两端，在设备像素中心反算原始逻辑矩形中的位置，不二次缩放。"""
+    import numpy as np
+
+    def axis(start, length):
+        left = floor(start*dpr+.5)
+        size = max(1, floor((start+length)*dpr+.5)-left)
+        centers = (np.arange(size) + (left+.5-start*dpr)) / (length*dpr)
+        return left, size, centers.clip(0, np.nextafter(1., 0.))
+
+    x, w, columns = axis(box.x(), box.width())
+    y, h, rows = axis(box.y(), box.height())
+    return QRect(x, y, w, h), columns, rows
 
 
 class SonarHistory(EchoInstrument):
@@ -156,8 +195,7 @@ def raster(p, box, dpr, levels, x_index, y_index, *, valid_x=None, valid_y=None,
     if image.isNull():
         return
     image.setDevicePixelRatio(dpr)
-    colors = palette or ("instrument.scope", "instrument.grid", "instrument.actual",
-                         "instrument.echo.2", "instrument.echo.3")
+    colors = palette or _ECHO
     table = [ink(role).rgba() for role in colors for _ in range(2)]
     # 有符号 -1 的字节左移一位成为 254，最低位只表示斜纹相位。
     table.extend([0] * (254 - len(table)))
@@ -232,18 +270,18 @@ class TimeDepth:
         valid = self.valid[indices] & (np.abs(t-self.seconds[indices])<=self.period*.75)
         return indices,valid
 
-    def image(self,p,box,dpr,window):
+    def section(self, box, dpr, window):
         import numpy as np
-        rows = max(1,round(box.height()*dpr))
-        cols = max(1,round(box.width()*dpr))
-        x,mask = self.columns(((np.arange(cols)+.5)/cols-1)*window)
-        mask &= self.seconds[x]>=-window
-        y = (np.arange(rows)+.5)/rows*self.maximum
+        rect, horizontal, vertical = _samples(box, dpr)
+        x, mask = self.columns((horizontal-1)*window)
+        mask &= self.seconds[x] >= -window
+        x[~mask] = -1
         if self.levels is not None:
-            raster(p,box,dpr,self.levels,x,nearest(self.depth,y),valid_x=mask,
-                   valid_y=(y>=self.depth[0])&(y<=self.depth[-1]))
-        else:
-            raster(p,box,dpr,np.zeros((1,len(self.at)),np.int8),x,np.zeros(rows,int),valid_x=mask)
+            y = vertical*self.maximum
+            rows = nearest(self.depth, y)
+            rows[(y < self.depth[0]) | (y > self.depth[-1])] = -1
+            return Section(rect, self.levels, x, rows)
+        return Section(rect, np.zeros((1, len(self.at)), np.int8), x, np.zeros(rect.height(), int))
 
 
 class ForwardScan:
@@ -266,14 +304,13 @@ class ForwardScan:
         self.levels[~mask] = -1
         self.uncovered = self.x[0] > 0 or self.z[0] > 0 or bool((self.levels < 0).any())
 
-    def image(self, painter, box, dpr):
-        import numpy as np
-        cols = max(1, round(dpr*box.width()))
-        rows = max(1, round(dpr*box.height()))
-        x = (np.arange(cols)+.5)/cols*self.x[-1]
-        z = (np.arange(rows)+.5)/rows*self.z[-1]
-        raster(painter, box, dpr, self.levels, nearest(self.x, x), nearest(self.z, z),
-               valid_x=x >= self.x[0], valid_y=z >= self.z[0])
+    def section(self, box, dpr):
+        rect, horizontal, vertical = _samples(box, dpr)
+        x, z = horizontal*self.x[-1], vertical*self.z[-1]
+        columns, rows = nearest(self.x, x), nearest(self.z, z)
+        columns[x < self.x[0]] = -1
+        rows[z < self.z[0]] = -1
+        return Section(rect, self.levels, columns, rows)
 
 
 class SideScan:
@@ -306,16 +343,14 @@ class SideScan:
         idx = nearest(self.seconds, t)
         return idx, np.abs(t-self.seconds[idx]) <= self.period*.75
 
-    def image(self, p, box, dpr, key, down, palette):
+    def section(self, box, dpr, key, down, palette):
         import numpy as np
         values = self.sides[key]
-        rows = max(1, round(box.height()*dpr))
-        cols = max(1, round(box.width()*dpr))
-        fraction = (np.arange(rows)+.5)/rows
+        rect, horizontal, fraction = _samples(box, dpr)
         time = self.period/2-(1-fraction if down else fraction)*self.duration
         indices, valid = self.rows(time)
-        horizontal = (np.arange(cols)+.5)/cols
+        indices[~valid] = -1
         if key == "port":
             horizontal = 1-horizontal
-        x = np.floor(horizontal*values.shape[1]).astype(int)
-        raster(p, box, dpr, values, x, indices, valid_y=valid, palette=palette)
+        x = np.floor(horizontal*values.shape[1]).astype(int).clip(0, values.shape[1]-1)
+        return Section(rect, values, x, indices, palette or _ECHO)
