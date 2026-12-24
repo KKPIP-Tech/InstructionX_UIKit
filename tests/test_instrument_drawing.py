@@ -15,9 +15,34 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from InstructionX_UIKit import DARK, LIGHT, ThemeManager
+from InstructionX_UIKit._instruments.base import Instrument
 from InstructionX_UIKit._instruments.drawing import (
     StaticLayer, bearing_distance, clipped, delta, disc, ink, label, marker, polar, sector, ticks,
 )
+
+
+def check_opaque_edges(app):
+    """预填对比底色，奇数逻辑宽高在分数缩放下也不能残留上帧像素。"""
+    w = Instrument()
+    w.setFocusPolicy(Qt.NoFocus)
+    w.resize(361, 263)
+    w.show()
+    app.processEvents()
+    for mode in ("light", "dark"):
+        ThemeManager.instance().set_mode(mode)
+        app.processEvents()
+        for ratio in (1, 1.25, 1.5, 1.75, 2):
+            width = int(w.width() * ratio + .5)
+            height = int(w.height() * ratio + .5)
+            img = QImage(width, height, QImage.Format_RGB32)
+            img.setDevicePixelRatio(ratio)
+            img.fill(ink("instrument.echo.2"))
+            w.render(img)
+            base = ink("bg.base")
+            assert all(img.pixelColor(x, height-1) == base for x in range(width)), (mode, ratio)
+            assert all(img.pixelColor(width-1, y) == base for y in range(height)), (mode, ratio)
+    w.close()
+    print("[通过] 双主题及五档缩放的不透明底色与末行末列")
 
 
 def main():
@@ -66,6 +91,7 @@ def main():
         cache.clear()
         cache.draw(p, w, 1, paint)
     assert len(calls) == 6
+    check_opaque_edges(app)
     print("[通过] 四方位、跨北、扇区、明暗主题、尺寸、密度与缓存失效")
 
 
