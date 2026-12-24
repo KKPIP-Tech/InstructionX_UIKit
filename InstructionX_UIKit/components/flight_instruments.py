@@ -257,6 +257,25 @@ class Airspeed(VariantHost, DataInstrument):
         else:
             super().keyPressEvent(event)
 
+    def _update_data(self):
+        rect, face, tape = self._layout()
+        if tape or face.height() < 200 or face.width() < 200:
+            self._update_marks(None)
+            return
+        c = face.center()
+        r = min(face.width(), face.height()) / 2 - 8
+        speed = self._value("ias")
+        tip = c if speed is None else polar(c, r*.87, self._angle(speed))
+        needle = QRectF(c, tip).normalized().adjusted(-8, -8, 8, 8)
+        value = QRectF(c.x()-r*.64-4, c.y()+r*.17-6, 1.28*r+8, 42)
+        if rect != face:
+            step = min(48, rect.height() / (len(self._config["speed_bands"])+2))
+            y = rect.center().y() - step*len(self._config["speed_bands"])/2
+            side = QRectF(face.right(), y-6, rect.right()-face.right(), step+12)
+            self._update_marks(self._band, needle, value, side)
+        else:
+            self._update_marks(self._band, needle, value)
+
     def _draw(self, p, area):
         rect, face, tape = self._layout()
         bands = self._config["speed_bands"]
