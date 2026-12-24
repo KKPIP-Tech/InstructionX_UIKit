@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SixPack": {"focus_changed": "默认只读。按方向键移动表位焦点，回车放大当前表，按 Esc 返回原位。放大前后共用时间戳。"},
     "VesselTargetCard": {"source_selected": "点击或用左右键在同一目标的来源间切换，Esc 返回。新目标未带预测时立即清除旧预测区。"},
     "BearingRangeTool": {
         "marker_changed": "拖动或按键改变读数时给出量测组、方位和海里数。",

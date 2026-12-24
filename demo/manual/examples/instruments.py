@@ -307,3 +307,27 @@ def vessel_target_card():
     view.source_selected.connect(display)
     display("V17", "AIS")
     return view
+
+
+def six_pack():
+    """让读者用固定表位扫读飞行状态，并在同一时刻核对姿态、速度和转弯。
+
+    默认只读。按方向键移动表位焦点，回车放大当前表，按 Esc 返回原位。放大前后共用时间戳。
+
+    固定相对表位。任一控件失效不挤占相邻位置。
+    """
+    from InstructionX_UIKit.components import FlightFrame, SixPack
+
+    view = SixPack()
+    view.resize(960, 600)
+    view.set_config(show_labels=True, zoomable=True)
+    frame = FlightFrame(
+        airspeed={"ias": 120},
+        attitude={"pitch": 5, "roll": 15},
+        baro_altitude={"altitude": 4500, "pressure_mode": "QNH", "pressure_setting": 1013},
+        turn={"turn_indication": 0.6, "slip": 0.2, "turn_rate": 1.8},
+        heading={"heading": 82, "selected_heading": 100, "reference": "M"},
+        climb={"vertical_speed": 500, "selected_rate": 1000},
+    )
+    view.set_frame(frame)
+    return view
