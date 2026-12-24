@@ -101,7 +101,54 @@ def check_b04():
     print("[通过] B04 导航显示 ND")
 
 
+def check_b08():
+    page = _create("B08")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    engine = view.instrument("engines")
+    alerts = view.instrument("alerts")
+    assert view.selected_engine()=="L" and view.selected_alert()=="W13"
+    seen,ack = [],[]
+    view.alert_selected.connect(seen.append)
+    alerts.ack_requested.connect(ack.append)
+    before = alerts.data()["events"]
+    for key in (Qt.Key_Down,Qt.Key_Return):
+        QTest.keyClick(view,key)
+    assert seen==["A24"] and not ack and alerts.data()["events"] is before
+    assert view._open_event=="A24"
+    QTest.keyClick(view,Qt.Key_Escape)
+    box = view._columns(view._layout()[0])["R"]
+    QTest.mouseClick(view,Qt.LeftButton,pos=box.center().toPoint())
+    assert view.selected_engine()=="R" and view._open_engine=="R" and not grab(view).isNull()
+    lab.choices.setCurrentIndex(1)
+    assert engine._at("L","egt")[0] is None and engine._at("R","egt")[0]==692
+    lab.choices.setCurrentIndex(2)
+    assert view.selected_engine()=="R" and engine._at("R","n1")[0]==81.7
+    assert view.selected_alert()=="A24"
+    lab.choices.setCurrentIndex(3)
+    assert view.selected_alert() is None and engine._at("L","egt")[0]==684
+    lab.choices.setCurrentIndex(4)
+    assert view.selected_engine() is None and view.selected_alert()=="W13"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(primary="EGT",secondary="EGT")
+    view.set_config(primary="OIL",secondary="N1",engine_count=1)
+    lab.restore()
+    view.setFixedSize(view.minimumSizeHint())
+    grab(view)
+    for i in range(6):
+        QTest.keyClick(view,Qt.Key_Down)
+        rows = list(view._rows(view._layout()[1]))
+        assert rows[0]=="W13" and view.selected_alert() in rows
+    assert not ack
+    delete(page)
+    print("[通过] B08 发动机与机组告警显示")
+
+
 def main():
+    check_b08()
     check_b04()
 
 
