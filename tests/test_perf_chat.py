@@ -4,15 +4,13 @@
 import sys
 import traceback
 from pathlib import Path
-# 在公式工作线程启动前加载 mock，避免 Windows 下与 Matplotlib 同时
-# 首次导入原生模块，导致最后一项在进入断言前阻塞。
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QProcess
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -503,6 +501,6 @@ if __name__ == "__main__":
     hub = MathRenderHub._instance
     if hub is not None:
         hub.shutdown(15)
-        assert not hub._worker.is_alive(), "对话测试退出时公式线程仍未停止"
+        assert hub._worker.state() == QProcess.NotRunning, "对话测试退出时公式进程仍未停止"
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)

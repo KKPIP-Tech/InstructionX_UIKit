@@ -10,13 +10,53 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QProcess, QThread
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.code_editor import MarkdownEditor
 from InstructionX_UIKit.components.math_render import MathRenderHub
 from InstructionX_UIKit.mermaid import MermaidRenderHub
 from InstructionX_UIKit.theme import ThemeManager
+
+
+def wait_for(app, ready):
+    deadline = time.monotonic() + 35
+    while not ready() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert ready(), "等待公式结果超时"
+
+
+def check_recovery(app, hub):
+    """中断正在处理的请求，校验完成信号、去重、重启和错误回退。"""
+    completions = []
+
+    def record(key):
+        completions.append((key, QThread.currentThread() == app.thread()))
+
+    connection = hub.image_ready.connect(record)
+    try:
+        worker = hub._worker
+        assert worker.state() == QProcess.Running
+        for _ in range(3):
+            hub.request("interrupted", "x+1", "red", 12)
+            hub.request("invalid", r"\nosuchfunction{x}", "red", 12)
+            hub.request("valid", r"\frac{x}{2}", "blue", 12)
+        # 同一轮事件内发出请求并中断，不依赖导入耗时或定时器竞争。
+        hub._dispatch.stop()
+        hub._next()
+        assert hub._current == "interrupted"
+        worker.kill()
+        wait_for(app, lambda: not hub._pending)
+        assert completions == [("interrupted", True), ("invalid", True), ("valid", True)]
+        assert not hub._queue and hub._current is None and not hub._watchdog.isActive()
+        assert hub.is_failed("interrupted") and hub.is_failed("invalid")
+        assert hub.get("valid") and hub.get("valid").devicePixelRatio() == 2
+        assert worker.state() == QProcess.Running and worker.processId()
+        assert "matplotlib" not in sys.modules
+        print("[通过] 渲染进程中断后继续清空队列，无效公式不阻塞后续图片，完成信号仅在界面线程分发一次")
+    finally:
+        hub.image_ready.disconnect(connection)
 
 
 def main():
@@ -38,18 +78,19 @@ def main():
     hub = MathRenderHub.instance()
     try:
         key = next(iter(preview._pending_math))
-        deadline = time.monotonic() + 35
-        while preview._pending_math and time.monotonic() < deadline:
-            app.processEvents()
-            time.sleep(0.01)
+        wait_for(app, lambda: not preview._pending_math)
         image = hub.get(key)
         assert not preview._pending_math and image and not image.isNull()
         assert image.devicePixelRatio() == 2 and image.hasAlphaChannel()
-        assert "matplotlib" in sys.modules
+        assert "matplotlib" not in sys.modules
+        pid = hub._worker.processId()
+        assert pid and pid != os.getpid() and hub._worker.state() == QProcess.Running
         editor.set_markdown("# 复用相同公式\n\n$x^2 + y^2$")
         assert not preview._pending_math and preview._math_hub is hub
         assert MermaidRenderHub._instance is None
-        print("[通过] 从源码切回预览才加载首个公式，透明双倍像素与缓存复用正常")
+        assert hub._worker.processId() == pid
+        print("[通过] 从源码切回预览才启动本地公式进程，透明双倍像素与缓存复用正常")
+        check_recovery(app, hub)
 
         editor.set_markdown("```mermaid\ngraph LR\nA-->B")
         assert MermaidRenderHub._instance is None
@@ -66,6 +107,8 @@ def main():
         editor.deleteLater()
         app.sendPostedEvents(None, QEvent.DeferredDelete)
         hub.shutdown(10)
+        assert hub._worker.state() == QProcess.NotRunning
+        assert not hub._pending and not hub._dispatch.isActive() and not hub._watchdog.isActive()
 
 
 if __name__ == "__main__":

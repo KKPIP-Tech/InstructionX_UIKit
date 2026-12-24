@@ -63,7 +63,7 @@ def assert_eq(actual, expected, msg=""):
         raise AssertionError(f"{msg} 期望 {expected!r}，实际 {actual!r}")
 
 
-from PySide6.QtCore import QCoreApplication, QElapsedTimer, QEvent  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QElapsedTimer, QEvent, QProcess  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
@@ -900,12 +900,12 @@ def _():
     ])
 
 
-@check("独立脚本退出前等待公式线程停止")
+@check("独立脚本退出前等待公式进程停止")
 def _():
     hub = MathRenderHub._instance
     assert_true(hub is not None, "闭合公式应当使用公式服务")
     hub.shutdown(10)
-    assert_true(not hub._worker.is_alive(), "公式线程在测试结束后仍存活")
+    assert_true(hub._worker.state() == QProcess.NotRunning, "公式进程在测试结束后仍存活")
 
 
 print("\n==== test_fix_mdstream ====")
