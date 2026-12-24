@@ -12,6 +12,21 @@ from PySide6.QtGui import QGuiApplication, QPaintEvent, QPainter, QRegion
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
+from ..i18n import tr
+from .base import Instrument
+
+
+def report_failure(surface, key, reason):
+    """每个视口只上报一次。设备未给出原因时，按当前仪表文案和语言取值。"""
+    if surface._failed:
+        return
+    surface._failed = True
+    message = str(reason) if reason is not None else ""
+    if not message:
+        owner = surface.parentWidget()
+        message = owner._text(key) if isinstance(owner, Instrument) else tr(surface, "instrument." + key)
+    surface.failed.emit(message)
+
 
 class LayeredViewport:
     """透明标注和背景视口各自处理绘制，输入与焦点仍归原控件。"""
@@ -40,7 +55,8 @@ class LayeredViewport:
     def _fallback(self, reason):
         if self._viewport is None:
             return
-        logging.getLogger(__name__).warning("%s 视口回退软件绘制，%s", type(self).__name__, reason)
+        logging.getLogger(__name__).warning(
+            "%s", tr(self, "instrument.viewport_fallback", component=type(self).__name__, reason=reason))
         for part in (self._viewport, self._foreground):
             part.hide()
             part.deleteLater()

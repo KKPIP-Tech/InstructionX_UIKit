@@ -20,7 +20,7 @@ from shiboken6 import isValid
 
 from .drawing import ink
 from .echo import EchoGrid, PolarView
-from .viewport import SurfaceUpdate
+from .viewport import SurfaceUpdate, report_failure
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,9 +201,7 @@ class EchoSurface(QRhiWidget):
         self.setFocusPolicy(Qt.NoFocus)
 
     def _fail(self, reason=None):
-        if not self._failed:
-            self._failed = True
-            self.failed.emit(str(reason or "回波视口初始化失败"))
+        report_failure(self, "echo_init_failed", reason)
 
     def showEvent(self, event):
         super().showEvent(event)

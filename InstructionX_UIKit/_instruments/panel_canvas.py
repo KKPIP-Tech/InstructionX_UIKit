@@ -11,7 +11,7 @@ from shiboken6 import isValid
 
 from .._canvas_labels import window_labels
 from .drawing import ink
-from .viewport import SurfaceUpdate
+from .viewport import SurfaceUpdate, report_failure
 
 
 class _DialPainter:
@@ -267,9 +267,7 @@ class PanelSurface(QCanvasPainterWidget):
         return enabled
 
     def _fail(self, reason=None):
-        if not self._failed:
-            self._failed = True
-            self.failed.emit(str(reason or "仪表设备不可用"))
+        report_failure(self, "panel_unavailable", reason)
 
     def paint(self, ctx):
         if self._failed:

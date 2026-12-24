@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 
+from ..i18n import tr
 from ..theme import T
 from .base import PanelInstrument
 from .drawing import ink, label, pen
@@ -53,7 +54,8 @@ class CanvasPanel:
         surface = self._panel_surface
         if surface is None:
             return
-        logging.getLogger(__name__).warning("%s 面板回退软件绘制，%s", type(self).__name__, reason)
+        logging.getLogger(__name__).warning(
+            "%s", tr(self, "instrument.panel_fallback", component=type(self).__name__, reason=reason))
         self._panel_surface = None
         for child in self._surface_parts():
             child._panel_surface = None
