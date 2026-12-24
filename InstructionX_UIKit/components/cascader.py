@@ -22,7 +22,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
 
-from ..i18n import default_text, resolve, watch
+from ..i18n import default_text, resolve, tr, watch
 from ..theme import T, set_property, _INPUT_HEIGHTS
 from ._mixin import SizeMixin
 
@@ -84,8 +84,9 @@ class Cascader(SizeMixin, QWidget):
         watch(self)
 
     def _retranslate(self):
-        if not self._path:
-            self._button.setText(resolve(self, self._placeholder))
+        text = (tr(self, "cascader.separator").join(self._labels) if self._path
+                else resolve(self, self._placeholder))
+        self._button.setText(text)
         self._update_min_width()
 
     # ------------------------------------------------------------------
@@ -131,7 +132,7 @@ class Cascader(SizeMixin, QWidget):
             nodes = hit.get("children") or []
         self._path = list(values)
         self._labels = labels
-        self._button.setText(" / ".join(labels))
+        self._retranslate()
         if emit:
             self.pathChanged.emit(list(self._path))
         return True
@@ -140,7 +141,7 @@ class Cascader(SizeMixin, QWidget):
         """清空选中，恢复占位文案。"""
         self._path = []
         self._labels = []
-        self._button.setText(resolve(self, self._placeholder))
+        self._retranslate()
 
     def _apply_trigger_style(self) -> None:
         """触发按钮的实例级 QSS：左对齐 + 与下拉框一致的左内边距。
@@ -176,7 +177,7 @@ class Cascader(SizeMixin, QWidget):
         宽度随字号档与数据自动伸缩，取代原先写死的 180px 裸数字。
         """
         fm = self._button.fontMetrics()
-        texts = [resolve(self, self._placeholder)]
+        texts = [resolve(self, self._placeholder), self._button.text()]
         for node in self._options:
             texts.append(str(node.get("label", node.get("value"))))
         text_w = max((fm.horizontalAdvance(t) for t in texts), default=0)
@@ -224,5 +225,5 @@ class Cascader(SizeMixin, QWidget):
     def _select(self, trail: list) -> None:
         self._path = [v for v, _l in trail]
         self._labels = [l for _v, l in trail]
-        self._button.setText(" / ".join(self._labels))
+        self._retranslate()
         self.pathChanged.emit(list(self._path))

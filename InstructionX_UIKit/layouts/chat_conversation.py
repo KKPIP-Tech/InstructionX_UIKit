@@ -878,7 +878,7 @@ class ChatConversation(QWidget):
                 elapsed = end - st["created"]
             if elapsed is not None:
                 parts.append(tr(self, "chat.elapsed", elapsed=elapsed))
-        return " · ".join(parts)
+        return tr(self, "chat.separator").join(part for part in parts if part)
 
     # ------------------------------------------------------------------ 气泡操作
     def _on_bubble_action(self, bubble: _Bubble, action: str) -> None:

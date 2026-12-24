@@ -367,4 +367,8 @@ MESSAGES = {
     "mermaid.failed": ("mermaid 渲染失败: {error}", "Mermaid rendering failed: {error}"),
     "mermaid.unknown": ("未知错误", "Unknown error"),
     "mermaid.invalid_result": ("mermaid 结果反序列化失败: {result}", "Cannot decode the Mermaid result: {result}"),
+    "chat.separator": (" · ", " · "),
+    "cascader.separator": (" / ", " / "),
+    "pagination.ellipsis": ("…", "…"),
+    "pagination.number": ("{page}", "{page}"),
 }

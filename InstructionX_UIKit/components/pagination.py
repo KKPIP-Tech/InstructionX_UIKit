@@ -221,6 +221,8 @@ class Pagination(QWidget):
         if self._total_label is not None:
             self._total_label.setText(tr(self, "pagination.total", count=self._total))
         self._refresh_jump_suffix()
+        for widget in self._page_widgets:
+            self._set_page_label(widget)
         if self._combo is not None:
             for index in range(self._combo.count()):
                 size = self._combo.itemData(index)
@@ -345,6 +347,19 @@ class Pagination(QWidget):
             w.deleteLater()
         self._page_widgets = []
 
+    def _set_page_label(self, widget):
+        page = widget._pg_value
+        if page is None:
+            text = tr(self, "pagination.ellipsis")
+            minimum = self._box_height() + self._layout.spacing()
+        else:
+            text = tr(self, "pagination.number", page=page)
+            minimum = self._box_height()
+        widget.setText(text)
+        widget.ensurePolished()
+        width = widget.fontMetrics().horizontalAdvance(text) + int(T("space.2"))
+        widget.setFixedWidth(max(minimum, width))
+
     def _sync_page_buttons(self) -> None:
         """页码按钮序列与目标序列对齐：结构相同原位更新，不同重建。"""
         items = self._page_items(self._current, self.page_count())
@@ -358,24 +373,21 @@ class Pagination(QWidget):
                                  else "false")
             return
         self._drop_page_widgets()
-        box = self._box_height()
         for p in items:
             if p is None:
-                dots = QLabel("…", self)
+                dots = QLabel(self)
+                dots.setTextFormat(Qt.PlainText)
                 set_property(dots, "role", "tertiary")
-                # 省略号占「一个页码按钮 + 一个间距」的宽度，整行节奏与
-                # 有页码时完全一致，不会因为省略号把后面的页码挤歪
-                dots.setFixedWidth(box + self._layout.spacing())
                 dots.setAlignment(Qt.AlignCenter)
                 dots._pg_value = None
+                self._set_page_label(dots)
                 self._page_widgets.append(dots)
                 continue
             btn = QToolButton(self)
-            btn.setText(str(p))
             btn._pg_value = p
             set_property(btn, "uikPg", "page")
             set_property(btn, "size", self._size)
-            self._apply_box(btn)
+            self._set_page_label(btn)
             set_property(btn, "current",
                          "true" if p == self._current else "false")
             btn.setCursor(Qt.PointingHandCursor)
