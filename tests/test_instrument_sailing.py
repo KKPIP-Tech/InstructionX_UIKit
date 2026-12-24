@@ -176,7 +176,40 @@ def check_m30():
     print("[通过] M30 压载泵阀与管路状态")
 
 
+def check_m35():
+    page = _create("M35")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.observation_inspected.connect(events.append)
+    assert view._bearing() == 120 and view._direction() == "from"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._parts()[0].center().toPoint())
+    assert view._details and events == ["from"]
+    QTest.keyClick(view, Qt.Key_Escape)
+    view.set_config(time_zone="UTC-07:00")
+    assert view._format("observed_at").startswith("07:32:00")
+    lab.choices.setCurrentIndex(1)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events == ["from", "to"] and view._bearing() == 300
+    QTest.keyClick(view, Qt.Key_Escape)
+    lab.choices.setCurrentIndex(2)
+    assert view._bearing() is None and view._value("height") == 2.4 and view._value("period") == 8.2
+    view.set_data(dict(view.data(), angle=Reading(90, reference="M")))
+    assert view._bearing() is None
+    view.set_config(show_crests=False)
+    view.set_data(dict(view.data(), angle=-2, direction="to"))
+    assert view._bearing() == 358
+    with TestCase().assertRaises(ValueError):
+        view.set_config(time_zone="UTC+24:00")
+    delete(page)
+    print("[通过] M35 波高、波向与周期")
+
+
 def main():
+    check_m35()
     check_m30()
     check_m24()
     check_m21()
