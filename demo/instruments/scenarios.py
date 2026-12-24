@@ -383,4 +383,8 @@ def alternatives(code, initial):
         return (("无位置报告", {"calls": [initial["calls"][0]]}),
                 ("同一台号多次呼叫", {"calls": [dict(row, mmsi="001234567") for row in initial["calls"]]}),
                 ("清空本地记录", {"calls": []}))
+    if code == "R12":
+        return (("右坡度", {"roll": 19, "pitch": -2}), ("画面晚到", {"surface_id": "late"}),
+                ("视场失配", {"surface_id": "mismatch"}), ("停用配准", {"registered": False}),
+                ("姿态单轴失效", {"roll": None}))
     return ()

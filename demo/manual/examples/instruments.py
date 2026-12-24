@@ -2375,3 +2375,23 @@ def dsc_call_log():
              pos=(37.84, -122.39)),
     ]))
     return view
+
+
+def synthetic_vision_view():
+    """接入外部合成视景画面，并向用户说明当前视场、参考姿态和画面对齐状态。
+
+    Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。
+
+    视景超时或不同步时撤背景，保留有效的独立飞行数据。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import SyntheticVisionView
+    from demo.instruments.scene_provider import SceneProvider
+
+    view = SyntheticVisionView()
+    view.resize(680, 360)
+    view.set_provider(SceneProvider(view))
+    view.set_config(fallback="attitude", max_skew_ms=100)
+    view.set_view_state(dict(surface_id="SVS", pose_at=datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc),
+                             fov=60, pitch=3, roll=0, registered=True))
+    return view

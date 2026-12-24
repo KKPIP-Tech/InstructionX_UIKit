@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R12": ("合成视景 SVS", "Synthetic vision"),
+    "instrument.R12.surface_id": ("视景编号", "Surface id"),
+    "instrument.R12.pose_at": ("位姿时刻", "Pose at"),
+    "instrument.R12.fov": ("水平视场", "Horizontal field of view"),
+    "instrument.R12.pitch": ("俯仰", "Pitch"),
+    "instrument.R12.roll": ("坡度", "Roll"),
+    "instrument.R12.registered": ("配准状态", "Registered"),
+    "instrument.svs_aligned": ("已对齐", "Aligned"),
+    "instrument.svs_unaligned": ("未配准", "Unregistered"),
+    "instrument.svs_hidden": ("视景已关闭", "Scene off"),
+    "instrument.svs_sim": ("模拟视景", "Simulated view"),
     "instrument.M44": ("数字选择性呼叫记录（DSC）", "Digital selective calling log"),
     "instrument.M44.calls": ("呼叫记录", "Calls"),
     "instrument.dsc_kind": ("呼叫类型", "Call type"),

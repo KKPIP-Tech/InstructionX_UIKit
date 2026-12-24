@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from math import atan2, ceil, degrees, floor, hypot, sqrt
+from math import atan2, ceil, degrees, floor, hypot, radians, sqrt, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument
+from .._instruments.surface import ExternalView
+from .._instruments.readouts import readout, split
 from .._instruments.channels import Channels, finite, member, sequence
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
@@ -2980,3 +2982,194 @@ class RadarZoneLayer(DataLayer):
                                   (self._text("R19.version"), str(version) if version is not None else self._text("blank"))])
         p.fillRect(foot, ink("bg.base"))
         label(p, foot, self._summary(), "instrument.draft" if self._draft else "text.primary", "sm")
+
+
+class SyntheticVisionView(ExternalView):
+    """外部合成视景与独立姿态。按同一份视场、位姿和设备像素比验证画面。"""
+
+    registration_changed = Signal(bool, arguments=["registered"])
+    _title = "R12"
+    _fields = {"surface_id": "str", "pose_at": "datetime", "fov": "deg", "pitch": "deg", "roll": "deg", "registered": "bool"}
+    _defaults = {"fallback": "attitude", "max_skew_ms": 100, "request_timeout_ms": 2500}
+    _choices = {"fallback": ("attitude", "blank")}
+    _limits = {"max_skew_ms": (0, 86400000), "request_timeout_ms": (1, 300000)}
+    _preferred = (680, 364)
+    _minimum = (286, 226)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._visible_scene = True
+        self._aligned = self._refreshing_scene = False
+        self._announced = False
+        self._read_registration = False
+        super().__init__(parent, clock=clock)
+
+    def is_registered(self) -> bool:
+        """当前画面已通过配准，且视景层可见。"""
+        return self._aligned
+
+    def scene_visible(self) -> bool:
+        """读取本地视景开关。与宿主配准标志独立。"""
+        return self._visible_scene
+
+    def set_scene_visible(self, visible: bool) -> None:
+        """本地隐藏视景时立即撤图并取消未完成请求，显示时重新核验。"""
+        self._check_thread()
+        if self._visible_scene != bool(visible):
+            self._visible_scene = bool(visible)
+            self._request()
+
+    def _layout_scene(self):
+        area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
+        wide = area.width() >= 494
+        if wide:
+            return split(area, 4, side=172, breakpoint=494)
+        area.adjust(0, 30, 0, 0)
+        return split(area, 3, breakpoint=494)
+
+    def _synchronized(self, *stamps):
+        times = [s.astimezone(timezone.utc) for s in stamps if s is not None]
+        return not times or (max(times)-min(times)).total_seconds()*1000 <= self._config["max_skew_ms"]
+
+    def _pose(self):
+        pitch = self._value("pitch", trusted=True)
+        roll = self._value("roll", trusted=True)
+        if (pitch is not None and abs(pitch) <= 90 and roll is not None
+                and self._synchronized(*(self._channels.readings[k].sampled_at for k in ("pitch", "roll")))):
+            return pitch, roll
+
+    def _prepare_request(self):
+        if not self._visible_scene:
+            return None, "svs_hidden"
+        for key in self._fields:
+            if self.quality(key) != "valid":
+                return None, self.quality(key)
+        if not self._value("registered"):
+            return None, "svs_unaligned"
+        if (not self._value("surface_id") or not .01 <= self._value("fov") < 180
+                or abs(self._value("pitch")) > 90):
+            return None, "invalid"
+        state = self._request_fields(self._layout_scene()[0].size().toSize().toTuple())
+        state.update({key: self._value(key, trusted=True) for key in self._fields})
+        if not self._synchronized(state["pose_at"], state["sampled_at"],
+                                  *(r.sampled_at for r in self._channels.readings.values())):
+            return None, "time_skew"
+        return ViewState(state), None
+
+    def _validate_surface(self, state, registration):
+        if not isinstance(registration, Mapping):
+            return "view_mismatch"
+        status = registration.get("status", "ok")
+        if status != "ok":
+            return status if status in ("no_license", "stale", "uncovered", "no_surface") else "view_mismatch"
+        if registration.get("registered") is not True:
+            return "svs_unaligned"
+        for key in ("surface_id", "size", "fov", "pitch", "roll"):
+            value = registration.get(key)
+            if key in ("fov", "pitch", "roll") and not finite(value):
+                return "view_mismatch"
+            if value != state[key]:
+                return "view_mismatch"
+        pose = registration.get("pose_at")
+        if not isinstance(pose, datetime) or pose.utcoffset() is None:
+            return "view_mismatch"
+        if not self._synchronized(pose, state["pose_at"], state["sampled_at"], registration.get("sampled_at"),
+                                  *(r.sampled_at for r in self._channels.readings.values())):
+            return "time_skew"
+        return "ok"
+
+    def _request(self):
+        # 同步返回的新视景不会在中间等待态多发一对配准丢失、恢复事件。
+        self._refreshing_scene = True
+        try:
+            super()._request()
+        finally:
+            self._refreshing_scene = False
+            self._surface_changed()
+
+    def _surface_changed(self):
+        self._aligned = self._surface is not None and self._surface_status == "ok"
+        if not self._refreshing_scene and self._announced != self._aligned:
+            self._announced = self._aligned
+            self.registration_changed.emit(self._aligned)
+
+    def _status(self):
+        if not self._visible_scene:
+            return self._text("svs_hidden")
+        return self._text("svs_aligned" if self._aligned else self._surface_status)
+
+    def _summary(self):
+        return " · ".join([self._text("svs_sim"), self._status(),
+                           *(self._describe(k) for k in ("surface_id", "pose_at", "fov", "pitch", "roll"))])
+
+    def focusNextPrevChild(self, next):
+        """首次向前跳转检查配准信息，再次跳转继续窗口内的键盘导航。"""
+        if next and self.hasFocus() and not self._read_registration:
+            self._read_registration = True
+            self.update()
+            return True
+        return super().focusNextPrevChild(next)
+
+    def focusOutEvent(self, event):
+        self._read_registration = False
+        super().focusOutEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Space and not event.isAutoRepeat():
+            self.set_scene_visible(not self._visible_scene)
+        elif event.key() == Qt.Key_Escape and self._read_registration:
+            self._read_registration = False
+            self.update()
+        else:
+            super().keyPressEvent(event)
+
+    def _attitude(self, p, face, pitch, roll):
+        extent = hypot(face.width(), face.height())
+        fov = self._value("fov", trusted=True)
+        fov = fov if fov is not None and 1 <= fov < 180 else 60
+        y = face.width()*.5*tan(radians(pitch))/tan(radians(fov*.5))
+        y = max(-extent, min(extent, y))
+        p.save()
+        p.translate(face.center())
+        p.rotate(-float(roll % 360))
+        p.fillRect(QRectF(-extent, -extent, extent*2, extent+y), ink("instrument.sky"))
+        p.fillRect(QRectF(-extent, y, extent*2, extent-y), ink("instrument.ground"))
+        p.setPen(pen("instrument.horizon", 2))
+        p.drawLine(QPointF(-extent, y), QPointF(extent, y))
+        p.restore()
+
+    def _draw(self, p, area):
+        face, cells, wide = self._layout_scene()
+        pose = self._pose()
+        with clipped(p, face):
+            if self._aligned:
+                p.drawImage(face, self._surface)
+            elif pose and self._config["fallback"] == "attitude":
+                self._attitude(p, face, *pose)
+            else:
+                p.fillRect(face, ink("bg.muted"))
+                label(p, face, self._status(), "text.secondary", weight="medium")
+            if pose and (self._aligned or self._config["fallback"] == "attitude"):
+                c = face.center()
+                size = min(face.width(), face.height())
+                for role, width in (("instrument.outline", 6), ("instrument.airframe", 3)):
+                    p.setPen(pen(role, width))
+                    for side in (-1, 1):
+                        x = size*side
+                        p.drawPolyline(QPolygonF([c+QPointF(x*.28, 0), c+QPointF(x*.10, 0),
+                                                  c+QPointF(x*.10, size*.048)]))
+                    p.drawPoint(c)
+            if self._read_registration:
+                plate = QRectF(face.x(), face.bottom()-54, face.width(), 54)
+                p.fillRect(plate, ink("bg.elevated", .96))
+                label(p, plate.adjusted(2, 0, -2, -27), self._format("surface_id")+"  ·  "+self._status(),
+                      "text.primary", "sm", weight="medium")
+                label(p, plate.adjusted(2, 27, -2, 0), self._format("pose_at"), "text.secondary", "sm")
+        head = cells.pop(0) if wide else QRectF(8, 4, area.width()-16, 30)
+        role = "instrument.actual" if self._aligned else "instrument.draft"
+        if wide:
+            label(p, head.adjusted(0, 0, 0, -head.height()*.5), self._text("svs_sim"), "text.secondary", "sm")
+            label(p, head.adjusted(0, head.height()*.5, 0, 0), self._status(), role, "title.md", weight="semibold")
+        else:
+            label(p, head, self._text("svs_sim")+"  ·  "+self._status(), role, weight="semibold")
+        for key, box in zip(("fov", "pitch", "roll"), cells):
+            readout(self, p, box, key, wide=False)
