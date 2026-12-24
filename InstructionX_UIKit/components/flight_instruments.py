@@ -2264,3 +2264,76 @@ class TurbineSpeed(IndexedSelection, DataInstrument):
             label(p, QRectF(box.x(), center.y()-r*.42, box.width(), r*.54),
                   prefix+speed, role, "title.lg" if r < 82 else "display", weight="semibold")
         label(p, QRectF(box.x(), box.bottom()-24, box.width(), 24), detail, "instrument.draft", "sm")
+
+
+class TurbineTemperature(DataInstrument):
+    """温度表。阶段和测点对应的限制由同帧数据提供，可逐测点指定量程。"""
+
+    _title = "A32"
+    _fields = {"engine": "str", "probe": "str", "temperature": "celsius", "phase": "str", "limit": "celsius?"}
+    _defaults = {"max_c": 1000, "step_c": 100, "probe_ranges": {}}
+    _limits = {"max_c": (1, 1.e6), "step_c": (.01, 1.e6)}
+    _preferred = (534, 288)
+    _minimum = (256, 196)
+
+    def _validate_config(self, candidate):
+        probes = candidate["probe_ranges"]
+        if not isinstance(probes, Mapping):
+            raise ValueError("测点配置需为映射")
+        for pair in ((candidate["max_c"], candidate["step_c"]), *probes.values()):
+            if (not isinstance(pair, tuple) or len(pair) != 2 or not all(finite(x) for x in pair)
+                    or not .01 <= pair[1] <= pair[0] <= 1.e6 or pair[0]/pair[1] > 180):
+                raise ValueError("请提供温度上限和正步长，每圈最多 180 个主刻度")
+
+    def _range(self):
+        probe = self._value("probe", trusted=True)
+        return self._config["probe_ranges"].get(probe, (self._config["max_c"], self._config["step_c"]))
+
+    def _limit(self):
+        if not all(self._value(key, trusted=True) for key in ("engine", "probe", "phase")):
+            return None
+        return self._value("limit", trusted=True)
+
+    def _summary(self):
+        return super()._summary()+" · "+self._text("range")+f" 0–{self._range()[0]:g} "+self._unit("temperature")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _draw(self, p, area):
+        pad = T("layout.gutter")
+        face, cells, wide = split(area.adjusted(pad, pad, -pad, -pad), 3)
+        maximum, step = self._range()
+        engine = self._format("engine")+" · "+self._format("probe")
+        value = self._value("temperature", trusted=True)
+        if not self._value("engine", trusted=True) or not self._value("probe", trusted=True):
+            value = None
+        limit = self._limit()
+        prefix = "↑ " if value is not None and value > maximum else "↓ " if value is not None and value < 0 else ""
+        readout(self, p, cells[0], "temperature", caption=engine, role="instrument.actual",
+                value=prefix+self._format("temperature"), wide=wide)
+        readout(self, p, cells[1], "phase", wide=wide)
+        readout(self, p, cells[2], "limit", value=self._text("blank") if limit is None else None,
+                role="instrument.draft", wide=wide)
+        count = max(1, int(maximum/step+1.e-8))
+        if not wide:
+            bar = QRectF(face.x()+14, face.center().y()-4, face.width()-28, 8)
+            rail(p, bar, value, 0, maximum, limit=limit)
+            label(p, face.adjusted(0, 0, 0, -face.height()*.65), engine, weight="medium")
+            label(p, face.adjusted(0, face.height()*.62, 0, 0), f"0 – {maximum:g} "+self._unit("temperature"),
+                  "text.secondary", "sm")
+            return
+        center = face.center()
+        r = min(face.width(), face.height())/2-7
+        gauge(p, center, r, value, 0, maximum, limit=limit, start=-126, sweep=252, count=count*2,
+              major=2, needle=True, zone=True, tick_fraction=count*step/maximum)
+        stride = max(1, round(count/5))
+        for i in range(0, count+1, stride):
+            angle = -126+252*i*step/maximum
+            point = polar(center, r*.68, angle)
+            label(p, disc(point, 24), f"{i*step:g}", "text.secondary", "sm")
+        text = self._format("temperature") if value is not None else self._text("blank")
+        stamp = QRectF(center.x()-r*.45, center.y()+r*.16, r*.9, r*.28)
+        p.fillRect(stamp, ink("bg.muted"))
+        label(p, stamp, prefix+text, "instrument.actual", "title.md", weight="semibold")
+        label(p, stamp.translated(0, r*.33), self._format("probe"), weight="medium")

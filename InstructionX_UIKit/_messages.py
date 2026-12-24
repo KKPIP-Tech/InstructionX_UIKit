@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A32": ("涡轮温度（EGT/ITT/TGT）", "Turbine temperature"),
+    "instrument.A32.engine": ("发动机", "Engine"),
+    "instrument.A32.probe": ("测点", "Probe"),
+    "instrument.A32.temperature": ("温度", "Temperature"),
+    "instrument.A32.phase": ("运行阶段", "Phase"),
+    "instrument.A32.limit": ("阶段上限", "Limit"),
     "instrument.A31": ("涡轮转子转速（N1/N2/Ng）", "Turbine speed"),
     "instrument.A31.engine": ("发动机", "Engine"),
     "instrument.A31.rotors": ("转子", "Rotors"),

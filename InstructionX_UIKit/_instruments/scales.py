@@ -35,7 +35,7 @@ def rail(p, bar, value, low, high, *, bands=(), limit=None, role="instrument.act
 
 
 def gauge(p, center, r, value, low, high, *, limit=None, start=-104, sweep=208,
-          count=20, major=5, role="instrument.actual", needle=False, zone=False):
+          count=20, major=5, role="instrument.actual", needle=False, zone=False, tick_fraction=1.):
     """圆弧分度表。跨度、刻度和限值来自本次绘制的配置。"""
     if r < 12:
         return
@@ -55,7 +55,7 @@ def gauge(p, center, r, value, low, high, *, limit=None, start=-104, sweep=208,
             p.drawEllipse(center, 3, 3)
         elif angle > start:
             arc(p, center, r, start, angle-start, role, 6)
-    ticks(p, center, r-5, start, sweep, count, major, length=min(10, r*.14), minor=r > 57)
+    ticks(p, center, r-5, start, sweep*tick_fraction, count, major, length=min(10, r*.14), minor=r > 57)
     if limit is not None and low <= limit <= high:
         angle = bearing(limit)
         if zone and limit < high:
