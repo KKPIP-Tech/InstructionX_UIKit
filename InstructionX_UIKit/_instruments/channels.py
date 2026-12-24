@@ -22,7 +22,7 @@ _UNITS = {
     "deg_min": "°/min", "m_s": "m/s", "cm_s": "cm/s", "ft_min": "ft/min", "s": "s",
     "ms": "ms", "h": "h", "hz": "Hz", "khz": "kHz", "mhz": "MHz", "kg": "kg", "l": "L",
     "l_h": "L/h", "m3": "m³", "m3_h": "m³/h", "pct": "%", "rpm": "rpm", "celsius": "°C",
-    "hpa": "hPa", "psi": "psi", "v": "V", "a": "A", "kw": "kW", "kn_force": "kN",
+    "hpa": "hPa", "inhg": "inHg", "psi": "psi", "v": "V", "a": "A", "kw": "kW", "kn_force": "kN",
     "kn_m": "kN·m", "n_m": "N·m",
 }
 
