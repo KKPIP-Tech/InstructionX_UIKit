@@ -74,7 +74,58 @@ def check_b01():
     print("[通过] B01 经典六联表")
 
 
+def check_b03():
+    page = _create("B03")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import ConningDisplay
+    now = 0.
+    g = ConningDisplay(clock=lambda: now)
+    base = dict(view.frame())
+    def update(number, cog, sog, hdg=85, stw=7.2):
+        fresh = lambda v, k: Reading(v, source="GNSS", channel=k, sequence=number, ttl_s=2)
+        g.set_frame(base | {
+            "heading": {"heading": hdg, "course_over_ground": fresh(cog, "cog"),
+                        "heading_ref": "T", "course_ref": "T"},
+            "speed": {"speed_through_water": stw, "speed_over_ground": fresh(sog, "sog"),
+                      "sog_source": "GNSS", "stw_source": "LOG"},
+        })
+    heading, speed = g.instrument("heading"), g.instrument("speed")
+    update(1, 97, 8.4, 84, 7.1)
+    now = 1.9
+    update(1, 97, 8.4)
+    assert heading._value("course_over_ground") == 97
+    now = 2.1
+    g.refresh_data()
+    assert heading.quality("course_over_ground") == speed.quality("speed_over_ground") == "stale"
+    assert heading._value("heading") == 85 and speed._value("speed_through_water") == 7.2
+    now = 2.5
+    update(3, 98, 8.5)
+    now = 2.7
+    update(2, 40, 3)
+    assert heading._value("course_over_ground") == 98
+    assert speed._value("speed_over_ground") == 8.5
+    assert g.frame()["speed"]["speed_over_ground"].received_at == 2.5
+    g.set_frame(base | {"speed": {"speed_over_ground": 0},
+                        "heading": {"heading": 84, "course_over_ground": Reading(40, quality="invalid")}})
+    assert speed._value("speed_over_ground") == 0 and heading.angle_difference() is None
+    assert g.instrument("depth")._value("depth") == 3.2
+    assert g.instrument("rudder")._value("actual") == 6
+    delete(g)
+    view.set_config(orientation="north_up", show_order=False)
+    assert not view.instrument("rudder").config()["show_order"]
+    assert view.instrument("heading").config()["card_up"] == "north"
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.instrument("heading")._inspect == "course_over_ground"
+    delete(page)
+    print("[通过] B03 操船综合显示")
+
+
 def main():
+    check_b03()
     check_b01()
 
 
