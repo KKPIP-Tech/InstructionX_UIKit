@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B09": ("飞机系统综览", "Aircraft systems display"),
+    "instrument.B09.page": ("页面", "Page"),
+    "instrument.B09.fuel": ("燃油", "Fuel"),
+    "instrument.B09.controls": ("飞控", "Controls"),
+    "instrument.B09.pressure": ("增压", "Pressure"),
+    "instrument.B09.hydraulic": ("液压", "Hydraulic"),
+    "instrument.B09.electric": ("电气", "Electric"),
+    "instrument.B09.focus": ("选中设备", "Focus"),
+    "instrument.B09.load": ("负载", "Load"),
+    "instrument.B09.faults": ("关联告警", "Faults"),
     "instrument.C10": ("多设备对比", "Channel comparison"),
     "instrument.C10.metric": ("测量项", "Metric"),
     "instrument.C10.unit": ("单位", "Unit"),

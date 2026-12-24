@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "AircraftSystemsDisplay": {"device_selected": "用方向键沿连接线查看相邻节点，回车展开来源与关联告警。开关只反映上游状态，不能在图上操作。"},
     "ChannelComparison": {"channel_selected": "用上下键逐行浏览，点击设备可突出该行便于对照。切换列表次序后仍以设备编号保留选择。"},
     "InstrumentEventLog": {"seek_requested": "点选行查看事件详情，左右键切换相邻事件，回车向宿主请求定位源时刻。晚到记录保留接收时间。"},
     "BatteryMonitor": {"pack_selected": "只读。按左右键轮换电池组并同步刷新单位和来源。点击余时可查看估算时间，失效后不延续旧预测。"},
