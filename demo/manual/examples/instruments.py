@@ -1018,3 +1018,19 @@ def anchor_watch_plot():
                       "at": start+timedelta(minutes=i)})
     view.set_data({"anchor": (31., 122.), "radius": 80, "track": track, "outside": False})
     return view
+
+
+def docking_velocity():
+    """分辨船舶整体的进退方向，以及船艏和船艉是否在向同一侧横移。
+
+    点击测点或用上下键依次聚焦，突出对应箭头及测点名称。各通道只读，切换不影响速度基准。
+
+    艏艉可向相反方向移动。缺失单个测点时仅隐藏对应箭头。
+    """
+    from InstructionX_UIKit.components import DockingVelocity
+
+    view = DockingVelocity()
+    view.resize(598, 314)
+    view.set_config(positive="ahead_starboard", vector_scale=3)
+    view.set_data({"surge": 18, "bow": 9, "stern": -5, "reference": "ground"})
+    return view

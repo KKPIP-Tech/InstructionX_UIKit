@@ -132,4 +132,7 @@ def alternatives(code, initial):
                 ("上游报告越界", {"track": [*initial["track"][:-1], dict(initial["track"][-1],
                                           pos=(31.0008, 122.00012))], "outside": True}),
                 ("新锚位无定位", {"anchor": (31.002, 122.003), "track": [], "outside": None}))
+    if code == "M17":
+        return (("艏艉反向", {"bow": -6, "stern": 12, "surge": 0}), ("艉测点失效", {"stern": None}),
+                ("切换对水", {"reference": "water", "surge": -7}))
     return ()

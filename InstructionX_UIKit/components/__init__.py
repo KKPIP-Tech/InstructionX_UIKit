@@ -55,6 +55,7 @@ from .flight_instruments import LandingGear
 from .marine_instruments import VoyageLegTable
 from .marine_instruments import WheelOverIndicator
 from .marine_instruments import AnchorWatchPlot
+from .marine_instruments import DockingVelocity
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation
