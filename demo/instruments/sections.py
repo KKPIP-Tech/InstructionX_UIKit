@@ -2,7 +2,7 @@
 """多图层手册按可见范围创建示例，首次定位前只保留标题和正文空间。"""
 
 from PySide6.QtCore import QEvent, QPoint, QTimer, Qt
-from PySide6.QtWidgets import QScrollArea
+from PySide6.QtWidgets import QScrollArea, QWidget
 from shiboken6 import isValid
 
 from InstructionX_UIKit.theme import T
@@ -20,6 +20,9 @@ class LayerSection(Card):
         self._area = None
         self._check = QTimer(self, singleShot=True)
         self._check.timeout.connect(self._visible)
+        self._focus = QTimer(self, singleShot=True)
+        self._focus.timeout.connect(self._reveal)
+        self._settle = False
         if deferred:
             # 给仪表、操作栏和代码块预留位置，跳过本节时不请求地图或创建设备表面。
             controls = 4*T("layout.control.h.md")+6*T("layout.card.gap")
@@ -35,9 +38,48 @@ class LayerSection(Card):
         content, self._pending = self._pending, None
         self._detach()
         self.setMinimumHeight(0)
-        self.setFocusPolicy(Qt.NoFocus)
         populate(self, *content)
+        self._order()
+        self.setFocusPolicy(Qt.NoFocus)
         self.updateGeometry()
+
+    def _order(self):
+        # 运行时创建的控件默认排到整个主窗口末尾，在原有章节位置依次插回。
+        previous = self if self.focusPolicy() & Qt.TabFocus else None
+        for index in range(self.layout().count()):
+            root = self.layout().itemAt(index).widget()
+            if root is None:
+                continue
+            for child in (root, *root.findChildren(QWidget)):
+                # 下拉列表属于独立弹窗，不能插入手册主窗口的 Tab 顺序。
+                if child.focusPolicy() & Qt.TabFocus and child.window() is self.window():
+                    child.installEventFilter(self)
+                    if previous is not None:
+                        QWidget.setTabOrder(previous, child)
+                    previous = child
+        self._last = previous
+
+    def _reveal(self):
+        widget = self.focusWidget()
+        if widget is None or not self.isVisible() or not widget.hasFocus():
+            return
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is None:
+            return
+        bar = area.verticalScrollBar()
+        gap = T("layout.page.pad")
+        if widget is getattr(getattr(self, "live", None), "toggle", None):
+            bar.setValue(self.mapTo(area.widget(), QPoint()).y()-gap)
+        else:
+            top = widget.mapTo(area.widget(), QPoint()).y()
+            end = top+widget.height()+gap-area.viewport().height()
+            bar.setValue(min(top-gap, max(end, bar.value())))
+        if self._settle:
+            # 新建代码区先按实际宽度折行，再复核从章节末尾进入的焦点位置。
+            self._settle = False
+            self._focus.start(0)
 
     def _detach(self):
         self._check.stop()
@@ -71,9 +113,15 @@ class LayerSection(Card):
         if self._pending:
             self.prepare_example()
             if live := getattr(self, "live", None):
-                live.toggle.setFocus(event.reason())
+                target = self._last if event.reason() == Qt.BacktabFocusReason else live.toggle
+                target.setFocus(event.reason())
+                self._settle = True
+                self._focus.start(0)
 
     def eventFilter(self, obj, event):
+        if (event.type() == QEvent.FocusIn and event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+                and getattr(self, "_focus", None) is not None and isValid(self._focus)):
+            self._focus.start(0)
         if (event.type() in (QEvent.Move, QEvent.Resize) and getattr(self, "_pending", None)
                 and isValid(self._check)):
             self._check.start(0)
