@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、131 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、132 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、169 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、170 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2011,6 +2011,16 @@ kind 支持 waypoint 和 wind，船速矢量相对所选目标轴顺时针为正
 - `source_inspected(source_id: str)`。点击或用上下键选择来源查看采样时刻和质量。更换查看行不会切换主用罗经，不可比时列明原因。
 
 采样时刻必须带时区。max_skew_ms 为含端点的最大时间差，quality 使用 valid、suspect、stale、invalid 或 missing。检查选中行只发出 source_inspected。
+
+#### VerticalProfile · 垂直剖面 VSD（R09）
+
+沿活动航路或当前航迹查看前方地形、飞机高度与航路点约束在垂直方向上的关系。
+
+- 使用 `set_data(DataMap)` 发布 `distance:nm[], terrain:ft?[], path:ft[], own_alt:ft, constraints:{at:nm, alt:ft}[], datum:str, basis:str`。
+- 用 `set_config(range_nm=40, show_path=True)` 配置显示。
+- `station_selected(distance_nm: float)`。拖动或左右键平移剖面游标，联动航图中的对应点。切换航路和航迹时重置距离起点。
+
+station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会复位至首个可信站位。各高度的 Reading.reference 如不为空，必须与 datum 一致。
 
 ## 5. 布局用法
 

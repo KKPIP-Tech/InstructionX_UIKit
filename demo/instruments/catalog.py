@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R09": ("vertical_profile", "VerticalProfile", "垂直剖面 VSD", ("R08", "B04")),
     "M46": ("heading_source_monitor", "HeadingSourceMonitor", "多罗经航向比对", ("M01", "M06")),
     "M36": ("sailing_vmg", "SailingVmg", "有效航速（VMG）", ("M02", "M07", "M09")),
     "M32": ("marine_inclinometer", "MarineInclinometer", "电子倾斜仪与横摇周期", ("M03",)),

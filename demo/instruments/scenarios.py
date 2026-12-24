@@ -166,4 +166,8 @@ def alternatives(code, initial):
                     dict(initial["sources"][2], at=initial["sources"][2]["at"].replace(second=2)),
                     initial["sources"][3]]}),
                 ("外部切换主用", {"primary": "GYRO2"}))
+    if code == "R09":
+        return (("切换航迹基线", {"basis":"track", "path":[6200]*21, "constraints":[]}),
+                ("高程基准冲突", {"terrain": Reading(initial["terrain"], reference="AGL")}),
+                ("中段缺测", {"terrain": [*initial["terrain"][:6], *([None]*8), *initial["terrain"][14:]]}))
     return ()
