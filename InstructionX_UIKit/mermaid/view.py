@@ -843,7 +843,7 @@ class MermaidView(QWidget):
 
     def _report_failure(self, detail):
         self.render_failed.emit(tr(self, "mermaid.failed",
-                                   error=detail or tr(self, "mermaid.unknown")))
+                                   error=tr(self, "mermaid.unknown") if detail is None else detail))
 
     # ---- 滚轮放行：普通滚轮转发宿主，Ctrl+wheel 放行 WebEngine ----
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
@@ -903,7 +903,7 @@ class MermaidView(QWidget):
             return
         if hub.is_failed(key):
             self._natural = QSize()
-            self._report_failure(hub.last_error(key))
+            self._report_failure(hub._error_for(key, self))
             return
         hub.request(key, self._code, style, pt)
 
@@ -915,7 +915,7 @@ class MermaidView(QWidget):
         img = hub.get(key)
         if img is None:
             self._natural = QSize()
-            self._report_failure(hub.last_error(key))
+            self._report_failure(hub._error_for(key, self))
             return
         self._on_canvas_image(key)
 
