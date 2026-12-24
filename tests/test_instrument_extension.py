@@ -134,7 +134,39 @@ def check_a16():
     print("[通过] A16 大气温度表（OAT/SAT/TAT）")
 
 
+def check_a19():
+    page = _create("A19")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    assert view.relative_bearing("ADF1") == -36 and view.relative_bearing("VOR2") == 50
+    base = dict(view.data())
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == ["VOR2"] and "JEN" in view._summary() and "132° M" in view._summary()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["ADF1"].center().toPoint())
+    assert events[-1] == "ADF1" and "KQ" in view._summary()
+    view.set_data(base | {"bearings": [Reading(46, reference="T"), 132]})
+    assert view.relative_bearing("ADF1") is None and view.relative_bearing("VOR2") == 50
+    lab.choices.setCurrentIndex(1)
+    assert view.relative_bearing("ADF1") is None and view.relative_bearing("VOR2") == 50
+    lab.choices.setCurrentIndex(2)
+    assert view.relative_bearing("VOR2") is None and "132° M" == view._angle_text("VOR2")
+    lab.choices.setCurrentIndex(3)
+    assert view.relative_bearing("ADF1") == 3 and view.relative_bearing("VOR2") == -8
+    view.set_config(needle_styles=("double", "single"))
+    assert not grab(view).isNull()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(needle_styles=("double", "double"))
+    delete(page)
+    print("[通过] A19 双针无线电磁指示器（RMI）")
+
+
 def main():
+    check_a19()
     check_a16()
     check_a15()
     check_a13()
