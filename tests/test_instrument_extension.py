@@ -237,7 +237,38 @@ def check_a25():
     print("[通过] A25 音频选择与内话（ACP）")
 
 
+def check_a28():
+    page = _create("A28")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["R"] and view._item("R", "targets")[0] == 85
+    for i in (1, 2):
+        lab.choices.setCurrentIndex(i)
+        assert "85" not in view._summary() and "82.8" in view._summary()
+        assert view._item("R", "targets")[0] is None
+    lab.choices.setCurrentIndex(3)
+    assert view._scale() == 320 and "172 kt" in view._summary()
+    assert view._text("speed_target") in view._summary()
+    view.set_data(dict(view.data()) | {"actual": [170, Reading(80, unit="%")]})
+    assert view._item("R", "actual")[0] is None and view._item("L", "actual")[0] == 170
+    view.set_config(show_actual=False, speed_max=None)
+    assert view._scale() is None and not grab(view).isNull()
+    lab.restore()
+    view.set_selected_id("R")
+    view.set_data(dict(view.data()) | {"ids": ["R", "L"]})
+    assert view.selected_id() == "R" and "83.2" in view._summary()
+    delete(page)
+    print("[通过] A28 自动油门与推力模式（A/T）")
+
+
 def main():
+    check_a28()
     check_a25()
     check_a22()
     check_a19()
