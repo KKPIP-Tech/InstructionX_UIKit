@@ -70,9 +70,23 @@ def _check_thread():
 
 
 def _parents(obj):
+    # 无父级弹窗沿锚点继续查找文案，保持 Qt 顶层窗口的所有权不变。
+    visited = None
     while obj is not None:
         yield obj
-        obj = QObject.parent(obj)
+        parent = QObject.parent(obj)
+        if parent is None:
+            binding = getattr(obj, "_uik_i18n", None)
+            if binding is not None and binding.anchor is not None:
+                if visited is None:
+                    visited = set()
+                if binding in visited:
+                    return
+                visited.add(binding)
+                parent = binding.anchor()
+                if parent is not None and not isValid(parent):
+                    return
+        obj = parent
 
 
 def locale_for(obj):
@@ -143,6 +157,8 @@ class _Binding(QObject):
         self.applied_locale = None
         self.properties = {}
         self.methods = []
+        self.anchor = None
+        self.popups = None
         target._uik_i18n = self
         _bindings.add(self)
         target.installEventFilter(self)
@@ -175,6 +191,8 @@ class _Binding(QObject):
                 getattr(target, "set" + prop[0].upper() + prop[1:])(value)
                 if not isValid(target):
                     return
+
+    def update_content(self, target):
         for method in self.methods:
             getattr(target, method)()
             if not isValid(target):
@@ -197,6 +215,29 @@ def _binding(target):
         if _scopes:
             _observe_parents(target)
     return current
+
+
+def bind_anchor(popup, anchor):
+    """弹窗无显式父级时跟随锚点。两端均为弱引用，允许重复弹出和更换锚点。"""
+    if QObject.parent(popup) is not None:
+        return
+    binding = _binding(popup)
+    previous = binding.anchor() if binding.anchor is not None else None
+    if previous is anchor:
+        return
+    if previous is not None and isValid(previous):
+        old = getattr(previous, "_uik_i18n", None)
+        if old is not None and old.popups is not None:
+            old.popups.discard(binding)
+    binding.anchor = None
+    if anchor is not None and not any(obj is popup for obj in _parents(anchor)):
+        owner = _binding(anchor)
+        if owner.popups is None:
+            owner.popups = WeakSet()
+        owner.popups.add(binding)
+        binding.anchor = ref(anchor)
+    if _scopes:
+        retranslate(popup)
 
 
 def bind_locale(target):
@@ -236,7 +277,25 @@ def retranslate(root: QObject | None = None) -> None:
     """在界面线程更新已有控件，适用于外部容器重新挂载后的主动刷新。"""
     _check_thread()
     _check_root(root)
-    bindings = tuple(_bindings) if root is None else root.findChildren(_Binding)
+    if root is None:
+        bindings = tuple(_bindings)
+    else:
+        bindings = root.findChildren(_Binding)
+        # 只访问属于该范围的弹窗，嵌套弹窗按相同规则展开。
+        seen = set(bindings)
+        for owner in bindings:
+            if not isValid(owner) or not owner.popups:
+                continue
+            for binding in tuple(owner.popups):
+                if binding in seen or not isValid(binding):
+                    continue
+                popup = binding.parent()
+                if popup is not None and QObject.parent(popup) is None:
+                    children = popup.findChildren(_Binding)
+                    bindings.extend(children)
+                    seen.update(children)
+    # 先更新 Qt 属性，再让容器按子项的新文字重排。不依赖弱集合的遍历顺序。
+    pending = []
     for binding in bindings:
         if not isValid(binding):
             continue
@@ -244,6 +303,11 @@ def retranslate(root: QObject | None = None) -> None:
         if target is None or not isValid(target):
             continue
         binding.update_texts(target)
+        if binding.methods:
+            pending.append((binding, target))
+    for binding, target in pending:
+        if isValid(binding) and isValid(target):
+            binding.update_content(target)
 
 
 def _changed(binding):

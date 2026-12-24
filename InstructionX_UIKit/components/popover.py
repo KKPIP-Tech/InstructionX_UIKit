@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from InstructionX_UIKit._shadow import PathShadow, shadow_inset
 from InstructionX_UIKit._screen import window_screen
+from InstructionX_UIKit.i18n import bind_anchor, watch
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 from ._popup_anchor import PopupAnchor
@@ -194,6 +195,8 @@ class Popover(QWidget):
         self._stop_enter_animation()
         self._requested = placement
         self._anchor_ref = weakref.ref(anchor)
+        bind_anchor(self, anchor)
+        watch(self, "_reposition")
         pos = self._position_for(anchor, placement)
         self.move(pos)
         # 先置透明再显示：慢机上避免 show 后闪一帧全不透明

@@ -20,7 +20,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from ..i18n import watch
+from ..i18n import bind_anchor, watch
 from ..theme import T, ThemeManager
 from ._popup_stack import PopupStackEntry, WRAP_FLAGS
 from .alert import ICON_D, ICON_GAP, _type_icon
@@ -84,6 +84,7 @@ class Message(QWidget):
             raise ValueError(
                 f"未知提示类型: {type!r}，应为 {self.TYPES} 之一")
         self._anchor = anchor
+        bind_anchor(self, anchor)
         # 锚点销毁时同步清理：退出活动列表并关闭自身，避免后续
         # 对死包装器调用 mapToGlobal 抛 RuntimeError。
         anchor.destroyed.connect(self._on_anchor_destroyed)
