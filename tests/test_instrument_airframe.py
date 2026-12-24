@@ -65,7 +65,40 @@ def check_a30():
     print("[通过] A30 三轴配平指示（TRIM）")
 
 
+def check_a31():
+    page = _create("A31")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.details_changed.connect(lambda key, opened: seen.append((key, opened)))
+    view.set_selected_id("N2")
+    assert view.selected_id() == "N2" and "15000 rpm" in view._summary()
+    QTest.keyClick(view, Qt.Key_Enter)
+    assert seen[-1] == ("N2", False)
+    QTest.mouseMove(view, view._boxes()["N1"].center().toPoint())
+    assert view.selected_id() == "N1" and view._expanded
+    lab.choices.setCurrentIndex(1)
+    assert view._at("N2","speeds") == (114, "valid")
+    lab.choices.setCurrentIndex(2)
+    assert view._at("N1","speeds")[0] is None and view._at("N2","speeds")[0] == 88.1
+    view.set_selected_id("N2")
+    lab.choices.setCurrentIndex(3)
+    assert view.selected_id() == "Ng" and "14000 rpm" in view._summary()
+    assert not view._expanded
+    lab.restore()
+    view.resize(256, 220)
+    assert len(view._boxes()) == 2 and view._boxes()["N1"].bottom() < view._boxes()["N2"].top()
+    view.set_data(dict(view.data()) | {"rotors": ["N1", "N1"]})
+    assert view.selected_id() is None
+    delete(page)
+    print("[通过] A31 涡轮转子转速（N1/N2/Ng）")
+
+
 def main():
+    check_a31()
     check_a30()
 
 
