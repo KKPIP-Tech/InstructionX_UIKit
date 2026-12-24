@@ -73,7 +73,37 @@ def check_m20():
     print("[通过] M20 动力定位偏移（DP）")
 
 
+def check_m21():
+    page = _create("M21")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit._instruments.channels import member
+    assert member(Reading(8, unit="kN"), "kn_force", 0) == (8, "valid")
+    assert member(Reading(8, unit="kn"), "kn_force", 0) == (None, "invalid")
+    assert member(Reading(8, unit="kN"), "kt", 0) == (None, "invalid")
+    assert member(Reading(8, unit="kn"), "kt", 0) == (8, "valid")
+    assert view._excess("L3") and not view._excess("L2")
+    events = []
+    view.line_selected.connect(events.append)
+    a, b = view._ropes()["L2"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=((a+b)*.5).toPoint())
+    assert events == ["L2"] and "76" in view._summary()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._expanded
+    lab.choices.setCurrentIndex(1)
+    assert view._number("L2", "load") is None and view._number("L2", "peak") == 76
+    assert view.selected_id() == "L2" and not view._excess("L2")
+    lab.choices.setCurrentIndex(2)
+    assert view._number("L1", "load") == 0 and not grab(view).isNull()
+    delete(page)
+    print("[通过] M21 系泊缆张力")
+
+
 def main():
+    check_m21()
     check_m20()
 
 
