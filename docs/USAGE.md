@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、99 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、100 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、137 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、138 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1671,6 +1671,16 @@ rotation 接收 cw 或 ccw。valid=False 仅使本轴反馈失效，车令仍可
 - `ack_requested(event_id: str)`。上下键选事件，回车展开记录。选中确认按钮后只发出确认意图，收到宿主反馈才更新确认时间。
 
 每个事件使用唯一 id。按 source、raised、ack、cleared 和 state 接收外部结果，event_changed 同步报告记录变化。request_ack() 只发送意图，宿主可以回填确认时间或用 release_ack(key) 释放失败请求。事件从快照移除不代表解除。支持 sort_by 为 priority、time 或 input。
+
+#### GnssStatus · 卫星定位与完整性（C03）
+
+对照卫星几何分布、参与解算数量和精度，判断当前定位方式与外部完整性状态。
+
+- 使用 `set_data(DataMap)` 发布 `fix:str, used:int, accuracy:m?, correction:str, integrity:str, satellites:{id:str, az:deg, el:deg, used:bool}[]?`。
+- 用 `set_config(show_sky=True, show_unused=True)` 配置显示。
+- `satellite_selected(sat_id: str)`。只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。
+
+天顶位于中心，水平仰角位于外圈。satellite_position(key) 返回逻辑像素坐标，未知位置不绘制。用 selected_id()、set_selected_id(key) 核对选中对象。
 
 ## 5. 布局用法
 

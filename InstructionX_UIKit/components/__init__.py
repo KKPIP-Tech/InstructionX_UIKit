@@ -31,6 +31,7 @@ from .marine_instruments import CrossTrackError
 from .marine_instruments import PropulsionMonitor
 from .instrument_controls import TargetSelector
 from .instrument_controls import AlertList
+from .instrument_controls import GnssStatus
 from .alert import Alert
 from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool

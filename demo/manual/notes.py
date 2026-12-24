@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "GnssStatus": {"satellite_selected": "只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。"},
     "AlertList": {"event_changed": "同步报告事件编号及变化前后的状态，确认与解除独立更新。",
                     "event_selected": "选择一个告警编号时发出，不更改来源状态。",
                     "ack_requested": "上下键选事件，回车展开记录。选中确认按钮后只发出确认意图，收到宿主反馈才更新确认时间。"},

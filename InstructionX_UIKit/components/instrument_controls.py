@@ -11,7 +11,8 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 
 from .._instruments.base import DataInstrument
 from .._instruments.channels import finite, member, sequence
-from .._instruments.indexed import RecordRows
+from .._instruments.indexed import IndexedSelection, RecordRows
+from .._instruments.readouts import readout
 from .._instruments.drawing import arc, bearing_distance, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.model import DataMap, Reading
 from ..theme import T
@@ -517,3 +518,120 @@ class AlertList(RecordRows, DataInstrument):
                   "text.secondary", "sm", align=Qt.AlignLeft)
         else:
             label(p, row, key+" · "+self._timestamp(key, "ack"), "text.secondary", align=Qt.AlignLeft)
+
+
+class GnssStatus(IndexedSelection, DataInstrument):
+    """天顶在盘心，地平线在外圈。定位模式、完整性和统计值均由解算来源提供。"""
+
+    satellite_selected = Signal(str, arguments=["sat_id"])
+    _title = "C03"
+    _fields = {"fix": "str", "used": "int", "accuracy": "m?", "correction": "str",
+               "integrity": "str", "satellites": "record[]?"}
+    _defaults = {"show_sky": True, "show_unused": True}
+    _id_column = "satellites"
+    _record_key = "id"
+    _selection_signal = "satellite_selected"
+    _preferred = (600, 322)
+    _minimum = (268, 230)
+
+    def _identifiers(self):
+        for key, i in super()._identifiers():
+            item = self._value("satellites")[i]
+            used = member(item.get("used"), "bool", self._now(), trusted=True)[0]
+            if self._config["show_unused"] or used:
+                yield key, i
+
+    def _configured(self, previous):
+        self._changed(None)
+        self._accessible()
+
+    def _sky(self):
+        gap = T("layout.inline.gap")
+        region = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        edge = min(region.width()*.48, region.height()) if self._config["show_sky"] and self.width() >= 492 else 0
+        center = QPointF(region.x()+edge/2, region.center().y())
+        return center, max(0., edge/2-32), region.adjusted(edge+gap if edge else 0, 0, 0, 0)
+
+    def satellite_position(self, key: str) -> QPointF | None:
+        """取得盘上卫星的逻辑坐标。无有效方位、仰角或天空图时返回 None。"""
+        angle, a = self._at(key, "az", "deg")
+        elevation, e = self._at(key, "el", "deg")
+        center, radius, _ = self._sky()
+        if not radius or a != "valid" or e != "valid" or not 0 <= elevation <= 90:
+            return None
+        return polar(center, radius*(90-elevation)/90, angle)
+
+    def _selected_info(self):
+        key = self._selected
+        if key is None:
+            return self._text(self.quality("satellites") if self.quality("satellites") != "valid" else "empty")
+        used, state = self._at(key, "used", "bool")
+        usage = self._text("in_solution" if used else "excluded") if state == "valid" else self._text(state)
+        return " · ".join((key, self._text("sv_az")+" "+self._cell(key, "az", "deg"),
+                           self._text("sv_el")+" "+self._cell(key, "el", "deg"), usage))
+
+    def _summary(self):
+        return super()._summary() + " · " + self._selected_info()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            hits = []
+            for key in self._index:
+                point = self.satellite_position(key)
+                if point is not None:
+                    distance = (event.position()-point).manhattanLength()
+                    if distance < self._hit_size()*.72:
+                        hits.append((distance, key))
+            if hits:
+                self.set_selected_id(min(hits)[1])
+                return
+            if event.position().y() > self.height()-self._hit_size()-8:
+                self._step(1)
+                return
+        DataInstrument.mousePressEvent(self, event)
+
+    def _draw(self, p, area):
+        center, radius, region = self._sky()
+        if radius:
+            p.setBrush(ink("bg.muted"))
+            p.setPen(pen("border.strong"))
+            p.drawEllipse(disc(center, radius))
+            for angle, key in enumerate(("north", "east", "south", "west")):
+                label(p, disc(polar(center, radius+24, angle*90), 12), self._text(key), "text.secondary",
+                      "sm", weight="semibold")
+            p.setPen(pen("border.strong"))
+            p.setBrush(Qt.NoBrush)
+            for fraction in (1/3, 2/3):
+                p.drawEllipse(disc(center, radius*fraction))
+            for angle in range(0, 360, 45):
+                p.drawLine(center, polar(center, radius, angle))
+            for key in sorted(self._index, key=lambda k: k == self._selected):
+                pos = self.satellite_position(key)
+                if pos is None:
+                    continue
+                used = self._at(key, "used", "bool")[0]
+                p.setBrush(ink("instrument.actual" if used else "bg.base"))
+                p.setPen(pen("instrument.actual" if used else "text.secondary", 1.5))
+                p.drawEllipse(disc(pos, 13))
+                label(p, disc(pos, 12), key, "bg.base" if used else "text.secondary", "sm", weight="medium")
+                if self._selected == key:
+                    p.setBrush(Qt.NoBrush)
+                    p.setPen(pen("instrument.draft", 2))
+                    p.drawEllipse(disc(pos, 17))
+        foot = max(34, self._hit_size())
+        h = (region.height()-foot)/3
+        for i, key in enumerate(("fix", "accuracy", "used", "correction", "integrity")):
+            w = region.width() if i == 4 else region.width()/2
+            box = QRectF(region.x()+w*(i%2), region.y()+i//2*h, w, h)
+            value = self._format(key)
+            if key == "used" and self._value(key) is not None:
+                count = len(sequence(self._value("satellites")))
+                if count:
+                    value += " / "+str(count)
+            if key == "integrity" and value in ("valid", "invalid", "suspect", "missing", "stale"):
+                value = self._text(value)
+            readout(self, p, box, key, value=value, wide=True,
+                    role="instrument.actual" if key == "accuracy" else "text.primary")
+        box = QRectF(region.x(), region.bottom()-foot, region.width(), foot)
+        p.fillRect(box, ink("primary.subtle"))
+        label(p, box, "‹  "+self._selected_info()+"  ›", "text.primary", "sm", weight="medium")

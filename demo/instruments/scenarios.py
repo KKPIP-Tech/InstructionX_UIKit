@@ -50,4 +50,11 @@ def alternatives(code, initial):
         return (("已解除但未确认", {"events": [dict(rows[0], state="cleared",
                  cleared=rows[0]["raised"].replace(minute=28)), *rows[1:]]}),
                 ("来源断流", {"events": Reading(rows, quality="stale")}))
+    if code == "C03":
+        return (
+            ("低精度", {"accuracy": 26.4, "integrity": "suspect"}),
+            ("推算定位", {"fix": "DR", "accuracy": None, "used": 0, "satellites": []}),
+            ("定位不可用", {"fix": "NO FIX", "used": 0, "accuracy": None, "correction": None,
+                       "integrity": "invalid", "satellites": None}),
+        )
     return ()
