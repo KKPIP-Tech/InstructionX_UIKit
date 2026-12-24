@@ -62,7 +62,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 15 类、107 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 15 类、108 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 「Qt 原生控件」「属性动画」「自绘动画」和「图表与图元」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
 
@@ -268,25 +268,32 @@ Demo 左侧「设计基础 → 图标库」可搜索、按 Regular/Solid 过滤�
 
 ### 3.6 国际化与界面文案
 
-在应用的界面线程调用。省略 `root` 时设置全局默认值，传入窗口、单个控件或布局返回的容器时只影响对应的 Qt 对象树。
+组件上的文字可以单独指定。按钮文案和对话框标题等优先用组件公开的构造参数或 setter。修改内置提示、计数模板或无障碍名称时，在界面线程调用 `set_translations` 即可。手册中打开「设计基础 → 界面文案与国际化」可实时预览。
 
 ```python
-from InstructionX_UIKit import set_language, set_translations, translation_catalog
-from InstructionX_UIKit.components import Empty
+from InstructionX_UIKit import set_translations, translation_catalog
+from InstructionX_UIKit.components import Dialog, TextArea
 
-set_language("en_US")
-panel = Empty()
-set_translations({"empty.description": "No matching files"}, root=panel)
-print(panel.description())  # No matching files
-set_translations(None, root=panel)
-print(panel.description())  # No data
-print(translation_catalog("en_US")["text_area.count"])
+dialog = Dialog(title="保存草稿", ok_text="保存")
+set_translations({"dialog.cancel": "稍后处理"}, root=dialog)
+
+editor = TextArea(show_count=True)
+set_translations({"text_area.count": "已输入 {count} 个字符"}, root=editor)
+editor.setPlainText("草稿")  # 显示「已输入 2 个字符」
+set_translations(None, root=editor)  # 恢复默认计数，保留输入
+
+# 列出可覆盖的键及原始模板，也可传入 "en_US" 查看英文默认值。
+for key, template in translation_catalog().items():
+    if key.startswith("dialog."):
+        print(key, template)
 ```
+
+省略 `root` 时设置应用默认文案。传入窗口、单个控件或布局返回的容器只影响对应的 Qt 对象树。例如 `set_translations({"layout.empty": "拖入文件开始"}, root=panel)` 可替换容器内的默认占位。需要按语言切换时，还可从 `InstructionX_UIKit` 导入以下函数。
 
 - `set_language("zh_CN")` 使用中文。英语及其他非中文地区默认用英文，应用可传入自己的译文。支持 `QLocale`。传入 `None` 恢复父级选择，全局默认使用中文。
 - `translation_catalog(language)` 返回词条副本。使用 `set_translations(mapping, root=...)` 一次替换当前范围的覆盖表。就近覆盖优先，未覆盖项继承父级和全局设置，最后使用所选语言内置文案。传入空字符串可隐藏文字。切换语言保留自定义表，传入 `None` 清除。
 - `translate("text_area.count", root=panel, count=8)` 读取当前文案。模板用命名占位符，允许重排或省略。未知键、错误类型和不支持的占位符在应用前报错。
-- 显式传入的业务文本由宿主管理。已有组件随设置刷新，手动重组外层容器后可调用 `retranslate(root)`。不修改全局 Qt 地区、宿主翻译器或业务数据。
+- 显式传入的业务文本由宿主管理。已有组件随设置刷新，手动重组外层容器后可调用 `retranslate(root)`。不修改全局 Qt 地区、宿主翻译器或业务数据。由 Qt 或操作系统提供的原生菜单和系统对话框沿用宿主翻译器及平台设置。
 
 ## 4. 组件用法
 

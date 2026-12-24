@@ -38,7 +38,7 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **107 topics in 15 categories**. The interface is in Chinese, and search accepts English class, method and signal names.
+The guide covers **108 topics in 15 categories**. The interface is in Chinese, and search accepts English class, method and signal names.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
@@ -122,6 +122,7 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Layout and interaction
 
 - **[Themes](docs/USAGE.md#3-主题系统)** · Style an existing window, browse 1,671 [Iconoir icons](docs/USAGE.md#35-图标iconoir) and try the 33 native Qt controls, including `QDial`.
+- **[UI text](docs/USAGE.md#36-国际化与界面文案)** · Use `set_translations` to change button labels, placeholders and dynamic messages for a single widget. Search for `i18n` in the desktop guide to try it.
 - **[Layouts](docs/USAGE.md#5-布局用法)** · Preview a dashboard at 768 and 390 logical pixels. Use [WorkspaceLayout](docs/USAGE.md#51-workspacelayout-布局模型) to save tab groups and dock positions.
 - **[Motion](docs/USAGE.md#6-动画用法)** · Choose from 28 property animations and 24 custom-painted presets. Start with `fade_in` and `CheckDraw`.
 

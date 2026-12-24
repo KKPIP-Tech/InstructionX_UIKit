@@ -10,8 +10,7 @@ def tokens():
     先调用 ThemeManager.apply()，再读取 T()。动态绘制时每次从当前主题取色，已经生成的位图在 theme_changed 时更新。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
-    from InstructionX_UIKit import set_language, set_translations
-    from InstructionX_UIKit.components import Button, Empty
+    from InstructionX_UIKit.components import Button
     from InstructionX_UIKit.theme import T, ThemeManager
 
     view = QWidget()
@@ -21,10 +20,49 @@ def tokens():
     toggle = Button("切换主题", variant="primary")
     toggle.clicked.connect(ThemeManager.instance().toggle)
     column.addWidget(toggle)
+    return view
+
+
+def i18n():
+    """为单个组件替换默认文字，使用命名占位符显示动态字数。
+
+    编辑文字，观察下方的空态说明和字数提示。点「恢复默认」清除这两个组件的覆盖设置。
+
+    set_translations 只替换 root 范围内的文案表。输入框里的内容由应用管理，清除覆盖会保留已输入的文字。
+    """
+    from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+    from InstructionX_UIKit import set_translations
+    from InstructionX_UIKit.components import Button, Empty, TextArea
+    from InstructionX_UIKit.theme import T
+
+    view = QWidget()
+    column = QVBoxLayout(view)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(T("layout.gutter"))
+    editor = TextArea(placeholder="输入自定义空态说明", show_count=True, parent=view)
+    editor.setPlainText("没有符合条件的文件")
     empty = Empty(parent=view)
-    set_language("en_US", root=empty)
-    set_translations({"empty.description": "No matching files"}, root=empty)
+    apply = Button("应用文案", variant="primary", parent=view)
+    reset = Button("恢复默认", parent=view)
+    actions = QHBoxLayout()
+    actions.setSpacing(T("layout.inline.gap"))
+    actions.addWidget(apply)
+    actions.addWidget(reset)
+    actions.addStretch()
+    column.addWidget(editor)
+    column.addLayout(actions)
     column.addWidget(empty)
+
+    def preview():
+        set_translations({
+            "empty.description": editor.toPlainText(),
+            "text_area.count": "已输入 {count} 个字符",
+        }, root=view)
+
+    editor.textChanged.connect(preview)
+    apply.clicked.connect(preview)
+    reset.clicked.connect(lambda: set_translations(None, root=view))
+    preview()
     return view
 
 
