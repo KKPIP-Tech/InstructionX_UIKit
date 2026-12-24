@@ -98,7 +98,37 @@ def check_a42():
     print("[通过] A42 座舱增压表（CAB PRESS）")
 
 
+def check_a43():
+    page = _create("A43")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == ["B"] and "2960" in view._summary()
+    row = view._boxes()["A"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=row.center().toPoint())
+    assert view._expanded and "P1" in view._summary() and "V1" in view._summary()
+    assert view._path("A") is True
+    view.set_frame(dict(view.frame()) | {"pressure": [0, None], "valve": ["CLOSED", None]})
+    assert view._path("A") is False and view._path("B") is None
+    assert view._status("A", "pressure") == "0 psi"
+    assert view._status("B", "pressure") == view._text("missing")
+    assert view._status("A", "pump") == "ENG"
+    img = grab(view)
+    view.set_config(show_isolation=False)
+    assert img != grab(view)
+    view.set_frame(dict(view.frame()) | {"circuits": ["A", "A"]})
+    assert view.selected_id() is None and not grab(view).isNull()
+    delete(page)
+    print("[通过] A43 液压回路监视（HYD）")
+
+
 def main():
+    check_a43()
     check_a42()
     check_a41()
 
