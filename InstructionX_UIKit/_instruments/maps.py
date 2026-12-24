@@ -6,7 +6,7 @@ from __future__ import annotations
 from math import hypot
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QPainterPath, QPolygonF
+from PySide6.QtGui import QBrush, QPainter, QPainterPath, QPolygonF
 
 from .drawing import clipped, disc, ink, label, marker, pen, polar
 from .layers import LayerHost
@@ -292,7 +292,13 @@ class MapView(LayerHost, ExternalView):
 
     def _base_map(self, p, face):
         p.fillRect(face, ink("bg.muted"))
-        p.fillRect(face, QBrush(ink("instrument.uncovered",.46),Qt.BDiagPattern))
+        # 缺图斜纹锚定在图面逻辑坐标，避免窗口内偏移和分数缩放改变缓存边缘的纹理相位。
+        p.save()
+        try:
+            p.setRenderHint(QPainter.NonCosmeticBrushPatterns)
+            p.fillRect(face, QBrush(ink("instrument.uncovered", .46), Qt.BDiagPattern))
+        finally:
+            p.restore()
         with clipped(p,face):
             p.translate(self._offset)
             if self._surface is not None:
