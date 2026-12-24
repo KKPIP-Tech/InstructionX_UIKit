@@ -17,6 +17,7 @@ from .marine_instruments import MarineSpeed
 from .marine_instruments import RateOfTurn
 from .marine_instruments import Depth
 from .marine_instruments import SteeringMode
+from .radar import VesselTargetCard
 from .alert import Alert
 from .radar import BearingRangeTool
 from .radar import VesselTargetLayer

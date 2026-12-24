@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R05": ("vessel_target_card", "VesselTargetCard", "船舶目标详情", ("R03",)),
     "M05": ("depth", "Depth", "水深仪", ("R21",)),
     "M06": ("steering_mode", "SteeringMode", "操舵模式", ("M04", "B03")),
     "M02": ("marine_speed", "MarineSpeed", "双航速 SOG / STW", ("M01", "B03")),

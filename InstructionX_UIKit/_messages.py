@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R05": ("船舶目标详情", "Vessel target"),
+    "instrument.R05.source": ("来源", "Source"),
+    "instrument.R05.track_id": ("目标编号", "Track id"),
+    "instrument.R05.bearing": ("方位", "Bearing"),
+    "instrument.R05.distance": ("当前距离", "Distance"),
+    "instrument.R05.cpa": ("最近会遇距离 CPA", "Cpa"),
+    "instrument.R05.tcpa": ("距最近点时间 TCPA", "Tcpa"),
+    "instrument.R05.age": ("时龄", "Age"),
+    "instrument.no_prediction": ("无预测", "Unavailable"),
+    "instrument.passed": ("已过最近点", "Passed"),
+    "instrument.unit.min": ("min", "min"),
     "instrument.measurement": ("量测", "Measure"),
     "instrument.ebl": ("方位线", "EBL"),
     "instrument.vrm": ("距圈", "VRM"),

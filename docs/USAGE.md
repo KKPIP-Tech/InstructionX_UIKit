@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、85 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、86 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、123 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、124 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1515,6 +1515,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `marker_changed(key: str, bearing: float, radius_nm: float)`。Tab 选择量测组，左右调角度、上下调距离，Home 复位原点。拖动手柄和键盘操作共享量测模型。
 
 通过 `host.add_layer(BearingRangeTool())` 挂载。`T` 表示真北，`R` 表示相对艏线。`set_marker_visible` 控制单组，`markers()` 返回当前读数。按 Tab 选择组，方向键调整，Home 复位到本船。原点变化触发 `origin_changed`。
+
+#### VesselTargetCard · 船舶目标详情（R05）
+
+查看一艘选中船舶的来源、距离及外部提供的最近会遇数据，识别陈旧报告。
+
+- 使用 `set_data(DataMap)` 发布 `source:str, track_id:str, bearing:deg, distance:nm, cpa:nm?, tcpa:s?, age:s`。
+- 用 `set_config(time_unit="min", bearing_ref="T", digits=2)` 配置显示。
+- `source_selected(track_id: str, source: str)`。点击或用左右键在同一目标的来源间切换，Esc 返回。新目标未带预测时立即清除旧预测区。
+
+`sources` 接受可用来源序列。左右键发送当前目标和请求的来源，宿主负责回填。`tcpa` 为秒，负值表示已过最近点，零和缺测单独显示。
 
 ## 5. 布局用法
 
