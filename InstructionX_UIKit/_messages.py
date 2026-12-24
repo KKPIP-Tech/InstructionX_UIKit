@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B07": ("飞行管理显示与操作面板", "Flight management panel"),
+    "instrument.B07.page": ("页面", "Page"),
+    "instrument.B07.rows": ("航路行", "Rows"),
+    "instrument.B07.scratch": ("暂存区", "Scratch"),
+    "instrument.B07.revision": ("航路版本", "Revision"),
+    "instrument.B07.status": ("执行状态", "Status"),
+    "instrument.submit_route": ("提交校验", "Submit draft"),
+    "instrument.route_left": ("左列", "Left"),
+    "instrument.route_right": ("右列", "Right"),
     "instrument.B05": ("多功能显示 MFD", "Multi-function display"),
     "instrument.B05.page": ("页面", "Page"),
     "instrument.B05.layout": ("布局", "Layout"),

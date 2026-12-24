@@ -162,3 +162,70 @@ class RadarHost(IntentHost):
         view.set_config(editable=self.allow.isChecked())
         self.lab._load()
         self.refresh()
+
+
+class RouteHost(QObject):
+    """本页模拟机对草稿做示例校验，并独立决定何时替换航路快照。"""
+
+    def __init__(self, lab, panel):
+        super().__init__(panel)
+        self.lab = lab
+        self.request = None
+        self.buttons = {}
+        for key, title in (("accepted", "模拟校验"), ("applied", "模拟生效"), ("rejected", "模拟拒绝")):
+            button = self.buttons[key] = Button(title, parent=panel)
+            button.setProperty("result", key)
+            button.clicked.connect(self._respond)
+        panel.layout().addWidget(flow_row(*self.buttons.values()))
+        lab.view.draft_submitted.connect(self._receive)
+        self.refresh()
+
+    def _receive(self, key, text, revision):
+        view = self.lab.view
+        self.request = view.request_id(), key, view.selected_field(), text, revision
+        self.lab.result.setText(f"模拟器收到行 {key} 的草稿 {text}，等待校验版本 {revision}。")
+        self.refresh()
+
+    def refresh(self):
+        view = self.lab.view
+        active = bool(self.request and view.request_id() == self.request[0])
+        for key, button in self.buttons.items():
+            enabled = key == "rejected" or (key == "applied") == (view.edit_state() == "accepted")
+            button.setEnabled(active and enabled)
+
+    def reset(self):
+        self.request = None
+        self.refresh()
+
+    def _respond(self):
+        if not self.request:
+            return
+        from dataclasses import replace
+        from InstructionX_UIKit.components import PanelFrame, Reading
+
+        token, key, column, text, revision = self.request
+        state = self.sender().property("result")
+        view = self.lab.view
+        view.refresh_data()
+        if token != view.request_id():
+            self.refresh()
+            return
+        reason = ""
+        payload = None
+        if state == "accepted" and (not text.strip() or len(text) > 25):
+            state = "rejected"
+            reason = "示例要求输入 1 至 25 个有效字符"
+        if state == "applied":
+            current = view.frame()
+            def revised(field, value):
+                old = current.get(field)
+                return replace(old, value=value) if isinstance(old, Reading) else value
+            rows = [dict(row, **{column: text}) if row["key"] == key else row
+                    for row in view._value("rows", trusted=True)]
+            payload = PanelFrame(dict(current, rows=revised("rows", rows), revision=revised("revision", revision+1),
+                                      status=revised("status", "已生效"), scratch=revised("scratch", "")),
+                                 meta=current.meta)
+        if view.resolve_request(token, state, payload, reason=reason):
+            self.lab.result.setText("本页模拟器 · "+view._status())
+            self.lab._load()
+        self.refresh()

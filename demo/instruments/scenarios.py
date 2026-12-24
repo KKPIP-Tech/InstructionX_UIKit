@@ -312,4 +312,7 @@ def alternatives(code, initial):
         return (("动力单页", {"page": "ENG", "layout": "single"}),
                 ("系统分屏", {"page": "SYS"}), ("图源中断", {"navigation": None}),
                 ("公共告警失联", {"alerts": None}))
+    if code == "B07":
+        return (("外部切换版本", {"revision": 13, "status": "新版已载入", "scratch": ""}),
+                ("版本过期", {"revision": None}), ("仅剩两行", {"rows": initial["rows"][:2]}))
     return ()

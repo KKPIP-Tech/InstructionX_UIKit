@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "FlightManagementPanel.set_frame": "page:str, rows:{key:str, left:str, right:str}[], scratch:str, revision:int, status:str",
     "MultiFunctionDisplay.set_frame": "page:str, layout:str, navigation:B04?, engine:B08?, systems:B09?, alerts:C02",
     "AircraftSystemsDisplay.set_frame": "page:str, fuel:A38?, controls:A41?, pressure:A42?, hydraulic:A43?, electric:A44?, focus:str?, load:pct?, faults:str[]?",
     "ChannelComparison.set_data": "metric:str, unit:str, channels:{id:str, value:float?, state:str}[]",

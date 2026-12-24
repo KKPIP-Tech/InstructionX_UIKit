@@ -80,6 +80,9 @@ class Lab:
             view.space_selected.connect(self._device)
         elif code == "M43":
             view.message_opened.connect(self._opened)
+        elif code == "B07":
+            from .transactions import RouteHost
+            self.host = RouteHost(self, panel)
         elif code == "C05":
             from .timeline import ClockHost
             self.host = ClockHost(self)
