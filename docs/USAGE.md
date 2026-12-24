@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、92 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、94 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、130 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、132 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1601,6 +1601,26 @@ deviation_fraction() 返回有符号的满偏比例。导航源、偏差、满�
 - `selection_changed(engine_id: str)`。点击发动机编号或用左右键选列。框线跟随选择，回车显示该台的限制区间与传感器状态。
 
 每台设备用唯一编号定位。selected_id() 查询当前选择，set_selected_id(key) 按编号切换。限制区间由宿主提供。数组缺项请在对应位置传入 None 或 Reading，后续通道不会前移。
+
+#### Wind · 风向风速（M07）
+
+同时读出风从何处吹来、风速大小，以及读数所依据的风型和参照系。
+
+- 使用 `set_data(DataMap)` 发布 `winds:{kind:str, speed:kt, from_angle:deg, angle_ref:str, speed_ref:str}[]`。
+- 用 `set_config(kind="true", digits=1)` 配置显示。
+- `wind_kind_changed(kind: str)`。点击风型或用左右键选择已有的真风、视风通道。未接入的选项禁用并解释缺少的来源。
+
+available_kinds() 只返回已接入且唯一的 true 和 apparent。按回车查看可用性。angle_ref 传入 T、M 或 R，speed_ref 传入 water 或 ground。
+
+#### Current · 流向流速（M08）
+
+从水流去向和速度判断流动方向，核对测量来源及方位所用的北向基准。
+
+- 使用 `set_data(DataMap)` 发布 `set_angle:deg?, drift:kt, reference:str, source:str`。
+- 用 `set_config(show_streamlines=True, digits=1)` 配置显示。
+- `source_inspected(field: str)`。点击流向读数或按回车查看来源和方位基准。静流时收起方向箭头并保留零速。
+
+点击方向或回车只发出 source_inspected。静流与流速中断分开呈现，不计算风流合成。
 
 ## 5. 布局用法
 

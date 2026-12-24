@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M08": ("流向流速", "Current"),
+    "instrument.M08.set_angle": ("流向 · 去向", "Set angle"),
+    "instrument.M08.drift": ("流速", "Drift"),
+    "instrument.M08.reference": ("方位基准", "Reference"),
+    "instrument.M08.source": ("测量来源", "Source"),
+    "instrument.M07": ("风向风速", "Wind"),
+    "instrument.M07.winds": ("风型通道", "Winds"),
+    "instrument.wind_true": ("真风", "True"),
+    "instrument.wind_apparent": ("视风", "Apparent"),
+    "instrument.wind_ground": ("对地", "Ground"),
+    "instrument.wind_water": ("对水", "Water"),
+    "instrument.wind_type": ("风型", "Wind"),
+    "instrument.wind_from": ("风从", "From"),
+    "instrument.wind_speed": ("风速", "Speed"),
+    "instrument.steady_water": ("静流", "Still"),
     "instrument.A10": ("发动机表组", "Engine cluster"),
     "instrument.A10.ids": ("发动机编号", "Ids"),
     "instrument.A10.n1": ("转速N1", "N1"),

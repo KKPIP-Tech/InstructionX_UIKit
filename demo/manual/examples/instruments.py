@@ -432,3 +432,38 @@ def engine_cluster():
     view.set_frame({"ids": ["L", "R"], "n1": [83.2, 82.8], "egt": [642, 639],
                     "oil": [58, 57], "phase": "CLB"})
     return view
+
+
+def wind():
+    """同时读出风从何处吹来、风速大小，以及读数所依据的风型和参照系。
+
+    点击风型或用左右键选择已有的真风、视风通道。未接入的选项禁用并解释缺少的来源。
+
+    切换真风和视风时同步换标签及数据。标明对地或对水。
+    """
+    from InstructionX_UIKit.components import Wind
+
+    view = Wind()
+    view.resize(520, 282)
+    view.set_config(kind="true", digits=1)
+    view.set_data({"winds": [
+        {"kind": "true", "speed": 14.2, "from_angle": 315, "angle_ref": "T", "speed_ref": "water"},
+        {"kind": "apparent", "speed": 17, "from_angle": 0, "angle_ref": "R", "speed_ref": "ground"},
+    ]})
+    return view
+
+
+def current():
+    """从水流去向和速度判断流动方向，核对测量来源及方位所用的北向基准。
+
+    点击流向读数或按回车查看来源和方位基准。静流时收起方向箭头并保留零速。
+
+    同屏风标来向、流标去向，不能仅靠颜色区分。
+    """
+    from InstructionX_UIKit.components import Current
+
+    view = Current()
+    view.resize(520, 282)
+    view.set_config(show_streamlines=True, digits=1)
+    view.set_data({"set_angle": 62, "drift": 1.8, "reference": "T", "source": "ADCP"})
+    return view
