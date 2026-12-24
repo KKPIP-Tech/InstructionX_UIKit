@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、145 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、146 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、183 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、184 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2218,6 +2218,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `quality_changed(field: str, old: str, new: str)`。只读。聚焦时按小数位读出马赫数和限制标记。移入限值线可查看其机型配置来源。
 
 在 Airspeed 上调用 `set_variant("mach_readout")` 取得同一非窗口句柄。宿主的空速单位不会改变该变体的读数，传入 `set_variant(None)` 恢复空速表。
+
+#### LoadFactor · 法向过载表（G）（A15）
+
+读取机体法向瞬时过载，并对照当前统计时间窗内出现过的正负峰值。
+
+- 使用 `set_data(DataMap)` 发布 `normal_g:float, min_g:float, max_g:float, window:s`。
+- 用 `set_config(scale=(-3,6), show_peaks=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦或悬停峰值线显示统计时长和对应极值。回放时间窗变化后重新读取两端标记。
+
+`normal_g`、`min_g` 和 `max_g` 都是带符号的 g 数值。切换统计窗口、回放或跳转后重新发布峰值，省略时撤下对应标记。
 
 ## 5. 布局用法
 

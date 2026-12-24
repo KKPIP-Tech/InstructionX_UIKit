@@ -3562,3 +3562,105 @@ class MachReadout(DataLayer):
         if self._hover:
             p.fillRect(row, ink("primary.subtle"))
         label(p, row, details, "instrument.draft" if self._hover else "text.secondary", "sm")
+
+
+class LoadFactor(DataInstrument):
+    """按宿主当前统计窗口绘制带符号过载和峰值，不在控件中积累历史。"""
+
+    _title = "A15"
+    _fields = {"normal_g": "float", "min_g": "float", "max_g": "float", "window": "s"}
+    _defaults = {"scale": (-3, 6), "show_peaks": True}
+    _minimum = (218, 192)
+    _preferred = (524, 304)
+    _hover = None
+
+    def _validate_config(self, options):
+        if not interval(options["scale"]):
+            raise ValueError("过载标尺端点应递增")
+
+    def _configured(self, previous):
+        self._hover = None
+        self._accessible()
+
+    def _changed(self, previous):
+        self._hover = None
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is not None and field != "window":
+            return f"{value:+g} "+self._text("unit.g", "g")
+        return super()._format(field)
+
+    def _summary(self):
+        return super()._summary() if self._config["show_peaks"] else self._describe("normal_g")
+
+    def _boxes(self):
+        gap = T("layout.inline.gap")
+        rect = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        wide = rect.width() >= 390 and rect.height() >= 154
+        face = rect.adjusted(0, 0, -min(200, rect.width()*.4), 0) if wide else QRectF()
+        side = rect.adjusted(face.width()+gap, 0, 0, 0) if wide else rect
+        fields = ("normal_g", "max_g", "min_g") if self._config["show_peaks"] else ("normal_g",)
+        step = min(94, side.height()/len(fields))
+        top = side.center().y()-len(fields)*step/2
+        return face, {k: QRectF(side.x(), top+i*step, side.width(), step) for i, k in enumerate(fields)}
+
+    def _peak_lines(self):
+        if not self._config["show_peaks"]:
+            return {}
+        face = self._boxes()[0]
+        r = min(face.width(), face.height())*.45
+        low, high = self._config["scale"]
+        result = {}
+        for key in ("min_g", "max_g"):
+            value = self._value(key, trusted=True)
+            if r > 8 and value is not None and low <= value <= high:
+                angle = -126+252*(value-low)/(high-low)
+                result[key] = (polar(face.center(), r*.82, angle), polar(face.center(), r+5, angle))
+        return result
+
+    def mouseMoveEvent(self, event):
+        best, key = self._hit_size()/2, None
+        for field, (a, b) in self._peak_lines().items():
+            d = event.position()-(a+b)*.5
+            length = hypot(d.x(), d.y())
+            if length < best:
+                best, key = length, field
+        self._hover = key
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = None
+        self.update()
+        super().leaveEvent(event)
+
+    def _draw(self, p, area):
+        face, cells = self._boxes()
+        if not face.isEmpty():
+            c = face.center()
+            r = min(face.width(), face.height())*.45
+            value = self._value("normal_g", trusted=True)
+            lo, hi = self._config["scale"]
+            count = int(hi-lo) if 1 <= hi-lo <= 12 and (hi-lo)%1 == 0 else 6
+            gauge(p, c, r, value, lo, hi, start=-126, sweep=252, count=count*4, major=4, needle=True)
+            for i in range(count+1):
+                if r < 96 and i%2 and i != count:
+                    continue
+                angle = -126+252*i/count
+                pt = polar(c, r*.69, angle)
+                label(p, QRectF(pt.x()-19, pt.y()-11, 38, 22), f"{lo+(hi-lo)*i/count:g}",
+                      "text.secondary", "sm")
+            for key, (a, b) in self._peak_lines().items():
+                p.setPen(pen("instrument.draft", 4 if self._hover == key else 2))
+                p.drawLine(a, b)
+            label(p, QRectF(c.x()-r*.55, c.y()+r*.20, 1.1*r, 32),
+                  self._format("normal_g") if value is not None else self._text(self.quality("normal_g")),
+                  "instrument.actual", "title.md", weight="semibold")
+        for key, row in cells.items():
+            name = self._name(key)
+            if key != "normal_g":
+                name += " / "+(self._format("window") if self.quality("window") == "valid"
+                               else self._text(self.quality("window")))
+            readout(self, p, row, key, wide=True, caption=name, selected=key == self._hover,
+                    role="instrument.actual" if key == "normal_g" else "instrument.draft")

@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A15": ("法向过载表（G）", "Normal load factor"),
+    "instrument.A15.normal_g": ("瞬时过载", "Normal g"),
+    "instrument.A15.min_g": ("最小值", "Min g"),
+    "instrument.A15.max_g": ("最大值", "Max g"),
+    "instrument.A15.window": ("峰值窗口", "Window"),
     "instrument.A13": ("马赫数与限制标记（M）", "Mach number and limit"),
     "instrument.A13.mach": ("马赫数", "Mach"),
     "instrument.A13.limit": ("机型限制", "Limit"),

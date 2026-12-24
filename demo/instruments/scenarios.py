@@ -223,4 +223,8 @@ def alternatives(code, initial):
         return (("已选但失效", {"status": ["FAULT", "ON", "ON", "HEAT"]}),
                 ("防护关闭仍有结冰", {"selected": [False]*4, "status": ["OFF"]*4}),
                 ("探测器断开", {"ice": None}))
+    if code == "A15":
+        return (("负过载", {"normal_g": -.7, "min_g": -.9}),
+                ("回放到较短窗口", {"min_g": .7, "max_g": 1.5, "window": 10}),
+                ("未提供峰值", {"min_g": None, "max_g": None}))
     return ()
