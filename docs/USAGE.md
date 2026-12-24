@@ -1345,6 +1345,7 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - 在 GUI 线程调用。每次发布完整替换。传入 `None` 清空，保留选项。配置先整体验证，未知键抛出 `TypeError`，范围错误抛出 `ValueError`。
 - 字段后缀 `?` 表示可缺省，`[]` 表示有序数组，`point` 是纬度、经度。裸值按字段单位解释。使用 `Reading(value, unit, reference, source, channel, session, sequence, sampled_at, received_at, ttl_s, quality, reason)` 分别指定单位、基准、来源和质量。静态读数可以省略时序。源端 `sampled_at` 必须带时区。接收时间使用同一单调时钟，不能直接相减。
 - 可传字典或不可变 `DataMap`。其他输入载体为 `EchoFrame`、`TargetBatch`、`ViewState`、`FlightFrame`、`VesselFrame` 和 `PanelFrame`。用 `meta=FrameMeta(source=..., session=..., sequence=..., ttl_s=...)` 指定整帧时序。整帧和分路分别到期，历史样本可通过对应读取方法查看。
+- `EchoFrame` 将坐标、回波及有效掩码作为一个发布单元。任何带序号的分路被判为重复、乱序或会话不匹配时整帧丢弃，不推进其他分路序号，也不延长旧帧的时效。建议用一份 `FrameMeta` 为同一扫描编号。气象雷达横、纵切片各自排序，`activate_session()` 同时作用于两者的指定来源和通道。
 - 每个组件支持 `clock=` 注入秒时钟、`refresh_data()` 重算、`quality(field)` 查询。状态为 `valid`、`missing`、`suspect`、`stale`、`invalid`。重连前调用 `activate_session(source, session, channel="")`，分路未指定通道时用字段名。旧包不重置时效。只有开始全新流或回放跳转时调用 `reset_stream()` 清除排序历史。
 - 界面文案通过全局 `instrument.*` 翻译目录或实例 `set_texts({...})` 替换。字段名、`title`、`unit.字段名` 与质量状态可单独设为空串。无参数调用恢复默认文案。只读表支持 Tab 聚焦、回车查看详情、上下选择字段、Esc 返回和复制读数。
 
