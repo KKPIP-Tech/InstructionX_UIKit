@@ -403,4 +403,8 @@ def alternatives(code, initial):
         return (("定位中断", {"fix": dict(initial["fix"], integrity="invalid")}),
                 ("无返航点", {"home": None}), ("链路失联", {"link": dict(initial["link"], loss=[100]*len(initial["link"]["directions"]))}),
                 ("电池遥测过期", {"battery": Reading(initial["battery"], quality="stale")}))
+    if code == "B14":
+        return (("缺少前向速度", {"forward": None}), ("向左后漂移", {"forward": -.6, "right": -.9}),
+                ("高度超量程", {"height": dict(sensor="RA 1", in_range=False)}),
+                ("悬停", {"forward": 0, "right": 0}))
     return ()

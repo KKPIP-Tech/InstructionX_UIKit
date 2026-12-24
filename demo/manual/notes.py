@@ -44,6 +44,8 @@ COMMON = {
 }
 
 NOTES = {
+    "RotorcraftDisplay": {"selection_changed": "选择检查的动力通道，返回 nr、ne、torque 或 collective。",
+                    "scale_changed": "漂移图外圈对应的速度量程发生变化，单位为米每秒。"},
     "GroundStationDisplay": {"vehicle_selected": "按 Tab 聚焦载具列表，选择后等待对应快照再绘制。点选返航点只显示位置详情，不发送返航请求。"},
     "HeadUpDisplay": {"density_changed": "仅供模拟观察。按键循环切换符号密度，悬停查看标定来源。输入失配时撤下依赖视场的符号。"},
     "SideScanSonar": {"sample_selected": "点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。"},

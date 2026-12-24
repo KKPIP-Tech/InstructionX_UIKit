@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、195 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、196 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、233 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、234 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2798,6 +2798,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `vehicle_selected(vehicle: str)`。按 Tab 聚焦载具列表，选择后等待对应快照再绘制。点选返航点只显示位置详情，不发送返航请求。
 
 用 `vehicle_ids` 提供编号列表，`select_vehicle()` 请求切换并发出 `vehicle_selected`，`selected_vehicle()` 返回等待或显示的编号。初次接受完整帧后锁定该编号，其他载具迟到帧将丢弃。`reset_stream()` 解除锁定。WGS84 航迹按旧到新传入，`orientation` 使用 `north_up` 或 `track_up`。`set_provider()` 可接入外部地图，未提供时保留局部网格。返航点仅在定位完整性为 valid 或 ok、真北方位和距离同步有效时显示，点选不产生返航命令。
+
+#### RotorcraftDisplay · 旋翼机与悬停显示（B14）
+
+悬停时对照机体前向、右向的漂移速度与离地高度，并同时检查转速、扭矩和总距。
+
+- 使用 `set_frame(PanelFrame)` 发布 `rotor:A46, torque:A33, controls:A47, forward:m_s?, right:m_s?, height:A12`。
+- 用 `set_config(drift_span=2.0, show_rings=True)` 配置显示。
+- `scale_changed(span: float)`。只读。聚焦漂移图后按加减键调整显示范围，箭头和刻度同步变化。方向键浏览动力通道的来源。
+
+`forward` 和 `right` 是机体轴速度（m/s）。可用 `Reading(reference="body")` 显式标注。缺轴、基准不符、不同步或超出 `max_skew_ms` 时不合成箭头。超量程时端点贴边，速度仍显示原值。`selected_axis()` 与 `selection_changed` 对应当前检查的动力通道。嵌套子表只读，扭矩缺少额定基准时保留绝对值。
 
 ## 5. 布局用法
 

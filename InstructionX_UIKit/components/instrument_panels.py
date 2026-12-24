@@ -13,6 +13,7 @@ from PySide6.QtGui import QPainterPath, QPolygonF
 from .._instruments.model import FlightFrame, FrameMeta, VesselFrame, TargetBatch, ViewState
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection
+from .._instruments.axis import AxisSelection
 from .._instruments.intent import IntentEditor
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.scales import gauge, rail
@@ -33,6 +34,7 @@ from .flight_instruments import (AircraftElectrical, AircraftFuelSystem, Aircraf
                                  CabinPressure, FlightControlSurfaces)
 from .instrument_controls import AlertList, BatteryMonitor, GnssStatus
 from .flight_instruments import DroneLinkStatus, HomeVector
+from .flight_instruments import RadioAltimeter, RotorControlPositions, RotorTachometer, ShaftTorque
 from .combo_box import ComboBox
 from .button import Button
 from .line_edit import LineEdit
@@ -3462,3 +3464,189 @@ class GroundStationDisplay(Composite):
             label(p, row.translated(0, 56), remaining, "text.secondary", "sm", align=Qt.AlignLeft)
         else:
             label(p, row.adjusted(76, 0, -58, 0), remaining, "text.secondary", "sm")
+
+
+class RotorcraftDisplay(AxisSelection, Composite):
+    """机体双轴漂移图和独立动力读数。所有交互只影响显示范围或查看焦点。"""
+
+    scale_changed = Signal(float, arguments=["span"])
+    selection_changed = Signal(str, arguments=["channel"])
+    _title = "B14"
+    _fields = {"rotor": "A46", "torque": "A33", "controls": "A47", "forward": "m_s?", "right": "m_s?", "height": "A12"}
+    _parts_spec = {"rotor": RotorTachometer, "torque": ShaftTorque,
+                   "controls": RotorControlPositions, "height": RadioAltimeter}
+    _defaults = {"drift_span": 2., "show_rings": True, "max_skew_ms": 100}
+    _limits = {"drift_span": (.1, 1000.), "max_skew_ms": (0, 60000)}
+    _axes = ("nr", "ne", "torque", "collective")
+    _minimum = (292, 394)
+    _preferred = (846, 408)
+
+    def _layout_parts(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        if area.width() >= 578:
+            w = min(area.width()*.46, area.height()*1.16)
+            self._face = area.adjusted(0, 0, w-area.width(), 0)
+            self._side = area.adjusted(w+gap, 0, 0, 0)
+            self._header = 72
+        else:
+            h = max(72., area.height()-194)
+            self._face = area.adjusted(0, 0, 0, h-area.height())
+            self._side = area.adjusted(0, h+gap, 0, 0)
+            self._header = 48
+
+    def _rows(self):
+        body = self._side.adjusted(0, self._header, 0, -26)
+        h = body.height()/len(self._axes)
+        return {key: QRectF(body.x(), body.y()+i*h, body.width(), h) for i, key in enumerate(self._axes)}
+
+    def _configured(self, previous):
+        super()._configured(previous)
+        if self._config["drift_span"] != previous["drift_span"]:
+            self.scale_changed.emit(self._config["drift_span"])
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus):
+            low, high = self._limits["drift_span"]
+            factor = .5 if event.key() == Qt.Key_Minus else 2
+            self.set_config(drift_span=max(low, min(high, self._config["drift_span"]*factor)))
+            return
+        super().keyPressEvent(event)
+
+    def _axis_state(self, key):
+        if self.quality(key) != "valid":
+            return self.quality(key)
+        return "valid" if self._channels.readings[key].reference in ("", "body") else "hover_axes"
+
+    def _drift(self):
+        stamps = []
+        for key in ("forward", "right"):
+            state = self._axis_state(key)
+            if state != "valid":
+                return None, state
+            stamps.append(self._channels.readings[key].sampled_at or self.frame().meta.sampled_at)
+        if any(stamps) and (not all(stamps) or
+                            abs((stamps[1]-stamps[0]).total_seconds())*1000 > self._config["max_skew_ms"]):
+            return None, "time_skew"
+        return QPointF(self._value("right"), -self._value("forward")), "valid"
+
+    def _drift_text(self):
+        point, state = self._drift()
+        if point is None:
+            return self._text(state)
+        speed = hypot(point.x(), point.y())
+        prefix = "↑ " if speed > self._config["drift_span"] else ""
+        return f"{prefix}{speed:.2f} "+self._unit("forward")
+
+    def _range_text(self):
+        return f"{self._config['drift_span']:g} "+self._unit("forward")
+
+    def _power(self, key):
+        if key in ("nr", "ne"):
+            part = self._parts["rotor"]
+            return (self._text(key, part._name(key)), part._percent_text(key), part._percent(key),
+                    part.config()["percent_scale"][1], "rotor", key)
+        if key == "collective":
+            part = self._parts["controls"]
+            return (self._text(key, part._name(key)), part._number(key), part._position(key),
+                    100, "controls", key)
+        part = self._parts[key]
+        absolute, percent = part._values()
+        if percent is not None:
+            field = "torque_pct" if part.quality("torque_pct") == "valid" else "torque_nm"
+            return self._name(key), f"{percent:g}"+part._unit("torque_pct"), percent, 100, key, field
+        field = "torque_nm"
+        status = part.quality(field) if part.quality(field) != "missing" else part.quality("torque_pct")
+        text = part._format(field) if absolute is not None else self._text(status)
+        return self._name(key), text, absolute, part.config()["max_nm"], key, field
+
+    def _source_line(self):
+        name, _, _, _, part, field = self._power(self._selected)
+        return name+"   ·   "+self._provenance(part, field)
+
+    def _velocity(self, key):
+        if key == "height":
+            part = self._parts[key]
+            value, state = part._height()
+            return (part._format(key) if value is not None else self._text(state)), state
+        state = self._axis_state(key)
+        return (self._format(key) if state == "valid" else self._text(state)), state
+
+    def _summary(self):
+        if not self._parts:
+            return ""
+        values = [self._name(key)+" "+self._velocity(key)[0] for key in ("forward", "right", "height")]
+        values.extend((self._text("hover_drift")+" "+self._drift_text(), self._text("range")+" "+self._range_text()))
+        values.extend(" ".join(self._power(key)[:2]) for key in self._axes)
+        return " · ".join((*values, self._source_line()))
+
+    def _draw_face(self, p):
+        box = self._face
+        c = box.center()
+        r = max(6., min(box.width()*.5-36, box.height()*.5-26))
+        p.setPen(pen("instrument.grid", opacity=.7))
+        p.setBrush(Qt.NoBrush)
+        if self._config["show_rings"]:
+            for radius in (r*.5, r):
+                p.drawEllipse(disc(c, radius))
+        for angle, key in enumerate(("cyclic_front", "right", "cyclic_aft", "left")):
+            a = 90*angle
+            p.setPen(pen("text.secondary", opacity=.8))
+            p.drawLine(c, polar(c, r+4, a))
+            for j in range(1, 5):
+                tick = polar(c, r*j/4, a)
+                p.drawLine(polar(tick, 4, a+90), polar(tick, 4, a-90))
+            pos = polar(c, r+16, a)
+            label(p, QRectF(pos.x()-18, pos.y()-10, 36, 20), self._text(key), scale="sm")
+        s = min(36., r*.24)
+        p.setPen(pen("text.primary", 1.5))
+        p.drawEllipse(disc(c, s))
+        p.drawLine(c+QPointF(-s*.62, s*1.32), c+QPointF(s*.62, s*1.32))
+        p.setBrush(ink("text.primary"))
+        p.drawPolygon(QPolygonF([c+QPointF(x*s, y*s) for x, y in
+                                ((0, -.78), (.34, -.24), (.14, .45), (0, 1.6), (-.14, .45), (-.34, -.24))]))
+        point, state = self._drift()
+        role = "instrument.actual" if state == "valid" else "instrument.draft"
+        if point is not None:
+            speed = hypot(point.x(), point.y())
+            end = min(1., speed/self._config["drift_span"])*r
+            if end > 3:
+                vector(p, c, 0, end, degrees(atan2(point.x(), -point.y())), min(r, end*2), role)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen(role, 2))
+            p.drawEllipse(disc(c+point*(end/speed) if speed else c, 5))
+        label(p, QRectF(box.x(), box.y(), box.width()*.5-20, 22), self._range_text(),
+              "text.secondary", "sm", align=Qt.AlignLeft)
+        label(p, QRectF(c.x()+19, box.bottom()-22, box.width()*.5-20, 22), self._drift_text(),
+              role, "sm", align=Qt.AlignRight, weight="semibold")
+
+    def _draw(self, p, area):
+        self._draw_face(p)
+        box = self._side
+        pad = T("layout.inline.gap")
+        for i, key in enumerate(("forward", "right", "height")):
+            cell = QRectF(box.x()+i*box.width()/3, box.y(), box.width()/3, self._header)
+            value, state = self._velocity(key)
+            role = "instrument.actual" if key != "height" else "text.primary"
+            label(p, cell.adjusted(0, 0, 0, -cell.height()*.58), self._name(key), "text.secondary", "sm")
+            label(p, cell.adjusted(0, cell.height()*.36, 0, -2), value,
+                  role if state == "valid" else "instrument.draft", "lg" if cell.width() > 112 else "md",
+                  weight="semibold")
+        p.setPen(pen("border.strong"))
+        y = box.top()+self._header
+        p.drawLine(QPointF(box.x(), y), QPointF(box.right(), y))
+        for key, row in self._rows().items():
+            name, text, value, high, _, _ = self._power(key)
+            if key == self._selected:
+                p.fillRect(row, ink("instrument.selected", .08))
+                p.fillRect(QRectF(row.x(), row.y()+4, 2, row.height()-8), ink("instrument.selected"))
+            width = min(112, row.width()*.31)
+            left = QRectF(row.x()+pad, row.y(), width-pad, row.height())
+            right = QRectF(row.right()-width, row.y(), width-pad, row.height())
+            bar = QRectF(left.right()+pad, row.center().y()-4, right.x()-left.right()-2*pad, 8)
+            role = "instrument.actual" if key != "collective" else "text.primary"
+            rail(p, bar, value, 0, high, role=role, filled=True)
+            label(p, left, name, "text.secondary", align=Qt.AlignLeft)
+            label(p, right, text, role if value is not None else "instrument.draft",
+                  align=Qt.AlignRight, weight="semibold")
+        label(p, QRectF(box.x(), box.bottom()-24, box.width(), 24), self._source_line(), "text.secondary", "sm")
