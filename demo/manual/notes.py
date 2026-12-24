@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MooringLineLoad": {"line_selected": "点击缆线或用上下键选缆，联动定位张力条。回车查看峰值，测力计失联时撤去实测条。"},
     "DynamicPositionOffset": {"frame_changed": "点击参考系或用左右键选择北向或船首向视图。缺航向时停用船首向，平移不改定位目标。"},
     "HomeVector": {"details_changed": "只读。点房屋或聚焦后展开返航点编号、北向基准和高度基准。此操作只查阅信息，不启动返航。"},
     "DroneLinkStatus": {"selection_changed": "点方向箭头或用上下键查看该链路的计量单位与统计窗。一路中断时仅在该行显示断开标记。"},

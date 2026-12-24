@@ -352,4 +352,7 @@ def alternatives(code, initial):
         return (("艏向正东", {"heading": 90}), ("超出警戒圈", {"east": 6.4, "north": -2.1,
                                 "position": (37.8039811, -122.3699272)}),
                 ("定位失效", {"position": None}), ("艏向失效", {"heading": None}))
+    if code == "M21":
+        return (("二号测力计断线", {"lines": [dict(v, load=None) if v["id"] == "L2" else v for v in initial["lines"]]}),
+                ("单缆零张力", {"lines": [dict(initial["lines"][0], load=0)]}))
     return ()

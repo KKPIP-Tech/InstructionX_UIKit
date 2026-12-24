@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M21": ("系泊缆张力", "Mooring line load"),
+    "instrument.M21.lines": ("系缆位", "Lines"),
+    "instrument.line_peak": ("峰值", "Peak"),
+    "instrument.line_limit": ("限值", "Limit"),
+    "instrument.line_over": ("超限", "Overload"),
     "instrument.M20": ("动力定位偏移（DP）", "Dynamic positioning offset"),
     "instrument.M20.target": ("定位目标", "Target"),
     "instrument.M20.position": ("船位", "Position"),

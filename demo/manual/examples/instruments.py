@@ -2215,3 +2215,22 @@ def dynamic_position_offset():
     view.set_data(dict(target=(37.804, -122.37), position=(37.8039838, -122.3699727),
                        east=2.4, north=-1.8, radius=5, heading=32))
     return view
+
+
+def mooring_line_load():
+    """按导缆位置比较每根缆绳的当前张力和峰值，定位超过各自限值的缆位。
+
+    点击缆线或用上下键选缆，联动定位张力条。回车查看峰值，测力计失联时撤去实测条。
+
+    按缆位分别标出峰值和过载状态，失联的测力计不可显示为松缆。
+    """
+    from InstructionX_UIKit.components import MooringLineLoad
+
+    view = MooringLineLoad()
+    view.resize(698, 312)
+    view.set_config(show_peak=True, sort_by="lead")
+    lines = [dict(id=key, lead=lead, load=value, peak=peak, limit=75)
+             for key, lead, value, peak in (("L1", "01 艏缆", 41, 56), ("L2", "02 前倒缆", 68, 76),
+                                            ("L3", "03 后倒缆", 82, 88), ("L4", "04 艉缆", 37, 48))]
+    view.set_data(dict(lines=lines))
+    return view

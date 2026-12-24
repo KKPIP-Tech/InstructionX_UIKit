@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M21": ("mooring_line_load", "MooringLineLoad", "系泊缆张力", ("M18",)),
     "M20": ("dynamic_position_offset", "DynamicPositionOffset", "动力定位偏移（DP）", ("M01", "M19")),
     "A50": ("energy_variometer", "EnergyVariometer", "总能量补偿升降表（TE Vario）", ("A06",)),
     "A49": ("home_vector", "HomeVector", "返航点相对位置（HOME）", ("A05", "A48")),
