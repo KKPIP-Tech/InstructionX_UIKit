@@ -316,7 +316,39 @@ def check_m32():
     print("[通过] M32 电子倾斜仪与横摇周期")
 
 
+def check_m36():
+    page = _create("M36")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.vmg_mode_changed.connect(seen.append)
+    base = view.data()
+    assert view._values() == ("+6.4 kt","WP4","SOG")
+    QTest.keyClick(view, Qt.Key_Right)
+    assert seen == ["wind"] and view._values() == ("-4 kt","TWD","STW")
+    assert view.data() is base
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._tabs()["waypoint"].center().toPoint())
+    assert seen[-1]=="waypoint" and view._values()[1]=="WP4"
+    lab.choices.setCurrentIndex(1)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert seen == ["wind","waypoint"] and view._mode("wind") is None
+    lab.choices.setCurrentIndex(2)
+    assert view._values()[0] == "-4 kt"
+    lab.choices.setCurrentIndex(3)
+    before = view.grab().toImage()
+    view.set_config(show_projection=False)
+    assert view.grab().toImage() != before and view._values()[0]=="+20 kt"
+    view.set_data({"modes":[dict(base["modes"][0],target=""),base["modes"][1]]})
+    assert view._mode("waypoint") is None
+    delete(page)
+    print("[通过] M36 有效航速（VMG）")
+
+
 def main():
+    check_m36()
     check_m32()
     check_m29()
     check_m26()
