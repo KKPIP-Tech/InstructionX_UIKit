@@ -1,0 +1,81 @@
+# -*- coding: utf-8 -*-
+"""机体飞行系统的分区命中、通道质量与反馈隔离。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from unittest import TestCase
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
+from InstructionX_UIKit._instruments.drawing import ink
+from InstructionX_UIKit.components import Reading
+from demo.instruments.catalog import _create
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def grab(widget):
+    QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def color(img, x, y):
+    dpr = img.devicePixelRatio()
+    return img.pixelColor(round(x*dpr), round(y*dpr))
+
+
+def check_a41():
+    page = _create("A41")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._feedback("AIL L") == (5, "valid")
+    events = []
+    view.selection_changed.connect(events.append)
+    assert len(view._lines()) == 4 and view._deflection("AIL L") > 0 > view._deflection("AIL R")
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._lines()["AIL R"][0].center().toPoint())
+    assert events == ["AIL R"] and "-6" in view._summary()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._expanded and "FCC" in view._summary() and "LVDT" in view._summary()
+    view.set_frame(dict(view.frame()) | {"available": [True, False, True, True]})
+    assert view._feedback("AIL L") == (5, "valid") and view._feedback("AIL R") == (None, "invalid")
+    assert view._deflection("AIL R") == 0
+    assert "-6" not in view._readout("AIL R", 2)[0]
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events[-1] == "ELEV" and not grab(view).isNull()
+    view.set_frame(dict(ids=["B", "A"], ordered=[2, -1], actual=[Reading(2, source="P8"), None],
+                        available=[True, True]))
+    view.set_config(positions={"B": (-.3, .1, -.1, .1)}, positive="trailing_up")
+    view.set_selected_id("B")
+    assert "P8" in view._summary() and set(view._lines()) == {"B"}
+    assert view._feedback("A") == (None, "missing")
+    with TestCase().assertRaises(ValueError):
+        view.set_config(positions={"B": (2, 2, 2, 2)})
+    view.setFixedWidth(276)
+    assert not view._lines() and view._ordered() == ("A", "B") and not grab(view).isNull()
+    delete(page)
+    print("[通过] A41 飞行操纵面监视（F/CTL）")
+
+
+def main():
+    check_a41()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        ThemeManager.instance().apply(app)
+        main()
