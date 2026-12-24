@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import localized_default, tr
 from .._screen import window_screen
 from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager
@@ -1403,7 +1404,7 @@ class CodeEditor(QWidget):
             out.append({
                 "label": word,
                 "kind": "symbol",
-                "detail": "当前文档",
+                "detail": localized_default(None, "completion.document"),
                 "insert": word,
             })
             added += 1
@@ -2170,7 +2171,7 @@ class CodeEditor(QWidget):
         """Ctrl+G：跳行输入框。"""
         total = self._text.document().blockCount()
         line, ok = QInputDialog.getInt(
-            self, "跳转到行", f"行号 (1-{total}):",
+            self, tr(self, "editor.goto"), tr(self, "editor.line_number", total=total),
             self.cursor_position()[0], 1, total)
         if ok:
             self.goto_line(line)

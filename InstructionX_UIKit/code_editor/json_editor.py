@@ -9,6 +9,7 @@ from typing import Any
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from ..i18n import bind_text
 from .editor import CodeEditor
 
 __all__ = ["JsonEditor"]
@@ -31,7 +32,7 @@ class JsonEditor(QWidget):
         self._editor = CodeEditor(self)
         self._editor.set_language("json")
         self._editor.text_edited.connect(self._on_text_edited)
-        self._editor.setAccessibleName("JSON 编辑器")
+        bind_text(self._editor, "editor.json", "accessibleName")
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.addWidget(self._editor)
