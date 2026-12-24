@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import timedelta, timezone
 from math import cos, degrees, hypot, radians, sin, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
@@ -3347,3 +3348,154 @@ class BridgeWatchStatus(DataInstrument):
             if online:
                 detail = self._text("target_locked")
         label(p, QRectF(6, area.bottom()-46, area.width()-12, 42), detail, "text.secondary", "sm")
+
+
+class VoyageRecorderStatus(RecordRows, DataInstrument):
+    """记录仪各路时间片。以最后写入时刻为右端点，不跟随本机时钟推进历史数据。"""
+
+    channel_selected = Signal(str, arguments=["channel_id"])
+    _title = "M42"
+    _fields = {"mode": "str", "channels": "record[]", "written_at": "datetime?",
+               "storage_fault": "bool?", "online": "bool"}
+    _defaults = {"interval_s": 5, "time_zone": "UTC"}
+    _limits = {"interval_s": (.001, 86400)}
+    _selection_signal = "channel_selected"
+    _id_column = "channels"
+    _head_height, _title_height, _foot_height = 62, 34, 56
+    _row_height, _compact_width = 42, 360
+    _minimum = (254, 226)
+
+    def _validate_config(self, options):
+        _zone(options["time_zone"])
+
+    def _heading(self):
+        mode = self._value("mode", trusted=True)
+        label = self._text("vdr_"+mode) if mode in ("record", "replay") else self._format("mode")
+        return label if self._value("online", trusted=True) is True else self._text("device_lost")+" · "+label
+
+    def _stamp(self):
+        at = self._value("written_at", trusted=True)
+        if at is None:
+            return self._text(self.quality("written_at"))
+        return at.astimezone(_zone(self._config["time_zone"])).strftime("%Y-%m-%d %H:%M:%S %Z")
+
+    def _changed(self, previous):
+        self._interval_index = 0
+        super()._changed(previous)
+
+    def _selection_changed(self, key):
+        self._interval_index = 0
+        super()._selection_changed(key)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Left, Qt.Key_Right):
+            gaps = self.missing_intervals(self._selected)
+            if len(gaps) > 1:
+                step = -1 if event.key() == Qt.Key_Left else 1
+                self._interval_index = (self._interval_index+step) % len(gaps)
+                self.update()
+                return
+        super().keyPressEvent(event)
+
+    def _samples(self, key):
+        values, status = self._at(key, "samples", "str[]")
+        now = self._now()
+        if status != "valid":
+            return ()
+        return tuple(member(v, "str", now, trusted=True)[0] for v in sequence(values))
+
+    def missing_intervals(self, channel_id: str) -> tuple:
+        """相对 written_at 的缺测半开区间，单位秒。无时间片时返回空序列。"""
+        values = self._samples(channel_id)
+        length = len(values)
+        step = self._config["interval_s"]
+        start = None
+        result = []
+        for i in range(length+1):
+            if i < length and values[i] not in ("valid", "ok"):
+                if start is None:
+                    start = i
+            elif start is not None:
+                result.append(((start-length)*step, (i-length)*step))
+                start = None
+        return tuple(result)
+
+    def _interval(self, offset):
+        at = self._value("written_at", trusted=True)
+        if at is not None:
+            try:
+                stamp = at.astimezone(timezone.utc)+timedelta(seconds=offset)
+                local = stamp.astimezone(_zone(self._config["time_zone"]))
+                return local.strftime("%H:%M:%S" if self._config["interval_s"] >= 1 else "%H:%M:%S.%f")
+            except OverflowError:
+                pass
+        return f"{offset:g} "+self._text("unit.s")
+
+    def _state(self, key):
+        if not self._samples(key):
+            return self._text("missing")
+        return self._text("vdr_interrupted" if self.missing_intervals(key) else "vdr_ok")
+
+    def _storage(self):
+        v = self._value("storage_fault", trusted=True)
+        state = self._text("feedback_fault" if v else "feedback_ok") if v is not None else self._text("unknown")
+        return self._text("vdr_storage")+"  "+state
+
+    def _gaps(self, key):
+        return "   ".join(self._interval(start)+" – "+self._interval(end)
+                          for start, end in self.missing_intervals(key))
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        return " · ".join(filter(None, (self._heading(), self._stamp(), self._storage(), k,
+                                         self._state(k), self._gaps(k))))
+
+    def _draw(self, p, area):
+        super()._draw(p, area)
+        label(p, QRectF(8, self._title_height, area.width()-16, 24), self._stamp(),
+              "text.secondary", "sm", align=Qt.AlignLeft)
+        if not self._index:
+            label(p, QRectF(8, area.bottom()-46, area.width()-16, 36), self._storage(), "text.secondary")
+
+    def _draw_row(self, p, row, key, selected):
+        values = self._samples(key)
+        state = self._state(key)
+        compact = row.width() < 350
+        h = row.height()/2 if compact else row.height()
+        name = QRectF(row.x(), row.y(), row.width(), h)
+        label(p, name.adjusted(0, 0, -(96 if compact else row.width()-118), 0), key,
+              weight="medium", align=Qt.AlignLeft)
+        label(p, name.adjusted(name.width()-94, 0, 0, 0), state,
+              "instrument.draft" if not values or self.missing_intervals(key) else "text.secondary",
+              "sm", align=Qt.AlignRight)
+        strip = name.translated(0, h) if compact else name.adjusted(126, 0, -98, 0)
+        if not values:
+            return
+        # 压缩时一个格子的任一采样中断都应保留。
+        count = min(len(values), max(1, int(strip.width()/7)))
+        w = strip.width()/count
+        for i in range(count):
+            part = values[i*len(values)//count:(i+1)*len(values)//count]
+            ok = all(v in ("ok", "valid") for v in part)
+            box = QRectF(strip.left()+i*w+1, strip.center().y()-7, w-2, 14)
+            p.fillRect(box, ink("instrument.actual" if ok else "instrument.grid", .72))
+            if not ok:
+                p.setPen(pen("instrument.draft", 2))
+                p.drawLine(box.bottomLeft(), box.topRight())
+
+    def _draw_footer(self, p, box):
+        key = self._selected
+        gaps = self.missing_intervals(key)
+        title = self._storage()+"     "+self._text("vdr_gaps")+"  "+str(len(gaps))
+        line = QRectF(box.x(), box.y(), box.width(), box.height()/2)
+        label(p, line, title, "danger" if self._value("storage_fault") else "text.secondary", "sm")
+        text = self._state(key)
+        if gaps:
+            index = self._interval_index % len(gaps)
+            start, end = gaps[index]
+            count = f"‹  {index+1} / {len(gaps)}  ›   " if len(gaps) > 1 else ""
+            text = count+self._interval(start)+" – "+self._interval(end)
+        label(p, line.translated(0, line.height()), text,
+              "instrument.draft" if gaps else "text.secondary", "sm")

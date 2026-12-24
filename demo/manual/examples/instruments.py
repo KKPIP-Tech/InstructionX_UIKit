@@ -1812,3 +1812,23 @@ def bridge_watch_status():
     view.set_data(dict(mode="manual_on", phase=Reading("dormant", sampled_at=stamp),
                        remaining=184, fault=False, online=True))
     return view
+
+
+def voyage_recorder_status():
+    """区分记录与回放状态，核对每个输入通道是否可用及最近一次成功写入时间。
+
+    点击通道或用上下键选择并展开缺失区间。查看记录不启停设备，进入回放后始终显示历史时标。
+
+    将记录中、回放中和通信中断分别表示，回放时持续显示历史时间。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import VoyageRecorderStatus
+
+    view = VoyageRecorderStatus()
+    view.resize(664, 338)
+    stamp = datetime(2026, 6, 12, 14, 32, 8, tzinfo=timezone.utc)
+    channels = [dict(id=name, samples=["ok"]*24) for name in ("船位", "雷达画面", "驾驶台音频", "车钟反馈")]
+    channels[1]["samples"][12:16] = ["missing"]*4
+    view.set_config(interval_s=5, time_zone="UTC")
+    view.set_data(dict(mode="record", channels=channels, written_at=stamp, storage_fault=False, online=True))
+    return view
