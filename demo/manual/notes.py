@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "ShaftTorque": {"unit_changed": "点击单位或按空格切换扭矩与额定比例。参考值缺失或无效时禁用切换，并展示原因。"},
     "AutothrottleStatus": {"selection_changed": "只读。点击发动机标签或左右键切换查看对象，当前台高亮。脱开后撤去目标，保留实测量。"},
     "AudioSelector": {"monitor_requested": "方向键移动焦点，空格切换监听草稿。回车仅提交模拟选择，实际监听灯等待外部反馈后变化。"},
     "RadioMagneticIndicator": {"selection_changed": "点击台标或用上下键切换高亮通道，保留另一支针及台标。聚焦时读出接收机和方位基准。"},

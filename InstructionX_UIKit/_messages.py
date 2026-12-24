@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A33": ("轴扭矩表（TRQ）", "Shaft torque"),
+    "instrument.A33.shaft": ("轴系", "Shaft"),
+    "instrument.A33.torque_nm": ("实测扭矩", "Torque"),
+    "instrument.A33.torque_pct": ("额定占比", "Rated load"),
+    "instrument.A33.rated_nm": ("额定扭矩", "Rated torque"),
+    "instrument.A33.limit_nm": ("扭矩限制", "Torque limit"),
+    "instrument.torque_basis": ("缺少有效额定扭矩", "Rated torque required"),
     "instrument.A28": ("自动油门与推力模式（A/T）", "Autothrottle and thrust mode"),
     "instrument.A28.state": ("接通状态", "State"),
     "instrument.A28.mode": ("控制模式", "Mode"),

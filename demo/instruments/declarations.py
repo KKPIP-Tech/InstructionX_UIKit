@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "ShaftTorque.set_data": "shaft:str, torque_nm:float?, torque_pct:pct?, rated_nm:float?, limit_nm:float?",
     "AutothrottleStatus.set_data": "state:str, mode:str, unit:str, targets:float[], actual:float[], ids:str[]",
     "AudioSelector.set_frame": "mic:str, monitors:str[], receiving:str[], isolation:str, volume:pct",
     "NavigationPerformance.set_data": "leg:str, rnp:nm, anp:nm?, monitor:str",
