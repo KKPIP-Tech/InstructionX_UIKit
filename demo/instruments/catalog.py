@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M24": ("azimuth_thruster", "AzimuthThruster", "全回转推进器", ("M11", "M19")),
     "M21": ("mooring_line_load", "MooringLineLoad", "系泊缆张力", ("M18",)),
     "M20": ("dynamic_position_offset", "DynamicPositionOffset", "动力定位偏移（DP）", ("M01", "M19")),
     "A50": ("energy_variometer", "EnergyVariometer", "总能量补偿升降表（TE Vario）", ("A06",)),

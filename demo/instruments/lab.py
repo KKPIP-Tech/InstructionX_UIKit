@@ -74,6 +74,8 @@ class Lab:
         if code == "C01":
             from .transactions import TargetHost
             self.host = TargetHost(self, panel)
+        elif code == "M24":
+            view.unit_selected.connect(self._device)
         elif code == "M23":
             view.shaft_selected.connect(self._device)
         elif code == "M31":

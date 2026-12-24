@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M24": ("全回转推进器", "Azimuth thruster"),
+    "instrument.M24.unit_id": ("推进器", "Unit id"),
+    "instrument.M24.location": ("安装位置", "Location"),
+    "instrument.M24.ordered": ("目标方位", "Ordered"),
+    "instrument.M24.actual": ("实测方位", "Actual"),
+    "instrument.M24.thrust": ("推力", "Thrust"),
+    "instrument.M24.vector_kind": ("箭头含义", "Vector kind"),
+    "instrument.az_thrust": ("推力方向", "Thrust direction"),
+    "instrument.az_jet": ("喷流方向", "Jet direction"),
+    "instrument.az_bow": ("船首基准", "Bow reference"),
     "instrument.M21": ("系泊缆张力", "Mooring line load"),
     "instrument.M21.lines": ("系缆位", "Lines"),
     "instrument.line_peak": ("峰值", "Peak"),
