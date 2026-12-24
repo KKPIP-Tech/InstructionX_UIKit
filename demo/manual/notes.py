@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "TerrainAwareness": {"cell_selected": "鼠标或方向键选中采样格后，发出从零起算的行号和列号。"},
     "AviationMapView": {"leg_selected": "鼠标或方向键平移，Home 回到本机。切换北向上与航迹向上时保留选中对象和当前范围。"},
     "VerticalProfile": {"station_selected": "拖动或左右键平移剖面游标，联动航图中的对应点。切换航路和航迹时重置距离起点。"},
     "HeadingSourceMonitor": {"source_inspected": "点击或用上下键选择来源查看采样时刻和质量。更换查看行不会切换主用罗经，不可比时列明原因。"},

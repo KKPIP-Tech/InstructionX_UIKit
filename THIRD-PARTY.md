@@ -102,6 +102,11 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - 示例图面仅用于演示显示、切换和拾取。连线、业务数值、运动与故障场景由 Demo 模拟。轮廓不能用于导航或测量，未附带真实航图、海图、设备输入或在线图源。
 - 图源与数据仅属于 Demo。UIKit 不内置底图、坐标样本或网络图源，不自动下载任何地理数据。实际图面及相关授权由集成方提供。地图示例范围仅限美国旧金山湾一带，排除中国全境及相关海域。
 
+地形演示从 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 的 [N37W123 高程块](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N37/N37W123.hgt.gz)中取样。压缩文件 SHA-256 为 `420e904f5d8f06edc19130b7cdee44fb04ad8b13ef518e73195ce70bb9930cad`。
+
+- [数据来源与致谢](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)包括 3DEP、GMTED2010、SRTM（U.S. Geological Survey）及 ETOPO1（NOAA/NESDIS/NCEI, U.S. Department of Commerce）。美国境内所用高程数据属于公有领域。
+- 示例只取北纬 37.4 至 38 度、西经 122.8 至 122 度。把原始 3601 × 3601 的大端有符号 16 位网格按从北到南的行序裁出 `[0:2160, 720:3600]`，每 72 × 72 格取最大米值，负值归零，得到 30 × 40 的粗网格。Demo 将其换算为相对模拟高度的英尺值，另行提供虚构的障碍、覆盖掩码与状态。数据已简化，禁止用于导航、避障或计算安全高度。
+
 ## 7. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。

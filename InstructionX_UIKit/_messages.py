@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R08": ("地形与障碍物", "Terrain and obstacles"),
+    "instrument.R08.bounds": ("覆盖范围", "Bounds"),
+    "instrument.R08.relative_height": ("相对高差", "Relative height"),
+    "instrument.R08.covered": ("覆盖掩码", "Covered"),
+    "instrument.R08.obstacles": ("障碍物", "Obstacles"),
+    "instrument.R08.taws": ("地形告警", "Taws"),
+    "instrument.taws_status": ("地形告警", "TAWS"),
+    "instrument.taws_inhibit": ("已抑制", "Inhibited"),
+    "instrument.terrain_obstacle": ("障碍", "Obstacle"),
+    "instrument.terrain_hidden": ("地形已隐藏", "Terrain hidden"),
+    "instrument.terrain_rel": ("高差", "Height difference"),
+    "instrument.terrain_legend": ("相对高度分层", "Relative elevation"),
     "instrument.R24": ("航空移动地图", "Aviation moving map"),
     "instrument.R24.surface_id": ("图源", "Surface id"),
     "instrument.R24.own": ("本机位置", "Own"),

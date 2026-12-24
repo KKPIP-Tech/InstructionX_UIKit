@@ -2059,6 +2059,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 以 set_provider 注入外部图源。北向、航向、航迹向上分别按 N、H、T，Home 恢复跟随。加减键缩放，PageUp、PageDown 或点击检查航段。active_leg 和 leg_selected 按航段起点从 0 编号，画面编号从 1 开始。方向需真北基准，定位推算用 DR。partial 状态须提供 coverage 纬经度多边形，未覆盖处停用拾取。
 
+#### TerrainAwareness · 地形与障碍物（R08）
+
+对照本机位置与周边地形相对高差，核实图幅覆盖及地形告警系统状态。
+
+- 使用 `set_data(DataMap)` 发布 `bounds:point[], relative_height:ft[][], covered:bool[][], obstacles:point[], taws:str`。
+- 用 `set_config(palette="terrain", show_obstacles=True)` 配置显示。
+- `cell_selected(row: int, column: int)`。点击或方向键定位地形采样点，回车读取高差与来源。隐藏地形图层仍保留独立告警状态。
+
+在 `AviationMapView` 上调用 `add_layer(TerrainAwareness())`。调用方提供 WGS84 纬经矩形的两个对角或四角、从北到南及从西到东排列的相对高差（英尺）和同形布尔掩码。`levels_ft` 为三个递增分界，`selected_cell()` 的行列从 0 起。只在等距圆柱投影和时间对齐时落图。设备状态 `taws` 独立于着色，不从高差推断告警。Demo 采用旧金山湾局部公开高程和模拟缺测区，来源见 `THIRD-PARTY.md`，不可用于导航。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

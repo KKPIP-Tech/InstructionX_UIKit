@@ -241,7 +241,8 @@ class Instrument(QWidget):
     def _accessible(self):
         summary = self._summary()
         if self._layers:
-            summary = " · ".join(filter(None, (summary, *(v._summary() for v in self.layers() if v._visible))))
+            summary = " · ".join(filter(None, (summary, *(v._summary() for v in self.layers()
+                                                    if v._visible or getattr(v,"_always_summarize",False)))))
         set_accessible(self, self._title_text(), summary or self._text("empty"))
 
     def _hit_size(self):

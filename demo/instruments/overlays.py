@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R08": ("aviation_map_view", "terrain_awareness", "TerrainAwareness", "地形与障碍物"),
     "R07": ("vertical_speed", "resolution_advisory_layer", "ResolutionAdvisoryLayer", "避撞决断咨询 RA"),
     "A21": ("primary_flight_display", "approach_minimums", "ApproachMinimums", "进近最低标准标记（DA/DH/MDA）"),
     "A18": ("primary_flight_display", "approach_deviation", "ApproachDeviation", "进近双轴偏差（LOC/GS、GP）"),
@@ -91,6 +92,11 @@ def sections_for(key):
         layer = view.layers()[-1]
         if code == "A08":
             _director_options(section, layer)
+        elif code == "R08":
+            _layer_samples(section, layer, (
+                ("上游抑制", {"taws": "INHIBIT"}),
+                ("全区缺测", {"covered": [[False]*40 for _ in range(30)]}),
+                ("无告警输入", {"taws": None})))
         elif code == "R07":
             _layer_samples(section, layer, (
                 ("仅交通提示", {"state": "TA"}), ("已过期", {"expires": layer.data()["expires"].replace(second=0)}),
