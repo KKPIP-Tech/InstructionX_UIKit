@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from string import Formatter
-from weakref import WeakSet
+from weakref import WeakSet, ref
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLocale, QObject, QThread
 from shiboken6 import isValid
@@ -125,6 +125,14 @@ def resolve(obj, value):
     return tr(obj, value.key) if isinstance(value, _DefaultText) else value
 
 
+def _discard_binding(weak_binding):
+    # 对象树可能在 Python 循环回收时析构，此时接收者的动态槽可能已失效。
+    binding = weak_binding()
+    if binding is not None:
+        _bindings.discard(binding)
+        _scopes.discard(binding)
+
+
 class _Binding(QObject):
     """绑定随接收者销毁。仅保存属性名、键和方法名，不捕获控件。"""
 
@@ -138,12 +146,8 @@ class _Binding(QObject):
         target._uik_i18n = self
         _bindings.add(self)
         target.installEventFilter(self)
-        target.destroyed.connect(self._detach)
-
-    def _detach(self):
-        # 宿主可能继续持有失效的 Python 包装对象，及时移除失效订阅。
-        _bindings.discard(self)
-        _scopes.discard(self)
+        weak_binding = ref(self)
+        target.destroyed.connect(lambda: _discard_binding(weak_binding))
 
     def eventFilter(self, target, event):
         if event.type() == QEvent.ParentChange and _scopes:
@@ -158,6 +162,8 @@ class _Binding(QObject):
             else:
                 self.applied_locale = locale_for(target)
                 target.setLocale(self.applied_locale)
+                if not isValid(target):
+                    return
         for prop, (key, previous) in tuple(self.properties.items()):
             # 调用方通过 Qt setter 再次指定文案后，后续换语言保留该值。
             if getattr(target, prop)() != previous:
