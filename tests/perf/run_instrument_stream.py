@@ -114,6 +114,9 @@ class Submission:
         if self.load.code in ("R12", "B06"):
             scene = self.view.parentWidget()
             return scene.is_registered() and self.view.painted_scene is scene._surface
+        if self.load.code in ("R21", "R22", "R23"):
+            sonar = self.view.parentWidget()
+            return sonar._scan is not None and self.view._state.uploaded is sonar._scan
         raise AssertionError("设备视口需要验证本次输入对应的绘制内容")
 
     def submitted(self):
