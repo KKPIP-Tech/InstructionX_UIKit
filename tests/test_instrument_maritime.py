@@ -82,7 +82,66 @@ def check_r17():
     print("[通过] R17 尾迹与历史位置")
 
 
+def check_r20():
+    page = _create("R20")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    view.setFocus()
+    seen = []
+    view.setting_requested.connect(lambda *v:seen.append(v))
+    for key in (Qt.Key_Right,Qt.Key_Return):
+        QTest.keyClick(view,key)
+    assert not seen and view.edit_state()=="locked"
+    lab.host.allow.click()
+    QTest.keyClick(view,Qt.Key_Right)
+    assert view.draft()==12 and view.data()["range"]==6
+    QTest.keyClick(view,Qt.Key_Escape)
+    assert view.draft() is None
+    for key in (Qt.Key_Right,Qt.Key_Return,Qt.Key_Return):
+        QTest.keyClick(view,key)
+    assert seen==[("range",12,9)] and view.edit_state()=="pending"
+    token = view.request_id()
+    lab.host.buttons["accepted"].click()
+    assert view.data()["range"]==6 and view.edit_state()=="accepted"
+    for update in ({"revision":9},{"revision":10,"device":"other"},{"revision":10,"mode":"OFF"}):
+        assert not view.resolve_request(token,"applied",dict(view.data())|{"range":12}|update)
+        assert view.data()["range"]==6 and view.request_id()==token
+    lab.host.buttons["applied"].click()
+    assert view.data()["range"]==12 and view.data()["revision"]==10 and not view.request_id()
+    assert not view.resolve_request(token,"rejected")
+    QTest.keyClick(view,Qt.Key_Tab)
+    assert view.selected_parameter()=="gain"
+    QTest.keyClick(view,Qt.Key_Left)
+    QTest.keyClick(view,Qt.Key_Return)
+    assert seen[-1]==("gain","MAN",10)
+    lab.host.buttons["rejected"].click()
+    assert view.data()["gain"]=="AUTO"
+    box = next(b for k,_,b in view._items() if k=="sea")
+    QTest.mouseClick(view,Qt.LeftButton,pos=box.center().toPoint())
+    assert abs(view.draft()-50)<=1
+    QTest.keyClick(view,Qt.Key_Return)
+    lab.host.buttons["timeout"].click()
+    assert view.edit_state()=="timeout" and view.data()["sea"]==28
+    lab.host.profile.setCurrentIndex(1)
+    assert view._parameters()==("range","gain","tilt")
+    for key in (Qt.Key_Tab,Qt.Key_Tab,Qt.Key_Down,Qt.Key_Return):
+        QTest.keyClick(view,key)
+    assert seen[-1]==("tilt",1.,12)
+    view.set_data(dict(view.data())|{"device":"WX-7"})
+    assert view.edit_state()=="conflict" and not view.request_id()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(ranges_nm=(5,1))
+    lab.restore()
+    assert view.edit_state()=="locked" and not lab.host.allow.isChecked()
+    delete(page)
+    print("[通过] R20 雷达状态与参数栏")
+
+
 def main():
+    check_r20()
     check_r17()
 
 
