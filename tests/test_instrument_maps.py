@@ -64,7 +64,42 @@ def check_transform():
     print("[通过] 两种投影跨日期线、旋转正反解、大小和时刻边界")
 
 
+def check_demo_region():
+    from demo.instruments.bay import bay_regions, chart_regions
+    from demo.instruments.flights import SCENARIOS
+    from demo.instruments.scans import marine
+    from demo.instruments.overlay_examples import vessel_target_layer, bearing_range_tool
+    from demo.manual.examples.instruments import voyage_leg_table, anchor_watch_plot
+    from demo.pages.charts import _build_lines, _build_map
+    from pathlib import Path
+    def inside(point):
+        return 37.04 <= point[0] <= 38.55 and -123.2 <= point[1] <= -121.55
+
+    data = bay_regions()
+    assert len(data) == 65 and all(len(line)>=3 and all(map(inside,line)) for rows in data.values() for line in rows)
+    assert not list(Path("InstructionX_UIKit").rglob("sf_bay*"))
+    assert not list(Path("InstructionX_UIKit").rglob("*.geojson"))
+    regions = _build_map({"visualMap": False})["geo"]["regions"]
+    assert regions == chart_regions() and len(regions)==7
+    routes = _build_lines({"width":2,"curveness":.2,"trail":False})["series"][0]["data"]
+    assert len(routes)==9 and all(inside((y,x)) for leg in routes for x,y in leg["coords"])
+    assert all(inside(step["data"]["own"]) for step in SCENARIOS["R02"]["steps"] if "own" in step["data"])
+    assert inside(marine()["own"])
+    for build in (vessel_target_layer,bearing_range_tool):
+        host = build()
+        assert inside(host.echo_frame()["own"])
+        delete(host)
+    legs = voyage_leg_table()
+    assert all(inside(leg["end"]) for leg in legs.data()["legs"])
+    delete(legs)
+    anchor = anchor_watch_plot()
+    assert inside(anchor.data()["anchor"]) and all(inside(row["pos"]) for row in anchor.data()["track"])
+    delete(anchor)
+    print("[通过] 旧金山湾局部轮廓、模拟连线、航路、锚位与雷达回放的坐标范围和包边界")
+
+
 def main():
+    check_demo_region()
     check_transform()
 
 
