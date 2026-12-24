@@ -22,7 +22,7 @@ from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit.components import Reading
 from tests.instrument_page import paused_page as _create
 from demo.instruments.page import Playback
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def grab(widget):
@@ -92,9 +92,12 @@ def check_r12():
     provider.reply(pose_at=initial["pose_at"]+timedelta(milliseconds=100))
     assert view.is_registered()
     view.set_config(request_timeout_ms=15)
-    QTest.qWait(65)
+    revision = provider.args[1]
+    assert view._timeout.interval() == 15 and view.surface_status() == "waiting"
+    wait_for_scene(lambda: view.surface_status() == "provider_timeout", "视景图源超时撤图")
+    assert provider.cancelled == revision and not view._timeout.isActive()
     provider.reply()
-    assert provider.cancelled == provider.args[1] and not view.is_registered()
+    assert provider.args[1] == revision and not view.is_registered()
     assert view.surface_status() == "provider_timeout" and view._pose() == (3, 0)
     view.refresh_surface()
     view.hide()

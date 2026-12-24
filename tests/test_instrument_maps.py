@@ -22,7 +22,7 @@ from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit.components import Reading
 from tests.instrument_page import paused_page as _create
 from demo.instruments.page import Playback
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def grab(widget):
@@ -200,10 +200,27 @@ def check_requests():
     w.show()
     QApplication.processEvents()
     w.set_config(request_timeout_ms=35)
-    QTest.qWait(95)
-    assert w.surface_status()=="provider_timeout" and w._pending.revision is None
+    revision = p.calls[-1][1]
+    assert w._timeout.interval() == 35
+    wait_for_scene(lambda: w.surface_status() == "provider_timeout", "图源超时并取消在途请求")
+    assert w._pending.revision is None and p.cancelled.count(revision) == 1
     p.deliver()
     assert w._surface is None
+    # 主线程不处理事件，主动让图源信号抢在已过期的定时器前到达。
+    w.refresh_surface()
+    late = p.calls[-1][1]
+    QTest.qSleep(60)
+    assert w._pending.revision == late and late not in p.cancelled
+    p.deliver()
+    assert w.surface_status() == "provider_timeout" and w._surface is None
+    assert not w._timeout.isActive() and p.cancelled.count(late) == 1
+    QApplication.processEvents()
+    assert p.cancelled.count(late) == 1
+    w.set_config(request_timeout_ms=1000)
+    p.deliver(-2)
+    assert w.surface_status() == "waiting" and w._surface is None
+    p.deliver()
+    assert w.surface_status() == "ok"
     w.refresh_surface()
     p.ready.emit(p.calls[-1][1],QImage(10,10,QImage.Format_ARGB32),True)
     assert w.surface_status()=="view_mismatch"
@@ -482,7 +499,7 @@ def check_r14():
         event = QWheelEvent(pos,pos,QPoint(),QPoint(0,120),Qt.NoButton,Qt.NoModifier,Qt.ScrollUpdate,False)
         QApplication.sendEvent(view,event)
     assert len(source.calls)==n and view._wheel.isActive()
-    QTest.qWait(170)
+    wait_for_scene(lambda: not view._wheel.isActive(), "滚轮连续缩放合并后提交")
     assert len(source.calls)==n+1 and view.view_scale()==63750
     prev,num = source.calls[-2]
     source.ready.emit(num,None,MapTransform.from_request(prev))
