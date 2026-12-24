@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R06": ("空中交通态势", "Air traffic display"),
+    "instrument.R06.source": ("来源", "Source"),
+    "instrument.R06.traffic": ("空中目标", "Traffic"),
+    "instrument.no_bearing": ("无方位", "No bearing"),
+    "instrument.traffic": ("交通报告", "Traffic"),
+    "instrument.rel_alt": ("相对高度 ×100 ft", "Relative altitude ×100 ft"),
+    "instrument.tracks": ("目标列表", "Tracks"),
+    "instrument.no_tracks": ("无目标", "No targets"),
+    "instrument.filtered": ("已筛选", "Filtered"),
+    "instrument.unit.NM": ("NM", "NM"),
     "instrument.A04": ("转弯协调仪", "Turn coordinator"),
     "instrument.A04.turn_indication": ("协调仪指示", "Turn indication"),
     "instrument.A04.slip": ("侧滑球", "Slip"),

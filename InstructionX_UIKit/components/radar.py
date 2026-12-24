@@ -12,7 +12,9 @@ from PySide6.QtGui import QPolygonF
 from .._instruments.channels import Channels, finite
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.echo import PolarView
-from .._instruments.model import EchoFrame, ViewState
+from .._instruments.model import EchoFrame, TargetBatch, ViewState, DataMap
+from .._instruments.base import Instrument
+from .._instruments.targets import TargetStore
 from .._instruments.radar import Radar
 from ..theme import T
 
@@ -381,3 +383,242 @@ class MarineRadar(Radar):
             p.drawPolygon(QPolygonF([QPointF(0, -10), QPointF(4, -4), QPointF(4, 8),
                                     QPointF(-4, 8), QPointF(-4, -4)]))
             p.restore()
+
+
+class AirTrafficDisplay(Instrument):
+    """多来源空中交通报告。缺失方位的目标仅保留列表记录。"""
+
+    traffic_selected = Signal(str, str, arguments=["source", "track_id"])
+    _title = "R06"
+    _fields = {"source": "str", "traffic": "record[]"}
+    _defaults = {"range_nm": 6, "alt_filter": "all", "orientation": "heading", "heading_deg": 0}
+    _limits = {"range_nm": (.01, 1e5), "heading_deg": (0, 360)}
+    _choices = {"alt_filter": ("all", "above", "below"), "orientation": ("heading", "north")}
+    _preferred = (640, 400)
+    _minimum = (320, 240)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._store = TargetStore("traffic")
+        self._rows = {}
+        self._expanded = False
+        self._list_only = False
+        self._hits = []
+        super().__init__(parent, clock=clock)
+
+    def set_targets(self, payload: TargetBatch | dict | None) -> None:
+        """按 source 完整替换。空 traffic 仅清除该来源的目标，None 清空所有来源。"""
+        self._check_thread()
+        if self._store.publish(payload, self._now()):
+            self.refresh_data()
+
+    def targets(self):
+        """返回来源到 TargetBatch 的只读映射。"""
+        return self._store.snapshot()
+
+    def activate_session(self, source: str, session: str, channel: str = "") -> None:
+        """按来源启用新的交通报告会话。"""
+        self._check_thread()
+        self._store.gate.activate(source, channel, session)
+
+    def reset_stream(self) -> None:
+        """重置全部来源的排序和选择。"""
+        self._check_thread()
+        self._store.gate.clear()
+        self.set_targets(None)
+
+    def refresh_data(self):
+        """独立撤下过期来源，保留其他来源与仍有效的选择。"""
+        self._check_thread()
+        now = self._now()
+        self._rows = self._store.rows(now)
+        states = {self._store.state(batch, now) for batch in self._store.batches.values()}
+        state = next((s for s in ("valid", "suspect", "stale", "invalid") if s in states), "missing")
+        old = self._channels.states["traffic"]
+        self._channels.states = {"traffic": state, "source": state}
+        self._channels.deadline = self._store.deadline(now)
+        self._schedule(now)
+        self._accessible()
+        self.update()
+        if old != state:
+            self.quality_changed.emit("traffic", old, state)
+
+    def selected_target(self):
+        """返回当前选中目标的来源和编号，未选中时返回 None。"""
+        return self._store.selected
+
+    def _summary(self):
+        current = self._store.selected
+        if current in self._rows:
+            return " · ".join((current[0], current[1], self._report(self._rows[current])))
+        return f"{self._text('traffic')} {len(self._rows)} · {self._text(self.quality('traffic'))}"
+
+    def _visible(self):
+        mode = self._config["alt_filter"]
+        for key, row in self._rows.items():
+            altitude = row.get("relative_alt")
+            if (mode == "all" or row.get("state") in ("TA", "RA", "alert", "warning")
+                    or not finite(altitude) or (altitude >= 0 if mode == "above" else altitude <= 0)):
+                yield key
+
+    def _configured(self, previous):
+        if self._store.selected not in tuple(self._visible()):
+            self._store.selected = None
+        self._accessible()
+
+    def _geometry(self):
+        pad = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(pad, pad+24, -pad, -pad)
+        if self.width() < 460 and self._list_only:
+            return QRectF(), area
+        width = min(238., area.width() * .39)
+        if self.width() < 460:
+            return area.adjusted(0, 0, 0, -44), QRectF(area.x(), area.bottom()-44, area.width(), 44)
+        return (area.adjusted(0, 0, -width-pad, 0),
+                QRectF(area.right()-width, area.top(), width, area.height()))
+
+    def target_position(self, source: str, track_id: str) -> QPointF | None:
+        """取得实际可绘制的目标位置，缺方位、超量程或筛选隐藏时返回 None。"""
+        key = (source, track_id)
+        if key not in self._rows or key not in self._visible():
+            return None
+        return self._point(self._rows[key], self._geometry()[0])
+
+    def _point(self, row, face):
+        distance, angle = row.get("range"), row.get("bearing")
+        maximum = self._config["range_nm"]
+        radius = min(face.width(), face.height())/2-24
+        if radius < 8 or not finite(angle) or not finite(distance) or not 0 <= distance <= maximum:
+            return None
+        if self._config["orientation"] == "north":
+            angle += self._config["heading_deg"]
+        return polar(face.center(), radius * distance/maximum, angle % 360)
+
+    def _altitude(self, row):
+        alt = row.get("relative_alt")
+        number = f"{round(alt / 100):+03d}" if finite(alt) else self._text("blank")
+        trend = {"up": "↑", "down": "↓", "climb": "↑", "descend": "↓"}.get(str(row.get("trend")), "")
+        return number + trend
+
+    def _report(self, row):
+        position = "" if finite(row.get("bearing")) else self._text("no_bearing")
+        return "  ".join(filter(None, (self._altitude(row), str(row.get("state", "")), position)))
+
+    def _select(self, key):
+        self._expanded = False
+        if self._store.selected == key:
+            return
+        self._store.selected = key
+        self._accessible()
+        self.update()
+        if key:
+            self.traffic_selected.emit(*key)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        keys = list(self._visible())
+        current = self._store.selected
+        if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Right, Qt.Key_Left) and keys:
+            sign = 1 if key in (Qt.Key_Down, Qt.Key_Right) else -1
+            index = keys.index(current) if current in keys else (-1 if sign == 1 else 0)
+            self._select(keys[(index+sign) % len(keys)])
+        elif key in (Qt.Key_Return, Qt.Key_Enter) and keys:
+            if not current:
+                self._select(keys[0])
+            self._expanded = True
+        elif key == Qt.Key_Space:
+            self._list_only = not self._list_only
+        elif key == Qt.Key_Escape:
+            self._list_only = False
+            self._select(None)
+        else:
+            return super().keyPressEvent(event)
+        self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for box, key in reversed(self._hits):
+                if box.contains(event.position()):
+                    if key is None:
+                        self._list_only = not self._list_only
+                        self.update()
+                    elif key in self._rows:
+                        self._select(key)
+                    return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        face, side = self._geometry()
+        self._hits.clear()
+        keys = list(self._visible())
+        selected = self._store.selected
+        text = f"{self._config['range_nm']:g} {self._text('unit.NM')}   ·   {self._text('rel_alt')}"
+        if self._expanded and selected in self._rows:
+            text = self._summary()
+        label(p, QRectF(10, 4, area.width()-20, 24), text, "instrument.actual",
+              align=Qt.AlignLeft, weight="medium")
+        if not face.isEmpty():
+            self._draw_scope(p, face, keys)
+        if self.width() < 460 and not self._list_only:
+            desc = self._summary() if selected else f"{self._text('tracks')}   {len(keys)}"
+            p.fillRect(side, ink("primary.subtle"))
+            label(p, side, desc, "primary")
+            self._hits.append((side, None))
+            return
+        line = max(44, self._hit_size())
+        if self.width() < 460:
+            tab = QRectF(side.x(), side.y(), side.width(), line)
+            label(p, tab, self._title_text(), "primary")
+            self._hits.append((tab, None))
+            side.adjust(0, line, 0, 0)
+        if not keys:
+            state = self.quality("traffic")
+            label(p, side, self._text("no_tracks" if state == "valid" else state), "text.secondary")
+            return
+        rows = max(1, int(side.height() // line))
+        start = max(0, keys.index(selected) - rows + 1) if selected in keys else 0
+        for i, key in enumerate(keys[start:start+rows]):
+            row = self._rows[key]
+            cell = QRectF(side.x(), side.y()+line*i, side.width(), line)
+            self._hits.append((cell, key))
+            p.fillRect(cell, ink("primary.subtle" if key == selected else "bg.base"))
+            label(p, cell.adjusted(8, 0, -4, -line/2), "  ·  ".join(key),
+                  "text.primary", "sm", align=Qt.AlignLeft, weight="medium")
+            label(p, cell.adjusted(8, line/2, -4, 0), self._report(row),
+                  "text.secondary", "sm", align=Qt.AlignLeft)
+
+    def _draw_scope(self, p, face, keys):
+        c, r = face.center(), min(face.width(), face.height())/2-24
+        if r <= 6:
+            return
+        p.setBrush(ink("instrument.scope"))
+        p.setPen(pen("instrument.grid"))
+        p.drawEllipse(disc(c, r))
+        p.setBrush(Qt.NoBrush)
+        for step in (1, 2):
+            p.drawEllipse(disc(c, r*step/3))
+        for a in range(0, 360, 90):
+            pt = polar(c, r+12, a)
+            label(p, QRectF(pt.x()-16, pt.y()-9, 32, 18), f"{a:03d}", "text.secondary", "xs")
+        marker(p, c, 180, -6, 6, role="text.primary")
+        for key in keys:
+            row = self._rows[key]
+            pt = self._point(row, face)
+            if pt is None:
+                continue
+            self._hits.append((disc(pt, self._hit_size()/2), key))
+            state = row.get("state")
+            role = "danger" if state == "RA" else "instrument.draft" if state == "TA" else "instrument.actual"
+            p.setPen(pen(role, 2))
+            p.setBrush(ink(role) if state in ("RA", "TA") else Qt.NoBrush)
+            if state == "RA":
+                p.drawRect(disc(pt, 6))
+            elif state == "TA":
+                p.drawEllipse(disc(pt, 6))
+            else:
+                p.drawPolygon(QPolygonF([polar(pt, 7, a) for a in (0, 90, 180, 270)]))
+            if key == self._store.selected:
+                p.setPen(pen("focus", 1.5, True))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pt, 12))
+            label(p, QRectF(pt.x()-31, pt.y()-27, 62, 18), self._altitude(row), role, "sm",
+                  weight="medium")
