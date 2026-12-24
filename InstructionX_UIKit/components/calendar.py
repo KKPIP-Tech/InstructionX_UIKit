@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QHeaderView, QStyledItemDelegate, QTableView, QCalendarWidget, QToolButton,
 )
 
-from InstructionX_UIKit.i18n import bind_text, locale_for, watch
+from InstructionX_UIKit.i18n import bind_text, locale_for, tr, watch
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import TokenState
 
@@ -63,7 +63,7 @@ class _CellDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index) -> None:
         date = self._calendar.date_at(index.row(), index.column())
         if not date.isValid():
-            self._paint_header_band(painter, option.rect, str(index.data()))
+            self._paint_header_band(painter, option.rect, self._calendar._header_text(index))
             return
         self._calendar.paintCell(painter, option.rect, date)
 
@@ -106,6 +106,7 @@ class Calendar(QCalendarWidget):
         super().__init__(parent)
         self._locale_override = False
         self._first_day_override = None
+        self.currentPageChanged.connect(self._sync_month_names)
         self._retranslate()
         for name, key in (("qt_calendar_prevmonth", "calendar.previous"),
                           ("qt_calendar_nextmonth", "calendar.next")):
@@ -132,7 +133,35 @@ class Calendar(QCalendarWidget):
             super().setLocale(locale_for(self))
             if self._first_day_override is not None:
                 super().setFirstDayOfWeek(self._first_day_override)
+        self._sync_month_names()
         self.updateCells()
+
+    def _sync_month_names(self):
+        # 月份动作的 data 才是月份编号，不以标题或列表位置判断月份。
+        button = self.findChild(QToolButton, "qt_calendar_monthbutton")
+        if button is None or button.menu() is None:
+            return
+        calendar = self.calendar()
+        for action in button.menu().actions():
+            month = action.data()
+            if not isinstance(month, int) or not 1 <= month <= 12:
+                continue
+            name = calendar.standaloneMonthName(self.locale(), month, self.yearShown())
+            label = tr(self, f"calendar.month_{month}", name=name)
+            if action.text() != label:
+                action.setText(label)
+            if month == self.monthShown() and button.text() != label:
+                button.setText(label)
+
+    def _header_text(self, index):
+        text = str(index.data())
+        if index.row() != 0 or self.horizontalHeaderFormat() == QCalendarWidget.NoHorizontalHeader:
+            return text
+        column = index.column() - int(self.verticalHeaderFormat() != QCalendarWidget.NoVerticalHeader)
+        if column < 0:
+            return text
+        weekday = (self.firstDayOfWeek().value - 1 + column) % 7 + 1
+        return tr(self, f"calendar.weekday_{weekday}", name=text)
 
     def setLocale(self, locale):
         """显式指定地区后，保留该控件的本地设置。"""
@@ -140,6 +169,7 @@ class Calendar(QCalendarWidget):
         super().setLocale(locale)
         if self._first_day_override is not None:
             super().setFirstDayOfWeek(self._first_day_override)
+        self._sync_month_names()
 
     def unsetLocale(self):
         """清除单独指定的地区，重新跟随所属组件树。"""
