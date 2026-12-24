@@ -175,7 +175,53 @@ def check_a26():
     print("[通过] A26 应答机与识别状态（XPDR）")
 
 
+def check_a27():
+    page = _create("A27")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.target_requested.connect(lambda name, value: seen.append((name, value)))
+    assert view.selected_axis() == "sel_ias"
+    QTest.keyClick(view, Qt.Key_Up)
+    assert view.draft() == 121
+    lab.choices.setCurrentIndex(1)
+    assert view.draft() is None and view.selected_axis() == "sel_mach"
+    QTest.keyClick(view, Qt.Key_Up)
+    assert view.draft() == .73
+    QTest.keyClick(view, Qt.Key_Return)
+    assert seen == [("sel_mach", .73)]
+    lab.host.buttons["rejected"].click()
+    assert view._value("sel_mach") == .72 and view.draft() is None
+    lab.choices.setCurrentIndex(2)
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Up)
+    assert view.draft() == 0
+    QTest.keyClick(view, Qt.Key_Enter)
+    lab.host.buttons["applied"].click()
+    assert view._value("sel_hdg") == 0 and view._value("heading") == 82
+    box = view._boxes()[2]
+    QTest.mouseClick(view, Qt.LeftButton, pos=box.center().toPoint()+QPoint(10, 0))
+    assert view.selected_axis() == "sel_alt" and view.draft() == 5100
+    view.submit()
+    request = view.request_id()
+    view.set_frame(dict(view.frame()) | {"alt": 3790})
+    assert view._value("alt") == 3790 and view.request_id() == request
+    view.set_frame(dict(view.frame()) | {"sel_alt": 4700})
+    assert view.edit_state() == "conflict" and not view.resolve_request(request, "accepted")
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert view.selected_axis() == "sel_vs" and view.draft() == 900
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert view.draft() is None and len(seen) == 3
+    delete(page)
+    print("[通过] A27 自动飞行目标选择器（MCP/FCU）")
+
+
 def main():
+    check_a27()
     check_a26()
     check_a24()
     check_a23()
