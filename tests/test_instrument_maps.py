@@ -561,7 +561,65 @@ def check_palette():
     print("[通过] 同主题重抛光保留底图和在途请求，实际换肤和令牌变更重新请求")
 
 
+def check_static_provider():
+    """静态图源复用同一图面和在途请求，任何配准变化仍要求新图。"""
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import AviationMapView, FrameMeta
+    w = AviationMapView()
+    src = Source()
+    src.static_map = True
+    w.set_provider(src)
+    w.set_config(orientation="north")
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    meta = FrameMeta(source="local", sampled_at=now)
+    fields = dict(surface_id="map", own=(37.8, -122.38), track=82, fix="GNSS", cycle="A")
+    w.set_view_state(ViewState(fields, meta=meta))
+    w.show()
+    QApplication.processEvents()
+    for heading in range(24):
+        w.set_view_state(ViewState(dict(fields, heading=heading), meta=meta))
+    assert len(src.calls) == 1 and not src.cancelled
+    state, revision = src.calls[-1]
+    img = QImage(*(round(n*state["dpr"]) for n in state["size"]), QImage.Format_RGB32)
+    img.setDevicePixelRatio(state["dpr"])
+    img.fill(ink("instrument.scope"))
+    src.ready.emit(revision, img, MapTransform.from_request(state))
+    saved = w._surface
+    start = w._face().center().toPoint()
+    end = start+QPoint(32, 16)
+    QTest.mousePress(w, Qt.LeftButton, pos=start)
+    QTest.mouseMove(w, end)
+    w.set_view_state(ViewState(dict(fields, heading=33), meta=meta))
+    assert saved is w._surface and len(src.calls) == 1 and w.view_state()["heading"] == 33
+    QTest.mouseRelease(w, Qt.LeftButton, pos=end)
+    assert w.center_position() != fields["own"] and len(src.calls) == 2
+    w.follow_position()
+    assert len(src.calls) == 3 and src.calls[-2][1] in src.cancelled
+    for key, value in (("cycle", "B"), ("surface_id", "local"), ("own", (37.81, -122.38))):
+        count = len(src.calls)
+        fields[key] = value
+        w.set_view_state(ViewState(fields, meta=meta))
+        assert len(src.calls) == count+1
+    for opts in (dict(source="other"), dict(session="2"), dict(sampled_at=now+timedelta(seconds=1))):
+        count = len(src.calls)
+        meta = replace(meta, **opts)
+        w.set_view_state(ViewState(fields, meta=meta))
+        assert len(src.calls) == count+1
+    count = len(src.calls)
+    w.refresh_surface()
+    assert len(src.calls) == count+1
+    src.static_map = False
+    w.set_view_state(w.view_state())
+    assert len(src.calls) == count+2
+    w.set_view_state(None)
+    assert w.surface_status() == "missing" and w.map_transform() is None
+    delete(w)
+    delete(src)
+    print("[通过] 静态底图在途合并、实时叠加、拖动、换源、配准与强制刷新")
+
+
 def main():
+    check_static_provider()
     check_palette()
     check_r15()
     check_r14()
