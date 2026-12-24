@@ -647,3 +647,24 @@ def replay_timeline():
                             {"track": "ALT", "start": 14, "end": 22}]})
     view.playback_requested.connect(lambda action, value: print("回放意图", action, value))
     return view
+
+
+def angle_of_attack():
+    """结合当前襟翼构型和探头标定区间，检查迎角所在区段和剩余刻度。
+
+    只读。悬停分段条或按 Tab 聚焦时显示当前标定单位及各段端点。无标定时读出原始量。
+
+    角度与归一化比例分别设刻度。缺少机型标定时不绘制临界区。
+    """
+    from InstructionX_UIKit.components import AngleOfAttack
+
+    view = AngleOfAttack()
+    view.resize(534, 274)
+    bands = [
+        {"low": 0, "high": 9, "role": "success", "name": "区段一"},
+        {"low": 9, "high": 13, "role": "warning", "name": "区段二"},
+        {"low": 13, "high": 16, "role": "danger", "name": "区段三"},
+    ]
+    view.set_config(scale="degrees", calibration_id="FLAP 10", bands=bands)
+    view.set_data({"angle": 7.5, "config_id": "FLAP 10", "probe": "AOA 1"})
+    return view

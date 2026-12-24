@@ -10,6 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument, PanelInstrument
+from .._instruments.bands import band_text, check_bands
 from .._instruments.indexed import IndexedSelection
 from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval
@@ -905,3 +906,123 @@ class EngineCluster(IndexedSelection, PanelInstrument):
                   align=Qt.AlignLeft)
             label(p, row.adjusted(w*.37, 0, 0, 0), self._reading(key, field), "text.primary",
                   "md", align=Qt.AlignRight, weight="medium")
+
+
+class AngleOfAttack(DataInstrument):
+    """迎角阶梯。构型与刻度绑定外部标定，比例与角度各自独立。"""
+
+    _title = "A11"
+    _fields = {"angle": "deg?", "ratio": "float?", "config_id": "str", "probe": "str"}
+    _defaults = {"scale": "degrees", "bands": (), "calibration_id": ""}
+    _choices = {"scale": ("degrees", "ratio")}
+    _preferred = (510, 270)
+    _minimum = (232, 186)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._bound = ""
+        self._hover = None
+        super().__init__(parent, clock=clock)
+
+    def set_config(self, **options) -> None:
+        """变更刻度时请同时提供对应分段，未提供则撤下原标定。"""
+        if options.get("scale", self._config["scale"]) != self._config["scale"]:
+            options.setdefault("bands", ())
+        super().set_config(**options)
+
+    def _validate_config(self, candidate):
+        check_bands(candidate["bands"])
+
+    def _configured(self, previous):
+        if any(previous[k] != self._config[k] for k in ("bands", "scale", "calibration_id")):
+            self._bound = self._config["calibration_id"]
+        self._changed(None)
+        self._accessible()
+
+    def _changed(self, previous):
+        if not self._bound and self._config["bands"]:
+            self._bound = self._value("config_id", trusted=True) or ""
+        self._hover = None
+
+    def _bands(self):
+        return self._config["bands"] if self._bound and self._bound == self._value(
+            "config_id", trusted=True) else ()
+
+    def _field(self):
+        return "angle" if self._config["scale"] == "degrees" else "ratio"
+
+    def _summary(self):
+        bands = self._bands()
+        key = self._field()
+        return " · ".join((self._describe(key), self._describe("config_id"), self._describe("probe"),
+                           *(band_text(b, self._unit(key)) for b in bands))) + (
+            "" if bands else " · "+self._text("uncalibrated"))
+
+    def _layout(self):
+        gap = T("layout.gutter")
+        face, cells, wide = split(QRectF(self.rect()).adjusted(gap, gap, -gap, -gap), 3)
+        return face.adjusted(0, 14, 0, -26), cells, wide
+
+    def mouseMoveEvent(self, event):
+        rect = self._layout()[0]
+        bands = self._bands()
+        self._hover = None
+        if rect.contains(event.position()) and bands:
+            lo, hi = bands[0]["low"], bands[-1]["high"]
+            sample = lo+(rect.bottom()-event.position().y())/rect.height()*(hi-lo)
+            self._hover = next((b for b in bands if b["low"] <= sample <= b["high"]), None)
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = None
+        self.update()
+        super().leaveEvent(event)
+
+    def _draw(self, p, area):
+        face, cells, wide = self._layout()
+        key = self._field()
+        value = self._value(key, trusted=True)
+        bands = self._bands()
+        readout(self, p, cells[0], key, wide=wide, role="instrument.actual")
+        readout(self, p, cells[1], "config_id", wide=wide)
+        readout(self, p, cells[2], "probe", wide=wide)
+        if not bands or face.height() < 16:
+            label(p, face, self._text("uncalibrated"), "text.secondary")
+            return
+        lo, hi = bands[0]["low"], bands[-1]["high"]
+        left, width = face.left()+face.width()*.28, face.width()*.4
+        def y(v):
+            return face.bottom()-face.height()*min(1., max(0., (v-lo)/(hi-lo)))
+        def width_at(v):
+            return width*(.54+.46*min(1., max(0., (v-lo)/(hi-lo))))
+        values = []
+        for b in bands:
+            a, z = b["low"], b["high"]
+            values.extend((a, z))
+            count = max(1, min(36, round((y(a)-y(z))/14)))
+            for i in range(count):
+                bottom = a+(z-a)*i/count
+                top = a+(z-a)*(i+1)/count
+                bar = QRectF(left, y(top), width_at(top), max(1, y(bottom)-y(top)-2))
+                p.fillRect(bar, ink(b.get("role", "instrument.actual")))
+            p.setPen(pen("text.primary", 1.5))
+            p.drawLine(QPointF(left-5, y(a)), QPointF(left, y(a)))
+        if wide or self.hasFocus():
+            last = float("inf")
+            for v in sorted(set(values)):
+                if last-y(v) >= 17:
+                    label(p, QRectF(face.x(), y(v)-10, left-face.x()-10, 20),
+                          f"{v:g}"+self._unit(key), "text.secondary", "sm", align=Qt.AlignRight)
+                    last = y(v)
+        if value is not None:
+            tip = QPointF(left+width_at(value)+5, y(value))
+            marker(p, tip, 90, 0, 7)
+            prefix = "↑ " if value > hi else "↓ " if value < lo else ""
+            label(p, QRectF(tip.x()+16, tip.y()-13, face.right()-tip.x()-16, 26),
+                  prefix+self._format(key), "instrument.actual", align=Qt.AlignLeft, weight="semibold")
+        info = self._text("degrees" if key == "angle" else "normalized")
+        if self._hover:
+            info += " · "+band_text(self._hover, self._unit(key))
+        elif self.hasFocus():
+            info += " · "+" / ".join(f"{v:g}" for v in sorted(set(values)))
+        label(p, QRectF(face.x(), face.bottom()+10, face.width(), 20), info, "text.secondary", "sm")
