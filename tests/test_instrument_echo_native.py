@@ -454,6 +454,70 @@ def check_latest(app):
         print("[通过]", code, "同窗连续扫描、合并输入的标注、隐藏恢复与调整尺寸")
 
 
+def check_large(app):
+    """核对同一交换链上先后绘制的回波、游标与标注，清空后切回独立前景。"""
+    from unittest.mock import patch
+    from tests.perf.instrument_load import Load
+    from InstructionX_UIKit.components import MarineRadar
+    from demo.instruments.scans import marine, weather
+
+    screen = app.primaryScreen()
+    ratio = screen.devicePixelRatio()
+    width, height = max(1040, round(2120/ratio)), round(1150/ratio)
+    if width > screen.size().width() or height > screen.size().height():
+        print("[未验证] 当前屏幕无法放入大尺寸雷达")
+        return
+    for code, data in (("R01", weather()), ("R02", marine())):
+        view = Load(code).view
+        passive(view)
+        view.setWindowFlag(Qt.FramelessWindowHint)
+        view.setWindowFlag(Qt.WindowStaysOnBottomHint)
+        view.setScreen(screen)
+        view.resize(width, height)
+        try:
+            view.show()
+            assert QTest.qWaitForWindowExposed(view, 4000)
+            view.set_echo_frame(data)
+            view.set_cursor(12, 2.4)
+            for i in (0, 1, 2):
+                if i == 1:
+                    if isinstance(view, MarineRadar):
+                        view.set_echo_frame(dict(data, heading=359))
+                    else:
+                        view.set_slice("vertical", data)
+                        view.set_config(projection="vertical")
+                elif i == 2:
+                    ThemeManager.instance().set_mode("light")
+                view.update()
+                QTest.qWait(140)
+                assert view._foreground.isHidden() and view._viewport._state.uploaded is view._grid
+                actual = pixels(_client(view))
+                with patch.object(type(view), "_direct_marks", return_value=False):
+                    view._invalidate()
+                    QTest.qWait(125)
+                    expected = pixels(_client(view))
+                    assert not view._foreground.isHidden()
+                rgb = lambda arr: arr.view(np.uint8).reshape(*arr.shape, 4)[:, :, :3].astype(np.int16)
+                error = abs(rgb(actual)-rgb(expected)).max(2)
+                assert error.mean() < 1.4 and (error>40).mean() < .01, (code, i, error.mean())
+                view.update()
+                QTest.qWait(125)
+                assert np.array_equal(actual, pixels(_client(view)))
+            view.set_echo_frame(None)
+            QTest.qWait(125)
+            assert not view._foreground.isHidden() and view._viewport._state.uploaded is None
+            view.set_echo_frame(data)
+            QTest.qWait(125)
+            assert view._foreground.isHidden()
+            view.resize(800, 492)
+            QTest.qWait(125)
+            assert not view._foreground.isHidden()
+            ThemeManager.instance().set_mode("dark")
+        finally:
+            dispose(view)
+        print("[通过]", code, "大窗口标注与独立前景对照、清空、缩放和转向")
+
+
 if __name__ == "__main__":
     with checked_callbacks():
         app = QApplication([])
@@ -465,3 +529,4 @@ if __name__ == "__main__":
         check_latest(app)
         check_turning(app)
         check_target_motion(app)
+        check_large(app)
