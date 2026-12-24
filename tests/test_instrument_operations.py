@@ -81,7 +81,67 @@ def check_b09():
     print("[通过] B09 飞机系统综览")
 
 
+def check_b05():
+    page = _create("B05")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import MultiFunctionDisplay
+    nav = view.instrument("navigation")
+    chart = nav.instrument("map_data")
+    events = []
+    view.page_changed.connect(events.append)
+    assert view.active_page() == "NAV" and "滑油" in view._banner()
+    QTest.keyClick(view, Qt.Key_Down)
+    QTest.keyClick(view, Qt.Key_F2)
+    assert nav.selected_waypoint() == "CYPRESS" and nav.config()["range_nm"] == 9
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.active_page() == "ENG" and nav.isHidden()
+    assert not chart._timeout.isActive() and chart._surface is None
+    QTest.keyClick(view, Qt.Key_Right, Qt.ShiftModifier)
+    assert view.instrument("engine").selected_engine() == "R"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._buttons()["SYS"].center().toPoint())
+    assert view.active_page() == "SYS" and events == ["ENG", "SYS"]
+    QTest.keyClick(view, Qt.Key_Down)
+    assert view.instrument("systems").selected_device() == "AC 2"
+    QTest.keyClick(view, Qt.Key_A)
+    assert not view.instrument("alerts").isHidden()
+    assert not view.instrument("alerts")._ack.isVisible()
+    assert not grab(view).isNull()
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not view.instrument("systems").isHidden()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert nav.selected_waypoint() == "CYPRESS" and nav.config()["range_nm"] == 9
+    assert not grab(view).isNull() and chart._surface is not None
+    view.set_config(show_softkeys=False)
+    assert not view._softkeys()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._buttons()["alerts"].center().toPoint())
+    assert view._alert_open
+    stamp = [8.]
+    isolated = MultiFunctionDisplay(clock=lambda: stamp[0])
+    source = dict(view.frame())
+    power = dict(source["engine"])
+    engines = dict(power["engines"], n1=[55, Reading(72, ttl_s=1.5)])
+    isolated.set_frame(dict(source, engine=dict(power, engines=engines)))
+    assert isolated._next_deadline() == 9.5 and isolated.instrument("engine").isHidden()
+    stamp[0] = 10
+    isolated.refresh_data()
+    part = isolated.instrument("engine").instrument("engines")
+    assert part._at("R", "n1")[1] == "stale" and part._at("L", "n1")[0] == 55
+    assert isolated._next_deadline() is None
+    before = isolated.frame()
+    with TestCase().assertRaises(TypeError):
+        isolated.set_frame(dict(source, systems=dict(electric=dict(unknown=True))))
+    assert isolated.frame() is before
+    delete(isolated)
+    delete(page)
+    print("[通过] B05 多功能显示 MFD")
+
+
 def main():
+    check_b05()
     check_b09()
 
 
