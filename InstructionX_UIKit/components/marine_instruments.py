@@ -4949,3 +4949,184 @@ class SailingPolar(DataInstrument):
                 label(p, cell, self._text("polar_none"), "text.secondary")
             else:
                 readout(self, p, cell, field, wide=bool(chart), role=role)
+
+
+class RaceStartLine(DataInstrument):
+    """只读起航线。倒计时只用宿主的时钟，交点与时间差只用外部预测。"""
+
+    end_selected = Signal(str, arguments=["side"])
+    _title = "M39"
+    _fields = {"port_end": "point?", "starboard_end": "point?", "bow": "point", "crossing": "point?", "start": "datetime", "now": "datetime", "delta": "s?"}
+    _defaults = {"positive": "late", "show_crossing": True}
+    _choices = {"positive": ("early", "late")}
+    _preferred = (636, 328)
+    _minimum = (250, 220)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._selection = None
+        super().__init__(parent, clock=clock)
+
+    def _position(self, key):
+        if self._channels.readings[key].reference in ("", "WGS84"):
+            return self._value(key, trusted=True)
+
+    def _line(self):
+        a, b = self._position("port_end"), self._position("starboard_end")
+        return bool(a and b and (offset := east_north(a, b)) and hypot(*offset) > 1.e-3)
+
+    def _prediction(self):
+        return self._line() and self._position("bow") is not None
+
+    def _remaining(self):
+        start, now = (self._value(k, trusted=True) for k in ("start", "now"))
+        if start and now:
+            return (start.astimezone(timezone.utc)-now.astimezone(timezone.utc)).total_seconds()
+
+    def _late(self):
+        value = self._value("delta", trusted=True)
+        if value is not None and self._prediction():
+            return value if self._config["positive"] == "late" else -value
+
+    def _timer(self, seconds):
+        if seconds is None:
+            return self._text("blank")
+        m, s = divmod(round(abs(seconds)), 60)
+        return ("−" if seconds < 0 else "")+f"{m:02d}:{s:02d}"
+
+    def _values(self):
+        late, remain = self._late(), self._remaining()
+        eta = remain+late if late is not None and remain is not None else None
+        if late is None:
+            title = self._name("delta")
+            diff = self._text("race_no_line" if not self._line() else "missing")
+        else:
+            title = self._text("race_early" if late < 0 else "race_late" if late else "race_exact")
+            diff = f"{abs(late):g} "+self._unit("delta")
+        return ((self._text("race_count"), self._timer(remain)), (self._text("race_eta"), self._timer(eta)),
+                (title, diff))
+
+    def _selection_text(self):
+        key = self._selection
+        if not key:
+            return ""
+        pos = self._position(key)
+        if key == "crossing" and (not self._prediction() or not self._config["show_crossing"]):
+            pos = None
+        return self._name(key)+"  "+("   ".join(coordinates(self, pos, "dd")) if pos else self._text("missing"))
+
+    def _summary(self):
+        return "  ·  ".join([" ".join(row) for row in self._values()]+[self._selection_text()]).rstrip(" ·")
+
+    def _configured(self, previous):
+        if not self._config["show_crossing"] and self._selection == "crossing":
+            self._selection = None
+        self._accessible()
+
+    def _changed(self, previous):
+        self._accessible()
+
+    def _select(self, key):
+        self._selection = key
+        self._accessible()
+        self.update()
+        if key in ("port_end", "starboard_end"):
+            self.end_selected.emit(key.removesuffix("_end"))
+
+    def _layout_line(self):
+        area = QRectF(self.rect()).adjusted(8, 8, -8, -8)
+        if self._selection:
+            area.adjust(0, 0, 0, -30)
+        if area.width() >= 440:
+            return split(area, 3, side=190, breakpoint=440)
+        row = area.height()/3
+        return area, [QRectF(area.x(), area.y()+i*row, area.width(), row) for i in range(3)], False
+
+    def _positions(self):
+        face, _, wide = self._layout_line()
+        if not wide:
+            return {}
+        points = {k: pt for k in ("port_end", "starboard_end", "bow") if (pt := self._position(k))}
+        if not points:
+            return {}
+        if self._config["show_crossing"] and self._prediction() and (cross := self._position("crossing")):
+            points["crossing"] = cross
+        origin = next(iter(points.values()))
+        offsets = {key: xy for key, pt in points.items() if (xy := east_north(origin, pt)) is not None}
+        x, y = zip(*offsets.values())
+        bounds = face.adjusted(48, 42, -48, -38)
+        scale = min(bounds.width()/max(.01, max(x)-min(x)), bounds.height()/max(.01, max(y)-min(y)))
+        center = bounds.center()-QPointF(max(x)+min(x), -max(y)-min(y))*(scale/2)
+        return {k: center+QPointF(east, -north)*scale for k, (east, north) in offsets.items()}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, pt in self._positions().items():
+                offset = pt-event.position()
+                if key != "bow" and abs(offset.x()) <= self._hit_size()/2 and -16 <= offset.y() <= 32:
+                    self._select(key)
+                    return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Right, Qt.Key_Left):
+            self._select("port_end" if key == Qt.Key_Left else "starboard_end")
+        elif key in (Qt.Key_Return, Qt.Key_Enter) and self._config["show_crossing"]:
+            self._select(None if self._selection == "crossing" else "crossing")
+        elif key == Qt.Key_Escape:
+            self._select(None)
+        else:
+            super().keyPressEvent(event)
+
+    def _plot(self, p, face):
+        points = self._positions()
+        if not points:
+            return label(p, face, self._text("empty"), "text.secondary")
+        if self._line():
+            p.setPen(pen("instrument.draft", 3))
+            p.drawLine(points["port_end"], points["starboard_end"])
+        cross, bow = points.get("crossing"), points.get("bow")
+        if cross is not None and bow is not None:
+            p.setPen(pen("instrument.actual", 2, True))
+            p.drawLine(bow, cross)
+            p.setPen(pen("instrument.actual", 2))
+            p.setBrush(ink("bg.base"))
+            p.drawPolygon(QPolygonF([polar(cross, 8, a) for a in (0, 90, 180, 270)]))
+        for key, pos in points.items():
+            if key in ("port_end", "starboard_end"):
+                direction = 1 if key == "port_end" else -1
+                p.setPen(pen("instrument.draft", 2))
+                p.setBrush(ink("instrument.draft"))
+                p.drawLine(pos, pos-QPointF(0, 32))
+                p.drawPolygon(QPolygonF([pos+QPointF(x*direction, y) for x, y in ((0, -32), (20, -26), (0, -20))]))
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(pos, 6))
+            elif key == "bow":
+                p.setPen(pen("text.primary", 2))
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(pos, 7))
+                p.drawEllipse(disc(pos, 2))
+            if key == self._selection:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(pen("focus", 2))
+                p.drawEllipse(disc(pos, 14))
+            rect = QRectF(pos.x()-46, pos.y()+12, 92, 22)
+            if key == "crossing" and bow is not None:
+                rect.translate(42 if bow.x() < pos.x() else -42, 0)
+                rect.moveLeft(max(face.left(), min(rect.x(), face.right()-rect.width())))
+            label(p, rect, self._name(key), "instrument.actual" if key == "crossing" else "text.primary",
+                  "sm", weight="medium")
+
+    def _draw(self, p, area):
+        face, cells, wide = self._layout_line()
+        if wide:
+            self._plot(p, face)
+        for i, (cell, (title, value)) in enumerate(zip(cells, self._values())):
+            h = min(66, cell.height())
+            top = QRectF(cell.x(), cell.center().y()-h/2, cell.width(), h*.4)
+            label(p, top, title, "text.secondary", "sm", weight="medium")
+            label(p, QRectF(top.x(), top.bottom(), top.width(), h*.6), value,
+                  ("text.primary", "instrument.actual", "instrument.draft")[i],
+                  "display" if wide and h >= 56 else "title.md", weight="semibold")
+        if self._selection:
+            label(p, QRectF(4, area.bottom()-36, area.width()-8, 30), self._selection_text(), "focus", "sm")
