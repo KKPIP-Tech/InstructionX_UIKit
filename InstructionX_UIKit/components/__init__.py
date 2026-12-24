@@ -28,6 +28,7 @@ from .marine_instruments import Wind
 from .marine_instruments import Current
 from .marine_instruments import LegProgress
 from .marine_instruments import CrossTrackError
+from .marine_instruments import PropulsionMonitor
 from .alert import Alert
 from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool
