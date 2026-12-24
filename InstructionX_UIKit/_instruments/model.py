@@ -15,15 +15,32 @@ _T = TypeVar("_T")
 _STATES = {"valid", "missing", "invalid", "stale", "suspect"}
 
 
+class _FrozenSequence(tuple):
+    """只有经逐项冻结的序列可安全地跨快照复用。普通元组仍可能包含可变列表。"""
+
+    __slots__ = ()
+
+    def __new__(cls, values):
+        return tuple.__new__(cls, (freeze(value) for value in values))
+
+
 def freeze(value: Any) -> Any:
     """阻断宿主修改。矩阵由只读字节持有，禁止从底层重新开启写入。"""
-    if value is None or isinstance(value, (str, bytes, datetime, Reading, DataMap)):
+    if value is None or isinstance(value, (str, bytes, datetime, Reading, DataMap)) or type(value) is _FrozenSequence:
         return value
     if type(value).__module__.split(".")[0] == "numpy":
         import numpy as np
         if isinstance(value, np.ndarray):
             if value.dtype.kind not in "biuf":
                 raise TypeError("矩阵只接受布尔、整数或浮点数")
+            # 只信任以不可变 bytes 为最终所有者的连续矩阵。单设只读标记的外部
+            # 数组仍可能通过另一视图写入。独立视图同时隔离对 shape 的修改。
+            if value.flags.c_contiguous and not value.flags.writeable:
+                owner = value.base
+                while type(owner) is np.ndarray:
+                    owner = owner.base
+                if type(owner) is bytes:
+                    return value.view()
             return np.frombuffer(value.tobytes(), dtype=value.dtype).reshape(value.shape)
         if isinstance(value, np.generic):
             scalar = value.item()
@@ -39,7 +56,7 @@ def freeze(value: Any) -> Any:
             raise TypeError("字段名必须是字符串")
         return MappingProxyType({k: freeze(v) for k, v in value.items()})
     if isinstance(value, (tuple, list)):
-        return tuple(freeze(v) for v in value)
+        return _FrozenSequence(value)
     raise TypeError(f"无法冻结仪表字段 {type(value).__name__}")
 
 
