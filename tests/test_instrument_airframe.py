@@ -245,7 +245,40 @@ def check_a39():
     print("[通过] A39 襟翼与前缘缝翼（FLAP/SLAT）")
 
 
+def check_a40():
+    page = _create("A40")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    initial = view.data()
+    seen = []
+    view.selection_changed.connect(seen.append)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._nodes()["R"].center().toPoint())
+    assert seen == ["R"] and view._text("gear_transition") in view._summary()
+    assert view._text("door_open") in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert view._state("N", "locks") == view._text("gear_up")
+    lab.choices.setCurrentIndex(2)
+    assert view._state("L", "locks") == view._text("gear_conflict")
+    assert view._state("R", "locks") == view._text("missing")
+    assert view._state("R", "doors") == view._text("door_shut")
+    lab.choices.setCurrentIndex(3)
+    assert view._value("handle") == "UP" and view._state("L", "locks") == view._text("gear_down")
+    view.set_data(dict(initial) | {"gear": ["L", "N", "R"], "locks": ["UP", "STRANGE", "DOWN"]})
+    assert view._nodes()["N"].top() < view._nodes()["L"].top()
+    assert "STRANGE" in view._state("N", "locks")
+    view.set_config(layout="list", show_doors=False)
+    assert not view._nodes()
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_id() == "N"
+    delete(page)
+    print("[通过] A40 起落架与舱门（GEAR）")
+
+
 def main():
+    check_a40()
     check_a39()
     check_a38()
     check_a37()
