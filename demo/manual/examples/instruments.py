@@ -467,3 +467,39 @@ def current():
     view.set_config(show_streamlines=True, digits=1)
     view.set_data({"set_angle": 62, "drift": 1.8, "reference": "T", "source": "ADCP"})
     return view
+
+
+def leg_progress():
+    """核对当前航段的起终点、剩余航程和预计抵达时间，并区分两种方位。
+
+    点击目标点或按回车预览航段详情。切换预览只改变选中项，活动航段以外部回报为准。
+
+    换段清理旧预测，区分计划航向和当前位置到目标点的方位。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import LegProgress
+
+    view = LegProgress()
+    view.resize(606, 304)
+    view.set_config(time_zone="UTC", distance_digits=1)
+    arrival = datetime(2026, 1, 1, 15, 2, tzinfo=timezone.utc)
+    view.set_data({"leg_id": "L03", "origin": "WP03", "target": "WP04",
+                   "remaining": 4.2, "eta": arrival, "planned": 80, "bearing": 84,
+                   "ref": "T", "fraction": .47})
+    return view
+
+
+def cross_track_error():
+    """沿计划航行方向看清本船在航线哪一侧，以及横向距离占量程的比例。
+
+    点击量程或用加减键调整显示范围。超出量程时船标停在边缘并显示实际偏距，航线保持不动。
+
+    显示本船偏离航线的方向，避免读成需要转舵的方向。
+    """
+    from InstructionX_UIKit.components import CrossTrackError
+
+    view = CrossTrackError()
+    view.resize(580, 340)
+    view.set_config(half_span=.5, unit="NM")
+    view.set_data({"distance": .18, "side": "starboard", "leg_id": "L03"})
+    return view

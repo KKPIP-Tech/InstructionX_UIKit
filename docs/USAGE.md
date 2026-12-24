@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、94 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、96 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、132 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、134 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1621,6 +1621,26 @@ available_kinds() 只返回已接入且唯一的 true 和 apparent。按回车�
 - `source_inspected(field: str)`。点击流向读数或按回车查看来源和方位基准。静流时收起方向箭头并保留零速。
 
 点击方向或回车只发出 source_inspected。静流与流速中断分开呈现，不计算风流合成。
+
+#### LegProgress · 航段进度（M09）
+
+核对当前航段的起终点、剩余航程和预计抵达时间，并区分两种方位。
+
+- 使用 `set_data(DataMap)` 发布 `leg_id:str, origin:str, target:str, remaining:nm, eta:datetime?, planned:deg, bearing:deg, ref:str, fraction:float?`。
+- 用 `set_config(time_zone="UTC", distance_digits=1)` 配置显示。
+- `leg_inspected(leg_id: str)`。点击目标点或按回车预览航段详情。切换预览只改变选中项，活动航段以外部回报为准。
+
+航段连线是示意图。可选 fraction 由宿主提供 0 至 1 的进度，省略则不绘制船位。按回车或点击预览时发出 leg_inspected，航段切换由宿主回填。
+
+#### CrossTrackError · 横向偏距 XTE（M10）
+
+沿计划航行方向看清本船在航线哪一侧，以及横向距离占量程的比例。
+
+- 使用 `set_data(DataMap)` 发布 `distance:nm, side:str, leg_id:str`。
+- 用 `set_config(half_span=0.5, unit="NM")` 配置显示。
+- `span_changed(half_span: float)`。点击量程或用加减键调整显示范围。超出量程时船标停在边缘并显示实际偏距，航线保持不动。
+
+half_span 和 distance 使用海里。unit 仅改变显示单位，支持 NM、m。side 为 port、starboard 或零偏时的 center。点击加减调整显示范围。
 
 ## 5. 布局用法
 
