@@ -1,0 +1,91 @@
+# -*- coding: utf-8 -*-
+"""飞行扩展读数、接收机和意图状态。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from unittest import TestCase
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
+from InstructionX_UIKit._instruments.drawing import ink
+from InstructionX_UIKit.components import Reading
+from demo.instruments.catalog import _create
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def grab(widget):
+    QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def color(img, x, y):
+    dpr = img.devicePixelRatio()
+    return img.pixelColor(round(x*dpr), round(y*dpr))
+
+
+def check_a13():
+    from InstructionX_UIKit.components import MachReadout
+    page = _create("A01")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(MachReadout)
+    view = layer.parent()
+    from InstructionX_UIKit.components import Airspeed
+    assert isinstance(view, Airspeed)
+    page.ensureWidgetVisible(view)
+    QApplication.processEvents()
+    assert not view.visibleRegion().isEmpty()
+    assert "0.764" in view.accessibleDescription() and "0.820" in view.accessibleDescription()
+    assert "ADC 1" in view.accessibleDescription() and "kt" not in view.accessibleDescription()
+    a = grab(view)
+    view.set_config(unit="km/h")
+    assert view._format("ias") == "↑ 466.7 km/h" and a == grab(view)
+    pos = QPoint(round(layer._position("limit")), round(layer._bar().center().y()))
+    QTest.mouseMove(view, pos)
+    assert layer._hover and grab(view) != a
+    QTest.mouseMove(view, QPoint(5, 5))
+    assert not layer._hover
+    for _ in range(12):
+        view.set_variant(None)
+        assert "466.7 km/h" in view._summary() and view._variant() is None
+        assert view.set_variant("mach_readout") is layer
+    assert len(view.layers()) == len(view.findChildren(MachReadout)) == 1
+    with TestCase().assertRaises(ValueError):
+        view.set_variant("unknown")
+    with TestCase().assertRaises(ValueError):
+        view.add_layer(MachReadout())
+    with TestCase().assertRaises(ValueError):
+        layer.set_config(digits=1.5)
+    layer.set_config(digits=2)
+    layer.set_data(dict(mach=.764, limit=Reading(.8, quality="stale")))
+    assert ".76" in layer._summary() and layer._position("limit") is None
+    layer.set_visible(False)
+    assert "km/h" in view.accessibleDescription() and a != grab(view)
+    view.remove_layer(layer)
+    assert not view.layers() and layer.parent() is None
+    delete(page)
+    print("[通过] A13 马赫数与限制标记（M）")
+
+
+def main():
+    check_a13()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        ThemeManager.instance().apply(app)
+        main()
