@@ -35,6 +35,8 @@ from .series_hierarchy import (
     PieSeriesRenderer,
     RadarSeriesRenderer,
     _label_font,
+    _pie_label,
+    _share,
     _parse_named_values,
     _parse_pct,
 )
@@ -72,7 +74,7 @@ class _CanvasHierarchyView(CanvasBarView):
             tuple(T(key) for key in ("color.bg.base", "color.bg.elevated", "color.border",
                                      "color.border.strong", "color.text.primary",
                                      "color.text.secondary")),
-            renderer.chart.width(), renderer.chart.height(),
+            renderer.chart.width(), renderer.chart.height(), renderer.chart._label_revision,
             center.x(), center.y(), getattr(renderer, "_radius", None),
             getattr(renderer, "_r_in", None), getattr(renderer, "_r_out", None),
             getattr(renderer, "_r0", None), getattr(renderer, "_r1", None),
@@ -149,8 +151,7 @@ class CanvasPieView(_CanvasHierarchyView):
             if span < 4.0:
                 continue
             middle = sector["a0"] + span / 2
-            name = sector["name"] or format_value(sector["value"])
-            percent = format_value(round(sector["value"] / total * 100, 1)) + "%"
+            percent = _share(renderer.chart, sector["value"], total)
             if position == "inside":
                 radius = (sector["r0"] + sector["r1"]) / 2
                 point = renderer._pt(middle, radius)
@@ -164,7 +165,7 @@ class CanvasPieView(_CanvasHierarchyView):
             right = math.sin(math.radians(middle)) >= 0
             pt3 = QPointF(pt2.x() + (14 if right else -14), pt2.y())
             _stroke(commands, line_path([pt1, pt2, pt3]), QColor(T("color.border.strong")))
-            text = f"{name} {percent}" if sector["name"] else percent
+            text = _pie_label(renderer.chart, sector["name"], percent)
             width = fm.horizontalAdvance(text)
             rect = QRectF(pt3.x() + 3 if right else pt3.x() - width - 3,
                           pt3.y() - fm.height() / 2, width + 4, fm.height())
