@@ -361,7 +361,40 @@ def check_m40():
     print("[通过] M40 风向摆动与换舷记录")
 
 
+def check_m44():
+    page = _create("M44")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.call_selected.connect(events.append)
+    snapshot = view.data()
+    assert view.selected_index() == 1 and "001234567" in view._summary()
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == [0] and view._text("dsc_absent") in view._summary()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._expanded and view.data() is snapshot
+    row = view._ordered()[0]
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()[row].center().toPoint())
+    assert events == [0, 1] and "37.80800" in view._summary()
+    view.set_config(sort="oldest", time_zone="UTC-07:00")
+    assert view._ordered()[2] == row and "07:31:00" in view._summary()
+    view.set_data(dict(calls=[snapshot["calls"][1], snapshot["calls"][2]]))
+    assert view.selected_index() == 0 and view._selected == row and events == [0, 1]
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not view._expanded
+    lab.choices.setCurrentIndex(2)
+    assert len(view._index) == 3 and all(k[0] == "001234567" for k in view._index)
+    lab.choices.setCurrentIndex(3)
+    assert view.selected_index() is None and not grab(view).isNull()
+    delete(page)
+    print("[通过] M44 数字选择性呼叫记录（DSC）")
+
+
 def main():
+    check_m44()
     check_m40()
     check_m39()
     check_m38()
