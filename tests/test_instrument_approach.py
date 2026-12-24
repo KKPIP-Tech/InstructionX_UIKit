@@ -156,7 +156,35 @@ def check_a17():
     print("[通过] A17 航道偏差指示器（CDI）")
 
 
+def check_a20():
+    page = _create("A20")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._link() and view._format("slant") == "12.4 NM"
+    assert view._value("hold") and "DME1" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert not view._value("hold") and "DME2" in view._summary() and "JEN" not in view._summary()
+    lab.choices.setCurrentIndex(2)
+    assert view._format("closing") == "-34 kt"
+    lab.choices.setCurrentIndex(3)
+    assert not view._link() and "JEN" not in view._summary()
+    lab.restore()
+    before = grab(view)
+    view.set_config(distance_digits=2, show_closing=False)
+    assert grab(view) != before and view._format("slant") == "12.40 NM"
+    view.set_data(dict(view.data()) | {"slant": -1})
+    assert not view._link()
+    view.set_data(dict(view.data()) | {"slant": 0})
+    assert view._link()
+    delete(page)
+    print("[通过] A20 测距仪（DME）")
+
+
 def main():
+    check_a20()
     check_a17()
     check_a14()
     check_a12()
