@@ -10,7 +10,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
-from .._instruments.base import DataInstrument
+from .._instruments.base import DataInstrument, PanelInstrument
+from .._instruments.indexed import IndexedSelection
 from .._instruments.channels import member, sequence
 from .._instruments.vectors import DirectionView, vessel
 from .._instruments.compass import Compass
@@ -911,3 +912,99 @@ class CrossTrackError(DataInstrument):
             label(p, item, text, "primary", "title.lg")
         label(p, QRectF(minus.right(), minus.y(), plus.x()-minus.right(), minus.height()),
               self._text("range")+" ±"+self._distance(self._config["half_span"]), "text.secondary")
+
+
+class PropulsionMonitor(IndexedSelection, PanelInstrument):
+    """按轴系并排或逐行展示车令、实测转速和旋向。"""
+
+    shaft_selected = Signal(str, arguments=["shaft_id"])
+    _title = "M11"
+    _fields = {"shafts": "record[]"}
+    _defaults = {"rpm_max": 150, "show_rotation": True}
+    _limits = {"rpm_max": (.01, 1e7)}
+    _id_column = "shafts"
+    _record_key = "id"
+    _selection_signal = "shaft_selected"
+    _column_width = 230
+    _minimum = (240, 204)
+    _preferred = (668, 290)
+
+    def _boxes(self):
+        if self.width() >= 490 or not self._index:
+            return super()._boxes()
+        gap = T("layout.inline.gap")
+        h = self.height()-gap*2
+        count = min(len(self._index), max(1, (h-self._hit_size())//146))
+        keys = tuple(self._index)
+        start = min(len(keys)-count, keys.index(self._selected)//count*count)
+        if count < len(keys):
+            h -= self._hit_size()
+        step = (h+gap)/count
+        return {k: QRectF(gap, gap+i*step, self.width()-2*gap, step-gap)
+                for i, k in enumerate(keys[start:start+count])}
+
+    def _feedback(self, key):
+        valid, state = self._at(key, "valid", "bool")
+        value, quality = self._at(key, "speed", "rpm")
+        if not valid or state != "valid":
+            return None, self._text("invalid" if valid is False else state)
+        if value is None or quality != "valid":
+            return None, self._text(quality)
+        text = self._cell(key, "speed", "rpm")
+        if abs(value) > self._config["rpm_max"]:
+            text += " "+self._text("above")
+        return value, text
+
+    def _summary(self):
+        return " · ".join(" ".join((k, self._cell(k, "order", "str"), self._feedback(k)[1],
+                                    self._cell(k, "rotation", "str"))) for k in self._index) or super()._summary()
+
+    def _draw_column(self, p, box, key, chosen):
+        w, h = box.width(), box.height()
+        role = "instrument.actual" if chosen else "text.primary"
+        value, text = self._feedback(key)
+        order = self._cell(key, "order", "str")
+        rotation = self._at(key, "rotation", "str")[0]
+        label(p, QRectF(box.x(), box.y(), w*.37, 24), key, role, "title.sm",
+              weight="semibold", align=Qt.AlignLeft)
+        label(p, QRectF(box.x()+w*.37, box.y(), w*.63, 24),
+              self._text("shaft_order")+" "+order, "text.secondary", align=Qt.AlignRight)
+        face = box.adjusted(0, 26, -w*.55, -36)
+        center = face.center()
+        r = max(6., min(face.width(), face.height())*.39)
+        sign = -1 if rotation == "ccw" else 1
+        p.save()
+        p.translate(center)
+        for _ in range(4):
+            p.rotate(90)
+            p.setPen(pen(role, 1.5))
+            p.setBrush(ink(role, .12))
+            p.drawPolygon(QPolygonF([QPointF(sign*x*r, y*r) for x, y in
+                                     ((0, -.1), (.07, -.74), (.36, -.86), (.61, -.62), (.55, -.4), (.2, -.07))]))
+        p.setBrush(ink("bg.base"))
+        p.drawEllipse(disc(QPointF(), r*.18))
+        p.restore()
+        show = self._config["show_rotation"]
+        if show and value and rotation in ("cw", "ccw"):
+            arc(p, center, r*1.15, 0, 76*sign, role, 1.6)
+            marker(p, polar(center, r*1.15, 76*sign), -14*sign, 0, 4, role=role)
+        right = box.adjusted(w*.45, 24, 0, -36)
+        row = QRectF(right.x(), right.y(), right.width(), right.height()/3)
+        label(p, row, self._text("shaft_speed"), "text.secondary", "sm")
+        label(p, row.translated(0, row.height()), text, role, "title.lg" if h >= 178 else "md", weight="semibold")
+        if show:
+            caption = self._text("shaft_stop") if value == 0 else self._text("blank")
+            if value and rotation in ("cw", "ccw"):
+                caption = self._text("shaft_"+rotation)
+            label(p, row.translated(0, row.height()*2), caption, "text.secondary", "sm")
+        limit = self._config["rpm_max"]
+        track = QRectF(box.x()+10, box.bottom()-31, w-20, 7)
+        p.fillRect(track, ink("border.strong"))
+        if value is not None:
+            p.fillRect(QRectF(track.x(), track.y(), track.width()*min(1., abs(value)/limit), 7), ink(role))
+        if chosen and self._expanded:
+            label(p, track.adjusted(-10, 10, 10, 24), key+" · "+order+" · "+text, scale="sm")
+        else:
+            for i in range(4):
+                x = track.x()+track.width()*i/3
+                label(p, QRectF(x-24, track.bottom()+1, 48, 21), f"{limit*i/3:g}", "text.secondary", "sm")

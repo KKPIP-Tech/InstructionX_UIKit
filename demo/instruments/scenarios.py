@@ -38,4 +38,11 @@ def alternatives(code, initial):
     if code == "M10":
         return (("航线左侧", {"side": "port"}), ("超出量程", {"distance": .9}),
                 ("切至下一航段", {"leg_id": "L04", "distance": None, "side": None}))
+    if code == "M11":
+        a, b = initial["shafts"]
+        return (
+            ("停转与缺测", {"shafts": [dict(a, speed=0), dict(b, speed=None)]}),
+            ("单轴传感器失效", {"shafts": [a, dict(b, valid=False)]}),
+            ("交换显示顺序", {"shafts": [b, a]}),
+        )
     return ()

@@ -503,3 +503,22 @@ def cross_track_error():
     view.set_config(half_span=.5, unit="NM")
     view.set_data({"distance": .18, "side": "starboard", "leg_id": "L03"})
     return view
+
+
+def propulsion_monitor():
+    """对照各推进器接收的车令、实际转速与旋向，快速找出反馈异常的轴系。
+
+    点击桨图或用左右键选择轴系，突出对应车令和反馈。回车查看详情，不改变车钟档位。
+
+    独立监视各轴或吊舱，停转与传感器失效清楚分开。
+    """
+    from InstructionX_UIKit.components import PropulsionMonitor
+
+    view = PropulsionMonitor()
+    view.resize(644, 292)
+    view.set_config(rpm_max=150, show_rotation=True)
+    view.set_frame({"shafts": [
+        {"id": "P1", "order": "前进半速", "speed": 94, "rotation": "ccw", "valid": True},
+        {"id": "S1", "order": "前进半速", "speed": 96, "rotation": "cw", "valid": True},
+    ]})
+    return view

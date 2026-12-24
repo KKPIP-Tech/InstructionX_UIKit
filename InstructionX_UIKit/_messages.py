@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M11": ("推进状态总览", "Propulsion monitor"),
+    "instrument.M11.shafts": ("推进轴系", "Shafts"),
+    "instrument.shaft_cw": ("顺时针", "Clockwise"),
+    "instrument.shaft_ccw": ("逆时针", "Counterclockwise"),
+    "instrument.shaft_stop": ("停转", "Stopped"),
+    "instrument.shaft_order": ("车令", "Order"),
+    "instrument.shaft_speed": ("实际转速", "Shaft speed"),
     "instrument.M10": ("横向偏距 XTE", "Cross-track error"),
     "instrument.M10.distance": ("横向偏距", "Distance"),
     "instrument.M10.side": ("偏离侧", "Side"),

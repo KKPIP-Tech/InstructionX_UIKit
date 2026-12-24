@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "PropulsionMonitor": {"shaft_selected": "点击桨图或用左右键选择轴系，突出对应车令和反馈。回车查看详情，不改变车钟档位。"},
     "LegProgress": {"leg_inspected": "点击目标点或按回车预览航段详情。切换预览只改变选中项，活动航段以外部回报为准。"},
     "CrossTrackError": {"span_changed": "点击量程或用加减键调整显示范围。超出量程时船标停在边缘并显示实际偏距，航线保持不动。"},
     "Wind": {"wind_kind_changed": "点击风型或用左右键选择已有的真风、视风通道。未接入的选项禁用并解释缺少的来源。"},
