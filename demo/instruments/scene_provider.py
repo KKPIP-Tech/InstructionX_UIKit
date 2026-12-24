@@ -98,54 +98,47 @@ class SceneProvider(QObject):
     def request(self, state, revision):
         from datetime import timedelta
         from math import cos, hypot, radians, sin, tan
-        from PySide6.QtCore import QPointF, Qt
-        from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
+        import numpy as np
+        from InstructionX_UIKit.components import ProjectedScene
         from InstructionX_UIKit.theme import T
 
-        def color(role):
-            return QColor(T("color."+role))
-
+        # 采样分辨率一角秒，局部东西间隔约 24.4 米，南北约 30.9 米。相机朝北。
         width, height = state["size"]
-        ratio = state["dpr"]
-        image = QImage(round(width*ratio), round(height*ratio), QImage.Format_ARGB32_Premultiplied)
-        image.setDevicePixelRatio(ratio)
-        image.fill(color("instrument.sky"))
-        # 采样分辨率一角秒，局部东西间隔约 24.4 米，南北约 30.9 米。相机朝北，横轴指向东。
         focal = width/(2*tan(radians(state["fov"])*.5))
-        pitch = radians(state["pitch"])
+        pitch, roll = radians(state["pitch"]), radians(-state["roll"])
+        cp, sp, cr, sr = cos(pitch), sin(pitch), cos(roll), sin(roll)
         end = hypot(width, height)*2
-        with QPainter(image) as p:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.translate(width/2, height/2)
-            p.rotate(-state["roll"])
-            horizon = max(-end, min(end, focal*tan(pitch)))
-            sky = QLinearGradient(0, horizon-height*.82, 0, horizon)
-            sky.setColorAt(0, color("instrument.sky"))
-            sky.setColorAt(1, color("instrument.horizon"))
-            p.fillRect(-int(end), -int(end), int(2*end), int(end+horizon)+1, sky)
-            p.fillRect(-int(end), int(horizon), int(2*end), int(end-horizon)+2, color("instrument.ground"))
-            p.setPen(Qt.NoPen)
-            for row, (offset, stride, samples) in enumerate(_RIDGES):
-                forward = offset*30.9
-                ridge = []
-                for col, meters in enumerate(samples):
-                    east = (col*stride-offset)*24.4
-                    up = meters-205.
-                    distance = forward*cos(pitch)+up*sin(pitch)
-                    if distance <= 1:
-                        continue
-                    x = focal*east/distance
-                    y = focal*(forward*sin(pitch)-up*cos(pitch))/distance
-                    ridge.append(QPointF(max(-end, min(end, x)), max(-end, min(end, y))))
-                if len(ridge) < 2:
-                    continue
-                ridge.extend([QPointF(ridge[-1].x(), end), QPointF(ridge[0].x(), end)])
-                p.setBrush(color("instrument.ground"))
-                p.setOpacity(.90)
-                p.drawPolygon(QPolygonF(ridge))
-                p.setBrush(color("instrument.grid" if row%2 else "instrument.outline"))
-                p.setOpacity(.74-.08*row)
-                p.drawPolygon(QPolygonF(ridge))
+        horizon = max(-end, min(end, focal*tan(pitch)))
+
+        def screen(x, y):
+            return width*.5 + x*cr - y*sr, height*.5 + x*sr + y*cr
+
+        def band(top, bottom):
+            return (screen(-int(end), top), screen(int(2*end)-int(end), top),
+                    screen(int(2*end)-int(end), bottom), screen(-int(end), bottom))
+
+        sky = T("color.instrument.sky")
+        ground = T("color.instrument.ground")
+        gradient = (screen(0, horizon-height*.82), screen(0, horizon), sky, T("color.instrument.horizon"))
+        layers = [(band(-int(end), int(end+horizon)+1-int(end)), gradient, 1.),
+                  (band(int(horizon), int(horizon)+int(end-horizon)+2), ground, 1.)]
+        for row, (offset, stride, samples) in enumerate(_RIDGES):
+            forward = offset*30.9
+            up = np.asarray(samples, float)-205.
+            distance = forward*cp+up*sp
+            keep = distance > 1.
+            if np.count_nonzero(keep) < 2:
+                continue
+            east = (np.arange(len(samples))[keep]*stride-offset)*24.4
+            x = np.clip(focal*east/distance[keep], -end, end)
+            y = np.clip(focal*(forward*sp-up[keep]*cp)/distance[keep], -end, end)
+            u, v = screen(x, y)
+            ridge = list(zip(u.tolist(), v.tolist()))
+            ridge.extend([screen(float(x[-1]), end), screen(float(x[0]), end)])
+            role = "instrument.grid" if row%2 else "instrument.outline"
+            layers.append((ridge, ground, .90))
+            layers.append((ridge, T("color."+role), .74-.08*row))
+        image = ProjectedScene(state["size"], state["dpr"], sky, layers)
 
         registration = dict(state)
         if state["surface_id"] == "late":
