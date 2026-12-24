@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from math import atan2, ceil, degrees, floor, hypot, sqrt
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPolygonF
+from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument
 from .._instruments.channels import Channels, finite, member, sequence
@@ -2735,3 +2735,248 @@ class ParallelIndexLayer(DataLayer):
         if self._current is not None:
             p.fillRect(foot, ink("bg.base"))
             label(p, foot, self._summary(), "text.primary", "sm")
+
+
+class RadarZoneLayer(DataLayer):
+    """船用雷达地理警戒区。只读已采用区与可撤销草稿独立，回车仅发出带版本的请求。"""
+
+    zone_requested = Signal(str, list, int, arguments=["key", "vertices", "version"])
+    _hosts = ("R02",)
+    _title = "R19"
+    _fields = {"zones": "record[]", "version": "int", "editable": "bool"}
+    _defaults = {"handle_step_nm": .1, "show_draft": True}
+    _limits = {"handle_step_nm": (.0001, 1e4)}
+
+    def __init__(self):
+        self._zones = {}
+        self._key = self._draft = self._drag = self._context = None
+        self._index = 0
+        self._pending = False
+        super().__init__()
+
+    def set_data(self, payload) -> None:
+        """发布设备快照。同来源同会话忽略低于已显示版本的迟到包。"""
+        self._check_thread()
+        if self.data() and isinstance(payload, Mapping):
+            meta = getattr(payload, "meta", None)
+            prev = self.data().meta
+            ver = member(payload.get("version"), "int", self._now(), trusted=True)[0]
+            applied = self._value("version")
+            if (prev.source == getattr(meta, "source", "") and prev.session == getattr(meta, "session", "")
+                    and ver is not None and applied is not None and ver < applied):
+                return
+        super().set_data(payload)
+
+    def _records(self):
+        zones, duplicates = {}, set()
+        now = self._now()
+        for row in sequence(self._value("zones")):
+            if not isinstance(row, Mapping):
+                continue
+            key = member(row.get("id"), "str", now, trusted=True)[0]
+            raw = row.get("vertices")
+            if not key or getattr(raw, "reference", "") not in ("", "WGS84"):
+                continue
+            values = sequence(member(raw, "point[]", now, trusted=True)[0])
+            pts = tuple(member(v, "point", now, trusted=True)[0]
+                        if getattr(v, "reference", "") in ("", "WGS84") else None for v in values)
+            if None in pts or len(set(pts)) < 3:
+                continue
+            if key in zones:
+                duplicates.add(key)
+            enabled = member(row.get("enabled"), "bool", now, trusted=True)[0]
+            zones[key] = pts, enabled
+        return {k: v for k, v in zones.items() if k not in duplicates}
+
+    def _deselect(self):
+        self._drag = None
+        if not self._pending:
+            self._draft = None
+            self._index = 0
+
+    def _changed(self):
+        zones = self._records()
+        data = self.data()
+        ctx = (data.meta.source, data.meta.session, self._value("version")) if data else None
+        if ctx != self._context or zones != self._zones or self._value("editable") is not True:
+            self._pending = False
+            self._deselect()
+        self._zones, self._context = zones, ctx
+        if self._key not in zones:
+            self._key = next(iter(zones), None)
+
+    def _axis(self):
+        host = self._host()
+        if (host and host.geographic_available() and host._channels.readings["own"].reference in ("", "WGS84")
+                and self._channels.readings["zones"].reference in ("", "WGS84")):
+            return host._axis()
+        return None
+
+    def _editable(self):
+        version = self._value("version")
+        return (self._key in self._zones and self._config["show_draft"]
+                and self._value("editable") is True and self._axis() is not None
+                and version is not None and 0 <= version < 2**31 and self._zones[self._key][1] is not None)
+
+    def draft_vertices(self) -> tuple | None:
+        """只读的本地顶点副本。草稿未产生或已撤回时为 None。"""
+        return self._draft
+
+    def selected_zone(self) -> str | None:
+        """当前查看的外部区域编号。"""
+        return self._key
+
+    def is_pending(self) -> bool:
+        """已发出编辑意图，仍待外部回报或明确拒绝。"""
+        return self._pending
+
+    def reject_request(self, key: str, version: int) -> None:
+        """宿主拒绝匹配的请求后，解除等待并保留草稿供核对。"""
+        self._check_thread()
+        if self._pending and (key, version) == (self._key, self._value("version")):
+            self._pending = False
+            self._update()
+
+    def _points(self, key, draft=False):
+        if not self._axis() or key not in self._zones:
+            return ()
+        vertices = self._draft if draft and self._draft and key == self._key else self._zones[key][0]
+        return tuple(self._host().project_position(v) for v in vertices)
+
+    def _move(self, pos):
+        value = self._host().position_at(pos)
+        if value is None:
+            return
+        base = self._zones[self._key][0]
+        vertices = list(self._draft or base)
+        vertices[self._index] = value
+        if base[-1] == base[0] and self._index in (0, len(base)-1):
+            vertices[0] = vertices[-1] = value
+        if len(set(vertices)) < 3:
+            return
+        self._draft = tuple(vertices) if tuple(vertices) != base else None
+        self._update()
+
+    def _choose(self, key, index=0):
+        if self._pending or self._draft is not None and self._key != key:
+            return
+        self._key, self._index = key, index
+        self._update()
+
+    def _keys(self, event):
+        key = event.key()
+        if key == Qt.Key_Escape and self._draft and not self._pending:
+            self._deselect()
+            self._update()
+            return True
+        if key == Qt.Key_Z and self._zones:
+            keys = tuple(self._zones)
+            self._choose(keys[(keys.index(self._key)+1)%len(keys)])
+            return True
+        if not self._editable() or self._pending:
+            return False
+        points = self._points(self._key, True)
+        if key in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
+            count = len(points)-int(points[0] == points[-1])
+            self._choose(self._key, (self._index+(1 if key == Qt.Key_BracketRight else -1))%count)
+        elif key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            axis = self._axis()
+            step = self._config["handle_step_nm"]*axis.radius/axis.extent
+            offset = QPointF(int(key==Qt.Key_Right)-int(key==Qt.Key_Left),
+                             int(key==Qt.Key_Down)-int(key==Qt.Key_Up))
+            self._move(points[self._index]+offset*step)
+        elif key in (Qt.Key_Enter, Qt.Key_Return) and self._draft and not event.isAutoRepeat():
+            self._pending = True
+            self._drag = None
+            self._update()
+            self.zone_requested.emit(self._key, list(self._draft), self._value("version"))
+        else:
+            return False
+        return True
+
+    def _input(self, event):
+        if event.type() == QEvent.KeyPress:
+            if self._pending and event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+                return True
+            return self._keys(event)
+        axis = self._axis()
+        if not axis or not self._editable():
+            self._drag = None
+        if self._drag is not None and event.type() in (QEvent.MouseMove, QEvent.MouseButtonRelease):
+            if event.type() == QEvent.MouseMove and not event.buttons() & Qt.LeftButton:
+                self._drag = None
+                return False
+            if (event.position()-self._drag).manhattanLength() >= 3:
+                self._move(event.position())
+            if event.type() == QEvent.MouseButtonRelease:
+                self._drag = None
+            return True
+        if (not axis or event.type() != QEvent.MouseButtonPress or event.button() != Qt.LeftButton
+                or self._host().unproject(event.position()) is None):
+            return False
+        hits = []
+        for key in self._zones:
+            points = self._points(key, True)
+            for i, point in enumerate(points):
+                distance = hypot(*(point-event.position()).toTuple())
+                if distance <= self._host()._hit_size()/2:
+                    hits.append((distance, key, i))
+            if QPolygonF(points).containsPoint(event.position(), Qt.OddEvenFill):
+                hits.append((float("inf"), key, 0))
+        if hits:
+            distance, key, i = min(hits)
+            self._choose(key, i)
+            if key == self._key and self._editable() and not self._pending and finite(distance):
+                self._drag = event.position()
+            return True
+        return False
+
+    def _state(self):
+        if not self._axis():
+            return self._text("no_position")
+        if self._pending:
+            return self._text("target_pending")
+        if not self._editable():
+            return self._text("target_locked")
+        return self._text("target_editing" if self._draft else "target_idle")
+
+    def _enabled(self):
+        enabled = self._zones[self._key][1] if self._key else None
+        return self._text("unknown" if enabled is None else "on" if enabled else "off")
+
+    def _summary(self):
+        if not self._key:
+            return self._text("empty")
+        return " · ".join((self._key, self._enabled(), self._state(), self._text("zone_handle")+f" {self._index+1}"))
+
+    def _paint(self, p):
+        host, axis = self._host(), self._axis()
+        _, _, side, foot = host._areas()
+        if axis:
+            boundary = QPainterPath()
+            boundary.addEllipse(disc(axis.center, axis.radius))
+            with clipped(p, boundary):
+                for k, (_, enabled) in self._zones.items():
+                    role = "instrument.actual" if enabled else "text.secondary"
+                    p.setBrush(ink(role, .18) if enabled else Qt.NoBrush)
+                    p.setPen(pen(role, 2.5 if k == self._key else 1.5))
+                    p.drawPolygon(QPolygonF(self._points(k)))
+                if self._editable():
+                    pts = self._points(self._key, True)
+                    p.setPen(pen("instrument.draft", 2, dashed=True))
+                    p.setBrush(Qt.NoBrush)
+                    if self._draft:
+                        p.drawPolygon(QPolygonF(pts))
+                    for i, point in enumerate(pts):
+                        p.setPen(pen("instrument.draft", 1.5))
+                        p.setBrush(ink("instrument.draft" if i==self._index else "bg.base"))
+                        p.drawRect(disc(point, 5 if i == self._index else 3))
+        if not side.isEmpty() and not any(v is not self and v.is_visible() for v in host.layers()):
+            p.fillRect(side, ink("bg.base"))
+            version = self._value("version")
+            host._panel(p, side, [(self._text("R19.zones"), self._key or self._text("empty")),
+                                  (self._text("zone_enabled"), self._enabled()),
+                                  (self._text("zone_edit"), self._state()),
+                                  (self._text("R19.version"), str(version) if version is not None else self._text("blank"))])
+        p.fillRect(foot, ink("bg.base"))
+        label(p, foot, self._summary(), "instrument.draft" if self._draft else "text.primary", "sm")

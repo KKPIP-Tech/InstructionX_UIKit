@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "RadarZoneLayer": {"zone_requested": "拖动或用方向键微调手柄，Esc 取消，确认后提交编辑意图。外部确认前保持原区域。"},
     "ParallelIndexLayer": {"line_edited": "选择线后以左右键调整偏置，上下键改变方位，Esc 撤销当前编辑。只保存在本地标绘中。"},
     "DepthContourLayer": {"contour_selected": "点击或 Tab 聚焦线段查看出处。设置变化先显示待更新状态，收到同版本图层后才替换线。"},
     "AirportSurfaceView": {"feature_selected": "拖动或方向键平移，用加减键缩放，Home 回到本机。选中对象可查属性，不发出滑行指令。"},
