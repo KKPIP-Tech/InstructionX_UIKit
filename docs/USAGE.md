@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、72 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、73 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、110 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、111 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1361,6 +1361,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `quality_changed(field: str, old: str, new: str)`。只读。悬停选定标记或键盘聚焦后显示同基准最短角差与方向。离开后收起角差。
 
 跨北沿最短有向角更新卡面。`angle_difference()` 读取相对差角，`set_reduced_motion(True)` 关闭插值，`face="arc"` 切换弧段显示。
+
+#### MarineHeading · 船首向与对地航迹（M01）
+
+对照船首所指与船舶实际移动方向，读出两者的角度差和偏离侧。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, course_over_ground:deg?, heading_ref:str, course_ref:str`。
+- 用 `set_config(show_gap=True, card_up="heading")` 配置显示。
+- `source_inspected(field: str)`。点击读数或聚焦后按左右键查看对应来源，基准不同则隐藏夹角。操作不切换主罗经。
+
+`card_up` 接受 `heading`、`north`。`angle_difference()` 仅在同一北向基准下返回有向角。航迹失效不影响船首向。
 
 ## 5. 布局用法
 

@@ -35,3 +35,23 @@ def heading():
     view.set_config(face="rose", tick_deg=5, pad_digits=3)
     view.set_data({"heading": 82, "selected_heading": 100, "reference": "M"})
     return view
+
+
+def marine_heading():
+    """对照船首所指与船舶实际移动方向，读出两者的角度差和偏离侧。
+
+    点击读数或聚焦后按左右键查看对应来源，基准不同则隐藏夹角。操作不切换主罗经。
+
+    相同基准时允许叠加。真北磁北不一致时分列显示。
+    """
+    from InstructionX_UIKit.components import MarineHeading, Reading
+
+    view = MarineHeading()
+    view.resize(580, 340)
+    view.set_config(show_gap=True, card_up="heading")
+    view.set_data({
+        "heading": Reading(84, "deg", source="HDG 1"),
+        "course_over_ground": Reading(97, "deg", source="GNSS 2"),
+        "heading_ref": "T", "course_ref": "T",
+    })
+    return view

@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MarineHeading": {"source_inspected": "点击读数或聚焦后按左右键查看对应来源，基准不同则隐藏夹角。操作不切换主罗经。"},
     "SpinnerArc": {"isRunning": "检查旋转动画是否正在运行。"},
     "CheckDraw": {"progress": "读取当前对勾绘制进度，范围为 0 到 1。"},
     "LikeBurstButton": {"likedChanged": "点赞状态变化时给出是否已赞。"},

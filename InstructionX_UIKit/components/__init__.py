@@ -4,6 +4,7 @@ from .._instruments.model import (
     DataMap, EchoFrame, FlightFrame, FrameMeta, PanelFrame, Reading, TargetBatch, VesselFrame, ViewState,
 )
 from .flight_instruments import Heading
+from .marine_instruments import MarineHeading
 from .alert import Alert
 from .anchor import Anchor
 from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft
