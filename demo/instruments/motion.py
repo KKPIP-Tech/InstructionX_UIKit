@@ -79,6 +79,10 @@ _DRIVERS = {
 
 def simulation(code, base):
     """按原始样本创建本页独有的生成函数，第二项为刷新间隔（毫秒）。"""
+    if code in ("C03", "C04", "C06"):
+        from .live_status import MONITORS
+        model, interval = MONITORS[code]
+        return (lambda t: model(base, t)), interval
     if code.startswith(("R", "B")):
         from .live_navigation import CHARTS, PANELS, chart
         if code in CHARTS:
