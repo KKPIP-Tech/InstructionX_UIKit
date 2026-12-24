@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A38": ("燃油分布与供油路径（FUEL）", "Aircraft fuel system"),
+    "instrument.A38.ids": ("油箱", "Ids"),
+    "instrument.A38.fuel": ("实测油量", "Fuel"),
+    "instrument.A38.usable": ("可用量", "Usable"),
+    "instrument.A38.pumps": ("油泵", "Pumps"),
+    "instrument.A38.crossfeed": ("交输阀", "Crossfeed"),
+    "instrument.A38.flow": ("供油反馈", "Flow"),
+    "instrument.engine": ("发动机", "Engine"),
+    "instrument.pump_symbol": ("泵", "P"),
     "instrument.A37": ("耗油率与累计耗油（FF）", "Fuel consumption"),
     "instrument.A37.ids": ("发动机", "Ids"),
     "instrument.A37.flow": ("瞬时耗油率", "Flow"),
