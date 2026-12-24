@@ -512,7 +512,48 @@ def check_r15():
     print("[通过] R15 海图覆盖与版本")
 
 
+def check_palette():
+    from InstructionX_UIKit.tokens import TokenState
+    chart = TestSurface()
+    source = Source()
+    chart.set_provider(source)
+    chart.set_view_state({"surface_id": "coast"})
+    chart.show()
+    QApplication.processEvents()
+    source.deliver()
+    tm = ThemeManager.instance()
+    mode = tm.mode
+    original = chart._surface
+    for _ in range(2):
+        tm.apply(QApplication.instance())
+        chart.setEnabled(not chart.isEnabled())
+        chart.set_texts(title="Local")
+        assert chart.surface_status() == "ok" and chart._surface is original
+    QApplication.processEvents()
+    assert len(source.calls) == 1
+    tm.toggle()
+    QApplication.processEvents()
+    assert len(source.calls) == 2 and source.calls[-1][0]["theme"] == tm.effective_mode
+    assert chart.surface_status() == "waiting" and chart._surface is None
+    tm.apply(QApplication.instance())
+    QApplication.processEvents()
+    assert not source.cancelled and len(source.calls) == 2
+    source.deliver()
+    assert chart.surface_status() == "ok"
+    state = TokenState.instance()
+    key = "color.instrument.scope"
+    state.set_token(key, state.value(key))
+    state.reset_token(key)
+    QApplication.processEvents()
+    assert len(source.calls) == 3 and chart.surface_status() == "waiting"
+    delete(chart)
+    delete(source)
+    tm.set_mode(mode)
+    print("[通过] 同主题重抛光保留底图和在途请求，实际换肤和令牌变更重新请求")
+
+
 def main():
+    check_palette()
     check_r15()
     check_r14()
     check_r10()
