@@ -64,7 +64,10 @@ def compare(view, changes, packets):
     before = pixels(view)
     changes.area = QRegion()
     for packet in packets:
-        view.set_data(packet)
+        if hasattr(view, "set_frame"):
+            view.set_frame(packet)
+        else:
+            view.set_data(packet)
     QApplication.processEvents()
     QTest.qWait(55)
     area = QRegion(changes.area)
@@ -81,7 +84,7 @@ def compare(view, changes, packets):
 
 def dial(app, code, field, values, *, local=True):
     view = lessons()[_ENTRIES[code][0]].build()
-    base = view.data()
+    base = view.frame() if code.startswith("B") else view.data()
     passive(view)
     view.setWindowFlag(Qt.FramelessWindowHint)
     view.setWindowFlag(Qt.WindowStaysOnBottomHint)
@@ -136,7 +139,16 @@ def main():
         dial(app, "M05", "depth", (4., 3., {"depth": 6., "reference": "waterline"},
              {"depth": 5.5, "reference": "transducer"}, None, 2.4))
         for code in ("A05", "M01"):
-            dial(app, code, "heading", (0, 359, 1, 87, None, 63), local=False)
+            dial(app, code, "heading", (0, 359, 1, 87, None, 63))
+        dial(app, "B14", "forward", [dict(forward=x, right=y) for x, y in (
+            (1, 0), (0, 0), (-1, 2), (None, .5), (.8, -.7), (16, -22))])
+        original = lessons()[_ENTRIES["B08"][0]].build()
+        data = original.frame()
+        dispose(original)
+        dial(app, "B08", "engines", [
+            dict(engines=dict(data["engines"], n1=(x, 80.), egt=(y, 660.)),
+                 alerts=dict(data["alerts"], events=data["alerts"]["events"][:n]))
+            for x, y, n in ((70, 660, 2), (80, 612, 1), (119, 900, 4), (None, 415, 0), (1, 0, 2))])
 
 
 if __name__ == "__main__":
