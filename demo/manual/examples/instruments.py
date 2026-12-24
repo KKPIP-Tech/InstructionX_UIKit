@@ -1653,3 +1653,19 @@ def keel_clearance_profile():
     view.set_config(show_minimum=True, time_zone="UTC")
     view.set_data(dict(profile=rows, issued_at=issued))
     return view
+
+
+def berth_approach():
+    """分别核对船艏和船艉距泊位的垂直距离，判断哪一端正在靠近或离开岸线。
+
+    点击艏艉标记或按上下键切换测点，突出对应距岸线。画面随外部泊位侧别变化，不发出操纵指令。
+
+    换舷后核对两测点、距离及箭头。不可把船体横移直接当作靠近速率。
+    """
+    from InstructionX_UIKit.components import BerthApproach
+
+    view = BerthApproach()
+    view.resize(608, 292)
+    view.set_config(positive="closing", digits=1)
+    view.set_data(dict(side="starboard", bow_gap=8.4, stern_gap=10.2, bow_rate=6, stern_rate=-2))
+    return view

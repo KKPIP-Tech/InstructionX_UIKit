@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "BerthApproach.set_data": "side:str, bow_gap:m, stern_gap:m, bow_rate:cm_s?, stern_rate:cm_s?",
     "ManOverboardMarker.set_data": "event_id:str, initial:point, at:datetime, latest:point?, updated_at:datetime?, source:str",
     "KeelClearanceProfile.set_data": "profile:{along:nm, clearance:m?, at:datetime}[], issued_at:datetime",
     "CylinderTemperatures.set_data": "cyl:int[], cht:celsius[], egt:celsius[], peaks:celsius[]?",

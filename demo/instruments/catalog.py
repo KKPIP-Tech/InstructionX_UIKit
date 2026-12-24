@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M18": ("berth_approach", "BerthApproach", "艏艉距岸与靠近速率", ("M17",)),
     "M14": ("keel_clearance_profile", "KeelClearanceProfile", "沿航线龙骨下净空（UKC）", ("M05", "M12", "M33", "M34")),
     "A35": ("cylinder_temperatures", "CylinderTemperatures", "逐缸温度柱图（CHT/EGT）", ("A10", "A34")),
     "A34": ("piston_power", "PistonPower", "活塞机转速与进气压力（RPM/MAP）", ("A10", "A35")),

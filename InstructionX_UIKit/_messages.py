@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M18": ("艏艉距岸与靠近速率", "Berth approach"),
+    "instrument.M18.side": ("靠泊侧", "Side"),
+    "instrument.M18.bow_gap": ("艏距岸", "Bow gap"),
+    "instrument.M18.stern_gap": ("艉距岸", "Stern gap"),
+    "instrument.M18.bow_rate": ("艏速率", "Bow rate"),
+    "instrument.M18.stern_rate": ("艉速率", "Stern rate"),
+    "instrument.berth_port": ("左舷", "Port"),
+    "instrument.berth_starboard": ("右舷", "Starboard"),
+    "instrument.berth_closing": ("靠近", "Closing"),
+    "instrument.berth_opening": ("离开", "Opening"),
+    "instrument.station_bow": ("艏", "Bow"),
+    "instrument.station_stern": ("艉", "Stern"),
     "instrument.M16": ("人员落水标记（MOB）", "Man overboard marker"),
     "instrument.M16.event_id": ("事件编号", "Event id"),
     "instrument.M16.initial": ("初始记录", "Initial"),
