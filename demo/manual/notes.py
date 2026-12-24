@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "DockingDisplay": {"point_selected": "只读。点击测点或用上下键切换艏艉，右栏同步显示来源和时间。拖动图面只能平移视图。"},
     "FlightManagementPanel": {"draft_submitted": "点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。"},
     "MultiFunctionDisplay": {"page_changed": "点击标签或按左右键换页，软键只改变视图或打开详情。返回原页时恢复选中对象和缩放比例。"},
     "AircraftSystemsDisplay": {"device_selected": "用方向键沿连接线查看相邻节点，回车展开来源与关联告警。开关只反映上游状态，不能在图上操作。"},

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import timezone
 
 from PySide6.QtCore import Qt
 
@@ -69,6 +70,18 @@ class Composite(PanelInstrument):
         part = self._parts.get(key)
         packet = part._channels.packet if part else None
         return (packet.meta.source if packet is not None else "") or self._channels.readings[key].source
+
+    def _provenance(self, key, field, sample=None):
+        """从单项、字段、子表到面板依次获取来源及采样时刻。无时间不使用系统时间补齐。"""
+        part = self._parts[key]
+        packet = part._channels.packet
+        candidates = (sample, part._channels.readings[field], packet.meta if packet is not None else None,
+                      self._channels.readings[key], self.frame().meta if self.frame() is not None else None)
+        source = next((v.source for v in candidates if getattr(v, "source", "")), "")
+        stamp = next((v.sampled_at for v in candidates if getattr(v, "sampled_at", None)), None)
+        time = (stamp.astimezone(timezone.utc).strftime("%H:%M:%S")+" "+self._text("unit.UTC", "UTC")
+                if stamp else self._text("missing"))
+        return (source or self._text("unknown"))+"   ·   "+time
 
     def _aligned(self,*keys):
         """全无时间的静态输入可以组合，混合时钟或超差不能做空间联动。"""
