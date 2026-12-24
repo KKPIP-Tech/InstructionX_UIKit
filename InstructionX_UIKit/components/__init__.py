@@ -101,6 +101,7 @@ from .marine_instruments import VoyageRecorderStatus
 from .marine_instruments import NavtexInbox
 from .marine_instruments import NavigationLightStatus
 from .alert import Alert
+from .situational_displays import LightningLayer
 from .marine_instruments import ManOverboardMarker
 from .flight_instruments import MachReadout
 from .situational_displays import TargetTrailLayer
