@@ -19,13 +19,50 @@ from InstructionX_UIKit import ThemeManager, set_language, set_translations, tra
 from tests.perf.qt_window_check import checked_callbacks
 
 
+from PySide6.QtCore import QPointF
 from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.charts.canvas_blocks import CanvasFunnelView
+from InstructionX_UIKit.charts.canvas_hierarchy import CanvasPieView
+from InstructionX_UIKit.charts.canvas_components import build_tooltip_scene
 from InstructionX_UIKit.charts.canvas_static import build_static_scene
 from InstructionX_UIKit.charts.canvas_visuals import build_component_scene
 
 
 def words(scene):
     return {command[1] for command in scene.commands if command[0] == "text"}
+
+
+def check_composed_labels(chart):
+    chart.set_option({
+        "dataZoom": {"type": "slider", "start": 10, "end": 80}, "tooltip": {"show": True},
+        "animation": False, "series": [{"type": "line", "data": [1, 2, 3]}],
+    })
+    chart._layout_all()
+    chart.tooltip.show_at(QPointF(30, 30), [(None, "数值", "5")])
+    initial = build_tooltip_scene(chart)
+    assert words(initial) == {"数值: 5"}
+    set_translations({"chart.tooltip_item": "{value} ({name})",
+                      "chart.zoom_start": "From {value:.0f}", "chart.zoom_end": "To {value:.0f}",
+                      "chart.percent": "{value} pct", "chart.pie_label": "{percent}: {name}",
+                      "chart.funnel_share": "{value}/{percent}"}, root=chart)
+    updated = build_tooltip_scene(chart)
+    assert initial.key != updated.key and words(updated) == {"5 (数值)"}
+    chart._layout_all()
+    assert words(build_component_scene(chart)) == {"From 10", "To 80"}
+    for kind, view, expected in (
+        ("pie", CanvasPieView, {"25 pct: A", "75 pct: B"}),
+        ("funnel", CanvasFunnelView, {"1/25 pct", "3/75 pct"}),
+    ):
+        chart.set_option({"animation": False, "series": [{
+            "type": kind, "data": [{"name": "A", "value": 1}, {"name": "B", "value": 3}],
+            "label": {"show": True, "position": "outside"},
+        }]})
+        chart._layout_all()
+        renderer = chart.series_renderers[0]
+        model = view(renderer, chart.coord_for(renderer))
+        model.set_geometry(renderer, 1.0)
+        assert expected <= words(model._scene)
+        assert not chart.grab().isNull()
 
 
 def main():
@@ -62,6 +99,7 @@ def main():
     chart._layout_all()
     assert {"2/Mean", "3/指定", "1"} <= words(build_component_scene(chart))
     assert chart.series_renderers[0].name == "外部"
+    check_composed_labels(chart)
     delete(chart)
     print("通过：日历、标线与图表缓存更新")
 
