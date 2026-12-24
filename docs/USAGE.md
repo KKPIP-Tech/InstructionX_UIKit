@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、111 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、112 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、149 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、150 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1811,6 +1811,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `target_requested(axis: str, value: float)`。点击目标或用方向键修改草稿。回车发出模拟选择事件，等待宿主回报，拒绝或取消时还原。
 
 左右键选轴，上下键预览，回车只发送 `sel_ias`、`sel_mach`、`sel_hdg`、`sel_alt` 或 `sel_vs` 对应意图。`speed_mode` 为 `auto`、`ias` 或 `mach`。速度基准变化会撤销旧意图。确认生效须调用 `resolve_request(编号, "applied", 完整帧)`，由宿主负责实际限制。
+
+#### FlightLegProgress · 活动航段与航路进度（FPL）（A29）
+
+核对活动航段的起止航路点、目标航迹、未飞距离和预计到达日期。
+
+- 使用 `set_data(DataMap)` 发布 `start:str, end:str, track:deg, remaining:nm, total:nm, eta:datetime, reference:str`。
+- 用 `set_config(time_zone="UTC", show_progress=True)` 配置显示。
+- `details_changed(expanded: bool)`。点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。
+
+跨日差按 `eta` 的 `Reading.sampled_at` 或整帧采集时刻计算，不借用系统当前时间。`time_zone` 可为 `UTC`、`local`、固定偏移如 `UTC+08:00` 或本机可用的 IANA 时区名。
 
 ## 5. 布局用法
 

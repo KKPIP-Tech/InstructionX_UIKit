@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A29": ("flight_leg_progress", "FlightLegProgress", "活动航段与航路进度（FPL）", ("A07", "A22")),
     "A27": ("autoflight_selector", "AutoflightSelector", "自动飞行目标选择器（MCP/FCU）", ("A01", "A03", "A05", "A06", "A09")),
     "A26": ("transponder_panel", "TransponderPanel", "应答机与识别状态（XPDR）", ("A03",)),
     "A24": ("nav_tuner", "NavTuner", "导航电台调谐（NAV）", ("A17", "A19", "A20")),

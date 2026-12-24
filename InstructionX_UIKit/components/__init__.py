@@ -43,6 +43,7 @@ from .flight_instruments import ComTuner
 from .flight_instruments import NavTuner
 from .flight_instruments import TransponderPanel
 from .flight_instruments import AutoflightSelector
+from .flight_instruments import FlightLegProgress
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation

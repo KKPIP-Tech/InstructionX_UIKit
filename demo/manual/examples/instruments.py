@@ -802,3 +802,23 @@ def autoflight_selector():
                     "sel_ias": 120, "sel_hdg": 100, "sel_alt": 5000, "sel_vs": 1000})
     view.target_requested.connect(lambda axis, value: print("目标意图", axis, value))
     return view
+
+
+def flight_leg_progress():
+    """核对活动航段的起止航路点、目标航迹、未飞距离和预计到达日期。
+
+    点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。
+
+    航段切换时同步刷新目标和距离。跨日到达标出日期变化。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import FlightLegProgress, Reading
+
+    view = FlightLegProgress()
+    view.resize(624, 236)
+    view.set_config(time_zone="UTC", show_progress=True)
+    eta = Reading(datetime(2026, 12, 25, 0, 8, tzinfo=timezone.utc),
+                  sampled_at=datetime(2026, 12, 24, 23, 46, tzinfo=timezone.utc))
+    view.set_data({"start": "AZURE", "end": "BIRCH", "track": 104, "remaining": 18.2,
+                   "total": 52, "eta": eta, "reference": "M"})
+    return view
