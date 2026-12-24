@@ -215,4 +215,8 @@ def alternatives(code, initial):
         return (("已开泵但没有压力", {"pressure": [0, 2960]}),
                 ("未知阀位", {"valve": [None, "CLOSED"]}),
                 ("压力探头断开", {"pressure": [3010, None]}))
+    if code == "A44":
+        return (("联络闭合", {"tie": "CLOSED", "contacts": ["CLOSED", "OPEN"]}),
+                ("右侧触点未知", {"contacts": ["CLOSED", None], "buses": ["ON", None]}),
+                ("未提供频率", {"freq": None}))
     return ()

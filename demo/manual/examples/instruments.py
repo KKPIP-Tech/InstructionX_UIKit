@@ -1446,3 +1446,20 @@ def aircraft_hydraulics():
                         fluid=[84, 79], pump=Reading(["ENG", "ELEC"], source="P1"),
                         valve=Reading(["OPEN", "OPEN"], source="V1")))
     return view
+
+
+def aircraft_electrical():
+    """沿电源与汇流条的连接关系查看带电状态，区分供电源和联络接触器。
+
+    点击母线或键盘聚焦节点，高亮上游连接并展示电压、电流和频率。触点图标只读，无法合闸。
+
+    交直流通道分别标注。接触器位置未知时禁止绘制确定供电路径。
+    """
+    from InstructionX_UIKit.components import AircraftElectrical
+
+    view = AircraftElectrical()
+    view.resize(636, 300)
+    view.set_config(topology="dual_ac", bus_ids=("AC1", "AC2"))
+    view.set_frame(dict(sources=["G1", "G2"], volts=[115, 116], amps=[62, 57],
+                        freq=[400, 400], contacts=["CLOSED", "CLOSED"], tie="OPEN", buses=["ON", "ON"]))
+    return view

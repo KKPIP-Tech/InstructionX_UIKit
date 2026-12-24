@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A44": ("发电机与汇流条（ELEC）", "Generators and bus ties"),
+    "instrument.A44.sources": ("电源", "Sources"),
+    "instrument.A44.volts": ("电压", "Volts"),
+    "instrument.A44.amps": ("电流", "Amps"),
+    "instrument.A44.freq": ("频率", "Freq"),
+    "instrument.A44.contacts": ("接触器", "Contacts"),
+    "instrument.A44.tie": ("母线联络", "Tie"),
+    "instrument.A44.buses": ("汇流条", "Buses"),
+    "instrument.bus_ac": ("交流", "AC"),
+    "instrument.bus_dc": ("直流", "DC"),
     "instrument.A43": ("液压回路监视（HYD）", "Aircraft hydraulics"),
     "instrument.A43.circuits": ("回路", "Circuits"),
     "instrument.A43.pressure": ("压力", "Pressure"),
