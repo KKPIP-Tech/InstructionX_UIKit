@@ -258,4 +258,7 @@ def alternatives(code, initial):
                                        for i, row in enumerate(initial["profile"])]}))
     if code == "M18":
         return (("左舷靠泊", {"side": "port"}), ("船艉速率中断", {"stern_rate": None}), ("艏端贴岸", {"bow_gap": 0., "bow_rate": 0.}))
+    if code == "M23":
+        return (("右轴角度反馈", {"shaft_id": "S2", "ordered": -5, "actual": -2, "unit": "°", "zero": 2}),
+                ("零桨距", {"actual": 0, "ordered": 0}), ("未收到反馈", {"actual": None}))
     return ()

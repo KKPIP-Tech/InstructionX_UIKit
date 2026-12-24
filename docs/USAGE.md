@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、156 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、157 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、194 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、195 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2338,6 +2338,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `station_selected(station: str)`。点击艏艉标记或按上下键切换测点，突出对应距岸线。画面随外部泊位侧别变化，不发出操纵指令。
 
 `side` 接受 `port` 或 `starboard`，`positive` 可取 `closing` 或 `opening`。上、下键或点击某一行检查该端。靠离方向取自该端垂直岸线的有符号速率，未提供完整垂距时仅绘已知测点。
+
+#### PropellerPitch · 可调螺距桨（CPP）（M23）
+
+比较轴系桨距设定和实测桨距，识别零螺距以及前进与倒车区间。
+
+- 使用 `set_data(DataMap)` 发布 `shaft_id:str, ordered:float?, actual:float, unit:str, zero:float`。
+- 用 `set_config(limits=(-100,100), positive="ahead")` 配置显示。
+- `shaft_selected(shaft_id: str)`。点击或按左右键查看指定轴的桨距，切换时同时更新单位和量程。表针只读，不接受拖拽调节。
+
+用 `shaft_ids` 指定可查看的轴。点击轴号或按左右键发出 `shaft_selected`，宿主收到后更新对应量程、零位、单位和实测数据。`positive` 取 `ahead` 或 `astern`。标尺将两段分别映射到 `zero` 两侧。量程外的数据仅以数字展示。
 
 ## 5. 布局用法
 

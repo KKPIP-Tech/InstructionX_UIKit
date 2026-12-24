@@ -12,9 +12,10 @@ from PySide6.QtGui import QPolygonF
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.geo import coordinates, east_north
-from .._instruments.channels import finite, member, sequence
+from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
 from .._instruments.axis import AxisSelection
+from .._instruments.device import DeviceSelector
 from .._instruments.layers import DataLayer
 from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
@@ -2514,3 +2515,96 @@ class BerthApproach(AxisSelection, DataInstrument):
             label(p, QRectF(row.x(), row.center().y()-6, row.width(), 30), distance+"   "+speed,
                   "instrument.actual" if key == self._selected else "text.primary",
                   "title.sm" if row.width() >= 188 else "md", weight="medium")
+
+
+class PropellerPitch(DeviceSelector, DataInstrument):
+    """可调螺距桨。弧尺两半独立映射到零位两侧，不与转速联动。"""
+
+    shaft_selected = Signal(str, arguments=["shaft_id"])
+    _title = "M23"
+    _fields = {"shaft_id": "str", "ordered": "float?", "actual": "float", "unit": "str", "zero": "float"}
+    _defaults = {"limits": (-100, 100), "positive": "ahead", "shaft_ids": ()}
+    _choices = {"positive": ("ahead", "astern")}
+    _device_key, _device_list, _device_signal = "shaft_id", "shaft_ids", "shaft_selected"
+    _preferred = (580, 270)
+    _minimum = (210, 152)
+
+    def _validate_config(self, options):
+        super()._validate_config(options)
+        if not interval(options["limits"]):
+            raise ValueError("桨距范围必须递增")
+
+    def _basis(self):
+        v = self._value("zero", trusted=True)
+        lo, hi = self._config["limits"]
+        if v is not None and lo < v < hi and self._value("unit", trusted=True):
+            return v
+        return None
+
+    def _angle(self, field):
+        zero, v = self._basis(), self._value(field, trusted=True)
+        lo, hi = self._config["limits"]
+        if zero is None or v is None or not lo <= v <= hi:
+            return None
+        return (v-zero)/(hi-zero if v >= zero else zero-lo)*72
+
+    def _direction(self, sign):
+        if not sign:
+            return self._text("pitch_zero")
+        return self._text("ahead" if (sign > 0) == (self._config["positive"] == "ahead") else "astern")
+
+    def _caption(self, field):
+        angle = self._angle(field)
+        if angle is not None:
+            state = self._direction(angle)
+        elif self._basis() is not None and self.quality(field) == "valid":
+            state = self._text("out_of_range")
+        else:
+            state = self._text("unknown")
+        return self._name(field)+" · "+state
+
+    def _format(self, field):
+        value = self._value(field)
+        if field not in ("ordered", "actual", "zero") or value is None:
+            return super()._format(field)
+        unit = self._value("unit", trusted=True) or self._text("unknown")
+        return f"{value:+g} "+unit
+
+    def _summary(self):
+        return " · ".join((self._caption("actual"), self._caption("ordered"), super()._summary()))
+
+    def _draw(self, p, area):
+        tab = self._device_tab(p)
+        zero = self._basis()
+        right = QRectF(tab.right()+4, tab.y(), area.right()-tab.right()-8, tab.height())
+        label(p, right, self._name("zero")+"  "+self._format("zero"),
+              "text.secondary" if zero is not None else "warning", "sm")
+        region = area.adjusted(8, tab.bottom()+6, -8, -6)
+        face, boxes, wide = split(region, 2, side=190, breakpoint=420)
+        if wide and face.height() >= 134 and zero is not None:
+            radius = min((face.width()-40)/2, face.height()-52)
+            center = QPointF(face.center().x(), face.bottom()-30)
+            arc(p, center, radius, -72, 144, width=2)
+            ticks(p, center, radius, -72, 144, 40, minor=radius > 80)
+            lo, hi = self._config["limits"]
+            for angle, value in ((-72, lo), (0, zero), (72, hi)):
+                pos = polar(center, radius-24, angle)
+                label(p, QRectF(pos.x()-25, pos.y()-10, 50, 20), f"{value:g}", "text.secondary", "sm")
+                if angle:
+                    label(p, QRectF(pos.x()-36, center.y()+4, 72, 24), self._direction(angle))
+            actual = self._angle("actual")
+            if actual is not None:
+                arc(p, center, radius+6, 0, actual, "instrument.actual", 3)
+                p.setPen(pen("instrument.actual", 3))
+                p.drawLine(center, polar(center, radius-12, actual))
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(center, 6))
+            order = self._angle("ordered")
+            if order is not None:
+                marker(p, center, order, radius+8, 6, hollow=True)
+        else:
+            h = region.height()/2
+            boxes = [QRectF(region.x(), region.top()+i*h, region.width(), h) for i in range(2)]
+        for i, key in enumerate(("ordered", "actual")):
+            readout(self, p, boxes[i], key, caption=self._caption(key), wide=False,
+                    role="instrument.actual" if i else "instrument.selected")

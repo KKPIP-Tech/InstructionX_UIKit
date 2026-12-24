@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M23": ("可调螺距桨（CPP）", "Controllable pitch propeller"),
+    "instrument.M23.shaft_id": ("轴号", "Shaft id"),
+    "instrument.M23.ordered": ("指令", "Ordered"),
+    "instrument.M23.actual": ("实测", "Actual"),
+    "instrument.M23.unit": ("单位", "Unit"),
+    "instrument.M23.zero": ("零位", "Zero"),
+    "instrument.pitch_zero": ("零桨距", "Zero pitch"),
     "instrument.M18": ("艏艉距岸与靠近速率", "Berth approach"),
     "instrument.M18.side": ("靠泊侧", "Side"),
     "instrument.M18.bow_gap": ("艏距岸", "Bow gap"),
