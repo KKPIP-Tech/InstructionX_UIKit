@@ -314,7 +314,37 @@ def check_m31():
     print("[通过] M31 舱底水监测")
 
 
+def check_m33():
+    page = _create("M33")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.station_selected.connect(events.append)
+    assert view._direction() == view._text("trim_aft")
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events[-1] == "midship"
+    view.set_config(show_midship=False)
+    assert view.selected_axis() == "aft" and "midship" not in view._rows()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["forward"].center().toPoint())
+    assert events[-1] == "forward" and view._value("positive") == "aft"
+    lab.choices.setCurrentIndex(1)
+    assert view._direction() == view._text("trim_aft") and view._format("trim").startswith("-")
+    lab.choices.setCurrentIndex(2)
+    assert view._value("trim") is None and view._direction() == view._text("unknown")
+    assert view._value("forward") == 5.8 and not grab(view).isNull()
+    lab.choices.setCurrentIndex(3)
+    assert view._direction() == view._text("trim_forward")
+    view.set_data(dict(view.data()) | {"positive": "?"})
+    assert view._direction() == view._text("unknown")
+    delete(page)
+    print("[通过] M33 艏艉吃水与纵倾")
+
+
 def main():
+    check_m33()
     check_m31()
     check_m28()
     check_m27()
