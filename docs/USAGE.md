@@ -1506,6 +1506,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 
 通过 `layer = host.add_layer(VesselTargetLayer())` 挂载到 `MarineRadar`。按 `(source, id)` 独立选择。每次 `set_targets` 只替换一个来源，空列表保留观测，`None` 清空全部。宿主可通过 `set_view_state` 独立提供 `own`、真 `heading` 和 `range_nm`。近距离经纬度展示采用局部近似，仅供界面演示。
 
+#### BearingRangeTool · 电子方位线与活动距圈（R04）
+
+在雷达视图中使用两组电子方位线和活动距圈，读取指定点相对测量原点的方向与距离。
+
+- 使用 `set_data(DataMap)` 发布 `markers:{id:str, origin:point, bearing:deg, radius:nm, ref:str}[]`。
+- 用 `set_config(angle_step=1, distance_step_nm=0.1, movable_origin=True)` 配置显示。
+- `marker_changed(key: str, bearing: float, radius_nm: float)`。Tab 选择量测组，左右调角度、上下调距离，Home 复位原点。拖动手柄和键盘操作共享量测模型。
+
+通过 `host.add_layer(BearingRangeTool())` 挂载。`T` 表示真北，`R` 表示相对艏线。`set_marker_visible` 控制单组，`markers()` 返回当前读数。按 Tab 选择组，方向键调整，Home 复位到本船。原点变化触发 `origin_changed`。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

@@ -29,3 +29,28 @@ def vessel_target_layer():
         {"id": "T6", "pos": (29.966, 123.958), "age": 21, "state": "lost"},
     ]})
     return view
+
+
+def bearing_range_tool():
+    """在雷达视图中使用两组电子方位线和活动距圈，读取指定点相对测量原点的方向与距离。
+
+    Tab 选择量测组，左右调角度、上下调距离，Home 复位原点。拖动手柄和键盘操作共享量测模型。
+
+    两套量测可独立显隐。切换朝向后实际距离不变，原点可复位。
+    """
+    from InstructionX_UIKit.components import MarineRadar, BearingRangeTool
+
+    view = MarineRadar()
+    view.resize(720, 416)
+    view.set_echo_frame({
+        "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
+        "own": (30, 124), "intensity": [[0]*3 for _ in range(8)],
+        "valid": [[True]*3 for _ in range(8)],
+    })
+    tool = view.add_layer(BearingRangeTool())
+    tool.set_config(angle_step=1, distance_step_nm=0.1, movable_origin=True)
+    tool.set_data({"markers": [
+        {"id": "01", "origin": (30, 124), "bearing": 42, "radius": 3.6, "ref": "T"},
+        {"id": "02", "origin": (30, 124), "bearing": 252, "radius": 1.65, "ref": "T"},
+    ]})
+    return view

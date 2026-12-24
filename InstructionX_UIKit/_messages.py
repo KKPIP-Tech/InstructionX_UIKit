@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.measurement": ("量测", "Measure"),
+    "instrument.ebl": ("方位线", "EBL"),
+    "instrument.vrm": ("距圈", "VRM"),
+    "instrument.ref.T": ("T", "T"),
+    "instrument.ref.R": ("R", "R"),
     "instrument.target_layer": ("船舶目标", "Vessel targets"),
     "instrument.link": ("关联", "Linked"),
     "instrument.lost": ("失联", "Lost"),

@@ -865,3 +865,204 @@ class VesselTargetLayer(Layer):
                   "sm", align=Qt.AlignLeft, weight="medium")
         if bad := [k + " " + self._text(v) for k, v in self._states.items() if v != "valid"]:
             label(p, foot, " · ".join(bad), "text.secondary", "sm", align=Qt.AlignRight)
+
+
+class BearingRangeTool(DataLayer):
+    """两组可独立开关的电子方位线与活动距圈。量测只作用于视口。"""
+
+    marker_changed = Signal(str, float, float, arguments=["key", "bearing", "radius_nm"])
+    origin_changed = Signal(str, object, arguments=["key", "origin"])
+    _hosts = ("R02",)
+    _title = "R04"
+    _fields = {"markers": "record[]"}
+    _defaults = {"angle_step": 1, "distance_step_nm": .1, "movable_origin": True}
+    _limits = {"angle_step": (.001, 180), "distance_step_nm": (.0001, 1e5)}
+
+    def __init__(self):
+        super().__init__()
+        self._markers = {}
+        self._hidden = set()
+        self._current = None
+        self._drag = None
+
+    def _changed(self):
+        from collections.abc import Mapping
+        previous = self._current
+        self._deselect()
+        self._markers = {}
+        for entry in (self._value("markers") or ())[:2]:
+            if not isinstance(entry, Mapping):
+                continue
+            key = entry.get("id")
+            if (not isinstance(key, str) or not key or key in self._markers
+                    or not matches("point", entry.get("origin"))
+                    or not finite(entry.get("bearing")) or not finite(entry.get("radius"))
+                    or not 0 <= entry["radius"] <= 1e6 or entry.get("ref") not in ("T", "R")):
+                continue
+            self._markers[key] = dict(entry, bearing=entry["bearing"]%360)
+        self._hidden.intersection_update(self._markers)
+        self._current = previous if previous in self._visible_keys() else next(iter(self._visible_keys()), None)
+
+    def _visible_keys(self):
+        return tuple(k for k in self._markers if k not in self._hidden)
+
+    def set_marker_visible(self, key: str, visible: bool) -> None:
+        """单独切换一组 EBL 和 VRM，不重置另一组。"""
+        self._check_thread()
+        if key not in self._markers:
+            raise KeyError(key)
+        if visible:
+            self._hidden.discard(key)
+        else:
+            self._hidden.add(key)
+        self._drag = None
+        if self._current not in self._visible_keys():
+            self._current = next(iter(self._visible_keys()), None)
+        self._update()
+
+    def markers(self) -> DataMap:
+        """读取包含当前手柄调整结果的不可变副本。"""
+        return DataMap(self._markers)
+
+    def _deselect(self):
+        self._current = self._drag = None
+
+    def active_marker(self) -> str | None:
+        """返回键盘当前控制的量测组编号。"""
+        return self._current
+
+    def _geometry(self, key):
+        host = self._host()
+        if host is None or key not in self._markers or host._axis() is None:
+            return None
+        entry = self._markers[key]
+        origin = host.project_position(entry["origin"])
+        if origin is None:
+            return None
+        axis = host._axis()
+        angle = entry["bearing"] - host._origin()
+        if entry["ref"] == "R":
+            angle += host._heading()
+        radius = axis.radius * entry["radius"] / axis.extent
+        return origin, polar(origin, radius, angle), angle, radius
+
+    def _edit(self, key, bearing, radius):
+        target = self._markers[key]
+        bearing = round(bearing%360, 8) % 360
+        radius = min(1e6, max(0., round(radius, 8)))
+        if (target["bearing"], target["radius"]) != (bearing, radius):
+            target.update(bearing=bearing, radius=radius)
+            self._update()
+            self.marker_changed.emit(key, bearing, radius)
+
+    def _move_origin(self, key, pos):
+        if pos is not None and self._markers[key]["origin"] != pos:
+            self._markers[key]["origin"] = pos
+            self._update()
+            self.origin_changed.emit(key, pos)
+
+    def _input(self, event):
+        keys = self._visible_keys()
+        if not keys or not self._host().geographic_available():
+            return False
+        if event.type() == QEvent.KeyPress:
+            key = event.key()
+            if key in (Qt.Key_Tab, Qt.Key_Backtab):
+                sign = -1 if key == Qt.Key_Backtab else 1
+                index = keys.index(self._current) if self._current in keys else (-1 if sign == 1 else len(keys))
+                pos = index + sign
+                if not 0 <= pos < len(keys):
+                    self._current = None
+                    return False
+                self._current = keys[pos]
+                return True
+            if self._current is None:
+                return False
+            item = self._markers[self._current]
+            if key == Qt.Key_Home:
+                self._move_origin(self._current, self._host()._own())
+            elif key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+                self._edit(self._current, item["bearing"] + self._config["angle_step"] * (
+                    int(key == Qt.Key_Right)-int(key == Qt.Key_Left)),
+                    item["radius"] + self._config["distance_step_nm"] * (
+                    int(key == Qt.Key_Up)-int(key == Qt.Key_Down)))
+            elif key == Qt.Key_Escape:
+                self._deselect()
+            else:
+                return False
+            return True
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            hits = []
+            for k in keys:
+                coords = self._geometry(k)
+                if coords:
+                    points = coords[:2] if self._config["movable_origin"] else (coords[1],)
+                    for pt in points:
+                        distance = (pt-event.position()).manhattanLength()
+                        if distance <= self._host()._hit_size()*.6:
+                            hits.append((distance, k != self._current, k, pt == coords[0]))
+            if hits:
+                _, _, self._current, self._drag = min(hits)
+                return True
+        if self._drag is not None and event.type() in (QEvent.MouseMove, QEvent.MouseButtonRelease):
+            if self._drag:
+                self._move_origin(self._current, self._host().position_at(event.position()))
+            else:
+                from .._instruments.drawing import bearing_distance
+                axis = self._host()._axis()
+                coords = self._geometry(self._current)
+                if axis and coords:
+                    angle, distance = bearing_distance(coords[0], event.position())
+                    bearing = angle + self._host()._origin()
+                    if self._markers[self._current]["ref"] == "R":
+                        bearing -= self._host()._heading()
+                    self._edit(self._current, bearing, distance * axis.extent / axis.radius)
+            if event.type() == QEvent.MouseButtonRelease:
+                self._drag = None
+            return True
+        return False
+
+    def _summary(self):
+        if self._current in self._markers:
+            return self._report(self._current)
+        return self._text("measurement")
+
+    def _report(self, key):
+        item = self._markers[key]
+        ref = self._text("ref."+item["ref"])
+        return (f"{key}   {item['bearing']:05.1f}{self._text('unit.deg','°')} {ref}"
+                f"   {item['radius']:.2f} {self._text('unit.NM')}")
+
+    def _paint(self, p):
+        from PySide6.QtGui import QPainterPath
+        host = self._host()
+        view = host._axis()
+        if not view or not host.geographic_available():
+            return
+        _, _, side, footer = host._areas()
+        boundary = QPainterPath()
+        boundary.addEllipse(disc(view.center, view.radius))
+        for index, key in enumerate(self._markers):
+            if key in self._hidden:
+                continue
+            origin, handle, angle, radius = self._geometry(key)
+            role = "instrument.actual" if index else "instrument.draft"
+            with clipped(p, boundary):
+                p.setPen(pen(role, 2 if key == self._current else 1.5, not index))
+                p.setBrush(Qt.NoBrush)
+                if radius < view.radius*5:
+                    p.drawEllipse(disc(origin, radius))
+                p.drawLine(origin, polar(origin, view.radius*3, angle))
+                p.setBrush(ink(role))
+                p.setPen(pen(role, 1))
+                p.drawEllipse(disc(handle, 5))
+                if self._config["movable_origin"]:
+                    p.setBrush(ink("bg.base"))
+                    p.drawRect(disc(origin, 4))
+            if not side.isEmpty():
+                rect = QRectF(side.x(), side.bottom()-76+index*36, side.width(), 36)
+                p.fillRect(rect, ink("bg.base"))
+                label(p, rect, self._report(key), role, "sm", align=Qt.AlignLeft, weight="medium")
+            elif key == self._current:
+                p.fillRect(footer, ink("bg.base"))
+                label(p, footer, self._report(key), role, "sm")

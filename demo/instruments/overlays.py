@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R04": ("marine_radar", "bearing_range_tool", "BearingRangeTool", "电子方位线与活动距圈"),
     "R03": ("marine_radar", "vessel_target_layer", "VesselTargetLayer", "AIS 与雷达跟踪目标"),
 }
 
