@@ -87,7 +87,58 @@ def check_m03():
     print("[通过] M03 转向率 ROT")
 
 
+def check_m05():
+    page = _create("M05")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    history = []
+    view.unit_changed.connect(history.append)
+    view.set_data({"depth": Reading(3.2, "m", reference="keel", reason="已修正"), "reference": "keel",
+                   "transducer_id": "1"})
+    before = view.data()
+    assert view._format("depth") == "3.2 m" and view._format("reference") == "龙骨下"
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view._format("depth") == "10.5 ft"
+    QTest.keyClick(view, Qt.Key_Left)
+    assert history == ["ft", "m"] and view.data() is before
+    assert view._format("depth") == "3.2 m"
+    delete(page)
+    print("[通过] M05 水深仪")
+
+
+def check_m06():
+    page = _create("M06")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    history = []
+    view.feedback_inspected.connect(history.append)
+    view.set_data({"mode": "manual"})
+    assert view._format("mode") == "手动操舵"
+    view.set_data({"mode": "new-mode"})
+    before = view.data()
+    assert view._format("mode") == "未知"
+    QTest.mouseClick(view, Qt.LeftButton)
+    assert view._details and history == ["new-mode"]
+    QTest.keyClick(view, Qt.Key_Escape)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.data() is before
+    lab.restore()
+    assert view._format("feedback_at") == "14:32:08 UTC"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(time_zone="Invalid/UnknownZone")
+    delete(page)
+    print("[通过] M06 操舵模式")
+
+
 def main():
+    check_m05()
+    check_m06()
     check_m02()
     check_m03()
 
