@@ -23,7 +23,7 @@ from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow, set_property
 
 from .common import Section, col, flow_row, hint_label, make_page, row
 
-__all__ = ["create_page"]
+__all__ = ["create_page", "create_i18n_page"]
 
 
 # ---------------------------------------------------------------------------
@@ -325,6 +325,15 @@ def _motion_section() -> QFrame:
 # ---------------------------------------------------------------------------
 # 页面
 # ---------------------------------------------------------------------------
+
+def create_i18n_page() -> QWidget:
+    """与可复制示例复用同一套交互，覆盖范围仅为示例本身。"""
+    from ..manual.examples.basics import i18n
+
+    section = Section("自定义文案", description="编辑输入框，预览空态说明和字数提示。恢复默认会保留你的输入。")
+    section.layout().addWidget(i18n())
+    return make_page("界面文案与国际化", "使用 set_translations 局部覆盖文字，无需切换应用语言。", [section])
+
 
 def create_page() -> QWidget:
     """设计令牌演示页。"""

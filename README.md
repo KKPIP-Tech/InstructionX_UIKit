@@ -38,7 +38,7 @@ python main.py
 
 </details>
 
-手册有 **15 个分类**、**107 个主条目**。可以从目录进入，也可以按类名、方法名或信号名检索。
+手册有 **15 个分类**、**108 个主条目**。可以从目录进入，也可以按类名、方法名或信号名检索。
 
 1. 选择「快速开始 → 运行示例」，点击「保存」，观察按钮进入加载状态并恢复。
 2. 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>，macOS 上用 <kbd>⌘</kbd> + <kbd>K</kbd>。输入 `AttachmentComposer.set_tool_widget` 后按回车，查看如何替换工具栏控件。
@@ -122,6 +122,7 @@ app.exec()
 ### 窗口与交互
 
 - **[主题](docs/USAGE.md#3-主题系统)** · 为已有窗口设置外观，浏览 1,671 个 [Iconoir 图标](docs/USAGE.md#35-图标iconoir)，试用 `QDial` 等 33 个 Qt 原生控件。
+- **[自定义文案](docs/USAGE.md#36-国际化与界面文案)** · 用 `set_translations` 单独修改组件的按钮、占位符和动态提示。手册中搜索 `i18n` 可预览修改效果。
 - **[响应式布局](docs/USAGE.md#5-布局用法)** · 在 768 和 390 逻辑像素下预览仪表盘，用 [WorkspaceLayout](docs/USAGE.md#51-workspacelayout-布局模型) 保存标签分组和停靠位置。
 - **[动效](docs/USAGE.md#6-动画用法)** · 从 28 个属性动画和 24 个自绘动画中选择预设。可以先试 `fade_in` 和 `CheckDraw`。
 

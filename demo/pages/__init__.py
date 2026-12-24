@@ -76,6 +76,7 @@ NAV = [
     ("tokens", "设计令牌", [
         ("tokens", "设计令牌总览", tokens.create_page),
         ("icon_library", "图标库", icon_library.create_page),
+        ("i18n", "界面文案与国际化", tokens.create_i18n_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
     ("inputs", "组件 · 输入", inputs.INPUT_PAGES),

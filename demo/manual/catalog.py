@@ -42,7 +42,7 @@ class Group:
 
 # 页面键保持原有深链接。这里仅规定手册中的阅读顺序和面向任务的简介。
 _GROUPS = (
-    ("tokens", "设计基础", "color-picker", "应用主题、选择图标，用语义令牌保持界面一致。"),
+    ("tokens", "设计基础", "color-picker", "应用主题、选择图标，按需定制组件的界面文案。"),
     ("basic_widgets", "Qt 原生控件", "component", "保留 Qt Widgets 的标准行为，为现有窗口换上 UIKit 主题。"),
     ("inputs", "输入与选择", "input-field", "触发操作、接收输入，组织选项与表单校验。"),
     ("display", "内容展示", "view-grid", "排版图文、组织列表、呈现统计与时间信息。"),
@@ -61,6 +61,7 @@ _GROUPS = (
 
 _SPECIAL = {
     "tokens": ("ThemeManager", "设计令牌与主题"),
+    "i18n": ("i18n", "界面文案与国际化"),
     "icon_library": ("get_icon", "图标库"),
     "basic_widgets": ("Qt Widgets", "基础控件"),
     "anim_property": ("", "属性动画预设"),
@@ -117,7 +118,8 @@ def related(key: str) -> tuple[Topic, ...]:
 
 
 _RELATED = {
-    "tokens": ("icon_library", "basic_widgets", "button"),
+    "tokens": ("icon_library", "i18n", "basic_widgets"),
+    "i18n": ("empty", "text_area", "dialog"),
     "icon_library": ("icon_button", "avatar", "tokens"),
     "basic_widgets": ("tokens", "slider", "form"),
     "button": ("icon_button", "hold_to_button", "dialog"),
