@@ -1073,3 +1073,23 @@ def engine_order_telegraph():
     view.set_data({"station": "驾驶台", "order": "HALF", "ordered_at": datetime(2026, 12, 1, 14, 32, 8, tzinfo=timezone.utc),
                    "reply": "SLOW", "replied_at": datetime(2026, 12, 1, 14, 31, 49, tzinfo=timezone.utc)})
     return view
+
+
+def marine_engine_vitals():
+    """快速比较同一台主机的滑油压力、油温与冷却液温度，识别接近限值的项目。
+
+    点击或用上下键逐行查看上下限与测量来源，选中行高亮。切换主机后旧机组详情自动收起。
+
+    切换主机时同步更换限值和读数，单个传感器异常不影响其他通道。
+    """
+    from InstructionX_UIKit.components import MarineEngineVitals, Reading
+
+    view = MarineEngineVitals()
+    view.resize(622, 300)
+    view.set_config(show_bounds=True, show_units=True)
+    view.set_frame({"engine_id": "ME1", "channels": [
+        {"name": "滑油压力", "value": Reading(380, unit="kPa", source="P1"), "unit": "kPa", "low": 250, "high": 500},
+        {"name": "滑油温度", "value": 73, "unit": "°C", "low": 50, "high": 90},
+        {"name": "冷却液温度", "value": 93, "unit": "°C", "low": 70, "high": 95},
+    ]})
+    return view

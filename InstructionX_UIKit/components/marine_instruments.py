@@ -15,6 +15,8 @@ from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import finite, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
 from .._instruments.axis import AxisSelection
+from .._instruments.scales import rail
+from .._instruments.systems import tank
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
@@ -1658,3 +1660,92 @@ class EngineOrderTelegraph(AxisSelection, DataInstrument):
             label(p, top.translated(0, 2*h), self._format(stamp), "text.secondary", "sm")
         label(p, QRectF(4, self.height()-(50 if wide else 34), self.width()-8, 32),
               self._format("station")+"  ·  "+self._result(), "instrument.draft", weight="medium")
+
+
+class MarineEngineVitals(RecordRows, PanelInstrument):
+    """各自带单位、量程和来源的机舱读数。切换主机后不沿用旧检查项。"""
+
+    channel_selected = Signal(str, arguments=["name"])
+    _title = "M26"
+    _fields = {"engine_id": "str", "channels": "record[]"}
+    _defaults = {"show_bounds": True, "show_units": True}
+    _id_column = "channels"
+    _record_key = "name"
+    _selection_signal = "channel_selected"
+    _preferred = (660, 298)
+    _row_height = 60
+
+    def _changed(self, previous):
+        engine = self._value("engine_id", trusted=True)
+        if engine != getattr(self, "_engine", None):
+            self._selected = None
+            self._expanded = False
+        self._engine = engine
+        super()._changed(previous)
+
+    def _heading(self):
+        return self._format("engine_id")+"  ·  "+self._name("channels")
+
+    def _reading(self, key):
+        value, status = self._at(key, "value", "float")
+        unit, state = self._at(key, "unit", "str")
+        low, high = (self._at(key, field, "float") for field in ("low", "high"))
+        bounds = ((low[0], high[0]) if low[1] == high[1] == "valid" and low[0] < high[0] else None)
+        raw = self._entry(key).get("value")
+        if not self._value("engine_id", trusted=True) or not unit or state != "valid" or (
+                getattr(raw, "unit", "") and raw.unit != unit):
+            return None, self._text("invalid"), None
+        if value is None:
+            return None, self._text(status), bounds
+        text = f"{value:g}"+(" "+unit if self._config["show_units"] else "")
+        if status != "valid":
+            return None, text+" "+self._text(status), bounds
+        if bounds and not bounds[0] <= value <= bounds[1]:
+            text += " "+self._text("above" if value > bounds[1] else "below")
+        return value, text, bounds
+
+    def _summary(self):
+        key = self._selected
+        if not key:
+            return super()._summary()
+        value, text, bounds = self._reading(key)
+        source = getattr(self._entry(key).get("value"), "source", "") or self._format("engine_id")
+        parts = [source, key, text]
+        if self._config["show_bounds"]:
+            parts.append(self._text("work_interval")+" "+(
+                f"{bounds[0]:g}–{bounds[1]:g}" if bounds else self._text("invalid")))
+        return " · ".join(parts)
+
+    def _draw_row(self, p, row, key, selected):
+        value, text, bounds = self._reading(key)
+        wide = row.width() >= 422
+        top = row if wide else row.adjusted(0, 0, 0, -row.height()/2)
+        label(p, top.adjusted(0, 0, -row.width()*(.72 if wide else .57), 0), key, align=Qt.AlignLeft,
+              weight="semibold", scale="md" if wide else "sm")
+        role = ("instrument.draft" if value is not None and bounds and not bounds[0] <= value <= bounds[1]
+                else "instrument.actual")
+        label(p, top.adjusted(row.width()*(.68 if wide else .44), 0, 0, 0), text, role, align=Qt.AlignRight,
+              weight="semibold", scale="md" if wide else "sm")
+        if not bounds:
+            if wide:
+                label(p, row, self._text("uncalibrated"), "text.secondary", "sm")
+            return
+        x = row.left()+row.width()*.27 if wide else row.left()+14
+        w = row.width()*.4 if wide else row.width()-28
+        bar = QRectF(x, row.center().y()+(-7 if wide else 13), w, 6)
+        low, high = bounds
+        margin = (high-low)*.5
+        show = self._config["show_bounds"]
+        rail(p, bar, value, low-margin, high+margin,
+             bands=(dict(low=low, high=high, role="success"),) if show else (), role=role)
+        if show and wide:
+            for i, end in enumerate(bounds):
+                label(p, QRectF(x+w*(.25+.5*i)-28, bar.bottom()+3, 56, 20), f"{end:g}", "text.secondary", "sm")
+
+    def _draw_footer(self, p, box):
+        if self._expanded:
+            value = self._entry(self._selected).get("value")
+            detail = getattr(value, "reason", "") or self._row_text(self._selected, "unit")
+            label(p, box, self._summary()+"  ·  "+detail, "text.primary", "sm")
+        else:
+            super()._draw_footer(p, box)

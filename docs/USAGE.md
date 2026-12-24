@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、126 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、127 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、164 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、165 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1961,6 +1961,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `entry_inspected(side: str)`。只读。点击车令或回令，或按左右键切换详情，显示控制站与时间。选择档位不会发出应答。
 
 `steps` 为上游定义的有序档位，可用 `set_texts({"step.档位键": "显示名称"})` 本地化。`ordered_at` 与 `replied_at` 各自带时区。新车令到来后若需保留前一回令，应同时给出原回令和原时刻，不能用当前系统时间替代。
+
+#### MarineEngineVitals · 主机温压监视（M26）
+
+快速比较同一台主机的滑油压力、油温与冷却液温度，识别接近限值的项目。
+
+- 使用 `set_frame(PanelFrame)` 发布 `engine_id:str, channels:{name:str, value:float?, unit:str, low:float, high:float}[]`。
+- 用 `set_config(show_bounds=True, show_units=True)` 配置显示。
+- `channel_selected(name: str)`。点击或用上下键逐行查看上下限与测量来源，选中行高亮。切换主机后旧机组详情自动收起。
+
+`name` 在当前机组内唯一，`value` 可用 `Reading` 提供来源。`low` 和 `high` 是各通道在同一输入单位下的工作区间，越界保留原值。换机后重新定位，原详情收起。
 
 ## 5. 布局用法
 

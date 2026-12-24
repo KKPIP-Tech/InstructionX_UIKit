@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MarineEngineVitals": {"channel_selected": "点击或用上下键逐行查看上下限与测量来源，选中行高亮。切换主机后旧机组详情自动收起。"},
     "EngineOrderTelegraph": {"entry_inspected": "只读。点击车令或回令，或按左右键切换详情，显示控制站与时间。选择档位不会发出应答。"},
     "TunnelThruster": {"unit_selected": "按上下键或点击设备编号查看单机状态，选中行突出显示。推力条只读，拖动不会发送指令。"},
     "DockingVelocity": {"station_selected": "点击测点或用上下键依次聚焦，突出对应箭头及测点名称。各通道只读，切换不影响速度基准。"},
