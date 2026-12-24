@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、91 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、92 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、129 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、130 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1591,6 +1591,16 @@ deviation_fraction() 返回有符号的满偏比例。导航源、偏差、满�
 - `mode_changed(axis: str, old: str, new: str)`。只读。外部模式切换时短暂框选变化的单元格，减少动态效果时保留静态边框。聚焦可读全称。
 
 只有可信生效模式之间的切换发出 mode_changed。set_reduced_motion(True) 会将框选保留到下一次变化。使用 set_texts({"mode.HDG": "航向保持"}) 可替换模式名称。
+
+#### EngineCluster · 发动机表组（A10）
+
+并排比较多台发动机在相同阶段的转速、排气温度和滑油压力。
+
+- 使用 `set_frame(PanelFrame)` 发布 `ids:str[], n1:pct[], egt:celsius[], oil:psi[], phase:str`。
+- 用 `set_config(limits={"n1": (0, 100)}, columns=2, max_pct=110)` 配置显示。
+- `selection_changed(engine_id: str)`。点击发动机编号或用左右键选列。框线跟随选择，回车显示该台的限制区间与传感器状态。
+
+每台设备用唯一编号定位。selected_id() 查询当前选择，set_selected_id(key) 按编号切换。限制区间由宿主提供。数组缺项请在对应位置传入 None 或 Reading，后续通道不会前移。
 
 ## 5. 布局用法
 

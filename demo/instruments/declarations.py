@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "EngineCluster.set_frame": "ids:str[], n1:pct[], egt:celsius[], oil:psi[], phase:str",
     "FlightModeAnnunciator.set_data": "thrust:str, lateral:str, vertical:str, ap:str, lat_arm:str?, vert_arm:str?, thrust_arm:str?",
     "FlightDirector.set_data": "pitch_cmd:deg, roll_cmd:deg, pitch:deg, roll:deg, active:bool, mode:str",
     "HSI.set_data": "heading:deg, course:deg, source:str, deviation:float, full:float, unit:str, flag:str, reference:str",

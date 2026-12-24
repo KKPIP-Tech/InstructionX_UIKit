@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A10": ("engine_cluster", "EngineCluster", "发动机表组", ("B08", "C10")),
     "A09": ("flight_mode_annunciator", "FlightModeAnnunciator", "飞行模式栏 FMA", ("A08", "B02")),
     "A07": ("hsi", "HSI", "水平态势 HSI", ("A05", "B04")),
     "B02": ("primary_flight_display", "PrimaryFlightDisplay", "基础主飞行显示 PFD", ("B01", "A08", "A09", "A18", "A01", "A02", "A03", "A04", "A05", "A06")),
