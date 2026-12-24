@@ -29,7 +29,10 @@ class LiveBar(QWidget):
         if model is None:
             return None
         build, interval = model
-        return cls(parent, view, build, interval, publish)
+        bar = cls(parent, view, build, interval, publish)
+        if code == "M30":
+            bar._flow = True
+        return bar
 
     def __init__(self, parent, view, build, interval, publish):
         super().__init__(parent)
@@ -42,6 +45,7 @@ class LiveBar(QWidget):
         self._editor = None
         self._stamp = 0.
         self._last_second = -1
+        self._flow = False
         self._sample_at = 0.
         self.seconds = 0.
         self.running = bool(T("duration.fast"))
@@ -174,6 +178,8 @@ class LiveBar(QWidget):
     def _restore(self):
         if self.running and self._visible():
             if not self._timer.isActive():
+                if self._flow:
+                    self.view.set_reduced_motion(False)
                 self._stamp = monotonic()
                 self._timer.start()
         else:
@@ -181,6 +187,8 @@ class LiveBar(QWidget):
 
     def _suspend(self):
         self._timer.stop()
+        if self._flow and isValid(self.view):
+            self.view.set_reduced_motion(True)
 
     def showEvent(self, event):
         super().showEvent(event)
