@@ -127,4 +127,9 @@ def alternatives(code, initial):
     if code == "M13":
         return (("已过转舵线", {"passed": True, "to_line": -.01, "remaining": -3}),
                 ("计划左转", {"turn": -45, "radius": 180}), ("失去过线状态", {"passed": None}))
+    if code == "M15":
+        return (("定位中断", {"track": None, "outside": None}),
+                ("上游报告越界", {"track": [*initial["track"][:-1], dict(initial["track"][-1],
+                                          pos=(31.0008, 122.00012))], "outside": True}),
+                ("新锚位无定位", {"anchor": (31.002, 122.003), "track": [], "outside": None}))
     return ()
