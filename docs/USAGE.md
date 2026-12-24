@@ -2038,6 +2038,7 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 通过 `set_provider(provider)` 注入界面线程的 QObject。该对象实现 `request(state, revision)` 与 `cancel(revision)`，并定义 `ready = Signal(int, object, object)`。服务可在后台准备画面，通过信号返回本次请求号、`QImage` 和对应配准参数。实际图纸、数据库、网络访问、业务权限及版本管理均由应用提供。
 
 - `set_view_state(payload)` 接受完整快照，`view_state()` 读取宿主输入。图源收到的请求额外提供 `size`、`dpr`、`theme` 与图面配准信息。每张图使用 `round(width*dpr)` 和 `round(height*dpr)` 物理像素并设置相应的 `setDevicePixelRatio(dpr)`。图源在发出信号后不得继续修改仍在跨线程排队的图像。
+- 地图图源默认每次重新请求。仅当内容、许可和覆盖范围均独立于实时读数时，图源可声明类属性 `static_map = True`。同一来源、通道、会话下，视口复用一张校验通过的图面或继续等待同一请求。底图标识、中心、尺寸、DPR、主题、采样时刻、投影、基准、周期、米每像素、方位、定向方式、比例尺、修订号或机场变化均会重新请求。位置、航线、天气等叠层仍按最新读数绘制。图源本身发生变化时须调用 `refresh_surface()`，或更新图面标识。动态、授权可变或自行绘制实时叠层的图源应保留默认行为。
 - 请求号由视口分配，与设备的数据版本分离。图源必须原样传回。仅当前服务在途请求的首份结果可以更新画面，取消失败或服务切换后迟到的响应将被丢弃。
 - `surface_status()` 查询状态，`refresh_surface()` 重试。未接入、等待、未覆盖、未授权、版本或投影不符分别显示。窗口隐藏或页面休眠时撤图，重新显示只请求最新快照，`set_provider(None)` 解绑。
 - Demo 仅使用[旧金山湾公开资料的局部轮廓](../THIRD-PARTY.md#6-demo-地理数据)说明接入流程。示例图面没有导航用途。实际应用须传入自己的合法图源。
