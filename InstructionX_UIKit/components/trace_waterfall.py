@@ -8,6 +8,7 @@ from PySide6.QtGui import QBrush, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from ..i18n import bind_default, bind_text, default_text, tr, watch
 from ..icons import get_icon
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
@@ -90,7 +91,7 @@ class TraceWaterfall(QWidget):
 
     def __init__(self, spans: Iterable[TraceSpan | Mapping] = (), *, title: str = "",
                  cost_unit: str = "", show_stats: bool = True, speed: float = 1.0,
-                 empty_text: str = "暂无调用记录", reduced_motion: bool = False, parent=None):
+                 empty_text: str = default_text("trace.empty"), reduced_motion: bool = False, parent=None):
         super().__init__(parent)
         set_property(self, "role", "card")
         self.setAttribute(Qt.WA_StyledBackground)
@@ -104,8 +105,9 @@ class TraceWaterfall(QWidget):
         self._title.setTextFormat(Qt.PlainText)
         set_font(self._title, "title.sm", "semibold")
         self.set_title(title)
-        self._search = LineEdit(placeholder="搜索步骤或分组", clearable=True, parent=self)
-        self._search.setAccessibleName("检索调用")
+        self._search = LineEdit(clearable=True, parent=self)
+        bind_text(self._search, "trace.search", "placeholderText")
+        bind_text(self._search, "trace.search_name", "accessibleName")
         self._search.setMaximumWidth(T("layout.sidebar.w"))
         self._search.setMinimumWidth(100)
         self._search.installEventFilter(self)
@@ -115,7 +117,7 @@ class TraceWaterfall(QWidget):
 
         self._view = TraceView(reduced_motion, self)
         self._view.cost_unit = str(cost_unit)
-        self._view.empty_text = str(empty_text)
+        self._view.empty_text = empty_text
         self._view.show_stats = bool(show_stats)
         self._view.setMinimumHeight(T("space.16") * 4)
         self._root.addWidget(self._view, 1)
@@ -124,10 +126,11 @@ class TraceWaterfall(QWidget):
         self._find.setContext(Qt.WidgetWithChildrenShortcut)
         self._find.activated.connect(self.focus_search)
         self._play = IconButton(shape="circle", parent=self)
-        self._restart = IconButton(shape="circle", accessible_name="从头回放", parent=self)
-        self._restart.setToolTip("从头回放")
+        self._restart = IconButton(shape="circle", parent=self)
+        bind_text(self._restart, "trace.restart", "accessibleName")
+        bind_text(self._restart, "trace.restart", "toolTip")
         self._rate = ComboBox(parent=self)
-        self._rate.setAccessibleName("播放倍速")
+        bind_text(self._rate, "trace.speed", "accessibleName")
         self._rate.setMinimumContentsLength(4)
         footer = self._footer = self._bar()
         footer.addWidget(self._play)
@@ -142,7 +145,7 @@ class TraceWaterfall(QWidget):
         self._compact.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._compact.setMinimumWidth(84)
         self._compact.setMaximumWidth(158)
-        self._compact.setAccessibleName("高亮分组或状态")
+        bind_text(self._compact, "trace.filter", "accessibleName")
         footer.addWidget(self._compact, 1)
         self._choice = None
         self._compact.currentIndexChanged.connect(self._select_choice)
@@ -162,6 +165,7 @@ class TraceWaterfall(QWidget):
         self._theme()
         self.set_speed(speed)
         self.set_spans(spans)
+        watch(self)
 
     def _bar(self):
         row = QHBoxLayout()
@@ -188,9 +192,9 @@ class TraceWaterfall(QWidget):
     def _sync_play(self):
         playing = self.is_playing()
         self._play.set_icon(get_icon("pause" if playing else "play", 16, T("color.text.primary")))
-        text = "暂停" if playing else "播放"
+        text = tr(self, "trace.pause" if playing else "trace.play")
         self._play.setAccessibleName(text)
-        self._play.setToolTip(text + "（空格）")
+        self._play.setToolTip(tr(self, "trace.play_tip", action=text))
 
     def _change_rate(self, index):
         if index >= 0:
@@ -220,6 +224,28 @@ class TraceWaterfall(QWidget):
             index = self._buttons.index(button) + 1
             self._compact.setCurrentIndex(0 if self._choice == button.choice else index)
 
+    def _retranslate(self):
+        # 图例只更新标签，保留筛选值、键盘焦点、当前高亮和播放位置。
+        self._sync_play()
+        with QSignalBlocker(self._compact), QSignalBlocker(self._rate):
+            for i in range(self._rate.count()):
+                self._rate.setItemText(i, tr(self, "trace.rate", rate=self._rate.itemData(i)))
+            for i in range(self._compact.count()):
+                choice = self._compact.itemData(i)
+                if choice is None:
+                    text = tr(self, "trace.all")
+                elif choice[0] == "group":
+                    continue
+                else:
+                    text = tr(self, "trace.wait" if choice[0] == "wait" else "trace.failed")
+                self._compact.setItemText(i, text)
+                if i and self._buttons:
+                    button = self._buttons[i - 1]
+                    button.setText(text)
+                    button.setToolTip(text.replace("<", "＜"))
+                    button.setMaximumWidth(button.sizeHint().width())
+        self._fit_legend()
+
     def _build_legend(self, *, keep_choice=False):
         model = self._view.model
         signature = (model.groups, model.has_children, model.has_failures)
@@ -234,13 +260,13 @@ class TraceWaterfall(QWidget):
         self._buttons.clear()
         choices = [(name, ("group", name)) for name in model.groups]
         if model.has_children:
-            choices.append(("等待", ("wait", "")))
+            choices.append((tr(self, "trace.wait"), ("wait", "")))
         if model.has_failures:
-            choices.append(("失败", ("failed", "")))
+            choices.append((tr(self, "trace.failed"), ("failed", "")))
         selected = 0
         with QSignalBlocker(self._compact):
             self._compact.clear()
-            self._compact.addItem("全部分组", None)
+            self._compact.addItem(tr(self, "trace.all"), None)
             for i, (text, choice) in enumerate(choices):
                 self._compact.addItem(text, choice)
                 if choice == previous:
@@ -291,7 +317,7 @@ class TraceWaterfall(QWidget):
     def set_title(self, title: str) -> None:
         self._title.setText(title)
         self._title.setToolTip(title.replace("<", "＜"))
-        self.setAccessibleName(title or "调用链瀑布图")
+        bind_default(self, title or default_text("trace.name"), "accessibleName")
 
     def set_spans(self, spans: Iterable[TraceSpan | Mapping]) -> None:
         """校验后整体替换并定位到结束时刻，保留查询、倍速和动效偏好。"""
@@ -413,7 +439,7 @@ class TraceWaterfall(QWidget):
         with QSignalBlocker(self._rate):
             self._rate.clear()
             for rate in rates:
-                self._rate.addItem(f"{rate:g}×", rate)
+                self._rate.addItem(tr(self, "trace.rate", rate=rate), rate)
             self._rate.setCurrentIndex(rates.index(value))
         self._view.speed = value
         self._fit_legend()
