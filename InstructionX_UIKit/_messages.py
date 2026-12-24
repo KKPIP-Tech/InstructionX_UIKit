@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A45": ("防冰与除冰状态（ICE）", "Ice protection"),
+    "instrument.A45.zones": ("防护区", "Zones"),
+    "instrument.A45.selected": ("选择", "Selected"),
+    "instrument.A45.status": ("反馈", "Status"),
+    "instrument.A45.ice": ("结冰探测", "Ice"),
+    "instrument.ice_heat": ("持续加热", "Continuous heat"),
+    "instrument.ice_cycle": ("周期除冰", "Cyclic de-icing"),
     "instrument.A44": ("发电机与汇流条（ELEC）", "Generators and bus ties"),
     "instrument.A44.sources": ("电源", "Sources"),
     "instrument.A44.volts": ("电压", "Volts"),
