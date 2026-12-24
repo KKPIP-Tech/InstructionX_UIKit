@@ -2,6 +2,19 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C05": ("世界时与航程计时", "UTC and trip clock"),
+    "instrument.C05.utc": ("世界时", "UTC"),
+    "instrument.C05.zone": ("时区", "Zone"),
+    "instrument.C05.elapsed": ("航程耗时", "Elapsed"),
+    "instrument.C05.remaining": ("倒计时", "Remaining"),
+    "instrument.C05.state": ("计时状态", "State"),
+    "instrument.C05.clock": ("时钟来源", "Clock"),
+    "instrument.watch_sim": ("模拟时钟", "Simulation"),
+    "instrument.watch_wall": ("挂钟", "Wall clock"),
+    "instrument.watch_running": ("计时中", "Running"),
+    "instrument.watch_paused": ("已暂停", "Paused"),
+    "instrument.clock_am": ("上午", "AM"),
+    "instrument.clock_pm": ("下午", "PM"),
     "instrument.R19": ("警戒区与捕获区", "Guard and acquisition zones"),
     "instrument.R19.zones": ("警戒区", "Zones"),
     "instrument.R19.version": ("设备版本", "Version"),

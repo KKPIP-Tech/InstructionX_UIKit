@@ -10,6 +10,7 @@ from datetime import timezone
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 
 from .._instruments.base import DataInstrument
+from .._instruments.zones import zone as _zone
 from .._instruments.channels import finite, member, sequence
 from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.readouts import readout
@@ -1016,3 +1017,137 @@ class ReplayTimeline(DataInstrument):
         if self._config["show_gaps"] and self.width() > 580:
             label(p, QRectF(self.width()-110, self.height()-44, 96, 40),
                   "///   "+self._text("replay_gaps"), "text.secondary", align=Qt.AlignRight)
+
+
+class InstrumentClock(DataInstrument):
+    """指针和数字时钟使用同一外部时刻。经过与剩余按持续时长显示，不随跨日归零。"""
+
+    timer_requested = Signal(str, arguments=["action"])
+    _title = "C05"
+    _fields = {"utc": "datetime", "zone": "str", "elapsed": "s", "remaining": "s?", "state": "str", "clock": "str"}
+    _defaults = {"show_seconds": True, "use_24h": True}
+    _preferred, _minimum = (616, 280), (246, 210)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._focus_timer = "elapsed"
+        super().__init__(parent, clock=clock)
+
+    def _stamp(self, local=False):
+        utc = self._value("utc", trusted=True)
+        if utc is not None:
+            try:
+                name = self._value("zone", trusted=True) if local else "UTC"
+                if name:
+                    return utc.astimezone(_zone(name))
+            except (ValueError, OverflowError, OSError):
+                pass
+
+    def _zone_label(self):
+        here, utc = self._stamp(True), self._stamp()
+        if not here or not utc:
+            return self._text("unknown")
+        days = (here.date()-utc.date()).days
+        suffix = f" ({days:+d})" if days else ""
+        return self._value("zone")+suffix
+
+    def _format(self, field):
+        value = self._value(field, trusted=True)
+        if value is None:
+            return self._text(self.quality(field))
+        sec = self._config["show_seconds"]
+        if field in ("utc", "zone"):
+            stamp = self._stamp(field == "zone")
+            if stamp is None:
+                return self._text("invalid")
+            hour = stamp.hour
+            prefix = ""
+            if not self._config["use_24h"]:
+                prefix = self._text("clock_pm" if hour >= 12 else "clock_am")+" "
+                hour = hour%12 or 12
+            return prefix+f"{hour:02}:{stamp.minute:02}"+(f":{stamp.second:02}" if sec else "")
+        if field in ("elapsed", "remaining"):
+            if value < 0:
+                return self._text("invalid")
+            hours, rest = divmod(int(value), 3600)
+            minutes, seconds = divmod(rest, 60)
+            return f"{hours:02}:{minutes:02}"+(f":{seconds:02}" if sec else "")
+        if value in ("sim", "wall", "running", "paused"):
+            return self._text("watch_"+value)
+        return value
+
+    def _summary(self):
+        utc = self._stamp()
+        return " · ".join((utc.date().isoformat() if utc else self._text("unknown"),
+                           self._zone_label(), self._name(self._focus_timer), super()._summary()))
+
+    def _rows(self):
+        gap = T("layout.inline.gap")
+        face = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        if self.width() >= 500:
+            face.setLeft(self.width()*.45)
+        step = face.height()/5
+        return {key: QRectF(face.left(), face.top()+step*i, face.width(), step)
+                for i,key in enumerate(("clock", "utc", "zone", "elapsed", "remaining"))}
+
+    def _switch(self, field):
+        self._focus_timer = field
+        self._accessible()
+        self.update()
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() == Qt.Key_Space:
+            state = self._value("state", trusted=True)
+            if state in ("running", "paused") and not event.isAutoRepeat():
+                self.timer_requested.emit("pause" if state == "running" else "resume")
+            return
+        if not self._details and event.key() in (Qt.Key_Up, Qt.Key_Down):
+            self._switch("remaining" if self._focus_timer == "elapsed" else "elapsed")
+            return
+        super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton:
+            for key, box in self._rows().items():
+                if key in ("elapsed", "remaining") and box.contains(event.position()):
+                    self._switch(key)
+                    return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        stamp = self._stamp()
+        rows = self._rows()
+        if area.width() >= 500:
+            face = area.adjusted(10, 10, rows["clock"].left()-area.width()-10, -34)
+            center = face.center()
+            r = min(face.width(), face.height())/2-2
+            p.setPen(pen("border.strong", 1.5))
+            p.setBrush(ink("bg.muted"))
+            p.drawEllipse(disc(center, r))
+            ticks(p, center, r-4, 0, 360, 60, length=8)
+            for i in range(1, 13):
+                label(p, disc(polar(center, r-26, i*30), 12), i, "text.primary", "md", weight="medium")
+            if stamp is not None:
+                seconds = stamp.second if self._config["show_seconds"] else 0
+                minute = stamp.minute+seconds/60
+                hands = [((stamp.hour%12+minute/60)*30, .46, 4), (minute*6, .68, 2.5)]
+                if self._config["show_seconds"]:
+                    hands.append((seconds*6, .85, 1.5))
+                for angle, length, width in hands:
+                    p.setPen(pen("instrument.actual" if width < 2 else "text.primary", width))
+                    p.drawLine(polar(center, -6, angle), polar(center, length*r, angle))
+                p.setBrush(ink("instrument.actual"))
+                p.drawEllipse(disc(center, 4))
+                label(p, QRectF(face.left(), area.bottom()-32, face.width(), 26),
+                      stamp.date().isoformat()+"   "+self._text("wx_utc"), "text.secondary", "sm")
+        for key, box in rows.items():
+            if key == self._focus_timer:
+                p.fillRect(box, ink("primary.subtle"))
+            name = self._zone_label() if key == "zone" else self._format(key) if key == "clock" else self._name(key)
+            value = self._format("state" if key == "clock" else key)
+            small = box.width() < 292 or len(value) > 9
+            right = min(box.width()*.5, 168)
+            label(p, box.adjusted(6, 0, -right, 0), name, "text.secondary",
+                  "sm" if small else "md", align=Qt.AlignLeft)
+            label(p, box.adjusted(box.width()-right, 0, -6, 0), value,
+                  "instrument.actual" if key in ("zone", self._focus_timer) else "text.primary",
+                  "md" if small or key=="clock" else "title.md", align=Qt.AlignRight, weight="semibold")

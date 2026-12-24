@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "InstrumentClock.set_data": "utc:datetime, zone:str, elapsed:s, remaining:s?, state:str, clock:str",
     "RadarZoneLayer.set_data": "zones:{id:str, vertices:point[], enabled:bool}[], version:int, editable:bool",
     "ParallelIndexLayer.set_data": "lines:{id:str, angle:deg, offset:nm, side:str}[], reference:str",
     "DepthContourLayer.set_data": "requested:m, effective:m, datum:str, contours:{depth:m, path:point[]}[], soundings:{pos:point, depth:m}[], revision:int?, surface_id:str?, source:str?",

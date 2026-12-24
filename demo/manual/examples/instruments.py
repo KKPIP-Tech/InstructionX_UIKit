@@ -1899,3 +1899,21 @@ def airport_surface_view():
     view.set_view_state(dict(airport="KSFO", surface_id="KSFO-apron", cycle="DEMO-1",
                              center=(37.619806, -122.374821), own=(37.6195, -122.38186), accuracy=28, heading=60))
     return view
+
+
+def instrument_clock():
+    """同时查看世界时、当地时间、航程耗时与倒计时，明确目前使用的时钟及暂停状态。
+
+    点击计时区切换查看经过或剩余时间，按空格只向宿主请求暂停或继续，状态以回传的时钟为准。
+
+    区分挂钟和模拟时钟。跨日与暂停后恢复不重复累计。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import InstrumentClock
+
+    view = InstrumentClock()
+    view.resize(620, 296)
+    view.set_config(show_seconds=True, use_24h=True)
+    view.set_data(dict(utc=datetime(2026, 6, 12, 3, 52, 8, tzinfo=timezone.utc), zone="UTC-07:00",
+                       elapsed=5528, remaining=632, state="running", clock="sim"))
+    return view

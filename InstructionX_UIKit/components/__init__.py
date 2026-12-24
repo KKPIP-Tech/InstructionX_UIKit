@@ -101,6 +101,7 @@ from .marine_instruments import VoyageRecorderStatus
 from .marine_instruments import NavtexInbox
 from .marine_instruments import NavigationLightStatus
 from .situational_displays import AirportSurfaceView
+from .instrument_controls import InstrumentClock
 from .alert import Alert
 from .situational_displays import RadarZoneLayer
 from .situational_displays import ParallelIndexLayer
