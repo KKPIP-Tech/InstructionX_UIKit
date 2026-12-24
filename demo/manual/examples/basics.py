@@ -10,7 +10,8 @@ def tokens():
     先调用 ThemeManager.apply()，再读取 T()。动态绘制时每次从当前主题取色，已经生成的位图在 theme_changed 时更新。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
-    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit import set_language, set_translations
+    from InstructionX_UIKit.components import Button, Empty
     from InstructionX_UIKit.theme import T, ThemeManager
 
     view = QWidget()
@@ -20,6 +21,10 @@ def tokens():
     toggle = Button("切换主题", variant="primary")
     toggle.clicked.connect(ThemeManager.instance().toggle)
     column.addWidget(toggle)
+    empty = Empty(parent=view)
+    set_language("en_US", root=empty)
+    set_translations({"empty.description": "No matching files"}, root=empty)
+    column.addWidget(empty)
     return view
 
 

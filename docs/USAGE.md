@@ -8,6 +8,7 @@
 - [1. 安装](#1-安装)
 - [2. 快速开始](#2-快速开始)
 - [3. 主题系统](#3-主题系统)
+  - [3.6 国际化与界面文案](#36-国际化与界面文案)
 - [4. 组件用法](#4-组件用法)
   - [4.1 输入与按钮](#41-输入与按钮)
   - [4.2 数据展示](#42-数据展示)
@@ -264,6 +265,28 @@ ICONOIR_NAMES    # 完整 Iconoir 名列表（1,671 个）
 Demo 左侧「设计基础 → 图标库」可搜索、按 Regular/Solid 过滤、切换尺寸与描边，并通过调色盘实时设置图标颜色，同时查看 `get_icon` 调用示例。
 
 第三方来源与完整 MIT 许可证见项目根目录 [THIRD-PARTY.md](../THIRD-PARTY.md)。
+
+### 3.6 国际化与界面文案
+
+在应用的界面线程调用。省略 `root` 时设置全局默认值，传入窗口、单个控件或布局返回的容器时只影响对应的 Qt 对象树。
+
+```python
+from InstructionX_UIKit import set_language, set_translations, translation_catalog
+from InstructionX_UIKit.components import Empty
+
+set_language("en_US")
+panel = Empty()
+set_translations({"empty.description": "No matching files"}, root=panel)
+print(panel.description())  # No matching files
+set_translations(None, root=panel)
+print(panel.description())  # No data
+print(translation_catalog("en_US")["text_area.count"])
+```
+
+- `set_language("zh_CN")` 使用中文。英语及其他非中文地区默认用英文，应用可传入自己的译文。支持 `QLocale`。传入 `None` 恢复父级选择，全局默认使用中文。
+- `translation_catalog(language)` 返回词条副本。使用 `set_translations(mapping, root=...)` 一次替换当前范围的覆盖表。就近覆盖优先，未覆盖项继承父级和全局设置，最后使用所选语言内置文案。传入空字符串可隐藏文字。切换语言保留自定义表，传入 `None` 清除。
+- `translate("text_area.count", root=panel, count=8)` 读取当前文案。模板用命名占位符，允许重排或省略。未知键、错误类型和不支持的占位符在应用前报错。
+- 显式传入的业务文本由宿主管理。已有组件随设置刷新，手动重组外层容器后可调用 `retranslate(root)`。不修改全局 Qt 地区、宿主翻译器或业务数据。
 
 ## 4. 组件用法
 
