@@ -200,7 +200,47 @@ def check_b14():
     print("[通过] B14 旋翼机与悬停显示")
 
 
+def check_ground_scale():
+    from InstructionX_UIKit.components import DataMap
+    from demo.instruments.catalog import _ENTRIES
+    from demo.manual.examples import lessons
+    view = lessons()[_ENTRIES["B13"][0]].build()
+    view.resize(1020, 624)
+    view.show()
+    QApplication.processEvents()
+    base = view.frame()
+    chart = view._map
+
+    def publish(value):
+        home = DataMap(dict(base["home"], distance=value), meta=base["home"].meta)
+        view.set_frame(dict(base, home=home))
+        QApplication.processEvents()
+        target = chart._home_pos()
+        assert chart.map_transform() and chart._face().contains(target)
+        assert chart.map_transform().to_pixel(view._home_point()) == target
+        assert chart.map_transform().meters_per_pixel == chart._scale()
+        return target
+
+    scale, image, pos = chart._scale(), chart._surface, chart._home_pos()
+    for value in (550, 586, 599, 620, 600, 588):
+        new = publish(value)
+        assert chart._scale() == scale and chart._surface is image and pos != new
+        pos = new
+    publish(1320)
+    assert chart._scale() > scale and chart._surface is not image
+    publish(550)
+    assert chart._scale() < scale
+    publish(2900)
+    view.set_frame(None)
+    assert chart._surface is None and chart._home_pos() is None
+    publish(594)
+    assert chart._scale() == scale
+    delete(view)
+    print("[通过] 返航点逐帧定位、比例尺回差、扩展收缩与清空重置")
+
+
 def main():
+    check_ground_scale()
     check_b14()
     check_b13()
     check_b06()
