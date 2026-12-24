@@ -2337,3 +2337,119 @@ class TurbineTemperature(DataInstrument):
         p.fillRect(stamp, ink("bg.muted"))
         label(p, stamp, prefix+text, "instrument.actual", "title.md", weight="semibold")
         label(p, stamp.translated(0, r*.33), self._format("probe"), weight="medium")
+
+
+class EngineOil(AxisSelection, PanelInstrument):
+    """同台发动机的独立压力和温度。单位切换仅影响压力显示。"""
+
+    pressure_unit_changed = Signal(str, arguments=["unit"])
+    _title = "A36"
+    _fields = {"engine": "str", "pressure": "psi", "temperature": "celsius"}
+    _defaults = {"pressure_unit": "psi", "oil_bands": {}, "pressure_range": (0, 100),
+                 "temperature_range": (0, 150)}
+    _choices = {"pressure_unit": ("psi", "kPa")}
+    _axes = ("pressure", "temperature")
+    _header = 30
+    _preferred = (590, 236)
+    _minimum = (246, 222)
+
+    def _validate_config(self, candidate):
+        bands = candidate["oil_bands"]
+        if not isinstance(bands, Mapping) or bands.keys()-set(self._axes):
+            raise ValueError("工作区间须按通道给出")
+        for field in self._axes:
+            limits = candidate[field+"_range"]
+            band = bands.get(field)
+            if not interval(limits) or (band is not None and (not interval(band)
+                    or band[0] < limits[0] or band[1] > limits[1])):
+                raise ValueError("量程须递增且包含工作区间")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _selected_changed(self, key):
+        self.update()
+
+    def _unit(self, field):
+        if field == "pressure":
+            unit = self._config["pressure_unit"]
+            return self._text("unit."+unit, unit)
+        return super()._unit(field)
+
+    def _number(self, field, n):
+        if field == "pressure" and self._config["pressure_unit"] == "kPa":
+            return f"{n*(.45359237*9.80665/.0254**2/1000):.1f}"
+        return f"{n:g}"
+
+    def _format(self, field):
+        n = self._value(field)
+        if field not in self._axes or n is None:
+            return super()._format(field)
+        text = self._number(field, n)+" "+self._unit(field)
+        limits = self._config["oil_bands"].get(field)
+        if limits and not limits[0] <= n <= limits[1]:
+            text += " "+self._text("above" if n > limits[1] else "below")
+        return text
+
+    def _working(self):
+        key = self._selected
+        band = self._config["oil_bands"].get(key)
+        if not band:
+            return self._text("uncalibrated")
+        return (self._name(key)+" · "+self._text("work_interval")+" "+
+                "–".join(self._number(key, v) for v in band)+" "+self._unit(key))
+
+    def _summary(self):
+        return super()._summary()+" · "+self._working()
+
+    def _toggle(self):
+        unit = "psi" if self._config["pressure_unit"] == "kPa" else "kPa"
+        self.set_config(pressure_unit=unit)
+        self.pressure_unit_changed.emit(unit)
+
+    def _unit_box(self):
+        box = self._rows()["pressure"]
+        return QRectF(box.right()-136, box.y(), 136, box.height() if box.width() >= 456 else 32)
+
+    def mousePressEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton and self._unit_box().contains(event.position()):
+            self._select("pressure")
+            self._toggle()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() == Qt.Key_Space:
+            if not event.isAutoRepeat():
+                self._toggle()
+            return
+        super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        label(p, QRectF(12, 2, area.width()-24, 30), self._name("engine")+" "+self._format("engine"),
+              align=Qt.AlignLeft, weight="semibold")
+        for field, row in self._rows().items():
+            if field == self._selected:
+                p.fillRect(row, ink("primary.subtle"))
+            wide = row.width() >= 456
+            top = row if wide else row.adjusted(0, 0, 0, 30-row.height())
+            label(p, top.adjusted(8, 0, -top.width()+72, 0), self._name(field), align=Qt.AlignLeft)
+            role = "instrument.actual" if self.quality(field) == "valid" else "text.primary"
+            text = self._format(field) if self.quality(field) == "valid" else self._text(self.quality(field))
+            label(p, top.adjusted(top.width()-142, 0, -8, 0), text, role, "md", align=Qt.AlignRight,
+                  weight="semibold")
+            left, right = (72, 152) if wide else (16, 16)
+            bar = QRectF(row.left()+left, row.center().y()+(-8 if wide else 5), row.width()-left-right, 6)
+            a, b = self._config[field+"_range"]
+            band = self._config["oil_bands"].get(field)
+            zones = (dict(low=band[0], high=band[1], role="success"),) if band else ()
+            rail(p, bar, self._value(field, trusted=True), a, b, bands=zones)
+            values = (a, *band, b) if band else (a, b)
+            last = -1.e6
+            for n in values:
+                x = bar.left()+(n-a)/(b-a)*bar.width()
+                if x-last >= 48:
+                    label(p, QRectF(x-24, bar.bottom()+4, 48, 20), self._number(field, n),
+                          "text.secondary", "sm")
+                    last = x
+        label(p, QRectF(4, area.bottom()-32, area.width()-8, 32), self._working(), "text.secondary", "sm")

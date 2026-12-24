@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、115 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、116 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、153 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、154 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1851,6 +1851,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `quality_changed(field: str, old: str, new: str)`。只读。聚焦限制线时显示对应运行阶段和测点。更换测点后重新载入适用量程及限制标记。
 
 `probe_ranges` 按测点名提供 `(上限, 步长)`。阶段切换时同步发布适用 `limit`，留空即撤下原限制区。读数超量程时只截断指针。
+
+#### EngineOil · 滑油压力与温度（OIL）（A36）
+
+从同一发动机的两条尺度读取滑油压力和温度，核对各自的工作区间。
+
+- 使用 `set_frame(PanelFrame)` 发布 `engine:str, pressure:psi, temperature:celsius`。
+- 用 `set_config(pressure_unit="psi", oil_bands={"pressure": (38, 82), "temperature": (56, 112)})` 配置显示。
+- `pressure_unit_changed(unit: str)`。点击压力单位或按空格切换压力显示。温度通道不受影响，聚焦任一刻度可查看工作区间。
+
+`pressure_range`、`temperature_range` 与工作区间均按输入单位设置。按空格或单击压力读数切换 psi 与 kPa。温度及原输入保持原单位。未传工作区间时不会显示正常范围。
 
 ## 5. 布局用法
 

@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A36": ("engine_oil", "EngineOil", "滑油压力与温度（OIL）", ("A10",)),
     "A32": ("turbine_temperature", "TurbineTemperature", "涡轮温度（EGT/ITT/TGT）", ("A10", "A31")),
     "A31": ("turbine_speed", "TurbineSpeed", "涡轮转子转速（N1/N2/Ng）", ("A10",)),
     "A30": ("flight_trim", "FlightTrim", "三轴配平指示（TRIM）", ("A41",)),
