@@ -126,7 +126,7 @@ class Foreground(QWidget):
     def paintEvent(self, event):
         owner = self.parentWidget()
         with QPainter(self) as painter:
-            owner._paint_foreground(painter)
+            owner._paint_foreground(painter, event.region())
         key = owner._foreground_key()
         area = QRegion(self.rect())
         if not area.subtracted(event.region()).isEmpty() and key != owner._painted_key:
