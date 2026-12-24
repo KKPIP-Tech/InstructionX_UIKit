@@ -183,7 +183,39 @@ def check_a20():
     print("[通过] A20 测距仪（DME）")
 
 
+def check_a29():
+    page = _create("A29")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert abs(view._progress()-.65) < 1.e-6
+    assert "+1" in view._arrival(False) and "UTC" in view._arrival(False)
+    seen = []
+    view.details_changed.connect(seen.append)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._endpoint().center().toPoint())
+    assert "2026-12-25" in view._format("eta") and seen == [True]
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert seen == [True, False]
+    view.set_config(time_zone="UTC+08:00")
+    assert "08:08" in view._arrival(False) and "+1 " not in view._arrival(False)
+    view.set_config(time_zone="UTC-08:00")
+    assert "2026-12-24" in view._arrival(True)
+    lab.choices.setCurrentIndex(1)
+    assert view._progress() == 0 and view._value("end") == "DELTA" and view.quality("eta") == "missing"
+    lab.choices.setCurrentIndex(2)
+    assert view._progress() == 1 and view._value("end") == "BIRCH"
+    view.set_data(dict(lab.initial) | {"total": 0})
+    assert view._progress() is None
+    with TestCase().assertRaises(ValueError):
+        view.set_config(time_zone="UTC+25:00")
+    delete(page)
+    print("[通过] A29 活动航段与航路进度（FPL）")
+
+
 def main():
+    check_a29()
     check_a20()
     check_a17()
     check_a14()
