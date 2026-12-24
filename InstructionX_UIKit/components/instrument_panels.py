@@ -8,7 +8,7 @@ from datetime import timezone
 from math import atan2, degrees, floor, hypot, log10, radians, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QImage, QPainter, QPainterPath, QPolygonF
+from PySide6.QtGui import QImage, QPainter, QPainterPath, QPolygonF, QRegion, QTransform
 
 from .._instruments.model import FlightFrame, FrameMeta, VesselFrame, TargetBatch, ViewState
 from .._instruments.base import DataInstrument, PanelInstrument
@@ -2871,7 +2871,53 @@ class _HeadUpScene(SyntheticVisionView):
         return ink("instrument.outline", .68)
 
     def _marks_key(self):
-        return None
+        panel = self.parent()
+        if self._projected_scene() is None or not panel.projection_ready():
+            return None
+        pitch, roll = self._pose()
+        fov = self._value("fov")
+        # 有配准视景时，符号以同一份位姿投影。另存标题和两侧读数的可见状态。
+        controls = (panel._config["density"], panel._config["show_ladder"])
+        origin = panel._channels.readings["calibrated"].source or panel.frame().meta.source
+        top = panel._field("heading", "heading"), panel._field("heading", "reference")
+        sides = []
+        for key, field in (("airspeed", "ias"), ("altitude", "altitude")):
+            part = panel._parts[key]
+            sides.append((part.quality(field), panel._field(key, field), part._unit(field)))
+        return (controls, top, sides[0], sides[1], (panel._hover or panel._inspect, origin, fov),
+                (pitch, roll, fov, panel._vector(), panel._director()))
+
+    def _marks_damage(self, before, after):
+        if before[0] != after[0]:
+            return None
+        w, h = self.width(), self.height()
+        dirty = QRegion()
+        if before[1] != after[1]:
+            dirty |= QRegion(0, 0, w, 52)
+        for i, x in enumerate((0, w-160), start=2):
+            if before[i] != after[i] or after[0][0] == "full" and before[5] != after[5]:
+                dirty |= QRegion(x, h//2-66, 160, 132)
+        if before[4] != after[4]:
+            dirty |= QRegion(0, h-42, w, 42)
+        if before[5] != after[5]:
+            for pitch, roll, fov, vector, director in (before[5], after[5]):
+                focal = w*.5/tan(radians(fov*.5))
+                center = QRectF(self.rect()).center()
+                if after[0][1] and after[0][0] != "minimal":
+                    # 覆盖最长水平线、数字和抗锯齿边界，横滚时同时清除上一次的位置。
+                    limit = hypot(w, h)*.55+16
+                    transform = QTransform().translate(w*.5, h*.5).rotate(-float(roll % 360))
+                    bounds = transform.mapRect(QRectF(-136, -limit, 272, 2*limit))
+                    dirty |= QRegion(bounds.toAlignedRect())
+                if vector is not None:
+                    pt = center+QPointF(focal*tan(radians(vector[0])), -focal*tan(radians(vector[1])))
+                    if QRectF(self.rect()).contains(pt):
+                        dirty |= QRegion(disc(pt, 25).toAlignedRect())
+                if director is not None and abs(director[1]) < 89:
+                    y = -focal*tan(radians(director[1]))
+                    if abs(y) < h*.5:
+                        dirty |= QRegion(disc(center+QPointF(0, y), 50).toAlignedRect())
+        return dirty & QRegion(self.rect())
 
     def _draw(self, p, area):
         if self.is_registered():
@@ -2936,7 +2982,7 @@ class HeadUpDisplay(Composite):
     def _invalidate(self, *args):
         super()._invalidate(*args)
         if self._scene:
-            self._scene.update()
+            self._scene._invalidate()
 
     def on_ui_deactivated(self):
         """页面休眠时取消视景请求，保留最近一次宿主输入。"""
@@ -2983,7 +3029,12 @@ class HeadUpDisplay(Composite):
             pose = None
         if pose != scene.view_state():
             scene.set_view_state(pose)
-        scene.update()
+        else:
+            scene.update()
+
+    def _update_data(self):
+        # 背景边框与输入无关。视景控件在所有通道同步后一次更新符号和图源。
+        pass
 
     def projection_ready(self) -> bool:
         """视场相关的俯仰梯、航迹矢量和飞行指引是否可用。"""
