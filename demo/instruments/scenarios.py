@@ -374,4 +374,9 @@ def alternatives(code, initial):
         return (("起航后两秒", {"now": initial["start"].replace(second=54), "delta": 6}),
                 ("缺少右端", {"starboard_end": None}), ("准时到线", {"delta": 0}),
                 ("几何交点待定", {"crossing": None}))
+    if code == "M40":
+        return (("跨越正北", {"samples": [dict(initial["samples"][i], wind=v, baseline=359)
+                                  for i, v in enumerate((358, 359, 1, 3, 2))]}),
+                ("中段缺测", {"samples": [dict(r, wind=None) if 42 <= i < 50 else r
+                                         for i, r in enumerate(initial["samples"])]}))
     return ()

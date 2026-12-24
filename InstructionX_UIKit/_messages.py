@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M40": ("风向摆动与换舷记录", "Wind shift history"),
+    "instrument.M40.samples": ("风向记录", "Samples"),
+    "instrument.M40.ref": ("方向基准", "Reference"),
+    "instrument.shift_direction": ("风向", "Wind"),
+    "instrument.shift_baseline": ("移动基准", "Baseline"),
+    "instrument.shift_tack": ("换舷", "Tack change"),
+    "instrument.shift_review": ("回看", "Review"),
+    "instrument.shift_latest": ("最新", "Latest"),
     "instrument.M39": ("起航线与到线时间差", "Race start line"),
     "instrument.M39.port_end": ("左端", "Port end"),
     "instrument.M39.starboard_end": ("右端", "Starboard end"),
