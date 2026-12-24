@@ -162,6 +162,15 @@ def check_b10():
     chart = view.instrument("chart")
     frame = view.frame()
     assert chart.isVisible() and radar.isVisible()
+    from unittest.mock import patch
+    with patch.object(chart, "_update_data", wraps=chart._update_data) as redraw:
+        view.set_frame(dict(frame, chart=dict(frame["chart"], heading=42)))
+        assert redraw.call_count == 1
+    with patch.object(chart, "_publish", side_effect=ValueError("模拟无效图面")):
+        with TestCase().assertRaises(ValueError):
+            view.set_frame(frame)
+    assert not chart._defer_data_update and not radar._defer_data_update
+    view.set_frame(frame)
     assert view.selected_target()==("AIS","T17") and view._coincident()
     assert all(37.04<=y<=38.55 and -123.20<=x<=-121.55 for y,x in
                (*frame["chart"]["route"],frame["radar"]["own"],*(r["pos"] for r in frame["tracks"]["tracks"])))

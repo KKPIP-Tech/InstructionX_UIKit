@@ -353,8 +353,10 @@ def check_target_motion(app):
         if i in (3, 4, 7):
             assert widths[fore] == fore.width()
         actual = pixels(_client(w))
+        assert not view._defer_data_update and not chart._defer_data_update
         view._invalidate()
         chart._invalidate()
+        w.update()
         QTest.qWait(80)
         expected = pixels(_client(w))
         assert np.array_equal(actual, expected), (i, np.count_nonzero(actual != expected))
