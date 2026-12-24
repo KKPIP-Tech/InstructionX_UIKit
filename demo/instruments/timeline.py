@@ -6,36 +6,71 @@ from time import monotonic
 
 from shiboken6 import isValid
 
-from PySide6.QtCore import QEvent, QObject, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QTimer
+from PySide6.QtWidgets import QScrollArea
 
 
-class TimelineHost(QObject):
+class _VisibleHost(QObject):
+    """只在仪表与各层滚动视口相交时推进模拟时间。"""
+
+    def __init__(self, lab, interval):
+        super().__init__(lab.view)
+        self.lab = lab
+        self.timer = QTimer(self, interval=interval)
+        self.timer.timeout.connect(self._tick)
+        self._watched = []
+        self._ports = []
+        lab.view.installEventFilter(self)
+
+    def _attach(self):
+        for obj in self._watched:
+            if isValid(obj):
+                obj.removeEventFilter(self)
+        self._watched.clear()
+        self._ports.clear()
+        parent = self.lab.view.parentWidget()
+        while parent is not None:
+            if isinstance(parent, QScrollArea):
+                self._ports.append(parent.viewport())
+                self._watched.append(parent.viewport())
+                if parent.widget() is not None and parent.widget() is not self.lab.view:
+                    self._watched.append(parent.widget())
+            if parent.isWindow():
+                self._watched.append(parent)
+                break
+            parent = parent.parentWidget()
+        for obj in self._watched:
+            obj.installEventFilter(self)
+
+    def _visible(self):
+        view = self.lab.view
+        if not isValid(view) or not view.isVisible() or view.window().isMinimized():
+            return False
+        return all(isValid(port) and port.isAncestorOf(view) and
+                   port.rect().intersects(QRect(view.mapTo(port, QPoint()), view.size()))
+                   for port in self._ports)
+
+    def eventFilter(self, obj, event):
+        kind = event.type()
+        if kind == QEvent.Hide:
+            self.timer.stop()
+        elif kind in (QEvent.Show, QEvent.WindowStateChange, QEvent.Move, QEvent.Resize):
+            if obj is self.lab.view and kind == QEvent.Show:
+                self._attach()
+            if not self._visible():
+                self.timer.stop()
+            elif not self.timer.isActive():
+                self.refresh()
+        return False
+
+
+class TimelineHost(_VisibleHost):
     """模拟三路录制共享同一时刻。缺测区间只影响相应来源。"""
 
     def __init__(self, lab):
-        super().__init__(lab.view)
-        self.lab = lab
-        self.timer = QTimer(self)
-        self.timer.setInterval(33)
-        self.timer.timeout.connect(self._tick)
+        super().__init__(lab, 33)
         self.stamp = monotonic()
-        self.window = None
-        lab.view.installEventFilter(self)
         lab.view.playback_requested.connect(self._request)
-
-    def eventFilter(self, obj, event):
-        if event.type() == QEvent.WindowStateChange:
-            self.refresh()
-        elif event.type() == QEvent.Hide:
-            self.timer.stop()
-        elif event.type() == QEvent.Show:
-            if self.window is not self.lab.view.window():
-                if self.window is not None:
-                    self.window.removeEventFilter(self)
-                self.window = self.lab.view.window()
-                self.window.installEventFilter(self)
-            self.refresh()
-        return False
 
     def reset(self):
         self.timer.stop()
@@ -45,7 +80,7 @@ class TimelineHost(QObject):
         self.timer.stop()
         view = self.lab.view
         self.stamp = monotonic()
-        if (view.isVisible() and not view.window().isMinimized() and view._position() is not None
+        if (self._visible() and view._position() is not None
                 and view._value("paused", trusted=True) is False and (view._value("rate", trusted=True) or 0) > 0):
             self.timer.start()
 
@@ -68,7 +103,7 @@ class TimelineHost(QObject):
     def _tick(self):
         now = monotonic()
         view = self.lab.view
-        if not view.isVisible() or view.window().isMinimized() or view._position() is None:
+        if not self._visible() or view._position() is None:
             self.timer.stop()
             return
         rate = view._value("rate", trusted=True)
@@ -92,33 +127,13 @@ class TimelineHost(QObject):
         self.lab.result.setText(f"模拟回放 {cursor:.3f} 秒，{detail}。左右键可按每秒 30 帧逐帧定位。")
 
 
-class ClockHost(QObject):
+class ClockHost(_VisibleHost):
     """每秒推进 Demo 模拟时钟。控件本身不补计、不读系统挂钟。"""
 
     def __init__(self, lab):
-        super().__init__(lab.view)
-        self.lab = lab
-        self.timer = QTimer(self, interval=200)
-        self.timer.timeout.connect(self._tick)
+        super().__init__(lab, 200)
         self.anchor = monotonic()
-        self.window = None
-        lab.view.installEventFilter(self)
         lab.view.timer_requested.connect(self._request)
-
-    def eventFilter(self, obj, event):
-        if event.type() == QEvent.Show:
-            window = self.lab.view.window()
-            if self.window is not window:
-                if self.window is not None and isValid(self.window):
-                    self.window.removeEventFilter(self)
-                self.window = window
-                window.installEventFilter(self)
-            self.refresh()
-        elif event.type() == QEvent.Hide:
-            self.timer.stop()
-        elif event.type() == QEvent.WindowStateChange:
-            self.refresh()
-        return False
 
     def reset(self):
         self.refresh()
@@ -128,7 +143,7 @@ class ClockHost(QObject):
         self.anchor = monotonic()
         view = self.lab.view
         mode = view._value("clock", trusted=True)
-        if (view.isVisible() and not view.window().isMinimized() and
+        if (self._visible() and
                 (mode == "wall" or mode == "sim" and view._value("state", trusted=True) == "running")):
             self.timer.start()
 
@@ -144,7 +159,7 @@ class ClockHost(QObject):
         view = self.lab.view
         wall = view._value("clock", trusted=True) == "wall"
         running = view._value("state", trusted=True) == "running"
-        if not view.isVisible() or view.window().isMinimized() or not (wall or running):
+        if not self._visible() or not (wall or running):
             self.timer.stop()
             return
         seconds = int(monotonic()-self.anchor)
