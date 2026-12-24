@@ -169,6 +169,16 @@ class DataZoomComponent(QObject):
     def _x_of(self, pct: float) -> float:
         return self._track.left() + _clamp(pct, 0, 100) / 100.0 * self._track.width()
 
+    def _zoom_labels(self, metrics):
+        width = max(0.0, self._track.width() / 2)
+        y = self._h_start.bottom() + 2
+        for start, key, value in ((True, "chart.zoom_start", self.start),
+                                  (False, "chart.zoom_end", self.end)):
+            text = tr(self.chart, key, value=value)
+            extent = min(width, max(40.0, metrics.horizontalAdvance(text) + 2))
+            x = self._track.left() if start else self._track.right() - extent
+            yield metrics.elidedText(text, Qt.ElideRight, extent), QRectF(x, y, extent, metrics.height()), start
+
     def _update_handles(self) -> None:
         hw, hh = 10.0, 16.0
         cy = self._track.center().y()
@@ -205,11 +215,8 @@ class DataZoomComponent(QObject):
         p.setFont(font)
         fm = QFontMetricsF(font)
         p.setPen(QColor(T("color.text.tertiary")))
-        ly = self._h_start.bottom() + 2
-        p.drawText(QRectF(self._track.left(), ly, 40, fm.height()),
-                   Qt.AlignLeft | Qt.AlignTop, f"{self.start:.0f}%")
-        p.drawText(QRectF(self._track.right() - 40, ly, 40, fm.height()),
-                   Qt.AlignRight | Qt.AlignTop, f"{self.end:.0f}%")
+        for text, box, start in self._zoom_labels(fm):
+            p.drawText(box, (Qt.AlignLeft if start else Qt.AlignRight) | Qt.AlignTop, text)
         p.restore()
 
     # -- inside 交互 ---------------------------------------------------------

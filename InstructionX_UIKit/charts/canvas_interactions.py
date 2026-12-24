@@ -25,7 +25,7 @@ def is_interactive_component(component):
 
 def interactive_component_key(component):
     if isinstance(component, DataZoomComponent):
-        state = (component.entries, component.start, component.end,
+        state = (component.chart._label_revision, component.entries, component.start, component.end,
                  component._track, component._h_start, component._h_end)
     elif isinstance(component, BrushComponent):
         state = (component.opt, component._rect, component.selected_items,
@@ -80,14 +80,10 @@ def _data_zoom(commands, component):
                     QColor(T("color.text.tertiary")))
     font = chart_font(T("font.xs"))
     fm = QFontMetricsF(font)
-    y = component._h_start.bottom() + 2
     color = QColor(T("color.text.tertiary"))
-    _text(commands, f"{component.start:.0f}%",
-          QRectF(component._track.left(), y, 40, fm.height()),
-          font, color, QCanvasPainter.TextAlign.Left, QCanvasPainter.TextBaseline.Top)
-    _text(commands, f"{component.end:.0f}%",
-          QRectF(component._track.right() - 40, y, 40, fm.height()),
-          font, color, QCanvasPainter.TextAlign.Right, QCanvasPainter.TextBaseline.Top)
+    for text, box, start in component._zoom_labels(fm):
+        align = QCanvasPainter.TextAlign.Left if start else QCanvasPainter.TextAlign.Right
+        _text(commands, text, box, font, color, align, QCanvasPainter.TextBaseline.Top)
 
 
 def _brush_highlight(commands, component):

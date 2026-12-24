@@ -31,6 +31,7 @@ from PySide6.QtGui import (
     QPolygonF,
 )
 
+from ..i18n import tr
 from ..theme import T
 from ._utils import ON_FILL_WHITE, annular_sector, arc_points, clamp as _clamp, \
     dist_point_segment, to_float as _to_float, with_alpha
@@ -85,6 +86,22 @@ def _text_color(key="color.text.primary"):
 
 def _label_font(px=None):
     return chart_font(px if px else T("font.xs"))
+
+
+def _share(chart, value, total):
+    return tr(chart, "chart.percent", value=format_value(round(value / total * 100, 1)))
+
+
+def _pie_label(chart, name, percent):
+    return tr(chart, "chart.pie_label", name=name, percent=percent) if name else percent
+
+
+def _funnel_label(chart, name, value):
+    return tr(chart, "chart.funnel_label", name=name, value=value)
+
+
+def _funnel_share(chart, value, percent):
+    return tr(chart, "chart.funnel_share", value=value, percent=percent)
 
 
 def _series_palette_color(chart, index):
@@ -279,8 +296,7 @@ class PieSeriesRenderer(SeriesRenderer):
             if span < 4.0:
                 continue  # 扇区过小省略标签
             mid = sec["a0"] + span / 2
-            name = sec["name"] or format_value(sec["value"])
-            pct = format_value(round(sec["value"] / total * 100, 1)) + "%"
+            pct = _share(self.chart, sec["value"], total)
             if pos == "inside":
                 r = (sec["r0"] + sec["r1"]) / 2
                 pt = self._pt(mid, r)
@@ -297,7 +313,7 @@ class PieSeriesRenderer(SeriesRenderer):
                 p.drawLine(pt1, pt2)
                 p.drawLine(pt2, pt3)
                 p.setPen(c_text)
-                text = f"{name} {pct}" if sec["name"] else pct
+                text = _pie_label(self.chart, sec["name"], pct)
                 tw = fm.horizontalAdvance(text)
                 if right_side:
                     tr = QRectF(pt3.x() + 3, pt3.y() - fm.height() / 2,
@@ -830,7 +846,7 @@ class FunnelSeriesRenderer(SeriesRenderer):
             name = layer["name"] or format_value(layer["value"])
             value_text = format_value(layer["value"])
             if inside:
-                text = f"{name} {value_text}"
+                text = _funnel_label(self.chart, name, value_text)
                 p.setPen(QColor(ON_FILL_WHITE))
                 p.drawText(QRectF(layer["left"], layer["cy"] - fm.height() / 2,
                                   layer["right"] - layer["left"], fm.height()),
@@ -840,12 +856,12 @@ class FunnelSeriesRenderer(SeriesRenderer):
                 p.drawText(QRectF(0, layer["cy"] - fm.height() / 2,
                                   layer["left"] - 8, fm.height()),
                            Qt.AlignRight | Qt.AlignVCenter, name)
-                pct = format_value(round(layer["value"] / total * 100, 1)) + "%"
+                pct = _share(self.chart, layer["value"], total)
                 p.drawText(QRectF(layer["right"] + 8,
                                   layer["cy"] - fm.height() / 2,
                                   110, fm.height()),
                            Qt.AlignLeft | Qt.AlignVCenter,
-                           f"{value_text} ({pct})")
+                           _funnel_share(self.chart, value_text, pct))
         p.restore()
 
     def hit_test(self, pos: QPointF):
@@ -1176,7 +1192,8 @@ class TreemapSeriesRenderer(SeriesRenderer):
         if crumb_opt.get("show", False):
             font = _label_font(dict(self.opt.get("label") or {}).get("fontSize"))
             fm = QFontMetricsF(font)
-            path = " / ".join(r.name for r in roots if r.name)
+            separator = str(crumb_opt.get("separator", tr(self.chart, "chart.breadcrumb")))
+            path = separator.join(r.name for r in roots if r.name)
             width = max(0.0, rect.width() - 12)
             if rect.height() >= fm.height() + 12:
                 self._crumb = fm.elidedText(path, Qt.ElideRight, width)

@@ -73,6 +73,7 @@ def build_tooltip_scene(chart):
     shadow = shadow_key("sm")
     key = (
         chart.width(), chart.height(), ThemeManager.instance().effective_mode, shadow,
+        chart._label_revision,
         pos.x(), pos.y(), marker.x(), marker.y(),
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),

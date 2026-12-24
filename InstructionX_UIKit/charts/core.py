@@ -832,7 +832,7 @@ class Tooltip:
         fm = QFontMetricsF(font)
         pad_x, pad_y, line_gap, dot = 10.0, 8.0, 3.0, 8.0
         line_h = fm.height()
-        rows = [(color, f"{name}: {value}" if name else str(value))
+        rows = [(color, tr(self.chart, "chart.tooltip_item", name=name, value=value) if name else str(value))
                 for color, name, value in self._lines]
         text_w = max((fm.horizontalAdvance(t) for _, t in rows), default=0.0)
         w = pad_x * 2 + (dot + 5 if any(c is not None for c, _ in rows) else 0) + text_w

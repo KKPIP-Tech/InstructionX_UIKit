@@ -401,4 +401,12 @@ MESSAGES = {
     "property_grid.group": ("{group} / {label}", "{group} / {label}"),
     "budget.row_limit": ("/ {maximum}{suffix}", "/ {maximum}{suffix}"),
     "form.required_marker": ("* ", "* "),
+    "chart.tooltip_item": ("{name}: {value}", "{name}: {value}"),
+    "chart.zoom_start": ("{value:.0f}%", "{value:.0f}%"),
+    "chart.zoom_end": ("{value:.0f}%", "{value:.0f}%"),
+    "chart.percent": ("{value}%", "{value}%"),
+    "chart.pie_label": ("{name} {percent}", "{name} {percent}"),
+    "chart.funnel_label": ("{name} {value}", "{name} {value}"),
+    "chart.funnel_share": ("{value} ({percent})", "{value} ({percent})"),
+    "chart.breadcrumb": (" / ", " / "),
 }
