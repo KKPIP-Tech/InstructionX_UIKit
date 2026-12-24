@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A04": ("转弯协调仪", "Turn coordinator"),
+    "instrument.A04.turn_indication": ("协调仪指示", "Turn indication"),
+    "instrument.A04.slip": ("侧滑球", "Slip"),
+    "instrument.A04.turn_rate": ("转弯率", "Turn rate"),
+    "instrument.turn": ("转弯", "Turn"),
+    "instrument.centered": ("居中", "Centered"),
     "instrument.A06": ("垂直速度", "Vertical speed"),
     "instrument.A06.vertical_speed": ("垂直速度", "Vertical speed"),
     "instrument.A06.selected_rate": ("选定升降率", "Selected rate"),

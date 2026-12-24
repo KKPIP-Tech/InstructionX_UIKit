@@ -179,3 +179,19 @@ def vertical_speed():
     view.set_config(span=2000, display_unit="ft/min", tick=500)
     view.set_data({"vertical_speed": 650, "selected_rate": 1000})
     return view
+
+
+def turn_coordinator():
+    """对照协调仪指示量、转弯率与侧滑球位置，识别转弯方向和偏滑。
+
+    只读。聚焦后报告指示量来源及偏滑方向。无协调仪指示量时自动改为左右速率刻度。
+
+    只有转弯率时切到速率样式，侧滑通道独立失效。
+    """
+    from InstructionX_UIKit.components import TurnCoordinator
+
+    view = TurnCoordinator()
+    view.resize(580, 340)
+    view.set_config(face="auto", slip_span=1.0, turn_span=1.0)
+    view.set_data({"turn_indication": 0.6, "slip": -0.2, "turn_rate": 1.8})
+    return view

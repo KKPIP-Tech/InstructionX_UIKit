@@ -405,3 +405,94 @@ class VerticalSpeed(UnitTape):
                         marker(p, QPointF(x, pos), 270, 16, 6, hollow=True)
         for i, (field, box) in enumerate(zip(self._fields, cells)):
             readout(self, p, box, field, wide=wide, role="instrument.selected" if i else "instrument.actual")
+
+
+class TurnCoordinator(DataInstrument):
+    """转弯协调仪。指示量、侧滑和速率来自相互独立的输入。"""
+
+    _title = "A04"
+    _fields = {"turn_indication": "float?", "slip": "float?", "turn_rate": "deg_s?"}
+    _defaults = {"face": "auto", "turn_span": 1., "slip_span": 1., "rate_span": 3.}
+    _choices = {"face": ("auto", "aircraft", "rate")}
+    _limits = {"slip_span": (.001, 1e6), "turn_span": (.001, 1e6), "rate_span": (.001, 1e6)}
+
+    def display_mode(self) -> str:
+        """自动模式在没有协调仪指示量时保留独立的速率刻度。"""
+        key = self._config["face"]
+        if key == "auto":
+            return "rate" if self._value("turn_indication") is None else "aircraft"
+        return key
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None:
+            return super()._format(field)
+        return f"{value:+g} {self._unit(field)}".strip()
+
+    def _describe(self, field):
+        value = self._value(field)
+        result = super()._describe(field)
+        if value is None:
+            return result
+        side = "centered" if value == 0 else "right" if value > 0 else "left"
+        return result + " " + self._text(side)
+
+    def _fraction(self, field, span):
+        raw = self._value(field)
+        if raw is not None:
+            return min(1., max(-1., raw / self._config[span]))
+        return None
+
+    def _draw(self, p, area):
+        face, cells, wide = split(area.adjusted(8, 8, -8, -8), 3)
+        c = QPointF(face.center().x(), face.top()+face.height()*.41)
+        r = min(face.width()*.39, face.height()*.47)
+        if r > 10:
+            for i, role in ((-1, "left"), (1, "right")):
+                a = 90*i
+                arc(p, c, r, a-26, 52, "border.strong", 2)
+                p.setPen(pen("text.primary", max(1.5, r*.02)))
+                for j in (-1, 0, 1):
+                    angle = a + j*20
+                    p.drawLine(polar(c, r*.91, angle), polar(c, r*1.04, angle))
+                pt = polar(c, r*1.13, a)
+                label(p, QRectF(pt.x()-22, pt.y()-10, 44, 20), self._text(role), scale="sm")
+            if self.display_mode() == "aircraft":
+                value = self._fraction("turn_indication", "turn_span")
+                if value is not None:
+                    p.save()
+                    p.translate(c)
+                    p.rotate(20 * value)
+                    p.setPen(pen("instrument.actual", max(2, r*.035)))
+                    p.drawLine(QPointF(-r*.82, 0), QPointF(r*.82, 0))
+                    p.drawLine(QPointF(), QPointF(0, -r*.32))
+                    p.drawLine(QPointF(-r*.16, -r*.3), QPointF(r*.16, -r*.3))
+                    p.setBrush(ink("instrument.actual"))
+                    p.drawEllipse(disc(QPointF(), r*.08))
+                    p.restore()
+            else:
+                value = self._fraction("turn_rate", "rate_span")
+                p.setPen(pen("text.secondary"))
+                p.drawLine(QPointF(c.x()-.86*r, c.y()), QPointF(c.x()+.86*r, c.y()))
+                for i in range(-6, 7):
+                    mid = c.x()+i*r*.14
+                    h = 7 if i % 3 == 0 else 4
+                    p.drawLine(QPointF(mid, c.y()-h), QPointF(mid, c.y()+h))
+                if value is not None:
+                    marker(p, c+QPointF(r*.84*value, 0), 0, 8)
+            ball = self._fraction("slip", "slip_span")
+            origin = c - QPointF(0, r*.52)
+            curve = r*1.42
+            arc(p, origin, curve, 148, 64, "border.strong", max(8, r*.16))
+            p.setPen(pen("text.secondary", 1.5))
+            for deg in (175, 185):
+                p.drawLine(polar(origin, curve-r*.10, deg), polar(origin, curve+r*.10, deg))
+            if ball is not None:
+                p.setPen(pen("text.primary", 1.4))
+                p.setBrush(ink("instrument.draft"))
+                p.drawEllipse(disc(polar(origin, curve, 180-30*ball), max(4, r*.075)))
+            else:
+                point = polar(origin, curve, 180)
+                label(p, QRectF(point.x()-60, point.y()-10, 120, 20), self._text(self.quality("slip")))
+        for key, cell in zip(("turn_rate", "turn_indication", "slip"), cells):
+            readout(self, p, cell, key, wide=wide, role="instrument.draft" if key == "slip" else "instrument.actual")
