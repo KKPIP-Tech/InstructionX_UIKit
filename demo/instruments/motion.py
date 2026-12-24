@@ -1,0 +1,84 @@
+# -*- coding: utf-8 -*-
+"""手册的连续模拟。以逻辑秒为输入，只对示例快照作局部替换。"""
+
+from dataclasses import replace
+from math import cos, sin
+
+from InstructionX_UIKit.components import DataMap, Reading
+
+
+def change(base, **fields):
+    """保留来源、单位、时间基准和未改通道，不改动静态示例与原始回放。"""
+    result = dict(base)
+    for key, value in fields.items():
+        source = result.get(key)
+        if isinstance(source, Reading) and not isinstance(value, Reading):
+            value = replace(source, value=value)
+        result[key] = value
+    if isinstance(base, DataMap):
+        return type(base)(result, meta=base.meta)
+    return result
+
+
+def number(base, key):
+    value = base[key]
+    return value.value if isinstance(value, Reading) else value
+
+
+def flight(code, base, t):
+    """同一条往复转弯轨迹驱动六联表、单表与主飞行显示。"""
+    turn = cos(.24*t)
+    climb = cos(.32*t)
+    if code == "A01":
+        return change(base, ias=round(base["ias"]+24*sin(.55*t), 1))
+    if code == "A02":
+        return change(base, pitch=round(7*climb, 1), roll=round(18*turn, 1))
+    if code == "A03":
+        return change(base, altitude=round(base["altitude"]+62*sin(.32*t)))
+    if code == "A04":
+        return change(base, slip=round(.28*sin(1.5*t), 2), turn_indication=round(.92*turn, 2),
+                      turn_rate=round(2.76*turn, 2))
+    if code == "A05":
+        return change(base, heading=(number(base, "heading")+11.5*sin(.24*t)) % 360)
+    if code == "A06":
+        return change(base, vertical_speed=round(60*62*.32*climb))
+    if code == "A07":
+        return change(base, heading=(base["heading"]+11.5*sin(.24*t)) % 360,
+                      deviation=round(4.5*sin(.63*t), 2))
+    return change(base, **{field: flight(item, base[field], t) for field, item in (
+        ("airspeed", "A01"), ("attitude", "A02"), ("baro_altitude", "A03"),
+        ("turn", "A04"), ("heading", "A05"), ("climb", "A06"))})
+
+
+def vessel(code, base, t):
+    """舵令领先实际舵角，船首向与航迹保留偏差。"""
+    if code == "M01":
+        return change(base, heading=(number(base, "heading")+6*sin(.41*t)) % 360,
+                      course_over_ground=(number(base, "course_over_ground")+5*sin(.41*t-.35)) % 360)
+    if code == "M02":
+        return change(base, speed_over_ground=round(8.4+1.7*sin(.58*t), 2),
+                      speed_through_water=round(7.1+1.4*sin(.58*t-.24), 2))
+    if code == "M03":
+        return change(base, rate_of_turn=round(19*cos(.41*t), 1))
+    if code == "M04":
+        return change(base, actual=round(19*cos(.41*t+.28), 1), ordered=round(21*cos(.41*t+.62), 1))
+    if code == "M05":
+        return change(base, depth=round(4.2+1.5*sin(.56*t)+.22*sin(1.6*t), 2))
+    if code == "M06":
+        return change(base, active_target=round(90+8*sin(.41*t+.8)))
+    return change(base, **{field: vessel(item, base[field], t) for field, item in (
+        ("heading", "M01"), ("speed", "M02"), ("turn", "M03"),
+        ("rudder", "M04"), ("depth", "M05"), ("steering", "M06"))})
+
+
+_DRIVERS = {
+    **dict.fromkeys(("A01", "A02", "A03", "A04", "A05", "A06", "A07", "B01", "B02"), flight),
+    **dict.fromkeys(("M01", "M02", "M03", "M04", "M05", "M06", "B03"), vessel),
+}
+
+
+def simulation(code, base):
+    """按原始样本创建本页独有的生成函数，第二项为刷新间隔（毫秒）。"""
+    if driver := _DRIVERS.get(code):
+        return (lambda seconds: driver(code, base, seconds)), 16
+    return None

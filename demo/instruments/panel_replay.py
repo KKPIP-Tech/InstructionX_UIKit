@@ -111,12 +111,20 @@ class PanelPlayback(Playback):
             else:
                 view.set_frame(step.packet)
 
+    def _send_live(self, packet):
+        for view in self.views:
+            view.set_frame(packet)
+
     def edit(self, frame):
+        self._stop_live()
         self._timer.stop()
         self._playing = False
         for view in self.views:
             view.set_frame(frame)
-        self._sync()
+        if self.replay.index >= 0:
+            self._sync()
+        else:
+            self.advanced.emit()
         self.caption.setText("已暂停并使用手工输入。拖动进度条或回到起点可恢复样本。")
 
     def _sync(self):
