@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "HighLiftDevices.set_data": "handle:str, flaps:deg[], slats:deg[], moving:bool[]",
     "AircraftFuelSystem.set_frame": "ids:str[], fuel:kg[], usable:kg[], pumps:bool[], crossfeed:str, flow:bool[]",
     "FuelConsumption.set_data": "ids:str[], flow:float[], used:float[], unit:str, elapsed:s, density_kg_l:float?",
     "EngineOil.set_frame": "engine:str, pressure:psi, temperature:celsius",

@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A39": ("襟翼与前缘缝翼（FLAP/SLAT）", "High lift devices"),
+    "instrument.A39.handle": ("手柄挡位", "Handle"),
+    "instrument.A39.flaps": ("襟翼", "Flaps"),
+    "instrument.A39.slats": ("前缘缝翼", "Slats"),
+    "instrument.A39.moving": ("运动状态", "Moving"),
+    "instrument.moving": ("移动中", "Moving"),
+    "instrument.stationary": ("静止", "Stationary"),
     "instrument.A38": ("燃油分布与供油路径（FUEL）", "Aircraft fuel system"),
     "instrument.A38.ids": ("油箱", "Ids"),
     "instrument.A38.fuel": ("实测油量", "Fuel"),

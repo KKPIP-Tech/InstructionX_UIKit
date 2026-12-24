@@ -114,4 +114,7 @@ def alternatives(code, initial):
         return (("交输开但无流动", {"crossfeed": "OPEN", "flow": [False, False]}),
                 ("右箱失效", {"fuel": [1180, None], "usable": [1160, None]}),
                 ("单泵工作", {"pumps": [True, False], "flow": [True, False]}))
+    if code == "A39":
+        return (("左右不同步", {"flaps": [10, 5], "moving": [False, True, False, False]}),
+                ("左缝翼失效", {"slats": [None, 12]}), ("仅挡位改变", {"handle": "20"}))
     return ()
