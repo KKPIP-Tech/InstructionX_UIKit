@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B01": ("经典六联表", "Six-pack flight instruments"),
+    "instrument.B01.airspeed": ("指示空速", "Airspeed"),
+    "instrument.B01.attitude": ("姿态", "Attitude"),
+    "instrument.B01.baro_altitude": ("气压高度", "Baro altitude"),
+    "instrument.B01.turn": ("转弯协调", "Turn"),
+    "instrument.B01.heading": ("航向", "Heading"),
+    "instrument.B01.climb": ("垂直速度", "Climb"),
     "instrument.R05": ("船舶目标详情", "Vessel target"),
     "instrument.R05.source": ("来源", "Source"),
     "instrument.R05.track_id": ("目标编号", "Track id"),
