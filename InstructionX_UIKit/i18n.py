@@ -276,6 +276,9 @@ def _checked_texts(texts):
         # 不同语言可省略字段，例如英文页码后缀显示总页数，中文仅显示量词。
         fields = {name: spec for template in MESSAGES[key]
                   for _, name, spec, _ in formatter.parse(template) if name}
+        if key == "hold.holding":
+            # 原有按住按钮既支持剩余秒数，也允许仅显示进度百分比。
+            fields["percent"] = ""
         for _, name, spec, conversion in formatter.parse(text):
             if name is not None and (name not in fields or conversion or spec not in ("", fields[name])):
                 raise ValueError(f"{key} 的占位符无效 {name!r}")

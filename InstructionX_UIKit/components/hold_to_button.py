@@ -10,6 +10,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from ..i18n import bind_default, default_text, resolve, tr, watch
 from ..icons import get_pixmap
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import DARK, LIGHT, TokenState
@@ -76,16 +77,32 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         self._press = Spring(stiffness=700, damping=44)
         self._cells = None
         self.accent = _accent(color)
-        self.holding_text = holding_text
-        self.done_text = done_text
+        self._holding_text = holding_text
+        self._done_text = done_text
         self.set_duration(duration)
-        self.setText(text)
-        self.setAccessibleName(text)
+        bind_default(self, text)
+        bind_default(self, text, "accessibleName")
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         set_property(self, "role", "plain")
         self.set_size(size)
+        watch(self)
+
+    @property
+    def holding_text(self):
+        return resolve(self, self._holding_text)
+
+    @property
+    def done_text(self):
+        return resolve(self, self._done_text)
+
+    def _retranslate(self):
+        self.setAccessibleDescription(tr(self, "hold.instructions", seconds=self.duration / 1000))
+        if self._last_count:
+            self._last_count = self._count(self.progress)
+        self.updateGeometry()
+        self.update()
 
     def _apply_size(self, size):
         self.setFixedHeight(self._control_height(size))
@@ -104,8 +121,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
         if self.phase != "idle":
             self.reset()
         self.duration = ms
-        self.setAccessibleDescription(f"按住空格或回车 {ms / 1000:g} 秒确认，松开或按 Esc 取消")
-        self.updateGeometry()
+        self._retranslate()
 
     def _count(self, fraction):
         # 未到阈值时不提前显示零。
@@ -197,7 +213,7 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
             self._clock.restart()
             self._wake()
         if isValid(self):
-            self._announce(f"{self.text()}，已取消")
+            self._announce(tr(self, "hold.canceled", text=self.text()))
             self.canceled.emit()
 
     def _suspend(self):
@@ -490,9 +506,9 @@ class HoldToButton(QWidget):
     canceled = Signal()
     progress_changed = Signal(float)
 
-    def __init__(self, text: str = "按住确认", *, title: str = "", description: str = "",
-                 name: str = "", detail: str = "", badge: str = "", done_text: str = "已确认",
-                 holding_text: str = "继续按住 {seconds} 秒", color: str | QColor = "primary",
+    def __init__(self, text: str = default_text("hold.text"), *, title: str = "", description: str = "",
+                 name: str = "", detail: str = "", badge: str = "", done_text: str = default_text("hold.done"),
+                 holding_text: str = default_text("hold.holding"), color: str | QColor = "primary",
                  icon: str = "check",
                  duration: int = 1500, size: str = "lg", reduced_motion: bool = False, parent=None):
         super().__init__(parent)
@@ -535,6 +551,7 @@ class HoldToButton(QWidget):
         subject.addWidget(self._name, 1)
         subject.addWidget(self._detail, 1)
 
+        self._idle_text = text
         self._button = _HoldButton(text, holding_text, done_text, color, duration, size, reduced_motion, self)
         self._button.confirmed.connect(self.confirmed)
         self._button.canceled.connect(self.canceled)
@@ -615,7 +632,7 @@ class HoldToButton(QWidget):
     def set_prompt(self, title: str, description: str = "") -> None:
         """更新确认内容时作废之前的按压。"""
         self.reset()
-        self.setAccessibleName(title or self._button.text())
+        bind_default(self, title or self._idle_text, "accessibleName")
         for label, value in ((self._title, title), (self._description, description)):
             label.setText(value)
             label.setVisible(bool(value))
@@ -668,13 +685,14 @@ class HoldToButton(QWidget):
                  holding_text: str | None = None) -> None:
         """更新文案，作废正在进行的确认。未提供的阶段保留原值。"""
         self.reset()
-        self._button.setText(text)
+        self._idle_text = text
+        bind_default(self._button, text)
         if done_text is not None:
-            self._button.done_text = done_text
+            self._button._done_text = done_text
         if holding_text is not None:
-            self._button.holding_text = holding_text
-        self._button.setAccessibleName(text)
-        self.setAccessibleName(self._title.text() or text)
+            self._button._holding_text = holding_text
+        bind_default(self._button, text, "accessibleName")
+        bind_default(self, self._title.text() or text, "accessibleName")
         self._button.updateGeometry()
 
     def set_size(self, size: str) -> None:
