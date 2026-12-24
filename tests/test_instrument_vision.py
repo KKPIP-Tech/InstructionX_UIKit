@@ -149,7 +149,56 @@ def check_r22():
     print("[通过] R22 前视声呐")
 
 
+def check_r23():
+    page = _create("R23")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from datetime import timedelta
+    events = []
+    view.sample_selected.connect(lambda *values: events.append(values))
+    snapshot = view.echo_frame()
+    assert set(view._scan.sides) == {"port", "starboard"}
+    assert view._xy("port", 35, 80).x() < view._xy("port", 35, 0).x()
+    assert view._xy("starboard", 35, 80).x() > view._xy("starboard", 35, 0).x()
+    assert view._xy("port", 35, 80).y() == view._xy("starboard", 35, 80).y()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._xy("port", 35, 79).toPoint())
+    assert events[-1] == ("port", 79, 19.875) and view.selected_sample() == ("port", 35, 79, 19.875)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_sample() is None and len(events) == 1
+    QTest.keyClick(view, Qt.Key_End)
+    assert view.selected_sample() == ("starboard", 95, 79, 19.875)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert view.is_frozen()
+    scan = view._scan
+    view.set_echo_frame(dict(snapshot, times=[t+timedelta(seconds=1) for t in snapshot["times"]]))
+    assert view.is_frozen() and view._scan is scan
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_sample() == ("port", 95, 79, 19.875)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert not view.is_frozen() and view._scan.times[0] == snapshot["times"][1]
+    assert view._scan.sides["port"][35, 79] == 4 and view._scan.sides["starboard"][35, 79] == -1
+    lab.choices.setCurrentIndex(1)
+    assert set(view._scan.sides) == {"starboard"} and not grab(view).isNull()
+    lab.choices.setCurrentIndex(2)
+    assert set(view._scan.sides) == {"port"}
+    lab.choices.setCurrentIndex(3)
+    assert not view._scan.rows(-58)[1]
+    view.set_config(time_axis="up", palette="echo")
+    assert view._xy("port", 0, 7).y() > view._xy("port", 1, 7).y()
+    lab.choices.setCurrentIndex(4)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert not view.selected_sample()
+    view.set_echo_frame(dict(snapshot, valid=[[True]]*96))
+    assert view._scan is None
+    delete(page)
+    print("[通过] R23 侧扫声呐")
+
+
 def main():
+    check_r23()
     check_r22()
     check_r12()
 
