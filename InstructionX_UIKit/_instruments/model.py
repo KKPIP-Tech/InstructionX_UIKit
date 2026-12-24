@@ -26,7 +26,12 @@ def freeze(value: Any) -> Any:
                 raise TypeError("矩阵只接受布尔、整数或浮点数")
             return np.frombuffer(value.tobytes(), dtype=value.dtype).reshape(value.shape)
         if isinstance(value, np.generic):
-            return freeze(value.item())
+            scalar = value.item()
+            if isinstance(scalar, np.generic):
+                if isinstance(scalar, np.floating):
+                    return float(scalar)
+                raise TypeError("需要实数标量")
+            return freeze(scalar)
     if isinstance(value, (int, float, bool)):
         return value
     if isinstance(value, Mapping):

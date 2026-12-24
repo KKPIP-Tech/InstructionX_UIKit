@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import datetime
 from math import isfinite
 
-from .model import DataMap, FrameMeta, Reading, SequenceGate
+from .model import DataMap, FrameMeta, Reading, SequenceGate, freeze
 
 # 单位别名只统一等价拼写。不同量纲及参考系换算由外部完成。
 _ALIASES = {
@@ -82,6 +82,25 @@ def _quality(frame: FrameMeta, reading: Reading, now: float) -> str:
     return "suspect" if "suspect" in (own, shared) else "valid"
 
 
+def _receive_members(value, now, expirations):
+    """为序列中的独立传感器补齐首次接收时间，不改变宿主传入的对象。"""
+    if isinstance(value, Reading):
+        reading = value.received(now)
+        end = reading.deadline()
+        if end is not None and end > now and isfinite(end):
+            expirations.add(end)
+        return reading
+    if isinstance(value, tuple):
+        values = tuple(_receive_members(item, now, expirations) for item in value)
+        if any(a is not b for a, b in zip(values, value)):
+            return values
+    elif isinstance(value, Mapping):
+        items = {key: _receive_members(item, now, expirations) for key, item in value.items()}
+        if any(items[key] is not original for key, original in value.items()):
+            return freeze(items)
+    return value
+
+
 class Channels:
     """一个显示快照及其当前质量。历史和数据采集归调用方。"""
 
@@ -93,11 +112,14 @@ class Channels:
         self.readings = {key: Reading() for key in fields}
         self.states = dict.fromkeys(fields, "missing")
         self.deadline = None
+        self._member_deadlines = set()
+        self.member_expired = False
 
     def publish(self, data, now: float) -> bool:
         """拒收整帧旧包时不改变时效和字段。清空保留会话，回放重置单独处理。"""
         if data is None:
             self.packet = None
+            self._member_deadlines.clear()
             self.readings = {key: Reading() for key in self.fields}
             return True
         if not isinstance(data, Mapping):
@@ -127,6 +149,18 @@ class Channels:
                 reading = Reading(value, source=frame.source, channel=key, session=frame.session,
                                   sampled_at=frame.sampled_at, received_at=frame.received_at)
             readings[key] = _check(kind.rstrip("?"), reading)
+        # 二维扫描矩阵的时序只由整帧和掩码决定。普通设备列允许各自带时效。
+        deadlines = set()
+        for key, reading in readings.items():
+            kind = self.fields[key].rstrip("?")
+            if not kind.endswith("[]") or kind.endswith("[][]") or not isinstance(reading.value, tuple):
+                continue
+            received = _receive_members(reading.value, now, deadlines)
+            if received is not reading.value:
+                readings[key] = replace(reading, value=received)
+                original = updates.get(key, packet.get(key))
+                updates[key] = readings[key] if isinstance(original, Reading) else received
+        self._member_deadlines = deadlines
         if updates:
             packet = self.payload(dict(packet) | updates, meta=frame)
         elif frame is not packet.meta:
@@ -147,6 +181,10 @@ class Channels:
                 for end in (frame.deadline(), reading.deadline()):
                     if end is not None and isfinite(end):
                         deadlines.append(end)
+        self.member_expired = any(end <= now for end in self._member_deadlines)
+        if self.member_expired:
+            self._member_deadlines = {end for end in self._member_deadlines if end > now}
+        deadlines.extend(self._member_deadlines)
         self.deadline = min(deadlines, default=None)
         return changes
 
@@ -156,3 +194,37 @@ class Channels:
         if state == "valid" or (state == "suspect" and not trusted):
             return self.readings[field].value
         return None
+
+
+def member(value, kind, now, *, trusted=False):
+    """校验结构中的单项。平行数组按原下标读取，错误值不会导致后续通道左移。"""
+    if isinstance(value, Reading):
+        value = _check(kind, value)
+        state = value.status(now)
+        if state != "valid" and (trusted or state != "suspect"):
+            return None, state
+        value = value.value
+    else:
+        state = "valid"
+    if value is None:
+        return None, "missing"
+    if type(value).__module__.split(".")[0] == "numpy":
+        if hasattr(value, "ndim") and value.ndim:
+            return None, "invalid"
+        value = value.item()
+        if type(value).__module__.split(".")[0] == "numpy":
+            value = float(value)
+    return (value, state) if matches(kind, value) else (None, "invalid")
+
+
+def sequence(value):
+    """对普通序列和一维数值数组提供一致遍历，不对 ndarray 求真值。"""
+    if isinstance(value, tuple) or getattr(value, "ndim", 0) == 1:
+        return value
+    return ()
+
+
+def interval(value, *, positive=False):
+    """有限、严格递增的闭区间。"""
+    return (isinstance(value, tuple) and len(value) == 2 and all(finite(x) for x in value)
+            and value[0] < value[1] and (not positive or value[0] >= 0))

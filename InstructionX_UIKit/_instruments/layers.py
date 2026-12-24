@@ -47,6 +47,7 @@ class Layer(QObject):
         host = self._host()
         if host is not None:
             host._schedule(host._now())
+            host._accessible()
             host.update()
 
     def _deadline(self, now):
@@ -54,11 +55,11 @@ class Layer(QObject):
 
     def _refresh(self, now):
         changes = self._channels.refresh(now)
-        if changes:
+        if changes or self._channels.member_expired:
             self._changed()
             for change in changes:
                 self.quality_changed.emit(*change)
-        return bool(changes)
+        return bool(changes) or self._channels.member_expired
 
     def _changed(self):
         """清除不再有效的选中项。"""
@@ -188,6 +189,7 @@ class LayerHost:
             layer.setParent(self)
             self._layers.append(layer)
             self.refresh_data()
+            self._accessible()
             self.update()
         return layer
 
@@ -199,6 +201,7 @@ class LayerHost:
             self._layers.remove(layer)
             layer.setParent(None)
             self._schedule(self._now())
+            self._accessible()
             self.update()
 
     def layers(self) -> tuple:
