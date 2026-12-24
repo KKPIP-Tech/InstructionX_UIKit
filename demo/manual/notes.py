@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "AirportSurfaceView": {"feature_selected": "拖动或方向键平移，用加减键缩放，Home 回到本机。选中对象可查属性，不发出滑行指令。"},
     "LightningLayer": {"window_changed": "选择时间窗或用加减键调整，聚焦点位读取来源与年龄。筛选只影响显示，原始事件仍可回看。"},
     "NavigationLightStatus": {"lamp_selected": "点击灯位或用上下键选择一盏灯，联动突出对应状态行。灯位图只用于巡检，不接受开关指令。"},
     "NavtexInbox": {"message_opened": "点击或用上下键选报文，回车展开全文，按 Esc 返回列表。已读仅作用于收件箱，保留原始正文。"},

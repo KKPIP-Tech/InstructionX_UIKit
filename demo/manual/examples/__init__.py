@@ -58,6 +58,10 @@ class Lesson:
         source = dedent(getsource(self.build))
         # 完整脚本附上外部图源及地理样本，不依赖 Demo 的包和资源文件。
         import_provider = "    from demo.instruments.map_provider import BayProvider\n"
+        airport_import = "    from demo.instruments.airport_provider import AirportProvider\n"
+        include_airport = airport_import in source
+        if include_airport:
+            source = source.replace(airport_import, "    # 复制完整脚本时一并附上示意图源。\n")
         include_map = import_provider in source
         if include_map:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
@@ -78,6 +82,9 @@ class Lesson:
         if include_map:
             from ...instruments.map_provider import provider_source
             code += "\n\n\n" + provider_source()
+        if include_airport:
+            from ...instruments.airport_provider import airport_source
+            code += "\n\n\n" + airport_source()
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"

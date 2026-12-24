@@ -107,6 +107,12 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - [数据来源与致谢](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)包括 3DEP、GMTED2010、SRTM（U.S. Geological Survey）及 ETOPO1（NOAA/NESDIS/NCEI, U.S. Department of Commerce）。美国境内所用高程数据属于公有领域。
 - 示例只取北纬 37.4 至 38 度、西经 122.8 至 122 度。把原始 3601 × 3601 的大端有符号 16 位网格按从北到南的行序裁出 `[0:2160, 720:3600]`，每 72 × 72 格取最大米值，负值归零，得到 30 × 40 的粗网格。Demo 将其换算为相对模拟高度的英尺值，另行提供虚构的障碍、覆盖掩码与状态。数据已简化，禁止用于导航、避障或计算安全高度。
 
+机场场面示例 `demo/instruments/airport_provider.py` 只保留美国旧金山国际机场（KSFO）的局部资料。
+
+- [OurAirports 数据说明](https://ourairports.com/data/)明确采用公有领域授权。取 [KSFO 四条跑道](https://ourairports.com/airports/KSFO/runways.html)的端点、编号、宽度和长度，来源记录 240769 至 240772。跑道以示意线绘制。
+- [FAA AIS 滑行道](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/AM_Taxiway/FeatureServer/0)与[停机坪](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/AM_Apron/FeatureServer/0)为公开使用数据，来源为 Federal Aviation Administration, Air Traffic Organization, Mission Support Services, Aeronautical Information Services。参阅 [FAA 数据声明](https://adds-faa.opendata.arcgis.com/pages/adds-data-disclaimer)。
+- 在 2026-12-24 查询上述图层的 `FAA_ID='SFO'` 子集，采用 EPSG:4326。GeoJSON 原始响应的 SHA-256 分别为 `d391c2911747797dc6f715cca0fe520140a03df2586d3038424658d05439a856` 和 `c31fffa054f82a1e6ef36294a67904a512cfc0f0591b5968d19f656ee5031b3c`。仅取九段滑行道和四块停机坪外环，省略近邻顶点，坐标取六位小数。片段后缀为本页检查序号。模拟定位和演示周期不代表机场实况，资料过期且不完整，禁止用于导航或地面运行。
+
 ## 7. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。

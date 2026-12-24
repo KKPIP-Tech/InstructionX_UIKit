@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AirportSurfaceView.set_view_state": "airport:str, surface_id:str, cycle:str, own:point?, accuracy:m?, heading:deg?, center:point?",
     "LightningLayer.set_data": "events:{id:str, bearing:deg, range:nm?, age:s, source:str}[]",
     "NavigationLightStatus.set_data": "lamps:{id:str, location:str, ordered:bool, actual:bool?, fault:str?}[]",
     "NavtexInbox.set_frame": "messages:{station:str, category:str, serial:str, at:datetime, body:str, quality:str, read:bool}[]",

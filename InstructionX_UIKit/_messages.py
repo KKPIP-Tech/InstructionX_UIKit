@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R13": ("机场场面图", "Airport surface view"),
+    "instrument.R13.airport": ("机场", "Airport"),
+    "instrument.R13.surface_id": ("图源", "Surface id"),
+    "instrument.R13.cycle": ("周期", "Cycle"),
+    "instrument.R13.own": ("本机位置", "Own"),
+    "instrument.R13.accuracy": ("定位精度", "Accuracy"),
+    "instrument.R13.heading": ("真航向", "Heading"),
+    "instrument.airport_precision": ("精度不足", "Insufficient accuracy"),
+    "instrument.airport_no_feature": ("未选择对象", "No selection"),
+    "instrument.R13.center": ("机场参考点", "Airport reference"),
     "instrument.R11": ("闪电活动", "Lightning activity"),
     "instrument.R11.events": ("放电事件", "Events"),
     "instrument.flash_bearing": ("仅方位", "Bearing only"),

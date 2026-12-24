@@ -290,4 +290,7 @@ def alternatives(code, initial):
         return (("左舷线路异常", {"lamps": [dict(r, actual=False, fault="线路异常") if r["location"] == "port" else r
                                        for r in initial["lamps"]]}),
                 ("全部待反馈", {"lamps": [dict(r, actual=None) for r in initial["lamps"]]}))
+    if code == "R13":
+        return (("精度不足", {"accuracy": 190}), ("位置缺测", {"own": None}), ("周期不匹配", {"cycle": "DEMO-2"}),
+                ("机场无覆盖", {"airport": "UNKNOWN", "own": None, "surface_id": "empty"}))
     return ()

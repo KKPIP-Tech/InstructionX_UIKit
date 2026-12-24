@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R13": ("airport_surface_view", "AirportSurfaceView", "机场场面图", ("C03", "R24")),
     "M45": ("navigation_light_status", "NavigationLightStatus", "航行灯与信号灯监视", ()),
     "M43": ("navtex_inbox", "NavtexInbox", "航行安全信息收件箱（NAVTEX）", ()),
     "M42": ("voyage_recorder_status", "VoyageRecorderStatus", "航行数据记录仪状态（VDR）", ("M41",)),
