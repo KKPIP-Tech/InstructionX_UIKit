@@ -45,6 +45,7 @@ from .flight_instruments import TransponderPanel
 from .flight_instruments import AutoflightSelector
 from .flight_instruments import FlightLegProgress
 from .flight_instruments import FlightTrim
+from .flight_instruments import TurbineSpeed
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation

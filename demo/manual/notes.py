@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "TurbineSpeed": {"details_changed": "只读。悬停限值或键盘聚焦转子时展开对应轴的参考转速与限制。重复选择可收起详情。"},
     "FlightTrim": {"selection_changed": "只读。用上下键聚焦各轴，突出该轴的中立点及读数。悬停显示端点名称和量程，不可拖动调节。"},
     "FlightLegProgress": {"details_changed": "点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。"},
     "AutoflightSelector": {"target_requested": "点击目标或用方向键修改草稿。回车发出模拟选择事件，等待宿主回报，拒绝或取消时还原。"},

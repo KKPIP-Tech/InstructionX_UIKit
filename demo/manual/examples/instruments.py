@@ -838,3 +838,20 @@ def flight_trim():
     view.set_config(axis_order=("pitch", "roll", "yaw"), span=100)
     view.set_data({"pitch": 24, "roll": -8, "yaw": 5, "neutral": [10, 0, 0]})
     return view
+
+
+def turbine_speed():
+    """按发动机和转子类型比较每根轴的转速百分比，识别各自的限值位置。
+
+    只读。悬停限值或键盘聚焦转子时展开对应轴的参考转速与限制。重复选择可收起详情。
+
+    按机型列出有效转子。允许超过百分之百且不裁掉超限数值。
+    """
+    from InstructionX_UIKit.components import TurbineSpeed
+
+    view = TurbineSpeed()
+    view.resize(564, 262)
+    view.set_config(max_pct=110, decimals=1)
+    view.set_data({"engine": "L", "rotors": ["N1", "N2"], "speeds": [83.2, 91.4],
+                   "limits": [101, 103], "refs": [5000, 15000]})
+    return view

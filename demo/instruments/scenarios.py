@@ -95,4 +95,8 @@ def alternatives(code, initial):
     if code == "A30":
         return (("中立点偏置", {"neutral": [12, -3, 6]}), ("横滚通道失效", {"roll": Reading(quality="invalid")}),
                 ("俯仰超过标尺", {"pitch": 112}))
+    if code == "A31":
+        return (("超过百分之百", {"speeds": [102.3, 114]}), ("单转子无效", {"speeds": [None, 88.1]}),
+                ("切换发动机", {"engine": "R", "rotors": ["Ng"], "speeds": [85],
+                         "limits": [99], "refs": [14000]}))
     return ()

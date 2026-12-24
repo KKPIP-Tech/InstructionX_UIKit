@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A31": ("涡轮转子转速（N1/N2/Ng）", "Turbine speed"),
+    "instrument.A31.engine": ("发动机", "Engine"),
+    "instrument.A31.rotors": ("转子", "Rotors"),
+    "instrument.A31.speeds": ("转速", "Speeds"),
+    "instrument.A31.limits": ("限制", "Limits"),
+    "instrument.A31.refs": ("参考转速", "Refs"),
     "instrument.A30": ("三轴配平指示（TRIM）", "Flight trim"),
     "instrument.A30.pitch": ("俯仰", "Pitch"),
     "instrument.A30.roll": ("横滚", "Roll"),
