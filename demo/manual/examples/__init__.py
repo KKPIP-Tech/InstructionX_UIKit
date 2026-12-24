@@ -59,6 +59,10 @@ class Lesson:
         # 完整脚本附上外部图源及地理样本，不依赖 Demo 的包和资源文件。
         import_provider = "    from demo.instruments.map_provider import BayProvider\n"
         airport_import = "    from demo.instruments.airport_provider import AirportProvider\n"
+        height_import = "    from demo.instruments.terrain import bay_heights\n"
+        include_heights = height_import in source
+        if include_heights:
+            source = source.replace(height_import, "    # 复制完整脚本时附上旧金山湾高程样本。\n")
         include_airport = airport_import in source
         if include_airport:
             source = source.replace(airport_import, "    # 复制完整脚本时一并附上示意图源。\n")
@@ -79,6 +83,9 @@ class Lesson:
                 "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
             )
             code += "\n\n\n" + getsource(_frame).rstrip()
+        if include_heights:
+            from ...instruments.terrain import height_source
+            code += "\n\n\n" + height_source()
         if include_map:
             from ...instruments.map_provider import provider_source
             code += "\n\n\n" + provider_source()
