@@ -156,8 +156,16 @@ def check_m30():
     lab.choices.setCurrentIndex(2)
     assert all(q == -52 for _, _, q, _ in view._pipes) and view._pulse.isActive()
     assert "←" in view._summary()
+    real_clock = view._clock
+    view._clock = lambda: 1.
+    active = grab(view)
+    view._clock = lambda: 1.5
+    assert active != grab(view)
     view.set_reduced_motion(True)
-    assert not view._pulse.isActive() and not grab(view).isNull()
+    still = grab(view)
+    view._clock = lambda: 2.
+    assert not view._pulse.isActive() and grab(view) == still
+    view._clock = real_clock
     view.set_reduced_motion(False)
     view.on_ui_deactivated()
     assert not view._pulse.isActive()

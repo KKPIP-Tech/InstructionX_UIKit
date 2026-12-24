@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit import theme as theme_module
 from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.components import BallastFlowDiagram
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
@@ -137,6 +138,11 @@ def main():
                 pump(args.settle)
                 if key in ("charts", "dashboard_grid"):
                     _settle_charts(window)
+                if key == "ballast_flow_diagram":
+                    # 三次抓图必须在相同动画相位。保留管段与实测方向箭头的全部像素。
+                    diagram = window.findChild(BallastFlowDiagram)
+                    assert diagram is not None and diagram._pulse.isActive()
+                    diagram._clock = lambda: 1.
                 after = _rgba(window, key)
                 theme_module.build_qss = lambda _tokens: legacy
                 try:
