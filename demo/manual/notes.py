@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SourceStatus": {"channel_selected": "点击一行或按上下键查看来源切换记录，回车展开异常原因。选择仅定位问题，不改变当前数据源。"},
     "GnssStatus": {"satellite_selected": "只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。"},
     "AlertList": {"event_changed": "同步报告事件编号及变化前后的状态，确认与解除独立更新。",
                     "event_selected": "选择一个告警编号时发出，不更改来源状态。",

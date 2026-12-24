@@ -635,3 +635,133 @@ class GnssStatus(IndexedSelection, DataInstrument):
         box = QRectF(region.x(), region.bottom()-foot, region.width(), foot)
         p.fillRect(box, ink("primary.subtle"))
         label(p, box, "‹  "+self._selected_info()+"  ›", "text.primary", "sm", weight="medium")
+
+
+class SourceStatus(RecordRows, DataInstrument):
+    """按通道显示来源、接收时已有的时龄和时限。回放时使用宿主的单调时钟。"""
+
+    channel_selected = Signal(str, arguments=["key"])
+    _title = "C04"
+    _fields = {"channels": "record[]"}
+    _defaults = {"age_span": 6, "show_previous": True, "advance_age": False}
+    _limits = {"age_span": (.001, 1e8)}
+    _id_column = "channels"
+    _record_key = "key"
+    _selection_signal = "channel_selected"
+
+    def __init__(self, parent=None, *, clock=None):
+        self._received = None
+        self._supplied = None
+        self._observations = {}
+        super().__init__(parent, clock=clock)
+
+    def _configured(self, previous):
+        super()._configured(previous)
+        self._schedule(self._now())
+        self.update()
+
+    def _changed(self, previous):
+        if self._supplied is not self.data():
+            self._supplied = self.data()
+            stamp = self._channels.readings["channels"].received_at
+            self._received = stamp if stamp is not None else self._now()
+        super()._changed(previous)
+
+    def _sync(self, now, previous, published):
+        super()._sync(now, previous, published)
+        states = {k: self.channel_state(k) for k in self._index}
+        if states != self._observations or published:
+            self._observations = states
+            self._accessible()
+            self.update()
+        elif self._config["advance_age"]:
+            self.update()
+
+    def _schedule(self, now):
+        super()._schedule(now)
+        if not self._config["advance_age"] or not self._running() or self._received is None:
+            return
+        deadlines = []
+        for key in self._index:
+            age, ttl = self._times(key, now)
+            if age is None or ttl is None:
+                continue
+            if self._row_text(key, "state") in ("valid", "suspect") and age < ttl:
+                deadlines.append(ttl-age)
+        if deadlines:
+            delay = max(1, round(min(.2, min(deadlines))*1000))
+            if not self._expiry.isActive() or self._expiry.remainingTime() > delay:
+                self._expiry.start(delay)
+
+    def _times(self, key, now):
+        age, a = self._at(key, "age", "s")
+        ttl, t = self._at(key, "ttl", "s")
+        if a != "valid" or t != "valid" or age < 0 or ttl < 0 or self._received is None:
+            return None, None
+        return (age+max(0., now-self._received) if self._config["advance_age"] else age), ttl
+
+    def channel_state(self, key: str) -> str:
+        """按来源状态、时龄和时限返回指定通道的当前质量。"""
+        if key not in self._index:
+            return self.quality("channels") if self.quality("channels") != "valid" else "missing"
+        state = self._row_text(key, "state", "missing")
+        if state not in ("valid", "suspect", "missing", "stale", "invalid"):
+            return "invalid"
+        if state in ("missing", "stale", "invalid"):
+            return state
+        age, ttl = self._times(key, self._now())
+        if age is None:
+            return "invalid"
+        return "stale" if age >= ttl else state
+
+    def _time_text(self, key):
+        age, ttl = self._times(key, self._now())
+        if age is None:
+            return self._text("blank")
+        return f"{age:.1f} / {ttl:g} "+self._text("unit.s")
+
+    def _reason(self, key):
+        reason = self._row_text(key, "reason", "")
+        previous = self._row_text(key, "previous", "")
+        if previous and self._config["show_previous"]:
+            reason = " · ".join(filter(None, (reason, self._text("previous_source")+" "+previous)))
+        return reason
+
+    def _summary(self):
+        key = self._selected
+        if key is None:
+            return super()._summary()
+        return " · ".join(filter(None, (key, self._row_text(key, "device"), self._time_text(key),
+                                        self._text(self.channel_state(key)), self._reason(key))))
+
+    def _draw_row(self, p, row, key, selected):
+        w = row.width()
+        state = self.channel_state(key)
+        role = "instrument.actual" if state == "valid" else "instrument.draft"
+        name = key+" · "+self._row_text(key, "device")
+        if w < self._compact_width:
+            top = row.adjusted(0, 0, 0, -row.height()/2)
+            label(p, top, name, align=Qt.AlignLeft, weight="semibold")
+            label(p, top.translated(0, top.height()), self._time_text(key)+" · "+self._text(state),
+                  role, align=Qt.AlignLeft)
+            return
+        label(p, row.adjusted(0, 0, -w*.73, 0), name, align=Qt.AlignLeft, weight="medium")
+        strip = QRectF(row.x()+w*.28, row.center().y()-4, w*.34, 8)
+        p.fillRect(strip, ink("border.strong"))
+        age, ttl = self._times(key, self._now())
+        if age is not None:
+            span = self._config["age_span"]
+            bar = min(1., age/span)*strip.width()
+            limit = min(1., ttl/span)*strip.width()
+            p.fillRect(QRectF(strip.x(), strip.y(), bar, strip.height()), ink(role))
+            if ttl <= span:
+                p.setPen(pen("text.primary", 2))
+                x = strip.x()+limit
+                p.drawLine(QPointF(x, strip.y()-5), QPointF(x, strip.bottom()+5))
+        label(p, row.adjusted(w*.63, 0, -w*.15, 0), self._time_text(key), role, weight="medium")
+        label(p, row.adjusted(w*.85, 0, 0, 0), self._text(state), role, align=Qt.AlignRight)
+
+    def _draw_footer(self, p, box):
+        key = self._selected
+        label(p, box, self._summary() if self._expanded else key+"  "+self._reason(key),
+              "text.secondary", "sm", align=Qt.AlignLeft)

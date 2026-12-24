@@ -57,4 +57,8 @@ def alternatives(code, initial):
             ("定位不可用", {"fix": "NO FIX", "used": 0, "accuracy": None, "correction": None,
                        "integrity": "invalid", "satellites": None}),
         )
+    if code == "C04":
+        rows = initial["channels"]
+        return (("航向源切换", {"channels": [dict(rows[0], device="GYRO 3", previous="GYRO 2",
+                                             age=0, state="valid", reason="已切换"), *rows[1:]]}),)
     return ()

@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C04": ("数据源与质量", "Source and channel quality"),
+    "instrument.C04.channels": ("通道列表", "Channels"),
+    "instrument.previous_source": ("上次来源", "Previous source"),
     "instrument.sv_az": ("方位", "Az"),
     "instrument.sv_el": ("仰角", "El"),
     "instrument.C03": ("卫星定位与完整性", "GNSS status"),
