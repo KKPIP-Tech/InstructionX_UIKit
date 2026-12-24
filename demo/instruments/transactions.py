@@ -95,6 +95,12 @@ class IntentHost(QObject):
             payload.update(active=values[1], standby=payload["active"], ident=None, status="TUNED")
         elif self.lab.code == "A26":
             payload.update(code=values[0])
+        elif self.lab.code == "R20":
+            from dataclasses import replace
+            from InstructionX_UIKit.components import Reading
+            for key, value in ((values[0],values[1]),("revision",values[2]+1)):
+                item = payload.get(key)
+                payload[key] = replace(item,value=value) if isinstance(item,Reading) else value
         elif self.lab.code == "A27":
             payload[values[0]] = values[1]
         valid = view.resolve_request(self.request, state, payload if state == "applied" else None)
@@ -110,4 +116,39 @@ class IntentHost(QObject):
     def reset(self):
         self.request = None
         self.arguments = ()
+        self.refresh()
+
+
+class RadarHost(IntentHost):
+    """权限和设备类型仅由 Demo 切换，参数回读走同一个模拟回执入口。"""
+
+    def __init__(self,lab,parent):
+        from InstructionX_UIKit.components import CheckBox,ComboBox
+        self.allow = CheckBox("允许模拟编辑",parent=parent)
+        self.profile = ComboBox(["船用雷达","机载雷达"],parent=parent)
+        self.profile.setAccessibleName("雷达类型")
+        parent.layout().addWidget(flow_row(self.allow,self.profile))
+        super().__init__(lab,parent,lab.view.setting_requested)
+        self.allow.toggled.connect(self._options)
+        self.profile.currentIndexChanged.connect(self._options)
+
+    def reset(self):
+        from PySide6.QtCore import QSignalBlocker
+        with QSignalBlocker(self.allow),QSignalBlocker(self.profile):
+            self.allow.setChecked(self.lab.view.config()["editable"])
+            self.profile.setCurrentIndex(int(self.lab.view.config()["profile"]=="airborne"))
+        super().reset()
+
+    def _options(self):
+        view = self.lab.view
+        profile = ("marine","airborne")[self.profile.currentIndex()]
+        if view.config()["profile"]!=profile:
+            view.reset_stream()
+            view.set_config(profile=profile)
+            if profile=="airborne":
+                view.set_data(dict(device="WX-1",mode="SIM",range=40,gain="AUTO",tilt=1.5,revision=12))
+            else:
+                view.set_data(self.lab.initial)
+        view.set_config(editable=self.allow.isChecked())
+        self.lab._load()
         self.refresh()

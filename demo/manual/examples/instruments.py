@@ -1250,3 +1250,20 @@ def chart_coverage():
                           compiled_scale=500000, view_scale=250000, coverage="partial",
                           cells=[["D-23","D-24"],["D-35",""]],meta=FrameMeta(source="SIM")))
     return view
+
+
+def radar_status_bar():
+    """把雷达设备的模式和参数回读集中显示，区分画面缩放与设备采集量程。
+
+    在交互示例勾选允许模拟编辑。Tab 切换参数，方向键或鼠标编辑，回车提交，Esc 取消草稿。选择模拟回执查看结果。
+
+    右侧为设备回读，底部为待确认值。接收仅表示收到请求。所有设置只在 Demo 内模拟。
+    """
+    from InstructionX_UIKit.components import RadarStatusBar
+
+    view = RadarStatusBar()
+    view.resize(628, 278)
+    view.set_config(profile="marine", editable=False)
+    view.set_data(dict(device="RAD-2",mode="SIM",range=6,gain="AUTO",sea=28,rain=12,revision=9))
+    view.setting_requested.connect(lambda key,value,rev: print("本地设置请求",key,value,rev))
+    return view

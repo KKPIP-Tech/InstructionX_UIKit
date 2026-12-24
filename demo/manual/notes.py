@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "RadarStatusBar": {"setting_requested": "只读关闭并提交有效草稿后，发送参数键、目标值与当前设备版本。"},
     "TargetTrailLayer": {"history_selected": "方向键在历史点间移动，空格暂停局部查看。切换参考时重建路径，避免形成跨段假轨迹。"},
     "ChartCoverage": {"cell_selected": "点击图幅行或按回车查看图源和更新记录。切换图幅时保持视口中心，等待引擎返回。"},
     "NauticalChartView": {"viewport_changed": "手动改变视野后发出版本号、中心纬经度与比例尺分母，外部设值不发信号。"},
