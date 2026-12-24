@@ -149,6 +149,8 @@ class Lab:
     def _on_simulation(self):
         if not self.playback:
             self.view.set_config(**self.initial_config)
+            if self.code in ("R21", "R22", "R23") and self.view.is_frozen():
+                self.view.set_frozen(False)
         if self.scenarios:
             with QSignalBlocker(self.choices):
                 self.choices.setCurrentIndex(0)

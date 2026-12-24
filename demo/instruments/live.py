@@ -47,6 +47,7 @@ class LiveBar(QWidget):
         self.running = bool(T("duration.fast"))
         self.manual = False
         self._first = True
+        self._measure = hasattr(view, "is_frozen")
         set_property(self, "role", "plain")
         self.toggle = Button(parent=self)
         self.toggle.clicked.connect(self._toggle)
@@ -133,7 +134,9 @@ class LiveBar(QWidget):
         if self._first:
             self._first = False
             self.started.emit()
-        self._publish(self._build(self.seconds))
+        packet = self._build(self.seconds)
+        if packet is not None:
+            self._publish(packet)
 
     def _tick(self):
         if not self.running or not self._visible():
@@ -195,6 +198,13 @@ class LiveBar(QWidget):
         super().hideEvent(event)
 
     def eventFilter(self, obj, event):
+        if obj is getattr(self, "view", None) and self._measure and self.running:
+            if (event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton
+                    or event.type() == QEvent.KeyPress and event.key() in
+                    (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter)):
+                # 选取采样点后保留对应时间窗。空格仍演示控件冻结与最新帧分离。
+                if not obj.is_frozen():
+                    self.pause()
         if obj is getattr(self, "_editor", None) and event.type() == QEvent.FocusIn:
             if self.running and event.reason() in (Qt.MouseFocusReason, Qt.TabFocusReason, Qt.BacktabFocusReason):
                 self.pause()
