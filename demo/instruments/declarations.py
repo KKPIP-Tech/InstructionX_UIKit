@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "CourseDeviation.set_data": "source:str, course:deg, deviation:float, full:float, unit:str, flag:str",
     "AirDataVector.set_frame": "tas:kt, gs:kt, wind_from:deg?, wind_speed:kt, reference:str, heading:deg",
     "RadioAltimeter.set_data": "height:ft, sensor:str, in_range:bool",
     "AngleOfAttack.set_data": "angle:deg?, ratio:float?, config_id:str, probe:str",

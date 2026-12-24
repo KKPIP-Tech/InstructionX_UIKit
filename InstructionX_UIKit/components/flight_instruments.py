@@ -506,6 +506,19 @@ class TurnCoordinator(DataInstrument):
             readout(self, p, cell, key, wide=wide, role="instrument.draft" if key == "slip" else "instrument.actual")
 
 
+def _course_fraction(view):
+    deviation, full, unit = (view._value(k, trusted=True) for k in ("deviation", "full", "unit"))
+    if (deviation is None or not full or full <= 0 or not unit or not view._value("source", trusted=True)
+            or view._value("course", trusted=True) is None
+            or view._value("flag", trusted=True) in (None, "", "OFF", "INVALID")):
+        return None
+    for field in ("deviation", "full"):
+        declared = view._channels.readings[field].unit
+        if declared and declared != unit and {unit, declared} != {"deg", "°"}:
+            return None
+    return deviation / full
+
+
 class HSI(Compass):
     """水平态势指示器。偏差单位与满偏量由同一导航源提供，航向独立。"""
 
@@ -530,15 +543,7 @@ class HSI(Compass):
 
     def deviation_fraction(self) -> float | None:
         """读取有符号的满偏比例。数值不截断，仅活动杆停在满偏位置。"""
-        deviation, full, unit = (self._value(k, trusted=True) for k in ("deviation", "full", "unit"))
-        if (self.angle_difference() is None or deviation is None or not full or full <= 0
-                or not unit or self._value("flag", trusted=True) in (None, "", "OFF", "INVALID")):
-            return None
-        for field in ("deviation", "full"):
-            declared = self._channels.readings[field].unit
-            if declared and declared != unit and {unit, declared} != {"deg", "°"}:
-                return None
-        return deviation / full
+        return _course_fraction(self) if self.angle_difference() is not None else None
 
     def _summary(self):
         return DataInstrument._summary(self)
@@ -1201,3 +1206,101 @@ class AirDataVector(PanelInstrument):
             p.fillRect(tag.adjusted(2, 14, -2, -14), ink("bg.muted"))
             label(p, tag, f"{round(heading+origin)%360:03}"+self._unit("heading"),
                   "text.primary", "sm", weight="medium")
+
+
+class CourseDeviation(DataInstrument):
+    """独立航道偏差表。针位只按当前导航源的单位与满偏量解释。"""
+
+    _title = "A17"
+    _fields = {"source": "str", "course": "deg", "deviation": "float", "full": "float", "unit": "str", "flag": "str"}
+    _defaults = {"dots_each_side": 5, "show_flag": True}
+    _limits = {"dots_each_side": (1, 16)}
+    _minimum = (234, 160)
+    _preferred = (552, 230)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._hover = False
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        if type(candidate["dots_each_side"]) is not int:
+            raise ValueError("每侧点数须为整数")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def deviation_fraction(self) -> float | None:
+        """返回带符号的实际满偏比例，无法确定来源、量程或单位时返回 None。"""
+        return _course_fraction(self)
+
+    def _suffix(self):
+        unit = self._value("unit")
+        return self._text("unit.deg", "°") if unit in ("deg", "°") else " "+(unit or self._text("blank"))
+
+    def _dot_text(self):
+        if self.deviation_fraction() is None:
+            return self._text("blank")
+        dot = self._value("full")/self._config["dots_each_side"]
+        return self._text("per_dot")+" "+f"{dot:g}"+self._suffix()
+
+    def _summary(self):
+        return super()._summary()+" · "+self._dot_text()
+
+    def _geometry(self):
+        center = QPointF(self.width()/2, self.height()*.47)
+        half = center.x()-max(48, self.width()*.11)
+        f = self.deviation_fraction()
+        return center, half, None if f is None else center.x()+half*min(1, max(-1, f))
+
+    def mouseMoveEvent(self, event):
+        center, half, x = self._geometry()
+        self._hover = x is not None and abs(x-event.position().x()) <= self._hit_size()/2
+        self.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def _draw(self, p, area):
+        center, half, x = self._geometry()
+        h = min(48, area.height()*.2)
+        n = self._config["dots_each_side"]
+        top = QRectF(14, 6, area.width()-28, 30)
+        info = self._format("source")
+        if self._config["show_flag"]:
+            info += "  ·  "+self._format("flag")
+        label(p, top.adjusted(0, 0, -top.width()*.4, 0), info, "instrument.actual",
+              align=Qt.AlignLeft, weight="semibold")
+        label(p, top.adjusted(top.width()*.6, 0, 0, 0), self._name("course")+" "+self._format("course"),
+              align=Qt.AlignRight, weight="medium")
+        y = center.y()
+        for sign, key in ((-1, "left"), (1, "right")):
+            left = center.x()+sign*half
+            label(p, disc(QPointF(left+sign*28, y), 17), self._text(key), scale="sm")
+            if x is not None:
+                offset = -sign*38 if abs(x-left) < 34 else 0
+                label(p, QRectF(left-40+offset, y+16, 80, 22), f"{sign*self._value('full'):+g}"+self._suffix(),
+                      "text.secondary", "sm")
+        p.setPen(pen("instrument.grid"))
+        p.drawLine(center-QPointF(half+8, 0), center+QPointF(half+8, 0))
+        p.setBrush(ink("bg.base"))
+        p.setPen(pen("text.secondary", 1.5))
+        for i in range(-n, n+1):
+            r = min(3., half/n*.22) if i else min(13., half/n*.44)
+            p.drawEllipse(disc(center+QPointF(i*half/n, 0), max(1, r)))
+        if x is not None:
+            p.setPen(pen("instrument.actual", 3.5))
+            p.drawLine(QPointF(x, y-h), QPointF(x, y+h))
+            if abs(self.deviation_fraction()) > 1:
+                right = self.deviation_fraction() > 0
+                marker(p, QPointF(x+(12 if right else -12), y), 270 if right else 90, 0, 5)
+            text = f"{self._value('deviation'):+g}"+self._suffix()
+            if self.hasFocus() or self._hover:
+                text += "  ·  "+self._dot_text()
+        else:
+            text = next((self._text(self.quality(k)) for k in self._fields if self.quality(k) != "valid"),
+                        self._text("invalid"))
+        label(p, QRectF(4, area.height()-38, area.width()-8, 34), text,
+              "instrument.actual" if x is not None else "text.primary", "title.sm", weight="semibold")

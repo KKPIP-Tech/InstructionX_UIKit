@@ -70,4 +70,7 @@ def alternatives(code, initial):
     if code == "A14":
         return (("静风", {"wind_speed": 0, "wind_from": None}), ("正东来风", {"wind_from": 90}),
                 ("失去北向基准", {"reference": None}), ("航向失效", {"heading": Reading(quality="invalid")}))
+    if code == "A17":
+        return (("卫星导航", {"source": "GNSS", "flag": "TO", "unit": "NM", "full": 1, "deviation": -.25}),
+                ("右偏越界", {"deviation": 14}), ("背台", {"flag": "FROM"}), ("导航失效", {"flag": "OFF"}))
     return ()

@@ -701,3 +701,19 @@ def air_data_vector():
     view.set_frame({"tas": 152, "gs": 141, "wind_from": 35, "wind_speed": 18,
                     "reference": "T", "heading": 82})
     return view
+
+
+def course_deviation():
+    """读取相对选定航道的横向偏差，区分向台、背台和无有效指示。
+
+    只读。悬停偏差针或按 Tab 聚焦时展开每点偏差及当前单位。越界时在对应侧保留箭头。
+
+    切换 VOR 和卫星导航源时同步更换偏差单位、满偏量和标志。
+    """
+    from InstructionX_UIKit.components import CourseDeviation
+
+    view = CourseDeviation()
+    view.resize(550, 216)
+    view.set_config(dots_each_side=5, show_flag=True)
+    view.set_data({"source": "VOR1", "course": 100, "deviation": 2, "full": 10, "unit": "deg", "flag": "TO"})
+    return view
