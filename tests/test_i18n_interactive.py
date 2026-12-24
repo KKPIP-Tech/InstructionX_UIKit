@@ -17,6 +17,7 @@ from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
 from tests.perf.qt_window_check import checked_callbacks
+from InstructionX_UIKit.components import DotFlow
 from InstructionX_UIKit.components import Attachment, AttachmentComposer, Button
 
 
@@ -82,7 +83,37 @@ def check_composer():
     print("[通过] 附件名称、草稿、模型和模式不被替换，工具栏自定义控件保持原样")
 
 
+def check_dot_flow():
+    steps = [f"步骤{i}" for i in range(7)]
+    flow = DotFlow(steps, reduced_motion=True)
+    flow.resize(420, 450)
+    flow.set_step(5, progress=0.52, elapsed=1.5, message="运行中", timestamp="03:00")
+    flow.set_paused(True)
+    events = []
+    flow.status_changed.connect(events.append)
+    flow.progress_changed.connect(events.append)
+    set_language("en_US", root=flow)
+    assert flow._fold.text() == "Show earlier steps (2)"
+    assert flow._fold.accessibleName() == flow._fold.text()
+    flow.set_history_expanded(True)
+    set_translations({"dot_flow.collapse": "Last {count}", "dot_flow.elapsed": "{seconds} sec"}, root=flow)
+    assert flow._fold.text() == "Last 3" and flow._display_seconds == "1 sec"
+    assert flow.progress() == 0.52 and flow.is_paused() and not events
+    flow.set_presentation("timeline")
+    assert not flow.grab().isNull() and flow._track.accessibleName() == "Step timeline"
+    flow.fail("来自业务")
+    assert flow.accessibleName() == "步骤5, failed" and flow.log()[1] == "来自业务"
+    flow.set_step(6)
+    flow.finish(total=9.5)
+    set_translations({"dot_flow.done": "OK", "dot_flow.duration": "{seconds:.1f} sec"}, root=flow)
+    assert flow.accessibleName() == "OK" and flow._display_seconds == "9.5 sec"
+    assert flow.current_step() == 6 and flow.history_expanded()
+    delete(flow)
+    print("[通过] 步骤历史、暂停、耗时与完成状态保持，业务日志不变")
+
+
 def main():
+    check_dot_flow()
     check_composer()
     check_hold_and_budget()
 
