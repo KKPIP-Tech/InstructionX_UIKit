@@ -3464,7 +3464,7 @@ class ForwardSonar(sonar.SonarViewport, sonar.SonarHistory):
             label(p, line.translated(0, 30), self._info(), weight="medium")
 
 
-class SideScanSonar(sonar.SonarHistory):
+class SideScanSonar(sonar.SonarViewport, sonar.SonarHistory):
     """时间行对齐的侧扫回波。原始列从换能器向外增加，左舷显示在左侧。"""
 
     sample_selected = Signal(str, int, float, arguments=["side", "column", "slant_m"])
@@ -3608,13 +3608,26 @@ class SideScanSonar(sonar.SonarHistory):
         return "   ·   ".join(filter(None, (self._text("trail_freeze") if self.is_frozen() else "",
                                           self._info())))
 
-    def _raster(self, p):
+    def _sections(self, dpr):
         palette = sonar.AMBER if self._config["palette"] == "amber" else None
-        dpr = self.devicePixelRatioF()
+        boxes = self._boxes()
+        if not any(box.isEmpty() for box in boxes.values()):
+            down = self._config["time_axis"] == "down"
+            return tuple(self._scan.section(box, dpr, side, down, palette)
+                         for side, box in boxes.items() if side in self._scan.sides)
+
+    def _marks_key(self):
+        data = self._scan
+        if data is not None and self._selection is None:
+            return self._side, self._info(), self.is_frozen(), data.distance, tuple(data.sides)
+
+    def _raster(self, p):
+        if self._viewport is None:
+            dpr = self.devicePixelRatioF()
+            for section in self._sections(dpr):
+                section.paint(p, dpr)
         for side, box in self._boxes().items():
-            if side in self._scan.sides:
-                self._scan.section(box, dpr, side, self._config["time_axis"] == "down", palette).paint(p, dpr)
-            else:
+            if side not in self._scan.sides:
                 p.fillRect(box, ink("bg.muted"))
                 label(p, box, self._text("scan_"+side+"_gap"), "text.secondary", weight="medium")
 
