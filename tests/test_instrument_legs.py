@@ -20,7 +20,7 @@ from shiboken6 import delete
 from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
 from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit.components import Reading
-from demo.instruments.catalog import _create
+from tests.instrument_page import paused_page as _create
 from demo.instruments.page import Playback
 from tests.perf.qt_window_check import checked_callbacks
 
