@@ -12,7 +12,7 @@ from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
 from ..pages import NAV, NEW_COMPONENTS
-from .catalog import groups
+from .catalog import groups, sections
 from .search import find_symbols, normalized
 from .primitives import Link, Rule, column, icon, ink, label
 
@@ -23,7 +23,10 @@ _ALIASES = {
     "trace_waterfall": ("009", "调用链", "瀑布图"),
     "attachment_composer": ("010", "附件输入", "附件编辑器"),
     "dot_flow": ("006", "点阵进度", "步骤流"),
-    "line_primitive": ("QRhi 折线图元",),
+    "line_primitive": ("QRhi 折线图元", "图表与图元", "折线原型"),
+    "charts": ("图表与图元",),
+    "blueprint": ("蓝图", "蓝图编辑器", "节点编辑器"),
+    "i18n": ("翻译", "界面文字", "本地化", "internationalization", "localization"),
     "tooltip": ("Tooltip",),
 }
 
@@ -167,6 +170,7 @@ class Sidebar(QFrame):
         set_property(self, "role", "sidebar")
         self._items = {}
         self._categories = []
+        self._category_topics = {}
         self._headers = {}
         self._expanded = set()
         self._current = None
@@ -203,6 +207,14 @@ class Sidebar(QFrame):
         self._list.addSpacing(T("space.2"))
         titles = {key: title for _, _, pages in NAV for key, title, _ in pages}
         for group in groups().values():
+            keys = frozenset(item.key for item in group.topics)
+            for term in (group.key, group.title):
+                self._category_topics[normalized(term)] = keys
+            if group.key == "advanced":
+                self._category_topics["advancedcomponents"] = keys
+                for key, title, items in sections(group):
+                    for term in (key, title):
+                        self._category_topics[normalized(term)] = frozenset(item.key for item in items)
             header = _Header(self._content, group)
             header.navigate_requested.connect(self._show_group)
             header.fold_requested.connect(self._toggle)
@@ -235,7 +247,7 @@ class Sidebar(QFrame):
         pad = T("layout.gutter")
         layout.setContentsMargins(pad, T("space.4"), pad, T("space.1"))
         edit = self._search = QLineEdit(host)
-        edit.setPlaceholderText("搜索组件、方法或信号")
+        edit.setPlaceholderText("搜索分类、组件或接口")
         edit.setAccessibleName("搜索手册，回车打开结果")
         edit.setClearButtonEnabled(True)
         edit.setFocusPolicy(Qt.ClickFocus)
@@ -307,7 +319,9 @@ class Sidebar(QFrame):
         self._rule.setVisible(not query)
         for link in self._shortcuts.values():
             link.setVisible(not query or query in link.text())
-        matches = find_symbols(value) if value and not by_release else {}
+        # 分类名和分区名精确命中时不启动 API 索引，也不混入同名成员。
+        category = self._category_topics.get(value)
+        matches = find_symbols(value) if value and not by_release and category is None else {}
         if any(value in item._aliases for item in self._items.values()):
             # 同时保留 Tree 与图表 tree 等同名的精确结果。
             matches = {key: hit for key, hit in matches.items()
@@ -322,6 +336,8 @@ class Sidebar(QFrame):
                     show = open_group
                 elif by_release:
                     show = item._page_key in NEW_COMPONENTS
+                elif category is not None:
+                    show = item._page_key in category
                 else:
                     show = group_hit or bool(value and any(value in a for a in item._aliases))
                 match = matches.get(item._page_key) if not show else None

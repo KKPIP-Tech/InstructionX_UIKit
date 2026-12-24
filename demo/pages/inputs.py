@@ -495,32 +495,3 @@ def create_form_page() -> QWidget:
     s.layout().addWidget(hint_label("必填星号 + 校验错误提示行；上方邮箱故意填写非法值以展示错误态。",
                                     role="tertiary"))
     return make_page("FormLayout 表单", "必填星号、错误提示行与整表校验。", [s])
-
-
-#: 输入组件页注册表：(导航键, 标题, 页面工厂)
-INPUT_PAGES = [
-    ("button", "Button 按钮", create_button_page),
-    ("icon_button", "IconButton 图标按钮", create_icon_button_page),
-    ("hold_to_button", "HoldToButton 长按操作按钮", create_hold_to_button_page),
-    ("checkbox", "CheckBox 复选框", create_checkbox_page),
-    ("radio", "RadioButton 单选框", create_radio_page),
-    ("switch", "Switch 开关", create_switch_page),
-    ("line_edit", "LineEdit 输入框", create_line_edit_page),
-    ("text_area", "TextArea 文本域", create_text_area_page),
-    ("attachment_composer", "AttachmentComposer 附件编辑器", create_composer_page),
-    ("spin_box", "SpinBox 数字框", create_spin_box_page),
-    ("double_spin_box", "DoubleSpinBox 小数框", create_double_spin_box_page),
-    ("combo_box", "ComboBox 下拉框", create_combo_box_page),
-    ("slider", "Slider 滑块", create_slider_page),
-    ("budget_slider", "BudgetSliderGroup 预算滑块组", create_budget_slider_page),
-    ("date_picker", "DatePicker 日期", create_date_picker_page),
-    ("time_picker", "TimePicker 时间", create_time_picker_page),
-    ("rating", "Rating 评分", create_rating_page),
-    ("color_picker", "ColorPicker 颜色", create_color_picker_page),
-    ("auto_complete", "AutoComplete 自动完成", create_auto_complete_page),
-    ("cascader", "Cascader 级联选择", create_cascader_page),
-    ("transfer", "Transfer 穿梭框", create_transfer_page),
-    ("upload", "UploadWidget 上传", create_upload_page),
-    ("segmented", "SegmentedControl 分段", create_segmented_page),
-    ("form", "FormLayout 表单", create_form_page),
-]
