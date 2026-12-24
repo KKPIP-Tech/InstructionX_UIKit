@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M33": ("艏艉吃水与纵倾", "Draft and trim"),
+    "instrument.M33.forward": ("艏吃水", "Forward"),
+    "instrument.M33.midship": ("舯吃水", "Midship"),
+    "instrument.M33.aft": ("艉吃水", "Aft"),
+    "instrument.M33.trim": ("纵倾", "Trim"),
+    "instrument.M33.positive": ("正方向", "Positive"),
+    "instrument.trim_aft": ("艉倾", "By stern"),
+    "instrument.trim_forward": ("艏倾", "By bow"),
+    "instrument.trim_even": ("平浮", "Even keel"),
     "instrument.M31": ("舱底水监测", "Bilge monitor"),
     "instrument.M31.space": ("舱位", "Space"),
     "instrument.M31.high": ("高位开关", "High"),

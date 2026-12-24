@@ -1756,3 +1756,19 @@ def bilge_monitor():
     view.set_config(show_section=True, scale_cm=60, spaces=("ER1", "ER2"))
     view.set_data(dict(space="ER1", high=True, level=42, pump="running", pump_fault=False))
     return view
+
+
+def draft_and_trim():
+    """比较船艏、船中和船艉的吃水，读出艏艉吃水差并核对船舶纵倾方向。
+
+    点击水尺或用左右键查看测点和最近读数。切换测点时纵倾正负约定保持可见，不更改校准值。
+
+    明确艏倾或艉倾。切换测点不改变符号定义，缺失艉吃水时不推算纵倾。
+    """
+    from InstructionX_UIKit.components import DraftAndTrim
+
+    view = DraftAndTrim()
+    view.resize(610, 294)
+    view.set_config(digits=2, show_midship=True)
+    view.set_data(dict(forward=5.8, midship=6.1, aft=6.4, trim=0.6, positive="aft"))
+    return view

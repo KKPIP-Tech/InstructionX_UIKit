@@ -274,4 +274,7 @@ def alternatives(code, initial):
     if code == "M31":
         return (("仅开关反馈", {"space": "ER2", "level": None, "pump": "stopped"}),
                 ("泵故障", {"pump": "stopped", "pump_fault": True}), ("高位信号未知", {"high": None}))
+    if code == "M33":
+        return (("艏倾为正", {"positive": "forward", "trim": -.6}), ("艉水尺缺测", {"aft": None, "trim": None}),
+                ("艏倾", {"aft": 5.8, "forward": 6.4, "trim": -.6}))
     return ()
