@@ -94,7 +94,7 @@ class RudderAngle(DataInstrument):
     rudder_changed = Signal(str, arguments=["rudder_id"])
     _title = "M04"
     _fields = {"actual": "deg", "ordered": "deg?", "rudder_id": "str"}
-    _defaults = {"port_limit": 35, "starboard_limit": 35, "rudder_ids": ()}
+    _defaults = {"port_limit": 35, "starboard_limit": 35, "rudder_ids": (), "show_order": True}
     _limits = {"port_limit": (.1, 180), "starboard_limit": (.1, 180)}
     _preferred = (420, 186)
     _minimum = (224, 112)
@@ -148,10 +148,18 @@ class RudderAngle(DataInstrument):
         p.drawRoundedRect(tab, T("radius.md"), T("radius.md"))
         label(p, tab, self._name("rudder_id") + " " + self._format("rudder_id"),
               "instrument.actual", "sm", weight="medium")
+        fields = ("actual", "ordered") if self._config["show_order"] else ("actual",)
+        if area.height() < 96 and area.width() >= 360:
+            width = (area.width()-tab.right()) / len(fields)
+            for i, field in enumerate(fields):
+                box = QRectF(tab.right()+i*width, 0, width, area.height())
+                readout(self, p, box, field, wide=False,
+                        role="instrument.selected" if i else "instrument.actual")
+            return
         compact = area.width() < 320 or area.height() < tab.bottom() + 130
         if compact:
             h = (area.height() - tab.bottom() - 4) / 2
-            for i, field in enumerate(("actual", "ordered")):
+            for i, field in enumerate(fields):
                 box = QRectF(12, tab.bottom() + 2 + i*h, area.width() - 24, h)
                 label(p, box, self._name(field), "text.secondary", "sm", align=Qt.AlignLeft)
                 value = self._format(field) if self.quality(field) == "valid" else self._text(self.quality(field))
@@ -183,7 +191,7 @@ class RudderAngle(DataInstrument):
         p.setPen(pen("text.primary", 2))
         p.drawLine(QPointF(center, y - 18), QPointF(center, y + 12))
         label(p, QRectF(center - 14, y + 18, 28, 20), "0", "text.secondary", "xs")
-        for i, field in enumerate(("actual", "ordered")):
+        for i, field in enumerate(fields):
             value = self._value(field)
             role = "instrument.selected" if i else "instrument.actual"
             if value is not None:
@@ -250,6 +258,13 @@ class MarineSpeed(DataInstrument):
 
     def _draw(self, p, area):
         gap = T("layout.gutter")
+        if area.height() < 130:
+            w = area.width() / 2
+            for i, (field, source) in enumerate(self._paired):
+                cell = QRectF(i*w, 0, w, area.height())
+                readout(self, p, cell, field, wide=False, role="primary" if i else "instrument.actual",
+                        caption=self._format(source) if i == self._inspect else self._name(field))
+            return
         row_height = area.height() / 2
         upper = self._config["max_kn"]
         for i, (key, device) in enumerate(self._paired):
@@ -488,7 +503,7 @@ class SteeringMode(DataInstrument):
     feedback_inspected = Signal(str, arguments=["mode"])
     _title = "M06"
     _fields = {"mode": "str", "control_source": "str", "active_target": "deg?", "target_type": "str", "feedback_at": "datetime"}
-    _defaults = {"show_station": True, "time_zone": "UTC"}
+    _defaults = {"show_station": True, "time_zone": "UTC", "compact_bar": False}
     _preferred = (488, 200)
     _minimum = (224, 170)
     _modes = {"manual": "manual", "heading": "heading_hold", "track": "track_hold"}
@@ -539,6 +554,14 @@ class SteeringMode(DataInstrument):
         keys = ("mode", "active_target", "control_source", "feedback_at")
         if not self._config["show_station"]:
             keys = tuple(k for k in keys if k != "control_source")
+        if self._config["compact_bar"]:
+            width = rect.width()/len(keys)
+            for i, key in enumerate(keys):
+                box = QRectF(rect.left()+width*i, rect.top(), width, rect.height())
+                label(p, box, self._format(key), "instrument.actual" if key == "mode"
+                      else "instrument.selected" if key == "active_target" else "text.primary",
+                      "md", weight="semibold")
+            return
         compact = rect.width() < 390
         h = min(self._hit_size(), rect.height()*.26)
         if not compact:

@@ -331,3 +331,29 @@ def six_pack():
     )
     view.set_frame(frame)
     return view
+
+
+def conning_display():
+    """同时比较船首向、实际航迹和保持目标，结合双航速、转向率、舵角与水深观察船体响应。
+
+    只读。点选罗盘标记或按左右键轮换查看方向来源，焦点随标记移动。点击模式栏只查看控制来源。
+
+    同屏同时看清实测、选定值和指令。定位断流仅撤受影响通道。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import ConningDisplay, VesselFrame
+
+    view = ConningDisplay()
+    view.resize(960, 600)
+    view.set_config(orientation="heading_up", show_order=True)
+    view.set_frame(VesselFrame(
+        heading={"heading": 84, "course_over_ground": 97, "heading_ref": "T", "course_ref": "T"},
+        speed={"speed_over_ground": 8.4, "speed_through_water": 7.1,
+               "sog_source": "GNSS", "stw_source": "LOG"},
+        turn={"rate_of_turn": 12, "derived": False},
+        rudder={"actual": 6, "ordered": 10, "rudder_id": "R1"},
+        depth={"depth": 3.2, "reference": "transducer", "transducer_id": "TX1"},
+        steering={"mode": "heading", "control_source": "驾驶台", "active_target": 90,
+                  "target_type": "HDG_T", "feedback_at": datetime(2026, 1, 1, 14, 32, 8, tzinfo=timezone.utc)},
+    ))
+    return view
