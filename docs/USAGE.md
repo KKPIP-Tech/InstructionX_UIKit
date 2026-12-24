@@ -3099,8 +3099,8 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
  "data": [[25.3, 62.0, 80], [31.2, 78.5, 42]]}        # [气温, 湿度, AQI]
 
 # effectScatter 涟漪散点：QTimer 驱动扩散圆
-{"type": "effectScatter", "name": "热门签到城市", "symbolSize": 12,
- "rippleEffect": {"period": 3, "scale": 2.6}, "data": [[116, 40], [121, 31]]}
+{"type": "effectScatter", "name": "湾区样本点", "symbolSize": 12,
+ "rippleEffect": {"period": 3, "scale": 2.6}, "data": [[-122.28171, 37.87727], [-121.9912, 37.55633]]}
 
 # candlestick K线（OHLC，红涨绿跌，colorUp/colorDown 可覆盖）
 {"type": "candlestick", "name": "示例股价",
