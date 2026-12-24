@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid as _shiboken_is_valid
 
+from ..i18n import bind_default, bind_text, default_text, tr, watch
 from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
 from ..tokens import TokenState
@@ -106,14 +107,6 @@ _PILL_HEIGHT = _INPUT_HEIGHTS["md"]
 _PILL_PAD_X = _pad_gutter
 #: rebalance 收敛轮数上限（夹取→再分配，实测数轮内收敛）
 _REBALANCE_ROUNDS = 8
-
-#: 固定文案（蓝本 BudgetStrings 的通用化默认值）
-_STR_SUB = "{count} 项 · 合计上限 {cap}"
-_STR_REMAINING = "剩余 {value}"
-_STR_TIP_CURRENT = "当前 {value} / 上限 {maximum}"
-_STR_TIP_MORE = "还能再加 {room}{suffix}"
-_STR_TIP_MAX = "已达该项自身上限"
-_STR_TIP_EMPTY = "合计已达上限，无法再增加"
 
 
 # ---------------------------------------------------------------------------
@@ -876,13 +869,12 @@ class _BudgetRow(QWidget):
         room = (slider.wall_units() - slider.value()) / slider._scale
         room_text = self._num_text(room)
         if room <= 1e-9:
-            tail = (_STR_TIP_MAX
-                    if slider.real_value >= slider.real_maximum()
-                    else _STR_TIP_EMPTY)
+            tail = tr(self, "budget.maximum" if slider.real_value >= slider.real_maximum()
+                      else "budget.exhausted")
         else:
-            tail = _STR_TIP_MORE.format(room=room_text, suffix=self._suffix)
+            tail = tr(self, "budget.more", room=room_text, suffix=self._suffix)
         text = (f"{self._label_text}\n"
-                + _STR_TIP_CURRENT.format(
+                + tr(self, "budget.current",
                     value=slider.text_for(slider.value()),
                     maximum=slider.text_for(slider.maximum()))
                 + f"\n{tail}")
@@ -1130,7 +1122,7 @@ class _BudgetSummary(QFrame):
         self.total_label = QLabel("0")
         self.total_label.setFont(
             _font(theme, theme.fs_display, QFont.Weight.Bold))
-        self.cap_label = QLabel("/ 0")
+        self.cap_label = QLabel(self)
         self.cap_label.setFont(_font(theme, theme.fs_label))
         self.cap_label.setProperty("role", "secondary")
         self.cap_label.setAlignment(
@@ -1174,12 +1166,11 @@ class _BudgetSummary(QFrame):
         self.total_label.setText(format_number(total))
         self.total_label.setStyleSheet(
             f"color:{number_color};background:transparent;")
-        self.cap_label.setText(f"/ {format_number(cap)}")
+        self.cap_label.setText(tr(self, "budget.cap", cap=format_number(cap)))
         self.pill.set_state(
-            _STR_REMAINING.format(value=format_number(remaining)),
+            tr(self, "budget.remaining", value=format_number(remaining)),
             state_color)
-        self.sub_label.setText(_STR_SUB.format(
-            count=len(rows), cap=format_number(cap)))
+        self.sub_label.setText(tr(self, "budget.summary", count=len(rows), cap=format_number(cap)))
         if cap > 0:
             segments = [(row.row_color_hex, max(0.0, row.value) / cap)
                         for row in rows]
@@ -1222,7 +1213,7 @@ class BudgetSliderGroup(QFrame):
     budgetChanged = Signal(float, float, float)
     limitReached = Signal(int)
 
-    def __init__(self, title: str = "预算分配",
+    def __init__(self, title: str = default_text("budget.title"),
                  specs: Optional[Sequence[BudgetSpec]] = None,
                  cap: Optional[float] = None, framed: bool = True,
                  parent: Optional[QWidget] = None) -> None:
@@ -1249,7 +1240,8 @@ class BudgetSliderGroup(QFrame):
 
         self._title_label: Optional[QLabel] = None
         if title:
-            self._title_label = QLabel(title, self)
+            self._title_label = QLabel(self)
+            bind_default(self._title_label, title)
             self._title_label.setContentsMargins(_pad_card, _pad_card_top,
                                                   _pad_card, int(T("space.05")))
             self._apply_title_font()
@@ -1278,6 +1270,14 @@ class BudgetSliderGroup(QFrame):
             self.set_cap(cap)
         self._update_placeholder()
         self._recompute()
+
+        watch(self)
+
+    def _retranslate(self):
+        # 仅刷新读数和提示，不在语言切换时重分配各行预算。
+        for row in self._rows:
+            row._update_tooltip()
+        self.summary.update_state(self.total, self.cap, self.remaining, self._rows, self._precision())
 
     # ---------------- 构建 ----------------
 
@@ -1495,7 +1495,8 @@ class BudgetSliderGroup(QFrame):
                 self._placeholder.deleteLater()
                 self._placeholder = None
         elif self._placeholder is None:
-            placeholder = QLabel("暂无滑块项", self._rows_host)
+            placeholder = QLabel(self._rows_host)
+            bind_text(placeholder, "budget.empty")
             placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
             placeholder.setProperty("role", "tertiary")
             placeholder.setFont(
