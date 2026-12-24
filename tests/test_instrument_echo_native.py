@@ -251,6 +251,51 @@ def check_navigation(app):
     print("[通过] B04 气象叠层、无覆盖、过期撤图、混合方向和两种面板宽度")
 
 
+def check_turning(app):
+    """在同一设备的原生客户区比较局部更新和完整重画，包括跨北、变号与隐藏侧栏。"""
+    from PySide6.QtCore import QEvent, QObject
+    from InstructionX_UIKit.components import MarineRadar, EchoFrame
+    from demo.instruments.scans import marine
+
+    class Inspect(QObject):
+        partial = 0
+
+        def eventFilter(self, watched, event):
+            if event.type() == QEvent.Paint and not event.region().contains(watched.rect().topLeft()):
+                self.partial += 1
+            return False
+
+    w = MarineRadar()
+    passive(w)
+    w.setWindowFlag(Qt.FramelessWindowHint)
+    w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    w.setScreen(app.primaryScreen())
+    w.resize(953, 554)
+    data = EchoFrame(marine())
+    w.set_echo_frame(data)
+    w.show()
+    assert QTest.qWaitForWindowExposed(w, 4000)
+    QTest.qWait(140)
+    counter = Inspect(w)
+    w._foreground.installEventFilter(counter)
+    for n, heading in enumerate((90, 87, 315, 0, 1, 179, 180, 196, 270, 311, 359, 1, 303, None, 16)):
+        if n == 8:
+            w.resize(438, 416)
+            QTest.qWait(90)
+        w.set_echo_frame(dict(data, heading=((heading or 0)+90) % 360))
+        w.set_echo_frame(dict(data, heading=heading, intensity=np.roll(data["intensity"], n, axis=1),
+                              scan_id="A" if n > 8 else "WX"))
+        QTest.qWait(75)
+        assert w._viewport._state.uploaded is w._grid
+        actual = pixels(_client(w))
+        w._invalidate()
+        QTest.qWait(75)
+        assert np.array_equal(actual, pixels(_client(w))), heading
+    assert counter.partial >= 8, counter.partial
+    dispose(w)
+    print("[通过] R02 跨北转向、艏向缺测与多次发布后局部标注和整图逐像素一致")
+
+
 def check_latest(app):
     """同窗连续回波保持活动，变更游标值、扫描号或可见交通时立即恢复标注。"""
     from PySide6.QtCore import QEvent, QObject
@@ -350,3 +395,4 @@ if __name__ == "__main__":
         check_integration(app)
         check_navigation(app)
         check_latest(app)
+        check_turning(app)
