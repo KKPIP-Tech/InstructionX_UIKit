@@ -89,3 +89,20 @@ class DirectionView(DataInstrument):
             label(p, QRectF(line.x(), line.bottom(), line.width(), h*.6), text,
                   "instrument.actual" if box == cells[1 if self._incoming else 0] else "text.primary",
                   "title.lg" if wide else "sm", align=align, weight="semibold")
+
+
+def aircraft(p, center, radius, bearing=0, *, side=False, role="text.primary"):
+    """侧视图的机腹对准基准点，俯视图绕机身中心顺时针旋转。"""
+    outline = ((-1, -.54), (-.84, -.54), (-.57, -.34), (.61, -.34), (.9, -.29),
+               (1, -.2), (.86, -.14), (.14, -.11), (-.18, .06), (-.39, .06),
+               (-.21, -.12), (-.79, -.17)) if side else (
+        (0, -1), (.09, -.79), (.1, -.18), (.92, .23), (.92, .36), (.1, .2),
+        (.06, .74), (.33, .92), (.33, 1), (0, .94), (-.33, 1), (-.33, .92),
+        (-.06, .74), (-.1, .2), (-.92, .36), (-.92, .23), (-.1, -.18), (-.09, -.79))
+    p.save()
+    p.translate(center)
+    p.rotate(float(bearing % 360))
+    p.setBrush(ink(role))
+    p.setPen(Qt.NoPen)
+    p.drawPolygon(QPolygonF([QPointF(x*radius, y*radius) for x, y in outline]))
+    p.restore()

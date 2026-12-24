@@ -18,6 +18,7 @@ from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
 from .._instruments.tapes import UnitTape
+from .._instruments.vectors import aircraft, compass_ring, vector
 from ..theme import T
 
 
@@ -1026,3 +1027,87 @@ class AngleOfAttack(DataInstrument):
         elif self.hasFocus():
             info += " · "+" / ".join(f"{v:g}" for v in sorted(set(values)))
         label(p, QRectF(face.x(), face.bottom()+10, face.width(), 20), info, "text.secondary", "sm")
+
+
+class RadioAltimeter(DataInstrument):
+    """相对地表的高度。仅在量程、传感器和测高值都有效时绘制测距端点。"""
+
+    _title = "A12"
+    _fields = {"height": "ft", "sensor": "str", "in_range": "bool"}
+    _defaults = {"range_ft": 2500, "show_ground": True}
+    _limits = {"range_ft": (.01, 1.e7)}
+    _minimum = (242, 196)
+    _preferred = (536, 246)
+
+    def _height(self):
+        in_range = self._value("in_range", trusted=True)
+        value = self._value("height", trusted=True)
+        if in_range is False or (value is not None and not 0 <= value <= self._config["range_ft"]):
+            return None, "out_of_range"
+        for key in ("height", "sensor", "in_range"):
+            if self.quality(key) != "valid":
+                return None, self.quality(key)
+        return (value, "valid") if self._value("sensor") else (None, "missing")
+
+    def _range_text(self):
+        return "0–"+f"{self._config['range_ft']:g} "+self._unit("height")
+
+    def _summary(self):
+        return " · ".join((super()._summary(), self._text("range")+" "+self._range_text(),
+                           self._text(self._height()[1])))
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _draw(self, p, area):
+        gap = T("layout.gutter")
+        face, cells, wide = split(area.adjusted(gap, gap, -gap, -gap), 3)
+        value, state = self._height()
+        status = self._format("height") if state == "valid" else self._text(state)
+        if value is None and self.quality("height") != "valid":
+            label(p, cells[0], status, "instrument.draft", weight="medium")
+        else:
+            readout(self, p, cells[0], "height", wide=wide, value=status,
+                    role="instrument.actual" if value is not None else "instrument.draft")
+        readout(self, p, cells[1], "sensor", wide=wide)
+        row = cells[2]
+        align = Qt.AlignLeft if wide else Qt.AlignCenter
+        left = row.x()+T("layout.icon.gap")
+        label(p, QRectF(left, row.center().y()-22, row.width()-10, 20), self._text("range"),
+              "text.secondary", "sm", align=align)
+        label(p, QRectF(left, row.center().y(), row.width()-10, 24), self._range_text(),
+              scale="title.md" if wide else "sm", align=align, weight="medium")
+        x, ground = face.x()+face.width()*.34, face.bottom()-face.height()*.16
+        if self._config["show_ground"]:
+            path = QPolygonF([QPointF(face.left(), face.bottom()), QPointF(face.right(), face.bottom())])
+            outline = ((1, -.13), (.84, -.04), (.72, -.08), (.58, 0), (.34, 0), (.2, -.06), (0, .02))
+            for dx, dy in outline if wide else ((1, 0), (0, 0)):
+                path.append(QPointF(face.left()+dx*face.width(), ground+dy*face.height()))
+            p.setPen(Qt.NoPen)
+            p.setBrush(ink("instrument.ground"))
+            p.drawPolygon(path)
+        if value is None:
+            label(p, face, status, "text.secondary", "title.md")
+            return
+        radius = min(face.width()*.25, face.height()*.38)
+        span = max(1, ground-face.top()-radius*.56)
+        y = ground-span*(value/self._config["range_ft"])**.5
+        aircraft(p, QPointF(x, y), radius, side=True)
+        anchor = x+face.width()*.17
+        p.setPen(pen("instrument.grid"))
+        for level in (y, ground):
+            p.drawLine(QPointF(x, level), QPointF(anchor+10, level))
+        if wide and ground-y > 44:
+            for i in range(1, 8):
+                top = y+(ground-y)*i/8
+                p.drawLine(QPointF(x, top), QPointF(x+8, top))
+        p.setPen(pen("instrument.actual", 2))
+        p.drawLine(QPointF(anchor, y), QPointF(anchor, ground))
+        if ground-y > 16:
+            marker(p, QPointF(anchor, y), 180, 0, 4)
+            marker(p, QPointF(anchor, ground), 0, 0, 4)
+        else:
+            p.drawEllipse(QPointF(anchor, ground), 2, 2)
+        py = max(face.top()+14, min(ground-20, (y+ground)/2))
+        label(p, QRectF(anchor+12, py-14, face.right()-anchor-12, 28), status,
+              "instrument.actual", "title.sm", weight="semibold")

@@ -64,4 +64,7 @@ def alternatives(code, initial):
     if code == "A11":
         return (("无对应标定", {"config_id": "FLAP 20"}), ("超出标尺", {"angle": 18}),
                 ("零角度", {"angle": 0}), ("探头失效", {"angle": Reading(quality="invalid")}))
+    if code == "A12":
+        return (("地表零英尺", {"height": 0}), ("超出探测范围", {"height": None, "in_range": False}),
+                ("传感器失效", {"sensor": Reading(quality="invalid")}))
     return ()
