@@ -55,7 +55,7 @@ class Button(SizeMixin, QPushButton):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "按钮"
+    _size_label = "control.button"
 
     def __init__(self, text: str = "", variant: str = "default", size: str = "md",
                  shape: str = None, block: bool = False, loading: bool = False,

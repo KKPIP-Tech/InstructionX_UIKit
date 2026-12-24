@@ -43,7 +43,7 @@ class RadioButton(SizeMixin, QRadioButton):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "单选框"
+    _size_label = "control.radio"
 
     def __init__(self, text: str = "", checked: bool = False,
                  size: str = "md", parent=None):

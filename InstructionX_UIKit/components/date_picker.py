@@ -82,7 +82,7 @@ class DatePicker(SizeMixin, QDateEdit):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "日期选择器"
+    _size_label = "control.date_picker"
 
     def __init__(self, date: QDate = None, size: str = "md",
                  stepper: bool = False, parent=None):

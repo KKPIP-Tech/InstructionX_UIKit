@@ -56,7 +56,7 @@ class Cascader(SizeMixin, QWidget):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "级联选择器"
+    _size_label = "control.cascader"
 
     #: 选中路径变化信号（参数为 value 列表）
     pathChanged = Signal(list)

@@ -187,7 +187,7 @@ class LineEdit(SizeMixin, QLineEdit):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "输入框"
+    _size_label = "control.line_edit"
 
     def __init__(self, text: str = "", placeholder: str = "", size: str = "md",
                  clearable: bool = False, parent=None):

@@ -92,7 +92,7 @@ class SegmentedControl(SizeMixin, QWidget):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "分段控制器"
+    _size_label = "control.segmented"
 
     #: 选中下标变化信号
     currentChanged = Signal(int)

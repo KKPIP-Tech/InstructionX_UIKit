@@ -55,7 +55,7 @@ class Switch(SizeMixin, QAbstractButton):
         的对比度均 ≥ 3:1。禁用时轨道使用中性灰，由手柄位置表达状态。
     """
 
-    _size_label = "开关"
+    _size_label = "control.switch"
 
     def __init__(self, checked: bool = False, size: str = "md", parent=None):
         super().__init__(parent)
