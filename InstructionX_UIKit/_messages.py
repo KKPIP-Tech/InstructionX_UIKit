@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B14": ("旋翼机与悬停显示", "Rotorcraft hover display"),
+    "instrument.B14.rotor": ("转速", "Rotor speed"),
+    "instrument.B14.torque": ("扭矩", "Torque"),
+    "instrument.B14.controls": ("操纵行程", "Controls"),
+    "instrument.B14.forward": ("前向", "Forward"),
+    "instrument.B14.right": ("右向", "Right"),
+    "instrument.B14.height": ("离地", "Height AGL"),
+    "instrument.hover_drift": ("漂移速度", "Drift speed"),
+    "instrument.hover_axes": ("需要机体坐标", "Body axes required"),
     "instrument.B13": ("无人机地面站", "Ground station"),
     "instrument.B13.vehicle": ("载具", "Vehicle"),
     "instrument.B13.attitude": ("姿态", "Attitude"),

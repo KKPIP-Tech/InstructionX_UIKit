@@ -2508,3 +2508,30 @@ def ground_station_display():
     reply.timeout.connect(publish)
     view.vehicle_selected.connect(lambda vehicle: reply.start())
     return view
+
+
+def rotorcraft_display():
+    """悬停时对照机体前向、右向的漂移速度与离地高度，并同时检查转速、扭矩和总距。
+
+    点击图面后按加减键改变漂移量程。点击动力行或按方向键查看通道来源与采样时间。前向为上，右向为右。
+
+    标明前向、右向漂移轴，失去速度数据时隐藏漂移矢量。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import DataMap, FrameMeta, PanelFrame, RotorcraftDisplay
+
+    view = RotorcraftDisplay()
+    view.resize(846, 408)
+    view.set_config(drift_span=2.0, show_rings=True)
+    at = datetime(2026, 5, 22, 14, 26, 8, tzinfo=timezone.utc)
+    rotor = DataMap(nr=400, ref_nr=400, ne=3960, ref_ne=4000,
+                    meta=FrameMeta(source="RPM", sampled_at=at))
+    torque = DataMap(shaft="T1", torque_nm=1428, rated_nm=2100, limit_nm=2200,
+                     meta=FrameMeta(source="TRQ", sampled_at=at))
+    controls = PanelFrame(collective=53, lateral=3, forward=6, pedals=-2,
+                          meta=FrameMeta(source="CTRL", sampled_at=at))
+    height = DataMap(height=18, sensor="RA 1", in_range=True)
+    view.set_frame(PanelFrame(rotor=rotor, torque=torque, controls=controls,
+                              forward=.8, right=.5, height=height,
+                              meta=FrameMeta(source="INS", sampled_at=at)))
+    return view
