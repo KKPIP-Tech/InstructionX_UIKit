@@ -144,12 +144,31 @@ class Compass(DataInstrument):
             return self._value(self._second) - self._origin()
         return None
 
-    def _draw_card(self, p, center, radius, partial):
-        origin = self._origin()
+    def _background(self, p, center, radius):
         p.setBrush(ink("bg.muted"))
         p.setPen(pen("border.strong"))
         p.drawEllipse(disc(center, radius))
-        if self._display is None or not self._ref("heading"):
+
+    def _center_marks(self, p, center, radius):
+        p.setPen(pen("border.strong"))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(disc(center, radius * .62))
+        self._body(p, center, radius, False)
+
+    def _fixed_face(self, p, center, radius):
+        self._background(p, center, radius)
+        self._center_marks(p, center, radius)
+
+    def _draw_card(self, p, center, radius, partial):
+        origin = self._origin()
+        ready = self._display is not None and self._ref("heading")
+        # 只在圆盘中心与外圈文字明确分离时合并底层。北向朝上时船身会转动。
+        fixed = ready and not partial and radius >= 256 and self._config.get("card_up") != "north"
+        if fixed:
+            self._static.base(p, self, (center, radius), lambda q: self._fixed_face(q, center, radius))
+        else:
+            self._background(p, center, radius)
+        if not ready:
             message = self._text(self.quality("heading")) if self._display is None else self._text("reference")
             label(p, disc(center, radius).translated(0, -radius * .55 if partial else 0), message)
             return
@@ -166,11 +185,8 @@ class Compass(DataInstrument):
             label(p, QRectF(pos.x() - 18, pos.y() - 10, 36, 20), text,
                   "text.primary" if cardinal else "text.secondary",
                   "md" if radius >= 96 else "xs", weight="semibold")
-        if not partial:
-            p.setPen(pen("border.strong"))
-            p.setBrush(Qt.NoBrush)
-            p.drawEllipse(disc(center, radius * .62))
-        self._body(p, center, radius, partial)
+        if not fixed and not partial:
+            self._center_marks(p, center, radius)
         angle = self._other_angle()
         if angle is not None:
             self._other(p, center, radius, angle)
