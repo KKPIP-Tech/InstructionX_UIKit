@@ -131,7 +131,7 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Data and editors
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
-- **[Flight and marine instruments](docs/USAGE.md#44-飞行与航行仪表)** · Search for `B01` or `B02` to pause a replay and compare the six-pack with the primary flight display at the same instant. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. All examples run locally with simulated inputs.
+- **[Flight and marine instruments](docs/USAGE.md#44-飞行与航行仪表)** · Search for `B01` or `B02` to pause a replay and compare the six-pack with the primary flight display at the same instant. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
 - **[Charts](docs/USAGE.md#71-快速上手)** · Explore 27 examples covering 21 series types. Configure the chart with `set_option` and use [`chart.stream()`](docs/USAGE.md#83-实时数据接入) for continuous input.
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).

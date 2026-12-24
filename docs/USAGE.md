@@ -3073,10 +3073,10 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 
 # lines 线图（grid 直角坐标下）：coords 起终点对；trailEffect 移动亮点
 {"xAxis": {"type": "value", "name": "经度"}, "yAxis": {"type": "value", "name": "纬度"},
- "series": [{"type": "lines", "name": "热门航线",
+ "series": [{"type": "lines", "name": "湾区流向（模拟）",
              "lineStyle": {"width": 2, "curveness": 0.2},
              "trailEffect": {"show": True, "period": 4, "symbolSize": 5},
-             "data": [{"coords": [[116.4, 39.9], [121.5, 31.2]]}]}]}
+             "data": [{"coords": [[-122.58539, 38.12056], [-121.9912, 37.55633]]}]}]}
 ```
 
 ### 7.5 坐标系
@@ -3137,7 +3137,7 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
  "geo": {"regions": {"甲区": [[0, 0], [40, 0], [20, 30]]}},
  "series": [{"type": "map", "name": "区域销量", "map": "custom-map",
              "data": [{"name": "甲区", "value": 82}]}]}
-# Demo 的示意区域和业务数据也应由 Demo 程序传入上述 option。
+# 旧金山湾样例轮廓由 Demo 程序读取，模拟数值与连线由 Demo 提供。
 
 # graphic 绝对定位图形元素（circle/rect/text/line）
 "graphic": [{"type": "text", "left": 150, "top": 48,
