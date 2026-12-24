@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "EngineAlertDisplay.set_frame": "engines:A10, phase:str, alerts:C02",
     "NavigationDisplay.set_frame": "map_data:R24, leg:A29, heading:A05, radar:R01?, traffic:R06?, waypoint_ids:str[]?",
     "EchoSounder.set_echo_frame": "sensor:str, at:datetime[], depth:m[], strength:int[][], valid:bool[], datum:str",
     "RadarStatusBar.set_data": "device:str, mode:str, range:nm, gain:str, tilt:deg?, sea:pct?, rain:pct?, revision:int",

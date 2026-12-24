@@ -193,4 +193,9 @@ def alternatives(code, initial):
         return (("气象待机", {"radar":dict(initial["radar"],mode="STBY")}),
                 ("失去真航向", {"heading":dict(heading=70,reference="M")}),
                 ("无交通源", {"traffic":None}), ("无图面权限", {"map_data":dict(initial["map_data"],surface_id="denied")}))
+    if code == "B08":
+        return (("左发温度失效", {"engines":dict(initial["engines"],egt=[None,692])}),
+                ("交换列顺序", {"engines":dict(initial["engines"],ids=["R","L"],n1=[81.7,82.5],egt=[692,684],oil=[56,58])}),
+                ("告警源中断", {"alerts":Reading(quality="stale")}),
+                ("发动机数据中断", {"engines":Reading(quality="invalid")}))
     return ()

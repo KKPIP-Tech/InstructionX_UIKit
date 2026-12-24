@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "B08": ("engine_alert_display", "EngineAlertDisplay", "发动机与机组告警显示", ("A10", "C02")),
     "B04": ("navigation_display", "NavigationDisplay", "导航显示 ND", ("A07", "A29", "R24", "R01", "R06", "A05")),
     "R21": ("echo_sounder", "EchoSounder", "时深回波图", ("M05",)),
     "R20": ("radar_status_bar", "RadarStatusBar", "雷达状态与参数栏", ("R01", "R02")),

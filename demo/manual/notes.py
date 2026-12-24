@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "EngineAlertDisplay": {"alert_selected": "通过点选或回车打开一条事件，只通知事件编号，不提交任何确认。"},
     "NavigationDisplay": {"waypoint_selected": "滚轮改量程，方向键选航点，回车展开详情。切换朝向仅改变当前视图，航段激活状态由宿主提供。"},
     "EchoSounder": {"column_selected": "空格冻结本地历史窗，用鼠标或左右键查列。恢复实时视图时跳到最新样本并保留断流缺口。"},
     "RadarStatusBar": {"setting_requested": "只读关闭并提交有效草稿后，发送参数键、目标值与当前设备版本。"},
