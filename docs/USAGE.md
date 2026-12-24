@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、137 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、138 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、175 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、176 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2128,6 +2128,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `column_selected(index: int, depth_m: float)`。空格冻结本地历史窗，用鼠标或左右键查列。恢复实时视图时跳到最新样本并保留断流缺口。
 
 `at` 为严格递增的带时区时间，`valid` 按时间列，`depth` 为每行的递增米数。`strength` 行为深度、列为时次，0 至 4 对应强度等级，负值缺测。只传单值水深时，省略强度或传空数组，并按时次给 `depth`。`cadence_s` 为预期采样间隔，0 采用相邻时差的中位数，缺口不补值。关闭 `auto_range` 时用 `range_m` 指定纵轴。`set_frozen()` 只冻结显示，`echo_frame()` 保持最新输入。`selected_sample()` 返回原始列号和查看的深度，未覆盖时为空。
+
+#### NavigationDisplay · 导航显示 ND（B04）
+
+在自机周围核对当前航段、下一航点、航向和量程，识别气象与交通叠加信息。
+
+- 使用 `set_frame(PanelFrame)` 发布 `map_data:R24, leg:A29, heading:A05, radar:R01?, traffic:R06?, waypoint_ids:str[]?`。
+- 用 `set_config(orientation="heading_up", range_nm=40, show_traffic=True)` 配置显示。
+- `waypoint_selected(key: str)`。滚轮改量程，方向键选航点，回车展开详情。切换朝向仅改变当前视图，航段激活状态由宿主提供。
+
+`set_provider()` 注入与 R24 兼容的外部图源。真航向来自 A05，R01 水平扇面和 R06 方位均相对机头。`show_weather`、`show_traffic` 独立控制叠加，错时阈值用 `max_skew_ms` 配置。`waypoint_ids` 与航点一一对应，应非空且唯一，省略时从 01 编号。`selected_waypoint()` 仅代表查看状态。`instrument(key)` 可为子表配置文字。
 
 ## 5. 布局用法
 

@@ -1299,3 +1299,35 @@ def echo_sounder():
     view.set_echo_frame(dict(sensor="TX-1",at=at,depth=depth,strength=echo,
                              valid=[not 86<i<102 for i in range(len(at))],datum="TX"))
     return view
+
+
+def navigation_display():
+    """在自机周围核对当前航段、下一航点、航向和量程，识别气象与交通叠加信息。
+
+    点地图或用方向键查看航点，回车显示坐标。滚轮或加减键改量程，H、N、T 切航向、北向与航迹向上。
+
+    海湾轮廓仅作示意，航线、回波和目标由 Demo 模拟。查看航点不改变活动航段。
+    """
+    from datetime import datetime,timezone
+    from InstructionX_UIKit.components import NavigationDisplay, FrameMeta, EchoFrame, ViewState
+    from demo.instruments.map_provider import BayProvider
+
+    view = NavigationDisplay()
+    view.resize(890,444)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="heading_up", range_nm=18, show_traffic=True)
+    nav = ViewState(surface_id="SF Bay", own=(37.775,-122.388), track=82, heading=70,
+                    flight_plan=[(37.753,-122.427),(37.795,-122.224),(37.89,-122.089)],
+                    active_leg=0, cycle="2022",fix="GNSS",meta=FrameMeta(source="FMS 1"))
+    leg = dict(start="AZURE", end="BIRCH",track=82,remaining=7.9,total=10,reference="T",
+               eta=datetime(2026,4,18,8,31,tzinfo=timezone.utc))
+    echo = [[sum(min((b-11)**2+(g-37)**2,(b-51)**2+(g-35)**2)<r for r in (48,22,7))
+             for g in range(48)] for b in range(64)]
+    wx = EchoFrame(scan_id="W1",range=18,sector=[-65,65],intensity=echo,
+                   valid=[[True]*48 for _ in echo],mode="WX",tilt=1,gain="AUTO",meta=FrameMeta(source="WX 1"))
+    reports = dict(source="ADS-B",traffic=[
+        dict(id="T20",bearing=43,range=9,relative_alt=800,trend="up",state="TA"),
+        dict(id="T24",bearing=None,range=12,relative_alt=-400,trend="level",state="TA")])
+    view.set_frame(dict(map_data=nav,leg=leg,heading=dict(heading=70,reference="T"),radar=wx,
+                        traffic=reports,waypoint_ids=["AZURE","BIRCH","CEDAR"]))
+    return view

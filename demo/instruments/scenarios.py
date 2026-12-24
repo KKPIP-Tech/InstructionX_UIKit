@@ -189,4 +189,8 @@ def alternatives(code, initial):
                 ("单值趋势", {"depth":[8+abs(i%48-24)*.13 for i in range(len(initial["at"]))],"strength":[]}),
                 ("全列中断", {"valid":[False]*len(initial["at"])}),
                 ("深度基准不符", {"depth":Reading(initial["depth"],reference="KEEL")}))
+    if code == "B04":
+        return (("气象待机", {"radar":dict(initial["radar"],mode="STBY")}),
+                ("失去真航向", {"heading":dict(heading=70,reference="M")}),
+                ("无交通源", {"traffic":None}), ("无图面权限", {"map_data":dict(initial["map_data"],surface_id="denied")}))
     return ()
