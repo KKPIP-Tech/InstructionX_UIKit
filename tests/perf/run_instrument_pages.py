@@ -44,7 +44,13 @@ def _visit(window, code):
 def _read(window, view, code, out):
     dpr = window.devicePixelRatioF()
     assert view.devicePixelRatioF() == dpr
-    client = read_window_client(window)
+    # Wayland 不保证允许应用抓取桌面。只验证当前已曝光窗口自己的 Qt 画面。
+    wayland = QApplication.platformName().startswith("wayland")
+    assert window.windowHandle().isExposed(), code
+    if wayland:
+        client = window.grab().toImage()
+    else:
+        client = read_window_client(window)
     assert abs(client.width()-window.width()*dpr) <= 1
     origin = view.mapTo(window, QPoint())
     pixels = QRect(round(origin.x()*dpr), round(origin.y()*dpr),
@@ -55,14 +61,23 @@ def _read(window, view, code, out):
     assert float(data.std()) > 4 and int(data.max()) - int(data.min()) >= 50, code
     if out:
         assert client.save(str(out / f"{code}-{dpr}.png"))
-    return {"id": code, "dpr": dpr, "pixels": pixels.getRect(), "std": round(float(data.std()), 1)}
+    return {"id": code, "dpr": dpr, "pixels": pixels.getRect(), "std": round(float(data.std()), 1),
+            "readback": "widget" if wayland else "window"}
 
 
 def _exercise(window, codes, screens, out, cycles):
     readings, costs = [], []
     first = screens[0]
+    wayland = QApplication.platformName().startswith("wayland")
+    if wayland:
+        # 合成器决定初始位置，不把请求屏幕当作已跨屏的证据。
+        window.resize(1080, 792)
+        window.show()
+        assert QTest.qWaitForWindowExposed(window, 3500)
+        screens = [window.screen()]
     for screen in screens + ([first] if len(screens) > 1 else []):
-        expose(window, screen, 1080, 792)
+        if not wayland:
+            expose(window, screen, 1080, 792)
         wait_for_scene(lambda: window.devicePixelRatioF() == screen.devicePixelRatio(), "窗口设备像素比")
         for code in codes:
             page, view, playback, elapsed = _visit(window, code)
@@ -93,7 +108,8 @@ def _exercise(window, codes, screens, out, cycles):
         "qt": qVersion(), "platform": QApplication.platformName(), "captures": readings,
         "cycles": cycles, "switches": len(costs),
         "navigation_events_p95_ms": round(float(np.percentile(costs, 95)), 2) if costs else None,
-        "scope": "进程内切页及事件处理，程序移屏与客户区读取。未测量鼠标拖拽、刷新率或外部呈现。",
+        "scope": ("Wayland 已曝光窗口切页与 Qt 画面，未测量跨屏或合成器呈现。" if wayland else
+                  "进程内切页及事件处理，程序移屏与客户区读取。未测量鼠标拖拽、刷新率或外部呈现。"),
     }
 
 
