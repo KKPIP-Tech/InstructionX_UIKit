@@ -147,7 +147,71 @@ def check_b08():
     print("[通过] B08 发动机与机组告警显示")
 
 
+def check_b10():
+    page = _create("B10")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import FrameMeta, TargetBatch
+    page.resize(1260,810)
+    grab(view)
+    radar = view.instrument("radar")
+    chart = view.instrument("chart")
+    frame = view.frame()
+    assert chart.isVisible() and radar.isVisible()
+    assert view.selected_target()==("AIS","T17") and view._coincident()
+    assert all(37.04<=y<=38.55 and -123.20<=x<=-121.55 for y,x in
+               (*frame["chart"]["route"],frame["radar"]["own"],*(r["pos"] for r in frame["tracks"]["tracks"])))
+    seen = []
+    view.target_selected.connect(lambda *v:seen.append(v))
+    for side,name in (("chart","T09"),("radar","T21")):
+        point = view.target_position(side,"AIS",name)
+        assert point is not None
+        QTest.mouseClick(view.instrument(side),Qt.LeftButton,pos=point.toPoint())
+        assert seen[-1]==("AIS",name)
+        assert all(view._marked(k,seen[-1]) for k in ("chart","radar"))
+    QTest.keyClick(view,Qt.Key_Escape)
+    assert view.selected_target() is None
+    QTest.keyClick(view,Qt.Key_Down)
+    assert view.selected_target()==("AIS","T17")
+    view.set_config(link_targets=False)
+    assert not view._marked("chart",view.selected_target())
+    view.set_config(link_targets=True)
+    lab.choices.setCurrentIndex(1)
+    assert chart.surface_status()=="no_license" and view.target_position("chart","AIS","T17") is None
+    assert view.target_position("radar","AIS","T17") is not None and "8.4" in view._summary()
+    lab.choices.setCurrentIndex(2)
+    assert view.target_position("radar","AIS","T17") is None and view.target_position("chart","AIS","T17")
+    lab.choices.setCurrentIndex(3)
+    assert not view._coincident()
+    lab.choices.setCurrentIndex(5)
+    assert not view.selected_target() and not view.instrument("tracks").rows
+    lab.restore()
+    assert view.selected_target()==("AIS","T17")
+    shifted = TargetBatch(dict(frame["tracks"]),meta=FrameMeta(sampled_at=datetime.now(timezone.utc)))
+    view.set_frame(dict(frame)|{"tracks":shifted})
+    assert not view._coincident() and view.target_position("radar","AIS","T17") is None
+    view.set_frame(dict(frame)|{"tracks":dict(frame["tracks"],source="TT")})
+    assert view.selected_target() is None
+    lab.restore()
+    view.setFixedSize(view.minimumSizeHint())
+    grab(view)
+    assert radar.isVisible() and chart.isHidden()
+    QTest.keyClick(view,Qt.Key_Right)
+    grab(view)
+    assert radar.isHidden() and chart.isVisible() and view._marked("chart",("AIS","T17"))
+    assert view.target_position("chart","AIS","T17")
+    QTest.keyClick(view,Qt.Key_Return)
+    assert not grab(view).isNull()
+    delete(page)
+    print("[通过] B10 综合驾驶台")
+
+
 def main():
+    check_b10()
     check_b08()
     check_b04()
 
