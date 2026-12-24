@@ -102,7 +102,38 @@ def check_m21():
     print("[通过] M21 系泊缆张力")
 
 
+def check_m24():
+    page = _create("M24")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.unit_selected.connect(events.append)
+    assert view._error() == 27 and view._kind() == view._text("az_thrust")
+    QTest.keyClick(view, Qt.Key_Left)
+    assert events == ["AZ1"] and view.data()["unit_id"] == "AZ1"
+    assert view._error() == -18 and view._kind() == view._text("az_jet")
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._selector().center().toPoint())
+    assert events == ["AZ1", "AZ2"] and view.data()["actual"] == 348
+    lab.choices.setCurrentIndex(2)
+    assert view._error() == 2
+    snapshot = view.data()
+    QTest.mousePress(view, Qt.LeftButton, pos=QPoint(190, 160))
+    QTest.mouseMove(view, pos=QPoint(190, 238))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=QPoint(190, 238))
+    assert snapshot is view.data()
+    view.set_config(show_order=False)
+    assert view._error() is None
+    view.set_data(dict(snapshot, actual=Reading(7, reference="T")))
+    assert view._angle("actual") is None and not grab(view).isNull()
+    delete(page)
+    print("[通过] M24 全回转推进器")
+
+
 def main():
+    check_m24()
     check_m21()
     check_m20()
 
