@@ -15,6 +15,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from .._viewport_activity import RasterActivityMixin
 
 from ..theme import T
@@ -125,6 +126,6 @@ def create_viewport(chart) -> QWidget:
         from .rhi_viewport import create_rhi_viewport
         return create_rhi_viewport(chart)
     except Exception as exc:
-        chart._backend_fallback_reason = f"RHI 图表视口初始化失败，使用软件绘制：{exc}"
+        chart._backend_fallback_reason = tr(chart, "chart.fallback", error=exc)
         logger.warning("RHI 图表视口创建失败，使用软件绘制: %s", exc)
         return _RasterViewport(chart)

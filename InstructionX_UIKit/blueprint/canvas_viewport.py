@@ -8,6 +8,7 @@ from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QTransform
 
+from ..i18n import tr
 from ..charts.canvas_item_viewport import CanvasItemLineChartViewport
 from ..charts.canvas_static import CanvasStaticScene
 from .canvas_scene import (
@@ -280,7 +281,7 @@ class CanvasBlueprintViewport(CanvasItemLineChartViewport):
             return
         from .viewport import _RasterViewport
 
-        canvas._backend_fallback_reason = "蓝图 Canvas 无可用 QRhi，使用软件绘制"
+        canvas._backend_fallback_reason = tr(canvas, "blueprint.no_rhi")
         canvas._cancel_wire()
         canvas._cancel_drag()
         canvas._stop_view_input()

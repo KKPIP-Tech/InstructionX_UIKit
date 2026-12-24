@@ -449,4 +449,12 @@ MESSAGES = {
     "mermaid.png_decode": ("PNG 解码失败: {error}", "Cannot decode PNG: {error}"),
     "mermaid.raster": ("canvas 光栅化失败（PNG 数据无效）", "Invalid PNG data from the canvas"),
     "mermaid.interrupted": ("渲染超时或事件循环异常退出", "Rendering timed out or the event loop stopped"),
+    "blueprint.property": ("{name}: {value}", "{name}: {value}"),
+    "blueprint.no_rhi": ("蓝图 Canvas 无可用 QRhi，使用软件绘制", "No QRhi device for the blueprint canvas. Using software rendering."),
+    "blueprint.fallback": ("RHI 蓝图视口初始化失败，使用软件绘制：{error}", "Cannot initialize the blueprint RHI viewport. Using software rendering. {error}"),
+    "chart.no_rhi": ("Canvas 无可用 QRhi，使用软件绘制", "No QRhi device for the chart canvas. Using software rendering."),
+    "chart.fallback": ("RHI 图表视口初始化失败，使用软件绘制：{error}", "Cannot initialize the chart RHI viewport. Using software rendering. {error}"),
+    "chart.snapshot_failed": ("。RHI 快照视口初始化失败，使用软件绘制：{error}", ". Cannot initialize the RHI snapshot viewport. Using software rendering. {error}"),
+    "chart.software": ("已指定软件绘制或当前平台无可用窗口", "Software rendering selected or no window available"),
+    "chart.rhi_error": ("当前窗口无法初始化 QRhi", "Cannot initialize QRhi for this window"),
 }
