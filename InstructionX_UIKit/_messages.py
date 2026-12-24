@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A17": ("航道偏差指示器（CDI）", "Course deviation indicator"),
+    "instrument.A17.source": ("导航源", "Source"),
+    "instrument.A17.course": ("航道", "Course"),
+    "instrument.A17.deviation": ("偏差", "Deviation"),
+    "instrument.A17.full": ("满偏量", "Full"),
+    "instrument.A17.unit": ("单位", "Unit"),
+    "instrument.A17.flag": ("向背台", "Flag"),
+    "instrument.per_dot": ("每点", "Per dot"),
     "instrument.A14": ("真空速、地速与风矢量（TAS/GS）", "Air data vector"),
     "instrument.A14.tas": ("真空速 TAS", "True airspeed"),
     "instrument.A14.gs": ("地速 GS", "Ground speed"),

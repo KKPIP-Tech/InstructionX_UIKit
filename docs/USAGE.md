@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、105 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、106 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、143 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、144 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1731,6 +1731,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `quality_changed(field: str, old: str, new: str)`。只读。聚焦风矢量时读出来向、北向基准和风速。无风且方向未定义时撤下方向箭头。
 
 `north_up` 为北向上，`heading_up` 按航向旋转。空心圆是来向，箭头指向去向。`Reading.reference` 与整帧 `reference` 不一致的方向不参与绘制。
+
+#### CourseDeviation · 航道偏差指示器（CDI）（A17）
+
+读取相对选定航道的横向偏差，区分向台、背台和无有效指示。
+
+- 使用 `set_data(DataMap)` 发布 `source:str, course:deg, deviation:float, full:float, unit:str, flag:str`。
+- 用 `set_config(dots_each_side=5, show_flag=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停偏差针或按 Tab 聚焦时展开每点偏差及当前单位。越界时在对应侧保留箭头。
+
+`deviation_fraction()` 返回有符号满偏比例。超出刻度时保留实际数值。`flag` 为 `OFF` 或 `INVALID`、来源缺失、单位冲突或非正满偏量时隐藏针。
 
 ## 5. 布局用法
 
