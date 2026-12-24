@@ -97,7 +97,33 @@ def check_a31():
     print("[通过] A31 涡轮转子转速（N1/N2/Ng）")
 
 
+def check_a32():
+    page = _create("A32")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._range() == (1000, 100) and view._limit() == 860
+    first = grab(view)
+    lab.choices.setCurrentIndex(1)
+    assert view._range() == (900, 100) and view._limit() == 785 and first != grab(view)
+    lab.choices.setCurrentIndex(2)
+    assert view._limit() is None and "860" not in view._summary()
+    lab.choices.setCurrentIndex(3)
+    assert view._value("engine") == "R" and view._value("temperature") == 773
+    view.set_data(dict(view.data()) | {"phase": Reading("CLB", quality="stale")})
+    assert view._limit() is None
+    view.set_config(max_c=1050)
+    assert not grab(view).isNull()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(probe_ranges={"EGT": (1000, .01)})
+    delete(page)
+    print("[通过] A32 涡轮温度（EGT/ITT/TGT）")
+
+
 def main():
+    check_a32()
     check_a31()
     check_a30()
 
