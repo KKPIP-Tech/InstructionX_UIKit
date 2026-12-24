@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from math import floor, hypot
+from math import cos, floor, hypot, radians, sin, tan
 from collections.abc import Mapping
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
@@ -75,6 +75,52 @@ class Attitude(LayerHost, DataInstrument):
     def _flight_face(self):
         pad = T("layout.inset.pad_x")
         return split(QRectF(self.rect()).adjusted(pad, pad, -pad, -pad), 2)[0]
+
+    def _horizon_marks(self, face):
+        """同一主方向下，新旧地平线以外的天空和地面不变。大角度换向改为完整重画。"""
+        pitch, roll = (self._value(k, trusted=True) for k in self._fields)
+        size = min(face.width(), face.height())
+        if pitch is None or roll is None or size < 280:
+            return None, ()
+        center = face.center()
+        # 在最近的 90° 方向下取包围盒，避免坡度接近直角时使用无界的正切。
+        quadrant = round((roll % 360)/90)
+        tilt = radians((roll % 360) - quadrant*90)
+        span = face.height() if quadrant % 2 else face.width()
+        half = span*.5
+        offset = pitch*(size/44)/cos(tilt)
+        amplitude = abs(tan(tilt))*half + size*.012 + 5
+        low, high = offset-amplitude, offset+amplitude
+        if quadrant % 4 in (2, 3):
+            low, high = -high, -low
+        # 俯仰梯刻度、两端文字与坡度指针。横滚时取旋转后的投影。
+        x, y = size*.16+40, size*.29+16
+        a = radians(roll % 360)
+        w, h = abs(cos(a))*x+abs(sin(a))*y, abs(sin(a))*x+abs(cos(a))*y
+        areas = [QRectF(center.x()-w, center.y()-h, 2*w, 2*h)]
+        # 与中心合并，俯仰跨越大角度时两条地平线之间同样需要换色。
+        half_width = (face.width() if quadrant % 2 else face.height())*.5
+        lo = max(-half_width, min(0, low))
+        hi = min(half_width, max(0, high))
+        if quadrant % 2:
+            areas.append(QRectF(center.x()+lo, face.top(), hi-lo, span))
+        else:
+            areas.append(QRectF(face.left(), center.y()+lo, span, hi-lo))
+        if self._config["show_bank_scale"]:
+            areas.append(disc(polar(center, size*.365, -roll % 360), size*.052+3))
+        return quadrant % 4, areas
+
+    def _update_data(self):
+        if not self._running() or self._layers:
+            self._update_marks(None)
+            return
+        pad = T("layout.inset.pad_x")
+        face, cells, _ = split(QRectF(self.rect()).adjusted(pad, pad, -pad, -pad), 2)
+        quadrant, areas = self._horizon_marks(face)
+        if areas:
+            self._update_marks(quadrant, *areas, *cells)
+        else:
+            self._update_marks(None)
 
     def _horizon(self, p, face, pitch, roll, *, circular=False):
         center = face.center()
