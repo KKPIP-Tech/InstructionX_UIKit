@@ -1,0 +1,229 @@
+# -*- coding: utf-8 -*-
+"""时深与侧扫剖面共享的冻结、时间轴间隔及二维采样。"""
+
+from __future__ import annotations
+
+from math import ceil
+from statistics import median_low
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
+
+from .base import EchoInstrument
+from .channels import Channels, member, sequence
+from .drawing import ink
+
+
+class SonarHistory(EchoInstrument):
+    """最新帧一直更新，冻结仅额外持有一份显示帧，独立有效期持续生效。"""
+
+    _identity_fields = ()
+
+    def __init__(self,parent=None,*,clock=None):
+        self._held = None
+        self._identity = None
+        self._scan = None
+        self._reason = "missing"
+        self._selection = None
+        super().__init__(parent,clock=clock)
+
+    def is_frozen(self) -> bool:
+        """查询本地历史窗是否冻结。"""
+        return self._held is not None
+
+    def set_frozen(self,paused: bool) -> None:
+        """保留同一时刻画面或直接跳至最新输入。断源、换源和过期时不保留旧图。"""
+        self._check_thread()
+        self.refresh_data()
+        if paused and self._held is None and self._scan is not None:
+            self._held = Channels(self._fields,self._payload)
+            now = self._now()
+            self._held.publish(self.echo_frame(),now)
+            self._held.refresh(now)
+        elif not paused and self._held is not None:
+            self._held = None
+            self._reload()
+        self._schedule(self._now())
+        self._accessible()
+        self.update()
+
+    def _schedule(self,now):
+        super()._schedule(now)
+        if self._held and self._held.deadline is not None and self._running():
+            delay = max(1,ceil(min(2_000_000,self._held.deadline-now)*1000))
+            if not self._expiry.isActive() or delay<self._expiry.remainingTime():
+                self._expiry.start(delay)
+
+    def _sync(self,now,previous,published):
+        if self._held and (self._held.refresh(now) or self._held.member_expired):
+            self._held = None
+            published = True
+        super()._sync(now,previous,published)
+
+    def _read(self,key):
+        return (self._held or self._channels).value(key,trusted=True)
+
+    def _changed(self,previous):
+        frame = self.echo_frame()
+        meta = frame.meta if frame is not None else None
+        identity = (meta.source,meta.channel,meta.session,
+                    *(self._value(k,trusted=True) for k in self._identity_fields)) if meta else None
+        if identity!=self._identity or not frame or frame.meta.status(self._now())!="valid":
+            self._held = None
+        self._identity = identity
+        if not self._held:
+            self._reload()
+
+    def _configured(self,previous):
+        if self._config!=previous:
+            self._reload()
+
+    def _reload(self):
+        self._selection = None
+        self._static.clear()
+        self._scan = None
+        values = self._held or self._channels
+        self._reason = next((v for v in values.states.values() if v!="valid"),"invalid")
+        try:
+            self._scan = self._parse(values)
+        except (TypeError,ValueError,OverflowError,IndexError):
+            self._reason = "invalid"
+        self._accessible()
+
+    def keyPressEvent(self,event):
+        if not self._details and event.key()==Qt.Key_Space and not event.isAutoRepeat():
+            self.set_frozen(not self.is_frozen())
+            return
+        if not self._details and event.key()==Qt.Key_Escape and self._selection is not None:
+            self._selection = None
+            self._accessible()
+            self.update()
+            return
+        super().keyPressEvent(event)
+
+
+def timeline(raw,now,cadence=0):
+    """秒偏移以最近一列为零。严格递增，长缺口绝不外推邻列。"""
+    import numpy as np
+    stamps = tuple(member(v,"datetime",now,trusted=True)[0] for v in sequence(raw))
+    if not stamps or None in stamps:
+        raise ValueError("时间轴需要带时区的有效时刻")
+    seconds = np.asarray([(v-stamps[-1]).total_seconds() for v in stamps])
+    steps = np.diff(seconds)
+    if np.any(steps<=0):
+        raise ValueError("时间轴必须严格递增")
+    interval = cadence or (float(median_low(steps)) if steps.size else 1.)
+    return stamps,seconds,interval
+
+
+def nearest(axis,values):
+    """单点拾取和像素采样使用一致的最近邻，等距时向后取。"""
+    import numpy as np
+    right = np.searchsorted(axis,values).clip(0,len(axis)-1)
+    left = np.maximum(0,right-1)
+    return np.where(values-axis[left] < axis[right]-values,left,right)
+
+
+def depth_axis(raw,now,datum=None):
+    """没有逐行深度就没有可靠的深度尺。"""
+    import numpy as np
+    values = np.asarray([member(v,"m",now,trusted=True)[0] if not datum or getattr(
+        v,"reference","") in ("",datum) else None for v in sequence(raw)],dtype=float)
+    if (not values.size or not np.isfinite(values).all() or values[0]<0
+            or values[-1]>1.e8 or np.any(np.diff(values)<=0)):
+        raise ValueError("深度或距离轴须为严格升序的非负米数")
+    return values
+
+
+def matrix(raw,shape):
+    """校验深度行、时间列或门距列。负强度保留为无效值。"""
+    import numpy as np
+    data = np.asarray(raw)
+    if data.dtype.kind not in "iu" or data.shape!=shape:
+        raise ValueError("回波网格应为与坐标轴相符的整数矩阵")
+    return np.minimum(data,4).clip(-1,4).astype(np.int8)
+
+
+def raster(p,box,dpr,levels,x_index,y_index,*,valid_x=None,valid_y=None,palette=None):
+    """沿每个轴分别定位原始采样，未覆盖使用设备像素对齐的斜纹。"""
+    import numpy as np
+    colors = palette or ("instrument.scope","instrument.grid","instrument.actual","instrument.echo.2",
+                         "instrument.echo.3")
+    rgba = np.array([ink(role).rgba() for role in colors],np.uint32)
+    width,height = len(x_index),len(y_index)
+    if not width or not height:
+        return
+    image = QImage(width,height,QImage.Format_ARGB32)
+    if image.isNull():
+        return
+    image.setDevicePixelRatio(dpr)
+    out = np.frombuffer(image.bits(),dtype=np.uint32).reshape(height,width)
+    tint = ink("instrument.uncovered").rgba()
+    bg = ink("bg.muted").rgba()
+    x = np.arange(width)[None,:]
+    for start in range(0,height,128):
+        cols = slice(start,start+128)
+        z = levels[np.ix_(y_index[cols],x_index)]
+        covered = z>=0
+        if valid_x is not None:
+            covered &= valid_x[None,:]
+        if valid_y is not None:
+            covered &= valid_y[cols,None]
+        y = np.arange(start,start+z.shape[0])[:,None]
+        mask = ((x+y)%max(1,round(8*dpr)))<1.6*dpr
+        out[cols] = np.where(covered,rgba[z],np.where(mask,tint,bg))
+    p.drawImage(box,image)
+
+
+class TimeDepth:
+    """强度按深度行和时间列排列，纯水深趋势则每列仅有一个深度。"""
+
+    def __init__(self,owner,channels):
+        import numpy as np
+        now = owner._now()
+        self.at,self.seconds,self.period = timeline(owner._read("at"),now,owner._config["cadence_s"])
+        self.sensor = owner._read("sensor")
+        self.datum = owner._read("datum")
+        if not self.sensor or not self.datum:
+            raise ValueError("缺少传感器或深度基准")
+        levels = owner._read("strength")
+        depth = owner._read("depth")
+        flags = sequence(owner._read("valid"))
+        if len(flags)!=len(self.at) or channels.readings["depth"].reference not in ("",self.datum):
+            raise ValueError("深度基准或列标志不匹配")
+        self.valid = np.asarray([member(v,"bool",now,trusted=True)[0] is True for v in flags])
+        self.levels = None
+        if levels is None and channels.states["strength"]!="missing":
+            raise ValueError("强度矩阵不可用")
+        if levels is None or np.asarray(levels).size==0:
+            readings = sequence(depth)
+            if len(readings)!=len(self.at):
+                raise ValueError("趋势线需要每个时次的水深")
+            self.depth = np.asarray([member(v,"m",now,trusted=True)[0] if getattr(v,"reference","")
+                                     in ("",self.datum) else None for v in readings],float)
+            self.valid &= np.isfinite(self.depth)&(self.depth>=0)&(self.depth<=1.e8)
+            self.maximum = max(self.depth[self.valid],default=0)*1.1
+        else:
+            self.depth = depth_axis(depth,now,self.datum)
+            self.levels = matrix(levels,(len(self.depth),len(self.at)))
+            self.maximum = self.depth[-1]
+        self.maximum = max(self.maximum,.01) if owner._config["auto_range"] else owner._config["range_m"]
+
+    def columns(self,t):
+        import numpy as np
+        indices = nearest(self.seconds,t)
+        valid = self.valid[indices] & (np.abs(t-self.seconds[indices])<=self.period*.75)
+        return indices,valid
+
+    def image(self,p,box,dpr,window):
+        import numpy as np
+        rows = max(1,round(box.height()*dpr))
+        cols = max(1,round(box.width()*dpr))
+        x,mask = self.columns(((np.arange(cols)+.5)/cols-1)*window)
+        mask &= self.seconds[x]>=-window
+        y = (np.arange(rows)+.5)/rows*self.maximum
+        if self.levels is not None:
+            raster(p,box,dpr,self.levels,x,nearest(self.depth,y),valid_x=mask,
+                   valid_y=(y>=self.depth[0])&(y<=self.depth[-1]))
+        else:
+            raster(p,box,dpr,np.zeros((1,len(self.at)),np.int8),x,np.zeros(rows,int),valid_x=mask)

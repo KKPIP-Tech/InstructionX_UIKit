@@ -20,6 +20,7 @@ from .._instruments.geo import coordinates, east_north
 from .._instruments.geogrid import MapGridLayer
 from .._instruments.vectors import aircraft, vessel
 from .._instruments.model import ViewState
+from .._instruments import sonar
 from ..theme import T
 
 
@@ -1827,3 +1828,171 @@ class RadarStatusBar(IntentEditor,DataInstrument):
             footer += "  ·  "+self._name(self._parameter)+"  "+self._display(self._parameter,self._draft)
         label(p,QRectF(8,area.bottom()-32,area.width()-16,30),footer,
               "instrument.draft" if self._draft is not None else "text.secondary","sm",weight="medium")
+
+
+class EchoSounder(sonar.SonarHistory):
+    """以实际时间向右、深度向下显示跨时次回波，也支持只有单值水深的趋势。"""
+
+    column_selected = Signal(int,float,arguments=["index","depth_m"])
+    _title = "R21"
+    _fields = {"sensor": "str", "at": "datetime[]", "depth": "m[]", "strength": "int[][]", "valid": "bool[]", "datum": "str"}
+    _identity_fields = ("sensor","datum")
+    _defaults = {"window_s":60,"auto_range":True,"range_m":50,"cadence_s":0}
+    _limits = {"window_s":(.01,8640000),"range_m":(.001,1.e8),"cadence_s":(0,864000)}
+    _preferred = (692,346)
+
+    def _parse(self,channels):
+        return sonar.TimeDepth(self,channels)
+
+    def _box(self):
+        return QRectF(self.rect()).adjusted(10,38,-62,-42)
+
+    def _window(self):
+        return self._config["window_s"]*(.5 if self.width()<440 else 1.)
+
+    def selected_sample(self) -> tuple | None:
+        """返回原始时间列号和所查深度。缺测或未选择时为空。"""
+        if self._selection is None:
+            return None
+        col,row = self._selection
+        data = self._scan
+        if data is not None and row is not None and data.valid[col]:
+            if data.levels is not None and data.levels[row,col]<0:
+                return None
+            return col,float(data.depth[row])
+
+    def _select(self,index,row):
+        data = self._scan
+        if data.levels is None:
+            row = index if data.valid[index] else None
+        if self._selection==(index,row):
+            return
+        self._selection = (index,row)
+        self._accessible()
+        self.update()
+        result = self.selected_sample()
+        if result is not None:
+            self.column_selected.emit(*result)
+
+    def keyPressEvent(self,event):
+        key = event.key()
+        data = self._scan
+        if data and not self._details and key in (Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down):
+            low = int(data.seconds.searchsorted(-self._window()))
+            index,row = self._selection or (len(data.at)-1,None)
+            if key in (Qt.Key_Left,Qt.Key_Right):
+                index = min(len(data.at)-1,max(low,index+(1 if key==Qt.Key_Right else -1)))
+            if data.levels is not None:
+                last = int(data.depth.searchsorted(data.maximum,side="right"))-1
+                row = min(last,max(0,(row or 0)+int(key==Qt.Key_Down)-int(key==Qt.Key_Up))) if last>=0 else None
+            self._select(index,row)
+            return
+        super().keyPressEvent(event)
+
+    def _inspect(self,position):
+        data = self._scan
+        box = self._box()
+        if data and not self._details and box.contains(position):
+            t = ((position.x()-box.x())/box.width()-1)*self._window()
+            depth = (position.y()-box.top())/box.height()*data.maximum
+            i,valid = data.columns(t)
+            i = int(i)
+            if data.seconds[i] < -self._window() or abs(t-data.seconds[i])>data.period*.75:
+                self._selection = None
+                self._accessible()
+                self.update()
+                return
+            row = None
+            if data.levels is not None and data.depth[0]<=depth<=data.depth[-1] and valid:
+                row = int(sonar.nearest(data.depth,depth))
+                if data.depth[row]>data.maximum:
+                    row = None
+            self._select(i,row)
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            self._inspect(event.position())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self,event):
+        if event.buttons()&Qt.LeftButton:
+            self._inspect(event.position())
+        super().mouseMoveEvent(event)
+
+    def _header(self):
+        parts = [self._format("sensor"),self._format("datum")]
+        if self.is_frozen():
+            parts.insert(0,self._text("trail_freeze"))
+        if self._scan is not None:
+            parts.append(self._text("depth_trend" if self._scan.levels is None else "depth_echo"))
+        return "  ·  ".join(parts)
+
+    def _info(self):
+        if not self._scan:
+            return self._text(self._reason)
+        if self._selection is None:
+            data = self._scan
+            gaps = any(b-a>1.5*data.period for a,b in zip(data.seconds,data.seconds[1:]))
+            return self._text("uncovered") if gaps or not self._scan.valid.all() else ""
+        stamp = self._scan.at[self._selection[0]]
+        sample = self.selected_sample()
+        depth = f"{sample[1]:g} "+self._text("unit.m") if sample else self._text("uncovered")
+        return f"{stamp:%H:%M:%S}   ·   "+depth
+
+    def _summary(self):
+        return " · ".join(filter(None,(self._header(),self._info(),super()._summary())))
+
+    def _xy(self,index,row):
+        box = self._box()
+        data = self._scan
+        x = box.right()+data.seconds[index]/self._window()*box.width()
+        y = box.top()+data.depth[row]/data.maximum*box.height()
+        return QPointF(float(x),float(y))
+
+    def _raster(self,p):
+        data = self._scan
+        box = self._box()
+        data.image(p,box,self.devicePixelRatioF(),self._window())
+        if data.levels is None:
+            with clipped(p,box):
+                prev = None
+                for i in range(int(data.seconds.searchsorted(-self._window())),len(data.at)):
+                    if not data.valid[i]:
+                        prev = None
+                        continue
+                    point = self._xy(i,i)
+                    p.setPen(pen("instrument.actual",2.2))
+                    if prev is not None and data.seconds[i]-data.seconds[i-1]<=1.5*data.period:
+                        p.drawLine(prev,point)
+                    else:
+                        p.drawEllipse(disc(point,2.5))
+                    prev = point
+
+    def _draw(self,p,area):
+        data,box = self._scan,self._box()
+        head = QRectF(10,4,area.width()-20,28)
+        label(p,head.adjusted(0,0,-42,0),self._header(),"text.primary","md",weight="semibold",align=Qt.AlignLeft)
+        label(p,head,self._text("unit.m"),"text.secondary","md",align=Qt.AlignRight)
+        if not data or box.isEmpty():
+            label(p,area,self._info(),"text.secondary","title.md")
+            return
+        self._static.draw(p,self,(self._window(),data.maximum),self._raster)
+        for i in range(5):
+            y = box.top()+box.height()*i/4
+            p.setPen(pen("instrument.grid",1,True,.64))
+            p.drawLine(QPointF(box.left(),y),QPointF(box.right(),y))
+            label(p,QRectF(box.right()+6,y-10,54,20),f"{data.maximum*i/4:.4g}","text.secondary","sm",
+                  align=Qt.AlignLeft)
+        if self._selection:
+            col,row = self._selection
+            x = box.right()+data.seconds[col]/self._window()*box.width()
+            p.setPen(pen("text.primary",1.5))
+            p.drawLine(QPointF(x,box.top()),QPointF(x,box.bottom()))
+            if self.selected_sample():
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(self._xy(col,row),5))
+        foot = QRectF(box.x(),box.bottom()+6,area.width()-24,28)
+        unit = self._text("unit.s")
+        label(p,foot,f"−{self._window():g} "+unit,"text.secondary","sm",align=Qt.AlignLeft)
+        label(p,foot.adjusted(60,0,-38,0),self._info(),"text.primary","sm",weight="medium")
+        label(p,foot,"0 "+unit,"text.secondary","sm",align=Qt.AlignRight)

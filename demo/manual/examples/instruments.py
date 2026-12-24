@@ -1267,3 +1267,35 @@ def radar_status_bar():
     view.set_data(dict(device="RAD-2",mode="SIM",range=6,gain="AUTO",sea=28,rain=12,revision=9))
     view.setting_requested.connect(lambda key,value,rev: print("本地设置请求",key,value,rev))
     return view
+
+
+def echo_sounder():
+    """按采样时间查看水下回波随深度的分布，辨别底部回波、悬浮反射和数据中断。
+
+    点击或拖动查列，左右键查时间，上下键查深度。空格冻结本地画面，再切换同源样本并按空格跳至最新。
+
+    时间向右、深度向下，斜纹为无覆盖。趋势场景只接收单值水深，不推算水底位置。
+    """
+    from datetime import datetime, timedelta, timezone
+    from math import sin
+    from random import Random
+    from InstructionX_UIKit.components import EchoSounder
+
+    view = EchoSounder()
+    view.resize(692, 346)
+    view.set_config(window_s=60, auto_range=True)
+    start = datetime(2026,4,18,8,20,tzinfo=timezone.utc)
+    at = [start+timedelta(seconds=i/4) for i in range(241)]
+    depth = [r/8 for r in range(121)]
+    rng = Random(13)
+    bottom = [9.2+1.9*sin(i/17)+.5*sin(i/5) for i in range(len(at))]
+    echo = []
+    for d in depth:
+        row = []
+        for v in bottom:
+            level = 4 if d>v+.7 else 3 if d>v else 2 if d>v-.3 else int(rng.random()<.036 or d<.6)
+            row.append(level)
+        echo.append(row)
+    view.set_echo_frame(dict(sensor="TX-1",at=at,depth=depth,strength=echo,
+                             valid=[not 86<i<102 for i in range(len(at))],datum="TX"))
+    return view

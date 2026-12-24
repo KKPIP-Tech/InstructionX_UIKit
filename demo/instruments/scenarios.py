@@ -184,4 +184,9 @@ def alternatives(code, initial):
                 ("回填 D-35", {"cell_id":"D-35","edition":"12","view_scale":750000}),
                 ("缺图", {"coverage":"uncovered"}), ("已移除", {"coverage":"removed"}),
                 ("完整覆盖", {"coverage":"full","cells":[["D-23","D-24"],["D-35","D-36"]],"view_scale":500000}))
+    if code == "R21":
+        return (("最新时窗", {"strength":[list(reversed(row)) for row in initial["strength"]], "valid":[True]*len(initial["at"])}),
+                ("单值趋势", {"depth":[8+abs(i%48-24)*.13 for i in range(len(initial["at"]))],"strength":[]}),
+                ("全列中断", {"valid":[False]*len(initial["at"])}),
+                ("深度基准不符", {"depth":Reading(initial["depth"],reference="KEEL")}))
     return ()

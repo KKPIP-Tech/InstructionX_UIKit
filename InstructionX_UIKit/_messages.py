@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R21": ("时深回波图", "Echo sounder"),
+    "instrument.R21.sensor": ("传感器", "Sensor"),
+    "instrument.R21.at": ("采样时刻", "At"),
+    "instrument.R21.depth": ("深度", "Depth"),
+    "instrument.R21.strength": ("回波强度", "Strength"),
+    "instrument.R21.valid": ("有效列", "Valid"),
+    "instrument.R21.datum": ("深度基准", "Datum"),
+    "instrument.depth_trend": ("水深趋势", "Depth trend"),
+    "instrument.depth_echo": ("时深回波", "Depth echoes"),
     "instrument.R20": ("雷达状态与参数栏", "Radar settings and status"),
     "instrument.R20.device": ("设备", "Device"),
     "instrument.R20.mode": ("工作模式", "Mode"),
