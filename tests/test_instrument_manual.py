@@ -22,7 +22,7 @@ from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit.components import Reading
 from demo.instruments.catalog import _create
 from demo.instruments.page import Playback
-from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
 def grab(widget):
@@ -69,6 +69,45 @@ def _verify(sample, name):
     sample.toggle.setChecked(False)
 
 
+def check_sections(window):
+    from demo.instruments.live import LiveBar
+    from demo.instruments.sections import LayerSection
+
+    window.resize(1080, 710)
+    for code in ("R02", "R14", "R24", "B02"):
+        key = _ENTRIES[code][0]
+        window.navigate(key)
+        settle()
+        page = window._stack._current
+        sections = page.findChildren(LayerSection)
+        assert len(sections) > 1
+        last = sections[-1]
+        assert not last.findChild(CodeSample) and not last.findChild(LiveBar)
+        window.navigate(key+"#instrument/"+last.instrument_anchor)
+        wait_for_scene(lambda: last.live._timer.isActive(), code+" 挂载入口滚入")
+        assert last.findChild(CodeSample)
+        assert not page.findChild(LiveBar)._timer.isActive()
+        last.live.pause()
+        original = last.live
+        window.navigate("home")
+        settle()
+        assert not any(b._timer.isActive() for b in page.findChildren(LiveBar))
+        window.navigate(key)
+        settle()
+        assert not page.horizontalScrollBar().maximum()
+        for section in sections:
+            page.verticalScrollBar().setValue(section.y()-16)
+            wait_for_scene(lambda: section.findChild(CodeSample), code+" 滚动加载")
+            settle()
+            assert len(section.findChildren(LiveBar)) == 1
+            assert section.live.view.isVisibleTo(page)
+        assert last.live is original and not last.live.running
+        page.verticalScrollBar().setValue(0)
+        settle()
+    window.resize(1280, 880)
+    print("[通过] 图层滚动、直达、切页及暂停位置保留")
+
+
 def main():
     if QApplication.platformName() not in ("offscreen", "minimal"):
         print("[跳过] 复制检查仅在独立离屏剪贴板中执行")
@@ -84,6 +123,7 @@ def main():
     settle()
     assert w._path.title.text() == "飞行与航行仪表"
     assert not w._stack._current.horizontalScrollBar().maximum()
+    check_sections(w)
     summaries = {}
     for code, (key, name, _, _) in sorted(_ENTRIES.items()):
         page = _open(w, code, key)
