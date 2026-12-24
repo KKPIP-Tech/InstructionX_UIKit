@@ -4762,3 +4762,137 @@ class RotorTachometer(AxisSelection, DataInstrument):
         label(p, foot, self._text("rpm_spread")+"   "+self._spread(), weight="medium")
         ref = "ref_"+self._selected
         label(p, foot.translated(0, 22), self._name(ref)+"   "+self._format(ref), "text.secondary", "sm")
+
+
+class RotorControlPositions(AxisSelection, PanelInstrument):
+    """机体坐标的周期变距输入与行程。鼠标只移动查看焦点。"""
+
+    selection_changed = Signal(str, arguments=["axis"])
+    _title = "A47"
+    _fields = {"collective": "pct", "lateral": "pct", "forward": "pct", "pedals": "pct"}
+    _defaults = {"neutral": (0, 0, 0), "positive": "right_forward"}
+    _choices = {"positive": ("right_forward", "left_forward", "right_aft", "left_aft")}
+    _axes = ("lateral", "forward", "collective", "pedals")
+    _minimum = (246, 308)
+    _preferred = (640, 316)
+
+    def _validate_config(self, options):
+        values = options["neutral"]
+        if not isinstance(values, tuple) or len(values) != 3 or not all(finite(x) and abs(x) <= 100 for x in values):
+            raise ValueError("中立点按横向、纵向、脚蹬顺序提供三个行程百分比")
+
+    def _sign(self, key):
+        positive = self._config["positive"]
+        if key == "collective":
+            return 1
+        normal = "forward" if key == "forward" else "right"
+        return 1 if normal in positive else -1
+
+    def _neutral(self, key):
+        if key == "collective":
+            return 0
+        i = ("lateral", "forward", "pedals").index(key)
+        return self._config["neutral"][i]*self._sign(key)
+
+    def _position(self, key):
+        value = self._value(key, trusted=True)
+        low = 0 if key == "collective" else -100
+        return value*self._sign(key) if value is not None and low <= value <= 100 else None
+
+    def _number(self, key):
+        value = self._position(key)
+        if value is None:
+            return self._text(self.quality(key) if self.quality(key) != "valid" else "invalid")
+        unit = self._text("unit.%", "%")
+        if key == "collective" or value == 0:
+            return f"{value:g}"+unit
+        if key == "forward":
+            direction = "cyclic_front" if value > 0 else "cyclic_aft"
+        else:
+            direction = "right" if value > 0 else "left"
+        return self._text(direction)+f" {abs(value):g}"+unit
+
+    def _note(self):
+        return "   ·   ".join((self._name(self._selected), self._text("cyclic_neutral")+" "+
+                                f"{self._neutral(self._selected):g}"+self._text("unit.%", "%")))
+
+    def _summary(self):
+        return " · ".join((self._note(), self._number(self._selected), super()._summary()))
+
+    def _layout(self):
+        g = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(g, g, -g, -g)
+        if self.width() >= 468:
+            face = area.adjusted(0, 0, -area.width()*.52, 0)
+            read = area.adjusted(face.width()+g, 0, 0, -28)
+        else:
+            face = area.adjusted(0, 0, 0, -154)
+            read = area.adjusted(0, face.height(), 0, -26)
+        content = min(face.width()-58, face.height()-40)
+        return disc(face.center(), max(8, content/2)), read
+
+    def _rows(self):
+        box = self._layout()[1]
+        h = min(box.height()*.38, 94)
+        w = box.width()/2
+        return {k: QRectF(box.x()+i%2*w, box.top()+(h if i >= 2 else 0),
+                          w, h if i < 2 else box.height()-h) for i, k in enumerate(self._axes)}
+
+    def _cyclic(self, neutral=False):
+        x, y = ((self._neutral if neutral else self._position)(k) for k in ("lateral", "forward"))
+        if x is not None and y is not None:
+            square = self._layout()[0]
+            return square.center()+QPointF(x, -y)*(square.width()/200)
+
+    def _draw(self, p, area):
+        square, read = self._layout()
+        c, r = square.center(), square.width()/2
+        p.fillRect(square, ink("bg.muted"))
+        p.setPen(pen("instrument.grid"))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(square)
+        for s in (.5, 1):
+            p.drawEllipse(disc(c, r*s))
+        for i in (-.5, 0, .5):
+            for k, d in (("lateral", QPointF(r, 0)), ("forward", QPointF(0, r))):
+                p.setPen(pen("text.secondary" if i == 0 else "instrument.grid",
+                             2 if i == 0 and k == self._selected else 1))
+                axis = c+QPointF(d.y(), d.x())*i
+                p.drawLine(axis-d, axis+d)
+        for side, angle in (("cyclic_front", 0), ("right", 90), ("cyclic_aft", 180), ("left", 270)):
+            label(p, disc(polar(c, r+13, angle), 18), self._text(side), scale="sm")
+        p.setPen(pen("instrument.draft", 2))
+        p.drawRect(disc(self._cyclic(True), 5))
+        pt = self._cyclic()
+        if pt is not None:
+            p.setPen(pen("instrument.actual", 1, True))
+            p.drawLine(pt, QPointF(pt.x(), c.y()))
+            p.drawLine(pt, QPointF(c.x(), pt.y()))
+            p.setBrush(ink("instrument.actual"))
+            p.setPen(pen("bg.base", 2))
+            p.drawEllipse(disc(pt, 7))
+        for key, row in self._rows().items():
+            selected = self._selected == key
+            if selected:
+                p.fillRect(row.adjusted(2, 0, -2, 0), ink("primary.subtle"))
+            height = min(28, row.height()*.46)
+            value = self._position(key)
+            title = QRectF(row.x()+4, row.y(), row.width()-8, height)
+            if key == "collective":
+                title.setWidth(title.width()-26)
+            label(p, title, self._name(key), "text.secondary", "sm")
+            label(p, title.translated(0, height), self._number(key),
+                  "instrument.actual" if selected else "text.primary", "title.sm" if height >= 24 else "md",
+                  weight="semibold" if selected else "medium")
+            if key == "collective":
+                bar = QRectF(row.right()-22, row.top()+8, 6, row.height()-16)
+                p.fillRect(bar, ink("border.strong"))
+                if value is not None:
+                    y = bar.bottom()-bar.height()*value/100
+                    p.fillRect(QRectF(bar.left(), y, bar.width(), bar.bottom()-y), ink("instrument.actual"))
+                    marker(p, QPointF(bar.left()-2, y), 270, 0, 6, role="text.primary")
+            elif key == "pedals":
+                bar = QRectF(row.x()+10, row.y()+row.height()*.81, row.width()-20, 6)
+                rail(p, bar, value, -100, 100, limit=self._neutral(key))
+        note = QRectF(read.x(), read.bottom(), read.width(), 27)
+        label(p, note, self._note(), "text.secondary", "sm")

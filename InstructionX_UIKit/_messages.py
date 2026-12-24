@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A47": ("总距、周期变距与脚蹬位置", "Rotorcraft control positions"),
+    "instrument.A47.collective": ("总距", "Collective"),
+    "instrument.A47.lateral": ("横向周期", "Lateral"),
+    "instrument.A47.forward": ("纵向周期", "Forward"),
+    "instrument.A47.pedals": ("脚蹬", "Pedals"),
+    "instrument.cyclic_front": ("前", "Fwd"),
+    "instrument.cyclic_aft": ("后", "Aft"),
+    "instrument.cyclic_neutral": ("中立点", "Neutral"),
     "instrument.A46": ("旋翼与发动机双针转速（Nr/Ne）", "Rotor and engine tachometer"),
     "instrument.A46.nr": ("旋翼 Nr", "Nr"),
     "instrument.A46.ne": ("发动机 Ne", "Ne"),

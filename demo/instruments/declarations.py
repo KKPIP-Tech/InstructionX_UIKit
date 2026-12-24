@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "RotorControlPositions.set_frame": "collective:pct, lateral:pct, forward:pct, pedals:pct",
     "RotorTachometer.set_data": "nr:rpm, ne:rpm, ref_nr:rpm, ref_ne:rpm",
     "EngineRoomDisplay.set_frame": "propulsion:M11, engine:M26, power:M28, tanks:M29, fuel_path:{tank:str, pump:str, running:bool?, valve_open:bool?, engine:str}[], bus_load:pct?",
     "DockingDisplay.set_frame": "length:m, beam:m, motion:M17, berth:M18, thrusters:M19?, rudder:M04?",

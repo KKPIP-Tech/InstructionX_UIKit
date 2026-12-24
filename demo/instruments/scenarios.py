@@ -333,4 +333,7 @@ def alternatives(code, initial):
     if code == "A46":
         return (("双针重合", {"ne": 3780}), ("旋翼基准缺测", {"ref_nr": None}),
                 ("两路分离", {"ne": 3100, "nr": 404}), ("发动机零转速", {"ne": 0}))
+    if code == "A47":
+        return (("周期杆居中", {"lateral": 0, "forward": 0}),
+                ("脚蹬全行程", {"pedals": 100}), ("纵向通道失效", {"forward": None}))
     return ()
