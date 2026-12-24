@@ -148,11 +148,36 @@ class MapView(LayerHost, ExternalView):
             self._surface_status = "uncovered"
             self._surface = self._registration = None
 
+    def _reuse_static_map(self):
+        """只有明确声明为静态底图的提供者才可合并请求，动态叠层总是读取最新观测。"""
+        old = self._request_state
+        if (old is None or self.view_state() is None or not self._running()
+                or getattr(self._provider, "static_map", False) is not True
+                or self._pending.revision is None and self._surface is None):
+            return False
+        state, _ = self._prepare_request()
+        if state is None:
+            return False
+        before, after = old.meta, state.meta
+        if (before.source, before.channel, before.session) != (after.source, after.channel, after.session):
+            return False
+        fields = ("surface_id", "size", "dpr", "theme", "sampled_at", "center", "projection",
+                  "datum", "cycle", "meters_per_pixel", "bearing", "orientation", "scale",
+                  "revision", "airport")
+        if any(state.get(key) != old.get(key) for key in fields):
+            return False
+        if self._surface is not None and self._validate_surface(state, self._registration) != self._surface_status:
+            return False
+        self._request_state = state
+        return True
+
     def _changed(self, previous):
         if self._context != self._identity() or not self.view_state():
             self._context = self._identity()
             self._center = None
             self._clear_selection()
+        if self._reuse_static_map():
+            return
         self._cancel_drag()
         super()._changed(previous)
 

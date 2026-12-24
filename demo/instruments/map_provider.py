@@ -12,6 +12,8 @@ from .bay import bay_regions
 class BayProvider(QObject):
     """美国人口普查局 2022 年加州统计区局部外环，非导航图。"""
 
+    # 底图只依赖局部数据和视口，船位、航段等实时读数由上层仪表绘制。
+    static_map = True
     ready = Signal(int, object, object)
 
     def cancel(self, revision):
