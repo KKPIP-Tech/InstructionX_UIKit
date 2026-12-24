@@ -193,7 +193,53 @@ def check_b07():
     print("[通过] B07 飞行管理显示与操作面板")
 
 
+def check_b11():
+    page = _create("B11")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.point_selected.connect(events.append)
+    frame = view.frame()
+    bow, stern = view._stations().values()
+    assert bow.y() < stern.y() and view._quay()["bow"].x() > bow.x()
+    assert "LASER" in view._summary() and "14:26:08" in view._summary()
+    QTest.mouseClick(view, Qt.LeftButton, pos=stern.toPoint())
+    assert events == ["stern"] and view.selected_point() == "stern"
+    QTest.keyClick(view, Qt.Key_Up)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events[-1] == "bow" and view.instrument("thrusters").selected_id() == "ST1"
+    pt = view._face.center().toPoint()
+    QTest.mousePress(view, Qt.LeftButton, pos=pt)
+    QTest.mouseMove(view, pos=pt+QPoint(23, 12))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=pt+QPoint(23, 12))
+    assert view.frame() is frame and view._stations()["bow"].toPoint() == bow.toPoint()+QPoint(23, 12)
+    QTest.keyClick(view, Qt.Key_Home)
+    assert view._stations()["bow"] == bow
+    lab.choices.setCurrentIndex(1)
+    assert view._quay()["bow"].x() < view._stations()["bow"].x() and "LASER" in view._summary()
+    view.set_config(bow_up=False)
+    assert view._quay()["bow"].x() > view._stations()["bow"].x()
+    assert view._stations()["bow"].y() > view._stations()["stern"].y()
+    assert view.instrument("motion")._velocity("bow") == 9
+    lab.choices.setCurrentIndex(2)
+    assert not view._quay() and view.instrument("motion")._velocity("stern") is None
+    lab.choices.setCurrentIndex(3)
+    assert set(view._quay()) == {"bow"}
+    lab.choices.setCurrentIndex(4)
+    assert view._quay()["bow"] == view._stations()["bow"]
+    view.set_config(show_offsets=False)
+    assert not view._quay() and not grab(view).isNull()
+    view.set_frame(dict(frame, beam=0))
+    assert not view._stations()
+    delete(page)
+    print("[通过] B11 靠泊与低速操纵")
+
+
 def main():
+    check_b11()
     check_b07()
     check_b05()
     check_b09()
