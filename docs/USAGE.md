@@ -1389,6 +1389,10 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 
 `rudder_ids` 是宿主可选舵号序列。宿主收到 `rudder_changed` 后负责传入该舵机的完整快照。省略 `ordered` 会立即撤下指令标记。
 
+#### 雷达显示路径
+
+气象和船用雷达保留 QWidget 接口。真实窗口的回波使用 QRhiWidget，Qt 按平台选择后端。扫描的强度、缺测和遮蔽按原始矩阵传入，在设备像素中心反投影，距圈、标注和游标共享同一视口。离屏、设备不支持或着色器不可用时使用软件绘制。需要对照时，在构造仪表前设置环境变量 `UIKIT_INSTRUMENT_BACKEND=raster`。高密度扫描恰在波束交界时可能因浮点精度产生孤立像素差异，拾取使用原始双精度坐标。
+
 #### WeatherRadar · 机载气象雷达 WX（R01）
 
 从机头前方的降水回波读出距离、覆盖边界与强度，同时检查雷达当前工作状态。

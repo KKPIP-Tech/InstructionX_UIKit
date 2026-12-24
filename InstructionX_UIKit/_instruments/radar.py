@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import logging
 from math import ceil
+import os
 
 from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QGuiApplication
 
 from ..theme import T
 from .base import EchoInstrument
@@ -18,9 +21,69 @@ class Radar(EchoInstrument):
     """接收整帧扫描，游标仅保留观测坐标。"""
 
     def __init__(self, parent=None, *, clock=None):
+        self._viewport = self._foreground = None
         self._grid = self._cursor = None
         self._scan_state = "missing"
         super().__init__(parent, clock=clock)
+        self._init_viewport()
+
+    def _init_viewport(self):
+        # 离屏或设备不支持时保留同一套 QWidget、读数、鼠标命中与软件参考图。
+        if (QGuiApplication.platformName() in ("offscreen", "minimal", "minimalegl")
+                or os.environ.get("UIKIT_INSTRUMENT_BACKEND", "").lower() == "raster"):
+            return
+        try:
+            from .echo_rhi import EchoSurface, Foreground
+        except (ImportError, OSError):
+            return
+        self._viewport = EchoSurface(self)
+        self._viewport.failed.connect(self._fallback, Qt.QueuedConnection)
+        self._foreground = Foreground(self)
+        self._resize_viewport()
+
+    def _fallback(self, reason):
+        if self._viewport is None:
+            return
+        logging.getLogger(__name__).warning("回波视口回退软件绘制，%s", reason)
+        for part in (self._viewport, self._foreground):
+            part.hide()
+            part.deleteLater()
+        self._viewport = self._foreground = None
+        self._invalidate()
+
+    def _resize_viewport(self):
+        if self._viewport is not None:
+            self._viewport.setGeometry(self.rect())
+            self._foreground.setGeometry(self.rect())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._resize_viewport()
+
+    def update(self, *args):
+        if getattr(self, "_viewport", None) is None:
+            super().update(*args)
+        else:
+            self._viewport.update(*args)
+            self._foreground.update(*args)
+
+    def paintEvent(self, event):
+        if self._viewport is None:
+            super().paintEvent(event)
+
+    def _echo_layer(self):
+        if self._details or self._grid is None:
+            return None
+        view = self._axis()
+        if view is None:
+            return None
+        from .echo_rhi import EchoLayer
+        if view.full:
+            echo = self._echo_axis(view)
+            if echo is not None:
+                return EchoLayer(self._grid, echo, disc(view.center, view.radius), view.radius)
+            return None
+        return EchoLayer(self._grid, view, self._areas()[1])
 
     def _changed(self, previous):
         self._static.clear()
