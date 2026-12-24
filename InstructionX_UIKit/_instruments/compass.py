@@ -26,6 +26,7 @@ class Compass(DataInstrument):
         self._display = self._source = self._target = None
         self._hover = self._reduced = False
         self._stream_until = 0.
+        self._rim_geometry = self._rim_boxes = None
         self._inspect = None
         super().__init__(parent, clock=clock)
         self._turn = QVariantAnimation(self)
@@ -37,11 +38,12 @@ class Compass(DataInstrument):
         if reduced:
             self._snap()
 
-    def _snap(self):
+    def _snap(self, *, publish=False):
         self._stream_until = 0.
         self._turn.stop()
         self._display = self._target
-        self.update()
+        if not publish:
+            self._update_data()
 
     def _suspend(self):
         super()._suspend()
@@ -53,7 +55,7 @@ class Compass(DataInstrument):
 
     def _rotate(self, value):
         self._display = float(value) % 360
-        self.update()
+        self._update_data()
 
     def _ref(self, field):
         key = self._references[int(field == self._second)]
@@ -74,13 +76,13 @@ class Compass(DataInstrument):
         self._target = target
         if (not self._running() or self._reduced or self._display is None or target is None
                 or prior != source or not source[-1] or not T("duration.fast")):
-            self._snap()
+            self._snap(publish=True)
             return
         # 短弧未走完就收到新角度时改为跟随输入。反复重启动画会让盘面留在旧航向。
         now = monotonic()
         duration = T("duration.fast")
         if self._turn.state() == QVariantAnimation.Running or now < self._stream_until:
-            self._snap()
+            self._snap(publish=True)
             self._stream_until = now + duration / 1000
             return
         start = self._display
@@ -143,6 +145,44 @@ class Compass(DataInstrument):
         if self.angle_difference() is not None:
             return self._value(self._second) - self._origin()
         return None
+
+    @staticmethod
+    def _rim(center, radius):
+        # 分段包住整圈分度与游标，含角度跨越四个轴时的极值。复用几何，不缓存实时读数。
+        boxes = []
+        outer = radius + 5
+        inner = radius - 22
+        for angle in range(0, 360, 18):
+            points = [polar(center, r, a) for r in (outer, inner) for a in (angle, angle+18)]
+            boxes.append(QPolygonF(points).boundingRect().adjusted(-2, -2, 2, 2))
+        return tuple(boxes)
+
+    def _update_data(self):
+        if not self._running() or self._display is None or not self._ref("heading"):
+            self._update_marks(None)
+            return
+        _, cells, wide, c, r, partial = self._layout()
+        if not wide or partial or r < 256 or self._config.get("card_up") == "north":
+            self._update_marks(None)
+            return
+        if self._rim_geometry != (c, r):
+            self._rim_geometry = c, r
+            self._rim_boxes = self._rim(c, r)
+        boxes = [*cells, *self._rim_boxes]
+        for angle in range(0, 360, 30):
+            pos = polar(c, r*.78, angle-self._display)
+            boxes.append(QRectF(pos.x()-22, pos.y()-14, 44, 28))
+        if self._marine and (angle := self._other_angle()) is not None:
+            a, b = polar(c, r*.32, angle), polar(c, r*.95, angle)
+            margin = r*.01+10
+            boxes.append(QRectF(a, b).normalized().adjusted(-margin, -margin, margin, margin))
+            if self._config["show_gap"]:
+                gap = delta(angle, 0)
+                points = [polar(c, r*.5, arc_angle) for arc_angle in (0, gap)]
+                if abs(gap) > 90:
+                    points.append(polar(c, r*.5, 90 if gap > 0 else -90))
+                boxes.append(QPolygonF(points).boundingRect().adjusted(-4, -4, 4, 4))
+        self._update_marks((c, r), *boxes)
 
     def _background(self, p, center, radius):
         p.setBrush(ink("bg.muted"))
