@@ -105,6 +105,11 @@ class Lesson:
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"
+        elif self.build.__module__.endswith((".examples.instruments", ".instruments.overlay_examples")):
+            from ...instruments.standalone import live_source
+            if live := live_source(function):
+                code += "\n\n\n" + live
+                view = f"run_example({view})"
         return (
             imports + "from InstructionX_UIKit.theme import ThemeManager\n\n\n"
             + code + "\n\n\n"
