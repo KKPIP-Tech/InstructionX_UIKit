@@ -63,6 +63,26 @@ def main():
     assert calendar.locale().name() == "fr_FR"
     calendar.unsetLocale()
     assert calendar.locale().name() == "zh_CN" and calendar.firstDayOfWeek() == Qt.Friday
+    for control in (calendar, date.calendar()):
+        control.setLocale(QLocale("zh_CN"))
+        control.setCurrentPage(2026, 12)
+        button = control.findChild(QToolButton, "qt_calendar_monthbutton")
+        set_translations({"calendar.month_1": "One", "calendar.month_12": "Year {name}",
+                          "calendar.weekday_1": "Mo*", "calendar.weekday_7": ""}, root=control)
+        assert button.text() == "Year 十二月" and button.menu().actions()[0].text() == "One"
+        control.showNextMonth()
+        assert button.text() == "One" and control.yearShown() == 2027
+        control.setFirstDayOfWeek(Qt.Sunday)
+        model = control.findChild(QTableView).model()
+        assert control._header_text(model.index(0, 0)) == ""
+        assert control._header_text(model.index(0, 1)) == "Mo*"
+        control.setLocale(QLocale("fr_FR"))
+        control.showPreviousMonth()
+        assert button.text() == "Year décembre"
+        set_translations(None, root=control)
+        assert button.text() == "décembre" and button.menu().actions()[0].text() == "janvier"
+    assert date.date() == calendar.selectedDate() == QDate(2026, 6, 1)
+    assert not changes
     delete(host)
     print("[通过] 四个地区的周首、日期映射、用户覆盖、标准字符串与无副作用切换")
 
