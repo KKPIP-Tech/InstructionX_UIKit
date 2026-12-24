@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、100 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、101 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、138 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、139 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1681,6 +1681,16 @@ rotation 接收 cw 或 ccw。valid=False 仅使本轴反馈失效，车令仍可
 - `satellite_selected(sat_id: str)`。只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。
 
 天顶位于中心，水平仰角位于外圈。satellite_position(key) 返回逻辑像素坐标，未知位置不绘制。用 selected_id()、set_selected_id(key) 核对选中对象。
+
+#### SourceStatus · 数据源与质量（C04）
+
+对照多个通道的来源、最后更新时间与失效原因，定位某项读数停止刷新的环节。
+
+- 使用 `set_data(DataMap)` 发布 `channels:{key:str, device:str, age:s, ttl:s, state:str, reason:str?, previous:str?}[]`。
+- 用 `set_config(age_span=6, show_previous=True)` 配置显示。
+- `channel_selected(key: str)`。点击一行或按上下键查看来源切换记录，回车展开异常原因。选择仅定位问题，不改变当前数据源。
+
+channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照时刻。实时输入可设 advance_age=True 从单调接收时刻累加。以完整 DataMap 的同一 source、channel、session 和递增 sequence 发布，切换设备后旧序号不延长时效。
 
 ## 5. 布局用法
 

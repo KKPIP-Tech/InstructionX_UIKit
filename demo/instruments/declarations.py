@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "SourceStatus.set_data": "channels:{key:str, device:str, age:s, ttl:s, state:str, reason:str?, previous:str?}[]",
     "GnssStatus.set_data": "fix:str, used:int, accuracy:m?, correction:str, integrity:str, satellites:{id:str, az:deg, el:deg, used:bool}[]?",
     "AlertList.set_data": "events:{id:str, source:str, level:str, title:str, raised:datetime, ack:datetime?, cleared:datetime?, state:str}[]",
     "TargetSelector.set_data": "active:float, draft:float, measured:float?, unit:str, reference:str, request_id:str?, state:str, revision:int?, mode:str?, reason:str?",

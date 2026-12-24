@@ -604,3 +604,25 @@ def gnss_status():
     view.set_data({"fix": "3D", "used": 8, "accuracy": 1.8, "correction": "DGPS",
                    "integrity": "valid", "satellites": sky})
     return view
+
+
+def source_status():
+    """对照多个通道的来源、最后更新时间与失效原因，定位某项读数停止刷新的环节。
+
+    点击一行或按上下键查看来源切换记录，回车展开异常原因。选择仅定位问题，不改变当前数据源。
+
+    切换数据源时重建时序，迟到旧包不得重置有效期。
+    """
+    from InstructionX_UIKit.components import SourceStatus
+
+    view = SourceStatus()
+    view.resize(676, 320)
+    view.set_config(age_span=6, show_previous=True)
+    view.set_data({"channels": [
+        {"key": "HDG", "device": "GYRO 2", "age": 3.8, "ttl": 2, "state": "stale",
+         "reason": "未收到新样本", "previous": "GYRO 1"},
+        {"key": "COG", "device": "GNSS 1", "age": .7, "ttl": 3, "state": "valid"},
+        {"key": "STW", "device": "LOG 1", "age": 1.6, "ttl": 4, "state": "valid"},
+        {"key": "DEPTH", "device": "ECHO 1", "age": .4, "ttl": 2, "state": "valid"},
+    ]})
+    return view
