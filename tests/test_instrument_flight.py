@@ -74,7 +74,60 @@ def check_a01():
     print("[通过] A01 指示空速 IAS")
 
 
+def check_a03():
+    page = _create("A03")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.pressure_unit_changed.connect(events.append)
+    view.set_data({"altitude": -50, "pressure_mode": "QNH", "pressure_setting": 1013})
+    before = view.data()
+    assert view._format("altitude") == "-50 ft"
+    QTest.keyClick(view, Qt.Key_Space)
+    assert events == ["inHg"] and view.data() is before
+    assert view._format("pressure_setting") == "29.91 inHg"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._layout()[1][-1].center().toPoint())
+    assert view.data() is before and events == ["inHg", "hPa"]
+    view.set_data({"altitude": -50, "pressure_mode": "QNH"})
+    assert view.quality("pressure_setting") == "missing" and view._value("altitude") == -50
+    assert not grab(view).isNull()
+    delete(page)
+    print("[通过] A03 气压高度")
+
+
+def check_a06():
+    page = _create("A06")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.unit_changed.connect(events.append)
+    for v in (500, 0, -500, 2600, -3500):
+        view.set_data({"vertical_speed": v, "selected_rate": 1000})
+        assert view._value("vertical_speed") == v
+        if abs(v) > 2000:
+            assert ("↑" if v > 0 else "↓") in view._format("vertical_speed")
+        assert not grab(view).isNull()
+    before = view.data()
+    QTest.keyClick(view, Qt.Key_Space)
+    assert events == ["m/s"] and view._format("selected_rate") == "+5.08 m/s"
+    assert view.data() is before
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._layout()[1][-1].center().toPoint())
+    assert events[-1] == "ft/min" and view.data() is before
+    with TestCase().assertRaises(ValueError):
+        view.set_config(tick=5001)
+    delete(page)
+    print("[通过] A06 垂直速度")
+
+
 def main():
+    check_a03()
+    check_a06()
     check_a01()
 
 
