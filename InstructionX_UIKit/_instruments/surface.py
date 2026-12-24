@@ -175,21 +175,26 @@ class ExternalView(Instrument):
             if status not in ("ok", "partial", "overscale"):
                 self._present(status)
                 return
-            if not isinstance(surface, QImage) or surface.isNull():
+            image = self._prepare_surface(state, surface)
+            if image is None:
                 self._present("no_surface")
                 return
-            w,h = state["size"]
-            ratio = state["dpr"]
-            if (abs(w*ratio-surface.width()) > .501 or abs(h*ratio-surface.height()) > .501
-                    or abs(surface.devicePixelRatio()-ratio) > .001):
-                self._present("view_mismatch")
-                return
-            # 脱离外部可复用缓冲区，包括来自 numpy 的非自有图像。
-            image = surface.copy()
         except (TypeError, ValueError, RuntimeError, AttributeError, OverflowError):
             self._present("view_mismatch")
             return
         self._present(status, image, registration)
+
+    def _prepare_surface(self, state, surface):
+        if not isinstance(surface, QImage) or surface.isNull():
+            return None
+        w, h = state["size"]
+        ratio = state["dpr"]
+        if (abs(w*ratio-surface.width()) > .501 or abs(h*ratio-surface.height()) > .501
+                or abs(surface.devicePixelRatio()-ratio) > .001):
+            raise ValueError("图面尺寸或设备像素比与请求不匹配")
+        # 脱离外部可复用缓冲区，包括来自 numpy 的非自有图像。
+        image = surface.copy()
+        return None if image.isNull() else image
 
     def _changed(self, previous):
         self._request()

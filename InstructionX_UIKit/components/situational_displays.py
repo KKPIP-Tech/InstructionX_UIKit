@@ -3087,6 +3087,14 @@ class SyntheticVisionView(ExternalView):
             return None, "time_skew"
         return ViewState(state), None
 
+    def _prepare_surface(self, state, surface):
+        from .._instruments.vision import ProjectedScene, raster_scene
+        if isinstance(surface, ProjectedScene):
+            if surface.size != state["size"] or abs(surface.dpr - state["dpr"]) > .001:
+                raise ValueError("投影视景与请求尺寸不匹配")
+            return raster_scene(surface)
+        return super()._prepare_surface(state, surface)
+
     def _validate_surface(self, state, registration):
         if not isinstance(registration, Mapping):
             return "view_mismatch"

@@ -1,6 +1,7 @@
 """components 包级再导出（由编排器自动生成）"""
 
 from .._instruments.projection import MapTransform
+from .._instruments.vision import ProjectedScene
 from .._instruments.model import (
     DataMap, EchoFrame, FlightFrame, FrameMeta, PanelFrame, Reading, TargetBatch, VesselFrame, ViewState,
 )
