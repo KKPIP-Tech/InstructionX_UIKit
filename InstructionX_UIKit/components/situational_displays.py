@@ -706,6 +706,22 @@ class DatalinkWeatherLayer(MapGridLayer):
         """返回查看中的 UTC 生成时间，独立于最近接收帧的顺序。"""
         return self._stamp
 
+    def set_selected_time(self, issued_at: datetime | None) -> None:
+        """查看缓存内的带时区时次。None 回到最新时次，程序设置不触发用户选择信号。"""
+        self._check_thread()
+        if issued_at is None:
+            stamp = max(self._products, default=None)
+        else:
+            if not isinstance(issued_at, datetime) or issued_at.utcoffset() is None:
+                raise ValueError("天气产品的生成时刻须带时区")
+            stamp = issued_at.astimezone(timezone.utc)
+            if stamp not in self._products:
+                raise ValueError("当前缓存中没有该时次")
+        if stamp != self._stamp:
+            self._stamp = stamp
+            self._read_sample()
+            self._update()
+
     def _sample(self):
         return self._products.get(self._stamp, self._channels)
 
@@ -793,9 +809,7 @@ class DatalinkWeatherLayer(MapGridLayer):
 
     def _select(self, stamp):
         if stamp!=self._stamp:
-            self._stamp = stamp
-            self._read_sample()
-            self._update()
+            self.set_selected_time(stamp)
             self.product_selected.emit(self._identity[0],stamp.isoformat())
 
     def _status_height(self):
