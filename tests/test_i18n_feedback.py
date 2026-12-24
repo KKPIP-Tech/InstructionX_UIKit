@@ -20,7 +20,7 @@ from tests.perf.qt_window_check import checked_callbacks
 
 
 from InstructionX_UIKit.components import (
-    Alert, Carousel, Dialog, Drawer, PageHeader, Popconfirm, Rating, Tabs, Tour,
+    Alert, Carousel, Dialog, Drawer, PageHeader, Popconfirm, Rating, ResultView, Tabs, Tour,
 )
 
 
@@ -68,6 +68,18 @@ def main():
     set_language(None, root=host)
     assert dlg.ok_button().text() == "运行" and dlg.windowTitle() == "指定标题"
     assert rating._input.accessibleName() == "质量" and close.toolTip() == "关闭标签 原文"
+    result = ResultView("404", parent=host)
+
+    def frames():
+        return (result.icon().grab().toImage(), popup._icon.pixmap().toImage(),
+                alert._icon.pixmap().toImage())
+
+    before = frames()
+    set_translations({"result.status_code": "403", "feedback.info_symbol": "",
+                      "feedback.warning_symbol": "?"}, root=host)
+    assert all(x != y for x, y in zip(before, frames()))
+    set_translations(None, root=host)
+    assert before == frames()
     delete(host)
     print("[通过] 默认与显式按钮、图标语义、引导进度、调用方文案与局部模板")
 
