@@ -618,7 +618,30 @@ def check_static_provider():
     print("[通过] 静态底图在途合并、实时叠加、拖动、换源、配准与强制刷新")
 
 
+def check_bay_outlines():
+    from demo.instruments.map_provider import BayProvider, bay_regions
+
+    indexed = BayProvider._outlines()
+    count = 0
+    for projection in ("Mercator", "Equirectangular"):
+        for angle, meters in ((0, 12), (111.3, 177), (270, 516), (359.9, 3.7)):
+            t = MapTransform("SF Bay", (37.812, -122.418), (644, 341), meters, angle, projection)
+            transform = BayProvider._project(t)
+            for name, part, polygon, bounds in indexed[projection]:
+                vertices = bay_regions()[name][part]
+                pixels = transform.map(polygon)
+                clip = transform.mapRect(bounds).adjusted(-1.e-8, -1.e-8, 1.e-8, 1.e-8)
+                assert len(vertices) == len(pixels)
+                for geo, screen in zip(vertices, pixels):
+                    assert (t.to_pixel(geo)-screen).manhattanLength() < 1.e-7
+                    assert clip.contains(screen)
+                    count += 1
+    assert BayProvider._outlines() is indexed
+    print("[通过] 湾区局部轮廓的投影、旋转和包围框", count, "个顶点")
+
+
 def main():
+    check_bay_outlines()
     check_static_provider()
     check_palette()
     check_r15()
