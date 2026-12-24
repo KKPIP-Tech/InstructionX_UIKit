@@ -376,6 +376,17 @@ def check_r10():
     layer.product_selected.connect(lambda name,stamp: seen.append((name,stamp)))
     center = view.center_position()
     before = grab(view)
+    from datetime import timezone
+    layer.set_selected_time(stamps[0].astimezone(timezone(timedelta(hours=-8))))
+    assert layer.selected_time() == stamps[0] and layer._problem() == "stale"
+    assert grab(view) != before
+    for bad_time in (stamps[0].replace(tzinfo=None), stamps[-1]+timedelta(seconds=2), "08:20"):
+        with TestCase().assertRaises(ValueError):
+            layer.set_selected_time(bad_time)
+    assert layer.selected_time() == stamps[0] and not seen
+    layer.set_selected_time(None)
+    assert layer.selected_time() == stamps[-1] and not seen
+    assert layer.data() is latest and view.center_position() == center and grab(view) == before
     QTest.keyClick(view,Qt.Key_Left)
     assert seen==[(latest["product"],stamps[-2].isoformat())]
     assert layer.data() is latest and grab(view)!=before
@@ -397,10 +408,14 @@ def check_r10():
         layer.set_config(opacity=1.01)
     layer.reset_stream()
     assert not layer.product_times() and not layer.selected_time()
+    layer.set_selected_time(None)
+    assert layer.selected_time() is None
     frame = dict(latest)
     for i in range(11):
         layer.set_data(frame | {"issued_at":stamps[-1]+timedelta(seconds=30*i)})
     assert len(layer.product_times())==8 and layer.product_times()[0]==stamps[-1]+timedelta(seconds=90)
+    with TestCase().assertRaises(ValueError):
+        layer.set_selected_time(stamps[-1])
     layer.set_data(frame|{"product":"P2"})
     assert layer.product_times()==(stamps[-1],)
     now = layer._utc_now()
