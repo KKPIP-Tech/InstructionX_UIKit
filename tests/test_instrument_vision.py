@@ -217,6 +217,18 @@ def check_scene_packet():
     layers.clear()
     assert scene.size == (80, 60) and scene.polygons[0][0][0] == (0, 0)
     assert scene.polygons[0][1][1] == (0, 60)
+    frozen = scene.polygons[0][0]
+    shared = replace(scene, polygons=[(frozen, sky, .9), (frozen, ground, .4)])
+    assert shared.polygons[0][0] is shared.polygons[1][0]
+
+    def reuse_buffer():
+        points = ([0, 0], (80, 0), (80, 60))
+        yield points, sky, 1.
+        points[0][1] = 30
+        yield points, ground, .9
+
+    changing = replace(scene, polygons=reuse_buffer())
+    assert tuple(layer[0][0] for layer in changing.polygons) == ((0, 0), (0, 30))
     for ratio in (1., 1.25, 1.5, 2.):
         image = raster_scene(replace(scene, dpr=ratio))
         assert image.devicePixelRatioF() == ratio and image.width() == round(80*ratio)
