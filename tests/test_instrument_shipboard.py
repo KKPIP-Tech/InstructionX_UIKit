@@ -118,7 +118,43 @@ def check_m16():
     print("[通过] M16 人员落水标记（MOB）")
 
 
+def check_m18():
+    page = _create("M18")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.station_selected.connect(events.append)
+    original = dict(view.data())
+    assert view._sign() == 1 and view._rate("bow") == 6 and view._rate("stern") == -2
+    face = view._rows()["bow"].united(view._rows()["stern"]).adjusted(0, 0, -214, 0)
+    x, pts = view._dock(face)
+    assert x > pts["bow"].x() > pts["stern"].x()
+    QTest.mouseClick(view, Qt.LeftButton, pos=pts["stern"].toPoint())
+    assert events == ["stern"] and view.selected_axis() == "stern"
+    QTest.keyClick(view, Qt.Key_Up)
+    assert events[-1] == "bow"
+    view.set_data(original | {"side": "port"})
+    x2, pts2 = view._dock(face)
+    assert x2 < pts2["bow"].x() < pts2["stern"].x()
+    assert abs(pts2["bow"].x()-x2-x+pts["bow"].x()) < .01
+    assert view._rate("bow") == 6
+    view.set_config(positive="opening")
+    assert view._rate("bow") == -6 and view._rate("stern") == 2
+    view.set_data(original | {"bow_gap": -2, "bow_rate": None})
+    assert set(view._dock(face)[1]) == {"stern"} and view._rate("bow") is None
+    view.set_data(original | {"side": "?"})
+    assert view._dock(face) == (None,{}) and view._rate("bow") is None
+    with TestCase().assertRaises(ValueError):
+        view.set_config(digits=1.4)
+    delete(page)
+    print("[通过] M18 艏艉距岸与靠近速率")
+
+
 def main():
+    check_m18()
     check_m16()
     check_m14()
 
