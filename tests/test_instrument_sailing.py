@@ -249,7 +249,44 @@ def check_m37():
     print("[通过] M37 左右舷换舷线（Laylines）")
 
 
+def check_m38():
+    page = _create("M38")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.angle_selected.connect(events.append)
+    snapshot = view.data()
+    assert view._speed("target") == 8 and view._points[-60] == 7.4
+    pos = view._point(*view._layout_chart()[2], -60, 7.4)
+    QTest.mouseClick(view, Qt.LeftButton, pos=pos.toPoint())
+    assert events == [-60] and view._angle() == 60 and view.data() is snapshot
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events[-1] == -45 and view._speed("actual") == 6.8
+    lab.choices.setCurrentIndex(1)
+    assert view._speed("target") is None and view._selected is None
+    assert all(a >= 0 for a in view._points)
+    assert view._speed("actual") == 6.8 and not grab(view).isNull()
+    lab.choices.setCurrentIndex(2)
+    assert view._speed("target") == 7.4
+    lab.choices.setCurrentIndex(3)
+    assert view._speed("actual") == 12
+    view.set_data(dict(snapshot, curve=[dict(angle=45, speed=6),
+                                       dict(angle=60, speed=Reading(8, ttl_s=0)),
+                                       dict(angle=90, speed=9)]))
+    assert not view._segments and view._speed("target") is None
+    view.set_data(dict(snapshot, twa=181))
+    assert view._angle() is None and view._speed("actual") == 6.8
+    with TestCase().assertRaises(ValueError):
+        view.set_config(rings=4.2)
+    delete(page)
+    print("[通过] M38 船速极图与目标船速")
+
+
 def main():
+    check_m38()
     check_m37()
     check_m35()
     check_m30()
