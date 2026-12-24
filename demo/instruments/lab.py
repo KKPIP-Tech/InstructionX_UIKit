@@ -1,0 +1,111 @@
+# -*- coding: utf-8 -*-
+"""单表试用台。真实数据、故障注入、复位和意图响应只存在于示例一侧。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import replace
+
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtWidgets import QLabel, QWidget
+
+from InstructionX_UIKit.components import Button, ComboBox, DoubleSpinBox, Reading
+from InstructionX_UIKit.theme import T
+
+from ..pages.common import Section, flow_row, hint_label, make_page
+
+
+class Lab:
+    """用可复制脚本构造同一实例，允许编辑单个外部通道。"""
+
+    def __init__(self, lesson, code, name, title):
+        panel = Section("交互示例", description=lesson.action)
+        view = self.view = lesson.build()
+        view.setParent(panel)
+        view.setMinimumHeight(max(228, min(view.height(), 540)))
+        panel.layout().addWidget(view)
+        self.code = code
+        self.initial_config = dict(view.config())
+        self.getter, self.setter = self._ports()
+        self.initial = self.getter()
+        self._keys = tuple(view._fields)
+        self.fields = ComboBox([view._name(k) for k in self._keys], parent=panel)
+        self.fields.setAccessibleName("选择输入通道")
+        self.number = DoubleSpinBox(-1e9, 1e9, decimals=2, parent=panel)
+        self.number.setAccessibleName("通道数值")
+        self.number.setMinimumWidth(130)
+        self.state = ComboBox(["有效", "缺测", "可疑", "过期", "无效"], parent=panel)
+        self.state.setAccessibleName("模拟输入状态")
+        reset = Button("恢复示例", parent=panel)
+        reset.clicked.connect(self.restore)
+        clear = Button("清空", variant="text", parent=panel)
+        clear.clicked.connect(self.clear)
+        self.controls = flow_row(self.fields, self.number, self.state, reset, clear)
+        panel.layout().addWidget(self.controls)
+        self.result = hint_label(lesson.note)
+        self.result.setWordWrap(True)
+        panel.layout().addWidget(self.result)
+        self.fields.currentIndexChanged.connect(self._load)
+        self.number.valueChanged.connect(self._apply)
+        self.state.currentIndexChanged.connect(self._apply)
+        self._states = ("valid", "missing", "suspect", "stale", "invalid")
+        self._load()
+        self.page = make_page(name + " " + title, lesson.summary, [panel])
+        self.page.instrument_lab = self
+
+    def _ports(self):
+        for key in ("frame", "data", "echo_frame", "view_state", "targets"):
+            if hasattr(self.view, "set_" + key):
+                return getattr(self.view, key), getattr(self.view, "set_" + key)
+        raise TypeError(self.code)
+
+    def _entry(self):
+        key = self._keys[self.fields.currentIndex()]
+        return key, (self.getter() or {}).get(key)
+
+    def _load(self):
+        key, item = self._entry()
+        value = item.value if isinstance(item, Reading) else item
+        with QSignalBlocker(self.number), QSignalBlocker(self.state):
+            self.state.setCurrentIndex(self._states.index(self.view.quality(key)))
+            if value is None and self.initial is not None:
+                value = self.initial.get(key)
+                value = value.value if isinstance(value, Reading) else value
+            numeric = type(value) in (int, float)
+            self.number.setVisible(numeric)
+            self.number.setSingleStep(1 if type(value) is int else .1)
+            self.number.setDecimals(0 if type(value) is int else 2)
+            if numeric:
+                self.number.setValue(value)
+                self.number.setAccessibleName(self.view._name(key) + " " + self.view._unit(key))
+
+    def _apply(self):
+        key, item = self._entry()
+        if item is None and self.initial is not None:
+            item = self.initial.get(key)
+        value = item.value if isinstance(item, Reading) else item
+        if type(value) in (int, float):
+            value = type(value)(self.number.value())
+        quality = self._states[self.state.currentIndex()]
+        sample = dict(self.getter() or {})
+        if quality == "missing":
+            sample.pop(key, None)
+        elif isinstance(item, Reading):
+            sample[key] = replace(item, value=value, quality=quality)
+        else:
+            sample[key] = Reading(value, quality=quality)
+        self.setter(sample)
+        self.result.setText(self.view._describe(key))
+        self._load()
+
+    def restore(self):
+        self.view.reset_stream()
+        self.view.set_config(**self.initial_config)
+        self.setter(self.initial)
+        self._load()
+        self.result.setText("已恢复本页的示例输入和显示选项。")
+
+    def clear(self):
+        self.setter(None)
+        self._load()
+        self.result.setText("已清空外部输入。选择恢复示例可重新接入。")

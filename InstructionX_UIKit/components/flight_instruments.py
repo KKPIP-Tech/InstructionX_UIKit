@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 from math import floor, hypot
+from collections.abc import Mapping
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument
+from .._instruments.channels import finite
 from .._instruments.compass import Compass
-from .._instruments.drawing import arc, clipped, disc, ink, label, pen, polar
+from .._instruments.drawing import arc, bearing_distance, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
 from ..theme import T
 
@@ -127,3 +129,169 @@ class Heading(Compass):
         step = candidate["tick_deg"]
         if type(step) is not int or 360 % step or type(candidate["pad_digits"]) is not int:
             raise ValueError("角度分度必须整除 360，位数使用整数")
+
+
+class Airspeed(DataInstrument):
+    """指示空速。只绘制宿主提供的速度区间，允许襟翼区间与正常区间重叠。"""
+
+    _title = "A01"
+    _fields = {"ias": "kt"}
+    _defaults = {"speed_bands": (), "max_kt": 200, "face": "dial"}
+    _limits = {"max_kt": (.01, 1e6)}
+    _choices = {"face": ("dial", "tape")}
+    _band_roles = ("text.primary", "success", "warning", "danger", "instrument.actual")
+
+    def __init__(self, parent=None, *, clock=None):
+        self._band = None
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        bands = candidate["speed_bands"]
+        if not isinstance(bands, tuple) or len(bands) > 16:
+            raise ValueError("请提供至多 16 个速度区间")
+        for band in bands:
+            if (not isinstance(band, Mapping) or not isinstance(band.get("name"), str)
+                    or not finite(band.get("low")) or not finite(band.get("high"))
+                    or not 0 <= band["low"] <= band["high"] <= candidate["max_kt"]
+                    or band.get("role", "success") not in self._band_roles):
+                raise ValueError("速度区间需要名称、有序端点和支持的语义色")
+
+    def _configured(self, previous):
+        self._band = None
+
+    def _format(self, field):
+        value = self._value(field)
+        flag = "" if value is None else "↑ " if value > self._config["max_kt"] else "↓ " if value < 0 else ""
+        return flag + super()._format(field)
+
+    def _layout(self):
+        rect = QRectF(self.rect()).adjusted(10, 10, -10, -10)
+        tape = self._config["face"] == "tape" or self.width() < 224 or self.height() < 156
+        face = rect.adjusted(0, 0, -min(224, rect.width() * .4), 0) if self.width() >= 438 else rect
+        return rect, face, tape
+
+    def _angle(self, value):
+        return -126 + 252 * min(1., max(0., value / self._config["max_kt"]))
+
+    def _band_text(self, i):
+        b = self._config["speed_bands"][i]
+        limits = f"{b['low']:g}–{b['high']:g}" if b["low"] != b["high"] else f"{b['low']:g}"
+        return f"{b['name']}  {limits}"
+
+    def _select(self, index):
+        if self._band != index:
+            self._band = index
+            self.setAccessibleDescription(self._summary() + (
+                " · " + self._band_text(index) if index is not None else ""))
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        rect, face, tape = self._layout()
+        point, index = event.position(), None
+        direction, dist = bearing_distance(face.center(), point)
+        radius = min(face.width(), face.height()) / 2 - 8
+        for i, band in enumerate(self._config["speed_bands"]):
+            low, high = band["low"], band["high"]
+            if tape:
+                position = (point.x() - rect.left()) * self._config["max_kt"] / max(1, rect.width())
+                if low <= position <= high:
+                    index = i
+            elif (abs(radius - dist - 4 * (i % 2)) <= self._hit_size() / 2 and
+                  self._angle(low) - 2 <= (direction + 180) % 360 - 180 <= self._angle(high) + 2):
+                index = i
+        self._select(index)
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._select(None)
+        super().leaveEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if self._config["speed_bands"]:
+            self._select(0)
+
+    def focusOutEvent(self, event):
+        self._select(None)
+        super().focusOutEvent(event)
+
+    def keyPressEvent(self, event):
+        n = len(self._config["speed_bands"])
+        if not self._details and n and event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self._select(((self._band or 0) + (1 if event.key() == Qt.Key_Right else -1)) % n)
+        else:
+            super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        rect, face, tape = self._layout()
+        bands = self._config["speed_bands"]
+        upper = self._config["max_kt"]
+        speed = self._value("ias")
+        value = self._format("ias") if speed is not None else self._text(self.quality("ias"))
+        if self.quality("ias") == "suspect":
+            value += " · " + self._text("suspect")
+        if tape:
+            y = rect.center().y()
+            x = lambda v: rect.left() + rect.width() * min(1, max(0, v/upper))
+            p.setPen(pen("border.strong", 3))
+            p.drawLine(QPointF(x(0), y), QPointF(x(upper), y))
+            for i, b in enumerate(bands):
+                p.setPen(pen(b.get("role", "success"), 4))
+                line = y - 6 * (i % 2)
+                p.drawLine(QPointF(x(b["low"]), line), QPointF(x(b["high"]), line))
+            if speed is not None:
+                marker(p, QPointF(x(speed), y), 180, 5, 6)
+            label(p, QRectF(rect.x(), y-48, rect.width(), 30), self._text("ias")+"  "+value,
+                  "text.primary", "title.sm", weight="semibold")
+            note = self._band_text(self._band) if self._band is not None else f"0 — {upper:g}"
+            label(p, QRectF(rect.x(), y+16, rect.width(), 28), note, "text.secondary", "sm")
+            return
+        c = face.center()
+        r = min(face.width(), face.height()) / 2 - 8
+        if r < 10:
+            return
+        p.setPen(pen("border.strong"))
+        p.setBrush(ink("bg.muted"))
+        p.drawEllipse(disc(c, r+4))
+        ticks(p, c, r-10, -126, 252, 40, 4, length=r*.105, minor=r > 92)
+        for i in range(0, 11, 1 if r > 100 else 2):
+            v = i*upper/10
+            pt = polar(c, r*.68, self._angle(v))
+            label(p, QRectF(pt.x()-21, pt.y()-10, 42, 20), f"{v:g}", "text.secondary", "sm")
+        for i, b in enumerate(bands):
+            role = b.get("role", "success")
+            start, stop = self._angle(b["low"]), self._angle(b["high"])
+            if stop == start:
+                p.setPen(pen(role, 3))
+                p.drawLine(polar(c, r-13, start), polar(c, r+4, start))
+            else:
+                arc(p, c, r-5*(i % 2), start, stop-start, role, 5 if self._band == i else 3)
+        if speed is not None:
+            p.setPen(pen("instrument.actual", 3))
+            p.drawLine(c, polar(c, r*.87, self._angle(speed)))
+            p.setBrush(ink("instrument.actual"))
+            p.drawEllipse(disc(c, 4))
+        label(p, QRectF(c.x()-r*.64, c.y()+r*.17, 1.28*r, 30), value, "instrument.actual",
+              "title.md" if r < 140 else "display", weight="semibold")
+        label(p, QRectF(c.x()-r*.72, c.y()+r*.58, 1.44*r, 22), self._text("ias"),
+              "text.secondary", "sm", weight="semibold")
+        if rect != face:
+            side = QRectF(face.right()+8, rect.top(), rect.right()-face.right()-8, rect.height())
+            step = min(48, side.height() / (len(bands)+2))
+            top = side.center().y() - step*(len(bands)+2)/2
+            box = QRectF(side.left(), top, side.width(), step)
+            label(p, box, self._name("ias"), "text.secondary", align=Qt.AlignLeft)
+            label(p, box.translated(0, step), value, "instrument.actual", "title.lg",
+                  weight="semibold", align=Qt.AlignLeft)
+            for i, b in enumerate(bands):
+                row = box.translated(0, step*(i+2))
+                if self._band == i:
+                    p.fillRect(row, ink("primary.subtle"))
+                p.setPen(pen(b.get("role", "success"), 3))
+                mid = row.center().y()
+                p.drawLine(QPointF(row.x()+4, mid), QPointF(row.x()+20, mid))
+                label(p, row.adjusted(28, 0, 0, 0), self._band_text(i), align=Qt.AlignLeft)
+        elif self._band is not None:
+            strip = QRectF(rect.x(), rect.bottom()-22, rect.width(), 22)
+            p.fillRect(strip, ink("bg.elevated"))
+            label(p, strip, self._band_text(self._band), scale="sm")

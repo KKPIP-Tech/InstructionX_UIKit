@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、76 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、77 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、114 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、115 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1401,6 +1401,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `view_changed(orientation: str, range_nm: float)`。按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。
 
 `set_view_state({"orientation": "heading", "range_nm": 6})` 调整视口。`project` 与 `unproject` 在真方位、海里和逻辑像素间转换。`geographic_available()` 标识能否叠加地理目标。`set_cursor` 按真方位放置量测点。按 N、H 切换朝向，加减键或滚轮缩放，Home 复位。
+
+#### Airspeed · 指示空速 IAS（A01）
+
+读出指示空速和当前所处的机型速度区间，观察接近区间边界的过程。
+
+- 使用 `set_data(DataMap)` 发布 `ias:kt`。
+- 用 `set_config(speed_bands=(), max_kt=200, face="dial")` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停或聚焦某段色弧时显示机型给出的区间名称和端点，移开即收起，指针继续更新。
+
+区间项使用 `name`、`low`、`high` 和可选语义色 `role`。上下限相同表示单一限位。`face="tape"` 显示带尺。无机型配置时不画速度区间，地速不会补入 IAS。
 
 ## 5. 布局用法
 

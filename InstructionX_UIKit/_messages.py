@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A01": ("指示空速 IAS", "Indicated airspeed"),
+    "instrument.A01.ias": ("指示空速 IAS", "Ias"),
+    "instrument.ias": ("IAS", "IAS"),
+    "instrument.bands": ("速度区间", "Speed bands"),
     "instrument.R02": ("船用导航雷达 PPI", "Marine radar"),
     "instrument.R02.scan_id": ("扫描", "Scan id"),
     "instrument.R02.range": ("量程", "Range"),
