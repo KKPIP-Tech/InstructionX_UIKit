@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AzimuthThruster.set_data": "unit_id:str, location:str, ordered:deg?, actual:deg, thrust:pct, vector_kind:str",
     "MooringLineLoad.set_data": "lines:{id:str, lead:str, load:kn_force?, peak:kn_force?, limit:kn_force}[]",
     "DynamicPositionOffset.set_data": "target:point, position:point?, east:m?, north:m?, radius:m, heading:deg?",
     "EnergyVariometer.set_data": "rate:m_s, mode:str, average:m_s?, window:s",

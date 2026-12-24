@@ -355,4 +355,8 @@ def alternatives(code, initial):
     if code == "M21":
         return (("二号测力计断线", {"lines": [dict(v, load=None) if v["id"] == "L2" else v for v in initial["lines"]]}),
                 ("单缆零张力", {"lines": [dict(initial["lines"][0], load=0)]}))
+    if code == "M24":
+        return (("一号机喷流", {"unit_id": "AZ1", "location": "bow", "ordered": 344, "actual": 2,
+                                "thrust": 38, "vector_kind": "jet"}),
+                ("跨越零度", {"actual": 359, "ordered": 1}), ("实测方向失效", {"actual": None}))
     return ()

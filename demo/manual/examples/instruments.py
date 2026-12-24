@@ -2234,3 +2234,20 @@ def mooring_line_load():
                                             ("L3", "03 后倒缆", 82, 88), ("L4", "04 艉缆", 37, 48))]
     view.set_data(dict(lines=lines))
     return view
+
+
+def azimuth_thruster():
+    """对照全回转推进器的目标和实测方位，辨认推力作用方向及其大小。
+
+    点选设备或用左右键切换推进器，突出设备位置和箭头含义。不能通过拖动箭头改变推进方位。
+
+    标清箭头表示推力方向或喷流方向。经过零度时不反向绕行。
+    """
+    from InstructionX_UIKit.components import AzimuthThruster
+
+    view = AzimuthThruster()
+    view.resize(604, 348)
+    view.set_config(unit_ids=("AZ1", "AZ2"), reference="bow", show_order=True)
+    view.set_data(dict(unit_id="AZ2", location="stern", ordered=15,
+                       actual=348, thrust=65, vector_kind="thrust"))
+    return view

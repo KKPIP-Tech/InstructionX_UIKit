@@ -15,7 +15,7 @@ from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import finite, interval, member, sequence
-from .._instruments.vectors import DirectionView, vessel, vector
+from .._instruments.vectors import DirectionView, compass_ring, vessel, vector
 from .._instruments.axis import AxisSelection, ColumnAxes
 from .._instruments.device import DeviceSelector
 from .._instruments.layers import BadgeHost, ComparisonHost, DataLayer
@@ -4168,3 +4168,93 @@ class MooringLineLoad(RecordRows, DataInstrument):
         text = "   ·   ".join((key, self._row_text(key, "lead"),
                                  self._text("line_"+field)+"  "+self._value_text(key, field)))
         label(p, box, text, "text.secondary", "sm")
+
+
+class AzimuthThruster(DeviceSelector, DataInstrument):
+    """全回转推进器。实测方向与喷流语义由上游指定，不根据推力值推断方位。"""
+
+    unit_selected = Signal(str, arguments=["unit_id"])
+    _title = "M24"
+    _fields = {"unit_id": "str", "location": "str", "ordered": "deg?", "actual": "deg", "thrust": "pct", "vector_kind": "str"}
+    _defaults = {"reference": "bow", "show_order": True, "unit_ids": ()}
+    _choices = {"reference": ("bow",)}
+    _device_key, _device_list, _device_signal = "unit_id", "unit_ids", "unit_selected"
+    _preferred = (590, 340)
+    _minimum = (232, 238)
+
+    def _kind(self):
+        kind = self._value("vector_kind", trusted=True)
+        return self._text("az_"+kind) if kind in ("jet", "thrust") else self._text("unknown")
+
+    def _angle(self, key):
+        if not self._value("unit_id", trusted=True) or key == "ordered" and not self._config["show_order"]:
+            return None
+        ref = self._channels.readings[key].reference
+        value = self._value(key, trusted=True)
+        if value is None or ref not in ("", self._config["reference"]):
+            return None
+        return value % 360
+
+    def _error(self):
+        actual, target = self._angle("actual"), self._angle("ordered")
+        if actual is not None and target is not None:
+            return delta(target, actual)
+
+    def _angle_text(self, key):
+        value = self._angle(key)
+        if value is None:
+            return self._text(self.quality(key) if self.quality(key) != "valid" else "ref_mismatch")
+        return f"{round(value)%360:03d}"+self._unit(key)
+
+    def _location(self):
+        value = self._value("location", trusted=True)
+        return self._text("station_"+value) if value in ("bow", "stern") else self._format("location")
+
+    def _summary(self):
+        return " · ".join((self._describe("unit_id"), self._location(), self._text("az_bow"),
+                           self._kind(), self._angle_text("actual"), self._describe("thrust"),
+                           self._angle_text("ordered") if self._config["show_order"] else "")).rstrip(" ·")
+
+    def _draw(self, p, area):
+        tab = self._device_tab(p)
+        label(p, QRectF(tab.right()+4, tab.y(), self.width()-tab.right()-12, tab.height()),
+              self._location()+"  ·  "+self._kind(), "text.secondary", "sm", align=Qt.AlignRight)
+        area = area.adjusted(8, tab.bottom()+8, -8, -8)
+        wide = area.width() > 390
+        if wide:
+            face, boxes, _ = split(area, 3, side=208, breakpoint=390)
+            c, r = face.center(), min(face.width(), face.height())/2-6
+            if r > 15:
+                compass_ring(self, p, c, r, relative=True)
+                actual, target = self._angle("actual"), self._angle("ordered")
+                if target is not None:
+                    p.setPen(pen("instrument.selected", 2))
+                    p.drawLine(c, polar(c, r-18, target))
+                    marker(p, c, target, r-6, 7, hollow=True)
+                if self._error() is not None:
+                    arc(p, c, r*.45, actual, self._error(), "text.secondary", 2)
+                thrust = self._value("thrust", trusted=True)
+                kind = self._value("vector_kind", trusted=True)
+                if actual is not None and kind in ("jet", "thrust"):
+                    if thrust is not None and 0 < thrust <= 100:
+                        vector(p, c, 0, r*(.18+.50*thrust/100), actual, r)
+                    elif thrust == 0:
+                        p.setPen(pen("instrument.actual", 2))
+                        p.drawLine(polar(c, r*.4, actual), polar(c, r*.52, actual))
+                    else:
+                        p.setPen(pen("text.secondary", 2, True))
+                        p.drawLine(c, polar(c, r*.56, actual))
+                p.setPen(pen("text.primary", 1.5))
+                p.setBrush(ink("bg.muted"))
+                p.drawEllipse(disc(c, 10))
+        else:
+            h = area.height()/3
+            boxes = [QRectF(area.x(), area.y()+i*h, area.width(), h) for i in range(3)]
+        if self._config["show_order"]:
+            readout(self, p, boxes[0], "ordered", value=self._angle_text("ordered"),
+                    caption=self._text("az_bow")+" · "+self._name("ordered"), role="instrument.selected")
+        else:
+            label(p, boxes[0], self._text("az_bow"), "text.secondary")
+        readout(self, p, boxes[1], "actual", value=self._angle_text("actual"),
+                caption=self._name("actual")+" · "+self._kind(), role="instrument.actual")
+        readout(self, p, boxes[2], "thrust")
