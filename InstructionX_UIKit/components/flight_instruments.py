@@ -18,6 +18,7 @@ from .._instruments.zones import zone as _zone
 from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
+from .._instruments.airframe import AirframeOverview, origin
 from .._instruments.scales import gauge, rail
 from .._instruments.systems import connection, tank, valve
 from .._instruments.compass import Compass
@@ -2955,3 +2956,62 @@ class LandingGear(IndexedSelection, DataInstrument):
             pos = tuple(self._index).index(self._selected)+1
             label(p, QRectF(0, self.height()-self._hit_size(), self.width(), self._hit_size()),
                   f"‹   {pos} / {len(self._index)}   ›", "text.secondary")
+
+
+class FlightControlSurfaces(AirframeOverview, PanelInstrument):
+    """按机体通道查看操纵面角度和指令。不可用通道禁止用指令代替实测。"""
+
+    selection_changed = Signal(str, arguments=["surface"])
+    _title = "A41"
+    _fields = {"ids": "str[]", "ordered": "deg[]", "actual": "deg[]", "available": "bool[]"}
+    _defaults = {"layout": "fixed_wing", "positive": "trailing_down", "positions": {}}
+    _choices = {"layout": ("fixed_wing",), "positive": ("trailing_down", "trailing_up")}
+    _columns = ("ids", "ordered", "actual")
+    _segments = {
+        "AIL L": ((-.96, .278, -.53, .2),), "AIL R": ((.96, .278, .53, .2),),
+        "ELEV": ((-.34, .99, -.12, .94), (.34, .99, .12, .94)),
+        "SPL": ((-.40, .04, -.24, .01), (.40, .04, .24, .01)),
+        "SPL L": ((-.40, .04, -.24, .01),), "SPL R": ((.40, .04, .24, .01),),
+    }
+
+    def _feedback(self, key):
+        enabled, status = self._at(key, "available")
+        if status != "valid" or not enabled:
+            return None, "invalid" if status == "valid" else status
+        return self._at(key, "actual")
+
+    def _deflection(self, key):
+        value, state = self._feedback(key)
+        if state != "valid":
+            return 0.
+        sign = 1 if self._config["positive"] == "trailing_down" else -1
+        return sign*max(-.055, min(.055, value*.004))
+
+    def _style(self, key):
+        ok = self._feedback(key)[1] == "valid"
+        return ("instrument.actual" if self._selected == key else "text.primary") if ok else "warning", not ok
+
+    def _readout(self, key, column):
+        if column == 0:
+            return key, self._style(key)[0]
+        field = self._columns[column]
+        value, quality = self._feedback(key) if column == 2 else self._at(key, field)
+        if quality != "valid":
+            return self._text(quality), "text.secondary"
+        return f"{value:+g}"+self._text("unit.deg", "°"), (
+            "instrument.selected" if column == 1 else self._style(key)[0])
+
+    def _sources(self, key):
+        return " · ".join(self._name(k)+" "+origin(self, k, self._index[key]) for k in self._columns[1:])
+
+    def _summary(self):
+        if self._selected is None:
+            return super()._summary()
+        key = self._selected
+        return " · ".join([*(self._name(k)+" "+self._readout(key, i)[0] for i, k in enumerate(self._columns)),
+                           self._text(self._config["positive"]), self._sources(key)])
+
+    def _draw_footer(self, p, box):
+        show = self._expanded and self._selected is not None
+        label(p, box, self._sources(self._selected) if show else self._text(self._config["positive"]),
+              "text.secondary", "sm")

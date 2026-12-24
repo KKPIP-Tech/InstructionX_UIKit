@@ -204,4 +204,8 @@ def alternatives(code, initial):
                 ("船位不同步", {"chart":dict(initial["chart"],own=(37.812,-122.377))}),
                 ("仅雷达", {"chart":None}),
                 ("目标来源中断", {"tracks":Reading(quality="stale")}))
+    if code == "A41":
+        return (("右副翼不可用", {"available": [True, False, True, True]}),
+                ("左右扰流板独立", {"ids": ["SPL L", "SPL R"], "ordered": [4, 8],
+                                 "actual": [3, 8], "available": [True, True]}))
     return ()

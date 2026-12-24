@@ -1395,3 +1395,20 @@ def bridge_display():
                                raised=stamp,state="active")])
     view.set_frame(dict(conning=ship,radar=radar,chart=chart,tracks=tracks,selected="AIS:T17",alerts=alerts))
     return view
+
+
+def flight_control_surfaces():
+    """检查不同操纵面的指令偏角及实测偏角，识别偏差方向和不可用通道。
+
+    点击操纵面或按上下键选行，机形与数据行同步高亮。按回车展开该通道来源，无法拖动翼面。
+
+    左右副翼与扰流板独立变化。通道失效时不镜像另一侧读数。
+    """
+    from InstructionX_UIKit.components import FlightControlSurfaces, Reading
+
+    view = FlightControlSurfaces()
+    view.resize(664, 308)
+    view.set_config(layout="fixed_wing", positive="trailing_down")
+    view.set_frame(dict(ids=["AIL L", "AIL R", "ELEV", "SPL"], ordered=Reading([6, -6, 2, 0], source="FCC"),
+                        actual=Reading([5, -6, 2, 0], source="LVDT"), available=[True]*4))
+    return view
