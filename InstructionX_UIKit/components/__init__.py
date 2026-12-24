@@ -76,6 +76,7 @@ from .instrument_panels import BridgeDisplay
 from .flight_instruments import FlightControlSurfaces
 from .flight_instruments import CabinPressure
 from .flight_instruments import AircraftHydraulics
+from .flight_instruments import AircraftElectrical
 from .alert import Alert
 from .situational_displays import TargetTrailLayer
 from .situational_displays import DatalinkWeatherLayer

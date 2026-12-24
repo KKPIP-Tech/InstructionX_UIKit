@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、143 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、144 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、181 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、182 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2188,6 +2188,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(circuit: str)`。点击回路或用上下键切换高亮路径。聚焦泵或阀门只展开状态来源，不改变任何部件位置。
 
 `valve` 使用 OPEN、CLOSED 或宿主的未知状态。泵的输入只作状态文字，回路连线表示物理连接。压力和余量分开读取。点击泵或阀门或按回车查看来源。
+
+#### AircraftElectrical · 发电机与汇流条（ELEC）（A44）
+
+沿电源与汇流条的连接关系查看带电状态，区分供电源和联络接触器。
+
+- 使用 `set_frame(PanelFrame)` 发布 `sources:str[], volts:v[], amps:a[], freq:hz[]?, contacts:str[], tie:str, buses:str[]`。
+- 用 `set_config(topology="dual_ac", bus_ids=("AC1","AC2"))` 配置显示。
+- `selection_changed(node_id: str)`。点击母线或键盘聚焦节点，高亮上游连接并展示电压、电流和频率。触点图标只读，无法合闸。
+
+母线编号由应用按电源列位置提供。`topology` 可取 dual_ac、dual_dc 或 mixed。混合供电用 `current_types=("ac", "dc")` 对应各母线。方向键或点击母线选中相应电源，信号携带电源节点 ID。OPEN、CLOSED 以外的触点反馈用断线与问号表示。
 
 ## 5. 布局用法
 

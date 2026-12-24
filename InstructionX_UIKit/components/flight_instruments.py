@@ -3207,3 +3207,142 @@ class AircraftHydraulics(RecordRows, PanelInstrument):
             caption = "    /    ".join(self._name(k) for k in fields)
             label(p, box, self._sources(self._selected) if self._expanded else caption,
                   "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class AircraftElectrical(IndexedSelection, PanelInstrument):
+    """只读发电机和母线。触点、联络状态与实际电参量独立输入。"""
+
+    selection_changed = Signal(str, arguments=["node_id"])
+    _title = "A44"
+    _fields = {"sources": "str[]", "volts": "v[]", "amps": "a[]", "freq": "hz[]?", "contacts": "str[]", "tie": "str", "buses": "str[]"}
+    _defaults = {"topology": "dual_ac", "bus_ids": (), "current_types": ()}
+    _choices = {"topology": ("dual_ac", "dual_dc", "mixed")}
+    _id_column = "sources"
+    _minimum = (240, 230)
+    _preferred = (636, 300)
+
+    def _validate_config(self, options):
+        buses, types = options["bus_ids"], options["current_types"]
+        if (not isinstance(buses, tuple) or not all(isinstance(v, str) and v for v in buses)
+                or len(buses) != len(set(buses)) or not isinstance(types, tuple)
+                or not all(v in ("ac", "dc") for v in types)
+                or (options["topology"] == "mixed" and (not types or len(types) != len(buses)))):
+            raise ValueError("请提供唯一的母线编号和一一对应的电流类型")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _bus(self, key):
+        ids = self._config["bus_ids"]
+        i = self._index[key]
+        return ids[i] if i < len(ids) else self._text("unknown")
+
+    def _type(self, key):
+        top = self._config["topology"]
+        if top != "mixed":
+            return top[-2:]
+        types = self._config["current_types"]
+        i = self._index[key]
+        return types[i] if i < len(types) else ""
+
+    def _contact(self, key):
+        value, state = self._at(key, "contacts") if key is not None else (
+            self._value("tie"), self.quality("tie"))
+        return {"CLOSED": True, "OPEN": False}.get(value.upper()) if state == "valid" else None
+
+    def _observed(self, key, field):
+        value, state = self._at(key, field)
+        return value if state == "valid" else self._text(state)
+
+    def _measurements(self, key):
+        kind = self._type(key)
+        return (self._text("bus_"+kind) if kind else self._text("unknown"), self._cell(key, "volts"),
+                self._cell(key, "amps"), self._cell(key, "freq") if kind == "ac" else "")
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        return " · ".join(filter(None, (k, *self._measurements(k), self._name("contacts"),
+                                         self._observed(k, "contacts"), self._bus(k), self._observed(k, "buses"),
+                                         self._name("tie"), self._format("tie"))))
+
+    def _boxes(self):
+        if not self._index:
+            return {}
+        gap = T("layout.inline.gap")
+        w, h = self.width()-2*gap, self.height()-2*gap-38
+        vertical = self.width() < 456
+        count = min(len(self._index), max(1, int(h//78 if vertical else w//200)))
+        keys = tuple(self._index)
+        start = min(len(keys)-count, keys.index(self._selected)//count*count)
+        if vertical:
+            return {k: QRectF(gap, gap+i*h/count, w, h/count) for i, k in enumerate(keys[start:start+count])}
+        return {k: QRectF(gap+i*w/count, gap, w/count, h) for i, k in enumerate(keys[start:start+count])}
+
+    def _switch(self, p, a, b, state, role):
+        p.setPen(pen(role, 2))
+        p.setBrush(ink("bg.base"))
+        for pt in (a, b):
+            p.drawEllipse(disc(pt, 3))
+        if state is None:
+            label(p, disc((a+b)*.5, 10), "?", "text.secondary", "sm")
+        else:
+            dx, dy = b.x()-a.x(), b.y()-a.y()
+            p.drawLine(a, b if state else a+QPointF(.78*dx+.56*dy, .78*dy-.56*dx))
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            super()._draw(p, area)
+            return
+        compact = area.width() < 456
+        for k, box in boxes.items():
+            role = "instrument.actual" if k == self._selected else "text.primary"
+            kind, volts, amps, freq = self._measurements(k)
+            bus = self._bus(k)+"  "+self._observed(k, "buses")
+            contact = self._contact(k)
+            position = self._observed(k, "contacts")
+            x, y, w, h = box.getRect()
+            if compact:
+                if k == self._selected:
+                    p.fillRect(box, ink("primary.subtle"))
+                for i, text in enumerate((k+" · "+kind+" · "+position, "   ".join((volts, amps, freq)), bus)):
+                    label(p, QRectF(x, y+i*h/3, w, h/3), text, role if i != 1 else "text.primary",
+                          "sm" if h < 95 else "md", weight="medium")
+                continue
+            center = QPointF(x+w*.33, y+h*.21)
+            r = min(h*.17, w*.15)
+            p.setPen(pen(role, 2))
+            p.setBrush(ink("bg.muted"))
+            p.drawEllipse(disc(center, r))
+            label(p, disc(center, r-3), k, role, "title.sm", weight="semibold")
+            for i, text in enumerate((" · ".join((kind, volts)), amps, freq)):
+                label(p, QRectF(x+w*.51, y+h*(.02+i*.13), w*.48, h*.13), text, "text.primary",
+                      "md" if w > 250 else "sm", align=Qt.AlignLeft)
+            a = QPointF(center.x(), y+h*.52-12)
+            b = a+QPointF(0, 24)
+            bottom = QPointF(center.x(), y+h*.74)
+            route = role if contact is True else "text.secondary"
+            p.setPen(pen(route, 2, dashed=contact is None))
+            p.drawLine(center+QPointF(0, r), a)
+            p.drawLine(b, bottom)
+            self._switch(p, a, b, contact, route)
+            label(p, QRectF(x+w*.5, y+h*.45, w*.48, h*.16), position,
+                  "text.secondary", "sm", align=Qt.AlignLeft)
+            bus_state, quality = self._at(k, "buses")
+            live = quality == "valid" and bus_state.upper() == "ON"
+            p.setPen(pen(role if live else "border.strong", 5, dashed=quality != "valid"))
+            p.drawLine(QPointF(x+w*.1, bottom.y()), QPointF(x+w*.90, bottom.y()))
+            label(p, QRectF(x, bottom.y()+4, w, h*.25-4), bus, role, "title.sm", weight="medium")
+        if not compact and len(boxes) == len(self._index) == 2:
+            a, b = boxes.values()
+            y = a.y()+a.height()*.74
+            self._switch(p, QPointF(a.right()-a.width()*.1, y), QPointF(b.x()+b.width()*.1, y),
+                         self._contact(None), "instrument.draft")
+        pos = tuple(self._index).index(self._selected)+1
+        footer = self._name("tie")+"  "+(
+            self._format("tie") if self.quality("tie") == "valid" else self._text(self.quality("tie")))
+        note = f"‹  {pos} / {len(self._index)}  ›    " if len(boxes) < len(self._index) else ""
+        label(p, QRectF(6, area.bottom()-40, area.width()-12, 34), note+(
+            self._summary() if self._expanded else footer), "text.secondary", "sm")
