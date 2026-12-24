@@ -161,6 +161,28 @@ class _Resources:
             raise
 
 
+def _prepare_marks(viewport, cb, target):
+    """让画布生成绘制命令，待回波完成后再把原仪表的刻度、读数和游标画入同一遍。"""
+    from PySide6.QtCanvasPainter import QCanvasPainterFactory, QCanvasRhiPaintDriver
+    from PySide6.QtGui import QRegion
+    from .panel_canvas import _DialPainter
+
+    owner = viewport.parentWidget()
+    factory = QCanvasPainterFactory.sharedInstance(viewport.rhi())
+    if factory is None or not factory.isValid():
+        raise RuntimeError("回波标注画笔不可用")
+    driver = factory.paintDriver()
+    driver.resetForNewFrame()
+    driver.beginPaint(cb, target, ink("bg.base"), viewport.size(), viewport.devicePixelRatioF())
+    try:
+        painter = _DialPainter(viewport, factory.painter())
+        owner._paint_foreground(painter, QRegion(owner.rect()))
+        painter.flush()
+    finally:
+        driver.endPaint(QCanvasRhiPaintDriver.EndPaintFlag.DoNotRecordRenderPass)
+    return driver
+
+
 class EchoSurface(QRhiWidget):
     """普通控件仍处理焦点、手势和读屏。回波视口只负责一层原生纹理。"""
 
@@ -208,6 +230,10 @@ class EchoSurface(QRhiWidget):
             if size.isEmpty():
                 return
             layer = owner._echo_layer()
+            driver = None
+            foreground = getattr(owner, "_foreground", None)
+            if foreground is not None and foreground.isHidden():
+                driver = _prepare_marks(self, cb, target)
             changes = None
             if layer is not None:
                 changes = state.prepare(self.rhi(), target, layer, self.devicePixelRatioF(), owner.isEnabled())
@@ -221,6 +247,8 @@ class EchoSurface(QRhiWidget):
                     cb.setShaderResources(state.bindings)
                     cb.setVertexInput(0, [(state.vertex, 0)])
                     cb.draw(3)
+                if driver is not None:
+                    driver.renderPaint()
             finally:
                 cb.endPass()
             self._sync.painted = (self.size(), self.devicePixelRatioF())
