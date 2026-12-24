@@ -99,7 +99,8 @@ def supporting_types(key):
     if key == "attitude":
         return (components.Reading, components.FrameMeta, components.DataMap,
                 components.EchoFrame, components.FlightFrame, components.VesselFrame,
-                components.PanelFrame, components.TargetBatch, components.ViewState)
+                components.PanelFrame, components.TargetBatch, components.ViewState,
+                components.MapTransform)
     return ()
 
 
