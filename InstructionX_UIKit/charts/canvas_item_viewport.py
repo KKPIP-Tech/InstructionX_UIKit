@@ -8,6 +8,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPaintEvent, QPixmap
 from shiboken6 import isValid
 
+from ..i18n import tr
 from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from .axes import GridCoord
@@ -536,7 +537,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             viewport = create_rhi_viewport(chart)
         except Exception as exc:
             from .viewport import _RasterViewport
-            chart._backend_fallback_reason += f"。RHI 快照视口初始化失败，使用软件绘制：{exc}"
+            chart._backend_fallback_reason += tr(chart, "chart.snapshot_failed", error=exc)
             viewport = _RasterViewport(chart)
         self._replace_viewport(viewport)
 
@@ -546,7 +547,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         if not self._ready or chart._viewport is not self:
             return
         from .viewport import _RasterViewport
-        chart._backend_fallback_reason = "Canvas 无可用 QRhi，使用软件绘制"
+        chart._backend_fallback_reason = tr(chart, "chart.no_rhi")
         chart.invalidate_all_caches()
         self._replace_viewport(_RasterViewport(chart))
 

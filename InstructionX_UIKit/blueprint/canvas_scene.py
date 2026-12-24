@@ -655,7 +655,7 @@ def _node_content(commands, widget):
     if widget._body is None and node.properties:
         y = TITLE_H + max(len(node.inputs), len(node.outputs)) * PIN_ROW_H + 4.0
         for key, value in node.properties.items():
-            _text(commands, f"{key}: {value}",
+            _text(commands, widget._property_label(key, value),
                   QRectF(PAD_X, y, width - 2 * PAD_X, BODY_LINE_H),
                   pin_font, QColor(T("color.text.tertiary")), QCanvasPainter.TextAlign.Left,
                   QCanvasPainter.TextBaseline.Middle)

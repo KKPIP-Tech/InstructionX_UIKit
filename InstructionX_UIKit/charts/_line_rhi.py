@@ -13,6 +13,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
+from ..i18n import tr
 from ._line_geometry import changed_segments, line_vertices
 
 _VERTEX_BYTES = 6 * 4
@@ -61,10 +62,10 @@ class LineRhiSurface(QRhiWidget):
         self.stats = dict(uploads=0, upload_bytes=0, draws=0, buffer_bytes=0,
                           vertices=0, backend="", buffer_id=0)
 
-    def _render_failed(self, message="当前窗口无法初始化 QRhi"):
+    def _render_failed(self, message=None):
         if not self._failed:
             self._failed = True
-            self.failed.emit(str(message))
+            self.failed.emit(tr(self, "chart.rhi_error") if message is None else str(message))
 
     def releaseResources(self):
         self._state.clear()

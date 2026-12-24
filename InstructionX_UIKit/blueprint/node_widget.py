@@ -258,6 +258,9 @@ class NodeWidget(QFrame):
         width = self.node.size.width() - 2 * PAD_X - 24.0
         return QFontMetrics(self._title_font()).elidedText(title, Qt.ElideRight, int(width))
 
+    def _property_label(self, name, value):
+        return tr(self, "blueprint.property", name=name, value=value)
+
     def _pin_label(self, pin):
         text = resolve(self, pin.name)
         if text is pin.name:
@@ -420,7 +423,7 @@ class NodeWidget(QFrame):
         elif self.node.properties:
             keys = list(self.node.properties.items())
             for k, v in keys:
-                body_w = max(body_w, float(pfm.horizontalAdvance(f"{k}: {v}")) + 2 * PAD_X)
+                body_w = max(body_w, float(pfm.horizontalAdvance(self._property_label(k, v))) + 2 * PAD_X)
             self._body_h = BODY_LINE_H * len(keys) + 6.0
         w = max(MIN_W, tw, pin_w, body_w)
         h = TITLE_H + rows * PIN_ROW_H + self._body_h + PAD_BOTTOM
@@ -923,7 +926,7 @@ class NodeWidget(QFrame):
             for k, v in self.node.properties.items():
                 p.setPen(QColor(str(T("color.text.tertiary"))))
                 p.drawText(QRectF(PAD_X, y, w - 2 * PAD_X, BODY_LINE_H),
-                           Qt.AlignVCenter | Qt.AlignLeft, f"{k}: {v}")
+                           Qt.AlignVCenter | Qt.AlignLeft, self._property_label(k, v))
                 y += BODY_LINE_H
 
         # 描边（选中 > 状态 > 普通）

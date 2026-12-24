@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from .._viewport_activity import RasterActivityMixin
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,6 @@ def create_viewport(canvas) -> QWidget:
         from .rhi_viewport import create_rhi_viewport
         return create_rhi_viewport(canvas)
     except Exception as exc:
-        canvas._backend_fallback_reason = f"RHI 蓝图视口初始化失败，使用软件绘制：{exc}"
+        canvas._backend_fallback_reason = tr(canvas, "blueprint.fallback", error=exc)
         logger.warning("RHI 蓝图画布创建失败，使用软件绘制: %s", exc)
         return _RasterViewport(canvas)

@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import default_text, resolve
 from ..theme import T, ThemeManager
 from ._line_geometry import line_geometry, line_values
 from .viewport import _SOFTWARE_PLATFORMS
@@ -41,7 +42,7 @@ class LinePrimitiveView(QWidget):
         ThemeManager.instance().theme_changed.connect(self._request_frame)
         if (software or QGuiApplication.platformName() in _SOFTWARE_PLATFORMS
                 or os.getenv("UIKIT_CHART_BACKEND", "").lower() == "raster"):
-            self._reason = "已指定软件绘制或当前平台无可用窗口"
+            self._reason = default_text("chart.software")
             return
         try:
             from ._line_rhi import LineRhiSurface
@@ -126,7 +127,7 @@ class LinePrimitiveView(QWidget):
             result["backend"] = result["backend"] or "pending"
         result.update(source_count=len(self._values), visible_range=self._range,
                       sampled_count=0 if self._cached is None else len(self._cached.indices),
-                      fallback_reason=self._reason)
+                      fallback_reason=resolve(self, self._reason))
         return result
 
     def _stroke_color(self):
