@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSplitter, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+from ..i18n import bind_default, default_text
 from ..components import Button
 from ..theme import T, ThemeManager
 from ..tokens import Breakpoint, TokenState
@@ -127,7 +128,7 @@ class MasterDetail(QWidget):
             apply_token_font(head, "font.title.sm", "font.weight.semibold")
             lay.addWidget(head)
         self._list = QListWidget(panel)
-        self._list.setAccessibleName(title or "条目")
+        bind_default(self._list, title or default_text("layout.items"), "accessibleName")
         self._list.setItemDelegate(_Summary(self._list))
         self._list.setMouseTracking(True)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

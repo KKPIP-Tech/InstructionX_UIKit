@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr, watch
 from ..components import Button
 from ..icons import get_icon
 from ..theme import T, ThemeManager
@@ -98,6 +99,7 @@ class SidebarLayout(QWidget):
         self.set_content(content)
         # 初始按宽屏断点展开，首次 resize 时再按实际宽度修正
         self._sync("lg")
+        watch(self, "_update_toggle_text")
 
     # -- 侧栏 ------------------------------------------------------------
     def _build_sidebar(self, brand, nav_items):
@@ -210,10 +212,14 @@ class SidebarLayout(QWidget):
             btn.setToolButtonStyle(Qt.ToolButtonIconOnly if collapsed else Qt.ToolButtonTextBesideIcon)
             btn.setText("" if collapsed else text)
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self._toggle.setAccessibleName("展开导航" if collapsed else "收起导航")
-        self._toggle.setToolTip(self._toggle.accessibleName())
+        self._update_toggle_text()
         self._refresh_nav_icons()
-        self._toggle.setText("" if collapsed else "收起导航")
+
+    def _update_toggle_text(self):
+        text = tr(self, "layout.expand" if self._collapsed else "layout.collapse")
+        self._toggle.setAccessibleName(text)
+        self._toggle.setToolTip(text)
+        self._toggle.setText("" if self._collapsed else text)
 
     def _refresh_nav_icons(self, *_args):
         """按选中态与当前主题重建导航图标（选中主色，未选中次要文本色）。"""

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_default, default_text
 from ..theme import T, ThemeManager, set_font
 
 __all__ = [
@@ -84,12 +85,14 @@ def apply_token_font(widget, size_key="font.md", weight_key="font.weight.regular
     set_font(widget, scale, weight)
 
 
-def empty_placeholder(text="在此放置内容", parent=None) -> QWidget:
+def empty_placeholder(text=default_text("layout.empty"), parent=None) -> QWidget:
     """构造空内容占位：单个居中文本，令牌字色，不算假数据。"""
     host = QWidget(parent)
     lay = QVBoxLayout(host)
     lay.setContentsMargins(0, 0, 0, 0)
-    label = QLabel(text)
+    label = QLabel(host)
+    label.setTextFormat(Qt.PlainText)
+    bind_default(label, text)
     label.setAlignment(Qt.AlignCenter)
     label.setProperty("role", "tertiary")
     apply_token_font(label, "font.title.sm", "font.weight.medium")
