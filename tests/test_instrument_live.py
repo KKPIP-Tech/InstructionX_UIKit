@@ -127,7 +127,43 @@ def check_lifecycle():
     print("[通过] 完全滚出、最小化、切页、反复显隐与销毁")
 
 
+def check_sweeps():
+    import numpy as np
+    for code in ("R01", "R02"):
+        page, live = open_demo(code)
+        play = page.findChild(Playback)
+        view = play.view
+        first = view.echo_frame()
+        assert view.scan_state() == "echo" and play.sweep.isVisible()
+        wait_for_scene(lambda: not np.array_equal(first["intensity"], view.echo_frame()["intensity"]),
+                       code+" 扫描强度变化")
+        if code == "R01":
+            QTest.keyClick(view, Qt.Key_V)
+            assert view.scan_state() == "echo" and view._grid.cells.shape == (73, 104)
+            vertical = view.echo_frame()
+            wait_for_scene(lambda: not np.array_equal(vertical["intensity"], view.echo_frame()["intensity"]),
+                           "仰角剖面随时间变化")
+            QTest.keyClick(view, Qt.Key_H)
+            assert view._grid.has_blocked
+        else:
+            QTest.keyClick(view, Qt.Key_H)
+            assert view.config()["orientation"] == "heading"
+        view.set_cursor(15, 3)
+        stamp = live.seconds
+        wait_for_scene(lambda: live.seconds > stamp, "继续扫描")
+        assert view.cursor_position() == (15, 3)
+        play.forward.click()
+        assert not play.sweep.isVisible() and play.replay.index == 0
+        live.toggle.click()
+        assert play.sweep.isVisible()
+        play.scan.click()
+        assert not play.sweep.isVisible() and not live.running
+        delete(page)
+    print("[通过] 气象雷达两种切片、遮蔽区、船用扫描、量测和样本接管")
+
+
 def main():
+    check_sweeps()
     check_inputs()
     check_editor()
     check_lifecycle()
