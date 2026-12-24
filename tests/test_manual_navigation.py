@@ -13,11 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from unittest.mock import patch
 
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 from shiboken6 import delete, isValid
 
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 from demo.main_window import MainWindow
 from demo.manual.catalog import groups, sections
 from demo.manual.overview import _TopicRow
@@ -145,6 +147,41 @@ def check_advanced(w):
     assert w._stack._current is page
     w.navigate("home")
     print("[通过] 高级组件的分区、分类检索、旧链接、响应式索引、面包屑与历史")
+
+
+def check_labels(w):
+    w.resize(1440, 900)
+    w.navigate("group/advanced")
+    settle()
+    for link in w._outline._buttons:
+        if link.isVisible():
+            assert link.sizeHint().width() <= link.width() + T("space.05"), link.text()
+    sidebar = w._sidebar
+    if sidebar._expanded:
+        sidebar._fold_all.click()
+    sidebar._fold_all.click()
+    settle()
+    ts = TokenState.instance()
+    for key, item in sidebar._items.items():
+        available = item.width() - T("layout.nav.pad_x") - T("space.2")
+        name = QFontMetrics(ts.font("md", "semibold"), item).horizontalAdvance(item._name)
+        detail = QFontMetrics(ts.font("sm"), item).horizontalAdvance(item._subtitle)
+        pair = name + detail + (T("space.2") if detail else 0)
+        assert max(name, detail) <= available, key
+        assert item._stacked == (pair > available), (key, pair, available)
+        if item._stacked:
+            assert item.height() >= T("space.12"), key
+    entry = sidebar._items["attachment_composer"]
+    normal = entry.height()
+    sidebar._search.setText("set_tool_widget")
+    settle()
+    assert entry.match and entry.height() > normal
+    sidebar._search.clear()
+    settle()
+    assert entry.height() == normal
+    sidebar._fold_all.click()
+    w.navigate("home")
+    print("[通过] 侧栏中英文名称根据可用宽度折行，接口提示和分类大纲均有独立空间")
 
 
 def check_code(w):
@@ -287,6 +324,7 @@ def main():
             settle()
             check_home(window)
             check_advanced(window)
+            check_labels(window)
             check_code(window)
             check_selections(window)
             check_outline(window)
