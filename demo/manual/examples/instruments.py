@@ -921,3 +921,20 @@ def aircraft_fuel_system():
     view.set_frame({"ids": ["L", "R"], "fuel": [1180, 1120], "usable": [1160, 1100],
                     "pumps": [True, True], "crossfeed": "CLOSED", "flow": [True, True]})
     return view
+
+
+def high_lift_devices():
+    """对照手柄挡位和左右翼面行程，区分襟翼与缝翼正在移动或已到位。
+
+    悬停翼面或按方向键选择位置，显示该侧实际角与运动状态。手柄只读，切换焦点不触发收放。
+
+    指令挡位与实际位置分别绘制。左右不同步时保留两侧读数。
+    """
+    from InstructionX_UIKit.components import HighLiftDevices
+
+    view = HighLiftDevices()
+    view.resize(606, 308)
+    view.set_config(sides=("L", "R"), unit="deg")
+    view.set_data({"handle": "10", "flaps": [9, 8], "slats": [12, 12],
+                   "moving": [True, True, False, False]})
+    return view

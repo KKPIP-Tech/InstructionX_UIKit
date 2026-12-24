@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "HighLiftDevices": {"selection_changed": "悬停翼面或按方向键选择位置，显示该侧实际角与运动状态。手柄只读，切换焦点不触发收放。"},
     "AircraftFuelSystem": {"selection_changed": "点击油箱或方向键聚焦节点，高亮相连管线并展开可用量。泵和阀符号只提供状态详情。"},
     "FuelConsumption": {"selection_changed": "点发动机编号或按上下键选行，突出该台的流量与累计耗量。按 Esc 回到全机汇总，计量不中断。"},
     "EngineOil": {"pressure_unit_changed": "点击压力单位或按空格切换压力显示。温度通道不受影响，聚焦任一刻度可查看工作区间。"},

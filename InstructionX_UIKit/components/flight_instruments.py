@@ -2709,3 +2709,119 @@ class AircraftFuelSystem(IndexedSelection, PanelInstrument):
             if len(boxes) < len(self._index):
                 footer = "‹    "+footer+"    ›"
             label(p, QRectF(4, area.bottom()-34, area.width()-8, 30), footer, "text.secondary", "sm")
+
+
+class HighLiftDevices(AxisSelection, DataInstrument):
+    """前后缘四个翼面。位置反馈、运动状态与手柄值分别显示。"""
+
+    selection_changed = Signal(str, arguments=["surface"])
+    _title = "A39"
+    _fields = {"handle": "str", "flaps": "deg[]", "slats": "deg[]", "moving": "bool[]"}
+    _axes = ("slats.left", "slats.right", "flaps.left", "flaps.right")
+    _defaults = {"sides": ("L", "R"), "unit": "deg"}
+    _choices = {"unit": ("deg", "pct")}
+    _minimum = (268, 218)
+    _preferred = (608, 316)
+
+    def _validate_config(self, candidate):
+        sides = candidate["sides"]
+        if (not isinstance(sides, tuple) or len(sides) != 2 or not all(isinstance(v, str) and v for v in sides)
+                or sides[0] == sides[1]):
+            raise ValueError("需要两个不同的左右翼面标识")
+
+    def _configured(self, previous):
+        if self._config["unit"] != previous["unit"]:
+            self._channels.fields = dict(self._channels.fields) | {
+                field: self._config["unit"]+"[]" for field in ("flaps", "slats")
+            }
+            self._publish(None)
+        self._accessible()
+
+    def _item(self, field, i):
+        kind = "bool" if field == "moving" else self._config["unit"]
+        items = sequence(self._value(field, trusted=True))
+        if i >= len(items):
+            return None, self.quality(field) if self.quality(field) != "valid" else "missing"
+        return member(items[i], kind, self._now(), trusted=True)
+
+    def _surface(self, name):
+        field, side = name.split(".")
+        i = int(side == "right")
+        value, status = self._item(field, i)
+        moving, state = self._item("moving", i+(2 if field == "slats" else 0))
+        unit = self._text("unit.deg", "°") if self._config["unit"] == "deg" else self._text("unit.%", "%")
+        text = self._text(status) if value is None else f"{value:g}"+unit
+        action = self._text(state) if moving is None else self._text("moving" if moving else "stationary")
+        return self._config["sides"][i], text, action
+
+    def _summary(self):
+        return " · ".join((self._describe("handle"), self._name(self._selected.split(".")[0]),
+                           *self._surface(self._selected)))
+
+    def _layout(self):
+        gap = T("layout.gutter")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        wide = area.width() > 440
+        return (area.adjusted(0, 0, -min(216, area.width()*.38), 0) if wide else
+                area.adjusted(0, 34, 0, -32)), wide
+
+    def _rows(self):
+        area, wide = self._layout()
+        w, h = area.width()/2, area.height()/2
+        return {k: QRectF(area.x()+i%2*w, area.y()+i//2*h, w, h) for i, k in enumerate(self._axes)}
+
+    def _draw(self, p, area):
+        face, wide = self._layout()
+        center = face.center()
+        r = min(face.width(), face.height())*.44
+        if wide:
+            aircraft(p, center, r, role="instrument.grid")
+        for name, rect in self._rows().items():
+            field, side = name.split(".")
+            sign = -1 if side == "left" else 1
+            fore = field == "slats"
+            selected = name == self._selected
+            role = "instrument.actual" if selected else "text.primary"
+            side_text, text, action = self._surface(name)
+            if not wide:
+                if selected:
+                    p.fillRect(rect, ink("primary.subtle"))
+                top = QRectF(rect.x(), rect.y(), rect.width(), rect.height()*.5)
+                label(p, top, self._name(field)+" · "+side_text, "text.secondary", "sm")
+                label(p, top.translated(0, top.height()), text+"  "+action, role, "sm", weight="semibold")
+                continue
+            start = center+QPointF(sign*r*.19, r*(-.14 if fore else .22))
+            end = center+QPointF(sign*r*.82, r*(.18 if fore else .35))
+            angle = self._item(field, int(sign > 0))[0]
+            active = self._item("moving", int(sign > 0)+(2 if fore else 0))[0]
+            offset = 0 if angle is None else min(.18, max(-.18, angle/(560 if self._config["unit"] == "pct" else 220)))
+            shift = QPointF(0, r*offset*(-1 if fore else 1))
+            p.setPen(pen("instrument.outline", 7))
+            p.drawLine(start+shift, end+shift)
+            p.setPen(pen("instrument.selected" if fore else "instrument.actual", 4,
+                         dashed=active is True, opacity=.35 if angle is None else 1))
+            p.drawLine(start+shift, end+shift)
+            x = center.x()+sign*face.width()*.38
+            y = center.y()+r*(-.51 if fore else .7)
+            line = QRectF(x-38, y-14, 76, 28)
+            if selected:
+                p.fillRect(line, ink("primary.subtle"))
+            label(p, line, side_text+"  "+text, role, "sm", weight="semibold")
+        handle = self._name("handle")+"  "+self._format("handle")
+        if wide:
+            x, y = face.right()+14, face.top()
+            w = area.right()-x-10
+            label(p, QRectF(x, y, w, 34), handle, "text.primary", "title.sm", weight="semibold")
+            step = (face.height()-38)/2
+            for i, field in enumerate(("slats", "flaps")):
+                top = QRectF(x, y+38+i*step, w, step*.32)
+                label(p, top, self._name(field), "text.secondary", "sm")
+                for j, key in enumerate(self._axes[2*i:2*i+2]):
+                    row = top.translated(0, top.height()*(j+1))
+                    label(p, row, "   ".join(self._surface(key)),
+                          "instrument.actual" if key == self._selected else "text.primary",
+                          "sm", weight="medium")
+        else:
+            label(p, QRectF(4, 4, area.width()-8, 38), handle, weight="semibold")
+            label(p, QRectF(4, area.bottom()-38, area.width()-8, 34),
+                  "   ".join(self._surface(self._selected)), "instrument.actual")
