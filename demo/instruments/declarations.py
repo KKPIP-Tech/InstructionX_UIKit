@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "MachReadout.set_data": "mach:float, limit:float?, source:str",
     "IceProtection.set_frame": "zones:str[], selected:bool[], status:str[], ice:str",
     "AircraftElectrical.set_frame": "sources:str[], volts:v[], amps:a[], freq:hz[]?, contacts:str[], tie:str, buses:str[]",
     "AircraftHydraulics.set_frame": "circuits:str[], pressure:psi[], fluid:pct[], pump:str[], valve:str[]",

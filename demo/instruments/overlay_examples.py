@@ -265,3 +265,21 @@ def target_trail_layer():
                                 (37.834,-122.389),(37.839,-122.407),(37.847,-122.423)],
                         age=[0,60,120,180,240,300,360]))
     return view
+
+
+def mach_readout():
+    """从同一条马赫刻度比较当前读数和机型给出的最大使用马赫数。
+
+    只读。聚焦时按小数位读出马赫数和限制标记。移入限值线可查看其机型配置来源。
+
+    无量纲马赫数独立格式化。切换空速单位时读数不变。
+    """
+    from InstructionX_UIKit.components import Airspeed, MachReadout
+
+    view = Airspeed()
+    view.resize(580, 232)
+    view.set_data(dict(ias=252))
+    mach: MachReadout = view.set_variant("mach_readout")
+    mach.set_config(digits=3, scale=(.5, .9))
+    mach.set_data(dict(mach=.764, limit=.82, source="ADC 1"))
+    return view

@@ -1413,10 +1413,10 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 读出指示空速和当前所处的机型速度区间，观察接近区间边界的过程。
 
 - 使用 `set_data(DataMap)` 发布 `ias:kt`。
-- 用 `set_config(speed_bands=(), max_kt=200, face="dial")` 配置显示。
+- 用 `set_config(speed_bands=(), max_kt=200, face="dial", unit="kt")` 配置显示。
 - `quality_changed(field: str, old: str, new: str)`。只读。悬停或聚焦某段色弧时显示机型给出的区间名称和端点，移开即收起，指针继续更新。
 
-区间项使用 `name`、`low`、`high` 和可选语义色 `role`。上下限相同表示单一限位。`face="tape"` 显示带尺。无机型配置时不画速度区间，地速不会补入 IAS。
+区间项使用 `name`、`low`、`high` 和可选语义色 `role`。上下限相同表示单一限位。`face="tape"` 显示带尺。无机型配置时不画速度区间，地速不会补入 IAS。`unit="km/h"` 只切换读数和刻度，区间输入仍为节。使用 `set_variant("mach_readout")` 进入 A13。
 
 #### BaroAltitude · 气压高度（A03）
 
@@ -2208,6 +2208,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(zone: str)`。点击分区或用上下键定位，展开加热或周期除冰的反馈详情。聚焦探测标志只查看探头状态。
 
 支持 WING、ENG L、ENG R、PITOT 分区或通过 `positions` 按 A41 的方式配置位置。CYCLE 表示周期除冰，HEAT 表示持续加热，ON 为一般启用反馈。点击或按 End 只查看探测通道，按方向键返回区域，回车展开当前区域的反馈来源。
+
+#### MachReadout · 马赫数与限制标记（M）（A13）
+
+从同一条马赫刻度比较当前读数和机型给出的最大使用马赫数。
+
+- 使用 `set_data(DataMap)` 发布 `mach:float, limit:float?, source:str`。
+- 用 `set_config(digits=3, scale=(0.5,0.9))` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时按小数位读出马赫数和限制标记。移入限值线可查看其机型配置来源。
+
+在 Airspeed 上调用 `set_variant("mach_readout")` 取得同一非窗口句柄。宿主的空速单位不会改变该变体的读数，传入 `set_variant(None)` 恢复空速表。
 
 ## 5. 布局用法
 

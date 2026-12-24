@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "A13": ("airspeed", "mach_readout", "MachReadout", "马赫数与限制标记（M）"),
     "R17": ("marine_radar", "target_trail_layer", "TargetTrailLayer", "尾迹与历史位置"),
     "R10": ("aviation_map_view", "datalink_weather_layer", "DatalinkWeatherLayer", "数据链天气图层"),
     "R08": ("aviation_map_view", "terrain_awareness", "TerrainAwareness", "地形与障碍物"),
@@ -94,6 +95,10 @@ def sections_for(key):
         layer = view.layers()[-1]
         if code == "A08":
             _director_options(section, layer)
+        elif code == "A13":
+            _layer_samples(section, layer, (
+                ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),
+                ("缺少马赫数", {"mach": None})))
         elif code == "R17":
             _layer_samples(section,layer,(
                 ("相对余迹", {"mode":"relative","path_type":"echo","origin":(37.798,-122.393)}),

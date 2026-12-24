@@ -15,7 +15,7 @@ from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.radios import RadioTuner
 from .._instruments.intent import IntentEditor
 from .._instruments.zones import zone as _zone
-from .._instruments.layers import DataLayer, LayerHost
+from .._instruments.layers import DataLayer, LayerHost, VariantHost
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
 from .._instruments.airframe import AirframeOverview, origin
@@ -147,14 +147,19 @@ class Heading(Compass):
             raise ValueError("角度分度必须整除 360，位数使用整数")
 
 
-class Airspeed(DataInstrument):
+class Airspeed(VariantHost, DataInstrument):
     """指示空速。只绘制宿主提供的速度区间，允许襟翼区间与正常区间重叠。"""
 
     _title = "A01"
+    _variant_key = "mach_readout"
+
+    def _variant_class(self):
+        return MachReadout
+
     _fields = {"ias": "kt"}
-    _defaults = {"speed_bands": (), "max_kt": 200, "face": "dial"}
+    _defaults = {"speed_bands": (), "max_kt": 200, "face": "dial", "unit": "kt"}
     _limits = {"max_kt": (.01, 1e6)}
-    _choices = {"face": ("dial", "tape")}
+    _choices = {"face": ("dial", "tape"), "unit": ("kt", "km/h")}
     _band_roles = ("text.primary", "success", "warning", "danger", "instrument.actual")
 
     def __init__(self, parent=None, *, clock=None):
@@ -174,10 +179,16 @@ class Airspeed(DataInstrument):
 
     def _configured(self, previous):
         self._band = None
+        self._accessible()
+
+    def _speed(self, value):
+        return value if self._config["unit"] == "kt" else round(value*1.852, 1)
 
     def _format(self, field):
         value = self._value(field)
         flag = "" if value is None else "↑ " if value > self._config["max_kt"] else "↓ " if value < 0 else ""
+        if value is not None and self._config["unit"] == "km/h":
+            return flag+f"{self._speed(value):g} "+self._text("unit.km/h", "km/h")
         return flag + super()._format(field)
 
     def _layout(self):
@@ -191,10 +202,14 @@ class Airspeed(DataInstrument):
 
     def _band_text(self, i):
         b = self._config["speed_bands"][i]
-        limits = f"{b['low']:g}–{b['high']:g}" if b["low"] != b["high"] else f"{b['low']:g}"
+        low, high = self._speed(b["low"]), self._speed(b["high"])
+        limits = f"{low:g}–{high:g}" if low != high else f"{low:g}"
         return f"{b['name']}  {limits}"
 
     def _select(self, index):
+        if self._variant() is not None:
+            self._band = None
+            return
         if self._band != index:
             self._band = index
             self.setAccessibleDescription(self._summary() + (
@@ -259,7 +274,7 @@ class Airspeed(DataInstrument):
                 marker(p, QPointF(x(speed), y), 180, 5, 6)
             label(p, QRectF(rect.x(), y-48, rect.width(), 30), self._text("ias")+"  "+value,
                   "text.primary", "title.sm", weight="semibold")
-            note = self._band_text(self._band) if self._band is not None else f"0 — {upper:g}"
+            note = self._band_text(self._band) if self._band is not None else f"0 — {self._speed(upper):g}"
             label(p, QRectF(rect.x(), y+16, rect.width(), 28), note, "text.secondary", "sm")
             return
         c = face.center()
@@ -273,7 +288,7 @@ class Airspeed(DataInstrument):
         for i in range(0, 11, 1 if r > 100 else 2):
             v = i*upper/10
             pt = polar(c, r*.68, self._angle(v))
-            label(p, QRectF(pt.x()-21, pt.y()-10, 42, 20), f"{v:g}", "text.secondary", "sm")
+            label(p, QRectF(pt.x()-21, pt.y()-10, 42, 20), f"{self._speed(v):g}", "text.secondary", "sm")
         for i, b in enumerate(bands):
             role = b.get("role", "success")
             start, stop = self._angle(b["low"]), self._angle(b["high"])
@@ -3457,3 +3472,93 @@ class IceProtection(AirframeOverview, PanelInstrument):
             p.setBrush(ink("bg.muted"))
             p.drawRoundedRect(box.adjusted(0, 3, 0, -1), T("radius.sm"), T("radius.sm"))
             label(p, box, self._detector(), role, "md", weight="medium")
+
+
+class MachReadout(DataLayer):
+    """独立的马赫数刻度。不会按空速或温度推算马赫数。"""
+
+    _title = "A13"
+    _hosts = ("A01",)
+    _fields = {"mach": "float", "limit": "float?", "source": "str"}
+    _defaults = {"digits": 3, "scale": (.5, .9)}
+    _limits = {"digits": (0, 6)}
+    _hover = False
+
+    def _validate_config(self, options):
+        if type(options["digits"]) is not int or not interval(options["scale"], positive=True):
+            raise ValueError("马赫数使用非负刻度和整数小数位")
+
+    def _label(self, field):
+        return self._text(field, self._text("A13."+field))
+
+    def _formatted(self, field):
+        value = self._value(field)
+        if value is None:
+            return self._text(self.quality(field))
+        if field == "source":
+            return value
+        return f"{value:.{self._config['digits']}f}"
+
+    def _summary(self):
+        return " · ".join(self._label(f)+" "+self._formatted(f) for f in self._fields)
+
+    def _bar(self):
+        host = self._host()
+        pad = min(host.width()*.14, 34)
+        return QRectF(pad, host.height()*.56, max(1., host.width()-2*pad), 8)
+
+    def _position(self, field):
+        value = self._value(field)
+        lo, hi = self._config["scale"]
+        if value is None or not lo <= value <= hi:
+            return None
+        bar = self._bar()
+        return bar.left()+(value-lo)/(hi-lo)*bar.width()
+
+    def _changed(self):
+        self._hover = False
+
+    def _deselect(self):
+        self._hover = False
+
+    def _input(self, event):
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Enter, Qt.Key_Return, Qt.Key_Escape):
+            self._hover = not self._hover and event.key() != Qt.Key_Escape
+            return True
+        if event.type() == QEvent.MouseMove:
+            x = self._position("limit")
+            self._hover = x is not None and self._bar().adjusted(-12, -18, 12, 18).contains(
+                event.position()) and abs(event.position().x()-x) <= self._host()._hit_size()/2
+            return True
+        return False
+
+    def _paint(self, p):
+        bar = self._bar()
+        host = self._host()
+        w, h = host.width(), host.height()
+        lo, hi = self._config["scale"]
+        mach, limit = self._value("mach"), self._value("limit")
+        for i, key in enumerate(("mach", "limit")):
+            role = "instrument.draft" if i else "instrument.actual"
+            box = QRectF(w*.5*i+6, h*.065, w*.5-12, h*.14)
+            label(p, box, self._label(key), "text.secondary", "md" if w >= 320 else "sm")
+            label(p, QRectF(box.x(), box.bottom(), box.width(), h*.22), self._formatted(key), role,
+                  "display" if w >= 320 else "title.sm", weight="semibold")
+        rail(p, bar, mach, lo, hi, limit=limit, filled=True)
+        if mach is not None:
+            x = bar.left()+max(0., min(1., (mach-lo)/(hi-lo)))*bar.width()
+            marker(p, QPointF(x, bar.y()-4), 0, 0, 6)
+        count = 8 if w > 570 else 4 if w > 326 else 2
+        digits = min(6, max(2, self._config["digits"]-1))
+        for i in range(count+1):
+            x = bar.left()+i/count*bar.width()
+            p.setPen(pen("text.secondary"))
+            p.drawLine(QPointF(x, bar.bottom()+4), QPointF(x, bar.bottom()+10))
+            if w > 260 or i in (0, count):
+                label(p, QRectF(x-30, bar.bottom()+10, 60, 22),
+                      f"{lo+(hi-lo)*i/count:.{digits}f}", "text.secondary", "sm")
+        details = self._label("source")+"  "+self._formatted("source")
+        row = QRectF(6, h-27, w-12, 24)
+        if self._hover:
+            p.fillRect(row, ink("primary.subtle"))
+        label(p, row, details, "instrument.draft" if self._hover else "text.secondary", "sm")
