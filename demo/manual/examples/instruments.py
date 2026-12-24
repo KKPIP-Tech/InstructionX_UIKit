@@ -626,3 +626,24 @@ def source_status():
         {"key": "DEPTH", "device": "ECHO 1", "age": .4, "ttl": 2, "state": "valid"},
     ]})
     return view
+
+
+def replay_timeline():
+    """让多组遥测沿同一时间轴同步回放，定位缺测段和事件，并确认游标时刻与播放速度。
+
+    拖动先预览，松开只发送一次定位请求。左右键逐帧移动，空格请求暂停或继续，最终位置以宿主为准。
+
+    所有面板共享一份回放时钟，跳转重置插值，离屏停止重绘。
+    """
+    from InstructionX_UIKit.components import ReplayTimeline
+
+    view = ReplayTimeline()
+    view.resize(690, 264)
+    view.set_config(snap_to_events=True, show_gaps=True)
+    view.set_data({"duration": 120, "cursor": 72, "rate": 1., "paused": True,
+                   "tracks": ["HDG", "IAS", "ALT"], "markers": [20, 72, 102],
+                   "gaps": [{"track": "HDG", "start": 32, "end": 43},
+                            {"track": "IAS", "start": 87, "end": 105},
+                            {"track": "ALT", "start": 14, "end": 22}]})
+    view.playback_requested.connect(lambda action, value: print("回放意图", action, value))
+    return view
