@@ -63,11 +63,14 @@ class EchoViewport:
         super()._invalidate(*args)
 
     def _foreground_key(self):
-        if self._details or self._layers:
+        if self._details:
+            return None
+        layers = self._layer_key() if self._layers else ()
+        if layers is None:
             return None
         content = self._marks_key()
         if content is not None:
-            return (self.size(), self.devicePixelRatioF(), self.hasFocus(), self.isEnabled(), content)
+            return (self.size(), self.devicePixelRatioF(), self.hasFocus(), self.isEnabled(), layers, content)
 
     def _marks_key(self):
         return None

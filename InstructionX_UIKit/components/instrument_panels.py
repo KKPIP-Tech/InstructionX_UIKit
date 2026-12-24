@@ -1027,29 +1027,44 @@ class _BridgeMarks(Layer):
         super().__init__()
         self.key = key
 
-    def _paint(self,p):
+    def _symbols(self):
         host = self._host()
         panel = host.parent()
-        if not isinstance(panel,BridgeDisplay):
+        if not isinstance(panel, BridgeDisplay):
             return
-        for key,entry in panel.instrument("tracks").rows.items():
-            pos = panel.target_position(self.key,*key)
+        now = self._now()
+        for key, entry in panel.instrument("tracks").rows.items():
+            pos = panel.target_position(self.key, *key)
             if pos is None:
                 continue
-            selected = panel._marked(self.key,key)
-            lost = entry.get("state") in ("lost","sleeping")
-            role = "text.secondary" if lost else "instrument.actual" if key[0].upper()=="AIS" else "text.primary"
-            p.setPen(pen(role,2,lost))
-            p.setBrush(ink("bg.base",.92))
-            course = member(entry.get("course"),"deg",self._now(),trusted=True)[0]
-            speed = member(entry.get("speed"),"kt",self._now(),trusted=True)[0]
-            origin = host._origin() if self.key=="radar" else host.map_transform().bearing
+            selected = panel._marked(self.key, key)
+            lost = entry.get("state") in ("lost", "sleeping")
+            course = member(entry.get("course"), "deg", now, trusted=True)[0]
+            speed = member(entry.get("speed"), "kt", now, trusted=True)[0]
+            origin = host._origin() if self.key == "radar" else host.map_transform().bearing
             rotation = course-origin if course is not None else 0
-            if course is not None and speed is not None and 0<=speed<=1.e5 and not lost:
-                factor = (host._axis().radius/host._axis().extent if self.key=="radar"
+            length = None
+            if course is not None and speed is not None and 0 <= speed <= 1.e5 and not lost:
+                factor = (host._axis().radius/host._axis().extent if self.key == "radar"
                           else 1852/host.map_transform().meters_per_pixel)
-                length = min(host.width(),factor*speed*panel.config()["vector_minutes"]/60)
-                p.drawLine(pos,polar(pos,length,rotation))
+                length = min(host.width(), factor*speed*panel.config()["vector_minutes"]/60)
+            yield key, pos, selected, lost, rotation, length
+
+    def _paint_key(self):
+        # 以实际屏幕符号为准。大目标集直接重绘，不维护第二份无界列表。
+        panel = self._host().parent()
+        if not isinstance(panel, BridgeDisplay) or len(panel.instrument("tracks").rows) > 64:
+            return None
+        return tuple(self._symbols())
+
+    def _paint(self, p):
+        host = self._host()
+        for key, pos, selected, lost, rotation, length in self._symbols():
+            role = "text.secondary" if lost else "instrument.actual" if key[0].upper() == "AIS" else "text.primary"
+            p.setPen(pen(role, 2, lost))
+            p.setBrush(ink("bg.base", .92))
+            if length is not None:
+                p.drawLine(pos, polar(pos, length, rotation))
             if key[0].upper()=="AIS":
                 from PySide6.QtGui import QPolygonF
                 p.drawPolygon(QPolygonF([polar(pos,10,rotation+a) for a in (0,140,220)]))
