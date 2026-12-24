@@ -120,6 +120,10 @@ class Radar(EchoViewport, EchoInstrument):
         self._scan_state = "missing"
         super().__init__(parent, clock=clock)
 
+    def _suspend(self):
+        self._static.clear()
+        super()._suspend()
+
     def _echo_layer(self):
         if self._details or self._grid is None:
             return None
@@ -135,7 +139,9 @@ class Radar(EchoViewport, EchoInstrument):
         return EchoLayer(self._grid, view, self._areas()[1])
 
     def _changed(self, previous):
-        self._static.clear()
+        # 软件路径缓存整帧，设备路径的刻度缓存独立于扫描矩阵。
+        if self._viewport is None:
+            self._static.clear()
         old_grid, self._grid = self._grid, None
         keys = ("range", "intensity", "valid")
         for key in keys:
