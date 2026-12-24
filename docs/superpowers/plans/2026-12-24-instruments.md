@@ -167,14 +167,15 @@ W22 继续航海仪表。功能齐备后统一开展性能工作。真实读屏�
 | R01、R02、B04、B10 | 用 QRhiWidget 和跨平台着色器绘制扫描数据，保持有效性掩码与遮挡。Qt 选择平台设备。符号、图源、旋转和拾取沿用原坐标。 | test_instrument_echo_native.py |
 | R21、R22、R23 | 时间深度、前视和双侧矩阵独立映射，保留原样点、缺测与冻结行为。 | test_instrument_sonar_native.py |
 | R12、B06 | 宿主可交付已配准的多边形视景，QCanvasPainterWidget 绘制，标注与视景同窗同步。保留图像接口与软件路径。 | test_instrument_vision_native.py |
-| B01、B03、B08、B13、B14 | 复用固定刻度、地图与中心标记。刷新区域覆盖上一帧和本帧。未知变化恢复完整绘制。 | test_instrument_dials_native.py、test_instrument_special.py、test_instrument_combined.py |
+| B01、B02、B03、B08、B14 | 组合表位共用 Canvas 视口。紧凑布局、自定义图层或设备不可用时保留软件绘制。 | test_instrument_panels_native.py、test_instrument_dials_native.py |
+| B13、B04、B10、R14 | 地面站在地图与选择器下方独立更新姿态及读数。导航显示和驾驶台局部刷新，海图复用配准底图与航线。 | test_instrument_panels_native.py、test_instrument_maps.py、test_instrument_echo_native.py |
 
 ### 持续负载的计量口径
 
 测试分支的 `tests/perf/run_instrument_stream.py` 为每个场景保存独立的原始记录和前后客户区图。输出目录必须是新目录。示例命令使用 Windows PowerShell，在正常桌面运行。
 
 ```powershell
-uv run --no-sync python tests/perf/run_instrument_stream.py --ids B04 B06 B10 R01 R02 R12 R21 R22 R23 --seconds 60 --rounds 5 --warmup 2 --paced --presentmon --output temp/instrument-bench/device
+uv run --no-sync python tests/perf/run_instrument_stream.py --ids B01 B02 B03 B04 B06 B08 B10 B13 B14 R01 R02 R12 R21 R22 R23 --seconds 60 --rounds 5 --warmup 2 --paced --presentmon --output temp/instrument-bench/device
 uv run --no-sync python tests/perf/run_instrument_stream.py --ids B08 B10 --seconds 600 --warmup 2 --hz 30 --output temp/instrument-bench/alerts
 ```
 
@@ -183,4 +184,18 @@ uv run --no-sync python tests/perf/run_instrument_stream.py --ids B08 B10 --seco
 - `--presentmon` 可选使用本机已安装的 [PresentMon 服务](https://github.com/GameTechDev/PresentMon/blob/v2.5.1/README-Service.md)，仅跟踪测试进程，不安装工具、不提权。适配 [v2.5.1 的 API 3.3.0](https://github.com/GameTechDev/PresentMon/blob/v2.5.1/IntelPresentMon/PresentMonAPI2/PresentMonAPI.h)。命令行新建 ETW 跟踪的权限限制仍然存在。
 - `display.csv` 将 Present 的系统计数器时间映射到唯一窗口更新，按实际显示延迟还原显示时刻。未显示帧、额外动画和计时后才出现的内容都不计入有效 FPS。尾帧仍参加帧间隔统计。缺失对应、多个交换链或无法判定归属的帧均使脚本报错。统计逻辑有 `test_instrument_presentmon.py` 单独验证。
 - 纯 QWidget 在 Windows 默认软件窗口中可能没有可观测的 Present 记录。另用进程环境 `QT_WIDGETS_RHI=1` 测试 Qt RHI 合成时，报告标注该配置，不能将结果代作纯软件窗口实显结论。组件不会替应用设置此环境变量。
-- 多项短测有实显记录，部分场景仍有帧间隔超标。短测仅用于优化定位。原生输入、实际读屏、实机跨平台和正式多轮 4K 各自需要独立证据。
+
+### 2026-12-24 本轮交付记录
+
+144 项功能和 129 项动态示例已交付。使用交接包重新核对了 144 个公开条目、更新方法、信号、配置和 39 个场景的索引。按项目方反馈，当前流畅度满足本轮使用需要。保留现有显示质量与数据规模，停止为百分之一毫秒量级的差异继续调优。文首的原始测试门槛保持不变，以下按实际覆盖记录。
+
+Windows 11、Qt 6.11.1、Intel Graphics、D3D11、3840×2160、150% 缩放、120 Hz、暗色主题。源码 `57d682c0`，测试 `e6ee3b40`。使用默认设备选择及 PresentMon 服务，预热 2 秒，每轮计时至少 60 秒。每轮按实际显示的新内容计算 FPS。下表取各轮 FPS 的算术平均，P95、P99 与最长事件取各轮最大值。
+
+| 场景 | 完成轮数 | 平均 FPS | P95（ms） | P99（ms） | 最长应用事件（ms） | 未显示更新 / 总更新 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B10 综合驾驶台 | 5 | 79.30 | 16.6866 | 25.00609 | 29.2870 | 4 / 23,802 |
+| B04 导航显示 ND | 1 | 88.42 | 16.6800 | 16.69239 | 28.5822 | 7 / 5,313 |
+
+- 驾驶台 5 轮平均帧率介于 76.7450 与 82.6316 FPS。23,802 次告警状态变化均按序交付。告警交付、Qt 绘制和实际显示分别计数。两场景共 29,115 次更新，均能对应到 Present 记录。两场景都没有达到 100 ms 的应用事件或实显间隔。
+- 两场景的 P95 均略高于原始 16.67 ms 门槛。本次只完成 6 轮正式计时，未完成全部 15 个场景各 5 轮的验证。原始报告、客户区截图和逐帧记录留在本机忽略目录 `temp/instrument-bench/flight4kA/`。
+- 另行通过了海图及航线在 100%、125%、150% 缩放下与完整绘制的像素对照。设备窗口核对了切换目标、跨北、旋转、清空、软件回退和地面站地图及载具选择器的层级。30 Hz 十分钟回放、持续窗口操作、实体输入、仪表实际读屏和其他平台实机表现仍缺完整证据。
