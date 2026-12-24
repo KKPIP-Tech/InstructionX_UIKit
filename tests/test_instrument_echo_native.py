@@ -109,9 +109,87 @@ def check_projection(app):
     assert surface._state.device is None
 
 
+def _client(w):
+    if sys.platform == "win32":
+        from tests.perf.native_screen import read_window_client
+        return read_window_client(w)
+    return w.grab().toImage()
+
+
+def check_integration(app):
+    """比较两条路径的最终画面，覆盖游标、清空、设备故障回退和同帧更新。"""
+    from unittest.mock import patch
+    from shiboken6 import isValid
+    from demo.instruments.catalog import _ENTRIES
+    from demo.manual.examples import lessons
+    from demo.instruments.scans import marine, weather
+
+    for code in ("R01", "R02", "B10"):
+        data = weather() if code == "R01" else marine()
+        references = {}
+        for backend in ("raster", "auto"):
+            with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND=backend):
+                w = lessons()[_ENTRIES[code][0]].build()
+            passive(w)
+            w.setWindowFlag(Qt.FramelessWindowHint)
+            w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+            w.setScreen(app.primaryScreen())
+            w.resize(910, 536)
+            w.show()
+            assert QTest.qWaitForWindowExposed(w, 4000)
+            view = w if code.startswith("R") else w.instrument("radar")
+            surface = view._viewport
+            assert (surface is None) == (backend == "raster")
+            for step in range(6):
+                if step == 0:
+                    ThemeManager.instance().set_mode("dark")
+                elif step == 1:
+                    if code == "B10":
+                        w.set_frame(dict(w.frame(), radar=data))
+                    else:
+                        view.set_echo_frame(data)
+                    view.set_cursor(12, 2.4)
+                elif step == 2:
+                    if code == "R01":
+                        view.set_slice("vertical", data)
+                        view.set_config(projection="vertical")
+                    else:
+                        view.set_view_state({"orientation": "heading", "range_nm": 9})
+                    ThemeManager.instance().set_mode("light")
+                elif step == 3:
+                    QTest.keyClick(view, Qt.Key_Return)
+                elif step == 4:
+                    QTest.keyClick(view, Qt.Key_Escape)
+                    view.set_echo_frame(None)
+                else:
+                    if code == "B10":
+                        w.set_frame(dict(w.frame(), radar=data))
+                    else:
+                        view.set_echo_frame(data)
+                    if surface is not None:
+                        surface._fail("模拟绘制设备不可用")
+                QTest.qWait(90)
+                img = _client(w)
+                assert not img.isNull()
+                rgb = pixels(img).view(np.uint8).reshape(img.height(), img.width(), 4)[:, :, :3]
+                if backend == "raster":
+                    references[step] = rgb.copy()
+                else:
+                    diff = abs(rgb.astype(int)-references[step]).max(axis=2)
+                    assert diff.mean() < 1.4 and (diff > 40).mean() < .01, (
+                        code, step, diff.mean(), (diff > 40).mean())
+                    if step < 5:
+                        assert not surface._failed and view._viewport is surface
+                    else:
+                        assert view._viewport is None and not isValid(surface)
+            dispose(w)
+        print("[通过]", code, "原生窗口和软件对照、切片、量程、详情、清空与回退")
+
+
 if __name__ == "__main__":
     with checked_callbacks():
         app = QApplication([])
         app.setQuitOnLastWindowClosed(False)
         ThemeManager.instance().apply(app)
         check_projection(app)
+        check_integration(app)
