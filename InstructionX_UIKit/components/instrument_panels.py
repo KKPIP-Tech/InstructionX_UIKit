@@ -276,8 +276,9 @@ class PrimaryFlightDisplay(LayerHost, Mosaic):
 
     def _draw(self, p, area):
         if self._compact():
-            rows = sum(v.is_visible() and v._title in ("A18", "A21") for v in self.layers())
-            self._draw_compact(p, area.adjusted(0, 0, 0, -32*min(2, rows)))
+            rows = sum(v.is_visible() and (v._title in ("A18", "A21") or
+                       v._title == "R07" and v.is_active()) for v in self.layers())
+            self._draw_compact(p, area.adjusted(0, 0, 0, -32*min(3, rows)))
             return
         self._tape(p, "airspeed", "ias", 10, "ias")
         self._tape(p, "baro_altitude", "altitude", self._parts["baro_altitude"].config()["tick_ft"], "alt")

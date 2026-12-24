@@ -2022,6 +2022,16 @@ kind 支持 waypoint 和 wind，船速矢量相对所选目标轴顺时针为正
 
 station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会复位至首个可信站位。各高度的 Reading.reference 如不为空，必须与 datum 一致。
 
+#### ResolutionAdvisoryLayer · 避撞决断咨询 RA（R07）
+
+将外部避撞系统给出的决断咨询投到垂直速度刻度，核对当前状态与数据时效。
+
+- 使用 `set_data(DataMap)` 发布 `state:str, restricted:ft_min[][], indicated:ft_min[][], expires:datetime`。
+- 用 `set_config(show_expiry=True, hatch_restricted=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦咨询标记可核对来源及剩余有效期。无指令时隐藏叠层，底表仍独立刷新。
+
+通过 VerticalSpeed 或 PrimaryFlightDisplay 的 add_layer 挂载。仅 RA 与 SIM 显示，须同时提供两个区间数组，无区间的一组传空数组。按 F2 或点状态标记查看范围、来源和剩余秒数。可注入 utc_now 用于回放。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

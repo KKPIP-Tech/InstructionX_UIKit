@@ -120,3 +120,24 @@ def approach_minimums():
     layer.set_config(tick_ft=100, edge_marker=True)
     layer.set_data({"kind": "DH", "source": "RA 1", "current": 380, "minimum": 200, "reached": False})
     return view
+
+
+def resolution_advisory_layer():
+    """将外部避撞系统给出的决断咨询投到垂直速度刻度，核对当前状态与数据时效。
+
+    点状态标记或按 F2 查看来源、区间与剩余有效期。按 Esc 返回。示例使用暂停的回放时钟。
+
+    只显示外部有效咨询，单独的交通提示 TA 不生成 RA 指引。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import ResolutionAdvisoryLayer, VerticalSpeed, DataMap, FrameMeta
+
+    view = VerticalSpeed()
+    view.resize(580, 340)
+    view.set_data({"vertical_speed": 500, "selected_rate": None})
+    now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    layer = view.add_layer(ResolutionAdvisoryLayer(utc_now=lambda: now))
+    layer.set_config(show_expiry=True, hatch_restricted=True)
+    layer.set_data(DataMap(state="SIM", restricted=[(-2000,0)], indicated=[(1000,1500)],
+                           expires=now+timedelta(seconds=8), meta=FrameMeta(source="TEST")))
+    return view
