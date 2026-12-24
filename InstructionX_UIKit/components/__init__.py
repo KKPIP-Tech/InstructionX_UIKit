@@ -122,6 +122,7 @@ from .marine_instruments import WaveConditions
 from .marine_instruments import SailingPolar
 from .marine_instruments import RaceStartLine
 from .marine_instruments import WindShiftHistory
+from .marine_instruments import DscCallLog
 from .alert import Alert
 from .marine_instruments import SailingLaylines
 from .instrument_controls import ChannelComparison

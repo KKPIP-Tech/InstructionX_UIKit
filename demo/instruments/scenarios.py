@@ -379,4 +379,8 @@ def alternatives(code, initial):
                                   for i, v in enumerate((358, 359, 1, 3, 2))]}),
                 ("中段缺测", {"samples": [dict(r, wind=None) if 42 <= i < 50 else r
                                          for i, r in enumerate(initial["samples"])]}))
+    if code == "M44":
+        return (("无位置报告", {"calls": [initial["calls"][0]]}),
+                ("同一台号多次呼叫", {"calls": [dict(row, mmsi="001234567") for row in initial["calls"]]}),
+                ("清空本地记录", {"calls": []}))
     return ()

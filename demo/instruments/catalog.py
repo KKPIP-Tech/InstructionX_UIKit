@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M44": ("dsc_call_log", "DscCallLog", "数字选择性呼叫记录（DSC）", ("M16", "M43")),
     "M40": ("wind_shift_history", "WindShiftHistory", "风向摆动与换舷记录", ("M07", "M37")),
     "M39": ("race_start_line", "RaceStartLine", "起航线与到线时间差", ("M02", "M36")),
     "M38": ("sailing_polar", "SailingPolar", "船速极图与目标船速", ("M02", "M07", "M36")),

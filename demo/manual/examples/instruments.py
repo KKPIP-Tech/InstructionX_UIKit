@@ -2352,3 +2352,26 @@ def wind_shift_history():
             for i in range(91)]
     view.set_data(dict(samples=rows, ref="T"))
     return view
+
+
+def dsc_call_log():
+    """按时间检查接收的数字选择性呼叫，识别呼叫类型、发送台和随附位置。
+
+    点击或按上下键浏览呼叫，回车展开位置详情。未附位置时明确提示，查看记录不会自动应答。
+
+    保留标识码前导零。无位置报文仍可查看，选中记录不自动发射应答。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import DscCallLog
+
+    view = DscCallLog()
+    view.resize(642, 302)
+    view.set_config(time_zone="UTC", sort="newest")
+    stamp = datetime(2026, 6, 12, 14, 31, tzinfo=timezone.utc)
+    view.set_data(dict(calls=[
+        dict(at=stamp-timedelta(minutes=63), kind="常规呼叫", mmsi="001234560"),
+        dict(at=stamp, kind="位置报告", mmsi="001234567", pos=(37.808, -122.385)),
+        dict(at=stamp-timedelta(minutes=147), kind="模拟呼叫", mmsi="001234562",
+             pos=(37.84, -122.39)),
+    ]))
+    return view
