@@ -501,28 +501,3 @@ def create_tour_page() -> QWidget:
     s.layout().addWidget(row(target1, target2, start))
     s.layout().addWidget(hint_label("高亮目标控件 + 步骤气泡，上一步 / 下一步 / 跳过。", role="tertiary"))
     return make_page("Tour 漫游引导", "高亮目标控件 + 步骤气泡。", [s])
-
-
-#: 反馈组件页注册表：(导航键, 标题, 页面工厂)
-FEEDBACK_PAGES = [
-    ("tabs", "Tabs 标签页", create_tabs_page),
-    ("anchor", "Anchor 锚点", create_anchor_page),
-    ("breadcrumb", "Breadcrumb 面包屑", create_breadcrumb_page),
-    ("dropdown", "DropdownButton 下拉菜单", create_dropdown_page),
-    ("nav_menu", "NavMenu 侧边导航", create_nav_menu_page),
-    ("page_header", "PageHeader 页头", create_page_header_page),
-    ("pagination", "Pagination 分页", create_pagination_page),
-    ("steps", "Steps 步骤条", create_steps_page),
-    ("alert", "Alert 警告提示", create_alert_page),
-    ("dialog", "Dialog 对话框", create_dialog_page),
-    ("drawer", "Drawer 抽屉", create_drawer_page),
-    ("notification", "Notification 通知提醒", create_notification_page),
-    ("message", "Message 全局提示", create_message_page),
-    ("popconfirm", "Popconfirm 气泡确认", create_popconfirm_page),
-    ("result", "ResultView 结果页", create_result_page),
-    ("skeleton", "Skeleton 骨架屏", create_skeleton_page),
-    ("spinner", "Spinner 加载中", create_spinner_page),
-    ("progress_bar", "ProgressBar 进度条", create_progress_bar_page),
-    ("circle_progress", "CircleProgress 环形进度", create_circle_progress_page),
-    ("tour", "Tour 漫游引导", create_tour_page),
-]

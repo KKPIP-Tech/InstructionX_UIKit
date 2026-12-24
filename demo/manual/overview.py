@@ -13,7 +13,7 @@ from InstructionX_UIKit.components import Button, Slider
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import TokenState
 
-from .catalog import Group, groups
+from .catalog import Group, groups, sections
 from .primitives import Document, Rule, column, icon, ink, label
 
 
@@ -221,7 +221,8 @@ class Overview(Document):
         start = Button("快速开始", variant="primary", size="lg", parent=lead)
         start.clicked.connect(self._start)
         paths.addWidget(start)
-        paths.addWidget(self.link("浏览组件", "group/inputs", after="arrow-right"))
+        paths.addWidget(self.link("按钮与操作", "group/actions", after="arrow-right"))
+        paths.addWidget(self.link("高级组件", "group/advanced", after="arrow-right"))
         paths.addStretch()
         lead_layout.addLayout(paths)
         header.addWidget(lead, 1)
@@ -241,10 +242,11 @@ class Overview(Document):
         ])
         self.body.addWidget(Rule(self.paper))
         for heading, names in (
-            ("组件与设计基础", ("tokens", "basic_widgets", "inputs", "display",
-                         "feedback", "activity", "data_views", "layouts")),
-            ("动画与图形", ("anim_property", "anim_painted", "charts", "blueprint")),
-            ("编辑器与桌面集成", ("code_editor", "workspaces", "desktop")),
+            ("入门与主题", ("tokens", "basic_widgets")),
+            ("常用组件", ("actions", "inputs", "navigation", "display", "feedback", "overlays")),
+            ("数据与高级组件", ("data_views", "advanced")),
+            ("布局与动画", ("layouts", "anim_property", "anim_painted")),
+            ("桌面与集成", ("workspaces", "desktop")),
         ):
             self.section(heading)
             self._rows([(g.route, g.title, g.summary, g.icon) for g in
@@ -270,17 +272,24 @@ class TopicIndex(Document):
         self.body.addWidget(label(self.paper, group.title, "hero", "bold"))
         self.body.addWidget(label(self.paper, group.summary, "title.sm", role="secondary", wrap=True))
         self.body.addWidget(Rule(self.paper))
-        self.section(f"条目（{len(group.topics)}）")
-        rows = _Rows(self.paper, [
-            (t.key, t.name or t.title, t.summary, "", t.title if t.name else "")
-            for t in group.topics
-        ])
-        rows.requested.connect(self.navigate_requested)
-        self.body.addWidget(rows)
+        self.locations = {}
+        self._reading = None
+        for key, title, items in sections(group):
+            caption = f"{title}（{len(items)}）"
+            self.locations[key] = caption
+            self.section(caption)
+            rows = _Rows(self.paper, [
+                (t.key, t.name or t.title, t.summary, "", t.title if t.name else "")
+                for t in items
+            ], paired=group.key == "advanced")
+            rows.requested.connect(self.navigate_requested)
+            self.body.addWidget(rows)
         for topic in group.topics:
             entries = examples(topic.key)
             for heading in dict.fromkeys(item.group for item in entries):
-                self.section(heading)
+                caption = f"图表示例 · {heading}" if topic.key == "charts" else heading
+                self.locations.setdefault("examples/" + topic.key, caption)
+                self.section(caption)
                 rows = _Rows(self.paper, [
                     (item.route, item.name, item.summary, "", item.title)
                     for item in entries if item.group == heading
@@ -288,3 +297,15 @@ class TopicIndex(Document):
                 rows.requested.connect(self.navigate_requested)
                 self.body.addWidget(rows)
         self.body.addStretch()
+
+    def locate(self, location, outline):
+        """从旧分类或图表示例定向进入，返回总目录时恢复此前阅读位置。"""
+        bar = self.verticalScrollBar()
+        if location in self.locations:
+            if self._reading is None:
+                self._reading = bar.value()
+            self.body.activate()
+            outline.jump(self.locations[location])
+        elif self._reading is not None:
+            bar.setValue(self._reading)
+            self._reading = None

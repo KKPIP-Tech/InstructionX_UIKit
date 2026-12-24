@@ -48,7 +48,7 @@ numpy>=2.0
 #### 从一个按钮开始
 
 1. 打开「快速开始」，选择「运行示例」。点击预览窗口中的「保存」，观察加载状态和完成反馈。
-2. 进入「输入与选择 → Button」，试用不同尺寸、图标与加载状态。点击「查看代码」，用「完整脚本」切换到包含应用、主题和事件循环的代码。将它复制为仓库根目录下的 `first_button.py`，即可执行 `python first_button.py`。
+2. 进入「按钮与操作 → Button」，试用不同尺寸、图标与加载状态。点击「查看代码」，用「完整脚本」切换到包含应用、主题和事件循环的代码。将它复制为仓库根目录下的 `first_button.py`，即可执行 `python first_button.py`。
 3. 选择「接口参考」，搜索 `set_loading`。展开声明可查看参数和用途。点击「导入语句」可查看所属类的导入方式，「复制」对应当前展示的内容。也可以按类型筛选方法、信号、属性和数据字段。
 4. 通过面包屑返回分类，或在「相关条目」里找到 `HoldToButton`。手册窗口一次保留一个独立预览，再运行示例会替换上一次预览。
 
@@ -64,7 +64,20 @@ numpy>=2.0
 
 目录有 15 类、108 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
-「Qt 原生控件」「属性动画」「自绘动画」和「图表与图元」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
+#### 高级组件
+
+在首页或侧栏打开「高级组件」。按用途浏览 14 个条目，也可以搜索 `advanced` 或下面的分区名。数据表格、树和属性编辑集中在「数据视图」，停靠面板和命令面板集中在「桌面工作区」。
+
+| 分区 | 条目 |
+|---|---|
+| 图形与节点 | `ChartWidget`、`LinePrimitiveView`、`BlueprintCanvas` |
+| 代码与文档 | `CodeEditor`、`DiffEditor`、`JsonEditor`、`MarkdownEditor`、`MarkdownView` |
+| 复合输入 | `AttachmentComposer`、`BudgetSliderGroup` |
+| 日志与任务 | `LogViewer`、`TaskPanel`、`DotFlow`、`TraceWaterfall` |
+
+#### 按用途查找示例
+
+「Qt 原生控件」「属性动画」「自绘动画」和「高级组件 → ChartWidget」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
 
 #### 接入数据模型
 
@@ -83,15 +96,15 @@ numpy>=2.0
 | 导航分类 | 公开类 | 可以尝试的操作 |
 |---|---|---|
 | 数据视图 | `DataGrid`、`TreeTable`、`PropertyGrid`、`FilterPanel`、`DataInspector` | 排序后跟踪选区、展开子项、编辑属性、组合筛选和查看写回结果 |
-| 日志与任务 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
-| 输入与选择 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
-| 数据视图 | `TraceWaterfall` | 回放嵌套调用、定位耗时区间和失败步骤 |
-| 输入与选择 | `AttachmentComposer` | 添加附件、编辑多行正文、切换模式和提交草稿 |
-| 日志与任务 | `DotFlow` | 跟踪阶段进度、暂停和模拟中止后重新运行 |
+| 高级组件 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
+| 按钮与操作 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
+| 高级组件 | `TraceWaterfall` | 回放嵌套调用、定位耗时区间和失败步骤 |
+| 高级组件 | `AttachmentComposer` | 添加附件、编辑多行正文、切换模式和提交草稿 |
+| 高级组件 | `DotFlow` | 跟踪阶段进度、暂停和模拟中止后重新运行 |
 | 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
 | 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
-| 代码与文档 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
-| 图表与图元 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
+| 高级组件 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
+| 高级组件 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
 
 相对 `dev@16342a9`，本表中的 11 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 70 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「扩展与集成 → 组合工作台」。演示数据、业务回调和权限逻辑均保留在 Demo。
 
@@ -2416,7 +2429,7 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 
 ### 7.8 实验性折线图元
 
-主 Demo 的「图表与图元 → LinePrimitiveView 折线图元」提供 5 万、150 万和 500 万点波形，
+主 Demo 的「高级组件 → LinePrimitiveView 折线图元」提供 5 万、150 万和 500 万点波形，
 支持局部浏览、自动移动和单点脉冲写入。示例数据、分批生成和浏览节奏由 Demo 管理。
 硬件路径显示最近一次顶点更新字节数，软件回退只显示实际采样数。
 
@@ -2653,7 +2666,7 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
-类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图编辑器 → BlueprintCanvas 节点画布」（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。生成期间可按“恢复示例图”取消，切页或最小化会暂停进度。此时运行、编辑、保存与撤销暂时停用，恢复或生成完毕后可继续操作。该示例数据只属于 Demo，UIKit 不内置这组数据。
+类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「高级组件 → BlueprintCanvas 节点画布」（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。生成期间可按“恢复示例图”取消，切页或最小化会暂停进度。此时运行、编辑、保存与撤销暂时停用，恢复或生成完毕后可继续操作。该示例数据只属于 Demo，UIKit 不内置这组数据。
 
 打开 Demo 的「蓝图（节点图）」后，默认显示六个节点。按住节点或分组标题拖动，松手后可一次撤销整组位移。
 标题旁的“撤销”和“重做”按钮会随当前图的编辑历史更新。画布获得焦点时可使用系统标准撤销、重做快捷键，按钮提示会显示本机键位。手势尚未结束时，首次快捷键只取消当前手势。
@@ -2895,7 +2908,7 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 - `NodeRegistry` 内部键为 `(owner, type_name)`；`NodeSpec.owner` 为信息性字段，`register` 未显式传 owner 时回退取它。
 - `NodeRegistry.clear_owner(owner)` 只清理精确 owner 的节点类型，返回按注册顺序排列的类型名；重复调用幂等，传入 `None` 会拒绝，且不会影响全局类型或其他 owner。已创建节点不会因注册项清理而自动销毁。
 
-完整演示见 Demo「蓝图编辑器 → BlueprintCanvas 节点画布」的「命名空间」页签（`demo/pages/blueprint.py`）。
+完整演示见 Demo「高级组件 → BlueprintCanvas 节点画布」的「命名空间」页签（`demo/pages/blueprint.py`）。
 
 ### 9.5 节点视觉贡献契约
 

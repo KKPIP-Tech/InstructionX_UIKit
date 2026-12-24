@@ -13,7 +13,7 @@ from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .brand import BrandMark, window_icon
 from .manual.article import attach
-from .manual.catalog import groups, topics
+from .manual.catalog import GROUP_ALIASES, groups, topics
 from .manual.overview import Overview, TopicIndex
 from .manual.outline import Outline
 from .manual.primitives import Link, label
@@ -257,6 +257,9 @@ class MainWindow(QMainWindow):
 
     def locate(self, key, location=""):
         """让目录、检索和阅读历史共享同一套页内定位。"""
+        if key in GROUP_ALIASES:
+            location = location or GROUP_ALIASES[key]
+            key = "group/advanced"
         factory = self._factories.get(key)
         if factory is not None:
             self.show_page(key, factory, location=location)
@@ -315,6 +318,8 @@ class MainWindow(QMainWindow):
                 self.setWindowTitle(f"{caption} · InstructionX UIKit")
         self._outline.bind(page)
         self._adapt_outline()
+        if isinstance(page, TopicIndex):
+            page.locate(location, self._outline)
 
     def _load_page(self, page_key: str, factory) -> QWidget:
         """首次访问时创建并缓存页面。"""

@@ -46,6 +46,7 @@ class GettingStarted(Document):
         for title, key in [
             ("为按钮设置样式与禁用状态", "button"), ("应用亮暗主题与设计令牌", "tokens"),
             ("用布局组织多个控件", "group/layouts"), ("查看表单校验示例", "form"),
+            ("自定义组件文案", "i18n"), ("按用途浏览高级组件", "group/advanced"),
         ]:
             self.body.addWidget(self.link(title, key, after="nav-arrow-right"), 0, Qt.AlignLeft)
         self.body.addStretch()

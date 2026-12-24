@@ -57,8 +57,7 @@ class Article(QObject):
         # 移除原来位于正文末尾的伸缩项。教程和接口必须紧跟交互示例。
         if self.layout.itemAt(self.layout.count() - 1).spacerItem() is not None:
             self.layout.takeAt(self.layout.count() - 1)
-        wide = self.topic.group in {"charts", "code_editor", "desktop", "layouts",
-                                    "anim_property", "anim_painted"}
+        wide = self.topic.wide
         pad = T("layout.page.pad") if wide else T("space.6")
         self.layout.setContentsMargins(pad, pad, pad, T("space.12"))
         self.layout.setSpacing(T("space.4"))

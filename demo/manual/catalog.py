@@ -4,7 +4,7 @@
 from dataclasses import dataclass
 from functools import lru_cache
 
-from ..pages import NAV, PAGE_CLASSES
+from ..pages import ADVANCED_SECTIONS, NAV, PAGE_CLASSES
 from .examples import lessons
 
 
@@ -17,6 +17,13 @@ class Topic:
     name: str
     title: str
     summary: str
+
+    @property
+    def wide(self) -> bool:
+        """画布、编辑器和布局需要完整的可用宽度，独立于所属分类。"""
+        return (self.group in {"desktop", "layouts", "anim_property", "anim_painted"}
+                or self.key in {"blueprint", "charts", "line_primitive", "code_editor",
+                                "diff_editor", "json_editor", "markdown_editor"})
 
     @property
     def label(self) -> str:
@@ -40,24 +47,32 @@ class Group:
         return "group/" + self.key
 
 
-# 页面键保持原有深链接。这里仅规定手册中的阅读顺序和面向任务的简介。
-_GROUPS = (
-    ("tokens", "设计基础", "color-picker", "应用主题、选择图标，按需定制组件的界面文案。"),
-    ("basic_widgets", "Qt 原生控件", "component", "保留 Qt Widgets 的标准行为，为现有窗口换上 UIKit 主题。"),
-    ("inputs", "输入与选择", "input-field", "触发操作、接收输入，组织选项与表单校验。"),
-    ("display", "内容展示", "view-grid", "排版图文、组织列表、呈现统计与时间信息。"),
-    ("feedback", "导航与反馈", "bell", "切换页面、呈现进度，通过提示和弹层反馈状态。"),
-    ("data_views", "数据视图", "table-2-columns", "接入模型，筛选、编辑和检查结构化数据与调用记录。"),
-    ("activity", "日志与任务", "list", "跟踪任务进度、展示运行日志和多步骤状态。"),
-    ("layouts", "布局预设", "layout-left", "从导航到工作区，按内容结构和可用宽度选择响应式布局。"),
-    ("anim_property", "属性动画", "transition-right", "给现有控件添加入场、强调、过渡和交互反馈。"),
-    ("anim_painted", "自绘动画", "play", "组合加载指示、文字、滚动与卡片动效。"),
-    ("charts", "图表与图元", "graph-up", "绘制系列、配置坐标轴与提示，按需写入实时数据。"),
-    ("blueprint", "蓝图编辑器", "network", "连接输入和输出引脚，编辑、运行和保存节点图。"),
-    ("code_editor", "代码与文档", "code-brackets", "编辑源代码、JSON、Markdown，比较两个版本之间的差异。"),
-    ("workspaces", "桌面工作区", "computer", "组合标签、停靠面板、工具窗口与命令面板。"),
-    ("desktop", "扩展与集成", "multiple-pages", "按需挂载宿主扩展，将多个编辑器和工具组织为完整应用。"),
-)
+# 名称与顺序来自 NAV，图标和说明用于手册的分类入口。
+_GROUPS = {
+    "tokens": ("color-picker", "应用主题、选择图标，按需定制组件的界面文案。"),
+    "basic_widgets": ("component", "为已有 Qt 控件应用主题，保留原生交互。"),
+    "actions": ("cursor-pointer", "触发操作、展开命令菜单，或让用户长按确认。"),
+    "inputs": ("input-field", "接收文本、数值、日期和文件，组织选项与表单校验。"),
+    "navigation": ("compass", "组织导航菜单、标签页、分页、路径与操作步骤。"),
+    "display": ("view-grid", "展示图文、指标、时间信息和空状态。"),
+    "feedback": ("bell", "展示进度和加载状态，提示操作结果。"),
+    "overlays": ("select-window", "使用对话框、抽屉、气泡提示与分步引导。"),
+    "data_views": ("table-2-columns", "从列表到层级表格，筛选、编辑和检查结构化数据。"),
+    "advanced": ("cube", "绘制图表和节点图，编辑文档、组合输入，跟踪任务与调用链。"),
+    "layouts": ("layout-left", "按内容结构和可用宽度选择响应式布局。"),
+    "anim_property": ("transition-right", "给现有控件添加入场、强调、过渡与交互反馈。"),
+    "anim_painted": ("play", "组合加载指示、文字、滚动与卡片动效。"),
+    "workspaces": ("computer", "组合标签、停靠面板、工具窗口与命令面板。"),
+    "desktop": ("multiple-pages", "挂载宿主扩展，组合编辑器与工具面板。"),
+}
+
+# 旧的分类链接仍可到达相应分区。组件页和示例保留原键。
+GROUP_ALIASES = {
+    "group/charts": "examples/charts",
+    "group/blueprint": "graphics",
+    "group/code_editor": "editors",
+    "group/activity": "activity",
+}
 
 _SPECIAL = {
     "tokens": ("ThemeManager", "设计令牌与主题"),
@@ -91,14 +106,12 @@ def _topic(group: str, key: str, text: str) -> Topic:
 
 @lru_cache(maxsize=1)
 def groups() -> dict[str, Group]:
-    """保留任务顺序。组件组较长时按类名字母排序。"""
-    by_group = {key: pages for key, _, pages in NAV}
+    """复用导航顺序，保证分类页、上一项和下一项顺序一致。"""
     result = {}
-    for key, title, icon, summary in _GROUPS:
-        items = [_topic(key, page, text) for page, text, _ in by_group[key]]
-        if key in {"inputs", "display", "feedback", "data_views"}:
-            items.sort(key=lambda item: item.name.casefold())
-        result[key] = Group(key, title, icon, summary, tuple(items))
+    for key, title, pages in NAV:
+        icon, summary = _GROUPS[key]
+        items = tuple(_topic(key, page, text) for page, text, _ in pages)
+        result[key] = Group(key, title, icon, summary, items)
     return result
 
 
@@ -107,10 +120,19 @@ def topics() -> dict[str, Topic]:
     return {item.key: item for group in groups().values() for item in group.topics}
 
 
+def sections(group: Group):
+    """为分类页和搜索提供相同的分区。普通分类直接按条目展示。"""
+    if group.key == "advanced":
+        for key, title, pages in ADVANCED_SECTIONS:
+            yield key, title, tuple(topics()[page] for page, _, _ in pages)
+    else:
+        yield "topics", "条目", group.topics
+
+
 def related(key: str) -> tuple[Topic, ...]:
     """优先给出实际配套组件，再补齐同一类别中相邻的条目。"""
     topic = topics()[key]
-    nearby = groups()[topic.group].topics
+    nearby = next(items for _, _, items in sections(groups()[topic.group]) if topic in items)
     index = nearby.index(topic)
     ordered = [item.key for item in nearby[index + 1:] + nearby[:index]]
     result = dict.fromkeys((*_RELATED.get(key, ()), *ordered))
@@ -128,6 +150,9 @@ _RELATED = {
     "line_edit": ("text_area", "auto_complete", "form"),
     "form": ("line_edit", "checkbox", "button"),
     "attachment_composer": ("text_area", "upload", "chat_conversation"),
+    "budget_slider": ("slider", "double_spin_box", "form"),
+    "markdown_view": ("markdown_editor", "chat_conversation", "code_editor"),
+    "task_panel": ("dot_flow", "log_viewer", "progress_bar"),
     "chat_conversation": ("attachment_composer", "markdown_view", "dot_flow"),
     "popover": ("tooltip", "popconfirm", "drawer"),
     "message": ("notification", "alert", "dialog"),

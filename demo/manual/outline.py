@@ -100,9 +100,7 @@ class Outline(Paper):
         has_content = len(self._anchors) > 1
         persistent = has_content and available >= T("breakpoint.xl") - T("layout.sidebar.w")
         if persistent and self._article:
-            group = self._article.topic.group
-            requires_width = group in {"desktop", "charts", "blueprint", "code_editor",
-                                       "layouts", "anim_property", "anim_painted"}
+            requires_width = self._article.topic.wide
             minimum = self._article.root.minimumSizeHint().width()
             persistent = (not requires_width and
                           available - self.width() >= minimum + T("space.8"))

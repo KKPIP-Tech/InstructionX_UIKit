@@ -790,27 +790,3 @@ def create_markdown_page() -> QWidget:
     return make_page("MarkdownView Markdown 渲染",
                      "Qt 内置引擎原生渲染 Markdown，令牌化样式，支持流式追加、LaTeX 公式与 Mermaid 图表。",
                      [s, s2, s_all, s_math, s_mmd, s3])
-
-
-#: 展示组件页注册表：(导航键, 标题, 页面工厂)
-DISPLAY_PAGES = [
-    ("avatar", "Avatar 头像", create_avatar_page),
-    ("badge", "Badge 徽标", create_badge_page),
-    ("card", "Card 卡片", create_card_page),
-    ("descriptions", "Descriptions 描述列表", create_descriptions_page),
-    ("list_view", "ListWidget 列表", create_list_view_page),
-    ("table", "Table 表格", create_table_page),
-    ("tree", "Tree 树", create_tree_page),
-    ("timeline", "Timeline 时间轴", create_timeline_page),
-    ("statistic", "Statistic 统计数值", create_statistic_page),
-    ("calendar", "Calendar 日历", create_calendar_page),
-    ("carousel", "Carousel 走马灯", create_carousel_page),
-    ("image_view", "ImageView 图片", create_image_view_page),
-    ("qrcode_view", "QRCodeView 二维码", create_qrcode_page),
-    ("comment", "CommentView 评论", create_comment_page),
-    ("collapse", "Collapse 折叠面板", create_collapse_page),
-    ("empty", "Empty 空状态", create_empty_page),
-    ("tooltip", "Tooltip 工具提示", create_tooltip_page),
-    ("popover", "Popover 气泡卡片", create_popover_page),
-    ("markdown_view", "MarkdownView Markdown 渲染", create_markdown_page),
-]
