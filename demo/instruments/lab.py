@@ -148,10 +148,10 @@ class Lab:
         self.page.instrument_lab = self
 
     def _on_simulation(self):
-        if not self.playback:
-            self.view.set_config(**self.initial_config)
-            if self.code in ("R21", "R22", "R23") and self.view.is_frozen():
-                self.view.set_frozen(False)
+        if self.code == "M23":
+            self.view.set_config(limits=self.initial_config["limits"])
+        if self.code in ("R21", "R22", "R23") and self.view.is_frozen() and self.live.seconds == 0:
+            self.view.set_frozen(False)
         if self.scenarios:
             with QSignalBlocker(self.choices):
                 self.choices.setCurrentIndex(0)
