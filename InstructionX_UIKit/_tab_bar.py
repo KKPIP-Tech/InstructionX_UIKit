@@ -5,7 +5,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QSize, Qt
 from PySide6.QtGui import QInputDevice, QMouseEvent
 from PySide6.QtWidgets import QAbstractButton, QStyle, QTabBar, QTabWidget
 
-from .i18n import tr, watch
+from .i18n import bind_text, tr, watch
 from .theme import T
 from .tokens import DENSITY_PROFILES
 
@@ -18,6 +18,11 @@ class _TabBar(QTabBar):
         self._density = None
         self.setObjectName("qt_tabwidget_tabbar")
         self.setDrawBase(False)
+        for name, key in (("ScrollLeftButton", "tab.scroll_left"),
+                          ("ScrollRightButton", "tab.scroll_right")):
+            button = self.findChild(QAbstractButton, name)
+            if button is not None:
+                bind_text(button, key, "accessibleName")
         watch(self)
         self._last_touch = -1
 
