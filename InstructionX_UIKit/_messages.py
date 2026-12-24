@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M29": ("舱柜液位与容量", "Tank levels and capacities"),
+    "instrument.M29.tanks": ("舱柜", "Tanks"),
+    "instrument.tank_volume": ("容积", "Volume"),
+    "instrument.tank_level": ("液位", "Level"),
+    "instrument.tank_sum": ("介质合计", "Fluid total"),
+    "instrument.tank_incomplete": ("数据不全", "Incomplete"),
     "instrument.M26": ("主机温压监视", "Marine engine vitals"),
     "instrument.M26.engine_id": ("主机编号", "Engine id"),
     "instrument.M26.channels": ("温压通道", "Channels"),

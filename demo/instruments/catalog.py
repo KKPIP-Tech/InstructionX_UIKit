@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M29": ("tank_level_bank", "TankLevelBank", "舱柜液位与容量", ()),
     "M26": ("marine_engine_vitals", "MarineEngineVitals", "主机温压监视", ("M11", "M25")),
     "M22": ("engine_order_telegraph", "EngineOrderTelegraph", "主机车钟应答", ("M11",)),
     "M19": ("tunnel_thruster", "TunnelThruster", "侧推器指令与反馈", ("M11", "M17")),
