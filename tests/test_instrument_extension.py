@@ -80,7 +80,34 @@ def check_a13():
     print("[通过] A13 马赫数与限制标记（M）")
 
 
+def check_a15():
+    page = _create("A15")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._format("min_g") == "-0.4 g" and view._format("normal_g") == "+1.3 g"
+    assert len(view._peak_lines()) == 2
+    a, b = view._peak_lines()["min_g"]
+    QTest.mouseMove(view, ((a+b)*.5).toPoint())
+    assert view._hover == "min_g" and "60 s" in view._summary()
+    image = grab(view)
+    lab.choices.setCurrentIndex(2)
+    assert "10 s" in view._summary() and "-0.4" not in view._summary() and image != grab(view)
+    lab.choices.setCurrentIndex(3)
+    assert not view._peak_lines()
+    lab.restore()
+    view.set_config(show_peaks=False)
+    assert not view._peak_lines() and "60 s" not in view._summary()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(scale=(6, -3))
+    delete(page)
+    print("[通过] A15 法向过载表（G）")
+
+
 def main():
+    check_a15()
     check_a13()
 
 
