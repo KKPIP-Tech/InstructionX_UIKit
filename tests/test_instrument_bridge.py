@@ -347,7 +347,40 @@ def check_m36():
     print("[通过] M36 有效航速（VMG）")
 
 
+def check_m46():
+    page = _create("M46")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.source_inspected.connect(seen.append)
+    assert view._compare("GYRO2") == (2, "+2°")
+    assert view._compare("GNSS") == (-1, "-1°")
+    assert view._compare("MAG") == (None, view._text("ref_mismatch"))
+    QTest.keyClick(view, Qt.Key_Down)
+    assert view._value("primary") == "GYRO1" and seen == ["GYRO2"] and ".350" in view._summary()
+    view.set_config(max_skew_ms=350)
+    assert view._compare("GYRO2")[0] == 2
+    view.set_config(max_skew_ms=349)
+    assert view._compare("GYRO2") == (None,view._text("time_skew"))
+    lab.restore()
+    lab.choices.setCurrentIndex(1)
+    assert view._value("primary") == "GYRO1" and all(view._compare(k)[0] is None for k in view._index)
+    lab.choices.setCurrentIndex(2)
+    assert view._compare("GNSS")[1] == view._text("time_skew")
+    lab.choices.setCurrentIndex(3)
+    assert view._compare("GYRO1")[0] == -2 and view._compare("GYRO2")[0] == 0
+    values = lab.initial["sources"]
+    view.set_data(dict(primary="GYRO1", sources=[values[0],dict(values[1],heading=Reading(1,reference="M"))]))
+    assert view._compare("GYRO2")[0] is None
+    delete(page)
+    print("[通过] M46 多罗经航向比对")
+
+
 def main():
+    check_m46()
     check_m36()
     check_m32()
     check_m29()
