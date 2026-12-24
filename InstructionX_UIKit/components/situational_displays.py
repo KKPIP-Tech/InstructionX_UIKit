@@ -16,6 +16,7 @@ from .._instruments.drawing import clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
 from .._instruments.maps import MapView, distance_to_segment
 from .._instruments.geo import coordinates
+from .._instruments.geogrid import MapGridLayer
 from .._instruments.vectors import aircraft
 from ..theme import T
 
@@ -507,3 +508,167 @@ class AviationMapView(MapView):
             else:
                 p.setBrush(ink("instrument.actual"))
                 p.drawEllipse(disc(pos,4))
+
+
+class TerrainAwareness(MapGridLayer):
+    """仅着色外部相对高差，地形告警独立接入。高差不产生告警或机动建议。"""
+
+    cell_selected = Signal(int, int, arguments=["row","column"])
+    _title = "R08"
+    _fields = {"bounds": "point[]", "relative_height": "ft[][]", "covered": "bool[][]", "obstacles": "point[]", "taws": "str"}
+    _defaults = {"palette":"terrain","show_obstacles":True,"levels_ft":(-1000,-500,0)}
+    _choices = {"palette":("terrain","mono")}
+    _channel = "relative_height"
+    _time_aligned = True
+    _always_summarize = True
+
+    def __init__(self):
+        self._selected = self._pressed = None
+        self._expanded = False
+        super().__init__()
+
+    def _validate_config(self, options):
+        levels = options["levels_ft"]
+        if (not isinstance(levels,tuple) or len(levels)!=3 or not all(map(finite,levels))
+                or not levels[0]<levels[1]<levels[2]):
+            raise ValueError("高差图例需要三个从小到大的英尺分界值")
+
+    def _deselect(self):
+        self._selected = self._pressed = None
+        self._expanded = False
+
+    def _changed(self):
+        old = self._grid
+        super()._changed()
+        if (self._grid is None or old is None or old.corners!=self._grid.corners
+                or old.values.shape!=self._grid.values.shape):
+            self._deselect()
+
+    def _problem(self):
+        if self._host() and self._host()._own() is None:
+            return "map_no_position"
+        if self._channels.readings[self._channel].reference not in ("","REL","relative"):
+            return "ref_mismatch"
+        return super()._problem()
+
+    def selected_cell(self) -> tuple | None:
+        """返回当前查看的行列索引。不存在有效配准时返回空。"""
+        return self._selected if self._visible and not self._problem() else None
+
+    def _choose(self, row, col):
+        grid = self._grid
+        row = max(0,min(row,grid.rows-1))
+        col = max(0,min(col,grid.cols-1))
+        if (row,col) != self._selected:
+            self._selected = row,col
+            self._update()
+            self.cell_selected.emit(row,col)
+
+    def _input(self, event):
+        host = self._host()
+        if self._problem():
+            return False
+        if event.type()==QEvent.MouseButtonPress and event.button()==Qt.LeftButton:
+            self._pressed = event.position() if host.width()>=420 and host._face().contains(event.position()) else None
+        if event.type()==QEvent.MouseButtonRelease and event.button()==Qt.LeftButton and self._pressed is not None:
+            d = event.position()-self._pressed
+            self._pressed = None
+            cell = self._grid.index(host,event.position())
+            if cell is not None and d.manhattanLength()<5:
+                self._choose(*cell)
+                host._cancel_drag()
+                return True
+        if event.type()!=QEvent.KeyPress:
+            return False
+        key = event.key()
+        if key==Qt.Key_Escape and self._selected is not None:
+            if self._expanded:
+                self._expanded = False
+            else:
+                self._deselect()
+        elif key in (Qt.Key_Return,Qt.Key_Enter) and self._selected is not None:
+            self._expanded = not self._expanded
+        elif key in (Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down) and not event.modifiers():
+            r,c = self._selected or self._grid.index(host,host._face().center()) or (0,0)
+            self._choose(r+int(key==Qt.Key_Down)-int(key==Qt.Key_Up), c+int(key==Qt.Key_Right)-int(key==Qt.Key_Left))
+        else:
+            return False
+        self._update()
+        return True
+
+    def _info(self):
+        if not self._visible:
+            return self._text("terrain_hidden")
+        problem = self._problem()
+        if problem:
+            return self._text(problem)
+        if self._selected is None:
+            return self._text(self._grid_state)
+        r,c = self._selected
+        value = self._grid.value(r,c)
+        info = f"[{r+1},{c+1}]  "+(self._text("uncovered") if value is None else
+                                       f"{value:+g} "+self._text("unit.relative_height","ft"))
+        if self._expanded:
+            info += " · "+(self._channels.readings[self._channel].source or self.data().meta.source or
+                            self._text("missing"))
+        return info
+
+    def _summary(self):
+        state = self._value("taws")
+        if state is None:
+            state = self._text(self.quality("taws"))
+        if state in ("INHIBIT", "INHIBITED"):
+            state = self._text("taws_inhibit")
+        return self._text("taws_status")+" "+state+"  ·  "+self._info()
+
+    def _roles(self):
+        if self._config["palette"]=="mono":
+            return ("bg.muted","border.strong","text.secondary","text.primary")
+        return ("instrument.scope","instrument.echo.1","instrument.echo.2","instrument.echo.3")
+
+    def _paint(self, p):
+        if self._problem() or self._host().width()<420:
+            return
+        import numpy as np
+        host, grid = self._host(), self._grid
+        levels = np.searchsorted(self._config["levels_ft"],grid.values,side="right")
+        grid.draw(host,p,levels,self._roles(),.68)
+        if self._config["show_obstacles"] and self._channels.readings["obstacles"].reference in ("","WGS84"):
+            for i,v in enumerate(sequence(self._value("obstacles"))):
+                if getattr(v,"reference","") not in ("","WGS84"):
+                    continue
+                pt = member(v,"point",self._now(),trusted=True)[0]
+                pos = host.project(pt)
+                if pos is not None:
+                    p.setPen(pen("text.primary",2))
+                    p.setBrush(ink("bg.elevated"))
+                    p.drawPolygon(QPolygonF([pos+QPointF(x,y) for x,y in ((-8,6),(0,-10),(8,6))]))
+                    box = QRectF(pos.x()-38,pos.y()-34,76,20)
+                    p.fillRect(box,ink("bg.elevated",.96))
+                    label(p,box,self._text("terrain_obstacle")+f" {i+1}","text.primary","sm")
+        if self._selected is not None:
+            row,col = self._selected
+            matrix = grid.transform(host)
+            poly = matrix.map(QPolygonF(QRectF(col,row,1,1)))
+            p.setBrush(Qt.NoBrush)
+            for role, width in (("bg.base",4),("text.primary",2)):
+                p.setPen(pen(role,width))
+                p.drawPolygon(poly)
+
+    def _paint_status(self,p):
+        box = self._badge()
+        self._draw_badge(p,box)
+        label(p,box.adjusted(4,0,-4,0),self._summary(),"text.primary","sm",weight="medium")
+        if self._visible and self._grid is not None and not self._problem():
+            host = self._host()
+            width = min(256,host.width()-16)
+            rect = QRectF(host.width()-width-8,host._face().bottom()-30,width,26)
+            self._draw_badge(p,rect)
+            step = (rect.width()-38)/4
+            for i,role in enumerate(self._roles()):
+                x = rect.x()+5+i*step
+                p.fillRect(QRectF(x,rect.y()+8,9,10),ink(role))
+                if i<3:
+                    label(p,QRectF(x+9,rect.y(),step-8,26),f'{self._config["levels_ft"][i]:g}',"text.primary","sm")
+            label(p,rect.adjusted(0,0,-9,0),self._text("unit.relative_height","ft"),"text.secondary","sm",
+                  align=Qt.AlignRight)
