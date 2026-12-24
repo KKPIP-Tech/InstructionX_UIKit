@@ -2091,6 +2091,8 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 在 `AviationMapView` 中绑定 `DatalinkWeatherLayer(utc_now=...)`。将带时区的生成时间、有效截止、WGS84 纬经矩形、由北到南和从西到东排列的整型网格以及同形覆盖掩码作为完整快照提交。0 透明，1 至 4 依次着色，更高等级沿用第 4 级，负值缺测。`product_times()` 最多保留同一来源、会话及产品的八个 UTC 时次，`selected_time()` 返回正在查看的时间。`data()` 仍是最近接收的数据。过期、时间超前和失配的产品不叠图。可注入回放时钟并在跳转后调用宿主的 `refresh_data()`。
 
+宿主用 `layer.set_selected_time(layer.product_times()[0])` 回看首个缓存时次，调用前先检查列表非空。传入 `None` 恢复跟踪最新产品。缺少时区或时次已被淘汰时抛出 `ValueError`，保留当前选择。程序切换不发出 `product_selected`，不改变接收序号和地图中心。
+
 #### NauticalChartView · 电子海图视口（R14）
 
 承载海图引擎的视图，将本船、活动航线和外部标绘对象放在统一地理参考下。

@@ -209,6 +209,8 @@ def datalink_weather_layer():
                                bounds=[(38.08,-122.88),(37.46,-121.94)], bins=cells,
                                covered=[[not (r>23 and 14<c<29) for c in range(48)] for r in range(32)],
                                meta=FrameMeta(source="SIM", sequence=index)))
+    # 按缓存时次回看，传入 None 可跟踪最新产品。
+    layer.set_selected_time(None)
     return view
 
 
