@@ -28,7 +28,7 @@ class Lab:
         self.initial_config = dict(view.config())
         self.getter, self.setter = self._ports()
         self.initial = self.getter()
-        self._keys = tuple(view._fields)
+        self._keys = ("traffic",) if self.code == "R06" else tuple(view._fields)
         self.fields = ComboBox([view._name(k) for k in self._keys], parent=panel)
         self.fields.setAccessibleName("选择输入通道")
         self.number = DoubleSpinBox(-1e9, 1e9, decimals=2, parent=panel)
@@ -54,6 +54,8 @@ class Lab:
         self.page.instrument_lab = self
 
     def _ports(self):
+        if self.code == "R06":
+            return (lambda: self.view.targets().get("TCAS")), self.view.set_targets
         for key in ("frame", "data", "echo_frame", "view_state", "targets"):
             if hasattr(self.view, "set_" + key):
                 return getattr(self.view, key), getattr(self.view, "set_" + key)
@@ -88,6 +90,8 @@ class Lab:
             value = type(value)(self.number.value())
         quality = self._states[self.state.currentIndex()]
         sample = dict(self.getter() or {})
+        if self.code == "R06":
+            sample.setdefault("source", "TCAS")
         if quality == "missing":
             sample.pop(key, None)
         elif isinstance(item, Reading):
@@ -95,7 +99,7 @@ class Lab:
         else:
             sample[key] = Reading(value, quality=quality)
         self.setter(sample)
-        self.result.setText(self.view._describe(key))
+        self.result.setText(self.view._summary() if self.code == "R06" else self.view._describe(key))
         self._load()
 
     def restore(self):

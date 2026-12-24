@@ -195,3 +195,24 @@ def turn_coordinator():
     view.set_config(face="auto", slip_span=1.0, turn_span=1.0)
     view.set_data({"turn_indication": 0.6, "slip": -0.2, "turn_rate": 1.8})
     return view
+
+
+def air_traffic_display():
+    """查看本机附近的交通报告、相对高度与垂直趋势，区分方位已知与方位缺失的目标。
+
+    点选目标或在列表用方向键选择，回车查来源。切换高度过滤后仍保留外部告警提示。
+
+    无方位目标转为文字。交通与气象回波分开，禁止由距离臆造冲突。
+    """
+    from InstructionX_UIKit.components import AirTrafficDisplay
+
+    view = AirTrafficDisplay()
+    view.resize(680, 416)
+    view.set_config(range_nm=6, alt_filter="all", orientation="heading")
+    view.set_targets({"source": "TCAS", "traffic": [
+        {"id": "301", "bearing": 34, "range": 3.2, "relative_alt": 1200, "trend": "up", "state": "TRK"},
+        {"id": "208", "bearing": 122, "range": 3.5, "relative_alt": 200, "trend": "up", "state": "TA"},
+        {"id": "114", "bearing": 275, "range": 4.1, "relative_alt": -600, "trend": "down", "state": "TRK"},
+        {"id": "402", "relative_alt": 800, "trend": "level", "state": "TRK"},
+    ]})
+    return view

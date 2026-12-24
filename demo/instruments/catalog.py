@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R06": ("air_traffic_display", "AirTrafficDisplay", "空中交通态势", ("R07", "B04")),
     "A04": ("turn_coordinator", "TurnCoordinator", "转弯协调仪", ("B01",)),
     "A03": ("baro_altitude", "BaroAltitude", "气压高度", ("B01", "B02")),
     "A06": ("vertical_speed", "VerticalSpeed", "垂直速度", ("B02", "R07")),

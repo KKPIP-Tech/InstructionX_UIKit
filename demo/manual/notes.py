@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "AirTrafficDisplay": {"traffic_selected": "点选目标或在列表用方向键选择，回车查来源。切换高度过滤后仍保留外部告警提示。"},
     "BaroAltitude": {"pressure_unit_changed": "点击压力单位或聚焦后按空格，在公制与英制间切换显示。保留原始高度及设定压力。"},
     "VerticalSpeed": {"unit_changed": "按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。"},
     "MarineRadar": {"view_changed": "按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。"},
