@@ -2788,6 +2788,8 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 #### ForwardSonar · 前视声呐（R22）
 
+前距和深度轴可以不等距。设备与软件路径按相同的物理坐标查找测点，覆盖标记和强度共用索引。等比例模式保留真实长宽比，未扫描区不返回测点。
+
 以换能器为原点查看船艏前方的垂直剖面，同时读取前向距离、深度和实际扫描边界。
 
 - 使用 `set_echo_frame(EchoFrame)` 发布 `sensor:str, ahead:m[], depth:m[], bins:int[][], covered:bool[][], pitch:deg`。

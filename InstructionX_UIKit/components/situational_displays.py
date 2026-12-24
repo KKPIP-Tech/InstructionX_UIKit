@@ -3287,7 +3287,7 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
             readout(self, p, box, key, wide=False)
 
 
-class ForwardSonar(sonar.SonarHistory):
+class ForwardSonar(sonar.SonarViewport, sonar.SonarHistory):
     """换能器原点的前视剖面。拾取始终返回同一物理网格的前距和深度。"""
 
     point_selected = Signal(float, float, arguments=["ahead_m", "depth_m"])
@@ -3405,6 +3405,16 @@ class ForwardSonar(sonar.SonarHistory):
     def _summary(self):
         return self._header()+"   "+self._info()
 
+    def _sections(self, dpr):
+        box = self._box()
+        if not box.isEmpty():
+            return (self._scan.section(box, dpr),)
+
+    def _marks_key(self):
+        data = self._scan
+        if data is not None and self._selection is None:
+            return self._header(), data.uncovered, data.x[-1], data.z[-1]
+
     def _raster(self, p):
         dpr = self.devicePixelRatioF()
         self._scan.section(self._box(), dpr).paint(p, dpr)
@@ -3418,7 +3428,8 @@ class ForwardSonar(sonar.SonarHistory):
         if not data or box.isEmpty():
             label(p, area, self._info(), "text.secondary")
             return
-        self._raster(p)
+        if self._viewport is None:
+            self._raster(p)
         p.setPen(pen("instrument.actual", 1.5))
         p.drawLine(box.topLeft(), box.topRight())
         p.drawLine(box.topLeft(), box.bottomLeft())
