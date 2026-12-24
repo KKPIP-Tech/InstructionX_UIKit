@@ -428,7 +428,54 @@ def check_sea_layers():
     verify_layers("R03 R11 R17 M16 M37 R08")
 
 
+def check_preview():
+    from demo.instruments.preview import codes
+    from demo.instruments.overlays import attached, MOUNTS
+    from demo.manual.examples import lessons
+
+    books = lessons().copy()
+    for host in {item[0] for item in MOUNTS.values()}:
+        for _, _, _, lesson in attached(host):
+            books[lesson.build.__name__] = lesson
+    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01 R19 R18 R16 R10 R04".split())
+    assert len(codes()) == 144 and len(set(codes().values())) == 144
+    for key, code in codes().items():
+        preview = books[key].window()
+        preview.setAttribute(Qt.WA_ShowWithoutActivating)
+        preview.setWindowFlag(Qt.WindowStaysOnBottomHint)
+        preview.show()
+        QApplication.processEvents()
+        live = preview.findChild(LiveBar)
+        assert (live is None) == (code in manual), code
+        if live:
+            view = live.view
+            assert live._timer.isActive()
+            live.pause()
+            for live.seconds in (0., 1., 3., 6.):
+                live._send()
+            if code == "M04":
+                QTest.keyClick(view, Qt.Key_Right)
+                live._send()
+                live._send()
+                assert view.data()["rudder_id"] == "R2" and view.quality("ordered") == "missing"
+            if code == "B13":
+                view.select_vehicle("U12")
+                live._send()
+                assert view.frame() is None
+                wait_for_scene(lambda: view.frame() is not None, "接收独立示例第二架载具")
+                live._send()
+                assert view.frame()["vehicle"] == "U12" and view.frame()["home"]["home_id"] == "H12"
+            live.toggle.click()
+            assert live._timer.isActive()
+            preview.hide()
+            assert not live._timer.isActive()
+        delete(preview)
+        QApplication.processEvents()
+    print("[通过] 独立窗口的实时输入、舵机切换、载具回传和退出休眠")
+
+
 def main():
+    check_preview()
     check_sea_layers()
     check_flight_layers()
     check_state_channels()
