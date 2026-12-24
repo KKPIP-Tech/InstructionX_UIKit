@@ -148,7 +148,61 @@ def check_c07():
     print("[通过] C07 仪表事件时间线")
 
 
+def check_c08():
+    from InstructionX_UIKit.components import ReferenceBadge
+    page = _create("A03")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(ReferenceBadge)
+    view = layer.parent()
+    from InstructionX_UIKit.components import Depth
+    page.ensureWidgetVisible(view)
+    QApplication.processEvents()
+    assert layer._status() == "valid" and "ADC 1" in view.accessibleDescription()
+    original = dict(layer.data())
+    reading = view.data()
+    initial = view.config()["pressure_unit"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._layout()[1][-1].center().toPoint())
+    assert view.config()["pressure_unit"] != initial and view.data() is reading
+    assert layer._status() == "valid"
+    layer.set_data(original | {"unit": "m"})
+    assert layer._status() == "badge_unit" and "4500" in view._format("altitude")
+    layer.set_data(original | {"reference": "QFE"})
+    assert layer._status() == "ref_mismatch"
+    layer.set_data(original | {"reference": Reading("QNH", ttl_s=0)})
+    assert layer._status() == "stale"
+    layer.set_visible(False)
+    assert view._value_band() == 0
+    view.remove_layer(layer)
+    depth = Depth()
+    depth.resize(224, 160)
+    depth.set_data(dict(depth=Reading(3.048, unit="m", reference="keel", source="T1"),
+                        transducer_id="T1", reference="keel"))
+    depth.add_layer(layer)
+    layer.set_visible(True)
+    layer.set_config(compact=True, anchor="below")
+    row = dict(reference="keel", unit="m", source="T1", label="龙骨下")
+    layer.set_data(row)
+    assert layer._status() == "valid"
+    depth.show()
+    depth.setFocus()
+    assert not grab(depth).isNull()
+    QTest.keyClick(depth, Qt.Key_Space)
+    assert depth._format("depth").startswith("10.0") and layer._status() == "badge_unit"
+    layer.set_data(row | {"unit": "ft", "source": "T2"})
+    assert layer._status() == "badge_source"
+    layer.set_data(row | {"unit": "ft"})
+    assert layer._status() == "valid"
+    QTest.mouseClick(depth, Qt.LeftButton, pos=QPoint(120, 142))
+    assert depth.config()["unit"] == "m" and layer._status() == "badge_unit"
+    delete(depth)
+    delete(page)
+    print("[通过] C08 单位与基准标记")
+
+
 def main():
+    check_c08()
     check_c07()
     check_c06()
     check_c05()
