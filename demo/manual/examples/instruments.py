@@ -784,3 +784,21 @@ def transponder_panel():
     view.set_frame({"code": "0423", "mode": "ALT", "ident": False, "reported": 3400})
     view.code_requested.connect(lambda code: print("模拟应答代码", code))
     return view
+
+
+def autoflight_selector():
+    """在同一面板核对自动飞行各轴的实测量、已接受目标和编辑中的新数值。
+
+    左右键选轴，上下键预览，或点击某列目标两侧。回车发送一次模拟意图，Esc 取消草稿。选择下方回执查看生效或拒绝。
+
+    编辑值、系统已接受值和当前实测值分列。拒绝请求后撤销预览。
+    """
+    from InstructionX_UIKit.components import AutoflightSelector
+
+    view = AutoflightSelector()
+    view.resize(714, 288)
+    view.set_config(alt_step_ft=100, heading_step=1, vs_step=100)
+    view.set_frame({"ias": 112, "heading": 82, "alt": 3420, "vs": 650,
+                    "sel_ias": 120, "sel_hdg": 100, "sel_alt": 5000, "sel_vs": 1000})
+    view.target_requested.connect(lambda axis, value: print("目标意图", axis, value))
+    return view

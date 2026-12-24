@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AutoflightSelector.set_frame": "ias:kt, heading:deg, alt:ft, vs:ft_min, sel_ias:kt?, sel_mach:float?, sel_hdg:deg, sel_alt:ft, sel_vs:ft_min",
     "TransponderPanel.set_frame": "code:str, mode:str, ident:bool, reported:ft?",
     "NavTuner.set_data": "receiver:str, active:mhz, standby:mhz, ident:str?, status:str",
     "ComTuner.set_data": "radio:str, active:str, standby:str, spacing:khz, activity:str",

@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A27": ("自动飞行目标选择器（MCP/FCU）", "Autoflight selector"),
+    "instrument.A27.ias": ("空速", "Ias"),
+    "instrument.A27.heading": ("航向", "Heading"),
+    "instrument.A27.alt": ("高度", "Alt"),
+    "instrument.A27.vs": ("升降率", "Vs"),
+    "instrument.A27.sel_ias": ("目标空速", "Sel ias"),
+    "instrument.A27.sel_mach": ("目标马赫数", "Sel mach"),
+    "instrument.A27.sel_hdg": ("目标航向", "Sel hdg"),
+    "instrument.A27.sel_alt": ("目标高度", "Sel alt"),
+    "instrument.A27.sel_vs": ("目标升降率", "Sel vs"),
+    "instrument.active_target": ("生效目标", "Active target"),
+    "instrument.mach": ("马赫数", "Mach"),
     "instrument.A26": ("应答机与识别状态（XPDR）", "Transponder"),
     "instrument.A26.code": ("应答代码", "Code"),
     "instrument.A26.mode": ("工作模式", "Mode"),

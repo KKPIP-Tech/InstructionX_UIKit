@@ -86,4 +86,7 @@ def alternatives(code, initial):
     if code == "A26":
         return (("识别灯亮", {"ident": True}), ("无报告高度", {"reported": None}),
                 ("切至待机", {"mode": "STBY", "ident": False}))
+    if code == "A27":
+        return (("改用马赫数", {"sel_ias": None, "sel_mach": .72}), ("航向过北", {"sel_hdg": 359}),
+                ("实测高度失效", {"alt": Reading(quality="invalid")}))
     return ()

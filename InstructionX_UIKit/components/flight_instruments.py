@@ -1824,3 +1824,142 @@ class TransponderPanel(IntentEditor, PanelInstrument):
         for i, box in enumerate(self._keys()):
             label(p, box, str(i), "text.primary" if self._can_edit() else "text.secondary")
         label(p, QRectF(6, area.bottom()-24, area.width()-12, 24), self._status(), "instrument.draft", "sm")
+
+
+class AutoflightSelector(IntentEditor, PanelInstrument):
+    """四轴目标与实测并列。切换速度基准时使原有草稿和待确认失效。"""
+
+    target_requested = Signal(str, float, arguments=["axis", "value"])
+    _title = "A27"
+    _fields = {"ias": "kt", "heading": "deg", "alt": "ft", "vs": "ft_min", "sel_ias": "kt?", "sel_mach": "float?", "sel_hdg": "deg", "sel_alt": "ft", "sel_vs": "ft_min"}
+    _defaults = {"alt_step_ft": 100, "heading_step": 1, "vs_step": 100, "ias_step": 1,
+                 "mach_step": .01, "speed_mode": "auto", "read_only": False}
+    _limits = {"alt_step_ft": (1, 10000), "vs_step": (1, 10000), "heading_step": (.01, 180),
+               "ias_step": (.01, 100), "mach_step": (.0001, 1)}
+    _choices = {"speed_mode": ("auto", "ias", "mach")}
+    _minimum = (292, 286)
+    _preferred = (724, 306)
+    _axes = ("ias", "heading", "alt", "vs")
+    _steps = {"sel_ias": "ias_step", "sel_mach": "mach_step", "sel_hdg": "heading_step",
+              "sel_alt": "alt_step_ft", "sel_vs": "vs_step"}
+
+    def __init__(self, parent=None, *, clock=None):
+        self._axis = 0
+        super().__init__(parent, clock=clock)
+
+    def _targets(self):
+        mode = self._config["speed_mode"]
+        mach = mode == "mach" or (mode == "auto" and self.quality("sel_ias") == "missing"
+                                  and self._value("sel_mach", trusted=True) is not None)
+        return ("sel_mach" if mach else "sel_ias", "sel_hdg", "sel_alt", "sel_vs")
+
+    def selected_axis(self) -> str:
+        """当前编辑轴，键名与整帧中的生效目标字段一致。"""
+        return self._targets()[self._axis]
+
+    def _context_fields(self):
+        return ("sel_ias", "sel_mach") if self._axis == 0 else (self.selected_axis(),)
+
+    def _available(self):
+        value = self._value(self.selected_axis(), trusted=True)
+        return value is not None and (self._axis != 0 or value >= 0)
+
+    def _matches_applied(self, get):
+        key = self.selected_axis()
+        if key == "sel_mach" and self._config["speed_mode"] == "auto" and get("sel_ias") is not None:
+            return False
+        return get(key) == self._draft
+
+    def _send(self, value):
+        self.target_requested.emit(self.selected_axis(), value)
+
+    def _select(self, index):
+        if not self._pending and index != self._axis:
+            self.cancel_edit()
+            self._axis = index
+            self._finish("idle")
+
+    def _change(self, sign):
+        if not self._can_edit():
+            return
+        key = self.selected_axis()
+        start = self._draft if self._draft is not None else self._value(key)
+        value = round(start+sign*self._config[self._steps[key]], 8)
+        if key == "sel_hdg":
+            value %= 360
+        if self._axis == 0:
+            value = max(0, value)
+        self._stage(float(value))
+
+    def _summary(self):
+        return self._name(self.selected_axis())+" · "+super()._summary()
+
+    def _boxes(self):
+        gap = T("layout.inline.gap")
+        cols = 2 if self.width() < 604 else 4
+        rows = 4//cols
+        w = (self.width()-gap*(cols+1))/cols
+        h = (self.height()-36-gap*rows)/rows
+        return [QRectF(gap+i%cols*(w+gap), gap+i//cols*(h+gap), w, h) for i in range(4)]
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._pending:
+            for i, box in enumerate(self._boxes()):
+                if box.contains(event.position()):
+                    self._select(i)
+                    if box.y()+box.height()*.25 <= event.position().y() <= box.bottom()-box.height()*.25:
+                        self._change(1 if event.position().x() >= box.center().x() else -1)
+                    return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Left, Qt.Key_Right):
+            self._select((self._axis+(1 if key == Qt.Key_Right else -1))%4)
+        elif key in (Qt.Key_Down, Qt.Key_Up):
+            self._change(1 if key == Qt.Key_Up else -1)
+        else:
+            super().keyPressEvent(event)
+
+    def _display(self, key, value):
+        if value is None:
+            return self._text(self.quality(key))
+        if key in ("heading", "sel_hdg"):
+            return f"{value%360:03g}"+self._unit(key)
+        if key == "sel_mach":
+            return f"{value:.4f}".rstrip("0").rstrip(".")
+        return (f"{value:+g}" if key in ("vs", "sel_vs") else f"{value:g}")+" "+self._unit(key)
+
+    def _draw(self, p, area):
+        for i, (box, active, measured) in enumerate(zip(self._boxes(), self._targets(), self._axes)):
+            focused = self._axis == i
+            p.setPen(pen("focus" if focused else "border", 1.5 if focused else 1))
+            p.setBrush(ink("bg.muted" if focused else "bg.base"))
+            p.drawRoundedRect(box, T("radius.md"), T("radius.md"))
+            head = min(42, box.height()*.22)
+            row = QRectF(box.left()+4, box.top()+2, box.width()-8, head)
+            title = self._text("mach") if active == "sel_mach" else self._name(measured)
+            label(p, row, title, weight="semibold")
+            height = (box.height()-head-6)/3
+            compact = height < 45
+            for n, (text, role) in enumerate((("active_target", "instrument.selected"),
+                                             ("target_editing", "instrument.draft"),
+                                             ("measured", "text.primary"))):
+                cell = QRectF(row.x(), row.bottom()+height*n, row.width(), height)
+                key = measured if n == 2 else active
+                value = self._draft if n == 1 else self._value(key, trusted=True)
+                output = self._display(key, value)
+                if n == 1:
+                    if value is None or not focused:
+                        output = self._text("blank")
+                    if focused and self._can_edit():
+                        output = "‹  "+output+"  ›"
+                if compact:
+                    label(p, cell.adjusted(0, 0, -cell.width()*.61, 0), self._text(text),
+                          "text.secondary", "xs", align=Qt.AlignLeft)
+                    label(p, cell.adjusted(cell.width()*.39, 0, 0, 0), output, role,
+                          "xs", weight="medium", align=Qt.AlignRight)
+                else:
+                    label(p, cell.adjusted(0, 0, 0, -height*.6), self._text(text), "text.secondary", "sm")
+                    label(p, cell.adjusted(0, height*.36, 0, 0), output, role, "title.sm", weight="medium")
+        label(p, QRectF(4, area.bottom()-34, area.width()-8, 32), self._status(), "instrument.draft")
