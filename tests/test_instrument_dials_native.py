@@ -122,6 +122,12 @@ def main():
     ThemeManager.instance().apply(app)
     with checked_callbacks():
         dial(app, "A01", "ias", (123, 127, (147, 2, 102), -21, 230, None, 89))
+        dial(app, "A04", "turn_indication", (
+            {"turn_indication": -.5, "slip": .6}, {"turn_indication": .8, "slip": -1.5},
+            {"turn_indication": 1.6, "slip": None}, {"turn_indication": None, "turn_rate": .9},
+            {"turn_indication": None, "turn_rate": -2}, {"turn_indication": .2, "slip": .2}))
+        dial(app, "A06", "vertical_speed", (900, -920, 3000, (-87, 10, 0), None,
+             {"vertical_speed": 351, "selected_rate": -491}, {"vertical_speed": -351, "selected_rate": 901}))
         for code in ("A05", "M01"):
             dial(app, code, "heading", (0, 359, 1, 87, None, 63), local=False)
 
