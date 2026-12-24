@@ -65,12 +65,12 @@ def check_transform():
 
 
 def check_demo_region():
-    from demo.instruments.bay import bay_regions, chart_regions
+    from demo.instruments.bay import bay_regions, chart_regions, route_nodes
     from demo.instruments.flights import SCENARIOS
     from demo.instruments.scans import marine
     from demo.instruments.overlay_examples import vessel_target_layer, bearing_range_tool
     from demo.manual.examples.instruments import voyage_leg_table, anchor_watch_plot
-    from demo.pages.charts import _build_lines, _build_map
+    from demo.pages.charts import _build_effect_scatter, _build_lines, _build_map
     from pathlib import Path
     def inside(point):
         return 37.04 <= point[0] <= 38.55 and -123.2 <= point[1] <= -121.55
@@ -83,6 +83,13 @@ def check_demo_region():
     assert regions == chart_regions() and len(regions)==7
     routes = _build_lines({"width":2,"curveness":.2,"trail":False})["series"][0]["data"]
     assert len(routes)==9 and all(inside((y,x)) for leg in routes for x,y in leg["coords"])
+    scatter = _build_effect_scatter(dict(size=12, period=3, scale=2.6))
+    points = scatter["series"][0]["data"]
+    assert len(set(map(tuple, points))) == len(points) == 6
+    for x, y in points:
+        assert (x, y) in route_nodes().values() and inside((y, x))
+        assert scatter["xAxis"]["min"] < x < scatter["xAxis"]["max"]
+        assert scatter["yAxis"]["min"] < y < scatter["yAxis"]["max"]
     assert all(inside(step["data"]["own"]) for step in SCENARIOS["R02"]["steps"] if "own" in step["data"])
     assert inside(marine()["own"])
     for build in (vessel_target_layer,bearing_range_tool):
