@@ -100,6 +100,7 @@ from .marine_instruments import BridgeWatchStatus
 from .marine_instruments import VoyageRecorderStatus
 from .marine_instruments import NavtexInbox
 from .marine_instruments import NavigationLightStatus
+from .situational_displays import AirportSurfaceView
 from .alert import Alert
 from .situational_displays import LightningLayer
 from .marine_instruments import ManOverboardMarker

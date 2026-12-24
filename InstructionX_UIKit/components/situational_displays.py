@@ -2171,3 +2171,187 @@ class LightningLayer(DataLayer):
         desc = QRectF(face.right()-4-w, face.bottom()-(32 if face.width() >= w+222 else 64), w, 28)
         p.fillRect(desc, ink("bg.elevated", .95))
         label(p, desc, self._info(), "text.secondary", "sm")
+
+
+class AirportSurfaceView(MapView):
+    """外部机场场面视口。用同一份配准元数据进行对象拾取、姿态标注和精度圈绘制。"""
+
+    feature_selected = Signal(str, arguments=["feature_id"])
+    _title = "R13"
+    _fields = {"airport": "str", "surface_id": "str", "cycle": "str", "own": "point?",
+               "accuracy": "m?", "heading": "deg?", "center": "point?"}
+    _defaults = {"follow": True, "orientation": "north", "range_nm": 1., "max_accuracy_m": 40,
+                 "max_skew_ms": 500, "request_timeout_ms": 5000}
+    _limits = {"range_nm": (.02, 80), "max_accuracy_m": (.1, 10000),
+               "max_skew_ms": (0, 86400000), "request_timeout_ms": (1, 300000)}
+    _choices = {"orientation": ("north", "heading")}
+
+    def __init__(self, parent=None, *, clock=None):
+        self._selected = None
+        super().__init__(parent, clock=clock)
+
+    def _identity(self):
+        return self._value("airport", trusted=True), *super()._identity()
+
+    def _prepare_request(self):
+        airport = self._value("airport", trusted=True)
+        if not airport or not self._cycle():
+            return None, "missing"
+        request, error = super()._prepare_request()
+        if request is None:
+            return None, error
+        return ViewState(dict(request) | {"airport": airport}, meta=request.meta), None
+
+    def _own(self):
+        accuracy = self._value("accuracy", trusted=True)
+        if accuracy is not None and 0 <= accuracy <= self._config["max_accuracy_m"]:
+            return super()._own()
+        return None
+
+    def _home(self):
+        if self._config["follow"] and self._own() is not None:
+            return self._own()
+        if self._channels.readings["center"].reference in ("", "WGS84"):
+            center = self._value("center", trusted=True)
+            if center is not None:
+                return center
+        return self._own()
+
+    def _changed(self, previous):
+        if self._context == self._identity() and not self._config["follow"] and self._center is None:
+            t = self.map_transform()
+            if t is not None:
+                self._center = t.center
+        super()._changed(previous)
+
+    def _configured(self, previous):
+        if previous["follow"] != self._config["follow"]:
+            self._center = None
+        super()._configured(previous)
+
+    def follow_position(self) -> None:
+        """重新启用本机跟随，精度不足时使用宿主给出的参考点。"""
+        if self._config["follow"]:
+            super().follow_position()
+        else:
+            self.set_config(follow=True)
+
+    def _clear_selection(self):
+        self._selected = None
+
+    def _surface_changed(self):
+        super()._surface_changed()
+        if self.map_transform() and self._selected not in self._features():
+            self._clear_selection()
+
+    def _features(self):
+        t = self.map_transform()
+        if not t:
+            return {}
+        features = {}
+        duplicate = set()
+        for row in t.features:
+            if not isinstance(row, Mapping):
+                continue
+            key = row.get("id")
+            if not isinstance(key, str) or not key or key in duplicate:
+                continue
+            if key in features:
+                duplicate.add(key)
+                del features[key]
+                continue
+            path = sequence(row.get("path"))
+            if not len(path):
+                continue
+            points = tuple(self._screen(v) for v in path)
+            if any(point is None for point in points):
+                continue
+            info = row.get("description")
+            features[key] = (points, info if isinstance(info, str) else "")
+        return features
+
+    def selected_feature(self) -> str | None:
+        """当前已配准图面中的选中对象编号。"""
+        return self._selected if self._selected in self._features() else None
+
+    def _select(self, key):
+        if self._selected == key:
+            return
+        self._selected = key
+        self._accessible()
+        self.update()
+        if key is not None:
+            self.feature_selected.emit(key)
+
+    def _pick(self, point):
+        hits = []
+        for key, (points, _) in self._features().items():
+            if len(points) > 2 and points[0] == points[-1] and QPolygonF(points).containsPoint(point, Qt.OddEvenFill):
+                d = 0.
+            else:
+                d = min((distance_to_segment(point, a, b) for a, b in zip(points, points[1:])),
+                        default=distance_to_segment(point, points[0], points[0]))
+            if d <= self._hit_size()/2:
+                hits.append((d, key))
+        self._select(min(hits)[1] if hits else None)
+
+    def keyPressEvent(self, event):
+        if not self._details:
+            if event.key() == Qt.Key_F:
+                keys = tuple(self._features())
+                if keys:
+                    i = keys.index(self._selected) if self._selected in keys else -1
+                    self._select(keys[(i+1) % len(keys)])
+                return
+            if event.key() == Qt.Key_Escape and self._selected and self._origin is None:
+                self._select(None)
+                return
+        super().keyPressEvent(event)
+
+    def _heading(self):
+        flight = self._format("airport")+"   ·   "+self._format("cycle")
+        if self.width() < 440:
+            return flight
+        return flight+"    "+self._text("map_"+self._config["orientation"])+"   "+self._status()
+
+    def _footer(self):
+        rows = self._features()
+        if self._selected in rows:
+            return " · ".join(filter(None, (self._selected, rows[self._selected][1])))
+        if self._own() is None:
+            return self._text("airport_precision" if super()._own() is not None else "map_no_position")
+        return self._name("accuracy")+"  "+self._format("accuracy")+"   ·   "+self._text("airport_no_feature")
+
+    def _annotations(self, p):
+        features = self._features()
+        if self._selected in features:
+            points = features[self._selected][0]
+            p.setPen(pen("instrument.selected", 3))
+            p.setBrush(Qt.NoBrush)
+            if len(points) == 1:
+                p.drawEllipse(disc(points[0], 10))
+            else:
+                p.drawPolyline(QPolygonF(points))
+        own = self._own()
+        if own is None:
+            return
+        point = self.project(own)
+        if point is None:
+            return
+        t = self.map_transform()
+        accuracy = self._value("accuracy", trusted=True)
+        radius = accuracy/t.meters_per_pixel
+        heading = self._value("heading", trusted=True)
+        if heading is not None and self._channels.readings["heading"].reference in ("", "T"):
+            aircraft(p, point, 14, heading-t.bearing)
+            aircraft(p, point, 11, heading-t.bearing, role="instrument.actual")
+        else:
+            p.setPen(pen("instrument.actual", 3))
+            p.setBrush(ink("bg.base"))
+            p.drawEllipse(disc(point, 5))
+        if 0 < radius <= hypot(self.width(), self.height()):
+            p.setPen(pen("bg.base", 3))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(disc(point, radius))
+            p.setPen(pen("instrument.selected", 1.5))
+            p.drawEllipse(disc(point, radius))

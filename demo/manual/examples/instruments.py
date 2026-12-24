@@ -1880,3 +1880,22 @@ def navigation_light_status():
     view.set_config(show_labels=True, bow_up=True)
     view.set_data(dict(lamps=lamps))
     return view
+
+
+def airport_surface_view():
+    """将本机位置、跑道、滑行道与停机位放在同一机场场面图中核对。
+
+    拖动或方向键平移，用加减键缩放，Home 回到本机。选中对象可查属性，不发出滑行指令。
+
+    切换机场时清除旧位置，本机定位过差时隐藏精确位置标记。
+    """
+    from InstructionX_UIKit.components import AirportSurfaceView
+    from demo.instruments.airport_provider import AirportProvider
+
+    view = AirportSurfaceView()
+    view.resize(646, 420)
+    view.set_provider(AirportProvider(view))
+    view.set_config(follow=True, orientation="north", range_nm=1., max_accuracy_m=40)
+    view.set_view_state(dict(airport="KSFO", surface_id="KSFO-apron", cycle="DEMO-1",
+                             center=(37.619806, -122.374821), own=(37.6195, -122.38186), accuracy=28, heading=60))
+    return view
