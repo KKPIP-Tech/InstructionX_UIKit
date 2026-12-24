@@ -344,4 +344,8 @@ def alternatives(code, initial):
         return (("返航点未设置", {"home_id": None}), ("更换返航点", {"home_id": "H2", "distance": 350,
                                     "bearing": 302, "relative_alt": Reading(-12, reference="H2")}),
                 ("磁北输入", {"reference": "M"}), ("高度基准不同", {"relative_alt": Reading(82, reference="H0")}))
+    if code == "A50":
+        return (("切换净气流补偿", {"mode": "NETTO", "rate": 2.1, "average": None}),
+                ("下降", {"rate": -2.6, "average": -1.4}), ("瞬时值失联", {"rate": None}),
+                ("均值缺测", {"average": None}))
     return ()

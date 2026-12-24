@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A50": ("总能量补偿升降表（TE Vario）", "Total-energy variometer"),
+    "instrument.A50.rate": ("瞬时升降率", "Rate"),
+    "instrument.A50.mode": ("补偿模式", "Mode"),
+    "instrument.A50.average": ("平均值", "Average"),
+    "instrument.A50.window": ("统计窗", "Window"),
+    "instrument.average_pending": ("等待新统计窗", "Awaiting fresh window"),
+    "instrument.mode_unavailable": ("缺少补偿模式", "Mode unavailable"),
     "instrument.A49": ("返航点相对位置（HOME）", "Home vector"),
     "instrument.A49.home_id": ("返航点", "Home id"),
     "instrument.A49.distance": ("水平距离", "Distance"),

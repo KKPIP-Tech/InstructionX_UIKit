@@ -113,6 +113,7 @@ from .flight_instruments import RotorTachometer
 from .flight_instruments import RotorControlPositions
 from .flight_instruments import DroneLinkStatus
 from .flight_instruments import HomeVector
+from .flight_instruments import EnergyVariometer
 from .alert import Alert
 from .instrument_controls import ChannelComparison
 from .instrument_controls import ReferenceBadge
