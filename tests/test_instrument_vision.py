@@ -197,7 +197,87 @@ def check_r23():
     print("[通过] R23 侧扫声呐")
 
 
+def check_scene_packet():
+    """验证宿主数据已冻结，错误图面、过时或撤销的请求不能污染当前画面。"""
+    from dataclasses import replace
+    from PySide6.QtCore import QObject, Signal
+    from InstructionX_UIKit.components import ProjectedScene
+    from InstructionX_UIKit._instruments.vision import raster_scene
+    from demo.manual.examples.instruments import synthetic_vision_view, head_up_display
+
+    sky = ink("instrument.sky").name()
+    horizon = ink("instrument.horizon").name()
+    ground = ink("instrument.ground").name()
+    color_pair = [[0, 0], [0, 60], sky, horizon]
+    edge = [[0, 0], [80, 0], [80, 60], [0, 60]]
+    layers = [[edge, color_pair, 1.], [[(0, 60), (80, 60), (80, 30), (0, 30)], ground, 1]]
+    size = [80, 60]
+    scene = ProjectedScene(size, 1., sky, layers)
+    edge[0][1] = size[0] = color_pair[1][1] = -1
+    layers.clear()
+    assert scene.size == (80, 60) and scene.polygons[0][0][0] == (0, 0)
+    assert scene.polygons[0][1][1] == (0, 60)
+    for ratio in (1., 1.25, 1.5, 2.):
+        image = raster_scene(replace(scene, dpr=ratio))
+        assert image.devicePixelRatioF() == ratio and image.width() == round(80*ratio)
+        assert color(image, 40, 40) == ink("instrument.ground")
+        assert color(image, 30, 4) != color(image, 30, 26)
+    invalid = (
+        dict(size=(12., 3)), dict(dpr=float("nan")), dict(dpr=-1), dict(background="transparent"),
+        dict(polygons=()), dict(polygons=[([(0, 0), (1, 1)], ground, 1)]),
+        dict(polygons=[([(0, 0), (1, 1), (float("inf"), 3)], ground, 1)]),
+        dict(polygons=[(scene.polygons[0][0], "unknown color", .5)]),
+        dict(polygons=[(scene.polygons[0][0], ((1, 1), (1, 1), sky, ground), .5)]),
+        dict(polygons=[(scene.polygons[0][0], sky, float("nan"))]),
+    )
+    for changes in invalid:
+        with TestCase().assertRaises(ValueError):
+            replace(scene, **changes)
+
+    class Provider(QObject):
+        ready = Signal(int, object, object)
+
+        def cancel(self, revision):
+            self.cancelled = revision
+
+        def request(self, state, revision):
+            self.state, self.revision = state, revision
+
+        def send(self, **changes):
+            current = replace(scene, size=self.state["size"], dpr=self.state["dpr"])
+            self.ready.emit(self.revision, replace(current, **changes), dict(self.state))
+
+    for build in (synthetic_vision_view, head_up_display):
+        w = build()
+        v = getattr(w, "_scene", w)
+        service = Provider(w)
+        w.set_provider(service)
+        w.show()
+        QApplication.processEvents()
+        for change in (dict(size=(83, 43)), dict(dpr=2.5)):
+            service.send(**change)
+            assert v.surface_status() == "view_mismatch" and not v.is_registered()
+            v.refresh_surface()
+        service.send()
+        assert v.is_registered() and not grab(w).isNull()
+        v.refresh_surface()
+        stale = service.revision
+        v.refresh_surface()
+        assert service.cancelled == stale
+        service.ready.emit(stale, replace(scene, size=service.state["size"], dpr=service.state["dpr"]),
+                           dict(service.state))
+        assert not v.is_registered() and v.surface_status() == "waiting"
+        service.send()
+        assert v.is_registered()
+        w.hide()
+        service.send()
+        assert not v.is_registered() and v._surface is None
+        delete(w)
+    print("[通过] 外部投影的深冻结、实色和渐变、四档缩放、失配与晚到请求")
+
+
 def main():
+    check_scene_packet()
     check_r23()
     check_r22()
     check_r12()
