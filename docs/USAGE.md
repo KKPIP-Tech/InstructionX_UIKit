@@ -2069,6 +2069,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 在 `AviationMapView` 上调用 `add_layer(TerrainAwareness())`。调用方提供 WGS84 纬经矩形的两个对角或四角、从北到南及从西到东排列的相对高差（英尺）和同形布尔掩码。`levels_ft` 为三个递增分界，`selected_cell()` 的行列从 0 起。只在等距圆柱投影和时间对齐时落图。设备状态 `taws` 独立于着色，不从高差推断告警。Demo 采用旧金山湾局部公开高程和模拟缺测区，来源见 `THIRD-PARTY.md`，不可用于导航。
 
+#### DatalinkWeatherLayer · 数据链天气图层（R10）
+
+查看经数据链分发的天气产品，辨别产品产生时间、覆盖范围与本机雷达扫描的区别。
+
+- 使用 `set_data(DataMap)` 发布 `product:str, issued_at:datetime, valid_until:datetime, bounds:point[], bins:int[][], covered:bool[][]`。
+- 用 `set_config(show_age=True, opacity=0.8)` 配置显示。
+- `product_selected(product: str, issued_at: str)`。点击时间标签或用左右键切换已缓存时次，回车查看生成时刻。切换时保持地图中心。
+
+在 `AviationMapView` 中绑定 `DatalinkWeatherLayer(utc_now=...)`。将带时区的生成时间、有效截止、WGS84 纬经矩形、由北到南和从西到东排列的整型网格以及同形覆盖掩码作为完整快照提交。0 透明，1 至 4 依次着色，更高等级沿用第 4 级，负值缺测。`product_times()` 最多保留同一来源、会话及产品的八个 UTC 时次，`selected_time()` 返回正在查看的时间。`data()` 仍是最近接收的数据。过期、时间超前和失配的产品不叠图。可注入回放时钟并在跳转后调用宿主的 `refresh_data()`。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

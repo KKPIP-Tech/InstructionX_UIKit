@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R10": ("数据链天气图层", "Datalink weather"),
+    "instrument.R10.product": ("产品", "Product"),
+    "instrument.R10.issued_at": ("生成时间", "Issued at"),
+    "instrument.R10.valid_until": ("有效期至", "Valid until"),
+    "instrument.R10.bounds": ("覆盖范围", "Bounds"),
+    "instrument.R10.bins": ("天气强度", "Bins"),
+    "instrument.R10.covered": ("覆盖掩码", "Covered"),
+    "instrument.wx_age": ("产品年龄", "Product age"),
+    "instrument.wx_issue": ("发布", "Issued"),
+    "instrument.wx_until": ("有效至", "Until"),
+    "instrument.wx_history": ("数据链", "Datalink"),
+    "instrument.wx_future": ("时间超前", "Future product"),
+    "instrument.wx_min": ("分", "min"),
+    "instrument.wx_archive": ("历史", "Archive"),
+    "instrument.wx_utc": ("UTC", "UTC"),
     "instrument.R08": ("地形与障碍物", "Terrain and obstacles"),
     "instrument.R08.bounds": ("覆盖范围", "Bounds"),
     "instrument.R08.relative_height": ("相对高差", "Relative height"),

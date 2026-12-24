@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R10": ("aviation_map_view", "datalink_weather_layer", "DatalinkWeatherLayer", "数据链天气图层"),
     "R08": ("aviation_map_view", "terrain_awareness", "TerrainAwareness", "地形与障碍物"),
     "R07": ("vertical_speed", "resolution_advisory_layer", "ResolutionAdvisoryLayer", "避撞决断咨询 RA"),
     "A21": ("primary_flight_display", "approach_minimums", "ApproachMinimums", "进近最低标准标记（DA/DH/MDA）"),
