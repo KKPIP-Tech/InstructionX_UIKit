@@ -467,3 +467,24 @@ def reference_badge():
     layer.set_config(compact=False, show_source=True, anchor="value_end")
     layer.set_data(dict(unit="ft", reference="QNH", source="ADC 1", label="修正海平面气压"))
     return view
+
+
+def channel_comparison():
+    """把同一物理量的多路读数放在统一尺度上比较，观察设备间差异及各通道有效性。
+
+    用上下键逐行浏览，点击设备可突出该行便于对照。切换列表次序后仍以设备编号保留选择。
+
+    沿用现有条图或表格。不同量纲分开呈现，不能用缺值补零比较。
+    """
+    from InstructionX_UIKit.components import EngineCluster, ChannelComparison
+
+    view = EngineCluster()
+    view.resize(652, 296)
+    view.set_frame(dict(ids=["A", "B"], n1=[68, 72], egt=[420, 404], oil=[66, 61], phase="示例"))
+    layer: ChannelComparison = view.set_variant("channel_comparison")
+    layer.set_config(scale_min=0, scale_max=100, layout="bars")
+    channels = [dict(id=name, value=value, state="valid" if value is not None else "missing")
+                for name, value in (("A", 68), ("B", 72), ("C", None), ("D", 0))]
+    layer.set_data(dict(metric="发动机转速比", unit="%", channels=channels))
+    layer.set_selected_id("B")
+    return view

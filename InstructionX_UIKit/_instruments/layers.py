@@ -306,3 +306,14 @@ class VariantHost(LayerHost):
                 event.ignore()
                 return False
         return super().event(event)
+
+
+class ComparisonHost(VariantHost):
+    """发动机和推进设备共用的单量纲比较入口。"""
+
+    _variant_key = "channel_comparison"
+
+    def _variant_class(self):
+        from ..components.instrument_controls import ChannelComparison
+
+        return ChannelComparison

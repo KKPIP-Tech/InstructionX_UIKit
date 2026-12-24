@@ -1531,3 +1531,168 @@ class ReferenceBadge(DataLayer):
         elif end and host.hasFocus():
             label(p, QRectF(box.left(), box.top(), max(0, x-box.left()-8), 26),
                   self._detail(), "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class ChannelComparison(DataLayer):
+    """多通道比较变体。只将状态有效且单位一致的读数放上公共刻度。"""
+
+    channel_selected = Signal(str, arguments=["device_id"])
+    _hosts = ("A10", "M11")
+    _title = "C10"
+    _fields = {"metric": "str", "unit": "str", "channels": "record[]"}
+    _defaults = {"scale_min": 0, "scale_max": 100, "layout": "bars"}
+    _choices = {"layout": ("bars", "table")}
+
+    def __init__(self):
+        self._rows = {}
+        self._selected = None
+        super().__init__()
+
+    def _validate_config(self, options):
+        low, high = options["scale_min"], options["scale_max"]
+        if not (finite(low) and finite(high) and low < high):
+            raise ValueError("通道比较需要有限递增的量程")
+
+    def _changed(self):
+        rows = {}
+        repeated = set()
+        for row in sequence(self._value("channels")):
+            if not isinstance(row, Mapping):
+                continue
+            key = member(row.get("id"), "str", self._now(), trusted=True)[0]
+            if key:
+                if key in rows:
+                    repeated.add(key)
+                rows[key] = row
+        self._rows = {k: v for k, v in rows.items() if k not in repeated}
+        if self._selected not in self._rows:
+            self._selected = next(iter(self._rows), None)
+
+    def selected_id(self) -> str | None:
+        """取得正在比较的通道编号。"""
+        return self._selected
+
+    def set_selected_id(self, key: str) -> None:
+        """按当前帧的独立设备编号选中通道。"""
+        self._check_thread()
+        if key not in self._rows:
+            raise KeyError(key)
+        if self._selected != key:
+            self._selected = key
+            self._update()
+            self.channel_selected.emit(key)
+
+    def _reading(self, key):
+        row = self._rows[key]
+        now = self._now()
+        sample = row.get("value")
+        value, quality = member(sample, "float", now, trusted=True)
+        state, status = member(row.get("state"), "str", now, trusted=True)
+        if state != "valid":
+            if state in ("missing", "stale", "invalid", "suspect"):
+                return None, self._text(state)
+            return None, state or self._text(status if status != "valid" else "invalid")
+        if value is None:
+            return None, self._text(quality)
+        unit = self._value("unit")
+        if not unit or not self._value("metric"):
+            return None, self._text("missing")
+        row_unit = member(row.get("unit", unit), "str", now, trusted=True)[0]
+        actual = sample.unit if isinstance(sample, Reading) and sample.unit else row_unit
+        if row_unit != unit or actual != unit:
+            if actual and (actual == row_unit or row_unit == unit):
+                return None, f"{value:g} {actual} · " + self._text("comparison_other")
+            return None, self._text("invalid")
+        low, high = self._config["scale_min"], self._config["scale_max"]
+        flag = "↑ " if value > high else "↓ " if value < low else ""
+        return value, f"{flag}{value:g} {unit}"
+
+    def _range_text(self):
+        return (f"{self._config['scale_min']:g} – {self._config['scale_max']:g} "
+                + (self._value("unit") or self._text("missing")))
+
+    def _summary(self):
+        parts = [self._value("metric") or self._text("C10"), self._range_text()]
+        if self._selected is not None:
+            parts.extend([self._selected, self._reading(self._selected)[1]])
+        return " · ".join(parts)
+
+    def _bars(self):
+        return self._config["layout"] == "bars" and self._host().width() >= 390
+
+    def _boxes(self):
+        host = self._host()
+        head = 62 if self._bars() else 38
+        area = QRectF(host.rect()).adjusted(10, head, -10, -8)
+        keys = tuple(self._rows)
+        if not keys:
+            return {}
+        count = min(len(keys), max(1, int(area.height()/host._hit_size())))
+        start = max(0, min(len(keys)-count, keys.index(self._selected)-count//2))
+        step = min(64, area.height()/count)
+        return {key: QRectF(area.x(), area.y()+i*step, area.width(), step)
+                for i, key in enumerate(keys[start:start+count])}
+
+    def _input(self, event):
+        if self._selected is None:
+            return False
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Up, Qt.Key_Down):
+            keys = tuple(self._rows)
+            i = keys.index(self._selected) + (1 if event.key() == Qt.Key_Down else -1)
+            self.set_selected_id(keys[i % len(keys)])
+            return True
+        if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            for key, box in self._boxes().items():
+                if box.contains(event.position()):
+                    self.set_selected_id(key)
+                    return True
+        return False
+
+    def _paint(self, p):
+        area = QRectF(self._host().rect()).adjusted(10, 4, -10, -8)
+        title = QRectF(area.x(), area.y(), area.width()*.54, 32)
+        label(p, title, self._value("metric") or self._text("C10"),
+              "text.primary", "title.sm", align=Qt.AlignLeft, weight="semibold")
+        label(p, QRectF(title.right(), title.top(), area.width()*.46, 32),
+              self._range_text(), "text.secondary", "sm", align=Qt.AlignRight)
+        boxes = self._boxes()
+        if not boxes:
+            state = self.quality("channels")
+            label(p, area, self._text("empty" if state == "valid" else state))
+            return
+        low, high = self._config["scale_min"], self._config["scale_max"]
+        bars = self._bars()
+        left = area.left()+min(116, area.width()*.25)
+        right = area.right()-min(124, area.width()*.28)
+        if bars:
+            bottom = next(reversed(boxes.values())).bottom()
+            for i in range(6):
+                x = left+(right-left)*i/5
+                label(p, QRectF(x-(right-left)/10, 32, (right-left)/5, 24),
+                      f"{low+(high-low)*i/5:g}", "text.secondary", "sm")
+                p.setPen(pen("instrument.grid", 1, True))
+                p.drawLine(QPointF(x, 58), QPointF(x, bottom))
+        for key, box in boxes.items():
+            selected = key == self._selected
+            if selected:
+                p.fillRect(box.adjusted(0, 2, 0, -2), ink("primary.subtle"))
+                p.fillRect(QRectF(box.x(), box.y()+4, 3, box.height()-8), ink("focus"))
+            role = "instrument.actual" if selected else "text.primary"
+            value, text = self._reading(key)
+            name = QRectF(box.x()+8, box.y(), left-box.x()-14 if bars else box.width()*.42-10, box.height())
+            label(p, name, key, role, align=Qt.AlignLeft, weight="semibold")
+            start = name.right()+4
+            if bars and value is not None:
+                rail = QRectF(left, box.center().y()-6, right-left, 12)
+                p.fillRect(rail, ink("bg.muted"))
+                def position(v):
+                    return left+(right-left)*max(0, min(1, (v-low)/(high-low)))
+                a, b = position(0), position(value)
+                p.fillRect(QRectF(min(a, b), rail.top(), abs(a-b), rail.height()),
+                           ink("instrument.actual" if selected else "primary"))
+                p.setPen(pen(role, 2))
+                p.drawLine(QPointF(b, rail.top()-2), QPointF(b, rail.bottom()+2))
+                start = right+4
+            label(p, QRectF(start, box.y(), box.right()-start-4, box.height()),
+                  text, role if value is not None else "text.secondary", align=Qt.AlignRight,
+                  weight="medium")

@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C10": ("多设备对比", "Channel comparison"),
+    "instrument.C10.metric": ("测量项", "Metric"),
+    "instrument.C10.unit": ("单位", "Unit"),
+    "instrument.C10.channels": ("设备读数", "Channels"),
+    "instrument.comparison_other": ("不同量纲", "Other unit"),
     "instrument.C08": ("单位与基准标记", "Unit and reference badge"),
     "instrument.C08.unit": ("单位", "Unit"),
     "instrument.C08.reference": ("基准", "Reference"),
