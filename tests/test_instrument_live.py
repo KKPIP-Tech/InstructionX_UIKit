@@ -389,6 +389,16 @@ def verify_layers(ids):
                 if first is None:
                     first = image
                 changed |= first != image
+                if code == "R03":
+                    assert {k: layer.quality(k) for k in layer.targets()} == {"AIS": "valid", "TT": "valid"}
+                    assert layer.targets()["TT"]["tracks"][-1]["pos"] == (37.772, -122.423)
+                if code == "M16":
+                    assert layer.data()["initial"] == (37.785, -122.419)
+                    assert layer.data()["updated_at"] > layer.data()["at"]
+                if code == "R17":
+                    assert live._build(t+4)["points"][1] == layer.data()["points"][0]
+                if code == "R11":
+                    assert len(layer.data()["events"]) <= 25 and layer.data()["events"][2]["range"] is None
                 if code == "A21":
                     assert layer.data()["current"]+1000 == view.frame()["baro_altitude"]["altitude"]
                     assert layer.data()["reached"] == (layer.data()["current"] <= 200)
@@ -414,7 +424,12 @@ def check_flight_layers():
     verify_layers("A08 A13 A18 A21 C08 C10 R07")
 
 
+def check_sea_layers():
+    verify_layers("R03 R11 R17 M16 M37 R08")
+
+
 def main():
+    check_sea_layers()
     check_flight_layers()
     check_state_channels()
     check_navigation_channels()
