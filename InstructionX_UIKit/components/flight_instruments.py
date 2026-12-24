@@ -5232,3 +5232,151 @@ class HomeVector(DataInstrument):
                                +self._unit("distance")))
         label(p, QRectF(6, area.bottom()-34, area.width()-12, 30), self._caption() if self._expanded else info,
               "text.secondary", "sm")
+
+
+class EnergyVariometer(DataInstrument):
+    """接入已补偿升降率与外部均值。切换模式、窗口或来源后等待同一时基的新窗口。"""
+
+    _title = "A50"
+    _fields = {"rate": "m_s", "mode": "str", "average": "m_s?", "window": "s"}
+    _defaults = {"span": 5, "tick": 1, "show_average": True}
+    _limits = {"span": (.01, 1e5), "tick": (.001, 1e5)}
+    _preferred = (540, 308)
+    _minimum = (222, 212)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._context = self._window_start = None
+        self._waiting = False
+        self._inspect = False
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        if not 1 <= candidate["span"]/candidate["tick"] <= 100:
+            raise ValueError("每侧需要 1 至 100 个分度")
+
+    def _changed(self, previous):
+        if self.data() is None:
+            self._context = self._window_start = None
+            self._waiting = self._inspect = False
+            return
+        meta = self.data().meta
+        rate = self._channels.readings["rate"]
+        window = self._value("window", trusted=True)
+        mode = self._value("mode", trusted=True)
+        average = self._channels.readings["average"]
+        stamp = meta.sampled_at or rate.sampled_at
+        now = stamp if stamp is not None else self._now()
+        context = (meta.source, meta.session, meta.channel, rate.source, rate.session, rate.channel,
+                   rate.reference, average.source, average.session, mode, window, stamp is not None)
+        valid = (mode and window is not None and window > 0 and self.quality("rate") == "valid"
+                 and (not rate.reference or rate.reference == mode))
+        if not valid or (self._context is not None and self._context != context):
+            self._waiting = True
+            self._window_start = now if valid else None
+        elif self._waiting and previous is not self.data():
+            if self._window_start is None or now < self._window_start:
+                self._window_start = now
+            duration = now-self._window_start
+            elapsed = duration.total_seconds() if stamp is not None else duration
+            ready = elapsed >= window
+            if stamp is not None and average.sampled_at is not None:
+                ready = ready and (average.sampled_at-self._window_start).total_seconds() >= window
+            if ready and self.quality("average") == "valid":
+                self._waiting = False
+        self._context = context
+        self._accessible()
+
+    def _sample(self, key):
+        mode = self._value("mode", trusted=True)
+        if not mode or key == "average" and self._waiting:
+            return None
+        ref = self._channels.readings[key].reference
+        if ref and ref != mode:
+            return None
+        return self._value(key, trusted=True)
+
+    def _display(self, key):
+        if not self._value("mode", trusted=True):
+            return self._text("mode_unavailable")
+        if key == "average" and self._waiting:
+            return self._text("average_pending")
+        value = self._sample(key)
+        if value is None:
+            return self._text(self.quality(key) if self.quality(key) != "valid" else "ref_mismatch")
+        span = self._config["span"]
+        flag = "↑ " if value > span else "↓ " if value < -span else ""
+        return f"{flag}{value:+g} "+self._unit(key)
+
+    def _summary(self):
+        parts = [self._format("mode"), self._name("rate")+" "+self._display("rate")]
+        if self._config["show_average"]:
+            parts.extend((self._name("average")+" "+self._display("average"), self._describe("window")))
+        return " · ".join(parts)
+
+    def _rows(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        if self.width() >= 392:
+            area.setLeft(self.width()*.52)
+        keys = ("mode", "rate", "average") if self._config["show_average"] else ("mode", "rate")
+        h = area.height()/len(keys)
+        return {k: QRectF(area.x(), area.y()+i*h, area.width(), h) for i, k in enumerate(keys)}
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        if event.reason() != Qt.MouseFocusReason:
+            self._inspect = True
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._rows().get("average", QRectF()).contains(event.position()):
+            self._inspect = not self._inspect
+            self.update()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Escape):
+            self._inspect = event.key() != Qt.Key_Escape and not self._inspect
+            self.update()
+        else:
+            super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        span, tick = self._config["span"], self._config["tick"]
+        if self.width() >= 392:
+            c = QPointF(area.width()*.39, area.center().y())
+            r = min(area.width()*.33, area.height()*.44)
+            arc(p, c, r, -164, 148, "instrument.grid", 4)
+            n = int(span/tick)
+            stride = max(1, int(n/max(1, r/23)+.999))
+            for i in range(-n, n+1):
+                angle = -90+74*i*tick/span
+                p.setPen(pen("text.secondary", 1.5))
+                p.drawLine(polar(c, r-10, angle), polar(c, r+2, angle))
+                if not i % stride:
+                    label(p, disc(polar(c, r-28, angle), 22), f"{i*tick:+g}" if i else "0",
+                          scale="sm", weight="medium")
+            for key in ("rate", "average"):
+                value = self._sample(key)
+                if value is None or key == "average" and not self._config["show_average"]:
+                    continue
+                angle = -90+74*max(-1, min(1, value/span))
+                if key == "average":
+                    marker(p, c, angle, r-7, 7, hollow=True)
+                else:
+                    arc(p, c, r, -90, angle+90, "instrument.actual", 5)
+                    p.setPen(pen("instrument.actual", 2))
+                    p.drawLine(c, polar(c, r-12, angle))
+            p.setPen(pen("bg.base", 1.5))
+            p.setBrush(ink("text.primary"))
+            p.drawEllipse(disc(c, 6))
+        for key, box in self._rows().items():
+            title = self._name(key)
+            if key == "average" and self._inspect:
+                title += "   ·   "+self._format("window")
+                p.fillRect(box.adjusted(0, 2, -2, -2), ink("primary.subtle"))
+            role = {"rate": "instrument.actual", "average": "instrument.selected"}.get(key, "text.primary")
+            text = self._format("mode") if key == "mode" else self._display(key)
+            label(p, box.adjusted(8, 0, -4, -box.height()*.56), title, "text.secondary", "sm", align=Qt.AlignLeft)
+            label(p, box.adjusted(8, box.height()*.41, -4, -2), text, role,
+                  "title.lg" if box.height() > 78 else "title.sm", weight="semibold", align=Qt.AlignLeft)

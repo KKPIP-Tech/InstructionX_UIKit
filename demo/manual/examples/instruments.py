@@ -2182,3 +2182,19 @@ def home_vector():
     view.set_config(orientation="north_up", range_m=1000)
     view.set_data(dict(home_id="H1", distance=640, bearing=46, relative_alt=82, reference="T"))
     return view
+
+
+def energy_variometer():
+    """辨别补偿后的升降趋势，同时读取选定时间窗的平均值和补偿模式。
+
+    点击平均值或键盘聚焦时展开统计窗。切换外部补偿模式后，均值在积累足够样本前保持待定。
+
+    切换补偿模式时重置滑动均值。不得用普通升降率填充补偿读数。
+    """
+    from InstructionX_UIKit.components import EnergyVariometer
+
+    view = EnergyVariometer()
+    view.resize(540, 302)
+    view.set_config(span=5, tick=1, show_average=True)
+    view.set_data(dict(rate=1.5, mode="TE", average=1.2, window=20))
+    return view
