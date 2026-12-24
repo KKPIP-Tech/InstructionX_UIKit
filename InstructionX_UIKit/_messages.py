@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A29": ("活动航段与航路进度（FPL）", "Flight leg progress"),
+    "instrument.A29.start": ("起点", "Start"),
+    "instrument.A29.end": ("终点", "End"),
+    "instrument.A29.track": ("目标航迹", "Track"),
+    "instrument.A29.remaining": ("航段剩余", "Remaining"),
+    "instrument.A29.total": ("航段全长", "Total"),
+    "instrument.A29.eta": ("预计到达", "Eta"),
+    "instrument.A29.reference": ("方向基准", "Reference"),
+    "instrument.day_offset": ("日", "d"),
     "instrument.A27": ("自动飞行目标选择器（MCP/FCU）", "Autoflight selector"),
     "instrument.A27.ias": ("空速", "Ias"),
     "instrument.A27.heading": ("航向", "Heading"),

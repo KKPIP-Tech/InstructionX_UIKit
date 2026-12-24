@@ -14,6 +14,7 @@ from .._instruments.bands import band_text, check_bands
 from .._instruments.indexed import IndexedSelection
 from .._instruments.radios import RadioTuner
 from .._instruments.intent import IntentEditor
+from .._instruments.zones import zone as _zone
 from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval
 from .._instruments.compass import Compass
@@ -1963,3 +1964,118 @@ class AutoflightSelector(IntentEditor, PanelInstrument):
                     label(p, cell.adjusted(0, 0, 0, -height*.6), self._text(text), "text.secondary", "sm")
                     label(p, cell.adjusted(0, height*.36, 0, 0), output, role, "title.sm", weight="medium")
         label(p, QRectF(4, area.bottom()-34, area.width()-8, 32), self._status(), "instrument.draft")
+
+
+class FlightLegProgress(DataInstrument):
+    """当前航段与预计到达。跨日差按到达读数的采集日和显示时区计算。"""
+
+    details_changed = Signal(bool, arguments=["expanded"])
+    _title = "A29"
+    _fields = {"start": "str", "end": "str", "track": "deg", "remaining": "nm", "total": "nm", "eta": "datetime", "reference": "str"}
+    _defaults = {"time_zone": "UTC", "show_progress": True}
+    _preferred = (628, 246)
+    _minimum = (260, 186)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._expanded = False
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        _zone(candidate["time_zone"])
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _progress(self):
+        remaining, total = (self._value(k, trusted=True) for k in ("remaining", "total"))
+        if (not total or remaining is None or not 0 <= remaining <= total
+                or not all(self._value(k, trusted=True) for k in ("start", "end"))):
+            return None
+        return 1-remaining/total
+
+    def _arrival(self, expanded):
+        when = self._value("eta")
+        if when is None:
+            return self._text(self.quality("eta"))
+        zone = _zone(self._config["time_zone"])
+        arrival = when.astimezone(zone)
+        sampled = self._channels.readings["eta"].sampled_at or self.data().meta.sampled_at
+        stamp = arrival.strftime("%Y-%m-%d %H:%M:%S %Z" if expanded else "%H:%M %Z")
+        if sampled is not None:
+            days = (arrival.date()-sampled.astimezone(zone).date()).days
+            if days:
+                stamp += f"  {days:+d} "+self._text("day_offset")
+        return stamp
+
+    def _format(self, field):
+        if field == "eta":
+            return self._arrival(self._expanded)
+        if field == "track" and self._value("track") is not None:
+            ref = self._value("reference", trusted=True)
+            own = self._channels.readings["track"].reference
+            if ref and (not own or own == ref):
+                return f"{round(self._value('track'))%360:03}"+self._unit(field)+" "+ref
+            return self._text("invalid")
+        return super()._format(field)
+
+    def _toggle(self):
+        self._expanded = not self._expanded
+        self._accessible()
+        self.update()
+        self.details_changed.emit(self._expanded)
+
+    def keyPressEvent(self, event):
+        if (event.key() in (Qt.Key_Return, Qt.Key_Enter) and not event.isAutoRepeat()
+                or event.key() == Qt.Key_Escape and self._expanded):
+            self._toggle()
+        else:
+            super().keyPressEvent(event)
+
+    def _endpoint(self):
+        return QRectF(self.width()*.66, 0, self.width()*.34, max(52, self.height()*.44))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._endpoint().contains(event.position()):
+            self._toggle()
+            return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        pad = T("layout.inset.pad_x")
+        rect = area.adjusted(pad, 0, -pad, 0)
+        wide = self.width() >= 440
+        line = QRectF(rect.x(), 4, rect.width(), 36)
+        for key, align in (("start", Qt.AlignLeft), ("end", Qt.AlignRight)):
+            top = line.adjusted(0, 0, -line.width()*.65, 0) if key == "start" else line.adjusted(
+                line.width()*.65, 0, 0, 0)
+            label(p, top, self._format(key), "instrument.selected" if key == "end" else "text.primary",
+                  "title.sm", weight="semibold", align=align)
+        progress = self._progress()
+        if progress is not None and self._config["show_progress"]:
+            label(p, line, f"{progress:.0%}", "instrument.actual", weight="medium")
+            if wide:
+                a, b = QPointF(rect.x()+18, rect.height()*.33), QPointF(rect.right()-18, rect.height()*.33)
+                mid = a+(b-a)*progress
+                p.setPen(pen("instrument.grid", 2, dashed=True))
+                p.drawLine(a, b)
+                p.setPen(pen("instrument.actual", 3))
+                p.drawLine(a, mid)
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(a, 6, 6)
+                marker(p, b-QPointF(0, 7), 180, 0, 7, hollow=True)
+                aircraft(p, mid, 16, 90)
+        h = rect.height()
+        top = h*.48 if wide else 42
+        count = 3 if wide else 2
+        width = rect.width()/count
+        for i, field in enumerate(("track", "remaining", "eta")[:count]):
+            cell = QRectF(rect.x()+i*width, top, width, min(76, (h-top)*.58))
+            readout(self, p, cell, field, wide=False, role="instrument.actual" if i == 1 else "text.primary",
+                    value=self._arrival(False) if field == "eta" else None)
+        stamp = self._arrival(True)
+        if not self._expanded and not wide:
+            stamp = self._name("eta")+"  "+self._arrival(False)
+        elif not self._expanded and self._value("eta"):
+            stamp = self._value("eta").astimezone(_zone(self._config["time_zone"])).strftime("%Y-%m-%d")
+        label(p, QRectF(rect.x(), h-44, rect.width(), 38), stamp,
+              "instrument.selected" if self._expanded else "text.secondary", weight="medium")

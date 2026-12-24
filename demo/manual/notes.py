@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "FlightLegProgress": {"details_changed": "点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。"},
     "AutoflightSelector": {"target_requested": "点击目标或用方向键修改草稿。回车发出模拟选择事件，等待宿主回报，拒绝或取消时还原。"},
     "TransponderPanel": {"code_requested": "点数位或用左右键定位，输入零至七。回车只发出模拟代码请求，按 Esc 恢复最近的确认值。"},
     "NavTuner": {"tune_requested": "点备频或用方向键逐档预览，回车发出模拟调谐请求。未获确认时，主用频率和台标均保持原样。"},

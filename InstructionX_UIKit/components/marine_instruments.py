@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
@@ -15,18 +13,10 @@ from .._instruments.indexed import IndexedSelection
 from .._instruments.channels import member, sequence
 from .._instruments.vectors import DirectionView, vessel
 from .._instruments.compass import Compass
+from .._instruments.zones import zone as _zone
 from .._instruments.drawing import arc, bearing_distance, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
 from ..theme import T
-
-
-def _zone(name):
-    if name in ("UTC", "local"):
-        return timezone.utc if name == "UTC" else None
-    try:
-        return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValueError("请指定本机可用时区、local 或 UTC") from exc
 
 
 class MarineHeading(Compass):

@@ -89,4 +89,7 @@ def alternatives(code, initial):
     if code == "A27":
         return (("改用马赫数", {"sel_ias": None, "sel_mach": .72}), ("航向过北", {"sel_hdg": 359}),
                 ("实测高度失效", {"alt": Reading(quality="invalid")}))
+    if code == "A29":
+        return (("切换航段", {"start": "BIRCH", "end": "DELTA", "remaining": 34, "total": 34,
+                         "track": 146, "eta": None}), ("到达终点", {"remaining": 0}))
     return ()
