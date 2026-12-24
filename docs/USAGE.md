@@ -2043,7 +2043,7 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 #### MapTransform · 外部图面配准
 
-`MapTransform.from_request(state)` 从视口的请求中提取图面标识、中心、逻辑尺寸、每逻辑像素米数、顺时针朝向、投影、基准、周期及带时区采样时刻。图源可用关键字补充实际的 `status`、`cycle`、`sampled_at` 与 `features`。只传入与成图时相符的参数。
+`MapTransform.from_request(state)` 从视口的请求中提取图面标识、中心、逻辑尺寸、每逻辑像素米数、顺时针朝向、投影、基准、周期及带时区采样时刻。图源可用关键字补充实际的 `status`、`cycle`、`sampled_at` 与 `features`。`revision` 是可选的视野版本，海图必须与请求载荷一致。只传入与成图时相符的参数。
 
 - `to_pixel((lat, lon))` 返回相对图面左上角的 `QPointF`，`to_geo(point)` 反查纬经度。地理基准为 WGS84，跨日期变更线取近侧。中心纬度须在南北纬 89.99 度以内。
 - `Equirectangular` 采用中心纬度为标准纬线的等距圆柱，`Mercator` 采用按中心纬度归一化的球面墨卡托，半径 6378137 米。仅供本地显示和拾取。其他投影、无效坐标及极点返回空，外部服务须先将数据投影到支持的图面。
