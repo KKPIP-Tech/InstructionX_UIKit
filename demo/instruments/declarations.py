@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "WindShiftHistory.set_data": "samples:{at:datetime, wind:deg, baseline:deg, tack:str}[], ref:str",
     "RaceStartLine.set_data": "port_end:point?, starboard_end:point?, bow:point, crossing:point?, start:datetime, now:datetime, delta:s?",
     "SailingPolar.set_data": "version:str, tws:kt, twa:deg, actual:kt, target:kt?, curve:{angle:deg, speed:kt}[]",
     "SailingLaylines.set_data": "target:point, port:point[], starboard:point[], port_at:datetime?, starboard_at:datetime?, model_at:datetime",

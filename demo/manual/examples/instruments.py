@@ -2330,3 +2330,25 @@ def race_start_line():
                        bow=(37.827, -122.399), crossing=(37.833, -122.396),
                        start=stamp+timedelta(seconds=112), now=stamp, delta=-8))
     return view
+
+
+def wind_shift_history():
+    """追踪真风相对移动基准的变化，区分短时风向摆动与船舶换舷事件。
+
+    拖动游标或用左右键回看各时刻的风向与受风舷，按 End 回到最新点。回看期间不停止接收数据。
+
+    跨北计算相邻风向变化时取最短角差，换舷事件与风向变化分开标注。
+    """
+    from datetime import datetime, timedelta, timezone
+    from math import sin
+    from InstructionX_UIKit.components import WindShiftHistory
+
+    view = WindShiftHistory()
+    view.resize(680, 324)
+    view.set_config(window_min=15, show_tacks=True)
+    stamp = datetime(2026, 6, 12, 14, 17, tzinfo=timezone.utc)
+    rows = [dict(at=stamp+timedelta(seconds=i*10), wind=(4*sin(i/9)+2*sin(i/3)+359)%360,
+                 baseline=(1.6*sin(i/13)+359)%360, tack="port" if 30 <= i < 60 else "starboard")
+            for i in range(91)]
+    view.set_data(dict(samples=rows, ref="T"))
+    return view

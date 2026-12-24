@@ -5130,3 +5130,226 @@ class RaceStartLine(DataInstrument):
                   "display" if wide and h >= 56 else "title.md", weight="semibold")
         if self._selection:
             label(p, QRectF(4, area.bottom()-36, area.width()-8, 30), self._selection_text(), "focus", "sm")
+
+
+class WindShiftHistory(SampleCurve, DataInstrument):
+    """风向与基准分别跨北展开。回看以 UTC 样本时刻定位，仍接受后续整批读数。"""
+
+    sample_selected = Signal(int, arguments=["index"])
+    _title = "M40"
+    _fields = {"samples": "record[]", "ref": "str"}
+    _defaults = {"window_min": 15, "show_tacks": True}
+    _limits = {"window_min": (.001, 1440*31)}
+    _track = False
+    _minimum = (268, 224)
+    _preferred = (680, 320)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._all = {}
+        self._pinned = None
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, options):
+        pass
+
+    def _configured(self, previous):
+        self._window()
+
+    def _changed(self, previous):
+        ref = self._value("ref", trusted=True)
+        if ref != self._identity:
+            self._pinned = None
+        self._identity = ref
+        rows = {}
+        now = self._now()
+        last = wind = base = None
+        for i, row in enumerate(sequence(self._value("samples", trusted=True))):
+            if not isinstance(row, Mapping):
+                continue
+            at = member(row.get("at"), "datetime", now, trusted=True)[0]
+            if at is None:
+                continue
+            stamp = at.astimezone(timezone.utc)
+            if last is not None and stamp <= last:
+                continue
+            last = stamp
+
+            def angle(field, prior):
+                item = row.get(field)
+                value = member(item, "deg", now, trusted=True)[0]
+                if ref in ("T", "M") and value is not None and getattr(item, "reference", "") in ("", ref):
+                    return value % 360 if prior is None else prior+delta(value, prior)
+
+            w = angle("wind", wind if wind is not None else base)
+            b = angle("baseline", base if base is not None else w)
+            wind = w if w is not None else wind
+            base = b if b is not None else base
+            side = member(row.get("tack"), "str", now, trusted=True)[0]
+            rows[i] = (stamp.timestamp(), w, b, stamp, side if side in ("port", "starboard") else None)
+        self._all = rows
+        self._window()
+
+    def _window(self):
+        self._selected = next((i for i, row in self._all.items() if row[3] == self._pinned), None)
+        if self._selected is None:
+            self._pinned = None
+            self._selected = next(reversed(self._all), None)
+        self._points = {}
+        if self._all:
+            span = self._config["window_min"]*60
+            start = min(self._all[self._selected][0], self._all[next(reversed(self._all))][0]-span)
+            self._points = {i: row for i, row in self._all.items()
+                            if start <= row[0] <= start+span or i == self._selected}
+        self._accessible()
+
+    def _choose(self, index, live=False):
+        if index not in self._all:
+            return
+        stamp = None if live else self._all[index][3]
+        if stamp == self._pinned:
+            return
+        self._pinned = stamp
+        self._window()
+        self.update()
+        self.sample_selected.emit(index)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if self._all and not self._details and key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End):
+            keys = tuple(self._all)
+            i = keys.index(self._selected)
+            if key == Qt.Key_End:
+                self._choose(keys[-1], live=True)
+            elif key == Qt.Key_Home:
+                self._choose(keys[0])
+            else:
+                self._choose(keys[max(0, min(len(keys)-1, i+(1 if key == Qt.Key_Right else -1)))])
+            return
+        super().keyPressEvent(event)
+
+    def _plot(self):
+        return QRectF(self.rect()).adjusted(50, 54, -26, -108 if self._config["show_tacks"] else -78)
+
+    def _difference(self):
+        if self._selected in self._all:
+            _, w, b, _, _ = self._all[self._selected]
+            if w is not None and b is not None:
+                return delta(w, b)
+
+    def _degree(self, value):
+        return (f"{round(value)%360:03d}"+self._text("unit.deg", "°")
+                if value is not None else self._text("blank"))
+
+    def _changes(self):
+        prior = None
+        for i, row in self._points.items():
+            if (prior is not None and i == prior+1 and row[4] and self._points[prior][4]
+                    and row[4] != self._points[prior][4]):
+                yield i
+            prior = i
+
+    def _side(self, row):
+        return self._text("M37."+row[4]) if row[4] else self._text("unknown")
+
+    def _legend(self):
+        ref = self._identity if self._identity in ("T", "M") else self._text("ref_mismatch")
+        return self._text("shift_direction")+" "+ref, self._text("shift_baseline")
+
+    def _sample_text(self):
+        if self._selected is None:
+            return self._text("empty" if self.quality("samples") == "valid" else self.quality("samples"))
+        row = self._all[self._selected]
+        diff = self._difference()
+        text = self._text("blank") if diff is None else f"{diff:+.1f}"+self._text("unit.deg", "°")
+        return "   ·   ".join((row[3].strftime("%H:%M:%S"), text, self._side(row)))
+
+    def _summary(self):
+        if self._selected is None:
+            return self._sample_text()
+        row = self._all[self._selected]
+        a, b = self._legend()
+        return "  ·  ".join((a+" "+self._degree(row[1]), b+" "+self._degree(row[2]), self._sample_text()))
+
+    def _tacks(self, p, box):
+        changes = set(self._changes())
+        start = None
+        for i, row in self._points.items():
+            if start is not None and (i != last+1 or row[4] != self._points[start][4]):
+                self._band(p, box, start, row[0] if i == last+1 else self._points[last][0])
+                start = None
+            if start is None:
+                start = i
+            last = i
+            if i in changes:
+                x = self._x(row[0])
+                p.setPen(pen("text.secondary", dashed=True))
+                p.drawLine(QPointF(x, box.y()), QPointF(x, box.bottom()))
+                marker(p, QPointF(x, box.y()-8), 0, -4, 4, hollow=True, role="text.primary")
+        if start is not None:
+            self._band(p, box, start, self._points[last][0])
+
+    def _band(self, p, box, start, end):
+        row = self._points[start]
+        x = self._x(row[0])
+        color = {"port": "danger", "starboard": "success"}.get(row[4], "text.secondary")
+        bar = QRectF(x, box.bottom()+10, self._x(end)-x, 24)
+        p.fillRect(bar, ink(color, .15))
+        if bar.width() >= 52:
+            label(p, bar, self._side(row), color, "sm", weight="medium")
+
+    def _draw(self, p, area):
+        if not self._points:
+            label(p, area, self._sample_text(), "text.secondary")
+            return
+        a, b = self._legend()
+        rows = tuple(self._points.values())
+        box = self._plot()
+        for i, role in enumerate(("instrument.actual", "instrument.selected")):
+            value = self._all[self._selected][i+1]
+            label(p, QRectF(6+i*area.width()*.34, 1, area.width()*.34, 30),
+                  (a, b)[i]+"  "+self._degree(value), role, "sm", weight="semibold")
+        live = self._text("shift_review" if self._pinned else "shift_latest")
+        label(p, QRectF(area.width()*.7, 1, area.width()*.28, 30), live+"  "+self._text("unit.utc", "UTC"),
+              "text.secondary", "sm", align=Qt.AlignRight)
+        values = [v for row in rows for v in row[1:3] if v is not None]
+        low, high = (min(values)-1, max(values)+1) if values else (-1, 1)
+
+        def y(v):
+            return box.bottom()-box.height()*(v-low)/(high-low)
+
+        count = 4 if box.height() > 132 else 2
+        for i in range(count+1):
+            value = low+(high-low)*i/count
+            p.setPen(pen("instrument.grid", dashed=True, opacity=.52))
+            p.drawLine(QPointF(box.x(), y(value)), QPointF(box.right(), y(value)))
+            label(p, QRectF(2, y(value)-11, box.x()-8, 22), self._degree(value), "text.secondary", "sm")
+        if self._config["show_tacks"]:
+            self._tacks(p, box)
+        for column, role in ((2, "instrument.selected"), (1, "instrument.actual")):
+            p.setPen(pen(role, 2.5 if column == 1 else 1.5))
+            prior = point = None
+            for i, row in self._points.items():
+                if row[column] is None:
+                    prior = None
+                    continue
+                pt = QPointF(self._x(row[0]), y(row[column]))
+                if prior is not None and i == prior+1:
+                    p.drawLine(point, pt)
+                p.drawPoint(pt)
+                prior, point = i, pt
+        for row in (rows[0], rows[-1]) if len(rows) > 1 else rows:
+            label(p, QRectF(self._x(row[0])-25, box.bottom()+(36 if self._config["show_tacks"] else 8), 50, 22),
+                  row[3].strftime("%H:%M"), "text.secondary", "sm")
+        current = self._points[self._selected]
+        x = self._x(current[0])
+        p.setPen(pen("text.primary", 1.5))
+        p.drawLine(QPointF(x, box.y()), QPointF(x, box.bottom()))
+        if current[1] is not None:
+            p.setBrush(ink("bg.base"))
+            p.drawEllipse(disc(QPointF(x, y(current[1])), 4))
+        if self._config["show_tacks"]:
+            last = next((i for i in reversed(tuple(self._changes())) if i <= self._selected), None)
+            if last is not None and box.width() >= 176:
+                event = self._text("shift_tack")+"  "+self._points[last][3].strftime("%H:%M")
+                label(p, QRectF(box.x()+28, box.bottom()+36, box.width()-56, 22), event, "text.secondary", "sm")
+        label(p, QRectF(4, area.bottom()-44, area.width()-8, 38), self._sample_text(), weight="semibold")
