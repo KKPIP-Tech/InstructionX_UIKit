@@ -127,7 +127,40 @@ def check_a48():
     print("[通过] A48 遥测与控制链路（C2）")
 
 
+def check_a49():
+    page = _create("A49")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.details_changed.connect(events.append)
+    view.set_expanded(False)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._symbol().toPoint())
+    assert view.is_expanded() and events[-1]
+    assert "H1" in view._caption() and view._reading("relative_alt").startswith("+82")
+    lab.choices.setCurrentIndex(1)
+    assert view._symbol() is None and not view.is_expanded() and view._bearing() is None
+    QTest.keyClick(view, Qt.Key_Return)
+    assert not view.is_expanded()
+    lab.choices.setCurrentIndex(2)
+    assert view._reading("relative_alt").startswith("-12") and "H1" not in view._summary()
+    assert view._symbol().x() < view._layout()[0].x()
+    lab.choices.setCurrentIndex(3)
+    assert view._symbol() is None and view._bearing() is None
+    view.set_config(orientation="reference_up")
+    assert view._bearing() == 46
+    lab.choices.setCurrentIndex(4)
+    assert view._reading("relative_alt") == view._text("ref_mismatch")
+    view.set_data(dict(view.data(), distance=0, bearing=None))
+    assert view._symbol() == view._layout()[0] and not grab(view).isNull()
+    delete(page)
+    print("[通过] A49 返航点相对位置（HOME）")
+
+
 def main():
+    check_a49()
     check_a48()
     check_a47()
     check_a46()
