@@ -381,6 +381,10 @@ def verify_layers(ids):
             wait_for_scene(lambda: live.seconds > 0, code+" 图层开始运行")
             live.pause()
             read_edit = None
+            if code == "R16":
+                surface = view.map_transform()
+                QTest.keyClick(view, Qt.Key_Tab)
+                assert layer._selected == 6 and layer._ready()
             if code in ("R04", "R18", "R19"):
                 original = layer.data()
                 if code == "R04":
@@ -421,6 +425,9 @@ def verify_layers(ids):
                 if code == "M16":
                     assert layer.data()["initial"] == (37.785, -122.419)
                     assert layer.data()["updated_at"] > layer.data()["at"]
+                if code == "R16":
+                    assert layer._selected == 6 and layer._ready() and view.viewport_revision() == 8
+                    assert view.map_transform() is surface and view.project(view.view_state()["own"])
                 if code == "R17":
                     assert live._build(t+4)["points"][1] == layer.data()["points"][0]
                 if code == "R11":
@@ -436,9 +443,18 @@ def verify_layers(ids):
             assert changed, (code, "附属图层画面未变化")
             if (choice := section.findChild(ComboBox)) is not None:
                 choice.setCurrentIndex(1)
-                assert live.manual
-                live.toggle.click()
-                assert live.running and choice.currentIndex() == 0
+                if code == "R16":
+                    # 本船独立于图源。后台更新位置不能替代图源确认或冲掉待更新标志。
+                    live.toggle.click()
+                    live._publish(live._build(1.))
+                    assert not layer._ready() and choice.currentIndex() == 1
+                    choice.setCurrentIndex(2)
+                    live._publish(live._build(2.))
+                    assert layer._ready() and layer._value("effective") == 15
+                else:
+                    assert live.manual
+                    live.toggle.click()
+                    assert live.running and choice.currentIndex() == 0
             section.hide()
             assert not live._timer.isActive()
             delete(section)
@@ -451,7 +467,7 @@ def check_flight_layers():
 
 
 def check_sea_layers():
-    verify_layers("R03 R04 R11 R17 R18 R19 M16 M37 R08")
+    verify_layers("R03 R04 R11 R16 R17 R18 R19 M16 M37 R08")
 
 
 def check_preview():
@@ -463,7 +479,7 @@ def check_preview():
     for host in {item[0] for item in MOUNTS.values()}:
         for _, _, _, lesson in attached(host):
             books[lesson.build.__name__] = lesson
-    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01 R16 R10".split())
+    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01 R10".split())
     assert len(codes()) == 144 and len(set(codes().values())) == 144
     for key, code in codes().items():
         preview = books[key].window()
@@ -545,7 +561,7 @@ def check_copied_scripts():
         delete(window)
         QApplication.processEvents()
         count += 1
-    assert count == 127
+    assert count == 128
     print("[通过]", count, "份完整脚本直接运行、推进连续输入、重播和离开休眠")
 
 
