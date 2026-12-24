@@ -208,7 +208,49 @@ def check_m35():
     print("[通过] M35 波高、波向与周期")
 
 
+def check_m37():
+    from InstructionX_UIKit.components import SailingLaylines
+    page = _create("R14")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(SailingLaylines)
+    view = layer.parent()
+    page.ensureWidgetVisible(view)
+    QApplication.processEvents()
+    events = []
+    layer.tack_selected.connect(events.append)
+    payload = dict(layer.data())
+    snapshot = view.view_state()
+    target, paths = layer._geometry()
+    assert set(paths) == {"port", "starboard"} and target == view.project(payload["target"])
+    assert all(37.04 <= lat <= 38.55 and -123.20 <= lon <= -121.55
+               for path in layer._paths().values() for lat, lon in path)
+    QTest.mouseClick(view, Qt.LeftButton, pos=paths["starboard"][-2].toPoint())
+    assert events == ["starboard"] and view._inspected is None
+    QTest.keyClick(view, Qt.Key_Left)
+    assert layer._selected == "port" and "14:38 UTC" in layer._summary()
+    layer.set_config(time_zone="UTC-07:00")
+    assert "07:38" in layer._summary()
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not layer._selected
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["starboard", "port", "starboard"] and view.view_state() is snapshot
+    layer.set_data(payload | {"starboard": [payload["starboard"][0], Reading(payload["starboard"][1], ttl_s=0)]})
+    assert set(layer._geometry()[1]) == {"port"} and not layer._selected
+    layer.set_data(payload | {"model_at": Reading(payload["model_at"], ttl_s=0)})
+    assert layer._geometry() == (target, {}) and not grab(view).isNull()
+    layer.set_data(payload | {"target": Reading(payload["target"], reference="LOCAL")})
+    assert layer._geometry() == (None, {})
+    layer.set_data(payload)
+    view.set_provider(None)
+    assert layer._geometry() == (None, {})
+    delete(page)
+    print("[通过] M37 左右舷换舷线（Laylines）")
+
+
 def main():
+    check_m37()
     check_m35()
     check_m30()
     check_m24()
