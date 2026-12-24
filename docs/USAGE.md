@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、75 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、76 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、113 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、114 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1391,6 +1391,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `cursor_moved(bearing: float, distance_nm: float)`。点选或用方向键移动游标，显示方位和距离。可切换已接收的水平与垂直切片，切换不启动发射。
 
 同形矩阵按方位束、距离门排列。`set_slice(projection, payload)` 向指定切片发布一帧，H 与 V 切到 `horizontal`、`vertical`。`set_cursor(angle, distance_nm)` 设定观测位置，`gate_at` 返回等级，缺测为 −1，遮蔽为 −2，超域或待机为 `None`。
+
+#### MarineRadar · 船用导航雷达 PPI（R02）
+
+以本船为量测原点，对照雷达回波、船首方向以及独立的船舶目标。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `scan_id:str, range:nm, own:point?, heading:deg?, reference:str, intensity:int[][], valid:bool[][]`。
+- 用 `set_config(orientation="north", motion="relative", ring_step_nm=2)` 配置显示。
+- `view_changed(orientation: str, range_nm: float)`。按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。
+
+`set_view_state({"orientation": "heading", "range_nm": 6})` 调整视口。`project` 与 `unproject` 在真方位、海里和逻辑像素间转换。`geographic_available()` 标识能否叠加地理目标。`set_cursor` 按真方位放置量测点。按 N、H 切换朝向，加减键或滚轮缩放，Home 复位。
 
 ## 5. 布局用法
 

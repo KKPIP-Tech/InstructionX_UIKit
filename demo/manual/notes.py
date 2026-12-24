@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MarineRadar": {"view_changed": "按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。"},
     "WeatherRadar": {"cursor_moved": "点选或用方向键移动游标，显示方位和距离。可切换已接收的水平与垂直切片，切换不启动发射。"},
     "RudderAngle": {"rudder_changed": "以左右键或点击舵号切换查看通道，始终显示当前舵号。拖动刻度不会改变舵令。"},
     "MarineHeading": {"source_inspected": "点击读数或聚焦后按左右键查看对应来源，基准不同则隐藏夹角。操作不切换主罗经。"},

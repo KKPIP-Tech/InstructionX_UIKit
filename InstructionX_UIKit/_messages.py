@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R02": ("船用导航雷达 PPI", "Marine radar"),
+    "instrument.R02.scan_id": ("扫描", "Scan id"),
+    "instrument.R02.range": ("量程", "Range"),
+    "instrument.R02.own": ("本船位置", "Own"),
+    "instrument.R02.heading": ("船首向", "Heading"),
+    "instrument.R02.reference": ("北向基准", "Reference"),
+    "instrument.R02.intensity": ("回波", "Intensity"),
+    "instrument.R02.valid": ("有效掩码", "Valid"),
+    "instrument.north_up": ("北向上", "North up"),
+    "instrument.heading_up": ("艏向上", "Head up"),
+    "instrument.relative": ("相对运动", "Relative"),
+    "instrument.true_motion": ("真运动", "True motion"),
+    "instrument.motion": ("运动", "Motion"),
+    "instrument.no_position": ("无本船位置", "Position unavailable"),
+    "instrument.azimuth_unknown": ("缺少艏向基准", "Heading unavailable"),
     "instrument.R01": ("机载气象雷达 WX", "Weather radar"),
     "instrument.R01.scan_id": ("扫描", "Scan id"),
     "instrument.R01.range": ("量程", "Range"),
