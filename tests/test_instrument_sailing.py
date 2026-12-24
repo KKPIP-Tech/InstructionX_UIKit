@@ -285,7 +285,46 @@ def check_m38():
     print("[通过] M38 船速极图与目标船速")
 
 
+def check_m39():
+    page = _create("M39")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.end_selected.connect(events.append)
+    snapshot = view.data()
+    assert view._values()[0][1] == "01:52" and view._values()[1][1] == "01:44"
+    assert view._late() == -8 and view._values()[2][0] == view._text("race_early")
+    pt = view._positions()["port_end"].toPoint()
+    QTest.mousePress(view, Qt.LeftButton, pos=pt)
+    QTest.mouseMove(view, pos=pt+QPoint(34, 12))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=pt+QPoint(34, 12))
+    assert events == ["port"] and view.data() is snapshot
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events[-1] == "starboard" and "122.387" in view._selection_text()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert "122.396" in view._selection_text()
+    view.set_config(positive="early")
+    assert view._late() == 8 and view._values()[2][0] == view._text("race_late")
+    view.set_config(positive="late")
+    lab.choices.setCurrentIndex(1)
+    assert view._remaining() == -2 and view._values()[0][1] == "−00:02"
+    lab.choices.setCurrentIndex(2)
+    assert "crossing" not in view._positions() and view._late() is None and view._remaining() == 112
+    lab.choices.setCurrentIndex(3)
+    assert view._values()[2][0] == view._text("race_exact")
+    lab.choices.setCurrentIndex(4)
+    assert "crossing" not in view._positions() and view._late() == -8
+    view.set_data(dict(snapshot, bow=Reading(snapshot["bow"], reference="LOCAL")))
+    assert view._late() is None and "crossing" not in view._positions()
+    delete(page)
+    print("[通过] M39 起航线与到线时间差")
+
+
 def main():
+    check_m39()
     check_m38()
     check_m37()
     check_m35()
