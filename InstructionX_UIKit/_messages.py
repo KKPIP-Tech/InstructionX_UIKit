@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A41": ("飞行操纵面监视（F/CTL）", "Flight control surfaces"),
+    "instrument.A41.ids": ("操纵面", "Ids"),
+    "instrument.A41.ordered": ("指令", "Ordered"),
+    "instrument.A41.actual": ("实测", "Actual"),
+    "instrument.A41.available": ("可用", "Available"),
+    "instrument.trailing_down": ("后缘向下为正", "Trailing edge down is positive"),
+    "instrument.trailing_up": ("后缘向上为正", "Trailing edge up is positive"),
     "instrument.R03": ("AIS 与雷达跟踪目标", "AIS and radar targets"),
     "instrument.R03.tracks": ("目标列表", "Tracks"),
     "instrument.R03.source": ("目标来源", "Source"),

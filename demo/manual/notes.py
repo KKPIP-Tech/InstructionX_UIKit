@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "FlightControlSurfaces": {"selection_changed": "点击操纵面或按上下键选行，机形与数据行同步高亮。按回车展开该通道来源，无法拖动翼面。"},
     "BridgeDisplay": {"target_selected": "用户选择目标时发出同一来源与目标编号，供外部目标卡同步。"},
     "EngineAlertDisplay": {"alert_selected": "通过点选或回车打开一条事件，只通知事件编号，不提交任何确认。"},
     "NavigationDisplay": {"waypoint_selected": "滚轮改量程，方向键选航点，回车展开详情。切换朝向仅改变当前视图，航段激活状态由宿主提供。"},

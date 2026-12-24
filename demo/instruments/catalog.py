@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A41": ("flight_control_surfaces", "FlightControlSurfaces", "飞行操纵面监视（F/CTL）", ("A30", "A39")),
     "B10": ("bridge_display", "BridgeDisplay", "综合驾驶台", ("B03", "R02", "R03", "R14", "C02")),
     "B08": ("engine_alert_display", "EngineAlertDisplay", "发动机与机组告警显示", ("A10", "C02")),
     "B04": ("navigation_display", "NavigationDisplay", "导航显示 ND", ("A07", "A29", "R24", "R01", "R06", "A05")),
