@@ -13,7 +13,8 @@ from .._instruments.channels import Channels, finite, matches
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.echo import PolarView
 from .._instruments.model import EchoFrame, TargetBatch, ViewState, DataMap
-from .._instruments.base import Instrument
+from .._instruments.base import Instrument, DataInstrument
+from .._instruments.readouts import readout
 from .._instruments.layers import DataLayer, Layer, LayerHost
 from .._instruments.targets import TargetStore
 from .._instruments.radar import Radar
@@ -1066,3 +1067,98 @@ class BearingRangeTool(DataLayer):
             elif key == self._current:
                 p.fillRect(footer, ink("bg.base"))
                 label(p, footer, self._report(key), role, "sm")
+
+
+class VesselTargetCard(DataInstrument):
+    """单个船舶目标的上游观测与会遇预测。切换来源时不沿用旧预测。"""
+
+    source_selected = Signal(str, str, arguments=["track_id", "source"])
+    _title = "R05"
+    _fields = {"source": "str", "track_id": "str", "bearing": "deg", "distance": "nm", "cpa": "nm?", "tcpa": "s?", "age": "s"}
+    _defaults = {"time_unit": "min", "bearing_ref": "T", "digits": 2, "sources": ()}
+    _limits = {"digits": (0, 5)}
+    _choices = {"time_unit": ("s", "min"), "bearing_ref": ("T", "R", "M")}
+    _preferred = (480, 234)
+    _minimum = (240, 202)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._return_source = None
+        super().__init__(parent, clock=clock)
+
+    def _changed(self, previous):
+        if self._return_source and self._return_source[0] != self._value("track_id"):
+            self._return_source = None
+
+    def _validate_config(self, candidate):
+        sources = candidate["sources"]
+        if (type(candidate["digits"]) is not int or not isinstance(sources, tuple)
+                or not all(isinstance(k, str) and k for k in sources) or len(set(sources)) != len(sources)):
+            raise ValueError("请提供唯一的来源名称和整数小数位")
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None:
+            if field in ("cpa", "tcpa") and self.quality(field) == "missing":
+                return self._text("no_prediction")
+            return super()._format(field)
+        if field in ("distance", "cpa"):
+            return f"{value:.{self._config['digits']}f} {self._unit(field)}"
+        if field == "tcpa":
+            if value < 0:
+                return self._text("passed")
+            unit = self._config["time_unit"]
+            return f"{value/(60 if unit == 'min' else 1):g} " + self._text("unit."+unit)
+        if field == "bearing":
+            ref = self._config["bearing_ref"]
+            return f"{round(value)%360:03d}{self._unit(field)} " + self._text("ref."+ref, ref)
+        return super()._format(field)
+
+    def _switch(self, direction):
+        track, source = self._value("track_id"), self._value("source")
+        options = self._config["sources"]
+        if not track or not source or len(options) < 2 or source not in options:
+            return
+        target = options[(options.index(source) + direction) % len(options)]
+        if self._return_source is None:
+            self._return_source = (track, source)
+        self.source_selected.emit(track, target)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self._return_source and not self._details:
+            original, self._return_source = self._return_source, None
+            if original[1] != self._value("source"):
+                self.source_selected.emit(*original)
+        elif event.key() in (Qt.Key_Left, Qt.Key_Right) and not self._details:
+            if not event.isAutoRepeat():
+                self._switch(1 if event.key() == Qt.Key_Right else -1)
+        else:
+            super().keyPressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton and event.position().y() <= self._hit_size()+8:
+            self._switch(1)
+        else:
+            super().mouseReleaseEvent(event)
+
+    def _draw(self, p, area):
+        gap = T("layout.gutter")
+        line = self._hit_size()
+        head = QRectF(gap, 4, area.width()-2*gap, line)
+        info = self._format("source")+"   /   "+self._format("track_id")
+        age = self._name("age")+"  "+self._format("age")
+        label(p, head.adjusted(0, 0, -92, 0), info, "instrument.actual", "title.sm", align=Qt.AlignLeft,
+              weight="semibold")
+        label(p, head, age, "text.secondary", "sm", align=Qt.AlignRight)
+        p.setPen(pen("border"))
+        p.drawLine(head.bottomLeft(), head.bottomRight())
+        h = (area.height()-head.bottom()-4)/2
+        for i, field in enumerate(("bearing", "distance", "cpa", "tcpa")):
+            cell = QRectF(i%2 * area.width()/2+4, head.bottom()+i//2*h, area.width()/2-8, h)
+            role = "instrument.selected" if i >= 2 else "text.primary"
+            if field in ("cpa", "tcpa") and self.quality(field) == "missing":
+                label(p, cell.adjusted(6, 0, -6, -h/2), self._name(field), "text.secondary", "sm",
+                      align=Qt.AlignLeft)
+                label(p, cell.adjusted(6, h*.4, -6, 0), self._format(field), "text.secondary",
+                      align=Qt.AlignLeft)
+            else:
+                readout(self, p, cell, field, role=role)

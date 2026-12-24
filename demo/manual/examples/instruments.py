@@ -284,3 +284,26 @@ def steering_mode():
                    "active_target": 90, "target_type": "HDG_T",
                    "feedback_at": datetime(2026, 1, 1, 14, 32, 8, tzinfo=timezone.utc)})
     return view
+
+
+def vessel_target_card():
+    """查看一艘选中船舶的来源、距离及外部提供的最近会遇数据，识别陈旧报告。
+
+    点击或用左右键在同一目标的来源间切换，Esc 返回。新目标未带预测时立即清除旧预测区。
+
+    CPA/TCPA 仅展示上游结果。无预测、已过最近点、零值分开。
+    """
+    from InstructionX_UIKit.components import VesselTargetCard
+
+    view = VesselTargetCard()
+    view.resize(580, 250)
+    view.set_config(time_unit="min", bearing_ref="T", digits=2, sources=("AIS", "TT"))
+    def display(track_id, source):
+        data = {"source": source, "track_id": track_id, "bearing": 42, "distance": 3.6, "age": 3}
+        if source == "AIS":
+            data.update(cpa=0.8, tcpa=720)
+        view.set_data(data)
+
+    view.source_selected.connect(display)
+    display("V17", "AIS")
+    return view
