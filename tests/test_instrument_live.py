@@ -198,7 +198,47 @@ def check_sonar_history():
     print("[通过] 三种声呐逐帧重叠采样与掩码、冻结窗口、最新帧和手工选点")
 
 
+def check_avionics():
+    from math import hypot
+    from InstructionX_UIKit._instruments.geo import east_north
+
+    for code in ("B06", "B14", "R12", "B13"):
+        page, live = open_demo(code)
+        w = live.view
+        old = w._channels.packet
+        wait_for_scene(lambda: old != w._channels.packet, code+" 新位姿")
+        if code == "R12":
+            assert w.is_registered() and w.view_state()["pose_at"] > old["pose_at"]
+        if code == "B06":
+            assert w.projection_ready() and w._director() and w._vector()
+            page.instrument_lab.choices.setCurrentIndex(1)
+            assert not live.running and not w.projection_ready()
+            live.restart.click()
+            assert w.projection_ready()
+        if code == "B13":
+            fixed = w._home_point()
+            assert fixed is not None and w._map.map_transform()
+            wait_for_scene(lambda: w.frame()["path"] != old["path"], "追加实际轨迹")
+            assert hypot(*east_north(fixed, w._home_point())) < .1
+            for time in (0., 3., 10., 3600., 86400.):
+                sample = live._build(time)
+                assert len(sample["path"]) <= 40
+                assert all(37.04 <= lat <= 38.55 and -123.2 <= lon <= -121.55 for lat, lon in sample["path"])
+            w.select_vehicle("U12")
+            assert not live._timer.isActive() and w.frame() is None and not live.isEnabled()
+            wait_for_scene(lambda: w.frame() is not None and live.seconds > 0, "切至第二架载具")
+            assert w.frame()["vehicle"] == "U12" and len(w.frame()["link"]["age"]) == 1
+            assert w._map.map_transform().surface_id == "U12"
+            live.toggle.click()
+            w.select_vehicle("U07")
+            wait_for_scene(lambda: w.frame() is not None, "切回并保持手动暂停")
+            assert not live.running and w.frame()["vehicle"] == "U07"
+        delete(page)
+    print("[通过] 视景、平视指引、悬停与返航点配准，载具切换隔离")
+
+
 def main():
+    check_avionics()
     check_sonar_history()
     check_sweeps()
     check_inputs()
