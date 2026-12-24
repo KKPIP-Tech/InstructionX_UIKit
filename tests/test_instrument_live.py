@@ -275,7 +275,26 @@ def check_flight_channels():
     check_family("A09 A10 A11 A12 A14 A15 A16 A17 A19 A20 A22 A28 A29 A30 A31 A32 A33 A34 A35 A36 A37 A38 A39 A40 A41 A42 A43 A44 A45 A46 A47 A48 A49 A50")
 
 
+def check_sailing_channels():
+    check_family("M07 M08 M09 M10 M12 M13 M14 M15 M32 M33 M34 M35 M36 M38 M39 M40 M46")
+    from demo.instruments.live_sailing import route, sailing
+    from demo.manual.examples import lessons
+
+    anchor = lessons()["anchor_watch_plot"].build()
+    watch = route("M15", anchor.data(), 3600.)
+    assert len(watch["track"]) == 25
+    assert all(37.04 <= item["pos"][0] <= 38.55 and -123.2 <= item["pos"][1] <= -121.55
+               for item in watch["track"])
+    delete(anchor)
+    wind = lessons()["wind_shift_history"].build()
+    a, b = (sailing("M40", wind.data(), t) for t in (3600., 3600.25))
+    assert len(a["samples"]) == len(b["samples"]) == 91
+    assert a["samples"][1:] == b["samples"][:-1]
+    delete(wind)
+
+
 def main():
+    check_sailing_channels()
     check_flight_channels()
     check_avionics()
     check_sonar_history()
