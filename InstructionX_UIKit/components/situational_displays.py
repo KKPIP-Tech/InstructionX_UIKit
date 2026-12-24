@@ -12,6 +12,8 @@ from PySide6.QtGui import QPainterPath, QPolygonF, QRegion
 
 from .._instruments.base import DataInstrument
 from .._instruments.surface import ExternalView
+from .._instruments.viewport import LayeredViewport
+from .._instruments.vision import ProjectedScene, raster_scene
 from .._instruments.readouts import readout, split
 from .._instruments.channels import Channels, finite, member, sequence
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar
@@ -3016,7 +3018,7 @@ class RadarZoneLayer(DataLayer):
         label(p, foot, self._summary(), "instrument.draft" if self._draft else "text.primary", "sm")
 
 
-class SyntheticVisionView(ExternalView):
+class SyntheticVisionView(LayeredViewport, ExternalView):
     """外部合成视景与独立姿态。按同一份视场、位姿和设备像素比验证画面。"""
 
     registration_changed = Signal(bool, arguments=["registered"])
@@ -3034,6 +3036,35 @@ class SyntheticVisionView(ExternalView):
         self._announced = False
         self._read_registration = False
         super().__init__(parent, clock=clock)
+
+    def _create_viewport(self):
+        from .._instruments.vision_canvas import SceneSurface
+        return SceneSurface(self)
+
+    def _invalidate(self, *args):
+        if getattr(self, "_viewport", None) is not None:
+            self._viewport.setFillColor(ink("bg.base"))
+        super()._invalidate(*args)
+
+    def _projected_scene(self):
+        if self._aligned and not self._details and self.isEnabled() and isinstance(self._surface, ProjectedScene):
+            return self._surface
+
+    def _scene_tint(self):
+        return None
+
+    def _use_software(self):
+        if isinstance(self._surface, ProjectedScene):
+            self._surface = raster_scene(self._surface)
+
+    def _paint_scene(self, p, face):
+        if self._viewport is not None and self._projected_scene() is not None:
+            return False
+        image = self._surface
+        if isinstance(image, ProjectedScene):
+            image = raster_scene(image)
+        p.drawImage(face, image)
+        return True
 
     def is_registered(self) -> bool:
         """当前画面已通过配准，且视景层可见。"""
@@ -3088,11 +3119,10 @@ class SyntheticVisionView(ExternalView):
         return ViewState(state), None
 
     def _prepare_surface(self, state, surface):
-        from .._instruments.vision import ProjectedScene, raster_scene
         if isinstance(surface, ProjectedScene):
             if surface.size != state["size"] or abs(surface.dpr - state["dpr"]) > .001:
                 raise ValueError("投影视景与请求尺寸不匹配")
-            return raster_scene(surface)
+            return raster_scene(surface) if self._viewport is None else surface
         return super()._prepare_surface(state, surface)
 
     def _validate_surface(self, state, registration):
@@ -3128,6 +3158,8 @@ class SyntheticVisionView(ExternalView):
 
     def _surface_changed(self):
         self._aligned = self._surface is not None and self._surface_status == "ok"
+        if self._viewport is not None:
+            self._viewport.painted_scene = None
         if not self._refreshing_scene and self._announced != self._aligned:
             self._announced = self._aligned
             self.registration_changed.emit(self._aligned)
@@ -3182,7 +3214,7 @@ class SyntheticVisionView(ExternalView):
         pose = self._pose()
         with clipped(p, face):
             if self._aligned:
-                p.drawImage(face, self._surface)
+                self._paint_scene(p, face)
             elif pose and self._config["fallback"] == "attitude":
                 self._attitude(p, face, *pose)
             else:

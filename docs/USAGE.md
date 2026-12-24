@@ -2772,6 +2772,8 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 `polygons` 按从后到前的顺序绘制，每项传入顶点序列、填充和 0 到 1 的不透明度。至少提供一个简单多边形，每个至少三个顶点。顶点和渐变端点均用图面左上角为原点的逻辑像素坐标，向右、向下为正。填充使用 Qt 颜色字符串，或 `(起点, 终点, 起始色, 结束色)` 线性渐变。底色必须不透明。宿主负责数据许可、投影、时间对齐和图层顺序，组件只保存当前快照并绘制。没有有效画面时传入相应的无图状态。
 
+真实窗口由 Qt Canvas Painter 在本机图形设备上直接绘制投影多边形。离屏、设备不可用或设置 `UIKIT_INSTRUMENT_BACKEND=raster` 时使用相同顶点和原始设备分辨率的软件绘制。`QImage` 输入仍按原图面显示，不需要接入设备对象。
+
 #### SyntheticVisionView · 合成视景 SVS（R12）
 
 接入外部合成视景画面，并向用户说明当前视场、参考姿态和画面对齐状态。
