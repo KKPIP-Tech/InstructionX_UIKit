@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from math import floor, hypot
+from math import atan2, degrees, floor, hypot
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath
@@ -15,17 +15,17 @@ from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
 from .._instruments.echo import PolarView
-from .._instruments.geo import coordinates
+from .._instruments.geo import coordinates, east_north
 from .._instruments.vectors import aircraft
 from .._instruments.panels import Mosaic
-from .._instruments.layers import LayerHost
+from .._instruments.layers import Layer, LayerHost
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
 from ..theme import T
 from .flight_instruments import Airspeed, Attitude, BaroAltitude, Heading, TurnCoordinator, VerticalSpeed
 from .flight_instruments import EngineCluster, FlightLegProgress
 from .instrument_controls import AlertList
-from .radar import WeatherRadar
-from .situational_displays import AviationMapView
+from .radar import MarineRadar, WeatherRadar
+from .situational_displays import AviationMapView, NauticalChartView
 from .marine_instruments import Depth, MarineHeading, MarineSpeed, RateOfTurn, RudderAngle, SteeringMode
 
 
@@ -906,3 +906,375 @@ class EngineAlertDisplay(Composite):
         if len(a._index)>len(self._rows(alerts)):
             idx = a._ordered().index(a.selected_id())+1
             label(p,title,f"‹  {idx}/{len(a._index)}  ›","text.secondary","sm",align=Qt.AlignRight)
+
+
+class _BridgeTargets(DataInstrument):
+    """面板一帧内的一组 R03。复合键始终带来源，重复编号不能作为联动依据。"""
+
+    _title = "R03"
+    _payload = TargetBatch
+    _fields = {"tracks":"record[]","source":"str"}
+
+    def __init__(self,parent=None,*,clock=None):
+        self.rows = {}
+        super().__init__(parent,clock=clock)
+
+    def _changed(self,previous):
+        self.rows = {}
+        source = self._value("source",trusted=True)
+        if not source or self.data().meta.source not in ("",source):
+            return
+        duplicate = set()
+        for item in sequence(self._value("tracks",trusted=True)):
+            if not isinstance(item,Mapping):
+                continue
+            identifier = member(item.get("id"),"str",self._now(),trusted=True)[0]
+            key = (source,identifier)
+            if key in self.rows:
+                duplicate.add(key)
+            if identifier:
+                self.rows[key] = item
+        for key in duplicate:
+            self.rows.pop(key,None)
+
+    def point(self,key):
+        row = self.rows.get(key)
+        if not row or self._channels.readings["tracks"].reference not in ("","WGS84"):
+            return None
+        at = row.get("pos")
+        if getattr(at,"reference","") in ("","WGS84"):
+            return member(at,"point",self._now(),trusted=True)[0]
+
+
+class _BridgeMarks(Layer):
+    """雷达和海图由各自的视口执行相同地理位置的投影。"""
+
+    _hosts = ("R02","R14")
+
+    def __init__(self,key):
+        super().__init__()
+        self.key = key
+
+    def _paint(self,p):
+        host = self._host()
+        panel = host.parent()
+        if not isinstance(panel,BridgeDisplay):
+            return
+        for key,entry in panel.instrument("tracks").rows.items():
+            pos = panel.target_position(self.key,*key)
+            if pos is None:
+                continue
+            selected = panel._marked(self.key,key)
+            lost = entry.get("state") in ("lost","sleeping")
+            role = "text.secondary" if lost else "instrument.actual" if key[0].upper()=="AIS" else "text.primary"
+            p.setPen(pen(role,2,lost))
+            p.setBrush(ink("bg.base",.92))
+            course = member(entry.get("course"),"deg",self._now(),trusted=True)[0]
+            speed = member(entry.get("speed"),"kt",self._now(),trusted=True)[0]
+            origin = host._origin() if self.key=="radar" else host.map_transform().bearing
+            rotation = course-origin if course is not None else 0
+            if course is not None and speed is not None and 0<=speed<=1.e5 and not lost:
+                factor = (host._axis().radius/host._axis().extent if self.key=="radar"
+                          else 1852/host.map_transform().meters_per_pixel)
+                length = min(host.width(),factor*speed*panel.config()["vector_minutes"]/60)
+                p.drawLine(pos,polar(pos,length,rotation))
+            if key[0].upper()=="AIS":
+                from PySide6.QtGui import QPolygonF
+                p.drawPolygon(QPolygonF([polar(pos,10,rotation+a) for a in (0,140,220)]))
+            else:
+                p.drawEllipse(disc(pos,6))
+            if lost:
+                p.drawLine(pos-QPointF(6,6),pos+QPointF(6,6))
+            if selected:
+                p.setPen(pen("instrument.draft",2.5))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pos,13))
+            if selected or host.width()>=300:
+                x = pos.x()+14 if pos.x()<host.width()-84 else pos.x()-84
+                tag = QRectF(x,max(36,min(host.height()-60,pos.y()-20)),70,22)
+                p.fillRect(tag,ink("bg.base",.88))
+                label(p,tag,key[1],"instrument.draft" if selected else role,"sm",weight="medium")
+
+    def _input(self,event):
+        if event.type()!=QEvent.MouseButtonPress or event.button()!=Qt.LeftButton:
+            return False
+        host = self._host()
+        panel = host.parent()
+        if not isinstance(panel,BridgeDisplay):
+            return False
+        hits = []
+        for key in panel.instrument("tracks").rows:
+            pos = panel.target_position(self.key,*key)
+            if pos is not None:
+                hits.append((hypot(*(pos-event.position()).toTuple()),key))
+        if hits and min(hits)[0]<=host._hit_size()/2:
+            panel._select(min(hits)[1],self.key)
+            return True
+        return False
+
+
+class BridgeDisplay(Composite):
+    """以同一面板时钟组合船舶雷达、外部海图、来源目标、操船和告警。"""
+
+    target_selected = Signal(str,str,arguments=["source","track_id"])
+    _title = "B10"
+    _fields = {"conning": "B03", "radar": "R02?", "tracks": "R03", "chart": "R14?", "selected": "str?", "alerts": "C02"}
+    _parts_spec = {"conning":ConningDisplay,"radar":MarineRadar,"chart":NauticalChartView,
+                   "tracks":_BridgeTargets,"alerts":AlertList}
+    _defaults = {"layout":"split","link_targets":True,"show_heading":True,
+                 "max_skew_ms":500,"max_position_delta_m":100,"vector_minutes":6}
+    _choices = {"layout":("split","radar","chart")}
+    _limits = {"max_skew_ms":(0,86400000),"max_position_delta_m":(0,1.e6),"vector_minutes":(0,1440)}
+    _preferred = (1040,496)
+    _minimum = (338,352)
+
+    def __init__(self,parent=None,*,clock=None):
+        self._selection = self._selection_side = self._previous_request = None
+        self._active_view = "radar"
+        self._inspecting = False
+        super().__init__(parent,clock=clock)
+        for key in ("radar","chart"):
+            self._parts[key].add_layer(_BridgeMarks(key))
+
+    def set_provider(self,provider) -> None:
+        """接入海图图源。无图时仍能独立查看雷达、目标、船舶读数和事件。"""
+        self._parts["chart"].set_provider(provider)
+
+    def active_view(self) -> str:
+        """返回当前单图模式显示的视口或双图模式的键盘目标。"""
+        return self._active_view
+
+    def set_active_view(self,key: str) -> None:
+        """切换单图视口，双图下只选择当前操作对象。"""
+        self._check_thread()
+        if key not in ("radar","chart"):
+            raise ValueError("未知视图")
+        self._active_view = key
+        self._layout_parts()
+        self.update()
+
+    def _split(self):
+        return self._config["layout"]=="split" and self.width()>=772
+
+    def _layout_parts(self):
+        margin = T("layout.inline.gap")
+        narrow = self.width()<574
+        head = 76 if narrow else 48
+        width = self.width()-2*margin
+        side = not narrow and (not self._split() or self.width()>=884)
+        h = self.height()-head-margin-(0 if side else 54)
+        info = min(236,max(168,round(width*.21))) if side else 0
+        self._info_box = (QRectF(self.width()-margin-info,head,info,h) if side else
+                          QRectF(margin,head+h,width,54))
+        w = width-info-(margin if side else 0)
+        if self._split():
+            w = (w-margin)//2
+        for i,key in enumerate(("radar","chart")):
+            part = self._parts[key]
+            show = self._split() or self._active_view==key
+            if show:
+                x = margin+i*(w+margin) if self._split() else margin
+                part.setGeometry(x,head,max(1,w),max(1,h))
+            part.setVisible(show)
+            part.update()
+
+    def _configured(self,previous):
+        if previous["layout"]!=self._config["layout"] and self._config["layout"]!="split":
+            self._active_view = self._config["layout"]
+        super()._configured(previous)
+
+    def _after_sync(self):
+        rows = self._parts["tracks"].rows
+        supplied = self._value("selected",trusted=True)
+        source = self._field("tracks","source")
+        req = (source,supplied,any(":".join(key)==supplied for key in rows))
+        if req!=self._previous_request:
+            self._selection = None
+        if self._selection not in rows:
+            self._selection = None
+            if supplied and req!=self._previous_request:
+                matches = [key for key in rows if ":".join(key)==supplied]
+                if len(matches)==1:
+                    self._selection = matches[0]
+                    self._selection_side = self._active_view
+        self._previous_request = req
+        self._parts["radar"].update()
+        self._parts["chart"].update()
+
+    def selected_target(self) -> tuple | None:
+        """返回来源和目标编号的复合键。未匹配或已取消时为空。"""
+        return self._selection
+
+    def _select(self,key,side):
+        changed = key!=self._selection or side!=self._selection_side
+        self._selection,self._selection_side = key,side
+        self._active_view = side
+        self._accessible()
+        for name in ("radar","chart"):
+            self._parts[name].update()
+        self.update()
+        if changed and key is not None:
+            self.target_selected.emit(*key)
+
+    def _coincident(self):
+        if not self._aligned("radar","chart","tracks"):
+            return False
+        radar,chart = self._parts["radar"],self._parts["chart"]
+        a,b = radar._own(),chart._own()
+        if (not a or not b or not radar.geographic_available() or
+                (not chart.isHidden() and not chart.map_transform()) or
+                radar._channels.readings["own"].reference not in ("","WGS84")):
+            return False
+        diff = east_north(a,b)
+        return diff is not None and hypot(*diff)<=self._config["max_position_delta_m"]
+
+    def _marked(self,view,key):
+        if key!=self._selection:
+            return False
+        if view==self._selection_side:
+            return True
+        return self._config["link_targets"] and self._coincident()
+
+    def target_position(self,view: str,source: str,track_id: str) -> QPointF | None:
+        """返回指定子视口中的逻辑像素坐标。无覆盖、错时、基准不同均返回空。"""
+        if view not in ("radar","chart"):
+            raise ValueError("未知视图")
+        part = self._parts[view]
+        point = self._parts["tracks"].point((source,track_id))
+        if point is None or not self._aligned("tracks",view):
+            return None
+        if view=="chart":
+            return part.project(point)
+        if part._channels.readings["own"].reference not in ("","WGS84"):
+            return None
+        pos,axis = part.project_position(point),part._axis()
+        if pos is not None and axis and hypot(*(pos-axis.center).toTuple())<=axis.radius:
+            return pos
+
+    def _tabs(self):
+        line = self._hit_size()
+        return {name:QRectF(8+i*100,3,96,line) for i,name in enumerate(("radar","chart"))}
+
+    def eventFilter(self,obj,event):
+        if event.type()==QEvent.MouseButtonPress:
+            for key in ("radar","chart"):
+                if obj is self._parts.get(key):
+                    self._active_view = key
+                    self.setFocus(Qt.MouseFocusReason)
+                    self.update()
+                    break
+        return super().eventFilter(obj,event)
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            for key,box in self._tabs().items():
+                if box.contains(event.position()):
+                    self.set_active_view(key)
+                    return
+            if self._info_box.contains(event.position()):
+                self._inspecting = not self._inspecting
+                self.update()
+                return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self,event):
+        key = event.key()
+        if key in (Qt.Key_Up,Qt.Key_Down):
+            ids = tuple(self._parts["tracks"].rows)
+            if ids:
+                step = -1 if key==Qt.Key_Up else 1
+                i = ids.index(self._selection)+step if self._selection in ids else (0 if step>0 else -1)
+                self._select(ids[i%len(ids)],self._active_view)
+        elif key in (Qt.Key_Left,Qt.Key_Right):
+            self.set_active_view("radar" if key==Qt.Key_Left else "chart")
+        elif key==Qt.Key_Escape:
+            self._inspecting = False
+            self._select(None,self._active_view)
+        elif key in (Qt.Key_Enter,Qt.Key_Return):
+            self._inspecting = not self._inspecting
+            self.update()
+        elif key in (Qt.Key_Plus,Qt.Key_Equal,Qt.Key_Minus,Qt.Key_Home):
+            self._parts[self._active_view].keyPressEvent(event)
+        else:
+            super().keyPressEvent(event)
+
+    def _alert_line(self):
+        alerts = self._parts["alerts"]
+        keys = alerts._ordered()
+        if self.quality("alerts")!="valid":
+            return self._name("alerts")+" · "+self._text(self.quality("alerts"))
+        if not keys:
+            return self._name("alerts")+" · "+alerts._summary()
+        count = sum(alerts._at(k,"ack","datetime")[1]=="missing" for k in keys)
+        k = keys[0]
+        return "  ·  ".join((f'{count} '+self._text("ack_needed"),alerts._level(k),alerts._row_text(k,"title")))
+
+    def _measure(self):
+        if self._selection is None:
+            return self._text("blank")
+        point = self._parts["tracks"].point(self._selection)
+        side = self._selection_side
+        own = self._parts[side]._own()
+        if (not own or not point or not self._aligned("tracks",side) or
+                self._parts[side]._channels.readings["own"].reference not in ("","WGS84")):
+            return self._text("blank")
+        v = east_north(own,point)
+        if not v:
+            return self._text("blank")
+        angle = f'{round(degrees(atan2(*v)))%360:03d}'+self._text("unit.deg","°")+" "+self._text("ref.T")
+        return (angle if hypot(*v)>.001 else self._text("blank"))+f'   {hypot(*v)/1852:.2f} '+self._text("unit.NM")
+
+    def _readouts(self):
+        conning = self._parts["conning"]
+        if self._selection:
+            name = " · ".join(self._selection)
+        else:
+            name = self._text("blank")
+        values = [(self._name("selected"),name),(self._text("bridge_bearing"),self._measure())]
+        fields = [("speed","speed_over_ground")]
+        if self._config["show_heading"]:
+            fields.insert(0,("heading","heading"))
+        if self._inspecting:
+            fields += [("turn","rate_of_turn"),("rudder","actual"),("depth","depth")]
+        for part,field in fields:
+            child = conning.instrument(part)
+            text = child._format(field)
+            if part=="heading" and child._value("heading",trusted=True) is not None:
+                text = f'{round(child._value("heading"))%360:03d}'+child._unit("heading")+" "+child._ref(field)
+            values.append((child._name(field),text))
+        return values
+
+    def _summary(self):
+        if not self._parts:
+            return ""
+        return self._alert_line()+" · "+" · ".join(" ".join(item) for item in self._readouts())
+
+    def _draw(self,p,area):
+        tabs = self._tabs()
+        for key,box in tabs.items():
+            chosen = key==self._active_view
+            p.setBrush(ink("primary.subtle" if chosen else "bg.muted"))
+            p.setPen(pen("focus" if chosen else "border"))
+            p.drawRoundedRect(box,T("radius.sm"),T("radius.sm"))
+            label(p,box,self._name(key),"text.primary","sm",weight="medium")
+        rect = (QRectF(8,44,area.width()-16,28) if area.width()<574
+                else QRectF(224,5,area.width()-232,36))
+        p.fillRect(rect,ink("bg.muted"))
+        label(p,rect.adjusted(6,0,-6,0),self._alert_line(),"instrument.draft","sm",
+              align=Qt.AlignRight,weight="medium")
+        box = self._info_box
+        rows = self._readouts()
+        if box.height()<100:
+            first = "  ·  ".join(v for _,v in rows[:2])
+            rest = "  ·  ".join(v for _,v in rows[2:])
+            label(p,box.adjusted(0,0,0,-26),first,"instrument.draft","sm",weight="semibold")
+            label(p,box.adjusted(0,26,0,0),rest,"text.primary","sm")
+        else:
+            h = min(92,box.height()/len(rows))
+            for i,(name,value) in enumerate(rows):
+                row = QRectF(box.x()+4,box.top()+h*i,box.width()-8,h)
+                p.setPen(pen("border"))
+                p.drawLine(row.bottomLeft(),row.bottomRight())
+                label(p,row.adjusted(0,0,0,-h*.54),name,"text.secondary","sm",align=Qt.AlignLeft)
+                label(p,row.adjusted(0,h*.4,0,0),value,"instrument.draft" if not i else "text.primary",
+                      "title.sm" if h>=58 else "sm",align=Qt.AlignLeft,weight="semibold")

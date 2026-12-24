@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R03": ("AIS 与雷达跟踪目标", "AIS and radar targets"),
+    "instrument.R03.tracks": ("目标列表", "Tracks"),
+    "instrument.R03.source": ("目标来源", "Source"),
+    "instrument.B10": ("综合驾驶台", "Integrated bridge display"),
+    "instrument.B10.conning": ("操船", "Conning"),
+    "instrument.B10.radar": ("雷达", "Radar"),
+    "instrument.B10.tracks": ("目标", "Tracks"),
+    "instrument.B10.chart": ("海图", "Chart"),
+    "instrument.B10.selected": ("选中目标", "Selected"),
+    "instrument.B10.alerts": ("告警", "Alerts"),
+    "instrument.bridge_bearing": ("方位与距离", "Bearing and range"),
     "instrument.B08": ("发动机与机组告警显示", "Engine and crew alerts"),
     "instrument.B08.engines": ("发动机", "Engines"),
     "instrument.B08.phase": ("运行阶段", "Phase"),

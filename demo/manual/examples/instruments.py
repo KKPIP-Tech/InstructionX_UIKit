@@ -1358,3 +1358,40 @@ def engine_alert_display():
              ack=at,cleared=at+timedelta(seconds=21),state="cleared")]
     view.set_frame(dict(engines=pair,phase="CLB",alerts=dict(events=events)))
     return view
+
+
+def bridge_display():
+    """把同一目标在雷达、海图和目标卡中的位置联动起来，同时保留本船操纵数据与告警。
+
+    点击任一图中的目标，或按上下键遍历。左右键选择视口，回车显示更多本船读数，Esc 清除选中。
+
+    海图只使用旧金山湾局部公开统计区轮廓。所有船位、目标、回波和告警均为模拟，禁止用于导航。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import BridgeDisplay, VesselFrame
+    from demo.instruments.map_provider import BayProvider
+
+    view = BridgeDisplay()
+    view.resize(1080,486)
+    view.set_provider(BayProvider(view))
+    stamp = datetime(2026,4,18,8,20,tzinfo=timezone.utc)
+    own = (37.806,-122.377)
+    ship = VesselFrame(heading=dict(heading=84,course_over_ground=97,heading_ref="T",course_ref="T"),
+                       speed=dict(speed_over_ground=8.4,speed_through_water=7.1,sog_source="GNSS",stw_source="LOG"),
+                       turn=dict(rate_of_turn=12,derived=False),rudder=dict(actual=6,ordered=10,rudder_id="R1"),
+                       depth=dict(depth=3.2,reference="transducer",transducer_id="TX1"),
+                       steering=dict(mode="heading",control_source="驾驶台",active_target=90,
+                                     target_type="HDG_T",feedback_at=stamp))
+    radar = dict(scan_id="S8",range=6,heading=84,reference="T",own=own,
+                 intensity=[[int(81<b<105 and 31<g<35+(b%4)) for g in range(40)] for b in range(120)],
+                 valid=[[True]*40 for _ in range(120)])
+    tracks = dict(source="AIS",tracks=[
+        dict(id="T17",pos=(37.851,-122.327),course=39,speed=12,age=3,state="live"),
+        dict(id="T09",pos=(37.749,-122.372),course=125,speed=9,age=4,state="live"),
+        dict(id="T21",pos=(37.83,-122.444),course=270,speed=3,age=21,state="lost")])
+    chart = dict(surface_id="SF Bay",center=own,own=own,scale=300000,revision=4,
+                 projection="Mercator",heading=84,route=[(37.722,-122.395),own,(37.855,-122.281)])
+    alerts = dict(events=[dict(id="C1",source="GYRO 2",level="caution",title="备用航向源中断",
+                               raised=stamp,state="active")])
+    view.set_frame(dict(conning=ship,radar=radar,chart=chart,tracks=tracks,selected="AIS:T17",alerts=alerts))
+    return view
