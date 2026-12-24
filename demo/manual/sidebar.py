@@ -2,7 +2,7 @@
 """手册导航，检索不创建示例，折叠状态在搜索前后保留。"""
 
 from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QPen
+from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QSizePolicy,
     QWidget,
@@ -41,6 +41,9 @@ class _Entry(QAbstractButton):
         self._page_key = item.key
         self.match = None
         self.topic = item
+        self._name = item.title if item.group == "layouts" or not item.name else item.name
+        self._subtitle = item.title if item.title != self._name else ""
+        self._stacked = False
         self._active = False
         self.setText(item.label)
         self.setToolTip(item.label + "\n" + item.summary)
@@ -65,8 +68,24 @@ class _Entry(QAbstractButton):
             text += " · " + match.caption
         self.setAccessibleName(text)
         self.setToolTip(text + "\n" + self.topic.summary)
-        self.setFixedHeight(T("space.12") if match else T("layout.nav.row_h"))
+        self._sync_height()
         self.update()
+
+    def _sync_height(self):
+        # 一律按选中时的字重预留空间，切换选中项不会推动相邻条目。
+        lines = 1 + self._stacked + bool(self.match)
+        height = T(("layout.nav.row_h", "space.12", "space.16")[lines - 1])
+        if self.height() != height:
+            self.setFixedHeight(height)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._subtitle and event.oldSize().width() != self.width():
+            ts = TokenState.instance()
+            needed = (QFontMetrics(ts.font("md", "semibold"), self).horizontalAdvance(self._name)
+                      + T("space.2") + QFontMetrics(ts.font("sm"), self).horizontalAdvance(self._subtitle))
+            self._stacked = needed > self.width() - T("layout.nav.pad_x") - T("space.2")
+            self._sync_height()
 
     def _choose(self):
         self.requested.emit(self._page_key)
@@ -91,30 +110,25 @@ class _Entry(QAbstractButton):
             p.setBrush(ink("primary.subtle" if selected else "bg.muted"))
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1),
                               T("radius.md"), T("radius.md"))
-        topic = self.topic
-        left = T("layout.nav.pad_x")
-        rect = self.rect().adjusted(left, 0, -T("space.2"), 0)
-        if self.match:
-            p.setPen(ink("primary"))
-            p.setFont(TokenState.instance().font("sm", "medium"))
-            hint = self.match.caption
-            p.drawText(rect.adjusted(0, T("space.5"), 0, 0), Qt.AlignVCenter | Qt.AlignLeft,
-                       p.fontMetrics().elidedText(hint, Qt.ElideRight, rect.width()))
-            rect.setHeight(T("space.6"))
-        name = topic.name or topic.title
-        if topic.group == "layouts":
-            name = topic.title
-        color = "primary" if selected else "text.primary"
+        rect = self.rect().adjusted(T("layout.nav.pad_x"), 0, -T("space.2"), 0)
+        lines = 1 + self._stacked + bool(self.match)
+        rect.setHeight(self.height() // lines)
         ts = TokenState.instance()
-        p.setFont(ts.font("md", "semibold" if selected else "regular"))
-        p.setPen(ink(color))
         align = Qt.AlignVCenter | Qt.AlignLeft
-        p.drawText(rect, align, p.fontMetrics().elidedText(name, Qt.ElideRight, rect.width()))
-        rect.adjust(p.fontMetrics().horizontalAdvance(name) + T("space.2"), 0, 0, 0)
-        if topic.title != name and rect.width() > T("space.8"):
+        p.setFont(ts.font("md", "semibold" if selected else "regular"))
+        p.setPen(ink("primary" if selected else "text.primary"))
+        p.drawText(rect, align, p.fontMetrics().elidedText(self._name, Qt.ElideRight, rect.width()))
+        if self._subtitle:
+            subtitle = (rect.translated(0, rect.height()) if self._stacked else
+                        rect.adjusted(p.fontMetrics().horizontalAdvance(self._name) + T("space.2"), 0, 0, 0))
             p.setPen(ink("primary" if selected else "text.tertiary"))
             p.setFont(ts.font("sm"))
-            p.drawText(rect, align, p.fontMetrics().elidedText(topic.title, Qt.ElideRight, rect.width()))
+            p.drawText(subtitle, align, p.fontMetrics().elidedText(self._subtitle, Qt.ElideRight, subtitle.width()))
+        if self.match:
+            p.setPen(ink("primary"))
+            p.setFont(ts.font("sm", "medium"))
+            hint = p.fontMetrics().elidedText(self.match.caption, Qt.ElideRight, rect.width())
+            p.drawText(rect.translated(0, self.height() - rect.height()), align, hint)
         p.end()
 
 
