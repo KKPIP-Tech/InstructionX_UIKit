@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.no_provider": ("未接入图源", "No provider"),
+    "instrument.no_surface": ("无可用图面", "No surface"),
+    "instrument.provider_failed": ("图源请求失败", "Provider error"),
+    "instrument.provider_timeout": ("图源响应超时", "Provider timeout"),
+    "instrument.view_mismatch": ("视野或尺寸不符", "Viewport mismatch"),
+    "instrument.projection_mismatch": ("投影不匹配", "Projection mismatch"),
+    "instrument.no_license": ("图源未授权", "No license"),
+    "instrument.cycle_mismatch": ("资料版本不匹配", "Invalid cycle"),
+    "instrument.waiting": ("等待图面", "Loading surface"),
+    "instrument.map_ok": ("图源就绪", "Ready"),
+    "instrument.map_partial": ("部分覆盖", "Partial coverage"),
+    "instrument.map_overscale": ("超出编图比例", "Overscale"),
     "instrument.R07": ("避撞决断咨询 RA", "Resolution advisory"),
     "instrument.R07.state": ("咨询状态", "State"),
     "instrument.R07.restricted": ("限制区", "Restricted"),

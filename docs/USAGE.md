@@ -2032,6 +2032,15 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 通过 VerticalSpeed 或 PrimaryFlightDisplay 的 add_layer 挂载。仅 RA 与 SIM 显示，须同时提供两个区间数组，无区间的一组传空数组。按 F2 或点状态标记查看范围、来源和剩余秒数。可注入 utc_now 用于回放。
 
+#### 外部图源的请求与释放
+
+通过 `set_provider(provider)` 注入界面线程的 QObject。该对象实现 `request(state, revision)` 与 `cancel(revision)`，并定义 `ready = Signal(int, object, object)`。服务可在后台准备画面，通过信号返回本次请求号、`QImage` 和对应配准参数。实际图纸、数据库、网络访问、业务权限及版本管理均由应用提供。
+
+- `set_view_state(payload)` 接受完整快照，`view_state()` 读取宿主输入。图源收到的请求额外提供 `size`、`dpr`、`theme` 与图面配准信息。每张图使用 `round(width*dpr)` 和 `round(height*dpr)` 物理像素并设置相应的 `setDevicePixelRatio(dpr)`。图源在发出信号后不得继续修改仍在跨线程排队的图像。
+- 请求号由视口分配，与设备的数据版本分离。图源必须原样传回。仅当前服务在途请求的首份结果可以更新画面，取消失败或服务切换后迟到的响应将被丢弃。
+- `surface_status()` 查询状态，`refresh_surface()` 重试。未接入、等待、未覆盖、未授权、版本或投影不符分别显示。窗口隐藏或页面休眠时撤图，重新显示只请求最新快照，`set_provider(None)` 解绑。
+- Demo 仅使用[旧金山湾公开资料的局部轮廓](../THIRD-PARTY.md#6-demo-地理数据)说明接入流程。示例图面没有导航用途。实际应用须传入自己的合法图源。
+
 #### MapTransform · 外部图面配准
 
 `MapTransform.from_request(state)` 从视口的请求中提取图面标识、中心、逻辑尺寸、每逻辑像素米数、顺时针朝向、投影、基准、周期及带时区采样时刻。图源可用关键字补充实际的 `status`、`cycle`、`sampled_at` 与 `features`。只传入与成图时相符的参数。
