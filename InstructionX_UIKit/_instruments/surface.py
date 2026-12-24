@@ -215,8 +215,14 @@ class ExternalView(Instrument):
 
     def _invalidate(self, *args):
         super()._invalidate(*args)
-        if not self._applying_config:
-            self._queue_request()
+        # 同一套 QSS 重新 polish 也会派发多次字体、调色板变化。
+        # 这些只影响视口标注。图源仅依赖真实主题、令牌、尺寸和 DPR。
+        if self._applying_config or not args:
+            return
+        if (self._request_state is not None and args[0] in ("light", "dark")
+                and self._request_state["theme"] == args[0]):
+            return
+        self._queue_request()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
