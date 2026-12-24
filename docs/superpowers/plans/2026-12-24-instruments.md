@@ -148,4 +148,39 @@ W22 继续航海仪表。功能齐备后统一开展性能工作。真实读屏�
 1. 固定 4K 和常见缩放的负载，分别计时数据接收、状态更新、绘图、窗口刷新和可取的呈现事件。重点检查 B01 至 B03、导航与驾驶台、雷达和声呐。对照期间保持采样量、坐标、图形和抗锯齿一致。
 2. 先定位热点，重用不随帧变化的几何、配准和文字。在软件绘制不足时评估 Qt 自动选择后端的局部 QRhi 方案，保留软件路径和原有输入接口。
 3. 校验 30 Hz 持续回放 10 分钟、漏报、过期与激活恢复、重复进出后的资源，以及真实窗口多轮操作。补充灰度、实际可访问客户端、键盘和触控证据。
-4. 正式判定仍按文首门槛逐轮记录。当前 PresentMon 预检返回 6，当前用户不能启动跟踪。Windows 单窗口合成采样创建被拒绝。未提权，未变更系统策略。Qt 画面、事件处理和应用绘制统计均不能替代外部呈现。原生输入、真实读屏、实机跨平台和 4K 最终门槛仍需独立检验。
+4. 正式判定仍按文首门槛逐轮记录。W34 时 PresentMon 命令行预检返回 6，当前用户不能新建该跟踪。Windows 单窗口合成采样创建被拒绝。未提权，未变更系统策略。Qt 画面、事件处理和应用绘制统计均不能替代外部呈现。原生输入、真实读屏、实机跨平台和 4K 最终门槛仍需独立检验。
+
+
+## W34 后的动态演示与验收进度
+
+### 使用手册
+
+- 运行 `uv run --no-sync main.py`，从「飞行与航行仪表」进入飞行、航行、雷达或声呐预览。通过「查看」链接可打开对应手册条目。主入口 126 个，附属入口 18 个。
+- 111 个主入口和 18 个附属入口可自动模拟或播放历史样本。暂停、重播、0.5×、1×、2×、减少动态效果、手动输入接管、移出可视区域、切页、最小化和恢复由 Demo 负责。完整脚本和弹出示例也使用独立输入源。C05、C09 保留自身的时钟与回放交互，另 13 个涉及编辑、命令、确认或选择的示例保留操作状态。
+- `test_instrument_live.py` 核对 129 个动态样本的输入、独立脚本与时钟行为。`test_instrument_live_native.py` 读取真实 Demo 内的仪表区域，排除工具栏时间文字。Windows 已核对 4 种预览、20 个主例与 12 个附属例。WSLg 使用 Wayland 应用窗口抓图，不能证明桌面合成。
+- 主例包含多个图层时，延后到滚动、定位或键盘进入再创建该例，正反向 Tab 均应滚动到焦点。罗盘连续输入时逐值跟随，停流后恢复短弧插值。世界时与回放条另用 `test_instrument_timeline.py` 核对视口进出。
+
+### 绘制路径
+
+| 范围 | 当前方案 | 复查入口 |
+| --- | --- | --- |
+| R01、R02、B04、B10 | 用 QRhiWidget 和跨平台着色器绘制扫描数据，保持有效性掩码与遮挡。Qt 选择平台设备。符号、图源、旋转和拾取沿用原坐标。 | test_instrument_echo_native.py |
+| R21、R22、R23 | 时间深度、前视和双侧矩阵独立映射，保留原样点、缺测与冻结行为。 | test_instrument_sonar_native.py |
+| R12、B06 | 宿主可交付已配准的多边形视景，QCanvasPainterWidget 绘制，标注与视景同窗同步。保留图像接口与软件路径。 | test_instrument_vision_native.py |
+| B01、B03、B08、B13、B14 | 复用固定刻度、地图与中心标记。刷新区域覆盖上一帧和本帧。未知变化恢复完整绘制。 | test_instrument_dials_native.py、test_instrument_special.py、test_instrument_combined.py |
+
+### 持续负载的计量口径
+
+测试分支的 `tests/perf/run_instrument_stream.py` 为每个场景保存独立的原始记录和前后客户区图。输出目录必须是新目录。示例命令使用 Windows PowerShell，在正常桌面运行。
+
+```powershell
+uv run --no-sync python tests/perf/run_instrument_stream.py --ids B04 B06 B10 R01 R02 R12 R21 R22 R23 --seconds 60 --rounds 5 --warmup 2 --paced --presentmon --output temp/instrument-bench/device
+uv run --no-sync python tests/perf/run_instrument_stream.py --ids B08 B10 --seconds 600 --warmup 2 --hz 30 --output temp/instrument-bench/alerts
+```
+
+- `--paced` 在上一次更新结束后放行下一次发布。要求每个样本都被绘制，设备视口还要逐项匹配当前快照和 Qt 提交。固定 30 Hz 负载独立校验告警变更、顺序和接收至绘图的延迟。
+- `events.csv` 记录准备、接收、发布、更新、绘制和 Qt 提交。只看应用端绘制次数无法判定显示器实际呈现。
+- `--presentmon` 可选使用本机已安装的 [PresentMon 服务](https://github.com/GameTechDev/PresentMon/blob/v2.5.1/README-Service.md)，仅跟踪测试进程，不安装工具、不提权。适配 [v2.5.1 的 API 3.3.0](https://github.com/GameTechDev/PresentMon/blob/v2.5.1/IntelPresentMon/PresentMonAPI2/PresentMonAPI.h)。命令行新建 ETW 跟踪的权限限制仍然存在。
+- `display.csv` 将 Present 的系统计数器时间映射到唯一窗口更新，按实际显示延迟还原显示时刻。未显示帧、额外动画和计时后才出现的内容都不计入有效 FPS。尾帧仍参加帧间隔统计。缺失对应、多个交换链或无法判定归属的帧均使脚本报错。统计逻辑有 `test_instrument_presentmon.py` 单独验证。
+- 纯 QWidget 在 Windows 默认软件窗口中可能没有可观测的 Present 记录。另用进程环境 `QT_WIDGETS_RHI=1` 测试 Qt RHI 合成时，报告标注该配置，不能将结果代作纯软件窗口实显结论。组件不会替应用设置此环境变量。
+- 多项短测有实显记录，部分场景仍有帧间隔超标。短测仅用于优化定位。原生输入、实际读屏、实机跨平台和正式多轮 4K 各自需要独立证据。
