@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from collections.abc import Mapping
 
 from PySide6.QtCore import QEvent, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 
 from ..theme import T
 from .base import PanelInstrument
@@ -35,6 +38,35 @@ class Mosaic(PanelInstrument):
             child.setObjectName("instrument_" + key)
             self._parts[key] = child
         self._arrange()
+        self._init_surface()
+
+    def _init_surface(self):
+        if (QGuiApplication.platformName() in ("offscreen", "minimal", "minimalegl")
+                or os.environ.get("UIKIT_INSTRUMENT_BACKEND", "").lower() == "raster"):
+            return
+        try:
+            from .panel_canvas import PanelSurface
+            surface = PanelSurface(self)
+        except (ImportError, OSError):
+            return
+        surface.failed.connect(self._fallback, Qt.QueuedConnection)
+        self._panel_surface = surface
+        for child in self._parts.values():
+            child._panel_surface = surface
+        surface.schedule()
+
+    def _fallback(self, reason):
+        surface = self._panel_surface
+        if surface is None:
+            return
+        logging.getLogger(__name__).warning("%s 面板回退软件绘制，%s", type(self).__name__, reason)
+        self._panel_surface = None
+        for child in self._parts.values():
+            child._panel_surface = None
+            child._invalidate()
+        surface.hide()
+        surface.deleteLater()
+        self._invalidate()
 
     def instrument(self, key: str):
         """按帧字段读取固定子表，可在此配置其外观。请通过整帧入口更新观测。"""
@@ -227,6 +259,8 @@ class Mosaic(PanelInstrument):
         super().mousePressEvent(event)
 
     def resizeEvent(self, event):
+        if self._panel_surface is not None:
+            self._panel_surface.setGeometry(self.rect())
         if not self._compact():
             self._details = False
         self._arrange()

@@ -33,6 +33,7 @@ class Instrument(QWidget):
     _title = "title"
     _payload = DataMap
     _defer_data_update = False
+    _panel_surface = None
     _preferred = (240, 240)
     _minimum = (160, 160)
 
@@ -62,6 +63,11 @@ class Instrument(QWidget):
         TokenState.instance().token_changed.connect(self._invalidate)
         watch(self)
         self._retranslate()
+
+    def update(self, *args):
+        surface = self._panel_surface
+        if surface is None or not surface.schedule():
+            super().update(*args)
 
     def _check_thread(self):
         if self.thread() != QThread.currentThread():
@@ -184,7 +190,10 @@ class Instrument(QWidget):
             if changes or self._channels.member_expired or self.hasFocus() or self._channels.packet is None:
                 self._accessible()
             if not self._defer_data_update:
-                self._update_data()
+                if self._panel_surface is not None and not self._panel_surface.isHidden():
+                    self.update()
+                else:
+                    self._update_data()
         self._schedule(now)
         for change in changes:
             self.quality_changed.emit(*change)

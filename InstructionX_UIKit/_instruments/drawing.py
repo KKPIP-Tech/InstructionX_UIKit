@@ -176,6 +176,9 @@ class StaticLayer:
 
     def base(self, p, widget, geometry_key, render):
         """缓存从不透明底色开始绘制的表盘。保留子控件在设备像素内的小数偏移。"""
+        if getattr(p, "_instrument_canvas", False):
+            render(p)
+            return
         t = p.deviceTransform()
         dpr = widget.devicePixelRatioF()
         if (not widget.isEnabled() or p.opacity() != 1 or t.m11() != dpr or t.m22() != dpr
