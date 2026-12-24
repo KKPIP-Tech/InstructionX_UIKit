@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M38": ("船速极图与目标船速", "Sailing polar"),
+    "instrument.M38.version": ("极图版本", "Version"),
+    "instrument.M38.tws": ("真风速", "True wind speed"),
+    "instrument.M38.twa": ("真风角", "True wind angle"),
+    "instrument.M38.actual": ("实测船速", "Actual"),
+    "instrument.M38.target": ("极图目标", "Target"),
+    "instrument.M38.curve": ("风角样本", "Curve"),
+    "instrument.polar_none": ("无对应目标", "No target"),
+    "instrument.polar_sample": ("参考", "Sample"),
     "instrument.M37": ("左右舷换舷线（Laylines）", "Sailing laylines"),
     "instrument.M37.target": ("目标", "Target"),
     "instrument.M37.port": ("左舷受风", "Port tack"),

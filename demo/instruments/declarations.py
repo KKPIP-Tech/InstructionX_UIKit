@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "SailingPolar.set_data": "version:str, tws:kt, twa:deg, actual:kt, target:kt?, curve:{angle:deg, speed:kt}[]",
     "SailingLaylines.set_data": "target:point, port:point[], starboard:point[], port_at:datetime?, starboard_at:datetime?, model_at:datetime",
     "WaveConditions.set_data": "height:m, period:s?, angle:deg?, direction:str, ref:str, observed_at:datetime",
     "BallastFlowDiagram.set_frame": "nodes:{id:str, kind:str, state:str}[], pipes:{start:str, end:str, flow:m3_h?}[]",

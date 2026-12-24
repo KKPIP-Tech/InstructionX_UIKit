@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M38": ("sailing_polar", "SailingPolar", "船速极图与目标船速", ("M02", "M07", "M36")),
     "M35": ("wave_conditions", "WaveConditions", "波高、波向与周期", ("M07", "M08", "M32")),
     "M30": ("ballast_flow_diagram", "BallastFlowDiagram", "压载泵阀与管路状态", ("M29", "M33")),
     "M24": ("azimuth_thruster", "AzimuthThruster", "全回转推进器", ("M11", "M19")),

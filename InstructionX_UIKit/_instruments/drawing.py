@@ -29,6 +29,14 @@ def bearing_distance(center: QPointF, point: QPointF) -> tuple[float, float]:
     return degrees(atan2(offset.x(), -offset.y())) % 360, hypot(offset.x(), offset.y())
 
 
+def segment_distance(pos, start, end):
+    """到有限线段的最短拾取距离，允许退化为单点。"""
+    ab = end-start
+    t = QPointF.dotProduct(pos-start, ab)/max(1.e-9, QPointF.dotProduct(ab, ab))
+    offset = pos-start-ab*max(0, min(t, 1))
+    return hypot(offset.x(), offset.y())
+
+
 def disc(center: QPointF, radius: float) -> QRectF:
     return QRectF(center.x() - radius, center.y() - radius, radius * 2, radius * 2)
 
