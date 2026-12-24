@@ -117,6 +117,7 @@ from .flight_instruments import EnergyVariometer
 from .marine_instruments import DynamicPositionOffset
 from .marine_instruments import MooringLineLoad
 from .marine_instruments import AzimuthThruster
+from .marine_instruments import BallastFlowDiagram
 from .alert import Alert
 from .instrument_controls import ChannelComparison
 from .instrument_controls import ReferenceBadge

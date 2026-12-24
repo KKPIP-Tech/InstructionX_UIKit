@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M30": ("压载泵阀与管路状态", "Ballast flow diagram"),
+    "instrument.M30.nodes": ("设备", "Nodes"),
+    "instrument.M30.pipes": ("管段", "Pipes"),
+    "instrument.ballast_tank": ("舱柜", "Tank"),
     "instrument.M24": ("全回转推进器", "Azimuth thruster"),
     "instrument.M24.unit_id": ("推进器", "Unit id"),
     "instrument.M24.location": ("安装位置", "Location"),

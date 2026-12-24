@@ -2251,3 +2251,24 @@ def azimuth_thruster():
     view.set_data(dict(unit_id="AZ2", location="stern", ordered=15,
                        actual=348, thrust=65, vector_kind="thrust"))
     return view
+
+
+def ballast_flow_diagram():
+    """从舱柜、阀门和泵的连接关系判断当前回路，区分设备运转与管内实际流量。
+
+    点击或用方向键选择泵阀，突出其相邻管段并查看反馈。点选设备不触发启停或开关操作。
+
+    阀门开启与管路有流量分开表示。失去流量反馈时停止流动动画。
+    """
+    from InstructionX_UIKit.components import BallastFlowDiagram
+
+    view = BallastFlowDiagram()
+    view.resize(750, 294)
+    view.set_config(show_direction=True, show_flow=True)
+    nodes = [dict(id=name, kind=kind, state=state) for name, kind, state in (
+        ("左压载舱", "tank", "可用"), ("V1", "valve", "OPEN"), ("P1", "pump", "RUNNING"),
+        ("V2", "valve", "OPEN"), ("右压载舱", "tank", "可用"))]
+    pipes = [dict(start=a["id"], end=b["id"], flow=86) for a, b in zip(nodes, nodes[1:])]
+    view.set_frame(dict(nodes=nodes, pipes=pipes))
+    view.set_selected_id("P1")
+    return view
