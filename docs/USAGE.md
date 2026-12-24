@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、104 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、105 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、142 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、143 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1721,6 +1721,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `quality_changed(field: str, old: str, new: str)`。只读。聚焦时附报测高源、量程及信号状态。超量程后隐藏测距端点，明确显示范围外。
 
 `height` 仅接收离地高度。测距线按量程比例的平方根缩放，以便辨识近地变化。`in_range=False` 或超出量程时不画端点。
+
+#### AirDataVector · 真空速、地速与风矢量（TAS/GS）（A14）
+
+比较相同时间点的真空速、地速和风来向，读出逆风或侧风的影响。
+
+- 使用 `set_frame(PanelFrame)` 发布 `tas:kt, gs:kt, wind_from:deg?, wind_speed:kt, reference:str, heading:deg`。
+- 用 `set_config(orientation="north_up", draw_aircraft=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦风矢量时读出来向、北向基准和风速。无风且方向未定义时撤下方向箭头。
+
+`north_up` 为北向上，`heading_up` 按航向旋转。空心圆是来向，箭头指向去向。`Reading.reference` 与整帧 `reference` 不一致的方向不参与绘制。
 
 ## 5. 布局用法
 

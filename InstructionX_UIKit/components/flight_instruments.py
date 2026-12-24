@@ -1111,3 +1111,93 @@ class RadioAltimeter(DataInstrument):
         py = max(face.top()+14, min(ground-20, (y+ground)/2))
         label(p, QRectF(anchor+12, py-14, face.right()-anchor-12, 28), status,
               "instrument.actual", "title.sm", weight="semibold")
+
+
+class AirDataVector(PanelInstrument):
+    """独立读入空速和地速。风从标记点吹向箭头，只有共用基准才能旋转。"""
+
+    _title = "A14"
+    _fields = {"tas": "kt", "gs": "kt", "wind_from": "deg?", "wind_speed": "kt", "reference": "str", "heading": "deg"}
+    _defaults = {"orientation": "north_up", "draw_aircraft": True}
+    _choices = {"orientation": ("north_up", "heading_up")}
+    _preferred = (570, 320)
+    _minimum = (232, 196)
+
+    def _bearing(self, field):
+        reference = self._value("reference", trusted=True)
+        angle = self._value(field, trusted=True)
+        supplied = self._channels.readings[field].reference
+        if angle is None or not reference or (supplied and supplied != reference):
+            return None
+        return angle % 360
+
+    def _angles(self):
+        heading = self._bearing("heading")
+        source = self._bearing("wind_from")
+        speed = self._value("wind_speed", trusted=True)
+        if speed is None or speed <= 0:
+            source = None
+        origin = 0 if self._config["orientation"] == "north_up" else heading
+        if origin is None or not self._value("reference", trusted=True):
+            return None, None, None
+        return (origin, (heading-origin)%360 if heading is not None else None,
+                (source-origin)%360 if source is not None else None)
+
+    def _direction(self):
+        if self._value("wind_speed", trusted=True) == 0:
+            return self._text("calm_wind")
+        angle = self._bearing("wind_from")
+        if angle is None:
+            return self._text("blank")
+        return f"{round(angle)%360:03d}" + self._unit("wind_from")+" "+self._value("reference")
+
+    def _summary(self):
+        orientation = "north_up" if self._config["orientation"] == "north_up" else "flight_up"
+        return " · ".join((self._text(orientation), self._name("wind_from")+" "+self._direction(),
+                           super()._summary()))
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _draw(self, p, area):
+        pad = T("layout.gutter")
+        rect = area.adjusted(pad, pad, -pad, -pad)
+        face, cells, wide = split(rect, 3)
+        if not wide:
+            for i, key in enumerate(("tas", "gs", "wind_from", "wind_speed")):
+                h = rect.height()/4
+                row = QRectF(rect.x(), rect.y()+h*i, rect.width(), h)
+                label(p, row.adjusted(0, 0, -row.width()*.54, 0), self._name(key),
+                      "text.secondary", align=Qt.AlignLeft)
+                text = self._direction() if key == "wind_from" else self._format(key)
+                if self.quality(key) != "valid" and key != "wind_from":
+                    text = self._text(self.quality(key))
+                label(p, row.adjusted(row.width()*.47, 0, 0, 0), text, "instrument.actual",
+                      "title.sm", align=Qt.AlignRight, weight="medium")
+            return
+        readout(self, p, cells[0], "tas", role="instrument.actual")
+        readout(self, p, cells[1], "gs")
+        readout(self, p, cells[2], "wind_speed", caption=self._name("wind_from")+" "+self._direction(),
+                role="instrument.actual")
+        origin, heading, source = self._angles()
+        if origin is None:
+            label(p, face, self._text("reference")+" · "+self._text("missing"), "text.secondary")
+            return
+        center = face.center()
+        r = min(face.width(), face.height())/2-7
+        compass_ring(self, p, center, r, origin=origin)
+        marker(p, center, 0, r-1, 5, role="text.primary")
+        if heading is not None and self._config["draw_aircraft"]:
+            aircraft(p, center, r*.25, heading)
+            side = 30 if source is not None and abs(delta(source, heading))%180 < 20 else 0
+            tag = disc(polar(center, r*.49, heading+side), 24)
+        if source is not None:
+            vector(p, center, r*.65, -r*.67, source, r)
+            tail = polar(center, r*.65, source)
+            p.setPen(pen("instrument.actual", 1.5))
+            p.setBrush(ink("bg.base"))
+            p.drawEllipse(tail, 4, 4)
+        if heading is not None and self._config["draw_aircraft"]:
+            p.fillRect(tag.adjusted(2, 14, -2, -14), ink("bg.muted"))
+            label(p, tag, f"{round(heading+origin)%360:03}"+self._unit("heading"),
+                  "text.primary", "sm", weight="medium")
