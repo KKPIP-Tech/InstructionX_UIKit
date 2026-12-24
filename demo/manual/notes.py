@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "VerticalProfile": {"station_selected": "拖动或左右键平移剖面游标，联动航图中的对应点。切换航路和航迹时重置距离起点。"},
     "HeadingSourceMonitor": {"source_inspected": "点击或用上下键选择来源查看采样时刻和质量。更换查看行不会切换主用罗经，不可比时列明原因。"},
     "SailingVmg": {"vmg_mode_changed": "点击模式或用左右键选择向风与向标视图。缺失相应目标时禁用该选项，切换不改变导航目标。"},
     "MarineInclinometer": {"peak_selected": "点击峰值或用左右键选择舷侧，显示观测时段和对应峰值。切换焦点不会清除峰值或重置零点。"},

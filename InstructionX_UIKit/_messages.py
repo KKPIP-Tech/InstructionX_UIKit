@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R09": ("垂直剖面 VSD", "Vertical situation display"),
+    "instrument.R09.distance": ("沿程", "Distance"),
+    "instrument.R09.terrain": ("地形高度", "Terrain"),
+    "instrument.R09.path": ("预定剖面", "Path"),
+    "instrument.R09.own_alt": ("本机高度", "Own alt"),
+    "instrument.R09.constraints": ("高度约束", "Constraints"),
+    "instrument.R09.datum": ("高度基准", "Datum"),
+    "instrument.R09.basis": ("剖面基线", "Basis"),
     "instrument.M46": ("多罗经航向比对", "Heading source comparison"),
     "instrument.M46.primary": ("主用罗经", "Primary"),
     "instrument.M46.sources": ("罗经来源", "Sources"),

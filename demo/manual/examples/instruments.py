@@ -1169,3 +1169,24 @@ def heading_source_monitor():
         dict(id="GNSS", heading=358, ref="T", at=at, quality="valid"),
         dict(id="MAG", heading=352, ref="M", at=at, quality="valid")]))
     return view
+
+
+def vertical_profile():
+    """沿活动航路或当前航迹查看前方地形、飞机高度与航路点约束在垂直方向上的关系。
+
+    拖动或左右键平移剖面游标，联动航图中的对应点。切换航路和航迹时重置距离起点。
+
+    标明剖面基线，缺口保持空白，不跨空白拼接地形。
+    """
+    from InstructionX_UIKit.components import VerticalProfile
+
+    view = VerticalProfile()
+    view.resize(680, 324)
+    view.set_config(range_nm=40, show_path=True)
+    view.set_data(dict(distance=list(range(0,41,2)),
+        terrain=[2300,1750,2100,1900,2880,3200,4100,3840,4200,3150,None,1950,2580,
+                 2840,4030,3800,4490,3300,3080,1840,2300],
+        path=[6200]*9+[6100,6030,5950,5900,5820,5760,5700,5450,5200,4960,4800,4600],
+        own_alt=6200, constraints=[dict(at=16,alt=6200),dict(at=30,alt=5700)],
+        datum="MSL", basis="route"))
+    return view
