@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from ..i18n import tr
 from .layout import WorkspaceLayout
 
 __all__ = ["LayoutPersistence"]
@@ -57,24 +58,24 @@ class LayoutPersistence:
         """
         target = Path(path)
         if not target.exists():
-            return None, (f"布局文件不存在: {target}",)
+            return None, (tr(None, "layout.file_missing", path=target),)
         try:
             payload: Any = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            return None, (f"布局文件读取失败: {exc}",)
+            return None, (tr(None, "layout.read_failed", error=exc),)
         if not isinstance(payload, dict):
-            return None, ("布局文件顶层必须是对象",)
+            return None, (tr(None, "layout.file_object"),)
         if "workspace_id" not in payload:
             payload = dict(payload)
             payload["workspace_id"] = str(workspace_id)
         try:
             payload = LayoutPersistence._migrate_payload(payload, migrations)
         except (TypeError, ValueError) as exc:
-            return None, (f"布局迁移失败: {exc}",)
+            return None, (tr(None, "layout.migration_error", error=exc),)
         try:
             layout = WorkspaceLayout.from_dict(payload)
         except (TypeError, ValueError) as exc:
-            return None, (f"布局文件校验失败: {exc}",)
+            return None, (tr(None, "layout.validation_error", error=exc),)
         return layout, layout.diagnostics
 
     @staticmethod
@@ -89,27 +90,27 @@ class LayoutPersistence:
         try:
             version = int(version_value)
         except (TypeError, ValueError) as exc:
-            raise ValueError("布局版本必须是整数") from exc
+            raise ValueError(tr(None, "layout.version_int")) from exc
         if version >= WorkspaceLayout.CURRENT_VERSION:
             return dict(payload)
         if migrations is None:
             raise ValueError(
-                f"缺少布局迁移: v{version}->v{WorkspaceLayout.CURRENT_VERSION}"
+                tr(None, "layout.missing_migration", version=version, target=WorkspaceLayout.CURRENT_VERSION)
             )
         if not isinstance(migrations, Mapping):
-            raise TypeError("migrations 必须是版本到函数的映射")
+            raise TypeError(tr(None, "layout.migration_map"))
 
         migrated = dict(payload)
         while version < WorkspaceLayout.CURRENT_VERSION:
             callback = migrations.get(version)
             if not callable(callback):
-                raise ValueError(f"缺少布局迁移: v{version}->v{version + 1}")
+                raise ValueError(tr(None, "layout.missing_migration", version=version, target=version + 1))
             try:
                 result = callback(dict(migrated))
             except Exception as exc:
-                raise ValueError(f"布局 v{version} 迁移失败: {exc}") from exc
+                raise ValueError(tr(None, "layout.migration_failed", version=version, exc=exc)) from exc
             if not isinstance(result, Mapping):
-                raise ValueError(f"布局 v{version} 迁移结果必须是对象")
+                raise ValueError(tr(None, "layout.migration_object", version=version))
             migrated = dict(result)
             next_version_value = migrated.get(
                 "layout_version", migrated.get("version", version + 1)
@@ -117,10 +118,10 @@ class LayoutPersistence:
             try:
                 next_version = int(next_version_value)
             except (TypeError, ValueError) as exc:
-                raise ValueError("布局迁移结果版本必须是整数") from exc
+                raise ValueError(tr(None, "layout.next_int")) from exc
             if next_version <= version:
                 raise ValueError(
-                    f"布局迁移版本未前进: v{version}->v{next_version}"
+                    tr(None, "layout.next_version", version=version, next_version=next_version)
                 )
             version = next_version
         migrated["layout_version"] = WorkspaceLayout.CURRENT_VERSION

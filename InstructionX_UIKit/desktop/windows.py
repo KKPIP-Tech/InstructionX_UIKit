@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from .._screen import window_screen
 from ._window_geometry import restore_geometry
 
@@ -27,18 +28,18 @@ _CURRENT_VERSION = 1
 def _text(value: Any, name: str) -> str:
     result = str(value).strip()
     if not result:
-        raise ValueError(f"{name} 不能为空")
+        raise ValueError(tr(None, "layout.required", name=name))
     return result
 
 
 def _geometry(value: Any) -> tuple[int, int, int, int]:
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
-        raise ValueError("geometry 必须是四元数组")
+        raise ValueError(tr(None, "layout.window_geometry"))
     if len(value) != 4:
-        raise ValueError("geometry 必须是四元数组")
+        raise ValueError(tr(None, "layout.window_geometry"))
     x, y, width, height = (int(item) for item in value)
     if width <= 0 or height <= 0:
-        raise ValueError("geometry 的宽高必须为正数")
+        raise ValueError(tr(None, "layout.window_size"))
     return x, y, width, height
 
 
@@ -88,7 +89,7 @@ class WindowPlacement:
     def from_dict(cls, payload: Mapping[str, Any]) -> "WindowPlacement":
         """从 JSON 友好字典构造窗口位置。"""
         if not isinstance(payload, Mapping):
-            raise ValueError("窗口布局必须是对象")
+            raise ValueError(tr(None, "layout.window_object"))
         return cls(
             window_id=payload.get("window_id", ""),
             workspace_id=payload.get("workspace_id", "default"),
@@ -108,7 +109,7 @@ class WorkspaceWindowLayout:
         self.workspace_id = _text(workspace_id, "workspace_id")
         self.layout_version = int(layout_version)
         if self.layout_version != _CURRENT_VERSION:
-            raise ValueError(f"不支持的窗口布局版本: {self.layout_version}")
+            raise ValueError(tr(None, "layout.window_version", version=self.layout_version))
         self._windows: dict[str, WindowPlacement] = {}
         self._diagnostics: list[str] = []
 
@@ -136,7 +137,7 @@ class WorkspaceWindowLayout:
         if not isinstance(placement, WindowPlacement):
             raise TypeError("placement 必须是 WindowPlacement")
         if placement.window_id in self._windows:
-            raise ValueError(f"窗口 ID 已存在: {placement.window_id!r}")
+            raise ValueError(tr(None, "layout.window_duplicate", window_id=repr(placement.window_id)))
         self._windows[placement.window_id] = placement
 
     def replace_window(self, placement: WindowPlacement) -> None:
@@ -161,20 +162,20 @@ class WorkspaceWindowLayout:
     def from_dict(cls, payload: Mapping[str, Any]) -> "WorkspaceWindowLayout":
         """从 JSON 快照读取窗口位置并记录单项诊断。"""
         if not isinstance(payload, Mapping):
-            raise ValueError("窗口工作区布局必须是对象")
+            raise ValueError(tr(None, "layout.window_workspace"))
         version = payload.get("layout_version", payload.get("version", _CURRENT_VERSION))
         layout = cls(payload.get("workspace_id", "default"), version)
         windows = payload.get("windows", ())
         if not isinstance(windows, Sequence) or isinstance(
             windows, (str, bytes, bytearray)
         ):
-            layout._diagnostics.append("windows 不是数组，已忽略")
+            layout._diagnostics.append(tr(None, "layout.invalid_windows"))
             windows = ()
         for index, raw_window in enumerate(windows):
             try:
                 layout.add_window(WindowPlacement.from_dict(raw_window))
             except (TypeError, ValueError) as exc:
-                layout._diagnostics.append(f"窗口 {index} 已忽略: {exc}")
+                layout._diagnostics.append(tr(None, "layout.skipped_window", index=index, error=exc))
         return layout
 
 
@@ -270,7 +271,7 @@ class WorkspaceWindowManager(QObject):
         for placement in layout.windows:
             window = self.window(placement.window_id)
             if window is None:
-                diagnostics.append(f"窗口不存在: {placement.window_id}")
+                diagnostics.append(tr(self, "layout.missing_window", window_id=placement.window_id))
                 continue
             self._restore_geometry(window, placement)
             window.setVisible(placement.visible)
