@@ -123,6 +123,16 @@ def check(app, code):
             panel.resize(width, height)
             compare(panel)
 
+        # 不抢系统焦点，定向验证最外圈没有被内部表位的裁剪框截去。
+        with patch.object(type(panel), "hasFocus", return_value=True):
+            panel.update()
+            focused = compare(panel)
+            center = focused[0, focused.shape[1]//2]
+            assert (int(center) & 0xffffff) != (ink("bg.base").rgb() & 0xffffff)
+        panel.update()
+        panel.setEnabled(False)
+        compare(panel)
+        panel.setEnabled(True)
         if code == "B01":
             target = panel.instrument("attitude")
             center = target.geometry().center()
