@@ -341,7 +341,27 @@ def check_navigation_channels():
     print("[通过] 动态海陆图源范围、缺方位目标、雷达与海图配准及用户选择保持")
 
 
+def check_state_channels():
+    check_family("C03 C04 C06")
+    page, live = open_demo("C04")
+    live.pause()
+    for t, expected in ((0., "stale"), (2., "valid"), (8., "valid"), (9., "stale")):
+        live._publish(live._build(t))
+        assert live.view.channel_state("HDG") == expected
+        assert all(live.view.channel_state(k) == "valid" for k in ("COG", "STW", "DEPTH"))
+    delete(page)
+    page, live = open_demo("C06")
+    live.pause()
+    for t in (0., 2., 9., 3600.):
+        first, second = live._build(t)["packs"]
+        assert first["current"] > 0 > second["current"] and first["power"] > 0 > second["power"]
+        assert first["estimated"].tzinfo and first["remaining"] > 0
+        assert second["estimated"] is None and second["remaining"] is None
+    delete(page)
+
+
 def main():
+    check_state_channels()
     check_navigation_channels()
     check_marine_channels()
     check_sailing_channels()
