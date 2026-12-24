@@ -14,6 +14,8 @@ from .._instruments.base import DataInstrument
 from .._instruments.channels import finite, member, sequence
 from .._instruments.drawing import clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
+from .._instruments.maps import MapView, distance_to_segment
+from .._instruments.geo import coordinates
 from .._instruments.vectors import aircraft
 from ..theme import T
 
@@ -352,3 +354,156 @@ class ResolutionAdvisoryLayer(DataLayer):
             with clipped(p,box):
                 for i,text in enumerate(lines):
                     label(p, QRectF(box.x()+4,box.y()+4+i*24,w-8,24),text,"text.primary","sm")
+
+
+class AviationMapView(MapView):
+    """显示外部航空图面、航段和本机位置。平移与选中不会改写宿主的活动航段。"""
+
+    leg_selected = Signal(int, arguments=["index"])
+    _title = "R24"
+    _fields = {"surface_id": "str", "own": "point?", "track": "deg?", "heading": "deg?", "flight_plan": "point[]", "active_leg": "int", "cycle": "str", "fix": "str"}
+    _defaults = {"orientation": "track", "range_nm": 40, "max_skew_ms": 500, "request_timeout_ms": 5000}
+    _choices = {"orientation": ("north","heading","track")}
+    _limits = {"range_nm": (.05,2048), "max_skew_ms": (0,86400000), "request_timeout_ms": (1,300000)}
+
+    def __init__(self, parent=None, *, clock=None):
+        self._leg = None
+        self._route = ()
+        super().__init__(parent, clock=clock)
+
+    def _own(self):
+        fix = (self._value("fix",trusted=True) or "").upper()
+        if fix and fix not in ("INVALID","LOST","NONE","NO FIX","FAIL","OFF","STALE","MISSING"):
+            return super()._own()
+
+    def _fix(self):
+        if self._own() is None:
+            return self._text("map_no_position")
+        mode = self._value("fix")
+        return self._text("map_estimated") if mode.upper() in ("DR","EST","ESTIMATED") else mode
+
+    def _changed(self, previous):
+        raw = self._value("flight_plan",trusted=True)
+        ref = self._channels.readings["flight_plan"].reference
+        now = self._now()
+        route = tuple(member(v,"point",now,trusted=True)[0]
+                      if getattr(v,"reference","") in ("","WGS84") else None
+                      for v in sequence(raw)) if ref in ("","WGS84") else ()
+        if route != self._route:
+            self._leg = None
+        self._route = route
+        super()._changed(previous)
+
+    def _clear_selection(self):
+        self._leg = None
+
+    def selected_leg(self) -> int | None:
+        """返回查看中的航段起点下标。活动航段由输入快照决定。"""
+        return self._leg
+
+    def set_selected_leg(self, index: int | None) -> None:
+        """选择连续有效的两个航路点间的航段，传入 None 清除查看。"""
+        self._check_thread()
+        if index is not None and (type(index) is not int or not 0<=index<len(self._route)-1 or
+                                  None in self._route[index:index+2]):
+            raise ValueError("无对应航段")
+        if index != self._leg:
+            self._leg = index
+            self._accessible()
+            self.update()
+            if index is not None:
+                self.leg_selected.emit(index)
+
+    def _pick(self, point):
+        points = [self._screen(pt) for pt in self._route]
+        distances = [(distance_to_segment(point,a,b),i) for i,(a,b) in enumerate(zip(points,points[1:]))
+                     if a is not None and b is not None]
+        if distances and min(distances)[0] <= self._hit_size()/2:
+            self.set_selected_leg(min(distances)[1])
+        else:
+            self.set_selected_leg(None)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_PageUp,Qt.Key_PageDown) or self._details and key in (Qt.Key_Up,Qt.Key_Down):
+            ids = [i for i in range(len(self._route)-1) if None not in self._route[i:i+2]]
+            if ids:
+                step = 1 if key in (Qt.Key_Down,Qt.Key_PageDown) else -1
+                i = ids.index(self._leg)+step if self._leg in ids else (0 if step>0 else -1)
+                self.set_selected_leg(ids[i%len(ids)])
+            return
+        if not self._details:
+            if key in (Qt.Key_N,Qt.Key_T,Qt.Key_H):
+                self.set_config(orientation={Qt.Key_N:"north",Qt.Key_T:"track",Qt.Key_H:"heading"}[key])
+                return
+            if key==Qt.Key_Escape and self._leg is not None and self._origin is None:
+                self.set_selected_leg(None)
+                return
+        super().keyPressEvent(event)
+
+    def _heading(self):
+        mode = self._text("map_"+self._config["orientation"])
+        angle = self._direction()
+        direction = (f" {angle:03.0f}"+self._unit("heading")) if angle is not None else ""
+        return "   ·   ".join((self._fix(), mode+direction,
+                             f'{self._config["range_nm"]:g} '+self._text("unit.range","NM"), self._format("cycle")))
+
+    def _footer(self):
+        leg = self._value("active_leg",trusted=True)
+        number = str(leg+1) if leg is not None and 0<=leg<len(self._route)-1 else self._text("blank")
+        parts = [self._status(), self._name("active_leg")+" "+number]
+        if self._leg is not None:
+            parts.append(self._text("map_leg")+f" {self._leg+1}")
+        return "  ·  ".join(parts)
+
+    def _draw_details(self, p, area):
+        if not self._route:
+            return super()._draw_details(p,area)
+        label(p,QRectF(10,6,area.width()-20,28),self._footer(),weight="medium")
+        line = self._hit_size()
+        count = max(1,int((area.height()-48)/line))
+        index = self._leg if self._leg is not None else self._value("active_leg", trusted=True)
+        if index is None or not 0<=index<len(self._route):
+            index = 0
+        start = max(0,min(index-1,len(self._route)-count))
+        for i, pt in enumerate(self._route[start:start+count], start):
+            box = QRectF(12,40+(i-start)*line,area.width()-24,line)
+            if index==i:
+                p.fillRect(box,ink("primary.subtle"))
+            text = "   ".join(coordinates(self,pt,"dm")) if pt else self._text("missing")
+            label(p,box,f"{i+1:02d}   ·   "+text,"text.primary","md")
+
+    def _annotations(self, p):
+        current = self._value("active_leg",trusted=True)
+        points = [self._screen(pt) for pt in self._route]
+        for i, (a,b) in enumerate(zip(points,points[1:])):
+            if a is None or b is None:
+                continue
+            if i==self._leg:
+                p.setPen(pen("instrument.draft",8,opacity=.50))
+                p.drawLine(a,b)
+            p.setPen(pen("instrument.selected" if i==current else "text.secondary",
+                         3 if i==current else 1.6, i!=current))
+            p.drawLine(a,b)
+        for i, point in enumerate(points):
+            if point is None:
+                continue
+            active = current is not None and i in (current,current+1)
+            role = "instrument.selected" if active else "text.secondary"
+            p.setBrush(ink("bg.elevated"))
+            p.setPen(pen(role,2))
+            p.drawEllipse(disc(point,5 if active else 3.5))
+            if active or self.width()>=480:
+                label(p, QRectF(point.x()+8,point.y()-15,48,22), f"{i+1:02d}", role, "sm",
+                      align=Qt.AlignLeft,weight="semibold")
+        pos = self._screen(self._own())
+        if pos is not None:
+            heading = self._value("heading",trusted=True)
+            p.setBrush(ink("bg.elevated",.84))
+            p.setPen(pen("instrument.actual",1.5,self._fix()==self._text("map_estimated")))
+            p.drawEllipse(disc(pos,17))
+            if heading is not None and self._channels.readings["heading"].reference in ("","T"):
+                aircraft(p,pos,13,heading-self._registration.bearing)
+            else:
+                p.setBrush(ink("instrument.actual"))
+                p.drawEllipse(disc(pos,4))

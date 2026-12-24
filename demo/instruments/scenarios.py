@@ -170,4 +170,8 @@ def alternatives(code, initial):
         return (("切换航迹基线", {"basis":"track", "path":[6200]*21, "constraints":[]}),
                 ("高程基准冲突", {"terrain": Reading(initial["terrain"], reference="AGL")}),
                 ("中段缺测", {"terrain": [*initial["terrain"][:6], *([None]*8), *initial["terrain"][14:]]}))
+    if code == "R24":
+        return (("推算位置", {"fix":"DR"}), ("定位丢失", {"fix":"LOST", "own":None}),
+                ("图源无权限", {"surface_id":"denied"}), ("资料过期", {"surface_id":"expired"}),
+                ("航迹基准冲突", {"track":Reading(82,reference="M")}))
     return ()

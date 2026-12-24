@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AviationMapView.set_view_state": "surface_id:str, own:point?, track:deg?, heading:deg?, flight_plan:point[], active_leg:int, cycle:str, fix:str",
     "ResolutionAdvisoryLayer.set_data": "state:str, restricted:ft_min[][], indicated:ft_min[][], expires:datetime",
     "VerticalProfile.set_data": "distance:nm[], terrain:ft?[], path:ft[], own_alt:ft, constraints:{at:nm, alt:ft}[], datum:str, basis:str",
     "HeadingSourceMonitor.set_data": "primary:str, sources:{id:str, heading:deg?, ref:str, at:datetime, quality:str}[]",

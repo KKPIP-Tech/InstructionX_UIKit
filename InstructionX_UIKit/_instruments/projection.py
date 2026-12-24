@@ -29,15 +29,19 @@ class MapTransform:
     cycle: str = ""
     sampled_at: datetime | None = None
     features: tuple = ()
+    coverage: tuple = ()
 
     def __post_init__(self):
-        for field in ("center","size","features"):
+        for field in ("center","size","features","coverage"):
             object.__setattr__(self, field, freeze(getattr(self, field)))
         if (not matches("point", self.center) or abs(self.center[0]) >= 89.99
                 or not isinstance(self.size,tuple) or len(self.size) != 2
                 or any(type(v) is not int or v <= 0 for v in self.size)
                 or not finite(self.meters_per_pixel) or not .000001 <= self.meters_per_pixel <= 1e8
                 or not finite(self.bearing) or not isinstance(self.features,tuple)
+                or not isinstance(self.coverage,tuple)
+                or self.coverage and (len(self.coverage) < 3 or
+                                      not all(matches("point",v) for v in self.coverage))
                 or not all(isinstance(getattr(self,k),str)
                            for k in ("surface_id","projection","datum","status","cycle"))
                 or self.sampled_at is not None and not matches("datetime",self.sampled_at)):

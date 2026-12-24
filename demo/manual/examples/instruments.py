@@ -1190,3 +1190,24 @@ def vertical_profile():
         own_alt=6200, constraints=[dict(at=16,alt=6200),dict(at=30,alt=5700)],
         datum="MSL", basis="route"))
     return view
+
+
+def aviation_map_view():
+    """在航空移动地图上核对本机位置、活动航段、目标点和数据库周期，作为导航显示的底图。
+
+    拖动或方向键平移，Home 跟随本机。按 N、H、T 切朝向，点击航段或用翻页键检查。图面为离线旧金山湾统计区示意。
+
+    示意图源为美国人口普查局 2022 年公开数据。飞行轨迹由 Demo 模拟，实际使用请注入自己的图源。
+    """
+    from InstructionX_UIKit.components import AviationMapView
+    from demo.instruments.map_provider import BayProvider
+
+    view = AviationMapView()
+    view.resize(664, 410)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="track", range_nm=18)
+    view.set_view_state(dict(surface_id="SF Bay", own=(37.775,-122.354), track=82, heading=86,
+                             flight_plan=[(37.62,-122.655),(37.754,-122.533),
+                                          (37.798,-122.151),(37.977,-122.06)],
+                             active_leg=1, cycle="2022", fix="GNSS"))
+    return view

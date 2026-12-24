@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、132 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、133 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、170 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、171 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2048,6 +2048,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `to_pixel((lat, lon))` 返回相对图面左上角的 `QPointF`，`to_geo(point)` 反查纬经度。地理基准为 WGS84，跨日期变更线取近侧。中心纬度须在南北纬 89.99 度以内。
 - `Equirectangular` 采用中心纬度为标准纬线的等距圆柱，`Mercator` 采用按中心纬度归一化的球面墨卡托，半径 6378137 米。仅供本地显示和拾取。其他投影、无效坐标及极点返回空，外部服务须先将数据投影到支持的图面。
 - 图片物理分辨率由请求中的 `dpr` 和逻辑像素尺寸共同决定。手册与离线示例中的底图由示例程序单独生成。
+
+#### AviationMapView · 航空移动地图（R24）
+
+在航空移动地图上核对本机位置、活动航段、目标点和数据库周期，作为导航显示的底图。
+
+- 使用 `set_view_state(ViewState)` 发布 `surface_id:str, own:point?, track:deg?, heading:deg?, flight_plan:point[], active_leg:int, cycle:str, fix:str`。
+- 用 `set_config(orientation="track", range_nm=40)` 配置显示。
+- `leg_selected(index: int)`。鼠标或方向键平移，Home 回到本机。切换北向上与航迹向上时保留选中对象和当前范围。
+
+以 set_provider 注入外部图源。北向、航向、航迹向上分别按 N、H、T，Home 恢复跟随。加减键缩放，PageUp、PageDown 或点击检查航段。active_leg 和 leg_selected 按航段起点从 0 编号，画面编号从 1 开始。方向需真北基准，定位推算用 DR。partial 状态须提供 coverage 纬经度多边形，未覆盖处停用拾取。
 
 ## 5. 布局用法
 

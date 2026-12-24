@@ -54,6 +54,7 @@ _FIELDS = {
         "cycle": "当前图面实际采用的资料周期或版本。",
         "sampled_at": "图源的带时区采样时刻，供多源配准检查。",
         "features": "图源提供的可拾取对象及其稳定标识和地理坐标。",
+        "coverage": "可用图面覆盖的地理多边形。部分覆盖时须传，未覆盖部分不绘制叠层。",
     },
     "FrameMeta": _TIMING,
     "Reading": {**_TIMING, "value": "原始显示值，None 表示缺测。",

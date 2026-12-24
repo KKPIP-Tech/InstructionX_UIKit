@@ -2,6 +2,22 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R24": ("航空移动地图", "Aviation moving map"),
+    "instrument.R24.surface_id": ("图源", "Surface id"),
+    "instrument.R24.own": ("本机位置", "Own"),
+    "instrument.R24.track": ("航迹", "Track"),
+    "instrument.R24.heading": ("航向", "Heading"),
+    "instrument.R24.flight_plan": ("飞行计划", "Flight plan"),
+    "instrument.R24.active_leg": ("活动航段", "Active leg"),
+    "instrument.R24.cycle": ("资料周期", "Cycle"),
+    "instrument.R24.fix": ("定位状态", "Fix"),
+    "instrument.map_no_position": ("无法定位", "Position unavailable"),
+    "instrument.map_no_direction": ("缺少真北方向基准", "True reference unavailable"),
+    "instrument.map_estimated": ("推算位置", "Estimated position"),
+    "instrument.map_track": ("航迹向上", "Track up"),
+    "instrument.map_heading": ("航向向上", "Heading up"),
+    "instrument.map_north": ("北向上", "North up"),
+    "instrument.map_leg": ("查看航段", "Inspected leg"),
     "instrument.no_provider": ("未接入图源", "No provider"),
     "instrument.no_surface": ("无可用图面", "No surface"),
     "instrument.provider_failed": ("图源请求失败", "Provider error"),
