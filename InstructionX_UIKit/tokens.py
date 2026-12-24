@@ -280,6 +280,21 @@ _SHADOW_DARK = {
 #: 亮色语义色。色值为经典钢蓝系配色（低饱和度、不发亮）；
 #: canvas / border.subtle / warning.hover 三键为后增键，取值从该色阶推导。
 _COLOR_LIGHT = {
+    "color.instrument.sky": "#316EA3",
+    "color.instrument.ground": "#925031",
+    "color.instrument.horizon": "#FFFFFF",
+    "color.instrument.airframe": "#FFCE66",
+    "color.instrument.outline": "#152333",
+    "color.instrument.actual": "#006E73",
+    "color.instrument.selected": "#7640A5",
+    "color.instrument.draft": "#995A12",
+    "color.instrument.scope": "#E5F2F2",
+    "color.instrument.grid": "#63828E",
+    "color.instrument.uncovered": "#77818F",
+    "color.instrument.echo.1": "#378552",
+    "color.instrument.echo.2": "#AF790F",
+    "color.instrument.echo.3": "#C24442",
+    "color.instrument.echo.4": "#893599",
     # 表面层级：canvas（页面底）→ base（卡片面）→ elevated（浮层 / 菜单 / 弹窗）
     "color.bg.canvas": "#F6F7F9",
     "color.bg.base": "#FFFFFF",
@@ -312,6 +327,21 @@ _COLOR_LIGHT = {
 }
 
 _COLOR_DARK = {
+    "color.instrument.sky": "#22669D",
+    "color.instrument.ground": "#82482E",
+    "color.instrument.horizon": "#F5FAFF",
+    "color.instrument.airframe": "#FFD272",
+    "color.instrument.outline": "#0C151D",
+    "color.instrument.actual": "#58DFD9",
+    "color.instrument.selected": "#CBADFF",
+    "color.instrument.draft": "#FFD18A",
+    "color.instrument.scope": "#0D2027",
+    "color.instrument.grid": "#658795",
+    "color.instrument.uncovered": "#798599",
+    "color.instrument.echo.1": "#4CCB88",
+    "color.instrument.echo.2": "#F3C05B",
+    "color.instrument.echo.3": "#FC776D",
+    "color.instrument.echo.4": "#E391ED",
     "color.bg.canvas": "#15181E",
     "color.bg.base": "#1B1F27",
     "color.bg.subtle": "#1F242E",
