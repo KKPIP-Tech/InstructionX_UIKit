@@ -249,7 +249,44 @@ def check_m27():
     print("[通过] M27 燃油消耗与续航")
 
 
+def check_m28():
+    page = _create("M28")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.node_selected.connect(events.append)
+    assert view._ordered() == ("G1", "A", "G2", "B") and view._split()
+    assert view._contact("G2") is True and view._contact() is False
+    before = view.frame()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["A"] and "440 V" in view._summary() and "60.0 Hz" in view._summary()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["G2"].center().toPoint())
+    assert events[-1] == "G2" and view.frame() is before
+    assert "235 kW" in view._summary() and view._bus_id("G2") == "B"
+    lab.choices.setCurrentIndex(1)
+    assert view._contact() is True and view._bus_id("G2") == "B"
+    a = grab(view)
+    lab.choices.setCurrentIndex(2)
+    assert view._contact("G2") is None and view._contact("G1") is True and a != grab(view)
+    lab.choices.setCurrentIndex(3)
+    assert view._topology()["A"] == ["G1", "G3"] and view._contact("G3") is False
+    view.set_config(show_frequency=False)
+    assert "Hz" not in view._metrics("A")
+    view.set_frame(dict(before) | {"generators": [dict(id="GEN", bus="missing", breaker="?", power=0)]})
+    assert not view._split() and view._contact("GEN") is None
+    assert view._bus_id("GEN") is None and not grab(view).isNull()
+    view.set_frame(dict(before) | {"generators": [dict(id="A", bus="B", breaker="closed", power=0)]})
+    with TestCase().assertRaises(KeyError):
+        view.set_selected_id("A")
+    delete(page)
+    print("[通过] M28 发电机与母线负载")
+
+
 def main():
+    check_m28()
     check_m27()
     check_m25()
     check_m23()
