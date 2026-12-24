@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "NavtexInbox.set_frame": "messages:{station:str, category:str, serial:str, at:datetime, body:str, quality:str, read:bool}[]",
     "VoyageRecorderStatus.set_data": "mode:str, channels:{id:str, samples:str[]}[], written_at:datetime?, storage_fault:bool?, online:bool",
     "BridgeWatchStatus.set_data": "mode:str, phase:str, remaining:s?, fault:bool?, online:bool",
     "TideStationCurve.set_data": "station:str, datum:str, samples:{at:datetime, height:m, forecast:bool}[], turns:{at:datetime, high:bool}[]",

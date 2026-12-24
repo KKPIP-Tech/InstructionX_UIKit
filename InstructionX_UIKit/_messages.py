@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M43": ("航行安全信息收件箱（NAVTEX）", "NAVTEX inbox"),
+    "instrument.M43.messages": ("接收记录", "Messages"),
+    "instrument.navtex_text": ("报文原文", "Message text"),
+    "instrument.navtex_unread": ("未读", "Unread"),
+    "instrument.navtex_read": ("已读", "Read"),
+    "instrument.navtex_return": ("返回", "Back"),
+    "instrument.navtex_full": ("完整接收", "Complete"),
+    "instrument.navtex_partial": ("部分接收", "Partial"),
     "instrument.M42": ("航行数据记录仪状态（VDR）", "Voyage recorder status"),
     "instrument.M42.mode": ("工作模式", "Mode"),
     "instrument.M42.channels": ("记录通道", "Channels"),
