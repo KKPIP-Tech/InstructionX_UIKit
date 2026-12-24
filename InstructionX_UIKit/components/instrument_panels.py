@@ -25,7 +25,7 @@ from .._instruments.geo import coordinates, destination, east_north
 from .._instruments.maps import MapView
 from .._instruments.projection import MapTransform
 from .._instruments.vectors import aircraft, vector
-from .._instruments.panels import Mosaic
+from .._instruments.panels import CanvasPanel, Mosaic
 from .._instruments.layers import Layer, LayerHost
 from .._instruments.drawing import arc, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from ..theme import T
@@ -759,7 +759,7 @@ class NavigationDisplay(Composite):
                     break
 
 
-class EngineAlertDisplay(Composite):
+class EngineAlertDisplay(CanvasPanel, Composite):
     """按发动机编号查看配置的两个量尺。告警沿用集中列表的外部事件和确认记录。"""
 
     alert_selected = Signal(str,arguments=["event_id"])
@@ -776,6 +776,7 @@ class EngineAlertDisplay(Composite):
     def __init__(self,parent=None,*,clock=None):
         self._open_event = self._open_engine = None
         super().__init__(parent,clock=clock)
+        self._init_surface()
 
     def _validate_config(self,candidate):
         if type(candidate["engine_count"]) is not int or candidate["primary"]==candidate["secondary"]:
@@ -3742,7 +3743,7 @@ class GroundStationDisplay(Composite):
             label(p, row.adjusted(76, 0, -58, 0), remaining, "text.secondary", "sm")
 
 
-class RotorcraftDisplay(AxisSelection, Composite):
+class RotorcraftDisplay(AxisSelection, CanvasPanel, Composite):
     """机体双轴漂移图和独立动力读数。所有交互只影响显示范围或查看焦点。"""
 
     scale_changed = Signal(float, arguments=["span"])
@@ -3756,6 +3757,10 @@ class RotorcraftDisplay(AxisSelection, Composite):
     _axes = ("nr", "ne", "torque", "collective")
     _minimum = (292, 394)
     _preferred = (846, 408)
+
+    def __init__(self, parent=None, *, clock=None):
+        super().__init__(parent, clock=clock)
+        self._init_surface()
 
     def _layout_parts(self):
         gap = T("layout.inline.gap")
