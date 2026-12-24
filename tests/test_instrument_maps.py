@@ -75,6 +75,15 @@ def check_demo_region():
     def inside(point):
         return 37.04 <= point[0] <= 38.55 and -123.2 <= point[1] <= -121.55
 
+    from demo.instruments.terrain import bay_heights
+    from hashlib import sha256
+    import json
+    heights = bay_heights()
+    assert len(heights) == 30 and all(len(row) == 40 for row in heights)
+    expected = "aa4c936bb52f7b9d2acbcd2931b4c497f6cbe1a72dd7492688758ea508eb3fb5"
+    assert sha256(json.dumps(heights).encode()).hexdigest() == expected
+    heights[0][0] = -1
+    assert bay_heights()[0][0] == 373 and not list(Path("InstructionX_UIKit").rglob("*.hgt*"))
     data = bay_regions()
     assert len(data) == 65 and all(len(line)>=3 and all(map(inside,line)) for rows in data.values() for line in rows)
     assert not list(Path("InstructionX_UIKit").rglob("sf_bay*"))
