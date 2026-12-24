@@ -341,7 +341,7 @@ def progress_bar():
 
     拖动下方滑块，观察条形长度和百分比文字同步变化。
 
-    ProgressBar 沿用 QProgressBar 的 setValue()。状态和数值分开设置，错误状态可保留最后一次进度。
+    setValue() 更新进度。使用 setFormat() 自定义读数，resetFormat() 恢复默认显示。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     from InstructionX_UIKit.components import ProgressBar, Slider
@@ -349,6 +349,7 @@ def progress_bar():
     view = QWidget()
     column = QVBoxLayout(view)
     progress = ProgressBar(value=40)
+    progress.setFormat("完成 %p%")
     scale = Slider(value=40)
     scale.valueChanged.connect(progress.setValue)
     column.addWidget(progress)
