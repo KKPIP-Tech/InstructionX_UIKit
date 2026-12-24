@@ -1129,3 +1129,21 @@ def marine_inclinometer():
     view.set_config(positive="starboard", span=30)
     view.set_data(dict(heel=8, port_peak=11, starboard_peak=14, period=9.6, window=300))
     return view
+
+
+def sailing_vmg():
+    """查看航速投影到风轴或目标方向后的有效分量，判断是在接近还是远离目标。
+
+    点击模式或用左右键选择向风与向标视图。缺失相应目标时禁用该选项，切换不改变导航目标。
+
+    切换向风与向标模式时同步变更标签和数值，保留负值表示远离。
+    """
+    from InstructionX_UIKit.components import SailingVmg
+
+    view = SailingVmg()
+    view.resize(568, 324)
+    view.set_config(kind="waypoint", show_projection=True)
+    view.set_data({"modes": [
+        dict(kind="waypoint", vmg=6.4, speed=8, delta=36.9, target="WP4", source="SOG"),
+        dict(kind="wind", vmg=-4, speed=8, delta=-120, target="TWD", source="STW")]})
+    return view

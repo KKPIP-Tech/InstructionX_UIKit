@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M36": ("有效航速（VMG）", "Velocity made good"),
+    "instrument.M36.modes": ("投影模式", "Modes"),
+    "instrument.vmg_waypoint": ("向标 VMG", "Waypoint VMG"),
+    "instrument.vmg_wind": ("向风 VMG", "Wind VMG"),
+    "instrument.vmg_target": ("投影目标", "Target"),
+    "instrument.vmg_speed": ("实际船速", "Boat speed"),
+    "instrument.vmg_mismatch": ("投影数据不一致", "Projection mismatch"),
     "instrument.M32": ("电子倾斜仪与横摇周期", "Heel and roll period"),
     "instrument.M32.heel": ("当前横倾", "Heel"),
     "instrument.M32.port_peak": ("左舷峰值", "Port peak"),

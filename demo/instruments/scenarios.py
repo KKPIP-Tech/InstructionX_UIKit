@@ -156,4 +156,8 @@ def alternatives(code, initial):
     if code == "M32":
         return (("左舷横倾", {"heel": -9.2}), ("周期缺测", {"period": None}),
                 ("超出弧尺", {"heel": 33, "starboard_peak": 37}), ("横倾仪失效", {"heel": None}))
+    if code == "M36":
+        return (("无风向目标", {"modes": initial["modes"][:1]}),
+                ("背离航标", {"modes": [dict(initial["modes"][0], delta=120, vmg=-4), initial["modes"][1]]}),
+                ("校验投影", {"modes": [dict(initial["modes"][0], vmg=20)]}))
     return ()

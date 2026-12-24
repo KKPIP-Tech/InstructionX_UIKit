@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SailingVmg": {"vmg_mode_changed": "点击模式或用左右键选择向风与向标视图。缺失相应目标时禁用该选项，切换不改变导航目标。"},
     "MarineInclinometer": {"peak_selected": "点击峰值或用左右键选择舷侧，显示观测时段和对应峰值。切换焦点不会清除峰值或重置零点。"},
     "TankLevelBank": {"tank_selected": "点击舱号或用左右键选择舱柜，详情列出标定容量与来源。只有液位的舱柜隐藏容积填充。"},
     "MarineEngineVitals": {"channel_selected": "点击或用上下键逐行查看上下限与测量来源，选中行高亮。切换主机后旧机组详情自动收起。"},
