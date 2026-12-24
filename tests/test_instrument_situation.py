@@ -67,7 +67,56 @@ def check_r09():
     print("[通过] R09 垂直剖面 VSD")
 
 
+def check_r07():
+    from InstructionX_UIKit.components import ResolutionAdvisoryLayer
+    page = _create("A06")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(ResolutionAdvisoryLayer)
+    view = layer.parent()
+    from datetime import datetime, timezone, timedelta
+    from InstructionX_UIKit.components import PrimaryFlightDisplay, VerticalSpeed
+    initial = layer.data()
+    assert layer.is_active() and "TEST" in layer._summary()
+    QTest.keyClick(view, Qt.Key_F2)
+    assert layer._inspecting and view._value("vertical_speed")==500
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not layer._inspecting
+    normal = grab(view)
+    for override in ({"state":"TA"}, {"restricted":[(0,1200)]}, {"indicated":[(4,1)]},
+                     {"state":Reading("RA",quality="stale")}, {"expires":None}):
+        layer.set_data(dict(initial) | override)
+        assert not layer.is_active() and not layer._summary()
+        assert grab(view) != normal
+        assert view._value("vertical_speed")==500
+    layer.set_data(initial)
+    view.remove_layer(layer)
+    panel = PrimaryFlightDisplay()
+    panel.resize(760,460)
+    panel.add_layer(layer)
+    panel.show()
+    before = grab(panel)
+    layer.set_visible(False)
+    assert before != grab(panel)
+    panel.remove_layer(layer)
+    delete(panel)
+    standalone = VerticalSpeed()
+    standalone.show()
+    real = standalone.add_layer(ResolutionAdvisoryLayer())
+    real.set_data(dict(initial) | {"expires":datetime.now(timezone.utc)+timedelta(milliseconds=130)})
+    assert real.is_active() and standalone._expiry.isActive()
+    QTest.qWait(220)
+    assert not real.is_active() and not standalone._expiry.isActive()
+    assert not real._last_seconds and not real._summary()
+    delete(standalone)
+    delete(layer)
+    delete(page)
+    print("[通过] R07 避撞决断咨询 RA")
+
+
 def main():
+    check_r07()
     check_r09()
 
 
