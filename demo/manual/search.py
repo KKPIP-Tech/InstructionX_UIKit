@@ -30,6 +30,11 @@ def _symbols():
         if key not in lessons():
             continue
         records = []
+        if topics()[key].group == "flight_instruments":
+            from ..instruments.overlays import attached
+            for code, name, title, lesson in attached(key):
+                names = tuple(normalized(x) for x in (code, name, title, lesson.build.__name__))
+                records.append((names, "instrument/" + name, name + " · " + title))
         for entry in examples(key):
             prefix = {"charts": "charts.", "basic_widgets": "QtWidgets."}.get(key, "anim.")
             names = tuple(normalized(value) for value in

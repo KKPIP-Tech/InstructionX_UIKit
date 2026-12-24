@@ -1,0 +1,31 @@
+# -*- coding: utf-8 -*-
+"""非窗口图层和变体的可复制宿主脚本。"""
+
+
+def vessel_target_layer():
+    """分开展示 AIS 与雷达跟踪目标，保留来源、编号和外部关联。
+
+    点选目标或按上下键逐一选择，按回车查看详情，按 Esc 清空选择。
+
+    每个来源都能独立清空或过期。目标同名不会自动关联。
+    """
+    from InstructionX_UIKit.components import MarineRadar, VesselTargetLayer
+
+    view = MarineRadar()
+    view.resize(720, 416)
+    view.set_echo_frame({
+        "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
+        "own": (30, 124), "intensity": [[0]*3 for _ in range(8)],
+        "valid": [[True]*3 for _ in range(8)],
+    })
+    layer = view.add_layer(VesselTargetLayer())
+    layer.set_config(show_labels=True, vector_minutes=6)
+    layer.set_targets({"source": "AIS", "tracks": [
+        {"id": "V17", "pos": (30.045, 124.046), "course": 317, "speed": 12, "age": 3, "state": "live"},
+        {"id": "V09", "pos": (29.943, 124.005), "course": 125, "speed": 9, "age": 4, "state": "live"},
+    ]})
+    layer.set_targets({"source": "TT", "tracks": [
+        {"id": "T3", "pos": (30.054, 123.944), "course": 270, "speed": 10, "age": 5, "state": "live"},
+        {"id": "T6", "pos": (29.966, 123.958), "age": 21, "state": "lost"},
+    ]})
+    return view

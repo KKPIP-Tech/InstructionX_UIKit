@@ -1496,6 +1496,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 
 通过 `host.add_layer(layer)` 将兼容的 QObject 图层绑定到同一画布。图层复用宿主的时钟和输入区域，后添加的图层优先拾取。可用 `layers()` 查询，`layer.set_visible(False)` 暂时隐藏，或用 `host.remove_layer(layer)` 解除选中并归还所有权。宿主销毁时仍挂载的图层一同销毁。
 
+#### VesselTargetLayer · AIS 与雷达跟踪目标（R03）
+
+叠加他船的自动识别报告和雷达跟踪结果，检查每个位置来自哪一路设备。
+
+- 使用 `set_targets(TargetBatch)` 发布 `source:str, tracks:{id:str, pos:point, course:deg?, speed:kt?, age:s, state:str, link:str?}[]`。
+- 用 `set_config(show_labels=True, vector_minutes=6)` 配置显示。
+- `target_selected(source: str, track_id: str)`。点选或用上下键遍历目标，按回车打开详情，Esc 取消选择。来源切换后以复合标识保持选择。
+
+通过 `layer = host.add_layer(VesselTargetLayer())` 挂载到 `MarineRadar`。按 `(source, id)` 独立选择。每次 `set_targets` 只替换一个来源，空列表保留观测，`None` 清空全部。宿主可通过 `set_view_state` 独立提供 `own`、真 `heading` 和 `range_nm`。近距离经纬度展示采用局部近似，仅供界面演示。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

@@ -50,7 +50,8 @@ class Lab:
         self.state.currentIndexChanged.connect(self._apply)
         self._states = ("valid", "missing", "suspect", "stale", "invalid")
         self._load()
-        self.page = make_page(name + " " + title, lesson.summary, [panel])
+        from .overlays import sections_for
+        self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
 
     def _ports(self):

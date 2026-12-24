@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.target_layer": ("船舶目标", "Vessel targets"),
+    "instrument.link": ("关联", "Linked"),
+    "instrument.lost": ("失联", "Lost"),
+    "instrument.sleeping": ("休眠", "Sleeping"),
+    "instrument.age": ("时龄", "Age"),
+    "instrument.unit.s": ("s", "s"),
     "instrument.M06": ("操舵模式", "Steering mode"),
     "instrument.M06.mode": ("当前模式", "Mode"),
     "instrument.M06.control_source": ("控制站", "Control source"),
