@@ -36,6 +36,7 @@ class App(ProfiledApplication):
     target = None
     pending = None
     current = None
+    next_frame = None
 
     def notify(self, receiver, event):
         if self.target is None:
@@ -52,6 +53,8 @@ class App(ProfiledApplication):
                         row[6] = perf_counter_ns()
                         if self.pending is row:
                             self.pending = None
+                            if self.next_frame is not None:
+                                self.next_frame.start(0)
                     self.current = None
         if self.current is not None and event.type() == QEvent.Paint and isinstance(receiver, QWidget):
             if receiver.window() is self.target:
@@ -150,7 +153,7 @@ def _capture(window, path):
     return image.size().toTuple()
 
 
-def _exercise(app, load, seconds, rate):
+def _exercise(app, load, seconds, rate, *, paced=False):
     timer = QTimer()
     timer.setTimerType(Qt.PreciseTimer)
     timer.setSingleShot(True)
@@ -177,12 +180,17 @@ def _exercise(app, load, seconds, rate):
         row[3] = perf_counter_ns()
         rows.append(row)
         app.pending = row
+        if paced:
+            # 仅由已经完成的窗口更新放行下一帧。无更新时到终点退出并让验收失败。
+            timer.start(max(1, ceil((deadline-perf_counter_ns())/1.e6)))
+            return
         delay = (min(deadline, start+round(n*1.e9/rate))-perf_counter_ns()) if rate else 0
         timer.start(max(0, ceil(delay/1.e6)))
 
     timer.timeout.connect(publish)
     app.target = load.view
     app.profiler = profiler
+    app.next_frame = timer if paced else None
     try:
         timer.start(0)
         loop.exec()
@@ -190,11 +198,16 @@ def _exercise(app, load, seconds, rate):
     finally:
         timer.stop()
         app.target = app.profiler = app.pending = app.current = None
+        app.next_frame = None
         submission.close()
     memory.append(process_sample())
     count = load.verify(len(rows))
     result = report(rows, start, stop, profiler)
     result["qt_submission"] = submission.report(rows, start, stop)
+    if paced:
+        assert result["sent"] == result["drawn"], "逐帧试验存在遗漏的窗口更新"
+        if submission.view is not None:
+            assert result["qt_submission"]["matched"] == result["sent"], "逐帧试验设备提交缺失"
     result.update(alert_transitions=count, resources=memory, start_ns=start, stop_ns=stop)
     return rows, result
 
@@ -226,7 +239,7 @@ def _round(app, screen, args, code, folder):
                 # 重建告警序列，不让预热状态被算作测量期间的事件。
                 load.view.instrument("alerts").reset_stream()
         assert _capture(window, folder/"before.png") == tuple(args.pixels)
-        rows, result = _exercise(app, load, args.seconds, args.hz)
+        rows, result = _exercise(app, load, args.seconds, args.hz, paced=args.paced)
         with (folder/"events.csv").open("x", newline="", encoding="utf8") as stream:
             writer = csv.writer(stream)
             writer.writerow(("sequence", "prepare_ns", "received_ns", "accepted_ns", "update_ns",
@@ -261,8 +274,11 @@ def main():
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--warmup", type=float, default=.5)
     parser.add_argument("--hz", type=int, default=0, help="0 为最大吞吐，30 为交接包持续负载")
+    parser.add_argument("--paced", action="store_true", help="每次窗口更新完成后立即发下一帧，验证逐帧吞吐和完整性")
     parser.add_argument("--theme", choices=("light", "dark"), default="dark")
     args = parser.parse_args()
+    if args.paced and args.hz:
+        parser.error("逐帧试验不支持固定频率")
     if args.output.exists() or not (1 <= args.seconds <= 1800 and 0 <= args.warmup <= 30
                                    and 1 <= args.rounds <= 30 and 0 <= args.hz <= 240):
         parser.error("需要新输出目录和有效的测量时长、轮数、频率")
@@ -280,6 +296,7 @@ def main():
         "date": datetime.now(timezone.utc).isoformat(), "qt": qVersion(), "python": sys.version,
         "platform": app.platformName(), "os": platform.platform(), "source": sha("uniform_style"),
         "tests": sha("HEAD"), "theme": args.theme, "input_hz": args.hz, "warmup": args.warmup,
+        "pacing": "after_update" if args.paced else "fixed" if args.hz else "unlimited",
         "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"])),
     }
     with checked_callbacks():
