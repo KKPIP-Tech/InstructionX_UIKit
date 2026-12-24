@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "SyntheticVisionView": {"registration_changed": "Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。"},
     "DscCallLog": {"call_selected": "点击或按上下键浏览呼叫，回车展开位置详情。未附位置时明确提示，查看记录不会自动应答。"},
     "WindShiftHistory": {"sample_selected": "拖动游标或用左右键回看各时刻的风向与受风舷，按 End 回到最新点。回看期间不停止接收数据。"},
     "RaceStartLine": {"end_selected": "点击端点或用左右键查看端点坐标，按回车查看交线预测。不能拖动旗标或重设起航时刻。"},

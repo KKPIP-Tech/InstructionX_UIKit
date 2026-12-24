@@ -60,6 +60,10 @@ class Lesson:
         import_provider = "    from demo.instruments.map_provider import BayProvider\n"
         airport_import = "    from demo.instruments.airport_provider import AirportProvider\n"
         height_import = "    from demo.instruments.terrain import bay_heights\n"
+        scene_import = "    from demo.instruments.scene_provider import SceneProvider\n"
+        include_scene = scene_import in source
+        if include_scene:
+            source = source.replace(scene_import, "    # 复制完整脚本时附上示意视景服务和高程。\n")
         include_heights = height_import in source
         if include_heights:
             source = source.replace(height_import, "    # 复制完整脚本时附上旧金山湾高程样本。\n")
@@ -83,6 +87,9 @@ class Lesson:
                 "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
             )
             code += "\n\n\n" + getsource(_frame).rstrip()
+        if include_scene:
+            from ...instruments.scene_provider import scene_source
+            code += "\n\n\n" + scene_source()
         if include_heights:
             from ...instruments.terrain import height_source
             code += "\n\n\n" + height_source()

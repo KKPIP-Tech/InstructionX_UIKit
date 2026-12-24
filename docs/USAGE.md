@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、190 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、191 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、228 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、229 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2748,6 +2748,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `call_selected(index: int)`。点击或按上下键浏览呼叫，回车展开位置详情。未附位置时明确提示，查看记录不会自动应答。
 
 将 `mmsi` 以字符串传入，保留台号前导零。`kind` 使用调用方文案，`pos` 可省略。按 `newest`、`oldest` 或 `input` 排序，按上下键或点选查看，回车展开十进制度坐标，Esc 返回。`call_selected` 返回原始下标，查看不会自动应答。
+
+#### SyntheticVisionView · 合成视景 SVS（R12）
+
+接入外部合成视景画面，并向用户说明当前视场、参考姿态和画面对齐状态。
+
+- 使用 `set_view_state(ViewState)` 发布 `surface_id:str, pose_at:datetime, fov:deg, pitch:deg, roll:deg, registered:bool`。
+- 用 `set_config(fallback="attitude", max_skew_ms=100)` 配置显示。
+- `registration_changed(registered: bool)`。Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。
+
+`set_provider` 沿用外部图源接口。图源按请求的逻辑尺寸、DPR 与水平视场投影，`ready` 回传 `QImage` 与包含 `surface_id`、`size`、`pose_at`、`pitch`、`roll`、`fov`、`registered` 的配准映射。标明图源实际位姿和带时区的采样时刻。响应超过 `request_timeout_ms`、时刻差超限或视野不符会撤图。`fallback` 可选 `attitude` 或 `blank`。空格切换图层，Tab 检查标识和时刻，再按 Tab 离开。仅用于模拟。
 
 ## 5. 布局用法
 
