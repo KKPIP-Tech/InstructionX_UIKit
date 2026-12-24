@@ -95,8 +95,11 @@ def main():
     assert panel._timer.isActive()
     panel.track.setValue(2)
     assert not panel._timer.isActive() and panel.view.data()["roll"] == 20
-    page.close()
+    # 宿主直接释放可见页，子控件在 hideEvent 中不能再访问已失效的容器。
+    panel.play.click()
+    QApplication.processEvents()
     delete(page)
+    QApplication.processEvents()
     print("[通过] A02 最终像素、固定机身、方向、无效撤下、只读与回放")
 
 
