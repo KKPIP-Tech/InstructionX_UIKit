@@ -31,4 +31,11 @@ def alternatives(code, initial):
         )
     if code == "M08":
         return (("向东流", {"set_angle": 90}), ("静流", {"drift": 0, "set_angle": None}))
+    if code == "M09":
+        return (("切至下一航段", {"leg_id": "L04", "origin": "WP04", "target": "WP05",
+                                "remaining": 6.3, "eta": None, "planned": None, "bearing": None,
+                                "fraction": None}),)
+    if code == "M10":
+        return (("航线左侧", {"side": "port"}), ("超出量程", {"distance": .9}),
+                ("切至下一航段", {"leg_id": "L04", "distance": None, "side": None}))
     return ()

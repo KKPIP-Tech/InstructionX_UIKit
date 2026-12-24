@@ -2,6 +2,23 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M10": ("横向偏距 XTE", "Cross-track error"),
+    "instrument.M10.distance": ("横向偏距", "Distance"),
+    "instrument.M10.side": ("偏离侧", "Side"),
+    "instrument.M10.leg_id": ("当前航段", "Leg id"),
+    "instrument.xte_port": ("航线左侧", "Port of track"),
+    "instrument.xte_starboard": ("航线右侧", "Starboard of track"),
+    "instrument.xte_center": ("航线上", "On track"),
+    "instrument.M09": ("航段进度", "Leg progress"),
+    "instrument.M09.leg_id": ("当前航段", "Leg id"),
+    "instrument.M09.origin": ("起点", "Origin"),
+    "instrument.M09.target": ("终点", "Target"),
+    "instrument.M09.remaining": ("剩余距离", "Remaining"),
+    "instrument.M09.eta": ("预计抵达", "Eta"),
+    "instrument.M09.planned": ("计划航向", "Planned"),
+    "instrument.M09.bearing": ("目标点方位", "Bearing"),
+    "instrument.M09.ref": ("方位基准", "Ref"),
+    "instrument.M09.fraction": ("航段进度", "Progress"),
     "instrument.M08": ("流向流速", "Current"),
     "instrument.M08.set_angle": ("流向 · 去向", "Set angle"),
     "instrument.M08.drift": ("流速", "Drift"),

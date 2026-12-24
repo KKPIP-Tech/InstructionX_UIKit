@@ -5,6 +5,8 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "LegProgress.set_data": "leg_id:str, origin:str, target:str, remaining:nm, eta:datetime?, planned:deg, bearing:deg, ref:str, fraction:float?",
+    "CrossTrackError.set_data": "distance:nm, side:str, leg_id:str",
     "Wind.set_data": "winds:{kind:str, speed:kt, from_angle:deg, angle_ref:str, speed_ref:str}[]",
     "Current.set_data": "set_angle:deg?, drift:kt, reference:str, source:str",
     "EngineCluster.set_frame": "ids:str[], n1:pct[], egt:celsius[], oil:psi[], phase:str",

@@ -12,11 +12,20 @@ from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument
 from .._instruments.channels import member, sequence
-from .._instruments.vectors import DirectionView
+from .._instruments.vectors import DirectionView, vessel
 from .._instruments.compass import Compass
-from .._instruments.drawing import arc, delta, disc, ink, label, marker, pen, polar, ticks
+from .._instruments.drawing import arc, bearing_distance, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
 from ..theme import T
+
+
+def _zone(name):
+    if name in ("UTC", "local"):
+        return timezone.utc if name == "UTC" else None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("请指定本机可用时区、local 或 UTC") from exc
 
 
 class MarineHeading(Compass):
@@ -518,12 +527,7 @@ class SteeringMode(DataInstrument):
     _modes = {"manual": "manual", "heading": "heading_hold", "track": "track_hold"}
 
     def _validate_config(self, candidate):
-        name = candidate["time_zone"]
-        if name not in ("UTC", "local"):
-            try:
-                ZoneInfo(name)
-            except (ZoneInfoNotFoundError, ValueError) as exc:
-                raise ValueError("请指定本机可用时区、local 或 UTC") from exc
+        _zone(candidate["time_zone"])
 
     def _format(self, field):
         value = self._value(field)
@@ -533,7 +537,7 @@ class SteeringMode(DataInstrument):
             return super()._format(field)
         if field == "feedback_at":
             name = self._config["time_zone"]
-            zone = timezone.utc if name == "UTC" else None if name == "local" else ZoneInfo(name)
+            zone = _zone(name)
             return value.astimezone(zone).strftime("%H:%M:%S %Z")
         if field == "active_target":
             return f"{round(value)%360:03d}{self._unit(field)} " + (self._value("target_type") or "")
@@ -730,3 +734,180 @@ class Current(DirectionView):
         super().keyPressEvent(event)
         if not before and self._details:
             self.source_inspected.emit("set_angle")
+
+
+class LegProgress(DataInstrument):
+    """在同一航段中区分计划方向与到目标的方位。仅在外部提供进度时标船位。"""
+
+    leg_inspected = Signal(str, arguments=["leg_id"])
+    _title = "M09"
+    _fields = {"leg_id": "str", "origin": "str", "target": "str", "remaining": "nm", "eta": "datetime?", "planned": "deg", "bearing": "deg", "ref": "str", "fraction": "float?"}
+    _defaults = {"time_zone": "UTC", "distance_digits": 1}
+    _limits = {"distance_digits": (0, 5)}
+    _preferred = (588, 300)
+    _minimum = (262, 204)
+
+    def _validate_config(self, options):
+        if type(options["distance_digits"]) is not int:
+            raise ValueError("小数位应为整数")
+        _zone(options["time_zone"])
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None:
+            return super()._format(field)
+        if field == "remaining":
+            return f"{value:.{self._config['distance_digits']}f} "+self._unit(field)
+        if field == "eta":
+            return value.astimezone(_zone(self._config["time_zone"])).strftime("%H:%M %Z")
+        if field in ("planned", "bearing"):
+            ref = self._value("ref") or self._text("blank")
+            return f"{round(value)%360:03}"+self._unit(field)+" "+ref
+        return super()._format(field)
+
+    def _inspect(self):
+        identifier = self._value("leg_id", trusted=True)
+        if identifier:
+            self.leg_inspected.emit(identifier)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._details = not self._details
+            self.update()
+            if self._details:
+                self._inspect()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        before = self._details
+        super().keyPressEvent(event)
+        if self._details and not before:
+            self._inspect()
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        region = area.adjusted(gap, gap, -gap, -gap)
+        wide = region.width() >= 464
+        face, cells, wide = split(region, 4 if wide else 2, breakpoint=464, side=184)
+        p.fillRect(face, ink("bg.muted"))
+        for i in range(1, 6):
+            p.setPen(pen("border"))
+            x = face.x()+face.width()*i/6
+            p.drawLine(QPointF(x, face.top()), QPointF(x, face.bottom()))
+            y = face.top()+face.height()*i/6
+            p.drawLine(QPointF(face.left(), y), QPointF(face.right(), y))
+        left = QPointF(face.x()+46, face.center().y()+face.height()*.11)
+        right = QPointF(face.right()-46, face.center().y()-face.height()*.11)
+        if self._value("origin", trusted=True) and self._value("target", trusted=True):
+            p.setPen(pen("instrument.grid", 2, True))
+            p.drawLine(left, right)
+            t = self._value("fraction", trusted=True)
+            if t is not None and 0 <= t <= 1:
+                boat = left + (right-left)*t
+                p.setPen(pen("instrument.actual", 3))
+                p.drawLine(left, boat)
+                p.setPen(pen("instrument.selected", 2))
+                p.drawLine(boat, right)
+                vessel(p, boat, 14, bearing_distance(left, right)[0])
+        for point, key in ((left, "origin"), (right, "target")):
+            p.setBrush(ink("bg.base"))
+            p.setPen(pen("text.primary", 2))
+            if self._value(key):
+                p.drawEllipse(disc(point, 6))
+            label(p, QRectF(point.x()-46, point.y()+9, 92, 22), self._format(key), weight="medium")
+        label(p, QRectF(face.x()+8, face.y(), face.width()-16, 24),
+              self._name("leg_id")+" · "+self._format("leg_id"), "text.secondary", "sm", align=Qt.AlignLeft)
+        for key, box in zip(("remaining", "eta", "planned", "bearing"), cells):
+            readout(self, p, box, key, wide=wide, role={"remaining": "instrument.actual",
+                    "bearing": "instrument.selected"}.get(key, "text.primary"))
+
+
+class CrossTrackError(DataInstrument):
+    """航线保持在中心，船标标示实际偏离侧。量程只改变显示比例。"""
+
+    span_changed = Signal(float, arguments=["half_span"])
+    _title = "M10"
+    _fields = {"distance": "nm", "side": "str", "leg_id": "str"}
+    _defaults = {"half_span": .5, "unit": "NM"}
+    _choices = {"unit": ("NM", "m")}
+    _limits = {"half_span": (.00001, 1e6)}
+    _preferred = (500, 258)
+    _minimum = (240, 202)
+
+    def _span(self, factor):
+        value = min(1e6, max(.00001, self._config["half_span"]*factor))
+        if self._config["half_span"] != value:
+            self.set_config(half_span=value)
+            self.span_changed.emit(value)
+
+    def _buttons(self):
+        h = self._hit_size()
+        return (QRectF(4, self.height()-h-4, h, h), QRectF(self.width()-h-4, self.height()-h-4, h, h))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._details:
+            for button, factor in zip(self._buttons(), (.5, 2)):
+                if button.contains(event.position()):
+                    self._span(factor)
+                    return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus):
+            self._span(.5 if key == Qt.Key_Minus else 2)
+        else:
+            super().keyPressEvent(event)
+
+    def _distance(self, value):
+        unit = self._config["unit"]
+        return f"{value*(1852 if unit == 'm' else 1):.6g} "+self._text("unit."+unit)
+
+    def _format(self, field):
+        value = self._value(field)
+        if field == "distance" and value is not None:
+            return self._distance(value) if value >= 0 else self._text("invalid")
+        if field == "side" and value is not None:
+            return self._text("xte_"+value) if value in ("port", "starboard", "center") else self._text("invalid")
+        return super()._format(field)
+
+    def _fraction(self):
+        value = self._value("distance", trusted=True)
+        side = self._value("side", trusted=True)
+        if value == 0:
+            return 0
+        if value is None or value < 0 or side not in ("port", "starboard"):
+            return None
+        return value/self._config["half_span"] * (1 if side == "starboard" else -1)
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        bar = area.adjusted(gap*2, 46, -gap*2, -self._hit_size()-12)
+        center, half = bar.center(), bar.width()/2-12
+        pos = self._fraction()
+        distance = self._format("distance")
+        if pos is not None and abs(pos) > 1:
+            distance += " · "+self._text("above")
+        side = self._text("xte_center") if pos == 0 else self._format("side")
+        label(p, QRectF(4, 4, area.width()-8, 24), side+"   "+distance,
+              "instrument.actual", "title.md", weight="semibold")
+        label(p, QRectF(4, 26, area.width()-8, 20), self._format("leg_id"), "text.secondary", "sm")
+        p.setPen(pen("instrument.selected", 1.5, True))
+        p.drawLine(QPointF(center.x(), bar.y()), QPointF(center.x(), bar.bottom()))
+        p.setPen(pen("text.secondary"))
+        p.drawLine(center-QPointF(half, 0), center+QPointF(half, 0))
+        for i in range(-5, 6):
+            x = center.x()+i*half/5
+            p.drawLine(QPointF(x, center.y()-6), QPointF(x, center.y()+6))
+        if pos is not None:
+            point = center+QPointF(min(1, max(-1, pos))*half, 0)
+            p.setPen(pen("instrument.actual", 4))
+            p.drawLine(center, point)
+            vessel(p, point, min(29, bar.height()*.31))
+        minus, plus = self._buttons()
+        for item, text in zip((minus, plus), ("−", "+")):
+            p.fillRect(item, ink("primary.subtle"))
+            label(p, item, text, "primary", "title.lg")
+        label(p, QRectF(minus.right(), minus.y(), plus.x()-minus.right(), minus.height()),
+              self._text("range")+" ±"+self._distance(self._config["half_span"]), "text.secondary")

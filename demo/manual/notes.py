@@ -44,6 +44,8 @@ COMMON = {
 }
 
 NOTES = {
+    "LegProgress": {"leg_inspected": "点击目标点或按回车预览航段详情。切换预览只改变选中项，活动航段以外部回报为准。"},
+    "CrossTrackError": {"span_changed": "点击量程或用加减键调整显示范围。超出量程时船标停在边缘并显示实际偏距，航线保持不动。"},
     "Wind": {"wind_kind_changed": "点击风型或用左右键选择已有的真风、视风通道。未接入的选项禁用并解释缺少的来源。"},
     "Current": {"source_inspected": "点击流向读数或按回车查看来源和方位基准。静流时收起方向箭头并保留零速。"},
     "EngineCluster": {"selection_changed": "点击发动机编号或用左右键选列。框线跟随选择，回车显示该台的限制区间与传感器状态。"},

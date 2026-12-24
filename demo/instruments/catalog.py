@@ -16,6 +16,8 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M09": ("leg_progress", "LegProgress", "航段进度", ("M10", "R14")),
+    "M10": ("cross_track_error", "CrossTrackError", "横向偏距 XTE", ("M09",)),
     "M07": ("wind", "Wind", "风向风速", ("M08",)),
     "M08": ("current", "Current", "流向流速", ("M07",)),
     "A10": ("engine_cluster", "EngineCluster", "发动机表组", ("B08", "C10")),
