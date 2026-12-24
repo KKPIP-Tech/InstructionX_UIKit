@@ -136,7 +136,33 @@ def check_m06():
     print("[通过] M06 操舵模式")
 
 
+def check_r05():
+    page = _create("R05")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import DataMap, FrameMeta
+    assert view._format("tcpa") == "12 min"
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.data()["source"] == "TT" and view.quality("tcpa") == "missing"
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert view.data()["source"] == "AIS" and view._value("cpa") == .8
+    view.set_data({"track_id": "V18", "source": "AIS", "age": 0})
+    assert view._format("tcpa") == "无预测" and view._value("cpa") is None
+    view.set_data({"track_id": "V18", "source": "AIS", "cpa": 0, "tcpa": 0})
+    assert view._format("tcpa") == "0 min" and view._format("cpa") == "0.00 NM"
+    view.set_data({"track_id": "V18", "source": "AIS", "tcpa": -4})
+    assert view._format("tcpa") == "已过最近点"
+    view.set_data(DataMap(track_id="V18", source="AIS", distance=3.6, meta=FrameMeta(ttl_s=0)))
+    assert view.quality("track_id") == "stale" and view._value("distance") is None
+    delete(page)
+    print("[通过] R05 船舶目标详情")
+
+
 def main():
+    check_r05()
     check_m05()
     check_m06()
     check_m02()
