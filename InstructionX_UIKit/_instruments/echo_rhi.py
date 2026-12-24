@@ -10,7 +10,7 @@ from struct import pack
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QPainter, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline, QRhiSampler,
+    QImage, QPainter, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline, QRhiSampler,
     QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture, QRhiTextureSubresourceUploadDescription,
     QRhiTextureUploadEntry, QRhiVertexInputAttribute, QRhiVertexInputBinding,
     QRhiVertexInputLayout, QRhiViewport, QShader,
@@ -30,6 +30,7 @@ class EchoLayer:
     view: PolarView
     box: QRectF
     clip_radius: float = 0.
+    backdrop: QImage | None = None
 
 
 def _shader(suffix):
@@ -48,12 +49,15 @@ def _params(layer, size, ratio, up, enabled):
     colors = ("bg.base", "bg.muted" if axis.full else "bg.base", "instrument.scope",
               "instrument.echo.1", "instrument.echo.2", "instrument.echo.3", "instrument.echo.4",
               "instrument.uncovered", "instrument.draft")
-    return pack("=56f", *size.toTuple(), 1 if up else -1, 1. if enabled else .6,
+    overlay = layer.backdrop is not None
+    opacity = (.85 if overlay else 1.) * (1. if enabled else .6)
+    return pack("=56f", *size.toTuple(), 1 if up else -1, opacity,
                 left, top, ceil(box.width()*ratio), ceil(box.height()*ratio),
                 left+center.x(), top+center.y(), axis.radius*ratio, layer.clip_radius*ratio,
                 (axis.angle + 180) % 360 - 180, axis.start, axis.stop, 0 if axis.full else -1 if axis.vertical else 1,
                 grid.cols, grid.rows, max(1, round(7*ratio)), 2*ratio,
-                *(value for role in colors for value in ink(role).getRgbF()))
+                *(value for index, role in enumerate(colors)
+                  for value in ink(role, 0. if overlay and index == 2 else 1.).getRgbF()))
 
 
 class _Resources:
@@ -62,30 +66,33 @@ class _Resources:
     def __init__(self):
         self.device = self.pipeline = self.bindings = self.uniform = None
         self.vertex = self.texture = self.sampler = self.uploaded = None
+        self.backdrop = self.image_key = None
 
     def release(self):
-        for name in ("pipeline", "bindings", "texture", "sampler", "vertex", "uniform"):
+        for name in ("pipeline", "bindings", "texture", "backdrop", "sampler", "vertex", "uniform"):
             resource = getattr(self, name)
             if resource is not None and isValid(resource):
                 resource.deleteLater()
             setattr(self, name, None)
-        self.device = self.uploaded = None
+        self.device = self.uploaded = self.image_key = None
 
-    def setup(self, device, target, shape):
-        if self.device is device and self.texture is not None and self.texture.pixelSize() == shape:
+    def setup(self, device, target, shape, size):
+        if (self.device is device and self.texture is not None and self.texture.pixelSize() == shape
+                and self.backdrop is not None and self.backdrop.pixelSize() == size):
             return False
         self.release()
         if (device is None or not device.isTextureFormatSupported(QRhiTexture.Format.R8)
-                or max(shape.toTuple()) > device.resourceLimit(QRhi.ResourceLimit.TextureSizeMax)):
+                or max(*shape.toTuple(), *size.toTuple()) > device.resourceLimit(QRhi.ResourceLimit.TextureSizeMax)):
             raise RuntimeError("设备不支持此回波网格")
         self.device = device
         self.vertex = device.newBuffer(QRhiBuffer.Type.Immutable, QRhiBuffer.UsageFlag.VertexBuffer, 24)
         self.uniform = device.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 224)
         self.texture = device.newTexture(QRhiTexture.Format.R8, shape)
+        self.backdrop = device.newTexture(QRhiTexture.Format.RGBA8, size)
         mode = QRhiSampler.AddressMode.ClampToEdge
         nearest = QRhiSampler.Filter.Nearest
         self.sampler = device.newSampler(nearest, nearest, QRhiSampler.Filter.None_, mode, mode)
-        if not all(res.create() for res in (self.vertex, self.uniform, self.texture, self.sampler)):
+        if not all(res.create() for res in (self.vertex, self.uniform, self.texture, self.sampler, self.backdrop)):
             raise RuntimeError("无法创建回波绘制资源")
         self.bindings = device.newShaderResourceBindings()
         binding = QRhiShaderResourceBinding
@@ -93,6 +100,7 @@ class _Resources:
         self.bindings.setBindings([
             binding.uniformBuffer(0, binding.StageFlag.VertexStage | fragment, self.uniform),
             binding.sampledTexture(1, fragment, self.texture, self.sampler),
+            binding.sampledTexture(2, fragment, self.backdrop, self.sampler),
         ])
         if not self.bindings.create():
             raise RuntimeError("回波纹理绑定失败")
@@ -116,13 +124,23 @@ class _Resources:
     def prepare(self, device, target, layer, ratio, enabled):
         grid = layer.grid
         shape = QSize(grid.cols, grid.rows)
-        created = self.setup(device, target, shape)
+        image = layer.backdrop
+        if image is not None and image.size() != target.pixelSize():
+            raise RuntimeError("回波底图与窗口像素尺寸不同")
+        created = self.setup(device, target, shape, image.size() if image is not None else QSize(1, 1))
         params = _params(layer, target.pixelSize(), ratio, device.isYUpInNDC(), enabled)
         changes = device.nextResourceUpdateBatch()
         try:
             if created:
                 changes.uploadStaticBuffer(self.vertex, 0, pack("=6f", 0, 0, 2, 0, 0, 2))
             changes.updateDynamicBuffer(self.uniform, 0, params)
+            if image is not None and self.image_key != image.cacheKey():
+                changes.uploadTexture(self.backdrop, image)
+                self.image_key = image.cacheKey()
+            elif image is None and created:
+                blank = QImage(1, 1, QImage.Format_RGBA8888)
+                blank.fill(Qt.transparent)
+                changes.uploadTexture(self.backdrop, blank)
             if self.uploaded is not grid:
                 pixels = QRhiTextureSubresourceUploadDescription(grid.cells.tobytes())
                 pixels.setSourceSize(shape)
