@@ -16,19 +16,44 @@ class BayProvider(QObject):
     static_map = True
     ready = Signal(int, object, object)
     _indexed = None
+    _center = 37.75, -122.4
 
-    def _outlines(self):
-        """局部轮廓的经纬度包围框，只与这份固定的示例数据同寿命。"""
-        if self._indexed is None:
-            items = []
+    @classmethod
+    def _outlines(cls):
+        """只为固定的湾区示例保存两种投影的原点相对坐标。"""
+        from math import asinh, radians, tan
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPolygonF
+
+        if cls._indexed is None:
+            lat, lon = cls._center
+            north = asinh(tan(radians(lat)))
+            items = {"Mercator": [], "Equirectangular": []}
             for name, rings in bay_regions().items():
                 for j, ring in enumerate(rings):
-                    lat, lon = zip(*ring)
-                    south, north, west, east = min(lat), max(lat), min(lon), max(lon)
-                    corners = ((south, west), (south, east), (north, east), (north, west))
-                    items.append((name, j, ring, corners))
-            self._indexed = tuple(items)
-        return self._indexed
+                    points = tuple((radians(x-lon), y) for y, x in ring)
+                    for projection in items:
+                        if projection == "Mercator":
+                            outline = QPolygonF([QPointF(x, north-asinh(tan(radians(y)))) for x, y in points])
+                        else:
+                            outline = QPolygonF([QPointF(x, radians(lat-y)) for x, y in points])
+                        items[projection].append((name, j, outline, outline.boundingRect()))
+            cls._indexed = items
+        return cls._indexed
+
+    @classmethod
+    def _project(cls, tile):
+        """视口内只改变尺度、旋转和中心，保持原始轮廓的所有采样点。"""
+        from math import cos, radians, sin
+        from PySide6.QtGui import QTransform
+
+        center = tile.to_pixel(cls._center)
+        scale = 6378137./tile.meters_per_pixel
+        x_scale = scale*cos(radians(tile.center[0]))
+        y_scale = x_scale if tile.projection == "Mercator" else scale
+        angle = radians(tile.bearing % 360)
+        c, s = cos(angle), sin(angle)
+        return QTransform(x_scale*c, -x_scale*s, y_scale*s, y_scale*c, center.x(), center.y())
 
     def cancel(self, revision):
         """示例请求同步完成，没有后台作业。"""
@@ -72,12 +97,11 @@ class BayProvider(QObject):
             p.setPen(QPen(QColor(T("color.border.strong")), .8))
             p.setBrush(QColor(T("color.bg.base")))
             names = []
-            for name, j, ring, corners in self._outlines():
-                # 两种局部投影在湾区轴向单调。旋转后的四角包围框仍覆盖完整多边形。
-                limits = QPolygonF([tile.to_pixel(point) for point in corners])
-                if not limits.boundingRect().intersects(region):
+            transform = self._project(tile)
+            for name, j, ring, limits in self._outlines()[tile.projection]:
+                if not transform.mapRect(limits).intersects(region):
                     continue
-                poly = QPolygonF([tile.to_pixel(point) for point in ring])
+                poly = transform.map(ring)
                 bounds = poly.boundingRect()
                 if not bounds.intersects(region):
                     continue
