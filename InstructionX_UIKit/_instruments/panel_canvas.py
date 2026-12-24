@@ -1,0 +1,257 @@
+# -*- coding: utf-8 -*-
+"""多表共用的单帧绘制目标。只处理仪表用到的几何原语和单行标签。"""
+
+from math import radians
+
+from PySide6.QtCanvasPainter import QCanvasPainter as Canvas, QCanvasPainterWidget
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen
+
+from .._canvas_labels import window_labels
+from .drawing import ink
+
+
+class _DialPainter:
+    """沿用原表位、字号、角度和命中区域。连续同色线段在改变状态前统一描边。"""
+
+    _instrument_canvas = True
+
+    def __init__(self, viewport, ctx):
+        self._device = viewport
+        self.ctx = ctx
+        self.stack = []
+        self.pen = self.brush = self.font = self.mask = self.clip = None
+        self.lines = False
+        ctx.setLineCap(Canvas.LineCap.Round)
+        ctx.setLineJoin(Canvas.LineJoin.Round)
+        ctx.setRenderHint(Canvas.RenderHint.Antialiasing)
+        ctx.setTextWrapMode(Canvas.WrapMode.NoWrap)
+        self.cache = window_labels(viewport, ctx)
+
+    def device(self):
+        return self._device
+
+    def save(self):
+        self.flush()
+        self.stack.append((self.pen, self.brush, self.font, self.mask, self.clip))
+        self.mask = None
+        self.ctx.save()
+
+    def restore(self):
+        self.flush()
+        self.ctx.restore()
+        mask = self.mask
+        self.pen, self.brush, self.font, self.mask, self.clip = self.stack.pop()
+        if mask is not None:
+            # 姿态面的底色单一，恢复后沿真实路径抠出圆形或圆角，保留旋转裁剪边缘。
+            p = self.ctx
+            p.beginPath()
+            p.rect(mask.boundingRect().adjusted(-1, -1, 1, 1))
+            p.beginHoleSubPath()
+            p.addPath(mask)
+            p.beginSolidSubPath()
+            p.setFillStyle(ink("bg.base"))
+            p.fill()
+
+    def setClipPath(self, path, mode):
+        self.mask = path
+        self.setClipRect(path.boundingRect(), mode)
+
+    def setClipRect(self, box, mode):
+        self.flush()
+        self.clip = box if self.clip is None else self.clip.intersected(box)
+        self.ctx.setClipRect(self.clip)
+
+    def translate(self, *args):
+        self.flush()
+        self.ctx.translate(*args)
+        self.clip = None
+
+    def rotate(self, angle):
+        self.flush()
+        self.ctx.rotate(radians(angle))
+
+    def setPen(self, value):
+        self.flush()
+        self.pen = value if isinstance(value, (QColor, QPen)) else None
+
+    def setBrush(self, value):
+        self.brush = value if isinstance(value, QColor) else None
+
+    def setFont(self, value):
+        self.font = value
+
+    def drawText(self, box, flags, text):
+        if not text:
+            return
+        self.flush()
+        align = (Canvas.TextAlign.Center if flags & Qt.AlignHCenter.value else
+                 Canvas.TextAlign.Right if flags & Qt.AlignRight.value else Canvas.TextAlign.Left)
+        base = Canvas.TextBaseline.Middle
+        if self.cache.draw(text, box, self.font, self.pen, align, base):
+            return
+        p = self.ctx
+        p.setFont(self.font)
+        p.setFillStyle(self.pen)
+        p.setTextAlign(align)
+        p.setTextBaseline(base)
+        p.fillText(text, box)
+
+    def _stroke(self):
+        pen = self.pen
+        if pen is not None:
+            self.ctx.setStrokeStyle(pen.color())
+            self.ctx.setLineWidth(pen.widthF())
+            self.ctx.stroke()
+
+    def flush(self):
+        if self.lines:
+            self._stroke()
+            self.lines = False
+
+    def drawLine(self, a, b):
+        if self.pen is not None and self.pen.style() == Qt.DashLine:
+            self.flush()
+            line = QPainterPath(a)
+            line.lineTo(b)
+            self._dashed(line)
+            return
+        if not self.lines:
+            self.ctx.beginPath()
+            self.lines = True
+        self.ctx.moveTo(a)
+        self.ctx.lineTo(b)
+
+    def _dashed(self, path):
+        # 让 Qt 按原始画笔的线宽、端帽和虚线间距生成轮廓，避免虚线变成实线。
+        self.ctx.beginPath()
+        self.ctx.addPath(QPainterPathStroker(self.pen).createStroke(path))
+        self.ctx.setFillStyle(self.pen.color())
+        self.ctx.fill()
+
+    def fillRect(self, box, color):
+        self.flush()
+        self.ctx.setFillStyle(color)
+        self.ctx.fillRect(box)
+
+    def _paint(self, shape, *args):
+        self.flush()
+        self.ctx.beginPath()
+        shape(*args)
+        if self.brush is not None:
+            self.ctx.setFillStyle(self.brush)
+            self.ctx.fill()
+        self._stroke()
+
+    def drawEllipse(self, rect):
+        self._paint(self.ctx.ellipse, rect)
+
+    def drawRect(self, rect):
+        if self.pen is not None and self.pen.style() == Qt.DashLine:
+            self.flush()
+            path = QPainterPath()
+            path.addRect(rect)
+            self._dashed(path)
+        else:
+            self._paint(self.ctx.rect, rect)
+
+    def drawRoundedRect(self, rect, x, y):
+        self._paint(self.ctx.roundRect, rect, x)
+
+    def _path(self, points):
+        it = iter(points)
+        self.ctx.moveTo(next(it))
+        for pt in it:
+            self.ctx.lineTo(pt)
+
+    def _polygon(self, points):
+        self._path(points)
+        self.ctx.closePath()
+
+    def drawPolygon(self, points):
+        self._paint(self._polygon, points)
+
+    def drawPolyline(self, points):
+        self.flush()
+        self.ctx.beginPath()
+        self._path(points)
+        self._stroke()
+
+    def setRenderHints(self, hints):
+        self.ctx.setRenderHint(Canvas.RenderHint.Antialiasing, bool(hints & QPainter.Antialiasing))
+
+    def setOpacity(self, value):
+        self.flush()
+        self.ctx.setGlobalAlpha(value)
+
+
+class PanelSurface(QCanvasPainterWidget):
+    """整组共用一个设备表面，所有输入和无障碍对象仍属原生子表。"""
+
+    failed = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._failed = False
+        self.painted_frame = None
+        self.renderFailed.connect(self._fail)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setSharedPainter(True)
+        self.setFillColor(ink("bg.base"))
+        self.hide()
+
+    def graphicsResourcesInvalidated(self):
+        super().graphicsResourcesInvalidated()
+        self.painted_frame = None
+
+    def hideEvent(self, event):
+        self.painted_frame = None
+        super().hideEvent(event)
+
+    def schedule(self):
+        """合并同一次发布引起的各子表更新。扩展图层仍由完整软件路径处理。"""
+        panel = self.parentWidget()
+        enabled = (not self._failed and not panel._compact() and not panel._layers
+                   and not any(child._layers for child in panel._parts.values()))
+        if enabled == self.isHidden():
+            if enabled:
+                self.setGeometry(panel.rect())
+                self.raise_()
+            self.setVisible(enabled)
+        if enabled:
+            self.update()
+        return enabled
+
+    def _fail(self, reason=None):
+        if not self._failed:
+            self._failed = True
+            self.failed.emit(str(reason or "仪表设备不可用"))
+
+    def paint(self, ctx):
+        if self._failed:
+            return
+        owner = self.parentWidget()
+        self.painted_frame = None
+        ctx.save()
+        p = None
+        try:
+            p = _DialPainter(self, ctx)
+            p.fillRect(QRectF(owner.rect()), ink("bg.base"))
+            owner._paint_foreground(p, None)
+            for part in owner._parts.values():
+                if part.isVisible():
+                    p.save()
+                    p.translate(part.x(), part.y())
+                    part._paint_foreground(p, None)
+                    p.restore()
+            p.flush()
+            self.painted_frame = owner.frame()
+        except Exception as error:
+            self._fail(error)
+        finally:
+            if p is not None:
+                for _ in p.stack:
+                    ctx.restore()
+            ctx.restore()
