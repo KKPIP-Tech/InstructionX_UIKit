@@ -17,6 +17,7 @@
 from PySide6.QtCore import QTime
 from PySide6.QtWidgets import QTimeEdit
 
+from ..i18n import bind_locale, bind_text
 from ..theme import T
 from ._mixin import SizeMixin
 from .date_picker import input_height_qss
@@ -57,7 +58,8 @@ class TimePicker(SizeMixin, QTimeEdit):
     def __init__(self, time: QTime = None, size: str = "md",
                  stepper: bool = True, parent=None):
         super().__init__(parent)
-        self.setDisplayFormat(_FORMAT)
+        bind_locale(self)
+        bind_text(self, "time_picker.format", "displayFormat")
         self.setTime(time if time is not None and time.isValid()
                      else QTime.currentTime())
         self.set_size(size)
