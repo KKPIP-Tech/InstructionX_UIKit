@@ -58,6 +58,12 @@ def check_properties():
 
 def main():
     check_properties()
+    grid = DataGrid(empty_text=123, accessible_name=456)
+    panel = TaskPanel(title=2, empty_text=3)
+    assert grid.empty_text() == "123" and grid.accessibleName() == "456"
+    assert panel.title() == "2" and panel.empty_text() == "3"
+    delete(panel)
+    delete(grid)
     host = QWidget()
     grid = DataGrid(parent=host)
     tree = TreeTable(parent=host)

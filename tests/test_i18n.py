@@ -74,8 +74,23 @@ def check_cleanup():
     print("[通过] 循环引用的窗口销毁后无残留订阅或动态槽异常")
 
 
+def check_per_widget():
+    first = Empty()
+    second = Empty()
+    set_translations({"empty.description": "Map {item} → {"}, root=first)
+    set_translations({"empty.description": ""}, root=second)
+    assert first.description() == "Map {item} → {" and second.description() == ""
+    first.set_description("暂无数据")
+    set_translations(None, root=first)
+    set_language("en", root=first)
+    assert first.description() == "暂无数据" and second.description() == ""
+    delete(first)
+    delete(second)
+
+
 def main():
     check_catalog()
+    check_per_widget()
     check_cleanup()
     original = QLocale().name()
     root = QWidget()
