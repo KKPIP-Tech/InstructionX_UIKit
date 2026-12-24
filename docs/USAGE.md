@@ -594,9 +594,12 @@ from InstructionX_UIKit.components.form import FormLayout
 from InstructionX_UIKit.components.line_edit import LineEdit
 form = FormLayout()
 name = LineEdit(placeholder="必填")
-form.add_row("姓名", name, required=True,
+row = form.add_row("姓名", name, required=True,
              validator=lambda v: len(v) >= 2 or "姓名至少 2 个字符")  # 校验器收字段值，返回 True/None 通过，返回字符串为错误信息
 form.validate_all()                             # 全部校验，失败项显示红字错误行
+row.label_text = "用户名"                       # 同步标签和已有的默认错误，不重新运行校验器
+from InstructionX_UIKit import set_translations
+set_translations({"form.required_marker": "必填 ", "form.required": "请填写{label}"}, root=row)
 ```
 
 ### 4.2 数据展示

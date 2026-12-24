@@ -400,4 +400,5 @@ MESSAGES = {
     "commands.shortcut": ("{title}  [{shortcut}]", "{title}  [{shortcut}]"),
     "property_grid.group": ("{group} / {label}", "{group} / {label}"),
     "budget.row_limit": ("/ {maximum}{suffix}", "/ {maximum}{suffix}"),
+    "form.required_marker": ("* ", "* "),
 }

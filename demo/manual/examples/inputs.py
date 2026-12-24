@@ -406,14 +406,15 @@ def form():
 
     先留空并点击检查，再补填姓名重新检查。
 
-    add_row() 返回 FormItem。宿主调用 validate_all() 后根据布尔结果决定是否继续提交。
+    给 add_row() 返回的 FormItem.label_text 赋值可即时改名。用 form.required_marker 单独指定必填标记。
     """
     from PySide6.QtWidgets import QWidget
     from InstructionX_UIKit.components import Button, FormLayout, LineEdit
 
     view = QWidget()
     fields = FormLayout(view)
-    fields.add_row("姓名", LineEdit(placeholder="必填"), required=True)
+    name = fields.add_row("姓名", LineEdit(placeholder="必填"), required=True)
+    name.label_text = "用户姓名"
     check = Button("检查", variant="primary")
     check.clicked.connect(lambda: check.setText(
         "已通过" if fields.validate_all() else "重新检查"
