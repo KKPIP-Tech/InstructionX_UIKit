@@ -1,0 +1,105 @@
+# -*- coding: utf-8 -*-
+"""真实 Qt 事件循环下的仪表调度、回放和释放。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from threading import Thread
+from unittest import TestCase
+
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
+
+from InstructionX_UIKit import set_language
+from InstructionX_UIKit._instruments.base import DataInstrument
+from InstructionX_UIKit._instruments.model import Reading
+from demo.instruments.replay import Replay
+
+
+class Meter(DataInstrument):
+    _fields = {"heading": "deg", "selected_heading": "deg?", "reference": "str"}
+    _defaults = {"tick_deg": 5, "enabled": True}
+    _limits = {"tick_deg": (1, 30)}
+
+
+def main():
+    app = QApplication([])
+    history = []
+    replay = Replay("A05")
+    meter = Meter(clock=replay.clock)
+    meter.quality_changed.connect(lambda *args: history.append(args))
+    def deliver(step):
+        if step.reconnect:
+            meter.activate_session("A05", step.packet.meta.session)
+        if step.packet is not None:
+            meter.set_data(step.packet)
+        else:
+            meter.refresh_data()
+    meter.show()
+    replay.seek(len(replay.steps)-1, meter.reset_stream, deliver)
+    assert meter.quality("heading") == "stale" and meter.data()["heading"] == 82
+    assert [x[2] for x in history if x[0] == "heading"] == ["valid", "stale", "valid", "stale"]
+    replay.seek(0, meter.reset_stream, deliver)
+    assert meter.data()["heading"] == 359 and meter._expiry.isActive()
+    for _ in range(5):
+        meter.hide()
+        assert not meter._expiry.isActive()
+        meter.show()
+        assert meter._expiry.isActive()
+    meter.on_ui_deactivated()
+    assert not meter._expiry.isActive()
+    replay.clock.set_time(2)
+    meter.on_ui_activated()
+    assert not meter._expiry.isActive() and meter.quality("heading") == "stale"
+    set_language("en", root=meter)
+    assert "Expired" in meter.accessibleDescription()
+    meter.set_texts(title="", stale="LOST", heading="HDG")
+    assert meter.accessibleName() == "" and "HDG" in meter.accessibleDescription()
+    assert "LOST" in meter.accessibleDescription()
+    meter.set_config(tick_deg=10)
+    with TestCase().assertRaises(ValueError):
+        meter.set_config(tick_deg=0, enabled=False)
+    with TestCase().assertRaises(TypeError):
+        meter.set_config(tick_deg=3, extra=True)
+    assert meter.config() == {"tick_deg": 10, "enabled": True}
+    issues = []
+    def worker():
+        try:
+            meter.set_data(None)
+        except RuntimeError:
+            issues.append(True)
+    thread = Thread(target=worker)
+    thread.start()
+    thread.join()
+    assert issues == [True]
+    QTest.keyClick(meter, Qt.Key_Return)
+    assert meter._details and not meter.grab().isNull()
+    QTest.keyClick(meter, Qt.Key_Escape)
+    assert not meter._details
+    meter.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not isValid(meter)
+    live = Meter()
+    live.show()
+    live.set_data({"heading": Reading(0, ttl_s=.04), "selected_heading": 20})
+    assert live._expiry.isActive()
+    for _ in range(20):
+        QTest.qWait(15)
+        if live.quality("heading") == "stale":
+            break
+    assert live.quality("heading") == "stale" and live.quality("selected_heading") == "valid"
+    assert not live._expiry.isActive()
+    live.close()
+    print("[通过] 原生到期事件、历史重放、隐藏恢复、翻译、线程边界和销毁")
+
+
+if __name__ == "__main__":
+    main()
