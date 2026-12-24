@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、149 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、150 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、187 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、188 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2258,6 +2258,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `quality_changed(field: str, old: str, new: str)`。只读。悬停航段或按 Tab 聚焦后读出标识、两项性能和监视状态。切换航段时清空未更新的比较条。
 
 切换航段时以完整快照成对更新。缺一项就隐藏比较条，`comparison()` 仅在同一航段两项都有效时返回 (ANP, RNP)。监视状态只显示宿主输入。
+
+#### AudioSelector · 音频选择与内话（ACP）（A25）
+
+对照发射话筒的选路、多路监听与实际接收活动，检查内话的隔离范围。
+
+- 使用 `set_frame(PanelFrame)` 发布 `mic:str, monitors:str[], receiving:str[], isolation:str, volume:pct`。
+- 用 `set_config(channels=("COM1","COM2","NAV1"), show_volume=True)` 配置显示。
+- `monitor_requested(channel: str, enabled: bool)`。方向键移动焦点，空格切换监听草稿。回车仅提交模拟选择，实际监听灯等待外部反馈后变化。
+
+`channels` 由宿主按显示顺序提供。监视灯只跟随快照，方向键选择后用空格编辑，回车发送 `monitor_requested`，Esc 取消草稿。主机读取 `request_id()`，再通过 `resolve_request` 回报。组件本身不访问音频设备或执行控制命令。
 
 ## 5. 布局用法
 

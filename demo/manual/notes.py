@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "AudioSelector": {"monitor_requested": "方向键移动焦点，空格切换监听草稿。回车仅提交模拟选择，实际监听灯等待外部反馈后变化。"},
     "RadioMagneticIndicator": {"selection_changed": "点击台标或用上下键切换高亮通道，保留另一支针及台标。聚焦时读出接收机和方位基准。"},
     "AirTemperature": {"selection_changed": "点击测点名或用上下键聚焦对应通道，突出测点和探头编号。切换温标时全部通道同时换算。"},
     "IceProtection": {"selection_changed": "点击分区或用上下键定位，展开加热或周期除冰的反馈详情。聚焦探测标志只查看探头状态。"},

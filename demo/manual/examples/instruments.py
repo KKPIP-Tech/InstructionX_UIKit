@@ -1546,3 +1546,20 @@ def navigation_performance():
     view.set_config(scale_nm=.5, digits=2)
     view.set_data(dict(leg="AZURE-BIRCH", rnp=.3, anp=.08, monitor="ACTIVE"))
     return view
+
+
+def audio_selector():
+    """对照发射话筒的选路、多路监听与实际接收活动，检查内话的隔离范围。
+
+    方向键移动焦点，空格切换监听草稿。回车仅提交模拟选择，实际监听灯等待外部反馈后变化。
+
+    可同时监听多路。发射选择、接收活动和静音分别指示。
+    """
+    from InstructionX_UIKit.components import AudioSelector
+
+    view = AudioSelector()
+    view.resize(632, 316)
+    view.set_config(channels=("COM1", "COM2", "NAV1"), show_volume=True)
+    view.set_frame(dict(mic="COM1", monitors=["COM1", "NAV1"], receiving=["NAV1"],
+                        isolation="CREW", volume=65))
+    return view

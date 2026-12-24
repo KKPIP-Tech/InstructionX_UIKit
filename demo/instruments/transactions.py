@@ -93,6 +93,16 @@ class IntentHost(QObject):
             payload.update(active=values[1], standby=payload["active"])
         elif self.lab.code == "A24":
             payload.update(active=values[1], standby=payload["active"], ident=None, status="TUNED")
+        elif self.lab.code == "A25":
+            from dataclasses import replace
+            from InstructionX_UIKit.components import Reading
+            item = payload.get("monitors")
+            current = list(item.value if isinstance(item, Reading) else item)
+            if values[1]:
+                current.append(values[0])
+            else:
+                current.remove(values[0])
+            payload["monitors"] = replace(item, value=current) if isinstance(item, Reading) else current
         elif self.lab.code == "A26":
             payload.update(code=values[0])
         elif self.lab.code == "R20":

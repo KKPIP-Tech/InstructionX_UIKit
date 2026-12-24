@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AudioSelector.set_frame": "mic:str, monitors:str[], receiving:str[], isolation:str, volume:pct",
     "NavigationPerformance.set_data": "leg:str, rnp:nm, anp:nm?, monitor:str",
     "RadioMagneticIndicator.set_data": "heading:deg, bearings:deg[], stations:str[], sources:str[], reference:str",
     "AirTemperature.set_data": "oat:celsius, sat:celsius, tat:celsius, probes:str[]",

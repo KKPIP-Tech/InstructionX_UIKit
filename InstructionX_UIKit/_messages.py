@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A25": ("音频选择与内话（ACP）", "Audio control panel"),
+    "instrument.A25.mic": ("发射话筒", "Mic"),
+    "instrument.A25.monitors": ("监听", "Monitors"),
+    "instrument.A25.receiving": ("接收活动", "Receiving"),
+    "instrument.A25.isolation": ("隔离", "Isolation"),
+    "instrument.A25.volume": ("内话音量", "Volume"),
+    "instrument.audio_muted": ("静音", "Muted"),
+    "instrument.audio_draft": ("监听草稿", "Monitor draft"),
     "instrument.A22": ("导航性能对照（RNP/ANP）", "Required and actual navigation performance"),
     "instrument.A22.leg": ("航段", "Leg"),
     "instrument.A22.rnp": ("航段要求 RNP", "Required RNP"),
