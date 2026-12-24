@@ -942,6 +942,7 @@ class NauticalChartView(MapView):
 
     viewport_changed = Signal(int,tuple,int,arguments=["revision","center","scale"])
     _title = "R14"
+    _route_cache_limit = 4096
     _fields = {"surface_id":"str","center":"point","scale":"int","projection":"str","revision":"int",
                "own":"point?","heading":"deg?","track":"deg?","route":"point[]?"}
     _defaults = {"orientation":"north","follow":True,"max_skew_ms":500,
@@ -951,6 +952,7 @@ class NauticalChartView(MapView):
 
     def __init__(self,parent=None,*,clock=None):
         self._painted_map = None
+        self._route_labels = ()
         self._local_scale = None
         self._revision = 0
         self._wheel = None
@@ -963,7 +965,7 @@ class NauticalChartView(MapView):
     def _chart_key(self):
         if (self._details or self._origin is not None or self._registration is None
                 or self._surface is None or self._own() is None or not self._running()
-                or len(sequence(self._value("route", trusted=True))) > 4096):
+                or len(sequence(self._value("route", trusted=True))) > self._route_cache_limit):
             return None
         layers = self._layer_key()
         if layers is None:
@@ -990,6 +992,7 @@ class NauticalChartView(MapView):
 
     def _invalidate(self, *args):
         self._painted_map = None
+        self._route_labels = ()
         super()._invalidate(*args)
 
     def _projection(self):
@@ -1191,12 +1194,14 @@ class NauticalChartView(MapView):
 
     def _surface_changed(self):
         self._painted_map = None
+        self._route_labels = ()
         self._static.clear()
         super()._surface_changed()
 
     def _base_map(self, p, face):
         if (self._painted_map is None or self._origin is not None or self._surface is None
-                or self._registration is None or len(sequence(self._value("route", trusted=True))) > 4096
+                or self._registration is None or not self.isEnabled()
+                or len(sequence(self._value("route", trusted=True))) > self._route_cache_limit
                 or any(getattr(layer, "_base_layer", False) for layer in self.layers())):
             self._static.clear()
             return super()._base_map(p, face)
@@ -1214,23 +1219,39 @@ class NauticalChartView(MapView):
                 return
         self._draw(p, area)
 
-    def _route_marks(self,p):
+    def _route_marks(self, p):
         route = self._route()
+        # Qt 在控件与离屏位图上的文字子像素抗锯齿可能不同。缓存航线几何，
+        # 编号只保留位置，随本船标注在目标控件上绘制。超长航线始终走直绘。
+        labels = []
+        numbered = self.width() >= 520
+        cacheable = len(route) <= self._route_cache_limit
         prev = None
-        for i,pt in enumerate(route):
-            pos = self._screen(pt)
+        for index, point in enumerate(route, 1):
+            pos = self._screen(point)
             if prev is not None and pos is not None:
-                p.setPen(pen("instrument.selected",2.4))
-                p.drawLine(prev,pos)
+                p.setPen(pen("instrument.selected", 2.4))
+                p.drawLine(prev, pos)
             if pos is not None:
-                p.setPen(pen("instrument.selected",2))
+                p.setPen(pen("instrument.selected", 2))
                 p.setBrush(ink("bg.elevated"))
-                p.drawEllipse(disc(pos,4))
-                if self.width()>=520:
-                    label(p,QRectF(pos.x()+6,pos.y()-22,34,22),f"{i+1:02d}","text.primary","sm",weight="medium")
+                p.drawEllipse(disc(pos, 4))
+                if numbered:
+                    box = QRectF(pos.x()+6, pos.y()-22, 34, 22)
+                    if cacheable:
+                        labels.append((box, index))
+                    else:
+                        self._route_number(p, box, index)
             prev = pos
+        self._route_labels = tuple(labels)
 
-    def _annotations(self,p):
+    @staticmethod
+    def _route_number(p, box, index):
+        label(p, box, f"{index:02d}", "text.primary", "sm", weight="medium")
+
+    def _annotations(self, p):
+        for box, index in self._route_labels:
+            self._route_number(p, box, index)
         own = self._screen(self._own())
         if own is not None:
             p.setBrush(ink("bg.elevated",.88))
