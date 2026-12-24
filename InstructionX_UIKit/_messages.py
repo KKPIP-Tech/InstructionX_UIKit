@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M01": ("船首向与对地航迹", "Marine heading"),
+    "instrument.M01.heading": ("船首向", "Heading"),
+    "instrument.M01.course_over_ground": ("对地航迹", "Course over ground"),
+    "instrument.M01.heading_ref": ("船首基准", "Heading ref"),
+    "instrument.M01.course_ref": ("航迹基准", "Course ref"),
     "instrument.A05": ("航向仪", "Heading"),
     "instrument.A05.heading": ("机头航向", "Heading"),
     "instrument.A05.selected_heading": ("选定航向", "Selected heading"),

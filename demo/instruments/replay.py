@@ -40,12 +40,20 @@ class Step:
 
 def _steps(code: str, records):
     cls = EchoFrame if code in ("R01", "R02") else DataMap
-    for step in records:
+    for sequence, step in enumerate(records, 1):
         args = dict(step.get("meta", {}))
+        args.setdefault("sequence", sequence)
         reconnect = args.pop("activate_session", False)
         payload = dict(step["data"])
-        for field, state in args.pop("quality", {}).items():
-            payload[field] = Reading(payload[field], quality=state, source=code, channel=field)
+        quality = args.pop("quality", {})
+        sources = {
+            "M01": {"heading": "HDG 1", "course_over_ground": "GNSS 2"},
+            "M04": {"actual": "sensor-1", "ordered": "pilot-1"},
+        }.get(code, {})
+        for field in (quality.keys() | sources.keys()) & payload.keys():
+            payload[field] = Reading(payload[field], quality=quality.get(field, "valid"),
+                                     source=sources.get(field, code), channel=field,
+                                     received_at=step["t_s"])
         meta = FrameMeta(source=code, received_at=step["t_s"], **args)
         probe = step.get("probe")
         yield Step(step["t_s"], step["expected"], cls(payload, meta=meta), reconnect,
