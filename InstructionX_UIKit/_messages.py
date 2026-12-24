@@ -69,4 +69,8 @@ MESSAGES = {
     "pagination.next": ("下一页", "Next page"),
     "pagination.jump_name": ("跳转页码", "Page number"),
     "pagination.size_name": ("每页条数", "Items per page"),
+    "date_picker.format": ("yyyy-MM-dd", "yyyy-MM-dd"),
+    "time_picker.format": ("HH:mm:ss", "HH:mm:ss"),
+    "calendar.previous": ("上个月", "Previous month"),
+    "calendar.next": ("下个月", "Next month"),
 }

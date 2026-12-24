@@ -122,6 +122,7 @@ class _Binding(QObject):
         super().__init__(target)
         self.language = None
         self.overrides = {}
+        self.applied_locale = None
         self.properties = {}
         self.methods = []
         target._uik_i18n = self
@@ -141,6 +142,12 @@ class _Binding(QObject):
         return False
 
     def update_texts(self, target):
+        if self.applied_locale is not None:
+            if target.locale() != self.applied_locale:
+                self.applied_locale = None
+            else:
+                self.applied_locale = locale_for(target)
+                target.setLocale(self.applied_locale)
         for prop, (key, previous) in tuple(self.properties.items()):
             # 调用方通过 Qt setter 再次指定文案后，后续换语言保留该值。
             if getattr(target, prop)() != previous:
@@ -174,6 +181,13 @@ def _binding(target):
         if _scopes:
             _observe_parents(target)
     return current
+
+
+def bind_locale(target):
+    """使控件的 Qt 地区跟随文案范围，保留调用方随后指定的地区。"""
+    binding = _binding(target)
+    binding.applied_locale = locale_for(target)
+    target.setLocale(binding.applied_locale)
 
 
 def bind_text(target, key, prop="text"):

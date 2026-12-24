@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """日历组件（SPEC §5.2 calendar）。
 
-中文表头（周一为一周起点）、今日以主色圆角标记、选中态为实心主色；
+地区化表头（默认中文，周一为一周起点）、今日以主色圆角标记、选中态为实心主色；
 全部单元格由组件自绘：周一起始的表头带 + 日期网格。
 
 本轮修复（轨道 2）：
@@ -19,12 +19,13 @@
   为浮层补 1px 边框 + ``radius.lg``，让浮层边界可见。
 """
 
-from PySide6.QtCore import QDate, QLocale, QRectF, Qt
+from PySide6.QtCore import QDate, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
-    QHeaderView, QStyledItemDelegate, QTableView, QCalendarWidget,
+    QHeaderView, QStyledItemDelegate, QTableView, QCalendarWidget, QToolButton,
 )
 
+from InstructionX_UIKit.i18n import bind_text, locale_for, watch
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import TokenState
 
@@ -103,8 +104,15 @@ class Calendar(QCalendarWidget):
 
     def __init__(self, parent=None, framed: bool = False):
         super().__init__(parent)
-        self.setLocale(QLocale(QLocale.Chinese, QLocale.China))
-        self.setFirstDayOfWeek(Qt.Monday)
+        self._locale_override = False
+        self._first_day_override = None
+        self._retranslate()
+        for name, key in (("qt_calendar_prevmonth", "calendar.previous"),
+                          ("qt_calendar_nextmonth", "calendar.next")):
+            button = self.findChild(QToolButton, name)
+            if button is not None:
+                bind_text(button, key, "accessibleName")
+        watch(self)
         self.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
         self.setHorizontalHeaderFormat(QCalendarWidget.ShortDayNames)
         self.setGridVisible(False)
@@ -118,6 +126,30 @@ class Calendar(QCalendarWidget):
         ThemeManager.instance().theme_changed.connect(self.updateCells)
         # set_token 会话覆盖时重绘（QSS 不感知令牌覆盖，自绘需监听）
         TokenState.instance().token_changed.connect(self.updateCells)
+
+    def _retranslate(self):
+        if not self._locale_override:
+            super().setLocale(locale_for(self))
+            if self._first_day_override is not None:
+                super().setFirstDayOfWeek(self._first_day_override)
+        self.updateCells()
+
+    def setLocale(self, locale):
+        """显式指定地区后，保留该控件的本地设置。"""
+        self._locale_override = True
+        super().setLocale(locale)
+        if self._first_day_override is not None:
+            super().setFirstDayOfWeek(self._first_day_override)
+
+    def unsetLocale(self):
+        """清除单独指定的地区，重新跟随所属组件树。"""
+        self._locale_override = False
+        self._retranslate()
+
+    def setFirstDayOfWeek(self, day):
+        """显式周首优先于切换地区时的预设周首。"""
+        self._first_day_override = day
+        super().setFirstDayOfWeek(day)
 
     # ------------------------------------------------------------------
     # 内部视图：行高 / 列宽 / 绘制代理
@@ -161,7 +193,7 @@ class Calendar(QCalendarWidget):
         today = QDate.currentDate()
         selected = date == self.selectedDate()
         is_today = date == today
-        weekend = date.dayOfWeek() in (Qt.Saturday.value, Qt.Sunday.value)
+        weekend = Qt.DayOfWeek(date.dayOfWeek()) not in self.locale().weekdays()
         calendar = self.calendar()
         outside = (date.year(calendar), date.month(calendar)) != (self.yearShown(), self.monthShown())
         disabled = not self.isEnabled() or not self.minimumDate() <= date <= self.maximumDate()
@@ -206,5 +238,5 @@ class Calendar(QCalendarWidget):
                                     "medium" if (selected or is_today)
                                     else "regular"))
         painter.setPen(QColor(fg))
-        painter.drawText(cell, Qt.AlignCenter, str(date.day(calendar)))
+        painter.drawText(cell, Qt.AlignCenter, self.locale().toString(date.day(calendar)))
         painter.restore()

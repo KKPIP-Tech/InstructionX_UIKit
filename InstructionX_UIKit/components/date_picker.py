@@ -23,6 +23,7 @@
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QAbstractSpinBox, QDateEdit
 
+from ..i18n import bind_locale, bind_text
 from ..theme import _INPUT_HEIGHTS
 from ..tokens import DENSITY_PROFILES
 from ._mixin import SizeMixin
@@ -86,11 +87,12 @@ class DatePicker(SizeMixin, QDateEdit):
     def __init__(self, date: QDate = None, size: str = "md",
                  stepper: bool = False, parent=None):
         super().__init__(parent)
+        bind_locale(self)
         self.setCalendarPopup(True)
-        # 弹层复用共享 Calendar：周一起始 / 扁平单元格 / 今日高亮 / 周末语义色
+        # 弹层复用共享 Calendar：地区周首 / 扁平单元格 / 今日高亮 / 周末语义色
         self._calendar = Calendar(self, framed=True)
         self.setCalendarWidget(self._calendar)
-        self.setDisplayFormat(_FORMAT)
+        bind_text(self, "date_picker.format", "displayFormat")
         self.setButtonSymbols(
             QAbstractSpinBox.UpDownArrows if stepper else QAbstractSpinBox.NoButtons)
         self.setDate(date if date is not None and date.isValid()
