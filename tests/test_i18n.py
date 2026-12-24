@@ -16,7 +16,7 @@ import re
 from string import Formatter
 from PySide6.QtCore import QLocale
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
@@ -88,8 +88,47 @@ def check_per_widget():
     delete(second)
 
 
+def check_wrapping():
+    def settle():
+        for _ in range(6):
+            QApplication.processEvents()
+
+    host = QWidget()
+    host.resize(330, 290)
+    layout = QVBoxLayout(host)
+    panel = Empty(parent=host)
+    layout.addWidget(panel)
+    host.show()
+    settle()
+    label = panel._desc_label
+    short = label.height()
+    for raw in ("A long description to wrap by word. " * 7, "标识" * 60, "abc_" * 60):
+        host.resize(330, 290)
+        set_translations({"empty.description": raw}, root=panel)
+        settle()
+        narrow = label.height()
+        assert panel.description() == raw and narrow >= label.heightForWidth(label.width()) > short
+        assert panel.height() >= panel.minimumSizeHint().height()
+        host.resize(820, 420)
+        settle()
+        assert short < label.height() < narrow
+    panel.set_title("An example of a longer title for a narrow window")
+    host.resize(330, 290)
+    settle()
+    title = panel._title_label
+    assert title.height() >= title.heightForWidth(title.width()) > title.fontMetrics().height()
+    panel.hide()
+    set_translations(None, root=panel)
+    panel.show()
+    settle()
+    assert label.height() == short
+    delete(host)
+    print("[通过] 空态长标题、长译文和连续标识符双向折行并保持原值")
+
+
 def main():
     check_catalog()
+    check_wrapping()
     check_per_widget()
     check_cleanup()
     original = QLocale().name()
