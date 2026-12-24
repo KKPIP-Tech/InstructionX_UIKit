@@ -129,6 +129,7 @@ class LiveBar(QWidget):
     def release(self):
         """样本回放或输入控件接管，恢复时须从一条新的模拟流开始。"""
         self.pause(manual=True)
+        self._restore()
 
     def replace_sample(self, code, base, *, run):
         """等待异步示例载具切换完成后再更新输入源，保留用户暂停选择。"""
@@ -176,12 +177,16 @@ class LiveBar(QWidget):
         return port.rect().intersects(QRect(self.view.mapTo(port, QPoint()), self.view.size()))
 
     def _restore(self):
-        if self.running and self._visible():
+        visible = self._visible()
+        if self._flow and visible:
+            # 场景接管后，仍需以手动给出的真实流向展示箭头。只有暂停模拟才冻结箭头。
+            self.view.set_reduced_motion(not (self.running or self.manual))
+        if self.running and visible:
             if not self._timer.isActive():
-                if self._flow:
-                    self.view.set_reduced_motion(False)
                 self._stamp = monotonic()
                 self._timer.start()
+        elif visible:
+            self._timer.stop()
         else:
             self._suspend()
 
