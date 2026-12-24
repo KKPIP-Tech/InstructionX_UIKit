@@ -274,6 +274,12 @@ class TopicIndex(Document):
         self.body.addWidget(Rule(self.paper))
         self.locations = {}
         self._reading = None
+        if group.key == "flight_instruments":
+            from ..instruments.showcase import Showcase
+            self.showcase = Showcase(self.paper)
+            self.showcase.requested.connect(self.navigate_requested)
+            self.body.addWidget(self.showcase)
+            self.body.addWidget(Rule(self.paper))
         for key, title, items in sections(group):
             caption = f"{title}（{len(items)}）"
             self.locations[key] = caption

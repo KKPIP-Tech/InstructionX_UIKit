@@ -60,7 +60,7 @@ _GROUPS = {
     "overlays": ("select-window", "使用对话框、抽屉、气泡提示与分步引导。"),
     "data_views": ("table-2-columns", "从列表到层级表格，筛选、编辑和检查结构化数据。"),
     "advanced": ("cube", "绘制图表和节点图，编辑文档、组合输入，跟踪任务与调用链。"),
-    "flight_instruments": ("airplane", "接入飞行与航行读数，检查参考系、失效状态和离线回放。"),
+    "flight_instruments": ("airplane", "切换实时模拟，观察仪表联动。进入条目可检查数据来源、失效状态和离线回放。"),
     "layouts": ("layout-left", "按内容结构和可用宽度选择响应式布局。"),
     "anim_property": ("transition-right", "给现有控件添加入场、强调、过渡与交互反馈。"),
     "anim_painted": ("play", "组合加载指示、文字、滚动与卡片动效。"),
