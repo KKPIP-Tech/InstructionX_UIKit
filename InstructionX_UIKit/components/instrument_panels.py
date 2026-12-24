@@ -3227,6 +3227,52 @@ class _TrackMap(MapView):
     _fields = {"surface_id": "str", "own": "point", "track": "deg?"}
     _defaults = {"orientation": "north", "max_skew_ms": 500}
     _choices = {"orientation": ("north", "track")}
+    _painted_track = None
+
+    def _track_key(self):
+        panel = self.parent()
+        if (self._details or self._layers or self._surface is None or self._registration is None
+                or not panel._path or panel._expanded or not self._running()):
+            return None
+        center = self._registration.to_pixel(panel._path[-1])
+        home = self._home_pos()
+        if center is None or home is None or not self._face().contains(home):
+            return None
+        return (self.size(), self.devicePixelRatioF(), self.isEnabled(), self.hasFocus(),
+                self._surface.cacheKey(), panel._path, self._value("track", trusted=True), center, home)
+
+    def _track_damage(self, current):
+        previous = self._painted_track
+        if previous is None or current is None or previous[:-1] != current[:-1]:
+            return None
+        origin, home = current[-2:]
+        region = QRegion()
+        for end in (home, previous[-1]):
+            line = QRectF(origin, end).normalized()
+            region |= QRegion(line.adjusted(-26, -26, 26, 26).toAlignedRect())
+        return region & QRegion(self.rect())
+
+    def _invalidate(self, *args):
+        self._painted_track = None
+        super()._invalidate(*args)
+
+    def _update_data(self):
+        # 轨迹及配准不变时，旧返航线和新返航线外侧的图面无需再绘制。
+        dirty = self._track_damage(self._track_key())
+        if dirty is not None:
+            self.update(dirty)
+        else:
+            self._painted_track = None
+            self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        current = self._track_key()
+        if current != self._painted_track:
+            needed = self._track_damage(current)
+            if needed is None:
+                needed = QRegion(self.rect())
+            self._painted_track = current if needed.subtracted(event.region()).isEmpty() else None
 
     def _face(self):
         return QRectF(self.rect()).adjusted(0, 0, 0, -34)
@@ -3514,7 +3560,6 @@ class GroundStationDisplay(Composite):
             self._radius_m = 1.
             self._map.set_view_state(None)
         self._map.setVisible(self._ready())
-        self._map.update()
         self._accessible()
 
     def _home_info(self):
