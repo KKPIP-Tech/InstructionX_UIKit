@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..i18n import bind_default, default_text
+from ..i18n import bind_default, default_text, watch
 from .._screen import window_screen
 from ..theme import T, ThemeManager, set_property
 from ._popup_anchor import PopupAnchor
@@ -129,6 +129,7 @@ class Popconfirm(QFrame):
 
         ThemeManager.instance().theme_changed.connect(self._reload)
         self._reload()
+        watch(self)
 
     # -- 公开 API ---------------------------------------------------------
     def _relayout(self) -> None:
@@ -219,7 +220,10 @@ QLabel[uikPc="title"] {{
     color: {c('text.primary')};
 }}
 """)
-        self._icon.setPixmap(_type_icon("warning", T("color.warning")))
+        self._retranslate()
+
+    def _retranslate(self):
+        self._icon.setPixmap(_type_icon("warning", T("color.warning"), context=self))
         self.update()
 
     def paintEvent(self, event) -> None:

@@ -371,4 +371,8 @@ MESSAGES = {
     "cascader.separator": (" / ", " / "),
     "pagination.ellipsis": ("…", "…"),
     "pagination.number": ("{page}", "{page}"),
+    "feedback.info_symbol": ("i", "i"),
+    "feedback.warning_symbol": ("!", "!"),
+    "result.status_code": ("404", "404"),
+    "trace.tag_cost": ("{tag} · {cost}", "{tag} · {cost}"),
 }

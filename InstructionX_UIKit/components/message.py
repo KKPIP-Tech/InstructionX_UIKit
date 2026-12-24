@@ -20,6 +20,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import watch
 from ..theme import T, ThemeManager
 from ._popup_stack import PopupStackEntry, WRAP_FLAGS
 from .alert import ICON_D, ICON_GAP, _type_icon
@@ -107,6 +108,7 @@ class Message(QWidget):
         # 不在构造时启动：showEvent 首次显示时再启动，隐藏期间不空转
         self._stack_entry = PopupStackEntry(self)
         ThemeManager.instance().theme_changed.connect(self.update)
+        watch(self, "update")
 
     # -- 静态管理器 API ---------------------------------------------------
     @staticmethod
@@ -265,7 +267,7 @@ class Message(QWidget):
         # 悬在几行文字的中间。
         icon_y = _PAD_Y if wrapped else (self.height() - ICON_D) // 2
         painter.drawPixmap(_PAD_X, icon_y, _type_icon(self._type,
-                                                      self._main_color()))
+                                                      self._main_color(), context=self))
         painter.setFont(self.font())
         painter.setPen(QColor(c("text.primary")))
         # 文本区基于完整控件矩形计算（不能用上面为边框内缩 1px 的 rect），
