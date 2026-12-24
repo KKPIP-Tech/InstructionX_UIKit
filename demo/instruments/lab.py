@@ -87,6 +87,7 @@ class Lab:
             self._response = view.findChild(QTimer, "vehicleReply")
             self._response.timeout.connect(self._received_vehicle)
             self._vehicle_sample = self.initial
+            self._resume_vehicle = False
             view.vehicle_selected.connect(self._waiting_vehicle)
         elif code == "M24":
             view.unit_selected.connect(self._device)
@@ -193,6 +194,10 @@ class Lab:
             self.result.setText("仅在本页副本中标为已读，未对外发送告警确认。")
 
     def _waiting_vehicle(self, key):
+        if self.live.isEnabled():
+            self._resume_vehicle = self.live.running
+        self.live.pause()
+        self.live.setEnabled(False)
         self.choices.setEnabled(False)
         self.state.setEnabled(False)
         self.result.setText(f"已选择 {key}，等待模拟遥测回传。")
@@ -202,6 +207,8 @@ class Lab:
         self.state.setEnabled(True)
         if self.getter() is not None:
             self._vehicle_sample = self.getter()
+            self.live.replace_sample(self.code, self._vehicle_sample, run=self._resume_vehicle)
+            self._resume_vehicle = False
             from .scenarios import alternatives
             self.scenarios = alternatives(self.code, self._vehicle_sample)
             with QSignalBlocker(self.choices):
@@ -312,6 +319,7 @@ class Lab:
             self.setter(self.initial)
             if self.code == "B13":
                 self._response.stop()
+                self._resume_vehicle = False
                 self._received_vehicle()
         if self.host:
             self.host.reset()
@@ -322,6 +330,11 @@ class Lab:
         self._take_control()
         if self.code == "B13":
             self._response.stop()
+            self._resume_vehicle = False
+            if self.view.selected_vehicle() != self._vehicle_sample["vehicle"]:
+                # 回传前清空时取消未完成的切换，避免继续向新编号投递旧载具。
+                self.view.reset_stream()
+            self.live.setEnabled(True)
             self.choices.setEnabled(True)
             self.state.setEnabled(True)
         self.setter(None)

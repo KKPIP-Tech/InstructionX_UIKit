@@ -126,6 +126,18 @@ class LiveBar(QWidget):
         """样本回放或输入控件接管，恢复时须从一条新的模拟流开始。"""
         self.pause(manual=True)
 
+    def replace_sample(self, code, base, *, run):
+        """等待异步示例载具切换完成后再更新输入源，保留用户暂停选择。"""
+        self._suspend()
+        self._build, interval = simulation(code, base)
+        self._timer.setInterval(interval)
+        self._first = True
+        self.seconds = 0.
+        self.running = run
+        self.setEnabled(True)
+        self._sync()
+        self._restore()
+
     def watch_editor(self, editor):
         self._editor = editor
         editor.installEventFilter(self)

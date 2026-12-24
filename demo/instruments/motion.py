@@ -79,6 +79,9 @@ _DRIVERS = {
 
 def simulation(code, base):
     """按原始样本创建本页独有的生成函数，第二项为刷新间隔（毫秒）。"""
+    if code in ("B06", "B13", "B14", "R12"):
+        from .live_avionics import source
+        return source(code, base)
     if code in ("R01", "R02"):
         from .sweep import source
         return source(code, base)
