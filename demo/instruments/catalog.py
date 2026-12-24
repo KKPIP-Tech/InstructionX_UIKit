@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "B02": ("primary_flight_display", "PrimaryFlightDisplay", "基础主飞行显示 PFD", ("B01", "A08", "A09", "A18", "A01", "A02", "A03", "A04", "A05", "A06")),
     "B03": ("conning_display", "ConningDisplay", "操船综合显示", ("M01", "M02", "M03", "M04", "M05", "M06")),
     "B01": ("six_pack", "SixPack", "经典六联表", ("A01", "A02", "A03", "A04", "A05", "A06")),
     "R05": ("vessel_target_card", "VesselTargetCard", "船舶目标详情", ("R03",)),

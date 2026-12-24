@@ -20,6 +20,7 @@ from .marine_instruments import SteeringMode
 from .radar import VesselTargetCard
 from .instrument_panels import SixPack
 from .instrument_panels import ConningDisplay
+from .instrument_panels import PrimaryFlightDisplay
 from .alert import Alert
 from .radar import BearingRangeTool
 from .radar import VesselTargetLayer
