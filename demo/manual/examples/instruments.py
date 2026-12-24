@@ -1034,3 +1034,22 @@ def docking_velocity():
     view.set_config(positive="ahead_starboard", vector_scale=3)
     view.set_data({"surge": 18, "bow": 9, "stern": -5, "reference": "ground"})
     return view
+
+
+def tunnel_thruster():
+    """查看各侧推器的指令推力和实际反馈，判断推力方向是否一致以及设备是否可用。
+
+    按上下键或点击设备编号查看单机状态，选中行突出显示。推力条只读，拖动不会发送指令。
+
+    指令与反馈可异向。零推力、停机、故障与反馈丢失分别显示。
+    """
+    from InstructionX_UIKit.components import TunnelThruster
+
+    view = TunnelThruster()
+    view.resize(620, 256)
+    view.set_config(positive="starboard", show_order=True)
+    view.set_data({"units": [
+        {"id": "B1", "ordered": 55, "actual": 42, "state": "READY"},
+        {"id": "S1", "ordered": -40, "actual": -30, "state": "READY"},
+    ]})
+    return view
