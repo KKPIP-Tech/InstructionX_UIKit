@@ -141,7 +141,7 @@ class Composite(PanelInstrument):
             self._updating_parts = False
         self._schedule(now)
         self._accessible()
-        self.update()
+        self._update_data()
 
     def _after_sync(self):
         """全部子表更新后再同步联动选择和依赖子表的图层。"""

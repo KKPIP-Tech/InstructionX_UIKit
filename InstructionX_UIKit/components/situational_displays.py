@@ -3063,7 +3063,7 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
         if before[0] != after[0]:
             plate = QRectF(face.x(), face.bottom()-54, face.width(), 54)
             dirty |= QRegion(plate.adjusted(-2, -2, 2, 2).toAlignedRect())
-        for i, rect in enumerate(cells[int(wide):], start=1):
+        for i, rect in enumerate(cells[int(wide):int(wide)+3], start=1):
             if before[i] != after[i]:
                 dirty |= QRegion(rect.adjusted(-2, -2, 2, 2).toAlignedRect())
         return dirty
@@ -3180,6 +3180,10 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
     def _notify_surface(self):
         if not self._refreshing_scene:
             super()._notify_surface()
+
+    def _update_data(self):
+        # 同步图面、异步等待与异常撤图均已在 _notify_surface 安排绘制。
+        pass
 
     def _surface_changed(self):
         self._aligned = self._surface is not None and self._surface_status == "ok"
