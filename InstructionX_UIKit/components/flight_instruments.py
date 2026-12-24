@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument
+from .._instruments.compass import Compass
 from .._instruments.drawing import arc, clipped, disc, ink, label, pen, polar
 from .._instruments.readouts import readout, split
 from ..theme import T
@@ -111,3 +112,18 @@ class Attitude(DataInstrument):
         p.setBrush(ink("instrument.airframe"))
         p.drawRect(disc(QPointF(), max(3, size * .022)))
         p.restore()
+
+
+class Heading(Compass):
+    """航向仪。机头固定，空心标记给出同基准的选定航向。"""
+
+    _title = "A05"
+    _fields = {"heading": "deg", "selected_heading": "deg?", "reference": "str"}
+    _defaults = {"face": "rose", "tick_deg": 5, "pad_digits": 3}
+    _choices = {"face": ("rose", "arc")}
+    _limits = {"tick_deg": (1, 30), "pad_digits": (1, 4)}
+
+    def _validate_config(self, candidate):
+        step = candidate["tick_deg"]
+        if type(step) is not int or 360 % step or type(candidate["pad_digits"]) is not int:
+            raise ValueError("角度分度必须整除 360，位数使用整数")

@@ -19,3 +19,19 @@ def attitude():
         "roll": Reading(15, "deg", source="AHRS 1"),
     })
     return view
+
+
+def heading():
+    """同时读取当前机头朝向、所用北向基准和选定航向的相对位置。
+
+    只读。悬停选定标记或键盘聚焦后显示同基准最短角差与方向。离开后收起角差。
+
+    359° 到 001° 走短弧，选定航向变化不移动实测值。
+    """
+    from InstructionX_UIKit.components import Heading
+
+    view = Heading()
+    view.resize(580, 340)
+    view.set_config(face="rose", tick_deg=5, pad_digits=3)
+    view.set_data({"heading": 82, "selected_heading": 100, "reference": "M"})
+    return view

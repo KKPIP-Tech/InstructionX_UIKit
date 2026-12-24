@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A05": ("航向仪", "Heading"),
+    "instrument.A05.heading": ("机头航向", "Heading"),
+    "instrument.A05.selected_heading": ("选定航向", "Selected heading"),
+    "instrument.A05.reference": ("北向基准", "Reference"),
+    "instrument.north": ("N", "N"),
+    "instrument.east": ("E", "E"),
+    "instrument.south": ("S", "S"),
+    "instrument.west": ("W", "W"),
+    "instrument.gap": ("最短角差", "Difference"),
+    "instrument.ref_mismatch": ("基准不同", "Different references"),
     "instrument.A02": ("姿态仪", "Attitude"),
     "instrument.A02.pitch": ("俯仰", "Pitch"),
     "instrument.A02.roll": ("滚转", "Roll"),
