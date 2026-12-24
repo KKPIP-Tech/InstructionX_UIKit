@@ -18,9 +18,9 @@ from .overlays import sections_for
 class Playback(QWidget):
     """主动开始播放。切页与最小化冻结逻辑时间，恢复时只前进一步。"""
 
-    def __init__(self, parent, code, name):
+    def __init__(self, parent, code, name, *, replay=None):
         super().__init__(parent)
-        self.replay = Replay(code)
+        self.replay = Replay(code) if replay is None else replay
         self._playing = False
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self._tick)
@@ -29,12 +29,12 @@ class Playback(QWidget):
         body = QVBoxLayout(self)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(T("layout.gutter"))
-        self.view = getattr(components, name)(self, clock=self.replay.clock)
+        display = self._display(name)
         if code == "M04":
             self.replay.config["rudder_ids"] = ("R1", "R2")
             self.view.rudder_changed.connect(self._rudder)
-        self.view.setMinimumHeight(344 if code.startswith("R") else 292)
-        body.addWidget(self.view)
+        display.setMinimumHeight(max(display.minimumHeight(), 344 if code.startswith("R") else 292))
+        body.addWidget(display)
         self.play = Button("播放", variant="primary", parent=self)
         self.play.clicked.connect(self._toggle)
         self.back = Button("上一步", parent=self)
@@ -45,6 +45,7 @@ class Playback(QWidget):
         start.clicked.connect(self._start)
         self.time = QLabel(self)
         actions = [self.play, self.back, self.forward, start]
+        self._more_actions(actions)
         self.scan = None
         if code in ("R01", "R02"):
             self.scan = Button("密集回波", parent=self)
@@ -62,6 +63,13 @@ class Playback(QWidget):
         self.seek(0)
         if self.scan:
             self._scan()
+
+    def _display(self, name):
+        self.view = getattr(components, name)(self, clock=self.replay.clock)
+        return self.view
+
+    def _more_actions(self, actions):
+        pass
 
     def _scan(self):
         from .scans import weather, marine
@@ -127,14 +135,16 @@ class Playback(QWidget):
     def seek(self, index):
         self._playing = False
         self._timer.stop()
-        if hasattr(self.view, "set_reduced_motion"):
-            self.view.set_reduced_motion(True)
+        self._reduce(True)
         try:
             self.replay.seek(index, self._reset, self._deliver)
         finally:
-            if hasattr(self.view, "set_reduced_motion"):
-                self.view.set_reduced_motion(False)
+            self._reduce(False)
         self._sync()
+
+    def _reduce(self, reduced):
+        if hasattr(self.view, "set_reduced_motion"):
+            self.view.set_reduced_motion(reduced)
 
     def _start(self):
         self.seek(0)
