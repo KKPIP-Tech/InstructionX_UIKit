@@ -67,4 +67,7 @@ def alternatives(code, initial):
     if code == "A12":
         return (("地表零英尺", {"height": 0}), ("超出探测范围", {"height": None, "in_range": False}),
                 ("传感器失效", {"sensor": Reading(quality="invalid")}))
+    if code == "A14":
+        return (("静风", {"wind_speed": 0, "wind_from": None}), ("正东来风", {"wind_from": 90}),
+                ("失去北向基准", {"reference": None}), ("航向失效", {"heading": Reading(quality="invalid")}))
     return ()

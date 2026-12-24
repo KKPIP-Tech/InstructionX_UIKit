@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A14": ("真空速、地速与风矢量（TAS/GS）", "Air data vector"),
+    "instrument.A14.tas": ("真空速 TAS", "True airspeed"),
+    "instrument.A14.gs": ("地速 GS", "Ground speed"),
+    "instrument.A14.wind_from": ("风来向", "Wind from"),
+    "instrument.A14.wind_speed": ("风速", "Wind speed"),
+    "instrument.A14.reference": ("北向基准", "Reference"),
+    "instrument.A14.heading": ("航向", "Heading"),
+    "instrument.calm_wind": ("静风", "Calm"),
+    "instrument.flight_up": ("航向上", "Heading up"),
     "instrument.A12": ("无线电高度表（RAD ALT）", "Radio altimeter"),
     "instrument.A12.height": ("地表上方高度", "Height"),
     "instrument.A12.sensor": ("测高源", "Sensor"),

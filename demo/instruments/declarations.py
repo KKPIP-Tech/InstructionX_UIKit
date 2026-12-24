@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "AirDataVector.set_frame": "tas:kt, gs:kt, wind_from:deg?, wind_speed:kt, reference:str, heading:deg",
     "RadioAltimeter.set_data": "height:ft, sensor:str, in_range:bool",
     "AngleOfAttack.set_data": "angle:deg?, ratio:float?, config_id:str, probe:str",
     "ReplayTimeline.set_data": "duration:s, cursor:s, rate:float, paused:bool, tracks:str[], gaps:{track:str, start:s, end:s}[], markers:s[]",

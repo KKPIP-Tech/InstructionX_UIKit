@@ -684,3 +684,20 @@ def radio_altimeter():
     view.set_config(range_ft=2500, show_ground=True)
     view.set_data({"height": 380, "sensor": "RA 1", "in_range": True})
     return view
+
+
+def air_data_vector():
+    """比较相同时间点的真空速、地速和风来向，读出逆风或侧风的影响。
+
+    只读。聚焦风矢量时读出来向、北向基准和风速。无风且方向未定义时撤下方向箭头。
+
+    同一侧风场景允许空速与地速不同。风向箭头明确来向约定。
+    """
+    from InstructionX_UIKit.components import AirDataVector
+
+    view = AirDataVector()
+    view.resize(570, 320)
+    view.set_config(orientation="north_up", draw_aircraft=True)
+    view.set_frame({"tas": 152, "gs": 141, "wind_from": 35, "wind_speed": 18,
+                    "reference": "T", "heading": 82})
+    return view
