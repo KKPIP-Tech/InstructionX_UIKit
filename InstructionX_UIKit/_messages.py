@@ -375,4 +375,6 @@ MESSAGES = {
     "feedback.warning_symbol": ("!", "!"),
     "result.status_code": ("404", "404"),
     "trace.tag_cost": ("{tag} · {cost}", "{tag} · {cost}"),
+    "tab.scroll_left": ("向左滚动", "Scroll Left"),
+    "tab.scroll_right": ("向右滚动", "Scroll Right"),
 }
