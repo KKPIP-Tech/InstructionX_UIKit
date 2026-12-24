@@ -99,6 +99,8 @@ app.exec()
 | 试用按钮的尺寸和状态 | 查找工具栏替换方法 |
 | --- | --- |
 | [![按钮变体、图标、尺寸与 Python 用法](docs/screenshots/button_light.png)](docs/screenshots/button_light.png) | [![从搜索结果打开附件工具栏控件替换方法](docs/screenshots/api_dark.png)](docs/screenshots/api_dark.png) |
+| **按用途浏览高级组件** | **修改组件文案** |
+| [![图形与节点、编辑器、复合输入和任务工具](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![修改空态提示和字数模板，保留已输入的内容](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
 | **预览响应式仪表盘** | **定位一次调用中的失败步骤** |
 | [![带宽度选择器、指标和趋势图的仪表盘](docs/screenshots/layout_dashboard_light.png)](docs/screenshots/layout_dashboard_light.png) | [![瀑布图中的嵌套调用、耗时与错误标记](docs/screenshots/trace_waterfall_dark.png)](docs/screenshots/trace_waterfall_dark.png) |
 
