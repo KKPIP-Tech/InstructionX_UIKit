@@ -902,6 +902,35 @@ class EngineAlertDisplay(Composite):
                     return
         super().mousePressEvent(event)
 
+    @staticmethod
+    def _gauge_geometry(box):
+        radius = max(1, min(box.width()*.42, (box.height()-86)*.56))
+        center = QPointF(box.center().x(), box.top()+35+(box.height()-84)*.60)
+        return center, radius
+
+    def _update_data(self):
+        if self._updating_parts:
+            return
+        engine, alerts = self._layout()
+        columns = self._columns(engine)
+        if not columns or self._open_engine or engine.height() < 320 or self.width() < 680:
+            self._update_marks(None)
+            return
+        # 弧表、二级量尺、阶段和当前告警行随输入变化。编号、页码或选中列变化时整页重画。
+        boxes = [engine.adjusted(0, engine.height()-90, 0, 2)]
+        for box in columns.values():
+            center, r = self._gauge_geometry(box)
+            boxes.append(disc(center, r+10))
+            boxes.append(QRectF(box.x(), center.y()-20, box.width(), 52))
+        rows = self._rows(alerts)
+        if rows:
+            bottom = max(row.bottom() for row in rows.values())
+            boxes.append(QRectF(alerts.left()-2, alerts.top()-2, alerts.width()+4, bottom-alerts.top()+6))
+        else:
+            boxes.append(alerts)
+        block = self._parts["engines"]
+        self._update_marks((tuple(columns), block.selected_id(), len(block._index)), *boxes)
+
     def _display_engine(self,p,box,key):
         engine = self._parts["engines"]
         w,h = box.width(),box.height()
@@ -926,8 +955,7 @@ class EngineAlertDisplay(Composite):
             return value if state=="valid" else None
         def limit(field):
             return self._config["limits"].get(field,(None,None))[1]
-        r = max(1,min(w*.42,(h-86)*.56))
-        center = QPointF(box.center().x(),box.top()+35+(h-84)*.60)
+        center, r = self._gauge_geometry(box)
         gauge(p,center,r,trusted(first),*self._config["ranges"][first],limit=limit(first),start=-118,
               sweep=236,count=20,major=4,zone=True)
         label(p,QRectF(box.x(),center.y()-15,w,26),engine._reading(key,first),"text.primary",
