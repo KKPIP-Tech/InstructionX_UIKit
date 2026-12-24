@@ -40,6 +40,7 @@ class Instrument(QWidget):
         super().__init__(parent)
         self._clock = monotonic if clock is None else clock
         self._channels = Channels(self._fields, self._payload)
+        self._layers = []
         self._config = freeze(self._defaults)
         self._texts = {}
         self._static = StaticLayer()
@@ -170,6 +171,10 @@ class Instrument(QWidget):
 
     def _sync(self, now, previous, published):
         changes = self._channels.refresh(now)
+        if self._layers:
+            for layer in self.layers():
+                if layer._refresh(now):
+                    self.update()
         if changes or published:
             self._changed(previous)
             if changes or self.hasFocus() or self._channels.packet is None:
@@ -188,6 +193,11 @@ class Instrument(QWidget):
     def _schedule(self, now):
         self._expiry.stop()
         end = self._channels.deadline
+        if self._layers:
+            for layer in self.layers():
+                target = layer._deadline(now)
+                if target is not None:
+                    end = target if end is None else min(target, end)
         if end is not None and self._running():
             delay = min(2_000_000, max(0, end - now))
             self._expiry.start(max(1, ceil(delay * 1000)))
@@ -228,7 +238,10 @@ class Instrument(QWidget):
         return " · ".join(self._describe(field) for field in self._fields)
 
     def _accessible(self):
-        set_accessible(self, self._title_text(), self._summary() or self._text("empty"))
+        summary = self._summary()
+        if self._layers:
+            summary = " · ".join(filter(None, (summary, *(v._summary() for v in self.layers() if v._visible))))
+        set_accessible(self, self._title_text(), summary or self._text("empty"))
 
     def _hit_size(self):
         return DENSITY_PROFILES.get(self.property("density"), DENSITY_PROFILES["standard"]).hit_target
@@ -329,6 +342,14 @@ class Instrument(QWidget):
                     self._draw_details(p, area)
                 else:
                     self._draw(p, area)
+                    if self._layers:
+                        for layer in self.layers():
+                            if layer._visible:
+                                p.save()
+                                try:
+                                    layer._paint(p)
+                                finally:
+                                    p.restore()
             if self.hasFocus():
                 p.setBrush(Qt.NoBrush)
                 p.setPen(pen("focus"))

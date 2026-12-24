@@ -1492,6 +1492,10 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 
 已知模式为 `manual`、`heading` 和 `track`，未知代码保持未知。反馈使用带时区的 datetime。可以显示 UTC、本机 `local` 或本机可用的 IANA 时区。
 
+#### 宿主与图层
+
+通过 `host.add_layer(layer)` 将兼容的 QObject 图层绑定到同一画布。图层复用宿主的时钟和输入区域，后添加的图层优先拾取。可用 `layers()` 查询，`layer.set_visible(False)` 暂时隐藏，或用 `host.remove_layer(layer)` 解除选中并归还所有权。宿主销毁时仍挂载的图层一同销毁。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

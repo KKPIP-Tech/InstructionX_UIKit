@@ -14,6 +14,7 @@ from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, 
 from .._instruments.echo import PolarView
 from .._instruments.model import EchoFrame, TargetBatch, ViewState, DataMap
 from .._instruments.base import Instrument
+from .._instruments.layers import LayerHost
 from .._instruments.targets import TargetStore
 from .._instruments.radar import Radar
 from ..theme import T
@@ -176,7 +177,7 @@ class WeatherRadar(Radar):
         marker(p, view.center, 270 if view.vertical else 180, 0, 5, role="text.primary")
 
 
-class MarineRadar(Radar):
+class MarineRadar(LayerHost, Radar):
     """船用雷达。回波从艏线起顺时针采样，游标按真方位和海里保存。"""
 
     view_changed = Signal(str, float, arguments=["orientation", "range_nm"])
