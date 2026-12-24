@@ -4,6 +4,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from ..i18n import bind_text
 from ..components import DropdownButton
 from ..theme import T
 
@@ -52,7 +53,8 @@ class NavigationPane(QScrollArea):
 class CompactMenu(DropdownButton):
 
     def __init__(self, buttons, parent=None):
-        super().__init__("菜单", parent=parent)
+        super().__init__(parent=parent)
+        bind_text(self, "layout.menu")
         self._buttons = list(buttons)
         for button in self._buttons:
             action = self.menu().addAction(button.text())

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text
 from ..components import ComboBox
 from ..theme import T
 from ..tokens import Breakpoint
@@ -105,7 +106,7 @@ class SplitPanel(QWidget):
         self._menu = CompactMenu(self.nav_buttons, self._toolbar)
         line.addWidget(self._menu)
         self._selector = ComboBox(parent=self._toolbar)
-        self._selector.setAccessibleName("选择条目")
+        bind_text(self._selector, "layout.select", "accessibleName")
         # 共享模型。列表增删、重命名或更换图标会在窄屏入口同步显示。
         model = self.list_widget.model()
         self._selector.setModel(model)
@@ -127,11 +128,11 @@ class SplitPanel(QWidget):
         self._selector.setCurrentIndex(self.list_widget.currentRow())
 
     def _build_list(self, list_items):
-        pane = QWidget()
+        pane = QWidget(self)
         lay = QVBoxLayout(pane)
         lay.setContentsMargins(*(T("layout.inline.gap"),) * 4)
         self.list_widget = QListWidget(pane)
-        self.list_widget.setAccessibleName("条目列表")
+        bind_text(self.list_widget, "layout.list", "accessibleName")
         self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list_widget.setTextElideMode(Qt.ElideRight)
         if list_items:
@@ -141,7 +142,7 @@ class SplitPanel(QWidget):
         return pane
 
     def _build_content(self):
-        pane = QWidget()
+        pane = QWidget(self)
         lay = QVBoxLayout(pane)
         lay.setContentsMargins(*(T("layout.page.pad"),) * 4)
         lay.setSpacing(T("space.3"))

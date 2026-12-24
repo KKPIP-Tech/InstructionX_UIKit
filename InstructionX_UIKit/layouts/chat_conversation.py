@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text, default_text, tr, watch
 from ..components.button import Button
 from ..components.icon_button import IconButton
 from ..components.markdown_view import MarkdownView
@@ -87,15 +88,15 @@ _ACTION_ICON_SIZE = 14
 #: 复制成功反馈时长（毫秒）：图标短暂切换为对勾后复原
 _COPY_FEEDBACK_MS = 1000
 
-#: 各角色气泡的操作按钮：(操作名, 图标名, 提示文案)
+#: 各角色气泡的操作按钮：(操作名, 图标名, 文案键)
 _ACTIONS = {
-    "user": (("copy", "copy", "复制"),
-             ("edit", "edit-pencil", "编辑"),
-             ("delete", "trash", "删除")),
-    "assistant": (("copy", "copy", "复制"),
-                  ("regenerate", "refresh", "重新生成"),
-                  ("continue", "play", "继续生成"),
-                  ("delete", "trash", "删除")),
+    "user": (("copy", "copy", "chat.copy"),
+             ("edit", "edit-pencil", "chat.edit"),
+             ("delete", "trash", "chat.delete")),
+    "assistant": (("copy", "copy", "chat.copy"),
+                  ("regenerate", "refresh", "chat.regenerate"),
+                  ("continue", "play", "chat.continue"),
+                  ("delete", "trash", "chat.delete")),
 }
 
 
@@ -227,8 +228,10 @@ class _Bubble(QFrame):
         edit_lay.setContentsMargins(0, 0, 0, 0)
         edit_lay.setSpacing(T("space.2"))
         edit_lay.addStretch(1)
-        ok_btn = Button("确定", variant="primary", size="sm", parent=self._edit_bar)
-        cancel_btn = Button("取消", size="sm", parent=self._edit_bar)
+        ok_btn = Button(variant="primary", size="sm", parent=self._edit_bar)
+        cancel_btn = Button(size="sm", parent=self._edit_bar)
+        bind_text(ok_btn, "chat.confirm")
+        bind_text(cancel_btn, "chat.cancel")
         ok_btn.clicked.connect(self._on_edit_ok)
         cancel_btn.clicked.connect(self._on_edit_cancel)
         edit_lay.addWidget(ok_btn)
@@ -249,8 +252,9 @@ class _Bubble(QFrame):
         self._action_buttons = {}  # 操作名 -> IconButton
         for action, icon_name, tip in _ACTIONS[role]:
             btn = IconButton(get_icon(icon_name, _ACTION_ICON_SIZE),
-                             size="sm", parent=self._footer, accessible_name=tip)
-            btn.setToolTip(tip)
+                             size="sm", parent=self._footer)
+            bind_text(btn, tip, "accessibleName")
+            bind_text(btn, tip, "toolTip")
             btn.clicked.connect(
                 lambda _checked=False, a=action: self._dispatch(a))
             self._action_icons[action] = icon_name
@@ -509,10 +513,12 @@ class ChatConversation(QWidget):
             bar_lay.setContentsMargins(0, margin, 0, T("space.3"))
             bar_lay.setSpacing(T("space.2"))
             self.input_edit = TextArea(
-                placeholder="输入消息...", auto_height=True,
+                auto_height=True,
                 min_rows=1, max_rows=4, parent=bar)
-            self.input_edit.setAccessibleName("消息内容")
-            self.send_button = Button("发送", variant="primary", size="lg", parent=bar)
+            bind_text(self.input_edit, "chat.input", "placeholderText")
+            bind_text(self.input_edit, "chat.message", "accessibleName")
+            self.send_button = Button(variant="primary", size="lg", parent=bar)
+            bind_text(self.send_button, "chat.send")
             self.send_button.clicked.connect(self._on_send)
             bar_lay.addWidget(self.input_edit, 1)
             bar_lay.addWidget(self.send_button, 0, Qt.AlignVCenter)
@@ -529,6 +535,12 @@ class ChatConversation(QWidget):
             self.set_messages(messages)
         else:
             self._show_placeholder()
+
+        watch(self)
+
+    def _retranslate(self):
+        for index in range(len(self._bubbles)):
+            self._refresh_stats(index)
 
     # ------------------------------------------------------------------ 消息
     def set_messages(self, messages) -> None:
@@ -572,7 +584,7 @@ class ChatConversation(QWidget):
         if info is None:
             info = ""
         self._hide_placeholder()
-        bubble = _Bubble(role, str(content))
+        bubble = _Bubble(role, str(content), self._column)
         bubble._controller = self
         bubble.set_actions_always_visible(self._actions_always)
         self._insert_bubble(bubble)
@@ -846,7 +858,7 @@ class ChatConversation(QWidget):
         tokens = st["tokens"]
         if tokens is None:
             tokens = _estimate_tokens(msg["content"])
-        parts = [f"约 {tokens} tokens"]
+        parts = [tr(self, "chat.tokens", tokens=tokens)]
         if msg["role"] == "assistant":
             info = msg.get("info", "")
             if info:
@@ -857,7 +869,7 @@ class ChatConversation(QWidget):
                 if span > 0:
                     speed = tokens / span
             if speed is not None:
-                parts.append(f"{speed:.1f} tok/s")
+                parts.append(tr(self, "chat.speed", speed=speed))
             elapsed = st["elapsed"]
             if elapsed is None and (st["finished"] is not None
                                     or st["first"] is not None):
@@ -865,7 +877,7 @@ class ChatConversation(QWidget):
                        else time.monotonic())
                 elapsed = end - st["created"]
             if elapsed is not None:
-                parts.append(f"用时 {elapsed:.1f}s")
+                parts.append(tr(self, "chat.elapsed", elapsed=elapsed))
         return " · ".join(parts)
 
     # ------------------------------------------------------------------ 气泡操作
@@ -941,7 +953,7 @@ class ChatConversation(QWidget):
 
     def _show_placeholder(self) -> None:
         if self._placeholder is None:
-            self._placeholder = empty_placeholder("暂无对话")
+            self._placeholder = empty_placeholder(default_text("chat.empty"), self._column)
             self._list_lay.insertWidget(self._list_lay.count() - 1,
                                         self._placeholder, 1)
 

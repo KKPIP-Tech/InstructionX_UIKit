@@ -136,6 +136,7 @@ class _Binding(QObject):
 
     def eventFilter(self, target, event):
         if event.type() == QEvent.ParentChange and _scopes:
+            _observe_parents(target)
             retranslate(target)
         return False
 
@@ -157,9 +158,22 @@ class _Binding(QObject):
                 return
 
 
+def _observe_parents(target):
+    # Qt 只给实际换父级的容器发送 ParentChange，子控件不会收到通知。
+    # 仅存在局部配置时沿路径安装，已记录的共同祖先可以直接复用。
+    for parent in _parents(QObject.parent(target)):
+        if getattr(parent, "_uik_i18n", None) is not None:
+            break
+        _Binding(parent)
+
+
 def _binding(target):
     current = getattr(target, "_uik_i18n", None)
-    return current if current is not None else _Binding(target)
+    if current is None:
+        current = _Binding(target)
+        if _scopes:
+            _observe_parents(target)
+    return current
 
 
 def bind_text(target, key, prop="text"):
@@ -192,19 +206,24 @@ def retranslate(root: QObject | None = None) -> None:
     """在界面线程更新已有控件，适用于外部容器重新挂载后的主动刷新。"""
     _check_thread()
     _check_root(root)
-    for binding in tuple(_bindings):
+    bindings = tuple(_bindings) if root is None else root.findChildren(_Binding)
+    for binding in bindings:
         if not isValid(binding):
             continue
         target = binding.parent()
         if target is None or not isValid(target):
             continue
-        if root is None or any(parent is root for parent in _parents(target)):
-            binding.update_texts(target)
+        binding.update_texts(target)
 
 
 def _changed(binding):
     if binding.overrides or binding.language is not None:
+        first = not _scopes
         _scopes.add(binding)
+        if first:
+            for existing in tuple(_bindings):
+                if isValid(existing) and existing.parent() is not None:
+                    _observe_parents(existing.parent())
     else:
         _scopes.discard(binding)
     retranslate(binding.parent())
