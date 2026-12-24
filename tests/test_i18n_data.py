@@ -19,10 +19,39 @@ from InstructionX_UIKit import ThemeManager, set_language, set_translations, tra
 from tests.perf.qt_window_check import checked_callbacks
 
 
-from InstructionX_UIKit.components import DataGrid, LogViewer, Table, TaskItem, TaskPanel, TreeTable
+from PySide6.QtWidgets import QStyleOptionViewItem
+
+from InstructionX_UIKit.components import DataInspector, DataGrid, LogViewer, Table, TaskItem, TaskPanel, TreeTable
+
+
+def check_properties():
+    inspector = DataInspector({"enabled": True, "label": "原文"})
+    grid = inspector.property_grid()
+    model = grid.model()
+    index = model.index(0, 1)
+    delegate = grid.itemDelegate()
+    editor = delegate.createEditor(grid.viewport(), QStyleOptionViewItem(), index)
+    delegate.setEditorData(editor, index)
+    events = []
+    grid.property_changed.connect(lambda *args: events.append(args))
+    set_language("en", root=inspector)
+    assert inspector.title() == "Properties" and grid.empty_text() == "No properties"
+    assert model.headerData(0, Qt.Horizontal) == "Property"
+    assert editor.currentText() == model.data(index) == "Yes" and editor.currentData() is True
+    editor.setCurrentIndex(0)
+    set_translations({"property_grid.yes": "Ja", "property_grid.no": "Nein",
+                      "inspector.title": ""}, root=inspector)
+    assert inspector._title.isHidden() and editor.currentText() == "Nein"
+    assert model.data(index, Qt.EditRole) is True and model.data(index) == "Ja" and not events
+    assert grid.set_value("enabled", "Nein") and model.data(index, Qt.EditRole) is False
+    assert grid.set_value("enabled", "是") and model.data(index, Qt.EditRole) is True
+    assert model.index(1, 1).data() == "原文"
+    delete(inspector)
+    print("[通过] 属性表头、未提交的布尔选项、原始类型和兼容输入")
 
 
 def main():
+    check_properties()
     host = QWidget()
     grid = DataGrid(parent=host)
     tree = TreeTable(parent=host)
