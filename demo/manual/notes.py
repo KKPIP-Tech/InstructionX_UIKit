@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "BallastFlowDiagram": {"node_selected": "点击或用方向键选择泵阀，突出其相邻管段并查看反馈。点选设备不触发启停或开关操作。"},
     "AzimuthThruster": {"unit_selected": "点选设备或用左右键切换推进器，突出设备位置和箭头含义。不能通过拖动箭头改变推进方位。"},
     "MooringLineLoad": {"line_selected": "点击缆线或用上下键选缆，联动定位张力条。回车查看峰值，测力计失联时撤去实测条。"},
     "DynamicPositionOffset": {"frame_changed": "点击参考系或用左右键选择北向或船首向视图。缺航向时停用船首向，平移不改定位目标。"},

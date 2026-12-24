@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import timedelta, timezone
 from math import cos, degrees, hypot, radians, sin, tan
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPolygonF
 from PySide6.QtWidgets import QPlainTextEdit
 
@@ -21,7 +21,7 @@ from .._instruments.device import DeviceSelector
 from .._instruments.layers import BadgeHost, ComparisonHost, DataLayer
 from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
-from .._instruments.systems import breaker, tank
+from .._instruments.systems import breaker, tank, valve
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
@@ -4258,3 +4258,253 @@ class AzimuthThruster(DeviceSelector, DataInstrument):
         readout(self, p, boxes[1], "actual", value=self._angle_text("actual"),
                 caption=self._name("actual")+" · "+self._kind(), role="instrument.actual")
         readout(self, p, boxes[2], "thrust")
+
+
+class BallastFlowDiagram(IndexedSelection, PanelInstrument):
+    """舱柜、泵和阀的只读连接图。流向只取管段的有效实测值。"""
+
+    node_selected = Signal(str, arguments=["node_id"])
+    _title = "M30"
+    _fields = {"nodes": "record[]", "pipes": "record[]"}
+    _defaults = {"show_direction": True, "show_flow": True}
+    _id_column = "nodes"
+    _record_key = "id"
+    _selection_signal = "node_selected"
+    _preferred = (756, 320)
+    _minimum = (264, 224)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._pipes = ()
+        self._reduced = False
+        self._page = 0
+        self._pulse = None
+        super().__init__(parent, clock=clock)
+        self._pulse = QTimer(self)
+        self._pulse.setTimerType(Qt.PreciseTimer)
+        self._pulse.setInterval(16)
+        self._pulse.timeout.connect(self._advance)
+
+    def set_reduced_motion(self, reduced: bool) -> None:
+        """停用流向动画，保留实测箭头、设备状态和独立读数。"""
+        self._check_thread()
+        self._reduced = bool(reduced)
+        self._schedule_flow()
+        self.update()
+
+    def _schedule_flow(self):
+        if self._pulse is None:
+            return
+        run = (not self._reduced and self._running() and self.isEnabled() and self._config["show_direction"]
+               and not self._details and any(flow for _, _, flow, _ in self._visible()[1]))
+        if run and not self._pulse.isActive():
+            self._pulse.start()
+        elif not run:
+            self._pulse.stop()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._schedule_flow()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._schedule_flow()
+
+    def _advance(self):
+        self._schedule_flow()
+        if self._pulse.isActive():
+            self.update()
+
+    def _suspend(self):
+        super()._suspend()
+        self._pulse.stop()
+
+    def _restore(self):
+        super()._restore()
+        self._schedule_flow()
+
+    def on_ui_deactivated(self):
+        super().on_ui_deactivated()
+        self._pulse.stop()
+
+    def on_ui_activated(self):
+        super().on_ui_activated()
+        self._schedule_flow()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange:
+            self._schedule_flow()
+
+    def _configured(self, previous):
+        self._schedule_flow()
+        self._accessible()
+
+    def _changed(self, previous):
+        super()._changed(previous)
+        pipes = []
+        for row in sequence(self._value("pipes", trusted=True)):
+            if not isinstance(row, Mapping):
+                continue
+            a, b = (member(row.get(k), "str", self._now(), trusted=True)[0] for k in ("start", "end"))
+            flow, status = member(row.get("flow"), "m3_h", self._now(), trusted=True)
+            if a in self._index and b in self._index and a != b:
+                pipes.append((a, b, flow, status))
+        self._pipes = tuple(pipes)
+        self._page = min(self._page, max(0, len(self._neighbors())-1))
+        self._schedule_flow()
+        self._accessible()
+
+    def _neighbors(self):
+        return tuple(pipe for pipe in self._pipes if self._selected in pipe[:2])
+
+    def _selection_changed(self, key):
+        self._page = 0
+        self._schedule_flow()
+        self._accessible()
+        super()._selection_changed(key)
+
+    def _value_label(self, pipe):
+        a, b, flow, status = pipe
+        if flow is None:
+            return self._text(status)
+        return f"{flow:+g} "+self._text("unit.m3_h", "m³/h")
+
+    def _summary(self):
+        key = self.selected_id()
+        if not key:
+            return super()._summary()
+        parts = [key, self._cell(key, "state", "str")]
+        parts.extend(a+(" → " if q and q > 0 else " ← " if q else " — ")+b+"   "+self._value_label((a, b, q, state))
+                     for a, b, q, state in self._neighbors())
+        return "   ·   ".join(parts)
+
+    def _chain(self):
+        keys = tuple(self._index)
+        return (len(keys) <= max(1, self.width()//100) and len(self._pipes) == len(keys)-1 and
+                all((a, b) == pipe[:2] for a, b, pipe in zip(keys, keys[1:], self._pipes)))
+
+    def _visible(self):
+        if self._chain():
+            return tuple(self._index), self._pipes
+        linked = self._neighbors()
+        if not linked:
+            return (self._selected,), ()
+        selected = linked[self._page%len(linked)]
+        return selected[:2], (selected,)
+
+    def _boxes(self):
+        if not self._index:
+            return {}
+        keys, _ = self._visible()
+        step = (self.width()-16)/len(keys)
+        height = min(116, self.height()-130)
+        return {key: QRectF(8+i*step, (self.height()-height)/2, step, height)
+                for i, key in enumerate(keys)}
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape) or self._details:
+            PanelInstrument.keyPressEvent(self, event)
+        elif key in (Qt.Key_Right, Qt.Key_Left):
+            ends = [(b if a == self._selected else a) for a, b, *_ in self._neighbors()
+                    if (a == self._selected) == (key == Qt.Key_Right)]
+            if ends:
+                self.set_selected_id(ends[self._page%len(ends)])
+            else:
+                self._step(1 if key == Qt.Key_Right else -1)
+        elif key in (Qt.Key_PageUp, Qt.Key_PageDown):
+            self._page = (self._page+(1 if key == Qt.Key_PageDown else -1))%max(1, len(self._neighbors()))
+            self._accessible()
+            self.update()
+        else:
+            super().keyPressEvent(event)
+        self._schedule_flow()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and event.position().y() >= self.height()-48:
+            self._step(-1 if event.position().x() < self.width()/2 else 1)
+            return
+        super().mousePressEvent(event)
+
+    def _pipe(self, p, pipe, boxes):
+        a, b, flow, status = pipe
+        start, end = boxes[a].center(), boxes[b].center()
+        gap = min(24, boxes[a].width()*.20)
+        start.setX(start.x()+gap)
+        end.setX(end.x()-gap)
+        if self._selected in (a, b):
+            p.setPen(pen("instrument.selected", 10, opacity=.24))
+            p.drawLine(start, end)
+        role = "instrument.actual" if flow else "instrument.grid"
+        p.setPen(pen(role, 2.5, flow is None))
+        p.drawLine(start, end)
+        if flow and self._config["show_direction"]:
+            phase = .5
+            if self._pulse.isActive():
+                phase = .12+.76*((self._now()*.72)%1)
+            if flow < 0:
+                phase = 1-phase
+            marker(p, start+(end-start)*phase, 270 if flow > 0 else 90, 0, 6, role=role)
+        if self._config["show_flow"]:
+            mid = (start+end)*.5
+            width = min(138, boxes[a].width())
+            label(p, QRectF(mid.x()-width/2, mid.y()-58, width, 26), self._value_label(pipe),
+                  "text.primary" if flow is not None else "text.secondary", "sm", weight="medium")
+
+    def _node(self, p, key, box):
+        c = box.center()
+        size = min(24, box.width()*.20)
+        state, quality = self._at(key, "state", "str")
+        state = state if quality == "valid" else self._text(quality)
+        kind = self._cell(key, "kind", "str")
+        selected = key == self._selected
+        role = "instrument.selected" if selected else "text.primary"
+        if selected:
+            p.setPen(pen("focus", 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(c.x()-size-9, c.y()-size-7, 2*size+18, 2*size+14),
+                              T("radius.md"), T("radius.md"))
+        if kind == "valve":
+            opened = {"open": True, "closed": False}.get(state.lower()) if quality == "valid" else None
+            valve(p, c, opened, size)
+        elif kind == "pump":
+            p.setPen(pen(role, 2))
+            p.setBrush(ink("bg.muted"))
+            p.drawEllipse(disc(c, size))
+            running = {"running": True, "stopped": False}.get(state.lower()) if quality == "valid" else None
+            if running:
+                marker(p, c+QPointF(9, 0), 270, 0, 10, role=role)
+            elif running is False:
+                p.fillRect(disc(c, 6), ink(role))
+            else:
+                label(p, disc(c, size), "?", role)
+        else:
+            p.setPen(pen(role, 1.5))
+            p.setBrush(ink("bg.muted"))
+            p.drawRoundedRect(disc(c, size), T("radius.sm"), T("radius.sm"))
+            label(p, disc(c, size), self._text("ballast_tank") if kind == "tank" else kind, role, "sm")
+        label(p, QRectF(box.x(), c.y()+30, box.width(), 24), key, role, weight="semibold")
+        label(p, QRectF(box.x(), c.y()+52, box.width(), 21), state, "text.secondary", "sm")
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            return super()._draw(p, area)
+        keys, paths = self._visible()
+        for pipe in paths:
+            self._pipe(p, pipe, boxes)
+        for key, box in boxes.items():
+            self._node(p, key, box)
+        title = self._name("nodes")+"   ·   "+self._selected+"   "+self._cell(self._selected, "state", "str")
+        label(p, QRectF(8, 4, area.width()-16, 32), title, weight="semibold")
+        index = tuple(self._index).index(self._selected)+1
+        text = f"‹  {index} / {len(self._index)}  ›   "
+        linked = self._neighbors()
+        if linked:
+            a, b, flow, _ = linked[self._page]
+            text += a+("  →  " if flow and flow > 0 else "  ←  " if flow else "   —   ")+b
+            if len(linked) > 1:
+                text += f"   {self._page+1} / {len(linked)}"
+        else:
+            text += self._text("missing")
+        label(p, QRectF(4, area.bottom()-34, area.width()-8, 32), text, "text.secondary", "sm")
