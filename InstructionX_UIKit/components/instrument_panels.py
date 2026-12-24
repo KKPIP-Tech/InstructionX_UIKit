@@ -3503,11 +3503,12 @@ class _TrackMap(MapView):
               align=Qt.AlignRight)
 
 
-class GroundStationDisplay(Composite):
+class GroundStationDisplay(CanvasPanel, Composite):
     """只读地面站。选择载具后立即清空旧帧，只接受所选载具的回传。"""
 
     vehicle_selected = Signal(str, arguments=["vehicle"])
     _title = "B13"
+    _surface_below = True
     _fields = {"vehicle": "str", "attitude": "A02", "path": "point[]", "battery": "C06", "link": "A48", "home": "A49", "fix": "C03"}
     _defaults = {"orientation": "north_up", "show_home": True, "trail_size": 80, "vehicle_ids": (),
                  "max_skew_ms": 500}
@@ -3525,6 +3526,7 @@ class GroundStationDisplay(Composite):
         self._radius_m = 1.
         self._home_key = None
         super().__init__(parent, clock=clock)
+        self._init_surface()
 
     def _validate_config(self, candidate):
         ids = candidate["vehicle_ids"]

@@ -19,6 +19,12 @@ from .model import Reading
 class CanvasPanel:
     """已知绘图原语的组合面板共享一个设备视口，其他仪表默认不创建。"""
 
+    _surface_below = False
+
+    def _surface_parts(self):
+        # 含有独立地图、输入控件的面板只绘制自身，其余子控件保持原有层级。
+        return () if self._surface_below else self._parts.values()
+
     def _compact(self):
         return self.width() < self._minimum[0] or self.height() < self._minimum[1]
 
@@ -39,7 +45,7 @@ class CanvasPanel:
             return
         surface.failed.connect(self._fallback, Qt.QueuedConnection)
         self._panel_surface = surface
-        for child in self._parts.values():
+        for child in self._surface_parts():
             child._panel_surface = surface
         surface.schedule()
 
@@ -49,7 +55,7 @@ class CanvasPanel:
             return
         logging.getLogger(__name__).warning("%s 面板回退软件绘制，%s", type(self).__name__, reason)
         self._panel_surface = None
-        for child in self._parts.values():
+        for child in self._surface_parts():
             child._panel_surface = None
             child._invalidate()
         surface.hide()

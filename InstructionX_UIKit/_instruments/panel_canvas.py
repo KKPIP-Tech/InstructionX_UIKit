@@ -7,8 +7,11 @@ from PySide6.QtCanvasPainter import QCanvasPainter as Canvas, QCanvasPainterWidg
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen
 
+from shiboken6 import isValid
+
 from .._canvas_labels import window_labels
 from .drawing import ink
+from .viewport import SurfaceUpdate
 
 
 class _DialPainter:
@@ -212,6 +215,7 @@ class PanelSurface(QCanvasPainterWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self._failed = False
+        self._sync = SurfaceUpdate(self) if parent._surface_below else None
         self.painted_frame = None
         self.renderFailed.connect(self._fail)
         self.setFocusPolicy(Qt.NoFocus)
@@ -224,8 +228,18 @@ class PanelSurface(QCanvasPainterWidget):
     def graphicsResourcesInvalidated(self):
         super().graphicsResourcesInvalidated()
         self.painted_frame = None
+        if self._sync is not None:
+            self._sync.painted = self._sync.pending = None
+            self._sync.submitted = False
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._sync is not None:
+            self._sync.attach()
 
     def hideEvent(self, event):
+        if (sync := getattr(self, "_sync", None)) is not None and isValid(sync):
+            sync.detach()
         self.painted_frame = None
         super().hideEvent(event)
 
@@ -233,17 +247,23 @@ class PanelSurface(QCanvasPainterWidget):
         """合并同一次发布引起的各子表更新。扩展图层仍由完整软件路径处理。"""
         panel = self.parentWidget()
         enabled = (not self._failed and not panel._compact() and not panel._layers
-                   and not any(child._layers for child in panel._parts.values()))
+                   and not any(child._layers for child in panel._surface_parts()))
         if enabled == self.isHidden():
             if enabled:
                 self.setGeometry(panel.rect())
-                self.raise_()
+                if panel._surface_below:
+                    self.lower()
+                else:
+                    self.raise_()
             self.setVisible(enabled)
         if enabled:
             color = ink("bg.base")
             if color != self.fillColor():
                 self.setFillColor(color)
-            self.update()
+            if self._sync is not None:
+                self._sync.request()
+            else:
+                self.update()
         return enabled
 
     def _fail(self, reason=None):
@@ -265,7 +285,7 @@ class PanelSurface(QCanvasPainterWidget):
             if self.fillColor() != background:
                 p.fillRect(QRectF(owner.rect()), background)
             owner._paint_foreground(p, None)
-            for part in owner._parts.values():
+            for part in owner._surface_parts():
                 if part.isVisible():
                     p.save()
                     p.translate(part.x(), part.y())
@@ -273,6 +293,8 @@ class PanelSurface(QCanvasPainterWidget):
                     p.restore()
             p.flush()
             self.painted_frame = owner.frame()
+            if self._sync is not None:
+                self._sync.painted = self.size(), self.devicePixelRatioF()
         except Exception as error:
             self._fail(error)
         finally:
