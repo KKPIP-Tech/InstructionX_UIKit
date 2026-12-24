@@ -252,4 +252,8 @@ def alternatives(code, initial):
         return (("二号缸排气探头断开", {"egt": [715, None, 708, 732]}),
                 ("八缸", {"cyl": list(range(1, 9)), "cht": [166, 187, 161, 185, 193, 178, 182, 189],
                          "egt": [702, 684, 711, 705, 732, 701, 696, 690], "peaks": None}))
+    if code == "M14":
+        return (("无预测", {"profile": [dict(row, clearance=None) for row in initial["profile"]]}),
+                ("低净空区", {"profile": [dict(row, clearance=-.2) if i == 5 else row
+                                       for i, row in enumerate(initial["profile"])]}))
     return ()

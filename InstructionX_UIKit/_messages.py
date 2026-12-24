@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M14": ("沿航线龙骨下净空（UKC）", "Under-keel clearance forecast"),
+    "instrument.M14.profile": ("预计净空", "Profile"),
+    "instrument.M14.issued_at": ("发布时间", "Issued at"),
+    "instrument.keel_min": ("预测最小净空", "Minimum forecast clearance"),
+    "instrument.keel_along": ("沿程距离", "Along route"),
     "instrument.A35": ("逐缸温度柱图（CHT/EGT）", "Cylinder temperatures"),
     "instrument.A35.cyl": ("气缸", "Cyl"),
     "instrument.A35.cht": ("缸头 CHT", "CHT"),

@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "KeelClearanceProfile": {"sample_selected": "移动光标或用左右键逐点查看净空预测，按 Home 返回起点。跳至缺测区时明确显示无预测。"},
     "CylinderTemperatures": {"selection_changed": "点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。"},
     "PistonPower": {"selection_changed": "只读。点击表面或用左右键聚焦一项以查看机型区间。另一项保持更新，按 Esc 返回双表。"},
     "ShaftTorque": {"unit_changed": "点击单位或按空格切换扭矩与额定比例。参考值缺失或无效时禁用切换，并展示原因。"},
