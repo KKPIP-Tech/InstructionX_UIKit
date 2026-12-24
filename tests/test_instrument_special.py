@@ -142,7 +142,66 @@ def check_b13():
     print("[通过] B13 无人机地面站")
 
 
+def check_b14():
+    page = _create("B14")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from datetime import timedelta
+    page.ensureWidgetVisible(view)
+    QApplication.processEvents()
+    events, axis = [], []
+    view.scale_changed.connect(events.append)
+    view.selection_changed.connect(axis.append)
+    start = view.frame()
+    v, status = view._drift()
+    assert (v.x(), v.y(), status) == (.5, -.8, "valid")
+    assert view._drift_text().startswith("0.94") and view._velocity("height")[0] == "18 ft"
+    assert [round(view._power(k)[2]) for k in view._axes] == [100, 99, 68, 53]
+    assert "RPM" in view._source_line()
+    first = grab(view)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._face.center().toPoint())
+    QTest.keyClick(view, Qt.Key_Plus)
+    assert events == [4.] and first != grab(view)
+    QTest.keyClick(view, Qt.Key_Minus)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert axis == ["ne"] and events == [4., 2.]
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["torque"].center().toPoint())
+    assert view.selected_axis() == "torque" and "TRQ" in view.accessibleDescription()
+    assert "14:26:08" in view._source_line() and view.frame() is start
+    view.set_config(drift_span=.4, show_rings=False)
+    assert view._drift_text().startswith("↑") and view.frame() is start
+    with TestCase().assertRaises(ValueError):
+        view.set_config(drift_span=0)
+    lab.choices.setCurrentIndex(1)
+    assert view._drift() == (None, "missing") and view._velocity("right")[0] == "0.5 m/s"
+    lab.choices.setCurrentIndex(2)
+    v, status = view._drift()
+    assert (v.x(), v.y(), status) == (-.9, .6, "valid")
+    lab.choices.setCurrentIndex(3)
+    assert view._velocity("height")[1] == "out_of_range" and view._drift()[0] is not None
+    lab.choices.setCurrentIndex(4)
+    assert view._drift()[0].isNull() and view._drift_text().startswith("0.00")
+    stamp = start["rotor"].meta.sampled_at
+    view.set_frame(dict(start, forward=Reading(.8, sampled_at=stamp),
+                        right=Reading(.5, sampled_at=stamp+timedelta(milliseconds=101))))
+    assert view._drift() == (None, "time_skew")
+    view.set_config(max_skew_ms=101)
+    assert view._drift()[1] == "valid"
+    view.set_frame(dict(start, forward=Reading(.8, reference="earth"), torque=dict(torque_nm=1600)))
+    assert view._drift() == (None, "hover_axes") and "1600" in view._power("torque")[1]
+    view.set_frame(dict(start, right=Reading(0., quality="stale"), rotor=dict(nr=390, ref_nr=0)))
+    assert view._drift() == (None, "stale") and view._power("nr")[2] is None
+    view.set_frame(None)
+    assert view._drift()[0] is None and "TRQ" not in view._source_line() and not grab(view).isNull()
+    delete(page)
+    print("[通过] B14 旋翼机与悬停显示")
+
+
 def main():
+    check_b14()
     check_b13()
     check_b06()
 
