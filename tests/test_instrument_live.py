@@ -582,7 +582,36 @@ def check_index():
     print("[通过] 分类首页四组实时预览、窄屏读数、教程跳转和不可见休眠")
 
 
+def check_first_frame():
+    for code in ("R01", "R02", "R22", "R24", "A03"):
+        page = _create(code)
+        live = page.findChild(LiveBar)
+        view = live.view
+        if code == "R01":
+            QTest.keyClick(view, Qt.Key_V)
+        elif code == "R02":
+            view.set_cursor(11, 2)
+            view.set_orientation("heading")
+        elif code == "A03":
+            view.set_config(pressure_unit="inHg")
+        elif code == "R24":
+            view.set_config(range_nm=32)
+        elif code == "R22":
+            view.set_frozen(True)
+        before = dict(view.config())
+        live.seconds = .016
+        live._send()
+        assert before == dict(view.config()), code
+        if code == "R22":
+            assert view.is_frozen()
+        if code == "R02":
+            assert view.cursor_position() == (11, 2)
+        delete(page)
+    print("[通过] 首次数据到达不覆盖雷达投影、游标、量程、冻结与单位")
+
+
 def main():
+    check_first_frame()
     check_index()
     check_live_gnss()
     check_copied_scripts()
