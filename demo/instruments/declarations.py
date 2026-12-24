@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "VoyageLegTable.set_data": "revision:str, active:str, legs:{id:str, end:point, course:deg, length:nm}[], draft:str?",
     "LandingGear.set_data": "gear:str[], locks:str[], doors:str[], handle:str",
     "HighLiftDevices.set_data": "handle:str, flaps:deg[], slats:deg[], moving:bool[]",
     "AircraftFuelSystem.set_frame": "ids:str[], fuel:kg[], usable:kg[], pumps:bool[], crossfeed:str, flow:bool[]",

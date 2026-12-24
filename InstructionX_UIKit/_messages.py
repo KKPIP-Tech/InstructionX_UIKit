@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M12": ("航路点与航段表", "Voyage leg table"),
+    "instrument.M12.revision": ("执行版本", "Revision"),
+    "instrument.M12.active": ("活动航段", "Active"),
+    "instrument.M12.legs": ("航路点", "Legs"),
+    "instrument.M12.draft": ("草稿", "Draft"),
+    "instrument.route_course": ("航向", "Course"),
+    "instrument.route_length": ("航程", "Distance"),
+    "instrument.route_lat": ("纬度", "Latitude"),
+    "instrument.route_lon": ("经度", "Longitude"),
     "instrument.A40": ("起落架与舱门（GEAR）", "Landing gear"),
     "instrument.A40.gear": ("支柱", "Gear"),
     "instrument.A40.locks": ("锁定反馈", "Locks"),

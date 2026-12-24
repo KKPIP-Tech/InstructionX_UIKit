@@ -955,3 +955,24 @@ def landing_gear():
     view.set_data({"gear": ["N", "L", "R"], "locks": ["DOWN", "DOWN", "TRANSIT"],
                    "doors": ["SHUT", "SHUT", "OPEN"], "handle": "DOWN"})
     return view
+
+
+def voyage_leg_table():
+    """逐段核对航路点位置、计划航向和航程，区分正在执行与待审的航线版本。
+
+    上下键或点击选择航路点，回车查看坐标和版本差异。浏览其他行时仍标明当前航段。
+
+    编辑草稿时保持活动航段高亮。仅在宿主切换航线后更新生效版本。
+    """
+    from InstructionX_UIKit.components import VoyageLegTable
+
+    view = VoyageLegTable()
+    view.resize(694, 312)
+    view.set_config(coord_format="dm", course_ref="T")
+    view.set_data({"revision": "R07", "active": "WP04", "draft": "R08", "legs": [
+        {"id": "WP03", "end": (31.135, 122.17), "course": 41, "length": 3.8},
+        {"id": "WP04", "end": (31.1517, 122.2817), "course": 80, "length": 5.8},
+        {"id": "WP05", "end": (31.1383, 122.3417), "course": 105, "length": 3.2},
+        {"id": "WP06", "end": (31.0933, 122.4083), "course": 128, "length": 4.4},
+    ]})
+    return view

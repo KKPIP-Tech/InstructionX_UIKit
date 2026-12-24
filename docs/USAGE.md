@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、120 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、121 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、158 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、159 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1901,6 +1901,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `selection_changed(gear_id: str)`。只读。点击支柱或用方向键查看对应锁定反馈及舱门状态。未知或冲突时保留文字提示和编号。
 
 `positions` 约定前、左、右支柱的编号。编号不全时回退列表。`locks` 接受 `DOWN`、`UP`、`TRANSIT`、`CONFLICT`，`doors` 另识别 `OPEN`、`SHUT`、`CLOSED`，未知代码保留原文。`handle` 不参与锁定判断。
+
+#### VoyageLegTable · 航路点与航段表（M12）
+
+逐段核对航路点位置、计划航向和航程，区分正在执行与待审的航线版本。
+
+- 使用 `set_data(DataMap)` 发布 `revision:str, active:str, legs:{id:str, end:point, course:deg, length:nm}[], draft:str?`。
+- 用 `set_config(coord_format="dm", course_ref="T")` 配置显示。
+- `leg_selected(leg_id: str)`。上下键或点击选择航路点，回车查看坐标和版本差异。浏览其他行时仍标明当前航段。
+
+`coord_format` 可为 `dm` 或 `decimal`，`course_ref` 为同一输入航线的真北 `T` 或磁北 `M`。`set_selected_id` 只浏览，执行版本与活动行来自完整快照。
 
 ## 5. 布局用法
 
