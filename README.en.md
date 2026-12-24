@@ -99,6 +99,8 @@ These screenshots show the running guide. Select an image to view it at full res
 | Try button sizes and states | Look up a toolbar method |
 | --- | --- |
 | [![Button variants, icons, sizes and Python example](docs/screenshots/button_light.png)](docs/screenshots/button_light.png) | [![Search result for AttachmentComposer.set_tool_widget](docs/screenshots/api_dark.png)](docs/screenshots/api_dark.png) |
+| **Browse advanced components** | **Customize UI text** |
+| [![Charts, node graphs, editors, composite inputs and task tools](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![Customize an empty state and a character count without clearing input](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
 | **Build a responsive dashboard** | **Find a failed span in a trace** |
 | [![Dashboard with a width selector, metrics and trends](docs/screenshots/layout_dashboard_light.png)](docs/screenshots/layout_dashboard_light.png) | [![Nested calls, durations and errors in TraceWaterfall](docs/screenshots/trace_waterfall_dark.png)](docs/screenshots/trace_waterfall_dark.png) |
 
