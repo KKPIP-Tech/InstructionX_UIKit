@@ -154,8 +154,11 @@ class WeatherRadar(Radar):
             else:
                 items.append((self._text("rings"), f"{self._config['ring_step_nm']:g} {self._unit('range')}"))
             with clipped(p, box):
-                self._static.draw(p, self, (axis, self._config["ring_step_nm"]),
-                                  lambda painter: self._sweep(painter, axis, box))
+                if self._viewport is None:
+                    self._static.draw(p, self, (axis, self._config["ring_step_nm"]),
+                                      lambda painter: self._sweep(painter, axis, box))
+                else:
+                    self._sweep(p, axis, box)
                 self._draw_cursor(p)
         else:
             p.fillRect(box, ink("bg.muted"))
@@ -163,7 +166,8 @@ class WeatherRadar(Radar):
         self._chrome(p, title, items)
 
     def _sweep(self, p, view, box):
-        self._paint_echo(p, view, box)
+        if self._viewport is None:
+            self._paint_echo(p, view, box)
         first = view.angle - view.stop if view.vertical else view.start
         last = view.angle - view.start if view.vertical else view.stop
         for distance in self._rings(view.extent):
@@ -389,7 +393,10 @@ class MarineRadar(LayerHost, Radar):
         extent = f"{axis.extent:g} {unit}" if axis else self._text("blank")
         title = extent + "  ·  " + orientation
         if axis and self._grid is not None:
-            self._static.draw(p, self, (axis, heading), lambda painter: self._scope(painter, axis))
+            if self._viewport is None:
+                self._static.draw(p, self, (axis, heading), lambda painter: self._scope(painter, axis))
+            else:
+                self._scope(p, axis)
             self._draw_cursor(p)
         else:
             label(p, body, self._status(), "text.secondary", "title.md")
@@ -410,13 +417,14 @@ class MarineRadar(LayerHost, Radar):
     def _scope(self, p, axis):
         from PySide6.QtGui import QPainterPath
         c, r = axis.center, axis.radius
-        path = QPainterPath()
-        path.addEllipse(disc(c, r))
-        with clipped(p, path):
-            p.fillPath(path, ink("bg.muted"))
-            echo = self._echo_axis(axis)
-            if echo:
-                self._paint_echo(p, echo, disc(c, r))
+        if self._viewport is None:
+            path = QPainterPath()
+            path.addEllipse(disc(c, r))
+            with clipped(p, path):
+                p.fillPath(path, ink("bg.muted"))
+                echo = self._echo_axis(axis)
+                if echo:
+                    self._paint_echo(p, echo, disc(c, r))
         p.setBrush(Qt.NoBrush)
         p.setPen(pen("instrument.grid", 1))
         for value in self._rings(axis.extent):

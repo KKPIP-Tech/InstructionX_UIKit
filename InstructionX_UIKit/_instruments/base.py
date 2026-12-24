@@ -349,22 +349,25 @@ class Instrument(QWidget):
         with QPainter(self) as p:
             # 不透明背景先覆盖完整设备像素，防止分数缩放时最下行或最右列混入上一帧。
             p.fillRect(self.rect(), ink("bg.base"))
-            p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
-            area = QRectF(self.rect())
-            if not self.isEnabled():
-                p.setOpacity(.6)
-            with clipped(p, area.adjusted(2, 2, -2, -2)):
-                if self._variant() is not None:
-                    self._draw_layers(p)
-                elif self._details:
-                    self._draw_details(p, area)
-                else:
-                    self._draw(p, area)
-                    self._draw_layers(p)
-            if self.hasFocus():
-                p.setBrush(Qt.NoBrush)
-                p.setPen(pen("focus"))
-                p.drawRoundedRect(area.adjusted(.5, .5, -.5, -.5), T("radius.sm"), T("radius.sm"))
+            self._paint_foreground(p)
+
+    def _paint_foreground(self, p):
+        p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        area = QRectF(self.rect())
+        if not self.isEnabled():
+            p.setOpacity(.6)
+        with clipped(p, area.adjusted(2, 2, -2, -2)):
+            if self._variant() is not None:
+                self._draw_layers(p)
+            elif self._details:
+                self._draw_details(p, area)
+            else:
+                self._draw(p, area)
+                self._draw_layers(p)
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(pen("focus"))
+            p.drawRoundedRect(area.adjusted(.5, .5, -.5, -.5), T("radius.sm"), T("radius.sm"))
 
 
 class DataInstrument(Instrument):

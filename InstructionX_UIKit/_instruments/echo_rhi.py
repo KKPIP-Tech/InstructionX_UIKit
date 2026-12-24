@@ -10,12 +10,12 @@ from struct import pack
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline, QRhiSampler,
+    QPainter, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline, QRhiSampler,
     QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture, QRhiTextureSubresourceUploadDescription,
     QRhiTextureUploadEntry, QRhiVertexInputAttribute, QRhiVertexInputBinding,
     QRhiVertexInputLayout, QRhiViewport, QShader,
 )
-from PySide6.QtWidgets import QRhiWidget
+from PySide6.QtWidgets import QRhiWidget, QWidget
 from shiboken6 import isValid
 
 from .drawing import ink
@@ -133,6 +133,20 @@ class _Resources:
         except Exception:
             changes.release()
             raise
+
+
+class Foreground(QWidget):
+    """透明前景与纹理共用父控件坐标。全部输入留给仪表处理。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.setFocusPolicy(Qt.NoFocus)
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            self.parentWidget()._paint_foreground(painter)
 
 
 class EchoSurface(QRhiWidget):
