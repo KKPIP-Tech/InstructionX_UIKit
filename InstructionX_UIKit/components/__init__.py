@@ -68,6 +68,7 @@ from .situational_displays import VerticalProfile
 from .situational_displays import AviationMapView
 from .situational_displays import NauticalChartView
 from .situational_displays import ChartCoverage
+from .situational_displays import RadarStatusBar
 from .alert import Alert
 from .situational_displays import TargetTrailLayer
 from .situational_displays import DatalinkWeatherLayer

@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R20": ("雷达状态与参数栏", "Radar settings and status"),
+    "instrument.R20.device": ("设备", "Device"),
+    "instrument.R20.mode": ("工作模式", "Mode"),
+    "instrument.R20.range": ("采集量程", "Range"),
+    "instrument.R20.gain": ("增益", "Gain"),
+    "instrument.R20.tilt": ("倾角", "Tilt"),
+    "instrument.R20.sea": ("海杂波", "Sea"),
+    "instrument.R20.rain": ("雨杂波", "Rain"),
+    "instrument.R20.revision": ("版本", "Revision"),
     "instrument.R17": ("尾迹与历史位置", "Target trail and history"),
     "instrument.R17.track_id": ("目标编号", "Track id"),
     "instrument.R17.mode": ("运动参考", "Mode"),

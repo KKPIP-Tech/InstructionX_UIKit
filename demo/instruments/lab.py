@@ -28,7 +28,7 @@ class Lab:
             panel.layout().addWidget(self.playback)
         else:
             view = lesson.build()
-            if code in ("C01", "C09", "A23", "A24", "A26", "A27"):
+            if code in ("C01", "C09", "A23", "A24", "A26", "A27", "R20"):
                 original = view
                 view = type(original)(panel)
                 view.resize(original.size())
@@ -86,6 +86,9 @@ class Lab:
         elif code == "A26":
             from .transactions import IntentHost
             self.host = IntentHost(self, panel, view.code_requested)
+        elif code == "R20":
+            from .transactions import RadarHost
+            self.host = RadarHost(self,panel)
         elif code == "A27":
             from .transactions import IntentHost
             self.host = IntentHost(self, panel, view.target_requested)

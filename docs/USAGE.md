@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、135 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、136 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、173 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、174 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2108,6 +2108,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `history_selected(track_id: str, age_s: int)`。方向键在历史点间移动，空格暂停局部查看。切换参考时重建路径，避免形成跨段假轨迹。
 
 在 `MarineRadar` 上挂载 `TargetTrailLayer()`。每次按同一索引提供全部 WGS84 位置和非负秒龄。`mode` 为 `true` 或 `relative`，相对运动按宿主提供的参考原点对齐。`path_type` 为 `target` 或 `echo`。间隔从最新有效点起算，重复秒龄或缺失点不绘制。`selected_age()` 返回所选秒龄，信号给出四舍五入后的整数秒。`set_frozen(True)` 冻结一份路径，切源、切换参考或原点跳变超过 `jump_nm` 后解除。组件不跟踪目标，不拼接跨批数据。
+
+#### RadarStatusBar · 雷达状态与参数栏（R20）
+
+把雷达设备的模式和参数回读集中显示，区分画面缩放与设备采集量程。
+
+- 使用 `set_data(DataMap)` 发布 `device:str, mode:str, range:nm, gain:str, tilt:deg?, sea:pct?, rain:pct?, revision:int`。
+- 用 `set_config(profile="marine", editable=False)` 配置显示。
+- `setting_requested(key: str, value: object, revision: int)`。默认只读。授权后 Tab 选参数，方向键改草稿，回车提交一次请求，Esc 取消。回读前保持原值。
+
+`marine` 显示海雨杂波，`airborne` 显示倾角。通过 `ranges_nm`、`gain_modes`、`tilt_range`、`tilt_step` 和 `clutter_step` 配置选项。开启 `editable=True` 才能编辑。提交后读取 `request_id()`，再用 `resolve_request(id, state, payload)` 回填。生效需同源、同设备与模式、版本递增，且字段与草稿一致。宿主负责权限与实际应用，视口缩放不触发设备请求。
 
 ## 5. 布局用法
 

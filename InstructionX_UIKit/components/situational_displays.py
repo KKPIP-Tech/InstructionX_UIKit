@@ -14,6 +14,7 @@ from .._instruments.base import DataInstrument
 from .._instruments.channels import Channels, finite, member, sequence
 from .._instruments.drawing import clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
+from .._instruments.intent import IntentEditor
 from .._instruments.maps import MapView, distance_to_segment
 from .._instruments.geo import coordinates, east_north
 from .._instruments.geogrid import MapGridLayer
@@ -1569,3 +1570,260 @@ class TargetTrailLayer(DataLayer):
         p.fillRect(box,ink("bg.base"))
         label(p,box,self._summary(),"instrument.draft" if self._frozen else "text.primary","sm",
               align=Qt.AlignRight,weight="semibold")
+
+
+class RadarStatusBar(IntentEditor,DataInstrument):
+    """集中显示设备回读。草稿提交只发出本地信号，量程与雷达视口缩放互不影响。"""
+
+    setting_requested = Signal(str,object,int,arguments=["key","value","revision"])
+    _title = "R20"
+    _fields = {"device": "str", "mode": "str", "range": "nm", "gain": "str", "tilt": "deg?", "sea": "pct?", "rain": "pct?", "revision": "int"}
+    _defaults = {"profile":"marine","editable":False,"ranges_nm":(),"gain_modes":("MAN","AUTO"),
+                 "tilt_range":(-15,15),"tilt_step":.5,"clutter_step":1}
+    _choices = {"profile":("marine","airborne")}
+    _limits = {"tilt_step":(.001,360),"clutter_step":(.001,100)}
+    _minimum = (252,224)
+    _preferred = (612,270)
+
+    def __init__(self,parent=None,*,clock=None):
+        self._parameter = "range"
+        self._sent = None
+        self._sliding = False
+        self._modified = ()
+        super().__init__(parent,clock=clock)
+
+    def _validate_config(self,opts):
+        modes = opts["gain_modes"]
+        if (not isinstance(modes,tuple) or len(modes)<1 or not all(isinstance(k,str) and k for k in modes)
+                or len(set(modes))!=len(modes)):
+            raise ValueError("增益模式必须为非空的不重复文字")
+        ranges = opts["ranges_nm"]
+        if (not isinstance(ranges,tuple) or not all(finite(n) and 0<n<=1.e6 for n in ranges)
+                or any(x>=y for x,y in zip(ranges,ranges[1:]))):
+            raise ValueError("量程必须是递增的正海里数")
+        limits = opts["tilt_range"]
+        if (not isinstance(limits,tuple) or len(limits)!=2 or not all(map(finite,limits))
+                or not -360<=limits[0]<limits[1]<=360):
+            raise ValueError("倾角范围必须递增")
+
+    def _options(self,key):
+        if key=="gain":
+            return self._config["gain_modes"]
+        if key=="range":
+            return self._config["ranges_nm"] or ((1.5,3,6,12,24,48) if self._config["profile"]=="marine"
+                                                 else (10,20,40,80,160,320))
+
+    def _parameters(self):
+        return (("range","gain","sea","rain") if self._config["profile"]=="marine" else
+                ("range","gain","tilt"))
+
+    def selected_parameter(self) -> str:
+        """当前查看或编辑的设备字段名。"""
+        return self._parameter
+
+    def _context_fields(self):
+        return "device","mode","revision",self._parameter
+
+    def _bounds(self,key):
+        return self._config["tilt_range"] if key=="tilt" else (0,100)
+
+    def _usable(self,key):
+        value = self._value(key,trusted=True)
+        if value is None:
+            return False
+        if key=="range":
+            return 0<value<=1.e6
+        if key=="gain":
+            return bool(value)
+        a,b = self._bounds(key)
+        return a<=value<=b
+
+    def _available(self):
+        rev = self._value("revision",trusted=True)
+        return bool(self._config["editable"] and self._value("device",trusted=True)
+                    and self._value("mode",trusted=True) and rev is not None and 0<=rev<2**31-1
+                    and self._usable(self._parameter))
+
+    def _configured(self,previous):
+        if previous["profile"]!=self._config["profile"]:
+            self._sliding = False
+            self._parameter = "range"
+            self._modified = ()
+        super()._configured(previous)
+
+    def _changed(self,previous):
+        if previous:
+            self._modified = tuple(k for k in self._parameters() if
+                member(previous.get(k), self._fields[k].rstrip("?"),self._now())[0]!=self._value(k))
+        else:
+            self._modified = ()
+        super()._changed(previous)
+        if not self._can_edit():
+            self._sliding = False
+        self._accessible()
+
+    def _send(self,value):
+        revision = self._value("revision",trusted=True)
+        self._sent = (self._value("device"),self._value("mode"),revision)
+        self.setting_requested.emit(self._parameter,value,revision)
+
+    def _matches_applied(self,get):
+        device,mode,rev = self._sent
+        return (get("device")==device and get("mode")==mode and type(get("revision")) is int
+                and rev<get("revision")<2**31 and get(self._parameter)==self._draft)
+
+    def _select(self,key):
+        if key!=self._parameter and not self._pending:
+            self.cancel_edit()
+            self._parameter = key
+            self._finish("idle")
+
+    def _edit(self,value):
+        if value==self._value(self._parameter):
+            self.cancel_edit()
+        else:
+            self._stage(value)
+
+    def _step(self,sign):
+        if not self._can_edit():
+            return
+        key = self._parameter
+        v = self._draft if self._draft is not None else self._value(key)
+        options = self._options(key)
+        if options:
+            if key=="range":
+                order = options if sign>0 else reversed(options)
+                value = next((a for a in order if (a-v)*sign>0),v)
+            else:
+                i = options.index(v) if v in options else (-1 if sign>0 else 0)
+                value = options[(i+sign)%len(options)]
+        else:
+            a,b = self._bounds(key)
+            step = self._config["tilt_step" if key=="tilt" else "clutter_step"]
+            value = max(a,min(b,round(v+step*sign,6)))
+        self._edit(value)
+
+    def focusNextPrevChild(self,next):
+        """编辑时依次访问本栏参数，在首尾交还正常 Tab 顺序。"""
+        keys = self._parameters()
+        i = keys.index(self._parameter)+(1 if next else -1)
+        if self.hasFocus() and (self._config["editable"] or self.width()<420) and not self._pending and 0<=i<len(keys):
+            self._select(keys[i])
+            return True
+        return super().focusNextPrevChild(next)
+
+    def keyPressEvent(self,event):
+        if event.key() in (Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down):
+            self._step(1 if event.key() in (Qt.Key_Right,Qt.Key_Up) else -1)
+        elif event.key()==Qt.Key_Escape:
+            self._sliding = False
+            self.cancel_edit()
+        else:
+            super().keyPressEvent(event)
+
+    def _summary(self):
+        return self._name(self._parameter)+" · "+super()._summary()
+
+    def _items(self):
+        keys = self._parameters()
+        if self.width()<420:
+            keys = tuple(k for k in keys if k==self._parameter or k in self._modified)
+        h = min(64,(self.height()-74)/len(keys))
+        for i,key in enumerate(keys):
+            row = QRectF(8,42+h*i,self.width()-16,h)
+            yield key,row,row.adjusted(min(110,row.width()*.25),3,-min(114,row.width()*.30),-3)
+
+    def _from_x(self,key,box,x):
+        f = max(0,min(1,(x-box.left())/max(1,box.width())))
+        choices = self._options(key)
+        if choices:
+            self._edit(choices[min(len(choices)-1,int(f*len(choices)))])
+        else:
+            a,b = self._bounds(key)
+            f = max(0,min(1,(x-box.left()-6)/max(1,box.width()-12)))
+            step = self._config["tilt_step" if key=="tilt" else "clutter_step"]
+            self._edit(min(b,round(a+round(f*(b-a)/step)*step,6)))
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton and not self._pending:
+            for key,row,box in self._items():
+                if row.contains(event.position()):
+                    self._select(key)
+                    if box.contains(event.position()) and self._can_edit():
+                        self._sliding = not self._options(key)
+                        self._from_x(key,box,event.position().x())
+                    return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self,event):
+        if self._sliding and event.buttons()&Qt.LeftButton and self._can_edit():
+            for key,_,box in self._items():
+                if key==self._parameter:
+                    self._from_x(key,box,event.position().x())
+                    return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self,event):
+        self._sliding = False
+        super().mouseReleaseEvent(event)
+
+    def _display(self,key,value):
+        if key=="gain":
+            return self._text("gain."+value,value)
+        return f"{value:g} "+self._unit(key)
+
+    def _draw(self,p,area):
+        head = area.adjusted(12,4,-12,38-area.height())
+        label(p,head.adjusted(0,0,-head.width()*.35,0),self._format("device")+"   /   "+self._format("mode"),
+              "instrument.actual","title.sm",align=Qt.AlignLeft,weight="semibold")
+        label(p,head.adjusted(head.width()*.65,0,0,0),self._name("revision")+" "+self._format("revision"),
+              "text.secondary","sm",align=Qt.AlignRight)
+        for key,row,box in self._items():
+            focused = key==self._parameter
+            active = self._value(key,trusted=True)
+            staged = self._draft is not None and focused
+            value = self._draft if staged else active
+            p.setPen(pen("border"))
+            p.drawLine(row.topLeft(),row.topRight())
+            if focused and self._config["editable"]:
+                p.fillRect(row.adjusted(0,1,0,0),ink("primary.subtle"))
+            left = row.adjusted(6,0,box.left()-row.right()-4,0)
+            label(p,left,self._name(key),"text.primary","sm",align=Qt.AlignLeft)
+            valid = self._usable(key)
+            shown = (self._display(key,active) if valid else
+                     self._text(self.quality(key) if self.quality(key)!="valid" else "invalid"))
+            label(p,QRectF(box.right()+4,row.y(),row.right()-box.right()-10,row.height()),shown,
+                  "text.primary","md",weight="semibold",align=Qt.AlignRight)
+            if not valid:
+                continue
+            choices = self._options(key)
+            role = "instrument.draft" if staged else "instrument.actual"
+            if choices:
+                w = box.width()/len(choices)
+                if w<38:
+                    label(p,box,"‹  "+self._display(key,value)+"  ›",role,"sm")
+                    continue
+                for i,choice in enumerate(choices):
+                    btn = QRectF(box.left()+w*i+2,box.top()+3,w-4,box.height()-6)
+                    selected = value==choice
+                    p.setBrush(ink(role,.12) if selected else ink("bg.muted"))
+                    p.setPen(pen(role if selected else "border"))
+                    p.drawRoundedRect(btn,T("radius.sm"),T("radius.sm"))
+                    label(p,btn,self._display(key,choice) if key=="gain" else f"{choice:g}",
+                          role if selected else "text.secondary","sm")
+            else:
+                a,b = self._bounds(key)
+                rail = box.adjusted(6,0,-6,0)
+                y = rail.center().y()
+                x = rail.left()+rail.width()*(value-a)/(b-a)
+                p.setPen(pen("border.strong",4))
+                p.drawLine(QPointF(rail.left(),y),QPointF(rail.right(),y))
+                p.setPen(pen(role,4))
+                p.drawLine(QPointF(rail.left(),y),QPointF(x,y))
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(QPointF(x,y),6))
+        footer = self._status()
+        if self._draft is not None:
+            footer += "  ·  "+self._name(self._parameter)+"  "+self._display(self._parameter,self._draft)
+        label(p,QRectF(8,area.bottom()-32,area.width()-16,30),footer,
+              "instrument.draft" if self._draft is not None else "text.secondary","sm",weight="medium")
