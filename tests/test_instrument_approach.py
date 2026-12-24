@@ -126,7 +126,38 @@ def check_a14():
     print("[通过] A14 真空速、地速与风矢量（TAS/GS）")
 
 
+def check_a17():
+    page = _create("A17")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view.deviation_fraction() == .2 and "2°" in view._dot_text()
+    lab.choices.setCurrentIndex(1)
+    assert view.deviation_fraction() == -.25 and "0.2 NM" in view._dot_text()
+    view.set_config(dots_each_side=4)
+    assert "0.25 NM" in view._dot_text()
+    lab.choices.setCurrentIndex(2)
+    center, half, x = view._geometry()
+    assert view.deviation_fraction() == 1.4 and x == center.x()+half
+    QTest.mouseMove(view, QPoint(round(x), round(center.y())))
+    assert view._hover
+    lab.choices.setCurrentIndex(4)
+    assert view.deviation_fraction() is None
+    lab.restore()
+    for change in ({"source": None}, {"full": 0}, {"full": Reading(10, unit="NM")},
+                   {"course": Reading(0, quality="stale")}):
+        view.set_data(dict(lab.initial) | change)
+        assert view.deviation_fraction() is None
+    with TestCase().assertRaises(ValueError):
+        view.set_config(dots_each_side=2.5)
+    delete(page)
+    print("[通过] A17 航道偏差指示器（CDI）")
+
+
 def main():
+    check_a17()
     check_a14()
     check_a12()
     check_a11()
