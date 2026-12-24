@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """逐个核对界面词条、局部覆盖、输入状态和对象销毁。"""
 
+import gc
 import os
 from pathlib import Path
 import sys
@@ -60,8 +61,22 @@ def check_catalog():
     print(f"[通过] {len(zh)} 条双语模板、覆盖副本、键校验与失败时保留原配置")
 
 
+def check_cleanup():
+    for index in range(12):
+        owner = QWidget()
+        owner.loop = owner
+        owner.child = Empty(parent=owner)
+        set_translations({"empty.description": str(index)}, root=owner)
+        assert owner.child.description() == str(index)
+        del owner
+    gc.collect()
+    assert not _bindings and not _scopes
+    print("[通过] 循环引用的窗口销毁后无残留订阅或动态槽异常")
+
+
 def main():
     check_catalog()
+    check_cleanup()
     original = QLocale().name()
     root = QWidget()
     child = Empty(parent=root)
