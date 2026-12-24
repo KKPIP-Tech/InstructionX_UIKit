@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M20": ("动力定位偏移（DP）", "Dynamic positioning offset"),
+    "instrument.M20.target": ("定位目标", "Target"),
+    "instrument.M20.position": ("船位", "Position"),
+    "instrument.M20.east": ("向东", "East"),
+    "instrument.M20.north": ("向北", "North"),
+    "instrument.M20.radius": ("警戒半径", "Radius"),
+    "instrument.M20.heading": ("真艏向", "Heading"),
+    "instrument.dp_distance": ("距定位目标", "Distance to target"),
+    "instrument.dp_right": ("向右舷", "Starboard"),
+    "instrument.dp_forward": ("向船首", "Forward"),
+    "instrument.dp_no_fix": ("船位失效", "Position unavailable"),
     "instrument.A50": ("总能量补偿升降表（TE Vario）", "Total-energy variometer"),
     "instrument.A50.rate": ("瞬时升降率", "Rate"),
     "instrument.A50.mode": ("补偿模式", "Mode"),

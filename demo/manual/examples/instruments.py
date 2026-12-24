@@ -2198,3 +2198,20 @@ def energy_variometer():
     view.set_config(span=5, tick=1, show_average=True)
     view.set_data(dict(rate=1.5, mode="TE", average=1.2, window=20))
     return view
+
+
+def dynamic_position_offset():
+    """量出船位相对动力定位目标的两个分量和总偏移，观察其与警戒圈的关系。
+
+    点击参考系或用左右键选择北向或船首向视图。缺航向时停用船首向，平移不改定位目标。
+
+    切换地理坐标与船体坐标时同步更新轴向，失去定位后停止刷新船标。
+    """
+    from InstructionX_UIKit.components import DynamicPositionOffset
+
+    view = DynamicPositionOffset()
+    view.resize(590, 314)
+    view.set_config(frame="north", show_components=True)
+    view.set_data(dict(target=(37.804, -122.37), position=(37.8039838, -122.3699727),
+                       east=2.4, north=-1.8, radius=5, heading=32))
+    return view

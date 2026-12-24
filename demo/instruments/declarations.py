@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "DynamicPositionOffset.set_data": "target:point, position:point?, east:m?, north:m?, radius:m, heading:deg?",
     "EnergyVariometer.set_data": "rate:m_s, mode:str, average:m_s?, window:s",
     "HomeVector.set_data": "home_id:str?, distance:m?, bearing:deg?, relative_alt:m?, reference:str",
     "DroneLinkStatus.set_data": "directions:str[], age:ms[], loss:pct[], rssi:float[], unit:str, window:s",

@@ -348,4 +348,8 @@ def alternatives(code, initial):
         return (("切换净气流补偿", {"mode": "NETTO", "rate": 2.1, "average": None}),
                 ("下降", {"rate": -2.6, "average": -1.4}), ("瞬时值失联", {"rate": None}),
                 ("均值缺测", {"average": None}))
+    if code == "M20":
+        return (("艏向正东", {"heading": 90}), ("超出警戒圈", {"east": 6.4, "north": -2.1,
+                                "position": (37.8039811, -122.3699272)}),
+                ("定位失效", {"position": None}), ("艏向失效", {"heading": None}))
     return ()
