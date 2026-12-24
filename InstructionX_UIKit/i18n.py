@@ -24,13 +24,13 @@ _scopes = WeakSet()
 class _DefaultText(str):
     """区分缺省文案和用户碰巧传入相同文字，保留旧 str 参数签名。"""
 
-    def __new__(cls, key):
-        obj = super().__new__(cls, MESSAGES[key][0])
+    def __new__(cls, key, value=None):
+        obj = super().__new__(cls, MESSAGES[key][0] if value is None else value)
         obj.key = key
         return obj
 
     def __reduce__(self):
-        return type(self), (self.key,)
+        return type(self), (self.key, str(self))
 
 
 def default_text(key):
@@ -108,6 +108,11 @@ def translate(key: str, *, root: QObject | None = None, **fields) -> str:
     """按对象所在范围读取文案。可传入命名参数填充模板，省略参数则返回模板本身。"""
     _check_root(root)
     return tr(root, key, **fields)
+
+
+def localized_default(obj, key):
+    """供内置补全项等字符串数据使用，保留窗口重新解析默认文案的能力。"""
+    return _DefaultText(key, tr(obj, key))
 
 
 def resolve(obj, value):

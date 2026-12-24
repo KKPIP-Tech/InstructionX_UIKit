@@ -6,6 +6,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
+from ..i18n import bind_text
 from ..components.markdown_view import MarkdownView
 from .editor import CodeEditor
 
@@ -43,7 +44,7 @@ class MarkdownEditor(QWidget):
         self._syncing = False
 
         self._source = CodeEditor(self)
-        self._source.setAccessibleName("Markdown 源码编辑器")
+        bind_text(self._source, "editor.markdown_source", "accessibleName")
         self._source.set_language("markdown")
         self._source.text_edited.connect(self._on_source_edited)
 
@@ -60,7 +61,7 @@ class MarkdownEditor(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._splitter)
 
-        self.setAccessibleName("Markdown 编辑器")
+        bind_text(self, "editor.markdown", "accessibleName")
         self._set_markdown_widgets(markdown)
         self._apply_mode()
 
@@ -72,7 +73,7 @@ class MarkdownEditor(QWidget):
         """按需创建预览，并在返回前同步最新源码，保持当前模式。"""
         if self._preview is None:
             self._preview = MarkdownView(variant="plain", parent=self)
-            self._preview.setAccessibleName("Markdown 预览")
+            bind_text(self._preview, "editor.markdown_preview", "accessibleName")
             self._preview.hide()
             self._splitter.addWidget(self._preview)
             self._splitter.setStretchFactor(1, 1)
