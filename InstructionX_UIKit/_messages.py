@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B12": ("机舱监视", "Engine room display"),
+    "instrument.B12.propulsion": ("推进轴", "Propulsion"),
+    "instrument.B12.engine": ("主机", "Engine"),
+    "instrument.B12.power": ("配电", "Power"),
+    "instrument.B12.tanks": ("油柜", "Tanks"),
+    "instrument.B12.fuel_path": ("油路", "Fuel path"),
+    "instrument.B12.bus_load": ("母线负载", "Bus load"),
+    "instrument.engine_valve": ("阀位", "Valve"),
+    "instrument.fuel_path_missing": ("供油路径未接入", "Fuel path unavailable"),
     "instrument.B11": ("靠泊与低速操纵", "Docking and low-speed display"),
     "instrument.B11.length": ("船长", "Length"),
     "instrument.B11.beam": ("船宽", "Beam"),

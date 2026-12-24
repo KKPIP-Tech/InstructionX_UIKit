@@ -325,4 +325,9 @@ def alternatives(code, initial):
                 ("只有纵向速度", {"motion": dict(surge=18, reference="ground"), "berth": None}),
                 ("艉距中断", {"berth": _snapshot(initial["berth"], stern_gap=None, stern_rate=None)}),
                 ("艏端贴岸", {"berth": _snapshot(initial["berth"], bow_gap=0, bow_rate=0)}))
+    if code == "B12":
+        return (("一号泵阀失联", {"fuel_path": [dict(initial["fuel_path"][0], running=None, valve_open=None),
+                                             initial["fuel_path"][1]]}),
+                ("没有油路输入", {"fuel_path": None}), ("轴转速不可用", {"propulsion": None}),
+                ("母线负载缺测", {"bus_load": None}))
     return ()

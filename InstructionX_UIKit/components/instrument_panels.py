@@ -16,7 +16,7 @@ from .._instruments.intent import IntentEditor
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
-from .._instruments.systems import breaker
+from .._instruments.systems import breaker, tank, valve
 from .._instruments.echo import PolarView
 from .._instruments.geo import coordinates, east_north
 from .._instruments.vectors import aircraft, vector
@@ -35,6 +35,7 @@ from .radar import MarineRadar, WeatherRadar
 from .situational_displays import AviationMapView, NauticalChartView
 from .marine_instruments import Depth, MarineHeading, MarineSpeed, RateOfTurn, RudderAngle, SteeringMode
 from .marine_instruments import BerthApproach, DockingVelocity, TunnelThruster
+from .marine_instruments import MarineEngineVitals, MarineSwitchboard, PropulsionMonitor, TankLevelBank
 
 
 class SixPack(Mosaic):
@@ -2417,3 +2418,356 @@ class DockingDisplay(Composite):
             y = head.y()+step*6+i*h if self._wide else rows["stern"].bottom()+i*h
             label(p, QRectF(head.x(), y, head.width(), h), self._name(part)+"   "+self._provenance(part, field),
                   "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class EngineRoomDisplay(Composite):
+    """读取消费设备、油路与电站的独立状态。选中泵、阀或连接线不会发出执行命令。"""
+
+    device_selected = Signal(str, arguments=["device_id"])
+    _title = "B12"
+    _fields = {"propulsion": "M11", "engine": "M26", "power": "M28", "tanks": "M29",
+               "fuel_path": "record[]", "bus_load": "pct?"}
+    _parts_spec = {"propulsion": PropulsionMonitor, "engine": MarineEngineVitals,
+                   "power": MarineSwitchboard, "tanks": TankLevelBank}
+    _defaults = {"show_topology": True, "show_sources": True, "shaft_links": {}}
+    _systems = ("tanks", "fuel_path", "engine", "propulsion", "power")
+    _preferred = (1004, 446)
+    _minimum = (328, 340)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._devices = dict.fromkeys(self._systems, ())
+        self._routes = {}
+        self._selected = None
+        self._system = "engine"
+        self._last = dict.fromkeys(self._systems)
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        links = candidate["shaft_links"]
+        if not isinstance(links, Mapping) or not all(isinstance(v, str) and v for v in (*links, *links.values())):
+            raise ValueError("请使用主机号到轴号的映射")
+
+    def _after_sync(self):
+        routes = {}
+        repeated = set()
+        for row in sequence(self._value("fuel_path", trusted=True)):
+            if not isinstance(row, Mapping):
+                continue
+            key = member(row.get("pump"), "str", self._now(), trusted=True)[0]
+            if key:
+                if key in routes:
+                    repeated.add(key)
+                routes[key] = row
+        self._routes = {k: v for k, v in routes.items() if k not in repeated}
+        engine = self._field("engine", "engine_id")
+        self._devices = {"tanks": tuple(self._parts["tanks"]._index),
+                         "fuel_path": tuple(self._routes), "engine": (engine,) if engine else (),
+                         "propulsion": tuple(self._parts["propulsion"]._index),
+                         "power": self._parts["power"]._ordered()}
+        if self.frame() is None:
+            self._system, self._selected, self._last = "engine", None, {}
+        for name, keys in self._devices.items():
+            if self._last.get(name) not in keys:
+                self._last[name] = next(iter(keys), None)
+        self._selected = self._last[self._system]
+
+    def selected_device(self) -> str | None:
+        """当前系统内的唯一设备号，线路以泵号标识。"""
+        return self._selected
+
+    def active_system(self) -> str:
+        """当前设备所属的面板字段名。"""
+        return self._system
+
+    def select_device(self, system: str, key: str | None = None) -> None:
+        """按系统字段和设备号定位。省略编号时恢复该系统上次选择。"""
+        self._check_thread()
+        if system not in self._systems or key is not None and key not in self._devices.get(system, ()):
+            raise KeyError((system, key))
+        key = key or self._last.get(system)
+        if (self._system, self._selected) != (system, key):
+            self._system = system
+            self._selected = self._last[system] = key
+            self._accessible()
+            self.update()
+            if key:
+                self.device_selected.emit(key)
+
+    def _route(self, key):
+        row = self._routes[key]
+        def read(name, kind):
+            return member(row.get(name), kind, self._now(), trusted=True)[0]
+        return read("tank", "str"), read("engine", "str"), read("running", "bool"), read("valve_open", "bool")
+
+    def _linked(self, step):
+        key = self._selected
+        name = self._system
+        links = self._config["shaft_links"]
+        if name == "fuel_path":
+            src, dst, _, _ = self._route(key)
+            return ("engine", dst) if step > 0 else ("tanks", src)
+        if (name == "engine" and step < 0) or (name == "tanks" and step > 0):
+            records = [k for k in self._routes if self._route(k)[int(name == "engine")] == key]
+            last = self._last.get("fuel_path")
+            return "fuel_path", last if last in records else next(iter(records), None)
+        if name == "engine" and step > 0:
+            return "propulsion", links.get(key)
+        if name == "propulsion" and step < 0:
+            engine = self._field("engine", "engine_id")
+            return "engine", engine if links.get(engine) == key else None
+        if name == "power":
+            part = self._parts["power"]
+            bus = part._bus_id(key)
+            if bus and bus != key:
+                return name, bus
+            return name, next(iter(part._topology().get(bus, ())), None)
+        return name, None
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        items = self._devices.get(self._system, ())
+        if key in (Qt.Key_PageUp, Qt.Key_PageDown):
+            step = 1 if key == Qt.Key_PageDown else -1
+            self.select_device(self._systems[(self._systems.index(self._system)+step) % len(self._systems)])
+        elif key in (Qt.Key_Left, Qt.Key_Right) and self._selected:
+            name, target = self._linked(1 if key == Qt.Key_Right else -1)
+            if target in self._devices[name]:
+                self.select_device(name, target)
+        elif key in (Qt.Key_Up, Qt.Key_Down) and items:
+            step = 1 if key == Qt.Key_Down else -1
+            self.select_device(self._system, items[(items.index(self._selected)+step) % len(items)])
+        elif key in (Qt.Key_Enter, Qt.Key_Return) and self._system == "engine":
+            self._parts["engine"]._step(1)
+            self._accessible()
+            self.update()
+        elif key not in (Qt.Key_Enter, Qt.Key_Return):
+            super().keyPressEvent(event)
+
+    def _tabs(self):
+        gap = T("layout.inline.gap")
+        step = (self.width()-2*gap)/5
+        return {k: QRectF(gap+i*step, 4, step, 36) for i, k in enumerate(self._systems)}
+
+    def _layout_parts(self):
+        gap = T("layout.inline.gap")
+        body = QRectF(self.rect()).adjusted(gap, 48, -gap, -gap)
+        self._wide = self._config["show_topology"] and self.width() >= 742
+        if self._wide:
+            aside = min(336, body.width()*.31)
+            self._details_box = body.adjusted(body.width()-aside, 0, 0, 0)
+            self._diagram = body.adjusted(0, 0, -aside-gap, 0)
+        else:
+            h = min(178, body.height()*.58)
+            self._details_box = body.adjusted(0, body.height()-h, 0, 0)
+            self._diagram = body.adjusted(0, 0, 0, -h-gap)
+
+    def _boxes(self):
+        items = self._devices.get(self._system, ())
+        if not items:
+            return {}
+        count = min(len(items), max(1, int(self._diagram.height()/44)))
+        step = min(62, self._diagram.height()/count)
+        start = min(len(items)-count, items.index(self._selected)//count*count)
+        return {(self._system, k): QRectF(self._diagram.x(), self._diagram.y()+i*step,
+                                         self._diagram.width(), step) for i, k in enumerate(items[start:start+count])}
+
+    def _paths(self):
+        # 按泵号保留每条支路。缺少的端点留空，不能借用别的油柜或主机。
+        routes = list(self._routes)
+        count = min(len(routes), max(1, int(self._diagram.height()*.65/84)))
+        if not count:
+            return []
+        key = self._last["fuel_path"]
+        if self._system == "tanks":
+            key = next((k for k in routes if self._route(k)[0] == self._selected), key)
+        start = min(len(routes)-count, routes.index(key)//count*count)
+        return routes[start:start+count]
+
+    def _network(self):
+        boxes = {}
+        x, y, w, h = self._diagram.getRect()
+        routes = self._paths()
+        for i, key in enumerate(routes):
+            cy = y+h*.64*(i+.5)/len(routes)
+            tank_id = self._route(key)[0]
+            if tank_id in self._devices["tanks"]:
+                boxes.setdefault(("tanks", tank_id), QRectF(x+6, cy-23, w*.18, 53))
+            boxes["fuel_path", key] = QRectF(x+w*.25, cy-28, w*.22, 56)
+        if self._field("engine", "engine_id"):
+            boxes["engine", self._field("engine", "engine_id")] = QRectF(x+w*.53, y+h*.32-47, w*.23, 94)
+        shaft = self._last["propulsion"]
+        if shaft:
+            boxes["propulsion", shaft] = QRectF(x+w*.79, y+h*.32-47, w*.21, 94)
+        power = self._devices["power"]
+        if power:
+            count = max(1, min(len(power), int(w/114)))
+            start = min(len(power)-count, power.index(self._last["power"])//count*count)
+            for i, key in enumerate(power[start:start+count]):
+                boxes["power", key] = QRectF(x+w*i/count+4, y+h*.70, w/count-8, h*.3)
+        return boxes
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, box in self._tabs().items():
+                if box.contains(event.position()):
+                    self.select_device(key)
+                    return
+            for node, box in (self._network() if self._wide else self._boxes()).items():
+                if box.contains(event.position()):
+                    self.select_device(*node)
+                    return
+        super().mousePressEvent(event)
+
+    def _data(self, name, key):
+        if not key:
+            return [self._text(self.quality(name) if self.quality(name) != "valid" else "missing")]
+        if name == "fuel_path":
+            start, end, pump, opened = self._route(key)
+            status = self._text("unknown" if pump is None else "pump_running" if pump else "pump_stopped")
+            position = self._text("unknown" if opened is None else "on" if opened else "off")
+            return [status, self._text("engine_valve")+"  "+position,
+                    (start or self._text("unknown"))+"  →  "+(end or self._text("unknown"))]
+        part = self._parts[name]
+        if name == "power":
+            return [part._metrics(key), part._heading()]
+        if name == "propulsion":
+            return [part._feedback(key)[1], part._cell(key, "order", "str"), part._cell(key, "rotation", "str")]
+        if name == "tanks":
+            return [part._volumes(key), part._level(key), part._row_text(key, "source")]
+        keys = tuple(part._index)
+        if not keys:
+            return [self._text("missing")]
+        i = keys.index(part.selected_id())
+        return [k+"    "+part._reading(k)[1] for k in keys[i:]+keys[:i]]
+
+    def _origin(self):
+        name, key = self._system, self._selected
+        if not key or not self._config["show_sources"]:
+            return ""
+        if name == "fuel_path":
+            return self._provenance("", name, self._routes[key].get("running"))
+        part = self._parts[name]
+        if name == "power":
+            field, i = part._index[key]
+            row = part._value(field)[i]
+            return self._provenance(name, field, row.get("volts" if field == "buses" else "power"))
+        if name == "engine":
+            channel = part.selected_id()
+            value = part._entry(channel).get("value") if channel else None
+            return self._provenance(name, "channels", value)
+        field, value = ("shafts", "speed") if name == "propulsion" else ("tanks", "volume")
+        row = part._value(field)[part._index[key]]
+        return self._provenance(name, field, row.get(value))
+
+    def _summary(self):
+        if not self._parts:
+            return self._title_text()
+        return " · ".join(filter(None, (self._name(self._system), self._selected,
+                           *self._data(self._system, self._selected), self._describe("bus_load"), self._origin())))
+
+    def _topology(self, p):
+        boxes = self._network()
+        selected = self._system, self._selected
+        engine = self._field("engine", "engine_id")
+        block = boxes.get(("engine", engine))
+        shaft = self._last["propulsion"]
+        if not self._routes:
+            half = self._diagram.adjusted(0, 0, -self._diagram.width()*.5, -self._diagram.height()*.36)
+            label(p, half.adjusted(0, 0, 0, -half.height()*.65),
+                  self._text("fuel_path_missing"), "text.secondary")
+            if self._last["tanks"]:
+                item = self._last["tanks"]
+                tank_box = half.adjusted(half.width()*.22, half.height()*.52, -half.width()*.22, -8)
+                boxes["tanks", item] = tank_box
+        if block and shaft and self._config["shaft_links"].get(engine) == shaft:
+            p.setPen(pen("text.secondary", 6))
+            p.drawLine(block.center(), boxes["propulsion", shaft].center())
+        for key in self._paths():
+            src, dst, pump, opened = self._route(key)
+            box = boxes["fuel_path", key]
+            a = box.center()-QPointF(box.width()*.26, 0)
+            b = box.center()+QPointF(box.width()*.26, 0)
+            role = "instrument.actual" if pump is True else "text.secondary"
+            if selected == ("fuel_path", key):
+                p.fillRect(box, ink("primary.subtle"))
+            p.setPen(pen(role, 2, pump is None))
+            if ("tanks", src) in boxes:
+                t = boxes["tanks", src]
+                p.drawLine(t.center(), QPointF(t.right()+9, t.center().y()))
+                p.drawLine(QPointF(t.right()+9, t.center().y()), QPointF(t.right()+9, a.y()))
+                p.drawLine(QPointF(t.right()+9, a.y()), a)
+            p.drawLine(a, b)
+            if block and engine == dst:
+                p.setPen(pen("instrument.grid", 2, dashed=opened is None))
+                corner = QPointF(block.x()-12, b.y())
+                p.drawLine(b, corner)
+                p.drawLine(corner, QPointF(corner.x(), block.center().y()))
+                p.drawLine(QPointF(corner.x(), block.center().y()), block.center())
+            p.setPen(pen(role, 2, pump is None))
+            p.setBrush(ink("bg.base"))
+            p.drawEllipse(disc(a, 14))
+            if pump is None:
+                label(p, disc(a, 12), "?", role)
+            elif pump:
+                marker(p, a+QPointF(5, 0), 270, 0, 6, role=role)
+            else:
+                p.fillRect(disc(a, 5), ink(role))
+            valve(p, b, opened, 12)
+            label(p, box.adjusted(0, 42, 0, 8), key, role, "sm", weight="medium")
+        for (name, key), rect in boxes.items():
+            if name == "fuel_path":
+                continue
+            active = selected == (name, key)
+            role = "instrument.actual" if active else "text.primary"
+            if name == "tanks":
+                level = self._parts["tanks"]._numbers(key)[3]
+                tank(p, rect, level, role="primary.subtle")
+                text = f"{level:.0%}" if level is not None else self._text("blank")
+                label(p, rect.adjusted(0, -22, 0, -rect.height()), key, role, "sm", weight="semibold")
+                label(p, rect, text, weight="semibold")
+            else:
+                p.setPen(pen(role if active else "border.strong", 2))
+                p.setBrush(ink("primary.subtle" if active else "bg.muted"))
+                p.drawRoundedRect(rect.adjusted(1, 2, -1, -2), T("radius.md"), T("radius.md"))
+                top = rect.adjusted(4, 0, -4, -rect.height()*.52)
+                label(p, top, key, role, "title.sm", weight="semibold")
+                what = self._name(name) if name == "engine" else self._data(name, key)[0]
+                label(p, rect.adjusted(4, rect.height()*.46, -4, -2), what, "text.primary", "sm")
+            if active:
+                p.fillRect(QRectF(rect.x()+6, rect.bottom()-5, rect.width()-12, 3), ink("focus"))
+        gap = self._diagram.height()*.66
+        bar = QRectF(self._diagram.x()+6, self._diagram.y()+gap, self._diagram.width()-12, 4)
+        load = self._value("bus_load", trusted=True)
+        rail(p, bar, load, 0, 100, filled=True)
+
+    def _draw(self, p, area):
+        for name, box in self._tabs().items():
+            selected = self._system == name
+            if selected:
+                p.fillRect(box.adjusted(0, box.height()-3, 0, 0), ink("instrument.actual"))
+            label(p, box, self._name(name), "instrument.actual" if selected else "text.secondary",
+                  weight="medium")
+        if self._wide:
+            with clipped(p, self._diagram):
+                self._topology(p)
+        else:
+            for (name, key), box in self._boxes().items():
+                if key == self._selected:
+                    p.fillRect(box.adjusted(0, 2, 0, -2), ink("primary.subtle"))
+                label(p, box.adjusted(8, 0, -box.width()*.64, 0), key, align=Qt.AlignLeft, weight="medium")
+                label(p, box.adjusted(box.width()*.36, 0, -8, 0),
+                      self._data(name, key)[0], align=Qt.AlignRight)
+        box = self._details_box
+        p.fillRect(box, ink("bg.muted"))
+        title = self._name(self._system)+"   "+(self._selected or self._text("missing"))
+        text = self._data(self._system, self._selected)
+        foot = self._origin()
+        lines = [title, *text[:max(2, int(box.height()/32)-3)], self._name("bus_load")+"   "+self._format("bus_load")]
+        if foot:
+            lines.append(foot)
+        step = min(64, (box.height()-8)/len(lines))
+        for i, value in enumerate(lines):
+            line = QRectF(box.x()+10, box.y()+4+i*step, box.width()-20, step)
+            role = "instrument.actual" if i == 0 else "text.secondary" if value == foot else "text.primary"
+            label(p, line, value, role, "title.md" if i == 0 and step > 42 else "md",
+                  weight="semibold" if i == 0 else "regular", align=Qt.AlignLeft)

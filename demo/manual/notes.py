@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "EngineRoomDisplay": {"device_selected": "点选设备或按方向键沿回路移动，详情区显示来源与更新时间。泵阀图形只读，点击不会切换开关。"},
     "DockingDisplay": {"point_selected": "只读。点击测点或用上下键切换艏艉，右栏同步显示来源和时间。拖动图面只能平移视图。"},
     "FlightManagementPanel": {"draft_submitted": "点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。"},
     "MultiFunctionDisplay": {"page_changed": "点击标签或按左右键换页，软键只改变视图或打开详情。返回原页时恢复选中对象和缩放比例。"},

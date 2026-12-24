@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、175 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、176 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、213 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、214 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2588,6 +2588,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `point_selected(key: str)`。只读。点击测点或用上下键切换艏艉，右栏同步显示来源和时间。拖动图面只能平移视图。
 
 船体速度由 `motion` 提供，横向正值默认向右。距岸及靠离速率单独由 `berth` 提供。`bow_up=False` 旋转整个船体局部坐标系，`show_offsets=False` 隐藏图上横距。各测点使用自己的来源和采样时刻。拖动只改变平移量，`reset_view()` 可复位。
+
+#### EngineRoomDisplay · 机舱监视（B12）
+
+沿燃油泵阀追踪油柜到主机与推进轴的连接，对照发电机、母线负载及各设备数据质量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `propulsion:M11, engine:M26, power:M28, tanks:M29, fuel_path:{tank:str, pump:str, running:bool?, valve_open:bool?, engine:str}[], bus_load:pct?`。
+- 用 `set_config(show_topology=True, show_sources=True)` 配置显示。
+- `device_selected(device_id: str)`。点选设备或按方向键沿回路移动，详情区显示来源与更新时间。泵阀图形只读，点击不会切换开关。
+
+`shaft_links` 由应用明确提供主机号到推进轴号的映射，未提供时轴系与主机独立显示。油路通过 `tank`、`pump`、`engine` 关联，泵运行、阀位和实际流量互不推导。`select_device(system, key)` 切换查看对象，按系统保留编号。点击只读符号不会操作设备。`show_topology=False` 使用系统列表。
 
 ## 5. 布局用法
 
