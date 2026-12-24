@@ -56,6 +56,68 @@ def _read(w):
     return arr.view(np.uint8).reshape(*arr.shape, 4)[:, :, :3].copy()
 
 
+def check_refresh(app, build):
+    """连续发布时对照完整前景，避免旧指引、矢量、单位或配准说明残留。"""
+    w = build()
+    head_up = build is head_up_display
+    scene = w._scene if head_up else w
+    base = w.frame() if head_up else w.view_state()
+    passive(w)
+    w.setWindowFlag(Qt.FramelessWindowHint)
+    w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    w.setScreen(app.primaryScreen())
+    w.resize(1041, 609)
+    w.show()
+    assert QTest.qWaitForWindowExposed(w, 4000)
+    QTest.qWait(160)
+    assert scene._viewport and scene._painted_key
+    partial = False
+    changes = []
+    scene.registration_changed.connect(changes.append)
+
+    def change(key, **fields):
+        return DataMap(dict(base[key], **fields), meta=base[key].meta)
+
+    poses = ((2, 0), (-2, 4), (4, -5), (82, -44), (6, -28), (-22, 72), (-32, 162),
+             (10, 0), (1, 0), (3, 0), (2, 0), (8, -5), (5, 50), (1, 0))
+    for i, (pitch, roll) in enumerate(poses):
+        if i == 9:
+            w.resize(441, 357)
+            QTest.qWait(50)
+            changes.clear()
+        if head_up:
+            if i in (7, 10, 12):
+                w.set_config(density={7: "full", 10: "minimal", 12: "normal"}[i])
+            if i == 3:
+                w.set_texts(ias="IAS", bank="BANK", hud_sim="SIM")
+            # 合并同一轮事件循环里的连续发布，第二次必须清除上次实际绘制的内容。
+            w.set_frame(dict(base, vector=(2, 1)))
+            packet = dict(base, attitude=change("attitude", pitch=pitch, roll=roll),
+                          airspeed=change("airspeed", ias=120+i),
+                          vector=(i*2-15, -4) if i%3 else None)
+            if i%4:
+                packet.update(director=change("director", pitch=pitch, roll=roll,
+                                              pitch_cmd=pitch-5, roll_cmd=roll+40))
+            if i%2:
+                packet.update(heading=change("heading", heading=340-i))
+            w.set_frame(packet)
+        else:
+            scene._read_registration = i%3 == 0
+            w.set_view_state(dict(base, pitch=-pitch, roll=-roll))
+            w.set_view_state(dict(base, pitch=pitch, roll=roll, surface_id="SVS"+str(i)))
+        assert scene.is_registered() and not changes
+        rect = scene._foreground_damage(scene._foreground_key())
+        partial |= rect is not None and not rect.isEmpty() and not rect.contains(scene.rect().topLeft())
+        actual = _read(w)
+        assert scene._viewport.painted_scene is scene._surface
+        scene._invalidate()
+        ref = _read(w)
+        assert np.array_equal(actual, ref), (build.__name__, i, np.count_nonzero(actual != ref))
+    assert partial
+    dispose(w)
+    print("[通过]", build.__name__, "合并输入、局部重绘与完整前景像素一致")
+
+
 def verify(app, build):
     references = {}
     poses = ((3, 0), (-2, 19), (7, -22), (0, 70), (-72, -112), (71, 135), (0, 0))
@@ -147,3 +209,5 @@ if __name__ == "__main__":
         ThemeManager.instance().apply(app)
         verify(app, synthetic_vision_view)
         verify(app, head_up_display)
+        check_refresh(app, synthetic_vision_view)
+        check_refresh(app, head_up_display)
