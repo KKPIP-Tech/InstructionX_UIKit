@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from itertools import count
 from weakref import ref
 
-from PySide6.QtCore import QEvent, QObject, QTimer, Slot
+from PySide6.QtCore import QDeadlineTimer, QEvent, QObject, Qt, QTimer, Slot
 from PySide6.QtGui import QImage
 from shiboken6 import isValid
 
@@ -56,7 +56,9 @@ class ExternalView(Instrument):
         self._retry = QTimer(self)
         self._retry.setSingleShot(True)
         self._retry.timeout.connect(self._request)
+        self._request_deadline = QDeadlineTimer()
         self._timeout = QTimer(self)
+        self._timeout.setTimerType(Qt.PreciseTimer)
         self._timeout.setSingleShot(True)
         self._timeout.timeout.connect(self._timed_out)
         self.destroyed.connect(self._pending.cancel)
@@ -149,7 +151,9 @@ class ExternalView(Instrument):
         self._present("waiting")
         if self._pending.revision != revision:
             return
-        self._timeout.start(int(self._config.get("request_timeout_ms",5000)))
+        timeout = int(self._config.get("request_timeout_ms", 5000))
+        self._request_deadline.setRemainingTime(timeout, Qt.PreciseTimer)
+        self._timeout.start(timeout)
         try:
             self._provider.request(state, revision)
         except Exception:
@@ -170,6 +174,11 @@ class ExternalView(Instrument):
     def _ready(self, revision, surface, registration):
         if (revision != self._pending.revision or self.sender() is not self._provider
                 or not self._running() or self._request_state is None):
+            return
+        # 界面繁忙时，图源信号可能先于已到期的定时器派发。按请求的实际期限判定，
+        # 不受宿主暂停回放、调整业务时钟或事件处理顺序影响。
+        if self._request_deadline.hasExpired():
+            self._timed_out()
             return
         self._timeout.stop()
         self._pending.revision = None
