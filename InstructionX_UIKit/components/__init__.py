@@ -51,6 +51,7 @@ from .flight_instruments import EngineOil
 from .flight_instruments import FuelConsumption
 from .flight_instruments import AircraftFuelSystem
 from .flight_instruments import HighLiftDevices
+from .flight_instruments import LandingGear
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation

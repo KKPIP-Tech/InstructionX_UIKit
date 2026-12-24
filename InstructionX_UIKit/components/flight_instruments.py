@@ -2825,3 +2825,124 @@ class HighLiftDevices(AxisSelection, DataInstrument):
             label(p, QRectF(4, 4, area.width()-8, 38), handle, weight="semibold")
             label(p, QRectF(4, area.bottom()-38, area.width()-8, 34),
                   "   ".join(self._surface(self._selected)), "instrument.actual")
+
+
+class LandingGear(IndexedSelection, DataInstrument):
+    """起落架支柱、锁定和舱门反馈。手柄状态不参与锁定判断。"""
+
+    selection_changed = Signal(str, arguments=["gear_id"])
+    _title = "A40"
+    _fields = {"gear": "str[]", "locks": "str[]", "doors": "str[]", "handle": "str"}
+    _defaults = {"layout": "tricycle", "show_doors": True, "positions": ("N", "L", "R")}
+    _choices = {"layout": ("tricycle", "list")}
+    _id_column = "gear"
+    _preferred = (644, 300)
+    _minimum = (262, 218)
+
+    def _validate_config(self, candidate):
+        ids = candidate["positions"]
+        if (not isinstance(ids, tuple) or len(ids) != 3 or not all(isinstance(v, str) and v for v in ids)
+                or len(set(ids)) != 3):
+            raise ValueError("请依次提供前、左、右三个支柱编号")
+
+    def _state(self, key, field):
+        value, quality = self._at(key, field)
+        if quality != "valid":
+            return self._text(quality)
+        names = {"UP": "gear_up", "DOWN": "gear_down", "CONFLICT": "gear_conflict",
+                 "TRANSIT": "gear_transition"} if field == "locks" else {
+            "SHUT": "door_shut", "CLOSED": "door_shut", "OPEN": "door_open",
+            "TRANSIT": "gear_transition", "CONFLICT": "gear_conflict"}
+        title = names.get(value)
+        return self._text(title) if title else self._text("unknown")+" "+(value or "")
+
+    def _summary(self):
+        if not self._selected:
+            return super()._summary()
+        key = self._selected
+        return " · ".join((key, self._describe("handle"), self._name("locks")+" "+self._state(key, "locks"),
+                           self._name("doors")+" "+self._state(key, "doors")))
+
+    def _face(self):
+        if (self._config["layout"] == "tricycle" and self.width() >= 528
+                and set(self._config["positions"]) == set(self._index)):
+            return QRectF(6, 6, self.width()*.46, self.height()-12)
+        return QRectF()
+
+    def _nodes(self):
+        face = self._face()
+        if face.isEmpty():
+            return {}
+        r = min(face.width(), face.height())*.46
+        return {key: QRectF(face.center().x()+x*r-34, face.center().y()+y*r-22, 68, 44)
+                for key, (x, y) in zip(self._config["positions"], ((0, -.59), (-.72, .23), (.72, .23)))}
+
+    def _boxes(self):
+        if not self._index:
+            return {}
+        gap = T("layout.inline.gap")
+        left = self._face().right()+gap
+        available = self.height()-74
+        count = min(len(self._index), max(1, int(available/self._hit_size())))
+        if count < len(self._index):
+            count = max(1, count-1)
+            available -= self._hit_size()
+        keys = tuple(self._index)
+        start = min(len(keys)-count, keys.index(self._selected)//count*count)
+        step = available/count
+        return {k: QRectF(left, 66+i*step, self.width()-left-gap, step)
+                for i, k in enumerate(keys[start:start+count])}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, rect in self._nodes().items():
+                if rect.contains(event.position()):
+                    self.set_selected_id(key)
+                    return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            return super()._draw(p, area)
+        face = self._face()
+        if not face.isEmpty():
+            aircraft(p, face.center(), min(face.width(), face.height())*.46, role="instrument.grid")
+        for key, rect in self._nodes().items():
+            lock, quality = self._at(key, "locks")
+            if quality != "valid":
+                lock = None
+            role = "instrument.actual" if lock in ("DOWN", "UP") else "instrument.draft"
+            p.setPen(pen(role, 2))
+            p.setBrush(ink("primary.subtle" if key == self._selected else "bg.base"))
+            p.drawRoundedRect(rect, T("radius.md"), T("radius.md"))
+            spot = QPointF(rect.right()-17, rect.center().y())
+            if lock in ("DOWN", "UP"):
+                marker(p, spot+QPointF(0, 4 if lock == "DOWN" else -4),
+                       0 if lock == "DOWN" else 180, 0, 7, role=role)
+            else:
+                symbol = "↔" if lock == "TRANSIT" else "×" if lock == "CONFLICT" else "?"
+                label(p, disc(spot, 12), self._text("gear_symbol."+str(lock), symbol), role, "title.sm")
+            label(p, rect.adjusted(2, 0, -28, 0), key, role, weight="semibold")
+        first = next(iter(boxes.values()))
+        head = QRectF(first.x(), 4, first.width(), 32)
+        label(p, head, self._name("handle")+"  "+self._format("handle"), weight="semibold")
+        fields = ("gear", "locks", "doors") if self._config["show_doors"] else ("gear", "locks")
+        ratios = (.22, .44, .34) if len(fields) == 3 else (.3, .7)
+        for key, row in [(None, head.translated(0, 32)), *boxes.items()]:
+            x = row.left()
+            selected = key == self._selected
+            if selected:
+                p.fillRect(row, ink("primary.subtle"))
+            p.setPen(pen("border"))
+            p.drawLine(row.bottomLeft(), row.bottomRight())
+            for field, ratio in zip(fields, ratios):
+                text = self._name(field) if key is None else key if field == "gear" else self._state(key, field)
+                label(p, QRectF(x, row.y(), ratio*row.width(), row.height()), text,
+                      "text.secondary" if key is None else "text.primary", "sm" if row.width() < 300 else "md",
+                      weight="semibold" if selected else "regular")
+                x += ratio*row.width()
+        if len(boxes) < len(self._index):
+            pos = tuple(self._index).index(self._selected)+1
+            label(p, QRectF(0, self.height()-self._hit_size(), self.width(), self._hit_size()),
+                  f"‹   {pos} / {len(self._index)}   ›", "text.secondary")

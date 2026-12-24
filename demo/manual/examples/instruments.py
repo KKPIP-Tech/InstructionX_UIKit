@@ -938,3 +938,20 @@ def high_lift_devices():
     view.set_data({"handle": "10", "flaps": [9, 8], "slats": [12, 12],
                    "moving": [True, True, False, False]})
     return view
+
+
+def landing_gear():
+    """在机体轮廓上核对各支起落架的锁定状态和舱门位置，找出过渡中的部件。
+
+    只读。点击支柱或用方向键查看对应锁定反馈及舱门状态。未知或冲突时保留文字提示和编号。
+
+    区分收上锁定、放下锁定、过渡和未知。未反馈时不显示已锁定。
+    """
+    from InstructionX_UIKit.components import LandingGear
+
+    view = LandingGear()
+    view.resize(648, 312)
+    view.set_config(layout="tricycle", show_doors=True)
+    view.set_data({"gear": ["N", "L", "R"], "locks": ["DOWN", "DOWN", "TRANSIT"],
+                   "doors": ["SHUT", "SHUT", "OPEN"], "handle": "DOWN"})
+    return view
