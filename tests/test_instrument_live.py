@@ -381,6 +381,17 @@ def verify_layers(ids):
             wait_for_scene(lambda: live.seconds > 0, code+" 图层开始运行")
             live.pause()
             read_edit = None
+            if code == "R10":
+                assert live._history and view.center_position()
+                center = view.center_position()
+                received = layer.data()
+                times = layer.product_times()
+                live.rewind()
+                assert layer.selected_time() == times[0] and layer._problem() == "stale"
+                assert "历史回放" in live.status.text()
+                QTest.keyClick(view, Qt.Key_Right)
+                assert not live.running and live.seconds == 2. and not live._timer.isActive()
+                assert layer.selected_time() == times[1] and not layer._problem()
             if code == "R16":
                 surface = view.map_transform()
                 QTest.keyClick(view, Qt.Key_Tab)
@@ -428,6 +439,9 @@ def verify_layers(ids):
                 if code == "R16":
                     assert layer._selected == 6 and layer._ready() and view.viewport_revision() == 8
                     assert view.map_transform() is surface and view.project(view.view_state()["own"])
+                if code == "R10":
+                    assert layer.selected_time() == times[int(t/2) % len(times)]
+                    assert layer.data() is received and view.center_position() == center
                 if code == "R17":
                     assert live._build(t+4)["points"][1] == layer.data()["points"][0]
                 if code == "R11":
@@ -467,7 +481,7 @@ def check_flight_layers():
 
 
 def check_sea_layers():
-    verify_layers("R03 R04 R11 R16 R17 R18 R19 M16 M37 R08")
+    verify_layers("R03 R04 R10 R11 R16 R17 R18 R19 M16 M37 R08")
 
 
 def check_preview():
@@ -479,7 +493,7 @@ def check_preview():
     for host in {item[0] for item in MOUNTS.values()}:
         for _, _, _, lesson in attached(host):
             books[lesson.build.__name__] = lesson
-    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01 R10".split())
+    manual = set("M44 B07 C07 C05 M43 A25 R20 R15 A27 A26 A24 A23 C09 C02 C01".split())
     assert len(codes()) == 144 and len(set(codes().values())) == 144
     for key, code in codes().items():
         preview = books[key].window()
@@ -556,12 +570,15 @@ def check_copied_scripts():
         assert not window.grab().isNull()
         window.rewind()
         assert window.timer.isActive() and window.seconds < 1
+        if code == "R10":
+            QTest.keyClick(view, Qt.Key_Right)
+            assert not window.timer.isActive() and window.seconds == 2.
         window.hide()
         assert not window.timer.isActive()
         delete(window)
         QApplication.processEvents()
         count += 1
-    assert count == 128
+    assert count == 129
     print("[通过]", count, "份完整脚本直接运行、推进连续输入、重播和离开休眠")
 
 

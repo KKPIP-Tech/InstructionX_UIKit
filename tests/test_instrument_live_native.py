@@ -40,7 +40,8 @@ def exercise(window, live, code):
     wait_for_scene(lambda: live._timer.isActive() and live.seconds > 0, code+" 可见区域播放")
     before = capture(window, live.view)
     start = live.seconds
-    wait_for_scene(lambda: live.seconds >= start+.43, code+" 连续更新")
+    duration = 2.12 if code == "R10" else .43
+    wait_for_scene(lambda: live.seconds >= start+duration, code+" 连续更新")
     for _ in range(5):
         if capture(window, live.view) != before:
             break
@@ -72,7 +73,7 @@ def check(window):
         live = window._stack._current.findChild(LiveBar)
         exercise(window, live, code)
     print("[通过] 单表、面板、视景、回波、声呐和质量监测共 20 个动态页面")
-    for code in ("A08", "A13", "A18", "R03", "R04", "R16", "R17", "R18", "R19", "M37", "C10"):
+    for code in ("A08", "A13", "A18", "R03", "R04", "R10", "R16", "R17", "R18", "R19", "M37", "C10"):
         key, _, anchor, _ = MOUNTS[code]
         window.navigate(key+"#instrument/"+anchor)
         page = window._stack._current
@@ -81,7 +82,7 @@ def check(window):
         assert not page.findChild(LiveBar)._timer.isActive(), code
     window.navigate("home")
     assert all(not b._timer.isActive() for b in window.findChildren(LiveBar))
-    print("[通过] 十一个挂载图层的定位、自动绘制及后台停表")
+    print("[通过] 十二个挂载图层的定位、自动绘制及后台停表")
 
 
 def main():
