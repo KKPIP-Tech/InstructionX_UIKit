@@ -124,17 +124,20 @@ class MapGridLayer(DataLayer):
         super().__init__()
 
     def _changed(self):
+        self._load_grid(self._channels)
+
+    def _load_grid(self, channels):
         self._grid = None
         for key in ("bounds",self._channel,"covered"):
-            if self.quality(key)!="valid":
-                self._grid_state = self.quality(key)
+            if channels.states[key]!="valid":
+                self._grid_state = channels.states[key]
                 return
-        if self._channels.readings["bounds"].reference not in ("","WGS84"):
+        if channels.readings["bounds"].reference not in ("","WGS84"):
             self._grid_state = "ref_mismatch"
             return
         try:
-            self._grid = GeoGrid(self._value("bounds"),self._value(self._channel),
-                                 self._value("covered"),self._now(),integer=self._channel=="bins")
+            self._grid = GeoGrid(channels.value("bounds"),channels.value(self._channel),
+                                 channels.value("covered"),self._now(),integer=self._channel=="bins")
         except (ValueError, TypeError, OverflowError):
             self._grid_state = "invalid"
             return
@@ -160,11 +163,26 @@ class MapGridLayer(DataLayer):
 
     def _badge(self):
         host = self._host()
-        width = min(354,host.width()-12)
+        width = min(354,host.width()-80)
         rows = [v for v in host.layers() if getattr(v,"_paint_status",None)
                 and (v._visible or getattr(v,"_always_summarize",False))]
         i = rows.index(self) if self in rows else 0
-        return QRectF(host.width()-width-6, 40+host._hit_size()*i, width,host._hit_size()-2)
+        y = 40+sum(item._status_height() if hasattr(item,"_status_height")
+                   else host._hit_size() for item in rows[:i])
+        return QRectF(host.width()-width-6, y, width,host._hit_size()-2)
+
+    def _legend(self, width, height):
+        host = self._host()
+        width = min(width,host.width()-16)
+        bottom = host._face().bottom()-4
+        for item in host.layers():
+            if item is self:
+                break
+            if isinstance(item,MapGridLayer) and item.is_visible():
+                bottom -= item._legend_height+4
+        return QRectF(host.width()-width-8, bottom-height,width,height)
+
+    _legend_height = 26
 
     def _draw_badge(self,p,box):
         p.setPen(pen("border"))

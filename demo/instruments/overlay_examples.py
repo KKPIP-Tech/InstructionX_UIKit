@@ -201,3 +201,42 @@ def terrain_awareness():
                         relative_height=Reading(heights,unit="ft",reference="REL",source="USGS"),
                         covered=mask, obstacles=[(37.868,-122.26)], taws="TEST"))
     return view
+
+
+def datalink_weather_layer():
+    """查看经数据链分发的天气产品，辨别产品产生时间、覆盖范围与本机雷达扫描的区别。
+
+    点时间标签或用左右键回看。回车显示生成和截止时间。最早一个时次已过期，地图中心保持不动。
+
+    网格由 Demo 模拟，数据链产品年龄按回放时钟计算，不能作为机载实时回波或导航资料。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import AviationMapView, DatalinkWeatherLayer, DataMap, FrameMeta
+    from demo.instruments.map_provider import BayProvider
+
+    view = AviationMapView()
+    view.resize(664, 410)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="north", range_nm=18)
+    view.set_view_state(dict(surface_id="SF Bay", own=(37.775,-122.354), track=82, heading=86,
+                             flight_plan=[(37.62,-122.655),(37.754,-122.533),
+                                          (37.798,-122.151),(37.977,-122.06)],
+                             active_leg=1, cycle="2022", fix="GNSS"))
+    now = datetime(2026,4,18,8,28,tzinfo=timezone.utc)
+    layer = view.add_layer(DatalinkWeatherLayer(utc_now=lambda: now))
+    # 仅演示不同生成时次的模拟网格，不是观测资料。
+    for index,minutes in enumerate((32,23,15,8)):
+        issued = now-timedelta(minutes=minutes)
+        cells = []
+        for r in range(32):
+            row = []
+            for c in range(48):
+                distance = min((r-22+.43*c)**2+(c-9-index*2)**2*.36,
+                               (r-1)**2*.5+(c-33-index)**2,(r-28)**2+(c-44)**2)
+                row.append(sum(distance<d for d in (34,17,8,2)))
+            cells.append(row)
+        layer.set_data(DataMap(product="WX · SIM", issued_at=issued, valid_until=issued+timedelta(minutes=28),
+                               bounds=[(38.08,-122.88),(37.46,-121.94)], bins=cells,
+                               covered=[[not (r>23 and 14<c<29) for c in range(48)] for r in range(32)],
+                               meta=FrameMeta(source="SIM", sequence=index)))
+    return view

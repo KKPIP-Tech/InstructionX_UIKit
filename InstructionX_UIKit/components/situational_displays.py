@@ -11,7 +11,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument
-from .._instruments.channels import finite, member, sequence
+from .._instruments.channels import Channels, finite, member, sequence
 from .._instruments.drawing import clipped, disc, ink, label, marker, pen, polar
 from .._instruments.layers import DataLayer
 from .._instruments.maps import MapView, distance_to_segment
@@ -660,9 +660,7 @@ class TerrainAwareness(MapGridLayer):
         self._draw_badge(p,box)
         label(p,box.adjusted(4,0,-4,0),self._summary(),"text.primary","sm",weight="medium")
         if self._visible and self._grid is not None and not self._problem():
-            host = self._host()
-            width = min(256,host.width()-16)
-            rect = QRectF(host.width()-width-8,host._face().bottom()-30,width,26)
+            rect = self._legend(256,26)
             self._draw_badge(p,rect)
             step = (rect.width()-38)/4
             for i,role in enumerate(self._roles()):
@@ -672,3 +670,247 @@ class TerrainAwareness(MapGridLayer):
                     label(p,QRectF(x+9,rect.y(),step-8,26),f'{self._config["levels_ft"][i]:g}',"text.primary","sm")
             label(p,rect.adjusted(0,0,-9,0),self._text("unit.relative_height","ft"),"text.secondary","sm",
                   align=Qt.AlignRight)
+
+
+class DatalinkWeatherLayer(MapGridLayer):
+    """按 UTC 生成时次查看数据链产品。过期或未来时次只保留时间与状态。"""
+
+    product_selected = Signal(str,str,arguments=["product","issued_at"])
+    _title = "R10"
+    _fields = {"product": "str", "issued_at": "datetime", "valid_until": "datetime", "bounds": "point[]", "bins": "int[][]", "covered": "bool[][]"}
+    _defaults = {"show_age":True,"opacity":.8}
+    _limits = {"opacity":(0,1)}
+    _channel = "bins"
+    _limit = 8
+
+    def __init__(self, *, utc_now=None):
+        """utc_now 可绑定回放时钟，须返回带时区的时间。"""
+        self._utc_now = utc_now or (lambda:datetime.now(timezone.utc))
+        self._products = {}
+        self._stamp = self._identity = self._last = None
+        self._expanded = False
+        super().__init__()
+
+    def product_times(self) -> tuple:
+        """列出当前产品缓存的 UTC 时刻，按生成时间升序排列，最多八个。"""
+        return tuple(sorted(self._products))
+
+    def selected_time(self) -> datetime | None:
+        """返回查看中的 UTC 生成时间，独立于最近接收帧的顺序。"""
+        return self._stamp
+
+    def _sample(self):
+        return self._products.get(self._stamp, self._channels)
+
+    def _deselect(self):
+        self._expanded = False
+        self._stamp = max(self._products,default=None)
+        self._read_sample()
+
+    def _read_sample(self):
+        sample = self._sample()
+        sample.refresh(self._now())
+        self._load_grid(sample)
+        self._last = self._timing()[:2]
+
+    def _changed(self):
+        issued = self._value("issued_at")
+        until = self._value("valid_until")
+        name = self._value("product")
+        if not name or issued is None or until is None or until<=issued:
+            self._products.clear()
+            self._identity = None
+            self._deselect()
+            return
+        meta = self.data().meta
+        identity = (name,meta.source,meta.channel,meta.session,self._channels.readings["bins"].source)
+        if identity!=self._identity:
+            self._products.clear()
+            self._identity = identity
+            self._expanded = False
+        latest = max(self._products,default=None)
+        stamp = issued.astimezone(timezone.utc)
+        # 时次回看不重置入口序号，也不延长任一读数的首次接收时间。
+        sample = Channels(self._fields)
+        sample.publish(self.data(),self._now())
+        self._products[stamp] = sample
+        if len(self._products)>self._limit:
+            self._products.pop(min(self._products))
+        if self._stamp==latest or self._stamp not in self._products:
+            self._stamp = max(self._products)
+        self._read_sample()
+
+    def _timing(self):
+        sample = self._sample()
+        for field in ("product","issued_at","valid_until"):
+            if sample.states[field]!="valid":
+                return sample.states[field],None,None
+        now = self._utc_now()
+        stamp = sample.value("issued_at")
+        end = sample.value("valid_until")
+        if (not isinstance(now,datetime) or now.utcoffset() is None or not sample.value("product")
+                or stamp>=end):
+            return "invalid",None,None
+        sec = (now-stamp).total_seconds()
+        if sec<0:
+            return "wx_future",None,-sec
+        age = int(sec//60)
+        if now>=end:
+            return "stale",age,60-sec%60
+        return None,age,min(60-sec%60,(end-now).total_seconds())
+
+    def _problem(self):
+        return self._timing()[0] or super()._problem()
+
+    def _deadline(self, now):
+        candidates = [super()._deadline(now), self._sample().deadline]
+        if self._visible:
+            delay = self._timing()[2]
+            if delay is not None:
+                candidates.append(now+max(.001,delay))
+        return min((v for v in candidates if v is not None),default=None)
+
+    def _refresh(self, now):
+        changes = self._channels.refresh(now)
+        for change in changes:
+            self.quality_changed.emit(*change)
+        sample = self._sample()
+        if sample.refresh(now) or sample.member_expired or (sample is self._channels and changes):
+            self._read_sample()
+            return True
+        timing = self._timing()[:2]
+        if timing!=self._last:
+            self._last = timing
+            return True
+        return bool(changes)
+
+    def _select(self, stamp):
+        if stamp!=self._stamp:
+            self._stamp = stamp
+            self._read_sample()
+            self._update()
+            self.product_selected.emit(self._identity[0],stamp.isoformat())
+
+    def _status_height(self):
+        host = self._host()
+        n = 1 + int(host.width()>=440 and self._stamp is not None) + 2*int(self._expanded)
+        return n*(host._hit_size()+1)
+
+    def _tabs(self):
+        host = self._host()
+        if host.width()<440 or not self._stamp:
+            return ()
+        stamps = self.product_times()
+        n = min(int((host.width()-88)/72),len(stamps))
+        start = min(max(0,stamps.index(self._stamp)-n//2),len(stamps)-n)
+        badge = self._badge()
+        return tuple((stamp,QRectF(badge.right()-(n-i)*72,badge.bottom()+3,70,badge.height()))
+                     for i,stamp in enumerate(stamps[start:start+n]))
+
+    def _input(self,event):
+        if self._stamp is None:
+            return False
+        stamps = self.product_times()
+        if event.type()==QEvent.MouseButtonPress and event.button()==Qt.LeftButton:
+            for stamp,rect in self._tabs():
+                if rect.contains(event.position()):
+                    self._select(stamp)
+                    return True
+            if not self._badge().contains(event.position()):
+                return False
+            self._expanded = not self._expanded
+        elif event.type()==QEvent.KeyPress:
+            key = event.key()
+            if key in (Qt.Key_Left,Qt.Key_Right) and not event.modifiers():
+                step = -1 if key==Qt.Key_Left else 1
+                self._select(stamps[(stamps.index(self._stamp)+step)%len(stamps)])
+                return True
+            if key in (Qt.Key_Enter,Qt.Key_Return):
+                self._expanded = not self._expanded
+            elif key==Qt.Key_Escape and self._expanded:
+                self._expanded = False
+            else:
+                return False
+        else:
+            return False
+        self._update()
+        return True
+
+    def _times(self):
+        stamp = self._stamp
+        end = self._sample().value("valid_until")
+        if not stamp or end is None:
+            return ""
+        end = end.astimezone(timezone.utc)
+        return (f'{self._text("wx_issue")} {stamp:%Y-%m-%d %H:%M}  '
+                f'{self._text("wx_until")} {end:%m-%d %H:%M} {self._text("wx_utc")}')
+
+    def _age(self):
+        age = self._timing()[1]
+        if age is not None and self._config["show_age"]:
+            return f'{self._text("wx_age")} {age:d} '+self._text("wx_min")
+        if self._stamp:
+            return f'{self._stamp:%H:%M} '+self._text("wx_utc")
+        return ""
+
+    def _title_line(self):
+        name = self._sample().value("product") or self._text("blank")
+        history = self._stamp and self._stamp!=max(self._products)
+        return self._text("wx_archive" if history else "wx_history")+" · "+name
+
+    def _summary(self):
+        fields = [self._title_line(),self._age(),self._text(self._problem() or self._grid_state),self._times()]
+        if self._sample().packet:
+            fields.append(self._sample().packet.meta.source)
+        return " · ".join(filter(None,fields))
+
+    def _paint(self,p):
+        if self._problem():
+            return
+        import numpy as np
+        roles = ("",)+tuple("instrument.echo."+str(i) for i in range(1,5))
+        self._grid.draw(self._host(),p,np.clip(self._grid.values,0,4).astype("u1"),roles,self._config["opacity"])
+
+    def _paint_status(self,p):
+        if not self._visible:
+            return
+        box = self._badge()
+        self._draw_badge(p,box)
+        problem = self._problem()
+        age = self._age()
+        if problem:
+            time = f" {self._stamp:%H:%M}" if self._stamp else ""
+            age = self._text(problem)+time
+        half = min(170,box.width()*.54)
+        label(p,box.adjusted(5,0,-half,0),self._title_line(),"text.primary","sm",weight="medium")
+        label(p,QRectF(box.right()-half,box.y(),half-4,box.height()),age,
+              "text.primary" if problem else "instrument.actual","sm",weight="semibold")
+        y = box.bottom()+3
+        for stamp,rect in self._tabs():
+            self._draw_badge(p,rect)
+            if stamp==self._stamp:
+                p.setPen(pen("instrument.selected",3))
+                p.drawLine(rect.bottomLeft()+QPointF(3,-2),rect.bottomRight()-QPointF(3,2))
+            label(p,rect,f"{stamp:%H:%M}","text.primary","sm")
+            y = rect.bottom()+3
+        if self._expanded:
+            source = self._sample().packet.meta.source or self._text("missing")
+            info = (self._times(),self._age()+" · "+source)
+            if box.width()<320 and self._stamp:
+                end = self._sample().value("valid_until")
+                info = (f'{self._text("wx_issue")} {self._stamp:%m-%d %H:%M} '+self._text("wx_utc"),
+                        f'{self._text("wx_until")} {end.astimezone(timezone.utc):%m-%d %H:%M}'
+                        if end is not None else self._text("stale"))
+            for part in info:
+                rect = QRectF(box.x(),y,box.width(),box.height())
+                self._draw_badge(p,rect)
+                label(p,rect.adjusted(4,0,-4,0),part,"text.primary","sm")
+                y = rect.bottom()+1
+        legend = self._legend(224,26)
+        self._draw_badge(p,legend)
+        from PySide6.QtGui import QBrush
+        p.fillRect(legend.adjusted(6,5,20-legend.width(),-5),
+                   QBrush(ink("text.primary"),Qt.BDiagPattern))
+        label(p,legend.adjusted(24,0,-96,0),self._text("uncovered"),"text.secondary","sm",align=Qt.AlignLeft)
+        for i in range(4):
+            p.fillRect(QRectF(legend.right()-92+22*i,legend.top()+7,18,12),ink("instrument.echo."+str(i+1)))
