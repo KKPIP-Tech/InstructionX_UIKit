@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、107 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、108 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、145 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、146 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1771,6 +1771,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `minimum_state_changed(reached: bool)`。只读图层。聚焦宿主高度带时并读标准与事件状态。仅在上游报告到达时点亮到达标识。
 
 `PrimaryFlightDisplay.add_layer(ApproachMinimums())` 绑定一条独立基准的标尺，与气压高度窗分列。到达状态以 `reached` 为准，不推算阈值。`minimum_state()` 在事件缺失或来源不符时返回 `None`。为 `reached` 指定 `Reading.reference` 时须与 `source` 一致。
+
+#### ComTuner · 通信电台调谐（COM）（A23）
+
+区分通信电台正在使用的信道和待用信道，辨认收听与发话状态。
+
+- 使用 `set_data(DataMap)` 发布 `radio:str, active:str, standby:str, spacing:khz, activity:str`。
+- 用 `set_config(channel_plan=["118.000","118.025","123.450"], show_swap=True)` 配置显示。
+- `swap_requested(radio: str, standby: str)`。点击待用信道或用方向键预览。回车仅提交模拟交换意图，显示待确认。按 Esc 撤销编辑。
+
+信道列表须由调用方按顺序提供，缺少可用列表时只读。左右键或点击待用栏两侧循环预览。`swap_requested` 回调可用 `request_id()` 取得本次编号，再调用 `resolve_request(编号, "accepted")` 或 `resolve_request(编号, "applied", 完整快照)`。拒绝、超时和冲突使用 `rejected`、`timeout`、`conflict`，迟到回执返回 `False`。`read_only=True` 可关闭编辑。
 
 ## 5. 布局用法
 

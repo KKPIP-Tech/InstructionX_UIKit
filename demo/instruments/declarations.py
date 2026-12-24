@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "ComTuner.set_data": "radio:str, active:str, standby:str, spacing:khz, activity:str",
     "ApproachMinimums.set_data": "kind:str, minimum:ft, source:str, current:ft, reached:bool",
     "DmeReadout.set_data": "station:str, slant:nm, closing:kt, hold:bool, source:str",
     "ApproachDeviation.set_data": "lat_source:str, vert_source:str, lat_dots:float?, vert_dots:float?, full_dots:float",

@@ -28,7 +28,7 @@ class Lab:
             panel.layout().addWidget(self.playback)
         else:
             view = lesson.build()
-            if code in ("C01", "C09"):
+            if code in ("C01", "C09", "A23"):
                 original = view
                 view = type(original)(panel)
                 view.resize(original.size())
@@ -74,6 +74,9 @@ class Lab:
         elif code == "C09":
             from .timeline import TimelineHost
             self.host = TimelineHost(self)
+        elif code == "A23":
+            from .transactions import IntentHost
+            self.host = IntentHost(self, panel, view.swap_requested)
         self.fields.currentIndexChanged.connect(self._load)
         self.number.valueChanged.connect(self._apply)
         self.state.currentIndexChanged.connect(self._apply)
@@ -91,6 +94,8 @@ class Lab:
             return
         title, changes = self.scenarios[index - 1]
         self.setter(dict(self.initial) | changes)
+        if self.host:
+            self.host.refresh()
         self._load()
         self.result.setText("已载入" + title + "。可继续逐项调整通道。")
 
