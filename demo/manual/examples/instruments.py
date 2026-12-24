@@ -2082,3 +2082,38 @@ def docking_display():
     view.set_frame(dict(length=78, beam=16, motion=motion, berth=berth, thrusters=thrusters,
                         rudder=dict(actual=6, ordered=10, rudder_id="R1")))
     return view
+
+
+def engine_room_display():
+    """沿燃油泵阀追踪油柜到主机与推进轴的连接，对照发电机、母线负载及各设备数据质量。
+
+    单击设备或用左右键沿已知回路移动。上下键切换同系统设备，PageUp、PageDown 切换系统，回车轮看主机温压通道。
+
+    多个设备共享时钟并保留来源。回路失联不能显示为停机。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import DataMap, PanelFrame, FrameMeta, EngineRoomDisplay
+
+    view = EngineRoomDisplay()
+    view.resize(1004, 446)
+    view.set_config(show_topology=True, show_sources=True, shaft_links={"ME1": "S1"})
+    view.instrument("propulsion").set_config(rpm_max=1100)
+    at = datetime(2026, 5, 22, 14, 26, 8, tzinfo=timezone.utc)
+    tanks = DataMap(tanks=[dict(id="F1", fluid="燃油", volume=21.6, capacity=30, source="LT1"),
+                           dict(id="F2", fluid="燃油", volume=16.8, capacity=30, source="LT2")],
+                    meta=FrameMeta(source="LT", sampled_at=at))
+    paths = [dict(tank="F1", pump="P1", running=True, valve_open=True, engine="ME1"),
+             dict(tank="F2", pump="P2", running=False, valve_open=False, engine="ME1")]
+    engine = PanelFrame(engine_id="ME1", channels=[
+        dict(name="滑油温度", value=72, unit="°C", low=40, high=90),
+        dict(name="排气温度", value=356, unit="°C", low=250, high=490)],
+        meta=FrameMeta(source="PLC 02", sampled_at=at))
+    shaft = PanelFrame(shafts=[dict(id="S1", order="AHEAD", speed=720, rotation="cw", valid=True)],
+                       meta=FrameMeta(source="PLC 03", sampled_at=at))
+    power = PanelFrame(generators=[dict(id="G1", bus="AC1", breaker="closed", power=310),
+                                   dict(id="G2", bus="AC1", breaker="closed", power=235)],
+                       buses=[dict(id="AC1", volts=440, frequency=60)], tie="open",
+                       meta=FrameMeta(source="PMS", sampled_at=at))
+    view.set_frame(PanelFrame(propulsion=shaft, engine=engine, power=power, tanks=tanks, fuel_path=paths,
+                              bus_load=63, meta=FrameMeta(source="PLC 01", sampled_at=at)))
+    return view

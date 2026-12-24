@@ -37,6 +37,7 @@ class Composite(PanelInstrument):
     def __init__(self,parent=None,*,clock=None):
         self._parts = {}
         self._refreshing = False
+        self._updating_parts = False
         super().__init__(parent,clock=clock)
         for key,cls in self._parts_spec.items():
             child = cls(self,clock=self._clock)
@@ -73,10 +74,10 @@ class Composite(PanelInstrument):
 
     def _provenance(self, key, field, sample=None):
         """从单项、字段、子表到面板依次获取来源及采样时刻。无时间不使用系统时间补齐。"""
-        part = self._parts[key]
+        part = self if not key else self._parts[key]
         packet = part._channels.packet
         candidates = (sample, part._channels.readings[field], packet.meta if packet is not None else None,
-                      self._channels.readings[key], self.frame().meta if self.frame() is not None else None)
+                      self._channels.readings.get(key), self.frame().meta if self.frame() is not None else None)
         source = next((v.source for v in candidates if getattr(v, "source", "")), "")
         stamp = next((v.sampled_at for v in candidates if getattr(v, "sampled_at", None)), None)
         time = (stamp.astimezone(timezone.utc).strftime("%H:%M:%S")+" "+self._text("unit.UTC", "UTC")
@@ -119,18 +120,25 @@ class Composite(PanelInstrument):
         for part in self._parts.values():
             part.activate_session(source,session,channel)
 
+    def _accessible(self):
+        # 子表先替换输入，待选中设备按新帧重新定位后，再统一发布可访问描述。
+        if not self._updating_parts:
+            super()._accessible()
+
     def _sync(self,now,previous,published):
         # 子表独立判定各自序号。父级质量变化时不可重发一个无接收时刻的旧数据来续期。
         self._refreshing = not published
+        self._updating_parts = True
         try:
             super()._sync(now,previous,published)
+            if not published:
+                for part in self._parts.values():
+                    part.refresh_data()
+            self._reconcile()
+            self._after_sync()
         finally:
             self._refreshing = False
-        if not published:
-            for part in self._parts.values():
-                part.refresh_data()
-        self._reconcile()
-        self._after_sync()
+            self._updating_parts = False
         self._schedule(now)
         self._accessible()
         self.update()
