@@ -9,6 +9,10 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QObject, Qt, QThread, Signal
 from shiboken6 import isValid
 
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QApplication
+
+from ..accessibility import set_accessible
 from ..i18n import tr
 from .channels import Channels, finite
 from .model import DataMap, freeze
@@ -217,4 +221,75 @@ class LayerHost:
                     event.accept()
                     self.update()
                     return True
+        return super().event(event)
+
+
+class VariantHost(LayerHost):
+    """共享宿主的焦点、调度与视口，变体仅保存独立的配置和数据。"""
+
+    def _variant_class(self):
+        raise NotImplementedError
+
+    def _variant(self):
+        return next((v for v in self.layers() if v.is_visible()), None) if self._layers else None
+
+    def add_layer(self, layer):
+        """变体只允许一个实例，重复选择时复用同一份数据。"""
+        if self.layers() and layer not in self.layers():
+            raise ValueError("一个仪表仅允许一个变体")
+        return super().add_layer(layer)
+
+    def set_variant(self, key: str | None):
+        """启用指定样式并返回变体句柄。传入 None 恢复原始显示与输入。"""
+        self._check_thread()
+        if key is not None and key != self._variant_key:
+            raise ValueError("不支持的变体键")
+        self._details = False
+        handle = next(iter(self.layers()), None)
+        if key is None:
+            if handle is not None:
+                handle.set_visible(False)
+            return None
+        if handle is None:
+            cls = self._variant_class()
+            handle = self.add_layer(cls())
+        handle.set_visible(True)
+        return handle
+
+    def _title_text(self):
+        active = self._variant()
+        if active is not None:
+            return self._text("title", active._text(active._title))
+        return super()._title_text()
+
+    def _accessible(self):
+        active = self._variant()
+        if active is not None:
+            set_accessible(self, self._title_text(), active._summary() or self._text("empty"))
+        else:
+            super()._accessible()
+
+    def leaveEvent(self, event):
+        active = self._variant()
+        if active is not None:
+            active._deselect()
+            self.update()
+        super().leaveEvent(event)
+
+    def event(self, event):
+        if (getattr(self, "_layers", None) and event.type() in _INPUT and self.isEnabled()):
+            active = self._variant()
+            if active is not None:
+                if event.type() == QEvent.KeyPress:
+                    if event.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+                        return super().event(event)
+                    if event.matches(QKeySequence.Copy):
+                        QApplication.clipboard().setText(active._summary())
+                        return True
+                if active._input(event):
+                    event.accept()
+                    self.update()
+                    return True
+                event.ignore()
+                return False
         return super().event(event)

@@ -332,6 +332,9 @@ class Instrument(QWidget):
     def _draw(self, p, area):
         label(p, area, self._text("empty"), "text.secondary")
 
+    def _variant(self):
+        return None
+
     def _draw_layers(self, p):
         if self._layers:
             for layer in self.layers():
@@ -350,7 +353,9 @@ class Instrument(QWidget):
             if not self.isEnabled():
                 p.setOpacity(.6)
             with clipped(p, area.adjusted(2, 2, -2, -2)):
-                if self._details:
+                if self._variant() is not None:
+                    self._draw_layers(p)
+                elif self._details:
                     self._draw_details(p, area)
                 else:
                     self._draw(p, area)

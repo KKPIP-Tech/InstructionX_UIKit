@@ -79,6 +79,7 @@ from .flight_instruments import AircraftHydraulics
 from .flight_instruments import AircraftElectrical
 from .flight_instruments import IceProtection
 from .alert import Alert
+from .flight_instruments import MachReadout
 from .situational_displays import TargetTrailLayer
 from .situational_displays import DatalinkWeatherLayer
 from .situational_displays import TerrainAwareness

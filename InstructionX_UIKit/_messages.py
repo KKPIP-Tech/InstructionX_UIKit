@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A13": ("马赫数与限制标记（M）", "Mach number and limit"),
+    "instrument.A13.mach": ("马赫数", "Mach"),
+    "instrument.A13.limit": ("机型限制", "Limit"),
+    "instrument.A13.source": ("来源", "Source"),
     "instrument.A45": ("防冰与除冰状态（ICE）", "Ice protection"),
     "instrument.A45.zones": ("防护区", "Zones"),
     "instrument.A45.selected": ("选择", "Selected"),
