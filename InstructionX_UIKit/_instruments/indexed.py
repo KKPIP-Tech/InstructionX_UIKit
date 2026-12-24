@@ -259,7 +259,7 @@ class RecordRows(IndexedSelection):
             label(p, area, self._text(state), "text.secondary")
             return
         for key, row in boxes.items():
-            selected = key == self._selected
+            selected = key == self.selected_id()
             if selected:
                 p.fillRect(row, ink("primary.subtle"))
             p.setPen(pen("border"))

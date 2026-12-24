@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、116 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、117 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、154 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、155 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1861,6 +1861,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `pressure_unit_changed(unit: str)`。点击压力单位或按空格切换压力显示。温度通道不受影响，聚焦任一刻度可查看工作区间。
 
 `pressure_range`、`temperature_range` 与工作区间均按输入单位设置。按空格或单击压力读数切换 psi 与 kPa。温度及原输入保持原单位。未传工作区间时不会显示正常范围。
+
+#### FuelConsumption · 耗油率与累计耗油（FF）（A37）
+
+对比各发动机当前耗油率与同一计量起点以来的累计用油量。
+
+- 使用 `set_data(DataMap)` 发布 `ids:str[], flow:float[], used:float[], unit:str, elapsed:s, density_kg_l:float?`。
+- 用 `set_config(flow_max=1200, show_total=True)` 配置显示。
+- `selection_changed(engine_id: str)`。点发动机编号或按上下键选行，突出该台的流量与累计耗量。按 Esc 回到全机汇总，计量不中断。
+
+`unit` 表示质量 `kg` 或体积 `L`，瞬时流量使用每小时值。`display_unit` 默认 `source`。只有提供有效的 `density_kg_l` 才能跨量纲显示。`flow_max` 使用显示单位。Esc 返回合计，信号携带空字符串。
 
 ## 5. 布局用法
 
