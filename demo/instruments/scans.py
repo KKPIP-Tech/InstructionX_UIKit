@@ -38,5 +38,5 @@ def marine():
         island = np.square((angle - bearing % 360)/3) + np.square((d - radius)/5)
         strength[island < rng.random(d.shape) * 2] = 1
         strength[island < .24] = 2
-    return dict(scan_id="PPI · 720 × 192", range=6, own=(30, 124), heading=84, reference="T",
+    return dict(scan_id="PPI · 720 × 192", range=6, own=(37.806, -122.377), heading=84, reference="T",
                 intensity=strength, valid=np.ones_like(d, dtype=bool))

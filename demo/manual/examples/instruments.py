@@ -120,7 +120,7 @@ def marine_radar():
     view.set_config(orientation="north", motion="relative", ring_step_nm=2)
     view.set_echo_frame({
         "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
-        "own": (30, 124), "intensity": [[0, 2, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0]],
+        "own": (37.806, -122.377), "intensity": [[0, 2, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0]],
         "valid": [[True] * 3 for _ in range(4)],
     })
     view.set_cursor(42, 3.6)
@@ -970,10 +970,10 @@ def voyage_leg_table():
     view.resize(694, 312)
     view.set_config(coord_format="dm", course_ref="T")
     view.set_data({"revision": "R07", "active": "WP04", "draft": "R08", "legs": [
-        {"id": "WP03", "end": (31.135, 122.17), "course": 41, "length": 3.8},
-        {"id": "WP04", "end": (31.1517, 122.2817), "course": 80, "length": 5.8},
-        {"id": "WP05", "end": (31.1383, 122.3417), "course": 105, "length": 3.2},
-        {"id": "WP06", "end": (31.0933, 122.4083), "course": 128, "length": 4.4},
+        {"id": "WP03", "end": (37.791, -122.583), "course": 41, "length": 3.8},
+        {"id": "WP04", "end": (37.8077, -122.4617), "course": 80, "length": 5.8},
+        {"id": "WP05", "end": (37.7943, -122.3965), "course": 105, "length": 3.2},
+        {"id": "WP06", "end": (37.7493, -122.3233), "course": 128, "length": 4.4},
     ]})
     return view
 
@@ -1014,9 +1014,9 @@ def anchor_watch_plot():
     for i in range(25):
         angle = radians(-106+6*i)
         scale = .00049+.00004*sin(i)
-        track.append({"pos": (31+scale*cos(angle), 122+scale*1.16*sin(angle)),
+        track.append({"pos": (37.807+scale*cos(angle), -122.379+scale*1.27*sin(angle)),
                       "at": start+timedelta(minutes=i)})
-    view.set_data({"anchor": (31., 122.), "radius": 80, "track": track, "outside": False})
+    view.set_data({"anchor": (37.807, -122.379), "radius": 80, "track": track, "outside": False})
     return view
 
 

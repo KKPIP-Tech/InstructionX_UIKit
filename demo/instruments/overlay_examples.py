@@ -15,18 +15,18 @@ def vessel_target_layer():
     view.resize(720, 416)
     view.set_echo_frame({
         "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
-        "own": (30, 124), "intensity": [[0]*3 for _ in range(8)],
+        "own": (37.806, -122.377), "intensity": [[0]*3 for _ in range(8)],
         "valid": [[True]*3 for _ in range(8)],
     })
     layer = view.add_layer(VesselTargetLayer())
     layer.set_config(show_labels=True, vector_minutes=6)
     layer.set_targets({"source": "AIS", "tracks": [
-        {"id": "V17", "pos": (30.045, 124.046), "course": 317, "speed": 12, "age": 3, "state": "live"},
-        {"id": "V09", "pos": (29.943, 124.005), "course": 125, "speed": 9, "age": 4, "state": "live"},
+        {"id": "V17", "pos": (37.851, -122.327), "course": 317, "speed": 12, "age": 3, "state": "live"},
+        {"id": "V09", "pos": (37.749, -122.372), "course": 125, "speed": 9, "age": 4, "state": "live"},
     ]})
     layer.set_targets({"source": "TT", "tracks": [
-        {"id": "T3", "pos": (30.054, 123.944), "course": 270, "speed": 10, "age": 5, "state": "live"},
-        {"id": "T6", "pos": (29.966, 123.958), "age": 21, "state": "lost"},
+        {"id": "T3", "pos": (37.860, -122.438), "course": 270, "speed": 10, "age": 5, "state": "live"},
+        {"id": "T6", "pos": (37.772, -122.423), "age": 21, "state": "lost"},
     ]})
     return view
 
@@ -44,14 +44,14 @@ def bearing_range_tool():
     view.resize(720, 416)
     view.set_echo_frame({
         "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
-        "own": (30, 124), "intensity": [[0]*3 for _ in range(8)],
+        "own": (37.806, -122.377), "intensity": [[0]*3 for _ in range(8)],
         "valid": [[True]*3 for _ in range(8)],
     })
     tool = view.add_layer(BearingRangeTool())
     tool.set_config(angle_step=1, distance_step_nm=0.1, movable_origin=True)
     tool.set_data({"markers": [
-        {"id": "01", "origin": (30, 124), "bearing": 42, "radius": 3.6, "ref": "T"},
-        {"id": "02", "origin": (30, 124), "bearing": 252, "radius": 1.65, "ref": "T"},
+        {"id": "01", "origin": (37.806, -122.377), "bearing": 42, "radius": 3.6, "ref": "T"},
+        {"id": "02", "origin": (37.806, -122.377), "bearing": 252, "radius": 1.65, "ref": "T"},
     ]})
     return view
 
