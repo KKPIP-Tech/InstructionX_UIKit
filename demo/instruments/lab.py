@@ -35,6 +35,13 @@ class Lab:
         self.initial_config = dict(view.config())
         self.getter, self.setter = self._ports()
         self.initial = self.getter()
+        from .scenarios import alternatives
+        self.scenarios = alternatives(code, self.initial)
+        if self.scenarios:
+            self.choices = ComboBox(["基础样本", *(title for title, _ in self.scenarios)], parent=panel)
+            self.choices.setAccessibleName("选择模拟场景")
+            self.choices.currentIndexChanged.connect(self._scene)
+            panel.layout().addWidget(self.choices)
         self._keys = ("traffic",) if self.code == "R06" else tuple(view._fields)
         self.fields = ComboBox([view._name(k) for k in self._keys], parent=panel)
         self.fields.setAccessibleName("选择输入通道")
@@ -62,6 +69,15 @@ class Lab:
         from .overlays import sections_for
         self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
+
+    def _scene(self, index):
+        if not index:
+            self.restore()
+            return
+        title, changes = self.scenarios[index - 1]
+        self.setter(dict(self.initial) | changes)
+        self._load()
+        self.result.setText("已载入" + title + "。可继续逐项调整通道。")
 
     def _ports(self):
         if self.playback:
@@ -115,6 +131,9 @@ class Lab:
         self._load()
 
     def restore(self):
+        if self.scenarios:
+            with QSignalBlocker(self.choices):
+                self.choices.setCurrentIndex(0)
         if self.playback:
             self.playback.seek(0)
         else:

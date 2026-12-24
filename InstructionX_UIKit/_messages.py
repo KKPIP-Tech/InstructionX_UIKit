@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A09": ("飞行模式栏 FMA", "Flight mode annunciator"),
+    "instrument.A09.thrust": ("推力", "Thrust"),
+    "instrument.A09.lateral": ("横向", "Lateral"),
+    "instrument.A09.vertical": ("纵向", "Vertical"),
+    "instrument.A09.ap": ("自动驾驶", "Ap"),
+    "instrument.A09.lat_arm": ("横向预位", "Lat arm"),
+    "instrument.A09.vert_arm": ("纵向预位", "Vert arm"),
+    "instrument.A09.thrust_arm": ("推力预位", "Thrust arm"),
+    "instrument.engaged": ("生效", "Active"),
+    "instrument.armed": ("预位", "Armed"),
     "instrument.A08": ("飞行指引 FD", "Flight director"),
     "instrument.A08.pitch_cmd": ("指令俯仰", "Pitch cmd"),
     "instrument.A08.roll_cmd": ("指令滚转", "Roll cmd"),
