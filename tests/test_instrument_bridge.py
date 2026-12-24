@@ -227,7 +227,35 @@ def check_m22():
     print("[通过] M22 主机车钟应答")
 
 
+def check_m26():
+    page = _create("M26")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert "P1" in view._summary() and view._reading("滑油压力") == (380,"380 kPa",(250,500))
+    events = []
+    view.channel_selected.connect(events.append)
+    QTest.keyClick(view,Qt.Key_Down)
+    assert events == ["滑油温度"]
+    lab.choices.setCurrentIndex(1)
+    assert view._text("above") in view._reading("冷却液温度")[1]
+    lab.choices.setCurrentIndex(2)
+    assert view._reading("滑油压力")[0] is None and view._reading("滑油温度")[0] == 73
+    QTest.keyClick(view,Qt.Key_Return)
+    assert view._expanded
+    lab.choices.setCurrentIndex(3)
+    assert view._value("engine_id")=="ME2" and not view._expanded
+    assert view._reading("滑油温度") == (62,"62 °C",(50,82)) and "滑油压力" not in view._index
+    view.set_config(show_units=False, show_bounds=False)
+    assert view._reading("滑油温度")[1] == "62" and "50" not in view._summary()
+    delete(page)
+    print("[通过] M26 主机温压监视")
+
+
 def main():
+    check_m26()
     check_m22()
     check_m19()
     check_m17()
