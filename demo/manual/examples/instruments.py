@@ -1740,3 +1740,19 @@ def marine_switchboard():
     view.set_config(show_frequency=True, layout="split")
     view.set_frame(dict(generators=generators, buses=buses, tie="open"))
     return view
+
+
+def bilge_monitor():
+    """核对舱底积水、高水位开关和排水泵运行状态，识别泵运转后仍有积水的舱位。
+
+    点击舱位或用左右键切换查看。缺连续液位时仅保留开关与泵的回读，浏览不会启动排水。
+
+    只有高水位开关时仅显示离散状态。泵已启动不能直接解除高水位提示。
+    """
+    from InstructionX_UIKit.components import BilgeMonitor
+
+    view = BilgeMonitor()
+    view.resize(602, 300)
+    view.set_config(show_section=True, scale_cm=60, spaces=("ER1", "ER2"))
+    view.set_data(dict(space="ER1", high=True, level=42, pump="running", pump_fault=False))
+    return view

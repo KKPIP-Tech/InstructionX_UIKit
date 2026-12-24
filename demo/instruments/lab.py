@@ -76,6 +76,8 @@ class Lab:
             self.host = TargetHost(self, panel)
         elif code == "M23":
             view.shaft_selected.connect(self._device)
+        elif code == "M31":
+            view.space_selected.connect(self._device)
         elif code == "C09":
             from .timeline import TimelineHost
             self.host = TimelineHost(self)
