@@ -125,7 +125,31 @@ def check_a06():
     print("[通过] A06 垂直速度")
 
 
+def check_a04():
+    page = _create("A04")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view.display_mode() == "aircraft"
+    image = grab(view)
+    view.set_data({"turn_indication": .6, "slip": .4, "turn_rate": 1.8})
+    moved = grab(view)
+    assert image != moved
+    assert image.copy(50, 40, 300, 100) == moved.copy(50, 40, 300, 100)
+    view.set_data({"turn_indication": .6, "slip": Reading(.4, quality="invalid")})
+    assert view._value("slip") is None and view._value("turn_indication") == .6
+    assert view.display_mode() == "aircraft"
+    view.set_data({"turn_rate": -1.2})
+    assert view.display_mode() == "rate" and view._value("turn_rate") == -1.2
+    assert not grab(view).isNull()
+    delete(page)
+    print("[通过] A04 转弯协调仪")
+
+
 def main():
+    check_a04()
     check_a03()
     check_a06()
     check_a01()
