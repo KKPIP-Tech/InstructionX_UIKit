@@ -119,6 +119,10 @@ class ExternalView(Instrument):
         self._registration = registration
         self._surface_status = status
         self._surface_changed()
+        self._notify_surface()
+
+    def _notify_surface(self):
+        """向读屏和视口发布当前图面。同步图源可以等本轮请求结束后统一通知。"""
         self._accessible()
         self.update()
 

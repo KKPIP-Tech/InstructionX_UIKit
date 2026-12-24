@@ -3050,6 +3050,24 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
         if self._aligned and not self._details and self.isEnabled() and isinstance(self._surface, ProjectedScene):
             return self._surface
 
+    def _marks_key(self):
+        if self._projected_scene() is None:
+            return None
+        plate = (self._format("surface_id"), self._format("pose_at")) if self._read_registration else None
+        return plate, self._format("fov"), self._format("pitch"), self._format("roll")
+
+    def _marks_damage(self, before, after):
+        # 两帧均为已配准图面。中央基准线固定，只需更新读数格与可选的配准信息。
+        face, cells, wide = self._layout_scene()
+        dirty = QRegion()
+        if before[0] != after[0]:
+            plate = QRectF(face.x(), face.bottom()-54, face.width(), 54)
+            dirty |= QRegion(plate.adjusted(-2, -2, 2, 2).toAlignedRect())
+        for i, rect in enumerate(cells[int(wide):], start=1):
+            if before[i] != after[i]:
+                dirty |= QRegion(rect.adjusted(-2, -2, 2, 2).toAlignedRect())
+        return dirty
+
     def _scene_tint(self):
         return None
 
@@ -3149,12 +3167,19 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
 
     def _request(self):
         # 同步返回的新视景不会在中间等待态多发一对配准丢失、恢复事件。
+        previous = self._refreshing_scene
         self._refreshing_scene = True
         try:
             super()._request()
         finally:
-            self._refreshing_scene = False
-            self._surface_changed()
+            self._refreshing_scene = previous
+            if not previous:
+                self._surface_changed()
+                self._notify_surface()
+
+    def _notify_surface(self):
+        if not self._refreshing_scene:
+            super()._notify_surface()
 
     def _surface_changed(self):
         self._aligned = self._surface is not None and self._surface_status == "ok"
