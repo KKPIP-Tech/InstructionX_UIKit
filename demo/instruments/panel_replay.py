@@ -50,7 +50,9 @@ def _vessel(base):
 class _PanelReplay(Replay):
     def __init__(self, code, original):
         self.config = original.config()
-        self.steps = tuple((_vessel if code == "B03" else _flight)(original.frame()))
+        # 只用未附加历史序号的原始帧驱动连续输入，断流、迟到包仍由回放单独提供。
+        self.simulation_base = original.frame()
+        self.steps = tuple((_vessel if code == "B03" else _flight)(self.simulation_base))
         self.clock = ReplayClock()
         self.index = -1
 

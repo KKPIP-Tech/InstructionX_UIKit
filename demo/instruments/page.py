@@ -68,7 +68,8 @@ class Playback(QWidget):
 
     def _add_live(self, code, display, body):
         from .live import LiveBar
-        base = self.view.echo_frame() if self.scan else self.replay.steps[0].packet
+        base = self.view.echo_frame() if self.scan else getattr(
+            self.replay, "simulation_base", self.replay.steps[0].packet)
         if base.meta.sequence is not None:
             base = type(base)(dict(base))
         self.live = LiveBar.create(self, display, code, base, self._send_live)
