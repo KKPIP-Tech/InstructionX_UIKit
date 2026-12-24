@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from math import floor, hypot
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, Signal
@@ -10,7 +11,8 @@ from PySide6.QtGui import QPainterPath
 
 from .._instruments.model import FlightFrame, VesselFrame, TargetBatch, ViewState
 from .._instruments.base import DataInstrument
-from .._instruments.channels import finite, member, sequence
+from .._instruments.channels import finite, interval, member, sequence
+from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
 from .._instruments.echo import PolarView
 from .._instruments.geo import coordinates
@@ -20,7 +22,8 @@ from .._instruments.layers import LayerHost
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
 from ..theme import T
 from .flight_instruments import Airspeed, Attitude, BaroAltitude, Heading, TurnCoordinator, VerticalSpeed
-from .flight_instruments import FlightLegProgress
+from .flight_instruments import EngineCluster, FlightLegProgress
+from .instrument_controls import AlertList
 from .radar import WeatherRadar
 from .situational_displays import AviationMapView
 from .marine_instruments import Depth, MarineHeading, MarineSpeed, RateOfTurn, RudderAngle, SteeringMode
@@ -312,7 +315,6 @@ class _TrafficInput(DataInstrument):
     _fields = {"source":"str","traffic":"record[]"}
 
     def _rows(self):
-        from collections.abc import Mapping
         source = self._value("source",trusted=True)
         if not source or self.data().meta.source not in ("",source):
             return
@@ -683,3 +685,224 @@ class NavigationDisplay(Composite):
                     label(p,line(6.6),name+" · "+self._text("no_bearing")+" · "+(state or ""),
                           "instrument.draft","sm",align=Qt.AlignLeft)
                     break
+
+
+class EngineAlertDisplay(Composite):
+    """按发动机编号查看配置的两个量尺。告警沿用集中列表的外部事件和确认记录。"""
+
+    alert_selected = Signal(str,arguments=["event_id"])
+    _title = "B08"
+    _fields = {"engines": "A10", "phase": "str", "alerts": "C02"}
+    _parts_spec = {"engines":EngineCluster,"alerts":AlertList}
+    _defaults = {"engine_count":2,"primary":"N1","secondary":"EGT","limits":{},
+                 "ranges":{"n1":(0,110),"egt":(0,1000),"oil":(0,150)}}
+    _choices = {"primary":("N1","EGT","OIL"),"secondary":("N1","EGT","OIL")}
+    _limits = {"engine_count":(1,16)}
+    _preferred = (864,368)
+    _minimum = (304,348)
+
+    def __init__(self,parent=None,*,clock=None):
+        self._open_event = self._open_engine = None
+        super().__init__(parent,clock=clock)
+
+    def _validate_config(self,candidate):
+        if type(candidate["engine_count"]) is not int or candidate["primary"]==candidate["secondary"]:
+            raise ValueError("发动机数量为整数，主次通道须不同")
+        for name in ("limits","ranges"):
+            values = candidate[name]
+            if not isinstance(values,Mapping) or values.keys()-{"n1","egt","oil"} or not all(
+                    interval(item) for item in values.values()):
+                raise ValueError("需要各通道的递增区间")
+        if any(candidate[key].lower() not in candidate["ranges"] for key in ("primary","secondary")):
+            raise ValueError("显示通道须有量程")
+
+    def _configured(self,previous):
+        self._parts["engines"].set_config(limits=self._config["limits"],columns=self._config["engine_count"])
+        super()._configured(previous)
+
+    def _after_sync(self):
+        if self._open_engine not in self._parts["engines"]._index:
+            self._open_engine = None
+        if self._open_event not in self._parts["alerts"]._index:
+            self._open_event = None
+
+    def selected_alert(self) -> str | None:
+        """返回正在查看的事件号。它不表示事件已确认。"""
+        return self._parts["alerts"].selected_id()
+
+    def selected_engine(self) -> str | None:
+        """返回当前发动机编号。列重排时按编号保留选择。"""
+        return self._parts["engines"].selected_id()
+
+    def _event(self,key):
+        part = self._parts["alerts"]
+        if key in part._index:
+            part.set_selected_id(key)
+            self._open_event = key
+            self._accessible()
+            self.update()
+            self.alert_selected.emit(key)
+
+    def keyPressEvent(self,event):
+        key = event.key()
+        alerts,engines = self._parts["alerts"],self._parts["engines"]
+        if key in (Qt.Key_Up,Qt.Key_Down):
+            alerts._step(1 if key==Qt.Key_Down else -1)
+            self._open_event = None
+        elif key in (Qt.Key_Left,Qt.Key_Right):
+            engines._step(1 if key==Qt.Key_Right else -1)
+            self._open_engine = engines.selected_id() if self._open_engine else None
+        elif key in (Qt.Key_Return,Qt.Key_Enter) and not event.isAutoRepeat():
+            self._event(alerts.selected_id())
+            return
+        elif key in (Qt.Key_Space,Qt.Key_F2) and not event.isAutoRepeat():
+            self._open_engine = engines.selected_id() if not self._open_engine else None
+        elif key==Qt.Key_Escape:
+            self._open_event = self._open_engine = None
+        else:
+            return super().keyPressEvent(event)
+        self._accessible()
+        self.update()
+
+    def _layout(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap,gap,-gap,-gap)
+        if area.width()<610:
+            h = min(184,area.height()*.39)
+            return area.adjusted(0,h+gap,0,0),area.adjusted(0,0,0,h-area.height())
+        x = area.width()*.56
+        return area.adjusted(0,0,x-area.width()-gap,0),area.adjusted(x,0,0,0)
+
+    def _columns(self,area):
+        engines = self._parts["engines"]
+        keys = tuple(engines._index)
+        if not keys:
+            return {}
+        count = max(1,min(len(keys),int(area.width()/148),self._config["engine_count"]))
+        index = keys.index(engines.selected_id())
+        start = min(len(keys)-count,index//count*count)
+        w = area.width()/count
+        return {key:QRectF(area.left()+w*i+2,area.top(),w-4,area.height()-30)
+                for i,key in enumerate(keys[start:start+count])}
+
+    def _rows(self,area):
+        alerts = self._parts["alerts"]
+        keys = alerts._ordered()
+        if not keys:
+            return {}
+        line = min(32,area.height()*.22)
+        available = area.height()-line
+        capacity = min(len(keys),max(2,int(available/56)))
+        selected = keys.index(alerts.selected_id())
+        first = max(1,min(len(keys)-capacity+1,selected-capacity+2))
+        visible = keys[:1]+keys[first:first+capacity-1]
+        h = min(88,available/len(visible))
+        return {key:QRectF(area.left(),area.top()+line+h*i,area.width(),h) for i,key in enumerate(visible)}
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            engines,alerts = self._layout()
+            for key,box in self._columns(engines).items():
+                if box.contains(event.position()):
+                    self._parts["engines"].set_selected_id(key)
+                    self._open_engine = None if self._open_engine==key else key
+                    self._accessible()
+                    self.update()
+                    return
+            if (len(self._columns(engines))<len(self._parts["engines"]._index)
+                    and engines.contains(event.position()) and event.position().y()>=engines.bottom()-30):
+                self._parts["engines"]._step(-1 if event.position().x()<engines.center().x() else 1)
+                self._open_engine = None
+                self._accessible()
+                self.update()
+                return
+            part = self._parts["alerts"]
+            if (len(part._index)>len(self._rows(alerts)) and alerts.contains(event.position())
+                    and event.position().y()<alerts.top()+min(32,alerts.height()*.22)):
+                part._step(-1 if event.position().x()<alerts.right()-52 else 1)
+                self._open_event = None
+                self._accessible()
+                self.update()
+                return
+            for key,box in self._rows(alerts).items():
+                if box.contains(event.position()):
+                    self._event(key)
+                    return
+        super().mousePressEvent(event)
+
+    def _display_engine(self,p,box,key):
+        engine = self._parts["engines"]
+        w,h = box.width(),box.height()
+        active = engine.selected_id()==key
+        p.setBrush(ink("bg.muted" if active else "bg.base"))
+        p.setPen(pen("instrument.actual" if active else "border",1.5 if active else 1))
+        p.drawRoundedRect(box,T("radius.md"),T("radius.md"))
+        title = self._text("engine")+" "+key
+        label(p,QRectF(box.left(),box.top(),w,28),title,"text.primary","md",weight="semibold")
+        if self._open_engine==key:
+            height = (h-30)/3
+            for i,field in enumerate(("n1","egt","oil")):
+                a = self._config["limits"].get(field)
+                limits = f"{a[0]:g} – {a[1]:g}" if a else self._text("blank")
+                row = QRectF(box.x()+2,box.y()+28+i*height,w-4,height/2)
+                label(p,row,engine._name(field)+" · "+limits,"text.secondary","sm")
+                label(p,row.translated(0,height/2),engine._reading(key,field),"text.primary","sm",weight="semibold")
+            return
+        first,second = (self._config[k].lower() for k in ("primary","secondary"))
+        def trusted(field):
+            value,state = engine._at(key,field)
+            return value if state=="valid" else None
+        def limit(field):
+            return self._config["limits"].get(field,(None,None))[1]
+        r = max(1,min(w*.42,(h-86)*.56))
+        center = QPointF(box.center().x(),box.top()+35+(h-84)*.60)
+        gauge(p,center,r,trusted(first),*self._config["ranges"][first],limit=limit(first),start=-118,
+              sweep=236,count=20,major=4,zone=True)
+        label(p,QRectF(box.x(),center.y()-15,w,26),engine._reading(key,first),"text.primary",
+              "title.lg" if r>80 else "md",weight="semibold")
+        label(p,QRectF(box.x(),center.y()+9,w,18),self._text("channel."+first,first.upper()),"text.secondary","sm")
+        row = QRectF(box.left()+12,box.bottom()-49,w-24,24)
+        label(p,row.adjusted(0,0,-(w-24)*.66,0),self._text("channel."+second,second.upper()),
+              "text.secondary","sm",align=Qt.AlignLeft)
+        label(p,row.adjusted((w-24)*.34,0,0,0),engine._reading(key,second),"text.primary",
+              "sm",align=Qt.AlignRight,weight="medium")
+        rail(p,QRectF(row.left(),box.bottom()-19,row.width(),7),trusted(second),
+             *self._config["ranges"][second],filled=True,limit=limit(second))
+
+    def _draw(self,p,area):
+        engine,alerts = self._layout()
+        block = self._parts["engines"]
+        if not block._index:
+            label(p,engine,self._text(self.quality("engines") if self.quality("engines")!="valid" else "empty"),
+                  "text.secondary")
+        for key,box in self._columns(engine).items():
+            self._display_engine(p,box,key)
+        phase = self._name("phase")+"   "+self._format("phase")
+        if len(block._index)!=self._config["engine_count"]:
+            phase += f'   ·   {len(block._index)} / {self._config["engine_count"]}'
+        if len(self._columns(engine))<len(block._index):
+            index = tuple(block._index).index(block.selected_id())+1
+            phase = f"‹      {phase}   ·   {index}/{len(block._index)}      ›"
+        label(p,QRectF(engine.left(),engine.bottom()-30,engine.width(),30),phase,"text.secondary","sm")
+        a = self._parts["alerts"]
+        title = QRectF(alerts.left(),alerts.top(),alerts.width(),min(32,alerts.height()*.22))
+        label(p,title,self._name("alerts")+"   "+str(len(a._index)),"text.primary","md",align=Qt.AlignLeft,
+              weight="semibold")
+        if not a._index:
+            state = a._summary() if self.quality("alerts")=="valid" else self._text(self.quality("alerts"))
+            label(p,alerts,state,"text.secondary")
+        for key,row in self._rows(alerts).items():
+            if key==a.selected_id():
+                p.fillRect(row,ink("primary.subtle"))
+            if self._open_event==key:
+                row = row.adjusted(8,0,-8,0)
+                top = row.adjusted(0,0,0,-row.height()/2)
+                label(p,top," · ".join((key,a._row_text(key,"source"),a._row_text(key,"title"))),
+                      "text.primary","sm",align=Qt.AlignLeft,weight="medium")
+                stamps = (a._timestamp(key,"raised"),a._timestamp(key,"ack"),a._timestamp(key,"cleared"))
+                label(p,top.translated(0,top.height()),"  ·  ".join(stamps),"text.secondary","sm",align=Qt.AlignLeft)
+            else:
+                a._draw_row(p,row.adjusted(3,0,-4,0),key,key==a.selected_id())
+        if len(a._index)>len(self._rows(alerts)):
+            idx = a._ordered().index(a.selected_id())+1
+            label(p,title,f"‹  {idx}/{len(a._index)}  ›","text.secondary","sm",align=Qt.AlignRight)

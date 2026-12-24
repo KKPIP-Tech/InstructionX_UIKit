@@ -1331,3 +1331,30 @@ def navigation_display():
     view.set_frame(dict(map_data=nav,leg=leg,heading=dict(heading=70,reference="T"),radar=wx,
                         traffic=reports,waypoint_ids=["AZURE","BIRCH","CEDAR"]))
     return view
+
+
+def engine_alert_display():
+    """按发动机编号比较推力相关转速和温度，结合运行阶段查看外部告警及确认情况。
+
+    点表盘或用左右键选发动机，空格看限制。用上下键选择告警，回车打开记录，Esc 收起。
+
+    首行固定最高优先事件。打开记录不代表确认或解除。限制与告警均由 Demo 输入。
+    """
+    from datetime import datetime, timezone, timedelta
+    from InstructionX_UIKit.components import EngineAlertDisplay
+
+    view = EngineAlertDisplay()
+    view.resize(864,368)
+    view.set_config(engine_count=2,primary="N1",secondary="EGT",
+                    limits={"n1":(0,96),"egt":(0,780),"oil":(38,88)})
+    at = datetime(2026,4,18,8,20,tzinfo=timezone.utc)
+    pair = dict(ids=["L","R"],n1=[82.5,81.7],egt=[684,692],oil=[58,56],phase="CLB")
+    events = [
+        dict(id="A24",source="PACK 1",level="caution",title="一号引气通道",raised=at,
+             ack=at+timedelta(seconds=5),state="active"),
+        dict(id="W13",source="ENG 2",level="warning",title="二号滑油压力信号",
+             raised=at+timedelta(seconds=10),state="active"),
+        dict(id="I07",source="ICE",level="info",title="防冰已接通",raised=at,
+             ack=at,cleared=at+timedelta(seconds=21),state="cleared")]
+    view.set_frame(dict(engines=pair,phase="CLB",alerts=dict(events=events)))
+    return view

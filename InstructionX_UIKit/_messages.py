@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B08": ("发动机与机组告警显示", "Engine and crew alerts"),
+    "instrument.B08.engines": ("发动机", "Engines"),
+    "instrument.B08.phase": ("运行阶段", "Phase"),
+    "instrument.B08.alerts": ("机组告警", "Alerts"),
     "instrument.B04": ("导航显示 ND", "Navigation display"),
     "instrument.B04.map_data": ("航线", "Map data"),
     "instrument.B04.leg": ("活动航段", "Leg"),
