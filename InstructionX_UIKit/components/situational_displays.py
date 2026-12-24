@@ -962,13 +962,14 @@ class NauticalChartView(MapView):
 
     def _chart_key(self):
         if (self._details or self._origin is not None or self._registration is None
-                or self._surface is None or self._own() is None or not self._running()):
+                or self._surface is None or self._own() is None or not self._running()
+                or len(sequence(self._value("route", trusted=True))) > 4096):
             return None
         layers = self._layer_key()
         if layers is None:
             return None
         return (self.size(), self.devicePixelRatioF(), self.hasFocus(), self.isEnabled(),
-                self._surface.cacheKey(), self._route(), self._own(), self._inspected,
+                self._surface.cacheKey(), self._registration, self._route(), self._own(), self._inspected,
                 self._heading(), self._footer(), layers)
 
     def _update_data(self):
@@ -1188,7 +1189,32 @@ class NauticalChartView(MapView):
             return "  ".join(coordinates(self,pt,"dm")) if pt else self._text("blank")
         return super()._format(field)
 
-    def _annotations(self,p):
+    def _surface_changed(self):
+        self._painted_map = None
+        self._static.clear()
+        super()._surface_changed()
+
+    def _base_map(self, p, face):
+        if (self._painted_map is None or self._origin is not None or self._surface is None
+                or self._registration is None or len(sequence(self._value("route", trusted=True))) > 4096
+                or any(getattr(layer, "_base_layer", False) for layer in self.layers())):
+            self._static.clear()
+            return super()._base_map(p, face)
+        # 只留一张按设备像素绘制的底图。航向、选中点和交通目标都在此层之上。
+        key = (self._surface.cacheKey(), self._registration, self._route())
+        self._static.base(p, self, key, lambda painter: MapView._base_map(self, painter, face))
+
+    def _draw_visible(self, p, area, region):
+        # 仅船艏旋转、且更新矩形不碰标题、指北针与标尺时，省去这些区域的排版。
+        if region is not None and self._painted_map is not None:
+            face = self._face()
+            box = QRectF(region.boundingRect())
+            if face.adjusted(0, 56, 0, -46).contains(box):
+                self._draw_map(p, face)
+                return
+        self._draw(p, area)
+
+    def _route_marks(self,p):
         route = self._route()
         prev = None
         for i,pt in enumerate(route):
@@ -1203,6 +1229,8 @@ class NauticalChartView(MapView):
                 if self.width()>=520:
                     label(p,QRectF(pos.x()+6,pos.y()-22,34,22),f"{i+1:02d}","text.primary","sm",weight="medium")
             prev = pos
+
+    def _annotations(self,p):
         own = self._screen(self._own())
         if own is not None:
             p.setBrush(ink("bg.elevated",.88))

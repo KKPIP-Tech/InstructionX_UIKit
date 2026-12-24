@@ -290,10 +290,7 @@ class MapView(LayerHost, ExternalView):
     def _annotations(self, p):
         pass
 
-    def _draw(self, p, area):
-        face = self._face()
-        if face.isEmpty():
-            return
+    def _base_map(self, p, face):
         p.fillRect(face, ink("bg.muted"))
         p.fillRect(face, QBrush(ink("instrument.uncovered",.46),Qt.BDiagPattern))
         with clipped(p,face):
@@ -308,6 +305,17 @@ class MapView(LayerHost, ExternalView):
                                 layer._paint(p)
                             finally:
                                 p.restore()
+                    self._route_marks(p)
+
+    def _route_marks(self, p):
+        """在底图之上、本船和地理叠层之下绘制可复用的航线。"""
+
+    def _draw_map(self, p, face):
+        self._base_map(p, face)
+        with clipped(p, face):
+            p.translate(self._offset)
+            if self._surface is not None:
+                with clipped(p, self._coverage):
                     self._annotations(p)
                     for layer in self.layers():
                         if layer._visible and not getattr(layer,"_base_layer",False):
@@ -318,6 +326,12 @@ class MapView(LayerHost, ExternalView):
                                 p.restore()
             else:
                 label(p,face,self._status(),"text.primary","title.sm",weight="medium")
+
+    def _draw(self, p, area):
+        face = self._face()
+        if face.isEmpty():
+            return
+        self._draw_map(p, face)
         label(p,QRectF(10,2,area.width()-20,32),self._heading(),"text.primary","md",
               align=Qt.AlignLeft,weight="semibold")
         label(p,QRectF(10,area.bottom()-34,area.width()-20,32),self._footer(),
