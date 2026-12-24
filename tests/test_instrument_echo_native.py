@@ -186,6 +186,71 @@ def check_integration(app):
         print("[通过]", code, "原生窗口和软件对照、切片、量程、详情、清空与回退")
 
 
+def check_navigation(app):
+    """比较同一视口、底图和各类缺省值，只有口径一致的气象叠层才能出现。"""
+    from unittest.mock import patch
+    from demo.manual.examples.instruments import navigation_display
+    from demo.instruments.scans import weather
+    from InstructionX_UIKit.components import EchoFrame, FrameMeta
+
+    expected = {}
+    for backend in ("raster", "auto"):
+        with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND=backend):
+            w = navigation_display()
+        passive(w)
+        w.setWindowFlag(Qt.FramelessWindowHint)
+        w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+        w.setScreen(app.primaryScreen())
+        w.resize(947, 511)
+        w.show()
+        assert QTest.qWaitForWindowExposed(w, 4000)
+        view = w.instrument("map_data")
+        base = w.frame()
+        for step in range(11):
+            if step == 0:
+                ThemeManager.instance().set_mode("dark")
+            elif step == 1:
+                w.set_frame(dict(base, radar=dict(weather(), range=18)))
+            elif step == 2:
+                w.set_config(orientation="north_up")
+            elif step == 3:
+                w.set_config(range_nm=12)
+            elif step == 4:
+                w.set_config(show_weather=False)
+            elif step == 5:
+                w.set_config(show_weather=True)
+                w.set_frame(dict(base, map_data=dict(base["map_data"], surface_id="empty")))
+            elif step == 6:
+                w.set_frame(dict(base, radar=None))
+            elif step == 7:
+                w.set_frame(base)
+                ThemeManager.instance().set_mode("light")
+            elif step == 8:
+                w.resize(525, 322)
+            elif step == 9:
+                w.set_frame(dict(base, heading=None))
+            else:
+                expired = EchoFrame(base["radar"], meta=FrameMeta(quality="stale"))
+                w.set_frame(dict(base, radar=expired))
+            app.processEvents()
+            QTest.qWait(85)
+            assert w._available("radar") == (step not in (4, 6, 9, 10)), step
+            assert (view.map_transform() is None) == (step == 5), step
+            img = _client(w)
+            rgb = pixels(img).view(np.uint8).reshape(img.height(), img.width(), 4)[:, :, :3]
+            if backend == "raster":
+                expected[step] = rgb.copy()
+                assert view._viewport is None
+            else:
+                assert view._viewport is not None and not view._viewport._failed
+                assert (view._viewport._state.uploaded is not None) == w._available("radar")
+                diff = abs(rgb.astype(int)-expected[step]).max(axis=2)
+                assert diff.mean() < 1.5 and (diff > 40).mean() < .01, (
+                    step, diff.mean(), (diff > 40).mean())
+        dispose(w)
+    print("[通过] B04 气象叠层、无覆盖、过期撤图、混合方向和两种面板宽度")
+
+
 if __name__ == "__main__":
     with checked_callbacks():
         app = QApplication([])
@@ -193,3 +258,4 @@ if __name__ == "__main__":
         ThemeManager.instance().apply(app)
         check_projection(app)
         check_integration(app)
+        check_navigation(app)
