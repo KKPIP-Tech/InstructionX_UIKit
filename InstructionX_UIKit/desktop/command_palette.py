@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 
+from ..i18n import bind_text
 from .commands import CommandRegistry, CommandSpec
 
 __all__ = ["CommandPalette"]
@@ -31,18 +32,19 @@ class CommandPalette(QDialog):
             raise TypeError("CommandPalette 的 registry 必须是 CommandRegistry")
         super().__init__(parent, Qt.Tool | Qt.WindowTitleHint)
         self.setModal(False)
-        self.setWindowTitle("命令面板")
+        bind_text(self, "commands.title", "windowTitle")
         self.setMinimumWidth(420)
         self._registry = registry
 
-        self._title = QLabel("命令", self)
+        self._title = QLabel(self)
+        bind_text(self._title, "commands.label")
         set_property(self._title, "role", "tertiary")
         set_font(self._title, "sm", "semibold")
         self._search = QLineEdit(self)
-        self._search.setAccessibleName("命令搜索")
-        self._search.setPlaceholderText("搜索命令…")
+        bind_text(self._search, "commands.search_name", "accessibleName")
+        bind_text(self._search, "commands.search", "placeholderText")
         self._results = QListWidget(self)
-        self._results.setAccessibleName("命令结果")
+        bind_text(self._results, "commands.results", "accessibleName")
         self._results.setUniformItemSizes(True)
         self._results.itemActivated.connect(self._on_item_activated)
         self._search.textChanged.connect(self._refresh_results)

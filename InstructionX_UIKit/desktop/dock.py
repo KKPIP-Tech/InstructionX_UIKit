@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, set_font, set_property
+from ..i18n import bind_text, tr, watch
 from ._window_geometry import restore_client_geometry
 from .screen_adaptation import set_screen_adaptation
 from .layout import _DOCK_STATE_LIMIT, PanelPlacement, WorkspaceLayout
@@ -102,15 +103,22 @@ class MissingDockPanel(QFrame):
             T("space.6"), T("space.6"), T("space.6"), T("space.6")
         )
         root.setSpacing(T("space.2"))
-        title = QLabel("面板不可用", self)
+        title = QLabel(self)
+        bind_text(title, "dock.unavailable")
         set_font(title, "md", "semibold")
         root.addWidget(title)
-        detail = QLabel(f"未找到面板: {self._panel_id}", self)
+        self._detail = detail = QLabel(self)
+        detail.setTextFormat(Qt.PlainText)
+        self._retranslate()
+        watch(self)
         set_property(detail, "role", "tertiary")
         set_font(detail, "sm")
         detail.setWordWrap(True)
         root.addWidget(detail)
         root.addStretch(1)
+
+    def _retranslate(self):
+        self._detail.setText(tr(self, "dock.missing_detail", panel_id=self._panel_id))
 
     @property
     def panel_id(self) -> str:
@@ -139,13 +147,15 @@ class _AutoHideTitleBar(QFrame):
         layout.setContentsMargins(T("space.2"), 0, T("space.2"), 0)
         layout.setSpacing(T("space.1"))
         label = QLabel(title, self)
+        if parent is not None:
+            parent.windowTitleChanged.connect(label.setText)
         label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         set_font(label, "sm", "semibold")
         layout.addWidget(label)
         pin = QToolButton(self)
-        pin.setText("固定")
-        pin.setToolTip("固定面板")
-        pin.setAccessibleName("固定面板")
+        bind_text(pin, "dock.pin")
+        bind_text(pin, "dock.pin_name", "toolTip")
+        bind_text(pin, "dock.pin_name", "accessibleName")
         pin.setAutoRaise(True)
         pin.clicked.connect(self.pin_requested)
         layout.addWidget(pin)
@@ -241,6 +251,9 @@ class AutoHideDockWidget(QDockWidget):
             elif event.type() == QEvent.Leave:
                 self._hide_timer.start()
         return super().eventFilter(watched, event)
+
+    def _update_missing_title(self):
+        self.setWindowTitle(tr(self, "dock.missing_title", panel_id=self.objectName()))
 
     def _install_title_bar(self) -> None:
         if self._title_bar is not None:
@@ -816,7 +829,7 @@ class DockManager(QWidget):
             dock = self.panel(placement.panel_id)
             missing = dock is None
             if dock is None:
-                diagnostics.append(f"面板不存在: {placement.panel_id}")
+                diagnostics.append(tr(self, "dock.unknown", panel_id=placement.panel_id))
                 if show_missing:
                     dock = self._add_missing_panel(placement)
                 if dock is None:
@@ -834,7 +847,7 @@ class DockManager(QWidget):
                         dock.setVisible(placement.visible)
                         continue
                     diagnostics.append(
-                        f"Dock 不支持布局区域: {placement.panel_id}/{placement.area}"
+                        tr(self, "dock.area", panel_id=placement.panel_id, area=placement.area)
                     )
                     continue
                 self._host.addDockWidget(qt_area, dock)
@@ -849,17 +862,17 @@ class DockManager(QWidget):
             if isinstance(operations, (str, bytes, bytearray)) or not isinstance(
                 operations, Sequence
             ):
-                diagnostics.append("布局拆分 operations 不是数组")
+                diagnostics.append(tr(self, "dock.operations"))
             else:
                 for index, raw_operation in enumerate(operations):
                     if not isinstance(raw_operation, Mapping):
-                        diagnostics.append(f"布局拆分 {index} 不是对象")
+                        diagnostics.append(tr(self, "dock.split_object", index=index))
                         continue
                     panel_id = str(raw_operation.get("panel_id", "")).strip()
                     target_id = str(raw_operation.get("target_id", "")).strip()
                     orientation = raw_operation.get("orientation", "horizontal")
                     if not panel_id or not target_id:
-                        diagnostics.append(f"布局拆分 {index} 缺少面板 ID")
+                        diagnostics.append(tr(self, "dock.split_id", index=index))
                         continue
                     try:
                         if not self._split_panel(
@@ -869,10 +882,10 @@ class DockManager(QWidget):
                             record=True,
                         ):
                             diagnostics.append(
-                                f"布局拆分面板不存在或不可拆分: {panel_id}/{target_id}"
+                                tr(self, "dock.split_missing", panel_id=panel_id, target_id=target_id)
                             )
                     except ValueError as exc:
-                        diagnostics.append(f"布局拆分 {index} 无效: {exc}")
+                        diagnostics.append(tr(self, "dock.split_error", index=index, error=exc))
         # 先恢复拆分区域，再恢复每个区域内部的标签，避免标签被二次拆走。
         for docks in tab_groups.values():
             if len(docks) < 2:
@@ -885,7 +898,7 @@ class DockManager(QWidget):
         active_panel = layout.active_panel
         if active_panel is not None:
             if self.panel(active_panel) is None:
-                diagnostics.append(f"活动面板不存在: {active_panel}")
+                diagnostics.append(tr(self, "dock.active_missing", panel_id=active_panel))
             else:
                 self._set_active_panel(active_panel)
         return tuple(diagnostics)
@@ -915,7 +928,7 @@ class DockManager(QWidget):
         area = placement.area if placement.area in _AREAS else "left"
         spec = DockPanelSpec(
             panel_id=placement.panel_id,
-            title=f"缺失面板: {placement.panel_id}",
+            title=tr(self._host, "dock.missing_title", panel_id=placement.panel_id) or placement.panel_id,
             owner="missing",
             area=area,
             panel_type=placement.panel_type,
@@ -924,6 +937,8 @@ class DockManager(QWidget):
         )
         dock = self.add_panel(spec, MissingDockPanel(placement.panel_id))
         self._missing_panel_ids.add(placement.panel_id)
+        dock._update_missing_title()
+        watch(dock, "_update_missing_title")
         return dock
 
     def _tab_group(self, dock: QDockWidget) -> str | None:
@@ -933,8 +948,7 @@ class DockManager(QWidget):
         ids = sorted([dock.objectName(), *(item.objectName() for item in tabbed)])
         return "tab:" + ",".join(ids)
 
-    @staticmethod
-    def _orientation(orientation: str | Qt.Orientation) -> Qt.Orientation:
+    def _orientation(self, orientation: str | Qt.Orientation) -> Qt.Orientation:
         if isinstance(orientation, str):
             normalized = orientation.strip().lower()
             if normalized == "horizontal":
@@ -943,4 +957,4 @@ class DockManager(QWidget):
                 return Qt.Vertical
         elif orientation in (Qt.Horizontal, Qt.Vertical):
             return orientation
-        raise ValueError("拆分方向必须是 horizontal、vertical 或 Qt 方向")
+        raise ValueError(tr(self, "dock.orientation"))

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from ..i18n import bind_default, bind_text, default_text
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
@@ -48,8 +49,8 @@ class BottomPanel(QFrame):
         set_font(self._title_label, "sm", "semibold")
         header.addWidget(self._title_label, 1)
         self._hide_button = QToolButton(self._header)
-        self._hide_button.setText("隐藏")
-        self._hide_button.setAccessibleName("隐藏底部面板")
+        bind_text(self._hide_button, "bottom_panel.hide")
+        bind_text(self._hide_button, "bottom_panel.hide_name", "accessibleName")
         self._hide_button.clicked.connect(self.hide_panel)
         header.addWidget(self._hide_button, 0)
         root.addWidget(self._header)
@@ -75,7 +76,7 @@ class BottomPanel(QFrame):
     def set_title(self, title: str) -> None:
         """设置面板标题，空标题且不可关闭时隐藏标题栏。"""
         self._title_label.setText(str(title))
-        self.setAccessibleName(str(title) or "底部面板")
+        bind_default(self, str(title) or default_text("bottom_panel.name"), "accessibleName")
         self._update_header_visibility()
 
     def is_closable(self) -> bool:

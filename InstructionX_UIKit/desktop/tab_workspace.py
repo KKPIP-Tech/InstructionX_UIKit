@@ -6,6 +6,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QTabWidget, QWidget
 
+from ..i18n import bind_text
 from .._tab_bar import _TabBar, _set_tab_text, _set_tabs_closable
 
 __all__ = ["TabWorkspace"]
@@ -29,7 +30,7 @@ class TabWorkspace(QTabWidget):
     ) -> None:
         super().__init__(parent)
         self.setTabBar(_TabBar(self))
-        self.setAccessibleName("标签工作区")
+        bind_text(self, "tabs.workspace", "accessibleName")
         self._closable = bool(closable)
         self._movable = bool(movable)
         self.setTabsClosable(self._closable)
