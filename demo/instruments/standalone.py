@@ -18,8 +18,9 @@ from . import motion, preview
 class LiveExample(QWidget):
     """独立的演示时钟。接入设备时可将发布函数直接连接到自己的数据源。"""
 
-    def __init__(self, view, build, interval, publish, *, animate_flow=False):
+    def __init__(self, view, build, interval, publish, *, animate_flow=False, history=False):
         super().__init__()
+        self.history = history
         self.animate_flow = animate_flow
         self.view, self.build, self.publish = view, build, publish
         self.seconds = 0.
@@ -40,6 +41,8 @@ class LiveExample(QWidget):
         body.addLayout(row)
         self.resize(max(520, view.width()+32), view.height()+80)
         body.addWidget(view, 1)
+        if history:
+            self.rate.setAccessibleName("历史回放速度")
         self.sync()
 
     def toggle(self):
@@ -53,7 +56,10 @@ class LiveExample(QWidget):
         self.refresh()
 
     def sync(self):
-        self.play.setText("暂停模拟" if self.playing else "继续模拟")
+        if self.history:
+            self.play.setText("暂停历史回放" if self.playing else "继续历史回放")
+        else:
+            self.play.setText("暂停模拟" if self.playing else "继续模拟")
         self.stamp = monotonic()
         active = self.playing and self.isVisible() and not self.isMinimized()
         if self.animate_flow:
@@ -223,8 +229,16 @@ def live_source(factory):
         if code != "M30":
             setup += ['if hasattr(view, "set_reduced_motion"):', "    view.set_reduced_motion(True)"]
     shared.append(getsource(LiveExample).rstrip())
-    extra = ", animate_flow=True" if code == "M30" else ""
-    setup += [f"window = LiveExample(view, build, interval, publish{extra})", "return window"]
+    extra = {"M30": ", animate_flow=True", "R10": ", history=True"}.get(code, "")
+    setup.append(f"window = LiveExample(view, build, interval, publish{extra})")
+    if code == "R10":
+        setup += ["layer = view.layers()[-1]", "",
+                  "def inspect_time():",
+                  "    window.seconds = 2.*layer.product_times().index(layer.selected_time())",
+                  "    window.playing = False",
+                  "    window.sync()", "",
+                  "layer.product_selected.connect(inspect_time)"]
+    setup.append("return window")
     shared.append("def run_example(view):\n"+indent("\n".join(setup), "    "))
     body = "\n\n\n".join(shared)
     return "# 连续输入由本示例模拟，不能用于导航。\n"+_imports(body)+"\n\n\n"+body

@@ -34,8 +34,9 @@ class LiveBar(QWidget):
             bar._flow = True
         return bar
 
-    def __init__(self, parent, view, build, interval, publish):
+    def __init__(self, parent, view, build, interval, publish, *, history=False):
         super().__init__(parent)
+        self._history = history
         self.view = view
         self._build, self._publish = build, publish
         self._timer = QTimer(self, interval=interval, timerType=Qt.PreciseTimer)
@@ -72,7 +73,17 @@ class LiveBar(QWidget):
         body.setContentsMargins(0, 0, 0, 0)
         body.addWidget(flow_row(self.toggle, self.restart, self.rate, self.status))
         ThemeManager.instance().theme_changed.connect(self._icons)
+        if history:
+            self.rate.setAccessibleName("历史回放速度")
+            self.restart.setToolTip("回到首个历史时次")
+            view.layers()[-1].product_selected.connect(self._selected_product)
         self._sync()
+
+    def _selected_product(self):
+        layer = self.view.layers()[-1]
+        self.seconds = 2.*layer.product_times().index(layer.selected_time())
+        self.pause()
+        self._time()
 
     def _icons(self):
         color = T("color.primary")
@@ -81,7 +92,10 @@ class LiveBar(QWidget):
 
     def _sync(self):
         self._icons()
-        self.toggle.setText("暂停模拟" if self.running else ("启动模拟" if self.manual else "继续模拟"))
+        if self._history:
+            self.toggle.setText("暂停回放" if self.running else "继续回放")
+        else:
+            self.toggle.setText("暂停模拟" if self.running else ("启动模拟" if self.manual else "继续模拟"))
         self._last_second = -1
         self._time()
         if not self.manual:
@@ -96,7 +110,7 @@ class LiveBar(QWidget):
         if self.manual:
             self.status.setText("模拟已停止")
             return
-        state = "实时模拟" if self.running else "已暂停"
+        state = ("历史回放" if self._history else "实时模拟") if self.running else "已暂停"
         self.status.setText(f"{state}   {whole//60:02d}:{whole%60:02d}")
 
     def _toggle(self):

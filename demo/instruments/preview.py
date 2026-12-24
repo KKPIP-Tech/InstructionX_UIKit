@@ -117,7 +117,7 @@ def window(key, view, *, parent=None):
             sweep.advance(live.seconds)
     if code != "M30" and hasattr(view, "set_reduced_motion"):
         view.set_reduced_motion(True)
-    live = LiveBar(host, view, build, interval, publish)
+    live = LiveBar(host, view, build, interval, publish, history=code == "R10")
     live._flow = code == "M30"
     body.addWidget(view, 1)
     body.insertWidget(0 if parent is None else 1, live)
