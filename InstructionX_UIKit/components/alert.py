@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..i18n import bind_text
+from ..i18n import bind_text, tr, watch
 from ..theme import T, ThemeManager, set_property
 from shiboken6 import isValid as _shiboken_is_valid
 
@@ -112,7 +112,7 @@ def _close_icon(d: int = 12) -> QIcon:
     return QIcon(pm)
 
 
-def _type_icon(kind: str, color: str, d: int = ICON_D) -> QPixmap:
+def _type_icon(kind: str, color: str, d: int = ICON_D, *, context=None) -> QPixmap:
     """绘制 ``d`` × ``d`` 圆形类型图标（填充色 + 反白符号）。
 
     以 18px 为设计基准等比缩放：调用方只传边长，不传内部坐标。
@@ -152,7 +152,7 @@ def _type_icon(kind: str, color: str, d: int = ICON_D) -> QPixmap:
         painter.setFont(font)
         painter.setPen(on)
         painter.drawText(pm.rect(), Qt.AlignCenter,
-                         "i" if kind == "info" else "!")
+                         tr(context, "feedback.info_symbol" if kind == "info" else "feedback.warning_symbol"))
     painter.end()
     return pm
 
@@ -236,6 +236,7 @@ class Alert(QFrame):
         self._layout.addWidget(self._close, 0, Qt.AlignVCenter)
 
         _connect_theme(self, self._reload_style)
+        watch(self)
         self.set_type(type)
         # 先按当前宽度铺一次文本：只依赖 resizeEvent 的话，一个从不被
         # resize 的实例（例如直接 addWidget 进未激活的布局）描述会是空的
@@ -355,6 +356,9 @@ class Alert(QFrame):
                 "warning": T("color.warning.subtle"),
                 "error": T("color.danger.subtle")}[self._type]
 
+    def _retranslate(self):
+        self._icon.setPixmap(_type_icon(self._type, self._main_color(), context=self))
+
     def _reload_style(self) -> None:
         c = lambda k: T(f"color.{k}")  # noqa: E731
         main = self._main_color()
@@ -401,6 +405,6 @@ QToolButton[uikAl="close"]:hover {{
 }}
 QToolButton[uikAl="close"]:disabled {{ color: {c('text.disabled')}; }}
 """)
-        self._icon.setPixmap(_type_icon(self._type, main))
+        self._retranslate()
         self._close.setIcon(_close_icon())
         self._sync_align()

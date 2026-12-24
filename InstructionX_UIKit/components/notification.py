@@ -20,6 +20,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import watch
 from ..theme import T, ThemeManager
 from ._popup_stack import PopupStackEntry, WRAP_FLAGS
 from .alert import ICON_D, ICON_GAP, _close_icon, _type_icon
@@ -140,6 +141,7 @@ class Notification(QWidget):
 
         self._stack_entry = PopupStackEntry(self)
         ThemeManager.instance().theme_changed.connect(self.update)
+        watch(self, "update")
 
     # -- 静态管理器 API ---------------------------------------------------
     @staticmethod
@@ -291,7 +293,7 @@ class Notification(QWidget):
         painter.setPen(pen)
         painter.drawPath(path)
         # 图标与关闭按钮在标题首行居中。
-        pm = _type_icon(self._type, self._main_color())
+        pm = _type_icon(self._type, self._main_color(), context=self)
         painter.drawPixmap(_PAD, self._icon_y, pm)
         # 标题 / 正文
         painter.setFont(self._title_font)

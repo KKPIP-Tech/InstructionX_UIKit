@@ -270,7 +270,7 @@ class TracePaint:
         sides = (self._track.right() - rect.right() - gap, rect.left() - self._track.left() - gap)
         options = [tag, ""]
         if cost and self._track.width() > 300:
-            options.insert(0, f"{tag} · {_cost(self, cost, self.cost_unit)}")
+            options.insert(0, tr(self, "trace.tag_cost", tag=tag, cost=_cost(self, cost, self.cost_unit)))
         for label in options:
             tw = p.fontMetrics().horizontalAdvance(label)
             length = tw + badge_width + (gap if badge and tw else 0)

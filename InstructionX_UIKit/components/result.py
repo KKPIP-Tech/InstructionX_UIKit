@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr, watch
 from ..theme import T, set_font, set_property
 from ..tokens import TokenState
 from .dialog import _connect_theme, body_font, wrap_text
@@ -53,6 +54,7 @@ class _ResultIcon(QWidget):
         super().__init__(parent)
         self._status = status
         self.setFixedSize(_ICON_SIDE, _ICON_SIDE)
+        watch(self, "update")
         _connect_theme(self.update)
 
     def set_status(self, status: str) -> None:
@@ -73,7 +75,7 @@ class _ResultIcon(QWidget):
             painter.setPen(QColor(c("text.tertiary")))
             painter.setFont(TokenState.instance().font("title.lg", "bold"))
             painter.drawText(QRectF(cx - r, cy - r, r * 2, r * 2),
-                             Qt.AlignCenter, "404")
+                             Qt.AlignCenter, tr(self, "result.status_code"))
             painter.end()
             return
         main = {"success": c("success"), "error": c("danger"),
@@ -109,7 +111,8 @@ class _ResultIcon(QWidget):
             painter.setPen(on)
             painter.drawText(QRectF(cx - r, cy - r, r * 2, r * 2),
                              Qt.AlignCenter,
-                             "i" if self._status == "info" else "!")
+                             tr(self, "feedback.info_symbol" if self._status == "info"
+                                else "feedback.warning_symbol"))
         painter.end()
 
 
