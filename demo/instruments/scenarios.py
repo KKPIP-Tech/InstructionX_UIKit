@@ -363,4 +363,7 @@ def alternatives(code, initial):
         return (("阀开但无流量", {"pipes": [dict(p, flow=0) for p in initial["pipes"]]}),
                 ("逆向实测", {"pipes": [dict(p, flow=-52) for p in initial["pipes"]]}),
                 ("流量反馈丢失", {"pipes": [dict(p, flow=None) for p in initial["pipes"]]}))
+    if code == "M35":
+        return (("改用传播方向", {"angle": 300, "direction": "to"}), ("波向暂缺", {"angle": None}),
+                ("无周期反馈", {"period": None}))
     return ()

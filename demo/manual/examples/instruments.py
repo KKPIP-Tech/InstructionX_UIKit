@@ -2272,3 +2272,21 @@ def ballast_flow_diagram():
     view.set_frame(dict(nodes=nodes, pipes=pipes))
     view.set_selected_id("P1")
     return view
+
+
+def wave_conditions():
+    """读取有效波高和波谱峰值周期，分清观测给出的浪向是来向还是传播方向。
+
+    点击波向环或按回车查看方向约定和观测时刻。无有效波向时隐藏箭头，保留波高与周期。
+
+    标注波浪来向或传播方向，保持与风向和流向图例可区分。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import WaveConditions
+
+    view = WaveConditions()
+    view.resize(620, 334)
+    view.set_config(show_crests=True, time_zone="UTC")
+    view.set_data(dict(height=2.4, period=8.2, angle=120, direction="from", ref="T",
+                       observed_at=datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc)))
+    return view
