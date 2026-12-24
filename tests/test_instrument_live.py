@@ -544,7 +544,46 @@ def check_live_gnss():
     print("[通过] 操船面板连续定位更新和历史断流状态互不覆盖")
 
 
+def check_index():
+    from demo.manual.catalog import groups
+    from demo.manual.overview import TopicIndex
+    from PySide6.QtCore import QPoint
+
+    page = TopicIndex(groups()["flight_instruments"])
+    page.setAttribute(Qt.WA_ShowWithoutActivating)
+    page.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    page.resize(812, 736)
+    page.show()
+    preview = page.showcase
+    navigated = []
+    page.navigate_requested.connect(navigated.append)
+    for i in (0, 1, 2, 3, 0):
+        preview.tabs.set_current(i, animate=False)
+        live = preview._views[i].live
+        wait_for_scene(lambda: live.seconds > 0, "分类页预览 "+str(i))
+        assert sum(f.live._timer.isActive() for f in preview._views.values()) == 1
+        live.pause()
+        for width in (419, 502, 856):
+            page.resize(width, 736)
+            QTest.qWait(22)
+            assert not page.horizontalScrollBar().maximum()
+            top = live.mapTo(preview, QPoint()).y()
+            assert top >= live.view.mapTo(preview, QPoint(0, live.view.height())).y()
+            assert top+live.height() <= preview.height()
+        preview.open.click()
+        assert navigated[-1] == ("primary_flight_display", "conning_display", "marine_radar", "forward_sonar")[i]
+        live.toggle.click()
+        assert live.running
+    page.verticalScrollBar().setValue(page.verticalScrollBar().maximum())
+    QApplication.processEvents()
+    assert all(not f.live._timer.isActive() for f in preview._views.values())
+    delete(page)
+    QApplication.processEvents()
+    print("[通过] 分类首页四组实时预览、窄屏读数、教程跳转和不可见休眠")
+
+
 def main():
+    check_index()
     check_live_gnss()
     check_copied_scripts()
     check_preview()
