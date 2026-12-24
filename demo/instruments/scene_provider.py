@@ -91,6 +91,16 @@ class SceneProvider(QObject):
     """使用局部高程构造简化的地形剖面。相机、光照和透明度均为模拟。"""
 
     ready = Signal(int, object, object)
+    _terrain = None
+
+    def _sections(self):
+        """只保存固定图纸中的几组相对高度和横向距离，不缓存姿态或投影结果。"""
+        if self._terrain is None:
+            import numpy as np
+            self._terrain = tuple((offset*30.9, np.asarray(samples, float)-205.,
+                                   (np.arange(len(samples))*stride-offset)*24.4)
+                                  for offset, stride, samples in _RIDGES)
+        return self._terrain
 
     def cancel(self, revision):
         """示例同步完成，没有后台任务。"""
@@ -122,19 +132,18 @@ class SceneProvider(QObject):
         gradient = (screen(0, horizon-height*.82), screen(0, horizon), sky, T("color.instrument.horizon"))
         layers = [(band(-int(end), int(end+horizon)+1-int(end)), gradient, 1.),
                   (band(int(horizon), int(horizon)+int(end-horizon)+2), ground, 1.)]
-        for row, (offset, stride, samples) in enumerate(_RIDGES):
-            forward = offset*30.9
-            up = np.asarray(samples, float)-205.
+        for row, (forward, up, east) in enumerate(self._sections()):
             distance = forward*cp+up*sp
             keep = distance > 1.
-            if np.count_nonzero(keep) < 2:
+            count = np.count_nonzero(keep)
+            if count < 2:
                 continue
-            east = (np.arange(len(samples))[keep]*stride-offset)*24.4
-            x = np.clip(focal*east/distance[keep], -end, end)
-            y = np.clip(focal*(forward*sp-up[keep]*cp)/distance[keep], -end, end)
+            if count != len(distance):
+                up, east, distance = up[keep], east[keep], distance[keep]
+            x = np.clip(focal*east/distance, -end, end)
+            y = np.clip(focal*(forward*sp-up*cp)/distance, -end, end)
             u, v = screen(x, y)
-            ridge = list(zip(u.tolist(), v.tolist()))
-            ridge.extend([screen(float(x[-1]), end), screen(float(x[0]), end)])
+            ridge = tuple(zip(u.tolist(), v.tolist())) + (screen(float(x[-1]), end), screen(float(x[0]), end))
             role = "instrument.grid" if row%2 else "instrument.outline"
             layers.append((ridge, ground, .90))
             layers.append((ridge, T("color."+role), .74-.08*row))
