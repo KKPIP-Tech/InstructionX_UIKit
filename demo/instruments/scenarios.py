@@ -330,4 +330,7 @@ def alternatives(code, initial):
                                              initial["fuel_path"][1]]}),
                 ("没有油路输入", {"fuel_path": None}), ("轴转速不可用", {"propulsion": None}),
                 ("母线负载缺测", {"bus_load": None}))
+    if code == "A46":
+        return (("双针重合", {"ne": 3780}), ("旋翼基准缺测", {"ref_nr": None}),
+                ("两路分离", {"ne": 3100, "nr": 404}), ("发动机零转速", {"ne": 0}))
     return ()

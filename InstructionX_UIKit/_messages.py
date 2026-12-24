@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A46": ("旋翼与发动机双针转速（Nr/Ne）", "Rotor and engine tachometer"),
+    "instrument.A46.nr": ("旋翼 Nr", "Nr"),
+    "instrument.A46.ne": ("发动机 Ne", "Ne"),
+    "instrument.A46.ref_nr": ("旋翼基准", "Ref nr"),
+    "instrument.A46.ref_ne": ("发动机基准", "Ref ne"),
+    "instrument.rpm_spread": ("针差 Nr − Ne", "Difference Nr − Ne"),
+    "instrument.rpm_points": ("百分点", "percentage points"),
     "instrument.B12": ("机舱监视", "Engine room display"),
     "instrument.B12.propulsion": ("推进轴", "Propulsion"),
     "instrument.B12.engine": ("主机", "Engine"),
