@@ -23,6 +23,7 @@ from .instrument_panels import ConningDisplay
 from .instrument_panels import PrimaryFlightDisplay
 from .flight_instruments import HSI
 from .flight_instruments import FlightModeAnnunciator
+from .flight_instruments import EngineCluster
 from .alert import Alert
 from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool

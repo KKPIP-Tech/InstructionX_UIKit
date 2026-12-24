@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A10": ("发动机表组", "Engine cluster"),
+    "instrument.A10.ids": ("发动机编号", "Ids"),
+    "instrument.A10.n1": ("转速N1", "N1"),
+    "instrument.A10.egt": ("排气温度", "Egt"),
+    "instrument.A10.oil": ("滑油压力", "Oil"),
+    "instrument.A10.phase": ("飞行阶段", "Phase"),
     "instrument.A09": ("飞行模式栏 FMA", "Flight mode annunciator"),
     "instrument.A09.thrust": ("推力", "Thrust"),
     "instrument.A09.lateral": ("横向", "Lateral"),

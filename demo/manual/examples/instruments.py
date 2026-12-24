@@ -415,3 +415,20 @@ def flight_mode_annunciator():
     view.set_data({"thrust": "SPD", "lateral": "HDG", "vertical": "VS", "ap": "AP1",
                    "lat_arm": "LOC", "vert_arm": "GS"})
     return view
+
+
+def engine_cluster():
+    """并排比较多台发动机在相同阶段的转速、排气温度和滑油压力。
+
+    点击发动机编号或用左右键选列。框线跟随选择，回车显示该台的限制区间与传感器状态。
+
+    不同发动机通道不交换，单台传感器失效不影响邻组。
+    """
+    from InstructionX_UIKit.components import EngineCluster
+
+    view = EngineCluster()
+    view.resize(590, 310)
+    view.set_config(limits={"n1": (0, 100), "egt": (0, 775), "oil": (35, 85)}, columns=2)
+    view.set_frame({"ids": ["L", "R"], "n1": [83.2, 82.8], "egt": [642, 639],
+                    "oil": [58, 57], "phase": "CLB"})
+    return view

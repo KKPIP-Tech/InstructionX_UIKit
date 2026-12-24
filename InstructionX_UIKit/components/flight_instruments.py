@@ -9,9 +9,10 @@ from collections.abc import Mapping
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
-from .._instruments.base import DataInstrument
+from .._instruments.base import DataInstrument, PanelInstrument
+from .._instruments.indexed import IndexedSelection
 from .._instruments.layers import DataLayer, LayerHost
-from .._instruments.channels import finite
+from .._instruments.channels import finite, interval
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
@@ -823,3 +824,84 @@ class FlightModeAnnunciator(DataInstrument):
                 scale = "title.lg" if h >= 36 and w >= 108 else "md"
                 label(p, box.adjusted(4, 0, -4, 0), text, role if state == "valid" else "text.primary",
                       scale, weight="semibold")
+
+
+class EngineCluster(IndexedSelection, PanelInstrument):
+    """按发动机编号显示等量程转速弧及独立温压读数。限制区间由宿主提供。"""
+
+    selection_changed = Signal(str, arguments=["engine_id"])
+    _title = "A10"
+    _fields = {"ids": "str[]", "n1": "pct[]", "egt": "celsius[]", "oil": "psi[]", "phase": "str"}
+    _defaults = {"limits": {}, "columns": 2, "max_pct": 110}
+    _limits = {"columns": (1, 16), "max_pct": (1, 10000)}
+    _minimum = (224, 246)
+    _column_width = 166
+
+    def _validate_config(self, options):
+        limits = options["limits"]
+        if type(options["columns"]) is not int:
+            raise ValueError("列数需要整数")
+        if (not isinstance(limits, Mapping) or limits.keys() - {"n1", "egt", "oil"}
+                or not all(interval(pair) for pair in limits.values())):
+            raise ValueError("限制按通道提供下限和上限")
+
+    def _summary(self):
+        if self._selected is None:
+            return super()._summary()
+        return " · ".join([str(self._selected), self._format("phase"), *(
+            self._name(k)+" "+self._cell(self._selected, k) for k in ("n1", "egt", "oil")
+        )])
+
+    def _reading(self, key, field):
+        value, state = self._at(key, field)
+        text = self._cell(key, field, digits=1 if field == "n1" else None)
+        limits = self._config["limits"].get(field)
+        if value is not None and limits and not limits[0] <= value <= limits[1]:
+            text += " "+self._text("above" if value > limits[1] else "below")
+        return text
+
+    def _draw_column(self, p, box, key, chosen):
+        w, h = box.width(), box.height()
+        color = "instrument.actual" if chosen else "text.primary"
+        label(p, QRectF(box.x(), box.y(), w, 25), key+" · "+self._format("phase"),
+              color, "title.sm", weight="semibold")
+        if chosen and self._expanded:
+            for i, field in enumerate(("n1", "egt", "oil")):
+                limits = self._config["limits"].get(field)
+                span = f"{limits[0]:g} – {limits[1]:g}" if limits else self._text("blank")
+                step = (h-26)/3
+                row = QRectF(box.x(), box.y()+26+i*step, w, step/2)
+                label(p, row, self._name(field)+" · "+span, "text.secondary", "sm")
+                state = self._at(key, field)[1]
+                label(p, row.translated(0, step/2), self._cell(key, field)+" · "+self._text(state),
+                      color, weight="medium")
+            return
+        bottom = min(80, h*.32)
+        face = box.adjusted(0, 24, 0, -bottom)
+        r = max(4, min(w*.45, face.height()*.72))
+        center = QPointF(face.center().x(), face.center().y()+r*.34)
+        span = self._config["max_pct"]
+        arc(p, center, r, -104, 208, "border.strong", 6)
+        value, state = self._at(key, "n1")
+        if value is not None and state == "valid":
+            arc(p, center, r, -104, 208*min(1., max(0., value/span)), color, 6)
+        ticks(p, center, r-6, -104, 208, 20, 5, length=min(10, r*.15))
+        limits = self._config["limits"].get("n1")
+        if limits:
+            for bound in limits:
+                if 0 <= bound <= span:
+                    angle = -104+208*bound/span
+                    p.setPen(pen("instrument.draft", 3))
+                    p.drawLine(polar(center, r-8, angle), polar(center, r+5, angle))
+        label(p, QRectF(box.x(), center.y()-r*.53, w, 18),
+              self._name("n1"), "text.secondary", "sm")
+        label(p, QRectF(box.x(), center.y()-10, w, 28), self._reading(key, "n1"),
+              color, "title.lg" if r > 75 else "md", weight="semibold")
+        for i, field in enumerate(("egt", "oil")):
+            row = QRectF(box.x(), box.bottom()-bottom+i*bottom/2, w, bottom/2)
+            p.setPen(pen("border"))
+            p.drawLine(row.topLeft(), row.topRight())
+            label(p, row.adjusted(0, 0, -w*.63, 0), self._name(field), "text.secondary", "sm",
+                  align=Qt.AlignLeft)
+            label(p, row.adjusted(w*.37, 0, 0, 0), self._reading(key, field), "text.primary",
+                  "md", align=Qt.AlignRight, weight="medium")
