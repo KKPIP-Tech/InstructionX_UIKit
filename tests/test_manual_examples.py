@@ -70,6 +70,21 @@ def check_example(key, lesson):
         QApplication.processEvents()
         assert view.isVisible() and min(view.width(), view.height()) > 4, key
         assert host.width() >= 200 and host.height() >= 100, (key, host.size())
+        if key == "i18n":
+            from InstructionX_UIKit import translate
+            from InstructionX_UIKit.components import Button, Empty, TextArea
+            area, empty = view.findChild(TextArea), view.findChild(Empty)
+            buttons = {button.text(): button for button in view.findChildren(Button)}
+            area.setPlainText("No results")
+            assert empty.description() == "No results"
+            assert area._count_label.text() == "已输入 10 个字符"
+            assert translate("empty.description") == "暂无数据"
+            buttons["恢复默认"].click()
+            assert empty.description() == "暂无数据" and area.toPlainText() == "No results"
+            buttons["应用文案"].click()
+            assert empty.description() == "No results"
+            area.clear()
+            assert empty.description() == "" and area._count_label.text() == "已输入 0 个字符"
         if key == "button":
             view.click()
             assert view.is_loading()
