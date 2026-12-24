@@ -3075,6 +3075,23 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
         if self._aligned and not self._details and self.isEnabled() and isinstance(self._surface, ProjectedScene):
             return self._surface
 
+    def _direct_marks(self):
+        # 全高清以上反复上传透明标注层的开销超过重画。小窗口保留逐像素的局部更新。
+        return (self.width()*self.height()*self.devicePixelRatioF()**2 >= 1920*1080
+                and not self._layers and self._projected_scene() is not None)
+
+    def update(self, *args):
+        if getattr(self, "_viewport", None) is not None:
+            direct = self._direct_marks()
+            if self._foreground.isHidden() != direct:
+                self._painted_key = None
+                self._viewport._sync.pending = None
+                self._foreground.setVisible(not direct)
+            if direct:
+                self._viewport.update()
+                return
+        super().update(*args)
+
     def _marks_key(self):
         if self._projected_scene() is None:
             return None

@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""外部已投影图形的局部 Canvas 后端。文字、键盘和读屏均交给原仪表。"""
+"""外部投影视景与大屏标注的局部 Canvas 后端。键盘和读屏仍归原仪表。"""
 
 from PySide6.QtCanvasPainter import QCanvasLinearGradient, QCanvasPainterWidget, QCanvasPath
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QRegion
 from shiboken6 import isValid
 
 from .drawing import ink
+from .panel_canvas import _DialPainter
 from .viewport import SurfaceUpdate
 
 
@@ -88,6 +89,18 @@ class SceneSurface(QCanvasPainterWidget):
                     painter.setGlobalAlpha(1.)
                     painter.setFillStyle(tint)
                     painter.fillRect(0, 0, *scene.size)
+                if owner._foreground.isHidden():
+                    # 切回设备表面的原始坐标。同一帧直接叠加读数、俯仰梯与投影指引。
+                    painter.resetClipping()
+                    painter.resetTransform()
+                    painter.setGlobalAlpha(1.)
+                    marks = _DialPainter(self, painter)
+                    try:
+                        owner._paint_foreground(marks, QRegion(owner.rect()))
+                        marks.flush()
+                    finally:
+                        for _ in marks.stack:
+                            painter.restore()
                 self.painted_scene = scene
             self._sync.painted = (self.size(), self.devicePixelRatioF())
         except Exception as error:

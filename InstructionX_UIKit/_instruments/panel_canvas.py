@@ -120,6 +120,14 @@ class _DialPainter:
             self._stroke()
             self.lines = False
 
+    def drawPoint(self, point):
+        self.flush()
+        radius = self.pen.widthF()*.5
+        self.ctx.beginPath()
+        self.ctx.ellipse(point, radius, radius)
+        self.ctx.setFillStyle(self.pen.color())
+        self.ctx.fill()
+
     def drawLine(self, a, b):
         if self.pen is not None and self.pen.style() == Qt.DashLine:
             self.flush()
