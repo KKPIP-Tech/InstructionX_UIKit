@@ -22,12 +22,45 @@ from tests.perf.qt_window_check import checked_callbacks
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QTextCursor, QTextDocument
 
+from InstructionX_UIKit.anim import CardTilt, CoverFlow, CubeRotator, FlipCard, TextDecodeLabel
 from InstructionX_UIKit.components import (
     CircleProgress, Descriptions, ImageView, MarkdownView, ProgressBar, QRCodeView, Statistic,
 )
 
 
+def check_animations():
+    root = QWidget()
+    flip = FlipCard(parent=root)
+    fixed = FlipCard(front="正面", back="背面", parent=root)
+    cube = CubeRotator(parent=root)
+    tilt = CardTilt(parent=root)
+    flow = CoverFlow(parent=root)
+    label = TextDecodeLabel("text", parent=root)
+    for view in (flip, fixed, cube, tilt, flow):
+        view.resize(320, 240)
+    images = [view.grab().toImage() for view in (flip, cube, tilt, flow)]
+    flip._set_angle(35.0)
+    set_language("en", root=root)
+    assert flip._angle == 35.0
+    flip._set_angle(0.0)
+    for view, image in zip((flip, cube, tilt, flow), images):
+        assert view.grab().toImage() != image
+    assert flip._snap_cache[0][0][4] == "Front"
+    fixed._face_pixmap(0)
+    assert fixed._snap_cache[0][0][4] == "正面"
+    set_translations({"anim.decode_pool": "X"}, root=label)
+    label._elapsed = label._step * 4
+    label._render()
+    assert label.text() == "XXXX"
+    set_translations({"anim.decode_pool": ""}, root=label)
+    label._render()
+    assert label.text() == "text"
+    delete(root)
+    print("[通过] 卡面快照失效、角度保持、自定义标题与解码字符池")
+
+
 def main():
+    check_animations()
     host = QWidget()
     widgets = [
         (ImageView(parent=host), "image_view.failed"),
