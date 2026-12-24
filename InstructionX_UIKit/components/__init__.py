@@ -72,6 +72,7 @@ from .situational_displays import RadarStatusBar
 from .situational_displays import EchoSounder
 from .instrument_panels import NavigationDisplay
 from .instrument_panels import EngineAlertDisplay
+from .instrument_panels import BridgeDisplay
 from .alert import Alert
 from .situational_displays import TargetTrailLayer
 from .situational_displays import DatalinkWeatherLayer

@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、139 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、140 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、177 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、178 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2148,6 +2148,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `alert_selected(event_id: str)`。点选发动机查看各通道限制，按上下键浏览告警。回车只打开对应事件，不更改确认或解除状态。
 
 `engines`、`alerts` 按 A10 和 C02 发布。`primary` 与 `secondary` 从 `N1`、`EGT`、`OIL` 中选两个通道，使用 `ranges` 设置同量程标尺，`limits` 提供各通道的外部限制。`selected_engine()` 与 `selected_alert()` 分别保留当前查看的编号。`alert_selected` 只表示打开事件，不能替代 C02 的确认请求。
+
+#### BridgeDisplay · 综合驾驶台（B10）
+
+把同一目标在雷达、海图和目标卡中的位置联动起来，同时保留本船操纵数据与告警。
+
+- 使用 `set_frame(PanelFrame)` 发布 `conning:B03, radar:R02?, tracks:R03, chart:R14?, selected:str?, alerts:C02`。
+- 用 `set_config(layout="split", link_targets=True, show_heading=True)` 配置显示。
+- `target_selected(source: str, track_id: str)`。点击目标或用上下键切换，按来源与编号联动高亮。按 Esc 清除选择。两图缺少可靠对应关系时分别显示。
+
+`set_provider()` 只向海图注入外部服务。`selected` 采用 `来源:编号`，`selected_target()` 返回二元组。`target_position(view,source,track_id)` 返回指定子视口中的逻辑像素坐标。缺图、无船位、时间差超过 `max_skew_ms` 或本船位置相差超过 `max_position_delta_m` 时不跨图匹配。`layout` 支持 `split`、`radar` 和 `chart`，窄屏调用 `set_active_view()` 切换，告警与本船摘要保留。
 
 ## 5. 布局用法
 

@@ -198,4 +198,10 @@ def alternatives(code, initial):
                 ("交换列顺序", {"engines":dict(initial["engines"],ids=["R","L"],n1=[81.7,82.5],egt=[692,684],oil=[56,58])}),
                 ("告警源中断", {"alerts":Reading(quality="stale")}),
                 ("发动机数据中断", {"engines":Reading(quality="invalid")}))
+    if code == "B10":
+        return (("海图不可用", {"chart":dict(initial["chart"],surface_id="denied")}),
+                ("雷达无船位", {"radar":dict(initial["radar"],own=None)}),
+                ("船位不同步", {"chart":dict(initial["chart"],own=(37.812,-122.377))}),
+                ("仅雷达", {"chart":None}),
+                ("目标来源中断", {"tracks":Reading(quality="stale")}))
     return ()
