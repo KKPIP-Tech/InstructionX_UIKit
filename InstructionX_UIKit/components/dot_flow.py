@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QScrollBar, QSizePolicy, QToolTip, QWidget
 from shiboken6 import isValid
 
+from ..i18n import bind_text, default_text, resolve, tr, watch
 from .._draw import draw_arc
 from ..icons import get_icon, get_pixmap
 from ..theme import T, set_property
@@ -53,10 +54,6 @@ def _ink(role):
     return QColor(T("color." + role))
 
 
-def _time_text(value):
-    return "—" if value is None else f"{value:.1f} s"
-
-
 def _label(p, rect, text, ink, align=Qt.AlignLeft):
     if rect.width() > 0:
         p.setPen(ink)
@@ -77,7 +74,8 @@ class DotFlow(MotionMixin, QWidget):
     history_expanded_changed = Signal(bool)
 
     def __init__(self, steps: Iterable[DotFlowStep | Mapping | str] = (), *,
-                 presentation: str = "stack", empty_text: str = "暂无步骤", done_text: str = "已完成",
+                 presentation: str = "stack", empty_text: str = default_text("dot_flow.empty"),
+                 done_text: str = default_text("dot_flow.done"),
                  reduced_motion: bool = False, parent=None):
         super().__init__(parent)
         set_property(self, "role", "plain")
@@ -110,11 +108,11 @@ class DotFlow(MotionMixin, QWidget):
         self._fold.clicked.connect(self.set_history_expanded)
         self._fold.hide()
         self._scroll = QScrollBar(Qt.Vertical, self)
-        self._scroll.setAccessibleName("已完成步骤")
+        bind_text(self._scroll, "dot_flow.history", "accessibleName")
         self._scroll.valueChanged.connect(self.update)
         self._scroll.hide()
         self._track = QScrollBar(Qt.Horizontal, self)
-        self._track.setAccessibleName("步骤时间线")
+        bind_text(self._track, "dot_flow.timeline", "accessibleName")
         self._track.setFocusPolicy(Qt.StrongFocus)
         self._track.valueChanged.connect(self.update)
         self._track.hide()
@@ -124,6 +122,7 @@ class DotFlow(MotionMixin, QWidget):
         self._presentation = "stack"
         self.set_presentation(presentation)
         self.set_steps(steps)
+        watch(self)
 
     def sizeHint(self):  # noqa: N802
         return QSize(T("breakpoint.sm"), self._height())
@@ -214,8 +213,8 @@ class DotFlow(MotionMixin, QWidget):
         self._fold.setVisible(not timeline and count > _COLLAPSED)
         self._fold.setChecked(self._expanded)
         if not timeline and count > _COLLAPSED:
-            label = (f"收起至最近 {_COLLAPSED} 步" if self._expanded else
-                     f"展开前 {count - _COLLAPSED} 步")
+            label = (tr(self, "dot_flow.collapse", count=_COLLAPSED) if self._expanded else
+                     tr(self, "dot_flow.expand", count=count - _COLLAPSED))
             self._fold.setText(label)
             self._fold.setAccessibleName(label)
             icon = "nav-arrow-up" if self._expanded else "nav-arrow-down"
@@ -265,8 +264,8 @@ class DotFlow(MotionMixin, QWidget):
             x = event.pos().x() - self._history_area.left() + self._track.value()
             index = int(x // self._stride)
             if 0 <= index < len(self._steps):
-                title = escape(self._steps[index].title)
-                QToolTip.showText(event.globalPos(), f"<span>{index + 1} · {title}</span>", self)
+                tip = tr(self, "dot_flow.tooltip", number=index + 1, title=self._steps[index].title)
+                QToolTip.showText(event.globalPos(), f"<span>{escape(tip)}</span>", self)
                 return True
         result = super().event(event)
         if hasattr(self, "_fold") and event.type() == QEvent.LayoutRequest:
@@ -368,14 +367,31 @@ class DotFlow(MotionMixin, QWidget):
     def _values(self):
         return self._index, self._state, self._progress
 
+    def _retranslate(self):
+        if self._state == "running":
+            label = tr(self, "dot_flow.elapsed", seconds=int(self._elapsed_s))
+        elif self._state in ("failed", "done"):
+            label = self._time_text(self._elapsed_s)
+        else:
+            label = ""
+        self._display_seconds = self._old_seconds = label
+        self._describe()
+        self._sync_history()
+
+    def _time_text(self, value):
+        if value is None:
+            return tr(self, "dot_flow.unknown_time")
+        return tr(self, "dot_flow.duration", seconds=value)
+
     def _describe(self):
-        title = self._steps[self._index].title if self._index >= 0 else self._empty_text
+        title = self._steps[self._index].title if self._index >= 0 else resolve(self, self._empty_text)
         if self._state == "done":
-            title = self._done_text
+            title = resolve(self, self._done_text)
         elif self._state == "failed":
-            title += "，失败"
+            title = tr(self, "dot_flow.failure", title=title)
         self.setAccessibleName(title)
-        self.setAccessibleDescription(f"{round(100 * self._progress)}%，{self._log[0]} {self._log[1]}")
+        self.setAccessibleDescription(tr(self, "dot_flow.description", percent=round(100 * self._progress),
+                                         timestamp=self._log[0], message=self._log[1]))
 
     def reset(self) -> None:
         before = self._values()
@@ -402,7 +418,7 @@ class DotFlow(MotionMixin, QWidget):
         self._sweep = self._transition = 0.0
         self._step_blend.snap(0 if animate else 1)
         self._step_blend.target = 1
-        self._set_clock(f"{int(elapsed)} s")
+        self._set_clock(tr(self, "dot_flow.elapsed", seconds=int(elapsed)))
         self._set_log(message, timestamp)
 
     def set_step(self, index: int, *, progress: float = 0.0, elapsed: float = 0.0,
@@ -449,7 +465,7 @@ class DotFlow(MotionMixin, QWidget):
         self._fill.target = progress
         if self._reduced_motion or self._paused:
             self._fill.snap(progress)
-        self._set_clock(f"{int(elapsed)} s")
+        self._set_clock(tr(self, "dot_flow.elapsed", seconds=int(elapsed)))
         self._notify(before)
 
     def advance(self, *, elapsed: float | None = None, message: str = "", timestamp: str = "") -> None:
@@ -472,7 +488,7 @@ class DotFlow(MotionMixin, QWidget):
         self._fill.snap(1)
         self._transition = 0.0
         self._elapsed_s = total
-        self._set_clock(_time_text(total))
+        self._set_clock(self._time_text(total))
         self._set_log(message, timestamp)
 
     def finish(self, message: str = "", *, timestamp: str = "", total: float | None = None) -> None:
@@ -495,7 +511,7 @@ class DotFlow(MotionMixin, QWidget):
         self._state = "failed"
         self._paused = False
         self._fill.snap(self._progress)
-        self._set_clock(_time_text(self._elapsed_s))
+        self._set_clock(self._time_text(self._elapsed_s))
         self._transition = 0
         self._set_log(message, timestamp)
         self._notify(before)
@@ -576,14 +592,15 @@ class DotFlow(MotionMixin, QWidget):
             if i < completed:
                 pulse = math.sin(transition * math.pi) if i == completed - 1 else 0
                 self._icon(p, "check", success, ring.center(), 16, 1 + 0.18 * pulse)
-                meta = _time_text(self._times[i])
+                meta = self._time_text(self._times[i])
             elif current:
                 fraction = unit(self._fill.value)
                 if fraction or failed:
                     draw_arc(p, ring, 90, -360 if failed else -360 * fraction,
                              QPen(accent, 2, Qt.SolidLine, Qt.RoundCap))
                 self._icon(p, "xmark" if failed else step.icon, accent, ring.center(), 14)
-                meta = "失败" if failed else f"{round(100 * self._progress)}%"
+                meta = (tr(self, "dot_flow.failed") if failed else
+                        tr(self, "dot_flow.progress", percent=round(100 * self._progress)))
             else:
                 number = str(i + 1)
                 if p.fontMetrics().horizontalAdvance(number) <= ring.width() - gap:
@@ -636,7 +653,7 @@ class DotFlow(MotionMixin, QWidget):
             x = box.left() + T("layout.card.pad_x") + 8
             self._icon(p, step.icon, _ink(step.color), QPointF(x, y), 14)
             p.setFont(TokenState.instance().font("sm", "medium"))
-            duration = _time_text(self._times[index])
+            duration = self._time_text(self._times[index])
             w = min(p.fontMetrics().horizontalAdvance(duration) + 4, width * 0.35)
             _label(p, QRectF(x + 14, y - 12, width - w - 62, 24),
                    step.title, _ink("text.secondary"))
@@ -670,7 +687,7 @@ class DotFlow(MotionMixin, QWidget):
         clock = QRectF(end - clock_w, y - 12, clock_w, 24)
         self._crossfade(p, clock, self._old_seconds, self._display_seconds, unit(self._roll.value),
                         _ink("text.primary"), Qt.AlignRight)
-        title = self._done_text if done else step.title
+        title = resolve(self, self._done_text) if done else step.title
         icon = "check" if done else step.icon
         p.setFont(TokenState.instance().font("title.sm", "semibold"))
         size = 1.0 + (0.23 * math.sin(transition * math.pi) if done else 0)
@@ -719,7 +736,7 @@ class DotFlow(MotionMixin, QWidget):
         remaining = box.width()
         records = [(i, t) for i, t in enumerate(self._times) if t is not None]
         for i, value in records:
-            w = p.fontMetrics().horizontalAdvance(_time_text(value)) + 38
+            w = p.fontMetrics().horizontalAdvance(self._time_text(value)) + 38
             if w + gap > remaining:
                 break
             widths.append(w)
@@ -740,12 +757,12 @@ class DotFlow(MotionMixin, QWidget):
             p.setPen(Qt.NoPen)
             p.drawRoundedRect(pill, 14, 14)
             self._icon(p, item.icon, _ink(item.color), QPointF(x + 15, y), 14)
-            _label(p, pill.adjusted(26, 0, -4, 0), _time_text(value), _ink("text.primary"))
+            _label(p, pill.adjusted(26, 0, -4, 0), self._time_text(value), _ink("text.primary"))
             p.restore()
             x += w + gap
         extra = len(records) - len(widths)
         if extra > 0:
-            _label(p, QRectF(x, y - 14, box.right() - x, 28), f"+{extra}", _ink("text.secondary"))
+            _label(p, QRectF(x, y - 14, box.right() - x, 28), tr(self, "dot_flow.more", count=extra), _ink("text.secondary"))
 
     def paintEvent(self, event):  # noqa: N802
         with QPainter(self) as p:
@@ -777,7 +794,7 @@ class DotFlow(MotionMixin, QWidget):
             self._panel(p, main, surface, blend(_ink("border"), _ink("danger"), fail_mix * 0.48))
             if not self._steps:
                 p.setFont(TokenState.instance().font("md"))
-                _label(p, main, self._empty_text, _ink("text.secondary"), Qt.AlignCenter)
+                _label(p, main, resolve(self, self._empty_text), _ink("text.secondary"), Qt.AlignCenter)
                 return
             step = self._steps[max(0, self._index)]
             ink = blend(_ink(step.color), _ink("danger"), fail_mix)
