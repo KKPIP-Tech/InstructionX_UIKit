@@ -311,7 +311,38 @@ def check_marine_channels():
     delete(page)
 
 
+def check_navigation_channels():
+    check_family("R05 R06 R09 R13 R14 R24 B04 B05 B08 B09 B10")
+    for code in ("B04", "B05", "B09", "B10", "R06", "R13", "R14", "R24"):
+        page, live = open_demo(code)
+        w = live.view
+        live.pause()
+        if code == "B05":
+            w.set_active_page("ENG")
+        if code == "B09":
+            w.set_active_page("HYD")
+        for t in (0., .5, 2., 8., 19., 37., 120., 3600.):
+            live._publish(live._build(t))
+            QApplication.processEvents()
+            if code == "B10":
+                assert w._coincident()
+                assert all(w.target_position(side, "AIS", "T17") for side in ("radar", "chart"))
+            if code == "B04":
+                assert w._available("radar") and w._available("traffic") and w.instrument("map_data").map_transform()
+            if code in ("R13", "R14", "R24"):
+                assert w.map_transform()
+                lat, lon = w.view_state()["own"]
+                assert 37.04 <= lat <= 38.55 and -123.2 <= lon <= -121.55
+            if code == "R06":
+                assert w.target_position("TCAS", "301") and w.target_position("TCAS", "402") is None
+            if code in ("B05", "B09"):
+                assert w.active_page() == ("ENG" if code == "B05" else "HYD")
+        delete(page)
+    print("[通过] 动态海陆图源范围、缺方位目标、雷达与海图配准及用户选择保持")
+
+
 def main():
+    check_navigation_channels()
     check_marine_channels()
     check_sailing_channels()
     check_flight_channels()
