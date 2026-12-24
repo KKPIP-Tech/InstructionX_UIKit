@@ -3037,3 +3037,98 @@ class BilgeMonitor(DeviceSelector, DataInstrument):
                       align=Qt.AlignLeft)
                 label(p, row.adjusted(row.width()*.44, 0, 0, 0), self._format(k), role,
                       align=Qt.AlignRight, weight="medium")
+
+
+class DraftAndTrim(ColumnAxes, DataInstrument):
+    """水尺按船艉、船舯、船艏排列，纵倾读数与正向定义来自宿主。"""
+
+    station_selected = Signal(str, arguments=["station"])
+    _title = "M33"
+    _fields = {"forward": "m?", "midship": "m?", "aft": "m?", "trim": "m?", "positive": "str"}
+    _defaults = {"digits": 2, "show_midship": True}
+    _limits = {"digits": (0, 4)}
+    _axes = ("aft", "midship", "forward")
+    _header, _footer = 36, 34
+    _preferred, _minimum = (610, 292), (240, 210)
+
+    def _validate_config(self, options):
+        if type(options["digits"]) is not int:
+            raise ValueError("小数位必须为整数")
+
+    def _order(self):
+        return self._axes if self._config["show_midship"] else ("aft", "forward")
+
+    def _configured(self, previous):
+        if self._selected not in self._order():
+            self._selected = self._order()[0]
+        self._accessible()
+
+    def _selected_changed(self, key):
+        self.station_selected.emit(key)
+
+    def _format(self, key):
+        v = self._value(key, trusted=True)
+        if v is None:
+            return self._text(self.quality(key))
+        if key == "positive":
+            return self._text("trim_"+v) if v in ("aft", "forward") else self._text("unknown")
+        if key != "trim" and v < 0:
+            return self._text("invalid")
+        prefix = "+" if key == "trim" and v > 0 else ""
+        return prefix+f"{v:.{self._config['digits']}f} "+self._unit(key)
+
+    def _direction(self):
+        side = self._value("positive", trusted=True)
+        trim = self._value("trim", trusted=True)
+        if trim is None or side not in ("aft", "forward"):
+            return self._text("unknown")
+        if trim == 0:
+            return self._text("trim_even")
+        return self._text("trim_aft" if (trim > 0) == (side == "aft") else "trim_forward")
+
+    def _summary(self):
+        return " · ".join((self._describe(self._selected), self._describe("trim"),
+                           self._direction(), self._describe("positive")))
+
+    def _draw_section(self, p, area, rows):
+        box = area.adjusted(12, self._header+8, -12, -self._footer-64)
+        y = box.top()+box.height()*.36
+        depth = box.bottom()-y-6
+        p.fillRect(QRectF(box.left(), y, box.width(), depth+6), ink("instrument.actual", .09))
+        p.setPen(pen("instrument.actual", 1.5))
+        p.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
+        values = {k: self._value(k, trusted=True) for k in rows}
+        scale = max((v for v in values.values() if v is not None), default=0)
+        tips = {k: QPointF(rows[k].center().x(), y+depth*(v/scale if scale else 0))
+                for k, v in values.items() if v is not None and v >= 0}
+        p.setPen(pen("text.secondary", 2))
+        start, end = box.left()+6, box.right()-6
+        deck = QPolygonF([QPointF(start, y), QPointF(start-4, y-14),
+                          QPointF(end-50, y-14), QPointF(end-44, y-20), QPointF(end+4, y-20),
+                          QPointF(end, y)])
+        p.drawPolyline(deck)
+        if len(tips) == len(rows):
+            p.drawPolyline(QPolygonF([deck.first(), *tips.values(), deck.last()]))
+        for key, pos in tips.items():
+            origin = QPointF(pos.x(), y)
+            role = "instrument.actual" if self._selected == key else "text.secondary"
+            p.setPen(pen(role, 3 if self._selected == key else 1.5, dashed=key != self._selected))
+            p.drawLine(origin, pos)
+            if pos.y()-y > 16:
+                marker(p, origin, 180, 0, 4, role=role)
+                marker(p, pos, 0, 0, 4, role=role)
+            else:
+                p.drawPoint(pos)
+
+    def _draw(self, p, area):
+        rows = self._rows()
+        header = self._name("trim")+"  "+self._format("trim")+"   ·   "+self._direction()
+        label(p, QRectF(6, 0, area.width()-12, self._header), header, weight="semibold")
+        if self._wide():
+            self._draw_section(p, area, rows)
+        for key, row in rows.items():
+            if self._wide():
+                row.setTop(row.bottom()-56)
+            readout(self, p, row.adjusted(2, 1, -2, -1), key, wide=False, selected=key == self._selected)
+        label(p, QRectF(6, area.bottom()-self._footer, area.width()-12, self._footer),
+              self._name("positive")+"  ·  "+self._format("positive"), "text.secondary", "sm")
