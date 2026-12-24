@@ -15,6 +15,20 @@ class BayProvider(QObject):
     # 底图只依赖局部数据和视口，船位、航段等实时读数由上层仪表绘制。
     static_map = True
     ready = Signal(int, object, object)
+    _indexed = None
+
+    def _outlines(self):
+        """局部轮廓的经纬度包围框，只与这份固定的示例数据同寿命。"""
+        if self._indexed is None:
+            items = []
+            for name, rings in bay_regions().items():
+                for j, ring in enumerate(rings):
+                    lat, lon = zip(*ring)
+                    south, north, west, east = min(lat), max(lat), min(lon), max(lon)
+                    corners = ((south, west), (south, east), (north, east), (north, west))
+                    items.append((name, j, ring, corners))
+            self._indexed = tuple(items)
+        return self._indexed
 
     def cancel(self, revision):
         """示例请求同步完成，没有后台作业。"""
@@ -58,15 +72,18 @@ class BayProvider(QObject):
             p.setPen(QPen(QColor(T("color.border.strong")), .8))
             p.setBrush(QColor(T("color.bg.base")))
             names = []
-            for name, rings in bay_regions().items():
-                for j, ring in enumerate(rings):
-                    poly = QPolygonF([tile.to_pixel(point) for point in ring])
-                    bounds = poly.boundingRect()
-                    if not bounds.intersects(region):
-                        continue
-                    p.drawPolygon(poly)
-                    if j==0 and min(bounds.width(),bounds.height())>48 and len(name)<=12:
-                        names.append((bounds.center(),name))
+            for name, j, ring, corners in self._outlines():
+                # 两种局部投影在湾区轴向单调。旋转后的四角包围框仍覆盖完整多边形。
+                limits = QPolygonF([tile.to_pixel(point) for point in corners])
+                if not limits.boundingRect().intersects(region):
+                    continue
+                poly = QPolygonF([tile.to_pixel(point) for point in ring])
+                bounds = poly.boundingRect()
+                if not bounds.intersects(region):
+                    continue
+                p.drawPolygon(poly)
+                if j==0 and min(bounds.width(),bounds.height())>48 and len(name)<=12:
+                    names.append((bounds.center(),name))
             p.setFont(TokenState.instance().font("sm","regular"))
             p.setPen(QColor(T("color.text.secondary")))
             drawn = []
