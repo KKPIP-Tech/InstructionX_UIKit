@@ -76,7 +76,7 @@ class EchoGrid:
         col = min(self.cols - 1, floor(distance / view.extent * self.cols))
         return int(self.cells[row, col])
 
-    def image(self, view: PolarView, rect: QRectF, dpr: float):
+    def image(self, view: PolarView, rect: QRectF, dpr: float, *, transparent_zero=False):
         """以目标设备像素中心反投影，分条处理。独立 QImage 不引用临时数组。"""
         import numpy as np
         width, height = ceil(rect.width() * dpr), ceil(rect.height() * dpr)
@@ -88,6 +88,8 @@ class EchoGrid:
         palette = np.asarray([ink("instrument.scope").rgba()] + [
             ink(f"instrument.echo.{j}").rgba() for j in range(1, 5)
         ], dtype=np.uint32)
+        if transparent_zero:
+            palette[0] = 0
         missing, blocked = ink("instrument.uncovered").rgba(), ink("instrument.draft").rgba()
         x = np.arange(width)[None, :]
         dx = (x + .5) / dpr + rect.left() - view.center.x()
