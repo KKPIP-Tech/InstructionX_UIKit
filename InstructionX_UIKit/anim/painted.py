@@ -62,6 +62,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import default_text, resolve, tr, watch
 from .._draw import draw_arc
 from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
@@ -480,7 +481,7 @@ def _cached_face_snapshot(holder, widget, text, subtitle, idx=0) -> QPixmap:
     换模式，缓存不感知（覆盖键仅作用于绘制时取色，属可接受边角）。
     """
     ratio = _snapshot_ratio(holder)
-    key = (holder.width(), holder.height(), ratio, widget, text,
+    key = (holder.width(), holder.height(), ratio, widget, text, subtitle,
            ThemeManager.instance().effective_mode)
     cached = holder._snap_cache.get(idx)
     if cached is None or cached[0] != key:
@@ -1533,8 +1534,7 @@ class TextDecodeLabel(_HiddenPauseMixin, QLabel):
     finished = Signal()
 
     #: 乱码字符池（英文 + 数字 + 常见汉字）
-    POOL = ("abcdefghijklmnopqrstuvwxyz0123456789"
-            "的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出")
+    POOL = default_text("anim.decode_pool")
 
     def __init__(self, text="", step=45, span=4, interval=30, parent=None):
         super().__init__("", parent)
@@ -1582,12 +1582,13 @@ class TextDecodeLabel(_HiddenPauseMixin, QLabel):
 
     def _render(self):
         head = self._elapsed // self._step
+        pool = resolve(self, self.POOL)
         out = []
         for i, ch in enumerate(self._full):
             if i < head - self._span:
                 out.append(ch)
             elif i < head:
-                out.append(ch if ch.isspace() else random.choice(self.POOL))
+                out.append(ch if ch.isspace() or not pool else random.choice(pool))
             else:
                 break
         super().setText("".join(out))
@@ -2622,6 +2623,12 @@ class ScrollStoryArea(QScrollArea):
 # ---------------------------------------------------------------------------
 
 
+def _refresh_faces(self):
+    """换语言后连同隐藏子控件的快照一起失效，不打断进行中的旋转。"""
+    self._snap_cache.clear()
+    self.update()
+
+
 class CardTilt(_HiddenPauseMixin, QWidget):
     """卡片倾斜：鼠标在卡片上移动时产生伪 3D 透视倾斜，离开弹回。
 
@@ -2653,6 +2660,7 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._anim = None
         self._margin_cache = {}
         self._snap_cache = {}     # 内容快照缓存（键含尺寸 / 内容 / 主题）
+        watch(self, "_refresh_faces")
         self.setMouseTracking(True)
         self.setMinimumSize(220, 150)
         _theme_refresh(self)
@@ -2723,9 +2731,11 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._rx, self._ry = rx, ry
         self.update()
 
+    _refresh_faces = _refresh_faces
+
     def _content_pixmap(self) -> QPixmap:
         return _cached_face_snapshot(
-            self, self._content, "CardTilt", "移动鼠标查看倾斜")
+            self, self._content, tr(self, "anim.tilt_title"), tr(self, "anim.tilt_hint"))
 
     def _tilt_margin(self, w: int, h: int) -> float:
         """最大倾角下四角透视外扩的最大像素量（+2 安全余量），按尺寸缓存。"""
@@ -2835,15 +2845,17 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         cube.startAuto(2400)   # 自动轮流旋转
     """
 
-    def __init__(self, front="正面", side="侧面", persp=520.0, parent=None):
+    def __init__(self, front=default_text("anim.cube_front"),
+                 side=default_text("anim.cube_side"), persp=520.0, parent=None):
         super().__init__(parent)
-        self._texts = [str(front), str(side)]
+        self._texts = [front, side]
         self._widgets = [None, None]
         self._face = 0
         self._angle = 0.0        # 沿用 0~180 的切换进度，相邻面各转过 90 度
         self._anim = None
         self._persp = float(persp)
         self._snap_cache = {}    # 面快照缓存（键含面序号 / 尺寸 / 内容 / 主题）
+        watch(self, "_refresh_faces")
         self.setMinimumSize(240, 160)
         self._auto = _MotionTimer(self)
         self._auto.timeout.connect(self.rotate)
@@ -2919,10 +2931,12 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         self._anim = None
         self.update()
 
+    _refresh_faces = _refresh_faces
+
     def _face_pixmap(self, idx) -> QPixmap:
         return _cached_face_snapshot(
-            self, self._widgets[idx], self._texts[idx],
-            "rotate() 切换到另一面", idx)
+            self, self._widgets[idx], str(resolve(self, self._texts[idx])),
+            tr(self, "anim.cube_hint"), idx)
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -2974,15 +2988,17 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 
     flipped = Signal(bool)
 
-    def __init__(self, front="正面", back="背面", persp=640.0, parent=None):
+    def __init__(self, front=default_text("anim.flip_front"),
+                 back=default_text("anim.flip_back"), persp=640.0, parent=None):
         super().__init__(parent)
-        self._texts = [str(front), str(back)]
+        self._texts = [front, back]
         self._widgets = [None, None]
         self._flipped = False
         self._angle = 0.0
         self._anim = None
         self._persp = float(persp)
         self._snap_cache = {}    # 面快照缓存（键含面序号 / 尺寸 / 内容 / 主题）
+        watch(self, "_refresh_faces")
         self.setMinimumSize(220, 140)
         self.setCursor(Qt.PointingHandCursor)
         _theme_refresh(self)
@@ -3063,9 +3079,12 @@ class FlipCard(_HiddenPauseMixin, QWidget):
             return
         super().mouseReleaseEvent(event)
 
+    _refresh_faces = _refresh_faces
+
     def _face_pixmap(self, idx) -> QPixmap:
         return _cached_face_snapshot(
-            self, self._widgets[idx], self._texts[idx], "点击翻转", idx)
+            self, self._widgets[idx], str(resolve(self, self._texts[idx])),
+            tr(self, "anim.flip_hint"), idx)
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -3120,6 +3139,7 @@ class CoverFlow(QWidget):
         self._activity = ViewportActivity(self)
         self._persp = float(persp)
         self.setMinimumSize(520, 280)
+        watch(self, "update")
         self.setFocusPolicy(Qt.StrongFocus)
         _theme_refresh(self)
 
@@ -3236,7 +3256,7 @@ class CoverFlow(QWidget):
         n = len(self._titles)
         if n == 0:
             p.setPen(_qcolor("text.tertiary"))
-            p.drawText(self.rect(), Qt.AlignCenter, "（空）setItems() 添加条目")
+            p.drawText(self.rect(), Qt.AlignCenter, tr(self, "anim.cover_empty"))
             p.end()
             return
         cw = min(220.0, w * 0.34)
@@ -3271,7 +3291,7 @@ class CoverFlow(QWidget):
             font.setWeight(QFont.Bold)
             p.setFont(font)
             p.drawText(QRectF(card.x(), card.y() + ch * 0.16, cw, ch * 0.4),
-                       Qt.AlignCenter, str(i + 1))
+                       Qt.AlignCenter, tr(self, "anim.cover_index", index=i + 1))
             font.setPixelSize(int(T("font.title.sm")))
             font.setWeight(QFont.DemiBold)
             p.setFont(font)
