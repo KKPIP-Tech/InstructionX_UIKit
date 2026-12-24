@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "HomeVector": {"details_changed": "只读。点房屋或聚焦后展开返航点编号、北向基准和高度基准。此操作只查阅信息，不启动返航。"},
     "DroneLinkStatus": {"selection_changed": "点方向箭头或用上下键查看该链路的计量单位与统计窗。一路中断时仅在该行显示断开标记。"},
     "RotorControlPositions": {"selection_changed": "只读。聚焦后用方向键轮换查看各轴行程和中立点，选中轴加粗。指针拖动不改变操纵位置。"},
     "RotorTachometer": {"selection_changed": "点击图例或用左右键突出对应针，展开该轴的参考转速。即使两针重合，两行数值仍可分别聚焦。"},

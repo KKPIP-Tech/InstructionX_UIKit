@@ -2166,3 +2166,19 @@ def drone_link_status():
     view.set_data(dict(directions=["UP", "DOWN"], age=[85, 130], loss=[.2, 1.5],
                        rssi=[-61, -74], unit="dBm", window=10))
     return view
+
+
+def home_vector():
+    """以当前无人机位置为原点，查看返航点所在方向、水平距离及相对高度。
+
+    只读。点房屋或聚焦后展开返航点编号、北向基准和高度基准。此操作只查阅信息，不启动返航。
+
+    未设返航点时隐藏方向。重设后同步更新距离和相对高度基准。
+    """
+    from InstructionX_UIKit.components import HomeVector
+
+    view = HomeVector()
+    view.resize(598, 314)
+    view.set_config(orientation="north_up", range_m=1000)
+    view.set_data(dict(home_id="H1", distance=640, bearing=46, relative_alt=82, reference="T"))
+    return view

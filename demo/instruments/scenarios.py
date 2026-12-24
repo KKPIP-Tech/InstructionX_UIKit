@@ -340,4 +340,8 @@ def alternatives(code, initial):
         return (("上行中断", {"age": [None, 130], "loss": [100, 1.5], "rssi": [None, -74]}),
                 ("下行中断", {"age": [85, Reading(130, quality="stale")]}),
                 ("强度未标定", {"unit": None, "rssi": [81, 58]}))
+    if code == "A49":
+        return (("返航点未设置", {"home_id": None}), ("更换返航点", {"home_id": "H2", "distance": 350,
+                                    "bearing": 302, "relative_alt": Reading(-12, reference="H2")}),
+                ("磁北输入", {"reference": "M"}), ("高度基准不同", {"relative_alt": Reading(82, reference="H0")}))
     return ()
