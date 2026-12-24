@@ -44,6 +44,10 @@ COMMON = {
 }
 
 NOTES = {
+    "BearingRangeTool": {
+        "marker_changed": "拖动或按键改变读数时给出量测组、方位和海里数。",
+        "origin_changed": "移动或复位原点后给出量测组和地理坐标。",
+    },
     "VesselTargetLayer": {"target_selected": "返回所选目标的来源和编号，不合并同名报告。"},
     "Depth": {"unit_changed": "点击单位或聚焦后用左右键在米和英尺间切换，同步换算刻度和数值，测深基准始终不变。"},
     "SteeringMode": {"feedback_inspected": "模式栏只读。点击或回车展开最近一次反馈详情，状态未回报时显示未知，键盘不能切换模式。"},
