@@ -216,3 +216,36 @@ def air_traffic_display():
         {"id": "402", "relative_alt": 800, "trend": "level", "state": "TRK"},
     ]})
     return view
+
+
+def marine_speed():
+    """在同一刻度上比较船舶相对海底和周围水体的速度，核对各自来源。
+
+    只读。点击或用上下键聚焦任一行，展开数据源和采样时间。另一行失效时保留有效读数。
+
+    定位断流时有效的计程仪读数保留，零速和缺测有区别。
+    """
+    from InstructionX_UIKit.components import MarineSpeed
+
+    view = MarineSpeed()
+    view.resize(600, 230)
+    view.set_config(max_kn=15, digits=1)
+    view.set_data({"speed_over_ground": 8.4, "speed_through_water": 7.1,
+                   "sog_source": "GNSS", "stw_source": "LOG"})
+    return view
+
+
+def rate_of_turn():
+    """观察船首正在向哪一舷转动、每分钟改变多少度以及数据如何取得。
+
+    只读。聚焦后按回车或点击来源标签查看采样时刻及推算标志，关闭详情不影响转向率更新。
+
+    左负右正，校验分钟与秒换算，禁止以舵角大小代替。
+    """
+    from InstructionX_UIKit.components import RateOfTurn
+
+    view = RateOfTurn()
+    view.resize(580, 340)
+    view.set_config(limit=30, major_step=10)
+    view.set_data({"rate_of_turn": 12, "derived": False})
+    return view

@@ -13,6 +13,8 @@ from .flight_instruments import BaroAltitude
 from .flight_instruments import VerticalSpeed
 from .flight_instruments import TurnCoordinator
 from .radar import AirTrafficDisplay
+from .marine_instruments import MarineSpeed
+from .marine_instruments import RateOfTurn
 from .alert import Alert
 from .anchor import Anchor
 from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft

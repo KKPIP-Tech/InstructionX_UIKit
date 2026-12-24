@@ -44,6 +44,8 @@ COMMON = {
 }
 
 NOTES = {
+    "MarineSpeed": {"source_inspected": "只读。点击或用上下键聚焦任一行，展开数据源和采样时间。另一行失效时保留有效读数。"},
+    "RateOfTurn": {"source_inspected": "只读。聚焦后按回车或点击来源标签查看采样时刻及推算标志，关闭详情不影响转向率更新。"},
     "AirTrafficDisplay": {"traffic_selected": "点选目标或在列表用方向键选择，回车查来源。切换高度过滤后仍保留外部告警提示。"},
     "BaroAltitude": {"pressure_unit_changed": "点击压力单位或聚焦后按空格，在公制与英制间切换显示。保留原始高度及设定压力。"},
     "VerticalSpeed": {"unit_changed": "按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。"},

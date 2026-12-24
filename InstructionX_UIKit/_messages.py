@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M03": ("转向率 ROT", "Rate of turn"),
+    "instrument.M03.rate_of_turn": ("转向率", "Rate of turn"),
+    "instrument.M03.derived": ("推算标志", "Derived"),
+    "instrument.derived": ("推算", "Derived"),
+    "instrument.measured": ("实测", "Measured"),
+    "instrument.turn_left": ("左转", "Turning left"),
+    "instrument.turn_right": ("右转", "Turning right"),
+    "instrument.steady": ("直航", "Steady"),
+    "instrument.M02": ("双航速 SOG / STW", "Marine speed"),
+    "instrument.M02.speed_over_ground": ("对地航速 SOG", "Speed over ground"),
+    "instrument.M02.speed_through_water": ("对水航速 STW", "Speed through water"),
+    "instrument.M02.sog_source": ("定位来源", "Sog source"),
+    "instrument.M02.stw_source": ("计程仪来源", "Stw source"),
+    "instrument.unit.kn": ("kn", "kn"),
+    "instrument.sampled": ("采样时刻", "Sampled"),
     "instrument.R06": ("空中交通态势", "Air traffic display"),
     "instrument.R06.source": ("来源", "Source"),
     "instrument.R06.traffic": ("空中目标", "Traffic"),
