@@ -86,7 +86,37 @@ def check_c05():
     print("[通过] C05 世界时与航程计时")
 
 
+def check_c06():
+    page = _create("C06")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.pack_selected.connect(events.append)
+    assert view._charge() == 76 and view._flow() == view._text("cell_discharge")
+    assert "24.0 min" in view._remaining() and "BMS 1" in view._summary()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._estimate_box().center().toPoint())
+    assert "14:26:08 UTC" in view._remaining()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["B2"] and "BMS 2" in view._summary() and not view._expanded
+    assert "14:26" not in view._summary() and view._flow() == view._text("cell_charging")
+    view.set_config(current_positive="charge")
+    assert view._flow() == view._text("cell_discharge")
+    lab.choices.setCurrentIndex(1)
+    assert view._remaining() == view._text("stale") and view._charge() == 76
+    row = dict(lab.initial["packs"][0])
+    view.set_data({"packs":[dict(row, charge=111, estimated=Reading(row["estimated"], quality="stale"))]})
+    assert view._charge() is None and view._remaining() == view._text("stale")
+    view.set_config(show_estimate=False)
+    assert "min" not in view._summary() and not grab(view).isNull()
+    delete(page)
+    print("[通过] C06 电池与能量")
+
+
 def main():
+    check_c06()
     check_c05()
 
 
