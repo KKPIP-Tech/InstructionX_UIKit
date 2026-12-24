@@ -81,7 +81,20 @@ def _layer_samples(section, layer, samples):
     choice = ComboBox(["基础样本", *(name for name, _ in samples)], parent=section)
     choice.setAccessibleName("切换图层场景")
 
+    live = getattr(section, "live", None)
+    if live is not None:
+        def resume():
+            if choice.currentIndex():
+                previous = choice.blockSignals(True)
+                choice.setCurrentIndex(0)
+                choice.blockSignals(previous)
+                layer.set_data(initial)
+
+        live.started.connect(resume)
+
     def publish(index):
+        if live is not None:
+            live.release()
         layer.set_data(initial if not index else dict(initial) | samples[index-1][1])
 
     choice.currentIndexChanged.connect(publish)
@@ -151,6 +164,7 @@ def _zone_controls(section, layer):
 def sections_for(key):
     from InstructionX_UIKit.components import CheckBox
     from ..manual.code import CodeSample
+    from .live_layers import attach
     from ..pages.common import Section, hint_label
     sections = []
     for code, name, title, lesson in attached(key):
@@ -161,6 +175,7 @@ def sections_for(key):
         view.setMinimumHeight(max(232, min(view.height(), 440)))
         section.layout().addWidget(view)
         layer = view.layers()[-1]
+        attach(section, code, view, layer)
         if code == "A08":
             _director_options(section, layer)
         elif code == "M16":
