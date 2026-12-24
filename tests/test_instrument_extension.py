@@ -298,7 +298,37 @@ def check_a33():
     print("[通过] A33 轴扭矩表（TRQ）")
 
 
+def check_a34():
+    page = _create("A34")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    assert view._format("map_inhg") == "24.6 inHg"
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["speed"] and "1800" in view._ranges()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["map_inhg"].center().toPoint())
+    assert events[-1] == "map_inhg" and "23" in view._ranges()
+    lab.choices.setCurrentIndex(1)
+    assert view.quality("speed") == "missing" and view._format("map_inhg") == "24.6 inHg"
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert view.selected_channel() == "" and events[-1] == ""
+    view.set_frame({"speed": 0, "map_inhg": Reading(11, unit="psi")})
+    assert view.quality("map_inhg") == "invalid" and view._value("speed") == 0
+    with TestCase().assertRaises(ValueError):
+        view.set_config(bands={"map_inhg": [{"low": 13, "high": 41}]})
+    view.setFixedSize(266, 400)
+    boxes = view._boxes()
+    assert boxes["speed"].bottom() < boxes["map_inhg"].top() and not grab(view).isNull()
+    delete(page)
+    print("[通过] A34 活塞机转速与进气压力（RPM/MAP）")
+
+
 def main():
+    check_a34()
     check_a33()
     check_a28()
     check_a25()
