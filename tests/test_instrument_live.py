@@ -523,7 +523,29 @@ def check_copied_scripts():
     print("[通过]", count, "份完整脚本直接运行、推进连续输入、重播和离开休眠")
 
 
+def check_live_gnss():
+    page, live = open_demo("B03")
+    view = page.instrument_lab.view
+    live.pause()
+    seen = set()
+    for t in (0., 1., 3., 5., 10., 90.):
+        packet = live._build(t)
+        live._publish(packet)
+        for name, key in (("speed", "speed_over_ground"), ("heading", "course_over_ground")):
+            assert view._parts[name].quality(key) == "valid"
+            assert packet[name][key] == view._parts[name]._value(key)
+        seen.add(view._parts["speed"]._value("speed_over_ground"))
+    assert len(seen) >= 5
+    page.instrument_lab.playback.seek(2)
+    assert view._parts["speed"].quality("speed_over_ground") == "stale"
+    live.restart.click()
+    assert view._parts["speed"].quality("speed_over_ground") == "valid"
+    delete(page)
+    print("[通过] 操船面板连续定位更新和历史断流状态互不覆盖")
+
+
 def main():
+    check_live_gnss()
     check_copied_scripts()
     check_preview()
     check_sea_layers()
