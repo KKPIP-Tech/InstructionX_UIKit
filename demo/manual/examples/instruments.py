@@ -1917,3 +1917,27 @@ def instrument_clock():
     view.set_data(dict(utc=datetime(2026, 6, 12, 3, 52, 8, tzinfo=timezone.utc), zone="UTC-07:00",
                        elapsed=5528, remaining=632, state="running", clock="sim"))
     return view
+
+
+def battery_monitor():
+    """查看电池组的剩余电量、放电负载及温度，识别预测余时是否仍有有效来源。
+
+    只读。按左右键轮换电池组并同步刷新单位和来源。点击余时可查看估算时间，失效后不延续旧预测。
+
+    容量和功率分列。失去余时估计时仅保留有效的电池读数。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import BatteryMonitor
+
+    view = BatteryMonitor()
+    view.resize(612, 280)
+    stamp = datetime(2026, 6, 12, 14, 26, 8, tzinfo=timezone.utc)
+    packs = [
+        dict(id="B1", source="BMS 1", charge=76, voltage=48.6, current=12, power=.58,
+             temp=32, remaining=1440, estimated=stamp),
+        dict(id="B2", source="BMS 2", charge=52, voltage=49.1, current=-5, power=-.25,
+             temp=30, remaining=None, estimated=None),
+    ]
+    view.set_config(current_positive="discharge", show_estimate=True)
+    view.set_data(dict(packs=packs))
+    return view

@@ -1151,3 +1151,130 @@ class InstrumentClock(DataInstrument):
             label(p, box.adjusted(box.width()-right, 0, -6, 0), value,
                   "instrument.actual" if key in ("zone", self._focus_timer) else "text.primary",
                   "md" if small or key=="clock" else "title.md", align=Qt.AlignRight, weight="semibold")
+
+
+class BatteryMonitor(IndexedSelection, DataInstrument):
+    """按编号检查电池组，电流符号服从设备定义。预测只读且随所属测点过期。"""
+
+    pack_selected = Signal(str, arguments=["pack_id"])
+    _title = "C06"
+    _fields = {"packs": "record[]"}
+    _defaults = {"current_positive": "discharge", "show_estimate": True}
+    _choices = {"current_positive": ("charge", "discharge")}
+    _id_column, _record_key, _selection_signal = "packs", "id", "pack_selected"
+    _readings = (("voltage", "v"), ("current", "a"), ("power", "kw"), ("temp", "celsius"))
+    _minimum, _preferred = (248, 236), (608, 274)
+
+    def _configured(self, previous):
+        self._expanded = False
+        self._accessible()
+
+    def _selection_changed(self, key):
+        self._expand(False)
+        super()._selection_changed(key)
+
+    def _flow(self):
+        v, q = self._at(self._selected, "current", "a")
+        if q != "valid":
+            return self._text(q)
+        if not v:
+            return self._text("cell_idle")
+        out = (v > 0) == (self._config["current_positive"] == "discharge")
+        return self._text("cell_discharge" if out else "cell_charging")
+
+    def _charge(self):
+        v, q = self._at(self._selected, "charge", "pct")
+        return v if q == "valid" and 0 <= v <= 100 else None
+
+    def _remaining(self):
+        sec, state = self._at(self._selected, "remaining", "s")
+        when, quality = self._at(self._selected, "estimated", "datetime")
+        if state != "valid" or sec < 0:
+            return self._text(state if state != "valid" else "invalid")
+        if quality not in ("valid", "missing"):
+            return self._text(quality)
+        if self._expanded:
+            return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC") if when else self._text("missing")
+        return f"{sec/60:.1f} "+self._text("unit.min") if sec >= 60 else f"{sec:g} "+self._text("unit.s")
+
+    def _source(self):
+        row = self._value("packs")[self._index[self._selected]]
+        source = member(row.get("source"), "str", self._now(), trusted=True)[0]
+        return source or self._channels.readings["packs"].source or self.data().meta.source
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        values = [self._text("cell_"+field)+" "+self._cell(k, field, unit) for field, unit in self._readings]
+        if self._config["show_estimate"]:
+            values.append(self._text("cell_stamp" if self._expanded else "cell_time")+" "+self._remaining())
+        return " · ".join(filter(None, (k, self._source(), self._flow(), self._cell(k, "charge", "pct"), *values)))
+
+    def _estimate_box(self):
+        return QRectF(8, self.height()-52, self.width()-16, 44)
+
+    def mousePressEvent(self, event):
+        if self._selected and event.button() == Qt.LeftButton:
+            if self._config["show_estimate"] and self._estimate_box().contains(event.position()):
+                self._expand(not self._expanded)
+                return
+            if event.position().y() < 44:
+                self._step(-1 if event.position().x() < self.width()/2 else 1)
+                return
+        super(IndexedSelection, self).mousePressEvent(event)
+
+    def _battery(self, p, box):
+        level = self._charge()
+        cell = box.adjusted(5, 4, -12, -4)
+        p.setPen(pen("text.secondary", 2, dashed=level is None))
+        p.setBrush(ink("bg.muted"))
+        p.drawRoundedRect(cell, T("radius.sm"), T("radius.sm"))
+        tip = QRectF(cell.right(), cell.center().y()-cell.height()*.2, 7, cell.height()*.4)
+        p.fillRect(tip, ink("text.secondary"))
+        w = (cell.width()-6)/10
+        for i in range(10):
+            segment = QRectF(cell.left()+4+i*w, cell.top()+4, w-2, cell.height()-8)
+            p.fillRect(segment, ink("instrument.grid", .3))
+            if level is not None:
+                segment.setWidth(segment.width()*min(1., max(0., level/10-i)))
+                p.fillRect(segment, ink("instrument.actual"))
+
+    def _draw(self, p, area):
+        k = self._selected
+        if not k:
+            super()._draw(p, area)
+            return
+        title = QRectF(10, 4, area.width()-20, 36)
+        info = "   ".join(filter(None, (k, self._source())))
+        label(p, title.adjusted(0, 0, -88, 0), "‹   "+info+"   ›", align=Qt.AlignLeft, weight="medium")
+        label(p, title.adjusted(title.width()-88, 0, 0, 0), self._flow(), "instrument.actual", "sm",
+              align=Qt.AlignRight, weight="semibold")
+        compact = area.width() < 446
+        box = area.adjusted(10, 44, -10, -54 if self._config["show_estimate"] else -8)
+        charge = self._charge()
+        state = self._at(k, "charge", "pct")[1]
+        percent = self._cell(k, "charge", "pct") if charge is not None else self._text(
+            state if state != "valid" else "out_of_range")
+        if compact:
+            face = QRectF(box.x(), box.y(), box.width()-80, 34)
+            self._battery(p, face)
+            label(p, QRectF(face.right(), box.y(), 80, 34), percent, weight="medium")
+            box.adjust(0, 38, 0, 0)
+        else:
+            face = QRectF(box.x(), box.y(), box.width()*.46, box.height())
+            self._battery(p, face.adjusted(0, 6, 0, -50))
+            label(p, QRectF(face.left(), face.bottom()-48, face.width(), 48),
+                  self._text("cell_charge")+"    "+percent, "instrument.actual", "title.sm", weight="semibold")
+            box.setLeft(face.right()+10)
+        for i, (name, unit) in enumerate(self._readings):
+            cell = QRectF(box.x()+(i%2)*box.width()/2, box.y()+(i//2)*box.height()/2, box.width()/2, box.height()/2)
+            cell.setHeight(cell.height()*.5)
+            label(p, cell, self._text("cell_"+name), "text.secondary", "sm")
+            label(p, cell.translated(0, cell.height()), self._cell(k, name, unit), "text.primary",
+                  "md" if compact else "title.sm", weight="medium")
+        if self._config["show_estimate"]:
+            row = self._estimate_box()
+            p.fillRect(row, ink("bg.muted"))
+            label(p, row, self._text("cell_stamp" if self._expanded else "cell_time")+"   "+self._remaining(),
+                  "text.primary", "sm" if compact else "md", weight="medium")
