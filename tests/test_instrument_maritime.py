@@ -140,7 +140,69 @@ def check_r20():
     print("[通过] R20 雷达状态与参数栏")
 
 
+def check_r21():
+    page = _create("R21")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import EchoSounder,EchoFrame,FrameMeta
+    from datetime import timedelta
+    frame = view.echo_frame()
+    seen = []
+    view.column_selected.connect(lambda *v:seen.append(v))
+    a,b = view._xy(90,30),view._xy(130,40)
+    assert a.x()<b.x() and a.y()<b.y()
+    QTest.mouseClick(view,Qt.LeftButton,pos=a.toPoint())
+    assert not seen and view.selected_sample() is None and view._text("uncovered") in view._info()
+    QTest.mouseClick(view,Qt.LeftButton,pos=b.toPoint())
+    assert seen==[(130,5.)],seen
+    QTest.keyClick(view,Qt.Key_Left)
+    QTest.keyClick(view,Qt.Key_Down)
+    assert seen[-1]==(129,5.125)
+    QTest.keyClick(view,Qt.Key_Space)
+    scan = view._scan
+    lab.choices.setCurrentIndex(1)
+    assert view.is_frozen() and view._scan is scan and view.echo_frame() is not frame
+    QTest.keyClick(view,Qt.Key_Space)
+    assert not view.is_frozen() and view._scan is not scan and view._scan.valid.all()
+    lab.choices.setCurrentIndex(2)
+    assert view._scan.levels is None and not grab(view).isNull()
+    QTest.keyClick(view,Qt.Key_Left)
+    assert seen[-1]==(239,view.echo_frame()["depth"][239])
+    lab.choices.setCurrentIndex(3)
+    assert not view._scan.valid.any()
+    lab.choices.setCurrentIndex(4)
+    assert not view._scan
+    sample = dict(sensor="TX",datum="D",at=[frame["at"][0]+timedelta(seconds=i) for i in (0,1,2,18,19)],
+                  depth=[0,2,8],strength=[[1]*5,[0]*5,[3]*5],valid=[True]*5)
+    view.set_echo_frame(sample)
+    assert not view._scan.columns(-8)[1] and view._scan.columns(-17)[1]
+    view.set_config(auto_range=False,range_m=4)
+    assert view._scan.maximum==4
+    view.set_frozen(True)
+    view.set_echo_frame(sample|{"sensor":"TX2"})
+    assert not view.is_frozen()
+    for changes in ({"at":list(reversed(sample["at"]))},{"depth":[0,2,1]},
+                    {"strength":[[1],[2]]},{"valid":[False]}, {"strength":Reading(sample["strength"],quality="stale")}):
+        view.set_echo_frame(sample|changes)
+        assert not view._scan
+    clock = [4.]
+    w = EchoSounder(clock=lambda:clock[0])
+    w.set_echo_frame(EchoFrame(sample,meta=FrameMeta(ttl_s=1)))
+    w.set_frozen(True)
+    assert w.is_frozen()
+    clock[0] += 1
+    w.refresh_data()
+    assert not w._scan and not w.is_frozen()
+    delete(w)
+    delete(page)
+    print("[通过] R21 时深回波图")
+
+
 def main():
+    check_r21()
     check_r20()
     check_r17()
 
