@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A16": ("air_temperature", "AirTemperature", "大气温度表（OAT/SAT/TAT）", ("A14", "A45")),
     "A15": ("load_factor", "LoadFactor", "法向过载表（G）", ("A02",)),
     "A45": ("ice_protection", "IceProtection", "防冰与除冰状态（ICE）", ("A16", "A44")),
     "A44": ("aircraft_electrical", "AircraftElectrical", "发电机与汇流条（ELEC）", ()),

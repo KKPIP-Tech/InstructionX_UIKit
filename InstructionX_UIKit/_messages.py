@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A16": ("大气温度表（OAT/SAT/TAT）", "Outside, static and total air temperature"),
+    "instrument.A16.oat": ("外界温度 OAT", "Outside air OAT"),
+    "instrument.A16.sat": ("静温 SAT", "Static air SAT"),
+    "instrument.A16.tat": ("总温 TAT", "Total air TAT"),
+    "instrument.A16.probes": ("探头", "Probes"),
     "instrument.A15": ("法向过载表（G）", "Normal load factor"),
     "instrument.A15.normal_g": ("瞬时过载", "Normal g"),
     "instrument.A15.min_g": ("最小值", "Min g"),

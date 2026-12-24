@@ -227,4 +227,6 @@ def alternatives(code, initial):
         return (("负过载", {"normal_g": -.7, "min_g": -.9}),
                 ("回放到较短窗口", {"min_g": .7, "max_g": 1.5, "window": 10}),
                 ("未提供峰值", {"min_g": None, "max_g": None}))
+    if code == "A16":
+        return (("静温探头断开", {"sat": None}), ("跨零读数", {"oat": -2, "sat": 0, "tat": 4}))
     return ()
