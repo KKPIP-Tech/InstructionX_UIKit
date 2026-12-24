@@ -20,7 +20,7 @@ from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
 from .._instruments.airframe import AirframeOverview, origin
 from .._instruments.scales import gauge, rail
-from .._instruments.systems import connection, tank, valve
+from .._instruments.systems import breaker, connection, tank, valve
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
@@ -3295,17 +3295,6 @@ class AircraftElectrical(IndexedSelection, PanelInstrument):
             return {k: QRectF(gap, gap+i*h/count, w, h/count) for i, k in enumerate(keys[start:start+count])}
         return {k: QRectF(gap+i*w/count, gap, w/count, h) for i, k in enumerate(keys[start:start+count])}
 
-    def _switch(self, p, a, b, state, role):
-        p.setPen(pen(role, 2))
-        p.setBrush(ink("bg.base"))
-        for pt in (a, b):
-            p.drawEllipse(disc(pt, 3))
-        if state is None:
-            label(p, disc((a+b)*.5, 10), "?", "text.secondary", "sm")
-        else:
-            dx, dy = b.x()-a.x(), b.y()-a.y()
-            p.drawLine(a, b if state else a+QPointF(.78*dx+.56*dy, .78*dy-.56*dx))
-
     def _draw(self, p, area):
         boxes = self._boxes()
         if not boxes:
@@ -3342,7 +3331,7 @@ class AircraftElectrical(IndexedSelection, PanelInstrument):
             p.setPen(pen(route, 2, dashed=contact is None))
             p.drawLine(center+QPointF(0, r), a)
             p.drawLine(b, bottom)
-            self._switch(p, a, b, contact, route)
+            breaker(p, a, b, contact, route)
             label(p, QRectF(x+w*.5, y+h*.45, w*.48, h*.16), position,
                   "text.secondary", "sm", align=Qt.AlignLeft)
             bus_state, quality = self._at(k, "buses")
@@ -3353,7 +3342,7 @@ class AircraftElectrical(IndexedSelection, PanelInstrument):
         if not compact and len(boxes) == len(self._index) == 2:
             a, b = boxes.values()
             y = a.y()+a.height()*.74
-            self._switch(p, QPointF(a.right()-a.width()*.1, y), QPointF(b.x()+b.width()*.1, y),
+            breaker(p, QPointF(a.right()-a.width()*.1, y), QPointF(b.x()+b.width()*.1, y),
                          self._contact(None), "instrument.draft")
         pos = tuple(self._index).index(self._selected)+1
         footer = self._name("tie")+"  "+(

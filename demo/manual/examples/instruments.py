@@ -1721,3 +1721,22 @@ def marine_fuel_endurance():
     view.set_config(show_capacity=True, digits=1)
     view.set_data(dict(flow=120, available=3600, capacity=6000, hours=30, range_nm=270, speed_ref="SOG"))
     return view
+
+
+def marine_switchboard():
+    """沿单线图核对发电机接入的母线段、母联开合情况以及各段电压与负载。
+
+    点选节点或按方向键沿拓扑移动，突出关联支路并显示实测状态。点击断路器不会改变分合状态。
+
+    母联断开时各段负载独立。开关反馈未知时不得画成已并网。
+    """
+    from InstructionX_UIKit.components import MarineSwitchboard
+
+    view = MarineSwitchboard()
+    view.resize(636, 284)
+    generators = [dict(id="G1", bus="A", breaker="closed", power=310),
+                  dict(id="G2", bus="B", breaker="closed", power=235)]
+    buses = [dict(id="A", volts=440, frequency=60), dict(id="B", volts=438, frequency=59.9)]
+    view.set_config(show_frequency=True, layout="split")
+    view.set_frame(dict(generators=generators, buses=buses, tie="open"))
+    return view

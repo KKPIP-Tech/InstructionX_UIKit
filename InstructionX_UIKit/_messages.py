@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M28": ("发电机与母线负载", "Marine switchboard"),
+    "instrument.M28.generators": ("发电机", "Generators"),
+    "instrument.M28.buses": ("母线", "Buses"),
+    "instrument.M28.tie": ("母联", "Tie"),
+    "instrument.breaker_open": ("断开", "Open"),
+    "instrument.breaker_closed": ("合闸", "Closed"),
+    "instrument.gen_bus": ("母线", "Bus"),
     "instrument.M27": ("燃油消耗与续航", "Marine fuel endurance"),
     "instrument.M27.flow": ("当前耗油率", "Flow"),
     "instrument.M27.available": ("可用燃油", "Available"),

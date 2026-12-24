@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、159 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、160 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、197 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、198 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2368,6 +2368,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `estimate_inspected(speed_ref: str)`。点击预测区或回车查看估算基准。来源停更时标明过期，继续显示仍有效的油量与耗油率。
 
 `speed_ref` 为 `STW`（对水）或 `SOG`（对地）。时间和距离均由外部估算，航程缺少航速基准时撤下。零耗率不触发除法，仍可接收独立的有效预测。点击预测区或按回车检查基准。
+
+#### MarineSwitchboard · 发电机与母线负载（M28）
+
+沿单线图核对发电机接入的母线段、母联开合情况以及各段电压与负载。
+
+- 使用 `set_frame(PanelFrame)` 发布 `generators:{id:str, bus:str, breaker:str, power:kw}[], buses:{id:str, volts:v, frequency:hz}[], tie:str`。
+- 用 `set_config(show_frequency=True, layout="split")` 配置显示。
+- `node_selected(node_id: str)`。点选节点或按方向键沿拓扑移动，突出关联支路并显示实测状态。点击断路器不会改变分合状态。
+
+`generators` 和 `buses` 使用跨集合唯一的 `id`，机组通过 `bus` 引用母线。`breaker` 和 `tie` 接受 `open`、`closed`。未知时断口留空并标问号。`layout="list"` 可固定为逐段列表，超过两段母线或支路关系不完整时自动采用列表。
 
 ## 5. 布局用法
 

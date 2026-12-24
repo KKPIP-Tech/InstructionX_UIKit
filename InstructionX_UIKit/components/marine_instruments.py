@@ -19,7 +19,7 @@ from .._instruments.device import DeviceSelector
 from .._instruments.layers import DataLayer
 from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
-from .._instruments.systems import tank
+from .._instruments.systems import breaker, tank
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
@@ -2795,3 +2795,159 @@ class MarineFuelEndurance(DataInstrument):
             label(p, box, self._name("speed_ref")+" · "+self._format("speed_ref"), "text.secondary", "sm")
         else:
             readout(self, p, QRectF(pred.x()+2*w/3, pred.y(), w/3, pred.height()), "speed_ref", wide=False)
+
+
+class MarineSwitchboard(RecordRows, PanelInstrument):
+    """只读配电板。机组用母线编号关联，未知断路器与母联均留出断口。"""
+
+    node_selected = Signal(str, arguments=["node_id"])
+    _title = "M28"
+    _fields = {"generators": "record[]", "buses": "record[]", "tie": "str"}
+    _defaults = {"show_frequency": True, "layout": "split"}
+    _choices = {"layout": ("split", "list")}
+    _selection_signal = "node_selected"
+    _id_column = "generators"
+    _head_height, _foot_height = 36, 40
+    _row_height, _compact_width = 44, 310
+    _minimum = (238, 224)
+
+    def _identifiers(self):
+        for column in ("generators", "buses"):
+            for i, row in enumerate(sequence(self._value(column, trusted=True))):
+                if isinstance(row, Mapping):
+                    v = member(row.get("id"), "str", self._now(), trusted=True)[0]
+                    if v:
+                        yield v, (column, i)
+
+    def _at(self, key, field, kind="str"):
+        if key not in self._index:
+            return None, "missing"
+        source, i = self._index[key]
+        return member(self._value(source)[i].get(field), kind, self._now())
+
+    def _bus_id(self, key):
+        if self._index[key][0] == "buses":
+            return key
+        v, state = self._at(key, "bus")
+        if state == "valid" and v in self._index and self._index[v][0] == "buses":
+            return v
+        return None
+
+    def _topology(self):
+        groups = {k: [] for k, (source, _) in self._index.items() if source == "buses"}
+        for k, (source, _) in self._index.items():
+            if source == "generators":
+                groups.setdefault(self._bus_id(k), []).append(k)
+        return groups
+
+    def _ordered(self):
+        return tuple(k for bus, nodes in self._topology().items() for k in (*nodes, bus) if k is not None)
+
+    def _contact(self, key=None):
+        if key is None:
+            value, state = self._value("tie"), self.quality("tie")
+        else:
+            value, state = self._at(key, "breaker")
+        return {"closed": True, "open": False}.get((value or "").lower()) if state == "valid" else None
+
+    def _position(self, key=None):
+        state = self._contact(key)
+        return self._text("unknown" if state is None else "breaker_closed" if state else "breaker_open")
+
+    def _heading(self):
+        return self._name("tie")+"  "+self._position()
+
+    def _metrics(self, key):
+        if self._index[key][0] == "generators":
+            return self._cell(key, "power", "kw")+"  ·  "+self._position(key)
+        text = self._cell(key, "volts", "v")
+        if self._config["show_frequency"]:
+            text += "   "+self._cell(key, "frequency", "hz", digits=1)
+        return text
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        bus = self._bus_id(k)
+        return " · ".join((k, self._metrics(k), self._text("gen_bus")+" "+(bus or self._text("unknown")),
+                           self._heading()))
+
+    def _split(self):
+        if self._config["layout"] == "list" or self.height() < 212 or self.width() < 386:
+            return False
+        group = self._topology()
+        return (1 <= len(group) <= 2 and None not in group
+                and self.width() >= len(group)*max(212, max(map(len, group.values()))*136))
+
+    def _boxes(self):
+        if not self._split():
+            return super()._boxes()
+        gap = T("layout.inline.gap")
+        groups = self._topology()
+        w = (self.width()-2*gap)/len(groups)
+        h = self.height()-self._foot_height-gap
+        boxes = {}
+        for i, (bus, nodes) in enumerate(groups.items()):
+            x = gap+i*w
+            for j, k in enumerate(nodes):
+                boxes[k] = QRectF(x+j*w/len(nodes), gap, w/len(nodes), h*.64)
+            boxes[bus] = QRectF(x, gap+h*.64, w, h*.36)
+        return boxes
+
+    def _draw_row(self, p, row, key, selected):
+        name = self._text("gen_bus")+" "+key if key == self._bus_id(key) else (
+            key+"  →  "+(self._bus_id(key) or self._text("unknown")))
+        if row.width() < 324:
+            row.setHeight(row.height()/2)
+            label(p, row, name, weight="medium")
+            label(p, row.translated(0, row.height()), self._metrics(key), "text.secondary", "sm")
+        else:
+            label(p, row.adjusted(0, 0, -row.width()*.6, 0), name, align=Qt.AlignLeft)
+            label(p, row.adjusted(row.width()*.4, 0, 0, 0), self._metrics(key), align=Qt.AlignRight)
+
+    def _draw(self, p, area):
+        if not self._split():
+            super()._draw(p, area)
+            return
+        boxes = self._boxes()
+        focus = self._bus_id(self._selected)
+        contacts = []
+        for bus, nodes in self._topology().items():
+            box = boxes[bus]
+            y = box.top()+6
+            role = "instrument.actual" if bus == focus else "text.secondary"
+            p.setPen(pen(role, 4))
+            a, b = QPointF(box.left()+24, y), QPointF(box.right()-24, y)
+            p.drawLine(a, b)
+            contacts.extend((a, b))
+            label(p, QRectF(box.x(), y+4, box.width(), 24), self._text("gen_bus")+" "+bus, role, weight="medium")
+            label(p, box.adjusted(0, 34, 0, 0), self._metrics(bus), "text.primary", "title.sm", weight="medium")
+            for k in nodes:
+                col = boxes[k]
+                x = col.center().x()-24
+                radius = min(29, col.height()*.21)
+                point = QPointF(x, col.top()+radius+5)
+                contact = self._contact(k)
+                wire = role if contact is True else "instrument.grid"
+                p.setPen(pen(role, 2))
+                p.setBrush(ink("bg.muted"))
+                p.drawEllipse(disc(point, radius))
+                label(p, disc(point, radius-1), k, role, weight="medium")
+                label(p, QRectF(point.x()+radius+4, point.y()-14, col.right()-x-radius-5, 28),
+                      self._cell(k, "power", "kw"), "text.primary", "sm", align=Qt.AlignLeft)
+                mid = (point.y()+radius+y)/2
+                a, b = QPointF(x, mid-13), QPointF(x, mid+13)
+                p.setPen(pen(wire, 2, dashed=contact is None))
+                p.drawLine(point+QPointF(0, radius), a)
+                p.drawLine(b, QPointF(x, y))
+                breaker(p, a, b, contact, "instrument.draft" if contact is not True else role)
+                label(p, QRectF(x+22, mid-14, col.right()-x-24, 28), self._position(k), "text.secondary", "sm",
+                      align=Qt.AlignLeft)
+        if len(contacts) == 4:
+            breaker(p, contacts[1], contacts[2], self._contact(), "instrument.draft")
+        p.setBrush(Qt.NoBrush)
+        p.setPen(pen("focus"))
+        p.drawRoundedRect(boxes[self._selected].adjusted(1, 1, -1, -1), T("radius.sm"), T("radius.sm"))
+        label(p, QRectF(8, area.bottom()-self._foot_height, area.width()-16, self._foot_height),
+              self._summary() if self._expanded else self._heading(), "text.secondary")
