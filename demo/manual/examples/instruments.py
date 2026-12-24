@@ -125,3 +125,25 @@ def marine_radar():
     })
     view.set_cursor(42, 3.6)
     return view
+
+
+def airspeed():
+    """读出指示空速和当前所处的机型速度区间，观察接近区间边界的过程。
+
+    只读。悬停或聚焦某段色弧时显示机型给出的区间名称和端点，移开即收起，指针继续更新。
+
+    低速与无数据分开。禁用地速或真空速填空，缺机型配置不画限速弧。
+    """
+    from InstructionX_UIKit.components import Airspeed
+
+    view = Airspeed()
+    view.resize(580, 340)
+    bands = [
+        {"name": "襟翼范围", "low": 40, "high": 90, "role": "text.primary"},
+        {"name": "正常范围", "low": 50, "high": 140, "role": "success"},
+        {"name": "谨慎范围", "low": 140, "high": 175, "role": "warning"},
+        {"name": "上限", "low": 175, "high": 175, "role": "danger"},
+    ]
+    view.set_config(speed_bands=bands, max_kt=200, face="dial")
+    view.set_data({"ias": 112})
+    return view

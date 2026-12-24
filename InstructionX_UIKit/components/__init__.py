@@ -8,6 +8,7 @@ from .marine_instruments import MarineHeading
 from .marine_instruments import RudderAngle
 from .radar import WeatherRadar
 from .radar import MarineRadar
+from .flight_instruments import Airspeed
 from .alert import Alert
 from .anchor import Anchor
 from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft
