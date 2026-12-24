@@ -68,13 +68,16 @@ class Playback(QWidget):
 
     def _add_live(self, code, display, body):
         from .live import LiveBar
-        base = self.replay.steps[0].packet
+        base = self.view.echo_frame() if self.scan else self.replay.steps[0].packet
         if base.meta.sequence is not None:
             base = type(base)(dict(base))
         self.live = LiveBar.create(self, display, code, base, self._send_live)
         if self.live:
             self.live.started.connect(self._begin_live)
             body.insertWidget(0, self.live)
+            if self.scan:
+                from .sweep import Sweep
+                self.sweep = Sweep(self.view)
 
     def _begin_live(self):
         self._timer.stop()
@@ -93,12 +96,22 @@ class Playback(QWidget):
         self.caption.setText("当前为连续模拟。选择「播放样本」或拖动进度条可检查预设场景。")
 
     def _send_live(self, packet):
-        self.view.set_data(packet)
+        if self.scan:
+            if isinstance(self.view, components.WeatherRadar):
+                self.view.set_slice("horizontal", packet[0])
+                self.view.set_slice("vertical", packet[1])
+            else:
+                self.view.set_echo_frame(packet)
+            self.sweep.advance(self.live.seconds)
+        else:
+            self.view.set_data(packet)
 
     def _stop_live(self):
         if self.live and not self.live.manual:
             self.live.release()
             self._reduce(False)
+            if self.scan:
+                self.sweep.hide()
 
     def _display(self, name):
         self.view = getattr(components, name)(self, clock=self.replay.clock)
