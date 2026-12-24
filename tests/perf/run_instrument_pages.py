@@ -66,7 +66,7 @@ def _read(window, view, code, out):
 
 
 def _exercise(window, codes, screens, out, cycles):
-    readings, costs = [], []
+    readings, costs, visits = [], [], []
     first = screens[0]
     wayland = QApplication.platformName().startswith("wayland")
     if wayland:
@@ -80,17 +80,20 @@ def _exercise(window, codes, screens, out, cycles):
             expose(window, screen, 1080, 792)
         wait_for_scene(lambda: window.devicePixelRatioF() == screen.devicePixelRatio(), "窗口设备像素比")
         for code in codes:
+            first_visit = _ENTRIES[code][0] not in window._page_cache
             page, view, playback, elapsed = _visit(window, code)
             QTest.qWait(65)
             row = _read(window, view, code, out)
-            row.update(screen=screen.name(), events_ms=round(elapsed, 2))
+            row.update(screen=screen.name(), events_ms=round(elapsed, 2), first_visit=first_visit)
             readings.append(row)
             assert not playback or not playback._timer.isActive()
         print("[通过]", screen.name(), "缩放", window.devicePixelRatioF(), "检查", len(codes), "个页面")
     for cycle in range(cycles):
         for code in ("B01", "B02", "B03"):
+            first_visit = _ENTRIES[code][0] not in window._page_cache
             page, view, playback, elapsed = _visit(window, code)
             costs.append(elapsed)
+            visits.append(dict(id=code, cycle=cycle, first_visit=first_visit, events_ms=round(elapsed, 3)))
             playback.seek(0)
             playback.play.click()
             assert playback._timer.isActive()
@@ -104,8 +107,11 @@ def _exercise(window, codes, screens, out, cycles):
             QApplication.processEvents()
             assert not playback._timer.isActive() and not view._expiry.isActive()
             playback.seek(0)
+    warm = [item["events_ms"] for item in visits if not item["first_visit"]]
     return {
         "qt": qVersion(), "platform": QApplication.platformName(), "captures": readings,
+        "navigation": visits,
+        "revisit_p95_ms": round(float(np.percentile(warm, 95)), 2) if warm else None,
         "cycles": cycles, "switches": len(costs),
         "navigation_events_p95_ms": round(float(np.percentile(costs, 95)), 2) if costs else None,
         "scope": ("Wayland 已曝光窗口切页与 Qt 画面，未测量跨屏或合成器呈现。" if wayland else
