@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、90 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、91 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、128 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、129 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1581,6 +1581,16 @@ deviation_fraction() 返回有符号的满偏比例。导航源、偏差、满�
 - `quality_changed(field: str, old: str, new: str)`。只读图层，指针事件传给下层姿态仪。外部取消指引时撤去双杆，保留姿态读数和停用标记。
 
 可挂到 Attitude 和 PrimaryFlightDisplay。每度增益使用逻辑像素，style 可选 crossbars 或 vbar。command_offsets() 在两轴和宿主均有效时返回 (横移, 纵移)。
+
+#### FlightModeAnnunciator · 飞行模式栏 FMA（A09）
+
+逐轴区分正在引导飞机的模式和等待截获的模式，核对自动驾驶接通状态。
+
+- 使用 `set_data(DataMap)` 发布 `thrust:str, lateral:str, vertical:str, ap:str, lat_arm:str?, vert_arm:str?, thrust_arm:str?`。
+- 用 `set_config(highlight_ms=2500, show_armed=True)` 配置显示。
+- `mode_changed(axis: str, old: str, new: str)`。只读。外部模式切换时短暂框选变化的单元格，减少动态效果时保留静态边框。聚焦可读全称。
+
+只有可信生效模式之间的切换发出 mode_changed。set_reduced_motion(True) 会将框选保留到下一次变化。使用 set_texts({"mode.HDG": "航向保持"}) 可替换模式名称。
 
 ## 5. 布局用法
 

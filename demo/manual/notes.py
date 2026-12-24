@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "FlightModeAnnunciator": {"mode_changed": "只读。外部模式切换时短暂框选变化的单元格，减少动态效果时保留静态边框。聚焦可读全称。"},
     "PrimaryFlightDisplay": {"focus_changed": "只读。聚焦带尺可查看原始读数和质量。切换到六联表时保留回放位置，不允许拖动指针修改目标。"},
     "ConningDisplay": {"focus_changed": "只读。点选罗盘标记或按左右键轮换查看方向来源，焦点随标记移动。点击模式栏只查看控制来源。"},
     "SixPack": {"focus_changed": "默认只读。按方向键移动表位焦点，回车放大当前表，按 Esc 返回原位。放大前后共用时间戳。"},

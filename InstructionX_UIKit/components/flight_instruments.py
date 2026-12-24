@@ -724,3 +724,102 @@ class FlightDirector(DataLayer):
                     p.fillRect(row, ink("bg.base", .96))
                     label(p, row, self._text(key, self._text("A08."+key))+" "+self._command(key),
                           "instrument.selected", "sm")
+
+
+class FlightModeAnnunciator(DataInstrument):
+    """各轴生效槽和预位槽独立显示。只报告从一个有效模式到另一个有效模式的切换。"""
+
+    mode_changed = Signal(str, str, str, arguments=["axis", "old", "new"])
+    _title = "A09"
+    _fields = {"thrust": "str", "lateral": "str", "vertical": "str", "ap": "str", "lat_arm": "str?", "vert_arm": "str?", "thrust_arm": "str?"}
+    _defaults = {"highlight_ms": 2500, "show_armed": True}
+    _limits = {"highlight_ms": (0, 60000)}
+    _axes = (("thrust", "thrust_arm"), ("lateral", "lat_arm"), ("vertical", "vert_arm"), ("ap", None))
+    _preferred = (680, 168)
+    _minimum = (224, 178)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._active_modes = {}
+        self._highlights = {}
+        self._reduced = False
+        super().__init__(parent, clock=clock)
+
+    def set_reduced_motion(self, reduced: bool) -> None:
+        """减少动效时保留静态变更框，下一次变化清除旧框。"""
+        self._check_thread()
+        self._reduced = bool(reduced)
+        self._schedule(self._now())
+        self.update()
+
+    def _configured(self, previous):
+        if self._config["highlight_ms"] != previous["highlight_ms"]:
+            self._highlights.clear()
+            self._schedule(self._now())
+
+    def _changed(self, previous):
+        now = self._now()
+        current = {key: self._value(key, trusted=True) for key, _ in self._axes}
+        changes = [(key, self._active_modes[key], value) for key, value in current.items()
+                   if value and self._active_modes.get(key) and value != self._active_modes[key]]
+        self._active_modes = current
+        if changes and self._reduced:
+            self._highlights.clear()
+        self._highlights = {k: v for k, v in self._highlights.items() if current[k]}
+        for key, old, new in changes:
+            if self._config["highlight_ms"] > 0:
+                self._highlights[key] = now+self._config["highlight_ms"]/1000
+            self.mode_changed.emit(key, old, new)
+
+    def _schedule(self, now):
+        super()._schedule(now)
+        if self._reduced or not self._highlights:
+            return
+        before = len(self._highlights)
+        self._highlights = {k: end for k, end in self._highlights.items() if end > now}
+        if len(self._highlights) < before:
+            self.update()
+        if self._running() and self._highlights:
+            delay = max(1, round((min(self._highlights.values())-now)*1000))
+            if not self._expiry.isActive() or self._expiry.remainingTime() > delay:
+                self._expiry.start(delay)
+
+    def _format(self, field):
+        value = self._value(field)
+        return self._text("mode."+value, value) if value else super()._format(field)
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        inner = area.adjusted(gap, gap, -gap, -gap)
+        cols = 4 if inner.width() >= 416 else 2
+        block_h = inner.height()/(4//cols)
+        rows = 3 if self._config["show_armed"] else 2
+        h = block_h/rows
+        title = max(46., min(90., inner.width()*.21))
+        w = (inner.width()-title)/cols
+        for index, (key, arm) in enumerate(self._axes):
+            x, y = inner.x()+title+index%cols*w, inner.y()+index//cols*block_h
+            if index%cols == 0:
+                for i, state in enumerate(("engaged", "armed")[:rows-1], 1):
+                    label(p, QRectF(inner.x(), y+i*h, title, h), self._text(state),
+                          "text.secondary", "sm", weight="medium")
+            head = QRectF(x, y, w, h)
+            label(p, head, self._name(key), "text.secondary", "sm", weight="medium")
+            for i, field in enumerate((key, arm)[:rows-1], 1):
+                box = head.translated(0, i*h)
+                if i == 1:
+                    p.fillRect(box, ink("bg.muted"))
+                p.setPen(pen("border"))
+                p.drawLine(box.topLeft(), box.bottomLeft())
+                if field and field in self._highlights:
+                    p.setPen(pen("instrument.actual", 2))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRoundedRect(box.adjusted(3, 3, -3, -3), T("radius.sm"), T("radius.sm"))
+                state = self.quality(field) if field else "missing"
+                text = self._format(field) if field else self._text("blank")
+                if state != "valid" and (i == 1 or state != "missing"):
+                    text = self._text(state)
+                    p.fillRect(box.adjusted(2, 2, -2, -2), ink("warning.subtle"))
+                role = "instrument.actual" if i == 1 else "instrument.selected"
+                scale = "title.lg" if h >= 36 and w >= 108 else "md"
+                label(p, box.adjusted(4, 0, -4, 0), text, role if state == "valid" else "text.primary",
+                      scale, weight="semibold")

@@ -398,3 +398,20 @@ def hsi():
     view.set_data({"heading": 82, "course": 100, "source": "VOR1", "deviation": 2,
                    "full": 10, "unit": "deg", "flag": "TO", "reference": "M"})
     return view
+
+
+def flight_mode_annunciator():
+    """逐轴区分正在引导飞机的模式和等待截获的模式，核对自动驾驶接通状态。
+
+    只读。外部模式切换时短暂框选变化的单元格，减少动态效果时保留静态边框。聚焦可读全称。
+
+    同一轴生效与预位可并列，事件更新不借按钮颜色推测。
+    """
+    from InstructionX_UIKit.components import FlightModeAnnunciator
+
+    view = FlightModeAnnunciator()
+    view.resize(630, 186)
+    view.set_config(highlight_ms=2500, show_armed=True)
+    view.set_data({"thrust": "SPD", "lateral": "HDG", "vertical": "VS", "ap": "AP1",
+                   "lat_arm": "LOC", "vert_arm": "GS"})
+    return view
