@@ -127,7 +127,39 @@ def check_a43():
     print("[通过] A43 液压回路监视（HYD）")
 
 
+def check_a44():
+    page = _create("A44")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    initial = view.frame()
+    a = view._boxes()["G2"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(round(a.center().x()), round(a.y()+a.height()*.77)))
+    assert events == ["G2"] and view.frame() is initial and "AC2" in view._summary()
+    assert view._contact("G2") is True and view._contact(None) is False
+    assert "400 Hz" in view._summary()
+    img = grab(view)
+    view.set_frame(dict(initial) | {"tie": "CLOSED", "contacts": ["OPEN", None]})
+    assert view._contact("G2") is None and view._contact("G1") is False and view._contact(None)
+    assert img != grab(view)
+    view.set_config(topology="mixed", current_types=["ac", "dc"], bus_ids=("AC1", "DC2"))
+    assert "Hz" not in view._summary() and "DC2" in view._summary()
+    QTest.keyClick(view, Qt.Key_Left)
+    assert events[-1] == "G1" and "Hz" in view._summary()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(bus_ids=["B", "B"])
+    view.setFixedWidth(270)
+    assert not grab(view).isNull()
+    delete(page)
+    print("[通过] A44 发电机与汇流条（ELEC）")
+
+
 def main():
+    check_a44()
     check_a43()
     check_a42()
     check_a41()
