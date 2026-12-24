@@ -127,7 +127,60 @@ def check_r13():
     print("[通过] R13 机场场面图")
 
 
+def check_r16():
+    from InstructionX_UIKit.components import DepthContourLayer
+    page = _create("R14")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(DepthContourLayer)
+    view = layer.parent()
+    page.ensureWidgetVisible(view)
+    for _ in range(5):
+        QApplication.processEvents()
+    events = []
+    layer.contour_selected.connect(events.append)
+    original = layer.data()
+    assert layer._ready() and len(list(layer._segments())) == 30
+    assert all(37.83 < a < 37.88 and -122.43 < b < -122.34 for row in original["contours"] for a,b in row["path"])
+    QTest.keyClick(view, Qt.Key_Tab)
+    assert events == [6.] and "Mapzen" in layer._summary()
+    QTest.keyClick(view, Qt.Key_Tab)
+    assert events[-1] == 10.
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert layer._selected is None
+    def pick():
+        _, a, b = [seg for seg in layer._segments() if seg[0] == 10][5]
+        QTest.mouseClick(view, Qt.LeftButton, pos=((a+b)*.5).toPoint())
+        assert events[-1] == 10 and layer._selected == 10
+    pick()
+    layer.set_requested(11)
+    assert not layer._ready() and not tuple(layer._segments())
+    layer.set_data(original)
+    assert not layer._ready() and layer._text("contour_pending") in layer._summary()
+    layer.set_data(dict(original) | {"requested": 11, "effective": 15})
+    assert layer._ready() and layer._value("effective") == 15
+    fresh = layer.data()
+    layer.set_data(dict(fresh) | {"revision": 7})
+    assert layer.data() is fresh and layer._ready()
+    QTest.keyClick(view, Qt.Key_Plus)
+    assert view.viewport_revision() == 9 and layer._ready()
+    view.set_config(orientation="heading")
+    pick()
+    a = grab(view)
+    layer.set_config(show_soundings=False)
+    assert grab(view) != a
+    layer.set_data(None)
+    layer.set_data(dict(original))
+    assert not layer._ready()
+    layer.set_data(dict(original) | {"revision": 9, "datum": None})
+    assert not tuple(layer._segments())
+    delete(page)
+    print("[通过] R16 安全等深线与水深标注")
+
+
 def main():
+    check_r16()
     check_r13()
     check_r11()
 
