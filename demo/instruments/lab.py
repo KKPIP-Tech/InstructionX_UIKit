@@ -20,10 +20,17 @@ class Lab:
 
     def __init__(self, lesson, code, name, title):
         panel = Section("交互示例", description=lesson.action)
-        view = self.view = lesson.build()
-        view.setParent(panel)
-        view.setMinimumHeight(max(228, min(view.height(), 540)))
-        panel.layout().addWidget(view)
+        self.playback = None
+        if code in ("B01", "B02", "B03"):
+            from .panel_replay import PanelPlayback
+            self.playback = PanelPlayback(panel, code, name, lesson)
+            self.view = view = self.playback.view
+            panel.layout().addWidget(self.playback)
+        else:
+            view = self.view = lesson.build()
+            view.setParent(panel)
+            view.setMinimumHeight(max(228, min(view.height(), 540)))
+            panel.layout().addWidget(view)
         self.code = code
         self.initial_config = dict(view.config())
         self.getter, self.setter = self._ports()
@@ -49,12 +56,16 @@ class Lab:
         self.number.valueChanged.connect(self._apply)
         self.state.currentIndexChanged.connect(self._apply)
         self._states = ("valid", "missing", "suspect", "stale", "invalid")
+        if self.playback:
+            self.playback.advanced.connect(self._load)
         self._load()
         from .overlays import sections_for
         self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
 
     def _ports(self):
+        if self.playback:
+            return self.view.frame, self.playback.edit
         if self.code == "R06":
             return (lambda: self.view.targets().get("TCAS")), self.view.set_targets
         for key in ("frame", "data", "echo_frame", "view_state", "targets"):
@@ -104,9 +115,12 @@ class Lab:
         self._load()
 
     def restore(self):
-        self.view.reset_stream()
-        self.view.set_config(**self.initial_config)
-        self.setter(self.initial)
+        if self.playback:
+            self.playback.seek(0)
+        else:
+            self.view.reset_stream()
+            self.view.set_config(**self.initial_config)
+            self.setter(self.initial)
         self._load()
         self.result.setText("已恢复本页的示例输入和显示选项。")
 
