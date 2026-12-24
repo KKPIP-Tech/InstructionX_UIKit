@@ -1866,7 +1866,7 @@ class RadarStatusBar(IntentEditor,DataInstrument):
               "instrument.draft" if self._draft is not None else "text.secondary","sm",weight="medium")
 
 
-class EchoSounder(sonar.SonarHistory):
+class EchoSounder(sonar.SonarViewport, sonar.SonarHistory):
     """以实际时间向右、深度向下显示跨时次回波，也支持只有单值水深的趋势。"""
 
     column_selected = Signal(int,float,arguments=["index","depth_m"])
@@ -1985,11 +1985,21 @@ class EchoSounder(sonar.SonarHistory):
         y = box.top()+data.depth[row]/data.maximum*box.height()
         return QPointF(float(x),float(y))
 
+    def _sections(self, dpr):
+        box = self._box()
+        if not box.isEmpty() and self._scan.levels is not None:
+            return (self._scan.section(box, dpr, self._window()),)
+
+    def _marks_key(self):
+        if self._scan is not None and self._scan.levels is not None and self._selection is None:
+            return self._header(), self._info(), self._scan.maximum, self._window()
+
     def _raster(self,p):
         data = self._scan
         box = self._box()
-        dpr = self.devicePixelRatioF()
-        data.section(box, dpr, self._window()).paint(p, dpr)
+        if self._viewport is None or data.levels is None:
+            dpr = self.devicePixelRatioF()
+            data.section(box, dpr, self._window()).paint(p, dpr)
         if data.levels is None:
             with clipped(p,box):
                 prev = None

@@ -71,7 +71,7 @@ SOFTWARE.
 折线与回波投影着色器由本项目编写，使用已安装的 PySide6 6.11.1 附带的 `qsb` 离线生成
 可跨后端读取的包。[Qt Shader Tools 的许可说明](https://doc.qt.io/qt-6.11/qtshadertools-index.html)
 列明命令行工具可使用 GPLv3。项目采用该开源版本，不分发工具本体。
-只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）或 `python tools/build_line_shaders.py echo`（回波）。
+只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）、`python tools/build_line_shaders.py echo`（雷达及共用顶点着色器）或 `python tools/build_line_shaders.py sonar`（声呐片段着色器）。
 运行时由 [Qt GUI](https://doc.qt.io/qt-6.11/qtgui-index.html) 的 QShader、
 QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 读取已编译资源，不要求安装编译工具或新增 Python 依赖。

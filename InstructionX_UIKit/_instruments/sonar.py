@@ -14,6 +14,7 @@ from PySide6.QtGui import QImage
 from .base import EchoInstrument
 from .channels import Channels, member, sequence
 from .drawing import ink
+from .viewport import LayeredViewport
 
 
 _ECHO = ("instrument.scope", "instrument.grid", "instrument.actual",
@@ -52,6 +53,20 @@ def _samples(box, dpr):
     x, w, columns = axis(box.x(), box.width())
     y, h, rows = axis(box.y(), box.height())
     return QRect(x, y, w, h), columns, rows
+
+
+class SonarViewport(LayeredViewport):
+    """设备仅承载回波，刻度、趋势、选择与输入仍由原仪表处理。"""
+
+    def _create_viewport(self):
+        from .sonar_rhi import SonarSurface
+        return SonarSurface(self)
+
+    def _echo_layer(self):
+        if not self._details and self._scan is not None:
+            sections = self._sections(self.devicePixelRatioF())
+            if sections:
+                return self._scan, sections
 
 
 class SonarHistory(EchoInstrument):
