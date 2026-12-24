@@ -17,6 +17,7 @@ from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
 from tests.perf.qt_window_check import checked_callbacks
+from InstructionX_UIKit.components import TraceSpan, TraceWaterfall
 from InstructionX_UIKit.components import DotFlow
 from InstructionX_UIKit.components import Attachment, AttachmentComposer, Button
 
@@ -112,7 +113,46 @@ def check_dot_flow():
     print("[通过] 步骤历史、暂停、耗时与完成状态保持，业务日志不变")
 
 
+def check_trace():
+    flow = TraceWaterfall([
+        TraceSpan("main", "主控", 0, 6, group="流程"),
+        TraceSpan("e", "失败步骤", 1, 3, parent_id="main", kind="model", status="failed",
+                  tokens_in=2000, input_text="正文", subtitle="模型"),
+    ], reduced_motion=True)
+    flow.setAttribute(Qt.WA_DontShowOnScreen)
+    flow.resize(800, 480)
+    flow.show()
+    QApplication.processEvents()
+    assert flow.reveal_span("e", highlight=True)
+    before = flow.grab().toImage()
+    state = flow.spans(), flow.stats(), flow.position(), flow.speed()
+    events = []
+    flow.detail_closed.connect(events.append)
+    flow.position_changed.connect(events.append)
+    set_language("en_US", root=flow)
+    assert flow._view._pinned == flow._view._highlight == "e" and not events
+    assert flow._view.accessibleDescription() == "失败步骤, 模型, 2 seconds"
+    assert flow._search.placeholderText() == "Search steps or groups"
+    assert before != flow.grab().toImage()
+    assert state == (flow.spans(), flow.stats(), flow.position(), flow.speed())
+    assert [b.text() for b in flow._buttons] == ["流程", "Waiting", "Failed"]
+    flow.clear_highlights()
+    flow._compact.setCurrentIndex(3)
+    flow.set_query("主控")
+    set_translations({"trace.failed": "Error", "trace.steps": "{shown} of {total}"}, root=flow)
+    flow.append_span(TraceSpan("next", "其它", 6, 8, group="新组"))
+    assert flow.query() == "主控" and flow._choice == ("failed", "")
+    assert flow._compact.currentText() == flow._buttons[-1].text() == "Error"
+    flow.clear_highlights()
+    flow.replay()
+    set_language("zh", root=flow)
+    assert flow.is_playing() and flow._play.accessibleName() == "暂停"
+    delete(flow)
+    print("[通过] 瀑布图的定位、筛选、统计、回放与追加不受语言切换影响")
+
+
 def main():
+    check_trace()
     check_dot_flow()
     check_composer()
     check_hold_and_budget()
