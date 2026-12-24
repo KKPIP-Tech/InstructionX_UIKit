@@ -134,6 +134,8 @@ def check_m24():
 
 def check_m30():
     page = _create("M30")
+    # 此处要验证手动输入时的流向动画，保留原始样本并由场景接管。
+    page.instrument_lab.live.release()
     page.resize(820, 640)
     page.show()
     QApplication.processEvents()

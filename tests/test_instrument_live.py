@@ -293,7 +293,26 @@ def check_sailing_channels():
     delete(wind)
 
 
+def check_marine_channels():
+    check_family("M11 M17 M18 M19 M20 M21 M22 M23 M24 M25 M26 M27 M28 M29 M30 M31 M41 M42 M45 B11 B12")
+    page, live = open_demo("M30")
+    view = live.view
+    assert view._pulse.isActive()
+    live.toggle.click()
+    assert not view._pulse.isActive()
+    page.instrument_lab.choices.setCurrentIndex(1)
+    assert live.manual and not view._pulse.isActive()
+    page.instrument_lab.choices.setCurrentIndex(2)
+    assert view._pulse.isActive() and not live._timer.isActive()
+    page.hide()
+    assert not view._pulse.isActive()
+    page.show()
+    assert view._pulse.isActive()
+    delete(page)
+
+
 def main():
+    check_marine_channels()
     check_sailing_channels()
     check_flight_channels()
     check_avionics()
