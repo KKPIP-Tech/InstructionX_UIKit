@@ -135,4 +135,8 @@ def alternatives(code, initial):
     if code == "M17":
         return (("艏艉反向", {"bow": -6, "stern": 12, "surge": 0}), ("艉测点失效", {"stern": None}),
                 ("切换对水", {"reference": "water", "surge": -7}))
+    if code == "M19":
+        return (("指令与反馈异向", {"units": [dict(initial["units"][0], actual=-18), initial["units"][1]]}),
+                ("停机与故障", {"units": [dict(initial["units"][0], actual=0, state="STOPPED"),
+                                    dict(initial["units"][1], actual=None, state="FAULT")]}))
     return ()

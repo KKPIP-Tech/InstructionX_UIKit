@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "TunnelThruster.set_data": "units:{id:str, ordered:pct?, actual:pct?, state:str}[]",
     "DockingVelocity.set_data": "surge:cm_s, bow:cm_s?, stern:cm_s?, reference:str",
     "AnchorWatchPlot.set_data": "anchor:point, radius:m, track:{pos:point, at:datetime}[], outside:bool?",
     "WheelOverIndicator.set_data": "to_line:nm, remaining:s, radius:m, turn:deg, passed:bool, waypoint:str",

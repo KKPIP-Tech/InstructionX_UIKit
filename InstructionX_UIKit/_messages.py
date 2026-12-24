@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M19": ("侧推器指令与反馈", "Tunnel thrusters"),
+    "instrument.M19.units": ("侧推器", "Units"),
+    "instrument.ordered": ("指令", "Ordered"),
+    "instrument.thruster_ready": ("可用", "Ready"),
+    "instrument.thruster_stopped": ("停机", "Stopped"),
+    "instrument.thruster_fault": ("故障", "Fault"),
     "instrument.M17": ("船体纵移与艏艉横移速度", "Docking velocity"),
     "instrument.M17.surge": ("纵移", "Surge"),
     "instrument.M17.bow": ("艏横移", "Bow"),

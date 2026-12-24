@@ -1494,3 +1494,77 @@ class DockingVelocity(AxisSelection, DataInstrument):
             selected = self._selected == key
             readout(self, p, box, key, caption=caption, wide=wide, selected=selected,
                     role="instrument.actual" if selected else "text.primary")
+
+
+class TunnelThruster(RecordRows, DataInstrument):
+    """同一双向量尺上的推力反馈与指令。选中操作仅改变浏览行。"""
+
+    unit_selected = Signal(str, arguments=["unit_id"])
+    _title = "M19"
+    _fields = {"units": "record[]"}
+    _defaults = {"positive": "starboard", "show_order": True}
+    _choices = {"positive": ("starboard", "port")}
+    _id_column = "units"
+    _selection_signal = "unit_selected"
+    _preferred = (636, 250)
+    _row_height = 64
+    _compact_width = 460
+
+    def _heading(self):
+        return self._name("units")+"    ·    "+self._text("port_side")+"   0   "+self._text("starboard_side")
+
+    def _state(self, key):
+        state = self._row_text(key, "state")
+        meanings = {"READY": "thruster_ready", "STOPPED": "thruster_stopped", "FAULT": "thruster_fault"}
+        return self._text(meanings[state]) if state in meanings else state
+
+    def _signed(self, key, field):
+        value, quality = self._at(key, field, "pct")
+        if quality != "valid":
+            return None
+        return value if self._config["positive"] == "starboard" else -value
+
+    def _number(self, key, field):
+        n = self._signed(key, field)
+        if n is None:
+            return self._text(self._at(key, field, "pct")[1])
+        side = self._text("starboard_side" if n > 0 else "port_side") if n else ""
+        return (side+" "+f"{abs(n):g}"+self._text("unit.%", "%")).strip()
+
+    def _summary(self):
+        key = self._selected
+        if key is None:
+            return super()._summary()
+        parts = [key, self._state(key), self._text("measured")+" "+self._number(key, "actual")]
+        if self._config["show_order"]:
+            parts.append(self._text("ordered")+" "+self._number(key, "ordered"))
+        return "   ·   ".join(parts)
+
+    def _draw_row(self, p, row, key, selected):
+        wide = row.width() >= self._compact_width
+        title = QRectF(row.x(), row.y(), row.width()*.28, row.height()/2)
+        label(p, title, key, align=Qt.AlignLeft, weight="semibold")
+        label(p, title.translated(0, title.height()), self._state(key), "text.secondary", "sm", align=Qt.AlignLeft)
+        show = self._config["show_order"]
+        if wide:
+            width = row.width()*.72-162
+            x, y = row.x()+row.width()*.28, row.center().y()
+            middle = x+width/2
+            p.fillRect(QRectF(x, y-6, width, 12), ink("border.strong"))
+            actual, order = (self._signed(key, field) for field in ("actual", "ordered"))
+            if actual is not None:
+                length = max(-1., min(1., actual/100))*width/2
+                p.fillRect(QRectF(min(middle, middle+length), y-6, abs(length), 12), ink("instrument.actual"))
+            p.setPen(pen("text.primary", 1.5))
+            p.drawLine(QPointF(middle, y-13), QPointF(middle, y+13))
+            if show and order is not None:
+                point = QPointF(middle+max(-1., min(1., order/100))*width/2, y-8)
+                marker(p, point, 180, 0, 8, hollow=True)
+        right = row.adjusted(max(row.width()*.3, row.width()-154), 0, 0, 0)
+        if show:
+            right.setHeight(right.height()/2)
+        label(p, right, self._text("measured")+"  "+self._number(key, "actual"),
+              "instrument.actual", align=Qt.AlignRight, weight="medium")
+        if show:
+            label(p, right.translated(0, right.height()), self._text("ordered")+"  "+self._number(key, "ordered"),
+                  "instrument.selected", align=Qt.AlignRight, weight="medium")

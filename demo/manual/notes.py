@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "TunnelThruster": {"unit_selected": "按上下键或点击设备编号查看单机状态，选中行突出显示。推力条只读，拖动不会发送指令。"},
     "DockingVelocity": {"station_selected": "点击测点或用上下键依次聚焦，突出对应箭头及测点名称。各通道只读，切换不影响速度基准。"},
     "AnchorWatchPlot": {"sample_selected": "点击轨迹或用左右键查看历史点，按 Esc 返回最新位置。缩放只改视野，不能拖移锚位。"},
     "WheelOverIndicator": {"turn_inspected": "点击或回车查看本次转向的计划半径和方向。过线后改为已通过，操作不会认可或执行转向。"},
