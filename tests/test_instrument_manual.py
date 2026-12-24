@@ -69,6 +69,48 @@ def _verify(sample, name):
     sample.toggle.setChecked(False)
 
 
+def check_keyboard():
+    from demo.instruments.sections import LayerSection
+    from InstructionX_UIKit.components import Button, CheckBox
+
+    for reverse in (False, True):
+        window = MainWindow()
+        window.resize(1080, 680)
+        window.show()
+        window.navigate("primary_flight_display")
+        window.activateWindow()
+        settle()
+        page = window._stack._current
+        parts = page.findChildren(LayerSection)
+        assert len(parts) == 2 and all(not s.findChild(CodeSample) for s in parts)
+        if reverse:
+            page.article._code_link.setFocus()
+        else:
+            next(b for b in page.findChildren(Button) if b.text() == "清空").setFocus()
+        sequence = []
+        visited = set()
+        for _ in range(36):
+            QTest.keyClick(QApplication.focusWidget(), Qt.Key_Backtab if reverse else Qt.Key_Tab,
+                           Qt.ShiftModifier if reverse else Qt.NoModifier)
+            QTest.qWait(28)
+            widget = QApplication.focusWidget()
+            index = next((i for i, s in enumerate(parts) if s.isAncestorOf(widget)), None)
+            if index is None:
+                break
+            sequence.append(index)
+            visited.add(widget)
+            y = widget.mapTo(page.viewport(), QPoint()).y()
+            assert 0 <= y < page.viewport().height(), (index, y, widget)
+        assert set(sequence) == {0, 1} and sequence == sorted(sequence, reverse=reverse)
+        for section in parts:
+            sample = section.findChild(CodeSample)
+            assert {section.live.toggle, section.live.view, section.findChild(CheckBox),
+                    sample.copy, sample.run, sample.text} <= visited
+        delete(window)
+        settle()
+    print("[通过] 窄窗从两端切入尚未加载的章节，焦点顺序和位置正确")
+
+
 def check_sections(window):
     from demo.instruments.live import LiveBar
     from demo.instruments.sections import LayerSection
@@ -112,6 +154,7 @@ def main():
     if QApplication.platformName() not in ("offscreen", "minimal"):
         print("[跳过] 复制检查仅在独立离屏剪贴板中执行")
         return
+    check_keyboard()
     w = MainWindow()
     w.setAttribute(Qt.WA_ShowWithoutActivating)
     w.resize(1280, 880)
