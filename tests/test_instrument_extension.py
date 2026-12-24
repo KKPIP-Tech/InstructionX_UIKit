@@ -165,7 +165,39 @@ def check_a19():
     print("[通过] A19 双针无线电磁指示器（RMI）")
 
 
+def check_a22():
+    page = _create("A22")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view.comparison() == (.08, .3)
+    a = grab(view)
+    QTest.mouseMove(view, view._heading().center().toPoint())
+    assert view._hover and a != grab(view) and "AZURE" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert view.comparison() is None and ".08" not in view._summary() and "WAIT" in view._summary()
+    lab.choices.setCurrentIndex(2)
+    assert view.comparison() == (.41, .3)
+    sample = dict(leg="N", anp=Reading(.1, sequence=5, source="X"), rnp=.2)
+    view.set_data(sample)
+    assert view.comparison() == (.1, .2)
+    view.set_data(sample | {"leg": "W", "anp": Reading(.4, sequence=4, source="X")})
+    assert view.comparison() is None and ".10" not in view._summary()
+    assert view._text("valid") not in view._describe("anp")
+    view.set_data(sample | {"leg": "W", "anp": Reading(0, sequence=6, source="X")})
+    assert view.comparison() == (0, .2)
+    view.set_data({"leg": "N", "anp": -1, "rnp": .18})
+    assert view.comparison() is None
+    view.set_config(digits=3)
+    assert view._format("rnp") == "0.180 NM"
+    delete(page)
+    print("[通过] A22 导航性能对照（RNP/ANP）")
+
+
 def main():
+    check_a22()
     check_a19()
     check_a16()
     check_a15()
