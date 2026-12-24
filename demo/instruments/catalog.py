@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A35": ("cylinder_temperatures", "CylinderTemperatures", "逐缸温度柱图（CHT/EGT）", ("A10", "A34")),
     "A34": ("piston_power", "PistonPower", "活塞机转速与进气压力（RPM/MAP）", ("A10", "A35")),
     "A33": ("shaft_torque", "ShaftTorque", "轴扭矩表（TRQ）", ("A10", "A46")),
     "A28": ("autothrottle_status", "AutothrottleStatus", "自动油门与推力模式（A/T）", ("A09", "A27", "A31")),

@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A35": ("逐缸温度柱图（CHT/EGT）", "Cylinder temperatures"),
+    "instrument.A35.cyl": ("气缸", "Cyl"),
+    "instrument.A35.cht": ("缸头 CHT", "CHT"),
+    "instrument.A35.egt": ("排气 EGT", "EGT"),
+    "instrument.A35.peaks": ("峰值", "Peaks"),
     "instrument.A34": ("活塞机转速与进气压力（RPM/MAP）", "Piston engine power"),
     "instrument.A34.engine": ("发动机", "Engine"),
     "instrument.A34.speed": ("转速", "RPM"),

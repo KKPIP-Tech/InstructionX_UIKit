@@ -4527,3 +4527,144 @@ class PistonPower(PanelInstrument):
         footer = QRectF(6, area.bottom()-46, area.width()-12, 44)
         label(p, footer.adjusted(0, 0, 0, -23), self._format("engine"), weight="medium")
         label(p, footer.adjusted(0, 19, 0, 0), self._ranges(), "text.secondary", "sm")
+
+
+class CylinderTemperatures(IndexedSelection, DataInstrument):
+    """气缸编号固定两层温度柱的位置。缺测保留空位，峰值只标在指定温标。"""
+
+    selection_changed = Signal(int, arguments=["cylinder"])
+    _title = "A35"
+    _fields = {"cyl": "int[]", "cht": "celsius[]", "egt": "celsius[]", "peaks": "celsius[]?"}
+    _id_column = "cyl"
+    _id_kind = "int"
+    _defaults = {"cht_max": 250, "egt_max": 900, "peak_channel": "EGT"}
+    _limits = {"cht_max": (.01, 1e7), "egt_max": (.01, 1e7)}
+    _choices = {"peak_channel": ("EGT", "CHT")}
+    _minimum = (258, 254)
+    _preferred = (638, 308)
+
+    def _identifiers(self):
+        for key, index in sorted(super()._identifiers()):
+            if 0 < key <= 2147483647:
+                yield key, index
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _text_value(self, key, field):
+        value, state = self._at(key, field)
+        if state == "valid":
+            return self._cell(key, field)
+        return self._text(state)+" "+origin(self, field, self._index[key])
+
+    def _summary(self):
+        if self._selected is None:
+            return super()._summary()
+        values = [self._name("cyl")+" "+str(self._selected)]
+        for key in ("cht", "egt", "peaks"):
+            title = self._name(key)+(" "+self._config["peak_channel"] if key == "peaks" else "")
+            values.append(title+" "+self._text_value(self._selected, key))
+        return " · ".join(values)
+
+    def _layout(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        if area.width() > 446:
+            details = area.adjusted(area.width()-158, 0, 0, 0)
+            return area.adjusted(78, 0, -168, 0), details, True
+        details = area.adjusted(0, area.height()-63, 0, 0)
+        return area.adjusted(68, 0, 0, -68), details, False
+
+    def _boxes(self):
+        if not self._index:
+            return {}
+        plot, _, _ = self._layout()
+        names = tuple(self._index)
+        count = min(len(names), max(1, int(plot.width()/max(41, self._hit_size()))))
+        first = min(max(names.index(self._selected)-count//2, 0), len(names)-count)
+        w = plot.width()/count
+        return {key: QRectF(plot.x()+i*w, plot.top(), w, plot.height())
+                for i, key in enumerate(names[first:first+count])}
+
+    def mousePressEvent(self, event):
+        plot, _, _ = self._layout()
+        if (event.button() == Qt.LeftButton and event.position().x() < plot.left()
+                and plot.bottom()-30 <= event.position().y() <= plot.bottom()
+                and len(self._boxes()) < len(self._index)):
+            self._step(-1 if event.position().x() < plot.left()/2 else 1)
+            return
+        if plot.contains(event.position()):
+            super().mousePressEvent(event)
+
+    def wheelEvent(self, event):
+        amount = event.angleDelta().x() or event.angleDelta().y()
+        if self.hasFocus() and len(self._boxes()) < len(self._index) and amount:
+            self._step(-1 if amount > 0 else 1)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        if not boxes:
+            super()._draw(p, area)
+            return
+        plot, details, wide = self._layout()
+        p.setBrush(ink("primary.subtle"))
+        p.setPen(pen("focus"))
+        p.drawRoundedRect(boxes[self._selected].adjusted(2, 1, -2, -1), T("radius.sm"), T("radius.sm"))
+        visible = len(boxes) < len(self._index)
+        step = (plot.height()-30)/2
+        for i, field in enumerate(("cht", "egt")):
+            limit = self._config[field+"_max"]
+            top = plot.y()+i*step+10
+            bottom = plot.y()+(i+1)*step-10
+            label(p, QRectF(3, top-9, plot.x()-10, 18), f"{limit:g}", "text.secondary", "sm")
+            label(p, QRectF(3, bottom-9, plot.x()-10, 18), "0", "text.secondary", "sm")
+            label(p, QRectF(3, (top+bottom)/2-12, plot.x()-10, 24), self._name(field), "text.secondary", "sm")
+            for y in (top, bottom):
+                p.setPen(pen("border.strong", dashed=y == top))
+                p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
+            for key, box in boxes.items():
+                x, bar_width = box.center().x(), min(46., box.width()*.52)
+                value, state = self._at(key, field)
+                if state == "valid":
+                    h = max(0., min(1., value/limit))*(bottom-top)
+                    role = "instrument.actual" if key == self._selected else (
+                        "instrument.selected" if i == 0 else "text.secondary")
+                    p.fillRect(QRectF(x-bar_width/2, bottom-h, bar_width, h), ink(role))
+                    if value < 0 or value > limit:
+                        marker(p, QPointF(x, bottom if value < 0 else top), 180 if value < 0 else 0, 0, 4)
+                else:
+                    label(p, QRectF(box.x(), (top+bottom)/2-12, box.width(), 24),
+                          self._text(state), "text.secondary", "sm")
+                peak, quality = self._at(key, "peaks")
+                if self._config["peak_channel"] == field.upper() and quality == "valid" and 0 <= peak <= limit:
+                    y = bottom-(bottom-top)*peak/limit
+                    p.setPen(pen("instrument.draft", 3))
+                    p.drawLine(QPointF(x-bar_width*.65, y), QPointF(x+bar_width*.65, y))
+        for key, box in boxes.items():
+            label(p, box.adjusted(0, box.height()-30, 0, 0), str(key),
+                  "instrument.actual" if key == self._selected else "text.primary", weight="medium")
+        if visible:
+            index = tuple(self._index).index(self._selected)+1
+            label(p, QRectF(0, plot.bottom()-30, plot.x()-3, 30), f"‹ {index}/{len(self._index)} ›",
+                  "text.secondary", "sm")
+        header = self._name("cyl")+" "+str(self._selected)
+        if wide:
+            label(p, details.adjusted(0, 0, 0, 36-details.height()), header, "instrument.actual",
+                  "title.sm", weight="semibold")
+            details = details.adjusted(0, 36, 0, 0)
+        for i, field in enumerate(("cht", "egt", "peaks")):
+            if wide:
+                h = details.height()/3
+                cell = QRectF(details.x(), details.y()+i*h, details.width(), h)
+            else:
+                w = details.width()/3
+                cell = QRectF(details.x()+i*w, details.y(), w, details.height())
+            title = self._name(field)
+            if field == "peaks":
+                title += " "+self._config["peak_channel"]
+            label(p, cell.adjusted(1, 0, -1, -cell.height()*.54), title, "text.secondary", "sm")
+            label(p, cell.adjusted(1, cell.height()*.39, -1, 0), self._text_value(self._selected, field),
+                  "instrument.draft" if i == 2 else "text.primary", "title.sm" if wide else "sm", weight="medium")

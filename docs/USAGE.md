@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、153 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、154 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、191 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、192 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2298,6 +2298,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(channel: str)`。只读。点击表面或用左右键聚焦一项以查看机型区间。另一项保持更新，按 Esc 返回双表。
 
 `bands` 是分别以 speed 和 map_inhg 为键的区间集合，每项包含 low、high、name 和 role。进气绝对压力单位为 inHg。按左右键查看当前量程的机型区间，Esc 返回双表。
+
+#### CylinderTemperatures · 逐缸温度柱图（CHT/EGT）（A35）
+
+按气缸编号比较缸头与排气温度分布，定位当前热点和记录峰值。
+
+- 使用 `set_data(DataMap)` 发布 `cyl:int[], cht:celsius[], egt:celsius[], peaks:celsius[]?`。
+- 用 `set_config(cht_max=250, egt_max=900, peak_channel="EGT")` 配置显示。
+- `selection_changed(cylinder: int)`。点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。
+
+气缸按正整数编号排序，读数始终按原始下标关联。方向键、点击或在有焦点时滚轮横向浏览。独立探头可传入带 `source` 与 `quality` 的 Reading。用 `peak_channel` 声明峰值属于 EGT 或 CHT。
 
 ## 5. 布局用法
 

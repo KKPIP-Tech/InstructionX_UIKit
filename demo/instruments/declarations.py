@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "CylinderTemperatures.set_data": "cyl:int[], cht:celsius[], egt:celsius[], peaks:celsius[]?",
     "PistonPower.set_frame": "engine:str, speed:rpm, map_inhg:float",
     "ShaftTorque.set_data": "shaft:str, torque_nm:float?, torque_pct:pct?, rated_nm:float?, limit_nm:float?",
     "AutothrottleStatus.set_data": "state:str, mode:str, unit:str, targets:float[], actual:float[], ids:str[]",
