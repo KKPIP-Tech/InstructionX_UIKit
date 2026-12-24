@@ -386,6 +386,15 @@ class _NavigationMap(EchoViewport, AviationMapView):
     def wheelEvent(self,event):
         self.parent().wheelEvent(event)
 
+    def _marks_key(self):
+        panel = self.parent()
+        if not panel._available("radar"):
+            return None
+        traffic = tuple(panel.instrument("traffic")._rows()) if panel._available("traffic") else ()
+        return (self._direction(), panel._true_heading(), self._route, self._value("active_leg", trusted=True),
+                panel._waypoint, panel._ids, traffic, self._surface_status,
+                self._surface.cacheKey() if self._surface is not None else None)
+
     def _weather_axis(self, center, radius, angle):
         panel = self.parent()
         wx = panel.instrument("radar")
@@ -406,7 +415,7 @@ class _NavigationMap(EchoViewport, AviationMapView):
                 p.drawImage(self._face(), self._surface)
 
     def _surface_changed(self):
-        self._background_key = self._background = None
+        self._background_key = self._background = self._painted_key = None
         super()._surface_changed()
 
     def _echo_layer(self):
