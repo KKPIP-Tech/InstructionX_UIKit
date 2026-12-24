@@ -238,7 +238,60 @@ def check_b11():
     print("[通过] B11 靠泊与低速操纵")
 
 
+def check_b12():
+    page = _create("B12")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.device_selected.connect(events.append)
+    assert view.selected_device() == "ME1" and "PLC 02" in view._origin() and "14:26:08" in view._origin()
+    frame = view.frame()
+    QTest.keyClick(view, Qt.Key_Left)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events == ["P1", "P2"] and view._route("P2") == ("F2", "ME1", False, False)
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_device() == "F2" and view.frame() is frame
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_device() == "S1" and "PLC 03" in view._origin()
+    view.set_config(shaft_links={})
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_device() == "S1"
+    view.set_config(shaft_links={"ME1":"S1"})
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_device() == "ME1"
+    view.select_device("fuel_path", "P1")
+    lab.choices.setCurrentIndex(1)
+    assert view._route("P1")[2:] == (None, None)
+    assert view._text("pump_stopped") not in view._summary()
+    assert view._text("unknown") in view._summary()
+    view.set_config(show_topology=False)
+    assert not grab(view).isNull() and not view._wide
+    row = view._boxes()["fuel_path", "P2"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=row.center().toPoint())
+    assert view.selected_device() == "P2" and view._route("P2")[2:] == (False, False)
+    view.select_device("power", "G2")
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_device() == "AC1" and "PMS" in view._origin()
+    for system in view._systems:
+        lab.restore()
+        view.select_device(system)
+        assert not grab(view).isNull()
+        lab.clear()
+        assert not grab(view).isNull() and view.selected_device() is None
+    lab.choices.setCurrentIndex(2)
+    assert not view._routes and abs(view.instrument("tanks")._numbers("F1")[3]-.72) < 1e-8
+    assert view.instrument("propulsion")._feedback("S1")[0] == 720
+    delete(page)
+    print("[通过] B12 机舱监视")
+
+
 def main():
+    check_b12()
     check_b11()
     check_b07()
     check_b05()
