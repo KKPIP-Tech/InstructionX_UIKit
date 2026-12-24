@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B11": ("靠泊与低速操纵", "Docking and low-speed display"),
+    "instrument.B11.length": ("船长", "Length"),
+    "instrument.B11.beam": ("船宽", "Beam"),
+    "instrument.B11.motion": ("船体速度", "Motion"),
+    "instrument.B11.berth": ("靠泊测距", "Berth"),
+    "instrument.B11.thrusters": ("侧推反馈", "Thrusters"),
+    "instrument.B11.rudder": ("实舵", "Rudder"),
+    "instrument.dock_not_scale": ("横距放大示意", "Lateral offset enlarged"),
+    "instrument.dock_no_dimensions": ("缺少有效船长与船宽", "Dimensions unavailable"),
     "instrument.B07": ("飞行管理显示与操作面板", "Flight management panel"),
     "instrument.B07.page": ("页面", "Page"),
     "instrument.B07.rows": ("航路行", "Rows"),

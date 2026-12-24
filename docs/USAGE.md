@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、174 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、175 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、212 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、213 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2578,6 +2578,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `draft_submitted(key: str, text: str, revision: int)`。点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。
 
 点击左右行选键、按上下键定位，F2 进入原生暂存区。`select_field(key, column)` 指定 left 或 right。`edit(text)` 仅更新草稿。`submit()` 或回车发送行键、内容与版本，宿主同步读取 `selected_field()` 与 `request_id()`。`resolve_request()` 的 accepted 只确认校验，applied 需要同源完整帧、递增版本和一致的目标单元，拒绝或超时不会改写航路。Esc 只撤销尚未提交的输入。`read_only=True` 禁止提交。
+
+#### DockingDisplay · 靠泊与低速操纵（B11）
+
+对照艏艉各自的离岸距离与横移方向，并查看纵向速度、侧推器反馈和实际舵角。
+
+- 使用 `set_frame(PanelFrame)` 发布 `length:m, beam:m, motion:M17, berth:M18, thrusters:M19?, rudder:M04?`。
+- 用 `set_config(bow_up=True, show_offsets=True, view_scale=1.0)` 配置显示。
+- `point_selected(key: str)`。只读。点击测点或用上下键切换艏艉，右栏同步显示来源和时间。拖动图面只能平移视图。
+
+船体速度由 `motion` 提供，横向正值默认向右。距岸及靠离速率单独由 `berth` 提供。`bow_up=False` 旋转整个船体局部坐标系，`show_offsets=False` 隐藏图上横距。各测点使用自己的来源和采样时刻。拖动只改变平移量，`reset_view()` 可复位。
 
 ## 5. 布局用法
 

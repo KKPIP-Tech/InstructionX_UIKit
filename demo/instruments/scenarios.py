@@ -4,6 +4,11 @@
 from InstructionX_UIKit.components import Reading
 
 
+def _snapshot(frame, **values):
+    """演示单字段变化时保留原始测点的元数据。"""
+    return type(frame)(dict(frame, **values), meta=frame.meta)
+
+
 def alternatives(code, initial):
     if code == "A09":
         return (
@@ -303,10 +308,10 @@ def alternatives(code, initial):
         return (("源时刻缺测", {"events": [dict(initial["events"][1], source_at=None)]}),
                 ("重排记录", {"events": list(reversed(initial["events"]))}))
     if code == "B09":
-        return (("一号电源电压缺测", {"electric": dict(initial["electric"], volts=[None, 115]), "focus": "G1",
+        return (("一号电源电压缺测", {"electric": _snapshot(initial["electric"], volts=[None, 115]), "focus": "G1",
                               "faults": ["G1:缺少电压输入"]}),
                 ("液压隔离反馈缺失", {"page": "HYD", "focus": "B", "faults": ["B:阀位未知"],
-                                     "hydraulic": dict(initial["hydraulic"], valve=["OPEN", None])}),
+                                     "hydraulic": _snapshot(initial["hydraulic"], valve=["OPEN", None])}),
                 ("查看飞控", {"page": "FCTL", "focus": "ELEV", "faults": []}))
     if code == "B05":
         return (("动力单页", {"page": "ENG", "layout": "single"}),
@@ -315,4 +320,9 @@ def alternatives(code, initial):
     if code == "B07":
         return (("外部切换版本", {"revision": 13, "status": "新版已载入", "scratch": ""}),
                 ("版本过期", {"revision": None}), ("仅剩两行", {"rows": initial["rows"][:2]}))
+    if code == "B11":
+        return (("左舷靠泊", {"berth": _snapshot(initial["berth"], side="port")}),
+                ("只有纵向速度", {"motion": dict(surge=18, reference="ground"), "berth": None}),
+                ("艉距中断", {"berth": _snapshot(initial["berth"], stern_gap=None, stern_rate=None)}),
+                ("艏端贴岸", {"berth": _snapshot(initial["berth"], bow_gap=0, bow_rate=0)}))
     return ()

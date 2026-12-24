@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from math import atan2, degrees, floor, hypot
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QPainterPath
+from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.model import FlightFrame, VesselFrame, TargetBatch, ViewState
 from .._instruments.base import DataInstrument, PanelInstrument
@@ -19,7 +19,7 @@ from .._instruments.composite import Composite
 from .._instruments.systems import breaker
 from .._instruments.echo import PolarView
 from .._instruments.geo import coordinates, east_north
-from .._instruments.vectors import aircraft
+from .._instruments.vectors import aircraft, vector
 from .._instruments.panels import Mosaic
 from .._instruments.layers import Layer, LayerHost
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
@@ -34,6 +34,7 @@ from .line_edit import LineEdit
 from .radar import MarineRadar, WeatherRadar
 from .situational_displays import AviationMapView, NauticalChartView
 from .marine_instruments import Depth, MarineHeading, MarineSpeed, RateOfTurn, RudderAngle, SteeringMode
+from .marine_instruments import BerthApproach, DockingVelocity, TunnelThruster
 
 
 class SixPack(Mosaic):
@@ -2136,3 +2137,283 @@ class FlightManagementPanel(IntentEditor, IndexedSelection, PanelInstrument):
         else:
             label(p, QRectF(gap, self._editor.y()-36, w-2*gap, 32),
                   self._format("status")+"  ·  "+self._status(), "instrument.actual", "sm")
+
+
+class DockingDisplay(Composite):
+    """靠泊示意图。仅按已知船体坐标展示，横距放大，拖动只改变视图。"""
+
+    point_selected = Signal(str, arguments=["key"])
+    _title = "B11"
+    _fields = {"length": "m", "beam": "m", "motion": "M17", "berth": "M18", "thrusters": "M19?", "rudder": "M04?"}
+    _parts_spec = {"motion": DockingVelocity, "berth": BerthApproach,
+                   "thrusters": TunnelThruster, "rudder": RudderAngle}
+    _defaults = {"bow_up": True, "show_offsets": True, "view_scale": 1.}
+    _limits = {"view_scale": (.35, 4)}
+    _preferred = (954, 414)
+    _minimum = (300, 360)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._station = "bow"
+        self._drag = None
+        self._offset = QPointF()
+        super().__init__(parent, clock=clock)
+
+    def _layout_parts(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        self._wide = self.width() >= 628
+        if self._wide:
+            w = min(360, area.width()*.38)
+            self._face = area.adjusted(0, 0, -w-gap, 0)
+            self._side = area.adjusted(area.width()-w, 0, 0, 0)
+        else:
+            self._face = area.adjusted(0, 0, 0, -144)
+            self._side = area.adjusted(0, area.height()-140, 0, 0)
+        self._offset = self._clamp(self._offset)
+
+    def _clamp(self, pos):
+        w, h = self._face.width()*.45, self._face.height()*.45
+        return QPointF(max(-w, min(w, pos.x())), max(-h, min(h, pos.y())))
+
+    def _after_sync(self):
+        if self.frame() is None:
+            self._station, self._drag, self._offset = "bow", None, QPointF()
+
+    def selected_point(self) -> str:
+        """返回当前查看的艏或艉测点键。"""
+        return self._station
+
+    def set_selected_point(self, key: str) -> None:
+        """按 bow 或 stern 切换检查位置，不改变船体朝向。"""
+        self._check_thread()
+        if key not in ("bow", "stern"):
+            raise KeyError(key)
+        if self._station != key:
+            self._station = key
+            self._accessible()
+            self.update()
+            self.point_selected.emit(key)
+
+    def reset_view(self) -> None:
+        """恢复图面平移，保留配置的显示倍率和所有输入。"""
+        self._check_thread()
+        self._offset = QPointF()
+        self._drag = None
+        self.update()
+
+    def _geometry(self):
+        f = self._face
+        length, beam = (self._value(k, trusted=True) for k in ("length", "beam"))
+        if length is None or beam is None or not 0 < beam <= length:
+            return None
+        direction = 1 if self._config["bow_up"] else -1
+        sign = self._parts["berth"]._sign()
+        side = sign*direction if sign else 0
+        r = f.height()*.39*self._config["view_scale"]
+        width = min(f.width()*.14, max(16, r*beam/length))
+        c = f.center()+self._offset-QPointF(side*f.width()*.10, 0)
+        return c, r, width, direction, side
+
+    def _stations(self):
+        geometry = self._geometry()
+        if not geometry:
+            return {}
+        c, r, width, direction, side = geometry
+        return {k: c+QPointF(side*width, direction*r*y) for k, y in (("bow", -.6), ("stern", .76))}
+
+    def _quay(self):
+        geometry = self._geometry()
+        if not geometry or not self._config["show_offsets"]:
+            return {}
+        side = geometry[-1]
+        if not side:
+            return {}
+        part = self._parts["berth"]
+        points = self._stations()
+        gaps = {k: part._gap(k) for k in points if part._gap(k) is not None}
+        scale = (self._face.width()*.49-geometry[2])/max(1, max(gaps.values(), default=1))
+        return {k: points[k]+QPointF(side*g*scale, 0) for k, g in gaps.items()}
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down):
+            bow = (event.key() == Qt.Key_Up) == self._config["bow_up"]
+            self.set_selected_point("bow" if bow else "stern")
+        elif event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self._parts["thrusters"]._step(1 if event.key() == Qt.Key_Right else -1)
+            self._accessible()
+            self.update()
+        elif event.key() in (Qt.Key_Escape, Qt.Key_Home):
+            self.reset_view()
+        elif event.key() not in (Qt.Key_Enter, Qt.Key_Return):
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            point = event.position()
+            if self._face.contains(point):
+                for k, pos in self._stations().items():
+                    if (point-pos).manhattanLength() <= self._hit_size()*.65:
+                        self.set_selected_point(k)
+                        return
+                self._drag = point-self._offset
+                return
+            for key, box in self._rows().items():
+                if box.contains(point):
+                    self.set_selected_point(key)
+                    return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag is not None and event.buttons() & Qt.LeftButton:
+            self._offset = self._clamp(event.position()-self._drag)
+            self.update()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag = None
+        super().mouseReleaseEvent(event)
+
+    def _suspend(self):
+        self._drag = None
+        super()._suspend()
+
+    def _gap_text(self, key):
+        berth = self._parts["berth"]
+        gap = berth._gap(key)
+        if gap is None:
+            state = berth.quality(key+"_gap")
+            return self._text(state if state != "valid" else "invalid")
+        return f"{gap:.{berth.config()['digits']}f} "+berth._unit(key+"_gap")
+
+    def _speed(self, key):
+        motion = self._parts["motion"]
+        value = motion._velocity(key)
+        return motion._direction(key)+(f" {abs(value):g} "+motion._unit(key) if value is not None else "")
+
+    def _rows(self):
+        step = min(52, self._side.height()/8) if self._wide else 30
+        return {k: QRectF(self._side.x(), self._side.y()+step*i, self._side.width(), step)
+                for i, k in enumerate(("bow", "stern"), 1)}
+
+    def _summary(self):
+        if not self._parts:
+            return self._title_text()
+        return " · ".join((self._text("station_"+self._station), self._gap_text(self._station),
+                           self._speed(self._station), self._provenance("berth", self._station+"_gap"),
+                           self._provenance("motion", self._station), super()._summary()))
+
+    def _ship(self, p):
+        face = self._face
+        p.fillRect(face, ink("instrument.scope"))
+        geometry = self._geometry()
+        if geometry is None:
+            label(p, face, self._text("dock_no_dimensions"), "text.secondary")
+            return
+        c, r, w, direction, side = geometry
+        def point(x, y):
+            return c+QPointF(w*x, direction*r*y)
+        p.setPen(pen("text.primary", 2))
+        p.setBrush(ink("bg.base"))
+        p.drawPolygon(QPolygonF([point(x, y) for x, y in
+                       ((0, -1), (1, -.73), (1, .91), (.8, 1), (-.8, 1), (-1, .91), (-1, -.73))]))
+        p.setPen(pen("instrument.grid", 1, True))
+        p.drawLine(point(0, -.88), point(0, .88))
+        p.setBrush(ink("bg.muted"))
+        p.setPen(pen("text.secondary"))
+        for i in range(3):
+            p.drawRect(QRectF(point(-.68, -.4+i*.28), point(.68, -.19+i*.28)).normalized())
+        quay = self._quay()
+        if len(quay) == 2:
+            a, b = quay.values()
+            axis = b-a
+            a, b = a-axis*.36, b+axis*.36
+            end = face.right() if side > 0 else face.left()
+            p.setPen(Qt.NoPen)
+            p.setBrush(ink("instrument.grid", .38))
+            p.drawPolygon(QPolygonF([a, b, QPointF(end, b.y()), QPointF(end, a.y())]))
+            p.setPen(pen("text.secondary", 2))
+            p.drawLine(a, b)
+        motion = self._parts["motion"]
+        for key, pos in self._stations().items():
+            selected = key == self._station
+            role = "instrument.actual" if selected else "text.primary"
+            p.setPen(pen(role, 2 if selected else 1))
+            p.setBrush(ink(role) if selected else ink("bg.base"))
+            p.drawEllipse(disc(pos, 5))
+            if key in quay:
+                dest = quay[key]
+                p.drawLine(pos, dest)
+                p.drawLine(dest+QPointF(0, -4), dest-QPointF(0, 4))
+                x = pos.x()+8 if side > 0 else pos.x()-108
+                label(p, QRectF(x, pos.y()-26, 100, 24), self._gap_text(key), role,
+                      "sm" if face.width() < 400 else "md", align=Qt.AlignLeft if side > 0 else Qt.AlignRight,
+                      weight="medium")
+            v = motion._velocity(key)
+            if v:
+                sign = direction*(1 if v > 0 else -1)
+                start = QPointF(c.x(), pos.y()+15)
+                length = min(face.width()*.25, max(10, abs(v)*motion.config()["vector_scale"]))
+                vector(p, start, w+4, w+4+length, 90 if sign > 0 else 270, r*.6, "instrument.actual")
+        surge = motion._velocity("surge")
+        x = face.right()-54 if side < 0 else face.left()+54
+        if surge:
+            vector(p, QPointF(x, face.center().y()), 0, min(face.height()*.22, 15+abs(surge)*2),
+                   0 if surge*direction > 0 else 180, 110, "text.primary")
+        y = face.center().y()+8 if surge is None or surge*direction >= 0 else face.center().y()-36
+        label(p, QRectF(x-50, y, 100, 28), self._speed("surge"), "text.primary", "sm", weight="medium")
+        if quay and face.height() >= 240:
+            label(p, QRectF(face.x()+6, face.bottom()-27, face.width()-12, 25),
+                  self._text("dock_not_scale"), "text.secondary", "sm",
+                  align=Qt.AlignRight if side > 0 else Qt.AlignLeft)
+
+    def _draw(self, p, area):
+        berth = self._parts["berth"]
+        with clipped(p, self._face):
+            self._ship(p)
+        rows = self._rows()
+        step = rows["bow"].height()
+        side = self._text("berth_"+berth._value("side")) if berth._sign() else self._text("unknown")
+        head = rows["bow"].translated(0, -step)
+        width = 0 if self._wide else head.width()*.38
+        label(p, head.adjusted(0, 0, -width, 0),
+              side+"   ·   "+self._format("length")+" × "+self._format("beam"),
+              weight="semibold", align=Qt.AlignLeft)
+        if width:
+            rudder = self._parts["rudder"]
+            label(p, head.adjusted(head.width()-width, 0, 0, 0),
+                  self._name("rudder")+" "+rudder._format("actual"), "text.secondary", "sm", align=Qt.AlignRight)
+        for k, row in rows.items():
+            if self._station == k:
+                p.fillRect(row.adjusted(0, 1, 0, -1), ink("primary.subtle"))
+            label(p, row.adjusted(6, 0, -row.width()*.53, 0), self._text("station_"+k)+"   "+self._gap_text(k),
+                  align=Qt.AlignLeft, weight="medium")
+            label(p, row.adjusted(row.width()*.47, 0, -6, 0), self._speed(k),
+                  "instrument.actual", align=Qt.AlignRight, weight="medium")
+        if self._wide:
+            t = self._parts["thrusters"]
+            current = t.selected_id()
+            feedback = current+"   "+t._number(current, "actual") if current else self._text("missing")
+            rudder = self._parts["rudder"]
+            extensions = [self._name("thrusters")+"   "+feedback,
+                          self._name("rudder")+"   "+rudder._format("actual")]
+            for i, text in enumerate(extensions):
+                row = head.translated(0, step*(3+i))
+                label(p, row.adjusted(6, 0, -6, -16), text, align=Qt.AlignLeft)
+                bar = QRectF(row.x()+6, row.bottom()-6, row.width()-12, 4)
+                if i == 0:
+                    value = t._signed(current, "actual") if current else None
+                    rail(p, bar, value, -100, 100)
+                else:
+                    rail(p, bar, rudder._value("actual", trusted=True),
+                         -rudder.config()["port_limit"], rudder.config()["starboard_limit"])
+            key = self._station
+            rate = berth._rate(key)
+            text = berth._motion(key)+(f"   {abs(rate):g} "+berth._unit(key+"_rate") if rate is not None else "")
+            label(p, head.translated(0, step*5), text, "text.primary", weight="medium", align=Qt.AlignLeft)
+        for i, (part, field) in enumerate((("berth", self._station+"_gap"), ("motion", self._station))):
+            h = step if self._wide else 24
+            y = head.y()+step*6+i*h if self._wide else rows["stern"].bottom()+i*h
+            label(p, QRectF(head.x(), y, head.width(), h), self._name(part)+"   "+self._provenance(part, field),
+                  "text.secondary", "sm", align=Qt.AlignLeft)

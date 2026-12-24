@@ -2057,3 +2057,28 @@ def flight_management_panel():
     view.set_frame(dict(page="LEGS", rows=rows, scratch="LUMEN", revision=12, status="已载入"))
     view.select_field("L5")
     return view
+
+
+def docking_display():
+    """对照艏艉各自的离岸距离与横移方向，并查看纵向速度、侧推器反馈和实际舵角。
+
+    点击测点或按上下键选择艏艉，左右键浏览侧推设备。拖动平移，Home 复位。横移与靠离速率分列，图面放大横距便于观察。
+
+    按船体坐标保持艏艉和左右一致。仅有中心速度不推算靠岸余量。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import DockingDisplay, FrameMeta, DataMap
+
+    view = DockingDisplay()
+    view.resize(954, 414)
+    view.set_config(bow_up=True, show_offsets=True, view_scale=1.)
+    at = datetime(2026, 5, 22, 14, 26, 8, tzinfo=timezone.utc)
+    motion = DataMap(surge=18, bow=9, stern=-5, reference="ground",
+                     meta=FrameMeta(source="DVL", sampled_at=at))
+    berth = DataMap(side="starboard", bow_gap=8.4, stern_gap=10.2, bow_rate=6, stern_rate=-2,
+                    meta=FrameMeta(source="LASER", sampled_at=at))
+    thrusters = dict(units=[dict(id="BT1", ordered=27, actual=24, state="READY"),
+                            dict(id="ST1", ordered=-16, actual=-12, state="READY")])
+    view.set_frame(dict(length=78, beam=16, motion=motion, berth=berth, thrusters=thrusters,
+                        rudder=dict(actual=6, ordered=10, rudder_id="R1")))
+    return view
