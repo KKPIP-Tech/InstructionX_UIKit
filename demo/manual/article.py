@@ -155,6 +155,8 @@ class Article(QObject):
         self.layout.addLayout(footer)
 
     def scroll_to(self, widget):
+        if prepare := getattr(widget, "prepare_example", None):
+            prepare()
         self._restore_y = None
         if self.editor is not None:
             self.editor.section_switch.set_current(2, animate=False)

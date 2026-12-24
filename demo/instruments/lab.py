@@ -18,7 +18,7 @@ from ..pages.common import Section, flow_row, hint_label, make_page
 class Lab:
     """用可复制脚本构造同一实例，允许编辑单个外部通道。"""
 
-    def __init__(self, lesson, code, name, title):
+    def __init__(self, lesson, code, name, title, *, deferred=False):
         panel = Section("交互示例", description=lesson.action)
         self.playback = None
         if code in ("B01", "B02", "B03"):
@@ -144,7 +144,8 @@ class Lab:
             self.live.started.connect(self._on_simulation)
         self._load()
         from .overlays import sections_for
-        self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
+        sections = sections_for(lesson.build.__name__, deferred=deferred)
+        self.page = make_page(name + " " + title, lesson.summary, [panel, *sections])
         self.page.instrument_lab = self
 
     def _on_simulation(self):

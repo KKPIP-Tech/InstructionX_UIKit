@@ -145,10 +145,10 @@ _ENTRIES = {
 }
 
 
-def _create(code):
+def _create(code, *, deferred=False):
     from .page import create_page
     key, name, title, _ = _ENTRIES[code]
-    return create_page(code, key, name, title)
+    return create_page(code, key, name, title, deferred=deferred)
 
 
 def related_keys(key):
@@ -176,7 +176,7 @@ INSTRUMENT_ALIASES = {row[0]: (code,) for code, row in _ENTRIES.items()}
 
 def _sections():
     for prefix, (section, heading) in _DOMAINS.items():
-        pages = [(key, name + " " + title, partial(_create, code))
+        pages = [(key, name + " " + title, partial(_create, code, deferred=True))
                  for code, (key, name, title, _) in sorted(_ENTRIES.items()) if code.startswith(prefix)]
         if pages:
             yield section, heading, pages

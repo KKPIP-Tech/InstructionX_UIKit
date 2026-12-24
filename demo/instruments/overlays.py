@@ -161,89 +161,91 @@ def _zone_controls(section, layer):
     section.layout().addWidget(flow_row(accept, reject, status))
 
 
-def sections_for(key):
+def sections_for(key, *, deferred=False):
+    """手册中先提供可定位的标题，单独构造页面时也可一次创建完整示例。"""
+    from .sections import LayerSection
+    items = attached(key)
+    return [LayerSection(*item, deferred=deferred and len(items) > 1) for item in items]
+
+
+def populate(section, code, name, title, lesson):
     from InstructionX_UIKit.components import CheckBox
     from ..manual.code import CodeSample
     from .live_layers import attach
-    from ..pages.common import Section, hint_label
-    sections = []
-    for code, name, title, lesson in attached(key):
-        section = Section(name + " · " + title, description=lesson.action)
-        section.instrument_anchor = name
-        view = lesson.build()
-        view.setParent(section)
-        view.setMinimumHeight(max(232, min(view.height(), 440)))
-        section.layout().addWidget(view)
-        layer = view.layers()[-1]
-        attach(section, code, view, layer)
-        if code == "A08":
-            _director_options(section, layer)
-        elif code == "M16":
-            _layer_samples(section, layer, (
-                ("仅有初始位置", {"latest": None, "updated_at": None}),
-                ("迟到的定位", {"updated_at": layer.data()["at"].replace(hour=13)}),
-                ("无覆盖位置", {"latest": (37.08, -122.63)})))
-        elif code == "R11":
-            _layer_samples(section, layer, (
-                ("仅有方位", {"events": [dict(row, range=None) for row in layer.data()["events"]]}),
-                ("清空放电记录", {"events": []})))
-        elif code == "R16":
-            _contour_samples(section, layer)
-        elif code == "R18":
-            _layer_samples(section, layer, (
-                ("仅一条标绘线", {"lines": layer.data()["lines"][:1]}), ("基准丢失", {"reference": None})))
-        elif code == "R19":
-            _zone_controls(section, layer)
-        elif code == "C08":
-            _layer_samples(section, layer, (
-                ("切换基准但未更新主表", {"reference": "QFE"}),
-                ("单位不一致", {"unit": "m"}), ("来源缺失", {"source": None})))
-        elif code == "C10":
-            _layer_samples(section, layer, (
-                ("设备重排", {"channels": tuple(reversed(layer.data()["channels"]))}),
-                ("独立单位和越界", {"channels": [
-                    dict(id="C", value=860, state="valid", unit="rpm"),
-                    dict(id="B", value=103, state="valid"),
-                    dict(id="D", value=33, state="stale")]})))
-        elif code == "M37":
-            _layer_samples(section, layer, (
-                ("仅左舷预测", {"starboard": []}),
-                ("模型过期", {"model_at": components.Reading(layer.data()["model_at"], ttl_s=0)}),
-                ("换舷时刻待定", {"port_at": None, "starboard_at": None})))
-        elif code == "A13":
-            _layer_samples(section, layer, (
-                ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),
-                ("缺少马赫数", {"mach": None})))
-        elif code == "R17":
-            _layer_samples(section,layer,(
-                ("相对余迹", {"mode":"relative","path_type":"echo","origin":(37.798,-122.393)}),
-                ("定位跳变", {"origin":(37.808,-122.418),"points":[(37.781,-122.426)],"age":[0]}),
-                ("历史缺口", {"age":[0,60,120,None,240,None,360]})))
-        elif code == "R08":
-            _layer_samples(section, layer, (
-                ("上游抑制", {"taws": "INHIBIT"}),
-                ("全区缺测", {"covered": [[False]*40 for _ in range(30)]}),
-                ("无告警输入", {"taws": None})))
-        elif code == "R07":
-            _layer_samples(section, layer, (
-                ("仅交通提示", {"state": "TA"}), ("已过期", {"expires": layer.data()["expires"].replace(second=0)}),
-                ("限制区冲突", {"restricted": [(0,1300)]})))
-        elif code == "A21":
-            _layer_samples(section, layer, (
-                ("低于标记但未报告事件", {"current": 170}),
-                ("上游报告到达", {"current": 198, "reached": True}),
-                ("切至气压标准", {"kind": "DA", "source": "BARO", "current": 1380, "minimum": 1230,
-                             "reached": None})))
-        elif code == "A18":
-            _layer_samples(section, layer, (
-                ("卫星引导", {"lat_source": "LNAV", "vert_source": "GP", "vert_dots": -.5}),
-                ("横向失效", {"lat_dots": None}), ("垂直失效", {"vert_dots": None}),
-                ("右偏越界", {"lat_dots": 3})))
-        toggle = CheckBox("显示 " + title, parent=section)
-        toggle.setChecked(True)
-        toggle.toggled.connect(layer.set_visible)
-        section.layout().addWidget(toggle)
-        section.layout().addWidget(hint_label(lesson.note))
-        section.layout().addWidget(CodeSample(section, lesson, name=name))
-        sections.append(section)
-    return sections
+    from ..pages.common import hint_label
+
+    view = lesson.build()
+    view.setParent(section)
+    view.setMinimumHeight(max(232, min(view.height(), 440)))
+    section.layout().addWidget(view)
+    layer = view.layers()[-1]
+    attach(section, code, view, layer)
+    if code == "A08":
+        _director_options(section, layer)
+    elif code == "M16":
+        _layer_samples(section, layer, (
+            ("仅有初始位置", {"latest": None, "updated_at": None}),
+            ("迟到的定位", {"updated_at": layer.data()["at"].replace(hour=13)}),
+            ("无覆盖位置", {"latest": (37.08, -122.63)})))
+    elif code == "R11":
+        _layer_samples(section, layer, (
+            ("仅有方位", {"events": [dict(row, range=None) for row in layer.data()["events"]]}),
+            ("清空放电记录", {"events": []})))
+    elif code == "R16":
+        _contour_samples(section, layer)
+    elif code == "R18":
+        _layer_samples(section, layer, (
+            ("仅一条标绘线", {"lines": layer.data()["lines"][:1]}), ("基准丢失", {"reference": None})))
+    elif code == "R19":
+        _zone_controls(section, layer)
+    elif code == "C08":
+        _layer_samples(section, layer, (
+            ("切换基准但未更新主表", {"reference": "QFE"}),
+            ("单位不一致", {"unit": "m"}), ("来源缺失", {"source": None})))
+    elif code == "C10":
+        _layer_samples(section, layer, (
+            ("设备重排", {"channels": tuple(reversed(layer.data()["channels"]))}),
+            ("独立单位和越界", {"channels": [
+                dict(id="C", value=860, state="valid", unit="rpm"),
+                dict(id="B", value=103, state="valid"),
+                dict(id="D", value=33, state="stale")]})))
+    elif code == "M37":
+        _layer_samples(section, layer, (
+            ("仅左舷预测", {"starboard": []}),
+            ("模型过期", {"model_at": components.Reading(layer.data()["model_at"], ttl_s=0)}),
+            ("换舷时刻待定", {"port_at": None, "starboard_at": None})))
+    elif code == "A13":
+        _layer_samples(section, layer, (
+            ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),
+            ("缺少马赫数", {"mach": None})))
+    elif code == "R17":
+        _layer_samples(section,layer,(
+            ("相对余迹", {"mode":"relative","path_type":"echo","origin":(37.798,-122.393)}),
+            ("定位跳变", {"origin":(37.808,-122.418),"points":[(37.781,-122.426)],"age":[0]}),
+            ("历史缺口", {"age":[0,60,120,None,240,None,360]})))
+    elif code == "R08":
+        _layer_samples(section, layer, (
+            ("上游抑制", {"taws": "INHIBIT"}),
+            ("全区缺测", {"covered": [[False]*40 for _ in range(30)]}),
+            ("无告警输入", {"taws": None})))
+    elif code == "R07":
+        _layer_samples(section, layer, (
+            ("仅交通提示", {"state": "TA"}), ("已过期", {"expires": layer.data()["expires"].replace(second=0)}),
+            ("限制区冲突", {"restricted": [(0,1300)]})))
+    elif code == "A21":
+        _layer_samples(section, layer, (
+            ("低于标记但未报告事件", {"current": 170}),
+            ("上游报告到达", {"current": 198, "reached": True}),
+            ("切至气压标准", {"kind": "DA", "source": "BARO", "current": 1380, "minimum": 1230,
+                         "reached": None})))
+    elif code == "A18":
+        _layer_samples(section, layer, (
+            ("卫星引导", {"lat_source": "LNAV", "vert_source": "GP", "vert_dots": -.5}),
+            ("横向失效", {"lat_dots": None}), ("垂直失效", {"vert_dots": None}),
+            ("右偏越界", {"lat_dots": 3})))
+    toggle = CheckBox("显示 " + title, parent=section)
+    toggle.setChecked(True)
+    toggle.toggled.connect(layer.set_visible)
+    section.layout().addWidget(toggle)
+    section.layout().addWidget(hint_label(lesson.note))
+    section.layout().addWidget(CodeSample(section, lesson, name=name))

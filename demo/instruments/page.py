@@ -251,11 +251,11 @@ class Playback(QWidget):
         super().hideEvent(event)
 
 
-def create_page(code, key, name, title):
+def create_page(code, key, name, title, *, deferred=False):
     lesson = lessons()[key]
     if code not in SCENARIOS:
         from .lab import Lab
-        return Lab(lesson, code, name, title).page
+        return Lab(lesson, code, name, title, deferred=deferred).page
     panel = Section("交互示例", description=lesson.action)
     panel.layout().addWidget(Playback(panel, code, name))
-    return make_page(name + " " + title, lesson.summary, [panel, *sections_for(key)])
+    return make_page(name + " " + title, lesson.summary, [panel, *sections_for(key, deferred=deferred)])
