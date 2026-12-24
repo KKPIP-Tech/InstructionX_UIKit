@@ -94,7 +94,15 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - UIKit 的应用资源 `InstructionX_UIKit/resources/uikit.rcc` 嵌入简体主字库、Latin、TC、Tibetan、Arabic、Devanagari、Gurmukhi、Gujarati、Thai、Lao、Myanmar、Khmer 的完整可变字体及 L3 生僻字常规字重。字形、字重轴、字体内部名称及版权信息均保持原样。完整包中重复的静态导出格式不重复嵌入。
 - 本次使用的原始文件为官网下载的 `MiSans_Global_ALL.zip`，SHA-256 为 `2322a01e3138661a3d76980cfd8167f704bbea60445df94a00c79d3d6ae85b57`。已取得同版官方完整包的维护者可在仓库根目录运行 `python tools/build_misans.py <压缩包路径>`，使用 PySide6 随附的 Qt 资源编译器重建并逐个核验。请勿将原始压缩包或解压出的字库提交到仓库。
 
-## 6. 维护约定
+## 6. Demo 地理数据
+
+[美国人口普查局 2022 年加州统计区边界](https://catalog.data.gov/dataset/2022-cartographic-boundary-file-shp-current-county-subdivision-for-california-1-500000)的公开数据许可为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。使用该局 [CitySDK 发布的 GeoJSON](https://github.com/uscensusbureau/citysdk/blob/master/v2/GeoJSON/500k/2022/06/county-subdivision.json) 中的旧金山湾局部，原始文件 SHA-256 为 `4bed173bcd64954137fa3a534921f625c7a107c6c19d772381c8aa96400c6a5c`。原始比例尺为 1∶500 000。
+
+- `demo/assets/sf_bay.json` 仅保留北纬 37.04 至 38.55 度、西经 123.20 至 121.55 度内的统计区名称和简化外环。裁剪后省略小于 0.000015 平方度的碎片，按 0.00085 度容差简化至五位小数，存储顺序为纬度、经度。轮廓可能存在细小缝隙，区域内部孔洞省略。
+- 示例图面仅用于演示显示、切换和拾取。连线、业务数值、运动与故障场景由 Demo 模拟。轮廓不能用于导航或测量，未附带真实航图、海图、设备输入或在线图源。
+- 图源与数据仅属于 Demo。UIKit 不内置底图、坐标样本或网络图源，不自动下载任何地理数据。实际图面及相关授权由集成方提供。地图示例范围仅限美国旧金山湾一带，排除中国全境及相关海域。
+
+## 7. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。
 - 若第三方资产要求保留版权声明，必须同时保留其完整许可证文本。

@@ -313,8 +313,8 @@ def _build_effect_scatter(o):
     return {
         "tooltip": {"trigger": "item"},
         "grid": {"left": 44, "right": 16, "top": 30, "bottom": 34},
-        "xAxis": {"type": "value", "name": "经度", "min": 98, "max": 126},
-        "yAxis": {"type": "value", "name": "纬度", "min": 18, "max": 44},
+        "xAxis": {"type": "value", "name": "经度", "min": -122.8, "max": -121.8},
+        "yAxis": {"type": "value", "name": "纬度", "min": 37.2, "max": 38.3},
         "series": [{
             "type": "effectScatter", "name": "热门签到城市",
             "symbolSize": o["size"],
@@ -670,20 +670,18 @@ def _build_graph(o):
 
 
 def _build_lines(o):
-    city = {"北京": (116.4, 39.9), "上海": (121.5, 31.2),
-            "广州": (113.3, 23.1), "深圳": (114.1, 22.5),
-            "成都": (104.1, 30.7), "西安": (108.9, 34.3),
-            "武汉": (114.3, 30.6), "昆明": (102.8, 24.9)}
-    routes = [("北京", "上海"), ("北京", "广州"), ("北京", "成都"),
-              ("上海", "深圳"), ("上海", "武汉"), ("广州", "昆明"),
-              ("成都", "西安"), ("西安", "北京"), ("武汉", "深圳")]
+    from ..instruments.bay import route_nodes
+    city = route_nodes()
+    routes = [("Novato", "Fremont"), ("Novato", "Half Moon Bay"), ("Novato", "Berkeley"),
+              ("Fremont", "Oakland"), ("Fremont", "San Mateo"), ("Half Moon Bay", "Hayward"),
+              ("Berkeley", "San Rafael"), ("San Rafael", "Novato"), ("San Mateo", "Oakland")]
     return {
         "tooltip": {"trigger": "item"},
         "grid": {"left": 44, "right": 16, "top": 30, "bottom": 34},
-        "xAxis": {"type": "value", "name": "经度", "min": 98, "max": 126},
-        "yAxis": {"type": "value", "name": "纬度", "min": 18, "max": 44},
+        "xAxis": {"type": "value", "name": "经度", "min": -122.8, "max": -121.8},
+        "yAxis": {"type": "value", "name": "纬度", "min": 37.2, "max": 38.3},
         "series": [{
-            "type": "lines", "name": "热门航线",
+            "type": "lines", "name": "湾区流向（模拟）",
             "lineStyle": {"width": o["width"], "curveness": o["curveness"]},
             "trailEffect": {"show": o["trail"], "period": 4,
                             "symbolSize": 5},
@@ -771,26 +769,15 @@ def _build_calendar_coord(o):
 
 
 def _build_map(o):
-    demo_regions = {
-        "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
-        "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
-        "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
-        "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
-        "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
-        "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
-        "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
-    }
+    from ..instruments.bay import chart_regions
+    demo_regions = chart_regions()
     opt = {
         "tooltip": {"trigger": "item"},
         "geo": {"regions": demo_regions},
         "series": [{
             "type": "map", "name": "区域销量", "map": "demo-example",
-            "data": [
-                {"name": "华北", "value": 82}, {"name": "东北", "value": 36},
-                {"name": "华东", "value": 95}, {"name": "华南", "value": 71},
-                {"name": "华中", "value": 58}, {"name": "西南", "value": 44},
-                {"name": "西北", "value": 27},
-            ],
+            "data": [{"name": key, "value": value} for key, value in
+                     zip(demo_regions, (82,36,95,71,58,44,27))],
         }],
     }
     if o["visualMap"]:
@@ -987,7 +974,7 @@ _RELATION_CARDS = [
       ("float", "repulsion", "斥力", 1.0, 0.2, 3.0, {"step": 0.2}),
       ("int", "size", "节点直径", 14, 8, 24)],
      "layout: force（确定性随机种子）/ circular"),
-    ("lines 线图 · 热门航线", _build_lines,
+    ("lines 线图 · 湾区流向（模拟）", _build_lines,
      [("float", "curveness", "弯曲度", 0.2, 0.0, 0.5, {"step": 0.05}),
       ("bool", "trail", "移动亮点", True),
       ("int", "width", "线宽", 2, 1, 4)],
@@ -1019,7 +1006,7 @@ _COORD_CARDS = [
       ("choice", "ramp", "色带", "blue", list(_RAMP_OPTS)),
       ("choice", "orient", "映射条方向", "vertical",
        [("纵向", "vertical"), ("横向", "horizontal")])],
-     "map: Demo 传入 geo.regions 示意地图；组件不内置地图数据"),
+     "Demo 通过 geo.regions 提供旧金山湾的局部统计区轮廓，来源为 U.S. Census Bureau 2022。"),
 ]
 
 _COMP_SPECS = [

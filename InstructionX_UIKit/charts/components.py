@@ -606,7 +606,7 @@ class MapSeriesRenderer(SeriesRenderer):
     option::
 
         {"type": "map", "map": "自定义名", "nameProperty": "name",
-         "data": [{"name": "华北", "value": 120}, ...]}
+         "data": [{"name": "区域 A", "value": 120}, ...]}
 
     - 地图区域必须经 ``option["geo"]["regions"] =
       {"名称": [[x, y], ...]}`` 传入多边形顶点列表（任意平面坐标，
