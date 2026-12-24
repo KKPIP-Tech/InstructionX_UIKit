@@ -251,6 +251,96 @@ def check_navigation(app):
     print("[通过] B04 气象叠层、无覆盖、过期撤图、混合方向和两种面板宽度")
 
 
+def check_latest(app):
+    """同窗连续回波保持活动，变更游标值、扫描号或可见交通时立即恢复标注。"""
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QVBoxLayout
+    from demo.instruments.catalog import _ENTRIES
+    from demo.manual.examples import lessons
+    from demo.instruments.scans import marine, weather
+
+    class Count(QObject):
+        paints = 0
+
+        def eventFilter(self, watched, event):
+            if event.type() == QEvent.Paint:
+                self.paints += 1
+            return False
+
+    for code in ("R01", "R02", "B04"):
+        w = QWidget()
+        passive(w)
+        w.setWindowFlag(Qt.FramelessWindowHint)
+        w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+        w.setScreen(app.primaryScreen())
+        child = lessons()[_ENTRIES[code][0]].build()
+        QVBoxLayout(w).addWidget(child)
+        view = child.instrument("map_data") if code == "B04" else child
+        radar = child.instrument("radar") if code == "B04" else view
+        data = marine() if code == "R02" else weather()
+        if code == "B04":
+            data["range"] = 18
+            base = child.frame()
+
+        def send(packet):
+            if code == "B04":
+                child.set_frame(dict(base, radar=packet))
+            else:
+                view.set_echo_frame(packet)
+
+        def settle():
+            app.processEvents()
+            QTest.qWait(85)
+            assert view._viewport._state.uploaded is radar._grid
+            assert not view._viewport._sync.pending
+
+        w.resize(962, 552)
+        w.show()
+        assert QTest.qWaitForWindowExposed(w, 4000)
+        count = Count(w)
+        view._foreground.installEventFilter(count)
+        send(data)
+        settle()
+        before = _client(w)
+        count.paints = 0
+        for i in range(1, 4):
+            send(dict(data, intensity=np.roll(data["intensity"], i, axis=1)))
+            settle()
+        assert count.paints == 0, (code, count.paints)
+        assert before != _client(w)
+        count.paints = 0
+        # 同一次事件循环中既有纯纹理更新、又有不可省略的标注变化。
+        send(data)
+        if code == "B04":
+            child.set_frame(dict(base, radar=data, traffic=None))
+        else:
+            send(dict(data, scan_id="latest"))
+        settle()
+        assert count.paints and view._painted_key == view._foreground_key()
+        if code == "R01":
+            view.set_cursor(0, 20)
+            send(data)
+            settle()
+            old = view.gate_at(0, 20)
+            changed = np.full_like(data["intensity"], 1 if old != 1 else 3)
+            count.paints = 0
+            send(dict(data, intensity=changed))
+            settle()
+            assert count.paints and view.gate_at(0, 20) != old
+        send(data)
+        settle()
+        send(dict(data, intensity=np.roll(data["intensity"], 5, axis=1)))
+        w.hide()
+        assert not view._viewport._sync.pending and view._viewport._sync.window_ref is None
+        w.resize(872, 510)
+        send(dict(data, intensity=np.roll(data["intensity"], 9, axis=1)))
+        w.show()
+        assert QTest.qWaitForWindowExposed(w, 4000)
+        settle()
+        dispose(w)
+        print("[通过]", code, "同窗连续扫描、合并输入的标注、隐藏恢复与调整尺寸")
+
+
 if __name__ == "__main__":
     with checked_callbacks():
         app = QApplication([])
@@ -259,3 +349,4 @@ if __name__ == "__main__":
         check_projection(app)
         check_integration(app)
         check_navigation(app)
+        check_latest(app)
