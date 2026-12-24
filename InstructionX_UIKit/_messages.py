@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A26": ("应答机与识别状态（XPDR）", "Transponder"),
+    "instrument.A26.code": ("应答代码", "Code"),
+    "instrument.A26.mode": ("工作模式", "Mode"),
+    "instrument.A26.ident": ("识别", "Ident"),
+    "instrument.A26.reported": ("报告高度", "Reported"),
+    "instrument.octal_digits": ("八进制", "Octal"),
+    "instrument.confirmed_code": ("确认值", "Confirmed"),
     "instrument.A24": ("导航电台调谐（NAV）", "Navigation radio"),
     "instrument.A24.receiver": ("接收机", "Receiver"),
     "instrument.A24.active": ("主频", "Active"),

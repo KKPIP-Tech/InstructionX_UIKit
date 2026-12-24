@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "TransponderPanel.set_frame": "code:str, mode:str, ident:bool, reported:ft?",
     "NavTuner.set_data": "receiver:str, active:mhz, standby:mhz, ident:str?, status:str",
     "ComTuner.set_data": "radio:str, active:str, standby:str, spacing:khz, activity:str",
     "ApproachMinimums.set_data": "kind:str, minimum:ft, source:str, current:ft, reached:bool",

@@ -28,12 +28,15 @@ class Lab:
             panel.layout().addWidget(self.playback)
         else:
             view = lesson.build()
-            if code in ("C01", "C09", "A23", "A24"):
+            if code in ("C01", "C09", "A23", "A24", "A26"):
                 original = view
                 view = type(original)(panel)
                 view.resize(original.size())
                 view.set_config(**original.config())
-                view.set_data(original.data())
+                if hasattr(view, "set_frame"):
+                    view.set_frame(original.frame())
+                else:
+                    view.set_data(original.data())
                 original.deleteLater()
             self.view = view
             view.setParent(panel)
@@ -80,6 +83,9 @@ class Lab:
         elif code == "A24":
             from .transactions import IntentHost
             self.host = IntentHost(self, panel, view.tune_requested)
+        elif code == "A26":
+            from .transactions import IntentHost
+            self.host = IntentHost(self, panel, view.code_requested)
         self.fields.currentIndexChanged.connect(self._load)
         self.number.valueChanged.connect(self._apply)
         self.state.currentIndexChanged.connect(self._apply)
