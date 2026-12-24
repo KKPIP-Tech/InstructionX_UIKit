@@ -90,6 +90,12 @@ class Mosaic(PanelInstrument):
         for key, child in self._parts.items():
             child._publish(self._child_payload(key))
 
+    def _update_data(self):
+        # 宽屏表位的边框、标题和检查焦点与读数无关。子表在接收各自的读数后自行绘制。
+        # 紧凑模式由 _sync 在确认最终接受的子表快照后统一更新。
+        if self._details or self._layers:
+            self.update()
+
     def _sync(self, now, previous, published):
         super()._sync(now, previous, published)
         if not published:
