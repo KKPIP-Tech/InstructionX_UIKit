@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "MarineFuelEndurance.set_data": "flow:l_h, available:l, capacity:l, hours:h?, range_nm:nm?, speed_ref:str",
     "ShaftPower.set_data": "shaft_id:str, speed:rpm?, torque:kn_m?, power:kw?",
     "PropellerPitch.set_data": "shaft_id:str, ordered:float?, actual:float, unit:str, zero:float",
     "BerthApproach.set_data": "side:str, bow_gap:m, stern_gap:m, bow_rate:cm_s?, stern_rate:cm_s?",

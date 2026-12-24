@@ -2698,3 +2698,100 @@ class ShaftPower(ColumnAxes, DataInstrument):
             name, _, time = stamp.rpartition(" · ")
             label(p, box, name, "text.secondary", "sm")
             label(p, box.translated(0, box.height()), time, "text.secondary", "sm")
+
+
+class MarineFuelEndurance(DataInstrument):
+    """余量和预测使用独立通道。仅在有有效航速基准时展示航程，不由余量推算。"""
+
+    estimate_inspected = Signal(str, arguments=["speed_ref"])
+    _title = "M27"
+    _fields = {"flow": "l_h", "available": "l", "capacity": "l", "hours": "h?", "range_nm": "nm?", "speed_ref": "str"}
+    _defaults = {"show_capacity": True, "digits": 1}
+    _limits = {"digits": (0, 4)}
+    _preferred = (588, 258)
+    _minimum = (226, 202)
+
+    def _validate_config(self, options):
+        if type(options["digits"]) is not int:
+            raise ValueError("小数位必须为整数")
+
+    def _ref(self):
+        ref = self._value("speed_ref", trusted=True)
+        return ref if ref in ("SOG", "STW") else None
+
+    def _ratio(self):
+        v = self._value("available", trusted=True)
+        total = self._value("capacity", trusted=True)
+        if v is not None and total is not None and total > 0 and 0 <= v <= total:
+            return v/total
+        return None
+
+    def _format(self, field):
+        v = self._value(field)
+        if field == "speed_ref":
+            return self._text("ref_"+self._ref().lower()) if self._ref() else self._text("unknown")
+        if v is None:
+            return self._text(self.quality(field))
+        if v < 0 or (field == "capacity" and not v):
+            return self._text("invalid")
+        if field == "range_nm" and self._ref() is None:
+            return self._text("no_prediction")
+        return f"{v:.{self._config['digits']}f} "+self._unit(field)
+
+    def _predictions(self):
+        gap = T("layout.inline.gap")
+        height = min(112 if self.width() < 486 else 94, self.height()*.43)
+        return QRectF(gap, self.height()-height-gap, self.width()-2*gap, height)
+
+    def _inspect(self):
+        self._details = True
+        self._detail_index = tuple(self._fields).index("speed_ref")
+        self.update()
+        if ref := self._ref():
+            self.estimate_inspected.emit(ref)
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Enter, Qt.Key_Return) and not event.isAutoRepeat():
+            self._inspect()
+            return
+        super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._details and self._predictions().contains(event.position()):
+            self._inspect()
+            return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        pred = self._predictions()
+        w = pred.width()
+        compact = area.width() < 486
+        measured = QRectF(pred.x(), pred.x(), w, pred.top()-2*pred.x())
+        if self._config["show_capacity"]:
+            ratio = self._ratio()
+            bar = QRectF(measured.x()+6, measured.bottom()-34, w-12, 10)
+            p.setPen(pen("instrument.grid", dashed=ratio is None))
+            p.setBrush(ink("bg.muted"))
+            p.drawRoundedRect(bar, 4, 4)
+            sub = self._format("capacity")
+            if ratio is not None:
+                p.fillRect(QRectF(bar.x(), bar.y(), bar.width()*ratio, bar.height()), ink("instrument.actual"))
+                sub = f"{ratio:.0%}   /   "+sub
+            label(p, QRectF(bar.x(), bar.bottom(), bar.width(), 24),
+                  self._name("capacity")+"   "+sub, "text.secondary", "sm")
+            measured.adjust(0, 0, 0, -36)
+        for i, key in enumerate(("available", "flow")):
+            cell = QRectF(measured.x()+i*w/2, measured.y(), w/2, measured.height())
+            readout(self, p, cell, key, wide=not compact, role="instrument.actual" if not i else "text.primary")
+        p.setBrush(ink("bg.muted"))
+        p.setPen(Qt.NoPen)
+        p.drawRoundedRect(pred, T("radius.md"), T("radius.md"))
+        for i, key in enumerate(("hours", "range_nm")):
+            width = w/(2 if compact else 3)
+            box = QRectF(pred.x()+i*width, pred.y(), width, pred.height()-(28 if compact else 0))
+            readout(self, p, box, key, wide=False, role="instrument.selected")
+        if compact:
+            box = QRectF(pred.x(), pred.bottom()-28, w, 28)
+            label(p, box, self._name("speed_ref")+" · "+self._format("speed_ref"), "text.secondary", "sm")
+        else:
+            readout(self, p, QRectF(pred.x()+2*w/3, pred.y(), w/3, pred.height()), "speed_ref", wide=False)

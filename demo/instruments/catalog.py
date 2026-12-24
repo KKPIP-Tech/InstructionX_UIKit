@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M27": ("marine_fuel_endurance", "MarineFuelEndurance", "燃油消耗与续航", ("M02", "M26", "M29")),
     "M25": ("shaft_power", "ShaftPower", "轴系扭矩与功率", ("M11", "M23")),
     "M23": ("propeller_pitch", "PropellerPitch", "可调螺距桨（CPP）", ("M11", "M22")),
     "M18": ("berth_approach", "BerthApproach", "艏艉距岸与靠近速率", ("M17",)),

@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MarineFuelEndurance": {"estimate_inspected": "点击预测区或回车查看估算基准。来源停更时标明过期，继续显示仍有效的油量与耗油率。"},
     "ShaftPower": {"channel_selected": "点击测点或用方向键切换聚焦读数，查看采样质量和时间。传感器离线时仅对应位置出现缺测。"},
     "PropellerPitch": {"shaft_selected": "点击或按左右键查看指定轴的桨距，切换时同时更新单位和量程。表针只读，不接受拖拽调节。"},
     "BerthApproach": {"station_selected": "点击艏艉标记或按上下键切换测点，突出对应距岸线。画面随外部泊位侧别变化，不发出操纵指令。"},

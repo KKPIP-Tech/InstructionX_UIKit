@@ -263,4 +263,7 @@ def alternatives(code, initial):
                 ("零桨距", {"actual": 0, "ordered": 0}), ("未收到反馈", {"actual": None}))
     if code == "M25":
         return (("反向扭矩", {"torque": -19.75}), ("功率失联", {"power": None}))
+    if code == "M27":
+        return (("零耗率", {"flow": 0, "hours": None, "range_nm": None}), ("对水航速估算", {"speed_ref": "STW", "range_nm": 249}),
+                ("预测过期", {"hours": Reading(30, quality="stale"), "range_nm": Reading(270, quality="stale")}))
     return ()
