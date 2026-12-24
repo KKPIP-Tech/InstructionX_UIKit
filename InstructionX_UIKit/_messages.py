@@ -2,6 +2,19 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A06": ("垂直速度", "Vertical speed"),
+    "instrument.A06.vertical_speed": ("垂直速度", "Vertical speed"),
+    "instrument.A06.selected_rate": ("选定升降率", "Selected rate"),
+    "instrument.up": ("上升", "Climb"),
+    "instrument.down": ("下降", "Descent"),
+    "instrument.unit.ft/min": ("ft/min", "ft/min"),
+    "instrument.unit.m/s": ("m/s", "m/s"),
+    "instrument.A03": ("气压高度", "Barometric altitude"),
+    "instrument.A03.altitude": ("气压高度", "Altitude"),
+    "instrument.A03.pressure_mode": ("设定模式", "Pressure mode"),
+    "instrument.A03.pressure_setting": ("压力设定", "Pressure setting"),
+    "instrument.unit.inHg": ("inHg", "inHg"),
+    "instrument.unit.hPa": ("hPa", "hPa"),
     "instrument.A01": ("指示空速 IAS", "Indicated airspeed"),
     "instrument.A01.ias": ("指示空速 IAS", "Ias"),
     "instrument.ias": ("IAS", "IAS"),
