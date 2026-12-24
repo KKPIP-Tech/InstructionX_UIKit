@@ -87,7 +87,7 @@ def _signal(cls, signature):
     index = meta.indexOfSignal(actual)
     assert index >= 0, (cls, signature)
     names = [bytes(v).decode() for v in meta.method(index).parameterNames()]
-    assert not any(names) or names == [k for k, _ in params], (name, names)
+    assert names == [k for k, _ in params], (name, names)
 
 
 def _defaults(item):
@@ -150,6 +150,7 @@ def main():
         try:
             key, = [k for k in SCHEMAS if k.startswith(name+".")]
             assert callable(getattr(widget, key.split(".")[1]))
+            _signal(cls, "quality_changed(field: str, old: str, new: str)")
             assert widget.config().keys() == cls._defaults.keys()
             widget.set_texts(title=code)
             widget.reset_stream()
