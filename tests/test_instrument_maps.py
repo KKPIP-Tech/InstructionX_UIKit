@@ -284,7 +284,66 @@ def check_r24():
     print("[通过] R24 航空移动地图")
 
 
+def check_r08():
+    from InstructionX_UIKit.components import TerrainAwareness
+    page = _create("R24")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(TerrainAwareness)
+    view = layer.parent()
+    from datetime import datetime, timezone
+    import numpy as np
+    from InstructionX_UIKit.components import FrameMeta
+    base = dict(layer.data())
+    frame = dict(view.view_state())
+    assert all(37.04<=y<=38.55 and -123.20<=x<=-121.55 for y,x in (*base["bounds"],*base["obstacles"]))
+    assert layer._grid.values.shape==(30,40) and layer._grid_state=="map_partial"
+    assert layer._grid.value(0,0) is None
+    seen = []
+    layer.cell_selected.connect(lambda r,c: seen.append((r,c)))
+    before = grab(view)
+    for key in (Qt.Key_N,Qt.Key_H,Qt.Key_T):
+        QTest.keyClick(view,key)
+        pt = view.project((37.71,-122.39))
+        assert layer._grid.index(view,pt)==(14,20)
+        QTest.mouseClick(view,Qt.LeftButton,pos=pt.toPoint())
+        assert layer.selected_cell()==(14,20) and seen[-1]==(14,20)
+        QTest.keyClick(view,Qt.Key_Up)
+        assert layer.selected_cell()==(13,20)
+        QTest.keyClick(view,Qt.Key_Return)
+        assert "USGS" in layer._info()
+        QTest.keyClick(view,Qt.Key_Escape)
+        QTest.keyClick(view,Qt.Key_Escape)
+        assert layer.selected_cell() is None
+    QTest.keyClick(view,Qt.Key_N)
+    layer.set_visible(False)
+    assert "TEST" in view.accessibleDescription() and before!=grab(view)
+    layer.set_visible(True)
+    layer.set_data(base | {"taws":"INHIBIT","covered":[[False]*40]*30})
+    assert layer._text("taws_inhibit") in layer._summary() and layer._grid_state=="uncovered"
+    assert not grab(view).isNull()
+    layer.set_data(base | {"covered":np.ones((2,2),bool),"relative_height":np.array([[0.,np.nan],[np.inf,-2.]])})
+    assert layer._grid.value(0,0)==0 and layer._grid.value(0,1) is layer._grid.value(1,0) is None
+    for fields in ({"covered":[[True]]},{"bounds":[(37,-122),(37,-122)]},
+                   {"relative_height":Reading([[1]],unit="m")},{"bounds":[Reading((38,-122.8),reference="x"),(37.4,-122)]}):
+        layer.set_data(base | fields)
+        assert layer._problem()=="invalid" and layer.selected_cell() is None
+    layer.set_data(base | {"covered":Reading(base["covered"],received_at=0,ttl_s=.01)})
+    assert layer._problem()=="stale"
+    layer.set_data(base)
+    view.set_view_state(frame | {"fix":"LOST"})
+    assert layer._problem()=="map_no_position" and "TEST" in view.accessibleDescription()
+    view.set_view_state(ViewState(frame,meta=FrameMeta(sampled_at=datetime(2026,4,14,tzinfo=timezone.utc))))
+    assert layer._problem()=="time_skew"
+    with TestCase().assertRaises(ValueError):
+        layer.set_config(levels_ft=[0,0,2])
+    delete(page)
+    print("[通过] R08 地形与障碍物")
+
+
 def main():
+    check_r08()
     check_r24()
     check_coverage()
     check_requests()
