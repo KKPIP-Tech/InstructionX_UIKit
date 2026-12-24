@@ -417,3 +417,35 @@ def parallel_index_layer():
         dict(id="PI-2", angle=37, offset=2.85, side="port"),
     ]))
     return view
+
+
+def radar_zone_layer():
+    """对照雷达设备已采用区域与本地编辑草稿，检查启用状态和区域来源。
+
+    拖动或用方向键微调手柄，Esc 取消，确认后提交编辑意图。外部确认前保持原区域。
+
+    草稿与设备已采用区域区分。切换图层不确认设备告警。
+    """
+    from InstructionX_UIKit.components import MarineRadar, RadarZoneLayer
+
+    view = MarineRadar()
+    view.resize(720, 416)
+    view.set_echo_frame({
+        "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
+        "own": (37.806, -122.377), "intensity": [[0]*3 for _ in range(8)],
+        "valid": [[True]*3 for _ in range(8)],
+    })
+    zones = [
+        dict(id="Z1", enabled=True, vertices=[
+            (37.875, -122.366), (37.858, -122.309), (37.816, -122.29),
+            (37.789, -122.294), (37.8, -122.338), (37.83, -122.347), (37.836, -122.371),
+        ]),
+        dict(id="Z2", enabled=False, vertices=[
+            (37.78, -122.425), (37.756, -122.417), (37.754, -122.353),
+            (37.777, -122.34), (37.786, -122.363), (37.78, -122.392),
+        ]),
+    ]
+    layer = view.add_layer(RadarZoneLayer())
+    layer.set_config(handle_step_nm=.1, show_draft=True)
+    layer.set_data(dict(zones=zones, version=17, editable=True))
+    return view

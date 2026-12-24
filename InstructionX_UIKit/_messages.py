@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R19": ("警戒区与捕获区", "Guard and acquisition zones"),
+    "instrument.R19.zones": ("警戒区", "Zones"),
+    "instrument.R19.version": ("设备版本", "Version"),
+    "instrument.R19.editable": ("可编辑", "Editable"),
+    "instrument.zone_handle": ("手柄", "Handle"),
+    "instrument.zone_enabled": ("设备启用", "Enabled"),
+    "instrument.zone_edit": ("标绘状态", "Edit status"),
     "instrument.R18": ("平行标绘线 PI", "Parallel index lines"),
     "instrument.R18.lines": ("标绘线", "Lines"),
     "instrument.R18.reference": ("方位基准", "Reference"),

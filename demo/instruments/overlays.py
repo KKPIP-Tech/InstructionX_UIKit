@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R19": ("marine_radar", "radar_zone_layer", "RadarZoneLayer", "警戒区与捕获区"),
     "R18": ("marine_radar", "parallel_index_layer", "ParallelIndexLayer", "平行标绘线 PI"),
     "R16": ("nautical_chart_view", "depth_contour_layer", "DepthContourLayer", "安全等深线与水深标注"),
     "R11": ("aviation_map_view", "lightning_layer", "LightningLayer", "闪电活动"),
@@ -103,6 +104,47 @@ def _contour_samples(section, layer):
     section.layout().addWidget(choice)
 
 
+def _zone_controls(section, layer):
+    from InstructionX_UIKit.components import Button
+    from ..pages.common import flow_row, hint_label
+
+    accept = Button("模拟采用", parent=section)
+    reject = Button("模拟拒绝", parent=section)
+    status = hint_label("拖动方形手柄，回车提交给本页模拟器。")
+    pending = []
+
+    def refresh():
+        accept.setEnabled(bool(pending))
+        reject.setEnabled(bool(pending))
+
+    def receive(key, vertices, version):
+        pending[:] = [(key, vertices, version)]
+        status.setText(f"等待本页模拟器响应 {key} 的版本 {version} 请求。")
+        refresh()
+
+    def finish(applied):
+        if not pending:
+            return
+        key, vertices, version = pending.pop()
+        refresh()
+        if not layer.is_pending() or layer.data()["version"] != version:
+            status.setText("请求已失效。")
+            return
+        if applied:
+            zones = [dict(row, vertices=vertices) if row["id"] == key else row for row in layer.data()["zones"]]
+            layer.set_data(dict(layer.data()) | {"zones": zones, "version": version+1})
+            status.setText(f"模拟器已回报版本 {version+1}。")
+        else:
+            layer.reject_request(key, version)
+            status.setText("模拟器拒绝本次修改。可继续编辑，或按 Esc 撤销草稿。")
+
+    layer.zone_requested.connect(receive)
+    accept.clicked.connect(lambda: finish(True))
+    reject.clicked.connect(lambda: finish(False))
+    refresh()
+    section.layout().addWidget(flow_row(accept, reject, status))
+
+
 def sections_for(key):
     from InstructionX_UIKit.components import CheckBox
     from ..manual.code import CodeSample
@@ -132,6 +174,8 @@ def sections_for(key):
         elif code == "R18":
             _layer_samples(section, layer, (
                 ("仅一条标绘线", {"lines": layer.data()["lines"][:1]}), ("基准丢失", {"reference": None})))
+        elif code == "R19":
+            _zone_controls(section, layer)
         elif code == "A13":
             _layer_samples(section, layer, (
                 ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),

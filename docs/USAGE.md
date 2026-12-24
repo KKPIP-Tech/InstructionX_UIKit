@@ -2489,6 +2489,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 点击标绘线或按 P 切换，左右键改偏距，上下键改真方位，Esc 撤销本次调整，回车保留本地数值。`line_values(id)` 读取当前本地结果。只接受 `reference="T"`，偏距为非负海里，`side` 取 `port` 或 `starboard`。收到新快照时以宿主值为准。
 
+#### RadarZoneLayer · 警戒区与捕获区（R19）
+
+对照雷达设备已采用区域与本地编辑草稿，检查启用状态和区域来源。
+
+- 使用 `set_data(DataMap)` 发布 `zones:{id:str, vertices:point[], enabled:bool}[], version:int, editable:bool`。
+- 用 `set_config(handle_step_nm=0.1, show_draft=True)` 配置显示。
+- `zone_requested(key: str, vertices: list, version: int)`。拖动或用方向键微调手柄，Esc 取消，确认后提交编辑意图。外部确认前保持原区域。
+
+WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键选顶点，方向键微调或拖动手柄。Esc 撤销未提交草稿，回车只发 `zone_requested`。同版等待时不可重复提交。宿主用更新版本的 `set_data` 回报实况，或用 `reject_request(id, version)` 退回。可用 `selected_zone()`、`draft_vertices()`、`is_pending()` 检查。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
