@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 
+from ..i18n import default_text, resolve, watch
 from .property_grid import PropertyEntry, PropertyGrid
 
 __all__ = ["DataInspector"]
@@ -30,8 +31,8 @@ class DataInspector(QWidget):
         self,
         entries: Sequence[PropertyEntry] | Mapping[str, object] | None = None,
         *,
-        title: str = "属性",
-        empty_text: str = "暂无属性",
+        title: str = default_text("inspector.title"),
+        empty_text: str = default_text("inspector.empty"),
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -48,6 +49,7 @@ class DataInspector(QWidget):
         self._grid.property_changed.connect(self.property_changed)
         layout.addWidget(self._grid, 1)
         self.set_title(title)
+        watch(self)
         if entries is not None:
             self.set_entries(entries)
 
@@ -61,8 +63,13 @@ class DataInspector(QWidget):
 
     def set_title(self, title: str) -> None:
         """设置标题，空标题会隐藏标题栏。"""
-        self._title.setText(str(title))
-        self._title.setVisible(bool(str(title).strip()))
+        self._title_text = title
+        self._retranslate()
+
+    def _retranslate(self):
+        title = str(resolve(self, self._title_text))
+        self._title.setText(title)
+        self._title.setVisible(bool(title.strip()))
 
     def set_entries(
         self,
