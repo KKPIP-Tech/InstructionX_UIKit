@@ -457,6 +457,18 @@ class MarineRadar(LayerHost, Radar):
         own = self._own()
         return f"{own[0]:.3f}, {own[1]:.3f}" if own is not None else self._text("no_position")
 
+    def _graduations(self, p, axis):
+        c, r = axis.center, axis.radius
+        p.setBrush(Qt.NoBrush)
+        p.setPen(pen("instrument.grid", 1))
+        for value in self._rings(axis.extent):
+            p.drawEllipse(disc(c, r * value / axis.extent))
+        ticks(p, c, r + 6, 0, 360, 72, 3, length=6, minor=r > 115)
+        for angle in range(0, 360, 45 if r >= 96 else 90):
+            pt = polar(c, r + 15, angle)
+            label(p, QRectF(pt.x()-18, pt.y()-9, 36, 18), f"{angle:03d}",
+                  "text.secondary", "xs", weight="medium")
+
     def _scope(self, p, axis):
         from PySide6.QtGui import QPainterPath
         c, r = axis.center, axis.radius
@@ -468,15 +480,10 @@ class MarineRadar(LayerHost, Radar):
                 echo = self._echo_axis(axis)
                 if echo:
                     self._paint_echo(p, echo, disc(c, r))
-        p.setBrush(Qt.NoBrush)
-        p.setPen(pen("instrument.grid", 1))
-        for value in self._rings(axis.extent):
-            p.drawEllipse(disc(c, r * value / axis.extent))
-        ticks(p, c, r + 6, 0, 360, 72, 3, length=6, minor=r > 115)
-        for angle in range(0, 360, 45 if r >= 96 else 90):
-            pt = polar(c, r + 15, angle)
-            label(p, QRectF(pt.x()-18, pt.y()-9, 36, 18), f"{angle:03d}",
-                  "text.secondary", "xs", weight="medium")
+            self._graduations(p, axis)
+        else:
+            key = (c, r, axis.extent, self._config["ring_step_nm"])
+            self._static.draw(p, self, key, lambda painter: self._graduations(painter, axis))
         if self._heading() is not None:
             angle = self._heading() - self._origin()
             p.setPen(pen("text.primary", 1.5))
