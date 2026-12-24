@@ -17,6 +17,7 @@ from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
 from tests.perf.qt_window_check import checked_callbacks
+from InstructionX_UIKit.desktop import LayoutPersistence, WorkspaceWindowLayout
 
 
 from PySide6.QtWidgets import QLabel, QMainWindow, QToolButton
@@ -27,7 +28,21 @@ from InstructionX_UIKit.desktop import (
 )
 
 
+def check_layout():
+    set_language("en")
+    layout = WorkspaceLayout.from_dict({"panels": [{}, 1, {"panel_id": "ok", "area": "xx"}]})
+    assert layout.diagnostics[0] == "Skipped panel 0: panel_id cannot be empty"
+    assert layout.diagnostics[-1] == "Skipped panel 2: Unknown panel area: 'xx'"
+    assert WorkspaceWindowLayout.from_dict({"windows": "a"}).diagnostics == (
+        "Ignored windows because it is not an array",)
+    _, errors = LayoutPersistence.load(ROOT / "temp" / "i18n-nonexistent.json")
+    assert errors[0].startswith("Layout file not found:")
+    set_language(None)
+    print("[通过] 无窗口的布局恢复和嵌套诊断使用应用语言")
+
+
 def main():
+    check_layout()
     host = QMainWindow()
     manager = DockManager(host)
     layout = WorkspaceLayout()
