@@ -632,6 +632,16 @@ class NavigationDisplay(Composite):
         self._bearing = heading
         chart.update()
 
+    def _update_data(self):
+        if self._updating_parts:
+            return
+        if self._details or self._layers or self.width() < 626:
+            self.update()
+            return
+        # 图面由独立视口更新。右侧最多显示 8.7 行，每行上限 44，再留出边距。
+        start = self._parts["map_data"].geometry().right()+1
+        self.update(start, 0, self.width()-start, min(self.height(), 8+9*44))
+
     def _key(self,index):
         return self._ids[index] if self._ids else f"{index+1:02d}"
 
@@ -1223,14 +1233,32 @@ class BridgeDisplay(Composite):
     def _update_data(self):
         if self._updating_parts:
             return
-        if self._details or self._layers:
+        box = self._info_box
+        if self._details or self._layers or box.height() < 100 or not self._running():
+            self._last_data_region = None
             self.update()
             return
-        # 雷达与海图独立更新，宿主只画告警栏、页签和操船读数。
-        head = 76 if self.width() < 574 else 48
-        area = QRegion(0, 0, self.width(), head)
-        area |= self._info_box.adjusted(-2, -2, 2, 2).toAlignedRect()
-        self.update(area)
+        previous = self._last_data_region
+        alert, rows = self._alert_line(), self._readouts()
+        current = self._panel_content(alert, rows)
+        self._last_data_region = current
+        if previous is None or previous[0] != current[0]:
+            self.update()
+            return
+        # 告警事件仍全部交付。只在可见文字有变化时重画对应栏位，避免与雷达合成整块屏幕。
+        dirty = QRegion()
+        if alert != previous[1]:
+            dirty |= QRegion(222, 3, self.width()-228, 40)
+        h = min(92, box.height()/len(rows))
+        for i, row in enumerate(rows):
+            if row != previous[2][i]:
+                dirty |= QRectF(box.x(), box.y()+h*i-2, box.width(), h+4).toAlignedRect()
+        if not dirty.isEmpty():
+            self.update(dirty)
+
+    def _panel_content(self, alert, rows):
+        layout = self.size(), self.devicePixelRatioF(), self._info_box, self._active_view, len(rows)
+        return layout, alert, rows
 
     def _after_sync(self):
         rows = self._parts["tracks"].rows
@@ -1422,10 +1450,12 @@ class BridgeDisplay(Composite):
         rect = (QRectF(8,44,area.width()-16,28) if area.width()<574
                 else QRectF(224,5,area.width()-232,36))
         p.fillRect(rect,ink("bg.muted"))
-        label(p,rect.adjusted(6,0,-6,0),self._alert_line(),"instrument.draft","sm",
+        alert = self._alert_line()
+        label(p,rect.adjusted(6,0,-6,0),alert,"instrument.draft","sm",
               align=Qt.AlignRight,weight="medium")
         box = self._info_box
         rows = self._readouts()
+        self._last_data_region = self._panel_content(alert, rows)
         if box.height()<100:
             first = "  ·  ".join(v for _,v in rows[:2])
             rest = "  ·  ".join(v for _,v in rows[2:])
