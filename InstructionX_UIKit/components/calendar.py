@@ -2,7 +2,7 @@
 """日历组件（SPEC §5.2 calendar）。
 
 地区化表头（默认中文，周一为一周起点）、今日以主色圆角标记、选中态为实心主色；
-全部单元格由组件自绘：周一起始的表头带 + 日期网格。
+表头与日期网格统一按当前周首绘制。
 
 本轮修复（轨道 2）：
 
@@ -82,7 +82,7 @@ class _CellDelegate(QStyledItemDelegate):
 
 
 class Calendar(QCalendarWidget):
-    """中文日历。
+    """跟随组件地区的日历，可通过 setFirstDayOfWeek 单独设置周首。
 
     参数:
         parent: 父控件。
@@ -128,11 +128,19 @@ class Calendar(QCalendarWidget):
         # set_token 会话覆盖时重绘（QSS 不感知令牌覆盖，自绘需监听）
         TokenState.instance().token_changed.connect(self.updateCells)
 
+    def _apply_locale(self, locale):
+        super().setLocale(locale)
+        # 父控件已是目标地区时，Qt 不触发 LocaleChange，原生模型仍可能沿用
+        # 应用默认周首。直接同步模型，不把地区默认值记录成调用方的显式设置。
+        day = self._first_day_override
+        if day is None:
+            day = self.locale().firstDayOfWeek()
+        if self.firstDayOfWeek() != day:
+            super().setFirstDayOfWeek(day)
+
     def _retranslate(self):
         if not self._locale_override:
-            super().setLocale(locale_for(self))
-            if self._first_day_override is not None:
-                super().setFirstDayOfWeek(self._first_day_override)
+            self._apply_locale(locale_for(self))
         self._sync_month_names()
         self.updateCells()
 
@@ -166,9 +174,7 @@ class Calendar(QCalendarWidget):
     def setLocale(self, locale):
         """显式指定地区后，保留该控件的本地设置。"""
         self._locale_override = True
-        super().setLocale(locale)
-        if self._first_day_override is not None:
-            super().setFirstDayOfWeek(self._first_day_override)
+        self._apply_locale(locale)
         self._sync_month_names()
 
     def unsetLocale(self):
