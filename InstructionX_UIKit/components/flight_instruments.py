@@ -18,6 +18,7 @@ from .._instruments.zones import zone as _zone
 from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.axis import AxisSelection
+from .._instruments.scales import gauge, rail
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
@@ -2159,3 +2160,107 @@ class FlightTrim(AxisSelection, DataInstrument):
             label(p, QRectF(box.right()-68, y-16, 62, 32), text, role, "title.sm" if wide else "sm",
                   align=Qt.AlignRight, weight="semibold")
         label(p, QRectF(4, self.height()-34, self.width()-8, 32), self._info(), "text.secondary", "sm")
+
+
+class TurbineSpeed(IndexedSelection, DataInstrument):
+    """多转子百分比转速，按转子标识独立匹配参考转速和限制。"""
+
+    details_changed = Signal(str, bool, arguments=["rotor", "expanded"])
+    _title = "A31"
+    _fields = {"engine": "str", "rotors": "str[]", "speeds": "pct[]", "limits": "pct[]", "refs": "rpm[]"}
+    _defaults = {"max_pct": 110, "decimals": 1}
+    _limits = {"max_pct": (.01, 1.e5), "decimals": (0, 5)}
+    _id_column = "rotors"
+    _column_width = 182
+    _minimum = (238, 210)
+    _preferred = (558, 276)
+
+    def _validate_config(self, options):
+        if type(options["decimals"]) is not int:
+            raise ValueError("转速小数位须为整数")
+
+    def _changed(self, previous):
+        if previous is not None and self._value("engine") != getattr(self, "_engine", None):
+            self._selected = None
+            self._expanded = False
+        self._engine = self._value("engine")
+        super()._changed(previous)
+
+    def _selection_changed(self, key):
+        self._expanded = True
+        self._accessible()
+        self.details_changed.emit(key, True)
+
+    def _expand(self, value):
+        if self._expanded != value and self._selected:
+            super()._expand(value)
+            self.details_changed.emit(self._selected, value)
+
+    def _summary(self):
+        key = self._selected
+        if not key:
+            return super()._summary()
+        return " · ".join((self._describe("engine"), key, *(self._name(k)+" "+self._cell(key, k)
+                            for k in ("speeds", "limits", "refs"))))
+
+    def _boxes(self):
+        if self.width() >= 400 or not self._index:
+            return super()._boxes()
+        gap = T("layout.inline.gap")
+        keys = tuple(self._index)
+        n = min(len(keys), max(1, (self.height()-2*gap)//88))
+        if n < len(keys):
+            n = max(1, (self.height()-self._hit_size()-2*gap)//88)
+        start = min(len(keys)-n, keys.index(self._selected)//n*n)
+        height = (self.height()-gap-(self._hit_size() if len(keys)>n else 0))/n
+        return {key: QRectF(gap, i*height+gap, self.width()-2*gap, height-gap)
+                for i, key in enumerate(keys[start:start+n])}
+
+    def mouseMoveEvent(self, event):
+        for key, rect in self._boxes().items():
+            if rect.contains(event.position()):
+                self.set_selected_id(key)
+                self._expand(True)
+                break
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._selected:
+            if self._boxes()[self._selected].contains(event.position()):
+                self._expand(not self._expanded)
+                return
+        super().mousePressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._expand(True)
+
+    def _draw_column(self, p, box, key, chosen):
+        role = "instrument.actual" if chosen else "text.primary"
+        value, state = self._at(key, "speeds")
+        if state != "valid" or not self._value("engine", trusted=True):
+            value = None
+        limit, valid = self._at(key, "limits")
+        if valid != "valid":
+            limit = None
+        speed = self._cell(key, "speeds", digits=self._config["decimals"])
+        maximum = self._config["max_pct"]
+        prefix = "↑ " if value is not None and value > maximum else ""
+        title = self._format("engine")+" · "+key
+        detail = self._name("limits")+" "+self._cell(key, "limits")
+        if chosen and self._expanded:
+            detail += "  /  "+self._cell(key, "refs")
+        top = QRectF(box.x(), box.y(), box.width(), 24)
+        if box.height() < 142 or self.width() < 400:
+            label(p, top.adjusted(0, 0, -top.width()*.58, 0), title, align=Qt.AlignLeft)
+            label(p, top.adjusted(top.width()*.42, 0, 0, 0), prefix+speed, role, align=Qt.AlignRight)
+            rail(p, QRectF(box.x()+4, box.center().y()-3, box.width()-8, 6),
+                 value, 0, maximum, limit=limit, role=role, filled=True)
+        else:
+            label(p, top, title, weight="semibold")
+            r = min(box.width()*.44, (box.height()-58)*.74)
+            center = QPointF(box.center().x(), box.y()+34+r)
+            gauge(p, center, r, value, 0, maximum, limit=limit, role=role)
+            label(p, QRectF(box.x(), center.y()-r*.42, box.width(), r*.54),
+                  prefix+speed, role, "title.lg" if r < 82 else "display", weight="semibold")
+        label(p, QRectF(box.x(), box.bottom()-24, box.width(), 24), detail, "instrument.draft", "sm")
