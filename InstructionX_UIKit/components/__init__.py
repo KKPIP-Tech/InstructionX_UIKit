@@ -15,6 +15,8 @@ from .flight_instruments import TurnCoordinator
 from .radar import AirTrafficDisplay
 from .marine_instruments import MarineSpeed
 from .marine_instruments import RateOfTurn
+from .marine_instruments import Depth
+from .marine_instruments import SteeringMode
 from .alert import Alert
 from .anchor import Anchor
 from .attachment_composer import Attachment, AttachmentComposer, ComposerDraft

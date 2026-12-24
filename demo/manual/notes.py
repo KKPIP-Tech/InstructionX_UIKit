@@ -44,6 +44,8 @@ COMMON = {
 }
 
 NOTES = {
+    "Depth": {"unit_changed": "点击单位或聚焦后用左右键在米和英尺间切换，同步换算刻度和数值，测深基准始终不变。"},
+    "SteeringMode": {"feedback_inspected": "模式栏只读。点击或回车展开最近一次反馈详情，状态未回报时显示未知，键盘不能切换模式。"},
     "MarineSpeed": {"source_inspected": "只读。点击或用上下键聚焦任一行，展开数据源和采样时间。另一行失效时保留有效读数。"},
     "RateOfTurn": {"source_inspected": "只读。聚焦后按回车或点击来源标签查看采样时刻及推算标志，关闭详情不影响转向率更新。"},
     "AirTrafficDisplay": {"traffic_selected": "点选目标或在列表用方向键选择，回车查来源。切换高度过滤后仍保留外部告警提示。"},

@@ -249,3 +249,38 @@ def rate_of_turn():
     view.set_config(limit=30, major_step=10)
     view.set_data({"rate_of_turn": 12, "derived": False})
     return view
+
+
+def depth():
+    """确认水深数值的测量起点，辨别船底、水线与换能器位置之间的差异。
+
+    点击单位或聚焦后用左右键在米和英尺间切换，同步换算刻度和数值，测深基准始终不变。
+
+    已修正到龙骨的读数不再扣除偏移，始终标明基准。
+    """
+    from InstructionX_UIKit.components import Depth
+
+    view = Depth()
+    view.resize(580, 340)
+    view.set_config(unit="m", digits=1)
+    view.set_data({"depth": 3.2, "reference": "transducer", "transducer_id": "TX1"})
+    return view
+
+
+def steering_mode():
+    """辨认当前操舵方式、掌握控制权的站位以及设备已经接受的目标。
+
+    模式栏只读。点击或回车展开最近一次反馈详情，状态未回报时显示未知，键盘不能切换模式。
+
+    未知模式不默认为手操。设定值、反馈值与权限互不替代。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import SteeringMode
+
+    view = SteeringMode()
+    view.resize(670, 260)
+    view.set_config(show_station=True, time_zone="UTC")
+    view.set_data({"mode": "heading", "control_source": "bridge",
+                   "active_target": 90, "target_type": "HDG_T",
+                   "feedback_at": datetime(2026, 1, 1, 14, 32, 8, tzinfo=timezone.utc)})
+    return view

@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+from datetime import timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
@@ -375,3 +378,188 @@ class RateOfTurn(DataInstrument):
             title += " · " + self._text("steady" if angle == 0 else "turn_right" if angle > 0 else "turn_left")
         readout(self, p, cells[0], "rate_of_turn", wide=wide, role="instrument.actual", caption=title)
         readout(self, p, cells[1], "derived", wide=wide, caption=self._text("source"))
+
+
+class Depth(DataInstrument):
+    """按宿主指定的基准展示水深。显示换算不应用任何传感器偏移。"""
+
+    unit_changed = Signal(str, arguments=["unit"])
+    _title = "M05"
+    _fields = {"depth": "m", "reference": "str", "transducer_id": "str"}
+    _defaults = {"unit": "m", "digits": 1}
+    _choices = {"unit": ("m", "ft")}
+    _limits = {"digits": (0, 4)}
+    _preferred = (420, 260)
+    _minimum = (224, 160)
+
+    def _validate_config(self, candidate):
+        if type(candidate["digits"]) is not int:
+            raise ValueError("小数位数必须是整数")
+
+    def _toggle(self):
+        unit = "m" if self._config["unit"] == "ft" else "ft"
+        self.set_config(unit=unit)
+        self._accessible()
+        self.unit_changed.emit(unit)
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Space):
+            if not event.isAutoRepeat():
+                self._toggle()
+        else:
+            super().keyPressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton:
+            self._toggle()
+            return
+        super().mouseReleaseEvent(event)
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None:
+            return super()._format(field)
+        if field == "reference":
+            return self._text(value) if value in ("keel", "waterline", "surface", "transducer") else value
+        if field == "depth":
+            unit = self._config["unit"]
+            depth = value if unit == "m" else value/.3048
+            return f"{depth:.{self._config['digits']}f} " + self._text("unit."+unit)
+        return super()._format(field)
+
+    def _draw(self, p, area):
+        content = area.adjusted(8, 8, -8, -8)
+        if area.width() < 400 or area.height() < 186:
+            for i, key in enumerate(self._fields):
+                h = content.height()/3
+                box = QRectF(content.left(), content.top()+i*h, content.width(), h)
+                label(p, box, self._name(key), "text.secondary", "sm", align=Qt.AlignLeft)
+                value = self._format(key) if self._value(key) is not None else self._text(self.quality(key))
+                label(p, box.adjusted(60, 0, 0, 0), value, "instrument.actual" if i == 0 else "text.primary",
+                      "title.sm", weight="medium", align=Qt.AlignRight)
+            return
+        face, cells, wide = split(content, 3, breakpoint=370)
+        for key, cell in zip(self._fields, cells):
+            readout(self, p, cell, key, wide=wide, role="instrument.actual" if key == "depth" else "text.primary")
+        p.save()
+        p.translate(face.topLeft())
+        w, h = face.width(), face.height()
+        at = lambda x, y: QPointF(w*x, h*y)
+        water = .30
+        p.fillRect(QRectF(0, h*water, w, h*(1-water)), ink("instrument.scope"))
+        p.setPen(pen("text.secondary", 1.5))
+        p.setBrush(ink("bg.muted"))
+        p.drawRect(QRectF(.17*w, .10*h, .17*w, .15*h))
+        p.drawRect(QRectF(.20*w, .055*h, .11*w, .045*h))
+        p.setBrush(ink("primary.subtle"))
+        p.setPen(pen("text.primary", 1.8))
+        p.drawPolygon(QPolygonF([at(.05,.23), at(.79,.23), at(.68,.43), at(.16,.43), at(.1,.38)]))
+        p.setPen(pen("primary", 2))
+        p.drawLine(at(0, water), at(1, water))
+        p.fillRect(QRectF(w*.37, h*.43, w*.065, h*.025), ink("instrument.actual"))
+        depth = self._value("depth", trusted=True)
+        baseline = self._value("reference", trusted=True)
+        if depth is not None:
+            p.setBrush(ink("instrument.ground", .35))
+            p.setPen(pen("instrument.draft"))
+            p.drawPolygon(QPolygonF([at(0,.9), at(.17,.85), at(.47,.91), at(.71,.88),
+                                     at(.89,.87), at(1,.83), at(1,1), at(0,1)]))
+        origins = {"surface": water, "waterline": water, "keel": .43, "transducer": .455}
+        if depth is not None and baseline in origins:
+            y0 = h*origins[baseline]
+            y1 = h*.87
+            x = .83*w
+            p.setPen(pen("instrument.actual", 1.5))
+            p.drawLine(QPointF(x, y0), QPointF(x, y1))
+            for i in range(5):
+                y = y0 + (y1-y0)*i/4
+                p.drawLine(QPointF(x-5, y), QPointF(x+5, y))
+            p.setPen(pen("text.secondary", 1, True))
+            p.drawLine(QPointF(w*.4, y0), QPointF(x+8, y0))
+            p.drawLine(QPointF(w*.4, y1), QPointF(x+8, y1))
+            label(p, QRectF(0, (y0+y1)/2-14, x-12, 28), self._format("depth"), "instrument.actual",
+                  "title.md", align=Qt.AlignRight, weight="medium")
+        p.restore()
+
+
+class SteeringMode(DataInstrument):
+    """只展示最近一次操舵反馈，不根据目标或权限推断当前模式。"""
+
+    feedback_inspected = Signal(str, arguments=["mode"])
+    _title = "M06"
+    _fields = {"mode": "str", "control_source": "str", "active_target": "deg?", "target_type": "str", "feedback_at": "datetime"}
+    _defaults = {"show_station": True, "time_zone": "UTC"}
+    _preferred = (488, 200)
+    _minimum = (224, 170)
+    _modes = {"manual": "manual", "heading": "heading_hold", "track": "track_hold"}
+
+    def _validate_config(self, candidate):
+        name = candidate["time_zone"]
+        if name not in ("UTC", "local"):
+            try:
+                ZoneInfo(name)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError("请指定本机可用时区、local 或 UTC") from exc
+
+    def _format(self, field):
+        value = self._value(field)
+        if field == "mode":
+            return self._text(self._modes.get(value, "unknown"))
+        if value is None:
+            return super()._format(field)
+        if field == "feedback_at":
+            name = self._config["time_zone"]
+            zone = timezone.utc if name == "UTC" else None if name == "local" else ZoneInfo(name)
+            return value.astimezone(zone).strftime("%H:%M:%S %Z")
+        if field == "active_target":
+            return f"{round(value)%360:03d}{self._unit(field)} " + (self._value("target_type") or "")
+        return super()._format(field)
+
+    def _inspect(self):
+        if self._details:
+            self.feedback_inspected.emit(self._value("mode") or "")
+
+    def keyPressEvent(self, event):
+        before = self._details
+        super().keyPressEvent(event)
+        if not before and self._details:
+            self._inspect()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._details = not self._details
+            self._inspect()
+            self.update()
+            return
+        super().mouseReleaseEvent(event)
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        rect = area.adjusted(gap, gap, -gap, -gap)
+        keys = ("mode", "active_target", "control_source", "feedback_at")
+        if not self._config["show_station"]:
+            keys = tuple(k for k in keys if k != "control_source")
+        compact = rect.width() < 390
+        h = min(self._hit_size(), rect.height()*.26)
+        if not compact:
+            step = (rect.width()+gap)/4
+            selected = self._modes.get(self._value("mode"), "unknown")
+            for i, title in enumerate((*self._modes.values(), "unknown")):
+                box = QRectF(rect.left()+step*i, rect.top(), step-gap, h)
+                p.setBrush(ink("primary.subtle" if title == selected else "bg.muted"))
+                p.setPen(pen("instrument.actual") if title == selected else Qt.NoPen)
+                p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
+                label(p, box, self._text(title), "instrument.actual" if title == selected else "text.secondary",
+                      "sm", weight="medium")
+            rect.adjust(0, h+gap, 0, 0)
+        for i, field in enumerate(keys):
+            if compact:
+                step = rect.height()/len(keys)
+                row = QRectF(rect.left(), rect.top()+step*i, rect.width(), step)
+                label(p, row, self._name(field), "text.secondary", "sm", align=Qt.AlignLeft)
+                label(p, row.adjusted(64, 0, 0, 0), self._format(field), align=Qt.AlignRight, weight="medium")
+            else:
+                w = rect.width()/2
+                row = QRectF(rect.x()+i%2*w, rect.y()+i//2*rect.height()/2, w, rect.height()/2)
+                readout(self, p, row, field, role="instrument.selected" if field == "active_target"
+                        else "instrument.actual" if field == "mode" else "text.primary")
