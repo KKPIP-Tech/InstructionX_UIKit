@@ -514,20 +514,54 @@ class TurnCoordinator(DataInstrument):
             return min(1., max(-1., raw / self._config[span]))
         return None
 
-    def _draw(self, p, area):
-        face, cells, wide = split(area.adjusted(8, 8, -8, -8), 3)
+    def _layout(self):
+        face, cells, wide = split(QRectF(self.rect()).adjusted(8, 8, -8, -8), 3)
         c = QPointF(face.center().x(), face.top()+face.height()*.41)
-        r = min(face.width()*.39, face.height()*.47)
+        return c, min(face.width()*.39, face.height()*.47), cells, wide
+
+    def _update_data(self):
+        c, r, cells, _ = self._layout()
+        if r < 100:
+            self._update_marks(None)
+            return
+        # 最大转角为 20°。两翼、速率指针和侧滑球均限制在各自的表带内。
+        wings = QRectF(c.x()-.9*r, c.y()-.4*r, 1.8*r, .8*r)
+        ball = self._fraction("slip", "slip_span")
+        if ball is not None:
+            point = polar(c-QPointF(0, r*.52), r*1.42, 180-30*ball)
+            slip = disc(point, r*.075+4)
+        else:
+            slip = QRectF(c.x()-64, c.y()+r*.9-14, 128, 28)
+        self._update_marks(None, wings, slip, *cells)
+
+    def _scale_marks(self, p, c, r):
+        for i, role in ((-1, "left"), (1, "right")):
+            a = 90*i
+            arc(p, c, r, a-26, 52, "border.strong", 2)
+            p.setPen(pen("text.primary", max(1.5, r*.02)))
+            for j in (-1, 0, 1):
+                angle = a + j*20
+                p.drawLine(polar(c, r*.91, angle), polar(c, r*1.04, angle))
+            pt = polar(c, r*1.13, a)
+            label(p, QRectF(pt.x()-22, pt.y()-10, 44, 20), self._text(role), scale="sm")
+
+    def _slip_track(self, p, origin, curve, r):
+        arc(p, origin, curve, 148, 64, "border.strong", max(8, r*.16))
+        p.setPen(pen("text.secondary", 1.5))
+        for deg in (175, 185):
+            p.drawLine(polar(origin, curve-r*.10, deg), polar(origin, curve+r*.10, deg))
+
+    def _background(self, p, c, r):
+        self._scale_marks(p, c, r)
+        self._slip_track(p, c-QPointF(0, r*.52), r*1.42, r)
+
+    def _draw(self, p, area):
+        c, r, cells, wide = self._layout()
         if r > 10:
-            for i, role in ((-1, "left"), (1, "right")):
-                a = 90*i
-                arc(p, c, r, a-26, 52, "border.strong", 2)
-                p.setPen(pen("text.primary", max(1.5, r*.02)))
-                for j in (-1, 0, 1):
-                    angle = a + j*20
-                    p.drawLine(polar(c, r*.91, angle), polar(c, r*1.04, angle))
-                pt = polar(c, r*1.13, a)
-                label(p, QRectF(pt.x()-22, pt.y()-10, 44, 20), self._text(role), scale="sm")
+            if r >= 100:
+                self._static.base(p, self, (c, r), lambda q: self._background(q, c, r))
+            else:
+                self._scale_marks(p, c, r)
             if self.display_mode() == "aircraft":
                 value = self._fraction("turn_indication", "turn_span")
                 if value is not None:
@@ -554,10 +588,8 @@ class TurnCoordinator(DataInstrument):
             ball = self._fraction("slip", "slip_span")
             origin = c - QPointF(0, r*.52)
             curve = r*1.42
-            arc(p, origin, curve, 148, 64, "border.strong", max(8, r*.16))
-            p.setPen(pen("text.secondary", 1.5))
-            for deg in (175, 185):
-                p.drawLine(polar(origin, curve-r*.10, deg), polar(origin, curve+r*.10, deg))
+            if r < 100:
+                self._slip_track(p, origin, curve, r)
             if ball is not None:
                 p.setPen(pen("text.primary", 1.4))
                 p.setBrush(ink("instrument.draft"))
