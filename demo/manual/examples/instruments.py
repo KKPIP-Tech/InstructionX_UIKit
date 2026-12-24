@@ -2417,3 +2417,28 @@ def forward_sonar():
              for x in xs] for z in zs]
     view.set_echo_frame(dict(sensor="FWD", ahead=xs, depth=zs, bins=echo, covered=mask, pitch=0))
     return view
+
+
+def side_scan_sonar():
+    """比较左右舷回波随时间的变化，识别单侧断流并核对当前使用的距离类型。
+
+    点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。
+
+    暂停后重放不交换左右。缺失一侧保留另一侧及其方向标签。
+    """
+    from datetime import datetime, timedelta, timezone
+    from random import Random
+    from InstructionX_UIKit.components import SideScanSonar
+
+    view = SideScanSonar()
+    view.resize(716, 350)
+    view.set_config(palette="amber", time_axis="down")
+    stamp = datetime(2026, 6, 12, 14, 30, tzinfo=timezone.utc)
+    times = [stamp+timedelta(seconds=i) for i in range(96)]
+    rng = Random(7)
+    port = [[4 if 32 <= r < 42 and 58 <= c-r//2 <= 68 else rng.choice([0, 1, 1, 1, 2, 3])
+             for c in range(120)] for r in range(96)]
+    starboard = [[rng.choice([0, 1, 1, 1, 2]) for c in range(120)] for r in range(96)]
+    view.set_echo_frame(dict(port=port, starboard=starboard, times=times, slant_range=30,
+                             valid=[(True, not 30 <= i < 43) for i in range(96)]))
+    return view

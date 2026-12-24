@@ -391,4 +391,8 @@ def alternatives(code, initial):
         return (("扇面缺口", {"covered": [[v and not 56 <= i < 82 for i, v in enumerate(row)]
                                     for row in initial["covered"]]}), ("失去俯仰读数", {"pitch": None}),
                 ("未提供覆盖", {"covered": None}))
+    if code == "R23":
+        return (("左舷断流", {"port": None}), ("右舷断流", {"starboard": None}),
+                ("时间断点", {k: initial[k][:32]+initial[k][42:] for k in ("port", "starboard", "times", "valid")}),
+                ("全部扫描无效", {"valid": [(False, False)]*len(initial["times"])}))
     return ()

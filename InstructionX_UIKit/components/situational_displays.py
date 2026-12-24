@@ -3338,3 +3338,211 @@ class ForwardSonar(sonar.SonarHistory):
             label(p, line, self._text("sonar_unswept"), "text.secondary", "sm", align=Qt.AlignRight)
         if self._selection is not None:
             label(p, line.translated(0, 30), self._info(), weight="medium")
+
+
+class SideScanSonar(sonar.SonarHistory):
+    """时间行对齐的侧扫回波。原始列从换能器向外增加，左舷显示在左侧。"""
+
+    sample_selected = Signal(str, int, float, arguments=["side", "column", "slant_m"])
+    _title = "R23"
+    _fields = {"port": "int[][]", "starboard": "int[][]", "times": "datetime[]", "slant_range": "m", "valid": "bool[][]"}
+    _defaults = {"palette": "amber", "time_axis": "down"}
+    _choices = {"palette": ("amber", "echo"), "time_axis": ("up", "down")}
+    _preferred = (718, 346)
+    _minimum = (290, 226)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._side = "port"
+        super().__init__(parent, clock=clock)
+
+    def _parse(self, channels):
+        if any(channels.states[k] != "valid" for k in ("times", "valid", "slant_range")):
+            return None
+        return sonar.SideScan(self)
+
+    def _boxes(self):
+        area = QRectF(self.rect()).adjusted(8, 42, -8, -56)
+        if self.width() < 440:
+            return {self._side: area}
+        return {"port": area.adjusted(0, 0, -area.width()/2-19, 0),
+                "starboard": area.adjusted(area.width()/2+19, 0, 0, 0)}
+
+    def _time_y(self, box, row):
+        data = self._scan
+        offset = (data.period*.5-data.seconds[row])/data.duration
+        return box.y()+float(1-offset if self._config["time_axis"] == "down" else offset)*box.height()
+
+    def _xy(self, side, row, col):
+        box = self._boxes()[side]
+        fraction = (col+.5)/self._scan.sides[side].shape[1]
+        x = box.x()+box.width()*(1-fraction if side == "port" else fraction)
+        return QPointF(x, self._time_y(box, row))
+
+    def selected_sample(self) -> tuple[str, int, int, float] | None:
+        """返回舷侧、原始时间行、从换能器起算的原始斜距列与列中心距离。"""
+        if self._selection is None or self._scan is None:
+            return None
+        side, row, col = self._selection
+        values = self._scan.sides.get(side)
+        if row is not None and values is not None and values[row, col] >= 0:
+            return side, row, col, self._scan.distance*(col+.5)/values.shape[1]
+
+    def _choose(self, side, row, col):
+        self._side = side
+        values = self._scan.sides.get(side)
+        col = min(max(0, col), values.shape[1]-1) if values is not None else 0
+        if self._selection == (side, row, col):
+            return
+        self._selection = side, row, col
+        self._accessible()
+        self.update()
+        if (sample := self.selected_sample()) is not None:
+            self.sample_selected.emit(sample[0], sample[2], sample[3])
+
+    def _switch(self, side):
+        _, row, col = self._selection or (self._side, len(self._scan.times)-1, 0)
+        old = self._scan.sides.get(self._side)
+        new = self._scan.sides.get(side)
+        if old is not None and new is not None:
+            col = int((col+.5)/old.shape[1]*new.shape[1])
+        self._choose(side, row, col)
+
+    def _pick(self, pos):
+        data = self._scan
+        if data is None or self._details:
+            return
+        if pos.y() < 40:
+            self._switch("port" if pos.x() < self.width()/2 else "starboard")
+            return
+        for key, box in self._boxes().items():
+            if not box.isEmpty() and box.contains(pos):
+                y = (pos.y()-box.y())/box.height()
+                t = data.period*.5-data.duration*(1-y if self._config["time_axis"] == "down" else y)
+                i, valid = data.rows(t)
+                x = (pos.x()-box.x())/box.width()
+                count = data.sides[key].shape[1] if key in data.sides else 1
+                self._choose(key, int(i) if valid else None, int(count*(1-x if key == "port" else x)))
+                return
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._pick(event.position())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.LeftButton:
+            self._pick(event.position())
+        super().mouseMoveEvent(event)
+
+    def keyPressEvent(self, event):
+        data = self._scan
+        key = event.key()
+        if data is not None and not self._details:
+            if key in (Qt.Key_Left, Qt.Key_Right):
+                self._switch("port" if key == Qt.Key_Left else "starboard")
+                return
+            if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus):
+                last = len(data.times)-1
+                side, row, col = self._selection or (self._side, last, 0)
+                row = last if row is None else row
+                if key in (Qt.Key_Up, Qt.Key_Down):
+                    down = self._config["time_axis"] == "down"
+                    row = min(last, max(0, row+(1 if (key == Qt.Key_Down) == down else -1)))
+                elif key in (Qt.Key_Home, Qt.Key_End):
+                    row = 0 if key == Qt.Key_Home else last
+                else:
+                    col += -1 if key == Qt.Key_Minus else 1
+                self._choose(side, row, col)
+                return
+        super().keyPressEvent(event)
+
+    def _stamp(self, index):
+        return self._scan.times[index].astimezone(timezone.utc).strftime("%H:%M:%S")+" "+self._text("unit.UTC", "UTC")
+
+    def _info(self):
+        if self._scan is None:
+            return self._text(self._reason)
+        if not self._selection:
+            text = [self._text("scan_"+side+"_gap") for side in ("port", "starboard")
+                    if side not in self._scan.sides]
+            if not text and not self._scan.valid.any():
+                return self._text("uncovered")
+            if text:
+                return "   ·   ".join(text)
+            if not self._scan.valid.all():
+                return self._text("uncovered")+"   ·   "+self._stamp(-1)
+            return self._stamp(-1)
+        side, row, col = self._selection
+        if row is None:
+            return self._text("uncovered")
+        sample = self.selected_sample()
+        distance = (f"{sample[3]:.3g} "+self._unit("slant_range") if sample
+                    else self._text("uncovered"))
+        return "  ·  ".join((self._name(side), self._stamp(row), self._name("slant_range")+" "+distance))
+
+    def _summary(self):
+        return "   ·   ".join(filter(None, (self._text("trail_freeze") if self.is_frozen() else "",
+                                          self._info())))
+
+    def _raster(self, p):
+        amber = ("instrument.scope", "instrument.ground", "instrument.echo.2",
+                 "instrument.draft", "instrument.airframe")
+        palette = amber if self._config["palette"] == "amber" else None
+        for side, box in self._boxes().items():
+            if side in self._scan.sides:
+                self._scan.image(p, box, self.devicePixelRatioF(), side, self._config["time_axis"] == "down", palette)
+            else:
+                p.fillRect(box, ink("bg.muted"))
+                label(p, box, self._text("scan_"+side+"_gap"), "text.secondary", weight="medium")
+
+    def _draw(self, p, area):
+        boxes = self._boxes()
+        wide = len(boxes) > 1
+        data = self._scan
+        if data is not None and not any(box.isEmpty() for box in boxes.values()):
+            self._static.draw(p, self, (self._side if not wide else "", self._config["palette"],
+                                      self._config["time_axis"]), self._raster)
+        else:
+            label(p, area, self._info(), "text.secondary")
+        for i, side in enumerate(("port", "starboard")):
+            title = self._name(side)
+            if data is not None:
+                title += f"   {data.distance:g} "+self._unit("slant_range")
+            w = (area.width()-(76 if wide else 8))/2
+            cell = QRectF(4 if not i else area.right()-w-4, 5, w, 32)
+            chosen = side == self._side and (not wide or self._selection)
+            if chosen:
+                p.fillRect(cell, ink("primary.subtle"))
+            label(p, cell.adjusted(6, 0, -6, 0), title, "instrument.actual" if chosen else "text.primary",
+                  "md", weight="semibold", align=Qt.AlignLeft if not i else Qt.AlignRight)
+        if wide:
+            center = area.center().x()
+            label(p, QRectF(center-58, 6, 116, 30), self._text("sonar_tx"), "text.secondary", "sm")
+            box = boxes["port"]
+            p.setPen(pen("text.secondary", 1.5))
+            p.drawLine(QPointF(center, box.y()+6), QPointF(center, box.bottom()-6))
+            down = self._config["time_axis"] == "down"
+            marker(p, QPointF(center, box.bottom()-4 if down else box.y()+4), 0 if down else 180,
+                   0, 4, role="text.secondary")
+        if self._selection and self._selection[1] is not None:
+            side, row, col = self._selection
+            p.setPen(pen("text.primary", 1.5, True))
+            for box in boxes.values():
+                y = self._time_y(box, row)
+                p.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
+            if self.selected_sample():
+                pos = self._xy(side, row, col)
+                p.setPen(pen("instrument.horizon", 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(pos, 6))
+                p.setPen(pen("instrument.outline", 1))
+                p.drawEllipse(disc(pos, 8))
+        if data is not None:
+            title = self._text("sonar_slant")
+            if self.is_frozen():
+                title = self._text("trail_freeze")+"   ·   "+title
+            if not wide:
+                title = self._name(self._side)+"   ·   "+title
+            line = QRectF(6, area.bottom()-54, area.width()-12, 24)
+            label(p, line, title, "text.secondary", "sm")
+            label(p, line.translated(0, 24), self._info(), "text.primary", "sm", weight="medium")

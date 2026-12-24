@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import timezone
 from math import ceil
 from statistics import median_low
 
@@ -108,7 +109,8 @@ def timeline(raw,now,cadence=0):
     stamps = tuple(member(v,"datetime",now,trusted=True)[0] for v in sequence(raw))
     if not stamps or None in stamps:
         raise ValueError("时间轴需要带时区的有效时刻")
-    seconds = np.asarray([(v-stamps[-1]).total_seconds() for v in stamps])
+    end = stamps[-1].astimezone(timezone.utc)
+    seconds = np.asarray([(v.astimezone(timezone.utc)-end).total_seconds() for v in stamps])
     steps = np.diff(seconds)
     if np.any(steps<=0):
         raise ValueError("时间轴必须严格递增")
@@ -257,3 +259,48 @@ class ForwardScan:
         z = (np.arange(rows)+.5)/rows*self.z[-1]
         raster(painter, box, dpr, self.levels, nearest(self.x, x), nearest(self.z, z),
                valid_x=x >= self.x[0], valid_y=z >= self.z[0])
+
+
+class SideScan:
+    """两舷共用时间行和近至远的斜距列。单侧不可用时仍可浏览另一侧。"""
+
+    def __init__(self, owner):
+        import numpy as np
+        self.times, self.seconds, self.period = timeline(owner._read("times"), owner._now())
+        self.distance = owner._read("slant_range")
+        if self.distance is None or not .0001 <= self.distance <= 1.e8:
+            raise ValueError("斜距应为正数")
+        self.valid = np.asarray(owner._read("valid"))
+        if self.valid.dtype.kind != "b" or self.valid.shape != (len(self.times), 2):
+            raise ValueError("每个时刻必须有两个有效标记")
+        self.sides = {}
+        for i, key in enumerate(("port", "starboard")):
+            try:
+                raw = np.asarray(owner._read(key))
+                if raw.ndim != 2 or raw.shape[1] < 1:
+                    continue
+                values = matrix(raw, (len(self.times), raw.shape[1]))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            values[~self.valid[:, i], :] = -1
+            self.sides[key] = values
+        self.duration = self.period-self.seconds[0]
+
+    def rows(self, t):
+        import numpy as np
+        idx = nearest(self.seconds, t)
+        return idx, np.abs(t-self.seconds[idx]) <= self.period*.75
+
+    def image(self, p, box, dpr, key, down, palette):
+        import numpy as np
+        values = self.sides[key]
+        rows = max(1, round(box.height()*dpr))
+        cols = max(1, round(box.width()*dpr))
+        fraction = (np.arange(rows)+.5)/rows
+        time = self.period/2-(1-fraction if down else fraction)*self.duration
+        indices, valid = self.rows(time)
+        horizontal = (np.arange(cols)+.5)/cols
+        if key == "port":
+            horizontal = 1-horizontal
+        x = np.floor(horizontal*values.shape[1]).astype(int)
+        raster(p, box, dpr, values, x, indices, valid_y=valid, palette=palette)
