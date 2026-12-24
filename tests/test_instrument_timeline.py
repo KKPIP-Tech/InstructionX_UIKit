@@ -102,8 +102,52 @@ def check_c09():
     print("[通过] C09 多通道回放条")
 
 
+def viewport_timing():
+    from unittest.mock import patch
+    from PySide6.QtWidgets import QScrollArea
+
+    for code in ("C05", "C09"):
+        with patch("demo.instruments.timeline.monotonic", return_value=10.) as now:
+            page = _create(code)
+            page.resize(490, 132)
+            page.show()
+            QApplication.processEvents()
+            host = page.instrument_lab.host
+            view = page.instrument_lab.view
+            area = view.parentWidget()
+            while not isinstance(area, QScrollArea):
+                area = area.parentWidget()
+            scroll = area.verticalScrollBar()
+            scroll.setValue(0)
+            if code == "C09":
+                QTest.keyClick(view, Qt.Key_Space)
+            assert not host.timer.isActive()
+            packet = view.data()
+            now.return_value += 50
+            host._tick()
+            assert view.data() is packet
+            scroll.setValue(scroll.maximum()//2)
+            assert host.timer.isActive()
+            host._tick()
+            assert view.data() == packet
+            now.return_value += 1.5
+            scroll.setValue(scroll.maximum()//2+1)
+            host._tick()
+            if code == "C09":
+                assert view._position() == packet["cursor"]+1.5*packet["rate"]
+            else:
+                assert view._value("elapsed") == packet["elapsed"]+1
+            QTest.keyClick(view, Qt.Key_Space)
+            scroll.setValue(0)
+            scroll.setValue(scroll.maximum()//2)
+            assert not host.timer.isActive()
+            delete(page)
+    print("[通过] C05、C09 离开视口不推进，不补播，不覆盖手动暂停")
+
+
 def main():
     check_c09()
+    viewport_timing()
 
 
 if __name__ == "__main__":
