@@ -60,6 +60,21 @@
 | `color.danger.hover` | `#9A4444` | `#F07878` | 危险 hover |
 | `color.danger.subtle` | `#F7EBEB` | `#3E2A2A` | 危险浅底 |
 | `color.overlay` | `rgba(28,35,48,0.45)` | `rgba(0,0,0,0.55)` | 模态遮罩 |
+| `color.instrument.sky` | `#316EA3` | `#22669D` | 姿态天空 |
+| `color.instrument.ground` | `#925031` | `#82482E` | 姿态地面 |
+| `color.instrument.horizon` | `#FFFFFF` | `#F5FAFF` | 天地线与姿态梯度 |
+| `color.instrument.airframe` | `#FFCE66` | `#FFD272` | 固定机身与坡度标记 |
+| `color.instrument.outline` | `#152333` | `#0C151D` | 固定符号轮廓 |
+| `color.instrument.actual` | `#006E73` | `#58DFD9` | 实测值与实线标记 |
+| `color.instrument.selected` | `#7640A5` | `#CBADFF` | 选定值与空心标记 |
+| `color.instrument.draft` | `#995A12` | `#FFD18A` | 草稿与虚线标记 |
+| `color.instrument.scope` | `#E5F2F2` | `#0D2027` | 回波底面 |
+| `color.instrument.grid` | `#63828E` | `#658795` | 距圈与网格 |
+| `color.instrument.uncovered` | `#77818F` | `#798599` | 无覆盖斜纹 |
+| `color.instrument.echo.1` | `#378552` | `#4CCB88` | 一级回波 |
+| `color.instrument.echo.2` | `#AF790F` | `#F3C05B` | 二级回波 |
+| `color.instrument.echo.3` | `#C24442` | `#FC776D` | 三级回波 |
+| `color.instrument.echo.4` | `#893599` | `#E391ED` | 四级及以上回波 |
 
 ### 2.2 语义用法
 
