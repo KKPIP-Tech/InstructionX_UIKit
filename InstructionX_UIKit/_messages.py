@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M26": ("主机温压监视", "Marine engine vitals"),
+    "instrument.M26.engine_id": ("主机编号", "Engine id"),
+    "instrument.M26.channels": ("温压通道", "Channels"),
     "instrument.M22": ("主机车钟应答", "Engine order telegraph"),
     "instrument.M22.station": ("控制站", "Station"),
     "instrument.M22.order": ("驾驶台车令", "Order"),

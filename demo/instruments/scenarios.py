@@ -143,4 +143,10 @@ def alternatives(code, initial):
         return (("等待新回令", {"order": "FULL", "ordered_at": initial["ordered_at"].replace(second=33)}),
                 ("回令一致", {"reply": "HALF", "replied_at": initial["ordered_at"].replace(second=15)}),
                 ("回令未接入", {"reply": None, "replied_at": None}))
+    if code == "M26":
+        return (("冷却异常", {"channels": [*initial["channels"][:2], dict(initial["channels"][2], value=104)]}),
+                ("单路失效", {"channels": [dict(initial["channels"][0], value=None), *initial["channels"][1:]]}),
+                ("切至主机二", {"engine_id": "ME2", "channels": [
+                    dict(initial["channels"][1], value=62, high=82),
+                    dict(initial["channels"][2], value=86, high=98)]}))
     return ()

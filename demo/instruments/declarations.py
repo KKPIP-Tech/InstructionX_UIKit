@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "MarineEngineVitals.set_frame": "engine_id:str, channels:{name:str, value:float?, unit:str, low:float, high:float}[]",
     "EngineOrderTelegraph.set_data": "station:str, order:str, ordered_at:datetime, reply:str?, replied_at:datetime?",
     "TunnelThruster.set_data": "units:{id:str, ordered:pct?, actual:pct?, state:str}[]",
     "DockingVelocity.set_data": "surge:cm_s, bow:cm_s?, stern:cm_s?, reference:str",
