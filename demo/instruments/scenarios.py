@@ -124,4 +124,7 @@ def alternatives(code, initial):
     if code == "M12":
         return (("宿主启用草稿", {"revision": "R08", "active": "WP05", "draft": None}),
                 ("草稿撤回", {"draft": None}), ("活动点未接入", {"active": "WP09"}))
+    if code == "M13":
+        return (("已过转舵线", {"passed": True, "to_line": -.01, "remaining": -3}),
+                ("计划左转", {"turn": -45, "radius": 180}), ("失去过线状态", {"passed": None}))
     return ()

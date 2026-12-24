@@ -976,3 +976,20 @@ def voyage_leg_table():
         {"id": "WP06", "end": (31.0933, 122.4083), "course": 128, "length": 4.4},
     ]})
     return view
+
+
+def wheel_over_indicator():
+    """在进入弯道前区分转舵线与航路点，读出距转舵线的距离和剩余时间。
+
+    点击或回车查看本次转向的计划半径和方向。过线后改为已通过，操作不会认可或执行转向。
+
+    转舵线与航路点分别计距。过线后标明已通过，禁止倒计时回绕。
+    """
+    from InstructionX_UIKit.components import WheelOverIndicator
+
+    view = WheelOverIndicator()
+    view.resize(602, 294)
+    view.set_config(show_tangent=True, unit="NM")
+    view.set_data({"to_line": .08, "remaining": 24, "radius": 320, "turn": 60,
+                   "passed": False, "waypoint": "WP04"})
+    return view

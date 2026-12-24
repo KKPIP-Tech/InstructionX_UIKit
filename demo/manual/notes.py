@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "WheelOverIndicator": {"turn_inspected": "点击或回车查看本次转向的计划半径和方向。过线后改为已通过，操作不会认可或执行转向。"},
     "VoyageLegTable": {"leg_selected": "上下键或点击选择航路点，回车查看坐标和版本差异。浏览其他行时仍标明当前航段。"},
     "LandingGear": {"selection_changed": "只读。点击支柱或用方向键查看对应锁定反馈及舱门状态。未知或冲突时保留文字提示和编号。"},
     "HighLiftDevices": {"selection_changed": "悬停翼面或按方向键选择位置，显示该侧实际角与运动状态。手柄只读，切换焦点不触发收放。"},

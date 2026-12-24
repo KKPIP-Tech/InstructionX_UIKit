@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、121 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、122 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、159 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、160 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1911,6 +1911,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `leg_selected(leg_id: str)`。上下键或点击选择航路点，回车查看坐标和版本差异。浏览其他行时仍标明当前航段。
 
 `coord_format` 可为 `dm` 或 `decimal`，`course_ref` 为同一输入航线的真北 `T` 或磁北 `M`。`set_selected_id` 只浏览，执行版本与活动行来自完整快照。
+
+#### WheelOverIndicator · 转舵线预告（WOL）（M13）
+
+在进入弯道前区分转舵线与航路点，读出距转舵线的距离和剩余时间。
+
+- 使用 `set_data(DataMap)` 发布 `to_line:nm, remaining:s, radius:m, turn:deg, passed:bool, waypoint:str`。
+- 用 `set_config(show_tangent=True, unit="NM")` 配置显示。
+- `turn_inspected(waypoint: str)`。点击或回车查看本次转向的计划半径和方向。过线后改为已通过，操作不会认可或执行转向。
+
+图形是相对入航方向的示意，不依据半径反算船位。`to_line` 输入海里，可用 `unit="m"` 切换显示；`passed` 由上游提供，已通过时撤下倒计时。
 
 ## 5. 布局用法
 

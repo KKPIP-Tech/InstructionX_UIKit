@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M13": ("转舵线预告（WOL）", "Wheel-over indicator"),
+    "instrument.M13.to_line": ("距转舵线", "To line"),
+    "instrument.M13.remaining": ("预计过线剩余", "Remaining"),
+    "instrument.M13.radius": ("计划半径", "Radius"),
+    "instrument.M13.turn": ("计划转向", "Turn"),
+    "instrument.M13.passed": ("已过线", "Passed"),
+    "instrument.M13.waypoint": ("航路点", "Waypoint"),
+    "instrument.wol": ("转舵线", "WOL"),
+    "instrument.wol_passed": ("已通过", "Passed"),
+    "instrument.wol_approach": ("未通过", "Approaching"),
     "instrument.M12": ("航路点与航段表", "Voyage leg table"),
     "instrument.M12.revision": ("执行版本", "Revision"),
     "instrument.M12.active": ("活动航段", "Active"),

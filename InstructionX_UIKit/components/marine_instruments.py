@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from math import degrees, hypot, radians, tan
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
@@ -15,7 +16,7 @@ from .._instruments.channels import member, sequence
 from .._instruments.vectors import DirectionView, vessel
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
-from .._instruments.drawing import arc, bearing_distance, delta, disc, ink, label, marker, pen, polar, ticks
+from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
 from ..theme import T
 
@@ -1089,3 +1090,105 @@ class VoyageLegTable(RecordRows, DataInstrument):
             label(p, part.translated(0, part.height()), self._heading(), "text.secondary", "sm")
         else:
             label(p, box, text, "instrument.actual", "sm", weight="semibold")
+
+
+class WheelOverIndicator(DataInstrument):
+    """相对入航方向的转舵线示意。距线量、过线结果及计划半径由宿主分别给出。"""
+
+    turn_inspected = Signal(str, arguments=["waypoint"])
+    _title = "M13"
+    _fields = {"to_line": "nm", "remaining": "s", "radius": "m", "turn": "deg", "passed": "bool", "waypoint": "str"}
+    _defaults = {"show_tangent": True, "unit": "NM"}
+    _choices = {"unit": ("NM", "m")}
+    _minimum = (248, 204)
+    _preferred = (602, 300)
+
+    def _format(self, field):
+        value = self._value(field)
+        if field == "remaining":
+            passed = self._value("passed", trusted=True)
+            if passed is True:
+                return self._text("wol_passed")
+            if passed is None:
+                return self._text("blank")
+            if value is not None:
+                if value < 0:
+                    return self._text("invalid")
+                mins, seconds = divmod(round(value), 60)
+                return f"{mins:02d}:{seconds:02d}"
+        if value is not None and field == "to_line":
+            unit = self._config["unit"]
+            return f"{value*(1852 if unit == 'm' else 1):.6g} "+self._text("unit."+unit)
+        return super()._format(field)
+
+    def _inspect(self):
+        waypoint = self._value("waypoint", trusted=True)
+        self._details = not self._details
+        self.update()
+        if waypoint and self._details:
+            self.turn_inspected.emit(waypoint)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if not event.isAutoRepeat():
+                self._inspect()
+            return
+        super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._inspect()
+            return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        gap = T("layout.gutter")
+        face, cells, wide = split(area.adjusted(gap, gap, -gap, -gap), 3)
+        turn, radius, passed = (self._value(k, trusted=True) for k in ("turn", "radius", "passed"))
+        readout(self, p, cells[0], "to_line", role="instrument.actual", wide=wide)
+        if passed and self.quality("remaining") != "valid":
+            label(p, cells[1], self._text("wol_passed"), "instrument.draft", weight="medium")
+        else:
+            readout(self, p, cells[1], "remaining", role="instrument.draft", wide=wide)
+        caption = self._text("turn_left" if turn < 0 else "turn_right") if turn else self._name("turn")
+        readout(self, p, cells[2], "turn", wide=wide, caption=caption)
+        p.fillRect(face, ink("bg.muted"))
+        if not wide or turn is None or not 0 < abs(turn) < 180 or not radius or radius < 0:
+            state = self._text("blank" if passed is None else "wol_passed" if passed else "wol_approach")
+            label(p, face, self._format("waypoint")+"  ·  "+state, weight="medium")
+            return
+        with clipped(p, face):
+            right = turn > 0
+            side = 1 if right else -1
+            size = min(face.width(), face.height())
+            r = min(size*.37, size*.48/tan(radians(abs(turn)/2)))
+            line = QPointF(face.center().x()-side*size*.19, face.top()+face.height()*.6)
+            center = line+QPointF(side*r, 0)
+            bearing = -side*90
+            point = line-QPointF(0, r*tan(radians(abs(turn)/2)))
+            end = polar(center, r, bearing+turn)
+            if self._config["show_tangent"]:
+                p.setPen(pen("instrument.grid", 1.5, True))
+                p.drawLine(line, point)
+                p.drawLine(point, end)
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(point, 4, 4)
+            p.setPen(pen("instrument.actual", 2.5))
+            p.drawLine(line, QPointF(line.x(), face.bottom()))
+            p.drawLine(end, polar(end, size*.8, turn))
+            arc(p, center, r, bearing, turn, "instrument.actual", 2.5)
+            p.setPen(pen("instrument.grid", 1.5))
+            p.drawLine(center, end)
+            p.setPen(pen("instrument.draft", 2))
+            p.drawLine(line-QPointF(size*.21, 0), line+QPointF(size*.21, 0))
+            label(p, QRectF(line.x()-side*size*.2-44, line.y()-26, 88, 22),
+                  self._text("wol"), "instrument.draft", "sm")
+            label(p, QRectF(center.x()-46, center.y()+8, 92, 24), self._format("radius"), weight="medium")
+            label(p, QRectF(point.x()-58, point.y()-26, 116, 22), self._format("waypoint"), "text.secondary")
+            if passed is not None and self._value("to_line", trusted=True) is not None:
+                distance = abs(self._value("to_line"))*1852/radius
+                if passed:
+                    angle = side*min(abs(turn), degrees(distance))
+                    vessel(p, polar(center, r, bearing+angle), size*.075, angle)
+                else:
+                    vessel(p, line+QPointF(0, min(size*.29, distance*r)), size*.075)

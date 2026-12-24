@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "WheelOverIndicator.set_data": "to_line:nm, remaining:s, radius:m, turn:deg, passed:bool, waypoint:str",
     "VoyageLegTable.set_data": "revision:str, active:str, legs:{id:str, end:point, course:deg, length:nm}[], draft:str?",
     "LandingGear.set_data": "gear:str[], locks:str[], doors:str[], handle:str",
     "HighLiftDevices.set_data": "handle:str, flaps:deg[], slats:deg[], moving:bool[]",
