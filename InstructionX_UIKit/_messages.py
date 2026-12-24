@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A30": ("三轴配平指示（TRIM）", "Flight trim"),
+    "instrument.A30.pitch": ("俯仰", "Pitch"),
+    "instrument.A30.roll": ("横滚", "Roll"),
+    "instrument.A30.yaw": ("偏航", "Yaw"),
+    "instrument.A30.neutral": ("中立点", "Neutral"),
     "instrument.A29": ("活动航段与航路进度（FPL）", "Flight leg progress"),
     "instrument.A29.start": ("起点", "Start"),
     "instrument.A29.end": ("终点", "End"),

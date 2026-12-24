@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "FlightTrim.set_data": "pitch:pct, roll:pct, yaw:pct, neutral:pct[]",
     "FlightLegProgress.set_data": "start:str, end:str, track:deg, remaining:nm, total:nm, eta:datetime, reference:str",
     "AutoflightSelector.set_frame": "ias:kt, heading:deg, alt:ft, vs:ft_min, sel_ias:kt?, sel_mach:float?, sel_hdg:deg, sel_alt:ft, sel_vs:ft_min",
     "TransponderPanel.set_frame": "code:str, mode:str, ident:bool, reported:ft?",

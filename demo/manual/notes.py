@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "FlightTrim": {"selection_changed": "只读。用上下键聚焦各轴，突出该轴的中立点及读数。悬停显示端点名称和量程，不可拖动调节。"},
     "FlightLegProgress": {"details_changed": "点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。"},
     "AutoflightSelector": {"target_requested": "点击目标或用方向键修改草稿。回车发出模拟选择事件，等待宿主回报，拒绝或取消时还原。"},
     "TransponderPanel": {"code_requested": "点数位或用左右键定位，输入零至七。回车只发出模拟代码请求，按 Esc 恢复最近的确认值。"},

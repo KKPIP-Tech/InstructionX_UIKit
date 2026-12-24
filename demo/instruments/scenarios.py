@@ -92,4 +92,7 @@ def alternatives(code, initial):
     if code == "A29":
         return (("切换航段", {"start": "BIRCH", "end": "DELTA", "remaining": 34, "total": 34,
                          "track": 146, "eta": None}), ("到达终点", {"remaining": 0}))
+    if code == "A30":
+        return (("中立点偏置", {"neutral": [12, -3, 6]}), ("横滚通道失效", {"roll": Reading(quality="invalid")}),
+                ("俯仰超过标尺", {"pitch": 112}))
     return ()

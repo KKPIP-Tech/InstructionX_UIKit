@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、112 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、113 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、150 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、151 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1821,6 +1821,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `details_changed(expanded: bool)`。点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。
 
 跨日差按 `eta` 的 `Reading.sampled_at` 或整帧采集时刻计算，不借用系统当前时间。`time_zone` 可为 `UTC`、`local`、固定偏移如 `UTC+08:00` 或本机可用的 IANA 时区名。
+
+#### FlightTrim · 三轴配平指示（TRIM）（A30）
+
+按机型给出的中立点读取俯仰、横滚与偏航配平位置和偏移方向。
+
+- 使用 `set_data(DataMap)` 发布 `pitch:pct, roll:pct, yaw:pct, neutral:pct[]`。
+- 用 `set_config(axis_order=("pitch","roll","yaw"), span=100)` 配置显示。
+- `selection_changed(axis: str)`。只读。用上下键聚焦各轴，突出该轴的中立点及读数。悬停显示端点名称和量程，不可拖动调节。
+
+`neutral` 固定按俯仰、横滚、偏航索引。`axis_order` 仅改变布局。端点名称可用 `set_texts(pitch_low=..., pitch_high=..., roll_low=..., yaw_high=...)` 替换。键盘与悬停只改变检查轴。
 
 ## 5. 布局用法
 
