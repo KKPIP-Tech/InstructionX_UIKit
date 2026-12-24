@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A18": ("进近双轴偏差（LOC/GS、GP）", "Approach deviation"),
+    "instrument.A18.lat_source": ("横向引导源", "Lat source"),
+    "instrument.A18.vert_source": ("垂直引导源", "Vert source"),
+    "instrument.A18.lat_dots": ("横向偏差", "Lat dots"),
+    "instrument.A18.vert_dots": ("垂直偏差", "Vert dots"),
+    "instrument.A18.full_dots": ("单侧满偏", "Full dots"),
+    "instrument.dots": ("点", "dots"),
+    "instrument.axis_up": ("上", "Up"),
+    "instrument.axis_down": ("下", "Down"),
     "instrument.A17": ("航道偏差指示器（CDI）", "Course deviation indicator"),
     "instrument.A17.source": ("导航源", "Source"),
     "instrument.A17.course": ("航道", "Course"),
