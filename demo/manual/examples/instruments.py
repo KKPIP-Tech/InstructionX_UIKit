@@ -1596,3 +1596,23 @@ def shaft_torque():
     view.set_config(unit="N*m", max_nm=2500)
     view.set_data(dict(shaft="P1", torque_nm=1680, rated_nm=2100, limit_nm=2200))
     return view
+
+
+def piston_power():
+    """在同一画面观察活塞发动机转速及进气歧管绝对压力的对应关系。
+
+    只读。点击表面或用左右键聚焦一项以查看机型区间。另一项保持更新，按 Esc 返回双表。
+
+    绝对压力须与增压表压区分。转速信号失效不影响进气读数。
+    """
+    from InstructionX_UIKit.components import PistonPower
+
+    view = PistonPower()
+    view.resize(592, 342)
+    piston_bands = {
+        "speed": [dict(name="示例转速", low=1800, high=2600, role="success")],
+        "map_inhg": [dict(name="示例压力", low=23, high=29, role="success")],
+    }
+    view.set_config(rpm_max=3000, map_max=40, bands=piston_bands)
+    view.set_frame(dict(engine="E1", speed=2340, map_inhg=24.6))
+    return view

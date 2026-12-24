@@ -245,4 +245,7 @@ def alternatives(code, initial):
     if code == "A33":
         return (("只有百分比", {"torque_nm": None, "torque_pct": 78}),
                 ("额定值缺失", {"rated_nm": None}), ("零扭矩", {"torque_nm": 0}))
+    if code == "A34":
+        return (("转速信号失效", {"speed": None}), ("绝对压力缺失", {"map_inhg": None}),
+                ("已停机", {"speed": 0, "map_inhg": 29.6}))
     return ()

@@ -4417,3 +4417,113 @@ class ShaftTorque(DataInstrument):
         if self._basis() is None:
             note += " · "+self._text("torque_basis")
         label(p, QRectF(4, area.bottom()-33, area.width()-8, 28), note, "text.secondary", "sm")
+
+
+class PistonPower(PanelInstrument):
+    """分别显示转速和进气绝对压力。标定分段与量程独立验证。"""
+
+    selection_changed = Signal(str, arguments=["channel"])
+    _title = "A34"
+    _fields = {"engine": "str", "speed": "rpm", "map_inhg": "inhg"}
+    _defaults = {"rpm_max": 3000, "map_max": 40, "bands": {}}
+    _limits = {"rpm_max": (.01, 1e8), "map_max": (.01, 1e6)}
+    _axes = {"speed": "rpm_max", "map_inhg": "map_max"}
+    _minimum = (220, 368)
+    _preferred = (602, 360)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._selected = ""
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, options):
+        bands = options["bands"]
+        if not isinstance(bands, Mapping) or bands.keys()-self._axes.keys():
+            raise ValueError("请按转速和进气绝对压力通道设置标定区间")
+        for key, entries in bands.items():
+            check_bands(entries)
+            if any(b["low"] < 0 or b["high"] > options[self._axes[key]] for b in entries):
+                raise ValueError("标定区间超出量程")
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def selected_channel(self) -> str:
+        """选中项为 speed 或 map_inhg，未选中时为空字符串。"""
+        return self._selected
+
+    def _select(self, key):
+        if self._selected != key:
+            self._selected = key
+            self._accessible()
+            self.update()
+            self.selection_changed.emit(key)
+
+    def _boxes(self):
+        gap = T("layout.inline.gap")
+        rect = QRectF(self.rect()).adjusted(gap, gap, -gap, -48)
+        if self.width() >= 418:
+            w = (rect.width()-gap)/2
+            return {k: QRectF(rect.x()+i*(w+gap), rect.y(), w, rect.height()) for i, k in enumerate(self._axes)}
+        h = (rect.height()-gap)/2
+        return {k: QRectF(rect.x(), rect.y()+i*(h+gap), rect.width(), h) for i, k in enumerate(self._axes)}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._details:
+            for key, box in self._boxes().items():
+                if box.contains(event.position()):
+                    self._select(key)
+                    return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            step = 1 if event.key() in (Qt.Key_Right, Qt.Key_Down) else -1
+            keys = tuple(self._axes)
+            i = keys.index(self._selected) if self._selected else (-1 if step > 0 else 0)
+            self._select(keys[(i+step)%len(keys)])
+        elif event.key() == Qt.Key_Escape and self._selected and not self._details:
+            self._select("")
+        else:
+            super().keyPressEvent(event)
+
+    def _ranges(self):
+        key = self._selected
+        if not key:
+            return self._name("speed")+"  /  "+self._name("map_inhg")
+        bands = self._config["bands"].get(key, ())
+        return " · ".join(band_text(b, " "+self._unit(key)) for b in bands) or self._text("uncalibrated")
+
+    def _summary(self):
+        return super()._summary()+" · "+self._ranges()
+
+    def _draw(self, p, area):
+        for key, box in self._boxes().items():
+            selected = self._selected == key
+            if selected:
+                p.setPen(pen("focus"))
+                p.setBrush(ink("primary.subtle"))
+                p.drawRoundedRect(box, T("radius.md"), T("radius.md"))
+            role = "instrument.actual" if selected or not self._selected and key == "speed" else "text.primary"
+            bound = self._config[self._axes[key]]
+            value = self._value(key, trusted=True)
+            text = self._format(key) if value is not None else self._text(self.quality(key))
+            c, r = box.center(), min(box.width(), box.height())*.43
+            divisions = 6 if key == "speed" else 4
+            gauge(p, c, r, value, 0, bound, start=-126, sweep=252, count=divisions*4,
+                  major=4, needle=True, role=role)
+            for band in self._config["bands"].get(key, ()):
+                start = -126+252*band["low"]/bound
+                arc(p, c, r+3, start, 252*(band["high"]-band["low"])/bound,
+                    band.get("role", "instrument.actual"), 4)
+            if r >= 90:
+                for i in range(divisions+1):
+                    v = bound*i/divisions
+                    pt = polar(c, r*.70, -126+i*252/divisions)
+                    label(p, QRectF(pt.x()-21, pt.y()-9, 42, 18), f"{v:.3g}" if v%1 else f"{v:g}",
+                          "text.secondary", "sm")
+            label(p, QRectF(c.x()-r*.86, c.y()+r*.10, r*1.72, r*.37), text, role,
+                  "title.md" if r > 92 else "md", weight="semibold")
+            label(p, QRectF(c.x()-r*.80, c.y()+r*.48, r*1.6, r*.36), self._name(key), "text.secondary", "sm")
+        footer = QRectF(6, area.bottom()-46, area.width()-12, 44)
+        label(p, footer.adjusted(0, 0, 0, -23), self._format("engine"), weight="medium")
+        label(p, footer.adjusted(0, 19, 0, 0), self._ranges(), "text.secondary", "sm")
