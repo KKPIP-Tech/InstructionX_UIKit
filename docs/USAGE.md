@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、89 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、90 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、127 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、128 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1561,6 +1561,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `focus_changed(instrument: str)`。只读。聚焦带尺可查看原始读数和质量。切换到六联表时保留回放位置，不允许拖动指针修改目标。
 
 与 `SixPack` 共用同一 `FlightFrame`。`show_slip` 控制侧滑球，`heading_span` 控制底部可视角度，`show_pressure` 切换气压显示。点击表位或按方向键后回车可查看相应原始通道。
+
+#### HSI · 水平态势 HSI（A07）
+
+从航向、航道线和偏差杆之间的相对位置看清导航源给出的偏离量。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, course:deg, source:str, deviation:float, full:float, unit:str, flag:str, reference:str`。
+- 用 `set_config(dot_count=2, show_course_tail=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦航道或悬停偏差杆时展开满偏量、单位及导航源。切回简图保留当前数据源。
+
+deviation_fraction() 返回有符号的满偏比例。导航源、偏差、满偏量或方向基准不可信时不绘制活动杆。悬停偏差杆或使用 Tab 聚焦后会显示量程。
 
 ## 5. 布局用法
 

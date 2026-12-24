@@ -496,3 +496,146 @@ class TurnCoordinator(DataInstrument):
                 label(p, QRectF(point.x()-60, point.y()-10, 120, 20), self._text(self.quality("slip")))
         for key, cell in zip(("turn_rate", "turn_indication", "slip"), cells):
             readout(self, p, cell, key, wide=wide, role="instrument.draft" if key == "slip" else "instrument.actual")
+
+
+class HSI(Compass):
+    """水平态势指示器。偏差单位与满偏量由同一导航源提供，航向独立。"""
+
+    _title = "A07"
+    _fields = {"heading": "deg", "course": "deg", "source": "str", "deviation": "float", "full": "float", "unit": "str", "flag": "str", "reference": "str"}
+    _defaults = {"dot_count": 2, "show_course_tail": True}
+    _limits = {"dot_count": (1, 10)}
+    _second = "course"
+    _preferred = (552, 306)
+    _minimum = (236, 244)
+
+    def _validate_config(self, candidate):
+        if type(candidate["dot_count"]) is not int:
+            raise ValueError("偏差点数需要为整数")
+
+    def _nav(self):
+        return bool(self._value("source", trusted=True))
+
+    def angle_difference(self) -> float | None:
+        """同基准且导航源有效时，返回航道相对于机头的角度。"""
+        return super().angle_difference() if self._nav() else None
+
+    def deviation_fraction(self) -> float | None:
+        """读取有符号的满偏比例。数值不截断，仅活动杆停在满偏位置。"""
+        deviation, full, unit = (self._value(k, trusted=True) for k in ("deviation", "full", "unit"))
+        if (self.angle_difference() is None or deviation is None or not full or full <= 0
+                or not unit or self._value("flag", trusted=True) in (None, "", "OFF", "INVALID")):
+            return None
+        for field in ("deviation", "full"):
+            declared = self._channels.readings[field].unit
+            if declared and declared != unit and {unit, declared} != {"deg", "°"}:
+                return None
+        return deviation / full
+
+    def _summary(self):
+        return DataInstrument._summary(self)
+
+    def _format(self, field):
+        value = self._value(field)
+        if field in ("deviation", "full") and value is not None:
+            unit = self._value("unit") or self._text("blank")
+            suffix = self._text("unit.deg", "°") if unit in ("deg", "°") else " " + unit
+            return (f"{value:+g}" if field == "deviation" else f"{value:g}") + suffix
+        return super()._format(field)
+
+    def _layout(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        wide = area.width() >= 422
+        if wide:
+            edge = min(area.height(), area.width()*.55)
+            face = QRectF(area.x(), area.center().y()-edge/2, edge, edge)
+            data = area.adjusted(edge+gap, 0, 0, 0)
+            face = face.adjusted(0, 0, 0, -24)
+        else:
+            face = area.adjusted(0, 0, 0, -114)
+            data = area.adjusted(0, area.height()-112, 0, 0)
+        top = min(44., data.height()*.22)
+        text = data.adjusted(0, top, 0, 0)
+        w, h = text.width()/2, text.height()/2
+        cells = [QRectF(text.x()+i%2*w, text.y()+i//2*h, w, h) for i in range(4)]
+        return face, cells, wide, face.center(), min(face.width(), face.height())/2-6, False
+
+    def _body(self, p, center, radius, partial):
+        super()._body(p, center, radius*.58, False)
+
+    def _other(self, p, center, radius, angle):
+        fraction = self.deviation_fraction()
+        p.save()
+        p.translate(center)
+        p.rotate(angle)
+        role = "instrument.actual"
+        p.setPen(pen(role, max(2, radius*.03)))
+        p.drawLine(QPointF(0, -radius*.38), QPointF(0, -radius*.62))
+        if self._config["show_course_tail"]:
+            p.drawLine(QPointF(0, radius*.38), QPointF(0, radius*.62))
+        marker(p, QPointF(), 180, -radius*.67, max(3., radius*.044), role=role)
+        count = self._config["dot_count"]
+        p.setBrush(Qt.NoBrush)
+        p.setPen(pen("text.primary", 1.4))
+        span = radius*.46
+        for i in range(-count, count+1):
+            if i:
+                p.drawEllipse(disc(QPointF(i*span/count, 0), min(3.5, span/count*.23)))
+        if fraction is not None:
+            x = max(-1., min(1., fraction))*span
+            p.setPen(pen(role, max(2, radius*.03)))
+            p.drawLine(QPointF(x, -radius*.32), QPointF(x, radius*.32))
+            if abs(fraction) > 1:
+                marker(p, QPointF(x, 0), 270 if fraction > 0 else 90, -6, 4, role=role)
+        p.restore()
+
+    def mouseMoveEvent(self, event):
+        face, cells, _, center, radius, _ = self._layout()
+        angle = self._other_angle()
+        amount = self.deviation_fraction()
+        over = cells[1].contains(event.position())
+        if amount is not None and angle is not None:
+            offset = max(-1., min(1., amount))*radius*.46
+            bar = polar(center, offset, angle+90)
+            relative = event.position()-bar
+            cross = QPointF.dotProduct(relative, polar(QPointF(), 1, angle+90))
+            along = QPointF.dotProduct(relative, polar(QPointF(), 1, angle))
+            over |= abs(cross) <= self._hit_size()/2 and abs(along) <= radius*.32 + self._hit_size()/2
+        if self._hover != over:
+            self._hover = over
+            self.update()
+        DataInstrument.mouseMoveEvent(self, event)
+
+    def _draw(self, p, area):
+        face, cells, wide, center, radius, _ = self._layout()
+        expanded = (self._hover or self.hasFocus()) and self.deviation_fraction() is not None
+        if radius > 10:
+            with clipped(p, face):
+                self._draw_card(p, center, radius, False)
+        state = self.quality("source")
+        source = self._value("source") if self._nav() else self._text("invalid" if state == "valid" else state)
+        flag = self._value("flag", trusted=True) if self._nav() else None
+        if self._nav() and self._ref("heading") != self._ref("course"):
+            flag = self._text("ref_mismatch")
+        first = cells[0]
+        head = QRectF(first.x(), T("layout.inline.gap") if wide else face.bottom()+2,
+                      first.width()*2, min(44., first.height()*.56))
+        p.fillRect(head, ink("primary.subtle" if self._nav() else "warning.subtle"))
+        label(p, head, self._name("source")+"  "+source+"    "+(flag or self._text("blank")),
+              weight="semibold")
+        for field, cell in zip(("heading", "course", "deviation", "full"), cells):
+            value = None
+            if not self._nav() and field != "heading":
+                value = self._text("blank")
+            elif field == "deviation" and self.deviation_fraction() is None:
+                value = self._text("invalid")
+            elif field == "full" and (self._value("full") or 0) <= 0:
+                value = self._text("invalid")
+            readout(self, p, cell, field, wide=wide, value=value,
+                    role="instrument.actual" if field in ("course", "deviation") else "text.primary",
+                    selected=(self._hover or self.hasFocus()) and field == "full")
+        if expanded and wide:
+            tip = QRectF(face.x(), face.bottom()+1, face.width(), 22)
+            p.fillRect(tip, ink("bg.elevated", .94))
+            label(p, tip, source+" · "+self._name("full")+" ±"+self._format("full"), scale="sm")

@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A07": ("水平态势 HSI", "Horizontal situation indicator"),
+    "instrument.A07.heading": ("航向", "Heading"),
+    "instrument.A07.course": ("航道", "Course"),
+    "instrument.A07.source": ("导航源", "Source"),
+    "instrument.A07.deviation": ("偏差", "Deviation"),
+    "instrument.A07.full": ("满偏量", "Full"),
+    "instrument.A07.unit": ("单位", "Unit"),
+    "instrument.A07.flag": ("向背台", "Flag"),
+    "instrument.A07.reference": ("基准", "Reference"),
     "instrument.B02": ("基础主飞行显示 PFD", "Primary flight display"),
     "instrument.B02.airspeed": ("指示空速", "Airspeed"),
     "instrument.B02.attitude": ("姿态", "Attitude"),
