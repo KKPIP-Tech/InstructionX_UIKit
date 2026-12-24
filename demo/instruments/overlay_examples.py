@@ -73,3 +73,27 @@ def flight_director():
     guide.set_data({"pitch_cmd": 14, "roll_cmd": 10, "pitch": 5, "roll": 15,
                     "active": True, "mode": "FD1"})
     return view
+
+
+def approach_deviation():
+    """检查进近时的横向和垂直引导偏差，识别当前可用的轴与引导源。
+
+    Page Up 查看横向，Page Down 查看垂直，Esc 恢复双轴。点击穿透到主飞行显示。
+
+    分别标注仪表着陆下滑道和卫星下滑路径。单轴失效只撤该轴。
+    """
+    from InstructionX_UIKit.components import PrimaryFlightDisplay, FlightFrame, ApproachDeviation
+
+    view = PrimaryFlightDisplay()
+    view.resize(816, 462)
+    view.set_frame(FlightFrame(
+        airspeed={"ias": 116}, attitude={"pitch": 3, "roll": 0},
+        baro_altitude={"altitude": 1380, "pressure_mode": "QNH", "pressure_setting": 1013},
+        turn={"turn_indication": 0, "slip": .1, "turn_rate": 0},
+        heading={"heading": 92, "reference": "M"}, climb={"vertical_speed": -400},
+    ))
+    layer = view.add_layer(ApproachDeviation())
+    layer.set_config(step_dots=.5, positive="right_up")
+    layer.set_data({"lat_source": "LOC", "vert_source": "GS", "lat_dots": -.5,
+                    "vert_dots": 1, "full_dots": 2})
+    return view

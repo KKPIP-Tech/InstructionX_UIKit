@@ -1742,6 +1742,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 
 `deviation_fraction()` 返回有符号满偏比例。超出刻度时保留实际数值。`flag` 为 `OFF` 或 `INVALID`、来源缺失、单位冲突或非正满偏量时隐藏针。
 
+#### ApproachDeviation · 进近双轴偏差（LOC/GS、GP）（A18）
+
+检查进近时的横向和垂直引导偏差，识别当前可用的轴与引导源。
+
+- 使用 `set_data(DataMap)` 发布 `lat_source:str, vert_source:str, lat_dots:float?, vert_dots:float?, full_dots:float`。
+- 用 `set_config(step_dots=0.5, positive="right_up")` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读图层。鼠标穿透到主显示，键盘由宿主逐轴读出偏差点数。失效的轴单独显示叉号。
+
+用 `PrimaryFlightDisplay.add_layer(ApproachDeviation())` 取得句柄。`axis_fractions()` 返回右、上为正的比例。`positive` 可取 `right_up`、`right_down`、`left_up`、`left_down`。Page Up 和 Page Down 分别检查横向、垂直引导，Esc 回到双轴。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

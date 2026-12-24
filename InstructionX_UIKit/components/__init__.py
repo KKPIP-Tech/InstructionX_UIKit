@@ -39,6 +39,7 @@ from .flight_instruments import RadioAltimeter
 from .flight_instruments import AirDataVector
 from .flight_instruments import CourseDeviation
 from .alert import Alert
+from .flight_instruments import ApproachDeviation
 from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool
 from .radar import VesselTargetLayer

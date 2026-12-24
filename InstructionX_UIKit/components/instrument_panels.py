@@ -187,6 +187,8 @@ class PrimaryFlightDisplay(LayerHost, Mosaic):
 
     def _flight_face(self):
         rect = self._slots["attitude"].adjusted(0, 24, 0, -4)
+        if any(v._title == "A18" and v.is_visible() for v in self.layers()):
+            rect = rect.adjusted(0, 0, -42, -38)
         return disc(rect.center(), min(rect.width(), rect.height())/2)
 
     def _attitude(self, p):
@@ -270,7 +272,8 @@ class PrimaryFlightDisplay(LayerHost, Mosaic):
 
     def _draw(self, p, area):
         if self._compact():
-            self._draw_compact(p, area)
+            rows = sum(v.is_visible() and v._title in ("A18", "A21") for v in self.layers())
+            self._draw_compact(p, area.adjusted(0, 0, 0, -32*min(2, rows)))
             return
         self._tape(p, "airspeed", "ias", 10, "ias")
         self._tape(p, "baro_altitude", "altitude", self._parts["baro_altitude"].config()["tick_ft"], "alt")

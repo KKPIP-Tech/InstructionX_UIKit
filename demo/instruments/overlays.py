@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "A18": ("primary_flight_display", "approach_deviation", "ApproachDeviation", "进近双轴偏差（LOC/GS、GP）"),
     "A08": ("attitude", "flight_director", "FlightDirector", "飞行指引 FD"),
     "R04": ("marine_radar", "bearing_range_tool", "BearingRangeTool", "电子方位线与活动距圈"),
     "R03": ("marine_radar", "vessel_target_layer", "VesselTargetLayer", "AIS 与雷达跟踪目标"),
@@ -59,6 +60,20 @@ def _director_options(section, layer):
     section.layout().addWidget(flow_row(*fields))
 
 
+def _layer_samples(section, layer, samples):
+    from InstructionX_UIKit.components import ComboBox
+
+    initial = layer.data()
+    choice = ComboBox(["基础样本", *(name for name, _ in samples)], parent=section)
+    choice.setAccessibleName("切换图层场景")
+
+    def publish(index):
+        layer.set_data(initial if not index else dict(initial) | samples[index-1][1])
+
+    choice.currentIndexChanged.connect(publish)
+    section.layout().addWidget(choice)
+
+
 def sections_for(key):
     from InstructionX_UIKit.components import CheckBox
     from ..manual.code import CodeSample
@@ -74,6 +89,11 @@ def sections_for(key):
         layer = view.layers()[-1]
         if code == "A08":
             _director_options(section, layer)
+        elif code == "A18":
+            _layer_samples(section, layer, (
+                ("卫星引导", {"lat_source": "LNAV", "vert_source": "GP", "vert_dots": -.5}),
+                ("横向失效", {"lat_dots": None}), ("垂直失效", {"vert_dots": None}),
+                ("右偏越界", {"lat_dots": 3})))
         toggle = CheckBox("显示 " + title, parent=section)
         toggle.setChecked(True)
         toggle.toggled.connect(layer.set_visible)

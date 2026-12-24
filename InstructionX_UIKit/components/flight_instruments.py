@@ -6,7 +6,7 @@ from __future__ import annotations
 from math import floor, hypot
 from collections.abc import Mapping
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument, PanelInstrument
@@ -699,6 +699,8 @@ class FlightDirector(DataLayer):
 
     def _paint(self, p):
         host = self._host()
+        if host._title == "B02" and host._compact():
+            return
         rect = host._flight_face()
         if rect.isEmpty():
             return
@@ -1304,3 +1306,102 @@ class CourseDeviation(DataInstrument):
                         self._text("invalid"))
         label(p, QRectF(4, area.height()-38, area.width()-8, 34), text,
               "instrument.actual" if x is not None else "text.primary", "title.sm", weight="semibold")
+
+
+class ApproachDeviation(DataLayer):
+    """主飞行显示的双轴偏差。独立检查两轴，点击继续由主显示处理。"""
+
+    _title = "A18"
+    _hosts = ("B02",)
+    _fields = {"lat_source": "str", "vert_source": "str", "lat_dots": "float?", "vert_dots": "float?", "full_dots": "float"}
+    _defaults = {"step_dots": .5, "positive": "right_up"}
+    _limits = {"step_dots": (.001, 100)}
+    _choices = {"positive": ("right_up", "right_down", "left_up", "left_down")}
+
+    def __init__(self):
+        super().__init__()
+        self._axis = None
+
+    def _deselect(self):
+        self._axis = None
+
+    def axis_fractions(self) -> tuple[float | None, float | None]:
+        """返回向右、向上为正的两轴比例。不可用的轴返回 None，超限时不截断。"""
+        full = self._value("full_dots")
+        def one(key, sign):
+            dots = self._value(key+"_dots")
+            if not full or full < 0 or dots is None or not self._value(key+"_source"):
+                return None
+            return dots/full if sign in self._config["positive"] else -dots/full
+        return one("lat", "right"), one("vert", "up")
+
+    def _axis_text(self, i):
+        axis = ("lat", "vert")[i]
+        name = self._value(axis+"_source") or self._text("A18."+axis+"_source")
+        f = self.axis_fractions()[i]
+        if f is None:
+            return name+" × "+self._text("invalid")
+        direction = ("axis_up" if f > 0 else "axis_down") if i else ("right" if f > 0 else "left")
+        return " ".join((name, f"{self._value(axis+'_dots'):+g}", self._text("dots"),
+                         self._text(direction) if f else "")).strip()
+
+    def _summary(self):
+        axes = (0, 1) if self._axis is None else (self._axis,)
+        return " · ".join(self._axis_text(i) for i in axes)
+
+    def _input(self, event):
+        if event.type() == QEvent.KeyPress:
+            if event.key() in (Qt.Key_PageUp, Qt.Key_PageDown):
+                self._axis = int(event.key() == Qt.Key_PageDown)
+            elif event.key() == Qt.Key_Escape and self._axis is not None:
+                self._axis = None
+            else:
+                return False
+            self._update()
+            return True
+        return False
+
+    def _paint(self, p):
+        host = self._host()
+        if host._compact():
+            row = QRectF(4, host.height()-32, host.width()-8, 30)
+            p.fillRect(row, ink("bg.muted"))
+            label(p, row, self._summary(), "instrument.selected", "sm")
+            return
+        box = host._slots["attitude"]
+        bottom = QRectF(box.x(), box.bottom()-34, box.width()-44, 32)
+        right = QRectF(box.right()-40, box.top()+26, 40, box.height()-62)
+        for i, (track, f) in enumerate(zip((bottom, right), self.axis_fractions())):
+            axis = ("lat", "vert")[i]
+            name = self._value(axis+"_source") or self._text("blank")
+            p.fillRect(track, ink("primary.subtle" if self._axis == i else "bg.muted"))
+            title = (QRectF(track.x(), track.top(), track.width(), 24) if i else
+                     QRectF(track.x()+2, track.top(), min(track.width()*.25, 54), track.height()))
+            label(p, title, name, weight="semibold", scale="sm")
+            span = (track.height() if i else track.width())/2-(30 if i else title.width()+6)
+            center = track.center()
+            if span < 8 or f is None:
+                label(p, disc(center, 16), "×", "instrument.draft", "title.lg", weight="semibold")
+                continue
+            step = self._config["step_dots"]/self._value("full_dots")
+            stride = step*max(1, 1+int(5/(span*step))) if step < 1 else step
+            count = int(1/stride+1.e-10)
+            def point(value):
+                return center+(QPointF(0, -value*span) if i else QPointF(value*span, 0))
+            p.setPen(pen("text.secondary", 1.4))
+            p.setBrush(Qt.NoBrush)
+            for j in range(-count, count+1):
+                if j:
+                    p.drawEllipse(disc(point(j*stride), 2 if j%2 else 3))
+            offset = QPointF(10, 0) if i else QPointF(0, 10)
+            p.drawLine(center-offset, center+offset)
+            tip = point(max(-1, min(1, f)))
+            role = "instrument.selected"
+            marker(p, tip-QPointF(0, 6), 180, 0, 6, hollow=True, role=role)
+            if abs(f) > 1:
+                marker(p, point(1 if f > 0 else -1), (180 if f > 0 else 0) if i else
+                       (270 if f > 0 else 90), -10, 4, role=role)
+            if self._axis == i:
+                note = QRectF(box.left()+2, box.top(), box.width()-4, 24)
+                p.fillRect(note, ink("bg.base"))
+                label(p, note, self._axis_text(i), role, weight="medium")
