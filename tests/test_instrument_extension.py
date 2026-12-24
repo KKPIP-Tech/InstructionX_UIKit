@@ -267,7 +267,39 @@ def check_a28():
     print("[通过] A28 自动油门与推力模式（A/T）")
 
 
+def check_a33():
+    page = _create("A33")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.unit_changed.connect(events.append)
+    assert view._values() == (1680, 80.) and "80.0 %" in view._summary()
+    img = grab(view)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert events == ["%"] and view.displayed_unit() == "%" and grab(view) != img
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._layout()[0].center().toPoint())
+    assert events[-1] == "N*m"
+    lab.choices.setCurrentIndex(1)
+    assert view._values() == (1638., 78)
+    lab.choices.setCurrentIndex(2)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert events == ["%", "N*m"] and view._values() == (1680, None)
+    assert view._text("torque_basis") in view._summary()
+    view.set_data(dict(shaft="P1", torque_pct=80, rated_nm=0))
+    assert view.displayed_unit() == "%" and view._values() == (None, 80)
+    view.set_data(dict(torque_nm=Reading(5, unit="NM"), rated_nm=Reading(200, unit="N*m")))
+    assert view.quality("torque_nm") == "invalid" and view._basis() == 200
+    lab.choices.setCurrentIndex(3)
+    assert view._values() == (0, 0)
+    delete(page)
+    print("[通过] A33 轴扭矩表（TRQ）")
+
+
 def main():
+    check_a33()
     check_a28()
     check_a25()
     check_a22()
