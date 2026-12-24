@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "C07": ("instrument_event_log", "InstrumentEventLog", "仪表事件时间线", ("C02", "C09")),
     "C06": ("battery_monitor", "BatteryMonitor", "电池与能量", ("B13", "A44", "M28")),
     "C05": ("instrument_clock", "InstrumentClock", "世界时与航程计时", ("C09",)),
     "R13": ("airport_surface_view", "AirportSurfaceView", "机场场面图", ("C03", "R24")),

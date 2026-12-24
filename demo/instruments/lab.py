@@ -83,6 +83,14 @@ class Lab:
         elif code == "C05":
             from .timeline import ClockHost
             self.host = ClockHost(self)
+        elif code == "C07":
+            from InstructionX_UIKit.components import LineEdit
+            self.search_event = LineEdit(parent=panel)
+            self.search_event.setPlaceholderText("输入事件编号、设备或历史，按回车定位下一条")
+            self.search_event.setAccessibleName("查找仪表事件")
+            self.search_event.returnPressed.connect(self._find_event)
+            panel.layout().addWidget(self.search_event)
+            view.seek_requested.connect(self._locate_event)
         elif code == "C09":
             from .timeline import TimelineHost
             self.host = TimelineHost(self)
@@ -114,6 +122,25 @@ class Lab:
         from .overlays import sections_for
         self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
+
+    def _find_event(self):
+        ids = self.view.find_events(self.search_event.text())
+        if not ids:
+            self.result.setText("未找到匹配事件。")
+            return
+        key = self.view.selected_id()
+        i = (ids.index(key)+1)%len(ids) if key in ids else 0
+        self.view.set_selected_id(ids[i])
+        self.result.setText(f"匹配事件 {i+1} / {len(ids)}    {ids[i]}")
+
+    def _locate_event(self, key):
+        from datetime import timezone
+        rows = self.view.data()["events"]
+        if isinstance(rows, Reading):
+            rows = rows.value
+        event = next(r for r in rows if r["id"] == key)
+        stamp = event["source_at"].astimezone(timezone.utc)
+        self.result.setText(f"本页回放定位到 {key} 的源时刻 {stamp.isoformat(timespec='milliseconds')}。")
 
     def _opened(self, index):
         sample = dict(self.getter() or {})

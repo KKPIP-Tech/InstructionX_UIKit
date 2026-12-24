@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C07": ("仪表事件时间线", "Instrument event log"),
+    "instrument.C07.events": ("事件记录", "Events"),
+    "instrument.event_time": ("源时刻", "Source time"),
+    "instrument.event_arrival": ("接收时刻", "Received"),
+    "instrument.event_seek": ("定位回放", "Seek replay"),
+    "instrument.event_revision": ("版本", "Revision"),
+    "instrument.event_delay": ("延迟", "Delay"),
     "instrument.C06": ("电池与能量", "Battery monitor"),
     "instrument.C06.packs": ("电池组", "Packs"),
     "instrument.cell_charge": ("剩余电量", "Charge"),
