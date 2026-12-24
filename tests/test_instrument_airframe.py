@@ -214,7 +214,39 @@ def check_a38():
     print("[通过] A38 燃油分布与供油路径（FUEL）")
 
 
+def check_a39():
+    page = _create("A39")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._surface("flaps.left")[1] == "9°" and view._surface("flaps.right")[1] == "8°"
+    assert view._surface("slats.right")[2] == view._text("stationary")
+    seen = []
+    view.selection_changed.connect(seen.append)
+    initial = view.data()
+    QTest.mouseMove(view, view._rows()["flaps.right"].center().toPoint())
+    assert seen[-1] == "flaps.right" and view.data() is initial
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_axis() == "flaps.left"
+    lab.choices.setCurrentIndex(1)
+    assert view._surface("flaps.left")[2] == view._text("stationary")
+    assert view._surface("flaps.right")[2] == view._text("moving")
+    lab.choices.setCurrentIndex(2)
+    assert view._item("slats", 0)[0] is None and view._item("slats", 1)[0] == 12
+    lab.choices.setCurrentIndex(3)
+    assert view._format("handle") == "20" and view._item("flaps", 0)[0] == 9
+    view.set_config(unit="pct")
+    assert view.data() is None
+    view.set_data({"flaps": [Reading(75, unit="%"), Reading(8, unit="deg")]})
+    assert view._surface("flaps.left")[1] == "75%" and view._item("flaps", 1) == (None,"invalid")
+    delete(page)
+    print("[通过] A39 襟翼与前缘缝翼（FLAP/SLAT）")
+
+
 def main():
+    check_a39()
     check_a38()
     check_a37()
     check_a36()
