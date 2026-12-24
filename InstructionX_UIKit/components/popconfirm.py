@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_default, default_text
 from .._screen import window_screen
 from ..theme import T, ThemeManager, set_property
 from ._popup_anchor import PopupAnchor
@@ -69,8 +70,8 @@ class Popconfirm(QFrame):
     #: 点击取消时发射
     canceled = Signal()
 
-    def __init__(self, anchor: QWidget, title: str, ok_text: str = "确定",
-                 cancel_text: str = "取消", on_result=None,
+    def __init__(self, anchor: QWidget, title: str, ok_text: str = default_text("popconfirm.ok"),
+                 cancel_text: str = default_text("popconfirm.cancel"), on_result=None,
                  parent: QWidget = None):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -112,10 +113,12 @@ class Popconfirm(QFrame):
         btns.setContentsMargins(0, 0, 0, 0)
         btns.setSpacing(T("layout.inline.gap"))
         btns.addStretch(1)
-        self._cancel = QPushButton(cancel_text, self)
+        self._cancel = QPushButton(self)
+        bind_default(self._cancel, cancel_text)
         set_property(self._cancel, "variant", "default")
         set_property(self._cancel, "size", "sm")
-        self._ok = QPushButton(ok_text, self)
+        self._ok = QPushButton(self)
+        bind_default(self._ok, ok_text)
         set_property(self._ok, "variant", "primary")
         set_property(self._ok, "size", "sm")
         self._cancel.clicked.connect(self._on_cancel)
@@ -187,7 +190,7 @@ class Popconfirm(QFrame):
 
     @staticmethod
     def confirm(anchor: QWidget, title: str, on_result=None,
-                ok_text: str = "确定", cancel_text: str = "取消") -> "Popconfirm":
+                ok_text: str = default_text("popconfirm.ok"), cancel_text: str = default_text("popconfirm.cancel")) -> "Popconfirm":
         """静态便捷方法：弹出气泡确认框并返回实例（非阻塞）。"""
         pc = Popconfirm(anchor, title, ok_text, cancel_text, on_result)
         pc.show_popup()

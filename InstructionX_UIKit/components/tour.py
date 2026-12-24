@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text, tr, watch
 from .._shadow import PathShadow, shadow_inset
 from ..theme import T, ThemeManager, set_font, set_property
 from .dialog import (
@@ -111,13 +112,17 @@ class _TourBubble(QFrame):
         set_property(self._counter, "role", "tertiary")
         footer.addWidget(self._counter, 0, Qt.AlignVCenter)
         footer.addStretch(1)
-        self._skip = QPushButton("跳过", self)
+        self._skip = QPushButton(self)
+        bind_text(self._skip, "tour.skip")
         set_property(self._skip, "variant", "link")
         set_property(self._skip, "size", "sm")
-        self._prev = QPushButton("上一步", self)
+        self._prev = QPushButton(self)
+        bind_text(self._prev, "tour.previous")
         set_property(self._prev, "variant", "default")
         set_property(self._prev, "size", "sm")
-        self._next = QPushButton("下一步", self)
+        self._next = QPushButton(self)
+        self._step = None
+        bind_text(self._next, "tour.next")
         set_property(self._next, "variant", "primary")
         set_property(self._next, "size", "sm")
         self._skip.clicked.connect(self.skipClicked.emit)
@@ -131,6 +136,7 @@ class _TourBubble(QFrame):
         self.setStyleSheet("QFrame#uikTourBubble, QFrame#uikTourBubble QLabel {"
                            " background: transparent; border: none; }")
         _connect_theme(self._refresh_shadow)
+        watch(self)
 
     def _refresh_shadow(self) -> None:
         margin = shadow_inset(_SHADOW_LEVEL)
@@ -235,9 +241,16 @@ class _TourBubble(QFrame):
         """刷新气泡内容（步骤序号从 0 开始）。"""
         self._title.setText(title)
         self._content.setText(wrap_text(content, body_font(), _CONTENT_W))
-        self._counter.setText(f"{index + 1}/{count}")
         self._prev.setEnabled(index > 0)
-        self._next.setText("完成" if index >= count - 1 else "下一步")
+        self._step = (index, count)
+        self._retranslate()
+
+    def _retranslate(self):
+        if self._step is None:
+            return
+        index, count = self._step
+        self._counter.setText(tr(self, "tour.counter", step=index + 1, total=count))
+        bind_text(self._next, "tour.finish" if index >= count - 1 else "tour.next")
         self.adjustSize()
 
     def title(self) -> QLabel:
@@ -319,6 +332,7 @@ class Tour(QWidget):
         self._esc.activated.connect(self._on_escape)
         self.hide()
         _connect_theme(self._follow_target)
+        watch(self, "_follow_target")
 
     # -- 公开 API ---------------------------------------------------------
     def add_step(self, target: QWidget, title: str, content: str) -> None:

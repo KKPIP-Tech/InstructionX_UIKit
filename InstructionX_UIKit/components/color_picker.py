@@ -21,6 +21,7 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QColorDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
+from ..i18n import tr
 from ..theme import T, ThemeManager, set_property
 from ._mixin import SizeMixin
 
@@ -195,6 +196,6 @@ class ColorPicker(SizeMixin, QWidget):
     # ------------------------------------------------------------------
 
     def _open_dialog(self) -> None:
-        color = QColorDialog.getColor(self._color, self, "选择颜色")
+        color = QColorDialog.getColor(self._color, self, tr(self, "color_picker.choose"))
         if color.isValid():
             self.set_color(color)

@@ -15,6 +15,7 @@
 - 走马灯本体不加边框、不加投影——它是内容容器，装饰交给页面骨架。
 """
 
+from ..i18n import bind_text
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
@@ -66,7 +67,8 @@ class _ArrowButton(QAbstractButton):
         super().__init__(parent)
         assert direction in ("left", "right")
         self._direction = direction
-        self.setAccessibleName("上一页" if direction == "left" else "下一页")
+        key = "carousel.previous" if direction == "left" else "carousel.next"
+        bind_text(self, key, "accessibleName")
         self._hovered = False
         self.setFixedSize(_ARROW_BTN, _ARROW_BTN)
         self.setCursor(Qt.PointingHandCursor)

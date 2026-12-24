@@ -5,6 +5,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QSize, Qt
 from PySide6.QtGui import QInputDevice, QMouseEvent
 from PySide6.QtWidgets import QAbstractButton, QStyle, QTabBar, QTabWidget
 
+from .i18n import tr, watch
 from .theme import T
 from .tokens import DENSITY_PROFILES
 
@@ -17,6 +18,7 @@ class _TabBar(QTabBar):
         self._density = None
         self.setObjectName("qt_tabwidget_tabbar")
         self.setDrawBase(False)
+        watch(self)
         self._last_touch = -1
 
     def _touch_target(self, event):
@@ -79,11 +81,15 @@ class _TabBar(QTabBar):
             self.setTabButton(index, side, None)
             button.deleteLater()
 
+    def _retranslate(self):
+        for index in range(self.count()):
+            self._sync_close(index)
+
     def _sync_close(self, index):
         _, button = self._close_button(index)
         if button is None:
             return False
-        label = f"关闭标签 {self.tabText(index)}".strip()
+        label = tr(self, "tab.close", title=self.tabText(index)).strip()
         button.setAccessibleName(label)
         button.setToolTip(label)
         original = getattr(button, "_uik_close_constraints", None)

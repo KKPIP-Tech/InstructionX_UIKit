@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text
 from .._screen import window_screen
 from .._shadow import PathShadow
 from ..theme import T, ThemeManager, set_font
@@ -174,6 +175,7 @@ class Drawer(QDialog):
         set_font(self._title, "title.sm", "semibold")
         header_layout.addWidget(self._title, 1)
         self._close_btn = QToolButton(header)
+        bind_text(self._close_btn, "drawer.close", "accessibleName")
         self._close_btn.setIcon(close_icon())
         self._close_btn.setFixedSize(_CLOSE_SIDE, _CLOSE_SIDE)
         self._close_btn.setCursor(Qt.PointingHandCursor)
