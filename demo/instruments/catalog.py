@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M12": ("voyage_leg_table", "VoyageLegTable", "航路点与航段表", ("M09", "M10")),
     "A40": ("landing_gear", "LandingGear", "起落架与舱门（GEAR）", ("A39",)),
     "A39": ("high_lift_devices", "HighLiftDevices", "襟翼与前缘缝翼（FLAP/SLAT）", ("A11",)),
     "A38": ("aircraft_fuel_system", "AircraftFuelSystem", "燃油分布与供油路径（FUEL）", ("A37",)),

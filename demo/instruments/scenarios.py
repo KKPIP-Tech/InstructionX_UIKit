@@ -121,4 +121,7 @@ def alternatives(code, initial):
         return (("收上锁定", {"locks": ["UP"]*3, "doors": ["SHUT"]*3, "handle": "UP"}),
                 ("反馈冲突", {"locks": ["DOWN", "CONFLICT", None], "doors": [None, "OPEN", "SHUT"]}),
                 ("仅手柄变化", {"handle": "UP"}))
+    if code == "M12":
+        return (("宿主启用草稿", {"revision": "R08", "active": "WP05", "draft": None}),
+                ("草稿撤回", {"draft": None}), ("活动点未接入", {"active": "WP09"}))
     return ()

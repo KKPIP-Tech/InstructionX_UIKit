@@ -9,7 +9,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument, PanelInstrument
-from .._instruments.indexed import IndexedSelection
+from .._instruments.indexed import IndexedSelection, RecordRows
+from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import member, sequence
 from .._instruments.vectors import DirectionView, vessel
 from .._instruments.compass import Compass
@@ -998,3 +999,93 @@ class PropulsionMonitor(IndexedSelection, PanelInstrument):
             for i in range(4):
                 x = track.x()+track.width()*i/3
                 label(p, QRectF(x-24, track.bottom()+1, 48, 21), f"{limit*i/3:g}", "text.secondary", "sm")
+
+
+class VoyageLegTable(RecordRows, DataInstrument):
+    """航段列表。实心底色跟随宿主的执行航段，边标表示本地浏览项。"""
+
+    leg_selected = Signal(str, arguments=["leg_id"])
+    _title = "M12"
+    _fields = {"revision": "str", "active": "str", "legs": "record[]", "draft": "str?"}
+    _defaults = {"coord_format": "dm", "course_ref": "T"}
+    _choices = {"coord_format": ("dm", "decimal"), "course_ref": ("T", "M")}
+    _id_column = "legs"
+    _selection_signal = "leg_selected"
+    _head_height = 70
+    _title_height = 40
+    _row_height = 40
+    _foot_height = 58
+    _preferred = (702, 332)
+    _minimum = (266, 236)
+    _compact_width = 542
+
+    def _changed(self, previous):
+        follow = self._selected not in self._index or self._selected == getattr(self, "_active_leg", None)
+        super()._changed(previous)
+        self._active_leg = self._value("active", trusted=True)
+        if follow and self._active_leg in self._index:
+            self._selected = self._active_leg
+
+    def _heading(self):
+        text = self._name("revision")+" "+self._format("revision")
+        if self._value("draft"):
+            text += "   ·   "+self._name("draft")+" "+self._format("draft")
+        return text
+
+    def _point(self, key):
+        point, state = self._at(key, "end", "point")
+        if point is None or state != "valid":
+            return self._text(state), self._text(state)
+        return coordinates(self, point, self._config["coord_format"])
+
+    def _course(self, key):
+        course, state = self._at(key, "course", "deg")
+        if state != "valid":
+            return self._text(state)
+        return f"{round(course)%360:03d}"+self._text("unit.deg", "°")+" "+self._config["course_ref"]
+
+    def _summary(self):
+        key = self._selected
+        if not key:
+            return super()._summary()
+        return " · ".join((self._heading(), self._describe("active"), key, *self._point(key),
+                           self._course(key), self._cell(key, "length", "nm")))
+
+    def _columns(self, p, row, data, role):
+        ratios = (.2, .23, .24, .16, .17) if row.width() >= self._compact_width else (.33, 0, 0, .32, .35)
+        x = row.x()
+        for i, (text, ratio) in enumerate(zip(data, ratios)):
+            if ratio:
+                cell = QRectF(x, row.y(), row.width()*ratio-3, row.height())
+                label(p, cell, text, role, "sm" if row.width() < 606 else "md",
+                      align=Qt.AlignRight if i else Qt.AlignLeft, weight="medium")
+                x += row.width()*ratio
+
+    def _draw(self, p, area):
+        super()._draw(p, area)
+        if not self._index:
+            return
+        gap = T("layout.inline.gap")*2
+        head = QRectF(gap, self._head_height-30, area.width()-gap*2, 28)
+        p.fillRect(head, ink("bg.base"))
+        self._columns(p, head, (self._name("legs"), self._text("route_lat"), self._text("route_lon"),
+                                self._text("route_course"), self._text("route_length")), "text.secondary")
+
+    def _draw_row(self, p, row, key, selected):
+        active = key == self._value("active", trusted=True)
+        gap = T("layout.inline.gap")
+        rect = row.adjusted(-gap, 0, gap, 0)
+        p.fillRect(rect, ink("primary.subtle" if active else "bg.base"))
+        if selected:
+            p.fillRect(QRectF(rect.x(), rect.y()+2, 4, rect.height()-4), ink("instrument.selected"))
+        self._columns(p, row, (key+(" →" if active else ""), *self._point(key), self._course(key),
+                               self._cell(key, "length", "nm")), "instrument.actual" if active else "text.primary")
+
+    def _draw_footer(self, p, box):
+        text = self._name("active")+" "+self._format("active")
+        if self._expanded:
+            part = box.adjusted(0, 0, 0, -box.height()/2)
+            label(p, part, self._selected+"   "+"  ".join(self._point(self._selected)), "instrument.selected", "sm")
+            label(p, part.translated(0, part.height()), self._heading(), "text.secondary", "sm")
+        else:
+            label(p, box, text, "instrument.actual", "sm", weight="semibold")

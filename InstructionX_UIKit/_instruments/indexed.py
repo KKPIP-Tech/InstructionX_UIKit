@@ -179,6 +179,7 @@ class RecordRows(IndexedSelection):
     _minimum = (264, 235)
     _record_key = "id"
     _head_height = 42
+    _title_height = None
     _foot_height = 52
     _row_height = 50
     _compact_width = 474
@@ -244,7 +245,7 @@ class RecordRows(IndexedSelection):
 
     def _draw(self, p, area):
         gap = T("layout.inline.gap")
-        header = QRectF(gap, 0, area.width()-2*gap, self._head_height)
+        header = QRectF(gap, 0, area.width()-2*gap, self._title_height or self._head_height)
         footer = QRectF(gap, area.height()-self._foot_height, header.width(), self._foot_height)
         boxes = self._boxes()
         keys = self._ordered()
