@@ -357,8 +357,11 @@ class Pagination(QWidget):
             minimum = self._box_height()
         widget.setText(text)
         widget.ensurePolished()
-        width = widget.fontMetrics().horizontalAdvance(text) + int(T("space.2"))
-        widget.setFixedWidth(max(minimum, width))
+        # 紧凑档的两位页码仍保持正方形。仅在文字确实放不下时加宽。
+        width = widget.fontMetrics().horizontalAdvance(text)
+        if width + int(T("space.1")) > minimum:
+            minimum = width + int(T("space.2"))
+        widget.setFixedWidth(minimum)
 
     def _sync_page_buttons(self) -> None:
         """页码按钮序列与目标序列对齐：结构相同原位更新，不同重建。"""
