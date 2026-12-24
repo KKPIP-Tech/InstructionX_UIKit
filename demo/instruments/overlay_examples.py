@@ -449,3 +449,21 @@ def radar_zone_layer():
     layer.set_config(handle_step_nm=.1, show_draft=True)
     layer.set_data(dict(zones=zones, version=17, editable=True))
     return view
+
+
+def reference_badge():
+    """在读数旁标明单位、方向或垂向基准和设备来源，使相同单位下的不同测量语义可辨。
+
+    默认随主表只读。主表获得焦点时同步展示基准全称与来源。标记不截获指针事件，也不改变读数。
+
+    缩小面板时仍保留关键基准，禁止仅改单位文字而不换算。
+    """
+    from InstructionX_UIKit.components import BaroAltitude, ReferenceBadge
+
+    view = BaroAltitude()
+    view.resize(550, 312)
+    view.set_data(dict(altitude=4500, pressure_mode="QNH", pressure_setting=1013))
+    layer = view.add_layer(ReferenceBadge())
+    layer.set_config(compact=False, show_source=True, anchor="value_end")
+    layer.set_data(dict(unit="ft", reference="QNH", source="ADC 1", label="修正海平面气压"))
+    return view

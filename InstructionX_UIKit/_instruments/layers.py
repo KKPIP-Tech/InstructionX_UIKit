@@ -224,6 +224,19 @@ class LayerHost:
         return super().event(event)
 
 
+class BadgeHost(LayerHost):
+    """为一组主读数的只读标注预留空间。"""
+
+    def add_layer(self, layer):
+        """每个主表只接受一个标记。"""
+        if self.layers() and layer not in self.layers():
+            raise ValueError("主表已有标记")
+        return super().add_layer(layer)
+
+    def _value_band(self):
+        return next((v._reserved() for v in self.layers() if v.is_visible()), 0)
+
+
 class VariantHost(LayerHost):
     """共享宿主的焦点、调度与视口，变体仅保存独立的配置和数据。"""
 

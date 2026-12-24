@@ -2529,6 +2529,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 
 按 `source_at` 或 `received_at` 排序。`find_events(text)` 查找来源和历史，`set_selected_id(id)` 选中。PageUp 或 PageDown 逐条核对历史。回车和定位按钮只发事件 ID，宿主根据原始记录定位源时刻，不修正传输顺序。
 
+#### ReferenceBadge · 单位与基准标记（C08）
+
+在读数旁标明单位、方向或垂向基准和设备来源，使相同单位下的不同测量语义可辨。
+
+- 使用 `set_data(DataMap)` 发布 `unit:str, reference:str, source:str, label:str`。
+- 用 `set_config(compact=False, show_source=True, anchor="value_end")` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。默认随主表只读。主表获得焦点时同步展示基准全称与来源。标记不截获指针事件，也不改变读数。
+
+在高度表或水深表上用 `add_layer(ReferenceBadge())` 添加一个只读标记。`anchor` 可选 `value_end` 或 `below`。`label` 提供基准全称，紧凑模式聚焦主表后展开。标注与主表的显示单位、基准或有明确来源的读数冲突时显示提示。切换水深单位时由宿主在 `unit_changed` 信号中同步标注，组件不改变原始值。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

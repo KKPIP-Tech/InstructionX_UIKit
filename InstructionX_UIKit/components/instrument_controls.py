@@ -10,6 +10,7 @@ from datetime import timezone
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 
 from .._instruments.base import DataInstrument
+from .._instruments.layers import DataLayer
 from .._instruments.zones import zone as _zone
 from .._instruments.channels import finite, member, sequence
 from .._instruments.indexed import IndexedSelection, RecordRows
@@ -1455,3 +1456,78 @@ class InstrumentEventLog(RecordRows, DataInstrument):
         p.setPen(pen("focus"))
         p.drawRoundedRect(button, T("radius.sm"), T("radius.sm"))
         label(p, button, self._text("event_seek"), "text.primary", "sm", weight="medium")
+
+
+class ReferenceBadge(DataLayer):
+    """跟随读数的只读标记。校验显示单位、基准和来源，不修改或换算数据。"""
+
+    _hosts = ("A03", "M05")
+    _title = "C08"
+    _fields = {"unit": "str", "reference": "str", "source": "str", "label": "str"}
+    _defaults = {"compact": False, "show_source": True, "anchor": "value_end"}
+    _choices = {"anchor": ("value_end", "below")}
+
+    def _status(self):
+        host = self._host()
+        if host is None:
+            return "missing"
+        pressure = host._title == "A03"
+        field, basis = ("altitude", "pressure_mode") if pressure else ("depth", "reference")
+        unit = "ft" if pressure else host.config()["unit"]
+        for obj, key in ((host, field), (host, basis), (self, "unit"), (self, "reference")):
+            if obj.quality(key) != "valid":
+                return obj.quality(key)
+        reading = host._channels.readings[field]
+        if self._value("unit") != unit:
+            return "badge_unit"
+        reference = self._value("reference")
+        if (reference != host._value(basis, trusted=True)
+                or (reading.reference and reference != reading.reference)):
+            return "ref_mismatch"
+        if reading.source and self._value("source") and self._value("source") != reading.source:
+            return "badge_source"
+        return "valid"
+
+    def _detail(self):
+        parts = [self._value("label")]
+        if self._config["show_source"]:
+            parts.append(self._value("source") or self._text(self.quality("source")))
+        return " · ".join(filter(None, parts))
+
+    def _summary(self):
+        status = self._status()
+        if status != "valid":
+            return self._text("C08") + " · " + self._text(status)
+        return " · ".join(filter(None, (self._value("unit"), self._value("reference"), self._detail())))
+
+    def _reserved(self):
+        host = self._host()
+        expanded = host.hasFocus() or (not self._config["compact"] and host.width() >= 350)
+        return 56 if expanded and host.height() >= 160 else 32
+
+    def _paint(self, p):
+        host = self._host()
+        h = self._reserved()
+        box = QRectF(8, host.height()-h, host.width()-16, h-4)
+        status = self._status()
+        if status != "valid":
+            p.fillRect(box, ink("warning.subtle"))
+            label(p, box, self._text(status), weight="medium")
+            return
+        end = self._config["anchor"] == "value_end" and host.width() >= 420
+        width = min(188, box.width())
+        x = box.right()-width if end else box.center().x()-width/2
+        unit = QRectF(x, box.y(), width*.34, 26)
+        ref = QRectF(unit.right()+4, box.y(), width*.66-4, 26)
+        p.setPen(Qt.NoPen)
+        for rect, role in ((unit, "bg.muted"), (ref, "primary.subtle")):
+            p.setBrush(ink(role))
+            p.drawRoundedRect(rect, T("radius.sm"), T("radius.sm"))
+        label(p, unit, self._text("unit."+self._value("unit")), weight="semibold")
+        label(p, ref, self._value("reference"), "instrument.actual", weight="semibold")
+        if h == 56:
+            label(p, box.adjusted(0, 26, 0, 0), self._detail(), "text.secondary", "sm",
+                  align=Qt.AlignRight if end else Qt.AlignCenter)
+        elif end and host.hasFocus():
+            label(p, QRectF(box.left(), box.top(), max(0, x-box.left()-8), 26),
+                  self._detail(), "text.secondary", "sm", align=Qt.AlignLeft)

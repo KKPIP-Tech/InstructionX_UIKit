@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C08": ("单位与基准标记", "Unit and reference badge"),
+    "instrument.C08.unit": ("单位", "Unit"),
+    "instrument.C08.reference": ("基准", "Reference"),
+    "instrument.C08.source": ("来源", "Source"),
+    "instrument.C08.label": ("全称", "Label"),
+    "instrument.badge_unit": ("标注与显示单位不一致", "Badge and display units differ"),
+    "instrument.badge_source": ("标注与读数来源不同", "Badge and reading sources differ"),
     "instrument.C07": ("仪表事件时间线", "Instrument event log"),
     "instrument.C07.events": ("事件记录", "Events"),
     "instrument.event_time": ("源时刻", "Source time"),

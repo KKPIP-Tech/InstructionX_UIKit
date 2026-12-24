@@ -18,7 +18,7 @@ from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
 from .._instruments.axis import AxisSelection, ColumnAxes
 from .._instruments.device import DeviceSelector
-from .._instruments.layers import DataLayer
+from .._instruments.layers import BadgeHost, DataLayer
 from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
 from .._instruments.systems import breaker, tank
@@ -414,7 +414,7 @@ class RateOfTurn(DataInstrument):
         readout(self, p, cells[1], "derived", wide=wide, caption=self._text("source"))
 
 
-class Depth(DataInstrument):
+class Depth(BadgeHost, DataInstrument):
     """按宿主指定的基准展示水深。显示换算不应用任何传感器偏移。"""
 
     unit_changed = Signal(str, arguments=["unit"])
@@ -462,6 +462,7 @@ class Depth(DataInstrument):
         return super()._format(field)
 
     def _draw(self, p, area):
+        area = area.adjusted(0, 0, 0, -self._value_band())
         content = area.adjusted(8, 8, -8, -8)
         if area.width() < 400 or area.height() < 186:
             for i, key in enumerate(self._fields):

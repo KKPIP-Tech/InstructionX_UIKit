@@ -17,9 +17,9 @@ class UnitTape(DataInstrument):
     _unit_signal = ""
     _count = 2
 
-    def _layout(self):
+    def _layout(self, bottom=0):
         gap = T("layout.inline.gap")
-        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap-bottom)
         if self.width() < 264:
             h = area.height() / self._count
             return QRectF(), [QRectF(area.x(), area.y()+i*h, area.width(), h)
