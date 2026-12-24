@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、79 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、80 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、117 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、118 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1431,6 +1431,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `unit_changed(unit: str)`。按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。
 
 按空格或点击选定速率切换 `ft/min` 与 `m/s`。超量程时指针在边缘停止，读数保留方向和原值。
+
+#### TurnCoordinator · 转弯协调仪（A04）
+
+对照协调仪指示量、转弯率与侧滑球位置，识别转弯方向和偏滑。
+
+- 使用 `set_data(DataMap)` 发布 `turn_indication:float?, slip:float?, turn_rate:deg_s?`。
+- 用 `set_config(face="auto", slip_span=1.0, turn_span=1.0)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦后报告指示量来源及偏滑方向。无协调仪指示量时自动改为左右速率刻度。
+
+`face` 支持 `auto`、`aircraft` 与 `rate`。`display_mode()` 查询实际表面。没有指示量时自动切换到独立转弯率，侧滑球仍按自己的通道显示。
 
 ## 5. 布局用法
 
