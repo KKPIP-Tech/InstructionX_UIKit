@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、81 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、83 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、119 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、121 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1451,6 +1451,26 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `traffic_selected(source: str, track_id: str)`。点选目标或在列表用方向键选择，回车查来源。切换高度过滤后仍保留外部告警提示。
 
 `set_targets` 按来源替换，`targets()` 按来源读取，`None` 清空全部。`selected_target()` 返回复合标识，`target_position` 在无方位时返回 `None`。`alt_filter` 支持 `above`、`below`、`all`，保留外部告警。空格切换窄屏列表。方位以本机机头为零，北向上时由宿主传入 `heading_deg`。
+
+#### MarineSpeed · 双航速 SOG / STW（M02）
+
+在同一刻度上比较船舶相对海底和周围水体的速度，核对各自来源。
+
+- 使用 `set_data(DataMap)` 发布 `speed_over_ground:kt?, speed_through_water:kt?, sog_source:str, stw_source:str`。
+- 用 `set_config(max_kn=15, digits=1)` 配置显示。
+- `source_inspected(field: str)`。只读。点击或用上下键聚焦任一行，展开数据源和采样时间。另一行失效时保留有效读数。
+
+定位断流时有效的计程仪读数保留，零速和缺测有区别。
+
+#### RateOfTurn · 转向率 ROT（M03）
+
+观察船首正在向哪一舷转动、每分钟改变多少度以及数据如何取得。
+
+- 使用 `set_data(DataMap)` 发布 `rate_of_turn:deg_min, derived:bool`。
+- 用 `set_config(limit=30, major_step=10)` 配置显示。
+- `source_inspected(field: str)`。只读。聚焦后按回车或点击来源标签查看采样时刻及推算标志，关闭详情不影响转向率更新。
+
+裸数值按 °/min。`Reading(0.2, "deg_s")` 显示为 12 °/min，`data()` 保留原始输入。正号向右，负号向左。
 
 ## 5. 布局用法
 

@@ -61,6 +61,9 @@ def _check(kind, reading):
         return reading
     unit = reading.unit.strip().lower()
     declared = kind.removesuffix("[]").removesuffix("[]").rstrip("?")
+    if declared == "deg_min" and unit in ("deg_s", "°/s") and finite(reading.value):
+        reading = replace(reading, value=reading.value * 60, unit="deg_min")
+        unit = "deg_min"
     if unit and declared in _UNITS and _ALIASES.get(unit, unit) != declared:
         return replace(reading, quality="invalid")
     if not matches(kind, reading.value):
