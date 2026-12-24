@@ -16,29 +16,17 @@ from .drawing import ink, label, pen
 from .model import Reading
 
 
-class Mosaic(PanelInstrument):
-    """共享一次输入发布的多个原生表位。方向键检查，回车放大，Esc 还原。"""
+class CanvasPanel:
+    """已知绘图原语的组合面板共享一个设备视口，其他仪表默认不创建。"""
 
-    focus_changed = Signal(str, arguments=["instrument"])
-    _instruments = {}
-    _preferred = (960, 600)
-    _minimum = (640, 400)
-    _columns = 3
+    def _compact(self):
+        return self.width() < self._minimum[0] or self.height() < self._minimum[1]
 
-    def __init__(self, parent=None, *, clock=None):
-        self._parts = {}
-        self._current = next(iter(self._instruments))
-        self._zoomed = None
-        self._slots = {}
-        super().__init__(parent, clock=clock)
-        for key, cls in self._instruments.items():
-            child = cls(self, clock=self._clock)
-            child.setFocusPolicy(Qt.NoFocus)
-            child.installEventFilter(self)
-            child.setObjectName("instrument_" + key)
-            self._parts[key] = child
-        self._arrange()
-        self._init_surface()
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._panel_surface is not None:
+            self._panel_surface.setGeometry(self.rect())
+            self._panel_surface.schedule()
 
     def _init_surface(self):
         if (QGuiApplication.platformName() in ("offscreen", "minimal", "minimalegl")
@@ -67,6 +55,31 @@ class Mosaic(PanelInstrument):
         surface.hide()
         surface.deleteLater()
         self._invalidate()
+
+
+class Mosaic(CanvasPanel, PanelInstrument):
+    """共享一次输入发布的多个原生表位。方向键检查，回车放大，Esc 还原。"""
+
+    focus_changed = Signal(str, arguments=["instrument"])
+    _instruments = {}
+    _preferred = (960, 600)
+    _minimum = (640, 400)
+    _columns = 3
+
+    def __init__(self, parent=None, *, clock=None):
+        self._parts = {}
+        self._current = next(iter(self._instruments))
+        self._zoomed = None
+        self._slots = {}
+        super().__init__(parent, clock=clock)
+        for key, cls in self._instruments.items():
+            child = cls(self, clock=self._clock)
+            child.setFocusPolicy(Qt.NoFocus)
+            child.installEventFilter(self)
+            child.setObjectName("instrument_" + key)
+            self._parts[key] = child
+        self._arrange()
+        self._init_surface()
 
     def instrument(self, key: str):
         """按帧字段读取固定子表，可在此配置其外观。请通过整帧入口更新观测。"""
@@ -192,9 +205,6 @@ class Mosaic(PanelInstrument):
                              round((x+1)*w/cols)-round(x*w/cols),
                              round((y+1)*h/rows)-round(y*h/rows))
 
-    def _compact(self):
-        return self.width() < self._minimum[0] or self.height() < self._minimum[1]
-
     def _arrange(self):
         self._slots = dict(self._rects())
         if self._compact():
@@ -259,8 +269,6 @@ class Mosaic(PanelInstrument):
         super().mousePressEvent(event)
 
     def resizeEvent(self, event):
-        if self._panel_surface is not None:
-            self._panel_surface.setGeometry(self.rect())
         if not self._compact():
             self._details = False
         self._arrange()
