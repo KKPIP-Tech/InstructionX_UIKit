@@ -107,6 +107,8 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - [数据来源与致谢](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)包括 3DEP、GMTED2010、SRTM（U.S. Geological Survey）及 ETOPO1（NOAA/NESDIS/NCEI, U.S. Department of Commerce）。美国境内所用高程数据属于公有领域。
 - 示例只取北纬 37.4 至 38 度、西经 122.8 至 122 度。把原始 3601 × 3601 的大端有符号 16 位网格按从北到南的行序裁出 `[0:2160, 720:3600]`，每 72 × 72 格取最大米值，负值归零，得到 30 × 40 的粗网格。Demo 将其换算为相对模拟高度的英尺值，另行提供虚构的障碍、覆盖掩码与状态。数据已简化，禁止用于导航、避障或计算安全高度。
 
+等深线演示使用同一高程块的旧金山湾局部负高程。以零为起点，在第 468 至 588 行每 12 行取一次，从第 2112 列向东寻找负高程绝对值从大到小穿过 6、10、15 米的位置，线性插值后按行相连。另选 5 个网格值做数字标注。演示基准 `DEMO` 无海图基准含义，不能推导实际水深或安全界线。
+
 机场场面示例 `demo/instruments/airport_provider.py` 只保留美国旧金山国际机场（KSFO）的局部资料。
 
 - [OurAirports 数据说明](https://ourairports.com/data/)明确采用公有领域授权。取 [KSFO 四条跑道](https://ourairports.com/airports/KSFO/runways.html)的端点、编号、宽度和长度，来源记录 240769 至 240772。跑道以示意线绘制。

@@ -2469,6 +2469,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 宿主将跑道、滑行道、停机位等绘到图面，并在 `MapTransform.features` 逐项传入 `id`、`path`（WGS84 纬经度点序列，单点、折线或闭环）、可选 `description`。点选或按 F 查看，`selected_feature()` 返回编号。精度未提供或超过 `max_accuracy_m` 时隐藏本机并使用 `center`。图面标识须区分机场。示例仅含旧金山机场部分公开对象，禁止用于实际运行。
 
+#### DepthContourLayer · 安全等深线与水深标注（R16）
+
+在海图中区分用户设定的安全等深线数值、引擎实际采用的线和图上水深注记。
+
+- 使用 `set_data(DataMap)` 发布 `requested:m, effective:m, datum:str, contours:{depth:m, path:point[]}[], soundings:{pos:point, depth:m}[], revision:int?, surface_id:str?, source:str?`。
+- 用 `set_config(show_soundings=True, label_step_px=96)` 配置显示。
+- `contour_selected(depth_m: float)`。点击或 Tab 聚焦线段查看出处。设置变化先显示待更新状态，收到同版本图层后才替换线。
+
+图源按 `viewport_changed` 的版本发布 `revision` 和 `surface_id`，`source` 用于查看出处。静态贴图省略版本时绑定提交当下的视口。设置变化先调用 `set_requested(米数)`，新的 `requested` 与视口匹配后才能显示 `effective`。点击或按 Tab 查看线段，再按 Esc 退出。只展示图载标注，不读取声呐数据。示例是公开高程的局部负值示意，禁止导航。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
