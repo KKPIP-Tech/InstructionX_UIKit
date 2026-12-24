@@ -59,10 +59,6 @@ def _marine(base):
     return generate
 
 
-def source(code, base):
-    return (_weather if code == "R01" else _marine)(base), 16
-
-
 class Sweep(QWidget):
     """只在手册中标注当前扫描方向。沿雷达原有坐标投影，不拦截量测和切片操作。"""
 

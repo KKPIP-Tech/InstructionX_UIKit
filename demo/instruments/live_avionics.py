@@ -59,11 +59,3 @@ def _vehicle(base, t):
                               rssi=[round(v+5*sin(.82*t+i)) for i, v in enumerate(link["rssi"])]),
                   battery=change(base["battery"], packs=[dict(pack, current=round(pack["current"]+2*cos(.82*t), 1),
                                                             remaining=max(0, pack["remaining"]-int(t)))]))
-
-
-def source(code, base):
-    if code in ("R12", "B06"):
-        return (lambda t: _vision(code, base, t)), 16
-    if code == "B14":
-        return (lambda t: _hover(base, t)), 16
-    return (lambda t: _vehicle(base, t)), 50
