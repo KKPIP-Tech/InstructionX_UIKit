@@ -192,7 +192,34 @@ def check_m23():
     print("[通过] M23 可调螺距桨（CPP）")
 
 
+def check_m25():
+    page = _create("M25")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.channel_selected.connect(events.append)
+    assert "14:20" in view._stamp("speed") and "RPM" in view._stamp("speed")
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events == ["torque"] and "TQ" in view._summary()
+    assert view._format("torque") == "+42.5 kN·m"
+    lab.choices.setCurrentIndex(1)
+    view.set_config(show_sign=False, torque_digits=2)
+    assert view._format("torque") == "-19.75 kN·m" and view._format("speed") == "120 rpm"
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["power"].center().toPoint())
+    assert events[-1] == "power"
+    lab.choices.setCurrentIndex(2)
+    assert view._value("power") is None and view.quality("torque") == "valid"
+    view.set_data(dict(view.data()) | {"torque": Reading(99, unit="kW")})
+    assert view.quality("torque") == "invalid" and view._value("speed") == 120
+    delete(page)
+    print("[通过] M25 轴系扭矩与功率")
+
+
 def main():
+    check_m25()
     check_m23()
     check_m18()
     check_m16()
