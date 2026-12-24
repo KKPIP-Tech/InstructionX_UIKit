@@ -45,4 +45,9 @@ def alternatives(code, initial):
             ("单轴传感器失效", {"shafts": [a, dict(b, valid=False)]}),
             ("交换显示顺序", {"shafts": [b, a]}),
         )
+    if code == "C02":
+        rows = initial["events"]
+        return (("已解除但未确认", {"events": [dict(rows[0], state="cleared",
+                 cleared=rows[0]["raised"].replace(minute=28)), *rows[1:]]}),
+                ("来源断流", {"events": Reading(rows, quality="stale")}))
     return ()

@@ -2,6 +2,19 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C02": ("集中告警与确认", "Alerts and acknowledgements"),
+    "instrument.C02.events": ("事件队列", "Events"),
+    "instrument.ack_request": ("请求确认", "Request ack"),
+    "instrument.ack_needed": ("待确认", "Unacked"),
+    "instrument.ack_wait": ("等待回执", "Requested"),
+    "instrument.not_cleared": ("未解除", "Active"),
+    "instrument.alert_critical": ("严重", "Critical"),
+    "instrument.alert_warning": ("警告", "Warning"),
+    "instrument.alert_caution": ("注意", "Caution"),
+    "instrument.alert_info": ("提示", "Info"),
+    "instrument.raised_at": ("出现", "Raised"),
+    "instrument.acked_at": ("确认", "Ack"),
+    "instrument.cleared_at": ("解除", "Cleared"),
     "instrument.C01": ("目标选择器", "Target selector"),
     "instrument.C01.active": ("生效", "Active"),
     "instrument.C01.draft": ("草稿", "Draft"),

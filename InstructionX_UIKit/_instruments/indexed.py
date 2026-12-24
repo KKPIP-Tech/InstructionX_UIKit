@@ -170,3 +170,114 @@ class IndexedSelection:
             box = QRectF(0, area.height()-self._hit_size()-gap, area.width(), self._hit_size())
             pos = tuple(self._index).index(self._selected)+1
             label(p, box, f"‹     {pos} / {len(self._index)}     ›", "text.secondary", weight="medium")
+
+
+class RecordRows(IndexedSelection):
+    """统一行命中和按页浏览。具体列、排序和详情由各视图定义。"""
+
+    _preferred = (656, 326)
+    _minimum = (264, 235)
+    _record_key = "id"
+    _head_height = 42
+    _foot_height = 52
+    _row_height = 50
+    _compact_width = 474
+
+    def _ordered(self):
+        return tuple(self._index)
+
+    def set_selected_id(self, key) -> None:
+        """按可见行编号选中并定位。隐藏和无效记录不能成为当前行。"""
+        if key not in self._ordered():
+            raise KeyError(key)
+        super().set_selected_id(key)
+
+    def _changed(self, previous):
+        old = self._selected
+        super()._changed(previous)
+        keys = self._ordered()
+        if old not in keys:
+            self._selected = keys[0] if keys else None
+            self._expanded = False
+
+    def _configured(self, previous):
+        self._changed(None)
+        self._accessible()
+
+    def _step(self, delta):
+        keys = self._ordered()
+        if keys:
+            self.set_selected_id(keys[(keys.index(self._selected)+delta) % len(keys)])
+
+    def _boxes(self):
+        keys = self._ordered()
+        if not keys:
+            return {}
+        gap = T("layout.inline.gap")
+        width = self.width()-2*gap
+        height = self.height()-self._head_height-self._foot_height
+        step = max(self._row_height + (16 if width < self._compact_width else 0), self._hit_size())
+        count = max(1, min(len(keys), int(height//step)))
+        step = min(step*1.32, height/count)
+        pos = keys.index(self._selected) if self._selected in keys else 0
+        start = min(len(keys)-count, pos//count*count)
+        return {key: QRectF(gap, self._head_height+i*step, width, step)
+                for i, key in enumerate(keys[start:start+count])}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, row in self._boxes().items():
+                if row.contains(event.position()):
+                    self.set_selected_id(key)
+                    return
+            if event.position().y() <= self._head_height:
+                self._step(-1 if event.position().x() < self.width()/2 else 1)
+                return
+        super(IndexedSelection, self).mousePressEvent(event)
+
+    def wheelEvent(self, event):
+        if len(self._ordered()) > len(self._boxes()) and self.hasFocus() and event.angleDelta().y():
+            self._step(-1 if event.angleDelta().y() > 0 else 1)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        header = QRectF(gap, 0, area.width()-2*gap, self._head_height)
+        footer = QRectF(gap, area.height()-self._foot_height, header.width(), self._foot_height)
+        boxes = self._boxes()
+        keys = self._ordered()
+        index = keys.index(self._selected)+1 if self._selected in keys else 0
+        label(p, header.adjusted(0, 0, -96, 0), self._heading(), "text.primary", "title.sm",
+              align=Qt.AlignLeft, weight="semibold")
+        label(p, header, f"‹   {index} / {len(keys)}   ›", "text.secondary", "sm", align=Qt.AlignRight)
+        if not boxes:
+            state = self.quality(self._id_column)
+            if state == "valid":
+                state = "empty"
+            label(p, area, self._text(state), "text.secondary")
+            return
+        for key, row in boxes.items():
+            selected = key == self._selected
+            if selected:
+                p.fillRect(row, ink("primary.subtle"))
+            p.setPen(pen("border"))
+            p.drawLine(row.bottomLeft(), row.bottomRight())
+            self._draw_row(p, row.adjusted(gap, 1, -gap, -1), key, selected)
+        self._draw_footer(p, footer)
+
+    def _heading(self):
+        return self._title_text()
+
+    def _draw_footer(self, p, box):
+        label(p, box, self._summary(), "text.secondary", "sm", align=Qt.AlignLeft)
+
+    def _entry(self, key):
+        return self._value(self._id_column)[self._index[key]] if key in self._index else {}
+
+    def _row_text(self, key, field, default=None):
+        value, state = self._at(key, field, "str")
+        if value is None:
+            return self._text(state) if default is None else default
+        return value
