@@ -14,7 +14,7 @@ from demo.instruments.scans import marine, weather
 from demo.manual.examples import lessons
 
 CASES = ("B01", "B02", "B03", "B04", "B06", "B08", "B10", "B13", "B14",
-         "R01", "R02", "R21", "R22", "R23")
+         "R01", "R02", "R12", "R21", "R22", "R23")
 
 
 def _change(packet, **fields):
@@ -59,6 +59,9 @@ class Load:
         if code.startswith("B"):
             self.send = self.view.set_frame
             self.template = self.view.frame()
+        elif code == "R12":
+            self.send = self.view.set_view_state
+            self.template = self.view.view_state()
         else:
             self.send = self.view.set_echo_frame
             self.template = self.view.echo_frame()
@@ -133,6 +136,8 @@ class Load:
         elif code in ("R01", "R02"):
             base = self._sweep(n, 84+10*a if code == "R02" else None)
             fields = {}
+        elif code == "R12":
+            fields = dict(pitch=3*cos(t), roll=5*a)
         elif code == "R21":
             fields = dict(strength=np.roll(self.samples["strength"], -n, axis=1), valid=self.samples["valid"])
         elif code == "R22":
@@ -161,6 +166,8 @@ class Load:
             assert view._available("radar") and view.instrument("map_data").map_transform()
         if self.code == "B06":
             assert view.projection_ready()
+        if self.code == "R12":
+            assert view.is_registered()
         if self.code == "B13":
             assert view._map.map_transform() and view._home_point()
         assert self.expected == self.changes, (len(self.changes), len(self.expected))

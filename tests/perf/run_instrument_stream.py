@@ -90,26 +90,34 @@ def report(rows, start, stop, profiler):
 
 
 class Submission:
-    """只计入本次发布已经绘制且纹理对应本次扫描的 Qt 提交。"""
+    """只计入本次发布已绘制且设备内容对应当前快照的 Qt 提交。"""
 
     def __init__(self, app, load):
-        from InstructionX_UIKit._instruments.echo_rhi import EchoSurface
+        from PySide6.QtWidgets import QRhiWidget
         self.app, self.load = app, load
         self.total = 0
-        views = [v for v in load.view.findChildren(EchoSurface) if v.isVisible()]
+        views = [v for v in load.view.findChildren(QRhiWidget) if v.isVisible()]
         assert len(views) <= 1, "多视口需要分别关联序号"
         self.view = views[0] if views else None
         if self.view is not None:
-            self.radar = load.view if load.code.startswith("R") else load.view.instrument("radar")
+            if load.radar:
+                self.radar = load.view if load.code.startswith("R") else load.view.instrument("radar")
             self.device = device_info(self.view)
             self.connection = self.view.frameSubmitted.connect(self.submitted)
+
+    def _matches(self):
+        if self.load.radar:
+            return self.radar._grid is not None and self.view._state.uploaded is self.radar._grid
+        if self.load.code in ("R12", "B06"):
+            scene = self.view.parentWidget()
+            return scene.is_registered() and self.view.painted_scene is scene._surface
+        raise AssertionError("设备视口需要验证本次输入对应的绘制内容")
 
     def submitted(self):
         now = perf_counter_ns()
         self.total += 1
         row = self.app.current
-        if (row is not None and row[5] and not row[7] and self.radar._grid is not None
-                and self.view._state.uploaded is self.radar._grid
+        if (row is not None and row[5] and not row[7] and self._matches()
                 and self.load.view._channels.packet.meta.sequence == row[0]):
             row[7] = now
 
@@ -122,7 +130,7 @@ class Submission:
         if self.view is None:
             return None
         submitted = [r for r in rows if start <= r[7] <= stop and r[6]]
-        assert len(submitted) >= 2, "没有足够的扫描提交记录"
+        assert len(submitted) >= 2, "没有足够的当前快照提交记录"
         assert all(r[4] <= r[7] <= r[6] for r in submitted)
         gaps = np.diff([r[7] for r in submitted])
         return {
