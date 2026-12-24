@@ -411,7 +411,41 @@ def check_m41():
     print("[通过] M41 驾驶台值班报警状态（BNWAS）")
 
 
+def check_m42():
+    page = _create("M42")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.channel_selected.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert events[-1] == "雷达画面"
+    assert view.missing_intervals(events[-1]) == ((-60, -40),)
+    assert "14:31:08" in view._summary() and "14:31:28" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert "14:32:08" in view._summary() and view._text("vdr_replay") in view._heading()
+    view.set_config(interval_s=1, time_zone="UTC-07:00")
+    assert "07:32:08" in view._stamp() and view.missing_intervals("雷达画面") == ((-12, -8),)
+    lab.choices.setCurrentIndex(3)
+    assert view._text("device_lost") in view._heading()
+    before = view.data()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["船位"].center().toPoint())
+    assert view.data() is before and not view.missing_intervals("船位")
+    view.set_data({"channels": [dict(id="Q", samples=["?", "ok", "ok", "missing", None])]})
+    assert view.missing_intervals("Q") == ((-5, -4), (-2, 0))
+    assert "-5 s" in view._summary()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view._interval_index == 1 and view.selected_id() == "Q"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(interval_s=0)
+    delete(page)
+    print("[通过] M42 航行数据记录仪状态（VDR）")
+
+
 def main():
+    check_m42()
     check_m41()
     check_m34()
     check_m33()
