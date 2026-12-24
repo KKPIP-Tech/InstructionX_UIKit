@@ -181,7 +181,41 @@ def check_a37():
     print("[通过] A37 耗油率与累计耗油（FF）")
 
 
+def check_a38():
+    page = _create("A38")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._twin() and view._total() == "2300 kg"
+    seen = []
+    view.selection_changed.connect(seen.append)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["R"].center().toPoint())
+    assert seen == ["R"] and view._level("R") == .7
+    active = grab(view)
+    lab.choices.setCurrentIndex(1)
+    assert view._value("crossfeed") == "OPEN" and view._measured("R", "pumps")
+    assert not view._measured("R", "flow")
+    x = view._boxes()["R"].center().x()
+    y = view.height()-78
+    assert color(active, x, y) != color(grab(view), x, y)
+    lab.choices.setCurrentIndex(2)
+    assert view._total() == view._text("incomplete") and view._level("R") is None
+    view.set_config(tank_capacity={"L": 1400, "R": 1600}, layout="list")
+    assert view._level("L") == 1180/1400 and not view._twin()
+    view.set_frame(dict(lab.initial) | {"ids": ["R", "L"]})
+    assert view.selected_id() == "R" and view._level("R") == 1180/1600
+    QTest.keyClick(view, Qt.Key_Left)
+    assert view.selected_id() == "L"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(tank_capacity=(0, 1600))
+    delete(page)
+    print("[通过] A38 燃油分布与供油路径（FUEL）")
+
+
 def main():
+    check_a38()
     check_a37()
     check_a36()
     check_a32()
