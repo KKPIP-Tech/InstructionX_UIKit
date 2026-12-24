@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、185 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、186 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、223 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、224 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2688,6 +2688,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `node_selected(node_id: str)`。点击或用方向键选择泵阀，突出其相邻管段并查看反馈。点选设备不触发启停或开关操作。
 
 将 `tank`、`valve`、`pump` 节点按回路顺序传入，`pipes` 用起止 ID 关联，正流量从 start 到 end，负值反向。泵状态使用 RUNNING 或 STOPPED，阀使用 OPEN 或 CLOSED。没有测量值时停止对应流向动画。上下键换设备，左右键沿线查看，分支回路使用 PageUp、PageDown。`set_reduced_motion(True)` 停止动画，保留方向符号。
+
+#### WaveConditions · 波高、波向与周期（M35）
+
+读取有效波高和波谱峰值周期，分清观测给出的浪向是来向还是传播方向。
+
+- 使用 `set_data(DataMap)` 发布 `height:m, period:s?, angle:deg?, direction:str, ref:str, observed_at:datetime`。
+- 用 `set_config(show_crests=True, time_zone="UTC")` 配置显示。
+- `observation_inspected(direction: str)`。点击波向环或按回车查看方向约定和观测时刻。无有效波向时隐藏箭头，保留波高与周期。
+
+`direction` 分别使用 `from` 和 `to` 表示来向和传播方向，`ref` 使用 T 或 M。环缘标记给定方位，中心箭头按波浪实际传播方向绘制。点击圆盘或按回车检查来源，Esc 返回。无有效方向时仍可读取波高、峰值周期和带时区的观测时刻。
 
 ## 5. 布局用法
 

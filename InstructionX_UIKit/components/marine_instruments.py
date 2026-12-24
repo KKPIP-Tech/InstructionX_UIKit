@@ -4508,3 +4508,90 @@ class BallastFlowDiagram(IndexedSelection, PanelInstrument):
         else:
             text += self._text("missing")
         label(p, QRectF(4, area.bottom()-34, area.width()-8, 32), text, "text.secondary", "sm")
+
+
+class WaveConditions(DataInstrument):
+    """同时展示波高、峰值周期与波向。波峰线垂直于传播方向。"""
+
+    observation_inspected = Signal(str, arguments=["direction"])
+    _title = "M35"
+    _fields = {"height": "m", "period": "s?", "angle": "deg?", "direction": "str", "ref": "str", "observed_at": "datetime"}
+    _defaults = {"show_crests": True, "time_zone": "UTC"}
+    _minimum = (238, 222)
+    _preferred = (620, 334)
+
+    def _validate_config(self, candidate):
+        _zone(candidate["time_zone"])
+
+    def _direction(self):
+        choice = self._value("direction", trusted=True)
+        return choice if choice in ("from", "to") else ""
+
+    def _bearing(self):
+        angle = self._value("angle", trusted=True)
+        ref = self._value("ref", trusted=True)
+        if (angle is not None and self._direction() and ref in ("T", "M")
+                and self._channels.readings["angle"].reference in ("", ref)):
+            return angle % 360
+
+    def _format(self, field):
+        if field == "direction":
+            return self._text("wave_"+self._direction()) if self._direction() else self._text("unknown")
+        if field == "angle":
+            angle = self._bearing()
+            if angle is None:
+                return self._text(self.quality("angle") if self.quality("angle") != "valid" else "ref_mismatch")
+            return f"{round(angle)%360:03d}"+self._unit(field)+" "+self._value("ref")
+        if field == "observed_at" and (stamp := self._value(field)) is not None:
+            return stamp.astimezone(_zone(self._config["time_zone"])).strftime("%H:%M:%S %Z")
+        return super()._format(field)
+
+    def _parts(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, gap, -gap, -gap)
+        if area.width() >= 404:
+            return split(area, 4, side=212, breakpoint=404)
+        return area, [QRectF(area.x(), area.y()+area.height()*i/4, area.width(), area.height()/4)
+                      for i in range(4)], False
+
+    def _inspect(self):
+        self._details = True
+        self._detail_index = tuple(self._fields).index("direction")
+        self.update()
+        self.observation_inspected.emit(self._direction())
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._parts()[0].contains(event.position()):
+            if self._details:
+                self._details = False
+                self.update()
+            else:
+                self._inspect()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Enter, Qt.Key_Return) and not self._details and not event.isAutoRepeat():
+            self._inspect()
+        else:
+            super().keyPressEvent(event)
+
+    def _draw(self, p, area):
+        face, cells, wide = self._parts()
+        if wide:
+            c, r = face.center(), min(face.width(), face.height())/2-5
+            compass_ring(self, p, c, r)
+            angle = self._bearing()
+            if angle is not None:
+                if self._config["show_crests"]:
+                    p.setPen(pen("instrument.selected", max(2., r*.019)))
+                    for i in range(-2, 3):
+                        origin = polar(c, r*.18*i, angle)
+                        p.drawLine(polar(origin, .32*r, angle-90), polar(origin, .32*r, angle+90))
+                sign = 1 if self._direction() == "to" else -1
+                vector(p, c, -.54*r*sign, .58*r*sign, angle, r)
+                marker(p, c, angle, r-3, 6, role="instrument.actual")
+        for cell, field in zip(cells, ("height", "period", "angle", "observed_at")):
+            readout(self, p, cell, field, wide=wide,
+                    caption=self._format("direction") if field == "angle" else None,
+                    role="instrument.actual" if field == "height" else "text.primary")

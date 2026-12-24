@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M35": ("波高、波向与周期", "Wave conditions"),
+    "instrument.M35.height": ("有效波高", "Significant wave height"),
+    "instrument.M35.period": ("峰值周期", "Peak period"),
+    "instrument.M35.angle": ("波向", "Angle"),
+    "instrument.M35.direction": ("方向约定", "Direction"),
+    "instrument.M35.ref": ("基准", "Reference"),
+    "instrument.M35.observed_at": ("观测时刻", "Observed at"),
+    "instrument.wave_from": ("波浪来自", "Waves from"),
+    "instrument.wave_to": ("波浪传向", "Waves toward"),
     "instrument.M30": ("压载泵阀与管路状态", "Ballast flow diagram"),
     "instrument.M30.nodes": ("设备", "Nodes"),
     "instrument.M30.pipes": ("管段", "Pipes"),
