@@ -97,3 +97,26 @@ def approach_deviation():
     layer.set_data({"lat_source": "LOC", "vert_source": "GS", "lat_dots": -.5,
                     "vert_dots": 1, "full_dots": 2})
     return view
+
+
+def approach_minimums():
+    """在高度尺旁标出适用的最低标准和基准，并区分设定标记与已到达事件。
+
+    只读图层。聚焦宿主高度带时并读标准与事件状态。仅在上游报告到达时点亮到达标识。
+
+    按设定的高度基准定位标记。切换来源后不得沿用旧触发状态。
+    """
+    from InstructionX_UIKit.components import PrimaryFlightDisplay, FlightFrame, ApproachMinimums
+
+    view = PrimaryFlightDisplay()
+    view.resize(816, 462)
+    view.set_frame(FlightFrame(
+        airspeed={"ias": 116}, attitude={"pitch": 3, "roll": 0},
+        baro_altitude={"altitude": 1380, "pressure_mode": "QNH", "pressure_setting": 1013},
+        turn={"turn_indication": 0, "slip": .1, "turn_rate": 0},
+        heading={"heading": 92, "reference": "M"}, climb={"vertical_speed": -400},
+    ))
+    layer = view.add_layer(ApproachMinimums())
+    layer.set_config(tick_ft=100, edge_marker=True)
+    layer.set_data({"kind": "DH", "source": "RA 1", "current": 380, "minimum": 200, "reached": False})
+    return view

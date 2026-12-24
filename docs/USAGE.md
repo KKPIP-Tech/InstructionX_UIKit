@@ -1762,6 +1762,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 
 虚线只表示当前测距链路，不代表水平距离。切换选台时请传入实际保持的测距源。台站识别码缺失时撤下连线，独立标量仍保留自己的质量。
 
+#### ApproachMinimums · 进近最低标准标记（DA/DH/MDA）（A21）
+
+在高度尺旁标出适用的最低标准和基准，并区分设定标记与已到达事件。
+
+- 使用 `set_data(DataMap)` 发布 `kind:str, minimum:ft, source:str, current:ft, reached:bool`。
+- 用 `set_config(tick_ft=100, edge_marker=True)` 配置显示。
+- `minimum_state_changed(reached: bool)`。只读图层。聚焦宿主高度带时并读标准与事件状态。仅在上游报告到达时点亮到达标识。
+
+`PrimaryFlightDisplay.add_layer(ApproachMinimums())` 绑定一条独立基准的标尺，与气压高度窗分列。到达状态以 `reached` 为准，不推算阈值。`minimum_state()` 在事件缺失或来源不符时返回 `None`。为 `reached` 指定 `Reading.reference` 时须与 `source` 一致。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

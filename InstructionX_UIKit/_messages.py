@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A21": ("进近最低标准标记（DA/DH/MDA）", "Approach minimums"),
+    "instrument.A21.kind": ("类别", "Kind"),
+    "instrument.A21.minimum": ("最低标准", "Minimum"),
+    "instrument.A21.source": ("高度来源", "Source"),
+    "instrument.A21.current": ("当前高度", "Current"),
+    "instrument.A21.reached": ("到达", "Reached"),
+    "instrument.minimum_reached": ("已到达", "Reached"),
+    "instrument.minimum_pending": ("未到达", "Not reached"),
     "instrument.A20": ("测距仪（DME）", "Distance measuring equipment"),
     "instrument.A20.station": ("台站", "Station"),
     "instrument.A20.slant": ("斜距", "Slant"),

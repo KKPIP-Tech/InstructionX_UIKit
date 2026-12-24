@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "A21": ("primary_flight_display", "approach_minimums", "ApproachMinimums", "进近最低标准标记（DA/DH/MDA）"),
     "A18": ("primary_flight_display", "approach_deviation", "ApproachDeviation", "进近双轴偏差（LOC/GS、GP）"),
     "A08": ("attitude", "flight_director", "FlightDirector", "飞行指引 FD"),
     "R04": ("marine_radar", "bearing_range_tool", "BearingRangeTool", "电子方位线与活动距圈"),
@@ -89,6 +90,12 @@ def sections_for(key):
         layer = view.layers()[-1]
         if code == "A08":
             _director_options(section, layer)
+        elif code == "A21":
+            _layer_samples(section, layer, (
+                ("低于标记但未报告事件", {"current": 170}),
+                ("上游报告到达", {"current": 198, "reached": True}),
+                ("切至气压标准", {"kind": "DA", "source": "BARO", "current": 1380, "minimum": 1230,
+                             "reached": None})))
         elif code == "A18":
             _layer_samples(section, layer, (
                 ("卫星引导", {"lat_source": "LNAV", "vert_source": "GP", "vert_dots": -.5}),

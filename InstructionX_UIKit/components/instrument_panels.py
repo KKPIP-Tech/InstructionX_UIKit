@@ -185,15 +185,19 @@ class PrimaryFlightDisplay(LayerHost, Mosaic):
         p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
         label(p, box, text, "text.primary", "title.md", weight="semibold")
 
+    def _guidance_area(self):
+        minimum = any(layer._title == "A21" and layer.is_visible() for layer in self.layers())
+        return self._slots["attitude"].adjusted(0, 0, -60 if minimum else 0, 0)
+
     def _flight_face(self):
-        rect = self._slots["attitude"].adjusted(0, 24, 0, -4)
+        rect = self._guidance_area().adjusted(0, 24, 0, -4)
         if any(v._title == "A18" and v.is_visible() for v in self.layers()):
             rect = rect.adjusted(0, 0, -42, -38)
         return disc(rect.center(), min(rect.width(), rect.height())/2)
 
     def _attitude(self, p):
         part = self._parts["attitude"]
-        box = self._slots["attitude"]
+        box = self._guidance_area()
         pitch, roll = [part._value(k, trusted=True) for k in ("pitch", "roll")]
         label(p, QRectF(box.x(), box.y(), box.width(), 23),
               self._text("pitch")+" "+part._format("pitch")+"     "+self._text("bank")+" "+part._format("roll"),
