@@ -50,6 +50,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr, watch
 from ..theme import T, ThemeManager
 from ..tokens import DURATION, EASING, TokenState
 from .._shadow import PathShadow, shadow_margin
@@ -921,6 +922,7 @@ class ChartWidget(QWidget):
         self._coords = []        # [Coord]
         self._components = []    # [C4 组件实例]
         self._series_state = {}  # name -> bool（legend 显隐状态）
+        self._label_revision = 0
         self._opt_version = 0    # option 版本号（set_option/update_option 递增）
         self._layout_key = None  # 布局缓存键（脏标记，见 invalidate_layout）
         #: 会话限制自动量程更新频率时，长度变化仍要立即同步横轴。
@@ -961,6 +963,7 @@ class ChartWidget(QWidget):
         ThemeManager.instance().theme_changed.connect(self._theme_slot)
         self.destroyed.connect(self._disconnect_theme)
         TokenState.instance().token_changed.connect(self._on_tooltip_token)
+        watch(self)
 
     def _on_tooltip_token(self, key: str) -> None:
         if key == "shadow.sm" and self.tooltip.active:
@@ -1780,6 +1783,11 @@ class ChartWidget(QWidget):
             vp.raise_()
         self.on_ui_activated()
 
+    def _retranslate(self) -> None:
+        # 日历轴与标线都依赖文案度量。保留 option、选区、流式缓存和动画。
+        self._label_revision += 1
+        self._on_theme_changed(None)
+
     def _on_theme_changed(self, _mode) -> None:
         if self._resize_preview.active:
             self._resize_preview.finish()
@@ -1921,10 +1929,7 @@ class ChartWidget(QWidget):
         p.drawText(
             self.rect().adjusted(24, 24, -24, -24),
             Qt.AlignCenter | Qt.TextWordWrap,
-            f"已暂停绘制：单系列几何点数超过 {_MAX_GEOMETRY_POINTS:,}。\n"
-            f"请去掉 ``sampling: None`` 之类的设置——引擎默认按视口像素宽"
-            f"逐桶保留极值，逐像素列极值与全量直绘一致，画质不变而单帧回到"
-            f"毫秒级。")
+            tr(self, "chart.overload", limit=_MAX_GEOMETRY_POINTS))
 
     def _paint_dynamic(self, p: QPainter) -> None:
         """动态层 + 覆盖层：系列与组件 → tooltip。
@@ -2077,7 +2082,8 @@ class ChartWidget(QWidget):
         dz = tuple((getattr(c, "start", 0.0), getattr(c, "end", 100.0))
                    for c in self._components
                    if getattr(c, "option_key", "") == "dataZoom")
-        return (self._opt_version, self.width(), self.height(), theme, sel, dz, tuple(axes))
+        return (self._opt_version, self.width(), self.height(), theme, sel, dz,
+                tuple(axes), self._label_revision)
 
     def invalidate_static_layer(self) -> None:
         """使静态层缓存失效（option / 尺寸 / 主题变化时调用）。"""

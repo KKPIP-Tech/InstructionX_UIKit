@@ -26,6 +26,7 @@ from numbers import Real
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
+from ..i18n import tr
 from ..theme import T
 from ..tokens import _ui_font
 from ._utils import to_float as _utils_to_float
@@ -1091,9 +1092,8 @@ class SingleAxisCoord(Coord):
 # 日历坐标系
 # ---------------------------------------------------------------------------
 
-_WEEKDAY_LABELS = {0: "周一", 2: "周三", 4: "周五"}  # 行下标 -> 标签
-_MONTH_LABELS = ["1月", "2月", "3月", "4月", "5月", "6月",
-                 "7月", "8月", "9月", "10月", "11月", "12月"]
+_WEEKDAY_KEYS = {0: "chart.monday", 2: "chart.wednesday", 4: "chart.friday"}
+_MONTH_KEYS = tuple(f"chart.month_{index}" for index in range(1, 13))
 
 
 class CalendarCoord(Coord):
@@ -1177,7 +1177,7 @@ class CalendarCoord(Coord):
         super().layout(rect)
         fm = QFontMetricsF(chart_font(T("font.xs")))
         label_top = max(16.0, fm.height() + 2)
-        label_left = max(28.0, max(fm.horizontalAdvance(v) for v in _WEEKDAY_LABELS.values()) + 4)
+        label_left = max(28.0, max(fm.horizontalAdvance(v) for v in self._weekday_labels().values()) + 4)
         first = self._first_monday()
         self._weeks = max(1, (self.end - first).days // 7 + 1)
         avail_w = max(20.0, rect.width() - label_left - 4)
@@ -1242,14 +1242,20 @@ class CalendarCoord(Coord):
         """总列数（周数）。"""
         return self._weeks
 
+    def _weekday_labels(self):
+        return {row: tr(self.chart, key) for row, key in _WEEKDAY_KEYS.items()}
+
     def _axis_labels(self, fm):
         """按换行后的周序生成两条绘制路径共用的标签，避开跨行空隙。"""
         height = fm.height()
         first = self._first_monday()
+        weekdays = self._weekday_labels()
         for band in range(self._bands):
             top = self._origin.y() + band * self._pitch
             previous = -math.inf
-            for row, label in _WEEKDAY_LABELS.items():
+            for row, label in weekdays.items():
+                if not label:
+                    continue
                 y = top + (row + 0.5) * self._cell - height / 2
                 if y < previous:
                     continue
@@ -1260,7 +1266,9 @@ class CalendarCoord(Coord):
         for day in self._month_dates():
             anchor = max(day, self.start)
             band, col = divmod((anchor - first).days // 7, self._columns)
-            label = _MONTH_LABELS[day.month - 1]
+            label = tr(self.chart, _MONTH_KEYS[day.month - 1])
+            if not label:
+                continue
             width = fm.horizontalAdvance(label) + 2
             x = min(self._origin.x() + col * self._cell, self.rect.right() - width)
             if band == last_band and x < previous:
