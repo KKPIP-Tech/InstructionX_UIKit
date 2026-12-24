@@ -1563,3 +1563,20 @@ def audio_selector():
     view.set_frame(dict(mic="COM1", monitors=["COM1", "NAV1"], receiving=["NAV1"],
                         isolation="CREW", volume=65))
     return view
+
+
+def autothrottle_status():
+    """辨别自动油门处于预位还是已接通，并按当前模式读取速度或推力目标。
+
+    只读。点击发动机标签或左右键切换查看对象，当前台高亮。脱开后撤去目标，保留实测量。
+
+    速度控制与推力控制更换目标标签。脱开后不保留有效目标线。
+    """
+    from InstructionX_UIKit.components import AutothrottleStatus
+
+    view = AutothrottleStatus()
+    view.resize(632, 270)
+    view.set_config(range_pct=110, show_actual=True, speed_max=320)
+    view.set_data(dict(state="ENGAGED", mode="N1", unit="%", targets=[85, 85],
+                       actual=[83.2, 82.8], ids=["L", "R"]))
+    return view

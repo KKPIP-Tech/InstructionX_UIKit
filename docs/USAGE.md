@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、150 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、151 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、188 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、189 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2268,6 +2268,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `monitor_requested(channel: str, enabled: bool)`。方向键移动焦点，空格切换监听草稿。回车仅提交模拟选择，实际监听灯等待外部反馈后变化。
 
 `channels` 由宿主按显示顺序提供。监视灯只跟随快照，方向键选择后用空格编辑，回车发送 `monitor_requested`，Esc 取消草稿。主机读取 `request_id()`，再通过 `resolve_request` 回报。组件本身不访问音频设备或执行控制命令。
+
+#### AutothrottleStatus · 自动油门与推力模式（A/T）（A28）
+
+辨别自动油门处于预位还是已接通，并按当前模式读取速度或推力目标。
+
+- 使用 `set_data(DataMap)` 发布 `state:str, mode:str, unit:str, targets:float[], actual:float[], ids:str[]`。
+- 用 `set_config(range_pct=110, show_actual=True)` 配置显示。
+- `selection_changed(engine_id: str)`。只读。点击发动机标签或左右键切换查看对象，当前台高亮。脱开后撤去目标，保留实测量。
+
+`ENGAGED` 显示目标。脱开与预位时撤下目标并保留实测。`SPD`、`SPEED`、`IAS`、`MACH` 使用速度目标标题和可选 `speed_max` 量程。百分比采用 `range_pct`，没有适用标尺时仅给出数值。
 
 ## 5. 布局用法
 

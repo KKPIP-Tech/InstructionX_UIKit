@@ -238,4 +238,8 @@ def alternatives(code, initial):
     if code == "A25":
         return (("静音仍接收", {"volume": 0}), ("单路监听", {"monitors": ["COM2"]}),
                 ("接收信号缺失", {"receiving": None}))
+    if code == "A28":
+        return (("已脱开", {"state": "DISENGAGED"}), ("预位", {"state": "ARMED"}),
+                ("空速控制", {"mode": "SPD", "unit": "kt", "targets": [172, 172], "actual": [169, 170]}),
+                ("右侧反馈缺失", {"actual": [83.2, None]}))
     return ()

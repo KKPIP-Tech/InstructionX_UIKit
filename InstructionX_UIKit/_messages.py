@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A28": ("自动油门与推力模式（A/T）", "Autothrottle and thrust mode"),
+    "instrument.A28.state": ("接通状态", "State"),
+    "instrument.A28.mode": ("控制模式", "Mode"),
+    "instrument.A28.unit": ("单位", "Unit"),
+    "instrument.A28.targets": ("目标", "Targets"),
+    "instrument.A28.actual": ("实测", "Actual"),
+    "instrument.A28.ids": ("发动机", "Ids"),
+    "instrument.speed_target": ("速度目标", "Speed target"),
+    "instrument.thrust_target": ("推力目标", "Thrust target"),
     "instrument.A25": ("音频选择与内话（ACP）", "Audio control panel"),
     "instrument.A25.mic": ("发射话筒", "Mic"),
     "instrument.A25.monitors": ("监听", "Monitors"),

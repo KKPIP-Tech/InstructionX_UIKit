@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A28": ("autothrottle_status", "AutothrottleStatus", "自动油门与推力模式（A/T）", ("A09", "A27", "A31")),
     "A25": ("audio_selector", "AudioSelector", "音频选择与内话（ACP）", ("A23", "A24")),
     "A22": ("navigation_performance", "NavigationPerformance", "导航性能对照（RNP/ANP）", ("A07", "A29")),
     "A19": ("radio_magnetic_indicator", "RadioMagneticIndicator", "双针无线电磁指示器（RMI）", ("A05", "A24")),
