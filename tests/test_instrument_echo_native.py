@@ -296,6 +296,72 @@ def check_turning(app):
     print("[通过] R02 跨北转向、艏向缺测与多次发布后局部标注和整图逐像素一致")
 
 
+def check_target_motion(app):
+    """在同窗雷达和海图之间切换目标，验证历史标记和航段不会残留。"""
+    from PySide6.QtCore import QEvent, QObject
+    from demo.instruments.catalog import _ENTRIES
+    from demo.manual.examples import lessons
+
+    class Paints(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Paint:
+                widths[obj] = event.rect().width()
+            return False
+
+    w = lessons()[_ENTRIES["B10"][0]].build()
+    passive(w)
+    w.setWindowFlag(Qt.FramelessWindowHint)
+    w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    w.setScreen(app.primaryScreen())
+    w.resize(1242, 679)
+    data = w.frame()
+    w.show()
+    assert QTest.qWaitForWindowExposed(w, 4000)
+    QTest.qWait(150)
+    view, chart = w.instrument("radar"), w.instrument("chart")
+    fore = view._foreground
+    audit = Paints(w)
+    fore.installEventFilter(audit)
+    chart.installEventFilter(audit)
+    for i, direction in enumerate((90, 87, 315, 0, 1, 179, 180, 196, 270, 311, 359, 1, 303)):
+        widths = {}
+        scan = dict(data["radar"], heading=direction)
+        tiles = dict(data["chart"], heading=direction)
+        tracks = dict(data["tracks"])
+        if i == 3:
+            tracks["tracks"] = tuple(dict(t, speed=20, course=134, state="lost") for t in tracks["tracks"])
+        elif i == 4:
+            tracks["tracks"] = ()
+        elif i == 5:
+            tiles.update(own=None)
+        elif i == 6:
+            tiles["route"] = ()
+        elif i == 7:
+            tracks["tracks"] = tuple(dict(t, pos=(37.801, -122.374)) for t in tracks["tracks"])
+        elif i == 8:
+            QTest.keyClick(w, Qt.Key_Down)
+        elif i == 9:
+            QTest.keyClick(w, Qt.Key_Escape)
+        elif i == 11:
+            chart.set_config(orientation="heading")
+        w.set_frame(dict(data, radar=scan, chart=tiles, tracks=tracks))
+        QTest.qWait(80)
+        if i == 1:
+            assert widths[chart] <= 50 and widths[fore] < fore.width()
+        if i in (3, 4, 5, 6, 7, 11):
+            assert widths[chart] == chart.width()
+        if i in (3, 4, 7):
+            assert widths[fore] == fore.width()
+        actual = pixels(_client(w))
+        view._invalidate()
+        chart._invalidate()
+        QTest.qWait(80)
+        expected = pixels(_client(w))
+        assert np.array_equal(actual, expected), (i, np.count_nonzero(actual != expected))
+    dispose(w)
+    print("[通过] B10 目标移动、丢失、选中、位置缺测和海图旋转与完整画面逐像素一致")
+
+
 def check_latest(app):
     """同窗连续回波保持活动，变更游标值、扫描号或可见交通时立即恢复标注。"""
     from PySide6.QtCore import QEvent, QObject
@@ -396,3 +462,4 @@ if __name__ == "__main__":
         check_navigation(app)
         check_latest(app)
         check_turning(app)
+        check_target_motion(app)
