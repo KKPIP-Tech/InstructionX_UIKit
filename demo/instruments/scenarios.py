@@ -117,4 +117,8 @@ def alternatives(code, initial):
     if code == "A39":
         return (("左右不同步", {"flaps": [10, 5], "moving": [False, True, False, False]}),
                 ("左缝翼失效", {"slats": [None, 12]}), ("仅挡位改变", {"handle": "20"}))
+    if code == "A40":
+        return (("收上锁定", {"locks": ["UP"]*3, "doors": ["SHUT"]*3, "handle": "UP"}),
+                ("反馈冲突", {"locks": ["DOWN", "CONFLICT", None], "doors": [None, "OPEN", "SHUT"]}),
+                ("仅手柄变化", {"handle": "UP"}))
     return ()

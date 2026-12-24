@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A40": ("起落架与舱门（GEAR）", "Landing gear"),
+    "instrument.A40.gear": ("支柱", "Gear"),
+    "instrument.A40.locks": ("锁定反馈", "Locks"),
+    "instrument.A40.doors": ("舱门", "Doors"),
+    "instrument.A40.handle": ("手柄", "Handle"),
+    "instrument.gear_down": ("放下锁定", "Down locked"),
+    "instrument.gear_up": ("收上锁定", "Up locked"),
+    "instrument.gear_transition": ("过渡中", "In transit"),
+    "instrument.gear_conflict": ("反馈冲突", "Conflict"),
+    "instrument.door_open": ("打开", "Open"),
+    "instrument.door_shut": ("关闭", "Closed"),
     "instrument.A39": ("襟翼与前缘缝翼（FLAP/SLAT）", "High lift devices"),
     "instrument.A39.handle": ("手柄挡位", "Handle"),
     "instrument.A39.flaps": ("襟翼", "Flaps"),
