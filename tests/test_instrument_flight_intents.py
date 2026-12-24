@@ -89,7 +89,50 @@ def check_a23():
     print("[通过] A23 通信电台调谐（COM）")
 
 
+def check_a24():
+    page = _create("A24")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view.station_ident() == "JEN"
+    events = []
+    view.tune_requested.connect(lambda r, v: events.append((r, v)))
+    for _ in range(10):
+        QTest.keyClick(view, Qt.Key_Up)
+    assert view.draft() == 110.8
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events == [("NAV1", 110.8)]
+    lab.host.buttons["rejected"].click()
+    assert view.edit_state() == "rejected" and view.draft() is None
+    assert view.station_ident() == "JEN" and view._value("active") == 113.7
+    QTest.keyClick(view, Qt.Key_Up)
+    view.submit()
+    lab.host.buttons["accepted"].click()
+    assert view._value("active") == 113.7
+    lab.host.buttons["applied"].click()
+    assert view._value("active") == 110.35 and view.station_ident() is None
+    lab.restore()
+    view.set_data(dict(view.data()) | {"active": 115.3})
+    assert view.station_ident() is None and "JEN" not in view._summary()
+    view.set_data(dict(view.data()) | {"ident":"NEW"})
+    assert view.station_ident() == "NEW"
+    lab.choices.setCurrentIndex(1)
+    assert view.station_ident() is None
+    lab.choices.setCurrentIndex(2)
+    assert view.station_ident() == "SFO"
+    view.set_config(step_khz=25, decimals=3)
+    QTest.keyClick(view, Qt.Key_Up)
+    assert view.draft() == 113.725
+    with TestCase().assertRaises(ValueError):
+        view.set_config(decimals=2)
+    delete(page)
+    print("[通过] A24 导航电台调谐（NAV）")
+
+
 def main():
+    check_a24()
     check_a23()
 
 
