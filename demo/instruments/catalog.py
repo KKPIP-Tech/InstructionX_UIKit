@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A22": ("navigation_performance", "NavigationPerformance", "导航性能对照（RNP/ANP）", ("A07", "A29")),
     "A19": ("radio_magnetic_indicator", "RadioMagneticIndicator", "双针无线电磁指示器（RMI）", ("A05", "A24")),
     "A16": ("air_temperature", "AirTemperature", "大气温度表（OAT/SAT/TAT）", ("A14", "A45")),
     "A15": ("load_factor", "LoadFactor", "法向过载表（G）", ("A02",)),

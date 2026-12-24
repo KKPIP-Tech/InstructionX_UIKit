@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A22": ("导航性能对照（RNP/ANP）", "Required and actual navigation performance"),
+    "instrument.A22.leg": ("航段", "Leg"),
+    "instrument.A22.rnp": ("航段要求 RNP", "Required RNP"),
+    "instrument.A22.anp": ("实际性能 ANP", "Actual ANP"),
+    "instrument.A22.monitor": ("监视状态", "Monitor"),
     "instrument.A19": ("双针无线电磁指示器（RMI）", "Radio magnetic indicator"),
     "instrument.A19.heading": ("机头航向", "Heading"),
     "instrument.A19.bearings": ("方位", "Bearings"),
