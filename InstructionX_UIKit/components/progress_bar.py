@@ -22,6 +22,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QProgressBar, QWidget
 
+from ..i18n import tr, watch
 from .._draw import draw_arc
 from ..theme import T, set_property
 from ..tokens import TokenState
@@ -85,6 +86,7 @@ class ProgressBar(QProgressBar):
         self._show_info = bool(show_info)
         self._size = "md"
         _connect_theme(self.update)
+        watch(self, "update")
         self.set_status(status)
         self.set_size(size)
         self.setValue(value)
@@ -147,7 +149,7 @@ class ProgressBar(QProgressBar):
         value_span = max(1, self.maximum() - self.minimum())
         ratio = max(0.0, min(1.0, (self.value() - self.minimum())
                              / value_span))
-        text = f"{int(round(ratio * 100))}%"
+        text = tr(self, "progress.percent", value=int(round(ratio * 100)))
         enabled = self.isEnabled()
         # 轨道 / 填充半径：小圆角档，且不超过轨道高度的一半（否则会变胶囊）
         bar_h = float(_TRACK[self._size])
@@ -155,7 +157,8 @@ class ProgressBar(QProgressBar):
 
         text_w = 0.0
         if self._show_info:
-            text_w = QFontMetrics(self._text_font()).horizontalAdvance("100%")
+            text_w = QFontMetrics(self._text_font()).horizontalAdvance(
+                tr(self, "progress.percent", value=100))
         # 空间不够时先让位给轨道：百分比是补充信息，不是主体
         room = self.width() - text_w - (_TEXT_GAP if text_w else 0)
         show_text = self._show_info and room >= bar_h * 2
@@ -219,6 +222,7 @@ class CircleProgress(QWidget):
         self._stroke = max(2, int(stroke))
         self._status = "normal"
         _connect_theme(self.update)
+        watch(self, "update")
         self.set_status(status)
         self.set_value(value)
         self.setFixedSize(self._width, self._width)
@@ -307,5 +311,5 @@ class CircleProgress(QWidget):
             painter.setPen(QColor(T("color.text.primary")) if enabled
                            else QColor(T("color.text.disabled")))
             painter.drawText(self.rect(), Qt.AlignCenter,
-                             f"{self._value}%")
+                             tr(self, "circle_progress.percent", value=self._value))
         painter.end()
