@@ -98,7 +98,8 @@ class _DialPainter:
         align = (Canvas.TextAlign.Center if flags & Qt.AlignHCenter.value else
                  Canvas.TextAlign.Right if flags & Qt.AlignRight.value else Canvas.TextAlign.Left)
         base = Canvas.TextBaseline.Middle
-        if self.cache.draw(text, box, self.font, self.pen, align, base):
+        # 数字和拉丁单位走画布原生字形。中文等复杂文字保留窗口级的整行字形缓存。
+        if not text.isascii() and self.cache.draw(text, box, self.font, self.pen, align, base):
             return
         p = self.ctx
         p.setFont(self.font)
@@ -231,6 +232,9 @@ class PanelSurface(QCanvasPainterWidget):
                 self.raise_()
             self.setVisible(enabled)
         if enabled:
+            color = ink("bg.base")
+            if color != self.fillColor():
+                self.setFillColor(color)
             self.update()
         return enabled
 
@@ -248,7 +252,10 @@ class PanelSurface(QCanvasPainterWidget):
         p = None
         try:
             p = _DialPainter(self, ctx)
-            p.fillRect(QRectF(owner.rect()), ink("bg.base"))
+            # 设备已经按填充色清屏。切换主题的第一帧也要立即使用新的底色。
+            background = ink("bg.base")
+            if self.fillColor() != background:
+                p.fillRect(QRectF(owner.rect()), background)
             owner._paint_foreground(p, None)
             for part in owner._parts.values():
                 if part.isVisible():
