@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、154 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、155 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、192 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、193 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2308,6 +2308,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(cylinder: int)`。点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。
 
 气缸按正整数编号排序，读数始终按原始下标关联。方向键、点击或在有焦点时滚轮横向浏览。独立探头可传入带 `source` 与 `quality` 的 Reading。用 `peak_channel` 声明峰值属于 EGT 或 CHT。
+
+#### KeelClearanceProfile · 沿航线龙骨下净空（UKC）（M14）
+
+在航程剖面上定位预测净空最小的区段，判断其距本船多远、对应哪个时刻。
+
+- 使用 `set_data(DataMap)` 发布 `profile:{along:nm, clearance:m?, at:datetime}[], issued_at:datetime`。
+- 用 `set_config(show_minimum=True, time_zone="UTC")` 配置显示。
+- `sample_selected(index: int)`。移动光标或用左右键逐点查看净空预测，按 Home 返回起点。跳至缺测区时明确显示无预测。
+
+`along` 按海里递增，`clearance` 按米，时刻需含时区。缺测、不单调或无效的记录将断开相邻线段。可用 `minimum_index()` 和 `selected_index()` 读原始序号。净空由宿主预测，和当前测深独立。
 
 ## 5. 布局用法
 

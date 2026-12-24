@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "KeelClearanceProfile.set_data": "profile:{along:nm, clearance:m?, at:datetime}[], issued_at:datetime",
     "CylinderTemperatures.set_data": "cyl:int[], cht:celsius[], egt:celsius[], peaks:celsius[]?",
     "PistonPower.set_frame": "engine:str, speed:rpm, map_inhg:float",
     "ShaftTorque.set_data": "shaft:str, torque_nm:float?, torque_pct:pct?, rated_nm:float?, limit_nm:float?",

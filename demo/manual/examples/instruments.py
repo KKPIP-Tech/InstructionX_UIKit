@@ -1633,3 +1633,23 @@ def cylinder_temperatures():
     view.set_data(dict(cyl=[1, 2, 3, 4], cht=[173, 189, 166, 176],
                        egt=[715, 742, 708, 732], peaks=[732, 761, 723, 740]))
     return view
+
+
+def keel_clearance_profile():
+    """在航程剖面上定位预测净空最小的区段，判断其距本船多远、对应哪个时刻。
+
+    移动光标或用左右键逐点查看净空预测，按 Home 返回起点。跳至缺测区时明确显示无预测。
+
+    曲线在缺测区间断开。区分前方预测净空与船底当前测深。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import KeelClearanceProfile
+
+    view = KeelClearanceProfile()
+    view.resize(618, 306)
+    issued = datetime(2026, 6, 12, 14, 20, tzinfo=timezone.utc)
+    levels = [3.4, 3.1, 3.3, 2.9, 2.2, 1.4, 1.8, 2.1, None, 2.5, 2.8, 3.2]
+    rows = [dict(along=i*.4, clearance=v, at=issued+timedelta(minutes=5*i)) for i, v in enumerate(levels)]
+    view.set_config(show_minimum=True, time_zone="UTC")
+    view.set_data(dict(profile=rows, issued_at=issued))
+    return view

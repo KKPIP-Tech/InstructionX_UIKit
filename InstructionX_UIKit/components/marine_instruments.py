@@ -15,6 +15,7 @@ from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import finite, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
 from .._instruments.axis import AxisSelection
+from .._instruments.sample_curve import SampleCurve
 from .._instruments.scales import rail
 from .._instruments.systems import tank
 from .._instruments.compass import Compass
@@ -2179,3 +2180,65 @@ class HeadingSourceMonitor(RecordRows, DataInstrument):
             remaining.adjust(remaining.width()*.58, 0, 0, 0)
         label(p, remaining, text, unit if value is not None else "instrument.draft",
               "md" if wide else "sm", align=Qt.AlignRight, weight="semibold")
+
+
+class KeelClearanceProfile(SampleCurve, DataInstrument):
+    """只展示外部沿程预测。缺测与位置断点独立保留，不用当前船底测深补齐。"""
+
+    sample_selected = Signal(int, arguments=["index"])
+    _title = "M14"
+    _fields = {"profile": "record[]", "issued_at": "datetime"}
+    _defaults = {"show_minimum": True, "time_zone": "UTC"}
+    _track = True
+
+    def _basis(self):
+        return self._value("issued_at", trusted=True)
+
+    def _samples(self):
+        now = self._now()
+        for i, row in enumerate(sequence(self._value("profile", trusted=True))):
+            if not isinstance(row, Mapping):
+                continue
+            distance = member(row.get("along"), "nm", now, trusted=True)[0]
+            if distance is not None and distance >= 0:
+                height = member(row.get("clearance"), "m", now, trusted=True)[0]
+                at = member(row.get("at"), "datetime", now, trusted=True)[0]
+                yield i, (distance, height, True, at)
+
+    def minimum_index(self) -> int | None:
+        """净空最低处的原始下标，所有预测均缺测时为空。"""
+        return min((i for i, row in self._points.items() if row[1] is not None),
+                   key=lambda i: self._points[i][1], default=None)
+
+    def _empty_text(self):
+        state = self.quality("profile")
+        return self._text("no_prediction" if state == "valid" else state)
+
+    def _heading(self):
+        return self._name("profile")+" · "+self._text("unit.m")+"    "+self._time(self._basis(), True)
+
+    def _tick(self, row):
+        return f"{row[0]:g}"
+
+    def _sample_text(self):
+        distance, height, _, at = self._points[self._selected]
+        text = self._text("no_prediction") if height is None else f"{height:g} "+self._text("unit.m")
+        return " · ".join((f"{distance:g} "+self._text("unit.NM"), text, self._time(at)))
+
+    def _note(self):
+        i = self.minimum_index()
+        if not self._config["show_minimum"] or i is None:
+            return self._text("keel_along")+" / "+self._text("unit.NM")
+        distance, height, _, _ = self._points[i]
+        return (self._text("keel_min")+f"  {height:g} "+self._text("unit.m")+
+                f"  ·  {distance:g} "+self._text("unit.NM"))
+
+    def _marks(self, p, box, position):
+        i = self.minimum_index()
+        if i is not None and self._config["show_minimum"]:
+            point = position(i)
+            p.setPen(pen("instrument.draft", 2, dashed=True))
+            p.drawLine(point, QPointF(point.x(), box.bottom()))
+            p.setBrush(ink("bg.base"))
+            p.setPen(pen("instrument.draft", 3))
+            p.drawEllipse(disc(point, 7))
