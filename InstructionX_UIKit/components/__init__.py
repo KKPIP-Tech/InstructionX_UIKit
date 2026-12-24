@@ -95,6 +95,7 @@ from .marine_instruments import MarineFuelEndurance
 from .marine_instruments import MarineSwitchboard
 from .marine_instruments import BilgeMonitor
 from .marine_instruments import DraftAndTrim
+from .marine_instruments import TideStationCurve
 from .alert import Alert
 from .marine_instruments import ManOverboardMarker
 from .flight_instruments import MachReadout

@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M34": ("tide_station_curve", "TideStationCurve", "潮位与高低潮时刻", ("M05", "M08")),
     "M33": ("draft_and_trim", "DraftAndTrim", "艏艉吃水与纵倾", ("M05", "M29")),
     "M31": ("bilge_monitor", "BilgeMonitor", "舱底水监测", ("M29",)),
     "M28": ("marine_switchboard", "MarineSwitchboard", "发电机与母线负载", ("M26",)),

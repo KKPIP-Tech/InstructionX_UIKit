@@ -1772,3 +1772,24 @@ def draft_and_trim():
     view.set_config(digits=2, show_midship=True)
     view.set_data(dict(forward=5.8, midship=6.1, aft=6.4, trim=0.6, positive="aft"))
     return view
+
+
+def tide_station_curve():
+    """核对指定潮站的当前潮高、下一次高低潮及对应时区，辨别实测和预测区间。
+
+    点击曲线或用左右键逐时查看潮位，游标标明实测或预报。切换潮站时清除旧曲线和游标。
+
+    实测与预报使用不同线型。基准不明时不得把潮高直接叠加到水深。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import TideStationCurve
+
+    view = TideStationCurve()
+    view.resize(648, 312)
+    start = datetime(2026, 6, 12, 8, 0, tzinfo=timezone.utc)
+    values = [2.0, 2.6, 3.1, 3.3, 3.1, 2.6, 2.0, 1.4, .9, .7, .9, 1.4, 2.0]
+    rows = [dict(at=start+timedelta(hours=i), height=h, forecast=i > 6) for i, h in enumerate(values)]
+    turns = [dict(at=rows[i]["at"], high=i == 3) for i in (3, 9)]
+    view.set_config(time_zone="UTC", show_extrema=True)
+    view.set_data(dict(station="T03", datum="LAT", samples=rows, turns=turns))
+    return view

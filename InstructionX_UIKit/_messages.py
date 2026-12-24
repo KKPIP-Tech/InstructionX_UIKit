@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M34": ("潮位与高低潮时刻", "Tide station curve"),
+    "instrument.M34.station": ("潮站", "Station"),
+    "instrument.M34.datum": ("基准", "Datum"),
+    "instrument.M34.samples": ("潮位", "Samples"),
+    "instrument.M34.turns": ("极值时刻", "Turns"),
+    "instrument.tide_high": ("高潮", "High tide"),
+    "instrument.tide_low": ("低潮", "Low tide"),
+    "instrument.forecast": ("预报", "Forecast"),
+    "instrument.next_turn": ("下一极值", "Next extreme"),
     "instrument.M33": ("艏艉吃水与纵倾", "Draft and trim"),
     "instrument.M33.forward": ("艏吃水", "Forward"),
     "instrument.M33.midship": ("舯吃水", "Midship"),

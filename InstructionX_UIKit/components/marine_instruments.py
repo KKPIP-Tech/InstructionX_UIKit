@@ -3132,3 +3132,102 @@ class DraftAndTrim(ColumnAxes, DataInstrument):
             readout(self, p, row.adjusted(2, 1, -2, -1), key, wide=False, selected=key == self._selected)
         label(p, QRectF(6, area.bottom()-self._footer, area.width()-12, self._footer),
               self._name("positive")+"  ·  "+self._format("positive"), "text.secondary", "sm")
+
+
+class TideStationCurve(SampleCurve, DataInstrument):
+    """潮位和外部极值时刻。换站或更换垂直基准后重新选取最近实测，不推算水深。"""
+
+    sample_selected = Signal(int, arguments=["index"])
+    _title = "M34"
+    _fields = {"station": "str", "datum": "str", "samples": "record[]", "turns": "record[]"}
+    _defaults = {"time_zone": "UTC", "show_extrema": True}
+    _track = False
+
+    def _basis(self):
+        return self._value("station", trusted=True), self._value("datum", trusted=True)
+
+    def _samples(self):
+        if not self._basis()[0]:
+            return
+        now = self._now()
+        for i, row in enumerate(sequence(self._value("samples", trusted=True))):
+            if not isinstance(row, Mapping):
+                continue
+            at = member(row.get("at"), "datetime", now, trusted=True)[0]
+            if at is not None:
+                forecast = member(row.get("forecast"), "bool", now, trusted=True)[0]
+                height = member(row.get("height"), "m", now, trusted=True)[0] if forecast is not None else None
+                yield i, (at.timestamp(), height, forecast, at)
+
+    def _first(self):
+        return next((i for i in reversed(self._points) if self._points[i][2] is False
+                     and self._points[i][1] is not None), super()._first())
+
+    def _changed(self, previous):
+        now = self._now()
+        turns = []
+        for row in sequence(self._value("turns", trusted=True)):
+            if isinstance(row, Mapping):
+                when = member(row.get("at"), "datetime", now, trusted=True)[0]
+                high = member(row.get("high"), "bool", now, trusted=True)[0]
+                if when is not None and high is not None:
+                    turns.append((when.timestamp(), when, high))
+        self._turns = sorted(turns, key=lambda v: v[0])
+        super()._changed(previous)
+
+    def _empty_text(self):
+        key = "station" if not self._basis()[0] else "samples"
+        state = self.quality(key)
+        return self._text("empty" if state == "valid" else state)
+
+    def _heading(self):
+        station, datum = self._basis()
+        return "  ·  ".join((station, self._name("datum")+" "+(datum or self._text("unknown")),
+                             self._text("unit.m"), self._config["time_zone"]))
+
+    def _tick(self, row):
+        return self._time(row[3])
+
+    def _sample_text(self):
+        _, height, forecast, at = self._points[self._selected]
+        state = self._text("unknown" if forecast is None else "forecast" if forecast else "measured")
+        value = f"{height:g} "+self._text("unit.m") if height is not None else self._text("missing")
+        return " · ".join((self._time(at, self.width() >= 490), state, value))
+
+    def _turn_label(self, turn):
+        _, when, high = turn
+        return self._text("tide_high" if high else "tide_low")+"  "+self._time(when)
+
+    def _note(self):
+        if not self._config["show_extrema"]:
+            return ""
+        x = self._points[self._selected][0]
+        nxt = next((turn for turn in self._turns if turn[0] > x), None)
+        if self.width() < 428:
+            return self._text("next_turn")+"  ·  "+(self._turn_label(nxt) if nxt else self._text("blank"))
+        prev = next((turn for turn in reversed(self._turns) if turn[0] <= x), None)
+        return "      ".join(self._turn_label(v) for v in (prev, nxt) if v) or self._text("missing")
+
+    def _marks(self, p, box, position):
+        if not self._config["show_extrema"] or self.width() < 428:
+            return
+        first, last = self._points[next(iter(self._points))][0], self._points[next(reversed(self._points))][0]
+        stamps = {row[0]: i for i, row in self._points.items() if row[1] is not None}
+        last_x = -120
+        for t, stamp, high in self._turns:
+            if not first <= t <= last:
+                continue
+            x = self._x(t)
+            if x-last_x < 78:
+                continue
+            last_x = x
+            p.setPen(pen("instrument.draft", dashed=True))
+            if t in stamps:
+                pos = position(stamps[t])
+                p.drawLine(QPointF(x, box.top()), pos)
+                p.setBrush(ink("bg.base"))
+                p.setPen(pen("instrument.draft", 2))
+                p.drawEllipse(disc(pos, 5))
+            else:
+                p.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+            label(p, QRectF(x-30, box.top()-21, 60, 20), self._time(stamp), "instrument.draft", "sm")
