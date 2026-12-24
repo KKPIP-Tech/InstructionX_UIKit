@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A26": ("transponder_panel", "TransponderPanel", "应答机与识别状态（XPDR）", ("A03",)),
     "A24": ("nav_tuner", "NavTuner", "导航电台调谐（NAV）", ("A17", "A19", "A20")),
     "A23": ("com_tuner", "ComTuner", "通信电台调谐（COM）", ("A25",)),
     "A20": ("dme_readout", "DmeReadout", "测距仪（DME）", ("A24", "A29")),

@@ -13,6 +13,7 @@ from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.bands import band_text, check_bands
 from .._instruments.indexed import IndexedSelection
 from .._instruments.radios import RadioTuner
+from .._instruments.intent import IntentEditor
 from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite, interval
 from .._instruments.compass import Compass
@@ -1703,3 +1704,123 @@ class NavTuner(RadioTuner):
     def _footer(self):
         return (self._name("ident")+"  "+self._format("ident")+"    ·    "+
                 self._text("tune_step")+f"  {self._config['step_khz']} "+self._text("unit.kHz", "kHz"))
+
+
+class TransponderPanel(IntentEditor, PanelInstrument):
+    """四位八进制代码。选择、草稿与主机确认值各自保存，识别灯只读取反馈。"""
+
+    code_requested = Signal(str, arguments=["code"])
+    _title = "A26"
+    _fields = {"code": "str", "mode": "str", "ident": "bool", "reported": "ft?"}
+    _defaults = {"show_reported": True, "allow_preview": True, "read_only": False}
+    _minimum = (246, 204)
+    _preferred = (538, 238)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._digit = 0
+        super().__init__(parent, clock=clock)
+
+    def _context_fields(self):
+        return "mode", "code"
+
+    def _matches_applied(self, get):
+        return get("mode") == self._value("mode") and get("code") == self._draft
+
+    def _available(self):
+        return self._config["allow_preview"] and bool(self._value("mode", trusted=True)) and bool(self._code())
+
+    def _code(self):
+        text = self._value("code", trusted=True)
+        return text if text and len(text) == 4 and all(c in "01234567" for c in text) else None
+
+    def _format(self, field):
+        if field == "code" and self._value(field) is not None and self._code() is None:
+            return self._text("invalid")
+        return super()._format(field)
+
+    def _put(self, digit, *, advance=True):
+        if not self._can_edit():
+            return
+        base = self._draft or self._code()
+        self._stage(base[:self._digit]+str(digit)+base[self._digit+1:])
+        if advance:
+            self._digit = (self._digit+1)%4
+        self._accessible()
+        self.update()
+
+    def _send(self, value):
+        self.code_requested.emit(value)
+
+    def _cells(self):
+        gap = T("layout.inline.gap")
+        wide = self.width() > 448 and self._config["show_reported"]
+        w = (self.width()-(148 if wide else 0)-5*gap)/4
+        h = min(84, self.height()-114-self._hit_size())
+        return [QRectF(gap+(gap+w)*i, 58, w, h) for i in range(4)]
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._can_edit():
+            for i, box in enumerate(self._cells()):
+                if box.contains(event.position()):
+                    self._digit = i
+                    self._accessible()
+                    self.update()
+                    return
+            for i, box in enumerate(self._keys()):
+                if box.contains(event.position()):
+                    self._put(i)
+                    return
+        super().mousePressEvent(event)
+
+    def _summary(self):
+        return super()._summary()+" · "+self._name("code")+f" {self._digit+1} / 4"
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if self._can_edit() and key in (Qt.Key_Left, Qt.Key_Right):
+            self._digit = (self._digit+(1 if key == Qt.Key_Right else -1))%4
+            self._accessible()
+            self.update()
+        elif Qt.Key_0 <= key <= Qt.Key_9:
+            if key <= Qt.Key_7:
+                self._put(int(key)-int(Qt.Key_0))
+        elif self._can_edit() and key in (Qt.Key_Up, Qt.Key_Down):
+            digit = int((self._draft or self._code())[self._digit])
+            self._put((digit+(1 if key == Qt.Key_Up else -1))%8, advance=False)
+        else:
+            super().keyPressEvent(event)
+
+    def _keys(self):
+        start = self._cells()[0].bottom()+4
+        width = min(self._hit_size()+14, (self.width()-12)/8)
+        return [QRectF(self.width()/2+(i-4)*width, start, width, self._hit_size()) for i in range(8)]
+
+    def _draw(self, p, area):
+        cells = self._cells()
+        wide = self.width() > 448 and self._config["show_reported"]
+        header = QRectF(10, 0, cells[-1].right()-10, 32)
+        label(p, header.adjusted(0, 0, -header.width()*.5, 0), self._format("mode"), align=Qt.AlignLeft)
+        label(p, header.adjusted(header.width()*.48, 0, 0, 0),
+              self._name("ident")+"  "+self._format("ident"),
+              "instrument.actual" if self._value("ident", trusted=True) else "text.secondary",
+              align=Qt.AlignRight, weight="semibold")
+        line = QRectF(8, 30, header.width(), 24)
+        label(p, line, self._text("octal_digits")+" · "+self._text("confirmed_code")+" "+self._format("code"),
+              "text.secondary", "sm", align=Qt.AlignLeft)
+        digits = self._draft or self._code()
+        for i, box in enumerate(cells):
+            chosen = self._digit == i and self._can_edit()
+            p.setPen(pen("focus" if chosen else "border", 2 if chosen else 1))
+            p.setBrush(ink("primary.subtle" if chosen else "bg.muted"))
+            p.drawRoundedRect(box, T("radius.md"), T("radius.md"))
+            label(p, box, digits[i] if digits else self._text("blank"),
+                  "instrument.draft" if self._draft else "text.primary", "display", weight="semibold")
+        if self._config["show_reported"]:
+            if wide:
+                readout(self, p, QRectF(area.right()-142, 40, 138, 98), "reported")
+            else:
+                label(p, QRectF(6, area.bottom()-44, area.width()-12, 20),
+                      self._name("reported")+" "+self._format("reported"), "text.secondary", "sm")
+        for i, box in enumerate(self._keys()):
+            label(p, box, str(i), "text.primary" if self._can_edit() else "text.secondary")
+        label(p, QRectF(6, area.bottom()-24, area.width()-12, 24), self._status(), "instrument.draft", "sm")

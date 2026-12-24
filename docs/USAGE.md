@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、109 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、110 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、147 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、148 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1791,6 +1791,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `tune_requested(receiver: str, frequency: float)`。点备频或用方向键逐档预览，回车发出模拟调谐请求。未获确认时，主用频率和台标均保持原样。
 
 可用 `range_mhz` 限定可预览范围。`station_ident()` 仅在 `status="IDENT"` 且存在新台标时有效。调谐完成用 `resolve_request(request_id, "applied", 完整快照)` 回报，尚未识别时将 `ident` 置空。调谐意图不改变主用频率。
+
+#### TransponderPanel · 应答机与识别状态（XPDR）（A26）
+
+检查应答机四位代码、工作模式和报告高度，识别临时识别指示状态。
+
+- 使用 `set_frame(PanelFrame)` 发布 `code:str, mode:str, ident:bool, reported:ft?`。
+- 用 `set_config(show_reported=True, allow_preview=True)` 配置显示。
+- `code_requested(code: str)`。点数位或用左右键定位，输入零至七。回车只发出模拟代码请求，按 Esc 恢复最近的确认值。
+
+代码必须是四位八进制字符串。点击数字窗后可点下方数字，或用左右键选位、上下键循环。`allow_preview=False` 禁止编辑。`code_requested` 仅报告意图，匹配 `request_id()` 的 `resolve_request` 生效回执必须包含同模式完整帧。
 
 ## 5. 布局用法
 

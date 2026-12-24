@@ -83,4 +83,7 @@ def alternatives(code, initial):
         return (("已调谐未识别", {"active": 110.3, "standby": 113.7, "status": "TUNED", "ident": None}),
                 ("识别新台站", {"active": 110.3, "standby": 113.7, "ident": "SFO"}),
                 ("失去信号", {"status": "OFF", "ident": None}))
+    if code == "A26":
+        return (("识别灯亮", {"ident": True}), ("无报告高度", {"reported": None}),
+                ("切至待机", {"mode": "STBY", "ident": False}))
     return ()

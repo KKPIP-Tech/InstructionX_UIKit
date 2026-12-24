@@ -767,3 +767,20 @@ def nav_tuner():
     view.set_data({"receiver": "NAV1", "active": 113.7, "standby": 110.3, "ident": "JEN", "status": "IDENT"})
     view.tune_requested.connect(lambda receiver, value: print("模拟调谐", receiver, value))
     return view
+
+
+def transponder_panel():
+    """检查应答机四位代码、工作模式和报告高度，识别临时识别指示状态。
+
+    点数位或用左右键定位，输入零至七。回车只发出模拟代码请求，按 Esc 恢复最近的确认值。
+
+    保留前导零并拒绝数字八和九。识别状态只跟随外部回报。
+    """
+    from InstructionX_UIKit.components import TransponderPanel
+
+    view = TransponderPanel()
+    view.resize(566, 226)
+    view.set_config(show_reported=True, allow_preview=True)
+    view.set_frame({"code": "0423", "mode": "ALT", "ident": False, "reported": 3400})
+    view.code_requested.connect(lambda code: print("模拟应答代码", code))
+    return view
