@@ -78,7 +78,49 @@ def check_a18():
     print("[通过] A18 进近双轴偏差（LOC/GS、GP）")
 
 
+def check_a21():
+    from InstructionX_UIKit.components import ApproachMinimums
+    page = _create("B02")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(ApproachMinimums)
+    view = layer.parent()
+    from InstructionX_UIKit.components import ComboBox, ApproachDeviation
+    assert layer.minimum_state() is False
+    choice = next(w for w in page.findChildren(ComboBox) if w.findText("上游报告到达") >= 0)
+    seen = []
+    layer.minimum_state_changed.connect(seen.append)
+    choice.setCurrentIndex(1)
+    assert layer.minimum_state() is False and not seen
+    choice.setCurrentIndex(2)
+    assert seen == [True] and layer.minimum_state() is True
+    layer.set_data(layer.data())
+    assert seen == [True]
+    view.set_focus_instrument("baro_altitude")
+    assert "RA 1" in view.accessibleDescription()
+    choice.setCurrentIndex(3)
+    assert layer.minimum_state() is None and "RA 1" not in layer._summary()
+    layer.set_data(dict(layer.data()) | {"reached": Reading(True, reference="RA 1")})
+    assert layer.minimum_state() is None
+    layer.set_data(dict(layer.data()) | {"reached": False, "current": 5500})
+    assert seen == [True, False]
+    base = grab(view)
+    layer.set_config(edge_marker=False)
+    assert grab(view) != base
+    axes = view.add_layer(ApproachDeviation())
+    axes.set_data({"lat_source":"LOC", "vert_source":"GS", "lat_dots":0, "vert_dots":1, "full_dots":2})
+    assert view._flight_face().right() < view._slots["attitude"].right()-100
+    assert not grab(view).isNull()
+    layer.set_data({"kind": "DA", "minimum": Reading(100, reference="T"),
+                    "current": Reading(200, reference="R"), "source":"one", "reached": True})
+    assert not layer._basis() and layer.minimum_state() is None
+    delete(page)
+    print("[通过] A21 进近最低标准标记（DA/DH/MDA）")
+
+
 def main():
+    check_a21()
     check_a18()
 
 
