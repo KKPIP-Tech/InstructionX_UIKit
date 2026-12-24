@@ -448,24 +448,41 @@ class VerticalSpeed(LayerHost, UnitTape):
         unit = self._config["display_unit"]
         return flag + self._number(value) + " " + self._text("unit."+unit)
 
+    def _update_data(self):
+        face, cells, wide = self._layout()
+        if not wide or face.width() < 160 or face.height() <= 108:
+            self._update_marks(None)
+            return
+        span = self._config["span"]
+        y, r = face.center().y(), face.height()/2-18
+        regions = list(cells)
+        for field in ("vertical_speed", "selected_rate"):
+            if (value := self._value(field)) is not None:
+                pos = y - r * min(1, max(-1, value / span))
+                regions.append(QRectF(face.left(), pos-24, face.width(), 48))
+        self._update_marks(face, *regions)
+
+    def _scale_marks(self, p, face, x, y, r, span, tick):
+        p.fillRect(QRectF(x-16, y-r-4, 32, 2*r+8), ink("bg.muted"))
+        p.setPen(pen("instrument.grid"))
+        p.drawLine(QPointF(x, y-r), QPointF(x, y+r))
+        for i in range(-floor(span/tick*2), floor(span/tick*2)+1):
+            pos = y - r * i*.5 * tick/span
+            length = 15 if i % 2 == 0 else 8
+            p.setPen(pen("text.primary" if not i else "text.secondary", 2 if not i else 1))
+            p.drawLine(QPointF(x-length, pos), QPointF(x+length, pos))
+            every = max(1, int(22 * span / (r*tick)) + 1)
+            if i % (every*2) == 0:
+                label(p, QRectF(face.left(), pos-11, x-face.left()-39, 22),
+                      self._number(i*.5*tick), "text.secondary", "sm", align=Qt.AlignRight)
+
     def _draw(self, p, area):
         face, cells, wide = self._layout()
         if not face.isEmpty() and face.height() > 54:
             x = face.left() + face.width()*.43
             y, r = face.center().y(), face.height()/2-18
             span, tick = self._config["span"], self._config["tick"]
-            p.fillRect(QRectF(x-16, y-r-4, 32, 2*r+8), ink("bg.muted"))
-            p.setPen(pen("instrument.grid"))
-            p.drawLine(QPointF(x, y-r), QPointF(x, y+r))
-            for i in range(-floor(span/tick*2), floor(span/tick*2)+1):
-                pos = y - r * i*.5 * tick/span
-                length = 15 if i % 2 == 0 else 8
-                p.setPen(pen("text.primary" if not i else "text.secondary", 2 if not i else 1))
-                p.drawLine(QPointF(x-length, pos), QPointF(x+length, pos))
-                every = max(1, int(22 * span / (r*tick)) + 1)
-                if i % (every*2) == 0:
-                    label(p, QRectF(face.left(), pos-11, x-face.left()-39, 22),
-                          self._number(i*.5*tick), "text.secondary", "sm", align=Qt.AlignRight)
+            self._static.base(p, self, face, lambda q: self._scale_marks(q, face, x, y, r, span, tick))
             for field, direction in (("vertical_speed", 1), ("selected_rate", -1)):
                 value = self._value(field)
                 if value is not None:
