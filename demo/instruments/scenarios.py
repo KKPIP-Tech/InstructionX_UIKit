@@ -139,4 +139,8 @@ def alternatives(code, initial):
         return (("指令与反馈异向", {"units": [dict(initial["units"][0], actual=-18), initial["units"][1]]}),
                 ("停机与故障", {"units": [dict(initial["units"][0], actual=0, state="STOPPED"),
                                     dict(initial["units"][1], actual=None, state="FAULT")]}))
+    if code == "M22":
+        return (("等待新回令", {"order": "FULL", "ordered_at": initial["ordered_at"].replace(second=33)}),
+                ("回令一致", {"reply": "HALF", "replied_at": initial["ordered_at"].replace(second=15)}),
+                ("回令未接入", {"reply": None, "replied_at": None}))
     return ()

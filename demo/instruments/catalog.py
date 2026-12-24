@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M22": ("engine_order_telegraph", "EngineOrderTelegraph", "主机车钟应答", ("M11",)),
     "M19": ("tunnel_thruster", "TunnelThruster", "侧推器指令与反馈", ("M11", "M17")),
     "M17": ("docking_velocity", "DockingVelocity", "船体纵移与艏艉横移速度", ("M02", "M03")),
     "M15": ("anchor_watch_plot", "AnchorWatchPlot", "锚泊监视与走锚警戒", ("M01", "M02")),

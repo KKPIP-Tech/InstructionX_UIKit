@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、125 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、126 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、163 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、164 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1951,6 +1951,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `unit_selected(unit_id: str)`。按上下键或点击设备编号查看单机状态，选中行突出显示。推力条只读，拖动不会发送指令。
 
 `positive` 指定正值为 `starboard` 或 `port`，横尺向右恒为右舷。`state` 独立显示。`READY`、`STOPPED`、`FAULT` 有默认本地化文本，其他状态使用外部文案。
+
+#### EngineOrderTelegraph · 主机车钟应答（M22）
+
+核对来自驾驶台的车令与机舱最近一次回令是否一致，并看清各自的发生时刻。
+
+- 使用 `set_data(DataMap)` 发布 `station:str, order:str, ordered_at:datetime, reply:str?, replied_at:datetime?`。
+- 用 `set_config(steps=("FULL","HALF","SLOW","STOP","ASTERN"), time_zone="UTC")` 配置显示。
+- `entry_inspected(side: str)`。只读。点击车令或回令，或按左右键切换详情，显示控制站与时间。选择档位不会发出应答。
+
+`steps` 为上游定义的有序档位，可用 `set_texts({"step.档位键": "显示名称"})` 本地化。`ordered_at` 与 `replied_at` 各自带时区。新车令到来后若需保留前一回令，应同时给出原回令和原时刻，不能用当前系统时间替代。
 
 ## 5. 布局用法
 

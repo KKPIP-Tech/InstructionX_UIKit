@@ -57,6 +57,7 @@ from .marine_instruments import WheelOverIndicator
 from .marine_instruments import AnchorWatchPlot
 from .marine_instruments import DockingVelocity
 from .marine_instruments import TunnelThruster
+from .marine_instruments import EngineOrderTelegraph
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation

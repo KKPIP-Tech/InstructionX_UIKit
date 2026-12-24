@@ -1053,3 +1053,23 @@ def tunnel_thruster():
         {"id": "S1", "ordered": -40, "actual": -30, "state": "READY"},
     ]})
     return view
+
+
+def engine_order_telegraph():
+    """核对来自驾驶台的车令与机舱最近一次回令是否一致，并看清各自的发生时刻。
+
+    只读。点击车令或回令，或按左右键切换详情，显示控制站与时间。选择档位不会发出应答。
+
+    新车令到达时旧回令保留原时间。应答不代表主机已达到目标转速。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import EngineOrderTelegraph
+
+    view = EngineOrderTelegraph()
+    view.resize(624, 296)
+    view.set_config(steps=("FULL", "HALF", "SLOW", "STOP", "ASTERN"), time_zone="UTC")
+    view.set_texts({"step.FULL": "前进全速", "step.HALF": "前进半速", "step.SLOW": "前进慢速",
+                    "step.STOP": "停车", "step.ASTERN": "倒车"})
+    view.set_data({"station": "驾驶台", "order": "HALF", "ordered_at": datetime(2026, 12, 1, 14, 32, 8, tzinfo=timezone.utc),
+                   "reply": "SLOW", "replied_at": datetime(2026, 12, 1, 14, 31, 49, tzinfo=timezone.utc)})
+    return view
