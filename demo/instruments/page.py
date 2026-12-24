@@ -43,7 +43,13 @@ class Playback(QWidget):
         start = Button("回到起点", variant="text", parent=self)
         start.clicked.connect(self._start)
         self.time = QLabel(self)
-        body.addWidget(flow_row(self.play, self.back, self.forward, start, self.time))
+        actions = [self.play, self.back, self.forward, start]
+        self.scan = None
+        if code in ("R01", "R02"):
+            self.scan = Button("密集回波", parent=self)
+            self.scan.clicked.connect(self._scan)
+            actions.insert(0, self.scan)
+        body.addWidget(flow_row(*actions, self.time))
         self.track = Slider(maximum=len(self.replay.steps) - 1, parent=self)
         self.track.setAccessibleName("回放检查点")
         self.track.valueChanged.connect(self.seek)
@@ -53,6 +59,25 @@ class Playback(QWidget):
         self.caption.setMinimumHeight(44)
         body.addWidget(self.caption)
         self.seek(0)
+        if self.scan:
+            self._scan()
+
+    def _scan(self):
+        from .scans import weather, marine
+        self._playing = False
+        self._timer.stop()
+        self._reset()
+        marine_view = isinstance(self.view, components.MarineRadar)
+        self.view.set_echo_frame(marine() if marine_view else weather())
+        if marine_view:
+            self.view.set_cursor(42, 3.6)
+        self.replay.index = -1
+        self.play.setText("播放样本")
+        self.back.setEnabled(False)
+        self.forward.setEnabled(True)
+        self.track.setEnabled(False)
+        self.time.setText("手动量测")
+        self.caption.setText("点击画面量测。选择「播放样本」查看原始低分辨率回放，或用「下一步」逐帧检查。")
 
     def _rudder(self, key):
         self.seek(next(i for i, step in enumerate(self.replay.steps)
@@ -94,6 +119,7 @@ class Playback(QWidget):
         self.back.setEnabled(index > 0)
         self.forward.setEnabled(index < self.track.maximum())
         self.play.setText("暂停" if self._playing else "播放")
+        self.track.setEnabled(True)
         self.time.setText(f"{index + 1} / {len(self.replay.steps)}    {step.seconds:g} s")
         self.caption.setText(step.expected)
 
@@ -116,13 +142,16 @@ class Playback(QWidget):
         self.seek(self.replay.index - 1)
 
     def _next(self):
+        if self.replay.index < 0:
+            self.seek(0)
+            return
         self._playing = False
         self._timer.stop()
         self.replay.advance(self._deliver)
         self._sync()
 
     def _toggle(self):
-        if self.replay.index == self.track.maximum():
+        if self.replay.index in (-1, self.track.maximum()):
             self.seek(0)
         self._playing = not self._playing
         self._sync()
