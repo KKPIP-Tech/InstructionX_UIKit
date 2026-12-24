@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、108 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、109 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、146 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、147 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1781,6 +1781,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `swap_requested(radio: str, standby: str)`。点击待用信道或用方向键预览。回车仅提交模拟交换意图，显示待确认。按 Esc 撤销编辑。
 
 信道列表须由调用方按顺序提供，缺少可用列表时只读。左右键或点击待用栏两侧循环预览。`swap_requested` 回调可用 `request_id()` 取得本次编号，再调用 `resolve_request(编号, "accepted")` 或 `resolve_request(编号, "applied", 完整快照)`。拒绝、超时和冲突使用 `rejected`、`timeout`、`conflict`，迟到回执返回 `False`。`read_only=True` 可关闭编辑。
+
+#### NavTuner · 导航电台调谐（NAV）（A24）
+
+核对导航接收机主备频率、收到的台站识别码和当前信号状态。
+
+- 使用 `set_data(DataMap)` 发布 `receiver:str, active:mhz, standby:mhz, ident:str?, status:str`。
+- 用 `set_config(step_khz=50, decimals=2)` 配置显示。
+- `tune_requested(receiver: str, frequency: float)`。点备频或用方向键逐档预览，回车发出模拟调谐请求。未获确认时，主用频率和台标均保持原样。
+
+可用 `range_mhz` 限定可预览范围。`station_ident()` 仅在 `status="IDENT"` 且存在新台标时有效。调谐完成用 `resolve_request(request_id, "applied", 完整快照)` 回报，尚未识别时将 `ident` 置空。调谐意图不改变主用频率。
 
 ## 5. 布局用法
 

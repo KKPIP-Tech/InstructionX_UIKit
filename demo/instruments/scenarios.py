@@ -79,4 +79,8 @@ def alternatives(code, initial):
     if code == "A23":
         return (("发射状态", {"activity": "TX"}), ("切换电台", {"radio": "COM2", "standby": "118.025"}),
                 ("间隔不可用", {"spacing": None}))
+    if code == "A24":
+        return (("已调谐未识别", {"active": 110.3, "standby": 113.7, "status": "TUNED", "ident": None}),
+                ("识别新台站", {"active": 110.3, "standby": 113.7, "ident": "SFO"}),
+                ("失去信号", {"status": "OFF", "ident": None}))
     return ()

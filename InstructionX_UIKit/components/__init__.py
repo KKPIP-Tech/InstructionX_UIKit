@@ -40,6 +40,7 @@ from .flight_instruments import AirDataVector
 from .flight_instruments import CourseDeviation
 from .flight_instruments import DmeReadout
 from .flight_instruments import ComTuner
+from .flight_instruments import NavTuner
 from .alert import Alert
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation
