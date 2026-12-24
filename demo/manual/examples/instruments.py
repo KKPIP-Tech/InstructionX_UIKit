@@ -1211,3 +1211,24 @@ def aviation_map_view():
                                           (37.798,-122.151),(37.977,-122.06)],
                              active_leg=1, cycle="2022", fix="GNSS"))
     return view
+
+
+def nautical_chart_view():
+    """承载海图引擎的视图，将本船、活动航线和外部标绘对象放在统一地理参考下。
+
+    聚焦后用方向键或拖动平移，滚轮或加减键缩放，Home 恢复跟船。点击查坐标，Esc 取消查看，回车查看字段。
+
+    示例用旧金山湾的公开统计区外环展示视口配准。本船及航线为模拟，图面不是航海资料，禁止用于导航。
+    """
+    from InstructionX_UIKit.components import NauticalChartView
+    from demo.instruments.map_provider import BayProvider
+
+    view = NauticalChartView()
+    view.resize(684, 420)
+    view.set_provider(BayProvider(view))
+    view.set_config(orientation="north",follow=True)
+    view.set_view_state(dict(surface_id="SF Bay", center=(37.789,-122.428), scale=510000,
+                             projection="Mercator",revision=8, own=(37.789,-122.354),heading=41,track=48,
+                             route=[(37.695,-122.412),(37.789,-122.354),(37.846,-122.329),
+                                    (37.898,-122.402),(37.82,-122.493),(37.818,-122.62)]))
+    return view

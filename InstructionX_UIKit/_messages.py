@@ -2,6 +2,20 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R14": ("电子海图视口", "Nautical chart viewport"),
+    "instrument.R14.surface_id": ("图源", "Surface id"),
+    "instrument.R14.center": ("中心", "Center"),
+    "instrument.R14.scale": ("比例尺", "Scale"),
+    "instrument.R14.projection": ("投影", "Projection"),
+    "instrument.R14.revision": ("版本", "Revision"),
+    "instrument.R14.own": ("本船位置", "Own"),
+    "instrument.no_chart": ("无海图", "No chart"),
+    "instrument.chart_center": ("定点", "Fixed"),
+    "instrument.chart_follow": ("跟船", "Follow vessel"),
+    "instrument.chart_scale_error": ("比例尺无效", "Invalid scale"),
+    "instrument.R14.heading": ("真艏向", "True heading"),
+    "instrument.R14.track": ("真航迹", "True track"),
+    "instrument.R14.route": ("活动航线", "Active route"),
     "instrument.R10": ("数据链天气图层", "Datalink weather"),
     "instrument.R10.product": ("产品", "Product"),
     "instrument.R10.issued_at": ("生成时间", "Issued at"),

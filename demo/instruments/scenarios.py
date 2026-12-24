@@ -174,4 +174,9 @@ def alternatives(code, initial):
         return (("推算位置", {"fix":"DR"}), ("定位丢失", {"fix":"LOST", "own":None}),
                 ("图源无权限", {"surface_id":"denied"}), ("资料过期", {"surface_id":"expired"}),
                 ("航迹基准冲突", {"track":Reading(82,reference="M")}))
+    if code == "R14":
+        return (("过比例", {"scale":245000}), ("失去船位", {"own":None}),
+                ("未授权", {"surface_id":"denied"}), ("图源过期", {"surface_id":"expired"}),
+                ("边界部分覆盖", {"own":None,"center":(37.04,-123.2),"scale":260000}),
+                ("投影不匹配", {"projection":"unsupported"}), ("无覆盖", {"surface_id":"empty"}))
     return ()

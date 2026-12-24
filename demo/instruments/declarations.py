@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "NauticalChartView.set_view_state": "surface_id:str, center:point, scale:int, projection:str, revision:int, own:point?, heading:deg?, track:deg?, route:point[]?",
     "DatalinkWeatherLayer.set_data": "product:str, issued_at:datetime, valid_until:datetime, bounds:point[], bins:int[][], covered:bool[][]",
     "TerrainAwareness.set_data": "bounds:point[], relative_height:ft[][], covered:bool[][], obstacles:point[], taws:str",
     "AviationMapView.set_view_state": "surface_id:str, own:point?, track:deg?, heading:deg?, flight_plan:point[], active_leg:int, cycle:str, fix:str",

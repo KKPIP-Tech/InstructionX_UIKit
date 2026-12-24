@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R14": ("nautical_chart_view", "NauticalChartView", "电子海图视口", ("R15", "R16", "M09")),
     "R24": ("aviation_map_view", "AviationMapView", "航空移动地图", ("C03", "B04")),
     "R09": ("vertical_profile", "VerticalProfile", "垂直剖面 VSD", ("R08", "B04")),
     "M46": ("heading_source_monitor", "HeadingSourceMonitor", "多罗经航向比对", ("M01", "M06")),

@@ -30,6 +30,7 @@ class MapTransform:
     sampled_at: datetime | None = None
     features: tuple = ()
     coverage: tuple = ()
+    revision: int | None = None
 
     def __post_init__(self):
         for field in ("center","size","features","coverage"):
@@ -39,6 +40,7 @@ class MapTransform:
                 or any(type(v) is not int or v <= 0 for v in self.size)
                 or not finite(self.meters_per_pixel) or not .000001 <= self.meters_per_pixel <= 1e8
                 or not finite(self.bearing) or not isinstance(self.features,tuple)
+                or self.revision is not None and (type(self.revision) is not int or self.revision < 0)
                 or not isinstance(self.coverage,tuple)
                 or self.coverage and (len(self.coverage) < 3 or
                                       not all(matches("point",v) for v in self.coverage))
@@ -52,6 +54,8 @@ class MapTransform:
         """沿用请求的视野，图源可补充状态、实际时刻、版本和可拾取对象。"""
         transform = cls(**{k:state[k] for k in ("surface_id","center","size","meters_per_pixel",
                                                 "bearing","projection","datum","cycle","sampled_at")})
+        if "revision" in state:
+            transform = replace(transform, revision=state["revision"])
         return replace(transform, **changes) if changes else transform
 
     def to_pixel(self, point) -> QPointF | None:

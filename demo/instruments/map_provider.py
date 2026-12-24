@@ -36,6 +36,8 @@ class BayProvider(QObject):
         elif not all(footprint.containsPoint(pt,Qt.OddEvenFill) for pt in
                      (region.topLeft(),region.bottomLeft(),region.topRight(),region.bottomRight())):
             status = "partial"
+        if state["surface_id"] == "empty":
+            status = "uncovered"
         if state["surface_id"] == "denied":
             status = "no_license"
         if state["surface_id"] == "expired":

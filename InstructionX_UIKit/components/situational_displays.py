@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from math import ceil, floor, hypot
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPolygonF
 
 from .._instruments.base import DataInstrument
@@ -17,7 +17,8 @@ from .._instruments.layers import DataLayer
 from .._instruments.maps import MapView, distance_to_segment
 from .._instruments.geo import coordinates
 from .._instruments.geogrid import MapGridLayer
-from .._instruments.vectors import aircraft
+from .._instruments.vectors import aircraft, vessel
+from .._instruments.model import ViewState
 from ..theme import T
 
 
@@ -914,3 +915,274 @@ class DatalinkWeatherLayer(MapGridLayer):
         label(p,legend.adjusted(24,0,-96,0),self._text("uncovered"),"text.secondary","sm",align=Qt.AlignLeft)
         for i in range(4):
             p.fillRect(QRectF(legend.right()-92+22*i,legend.top()+7,18,12),ink("instrument.echo."+str(i+1)))
+
+
+class NauticalChartView(MapView):
+    """外部海图视口。配准和视野通过验证后，才会显示同基准的标注与船位。"""
+
+    viewport_changed = Signal(int,tuple,int,arguments=["revision","center","scale"])
+    _title = "R14"
+    _fields = {"surface_id":"str","center":"point","scale":"int","projection":"str","revision":"int",
+               "own":"point?","heading":"deg?","track":"deg?","route":"point[]?"}
+    _defaults = {"orientation":"north","follow":True,"max_skew_ms":500,
+                 "pixel_mm":.28,"request_timeout_ms":5000}
+    _choices = {"orientation":("north","heading","track")}
+    _limits = {"pixel_mm":(.01,10),"max_skew_ms":(0,86400000),"request_timeout_ms":(1,300000)}
+
+    def __init__(self,parent=None,*,clock=None):
+        self._local_scale = None
+        self._revision = 0
+        self._wheel = None
+        self._following = True
+        self._inspected = None
+        super().__init__(parent,clock=clock)
+        self._wheel = QTimer(self,singleShot=True,interval=110)
+        self._wheel.timeout.connect(self._navigate)
+
+    def _projection(self):
+        return self._value("projection",trusted=True)
+
+    def _own(self):
+        when = self._channels.readings["own"].sampled_at
+        stamp = self.view_state().meta.sampled_at if self.view_state() else None
+        if when and stamp and abs((when-stamp).total_seconds())*1000>self._config["max_skew_ms"]:
+            return None
+        return super()._own()
+
+    def _home(self):
+        if self._following and self._own() is not None:
+            return self._own()
+        if self._channels.readings["center"].reference in ("","WGS84"):
+            return self._value("center",trusted=True)
+
+    def is_following(self) -> bool:
+        """是否跟随有效船位。手动平移后暂停，Home 恢复。"""
+        return self._following and self._center is None and self._own() is not None
+
+    def view_scale(self) -> int | None:
+        """视口当前的比例尺分母。宿主请求快照保持不变。"""
+        n = self._value("scale",trusted=True)
+        if n is not None and 1<=n<=1_000_000_000:
+            return self._local_scale or n
+
+    def viewport_revision(self) -> int:
+        """读取本次视野的版本号，与图源全局请求编号分离。"""
+        return self._revision
+
+    def _scale(self):
+        scale = self.view_scale()
+        return scale*self._config["pixel_mm"]/1000 if scale else None
+
+    def _prepare_request(self):
+        revision = self._value("revision",trusted=True)
+        if revision is None or not 0<=revision<2**31:
+            return None,"invalid"
+        if self._scale() is None:
+            return None,"chart_scale_error"
+        if self._channels.readings["center"].reference not in ("","WGS84"):
+            return None,"ref_mismatch"
+        state,error = super()._prepare_request()
+        if error:
+            return None,error
+        return ViewState(dict(state)|{"scale":self.view_scale(),"revision":self._revision},
+                         meta=state.meta),None
+
+    def _validate_surface(self,state,registration):
+        status = super()._validate_surface(state,registration)
+        if status in ("ok","partial","overscale") and registration.revision!=state["revision"]:
+            return "view_mismatch"
+        return status
+
+    def set_view_state(self, payload: ViewState | Mapping | None) -> None:
+        """发布新视野。同源同会话中，修订号低于上次已接收宿主快照的请求会丢弃。"""
+        self._check_thread()
+        prev = self.view_state()
+        if isinstance(payload,Mapping) and prev:
+            meta = getattr(payload,"meta",None)
+            now = self._now()
+            rid = member(payload.get("revision"),"int",now,trusted=True)[0]
+            sid = member(payload.get("surface_id"),"str",now,trusted=True)[0]
+            last = self._value("revision",trusted=True)
+            if (last is not None and rid is not None and rid<last and sid==self._value("surface_id")
+                    and getattr(meta,"source","")==prev.meta.source
+                    and getattr(meta,"session","")==prev.meta.session):
+                self.refresh_data()
+                return
+        super().set_view_state(payload)
+
+    def _changed(self,previous):
+        rev = self._value("revision",trusted=True)
+        rev = rev if rev is not None and 0<=rev<2**31 else 0
+        frame = self.view_state()
+        reset = not previous or not frame or self._identity()!=self._context or (
+            frame.meta.source,frame.meta.session)!=(previous.meta.source,previous.meta.session)
+        if reset or rev>self._revision or (previous and
+                member(previous.get("projection"),"str",self._now(),trusted=True)[0]!=self._projection()):
+            self._revision = rev
+            self._local_scale = self._center = self._inspected = None
+            self._following = self._config["follow"]
+        elif (previous and frame and member(previous.get("scale"),"int",self._now(),trusted=True)[0]
+              !=self._value("scale",trusted=True)):
+            self._local_scale = None
+        super()._changed(previous)
+
+    def _configured(self,previous):
+        if previous["follow"]!=self._config["follow"]:
+            self._center = None
+            self._following = self._config["follow"]
+        super()._configured(previous)
+
+    def _discard(self):
+        if self._wheel is not None:
+            self._wheel.stop()
+        super()._discard()
+
+    def _navigate(self):
+        if self._center is not None:
+            self._following = False
+        center,scale = self.center_position(),self.view_scale()
+        if center is None or scale is None or self.quality("revision")!="valid":
+            self._request()
+            return
+        self._revision = min(self._revision+1,2**31-1)
+        self._request()
+        self.viewport_changed.emit(self._revision,center,scale)
+
+    def follow_position(self) -> None:
+        """恢复跟随本船。船位缺失时回到宿主输入的中心。"""
+        self._check_thread()
+        self._following = True
+        super().follow_position()
+
+    def _zoom(self,step,*,wheel=False):
+        scale = self.view_scale()
+        if scale is None:
+            return
+        n = max(1,min(1_000_000_000,round(scale*2**-step)))
+        if scale==n:
+            return
+        self._local_scale = n
+        self._cancel_drag()
+        if wheel:
+            self._discard()
+            self._present("waiting")
+            self._wheel.start()
+        else:
+            self._navigate()
+
+    def wheelEvent(self,event):
+        if not self._details and self.hasFocus() and self._face().contains(event.position()) and event.angleDelta().y():
+            self._zoom(1 if event.angleDelta().y()>0 else -1,wheel=True)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+    def _route(self):
+        row = self._channels.readings["route"]
+        if row.reference not in ("","WGS84"):
+            return ()
+        stamp = self.view_state().meta.sampled_at if self.view_state() else None
+        def aligned(pt):
+            when = getattr(pt,"sampled_at",None) or row.sampled_at
+            return (getattr(pt,"reference","") in ("","WGS84") and
+                    (when is None or stamp is not None and
+                     abs((when-stamp).total_seconds())*1000<=self._config["max_skew_ms"]))
+        return tuple(member(pt,"point",self._now(),trusted=True)[0] if aligned(pt) else None
+                     for pt in sequence(self._value("route",trusted=True)))
+
+    def _pick(self,point):
+        pos = self.position_at(point)
+        if pos is not None:
+            self._inspected = pos
+            self._accessible()
+            self.update()
+
+    def _clear_selection(self):
+        self._inspected = None
+
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key_Escape and self._inspected is not None and not self._details and self._origin is None:
+            self._inspected = None
+            self._accessible()
+            self.update()
+            return
+        super().keyPressEvent(event)
+
+    def _status(self):
+        if self._surface_status in ("no_provider","no_surface"):
+            return self._text("no_chart")
+        return super()._status()
+
+    def _heading(self):
+        n = self.view_scale()
+        scale = f"1 ∶ {n:,}".replace(","," ") if n else self._text("blank")
+        parts = [scale,self._text("map_"+self._config["orientation"]),
+                 self._text("chart_follow" if self.is_following() else "chart_center")]
+        if self._own() is None:
+            parts.append(self._text("map_no_position"))
+        return "   ·   ".join(parts)
+
+    def _footer(self):
+        line = [self._status()]
+        if self._inspected and self._registration:
+            line.extend(coordinates(self,self._inspected,"dm"))
+        else:
+            line.extend((self._format("surface_id"),self._name("revision")+f" {self._revision}"))
+        return "   ·   ".join(line)
+
+    def _format(self,field):
+        if field in ("center","own"):
+            pt = self._value(field)
+            return "  ".join(coordinates(self,pt,"dm")) if pt else self._text("blank")
+        return super()._format(field)
+
+    def _annotations(self,p):
+        route = self._route()
+        prev = None
+        for i,pt in enumerate(route):
+            pos = self._screen(pt)
+            if prev is not None and pos is not None:
+                p.setPen(pen("instrument.selected",2.4))
+                p.drawLine(prev,pos)
+            if pos is not None:
+                p.setPen(pen("instrument.selected",2))
+                p.setBrush(ink("bg.elevated"))
+                p.drawEllipse(disc(pos,4))
+                if self.width()>=520:
+                    label(p,QRectF(pos.x()+6,pos.y()-22,34,22),f"{i+1:02d}","text.primary","sm",weight="medium")
+            prev = pos
+        own = self._screen(self._own())
+        if own is not None:
+            p.setBrush(ink("bg.elevated",.88))
+            p.setPen(pen("instrument.actual",1.8))
+            p.drawEllipse(disc(own,17))
+            heading = self._value("heading",trusted=True)
+            if heading is not None and self._channels.readings["heading"].reference in ("","T"):
+                vessel(p,own,13,heading-self._registration.bearing)
+            else:
+                p.drawEllipse(disc(own,4))
+        point = self.project(self._inspected)
+        if point is not None:
+            p.setPen(pen("text.primary",1.6))
+            p.drawLine(point-QPointF(9,0),point+QPointF(9,0))
+            p.drawLine(point-QPointF(0,9),point+QPointF(0,9))
+
+    def _draw(self,p,area):
+        super()._draw(p,area)
+        if not self._registration:
+            return
+        # 标尺使用图源同一中心尺度。避开覆盖边界与经纬反查。
+        from math import log10
+        nm = self._registration.meters_per_pixel/1852
+        capacity = min(150,area.width()*.27)*nm
+        unit = 10**floor(log10(capacity))
+        value = max(k*unit for k in (1,2,5) if k*unit<=capacity*(1+1.e-12))
+        length = value/nm
+        x,y = area.right()-20,self._face().bottom()-16
+        p.fillRect(QRectF(x-max(length,88)-10,y-26,max(length,88)+20,36),ink("bg.elevated",.94))
+        p.setPen(pen("text.primary",2))
+        p.drawLine(QPointF(x-length,y),QPointF(x,y))
+        for xx in (x-length,x):
+            p.drawLine(QPointF(xx,y),QPointF(xx,y-4))
+        label(p,QRectF(x-max(length,88),y-24,max(length,88),20),
+              f"{value:g} "+self._text("unit.range","NM"),"text.primary","sm")
