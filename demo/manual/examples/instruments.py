@@ -1969,3 +1969,32 @@ def instrument_event_log():
     view.set_config(order_by="source_at", show_delay=True)
     view.set_data(dict(events=events))
     return view
+
+
+def aircraft_systems_display():
+    """沿设备和管路关系定位飞机系统异常，分清传感器缺测、断开支路与运行设备。
+
+    点击标签或用 PageUp、PageDown 切换系统。方向键选择设备，电气页上下键在设备与母线间切换，回车显示来源和关联告警。
+
+    单个传感器失效只影响关联支路。状态图与告警来源可追溯。
+    """
+    from InstructionX_UIKit.components import AircraftSystemsDisplay, FrameMeta, PanelFrame
+
+    view = AircraftSystemsDisplay()
+    view.resize(916, 436)
+    view.set_config(show_bus_labels=True, highlight_path=True)
+    view.instrument("electric").set_config(bus_ids=("AC BUS 1", "AC BUS 2"))
+    view.instrument("fuel").set_config(tank_capacity=(1600, 1600))
+    electric = PanelFrame(sources=["G1", "G2"], volts=[115, 115], amps=[58, 61], freq=[400, 400],
+                          contacts=["CLOSED", "CLOSED"], tie="OPEN", buses=["ON", "ON"],
+                          meta=FrameMeta(source="GCU"))
+    hydraulic = PanelFrame(circuits=["A", "B"], pressure=[3010, 2960], fluid=[84, 79],
+                           pump=["ENG", "ELEC"], valve=["OPEN", "OPEN"], meta=FrameMeta(source="HYD"))
+    fuel = PanelFrame(ids=["L", "R"], fuel=[1180, 1120], usable=[1160, 1100],
+                      pumps=[True, True], crossfeed="CLOSED", flow=[True, True], meta=FrameMeta(source="FQIS"))
+    controls = PanelFrame(ids=["AIL L", "AIL R", "ELEV"], ordered=[6, -6, 2],
+                          actual=[5, -6, 2], available=[True]*3, meta=FrameMeta(source="FCC"))
+    pressure = PanelFrame(cabin_alt=6200, cabin_rate=240, differential=6.8, meta=FrameMeta(source="CPC"))
+    view.set_frame(dict(page="ELEC", electric=electric, hydraulic=hydraulic, controls=controls,
+                        pressure=pressure, fuel=fuel, focus="G2", load=62, faults=["G2:负载采样延迟"]))
+    return view

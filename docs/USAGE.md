@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、171 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、172 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、209 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、210 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2548,6 +2548,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `channel_selected(device_id: str)`。用上下键逐行浏览，点击设备可突出该行便于对照。切换列表次序后仍以设备编号保留选择。
 
 在 `EngineCluster` 或 `PropulsionMonitor` 使用 `set_variant("channel_comparison")`，以 `set_variant(None)` 还原。按上下键或点击行选择，也可用 `set_selected_id()`。`state` 按通道质量提供，只有 `valid` 的同单位读数绘制条形。不同单位可由 `Reading.unit` 或行内 `unit` 指明，单独显示。调整 `layout` 为 `table` 可固定表格。
+
+#### AircraftSystemsDisplay · 飞机系统综览（B09）
+
+沿设备和管路关系定位飞机系统异常，分清传感器缺测、断开支路与运行设备。
+
+- 使用 `set_frame(PanelFrame)` 发布 `page:str, fuel:A38?, controls:A41?, pressure:A42?, hydraulic:A43?, electric:A44?, focus:str?, load:pct?, faults:str[]?`。
+- 用 `set_config(show_bus_labels=True, highlight_path=True)` 配置显示。
+- `device_selected(device_id: str)`。用方向键沿连接线查看相邻节点，回车展开来源与关联告警。开关只反映上游状态，不能在图上操作。
+
+`page` 支持 FUEL、HYD、ELEC、FCTL 和 PRESS，`set_active_page()` 保留各系统当前选择。通过 `instrument("electric").set_config(bus_ids=...)` 指定母线。`faults` 可提供整页说明，也可用 `设备编号:说明` 关联选中设备。面板只显示上游已知状态，点击连接线不会发送控制命令。
 
 ## 5. 布局用法
 

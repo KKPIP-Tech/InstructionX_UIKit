@@ -14,6 +14,7 @@ from .._instruments.base import DataInstrument
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
+from .._instruments.systems import breaker
 from .._instruments.echo import PolarView
 from .._instruments.geo import coordinates, east_north
 from .._instruments.vectors import aircraft
@@ -23,6 +24,8 @@ from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, 
 from ..theme import T
 from .flight_instruments import Airspeed, Attitude, BaroAltitude, Heading, TurnCoordinator, VerticalSpeed
 from .flight_instruments import EngineCluster, FlightLegProgress
+from .flight_instruments import (AircraftElectrical, AircraftFuelSystem, AircraftHydraulics,
+                                 CabinPressure, FlightControlSurfaces)
 from .instrument_controls import AlertList
 from .radar import MarineRadar, WeatherRadar
 from .situational_displays import AviationMapView, NauticalChartView
@@ -1278,3 +1281,301 @@ class BridgeDisplay(Composite):
                 label(p,row.adjusted(0,0,0,-h*.54),name,"text.secondary","sm",align=Qt.AlignLeft)
                 label(p,row.adjusted(0,h*.4,0,0),value,"instrument.draft" if not i else "text.primary",
                       "title.sm" if h>=58 else "sm",align=Qt.AlignLeft,weight="semibold")
+
+
+class AircraftSystemsDisplay(Composite):
+    """燃油、液压、电气、飞控和增压的只读系统总览。页面和选择不改变设备状态。"""
+
+    device_selected = Signal(str, arguments=["device_id"])
+    _title = "B09"
+    _fields = {"page": "str", "fuel": "A38?", "controls": "A41?", "pressure": "A42?", "hydraulic": "A43?", "electric": "A44?", "focus": "str?", "load": "pct?", "faults": "str[]?"}
+    _parts_spec = {"fuel": AircraftFuelSystem, "hydraulic": AircraftHydraulics,
+                   "electric": AircraftElectrical, "controls": FlightControlSurfaces,
+                   "pressure": CabinPressure}
+    _pages = {"FUEL": "fuel", "HYD": "hydraulic", "ELEC": "electric",
+              "FCTL": "controls", "PRESS": "pressure"}
+    _defaults = {"show_bus_labels": True, "highlight_path": True}
+    _preferred = (916, 436)
+    _minimum = (326, 350)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._page = "FUEL"
+        self._focus_request = None
+        self._inspect = self._bus = False
+        super().__init__(parent, clock=clock)
+        for part in self._parts.values():
+            if hasattr(part, "selection_changed"):
+                part.selection_changed.connect(self._device)
+
+    def active_page(self) -> str:
+        """当前系统页键。"""
+        return self._page
+
+    def set_active_page(self, key: str) -> None:
+        """切换系统页。每个子系统保留自己的设备选择。"""
+        self._check_thread()
+        if key not in self._pages:
+            raise KeyError(key)
+        if self._page != key:
+            self._page = key
+            self._bus = self._inspect = False
+            self._layout_parts()
+            self._accessible()
+            self.update()
+
+    def _part(self):
+        return self._parts.get(self._pages[self._page])
+
+    def selected_device(self) -> str | None:
+        """当前选中设备或母线的编号。"""
+        part = self._part()
+        if part is None or not hasattr(part, "selected_id"):
+            return None
+        key = part.selected_id()
+        if key and self._bus and self._page == "ELEC":
+            ids = part.config()["bus_ids"]
+            i = part._index[key]
+            if i < len(ids):
+                return ids[i]
+        return key
+
+    def _device(self, key):
+        if self.sender() is self._part():
+            self._accessible()
+            self.update()
+            self.device_selected.emit(self.selected_device() or key)
+
+    def _after_sync(self):
+        request = (self._value("page", trusted=True), self._value("focus", trusted=True))
+        if self.frame() is None:
+            self._bus = self._inspect = False
+            self._focus_request = None
+        elif request != self._focus_request:
+            self._focus_request = request
+            page, key = request
+            if page in self._pages:
+                self.set_active_page(page)
+                part = self._part()
+                self._bus = False
+                if key in getattr(part, "_index", {}):
+                    part.set_selected_id(key)
+                elif key and page == "ELEC":
+                    buses = part.config()["bus_ids"]
+                    if key in buses:
+                        for source, i in part._index.items():
+                            if i == buses.index(key):
+                                self._bus = True
+                                part.set_selected_id(source)
+                                break
+        self._layout_parts()
+
+    def _tabs(self):
+        gap = T("layout.inline.gap")
+        step = (self.width()-2*gap)/len(self._pages)
+        return {k: QRectF(gap+i*step, 4, step, 36) for i, k in enumerate(self._pages)}
+
+    def _layout_parts(self):
+        gap = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(gap, 48, -gap, -gap)
+        side = self.width() >= 682
+        if side:
+            w = min(300, area.width()*.32)
+            self._info_box = QRectF(area.right()-w, area.top(), w, area.height())
+            self._diagram = area.adjusted(0, 0, -w-gap, 0)
+        else:
+            h = 114 if self._inspect else 66
+            self._info_box = QRectF(area.x(), area.bottom()-h, area.width(), h)
+            self._diagram = area.adjusted(0, 0, 0, -h-gap)
+        for name, part in self._parts.items():
+            show = name == self._pages[self._page] and name != "electric"
+            if show:
+                part.setGeometry(self._diagram.toRect())
+            part.setVisible(show)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.MouseButtonPress and obj is self._part():
+            self.setFocus(Qt.MouseFocusReason)
+        return super().eventFilter(obj, event)
+
+    def _branches(self):
+        part = self._parts["electric"]
+        keys = tuple(part._index)
+        if not keys:
+            return {}
+        count = min(len(keys), max(1, int(self._diagram.width()/210)))
+        start = min(len(keys)-count, keys.index(part.selected_id())//count*count)
+        w = self._diagram.width()/count
+        return {k: QRectF(self._diagram.x()+i*w, self._diagram.y(), w, self._diagram.height())
+                for i, k in enumerate(keys[start:start+count])}
+
+    def _select_electric(self, key, bus):
+        part = self._parts["electric"]
+        bus = bus and part._index[key] < len(part.config()["bus_ids"])
+        before = self.selected_device()
+        self._bus = bus
+        if key != part.selected_id():
+            part.set_selected_id(key)
+        elif self.selected_device() != before:
+            self._accessible()
+            self.update()
+            self.device_selected.emit(self.selected_device())
+
+    def _toggle_info(self):
+        self._inspect = not self._inspect
+        self._layout_parts()
+        self._accessible()
+        self.update()
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        part = self._part()
+        if key in (Qt.Key_PageDown, Qt.Key_PageUp):
+            pages = tuple(self._pages)
+            step = 1 if key == Qt.Key_PageDown else -1
+            self.set_active_page(pages[(pages.index(self._page)+step) % len(pages)])
+        elif key in (Qt.Key_Return, Qt.Key_Enter) or (key == Qt.Key_Escape and self._inspect):
+            self._toggle_info()
+        elif key in (Qt.Key_Up, Qt.Key_Down) and self._page == "ELEC" and part.selected_id():
+            self._select_electric(part.selected_id(), key == Qt.Key_Down)
+        elif key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right) and hasattr(part, "_step"):
+            part._step(1 if key in (Qt.Key_Right, Qt.Key_Down) else -1)
+        elif key != Qt.Key_Escape:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            point = event.position()
+            for key, box in self._tabs().items():
+                if box.contains(point):
+                    self.set_active_page(key)
+                    return
+            if self._info_box.contains(point):
+                self._toggle_info()
+                return
+            if self._page == "ELEC":
+                for key, box in self._branches().items():
+                    if box.contains(point):
+                        self._select_electric(key, point.y() >= box.y()+box.height()*.5)
+                        return
+        super().mousePressEvent(event)
+
+    def _faults(self):
+        selected = self.selected_device()
+        notes = []
+        for record in sequence(self._value("faults", trusted=True)):
+            text = member(record, "str", self._now(), trusted=True)[0]
+            if text and (":" not in text or text.partition(":")[0] == selected):
+                notes.append(text)
+        return " · ".join(notes)
+
+    def _information(self):
+        part = self._part()
+        name = self._pages[self._page]
+        key = self.selected_device()
+        lines = [key or self._name(name)]
+        if self.quality(name) != "valid":
+            lines.append(self._text(self.quality(name)))
+        elif name == "electric" and key:
+            source = part.selected_id()
+            lines.extend([part._name(k)+"   "+part._cell(source, k) for k in ("volts", "amps")])
+            if part._type(source) == "ac":
+                lines.append(part._name("freq")+"   "+part._cell(source, "freq"))
+            if self._value("load", trusted=True) is not None:
+                lines.append(self._name("load")+"   "+self._format("load"))
+            else:
+                lines.append(self._describe("load"))
+        elif part is not None:
+            lines.extend(item for item in part._summary().split(" · ") if item != lines[0])
+        return lines
+
+    def _origin(self):
+        return self._text("source")+"  "+(self._source(self._pages[self._page]) or self._text("unknown"))
+
+    def _summary(self):
+        if not self._parts:
+            return self._title_text()
+        return " · ".join(filter(None, (self._name(self._pages[self._page]), *self._information(),
+                                         self._origin(), self._faults())))
+
+    def _power_network(self, p):
+        part = self._parts["electric"]
+        boxes = self._branches()
+        if not boxes:
+            state = self.quality("electric")
+            label(p, self._diagram, self._text("empty" if state == "valid" else state))
+            return
+        for key, box in boxes.items():
+            x, y, w, h = box.getRect()
+            cx = box.center().x()
+            top = QPointF(cx, y+h*.18)
+            r = min(38, h*.13, w*.20)
+            selected = key == part.selected_id()
+            actual = part._contact(key)
+            role = "instrument.actual" if actual is True else "text.secondary"
+            accent = "instrument.selected" if selected else role
+            bus_y = y+h*.64
+            p.setPen(pen(accent if not self._bus else role, 3 if selected and not self._bus else 1.5))
+            p.setBrush(ink("primary.subtle" if selected and not self._bus else "bg.muted"))
+            p.drawEllipse(disc(top, r))
+            label(p, disc(top, r-4), key, accent, "title.sm", weight="semibold")
+            a = QPointF(cx, y+h*.45-12)
+            b = a+QPointF(0, 24)
+            if selected and self._config["highlight_path"]:
+                p.setPen(pen("instrument.selected", 9, dashed=actual is None, opacity=.22))
+                p.drawLine(top+QPointF(0, r), a)
+                p.drawLine(b, QPointF(cx, bus_y))
+            p.setPen(pen(role, 2, actual is None))
+            p.drawLine(top+QPointF(0, r), a)
+            p.drawLine(b, QPointF(cx, bus_y))
+            breaker(p, a, b, actual, role)
+            label(p, QRectF(x+4, a.y(), w*.5-26, 24), part._observed(key, "contacts"),
+                  "text.secondary", "sm", align=Qt.AlignRight)
+            observed, state = part._at(key, "buses")
+            bus_role = "instrument.actual" if state == "valid" and observed.upper() == "ON" else "text.secondary"
+            p.setPen(pen(bus_role, 5, state != "valid"))
+            p.drawLine(QPointF(x+w*.10, bus_y), QPointF(x+w*.90, bus_y))
+            text = part._observed(key, "buses")
+            if self._config["show_bus_labels"]:
+                text = part._bus(key)+"   "+text
+            bus = QRectF(x+8, bus_y+6, w-16, h*.16)
+            if selected and self._bus:
+                p.fillRect(bus, ink("primary.subtle"))
+            label(p, bus, text, accent if selected and self._bus else bus_role, weight="medium")
+            label(p, bus.translated(0, h*.16), "   ".join(part._measurements(key)[1:]),
+                  "text.secondary", "sm")
+        if len(boxes) == len(part._index) == 2:
+            left, right = boxes.values()
+            breaker(p, QPointF(left.right()-left.width()*.10, bus_y),
+                    QPointF(right.x()+right.width()*.10, bus_y), part._contact(None), "text.primary")
+            label(p, QRectF(left.center().x()+18, bus_y-58, left.width()-36, 30),
+                  part._name("tie")+" "+part._format("tie"), "text.secondary", "sm")
+
+    def _draw(self, p, area):
+        for key, box in self._tabs().items():
+            selected = self._page == key
+            if selected:
+                p.fillRect(box.adjusted(0, box.height()-3, 0, 0), ink("instrument.actual"))
+            label(p, box, self._name(self._pages[key]), "instrument.actual" if selected else "text.secondary",
+                  weight="semibold" if selected else "regular")
+        if self._page == "ELEC":
+            self._power_network(p)
+        info = self._info_box
+        p.fillRect(info, ink("bg.muted"))
+        lines = self._information()
+        note = self._faults()
+        if self.width() < 682:
+            text = ["   ".join(lines[:3]), note or "   ".join(lines[3:])]
+            if self._inspect:
+                text = ["   ".join(lines[:3]), "   ".join(lines[3:]), self._origin(), note]
+        else:
+            text = lines[:max(2, int(info.height()/34)-2)]
+            if (self._inspect or self._source(self._pages[self._page])) and self._origin() not in text:
+                text.append(self._origin())
+            if note:
+                text.append(note)
+        step = min(46, (info.height()-8)/len(text))
+        for i, item in enumerate(text):
+            box = QRectF(info.x()+10, info.y()+4+i*step, info.width()-20, step)
+            role = "instrument.actual" if i == 0 else "warning" if item and item == note else "text.primary"
+            label(p, box, item, role, "title.md" if i == 0 and step >= 34 else "md",
+                  weight="semibold" if i == 0 else "regular", align=Qt.AlignLeft)

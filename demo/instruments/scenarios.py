@@ -302,4 +302,10 @@ def alternatives(code, initial):
     if code == "C07":
         return (("源时刻缺测", {"events": [dict(initial["events"][1], source_at=None)]}),
                 ("重排记录", {"events": list(reversed(initial["events"]))}))
+    if code == "B09":
+        return (("一号电源电压缺测", {"electric": dict(initial["electric"], volts=[None, 115]), "focus": "G1",
+                              "faults": ["G1:缺少电压输入"]}),
+                ("液压隔离反馈缺失", {"page": "HYD", "focus": "B", "faults": ["B:阀位未知"],
+                                     "hydraulic": dict(initial["hydraulic"], valve=["OPEN", None])}),
+                ("查看飞控", {"page": "FCTL", "focus": "ELEV", "faults": []}))
     return ()
