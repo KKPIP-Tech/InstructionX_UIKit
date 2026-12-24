@@ -1988,7 +1988,8 @@ class EchoSounder(sonar.SonarHistory):
     def _raster(self,p):
         data = self._scan
         box = self._box()
-        data.image(p,box,self.devicePixelRatioF(),self._window())
+        dpr = self.devicePixelRatioF()
+        data.section(box, dpr, self._window()).paint(p, dpr)
         if data.levels is None:
             with clipped(p,box):
                 prev = None
@@ -3395,7 +3396,8 @@ class ForwardSonar(sonar.SonarHistory):
         return self._header()+"   "+self._info()
 
     def _raster(self, p):
-        self._scan.image(p, self._box(), self.devicePixelRatioF())
+        dpr = self.devicePixelRatioF()
+        self._scan.section(self._box(), dpr).paint(p, dpr)
 
     def _draw(self, p, area):
         box, data = self._box(), self._scan
@@ -3586,12 +3588,11 @@ class SideScanSonar(sonar.SonarHistory):
                                           self._info())))
 
     def _raster(self, p):
-        amber = ("instrument.scope", "instrument.ground", "instrument.echo.2",
-                 "instrument.draft", "instrument.airframe")
-        palette = amber if self._config["palette"] == "amber" else None
+        palette = sonar.AMBER if self._config["palette"] == "amber" else None
+        dpr = self.devicePixelRatioF()
         for side, box in self._boxes().items():
             if side in self._scan.sides:
-                self._scan.image(p, box, self.devicePixelRatioF(), side, self._config["time_axis"] == "down", palette)
+                self._scan.section(box, dpr, side, self._config["time_axis"] == "down", palette).paint(p, dpr)
             else:
                 p.fillRect(box, ink("bg.muted"))
                 label(p, box, self._text("scan_"+side+"_gap"), "text.secondary", weight="medium")
