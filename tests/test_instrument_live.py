@@ -360,7 +360,62 @@ def check_state_channels():
     delete(page)
 
 
+def verify_layers(ids):
+    from demo.instruments.overlays import MOUNTS, sections_for
+    from InstructionX_UIKit.components import ComboBox
+
+    names = {MOUNTS[code][2]: code for code in ids.split()}
+    for host in dict.fromkeys(MOUNTS[code][0] for code in ids.split()):
+        for section in sections_for(host):
+            if (code := names.get(section.instrument_anchor)) is None:
+                delete(section)
+                continue
+            live = section.live
+            view = live.view
+            layer = view.layers()[-1]
+            section.resize(816, 804)
+            section.setAttribute(Qt.WA_ShowWithoutActivating)
+            section.setWindowFlag(Qt.WindowStaysOnBottomHint)
+            section.show()
+            wait_for_scene(lambda: live.seconds > 0, code+" 图层开始运行")
+            live.pause()
+            first = None
+            changed = False
+            for t in (0., 1., 3., 4., 7., 9., 16., 21., 3600.):
+                if (packet := live._build(t)) is not None:
+                    live._publish(packet)
+                image = view.grab().toImage()
+                assert not image.isNull()
+                if first is None:
+                    first = image
+                changed |= first != image
+                if code == "A21":
+                    assert layer.data()["current"]+1000 == view.frame()["baro_altitude"]["altitude"]
+                    assert layer.data()["reached"] == (layer.data()["current"] <= 200)
+                if code == "C10":
+                    rows = layer.data()["channels"]
+                    assert rows[2]["value"] is None and rows[3]["value"] == 0
+                if code == "A08":
+                    assert all(view.data()[k] == layer.data()[k] for k in ("pitch", "roll"))
+            assert changed, (code, "附属图层画面未变化")
+            if (choice := section.findChild(ComboBox)) is not None:
+                choice.setCurrentIndex(1)
+                assert live.manual
+                live.toggle.click()
+                assert live.running and choice.currentIndex() == 0
+            section.hide()
+            assert not live._timer.isActive()
+            delete(section)
+            QApplication.processEvents()
+    print("[通过]", len(names), "项附属图层与宿主联动、手动接管和恢复")
+
+
+def check_flight_layers():
+    verify_layers("A08 A13 A18 A21 C08 C10 R07")
+
+
 def main():
+    check_flight_layers()
     check_state_channels()
     check_navigation_channels()
     check_marine_channels()
