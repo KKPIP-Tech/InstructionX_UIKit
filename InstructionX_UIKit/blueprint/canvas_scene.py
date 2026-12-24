@@ -607,7 +607,7 @@ def _node_content(commands, widget):
     commands.append(("fill", path, QColor(T("color.bg.elevated"))))
     commands.append(("fill", band, QColor(accent)))
     _stroke(commands, divider, QColor(T("color.border")))
-    _text(commands, node.title, QRectF(PAD_X, 0.0, width - 2 * PAD_X - 24.0, TITLE_H),
+    _text(commands, widget._display_title(), QRectF(PAD_X, 0.0, width - 2 * PAD_X - 24.0, TITLE_H),
           widget._title_font(), _text_on(accent), QCanvasPainter.TextAlign.Left,
           QCanvasPainter.TextBaseline.Middle)
     if status == "done":
@@ -637,7 +637,7 @@ def _node_content(commands, widget):
         _circle(commands, center, PIN_DOT_R, fill=color, pin=True)
         if pin.multi:
             _circle(commands, center, PIN_DOT_R + 3.0, stroke=color, width=1.4)
-        _text(commands, pin.name,
+        _text(commands, widget._pin_label(pin),
               QRectF(center.x() + 10.0, center.y() - PIN_ROW_H / 2, width / 2, PIN_ROW_H),
               pin_font, QColor(T("color.text.secondary")), QCanvasPainter.TextAlign.Left,
               QCanvasPainter.TextBaseline.Middle)
@@ -647,7 +647,7 @@ def _node_content(commands, widget):
         _circle(commands, center, PIN_DOT_R, fill=color, pin=True)
         if pin.multi:
             _circle(commands, center, PIN_DOT_R + 3.0, stroke=color, width=1.4)
-        _text(commands, pin.name,
+        _text(commands, widget._pin_label(pin),
               QRectF(center.x() - 10.0 - width / 2, center.y() - PIN_ROW_H / 2,
                      width / 2, PIN_ROW_H),
               pin_font, QColor(T("color.text.secondary")), QCanvasPainter.TextAlign.Right,

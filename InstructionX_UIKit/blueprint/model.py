@@ -27,6 +27,7 @@ import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 
+from ..i18n import text_value
 from PySide6.QtCore import QObject, QPointF, QSizeF, Signal
 
 #: 本模块日志器（库自包含，统一走标准库 logging）
@@ -114,7 +115,7 @@ class Pin:
         """序列化为 JSON 友好字典。"""
         return {
             "id": self.id,
-            "name": self.name,
+            "name": str(self.name),
             "direction": self.direction.value,
             "data_type": self.data_type,
             "multi": self.multi,
@@ -233,7 +234,7 @@ class BlueprintNode(QObject):
         super().__init__(parent)
         self.id = node_id or _new_id()
         self.type_name = str(type_name)
-        self.title = str(title)
+        self.title = text_value(title)
         self.pos = QPointF(0.0, 0.0)
         self.size = QSizeF(180.0, 80.0)
         self.inputs = []
@@ -277,7 +278,7 @@ class BlueprintNode(QObject):
         直接赋值 ``node.title = ...`` 不发射信号、界面不重排，绕过本
         方法时需手动 ``node.changed.emit()``。
         """
-        self.title = str(title)
+        self.title = text_value(title)
         self.changed.emit()
 
     def set_properties(self, properties: dict) -> None:
@@ -342,7 +343,7 @@ class BlueprintNode(QObject):
         return {
             "id": self.id,
             "type_name": self.type_name,
-            "title": self.title,
+            "title": str(self.title),
             "pos": [self.pos.x(), self.pos.y()],
             "size": [self.size.width(), self.size.height()],
             "accent": self.accent,

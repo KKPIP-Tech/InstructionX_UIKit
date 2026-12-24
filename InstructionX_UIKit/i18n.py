@@ -110,6 +110,11 @@ def translate(key: str, *, root: QObject | None = None, **fields) -> str:
     return tr(root, key, **fields)
 
 
+def text_value(value):
+    """保持默认值标记，其他输入仍按原有 str 转换规则处理。"""
+    return value if isinstance(value, _DefaultText) else str(value)
+
+
 def localized_default(obj, key):
     """供内置补全项等字符串数据使用，保留窗口重新解析默认文案的能力。"""
     return _DefaultText(key, tr(obj, key))
