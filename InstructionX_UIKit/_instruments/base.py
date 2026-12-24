@@ -261,6 +261,7 @@ class Instrument(QWidget):
     def on_ui_deactivated(self):
         """页面休眠时暂停计时，不积压绘制任务。"""
         self._active = False
+        self._static.clear()
         self._expiry.stop()
 
     def on_ui_activated(self):
@@ -269,6 +270,7 @@ class Instrument(QWidget):
         self.refresh_data()
 
     def _suspend(self):
+        self._static.clear()
         self._expiry.stop()
 
     def _restore(self):

@@ -174,6 +174,37 @@ class StaticLayer:
     def clear(self):
         self._key = self._pixmap = None
 
+    def base(self, p, widget, geometry_key, render):
+        """缓存从不透明底色开始绘制的表盘。保留子控件在设备像素内的小数偏移。"""
+        t = p.deviceTransform()
+        dpr = widget.devicePixelRatioF()
+        if (not widget.isEnabled() or p.opacity() != 1 or t.m11() != dpr or t.m22() != dpr
+                or t.m12() or t.m21() or not t.isAffine() or not widget._running()):
+            render(p)
+            return
+        dx, dy = t.dx() % 1, t.dy() % 1
+        key = ("base", geometry_key, widget.size(), dpr, dx, dy, T("color.bg.base"),
+               widget.font().key(), widget.property("density"), widget.layoutDirection(), widget.logicalDpiY())
+        if self._key != key:
+            self.clear()
+            width = ceil(widget.width()*dpr+dx)
+            height = ceil(widget.height()*dpr+dy)
+            if width*height > 4096*2160:
+                render(p)
+                return
+            pixmap = QPixmap(width, height)
+            if pixmap.isNull():
+                render(p)
+                return
+            pixmap.setDevicePixelRatio(dpr)
+            pixmap.fill(ink("bg.base"))
+            with QPainter(pixmap) as painter:
+                painter.setRenderHints(p.renderHints())
+                painter.translate(dx/dpr, dy/dpr)
+                render(painter)
+            self._key, self._pixmap = key, pixmap
+        p.drawPixmap(QPointF(-dx/dpr, -dy/dpr), self._pixmap)
+
     def draw(self, p, widget, geometry_key, render):
         dpr = widget.devicePixelRatioF()
         w, h = widget.width(), widget.height()

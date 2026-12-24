@@ -281,6 +281,10 @@ class Airspeed(VariantHost, DataInstrument):
         r = min(face.width(), face.height()) / 2 - 8
         if r < 10:
             return
+        self._static.base(p, self, self._band, lambda painter: self._dial(painter, c, r, upper, bands))
+        self._needle(p, c, r, speed, value, rect, face, bands)
+
+    def _dial(self, p, c, r, upper, bands):
         p.setPen(pen("border.strong"))
         p.setBrush(ink("bg.muted"))
         p.drawEllipse(disc(c, r+4))
@@ -297,6 +301,8 @@ class Airspeed(VariantHost, DataInstrument):
                 p.drawLine(polar(c, r-13, start), polar(c, r+4, start))
             else:
                 arc(p, c, r-5*(i % 2), start, stop-start, role, 5 if self._band == i else 3)
+
+    def _needle(self, p, c, r, speed, value, rect, face, bands):
         if speed is not None:
             p.setPen(pen("instrument.actual", 3))
             p.drawLine(c, polar(c, r*.87, self._angle(speed)))
