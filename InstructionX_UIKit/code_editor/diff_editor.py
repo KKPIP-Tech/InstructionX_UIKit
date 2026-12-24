@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text, default_text, resolve, tr, watch
 from ..components.button import Button
 from ..components.segmented import SegmentedControl
 from ..icons import get_icon
@@ -793,8 +794,8 @@ class DiffEditor(QWidget):
         self._old_lines = []
         self._new_lines = []
         self._language = "plain"
-        self._old_title = "原始"
-        self._new_title = "修改后"
+        self._old_title = default_text("diff.old")
+        self._new_title = default_text("diff.new")
         self._hunks = []
         self._current = -1
         self._adds = 0
@@ -817,14 +818,15 @@ class DiffEditor(QWidget):
         self._hatch_brush = None     # hatch 纹理画刷（按主题缓存）
 
         # -- 工具行 ------------------------------------------------------
-        self._btn_prev = Button("↑ 上一个", size="sm")
-        self._btn_next = Button("下一个 ↓", size="sm")
+        self._btn_prev = Button(size="sm", parent=self)
+        self._btn_next = Button(size="sm", parent=self)
+        bind_text(self._btn_prev, "diff.previous")
+        bind_text(self._btn_next, "diff.next")
         self._btn_prev.clicked.connect(self.prev_hunk)
         self._btn_next.clicked.connect(self.next_hunk)
-        self._hunk_label = QLabel("0/0")
-        self._stats_label = QLabel("+0 −0")
-        self._seg = SegmentedControl(["并排", "内联", "自动"], current=0,
-                                     size="sm")
+        self._hunk_label = QLabel(self)
+        self._stats_label = QLabel(self)
+        self._seg = SegmentedControl(size="sm", parent=self)
         self._seg.currentChanged.connect(self._on_seg_changed)
 
         bar = QHBoxLayout()
@@ -905,6 +907,8 @@ class DiffEditor(QWidget):
 
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self._refresh_style()
+        self._retranslate()
+        watch(self)
 
     # ------------------------------------------------------------------
     # 构建辅助
@@ -937,8 +941,8 @@ class DiffEditor(QWidget):
     # ------------------------------------------------------------------
     def set_documents(self, old_text: str, new_text: str,
                       language: str = "plain",
-                      old_title: str = "原始",
-                      new_title: str = "修改后") -> None:
+                      old_title: str = default_text("diff.old"),
+                      new_title: str = default_text("diff.new")) -> None:
         """设置对比文档并重建 diff 视图（并排与内联两页均渲染）。"""
         self.cancel_load()
         self._old_lines = old_text.split("\n")
@@ -950,8 +954,8 @@ class DiffEditor(QWidget):
         self._rebuild()
 
     def set_documents_async(self, old_text: str, new_text: str,
-                            language: str = "plain", old_title: str = "原始",
-                            new_title: str = "修改后") -> None:
+                            language: str = "plain", old_title: str = default_text("diff.old"),
+                            new_title: str = default_text("diff.new")) -> None:
         """分批准备两种视图。完成前可查看旧对比，再次提交会取消上次请求。"""
         if not isinstance(old_text, str) or not isinstance(new_text, str):
             raise TypeError("新旧文档必须为字符串")
@@ -1061,12 +1065,24 @@ class DiffEditor(QWidget):
                 editor.set_text(column.text)
         self._finish_rebuild()
 
+    def _retranslate(self):
+        # 只改视图文字，保留当前位置、回滚记录和三份文档。
+        labels = [tr(self, "diff.side"), tr(self, "diff.inline"), tr(self, "diff.auto")]
+        self._seg.set_items(labels, emit=False)
+        index = {_VIEW_SIDE: 0, _VIEW_INLINE: 1, "auto": 2}[self._mode]
+        self._seg.set_current(index, animate=False, emit=False)
+        self._update_titles()
+        self._update_hunk_label()
+
+    def _update_titles(self):
+        self._title_left.setText(resolve(self, self._old_title))
+        self._title_right.setText(resolve(self, self._new_title))
+        self._badge_left.setText(tr(self, "diff.removed", count=self._dels))
+        self._badge_right.setText(tr(self, "diff.added", count=self._adds))
+        self._stats_label.setText(tr(self, "diff.stats", added=self._adds, removed=self._dels))
+
     def _finish_rebuild(self):
-        self._title_left.setText(self._old_title)
-        self._title_right.setText(self._new_title)
-        self._badge_left.setText(f"−{self._dels}")
-        self._badge_right.setText(f"+{self._adds}")
-        self._stats_label.setText(f"+{self._adds} −{self._dels}")
+        self._update_titles()
 
         self._view_versions = self._document_versions()
         self._refresh_backgrounds()
@@ -1815,8 +1831,8 @@ class DiffEditor(QWidget):
 
     def _update_hunk_label(self) -> None:
         total = len(self._hunks)
-        self._hunk_label.setText(
-            f"{self._current + 1}/{total}" if total else "0/0")
+        self._hunk_label.setText(tr(self, "diff.count", current=self._current + 1 if total else 0,
+                                    total=total))
 
     # ------------------------------------------------------------------
     # 模式切换
