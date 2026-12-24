@@ -67,6 +67,7 @@ from .marine_instruments import HeadingSourceMonitor
 from .situational_displays import VerticalProfile
 from .situational_displays import AviationMapView
 from .situational_displays import NauticalChartView
+from .situational_displays import ChartCoverage
 from .alert import Alert
 from .situational_displays import DatalinkWeatherLayer
 from .situational_displays import TerrainAwareness

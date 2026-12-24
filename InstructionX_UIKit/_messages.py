@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R15": ("海图覆盖与版本", "Chart coverage and edition"),
+    "instrument.R15.cell_id": ("图幅号", "Cell id"),
+    "instrument.R15.edition": ("版次", "Edition"),
+    "instrument.R15.updated": ("更新日期", "Updated"),
+    "instrument.R15.compiled_scale": ("编图比例", "Compiled scale"),
+    "instrument.R15.view_scale": ("显示比例", "View scale"),
+    "instrument.R15.coverage": ("覆盖状态", "Coverage"),
+    "instrument.chart_removed": ("图层已移除", "Layer removed"),
+    "instrument.R15.cells": ("图幅分区", "Chart cells"),
     "instrument.R14": ("电子海图视口", "Nautical chart viewport"),
     "instrument.R14.surface_id": ("图源", "Surface id"),
     "instrument.R14.center": ("中心", "Center"),

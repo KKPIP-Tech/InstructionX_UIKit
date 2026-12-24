@@ -1186,3 +1186,181 @@ class NauticalChartView(MapView):
             p.drawLine(QPointF(xx,y),QPointF(xx,y-4))
         label(p,QRectF(x-max(length,88),y-24,max(length,88),20),
               f"{value:g} "+self._text("unit.range","NM"),"text.primary","sm")
+
+
+class ChartCoverage(DataInstrument):
+    """对比图幅版次和显示比例。可附上按实际视口分区的图幅号矩阵，空字符串代表缺图。"""
+
+    cell_selected = Signal(str,arguments=["cell_id"])
+    _title = "R15"
+    _fields = {"cell_id":"str","edition":"str","updated":"datetime","compiled_scale":"int",
+               "view_scale":"int","coverage":"str","cells":"str[][]?"}
+    _defaults = {"show_revision":True,"warn_overscale":True}
+    _preferred = (612,290)
+    _minimum = (240,196)
+
+    def __init__(self,parent=None,*,clock=None):
+        self._cells = ()
+        self._cursor = self._pending_cell = None
+        super().__init__(parent,clock=clock)
+
+    def is_overscale(self) -> bool:
+        """在两档比例尺同为有效正数且显示比例大于编图比例时返回真。"""
+        a = self._value("compiled_scale",trusted=True)
+        b = self._value("view_scale",trusted=True)
+        return a is not None and b is not None and 0<b<a
+
+    def _status(self):
+        raw = self._value("coverage",trusted=True)
+        if not raw:
+            return self._text(self.quality("coverage") if raw is None else "invalid")
+        key = {"ok":"map_ok","full":"map_ok","partial":"map_partial","uncovered":"no_chart",
+               "none":"no_chart","missing":"no_chart","removed":"chart_removed","stale":"stale",
+               "no_license":"no_license","waiting":"waiting","overscale":"map_overscale"}.get(raw)
+        return self._text(key) if key else raw
+
+    def _warning(self):
+        if self._pending_cell:
+            return self._text("waiting")+" · "+self._pending_cell
+        if any((self._value(k,trusted=True) or 0)<=0 for k in ("view_scale","compiled_scale")):
+            return self._text("chart_scale_error")
+        if self.is_overscale() and self._config["warn_overscale"]:
+            return self._text("map_overscale")
+        return ""
+
+    def _format(self,field):
+        if field in ("view_scale","compiled_scale"):
+            value = self._value(field,trusted=True)
+            return f"1 ∶ {value:,}".replace(","," ") if value and value>0 else self._text("blank")
+        if field=="coverage":
+            return self._status()
+        return super()._format(field)
+
+    def _changed(self,previous):
+        cells = self._value("cells",trusted=True)
+        if (not isinstance(cells,tuple) or not cells or not isinstance(cells[0],tuple)
+                or not cells[0] or any(not isinstance(row,tuple) or len(row)!=len(cells[0])
+                or not all(isinstance(name,str) for name in row) for row in cells)
+                or self._value("coverage",trusted=True) not in ("ok","partial","full","overscale")):
+            cells = ()
+        self._cells = cells
+        self._cursor = self._value("cell_id",trusted=True)
+        self._pending_cell = None
+        self._details = False
+        self._accessible()
+
+    def _options(self):
+        return tuple(dict.fromkeys(v for v in
+                      (self._value("cell_id",trusted=True),*(key for row in self._cells for key in row)) if v))
+
+    def _select(self,key):
+        if not key or key==self._pending_cell:
+            return
+        self._cursor = key
+        self._details = key==self._value("cell_id",trusted=True)
+        self._pending_cell = None if self._details else key
+        self._accessible()
+        self.update()
+        self.cell_selected.emit(key)
+
+    def keyPressEvent(self,event):
+        key = event.key()
+        if not self._details:
+            options = self._options()
+            if key in (Qt.Key_Left,Qt.Key_Up,Qt.Key_Right,Qt.Key_Down) and options:
+                i = options.index(self._cursor) if self._cursor in options else 0
+                self._cursor = options[(i+(1 if key in (Qt.Key_Right,Qt.Key_Down) else -1))%len(options)]
+                self._accessible()
+                self.update()
+                return
+            if key in (Qt.Key_Return,Qt.Key_Enter) and self._cursor and not event.isAutoRepeat():
+                self._select(self._cursor)
+                return
+            if key==Qt.Key_Escape:
+                self._pending_cell = None
+                self._cursor = self._value("cell_id",trusted=True)
+                self._accessible()
+                self.update()
+                return
+        super().keyPressEvent(event)
+
+    def _layout(self):
+        area = QRectF(self.rect()).adjusted(12,10,-12,-10)
+        width = 0 if self.width()<480 else area.width()*.53
+        return (QRectF(area.x(),area.y(),width,area.height()),
+                area.adjusted(width+(16 if width else 0),0,0,0))
+
+    def _boxes(self,field):
+        if field.isEmpty() or not self._cells:
+            return
+        w,h = field.width()/len(self._cells[0]),field.height()/len(self._cells)
+        for r,row in enumerate(self._cells):
+            for c,key in enumerate(row):
+                yield QRectF(field.x()+c*w,field.y()+r*h,w,h),key
+
+    def mouseReleaseEvent(self,event):
+        if event.button()==Qt.LeftButton and not self._details:
+            field,side = self._layout()
+            if side.contains(event.position()) and self._value("cell_id",trusted=True):
+                self._select(self._value("cell_id",trusted=True))
+                return
+            for rect,key in self._boxes(field):
+                if key and rect.contains(event.position()):
+                    self._select(key)
+                    return
+        super().mouseReleaseEvent(event)
+
+    def _summary(self):
+        return " · ".join(filter(None,(self._cursor,self._warning(),super()._summary())))
+
+    def _draw(self,p,area):
+        from PySide6.QtGui import QBrush
+        field,side = self._layout()
+        if not field.isEmpty():
+            p.fillRect(field,ink("bg.muted"))
+            pattern = QBrush(ink("instrument.uncovered",.72),Qt.BDiagPattern)
+            if not self._cells:
+                if self._value("coverage") in ("none","missing","uncovered","removed","partial"):
+                    p.fillRect(field,pattern)
+                box = QRectF(field.x(),field.center().y()-18,field.width(),36)
+                p.fillRect(box,ink("bg.elevated"))
+                label(p,box,self._status(),weight="medium")
+            for rect,key in self._boxes(field):
+                active = key and key==self._value("cell_id",trusted=True)
+                selected = key and key==self._cursor
+                role = "instrument.selected" if selected else "instrument.actual" if active else "text.secondary"
+                box = rect.adjusted(2,2,-2,-2)
+                if box.isEmpty():
+                    continue
+                p.fillRect(box,ink("instrument.scope" if active else "bg.elevated") if key else pattern)
+                p.setBrush(Qt.NoBrush)
+                p.setPen(pen(role,2 if selected else 1))
+                p.drawRect(box)
+                if box.height()>=26:
+                    mid = QRectF(box.x()+3,box.center().y()-13,box.width()-6,26)
+                    if not key:
+                        p.fillRect(mid,ink("bg.elevated"))
+                    label(p,mid,key or self._text("no_chart"),role,"md",weight="semibold")
+        title = self._format("cell_id")
+        if self._config["show_revision"]:
+            title += "   ·   "+self._name("edition")+" "+self._format("edition")
+        if field.isEmpty() and self._cursor and self._cursor!=self._value("cell_id"):
+            title = self._cursor+"   ·   "+title
+        rows = [("title",title),("status",self._status())]
+        if self._warning():
+            rows.append(("warning",self._warning()))
+        for key in ("compiled_scale","view_scale"):
+            rows.append((key,self._format(key)))
+        if side.height()>210 and self._config["show_revision"]:
+            rows.append(("updated",self._format("updated").split("T")[0]))
+        h = side.height()/len(rows)
+        for i,(key,value) in enumerate(rows):
+            row = QRectF(side.x(),side.y()+i*h,side.width(),h)
+            if key in self._fields:
+                label(p,QRectF(row.x(),row.y(),row.width()*.39,h),self._name(key),"text.secondary","sm",
+                      align=Qt.AlignLeft)
+                label(p,row.adjusted(row.width()*.39,0,0,0),value,"text.primary","md",align=Qt.AlignRight,
+                      weight="medium")
+            else:
+                role = "instrument.draft" if key=="warning" else "text.primary" if key=="title" else "instrument.actual"
+                label(p,row,value,role,"title.sm" if key=="title" else "md",align=Qt.AlignLeft,weight="semibold")

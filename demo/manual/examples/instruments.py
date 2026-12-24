@@ -1232,3 +1232,21 @@ def nautical_chart_view():
                              route=[(37.695,-122.412),(37.789,-122.354),(37.846,-122.329),
                                     (37.898,-122.402),(37.82,-122.493),(37.818,-122.62)]))
     return view
+
+
+def chart_coverage():
+    """对照当前视口与可用海图的编绘比例尺、版本、更新日期和覆盖范围。
+
+    点当前图幅或回车查看来源和更新日期。按方向键切换光标，回车请求新图幅。用下方场景模拟图源回填。
+
+    版次与图幅号均为模拟元数据，空白斜纹表示无覆盖。切换比例不增加资料精度。
+    """
+    from datetime import datetime,timezone
+    from InstructionX_UIKit.components import ChartCoverage,DataMap,FrameMeta
+
+    view = ChartCoverage()
+    view.resize(624,282)
+    view.set_data(DataMap(cell_id="D-24", edition="03", updated=datetime(2026,4,18,8,tzinfo=timezone.utc),
+                          compiled_scale=500000, view_scale=250000, coverage="partial",
+                          cells=[["D-23","D-24"],["D-35",""]],meta=FrameMeta(source="SIM")))
+    return view
