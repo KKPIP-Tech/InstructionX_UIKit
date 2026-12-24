@@ -34,8 +34,8 @@ class EchoLayer:
     backdrop: QImage | None = None
 
 
-def _shader(suffix):
-    binary = Path(__file__).with_name("shaders") / ("echo." + suffix + ".qsb")
+def _shader(suffix, name="echo"):
+    binary = Path(__file__).with_name("shaders") / (name + "." + suffix + ".qsb")
     shader = QShader.fromSerialized(binary.read_bytes())
     if not shader.isValid():
         raise ValueError(f"无效的回波着色器 {suffix}")
@@ -63,6 +63,8 @@ def _params(layer, size, ratio, up, enabled):
 
 class _Resources:
     """每个视口持有一组设备资源。改变网格大小后重新绑定纹理。"""
+
+    fragment = "echo"
 
     def __init__(self):
         self.device = self.pipeline = self.bindings = self.uniform = None
@@ -111,7 +113,7 @@ class _Resources:
         pipeline = self.pipeline = device.newGraphicsPipeline()
         pipeline.setShaderStages([
             QRhiShaderStage(QRhiShaderStage.Type.Vertex, _shader("vert")),
-            QRhiShaderStage(QRhiShaderStage.Type.Fragment, _shader("frag")),
+            QRhiShaderStage(QRhiShaderStage.Type.Fragment, _shader("frag", self.fragment)),
         ])
         pipeline.setVertexInputLayout(layout)
         pipeline.setTopology(QRhiGraphicsPipeline.Topology.Triangles)
@@ -124,12 +126,17 @@ class _Resources:
 
     def prepare(self, device, target, layer, ratio, enabled):
         grid = layer.grid
-        shape = QSize(grid.cols, grid.rows)
         image = layer.backdrop
         if image is not None and image.size() != target.pixelSize():
             raise RuntimeError("回波底图与窗口像素尺寸不同")
-        created = self.setup(device, target, shape, image.size() if image is not None else QSize(1, 1))
         params = _params(layer, target.pixelSize(), ratio, device.isYUpInNDC(), enabled)
+        return self._upload(device, target, grid, grid.cells, image, params)
+
+    def _upload(self, device, target, source, cells, image, params):
+        """上传单通道观测矩阵和可选的辅助纹理，以快照身份复用已提交的矩阵。"""
+        rows, cols = cells.shape
+        shape = QSize(cols, rows)
+        created = self.setup(device, target, shape, image.size() if image is not None else QSize(1, 1))
         changes = device.nextResourceUpdateBatch()
         try:
             if created:
@@ -142,12 +149,12 @@ class _Resources:
                 blank = QImage(1, 1, QImage.Format_RGBA8888)
                 blank.fill(Qt.transparent)
                 changes.uploadTexture(self.backdrop, blank)
-            if self.uploaded is not grid:
-                pixels = QRhiTextureSubresourceUploadDescription(grid.cells.tobytes())
+            if self.uploaded is not source:
+                pixels = QRhiTextureSubresourceUploadDescription(cells.tobytes())
                 pixels.setSourceSize(shape)
-                pixels.setDataStride(grid.cols)
+                pixels.setDataStride(cols)
                 changes.uploadTexture(self.texture, QRhiTextureUploadEntry(0, 0, pixels))
-                self.uploaded = grid
+                self.uploaded = source
             return changes
         except Exception:
             changes.release()
@@ -158,10 +165,11 @@ class EchoSurface(QRhiWidget):
     """普通控件仍处理焦点、手势和读屏。回波视口只负责一层原生纹理。"""
 
     failed = Signal(str)
+    _resources = _Resources
 
     def __init__(self, parent):
         super().__init__(parent)
-        self._state = _Resources()
+        self._state = self._resources()
         self._sync = SurfaceUpdate(self)
         self._failed = False
         self.destroyed.connect(self._state.release)
