@@ -3805,10 +3805,34 @@ class RotorcraftDisplay(AxisSelection, Composite):
         values.extend(" ".join(self._power(key)[:2]) for key in self._axes)
         return " · ".join((*values, self._source_line()))
 
-    def _draw_face(self, p):
+    def _update_data(self):
+        # 子表均已同步后再计算漂移矢量与读数区，避免中间态触发整窗重画。
+        if self._updating_parts:
+            return
         box = self._face
-        c = box.center()
-        r = max(6., min(box.width()*.5-36, box.height()*.5-26))
+        if min(box.width(), box.height()) < 280 or self._side.height() < 360:
+            self._update_marks(None)
+            return
+        c, r = self._geometry_dial()
+        point, _ = self._drift()
+        end = c
+        if point is not None:
+            speed = hypot(point.x(), point.y())
+            end = c + point*(r/max(speed, self._config["drift_span"]))
+        pad = max(10, r*.08+2)
+        regions = [QRectF(c, end).normalized().adjusted(-pad, -pad, pad, pad),
+                   box.adjusted(0, box.height()-28, 0, 2),
+                   self._side.adjusted(0, -2, 0, self._header+2-self._side.height()),
+                   self._side.adjusted(0, self._side.height()-30, 0, 2)]
+        for row in self._rows().values():
+            regions.append(QRectF(row.x()-2, row.center().y()-22, row.width()+4, 44))
+        self._update_marks((box, self._selected), *regions)
+
+    def _geometry_dial(self):
+        box = self._face
+        return box.center(), max(6., min(box.width()*.5-36, box.height()*.5-26))
+
+    def _dial(self, p, c, r):
         p.setPen(pen("instrument.grid", opacity=.7))
         p.setBrush(Qt.NoBrush)
         if self._config["show_rings"]:
@@ -3830,6 +3854,11 @@ class RotorcraftDisplay(AxisSelection, Composite):
         p.setBrush(ink("text.primary"))
         p.drawPolygon(QPolygonF([c+QPointF(x*s, y*s) for x, y in
                                 ((0, -.78), (.34, -.24), (.14, .45), (0, 1.6), (-.14, .45), (-.34, -.24))]))
+
+    def _draw_face(self, p):
+        box = self._face
+        c, r = self._geometry_dial()
+        self._static.base(p, self, box, lambda q: self._dial(q, c, r))
         point, state = self._drift()
         role = "instrument.actual" if state == "valid" else "instrument.draft"
         if point is not None:
