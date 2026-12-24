@@ -48,9 +48,65 @@ def check_sonar_pixels():
     print("[通过] 三类声呐共用栅格的 80 组全像素及掩码对照")
 
 
+def check_sonar_pick():
+    """按设备像素中心反查时深、前视与两舷矩阵。包括非等距轴和单侧缺失。"""
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import EchoSounder, ForwardSonar, SideScanSonar
+
+    clock = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    times = [clock+timedelta(seconds=t) for t in (1, 2, 3, 8, 9, 10)]
+    matrix = np.arange(24).reshape(4, 6) % 5
+    depth = [1, 2, 5, 12]
+    front, sound, both = ForwardSonar(), EchoSounder(), SideScanSonar()
+    front.set_echo_frame(dict(sensor="RX", ahead=[1, 3, 4, 15, 16, 31], depth=depth,
+                              covered=np.ones_like(matrix, bool), bins=matrix))
+    sound.set_echo_frame(dict(sensor="RX", at=times, datum="TX", depth=depth, strength=matrix,
+                              valid=[True, True, False, True, True, True]))
+    sound.set_config(window_s=11)
+    record = dict(times=times, port=matrix.T, starboard=matrix.T[:, :3], slant_range=17,
+                  valid=np.ones((6, 2), bool))
+    count = 0
+
+    def samples(section):
+        r = section.rect
+        assert len(section.columns) == r.width() and len(section.rows) == r.height()
+        for i in np.linspace(1, r.width()-2, 14, dtype=int):
+            for j in np.linspace(1, r.height()-2, 9, dtype=int):
+                p = QPointF((r.x()+int(i)+.5)/ratio, (r.y()+int(j)+.5)/ratio)
+                yield p, int(section.columns[i]), int(section.rows[j])
+
+    for w, h in ((953, 537), (440, 302), (391, 277)):
+        for v in (front, sound, both):
+            v.resize(w, h)
+        for ratio in (1., 1.25, 1.5, 2.):
+            for point, col, row in samples(front._scan.section(front._box(), ratio)):
+                front._pick(point)
+                assert front._selection == ((col, row) if min(col, row) >= 0 else (-1, -1))
+                count += 1
+            for point, col, row in samples(sound._scan.section(sound._box(), ratio, sound._window())):
+                sound._inspect(point)
+                sample = sound.selected_sample()
+                assert sample == ((col, depth[row]) if min(col, row) >= 0 else None)
+                count += 1
+            for axis in ("down", "up"):
+                both.set_config(time_axis=axis)
+                for packet in (record, dict(record, starboard=None)):
+                    both.set_echo_frame(packet)
+                    for side in both._scan.sides:
+                        both._switch(side)
+                        box = both._boxes()[side]
+                        section = both._scan.section(box, ratio, side, axis == "down", None)
+                        for point, col, row in samples(section):
+                            both._pick(point)
+                            assert both._selection == (side, None if row < 0 else row, col)
+                            count += 1
+    print("[通过]", count, "组声呐物理像素、缺口和原始坐标拾取")
+
+
 def main():
     app = QApplication([])
     check_sonar_pixels()
+    check_sonar_pick()
     frame = EchoGrid([[0, 1], [2, 3], [4, 0]], [[True, True]] * 3)
     for vertical in (False, True):
         view = PolarView(QPointF(140, 140), 110, 60, 90 if vertical else 0, False, -60, 60, vertical)
