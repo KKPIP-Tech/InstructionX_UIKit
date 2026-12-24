@@ -125,11 +125,19 @@ class Composite(PanelInstrument):
     def _after_sync(self):
         """全部子表更新后再同步联动选择和依赖子表的图层。"""
 
+    def _next_deadline(self):
+        # 复合页内的隐藏仪表不启动自己的定时器，最早过期时间逐级交给可见宿主。
+        pending = [self._channels.deadline]
+        for part in self._parts.values():
+            end = part._next_deadline() if isinstance(part, Composite) else part._channels.deadline
+            if end is not None:
+                pending.append(end)
+        return min((d for d in pending if d is not None), default=None)
+
     def _schedule(self,now):
         own = self._channels.deadline
         try:
-            pending = [own,*(part._channels.deadline for part in self._parts.values())]
-            self._channels.deadline = min((d for d in pending if d is not None),default=None)
+            self._channels.deadline = self._next_deadline()
             super()._schedule(now)
         finally:
             self._channels.deadline = own

@@ -2,6 +2,20 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B05": ("多功能显示 MFD", "Multi-function display"),
+    "instrument.B05.page": ("页面", "Page"),
+    "instrument.B05.layout": ("布局", "Layout"),
+    "instrument.B05.navigation": ("导航", "Navigation"),
+    "instrument.B05.engine": ("动力", "Engine"),
+    "instrument.B05.systems": ("系统", "Systems"),
+    "instrument.B05.alerts": ("告警", "Alerts"),
+    "instrument.mfd_engine": ("下一台", "Next engine"),
+    "instrument.mfd_next": ("下一项", "Next"),
+    "instrument.mfd_layers": ("交通图层", "Traffic"),
+    "instrument.mfd_back": ("返回", "Back"),
+    "instrument.mfd_split": ("分屏", "Split"),
+    "instrument.mfd_log": ("告警记录", "History"),
+    "instrument.mfd_reset": ("复位", "Reset"),
     "instrument.B09": ("飞机系统综览", "Aircraft systems display"),
     "instrument.B09.page": ("页面", "Page"),
     "instrument.B09.fuel": ("燃油", "Fuel"),

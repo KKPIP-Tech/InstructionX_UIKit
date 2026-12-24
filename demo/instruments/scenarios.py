@@ -308,4 +308,8 @@ def alternatives(code, initial):
                 ("液压隔离反馈缺失", {"page": "HYD", "focus": "B", "faults": ["B:阀位未知"],
                                      "hydraulic": dict(initial["hydraulic"], valve=["OPEN", None])}),
                 ("查看飞控", {"page": "FCTL", "focus": "ELEV", "faults": []}))
+    if code == "B05":
+        return (("动力单页", {"page": "ENG", "layout": "single"}),
+                ("系统分屏", {"page": "SYS"}), ("图源中断", {"navigation": None}),
+                ("公共告警失联", {"alerts": None}))
     return ()

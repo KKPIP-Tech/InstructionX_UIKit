@@ -468,7 +468,9 @@ class _NavigationMap(AviationMapView):
             p.setPen(pen("text.secondary",1.4))
             p.drawLine(polar(center,r,a),polar(center,r-(11 if mark%20==0 else 5),a))
             if not mark%(20 if r>=156 else 40) and abs(a)>9:
-                label(p,disc(polar(center,r+14,a),17),f"{mark:03d}","text.primary","sm")
+                point = polar(center, r+14, a)
+                point.setX(max(19, min(area.right()-19, point.x())))
+                label(p,disc(point,17),f"{mark:03d}","text.primary","sm")
         label(p,QRectF(center.x()-62,1,124,29),f"{round(angle)%360:03d}"+self._text("unit.deg","°")+" "+
               self._text("ref.T","T"),"instrument.actual","title.md",weight="semibold")
         foot = area.adjusted(10,area.height()-30,-10,-4)
@@ -1579,3 +1581,297 @@ class AircraftSystemsDisplay(Composite):
             role = "instrument.actual" if i == 0 else "warning" if item and item == note else "text.primary"
             label(p, box, item, role, "title.md" if i == 0 and step >= 34 else "md",
                   weight="semibold" if i == 0 else "regular", align=Qt.AlignLeft)
+
+
+class _AlertHistory(AlertList):
+    """多功能显示只查看事件。确认入口保留在独立的告警列表。"""
+
+    def _heading(self):
+        return self._text("mfd_log")+" · "+self._text("unit.UTC", "UTC")
+
+    def _sync_ack(self):
+        if self._ack is not None:
+            self._ack.hide()
+            self._ack.setEnabled(False)
+
+    def _draw_footer(self, p, box):
+        label(p, box, self._summary(), "text.secondary", "sm", align=Qt.AlignLeft)
+
+
+class MultiFunctionDisplay(Composite):
+    """多功能显示。各页独立保存导航缩放、系统焦点与设备选择，公共告警跨页可达。"""
+
+    page_changed = Signal(str, arguments=["key"])
+    _title = "B05"
+    _fields = {"page": "str", "layout": "str", "navigation": "B04?", "engine": "B08?", "systems": "B09?", "alerts": "C02"}
+    _parts_spec = {"navigation": NavigationDisplay, "engine": EngineAlertDisplay,
+                   "systems": AircraftSystemsDisplay, "alerts": _AlertHistory}
+    _pages = {"NAV": "navigation", "ENG": "engine", "SYS": "systems"}
+    _defaults = {"show_softkeys": True, "side_ratio": .32}
+    _limits = {"side_ratio": (.18, .5)}
+    _preferred = (1040, 504)
+    _minimum = (336, 418)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._page = "NAV"
+        self._alert_open = self._split = False
+        self._request = None
+        self._reset_range = None
+        super().__init__(parent, clock=clock)
+        for part in self._parts.values():
+            part.setFocusProxy(self)
+        self._parts["navigation"].waypoint_selected.connect(self._selection)
+        self._parts["engine"].instrument("engines").selection_changed.connect(self._selection)
+        self._parts["systems"].device_selected.connect(self._selection)
+        self._parts["alerts"].event_selected.connect(self._selection)
+
+    def _selection(self, key):
+        self._accessible()
+        self.update()
+
+    def set_provider(self, provider) -> None:
+        """接入外部导航底图服务，关闭导航页时自动取消该图面的请求。"""
+        self._parts["navigation"].set_provider(provider)
+
+    def active_page(self) -> str:
+        """当前主视图页键。告警记录展开时保留原页。"""
+        return self._page
+
+    def set_active_page(self, key: str) -> None:
+        """在 NAV、ENG 与 SYS 页之间切换，保留各页内部视图设置。"""
+        self._check_thread()
+        if key not in self._pages:
+            raise KeyError(key)
+        changed = self._page != key
+        self._page = key
+        self._alert_open = False
+        self._refresh_page()
+        if changed:
+            self.page_changed.emit(key)
+
+    def show_alerts(self, visible: bool = True) -> None:
+        """展开或收起只读公共告警记录，不提交确认请求。"""
+        self._check_thread()
+        self._alert_open = bool(visible)
+        self._refresh_page()
+
+    def _refresh_page(self):
+        self._layout_parts()
+        self._accessible()
+        self.update()
+
+    def _current_part(self):
+        return "alerts" if self._alert_open else self._pages[self._page]
+
+    def _after_sync(self):
+        page, layout = self._value("page", trusted=True), self._value("layout", trusted=True)
+        if self.frame() is None:
+            self._request = None
+            self._alert_open = self._split = False
+            self._reset_range = None
+        else:
+            if self._reset_range is None:
+                self._reset_range = self._parts["navigation"].config()["range_nm"]
+            if self._request is None or self._request[1] != layout:
+                self._split = layout == "split"
+            if page in self._pages and (self._request is None or self._request[0] != page):
+                self._page = page
+            self._request = (page, layout)
+        self._layout_parts()
+
+    def _layout_parts(self):
+        gap = T("layout.inline.gap")
+        body = QRectF(self.rect()).adjusted(gap, 50, -gap, -52 if self._config["show_softkeys"] else -gap)
+        active = self._current_part()
+        split = self._split and body.width() >= 728 and not self._alert_open
+        side = min(round(body.width()*self._config["side_ratio"]), body.width()-418) if split else 0
+        self._aside = QRectF(body.right()-side, body.top(), side, body.height())
+        main = body.adjusted(0, 0, -side-gap if side else 0, 0)
+        for name, part in self._parts.items():
+            show = name == active
+            if show:
+                part.setGeometry(main.toRect())
+            part.setVisible(show)
+
+    def _buttons(self):
+        gap = T("layout.inline.gap")
+        width = self.width()-2*gap
+        n = min(width*.37, 330)
+        w = (width-n-gap)/3
+        return {**{key: QRectF(gap+i*w, 5, w, 37) for i, key in enumerate(self._pages)},
+                "alerts": QRectF(self.width()-gap-n, 5, n, 37)}
+
+    def _softkeys(self):
+        if not self._config["show_softkeys"]:
+            return {}
+        context = {"navigation": ("mfd_layers", "range"), "engine": ("mfd_engine", "details"),
+                   "systems": ("mfd_next", "details"), "alerts": ("mfd_next", "mfd_back")}
+        actions = list(context[self._current_part()])
+        if self.width() >= 744 and not self._alert_open:
+            actions.append("mfd_split")
+        if not self._alert_open:
+            actions.append("mfd_log")
+        actions.append("mfd_reset")
+        gap = T("layout.inline.gap")
+        step = (self.width()-gap)/len(actions)
+        return {k: QRectF(gap+i*step, self.height()-46, step-gap, 38) for i, k in enumerate(actions)}
+
+    def _action(self, key):
+        part = self._parts[self._current_part()]
+        if key == "mfd_log":
+            self.show_alerts()
+        elif key == "mfd_back":
+            self.show_alerts(False)
+        elif key == "mfd_split":
+            self._split = not self._split
+        elif key == "mfd_layers":
+            part.set_config(show_traffic=not part.config()["show_traffic"])
+        elif key == "range":
+            if part.config()["range_nm"] <= part._limits["range_nm"][0]:
+                part.set_config(range_nm=self._reset_range or part._defaults["range_nm"])
+            else:
+                part._gain(-1)
+        elif key == "mfd_engine":
+            part.instrument("engines")._step(1)
+        elif key == "mfd_next":
+            if self._alert_open:
+                part._step(1)
+            else:
+                keys = tuple(part._pages)
+                part.set_active_page(keys[(keys.index(part.active_page())+1) % len(keys)])
+        elif key == "details":
+            if self._page == "SYS":
+                part._toggle_info()
+            else:
+                part._open_engine = None if part._open_engine else part.selected_engine()
+                part.update()
+        elif key == "mfd_reset":
+            if self._alert_open:
+                rows = part._ordered()
+                if rows:
+                    part.set_selected_id(rows[0])
+            elif self._page == "NAV":
+                part.set_config(range_nm=self._reset_range or part._defaults["range_nm"], show_traffic=True)
+                part._expanded = False
+                part._select(None)
+                part._layout_parts()
+            elif self._page == "ENG":
+                part._open_engine = part._open_event = None
+                part.update()
+            else:
+                if part._inspect:
+                    part._toggle_info()
+                page = part._value("page", trusted=True)
+                if page in part._pages:
+                    part.set_active_page(page)
+        self._refresh_page()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.MouseButtonPress:
+            self.setFocus(Qt.MouseFocusReason)
+        return super().eventFilter(obj, event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, box in self._buttons().items():
+                if box.contains(event.position()):
+                    if key == "alerts":
+                        self.show_alerts(not self._alert_open)
+                    else:
+                        self.set_active_page(key)
+                    return
+            for key, box in self._softkeys().items():
+                if box.contains(event.position()):
+                    self._action(key)
+                    return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Left, Qt.Key_Right) and not event.modifiers():
+            keys = tuple(self._pages)
+            step = 1 if key == Qt.Key_Right else -1
+            self.set_active_page(keys[(keys.index(self._page)+step) % len(keys)])
+        elif (key == Qt.Key_A and not event.modifiers()) or (key == Qt.Key_Escape and self._alert_open):
+            self.show_alerts(not self._alert_open)
+        elif Qt.Key_F1 <= key <= Qt.Key_F5 and key-Qt.Key_F1 < len(self._softkeys()):
+            self._action(tuple(self._softkeys())[key-Qt.Key_F1])
+        elif key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Plus, Qt.Key_Minus, Qt.Key_Equal, Qt.Key_Enter,
+                     Qt.Key_Return, Qt.Key_Space, Qt.Key_Escape, Qt.Key_PageUp, Qt.Key_PageDown,
+                     Qt.Key_H, Qt.Key_N, Qt.Key_T, Qt.Key_Left, Qt.Key_Right):
+            self._parts[self._current_part()].keyPressEvent(event)
+            self._accessible()
+            self.update()
+        else:
+            super().keyPressEvent(event)
+
+    def _banner(self):
+        alerts = self._parts["alerts"]
+        keys = [k for k in alerts._ordered() if alerts._at(k, "cleared", "datetime")[1] == "missing"
+                and alerts._row_text(k, "state") != "cleared"]
+        if alerts.quality("events") != "valid":
+            return self._name("alerts")+" · "+self._text(alerts.quality("events"))
+        title = alerts._row_text(keys[0], "title") if keys else ""
+        return f"{self._name('alerts')} {len(keys)}  {title}".strip()
+
+    def _summary(self):
+        if not self._parts:
+            return self._title_text()
+        active = self._current_part()
+        return " · ".join((self._name(active), self._banner(), self._parts[active]._summary()))
+
+    def _draw_aside(self, p):
+        p.fillRect(self._aside, ink("bg.muted"))
+        area = self._aside.adjusted(12, 10, -12, -10)
+        if self._page == "ENG":
+            nav = self._parts["navigation"]
+            leg = nav.instrument("leg")
+            lines = [self._name("navigation"), nav._name("leg"), leg._format("end"),
+                     leg._name("remaining"), leg._format("remaining"), nav._layer_text("map_data")]
+            for i, item in enumerate(lines):
+                h = min(54, area.height()/len(lines))
+                label(p, QRectF(area.x(), area.y()+h*i, area.width(), h), item,
+                      "instrument.selected" if i in (2, 4) else "text.primary",
+                      "title.md" if i in (2, 4) else "md", align=Qt.AlignLeft, weight="medium")
+            return
+        engine = self._parts["engine"].instrument("engines")
+        title = QRectF(area.x(), area.y(), area.width(), 40)
+        label(p, title, self._name("engine")+" · "+engine._name("n1"), weight="semibold",
+              align=Qt.AlignLeft)
+        keys = tuple(engine._index)
+        if not keys:
+            label(p, area, self._text("missing"), "text.secondary")
+            return
+        count = max(1, min(len(keys), int((area.height()-44)/60)))
+        start = min(len(keys)-count, keys.index(engine.selected_id())//count*count)
+        h = min(84, (area.height()-44)/count)
+        for i, key in enumerate(keys[start:start+count]):
+            box = QRectF(area.x(), title.bottom()+h*i, area.width(), h*.58)
+            label(p, box.adjusted(0, 0, -box.width()*.58, 0), key, align=Qt.AlignLeft, weight="medium")
+            label(p, box.adjusted(box.width()*.42, 0, 0, 0), engine._cell(key, "n1"),
+                  "instrument.actual", "title.sm", align=Qt.AlignRight, weight="medium")
+            value, state = engine._at(key, "n1")
+            rail(p, QRectF(area.x(), box.bottom(), area.width(), 8), value if state == "valid" else None,
+                 *self._parts["engine"].config()["ranges"]["n1"], filled=True)
+
+    def _draw(self, p, area):
+        for key, box in self._buttons().items():
+            if key == "alerts":
+                p.fillRect(box, ink("primary.subtle" if self._alert_open else "warning.subtle"))
+                label(p, box.adjusted(6, 0, -6, 0), self._banner(), "text.primary",
+                      "sm" if self.width() < 540 else "md", weight="medium")
+            else:
+                if key == self._page:
+                    p.fillRect(box.adjusted(0, box.height()-3, 0, 0), ink("instrument.actual"))
+                label(p, box, self._name(self._pages[key]),
+                      "instrument.actual" if key == self._page else "text.secondary", weight="medium")
+        if not self._aside.isEmpty():
+            self._draw_aside(p)
+        for key, box in self._softkeys().items():
+            active = (key == "mfd_split" and self._split or key == "mfd_layers"
+                      and self._parts["navigation"].config()["show_traffic"])
+            p.setPen(Qt.NoPen)
+            p.setBrush(ink("primary.subtle" if active else "bg.muted"))
+            p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
+            label(p, box, self._text(key), "instrument.actual" if active else "text.primary",
+                  "md" if box.width() > 94 else "sm", weight="medium")
