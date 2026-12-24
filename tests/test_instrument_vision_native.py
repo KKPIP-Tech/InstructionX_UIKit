@@ -202,6 +202,56 @@ def verify(app, build):
     print("[通过]", build.__name__, "旋转、窄窗切换、图源替换、配准错误、隐藏与设备恢复")
 
 
+def verify_full_size(app, build):
+    """在同一窗口来回切换直接标注和局部前景，核对配准与撤图。"""
+    w = build()
+    scene = w._scene if build is head_up_display else w
+    base = w.frame() if w is not scene else w.view_state()
+    passive(w)
+    w.setWindowFlag(Qt.FramelessWindowHint)
+    w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    w.setScreen(app.primaryScreen())
+    dpr = w.devicePixelRatioF()
+    large = round(2120/dpr), round(1160/dpr)
+    if any(a > b for a, b in zip(large, app.primaryScreen().size().toTuple())):
+        dispose(w)
+        print("[未验证]", build.__name__, "当前屏幕无法放入大视口")
+        return
+    try:
+        w.resize(*large)
+        w.show()
+        assert QTest.qWaitForWindowExposed(w, 4000)
+        QTest.qWait(150)
+        for i, (pitch, roll) in enumerate(((8, -4), (2, 18), (72, 128), (3, 4), (9, -30))):
+            w.resize(*((728, 452) if i == 3 else large))
+            QTest.qWait(80)
+            if w is scene:
+                scene.set_view_state(dict(base, pitch=pitch, roll=roll))
+            else:
+                pose = DataMap(dict(base["attitude"], pitch=pitch, roll=roll), meta=base["attitude"].meta)
+                w.set_frame(dict(base, attitude=pose))
+            actual = _read(w)
+            assert scene._foreground.isHidden() == (i != 3)
+            assert scene.is_registered() and scene._viewport.painted_scene is scene._surface
+            if i != 3:
+                # 画面来源、姿态和布局完全相同，仅将文字与符号切回独立 QWidget。
+                with patch.object(type(scene), "_direct_marks", return_value=False):
+                    scene._invalidate()
+                    reference = _read(w)
+                    assert not scene._foreground.isHidden()
+                delta = abs(actual.astype(np.int16)-reference).max(2)
+                assert delta.mean() < 1.5 and (delta>40).mean() < .01, (i, delta.mean(), (delta>40).mean())
+                scene._invalidate()
+                assert np.array_equal(actual, _read(w))
+        scene.set_scene_visible(False)
+        withdrawn = _read(w)
+        assert not scene.is_registered() and scene._viewport.painted_scene is None
+        assert not scene._foreground.isHidden() and (actual != withdrawn).any()
+        print("[通过]", build.__name__, "真实大窗口、跨阈值调整、设备标注和撤图")
+    finally:
+        dispose(w)
+
+
 if __name__ == "__main__":
     with checked_callbacks():
         app = QApplication([])
@@ -211,3 +261,5 @@ if __name__ == "__main__":
         verify(app, head_up_display)
         check_refresh(app, synthetic_vision_view)
         check_refresh(app, head_up_display)
+        verify_full_size(app, synthetic_vision_view)
+        verify_full_size(app, head_up_display)
