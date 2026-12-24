@@ -1243,7 +1243,10 @@ sp.set_spinning(False)                         # 暂停（等价 stop()）；sta
 ```python
 from InstructionX_UIKit.components.progress_bar import ProgressBar, CircleProgress
 pb = ProgressBar(value=40, status="normal")    # status: normal/success/warning/error
-pb.set_status("success"); pb.set_show_info(True)
+pb.set_status("success")
+pb.set_show_info(True)
+pb.setFormat("完成 %v / %m")                  # 也可用 %p 表示百分比数值
+pb.resetFormat()                              # 恢复 progress.percent 文案
 cp = CircleProgress(value=75, width=110, stroke=8, status="normal")
 cp.valueChanged.connect(lambda v: print(v)); cp.set_value(90)
 ```

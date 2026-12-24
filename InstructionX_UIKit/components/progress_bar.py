@@ -80,6 +80,7 @@ class ProgressBar(QProgressBar):
                  show_info: bool = True, parent: QWidget = None,
                  size: str = "md"):
         super().__init__(parent)
+        self._custom_format = False
         self.setRange(0, 100)
         self.setTextVisible(False)
         self._status = "normal"
@@ -103,6 +104,26 @@ class ProgressBar(QProgressBar):
 
     def status(self) -> str:
         return self._status
+
+    def setFormat(self, format: str) -> None:
+        """指定当前进度条的显示格式，支持 Qt 的 %p、%v、%m 占位符。"""
+        self._custom_format = True
+        super().setFormat(format)
+        self.update()
+
+    def resetFormat(self) -> None:
+        """恢复使用 progress.percent 文案。"""
+        self._custom_format = False
+        super().resetFormat()
+        self.update()
+
+    def text(self) -> str:
+        """读取自绘进度条实际使用的文字。"""
+        if getattr(self, "_custom_format", False):
+            return super().text()
+        span = max(1, self.maximum() - self.minimum())
+        percent = min(100, max(0, round((self.value() - self.minimum()) / span * 100)))
+        return tr(self, "progress.percent", value=percent)
 
     def set_show_info(self, show: bool) -> None:
         """是否显示百分比文本。"""
@@ -149,7 +170,7 @@ class ProgressBar(QProgressBar):
         value_span = max(1, self.maximum() - self.minimum())
         ratio = max(0.0, min(1.0, (self.value() - self.minimum())
                              / value_span))
-        text = tr(self, "progress.percent", value=int(round(ratio * 100)))
+        text = self.text()
         enabled = self.isEnabled()
         # 轨道 / 填充半径：小圆角档，且不超过轨道高度的一半（否则会变胶囊）
         bar_h = float(_TRACK[self._size])
@@ -157,8 +178,11 @@ class ProgressBar(QProgressBar):
 
         text_w = 0.0
         if self._show_info:
-            text_w = QFontMetrics(self._text_font()).horizontalAdvance(
-                tr(self, "progress.percent", value=100))
+            widest = (self.format().replace("%p", "100").replace("%v", str(self.maximum()))
+                      .replace("%m", str(value_span)) if self._custom_format
+                      else tr(self, "progress.percent", value=100))
+            metrics = QFontMetrics(self._text_font())
+            text_w = max(metrics.horizontalAdvance(widest), metrics.horizontalAdvance(text))
         # 空间不够时先让位给轨道：百分比是补充信息，不是主体
         room = self.width() - text_w - (_TEXT_GAP if text_w else 0)
         show_text = self._show_info and room >= bar_h * 2
