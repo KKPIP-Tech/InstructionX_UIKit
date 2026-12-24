@@ -169,7 +169,37 @@ def check_m17():
     print("[通过] M17 船体纵移与艏艉横移速度")
 
 
+def check_m19():
+    page = _create("M19")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.unit_selected.connect(events.append)
+    row = view._boxes()["S1"]
+    initial = view.data()
+    QTest.mousePress(view, Qt.LeftButton, pos=row.center().toPoint())
+    QTest.mouseMove(view, row.center().toPoint()+QPoint(84, 0))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=row.center().toPoint()+QPoint(84, 0))
+    assert events == ["S1"] and view.data() is initial
+    QTest.keyClick(view, Qt.Key_Up)
+    assert view.selected_id() == "B1"
+    lab.choices.setCurrentIndex(1)
+    assert view._signed("B1","actual") == -18 and view._signed("B1","ordered") == 55
+    view.set_config(positive="port", show_order=False)
+    assert view._signed("B1","actual") == 18 and "55" not in view._summary()
+    lab.choices.setCurrentIndex(2)
+    assert view._state("B1") == view._text("thruster_stopped") and view._signed("B1","actual") == 0
+    assert view._state("S1") == view._text("thruster_fault") and view._signed("S1","actual") is None
+    assert view._number("S1","actual") == view._text("missing")
+    delete(page)
+    print("[通过] M19 侧推器指令与反馈")
+
+
 def main():
+    check_m19()
     check_m17()
     check_m15()
     check_m13()
