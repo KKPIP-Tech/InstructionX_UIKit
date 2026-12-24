@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
+from ..i18n import resolve, tr
 from .._shadow import PathShadow
 from ..icons import get_pixmap
 from ..theme import T
@@ -33,18 +34,21 @@ def group_color(index):
     return first
 
 
-def _seconds(value):
+def _seconds(context, value):
     if 0 < value < 1:
-        return f"{value * 1000:.3g} ms"
-    return f"{value:.1f} s" if value < 60 else f"{int(value // 60)}:{int(value % 60):02d}"
+        return tr(context, "trace.milliseconds", ms=value * 1000)
+    if value < 60:
+        return tr(context, "trace.seconds", seconds=value)
+    return tr(context, "trace.min_sec", minutes=int(value // 60), seconds=int(value % 60))
 
 
-def _tokens(value):
-    return str(value) if value < 1000 else f"{value / 1000:.1f}k"
+def _tokens(context, value):
+    return str(value) if value < 1000 else tr(context, "trace.thousands", value=value / 1000)
 
 
-def _cost(value, unit_text):
-    return unit_text + (f"{value:.3f}" if 0 < value < 0.01 else f"{value:.2f}")
+def _cost(context, value, unit_text):
+    amount = f"{value:.3f}" if 0 < value < 0.01 else f"{value:.2f}"
+    return tr(context, "trace.amount", unit=unit_text, amount=amount)
 
 
 def _text(p, box, label, ink, alignment=Qt.AlignLeft):
@@ -66,7 +70,7 @@ def _line(p, ink, x1, y1, x2, y2):
     p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
 
 
-def _ticks(limit, width):
+def _ticks(limit, width, context=None):
     """按可用宽度选择主刻度，避免实时拉伸挤在一起。"""
     goal = limit / max(1, min(8, int(width // 78)))
     steps = (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1,
@@ -76,7 +80,7 @@ def _ticks(limit, width):
         step = math.ceil(goal / 3600) * 3600
     for i in range(1 + int(limit / step)):
         t = i * step
-        yield t, f"{t:g} s" if t < 60 else f"{int(t // 60)}:{t % 60:02.0f}"
+        yield t, tr(context, "trace.tick", seconds=t) if t < 60 else _seconds(context, t)
 
 
 @dataclass(slots=True)
@@ -119,9 +123,10 @@ class TracePaint:
 
     def _paint_stats(self, p):
         stats = self.stats
-        values = (_seconds(self.position), _cost(stats.cost, self.cost_unit), _tokens(stats.tokens),
+        values = (_seconds(self, self.position), _cost(self, stats.cost, self.cost_unit), _tokens(self, stats.tokens),
                   str(stats.model_calls), str(stats.tool_calls), str(stats.errors))
-        labels = ("耗时", "费用", "令牌数", "模型调用", "工具调用", "错误")
+        labels = (tr(self, "trace.duration"), tr(self, "trace.cost"), tr(self, "trace.tokens"),
+                  tr(self, "trace.models"), tr(self, "trace.tools"), tr(self, "trace.errors"))
         pad = T("layout.inset.pad_x")
         ts = TokenState.instance()
         w = self.width() / self._cols
@@ -155,8 +160,8 @@ class TracePaint:
         p.setFont(TokenState.instance().font("sm", "medium"))
         self._icon(p, "git-branch", T("space.2"), (top + base) / 2, ink)
         _text(p, QRectF(T("space.7"), top, x0 - T("space.8"), base - top),
-              f"步骤  {len(self._shown)} / {len(self.model.spans)}", ink)
-        for t, label in _ticks(self._domain(), self._track.width()):
+              tr(self, "trace.steps", shown=len(self._shown), total=len(self.model.spans)), ink)
+        for t, label in _ticks(self._domain(), self._track.width(), self):
             x = self._x(t)
             _line(p, color("border.subtle" if t else "border"), x, top, x, self.height())
             if x + 4 + p.fontMetrics().horizontalAdvance(label) < self._track.right():
@@ -255,16 +260,17 @@ class TracePaint:
                            rect.center().x() - 6, row.y, color("on.primary"), 12)
 
         # 标签优先放在条形右侧，空间不足时换侧或只保留最慢标记。
-        tag = _seconds(min(span.end, self.position) - span.start)
+        tag = _seconds(self, min(span.end, self.position) - span.start)
         p.setFont(TokenState.instance().font("sm"))
         cost = self._costs.get(span.span_id, 0)
         badge = unit(self._badge.value) if span.span_id == self.stats.slowest_id else 0
         gap = T("layout.icon.gap")
-        badge_width = p.fontMetrics().horizontalAdvance("最慢") + gap * 2 if badge else 0
+        badge_text = tr(self, "trace.slowest") if badge else ""
+        badge_width = p.fontMetrics().horizontalAdvance(badge_text) + gap * 2 if badge_text else 0
         sides = (self._track.right() - rect.right() - gap, rect.left() - self._track.left() - gap)
         options = [tag, ""]
         if cost and self._track.width() > 300:
-            options.insert(0, f"{tag} · {_cost(cost, self.cost_unit)}")
+            options.insert(0, f"{tag} · {_cost(self, cost, self.cost_unit)}")
         for label in options:
             tw = p.fontMetrics().horizontalAdvance(label)
             length = tw + badge_width + (gap if badge and tw else 0)
@@ -283,7 +289,7 @@ class TracePaint:
                 p.scale(0.6 + 0.4 * badge, 0.6 + 0.4 * badge)
                 box = QRectF(-badge_width / 2, -10, badge_width, 20)
                 _round(p, box, color("warning.subtle"), T("radius.sm"))
-                _text(p, box, "最慢", color("warning.hover"), Qt.AlignCenter)
+                _text(p, box, badge_text, color("warning.hover"), Qt.AlignCenter)
                 p.restore()
             break
 
@@ -315,17 +321,19 @@ class TracePaint:
         span = row.span
         run = self.position < span.end
         failed = not run and span.status == "failed"
-        state = ("运行中" if run else "失败" if failed else
-                 "已重试" if span.status == "retry" else "已完成")
+        state_key = ("trace.running" if run else "trace.failed" if failed else
+                     "trace.retry" if span.status == "retry" else "trace.done")
+        state = tr(self, state_key)
         tone = "primary" if run else "danger" if failed else "success"
-        fields = [("耗时", _seconds(min(self.position, span.end) - span.start)),
-                  ("开始", "+" + _seconds(span.start)),
-                  ("费用", _cost(self._costs.get(span.span_id, 0), self.cost_unit))]
+        fields = [(tr(self, "trace.duration"), _seconds(self, min(self.position, span.end) - span.start)),
+                  (tr(self, "trace.start"), "+" + _seconds(self, span.start)),
+                  (tr(self, "trace.cost"), _cost(self, self._costs.get(span.span_id, 0), self.cost_unit))]
         if span.kind == "model" or span.tokens_in or span.tokens_out:
-            fields.extend((("输入令牌", _tokens(span.tokens_in)), ("输出令牌", _tokens(span.tokens_out))))
-        details = [(k, v.replace("\n", " ")) for k, v in
-                   (("输入", span.input_text), ("输出", "" if run else span.output_text),
-                    ("备注", span.note)) if v]
+            fields.extend(((tr(self, "trace.tokens_in"), _tokens(self, span.tokens_in)),
+                           (tr(self, "trace.tokens_out"), _tokens(self, span.tokens_out))))
+        details = [(tr(self, k), v.replace("\n", " ")) for k, v in
+                   (("trace.input", span.input_text), ("trace.output", "" if run else span.output_text),
+                    ("trace.note", span.note)) if v]
         pad = T("layout.card.pad_x")
         width = min(self.width() - 2 * pad, 320)
         height = 48 + 40 * math.ceil(len(fields) / 3) + 22 * len(details)
@@ -361,10 +369,12 @@ class TracePaint:
         p.setBrush(color("bg.elevated"))
         p.setPen(QPen(color("border"), 1))
         p.drawRoundedRect(box, radius, radius)
-        p.setFont(TokenState.instance().font("md", "semibold"))
-        _text(p, QRectF(pad, 0, width - 110, 38), span.name, color("text.primary"))
         p.setFont(TokenState.instance().font("sm"))
-        tag = QRectF(width - 94, 8, 58, 22)
+        tag_w = min(max(58, p.fontMetrics().horizontalAdvance(state) + pad), width * 0.42)
+        tag = QRectF(width - 36 - tag_w, 8, tag_w, 22)
+        p.setFont(TokenState.instance().font("md", "semibold"))
+        _text(p, QRectF(pad, 0, tag.left() - pad - 4, 38), span.name, color("text.primary"))
+        p.setFont(TokenState.instance().font("sm"))
         _round(p, tag, color(tone + ".subtle"))
         _text(p, tag, state, color(tone), Qt.AlignCenter)
         self._icon(p, "xmark", width - 26, 19, color("text.secondary"), 14)
@@ -375,10 +385,12 @@ class TracePaint:
             by = 42 + i // 3 * 40
             _text(p, QRectF(bx, by, cell - 4, 18), k, color("text.secondary"))
             _text(p, QRectF(bx, by + 18, cell - 4, 18), v, color("text.primary"))
+        key_w = max((p.fontMetrics().horizontalAdvance(k) for k, _ in details), default=0)
+        key_w = min(max(36, key_w + 2), width * 0.36)
         for i, (k, v) in enumerate(details):
             by = height - 22 * (len(details) - i) - 4
-            _text(p, QRectF(pad, by, 36, 20), k, color("text.secondary"))
-            _text(p, QRectF(pad + 38, by, width - 2 * pad - 38, 20), v, color("text.primary"))
+            _text(p, QRectF(pad, by, key_w, 20), k, color("text.secondary"))
+            _text(p, QRectF(pad + key_w + 2, by, width - 2 * pad - key_w - 2, 20), v, color("text.primary"))
         p.restore()
 
     def paintEvent(self, event):  # noqa: N802
@@ -387,7 +399,7 @@ class TracePaint:
             p.fillRect(self.rect(), color("bg.base"))
             if not self.model.spans:
                 p.setFont(TokenState.instance().font("md"))
-                _text(p, QRectF(self.rect()), self.empty_text, color("text.secondary"), Qt.AlignCenter)
+                _text(p, QRectF(self.rect()), resolve(self, self.empty_text), color("text.secondary"), Qt.AlignCenter)
                 return
             if self._stats_h:
                 self._paint_stats(p)

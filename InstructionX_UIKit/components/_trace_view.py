@@ -8,6 +8,7 @@ from PySide6.QtCore import QElapsedTimer, QEvent, QRectF, QSignalBlocker, Qt, Si
 from PySide6.QtWidgets import QScrollBar, QWidget
 from shiboken6 import isValid
 
+from ..i18n import bind_text, default_text, tr, watch
 from ..theme import T, set_property
 from ..tokens import DENSITY_PROFILES
 from ._motion import MotionMixin, Spring, unit
@@ -35,11 +36,10 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._init_paint()
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
-        self.setAccessibleName("调用时间轴")
-        self.setAccessibleDescription("上下键选择，左右键展开或收起，回车查看详情，空格切换播放")
+        bind_text(self, "trace.timeline", "accessibleName")
         set_property(self, "role", "plain")
         self._scroll = QScrollBar(Qt.Vertical, self)
-        self._scroll.setAccessibleName("调用列表")
+        bind_text(self._scroll, "trace.list", "accessibleName")
         self._scroll.valueChanged.connect(self._scrolled)
         self._scroll.setSingleStep(T("space.8"))
         self._manual = QElapsedTimer()
@@ -61,11 +61,19 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self.speed = 1.0
         self.show_stats = True
         self.cost_unit = ""
-        self.empty_text = "暂无调用记录"
+        self.empty_text = default_text("trace.empty")
         self.model = TraceModel(())
         self.position = 0.0
         self.stats, self._costs = self.model.stats_at(0)
         self.set_model(self.model)
+        watch(self)
+
+    def _retranslate(self):
+        span = self.model.by_id.get(self._current)
+        text = (tr(self, "trace.span", name=span.name, subtitle=span.subtitle, duration=span.duration)
+                if span else tr(self, "trace.help"))
+        self.setAccessibleDescription(text)
+        self.update()
 
     def set_model(self, model):
         was_playing = self.playing
@@ -386,8 +394,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._current = self._hover = self._pinned = ""
         self._end_highlight()
         self._show_tip("")
-        self.setAccessibleDescription("上下键选择，左右键展开或收起，回车查看详情，空格切换播放")
-        self.update()
+        self._retranslate()
         if previous:
             self.detail_closed.emit(previous)
 
@@ -397,8 +404,7 @@ class TraceView(TracePaint, MotionMixin, QWidget):
         self._pinned = ""
         self._end_highlight()
         self._show_tip("")
-        span = self.model.by_id[key]
-        self.setAccessibleDescription(f"{span.name}，{span.subtitle}，{span.duration:g} 秒")
+        self._retranslate()
         center = self._centers.get(key)
         if center is not None:
             half = self._row_h * unit(self._rows[key].amount.value) / 2
