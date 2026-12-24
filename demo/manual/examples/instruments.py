@@ -2117,3 +2117,19 @@ def engine_room_display():
     view.set_frame(PanelFrame(propulsion=shaft, engine=engine, power=power, tanks=tanks, fuel_path=paths,
                               bus_load=63, meta=FrameMeta(source="PLC 01", sampled_at=at)))
     return view
+
+
+def rotor_tachometer():
+    """在双针转速盘上观察主旋翼与发动机转速的相对变化及两针分离程度。
+
+    点击图例或用左右键突出对应针，展开该轴的参考转速。即使两针重合，两行数值仍可分别聚焦。
+
+    双针重合时仍可辨认。两路分离时独立显示且不共用转速基数。
+    """
+    from InstructionX_UIKit.components import RotorTachometer
+
+    view = RotorTachometer()
+    view.resize(612, 296)
+    view.set_config(percent_scale=(60, 120), show_raw=True)
+    view.set_data(dict(nr=378, ne=3680, ref_nr=400, ref_ne=4000))
+    return view

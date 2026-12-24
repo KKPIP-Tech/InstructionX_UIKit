@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A46": ("rotor_tachometer", "RotorTachometer", "旋翼与发动机双针转速（Nr/Ne）", ("A10", "A33")),
     "B12": ("engine_room_display", "EngineRoomDisplay", "机舱监视", ("M11", "M26", "M28", "M29", "M30")),
     "B11": ("docking_display", "DockingDisplay", "靠泊与低速操纵", ("M17", "M18", "M19", "M04")),
     "B07": ("flight_management_panel", "FlightManagementPanel", "飞行管理显示与操作面板", ("A29", "C01")),

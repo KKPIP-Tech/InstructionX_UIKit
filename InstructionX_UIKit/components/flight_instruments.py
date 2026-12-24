@@ -4660,3 +4660,105 @@ class CylinderTemperatures(IndexedSelection, DataInstrument):
             label(p, cell.adjusted(1, 0, -1, -cell.height()*.54), title, "text.secondary", "sm")
             label(p, cell.adjusted(1, cell.height()*.39, -1, 0), self._text_value(self._selected, field),
                   "instrument.draft" if i == 2 else "text.primary", "title.sm" if wide else "sm", weight="medium")
+
+
+class RotorTachometer(AxisSelection, DataInstrument):
+    """同一百分比刻度下的旋翼长实针和发动机短空心针，分别按独立参考值换算。"""
+
+    selection_changed = Signal(str, arguments=["rotor"])
+    _title = "A46"
+    _fields = {"nr": "rpm", "ne": "rpm", "ref_nr": "rpm", "ref_ne": "rpm"}
+    _defaults = {"percent_scale": (60, 120), "show_raw": True}
+    _axes = ("nr", "ne")
+    _footer = 52
+    _minimum = (222, 200)
+    _preferred = (578, 288)
+
+    def _validate_config(self, options):
+        if not interval(options["percent_scale"], positive=True):
+            raise ValueError("百分比刻度必须非负且递增")
+
+    def _percent(self, key):
+        actual, ref = (self._value(k, trusted=True) for k in (key, "ref_"+key))
+        if actual is None or actual < 0 or ref is None or ref <= 0:
+            return None
+        percent = actual/ref*100
+        return percent if finite(percent) else None
+
+    def _percent_text(self, key):
+        value = self._percent(key)
+        if value is None:
+            for field in (key, "ref_"+key):
+                if self.quality(field) != "valid":
+                    return self._text(self.quality(field))
+            return self._text("invalid")
+        low, high = self._config["percent_scale"]
+        flag = "↑ " if value > high else "↓ " if value < low else ""
+        return f"{flag}{value:.1f}"+self._text("unit.%", "%")
+
+    def _spread(self):
+        a, b = (self._percent(k) for k in self._axes)
+        if a is None or b is None:
+            return self._text("blank")
+        return f"{a-b:+.1f} "+self._text("rpm_points")
+
+    def _summary(self):
+        k = self._selected
+        return " · ".join((self._name(k), self._percent_text(k), self._describe(k), self._describe("ref_"+k),
+                           self._text("rpm_spread"), self._spread()))
+
+    def _rows(self):
+        rows = super()._rows()
+        if self.width() >= 448:
+            for box in rows.values():
+                box.setLeft(self.width()*.53)
+        return rows
+
+    def _draw(self, p, area):
+        low, high = self._config["percent_scale"]
+        rows = self._rows()
+        if self.width() >= 448:
+            center = QPointF(area.width()*.262, area.center().y())
+            r = min(area.width()*.246, area.height()*.46)
+            p.setPen(pen("instrument.grid", 1.4))
+            p.setBrush(ink("bg.muted"))
+            p.drawEllipse(disc(center, r))
+            ticks(p, center, r-6, -124, 248, 30, length=13)
+            for i in range(7):
+                pos = polar(center, r*.71, -124+i*248/6)
+                label(p, disc(pos, 21), f"{low+(high-low)*i/6:g}", scale="sm", weight="medium")
+            label(p, disc(center+QPointF(0, r*.54), 28), self._text("unit.%", "%"), "text.secondary")
+            for key in self._axes:
+                pct = self._percent(key)
+                if pct is None:
+                    continue
+                angle = -124+248*min(1, max(0, (pct-low)/(high-low)))
+                if key == "nr":
+                    p.setPen(pen("instrument.actual", 5 if key == self._selected else 3))
+                    p.drawLine(polar(center, -10, angle), polar(center, r*.91, angle))
+                else:
+                    p.setBrush(Qt.NoBrush)
+                    p.setPen(pen("instrument.draft", 3 if key == self._selected else 2))
+                    p.drawPolygon(QPolygonF([polar(center, 9, angle-90), polar(center, r*.60, angle),
+                                            polar(center, 9, angle+90)]))
+            p.setPen(pen("bg.base", 2))
+            p.setBrush(ink("text.primary"))
+            p.drawEllipse(disc(center, 6))
+        for k, box in rows.items():
+            selected = k == self._selected
+            role = "instrument.actual" if k == "nr" else "instrument.draft"
+            if selected:
+                p.fillRect(box.adjusted(0, 2, 0, -2), ink("primary.subtle"))
+            x, y = box.left()+8, box.center().y()
+            label(p, QRectF(x, y-33, box.width()-16, 24), self._name(k), "text.secondary", "sm",
+                  align=Qt.AlignLeft, weight="semibold" if selected else "regular")
+            width = box.width()-16
+            frac = .5 if self._config["show_raw"] else 1
+            label(p, QRectF(x, y-10, width*frac, 36), self._percent_text(k), role,
+                  "title.lg" if width > 237 else "title.sm", weight="semibold", align=Qt.AlignLeft)
+            if self._config["show_raw"]:
+                label(p, QRectF(x+width*.5, y-10, width*.5, 36), self._format(k), align=Qt.AlignRight)
+        foot = QRectF(rows["nr"].x(), area.bottom()-52, rows["nr"].width(), 24)
+        label(p, foot, self._text("rpm_spread")+"   "+self._spread(), weight="medium")
+        ref = "ref_"+self._selected
+        label(p, foot.translated(0, 22), self._name(ref)+"   "+self._format(ref), "text.secondary", "sm")

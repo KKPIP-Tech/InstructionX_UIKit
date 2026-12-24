@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "RotorTachometer": {"selection_changed": "点击图例或用左右键突出对应针，展开该轴的参考转速。即使两针重合，两行数值仍可分别聚焦。"},
     "EngineRoomDisplay": {"device_selected": "点选设备或按方向键沿回路移动，详情区显示来源与更新时间。泵阀图形只读，点击不会切换开关。"},
     "DockingDisplay": {"point_selected": "只读。点击测点或用上下键切换艏艉，右栏同步显示来源和时间。拖动图面只能平移视图。"},
     "FlightManagementPanel": {"draft_submitted": "点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。"},

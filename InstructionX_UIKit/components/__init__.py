@@ -109,6 +109,7 @@ from .instrument_panels import MultiFunctionDisplay
 from .instrument_panels import FlightManagementPanel
 from .instrument_panels import DockingDisplay
 from .instrument_panels import EngineRoomDisplay
+from .flight_instruments import RotorTachometer
 from .alert import Alert
 from .instrument_controls import ChannelComparison
 from .instrument_controls import ReferenceBadge
