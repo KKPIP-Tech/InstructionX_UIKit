@@ -82,6 +82,9 @@ def simulation(code, base):
     if code in ("R01", "R02"):
         from .sweep import source
         return source(code, base)
+    if code in ("R21", "R22", "R23"):
+        from .live_sonar import source
+        return source(code, base)
     if driver := _DRIVERS.get(code):
         return (lambda seconds: driver(code, base, seconds)), 16
     return None
