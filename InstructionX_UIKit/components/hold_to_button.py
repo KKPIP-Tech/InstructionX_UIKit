@@ -3,7 +3,7 @@
 
 import math
 
-from PySide6.QtCore import QElapsedTimer, QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAccessible, QAccessibleAnnouncementEvent, QColor, QFont, QPainter, QPainterPath, QPen,
 )
@@ -16,6 +16,7 @@ from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import DARK, LIGHT, TokenState
 from ._mixin import SizeMixin
 from ._motion import MotionMixin, Spring, blend, unit
+from ._wrapped_label import WrappedLabel
 
 __all__ = ["HoldToButton"]
 
@@ -478,24 +479,6 @@ class _HoldButton(MotionMixin, SizeMixin, QAbstractButton):
             p.drawRoundedRect(rect.adjusted(margin, margin, -margin, -margin), radius, radius)
 
 
-class _PromptLabel(QLabel):
-    """长文件名和标识符也要完整展示，保留原始文本供辅助技术读取。"""
-
-    def minimumSizeHint(self):  # noqa: N802
-        return QSize(self.fontMetrics().height(), self.fontMetrics().height())
-
-    def heightForWidth(self, width):  # noqa: N802
-        flags = Qt.TextWordWrap | Qt.TextWrapAnywhere
-        return self.fontMetrics().boundingRect(
-            QRect(0, 0, max(1, width), 0), flags, self.text()).height()
-
-    def paintEvent(self, event):  # noqa: N802
-        flags = self.alignment().value | Qt.TextWordWrap.value | Qt.TextWrapAnywhere.value
-        with QPainter(self) as p:
-            p.setPen(self.palette().windowText().color())
-            p.drawText(self.rect(), flags, self.text())
-
-
 class HoldToButton(QWidget):
     """可独立嵌入的长按确认。提供标题、提示或对象时展开卡片。
 
@@ -568,9 +551,7 @@ class HoldToButton(QWidget):
 
     @staticmethod
     def _label(parent, scale, weight, role="primary"):
-        label = _PromptLabel(parent)
-        label.setTextFormat(Qt.PlainText)
-        label.setWordWrap(True)
+        label = WrappedLabel(parent)
         set_property(label, "role", role)
         set_font(label, scale, weight)
         return label

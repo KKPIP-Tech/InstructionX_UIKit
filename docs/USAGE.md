@@ -995,7 +995,7 @@ col.add_panel("高级设置", QLabel("..."))
 col.panel_toggled.connect(lambda i, expanded: print(i, expanded))
 ```
 
-**Empty**（`empty.py`）—— 空状态。
+**Empty**（`empty.py`）—— 空状态。标题和说明按纯文本显示，随宽度自动折行。传入 `description` 或调用 `set_description()` 可指定文字。省略说明时可用 `empty.description` 覆盖内置提示。
 
 ```python
 from InstructionX_UIKit.components.empty import Empty

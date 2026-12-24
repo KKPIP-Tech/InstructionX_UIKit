@@ -20,10 +20,12 @@
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.i18n import bind_default, default_text
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+
+from ._wrapped_label import WrappedLabel
 
 __all__ = ["Empty"]
 
@@ -166,13 +168,14 @@ class Empty(QWidget):
         text_layout.setContentsMargins(0, 0, 0, 0)
         text_layout.setSpacing(T("space.1"))
 
-        self._title_label = QLabel(title, text_host)
+        self._title_label = WrappedLabel(text_host, reserve_height=True)
+        self._title_label.setText(title)
         set_font(self._title_label, "title.md", "semibold")
         self._title_label.setAlignment(Qt.AlignCenter)
         self._title_label.setVisible(bool(title))
         text_layout.addWidget(self._title_label)
 
-        self._desc_label = QLabel(text_host)
+        self._desc_label = WrappedLabel(text_host, reserve_height=True)
         bind_default(self._desc_label, description)
         set_font(self._desc_label, "md", "regular")
         set_property(self._desc_label, "role", "secondary")
@@ -189,9 +192,8 @@ class Empty(QWidget):
         self._action_host.setVisible(False)
         layout.addWidget(self._action_host, 0, Qt.AlignHCenter)
         layout.addStretch(1)
-        self.setMinimumSize(
-            T("space.16") + T("space.8") + T("space.16"),
-            _ART_H + T("space.4") + T("space.4"))
+        # 高度由插画、折行文字和操作槽共同决定。固定最小高度会屏蔽布局的增长。
+        self.setMinimumWidth(T("space.16") + T("space.8") + T("space.16"))
 
     # ------------------------------------------------------------------ 配置
     def set_title(self, text: str) -> None:
