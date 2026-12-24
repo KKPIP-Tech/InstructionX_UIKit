@@ -62,6 +62,9 @@ def _check(kind, reading):
         return reading
     unit = reading.unit.strip().lower()
     declared = kind.removesuffix("[]").removesuffix("[]").rstrip("?")
+    # kN 为力，kn 为航速。先按大小写核对，再解析其他等价写法。
+    if reading.unit.strip() == "kN":
+        unit = "kn_force"
     if declared == "deg_min" and unit in ("deg_s", "°/s") and finite(reading.value):
         reading = replace(reading, value=reading.value * 60, unit="deg_min")
         unit = "deg_min"

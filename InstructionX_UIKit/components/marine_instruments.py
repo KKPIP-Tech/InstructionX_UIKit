@@ -4036,3 +4036,135 @@ class DynamicPositionOffset(DataInstrument):
                 p.drawEllipse(disc(pos, 5))
             else:
                 vessel(p, pos, 14, heading if self.display_frame() == "north" else 0)
+
+
+class MooringLineLoad(RecordRows, DataInstrument):
+    """按缆号关联导缆位置、张力与各自限值。失去测点不会以零代替张力。"""
+
+    line_selected = Signal(str, arguments=["line_id"])
+    _title = "M21"
+    _fields = {"lines": "record[]"}
+    _id_column = "lines"
+    _selection_signal = "line_selected"
+    _defaults = {"show_peak": True, "sort_by": "lead"}
+    _choices = {"sort_by": ("lead", "id", "input")}
+    _row_height = 44
+    _head_height = 36
+    _foot_height = 42
+    _compact_width = 0
+    _preferred = (705, 306)
+    _minimum = (246, 224)
+
+    def _ordered(self):
+        if self._config["sort_by"] == "input":
+            return tuple(self._index)
+        if self._config["sort_by"] == "id":
+            return tuple(sorted(self._index))
+        return tuple(sorted(self._index, key=lambda k: self._row_text(k, "lead")))
+
+    def _number(self, key, field):
+        value, state = self._at(key, field, "kn_force")
+        if state == "valid" and value >= 0 and (value or field != "limit"):
+            return value
+
+    def _value_text(self, key, field):
+        if self._number(key, field) is not None:
+            return self._cell(key, field, "kn_force")
+        state = self._at(key, field, "kn_force")[1]
+        return self._text(state if state != "valid" else "invalid")
+
+    def _excess(self, key):
+        actual, limit = self._number(key, "load"), self._number(key, "limit")
+        return actual is not None and limit is not None and actual > limit
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        return " · ".join(filter(None, (k, self._row_text(k, "lead"), self._value_text(k, "load"),
+                          self._text("line_over") if self._excess(k) else "",
+                          self._text("line_limit")+" "+self._value_text(k, "limit"),
+                          self._text("line_peak")+" "+self._value_text(k, "peak"))))
+
+    def _heading(self):
+        return self._name("lines")+"   ·   "+self._text("unit.kN", "kN")
+
+    def _boxes(self):
+        boxes = super()._boxes()
+        if self.width() >= 570:
+            for box in boxes.values():
+                box.setLeft(self.width()*.29)
+        return boxes
+
+    def _ropes(self):
+        boxes = self._boxes()
+        if not boxes or self.width() < 570:
+            return {}
+        first, last = next(iter(boxes.values())), next(reversed(boxes.values()))
+        top, bottom = first.y(), last.bottom()
+        step = (bottom-top)/len(boxes)
+        return {k: (QPointF(18, row.center().y()), QPointF(self.width()*.175,
+                top+step*(i+.5)+(.16*step if i%2 == 0 else -.16*step)))
+                for i, (k, row) in enumerate(boxes.items())}
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for k, (a, b) in self._ropes().items():
+                line = b-a
+                u = QPointF.dotProduct(event.position()-a, line)/max(1., QPointF.dotProduct(line, line))
+                nearest = a+line*max(0, min(1, u))
+                if (nearest-event.position()).manhattanLength() <= 15:
+                    self.set_selected_id(k)
+                    return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        super()._draw(p, area)
+        ropes = self._ropes()
+        if ropes:
+            boxes = self._boxes()
+            y1 = next(iter(boxes.values())).top()
+            y2 = next(reversed(boxes.values())).bottom()
+            p.fillRect(QRectF(8, y1, 10, y2-y1), ink("border.strong"))
+            x = self.width()*.175
+            p.setPen(pen("text.primary", 2))
+            p.setBrush(ink("bg.muted"))
+            p.drawPolygon(QPolygonF([QPointF(x, y1+16), QPointF(x+24, y1), QPointF(x+48, y1+16),
+                                    QPointF(x+48, y2), QPointF(x, y2)]))
+            for k, (a, b) in ropes.items():
+                role = "danger" if self._excess(k) else "instrument.actual" if self._selected == k else "text.secondary"
+                p.setPen(pen(role, 3 if self._selected == k else 1.5, self._number(k, "load") is None))
+                p.drawLine(a, b)
+                p.setBrush(ink("bg.base"))
+                p.drawEllipse(disc(a, 4))
+
+    def _draw_row(self, p, row, key, selected):
+        excess = self._excess(key)
+        role = "danger" if excess else "instrument.actual" if selected else "text.primary"
+        compact = row.width() < 354
+        width = row.width()
+        name = key if compact else key+"   "+self._row_text(key, "lead")
+        label(p, row.adjusted(0, 0, -width*.67, 0), name, role, align=Qt.AlignLeft, weight="semibold")
+        value = (self._text("line_over")+"  " if excess else "")+self._value_text(key, "load")
+        label(p, row.adjusted(width*(.32 if compact else .67), 0, 0, 0), value, role,
+              align=Qt.AlignRight, weight="medium")
+        if compact:
+            return
+        actual, peak, limit = (self._number(key, k) for k in ("load", "peak", "limit"))
+        if limit is None:
+            label(p, row.adjusted(width*.34, 0, -width*.34, 0),
+                  self._text("line_limit")+" "+self._text("unknown"), "text.secondary", "sm")
+            return
+        bar = QRectF(row.left()+width*.35, row.center().y()-5, width*.30, 10)
+        extent = max(limit*4/3, actual or 0, peak or 0)
+        rail(p, bar, actual, 0, extent, limit=limit, role=role, filled=True)
+        if peak is not None and self._config["show_peak"]:
+            marker(p, QPointF(bar.x()+peak/extent*bar.width(), bar.center().y()-6),
+                   180, 0, 6, hollow=True, role="instrument.draft" if peak > limit else "text.primary")
+
+    def _draw_footer(self, p, box):
+        key = self._selected
+        field = "peak" if self._expanded else "limit"
+        text = "   ·   ".join((key, self._row_text(key, "lead"),
+                                 self._text("line_"+field)+"  "+self._value_text(key, field)))
+        label(p, box, text, "text.secondary", "sm")
