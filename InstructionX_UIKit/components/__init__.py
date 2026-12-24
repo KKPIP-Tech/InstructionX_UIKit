@@ -65,6 +65,7 @@ from .marine_instruments import SailingVmg
 from .marine_instruments import HeadingSourceMonitor
 from .situational_displays import VerticalProfile
 from .alert import Alert
+from .situational_displays import ResolutionAdvisoryLayer
 from .flight_instruments import ApproachMinimums
 from .flight_instruments import ApproachDeviation
 from .flight_instruments import FlightDirector

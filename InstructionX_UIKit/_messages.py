@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R07": ("避撞决断咨询 RA", "Resolution advisory"),
+    "instrument.R07.state": ("咨询状态", "State"),
+    "instrument.R07.restricted": ("限制区", "Restricted"),
+    "instrument.R07.indicated": ("指示区", "Indicated"),
+    "instrument.R07.expires": ("失效时刻", "Expires"),
+    "instrument.ra_label": ("决断咨询", "Advisory"),
+    "instrument.ra_remaining": ("剩余有效期", "Valid for"),
+    "instrument.ra_indicated": ("指示区", "Indicated"),
+    "instrument.ra_restricted": ("限制区", "Restricted"),
     "instrument.R09": ("垂直剖面 VSD", "Vertical situation display"),
     "instrument.R09.distance": ("沿程", "Distance"),
     "instrument.R09.terrain": ("地形高度", "Terrain"),

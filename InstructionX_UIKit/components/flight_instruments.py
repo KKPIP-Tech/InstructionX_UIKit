@@ -362,7 +362,7 @@ class BaroAltitude(UnitTape):
                     role="instrument.actual" if k == "altitude" else "text.primary")
 
 
-class VerticalSpeed(UnitTape):
+class VerticalSpeed(LayerHost, UnitTape):
     """垂直速度。中线固定，换算以原始 ft/min 为准。"""
 
     unit_changed = Signal(str, arguments=["unit"])
@@ -377,6 +377,15 @@ class VerticalSpeed(UnitTape):
     def _validate_config(self, candidate):
         if not 1 <= candidate["span"] / candidate["tick"] <= 100:
             raise ValueError("半量程需包含 1 到 100 个分度")
+
+    def _layout(self):
+        face, cells, wide = super()._layout()
+        if face.isEmpty() and any(v.is_visible() and v._title == "R07" and v.is_active()
+                                  for v in self.layers()):
+            cell = cells[0]
+            h = (cells[-1].bottom()-32)/len(cells)
+            cells = [QRectF(cell.x(),32+i*h,cell.width(),h) for i in range(len(cells))]
+        return face, cells, wide
 
     def _number(self, raw):
         if self._config["display_unit"] == "m/s":

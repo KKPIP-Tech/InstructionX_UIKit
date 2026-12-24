@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "ResolutionAdvisoryLayer.set_data": "state:str, restricted:ft_min[][], indicated:ft_min[][], expires:datetime",
     "VerticalProfile.set_data": "distance:nm[], terrain:ft?[], path:ft[], own_alt:ft, constraints:{at:nm, alt:ft}[], datum:str, basis:str",
     "HeadingSourceMonitor.set_data": "primary:str, sources:{id:str, heading:deg?, ref:str, at:datetime, quality:str}[]",
     "SailingVmg.set_data": "modes:{kind:str, vmg:kt, speed:kt, delta:deg, target:str, source:str}[]",

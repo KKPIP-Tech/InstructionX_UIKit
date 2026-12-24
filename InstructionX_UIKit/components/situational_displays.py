@@ -190,3 +190,165 @@ class VerticalProfile(DataInstrument):
         if own is not None:
             aircraft(p,point(0,own),16,side=True)
         label(p,QRectF(6,area.bottom()-32,area.width()-12,28),self._summary(),"text.primary","sm")
+
+
+class ResolutionAdvisoryLayer(DataLayer):
+    """显示可信的外部决断咨询，不从目标、交通提示或当前升降率生成指引。"""
+
+    _hosts = ("A06", "B02")
+    _title = "R07"
+    _defaults = {"show_expiry": True, "hatch_restricted": True}
+    _fields = {"state": "str", "restricted": "ft_min[][]", "indicated": "ft_min[][]", "expires": "datetime"}
+
+    def __init__(self, *, utc_now=None):
+        """回放时可传入返回带时区 datetime 的时钟。单调 TTL 仍使用宿主时钟。"""
+        super().__init__()
+        self._utc_now = utc_now or (lambda: datetime.now(timezone.utc))
+        self._inspecting = False
+        self._last_seconds = None
+
+    def _seconds(self):
+        end = self._value("expires")
+        if end is None:
+            return 0
+        now = self._utc_now()
+        if not isinstance(now, datetime) or now.utcoffset() is None:
+            return 0
+        return max(0, ceil((end-now).total_seconds()))
+
+    def _bands(self):
+        result = []
+        for key in ("restricted", "indicated"):
+            values = self._value(key)
+            if values is None or getattr(values, "ndim", 2) != 2:
+                return ()
+            for row in values:
+                if len(sequence(row)) != 2:
+                    return ()
+                low, high = (member(v,"ft_min",self._now(),trusted=True)[0] for v in row)
+                if low is None or high is None or low >= high:
+                    return ()
+                result.append((low,high,key))
+        ordered = sorted(result)
+        if any(a[1] > b[0] for a,b in zip(ordered, ordered[1:])):
+            return ()
+        return tuple(ordered)
+
+    def is_active(self) -> bool:
+        """只有上游 RA 或 SIM、有效期未到、区间可用且未相互冲突时才显示。"""
+        return self._value("state") in ("RA","SIM") and self._seconds() > 0 and bool(self._bands())
+
+    def _changed(self):
+        self._last_seconds = self._seconds()
+        if not self.is_active():
+            self._deselect()
+
+    def _deselect(self):
+        self._inspecting = False
+
+    def _deadline(self, now):
+        end = super()._deadline(now)
+        if self._visible and self.is_active():
+            dt = (self._value("expires")-self._utc_now()).total_seconds()
+            wake = now+max(.001, dt-max(0,ceil(dt)-1))
+            return min(wake, end) if end is not None else wake
+        return end
+
+    def _refresh(self, now):
+        changed = super()._refresh(now)
+        seconds = self._seconds()
+        if seconds != self._last_seconds:
+            self._last_seconds = seconds
+            if not seconds:
+                self._deselect()
+            return True
+        return changed
+
+    def _layout(self):
+        host = self._host()
+        if host._title == "B02":
+            if host._compact():
+                n = 1 + sum(v.is_visible() and v._title in ("A18","A21") for v in host.layers())
+                return QRectF(4,host.height()-32*n,host.width()-8,30), None
+            box = host._slots["climb"]
+            badge = QRectF(box.x(),box.y(),box.width(),24)
+            scale = (box.x()+4, box.center().y()-14, box.height()/2-48, host.instrument("climb"))
+            return badge, scale
+        face, cells, wide = host._layout()
+        badge = QRectF(6,4,host.width()-12,26)
+        if face.isEmpty():
+            return badge, None
+        if wide:
+            badge = QRectF(cells[0].x(), 4, cells[0].width(), 26)
+        else:
+            badge = QRectF(face.right()-100,face.top(),100,26)
+        return badge, (face.x()+face.width()*.43-15, face.center().y(), face.height()/2-18, host)
+
+    def _label(self):
+        text = self._value("state") or ""
+        if self._config["show_expiry"]:
+            text += f" · {self._seconds()} "+self._text("unit.expires","s")
+        return text
+
+    def _lines(self):
+        source = self._channels.readings["state"].source or self.data().meta.source or self._text("missing")
+        text = [self._text("ra_label")+" · "+self._label()+" · "+source]
+        for low, high, key in self._bands():
+            text.append(self._text("ra_"+key)+f"  {low:+g}…{high:+g} "+self._text("unit.ft/min"))
+        return text
+
+    def _summary(self):
+        return " · ".join(self._lines()) if self.is_active() else ""
+
+    def _input(self, event):
+        if not self.is_active():
+            return False
+        if event.type() == QEvent.KeyPress:
+            if self._inspecting and event.key() == Qt.Key_Escape:
+                self._inspecting = False
+                return True
+            if event.key()!=Qt.Key_F2 or event.isAutoRepeat():
+                return False
+        elif event.type() == QEvent.MouseButtonPress and event.button()==Qt.LeftButton:
+            if not self._layout()[0].adjusted(0,-4,0,4).contains(event.position()):
+                return False
+        else:
+            return False
+        self._inspecting = not self._inspecting
+        self._update()
+        return True
+
+    def _paint(self, p):
+        if not self.is_active():
+            return
+        badge, scale = self._layout()
+        if scale and scale[2] > 10:
+            x, y, r, part = scale
+            span = part.config()["span"]
+            for lo, hi, key in self._bands():
+                if hi <= -span or lo >= span:
+                    continue
+                top = y-r*min(hi,span)/span
+                bottom = y-r*max(lo,-span)/span
+                box = QRectF(x, top, 11, bottom-top)
+                restricted = key == "restricted"
+                p.fillRect(box, ink("danger" if restricted else "instrument.actual", .85))
+                if restricted and self._config["hatch_restricted"]:
+                    with clipped(p, box):
+                        p.setPen(pen("instrument.horizon", 1))
+                        for z in range(-6, int(box.height()),7):
+                            p.drawLine(QPointF(x,top+z), QPointF(x+11,top+z+6))
+                elif not restricted and box.height() > 14:
+                    label(p, box, "+", "instrument.horizon","sm",weight="semibold")
+        p.fillRect(badge, ink("primary.subtle"))
+        label(p,badge,self._label(),"instrument.selected","sm",weight="semibold")
+        if self._inspecting:
+            host = self._host()
+            lines = self._lines()
+            h = min(host.height()-8,len(lines)*24+8)
+            w = min(host.width()-8,308)
+            box = QRectF(host.width()-w-4, min(badge.bottom()+4,host.height()-h-4),w,h)
+            p.fillRect(box,ink("bg.elevated"))
+            with clipped(p,box):
+                for i,text in enumerate(lines):
+                    label(p, QRectF(box.x()+4,box.y()+4+i*24,w-8,24),text,"text.primary","sm")
