@@ -2390,6 +2390,7 @@ def synthetic_vision_view():
 
     view = SyntheticVisionView()
     view.resize(680, 360)
+    # 图源可按请求返回 QImage 或已投影的 ProjectedScene，均须附带实际配准信息。
     view.set_provider(SceneProvider(view))
     view.set_config(fallback="attitude", max_skew_ms=100)
     view.set_view_state(dict(surface_id="SVS", pose_at=datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc),
@@ -2457,6 +2458,7 @@ def head_up_display():
 
     view = HeadUpDisplay()
     view.resize(828, 398)
+    # 视景服务可返回 QImage 或 ProjectedScene，独立读数由 set_frame 提供。
     view.set_provider(SceneProvider(view))
     view.set_config(density="normal", show_ladder=True, show_director=True)
     stamp = datetime(2026, 6, 12, 14, 32, tzinfo=timezone.utc)

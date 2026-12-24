@@ -2755,6 +2755,23 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 
 将 `mmsi` 以字符串传入，保留台号前导零。`kind` 使用调用方文案，`pos` 可省略。按 `newest`、`oldest` 或 `input` 排序，按上下键或点选查看，回车展开十进制度坐标，Esc 返回。`call_selected` 返回原始下标，查看不会自动应答。
 
+#### 由图源提交已投影的视景
+
+合成视景 R12 和平视显示 B06 可以接收 `QImage`，也可由图源在 `ready` 的第二个参数中交付 `ProjectedScene`。两种方式使用相同的请求号、尺寸、设备像素比与配准校验。海图、机场图和移动地图仍接收 `QImage`。视景关闭或图源不再有效时，控件会撤下依赖配准的内容。
+
+```python
+from InstructionX_UIKit.components import ProjectedScene
+from InstructionX_UIKit.theme import T
+
+# 在图源实现中使用本次请求的尺寸和实际同步的投影结果。
+def publish_scene(provider, state, revision, projected_outline, registration):
+    layer = (projected_outline, T("color.instrument.ground"), 1.0)
+    image = ProjectedScene(state["size"], state["dpr"], T("color.instrument.sky"), (layer,))
+    provider.ready.emit(revision, image, registration)
+```
+
+`polygons` 按从后到前的顺序绘制，每项传入顶点序列、填充和 0 到 1 的不透明度。至少提供一个简单多边形，每个至少三个顶点。顶点和渐变端点均用图面左上角为原点的逻辑像素坐标，向右、向下为正。填充使用 Qt 颜色字符串，或 `(起点, 终点, 起始色, 结束色)` 线性渐变。底色必须不透明。宿主负责数据许可、投影、时间对齐和图层顺序，组件只保存当前快照并绘制。没有有效画面时传入相应的无图状态。
+
 #### SyntheticVisionView · 合成视景 SVS（R12）
 
 接入外部合成视景画面，并向用户说明当前视场、参考姿态和画面对齐状态。
@@ -2763,7 +2780,7 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - 用 `set_config(fallback="attitude", max_skew_ms=100)` 配置显示。
 - `registration_changed(registered: bool)`。Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。
 
-`set_provider` 沿用外部图源接口。图源按请求的逻辑尺寸、DPR 与水平视场投影，`ready` 回传 `QImage` 与包含 `surface_id`、`size`、`pose_at`、`pitch`、`roll`、`fov`、`registered` 的配准映射。标明图源实际位姿和带时区的采样时刻。响应超过 `request_timeout_ms`、时刻差超限或视野不符会撤图。`fallback` 可选 `attitude` 或 `blank`。空格切换图层，Tab 检查标识和时刻，再按 Tab 离开。仅用于模拟。
+`set_provider` 沿用外部图源接口。图源按请求的逻辑尺寸、DPR 与水平视场投影，`ready` 回传 `QImage` 或 `ProjectedScene` 与包含 `surface_id`、`size`、`pose_at`、`pitch`、`roll`、`fov`、`registered` 的配准映射。标明图源实际位姿和带时区的采样时刻。响应超过 `request_timeout_ms`、时刻差超限或视野不符会撤图。`fallback` 可选 `attitude` 或 `blank`。空格切换图层，Tab 检查标识和时刻，再按 Tab 离开。仅用于模拟。
 
 #### ForwardSonar · 前视声呐（R22）
 

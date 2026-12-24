@@ -160,6 +160,8 @@ def related_keys(key):
 
 def supporting_types(key):
     """通用读数的完整定义在姿态仪中提供，避免同一类型产生上百个搜索结果。"""
+    if key in ("synthetic_vision_view", "head_up_display"):
+        return (components.ProjectedScene,)
     if key == "attitude":
         return (components.Reading, components.FrameMeta, components.DataMap,
                 components.EchoFrame, components.FlightFrame, components.VesselFrame,
