@@ -9,7 +9,7 @@ from math import ceil, isfinite
 from time import monotonic
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QPainter
+from PySide6.QtGui import QKeySequence, QPainter, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
 from ..accessibility import set_accessible
@@ -44,6 +44,7 @@ class Instrument(QWidget):
         self._config = freeze(self._defaults)
         self._texts = {}
         self._static = StaticLayer()
+        self._last_data_region = None
         self._active = True
         self._details = False
         self._detail_index = 0
@@ -141,6 +142,7 @@ class Instrument(QWidget):
         self._invalidate()
 
     def _invalidate(self, *_):
+        self._last_data_region = None
         self._static.clear()
         self.update()
 
@@ -188,6 +190,23 @@ class Instrument(QWidget):
     def _update_data(self):
         """由本次观测触发的绘制。未知影响范围时重画整个仪表。"""
         self.update()
+
+    def _update_marks(self, background, *boxes):
+        """仅重画固定底图上变化的标记与读数。连续发布由 Qt 合并每次的旧、新区域。"""
+        previous = self._last_data_region
+        if not boxes or self._details or self._layers or not self._running():
+            self._last_data_region = None
+            self.update()
+            return
+        area = QRegion()
+        for box in boxes:
+            area |= box.toAlignedRect()
+        key = self.size(), self.devicePixelRatioF(), background
+        self._last_data_region = key, area
+        if previous is None or previous[0] != key:
+            self.update()
+        else:
+            self.update(area | previous[1])
 
     def _changed(self, previous):
         """在字段失效或整帧发布后更新依赖的显示状态。"""
@@ -261,6 +280,7 @@ class Instrument(QWidget):
     def on_ui_deactivated(self):
         """页面休眠时暂停计时，不积压绘制任务。"""
         self._active = False
+        self._last_data_region = None
         self._static.clear()
         self._expiry.stop()
 
@@ -270,6 +290,7 @@ class Instrument(QWidget):
         self.refresh_data()
 
     def _suspend(self):
+        self._last_data_region = None
         self._static.clear()
         self._expiry.stop()
 
