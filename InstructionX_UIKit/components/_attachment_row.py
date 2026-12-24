@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 from shiboken6 import isValid
 
+from ..i18n import bind_text, tr, watch
 from ..icons import get_pixmap
 from ..theme import T, set_property
 from ..tokens import DENSITY_PROFILES, TokenState
@@ -85,7 +86,7 @@ class AttachmentRow(MotionMixin, QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         set_property(self, "role", "plain")
-        self.setAccessibleName("附件列表")
+        bind_text(self, "attachment.list", "accessibleName")
         self._init_motion(reduced_motion)
         self._items = ()
         self._tiles = []
@@ -100,6 +101,8 @@ class AttachmentRow(MotionMixin, QWidget):
         self.set_presentation(presentation)
         self.setFixedHeight(0)
         self.hide()
+        self._describe()
+        watch(self, "_describe")
 
     def sizeHint(self):  # noqa: N802
         return QSize(self._tile_w * 2, self.height())
@@ -307,7 +310,7 @@ class AttachmentRow(MotionMixin, QWidget):
     def _describe(self):
         item = next((f for f in self._items if f.attachment_id == self._current), None)
         self.setAccessibleDescription(
-            f"{item.name}，左右切换，回车打开，Delete 移除" if item else "暂无附件")
+            tr(self, "attachment.item", name=item.name) if item else tr(self, "attachment.empty"))
 
     def wheelEvent(self, event):  # noqa: N802
         pixels, degrees = event.pixelDelta(), event.angleDelta()
@@ -381,7 +384,7 @@ class AttachmentRow(MotionMixin, QWidget):
             key, mode = self._hit(event.pos())
             item = next((f for f in self._items if f.attachment_id == key), None)
             if item is not None:
-                text = "移除 " + item.name if mode == "remove" else item.name
+                text = tr(self, "attachment.remove", name=item.name) if mode == "remove" else item.name
                 # 文件名是调用方数据，防止 Qt 把尖括号解释为富文本。
                 QToolTip.showText(event.globalPos(), text.replace("<", "＜"), self)
                 return True

@@ -5,6 +5,7 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QMenu, QPlainTextEdit, QSizePolicy
 
+from ..i18n import bind_text, tr, watch
 from .._screen import window_screen
 from .._shadow import PathShadow, shadow_inset
 from ..icons import get_icon, get_pixmap
@@ -35,7 +36,7 @@ class DraftEdit(QPlainTextEdit):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setTabChangesFocus(True)
         self.setObjectName("composerDraft")
-        self.setAccessibleName("正文")
+        bind_text(self, "composer.editor", "accessibleName")
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.document().setDocumentMargin(0)
         self.setStyleSheet(
@@ -98,7 +99,7 @@ class ModeControl(SegmentedControl):
 class ToolAction(SizeMixin, QAbstractButton):
     """由宿主组件统一驱动悬停、按下、旋转、切换和完成反馈。"""
 
-    def __init__(self, kind, name, host, parent):
+    def __init__(self, kind, name_key, host, parent):
         super().__init__(parent)
         self.kind = kind
         self._host = host
@@ -114,8 +115,12 @@ class ToolAction(SizeMixin, QAbstractButton):
                       "submit": "arrow-up", "model": "cube"}[kind]
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setAccessibleName(name)
-        self.setToolTip(name)
+        if kind == "model":
+            watch(self, "_update_model_name")
+            self._update_model_name()
+        else:
+            bind_text(self, name_key, "accessibleName")
+            bind_text(self, name_key, "toolTip")
         self.setCheckable(kind == "assist")
         set_property(self, "role", "plain")
         self.set_size("md")
@@ -190,12 +195,17 @@ class ToolAction(SizeMixin, QAbstractButton):
         self._change.snap(1)
         self._check.snap(self._check.target)
 
+    def _update_model_name(self):
+        name = self.text()
+        label = tr(self, "composer.model_name", name=name) if name else tr(self, "composer.model")
+        self.setAccessibleName(label)
+        self.setToolTip(name.replace("<", "＜") if name else label)
+
     def set_value(self, name):
         if name != self.text():
             self._old = self.text()
             self.setText(name)
-            self.setAccessibleName("选择模型  " + name)
-            self.setToolTip(name.replace("<", "＜"))
+            self._update_model_name()
             self._change.snap(0 if self.isVisible() and self._old else 1)
             self._change.target = 1
             self.updateGeometry()
@@ -312,7 +322,7 @@ class ModelButton(ToolAction):
     changed = Signal(str)
 
     def __init__(self, host, parent):
-        super().__init__("model", "选择模型", host, parent)
+        super().__init__("model", "composer.model", host, parent)
         self.menu = _ModelMenu(self)
         self._follow = PopupAnchor(self.menu, self._reposition)
         self.menu.triggered.connect(self._picked)

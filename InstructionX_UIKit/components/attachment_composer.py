@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ..i18n import bind_text
 from ..theme import T, set_property
 from ._attachment_row import Attachment, AttachmentRow
 from ._composer_controls import DraftEdit, ModeControl, ModelButton, ToolAction, local_files
@@ -72,7 +73,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._init_motion(reduced_motion)
         set_property(self, "role", "plain")
         self.setAcceptDrops(True)
-        self.setAccessibleName("附件编辑器")
+        bind_text(self, "composer.name", "accessibleName")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._dragging = self._submitting = self._emitting = False
         self._feedback = 0.0
@@ -109,18 +110,18 @@ class AttachmentComposer(MotionMixin, QWidget):
         self._toolbar = QVBoxLayout()
         self._toolbar.setSpacing(T("layout.icon.gap"))
         panel.addLayout(self._toolbar)
-        self._add = ToolAction("add", "添加附件", self, self._panel)
-        self._assist = ToolAction("assist", "辅助选项", self, self._panel)
+        self._add = ToolAction("add", "composer.add", self, self._panel)
+        self._assist = ToolAction("assist", "composer.assist", self, self._panel)
         self._assist.setVisible(show_assist)
         self._model = ModelButton(self, self._panel)
-        self._send = ToolAction("submit", "提交", self, self._panel)
+        self._send = ToolAction("submit", "composer.submit", self, self._panel)
         self._mode = ModeControl(parent=self._panel)
         self._panel.installEventFilter(self)
-        self._mode.setAccessibleName("编辑模式")
+        bind_text(self._mode, "composer.mode", "accessibleName")
         self._mode.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._mode.reduced = reduced_motion
         self._mode_list = ComboBox(parent=self._panel)
-        self._mode_list.setAccessibleName("编辑模式")
+        bind_text(self._mode_list, "composer.mode", "accessibleName")
         self._mode_list.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._mode_list.setMinimumWidth(72)
         self._mode_list.setMaximumWidth(144)
@@ -146,7 +147,7 @@ class AttachmentComposer(MotionMixin, QWidget):
         self.set_text(text)
         self._height.snap(self._editor.preferred_height())
         self._editor.setFixedHeight(round(self._height.value))
-        self._send.setToolTip("提交（Ctrl / Command + 回车）")
+        bind_text(self._send, "composer.submit_tip", "toolTip")
         self._sync_send()
 
     def sizeHint(self):  # noqa: N802
