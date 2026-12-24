@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text
 from ..theme import T, ThemeManager, set_property
 from shiboken6 import isValid as _shiboken_is_valid
 
@@ -224,6 +225,7 @@ class Alert(QFrame):
         self._layout.addLayout(self._actions)
 
         self._close = QToolButton(self)
+        bind_text(self._close, "alert.close", "accessibleName")
         # 关闭按钮用 sm 档（22px），高度改由全局 QSS 的 [uiksize] 提供，
         # 本地 QSS 只描述颜色，不再写死高度，避免与尺寸令牌打架
         set_property(self._close, "uikAl", "close")

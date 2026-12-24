@@ -23,6 +23,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QDoubleSpinBox, QWidget
 
+from ..i18n import bind_default, bind_text, default_text
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
 from ..tokens import DENSITY_PROFILES, DURATION, EASING, TokenState
 from ._mixin import QWIDGETSIZE_MAX, SizeMixin
@@ -62,7 +63,7 @@ class _RatingInput(QDoubleSpinBox):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_InputMethodEnabled, False)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setAccessibleName("评分")
+        bind_text(self, "rating.name", "accessibleName")
 
     def paintEvent(self, event):
         pass
@@ -199,7 +200,7 @@ class Rating(SizeMixin, QWidget):
 
     def setAccessibleName(self, name: str) -> None:
         super().setAccessibleName(name)
-        self._input.setAccessibleName(name or "评分")
+        bind_default(self._input, name or default_text("rating.name"), "accessibleName")
 
     def setAccessibleDescription(self, description: str) -> None:
         super().setAccessibleDescription(description)

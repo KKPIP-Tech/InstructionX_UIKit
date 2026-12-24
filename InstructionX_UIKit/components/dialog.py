@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_default, bind_text, default_text
 from .._screen import window_screen
 from .._shadow import PathShadow, shadow_inset
 from .._window_drag import move_frameless
@@ -204,7 +205,7 @@ class Dialog(QDialog):
     """
 
     def __init__(self, parent: QWidget = None, title: str = "",
-                 ok_text: str = "确定", cancel_text: str = "取消",
+                 ok_text: str = default_text("dialog.ok"), cancel_text: str = default_text("dialog.cancel"),
                  show_cancel: bool = True):
         super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog | Qt.NoDropShadowWindowHint)
         self.setObjectName("uikDialogRoot")
@@ -215,7 +216,7 @@ class Dialog(QDialog):
         self.setAttribute(Qt.WA_NoSystemBackground)
         self._title_text = title
         self._raw_text = ""
-        self.setWindowTitle(title or "对话框")
+        bind_default(self, title or default_text("dialog.title"), "windowTitle")
         self.setWindowModality(Qt.WindowModal if parent is not None
                                else Qt.ApplicationModal)
         self._drag = None
@@ -255,6 +256,7 @@ class Dialog(QDialog):
         set_font(self._title, "title.sm", "semibold")
         header_layout.addWidget(self._title, 1)
         self._close = QToolButton(header)
+        bind_text(self._close, "dialog.close", "accessibleName")
         self._close.setIcon(close_icon())
         self._close.setFixedSize(_CLOSE_SIDE, _CLOSE_SIDE)
         self._close.setCursor(Qt.PointingHandCursor)
@@ -283,11 +285,13 @@ class Dialog(QDialog):
         footer_layout.setContentsMargins(_PAD_X, _GAP, _PAD_X, _GAP + T("space.05"))
         footer_layout.setSpacing(T("layout.inline.gap"))
         footer_layout.addStretch(1)
-        self._cancel = QPushButton(cancel_text, self)
+        self._cancel = QPushButton(self)
+        bind_default(self._cancel, cancel_text)
         set_property(self._cancel, "variant", "default")
         set_property(self._cancel, "size", "md")
         self._cancel.clicked.connect(self.reject)
-        self._ok = QPushButton(ok_text, self)
+        self._ok = QPushButton(self)
+        bind_default(self._ok, ok_text)
         set_property(self._ok, "variant", "primary")
         set_property(self._ok, "size", "md")
         self._ok.setDefault(True)
@@ -305,7 +309,7 @@ class Dialog(QDialog):
         """设置标题（卡片标题区 + 窗口标题）。"""
         self._title_text = text
         self._title.setText(text)
-        self.setWindowTitle(text or "对话框")
+        bind_default(self, text or default_text("dialog.title"), "windowTitle")
 
     def title(self) -> str:
         return self._title_text
@@ -467,7 +471,7 @@ QLabel#uikDialogText {{
     # -- 静态便捷方法（非阻塞） ------------------------------------------
     @staticmethod
     def confirm(parent: QWidget, title: str, text: str, on_result=None,
-                ok_text: str = "确定", cancel_text: str = "取消") -> "Dialog":
+                ok_text: str = default_text("dialog.ok"), cancel_text: str = default_text("dialog.cancel")) -> "Dialog":
         """弹出确认对话框（非阻塞）。
 
         参数 ``on_result`` 为回调，签名为 ``on_result(ok: bool)``；
@@ -484,7 +488,7 @@ QLabel#uikDialogText {{
 
     @staticmethod
     def info(parent: QWidget, title: str, text: str, on_close=None,
-             ok_text: str = "知道了") -> "Dialog":
+             ok_text: str = default_text("dialog.info")) -> "Dialog":
         """弹出信息提示对话框（非阻塞，仅确认按钮）。"""
         dlg = Dialog(parent, title, ok_text, show_cancel=False)
         dlg.set_text(text)
