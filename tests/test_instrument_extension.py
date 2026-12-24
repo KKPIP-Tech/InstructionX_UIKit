@@ -327,7 +327,38 @@ def check_a34():
     print("[通过] A34 活塞机转速与进气压力（RPM/MAP）")
 
 
+def check_a35():
+    page = _create("A35")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()[2].center().toPoint())
+    assert events == [2] and "742" in view._summary() and "761" in view._summary()
+    view.set_data(dict(cyl=[4, 2, 1, 3], egt=[720, Reading(780, source="EG2", quality="invalid"), 660, 750],
+                       cht=[185, 180, 170, 165], peaks=[182, 186, 190, 184]))
+    assert tuple(view._boxes()) == (1, 2, 3, 4) and view.selected_id() == 2
+    assert view._at(2, "cht") == (180, "valid") and "EG2" in view._summary() and "780" not in view._summary()
+    a = grab(view)
+    view.set_config(peak_channel="CHT")
+    assert a != grab(view) and "CHT" in view._summary()
+    lab.choices.setCurrentIndex(2)
+    view.setFixedSize(267, 262)
+    view.set_selected_id(8)
+    assert len(view._boxes()) < 8 and 8 in view._boxes()
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_id() == 1 and 1 in view._boxes() and not grab(view).isNull()
+    view.set_data(dict(cyl=[1, 1, 4], cht=[29, 30, 33]))
+    assert view.selected_id() == 4 and view._at(4, "cht") == (33, "valid")
+    delete(page)
+    print("[通过] A35 逐缸温度柱图（CHT/EGT）")
+
+
 def main():
+    check_a35()
     check_a34()
     check_a33()
     check_a28()
