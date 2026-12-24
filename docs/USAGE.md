@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、83 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、85 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、121 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、123 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1471,6 +1471,26 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `source_inspected(field: str)`。只读。聚焦后按回车或点击来源标签查看采样时刻及推算标志，关闭详情不影响转向率更新。
 
 裸数值按 °/min。`Reading(0.2, "deg_s")` 显示为 12 °/min，`data()` 保留原始输入。正号向右，负号向左。
+
+#### Depth · 水深仪（M05）
+
+确认水深数值的测量起点，辨别船底、水线与换能器位置之间的差异。
+
+- 使用 `set_data(DataMap)` 发布 `depth:m, reference:str, transducer_id:str`。
+- 用 `set_config(unit="m", digits=1)` 配置显示。
+- `unit_changed(unit: str)`。点击单位或聚焦后用左右键在米和英尺间切换，同步换算刻度和数值，测深基准始终不变。
+
+`reference` 识别 `keel`、`transducer`、`surface` 和 `waterline`。可传入其他基准全文，此时仅显示文本。米与英尺切换不会再扣除偏移。
+
+#### SteeringMode · 操舵模式（M06）
+
+辨认当前操舵方式、掌握控制权的站位以及设备已经接受的目标。
+
+- 使用 `set_data(DataMap)` 发布 `mode:str, control_source:str, active_target:deg?, target_type:str, feedback_at:datetime`。
+- 用 `set_config(show_station=True, time_zone="UTC")` 配置显示。
+- `feedback_inspected(mode: str)`。模式栏只读。点击或回车展开最近一次反馈详情，状态未回报时显示未知，键盘不能切换模式。
+
+已知模式为 `manual`、`heading` 和 `track`，未知代码保持未知。反馈使用带时区的 datetime。可以显示 UTC、本机 `local` 或本机可用的 IANA 时区。
 
 ## 5. 布局用法
 
