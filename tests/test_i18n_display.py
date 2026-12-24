@@ -74,6 +74,15 @@ def main():
         before = view.grab().toImage()
         set_translations({key: "ALT"}, root=view)
         assert view.grab().toImage() != before, key
+    bar = widgets[2][0]
+    assert bar.text() == "ALT"
+    before = bar.grab().toImage()
+    bar.setFormat("Done %v / %m")
+    assert bar.text() == "Done 25 / 100" and before != bar.grab().toImage()
+    bar.setFormat("")
+    assert bar.text() == ""
+    bar.resetFormat()
+    assert bar.text() == "ALT" and before == bar.grab().toImage()
     stats = Statistic("金额", 1234.5, precision=2, parent=host)
     stats.set_trend(-12.5)
     labels = Descriptions(parent=host)
