@@ -170,7 +170,7 @@ class Sidebar(QFrame):
         set_property(self, "role", "sidebar")
         self._items = {}
         self._categories = []
-        self._category_topics = {}
+        self._category_matches = {}
         self._headers = {}
         self._expanded = set()
         self._current = None
@@ -208,13 +208,18 @@ class Sidebar(QFrame):
         titles = {key: title for _, _, pages in NAV for key, title, _ in pages}
         for group in groups().values():
             keys = frozenset(item.key for item in group.topics)
-            for term in (group.key, group.title):
-                self._category_topics[normalized(term)] = keys
+            # 单页分类有时与组件共用同一英文键，保留原有页名直达行为。
+            terms = [group.title]
+            if group.key not in keys:
+                terms.append(group.key)
             if group.key == "advanced":
-                self._category_topics["advancedcomponents"] = keys
+                terms.append("Advanced Components")
                 for key, title, items in sections(group):
+                    match = (f"{group.route}#{key}", frozenset(item.key for item in items))
                     for term in (key, title):
-                        self._category_topics[normalized(term)] = frozenset(item.key for item in items)
+                        self._category_matches[normalized(term)] = match
+            for term in terms:
+                self._category_matches[normalized(term)] = (group.route, keys)
             header = _Header(self._content, group)
             header.navigate_requested.connect(self._show_group)
             header.fold_requested.connect(self._toggle)
@@ -320,7 +325,7 @@ class Sidebar(QFrame):
         for link in self._shortcuts.values():
             link.setVisible(not query or query in link.text())
         # 分类名和分区名精确命中时不启动 API 索引，也不混入同名成员。
-        category = self._category_topics.get(value)
+        _, category = self._category_matches.get(value, (None, None))
         matches = find_symbols(value) if value and not by_release and category is None else {}
         if any(value in item._aliases for item in self._items.values()):
             # 同时保留 Tree 与图表 tree 等同名的精确结果。
@@ -395,6 +400,9 @@ class Sidebar(QFrame):
                     return
         if self._results:
             exact = normalized(query)
+            if hit := self._category_matches.get(exact):
+                self.navigate_requested.emit(hit[0])
+                return
             item = min(self._results, key=lambda i: -2 if exact in i._aliases else (
                 i.match.score if i.match else 0.5))
             self._open_topic(item._page_key)
