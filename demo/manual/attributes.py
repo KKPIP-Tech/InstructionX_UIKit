@@ -6,7 +6,6 @@ _NAV = ("nav_buttons: list[QToolButton]", "按导航顺序取得互斥按钮。�
 
 ATTRIBUTES = {
     "FormItem": (
-        ("label_text: str", "直接赋值即可刷新字段标签和当前的内置校验提示，不会重复调用校验器。"),
         ("widget: QWidget", "交给表单的原始控件。用 value() 读取表单识别出的值。"),
         ("required: bool", "当前是否必填。通过 FormLayout.set_required() 修改以同步更新标记。"),
         ("validator: Callable | None", "非空值的校验函数。返回 False 或错误文字表示失败。"),
