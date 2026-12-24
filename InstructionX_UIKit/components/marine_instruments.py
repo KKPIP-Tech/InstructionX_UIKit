@@ -1568,3 +1568,93 @@ class TunnelThruster(RecordRows, DataInstrument):
         if show:
             label(p, right.translated(0, right.height()), self._text("ordered")+"  "+self._number(key, "ordered"),
                   "instrument.selected", align=Qt.AlignRight, weight="medium")
+
+
+class EngineOrderTelegraph(AxisSelection, DataInstrument):
+    """车令和回令的两条历史读数。选择只显示详情，不发送控制事件。"""
+
+    entry_inspected = Signal(str, arguments=["side"])
+    _title = "M22"
+    _fields = {"station": "str", "order": "str", "ordered_at": "datetime", "reply": "str?", "replied_at": "datetime?"}
+    _defaults = {"steps": (), "time_zone": "UTC"}
+    _axes = ("order", "reply")
+    _preferred = (612, 292)
+    _minimum = (260, 212)
+
+    def _validate_config(self, candidate):
+        steps = candidate["steps"]
+        if (not isinstance(steps, tuple) or len(steps) > 32 or not all(isinstance(k, str) and k for k in steps)
+                or len(steps) != len(set(steps))):
+            raise ValueError("请提供互不重复的车钟档位名，至多 32 档")
+        _zone(candidate["time_zone"])
+
+    def _configured(self, previous):
+        self._accessible()
+
+    def _selected_changed(self, key):
+        self.entry_inspected.emit(key)
+
+    def _rows(self):
+        steps = self._config["steps"]
+        if not steps or self.width() < 474 or len(steps)*28 > self.height()-56:
+            return super()._rows()
+        w = self.width()*.34
+        return {"order": QRectF(6, 6, w-6, self.height()-62),
+                "reply": QRectF(self.width()-w, 6, w-6, self.height()-62)}
+
+    def mousePressEvent(self, event):
+        if (event.button() == Qt.LeftButton and not self._details
+                and self._rows()[self._selected].contains(event.position())):
+            self.entry_inspected.emit(self._selected)
+            return
+        super().mousePressEvent(event)
+
+    def _format(self, field):
+        if field in ("ordered_at", "replied_at") and self._value(field):
+            return self._value(field).astimezone(_zone(self._config["time_zone"])).strftime("%H:%M:%S %Z")
+        return super()._format(field)
+
+    def _result(self):
+        order, issued, reply, received = (self._value(k, trusted=True) for k in
+                                         ("order", "ordered_at", "reply", "replied_at"))
+        if not order or not issued:
+            return self._text("missing")
+        if not reply or received is None or received < issued:
+            return self._text("order_waiting")
+        return self._text("order_match" if reply == order else "order_differ")
+
+    def _summary(self):
+        return " · ".join((self._describe("station"), self._name(self._selected),
+                           self._result(), super()._summary()))
+
+    def _draw(self, p, area):
+        boxes = self._rows()
+        wide = boxes["order"].x() != boxes["reply"].x()
+        steps = self._config["steps"]
+        if wide:
+            column = QRectF(area.width()*.37, 8, area.width()*.26, self.height()-66)
+            h = column.height()/len(steps)
+            for i, name in enumerate(steps):
+                rect = QRectF(column.x(), column.y()+i*h+2, column.width(), h-4)
+                p.setPen(pen("border"))
+                p.setBrush(ink("bg.muted"))
+                p.drawRoundedRect(rect, T("radius.sm"), T("radius.sm"))
+                label(p, rect, self._text("step."+name, name), weight="medium")
+                for key, side, role in (("order", -1, "instrument.selected"), ("reply", 1, "instrument.actual")):
+                    if self._value(key, trusted=True) == name:
+                        start = rect.center()+QPointF(side*rect.width()/2, 0)
+                        marker(p, start, 90 if side > 0 else 270, 0, 6, role=role)
+        for key, box in boxes.items():
+            role = "instrument.selected" if key == "order" else "instrument.actual"
+            if key == self._selected:
+                p.fillRect(box, ink("primary.subtle"))
+            stamp = "ordered_at" if key == "order" else "replied_at"
+            center = box.center()
+            h = min(40, box.height()/3)
+            top = QRectF(box.x(), center.y()-h*1.5, box.width(), h)
+            label(p, top, self._name(key), "text.secondary", "sm")
+            label(p, top.translated(0, h), self._format(key), role,
+                  "title.lg" if wide else "title.sm", weight="semibold")
+            label(p, top.translated(0, 2*h), self._format(stamp), "text.secondary", "sm")
+        label(p, QRectF(4, self.height()-(50 if wide else 34), self.width()-8, 32),
+              self._format("station")+"  ·  "+self._result(), "instrument.draft", weight="medium")
