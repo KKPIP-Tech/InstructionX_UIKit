@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "R22": ("forward_sonar", "ForwardSonar", "前视声呐", ("R21",)),
     "R12": ("synthetic_vision_view", "SyntheticVisionView", "合成视景 SVS", ("A02", "B02")),
     "M44": ("dsc_call_log", "DscCallLog", "数字选择性呼叫记录（DSC）", ("M16", "M43")),
     "M40": ("wind_shift_history", "WindShiftHistory", "风向摆动与换舷记录", ("M07", "M37")),

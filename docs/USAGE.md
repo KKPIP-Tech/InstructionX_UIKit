@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、191 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、192 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、229 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、230 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2758,6 +2758,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `registration_changed(registered: bool)`。Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。
 
 `set_provider` 沿用外部图源接口。图源按请求的逻辑尺寸、DPR 与水平视场投影，`ready` 回传 `QImage` 与包含 `surface_id`、`size`、`pose_at`、`pitch`、`roll`、`fov`、`registered` 的配准映射。标明图源实际位姿和带时区的采样时刻。响应超过 `request_timeout_ms`、时刻差超限或视野不符会撤图。`fallback` 可选 `attitude` 或 `blank`。空格切换图层，Tab 检查标识和时刻，再按 Tab 离开。仅用于模拟。
+
+#### ForwardSonar · 前视声呐（R22）
+
+以换能器为原点查看船艏前方的垂直剖面，同时读取前向距离、深度和实际扫描边界。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `sensor:str, ahead:m[], depth:m[], bins:int[][], covered:bool[][], pitch:deg`。
+- 用 `set_config(aspect="equal", show_cursor=True)` 配置显示。
+- `point_selected(ahead_m: float, depth_m: float)`。移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。
+
+`bins`、`covered` 的行对应深度，列对应前距，两个轴都使用严格递增的非负米数。掩码为假时只显示未扫，有效零级表示无回波。`equal` 使用等比例轴，`stretch` 铺满。悬停或方向键查原始网格，回车在前距及深度与换能器斜距之间切换。空格冻结或恢复。
 
 ## 5. 布局用法
 

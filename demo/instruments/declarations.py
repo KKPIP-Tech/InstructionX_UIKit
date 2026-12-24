@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "ForwardSonar.set_echo_frame": "sensor:str, ahead:m[], depth:m[], bins:int[][], covered:bool[][], pitch:deg",
     "SyntheticVisionView.set_view_state": "surface_id:str, pose_at:datetime, fov:deg, pitch:deg, roll:deg, registered:bool",
     "DscCallLog.set_data": "calls:{kind:str, mmsi:str, at:datetime, pos:point?}[]",
     "WindShiftHistory.set_data": "samples:{at:datetime, wind:deg, baseline:deg, tack:str}[], ref:str",
