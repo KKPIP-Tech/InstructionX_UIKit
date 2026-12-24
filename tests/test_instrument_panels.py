@@ -160,7 +160,32 @@ def check_b02():
     print("[通过] B02 基础主飞行显示 PFD")
 
 
+def check_compact():
+    from demo.manual.examples import lessons
+    for name in ("six_pack", "primary_flight_display", "conning_display"):
+        view = lessons()[name].build()
+        view.resize(360, 160)
+        view.show()
+        image = grab(view)
+        assert view._compact() and all(c.isHidden() for c in view._parts.values())
+        first = view.focused_instrument()
+        frame = view.frame()
+        QTest.keyClick(view, Qt.Key_Right)
+        second = view.focused_instrument()
+        assert second != first and grab(view) != image
+        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, QPoint(14, 13))
+        assert view.focused_instrument() == first
+        QTest.keyClick(view, Qt.Key_Return)
+        assert view._details
+        view.resize(640, 400)
+        assert not grab(view).isNull() and not view._details and not view._compact()
+        assert view.focused_instrument() == first and view.frame() is frame
+        delete(view)
+    print("[通过] 三块面板小于紧凑尺寸时逐表浏览与恢复")
+
+
 def main():
+    check_compact()
     check_b02()
     check_b03()
     check_b01()
