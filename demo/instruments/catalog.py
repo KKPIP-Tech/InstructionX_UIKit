@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M13": ("wheel_over_indicator", "WheelOverIndicator", "转舵线预告（WOL）", ("M03", "M09", "M12")),
     "M12": ("voyage_leg_table", "VoyageLegTable", "航路点与航段表", ("M09", "M10")),
     "A40": ("landing_gear", "LandingGear", "起落架与舱门（GEAR）", ("A39",)),
     "A39": ("high_lift_devices", "HighLiftDevices", "襟翼与前缘缝翼（FLAP/SLAT）", ("A11",)),
