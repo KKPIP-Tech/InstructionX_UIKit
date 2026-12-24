@@ -2394,3 +2394,123 @@ class ManOverboardMarker(DataLayer):
                 values = self._records()[self._selected]
                 label(p, line.translated(0, 22), self._description(self._selected), "text.secondary", "sm")
                 label(p, line.translated(0, 44), "  ".join(coordinates(self, values[0], "dd")))
+
+
+class BerthApproach(AxisSelection, DataInstrument):
+    """泊位坐标中的垂距与靠离方向。两路速率单独接收，不从船体速度推导。"""
+
+    station_selected = Signal(str, arguments=["station"])
+    _title = "M18"
+    _fields = {"side": "str", "bow_gap": "m", "stern_gap": "m", "bow_rate": "cm_s?", "stern_rate": "cm_s?"}
+    _defaults = {"positive": "closing", "digits": 1}
+    _choices = {"positive": ("closing", "opening")}
+    _limits = {"digits": (0, 4)}
+    _axes = ("bow", "stern")
+    _header = 30
+    _footer = 10
+    _preferred = (580, 288)
+    _minimum = (210, 168)
+
+    def _validate_config(self, options):
+        if type(options["digits"]) is not int:
+            raise ValueError("小数位必须为整数")
+
+    def _selected_changed(self, key):
+        self.station_selected.emit(key)
+
+    def _sign(self):
+        return {"port": -1, "starboard": 1}.get(self._value("side", trusted=True))
+
+    def _rate(self, key):
+        v = self._value(key+"_rate", trusted=True)
+        if self._sign() is None or v is None:
+            return None
+        return v if self._config["positive"] == "closing" else -v
+
+    def _gap(self, key):
+        gap = self._value(key+"_gap", trusted=True)
+        return gap if gap is not None and gap >= 0 else None
+
+    def _motion(self, key):
+        v = self._rate(key)
+        if v is None:
+            return self._text("unknown") if self._sign() is None else self._text(self.quality(key+"_rate"))
+        return self._text("stationary" if v == 0 else "berth_closing" if v > 0 else "berth_opening")
+
+    def _summary(self):
+        return " · ".join((self._text("station_"+self._selected), self._motion(self._selected), super()._summary()))
+
+    def _dock(self, face):
+        sign = self._sign()
+        if sign is None:
+            return None, {}
+        x = face.right()-18 if sign > 0 else face.left()+18
+        gaps = {k: g for k in self._axes if (g := self._gap(k)) is not None}
+        scale = face.width()*.56 / max(1., max(gaps.values(), default=0))
+        rows = self._rows()
+        return x, {k: QPointF(x-sign*g*scale, rows[k].center().y()) for k, g in gaps.items()}
+
+    def _schematic(self, p, face):
+        x, points = self._dock(face)
+        sign = self._sign()
+        if x is None:
+            label(p, face, self._text("unknown"), "text.secondary")
+            return
+        p.fillRect(QRectF(x if sign > 0 else x-18, face.top(), 18, face.height()), ink("instrument.grid", .4))
+        p.setPen(pen("text.secondary", 2))
+        p.drawLine(QPointF(x, face.top()), QPointF(x, face.bottom()))
+        if len(points) == 2:
+            bow, stern = points.values()
+            across = QPointF(-sign*min(60, face.width()*.22), 0)
+            extent = face.height()*.14
+            hull = [bow+across*.5-QPointF(0, extent), bow, stern, stern+QPointF(0, extent*.55),
+                    stern+across+QPointF(0, extent*.55), stern+across, bow+across]
+            p.setBrush(ink("instrument.actual", .09))
+            p.setPen(pen("text.primary", 2))
+            p.drawPolygon(QPolygonF(hull))
+            p.drawLine(bow+across*.5, stern+across*.5)
+        for key, pos in points.items():
+            selected = self._selected == key
+            role = "instrument.actual" if selected else "text.secondary"
+            p.setPen(pen(role, 2 if selected else 1, dashed=True))
+            p.drawLine(pos, QPointF(x, pos.y()))
+            p.setBrush(ink("bg.elevated"))
+            p.setPen(pen(role, 2))
+            p.drawEllipse(disc(pos, 6 if selected else 4))
+            rate = self._rate(key)
+            if rate:
+                direction = sign if rate > 0 else -sign
+                start_x = min(face.right()-42, max(face.left()+42, pos.x()))
+                end = QPointF(start_x+direction*30, pos.y()+(16 if key == "bow" else -16))
+                p.setPen(pen(role, 2))
+                p.drawLine(end-QPointF(direction*30, 0), end)
+                marker(p, end, -direction*90, 0, 5, role=role)
+
+    def _draw(self, p, area):
+        gap = T("layout.inline.gap")
+        side = self._text("berth_"+self._value("side")) if self._sign() else self._text("unknown")
+        label(p, QRectF(area.left()+gap, area.top()+4, area.width()-gap*2, 26),
+              self._name("side")+"  ·  "+side, weight="semibold")
+        digits = self._config["digits"]
+        wide = area.width() >= 442
+        if wide:
+            face = area.adjusted(gap, self._header+gap, -224, -self._footer)
+            with clipped(p, face):
+                self._schematic(p, face)
+        for key, row in self._rows().items():
+            if wide:
+                row.setLeft(face.right()+gap)
+            row = row.adjusted(1, 2, -1, -2)
+            if key == self._selected:
+                p.setPen(pen("focus"))
+                p.setBrush(ink("primary.subtle"))
+                p.drawRoundedRect(row, T("radius.sm"), T("radius.sm"))
+            heading = self._text("station_"+key)+"  ·  "+self._motion(key)
+            label(p, QRectF(row.x(), row.center().y()-28, row.width(), 22), heading, "text.secondary")
+            g, r = self._gap(key), self._rate(key)
+            distance = (f"{g:.{digits}f} "+self._unit(key+"_gap") if g is not None else
+                        self._text(self.quality(key+"_gap") if self.quality(key+"_gap") != "valid" else "invalid"))
+            speed = f"{abs(r):.{digits}f} "+self._unit(key+"_rate") if r is not None else self._text("blank")
+            label(p, QRectF(row.x(), row.center().y()-6, row.width(), 30), distance+"   "+speed,
+                  "instrument.actual" if key == self._selected else "text.primary",
+                  "title.sm" if row.width() >= 188 else "md", weight="medium")

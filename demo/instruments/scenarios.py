@@ -256,4 +256,6 @@ def alternatives(code, initial):
         return (("无预测", {"profile": [dict(row, clearance=None) for row in initial["profile"]]}),
                 ("低净空区", {"profile": [dict(row, clearance=-.2) if i == 5 else row
                                        for i, row in enumerate(initial["profile"])]}))
+    if code == "M18":
+        return (("左舷靠泊", {"side": "port"}), ("船艉速率中断", {"stern_rate": None}), ("艏端贴岸", {"bow_gap": 0., "bow_rate": 0.}))
     return ()
