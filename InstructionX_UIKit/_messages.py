@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B03": ("操船综合显示", "Conning display"),
+    "instrument.B03.heading": ("船首与航迹", "Heading"),
+    "instrument.B03.speed": ("航速", "Speed"),
+    "instrument.B03.turn": ("转向率", "Turn"),
+    "instrument.B03.rudder": ("舵角", "Rudder"),
+    "instrument.B03.depth": ("水深", "Depth"),
+    "instrument.B03.steering": ("操舵模式", "Steering"),
     "instrument.B01": ("经典六联表", "Six-pack flight instruments"),
     "instrument.B01.airspeed": ("指示空速", "Airspeed"),
     "instrument.B01.attitude": ("姿态", "Attitude"),
