@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from ..i18n import bind_text
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit
@@ -30,7 +31,7 @@ class LogViewer(QPlainTextEdit):
         self.setReadOnly(True)
         self.setUndoRedoEnabled(False)
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.setAccessibleName("日志查看器")
+        bind_text(self, "log_viewer.name", "accessibleName")
 
     @property
     def max_lines(self) -> int:

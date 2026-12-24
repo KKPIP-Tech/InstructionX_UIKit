@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T, set_font, set_property
+from ..i18n import bind_default, default_text, resolve, tr, watch
 from ._model_view import (
     MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, model_replacement,
     notify_table_entry, table_cursor_target,
@@ -56,18 +57,18 @@ class DataGrid(QTableView):
         self,
         model: QAbstractItemModel | None = None,
         row_height: int = _ROW_HEIGHT,
-        empty_text: str = "暂无数据",
+        empty_text: str = default_text("data_grid.empty"),
         parent=None,
         *,
-        accessible_name: str | None = "数据表格",
+        accessible_name: str | None = default_text("data_grid.name"),
     ) -> None:
         super().__init__(parent)
         if accessible_name is not None:
-            self.setAccessibleName(str(accessible_name))
+            bind_default(self, accessible_name, "accessibleName")
         self._row_height = max(MIN_ROW_HEIGHT, int(row_height))
-        self._empty_text = str(empty_text)
+        self._empty_text = empty_text
         self._loading = False
-        self._loading_text = "正在加载"
+        self._loading_text = default_text("data_grid.loading")
         self._model_signals = []
         self._model_refresh = QTimer(self)
         self._model_refresh.setSingleShot(True)
@@ -149,6 +150,7 @@ class DataGrid(QTableView):
         )
         horizontal.sortIndicatorChanged.connect(self._sync_frozen_sort)
         vertical.sectionResized.connect(self._sync_frozen_row)
+        watch(self, "_update_empty_overlay")
 
         if model is not None:
             self.setModel(model)
@@ -310,12 +312,12 @@ class DataGrid(QTableView):
         if columns is None:
             normalized_values = ()
         elif isinstance(columns, (str, bytes, bytearray)):
-            return ("固定列必须是数组",)
+            return (tr(self, "data_grid.frozen_array"),)
         else:
             try:
                 normalized_values = tuple(columns)
             except TypeError:
-                return ("固定列必须是数组",)
+                return (tr(self, "data_grid.frozen_array"),)
 
         model = self.model()
         count = model.columnCount(QModelIndex()) if model is not None else 0
@@ -325,16 +327,16 @@ class DataGrid(QTableView):
             try:
                 logical = int(raw)
             except (TypeError, ValueError):
-                diagnostics.append(f"固定列 {position} 不是有效索引")
+                diagnostics.append(tr(self, "data_grid.frozen_index", position=position))
                 continue
             if logical < 0 or logical >= count:
-                diagnostics.append(f"固定列 {position} 超出当前列范围")
+                diagnostics.append(tr(self, "data_grid.frozen_range", position=position))
                 continue
             if logical not in normalized:
                 normalized.append(logical)
         for position, logical in enumerate(normalized):
             if position != logical:
-                diagnostics.append("固定列必须从第 0 列连续指定")
+                diagnostics.append(tr(self, "data_grid.frozen_sequence"))
                 normalized = normalized[:position]
                 break
         self._frozen_columns = tuple(normalized)
@@ -372,7 +374,7 @@ class DataGrid(QTableView):
     ) -> tuple[str, ...]:
         """恢复列状态并返回无法应用的条目诊断。"""
         if isinstance(state, (str, bytes, bytearray)) or not isinstance(state, Sequence):
-            return ("列状态必须是数组",)
+            return (tr(self, "data_grid.column_array"),)
 
         header = self.horizontalHeader()
         count = header.count()
@@ -381,20 +383,20 @@ class DataGrid(QTableView):
         seen = set()
         for position, raw in enumerate(state):
             if not isinstance(raw, Mapping):
-                diagnostics.append(f"列状态 {position} 不是对象")
+                diagnostics.append(tr(self, "data_grid.column_object", position=position))
                 continue
             try:
                 logical = int(raw["logical"])
                 visual = int(raw["visual"])
                 width = max(0, int(raw["width"]))
             except (KeyError, TypeError, ValueError):
-                diagnostics.append(f"列状态 {position} 缺少有效索引或宽度")
+                diagnostics.append(tr(self, "data_grid.column_format", position=position))
                 continue
             if logical < 0 or logical >= count or visual < 0 or visual >= count:
-                diagnostics.append(f"列状态 {position} 超出当前列范围")
+                diagnostics.append(tr(self, "data_grid.column_range", position=position))
                 continue
             if logical in seen:
-                diagnostics.append(f"列状态 {position} 重复列索引")
+                diagnostics.append(tr(self, "data_grid.column_duplicate", position=position))
                 continue
             seen.add(logical)
             entries.append((visual, logical, width, bool(raw.get("hidden", False))))
@@ -585,7 +587,7 @@ class DataGrid(QTableView):
 
     def empty_text(self) -> str:
         """返回当前空态文案。"""
-        return self._empty_text
+        return resolve(self, self._empty_text)
 
     def _update_empty_overlay(self) -> None:
         area = self.viewport().geometry()
@@ -598,7 +600,7 @@ class DataGrid(QTableView):
         available = max(0, area.width() - T("space.6"))
         self._empty_label.setText(
             self._empty_label.fontMetrics().elidedText(
-                self._loading_text if self._loading else self._empty_text,
+                resolve(self, self._loading_text) if self._loading else self.empty_text(),
                 Qt.ElideRight, available,
             )
         )
@@ -617,7 +619,7 @@ class DataGrid(QTableView):
             return
         gap = int(T("layout.inline.gap"))
         label.setText(label.fontMetrics().elidedText(
-            self._loading_text, Qt.ElideRight, max(0, area.width() - 4 * gap),
+            resolve(self, self._loading_text), Qt.ElideRight, max(0, area.width() - 4 * gap),
         ))
         size = label.sizeHint()
         if not label.text() or size.width() > area.width() or size.height() > area.height():

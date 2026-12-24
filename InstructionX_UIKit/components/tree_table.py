@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from ..i18n import default_text, resolve, tr, watch
 from ._model_view import model_replacement
 
 __all__ = ["TreeTable"]
@@ -49,12 +50,12 @@ class TreeTable(QTreeView):
         self,
         model: QAbstractItemModel | None = None,
         row_height: int = _ROW_HEIGHT,
-        empty_text: str = "暂无数据",
+        empty_text: str = default_text("tree_table.empty"),
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._row_height = max(16, int(row_height))
-        self._empty_text = str(empty_text)
+        self._empty_text = empty_text
         self._model_signals = []
         self._model_refresh = QTimer(self)
         self._model_refresh.setSingleShot(True)
@@ -84,6 +85,7 @@ class TreeTable(QTreeView):
         self._empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         set_property(self._empty_label, "role", "tertiary")
         set_font(self._empty_label, "md")
+        watch(self, "_update_empty_overlay")
         self.viewport().installEventFilter(self)
         ThemeManager.instance().theme_changed.connect(self.viewport().update)
         if model is not None:
@@ -154,17 +156,17 @@ class TreeTable(QTreeView):
     ) -> tuple[str, ...]:
         """还原展开路径并报告丢失、重复或非法标识，不主动遍历未加载分支。"""
         if not isinstance(paths, Sequence) or isinstance(paths, (str, bytes, bytearray)):
-            return ("展开状态必须是路径数组",)
+            return (tr(self, "tree_table.paths"),)
         model = self.model()
         if model is None:
-            return ("尚未设置层级模型",) if paths else ()
+            return (tr(self, "tree_table.model"),) if paths else ()
         diagnostics = []
         accepted = []
         for position, path in enumerate(paths):
             if (not isinstance(path, Sequence) or isinstance(path, (str, bytes, bytearray))
                     or not path or any(type(key) not in (str, int) or key == ""
                                        for key in path)):
-                diagnostics.append(f"展开路径 {position} 格式无效")
+                diagnostics.append(tr(self, "tree_table.path_format", position=position))
             else:
                 accepted.append((position, path))
         if not accepted and paths:
@@ -192,7 +194,7 @@ class TreeTable(QTreeView):
                         siblings[parent] = keys
                     index = siblings[parent].get(key, QModelIndex())
                 if not index.isValid():
-                    diagnostics.append(f"展开路径 {position} 标识缺失或不唯一")
+                    diagnostics.append(tr(self, "tree_table.path_missing", position=position))
                     break
                 self.expand(index)
                 parent = index
@@ -205,7 +207,7 @@ class TreeTable(QTreeView):
 
     def empty_text(self) -> str:
         """返回当前空态文案。"""
-        return self._empty_text
+        return resolve(self, self._empty_text)
 
     def set_compact(self, compact: bool) -> None:
         """在紧凑 22px 与常规 28px 行高之间切换。"""
@@ -250,7 +252,7 @@ class TreeTable(QTreeView):
         available = max(0, viewport.width() - T("space.6"))
         self._empty_label.setText(
             self._empty_label.fontMetrics().elidedText(
-                self._empty_text, Qt.ElideRight, available
+                self.empty_text(), Qt.ElideRight, available
             )
         )
         model = self.model()

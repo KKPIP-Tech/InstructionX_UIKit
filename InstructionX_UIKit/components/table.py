@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
+from ..i18n import default_text, resolve, watch
 from ._model_view import (
     MIN_ROW_HEIGHT, close_table_editor, configure_fixed_rows, notify_table_entry,
     table_cursor_target,
@@ -70,7 +71,7 @@ class Table(QTableWidget):
 
     def __init__(self, rows: int = 0, columns: int = 0, sortable: bool = True, parent=None):
         super().__init__(rows, columns, parent)
-        self._empty_text = "暂无数据"
+        self._empty_text = default_text("table.empty")
         self._row_h = _ROW_H
         #: 显式指定的列对齐 {列号: "left"/"right"/"center"}；未指定的列按数据自动判定
         self._align_override: dict = {}
@@ -98,6 +99,7 @@ class Table(QTableWidget):
         self._empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         set_property(self._empty_label, "role", "tertiary")
         set_font(self._empty_label, "md")
+        watch(self, "_update_empty_overlay")
         self._update_empty_overlay()
         # 视口几何变化（滚动条出现 / 表头高度变化）同样要跟随，
         # 挂在 viewport 的 Resize 上比只接 Table.resizeEvent 更完整。
@@ -215,7 +217,7 @@ class Table(QTableWidget):
         self._update_empty_overlay()
 
     def empty_text(self) -> str:
-        return self._empty_text
+        return resolve(self, self._empty_text)
 
     def set_compact(self, compact: bool) -> None:
         """紧凑（22px）/ 常规（28px）行高切换，表头高度同步跟随。"""
@@ -238,7 +240,7 @@ class Table(QTableWidget):
         # 视口变窄时空态文案省略，而不是被硬切（长文案如「暂无符合条件的数据」）
         fm = self._empty_label.fontMetrics()
         self._empty_label.setText(
-            fm.elidedText(self._empty_text, Qt.ElideRight,
+            fm.elidedText(self.empty_text(), Qt.ElideRight,
                           max(0, viewport.width() - T("space.6"))))
         self._empty_label.setVisible(self.rowCount() == 0)
         self._empty_label.raise_()

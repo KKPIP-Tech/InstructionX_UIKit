@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, set_font, set_property
 
+from ..i18n import bind_default, default_text
 from .progress_bar import ProgressBar
 
 __all__ = ["TaskItem", "TaskPanel"]
@@ -124,8 +125,8 @@ class TaskPanel(QWidget):
         self,
         tasks: Iterable[TaskItem] = (),
         *,
-        title: str = "任务",
-        empty_text: str = "暂无任务",
+        title: str = default_text("tasks.title"),
+        empty_text: str = default_text("tasks.empty"),
         max_tasks: int = 100,
         parent=None,
     ) -> None:
@@ -134,7 +135,6 @@ class TaskPanel(QWidget):
             raise ValueError("max_tasks 必须是正整数")
         set_property(self, "role", "plain")
         self._max_tasks = max_tasks
-        self._empty_text = str(empty_text)
         self._items: dict[str, TaskItem] = {}
         self._rows: dict[str, _TaskRow] = {}
         self._status_labels: dict[str, str] = {}
@@ -162,7 +162,7 @@ class TaskPanel(QWidget):
         self._scroll.setWidget(self._content)
         root.addWidget(self._scroll, 1)
         self.set_title(title)
-        self.set_empty_text(self._empty_text)
+        self.set_empty_text(empty_text)
         self.set_tasks(tasks)
 
     @property
@@ -170,18 +170,17 @@ class TaskPanel(QWidget):
         return self._max_tasks
 
     def set_title(self, title: str) -> None:
-        self._title.setText(str(title))
+        bind_default(self._title, title)
 
     def title(self) -> str:
         return self._title.text()
 
     def set_empty_text(self, text: str) -> None:
-        self._empty_text = str(text)
-        self._empty.setText(self._empty_text)
+        bind_default(self._empty, text)
         self._empty.setVisible(not self._items)
 
     def empty_text(self) -> str:
-        return self._empty_text
+        return self._empty.text()
 
     def set_status_labels(self, labels: Mapping[str, str] | None) -> None:
         """设置宿主提供的状态文案。未指定的状态显示原始值，不修改任务数据。"""
