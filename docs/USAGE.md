@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、194 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、195 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、232 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、233 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2788,6 +2788,16 @@ WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键�
 - `density_changed(level: str)`。仅供模拟观察。按键循环切换符号密度，悬停查看标定来源。输入失配时撤下依赖视场的符号。
 
 `density` 可选 `normal`、`minimal`、`full`。`vector` 为相机坐标系的向右角和向上角，单位度。`set_provider` 可接入合成视景服务，提供时需为姿态或面板指定带时区的采样时刻。未接入服务时允许单独查看已标定的符号。`projection_ready()` 返回配准状态。通道错时、未标定或已绑定的视景失效时保留独立读数。仅用于模拟。
+
+#### GroundStationDisplay · 无人机地面站（B13）
+
+按载具核对当前位置、回传航迹、返航点和遥测状态，同时监视姿态、链路与剩余电量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `vehicle:str, attitude:A02, path:point[], battery:C06, link:A48, home:A49, fix:C03`。
+- 用 `set_config(orientation="north_up", show_home=True, trail_size=80)` 配置显示。
+- `vehicle_selected(vehicle: str)`。按 Tab 聚焦载具列表，选择后等待对应快照再绘制。点选返航点只显示位置详情，不发送返航请求。
+
+用 `vehicle_ids` 提供编号列表，`select_vehicle()` 请求切换并发出 `vehicle_selected`，`selected_vehicle()` 返回等待或显示的编号。初次接受完整帧后锁定该编号，其他载具迟到帧将丢弃。`reset_stream()` 解除锁定。WGS84 航迹按旧到新传入，`orientation` 使用 `north_up` 或 `track_up`。`set_provider()` 可接入外部地图，未提供时保留局部网格。返航点仅在定位完整性为 valid 或 ok、真北方位和距离同步有效时显示，点选不产生返航命令。
 
 ## 5. 布局用法
 

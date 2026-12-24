@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "GroundStationDisplay": {"vehicle_selected": "按 Tab 聚焦载具列表，选择后等待对应快照再绘制。点选返航点只显示位置详情，不发送返航请求。"},
     "HeadUpDisplay": {"density_changed": "仅供模拟观察。按键循环切换符号密度，悬停查看标定来源。输入失配时撤下依赖视场的符号。"},
     "SideScanSonar": {"sample_selected": "点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。"},
     "ForwardSonar": {"point_selected": "移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。"},

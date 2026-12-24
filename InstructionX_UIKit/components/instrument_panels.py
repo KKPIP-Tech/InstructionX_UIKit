@@ -5,12 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import timezone
-from math import atan2, degrees, floor, hypot, radians, tan
+from math import atan2, degrees, floor, hypot, log10, radians, tan
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
-from .._instruments.model import FlightFrame, VesselFrame, TargetBatch, ViewState
+from .._instruments.model import FlightFrame, FrameMeta, VesselFrame, TargetBatch, ViewState
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection
 from .._instruments.intent import IntentEditor
@@ -19,7 +19,9 @@ from .._instruments.scales import gauge, rail
 from .._instruments.composite import Composite
 from .._instruments.systems import breaker, tank, valve
 from .._instruments.echo import PolarView
-from .._instruments.geo import coordinates, east_north
+from .._instruments.geo import coordinates, destination, east_north
+from .._instruments.maps import MapView
+from .._instruments.projection import MapTransform
 from .._instruments.vectors import aircraft, vector
 from .._instruments.panels import Mosaic
 from .._instruments.layers import Layer, LayerHost
@@ -29,7 +31,9 @@ from .flight_instruments import Airspeed, Attitude, BaroAltitude, Heading, TurnC
 from .flight_instruments import EngineCluster, FlightDirector, FlightLegProgress
 from .flight_instruments import (AircraftElectrical, AircraftFuelSystem, AircraftHydraulics,
                                  CabinPressure, FlightControlSurfaces)
-from .instrument_controls import AlertList
+from .instrument_controls import AlertList, BatteryMonitor, GnssStatus
+from .flight_instruments import DroneLinkStatus, HomeVector
+from .combo_box import ComboBox
 from .button import Button
 from .line_edit import LineEdit
 from .radar import MarineRadar, WeatherRadar
@@ -3085,3 +3089,376 @@ class HeadUpDisplay(Composite):
             label(p, footer.adjusted(0, 0, -footer.width()*.46, 0), info, color, "sm", align=Qt.AlignLeft)
             label(p, footer.adjusted(footer.width()*.55, 0, 0, 0), self._status(),
                   color if self.projection_ready() else "instrument.airframe", "sm", align=Qt.AlignRight)
+
+
+class _TrackMap(MapView):
+    """只读局部航迹。无图源时保留独立局部坐标，不合成底图。"""
+
+    _title = "B13"
+    _fields = {"surface_id": "str", "own": "point", "track": "deg?"}
+    _defaults = {"orientation": "north", "max_skew_ms": 500}
+    _choices = {"orientation": ("north", "track")}
+
+    def _face(self):
+        return QRectF(self.rect()).adjusted(0, 0, 0, -34)
+
+    def _scale(self):
+        return self.parent()._radius_m/max(1., min(self._face().height(), self._face().width())*.39)
+
+    def _summary(self):
+        return self._status()
+
+    def _transform(self):
+        if (registration := self.map_transform()) is not None:
+            return registration
+        if self._own() is None or self._direction() is None or self._face().isEmpty() or abs(self._own()[0]) >= 89.99:
+            return None
+        return MapTransform(self._value("surface_id"), self._own(), self._face().size().toSize().toTuple(),
+                            self._scale(), self._direction(), self._projection())
+
+    def _home_pos(self):
+        home = self.parent()._home_point()
+        transform = self._transform()
+        if home and transform:
+            return transform.to_pixel(home)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            panel = self.parent()
+            panel.setFocus(Qt.MouseFocusReason)
+            home = self._home_pos()
+            if home is not None and (event.position()-home).manhattanLength() <= panel._hit_size()*.7:
+                panel._toggle_home()
+            return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        panel = self.parent()
+        face = self._face()
+        p.fillRect(face, ink("instrument.scope"))
+        transform = self._transform()
+        if transform is None:
+            label(p, face, panel._text("map_no_position" if not self._own() else "map_no_direction"), "text.secondary")
+            return
+        with clipped(p, face):
+            if self._surface is not None:
+                with clipped(p, self._coverage):
+                    p.drawImage(face, self._surface)
+            else:
+                p.setPen(pen("instrument.grid", opacity=.28))
+                for i in range(1, 6):
+                    x = face.width()*i/6
+                    y = face.height()*i/6
+                    p.drawLine(QPointF(x, 0), QPointF(x, face.height()))
+                    p.drawLine(QPointF(0, y), QPointF(face.width(), y))
+            last = None
+            p.setPen(pen("instrument.actual", 2.5))
+            for sample in panel._path:
+                pt = transform.to_pixel(sample) if sample is not None else None
+                if last is not None and pt is not None:
+                    p.drawLine(last, pt)
+                last = pt
+            if last is not None:
+                home = self._home_pos()
+                if home is not None:
+                    p.setPen(pen("text.secondary", 1.5, True))
+                    p.drawLine(last, home)
+                    p.setPen(pen("instrument.draft", 2))
+                    p.setBrush(ink("bg.base"))
+                    p.drawEllipse(disc(home, 15))
+                    label(p, disc(home, 13), panel._text("ground_home"), "instrument.draft", weight="semibold")
+                track = self._value("track", trusted=True)
+                if track is None:
+                    p.setBrush(ink("text.primary"))
+                    p.setPen(Qt.NoPen)
+                    p.drawEllipse(disc(last, 5))
+                else:
+                    aircraft(p, last, min(19, face.height()*.095), track-transform.bearing)
+                if home is not None and (home-last).manhattanLength() < 24:
+                    p.setPen(pen("instrument.draft", 2))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawEllipse(disc(home, 20))
+            origin = QPointF(26, 29)
+            p.setPen(pen("border"))
+            p.setBrush(ink("bg.elevated", .95))
+            p.drawEllipse(disc(origin, 21))
+            marker(p, origin, -transform.bearing+180, -17, 4, role="instrument.actual")
+            label(p, disc(origin, 10), panel._text("north"), "text.primary", "sm")
+            if panel._expanded and panel._home_point():
+                row = QRectF(50, 4, face.width()-54, 32)
+                p.fillRect(row, ink("bg.elevated", .97))
+                label(p, row, panel._home_info(), "text.primary", "sm", weight="medium")
+        state = self._status() if self._provider else panel._text("ground_local")
+        footer = QRectF(0, face.bottom(), face.width(), 34)
+        label(p, footer.adjusted(4, 0, -110, 0), state, "text.secondary", "sm", align=Qt.AlignLeft)
+        distance = 10**floor(log10(self._scale()*min(110, face.width()*.25)))
+        length = distance/self._scale()
+        p.setPen(pen("text.primary", 2))
+        p.drawLine(QPointF(face.right()-length-6, face.bottom()+7), QPointF(face.right()-6, face.bottom()+7))
+        label(p, footer.adjusted(0, 6, -6, 0), f"{distance:g} "+panel._text("unit.m"), "text.secondary", "sm",
+              align=Qt.AlignRight)
+
+
+class GroundStationDisplay(Composite):
+    """只读地面站。选择载具后立即清空旧帧，只接受所选载具的回传。"""
+
+    vehicle_selected = Signal(str, arguments=["vehicle"])
+    _title = "B13"
+    _fields = {"vehicle": "str", "attitude": "A02", "path": "point[]", "battery": "C06", "link": "A48", "home": "A49", "fix": "C03"}
+    _defaults = {"orientation": "north_up", "show_home": True, "trail_size": 80, "vehicle_ids": (),
+                 "max_skew_ms": 500}
+    _choices = {"orientation": ("north_up", "track_up")}
+    _limits = {"trail_size": (1, 100000), "max_skew_ms": (0, 86400000)}
+    _parts_spec = {"attitude": Attitude, "battery": BatteryMonitor, "link": DroneLinkStatus,
+                   "home": HomeVector, "fix": GnssStatus}
+    _preferred, _minimum = (878, 412), (312, 388)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._selector = self._map = None
+        self._requested = None
+        self._path = ()
+        self._expanded = False
+        self._radius_m = 1.
+        self._home_key = None
+        super().__init__(parent, clock=clock)
+
+    def _validate_config(self, candidate):
+        ids = candidate["vehicle_ids"]
+        if (not isinstance(ids, tuple) or any(not isinstance(k, str) or not k.strip() for k in ids)
+                or len(ids) != len(set(ids)) or type(candidate["trail_size"]) is not int):
+            raise ValueError("载具编号应为非空且不重复的字符串，轨迹上限应为整数")
+
+    def _layout_parts(self):
+        if self._selector is None:
+            self._selector = ComboBox(parent=self)
+            self._selector.textActivated.connect(self.select_vehicle)
+            self._selector.setAccessibleName(self._name("vehicle"))
+            self._selector.show()
+            self._map = _TrackMap(self, clock=self._clock)
+            self._map.setFocusPolicy(Qt.NoFocus)
+        gap = T("layout.inline.gap")
+        self._wide = self.width() >= 664
+        self._selector.setGeometry(gap, gap, min(164, self.width()//3), 32)
+        area = QRectF(self.rect()).adjusted(gap, 52 if self._wide else 80, -gap, -gap)
+        if self._wide:
+            w = min(346, area.width()*.38)
+            self._side = area.adjusted(area.width()-w, 0, 0, 0)
+            area.adjust(0, 0, -w-gap, 0)
+        else:
+            self._side = area.adjusted(0, area.height()-136, 0, 0)
+            area.adjust(0, 0, 0, -140)
+        self._map.setGeometry(area.toRect())
+        self._map.setVisible(self._ready())
+
+    def _retranslate(self):
+        super()._retranslate()
+        if self._selector is not None:
+            self._selector.setAccessibleName(self._name("vehicle"))
+            self._map.update()
+
+    def _configured(self, previous):
+        if self._requested and self._config["vehicle_ids"] and self._requested not in self._config["vehicle_ids"]:
+            self.reset_stream()
+        super()._configured(previous)
+        self._after_sync()
+
+    def set_provider(self, provider) -> None:
+        """使用可选的外部 WGS84 地图服务。无图时保留独立的局部航迹网格。"""
+        self._check_thread()
+        self._map.set_provider(provider)
+
+    def on_ui_deactivated(self):
+        """停止当前地图请求，释放不再显示的底图。"""
+        super().on_ui_deactivated()
+        self._map.on_ui_deactivated()
+
+    def on_ui_activated(self):
+        """按最后接受的有效位置恢复显示。"""
+        super().on_ui_activated()
+        self._map.on_ui_activated()
+
+    def selected_vehicle(self) -> str | None:
+        """当前等待或正在显示的载具编号。"""
+        return self._requested
+
+    def select_vehicle(self, vehicle: str) -> None:
+        """选择宿主列出的载具。同步清空全部子表，发出数据选择信号。"""
+        self._check_thread()
+        if not isinstance(vehicle, str) or not vehicle.strip():
+            raise ValueError("载具编号须为非空字符串")
+        if self._config["vehicle_ids"] and vehicle not in self._config["vehicle_ids"]:
+            raise KeyError(vehicle)
+        if vehicle == self._requested and self._ready():
+            return
+        self._requested = vehicle
+        self._map.reset_stream()
+        super().reset_stream()
+        self.vehicle_selected.emit(vehicle)
+
+    def reset_stream(self):
+        """在重播或重新连接时显式解除当前载具锁定。"""
+        self._check_thread()
+        self._requested = None
+        self._map.reset_stream()
+        super().reset_stream()
+
+    def set_frame(self, payload):
+        """仅接收选中编号的整帧。清空保留当前选择，切换需显式选择或重置。"""
+        self._check_thread()
+        if isinstance(payload, Mapping):
+            key = member(payload.get("vehicle"), "str", self._now(), trusted=True)[0]
+            if key and (self._requested and key != self._requested or
+                        self._config["vehicle_ids"] and key not in self._config["vehicle_ids"]):
+                return
+            if not key or not key.strip():
+                payload = None
+        super().set_frame(payload)
+
+    def _ready(self):
+        return bool(self._requested and self._requested == self._value("vehicle", trusted=True))
+
+    def _choices_changed(self):
+        ids = self._config["vehicle_ids"] or ((self._requested,) if self._requested else ())
+        box = self._selector
+        with QSignalBlocker(box):
+            if tuple(box.itemText(i) for i in range(box.count())) != ids:
+                box.clear()
+                box.addItems(ids)
+            box.setCurrentIndex(ids.index(self._requested) if self._requested in ids else -1)
+            box.setEnabled(bool(ids))
+
+    def _fix(self):
+        fix = self._field("fix", "fix")
+        integrity = self._field("fix", "integrity")
+        return bool(fix and fix.lower() not in ("none", "invalid", "no_fix", "0")
+                    and integrity and integrity.lower() in ("valid", "ok"))
+
+    def _path_points(self):
+        if (not self._ready() or not self._fix()
+                or self._channels.readings["path"].reference not in ("", "WGS84")):
+            return ()
+        tail = sequence(self._value("path", trusted=True))[-self._config["trail_size"]:]
+        return tuple(member(pt, "point", self._now(), trusted=True)[0]
+                     if getattr(pt, "reference", "") in ("", "WGS84") else None for pt in tail)
+
+    def _home_point(self):
+        if not self._path or self._path[-1] is None or not self._config["show_home"]:
+            return None
+        part = self._parts["home"]
+        dist, bearing = part._distance(), part._bearing()
+        if dist is not None and dist < 2.e7 and bearing is not None and part._reference() == "T":
+            when = self._channels.readings["path"].sampled_at or self.frame().meta.sampled_at
+            stamp = part.data().meta.sampled_at or self.frame().meta.sampled_at
+            if (when is None) != (stamp is None) or (stamp and
+                    abs((when-stamp).total_seconds())*1000 > self._config["max_skew_ms"]):
+                return None
+            return destination(self._path[-1], bearing, dist/1852)
+
+    def _after_sync(self):
+        if not self._requested:
+            self._requested = self._value("vehicle", trusted=True)
+        self._choices_changed()
+        self._path = self._path_points()
+        home = self._home_point()
+        if home is None or self._home_key != self._parts["home"]._home_key:
+            self._expanded = False
+        self._home_key = self._parts["home"]._home_key
+        if self._path and (own := self._path[-1]) is not None:
+            offsets = [xy for pt in (*self._path, home) if pt and (xy := east_north(own, pt)) is not None]
+            self._radius_m = max(25., *(hypot(*xy) for xy in offsets))
+            track = None
+            if len(self._path) >= 2 and self._path[-2]:
+                offset = east_north(self._path[-2], own)
+                if offset and hypot(*offset) > .01:
+                    track = degrees(atan2(*offset)) % 360
+            self._map.set_config(orientation=self._config["orientation"].removesuffix("_up"),
+                                 max_skew_ms=self._config["max_skew_ms"])
+            self._map.set_view_state(ViewState(surface_id=self._requested, own=own, track=track,
+                                               meta=FrameMeta(sampled_at=self._channels.readings["path"].sampled_at or
+                                                              self.frame().meta.sampled_at)))
+        else:
+            self._map.set_view_state(None)
+        self._map.setVisible(self._ready())
+        self._map.update()
+        self._accessible()
+
+    def _home_info(self):
+        pt = self._home_point()
+        if pt:
+            return self._parts["home"]._home()+"   ·   "+"   ".join(coordinates(self, pt, "dd"))
+        return self._text("home_none")
+
+    def _toggle_home(self):
+        self._expanded = not self._expanded and bool(self._home_point())
+        self._map.update()
+        self._accessible()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_H, Qt.Key_Return, Qt.Key_Enter):
+            self._toggle_home()
+        elif event.key() == Qt.Key_Escape and self._expanded:
+            self._toggle_home()
+        else:
+            super().keyPressEvent(event)
+
+    def _summary(self):
+        if not self._ready():
+            return "   ".join(filter(None, (self._requested, self._text("ground_pending"))))
+        return "   ·   ".join(filter(None, (self._requested, self._home_info() if self._expanded else None,
+                                           super()._summary())))
+
+    def _link_text(self):
+        link = self._parts["link"]
+        key = "DOWN" if "DOWN" in link._index else link.selected_id()
+        if key is None:
+            return self._name("link")+"  "+self._text("missing")
+        return "  ·  ".join((link._name_for(key), link._age_text(key), link._strength(key)[1]))
+
+    def _draw(self, p, area):
+        if not self._ready():
+            label(p, area, self._text("ground_pending"), "text.secondary", weight="medium")
+            return
+        fix = self._parts["fix"]
+        info = "   ".join((self._name("fix"), fix._format("fix"), fix._format("used")+" "+self._text("C03.satellites"),
+                          fix._format("accuracy")))
+        header = QRectF(self._selector.geometry()).adjusted(self._selector.width()+8, 0, 0, 0)
+        header.setRight(area.right()-12)
+        label(p, header.adjusted(0, 0, -header.width()*.44 if self._wide else 0, 0), self._link_text(),
+              "instrument.actual", "sm", weight="medium", align=Qt.AlignLeft)
+        if not self._wide:
+            header = QRectF(10, 44, area.width()-20, 30)
+        label(p, header, info, "text.primary", "sm", weight="medium", align=Qt.AlignRight)
+        box = self._side
+        edge = min(158, box.width()*.5, box.height()*.5) if self._wide else 94
+        attitude = self._parts["attitude"]
+        face = QRectF(box.x(), box.y(), edge, edge)
+        radius = edge*.45
+        mask = QPainterPath()
+        mask.addEllipse(disc(face.center(), radius))
+        with clipped(p, mask):
+            pose = self._field("attitude", "pitch"), self._field("attitude", "roll")
+            if None not in pose:
+                attitude._horizon(p, face, *pose)
+            else:
+                p.fillRect(face, ink("bg.muted"))
+                label(p, face, self._text("missing"), "text.secondary", "sm")
+        for i, key in enumerate(("pitch", "roll")):
+            row = QRectF(face.right()+8, face.top()+edge*(i+.5)/3, box.right()-face.right()-8, edge/3)
+            label(p, row, attitude._name(key), "text.secondary", "sm", align=Qt.AlignLeft)
+            label(p, row, attitude._format(key), weight="semibold", align=Qt.AlignRight)
+        battery = self._parts["battery"]
+        charge = battery._charge()
+        if self._wide:
+            row = QRectF(box.x(), max(face.bottom()+12, box.bottom()-132), box.width(), 36)
+        else:
+            row = QRectF(box.x(), box.bottom()-44, box.width(), 32)
+        value = f"{charge:g}"+self._text("unit.pct", "%") if charge is not None else self._text("missing")
+        caption = self._text("cell_charge")
+        label(p, row, caption, "text.secondary", "sm", align=Qt.AlignLeft)
+        label(p, row, value, "instrument.actual", "title.md", weight="semibold", align=Qt.AlignRight)
+        rail(p, QRectF(row.x(), row.bottom()+2, box.width(), 8), charge, 0, 100, filled=True)
+        remaining = self._text("cell_time")+"  "+battery._remaining()
+        if self._wide:
+            label(p, row.translated(0, 56), remaining, "text.secondary", "sm", align=Qt.AlignLeft)
+        else:
+            label(p, row.adjusted(76, 0, -58, 0), remaining, "text.secondary", "sm")

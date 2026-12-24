@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "GroundStationDisplay.set_frame": "vehicle:str, attitude:A02, path:point[], battery:C06, link:A48, home:A49, fix:C03",
     "HeadUpDisplay.set_frame": "scene_id:str, fov:deg, calibrated:bool, attitude:A02, airspeed:A01, altitude:A03, heading:A05, vector:point?, director:A08?",
     "SideScanSonar.set_echo_frame": "port:int[][], starboard:int[][], times:datetime[], slant_range:m, valid:bool[][]",
     "ForwardSonar.set_echo_frame": "sensor:str, ahead:m[], depth:m[], bins:int[][], covered:bool[][], pitch:deg",
