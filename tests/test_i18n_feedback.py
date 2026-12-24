@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QToolButton, QWidget
 from shiboken6 import delete
 
 from InstructionX_UIKit import ThemeManager, set_language, set_translations, translate
@@ -68,6 +68,12 @@ def main():
     set_language(None, root=host)
     assert dlg.ok_button().text() == "运行" and dlg.windowTitle() == "指定标题"
     assert rating._input.accessibleName() == "质量" and close.toolTip() == "关闭标签 原文"
+    scroll_left = tabs.tabBar().findChild(QToolButton, "ScrollLeftButton")
+    scroll_right = tabs.tabBar().findChild(QToolButton, "ScrollRightButton")
+    assert scroll_left.accessibleName() == "向左滚动"
+    set_translations({"tab.scroll_left": "Earlier", "tab.scroll_right": "Later"}, root=tabs)
+    assert scroll_left.accessibleName() == "Earlier" and scroll_right.accessibleName() == "Later"
+
     result = ResultView("404", parent=host)
 
     def frames():
