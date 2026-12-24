@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、77 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、79 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、115 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、117 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1411,6 +1411,26 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `quality_changed(field: str, old: str, new: str)`。只读。悬停或聚焦某段色弧时显示机型给出的区间名称和端点，移开即收起，指针继续更新。
 
 区间项使用 `name`、`low`、`high` 和可选语义色 `role`。上下限相同表示单一限位。`face="tape"` 显示带尺。无机型配置时不画速度区间，地速不会补入 IAS。
+
+#### BaroAltitude · 气压高度（A03）
+
+同时核对气压高度、压力基准模式和设定值，便于比较同一段回放。
+
+- 使用 `set_data(DataMap)` 发布 `altitude:ft, pressure_mode:str, pressure_setting:hpa`。
+- 用 `set_config(tick_ft=100, pressure_unit="hPa")` 配置显示。
+- `pressure_unit_changed(unit: str)`。点击压力单位或聚焦后按空格，在公制与英制间切换显示。保留原始高度及设定压力。
+
+按空格或点击压力读数切换 `hPa` 与 `inHg`。高度保留负值和原始标高，不根据压力重复修正。
+
+#### VerticalSpeed · 垂直速度（A06）
+
+看清爬升或下降方向，比较带符号的实测升降率与选定升降率。
+
+- 使用 `set_data(DataMap)` 发布 `vertical_speed:ft_min, selected_rate:ft_min?`。
+- 用 `set_config(span=2000, display_unit="ft/min", tick=500)` 配置显示。
+- `unit_changed(unit: str)`。按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。
+
+按空格或点击选定速率切换 `ft/min` 与 `m/s`。超量程时指针在边缘停止，读数保留方向和原值。
 
 ## 5. 布局用法
 

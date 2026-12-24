@@ -147,3 +147,35 @@ def airspeed():
     view.set_config(speed_bands=bands, max_kt=200, face="dial")
     view.set_data({"ias": 112})
     return view
+
+
+def baro_altitude():
+    """同时核对气压高度、压力基准模式和设定值，便于比较同一段回放。
+
+    点击压力单位或聚焦后按空格，在公制与英制间切换显示。保留原始高度及设定压力。
+
+    允许负高度。气压设定与来源均可读，禁止重复修正。
+    """
+    from InstructionX_UIKit.components import BaroAltitude
+
+    view = BaroAltitude()
+    view.resize(580, 340)
+    view.set_config(tick_ft=100, pressure_unit="hPa")
+    view.set_data({"altitude": 3420, "pressure_mode": "QNH", "pressure_setting": 1016})
+    return view
+
+
+def vertical_speed():
+    """看清爬升或下降方向，比较带符号的实测升降率与选定升降率。
+
+    按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。
+
+    零刻度居中，正负方向清楚。超量程仍保留原始读数。
+    """
+    from InstructionX_UIKit.components import VerticalSpeed
+
+    view = VerticalSpeed()
+    view.resize(580, 340)
+    view.set_config(span=2000, display_unit="ft/min", tick=500)
+    view.set_data({"vertical_speed": 650, "selected_rate": 1000})
+    return view

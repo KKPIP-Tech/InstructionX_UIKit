@@ -14,6 +14,7 @@ from .._instruments.channels import finite
 from .._instruments.compass import Compass
 from .._instruments.drawing import arc, bearing_distance, clipped, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
+from .._instruments.tapes import UnitTape
 from ..theme import T
 
 
@@ -295,3 +296,112 @@ class Airspeed(DataInstrument):
             strip = QRectF(rect.x(), rect.bottom()-22, rect.width(), 22)
             p.fillRect(strip, ink("bg.elevated"))
             label(p, strip, self._band_text(self._band), scale="sm")
+
+
+class BaroAltitude(UnitTape):
+    """气压高度带。压力显示换算不会影响原始高度和设定模式。"""
+
+    pressure_unit_changed = Signal(str, arguments=["unit"])
+    _title = "A03"
+    _fields = {"altitude": "ft", "pressure_mode": "str", "pressure_setting": "hpa"}
+    _defaults = {"tick_ft": 100, "pressure_unit": "hPa"}
+    _limits = {"tick_ft": (1, 1e6)}
+    _choices = {"pressure_unit": ("hPa", "inHg")}
+    _unit_option = "pressure_unit"
+    _unit_signal = "pressure_unit_changed"
+    _count = 3
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None or field != "pressure_setting":
+            return super()._format(field)
+        unit = self._config["pressure_unit"]
+        number = f"{value / 33.8638866667:.2f}" if unit == "inHg" else f"{value:g}"
+        return number + " " + self._text("unit."+unit)
+
+    def _draw(self, p, area):
+        face, cells, wide = self._layout()
+        altitude = self._value("altitude")
+        if not face.isEmpty():
+            x, y = face.x() + face.width()*.52, face.center().y()
+            p.fillRect(QRectF(face.left(), face.top(), x-face.left(), face.height()), ink("bg.muted"))
+            if altitude is not None:
+                tick = self._config["tick_ft"]
+                scale = max(24, face.height() / 5)
+                center = floor(altitude / tick)
+                with clipped(p, face):
+                    for i in range(-4, 5):
+                        base = (center + i)*tick
+                        pos = y - (base - altitude) / tick * scale
+                        for j in range(5):
+                            line = pos - scale*j/5
+                            p.setPen(pen("text.secondary", 1.5 if j == 0 else 1))
+                            p.drawLine(QPointF(x-(24 if j == 0 else 12), line), QPointF(x, line))
+                        label(p, QRectF(face.x(), pos-12, x-face.x()-30, 24),
+                              f"{base:g}", "text.primary", "md", align=Qt.AlignRight, weight="medium")
+                self._pointer(p, x, y, face.right()-3, f"{altitude:g}")
+                label(p, QRectF(x+8, y-52, face.right()-x-8, 24), self._unit("altitude"), "text.secondary")
+            else:
+                label(p, face, self._text(self.quality("altitude")))
+        for k, box in zip(self._fields, cells):
+            readout(self, p, box, k, wide=wide,
+                    role="instrument.actual" if k == "altitude" else "text.primary")
+
+
+class VerticalSpeed(UnitTape):
+    """垂直速度。中线固定，换算以原始 ft/min 为准。"""
+
+    unit_changed = Signal(str, arguments=["unit"])
+    _title = "A06"
+    _fields = {"vertical_speed": "ft_min", "selected_rate": "ft_min?"}
+    _defaults = {"span": 2000, "display_unit": "ft/min", "tick": 500}
+    _limits = {"span": (.1, 1e7), "tick": (.01, 1e7)}
+    _choices = {"display_unit": ("ft/min", "m/s")}
+    _unit_option = "display_unit"
+    _unit_signal = "unit_changed"
+
+    def _validate_config(self, candidate):
+        if not 1 <= candidate["span"] / candidate["tick"] <= 100:
+            raise ValueError("半量程需包含 1 到 100 个分度")
+
+    def _number(self, raw):
+        if self._config["display_unit"] == "m/s":
+            return f"{raw * .00508:+.2f}" if raw else "0"
+        return f"{raw:+g}" if raw else "0"
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None:
+            return super()._format(field)
+        flag = ("↑ " if value > 0 else "↓ ") if abs(value) > self._config["span"] else ""
+        unit = self._config["display_unit"]
+        return flag + self._number(value) + " " + self._text("unit."+unit)
+
+    def _draw(self, p, area):
+        face, cells, wide = self._layout()
+        if not face.isEmpty() and face.height() > 54:
+            x = face.left() + face.width()*.43
+            y, r = face.center().y(), face.height()/2-18
+            span, tick = self._config["span"], self._config["tick"]
+            p.fillRect(QRectF(x-16, y-r-4, 32, 2*r+8), ink("bg.muted"))
+            p.setPen(pen("instrument.grid"))
+            p.drawLine(QPointF(x, y-r), QPointF(x, y+r))
+            for i in range(-floor(span/tick*2), floor(span/tick*2)+1):
+                pos = y - r * i*.5 * tick/span
+                length = 15 if i % 2 == 0 else 8
+                p.setPen(pen("text.primary" if not i else "text.secondary", 2 if not i else 1))
+                p.drawLine(QPointF(x-length, pos), QPointF(x+length, pos))
+                every = max(1, int(22 * span / (r*tick)) + 1)
+                if i % (every*2) == 0:
+                    label(p, QRectF(face.left(), pos-11, x-face.left()-39, 22),
+                          self._number(i*.5*tick), "text.secondary", "sm", align=Qt.AlignRight)
+            for field, direction in (("vertical_speed", 1), ("selected_rate", -1)):
+                value = self._value(field)
+                if value is not None:
+                    pos = y - r * min(1, max(-1, value / span))
+                    if direction > 0:
+                        self._pointer(p, x+16, pos, face.right()-4, self._number(value))
+                    else:
+                        marker(p, QPointF(x, pos), 270, 16, 6, hollow=True)
+        for i, (field, box) in enumerate(zip(self._fields, cells)):
+            readout(self, p, box, field, wide=wide, role="instrument.selected" if i else "instrument.actual")

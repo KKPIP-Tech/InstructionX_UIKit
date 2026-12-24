@@ -44,6 +44,8 @@ COMMON = {
 }
 
 NOTES = {
+    "BaroAltitude": {"pressure_unit_changed": "点击压力单位或聚焦后按空格，在公制与英制间切换显示。保留原始高度及设定压力。"},
+    "VerticalSpeed": {"unit_changed": "按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。"},
     "MarineRadar": {"view_changed": "按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。"},
     "WeatherRadar": {"cursor_moved": "点选或用方向键移动游标，显示方位和距离。可切换已接收的水平与垂直切片，切换不启动发射。"},
     "RudderAngle": {"rudder_changed": "以左右键或点击舵号切换查看通道，始终显示当前舵号。拖动刻度不会改变舵令。"},

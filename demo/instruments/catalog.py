@@ -16,6 +16,8 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "A03": ("baro_altitude", "BaroAltitude", "气压高度", ("B01", "B02")),
+    "A06": ("vertical_speed", "VerticalSpeed", "垂直速度", ("B02", "R07")),
     "A01": ("airspeed", "Airspeed", "指示空速 IAS", ("B01", "B02")),
     "R02": ("marine_radar", "MarineRadar", "船用导航雷达 PPI", ("M01", "R03", "R04")),
     "R01": ("weather_radar", "WeatherRadar", "机载气象雷达 WX", ("R20", "R10")),

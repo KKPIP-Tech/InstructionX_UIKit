@@ -48,6 +48,6 @@ def readout(view, p, box, field, *, wide=True, value=None, role="text.primary", 
     label(p, row, title, "text.secondary", "sm", align=align, weight="medium")
     scale = "display" if wide and row.width() >= 132 and h > 54 else "title.sm"
     if len(str(data)) > 10 or row.width() < 88 or h < 40:
-        scale = "md"
+        scale = "title.md" if h >= 50 and row.width() >= 148 else "md"
     label(p, QRectF(row.left(), row.bottom(), row.width(), h * .59), data,
           role, scale, align=align, weight="medium")
