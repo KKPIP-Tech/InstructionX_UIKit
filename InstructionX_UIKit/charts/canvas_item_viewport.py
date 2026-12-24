@@ -13,7 +13,7 @@ from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from .axes import GridCoord
 from .canvas_components import build_tooltip_scene
-from .canvas_labels import CanvasLabelCache
+from .._canvas_labels import window_labels
 from .canvas_static import build_static_scene, static_scene_key
 from .canvas_viewport import CanvasLineChartViewport, CanvasLineViewport
 from .canvas_visuals import build_component_scene, component_scene_key
@@ -421,11 +421,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             self._activity.painted(self)
             return
         # 共享资源随窗口持有。画笔切换后不能向新设备传入旧纹理句柄。
-        owner = self.window()
-        cache = getattr(owner, "_uikit_chart_labels", None)
-        if cache is None:
-            cache = owner._uikit_chart_labels = CanvasLabelCache(owner)
-        cache.begin(self, painter)
+        cache = window_labels(self, painter)
         previous = getattr(painter, "_uikit_labels", None)
         painter._uikit_labels = cache
         try:
