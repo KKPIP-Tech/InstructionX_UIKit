@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "BatteryMonitor.set_data": "packs:{id:str, charge:pct, voltage:v, current:a, power:kw, temp:celsius, remaining:s?, estimated:datetime?}[]",
     "InstrumentClock.set_data": "utc:datetime, zone:str, elapsed:s, remaining:s?, state:str, clock:str",
     "RadarZoneLayer.set_data": "zones:{id:str, vertices:point[], enabled:bool}[], version:int, editable:bool",
     "ParallelIndexLayer.set_data": "lines:{id:str, angle:deg, offset:nm, side:str}[], reference:str",

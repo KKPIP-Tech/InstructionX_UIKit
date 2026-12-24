@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.C06": ("电池与能量", "Battery monitor"),
+    "instrument.C06.packs": ("电池组", "Packs"),
+    "instrument.cell_charge": ("剩余电量", "Charge"),
+    "instrument.cell_voltage": ("组端电压", "Voltage"),
+    "instrument.cell_current": ("电流", "Current"),
+    "instrument.cell_power": ("功率", "Power"),
+    "instrument.cell_temp": ("温度", "Temperature"),
+    "instrument.cell_time": ("估计余时", "Time left"),
+    "instrument.cell_stamp": ("估算于", "Estimated at"),
+    "instrument.cell_charging": ("充电中", "Charging"),
+    "instrument.cell_discharge": ("放电中", "Discharging"),
+    "instrument.cell_idle": ("无电流", "Idle"),
     "instrument.C05": ("世界时与航程计时", "UTC and trip clock"),
     "instrument.C05.utc": ("世界时", "UTC"),
     "instrument.C05.zone": ("时区", "Zone"),

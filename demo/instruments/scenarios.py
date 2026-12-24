@@ -296,4 +296,7 @@ def alternatives(code, initial):
     if code == "C05":
         return (("暂停快照", {"state": "paused"}), ("跨到翌日", {"zone": "UTC+10:00", "utc": initial["utc"].replace(hour=22)}),
                 ("系统挂钟", {"clock": "wall", "state": "paused"}), ("倒计时未设置", {"remaining": None}))
+    if code == "C06":
+        return (("余时预测过期", {"packs": [dict(initial["packs"][0], remaining=Reading(1440, quality="stale"))]}),
+                ("温度缺测", {"packs": [dict(initial["packs"][0], temp=None)]}))
     return ()
