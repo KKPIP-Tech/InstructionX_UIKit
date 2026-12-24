@@ -23,6 +23,7 @@ from .instrument_panels import ConningDisplay
 from .instrument_panels import PrimaryFlightDisplay
 from .flight_instruments import HSI
 from .alert import Alert
+from .flight_instruments import FlightDirector
 from .radar import BearingRangeTool
 from .radar import VesselTargetLayer
 from .anchor import Anchor

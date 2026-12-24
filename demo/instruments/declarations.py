@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "FlightDirector.set_data": "pitch_cmd:deg, roll_cmd:deg, pitch:deg, roll:deg, active:bool, mode:str",
     "HSI.set_data": "heading:deg, course:deg, source:str, deviation:float, full:float, unit:str, flag:str, reference:str",
     "Airspeed.set_data": "ias:kt",
     "Attitude.set_data": "pitch:deg, roll:deg",

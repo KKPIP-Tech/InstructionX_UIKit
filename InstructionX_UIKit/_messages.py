@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A08": ("飞行指引 FD", "Flight director"),
+    "instrument.A08.pitch_cmd": ("指令俯仰", "Pitch cmd"),
+    "instrument.A08.roll_cmd": ("指令滚转", "Roll cmd"),
+    "instrument.A08.pitch": ("俯仰", "Pitch"),
+    "instrument.A08.roll": ("滚转", "Roll"),
+    "instrument.A08.active": ("启用", "Active"),
+    "instrument.A08.mode": ("模式", "Mode"),
+    "instrument.fd_off": ("指引停用", "FD off"),
     "instrument.A07": ("水平态势 HSI", "Horizontal situation indicator"),
     "instrument.A07.heading": ("航向", "Heading"),
     "instrument.A07.course": ("航道", "Course"),

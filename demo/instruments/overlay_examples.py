@@ -54,3 +54,22 @@ def bearing_range_tool():
         {"id": "02", "origin": (30, 124), "bearing": 252, "radius": 1.65, "ref": "T"},
     ]})
     return view
+
+
+def flight_director():
+    """在实测姿态上辨认飞行指引的俯仰与滚转指令，明确两轴修正方向。
+
+    只读图层，指针事件传给下层姿态仪。外部取消指引时撤去双杆，保留姿态读数和停用标记。
+
+    指引失效时仅隐藏指令杆，不改变实测姿态。
+    """
+    from InstructionX_UIKit.components import Attitude, FlightDirector
+
+    view = Attitude()
+    view.resize(700, 410)
+    view.set_data({"pitch": 5, "roll": 15})
+    guide = view.add_layer(FlightDirector())
+    guide.set_config(style="crossbars", pitch_gain=4, roll_gain=2)
+    guide.set_data({"pitch_cmd": 14, "roll_cmd": 10, "pitch": 5, "roll": 15,
+                    "active": True, "mode": "FD1"})
+    return view
