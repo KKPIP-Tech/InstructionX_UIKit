@@ -94,8 +94,20 @@ def check_advanced(w):
         sidebar._search.setText(term)
         assert tuple(item.topic for item in sidebar._results) == items, term
         assert sidebar._count.text() == f"{len(items)} 个条目"
-    sidebar._search.clear()
+    for term, position in (
+        ("高级组件", ""), ("复合输入", "composite"), ("advanced", ""),
+        ("日志与任务", "activity"), ("图形与节点", "graphics"), ("代码与文档", "editors"),
+    ):
+        sidebar._search.setText(term)
+        QTest.keyClick(sidebar._search, Qt.Key_Return)
+        settle()
+        assert w._current == advanced.route and w._location == position, term
+        assert w._stack._current is page and not sidebar._search.text()
+        if position:
+            assert w._outline._anchors[w._outline._line][0] == page.locations[position]
     assert set(w._page_cache) == cache
+    w.navigate(advanced.route)
+    settle()
     for width in (1080, 1440):
         w.resize(width, 740)
         settle()
@@ -113,6 +125,13 @@ def check_advanced(w):
             w.back()
             settle()
             assert not w._location and page.verticalScrollBar().value() == 135
+    sidebar._search.setText("复合输入")
+    QTest.keyClick(sidebar._search, Qt.Key_Down)
+    QTest.keyClick(sidebar._results[0], Qt.Key_Return)
+    settle()
+    assert w._current == "attachment_composer"
+    w.back()
+    settle()
     rows["attachment_composer"].click()
     settle()
     assert w._current == "attachment_composer" and w._path.group.text() == "高级组件"
