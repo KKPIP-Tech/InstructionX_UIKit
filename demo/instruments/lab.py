@@ -78,6 +78,8 @@ class Lab:
             view.shaft_selected.connect(self._device)
         elif code == "M31":
             view.space_selected.connect(self._device)
+        elif code == "M43":
+            view.message_opened.connect(self._opened)
         elif code == "C09":
             from .timeline import TimelineHost
             self.host = TimelineHost(self)
@@ -109,6 +111,16 @@ class Lab:
         from .overlays import sections_for
         self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
+
+    def _opened(self, index):
+        sample = dict(self.getter() or {})
+        raw = sample.get("messages", ())
+        messages = list(raw.value if isinstance(raw, Reading) else raw)
+        if 0 <= index < len(messages):
+            messages[index] = dict(messages[index], read=True)
+            value = replace(raw, value=messages) if isinstance(raw, Reading) else messages
+            self.setter(sample | {"messages": value})
+            self.result.setText("仅在本页副本中标为已读，未对外发送告警确认。")
 
     def _device(self, key):
         field = self.view._device_key

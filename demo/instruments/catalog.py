@@ -16,6 +16,7 @@ _DOMAINS = {
 
 # 稳定编号、页面键、公开名称、中文标题、配套条目。
 _ENTRIES = {
+    "M43": ("navtex_inbox", "NavtexInbox", "航行安全信息收件箱（NAVTEX）", ()),
     "M42": ("voyage_recorder_status", "VoyageRecorderStatus", "航行数据记录仪状态（VDR）", ("M41",)),
     "M41": ("bridge_watch_status", "BridgeWatchStatus", "驾驶台值班报警状态（BNWAS）", ()),
     "M34": ("tide_station_curve", "TideStationCurve", "潮位与高低潮时刻", ("M05", "M08")),

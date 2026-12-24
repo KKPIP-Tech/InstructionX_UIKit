@@ -9,6 +9,7 @@ from math import cos, degrees, hypot, radians, sin, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
+from PySide6.QtWidgets import QPlainTextEdit
 
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection, RecordRows
@@ -3499,3 +3500,211 @@ class VoyageRecorderStatus(RecordRows, DataInstrument):
             text = count+self._interval(start)+" – "+self._interval(end)
         label(p, line.translated(0, line.height()), text,
               "instrument.draft" if gaps else "text.secondary", "sm")
+
+
+class NavtexInbox(IndexedSelection, PanelInstrument):
+    """收件箱按接收记录定位，正文只读。已读状态由宿主更新，保留原始报文与重传。"""
+
+    message_opened = Signal(int, arguments=["index"])
+    _title = "M43"
+    _fields = {"messages": "record[]"}
+    _defaults = {"time_zone": "UTC", "unread_first": True}
+    _id_column, _record_key = "messages", "station"
+    _minimum, _preferred = (260, 238), (686, 342)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._body = None
+        super().__init__(parent, clock=clock)
+        self._body = QPlainTextEdit(self)
+        self._body.setReadOnly(True)
+        self._body.setUndoRedoEnabled(False)
+        self._body.setTabChangesFocus(True)
+        self._body.installEventFilter(self)
+        self._sync_body()
+
+    def _validate_config(self, options):
+        _zone(options["time_zone"])
+
+    def _identifiers(self):
+        seen = {}
+        now = self._now()
+        for i, row in enumerate(sequence(self._value("messages", trusted=True))):
+            if not isinstance(row, Mapping):
+                continue
+            fields = ("station", "category", "serial", "at")
+            identity = tuple(member(row.get(f), "datetime" if f == "at" else "str",
+                                    now, trusted=True)[0] for f in fields)
+            rank = seen.get(identity, 0)
+            seen[identity] = rank+1
+            yield (*identity, rank), i
+
+    def _ordered(self):
+        if not self._config["unread_first"]:
+            return tuple(self._index)
+        return tuple(sorted(self._index, key=lambda k: self._at(k, "read", "bool")[0] is not False))
+
+    def _configured(self, previous):
+        self._sync_body()
+        self._accessible()
+
+    def _changed(self, previous):
+        old = self._selected
+        super()._changed(previous)
+        if old not in self._index:
+            self._selected = next(iter(self._ordered()), None)
+            self._expanded = False
+        self._sync_body()
+        self._accessible()
+
+    def _retranslate(self):
+        super()._retranslate()
+        self._sync_body()
+
+    def _selection_changed(self, key):
+        self._sync_body()
+
+    def selected_index(self) -> int | None:
+        """当前接收记录在原始 messages 数组中的下标。"""
+        return self._index.get(self._selected)
+
+    def _code(self, key):
+        return "".join(v or self._text("blank") for v in key[:3])
+
+    def _time(self, key, full=False):
+        if key[3] is None:
+            return self._text("missing")
+        stamp = key[3].astimezone(_zone(self._config["time_zone"]))
+        return stamp.strftime("%Y-%m-%d %H:%M:%S %Z" if full else "%H:%M")
+
+    def _status(self, key):
+        read, state = self._at(key, "read", "bool")
+        return self._text(("navtex_read" if read else "navtex_unread") if state == "valid" else state)
+
+    def _quality(self, key):
+        value, state = self._at(key, "quality", "str")
+        if state != "valid":
+            return self._text(state)
+        return self._text("navtex_"+value) if value in ("full", "partial") else value
+
+    def _summary(self):
+        k = self._selected
+        if k is None:
+            return super()._summary()
+        text = self._cell(k, "body", "str")
+        return " · ".join((self._code(k), self._time(k, True), self._status(k), self._quality(k), text))
+
+    def _list_width(self):
+        if self.width() < 530:
+            return 0 if self._expanded else self.width()
+        return min(300, round(self.width()*.4))
+
+    def _panel(self):
+        return QRectF(self.rect()).adjusted(self._list_width()+8, 6, -8, -8)
+
+    def _boxes(self):
+        keys = self._ordered()
+        if not keys or not self._list_width():
+            return {}
+        count = max(1, (self.height()-48)//max(44, self._hit_size()))
+        first = keys.index(self._selected)//count*count
+        return {key: QRectF(8, 44+i*44, self._list_width()-16, 42)
+                for i, key in enumerate(keys[first:first+count])}
+
+    def _sync_body(self):
+        if self._body is None:
+            return
+        box = self._panel()
+        k = self._selected
+        text = self._cell(k, "body", "str") if k is not None else ""
+        if self._body.toPlainText() != text:
+            self._body.setPlainText(text)
+        self._body.setAccessibleName(self._text("navtex_text"))
+        self._body.setGeometry(box.adjusted(0, 94, 0, 0).toRect())
+        self._body.setVisible(k is not None and not box.isEmpty())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._sync_body()
+
+    def _step(self, delta):
+        if self._index:
+            keys = self._ordered()
+            self._expanded = False
+            self.set_selected_id(keys[(keys.index(self._selected)+delta) % len(keys)])
+            self._sync_body()
+
+    def _open(self):
+        index = self.selected_index()
+        if index is not None:
+            self._expand(True)
+            self._sync_body()
+            self.message_opened.emit(index)
+
+    def _back(self):
+        self._expand(False)
+        self.setFocus(Qt.BacktabFocusReason)
+        self._sync_body()
+
+    def eventFilter(self, watched, event):
+        if watched is self._body and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self._back()
+            return True
+        return super().eventFilter(watched, event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Enter, Qt.Key_Return):
+            if not event.isAutoRepeat():
+                self._open()
+        elif key == Qt.Key_Escape:
+            self._back()
+        elif key in (Qt.Key_PageUp, Qt.Key_PageDown) and self._body.isVisible():
+            scroll = self._body.verticalScrollBar()
+            scroll.setValue(scroll.value()+scroll.pageStep()*(1 if key == Qt.Key_PageDown else -1))
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            for key, box in self._boxes().items():
+                if box.contains(event.position()):
+                    self.set_selected_id(key)
+                    self._open()
+                    return
+            if event.position().y() <= 44:
+                if not self._list_width():
+                    self._back()
+                elif event.position().x() < self._list_width():
+                    self._step(-1 if event.position().x() < self._list_width()/2 else 1)
+                return
+        super(IndexedSelection, self).mousePressEvent(event)
+
+    def _draw(self, p, area):
+        if not self._index:
+            state = self.quality("messages")
+            label(p, area, self._text("empty" if state == "valid" else state), "text.secondary")
+            return
+        key = self._selected
+        if width := self._list_width():
+            head = QRectF(10, 4, width-20, 36)
+            pos = self._ordered().index(key)+1
+            label(p, head.adjusted(0, 0, -98, 0), self._name("messages"), align=Qt.AlignLeft, weight="medium")
+            label(p, head, f"‹  {pos} / {len(self._index)}  ›", "text.secondary", "sm", align=Qt.AlignRight)
+            for k, box in self._boxes().items():
+                if k == key:
+                    p.fillRect(box, ink("primary.subtle"))
+                label(p, box.adjusted(8, 0, -112, 0), self._code(k), weight="semibold", align=Qt.AlignLeft)
+                label(p, box.adjusted(box.width()-110, 0, -6, 0), self._status(k)+"   "+self._time(k),
+                      "text.secondary", "sm", align=Qt.AlignRight)
+        box = self._panel()
+        if not box.isEmpty():
+            row = QRectF(box.x(), box.y(), box.width(), 30)
+            if not width:
+                label(p, row, "‹ "+self._text("navtex_return"), "instrument.actual", align=Qt.AlignLeft)
+                label(p, row.adjusted(96, 0, 0, 0), self._code(key), "text.primary", "title.sm",
+                      weight="semibold", align=Qt.AlignRight)
+            else:
+                label(p, row, self._code(key), "text.primary", "title.sm", weight="semibold", align=Qt.AlignLeft)
+            label(p, row.translated(0, 30), self._time(key, True), align=Qt.AlignLeft)
+            label(p, row.translated(0, 60), self._quality(key)+"  ·  "+self._status(key),
+                  "text.secondary", "sm", align=Qt.AlignLeft)

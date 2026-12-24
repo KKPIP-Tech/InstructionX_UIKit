@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、165 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、166 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、203 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、204 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2428,6 +2428,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `channel_selected(channel_id: str)`。点击通道或用上下键选择并展开缺失区间。查看记录不启停设备，进入回放后始终显示历史时标。
 
 `samples` 按时间顺序传入，`ok` 和 `valid` 表示可用。其余状态保留为断点。`written_at` 为最后时间片结束时刻，回放使用 `mode="replay"`。选中行的缺口在底部展开，左右键查看多段缺口。`missing_intervals(id)` 返回相对写入时刻的秒数区间，左闭右开。
+
+#### NavtexInbox · 航行安全信息收件箱（NAVTEX）（M43）
+
+按发射台和报文类型浏览航行安全信息，核对接收时间、正文和接收质量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `messages:{station:str, category:str, serial:str, at:datetime, body:str, quality:str, read:bool}[]`。
+- 用 `set_config(time_zone="UTC", unread_first=True)` 配置显示。
+- `message_opened(index: int)`。点击或用上下键选报文，回车展开全文，按 Esc 返回列表。已读仅作用于收件箱，保留原始正文。
+
+`message_opened` 提供原始 `messages` 序号，排序不会重编号。用 `selected_index()` 查看选中序号。组件用只读纯文本保留正文，不解释标记。回车打开，Esc 返回，PageUp、PageDown 或滚轮查看长报文。已读标志需要由宿主回传。
 
 ## 5. 布局用法
 

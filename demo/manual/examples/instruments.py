@@ -1832,3 +1832,29 @@ def voyage_recorder_status():
     view.set_config(interval_s=5, time_zone="UTC")
     view.set_data(dict(mode="record", channels=channels, written_at=stamp, storage_fault=False, online=True))
     return view
+
+
+def navtex_inbox():
+    """按发射台和报文类型浏览航行安全信息，核对接收时间、正文和接收质量。
+
+    点击或用上下键选报文，回车展开全文，按 Esc 返回列表。已读仅作用于收件箱，保留原始正文。
+
+    重传报文保留接收时间和来源，报文已读状态不得替代告警确认。
+    """
+    from datetime import datetime, timedelta, timezone
+    from InstructionX_UIKit.components import NavtexInbox
+
+    view = NavtexInbox()
+    view.resize(658, 312)
+    stamp = datetime(2026, 6, 12, 14, 30, tzinfo=timezone.utc)
+    messages = [
+        dict(station="K", category="A", serial="12", at=stamp, read=False,
+             quality="full", body="模拟报文\n训练水域浮标移位。\n\n后续通告另行发布。"),
+        dict(station="K", category="B", serial="07", at=stamp-timedelta(hours=2), read=False,
+             quality="partial", body="模拟报文\n能见度变化，后文接收不完整。"),
+        dict(station="K", category="A", serial="12", at=stamp-timedelta(hours=3), read=True,
+             quality="full", body="模拟报文\n训练水域浮标移位。"),
+    ]
+    view.set_config(time_zone="UTC", unread_first=True)
+    view.set_frame(dict(messages=messages))
+    return view
