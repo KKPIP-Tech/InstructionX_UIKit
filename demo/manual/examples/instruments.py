@@ -2133,3 +2133,19 @@ def rotor_tachometer():
     view.set_config(percent_scale=(60, 120), show_raw=True)
     view.set_data(dict(nr=378, ne=3680, ref_nr=400, ref_ne=4000))
     return view
+
+
+def rotor_control_positions():
+    """把周期变距杆的二维位置与总距、脚蹬行程并置，查看各轴输入幅度。
+
+    只读。聚焦后用方向键轮换查看各轴行程和中立点，选中轴加粗。指针拖动不改变操纵位置。
+
+    纵横轴方向按机型校验。操纵输入不能当作桨叶实际角度。
+    """
+    from InstructionX_UIKit.components import RotorControlPositions
+
+    view = RotorControlPositions()
+    view.resize(630, 326)
+    view.set_config(neutral=(0, 0, 0), positive="right_forward")
+    view.set_frame(dict(collective=62, lateral=18, forward=24, pedals=-12))
+    return view
