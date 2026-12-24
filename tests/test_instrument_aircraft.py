@@ -97,7 +97,38 @@ def check_a47():
     print("[通过] A47 总距、周期变距与脚蹬位置")
 
 
+def check_a48():
+    page = _create("A48")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.selection_changed.connect(events.append)
+    initial = dict(view.data())
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._arrows()["DOWN"].center().toPoint())
+    assert events == ["DOWN"] and "-74 dBm" in view._summary()
+    view.set_data(dict(initial, directions=["DOWN","UP"], age=[130, 85], rssi=[-74,-61], loss=[1.5,.2]))
+    assert view.selected_id() == "DOWN" and "-74 dBm" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert not view._connected("UP") and view._connected("DOWN")
+    lab.choices.setCurrentIndex(2)
+    assert not view._connected("DOWN") and view._connected("UP")
+    lab.choices.setCurrentIndex(3)
+    assert view._strength("UP")[0] is None and "dBm" not in view._summary()
+    view.set_data(dict(initial, rssi=[Reading(37, unit="raw"), -80], loss=[0, 0]))
+    assert view._strength("UP")[0] is None and view._strength("DOWN")[0] == -80
+    view.set_config(show_age=False)
+    assert not grab(view).isNull()
+    QTest.keyClick(view, Qt.Key_Up)
+    assert events[-1] == "UP"
+    delete(page)
+    print("[通过] A48 遥测与控制链路（C2）")
+
+
 def main():
+    check_a48()
     check_a47()
     check_a46()
 
