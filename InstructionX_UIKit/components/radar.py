@@ -7,7 +7,7 @@ from math import atan2, cos, degrees, hypot, radians, sin
 from numbers import Real
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QPolygonF
+from PySide6.QtGui import QPolygonF, QRegion
 
 from .._instruments.channels import Channels, finite, matches, sequence
 from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
@@ -250,10 +250,38 @@ class MarineRadar(LayerHost, Radar):
         return PolarView(body.center(), radius, extent, -self._origin())
 
     def _marks_key(self):
-        if self._grid is None:
+        axis = self._axis()
+        if self._grid is None or axis is None:
             return None
-        return (self._axis(), self._status(), self._cursor, self._heading(), self._position_text(),
-                self._format("scan_id"), self._format("heading"), self._value("reference"))
+        # 不随艏向改变的量程圈、刻度、游标和底栏必须完全相同，才可局部重画。
+        return ((axis, self._status(), self._cursor, self._position_text(), self._value("reference")),
+                self._heading(), self._format("scan_id"), self._format("heading"))
+
+    def _marks_damage(self, before, after):
+        fixed, old, old_id, _ = before
+        if fixed != after[0] or old is None or after[1] is None:
+            return None
+        axis, heading = fixed[0], after[1]
+        head, _, side, _ = self._areas()
+        region = QRegion()
+        if old_id != after[2]:
+            region |= QRegion(head.adjusted(head.width()*.65-2, -2, 2, 2).toAlignedRect())
+        if old != heading:
+            if not side.isEmpty():
+                step = min(68., side.height()/4)
+                region |= QRegion(QRectF(side.x()-2, side.y()-2, side.width()+4, step+4).toAlignedRect())
+            for direction in (old, heading):
+                c = axis.center
+                tip = polar(c, axis.radius, direction + axis.angle)
+                # 分段限定斜线的外接矩形，保留端帽、抗锯齿和中央船形所需的边距。
+                region |= QRegion(disc(c, 16).toAlignedRect())
+                steps = max(1, min(12, int(min(abs(tip.x()-c.x()), abs(tip.y()-c.y())) / 48)))
+                for i in range(steps):
+                    a = c + (tip-c) * (i/steps)
+                    b = c + (tip-c) * ((i+1)/steps)
+                    region |= QRegion(QRectF(a, b).normalized().adjusted(-4,-4,4,4).toAlignedRect())
+        # 外部注入的艏向覆盖观测读数时，原始读数仍可能变化。
+        return region if not region.isEmpty() else None
 
     def _echo_axis(self, axis):
         # 第一束位于艏线，未知真艏向时仅保留相对回波。
