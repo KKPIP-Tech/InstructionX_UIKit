@@ -179,7 +179,51 @@ def check_r16():
     print("[通过] R16 安全等深线与水深标注")
 
 
+def check_r18():
+    from InstructionX_UIKit.components import ParallelIndexLayer
+    page = _create("R02")
+    page.resize(845, 740)
+    page.show()
+    QApplication.processEvents()
+    layer = page.findChild(ParallelIndexLayer)
+    view = layer.parent()
+    page.ensureWidgetVisible(view)
+    for _ in range(5):
+        QApplication.processEvents()
+    events = []
+    layer.line_edited.connect(lambda *args: events.append(args))
+    start = layer.data()
+    point, a, b = layer._geometry("PI-2")
+    QTest.mouseClick(view, Qt.LeftButton, pos=point.toPoint())
+    assert layer._current == "PI-2"
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Up)
+    assert events[-1] == ("PI-2", 38, 2.95) and layer.line_values("PI-1") == (37, 1.76, "starboard")
+    assert layer.data() is start and layer._before
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert events[-1] == ("PI-2", 37, 2.85) and not layer._before
+    QTest.keyClick(view, Qt.Key_H)
+    moved = layer._geometry("PI-2")[0]
+    bearing, distance = view.unproject(moved)
+    assert point != moved and abs(bearing-307)<.001 and abs(distance-2.85)<.001
+    QTest.keyClick(view, Qt.Key_Down)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert not view._details and layer.line_values("PI-2")[0] == 36
+    QTest.keyClick(view, Qt.Key_Escape)
+    QTest.keyClick(view, Qt.Key_P)
+    assert layer._current == "PI-1"
+    count = len(events)
+    view.set_echo_frame(dict(view.echo_frame()) | {"heading": None})
+    QTest.keyClick(view, Qt.Key_Up)
+    assert len(events) == count and not layer._geometry("PI-1")
+    layer.set_data(dict(start) | {"reference": "R"})
+    assert layer._axis() is None
+    delete(page)
+    print("[通过] R18 平行标绘线 PI")
+
+
 def main():
+    check_r18()
     check_r16()
     check_r13()
     check_r11()
