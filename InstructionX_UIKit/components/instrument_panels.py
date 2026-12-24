@@ -3494,18 +3494,24 @@ class GroundStationDisplay(Composite):
         self._home_key = self._parts["home"]._home_key
         if self._path and (own := self._path[-1]) is not None:
             offsets = [xy for pt in (*self._path, home) if pt and (xy := east_north(own, pt)) is not None]
-            self._radius_m = max(25., *(hypot(*xy) for xy in offsets))
+            extent = max(25., *(hypot(*xy) for xy in offsets))
+            # 距离有小幅波动时保持比例尺，超出可视半径立即扩展。收缩留出回差。
+            if not self._radius_m*.82 <= extent <= self._radius_m:
+                self._radius_m = extent*1.08
             track = None
             if len(self._path) >= 2 and self._path[-2]:
                 offset = east_north(self._path[-2], own)
                 if offset and hypot(*offset) > .01:
                     track = degrees(atan2(*offset)) % 360
-            self._map.set_config(orientation=self._config["orientation"].removesuffix("_up"),
-                                 max_skew_ms=self._config["max_skew_ms"])
+            orientation = self._config["orientation"].removesuffix("_up")
+            if (self._map.config()["orientation"] != orientation
+                    or self._map.config()["max_skew_ms"] != self._config["max_skew_ms"]):
+                self._map.set_config(orientation=orientation, max_skew_ms=self._config["max_skew_ms"])
             self._map.set_view_state(ViewState(surface_id=self._requested, own=own, track=track,
                                                meta=FrameMeta(sampled_at=self._channels.readings["path"].sampled_at or
                                                               self.frame().meta.sampled_at)))
         else:
+            self._radius_m = 1.
             self._map.set_view_state(None)
         self._map.setVisible(self._ready())
         self._map.update()

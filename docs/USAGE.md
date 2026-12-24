@@ -2830,6 +2830,8 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 用 `vehicle_ids` 提供编号列表，`select_vehicle()` 请求切换并发出 `vehicle_selected`，`selected_vehicle()` 返回等待或显示的编号。初次接受完整帧后锁定该编号，其他载具迟到帧将丢弃。`reset_stream()` 解除锁定。WGS84 航迹按旧到新传入，`orientation` 使用 `north_up` 或 `track_up`。`set_provider()` 可接入外部地图，未提供时保留局部网格。返航点仅在定位完整性为 valid 或 ok、真北方位和距离同步有效时显示，点选不产生返航命令。
 
+地面站的局部视野跟随最新位置。航迹与返航点接近视野边缘时自动扩展，范围明显缩小时再收紧，避免轻微距离变化导致底图反复缩放。返航点和航迹按每次有效输入重新定位。
+
 #### RotorcraftDisplay · 旋翼机与悬停显示（B14）
 
 悬停时对照机体前向、右向的漂移速度与离地高度，并同时检查转速、扭矩和总距。
