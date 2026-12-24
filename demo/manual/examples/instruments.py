@@ -1705,3 +1705,19 @@ def shaft_power():
                        torque=Reading(42.5, source="TQ", sampled_at=stamp),
                        power=Reading(534, source="PWR", sampled_at=stamp)))
     return view
+
+
+def marine_fuel_endurance():
+    """查看当前耗油、可用油量及外部估算的可航时间和航程，确认航速基准。
+
+    点击预测区或回车查看估算基准。来源停更时标明过期，继续显示仍有效的油量与耗油率。
+
+    油耗为零时不显示无限续航。航程预测注明使用对水或对地航速。
+    """
+    from InstructionX_UIKit.components import MarineFuelEndurance
+
+    view = MarineFuelEndurance()
+    view.resize(614, 246)
+    view.set_config(show_capacity=True, digits=1)
+    view.set_data(dict(flow=120, available=3600, capacity=6000, hours=30, range_nm=270, speed_ref="SOG"))
+    return view

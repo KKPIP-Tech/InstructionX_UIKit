@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M27": ("燃油消耗与续航", "Marine fuel endurance"),
+    "instrument.M27.flow": ("当前耗油率", "Flow"),
+    "instrument.M27.available": ("可用燃油", "Available"),
+    "instrument.M27.capacity": ("额定容量", "Capacity"),
+    "instrument.M27.hours": ("预计可航时间", "Hours"),
+    "instrument.M27.range_nm": ("预计航程", "Estimated range"),
+    "instrument.M27.speed_ref": ("航速基准", "Speed basis"),
+    "instrument.ref_sog": ("对地航速 SOG", "Over ground (SOG)"),
+    "instrument.ref_stw": ("对水航速 STW", "Through water (STW)"),
     "instrument.M25": ("轴系扭矩与功率", "Shaft torque and power"),
     "instrument.M25.shaft_id": ("轴号", "Shaft id"),
     "instrument.M25.speed": ("轴转速", "Shaft speed"),
