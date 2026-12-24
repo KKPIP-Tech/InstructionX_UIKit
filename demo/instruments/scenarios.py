@@ -179,4 +179,9 @@ def alternatives(code, initial):
                 ("未授权", {"surface_id":"denied"}), ("图源过期", {"surface_id":"expired"}),
                 ("边界部分覆盖", {"own":None,"center":(37.04,-123.2),"scale":260000}),
                 ("投影不匹配", {"projection":"unsupported"}), ("无覆盖", {"surface_id":"empty"}))
+    if code == "R15":
+        return (("回填 D-23", {"cell_id":"D-23","edition":"05","view_scale":500000}),
+                ("回填 D-35", {"cell_id":"D-35","edition":"12","view_scale":750000}),
+                ("缺图", {"coverage":"uncovered"}), ("已移除", {"coverage":"removed"}),
+                ("完整覆盖", {"coverage":"full","cells":[["D-23","D-24"],["D-35","D-36"]],"view_scale":500000}))
     return ()
