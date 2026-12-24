@@ -84,7 +84,13 @@ class Playback(QWidget):
     def seek(self, index):
         self._playing = False
         self._timer.stop()
-        self.replay.seek(index, self._reset, self._deliver)
+        if hasattr(self.view, "set_reduced_motion"):
+            self.view.set_reduced_motion(True)
+        try:
+            self.replay.seek(index, self._reset, self._deliver)
+        finally:
+            if hasattr(self.view, "set_reduced_motion"):
+                self.view.set_reduced_motion(False)
         self._sync()
 
     def _start(self):
