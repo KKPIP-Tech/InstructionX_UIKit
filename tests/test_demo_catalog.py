@@ -103,7 +103,9 @@ def check_search(window):
         check_search_row(True)
         assert visible_keys() == set(NEW_COMPONENTS)
         assert sidebar._count.text() == f"{len(expected)} 个条目"
-    assert sum(header.isVisible() for header, _, _ in sidebar._categories) == 6
+    assert {header.group.key for header, _, _ in sidebar._categories if header.isVisible()} == {
+        "actions", "advanced", "data_views", "workspaces",
+    }
     ThemeManager.instance().toggle()
     QApplication.processEvents()
     check_search_row(True)

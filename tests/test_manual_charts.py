@@ -38,6 +38,13 @@ def check_charts(window):
     chooser = page.article.chooser
     cards = page.findChildren(ChartDemoCard)
     entries = examples("charts")
+    chooser.index.click()
+    settle()
+    assert window._current == "group/advanced" and window._location == "examples/charts"
+    assert window._outline._anchors[window._outline._line][0].startswith("图表示例")
+    window.back()
+    settle()
+    assert window._stack._current is page
     assert len(cards) == len(entries) == 27
     for entry in entries:
         for key in (entry.title, "charts." + entry.name):

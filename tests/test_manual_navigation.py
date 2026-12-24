@@ -19,7 +19,10 @@ from shiboken6 import delete, isValid
 
 from InstructionX_UIKit.theme import ThemeManager
 from demo.main_window import MainWindow
-from demo.manual.catalog import groups
+from demo.manual.catalog import groups, sections
+from demo.manual.overview import _TopicRow
+from demo.manual.primitives import Link
+from demo.manual.showcase import examples
 from demo.manual.code import CodeSample
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -39,6 +42,8 @@ def check_home(w):
         assert not page.horizontalScrollBar().maximum()
         for line in page.findChildren(QLabel):
             assert line.height() >= line.heightForWidth(line.width()), line.text()
+    routes = [row.target for row in page.findChildren(_TopicRow) if row.target.startswith("group/")]
+    assert routes == [group.route for group in groups().values()]
     old = page.preview.wave.grab().toImage()
     page.preview.slider.setValue(54)
     assert old != page.preview.wave.grab().toImage()
@@ -67,6 +72,60 @@ def check_home(w):
     w._path.home.click()
     assert not w._forward.isEnabled()
     print("[通过] 首页、波形、全部分类、键盘选中、历史回退和滚动位置保留")
+
+
+def check_advanced(w):
+    w.navigate("home")
+    advanced = groups()["advanced"]
+    link = next(b for b in w._stack._current.findChildren(Link) if b.target == advanced.route)
+    link.click()
+    settle()
+    page = w._stack._current
+    assert w._current == advanced.route and w._path.title.text() == "高级组件"
+    rows = {row.target: row for row in page.findChildren(_TopicRow)}
+    assert list(rows) == [t.key for t in advanced.topics] + [entry.route for entry in examples("charts")]
+    sidebar = w._sidebar
+    cache = set(w._page_cache)
+    for term, items in [
+        ("高级组件", advanced.topics), ("advanced", advanced.topics),
+        ("Advanced Components", advanced.topics),
+        *((name, items) for _, name, items in sections(advanced)),
+    ]:
+        sidebar._search.setText(term)
+        assert tuple(item.topic for item in sidebar._results) == items, term
+        assert sidebar._count.text() == f"{len(items)} 个条目"
+    sidebar._search.clear()
+    assert set(w._page_cache) == cache
+    for width in (1080, 1440):
+        w.resize(width, 740)
+        settle()
+        assert not page.horizontalScrollBar().maximum()
+        assert (rows["charts"].y() == rows["line_primitive"].y()) == (width == 1440)
+        page.verticalScrollBar().setValue(135)
+        for route, position in (
+            ("group/charts", "examples/charts"), ("group/blueprint", "graphics"),
+            ("group/code_editor", "editors"), ("group/activity", "activity"),
+        ):
+            w.navigate(route)
+            settle()
+            assert w._stack._current is page and w._location == position
+            assert w._outline._anchors[w._outline._line][0] == page.locations[position]
+            w.back()
+            settle()
+            assert not w._location and page.verticalScrollBar().value() == 135
+    rows["attachment_composer"].click()
+    settle()
+    assert w._current == "attachment_composer" and w._path.group.text() == "高级组件"
+    assert sidebar._items[w._current]._active
+    w._path.group.click()
+    settle()
+    assert w._stack._current is page
+    w.back()
+    assert w._current == "attachment_composer"
+    w.forward()
+    assert w._stack._current is page
+    w.navigate("home")
+    print("[通过] 高级组件的分区、分类检索、旧链接、响应式索引、面包屑与历史")
 
 
 def check_code(w):
@@ -150,7 +209,7 @@ def check_outline(w):
     w.navigate("home")
     settle()
     assert len(outline._connections) == 2
-    for caption in ("动画与图形", "编辑器与桌面集成", "动画与图形", "概览"):
+    for caption in ("数据与高级组件", "桌面与集成", "布局与动画", "常用组件", "概览"):
         outline.jump(caption)
         settle()
         assert outline._anchors[outline._line][0] == caption
@@ -208,6 +267,7 @@ def main():
             window.show()
             settle()
             check_home(window)
+            check_advanced(window)
             check_code(window)
             check_selections(window)
             check_outline(window)
