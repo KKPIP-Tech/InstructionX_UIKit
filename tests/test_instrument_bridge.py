@@ -65,7 +65,41 @@ def check_m12():
     print("[通过] M12 航路点与航段表")
 
 
+def check_m13():
+    page = _create("M13")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    assert view._format("remaining") == "00:24" and view._format("to_line") == "0.08 NM"
+    events = []
+    view.turn_inspected.connect(events.append)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._details and events == ["WP04"]
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert view._value("passed") is False
+    view.set_config(unit="m")
+    assert view._format("to_line") == "148.16 m"
+    lab.choices.setCurrentIndex(1)
+    assert view._format("remaining") == view._text("wol_passed")
+    assert view._format("to_line") == "-18.52 m"
+    lab.choices.setCurrentIndex(2)
+    before = grab(view)
+    view.set_config(show_tangent=False)
+    assert view._value("turn") == -45 and before != grab(view)
+    lab.choices.setCurrentIndex(3)
+    assert view._format("remaining") == view._text("blank")
+    view.set_data(dict(lab.initial) | {"remaining": -1})
+    assert view._format("remaining") == view._text("invalid")
+    QTest.mouseClick(view, Qt.LeftButton, pos=view.rect().center())
+    assert events == ["WP04", "WP04"]
+    delete(page)
+    print("[通过] M13 转舵线预告（WOL）")
+
+
 def main():
+    check_m13()
     check_m12()
 
 
