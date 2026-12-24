@@ -482,8 +482,19 @@ class Depth(BadgeHost, DataInstrument):
                       "title.sm", weight="medium", align=Qt.AlignRight)
             return
         face, cells, wide = split(content, 3, breakpoint=370)
+        known = self._value("depth", trusted=True) is not None
+        baseline = self._value("reference", trusted=True)
+        origin = {"surface": .30, "waterline": .30, "keel": .43, "transducer": .455}.get(baseline)
+        start = origin if known else None
+        self._static.base(p, self, (face, known, start), lambda q: self._depth_chart(q, face, known, start))
+        if start is not None:
+            rect = QRectF(face.x(), face.y()+face.height()*(start+.87)/2-14, .83*face.width()-12, 28)
+            label(p, rect, self._format("depth"), "instrument.actual", "title.md",
+                  align=Qt.AlignRight, weight="medium")
         for key, cell in zip(self._fields, cells):
             readout(self, p, cell, key, wide=wide, role="instrument.actual" if key == "depth" else "text.primary")
+
+    def _depth_chart(self, p, face, known, start):
         p.save()
         p.translate(face.topLeft())
         w, h = face.width(), face.height()
@@ -500,16 +511,13 @@ class Depth(BadgeHost, DataInstrument):
         p.setPen(pen("primary", 2))
         p.drawLine(at(0, water), at(1, water))
         p.fillRect(QRectF(w*.37, h*.43, w*.065, h*.025), ink("instrument.actual"))
-        depth = self._value("depth", trusted=True)
-        baseline = self._value("reference", trusted=True)
-        if depth is not None:
+        if known:
             p.setBrush(ink("instrument.ground", .35))
             p.setPen(pen("instrument.draft"))
             p.drawPolygon(QPolygonF([at(0,.9), at(.17,.85), at(.47,.91), at(.71,.88),
                                      at(.89,.87), at(1,.83), at(1,1), at(0,1)]))
-        origins = {"surface": water, "waterline": water, "keel": .43, "transducer": .455}
-        if depth is not None and baseline in origins:
-            y0 = h*origins[baseline]
+        if start is not None:
+            y0 = h*start
             y1 = h*.87
             x = .83*w
             p.setPen(pen("instrument.actual", 1.5))
@@ -520,8 +528,6 @@ class Depth(BadgeHost, DataInstrument):
             p.setPen(pen("text.secondary", 1, True))
             p.drawLine(QPointF(w*.4, y0), QPointF(x+8, y0))
             p.drawLine(QPointF(w*.4, y1), QPointF(x+8, y1))
-            label(p, QRectF(0, (y0+y1)/2-14, x-12, 28), self._format("depth"), "instrument.actual",
-                  "title.md", align=Qt.AlignRight, weight="medium")
         p.restore()
 
 
