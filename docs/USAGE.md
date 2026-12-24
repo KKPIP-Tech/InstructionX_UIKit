@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、74 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、75 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、112 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、113 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1381,6 +1381,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 - `rudder_changed(rudder_id: str)`。以左右键或点击舵号切换查看通道，始终显示当前舵号。拖动刻度不会改变舵令。
 
 `rudder_ids` 是宿主可选舵号序列。宿主收到 `rudder_changed` 后负责传入该舵机的完整快照。省略 `ordered` 会立即撤下指令标记。
+
+#### WeatherRadar · 机载气象雷达 WX（R01）
+
+从机头前方的降水回波读出距离、覆盖边界与强度，同时检查雷达当前工作状态。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `scan_id:str, range:nm, sector:deg[], intensity:int[][], valid:bool[][], reason:str[][]?, tilt:deg, gain:str, mode:str`。
+- 用 `set_config(projection="horizontal", ring_step_nm=20)` 配置显示。
+- `cursor_moved(bearing: float, distance_nm: float)`。点选或用方向键移动游标，显示方位和距离。可切换已接收的水平与垂直切片，切换不启动发射。
+
+同形矩阵按方位束、距离门排列。`set_slice(projection, payload)` 向指定切片发布一帧，H 与 V 切到 `horizontal`、`vertical`。`set_cursor(angle, distance_nm)` 设定观测位置，`gate_at` 返回等级，缺测为 −1，遮蔽为 −2，超域或待机为 `None`。
 
 ## 5. 布局用法
 

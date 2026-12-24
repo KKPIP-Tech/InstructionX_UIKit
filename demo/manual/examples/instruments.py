@@ -80,3 +80,27 @@ def rudder_angle():
     view.rudder_changed.connect(show_channel)
     show_channel("R1")
     return view
+
+
+def weather_radar():
+    """从机头前方的降水回波读出距离、覆盖边界与强度，同时检查雷达当前工作状态。
+
+    逐帧观察零强度、遮蔽、缺测与待机。点击扇面或用方向键量测，H 与 V 切换水平和垂直切片。
+
+    无回波、遮蔽和待机明确有别。垂直扫描和水平扫描标轴不同。
+    """
+    from InstructionX_UIKit.components import WeatherRadar
+
+    view = WeatherRadar()
+    view.resize(700, 440)
+    view.set_config(projection="horizontal", ring_step_nm=20)
+    frame = {
+        "scan_id": "W7", "range": 80, "sector": [-60, 60],
+        "intensity": [[0, 1, 0, 0], [0, 3, 2, 0], [1, 2, 0, 0]],
+        "valid": [[True] * 4 for _ in range(3)],
+        "tilt": 1.5, "gain": "AUTO", "mode": "WX",
+    }
+    view.set_echo_frame(frame)
+    view.set_slice("vertical", {**frame, "scan_id": "V1", "sector": [-15, 18],
+                                "intensity": [[0, 0, 0, 1], [0, 2, 0, 0], [1, 1, 0, 0]]})
+    return view

@@ -61,6 +61,13 @@ class Playback(QWidget):
     def _reset(self):
         self.view.reset_stream()
         self.view.set_config(**self.replay.config)
+        if self.view.__class__ is components.WeatherRadar:
+            self.view.set_slice("vertical", {
+                "scan_id": "V1", "range": 80, "sector": [-15, 18],
+                "intensity": [[0, 0, 0, 1], [0, 2, 0, 0], [1, 1, 0, 0]],
+                "valid": [[True] * 4 for _ in range(3)],
+                "tilt": 1.5, "gain": "AUTO", "mode": "WX",
+            })
 
     def _deliver(self, step):
         if step.reconnect:
@@ -68,6 +75,8 @@ class Playback(QWidget):
             self.view.activate_session(meta.source, meta.session, meta.channel)
         if step.packet is None:
             self.view.refresh_data()
+        elif isinstance(self.view, components.WeatherRadar):
+            self.view.set_slice("horizontal", step.packet)
         elif hasattr(self.view, "set_echo_frame"):
             self.view.set_echo_frame(step.packet)
         else:
