@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.R18": ("平行标绘线 PI", "Parallel index lines"),
+    "instrument.R18.lines": ("标绘线", "Lines"),
+    "instrument.R18.reference": ("方位基准", "Reference"),
+    "instrument.pi_angle": ("真方位", "True bearing"),
+    "instrument.pi_offset": ("垂直偏距", "Offset"),
+    "instrument.pi_side": ("基线侧别", "Side"),
     "instrument.R16": ("安全等深线与水深标注", "Depth contours and soundings"),
     "instrument.R16.requested": ("请求值", "Requested"),
     "instrument.R16.effective": ("实际采用", "Effective"),

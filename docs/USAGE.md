@@ -2479,6 +2479,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 
 图源按 `viewport_changed` 的版本发布 `revision` 和 `surface_id`，`source` 用于查看出处。静态贴图省略版本时绑定提交当下的视口。设置变化先调用 `set_requested(米数)`，新的 `requested` 与视口匹配后才能显示 `effective`。点击或按 Tab 查看线段，再按 Esc 退出。只展示图载标注，不读取声呐数据。示例是公开高程的局部负值示意，禁止导航。
 
+#### ParallelIndexLayer · 平行标绘线 PI（R18）
+
+在雷达图上放置带方位与偏置值的平行标绘线，为目视比对提供固定参照。
+
+- 使用 `set_data(DataMap)` 发布 `lines:{id:str, angle:deg, offset:nm, side:str}[], reference:str`。
+- 用 `set_config(offset_step_nm=0.1, angle_step=1)` 配置显示。
+- `line_edited(key: str, angle: float, offset_nm: float)`。选择线后以左右键调整偏置，上下键改变方位，Esc 撤销当前编辑。只保存在本地标绘中。
+
+点击标绘线或按 P 切换，左右键改偏距，上下键改真方位，Esc 撤销本次调整，回车保留本地数值。`line_values(id)` 读取当前本地结果。只接受 `reference="T"`，偏距为非负海里，`side` 取 `port` 或 `starboard`。收到新快照时以宿主值为准。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

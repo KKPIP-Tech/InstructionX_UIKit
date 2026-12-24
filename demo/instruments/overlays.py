@@ -12,6 +12,7 @@ from . import overlay_examples
 
 # 条目编号、首选宿主页、示例函数、公开类、标题。
 MOUNTS = {
+    "R18": ("marine_radar", "parallel_index_layer", "ParallelIndexLayer", "平行标绘线 PI"),
     "R16": ("nautical_chart_view", "depth_contour_layer", "DepthContourLayer", "安全等深线与水深标注"),
     "R11": ("aviation_map_view", "lightning_layer", "LightningLayer", "闪电活动"),
     "M16": ("nautical_chart_view", "man_overboard_marker", "ManOverboardMarker", "人员落水标记（MOB）"),
@@ -128,6 +129,9 @@ def sections_for(key):
                 ("清空放电记录", {"events": []})))
         elif code == "R16":
             _contour_samples(section, layer)
+        elif code == "R18":
+            _layer_samples(section, layer, (
+                ("仅一条标绘线", {"lines": layer.data()["lines"][:1]}), ("基准丢失", {"reference": None})))
         elif code == "A13":
             _layer_samples(section, layer, (
                 ("接近机型限制", {"mach": .817}), ("没有限制输入", {"limit": None}),

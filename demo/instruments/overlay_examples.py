@@ -392,3 +392,28 @@ def depth_contour_layer():
 
     view.viewport_changed.connect(align)
     return view
+
+
+def parallel_index_layer():
+    """在雷达图上放置带方位与偏置值的平行标绘线，为目视比对提供固定参照。
+
+    选择线后以左右键调整偏置，上下键改变方位，Esc 撤销当前编辑。只保存在本地标绘中。
+
+    切换朝向仍维持真实方位与偏置，参考丢失时禁用。
+    """
+    from InstructionX_UIKit.components import MarineRadar, ParallelIndexLayer
+
+    view = MarineRadar()
+    view.resize(720, 416)
+    view.set_echo_frame({
+        "scan_id": "S8", "range": 6, "heading": 84, "reference": "T",
+        "own": (37.806, -122.377), "intensity": [[0]*3 for _ in range(8)],
+        "valid": [[True]*3 for _ in range(8)],
+    })
+    layer = view.add_layer(ParallelIndexLayer())
+    layer.set_config(offset_step_nm=.1, angle_step=1)
+    layer.set_data(dict(reference="T", lines=[
+        dict(id="PI-1", angle=37, offset=1.76, side="starboard"),
+        dict(id="PI-2", angle=37, offset=2.85, side="port"),
+    ]))
+    return view

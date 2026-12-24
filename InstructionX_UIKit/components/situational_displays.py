@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from math import atan2, ceil, degrees, floor, hypot
+from math import atan2, ceil, degrees, floor, hypot, sqrt
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QPolygonF
@@ -2564,3 +2564,174 @@ class DepthContourLayer(DataLayer):
             p.fillRect(row, ink("bg.elevated", .96))
             label(p, row, f"{self._selected:g} "+self._text("unit.m")+"   ·   "+self._source(),
                   "instrument.selected", "sm")
+
+
+class ParallelIndexLayer(DataLayer):
+    """本地平行标绘。相对基线的垂距以海里保存，视口旋转不改变真方位。"""
+
+    line_edited = Signal(str, float, float, arguments=["key", "angle", "offset_nm"])
+    _title = "R18"
+    _hosts = ("R02",)
+    _fields = {"lines": "record[]", "reference": "str"}
+    _defaults = {"offset_step_nm": .1, "angle_step": 1}
+    _limits = {"offset_step_nm": (.0001, 100000), "angle_step": (.001, 180)}
+
+    def __init__(self):
+        self._lines = {}
+        self._current = self._before = None
+        super().__init__()
+
+    def _changed(self):
+        keys, duplicate = {}, set()
+        now = self._now()
+        for row in sequence(self._value("lines")):
+            if not isinstance(row, Mapping):
+                continue
+            def get(k, kind):
+                return member(row.get(k), kind, now, trusted=True)[0]
+            key, side = get("id", "str"), get("side", "str")
+            angle, offset = get("angle", "deg"), get("offset", "nm")
+            if (not key or angle is None or offset is None or not 0 <= offset <= 1e6
+                    or side not in ("port", "starboard")
+                    or getattr(row.get("angle"), "reference", "") not in ("", "T")):
+                continue
+            if key in keys:
+                duplicate.add(key)
+            keys[key] = angle%360, offset, side
+        self._lines = {k: v for k, v in keys.items() if k not in duplicate}
+        self._before = None
+        if self._current not in self._lines:
+            self._current = next(iter(self._lines), None)
+
+    def _deselect(self):
+        if self._before is not None and self._current in self._lines:
+            self._lines[self._current] = self._before
+        self._before = self._current = None
+
+    def line_values(self, key: str) -> tuple:
+        """返回一条本地标绘线的真方位、垂距和侧别，不修改原始快照。"""
+        return self._lines[key]
+
+    def _axis(self):
+        host = self._host()
+        if host and host._heading() is not None and self._value("reference") == "T":
+            return host._axis()
+        return None
+
+    def _geometry(self, key):
+        axis = self._axis()
+        if axis is None:
+            return None
+        angle, offset, side = self._lines[key]
+        if offset > axis.extent:
+            return None
+        origin = axis.project(angle+(-90 if side == "port" else 90), offset)
+        span = axis.radius*sqrt(max(0., 1-(offset/axis.extent)**2))
+        return origin, polar(origin, -span, angle+axis.angle), polar(origin, span, angle+axis.angle)
+
+    def _change(self, angle, offset):
+        k = self._current
+        value = round(angle%360, 8)%360, min(1e6, max(0., round(offset, 8))), self._lines[k][2]
+        if value != self._lines[k]:
+            self._lines[k] = value
+            self._update()
+            self.line_edited.emit(k, value[0], value[1])
+
+    def _choose(self, key):
+        if key != self._current:
+            self._current = key
+            self._before = None
+            self._update()
+
+    def _input(self, event):
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape and self._current is not None:
+            if self._before:
+                angle, offset, _ = self._before
+                self._before = None
+                self._change(angle, offset)
+            else:
+                self._choose(None)
+            return True
+        axis = self._axis()
+        if not axis or not self._lines:
+            return False
+        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            if self._host().unproject(event.position()) is None:
+                return False
+            hits = [(distance_to_segment(event.position(), pts[1], pts[2]), k)
+                    for k in self._lines if (pts := self._geometry(k))]
+            if hits and min(hits)[0] <= self._host()._hit_size()/2:
+                self._choose(min(hits)[1])
+                return True
+        elif event.type() == QEvent.KeyPress:
+            key = event.key()
+            if key == Qt.Key_P:
+                keys = tuple(self._lines)
+                i = keys.index(self._current) if self._current in keys else -1
+                self._choose(keys[(i+1)%len(keys)])
+                return True
+            if self._current is None:
+                return False
+            if key in (Qt.Key_Return, Qt.Key_Enter) and self._before is not None:
+                self._before = None
+                self._update()
+                return True
+            if key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+                angle, offset, _ = self._lines[self._current]
+                if not self._before:
+                    self._before = self._lines[self._current]
+                self._change(angle+self._config["angle_step"]*(int(key==Qt.Key_Up)-int(key==Qt.Key_Down)),
+                             offset+self._config["offset_step_nm"]*(int(key==Qt.Key_Right)-int(key==Qt.Key_Left)))
+                return True
+        return False
+
+    def _readings(self):
+        key = self._current
+        if key is None or self._axis() is None:
+            return ()
+        angle, offset, side = self._lines[key]
+        return ((self._text("R18"), key), (self._text("pi_angle"), f"{angle:05.1f}"+self._text("unit.deg", "°")),
+                (self._text("pi_offset"), f"{offset:.2f} "+self._text("unit.NM")),
+                (self._text("pi_side"), self._text("berth_"+side)))
+
+    def _summary(self):
+        if not self._axis():
+            return self._text("ref_mismatch")
+        rows = self._readings()
+        if not rows:
+            return self._text("R18")
+        values = [v for _, v in rows]
+        if not self._geometry(self._current):
+            values.append(self._text("out_of_range"))
+        if self._before:
+            values.append(self._text("target_editing"))
+        return "   ·   ".join(values)
+
+    def _paint(self, p):
+        axis = self._axis()
+        host = self._host()
+        _, _, side, foot = host._areas()
+        if axis:
+            for k in self._lines:
+                geometry = self._geometry(k)
+                if geometry is None:
+                    continue
+                origin, a, b = geometry
+                selected = self._current == k
+                role = "instrument.draft" if selected else "instrument.actual"
+                if selected:
+                    bearing = self._lines[k][0]+axis.angle
+                    p.setPen(pen("text.secondary", 1.5, dashed=True))
+                    p.drawLine(polar(axis.center, -axis.radius, bearing), polar(axis.center, axis.radius, bearing))
+                    p.setPen(pen(role, 1.5))
+                    p.drawLine(axis.center, origin)
+                    p.setBrush(ink("bg.base"))
+                    p.drawEllipse(disc(origin, 5))
+                p.setPen(pen(role, 2.6 if selected else 1.8))
+                p.drawLine(a, b)
+        if not side.isEmpty() and self._readings() and not any(v != self and v.is_visible() for v in host.layers()):
+            p.fillRect(side, ink("bg.base"))
+            host._panel(p, side, self._readings())
+        if self._current is not None:
+            p.fillRect(foot, ink("bg.base"))
+            label(p, foot, self._summary(), "text.primary", "sm")
