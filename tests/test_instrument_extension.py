@@ -196,7 +196,49 @@ def check_a22():
     print("[通过] A22 导航性能对照（RNP/ANP）")
 
 
+def check_a25():
+    page = _create("A25")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    signals = []
+    view.monitor_requested.connect(lambda key, enabled: signals.append((key, enabled)))
+    assert view._flag("COM1", "monitors") and view._flag("NAV1", "receiving")
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert view.draft() == ("COM2", True) and not view._flag("COM2", "monitors")
+    QTest.keyClick(view, Qt.Key_Return)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert signals == [("COM2", True)] and view.request_id()
+    req = view.request_id()
+    lab.host.buttons["accepted"].click()
+    assert not view._flag("COM2", "monitors")
+    lab.host.buttons["applied"].click()
+    assert view._flag("COM2", "monitors") and view._flag("COM1", "mic")
+    assert not view.resolve_request(req, "timeout")
+    QTest.keyClick(view, Qt.Key_Space)
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not view.draft() and view._flag("COM2", "monitors")
+    QTest.keyClick(view, Qt.Key_Space)
+    QTest.keyClick(view, Qt.Key_Return)
+    lab.host.buttons["rejected"].click()
+    assert view._flag("COM2", "monitors") and view.edit_state() == "rejected"
+    lab.choices.setCurrentIndex(1)
+    assert view.frame()["volume"] == 0 and view._flag("NAV1", "receiving")
+    view.set_config(read_only=True)
+    QTest.keyClick(view, Qt.Key_Space)
+    assert not view.draft()
+    view.set_config(read_only=False)
+    view.set_frame(dict(view.frame()) | {"monitors": [Reading("COM1", quality="stale")]})
+    assert view.edit_state() == "locked" and view._flag("COM1", "monitors") is None
+    delete(page)
+    print("[通过] A25 音频选择与内话（ACP）")
+
+
 def main():
+    check_a25()
     check_a22()
     check_a19()
     check_a16()
