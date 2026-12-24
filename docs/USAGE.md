@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、163 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、164 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、201 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、202 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2408,6 +2408,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `sample_selected(index: int)`。点击曲线或用左右键逐时查看潮位，游标标明实测或预报。切换潮站时清除旧曲线和游标。
 
 `samples` 按有时区的 `at` 递增，`forecast` 显式标记是否为预报，缺测点断线。`turns` 只给出极值时刻和高低潮类型，不会插值生成潮高。切站请按整帧同时更新序列和基准。`selected_index()` 返回原始样本下标。
+
+#### BridgeWatchStatus · 驾驶台值班报警状态（BNWAS）（M41）
+
+查看值班报警设备的运行模式、所在阶段和设备回报的剩余时间，确认通信状态。
+
+- 使用 `set_data(DataMap)` 发布 `mode:str, phase:str, remaining:s?, fault:bool?, online:bool`。
+- 用 `set_config(show_stages=True, format="mm_ss")` 配置显示。
+- `phase_inspected(phase: str)`。只读。点击阶段或按回车查看设备状态详情。通信中断后标明最后回报时刻，不在本地续计或复位。
+
+`stages` 接收设备阶段名序列，`format` 可改为 `seconds`。只显示设备回报的倒计时。`online=False` 时撤下计时与轨道选中，最后回报时刻读取 `phase.sampled_at` 或整帧的 `meta.sampled_at`。查看阶段不会发出确认或复位命令。
 
 ## 5. 布局用法
 

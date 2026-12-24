@@ -1793,3 +1793,22 @@ def tide_station_curve():
     view.set_config(time_zone="UTC", show_extrema=True)
     view.set_data(dict(station="T03", datum="LAT", samples=rows, turns=turns))
     return view
+
+
+def bridge_watch_status():
+    """查看值班报警设备的运行模式、所在阶段和设备回报的剩余时间，确认通信状态。
+
+    只读。点击阶段或按回车查看设备状态详情。通信中断后标明最后回报时刻，不在本地续计或复位。
+
+    阶段由设备回报。界面获焦、鼠标移动或关闭提示不能复位值班设备。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import BridgeWatchStatus, Reading
+
+    view = BridgeWatchStatus()
+    view.resize(626, 244)
+    view.set_config(show_stages=True, format="mm_ss")
+    stamp = datetime(2026, 6, 12, 14, 30, tzinfo=timezone.utc)
+    view.set_data(dict(mode="manual_on", phase=Reading("dormant", sampled_at=stamp),
+                       remaining=184, fault=False, online=True))
+    return view
