@@ -40,8 +40,13 @@ class _DialPainter:
     def restore(self):
         self.flush()
         self.ctx.restore()
-        mask = self.mask
+        mask, clip = self.mask, self.clip
         self.pen, self.brush, self.font, self.mask, self.clip = self.stack.pop()
+        # 设备上的裁剪区域可能保留到下一次描边，须恢复外层的局部坐标和可画范围。
+        if self.clip != clip:
+            self.ctx.resetClipping()
+            if self.clip is not None:
+                self.ctx.setClipRect(self.clip)
         if mask is not None:
             # 姿态面的底色单一，恢复后沿真实路径抠出圆形或圆角，保留旋转裁剪边缘。
             p = self.ctx
@@ -50,8 +55,13 @@ class _DialPainter:
             p.beginHoleSubPath()
             p.addPath(mask)
             p.beginSolidSubPath()
-            p.setFillStyle(ink("bg.base"))
-            p.fill()
+            p.save()
+            try:
+                p.setGlobalAlpha(1.)
+                p.setFillStyle(ink("bg.base"))
+                p.fill()
+            finally:
+                p.restore()
 
     def setClipPath(self, path, mode):
         self.mask = path
