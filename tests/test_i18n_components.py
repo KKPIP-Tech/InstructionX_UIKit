@@ -84,6 +84,16 @@ def main():
     assert len(widgets) >= 70, sorted(widgets)
     # 确认默认语言、随后设置全局、从祖先覆盖及分开清空均无需重建。
     assert widgets["Empty"].description() == "暂无数据"
+    button = widgets["Button"]
+    for texts, expected in (({"control.button": "确认按钮"}, "未知确认按钮尺寸: 'xl'"),
+                            (None, "未知按钮尺寸: 'xl'")):
+        set_translations(texts, root=button)
+        try:
+            button.set_size("xl")
+        except ValueError as exc:
+            assert str(exc) == expected
+        else:
+            raise AssertionError("无效尺寸必须被拒绝")
     set_language("en")
     QApplication.processEvents()
     check_english(widgets)
