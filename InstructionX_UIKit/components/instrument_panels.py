@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from math import atan2, degrees, floor, hypot
+from datetime import timezone
+from math import atan2, degrees, floor, hypot, radians, tan
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
@@ -22,17 +23,17 @@ from .._instruments.geo import coordinates, east_north
 from .._instruments.vectors import aircraft, vector
 from .._instruments.panels import Mosaic
 from .._instruments.layers import Layer, LayerHost
-from .._instruments.drawing import arc, clipped, disc, ink, label, marker, pen, polar, ticks
+from .._instruments.drawing import arc, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from ..theme import T
 from .flight_instruments import Airspeed, Attitude, BaroAltitude, Heading, TurnCoordinator, VerticalSpeed
-from .flight_instruments import EngineCluster, FlightLegProgress
+from .flight_instruments import EngineCluster, FlightDirector, FlightLegProgress
 from .flight_instruments import (AircraftElectrical, AircraftFuelSystem, AircraftHydraulics,
                                  CabinPressure, FlightControlSurfaces)
 from .instrument_controls import AlertList
 from .button import Button
 from .line_edit import LineEdit
 from .radar import MarineRadar, WeatherRadar
-from .situational_displays import AviationMapView, NauticalChartView
+from .situational_displays import AviationMapView, NauticalChartView, SyntheticVisionView
 from .marine_instruments import Depth, MarineHeading, MarineSpeed, RateOfTurn, RudderAngle, SteeringMode
 from .marine_instruments import BerthApproach, DockingVelocity, TunnelThruster
 from .marine_instruments import MarineEngineVitals, MarineSwitchboard, PropulsionMonitor, TankLevelBank
@@ -2771,3 +2772,316 @@ class EngineRoomDisplay(Composite):
             role = "instrument.actual" if i == 0 else "text.secondary" if value == foot else "text.primary"
             label(p, line, value, role, "title.md" if i == 0 and step > 42 else "md",
                   weight="semibold" if i == 0 else "regular", align=Qt.AlignLeft)
+
+
+class _GuidanceInput(DataInstrument):
+    """组合帧中的飞行指引通道，独立使用图层的字段与时效约定。"""
+
+    _title = "A08"
+    _fields = FlightDirector._fields
+
+
+class _HeadUpScene(SyntheticVisionView):
+    """视景与符号共用一个原生绘制表面。由面板统一接收键盘和鼠标。"""
+
+    def _layout_scene(self):
+        return QRectF(self.rect()), (), True
+
+    def _surface_changed(self):
+        super()._surface_changed()
+        if getattr(self.parent(), "_scene", None) is self:
+            self.parent()._accessible()
+
+    def _draw(self, p, area):
+        panel = self.parent()
+        if self.is_registered():
+            p.drawImage(area, self._surface)
+        else:
+            p.fillRect(area, ink("instrument.scope"))
+        p.fillRect(area, ink("instrument.outline", .68))
+        panel._draw_hud(p, area)
+
+
+class HeadUpDisplay(Composite):
+    """用于模拟的平视显示。外部视景和姿态共用水平视场，失配时只显示独立读数。"""
+
+    density_changed = Signal(str, arguments=["level"])
+    _title = "B06"
+    _fields = {"scene_id": "str", "fov": "deg", "calibrated": "bool", "attitude": "A02", "airspeed": "A01", "altitude": "A03", "heading": "A05", "vector": "point?", "director": "A08?"}
+    _parts_spec = {"attitude": Attitude, "airspeed": Airspeed, "altitude": BaroAltitude,
+                   "heading": Heading, "director": _GuidanceInput}
+    _defaults = {"density": "normal", "show_ladder": True, "show_director": True, "max_skew_ms": 100}
+    _levels = ("normal", "minimal", "full")
+    _choices = {"density": _levels}
+    _limits = {"max_skew_ms": (0, 86400000)}
+    _preferred, _minimum = (836, 402), (310, 234)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._scene = None
+        self._inspect = self._hover = False
+        self._external = False
+        super().__init__(parent, clock=clock)
+
+    def _layout_parts(self):
+        if self._scene is None:
+            self._scene = _HeadUpScene(self, clock=self._clock)
+            self._scene.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self._scene.setFocusPolicy(Qt.NoFocus)
+        self._scene.setGeometry(self.rect().adjusted(3, 3, -3, -3))
+        self._scene.show()
+        self._scene.update()
+
+    def set_provider(self, provider) -> None:
+        """绑定可选的合成视景图源，沿用 SyntheticVisionView 的请求和返回约定。"""
+        self._check_thread()
+        self._scene.set_provider(provider)
+        self._external = provider is not None
+        self._send_pose()
+        self._accessible()
+
+    def surface_status(self) -> str:
+        """读取外部画面状态，未提供视景时独立显示飞行读数。"""
+        return self._scene.surface_status()
+
+    def _configured(self, previous):
+        super()._configured(previous)
+        if self._config["max_skew_ms"] != previous["max_skew_ms"]:
+            self._scene.set_config(max_skew_ms=self._config["max_skew_ms"])
+            self._send_pose()
+        if self._config["density"] != previous["density"]:
+            self.density_changed.emit(self._config["density"])
+
+    def _invalidate(self, *args):
+        super()._invalidate(*args)
+        if self._scene:
+            self._scene.update()
+
+    def on_ui_deactivated(self):
+        """页面休眠时取消视景请求，保留最近一次宿主输入。"""
+        super().on_ui_deactivated()
+        self._scene.on_ui_deactivated()
+
+    def on_ui_activated(self):
+        """重新校验通道时效与外景配准。"""
+        super().on_ui_activated()
+        self._scene.on_ui_activated()
+
+    def _after_sync(self):
+        self._send_pose()
+
+    def _stamps(self, key):
+        stamp = self.frame().meta.sampled_at if self.frame() else None
+        stamps = [stamp, self._channels.readings[key].sampled_at]
+        child = self._parts.get(key)
+        if child and child.data():
+            stamps.append(child.data().meta.sampled_at)
+            stamps.extend(r.sampled_at for r in child._channels.readings.values())
+        return tuple(t.astimezone(timezone.utc) for t in stamps if t is not None)
+
+    def _synchronized(self, *keys):
+        stamps = [s for k in ("attitude", "scene_id", "calibrated", "fov", *keys) for s in self._stamps(k)]
+        return (not stamps or
+                (max(stamps)-min(stamps)).total_seconds()*1000 <= self._config["max_skew_ms"])
+
+    def _calibrated(self):
+        pitch, roll = self._field("attitude", "pitch"), self._field("attitude", "roll")
+        fov = self._value("fov", trusted=True)
+        return bool(self._value("calibrated", trusted=True) and self._value("scene_id", trusted=True)
+                    and fov is not None and 1 <= fov < 180 and pitch is not None and abs(pitch) <= 90
+                    and roll is not None and self._synchronized())
+
+    def _send_pose(self):
+        scene = self._scene
+        stamps = self._stamps("attitude")
+        if self._calibrated() and stamps:
+            pose = dict(surface_id=self._value("scene_id"), pitch=self._field("attitude", "pitch"),
+                        roll=self._field("attitude", "roll"), fov=self._value("fov"),
+                        registered=True, pose_at=stamps[-1])
+        else:
+            pose = None
+        if pose != scene.view_state():
+            scene.set_view_state(pose)
+        scene.update()
+
+    def projection_ready(self) -> bool:
+        """视场相关的俯仰梯、航迹矢量和飞行指引是否可用。"""
+        return self._calibrated() and self._scene is not None and (
+            not self._external or self._scene.is_registered())
+
+    def _status(self):
+        if not self._calibrated():
+            return self._text("uncalibrated" if self._synchronized() else "time_skew")
+        if not self._external:
+            return self._text("hud_symbols")
+        if not self._stamps("attitude"):
+            return self._text("time_skew")
+        return self._text("hud_calibrated") if self.projection_ready() else self._scene._status()
+
+    def _summary(self):
+        return "   ·   ".join((self._text("hud_sim"), self._status(), self._text("hud_"+self._config["density"]),
+                               self._describe("calibrated"), super()._summary()))
+
+    def mouseMoveEvent(self, event):
+        active = self.rect().contains(event.position().toPoint())
+        if active != self._hover:
+            self._hover = active
+            self._scene.update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self._scene.update()
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_D, Qt.Key_Space) and not event.isAutoRepeat():
+            self.set_config(density=self._levels[(self._levels.index(self._config["density"])+1)%len(self._levels)])
+        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+            self._inspect = key != Qt.Key_Escape and not self._inspect
+            self._scene.update()
+        else:
+            super().keyPressEvent(event)
+
+    def _director(self):
+        if not self.projection_ready() or not self._config["show_director"] or not self._synchronized("director"):
+            return None
+        if not self._field("director", "active") or not self._field("director", "mode"):
+            return None
+        pitch, roll, target, bank = (self._field("director", key)
+                                     for key in ("pitch", "roll", "pitch_cmd", "roll_cmd"))
+        if (None in (pitch, roll, target, bank) or abs(target) > 90
+                or abs(pitch-self._field("attitude", "pitch")) > .01
+                or abs(delta(roll, self._field("attitude", "roll"))) > .01):
+            return None
+        return delta(bank, roll), target-pitch
+
+    def _vector(self):
+        if self.projection_ready() and self._synchronized("vector"):
+            pair = self._value("vector", trusted=True)
+            if pair and max(map(abs, pair)) < 90:
+                return pair
+
+    def _draw(self, p, area):
+        p.fillRect(area, ink("instrument.outline"))
+
+    def _draw_details(self, p, area):
+        self._draw(p, area)
+
+    def _draw_heading(self, p, area):
+        heading = self._field("heading", "heading")
+        ref = self._field("heading", "reference")
+        color = "instrument.hud"
+        if heading is None or ref not in ("M", "T"):
+            label(p, QRectF(4, 4, area.width()-8, 34), self._name("heading")+"  "+self._text("blank"), color)
+            return
+        h = heading % 360
+        center = area.center().x()
+        compact = area.width() < 460 or self._config["density"] == "minimal"
+        if compact:
+            label(p, QRectF(6, 6, area.width()-12, 30), f"{round(h)%360:03d}"+self._text("unit.deg", "°")+" "+ref,
+                  color, "title.md", weight="semibold")
+            return
+        step = min(area.width()*.114, 94)
+        for i in range(-2, 4):
+            value = (floor(h/5)+i)*5
+            x = center+(value-h)*step/5
+            if abs(x-center) > area.width()*.28:
+                continue
+            label(p, QRectF(x-24, 5, 48, 23), f"{value%360:03d}", color, "md", weight="medium")
+            p.setPen(pen(color, 1.5))
+            p.drawLine(QPointF(x, 30), QPointF(x, 37))
+        p.setPen(pen(color, 2))
+        p.drawPolyline(QPolygonF([QPointF(center+dx, y) for dx, y in ((-6, 47), (0, 38), (6, 47))]))
+        label(p, QRectF(area.right()-58, 6, 46, 24), ref, color, "sm")
+
+    def _draw_ladder(self, p, area, focal):
+        c = area.center()
+        pitch, roll = self._field("attitude", "pitch"), self._field("attitude", "roll")
+        side = min(area.width()*.14, 116)
+        color = "instrument.hud"
+        center = area.adjusted(max(84, side+24), 50, -max(84, side+24), -48)
+        if center.isEmpty():
+            return
+        with clipped(p, center):
+            if self._config["show_ladder"] and self._config["density"] != "minimal":
+                p.save()
+                p.translate(c)
+                p.rotate(-float(roll % 360))
+                step = 10 if area.width() < 500 else 5
+                for a in range(-90, 91, step):
+                    if abs(a-pitch) >= 88:
+                        continue
+                    y = focal*tan(radians(pitch-a))
+                    if abs(y) > hypot(center.width(), center.height())*.55:
+                        continue
+                    w = min(center.width()*.32, (1 if a else 1.44)*side*.78)
+                    for direction in (-1, 1):
+                        p.setPen(pen(color, 1.6, a < 0))
+                        p.drawLine(QPointF(direction*w*.55, y), QPointF(direction*w, y))
+                        if a:
+                            p.drawLine(QPointF(direction*w, y), QPointF(direction*w, y+(4 if a > 0 else -4)))
+                            if area.width() >= 486 and focal*tan(radians(step)) >= 19:
+                                label(p, QRectF(direction*(w+18)-15, y-11, 30, 22), str(a), color, "sm")
+                p.restore()
+            if (command := self._director()) is not None:
+                bank, up = command
+                y = -focal*tan(radians(up)) if abs(up) < 89 else None
+                if y is not None and abs(y) < center.height()*.5:
+                    p.save()
+                    p.translate(c+QPointF(0, y))
+                    p.rotate(bank)
+                    p.setPen(pen("instrument.airframe", 2.4))
+                    p.drawPolyline(QPolygonF([QPointF(x, y) for x, y in
+                                              ((-44, -6), (-16, -6), (-8, 3), (0, -5), (8, 3), (16, -6), (44, -6))]))
+                    p.restore()
+            if (angles := self._vector()) is not None:
+                pt = c+QPointF(focal*tan(radians(angles[0])), -focal*tan(radians(angles[1])))
+                if center.contains(pt):
+                    p.setPen(pen(color, 2))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawEllipse(disc(pt, 10))
+                    for a in (0, 90, 270):
+                        p.drawLine(polar(pt, 10, a), polar(pt, 21, a))
+
+    def _draw_hud(self, p, area):
+        c = area.center()
+        color = "instrument.hud"
+        self._draw_heading(p, area)
+        if self.projection_ready():
+            focal = area.width()*.5/tan(radians(self._value("fov")*.5))
+            self._draw_ladder(p, area, focal)
+        p.setPen(pen("instrument.horizon", 2.5))
+        p.drawPolyline(QPolygonF([c+QPointF(dx, abs(dx)*.42) for dx in (-16, 0, 16)]))
+        compact = area.width() < 500
+        width = min(144, max(76, area.width()*.168))
+        for side, (key, field, caption) in enumerate((("airspeed", "ias", "ias"), ("altitude", "altitude", "alt"))):
+            part = self._parts[key]
+            x = area.right()-width-10 if side else 10
+            box = QRectF(x, c.y()-20, width, 40)
+            p.setBrush(ink("instrument.outline", .68))
+            p.setPen(pen(color, 1.6))
+            p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
+            title = self._text(caption)+"   "+part._unit(field)
+            label(p, box.translated(0, -40), title, color, "sm", weight="medium")
+            number = self._field(key, field)
+            value = f"{number:g}" if number is not None else self._text(part.quality(field))
+            label(p, box.adjusted(2, 0, -2, 0), value, color, "title.md" if compact else "display", weight="semibold")
+            if self._config["density"] == "full" or not self.projection_ready():
+                axis = "roll" if side else "pitch"
+                part = self._parts["attitude"]
+                text = self._text("bank" if side else "pitch")+"  "+part._format(axis)
+                label(p, box.translated(0, 36), text, color, "sm", weight="medium")
+        footer = QRectF(10, area.bottom()-38, area.width()-20, 34)
+        if self._hover or self._inspect:
+            p.fillRect(footer, ink("instrument.outline", .88))
+            source = self._channels.readings["calibrated"].source or (self.frame().meta.source if self.frame() else "")
+            label(p, footer, self._status()+"   ·   "+self._text("source")+"  "+(source or self._text("unknown")),
+                  color, "sm", weight="medium")
+        else:
+            info = self._text("hud_sim")+"  "+self._format("fov")
+            if not compact:
+                info += "   ·   "+self._text("hud_"+self._config["density"])
+            label(p, footer.adjusted(0, 0, -footer.width()*.46, 0), info, color, "sm", align=Qt.AlignLeft)
+            label(p, footer.adjusted(footer.width()*.55, 0, 0, 0), self._status(),
+                  color if self.projection_ready() else "instrument.airframe", "sm", align=Qt.AlignRight)

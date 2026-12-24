@@ -2,6 +2,22 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.B06": ("平视显示 HUD", "Head-up display"),
+    "instrument.B06.scene_id": ("外景编号", "Scene id"),
+    "instrument.B06.fov": ("水平视场", "Horizontal field of view"),
+    "instrument.B06.calibrated": ("标定", "Calibrated"),
+    "instrument.B06.attitude": ("姿态", "Attitude"),
+    "instrument.B06.airspeed": ("空速", "Airspeed"),
+    "instrument.B06.altitude": ("高度", "Altitude"),
+    "instrument.B06.heading": ("航向", "Heading"),
+    "instrument.B06.vector": ("航迹角", "Vector"),
+    "instrument.B06.director": ("飞行指引", "Director"),
+    "instrument.hud_sim": ("模拟", "Simulation"),
+    "instrument.hud_calibrated": ("视场已标定", "Calibrated"),
+    "instrument.hud_symbols": ("仅符号", "Symbols only"),
+    "instrument.hud_minimal": ("简洁", "Minimal"),
+    "instrument.hud_normal": ("标准", "Normal"),
+    "instrument.hud_full": ("完整", "Full"),
     "instrument.R23": ("侧扫声呐", "Side-scan sonar"),
     "instrument.R23.port": ("左舷", "Port"),
     "instrument.R23.starboard": ("右舷", "Starboard"),

@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "HeadUpDisplay": {"density_changed": "仅供模拟观察。按键循环切换符号密度，悬停查看标定来源。输入失配时撤下依赖视场的符号。"},
     "SideScanSonar": {"sample_selected": "点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。"},
     "ForwardSonar": {"point_selected": "移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。"},
     "SyntheticVisionView": {"registration_changed": "Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。"},
