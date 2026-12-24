@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、141 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、142 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、179 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、180 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2168,6 +2168,16 @@ station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会�
 - `selection_changed(surface: str)`。点击操纵面或按上下键选行，机形与数据行同步高亮。按回车展开该通道来源，无法拖动翼面。
 
 传入的指令与实测使用同一符号约定。`positive` 取 `trailing_down` 或 `trailing_up`，仅说明上游的正向，不自动反号。默认位置识别 AIL L、AIL R、ELEV、SPL、SPL L 和 SPL R。其他编号可通过 `positions={编号: (x1, y1, x2, y2)}` 指定机形上的线段，坐标原点在图心，向右和向下为正，边界为 ±1。按回车查看指令与实测的通道来源。
+
+#### CabinPressure · 座舱增压表（CAB PRESS）（A42）
+
+同时读取座舱高度、座舱升降率与内外压差，分辨客舱压力变化的方向。
+
+- 使用 `set_frame(PanelFrame)` 发布 `cabin_alt:ft, cabin_rate:ft_min, differential:psi`。
+- 用 `set_config(psi_scale=(-1,10), show_rate_arrow=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时依次播报座舱高度、升降方向和压力差，按 Tab 离开。零升降率时收起箭头。
+
+`cabin_alt` 仅表示座舱高度。升降率为零或无效时隐藏箭头。压差可为负，零压差保留零位。
 
 ## 5. 布局用法
 

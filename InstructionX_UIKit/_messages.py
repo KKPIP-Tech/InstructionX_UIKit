@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A42": ("座舱增压表（CAB PRESS）", "Cabin pressure"),
+    "instrument.A42.cabin_alt": ("座舱高度", "Cabin alt"),
+    "instrument.A42.cabin_rate": ("座舱升降率", "Cabin rate"),
+    "instrument.A42.differential": ("舱内外压差", "Differential"),
     "instrument.A41": ("飞行操纵面监视（F/CTL）", "Flight control surfaces"),
     "instrument.A41.ids": ("操纵面", "Ids"),
     "instrument.A41.ordered": ("指令", "Ordered"),

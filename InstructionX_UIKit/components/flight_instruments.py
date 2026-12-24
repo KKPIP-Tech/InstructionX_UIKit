@@ -3015,3 +3015,99 @@ class FlightControlSurfaces(AirframeOverview, PanelInstrument):
         show = self._expanded and self._selected is not None
         label(p, box, self._sources(self._selected) if show else self._text(self._config["positive"]),
               "text.secondary", "sm")
+
+
+class CabinPressure(PanelInstrument):
+    """座舱高度、座舱升降率和相对外界压差分别接入与失效。"""
+
+    _title = "A42"
+    _fields = {"cabin_alt": "ft", "cabin_rate": "ft_min", "differential": "psi"}
+    _defaults = {"psi_scale": (-1, 10), "show_rate_arrow": True}
+    _minimum = (208, 176)
+    _preferred = (582, 250)
+
+    def _validate_config(self, options):
+        if not interval(options["psi_scale"]):
+            raise ValueError("压差范围需要递增的端点")
+
+    def _direction(self):
+        rate = self._value("cabin_rate", trusted=True)
+        return self._text("up" if rate > 0 else "down") if rate else ""
+
+    def _describe(self, field):
+        desc = super()._describe(field)
+        if field == "cabin_rate" and self._direction():
+            desc += " "+self._direction()
+        return desc
+
+    def _format(self, field):
+        value = self._value(field)
+        if field == "cabin_rate" and value is not None:
+            return f"{value:+g} "+self._unit(field)
+        return super()._format(field)
+
+    def _draw(self, p, area):
+        gap = T("layout.inset.pad_x")
+        rect = area.adjusted(gap, gap, -gap, -gap)
+        if rect.width() < 404 or rect.height() < 160:
+            for i, key in enumerate(self._fields):
+                h = rect.height()/3
+                row = QRectF(rect.x(), rect.y()+h*i, rect.width(), h)
+                label(p, row.adjusted(0, 0, -row.width()*.58, 0), self._name(key),
+                      "text.secondary", "sm", align=Qt.AlignLeft)
+                state = self.quality(key)
+                text = self._format(key) if state == "valid" else self._text(state)
+                label(p, row.adjusted(row.width()*.42, 0, 0, 0), text,
+                      "instrument.actual" if i == 0 else "text.primary", weight="medium", align=Qt.AlignRight)
+            return
+        width = rect.width()*.56
+        x, y, h = rect.x(), rect.y(), rect.height()
+        label(p, QRectF(x, y, width, 26), self._name("cabin_alt"), "text.secondary",
+              align=Qt.AlignLeft, weight="medium")
+        cabin = QRectF(x, y+34, width-30, h-74)
+        r = min(cabin.width()*.25, cabin.height()*.46)
+        p.setPen(pen("border.strong", 2))
+        p.setBrush(ink("bg.muted"))
+        p.drawRoundedRect(cabin, r, r)
+        for i in range(8):
+            px = cabin.x()+(.22+.08*i)*cabin.width()
+            p.fillRect(QRectF(px-3, cabin.top()+cabin.height()*.15, 6, 9), ink("border.strong"))
+        line = cabin.center().y()+cabin.height()*.28
+        p.setPen(pen("border.strong"))
+        p.drawLine(QPointF(cabin.x()+r*.66, line), QPointF(cabin.right()-r*.66, line))
+        state = self.quality("cabin_alt")
+        value = self._format("cabin_alt") if state == "valid" else self._text(state)
+        label(p, cabin.translated(0, 3), value, "instrument.actual", "display", weight="semibold")
+        rate = self._value("cabin_rate", trusted=True)
+        if rate and self._config["show_rate_arrow"]:
+            angle = 0 if rate > 0 else 180
+            length = cabin.height()*.35
+            vector(p, QPointF(cabin.right()+15, cabin.center().y()), -length, length, angle, 100)
+        row = QRectF(x, rect.bottom()-32, width, 30)
+        label(p, row.adjusted(0, 0, -width*.58, 0), self._name("cabin_rate"), "text.secondary",
+              "sm", align=Qt.AlignLeft)
+        text = self._format("cabin_rate") if rate is not None else self._text(self.quality("cabin_rate"))
+        label(p, row.adjusted(width*.42, 0, 0, 0), text, "text.primary", "title.sm",
+              align=Qt.AlignRight, weight="medium")
+        side = rect.adjusted(width+gap, 0, 0, 0)
+        readout(self, p, QRectF(side.x(), side.y(), side.width(), h*.5), "differential")
+        bar = QRectF(side.left()+10, y+h*.62, side.width()-20, 6)
+        lo, hi = self._config["psi_scale"]
+        value = self._value("differential", trusted=True)
+        rail(p, bar, value, lo, hi)
+        if value is not None:
+            x0 = bar.x()+bar.width()*max(0., min(1., -lo/(hi-lo)))
+            xv = bar.x()+bar.width()*max(0., min(1., (value-lo)/(hi-lo)))
+            p.fillRect(QRectF(min(x0, xv), bar.y(), abs(xv-x0), bar.height()), ink("instrument.actual"))
+        marks = [lo, hi]
+        if lo < 0 < hi:
+            marks.append(0)
+        mid = (max(0, lo)+hi)/2 if hi > 0 else (lo+hi)/2
+        if all(abs(mid-t)*bar.width()/(hi-lo) >= 40 for t in marks):
+            marks.append(mid)
+        for v in marks:
+            xx = bar.x()+(v-lo)/(hi-lo)*bar.width()
+            p.setPen(pen("text.secondary", 2 if v == 0 else 1))
+            p.drawLine(QPointF(xx, bar.bottom()), QPointF(xx, bar.bottom()+8))
+            offset = 28 if v == 0 and min(xx-bar.x(), bar.right()-xx) < 36 and lo < 0 < hi else 10
+            label(p, QRectF(xx-22, bar.bottom()+offset, 44, 20), f"{v:g}", "text.secondary", "sm")
