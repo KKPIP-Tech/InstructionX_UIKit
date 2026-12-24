@@ -68,7 +68,59 @@ def check_c03():
     print("[通过] C03 卫星定位与完整性")
 
 
+def check_c04():
+    page = _create("C04")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import DataMap, FrameMeta, SourceStatus
+    assert view.channel_state("HDG") == "stale"
+    assert "GYRO 1" in view._summary()
+    lab.choices.setCurrentIndex(1)
+    assert view.channel_state("HDG") == "valid" and "GYRO 3" in view._summary()
+    picked = []
+    view.channel_selected.connect(picked.append)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert picked == ["COG"] and "GNSS 1" in view._summary()
+    QTest.keyClick(view, Qt.Key_Return)
+    assert view._expanded
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()["HDG"].center().toPoint())
+    assert picked[-1] == "HDG"
+    now = 0
+    live = SourceStatus(clock=lambda: now)
+    live.set_config(advance_age=True)
+    live.show()
+    def packet(source, session, seq, age=0):
+        return DataMap(channels=[dict(key="X", device=source, age=age, ttl=2, state="valid")],
+                       meta=FrameMeta(source="bus", session=session, sequence=seq))
+    live.set_data(packet("A", "old", 20))
+    assert live._expiry.isActive()
+    now = 1.75
+    live.activate_session("bus", "new")
+    live.set_data(packet("B", "new", 3))
+    now = 2.5
+    live.set_data(packet("A", "old", 21))
+    live.set_data(packet("A", "new", 2))
+    assert live.channel_state("X") == "valid" and live._times("X", now) == (.75, 2)
+    assert live._row_text("X", "device") == "B"
+    live.hide()
+    assert not live._expiry.isActive()
+    now = 3.75
+    live.show()
+    assert live.channel_state("X") == "stale" and not live._expiry.isActive()
+    live.set_data(packet("B", "new", 4, age=-1))
+    assert live.channel_state("X") == "invalid"
+    live.reset_stream()
+    assert live.channel_state("X") == "missing"
+    delete(live)
+    delete(page)
+    print("[通过] C04 数据源与质量")
+
+
 def main():
+    check_c04()
     check_c03()
 
 
