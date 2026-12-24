@@ -444,7 +444,53 @@ def check_m42():
     print("[通过] M42 航行数据记录仪状态（VDR）")
 
 
+def check_m43():
+    page = _create("M43")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.message_opened.connect(events.append)
+    before = view.frame()
+    assert len(view._index) == 3 and view.selected_index() == 0 and view._body.isReadOnly()
+    assert view._body.toPlainText() == before["messages"][0]["body"]
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events == [0] and view.frame()["messages"][0]["read"] is True
+    assert before["messages"][0]["read"] is False and before["messages"][0]["body"] == view._body.toPlainText()
+    assert view._index[view._ordered()[0]] == 1 and view.selected_index() == 0
+    QTest.keyClick(view, Qt.Key_Escape)
+    QTest.keyClick(view, Qt.Key_Down)
+    assert view.selected_index() == 2 and "11:30" in view._summary()
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._boxes()[view._ordered()[0]].center().toPoint())
+    assert events[-1] == 1 and view._text("navtex_partial") in view._summary()
+    view.setFixedWidth(286)
+    QApplication.processEvents()
+    assert view._body.isVisible() and not view._boxes()
+    QTest.keyClick(view._body, Qt.Key_Escape)
+    assert not view._expanded and view._body.isHidden() and view._boxes()
+    standalone = type(view)()
+    standalone.resize(286, 248)
+    text = "<b>TEST</b>\n"*150
+    row = dict(before["messages"][0], body=text)
+    standalone.set_frame({"messages": [row, row]})
+    standalone.show()
+    QTest.keyClick(standalone, Qt.Key_Return)
+    QApplication.processEvents()
+    assert len(standalone._index) == 2 and not standalone.frame()["messages"][0]["read"]
+    assert standalone._body.toPlainText() == text
+    QTest.keyClick(standalone, Qt.Key_PageDown)
+    assert standalone._body.verticalScrollBar().value() > 0
+    standalone.set_frame(None)
+    assert standalone.selected_index() is None and not standalone._body.toPlainText()
+    delete(standalone)
+    delete(page)
+    print("[通过] M43 航行安全信息收件箱（NAVTEX）")
+
+
 def main():
+    check_m43()
     check_m42()
     check_m41()
     check_m34()
