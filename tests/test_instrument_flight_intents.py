@@ -1,0 +1,100 @@
+# -*- coding: utf-8 -*-
+"""无线电、应答机和自动飞行的模拟请求与确认边界"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from unittest import TestCase
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete
+
+from InstructionX_UIKit import ThemeManager, accessibility_state, set_language
+from InstructionX_UIKit._instruments.drawing import ink
+from InstructionX_UIKit.components import Reading
+from demo.instruments.catalog import _create
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks
+
+
+def grab(widget):
+    QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def color(img, x, y):
+    dpr = img.devicePixelRatio()
+    return img.pixelColor(round(x*dpr), round(y*dpr))
+
+
+def check_a23():
+    page = _create("A23")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit.components import DataMap, FrameMeta
+    events = []
+    view.swap_requested.connect(lambda a, b: events.append((a, b)))
+    assert view._format("active") == "123.450" and view._format("standby") == "118.000"
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.draft() == "118.025"
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert not events and view.draft() is None
+    button = view._boxes()[2].center().toPoint()
+    QTest.mouseClick(view, Qt.LeftButton, pos=button)
+    pending = view.request_id()
+    assert pending and events == [("COM1", "118.000")]
+    QTest.keyClick(view, Qt.Key_Right)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert len(events) == 1
+    lab.host.buttons["accepted"].click()
+    assert view._value("active") == "123.450" and view.request_id() == pending
+    assert not view.resolve_request("wrong", "rejected")
+    assert not view.resolve_request(pending, "applied", dict(view.data()) | {"radio":"COM2"})
+    lab.host.buttons["applied"].click()
+    assert view._value("active") == "118.000" and view._value("standby") == "123.450"
+    assert not view.resolve_request(pending, "accepted")
+    QTest.keyClick(view, Qt.Key_Enter)
+    lab.choices.setCurrentIndex(2)
+    assert view.edit_state() == "conflict" and view._value("radio") == "COM2"
+    lab.restore()
+    view.set_config(read_only=True)
+    QTest.keyClick(view, Qt.Key_Enter)
+    assert view.edit_state() == "locked" and not view.request_id()
+    lab.restore()
+    def packet(seq):
+        first, second = "118.000", "123.450"
+        return DataMap(dict(lab.initial) | {"active": first, "standby": second},
+                       meta=FrameMeta(source="r", sequence=seq))
+    view.set_data(DataMap(lab.initial, meta=FrameMeta(source="r", sequence=6)))
+    QTest.keyClick(view, Qt.Key_Return)
+    request = view.request_id()
+    assert not view.resolve_request(request, "applied", packet(5))
+    assert view.request_id() == request
+    assert view.resolve_request(request, "applied", packet(7))
+    assert view._value("active") == "118.000"
+    with TestCase().assertRaises(ValueError):
+        view.set_config(channel_plan=["x", "x"])
+    delete(page)
+    print("[通过] A23 通信电台调谐（COM）")
+
+
+def main():
+    check_a23()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        ThemeManager.instance().apply(app)
+        main()
