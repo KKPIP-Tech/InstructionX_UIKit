@@ -581,3 +581,26 @@ def alert_list():
 
     view.ack_requested.connect(acknowledge)
     return view
+
+
+def gnss_status():
+    """对照卫星几何分布、参与解算数量和精度，判断当前定位方式与外部完整性状态。
+
+    只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。
+
+    低精度、推算定位与无定位有别。不可用坐标不回退到原点。
+    """
+    from InstructionX_UIKit.components import GnssStatus
+
+    view = GnssStatus()
+    view.resize(630, 344)
+    view.set_config(show_sky=True, show_unused=True)
+    sky = [{"id": k, "az": a, "el": e, "used": used} for k, a, e, used in (
+        ("03", 51, 56, True), ("05", 310, 18, True), ("08", 345, 39, True),
+        ("11", 90, 16, True), ("15", 160, 15, False), ("16", 129, 29, True),
+        ("19", 260, 50, True), ("20", 187, 61, True), ("23", 331, 60, False),
+        ("32", 242, 15, True),
+    )]
+    view.set_data({"fix": "3D", "used": 8, "accuracy": 1.8, "correction": "DGPS",
+                   "integrity": "valid", "satellites": sky})
+    return view

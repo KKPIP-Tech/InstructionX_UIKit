@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.sv_az": ("方位", "Az"),
+    "instrument.sv_el": ("仰角", "El"),
+    "instrument.C03": ("卫星定位与完整性", "GNSS status"),
+    "instrument.C03.fix": ("定位模式", "Fix"),
+    "instrument.C03.used": ("参与解算", "Used"),
+    "instrument.C03.accuracy": ("水平精度", "Accuracy"),
+    "instrument.C03.correction": ("差分状态", "Correction"),
+    "instrument.C03.integrity": ("完整性", "Integrity"),
+    "instrument.C03.satellites": ("卫星", "Satellites"),
+    "instrument.in_solution": ("参与解算", "Used"),
+    "instrument.excluded": ("未参与", "Unused"),
     "instrument.C02": ("集中告警与确认", "Alerts and acknowledgements"),
     "instrument.C02.events": ("事件队列", "Events"),
     "instrument.ack_request": ("请求确认", "Request ack"),
