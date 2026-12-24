@@ -98,7 +98,51 @@ def check_m13():
     print("[通过] M13 转舵线预告（WOL）")
 
 
+def check_m15():
+    page = _create("M15")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from InstructionX_UIKit._instruments.geo import east_north
+    assert view.selected_index() == 24 and len(view._samples) == 25
+    events = []
+    view.sample_selected.connect(events.append)
+    point = view._project(view._samples[2][-1]).toPoint()
+    QTest.mouseClick(view, Qt.LeftButton, pos=point)
+    assert events[-1] == 2
+    QTest.keyClick(view, Qt.Key_Right)
+    assert events[-1] == 3
+    QTest.keyClick(view, Qt.Key_Escape)
+    assert events[-1] == 24
+    origin = view._value("anchor")
+    QTest.keyClick(view, Qt.Key_Plus)
+    assert view._value("anchor") == origin and view._project(view._samples[2][-1]).toPoint() != point
+    view.set_config(trail_minutes=5)
+    assert len(view._samples) == 6 and view._samples[0][0] == 19
+    distance = view._distance()
+    lab.choices.setCurrentIndex(1)
+    assert view._status() == view._text("anchor_last") and view._distance() == distance
+    assert view._value("anchor") == origin and view.selected_index() is None
+    lab.choices.setCurrentIndex(2)
+    assert view._status() == view._text("anchor_outside")
+    lab.choices.setCurrentIndex(3)
+    assert view._current() is None and view._status() == view._text("no_position")
+    lab.restore()
+    view.set_data(dict(lab.initial) | {"radius": 1, "outside": False})
+    assert view._status() == view._text("anchor_inside")
+    view.set_config(north_up=False, up_deg=90)
+    assert view._project((1, 0)).y() < view._project((0, 0)).y()
+    assert 220 < east_north((0,179.999), (0,-179.999))[0] < 224
+    view.set_data(None)
+    assert view._last is None
+    delete(page)
+    print("[通过] M15 锚泊监视与走锚警戒")
+
+
 def main():
+    check_m15()
     check_m13()
     check_m12()
 
