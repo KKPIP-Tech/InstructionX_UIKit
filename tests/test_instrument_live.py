@@ -1,0 +1,141 @@
+# -*- coding: utf-8 -*-
+"""在真实演示页检查连续输入、手动接管和休眠。固定画面测试另外主动暂停。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import delete, isValid
+
+from InstructionX_UIKit import ThemeManager
+from demo.instruments.catalog import _create
+from demo.instruments.live import LiveBar
+from demo.instruments.page import Playback
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
+
+
+def open_demo(code):
+    page = _create(code)
+    page.setAttribute(Qt.WA_ShowWithoutActivating)
+    page.setWindowFlag(Qt.WindowStaysOnBottomHint)
+    page.resize(940, 760)
+    live = page.findChild(LiveBar)
+    assert live is not None and not live._timer.isActive(), code
+    page.show()
+    wait_for_scene(lambda: live.seconds > 0, code+" 进入实时模拟")
+    assert live.running and live._timer.isActive() and not live.manual
+    return page, live
+
+
+def check_inputs():
+    for code in "A01 A02 A03 A04 A05 A06 A07 B01 B02 M01 M02 M03 M04 M05 M06 B03".split():
+        page, live = open_demo(code)
+        lab = getattr(page, "instrument_lab", None)
+        playback = page.findChild(Playback)
+        view = lab.view if lab else playback.view
+        first = view._channels.packet
+        first_image = view.grab().toImage()
+        initial = live.seconds
+        wait_for_scene(lambda: live.seconds >= initial+.18 and first != view._channels.packet
+                       and first_image != view.grab().toImage(), code+" 连续输入和画面更新")
+        assert first != view._channels.packet and all(view.quality(k) == "valid" for k in first), code
+        assert first_image != view.grab().toImage(), code
+        if playback:
+            if code in ("B01", "B02"):
+                playback.swap.click()
+                assert playback.stack.currentWidget() is not view
+                assert all(v.frame() == view.frame() for v in playback.views)
+            playback.play.click()
+            assert not live._timer.isActive() and playback._timer.isActive()
+            playback.seek(1)
+            assert playback.replay.index == 1 and not playback._timer.isActive()
+            live.restart.click()
+            assert live._timer.isActive() and not playback._timer.isActive()
+        live.toggle.click()
+        paused = view._channels.packet
+        assert not live._timer.isActive() and not live.running
+        page.hide()
+        page.show()
+        QTest.qWait(44)
+        assert view._channels.packet is paused
+        live.rate.set_current(2)
+        live.toggle.click()
+        wait_for_scene(lambda: view._channels.packet is not paused, code+" 从暂停处继续")
+        delete(page)
+        assert not isValid(live)
+    print("[通过] 飞行与航行基本读数、六联表、主飞显、操船面板的自动更新和回放互斥")
+
+
+def check_editor():
+    page, live = open_demo("A01")
+    lab = page.instrument_lab
+    QTest.mouseClick(lab.number, Qt.LeftButton)
+    lab.number.setValue(84)
+    QTest.qWait(72)
+    assert lab.view._value("ias") == 84 and live.manual and not live._timer.isActive()
+    live.toggle.click()
+    lab.state.setCurrentIndex(4)
+    QTest.qWait(72)
+    assert lab.view.quality("ias") == "invalid" and live.manual
+    live.restart.click()
+    assert lab.view.quality("ias") == "valid" and live.seconds == 0
+    lab.clear()
+    QTest.qWait(42)
+    assert not live._timer.isActive() and lab.view.data() is None
+    lab.restore()
+    assert lab.view._value("ias") == 112 and live.manual
+    delete(page)
+    print("[通过] 编辑、故障注入、清空与恢复均不会被模拟覆盖")
+
+
+def check_lifecycle():
+    page, live = open_demo("A01")
+    page.resize(450, 380)
+    QApplication.processEvents()
+    bar = page.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    QApplication.processEvents()
+    assert live.running and not live._timer.isActive()
+    stamp = live.seconds
+    QTest.qWait(64)
+    assert live.seconds == stamp
+    bar.setValue(0)
+    wait_for_scene(lambda: live.seconds > stamp, "滚动可见")
+    page.showMinimized()
+    wait_for_scene(lambda: not live._timer.isActive(), "最小化暂停")
+    stamp = live.seconds
+    QTest.qWait(48)
+    assert live.seconds == stamp
+    page.showNormal()
+    wait_for_scene(lambda: live.seconds > stamp, "还原后继续")
+    for _ in range(12):
+        page.hide()
+        assert not live._timer.isActive()
+        page.show()
+        QApplication.processEvents()
+        assert live._timer.isActive()
+    delete(page)
+    QApplication.processEvents()
+    print("[通过] 完全滚出、最小化、切页、反复显隐与销毁")
+
+
+def main():
+    check_inputs()
+    check_editor()
+    check_lifecycle()
+
+
+if __name__ == "__main__":
+    with checked_callbacks():
+        app = QApplication([])
+        app.setQuitOnLastWindowClosed(False)
+        ThemeManager.instance().apply(app)
+        main()
