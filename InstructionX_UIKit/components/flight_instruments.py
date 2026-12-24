@@ -4182,3 +4182,95 @@ class AudioSelector(IntentEditor, PanelInstrument):
             label(p, QRectF(area.right()-90, y-14, 88, 28), text, weight="medium")
         label(p, QRectF(4, area.bottom()-28, area.width()-8, 24), self._draft_status(),
               "instrument.draft" if self._draft else "text.secondary", "sm")
+
+
+class AutothrottleStatus(RecordRows, DataInstrument):
+    """自动油门模式与各台反馈。仅接通且量纲一致时出现有效目标。"""
+
+    selection_changed = Signal(str, arguments=["engine_id"])
+    _title = "A28"
+    _fields = {"state": "str", "mode": "str", "unit": "str", "targets": "float[]", "actual": "float[]", "ids": "str[]"}
+    _defaults = {"range_pct": 110, "show_actual": True, "speed_max": None}
+    _limits = {"range_pct": (.01, 1e6)}
+    _record_key = ""
+    _row_height = 62
+    _compact_width = 0
+    _preferred = (626, 270)
+
+    def _validate_config(self, options):
+        speed = options["speed_max"]
+        if speed is not None and (not finite(speed) or speed <= 0):
+            raise ValueError("速度量程需要正数")
+
+    def _heading(self):
+        return " · ".join(self._format(k) for k in ("state", "mode", "unit"))
+
+    def _speed_mode(self):
+        mode = self._value("mode", trusted=True)
+        return bool(mode and mode.upper() in ("SPD", "SPEED", "IAS", "MACH"))
+
+    def _scale(self):
+        if self._speed_mode():
+            return self._config["speed_max"]
+        return self._config["range_pct"] if self._value("unit", trusted=True) in ("%", "pct") else None
+
+    def _item(self, key, field):
+        if field == "targets" and ((self._value("state", trusted=True) or "").upper() != "ENGAGED"
+                                   or not self._value("mode", trusted=True)):
+            return None, self._text("blank")
+        value, state = self._at(key, field)
+        if state != "valid":
+            return None, self._text(state)
+        unit = self._value("unit", trusted=True)
+        reading = self._channels.readings[field]
+        item = sequence(reading.value)[self._index[key]]
+        units = [reading.unit, getattr(item, "unit", "")]
+        if not unit or any(u and u != unit for u in units):
+            return None, self._text("invalid")
+        return value, f"{value:g} "+unit
+
+    def _caption(self):
+        return self._text("speed_target" if self._speed_mode() else "thrust_target")
+
+    def _summary(self):
+        key = self._selected
+        if key is None:
+            return super()._summary()
+        items = [self._heading(), key, self._caption()+" "+self._item(key, "targets")[1]]
+        if self._config["show_actual"]:
+            items.append(self._name("actual")+" "+self._item(key, "actual")[1])
+        return " · ".join(items)
+
+    def _draw_row(self, p, row, key, selected):
+        x, y, w, h = row.getRect()
+        role = "instrument.actual" if selected else "text.primary"
+        target, end = self._item(key, "targets")
+        actual, text = self._item(key, "actual") if self._config["show_actual"] else (None, "")
+        scale = self._scale()
+        label(p, QRectF(x, y, w*.19, h), key, role, "title.sm", weight="medium")
+        width = min(216, w*.78)
+        if w > 410 and scale is not None:
+            bar = QRectF(x+w*.18, row.center().y()-4, w*.78-width, 8)
+            rail(p, bar, actual, 0, scale, filled=True, role=role)
+            if target is not None and 0 <= target <= scale:
+                px = bar.x()+target/scale*bar.width()
+                marker(p, QPointF(px, bar.top()-3), 0, 0, 4, hollow=True)
+                p.setPen(pen("instrument.selected", 2))
+                p.drawLine(QPointF(px, bar.top()-3), QPointF(px, bar.bottom()+4))
+        for i, (name, value) in enumerate(((self._name("actual"), text), (self._caption(), end))):
+            if not value:
+                continue
+            box = QRectF(row.right()-width+i*width/2, y, width/2, h*.5)
+            label(p, box, name, "text.secondary", "sm")
+            label(p, box.translated(0, h*.43), value, role if i == 0 else "instrument.selected",
+                  "title.sm" if w > 420 else "md", weight="medium")
+
+    def _draw_footer(self, p, box):
+        if self._expanded and self._selected:
+            i = self._index[self._selected]
+            text = " · ".join(origin(self, k, i) for k in ("targets", "actual"))
+        else:
+            unit = self._value("unit", trusted=True)
+            scale = self._scale()
+            text = f"0 – {scale:g} {unit}" if scale is not None and unit else self._heading()
+        label(p, box, text, "text.secondary", "sm", align=Qt.AlignLeft)
