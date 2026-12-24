@@ -74,6 +74,8 @@ class Lab:
         if code == "C01":
             from .transactions import TargetHost
             self.host = TargetHost(self, panel)
+        elif code == "M23":
+            view.shaft_selected.connect(self._device)
         elif code == "C09":
             from .timeline import TimelineHost
             self.host = TimelineHost(self)
@@ -106,11 +108,22 @@ class Lab:
         self.page = make_page(name + " " + title, lesson.summary, [panel, *sections_for(lesson.build.__name__)])
         self.page.instrument_lab = self
 
+    def _device(self, key):
+        field = self.view._device_key
+        index = next((i for i, (_, changes) in enumerate(self.scenarios, 1)
+                      if changes.get(field) == key), 0)
+        if self.choices.currentIndex() == index:
+            self._scene(index)
+        else:
+            self.choices.setCurrentIndex(index)
+
     def _scene(self, index):
         if not index:
             self.restore()
             return
         title, changes = self.scenarios[index - 1]
+        if self.code == "M23":
+            self.view.set_config(limits=(-20, 30) if changes.get("shaft_id") == "S2" else (-100, 100))
         self.setter(dict(self.initial) | changes)
         if self.host:
             self.host.refresh()

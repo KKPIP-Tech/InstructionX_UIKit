@@ -1669,3 +1669,19 @@ def berth_approach():
     view.set_config(positive="closing", digits=1)
     view.set_data(dict(side="starboard", bow_gap=8.4, stern_gap=10.2, bow_rate=6, stern_rate=-2))
     return view
+
+
+def propeller_pitch():
+    """比较轴系桨距设定和实测桨距，识别零螺距以及前进与倒车区间。
+
+    点击或按左右键查看指定轴的桨距，切换时同时更新单位和量程。表针只读，不接受拖拽调节。
+
+    正倒车方向按设备定义。桨距归零时仍允许同轴转速非零。
+    """
+    from InstructionX_UIKit.components import PropellerPitch
+
+    view = PropellerPitch()
+    view.resize(592, 286)
+    view.set_config(limits=(-100, 100), positive="ahead", shaft_ids=("P1", "S2"))
+    view.set_data(dict(shaft_id="P1", ordered=60, actual=46, unit="%", zero=0))
+    return view
