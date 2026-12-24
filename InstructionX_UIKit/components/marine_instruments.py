@@ -3854,3 +3854,185 @@ class NavigationLightStatus(RecordRows, DataInstrument):
         info = self._selected+"   "+(fault or self._indication(self._selected))
         label(p, QRectF(8, area.bottom()-self._foot_height, area.width()-16, self._foot_height),
               f"‹  {pos} / {len(self._index)}  ›     "+info, "danger" if fault else "text.secondary", "sm")
+
+
+class DynamicPositionOffset(DataInstrument):
+    """相对目标的东西、南北或船体横纵偏移。只旋转显示，不写定位目标。"""
+
+    frame_changed = Signal(str, arguments=["frame"])
+    _title = "M20"
+    _fields = {"target": "point", "position": "point?", "east": "m?", "north": "m?", "radius": "m", "heading": "deg?"}
+    _defaults = {"frame": "north", "show_components": True}
+    _choices = {"frame": ("north", "heading")}
+    _preferred = (592, 318)
+    _minimum = (232, 238)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._pan = QPointF()
+        self._press = None
+        self._reference = "north"
+        super().__init__(parent, clock=clock)
+
+    def _heading(self):
+        if self._channels.readings["heading"].reference in ("", "T"):
+            return self._value("heading", trusted=True)
+
+    def display_frame(self) -> str:
+        """返回实际使用的参考系。缺少真艏向时只显示北向。"""
+        return self._config["frame"] if self._heading() is not None else "north"
+
+    def _configured(self, previous):
+        current = self.display_frame()
+        if current != self._reference:
+            self._reference = current
+            self._pan = QPointF()
+            self._press = None
+            self._accessible()
+            self.frame_changed.emit(current)
+
+    def _changed(self, previous):
+        if self.data() is None or previous is None or previous.get("target") != self.data().get("target"):
+            self._pan, self._press = QPointF(), None
+        self._configured(None)
+        self._accessible()
+
+    def _offset(self):
+        target = self._value("target", trusted=True)
+        if target is None or self._channels.readings["target"].reference not in ("", "WGS84"):
+            return None
+        point = self._value("position", trusted=True)
+        if self.data() is not None and "position" in self.data() and (
+                point is None or self._channels.readings["position"].reference not in ("", "WGS84")):
+            return None
+        x, y = (self._value(k, trusted=True) for k in ("east", "north"))
+        if x is None or y is None:
+            pair = east_north(target, point) if point is not None else None
+            if pair is None:
+                return None
+            x, y = pair
+        if self.display_frame() == "heading":
+            a = radians(self._heading()%360)
+            x, y = x*cos(a)-y*sin(a), x*sin(a)+y*cos(a)
+        return x, y
+
+    def _readings(self):
+        offset = self._offset()
+        heading = self.display_frame() == "heading"
+        titles = [self._text("dp_distance"), self._text("dp_right") if heading else self._name("east"),
+                  self._text("dp_forward") if heading else self._name("north")]
+        if offset is None:
+            return list(zip(titles, (self._text("dp_no_fix"), self._text("blank"), self._text("blank"))))
+        radius = self._value("radius", trusted=True)
+        distance = hypot(*offset)
+        unit = " "+self._unit("radius")
+        flag = "↑ " if radius and 0 < radius < distance else ""
+        return list(zip(titles, [f"{flag}{distance:.1f}"+unit, *(f"{x:+.1f}"+unit for x in offset)]))
+
+    def _summary(self):
+        return " · ".join((self._text("map_"+self.display_frame()), *(a+" "+b for a, b in self._readings()),
+                           self._describe("radius"), self._describe("heading")))
+
+    def _layout(self):
+        g = T("layout.inline.gap")
+        area = QRectF(self.rect()).adjusted(g, g, -g, -g)
+        width = min(222, area.width()*.4) if self.width() >= 442 else area.width()
+        return area.adjusted(0, 0, -width-g, 0), area.adjusted(area.width()-width, 0, 0, 0)
+
+    def _tab(self):
+        _, box = self._layout()
+        return QRectF(box.x(), box.y(), box.width(), self._hit_size())
+
+    def _switch(self):
+        if self._heading() is not None:
+            self.set_config(frame="north" if self.display_frame() == "heading" else "heading")
+
+    def keyPressEvent(self, event):
+        if not self._details and event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self._switch()
+        elif event.key() == Qt.Key_Home:
+            self._pan = QPointF()
+            self.update()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if not self._details and event.button() == Qt.LeftButton:
+            if self._tab().contains(event.position()):
+                self._switch()
+                return
+            if self._layout()[0].contains(event.position()):
+                self._press = event.position()-self._pan
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._press is not None and event.buttons() & Qt.LeftButton:
+            v = event.position()-self._press
+            self._pan = QPointF(max(-64, min(64, v.x())), max(-64, min(64, v.y())))
+            self.update()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._press = None
+        super().mouseReleaseEvent(event)
+
+    def _draw(self, p, area):
+        face, box = self._layout()
+        tab = self._tab()
+        title = self._text("map_"+self.display_frame())
+        p.fillRect(tab, ink("primary.subtle" if self._heading() is not None else "bg.muted"))
+        label(p, tab, title+("  ›" if self._heading() is not None else ""), weight="medium")
+        rows = self._readings()
+        if not self._config["show_components"]:
+            rows = rows[:1]
+        rows.append((self._name("radius"), self._format("radius")))
+        step = (box.height()-tab.height())/len(rows)
+        for i, (name, text) in enumerate(rows):
+            cell = QRectF(box.x()+4, tab.bottom()+step*i, box.width()-8, step)
+            if step < 52:
+                label(p, cell.adjusted(0, 0, -cell.width()*.53, 0), name, "text.secondary", "sm", align=Qt.AlignLeft)
+                label(p, cell.adjusted(cell.width()*.47, 0, 0, 0), text, align=Qt.AlignRight, weight="medium")
+            else:
+                label(p, cell.adjusted(0, 0, 0, -step*.55), name, "text.secondary", "sm", align=Qt.AlignLeft)
+                label(p, cell.adjusted(0, step*.43, 0, 0), text, "instrument.actual" if not i else "text.primary",
+                      "title.sm", align=Qt.AlignLeft, weight="medium")
+        if face.isEmpty():
+            return
+        with clipped(p, face):
+            p.fillRect(face, ink("instrument.scope"))
+            c = face.center()+self._pan
+            r = min(face.width(), face.height())*.41
+            p.setBrush(Qt.NoBrush)
+            for i in range(1, 5):
+                p.setPen(pen("instrument.grid"))
+                p.drawEllipse(disc(c, i*r/5))
+            for a in (0, 90):
+                p.setPen(pen("text.secondary"))
+                p.drawLine(polar(c, r+5, a), polar(c, r+5, a+180))
+            p.setPen(pen("instrument.actual", 2))
+            p.drawEllipse(disc(c, 6))
+            radius = self._value("radius", trusted=True)
+            if radius is None or radius <= 0:
+                return
+            p.setPen(pen("instrument.draft", 2))
+            p.drawEllipse(disc(c, r))
+            offset = self._offset()
+            if offset is None:
+                return
+            distance = hypot(*offset)
+            x, y = offset
+            dx, dy = x/max(radius, distance)*r, -y/max(radius, distance)*r
+            pos = c+QPointF(dx, dy)
+            if self._config["show_components"]:
+                p.setPen(pen("instrument.grid", 1, True))
+                p.drawLine(pos, c+QPointF(dx, 0))
+                p.drawLine(pos, c+QPointF(0, dy))
+            p.setPen(pen("instrument.actual", 2))
+            p.drawLine(c, pos)
+            heading = self._heading()
+            if heading is None:
+                p.setBrush(ink("instrument.actual"))
+                p.drawEllipse(disc(pos, 5))
+            else:
+                vessel(p, pos, 14, heading if self.display_frame() == "north" else 0)
