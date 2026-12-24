@@ -208,11 +208,72 @@ def check(app, code):
         dispose(panel)
 
 
+def check_ground(app):
+    reference = []
+    for backend in ("raster", "auto"):
+        with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND=backend):
+            load = Load("B13")
+        w = load.view
+        passive(w)
+        w.setWindowFlag(Qt.FramelessWindowHint)
+        w.setWindowFlag(Qt.WindowStaysOnBottomHint)
+        try:
+            for i, size in enumerate(((1231, 706), (522, 438), (921, 524), (1223, 745))):
+                ThemeManager.instance().set_mode("dark" if i % 2 == 0 else "light")
+                if app.platformName().startswith("wayland"):
+                    w.resize(*size)
+                    w.show()
+                    assert QTest.qWaitForWindowExposed(w, 4000)
+                else:
+                    expose(w, app.screens()[i % len(app.screens())], *size)
+                load.send(load.payload(i*120+1))
+                load.send(load.payload(i*120+84))
+                actual = read(w)
+                assert w._map.isVisible() and w._map.map_transform() and w._selector.isVisible()
+                assert w.childAt(w._map.geometry().center()) is w._map
+                button = w.childAt(w._selector.geometry().center())
+                assert button is w._selector or w._selector.isAncestorOf(button)
+                if backend == "raster":
+                    assert w._panel_surface is None
+                    reference.append(actual)
+                else:
+                    surface = w._panel_surface
+                    assert surface.isVisible() and surface.painted_frame is w.frame()
+                    assert not surface._failed and not surface._sync.pending
+                    expected = reference[i]
+                    assert actual.shape == expected.shape
+                    rgb = lambda arr: arr.view(np.uint8).reshape(*arr.shape, 4)[:, :, :3].astype(np.int16)
+                    delta = abs(rgb(actual)-rgb(expected))
+                    # 独立地图内像素不允许任何差异。姿态圆盘及读数使用其余面板的轮廓标准。
+                    box, dpr = w._map.geometry(), w.devicePixelRatioF()
+                    interior = delta[round(dpr*box.y())+2:round(dpr*box.bottom())-2,
+                                     round(dpr*box.x())+2:round(dpr*box.right())-2]
+                    assert interior.size and not interior.any()
+                    assert delta.mean()*dpr < 2.5 and (delta.max(2)>90).mean() < .015, (size, delta.mean())
+                w.set_frame(None)
+                assert (actual != read(w)).any() and not w._map.isVisible()
+            if backend == "auto":
+                w.hide()
+                assert surface._sync.window_ref is None and surface.painted_frame is None
+                load.send(load.payload(700))
+                w.show()
+                read(w)
+                assert surface.painted_frame is w.frame()
+                with patch("InstructionX_UIKit._instruments.panels.logging.getLogger"):
+                    surface._fail("地面站主动回退")
+                    read(w)
+                assert not isValid(surface) and w._panel_surface is None and w._map.map_transform()
+        finally:
+            dispose(w)
+    print("[通过] B13 实际地图和载具选择器叠放、快照、双主题、清空、隐藏及回退")
+
+
 def main():
     app = QApplication([])
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
+        check_ground(app)
         for code in ("B01", "B02", "B03", "B08", "B14"):
             check(app, code)
         with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND="raster"):
