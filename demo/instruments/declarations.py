@@ -5,6 +5,7 @@ from __future__ import annotations
 
 
 SCHEMAS = {
+    "DmeReadout.set_data": "station:str, slant:nm, closing:kt, hold:bool, source:str",
     "ApproachDeviation.set_data": "lat_source:str, vert_source:str, lat_dots:float?, vert_dots:float?, full_dots:float",
     "CourseDeviation.set_data": "source:str, course:deg, deviation:float, full:float, unit:str, flag:str",
     "AirDataVector.set_frame": "tas:kt, gs:kt, wind_from:deg?, wind_speed:kt, reference:str, heading:deg",

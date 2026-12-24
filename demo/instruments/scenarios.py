@@ -73,4 +73,7 @@ def alternatives(code, initial):
     if code == "A17":
         return (("卫星导航", {"source": "GNSS", "flag": "TO", "unit": "NM", "full": 1, "deviation": -.25}),
                 ("右偏越界", {"deviation": 14}), ("背台", {"flag": "FROM"}), ("导航失效", {"flag": "OFF"}))
+    if code == "A20":
+        return (("跟随选台", {"station": "SFO", "hold": False, "source": "DME2", "slant": 8.7}),
+                ("离台", {"closing": -34}), ("失去台标", {"station": Reading(quality="invalid")}))
     return ()

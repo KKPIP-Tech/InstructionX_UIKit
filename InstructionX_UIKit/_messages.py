@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A20": ("测距仪（DME）", "Distance measuring equipment"),
+    "instrument.A20.station": ("台站", "Station"),
+    "instrument.A20.slant": ("斜距", "Slant"),
+    "instrument.A20.closing": ("接近率", "Closing speed"),
+    "instrument.A20.hold": ("保持", "Hold"),
+    "instrument.A20.source": ("测距来源", "Source"),
+    "instrument.dme_hold": ("保持", "Hold"),
+    "instrument.dme_track": ("跟随", "Tracking"),
     "instrument.A18": ("进近双轴偏差（LOC/GS、GP）", "Approach deviation"),
     "instrument.A18.lat_source": ("横向引导源", "Lat source"),
     "instrument.A18.vert_source": ("垂直引导源", "Vert source"),

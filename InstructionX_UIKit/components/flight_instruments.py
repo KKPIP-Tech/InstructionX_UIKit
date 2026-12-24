@@ -1405,3 +1405,79 @@ class ApproachDeviation(DataLayer):
                 note = QRectF(box.left()+2, box.top(), box.width()-4, 24)
                 p.fillRect(note, ink("bg.base"))
                 label(p, note, self._axis_text(i), role, weight="medium")
+
+
+class DmeReadout(DataInstrument):
+    """显示测距仪给出的斜距、接近率和保持来源，不从航线推算距离。"""
+
+    _title = "A20"
+    _fields = {"station": "str", "slant": "nm", "closing": "kt", "hold": "bool", "source": "str"}
+    _defaults = {"distance_digits": 1, "show_closing": True}
+    _limits = {"distance_digits": (0, 5)}
+    _preferred = (548, 244)
+    _minimum = (248, 176)
+
+    def _validate_config(self, candidate):
+        if type(candidate["distance_digits"]) is not int:
+            raise ValueError("小数位应为整数")
+
+    def _format(self, field):
+        value = self._value(field)
+        if value is None:
+            return super()._format(field)
+        if field == "hold":
+            return self._text("dme_hold" if value else "dme_track")
+        if field == "closing":
+            return f"{value:+g} "+self._unit(field)
+        if field == "slant":
+            return (f"{value:.{self._config['distance_digits']}f} "+self._unit(field)
+                    if value >= 0 else self._text("invalid"))
+        return super()._format(field)
+
+    def _link(self):
+        value = self._value("slant", trusted=True)
+        return bool(self._value("source", trusted=True) and self._value("station", trusted=True)
+                    and value is not None and value >= 0)
+
+    def _draw(self, p, area):
+        gap = T("layout.gutter")
+        count = 3 if self._config["show_closing"] else 2
+        face, cells, wide = split(area.adjusted(gap, gap, -gap, -gap), count)
+        readout(self, p, cells[0], "station", wide=wide, caption=self._name("station"))
+        readout(self, p, cells[1], "slant", wide=wide, role="instrument.actual")
+        if count == 3:
+            readout(self, p, cells[2], "closing", wide=wide)
+        status = self._format("source")+"  ·  "+self._format("hold")
+        title = QRectF(face.x(), face.y(), face.width(), 30)
+        p.fillRect(title, ink("primary.subtle"))
+        label(p, title, status, "instrument.selected" if self._value("hold") else "text.primary",
+              weight="semibold")
+        face = face.adjusted(0, 38, 0, 0)
+        if not wide:
+            label(p, face, self._name("source")+"  "+self._format("source"), "text.secondary")
+            return
+        if not self._link():
+            key = next((k for k in ("station", "source", "slant") if self.quality(k) != "valid"), None)
+            label(p, face, self._text(self.quality(key) if key else "invalid"), "text.secondary")
+            return
+        origin = QPointF(face.left()+face.width()*.24, face.y()+face.height()*.24)
+        end = QPointF(face.right()-face.width()*.16, face.bottom()-face.height()*.22)
+        aircraft(p, origin, min(face.width()*.21, face.height()*.35), side=True)
+        p.setPen(pen("instrument.ground", 3))
+        p.drawLine(face.bottomLeft(), face.bottomRight())
+        p.setPen(pen("instrument.grid", 1.5, True))
+        p.drawLine(origin, QPointF(origin.x(), face.bottom()))
+        p.setPen(pen("instrument.actual", 2, True))
+        p.drawLine(origin, end)
+        p.setPen(pen("text.secondary", 2))
+        p.setBrush(ink("bg.muted"))
+        p.drawPolygon(QPolygonF([end, QPointF(end.x()-11, face.bottom()), QPointF(end.x()+11, face.bottom())]))
+        for radius in (10, 17):
+            for start in (-125, 55):
+                arc(p, end, radius, start, 70, "instrument.actual", 1.5)
+        p.setBrush(ink("instrument.actual"))
+        p.drawEllipse(end, 4, 4)
+        label(p, QRectF(origin.x()+8, origin.y()-2, face.right()-origin.x()-10, 26),
+              self._format("slant"), "instrument.actual", align=Qt.AlignRight, weight="medium")
+        label(p, QRectF(origin.x()+8, end.y()+6, end.x()-origin.x()-32, 26),
+              self._format("station"), align=Qt.AlignRight, weight="semibold")

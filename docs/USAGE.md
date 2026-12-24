@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、106 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、107 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -64,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、144 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、145 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1751,6 +1751,16 @@ channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照�
 - `quality_changed(field: str, old: str, new: str)`。只读图层。鼠标穿透到主显示，键盘由宿主逐轴读出偏差点数。失效的轴单独显示叉号。
 
 用 `PrimaryFlightDisplay.add_layer(ApproachDeviation())` 取得句柄。`axis_fractions()` 返回右、上为正的比例。`positive` 可取 `right_up`、`right_down`、`left_up`、`left_down`。Page Up 和 Page Down 分别检查横向、垂直引导，Esc 回到双轴。
+
+#### DmeReadout · 测距仪（DME）（A20）
+
+确认测距台的身份与斜距保持状态，并读取相对台站的接近率。
+
+- 使用 `set_data(DataMap)` 发布 `station:str, slant:nm, closing:kt, hold:bool, source:str`。
+- 用 `set_config(distance_digits=1, show_closing=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦保持徽标时显示实际测距来源，识别码失效时不沿用上一台站的名称。
+
+虚线只表示当前测距链路，不代表水平距离。切换选台时请传入实际保持的测距源。台站识别码缺失时撤下连线，独立标量仍保留自己的质量。
 
 ## 5. 布局用法
 
