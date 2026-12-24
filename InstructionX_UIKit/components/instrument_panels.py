@@ -10,6 +10,7 @@ from PySide6.QtGui import QPainterPath
 
 from .._instruments.model import FlightFrame, VesselFrame
 from .._instruments.panels import Mosaic
+from .._instruments.layers import LayerHost
 from .._instruments.drawing import clipped, disc, ink, label, marker, pen
 from ..theme import T
 from .flight_instruments import Airspeed, Attitude, BaroAltitude, Heading, TurnCoordinator, VerticalSpeed
@@ -80,7 +81,7 @@ class ConningDisplay(Mosaic):
             yield "rudder", QRect(0, head+middle+lower//2, w, lower-lower//2)
 
 
-class PrimaryFlightDisplay(Mosaic):
+class PrimaryFlightDisplay(LayerHost, Mosaic):
     """与经典六联表共享 FlightFrame。中间为姿态，两侧独立滚动，下方显示航向带。"""
 
     _title = "B02"
@@ -184,6 +185,10 @@ class PrimaryFlightDisplay(Mosaic):
         p.drawRoundedRect(box, T("radius.sm"), T("radius.sm"))
         label(p, box, text, "text.primary", "title.md", weight="semibold")
 
+    def _flight_face(self):
+        rect = self._slots["attitude"].adjusted(0, 24, 0, -4)
+        return disc(rect.center(), min(rect.width(), rect.height())/2)
+
     def _attitude(self, p):
         part = self._parts["attitude"]
         box = self._slots["attitude"]
@@ -191,11 +196,9 @@ class PrimaryFlightDisplay(Mosaic):
         label(p, QRectF(box.x(), box.y(), box.width(), 23),
               self._text("pitch")+" "+part._format("pitch")+"     "+self._text("bank")+" "+part._format("roll"),
               "text.secondary", "sm", weight="medium")
-        rect = box.adjusted(0, 24, 0, -4)
-        r = min(rect.width(), rect.height())/2
-        if r <= 4:
+        face = self._flight_face()
+        if face.width() <= 8:
             return
-        face = disc(rect.center(), r)
         path = QPainterPath()
         path.addEllipse(face)
         with clipped(p, path):
@@ -207,7 +210,7 @@ class PrimaryFlightDisplay(Mosaic):
         if self._config["show_slip"]:
             turn = self._parts["turn"]
             slip = turn._fraction("slip", "slip_span")
-            track = QRectF(rect.center().x()-48, face.bottom()-38, 96, 22)
+            track = QRectF(face.center().x()-48, face.bottom()-38, 96, 22)
             p.setPen(pen("text.secondary"))
             p.setBrush(ink("bg.base"))
             p.drawRoundedRect(track, 9, 9)

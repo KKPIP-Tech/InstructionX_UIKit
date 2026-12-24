@@ -1572,6 +1572,16 @@ view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
 
 deviation_fraction() 返回有符号的满偏比例。导航源、偏差、满偏量或方向基准不可信时不绘制活动杆。悬停偏差杆或使用 Tab 聚焦后会显示量程。
 
+#### FlightDirector · 飞行指引 FD（A08）
+
+在实测姿态上辨认飞行指引的俯仰与滚转指令，明确两轴修正方向。
+
+- 使用 `set_data(DataMap)` 发布 `pitch_cmd:deg, roll_cmd:deg, pitch:deg, roll:deg, active:bool, mode:str`。
+- 用 `set_config(style="crossbars", pitch_gain=4, roll_gain=2)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读图层，指针事件传给下层姿态仪。外部取消指引时撤去双杆，保留姿态读数和停用标记。
+
+可挂到 Attitude 和 PrimaryFlightDisplay。每度增益使用逻辑像素，style 可选 crossbars 或 vbar。command_offsets() 在两轴和宿主均有效时返回 (横移, 纵移)。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。

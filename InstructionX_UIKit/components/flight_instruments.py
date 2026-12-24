@@ -10,15 +10,16 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath, QPolygonF
 
 from .._instruments.base import DataInstrument
+from .._instruments.layers import DataLayer, LayerHost
 from .._instruments.channels import finite
 from .._instruments.compass import Compass
-from .._instruments.drawing import arc, bearing_distance, clipped, disc, ink, label, marker, pen, polar, ticks
+from .._instruments.drawing import arc, bearing_distance, clipped, delta, disc, ink, label, marker, pen, polar, ticks
 from .._instruments.readouts import readout, split
 from .._instruments.tapes import UnitTape
 from ..theme import T
 
 
-class Attitude(DataInstrument):
+class Attitude(LayerHost, DataInstrument):
     """姿态仪。俯仰向上为正，右坡度为正。两轴均可信时才叠加姿态背景。"""
 
     _title = "A02"
@@ -60,6 +61,10 @@ class Attitude(DataInstrument):
             if wide and self._direction(field):
                 title += " · " + self._direction(field)
             readout(self, p, cell, field, wide=wide, caption=title)
+
+    def _flight_face(self):
+        pad = T("layout.inset.pad_x")
+        return split(QRectF(self.rect()).adjusted(pad, pad, -pad, -pad), 2)[0]
 
     def _horizon(self, p, face, pitch, roll):
         center = face.center()
@@ -639,3 +644,83 @@ class HSI(Compass):
             tip = QRectF(face.x(), face.bottom()+1, face.width(), 22)
             p.fillRect(tip, ink("bg.elevated", .94))
             label(p, tip, source+" · "+self._name("full")+" ±"+self._format("full"), scale="sm")
+
+
+class FlightDirector(DataLayer):
+    """姿态上的只读指令杆。宿主实测姿态、指令与输入质量分别验证。"""
+
+    _title = "A08"
+    _hosts = ("A02", "B02")
+    _fields = {"pitch_cmd": "deg", "roll_cmd": "deg", "pitch": "deg", "roll": "deg", "active": "bool", "mode": "str"}
+    _defaults = {"style": "crossbars", "pitch_gain": 4, "roll_gain": 2}
+    _limits = {"pitch_gain": (.01, 1000), "roll_gain": (.01, 1000)}
+    _choices = {"style": ("crossbars", "vbar")}
+
+    def command_offsets(self) -> tuple[float, float] | None:
+        """返回相对指令的横纵逻辑像素位移。正向为右与下，最终绘制限制在姿态区域内。"""
+        host = self._host()
+        if host is None or not self._value("active") or not self._value("mode"):
+            return None
+        attitude = host if host._title == "A02" else host.instrument("attitude")
+        if any(attitude._value(k, trusted=True) is None for k in ("pitch", "roll")):
+            return None
+        pitch, roll, target, bank = (self._value(k) for k in ("pitch", "roll", "pitch_cmd", "roll_cmd"))
+        if None in (pitch, roll, target, bank):
+            return None
+        return (delta(bank, roll)*self._config["roll_gain"], (pitch-target)*self._config["pitch_gain"])
+
+    def _status(self):
+        if self._value("active") is False:
+            return self._text("fd_off")
+        for field in ("active", "mode", "pitch_cmd", "roll_cmd", "pitch", "roll"):
+            if self._value(field) is None:
+                return self._text(self.quality(field))
+        if self.command_offsets() is None:
+            return self._text("invalid")
+        return self._value("mode")
+
+    def _summary(self):
+        fields = [self._text("title", self._text(self._title)), self._status()]
+        if self.command_offsets() is not None:
+            for key in ("pitch_cmd", "roll_cmd"):
+                fields.append(self._text(key, self._text("A08."+key))+" "+self._command(key))
+        return " · ".join(fields)
+
+    def _command(self, key):
+        return f"{self._value(key):+g}" + self._text("unit.deg", "°")
+
+    def _paint(self, p):
+        host = self._host()
+        rect = host._flight_face()
+        if rect.isEmpty():
+            return
+        center = rect.center()
+        size = min(rect.width(), rect.height())
+        offsets = self.command_offsets()
+        with clipped(p, rect):
+            if offsets is not None:
+                x, y = (max(-size*.22, min(size*.22, v)) for v in offsets)
+                p.save()
+                p.translate(center)
+                for role, factor in (("instrument.outline", .026), ("instrument.selected", .014)):
+                    p.setPen(pen(role, max(2, size*factor)))
+                    if self._config["style"] == "crossbars":
+                        p.drawLine(QPointF(x, -size*.27), QPointF(x, size*.27))
+                        p.drawLine(QPointF(-size*.17, y), QPointF(size*.17, y))
+                    else:
+                        p.drawPolyline(QPolygonF([QPointF(x-size*.17, y+size*.09),
+                                                 QPointF(x, y), QPointF(x+size*.17, y+size*.09)]))
+                p.restore()
+            width = min(rect.width(), 118)
+            rect = QRectF(rect.left()+4, rect.top()+4, width-8, 24)
+            if host._title == "B02":
+                rect.moveCenter(QPointF(center.x(), rect.center().y()))
+            p.fillRect(rect, ink("bg.base", .96))
+            label(p, rect, self._status(), "instrument.selected" if offsets else "text.primary",
+                  "sm", weight="semibold")
+            if size >= 222 and host._title == "A02" and offsets is not None:
+                for i, key in enumerate(("pitch_cmd", "roll_cmd"), 1):
+                    row = rect.translated(0, i*24)
+                    p.fillRect(row, ink("bg.base", .96))
+                    label(p, row, self._text(key, self._text("A08."+key))+" "+self._command(key),
+                          "instrument.selected", "sm")
