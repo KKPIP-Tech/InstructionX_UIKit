@@ -266,4 +266,9 @@ def alternatives(code, initial):
     if code == "M27":
         return (("零耗率", {"flow": 0, "hours": None, "range_nm": None}), ("对水航速估算", {"speed_ref": "STW", "range_nm": 249}),
                 ("预测过期", {"hours": Reading(30, quality="stale"), "range_nm": Reading(270, quality="stale")}))
+    if code == "M28":
+        return (("母联闭合", {"tie": "closed"}),
+                ("断路器反馈丢失", {"generators": [initial["generators"][0],
+                                                dict(initial["generators"][1], breaker=None)]}),
+                ("一段多机", {"generators": [*initial["generators"], dict(id="G3", bus="A", breaker="open", power=0)]}))
     return ()

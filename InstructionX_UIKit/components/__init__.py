@@ -92,6 +92,7 @@ from .marine_instruments import BerthApproach
 from .marine_instruments import PropellerPitch
 from .marine_instruments import ShaftPower
 from .marine_instruments import MarineFuelEndurance
+from .marine_instruments import MarineSwitchboard
 from .alert import Alert
 from .marine_instruments import ManOverboardMarker
 from .flight_instruments import MachReadout

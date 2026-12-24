@@ -44,3 +44,16 @@ def tank(p, box, fraction, role="instrument.actual"):
         inner = box.adjusted(2, 2, -2, -2)
         amount = max(0., min(1., fraction))*inner.height()
         p.fillRect(QRectF(inner.x(), inner.bottom()-amount, inner.width(), amount), ink(role))
+
+
+def breaker(p, a, b, state, role):
+    """开关反馈。未知时保留断口，禁止画实线连接。"""
+    p.setPen(pen(role, 2))
+    p.setBrush(ink("bg.base"))
+    for pt in (a, b):
+        p.drawEllipse(disc(pt, 3))
+    if state is None:
+        label(p, disc((a+b)*.5, 10), "?", "text.secondary", "sm")
+    else:
+        dx, dy = b.x()-a.x(), b.y()-a.y()
+        p.drawLine(a, b if state else a+QPointF(.78*dx+.56*dy, .78*dy-.56*dx))

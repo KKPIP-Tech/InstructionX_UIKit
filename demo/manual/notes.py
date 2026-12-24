@@ -44,6 +44,7 @@ COMMON = {
 }
 
 NOTES = {
+    "MarineSwitchboard": {"node_selected": "点选节点或按方向键沿拓扑移动，突出关联支路并显示实测状态。点击断路器不会改变分合状态。"},
     "MarineFuelEndurance": {"estimate_inspected": "点击预测区或回车查看估算基准。来源停更时标明过期，继续显示仍有效的油量与耗油率。"},
     "ShaftPower": {"channel_selected": "点击测点或用方向键切换聚焦读数，查看采样质量和时间。传感器离线时仅对应位置出现缺测。"},
     "PropellerPitch": {"shaft_selected": "点击或按左右键查看指定轴的桨距，切换时同时更新单位和量程。表针只读，不接受拖拽调节。"},
