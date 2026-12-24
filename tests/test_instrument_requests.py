@@ -110,7 +110,30 @@ def check_c01():
     print("[通过] C01 目标选择器")
 
 
+def check_tooltip():
+    from InstructionX_UIKit.components import TargetSelector
+    view = TargetSelector()
+    old = view.toolTip()
+    set_language("en", root=view)
+    assert view.toolTip() == view._status() != old
+    view.set_texts(active="NOW", missing="NONE")
+    assert view.toolTip() == "NOW NONE"
+    view.set_data(dict(active=2, reference="T", unit="deg", state="active"))
+    view.edit(10)
+    view.submit()
+    request = view.request_id()
+    assert request and request in view.toolTip()
+    view.set_texts(target_pending="Custom")
+    assert "Custom" in view.toolTip() and request in view.toolTip()
+    view.set_texts()
+    set_language("zh", root=view)
+    assert view.toolTip() == view._status() and request == view.request_id()
+    delete(view)
+    print("[通过] 目标选择器在空态、等待确认和语言切换时同步提示文字")
+
+
 def main():
+    check_tooltip()
     check_c01()
 
 
