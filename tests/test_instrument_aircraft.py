@@ -159,7 +159,56 @@ def check_a49():
     print("[通过] A49 返航点相对位置（HOME）")
 
 
+def check_a50():
+    page = _create("A50")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from datetime import datetime, timezone, timedelta
+    from InstructionX_UIKit.components import DataMap, FrameMeta, EnergyVariometer
+    base = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    v = EnergyVariometer()
+    def sample(sec, mode="TE", source="V1", rate=1, average=.7, window=20):
+        v.set_data(DataMap(mode=mode, rate=rate, average=average, window=window,
+                           meta=FrameMeta(source=source, sampled_at=base+timedelta(seconds=sec))))
+    sample(0)
+    assert v._sample("average") == .7
+    sample(3, "NETTO")
+    assert v._sample("average") is None and v._sample("rate") == 1
+    sample(22, "NETTO")
+    assert v._sample("average") is None
+    sample(23, "NETTO")
+    assert v._sample("average") == .7
+    sample(26, "NETTO", source="V2")
+    assert v._sample("average") is None
+    sample(50, "NETTO", source="V2", average=Reading(3, sampled_at=base))
+    assert v._sample("average") is None
+    sample(52, "NETTO", source="V2", rate=None)
+    sample(72, "NETTO", source="V2")
+    assert v._sample("average") is None
+    v.reset_stream()
+    sample(0, rate=0, average=0)
+    assert v._sample("average") == 0 and v._display("rate").startswith("+0")
+    sample(1, rate=Reading(4, reference="VS"))
+    assert v._sample("rate") is None
+    sample(6, mode=None)
+    assert v._sample("rate") is None and v._sample("average") is None
+    delete(v)
+    lab.choices.setCurrentIndex(1)
+    assert view._sample("average") is None
+    QTest.keyClick(view, Qt.Key_Escape)
+    QTest.mouseClick(view, Qt.LeftButton, pos=view._rows()["average"].center().toPoint())
+    assert view._inspect and not grab(view).isNull()
+    with TestCase().assertRaises(ValueError):
+        view.set_config(span=70, tick=.001)
+    delete(page)
+    print("[通过] A50 总能量补偿升降表（TE Vario）")
+
+
 def main():
+    check_a50()
     check_a49()
     check_a48()
     check_a47()
