@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.M15": ("锚泊监视与走锚警戒", "Anchor watch"),
+    "instrument.M15.anchor": ("锚位", "Anchor"),
+    "instrument.M15.radius": ("警戒半径", "Radius"),
+    "instrument.M15.track": ("轨迹", "Track"),
+    "instrument.M15.outside": ("越界状态", "Outside"),
+    "instrument.anchor_distance": ("离锚距离", "Distance from anchor"),
+    "instrument.anchor_fixed": ("锚位固定", "Anchor fixed"),
+    "instrument.anchor_last": ("最后有效船位", "Last known fix"),
+    "instrument.anchor_inside": ("圈内", "Inside"),
+    "instrument.anchor_outside": ("圈外", "Outside"),
+    "instrument.anchor_history": ("历史点", "Historical fix"),
     "instrument.M13": ("转舵线预告（WOL）", "Wheel-over indicator"),
     "instrument.M13.to_line": ("距转舵线", "To line"),
     "instrument.M13.remaining": ("预计过线剩余", "Remaining"),

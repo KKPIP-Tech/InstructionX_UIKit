@@ -993,3 +993,28 @@ def wheel_over_indicator():
     view.set_data({"to_line": .08, "remaining": 24, "radius": 320, "turn": 60,
                    "passed": False, "waypoint": "WP04"})
     return view
+
+
+def anchor_watch_plot():
+    """查看船位相对已记录锚位的摆动范围，核对最近位置和外部越界状态。
+
+    点击轨迹或用左右键查看历史点，按 Esc 返回最新位置。缩放只改视野，不能拖移锚位。
+
+    定位中断时标记最后有效船位，保持原锚位，禁止自动重设圆心。
+    """
+    from datetime import datetime, timedelta, timezone
+    from math import cos, radians, sin
+    from InstructionX_UIKit.components import AnchorWatchPlot
+
+    view = AnchorWatchPlot()
+    view.resize(622, 346)
+    view.set_config(north_up=True, trail_minutes=30)
+    start = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    track = []
+    for i in range(25):
+        angle = radians(-106+6*i)
+        scale = .00049+.00004*sin(i)
+        track.append({"pos": (31+scale*cos(angle), 122+scale*1.16*sin(angle)),
+                      "at": start+timedelta(minutes=i)})
+    view.set_data({"anchor": (31., 122.), "radius": 80, "track": track, "outside": False})
+    return view

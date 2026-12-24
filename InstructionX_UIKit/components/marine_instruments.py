@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from math import degrees, hypot, radians, tan
+from math import cos, degrees, hypot, radians, sin, tan
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPolygonF
@@ -12,7 +12,7 @@ from PySide6.QtGui import QPolygonF
 from .._instruments.base import DataInstrument, PanelInstrument
 from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.geo import coordinates, east_north
-from .._instruments.channels import member, sequence
+from .._instruments.channels import finite, member, sequence
 from .._instruments.vectors import DirectionView, vessel
 from .._instruments.compass import Compass
 from .._instruments.zones import zone as _zone
@@ -1192,3 +1192,213 @@ class WheelOverIndicator(DataInstrument):
                     vessel(p, polar(center, r, bearing+angle), size*.075, angle)
                 else:
                     vessel(p, line+QPointF(0, min(size*.29, distance*r)), size*.075)
+
+
+class AnchorWatchPlot(DataInstrument):
+    """按锚位投影轨迹并检查历史点。断流时只保留同源、同锚位的一条最后有效记录。"""
+
+    sample_selected = Signal(int, arguments=["index"])
+    _title = "M15"
+    _fields = {"anchor": "point", "radius": "m", "track": "record[]", "outside": "bool?"}
+    _defaults = {"north_up": True, "trail_minutes": 30, "up_deg": 0, "zoom": 1.}
+    _limits = {"trail_minutes": (.01, 10080), "up_deg": (-360, 360), "zoom": (.125, 12)}
+    _minimum = (254, 232)
+    _preferred = (604, 332)
+
+    def __init__(self, parent=None, *, clock=None):
+        self._anchor_key = self._last = self._picked = None
+        self._samples = ()
+        self._lost = True
+        super().__init__(parent, clock=clock)
+
+    def _configured(self, previous):
+        if previous["trail_minutes"] != self._config["trail_minutes"]:
+            self._changed(self.data())
+        self._accessible()
+
+    def _changed(self, previous):
+        point = self._value("anchor", trusted=True)
+        frame = self.data()
+        source = self._channels.readings["track"]
+        key = (point, frame.meta.source, frame.meta.session, source.source, source.session) if frame else None
+        if key != self._anchor_key or point is None:
+            self._anchor_key = key
+            self._last = self._picked = None
+        self._lost = True
+        self._samples = ()
+        if point is None:
+            return
+        rows = sequence(self._value("track", trusted=True))
+        now = self._now()
+        valid = []
+        last_time = frame.meta.sampled_at
+        observed = None
+        for i, row in enumerate(rows):
+            if not isinstance(row, Mapping):
+                continue
+            moment, _ = member(row.get("at"), "datetime", now, trusted=True)
+            if moment is None:
+                continue
+            if observed is None or moment > observed:
+                observed = moment
+            if last_time is None or moment > last_time:
+                last_time = moment
+            position, _ = member(row.get("pos"), "point", now, trusted=True)
+            if position is None:
+                continue
+            offset = east_north(point, position)
+            if offset is not None:
+                valid.append((i, moment, offset))
+        valid.sort(key=lambda item: item[1])
+        if valid:
+            latest = valid[-1]
+            if not self._last or latest[1] >= self._last[1]:
+                self._last = latest
+                self._lost = latest[1] != observed or not isinstance(rows[-1], Mapping) or rows[-1].get("at") is None
+            self._samples = tuple(item for item in valid if
+                                  (last_time-item[1]).total_seconds() <= 60*self._config["trail_minutes"])
+            if not self._samples:
+                self._lost = True
+        if self._picked is not None and not any(row[1] == self._picked for row in self._samples):
+            self._picked = None
+
+    def _current(self):
+        if self._picked is not None:
+            return next((s for s in self._samples if s[1] == self._picked), self._last)
+        return self._last
+
+    def selected_index(self) -> int | None:
+        """返回当前帧中选中的原始轨迹下标，断流时不返回上一帧的历史下标。"""
+        sample = self._current()
+        if sample is None or self._lost and self._picked is None:
+            return None
+        return sample[0]
+
+    def _select(self, row):
+        moment = row[1] if row else None
+        if self._picked != moment:
+            self._picked = moment
+            self._accessible()
+            self.update()
+            index = self.selected_index()
+            if index is not None:
+                self.sample_selected.emit(index)
+
+    def _status(self):
+        if self._picked is not None:
+            return self._text("anchor_history")
+        if self._lost:
+            return self._text("anchor_last" if self._last else "no_position")
+        state = self._value("outside", trusted=True)
+        return self._text(self.quality("outside") if state is None else "anchor_outside" if state else "anchor_inside")
+
+    def _distance(self):
+        row = self._current()
+        return f"{hypot(*row[2]):.1f} "+self._unit("radius") if row else self._text("blank")
+
+    def _stamp(self):
+        row = self._current()
+        return row[1].isoformat(timespec="seconds") if row else self._text("blank")
+
+    def _summary(self):
+        return " · ".join((self._text("anchor_distance")+" "+self._distance(),
+                           self._describe("radius"), self._status(), self._stamp()))
+
+    def _layout(self):
+        gap = T("layout.gutter")
+        return split(QRectF(self.rect()).adjusted(gap, gap, -gap, -gap), 3, side=170)
+
+    def _project(self, offset):
+        face = self._layout()[0]
+        span = self._value("radius", trusted=True)
+        if not span or span < 1.e-6 or not self._value("anchor", trusted=True):
+            return None
+        angle = radians(0 if self._config["north_up"] else self._config["up_deg"])
+        x, y = offset
+        scale = min(face.width(), face.height())*.4*self._config["zoom"]/span
+        return face.center()+QPointF(x*cos(angle)-y*sin(angle), -x*sin(angle)-y*cos(angle))*scale
+
+    def _zoom(self, factor):
+        self.set_config(zoom=max(.125, min(12., self._config["zoom"]*factor)))
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key == Qt.Key_Escape and self._picked is not None:
+            self._select(None)
+        elif key in (Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus):
+            self._zoom(.8 if key == Qt.Key_Minus else 1.25)
+        elif self._samples and key in (Qt.Key_Left, Qt.Key_Right):
+            i = next((i for i, s in enumerate(self._samples) if s[1] == self._picked), len(self._samples)-1)
+            self._select(self._samples[(i+(-1 if key == Qt.Key_Left else 1))%len(self._samples)])
+        else:
+            super().keyPressEvent(event)
+
+    def wheelEvent(self, event):
+        if self.hasFocus() and event.angleDelta().y():
+            self._zoom(1.25 if event.angleDelta().y() > 0 else .8)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+    def mousePressEvent(self, event):
+        if (not self._details and event.button() == Qt.LeftButton and self._samples
+                and self._layout()[0].contains(event.position()) and self._project((0, 0)) is not None):
+            def distance(row):
+                pt = self._project(row[2])-event.position()
+                return hypot(pt.x(), pt.y())
+            row = min(self._samples, key=distance)
+            if distance(row) <= self._hit_size()/2:
+                self._select(row)
+            return
+        super().mousePressEvent(event)
+
+    def _draw(self, p, area):
+        face, cells, wide = self._layout()
+        center = face.center()
+        p.fillRect(face, ink("instrument.scope"))
+        radius = min(face.width(), face.height())*.4*self._config["zoom"]
+        if self._project((0., 0.)) is not None:
+            with clipped(p, face):
+                p.setPen(pen("instrument.draft", 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(disc(center, radius))
+                p.setPen(pen("instrument.grid"))
+                p.drawEllipse(disc(center, radius*.5))
+                p.setPen(pen("text.primary", 2))
+                p.drawEllipse(center, 4, 4)
+                p.drawLine(center+QPointF(0, 4), center+QPointF(0, 16))
+                arc(p, center+QPointF(0, 5), 11, 126, 108, "text.primary", 2)
+                p.setPen(pen("instrument.actual", 2))
+                prior = None
+                for i, time, offset in self._samples:
+                    pt = self._project(offset)
+                    if prior and i == prior[0]+1:
+                        p.drawLine(prior[1], pt)
+                    p.drawEllipse(pt, 1, 1)
+                    prior = i, pt
+                row = self._current()
+                if row:
+                    pt = self._project(row[2])
+                    p.setPen(pen("instrument.grid", 1, dashed=True))
+                    p.drawLine(center, pt)
+                    if self._lost or self._picked is not None:
+                        p.setPen(pen("instrument.draft", 2))
+                        p.drawEllipse(pt, 6, 6)
+                    else:
+                        vessel(p, pt, 10)
+                angle = 0 if self._config["north_up"] else -self._config["up_deg"]
+                north = face.topLeft()+QPointF(32, 32)
+                marker(p, north, angle+180, -4, 4, role="text.primary")
+                label(p, disc(polar(north, 18, angle), 10), self._text("north"), "text.primary", "sm")
+        else:
+            label(p, face, self._text("invalid" if self.data() else "empty"))
+        readout(self, p, cells[1], "radius", wide=wide)
+        for cell, caption, text in ((cells[0], self._text("anchor_distance"), self._distance()),
+                                    (cells[2], self._name("outside"), self._status())):
+            top = QRectF(cell.x(), cell.center().y()-23, cell.width(), 20)
+            label(p, top, caption, "text.secondary", "sm")
+            label(p, top.translated(0, 23), text, "instrument.actual" if not self._lost else "instrument.draft",
+                  "title.sm" if wide else "sm", weight="medium")
+        if self._current() and wide:
+            label(p, QRectF(face.left()+6, face.bottom()-28, face.width()-12, 24), self._stamp(),
+                  "text.secondary", "sm")
