@@ -466,7 +466,47 @@ def check_r14():
     print("[通过] R14 电子海图视口")
 
 
+def check_r15():
+    page = _create("R15")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    seen = []
+    view.cell_selected.connect(seen.append)
+    assert view.is_overscale() and view._warning()==view._text("map_overscale")
+    assert view._status()==view._text("map_partial")
+    base = view.data()
+    boxes = {key:rect for rect,key in view._boxes(view._layout()[0])}
+    QTest.mouseClick(view,Qt.LeftButton,pos=boxes[""].center().toPoint())
+    assert not seen
+    for _ in range(2):
+        QTest.mouseClick(view,Qt.LeftButton,pos=boxes["D-23"].center().toPoint())
+    assert seen==["D-23"] and view.data() is base and view._text("waiting") in view._warning()
+    lab.choices.setCurrentIndex(1)
+    assert view.data()["cell_id"]=="D-23" and not view.is_overscale() and not view._pending_cell
+    QTest.keyClick(view,Qt.Key_Return)
+    assert seen[-1]=="D-23" and view._details and not grab(view).isNull()
+    QTest.keyClick(view,Qt.Key_Escape)
+    QTest.keyClick(view,Qt.Key_Right)
+    QTest.keyClick(view,Qt.Key_Return)
+    assert seen[-1]=="D-24" and view.data()["cell_id"]=="D-23"
+    lab.choices.setCurrentIndex(3)
+    assert view._status()==view._text("no_chart") and not view._cells
+    lab.choices.setCurrentIndex(4)
+    assert view._status()==view._text("chart_removed")
+    view.set_data(dict(base)|{"compiled_scale":0,"cells":[["id"],[]]})
+    assert not view.is_overscale() and not view._cells and view._warning()==view._text("chart_scale_error")
+    lab.restore()
+    view.set_config(warn_overscale=False,show_revision=False)
+    assert view.is_overscale() and not view._warning()
+    delete(page)
+    print("[通过] R15 海图覆盖与版本")
+
+
 def main():
+    check_r15()
     check_r14()
     check_r10()
     check_r08()
