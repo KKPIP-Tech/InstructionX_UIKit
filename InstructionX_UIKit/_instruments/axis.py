@@ -65,3 +65,22 @@ class AxisSelection:
         if event.button() == Qt.LeftButton:
             self._inspect(event.position())
         super().mousePressEvent(event)
+
+
+class ColumnAxes(AxisSelection):
+    """宽屏三段式图形和读数共用命中列，窄屏依次转成行。"""
+
+    _header = 26
+    _footer = 46
+
+    def _wide(self):
+        return self.width() >= 420 and self.height() >= self._header+self._footer+122
+
+    def _rows(self):
+        if not self._wide():
+            return super()._rows()
+        pad = T("layout.inline.gap")
+        box = QRectF(self.rect()).adjusted(pad, self._header+pad, -pad, -self._footer)
+        n = len(self._order())
+        return {key: QRectF(box.x()+i*box.width()/n, box.y(), box.width()/n, box.height())
+                for i, key in enumerate(self._order())}

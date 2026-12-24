@@ -90,6 +90,7 @@ from .flight_instruments import CylinderTemperatures
 from .marine_instruments import KeelClearanceProfile
 from .marine_instruments import BerthApproach
 from .marine_instruments import PropellerPitch
+from .marine_instruments import ShaftPower
 from .alert import Alert
 from .marine_instruments import ManOverboardMarker
 from .flight_instruments import MachReadout

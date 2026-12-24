@@ -1685,3 +1685,23 @@ def propeller_pitch():
     view.set_config(limits=(-100, 100), positive="ahead", shaft_ids=("P1", "S2"))
     view.set_data(dict(shaft_id="P1", ordered=60, actual=46, unit="%", zero=0))
     return view
+
+
+def shaft_power():
+    """在同一轴号下核对转速、扭矩和实测功率，识别方向变化或单路数据缺失。
+
+    点击测点或用方向键切换聚焦读数，查看采样质量和时间。传感器离线时仅对应位置出现缺测。
+
+    各轴分别保留符号与量纲。缺一路数据时禁止自动补零或计算合计。
+    """
+    from datetime import datetime, timezone
+    from InstructionX_UIKit.components import Reading, ShaftPower
+
+    view = ShaftPower()
+    view.resize(618, 278)
+    stamp = datetime(2026, 6, 12, 14, 20, tzinfo=timezone.utc)
+    view.set_config(show_sign=True, torque_digits=1)
+    view.set_data(dict(shaft_id="S2", speed=Reading(120, source="RPM", sampled_at=stamp),
+                       torque=Reading(42.5, source="TQ", sampled_at=stamp),
+                       power=Reading(534, source="PWR", sampled_at=stamp)))
+    return view

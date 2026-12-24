@@ -14,7 +14,7 @@ from .._instruments.indexed import IndexedSelection, RecordRows
 from .._instruments.geo import coordinates, east_north
 from .._instruments.channels import finite, interval, member, sequence
 from .._instruments.vectors import DirectionView, vessel, vector
-from .._instruments.axis import AxisSelection
+from .._instruments.axis import AxisSelection, ColumnAxes
 from .._instruments.device import DeviceSelector
 from .._instruments.layers import DataLayer
 from .._instruments.sample_curve import SampleCurve
@@ -2608,3 +2608,93 @@ class PropellerPitch(DeviceSelector, DataInstrument):
         for i, key in enumerate(("ordered", "actual")):
             readout(self, p, boxes[i], key, caption=self._caption(key), wide=False,
                     role="instrument.actual" if i else "instrument.selected")
+
+
+class ShaftPower(ColumnAxes, DataInstrument):
+    """轴功率、扭矩和转速的分路实测值。检视一个测点不会补算其他通道。"""
+
+    channel_selected = Signal(str, arguments=["field"])
+    _title = "M25"
+    _fields = {"shaft_id": "str", "speed": "rpm?", "torque": "kn_m?", "power": "kw?"}
+    _defaults = {"show_sign": True, "torque_digits": 1}
+    _limits = {"torque_digits": (0, 4)}
+    _axes = ("speed", "torque", "power")
+    _preferred = (600, 280)
+    _minimum = (218, 204)
+
+    def _validate_config(self, options):
+        if type(options["torque_digits"]) is not int:
+            raise ValueError("扭矩小数位必须为整数")
+
+    def _selected_changed(self, key):
+        self.channel_selected.emit(key)
+
+    def _format(self, field):
+        v = self._value(field)
+        if field not in self._axes or v is None:
+            return super()._format(field)
+        sign = "+" if self._config["show_sign"] and v > 0 else ""
+        digits = self._config["torque_digits"]
+        value = f"{v:.{digits}f}" if field == "torque" else f"{v:g}"
+        return sign+value+" "+self._unit(field)
+
+    def _stamp(self, key):
+        reading = self._channels.readings[key]
+        meta = self.data().meta if self.data() is not None else None
+        source = reading.source or (meta.source if meta else "")
+        at = reading.sampled_at or (meta.sampled_at if meta else None)
+        when = at.isoformat(timespec="seconds") if at else self._text("blank")
+        return " · ".join(filter(None, (self._name(key), self._text(self.quality(key)), source, when)))
+
+    def _summary(self):
+        return self._stamp(self._selected)+" · "+super()._summary()
+
+    def _schematic(self, p, rows):
+        y = rows["speed"].center().y()-27
+        left, right = rows["speed"].center().x(), rows["power"].center().x()
+        p.setPen(pen("instrument.grid", 10))
+        p.drawLine(QPointF(left, y), QPointF(right, y))
+        for key, box in rows.items():
+            x = box.center().x()
+            known = self.quality(key) == "valid"
+            color = "instrument.actual" if known else "text.secondary"
+            p.setPen(pen(color, 2 if self._selected == key else 1, dashed=not known))
+            p.setBrush(ink("bg.elevated"))
+            if key == "speed":
+                p.drawRoundedRect(QRectF(x-38, y-10, 76, 26), 3, 3)
+                for i in range(4):
+                    p.drawRect(QRectF(x-34+i*18, y-18, 12, 14))
+            elif key == "torque":
+                for offset in (-24, 16):
+                    p.drawRect(QRectF(x+offset, y-12, 8, 24))
+                p.drawRoundedRect(QRectF(x-13, y-16, 26, 32), 4, 4)
+            else:
+                pos = QPointF(x, y)
+                for a in range(0, 360, 90):
+                    p.drawPolygon(QPolygonF([pos, polar(pos, 22, a), polar(pos, 26, a+30),
+                                             polar(pos, 17, a+50)]))
+                p.drawEllipse(disc(pos, 5))
+            p.setPen(pen(color, dashed=True))
+            p.drawLine(QPointF(x, y+26), QPointF(x, box.bottom()-56))
+
+    def _draw(self, p, area):
+        label(p, QRectF(8, 4, area.width()-16, self._header),
+              self._name("shaft_id")+"  "+self._format("shaft_id"), weight="semibold")
+        rows = self._rows()
+        wide = self._wide()
+        if wide:
+            self._schematic(p, rows)
+        for key, box in rows.items():
+            if wide:
+                box.setTop(box.bottom()-56)
+            readout(self, p, box.adjusted(2, 0, -2, 0), key, wide=False, selected=key == self._selected,
+                    role="instrument.actual" if self.quality(key) == "valid" else "text.secondary")
+        box = QRectF(8, area.bottom()-self._footer, area.width()-16, self._footer)
+        stamp = self._stamp(self._selected)
+        if area.width() >= 400:
+            label(p, box, stamp, "text.secondary", "sm")
+        else:
+            box.setHeight(box.height()/2)
+            name, _, time = stamp.rpartition(" · ")
+            label(p, box, name, "text.secondary", "sm")
+            label(p, box.translated(0, box.height()), time, "text.secondary", "sm")
