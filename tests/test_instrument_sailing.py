@@ -323,7 +323,46 @@ def check_m39():
     print("[通过] M39 起航线与到线时间差")
 
 
+def check_m40():
+    page = _create("M40")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    from datetime import timedelta
+    events = []
+    view.sample_selected.connect(events.append)
+    assert view.selected_index() == 90 and tuple(view._changes()) == (30, 60)
+    rows = view.data()["samples"]
+    QTest.mousePress(view, Qt.LeftButton, pos=view._plot().center().toPoint())
+    QTest.mouseMove(view, pos=view._plot().topLeft().toPoint())
+    QTest.mouseRelease(view, Qt.LeftButton, pos=view._plot().topLeft().toPoint())
+    assert 45 in events and events[-1] == 0
+    QTest.keyClick(view, Qt.Key_Right)
+    assert view.selected_index() == 1
+    extra = dict(rows[-1], at=rows[-1]["at"]+timedelta(minutes=1))
+    view.set_data(dict(samples=[*rows, extra], ref="T"))
+    assert view.selected_index() == 1 and view._pinned == rows[1]["at"] and len(view._all) == 92
+    view.set_data(dict(samples=[*rows[1:], extra], ref="T"))
+    assert view.selected_index() == 0
+    QTest.keyClick(view, Qt.Key_End)
+    assert view.selected_index() == 90 and not view._pinned and view._all[90][3] == extra["at"]
+    lab.choices.setCurrentIndex(1)
+    assert view._points[2][1]-view._points[1][1] == 2
+    assert view._difference() == 3 and not tuple(view._changes())
+    lab.choices.setCurrentIndex(2)
+    assert view._points[45][1] is None and tuple(view._changes()) == (30, 60)
+    view.set_config(window_min=1, show_tacks=False)
+    assert len(view._points) == 7
+    view.set_data(dict(samples=[dict(rows[-1], wind=Reading(11, reference="T"))], ref="M"))
+    assert view._difference() is None and not grab(view).isNull()
+    delete(page)
+    print("[通过] M40 风向摆动与换舷记录")
+
+
 def main():
+    check_m40()
     check_m39()
     check_m38()
     check_m37()
