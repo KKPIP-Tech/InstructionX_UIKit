@@ -154,35 +154,7 @@ class RudderAngle(DataInstrument):
         flag = "↑ " if abs(value) > limit else ""
         return f"{flag}{side} {abs(value):g}{self._unit(field)}"
 
-    def _draw(self, p, area):
-        tab = self._tab()
-        p.setPen(pen("instrument.actual"))
-        p.setBrush(ink("instrument.actual", .09))
-        p.drawRoundedRect(tab, T("radius.md"), T("radius.md"))
-        label(p, tab, self._name("rudder_id") + " " + self._format("rudder_id"),
-              "instrument.actual", "sm", weight="medium")
-        fields = ("actual", "ordered") if self._config["show_order"] else ("actual",)
-        if area.height() < 96 and area.width() >= 360:
-            width = (area.width()-tab.right()) / len(fields)
-            for i, field in enumerate(fields):
-                box = QRectF(tab.right()+i*width, 0, width, area.height())
-                readout(self, p, box, field, wide=False,
-                        role="instrument.selected" if i else "instrument.actual")
-            return
-        compact = area.width() < 320 or area.height() < tab.bottom() + 130
-        if compact:
-            h = (area.height() - tab.bottom() - 4) / 2
-            for i, field in enumerate(fields):
-                box = QRectF(12, tab.bottom() + 2 + i*h, area.width() - 24, h)
-                label(p, box, self._name(field), "text.secondary", "sm", align=Qt.AlignLeft)
-                value = self._format(field) if self.quality(field) == "valid" else self._text(self.quality(field))
-                role = "instrument.actual" if not i else "instrument.selected"
-                label(p, box, value, role, "lg", align=Qt.AlignRight, weight="medium")
-            return
-        left, right = self._config["port_limit"], self._config["starboard_limit"]
-        center = area.center().x()
-        half = center - 22
-        y = (area.height() + tab.bottom() - 56) / 2
+    def _scale_marks(self, p, tab, center, half, y, left, right):
         p.setPen(pen("instrument.grid"))
         p.drawLine(QPointF(center-half, y), QPointF(center+half, y))
         for direction, limit, key in ((-1, left, "port"), (1, right, "starboard")):
@@ -204,6 +176,39 @@ class RudderAngle(DataInstrument):
         p.setPen(pen("text.primary", 2))
         p.drawLine(QPointF(center, y - 18), QPointF(center, y + 12))
         label(p, QRectF(center - 14, y + 18, 28, 20), "0", "text.secondary", "xs")
+
+    def _draw(self, p, area):
+        tab = self._tab()
+        left, right = self._config["port_limit"], self._config["starboard_limit"]
+        center = area.center().x()
+        half = center - 22
+        y = (area.height() + tab.bottom() - 56) / 2
+        compact = area.width() < 320 or area.height() < tab.bottom() + 130
+        if not compact:
+            self._static.base(p, self, (left, right, tab),
+                              lambda q: self._scale_marks(q, tab, center, half, y, left, right))
+        p.setPen(pen("instrument.actual"))
+        p.setBrush(ink("instrument.actual", .09))
+        p.drawRoundedRect(tab, T("radius.md"), T("radius.md"))
+        label(p, tab, self._name("rudder_id") + " " + self._format("rudder_id"),
+              "instrument.actual", "sm", weight="medium")
+        fields = ("actual", "ordered") if self._config["show_order"] else ("actual",)
+        if area.height() < 96 and area.width() >= 360:
+            width = (area.width()-tab.right()) / len(fields)
+            for i, field in enumerate(fields):
+                box = QRectF(tab.right()+i*width, 0, width, area.height())
+                readout(self, p, box, field, wide=False,
+                        role="instrument.selected" if i else "instrument.actual")
+            return
+        if compact:
+            h = (area.height() - tab.bottom() - 4) / 2
+            for i, field in enumerate(fields):
+                box = QRectF(12, tab.bottom() + 2 + i*h, area.width() - 24, h)
+                label(p, box, self._name(field), "text.secondary", "sm", align=Qt.AlignLeft)
+                value = self._format(field) if self.quality(field) == "valid" else self._text(self.quality(field))
+                role = "instrument.actual" if not i else "instrument.selected"
+                label(p, box, value, role, "lg", align=Qt.AlignRight, weight="medium")
+            return
         for i, field in enumerate(fields):
             value = self._value(field)
             role = "instrument.selected" if i else "instrument.actual"
@@ -374,6 +379,19 @@ class RateOfTurn(DataInstrument):
             return
         super().mouseReleaseEvent(event)
 
+    def _scale_marks(self, p, center, r):
+        arc(p, center, r, -74, 148, "instrument.grid")
+        upper, step = self._config["limit"], self._config["major_step"]
+        count = int(upper / step)
+        for i in range(-count*5, count*5+1):
+            a = 74*i*step/(5*upper)
+            length = r * (.1 if not i%5 else .04)
+            p.setPen(pen("text.secondary", 1.6 if not i%5 else 1))
+            p.drawLine(polar(center, r, a), polar(center, r-length, a))
+            if i % (5*max(1, int(count*26/r)+1)) == 0:
+                pt = polar(center, r*.76, a)
+                label(p, QRectF(pt.x()-18, pt.y()-10, 36, 20), f"{abs(i*step/5):g}", scale="sm")
+
     def _draw(self, p, area):
         if area.height() < 124:
             fields = (("rate_of_turn", self._name("rate_of_turn")), ("derived", self._text("source")))
@@ -385,17 +403,7 @@ class RateOfTurn(DataInstrument):
         r = min(face.width()*.43, face.height()*.76)
         center = QPointF(face.center().x(), face.center().y() + r*.4)
         if r > 8:
-            arc(p, center, r, -74, 148, "instrument.grid")
-            upper, step = self._config["limit"], self._config["major_step"]
-            count = int(upper / step)
-            for i in range(-count*5, count*5+1):
-                a = 74*i*step/(5*upper)
-                length = r * (.1 if not i%5 else .04)
-                p.setPen(pen("text.secondary", 1.6 if not i%5 else 1))
-                p.drawLine(polar(center, r, a), polar(center, r-length, a))
-                if i % (5*max(1, int(count*26/r)+1)) == 0:
-                    pt = polar(center, r*.76, a)
-                    label(p, QRectF(pt.x()-18, pt.y()-10, 36, 20), f"{abs(i*step/5):g}", scale="sm")
+            self._static.base(p, self, (center, r), lambda painter: self._scale_marks(painter, center, r))
             angle = self._angle()
             if angle is not None:
                 arc(p, center, r+6, 0, angle, "instrument.actual", 3)
