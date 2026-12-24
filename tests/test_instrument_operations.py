@@ -140,7 +140,61 @@ def check_b05():
     print("[通过] B05 多功能显示 MFD")
 
 
+def check_b07():
+    page = _create("B07")
+    page.resize(820, 640)
+    page.show()
+    QApplication.processEvents()
+    lab = page.instrument_lab
+    view = lab.view
+    events = []
+    view.draft_submitted.connect(lambda *args: events.append(args))
+    initial = view.frame()
+    editor = view._editor
+    editor.selectAll()
+    QTest.keyClicks(editor, "FIR")
+    assert view.draft() == "FIR" and initial["rows"][-1]["left"] == "LUMEN"
+    QTest.keyClick(editor, Qt.Key_Escape)
+    assert view.draft() is None and editor.text() == "LUMEN" and view.frame() is initial
+    row = view._boxes()["L2"]
+    QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(int(row.right()-10), int(row.center().y())))
+    assert view.selected_field() == "right" and view.selected_id() == "L2"
+    editor.selectAll()
+    QTest.keyClicks(editor, "230")
+    QTest.keyClick(editor, Qt.Key_Return)
+    QTest.keyClick(view, Qt.Key_Return)
+    assert events == [("L2", "230", 12)] and view.frame() is initial
+    token = view.request_id()
+    view.select_field("L3")
+    assert view.selected_id() == "L2"
+    assert not view.resolve_request(token, "applied", dict(initial, revision=13))
+    lab.host.buttons["rejected"].click()
+    assert view.edit_state() == "rejected" and view.frame() is initial
+    view.edit("240")
+    view.submit()
+    assert not view.resolve_request(token, "rejected")
+    lab.host.buttons["accepted"].click()
+    assert view.edit_state() == "accepted" and view.frame() is initial and editor.isReadOnly()
+    lab.host.buttons["applied"].click()
+    assert view.frame()["rows"][1]["right"] == "240" and view.frame()["revision"] == 13
+    assert view.frame()["rows"][1]["left"] == "NEXAL" and view.edit_state() == "applied"
+    view.edit("250")
+    view.submit()
+    old = view.request_id()
+    view.set_frame(dict(view.frame(), revision=15))
+    assert view.edit_state() == "conflict" and not view.resolve_request(old, "accepted")
+    view.set_config(read_only=True, row_count=2)
+    view.edit("300")
+    view.submit()
+    assert not view.request_id() and len(view._boxes()) <= 2
+    lab.choices.setCurrentIndex(2)
+    assert editor.isReadOnly() and not grab(view).isNull()
+    delete(page)
+    print("[通过] B07 飞行管理显示与操作面板")
+
+
 def main():
+    check_b07()
     check_b05()
     check_b09()
 
