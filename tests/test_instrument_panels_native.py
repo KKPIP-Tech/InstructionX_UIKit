@@ -85,7 +85,8 @@ def check(app, code):
     passive(panel)
     panel.setWindowFlag(Qt.FramelessWindowHint)
     panel.setWindowFlag(Qt.WindowStaysOnBottomHint)
-    panel.set_reduced_motion(True)
+    if hasattr(panel, "set_reduced_motion"):
+        panel.set_reduced_motion(True)
     try:
         screens = app.screens()
         sizes = ((1181, 724), (1043, 665), (1372, 833))
@@ -102,7 +103,7 @@ def check(app, code):
             load.send(load.payload(i*140+84))
             current = compare(panel)
             assert (current != before).sum() > 100
-            if code != "B03":
+            if code in ("B01", "B02"):
                 part = panel.instrument("attitude")
                 frame = dict(panel.frame())
                 panel.reset_stream()
@@ -116,7 +117,7 @@ def check(app, code):
                 compare(panel)
                 panel.set_frame(frame)
                 compare(panel)
-            panel.resize(492, 329)
+            panel.resize(492, 329 if code != "B08" else 310)
             compact = read(panel)
             assert panel._compact() and panel._panel_surface.isHidden()
             assert (compact != ink("bg.base").rgb()).sum() > 500
@@ -152,6 +153,25 @@ def check(app, code):
             assert panel._inspecting
             compare(panel)
             QTest.keyClick(panel, Qt.Key_Escape)
+            compare(panel)
+        elif code == "B08":
+            target = None
+            load.verify(364)
+            assert panel.selected_engine() and panel.selected_alert()
+            for key, field in ((Qt.Key_Space, "_open_engine"), (Qt.Key_Return, "_open_event")):
+                before = compare(panel)
+                QTest.keyClick(panel, key)
+                assert getattr(panel, field) and (before != compare(panel)).any()
+                QTest.keyClick(panel, Qt.Key_Escape)
+                assert not getattr(panel, field)
+                compare(panel)
+        elif code == "B14":
+            target = None
+            active = panel.selected_axis()
+            before = compare(panel)
+            QTest.keyClick(panel, Qt.Key_Down)
+            assert panel.selected_axis() != active and (before != compare(panel)).any()
+            QTest.keyClick(panel, Qt.Key_Plus)
             compare(panel)
         else:
             target = None
@@ -193,7 +213,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     with checked_callbacks():
-        for code in ("B01", "B02", "B03"):
+        for code in ("B01", "B02", "B03", "B08", "B14"):
             check(app, code)
         with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND="raster"):
             panel = Load("B01").view
