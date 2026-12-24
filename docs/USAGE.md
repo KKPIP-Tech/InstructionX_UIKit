@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、70 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、71 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -13,6 +13,7 @@
   - [4.1 输入与按钮](#41-输入与按钮)
   - [4.2 数据展示](#42-数据展示)
   - [4.3 导航与反馈](#43-导航与反馈)
+  - [4.4 飞行与航行仪表](#44-飞行与航行仪表)
 - [5. 布局用法](#5-布局用法)
 - [6. 动画用法](#6-动画用法)
 - [7. 图表用法（InstructionX_UIKit.charts 原生引擎）](#7-图表用法instructionx_uikitcharts-原生引擎)
@@ -63,7 +64,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 15 类、108 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 16 类、109 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -1320,6 +1321,36 @@ button = IconButton(text="+", accessible_name="新增项目")
 set_accessible(button, description="创建一个由宿主提供的新项目")
 print(accessibility_state(button))
 ```
+
+### 4.4 飞行与航行仪表
+
+在手册「飞行与航行仪表」中按条目编号、中文标题或类名检索。示例只使用离线输入。组件本身不采集、不发射、不判断风险，不提供设备控制服务。
+
+```python
+from InstructionX_UIKit.components import Attitude, Reading
+
+view = Attitude()
+view.set_config(ladder_step=5, show_bank_scale=True)
+view.set_texts(title="Attitude", pitch="Pitch", roll="Bank", stale="Expired")
+view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
+               "roll": Reading(15, "deg", source="AHRS", channel="r", ttl_s=2)})
+```
+
+- 在 GUI 线程调用。每次发布完整替换。传入 `None` 清空，保留选项。配置先整体验证，未知键抛出 `TypeError`，范围错误抛出 `ValueError`。
+- 字段后缀 `?` 表示可缺省，`[]` 表示有序数组，`point` 是纬度、经度。裸值按字段单位解释。使用 `Reading(value, unit, reference, source, channel, session, sequence, sampled_at, received_at, ttl_s, quality, reason)` 分别指定单位、基准、来源和质量。静态读数可以省略时序。源端 `sampled_at` 必须带时区。接收时间使用同一单调时钟，不能直接相减。
+- 可传字典或不可变 `DataMap`。其他输入载体为 `EchoFrame`、`TargetBatch`、`ViewState`、`FlightFrame`、`VesselFrame` 和 `PanelFrame`。用 `meta=FrameMeta(source=..., session=..., sequence=..., ttl_s=...)` 指定整帧时序。整帧和分路分别到期，历史样本可通过对应读取方法查看。
+- 每个组件支持 `clock=` 注入秒时钟、`refresh_data()` 重算、`quality(field)` 查询。状态为 `valid`、`missing`、`suspect`、`stale`、`invalid`。重连前调用 `activate_session(source, session, channel="")`，分路未指定通道时用字段名。旧包不重置时效。只有开始全新流或回放跳转时调用 `reset_stream()` 清除排序历史。
+- 界面文案通过全局 `instrument.*` 翻译目录或实例 `set_texts({...})` 替换。字段名、`title`、`unit.字段名` 与质量状态可单独设为空串。无参数调用恢复默认文案。只读表支持 Tab 聚焦、回车查看详情、上下选择字段、Esc 返回和复制读数。
+
+#### Attitude · 姿态仪（A02）
+
+借固定机身参照和可转动的地平线，判断机头俯仰与左右坡度。
+
+- 使用 `set_data(DataMap)` 发布 `pitch:deg, roll:deg`。
+- 用 `set_config(ladder_step=5, show_bank_scale=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时读屏依次报告抬头或低头、左右坡度和有效性。拖动仪面不改变姿态。
+
+右坡度时地平线逆时针转。单轴失效时撤下姿态背景。
 
 ## 5. 布局用法
 

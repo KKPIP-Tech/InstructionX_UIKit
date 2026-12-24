@@ -1,0 +1,57 @@
+# -*- coding: utf-8 -*-
+"""飞行与航行仪表手册索引。页面实例与演示数据延迟到打开条目时创建。"""
+
+from functools import partial
+
+from InstructionX_UIKit import components
+
+
+_DOMAINS = {
+    "A": ("aviation", "飞行仪表"),
+    "M": ("marine", "航行仪表"),
+    "R": ("situation", "雷达与态势"),
+    "C": ("instruments_common", "控制与状态"),
+    "B": ("instruments_panels", "组合仪表"),
+}
+
+# 稳定编号、页面键、公开名称、中文标题、配套条目。
+_ENTRIES = {
+    "A02": ("attitude", "Attitude", "姿态仪", ("B01", "B02")),
+}
+
+
+def _create(code):
+    from .page import create_page
+    key, name, title, _ = _ENTRIES[code]
+    return create_page(code, key, name, title)
+
+
+def related_keys(key):
+    for page, _, _, related in _ENTRIES.values():
+        if page == key:
+            return [_ENTRIES[other][0] for other in related if other in _ENTRIES]
+    return []
+
+
+def supporting_types(key):
+    """通用读数的完整定义在姿态仪中提供，避免同一类型产生上百个搜索结果。"""
+    if key == "attitude":
+        return (components.Reading, components.FrameMeta, components.DataMap,
+                components.EchoFrame, components.FlightFrame, components.VesselFrame,
+                components.PanelFrame, components.TargetBatch, components.ViewState)
+    return ()
+
+
+INSTRUMENT_CLASSES = {key: name for key, name, _, _ in _ENTRIES.values()}
+INSTRUMENT_ALIASES = {row[0]: (code,) for code, row in _ENTRIES.items()}
+
+
+def _sections():
+    for prefix, (section, heading) in _DOMAINS.items():
+        pages = [(key, name + " " + title, partial(_create, code))
+                 for code, (key, name, title, _) in sorted(_ENTRIES.items()) if code.startswith(prefix)]
+        if pages:
+            yield section, heading, pages
+
+
+INSTRUMENT_SECTIONS = tuple(_sections())

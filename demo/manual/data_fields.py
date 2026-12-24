@@ -29,7 +29,22 @@ _COMMON = {
 }
 
 
+_TIMING = {
+    "source": "提供读数的设备或服务标识。",
+    "channel": "同一来源下的独立通道，单字段默认按字段名分路。",
+    "session": "活动会话标识，重连时通过 activate_session 显式切换。",
+    "sequence": "从零开始的单调序号。同一通道不接受重复包或旧包。",
+    "sampled_at": "带时区的源端采集时刻，用于显示与对照。",
+    "received_at": "单调时钟上的本地接收秒数。有有效期的输入可由控件补齐。",
+    "ttl_s": "有效时长，单位为秒。达到截止时刻即过期。",
+    "quality": "读数质量，可用 valid、missing、suspect、stale 或 invalid。",
+    "reason": "宿主给出的异常说明，保留原文。",
+}
+
 _FIELDS = {
+    "FrameMeta": _TIMING,
+    "Reading": {**_TIMING, "value": "原始显示值，None 表示缺测。",
+                "unit": "物理单位，裸数值按字段约定解释。", "reference": "方向、高度等物理量的基准。"},
     "Attachment": {
         "attachment_id": "附件的非空唯一标识。用它将点击和移除事件关联到应用中的资源。",
         "name": "非空附件名称，用于紧凑显示和缺少自定义标题时的回退。",

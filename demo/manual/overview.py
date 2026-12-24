@@ -244,7 +244,7 @@ class Overview(Document):
         for heading, names in (
             ("入门与主题", ("tokens", "basic_widgets")),
             ("常用组件", ("actions", "inputs", "navigation", "display", "feedback", "overlays")),
-            ("数据与高级组件", ("data_views", "advanced")),
+            ("数据与高级组件", ("data_views", "advanced", "flight_instruments")),
             ("布局与动画", ("layouts", "anim_property", "anim_painted")),
             ("桌面与集成", ("workspaces", "desktop")),
         ):
@@ -281,7 +281,7 @@ class TopicIndex(Document):
             rows = _Rows(self.paper, [
                 (t.key, t.name or t.title, t.summary, "", t.title if t.name else "")
                 for t in items
-            ], paired=group.key == "advanced")
+            ], paired=group.key in {"advanced", "flight_instruments"})
             rows.requested.connect(self.navigate_requested)
             self.body.addWidget(rows)
         for topic in group.topics:

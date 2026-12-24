@@ -131,7 +131,7 @@ class Instrument(QWidget):
         return self._text("title", self._text(self._title))
 
     def _unit(self, field):
-        unit = self._channels.readings[field].unit or unit_name(self._fields[field].rstrip("?"))
+        unit = unit_name(self._fields[field].rstrip("?")) or self._channels.readings[field].unit
         return self._text("unit." + field, self._text("unit." + unit, unit))
 
     def _retranslate(self):

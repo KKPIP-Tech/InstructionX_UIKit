@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "instrument.A02": ("姿态仪", "Attitude"),
+    "instrument.A02.pitch": ("俯仰", "Pitch"),
+    "instrument.A02.roll": ("滚转", "Roll"),
+    "instrument.pitch_up": ("抬头", "Nose up"),
+    "instrument.pitch_down": ("低头", "Nose down"),
+    "instrument.level": ("平飞", "Level"),
+    "instrument.bank_left": ("左坡度", "Left bank"),
+    "instrument.bank_right": ("右坡度", "Right bank"),
     "instrument.title": ("仪表", "Instrument"),
     "instrument.valid": ("有效", "Valid"),
     "instrument.missing": ("未接入", "Missing"),

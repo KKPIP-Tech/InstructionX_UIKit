@@ -32,9 +32,11 @@ from . import (
     workspaces,
 )
 from ..manual.examples import lessons
+from ..instruments.catalog import INSTRUMENT_CLASSES, INSTRUMENT_SECTIONS
 
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
+    **INSTRUMENT_CLASSES,
     "dot_flow": "DotFlow",
     "attachment_composer": "AttachmentComposer",
     "trace_waterfall": "TraceWaterfall",
@@ -187,6 +189,9 @@ NAV = [
         ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
     ]),
     ("advanced", "高级组件", [page for _, _, pages in ADVANCED_SECTIONS for page in pages]),
+    ("flight_instruments", "飞行与航行仪表", [
+        page for _, _, pages in INSTRUMENT_SECTIONS for page in pages
+    ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
     ("anim_property", "属性动画", [
         ("anim_property", "属性动画（28）", anim_property.create_page),
