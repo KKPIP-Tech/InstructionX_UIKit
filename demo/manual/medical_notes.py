@@ -678,3 +678,21 @@ FIELDS["VendorDictionary"] = {
 FIELDS["VendorIdentity"] = {
     "namespace":"厂商命名空间。","model":"设备型号。","firmware":"固件版本。","edition":"格式版次。",
 }
+
+NOTES["CurvedReformatView"] = {
+    **VIEW,
+    "path_changed": "返回更新后的路径、修订和截面世界坐标。",
+    "position_changed": "同步所选截面、弧长、原始位置和对应体素。",
+    "locate_requested": "宿主据此打开原图或联动其他已配准视口。",
+    "location_rejected": "接收到不可定位的输入时给出原因代码。",
+}
+
+FIELDS["ArchPath"] = {
+    "ref": "所绑定体数据的完整引用和来源代次。",
+    "points": "路径平面内按行进方向排列的世界控制点。",
+    "up": "朝展开图上方的世界单位向量，垂直于路径平面。",
+    "revision": "路径修订号，与体数据修订分别核对。",
+    "distances": "每个控制点的累计弧长。",
+    "normals": "各控制点处连续插值的截面横轴。",
+}
+NOTES["ArchPath"] = {"length": "以体数据的校准空间单位表示的总弧长。"}

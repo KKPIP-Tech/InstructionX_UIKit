@@ -4758,3 +4758,86 @@ def medical_vendor(parent=None, *,root=None):
     cancel_button.clicked.connect(revoke)
     page.layout().itemAt(1).layout().addWidget(cancel_button)
     return page
+
+
+def medical_curved(parent=None, *, root=None):
+    """沿宿主给出的控制点展开已标定的规则体，并同步相邻截面。
+
+    在路径编辑模式下拖动控制点，或用方向键选点、Ctrl 加方向键微调。滚轮切换截面，单击展开图改变高度。
+
+    点击定位到原图查看原空间十字线。路径与显示窗由 Demo 指定，仅用于演示几何关系。
+    """
+    import numpy as np
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QDialog, QVBoxLayout
+    from InstructionX_UIKit.medical import ArchPath, CrosshairLayer, CurvedReformatView, MprView
+
+    class View(CurvedReformatView):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.set_texts({"archRoute":"重建路径", "archUnfold":"曲面展开"})
+            self.locate_requested.connect(self.original)
+            self.dialog = None
+
+        def release(self):
+            if self.dialog is not None:
+                self.dialog.close()
+                self.dialog = None
+            self.clear()
+
+        def original(self, state):
+            if state["ref"] != self.volume.ref or state["revision"] != self.path.revision:
+                return
+            if self.dialog is not None:
+                self.dialog.close()
+            dlg = self.dialog = QDialog(self)
+            dlg.setAttribute(Qt.WA_DeleteOnClose)
+            dlg.setWindowTitle("原图定位  ·  " + " / ".join(str(i) for i in state["voxel"]))
+            layout = QVBoxLayout(dlg)
+            self.source_view = MprView(dlg, layout="linked")
+            layout.addWidget(self.source_view)
+            CrosshairLayer(self.source_view, mode="snap")
+            self.source_view.set_document(self.volume)
+            self.source_view.set_window(*self.display_window)
+            self.source_view.set_position(state["voxel"], space="index")
+            dlg.finished.connect(self.closed)
+            dlg.resize(900, 564)
+            dlg.open()
+
+        def closed(self, result):
+            self.dialog = None
+            self.source_view = None
+
+    def load(source, token, cancel):
+        volume = _dicom_volume(source, token, cancel)
+        nz,ny,nx = volume.voxels.shape
+        if token.source_id == "shark":
+            points = np.array([[.26,.55],[.3,.46],[.41,.395],[.54,.395],[.65,.46],[.7,.55]])
+            z = 49
+            window = (130,650)
+        else:
+            points = np.array([[.18,.71],[.23,.4],[.38,.23],[.62,.23],[.77,.4],[.82,.71]])
+            z = (nz-1)//2
+            low,high = np.percentile(volume.voxels[z], (.2,99.9))*volume.slope+volume.intercept
+            window = ((low+high)*.5,max(1.,abs(high-low)))
+        coords = np.column_stack((points*[nx-1,ny-1], np.full(len(points),z)))
+        geo = volume.geometry
+        up = np.cross(geo.affine[:3,0],geo.affine[:3,1])
+        if up@geo.affine[:3,2] < 0:
+            up = -up
+        path = ArchPath(volume.ref,geo.to_world(coords),up,0)
+        return volume,path,window
+
+    def apply(view, data):
+        view.release()
+        if not data:
+            return
+        volume,path,window = data
+        view.display_window = window
+        view.set_document(volume,path,fractions=(np.arange(14)+.5)/14,visible=5,selected=8,
+                          height=path.length*.27,span=path.length*.19,thickness=0.,projection="plane",
+                          window=window,title="CT" if volume.ref.token.source_id == "shark" else "DICOM")
+        return "滚轮切换截面，选择路径编辑后可拖动控制点。路径仅为示意。"
+
+    return _file_example(parent, View, load, apply, directory=True, gpu=True,
+                         prompt="选择 DICOM 目录", sample=_ct_samples(root))

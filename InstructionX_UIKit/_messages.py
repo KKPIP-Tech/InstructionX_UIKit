@@ -2,6 +2,22 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.archTitle": ("曲面重建", "Curved reformat"),
+    "medical.archRoute": ("路径", "Path"),
+    "medical.archEdit": ("路径编辑", "Edit path"),
+    "medical.archFlat": ("展开", "Unfold"),
+    "medical.archCuts": ("横断面", "Sections"),
+    "medical.archSlice": ("层 {value}", "Slice {value}"),
+    "medical.archUnfold": ("曲面展开", "Unfolded view"),
+    "medical.archNeighbors": ("相邻横断面", "Adjacent sections"),
+    "medical.archPosition": ("截面位置", "Position"),
+    "medical.archLabel": ("截面 {value}", "Slice {value}"),
+    "medical.archNumber": ("截面 {value}", "Section {value}"),
+    "medical.archControls": ("{count} 个控制点", "{count} controls"),
+    "medical.archThickness": ("厚度 {value} {unit}", "Slab {value} {unit}"),
+    "medical.archLocate": ("定位到原图", "Locate source"),
+    "medical.archBlocked": ("无法唯一定位", "No unique location"),
+    "medical.archSmall": ("放大以查看截面", "Enlarge to see sections"),
     "medical.vfTitle": ("厂商字段对照", "Vendor field comparison"),
     "medical.vfAll": ("全部字段", "All fields"),
     "medical.vfMapped": ("已映射", "Mapped"),

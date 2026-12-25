@@ -41,6 +41,7 @@ ENTRIES = {
     "X04": ("FhirResourceView", "fhir", ""),
     "X05": ("Wst846MessageView", "wst", ""),
     "X06": ("VendorFieldView", "vendor", ""),
+    "V05": ("CurvedReformatView", "curved", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 
