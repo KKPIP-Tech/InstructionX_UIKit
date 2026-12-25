@@ -2711,3 +2711,229 @@ def medical_fusion(parent=None, *, root=None):
 
     return _file_example(parent, Panel, _pair_inputs, Panel.install, directory=True,
                          prompt="选择双体目录", sample=_mesoscale(root))
+
+
+def _tooth_masks(source, token, cancel):
+    """原片与无损标注逐像素核对，只在相同发布版本或宿主明确指定的图像对上使用。"""
+    from io import BytesIO
+    from zipfile import ZipFile
+    import numpy as np
+    from InstructionX_UIKit.medical import (
+        SourceSet, FrameRef, Segment, Segmentation, DocumentRef, read_photo,
+    )
+
+    if token.source_id == "denpar":
+        with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
+            files = {"image.jpg": archive.read("Dataset/Training/Images/503.jpg")}
+            for i in range(1, 6):
+                name = f"mask{i}.png"
+                files[name] = archive.read("Dataset/Training/Masks (Tooth-wise)/503/"+name)
+        source = SourceSet(files)
+    names = [key for key in ("image.jpg", "image.png") if key in source.names]
+    if len(names) != 1:
+        raise ValueError("请选择有且仅有一个原片的目录")
+    frame = read_photo(source, token, key="image", name=names[0], cancel=cancel)
+    shape = frame.pixels.shape[:2]
+    source.limits.product(*shape, itemsize=4)
+    labels = np.zeros(shape, np.uint8)
+    segments = []
+    for i in range(1, 6):
+        key = f"mask{i}.png"
+        if key not in source.names:
+            continue
+        plane = read_photo(source, token, key=key, name=key, cancel=cancel)
+        a = plane.pixels
+        if (a.shape != shape or plane.dimensions["lossy"] or
+                not np.all((a == 0) | (a == 255)) or np.any((a > 0) & (labels > 0))):
+            raise ValueError("需要与影像同向等大且互不重叠的二值掩膜")
+        labels[a > 0] = i
+        segments.append(Segment(i, f"掩膜 {i:02}"))
+    mask = FrameRef(DocumentRef(token, "labels"), labels)
+    return frame, Segmentation(mask, tuple(segments), pixel_reference=frame.ref)
+
+
+def medical_segmentation(parent=None, *, root=None):
+    """在单张牙片上查看原作者的五个逐牙掩膜，可选择分段、填充、轮廓和局部笔刷。
+
+    复选框控制显隐，按钮选择编辑目标。拖动落笔，Ctrl+Z 撤销。画笔直径按屏幕逻辑像素，写入在原图的像素坐标中进行。
+
+    所有修改都留在内存。可选择自行核对的同网格目录，提供一份 image.jpg 或 image.png 和一到五份编号 mask1.png 至 mask5.png 的单通道二值掩膜，前景为 255。
+    """
+    from PySide6.QtCore import QSignalBlocker
+    from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QBoxLayout
+    from InstructionX_UIKit.components import (
+        Button, SegmentedControl, Slider, CheckBox, ColorPicker,
+    )
+    from InstructionX_UIKit.medical import ImageViewport, SegmentationLayer
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    class Panel(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.original = None
+            self.groups = []
+            self.controls = []
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            top = QHBoxLayout()
+            body.addLayout(top)
+            self.head = QLabel("分割与轮廓", self)
+            set_font(self.head, "title.md", "bold")
+            top.addWidget(self.head)
+            self.status = QLabel(self)
+            set_property(self.status, "role", "secondary")
+            top.addWidget(self.status)
+            top.addStretch()
+            self.style = SegmentedControl(["填充", "轮廓", "填充与轮廓"], current=2, parent=self, size="sm")
+            top.addWidget(self.style)
+            self.reset = Button("复位", size="sm", parent=self)
+            top.addWidget(self.reset)
+            self.content = QHBoxLayout()
+            self.content.setSpacing(T("layout.inline.gap"))
+            body.addLayout(self.content, 1)
+            self.image = ImageViewport(self, controls=False)
+            self.image.set_interpolation(True)
+            self.content.addWidget(self.image, 1)
+            self.layer = SegmentationLayer(self.image)
+            self.layer.mask_patch_created.connect(self.edited)
+            self.layer.edit_rejected.connect(self.failed)
+            self.panel = QWidget(self)
+            self.content.addWidget(self.panel)
+            bar = QVBoxLayout(self.panel)
+            gap = T("layout.inline.gap")
+            bar.setContentsMargins(gap, gap, gap, gap)
+            bar.setSpacing(gap)
+            self.counter = QLabel(self.panel)
+            set_font(self.counter, "md", "semibold")
+            bar.addWidget(self.counter)
+            for _ in range(5):
+                group = QWidget(self.panel)
+                row = QHBoxLayout(group)
+                row.setContentsMargins(0, 0, 0, 0)
+                check = CheckBox(checked=True, parent=group, size="sm")
+                color = ColorPicker(T("color.primary"), size="sm", parent=group, show_text=False)
+                button = Button(parent=group, size="sm")
+                row.addWidget(check)
+                row.addWidget(color)
+                row.addWidget(button, 1)
+                self.groups.append(group)
+                self.controls.append((check, color, button))
+                button.clicked.connect(self.select)
+                check.toggled.connect(self.toggle)
+                color.colorChanged.connect(self.update_color)
+                bar.addWidget(group)
+            bar.addStretch()
+            self.alpha_text = QLabel(self.panel)
+            self.alpha = Slider(value=43, parent=self.panel)
+            self.alpha.setAccessibleName("填充不透明度")
+            bar.addWidget(self.alpha_text)
+            bar.addWidget(self.alpha)
+            self.tools = SegmentedControl(["画笔", "擦除", "仅查看"], current=2, size="sm", parent=self.panel)
+            bar.addWidget(self.tools)
+            self.size_text = QLabel(self.panel)
+            self.brush = Slider(minimum=2, maximum=144, value=36, parent=self.panel)
+            self.brush.setAccessibleName("笔刷直径")
+            bar.addWidget(self.size_text)
+            bar.addWidget(self.brush)
+            buttons = QHBoxLayout()
+            bar.addLayout(buttons)
+            self.undo, self.redo = (Button(t, size="sm", parent=self.panel) for t in ("撤销", "重做"))
+            buttons.addWidget(self.undo)
+            buttons.addWidget(self.redo)
+            self.undo.clicked.connect(self.layer.undo)
+            self.redo.clicked.connect(self.layer.redo)
+            self.style.currentChanged.connect(self.display)
+            self.tools.currentChanged.connect(self.tool)
+            self.brush.valueChanged.connect(self.tool)
+            self.alpha.valueChanged.connect(self.display)
+            self.reset.clicked.connect(self.restore)
+            self.install(None)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            width = self.width()
+            self.head.setVisible(width >= 454)
+            self.status.setVisible(width >= 616)
+            self.content.setDirection(QBoxLayout.TopToBottom if width < 580 else QBoxLayout.LeftToRight)
+            self.panel.setMinimumWidth(0 if width < 580 else 248)
+
+        def install(self, data):
+            self.original = data
+            self.restore()
+            if data:
+                w, h = data[0].pixels.shape[:2][::-1]
+                return f"{w} × {h}  ·  像素对齐  ·  仅在内存编辑，不推断物理尺寸"
+
+        def restore(self):
+            self.layer.clear()
+            self.image.clear()
+            self.status.clear()
+            active = self.original is not None
+            for w in (self.panel, self.style, self.reset):
+                w.setEnabled(active)
+            self.style.set_current(2, emit=False)
+            self.tools.set_current(2, emit=False)
+            self.alpha.setValue(43)
+            self.brush.setValue(36)
+            self.numbers = []
+            if active:
+                frame, mask = self.original
+                self.layer.set_document(mask)
+                self.image.set_document(frame, title="DenPAR  ·  503" if frame.ref.token.source_id == "denpar" else "")
+                self.numbers = [s.number for s in mask.segments]
+                for s, (check, color, button) in zip(mask.segments, self.controls):
+                    with QSignalBlocker(check), QSignalBlocker(color):
+                        check.setChecked(True)
+                        check.setAccessibleName("显示"+s.label)
+                        color.set_color(self.layer.state()["colors"][s.number])
+                        color.setAccessibleName(s.label+"颜色")
+                        button.setText(s.label)
+            for i, group in enumerate(self.groups):
+                group.setVisible(i < len(self.numbers))
+            self.display()
+            self.tool()
+            self.edited()
+
+        def number(self):
+            return next(number for number, controls in zip(self.numbers, self.controls) if self.sender() in controls)
+
+        def select(self):
+            self.layer.select_segment(self.number())
+            self.edited()
+
+        def toggle(self, checked):
+            self.layer.set_segment_visible(self.number(), checked)
+            self.edited()
+
+        def update_color(self, color):
+            self.layer.set_color(self.number(), color)
+
+        def display(self, *_):
+            self.layer.set_display(("fill", "outline", "both")[self.style.current()], opacity=self.alpha.value()/100)
+            self.alpha_text.setText(f"填充不透明度    {self.alpha.value()}%")
+            self.alpha.setEnabled(self.style.current() != 1)
+
+        def tool(self, *_):
+            mode = ("paint", "erase", "view")[self.tools.current()]
+            self.layer.set_brush(mode, diameter=self.brush.value())
+            self.size_text.setText(f"笔刷直径    {self.brush.value()} px")
+            self.brush.setEnabled(mode != "view")
+
+        def edited(self, *_):
+            state = self.layer.state()
+            for n, (_, _, button) in zip(self.numbers, self.controls):
+                button.set_variant("primary" if n == state["selected"] else "default")
+            self.counter.setText(f"分割标签    {len(state['visible'])} / {len(self.numbers)} 可见")
+            history = self.layer.edits.state() if self.layer.edits else {}
+            self.undo.setEnabled(bool(history.get("undo")))
+            self.redo.setEnabled(bool(history.get("redo")))
+            if history:
+                self.status.setText("当前标签已隐藏" if state["selected"] not in state["visible"]
+                                    else f"编辑修订  {state['revision']}")
+
+        def failed(self, reason):
+            self.status.setText("无法应用这一笔，请核对编辑范围。")
+
+    return _file_example(parent, Panel, _tooth_masks, Panel.install, directory=True,
+                         prompt="选择影像和掩膜", sample=_denpar(root))

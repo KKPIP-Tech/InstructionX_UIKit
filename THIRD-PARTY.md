@@ -163,6 +163,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **来源**　Rasnayaka 等，[Zenodo 记录 16645076](https://zenodo.org/records/16645076)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。使用时须注明作者、出处、许可和改动。牙位编号转换参见 [ADA 编号说明](https://www.ada.org/resources/ada-library/oral-health-topics/forensic-dentistry-and-anthropology)和 [Universal 编号体系](https://www.ada.org/-/media/project/ada-organization/ada/ada-org/files/publications/cdt/universal_tooth_designation_system_valueset_2.pdf)。
 - **使用范围**　牙位图按单片读取配套表中完整或部分可见的 FDI 编号，独立展示每条记录。空白位置不解释为缺牙。原表中无法识别、重复、上下颌冲突或侧别完全不符的记录保留行号并提示核对。牙面选择和镜像均属显示操作。界面不向原表写入。
 - **影像示例**　医学影像视口可读取 `Dataset/Training/Images/503.jpg`、`Dataset/Testing/Images/504.jpg`、`Dataset/Validation/Images/500.jpg` 与 `Dataset/Training/Images/501.jpg`。四张各逾 200 万像素，保留原始图幅及方向。仅解码和显示，不推断物理标尺或诊断信息。
+- **逐牙分割**　分割与轮廓页显示 503 号原图及同一发布包 `Dataset/Training/Masks (Tooth-wise)/503/` 中的 `mask1.png` 至 `mask5.png`。Demo 核对尺寸和互斥性，将五张无损掩膜合并为内存标签并着色。编号只对应文件，修改不会写回或分发。
 - **本地校验**　`DenPAR Radiographs Dataset.zip`，141,022,635 字节。发布方 MD5 为 `4fcecde6bfa4dc47daec83b1f7856c7f`。原包 CRC 核对后本地计算的 SHA-256 为 `b9edb55020f2cb971ba771b4cf5e4b65c4abb4df957310bd2eccc83d5a08b072`。仓库不包含数据、图像或派生表。
 
 ### MIMIC-IV Clinical Database Demo

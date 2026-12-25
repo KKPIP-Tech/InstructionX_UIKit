@@ -165,6 +165,8 @@ def targets(key):
             return medical.TransferFunctionEditor, medical.TransferCurve
         if key == "medical_fusion":
             return medical.FusionLayer, medical.SpatialMapping
+        if key == "medical_segmentation":
+            return medical.SegmentationLayer, medical.Segmentation, medical.Segment, medical.MaskPatch, medical.MaskEdits
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

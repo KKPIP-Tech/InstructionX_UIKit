@@ -127,6 +127,8 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._denpar_pictures).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar_records" in code:
             code += "\n\n\n" + getsource(medical._denpar_records).rstrip()
+        if self.build.__module__ == medical.__name__ and "_tooth_masks" in code:
+            code += "\n\n\n" + getsource(medical._tooth_masks).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar_bytes" in code:
             code += "\n\n\n" + getsource(medical._denpar_bytes).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar" in code:

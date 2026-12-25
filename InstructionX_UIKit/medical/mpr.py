@@ -346,6 +346,12 @@ class MprView(MprScene, ActionView):
         return any(layer.visible and hasattr(layer, "_handle") and layer._handle(kind, event)
                    for layer in reversed(self._layers))
 
+    def leaveEvent(self, event):
+        for layer in self._layers:
+            if layer.visible and hasattr(layer, "_leave"):
+                layer._leave()
+        super().leaveEvent(event)
+
     def mousePressEvent(self, event):
         if self._layer_event("press", event):
             return

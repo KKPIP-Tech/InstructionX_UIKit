@@ -352,3 +352,38 @@ FIELDS["SpatialMapping"] = {
 }
 
 NOTES["VolumeView"]["volume_changed"] = "当前规则体切换时发出完整引用，清除或受限时发送空值。"
+
+NOTES["SegmentationLayer"] = {
+    **VIEW,
+    "mask_patch_created": "提交或撤销、重做时提供原始引用、局部边界、修改前后值和新修订。",
+    "selection_changed": "选中可编辑的分段号。",
+    "availability_changed": "在空间绑定可用性改变时发出布尔值。",
+    "edit_rejected": "报告笔画超限或修订已过期，整笔放弃。",
+}
+
+FIELDS["Segmentation"] = {
+    "grid": "独立的二维原始掩膜帧或已定向的三维规则体。",
+    "segments": "标签表或一个二值、分数分段。",
+    "kind": "label、binary 或 fractional。",
+    "maximum": "分数上限，概率或占有率等于原值除以上限。",
+    "fraction": "分数图指定 PROBABILITY 或 OCCUPANCY。",
+    "background": "背景码值。为 None 时不允许以擦除方式写入背景。",
+    "pixel_reference": "标明逐像素对齐的完整二维来源标识，不用于毫米测量。",
+}
+FIELDS["Segment"] = {
+    "number": "来源中的分段号，标签零出现时须明确背景含义。",
+    "label": "宿主提供的展示名。",
+    "algorithm": "来源声明的创建方式。",
+    "tracking_uid": "来源提供的跨对象追踪标识。",
+    "cielab": "来自分段属性的三项 CIELab 编码，原样保留。",
+}
+FIELDS["MaskPatch"] = {
+    "ref": "工作副本源网格的完整引用。",
+    "revision": "本次更改完成后的修订。",
+    "segment": "当前编辑的分段号。",
+    "bounds": "按列、行、层排列的半开区间。",
+    "indices": "按源数组连续顺序排列的唯一扁平下标。",
+    "before": "与下标逐项对应的修改前码值。",
+    "after": "对应的修改后码值。",
+    "action": "画笔、擦除、撤销或重做。",
+}

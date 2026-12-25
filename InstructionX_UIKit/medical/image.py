@@ -366,6 +366,12 @@ class ImageViewport(ActionView):
         elif rect.top():
             self._bars(p, rect)
 
+    def leaveEvent(self, event):
+        for layer in self._layers:
+            if layer.visible and hasattr(layer, "_leave"):
+                layer._leave()
+        super().leaveEvent(event)
+
     def _captions(self, p, rect):
         left = rect.left()+15
         top = rect.top()+8
@@ -374,6 +380,9 @@ class ImageViewport(ActionView):
             return
         f = self.frame
         title = self._title or f.dimensions.get("modality", "")
+        if f.dimensions.get("lossy") and rect.height() > 190:
+            box(p, QRectF(left-6, top-2, min(w+12, 174), 48), "medical.image", alpha=.84)
+            box(p, QRectF(rect.right()-99, rect.bottom()-35, 91, 24), "medical.image", alpha=.84)
         label(p, QRectF(left, top, w, 22), title, "medical.bright", "sm",
               align=_LEFT, weight="semibold")
         right = rect.right()-w-15
