@@ -5242,3 +5242,7 @@ frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
 #### 颜色、有损记录与定量用途
 
 原生 RGB 支持交织和分平面，YBR_FULL 与原生 YBR_FULL_422 转为 RGB。可通过 `frame.dimensions["original_photometric"]` 追溯原始光度。压缩颜色的外部解码器应返回交织的 uint8 RGB。帧带有损历史或用途未验证时，`FrameRef.allows(purpose)` 默认关闭探针、几何量测和区域统计。宿主单独核验用途后，方可用 `dataclasses.replace(frame, dimensions=dict(frame.dimensions, verified_uses=("geometry",)))` 明确许可对应项。可选键为 `probe`、`geometry`、`statistics`，彼此独立。有损标记在关闭普通标题时仍保留，可用 `set_texts({"lossy": text})` 本地化。
+
+#### JPEG、PNG 与多页 TIFF
+
+用 `read_photo(source, token, page=0, key=photo_id, cancel=cancel)` 读取一张原尺寸图片。可在工作线程按零基页码读入，`frame.dimensions["frames"]` 为总页数，`stored_shape` 为方向归正前的行列。多文件使用宿主给定的独立 key。支持 8 位彩色、8/16 位灰阶 PNG 和常用经典 TIFF 编码，JPEG 原片默认限制量测。未按打印 DPI 推断物理标尺。拒绝动画 PNG、未知色深和页链循环。

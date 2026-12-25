@@ -198,3 +198,11 @@ from .dicom import (
 __all__ += [
     "EnhancedSeries", "enhanced_series",
 ]
+
+from .photos import (
+    read_photo,
+)
+
+__all__ += [
+    "read_photo",
+]
