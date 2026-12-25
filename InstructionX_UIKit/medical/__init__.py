@@ -160,11 +160,11 @@ __all__ += [
 ]
 
 from .nifti import (
-    read_nifti, volume_at,
+    NiftiSlices, open_nifti, read_nifti, volume_at,
 )
 
 __all__ += [
-    "read_nifti", "volume_at",
+    "NiftiSlices", "open_nifti", "read_nifti", "volume_at",
 ]
 
 from ._frame_track import (
