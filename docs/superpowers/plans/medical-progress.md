@@ -16,3 +16,4 @@
 | T01 | 只读缓冲与信号、时钟、影像体、网格、显示字段、事件和锚点。运行 `test_medical_signal_model.py`、`test_medical_documents.py` | 数据导入与视口集成时逐格式复测 |
 | T02 | 授权字节、分片、可撤销会话、版本协商、独立写出和视图工厂。运行 `test_medical_input.py`、`test_medical_extensions.py` | 厂商 SDK 隔离与真实授权由 T26 复核 |
 | T03 | QWidget 与直接 Canvas 共用几何，软件参考、设备丢失回退和重建。`test_medical_surface.py` 在 Windows D3D11、DPR 1.5 实窗与离屏比较亮暗线条像素 | 真实驱动故障、跨屏重建、其他平台及 4K 待测 |
+| T03 | `test_medical_device.py` 在实窗 D3D11 比较有符号 12 位、无符号 16 位、斜率与截距、反相、三维薄层和三角形。切面走 R16，调窗和改矩阵保留已上传资源 | 只验证小型输入和分块边界，512³、超限体、200 万面、压力与峰值显存待后续阶段 |

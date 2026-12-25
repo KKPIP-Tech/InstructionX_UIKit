@@ -1,0 +1,282 @@
+# -*- coding: utf-8 -*-
+"""驻留的 QRhi 纹理和索引缓冲。设备、采样方法或形状改变才重建绑定。"""
+
+from functools import lru_cache
+from pathlib import Path
+from struct import pack
+
+import numpy as np
+from PySide6.QtCore import QSize, Signal
+from PySide6.QtGui import (
+    QRhi, QRhiBuffer, QRhiCommandBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline,
+    QRhiSampler, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
+    QRhiTextureSubresourceUploadDescription, QRhiTextureUploadEntry, QRhiTextureUploadDescription,
+    QRhiVertexInputAttribute, QRhiVertexInputBinding, QRhiVertexInputLayout, QRhiViewport, QShader,
+)
+from PySide6.QtWidgets import QRhiWidget
+from shiboken6 import isValid
+
+from ..._instruments.drawing import ink
+from .layers import SurfaceMesh, normalized16
+
+
+@lru_cache(maxsize=12)
+def shader(name):
+    data = Path(__file__).resolve().parent.parent / "shaders" / (name + ".qsb")
+    stage = QShader.fromSerialized(data.read_bytes())
+    if not stage.isValid():
+        raise ValueError("shader")
+    return stage
+
+
+def capabilities(device):
+    return dict(
+        api=device.backendName(),
+        texture_max=device.resourceLimit(QRhi.ResourceLimit.TextureSizeMax),
+        r16=device.isTextureFormatSupported(QRhiTexture.Format.R16),
+        volume=device.isFeatureSupported(QRhi.Feature.ThreeDimensionalTextures),
+        uint32=device.isFeatureSupported(QRhi.Feature.ElementIndexUint),
+    )
+
+
+class Resources:
+    """窗口销毁回调只保留设备资源，不反向捕获控件。"""
+
+    def __init__(self):
+        self.vertex = self.indices = self.texture = self.sampler = self.uniform = None
+        self.bindings = self.pipeline = self.uploaded = self.key = None
+        self.upload_count = self.upload_bytes = self.resident_bytes = 0
+
+    def release(self):
+        for name in ("pipeline", "bindings", "texture", "sampler", "vertex", "indices", "uniform"):
+            item = getattr(self, name)
+            if item is not None and isValid(item):
+                item.deleteLater()
+            setattr(self, name, None)
+        self.resident_bytes = 0
+        self.key = self.uploaded = None
+
+    def _buffer(self, d, usage, size, dynamic=False):
+        kind = QRhiBuffer.Type.Dynamic if dynamic else QRhiBuffer.Type.Static
+        buf = d.newBuffer(kind, usage, size)
+        if not buf.create():
+            buf.deleteLater()
+            raise RuntimeError("buffer")
+        self.resident_bytes += size
+        return buf
+
+    def setup(self, d, target, layer):
+        mesh = isinstance(layer, SurfaceMesh)
+        source = layer.source
+        if mesh:
+            shape = (len(source.vertices), source.faces.size)
+            key = ("mesh", shape)
+        else:
+            shape = layer.samples.shape
+            key = ("plane", shape, layer.linear)
+            if getattr(source, "valid", None) is not None:
+                raise RuntimeError("plane.mask")
+        key += (d, target.sampleCount())
+        if self.key == key:
+            return False
+        self.release()
+        caps = capabilities(d)
+        usage = QRhiBuffer.UsageFlag
+        attr = QRhiVertexInputAttribute
+        binding = QRhiShaderResourceBinding
+        stages = binding.StageFlag
+        fragment = stages.FragmentStage
+        self.uniform = self._buffer(d, usage.UniformBuffer, 80 if mesh else 96, True)
+        bindings = [binding.uniformBuffer(0, stages.VertexStage | fragment, self.uniform)]
+        if mesh:
+            if not caps["uint32"]:
+                raise RuntimeError("mesh.index")
+            self.vertex = self._buffer(d, usage.VertexBuffer, shape[0] * 24)
+            self.indices = self._buffer(d, usage.IndexBuffer, shape[1] * 4)
+            attributes = [attr(0, i, attr.Format.Float3, i * 12) for i in range(2)]
+            vert, frag = "mesh.vert", "mesh.frag"
+        else:
+            volume = len(shape) == 3
+            if not caps["r16"] or max(shape) > caps["texture_max"] or (volume and not caps["volume"]):
+                raise RuntimeError("plane.texture")
+            self.vertex = self._buffer(d, usage.VertexBuffer, 24)
+            fmt = QRhiTexture.Format.R16
+            if volume:
+                self.texture = d.newTexture(fmt, *shape[::-1], 1, QRhiTexture.Flag.ThreeDimensional)
+            else:
+                self.texture = d.newTexture(fmt, QSize(*shape[::-1]))
+            mode = QRhiSampler.AddressMode.ClampToEdge
+            sample = QRhiSampler.Filter.Linear if layer.linear else QRhiSampler.Filter.Nearest
+            self.sampler = d.newSampler(sample, sample, QRhiSampler.Filter.None_, mode, mode, mode)
+            if not self.texture.create() or not self.sampler.create():
+                raise RuntimeError("texture")
+            self.resident_bytes += 2 * layer.samples.size
+            bindings.append(binding.sampledTexture(1, fragment, self.texture, self.sampler))
+            attributes = [attr(0, 0, attr.Format.Float2, 0)]
+            vert, frag = "plane.vert", "volume.frag" if volume else "plane.frag"
+        self.bindings = d.newShaderResourceBindings()
+        self.bindings.setBindings(bindings)
+        if not self.bindings.create():
+            raise RuntimeError("bindings")
+        layout = QRhiVertexInputLayout()
+        layout.setBindings([QRhiVertexInputBinding(24 if mesh else 8)])
+        layout.setAttributes(attributes)
+        pipeline = self.pipeline = d.newGraphicsPipeline()
+        pipeline.setShaderStages([
+            QRhiShaderStage(QRhiShaderStage.Type.Vertex, shader(vert)),
+            QRhiShaderStage(QRhiShaderStage.Type.Fragment, shader(frag)),
+        ])
+        pipeline.setVertexInputLayout(layout)
+        pipeline.setTopology(QRhiGraphicsPipeline.Topology.Triangles)
+        pipeline.setShaderResourceBindings(self.bindings)
+        pipeline.setRenderPassDescriptor(target.renderPassDescriptor())
+        pipeline.setSampleCount(target.sampleCount())
+        if mesh:
+            pipeline.setDepthTest(True)
+            pipeline.setDepthWrite(True)
+        if not pipeline.create():
+            raise RuntimeError("pipeline")
+        self.key = key
+        return True
+
+    def _mesh(self, d, batch, layer):
+        source = layer.source
+        transform = layer.transform.copy().astype(float)
+        if not d.isYUpInNDC():
+            transform[1] *= -1
+        if d.isClipDepthZeroToOne():
+            transform[2] = .5 * (transform[2] + transform[3])
+        params = pack("=20f", *transform.T.ravel(), *ink(layer.tint).getRgbF())
+        batch.updateDynamicBuffer(self.uniform, 0, params)
+        if self.uploaded is not source:
+            vertices = np.ones((len(source.vertices), 6), np.float32)
+            vertices[:, :3] = source.vertices
+            if source.colors is not None:
+                vertices[:, 3:] = source.colors[:, :3]
+            batch.uploadStaticBuffer(self.vertex, 0, vertices.tobytes())
+            batch.uploadStaticBuffer(self.indices, 0, source.faces.astype(np.uint32, copy=False).tobytes())
+            self.upload_bytes += vertices.nbytes + source.faces.size * 4
+
+    def _plane(self, d, batch, layer, created):
+        source = layer.source
+        data = layer.samples
+        if created:
+            batch.uploadStaticBuffer(self.vertex, 0, pack("=6f", 0, 0, 2, 0, 0, 2))
+        params = pack("=24f", 1 if d.isYUpInNDC() else -1, 32768 if data.dtype.kind == 'i' else 0,
+                      source.slope, source.intercept, layer.center, layer.width, layer.invert, layer.linear,
+                      *layer.origin, 0, *layer.dx, 0, *layer.dy, 0, *ink("bg.base").getRgbF())
+        batch.updateDynamicBuffer(self.uniform, 0, params)
+        if self.uploaded is source:
+            return
+        h, w = data.shape[-2:]
+        entries = []
+        for z, plane in enumerate(data.reshape(-1, h, w)):
+            part = QRhiTextureSubresourceUploadDescription(normalized16(plane).tobytes())
+            part.setSourceSize(QSize(w, h))
+            part.setDataStride(w * 2)
+            entries.append(QRhiTextureUploadEntry(z, 0, part))
+        upload = QRhiTextureUploadDescription()
+        upload.setEntries(entries)
+        batch.uploadTexture(self.texture, upload)
+        self.upload_bytes += data.size * 2
+
+    def prepare(self, device, target, layer):
+        created = self.setup(device, target, layer)
+        batch = device.nextResourceUpdateBatch()
+        try:
+            if isinstance(layer, SurfaceMesh):
+                self._mesh(device, batch, layer)
+            else:
+                self._plane(device, batch, layer, created)
+            if self.uploaded is not layer.source:
+                self.uploaded = layer.source
+                self.upload_count += 1
+            return batch
+        except Exception:
+            batch.release()
+            raise
+
+    def draw(self, cb, size):
+        cb.setGraphicsPipeline(self.pipeline)
+        cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
+        cb.setShaderResources(self.bindings)
+        if self.indices is None:
+            cb.setVertexInput(0, [(self.vertex, 0)])
+            cb.draw(3)
+        else:
+            cb.setVertexInput(0, [(self.vertex, 0)], self.indices, 0,
+                              QRhiCommandBuffer.IndexFormat.IndexUInt32)
+            cb.drawIndexed(self.uploaded.faces.size)
+
+
+class DeviceSurface(QRhiWidget):
+    """单个设备目标。标注和图像在同一遍内提交，避免父子重复绘制。"""
+
+    failed = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.state = Resources()
+        self.painted = self.error_type = None
+        self.renderFailed.connect(self._fail)
+        self.destroyed.connect(self.state.release)
+
+    def _fail(self, error=None):
+        if self.error_type is None:
+            self.error_type = type(error).__name__
+            self.failed.emit("rhi.failed")
+
+    def releaseResources(self):
+        self.painted = None
+        self.state.release()
+        if (owner := self.parentWidget()) is not None and owner._surface is self:
+            owner._generation += 1
+
+    def _overlay(self, cb, target, draw):
+        from PySide6.QtCanvasPainter import QCanvasPainterFactory, QCanvasRhiPaintDriver
+        from ..._instruments.panel_canvas import _DialPainter
+
+        factory = QCanvasPainterFactory.sharedInstance(self.rhi())
+        if factory is None or not factory.isValid():
+            raise RuntimeError("overlay")
+        driver = factory.paintDriver()
+        driver.resetForNewFrame()
+        driver.beginPaint(cb, target, ink("bg.base"), self.size(), self.devicePixelRatioF())
+        try:
+            p = _DialPainter(self, factory.painter())
+            draw(p)
+            p.flush()
+        finally:
+            driver.endPaint(QCanvasRhiPaintDriver.EndPaintFlag.DoNotRecordRenderPass)
+        return driver
+
+    def render(self, cb):
+        if self.error_type is not None:
+            return
+        self.painted = None
+        try:
+            owner = self.parentWidget()
+            version = owner._version
+            target = self.renderTarget()
+            size = target.pixelSize()
+            if size.isEmpty():
+                return
+            layer = owner._layer()
+            overlay = getattr(owner, "_overlay", None)
+            driver = self._overlay(cb, target, overlay) if overlay is not None else None
+            if layer is None:
+                self.state.release()
+                batch = None
+            else:
+                batch = self.state.prepare(self.rhi(), target, layer)
+            cb.beginPass(target, ink("bg.base"), QRhiDepthStencilClearValue(1., 0), batch)
+            try:
+                if layer is not None:
+                    self.state.draw(cb, size)
+                if driver is not None:
+                    driver.renderPaint()
+            finally:
+                cb.endPass()
+            self.painted = version
+        except Exception as error:
+            self._fail(error)
