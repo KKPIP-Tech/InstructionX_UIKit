@@ -255,6 +255,10 @@ def decode(doc, index, count, h, w, bits, samples, cancel):
         from ._lossless import lossless
         blob = _jpeg_stream(_encoded(doc, index, count, cancel))
         return lossless(blob, doc, h, w, bits, samples, cancel)
+    if doc.syntax in (_JPEG+"80", _JPEG+"81"):
+        from ._jpeg_ls import jpeg_ls
+        blob = _jpeg_stream(_encoded(doc, index, count, cancel))
+        return jpeg_ls(blob, doc, h, w, bits, samples, cancel)
     if doc.syntax != RLE:
         raise MedicalError("dicom.no_decoder")
     blob = _encoded(doc, index, count, cancel)
