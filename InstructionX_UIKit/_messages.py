@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.cvCompare": ("比较符", "Comparator"),
+    "medical.cvNumber": ("数值", "Value"),
+    "medical.cvTerm": ("结果文本", "Result text"),
+    "medical.cvUnit": ("单位", "Unit"),
+    "medical.cvPlaceholder": ("请输入数值", "Enter a number"),
+    "medical.cvTermPlaceholder": ("输入或选择结果", "Enter or select text"),
     "medical.rdValid": ("有效", "Valid"),
     "medical.rdMissing": ("缺测", "Missing"),
     "medical.rdInvalid": ("无效", "Invalid"),

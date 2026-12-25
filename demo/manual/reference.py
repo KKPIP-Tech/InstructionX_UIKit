@@ -178,6 +178,8 @@ def targets(key):
             return medical.ElectrodeMap, medical.Electrode, medical.DisplayEvent, medical.DocumentRef, medical.SourceToken
         if key == "medical_metric":
             return medical.MetricTile, medical.DisplayEvent, medical.DocumentRef, medical.SourceToken
+        if key == "medical_clinical_edit":
+            return (medical.ClinicalValueEdit,)
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:
