@@ -40,6 +40,7 @@ _ALIASES = {
     "medical_call_tile": ("H06", "L06", "呼叫", "通话", "失联", "远呼",),
     "medical_frame_navigator": ("I04", "轴位视频", "高清", "Edlow", "动态序列", "区间循环", "逐帧", "多回波",),
     "medical_dimension_selector": ("I05", "回波", "时相", "扩散", "维度组合",),
+    "medical_transfer_function": ("V03", "颜色", "不透明度", "直方图",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

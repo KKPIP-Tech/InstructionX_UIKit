@@ -1808,7 +1808,7 @@ def _plane_loader(owner, done):
     return Loader()
 
 
-def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel):
+def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel, *, decoded_bytes=16 << 20):
     """仅为已核验的指定版本建立原尺寸本地索引文件。完整解压和复核后原子发布。"""
     from gzip import GzipFile
     from pathlib import Path
@@ -1859,7 +1859,7 @@ def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel):
         finally:
             (directory/part.name).unlink(missing_ok=True)
     cancel.check()
-    return SourceSet.local(path, limits=Limits(max_bytes=raw_size, decoded_bytes=16 << 20))
+    return SourceSet.local(path, limits=Limits(max_bytes=raw_size, decoded_bytes=decoded_bytes))
 
 
 def _edlow_movie(root=None):
@@ -1955,7 +1955,8 @@ def _mesoscale(root=None):
             data = meta.read_bytes()
             if sha256(data).hexdigest() != param:
                 raise ValueError("参数版本")
-            source = _research_cache(folder, key+".nii.gz", size, digest, 352+360*480*256*4, raw, cancel)
+            source = _research_cache(folder, key+".nii.gz", size, digest, 352+360*480*256*4,
+                                     raw, cancel, decoded_bytes=360*480*256*4)
             echoes.append((source, float(json.loads(data)["EchoTime"])*1000))
         return echoes
 
@@ -2383,3 +2384,75 @@ def medical_dimension_selector(parent=None, *, root=None):
 
     return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI",
                          sample=(_mesoscale(root), _openneuro(root)))
+
+
+def medical_transfer_function(parent=None, *, root=None):
+    """在直方图上调整不透明度和颜色，实时观察三维体绘制。
+
+    双击曲线区或颜色条添加节点，拖动已有手柄，按 Delete 删除内点。翻页键选择前后节点。按 Ctrl+Z 撤销一次完整拖动。
+
+    示例使用论文的首回波原始体，直方图显示非零信号。也可选择自有三维标量 NIfTI、NRRD 或 MetaImage 文件。
+    """
+    from dataclasses import replace
+    import numpy as np
+    from InstructionX_UIKit.medical import (
+        TransferFunctionEditor, TransferCurve, read_nifti, read_nrrd, read_metaimage,
+    )
+    from InstructionX_UIKit.theme import T
+
+    def load(source, token, cancel):
+        if token.source_id == "ds007418":
+            scan = _functional_mr(source, token, cancel)[0][0]
+            raw = read_nifti(source[0][0], token, key="echo-1", cancel=cancel)
+            vol = replace(raw, geometry=scan.geometry)
+        else:
+            name = source.primary.lower()
+            read = read_nrrd if name.endswith((".nrrd", ".nhdr")) else (
+                read_metaimage if name.endswith((".mha", ".mhd")) else read_nifti)
+            vol = read(source, token, cancel=cancel)
+        if vol.voxels.ndim != 3:
+            raise ValueError("请指定三维标量体")
+        domain = None
+        for layer in vol.voxels:
+            cancel.check()
+            values = layer[np.isfinite(layer)]
+            if values.size:
+                lo, hi = float(values.min()), float(values.max())
+                domain = (lo, hi) if domain is None else (min(domain[0], lo), max(domain[1], hi))
+        if not domain or domain[0] >= domain[1]:
+            raise ValueError("没有可浏览的输入域")
+        low, high = sorted(v*vol.slope+vol.intercept for v in domain)
+        if token.source_id == "ds007418":
+            # 只改变初始显示域，饱和信号计入末桶；体和原始采样均不改写。
+            low, high = 0., .0022
+        counts = np.zeros(4096, dtype=np.int64)
+        for layer in vol.voxels:
+            cancel.check()
+            values = layer.astype(float)*vol.slope+vol.intercept
+            values = values[(values != 0.) & np.isfinite(values)]
+            counts += np.histogram(np.clip(values, low, high), bins=len(counts), range=(low, high))[0]
+        return vol, counts, (low, high)
+
+    def apply(view, result):
+        if not result:
+            view.clear()
+            return
+        volume, counts, domain = result
+        example = volume.ref.token.source_id == "ds007418"
+        curve = None
+        if example:
+            curve = TransferCurve(tuple((x, T("color.medical."+role), opacity)
+                                        for x, role, opacity in (
+                (0., "image", 0.), (.108, "scope", 0.), (.244, "volumeLow", .014),
+                (.50, "volumeMid", .16), (.75, "volumeHigh", .65), (1., "enamel", 1.))))
+        view.set_histogram(counts, domain, volume=volume, curve=curve,
+                           title="MR · 10.5 T" if example else "", selected=3)
+        if example:
+            view.preview().set_camera(angles=(-22, 0, 36), perspective=False, zoom=1.26)
+            view.preview().set_sampling(shading=False)
+            view.preview().set_opacity(.58)
+        shape = " × ".join(map(str, volume.voxels.shape[::-1]))
+        return shape+"  ·  4096 桶非零信号"+("  ·  末桶含超出显示域的值" if example else "")
+
+    return _file_example(parent, TransferFunctionEditor, load, apply, gpu=True,
+                         prompt="选择体数据", sample=_mesoscale(root))
