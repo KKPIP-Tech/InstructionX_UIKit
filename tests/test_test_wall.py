@@ -22,7 +22,40 @@ def check(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def check_qt_lock() -> None:
+    """锁文件是版本来源。已安装的包与实际加载的 Qt 都要核对。"""
+    from unittest import TestCase
+
+    from tools.check_qt_lock import check_versions
+
+    names = ("pyside6", "pyside6-addons", "pyside6-essentials", "shiboken6")
+    expected, other = "1.2.3", "2.0.0"
+    packages = [{"name": name, "version": expected} for name in names]
+    installed = dict.fromkeys(names, expected)
+    check_versions(packages, installed, expected, expected)
+    case = TestCase()
+    for name in names:
+        with case.assertRaisesRegex(ValueError, name):
+            check_versions(packages, installed | {name: other}, expected, expected)
+        with case.assertRaisesRegex(ValueError, name):
+            check_versions([p for p in packages if p["name"] != name], installed, expected, expected)
+        with case.assertRaisesRegex(ValueError, name):
+            check_versions(packages + [{"name": name, "version": other}], installed, expected, expected)
+    for binding, qt in ((other, expected), (expected, other)):
+        with case.assertRaisesRegex(ValueError, "实际加载"):
+            check_versions(packages, installed, binding, qt)
+
+    # 模拟 Windows 的西文日志管道，使用当前环境和真实锁文件复核命令行入口。
+    script = Path(__file__).resolve().parents[1] / "tools" / "check_qt_lock.py"
+    result = subprocess.run(
+        [sys.executable, str(script)], capture_output=True, encoding="utf-8",
+        env=dict(os.environ, PYTHONIOENCODING="cp1252"), timeout=30)
+    check(result.returncode == 0 and "[通过] PySide6" in result.stdout, result.stderr or result.stdout)
+    print(result.stdout.strip())
+
+
 def main() -> int:
+    check_qt_lock()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         tests_dir = root / "tests"
