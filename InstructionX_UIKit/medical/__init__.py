@@ -230,3 +230,11 @@ from .dicom import (
 __all__ += [
     "read_cbct",
 ]
+
+from .nrrd import (
+    read_nrrd,
+)
+
+__all__ += [
+    "read_nrrd",
+]
