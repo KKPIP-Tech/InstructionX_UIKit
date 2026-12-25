@@ -83,6 +83,11 @@ class ActionView(View):
     def _action(self, key):
         pass
 
+    def _dispatch(self, key):
+        layer = getattr(self, "_layer_tool", None)
+        if layer is None or not layer.visible or not layer._action(key):
+            self._action(key)
+
     def _hit(self, point):
         return next((key for key, (rect, _) in self._buttons.items() if rect.contains(point)), None)
 
@@ -114,7 +119,7 @@ class ActionView(View):
         if event.button() == Qt.LeftButton and self._press is not None:
             key, self._press = self._press, None
             if self._hit(event.position()) == key:
-                self._action(key)
+                self._dispatch(key)
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -128,6 +133,6 @@ class ActionView(View):
             self.setAccessibleDescription(self._buttons[self._focus][1])
             self._refresh()
         elif event.key() in (Qt.Key_Return, Qt.Key_Enter) and self._focus in keys:
-            self._action(self._focus)
+            self._dispatch(self._focus)
         else:
             super().keyPressEvent(event)

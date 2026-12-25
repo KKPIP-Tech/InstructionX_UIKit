@@ -127,6 +127,8 @@ def targets(key):
     topic = topics()[key]
     if topic.group == "medical":
         from InstructionX_UIKit import medical
+        if key == "medical_caliper":
+            return medical.SignalCaliperLayer, medical.WaveformView, medical.EcgView
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow)

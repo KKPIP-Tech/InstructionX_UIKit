@@ -71,8 +71,6 @@ class WaveformView(WaveScene, ActionView):
         self._last_epoch = -1
         self._notify_key = None
         self._file_end = None
-        self._positions = {}
-        self._title_key = "wave"
 
     @property
     def document(self):
@@ -212,6 +210,10 @@ class WaveformView(WaveScene, ActionView):
             if self._watch == "live" and self._serial != ring.status()[0]:
                 self._take()
                 self._changed()
+            elif self._status in ("silent", "delayed") and self._layer_tool and self._layer_tool.visible:
+                if getattr(self, "_last_hint", -1) != now//100_000_000:
+                    self._last_hint = now//100_000_000
+                    self._refresh()
         elif self._playing is not None and self._window is not None:
             clock, start = self._playing
             end = start + round((now-clock) * self._rate)

@@ -300,3 +300,24 @@ def medical_ecg(parent=None, *, root=None):
                 self.clock.start()
 
     return Example(parent)
+
+
+def medical_caliper(parent=None, *, root=None):
+    """在连续波形上安装卡尺层，直接读取原样本的时差与幅值差。
+
+    选择 A 或 B 后拖动，方向键微调一个样本，Shift 加方向键移动十个点。Ctrl+Z 撤销。
+
+    区间跨越缺测段时保留端点并停用差值。示例仅使用开发者放到本地的 PTB-XL 记录。
+    """
+    from InstructionX_UIKit.medical import SignalCaliperLayer, WaveformView
+
+    view = WaveformView(parent)
+    view.set_source_label("ECG")
+    view.set_window(1.2)
+    try:
+        view.set_document(_local_record(root))
+    except (OSError, ValueError):
+        view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
+    caliper = SignalCaliperLayer(view, channels=("I", "II", "V2"), channel="II")
+    caliper.set_mode("dual")
+    return view

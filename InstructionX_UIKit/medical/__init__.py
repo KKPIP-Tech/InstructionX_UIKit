@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "SignalCaliperLayer": "calipers",
     "EcgView": "ecg",
     "WaveformView": "wave",
 }
@@ -81,4 +82,12 @@ from ._signals import (
 
 __all__ += [
     "Sample",
+]
+
+from .annotations import (
+    encode_annotations, decode_annotations,
+)
+
+__all__ += [
+    "encode_annotations", "decode_annotations",
 ]

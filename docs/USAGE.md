@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、237 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、238 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5029,3 +5029,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `EcgView` 继承波形文件和实时入口。历史默认 `set_layout("3x4")`、`set_arrangement("sequential")`，10 秒记录从左到右各 2.5 秒。`set_arrangement("synchronous")` 让每列回到同一起点，节律条保留完整窗口。实时只支持同步，所有导联使用同一个完整时窗。`set_layout("6x2")`、`set_layout("12x1")` 改变列数。`set_rhythm("II")` 设置长条，传入 `None` 关闭。长布局上下键或滚轮滚动，Ctrl+滚轮调时窗。`set_leads(keys, labels=...)` 显式映射输入与显示名。未提供的导联保留原槽位。
 
 走速 `set_speed(25)` 与增益 `set_gain(10)` 使用 mm/s 和 mm/mV 相对标尺，参考脉冲为 1 mV × 200 ms。屏幕物理尺寸未经校准。按 mV、µV、uV 或 V 换算，未知单位保留空槽。点击波形从 `lead_selected` 取实际通道、窗口、样本、节律标志、来源和布局修订。`set_events([(time_ns, text), ...])` 添加宿主事件。示例中的「同步回放」按时钟发送本地记录的块，到达文件末尾即停，不连接设备。
+
+### W03 波形卡尺层
+
+在已有 `WaveformView` 或 `EcgView` 上创建 `tool = SignalCaliperLayer(view, channels=keys, channel=key)`。调用 `set_cursor("A", key, sequence, segment=...)` 和 `set_cursor("B", ...)` 定位到原始点。A、B 键切换端点，方向键移动一个点，按 Shift 移动十点，Ctrl+Z 撤销，Esc 隐藏。可单独设置 `set_snap()`、`set_aligned()`、`set_mode("single" | "dual" | "interval")`。需要返回原图时调用 `set_visible(False)`，移除用 `detach()`。
+
+`interval_changed` 与 `interval()` 返回两个原样本及 B−A 的带符号时差和幅差。缺口或跨段两项均为空，单位不一致时只报告时差。冻结后 `export_json()` 返回独立 UTF-8 字节，`import_json()` 核对通道、原序号、时基、标定、单位、代次与修订。宿主负责存取。共享的 `encode_annotations`、`decode_annotations` 按完整引用核对版本，不覆盖原文件。
