@@ -589,3 +589,18 @@ NOTES["BedTile"] = {
     "activated": "按下和释放期间版本一致时发送位置键、选择态和观测修订。",
     "snapshot_requested": "失联、过期或增量跳号后请求上游补送全量。",
 }
+
+NOTES["DicomWebPartsView"] = {
+    **VIEW,
+    "part_activated": "发出部分引用、类型、实例 UID、原帧引用、状态、原因和载荷区间。",
+}
+
+FIELDS["DicomPart"] = {
+    "ref":"响应内唯一的来源、代次和修订引用。","service":"明确指定的本地响应类型。",
+    "kind":"查询、元数据、实例、帧、渲染、独立载荷或存储项。",
+    "instance":"实例 UID，缺少时不推断。","storage":"SOP 类 UID。","frame":"原始帧编号，从一开始。",
+    "http":"外层响应码。","status":"逐项结果，和外层状态独立。","reason":"原始无符号原因码。",
+    "span":"载荷的左闭右开字节范围。","headers":"允许显示的头字段。","tags":"授权短标签。",
+    "preview":"可选的脱敏原文开头。","digest":"二进制分段的完整性摘要。","sequence":"对应回执序列标签。",
+    "ordinal":"序列中从一开始的项号。",
+}

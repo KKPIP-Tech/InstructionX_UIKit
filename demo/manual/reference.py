@@ -186,6 +186,8 @@ def targets(key):
             return medical.ReferenceBand, medical.BandRow, medical.ReferenceInterval, medical.DocumentRef
         if key == "medical_bed":
             return medical.BedTile, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_web_parts":
+            return medical.DicomWebPartsView, medical.DicomPart, medical.DocumentRef
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

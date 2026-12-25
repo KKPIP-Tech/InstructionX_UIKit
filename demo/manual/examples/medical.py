@@ -4469,3 +4469,88 @@ def medical_bed(parent=None, *, root=None):
 
     return _file_example(parent,Ward,load,apply,directory=True,prompt="打开 hosp 目录",
                          sample=_mimic(root,tables=("transfers",)))
+
+
+def medical_web_parts(parent=None, *, root=None):
+    """按响应类型查看 DICOMweb 本地查询、原始实例和逐条存储回执。
+
+    切换资源树、响应头和原始载荷，选择不同的实例查看 UID、分段位置、状态及原因码。可另选本地查询 JSON。
+
+    论文样本仅提供 MR 文件。Demo 抽取实例标识，在本地模拟乱序取回及部分失败的存储响应。不会联网收发医疗信息。
+    """
+    from hashlib import sha256
+    import json
+    from pathlib import Path
+    from InstructionX_UIKit.medical import (
+        DicomWebPartsView, SourceSet, DocumentRef, read_dicom, read_dicomweb,
+    )
+
+    folder = (Path.cwd() if root is None else Path(root))/"data/medical/qin/mr-t2"
+
+    def sample(cancel):
+        files = SourceSet.local(folder)
+        verified = {}
+        for name in files.names:
+            if name.lower().endswith(".dcm"):
+                cancel.check()
+                if files.size(name)>4<<20 or len(verified)>=36:
+                    raise ValueError("source")
+                verified[name] = files.read(name, cancel=cancel)
+        digest = sha256(b"".join(sorted(sha256(b).digest() for b in verified.values())))
+        if digest.hexdigest() != "24d327d0dcd6c23fd9de59e21213e60333cdd51a38a25a0fc4ea92206a71b8d5":
+            raise ValueError("checksum")
+        return SourceSet(verified)
+
+    def load(source, token, cancel):
+        if token.source_id == "manual":
+            return read_dicomweb(source, DocumentRef(token,"local"), "QIDO-RS", cancel=cancel), {}, None
+
+        def attr(vr, *values):
+            return dict(vr=vr,Value=values)
+
+        def response(key, service, data, status):
+            raw = SourceSet({"r":json.dumps(data).encode()})
+            return read_dicomweb(raw, DocumentRef(token,key), service, http=status, cancel=cancel,
+                                 tags=("00080060",), preview=True)
+
+        query, replies, wado, classes = [], [], [], {}
+        for name in sorted(source.names):
+            doc = read_dicom(source, name=name, cancel=cancel)
+            if doc.value(0x00080060) != "MR":
+                continue
+            uid, storage = doc.value(0x00080018), doc.value(0x00080016)
+            classes[storage] = "MR Image"
+            query.append({"00080016":attr("UI",storage), "00080018":attr("UI",uid),
+                          "00080060":attr("CS",doc.value(0x00080060))})
+            replies.append({"00081150":attr("UI",storage), "00081155":attr("UI",uid)})
+            wado.append(b"--QIN\r\nContent-Type: application/dicom\r\nContent-Location: /instances/"
+                        +uid.encode()+b"\r\n\r\n"+source.read(name, cancel=cancel)+b"\r\n")
+            if len(query)==5:
+                break
+        replies[-2]["00081196"] = attr("US",0xB000)
+        replies[-1]["00081197"] = attr("US",0xC122)
+        q = response("query","QIDO-RS",query,200)
+        w = read_dicomweb(SourceSet({"r":b"".join(reversed(wado))+b"--QIN--\r\n"}),
+                          DocumentRef(token,"instances"), "WADO-RS", http=200, cancel=cancel,
+                          content_type='multipart/related; type="application/dicom"; boundary="QIN"',
+                          tags=("00080060",))
+        s = response("receipt","STOW-RS",{"00081199":attr("SQ",*replies[:-1]),
+                                         "00081198":attr("SQ",replies[-1])},202)
+        return q+w+s, classes, s[-1].ref.key
+
+    def apply(view, data):
+        if data is None:
+            view.clear()
+            return
+        parts, classes, current = data
+        view.set_document(parts, classes=classes, selected=current, reasons={
+            ("warning",0xB000):"模拟存储时调整了部分数据元素。",
+            ("failed",0xC122):"模拟接收端无法解析部分数据元素。",
+        })
+        return "论文 MR 实例，Demo 模拟乱序取回和存储回执，未发送请求。" if current else f"{len(parts)} 个本地查询结果"
+
+    sample_data = dict(key="qin-t2", load=sample, path=folder/"sr-00.dcm",
+                       caption="Fedorov 等，Scientific Data (2018)  ·  TCIA QIN  ·  CC BY 4.0",
+                       url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
+                       hint="可从发布方获取 T2、SEG 和 SR 文件。目录和校验方法见第三方说明。")
+    return _file_example(parent, DicomWebPartsView, load, apply, prompt="选择查询 JSON", sample=sample_data)
