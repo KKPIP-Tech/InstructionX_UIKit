@@ -27,7 +27,7 @@ uv run --locked main.py
 <details>
 <summary>Using pip or an existing environment</summary>
 
-From the repository root, activate a Python 3.14+ virtual environment and run the following commands.
+CI uses the versions in `uv.lock`. Use `uv run --locked` above to reproduce that environment. The pip commands below use the ranges in `requirements.txt` and may install a newer PySide6 release. Activate a Python 3.14+ virtual environment first.
 
 ```bash
 python -m pip install -r requirements.txt
