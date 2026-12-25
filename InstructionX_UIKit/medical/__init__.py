@@ -464,3 +464,11 @@ from .video import (
 __all__ += [
     "VideoTrack", "open_video",
 ]
+
+from .dicom import (
+    open_dicom_video,
+)
+
+__all__ += [
+    "open_dicom_video",
+]

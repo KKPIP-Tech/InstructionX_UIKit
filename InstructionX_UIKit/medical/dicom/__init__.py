@@ -85,3 +85,11 @@ from .registration import (
 __all__ += [
     "RigidRegistration", "read_rigid_registration",
 ]
+
+from .video import (
+    open_dicom_video,
+)
+
+__all__ += [
+    "open_dicom_video",
+]
