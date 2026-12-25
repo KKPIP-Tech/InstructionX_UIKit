@@ -182,7 +182,12 @@ class DrawPart:
                 return None
             _, face, weights = result
             local, vertex = source_point(mesh, face, weights), None
-        return dict(ref=mesh.ref, partition=mesh.partition, face=face, barycentric=weights,
+        attributes = {}
+        for field, values in (("color", mesh.colors), ("normal", mesh.normals), ("uv", mesh.uv)):
+            if values is not None:
+                value = values[vertex] if vertex is not None else np.asarray(weights) @ values[mesh.faces[face]]
+                attributes[field] = tuple(map(float, value))
+        return dict(ref=mesh.ref, partition=mesh.partition, face=face, barycentric=weights, **attributes,
                     vertex=vertex, local=tuple(map(float, local)),
                     world=tuple(map(float, apply(self.model, local))),
                     depth=float(apply(self.matrix, local)[2]))

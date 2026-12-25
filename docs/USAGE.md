@@ -5361,3 +5361,7 @@ if mapping.accepts(mesh, volume):
 用 `DentalFilm(key, frame, teeth=("14",), arch="upper", side="right")` 传入原片和已知牙位。空位传 `frame=None`，全景片设置 `mode="panoramic"`。通过 `grid.set_document(films)` 一次替换所有片位，再用 `select_tooth("14")` 联动牙位图，或用 `set_mode("panoramic")` 切换。片位键不变，拖换的原片携带标定、旋转和牙位。宿主通过 `slots_changed` 接收新排列，自行决定是否保存。
 
 `set_layout(2)` 和 `set_layout(4)` 都显示上下两行。滚轮缩放，中键拖动详情，`set_linked(True)` 同步倍率。测量和局部框均用原片的零基像素坐标，`image_to_view` 与 `view_to_image` 可往返。只有几何和单位可用且宿主确认 `patient_plane=True` 的可信标定才能返回毫米。投照片还需明确患者间距，未校准和有损示例只显示像素。拖换片位不会改变原片引用。
+
+#### PLY 点云与顶点属性
+
+调用 `read_mesh` 读取无面的 PLY 时，`mesh.faces` 为 `None`。可切换 `view.set_mode("points")` 逐个拾取顶点。返回值按原数据提供 `normal`、`color`、`uv`，无属性则省略对应项。面内按重心插值，不修改源数组。RGB 或 RGBA 按各列声明的整数上界归一化，浮点颜色要求在零到一范围内。无面的点云保留空间直线工具，`SurfaceMeasureLayer.modes()` 中不含沿面和剖面。

@@ -107,6 +107,35 @@ def _triangulate(indices, target):
         target.append((indices[0], indices[i], indices[i+1]))
 
 
+def _vertex_attributes(vertex):
+    """按列的原始类型独立归一化颜色。缺失一部分分量时不猜通道。"""
+    def columns(keys, error):
+        count = sum(k in vertex.dtype.names for k in keys)
+        if count == 0:
+            return None
+        if count != len(keys):
+            raise MedicalError(error)
+        values = []
+        for k in keys:
+            column = vertex[k]
+            if error == "mesh.color" and column.dtype.kind in "iu":
+                column = column.astype(float)/np.iinfo(column.dtype).max
+            if not np.isfinite(column).all() or (error == "mesh.color" and
+                                                  np.any((column < 0) | (column > 1))):
+                raise MedicalError(error)
+            values.append(column)
+        return np.column_stack(values)
+
+    names = vertex.dtype.names
+    colors = ("red", "green", "blue")
+    if "alpha" in names:
+        colors += ("alpha",)
+    return dict(vertices=columns(("x", "y", "z"), "mesh.vertices"),
+                colors=columns(colors, "mesh.color"),
+                normals=columns(("nx", "ny", "nz"), "mesh.normal"),
+                uv=columns(("u", "v"), "mesh.uv"))
+
+
 def _ply(data, limits, cancel, ref, options):
     stream = BytesIO(data)
     if stream.readline(256).strip() != b"ply":
@@ -162,12 +191,18 @@ def _ply(data, limits, cancel, ref, options):
             _capacity(limits, n, dtype.itemsize+48)
             if ascii_mode:
                 vertex = np.empty(n, dtype=dtype)
+                ranges = [(j, np.iinfo(dt), k) for j, (k, dt) in enumerate(fields.items())
+                          if np.dtype(dt).kind in "iu"]
                 for i in range(n):
                     if not i % 2048:
                         cancel.check()
                     row = stream.readline(65536).split()
                     if len(row) != len(fields):
                         raise MedicalError("mesh.row")
+                    for j, bounds, k in ranges:
+                        if not bounds.min <= int(row[j]) <= bounds.max:
+                            raise MedicalError("mesh.color" if k in ("red", "green", "blue", "alpha")
+                                               else "mesh.row", candidates=(i,))
                     vertex[i] = tuple(row)
             else:
                 vertex = np.frombuffer(data, dtype=dtype, count=n, offset=stream.tell())
@@ -191,33 +226,25 @@ def _ply(data, limits, cancel, ref, options):
                     length, index = dt
                     size = int(next(tokens)) if ascii_mode else int(
                         np.frombuffer(stream.read(length.itemsize), length, 1)[0])
-                    if not 0 <= size <= 4096:
+                    if not 0 <= size <= min(4096, np.iinfo(length).max):
                         raise MedicalError("mesh.face_size")
                     if ascii_mode:
                         indices = [int(next(tokens)) for _ in range(size)]
+                        valid = np.iinfo(index)
+                        if any(x < valid.min or x > valid.max for x in indices):
+                            raise MedicalError("mesh.index", candidates=(i,))
                     else:
                         indices = np.frombuffer(stream.read(index.itemsize*size), index, size)
                     if k == field:
+                        if any(x < 0 or x >= elements["vertex"][0] for x in indices):
+                            raise MedicalError("mesh.index", candidates=(i,))
                         _capacity(limits, len(faces)+size, 120)
                         _triangulate(indices, faces)
                 if ascii_mode and next(tokens, None) is not None:
                     raise MedicalError("mesh.row")
     if stream.read().strip():
         raise MedicalError("mesh.trailing")
-    def columns(*keys):
-        if set(keys).issubset(vertex.dtype.names):
-            return np.column_stack([vertex[key] for key in keys])
-        return None
-    colors = columns("red", "green", "blue", "alpha")
-    if colors is None:
-        colors = columns("red", "green", "blue")
-    if colors is not None:
-        if colors.dtype.kind in "iu":
-            colors = colors.astype(float)/np.iinfo(colors.dtype).max
-        if np.any((colors < 0) | (colors > 1)):
-            raise MedicalError("mesh.color")
-    return _finish(ref, options, columns("x", "y", "z"), faces, colors=colors, normals=columns("nx", "ny", "nz"),
-                   uv=columns("u", "v"))
+    return _finish(ref, options, faces=faces, **_vertex_attributes(vertex))
 
 
 def _index(text, n):
