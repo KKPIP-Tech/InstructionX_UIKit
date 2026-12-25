@@ -5042,7 +5042,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 `EcgView` 继承波形文件和实时入口。历史默认 `set_layout("3x4")`、`set_arrangement("sequential")`，10 秒记录从左到右各 2.5 秒。`set_arrangement("synchronous")` 让每列回到同一起点，节律条保留完整窗口。实时只支持同步，所有导联使用同一个完整时窗。`set_layout("6x2")`、`set_layout("12x1")` 改变列数。`set_rhythm("II")` 设置长条，传入 `None` 关闭。长布局上下键或滚轮滚动，Ctrl+滚轮调时窗。`set_leads(keys, labels=...)` 显式映射输入与显示名。未提供的导联保留原槽位。
 
-走速 `set_speed(25)` 与增益 `set_gain(10)` 使用 mm/s 和 mm/mV 相对标尺，参考脉冲为 1 mV × 200 ms。屏幕物理尺寸未经校准。按 mV、µV、uV 或 V 换算，未知单位保留空槽。点击波形从 `lead_selected` 取实际通道、窗口、样本、节律标志、来源和布局修订。`set_events([(time_ns, text), ...])` 添加宿主事件。示例中的「同步回放」按时钟发送本地记录的块，到达文件末尾即停，不连接设备。
+走速 `set_speed(25)` 与增益 `set_gain(10)` 使用 mm/s 和 mm/mV 相对标尺，参考脉冲和菜单项均由宿主配置。Demo 调用 `set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))`，脉冲参数依次为毫伏、毫秒。省略脉冲时不显示标定，省略某组选项时只显示当前标尺。纸格缩放不改变原始读数或通道标定。屏幕物理尺寸未经校准。按 mV、µV、uV 或 V 换算，未知单位保留空槽。点击波形从 `lead_selected` 取实际通道、窗口、样本、节律标志、来源和布局修订。`set_events([(time_ns, text), ...])` 添加宿主事件。示例中的「同步回放」按时钟发送本地记录的块，到达文件末尾即停，不连接设备。
 
 ### W03 波形卡尺层
 
