@@ -381,3 +381,11 @@ from .bands import (
 __all__ += [
     "ReferenceInterval", "BandRow",
 ]
+
+from .dicomweb import (
+    DicomPart, read_dicomweb, web_payload, web_frame,
+)
+
+__all__ += [
+    "DicomPart", "read_dicomweb", "web_payload", "web_frame",
+]

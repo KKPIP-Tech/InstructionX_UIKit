@@ -5490,3 +5490,7 @@ model.set_document(token, events)
 用 `set_document(event)` 安装每个稳定位置的完整 `DisplayEvent`。宿主提供位置键、`room` 区域、`label` 编号、`suffix` 后缀、`device` 设备标识，以及相互独立的 `occupancy` 和 `link` 字段。两者均接收 `text`、可选 Iconoir 图标名 `icon`、可选语义色名 `tone`（`plain muted accent notice critical teal`）。未提供占用时只显示未知。组件不关联设备、不调度或修改占用。
 
 `apply_event` 只接受同源新修订。增量跳号、超时或 `set_disconnected()` 后淡化末次数据，保留位置，发出 `snapshot_requested` 等待完整快照。`source_status()` 和 `displayed_state()` 返回版本、最新可见内容和末次状态标志。原生点击与键盘触发 `activated`，只带来源、位置键、选择和观测版本。宿主按键调用 `set_selected`，独立管理焦点、重排和只读。Demo 使用公开表的科室名，其余床位交互在本地模拟。
+
+#### DICOMweb 本地响应
+
+`medical.read_dicomweb(source, response_ref, service, *, content_type=..., http=..., tags=(), preview=False)` 按响应分别传递唯一 `DocumentRef` 和 `QIDO-RS` / `WADO-RS` / `STOW-RS`。支持 DICOM JSON 查询和元数据、二进制 multipart/related、单独载荷及 JSON 回执。查询仅提取授权 `tags` 和关联 UID。`preview=True` 允许显示每项开头最多 4096 字符或 1024 个二进制字节的十六进制，宿主须先完成脱敏。资源关联用实例 UID 和从 1 开始的帧号。`web_payload(source, part)` 校验原始本地分段，`web_frame(source, part, index=0)` 仅解码完整实例。单独的压缩帧由宿主声明 `purpose="frame"` 并提供唯一帧地址及解码上下文。渲染、自带缩略图或未识别载荷无定量权限。不会请求地址、重试或发送数据。回执字段对照 [DICOM PS3.18 Annex I](https://dicom.nema.org/medical/dicom/current/output/chtml/part18/chapter_I.html)。
