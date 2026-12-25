@@ -98,6 +98,9 @@ rejects(lambda:w.set_document([rows[0],rows[0]]),"band.rows")
 w.set_document(replace(rows[0],domain=(.1,.15)))
 settle()
 assert w.location("0")["raw"]=="0.30"
+w.set_document(replace(rows[0],marker="0",raw="0",intervals=(k,)))
+settle()
+assert not w.render_info()["failure"] and "0" in w._hits
 w.clear()
 assert not w.apply_row(rows[0]) and w.location("0") is None
 print(w.render_info())
