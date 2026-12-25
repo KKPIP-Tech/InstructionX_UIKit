@@ -1695,3 +1695,169 @@ def medical_call_tile(parent=None, *, root=None):
                            sample=_mimic(root, tables=("transfers",)))
     apply(result.view, None)
     return result
+
+
+def _openneuro(root=None):
+    """按发布版本和摘要读取同一次静息态扫描，只从本地打开。"""
+    from hashlib import sha256
+    from pathlib import Path
+    from InstructionX_UIKit.medical import SourceSet
+
+    directory = "data/medical/openneuro/ds006926/1.0.0/sub-a01/func"
+    folder = (Path.cwd() if root is None else Path(root)).resolve() / directory
+    checks = (
+        ("2f52e980a705d2ccb23a278e1e068dbfc459930115bccc853d45dfba6bf58daa",
+         "20ceffb13b1857953dbe0388365f9b0e0cef390bd477f1ac173a928b83a8332d"),
+        ("400878ee30a9328a0075b99d94d97cf4e28cc2e040921d2dd2d8f80e9345a8e1",
+         "f520c50d633a82213eeeb81c3b63a2d6f26627cba484775295ee7397cebedaf8"),
+        ("8012aedeb6f6e2fa8bb3f3bbd756f0c58175294b7f1707366d1b52df344c9d73",
+         "a6909c6974eaaed3b0c9f91ead028b05fd8bdbff828541a2a9c7f545adf8be9a"),
+    )
+    keys = [f"sub-a01_task-rest_acq-tr1800_echo-{n}_part-mag_bold" for n in range(1, len(checks)+1)]
+
+    def source(cancel):
+        verified = {}
+        for key, digests in zip(keys, checks):
+            for suffix, digest in zip((".json", ".nii.gz"), digests):
+                cancel.check()
+                path = folder / (key+suffix)
+                if path.resolve(strict=True) != path or path.stat().st_size > 64 << 20:
+                    raise ValueError("文件范围")
+                data = path.read_bytes()
+                if sha256(data).hexdigest() != digest:
+                    raise ValueError("版本不符")
+                verified[key+suffix] = data
+        return SourceSet(verified)
+
+    return dict(key="ds006926", path=folder/(keys[0]+".nii.gz"), load=source, directory=directory,
+                name="静息态 3 组回波的 .nii.gz 与 .json",
+                caption="Mikl 等，Scientific Data (2026)  ·  OpenNeuro ds006926 1.0.0  ·  CC0",
+                url="https://openneuro.org/datasets/ds006926/versions/1.0.0")
+
+
+def _functional_mr(source, token, cancel):
+    """核实同次记录内的影像尺寸、空间、采样周期和回波标签。自选数据只读单文件。"""
+    import json
+    import numpy as np
+    from InstructionX_UIKit.medical import read_nifti
+
+    study = []
+    names = [n for n in source.names if n.endswith(".nii.gz")] if token.source_id == "ds006926" else [source.primary]
+    for i, name in enumerate(names):
+        cancel.check()
+        vol = read_nifti(source, token, name=name, key=f"series-{i}", cancel=cancel)
+        if vol.voxels.ndim != 4 or vol.dimensions["conflict"]:
+            raise ValueError("需要明确空间的四维体")
+        interval = vol.dimensions.get("interval_ns")
+        echo = None
+        if token.source_id == "ds006926":
+            sidecar = json.loads(source.read(name[:-7]+".json", cancel=cancel))
+            echo = float(sidecar["EchoTime"])*1000
+            period = round(float(sidecar["RepetitionTime"])*1.e9)
+            if not interval or abs(interval-period) > 1000 or not vol.geometry.calibrated:
+                raise ValueError("时基或空间不明")
+            interval = period
+        if study and (study[0][0].voxels.shape != vol.voxels.shape or study[0][2] != interval or
+                      not np.allclose(study[0][0].geometry.affine, vol.geometry.affine, atol=.0001)):
+            raise ValueError("序列不一致")
+        study.append((vol, echo, interval))
+    return study
+
+
+def _functional_plane(volume, index, z, interval):
+    """取一张真实切片，零基列行坐标以本层的原始位置为原点。"""
+    from dataclasses import replace
+    from InstructionX_UIKit.medical import FrameRef
+
+    plane = volume.geometry
+    if plane.calibrated:
+        transform = plane.affine.copy()
+        transform[:3, 3] = plane.to_world((0, 0, z))
+        plane = replace(plane, affine=transform)
+    ref = replace(volume.ref, fields=(index, z))
+    return FrameRef(ref, volume.voxels[index, z], plane, dict(frame=index+1, layer=z+1, modality="MR" if volume.ref.token.source_id == "ds006926" else ""),
+                    slope=volume.slope, intercept=volume.intercept, unit=volume.unit,
+                    timestamp_ns=index*interval if interval else None)
+
+
+def medical_frame_navigator(parent=None, *, root=None):
+    """以真实时间轴导航同一层的影像，分别观察指针、请求帧和显示帧。
+
+    拖动缩略条或按左右键逐帧定位，按 I 和 O 设置循环两端。空格播放或暂停。
+
+    影像与缩略图由本例提供，迟到的读取结果必须同时匹配来源、帧键与请求编号。
+    """
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from InstructionX_UIKit.medical import (
+        FrameNavigator, FramePoint, ImageViewport, OrientationLayer, frame_image,
+    )
+    from InstructionX_UIKit.theme import T
+
+    class Panel(QWidget):
+        def __init__(self, owner):
+            super().__init__(owner)
+            self.image = ImageViewport(self, controls=False)
+            self.image.set_controls(False, captions=True)
+            self.orientation = OrientationLayer(self.image, ruler=False)
+            self.image.set_interpolation(True)
+            self.nav = FrameNavigator(self)
+            self.nav.setAccessibleName("影像时间轴")
+            self.nav.frame_requested.connect(self.select)
+            self.image.frame_requested.connect(self.get_frame)
+            self.image.frame_changed.connect(self.sync)
+            self.frames = []
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(T("layout.inline.gap"))
+            layout.addWidget(self.image, 1)
+            layout.addWidget(self.nav)
+
+        def select(self, request):
+            self.image.set_frame_index(request["index"])
+            self.nav.present_frame(request["ticket"], self.image.frame.ref if self.image.frame else None)
+
+        def sync(self, event):
+            if event["ref"] and self.nav.state()["newest"] and self.nav.state()["cursor"] != event["index"]+1:
+                self.nav.seek(event["index"]+1)
+
+        def get_frame(self, request):
+            self.image.present_frame(request["ticket"], self.frames[request["index"]])
+
+    def load(source, token, cancel):
+        volume, echo, interval = _functional_mr(source, token, cancel)[0]
+        z = volume.voxels.shape[1]//2
+        count = len(volume.voxels)
+        if count*volume.voxels[0, z].nbytes > 128 << 20:
+            raise ValueError("预览容量")
+        frames = []
+        previews = {}
+        for i in range(count):
+            cancel.check()
+            frame = _functional_plane(volume, i, z, interval)
+            frames.append(frame)
+            if i % max(1, count//32) == 0:
+                previews[i] = frame_image(frame)
+        return frames, interval, echo, previews
+
+    def apply(panel, data):
+        panel.nav.clear()
+        panel.image.clear()
+        panel.frames = []
+        if not data:
+            return
+        panel.frames, interval, echo, previews = data
+        frames = panel.frames
+        points = [FramePoint(f.ref, i+1, f.timestamp_ns, interval) for i, f in enumerate(frames)]
+        initial = len(frames)//3
+        title = f"MR  /  TE {echo:g} ms" if echo else "NIfTI"
+        panel.image.set_sequence([f.ref for f in frames], index=initial, title=title)
+        panel.nav.set_document(points, current=initial+1)
+        if len(points) > 4:
+            panel.nav.set_loop(1+len(points)//5, len(points)*4//5)
+        for i, image in previews.items():
+            panel.nav.set_thumbnail(frames[i].ref, image)
+        if len(frames) <= 64:
+            return f"{len(frames)} 帧 · 方向键逐帧检查"
+        return f"{len(frames)} 帧 · 空格播放 · I 和 O 设置循环区间" if interval else "无可靠时基，仅按编号定位。"
+
+    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI", sample=_openneuro(root))

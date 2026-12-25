@@ -213,6 +213,7 @@ NAV = [
         ("medical_odontogram", "Odontogram 牙位图", medical.page("medical_odontogram")),
         ("medical_patient_banner", "PatientBanner 患者信息条", medical.page("medical_patient_banner")),
         ("medical_call_tile", "CallTile 远呼状态单元", medical.page("medical_call_tile")),
+        ("medical_frame_navigator", "FrameNavigator 帧与时间轴", medical.page("medical_frame_navigator")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

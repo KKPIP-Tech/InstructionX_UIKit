@@ -37,7 +37,8 @@ class FrameTrack:
         self.numbers = tuple(p.number for p in points)
         if any(a >= b for a, b in zip(self.numbers, self.numbers[1:])):
             raise MedicalError("timeline.order")
-        if len(set(p.ref for p in points)) != len(points):
+        self.by_ref = {p.ref: p for p in points}
+        if len(self.by_ref) != len(points):
             raise MedicalError("timeline.duplicate")
         self.timed = all(p.timestamp_ns is not None for p in points) and (
             len(points) > 1 or points[0].duration_ns is not None)

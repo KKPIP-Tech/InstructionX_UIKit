@@ -22,6 +22,7 @@ ENTRIES = {
     "W03": ("SignalCaliperLayer", "caliper", "WaveformView"),
     "H01": ("PatientBanner", "patient_banner", ""),
     "H06": ("CallTile", "call_tile", ""),
+    "I04": ("FrameNavigator", "frame_navigator", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

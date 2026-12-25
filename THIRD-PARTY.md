@@ -170,6 +170,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **数据版本**　Johnson A, Bulgarelli L, Pollard T, Horng S, Celi L A, Mark R. [MIMIC-IV Clinical Database Demo v2.2](https://doi.org/10.13026/dp1f-ex47). PhysioNet (2023). [开放演示库目录](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)，[上游 MIMIC-IV v1.0](https://physionet.org/content/mimiciv/1.0/)。数据遵循 [ODbL 1.0](https://physionet.org/content/mimic-iv-demo/view-license/2.2/)。
 - **本地用途**　仅读取公开演示库，按发布方的 [SHA-256 清单](https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt) 比对原始文件。患者信息条用 `patients.csv.gz`、`admissions.csv.gz` 中的去标识显示字段。日期经过偏移，不从记录推断身份。远呼状态单元只取 `transfers.csv.gz` 中的科室名称，状态和计时来自当前 Demo 交互，原表不提供呼叫记录。仅进行本地筛选与排版，不分发原始库、查询结果或转换产物。
 
+### 多回波功能磁共振
+
+- **论文**　Mikl 等，[Complex multi-echo fMRI dataset: New strategies in processing of multi-echo data](https://www.nature.com/articles/s41597-026-06694-6)，*Scientific Data* (2026)。
+- **数据**　[OpenNeuro ds006926 v1.0.0](https://openneuro.org/datasets/ds006926/versions/1.0.0)，[数据 DOI](https://doi.org/10.18112/openneuro.ds006926.v1.0.0)，CC0。Demo 的开发预览使用 `sub-a01/func/` 下 `sub-a01_task-rest_acq-tr1800_echo-{1,2,3}_part-mag_bold` 的三对原始 .nii.gz 与 .json，按原名保存在 `data/medical/openneuro/ds006926/1.0.0/sub-a01/func/`。文件在本机校验，只有用户主动打开下载页才会访问发布网站。
+- **使用范围**　逐帧查看同层影像与同一采集的回波、时相、层位联动，仅展示来源提供的幅值和时间，不将静息态数据解释成临床结论。没有随项目分发数据或缩略图。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
