@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、266 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、267 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5494,3 +5494,7 @@ model.set_document(token, events)
 #### DICOMweb 本地响应
 
 `medical.read_dicomweb(source, response_ref, service, *, content_type=..., http=..., tags=(), preview=False)` 按响应分别传递唯一 `DocumentRef` 和 `QIDO-RS` / `WADO-RS` / `STOW-RS`。支持 DICOM JSON 查询和元数据、二进制 multipart/related、单独载荷及 JSON 回执。查询仅提取授权 `tags` 和关联 UID。`preview=True` 允许显示每项开头最多 4096 字符或 1024 个二进制字节的十六进制，宿主须先完成脱敏。资源关联用实例 UID 和从 1 开始的帧号。`web_payload(source, part)` 校验原始本地分段，`web_frame(source, part, index=0)` 仅解码完整实例。单独的压缩帧由宿主声明 `purpose="frame"` 并提供唯一帧地址及解码上下文。渲染、自带缩略图或未识别载荷无定量权限。不会请求地址、重试或发送数据。回执字段对照 [DICOM PS3.18 Annex I](https://dicom.nema.org/medical/dicom/current/output/chtml/part18/chapter_I.html)。
+
+#### DicomWebPartsView · 本地资源
+
+`view.set_document(parts, classes=class_names, reasons=reason_text, selected=part_key)` 按类型浏览同一代次的多份响应。`classes` 以 SOP 类 UID 为键，`reasons` 以 `(status, reason)` 为键。`select_part(key, emit=True)` 发送 `part_activated`，`related_parts(uid)` 跨分组查找。`set_mode(0/1/2)` 显示资源、响应头或授权预览。只读模式保留浏览操作。Demo 从本地 TCIA QIN MR 生成查询、乱序实例和模拟回执。
