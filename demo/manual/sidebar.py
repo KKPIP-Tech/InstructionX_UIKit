@@ -58,6 +58,7 @@ _ALIASES = {
     "medical_wst": ("X05", "分册", "WS/T 846", "XML", "本地扩展",),
     "medical_vendor": ("X06", "厂商", "映射", "Private Creator", "授权", "固件",),
     "medical_curved": ("V05", "牙弓", "CBCT", "曲面展开", "横断面", "CPR",),
+    "medical_periodontal": ("D05", "双期对照", "位点", "牙周探诊", "PD",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

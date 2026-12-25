@@ -42,6 +42,7 @@ ENTRIES = {
     "X05": ("Wst846MessageView", "wst", ""),
     "X06": ("VendorFieldView", "vendor", ""),
     "V05": ("CurvedReformatView", "curved", ""),
+    "D05": ("PeriodontalChart", "periodontal", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

@@ -696,3 +696,9 @@ FIELDS["ArchPath"] = {
     "normals": "各控制点处连续插值的截面横轴。",
 }
 NOTES["ArchPath"] = {"length": "以体数据的校准空间单位表示的总弧长。"}
+
+NOTES["PeriodontalChart"] = {
+    **VIEW,
+    "site_edited": "给出来源、牙位、期次、位点、原始输入、精度和解析状态，由宿主决定是否保存。",
+    "site_selected": "同步当前牙位、期次、位点名称和显示原值。",
+}
