@@ -98,3 +98,4 @@
 | T18 · A06 | 手册从真实测量组分别定位分割帧 13、45、84，打开原图并返回。原生与软件核验一万节点、左右切换、换源、不可定位、窄屏和中英文。 | 修正首次原生测试中 Canvas 的椭圆参数回退，复测保持 D3D11。此为功能负载，真实性能待 T27。 |
 | T18 · F23.01–02 | GSPS 显式及隐式小端的逐帧引用、显示区、窗、旋转翻转、图层、文字和图形。核对 [空间变换](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.10.6.html)、[显示区域](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.10.4.html) 及 [图文](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.10.5.html)。 | 拒绝错误目标、方向、非线性 LUT、遮片和未实现的复合图形，保留原始项目。 |
 | T18 · I01 | 单次应用窗和方向，核对旋转 90° 再水平翻转，显示区与图像锚点分别验证平移缩放。复测原始像素、恢复、拒绝错帧、物理像素倍率、无校准拒绝和换帧清理。 | D3D11 与软件路径仅对本地基准作核对，独立查看器和写出复读仍待完成。 |
+| T19 · F06.01–05 | CR、DX 和口内或全景片投照元数据，双编码下分别核对 20 个像素间隔为 2 mm 和 4 mm。处理用途从通用及专用读取同时阻断。 | 仅明确 GEOMETRY 或 FIDUCIAL 且非有损才提供候选患者标尺，适用深度仍由宿主核对。[校准类型](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_10.7.html) 和 [呈现用途](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.11.html)。 |

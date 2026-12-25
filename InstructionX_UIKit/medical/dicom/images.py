@@ -14,6 +14,7 @@ from ..source import CancelToken, MedicalError
 from .dataset import Dataset, _NATIVE, is_dicom, read_dicom
 from ._encapsulated import RLE, decode
 from .cine import regions, timing
+from .projection import projection_info
 
 
 def _vector(data, tag, length):
@@ -46,7 +47,8 @@ def _functional(doc, index, tag):
 
 def frame_geometry(doc: Dataset, index=0):
     """以零基列、行中心映射到 LPS。缺少方向时只保留局部标尺。"""
-    if 0x00186011 in doc.elements:
+    projection = projection_info(doc)
+    if 0x00186011 in doc.elements or projection and not projection.patient:
         return Geometry()
     spacing = _vector(_functional(doc, index, 0x00289110), 0x00280030, 2)
     direction = _vector(_functional(doc, index, 0x00209116), 0x00200037, 6)
@@ -121,10 +123,13 @@ def _unverified(doc):
         "1.2.840.10008.1.2.4."+uid for uid in ("50", "51", "81", "91", "93", "203")}
 
 
-def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, codecs=None):
+def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, codecs=None, projection_kind=None):
     """按实际字节范围加载一帧，校准和原始像素保持分离。"""
     cancel = cancel or CancelToken(doc.source.limits.timeout_ms)
     cancel.check()
+    projection = projection_info(doc, kind=projection_kind)
+    if projection is not None and not projection.displayable:
+        raise MedicalError("projection.processing")
     n = doc.number(0x00280008, 1, integer=True)
     if type(index) is not int or not 0 <= index < n or n > doc.source.limits.max_frames:
         raise MedicalError("dicom.frame")
@@ -203,7 +208,16 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
                 reference=doc.value(0x00200052, ""), series=doc.value(0x0020000E, ""),
                 voi=transform.value(0x00281056, "LINEAR"))
     cancel.check()
-    return FrameRef(ref, pixels, frame_geometry(doc, index), dims, stored, "RGB" if color else photo, slope or 1.,
+    geo = frame_geometry(doc, index)
+    if projection:
+        dims.update(projection=projection.kind, intent=projection.intent, detector_spacing=projection.detector,
+                    patient_spacing=projection.patient, projection_calibration=projection.calibration,
+                    side=projection.side, orientation=projection.orientation, view=projection.view)
+        if lossy or not projection.patient:
+            geo = Geometry()
+        elif geo.calibrated:
+            geo = Geometry(geo.affine, geo.space, geo.unit, geo.calibration+";"+projection.calibration)
+    return FrameRef(ref, pixels, geo, dims, stored, "RGB" if color else photo, slope or 1.,
                     intercept or 0., unit, timestamp_ns=timestamp, valid=valid, window=window)
 
 
@@ -227,7 +241,8 @@ class DicomSeries:
         limits.product(*shape, itemsize=head.number(0x00280100, integer=True)//8)
         frames = [read_dicom_frame(d, token, cancel=cancel) for d in self.datasets]
         first = frames[0]
-        if any(f.pixels.ndim != 2 or not f.dimensions.get("quantitative", True) for f in frames):
+        if any(f.pixels.ndim != 2 or f.dimensions.get("projection")
+               or not f.dimensions.get("quantitative", True) for f in frames):
             raise MedicalError("dicom.volume_mapping")
         if any((f.slope, f.intercept, f.unit, f.photometric, f.pixels.dtype, f.valid is not None)
                != (first.slope, first.intercept, first.unit, first.photometric, first.pixels.dtype, False)
