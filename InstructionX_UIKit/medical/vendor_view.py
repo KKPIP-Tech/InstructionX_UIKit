@@ -16,6 +16,8 @@ from .source import MedicalError
 from .vendor import VendorDocument
 
 
+_ISSUES = {"restricted":"vfNeed", "unsupported":"vfUnavailable", "unverified":"vfUnverified",
+           "unsupported_version":"vfUnsupportedVersion", "backend":"vfBackend"}
 _MAPPED = ("identity","scaled","codes")
 
 
@@ -115,10 +117,13 @@ class VendorFieldView(Panel):
     """两栏联动查看宿主允许披露的字段。撤销后旧代次无法覆盖或恢复内容。"""
 
     mapping_selected = Signal(object)
+    preview_changed = Signal(object)
 
     def __init__(self,parent=None):
         super().__init__(parent)
         self._generation = 0
+        self._has_preview = False
+        self._issue = ""
         self._access, self._doc = None,None
         self._shown, self._index = (),{}
         self._sync = False
@@ -138,6 +143,8 @@ class VendorFieldView(Panel):
         self._revision = caption(row,role="secondary",scale="sm")
         top.addWidget(self._revision)
         self._body.addWidget(row)
+        self._notice = caption(self,role="secondary",wrap=True)
+        self._body.addWidget(self._notice)
         self._split = QSplitter(Qt.Horizontal,self)
         self._split.setChildrenCollapsible(False)
         self._split.setHandleWidth(T("layout.inline.gap"))
@@ -195,10 +202,43 @@ class VendorFieldView(Panel):
         if not document.revision and any(r.revealed or r.raw or r.value for r in document.rows):
             raise MedicalError("vendor.disclosure")
         self._reset(document)
+        if self._generation!=generation or self._doc is not document:
+            return False
         self._filter()
         if selected is not None:
             self.select_key(selected)
         return True
+
+    def set_inspection(self, result, *, generation, selected=None):
+        """按授权代次安装采集摘要。预览仅通过信号交给宿主指定的影像视口。"""
+        from .acquisition import AcquisitionInspection
+        if (not isinstance(result,AcquisitionInspection) or self._access is None
+                or type(generation) is not int or generation!=self._generation
+                or result.ref.token!=self._access[0] or self._access[1]!=result.ref.mapping
+                or self._doc and result.ref.key==self._doc.ref.key
+                and result.ref.revision<self._doc.ref.revision):
+            return False
+        if result.summary is None:
+            self.show_restriction(result.issue)
+            return True
+        if not self.set_document(result.summary,generation=generation,selected=selected):
+            return False
+        if generation!=self._generation or self._doc is not result.summary:
+            return False
+        self._issue = result.issue
+        self._translate()
+        if result.preview is not None:
+            self._has_preview = True
+            self.preview_changed.emit(result.preview)
+        return True
+
+    def show_restriction(self, reason="restricted"):
+        """宿主同步报告无读取器或无权限，撤销旧代次并清除旧内容。"""
+        if reason not in _ISSUES:
+            raise MedicalError("vendor.inspection")
+        self.revoke()
+        self._issue = reason
+        self._translate()
 
     def clear(self):
         """清空内容并使当前授权失效。"""
@@ -213,11 +253,15 @@ class VendorFieldView(Panel):
         self._translate()
 
     def _reset(self, doc):
+        self._issue = ""
         self._timer.stop()
         self._query.blockSignals(True)
         self._query.setText("")
         self._query.blockSignals(False)
         self._replace(doc,())
+        if self._has_preview:
+            self._has_preview = False
+            self.preview_changed.emit(None)
 
     def _replace(self,doc,shown):
         self._sync = True
@@ -342,10 +386,13 @@ class VendorFieldView(Panel):
             self._info.setText(result)
         else:
             self._info.setText(self._text("vfNoMatch" if self._doc else
-                                          "vfWaiting" if self._access else "vfNeed"))
+                                          "vfWaiting" if self._access else _ISSUES.get(self._issue,"vfNeed")))
 
     def _translate(self):
         self._title.setText(self._text("vfTitle"))
+        self._notice.setText(self._text("vfPreviewDenied" if self._issue=="restricted"
+                                        else _ISSUES[self._issue]) if self._issue else "")
+        self._notice.setVisible(bool(self._issue and self._doc))
         self._modes.set_items([self._text(k) for k in ("vfAll","vfMapped","vfUnmapped")],emit=False)
         self._modes.set_current(self._mode,emit=False,animate=False)
         self._modes.setEnabled(bool(self._doc))

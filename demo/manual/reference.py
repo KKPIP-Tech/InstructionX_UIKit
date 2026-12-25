@@ -193,9 +193,9 @@ def targets(key):
         if key == "medical_fhir":
             return medical.FhirResourceView, medical.FhirDocument, medical.FhirResource, medical.FhirLink
         if key == "medical_wst":
-            return medical.Wst846MessageView, medical.WstDocument, medical.WstTemplate
+            return medical.Wst846MessageView, medical.WstDocument, medical.WstTemplate, medical.WstCatalog
         if key == "medical_vendor":
-            return medical.VendorFieldView, medical.VendorField, medical.VendorRule, medical.VendorDocument, medical.VendorDictionary, medical.VendorIdentity
+            return medical.VendorFieldView, medical.VendorField, medical.VendorRule, medical.VendorDocument, medical.VendorDictionary, medical.VendorIdentity, medical.AcquisitionInspection, medical.inspect_acquisition
         if key == "medical_curved":
             return medical.CurvedReformatView, medical.ArchPath, medical.Volume
         if key == "medical_periodontal":

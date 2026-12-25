@@ -5695,3 +5695,18 @@ table_model.set_document(ref.token, batch.events)
 ```
 
 `generation` 在读取前由 `fields.authorize(ref.token, dictionary.revision)` 取得。结果的 `ref.fields` 记录消息键、字典修订和原文范围。数值换算保留比较符，负比例反转不等号。未知字段、单位冲突和无效质量不产生有效结果。组件只显示宿主给出的标志、状态和时间，不提供阈值、不推断异常。撤销授权时调用 `fields.revoke()`，同时清空表格模型。
+
+#### 原始采集的摘要、预览和限制
+
+MR 采集与 CT 投影由获授权的外部适配器读取，组件不重建原始数据。宿主确认 `acquisition` 第 1 版插件的实际语法，传入允许披露的字段键。摘要只需 `view`、`read` 与 `summary`，额外请求预览须有 `preview` 权限。插件按键顺序返回同源 `VendorDocument` 与可选 `FrameRef`。预览只保留显示像素与显示参数，清除空间标定、读数单位和量测许可。
+
+```python
+fields.preview_changed.connect(image.set_document)
+generation = fields.authorize(ref.token, ref.mapping)
+# 读取部分交由宿主工作线程。
+result = inspect_acquisition(access, ref, syntax, fields=allowed, preview=True, cancel=cancel)
+# 在界面线程安装结果。
+fields.set_inspection(result, generation=generation)
+```
+
+没有读取器时可传入 `access=None`，只得到限制状态。宿主也可用 `fields.show_restriction("unsupported")` 报告不可用、用 `fields.revoke()` 撤销显示权，两者都使旧代次失效并清空关联预览。若只获摘要权限，适配器不会收到预览请求。
