@@ -273,3 +273,20 @@ FIELDS["DocumentRef"] = {
     "mapping": "宿主指定的映射方案。",
     "fields": "核对对象语义所需的附加字段。",
 }
+
+NOTES["PatientBanner"] = {
+    **VIEW,
+    "field_activated": "用户激活显示字段时只报告字段键与摘要引用。",
+    "mask_changed": "隐私遮蔽切换后报告新状态。",
+    "snapshot_requested": "跳号、失联或过期后请求宿主提供全量快照。",
+}
+
+FIELDS["DisplayEvent"] = {
+    "ref": "唯一标识来源、代次、稳定对象与修订的引用。",
+    "values": "显示用的字段映射，调用方只提供获准显示的内容。",
+    "timestamp_ns": "映射到本机单调时钟的来源时刻，单位纳秒。",
+    "expires_ns": "本机单调时钟上的过期时刻，单位纳秒。",
+    "quality": "有效快照使用 valid，其余质量按受限状态处理。",
+    "full": "完整快照为真，连续修订的增量为假。",
+}
+NOTES["DisplayEvent"] = {"merge": "按相同来源、对象键与连续修订合并字段。跳号要求重新取得完整快照。"}

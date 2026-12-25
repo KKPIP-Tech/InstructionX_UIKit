@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """HIS 显示快照与跳号处理。切源只能由宿主主动完成，时钟为本机单调纳秒。"""
 
+from collections.abc import Mapping
 from time import monotonic_ns
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 from .documents import DisplayEvent
+from .models import DocumentRef
 from .source import MedicalError
 
 
@@ -36,7 +38,8 @@ class DisplayFeed(QObject):
                     awaiting=self.awaiting, serial=self.serial)
 
     def _validated(self, event):
-        if (not isinstance(event, DisplayEvent) or not event.full or
+        if (not isinstance(event, DisplayEvent) or not isinstance(event.ref, DocumentRef)
+                or not isinstance(event.values, Mapping) or event.full is not True or
                 any(v is not None and (type(v) is not int or v < 0)
                     for v in (event.timestamp_ns, event.expires_ns))):
             raise MedicalError("event.snapshot")
@@ -95,7 +98,8 @@ class DisplayFeed(QObject):
         return True
 
     def apply(self, event):
-        if not isinstance(event, DisplayEvent):
+        if (not isinstance(event, DisplayEvent) or not isinstance(event.ref, DocumentRef)
+                or not isinstance(event.values, Mapping) or type(event.full) is not bool):
             raise MedicalError("event.snapshot")
         before = self._current
         if (not before or event.ref.token != before.ref.token or before.ref.key != event.ref.key or

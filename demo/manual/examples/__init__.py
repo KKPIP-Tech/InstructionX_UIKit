@@ -127,6 +127,10 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._denpar_records).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar" in code:
             code += "\n\n\n" + getsource(medical._denpar).rstrip()
+        if self.build.__module__ == medical.__name__ and "_mimic" in code:
+            code += "\n\n\n" + getsource(medical._mimic).rstrip()
+        if self.build.__module__ == medical.__name__ and "_hospital_rows" in code:
+            code += "\n\n\n" + getsource(medical._hospital_rows).rstrip()
         if self.build.__module__ == medical.__name__ and "_file_example(" in code:
             code += "\n\n\n" + getsource(medical._file_example).rstrip()
         view = f"{self.build.__name__}()"
