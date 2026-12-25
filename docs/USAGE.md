@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、260 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、261 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5385,3 +5385,24 @@ if mapping.accepts(mesh, volume):
 #### EDF、EDF+C 和 EDF+D
 
 通过 `edf_header(source)` 获取通道、数字量程、物理量程、各路每记录样本数与连续类型。使用 `window = read_edf(source, token)` 读取，`view.set_document(window)` 显示。仅在有量纲时提供物理读数，负增益保留。重名标签时按普通信号的文件顺序传入唯一 `keys`，注记轨不在其中。各路保持独立频率，共享原始时间轴。时钟以文件起始秒为基准。EDF+D 跨缺口不补点，连续段内可以跨多个记录量测。注记按原始 UTF-8 返回，仅向有相应权限的查看者提供文件。纯注记、无时基和未知版次不绘制波形。参见 [EDF](https://www.edfplus.info/specs/edf.html) 与 [EDF+](https://www.edfplus.info/specs/edfplus.html) 规范。
+
+#### 电极位置示意图 ElectrodeMap
+
+宿主给出 `Electrode(key, label, x, y)` 序列，坐标按头顶投影单位圆表示，右侧为正 x、前方为正 y。调用 `view.set_document(token, electrodes, readings, selected=key, source=title)`。接触标记和阻抗相互独立，组件不从导联、电极编号、测量值或单位推断接触状态。不传任何读数也能浏览布局。宿主维护医学参考范围、警报规则、质量和展示权限。
+
+```python
+from InstructionX_UIKit.medical import DisplayEvent, DocumentRef, ElectrodeMap
+
+view = ElectrodeMap(parent)
+view.set_document(token, electrodes)
+submit = view.bind_source()
+event = DisplayEvent(DocumentRef(token, electrode_key, revision),
+                     {"value": reading, "unit": unit, "contact": contact,
+                      "source": source_title, "stamp": sample_time_text},
+                     timestamp_ns=sample_ns, expires_ns=deadline_ns, quality=quality)
+submit(event)
+```
+
+- `contact` 接受 `good`、`poor`、`unknown`，缺省为未知。未提供单位时不沿用旧单位。单调纳秒时间与注入的时钟同域。每个电极独立到期，失联用 `disconnect_source(key)`，切源后旧入口失效。界面线程也可调用 `apply_event`、`apply_events`。
+- `status(key)` 报告电极、显示版本、最新版本和连接状态。`freeze()` 固定显示快照，输入继续更新。`follow_latest()` 恢复查看当前状态。滚轮缩放、拖动平移，方向键选取，Home 复位。调用 `select_electrode(key, locate=True)` 居中，`electrode_selected` 发出快照。
+- `set_display("impedance")` 切换到阻抗值，`set_contact_visible(False)` 隐藏状态着色。所有操作标题支持 `set_texts`。Demo 接受自选 UTF-8 TSV，首行为制表符分隔的 `key label x y`。论文数据下载和用途见 [第三方说明](../THIRD-PARTY.md)。模拟接触等级仅由 Demo 产生，不构成论文结论。

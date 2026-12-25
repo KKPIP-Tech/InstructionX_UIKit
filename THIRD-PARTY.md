@@ -214,6 +214,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **数据**　Schalk G. [EEG Motor Movement/Imagery Dataset v1.0.0](https://doi.org/10.13026/C28G6P). PhysioNet (2009). RRID:SCR_007345。[数据页及文件下载](https://physionet.org/content/eegmmidb/1.0.0/S001/#files)，[Open Data Commons Attribution License v1.0](https://physionet.org/content/eegmmidb/view-license/1.0.0/)。
 - **本地用法**　将 `S001R03.edf` 原样放入 `data/medical/eegmmidb/1.0.0/S001/`。发布方 SHA-256 为 `3427c8d01bff1380bc9ab9f27a35ece2af5dfadf3e291bbc05eb66e4dadbfe2e`。原始 64 通道按每路 160 Hz 回放，保留 EDF+ 事件、标记和时间轴。仅按视口分组，不插值或修改原记录。安装包与仓库不含本记录或其派生数据。
 
+### 电极位置与接触状态示例
+
+- **原始阻抗**　Lioi G 等，[Simultaneous EEG-fMRI during a neurofeedback task, a brain imaging dataset for multimodal data integration](https://doi.org/10.1038/s41597-020-0498-3)，*Scientific Data* (2020)。[XP1 · OpenNeuro ds002336 v2.0.2](https://openneuro.org/datasets/ds002336/versions/2.0.2)，CC0。将 `sub-xp101_task-eegNF_eeg.vhdr` 放入 `data/medical/openneuro/ds002336/2.0.2/sub-xp101/eeg/`。Demo 仅按标签提取表内 19 项原始阻抗与记录时刻，位置是示意坐标。
+- **实测位置**　Gramann K, Hohlefeld FU, Gehrke L, Klug M. [Human cortical dynamics during full-body heading changes](https://doi.org/10.1038/s41598-021-97749-8)，*Scientific Reports* 11, 18186 (2021)。[OpenNeuro ds004460 v1.1.0](https://openneuro.org/datasets/ds004460/versions/1.1.0)，CC0。将 `sub-01_ses-body_electrodes.tsv` 和 `sub-01_ses-body_coordsystem.json` 放入 `data/medical/openneuro/ds004460/1.1.0/sub-01/ses-body/eeg/`。Demo 按原始 ALS 坐标将 128 个头皮点投影到单位圆，不含颈部点，不配用其他实验的读数。
+- **用途**　来自两项独立研究，均由使用者自行下载。各文件校验 SHA-256。可选的接触状态动画由 Demo 独立生成，仅演示界面交互。UIKit、仓库和安装包均不提供这些数据。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

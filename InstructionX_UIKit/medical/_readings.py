@@ -144,6 +144,12 @@ class Readings(QObject):
             return "expired"
         return event.quality
 
+    def visible_states(self):
+        if self.locked is not None:
+            return self.locked
+        now = self.clock()
+        return {k: self._state(k, now) for k in self.latest}
+
     def _schedule(self, now):
         self.timer.stop()
         if self.active:

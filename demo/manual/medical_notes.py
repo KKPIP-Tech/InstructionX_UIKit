@@ -477,3 +477,36 @@ FIELDS["Projection"] = {
     "detector": "探测器间距，不可用于患者物理测距。", "calibration": "来源声明的校准方式。",
     "side": "原始侧别。", "orientation": "患者原始方向。", "view": "投照方向。",
 }
+
+NOTES["ElectrodeMap"] = {
+    **VIEW,
+    "freeze": "冻结当前显示。持续接收各项更新，当前连接状态独立显示。",
+    "follow_latest": "取消冻结并显示每项最新版本。失联或过期时不显示原值。",
+    "disconnect_source": "标记单键失联。不指定键则标记整个源失联。",
+    "bind_source": "取得可跨线程投递完整快照的入口，切源、销毁后原入口失效。",
+    "apply_event": "在界面线程应用同源且修订递增的完整快照，不接受局部拼接。",
+    "set_document": "提交来源、电极布局、初始读数与选中键。位置和波形通道互不推断。",
+    "apply_events": "按电极键批量更新快照，返回被替换的电极数。",
+    "status": "读取指定电极的显示快照、实时输入状态及来源。默认返回选中电极。",
+    "contact_counts": "统计当前显示里每种接触状态的电极数，未声明时归入未知。",
+    "select_electrode": "按键选取，设 locate=True 可平移到视图中心。",
+    "set_display": "切换 label 标签或 impedance 阻抗读数。",
+    "set_contact_visible": "独立显示或隐藏接触色和统计，不更改宿主传入的数据。",
+    "set_zoom": "指定相对缩放倍数。滚轮以指针为中心缩放。",
+    "reset_view": "重置缩放和平移，保留当前选取。",
+    "selected": "当前电极键，布局为空时为 None。",
+    "zoom": "相对初始画面的缩放倍数。",
+    "electrode_selected": "发送选中的电极、源代次、状态修订和输入状态。",
+}
+
+FIELDS["Electrode"] = {
+    "key": "来源中的电极键，不以导联名替换。",
+    "label": "宿主提供的显示标签。",
+    "x": "单位圆内的横坐标，向右为正。",
+    "y": "单位圆内的纵坐标，向前为正。",
+}
+
+FIELDS["SourceToken"] = {
+    "source_id": "宿主分配的来源标识，不写入真实姓名或文件路径。",
+    "epoch": "递增的来源代次，用于拒绝上一个来源的迟到响应。",
+}

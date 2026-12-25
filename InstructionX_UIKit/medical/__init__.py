@@ -12,12 +12,12 @@ __all__ += [
 ]
 
 from .models import (
-    BufferLease, DocumentRef, ClockMap, Channel, SignalBlock,
+    BufferLease, DocumentRef, Electrode, ClockMap, Channel, SignalBlock,
     SignalWindow, SignalEvent,
 )
 
 __all__ += [
-    "BufferLease", "DocumentRef", "ClockMap", "Channel", "SignalBlock",
+    "BufferLease", "DocumentRef", "Electrode", "ClockMap", "Channel", "SignalBlock",
     "SignalWindow", "SignalEvent",
 ]
 
@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "ElectrodeMap": "electrodes",
     "DentalFilmGrid": "dental_grid",
     "MeasurementReportView": "report_view",
     "LandmarkLayer": "landmark_layer",

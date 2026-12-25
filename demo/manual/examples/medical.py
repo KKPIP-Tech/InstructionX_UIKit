@@ -3519,3 +3519,171 @@ def _wave_sources(parent, root, *, measure):
     control.addWidget(panel.events, 1)
     panel.layout().insertLayout(1, control)
     return panel
+
+
+def medical_electrodes(parent=None, *, root=None):
+    """按电极编号更新阻抗和接触状态，在头顶示意图中选择或定位电极。
+
+    滚轮放大到密集区域，拖动平移。点击电极或使用方向键选择，Home 复位。上方可切换阻抗值和标签。
+
+    两组论文数据相互独立。第一组只有阻抗，位置由 Demo 示意。第二组只有实测位置。接触状态需手动开启模拟。
+    """
+    import csv
+    import io
+    import json
+    from hashlib import sha256
+    from math import atan2, hypot, isfinite
+    from pathlib import Path
+    from time import monotonic_ns
+    from PySide6.QtCore import QTimer
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import ElectrodeMap, Electrode, DisplayEvent, DocumentRef, SourceSet
+
+    base = (Path.cwd() if root is None else Path(root)).resolve()
+    folder = "data/medical/openneuro/ds002336/2.0.2/sub-xp101/eeg"
+    path = base/folder/"sub-xp101_task-eegNF_eeg.vhdr"
+    other = "data/medical/openneuro/ds004460/1.1.0/sub-01/ses-body/eeg"
+    layout = base/other/"sub-01_ses-body_electrodes.tsv"
+    axes = base/other/"sub-01_ses-body_coordsystem.json"
+
+    def verified(file, size, digest, cancel):
+        if file.resolve() != file or file.stat().st_size != size:
+            raise ValueError
+        raw = SourceSet.local(file).read(cancel=cancel)
+        if sha256(raw).hexdigest() != digest:
+            raise ValueError
+        return raw
+
+    def original(cancel):
+        code = "00ac16f8354e13c46a77569ed82dfd417fc2ad50f5f0508e359321b046c292cb"
+        return SourceSet({path.name: verified(path, 11673, code, cancel)})
+
+    def locations(cancel):
+        code = "079390c7ecdc166deb05c49bcc3c807617b5513285e98a55d3152bbb343c0c09"
+        description = json.loads(verified(axes, 152, code, cancel))
+        if not description["EEGCoordinateSystemDescription"].startswith("ALS with origin between ears"):
+            raise ValueError
+        code = "ac3843696f1cb61cfb706ae2f11ae1ca1bf4beba4067e586699a58cd5d5790f8"
+        return SourceSet({layout.name: verified(layout, 4217, code, cancel)})
+
+    samples = (dict(key="xp1", title="19 点阻抗", path=path, directory=folder, name=path.name,
+                    load=original, caption="Lioi 等，Scientific Data (2020)  ·  OpenNeuro ds002336  ·  CC0",
+                    url="https://openneuro.org/datasets/ds002336/versions/2.0.2"),
+               dict(key="als", title="128 点实测", path=layout, directory=other,
+                    name=layout.name + " 和 " + axes.name, load=locations,
+                    caption="Gramann 等，Scientific Reports (2021)  ·  OpenNeuro ds004460  ·  CC0",
+                    url="https://openneuro.org/datasets/ds004460/versions/1.1.0"))
+
+    def load(source, token, cancel):
+        if source.size() > 1 << 20:
+            raise ValueError
+        raw = source.read(cancel=cancel)
+        if token.source_id == "manual":
+            rows = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")), delimiter="\t")
+            points = tuple(Electrode(r["key"], r["label"], float(r["x"]), float(r["y"])) for r in rows)
+            if not 0 < len(points) <= 512 or len({e.key for e in points}) != len(points):
+                raise ValueError
+            return token, points, {}, "本地坐标", "自选归一化布局"
+        if token.source_id == "als":
+            rows = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")), delimiter="\t")
+            pos = {}
+            for row in rows:
+                key = row["name"]
+                if key[0] not in "gyrw":
+                    continue
+                x, y, z = (float(row[k]) for k in ("x", "y", "z"))
+                norm = hypot(x, y)
+                pos[key] = (-y/norm, x/norm, atan2(norm, z))
+            if len(pos) != 128:
+                raise ValueError
+            scale = .92/max(angle for _, _, angle in pos.values())
+            points = tuple(Electrode(k, k, x*a*scale, y*a*scale) for k, (x, y, a) in pos.items())
+            return token, points, {}, "ds004460", "ALS 坐标投影  ·  无阻抗记录"
+        # 原件不含电极位置。Demo 仅按标签选取 19 点并示意其位置。
+        coords = (("Fp1", -.26, .80), ("Fp2", .26, .80),
+                  ("F7", -.68, .49), ("F3", -.39, .44), ("Fz", 0., .44), ("F4", .39, .44), ("F8", .68, .49),
+                  ("T7", -.84, 0.), ("C3", -.43, 0.), ("Cz", 0., 0.), ("C4", .43, 0.), ("T8", .84, 0.),
+                  ("P7", -.68, -.49), ("P3", -.39, -.44), ("Pz", 0., -.44), ("P4", .39, -.44), ("P8", .68, -.49),
+                  ("O1", -.26, -.8), ("O2", .26, -.8))
+        table = raw.split(b"Impedance [kOhm] at ")[1].decode("ascii").splitlines()
+        stamp = table[0].split()[0]
+        values = {}
+        for line in table[1:]:
+            key, _, val = line.partition(":")
+            if key in {t[0] for t in coords}:
+                value = float(val)
+                if not isfinite(value):
+                    raise ValueError
+                values[key] = dict(value=f"{value:g}", unit="kΩ", stamp=stamp)
+        if len(values) != len(coords):
+            raise ValueError
+        points = tuple(Electrode(k, k, x, y) for k, x, y in coords)
+        return token, points, values, "ds002336", "原始阻抗  ·  示意位置"
+
+    class Preview(ElectrodeMap):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.data = None
+            self.simulation = False
+            self.timer = QTimer(self)
+            self.timer.setInterval(1800)
+            self.timer.timeout.connect(self.advance)
+
+        def simulation_changed(self, enabled):
+            self.simulation = enabled
+            self.timer.stop()
+            if self.data:
+                self.install()
+                if enabled and self.isVisible():
+                    self.timer.start()
+
+        def on_ui_deactivated(self):
+            self.timer.stop()
+            super().on_ui_deactivated()
+
+        def on_ui_activated(self):
+            super().on_ui_activated()
+            if self.simulation and self.data:
+                self.timer.start()
+
+        def install(self):
+            token, points, values, name, note = self.data
+            self.rev = 0
+            self.set_document(token, points, source=name, subtitle="EEG / 头顶视图",
+                              caption=("模拟接触状态  ·  " if self.simulation else "") + note,
+                              selected=self.selected if self.selected in {e.key for e in points}
+                              else "F4" if values else None)
+            self.advance()
+
+        def advance(self):
+            token, points, values, name, note = self.data
+            now = monotonic_ns()
+            data = []
+            for i, point in enumerate(points):
+                key = point.key
+                fields = dict(values.get(key, {}))
+                if self.simulation:
+                    offset = (i-self.rev) % len(points)
+                    fields["contact"] = "poor" if offset == 5 else "unknown" if offset == 12 else "good"
+                if fields:
+                    data.append(DisplayEvent(DocumentRef(token, key, self.rev), fields,
+                                             now if self.simulation else None))
+            self.apply_events(data)
+            self.rev += 1
+
+    def apply(view, data):
+        panel.sim.setChecked(False)
+        panel.sim.setEnabled(data is not None)
+        view.clear()
+        view.data = data
+        if data:
+            view.install()
+            return f"{len(data[1])} 个电极  ·  仅模拟模式显示接触等级。"
+
+    panel = _file_example(parent, Preview, load, apply, prompt="打开布局 TSV", sample=samples)
+    panel.sim = Button("模拟接触", parent=panel)
+    panel.sim.setCheckable(True)
+    panel.sim.setEnabled(False)
+    panel.sim.toggled.connect(panel.view.simulation_changed)
+    panel.layout().itemAt(1).layout().insertWidget(1, panel.sim)
+    return panel

@@ -221,6 +221,7 @@ NAV = [
         ("medical_landmarks", "LandmarkLayer 对应点与配准复核层", medical.page("medical_landmarks")),
         ("medical_report", "MeasurementReportView 结构化测量视图", medical.page("medical_report")),
         ("medical_dental_grid", "DentalFilmGrid 牙片定位网格", medical.page("medical_dental_grid")),
+        ("medical_electrodes", "ElectrodeMap 电极位置示意图", medical.page("medical_electrodes")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
