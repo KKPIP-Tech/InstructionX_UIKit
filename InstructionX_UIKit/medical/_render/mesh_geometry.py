@@ -147,6 +147,13 @@ class DrawPart:
     clip: tuple | None = None
     texture: QImage | None = None
     state: str = "ready"
+    materials: bool = True
+
+    @property
+    def appearance(self):
+        if self.materials and self.texture is None and self.state == "ready" and self.style != "points":
+            return self.mesh.materials.get("appearance")
+        return None
 
     def project(self, xyz, width, height):
         v = apply(self.matrix, xyz)

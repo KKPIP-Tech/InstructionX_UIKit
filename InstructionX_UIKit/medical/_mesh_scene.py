@@ -63,6 +63,8 @@ class MeshSceneUI:
                     self._selection(p)
                     if self._controls:
                         self._captions(p, r)
+                if self._controls and self._active_key is not None:
+                    self._material_tag(p, r)
         if not self._controls:
             return
         full = self.width() > r.width()
@@ -202,8 +204,12 @@ class MeshSceneUI:
             desc = "mesh"+state["state"].title()
         elif not self._visible[key]:
             desc = "meshHidden"
-        elif key in self._images:
-            desc = "meshMaterial"
+        elif key in self._plain:
+            desc = "meshPlain"
+        elif key in self._images or mesh.materials.get("appearance"):
+            desc = "meshMaterial" if self._material_info(key)["texture"] else "meshCoat"
+        elif mesh.materials.get("issues"):
+            desc = "meshNoTexture"
         elif mesh.colors is not None:
             desc = "meshColors"
         elif mesh.materials.get("libraries"):
@@ -219,6 +225,25 @@ class MeshSceneUI:
         alpha = self._alpha[key]
         self._track(p, QRectF(x+16, y+54, w-82, 25), "alpha."+key, alpha, self._text("meshOpacity", name=name))
         label(p, QRectF(x+w-58, y+54, 46, 25), f"{round(alpha*100)}%", "medical.ink", "sm", align=RIGHT)
+
+    def _material_tag(self, p, r):
+        key = self._active_key
+        info = self._material_info(key)
+        if self._style == "points" or not self._visible[key]:
+            return
+        if not info["materials"] and not info["material_issues"]:
+            return
+        enabled = info["materials_visible"]
+        width = min(138., r.width()*.45)
+        row = QRectF(r.right()-width-10, r.top()+10, width, 28)
+        if info["materials"]:
+            text = "meshPartMaterial" if info["material_issues"] else "meshCoat"
+            self._button(p, row, "materials", self._text(text if enabled else "meshPlain"),
+                         enabled, dark=True)
+        else:
+            box(p, row, "medical.scope")
+            status = "meshDenied" if "blocked" in info["material_issues"] else "meshNoTexture"
+            label(p, row, self._text(status), "medical.amber", "sm")
 
     def _captions(self, p, r):
         label(p, QRectF(14, r.top()+8, r.width()*.5, 24),

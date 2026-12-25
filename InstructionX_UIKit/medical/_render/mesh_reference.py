@@ -57,7 +57,7 @@ def _shade(attributes, texture):
 
 def _triangles(points, faces, w, h):
     processed = 0
-    for face in faces:
+    for index, face in enumerate(faces):
         xyz = points[face]
         a, b, c = xyz[:, :2]
         x0, y0 = np.maximum(0, np.floor(xyz[:, :2].min(axis=0)).astype(int))
@@ -78,7 +78,7 @@ def _triangles(points, faces, w, h):
             iy, ix = np.where((s >= 0) & (t >= 0) & (s+t <= 1))
             if len(ix):
                 weight = np.stack((1-s[iy, ix]-t[iy, ix], s[iy, ix], t[iy, ix]), axis=1)
-                yield ix+x0, iy+start, weight @ xyz[:, 2], weight, face
+                yield ix+x0, iy+start, weight @ xyz[:, 2], weight, face, index
 
 
 def reference(scene, dpr):
@@ -99,14 +99,25 @@ def reference(scene, dpr):
         coords[:, :2] *= dpr
         base, texture = _attributes(part)
 
-        def draw(ix, iy, z, rows, line=None):
+        appearance = part.appearance
+        if appearance:
+            ranges, paints, maps = appearance
+            images = [np.frombuffer(raw, np.uint8).reshape(height, width, 4) for width, height, raw in maps]
+            slot = 0
+
+        def draw(ix, iy, z, rows, line=None, coat=None):
             ok = (z < depth[iy, ix]) & (z >= -1.) & (z <= 1.)
             if part.clip is not None:
                 ok &= rows[:, :3] @ part.clip[:3]+part.clip[3] >= 0.
             if not ok.any():
                 return
             x, y = ix[ok], iy[ok]
-            color = _shade(rows[ok], texture)
+            attributes = rows[ok]
+            image = texture
+            if coat and coat[0] is not None:
+                attributes[:, 6:10] = coat[0]
+                image = images[coat[1]] if coat[1] >= 0 else None
+            color = _shade(attributes, image)
             if line is not None:
                 color[line[ok]] = ink("medical.grid").getRgbF()
             alpha = color[:, 3:4]*part.opacity
@@ -120,7 +131,12 @@ def reference(scene, dpr):
             draw(x[active], y[active], coords[active, 2], base[active])
         else:
             try:
-                for x, y, z, weights, face in _triangles(coords, mesh.faces, w, h):
+                for x, y, z, weights, face, index in _triangles(coords, mesh.faces, w, h):
+                    coat = None
+                    if appearance:
+                        while index >= ranges[slot][0]+ranges[slot][1]:
+                            slot += 1
+                        coat = paints[ranges[slot][2]]
                     line = None
                     if part.style == "wire":
                         tri = coords[face, :2]
@@ -128,7 +144,7 @@ def reference(scene, dpr):
                         area = abs(u[0]*v[1]-u[1]*v[0])
                         spans = np.linalg.norm(np.roll(tri, 1, axis=0)-np.roll(tri, -1, axis=0), axis=1)
                         line = (weights*area <= spans*.72).any(axis=1)
-                    draw(x, y, z, weights @ base[face], line)
+                    draw(x, y, z, weights @ base[face], line, coat)
             except OverflowError:
                 return None
     return as_image(pixels)
