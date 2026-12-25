@@ -165,7 +165,7 @@ class MessageText(QPlainTextEdit):
             c.setPosition(self._unit(end))
             c.setPosition(self._unit(start),QTextCursor.KeepAnchor)
             self.setTextCursor(c)
-            self.ensureCursorVisible()
+            self.centerCursor()
             self._prev = (start,end)
             self._decorate()
             return True

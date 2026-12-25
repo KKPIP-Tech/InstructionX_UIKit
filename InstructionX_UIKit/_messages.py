@@ -2,6 +2,22 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.fhTitle": ("FHIR R4", "FHIR R4"),
+    "medical.fhCount": ("{n} 项资源", "{n} resources"),
+    "medical.fhTree": ("资源与扩展", "Resources and extensions"),
+    "medical.fhGo": ("定位引用目标", "Locate reference"),
+    "medical.fhPreview": ("引用预览", "Reference preview"),
+    "medical.fhNoTarget": ("选中引用查看本地目标", "Select a reference to preview its target"),
+    "medical.fhLocal": ("本地匹配", "Local match"),
+    "medical.fhExternal": ("外部引用", "External reference"),
+    "medical.fhHost": ("宿主索引", "Host index"),
+    "medical.fhMissing": ("未找到目标", "Missing target"),
+    "medical.fhAmbiguous": ("多个匹配", "Ambiguous match"),
+    "medical.fhNote": ("仅使用已载入的资源", "Loaded resources only"),
+    "medical.fhRefs": ("{n} 条引用", "{n} references"),
+    "medical.fhEmpty": ("等待本地 FHIR 文档", "Awaiting local FHIR data"),
+    "medical.fhFormat": ("原始格式  ·  {format}", "Original format  ·  {format}"),
+    "medical.fhField": ("字段详情", "Field details"),
     "medical.msgLinked": ("联动", "Linked"),
     "medical.msgRaw": ("原文", "Source"),
     "medical.msgTree": ("结构", "Structure"),

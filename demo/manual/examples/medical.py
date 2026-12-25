@@ -4595,3 +4595,72 @@ def medical_hl7(parent=None, *, root=None):
 
     return _file_example(parent,Hl7MessageView,load,apply,prompt="选择 ER7 文件",
                          sample=_mimic(root,tables=("labevents","d_labitems")))
+
+
+def medical_fhir(parent=None, *, root=None):
+    """从 Bundle 展开检验项目、未知扩展及本地引用，对照 JSON 或 XML 原文中的实际位置。
+
+    从右侧核对目标类型和标识，再按定位引用目标。切换下方示例可以用两种序列化查看同一组字段。
+
+    来源是公开的检验表。资源、扩展及引用由 Demo 在内存中构造，用于演示定位，未执行临床业务或访问远端。
+    """
+    from itertools import islice
+    import json
+    import xml.etree.ElementTree as ET
+    from InstructionX_UIKit.medical import FhirResourceView, DocumentRef, SourceSet, read_fhir
+
+    def load(source,token,cancel):
+        if token.source_id=="manual":
+            fmt = "xml" if source.prefix().removeprefix(bytes.fromhex("efbbbf")).lstrip().startswith(b"<") else "json"
+        else:
+            fmt = token.source_id
+            items = []
+            for n,event in enumerate(islice(_lab_snapshot(source,token,cancel,full=True),4),1):
+                v = event.values
+                resource = dict(resourceType="Observation",id=f"row-{n}",
+                                extension=[dict(url="urn:demo:source",valueString=v["source"])],
+                                status="unknown",code=dict(text=v["name"]),valueString=v["value"])
+                if v["unit"]:
+                    resource["extension"].append(dict(url="urn:demo:unit",valueString=v["unit"]))
+                items.append(resource)
+            refs = [dict(reference="Observation/"+obj["id"]) for obj in items]
+            items.append(dict(resourceType="DiagnosticReport",id="local",status="unknown",
+                              code=dict(text="Demo"),result=refs))
+            entries = [dict(resource=v) for v in items]
+            if fmt=="json":
+                raw=json.dumps(dict(resourceType="Bundle",type="collection",entry=entries),
+                               ensure_ascii=False,indent=2).encode()
+            else:
+                def pack(parent, fields):
+                    for key,obj in fields.items():
+                        if key=="resourceType":
+                            continue
+                        for v in obj if isinstance(obj,list) else [obj]:
+                            if key=="url":
+                                parent.set("url",v)
+                            elif isinstance(v,dict):
+                                child=ET.SubElement(parent,key)
+                                if key=="resource":
+                                    child=ET.SubElement(child,v["resourceType"])
+                                pack(child,v)
+                            else:
+                                ET.SubElement(parent,key,value=v)
+                element=ET.Element("Bundle",xmlns="http://hl7.org/fhir")
+                pack(element,dict(type="collection",entry=entries))
+                ET.indent(element)
+                raw=ET.tostring(element,encoding="utf-8")
+            source=SourceSet({"r":raw})
+        return read_fhir(source,DocumentRef(token,"bundle"),format=fmt,cancel=cancel)
+
+    def apply(view,doc):
+        if doc is None:
+            view.clear()
+            return
+        view.set_document(doc,selected=next(iter(doc.links),None))
+        n = len(doc.resources)
+        return (f"{n} 项资源  ·  Demo 模拟封装，扩展和引用仅供本地演示。"
+                if doc.ref.token.source_id!="manual" else f"{n} 项本地资源")
+
+    base = _mimic(root,tables=("labevents","d_labitems"))
+    samples = tuple(dict(base,key=k,title=k.upper()) for k in ("json","xml"))
+    return _file_example(parent,FhirResourceView,load,apply,prompt="选择 R4 文档",sample=samples)

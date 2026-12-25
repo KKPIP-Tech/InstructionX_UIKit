@@ -126,3 +126,4 @@
 | T22 · F24 | ER7 的五类消息、一基结构路径、转义、位置和错误回退。保留未知 Z 段与比较符。 | `test_medical_hl7.py`。仅做只读结构解析，未声称消息符合临床实现规范。 |
 | T22 · X03 | HL7 v2 消息原文、字段及分量双向定位，切换联动和单栏，自定义本地化标签。MIMIC-IV Demo 原列仅由 Demo 做模拟封装。 | `test_medical_hl7_view.py` 验证万段、超长行、UTF-16 选区、字符集退回及选区清理。见 `temp/sample-hl7.png`。 |
 | T22 · F25 | FHIR R4 单资源及 Bundle 的双格式字段树、未知扩展、原始精度和仅限本地的引用索引。 | `test_medical_fhir.py` 验证同名跨类型、循环、相对及外部引用、内含资源与命名空间。无远程查询。 |
+| T22 · X04 | 资源树、JSON 和 XML 原文、引用预览和本地定位。Demo 由公开检验列模拟封装两种 Bundle。 | `test_medical_fhir_view.py` 覆盖 5 千个资源、H03 与 A06 来源反查、原文定位和零联网。`temp/sample-fhir.png`、`temp/fhir-xml.png`。 |

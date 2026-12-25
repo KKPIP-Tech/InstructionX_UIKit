@@ -620,3 +620,18 @@ FIELDS["Hl7Field"] = {
     "path":"一基段、字段、重复、分量和子分量路径。","span":"原文左闭右开字节范围。",
     "value":"原始结构值或最末层解码值。","children":"保持原始顺序的下一级字段。",
 }
+
+NOTES["FhirResourceView"] = {
+    **VIEW,
+    "reference_requested":"显式请求时发送原始引用、状态、位置、宿主引用和已解析的本地资源路径。",
+    "field_selected":"发送当前树路径与来源字节位置。",
+}
+
+FIELDS["FhirResource"] = {
+    "path":"资源根节点在原件中的零基路径。","resource_type":"声明的类型名。","identifier":"本地逻辑标识。",
+    "version":"资源版本号。","full_url":"Bundle 入口给出的完整原始标识。","container":"内含资源的所属路径。",
+}
+FIELDS["FhirLink"] = {
+    "path":"原始引用所在的字段路径。","literal":"引用原文。","state":"本地、宿主、重名、缺少或外部。",
+    "target":"唯一的本地目标路径。","host":"宿主显式提供的对象引用。",
+}
