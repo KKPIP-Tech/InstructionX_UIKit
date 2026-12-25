@@ -350,6 +350,11 @@ class ImageViewport(ActionView):
                     self._draw_measure(p)
                 if self._probe:
                     self._draw_probe(p, rect)
+                if self.frame.dimensions.get("lossy"):
+                    length = min(182, rect.width()-8)
+                    tag = QRectF(rect.center().x()-length*.5, rect.bottom()-36, length, 26)
+                    box(p, tag, "medical.bar")
+                    label(p, tag, self._text("lossy"), "medical.amber", "sm", weight="semibold")
         if self._markup is not None and self._markup.visible and self._markup._panel:
             self._markup._chrome(p, rect)
         elif rect.top():
@@ -586,7 +591,7 @@ class ImageViewport(ActionView):
             return
         if mode == "measure":
             a = self.view_to_image(pt)
-            if self._readonly or a is None:
+            if self._readonly or a is None or not self.frame.allows("geometry"):
                 return
             self._measure = (a, a)
         self._drag = mode, pt, self._index, self._offset, self._zoom, self._rotate, self._window
