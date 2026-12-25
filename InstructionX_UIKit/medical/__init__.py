@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "TransferFunctionEditor": "transfer_editor",
     "TransferCurve": "transfer",
     "DimensionSelector": "dimension_selector",
     "FrameNavigator": "navigator",

@@ -24,6 +24,7 @@ ENTRIES = {
     "H06": ("CallTile", "call_tile", ""),
     "I04": ("FrameNavigator", "frame_navigator", ""),
     "I05": ("DimensionSelector", "dimension_selector", ""),
+    "V03": ("TransferFunctionEditor", "transfer_function", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

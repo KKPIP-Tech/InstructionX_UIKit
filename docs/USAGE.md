@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、254 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、255 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5295,3 +5295,7 @@ if mapping.accepts(mesh, volume):
 #### 体绘制颜色和不透明度查找表
 
 `medical.TransferCurve(points, interpolation="linear", revision=0)` 保存 2 到 64 个严格递增的 `(归一化位置, QColor 或颜色名称, 不透明度)` 节点。`sample(positions)` 查询非预乘 RGBA，`table(4096)` 返回只读的均匀采样。`VolumeView.set_transfer(curve)` 同时切换节点和插值方式，支持 linear、smooth、step。设备侧直接查询节点，不重传原体。
+
+#### TransferFunctionEditor 体绘制传递函数
+
+`editor.set_histogram(counts, (low, high), curve=curve, volume=volume, selected=3)` 接收宿主计算的直方图与显示域。可省略体，使用 `editor.curve_changed.connect(view.set_transfer)` 驱动独立的三维视口。初次装入后主动对外部视口调用 `view.set_transfer(editor.curve())` 并设置对应显示窗。双击添加节点，拖动折线或色标，Delete 删除，PageUp 和 PageDown 选择相邻节点。相同位置只选中，拖动不能跨越相邻节点。撤销和重做各保留至多 64 条。换源清空编辑历史，程序可通过 `set_read_only` 限制编辑。

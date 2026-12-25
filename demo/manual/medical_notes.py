@@ -324,3 +324,15 @@ FIELDS["DimensionAxis"] = {
     "unit": "仅展示宿主已核实的单位。",
     "spatial": "将空间层放到筛选区最后，使用滑块。",
 }
+
+NOTES["TransferFunctionEditor"] = {
+    **VIEW,
+    "curve_changed": "编辑后发送不可变的曲线与新修订。可直接连接到 VolumeView.set_transfer。",
+    "selection_changed": "只报告当前选中节点的零基索引。",
+}
+
+FIELDS["TransferCurve"] = {
+    "points": "位置、颜色和不透明度三元组。两端位置固定为 0 和 1。",
+    "interpolation": "使用 linear、smooth 或 step 插值。",
+    "revision": "曲线变化时递增的查找表修订。",
+}
