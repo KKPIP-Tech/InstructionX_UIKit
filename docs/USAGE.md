@@ -5188,3 +5188,9 @@ layer.import_json(payload)
 `action_requested` 仅报告动作键、来源引用、观测版本和来源状态。宿主确认后用 `apply_event()` 提交新状态。差分必须连续，跳号会保留末次状态并请求全量。使用本机单调纳秒指定 expires_ns。失联、跳号或过期时暂停通常动作，仅允许显式设置 `offline=True` 的操作，开启只读后所有动作停用。没有内置音视频、呼叫路由或等待值外推。
 
 Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files) 的 `transfers.csv.gz` 中只读取科室名。文件放在 `data/medical/mimic-iv-demo/2.2/hosp/`。点击开始后由 Demo 本地处理等待、响应、通话、挂断和失联。
+
+#### 科研体的时相与坐标
+
+通过 `medical.read_nifti(source, token, key="series-a")` 读取 NIfTI-1 或 NIfTI-2 的单文件标量 .nii 和 .nii.gz。使用 `SourceSet` 限制输入、展开容量和总层数。四维体按时间、层、行、列保留原值，`medical.volume_at(volume, index)` 取得带独立时相引用的三维体，交由 MPR 和体绘制组件。缩放和偏移仍保存在体上。无可信时间单位时 `dimensions["interval_ns"]` 为 `None`。
+
+空间矩阵按 RAS 解释，已知的空间单位统一换算到毫米。检查 `dimensions["conflict"]`、`dimensions["transforms"]` 和 `geometry.calibrated`。qform 与 sform 不一致时默认禁用空间换算，可由宿主核实后在读取时明确指定 `transform="qform"` 或 `"sform"`。跨对象测量需要宿主确认共同空间与变换。不同文件应使用不同来源键。双文件、复数、向量和更高维度未声明支持。
