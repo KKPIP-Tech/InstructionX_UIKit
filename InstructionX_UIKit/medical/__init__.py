@@ -447,3 +447,11 @@ from .dicom import (
 __all__ += [
     "EncapsulatedModel", "read_encapsulated_model",
 ]
+
+from .dicom import (
+    RigidRegistration, read_rigid_registration,
+)
+
+__all__ += [
+    "RigidRegistration", "read_rigid_registration",
+]

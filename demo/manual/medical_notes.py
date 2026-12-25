@@ -738,3 +738,9 @@ FIELDS["EncapsulatedModel"] = {
     "digest": "有效载荷的 SHA-256，用于外部清单核对。",
     "restrictions": "未确认参考系、单位冲突或未解析材质的原因代码。",
 }
+
+FIELDS["RigidRegistration"] = {
+    "ref": "配准对象的实例、来源代次和修订。",
+    "target_uid": "登记后的目标参考系标识。",
+    "transforms": "只读来源项，保留各自的参考系、实例引用和组合矩阵。",
+}

@@ -77,3 +77,11 @@ from .manufacturing import (
 __all__ += [
     "EncapsulatedModel", "read_encapsulated_model",
 ]
+
+from .registration import (
+    RigidRegistration, read_rigid_registration,
+)
+
+__all__ += [
+    "RigidRegistration", "read_rigid_registration",
+]

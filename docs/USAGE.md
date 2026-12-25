@@ -5562,3 +5562,9 @@ model.set_document(token, events)
 #### read_encapsulated_model 读取 DICOM 模型
 
 调用 `read_encapsulated_model(read_dicom(source), token, expected_instance=uid, expected_sha256=digest, expected_unit=unit)`。三个 expected 参数均可选，分别用于核对外部实例、内层有效载荷和单位。`document` 是外层元素，`payload()` 返回核对后的内层数据，`mesh` 可交给 MeshView 或 SurfaceMeasureLayer。支持 [M3D 二进制 STL](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.85.html) 与 [ASCII OBJ](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.85.2.4.html) 的面几何，不自动访问封装对象外的材质。仅明确 UCUM 毫米、无冲突并具备有效参考系时授予空间标定。`restrictions` 保留具体限制，来源或类型不匹配时拒绝解释。
+
+#### read_rigid_registration 有方向的空间配准
+
+先用 `reg = read_rigid_registration(read_dicom(source), token, revision=rev)` 检查已登记的目标参考系和各来源项。变换按 [DICOM C.20.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.20.2.html) 行序读取，先执行序列第一项。限正交、无反射的 RIGID 矩阵，拒绝缩放、仿射、形变和单帧子集引用。图像使用毫米 LPS，表面用已校准的毫米坐标和明确的参考系。
+
+宿主核对来源与登记关系后再使用 `reg.bind(source_model.mesh, target_volume, confirmed=True)`。省略确认不能用于联合量测。将返回的 SpatialMapping 交给 `LandmarkPair.residual` 或 `locate_surface`，不要先手工移动网格。方向、原始实例集合、标定或参考系发生改变后原有绑定失效。需要反向时显式调用 `mapping.inverse()`。

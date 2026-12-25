@@ -169,7 +169,7 @@ def targets(key):
         if key == "medical_segmentation":
             return medical.SegmentationLayer, medical.Segmentation, medical.Segment, medical.MaskPatch, medical.MaskEdits
         if key == "medical_landmarks":
-            return medical.LandmarkLayer, medical.LandmarkReview, medical.LandmarkPair, medical.SpatialMapping
+            return medical.LandmarkLayer, medical.LandmarkReview, medical.LandmarkPair, medical.SpatialMapping, medical.RigidRegistration
         if key == "medical_report":
             return medical.MeasurementReportView, medical.MeasurementReport, medical.ReportItem, medical.ReportCode, medical.ReportTarget, medical.ReportReferences, medical.ReportLocation, medical.read_sr
         if key == "medical_dental_grid":
