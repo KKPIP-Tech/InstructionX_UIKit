@@ -17,7 +17,7 @@ _MODES = ("plane", "mip", "minip", "mean", "composite")
 _NAMES = ("axial", "coronal", "sagittal")
 _MAX_RAYS = 4096
 _STRIDE = 12
-_ROWS = _STRIDE * 4 + 4 + 64
+_ROWS = _STRIDE * 4 + 4 + 128
 
 
 def rotation(angles):
@@ -185,7 +185,7 @@ class VolumeScene:
         for i, part in enumerate(self.parts):
             part.uniforms(a[4+i*_STRIDE:4+(i+1)*_STRIDE], scale)
             if hasattr(part, "nodes"):
-                nodes = a[-64:].reshape(32, 2, 4)[:len(part.nodes)]
+                nodes = a[-128:].reshape(64, 2, 4)[:len(part.nodes)]
                 nodes[:, 0, 0] = part.nodes[:, 0]
                 nodes[:, 1] = part.nodes[:, 1:]
         return a.tobytes()

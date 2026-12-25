@@ -6,7 +6,7 @@ from math import isfinite, radians, tan
 
 import numpy as np
 from PySide6.QtCore import QPointF
-from PySide6.QtGui import QColor
+from ..transfer import curve_points, interpolate, node_array
 
 from ..source import MedicalError
 from .sampling import scalar
@@ -21,21 +21,6 @@ def default_curve():
                                                   (.34, "medical.volumeMid", .075),
                                                   (.62, "medical.volumeMid", .32),
                                                   (1., "medical.volumeHigh", .82)))
-
-
-def curve_points(points):
-    """输入为灰阶归一化位置、颜色、非预乘透明度。"""
-    pairs = []
-    for x, color, alpha in points:
-        if len(pairs) >= 32 or not 0 <= x <= 1 or (pairs and x <= pairs[-1][0]) or not 0 <= alpha <= 1:
-            raise MedicalError("volume.transfer")
-        c = QColor(color)
-        if not c.isValid():
-            raise MedicalError("volume.color")
-        pairs.append((float(x), c.name(), float(alpha)))
-    if len(pairs) < 2 or pairs[0][0] != 0. or pairs[-1][0] != 1.:
-        raise MedicalError("volume.transfer")
-    return tuple(pairs)
 
 
 def validate_crop(crop):
@@ -69,7 +54,7 @@ class RayBox:
         if (not isfinite(self.step) or self.step <= 0 or grid.diameter/self.step > _MAX_RAYS):
             raise MedicalError("volume.steps")
         self.curve = curve_points(default_curve() if curve is None else curve)
-        self.nodes = np.array([(x, *QColor(c).getRgbF()[:3], a) for x, c, a in self.curve])
+        self.nodes = node_array(self.curve)
         self.center = grid.center if focus is None else np.asarray(focus, float)
         self.right, self.down, self.aim = (grid.axes @ rotation(angles) @
                                          np.array([[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]])).T
@@ -130,15 +115,7 @@ class RayBox:
         return origin, direction, start, end, count
 
     def _color(self, grey):
-        nodes = self.nodes
-        i = np.clip(np.searchsorted(nodes[:, 0], grey, side="right"), 1, len(nodes)-1)
-        left, right = nodes[i-1], nodes[i]
-        t = np.clip((grey-left[..., 0])/(right[..., 0]-left[..., 0]), 0., 1.)
-        if self.interpolation == 1:
-            t = np.floor(t)
-        elif self.interpolation == 2:
-            t = t*t*(3-2*t)
-        return left[..., 1:]+t[..., None]*(right[..., 1:]-left[..., 1:])
+        return interpolate(self.nodes, grey, self.interpolation)
 
     def _light(self, point, linear):
         gradient = []

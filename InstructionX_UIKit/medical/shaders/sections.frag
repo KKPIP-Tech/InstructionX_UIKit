@@ -5,7 +5,7 @@ layout(std140, binding = 0) uniform Sections {
     vec4 background;
     vec4 info;
     vec4 regions[48];
-    vec4 nodes[64];
+    vec4 nodes[128];
 } params;
 layout(location = 0) in vec2 sceneUV;
 layout(location = 0) out vec4 fragColor;
@@ -58,7 +58,7 @@ vec4 transferColor(float g, int n, float style)
 {
     int first = 0;
     int last = n-1;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         if (first+1 >= last) break;
         int mid = (first+last)/2;
         if (params.nodes[mid*2].x <= g) first = mid;

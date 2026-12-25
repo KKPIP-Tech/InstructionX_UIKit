@@ -11,6 +11,7 @@ from ._render.rays import RayBox, curve_points, default_curve, validate_crop
 from ._render.sections import Grid, VolumeScene, _MAX_RAYS, rotation
 from ._volume_scene import VolumeSceneUI
 from .source import MedicalError
+from .transfer import TransferCurve
 
 
 class VolumeView(VolumeSceneUI, ActionView):
@@ -168,7 +169,9 @@ class VolumeView(VolumeSceneUI, ActionView):
         self._changed()
 
     def set_transfer(self, points=None, *, interpolation="linear"):
-        """以位置、颜色、不透明度三元组配置 2 至 32 节点，必须覆盖闭区间 0 到 1。"""
+        """以 TransferCurve 或 2 至 64 个位置、颜色、不透明度三元组设置映射。"""
+        if isinstance(points, TransferCurve):
+            points, interpolation = points.points, points.interpolation
         if interpolation not in ("linear", "smooth", "step"):
             raise ValueError("volume.interpolation")
         self._curve = None if points is None else curve_points(points)
