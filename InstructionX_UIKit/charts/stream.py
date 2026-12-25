@@ -1,16 +1,12 @@
 # -*- coding: utf-8 -*-
-"""实时数据接入：无锁环形缓冲 + 帧合并（CHART_SPEC §8.4 流式形态）。
+"""实时数据接入：定长环形缓冲与帧合并（CHART_SPEC §8.4 流式形态）。
 
 **用途**：让高速采集的数据不阻塞界面，又能及时入图。
 
-**无锁单写单读环形缓冲（** :class:`RingBuffer` **）**
+**定长环形缓冲（** :class:`RingBuffer` **）**
 
-- 生产者（采集线程）先写数据，**最后**才更新「有效长度」；消费者先读长度，
-  再读 ``[0, 长度)``。因此消费者绝不会看到半写状态——这是无锁设计成立的
-  关键顺序约束。
-- 每个图表只允许**一个**写线程（多写者需自行串行化），读线程为 GUI 线程。
-- 容量在创建时确定，满了按「丢弃最旧」处理并计数（``dropped`` 可观测），
-  绝不阻塞生产者。
+- 采集线程写入和界面线程复制窗口时使用同一把锁，避免环绕覆盖时读到半批数据。
+- 数据转换和图表更新在锁外执行。写满时丢弃最旧的点并计入 ``dropped``。
 
 **帧合并（** :class:`FrameCoalescer` **）**
 
@@ -25,6 +21,8 @@ import math
 import threading
 import time
 
+from .data import _series_position
+
 __all__ = ["RingBuffer", "FrameCoalescer", "StreamSession"]
 try:  # pragma: no cover - 环境相关分支
     import numpy as _np
@@ -35,20 +33,21 @@ from array import array as _array
 
 
 class RingBuffer:
-    """定长环形缓冲：单写单读，写满丢最旧，生产者永不阻塞。
+    """定长环形缓冲，写满丢最旧，读取结果独立于后续写入。
 
     参数:
         capacity: 容量（点数）。滚动窗口长度即由此确定。
         dtype: ``"float64"``（默认）。
     """
 
-    __slots__ = ("_buf", "_cap", "_len", "_write", "_total", "_dropped")
+    __slots__ = ("_buf", "_cap", "_len", "_write", "_total", "_dropped", "_lock")
 
     def __init__(self, capacity: int = 4096, dtype: str = "float64") -> None:
         cap = int(capacity)
         if cap <= 0:
             raise ValueError(f"RingBuffer: capacity 必须为正，收到 {capacity!r}")
         self._cap = cap
+        self._lock = threading.Lock()
         if _np is not None:
             self._buf = _np.zeros(cap, dtype=_np.float64)
         else:
@@ -77,25 +76,26 @@ class RingBuffer:
 
     # -- 生产者 -----------------------------------------------------------
     def write(self, values) -> int:
-        """写入一批数值，返回实际写入点数（生产者线程调用）。
-
-        **顺序约束**：先写数据、最后更新 ``_len``——消费者看到旧长度时读到
-        的是完整的旧数据，不会读到半写状态。
-        """
+        """写入一批数值，返回本批保留在窗口中的点数。"""
         vals = _as_1d(values)
-        if vals is None or vals.size == 0:
+        if vals is None or not len(vals):
             return 0
-        n = int(vals.size)
+        with self._lock:
+            return self._write_batch(vals)
+
+    def _write_batch(self, vals):
+        """调用方已持锁，转换和采样均不进入临界区。"""
+        n = len(vals)
+        if _np is None:
+            vals = _array("d", vals[-self._cap:])
         if n >= self._cap:
             # 一次写入超过容量：只保留最新的 capacity 个点
-            vals = vals[-self._cap:]
-            n = self._cap
-            self._buf[:] = vals
+            self._buf[:] = vals[-self._cap:]
             self._write = 0
-            self._dropped += self._len + (int(vals.size) - n)
+            self._dropped += self._len + n - self._cap
             self._len = self._cap
             self._total += n
-            return n
+            return self._cap
         end = self._write + n
         if end <= self._cap:
             self._buf[self._write:end] = vals
@@ -118,30 +118,33 @@ class RingBuffer:
         """按时间顺序读取最近 ``count`` 个点（缺省读全部有效数据）。
 
         返回 numpy 数组（无 numpy 时为 list）；无数据返回 ``None``。
-        读线程为 GUI 线程；读取使用**当前**长度，不阻塞。
+        连续区间只复制一次，跨越缓冲末端时按时间顺序拼接。
         """
+        limit = None if count is None else max(0, int(count))
+        with self._lock:
+            return self._snapshot(limit)
+
+    def _snapshot(self, count=None):
+        """由持锁的消费者取得一致的窗口副本。"""
         n = self._len
-        if n <= 0:
-            return None
         if count is not None:
-            n = max(0, min(n, int(count)))
+            n = min(n, count)
         if n == 0:
             return None
         start = (self._write - n) % self._cap
         if start + n <= self._cap:
             out = self._buf[start:start + n]
-        else:
-            head = self._cap - start
-            if _np is not None:
-                out = _np.concatenate((self._buf[start:], self._buf[:n - head]))
-            else:
-                out = list(self._buf[start:]) + list(self._buf[:n - head])
-        return out.copy() if _np is not None else out
+            return out.copy() if _np is not None else list(out)
+        head = self._cap - start
+        if _np is not None:
+            return _np.concatenate((self._buf[start:], self._buf[:n - head]))
+        return list(self._buf[start:]) + list(self._buf[:n - head])
 
     def clear(self) -> None:
-        """清空（消费者调用；生产者需自行停止后再清）。"""
-        self._len = 0
-        self._write = 0
+        """清空窗口，保留历史累计计数。"""
+        with self._lock:
+            self._len = 0
+            self._write = 0
 
 
 def _as_1d(values):
@@ -215,15 +218,18 @@ class FrameCoalescer:
         arr = _as_1d(values)
         if arr is None or len(arr) == 0:
             return False
-        now = time.monotonic()
         with self._lock:
             self._pending.append(arr)
-            self._batches += 1
-            size = arr.size if hasattr(arr, "size") else len(arr)
-            self._points += int(size)
-            if now - self._last >= self._interval:
-                self._last = now
-                return True
+            return self._record(len(arr))
+
+    def _record(self, count):
+        """在同一临界区内登记实际投递点数和节拍。"""
+        self._batches += 1
+        self._points += count
+        now = time.monotonic()
+        if now - self._last >= self._interval:
+            self._last = now
+            return True
         return False
 
     def take(self):
@@ -252,6 +258,58 @@ class FrameCoalescer:
             self._last = 0.0
 
 
+class _WindowCoalescer(FrameCoalescer):
+    """实时会话只记录待消费的范围，数据仅由定长窗口持有。"""
+
+    __slots__ = ("_ring", "_waiting", "_closed")
+
+    def __init__(self, ring, interval):
+        super().__init__(interval)
+        self._ring = ring
+        self._lock = ring._lock
+        self._waiting = 0
+        self._closed = False
+
+    @property
+    def pending_points(self) -> int:
+        with self._lock:
+            return self._waiting
+
+    def push(self, values) -> bool:
+        return self._write(values)[1]
+
+    def _write(self, values):
+        """写入和登记在同一临界区完成，界面线程不会重复消费同一批数据。"""
+        data = _as_1d(values)
+        if data is None or not len(data):
+            return 0, False
+        with self._lock:
+            if self._closed:
+                return 0, False
+            count = self._ring._write_batch(data)
+            self._waiting = min(self._waiting + count, self._ring.capacity)
+            return count, self._record(len(data))
+
+    def take(self):
+        """取出整段最新窗口，避免为判断有无新数据合并所有原始批次。"""
+        with self._lock:
+            if self._closed or not self._waiting:
+                return None
+            self._waiting = 0
+            self._frames += 1
+            return self._ring._snapshot()
+
+    def reset(self):
+        with self._lock:
+            self._waiting = 0
+            self._last = 0.0
+
+    def _close(self):
+        with self._lock:
+            self._closed = True
+            self._waiting = 0
+
+
 class StreamSession:
     """把一个图表接到实时数据源（**任意线程**可写，合并后按节奏入图）。
 
@@ -269,19 +327,19 @@ class StreamSession:
 
     设计要点：
 
-    - **写侧无锁**：``write`` 只写定长环形缓冲并投递合并器，绝不阻塞采集线程；
+    - **写侧有界**：``write`` 只写定长环形缓冲并登记待处理点数，读取窗口时短暂互斥；
     - **读侧在 GUI 线程**：由本会话创建的定时器按 ``interval``（默认 1/90 秒）
       取数并调用 ``option 追加 + 重绘``，因此不跨线程操作 Qt 对象；
     - **帧合并**：投递频率高于刷新节奏时按时间窗口聚合，一次投递成批入图，
       避免事件队列堆积（堆积会让界面反而更卡）；
-    - **无新数据不重绘**：本帧没有数据时直接跳过，空闲期零开销。
+    - **空闲期按需更新**：仅在最后一批量程仍待校正时补算一次。
 
     参数:
         chart: 目标 ``ChartWidget``。
         series: 系列名（``series[].name``）或 0 起序号；缺省取第一个系列。
         window: 保留的最近点数（决定环形缓冲容量与内存上界）。
         interval: 入图节奏（秒），默认 1/90。
-        auto_scale: 是否在每次入图后自动跟随数据范围（默认 True）。
+        auto_scale: 自动跟随数据范围（默认 True），独立量程计算最多每秒 8 次。
     """
 
     def __init__(self, chart, series=0, window: int = 20000,
@@ -289,75 +347,70 @@ class StreamSession:
         from PySide6.QtCore import QTimer
         self.chart = chart
         self.ring = RingBuffer(window)
-        self.coalescer = FrameCoalescer(interval)
+        self.coalescer = _WindowCoalescer(self.ring, interval)
         self.auto_scale = bool(auto_scale)
         self._series_key = series
         self._alive = True
         self._active = True
         self._last_axis_sync = None
-        self._last_axis_range = None
+        self._pending_axis = None
+        self._axis_version = None
         #: 上一次入图的实际计算耗时（秒），见 :meth:`_on_tick`
         self.last_apply_seconds = 0.0
         #: 相邻两次真正入图的间隔（秒），见 :meth:`_on_tick`
         self.last_apply_interval = 0.0
-        self._last_apply_at = 0.0
+        self._last_apply_at = None
         self._apply_intervals = []
         self._INTERVAL_WINDOW = 60
         self._timer = QTimer(chart)
         self._timer.setInterval(max(1, int(interval * 1000)))
         self._timer.timeout.connect(self._on_tick)
+        # 图表销毁时，连接到图表自身的槽可能已被 Qt 断开。定时器由
+        # 图表持有，直接监听其销毁即可让外部仍持有的会话同步失效。
+        self._timer.destroyed.connect(self._detach)
         self._timer.start()
 
     # -- 写侧（任意线程） -------------------------------------------------
     def write(self, values) -> int:
-        """写入一个或多个点；返回写入点数。可在任意线程调用，不阻塞。"""
-        n = self.ring.write(values)
-        if n:
-            self.coalescer.push(values)
-        return n
+        """写入一个或多个点并返回本批保留点数，可在任意线程调用。"""
+        if not self._alive:
+            return 0
+        return self.coalescer._write(values)[0]
 
     # -- 读侧（GUI 线程） -------------------------------------------------
     def _on_tick(self) -> None:
         if not self._alive:
             return
-        batch = self.coalescer.take()
-        if batch is None:
-            return                      # 本帧无新数据：不重绘
         if not self._active:
+            self.coalescer.reset()
             self.chart._perf.count("stream_hidden_skip")
             return
-        data = self.ring.read()
+        data = self.coalescer.take()
         if data is None:
+            if self._pending_axis is not None:
+                self._settle_axis()
             return
         t0 = time.perf_counter()
         try:
-            self._apply(data)
+            if not self._apply(data):
+                return
         except Exception as exc:  # noqa: BLE001 - 单次入图失败不应终止会话
             from ._utils import warn_once
             warn_once("stream-apply", f"实时入图失败: {exc!r}")
-        finally:
-            now = time.perf_counter()
-            #: 上一次入图的实际计算耗时（秒）。它是**纯计算**：不含窗口合成与
-            #: 帧缓冲交换的等待，因此与「入图间隔」之差就是合成阻塞——这个
-            #: 差额是判断「瓶颈在算法还是在合成」的关键依据。
-            self.last_apply_seconds = now - t0
-            #: 相邻两次**真正入图**的间隔（秒）；由会话自己记录，因为调用方的
-            #: 计时器节奏未必等于入图节奏。瞬时值抖动大（生产者成批到达时
-            #: 相邻两次可能只差一两毫秒），故同时维护最近 ``_INTERVAL_WINDOW``
-            #: 次的样本，读数应使用 :meth:`mean_apply_interval`。
-            if self._last_apply_at:
-                dt = now - self._last_apply_at
-                self.last_apply_interval = dt
-                self._apply_intervals.append(dt)
-                del self._apply_intervals[:-self._INTERVAL_WINDOW]
-            self._last_apply_at = now
+            return
+        # 只统计定时器成功提交的窗口。相邻提交还受数据到达与事件循环调度影响。
+        now = time.perf_counter()
+        self.last_apply_seconds = now - t0
+        if self._last_apply_at is not None:
+            self.last_apply_interval = now - self._last_apply_at
+            self._apply_intervals.append(self.last_apply_interval)
+            del self._apply_intervals[:-self._INTERVAL_WINDOW]
+        self._last_apply_at = now
 
     def mean_apply_interval(self) -> float:
-        """最近若干次入图间隔的平均值（秒）；样本不足时回退瞬时值。
+        """当前激活期内，定时器最近 60 个成功入图间隔的均值（秒）。
 
-        读数应使用本方法而不是 ``last_apply_interval``：后者是瞬时值，在
-        「生产者成批到达」时会被压到极小（实测报出过 432 Hz 的假读数），
-        平均后才是屏幕每秒真正前进多少次。
+        不足两次成功提交时返回零。间隔反映数据写入系列的节奏，不代表呈现帧率。
         """
         if not self._apply_intervals:
             return self.last_apply_interval
@@ -366,44 +419,76 @@ class StreamSession:
     def set_active(self, active: bool) -> None:
         """切换页面激活状态；恢复后只使用有界缓冲中的最新窗口。"""
         active = bool(active)
-        if active == self._active:
+        if not self._alive or active == self._active:
             return
         self._active = active
         if not active:
             self._timer.stop()
+            self._last_apply_at = None
+            self._apply_intervals.clear()
+            self.last_apply_seconds = self.last_apply_interval = 0.0
             return
-        if self._alive:
-            self._timer.start()
+        self._timer.start()
         self._last_axis_sync = None
-        data = self.ring.read()
+        self._pending_axis = None
+        data = self.coalescer.take()
+        if data is None:
+            data = self.ring.read()
         if data is not None:
             self._apply(data)
 
-    def _fixed_y_axis(self) -> bool:
-        coord = self.chart.primary_coord()
-        axis = getattr(coord, "y_axis", None)
-        if axis is None or str(getattr(axis, "type", "")) != "value":
-            return False
-        if self._last_axis_range is not None:
-            low, high = self._last_axis_range
-            try:
-                if float(axis.min) == low and float(axis.max) == high:
-                    return False
-            except (TypeError, ValueError):
-                pass
+    def _axis_mode(self, renderer):
+        """只有单条自由量程折线可按自身范围加边距，其余由所属坐标系统一统计。"""
+        coord = self.chart.coord_for(renderer.opt)
+        if coord is None:
+            return None
+        if coord.kind == "grid":
+            axis = coord.x_axis if coord._horizontal_bars else coord.y_axis
+        elif coord.kind == "singleAxis":
+            axis = coord.axis
+        elif coord.kind == "polar":
+            axis = coord.radius_axis
+        else:
+            return None
+        if axis.type != "value" or axis._fixed_range():
+            return None
+        if (coord.kind == "grid" and not coord._horizontal_bars
+                and len(self.chart.series_renderers) == 1
+                and renderer.opt.get("type", "line") == "line"
+                and axis.min is None and axis.max is None):
+            return "line"
+        return "shared"
 
-        def valid(value):
-            try:
-                return math.isfinite(float(value))
-            except (TypeError, ValueError):
-                return False
-
-        return valid(axis.min) and valid(axis.max)
+    def _settle_axis(self, *, closing=False):
+        """最后一批落在限频间隔内时，只校正仍属本次写入的坐标，不重放数据。"""
+        pending = self._pending_axis
+        if pending is None or self._last_axis_sync is None:
+            return
+        if not closing and time.monotonic() - self._last_axis_sync < 0.125:
+            return
+        self._pending_axis = None
+        idx = self._resolve_series_index()
+        if not self.auto_scale or idx < 0:
+            return
+        renderer = self.chart.series_renderers[idx]
+        if pending != (self.chart._opt_version, idx, renderer._stream_revision):
+            return
+        mode = self._axis_mode(renderer)
+        if not mode:
+            return
+        coord = self.chart.coord_for(renderer.opt)
+        if mode == "line":
+            bounds = self._auto_axis_range(renderer.data_view())
+            if bounds == coord._stream_y_range:
+                return
+            coord._stream_y_range = bounds
+        self.chart._settle_stream_axes()
+        self._last_axis_sync = time.monotonic()
 
     def _auto_axis_range(self, values):
         """计算带 5% 边距的有限值范围；无有效值时返回 None。"""
         if _np is not None:
-            array = _np.asarray(values, dtype=_np.float64)
+            array = _np.asarray(getattr(values, "raw", values), dtype=_np.float64)
             finite = array[_np.isfinite(array)]
             if finite.size == 0:
                 return None
@@ -417,10 +502,10 @@ class StreamSession:
         padding = (high - low) * 0.05 or 1.0
         return low - padding, high + padding
 
-    def _apply(self, data) -> None:
-        """把缓冲内容写入系列并请求重绘（保持既有调用语义）。
+    def _apply(self, data) -> bool:
+        """把缓冲内容写入系列并请求重绘，返回是否成功提交窗口。
 
-        ``vals`` 直接透传 ``RingBuffer.read`` 的返回值（ndarray，零拷贝切片）：
+        ``vals`` 直接透传 ``RingBuffer`` 的窗口快照（独立 ndarray）：
         ``_deep_merge`` 会把 ndarray 按引用包成 ``NumericBuffer``，省掉每帧把
         整个窗口转成 list 的成本（实测 2 万点窗口：``update_option`` 由
         8.75 ms 降到 6.14 ms），同时保住渲染器的矢量映射快路径。
@@ -434,87 +519,77 @@ class StreamSession:
         chart = self.chart
         idx = self._resolve_series_index()
         if idx < 0:
-            return
+            return False
         atomic = getattr(chart, "_apply_stream_data", None)
         if callable(atomic):
-            if self.auto_scale and len(vals) and not self._fixed_y_axis():
-                now = time.monotonic()
-                if self._last_axis_sync is None \
-                        or now - self._last_axis_sync >= 0.125:
-                    y_range = self._auto_axis_range(vals)
-                    if y_range is not None and y_range != self._last_axis_range:
-                        if atomic(vals, series=idx, y_range=y_range):
-                            self._last_axis_range = y_range
-                    else:
-                        atomic(vals, series=idx, refresh_axes=False)
-                    self._last_axis_sync = now
-                    return
-            return atomic(vals, series=idx, refresh_axes=False)
-        # 优先走流式专用入口：只换数据、不重建 option / 渲染器。实测 2 万点
-        # 窗口每帧可省掉 ``_rebuild`` 6.83 ms 与两次多余重排（合计十余毫秒），
-        # 这是 90 fps 预算内的关键一步。入口不可用时（旧版 Kit / 自定义图表）
-        # 自动退回 update_option 全量路径。
+            renderer = chart.series_renderers[idx]
+            mode = self._axis_mode(renderer) if self.auto_scale and len(vals) else None
+            if not mode:
+                if not atomic(vals, series=idx, refresh_axes=False):
+                    return False
+                self._pending_axis = None
+                return True
+            now = time.monotonic()
+            if (self._axis_version == chart._opt_version and self._last_axis_sync is not None
+                    and now - self._last_axis_sync < 0.125):
+                if not atomic(vals, series=idx, refresh_axes=False):
+                    return False
+                self._pending_axis = (chart._opt_version, idx, renderer._stream_revision)
+                return True
+            bounds = self._auto_axis_range(vals) if mode == "line" else None
+            if not atomic(vals, series=idx, y_range=bounds, refresh_axes=True):
+                return False
+            self._pending_axis = None
+            self._last_axis_sync = now
+            self._axis_version = chart._opt_version
+            return True
+        # 旧宿主若不支持原子提交，完整保留其他系列及样式。
         setter = getattr(chart, "set_stream_data", None)
-        if callable(setter):
-            if self.auto_scale and len(vals):
-                lo, hi = min(vals), max(vals)
-                pad = (hi - lo) * 0.05 or 1.0
-                renderers = chart.series_renderers
-                base = dict(renderers[idx].opt) if idx < len(renderers) else {}
-                base["data"] = vals
-                patch = {"yAxis": {"min": lo - pad, "max": hi + pad},
-                         "series": [base if i == idx else {}
-                                    for i in range(len(renderers))]}
-                prev_anim = chart.anim
-                chart.update_option(patch)
-                try:
-                    chart.anim.stop()
-                    chart.anim.set_progress(1.0)
-                except Exception:  # noqa: BLE001
-                    del prev_anim
-                return
-            setter(vals, series=idx)
-            return
+        if callable(setter) and not (self.auto_scale and len(vals)):
+            return setter(vals, series=idx) is not False
         renderers = chart.series_renderers
-        item = dict(renderers[idx].opt) if idx < len(renderers) else {}
-        item["data"] = vals
-        patch = {"series": [item if i == idx else {}
-                            for i in range(len(renderers))]}
+        series = [dict(renderer.opt) for renderer in renderers]
+        series[idx]["data"] = vals
+        patch = {"series": series}
         if self.auto_scale and len(vals):
-            lo = min(vals)
-            hi = max(vals)
-            pad = (hi - lo) * 0.05 or 1.0
-            patch["yAxis"] = {"min": lo - pad, "max": hi + pad}
-        # 实时场景不播放入场动画：动画会让新点延迟可见
-        prev_anim = chart.anim
+            bounds = self._auto_axis_range(vals)
+            if bounds is not None:
+                patch["yAxis"] = {"min": bounds[0], "max": bounds[1]}
         chart.update_option(patch)
-        try:
-            chart.anim.stop()
-            chart.anim.set_progress(1.0)
-        except Exception:  # noqa: BLE001
-            del prev_anim
+        animation = getattr(chart, "anim", None)
+        if animation is not None:
+            animation.stop()
+            animation.set_progress(1.0)
+        return True
 
     def _resolve_series_index(self) -> int:
-        key = self._series_key
-        renderers = self.chart.series_renderers
-        if isinstance(key, int):
-            return key if 0 <= key < len(renderers) else -1
-        for i, r in enumerate(renderers):
-            if r.name == str(key):
-                return i
-        return 0 if renderers else -1
+        return _series_position(self.chart.series_renderers, self._series_key)
 
     # -- 生命周期 ---------------------------------------------------------
+    def _detach(self, *_args) -> None:
+        """结束后不再参与图表的停用和恢复，也不保留待处理批次。"""
+        self._alive = False
+        self._active = False
+        self._pending_axis = None
+        self.coalescer._close()
+        sessions = getattr(self.chart, "_streams", None)
+        if sessions and self in sessions:
+            sessions.remove(self)
+
     def close(self) -> None:
-        """停止会话并释放定时器（不修改图表已显示的数据）。"""
+        """在界面线程结束会话，仅补齐已入图数据的量程，丢弃尚未入图的批次。"""
         if not self._alive:
             return
-        self._alive = False
         try:
-            self._timer.stop()
-            self._timer.timeout.disconnect(self._on_tick)
-        except (RuntimeError, TypeError):
-            pass
+            self._settle_axis(closing=True)
+        finally:
+            self._detach()
+            try:
+                self._timer.stop()
+                self._timer.timeout.disconnect(self._on_tick)
+                self._timer.deleteLater()
+            except (RuntimeError, TypeError):
+                pass
 
     @property
     def alive(self) -> bool:

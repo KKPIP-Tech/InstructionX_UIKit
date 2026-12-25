@@ -8,16 +8,14 @@
 
 - **LRU 缓存**：以 ``(公式源码, 颜色, 字号)`` 为键缓存渲染产物（上限 512 条），
   流式追加导致的全文重渲染命中缓存时零耗时，已渲染公式不会重复渲染；
-- **异步渲染**：未命中的公式进入单后台 worker 串行渲染（matplotlib 非线程
-  安全，串行也避免字体缓存竞态），渲染期间正文照常显示、公式以源码占位，
-  完成后经 ``image_ready`` 信号通知视图重排；
+- **异步渲染**：按需启动一个本地进程，串行处理未命中的公式。渲染期间
+  正文照常显示、公式以源码占位，完成后经 ``image_ready`` 通知视图重排；
 - **2x 超采样**：渲染输出 2 倍像素并设置 ``devicePixelRatio=2``，
   QTextDocument 按逻辑尺寸排版，高 DPI 屏幕下保持清晰；
 - **失败可见**：渲染异常经 sys.stderr 记录一次（按键去重），失败条目带
   时间戳，超过重试间隔后允许重新请求，也可经 ``clear_cache`` 立即清除。
 
-线程与退出：worker 以 daemon 线程运行，``shutdown`` 以哨兵退出并 join
-（实例创建时自动连接 ``aboutToQuit``）；退出期 emit 失败会被兜底捕获。
+公式解析、绘图与循环回收独立于 Qt 界面。退出时先关闭管道，再限时回收进程。
 
 字形覆盖（本次修订）：mathtext 默认字体集 ``dejavusans`` **不含 CJK 字形**，
 中文公式（``\\mathrm{速度}`` / ``\\text{...}``）会被替换成哑符号
@@ -28,28 +26,24 @@
 （``it`` / ``bf`` / ``cal`` 不动），因此不影响常见纯数学公式的观感。
 """
 
-import io
-import logging
-import queue
+import atexit
+import base64
+import json
+from pathlib import Path
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 
-import matplotlib
-
-from matplotlib import mathtext
-from matplotlib.figure import Figure
-from matplotlib.font_manager import FontProperties, findfont
-from PySide6.QtCore import QCoreApplication, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QProcess, QTimer, Signal
 from PySide6.QtGui import QImage
+from shiboken6 import isValid
 
 from ..tokens import FONT_FAMILY
+from ._math_worker import SCALE
 
 __all__ = ["MathRenderHub"]
 
-#: 超采样倍率（高 DPI 清晰度；QTextDocument 尊重 QImage 的 DPR）
-_SS = 2
 #: LRU 缓存容量（条）
 _CACHE_CAP = 512
 #: 渲染失败后的重试间隔（秒）
@@ -60,154 +54,9 @@ _FAIL_LOG_CAP = 256
 #: 渲染失败占位（缓存中区别于 QImage 的哨兵）
 _FAILED = object()
 
-#: 后端惰性设置状态（线程安全，仅设置一次）
-_backend_state = {"ready": False}
-_backend_lock = threading.Lock()
-
-#: 公式正文字族回退链（线程安全，仅计算一次）
-_math_font_state = {"ready": False, "chain": None}
-_math_font_lock = threading.Lock()
-
-#: CSS generic 族：matplotlib 的 findfont 认不出，必须剔除
-_GENERIC_FAMILIES = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-
-
-def _families(qss_family: str):
-    """把 QSS ``font-family`` 字符串拆成字族列表（剔除 generic 族）。
-
-    与 ``theme.py`` / ``markdown_view.py`` 的同名实现保持一致：整串直接
-    传给 ``FontProperties(family=...)`` 会被当作**单一**字族名而匹配失败，
-    必须拆成列表。
-    """
-    result = []
-    for item in str(qss_family).split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in _GENERIC_FAMILIES:
-            result.append(name)
-    return result
-
-
-#: custom 字体集下 sqrt 的尺寸探测会去查 cmex10 伪符号（``\__radicalbig__``
-#: 等）的 TeX→Unicode 映射——该映射只存在于 Bakoma 字体集路径，UnicodeFonts
-#: 查不到就逐次告警（``No TeX to Unicode mapping``）。探测失败后 mathtext 会
-#: 自动回退到未放大的根号字形，**渲染结果正确**（已逐像素比对默认字体集），
-#: 告警纯属噪声。过滤器只拦截 ``__radical`` 伪符号这一族，其余缺字形告警
-#: （如真正的缺字）不受影响。
-class _RadicalProbeFilter(logging.Filter):
-    def filter(self, record):  # noqa: D102
-        return "__radical" not in record.getMessage()
-
-
-def _family_supports_cjk(family: str) -> bool:
-    """检测字族是否含 CJK 字形（mathtext 对多字族列表只取第一个可用项，
-    不做逐字形回退，所以 CJK 覆盖必须由 ``rm`` 命中的那个字体自身承担）。"""
-    try:
-        path = findfont(FontProperties(family=family), fallback_to_default=False)
-        from matplotlib.ft2font import FT2Font
-        return FT2Font(path).get_char_index(ord("中")) != 0
-    except Exception:
-        return False
-
-
-def _ensure_math_font() -> None:
-    """把 mathtext 正文字族指向主题字族（必要时选含 CJK 字形的那个）。
-
-    只改 ``rm`` / ``default``：数学符号由 ``it`` / ``bf`` / ``cal``
-    （默认 DejaVu）承担，不动它们即可保证纯数学公式的观感不变。
-    主题字族一个都解析不到时保持 matplotlib 默认配置（静默降级）。
-    """
-    if _math_font_state["ready"]:
-        return
-    with _math_font_lock:
-        if _math_font_state["ready"]:
-            return
-        _math_font_state["ready"] = True
-        usable = []
-        for name in _families(FONT_FAMILY):
-            try:
-                findfont(FontProperties(family=name), fallback_to_default=False)
-            except Exception:
-                continue  # 本机没装这个字族
-            usable.append(name)
-        if not usable:
-            return
-        # mathtext 的 UnicodeFonts 对字族列表只 findfont 出第一个可用项，
-        # 不存在逐字形回退：rm 若命中的字体不含 CJK（如 Segoe UI），
-        # 中文 \mathrm 会渲染成哑符号并打缺字告警。优先选自身覆盖 CJK 的
-        # 字族；都没有则用首个可用族（纯西文公式观感不受影响）。
-        rm = next((n for n in usable if _family_supports_cjk(n)), usable[0])
-        try:
-            # custom 字体集下 matplotlib 的默认项是 'italic' / 'bold' /
-            # 'cursive' 这类通用名，每次渲染都会打 findfont 告警；一并钉死
-            # 到 DejaVu 系列，让字体解析完全确定、stderr 干净。
-            matplotlib.rcParams["mathtext.fontset"] = "custom"
-            matplotlib.rcParams["mathtext.default"] = "regular"
-            matplotlib.rcParams["mathtext.rm"] = rm
-            matplotlib.rcParams["mathtext.cal"] = "DejaVu Sans"
-            matplotlib.rcParams["mathtext.sf"] = "DejaVu Sans"
-            matplotlib.rcParams["mathtext.tt"] = "DejaVu Sans Mono"
-            matplotlib.rcParams["mathtext.it"] = "DejaVu Sans:italic"
-            matplotlib.rcParams["mathtext.bf"] = "DejaVu Sans:bold"
-            logging.getLogger("matplotlib.mathtext").addFilter(
-                _RadicalProbeFilter())
-        except Exception as exc:  # pragma: no cover - matplotlib 版本差异
-            print(f"[MathRenderHub] mathtext 字族配置失败（沿用默认字体集）: {exc!r}",
-                  file=sys.stderr)
-
-
-def _ensure_agg_backend() -> None:
-    """惰性设置 Agg 后端：首次渲染前、且宿主未导入 pyplot 时。
-
-    模块导入期不再全局调用 ``matplotlib.use("Agg")``，避免污染宿主：
-    若宿主在首次公式渲染前已导入 pyplot（交互绘图），跳过设置以免
-    破坏其交互后端；此时 ``Figure.savefig`` 在多数后端下仍可工作。
-    """
-    if _backend_state["ready"]:
-        return
-    with _backend_lock:
-        if _backend_state["ready"]:
-            return
-        _backend_state["ready"] = True
-        if "matplotlib.pyplot" in sys.modules:
-            return  # 宿主已导入 pyplot：跳过设置
-        matplotlib.use("Agg")
-
-
-def _render_png_bytes(latex: str, color_hex: str, pt: float) -> bytes:
-    """同步渲染一条公式为 PNG 字节流（在后台 worker 线程调用）。
-
-    注意：``math_to_image`` 要求数学部分必须包在 ``$...$`` 中，
-    否则整串按普通文本排版；mathtext 不支持 ``\\displaystyle``，
-    其 ``\\frac``/``\\sum`` 等本就以展示样式排版，调用方的 display
-    仅用于字号放大。``savefig`` 必须 ``transparent=True``，
-    否则暗色主题下公式带不透明白底。
-
-    字号按逻辑 pt 传入（不加超采样倍率），清晰度由 savefig 的
-    2x dpi 与 QImage 的 devicePixelRatio 承担，避免双重计入
-    导致公式显示为预期的 2 倍大小。
-
-    Figure 用完立即释放：流式场景下公式数量无上限，每条都新建一个
-    Figure 而不清理，长会话会持续占用内存（matplotlib 的 Figure 不走
-    pyplot 管理器，不会自动回收）。
-    """
-    _ensure_agg_backend()
-    _ensure_math_font()
-    src = f"${latex}$"
-    prop = FontProperties(size=pt)
-    parser = mathtext.MathTextParser("path")
-    width, height, depth, _, _ = parser.parse(src, dpi=72, prop=prop)
-    fig = Figure(figsize=(width / 72.0, height / 72.0))
-    try:
-        fig.text(0, depth / height, src, fontproperties=prop, color=color_hex)
-        buf = io.BytesIO()
-        fig.savefig(buf, dpi=96 * _SS, format="png", transparent=True)
-        return buf.getvalue()
-    finally:
-        fig.clear()
-
 
 class MathRenderHub(QObject):
-    """公式渲染中枢（单例）：LRU 缓存 + 后台串行渲染 worker。
+    """公式渲染中枢（单例）：LRU 缓存与本地公式渲染进程。
 
     用法::
 
@@ -217,15 +66,12 @@ class MathRenderHub(QObject):
             hub.request(key, latex, color_hex, pt)   # 后台渲染
         hub.image_ready.connect(...)  # 完成后再次 get 即命中
 
-    全部公开方法须在 GUI 线程调用；worker 线程只产出 PNG 字节流，
+    全部公开方法须在 GUI 线程调用。进程仅传输公式参数和 PNG 字节流，
     ``QImage`` 的装载在 GUI 线程完成。
     """
 
     #: 某键渲染完成并写入缓存后发射（参数为缓存键）
     image_ready = Signal(str)
-
-    #: worker → GUI 线程的内部传递信号（键, PNG 字节流 | None）
-    _rendered = Signal(str, object)
 
     _instance = None
     _lock = threading.Lock()
@@ -236,14 +82,29 @@ class MathRenderHub(QObject):
         self._failed_ts = {}             # 失败键 -> 时间戳（供有限重试）
         self._logged_failures = set()    # 已记录异常的键（去重、有界）
         self._pending = set()            # 已入队未完成的 key
-        self._queue = queue.Queue()
-        self._rendered.connect(self._on_rendered)
-        self._worker = threading.Thread(target=self._worker_loop,
-                                        name="uik-math-render", daemon=True)
-        self._worker.start()
+        self._queue = deque()
+        self._current = None
+        self._closed = False
+        script = Path(__file__).with_name("_math_worker.py").resolve()
+        interpreter = Path(sys.executable or "")
+        if interpreter.name.casefold() == "pythonw.exe" and interpreter.with_name("python.exe").is_file():
+            interpreter = interpreter.with_name("python.exe")
+        self._embedded = (bool(getattr(sys, "frozen", False)) or "__compiled__" in globals()
+                          or not interpreter.stem.casefold().startswith(("python", "pypy"))
+                          or not script.is_file())
+        self._dispatch = QTimer(self, singleShot=True)
+        self._dispatch.timeout.connect(self._next)
+        self._watchdog = QTimer(self, singleShot=True, interval=30000)
+        self._watchdog.timeout.connect(self._on_timeout)
+        self._worker = QProcess(self)
+        self._worker.setProgram(str(interpreter))
+        self._worker.setArguments(["-P", "-u", str(script)])
+        self._worker.setProcessChannelMode(QProcess.ForwardedErrorChannel)
+        self._worker.readyReadStandardOutput.connect(self._read)
+        self._worker.finished.connect(self._on_finished)
+        self._worker.errorOccurred.connect(self._on_error)
         app = QCoreApplication.instance()
         if app is not None:
-            # 应用退出时停止 worker，避免退出期 emit 踩已销毁对象
             app.aboutToQuit.connect(self.shutdown)
 
     @classmethod
@@ -253,6 +114,8 @@ class MathRenderHub(QObject):
             with cls._lock:
                 if cls._instance is None:
                     cls._instance = cls()
+                    # 只调用 processEvents 的宿主退出时不会收到 aboutToQuit。
+                    atexit.register(cls._instance.shutdown)
         return cls._instance
 
     # ------------------------------------------------------------------ 键
@@ -295,36 +158,110 @@ class MathRenderHub(QObject):
                 return
             if time.time() - self._failed_ts.get(key, 0.0) < _FAIL_RETRY_TTL:
                 return
-        if key in self._pending:
+        if key in self._pending or self._closed:
             return
         self._pending.add(key)
-        self._queue.put((key, latex, color_hex, pt, display))
+        self._queue.append((key, latex, color_hex, pt))
+        if self._current is None and not self._dispatch.isActive():
+            self._dispatch.start()
 
     def shutdown(self, timeout: float = 2.0) -> None:
-        """停止后台 worker：哨兵退出 + join 超时（退出前经 aboutToQuit 调用）。"""
-        if not self._worker.is_alive():
+        """停止调度并关闭本地进程。超时时仅终止当前实例拥有的渲染进程。"""
+        if self._closed or not isValid(self) or not isValid(self._worker):
             return
-        self._queue.put(None)
-        self._worker.join(timeout)
+        self._closed = True
+        self._dispatch.stop()
+        self._watchdog.stop()
+        self._queue.clear()
+        self._pending.clear()
+        self._current = None
+        if self._worker.state() != QProcess.NotRunning:
+            self._worker.closeWriteChannel()
+            if not self._worker.waitForFinished(max(0, int(timeout * 1000))):
+                self._worker.kill()
+                self._worker.waitForFinished(1000)
 
-    # ------------------------------------------------------------------ worker
-    def _worker_loop(self) -> None:
-        while True:
-            item = self._queue.get()
-            if item is None:  # 退出哨兵
-                break
-            key, latex, color_hex, pt, _display = item
+    def _next(self):
+        if self._closed or self._current is not None or not self._queue:
+            return
+        key, latex, color, pt = self._queue.popleft()
+        self._current = key
+        if self._embedded:
+            # 打包应用的 sys.executable 可能就是宿主，不能用它再开一份应用。
+            # 在下一轮事件中处理单条公式，保留相同的透明图、缓存与错误语义。
             try:
-                data = _render_png_bytes(latex, color_hex, pt)
+                from ._math_worker import render_png
+                data = render_png(latex, color, pt, FONT_FAMILY)
             except Exception as exc:
-                data = None
-                self._log_failure(key, exc)
-            try:
-                self._rendered.emit(key, data)
-            except RuntimeError:
-                return  # 应用退出期：接收端（GUI 对象）已销毁
+                self._fail(exc)
+            else:
+                self._complete(data)
+            return
+        # 一次只发一条请求。任意时刻最多有一张未读图片，不让管道充当任务队列。
+        try:
+            packet = json.dumps([latex, color, float(pt), FONT_FAMILY]).encode("ascii") + b"\n"
+        except (TypeError, ValueError, OverflowError) as exc:
+            self._fail(exc)
+            return
+        self._watchdog.start()
+        if self._worker.state() == QProcess.NotRunning:
+            self._worker.start()
+        if self._current is not None and self._worker.write(packet) != len(packet):
+            self._abort(self._worker.errorString())
 
-    def _log_failure(self, key: str, exc: Exception) -> None:
+    def _read(self):
+        if not self._worker.canReadLine():
+            return
+        line = bytes(self._worker.readLine()).rstrip(b"\r\n")
+        if self._current is None:
+            return
+        try:
+            payload = base64.b64decode(line[1:], validate=True)
+        except ValueError as exc:
+            self._abort(exc)
+            return
+        if line.startswith(b"+") and payload.startswith(b"\x89PNG\r\n\x1a\n"):
+            self._complete(payload)
+        elif line.startswith(b"-"):
+            self._fail(payload.decode("utf-8", errors="replace"))
+        else:
+            self._abort("invalid formula response")
+
+    def _complete(self, data):
+        self._watchdog.stop()
+        key, self._current = self._current, None
+        if key is None or self._closed:
+            return
+        if self._queue:
+            self._dispatch.start()
+        self._on_rendered(key, data)
+
+    def _fail(self, reason):
+        if self._current is not None:
+            self._log_failure(self._current, reason)
+            self._complete(None)
+
+    def _abort(self, reason):
+        if self._worker.state() == QProcess.NotRunning:
+            self._fail(reason)
+        else:
+            # finished 统一结束当前请求，防止旧进程的迟到响应被分给下一条公式。
+            self._worker.kill()
+
+    def _on_timeout(self):
+        self._abort("formula timeout")
+
+    def _on_error(self, error):
+        if error == QProcess.FailedToStart:
+            self._fail(self._worker.errorString())
+        elif error in (QProcess.WriteError, QProcess.ReadError):
+            self._abort(self._worker.errorString())
+
+    def _on_finished(self, code, status):
+        self._worker.readAllStandardOutput()
+        self._fail(f"formula process exited ({code})")
+
+    def _log_failure(self, key: str, exc: Exception | str) -> None:
         """渲染异常记录一次（按键去重，sys.stderr）。"""
         if key in self._logged_failures:
             return
@@ -341,12 +278,15 @@ class MathRenderHub(QObject):
         if data:
             img = QImage()
             if img.loadFromData(data, "PNG"):
-                img.setDevicePixelRatio(_SS)
+                img.setDevicePixelRatio(SCALE)
             else:
                 img = None
         self._cache[key] = img if img is not None else _FAILED
         if img is None:
             self._failed_ts[key] = time.time()
+        else:
+            self._failed_ts.pop(key, None)
         while len(self._cache) > _CACHE_CAP:
-            self._cache.popitem(last=False)
+            old_key, _ = self._cache.popitem(last=False)
+            self._failed_ts.pop(old_key, None)
         self.image_ready.emit(key)

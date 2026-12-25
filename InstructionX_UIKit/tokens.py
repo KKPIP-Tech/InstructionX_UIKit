@@ -15,8 +15,12 @@
 阴影令牌为 ``dict``：``{"blur": int, "offset": (x, y), "color": (r, g, b, a)}``。
 """
 
+from dataclasses import dataclass
+
 from PySide6.QtCore import QEasingCurve, QObject, Signal
 from PySide6.QtGui import QColor, QFont
+
+from ._misans import FAMILIES as _MISANS_FAMILIES
 
 __all__ = [
     "LIGHT",
@@ -27,14 +31,34 @@ __all__ = [
     "DURATION",
     "EASING",
     "TokenState",
+    "DensitySpec",
+    "DENSITY_PROFILES",
 ]
+
+
+@dataclass(frozen=True)
+class DensitySpec:
+    """统一密度档位的公共尺寸契约。"""
+
+    name: str
+    size: str
+    control_height: int
+    row_height: int
+    hit_target: int
+
+
+DENSITY_PROFILES = {
+    "compact": DensitySpec("compact", "sm", 22, 22, 28),
+    "standard": DensitySpec("standard", "md", 28, 28, 32),
+    "touch": DensitySpec("touch", "lg", 44, 44, 44),
+}
 
 # ---------------------------------------------------------------------------
 # 字体排版（SPEC §2.2）
 # ---------------------------------------------------------------------------
 
 #: 正文字族（QSS font-family 字符串）
-FONT_FAMILY = (
+FONT_FAMILY = ", ".join(f'"{name}"' for name in _MISANS_FAMILIES) + ", " + (
     '"Segoe UI", "PingFang SC", "Microsoft YaHei", '
     '"Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif'
 )
@@ -86,6 +110,12 @@ _LAYOUT = {
     "layout.card.gap": 8,
     #: 卡片标题与其下副标题的间距
     "layout.card.title_gap": 2,
+    #: 选中态指示条和强调边框的宽度
+    "layout.indicator.w": 2,
+    #: 三档控件总高，供自绘控件与输入控件共用
+    "layout.control.h.sm": 22,
+    "layout.control.h.md": 28,
+    "layout.control.h.lg": 34,
     #: 紧贴型内边距（代码块 / 内嵌面板）
     "layout.inset.pad_x": 8,
     "layout.inset.pad_y": 6,
@@ -250,6 +280,22 @@ _SHADOW_DARK = {
 #: 亮色语义色。色值为经典钢蓝系配色（低饱和度、不发亮）；
 #: canvas / border.subtle / warning.hover 三键为后增键，取值从该色阶推导。
 _COLOR_LIGHT = {
+    "color.instrument.sky": "#316EA3",
+    "color.instrument.ground": "#925031",
+    "color.instrument.horizon": "#FFFFFF",
+    "color.instrument.airframe": "#FFCE66",
+    "color.instrument.outline": "#152333",
+    "color.instrument.hud": "#9AFFC1",
+    "color.instrument.actual": "#006E73",
+    "color.instrument.selected": "#7640A5",
+    "color.instrument.draft": "#995A12",
+    "color.instrument.scope": "#E5F2F2",
+    "color.instrument.grid": "#63828E",
+    "color.instrument.uncovered": "#77818F",
+    "color.instrument.echo.1": "#378552",
+    "color.instrument.echo.2": "#AF790F",
+    "color.instrument.echo.3": "#C24442",
+    "color.instrument.echo.4": "#893599",
     # 表面层级：canvas（页面底）→ base（卡片面）→ elevated（浮层 / 菜单 / 弹窗）
     "color.bg.canvas": "#F6F7F9",
     "color.bg.base": "#FFFFFF",
@@ -261,9 +307,10 @@ _COLOR_LIGHT = {
     "color.border.subtle": "#EEF0F4",
     "color.text.primary": "#1C2330",
     "color.text.secondary": "#59636F",
-    "color.text.tertiary": "#98A0AC",
+    "color.text.tertiary": "#616D7D",
     "color.text.disabled": "#C2C8D0",
     "color.primary": "#3F5E8C",
+    "color.focus": "#3F5E8C",
     "color.primary.hover": "#35507A",
     "color.primary.pressed": "#2B4266",
     "color.primary.subtle": "#EBEFF5",
@@ -281,6 +328,22 @@ _COLOR_LIGHT = {
 }
 
 _COLOR_DARK = {
+    "color.instrument.sky": "#22669D",
+    "color.instrument.ground": "#82482E",
+    "color.instrument.horizon": "#F5FAFF",
+    "color.instrument.airframe": "#FFD272",
+    "color.instrument.outline": "#0C151D",
+    "color.instrument.hud": "#92F0B7",
+    "color.instrument.actual": "#58DFD9",
+    "color.instrument.selected": "#CBADFF",
+    "color.instrument.draft": "#FFD18A",
+    "color.instrument.scope": "#0D2027",
+    "color.instrument.grid": "#658795",
+    "color.instrument.uncovered": "#798599",
+    "color.instrument.echo.1": "#4CCB88",
+    "color.instrument.echo.2": "#F3C05B",
+    "color.instrument.echo.3": "#FC776D",
+    "color.instrument.echo.4": "#E391ED",
     "color.bg.canvas": "#15181E",
     "color.bg.base": "#1B1F27",
     "color.bg.subtle": "#1F242E",
@@ -291,9 +354,10 @@ _COLOR_DARK = {
     "color.border.subtle": "#21262F",
     "color.text.primary": "#E7EAF0",
     "color.text.secondary": "#A6AEBB",
-    "color.text.tertiary": "#6E7684",
+    "color.text.tertiary": "#909BAA",
     "color.text.disabled": "#4A515C",
     "color.primary": "#7C98C4",
+    "color.focus": "#7C98C4",
     "color.primary.hover": "#93AAD1",
     "color.primary.pressed": "#A9BDDD",
     "color.primary.subtle": "#26324A",
@@ -354,6 +418,21 @@ def _families(qss_family: str):
     return result
 
 
+_UI_FAMILIES = tuple(_families(FONT_FAMILY))
+
+
+def _ui_font(px: int, weight: int | None = None) -> QFont:
+    """逻辑像素随目标绘制设备缩放，避免把同一汉字的横画分别吸附到整像素。"""
+    font = QFont()
+    font.setFamilies(_UI_FAMILIES)
+    font.setStyleHint(QFont.SansSerif, QFont.PreferAntialias)
+    font.setHintingPreference(QFont.PreferNoHinting)
+    font.setPixelSize(int(px))
+    if weight is not None:
+        font.setWeight(QFont.Weight(int(weight)))
+    return font
+
+
 class TokenState(QObject):
     """设计令牌状态机（单例）。
 
@@ -406,7 +485,7 @@ class TokenState(QObject):
         except Exception:
             return
         tm = ThemeManager.instance()
-        self._mode = tm.mode
+        self._mode = tm.effective_mode
         tm.theme_changed.connect(self._sync_mode)
 
     # -- 模式 ------------------------------------------------------------
@@ -464,13 +543,9 @@ class TokenState(QObject):
             scale: 字阶名（``xs`` / ``sm`` / ``md`` / ``lg`` / ``title.sm`` 等）。
             weight: 字重名（``regular`` / ``medium`` / ``semibold`` / ``bold``）。
         """
-        f = QFont()
-        f.setFamilies(_families(FONT_FAMILY))
-        f.setStyleHint(QFont.SansSerif)
-        f.setPixelSize(int(self.value(f"font.{scale}", LIGHT["font.md"])))
-        w = int(self.value(f"font.weight.{weight}", LIGHT["font.weight.regular"]))
-        f.setWeight(QFont.Weight(w))
-        return f
+        px = self.value(f"font.{scale}", LIGHT["font.md"])
+        w = self.value(f"font.weight.{weight}", LIGHT["font.weight.regular"])
+        return _ui_font(px, w)
 
     def shadow(self, level: str = "sm") -> dict:
         """取阴影令牌（``sm`` / ``md`` / ``lg``），返回 dict 副本。"""

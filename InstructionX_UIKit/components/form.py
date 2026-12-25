@@ -6,6 +6,8 @@
 负责取值、必填检查、自定义校验器与错误状态展示。
 """
 
+from html import escape
+
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -20,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr, watch
 from ..theme import T, ThemeManager, set_font
 
 __all__ = ["FormLayout", "FormItem"]
@@ -99,17 +102,37 @@ class FormItem(QObject):
     def __init__(self, label_text: str, widget: QWidget, required: bool,
                  validator, parent: QObject = None):
         super().__init__(parent)
-        self.label_text = label_text
+        self._label_text = str(label_text)
         self.widget = widget
         self.required = bool(required)
         self.validator = validator
         self._error_label = None  # 由 FormLayout 注入
         self._label_widget = None
         self._error_msg = ""
+        self._error_key = None
+        watch(self)
 
     # ------------------------------------------------------------------
     # 取值与校验
     # ------------------------------------------------------------------
+
+    @property
+    def label_text(self) -> str:
+        """当前字段标签，赋值后立即同步必填标记与内置错误提示。"""
+        return self._label_text
+
+    @label_text.setter
+    def label_text(self, text: str) -> None:
+        self._label_text = str(text)
+        self._retranslate()
+
+    def _refresh_label(self):
+        if self._label_widget is None:
+            return
+        marker = tr(self, "form.required_marker") if self.required else ""
+        prefix = (f'<span style="color:{T("color.danger")};">{escape(marker)}</span>'
+                  if marker else "")
+        self._label_widget.setText(prefix + escape(self.label_text))
 
     def value(self):
         """字段当前取值。"""
@@ -119,18 +142,30 @@ class FormItem(QObject):
         """执行校验：必填 + 自定义校验器；通过返回 True。"""
         value = self.value()
         if self.required and _is_empty(value):
-            return self._fail(f"{self.label_text}不能为空")
+            return self._fail_default("form.required")
         if not _is_empty(value) and self.validator is not None:
             result = self.validator(value)
             if result is True or result is None:
                 pass
             elif result is False:
-                return self._fail(f"{self.label_text}不合法")
+                return self._fail_default("form.invalid")
             else:
                 return self._fail(str(result))
         self.clear_error()
         self.validated.emit(True)
         return True
+
+    def _fail_default(self, key: str) -> bool:
+        self._error_key = key
+        self._retranslate()
+        self.validated.emit(False)
+        return False
+
+    def _retranslate(self):
+        # 切换语言只更新上一次内置错误，不重新调用业务校验器。
+        self._refresh_label()
+        if self._error_key:
+            self._show_error(tr(self, self._error_key, label=self.label_text))
 
     def _fail(self, message: str) -> bool:
         self.set_error(message)
@@ -143,13 +178,18 @@ class FormItem(QObject):
 
     def set_error(self, message: str) -> None:
         """显示错误提示行。"""
-        self._error_msg = str(message)
+        self._error_key = None
+        self._show_error(str(message))
+
+    def _show_error(self, message):
+        self._error_msg = message
         if self._error_label is not None:
             self._error_label.setText(self._error_msg)
-            self._error_label.setVisible(True)
+            self._error_label.setVisible(bool(self._error_msg))
 
     def clear_error(self) -> None:
         """隐藏错误提示行。"""
+        self._error_key = None
         self._error_msg = ""
         if self._error_label is not None:
             self._error_label.clear()
@@ -182,7 +222,6 @@ class FormLayout(QFormLayout):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._items = []
-        self._labels = []  # (QLabel, base_text, FormItem)
         self._error_labels = []
         # 版面度量全部走 layout.* 令牌（契约 §2）：QFormLayout 默认用风格
         # 里的间距，既不是令牌值，也无法与其他表单对齐。
@@ -205,13 +244,14 @@ class FormLayout(QFormLayout):
         返回:
             可用于 ``validate()`` / ``set_error()`` 的 ``FormItem``。
         """
-        label = QLabel(self._label_markup(label_text, required))
+        label = QLabel(self.parentWidget())
         label.setTextFormat(Qt.RichText)
-        error_label = QLabel("")
+        field = QWidget(self.parentWidget())
+        error_label = QLabel(field)
+        error_label.setTextFormat(Qt.PlainText)
         error_label.setVisible(False)
         error_label.setWordWrap(False)  # 错误文案是短句，禁换行避免撑高行
         self._style_error_label(error_label)
-        field = QWidget()
         v = QVBoxLayout(field)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(_FIELD_GAP)
@@ -221,7 +261,7 @@ class FormLayout(QFormLayout):
         item._error_label = error_label
         item._label_widget = label
         self._items.append(item)
-        self._labels.append((label, label_text, item))
+        item._refresh_label()
         self._error_labels.append(error_label)
         self.addRow(label, field)
         return item
@@ -246,17 +286,11 @@ class FormLayout(QFormLayout):
     def set_required(self, item: FormItem, required: bool) -> None:
         """运行时切换某项的必填状态（刷新星号）。"""
         item.required = bool(required)
-        self._refresh_label(item)
+        item._refresh_label()
 
     # ------------------------------------------------------------------
     # 主题感知
     # ------------------------------------------------------------------
-
-    def _label_markup(self, text: str, required: bool) -> str:
-        if required:
-            return (f'<span style="color:{T("color.danger")};">* </span>'
-                    f'{text}')
-        return text
 
     def _error_style(self) -> str:
         return (f"color: {T('color.danger')}; "
@@ -273,13 +307,8 @@ class FormLayout(QFormLayout):
         """
         label.setStyleSheet(self._error_style())
 
-    def _refresh_label(self, item: FormItem) -> None:
-        for label, base, it in self._labels:
-            if it is item:
-                label.setText(self._label_markup(base, item.required))
-
     def _on_theme_changed(self, *_args) -> None:
-        for label, base, item in self._labels:
-            label.setText(self._label_markup(base, item.required))
+        for item in self._items:
+            item._refresh_label()
         for error_label in self._error_labels:
             self._style_error_label(error_label)

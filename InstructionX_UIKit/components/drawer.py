@@ -15,13 +15,13 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QPoint,
-    QPropertyAnimation,
     QRect,
     QRectF,
+    QSignalBlocker,
     Qt,
     QVariantAnimation,
 )
-from PySide6.QtGui import QPainter, QPainterPath
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -32,13 +32,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .._draw import arc_points
+from ..i18n import bind_text
+from .._screen import window_screen
+from .._shadow import PathShadow
 from ..theme import T, ThemeManager, set_font
 from .dialog import (
     _connect_theme,
     close_icon,
     overlay_color,
-    paint_soft_shadow,
 )
 
 __all__ = ["Drawer"]
@@ -67,7 +68,7 @@ class _Grip(QWidget):
     def __init__(self, drawer: "Drawer"):
         super().__init__(drawer._panel)
         self._drawer = drawer
-        self._dragging = False
+        self._offset = None
         self.setCursor(Qt.SizeHorCursor if drawer.position() in ("left", "right")
                        else Qt.SizeVerCursor)
         self._reposition()
@@ -85,57 +86,35 @@ class _Grip(QWidget):
             self.setGeometry(0, 0, panel.width(), _GRIP)
 
     def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton:
-            self._dragging = True
+        if event.button() == Qt.LeftButton and not self._drawer._closing:
+            # 记录按下点到实际边界的距离，避免第一次移动时跳过半个手柄。
+            panel = self._drawer.panel()
+            corner = panel.rect().topLeft()
+            if self._drawer.position() in ("left", "top"):
+                corner += QPoint(panel.width(), panel.height())
+            self._offset = panel.mapTo(self._drawer, corner) - self._point(event)
             event.accept()
 
+    def _point(self, event) -> QPoint:
+        # 屏幕之间可能有逻辑坐标空隙，按下、移动与释放都在遮罩内计算。
+        return self.mapTo(self._drawer, event.position()).toPoint()
+
     def mouseMoveEvent(self, event) -> None:
-        if not self._dragging:
-            return
-        self._drawer._drag_to(event.globalPosition().toPoint())
+        if self._offset is not None and event.buttons() & Qt.LeftButton:
+            self._drawer._drag_to(self._point(event) + self._offset)
+            event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
-        self._dragging = False
+        if event.button() == Qt.LeftButton and self._offset is not None:
+            offset, self._offset = self._offset, None
+            self._drawer._drag_to(self._point(event) + offset)
+            event.accept()
 
-
-def _corner(path, rect, start_deg: float) -> None:
-    """把一个 90° 圆角按点连线接进路径（不用 ``QPainterPath.arcTo``）。
-
-    90° 实测本来是安全区间，但这里统一走折线：与其在代码里记「哪些跨度
-    碰巧没事」，不如全包一个画法（见 ``_draw.py`` 的实测表）。
-    """
-    pts = arc_points(rect, start_deg, -90.0)
-    for x, y in pts:
-        path.lineTo(x, y)
-
-
-def _rounded_corners_path(rect: QRectF, radius: float,
-                          corners: tuple) -> QPainterPath:
-    """逐角圆角矩形路径（``corners`` 为 (左上, 右上, 右下, 左下) 半径）。
-
-    抽屉面板贴屏幕边的一侧必须是直角，否则会在窗口边界出现「半个圆角」
-    的缺口——这正是 QSS 的逐角 ``border-*-radius`` 做不到而这里需要的。
-    """
-    tl, tr, br, bl = corners
-    path = QPainterPath()
-    path.moveTo(rect.left() + tl, rect.top())
-    path.lineTo(rect.right() - tr, rect.top())
-    if tr:
-        _corner(path, QRectF(rect.right() - 2 * tr, rect.top(), 2 * tr, 2 * tr),
-                90.0)
-    path.lineTo(rect.right(), rect.bottom() - br)
-    if br:
-        _corner(path, QRectF(rect.right() - 2 * br, rect.bottom() - 2 * br,
-                             2 * br, 2 * br), 0.0)
-    path.lineTo(rect.left() + bl, rect.bottom())
-    if bl:
-        _corner(path, QRectF(rect.left(), rect.bottom() - 2 * bl, 2 * bl, 2 * bl),
-                270.0)
-    path.lineTo(rect.left(), rect.top() + tl)
-    if tl:
-        _corner(path, QRectF(rect.left(), rect.top(), 2 * tl, 2 * tl), 180.0)
-    path.closeSubpath()
-    return path
+    def event(self, event):
+        if event.type() in (QEvent.Hide, QEvent.UngrabMouse, QEvent.WindowDeactivate,
+                            QEvent.EnabledChange):
+            self._offset = None
+        return super().event(event)
 
 
 class Drawer(QDialog):
@@ -160,7 +139,8 @@ class Drawer(QDialog):
 
     def __init__(self, parent: QWidget = None, position: str = "right",
                  size: int = 360, title: str = "", resizable: bool = True):
-        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog)
+        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog | Qt.NoDropShadowWindowHint)
+        self.setObjectName("uikDrawerRoot")
         self.setAttribute(Qt.WA_TranslucentBackground)
         # 与 Popover 同理：只给 WA_TranslucentBackground 不够，Qt 仍会用
         # 窗口的系统背景刷子把整个窗口矩形填成不透明色（真机上表现为
@@ -171,8 +151,10 @@ class Drawer(QDialog):
             raise ValueError(
                 f"未知抽屉方向: {position!r}，应为 {self.POSITIONS} 之一")
         self._position = position
+        self._shadow = PathShadow(_SHADOW_LEVEL)
         self._size = max(_MIN_SIZE, int(size))
         self._overlay_alpha = 0.0
+        self._progress = 0.0
         self._opened = False
         self._closing = False
 
@@ -193,6 +175,7 @@ class Drawer(QDialog):
         set_font(self._title, "title.sm", "semibold")
         header_layout.addWidget(self._title, 1)
         self._close_btn = QToolButton(header)
+        bind_text(self._close_btn, "drawer.close", "accessibleName")
         self._close_btn.setIcon(close_icon())
         self._close_btn.setFixedSize(_CLOSE_SIDE, _CLOSE_SIDE)
         self._close_btn.setCursor(Qt.PointingHandCursor)
@@ -211,9 +194,10 @@ class Drawer(QDialog):
         self._grip = _Grip(self) if resizable else None
         self._panel.hide()
 
-        self._anim = QPropertyAnimation(self._panel, b"pos", self)
+        self._anim = QVariantAnimation(self)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.setDuration(T("duration.slow"))
+        self._anim.valueChanged.connect(self._place_panel)
         self._anim.finished.connect(self._on_anim_finished)
         self._fade = QVariantAnimation(self)
         self._fade.setEasingCurve(QEasingCurve.OutCubic)
@@ -222,7 +206,7 @@ class Drawer(QDialog):
 
         if parent is not None:
             parent.installEventFilter(self)
-        _connect_theme(self, self._reload_style)
+        _connect_theme(self._reload_style)
         self._reload_style()
 
     # -- 公开 API ---------------------------------------------------------
@@ -256,35 +240,30 @@ class Drawer(QDialog):
 
     def open(self) -> None:
         """打开抽屉（滑入动画，非阻塞）。"""
+        if self._opened and not self._closing and self.isVisible():
+            self.raise_()
+            return
         self._sync_geometry()
         self._closing = False
+        self._opened = True
+        self._place_panel(self._progress)
         self.show()
+        self._sync_geometry()
         self.raise_()
-        target, hidden = self._panel_positions()
-        self._panel.resize(target.size())
-        self._panel.move(hidden.topLeft())
         self._panel.show()
         if self._grip is not None:
             self._grip._reposition()
             self._grip.show()
-        self._anim.stop()
-        self._anim.setStartValue(hidden.topLeft())
-        self._anim.setEndValue(target.topLeft())
-        self._anim.start()
-        self._start_fade(1.0)
-        self._opened = True
+        self._transition(1.0)
 
     def close(self) -> None:  # noqa: A003 - 保持 QDialog 接口
         """关闭抽屉（滑出动画，结束后隐藏）。"""
         if not self.isVisible() or self._closing:
             return
         self._closing = True
-        _target, hidden = self._panel_positions()
-        self._anim.stop()
-        self._anim.setStartValue(self._panel.pos())
-        self._anim.setEndValue(hidden.topLeft())
-        self._anim.start()
-        self._start_fade(0.0)
+        if self._grip is not None:
+            self._grip.hide()
+        self._transition(0.0)
 
     def reject(self) -> None:
         """Esc / 右上角关闭：走滑出动画。"""
@@ -296,14 +275,36 @@ class Drawer(QDialog):
 
     # -- 内部 -------------------------------------------------------------
     def _sync_geometry(self) -> None:
-        if self.parent() is not None:
-            top_left = self.parent().mapToGlobal(QPoint(0, 0))
-            self.setGeometry(QRect(top_left, self.parent().size()))
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        size = parent.size()
+        origin = parent.mapToGlobal(QPoint())
+        handle = self.windowHandle()
+        if handle is None or not self.isVisible():
+            self.setGeometry(QRect(origin, size))
+            return
+        # 横跨两屏时左上角与窗口中心可能不在同一屏。分别同步客户区大小和
+        # 局部位移，避免 Qt 按左上角的缩放再次缩小整个遮罩。
+        if parent.devicePixelRatioF() != self.devicePixelRatioF():
+            screen = window_screen(parent)
+            if screen is not None:
+                self.setScreen(screen)
+                handle = self.windowHandle()
+                if handle is None:
+                    return
+        if self.size() != size:
+            self.resize(size)
+        delta = handle.mapFromGlobal(origin)
+        if not delta.isNull():
+            handle.setFramePosition(handle.framePosition() + delta)
+        if handle.size() != size:
+            handle.resize(size)
 
     def _panel_positions(self):
         """返回 (目标矩形, 隐藏矩形)。"""
         w, h = self.width(), self.height()
-        s = self._size
+        s = min(self._size, w if self._position in ("left", "right") else h)
         if self._position == "right":
             return QRect(w - s, 0, s, h), QRect(w, 0, s, h)
         if self._position == "left":
@@ -312,11 +313,25 @@ class Drawer(QDialog):
             return QRect(0, 0, w, s), QRect(0, -s, w, s)
         return QRect(0, h - s, w, s), QRect(0, h, w, s)
 
-    def _start_fade(self, end: float) -> None:
-        self._fade.stop()
-        self._fade.setStartValue(self._overlay_alpha)
-        self._fade.setEndValue(end)
-        self._fade.start()
+    def _place_panel(self, progress: float) -> None:
+        """只记录展开比例。窗口移动、缩放及反向操作都按当前边界定位。"""
+        self._progress = float(progress)
+        target, hidden = self._panel_positions()
+        target.translate((hidden.topLeft() - target.topLeft()) * (1.0 - self._progress))
+        resized = self._panel.size() != target.size()
+        self._panel.setGeometry(target)
+        if resized and self._grip is not None:
+            self._grip._reposition()
+        self.update()
+
+    def _transition(self, end: float) -> None:
+        for animation, start in ((self._anim, self._progress), (self._fade, self._overlay_alpha)):
+            animation.stop()
+            # 更新端点也会按上一次的播放时间发出中间值，避免短暂挪动面板和手柄。
+            with QSignalBlocker(animation):
+                animation.setStartValue(start)
+                animation.setEndValue(end)
+            animation.start()
 
     def _on_fade(self, value) -> None:
         self._overlay_alpha = float(value)
@@ -324,38 +339,42 @@ class Drawer(QDialog):
 
     def _on_anim_finished(self) -> None:
         if self._closing:
-            self._closing = False
-            self._opened = False
-            self._panel.hide()
             self.hide()
 
-    def _drag_to(self, global_pos: QPoint) -> None:
-        geo = self.geometry()
+    def hideEvent(self, event) -> None:
+        if self.isHidden():
+            self._anim.stop()
+            self._fade.stop()
+            self._closing = self._opened = False
+            self._overlay_alpha = self._progress = 0.0
+            self._panel.hide()
+        super().hideEvent(event)
+
+    def _drag_to(self, pos: QPoint) -> None:
+        if self._closing:
+            return
         if self._position == "right":
-            new = geo.x() + geo.width() - global_pos.x()
+            new = self.width() - pos.x()
         elif self._position == "left":
-            new = global_pos.x() - geo.x()
+            new = pos.x()
         elif self._position == "top":
-            new = global_pos.y() - geo.y()
+            new = pos.y()
         else:
-            new = geo.y() + geo.height() - global_pos.y()
+            new = self.height() - pos.y()
         limit = int((self.width() if self._position in ("left", "right")
                      else self.height()) * 0.9)
+        visible = self.rect().intersected(self._panel.geometry())
+        if new == (visible.width() if self._position in ("left", "right") else visible.height()):
+            return
+        self._anim.stop()
         self._size = max(_MIN_SIZE, min(int(new), max(_MIN_SIZE, limit)))
-        target, _hidden = self._panel_positions()
-        self._panel.setGeometry(target)
-        if self._grip is not None:
-            self._grip._reposition()
+        self._place_panel(1.0)
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.parent() and event.type() in (
-                QEvent.Resize, QEvent.Move) and self.isVisible():
+                QEvent.Resize, QEvent.Move, QEvent.DevicePixelRatioChange) and self.isVisible():
             self._sync_geometry()
-            if self._opened and not self._closing:
-                target, _hidden = self._panel_positions()
-                self._panel.setGeometry(target)
-                if self._grip is not None:
-                    self._grip._reposition()
+            self._place_panel(self._progress)
         return super().eventFilter(watched, event)
 
     def mousePressEvent(self, event) -> None:
@@ -370,11 +389,9 @@ class Drawer(QDialog):
         painter.setRenderHint(QPainter.Antialiasing)
         if self._overlay_alpha > 0.0:
             painter.fillRect(self.rect(), overlay_color(self._overlay_alpha))
-        if self._panel.isVisible():
+        if self._panel.isVisible() and self._progress > 0:
             rect = QRectF(self._panel.geometry())
-            path = _rounded_corners_path(rect, T(_PANEL_RADIUS),
-                                         self._panel_corners())
-            paint_soft_shadow(painter, path, rect, _SHADOW_LEVEL)
+            self._shadow.draw_panel(painter, rect, T(_PANEL_RADIUS), flat_edge=self._position)
         painter.end()
 
     def _panel_corners(self) -> tuple:
@@ -388,6 +405,7 @@ class Drawer(QDialog):
         }[self._position]
 
     def _reload_style(self) -> None:
+        self.update()
         c = lambda k: T(f"color.{k}")  # noqa: E731
         radius = T(_PANEL_RADIUS)
         # 贴屏幕边的一侧不出圆角，否则窗口边界会缺一个角
@@ -396,7 +414,7 @@ class Drawer(QDialog):
             f"border-{name}-radius: {value:g}px;"
             for name, value in (("top-left", tl), ("top-right", tr),
                                 ("bottom-right", br), ("bottom-left", bl)))
-        border = ("border.strong" if ThemeManager.instance().mode == "dark"
+        border = ("border.strong" if ThemeManager.instance().effective_mode == "dark"
                   else "border")
         # 关闭按钮走实例级样式表：只影响自身，不污染全局按钮变体规则
         self._close_btn.setStyleSheet(
@@ -405,6 +423,7 @@ class Drawer(QDialog):
             f"QToolButton:hover {{ background-color: {c('bg.muted')}; }}"
             f"QToolButton:pressed {{ background-color: {c('border')}; }}")
         self.setStyleSheet(f"""
+QDialog#uikDrawerRoot {{ background-color: transparent; }}
 QFrame#uikDrawerPanel {{
     background-color: {c('bg.elevated')};
     border: 1px solid {c(border)};

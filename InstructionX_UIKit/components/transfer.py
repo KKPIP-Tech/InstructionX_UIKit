@@ -15,7 +15,7 @@
 - 间距全部取 ``layout.*`` / ``space.*`` 令牌，不再有 8 / 4 这样的字面量。
 """
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_default, bind_text, default_text
 from ..icons import get_icon
 from ..theme import T, ThemeManager, set_font, set_property
 from .list_view import ListWidget
@@ -86,8 +87,8 @@ class Transfer(QWidget):
     #: 目标列表变化信号（参数为目标条目文案列表）
     changed = Signal(list)
 
-    def __init__(self, items=(), source_title: str = "源列表",
-                 target_title: str = "目标列表", parent=None):
+    def __init__(self, items=(), source_title: str = default_text("transfer.source"),
+                 target_title: str = default_text("transfer.target"), parent=None):
         super().__init__(parent)
         set_property(self, "role", "plain")
         self._source_title = self._make_title(source_title)
@@ -110,8 +111,10 @@ class Transfer(QWidget):
             btn.hovered_changed.connect(lambda _h: self._apply_btn_icons())
         self._apply_btn_icons()
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
-        self._btn_right.setToolTip("移动选中项到目标列表")
-        self._btn_left.setToolTip("移动选中项回源列表")
+        for button, key in ((self._btn_right, "transfer.move_to"),
+                            (self._btn_left, "transfer.move_back")):
+            bind_text(button, key, "toolTip")
+            bind_text(button, key, "accessibleName")
         self._btn_right.clicked.connect(lambda: self._move(self._source, self._target))
         self._btn_left.clicked.connect(lambda: self._move(self._target, self._source))
         self._source.itemDoubleClicked.connect(
@@ -144,10 +147,10 @@ class Transfer(QWidget):
         if items:
             self.set_items(items, emit=False)
 
-    @staticmethod
-    def _make_title(text: str) -> QLabel:
+    def _make_title(self, text: str) -> QLabel:
         """面板标题：次要色 + 左缘缩进一个内边距单位，与列表文字对齐。"""
-        label = QLabel(text)
+        label = QLabel(self)
+        bind_default(label, text)
         set_property(label, "role", "secondary")
         set_font(label, "sm", "medium")
         label.setStyleSheet(
@@ -201,8 +204,8 @@ class Transfer(QWidget):
 
     def set_titles(self, source_title: str, target_title: str) -> None:
         """修改左右列表标题。"""
-        self._source_title.setText(source_title)
-        self._target_title.setText(target_title)
+        bind_default(self._source_title, source_title)
+        bind_default(self._target_title, target_title)
 
     # ------------------------------------------------------------------
     # 移动按钮图标
@@ -217,11 +220,17 @@ class Transfer(QWidget):
     def _apply_btn_icons(self) -> None:
         # 图标是调用时烘进 QIcon 的位图，所以 hover / 切主题都要重烘一次；
         # 否则边框变主色而图标还是常规色，按钮看起来少了一半反馈。
-        for btn, name in ((self._btn_right, "arrow-right"),
-                          (self._btn_left, "arrow-left")):
+        rtl = self.isRightToLeft()
+        for btn, name in ((self._btn_right, "arrow-left" if rtl else "arrow-right"),
+                          (self._btn_left, "arrow-right" if rtl else "arrow-left")):
             color = (T("color.primary") if btn.underMouse()
                      else T("color.text.primary"))
             btn.setIcon(get_icon(name, size=_BTN_ICON, color=color))
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.LayoutDirectionChange and hasattr(self, "_btn_left"):
+            self._apply_btn_icons()
 
     def _on_theme_changed(self, _mode) -> None:
         self._apply_btn_icons()

@@ -19,6 +19,7 @@
 
 import math
 
+from ..i18n import tr, watch
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -80,7 +81,7 @@ class _DescGrid(QWidget):
     def _measure(self) -> None:
         """量出共享标签列宽：所有「标签：」左缘 / 值左缘共用一条竖线。"""
         fm = QFontMetrics(self.font())
-        widest = max((fm.horizontalAdvance(f"{label}：")
+        widest = max((fm.horizontalAdvance(tr(self, "descriptions.label", label=label))
                       for label, _ in self._items), default=0)
         self._label_w = widest + _PAD_X
 
@@ -136,7 +137,7 @@ class _DescGrid(QWidget):
                                  QColor(T("color.bg.subtle")))
             painter.setPen(QColor(T("color.text.secondary")))
             painter.drawText(QRect(x + _PAD_X, y, self._label_w - _PAD_X, _ROW_H),
-                             Qt.AlignVCenter | Qt.AlignLeft, f"{label}：")
+                             Qt.AlignVCenter | Qt.AlignLeft, tr(self, "descriptions.label", label=label))
             painter.setPen(QColor(T("color.text.primary")))
             value_x = x + self._label_w + _PAD_X
             value_w = max(_PAD_X, x + cell_w - value_x - _PAD_X)
@@ -185,6 +186,12 @@ class Descriptions(QWidget):
         self._grid = _DescGrid(bordered, self)
         self._root.addWidget(self._grid, 0, Qt.AlignTop)
         self._grid.set_cols(self._effective_cols())
+        watch(self)
+
+    def _retranslate(self):
+        self._grid._measure()
+        self.set_cols(self._effective_cols())
+        self._grid.update()
 
     # ------------------------------------------------------------------ 数据
     def set_title(self, title: str) -> None:

@@ -41,18 +41,20 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
+from ..i18n import bind_text, default_text, tr, watch
 from ..components.button import Button
 from ..components.icon_button import IconButton
 from ..components.markdown_view import MarkdownView
 from ..components.text_area import TextArea
 from ..icons import get_icon
-from ..theme import T, ThemeManager, set_property
+from ..theme import T, ThemeManager
 from ..tokens import Breakpoint
 from .helpers import apply_token_font, empty_placeholder
 
@@ -86,15 +88,15 @@ _ACTION_ICON_SIZE = 14
 #: 复制成功反馈时长（毫秒）：图标短暂切换为对勾后复原
 _COPY_FEEDBACK_MS = 1000
 
-#: 各角色气泡的操作按钮：(操作名, 图标名, 提示文案)
+#: 各角色气泡的操作按钮：(操作名, 图标名, 文案键)
 _ACTIONS = {
-    "user": (("copy", "copy", "复制"),
-             ("edit", "edit-pencil", "编辑"),
-             ("delete", "trash", "删除")),
-    "assistant": (("copy", "copy", "复制"),
-                  ("regenerate", "refresh", "重新生成"),
-                  ("continue", "play", "继续生成"),
-                  ("delete", "trash", "删除")),
+    "user": (("copy", "copy", "chat.copy"),
+             ("edit", "edit-pencil", "chat.edit"),
+             ("delete", "trash", "chat.delete")),
+    "assistant": (("copy", "copy", "chat.copy"),
+                  ("regenerate", "refresh", "chat.regenerate"),
+                  ("continue", "play", "chat.continue"),
+                  ("delete", "trash", "chat.delete")),
 }
 
 
@@ -160,6 +162,29 @@ class _BubbleView(MarkdownView):
         self.setFixedHeight(max(h, T("font.md") + 8))
 
 
+class _StatsLabel(QLabel):
+    """短宽度只省略屏幕文字，读屏和工具提示继续提供完整统计。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setTextFormat(Qt.PlainText)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setProperty("role", "hint")
+        apply_token_font(self, "sm")
+
+    def setText(self, text):  # noqa: N802
+        super().setText(text)
+        self.setToolTip(text)
+        self.setAccessibleName(text)
+
+    def paintEvent(self, event):  # noqa: N802
+        painter = QPainter(self)
+        painter.setPen(QColor(T("color.text.secondary")))
+        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.width())
+        painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, text)
+        painter.end()
+
+
 class _Bubble(QFrame):
     """单条消息气泡：user 右对齐主色底，assistant 整宽 `bg.subtle` 底。
 
@@ -191,19 +216,22 @@ class _Bubble(QFrame):
         lay.addWidget(self.view)
 
         # 内联编辑区（默认隐藏）：原文本 + 确定 / 取消
-        self._editor = TextArea(auto_height=True, min_rows=1, max_rows=8)
+        self._editor = TextArea(auto_height=True, min_rows=1, max_rows=8, parent=self)
         self._editor.hide()
         # 编辑器高度随内容变化时同步气泡固定高度
         self._editor.document().documentLayout().documentSizeChanged.connect(
             self._on_editor_doc_size)
         lay.addWidget(self._editor)
         self._edit_bar = QWidget(self)
+        self._edit_bar.setProperty("role", "plain")
         edit_lay = QHBoxLayout(self._edit_bar)
         edit_lay.setContentsMargins(0, 0, 0, 0)
         edit_lay.setSpacing(T("space.2"))
         edit_lay.addStretch(1)
-        ok_btn = Button("确定", variant="primary", size="sm")
-        cancel_btn = Button("取消", size="sm")
+        ok_btn = Button(variant="primary", size="sm", parent=self._edit_bar)
+        cancel_btn = Button(size="sm", parent=self._edit_bar)
+        bind_text(ok_btn, "chat.confirm")
+        bind_text(cancel_btn, "chat.cancel")
         ok_btn.clicked.connect(self._on_edit_ok)
         cancel_btn.clicked.connect(self._on_edit_cancel)
         edit_lay.addWidget(ok_btn)
@@ -213,20 +241,20 @@ class _Bubble(QFrame):
 
         # 操作条：高度常驻预留（避免悬停时布局跳动），内容默认隐藏
         self._footer = QWidget(self)
+        self._footer.setProperty("role", "plain")
         self._footer.setFixedHeight(_ACTION_BAR_HEIGHT)
         foot_lay = QHBoxLayout(self._footer)
         foot_lay.setContentsMargins(T("space.1"), 0, 0, 0)
         foot_lay.setSpacing(T("space.05"))
-        self._stats_label = QLabel(self._footer)
-        set_property(self._stats_label, "role", "hint")
-        apply_token_font(self._stats_label, "font.xs")
+        self._stats_label = _StatsLabel(self._footer)
         foot_lay.addWidget(self._stats_label, 1)
         self._action_icons = {}    # 操作名 -> 图标名（主题切换时重绘）
         self._action_buttons = {}  # 操作名 -> IconButton
         for action, icon_name, tip in _ACTIONS[role]:
             btn = IconButton(get_icon(icon_name, _ACTION_ICON_SIZE),
                              size="sm", parent=self._footer)
-            btn.setToolTip(tip)
+            bind_text(btn, tip, "accessibleName")
+            bind_text(btn, tip, "toolTip")
             btn.clicked.connect(
                 lambda _checked=False, a=action: self._dispatch(a))
             self._action_icons[action] = icon_name
@@ -246,13 +274,12 @@ class _Bubble(QFrame):
         不依赖布局事件传播）。操作条高度常驻预留，不随显隐变化。"""
         lay = self.layout()
         m = lay.contentsMargins()
+        # 编辑工具条用首选高度，避免把上一轮分配的剩余空间反复累加。
         if self._editing:
-            content_h = (self._editor.height() + self._edit_bar.height()
-                         + lay.spacing())
+            content_h = self._editor.height() + self._edit_bar.sizeHint().height()
         else:
-            content_h = self.view.height()
-        h = (m.top() + m.bottom() + content_h + _ACTION_BAR_HEIGHT
-             + lay.spacing() * 2)
+            content_h = self.view.height() + _ACTION_BAR_HEIGHT
+        h = m.top() + m.bottom() + content_h + lay.spacing()
         self.setFixedHeight(h)
 
     def _on_editor_doc_size(self, _size) -> None:
@@ -305,6 +332,7 @@ class _Bubble(QFrame):
         self._editor.setPlainText(text)
         self._editor.show()
         self._edit_bar.show()
+        self._footer.hide()
         self._apply_actions_visibility()
         self._editor.setFocus()
         self._sync_bubble_height()
@@ -316,6 +344,7 @@ class _Bubble(QFrame):
         self._editing = False
         self._editor.hide()
         self._edit_bar.hide()
+        self._footer.show()
         self.view.show()
         self._apply_actions_visibility()
         self._sync_bubble_height()
@@ -331,6 +360,13 @@ class _Bubble(QFrame):
         self._dispatch("edit_cancel")
 
     # ------------------------------------------------------------------ 事件
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            # 正文会在 QBoxLayout 分配宽度的过程中同步换行。待本轮布局
+            # 退出后，按新的正文高度重排操作条，避免覆盖正文或越出气泡。
+            self.layout().invalidate()
+
     def enterEvent(self, event) -> None:  # noqa: N802
         self._hover = True
         self._apply_actions_visibility()
@@ -416,7 +452,9 @@ class ChatConversation(QWidget):
         self._ui_active = True
         self._generation = 0
         self._timer_generation = 0
-        self._pending_chunks = {}
+        # 消息已持有全部源文。每条只记首个待显示字符的位置，None 表示
+        # 直接替换。页面长时间隐藏时也无需保留或拼接第二份正文。
+        self._pending_offsets: dict[int, int | None] = {}
         self._stats_pending = set()
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -427,19 +465,23 @@ class ChatConversation(QWidget):
         self._stats_timer.setInterval(_STATS_FLUSH_MS)
         self._stats_timer.timeout.connect(self._flush_stats)
 
+        self._input_bar = None
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self._scroll = QScrollArea()
+        self._scroll = QScrollArea(self)
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.NoFrame)
         root.addWidget(self._scroll, 1)
 
-        host = QWidget()
+        host = QWidget(self._scroll)
         self._center = QHBoxLayout(host)
+        # 流式正文增长时，同一轮布局即可让滚动区看到新的最小高度。
+        # 水平方向仍由断点和消息列宽度控制。
+        self._center.setVerticalSizeConstraint(QLayout.SetMinimumSize)
         self._center.addStretch(1)
-        self._column = QFrame()
+        self._column = QFrame(host)
         self._column.setFrameShape(QFrame.NoFrame)
         self._column.setMaximumWidth(_MAX_CONTENT_WIDTH)
         self._list_lay = QVBoxLayout(self._column)
@@ -452,7 +494,8 @@ class ChatConversation(QWidget):
         self._list_lay.addStretch(1)
         self._scroll.setWidget(host)
         # 视口尺寸（含滚动条出现 / 消失引起的收缩）直接驱动列宽
-        self._scroll.viewport().installEventFilter(self)
+        self._scroll_viewport = self._scroll.viewport()
+        self._scroll_viewport.installEventFilter(self)
         # 用户滚动状态 → 底部跟随开关
         self._scroll.verticalScrollBar().valueChanged.connect(
             self._on_scroll_value)
@@ -463,20 +506,28 @@ class ChatConversation(QWidget):
         self.input_edit = None
         self.send_button = None
         if show_input:
-            bar = QFrame()
+            self._input_bar = bar = QFrame(self)
             bar.setFrameShape(QFrame.NoFrame)
             bar_lay = QHBoxLayout(bar)
             margin = T("space.2")
-            bar_lay.setContentsMargins(margin, margin, margin, margin)
+            bar_lay.setContentsMargins(0, margin, 0, T("space.3"))
             bar_lay.setSpacing(T("space.2"))
             self.input_edit = TextArea(
-                placeholder="输入消息...", auto_height=True,
-                min_rows=1, max_rows=4)
-            self.send_button = Button("发送", variant="primary")
+                auto_height=True,
+                min_rows=1, max_rows=4, parent=bar)
+            bind_text(self.input_edit, "chat.input", "placeholderText")
+            bind_text(self.input_edit, "chat.message", "accessibleName")
+            self.send_button = Button(variant="primary", size="lg", parent=bar)
+            bind_text(self.send_button, "chat.send")
             self.send_button.clicked.connect(self._on_send)
             bar_lay.addWidget(self.input_edit, 1)
-            bar_lay.addWidget(self.send_button, 0, Qt.AlignBottom)
-            root.addWidget(bar)
+            bar_lay.addWidget(self.send_button, 0, Qt.AlignVCenter)
+            self._input_row = QHBoxLayout()
+            self._input_row.setSpacing(0)
+            self._input_row.addStretch()
+            self._input_row.addWidget(bar, 1)
+            self._input_row.addStretch()
+            root.addLayout(self._input_row)
 
         self._bp = ""
         self._sync("lg")
@@ -484,6 +535,12 @@ class ChatConversation(QWidget):
             self.set_messages(messages)
         else:
             self._show_placeholder()
+
+        watch(self)
+
+    def _retranslate(self):
+        for index in range(len(self._bubbles)):
+            self._refresh_stats(index)
 
     # ------------------------------------------------------------------ 消息
     def set_messages(self, messages) -> None:
@@ -527,7 +584,7 @@ class ChatConversation(QWidget):
         if info is None:
             info = ""
         self._hide_placeholder()
-        bubble = _Bubble(role, str(content))
+        bubble = _Bubble(role, str(content), self._column)
         bubble._controller = self
         bubble.set_actions_always_visible(self._actions_always)
         self._insert_bubble(bubble)
@@ -550,31 +607,40 @@ class ChatConversation(QWidget):
         """
         if not 0 <= index < len(self._messages):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
-        self._messages[index]["content"] += chunk
+        message = self._messages[index]
+        before = len(message["content"])
+        message["content"] += chunk
         st = self._stats[index]
         now = time.monotonic()
         if st["first"] is None:
             st["first"] = now
         st["last"] = now
         st["chunks"] += 1
-        self._pending_chunks[index] = self._pending_chunks.get(index, "") + chunk
         self._stats_pending.add(index)
-        if len(self._pending_chunks[index]) >= _MAX_PENDING_CHARS:
-            self._flush_stream(index)
-        else:
-            self._schedule_stream()
         self._schedule_stats()
+        if chunk:
+            offset = self._pending_offsets.setdefault(index, before)
+            if offset is None:
+                return  # 恢复时整条替换已包括本次追加
+            if len(message["content"]) - offset >= _MAX_PENDING_CHARS:
+                self._flush_stream(index)
+            else:
+                self._schedule_stream()
 
     def finish_message(self, index: int) -> None:
-        """冲刷最后一批文本并冻结消息计时。"""
+        """冻结消息计时。可见时立即显示最后一批，后台等待恢复时合并显示。"""
         if not 0 <= index < len(self._messages):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
-        self._flush_stream(index)
+        self._stats[index]["finished"] = time.monotonic()
+        if not self._can_flush():
+            self._stats_pending.add(index)
+            return
         self._stats_pending.discard(index)
         if not self._stats_pending:
             self._stats_timer.stop()
-        self._stats[index]["finished"] = time.monotonic()
         self._refresh_stats(index)
+        # 追加文本可能触发宿主同步清空、重排或替换消息，此后不再使用旧索引。
+        self._flush_stream(index)
 
     def update_message(self, index: int, content: str) -> None:
         """整体替换消息内容（重新生成用），并重置该条计时为新一轮。
@@ -586,13 +652,17 @@ class ChatConversation(QWidget):
             raise IndexError(f"消息索引越界: {index}，当前共 {len(self._messages)} 条")
         if content is None:
             content = ""
-        self._invalidate_stream()
+        self._discard_pending(index)
         bubble = self._bubbles[index]
         bubble.cancel_edit()
-        self._messages[index]["content"] = str(content)
-        bubble.view.set_markdown(str(content))
+        content = str(content)
+        self._messages[index]["content"] = content
         self._stats[index] = self._fresh_stats()
         self._refresh_stats(index)
+        if not self._can_flush():
+            self._pending_offsets[index] = None
+            return
+        bubble.view.set_markdown(content)
         self._follow_scroll()
 
     def set_message_stats(self, index: int, tokens: int = None,
@@ -655,7 +725,7 @@ class ChatConversation(QWidget):
         是 no-op，必须逐行 takeAt 移除行内条目再从列表布局摘除行
         本身，否则行随消息数永久累积。
         """
-        self._invalidate_stream()
+        self._discard_pending()
         for row in self._rows:
             while row.count():
                 item = row.takeAt(0)
@@ -693,18 +763,38 @@ class ChatConversation(QWidget):
 
     def _refresh_stats(self, index: int) -> None:
         """重算并写入指定气泡操作条的统计文案。"""
+        if not self._can_flush():
+            self._stats_pending.add(index)
+            return
         self._bubbles[index].set_stats_text(self._stats_text(index))
 
-    def _invalidate_stream(self) -> None:
-        self._generation += 1
-        self._render_timer.stop()
-        self._stats_timer.stop()
-        self._flush_stream()
-        self._stats_pending.clear()
+    def _discard_pending(self, index: int | None = None, *, removed=False) -> None:
+        """丢弃将被替换的文本，其他气泡沿用原定时器及待刷新的统计。"""
+        if index is None:
+            self._generation += 1
+            self._pending_offsets.clear()
+            self._stats_pending.clear()
+        else:
+            self._pending_offsets.pop(index, None)
+            self._stats_pending.discard(index)
+            if removed:
+                self._pending_offsets = {
+                    (key - 1 if key > index else key): value
+                    for key, value in self._pending_offsets.items()
+                }
+                self._stats_pending = {
+                    key - 1 if key > index else key for key in self._stats_pending
+                }
+        if not self._pending_offsets:
+            self._render_timer.stop()
+        if not self._stats_pending:
+            self._stats_timer.stop()
+
+    def _can_flush(self) -> bool:
+        return self._ui_active and self.isVisible() and not self.window().isMinimized()
 
     def _schedule_stream(self) -> None:
-        if (not self._ui_active or not self.isVisible()
-                or self._render_timer.isActive()):
+        if self._render_timer.isActive() or not self._can_flush():
             return
         self._timer_generation = self._generation
         self._render_timer.start()
@@ -714,27 +804,44 @@ class ChatConversation(QWidget):
             self._flush_stream()
 
     def _flush_stream(self, index: int = None) -> None:
-        if index is None:
-            items = tuple(self._pending_chunks.items())
-            self._pending_chunks.clear()
-        else:
-            items = ((index, self._pending_chunks.pop(index, "")),)
         flushed = False
-        for item_index, text in items:
-            if text and 0 <= item_index < len(self._bubbles):
-                self._bubbles[item_index].view.append_markdown(text)
-                flushed = True
-        if not self._pending_chunks:
+        indices = tuple(self._pending_offsets) if index is None else (index,)
+        for item_index in indices:
+            # 文档信号可能同步隐藏页面、替换或删除其他消息，逐条确认状态。
+            if not self._can_flush():
+                return
+            if item_index not in self._pending_offsets:
+                continue
+            offset = self._pending_offsets.pop(item_index)
+            content = self._messages[item_index]["content"]
+            view = self._bubbles[item_index].view
+            if offset is None:
+                view.set_markdown(content)
+            else:
+                view.append_markdown(content[offset:])
+            flushed = True
+        if not self._pending_offsets:
             self._render_timer.stop()
+        else:
+            self._schedule_stream()
         if flushed:
+            if self._follow and self._can_flush():
+                # 先更新气泡列，再更新滚动区内容高度，避免先绘制旧滚动位置。
+                # 真实换行、缩放和异步资源仍通过范围通知安排后续校正。
+                self._list_lay.activate()
+                self._center.activate()
+                # 滚动范围信号的接收方可能同步切页或停用本组件。
+                if self._can_flush():
+                    self._follow_scroll()
             self._follow_after_doc_change()
 
     def _schedule_stats(self) -> None:
-        if (self._ui_active and self.isVisible() and self._stats_pending
-                and not self._stats_timer.isActive()):
+        if self._stats_pending and not self._stats_timer.isActive() and self._can_flush():
             self._stats_timer.start()
 
     def _flush_stats(self) -> None:
+        if not self._can_flush():
+            return
         indices = sorted(self._stats_pending)
         self._stats_pending.clear()
         for index in indices:
@@ -751,7 +858,7 @@ class ChatConversation(QWidget):
         tokens = st["tokens"]
         if tokens is None:
             tokens = _estimate_tokens(msg["content"])
-        parts = [f"约 {tokens} tokens"]
+        parts = [tr(self, "chat.tokens", tokens=tokens)]
         if msg["role"] == "assistant":
             info = msg.get("info", "")
             if info:
@@ -762,7 +869,7 @@ class ChatConversation(QWidget):
                 if span > 0:
                     speed = tokens / span
             if speed is not None:
-                parts.append(f"{speed:.1f} tok/s")
+                parts.append(tr(self, "chat.speed", speed=speed))
             elapsed = st["elapsed"]
             if elapsed is None and (st["finished"] is not None
                                     or st["first"] is not None):
@@ -770,8 +877,8 @@ class ChatConversation(QWidget):
                        else time.monotonic())
                 elapsed = end - st["created"]
             if elapsed is not None:
-                parts.append(f"用时 {elapsed:.1f}s")
-        return " · ".join(parts)
+                parts.append(tr(self, "chat.elapsed", elapsed=elapsed))
+        return tr(self, "chat.separator").join(part for part in parts if part)
 
     # ------------------------------------------------------------------ 气泡操作
     def _on_bubble_action(self, bubble: _Bubble, action: str) -> None:
@@ -800,7 +907,7 @@ class ChatConversation(QWidget):
     def _confirm_edit(self, index: int, bubble: _Bubble) -> None:
         """内联编辑「确定」：更新消息与视图，退出编辑态并发射信号。"""
         text = bubble.edit_text()
-        self._invalidate_stream()
+        self._discard_pending(index)
         bubble.cancel_edit()
         self._messages[index]["content"] = text
         bubble.view.set_markdown(text)
@@ -814,7 +921,7 @@ class ChatConversation(QWidget):
         删除流式中的消息不作特殊处理，计时随状态一并移除；调用方
         若持有进行中的流式任务需自行停止。
         """
-        self._invalidate_stream()
+        self._discard_pending(index, removed=True)
         row = self._rows.pop(index)
         while row.count():
             item = row.takeAt(0)
@@ -846,7 +953,7 @@ class ChatConversation(QWidget):
 
     def _show_placeholder(self) -> None:
         if self._placeholder is None:
-            self._placeholder = empty_placeholder("暂无对话")
+            self._placeholder = empty_placeholder(default_text("chat.empty"), self._column)
             self._list_lay.insertWidget(self._list_lay.count() - 1,
                                         self._placeholder, 1)
 
@@ -874,6 +981,13 @@ class ChatConversation(QWidget):
         m = self._center.contentsMargins()
         avail = self._scroll.viewport().width() - m.left() - m.right() - 2
         self._column.setFixedWidth(max(120, min(avail, _MAX_CONTENT_WIDTH)))
+        if self._input_bar is not None:
+            # 只限上界，旧列宽不能成为缩窄窗口的最小宽度。滚动条占用的
+            # 一侧也留出等宽空隙，输入区与消息列两端始终对齐。
+            viewport = self._scroll_viewport.geometry()
+            self._input_row.setContentsMargins(
+                viewport.left(), 0, self._scroll.width() - viewport.right() - 1, 0)
+            self._input_bar.setMaximumWidth(self._column.width())
         self._sync_bubble_caps()
         if self._follow:
             # 视口变矮使滚动范围增大后 value 不变、视图悬停在旧位置：
@@ -921,15 +1035,14 @@ class ChatConversation(QWidget):
 
     def _follow_after_doc_change(self) -> None:
         """文档尺寸或滚动范围变化后合并为一次延迟跟随。"""
-        if (not self._follow or not self._ui_active or not self.isVisible()
-                or self._follow_pending):
+        if not self._follow or self._follow_pending or not self._can_flush():
             return
         self._follow_pending = True
         self._follow_timer.start(0)
 
     def _flush_follow_once(self) -> None:
         self._follow_pending = False
-        if self._follow and self._ui_active and self.isVisible():
+        if self._follow and self._can_flush():
             self._follow_scroll()
 
     def _on_send(self) -> None:
@@ -942,12 +1055,20 @@ class ChatConversation(QWidget):
     # ------------------------------------------------------------------ 激活状态
     def on_ui_activated(self) -> None:
         self._ui_active = True
+        self._resume_updates()
+
+    def _resume_updates(self) -> None:
+        if not self._can_flush():
+            return
         self._flush_stream()
         self._flush_stats()
         self._follow_after_doc_change()
 
     def on_ui_deactivated(self) -> None:
         self._ui_active = False
+        self._pause_updates()
+
+    def _pause_updates(self) -> None:
         self._render_timer.stop()
         self._stats_timer.stop()
         self._follow_timer.stop()
@@ -955,17 +1076,26 @@ class ChatConversation(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        self.on_ui_activated()
+        # 宿主主动停用与窗口显隐是独立条件，Qt 还原时不能替宿主重新激活。
+        self.window().installEventFilter(self)
+        self._resume_updates()
 
     def hideEvent(self, event) -> None:  # noqa: N802
-        self.on_ui_deactivated()
+        if not self.isVisible():
+            self.window().removeEventFilter(self)
+        self._pause_updates()
         super().hideEvent(event)
 
     # ------------------------------------------------------------------ 响应式
     def eventFilter(self, watched, event):  # noqa: N802
-        """滚动视口尺寸变化时重算列宽（resizeEvent 时机早于视口定型）。"""
-        if watched is self._scroll.viewport() and event.type() == QEvent.Resize:
+        """同步滚动区宽度，并处理仅向顶层窗口投递的最小化与还原。"""
+        if watched is self._scroll_viewport and event.type() == QEvent.Resize:
             self._sync_geometry()
+        elif event.type() == QEvent.WindowStateChange and watched is self.window():
+            if watched.isMinimized():
+                self._pause_updates()
+            elif event.oldState() & Qt.WindowMinimized:
+                self._resume_updates()
         return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):  # noqa: N802

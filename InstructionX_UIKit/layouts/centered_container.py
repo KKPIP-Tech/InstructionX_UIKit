@@ -26,19 +26,23 @@
     win.show()
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QLayout,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from ..theme import T, set_property
+from ..components import Button
+from ..theme import T
 from ..tokens import Breakpoint
-from .helpers import apply_token_font, content_card, empty_placeholder
+from .helpers import GridSurface, apply_token_font, content_card, empty_placeholder
 
 __all__ = ["CenteredContainer", "create_centered_container"]
 
@@ -82,11 +86,16 @@ class CenteredContainer(QWidget):
             for item in (cards or [])
         ]
         self._note = note
-        root = QHBoxLayout(self)
-        root.setContentsMargins(T("space.4"), T("space.6"), T("space.4"), T("space.6"))
-        root.addStretch(1)
-        root.addWidget(self._build_container())
-        root.addStretch(1)
+        self._header = None
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        scroll = GridSurface(self)
+        root.addWidget(scroll)
+        body = QHBoxLayout(scroll.body)
+        body.setContentsMargins(*(T("layout.page.pad"),) * 4)
+        body.setSizeConstraint(QLayout.SetMinimumSize)
+        body.setAlignment(Qt.AlignHCenter)
+        body.addWidget(self._build_container())
         # 初始按宽屏列数摆放，首次 resize 时再按实际宽度修正
         self._relayout(_COLUMNS["lg"])
 
@@ -94,17 +103,20 @@ class CenteredContainer(QWidget):
     def _build_container(self):
         container = QWidget()
         container.setMaximumWidth(_MAX_CONTENT_WIDTH)
+        container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        container.setProperty("role", "plain")
         lay = QVBoxLayout(container)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(T("space.4"))
 
         if self._title or self._subtitle or self._actions:
-            header = QHBoxLayout()
+            self._header = header = QBoxLayout(QBoxLayout.LeftToRight)
             header.setSpacing(T("space.3"))
             title_box = QVBoxLayout()
             title_box.setSpacing(T("space.1"))
             if self._title:
-                title = QLabel(self._title)
+                title = QLabel(self._title, container)
+                title.setWordWrap(True)
                 apply_token_font(title, "font.title.lg", "font.weight.semibold")
                 title_box.addWidget(title)
             if self._subtitle:
@@ -112,25 +124,28 @@ class CenteredContainer(QWidget):
                 subtitle.setProperty("role", "secondary")
                 subtitle.setWordWrap(True)
                 title_box.addWidget(subtitle)
-            header.addLayout(title_box, 1)
-            for text, variant in self._actions:
-                btn = QPushButton(text)
-                set_property(btn, "variant", variant)
-                header.addWidget(btn)
-                self.action_buttons.append(btn)
+            if self._title or self._subtitle:
+                header.addLayout(title_box, 1)
+            if self._actions:
+                actions = QHBoxLayout()
+                actions.setSpacing(T("layout.inline.gap"))
+                for text, variant in self._actions:
+                    btn = Button(text, variant=variant, parent=container)
+                    actions.addWidget(btn)
+                    self.action_buttons.append(btn)
+                header.addLayout(actions)
             lay.addLayout(header)
 
         self._grid = QGridLayout()
-        self._grid.setSpacing(T("space.4"))
+        self._grid.setSpacing(T("layout.gutter"))
         lay.addLayout(self._grid)
-        self._placeholder = empty_placeholder()
+        self._placeholder = empty_placeholder(parent=container)
 
         if self._note:
             note = QFrame()
-            note.setFrameShape(QFrame.StyledPanel)
+            note.setProperty("role", "plain")
             note_lay = QVBoxLayout(note)
-            note_lay.setContentsMargins(T("space.4"), T("space.3"),
-                                        T("space.4"), T("space.3"))
+            note_lay.setContentsMargins(0, 0, 0, 0)
             text = QLabel(self._note)
             text.setProperty("role", "secondary")
             text.setWordWrap(True)
@@ -149,6 +164,8 @@ class CenteredContainer(QWidget):
     def _relayout(self, cols):
         """按列数重排内容卡片（控件保持父子关系，仅改变网格位置）。"""
         self._cols = cols
+        if self._header is not None:
+            self._header.setDirection(QBoxLayout.TopToBottom if cols == 1 else QBoxLayout.LeftToRight)
         while self._grid.count():
             self._grid.takeAt(0)
         if self._cards:

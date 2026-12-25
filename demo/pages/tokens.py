@@ -5,6 +5,8 @@
 色板采用「亮 / 暗对照」：每个语义色同时展示两套主题的取值。
 """
 
+from math import ceil
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -19,9 +21,9 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit import tokens as tk
 from InstructionX_UIKit.theme import T, ThemeManager, apply_shadow, set_property
 
-from .common import Section, col, hint_label, make_page, row
+from .common import Section, col, flow_row, hint_label, make_page, row
 
-__all__ = ["create_page"]
+__all__ = ["create_page", "create_i18n_page"]
 
 
 # ---------------------------------------------------------------------------
@@ -30,7 +32,7 @@ __all__ = ["create_page"]
 
 _COLOR_GROUPS = [
     ("背景", ["bg.base", "bg.subtle", "bg.muted", "bg.elevated"]),
-    ("边框", ["border", "border.strong"]),
+    ("边框与焦点", ["border", "border.strong", "focus"]),
     ("文本", ["text.primary", "text.secondary", "text.tertiary", "text.disabled"]),
     ("主色", ["primary", "primary.hover", "primary.pressed", "primary.subtle", "on.primary"]),
     ("成功", ["success", "success.hover", "success.subtle"]),
@@ -235,24 +237,40 @@ def _spacing_radius_section() -> QFrame:
 # 阴影 / 断点 / 动效
 # ---------------------------------------------------------------------------
 
-def _shadow_section() -> QFrame:
-    box = Section("阴影（shadow.sm / md / lg）")
-    host = QWidget()
-    lay = QHBoxLayout(host)
-    lay.setContentsMargins(12, 16, 12, 16)
-    lay.setSpacing(40)
-    for level, label in (("sm", "sm 小"), ("md", "md 中"), ("lg", "lg 大")):
-        card = QFrame()
+class _ShadowSample(QWidget):
+    """按三档中最宽的投影留白，使窄窗口自动换行时也能完整对照。"""
+
+    def __init__(self, level, text, parent):
+        super().__init__(parent)
+        set_property(self, "role", "plain")
+        lay = QVBoxLayout(self)
+        card = QFrame(self)
         card.setFrameShape(QFrame.Shape.StyledPanel)
         card.setFixedSize(140, 90)
         apply_shadow(card, level)
         inner = QVBoxLayout(card)
-        lab = QLabel(label)
+        lab = QLabel(text, card)
         lab.setAlignment(Qt.AlignCenter)
         inner.addWidget(lab)
-        lay.addWidget(card, 0, Qt.AlignCenter)
-    lay.addStretch(1)
-    box.layout().addWidget(host)
+        lay.addWidget(card)
+        self._update_padding()
+        tk.TokenState.instance().token_changed.connect(self._update_padding)
+        ThemeManager.instance().theme_changed.connect(self._update_padding)
+
+    def _update_padding(self, key=""):
+        if key and key not in ("light", "dark") and not key.startswith("shadow."):
+            return
+        specs = [T(f"shadow.{level}") for level in ("sm", "md", "lg")]
+        x, y = (2 * ceil(max(s["blur"] + abs(s["offset"][axis]) for s in specs) / 2)
+                for axis in (0, 1))
+        self.layout().setContentsMargins(x, y, x, y)
+
+
+def _shadow_section() -> QFrame:
+    box = Section("阴影（shadow.sm / md / lg）")
+    samples = [_ShadowSample(level, label, box)
+               for level, label in (("sm", "sm 小"), ("md", "md 中"), ("lg", "lg 大"))]
+    box.layout().addWidget(flow_row(*samples))
     return box
 
 
@@ -307,6 +325,15 @@ def _motion_section() -> QFrame:
 # ---------------------------------------------------------------------------
 # 页面
 # ---------------------------------------------------------------------------
+
+def create_i18n_page() -> QWidget:
+    """与可复制示例复用同一套交互，覆盖范围仅为示例本身。"""
+    from ..manual.examples.basics import i18n
+
+    section = Section("自定义文案", description="编辑输入框，预览空态说明和字数提示。恢复默认会保留你的输入。")
+    section.layout().addWidget(i18n())
+    return make_page("界面文案与国际化", "使用 set_translations 局部覆盖文字，无需切换应用语言。", [section])
+
 
 def create_page() -> QWidget:
     """设计令牌演示页。"""

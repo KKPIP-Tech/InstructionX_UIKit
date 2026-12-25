@@ -28,6 +28,7 @@ from .edge_widget import EdgeWidget, TempWire, bezier_path
 from .execution import ExecutionController
 from .menu import NodeContextMenu, NodeCreationMenu
 from .model import (
+    BlueprintGroup,
     BlueprintGraph,
     BlueprintNode,
     Edge,
@@ -44,6 +45,8 @@ from .registry import (
     register_node_type,
     register_pin_type,
 )
+from .spatial_index import SpatialIndex
+from .visual import GraphNodeVisualContribution, GraphNodeVisualRegistry
 
 __all__ = [
     # model
@@ -51,7 +54,11 @@ __all__ = [
     "Pin",
     "Edge",
     "BlueprintNode",
+    "BlueprintGroup",
     "BlueprintGraph",
+    "SpatialIndex",
+    "GraphNodeVisualContribution",
+    "GraphNodeVisualRegistry",
     "types_compatible",
     # registry
     "NodeSpec",

@@ -1,0 +1,46 @@
+# -*- coding: utf-8 -*-
+"""使用已安装的 PySide6 qsb 离线重建折线或回波的跨后端着色器包。"""
+
+from pathlib import Path
+import argparse
+import os
+import subprocess
+import tempfile
+
+import PySide6
+from PySide6.QtGui import QShader
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", choices=("line", "echo", "sonar"), default="line", nargs="?")
+    name = parser.parse_args().name
+    folder = "charts" if name == "line" else "_instruments"
+    directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit" / folder / "shaders"
+    package = Path(PySide6.__file__).resolve().parent
+    executable = "qsb.exe" if os.name == "nt" else "qsb"
+    tool = next((path for root in (package, package / "Qt/libexec", package / "Qt/bin")
+                 if (path := root / executable).is_file()), None)
+    if tool is None:
+        raise SystemExit("当前 PySide6 未附带 qsb，可直接使用已提交的着色器包")
+    outputs = {}
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
+        for filename in (("sonar.frag",) if name == "sonar" else (f"{name}.vert", f"{name}.frag")):
+            source = directory / filename
+            target = Path(temp) / f"{filename}.qsb"
+            subprocess.run([str(tool), "--qt6", "-o", str(target), str(source)],
+                           check=True, timeout=30)
+            data = target.read_bytes()
+            shader = QShader.fromSerialized(data)
+            if not shader.isValid():
+                raise SystemExit(f"无效的着色器包 {filename}")
+            outputs[directory / target.name] = data
+    for path, data in outputs.items():
+        path.write_bytes(data)
+        print(f"已生成 {path.name}，共 {len(data)} 字节")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

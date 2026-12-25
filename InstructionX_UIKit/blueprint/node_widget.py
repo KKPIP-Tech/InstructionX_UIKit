@@ -21,12 +21,16 @@
   ``background: transparent``（透明前科规避）。
 """
 
+import logging
 import math
+import weakref
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
+from shiboken6 import isValid
 
+from ..i18n import resolve, tr, watch
 from ..anim.painted import SpinnerArc
 from ..theme import T, ThemeManager
 from ..tokens import DURATION
@@ -34,6 +38,8 @@ from .model import BlueprintNode, PinDirection
 from .registry import NodeRegistry, pin_color
 
 __all__ = ["NodeWidget", "PinHandle", "format_elapsed"]
+
+logger = logging.getLogger(__name__)
 
 #: 逻辑尺寸常量（px，缩放由画布视图系数负责）
 TITLE_H = 28.0
@@ -85,12 +91,41 @@ def format_elapsed(ms) -> str:
 
     规则：小于 1000 毫秒取整显示 ``ms``，否则保留一位小数显示 ``s``。
     """
+    return _elapsed(None, ms)
+
+
+def _elapsed(context, ms):
     if ms is None:
         return ""
     ms = float(ms)
     if ms < 1000.0:
-        return f"{ms:.0f} ms"
-    return f"{ms / 1000.0:.1f} s"
+        return tr(context, "blueprint.elapsed_ms", ms=ms)
+    return tr(context, "blueprint.elapsed_s", seconds=ms / 1000.0)
+
+
+class _VisualRelease:
+    """保留当前实例创建时的销毁钩子，不持有节点控件或注册表。"""
+
+    def __init__(self):
+        self._visual = None
+        self._callback = None
+
+    def bind(self, visual, callback):
+        self._visual = weakref.ref(visual)
+        self._callback = callback
+
+    def __call__(self, *_args):
+        visual = self._visual() if self._visual is not None else None
+        callback = self._callback
+        self._callback = self._visual = None
+        if callback is None or visual is None or not isValid(visual):
+            return False
+        try:
+            callback(visual)
+            return True
+        except Exception:
+            logger.warning("蓝图节点视觉贡献释放失败", exc_info=True)
+            return False
 
 
 class PinHandle(QWidget):
@@ -106,7 +141,7 @@ class PinHandle(QWidget):
         self.pin = pin
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
         self.setCursor(Qt.CrossCursor)
-        self.setToolTip(f"{pin.name} ({pin.data_type})")
+        self.setToolTip(node_widget._pin_tip(pin))
         _transparent(self)
 
     def logical_center(self) -> QPointF:
@@ -126,6 +161,8 @@ class NodeWidget(QFrame):
         parent: 父控件（通常为 ``BlueprintCanvas``）。
         owner: 注册表命名空间标识（缺省 ``None`` 保持旧行为）；用于按
             「该 owner + 全局」解析 ``NodeSpec.body_builder``。
+        visual_registry: 可选 ``GraphNodeVisualRegistry``。节点类型声明
+            ``visual_id`` 时，画布通过该注册表创建 QWidget 节点体。
 
     供画布使用的接口：
         ``pin_widget(pin_id)``：取引脚热区控件（用于全局坐标 / 事件）；
@@ -135,15 +172,31 @@ class NodeWidget(QFrame):
         ``elapsed_text()``：当前耗时徽标文本。
     """
 
-    def __init__(self, node: BlueprintNode, parent=None, owner: str = None):
+    def __init__(
+        self,
+        node: BlueprintNode,
+        parent=None,
+        owner: str = None,
+        *,
+        visual_registry=None,
+    ):
         super().__init__(parent)
         self.node = node
         self._owner = owner
+        self._visual_registry = visual_registry
+        self._visual_id = None
+        self._visual_widget = None
+        self._visual_release = None
+        self._visual_suspended = False
         self._selected = False
+        self._canvas_clipped = False
+        self._drag_updates_paused = False
         self._scale = 1.0
         self._handles = {}
+        self._handles_ready = False
         self._body = None
         self._spinner = None
+        self._pulse_timer = None
         self._pulse = 0.0
         self._body_h = 0.0
         # 外观位图缓存（RHI 视口代理绘制用；仅 RHI 模式生效）
@@ -152,6 +205,7 @@ class NodeWidget(QFrame):
         self._cache_dirty = True
         # 布局版本与引脚逻辑坐标缓存（_relayout 重建；边端点几何键使用）
         self._layout_rev = 0
+        self._placed_rev = -1
         self._pin_offsets = {}
         # RHI 位图代理状态缓存（_relayout 重算；见 uses_proxy）
         self._proxy_state = False
@@ -164,29 +218,24 @@ class NodeWidget(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, False)
         self.setMouseTracking(True)
 
-        # 引脚热区（键 = (方向, 引脚 id)：输入 / 输出允许同名 id）
-        for pin in node.inputs + node.outputs:
-            self._handles[(pin.direction, pin.id)] = PinHandle(self, pin)
-
         # 自定义体 / 缺省 properties 展示（按 owner 解析注册表，画布传入）
         spec = NodeRegistry.instance().spec(node.type_name, owner=self._owner)
-        if spec is not None and spec.body_builder is not None:
-            self._body = QWidget(self)
-            _transparent(self._body)
-            lay = QVBoxLayout(self._body)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(int(T("space.1")))
+        # 画布外独立构造及自定义节点体保留原来的初始化顺序。普通节点的
+        # 绘制与边端点只使用模型坐标，屏幕外不需要提前创建输入控件。
+        if (getattr(parent, "_canvas", None) is None
+                or (spec is not None and (spec.visual_id or spec.body_builder is not None))):
+            self._sync_handles()
+        if spec is not None and spec.visual_id:
+            self._visual_id = str(spec.visual_id)
+            self._visual_release = _VisualRelease()
+            self.destroyed.connect(self._visual_release)
+            if self._visual_registry is not None:
+                self._visual_registry.registered.connect(self._visual_changed)
+                self._visual_registry.unregistered.connect(self._visual_changed)
+            self._build_visual_body()
+        elif spec is not None and spec.body_builder is not None:
+            self._body = self._new_body_container()
             spec.body_builder(node, self._body)
-
-        # running 旋转圈（标题栏状态图标区）
-        self._spinner = SpinnerArc(size=int(SPINNER_SIZE), line_width=2, parent=self)
-        _transparent(self._spinner)
-        self._spinner.hide()
-
-        # running 脉冲描边定时器（DURATION.slow 一拍，取 1/10 采样间隔）
-        self._pulse_timer = QTimer(self)
-        self._pulse_timer.setInterval(max(16, int(DURATION["slow"] // 10)))
-        self._pulse_timer.timeout.connect(self._tick_pulse)
 
         node.changed.connect(self._on_node_changed)
         node.status_changed.connect(self._on_status_changed)
@@ -196,6 +245,133 @@ class NodeWidget(QFrame):
 
         self._relayout()
         self._on_status_changed(node.status)
+        if not hasattr(parent, "_canvas"):
+            watch(self)
+
+    def _pin_tip(self, pin):
+        return tr(self, "blueprint.pin", name=resolve(self, pin.name), type_name=pin.data_type)
+
+    def _display_title(self):
+        title = resolve(self, self.node.title)
+        if title is self.node.title:
+            return title
+        width = self.node.size.width() - 2 * PAD_X - 24.0
+        return QFontMetrics(self._title_font()).elidedText(title, Qt.ElideRight, int(width))
+
+    def _property_label(self, name, value):
+        return tr(self, "blueprint.property", name=name, value=value)
+
+    def _pin_label(self, pin):
+        text = resolve(self, pin.name)
+        if text is pin.name:
+            return text
+        width = self.node.size.width() / 2 - 12
+        return QFontMetrics(self._pin_font()).elidedText(text, Qt.ElideRight, int(width))
+
+    def _retranslate(self):
+        # 翻译只影响显示缓存。不能改写图模型的标题、位置、尺寸或历史。
+        for handle in self._handles.values():
+            handle.setToolTip(self._pin_tip(handle.pin))
+        self._canvas_local = None
+        self._invalidate_cache()
+        self.update()
+
+    def _new_body_container(self) -> QWidget:
+        """创建节点体容器，统一透明背景和布局参数。"""
+        body = QWidget(self)
+        _transparent(body)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(int(T("space.1")))
+        return body
+
+    def _build_visual_body(self) -> None:
+        """从宿主视觉注册表创建 QWidget 节点体，失败时回退 properties。"""
+        if self._visual_registry is None or self._visual_id is None:
+            return
+        entry = self._visual_registry.contribution(self._visual_id)
+        if entry is None:
+            return
+        body = self._new_body_container()
+        body.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        visual = None
+        try:
+            visual = self._visual_registry.create(
+                self._visual_id, self.node, body)
+            if visual is None:
+                body.deleteLater()
+                return
+            if not isinstance(visual, QWidget):
+                raise TypeError("视觉工厂必须返回 QWidget 或 None")
+            if visual.parentWidget() is not body:
+                visual.setParent(body)
+            body.layout().addWidget(visual)
+            body.setEnabled(
+                self._visual_registry.is_enabled(self._visual_id, self.node))
+            self._body = body
+            self._visual_widget = visual
+            self._visual_release.bind(visual, entry.destroy)
+        except Exception:
+            logger.warning(
+                "蓝图节点视觉贡献 %r 创建失败，回退 properties 展示",
+                self._visual_id,
+                exc_info=True,
+            )
+            if visual is not None:
+                try:
+                    if entry.destroy is not None:
+                        entry.destroy(visual)
+                except Exception:
+                    logger.warning(
+                        "蓝图节点视觉贡献 %r 回退销毁失败",
+                        self._visual_id,
+                        exc_info=True,
+                    )
+            body.deleteLater()
+
+    def _unmount_visual(self) -> bool:
+        if self._visual_widget is None:
+            return False
+        body, self._body = self._body, None
+        self._visual_widget = None
+        body.hide()
+        body.deleteLater()
+        return self._visual_release()
+
+    def _visual_changed(self, visual_id: str) -> None:
+        if visual_id == self._visual_id and not self._visual_suspended:
+            self._on_node_changed()
+
+    def _sync_visual(self) -> None:
+        if (self._visual_suspended or self._visual_id is None
+                or self._visual_registry is None):
+            return
+        if self._visual_widget is None:
+            self._build_visual_body()
+            return
+        entry = self._visual_registry.contribution(self._visual_id)
+        try:
+            if entry is None or not entry.is_visible(self.node):
+                self._unmount_visual()
+            else:
+                self._body.setEnabled(entry.is_enabled(self.node))
+        except Exception:
+            logger.warning("蓝图节点视觉条件求值失败，回退属性展示", exc_info=True)
+            self._unmount_visual()
+
+    def release_visual(self) -> bool:
+        """显式释放当前视觉，后续模型通知不会重新创建已释放实例。"""
+        if self._visual_id is None or self._visual_suspended:
+            return False
+        self._visual_suspended = True
+        released = self._unmount_visual()
+        self._on_node_changed()
+        return released
+
+    def _restore_visual(self) -> None:
+        if self._visual_suspended:
+            self._visual_suspended = False
+            self._on_node_changed()
 
     # ------------------------------------------------------------------
     # 布局（逻辑坐标）
@@ -223,7 +399,6 @@ class NodeWidget(QFrame):
         """按内容重算逻辑尺寸并写回 ``node.size``，再重排子控件。"""
         fm_title = self.fontMetrics()
         title_font = self._title_font()
-        from PySide6.QtGui import QFontMetrics
         tw = QFontMetrics(title_font).horizontalAdvance(self.node.title) + 64.0
         pin_font = self._pin_font()
         pfm = QFontMetrics(pin_font)
@@ -239,7 +414,7 @@ class NodeWidget(QFrame):
             visible = self._body_visible()
             # 手势代理期间体控件由 begin_gesture_proxy 隐藏，此处不得恢复显示；
             # 但尺寸仍按「体可见」计算，避免手势中节点逻辑尺寸抖动
-            if not self._gesture_proxy and self._body.isVisible() != visible:
+            if not self._gesture_proxy and self._body.isHidden() == visible:
                 self._body.setVisible(visible)
             if visible:
                 hint = self._body.sizeHint()
@@ -248,7 +423,7 @@ class NodeWidget(QFrame):
         elif self.node.properties:
             keys = list(self.node.properties.items())
             for k, v in keys:
-                body_w = max(body_w, float(pfm.horizontalAdvance(f"{k}: {v}")) + 2 * PAD_X)
+                body_w = max(body_w, float(pfm.horizontalAdvance(self._property_label(k, v))) + 2 * PAD_X)
             self._body_h = BODY_LINE_H * len(keys) + 6.0
         w = max(MIN_W, tw, pin_w, body_w)
         h = TITLE_H + rows * PIN_ROW_H + self._body_h + PAD_BOTTOM
@@ -269,22 +444,55 @@ class NodeWidget(QFrame):
             and not self._body_visible())
         self._arrange_children()
 
+    def _sync_handles(self) -> None:
+        """按方向与 ID 增量维护热区，不影响正在使用的既有引脚。"""
+        self._handles_ready = True
+        pins = {(p.direction, p.id): p for p in self.node.inputs + self.node.outputs}
+        for key in self._handles.keys() - pins.keys():
+            old = self._handles.pop(key)
+            old.hide()
+            old.deleteLater()
+        canvas = getattr(self.parentWidget(), "_canvas", None)
+        for key, pin in pins.items():
+            handle = self._handles.get(key)
+            if handle is None:
+                handle = PinHandle(self, pin)
+                self._handles[key] = handle
+                if canvas is not None:
+                    handle.installEventFilter(canvas)
+                handle.show()
+            else:
+                handle.pin = pin
+                handle.setToolTip(self._pin_tip(pin))
+
+    def _ensure_handles(self) -> None:
+        """首次可见或显式访问时建立原生热区，后续隐藏保留已交给宿主的对象。"""
+        if not self._handles_ready:
+            self._sync_handles()
+            self._arrange_children()
+
     def _arrange_children(self) -> None:
         """把子控件（引脚热区 / 自定义体 / 旋转圈）按视图系数落位。"""
         s = self._scale
-        hs = max(8.0, PIN_HANDLE * s)
-        for handle in self._handles.values():
-            c = self.pin_logical_center(handle.pin)
-            handle.setGeometry(int(c.x() * s - hs / 2), int(c.y() * s - hs / 2),
-                               int(hs), int(hs))
-        if self._body is not None and self._body.isVisible():
+        # 先量化半径，再围绕引脚圆心对称落位。奇数边长让 QRect.center()
+        # 指向中间像素，避免非整数缩放时左上角与边长分别截断造成偏移。
+        radius = max(4, int(PIN_HANDLE * s / 2))
+        side = 2 * radius + 1
+        for key, handle in self._handles.items():
+            c = self._pin_offsets.get(key)
+            if c is None:
+                c = self.pin_logical_center(handle.pin)
+            center = (c * s).toPoint()
+            handle.setGeometry(center.x() - radius, center.y() - radius, side, side)
+        if self._body is not None and not self._body.isHidden():
             y = (TITLE_H + max(len(self.node.inputs), len(self.node.outputs)) * PIN_ROW_H + 4.0) * s
             self._body.setGeometry(int(PAD_X * s), int(y),
                                    max(10, int(self.width() - 2 * PAD_X * s)),
                                    max(10, int(self._body_h * s - 8)))
-        ss = max(8.0, SPINNER_SIZE * s)
-        self._spinner.setGeometry(int(self.width() - ss - 7 * s),
-                                  int((TITLE_H * s - ss) / 2), int(ss), int(ss))
+        if self._spinner is not None:
+            ss = max(8.0, SPINNER_SIZE * s)
+            self._spinner.setGeometry(int(self.width() - ss - 7 * s),
+                                      int((TITLE_H * s - ss) / 2), int(ss), int(ss))
 
     def pin_logical_center(self, pin) -> QPointF:
         """引脚圆心的节点逻辑坐标（输入在左缘、输出在右缘，布局缓存）。"""
@@ -307,6 +515,7 @@ class NodeWidget(QFrame):
             direction: 可选 ``PinDirection``。输入 / 输出同名 id 时必须
                 指定方向；省略时按先输入后输出返回首个命中。
         """
+        self._ensure_handles()
         if direction is not None:
             return self._handles.get((direction, pin_id))
         return (self._handles.get((PinDirection.Input, pin_id))
@@ -321,18 +530,58 @@ class NodeWidget(QFrame):
         缩放跨过 ``BODY_MIN_ZOOM`` 时触发一次 ``_relayout``：隐藏 / 恢复
         节点体并把节点逻辑尺寸收窄为标题栏 + 引脚（或还原）。
         """
-        self._scale = max(0.05, float(scale))
-        if self._body is not None and self._body.isVisible() != self._body_visible():
+        # 画布保留浮点坐标。仅在放置输入控件时按 Qt 鼠标坐标的规则取最近整数。
+        origin = scene_pos.toPoint()
+        scale = max(0.05, float(scale))
+        same_layout = self._scale == scale and self._placed_rev == self._layout_rev
+        self._scale = scale
+        if self._body is not None and self._body.isHidden() == self._body_visible():
             self._relayout()
-        self.setGeometry(int(scene_pos.x()), int(scene_pos.y()),
+        elif (same_layout and self.width() == max(20, int(self.node.size.width() * scale))
+              and self.height() == max(20, int(self.node.size.height() * scale))):
+            # 纯平移不影响局部坐标。原生子控件随父容器移动即可，避免松手时
+            # 重排整张图的所有引脚、正文和运行指示器。
+            self.move(origin)
+            return
+        self.setGeometry(origin.x(), origin.y(),
                          max(20, int(self.node.size.width() * self._scale)),
                          max(20, int(self.node.size.height() * self._scale)))
         self._arrange_children()
+        self._placed_rev = self._layout_rev
         self.update()
 
     # ------------------------------------------------------------------
     # RHI 代理绘制（位图缓存）
     # ------------------------------------------------------------------
+    def _pause_drag_updates(self) -> None:
+        """直接 Canvas 已画出普通节点，仅暂停透明输入层的窗口重绘。"""
+        if (self._body is not None or self._visual_id is not None
+                or self.node.status == "running" or not self.updatesEnabled()):
+            return
+        # 宿主附加的真实控件仍须随拖动绘制。只在首个有效位移检查一次。
+        if any(isinstance(child, QWidget) and not isinstance(child, PinHandle)
+               and child is not self._spinner for child in self.children()):
+            return
+        self._drag_updates_paused = True
+        self.setUpdatesEnabled(False)
+
+    def _resume_drag_updates(self) -> None:
+        if self._drag_updates_paused:
+            self._drag_updates_paused = False
+            self.setUpdatesEnabled(True)
+
+    def _move_to_raster(self, viewport: QWidget) -> None:
+        """保留正文和引脚控件，移除只用于直接绘制的遮罩与代理状态。"""
+        self.end_gesture_proxy()
+        if self._canvas_clipped:
+            self.clearMask()
+            self._canvas_clipped = False
+        self._cache_pm = None
+        self._cache_dirty = True
+        self._canvas_local = None
+        self._proxy_state = False
+        self.setParent(viewport)
+
     def uses_proxy(self) -> bool:
         """当前是否由 RHI 视口以位图缓存代理绘制。
 
@@ -370,7 +619,8 @@ class NodeWidget(QFrame):
         # 记录手势开始前的体可见性，手势结束时原样恢复——之后的
         # apply_view 据「可见性 ≠ _body_visible()」触发 _relayout 重算
         # _proxy_state（缩放手势可能跨过 BODY_MIN_ZOOM 阈值）
-        self._gesture_body_visible = self._body is not None and self._body.isVisible()
+        # 预取区外的节点会被画布隐藏，不能把祖先的隐藏误作正文已折叠。
+        self._gesture_body_visible = self._body is not None and not self._body.isHidden()
         # grab() 抓取控件及全部子控件（自定义体 / 旋转圈）的当前外观
         # （DPR 已随控件设置），手势期间以此冻结位图代替真实控件渲染
         self._cache_pm = pm
@@ -378,7 +628,9 @@ class NodeWidget(QFrame):
         self._cache_dirty = False
         if self._body is not None:
             self._body.hide()
-        self._spinner.hide()
+        if self._spinner is not None:
+            self._spinner.hide()
+        self._sync_activity()
 
     def end_gesture_proxy(self) -> None:
         """视图手势结束：恢复真实子控件渲染（幂等）。
@@ -393,7 +645,9 @@ class NodeWidget(QFrame):
         self._gesture_proxy = False
         if self._body is not None:
             self._body.setVisible(self._gesture_body_visible)
-        self._spinner.setVisible(self.node.status == "running")
+        if self._spinner is not None:
+            self._spinner.setVisible(self.node.status == "running")
+        self._sync_activity()
         self._invalidate_cache()
         self.update()
 
@@ -444,8 +698,8 @@ class NodeWidget(QFrame):
 
     def update(self, *args) -> None:
         """代理模式下重绘请求转发给视口（自身透明，无需控件级重绘）。"""
-        if self.uses_proxy():
-            vp = self.parentWidget()
+        vp = self.parentWidget()
+        if self.uses_proxy() or getattr(vp, "live_node_children", False):
             if vp is not None:
                 vp.update(self.geometry())
             return
@@ -472,7 +726,7 @@ class NodeWidget(QFrame):
     def elapsed_text(self) -> str:
         """当前耗时徽标文本（done 状态有值，其余为空串）。"""
         if self.node.status == "done" and self.node.elapsed_ms is not None:
-            return format_elapsed(self.node.elapsed_ms)
+            return _elapsed(self, self.node.elapsed_ms)
         return ""
 
     def badge_rect(self) -> QRectF:
@@ -482,7 +736,6 @@ class NodeWidget(QFrame):
             return QRectF()
         f = QFont(self.font())
         f.setPixelSize(int(T("font.xs")))
-        from PySide6.QtGui import QFontMetrics
         tw = QFontMetrics(f).horizontalAdvance(text)
         bw, bh = tw + 14.0, 18.0
         return QRectF(self.node.size.width() - bw - 6.0,
@@ -495,17 +748,61 @@ class NodeWidget(QFrame):
     # ------------------------------------------------------------------
     # 状态切换
     # ------------------------------------------------------------------
-    def _on_status_changed(self, status: str) -> None:
-        running = status == "running"
-        # 手势代理期间旋转圈由 begin_gesture_proxy 隐藏并冻结进位图，
-        # 状态切换不得将其重新显示（手势结束由 end_gesture_proxy 恢复）
-        self._spinner.setVisible(running and not self._gesture_proxy)
-        if running:
-            self._spinner.start()
-            self._pulse_timer.start()
+    def _ensure_activity(self) -> None:
+        """仅在节点首次进入运行态时创建指示器和计时器，后续重复使用。"""
+        if self._spinner is not None:
+            return
+        self._spinner = SpinnerArc(size=int(SPINNER_SIZE), line_width=2, parent=self)
+        self._spinner.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        _transparent(self._spinner)
+        self._pulse_timer = QTimer(self)
+        self._pulse_timer.setInterval(max(16, int(DURATION["slow"] // 10)))
+        self._pulse_timer.timeout.connect(self._tick_pulse)
+        self._arrange_children()
+
+    def _sync_activity(self) -> None:
+        """隐藏和停用时冻结脉冲相位，恢复只读取节点最新状态。"""
+        if self._spinner is None:
+            return
+        canvas = getattr(self.parentWidget(), "_canvas", None)
+        active = (self.isVisible() and not self._gesture_proxy
+                  and getattr(canvas, "_ui_active", True)
+                  and self.node.status == "running")
+        if active:
+            if not self._spinner.isRunning():
+                self._spinner.start()
+            if not self._pulse_timer.isActive():
+                self._pulse_timer.start()
         else:
             self._spinner.stop()
             self._pulse_timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._ensure_handles()
+        self._sync_activity()
+
+    def hideEvent(self, event) -> None:
+        # 独立可见画布被直接回收时，Qt 仍会在清理子控件前发送隐藏事件。
+        spinner = getattr(self, "_spinner", None)
+        timer = getattr(self, "_pulse_timer", None)
+        if timer is not None and isValid(timer):
+            timer.stop()
+        if spinner is not None and isValid(spinner):
+            spinner.stop()
+        super().hideEvent(event)
+
+    def _on_status_changed(self, status: str) -> None:
+        running = status == "running"
+        if running:
+            self._resume_drag_updates()
+            self._ensure_activity()
+        # 手势代理期间旋转圈由 begin_gesture_proxy 隐藏并冻结进位图，
+        # 状态切换不得将其重新显示（手势结束由 end_gesture_proxy 恢复）
+        if self._spinner is not None:
+            self._spinner.setVisible(running and not self._gesture_proxy)
+        self._sync_activity()
+        if not running:
             self._pulse = 0.0
         if status == "error" and self.node.error_message:
             self.setToolTip(self.node.error_message)
@@ -515,6 +812,9 @@ class NodeWidget(QFrame):
         self.update()
 
     def _on_node_changed(self) -> None:
+        if self._handles_ready:
+            self._sync_handles()
+        self._sync_visual()
         self._relayout()
         # 父控件可能是画布或画布内的绘制视口（viewport.py），逐级找落位回调
         parent = self.parentWidget()
@@ -541,8 +841,8 @@ class NodeWidget(QFrame):
     # 绘制
     # ------------------------------------------------------------------
     def paintEvent(self, _event) -> None:
-        if self.uses_proxy():
-            return  # RHI 视口代理绘制：自身仅作交互容器（子控件照常工作）
+        if self.uses_proxy() or getattr(self.parentWidget(), "live_node_children", False):
+            return  # 直接 Canvas 已画节点外观，显式 RHI 则使用手势代理。
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
@@ -586,7 +886,7 @@ class NodeWidget(QFrame):
         p.setFont(self._title_font())
         p.setPen(_text_on(accent))
         title_rect = QRectF(PAD_X, 0.0, w - 2 * PAD_X - 24.0, TITLE_H)
-        p.drawText(title_rect, Qt.AlignVCenter | Qt.AlignLeft, self.node.title)
+        p.drawText(title_rect, Qt.AlignVCenter | Qt.AlignLeft, self._display_title())
 
         # 状态图标区（标题右侧）
         if status == "done":
@@ -626,7 +926,7 @@ class NodeWidget(QFrame):
             for k, v in self.node.properties.items():
                 p.setPen(QColor(str(T("color.text.tertiary"))))
                 p.drawText(QRectF(PAD_X, y, w - 2 * PAD_X, BODY_LINE_H),
-                           Qt.AlignVCenter | Qt.AlignLeft, f"{k}: {v}")
+                           Qt.AlignVCenter | Qt.AlignLeft, self._property_label(k, v))
                 y += BODY_LINE_H
 
         # 描边（选中 > 状态 > 普通）
@@ -671,7 +971,7 @@ class NodeWidget(QFrame):
             p.setPen(text_color)
             p.drawText(QRectF(c.x() + 10.0, c.y() - PIN_ROW_H / 2,
                               w / 2, PIN_ROW_H),
-                       Qt.AlignVCenter | Qt.AlignLeft, pin.name)
+                       Qt.AlignVCenter | Qt.AlignLeft, self._pin_label(pin))
         for pin in self.node.outputs:
             c = self.pin_logical_center(pin)
             color = QColor(pin_color(pin.data_type))
@@ -685,7 +985,7 @@ class NodeWidget(QFrame):
             p.setPen(text_color)
             p.drawText(QRectF(c.x() - 10.0 - w / 2, c.y() - PIN_ROW_H / 2,
                               w / 2, PIN_ROW_H),
-                       Qt.AlignVCenter | Qt.AlignRight, pin.name)
+                       Qt.AlignVCenter | Qt.AlignRight, self._pin_label(pin))
 
     # ------------------------------------------------------------------
     # 事件

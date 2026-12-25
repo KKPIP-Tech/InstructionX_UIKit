@@ -28,6 +28,7 @@ QGuiApplication / QApplication：文本度量依赖 QFont，纯 QCoreApplication
 import math
 import re
 
+from ..i18n import tr
 from .._draw import draw_arc
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -41,6 +42,22 @@ from PySide6.QtGui import (
 )
 
 __all__ = ["render_diagram"]
+
+
+class _DiagramError(ValueError):
+    """只保留消息键与普通参数，交给使用同一缓存的每个视图分别格式化。"""
+
+    def __init__(self, key, **fields):
+        self.key = key
+        self.fields = fields
+        super().__init__(key)
+
+    def message(self, context):
+        return tr(context, self.key, **self.fields)
+
+    def __str__(self):
+        return self.message(None)
+
 
 #: 超采样倍率（高 DPI 清晰度；视图尊重 QImage 的 DPR）
 _SS = 2
@@ -145,11 +162,11 @@ def render_diagram(code: str, style: dict, pt: float) -> QImage:
     :param code: Mermaid 源码（支持 flowchart/graph、sequenceDiagram、pie 子集）
     :param style: 样式字典，键见 ``_STYLE_KEYS``（全部为 str）
     :param pt: 逻辑字号（pt）
-    :raises ValueError: 解析失败或不支持的语法（中文原因）
+    :raises ValueError: 解析失败或不支持的语法
     """
     for k in _STYLE_KEYS:
         if k not in style:
-            raise ValueError(f"style 缺少必需键: {k!r}")
+            raise _DiagramError("mermaid.style_key", field=repr(k))
     lines = []
     for lineno, raw in enumerate(code.splitlines(), 1):
         s = raw.strip()
@@ -157,7 +174,7 @@ def render_diagram(code: str, style: dict, pt: float) -> QImage:
             continue  # 空行与 %% 注释行跳过
         lines.append((lineno, s))
     if not lines:
-        raise ValueError("Mermaid 源码为空")
+        raise _DiagramError("mermaid.no_source")
 
     meas = _Measure(style, pt)
     head = lines[0][1]
@@ -170,8 +187,7 @@ def render_diagram(code: str, style: dict, pt: float) -> QImage:
         drawing = _layout_pie(lines, style, meas)
     else:
         keyword = head.split()[0] if head.split() else head
-        raise ValueError(
-            f"不支持的图类型: {keyword!r}（仅支持 flowchart/graph、sequenceDiagram、pie）")
+        raise _DiagramError("mermaid.kind", kind=repr(keyword))
 
     # 整体宽度上限 800 逻辑 px，超出等比缩小
     f = min(1.0, _MAX_WIDTH / drawing.w) if drawing.w > 0 else 1.0
@@ -286,7 +302,7 @@ def _parse_flow_node(stmt: str, pos: int, lineno: int):
         pos += 1
     m = _ID_RE.match(stmt, pos)
     if m is None:
-        raise ValueError(f"第 {lineno} 行语法错误（无法识别节点）: {stmt!r}")
+        raise _DiagramError("mermaid.node", line=lineno, source=repr(stmt))
     nid = m.group(0)
     pos = m.end()
     while pos < len(stmt) and stmt[pos].isspace():
@@ -302,18 +318,18 @@ def _parse_flow_node(stmt: str, pos: int, lineno: int):
                 # 双引号包围的标签（允许内部含括号等标点）
                 qend = stmt.find('"', inner_start + 1)
                 if qend < 0:
-                    raise ValueError(f"第 {lineno} 行语法错误（引号未闭合）: {stmt!r}")
+                    raise _DiagramError("mermaid.quote", line=lineno, source=repr(stmt))
                 label = stmt[inner_start + 1:qend]
                 end = qend + 1
                 while end < len(stmt) and stmt[end].isspace():
                     end += 1
                 if not stmt.startswith(closer, end):
-                    raise ValueError(f"第 {lineno} 行语法错误（节点括号未闭合）: {stmt!r}")
+                    raise _DiagramError("mermaid.bracket", line=lineno, source=repr(stmt))
                 pos = end + len(closer)
             else:
                 end = stmt.find(closer, inner_start)
                 if end < 0:
-                    raise ValueError(f"第 {lineno} 行语法错误（节点括号未闭合）: {stmt!r}")
+                    raise _DiagramError("mermaid.bracket", line=lineno, source=repr(stmt))
                 label = _unquote(stmt[inner_start:end])
                 pos = end + len(closer)
             shape = shp
@@ -343,10 +359,8 @@ def _parse_flow_edge(stmt: str, pos: int, lineno: int):
         return kind, _unquote(m.group(1) or m.group(2)), pos + m.end()
     for bad in _EDGE_UNSUPPORTED:
         if rest.startswith(bad):
-            raise ValueError(
-                f"第 {lineno} 行不支持的连线类型: {bad!r}"
-                f"（仅支持 -->、---、-- 文本 -->、-.->）")
-    raise ValueError(f"第 {lineno} 行语法错误（无法识别连线）: {stmt!r}")
+            raise _DiagramError("mermaid.edge_type", line=lineno, edge=repr(bad))
+    raise _DiagramError("mermaid.edge", line=lineno, source=repr(stmt))
 
 
 def _layout_flowchart(lines, style: dict, meas: _Measure) -> _Drawing:
@@ -355,10 +369,10 @@ def _layout_flowchart(lines, style: dict, meas: _Measure) -> _Drawing:
     head_parts = _split_statements(lines[0][1])
     m = _FLOW_HEAD_RE.match(head_parts[0].strip())
     if m is None:
-        raise ValueError(f"第 {lines[0][0]} 行流程图首行语法错误: {lines[0][1]!r}")
+        raise _DiagramError("mermaid.flow_header", line=lines[0][0], source=repr(lines[0][1]))
     direction = (m.group(2) or "TD").upper()
     if direction not in ("TD", "TB", "LR", "RL", "BT"):
-        raise ValueError(f"未知的流程图方向: {direction!r}（支持 TD/TB/LR/RL/BT）")
+        raise _DiagramError("mermaid.direction", direction=repr(direction))
     horizontal = direction in ("LR", "RL")
     reversed_dir = direction in ("RL", "BT")
 
@@ -385,7 +399,7 @@ def _layout_flowchart(lines, style: dict, meas: _Measure) -> _Drawing:
         if not stmt:
             continue
         if stmt.lower().split(None, 1)[0] in _FLOW_UNSUPPORTED:
-            raise ValueError(f"第 {lineno} 行不支持的流程图语法: {stmt!r}")
+            raise _DiagramError("mermaid.flow_syntax", line=lineno, source=repr(stmt))
         spec, pos = _parse_flow_node(stmt, 0, lineno)
         prev = ensure_node(spec)
         while True:
@@ -399,7 +413,7 @@ def _layout_flowchart(lines, style: dict, meas: _Measure) -> _Drawing:
             edges.append(_FlowEdge(prev.nid, nxt.nid, kind, elabel))
             prev = nxt
     if not nodes:
-        raise ValueError("流程图无任何节点")
+        raise _DiagramError("mermaid.no_nodes")
 
     # ---- 节点尺寸（按形状放大量文本实测尺寸）----
     for node in nodes.values():
@@ -626,13 +640,11 @@ def _layout_sequence(lines, style: dict, meas: _Measure) -> _Drawing:
             messages.append(_SeqMessage(src, dst, dashed, arrow, text.strip()))
             continue
         keyword = line.split(None, 1)[0] if line.split() else line
-        raise ValueError(
-            f"第 {lineno} 行不支持的时序图语法: {keyword!r}"
-            f"（仅支持 participant 与 ->>/-->>/->/--> 消息）")
+        raise _DiagramError("mermaid.sequence", line=lineno, keyword=repr(keyword))
     if not order:
-        raise ValueError("时序图无任何参与者")
+        raise _DiagramError("mermaid.no_participants")
     if not messages:
-        raise ValueError("时序图无任何消息")
+        raise _DiagramError("mermaid.no_messages")
 
     # ---- 参与者框尺寸 ----
     box_w, box_h = {}, 0.0
@@ -733,7 +745,7 @@ def _layout_pie(lines, style: dict, meas: _Measure) -> _Drawing:
     title = ""
     m = re.match(r"^pie(?:\s+title\s+(.+))?$", head)
     if m is None:
-        raise ValueError(f"第 {lines[0][0]} 行语法错误: {head!r}")
+        raise _DiagramError("mermaid.syntax", line=lines[0][0], source=repr(head))
     if m.group(1):
         title = m.group(1).strip()
 
@@ -741,13 +753,12 @@ def _layout_pie(lines, style: dict, meas: _Measure) -> _Drawing:
     for lineno, line in lines[1:]:
         m = _PIE_ROW_RE.match(line)
         if m is None:
-            raise ValueError(
-                f"第 {lineno} 行语法错误（饼图数据行应为 \"标签\" : 数值）: {line!r}")
+            raise _DiagramError("mermaid.pie_row", line=lineno, source=repr(line))
         value = float(m.group(2))
         if value > 0:
             data.append((m.group(1).strip(), value))
     if not data:
-        raise ValueError("饼图无有效数据（需要至少一行 \"标签\" : 正数）")
+        raise _DiagramError("mermaid.no_pie")
 
     total = sum(v for _, v in data)
     pie_d = 200.0

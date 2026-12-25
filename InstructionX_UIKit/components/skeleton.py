@@ -25,7 +25,9 @@
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath
 from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
 
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
 from .dialog import _connect_theme
 
@@ -87,7 +89,8 @@ class Skeleton(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(_FRAME_MS)
         self._timer.timeout.connect(self._advance)
-        _connect_theme(self, self.update)
+        self._activity = ViewportActivity(self)
+        _connect_theme(self.update)
         self._update_minimum()
         self.set_active(active)
 
@@ -106,23 +109,35 @@ class Skeleton(QWidget):
     def start(self) -> None:
         """启动微光动画（可见时定时器立即运行）。"""
         self._active = True
-        if self.isVisible() and not self._timer.isActive():
-            self._timer.start()
+        if self.isVisible() and self._activity.attach():
+            self._restore()
 
     def stop(self) -> None:
         """停止微光动画。"""
         self._active = False
+        self._activity.detach()
         self._timer.stop()
         self.update()
 
-    def showEvent(self, event) -> None:
-        # 可见时按期望状态启停定时器，隐藏期间不空转
-        super().showEvent(event)
-        if self._active:
+    def _restore(self) -> None:
+        if (self._active and self.isVisible() and not self.window().isMinimized()
+                and not self._timer.isActive()):
             self._timer.start()
 
-    def hideEvent(self, event) -> None:
+    def _suspend(self) -> None:
         self._timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._active:
+            self.start()
+
+    def hideEvent(self, event) -> None:
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
         super().hideEvent(event)
 
     # -- 内部 -------------------------------------------------------------

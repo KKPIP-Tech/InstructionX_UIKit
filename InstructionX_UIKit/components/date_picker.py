@@ -2,7 +2,7 @@
 """日期选择器组件（SPEC §5.1）。
 
 ``DatePicker`` 基于 QDateEdit，弹出 :class:`~InstructionX_UIKit.components.calendar.Calendar`
-（与「日历」页同一套中文表头 / 今日高亮 / 扁平单元格），统一显示格式为
+（与「日历」页共用地区化表头 / 今日高亮 / 扁平单元格），默认显示格式为
 ``yyyy-MM-dd``。
 
 本轮修复（轨道 2）：
@@ -23,7 +23,9 @@
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QAbstractSpinBox, QDateEdit
 
+from ..i18n import bind_locale, bind_text
 from ..theme import _INPUT_HEIGHTS
+from ..tokens import DENSITY_PROFILES
 from ._mixin import SizeMixin
 from .calendar import Calendar
 
@@ -48,8 +50,11 @@ def input_height_qss(size: str, widget_class: str) -> str:
         ``max-height``，而 ``setFixedHeight`` 之类的程序化约束不行）。
     """
     content = _INPUT_HEIGHTS[size] - _BORDER * 2
+    touch = DENSITY_PROFILES["touch"].control_height - _BORDER * 2
     return (f"{widget_class} {{ min-height: {content}px; "
-            f"max-height: {content}px; }}")
+            f"max-height: {content}px; }}\n"
+            f'{widget_class}[density="touch"][uiksize="lg"] {{ '
+            f"min-height: {touch}px; max-height: {touch}px; }}")
 
 
 class DatePicker(SizeMixin, QDateEdit):
@@ -71,22 +76,23 @@ class DatePicker(SizeMixin, QDateEdit):
         dp.dateChanged.connect(lambda d: print(d.toString("yyyy-MM-dd")))
 
     备注:
-        弹层复用 :class:`Calendar` 组件：周一起始、中文短表头、无竖排周次、
+        弹层复用 :class:`Calendar` 组件：周首及短表头跟随地区、无竖排周次、
         今日主色高亮、周末按次级文字色渲染，与「日历」页完全一致。
     """
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "日期选择器"
+    _size_label = "control.date_picker"
 
     def __init__(self, date: QDate = None, size: str = "md",
                  stepper: bool = False, parent=None):
         super().__init__(parent)
+        bind_locale(self)
         self.setCalendarPopup(True)
-        # 弹层复用共享 Calendar：周一起始 / 扁平单元格 / 今日高亮 / 周末语义色
+        # 弹层复用共享 Calendar：地区周首 / 扁平单元格 / 今日高亮 / 周末语义色
         self._calendar = Calendar(self, framed=True)
         self.setCalendarWidget(self._calendar)
-        self.setDisplayFormat(_FORMAT)
+        bind_text(self, "date_picker.format", "displayFormat")
         self.setButtonSymbols(
             QAbstractSpinBox.UpDownArrows if stepper else QAbstractSpinBox.NoButtons)
         self.setDate(date if date is not None and date.isValid()

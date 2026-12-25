@@ -8,6 +8,8 @@
 - ``js``        .js / .mjs / .cjs / .jsx
 - ``ts``        .ts / .tsx / .mts / .cts
 - ``json``      .json
+- ``sql``       .sql
+- ``log``       .log
 - ``html``      .html / .htm / .xhtml
 - ``css``       .css
 - ``markdown``  .md / .markdown / .mdown
@@ -37,6 +39,8 @@ __all__ = [
     "JS_RULES",
     "TS_RULES",
     "JSON_RULES",
+    "SQL_RULES",
+    "LOG_RULES",
     "HTML_RULES",
     "CSS_RULES",
     "MARKDOWN_RULES",
@@ -234,6 +238,71 @@ JSON_RULES = [
 ]
 
 # ---------------------------------------------------------------------------
+# SQL
+# ---------------------------------------------------------------------------
+
+_SQL_KEYWORDS = [
+    "select", "from", "where", "group", "by", "having", "order", "asc",
+    "desc", "limit", "offset", "distinct", "all", "as", "and", "or",
+    "not", "in", "is", "null", "like", "between", "exists", "case",
+    "when", "then", "else", "end", "join", "inner", "left", "right",
+    "full", "cross", "outer", "on", "using", "union", "intersect",
+    "except", "with", "recursive", "insert", "into", "values", "update",
+    "set", "delete", "merge", "upsert", "returning", "create", "alter",
+    "drop", "table", "view", "index", "schema", "database", "primary",
+    "key", "foreign", "references", "constraint", "unique", "check",
+    "default", "temporary", "if", "begin", "commit", "rollback", "grant",
+    "revoke", "trigger", "procedure", "function",
+]
+
+_SQL_TYPES = [
+    "bigint", "bigserial", "boolean", "bool", "char", "character", "date",
+    "datetime", "decimal", "double", "float", "integer", "int", "json",
+    "jsonb", "numeric", "real", "serial", "smallint", "text", "time",
+    "timestamp", "uuid", "varchar", "varbinary", "blob",
+]
+
+_SQL_BUILTINS = [
+    "count", "sum", "avg", "min", "max", "coalesce", "nullif", "cast",
+    "convert", "lower", "upper", "trim", "substring", "concat", "round",
+    "abs", "length", "current_date", "current_time", "current_timestamp",
+]
+
+SQL_RULES = [
+    HighlightRule(r"/\*", "comment", end_pattern=r"\*/"),
+    HighlightRule(r"[-+*/%=<>!|&^~]+", "operator"),
+    HighlightRule(r"\b(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?)\b", "number"),
+    HighlightRule(r"\b[A-Za-z_][A-Za-z0-9_$]*(?=\s*\()", "function"),
+    HighlightRule(r"(?i)\b(?:" + "|".join(_SQL_KEYWORDS) + r")\b", "keyword"),
+    HighlightRule(r"(?i)\b(?:" + "|".join(_SQL_TYPES) + r")\b", "type"),
+    HighlightRule(r"(?i)\b(?:" + "|".join(_SQL_BUILTINS) + r")\b", "builtin"),
+    HighlightRule(r"--[^\n]*", "comment"),
+    HighlightRule(r"'(?:''|\\.|[^'\\\n])*'", "string"),
+    HighlightRule(r'"(?:""|\\.|[^"\\\n])*"', "string"),
+]
+
+# ---------------------------------------------------------------------------
+# Log
+# ---------------------------------------------------------------------------
+
+LOG_RULES = [
+    HighlightRule(
+        r"\b\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+-]+)?\b", "number"
+    ),
+    HighlightRule(
+        r"(?i)\b(?:trace|debug|info|notice|warn|warning|error|fatal|critical)\b",
+        "keyword",
+    ),
+    HighlightRule(r"\b[A-Za-z_][A-Za-z0-9_.-]*(?=\s*=)", "property"),
+    HighlightRule(r"\[[^\]\n]+\]", "punctuation"),
+    HighlightRule(r"\b\d+(?:\.\d+)?\b", "number"),
+    HighlightRule(r"https?://[^\s<>]+", "string"),
+    HighlightRule(r'"(?:\\.|[^"\\\n])*"', "string"),
+    HighlightRule(r"'(?:\\.|[^'\\\n])*'", "string"),
+    HighlightRule(r"^[ \t]*(?:#|//)[^\n]*", "comment"),
+]
+
+# ---------------------------------------------------------------------------
 # HTML
 # ---------------------------------------------------------------------------
 
@@ -317,6 +386,8 @@ register_language("js", _factory("js", JS_RULES),
 register_language("ts", _factory("ts", TS_RULES),
                   ["ts", "tsx", "mts", "cts"])
 register_language("json", _factory("json", JSON_RULES), ["json"])
+register_language("sql", _factory("sql", SQL_RULES), ["sql"])
+register_language("log", _factory("log", LOG_RULES), ["log"])
 register_language("html", _factory("html", HTML_RULES),
                   ["html", "htm", "xhtml"])
 register_language("css", _factory("css", CSS_RULES), ["css"])

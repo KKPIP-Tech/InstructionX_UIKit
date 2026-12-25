@@ -15,6 +15,7 @@
 - 走马灯本体不加边框、不加投影——它是内容容器，装饰交给页面骨架。
 """
 
+from ..i18n import bind_text
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
@@ -29,8 +30,10 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QAbstractButton, QWidget
+from shiboken6 import isValid
 
+from InstructionX_UIKit._viewport_activity import ViewportActivity
 from InstructionX_UIKit.theme import T, ThemeManager
 from InstructionX_UIKit.tokens import DURATION, EASING
 
@@ -57,15 +60,15 @@ _CHEVRON_RX = T("space.1")
 _CHEVRON_RY = T("space.1") + T("space.05")
 
 
-class _ArrowButton(QWidget):
+class _ArrowButton(QAbstractButton):
     """圆形自绘箭头按钮（左 / 右）：常态半透明面色、hover 才描边。"""
-
-    clicked = Signal()
 
     def __init__(self, direction: str, parent=None):
         super().__init__(parent)
         assert direction in ("left", "right")
         self._direction = direction
+        key = "carousel.previous" if direction == "left" else "carousel.next"
+        bind_text(self, key, "accessibleName")
         self._hovered = False
         self.setFixedSize(_ARROW_BTN, _ARROW_BTN)
         self.setCursor(Qt.PointingHandCursor)
@@ -82,11 +85,6 @@ class _ArrowButton(QWidget):
         self.update()
         super().leaveEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:
-        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
-            self.clicked.emit()
-        super().mouseReleaseEvent(event)
-
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -95,8 +93,10 @@ class _ArrowButton(QWidget):
         # 常态半透明：内容透出一点，箭头不与页面内容抢视觉；
         # hover 才实心 + 描边（先常后显的减法式装饰）
         bg.setAlpha(230 if self._hovered else 180)
-        painter.setPen(QPen(QColor(T("color.border"))) if self._hovered
-                       else QPen(Qt.NoPen))
+        if self.hasFocus() and self.isEnabled():
+            painter.setPen(QColor(T("color.focus")))
+        else:
+            painter.setPen(QPen(QColor(T("color.border"))) if self._hovered else QPen(Qt.NoPen))
         painter.setBrush(bg)
         painter.drawEllipse(rect)
         # 箭头
@@ -143,10 +143,12 @@ class _DotsBar(QWidget):
         self.update()
 
     def mousePressEvent(self, event) -> None:
-        if self._count > 0:
+        if event.button() == Qt.LeftButton and self._count > 0:
             index = (int(event.position().x()) - _DOT_PAD_X) // _DOT_PITCH
             if 0 <= index < self._count:
+                event.accept()
                 self.clicked.emit(index)
+                return
         super().mousePressEvent(event)
 
     def paintEvent(self, event) -> None:
@@ -155,9 +157,9 @@ class _DotsBar(QWidget):
         painter.setPen(Qt.NoPen)
         cy = self.height() / 2
         for i in range(self._count):
-            x = _DOT_PAD_X + i * _DOT_PITCH
+            x = _DOT_PAD_X + i * _DOT_PITCH + (_DOT_PITCH - _DOT_ACTIVE_W) // 2
             if i == self._current:
-                # 当前项：长条（与圆点同径的胶囊），首尾左缘与槽位对齐
+                # 当前项与圆点都对齐命中区中心。
                 painter.setBrush(QColor(T("color.primary")))
                 painter.drawRoundedRect(
                     QRect(x, int(cy - _DOT_SIZE / 2), _DOT_ACTIVE_W, _DOT_SIZE),
@@ -196,6 +198,7 @@ class Carousel(QWidget):
         self._anim_dir = 1
         self._autoplay = 0
         self._hovered = False
+        self._activity = ViewportActivity(self)
 
         self._viewport = QWidget(self)
         self._prev_btn = _ArrowButton("left", self)
@@ -211,7 +214,7 @@ class Carousel(QWidget):
             w.installEventFilter(self)
 
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self.next)
+        self._timer.timeout.connect(self._advance)
         # 离开事件后的延迟复核：在子控件间移动时先 Leave 后 Enter，
         # 需等事件序列结束再决定是否恢复自动播放。
         self._hover_check = QTimer(self)
@@ -236,6 +239,7 @@ class Carousel(QWidget):
             self._layout_pages()
         self._update_nav_visibility()
         self._reposition_nav()  # 圆点宽度随页数变化，需重新居中
+        self._start_autoplay()
         return len(self._pages) - 1
 
     def page(self, index: int):
@@ -250,27 +254,28 @@ class Carousel(QWidget):
     # ------------------------------------------------------------------ 切换
     def go_to(self, index: int) -> None:
         """滑动切换到指定页。"""
+        self._slide_to(index)
+
+    def _slide_to(self, index: int, direction: int = 0) -> None:
         n = len(self._pages)
         if n == 0 or index == self._current or not (0 <= index < n):
             return
         old_index = self._current
         self._current = index
         self._dots.set_current(index)
-        self.currentChanged.emit(index)
-        if self._anim is not None or old_index < 0:
-            # 动画进行中或首次：直接切换
-            if old_index >= 0:
-                self._pages[old_index].hide()
-            self._pages[index].show()
-            self._layout_pages()
+        if (old_index < 0 or not self.isVisible() or self.window().isMinimized()
+                or (self._anim is not None and self._anim.state() != QAbstractAnimation.Stopped)):
+            # 快速往返时旧动画不能继续移动或隐藏刚刚选中的页面。
+            self._settle_page()
+            self.currentChanged.emit(index)
             return
 
-        if index == (old_index + 1) % n:
-            direction = 1
-        elif index == (old_index - 1) % n:
-            direction = -1
-        else:
-            direction = 1 if index > old_index else -1
+        # 只有两页时，上下页的目标索引完全相同，必须保留触发操作的方向。
+        if not direction:
+            if n > 2 and abs(index - old_index) == n - 1:
+                direction = 1 if index == 0 else -1
+            else:
+                direction = 1 if index > old_index else -1
         self._anim_dir = direction
 
         old_page = self._pages[old_index]
@@ -280,47 +285,96 @@ class Carousel(QWidget):
         new_page.show()
         new_page.raise_()
 
-        group = QParallelAnimationGroup(self)
-        for page, start, end in (
+        if self._anim is None:
+            self._anim = QParallelAnimationGroup(self)
+            for _ in range(2):
+                anim = QPropertyAnimation()
+                anim.setPropertyName(b"pos")
+                anim.setDuration(DURATION["slow"])
+                anim.setEasingCurve(EASING.get("standard", QEasingCurve.OutCubic))
+                self._anim.addAnimation(anim)
+            self._anim.finished.connect(self._settle_page)
+        for slot, (page, start, end) in enumerate((
             (old_page, QPoint(0, 0), QPoint(-w * direction, 0)),
             (new_page, QPoint(w * direction, 0), QPoint(0, 0)),
-        ):
-            anim = QPropertyAnimation(page, b"pos", group)
-            anim.setDuration(DURATION["slow"])
-            anim.setEasingCurve(EASING.get("standard", QEasingCurve.OutCubic))
+        )):
+            anim = self._anim.animationAt(slot)
+            anim.setTargetObject(page)
             anim.setStartValue(start)
             anim.setEndValue(end)
-            group.addAnimation(anim)
+        self._anim.start()
+        # 宿主槽可以再次切页或销毁控件，回调后不再操作上一次的页面。
+        self.currentChanged.emit(index)
 
-        def _finish():
-            old_page.hide()
-            self._layout_pages()
-            self._anim = None
-
-        group.finished.connect(_finish)
-        self._anim = group
-        group.start()
+    def _settle_page(self) -> None:
+        """停止旧过渡，只保留当前页并用最新视口尺寸定位。"""
+        if self._anim is not None:
+            self._anim.stop()
+        for index, page in enumerate(self._pages):
+            page.setVisible(index == self._current)
+        self._layout_pages()
 
     def next(self) -> None:
         """下一页（循环）。"""
         if self._pages:
-            self.go_to((self._current + 1) % len(self._pages))
+            self._slide_to((self._current + 1) % len(self._pages), 1)
 
     def prev(self) -> None:
         """上一页（循环）。"""
         if self._pages:
-            self.go_to((self._current - 1) % len(self._pages))
+            self._slide_to((self._current - 1) % len(self._pages), -1)
 
     # ------------------------------------------------------------------ 自动播放
     def set_autoplay(self, interval_ms: int) -> None:
         """设置自动播放间隔（毫秒），``0`` 停止。"""
         self._autoplay = max(0, int(interval_ms))
         self._timer.stop()
-        if self._autoplay and not self._hovered:
-            self._timer.start(self._autoplay)
+        self._start_autoplay()
 
     def autoplay_interval(self) -> int:
         return self._autoplay
+
+    def _can_play(self):
+        return (self._autoplay > 0 and len(self._pages) > 1 and not self._hovered
+                and self.isVisible() and not self.window().isMinimized())
+
+    def _start_autoplay(self):
+        if self._can_play() and not self._timer.isActive():
+            self._timer.start(self._autoplay)
+
+    def _advance(self):
+        if self._can_play():
+            self.next()
+        else:
+            self._timer.stop()
+
+    def _suspend(self):
+        self._timer.stop()
+        self._hover_check.stop()
+        self._hovered = False
+        if self._anim is not None and self._anim.state() == QAbstractAnimation.Running:
+            self._anim.pause()
+
+    def _restore(self):
+        if not self.isVisible() or self.window().isMinimized():
+            return
+        self._hovered = self.underMouse()
+        if self._anim is not None and self._anim.state() == QAbstractAnimation.Paused:
+            self._anim.resume()
+        self._start_autoplay()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event) -> None:
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
 
     def enterEvent(self, event) -> None:
         self._set_hover(True)
@@ -346,12 +400,12 @@ class Carousel(QWidget):
             self._timer.stop()
         else:
             self._hovered = False
-            self._hover_check.start()
+            if self._can_play():
+                self._hover_check.start()
 
     def _check_hover_exit(self) -> None:
         """离开事件序列结束后：若已不在走马灯内则恢复自动播放。"""
-        if self._autoplay and not self._hovered:
-            self._timer.start(self._autoplay)
+        self._start_autoplay()
 
     # ------------------------------------------------------------------ 布局
     def _update_nav_visibility(self) -> None:
@@ -369,7 +423,7 @@ class Carousel(QWidget):
         w, h = self.width(), self.height()
         self._viewport.setGeometry(0, 0, w, h)
         if self._anim is not None \
-                and self._anim.state() == QAbstractAnimation.Running:
+                and self._anim.state() != QAbstractAnimation.Stopped:
             # 动画中 resize：同步双方页面几何与动画端点，避免旧页
             # 停留在旧坐标（原先只重排当前页，旧页错位）。
             self._sync_anim_geometry(w, h)

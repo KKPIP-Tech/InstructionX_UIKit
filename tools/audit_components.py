@@ -2,9 +2,8 @@
 # -*- coding: utf-8 -*-
 """组件级版面审计（开发辅助，不属于 Kit 运行时）。
 
-**为什么需要它**：59 个组件的「好不好看」没法靠肉眼评审，但「有没有渲染和
-排版错误」是可以量化的。这个工具把每个组件在三档尺寸下真实实例化并测量
-实际几何，输出可复现的违规清单，作为组件优化任务的验收依据。
+工具逐个实例化能以默认参数创建的本地控件类，测量实际几何并输出违规清单。
+审计范围包括模块内部公开命名的辅助控件，实例数与组件包的公开导出数分开统计。
 
 检查项（全部基于真实几何，不做静态猜测）：
 
@@ -33,9 +32,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QPoint, QRect  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QFrame, QLabel, QLayout, QWidget,
+    QAbstractItemView, QApplication, QFrame, QLabel, QLayout, QWidget,
 )
 
 from InstructionX_UIKit.theme import ThemeManager, T  # noqa: E402
@@ -95,6 +94,19 @@ def _visible(w: QWidget) -> bool:
     return w.isVisible() and w.width() > 0 and w.height() > 0
 
 
+def _empty_view_overlay(root, a, b) -> bool:
+    """空表上完整覆盖视口、允许鼠标穿透的提示不与数据争用空间。"""
+    if not isinstance(root, QAbstractItemView):
+        return False
+    viewport = root.viewport()
+    label = b if a is viewport else a if b is viewport else None
+    if (not isinstance(label, QLabel) or not label.testAttribute(Qt.WA_TransparentForMouseEvents)
+            or label.geometry() != viewport.geometry()):
+        return False
+    model = root.model()
+    return model is None or model.rowCount(root.rootIndex()) == 0
+
+
 def audit_widget(root: QWidget, name: str) -> list:
     """对一个已实例化的组件根控件做几何审计。"""
     issues = []
@@ -147,7 +159,8 @@ def audit_widget(root: QWidget, name: str) -> list:
             rb = QRect(b.mapTo(root, QPoint(0, 0)), b.size())
             # 同级控件重叠：允许 1px 贴边
             inter = ra.intersected(rb)
-            if inter.width() > 1 and inter.height() > 1:
+            if (inter.width() > 1 and inter.height() > 1
+                    and not _empty_view_overlay(root, a, b)):
                 issues.append(Issue(
                     "COLLIDE", f"{name}/{type(a).__name__}×{type(b).__name__}",
                     f"重叠区域 {inter.width()}x{inter.height()}px"))
@@ -215,9 +228,6 @@ def main() -> int:
     ap.add_argument("--json", help="把结果写成 JSON")
     ap.add_argument("--only", nargs="*", help="只审计指定组件模块名")
     args = ap.parse_args()
-
-    from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
-    QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.OpenGL)
 
     app = QApplication(sys.argv)
     ThemeManager.instance().apply(app)

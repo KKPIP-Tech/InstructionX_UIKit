@@ -15,11 +15,13 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QLabel,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
+from ..i18n import bind_default, default_text
 from ..theme import T, ThemeManager, set_font
 
 __all__ = [
@@ -29,6 +31,18 @@ __all__ = [
     "titled_card",
     "content_card",
 ]
+
+
+class GridSurface(QScrollArea):
+    """给网格预设提供统一画布，保留卡片最小尺寸并允许纵向滚动。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.body = QWidget(self)
+        self.body.setProperty("role", "canvas")
+        self.setWidget(self.body)
 
 
 class TokenColorChip(QWidget):
@@ -71,12 +85,14 @@ def apply_token_font(widget, size_key="font.md", weight_key="font.weight.regular
     set_font(widget, scale, weight)
 
 
-def empty_placeholder(text="在此放置内容", parent=None) -> QWidget:
+def empty_placeholder(text=default_text("layout.empty"), parent=None) -> QWidget:
     """构造空内容占位：单个居中文本，令牌字色，不算假数据。"""
     host = QWidget(parent)
     lay = QVBoxLayout(host)
     lay.setContentsMargins(0, 0, 0, 0)
-    label = QLabel(text)
+    label = QLabel(host)
+    label.setTextFormat(Qt.PlainText)
+    bind_default(label, text)
     label.setAlignment(Qt.AlignCenter)
     label.setProperty("role", "tertiary")
     apply_token_font(label, "font.title.sm", "font.weight.medium")
@@ -131,7 +147,8 @@ def content_card(title, desc, chip_key="color.primary.subtle", *,
     if chip_expand:
         chip.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
     lay.addWidget(chip)
-    head = QLabel(title)
+    head = QLabel(title, card)
+    head.setWordWrap(True)
     apply_token_font(head, "font.title.sm", "font.weight.semibold")
     lay.addWidget(head)
     body = QLabel(desc)

@@ -45,13 +45,7 @@ class MiniMap(QWidget):
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(150)
         self._debounce.timeout.connect(self.update)
-        def _reload(_mode):
-            try:
-                self.update()
-            except RuntimeError:
-                pass  # 控件已销毁
-
-        ThemeManager.instance().theme_changed.connect(_reload)
+        ThemeManager.instance().theme_changed.connect(self.update)
 
     # ------------------------------------------------------------------
     # 几何映射

@@ -17,11 +17,12 @@
   间距同源。
 """
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QColorDialog, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ..theme import T, ThemeManager, set_property, _INPUT_HEIGHTS
+from ..i18n import tr
+from ..theme import T, ThemeManager, set_property
 from ._mixin import SizeMixin
 
 __all__ = ["ColorPicker"]
@@ -56,6 +57,7 @@ class _SwatchButton(QPushButton):
         super().__init__(parent)
         self._color = QColor(T("color.primary"))
         self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
         ThemeManager.instance().theme_changed.connect(self.update)
 
     def set_color(self, color: QColor) -> None:
@@ -81,10 +83,20 @@ class _SwatchButton(QPushButton):
                    else QColor(T("color.text.disabled")))
         p.drawRoundedRect(rect, radius, radius)
         # 边框（深色 / 浅色块上均可见）
-        pen_color = QColor(T("color.border.strong"))
-        p.setPen(pen_color)
+        border = "color.border.strong"
+        if self.isEnabled():
+            if self.isDown():
+                border = "color.primary.pressed"
+            elif self.underMouse():
+                border = "color.primary.hover"
+        p.setPen(QColor(T(border)))
         p.setBrush(Qt.NoBrush)
         p.drawRoundedRect(rect, radius, radius)
+        if self.isEnabled() and self.hasFocus():
+            # 焦点线放在色块外侧，用户选择的颜色可与焦点色完全相同。
+            p.setPen(QColor(T("color.focus")))
+            frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            p.drawRoundedRect(frame, radius + inset, radius + inset)
         p.end()
 
 
@@ -110,7 +122,7 @@ class ColorPicker(SizeMixin, QWidget):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "颜色选择器"
+    _size_label = "control.color_picker"
 
     #: 颜色变化信号
     colorChanged = Signal(QColor)
@@ -126,6 +138,7 @@ class ColorPicker(SizeMixin, QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(int(T("layout.inline.gap")))
         self._swatch = _SwatchButton(self)
+        self.setFocusProxy(self._swatch)
         self._swatch.set_color(self._color)
         self._swatch.clicked.connect(self._open_dialog)
         layout.addWidget(self._swatch)
@@ -167,7 +180,7 @@ class ColorPicker(SizeMixin, QWidget):
         min / max height，避免被外层布局拉伸成 60px 高——那样「声明的
         ``uiksize``」与「实际渲染高度」就又不一致了（契约 §1）。
         """
-        edge = _INPUT_HEIGHTS[size]
+        edge = self._control_height(size)
         self._swatch.set_edge(edge)
         self.setMinimumHeight(edge)
         self.setMaximumHeight(edge)
@@ -183,6 +196,6 @@ class ColorPicker(SizeMixin, QWidget):
     # ------------------------------------------------------------------
 
     def _open_dialog(self) -> None:
-        color = QColorDialog.getColor(self._color, self, "选择颜色")
+        color = QColorDialog.getColor(self._color, self, tr(self, "color_picker.choose"))
         if color.isValid():
             self.set_color(color)

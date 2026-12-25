@@ -26,8 +26,10 @@ C4 组件协议（components.py / interact.py）：
 """
 
 import copy
+import math
 import os
 import time
+from numbers import Real
 
 from PySide6.QtCore import (
     QObject,
@@ -35,6 +37,7 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     Qt,
+    QTimer,
     QVariantAnimation,
 )
 from PySide6.QtGui import (
@@ -47,12 +50,17 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr, watch
 from ..theme import T, ThemeManager
-from ..tokens import DURATION, EASING
+from ..tokens import DURATION, EASING, TokenState
+from .._shadow import PathShadow, shadow_margin
 from .._metrics import MetricRing
 from .._resize_preview import ResizePreview
 from ._utils import warn_once
-from .data import NumericBuffer, is_array_like as _is_array_like, to_buffer
+from .data import (
+    NumericBuffer, _finite_value, _is_data_row, _series_position, is_array_like as _is_array_like,
+    to_buffer,
+)
 from .sampling import (
     bucket_count,
     sample_entries,
@@ -70,8 +78,12 @@ from .axes import (
     nice_ticks,
 )
 from .viewport import create_viewport
+from .schema import CHART_OPTION_SCHEMA_VERSION
+from .schema import validate_option_schema as _validate_option_schema
+from .model import ChartOptionModel
 
 __all__ = [
+    "CHART_OPTION_SCHEMA_VERSION",
     "SERIES_REGISTRY",
     "COMPONENT_REGISTRY",
     "register_series",
@@ -155,22 +167,20 @@ def parse_data_point(item, index: int = 0):
     """解析系列数据项 → ``(x, y)``。
 
     支持：``number``（x=index）、``[x, y]``、``{"value": ...}``；
-    无法解析返回 ``(index, None)``。
+    纵坐标缺失或数字坐标非有限时保留横坐标并返回空值，折线在此断开。
     """
     if item is None:
         return index, None
     v = item.get("value") if isinstance(item, dict) else item
-    if isinstance(v, (list, tuple)):
-        if not v:
+    if _is_data_row(v):
+        if len(v) == 0:
             return index, None
         x = v[0]
         y = v[1] if len(v) >= 2 else None
-        if isinstance(y, (int, float)) and not isinstance(y, bool):
-            return x, float(y)
-        return x, None
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return index, float(v)
-    return index, None
+        if x is None or (isinstance(x, Real) and _finite_value(x) is None):
+            return x, None
+        return x, _finite_value(y)
+    return index, _finite_value(v)
 
 
 #: coordinateSystem 缺省（None / "cartesian2d" / "grid"）时落在 grid 直角
@@ -266,6 +276,8 @@ def _prev_view(renderer):
     百万点级别的逐点插值（那本就不现实）。
     """
     view = renderer.data_view()
+    if getattr(view, "ndim", 0) == 2:
+        return view
     return list(view) if not isinstance(view, NumericBuffer) else view
 
 
@@ -335,6 +347,43 @@ def _reattach_big_data(dst: dict, buffers: dict) -> None:
 # 系列渲染器协议
 # ---------------------------------------------------------------------------
 
+def _screen_point_count(renderer):
+    """折线可直接提供屏幕坐标数组，此时兼容点列可能为空或仍是上次布局。"""
+    geometry = getattr(renderer, "_gpu_geometry", None)
+    return len(geometry[0]) if geometry is not None else len(renderer._points)
+
+
+class _AnimatedSeries:
+    """涟漪和移动亮点共用的定时器，生命周期由所在图表管理。"""
+
+    _timer = None
+
+    def _create_effect_timer(self, interval):
+        self._timer = QTimer(self.chart)
+        self._timer.setInterval(interval)
+        self._timer.timeout.connect(self._on_tick)
+
+    def _release_effect_timer(self):
+        if self._timer is not None:
+            self._timer.stop()
+            self._timer.deleteLater()
+            self._timer = None
+
+    def _on_visible_changed(self):
+        timer = self._timer
+        if timer is None:
+            return
+        active = self.visible and self.chart._ui_active and not self.chart._resize_preview.active
+        if active and not timer.isActive():
+            timer.start()
+        elif not active and timer.isActive():
+            timer.stop()
+
+    def _on_tick(self):
+        if self._timer is not None and self._timer.isActive():
+            self._tick()
+
+
 class SeriesRenderer:
     """系列渲染器协议基类（CHART_SPEC §3）。
 
@@ -353,6 +402,7 @@ class SeriesRenderer:
         self.chart = chart
         self.opt = dict(opt or {})
         self.name = str(self.opt.get("name") or "")
+        self._stream_revision = 0
         #: 系列显隐（legend 点击切换；默认显示）
         self.visible = bool(self.opt.get("selected", True))
         #: update_option 前的旧数据（core 注入，用于动画插值）
@@ -382,20 +432,21 @@ class SeriesRenderer:
         if isinstance(d, NumericBuffer):
             return d.to_list()
         if _is_array_like(d):
+            if getattr(d, "ndim", 1) != 1:
+                return d.tolist() if getattr(d, "ndim", 0) == 2 else []
             return [float(x) for x in d]
         return d if isinstance(d, list) else []
 
     def data_view(self):
         """系列数据的**只读视图**（内部热路径专用，无拷贝）。
 
-        返回 ``NumericBuffer`` / 原始 list / 紧凑数组（短于缓冲阈值时按引用
-        持有 ndarray，见 data.py 的 ``_BUFFER_MIN_LEN``）。三者都支持 ``len()``
+        返回 ``NumericBuffer`` / 原始 list / 短数组或二维数据表。三者都支持 ``len()``
         / 下标 / 迭代，因此渲染器无需关心底层承载形式。
         """
         d = self.opt.get("data")
         if isinstance(d, NumericBuffer) or isinstance(d, list):
             return d
-        if _is_array_like(d):
+        if _is_array_like(d) and getattr(d, "ndim", 1) in (1, 2):
             # 短数组不做缓冲包装（阈值见 data.py）：仍要作为数据视图返回，
             # 否则 3~255 点的 ndarray 会被判成「数据缺失」而整条曲线消失。
             return d
@@ -466,6 +517,7 @@ class ChartAnimation(QObject):
         super().__init__(parent)
         self._t = 0.0
         self._on_update = on_update
+        self._suspended = False
         self._anim = QVariantAnimation(self)
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
@@ -481,10 +533,27 @@ class ChartAnimation(QObject):
     def start(self) -> None:
         """从头播放（set_option / update_option 时调用）。"""
         self._anim.stop()
+        # 前一组配置可能手动置为末帧，此时 Qt 内部值仍为零，不会发出变化信号。
+        self._t = 0.0
         self._anim.start()
+        if self._suspended and self.is_running():
+            self._anim.pause()
+
+    def _set_suspended(self, suspended: bool) -> None:
+        """暂停时保留 Qt 的时间轴，只有仍在暂停的动画可以续播。"""
+        self._suspended = suspended
+        if suspended and self.is_running():
+            self._anim.pause()
+        elif not suspended and self._anim.state() == QVariantAnimation.Paused:
+            self._anim.resume()
 
     def stop(self) -> None:
         self._anim.stop()
+
+    def _finish_silently(self) -> None:
+        """调用方将统一请求绘制时，直接结束动画并切到最终值。"""
+        self.stop()
+        self._t = 1.0
 
     def is_running(self) -> bool:
         return self._anim.state() == QVariantAnimation.Running
@@ -621,22 +690,20 @@ class Legend:
             else "horizontal"
 
     # -- 布局 -------------------------------------------------------------
-    def _entry(self, name: str):
-        """单条目的 (宽, 高) 与字体。"""
-        font = chart_font(T("font.xs"))
-        fm = QFontMetricsF(font)
-        h = max(18.0, fm.height() + 6)
-        w = 14 + 6 + fm.horizontalAdvance(name) + 14  # 色块+间距+文字+条距
-        return w, h
+    @staticmethod
+    def _entry_width(fm, name: str):
+        """色块、间距、文字和条目间距的总宽度。"""
+        return 14 + 6 + fm.horizontalAdvance(name) + 14
 
     def preferred_size(self, avail_w: float, avail_h: float):
         """按可用空间返回 (w, h)：横向为整行高度，纵向为列宽。"""
         if not self.shown:
             return 0.0, 0.0
+        fm = QFontMetricsF(chart_font(T("font.xs")))
         if self.orient == "horizontal":
-            h = max((self._entry(n)[1] for n, _ in self._items), default=0.0)
-            return avail_w, h + 4
-        w = max((self._entry(n)[0] for n, _ in self._items), default=0.0)
+            # 所有条目共用同一行高，预留高度不需逐项测量文字。
+            return avail_w, max(18.0, fm.height() + 6) + 4
+        w = max(self._entry_width(fm, n) for n, _ in self._items)
         return w, avail_h
 
     def layout(self, rect: QRectF) -> None:
@@ -645,22 +712,21 @@ class Legend:
         self._item_rects = []
         if not self.shown or rect.isNull():
             return
-        font = chart_font(T("font.xs"))
-        fm = QFontMetricsF(font)
+        fm = QFontMetricsF(chart_font(T("font.xs")))
         entry_h = max(18.0, fm.height() + 6)
+        # 只在本次布局内复用测量值，不跨字体、屏幕或主题保留旧宽度。
+        widths = [self._entry_width(fm, name) for name, _ in self._items]
         if self.orient == "horizontal":
-            total = sum(self._entry(n)[0] for n, _ in self._items) - 14
+            total = sum(widths) - 14
             x = rect.left() + max(0.0, (rect.width() - total) / 2)
             y = rect.top() + (rect.height() - entry_h) / 2
-            for name, _ in self._items:
-                w, _ = self._entry(name)
+            for w in widths:
                 self._item_rects.append(QRectF(x, y, w - 14, entry_h))
                 x += w
         else:
             x = rect.left() + 4
             y = rect.top() + 4
-            for name, _ in self._items:
-                w, _ = self._entry(name)
+            for w in widths:
                 self._item_rects.append(QRectF(x, y, w - 14, entry_h))
                 y += entry_h + 2
 
@@ -712,9 +778,9 @@ class Tooltip:
     """提示框组件：{"show": True, "trigger": "item|axis"}。
 
     - trigger=item：命中单个数据点（系列 hit_test）；
-    - trigger=axis：经 ``coord.invert_x`` + 系列 ``value_at_index`` 聚合，
+    - trigger=axis：类别轴按类别取值，数值轴上的折线和散点查找最近横坐标。
       十字线经 ``coord.paint_tooltip_marker`` 绘制；
-    - 浮层框自绘：圆角 + 近似阴影（多层低透明度扩散圆角矩形），跟随鼠标。
+    - 按 shadow.sm 令牌绘制跟随鼠标的圆角浮层，边缘自动翻转。
     """
 
     def __init__(self, chart: "ChartWidget", opt: dict = None):
@@ -725,6 +791,7 @@ class Tooltip:
         self._pos = QPointF()        # 鼠标位置（跟随）
         self._marker_pos = None      # 十字线锚点（None 用 _pos）
         self._lines = []             # [(QColor, name, value_str)]
+        self._shadow = PathShadow("sm")
 
     def set_option(self, opt: dict) -> None:
         if isinstance(opt, dict):
@@ -757,68 +824,66 @@ class Tooltip:
     def hide(self) -> None:
         self._active = False
         self._lines = []
+        self._marker_pos = None
 
-    # -- 绘制 -------------------------------------------------------------
+    def _layout(self):
+        """两种视口共用提示框、标记点与文字行的逻辑坐标。"""
+        font = chart_font(T("font.xs"))
+        fm = QFontMetricsF(font)
+        pad_x, pad_y, line_gap, dot = 10.0, 8.0, 3.0, 8.0
+        line_h = fm.height()
+        rows = [(color, tr(self.chart, "chart.tooltip_item", name=name, value=value) if name else str(value))
+                for color, name, value in self._lines]
+        text_w = max((fm.horizontalAdvance(t) for _, t in rows), default=0.0)
+        w = pad_x * 2 + (dot + 5 if any(c is not None for c, _ in rows) else 0) + text_w
+        h = pad_y * 2 + len(rows) * line_h + max(0, len(rows) - 1) * line_gap
+        margin = shadow_margin("sm")
+
+        def place(mouse, span, limit):
+            # 空间不足时优先保住正文，只收窄投影留白。
+            inset = min(margin, max(0.0, (limit - span) / 2))
+            start = mouse + 14
+            if start + span > limit - inset:
+                start = mouse - span - 14
+            return min(max(start, inset), max(inset, limit - span - inset))
+
+        box = QRectF(place(self._pos.x(), w, self.chart.width()),
+                     place(self._pos.y(), h, self.chart.height()), w, h)
+        ty = box.top() + pad_y
+        lines = []
+        for color, label in rows:
+            tx = box.left() + pad_x
+            marker = None
+            if color is not None:
+                marker = QRectF(tx, ty + (line_h - dot) / 2, dot, dot)
+                tx += dot + 5
+            bounds = QRectF(tx, ty, box.right() - pad_x - tx, line_h)
+            lines.append((color, marker, label, bounds))
+            ty += line_h + line_gap
+        return box, float(T("radius.md")), font, lines
+
     def paint(self, p: QPainter) -> None:
         if not self.shown or not self.active:
             return
-        # 十字线 / 指示线
         marker = self._marker_pos if self._marker_pos is not None else self._pos
         coord = self.chart.primary_coord()
         if coord is not None:
             coord.paint_tooltip_marker(p, marker)
 
         p.save()
-        font = chart_font(T("font.xs"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
-        pad_x, pad_y, line_gap, dot = 10.0, 8.0, 3.0, 8.0
-        line_h = fm.height()
-        rows = []
-        for color, name, value in self._lines:
-            label = f"{name}: {value}" if name else str(value)
-            rows.append((color, label))
-        text_w = max((fm.horizontalAdvance(t) for _, t in rows), default=0.0)
-        w = pad_x * 2 + (dot + 5 if any(c is not None for c, _ in rows) else 0) + text_w
-        h = pad_y * 2 + len(rows) * line_h + max(0, len(rows) - 1) * line_gap
-        # 跟随鼠标：右侧偏移，越界翻转 / 收敛
-        area = QRectF(0, 0, self.chart.width(), self.chart.height())
-        x = self._pos.x() + 14
-        y = self._pos.y() + 14
-        if x + w > area.right() - 4:
-            x = self._pos.x() - w - 14
-        if y + h > area.bottom() - 4:
-            y = self._pos.y() - h - 14
-        x = min(max(x, 4.0), max(4.0, area.right() - w - 4))
-        y = min(max(y, 4.0), max(4.0, area.bottom() - h - 4))
-        box = QRectF(x, y, w, h)
-        radius = float(T("radius.md"))
-        # 近似阴影：三层外扩低透明度圆角矩形
-        shadow_c = QColor(T("color.text.primary"))
-        for i, alpha in ((6, 16), (4, 22), (2, 30)):
-            sc = QColor(shadow_c)
-            sc.setAlpha(alpha)
-            p.setPen(Qt.NoPen)
-            p.setBrush(sc)
-            p.drawRoundedRect(box.translated(0, 2).adjusted(-i / 2, -i / 2, i / 2, i / 2),
-                              radius + i / 2, radius + i / 2)
-        # 浮层本体
+        box, radius, font, lines = self._layout()
+        self._shadow.draw_panel(p, box, radius)
         p.setBrush(QColor(T("color.bg.elevated")))
         p.setPen(QPen(QColor(T("color.border")), 1))
         p.drawRoundedRect(box, radius, radius)
-        # 文本行（缩进仅对带圆点的行生效；标题行 color 为 None 不缩进）
-        ty = box.top() + pad_y
-        for color, label in rows:
-            tx = box.left() + pad_x
-            if color is not None:
+        p.setFont(font)
+        for color, dot, label, bounds in lines:
+            if dot is not None:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(color))
-                p.drawEllipse(QRectF(tx, ty + line_h / 2 - dot / 2, dot, dot))
-                tx += dot + 5
+                p.drawEllipse(dot)
             p.setPen(QColor(T("color.text.primary")))
-            p.drawText(QRectF(tx, ty, box.right() - pad_x - tx, line_h),
-                       Qt.AlignLeft | Qt.AlignVCenter, label)
-            ty += line_h + line_gap
+            p.drawText(bounds, Qt.AlignLeft | Qt.AlignVCenter, label)
         p.restore()
 
 
@@ -848,15 +913,19 @@ class ChartWidget(QWidget):
         super().__init__(parent)
         self.setMouseTracking(True)
         self.setMinimumSize(200, 150)
+        self._base_min_height = self._managed_min_height = self.minimumHeight()
         self._perf = MetricRing()
         self._option = {}
+        self._option_model: ChartOptionModel | None = None
+        self._syncing_option_model = False
         self._series = []        # [SeriesRenderer]
         self._coords = []        # [Coord]
         self._components = []    # [C4 组件实例]
         self._series_state = {}  # name -> bool（legend 显隐状态）
+        self._label_revision = 0
         self._opt_version = 0    # option 版本号（set_option/update_option 递增）
         self._layout_key = None  # 布局缓存键（脏标记，见 invalidate_layout）
-        #: 流式入口记录的各系列数据长度（仅在长度变化时重算轴范围）
+        #: 会话限制自动量程更新频率时，长度变化仍要立即同步横轴。
         self._stream_len = {}
         self.title = Title()
         self.legend = Legend(self)
@@ -874,7 +943,7 @@ class ChartWidget(QWidget):
         self._series_dpr = 1.0
         self._series_was_running = False
         self._ui_active = True
-        self._animation_was_running = False
+        self._restoring_streams = False
         #: 数据/主题变更后置位：下一帧直接绘制、不为建缓存多渲染一帧
         self._paint_only_dirty = False
         #: GL 后端因点数超安全上限而暂停绘制（由视口置位，见 viewport.py）
@@ -882,7 +951,6 @@ class ChartWidget(QWidget):
         self._preview_capturing = False
         self._resize_preview = ResizePreview(
             self, on_settle=self._finish_resize_preview)
-        self._preview_animation = None
         # 真实窗口由 RHI 子视口承载；离屏测试使用同一绘制体的软件视口。
         # 本控件自身只铺底色，避免与子视口重复绘制。
         self._viewport = create_viewport(self)
@@ -894,6 +962,12 @@ class ChartWidget(QWidget):
         self._theme_slot = self._on_theme_changed
         ThemeManager.instance().theme_changed.connect(self._theme_slot)
         self.destroyed.connect(self._disconnect_theme)
+        TokenState.instance().token_changed.connect(self._on_tooltip_token)
+        watch(self)
+
+    def _on_tooltip_token(self, key: str) -> None:
+        if key == "shadow.sm" and self.tooltip.active:
+            self.update()
 
     def _disconnect_theme(self, *_args) -> None:
         """销毁路径显式断开主题单例信号连接（保守处理，见 §七.21）。"""
@@ -907,19 +981,63 @@ class ChartWidget(QWidget):
         result = self._perf.snapshot()
         viewport = self._viewport
         dpr = float(viewport.devicePixelRatioF())
+        physical = viewport.size() * dpr
+        get_api = getattr(viewport, "rhi_api", None)
         result.update({
             "backend": type(viewport).__name__,
+            "graphics_api": get_api() if callable(get_api) else "software",
+            "draw_ms": viewport._draw_snapshot() if self._ui_active else {},
             "dpr": dpr,
-            "physical_width": round(viewport.width() * dpr),
-            "physical_height": round(viewport.height() * dpr),
+            "physical_width": physical.width(),
+            "physical_height": physical.height(),
             "raw_points": sum(len(r.data_view()) for r in self._series),
-            "screen_points": sum(
-                len(r._gpu_geometry[0]) if getattr(r, "_gpu_geometry", None) is not None
-                else len(r._points) for r in self._series),
+            "screen_points": sum(_screen_point_count(r) for r in self._series),
         })
         return result
 
     # ------------------------------------------------------------------ API
+    @property
+    def option_model(self) -> ChartOptionModel | None:
+        """返回当前绑定的 option 模型。"""
+        return self._option_model
+
+    def set_option_model(self, model: ChartOptionModel | None) -> None:
+        """绑定或解除独立 option 模型。
+
+        绑定后模型和控件保持双向同步。模型负责保存配置快照，控件负责
+        校验渲染、动画和主题呈现。传入 ``None`` 只解除绑定，不清空当前图表。
+        """
+        if model is not None and not isinstance(model, ChartOptionModel):
+            raise TypeError("option 模型必须是 ChartOptionModel 或 None")
+        if model is self._option_model:
+            return
+        if self._option_model is not None:
+            try:
+                self._option_model.option_changed.disconnect(
+                    self._on_option_model_changed
+                )
+            except (RuntimeError, TypeError):
+                pass
+        self._option_model = model
+        if model is None:
+            return
+        model.option_changed.connect(self._on_option_model_changed)
+        self._syncing_option_model = True
+        try:
+            self._apply_option(model.option())
+        finally:
+            self._syncing_option_model = False
+
+    def _on_option_model_changed(self, option: object) -> None:
+        """把模型快照应用到控件，避免模型信号再次回写模型。"""
+        if not isinstance(option, dict):
+            return
+        self._syncing_option_model = True
+        try:
+            self._apply_option(option)
+        finally:
+            self._syncing_option_model = False
+
     def set_option(self, option: dict) -> None:
         """全量设置 option（dict，schema 见 CHART_SPEC §4）并播放入场动画。
 
@@ -928,20 +1046,28 @@ class ChartWidget(QWidget):
         这样 ``copy.deepcopy`` 永远不会遍历百万级数组——实测 150 万点由
         约 2.1 s 降至毫秒级。其余结构照旧深拷贝，语义与历史一致。
         """
+        if self._option_model is not None and not self._syncing_option_model:
+            self._option_model.set_option(option)
+            return
+        self._apply_option(option)
+
+    def _apply_option(self, option: dict) -> None:
+        """应用 option 到渲染器，调用方通常使用 ``set_option``。"""
         started = time.perf_counter()
         if not isinstance(option, dict):
             self._option = {}
         else:
+            _validate_option_schema(option)
             stripped, buffers = _strip_big_data(option)
             self._option = copy.deepcopy(stripped)
             _reattach_big_data(self._option, buffers)
+        self.tooltip.hide()
         self._opt_version += 1
         self._rebuild()
         if self._option.get("animation", True):
             self.anim.start()
         else:
-            self.anim.stop()
-            self.anim.set_progress(1.0)
+            self.anim._finish_silently()
         self.update()
         self._perf.add("option_update_ms", time.perf_counter() - started)
 
@@ -958,9 +1084,17 @@ class ChartWidget(QWidget):
         大数组优化：新数据在合并时就地包装为缓冲区（``_deep_merge``），
         旧数据以只读视图注入 ``prev_data``，均不复制。
         """
+        if self._option_model is not None and not self._syncing_option_model:
+            self._option_model.update_option(option)
+            return
+        self._apply_update_option(option)
+
+    def _apply_update_option(self, option: dict) -> None:
+        """应用增量 option 到渲染器，调用方通常使用 ``update_option``。"""
         started = time.perf_counter()
         if not isinstance(option, dict):
             return
+        _validate_option_schema(option)
         prev_list = [_prev_view(r) for r in self._series]
         # 仅非空 name 参与名字匹配：空名是缺省态，入字典会互相覆盖错配
         prev_by_name = {r.name: prev_list[i]
@@ -977,8 +1111,7 @@ class ChartWidget(QWidget):
         if self._option.get("animation", True):
             self.anim.start()
         else:
-            self.anim.stop()
-            self.anim.set_progress(1.0)
+            self.anim._finish_silently()
         self.update()
         self._perf.add("option_update_ms", time.perf_counter() - started)
 
@@ -991,7 +1124,12 @@ class ChartWidget(QWidget):
         注意：大数组的还原是 O(n)（150 万点约 50~100 ms），因此**不要在
         高频路径调用本方法**；它面向「取一份当前配置」的常规用法。
         """
-        return _unwrap_option(self._option)
+        snapshot = _unwrap_option(self._option)
+        coord = self.primary_coord()
+        if isinstance(coord, GridCoord) and coord._stream_y_range is not None:
+            low, high = coord._stream_y_range
+            snapshot["yAxis"] = dict(snapshot.get("yAxis") or {}, min=low, max=high)
+        return snapshot
 
     def _option_ref(self) -> dict:
         """当前 option 的内部引用（无拷贝；仅 charts 包内部热路径使用）。"""
@@ -1103,6 +1241,9 @@ class ChartWidget(QWidget):
     def add_component(self, comp) -> None:
         """挂接外部组件实例（C4 interact 可手动追加）。"""
         self._components.append(comp)
+        self._opt_version += 1
+        self.invalidate_layout()
+        self._sync_minimum_height()
         self.update()
 
     def stream(self, series=0, window: int = 20000,
@@ -1125,23 +1266,11 @@ class ChartWidget(QWidget):
         from .stream import StreamSession
         sess = StreamSession(self, series=series, window=window,
                              interval=interval, auto_scale=auto_scale)
-        # 图表销毁时自动停掉会话定时器，避免悬空定时器继续回调
+        # 仅保留未关闭的会话，切页时不能把历史数据重新写回图表。
         self._streams = getattr(self, "_streams", None) or []
         self._streams.append(sess)
-        sess.set_active(self._ui_active and self.isVisible())
-        if not getattr(self, "_stream_cleanup_hooked", False):
-            self._stream_cleanup_hooked = True
-            self.destroyed.connect(self._close_streams)
+        sess.set_active(self._ui_active and self.isVisible() and not self._resize_preview.active)
         return sess
-
-    def _close_streams(self, *_args) -> None:
-        """关闭全部实时会话（图表销毁路径，保守清理）。"""
-        for s in list(getattr(self, "_streams", None) or []):
-            try:
-                s.close()
-            except Exception:  # noqa: BLE001 - 清理路径不得抛异常
-                pass
-        self._streams = []
 
     # ------------------------------------------------------------- 内部构建
     def _rebuild(self) -> None:
@@ -1149,6 +1278,7 @@ class ChartWidget(QWidget):
         started = time.perf_counter()
         opt = self._option
         self._layout_key = None
+        self._stream_len.clear()
         self.title.set_option(opt.get("title") or {})
         self.legend.set_option(opt.get("legend") or {})
         self.tooltip.set_option(opt.get("tooltip") or {})
@@ -1182,9 +1312,16 @@ class ChartWidget(QWidget):
         for c in self._coords:
             c.set_series(series_opts)
 
+        # 重建时立即释放旧定时器。隐藏时不再有下一次 timeout 可用于清理。
+        for old in self._series:
+            if isinstance(old, _AnimatedSeries):
+                old._release_effect_timer()
+
         # 系列渲染器
         self._series = []
-        for i, s in enumerate(series_opts):
+        for i, s in enumerate(opt.get("series") or []):
+            if not isinstance(s, dict):
+                continue
             type_name = str(s.get("type") or "line")
             cls = SERIES_REGISTRY.get(type_name)
             if cls is None:
@@ -1203,8 +1340,16 @@ class ChartWidget(QWidget):
                 r.opt.setdefault("name", r.name)
             r.visible = self.is_series_visible(r.name)
             self._series.append(r)
+            if isinstance(r, _AnimatedSeries):
+                r._on_visible_changed()
 
         # 组件（C4 协议：类属性 option_key + 构造 (chart, opt)）
+        # 即使新配置没有时间轴，也要回收旧的自动播放定时器。
+        timer = getattr(self, "_timeline_timer", None)
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
+            self._timeline_timer = None
         self._components = []
         for key, cls in list(COMPONENT_REGISTRY.items()):
             option_key = getattr(cls, "option_key", key)
@@ -1213,12 +1358,16 @@ class ChartWidget(QWidget):
             for s in series_opts:
                 if isinstance(s.get(option_key), (dict, list)):
                     self._spawn_component(cls, s[option_key], s)
+        if timer is not None and self._timeline_timer is None:
+            self._timeline_index = 0
+            self._timeline_playing = None
 
         # 图例条目
         items = []
         for i, r in enumerate(self._series):
             items.append((r.name, self.color_for_series(r)))
         self.legend.set_items(items)
+        self._sync_minimum_height()
         self._layout_all(force=True)
         self._perf.add("_rebuild_ms", time.perf_counter() - started)
 
@@ -1242,8 +1391,35 @@ class ChartWidget(QWidget):
             comp.series_opt = series_opt
         self._components.append(comp)
 
-    def _content_rect(self) -> QRectF:
-        """扣除标题 / 图例后的坐标系可用区。"""
+    def _sync_minimum_height(self):
+        """按实际条带计算默认最小高度，保留宿主指定的最小、最大和固定尺寸。"""
+        bands = toolbar = 0.0
+        for comp in self._components:
+            for name in ("_footer_height", "_bottom_reserve"):
+                measure = getattr(comp, name, None)
+                if callable(measure):
+                    bands += measure()
+            measure = getattr(comp, "_top_reserve", None)
+            if callable(measure):
+                toolbar = max(toolbar, measure())
+        if self.legend.shown and self.legend.orient == "horizontal":
+            bands += self.legend.preferred_size(self.width(), self.height())[1]
+        required = self._base_min_height
+        if bands:
+            grid_height = max((coord._reserve_labels(toolbar) for coord in self._coords
+                               if isinstance(coord, GridCoord)), default=toolbar)
+            required = max(required, math.ceil(self.title.height() + bands + grid_height))
+        if (self.minimumHeight() != self._managed_min_height
+                or self.minimumHeight() == self.maximumHeight()):
+            return
+        # 不能把宿主的高度上限变成固定尺寸，否则移除组件后布局无法收缩。
+        target = required if required <= self.maximumHeight() else self._base_min_height
+        if target != self.minimumHeight():
+            self._managed_min_height = target
+            self.setMinimumHeight(target)
+
+    def _content_rect(self, *, component_rects=None) -> QRectF:
+        """扣除标题、图例、色带和底部交互条后可用于绘图的区域。"""
         rect = QRectF(0, 0, max(1, self.width()), max(1, self.height()))
         th = self.title.height()
         content = QRectF(rect.left(), rect.top() + th,
@@ -1284,6 +1460,24 @@ class ChartWidget(QWidget):
                 content.setRight(content.right() - max(0.0, r))
             if b:
                 content.setBottom(content.bottom() - max(0.0, b))
+        # 色带紧邻已让出的区域。其余底部组件逐个分配互不重叠的条带，
+        # 坐标系与系列只使用剩下的空间，不依赖宿主猜测控件总高。
+        if not self._components:
+            return content
+        outer = QRectF(content)
+        for comp in self._components:
+            if component_rects is not None and callable(getattr(comp, "content_reserve", None)):
+                component_rects[id(comp)] = outer
+            measure = getattr(comp, "_footer_height", None)
+            if not callable(measure):
+                continue
+            height = min(measure(), max(0.0, content.height() - 1))
+            if height <= 0:
+                continue
+            content.setBottom(content.bottom() - height)
+            if component_rects is not None:
+                component_rects[id(comp)] = QRectF(
+                    content.left(), content.bottom(), content.width(), height)
         return content
 
     def invalidate_layout(self) -> None:
@@ -1346,13 +1540,13 @@ class ChartWidget(QWidget):
         本方法的行为：
 
         - 数据按引用持有（``NumericBuffer``，零拷贝），与 ``set_option`` 一致；
-        - 只失效**布局缓存**（数据变了要重新采样映射），不动静态层缓存
-          ——坐标轴范围未变时静态层照旧命中；
+        - 即使长度不变也同步自动范围和显式横坐标，轴与刻度不变时复用静态层；
         - 不启动入场动画（动画会让新点延迟可见，且会禁用布局缓存）；
         - 不重建渲染器实例，故调用方持有的 ``opt`` 增量（如 ``gpuDirect``）
           与 RHI 资源身份都保持稳定。
 
-        返回是否成功写入（系列序号越界 / 数据不可用时为 ``False``）。
+        ``series`` 可用当前渲染器序号或系列名，重名时选择第一项。
+        找不到目标或数据不可用时返回 ``False``，保留原图。
         """
         return self._apply_stream_data(values, series)
 
@@ -1360,52 +1554,56 @@ class ChartWidget(QWidget):
                            refresh_axes=None) -> bool:
         """原子提交流式数据与可选轴范围，保留原渲染器和静态缓存。"""
         renderers = self._series
-        try:
-            idx = int(series)
-        except (TypeError, ValueError):
-            idx = 0
-        if idx < 0 or idx >= len(renderers) or values is None:
+        idx = _series_position(renderers, series)
+        if idx < 0 or values is None:
             return False
         buffer = to_buffer(values)
         data = buffer if buffer is not None else values
         try:
             length = len(data)
-            series_option = self._option["series"][idx]
+            series_option = self._option["series"][renderers[idx]._series_index]
             if not isinstance(series_option, dict):
                 return False
         except (TypeError, KeyError, IndexError):
             return False
+        previous = series_option.get("data")
         renderers[idx].opt["data"] = data
+        renderers[idx]._stream_revision += 1
         series_option["data"] = data
         length_changed = self._stream_len.get(idx) != length
         self._stream_len[idx] = length
-        if length_changed or refresh_axes is True or y_range is not None:
-            if y_range is not None:
-                low, high = y_range
-                axis_option = self._option.get("yAxis")
-                if not isinstance(axis_option, dict):
-                    axis_option = self._option["yAxis"] = {}
-                axis_option["min"] = low
-                axis_option["max"] = high
-                for coord in self._coords:
-                    axis = getattr(coord, "y_axis", None)
-                    if axis is not None:
-                        axis.opt["min"] = low
-                        axis.opt["max"] = high
-                        axis.min = low
-                        axis.max = high
+        coord = self.coord_for(series_option)
+        if isinstance(coord, GridCoord) and (refresh_axes is not False or y_range is not None):
+            # 自动量程只属于当前画面，切换配置时不能把上次算出的边界当成调用方约束。
+            coord._stream_y_range = y_range
+        if refresh_axes is None:
+            # 公开入口也接受同长度的新横坐标和量程。固定纵轴的标量流只需看长度。
+            refresh_axes = not (
+                isinstance(coord, GridCoord) and coord.y_axis.type == "value"
+                and coord.y_axis._fixed_range()
+                and isinstance(previous, NumericBuffer) and isinstance(data, NumericBuffer))
+        if length_changed or refresh_axes or y_range is not None:
             self._refresh_axes_extent()
-            self._static_key = None
-            self._series_key = None
         self._layout_key = None
         self._paint_only_dirty = True
-        self.anim.stop()
-        self.anim.set_progress(1.0)
+        # 会话重新激活时会同步写回最新窗口，保留调用方暂停前启动的动画。
+        if not self._restoring_streams:
+            self.anim._finish_silently()
         self.update()
         return True
 
+    def _settle_stream_axes(self) -> None:
+        """刷新限频期间收到的最新量程，坐标未变时保留已有帧。"""
+        previous = self._static_layer_key()
+        self._refresh_axes_extent()
+        if previous != self._static_layer_key():
+            self._layout_key = None
+            self.invalidate_series_layer()
+            if self._ui_active and self.isVisible() and not self._resize_preview.active:
+                self.update()
+
     def _refresh_axes_extent(self) -> None:
-        """让各坐标系按当前 option 重算轴范围（流式入口在数据长度变化时调用）。
+        """让各坐标系按当前 option 重算轴范围，同步可视窗口。
 
         复用 ``set_series`` 的既有实现，避免两处范围推导逻辑分叉；坐标系
         各自已对数据形态做容灾，异常只记录不抛出（与布局路径一致）。
@@ -1421,6 +1619,14 @@ class ChartWidget(QWidget):
             except Exception as exc:  # noqa: BLE001
                 warn_once(f"stream-extent:{c.__class__.__name__}",
                           f"流式轴范围重算异常（{c.__class__.__name__}）: {exc!r}")
+        self._prepare_axes()
+
+    def _prepare_axes(self):
+        """在轴范围重算后立即恢复缩放，随后系列和交互共用同一窗口。"""
+        for comp in self._components:
+            prepare = getattr(comp, "_prepare_axes", None)
+            if callable(prepare):
+                prepare()
 
     def _layout_all(self, force: bool = False) -> None:
         """全量布局：坐标系 / 系列 / 组件几何。
@@ -1437,9 +1643,12 @@ class ChartWidget(QWidget):
                 self._perf.count("layout_cache_hit")
                 return
             self._layout_key = key
-        content = self._content_rect()
+        component_rects = {}
+        content = self._content_rect(component_rects=component_rects)
         for c in self._coords:
             c.layout(content)
+        # 先确定可视窗口，避免首帧和流式刷新按旧坐标放点、再按新坐标画轴。
+        self._prepare_axes()
         for r in self._series:
             try:
                 r.layout(content)
@@ -1450,10 +1659,13 @@ class ChartWidget(QWidget):
             layout = getattr(comp, "layout", None)
             if callable(layout):
                 try:
-                    layout(content)
+                    layout(component_rects.get(id(comp), content))
                 except Exception as exc:
                     warn_once(f"component-layout:{comp.__class__.__name__}",
                               f"组件布局异常（{comp.__class__.__name__}）: {exc!r}")
+        # 鼠标静止时也要更新旧浮层。只在几何完成后取数，不能在绘制中再次请求重绘。
+        if self.tooltip.active:
+            self._resolve_tooltip(self.tooltip._pos)
         self._perf.add("layout_ms", time.perf_counter() - started)
 
     # ------------------------------------------------------------- Qt 事件
@@ -1482,13 +1694,11 @@ class ChartWidget(QWidget):
         enabled = self._preview_enabled()
         if vp is not None and getattr(vp, "supports_direct_resize", False):
             if self._resize_preview.active:
-                self._finish_resize_preview()
+                self._resize_preview.finish()
             self._resize_preview.cancel()
             self._preview_capturing = False
-            self._preview_animation = None
-            vp.setGeometry(self.rect())
             self._layout_all()
-            self.update()
+            vp._resize_from_owner(self.rect())
             return
         if self._preview_capturing:
             if vp is not None:
@@ -1501,18 +1711,13 @@ class ChartWidget(QWidget):
                 and has_content:
             self._preview_capturing = True
             try:
-                snapshot = vp.grab()
-                vp.setGeometry(self.rect())
-                started = self._resize_preview.begin(snapshot)
+                started = self._resize_preview.capture(vp, self.rect())
             finally:
                 self._preview_capturing = False
         elif vp is not None:
             vp.setGeometry(self.rect())
         if started:
-            self._preview_animation = (self.anim.is_running(), self.anim.t)
-            self.anim.stop()
-            for session in getattr(self, "_streams", []):
-                session.set_active(False)
+            self._sync_playback()
         elif enabled and self._resize_preview.active:
             self._resize_preview.touch()
         else:
@@ -1520,42 +1725,50 @@ class ChartWidget(QWidget):
         self.update()
 
     def _finish_resize_preview(self):
-        running, progress = self._preview_animation or (False, 1.0)
-        self._preview_animation = None
-        self.anim.set_progress(progress)
+        self._sync_playback()
         self._layout_all(force=True)
         self._static_key = None
         self._series_key = None
-        for session in getattr(self, "_streams", []):
-            session.set_active(self._ui_active)
-        if running:
-            self.anim.start()
-            self.anim.set_progress(progress)
         self.update()
 
+    def _sync_playback(self) -> None:
+        """缩放预览和页面停用可重叠，两个条件都解除后才恢复。"""
+        active = self._ui_active and not self._resize_preview.active
+        self._restoring_streams = active and self.anim._anim.state() == QVariantAnimation.Paused
+        try:
+            for session in getattr(self, "_streams", []):
+                session.set_active(active)
+        finally:
+            self._restoring_streams = False
+        self.anim._set_suspended(not active)
+        for renderer in self._series:
+            if isinstance(renderer, _AnimatedSeries):
+                renderer._on_visible_changed()
+        if getattr(self, "_timeline_timer", None) is not None:
+            for component in self._components:
+                sync = getattr(component, "_sync_timeline_timer", None)
+                if callable(sync):
+                    sync()
+
     def on_ui_deactivated(self) -> None:
+        # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。
+        if not self._ui_active:
+            return
         self._ui_active = False
-        self._animation_was_running = self.anim.is_running()
-        self._animation_progress = self.anim.t
-        if self._animation_was_running:
-            self.anim._anim.pause()
-        for session in getattr(self, "_streams", []):
-            session.set_active(False)
+        self._viewport._draw_times.clear()
+        self.tooltip.hide()
         self._resize_preview.cancel()
-        self._preview_animation = None
+        self._sync_playback()
 
     def on_ui_activated(self) -> None:
+        if self.window().isMinimized():
+            self.on_ui_deactivated()
+            return
         self._ui_active = True
-        for session in getattr(self, "_streams", []):
-            session.set_active(True)
-        if self._animation_was_running:
-            if self.anim._anim.state() == QVariantAnimation.Paused:
-                self.anim._anim.resume()
-            else:
-                self.anim.start()
-            self.anim.set_progress(self._animation_progress)
-        self._animation_was_running = False
-        self._layout_all(force=True)
+        self._sync_playback()
+        # 子视口和父图显示时可能连续激活。流式恢复、换肤和数据更新会
+        # 使布局失效；尺寸、缩放及显隐由缓存键核对，动画仍逐帧计算。
+        self._layout_all()
         self.update()
 
     def hideEvent(self, event) -> None:
@@ -1570,6 +1783,11 @@ class ChartWidget(QWidget):
             vp.raise_()
         self.on_ui_activated()
 
+    def _retranslate(self) -> None:
+        # 日历轴与标线都依赖文案度量。保留 option、选区、流式缓存和动画。
+        self._label_revision += 1
+        self._on_theme_changed(None)
+
     def _on_theme_changed(self, _mode) -> None:
         if self._resize_preview.active:
             self._resize_preview.finish()
@@ -1581,6 +1799,7 @@ class ChartWidget(QWidget):
         self._series_key = None
         self._series_pixmap_cache = None
         self._paint_only_dirty = False
+        self._sync_minimum_height()
         self.update()
 
     def invalidate_all_caches(self) -> None:
@@ -1610,7 +1829,7 @@ class ChartWidget(QWidget):
         get_api = getattr(viewport, "rhi_api", None)
         api = get_api() if callable(get_api) else "software"
         info = {
-            "points": max((len(r._points) for r in self._series), default=0),
+            "points": 0,
             "series": len(self._series),
             "cpu_ms": None,
             "gpu_ms": None,
@@ -1619,7 +1838,7 @@ class ChartWidget(QWidget):
             "rhi": api,
             "budget_ms": 1000.0 / 90.0,
             "ok": False,
-            "overload": self.overload_limited(),
+            "overload": False,
         }
         image = QImage(max(1, self.width()), max(1, self.height()),
                        QImage.Format.Format_RGB32)
@@ -1637,6 +1856,10 @@ class ChartWidget(QWidget):
             elapsed = (time.perf_counter() - started) * 1000.0
             if index > 0:
                 best = elapsed if best is None else min(best, elapsed)
+        # 以当前尺寸最终布局为准，避免把上次窗口尺寸或空兼容点列计入结果。
+        info["points"] = max((_screen_point_count(r) for r in self._series if r.visible),
+                             default=0)
+        info["overload"] = self.overload_limited()
         info["cpu_ms"] = best
         info["ok"] = bool(best is not None and best <= info["budget_ms"])
         return info
@@ -1646,9 +1869,7 @@ class ChartWidget(QWidget):
         if rectangle.isNull():
             return pixmap
         dpr = self.devicePixelRatioF()
-        x, y, width, height = rectangle.getRect()
-        return pixmap.copy(QRect(round(x * dpr), round(y * dpr),
-                                 round(width * dpr), round(height * dpr)))
+        return pixmap.copy(QRect(rectangle.topLeft() * dpr, rectangle.size() * dpr))
 
     def paintEvent(self, event) -> None:
         """父控件只铺底色，完整内容由重合的子视口绘制，避免整窗更新时画两遍。"""
@@ -1685,6 +1906,7 @@ class ChartWidget(QWidget):
         if pixmap is not None:
             p.drawPixmap(0, 0, pixmap)
         else:
+            p.fillRect(self.rect(), QColor(T("color.bg.base")))
             self._paint_static_prefix(p)
         self._paint_dynamic(p)
 
@@ -1694,7 +1916,7 @@ class ChartWidget(QWidget):
             if not renderer.visible:
                 continue
             try:
-                if len(renderer._points) > _MAX_GEOMETRY_POINTS:
+                if _screen_point_count(renderer) > _MAX_GEOMETRY_POINTS:
                     return True
             except (AttributeError, TypeError):
                 continue
@@ -1707,10 +1929,7 @@ class ChartWidget(QWidget):
         p.drawText(
             self.rect().adjusted(24, 24, -24, -24),
             Qt.AlignCenter | Qt.TextWordWrap,
-            f"已暂停绘制：单系列几何点数超过 {_MAX_GEOMETRY_POINTS:,}。\n"
-            f"请去掉 ``sampling: None`` 之类的设置——引擎默认按视口像素宽"
-            f"逐桶保留极值，逐像素列极值与全量直绘一致，画质不变而单帧回到"
-            f"毫秒级。")
+            tr(self, "chart.overload", limit=_MAX_GEOMETRY_POINTS))
 
     def _paint_dynamic(self, p: QPainter) -> None:
         """动态层 + 覆盖层：系列与组件 → tooltip。
@@ -1799,7 +2018,7 @@ class ChartWidget(QWidget):
         if w <= 0 or h <= 0:
             return None
         try:
-            pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
+            pm = QPixmap(self.size() * dpr)
             pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             p2 = QPainter(pm)
@@ -1828,17 +2047,10 @@ class ChartWidget(QWidget):
 
     # ------------------------------------------------------------ 静态层缓存
     def _static_layer_key(self):
-        """静态层缓存键：**轴的解析结果** / 视口尺寸 / 主题 / 系列显隐。
+        """按配置版本、轴解析结果、视口尺寸、主题和显隐状态复用静态层。
 
-        为什么不用 ``_opt_version``：那个版本号在**每次数据更新时都会自增**，
-        于是每帧都判定「静态层失效」并重建整幅位图——实测 1400x500 / DPR 1.5
-        下重建一次 8.15 ms，而静态前缀（底色、坐标轴、网格、刻度文字、图例、
-        标题）**与数据值根本无关**。流式入图每帧都在改数据，这笔开销纯属浪费。
-
-        改用「轴解析结果」作键：轴的种类/名称/范围与刻度值一变，键就变，静态
-        层照旧重建；纯数据更新（轴范围未变）则命中缓存。刻度值本身就是静态层
-        画的东西，所以以它为键不会漏掉任何可见变化；``_data_extent_version``
-        在轴范围重算时自增，覆盖「刻度恰好不变但范围变了」的边界情形。
+        全量设置与合并配置会递增版本，即使刻度不变也要更新标题、图例和网格。
+        流式入口保留版本，轴范围与刻度稳定时仍可复用同一张位图。
         """
         try:
             theme = ThemeManager.instance().mode
@@ -1846,6 +2058,8 @@ class ChartWidget(QWidget):
             theme = None
         axes = []
         for c in self._coords:
+            if isinstance(c, SingleAxisCoord):
+                axes.append((c.line_y, c.label_y))
             for ax in (getattr(c, "x_axis", None), getattr(c, "y_axis", None),
                        getattr(c, "angle_axis", None),
                        getattr(c, "radius_axis", None),
@@ -1868,9 +2082,8 @@ class ChartWidget(QWidget):
         dz = tuple((getattr(c, "start", 0.0), getattr(c, "end", 100.0))
                    for c in self._components
                    if getattr(c, "option_key", "") == "dataZoom")
-        return (self.width(), self.height(), theme, sel, dz, tuple(axes),
-                tuple(getattr(c, "data_extent_version", 0)
-                      for c in self._coords))
+        return (self._opt_version, self.width(), self.height(), theme, sel, dz,
+                tuple(axes), self._label_revision)
 
     def invalidate_static_layer(self) -> None:
         """使静态层缓存失效（option / 尺寸 / 主题变化时调用）。"""
@@ -1908,8 +2121,11 @@ class ChartWidget(QWidget):
         if w <= 0 or h <= 0:
             return None
         try:
-            pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
+            # QSize 与 QWidget.grab 在半像素处采用相同的舍入方式。
+            pm = QPixmap(self.size() * dpr)
             pm.setDevicePixelRatio(dpr)
+            # 先填满物理像素，避免抗锯齿填充逻辑矩形时最末一列或一行只覆盖一部分。
+            pm.fill(QColor(T("color.bg.base")))
             p2 = QPainter(pm)
             try:
                 self._paint_static_prefix(p2)
@@ -1928,14 +2144,13 @@ class ChartWidget(QWidget):
         return pm
 
     def _paint_static_prefix(self, p: QPainter) -> None:
-        """静态前缀：底色 + 坐标轴/网格 + 图例 + 标题。
+        """在已铺好底色的设备上绘制坐标轴、网格、图例和标题。
 
         调用方需已设置好抗锯齿（缓存路径在自己构造的 QPainter 上设置，
         直接绘制路径由 ``_paint_contents`` 设置）。
         """
         if not p.testRenderHint(QPainter.Antialiasing):
             p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor(T("color.bg.base")))
         self._layout_all()
         for c in self._coords:
             c.paint_axes(p)
@@ -1944,6 +2159,15 @@ class ChartWidget(QWidget):
         self.title.paint(p, title_rect)
 
     # -- 鼠标：legend 点击 / tooltip 跟随 / C4 组件钩子 --------------------
+    def wheelEvent(self, event) -> None:
+        """视口和父控件只把滚轮交给当前配置中的组件。"""
+        for comp in self._components:
+            hook = getattr(comp, "on_wheel", None)
+            if callable(hook) and hook(event):
+                event.accept()
+                return
+        super().wheelEvent(event)
+
     def mousePressEvent(self, event) -> None:
         pos = event.position()
         for comp in self._components:
@@ -1984,16 +2208,18 @@ class ChartWidget(QWidget):
 
     # -- tooltip 聚合 ------------------------------------------------------
     def _update_tooltip(self, pos: QPointF) -> None:
-        if not self.tooltip.shown or not self._series:
-            if self.tooltip.active:
-                self.tooltip.hide()
-                self.update()
+        if not self.tooltip.active and (not self.tooltip.shown or not self._series):
             return
-        if self.tooltip.trigger == "axis":
+        self._resolve_tooltip(pos)
+        self.update()
+
+    def _resolve_tooltip(self, pos: QPointF) -> None:
+        if not self.tooltip.shown or not self._series:
+            self.tooltip.hide()
+        elif self.tooltip.trigger == "axis":
             self._tooltip_axis(pos)
         else:
             self._tooltip_item(pos)
-        self.update()
 
     def _tooltip_item(self, pos: QPointF) -> None:
         for r in reversed(self._series):
@@ -2013,29 +2239,46 @@ class ChartWidget(QWidget):
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         coord = self.primary_coord()
+        if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
+            self.tooltip.hide()
+            return
+        horizontal = isinstance(coord, GridCoord) and coord._horizontal_bars
         lines = []
         marker = None
         anchor = None
         if coord is not None:
             try:
-                anchor = coord.invert_x(pos)
+                if horizontal:
+                    anchor = coord.y_axis.invert(pos.y(), coord.plot.top(), coord.plot.bottom())
+                else:
+                    anchor = coord.invert_x(pos)
             except Exception:
                 anchor = None
         if anchor is not None:
             idx = int(anchor) if isinstance(anchor, (int, float)) else anchor
+            numeric = isinstance(coord, GridCoord) and not horizontal and coord.x_axis.type == "value"
+            candidates = []
             for r in self._series:
-                if not r.visible:
+                if not r.visible or self.coord_for(r.opt) is not coord:
                     continue
                 info = None
                 try:
-                    info = r.value_at_index(idx)
+                    lookup = getattr(r, "_nearest_value", None) if numeric else None
+                    info = lookup(coord, anchor) if lookup else r.value_at_index(idx)
                 except Exception:
                     info = None
                 if info:
-                    lines.append((r.color(), str(info.get("series") or r.name),
-                                  format_value(info.get("value"))))
-                    if marker is None and info.get("pos") is not None:
-                        marker = info["pos"]
+                    candidates.append((r, info))
+            # 不同采样频率的系列只合并同一横坐标上的值，避免把邻近时刻误认成同步。
+            xs = [info["x"] for _, info in candidates if numeric and isinstance(info.get("x"), Real)]
+            selected = min(xs, key=lambda x: (abs(x - anchor), x)) if xs else None
+            for r, info in candidates:
+                if selected is not None and "x" in info and info["x"] != selected:
+                    continue
+                lines.append((r.color(), str(info.get("series") or r.name),
+                              format_value(info.get("value"))))
+                if marker is None and info.get("pos") is not None:
+                    marker = info["pos"]
         else:
             # 坐标系不支持反查：退化为 item 模式
             self._tooltip_item(pos)
@@ -2045,8 +2288,9 @@ class ChartWidget(QWidget):
             self._tooltip_item(pos)
             return
         title = None
-        if isinstance(coord, GridCoord) and coord.x_axis.type == "category":
-            cats = coord.x_axis.categories
+        if isinstance(coord, GridCoord):
+            axis = coord.y_axis if horizontal else coord.x_axis
+            cats = axis.categories if axis.type == "category" else []
             if isinstance(idx, int) and 0 <= idx < len(cats):
                 title = cats[idx]
         if title:

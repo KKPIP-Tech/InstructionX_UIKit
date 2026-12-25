@@ -66,6 +66,16 @@ SOFTWARE.
 - 用途：`QCanvasPainterWidget`、`QCanvasPainter`、`QCanvasPath` 与 QRhi 原生图元绘制，用于替代真实窗口中逐帧 QPainter 全帧快照。
 - 内部依赖：Qt 该模块使用 NanoVG；Qt 官方第三方清单见 <https://doc.qt.io/qt-6/licenses-used-in-qt.html>。本项目不单独引入 NanoVG 包。
 
+### 3.1 折线原型与仪表回波的离线着色器工具
+
+折线与回波投影着色器由本项目编写，使用已安装的 PySide6 6.11.1 附带的 `qsb` 离线生成
+可跨后端读取的包。[Qt Shader Tools 的许可说明](https://doc.qt.io/qt-6.11/qtshadertools-index.html)
+列明命令行工具可使用 GPLv3。项目采用该开源版本，不分发工具本体。
+只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）、`python tools/build_line_shaders.py echo`（雷达及共用顶点着色器）或 `python tools/build_line_shaders.py sonar`（声呐片段着色器）。
+运行时由 [Qt GUI](https://doc.qt.io/qt-6.11/qtgui-index.html) 的 QShader、
+QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
+读取已编译资源，不要求安装编译工具或新增 Python 依赖。
+
 ## 4. 测量工具（不随包分发）
 
 - 项目：Intel PresentMon
@@ -75,7 +85,39 @@ SOFTWARE.
 - 完整性：发布 SHA-256 为 `b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af`，本地文件哈希一致，签名者为 Intel Corporation。
 - 权限说明：ETW 需要管理权限或 Performance Log Users 组权限；当前未获权限，未提权，未将 PresentMon 结果用于验收。
 
-## 5. 维护约定
+## 5. MiSans Global 字体
+
+**本软件使用了 MiSans 字体。** MiSans Global 由小米主导，联合蒙纳、汉仪共同制作。许可方为小米科技有限责任公司。
+
+- 请查阅[官方下载页及《MiSans 字体知识产权许可协议》](https://hyperos.mi.com/font/zh/download/)和[官方 FAQ](https://hyperos.mi.com/font/zh/faq/)。字体采用小米的独立许可，项目源代码的 GPL 授权不覆盖字体文件。
+- 官方允许免费商用和在软件内嵌入。使用时须在软件中明确标注使用了 MiSans 字体。请勿改编或二次开发字库，亦不得把字库或其组件单独分发、转授权或出售。具体权利与义务以小米的协议为准。
+- UIKit 的应用资源 `InstructionX_UIKit/resources/uikit.rcc` 嵌入简体主字库、Latin、TC、Tibetan、Arabic、Devanagari、Gurmukhi、Gujarati、Thai、Lao、Myanmar、Khmer 的完整可变字体及 L3 生僻字常规字重。字形、字重轴、字体内部名称及版权信息均保持原样。完整包中重复的静态导出格式不重复嵌入。
+- 本次使用的原始文件为官网下载的 `MiSans_Global_ALL.zip`，SHA-256 为 `2322a01e3138661a3d76980cfd8167f704bbea60445df94a00c79d3d6ae85b57`。已取得同版官方完整包的维护者可在仓库根目录运行 `python tools/build_misans.py <压缩包路径>`，使用 PySide6 随附的 Qt 资源编译器重建并逐个核验。请勿将原始压缩包或解压出的字库提交到仓库。
+
+## 6. Demo 地理数据
+
+[美国人口普查局 2022 年加州统计区边界](https://catalog.data.gov/dataset/2022-cartographic-boundary-file-shp-current-county-subdivision-for-california-1-500000)的公开数据许可为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。使用该局 [CitySDK 发布的 GeoJSON](https://github.com/uscensusbureau/citysdk/blob/master/v2/GeoJSON/500k/2022/06/county-subdivision.json) 中的旧金山湾局部，原始文件 SHA-256 为 `4bed173bcd64954137fa3a534921f625c7a107c6c19d772381c8aa96400c6a5c`。原始比例尺为 1∶500 000。
+
+- `demo/assets/sf_bay.json` 仅保留北纬 37.04 至 38.55 度、西经 123.20 至 121.55 度内的统计区名称和简化外环。裁剪后省略小于 0.000015 平方度的碎片，按 0.00085 度容差简化至五位小数，存储顺序为纬度、经度。轮廓可能存在细小缝隙，区域内部孔洞省略。
+- 示例图面仅用于演示显示、切换和拾取。连线、业务数值、运动与故障场景由 Demo 模拟。轮廓不能用于导航或测量，未附带真实航图、海图、设备输入或在线图源。
+- 图源与数据仅属于 Demo。UIKit 不内置底图、坐标样本或网络图源，不自动下载任何地理数据。实际图面及相关授权由集成方提供。地图示例范围仅限美国旧金山湾一带，排除中国全境及相关海域。
+
+地形演示从 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 的 [N37W123 高程块](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N37/N37W123.hgt.gz)中取样。压缩文件 SHA-256 为 `420e904f5d8f06edc19130b7cdee44fb04ad8b13ef518e73195ce70bb9930cad`。
+
+- [数据来源与致谢](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)包括 3DEP、GMTED2010、SRTM（U.S. Geological Survey）及 ETOPO1（NOAA/NESDIS/NCEI, U.S. Department of Commerce）。美国境内所用高程数据属于公有领域。
+- 示例只取北纬 37.4 至 38 度、西经 122.8 至 122 度。把原始 3601 × 3601 的大端有符号 16 位网格按从北到南的行序裁出 `[0:2160, 720:3600]`，每 72 × 72 格取最大米值，负值归零，得到 30 × 40 的粗网格。Demo 将其换算为相对模拟高度的英尺值，另行提供虚构的障碍、覆盖掩码与状态。数据已简化，禁止用于导航、避障或计算安全高度。
+
+合成视景与平视显示使用同一高程块的湾区局部八条剖面，均在 Demo 的 `scene_provider.py`。以第 470 行、第 1510 列为模拟相机参考点，向北按 405、289、200、132、70、40、23、13 格偏移值 d 取样。在列区间 [1510 − d, 1510 + d) 内每隔 max(1, d 整除 80) 列，取从第 470 − d 行起向南 max(1, d 整除 8) 行中的最大非负高程。示例只为演示视场与姿态变化，使用简化透视投影、模拟相机高度及配色，禁止用于实际飞行。
+
+等深线演示使用同一高程块的旧金山湾局部负高程。以零为起点，在第 468 至 588 行每 12 行取一次，从第 2112 列向东寻找负高程绝对值从大到小穿过 6、10、15 米的位置，线性插值后按行相连。另选 5 个网格值做数字标注。演示基准 `DEMO` 无海图基准含义，不能推导实际水深或安全界线。
+
+机场场面示例 `demo/instruments/airport_provider.py` 只保留美国旧金山国际机场（KSFO）的局部资料。
+
+- [OurAirports 数据说明](https://ourairports.com/data/)明确采用公有领域授权。取 [KSFO 四条跑道](https://ourairports.com/airports/KSFO/runways.html)的端点、编号、宽度和长度，来源记录 240769 至 240772。跑道以示意线绘制。
+- [FAA AIS 滑行道](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/AM_Taxiway/FeatureServer/0)与[停机坪](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/AM_Apron/FeatureServer/0)为公开使用数据，来源为 Federal Aviation Administration, Air Traffic Organization, Mission Support Services, Aeronautical Information Services。参阅 [FAA 数据声明](https://adds-faa.opendata.arcgis.com/pages/adds-data-disclaimer)。
+- 在 2026-12-24 查询上述图层的 `FAA_ID='SFO'` 子集，采用 EPSG:4326。GeoJSON 原始响应的 SHA-256 分别为 `d391c2911747797dc6f715cca0fe520140a03df2586d3038424658d05439a856` 和 `c31fffa054f82a1e6ef36294a67904a512cfc0f0591b5968d19f656ee5031b3c`。仅取九段滑行道和四块停机坪外环，省略近邻顶点，坐标取六位小数。片段后缀为本页检查序号。模拟定位和演示周期不代表机场实况，资料过期且不完整，禁止用于导航或地面运行。
+
+## 7. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。
 - 若第三方资产要求保留版权声明，必须同时保留其完整许可证文本。

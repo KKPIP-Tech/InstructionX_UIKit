@@ -108,11 +108,9 @@ QT_QPA_PLATFORM=offscreen python tools/smoke_click.py                        # �
 具体约定：
 
 - 组件内部**不要**再套一层带边框的容器；需要分区时用 `spacing` + 底色。
-- 阴影只用于浮层（Dialog / Drawer），**普通控件禁用**。
-- **半透明弹出窗（`WA_TranslucentBackground`）默认不画投影，改用 1px 描边承担层次。**
-  投影要在窗口边缘留一圈不同 alpha 的过渡带，真机合成器如何处理这圈 alpha
-  无法在离屏环境保证（Windows 上实测表现为卡体外一圈矩形色块）。Popover 已按此
-  改造并移除投影。**新增透明弹出窗一律照此办理**，不要引入半透明过渡。
+- 组件常驻阴影限于浮层。Dialog 用 `shadow.lg`，Drawer、Tour 气泡和 Popover 用 `shadow.md`。普通控件维持扁平样式。
+- 新增半透明弹出窗默认用 1px 描边。Popover 保留描边，默认沿卡片与箭头的合并轮廓绘制柔影，可用 `set_shadow(None)` 关闭。
+  自绘浮层只处理轮廓的透明度，禁用系统重复投影，外边界必须透明。需核验亮暗主题、分数缩放和原生桌面合成，防止出现矩形底色或黑框。
 - 透明弹出窗必须同时设 `WA_TranslucentBackground` **和** `WA_NoSystemBackground`，
   只设前者时 Qt 仍会用系统背景刷子把整个窗口矩形填成不透明色。
 - 边框统一 `border`（1px），不要用 `border.strong` 画常规分隔。
