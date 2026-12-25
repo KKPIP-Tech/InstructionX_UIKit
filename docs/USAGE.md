@@ -5603,3 +5603,7 @@ navigator.set_document(track.points)
 ```
 
 每次读取只保留一个请求，校验平台编解码器及微秒精度的展示时间戳，定位失败不替换为相邻帧。切页调用 `cancel()`，换源先断开自己的连接再 `close()`。Qt Multimedia 通过无路径内存设备仅播放图像，支持能力随平台而异。实际核对过 H.264、MPEG-4 Part 2、Motion JPEG 三种编码的本地样本。颜色用 Qt 的源色彩信息转换为 RGB8，保留来源色彩描述，拒绝 HDR 和方向变换，默认关闭定量用途。解码副本抹去常见用户元数据盒、处理程序和编码器名称，原始文件不变。这不保证去标识，宿主仍须审核输入、画面和系统日志。
+
+#### DICOM 视频与超声局部标尺
+
+使用 `open_dicom_video(dataset, token, revision=revision)` 得到同一套视频轨道与帧号，可交给 `VideoFrameReader`。读取超声多帧和视频内镜中单片、本地单轨 MP4 的窄子集。按 [DICOM PS3.5 A.4.6](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.6.html)、[A.4.7](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.7.html) 和 [A.4.9](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.9.html) 分别限制为 .102 的 H.264 High 4.1、.104 的 High 4.2、.107 的 HEVC Main 5.1。所用播放器须支持对应编码。核对尺寸、帧数、方像素、8 位 YBR_PARTIAL_420 和时基。兼容性只覆盖这些样本及字段，不提供码流规范认证。原始时基与媒体时钟有冲突时停止。区域标定保存在每帧的 `dimensions["regions"]`。宿主独立验证超声区域和用途后，才能传入 `verified_geometry=True`。跨界或多个区域相交时保留像素单位。定量探针和统计仍然关闭。
