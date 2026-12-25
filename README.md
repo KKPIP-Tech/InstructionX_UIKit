@@ -27,7 +27,7 @@ uv run --locked main.py
 <details>
 <summary>用 pip 安装或复用现有环境</summary>
 
-在仓库根目录激活 Python 3.14+ 虚拟环境后执行以下命令。
+CI 使用 `uv.lock` 锁定依赖。要复现相同环境，请用上面的 `uv run --locked`。以下 pip 命令按 `requirements.txt` 的兼容范围安装，可能选择更新的 PySide6 版本。请先激活 Python 3.14+ 虚拟环境。
 
 ```bash
 python -m pip install -r requirements.txt

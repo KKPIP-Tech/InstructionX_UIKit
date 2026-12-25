@@ -24,11 +24,14 @@
 
 ## 1. 安装
 
+在仓库根目录执行以下命令，按 `uv.lock` 安装与 CI 一致的依赖并核对实际加载的 Qt 版本。
+
 ```bash
-pip install -r requirements.txt
+uv sync --locked --no-install-project
+uv run --no-sync python tools/check_qt_lock.py
 ```
 
-`requirements.txt` 内容：
+`requirements.txt` 列出了兼容范围。直接执行 `python -m pip install -r requirements.txt` 时，pip 可以选择高于下限的版本。需要复现仓库的版本组合时请使用上面的 uv 命令。
 
 ```
 PySide6>=6.11.1
@@ -4195,13 +4198,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 ```powershell
 $env:QT_QPA_PLATFORM = "offscreen"
 $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
-.venv\Scripts\python.exe tools\run_test_wall.py --platform offscreen --font-dir "C:\Windows\Fonts"
-.venv\Scripts\python.exe tools\run_test_wall.py --pattern "test_core.py" --json
+uv sync --locked --no-install-project
+uv run --no-sync python tools/check_qt_lock.py
+uv run --no-sync python tools/run_test_wall.py --platform offscreen --font-dir "$env:QT_QPA_FONTDIR"
+uv run --no-sync python tools/run_test_wall.py --pattern "test_core.py" --json
 ```
 
 摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录传给子进程的 Qt 平台和字体目录。
 
-仓库的 `.github/workflows/test-matrix.yml` 在 Windows、Ubuntu 和 macOS 上执行静态审计与离屏测试墙。CI 只安装 `requirements.txt` 中已批准的开源依赖，不能替代真实窗口、原生输入、PresentMon 或 4K 性能门禁。
+`.github/workflows/test-matrix.yml` 在 Ubuntu 上执行静态审计，并在 Windows、Ubuntu 和 macOS 上运行测试墙。四个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
