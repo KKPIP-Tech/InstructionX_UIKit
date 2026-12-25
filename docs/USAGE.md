@@ -5542,3 +5542,7 @@ model.set_document(token, events)
 `path_changed` 发出包含新路径的定位快照，`position_changed` 和 `locate_requested` 传递来源、修订、零基序号、弧长、世界点、连续索引和最近体素。外部用 `set_path` 替换同源新修订，或用 `locate_world(world, ref=ref, revision=rev)` 反向定位。无解时 `position()` 返回 None，界面关闭定位。选中路径编辑后拖动控制点或用方向键选点、Ctrl 加方向键微移。其他模式用方向键、Home、End、滚轮、展开图、滑轨或截面定位。F6 遍历操作，回车执行，Esc 退出编辑。只读模式保留浏览和定位。
 
 手册可读取授权的 DICOM 目录或使用[本地扫描](../THIRD-PARTY.md#medical-data)。示例路径仅演示几何关系。
+
+#### 曲面重建的本机预览
+
+按[第三方贡献中的下载与校验说明](../THIRD-PARTY.md#medical-data)放置 DentVoxel v5 的 `img0001.nii.gz`，在「曲面重建视口」中选择「牙科 CBCT」。示例只读这一份已核验文件，保留原分辨率。按原图定位时把最近体素发送给三平面视口，关闭弹窗后可继续编辑路径。
