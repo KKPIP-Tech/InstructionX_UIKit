@@ -238,3 +238,11 @@ from .nrrd import (
 __all__ += [
     "read_nrrd",
 ]
+
+from .metaimage import (
+    read_metaimage,
+)
+
+__all__ += [
+    "read_metaimage",
+]
