@@ -40,6 +40,7 @@ ENTRIES = {
     "X03": ("Hl7MessageView", "hl7", ""),
     "X04": ("FhirResourceView", "fhir", ""),
     "X05": ("Wst846MessageView", "wst", ""),
+    "X06": ("VendorFieldView", "vendor", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

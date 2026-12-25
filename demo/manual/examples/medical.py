@@ -4719,3 +4719,82 @@ def medical_wst(parent=None, *, root=None):
 
     return _file_example(parent,Wst846MessageView,load,apply,prompt="选择第 3 册 XML",
                          sample=_mimic(root,tables=("transfers",)))
+
+
+def medical_vendor(parent=None, *,root=None):
+    """逐列查看已授权值、单位和显示字段的对应关系，左右选区同步。
+
+    可按字段筛选，切换全部、已映射与未映射。点击撤销会移除当前对照，再按读取示例重新授权。
+
+    公开 BIDMC 原始表只提供数据，时间映射到毫秒和未映射列由 Demo 设定。也可打开相同列名的本地 CSV。
+    """
+    from hashlib import sha256
+    from pathlib import Path
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import (
+        SourceSet, FieldTree, VendorIdentity, VendorRule, VendorDictionary, VendorFieldView,
+        DocumentRef, vendor_fields,
+    )
+
+    directory="data/medical/bidmc/1.0.0/bidmc_csv"
+    path=(Path.cwd() if root is None else Path(root)).resolve()/directory/"bidmc_01_Numerics.csv"
+
+    def original(cancel):
+        if path.resolve()!=path or path.stat().st_size!=7644:
+            raise ValueError
+        raw=SourceSet.local(path).read(cancel=cancel)
+        if sha256(raw).hexdigest()!="27d43794cf2e7150db10e8bfe61d2bfdb26873a8f1629ffc5fbee5c9a4eb6ef5":
+            raise ValueError
+        return SourceSet({"n":raw})
+
+    def load(source,token,cancel):
+        if source.size()>2<<20:
+            raise ValueError
+        schema=("Time [s]","HR","PULSE","RESP","SpO2")
+        units=("s","bpm","bpm","次/分","%")
+        raw=source.read(cancel=cancel)
+        lines=raw.splitlines(keepends=True)
+        if tuple(key.strip() for key in lines[0].decode("utf-8-sig").split(","))!=schema:
+            raise ValueError
+        ident=VendorIdentity("demo","BIDMC CSV" if token.source_id!="manual" else "CSV","Demo","1")
+        table=VendorDictionary(ident,"Demo 1.0",(
+            VendorRule(schema[0],"sample.time",units[0],"ms",scale="1000"),
+            VendorRule(schema[1],"display.hr",units[1]),
+            VendorRule(schema[2],"display.pulse",units[2]),
+            VendorRule(schema[4],"display.spo2",units[4]),
+        ))
+        pos,rows=len(lines[0]),[]
+        for n,line in enumerate(lines[1:]):
+            if n%64==0:
+                cancel.check()
+            values=line.rstrip(b"\r\n").split(b",")
+            if len(values)!=len(schema) or n>=10000 or any(len(v)>128 for v in values):
+                raise ValueError
+            offset=pos
+            for k,v,u in zip(schema,values,units):
+                rows.append(FieldTree(k,v.decode("ascii"),span=(offset,offset+len(v)),metadata={"unit":u}))
+                offset+=len(v)+1
+            pos+=len(line)
+        tree=FieldTree("csv",children=tuple(rows))
+        return vendor_fields(tree,DocumentRef(token,"table"),ident,dictionary=table,reveal=schema,cancel=cancel)
+
+    def apply(view,data):
+        if data is None:
+            view.revoke()
+            return
+        generation=view.authorize(data.ref.token,data.revision)
+        view.set_document(data,generation=generation,selected="15" if len(data.rows)>15 else "0")
+        return f"{len(data.rows)} 个字段，映射规则由 Demo 定义，未授权复制。"
+
+    sample=dict(key="bidmc",load=original,path=path,directory=directory,name=path.name,
+                caption="Pimentel 等，IEEE TBME  ·  PhysioNet BIDMC v1.0.0  ·  ODC-By",
+                url="https://physionet.org/content/bidmc/1.0.0/bidmc_csv/#files")
+    page=_file_example(parent,VendorFieldView,load,apply,prompt="打开同格式 CSV",sample=sample)
+    cancel_button=Button("撤销",parent=page)
+    def revoke():
+        page.stop()
+        page.view.revoke()
+        page.status.setText("已撤销，重新选择数据可再次查看。")
+    cancel_button.clicked.connect(revoke)
+    page.layout().itemAt(1).layout().addWidget(cancel_button)
+    return page
