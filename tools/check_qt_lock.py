@@ -3,6 +3,7 @@
 
 from importlib.metadata import version
 from pathlib import Path
+import sys
 import tomllib
 
 
@@ -41,4 +42,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Windows 执行器把输出重定向到日志管道时可能使用西文代码页。
+    sys.stdout.reconfigure(encoding="utf-8")
     raise SystemExit(main())
