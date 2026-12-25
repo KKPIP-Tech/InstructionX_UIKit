@@ -2870,10 +2870,17 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 原始数据由 PhysioNet 提供。请阅读[论文、数据版本、发布平台和许可](../THIRD-PARTY.md#medical-data)。医疗数据仅供本地开发验证。实际应用由开发者提供授权数据并负责业务处理。
 
-影像示例可选用 Bettinelli 等在 *Scientific Data* (2022) 发表的 ImSURE 各向异性体模。详见[论文、数据 DOI、许可与文件摘要](../THIRD-PARTY.md#medical-data)。
+**鲨鱼全身 CT**　从 [Springer Nature Figshare](https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438) 下载 `RMNH.PISC.34025 Halaelurus boesemani.zip`，原名放入 `data/medical/shark/v1/`，无需解压。属 Kamminga 等发表于 *Scientific Data* (2017) 的公开扫描，数据使用 CC0。见[具体标本来源、层数说明和校验值](../THIRD-PARTY.md#medical-data)。
+
+1. 搜索「鲨鱼」或 `VolumeView`，在下拉框选择「鲨鱼全身 CT」。两个原包都存在时优先加载鲨鱼，只有体模时直接展示体模。只在点击「下载页」时使用系统浏览器。
+2. 三维体绘制初始展示全身侧面。拖动旋转，切换 MIP 查看高密度结构，勾选裁剪盒可调整三个轴的截取位置。「复位」恢复全身视角。多平面重建的右下区提供全身投影。
+3. 二维视口从空间顺序的第 50 层打开。滚轮或底部滑块可浏览全部 529 层，每层 512 × 512，体素间距为 0.39 × 0.39 × 0.50 mm。显示方向指扫描参考系。完整性按实际 DICOM 文件、不同实例及连续空间位置交叉检查。原包说明中的 531 与实际 `.dcm` 数量有出入。
+4. 自选数据由开发者负责授权和处理。切换数据时清空旧帧和交互状态，旧任务返回的结果会丢弃。项目不提交数据文件。
+
+影像示例还可选用 Bettinelli 等在 *Scientific Data* (2022) 发表的 ImSURE 各向异性体模。详见[论文、数据 DOI、许可与文件摘要](../THIRD-PARTY.md#medical-data)。
 
 1. 从 [Figshare 发布页](https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222) 下载 v1 原始 `ImSURE_Anisotropic_Phantom.zip`，原样放入 `data/medical/imsure/v1/`。无需解压。
-2. 搜索 `ImSURE` 进入二维影像视口，或进入序列、DICOM 元素、调窗、方向、标注、重建、十字线或体绘制条目。首次显示会核验本地包，后续可点击「读取示例」。影像初始为第 146 层，重建视图初始定位在三个切面均含体模的位置。体模中有保留为零值的背景。
+2. 搜索 `ImSURE` 进入二维影像视口并选择「ImSURE 体模」，或进入序列、DICOM 元素、调窗、方向、标注、重建、十字线或体绘制条目。首次显示会核验本地包，后续可点击「读取示例」。此体模初始为第 146 层，重建视图初始定位在三个切面均含体模的位置。体模中有保留为零值的背景。
 3. 「下载页」仅在点击时打开外部浏览器。没有本地文件时可直接选择其他获授权的数据，状态栏会标明「自选文件」。整套体数据预览使用 QRhi 设备，离屏软件环境可用小体进行验证。
 4. 发布时排除整个 `data/` 目录，勿把下载文件、解压结果或带内容的截图纳入代码包。
 

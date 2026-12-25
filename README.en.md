@@ -132,7 +132,7 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
 - **[Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表)** · Switch between live flight, marine, radar and sonar previews on the category page. Search for `B01` or `B02` to pause the simulation and compare the six-pack with the primary flight display at the same instant. Choose **完整脚本** (full script) to copy a standalone example with the same live inputs. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
-- **[Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo)** · Search for `HIS` or `PTB-XL`. Download the two public files and click **重新读取** (reload) to switch ECG leads and time ranges. The repository includes no medical data.
+- **[Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo)** · Search for `VolumeView` for the whole-body shark CT or `PTB-XL` for ECG leads and time ranges. Download the original files for offline previews. The repository includes no medical data.
 - **[Charts](docs/USAGE.md#71-快速上手)** · Explore 27 examples covering 21 series types. Configure the chart with `set_option` and use [`chart.stream()`](docs/USAGE.md#83-实时数据接入) for continuous input.
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).
@@ -171,7 +171,7 @@ InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`
 
 ## Acknowledgements
 
-ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet and ImSURE Anisotropic Phantom v1 on Figshare. The intraoral example uses the original jaw scans on Zenodo. See the [papers, dataset citations and CC BY 4.0 licenses](THIRD-PARTY.md#medical-data).
+ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The intraoral example uses the original jaw scans on Zenodo. See the [papers, dataset citations and CC0 and CC BY 4.0 terms](THIRD-PARTY.md#medical-data).
 
 **This software uses the MiSans font.** [MiSans Global](https://hyperos.mi.com/font/zh/), the default UI font, was created by Xiaomi with Monotype and Hanyi. It is covered by [Xiaomi’s separate license](https://hyperos.mi.com/font/zh/download/). Include `InstructionX_UIKit/resources/uikit.rcc` when packaging your application and display `InstructionX_UIKit.MISANS_NOTICE` in its third-party notices. See the [font attribution notes](THIRD-PARTY.md#5-misans-global-字体).
 

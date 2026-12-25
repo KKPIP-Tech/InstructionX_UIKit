@@ -116,8 +116,9 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._dicom_image).rstrip()
         if self.build.__module__ == medical.__name__ and "_dicom_volume" in code:
             code += "\n\n\n" + getsource(medical._dicom_volume).rstrip()
-        if self.build.__module__ == medical.__name__ and "_imsure" in code:
-            code += "\n\n\n" + getsource(medical._imsure).rstrip()
+        if self.build.__module__ == medical.__name__ and "_ct_samples" in code:
+            for helper in (medical._ct_samples, medical._imsure, medical._ct_archive):
+                code += "\n\n\n" + getsource(helper).rstrip()
         if self.build.__module__ == medical.__name__ and "_scan_files" in code:
             code += "\n\n\n" + getsource(medical._scan_files).rstrip()
         if self.build.__module__ == medical.__name__ and "_tanner" in code:
