@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、271 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、272 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5534,3 +5534,11 @@ model.set_document(token, events)
 #### ArchPath 曲面展开的坐标契约
 
 用 `ArchPath(volume.ref, points, up, revision)` 指定同一平面内有序的 2 至 256 个世界坐标、展开图的上方向和路径修订号。坐标及长度与体数据的已校准几何同单位。`sample(s)` 返回弧长中心与横断面横轴，`world(s, elevation, offset)` 映射回原空间。`locate(world)` 只接受展开中心面上的点；指定 `max_offset` 后在给定截面半宽内求逆，返回弧长、高度和偏移。多解、退折、重复点、交叉、非共面和越界会报告 `MedicalError`。`moved(index, point)` 生成下一修订，不改写历史路径。
+
+#### CurvedReformatView 三视区联动
+
+以 `view.set_document(volume, path, fractions=positions, visible=count, height=height, span=width, thickness=thickness, projection=mode, window=(center, width_value))` 传入规则体和同来源路径。弧长比例从 0 到 1 严格递增，支持 1 到 4096 个截面，最多同时显示 16 个。高度、截面宽和采样厚度使用体几何的空间单位。投影为 `plane`（零厚度）、`mean`、`mip` 或 `minip`。厚层只定位到中心面，不把亮度极值解释为物理深度。医学取值、标定和原图联动均由宿主决定。
+
+`path_changed` 发出包含新路径的定位快照，`position_changed` 和 `locate_requested` 传递来源、修订、零基序号、弧长、世界点、连续索引和最近体素。外部用 `set_path` 替换同源新修订，或用 `locate_world(world, ref=ref, revision=rev)` 反向定位。无解时 `position()` 返回 None，界面关闭定位。选中路径编辑后拖动控制点或用方向键选点、Ctrl 加方向键微移。其他模式用方向键、Home、End、滚轮、展开图、滑轨或截面定位。F6 遍历操作，回车执行，Esc 退出编辑。只读模式保留浏览和定位。
+
+手册可读取授权的 DICOM 目录或使用[本地扫描](../THIRD-PARTY.md#medical-data)。示例路径仅演示几何关系。
