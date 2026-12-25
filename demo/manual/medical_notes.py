@@ -87,3 +87,8 @@ FIELDS = {
         "events": "按纳秒源时间标记的宿主事件。",
     },
 }
+
+
+NOTES["SignalCaliperLayer"] = {
+    "interval_changed": "返回两端原始样本、B−A 时差与幅值差、缺测原因、源代次和标注修订。",
+}
