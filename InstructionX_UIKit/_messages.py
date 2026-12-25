@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.imageWindow": ("窗宽窗位", "Window & level"),
+    "medical.originalRange": ("全范围", "Full range"),
+    "medical.manualRange": ("自定义", "Custom"),
+    "medical.imageHist": ("像素分布", "Histogram"),
+    "medical.imageDomain": ("输入范围 {low} – {high}", "Input {low} – {high}"),
+    "medical.imageWidth": ("窗宽 W", "Width W"),
+    "medical.imageLevel": ("窗位 L", "Level L"),
+    "medical.resetImage": ("恢复默认", "Restore default"),
+    "medical.noHistogram": ("没有有效像素", "No valid pixels"),
     "medical.slice": ("翻层", "Slice"),
     "medical.pan": ("平移", "Pan"),
     "medical.zoom": ("缩放", "Zoom"),
