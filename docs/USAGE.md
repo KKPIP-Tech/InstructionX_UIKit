@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、268 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、269 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5510,3 +5510,7 @@ model.set_document(token, events)
 #### FHIR R4 本地索引
 
 `medical.read_fhir(source, ref, format="json", targets=host_refs)` 也可指定 `format="xml"`。支持 R4（4.0.1）单资源或 Bundle。`resources`、`links` 按结构路径索引，`index.children(path)` 为零基有序路径，根为 `(0,)`。`index.named(path, field)` 获取重复项。`location(path)` 给出可用于宿主表行或报告项的来源、原始字节位置及修订。未知扩展仅保留，XHTML 叙述只显示原文。`trace(path, limit=32)` 有界遍历，无法定位、重名或外部目标均不跟随。此入口做结构查看，不替代一致性验证。参见 HL7 的 [JSON](https://hl7.org/fhir/R4/json.html)、[XML](https://hl7.org/fhir/R4/xml.html) 和 [资源引用](https://hl7.org/fhir/R4/references.html)。
+
+#### FhirResourceView · 资源和目标
+
+`view.set_document(document, selected=path)` 用左侧结构定位中间原文并在右侧预览。`select_path(path)` 和 `select_bytes(start, end)` 支持反查。`activate_reference()` 发出 `reference_requested`，只有本地唯一匹配会在组件内部定位。`field_selected` 内 `location.fields` 依次为资源路径、字段路径、原文字节范围。宿主可将 `location` 作为 `DisplayEvent.ref` 或 `ReportItem.original` 传给结果表或测量报告以回查来源。

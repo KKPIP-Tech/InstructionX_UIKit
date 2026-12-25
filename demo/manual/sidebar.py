@@ -54,6 +54,7 @@ _ALIASES = {
     "medical_bed": ("H05", "床位", "关联", "占用", "跳号",),
     "medical_web_parts": ("X02", "QIDO-RS", "WADO-RS", "STOW-RS", "分段", "回执", "帧",),
     "medical_hl7": ("X03", "ER7", "Z 段", "HL7 v2", "ORU", "ACK", "分量",),
+    "medical_fhir": ("X04", "R4", "Bundle", "JSON", "XML", "本地引用",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

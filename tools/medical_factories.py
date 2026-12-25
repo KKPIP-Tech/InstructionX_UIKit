@@ -38,6 +38,7 @@ ENTRIES = {
     "H05": ("BedTile", "bed", ""),
     "X02": ("DicomWebPartsView", "web_parts", ""),
     "X03": ("Hl7MessageView", "hl7", ""),
+    "X04": ("FhirResourceView", "fhir", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 
