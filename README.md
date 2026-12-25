@@ -132,7 +132,7 @@ app.exec()
 
 - **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
 - **[飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表)** · 打开分类首页，切换飞行、航行、雷达和声呐实时预览。搜索 `B01` 或 `B02`，暂停并切换六联表与主飞行显示，对照同一时刻的读数。选择「完整脚本」可复制含实时模拟的独立程序。搜索 `B03` 复现定位断流。搜索 `R03`、`R04` 可在船用雷达上试用目标层与量测工具。示例离线运行，地理图形仅取自[公开的旧金山湾局部数据](THIRD-PARTY.md#6-demo-地理数据)。实际图源和业务数据由应用提供。
-- **[医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo)** · 搜索 `HIS` 或 `PTB-XL`，查看十二导联心电记录的来源和下载方式。仓库不附带医疗数据。
+- **[医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo)** · 搜索 `HIS` 或 `PTB-XL`，按说明下载一对公开文件后点击「重新读取」，即可切换导联和时间段。仓库不附带医疗数据。
 - **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
 - **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
 - **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。

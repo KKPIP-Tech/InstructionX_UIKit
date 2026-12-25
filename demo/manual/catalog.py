@@ -61,7 +61,7 @@ _GROUPS = {
     "data_views": ("table-2-columns", "从列表到层级表格，筛选、编辑和检查结构化数据。"),
     "advanced": ("cube", "绘制图表和节点图，编辑文档、组合输入，跟踪任务与调用链。"),
     "flight_instruments": ("airplane", "实验性仪表。切换实时模拟，观察仪表联动、数据失效与离线回放。"),
-    "medical": ("healthcare", "实验性分类。查看公开心电数据的来源和下载方式。医疗数据由开发者提供，仅供开发验证。"),
+    "medical": ("healthcare", "实验性分类。查看公开心电数据的来源，用本地文件预览不同导联的波形。仅供开发验证。"),
     "layouts": ("layout-left", "按内容结构和可用宽度选择响应式布局。"),
     "anim_property": ("transition-right", "给现有控件添加入场、强调、过渡与交互反馈。"),
     "anim_painted": ("play", "组合加载指示、文字、滚动与卡片动效。"),
@@ -146,7 +146,7 @@ def related(key: str) -> tuple[Topic, ...]:
 
 
 _RELATED = {
-    "medical_sources": ("button", "i18n", "data_grid"),
+    "medical_sources": ("charts", "combo_box", "segmented"),
     "tokens": ("icon_library", "i18n", "basic_widgets"),
     "i18n": ("empty", "text_area", "dialog"),
     "icon_library": ("icon_button", "avatar", "tokens"),
