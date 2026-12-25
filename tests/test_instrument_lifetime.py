@@ -54,9 +54,17 @@ def check_surface_messages():
                 messages = []
                 surface.failed.connect(messages.append)
                 set_language(language, root=owner)
-                surface._fail()
+                surface.renderFailed.emit()
+                surface.renderFailed.emit()
                 surface._fail("重复信号")
-                assert messages == [translation_catalog(language)[full_key]], (key, messages)
+                catalog = translation_catalog(language)
+                assert messages == [catalog[full_key]], (key, messages)
+                if language == "en":
+                    template = "panel_fallback" if surface_type is PanelSurface else "viewport_fallback"
+                    log = catalog["instrument." + template].format(
+                        component=owner_type.__name__, reason=messages[0])
+                    assert messages[0] and messages[0] in log and owner_type.__name__ in log
+                    assert not any("\u4e00" <= char <= "\u9fff" for char in log), log
                 delete(surface)
             set_translations({full_key: "自定义目录"}, root=owner)
             for override, reason, expected in (
@@ -80,7 +88,7 @@ def check_surface_messages():
         messages = []
         surface.failed.connect(messages.append)
         set_language("en", root=host)
-        surface._fail()
+        surface.renderFailed.emit()
         assert messages == [translation_catalog("en")["instrument.echo_init_failed"]]
     finally:
         delete(host)
