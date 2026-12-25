@@ -5307,3 +5307,7 @@ if mapping.accepts(mesh, volume):
 #### DICOM SEG 与整网格统计
 
 `medical.read_seg(medical.read_dicom(source), token)` 读取小端未封装的二值、分数、8 或 16 位单色标签对象。`document.frames` 保留原文件帧号、空间层号与来源帧。`document.for_segment(number)` 取出 `Segmentation`，重叠段逐段读取，缺少逐帧定位或层序不规则时报错。`mask.samples` 是原始整数，不对标签做线性插值。`statistics(number)` 在整张源网格上统计，概率累计值不转写为物理体积。单层缺少厚度时无体积。其他格式也可通过 `Segmentation(grid, segments)` 传入同一模型。
+
+#### MaskEdits 局部编辑
+
+使用 `edits = medical.MaskEdits(mask)` 为单个分割对象创建独立工作副本。`edits.paint([(x,y,z)], segment, expected=edits.revision)` 校验源和编辑修订，返回携带原引用、半开边界、修改前后码值的 `MaskPatch`。二维掩膜的 z 固定为零。分数图用 `code` 指定原码值。`erase=True` 仅擦除该标签，`undo` 和 `redo` 也返回补丁。`snapshot()` 生成只读结果，不会写回原对象。默认工作集上限 512 MiB，历史上限 32 MiB 且不超过 128 项。
