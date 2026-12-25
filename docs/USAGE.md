@@ -5657,3 +5657,14 @@ with registry.open(source, choose=plugin_id) as session:
 `DeviceAccess` 绑定已核对的完整插件声明、`VendorIdentity` 与来源代次。声明的 `syntax` 为 UID，模型为 `dicom.pixels` 第 1 版，必须提供解码、映射和固件版本。宿主分别传入获准、验证过和后端支持的操作集合，至少包含 `read`、`decode` 和 `view`。`PixelLayout(bits, stored, high, signed, photometric, planar, multi_fragment)` 对应分配位、实际位、最高位、有符号性、颜色表示、平面布局与该帧是否多片。解码插件收到资源名、从零开始的帧号、已核对的片段字节范围和解码长度，返回保留原位域的小端字节，彩色为交错 RGB。每个数据集使用独立的解码器，序列的 `volume(codecs=...)` 也可按数据集返回解码器映射。
 
 `frames` 为获准帧号，`uses` 仅列出该帧已获验证的 `probe`、`statistics`、`geometry`。检查 `frame.allows(operation)` 后再启用工具。裸函数回调没有逐帧验证范围，仅供浏览。更换来源或撤回授权时关闭会话，清空旧视口并丢弃在途结果。
+
+#### 用已有网格视口查看授权口扫工程
+
+宿主核准工程清单和分区标定后，用 `ScanMember(partition, resource, span, pose, space, unit, scale, calibration, registered)` 逐项描述。资源名必须属于当前授权来源，`span` 为半开字节范围，`pose` 为刚体变换。分区键不可重复。已注册的分区须有相同的坐标空间和单位。
+
+```python
+project = read_scan_project(access, ref, members, cancel=cancel)
+view.set_document(project.meshes, poses=project.poses, registered=project.registered)
+```
+
+`access` 为绑定 `mesh` 第 1 版的 `DeviceAccess`。`ref` 为宿主建立的 `DocumentRef`，其 `parser` 和 `mapping` 分别来自获准插件标识和映射修订。每次 `mesh` 请求向适配器提供来源、对象、修订、分区、资源范围和剩余容量。适配器只交付同源 `Mesh`。含单位时要求 `geometry` 权限，未标定工程只能按模型坐标查看。申请其他版本请重新探测，替换视口前由宿主校验来源代次。
