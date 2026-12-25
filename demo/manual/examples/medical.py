@@ -1017,7 +1017,7 @@ def medical_mpr(parent=None, *, root=None):
         elif volume and volume.ref.token.source_id == "shark":
             view.set_position((196, 242, 49), space="index")
             view.set_window(130, 650)
-            view.set_preview(angles=(0., -90., 0.), mode="mip")
+            view.set_preview(angles=(-21., 80., 184.), mode="mip")
 
     return _file_example(parent, MprView, _dicom_volume, apply, directory=True, gpu=True,
                          prompt="选择 DICOM 目录", sample=_ct_samples(root))
@@ -1045,7 +1045,7 @@ def medical_crosshair(parent=None, *, root=None):
         elif volume and volume.ref.token.source_id == "shark":
             view.set_position((196, 242, 49), space="index")
             view.set_window(130, 650)
-            view.set_preview(angles=(0., -90., 0.), mode="mip")
+            view.set_preview(angles=(-21., 80., 184.), mode="mip")
 
     return _file_example(parent, build, _dicom_volume, apply, directory=True, gpu=True,
                          prompt="选择 DICOM 目录", sample=_ct_samples(root))
@@ -1069,8 +1069,8 @@ def medical_volume(parent=None, *, root=None):
             super().reset_view()
             if self.volume and self.volume.ref.token.source_id == "shark":
                 self.set_box_visible(False)
-                self.set_camera(angles=(-10., 90., 180.), zoom=1.52, perspective=False,
-                                focus=self.volume.geometry.to_world((286., 245., 264.)))
+                self.set_camera(angles=(-21., 80., 184.), zoom=1.40, perspective=False,
+                                focus=self.volume.geometry.to_world((297., 245., 240.)))
                 self.set_window(165, 480)
             elif self.volume and self.volume.ref.token.source_id == "imsure":
                 self.set_camera(zoom=1.56, perspective=False)

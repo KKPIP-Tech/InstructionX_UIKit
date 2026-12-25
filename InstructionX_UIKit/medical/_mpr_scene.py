@@ -9,6 +9,7 @@ from ._image_geometry import draw_compass, orientation
 from ._render.controls import box
 from ._render.sampling import draw_scene
 from ._render.sections import _NAMES
+from ._render.view_cube import draw_cube, ray_basis
 from ._render.view import clipped, ink, label, pen
 from ._wave_scene import line
 from .documents import Geometry
@@ -47,20 +48,6 @@ def lines(p, part, point, *, extra=False):
         for role, a, b in ((xRole, x, y-55), (yRole, x+55, y)):
             p.setPen(pen(role, 1.3))
             p.drawEllipse(QRectF(a-4, b-4, 8, 8))
-    p.setBrush(Qt.NoBrush)
-
-
-def axes(p, origin, directions, text, scale=38):
-    for (x, y), key, role in zip(directions, ("leftLetter", "posteriorLetter", "headLetter"),
-                                   ("medical.rose", "medical.mint", "medical.cyan")):
-        tip = origin + QPointF(x*scale, y*scale)
-        p.setPen(pen(role, 1.5))
-        p.drawLine(origin, tip)
-        p.setBrush(ink(role))
-        p.drawEllipse(QRectF(tip.x()-2, tip.y()-2, 4, 4))
-        mag = max(.001, (x*x+y*y)**.5)
-        mark = origin + QPointF(x*(scale+14/mag), y*(scale+14/mag))
-        label(p, QRectF(mark.x()-9, mark.y()-8, 18, 16), text(key), role, "xs", weight="bold")
     p.setBrush(Qt.NoBrush)
 
 
@@ -113,9 +100,9 @@ class MprScene:
         label(p, QRectF(r.x()+14, r.y()+6, r.width()*.4, 25), title, "medical.bright", "sm",
               align=Qt.AlignLeft | Qt.AlignVCenter, weight="semibold")
         if name == "spaceView":
-            if self.volume.geometry.space in ("LPS", "RAS"):
-                axes(p, QPointF(r.x()+54, r.bottom()-54), part.directions(), self._text)
-            if r.width() > 178:
+            draw_cube(p, r, ray_basis(part), self._text, compact=True,
+                      anatomical=self.volume.geometry.space in ("LPS", "RAS"))
+            if r.width() > 286:
                 tag = QRectF(r.right()-122, r.bottom()-42, 104, 26)
                 box(p, tag, "medical.bar")
                 label(p, tag, self._text("spaceLink"), "medical.mint", "sm")

@@ -100,9 +100,6 @@ class RayBox:
         indices = np.asarray(list(product(*zip(self.lo, self.hi))))*self.grid.shape-.5
         return [self.project(point) for point in self.grid.volume.geometry.to_world(indices)]
 
-    def directions(self):
-        return tuple((a @ self.right, a @ self.down) for a in self.grid.axes.T)
-
     def uniforms(self, out, scale):
         r = self.rect
         out[0] = (r.left(), r.top(), r.right(), r.bottom())/scale

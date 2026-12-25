@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.orientationView": ("{plane} · {face}", "{plane} · {face}"),
+    "medical.orientationOblique": ("{plane}斜视 · {face}", "Oblique {plane} · {face}"),
+    "medical.orientationPositive": ("＋{axis}", "+{axis}"),
+    "medical.orientationNegative": ("−{axis}", "−{axis}"),
+    "medical.orientationPlane": ("{u}{v} 面", "{u}{v} plane"),
+    "medical.orientationObliquePlane": ("{u}{v} 斜面", "Oblique {u}{v}"),
+    "medical.orientationAxial": ("轴位", "Axial"),
+    "medical.orientationCoronal": ("冠状位", "Coronal"),
+    "medical.orientationSagittal": ("矢状位", "Sagittal"),
+    "medical.orientationAxialTilt": ("轴向", "Axial"),
+    "medical.orientationCoronalTilt": ("冠状", "Coronal"),
+    "medical.orientationSagittalTilt": ("矢状", "Sagittal"),
     "medical.meshSolid": ("着色", "Surface"),
     "medical.meshWire": ("着色＋网格", "Wire overlay"),
     "medical.meshPoints": ("点云", "Points"),
@@ -10,7 +22,7 @@ MESSAGES = {
     "medical.meshReset": ("重置视角", "Reset view"),
     "medical.meshMissing": ("等待表面模型或点云", "Waiting for a surface or point cloud"),
     "medical.meshLimit": ("网格超出软件预览上限，请使用可用的图形设备", "Mesh exceeds the software preview budget. Use a graphics device."),
-    "medical.meshView": ("斜向视图", "Oblique view"),
+    "medical.meshView": ("模型视图", "Model view"),
     "medical.meshSeparate": ("分层展示", "Separated layers"),
     "medical.meshHint": ("分层间距仅用于展示", "Layer offsets are for display only"),
     "medical.meshNoPair": ("跨层测量不可用 · 未配准", "Cross-layer measurement requires registration"),
