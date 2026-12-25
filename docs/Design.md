@@ -77,6 +77,9 @@
 | `color.medical.teal` | `#107B75` | `#58DFD9` | 测量第二端点 |
 | `color.medical.image` | `#080F19` | `#070E17` | 影像视口与缩略图留白 |
 | `color.medical.check` | `#3E6093` | `#415E87` | 序列选中勾选底板 |
+| `color.medical.volumeLow` | `#6F4D43` | `#6F4D43` | 体绘制低端色阶 |
+| `color.medical.volumeMid` | `#D09C7C` | `#D09C7C` | 体绘制中段色阶 |
+| `color.medical.volumeHigh` | `#FFE6CA` | `#FFE6CA` | 体绘制高端色阶 |
 | `color.instrument.sky` | `#316EA3` | `#22669D` | 姿态天空 |
 | `color.instrument.ground` | `#925031` | `#82482E` | 姿态地面 |
 | `color.instrument.horizon` | `#FFFFFF` | `#F5FAFF` | 天地线与姿态梯度 |

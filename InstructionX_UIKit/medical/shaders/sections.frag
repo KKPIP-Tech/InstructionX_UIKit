@@ -5,6 +5,7 @@ layout(std140, binding = 0) uniform Sections {
     vec4 background;
     vec4 info;
     vec4 regions[48];
+    vec4 nodes[64];
 } params;
 layout(location = 0) in vec2 sceneUV;
 layout(location = 0) out vec4 fragColor;
@@ -53,6 +54,93 @@ vec4 slab(int k, vec2 uv)
     return vec4(vec3(grey(result)), 1.0);
 }
 
+vec4 transferColor(float g, int n, float style)
+{
+    int first = 0;
+    int last = n-1;
+    for (int i = 0; i < 5; ++i) {
+        if (first+1 >= last) break;
+        int mid = (first+last)/2;
+        if (params.nodes[mid*2].x <= g) first = mid;
+        else last = mid;
+    }
+    float low = params.nodes[first*2].x;
+    float high = params.nodes[last*2].x;
+    float t = clamp((g-low)/(high-low), 0.0, 1.0);
+    if (style == 1.0) t = floor(t);
+    if (style == 2.0) t = t*t*(3.0-2.0*t);
+    return mix(params.nodes[first*2+1], params.nodes[last*2+1], t);
+}
+
+float derivative(vec3 p, vec3 stepVector)
+{
+    float a, b;
+    bool left = readValue(clamp(p+stepVector, 0.0, 1.0), a);
+    bool right = readValue(clamp(p-stepVector, 0.0, 1.0), b);
+    return left && right ? a-b : 0.0;
+}
+
+vec4 traceVolume(int k, vec2 uv)
+{
+    vec3 origin = params.regions[k+1].xyz;
+    vec4 u = params.regions[k+2];
+    vec4 v = params.regions[k+3];
+    vec4 forward = params.regions[k+4];
+    vec3 dir = forward.xyz;
+    vec2 xy = uv - 0.5;
+    vec3 delta = xy.x*u.xyz + xy.y*v.xyz;
+    if (forward.w > 0.0) {
+        vec2 physical = xy * vec2(u.w, v.w) / forward.w;
+        dir = (dir + delta/forward.w) * inversesqrt(1.0+dot(physical,physical));
+    } else origin += delta;
+    vec4 boxMin = params.regions[k+5];
+    vec4 boxMax = params.regions[k+6];
+    vec4 options = params.regions[k+7];
+    vec3 invDir = 1.0 / mix(dir, vec3(1.0e-12), lessThan(abs(dir), vec3(1.0e-12)));
+    vec3 a = (boxMin.xyz-origin)*invDir;
+    vec3 b = (boxMax.xyz-origin)*invDir;
+    vec3 nearP = min(a,b);
+    vec3 farP = max(a,b);
+    float start = max(0.0, max(nearP.x, max(nearP.y, nearP.z)));
+    float end = min(farP.x, min(farP.y, farP.z));
+    if (end <= start) return params.background;
+    float stepSize = boxMin.w;
+    float projection = boxMax.w;
+    int count = min(4096, int(ceil((end-start)/stepSize)));
+    vec4 result = vec4(0.0);
+    bool have = false;
+    float best = 0.0;
+    float depth = -1.0;
+    for (int i = 0; i < count; ++i) {
+        float travel = start + float(i)*stepSize;
+        float ds = clamp(end-travel, 0.0, stepSize);
+        float distance = travel+0.5*ds;
+        float value;
+        if (!readValue(origin+dir*distance, value)) continue;
+        if (projection > 0.0) {
+            if (!have || (projection == 1.0 ? value > best : value < best)) best = value;
+            have = true;
+        } else {
+            vec4 rgba = transferColor(grey(value), int(params.regions[k+11].x), options.y);
+            float weight = (1.0-result.a)*(1.0-pow(max(0.0, 1.0-rgba.a*options.x), ds/options.w));
+            result += vec4(rgba.rgb, 1.0)*weight;
+            if (result.a >= 0.1 && depth < 0.0) depth = distance;
+            if (result.a >= 0.995) break;
+        }
+    }
+    if (projection > 0.0) return have ? vec4(vec3(grey(best)), 1.0) : params.background;
+    if (options.z > 0.0 && depth >= 0.0) {
+        vec3 p = origin+dir*depth;
+        vec3 grad = vec3(derivative(p, params.regions[k+8].xyz),
+                         derivative(p, params.regions[k+9].xyz),
+                         derivative(p, params.regions[k+10].xyz));
+        float factor = length(grad) > 0.00001 ?
+            0.42+0.68*abs(dot(normalize(grad), vec3(-0.34,-0.47,-0.81))) : 0.93;
+        result.rgb *= factor;
+    }
+    return vec4(result.rgb + (1.0-result.a)*params.background.rgb, 1.0);
+}
+
 void main()
 {
     fragColor = params.background;
@@ -61,7 +149,8 @@ void main()
         vec4 r = params.regions[k];
         if (all(greaterThanEqual(sceneUV, r.xy)) && all(lessThan(sceneUV, r.zw))) {
             vec2 uv = (sceneUV - r.xy) / (r.zw - r.xy);
-            fragColor = slab(k, uv);
+            if (params.regions[k+1].w == 4.0) fragColor = traceVolume(k, uv);
+            else fragColor = slab(k, uv);
             return;
         }
     }
