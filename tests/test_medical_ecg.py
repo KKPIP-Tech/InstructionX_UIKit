@@ -58,6 +58,22 @@ w = EcgView(clock=lambda: now[0])
 w.set_document(record)
 w.set_events([(7500000000, "E")])
 expose(w, 1000, 562)
+assert not w._calibrations and "gain" not in w._buttons and "speed" not in w._buttons
+w.set_paper_controls(speeds=(12.5, 25, 50), gains=[2.5, 5, 10, 20], pulse=(.5, 128))
+settle()
+assert abs(w._calibrations[0][2]/w._grid_mm-3.2) < 1.e-6
+assert abs(w._calibrations[0][3]/w._grid_mm-5) < 1.e-6
+assert "gain" in w._buttons and "speed" in w._buttons
+for bad in (dict(speeds=(False,)), dict(gains=(float("nan"),)), dict(pulse=(-1, 1))):
+    try:
+        w.set_paper_controls(**bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(bad)
+assert w._pulse == (.5, 128)
+w.set_paper_controls(speeds=(25, 50), gains=(10, 20), pulse=(1, 200))
+settle()
 assert w.lead_layout == "3x4" and w.rhythm == "II"
 assert [l.name for l in w._plots[:4]] == ["I", "AVR", "V1", "V4"]
 assert len(w._calibrations) == 4
