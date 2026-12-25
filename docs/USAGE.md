@@ -5506,3 +5506,7 @@ model.set_document(token, events)
 #### Hl7MessageView · 消息定位
 
 `view.set_document(message, names=labels, selected=(2,3,1,2,1))` 设置字段说明和初始位置。`select_field(path)` 定位原文，`select_bytes(start, end)` 回到结构。`set_mode(0/1/2)` 切换联动、原文和结构。`field_selected` 只发位置和来源。宿主自行按原始段键关联结果表。手册从本地 MIMIC-IV Demo 检验表生成模拟 ORU 信封，消息本身并非论文数据。
+
+#### FHIR R4 本地索引
+
+`medical.read_fhir(source, ref, format="json", targets=host_refs)` 也可指定 `format="xml"`。支持 R4（4.0.1）单资源或 Bundle。`resources`、`links` 按结构路径索引，`index.children(path)` 为零基有序路径，根为 `(0,)`。`index.named(path, field)` 获取重复项。`location(path)` 给出可用于宿主表行或报告项的来源、原始字节位置及修订。未知扩展仅保留，XHTML 叙述只显示原文。`trace(path, limit=32)` 有界遍历，无法定位、重名或外部目标均不跟随。此入口做结构查看，不替代一致性验证。参见 HL7 的 [JSON](https://hl7.org/fhir/R4/json.html)、[XML](https://hl7.org/fhir/R4/xml.html) 和 [资源引用](https://hl7.org/fhir/R4/references.html)。

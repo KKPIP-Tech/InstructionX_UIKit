@@ -399,3 +399,11 @@ from .hl7 import (
 __all__ += [
     "Hl7Field", "Hl7Message", "read_hl7",
 ]
+
+from .fhir import (
+    FhirResource, FhirLink, FhirDocument, read_fhir,
+)
+
+__all__ += [
+    "FhirResource", "FhirLink", "FhirDocument", "read_fhir",
+]
