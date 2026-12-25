@@ -156,3 +156,11 @@ from .mesh_io import (
 __all__ += [
     "read_mesh",
 ]
+
+from .nifti import (
+    read_nifti, volume_at,
+)
+
+__all__ += [
+    "read_nifti", "volume_at",
+]
