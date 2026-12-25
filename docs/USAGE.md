@@ -5442,3 +5442,11 @@ submit(DisplayEvent(DocumentRef(token, key, revision),
 使用 `scp_header(source)` 检查总长、全局 CRC、区段 CRC、目录位置和版本。`ScpHeader.field_tree()` 暴露结构与导联、量纲、时间间隔所在的字节范围，不输出身份字段。完整性错误直接失败。未支持版次只提供目录，具体限制见 `restriction`。
 
 `read_scp_ecg(source, token, names=...)` 读取已验证的节律区段，返回 `SignalWindow`。目前实现 2.0 同版基础区段、独立节律波、16 位原始数据及标准前缀表、零至二阶差分。样本编号和字节位置从一基文件定义转成零基序号与纳秒时间，逐导联按区间分组。标准键无法唯一表示时要求宿主按原始列依次提供唯一键。未提供标定、节律依赖参考心搏、双模式或自定义压缩表不进入量测，不外推缺失导联。已作外部逐点核对的压缩组合仅为 2.0 标准表二阶差分、独立节律波，其他组合的外部参考需另行核验。
+
+#### 外部受限读取进程
+
+受信宿主注册 `Manifest(isolated=True, ...)`，独立核验许可后，在 `Registry.install(..., approved=True, isolation=make_proxy)` 传入工厂。工厂可返回 `IsolatedReader(manifest, launch=..., pack_request=..., unpack_result=..., timeout_ms=...)`。只通过 `session.read_async(pool, selection)` 使用。需要验证的插件不得在界面进程导入。授权撤回时调用 `registry.disable(plugin_id)` 并主动清空已显示内容，换源重建目标入口。交付前再次核对会话与源代次。
+
+- 宿主实现 `launch()`，返回可信、受限、一次性的子进程句柄。使用二进制标准输入和输出管道，丢弃标准错误。宿主负责进程树、文件权限、内存、网络和受信可执行文件边界，禁止由输入数据决定命令或插件。代理不创建系统沙箱。
+- `pack_request(source, selection, cancel)` 仅传授权字节。往返消息均为小端 8 字节无符号长度加一份载荷，结束时关闭流。超过源、注册表或插件的约束后拒收。响应由 `unpack_result(payload, selection, cap)` 核验尺寸、格式与版本，限额内再构造只读公开模型。不可反序列化任意对象。
+- 超时、撤销或异常时停止交付并回收进程。无原文错误回传。替身回归验证的是隔离协议和生命周期，实际授权、平台权限策略及厂商 SDK 需单独验证。

@@ -149,13 +149,14 @@ class Session:
         self.cancel.check()
 
     def _execute(self, operation, *args):
-        if self._mutex.locked():
+        if not self._mutex.acquire(blocking=False):
             raise MedicalError("busy")
-        with self._mutex:
+        try:
             self.check()
             try:
                 if self._adapter is None:
                     self._adapter = self._entry[2]()
+                    self.check()
                 result = getattr(self._adapter, operation)(*args)
                 try:
                     self.check()
@@ -165,12 +166,15 @@ class Session:
                     raise
                 return result
             except MedicalError:
+                if self._closed:
+                    raise MedicalError("revoked", operation) from None
                 raise
             except Exception:
                 raise MedicalError("adapter_error", operation) from None
-            finally:
-                if self._closed:
-                    self._release()
+        finally:
+            self._mutex.release()
+            if self._closed:
+                self.close()
 
     def read(self, selection=None):
         """宿主在工作线程读取所需区间。"""
@@ -245,7 +249,10 @@ class Registry:
         if m.isolated:
             if not callable(isolation):
                 raise MedicalError("isolation_required", "register")
-            factory = lambda: isolation(m)
+            def factory():
+                from dataclasses import replace as bounded
+                return isolation(bounded(m, max_input=min(self.limits.max_bytes, m.max_input),
+                                         max_decoded=min(self.limits.decoded_bytes, m.max_decoded)))
         if not callable(factory) or not callable(probe):
             raise MedicalError("manifest", "register")
         with self._lock:
