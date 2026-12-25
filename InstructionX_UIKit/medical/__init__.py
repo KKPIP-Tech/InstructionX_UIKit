@@ -488,3 +488,11 @@ from .dicom import (
 __all__ += [
     "encode_gsps",
 ]
+
+from .dicom import (
+    SegmentProperty, encode_seg,
+)
+
+__all__ += [
+    "SegmentProperty", "encode_seg",
+]

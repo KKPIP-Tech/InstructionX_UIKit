@@ -5615,3 +5615,7 @@ navigator.set_document(track.points)
 #### 单帧 GSPS
 
 使用 `encode_gsps(state, frame, context, label=host_label, authorized=True)`。原始图像需保留 Study、Series、SOP 和帧号，目标必须匹配当前修订。按 [灰阶呈现状态模块](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.33.html) 写入单帧、单一显示区域、可选线性窗、翻转旋转、呈现 LUT、图形及文字。读取的状态沿用原对象的物理间距或相对比例，新建状态可显式传 `pixel_spacing=True` 指定毫米间距。两类锚点保持 PIXEL 或 DISPLAY 原域，显示图形不创建测量。多帧引用范围、未支持的变换和关键冲突拒绝写出。单精度舍入、新状态替换原图文、可选原标签省略均列入结果，请逐项核对后写到新文件。
+
+#### 原生 SEG 写出
+
+调用 `encode_seg(masks, source_frames, context, properties=by_number, organization_uid=uid, label=label, authorized=True)`。传入一个 `Segmentation` 或同一网格的独立段序列，及每层对应的无损 `FrameRef`。患者 LPS、毫米标定、检查、参考系和层面要一致，允许同一平面上的原点偏移。每段由调用方用 `SegmentProperty(category, property_type, algorithm_name, tracking_id)` 提供语义代码和算法、跟踪信息。设备、编号、分类、分母、单位和掩膜都取自宿主。按 [分割 IOD](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.51.html) 和[段号规则](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.20.2.4.html) 支持原生二值、8 位分数、8 / 16 位标签。二值和分数段从 1 连续编号，独立保留重叠。标签 0 仅在指定像素填充值时作背景。编辑已读取的分割时传 `original=seg_document` 并提高变动网格的修订号。引用或分类冲突、隐式重编号、丢失来源、无可用深度会阻止导出。新实例不自动继承其他模块。

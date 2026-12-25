@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """原生二值、分数和标签 SEG，逐帧校验位置并保留源图像关系。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -33,6 +33,7 @@ class SegDocument:
     masks: tuple[Segmentation, ...]
     frames: tuple[SegFrame, ...]
     reference: str
+    original: object = field(default=None,repr=False,compare=False)
 
     def for_segment(self, number):
         """返回原始标签网格或指定段的独立掩膜，绝不折叠重叠二值段。"""
@@ -101,7 +102,7 @@ def _volume(doc, ref, images, rows, ordinal, channel, kind, segments, reference,
             if not defined[slab].all():
                 raise MedicalError("seg.undefined")
         table = tuple(segments.values())
-        background = doc.number(0x00280120, 0 if 0 in segments else None, integer=True)
+        background = doc.number(0x00280120, None, integer=True)
     else:
         table, background = (segments[channel],), 0
     return Segmentation(grid, table, kind, maximum, fraction, background), records
@@ -195,4 +196,4 @@ def read_seg(document, token, *, revision=0, cancel=None):
         masks.append(mask)
         records.extend(links)
     cancel.check()
-    return SegDocument(ref, tuple(masks), tuple(sorted(records, key=lambda r: r.number)), reference)
+    return SegDocument(ref, tuple(masks), tuple(sorted(records, key=lambda r: r.number)), reference, doc)
