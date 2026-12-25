@@ -97,7 +97,9 @@ def check_links(window, opened, clipboard):
             settle()
             page = window._stack._current
             assert not page.horizontalScrollBar().maximum()
-            assert any("CC BY 4.0" in w.text() for w in page.findChildren(QLabel))
+            labels = [w.text() for w in page.findChildren(QLabel)]
+            assert any("00001_hr.hea" in line for line in labels)
+            assert not any("CC BY" in line or "Wagner" in line for line in labels)
     opened.assert_not_called()
     clipboard.assert_not_called()
     for route in ("group/medical", "medical_sources"):
@@ -127,7 +129,15 @@ def check_links(window, opened, clipboard):
                  "10.1038/s44360-026-00096-z", "CC BY 4.0"):
         assert text in notices
     assert URL in (ROOT / "docs/USAGE.md").read_text(encoding="utf-8")
-    print("[通过] 无自动打开、单一外链、失败提示、复制及论文与数据署名")
+    for term in ("Schalk", "Wagner", "IEEE Transactions on Biomedical Engineering", "Scientific Data",
+                 "Open Data Commons Attribution License", "CC BY 4.0", "CC0", "ODbL"):
+        assert term in notices, term
+    for key, lesson in lessons().items():
+        if key.startswith("medical_"):
+            code = lesson.source(runnable=True)
+            for term in ("Schalk", "Wagner", "IEEE TBME", "Scientific Data", "ODC-By", "CC BY", "CC0", "ODbL", "等，"):
+                assert term not in code, (key, term)
+    print("[通过] 无自动打开、单一外链、失败提示、复制及第三方文件集中署名")
 
 
 def check_distribution():

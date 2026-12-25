@@ -79,7 +79,8 @@ with TemporaryDirectory() as root, patch.object(QDesktopServices, "openUrl", ret
         expose(view)
         assert "Halaelurus" in view.status.text() and view.picker.count() == (3 if key == 'image' else 2)
         view.picker.setCurrentIndex(1)
-        assert sample["name"] in view.status.text() and "Bettinelli" in view.caption.text()
+        assert sample["name"] in view.status.text() and view.sample["url"] == sample["url"]
+        assert not hasattr(view, "caption") and "caption" not in view.sample
         assert not (Path(root) / "data").exists()
         assert not opened.called
         dispose(view)
@@ -169,17 +170,17 @@ if shark["path"].is_file():
         settle(10)
     assert view.view.frame_count == 529 and view.view.frame_index == 49
     assert view.view.frame.ref.token.source_id == "shark"
-    assert "CC0" in view.caption.text()
+    assert view.picker.currentText() == shark["title"] and not hasattr(view, "caption")
     with patch.object(QDesktopServices, "openUrl", return_value=True) as opened:
         view.visit()
         opened.assert_called_once_with(QUrl(shark["url"]))
     view.picker.setCurrentIndex(1)
-    assert view.view.frame is None and "CC0" not in view.caption.text()
+    assert view.view.frame is None and view.sample["key"] == "imsure"
     view.picker.setCurrentIndex(0)
     finish(view)
     assert view.view.frame_count == 529
     dispose(view)
-    print("[通过] 鲨鱼 CT 原包、529 层、独立实例、空间连续、头尾切片、切源取消及署名")
+    print("[通过] 鲨鱼 CT 原包、529 层、独立实例、空间连续、头尾切片、切源取消及样本选择")
 else:
     print("[跳过] 未下载鲨鱼公开原包，未请求网络")
 
