@@ -952,7 +952,6 @@ class NauticalChartView(MapView):
 
     def __init__(self,parent=None,*,clock=None):
         self._painted_map = None
-        self._route_labels = ()
         self._local_scale = None
         self._revision = 0
         self._wheel = None
@@ -992,7 +991,6 @@ class NauticalChartView(MapView):
 
     def _invalidate(self, *args):
         self._painted_map = None
-        self._route_labels = ()
         super()._invalidate(*args)
 
     def _projection(self):
@@ -1194,7 +1192,6 @@ class NauticalChartView(MapView):
 
     def _surface_changed(self):
         self._painted_map = None
-        self._route_labels = ()
         self._static.clear()
         super()._surface_changed()
 
@@ -1221,11 +1218,7 @@ class NauticalChartView(MapView):
 
     def _route_marks(self, p):
         route = self._route()
-        # Qt 在控件与离屏位图上的文字子像素抗锯齿可能不同。缓存航线几何，
-        # 编号只保留位置，随本船标注在目标控件上绘制。超长航线始终走直绘。
-        labels = []
         numbered = self.width() >= 520
-        cacheable = len(route) <= self._route_cache_limit
         prev = None
         for index, point in enumerate(route, 1):
             pos = self._screen(point)
@@ -1238,20 +1231,14 @@ class NauticalChartView(MapView):
                 p.drawEllipse(disc(pos, 4))
                 if numbered:
                     box = QRectF(pos.x()+6, pos.y()-22, 34, 22)
-                    if cacheable:
-                        labels.append((box, index))
-                    else:
-                        self._route_number(p, box, index)
+                    self._route_number(p, box, index)
             prev = pos
-        self._route_labels = tuple(labels)
 
     @staticmethod
     def _route_number(p, box, index):
-        label(p, box, f"{index:02d}", "text.primary", "sm", weight="medium")
+        label(p, box, f"{index:02d}", "text.primary", "sm", weight="medium", static=True)
 
     def _annotations(self, p):
-        for box, index in self._route_labels:
-            self._route_number(p, box, index)
         own = self._screen(self._own())
         if own is not None:
             p.setBrush(ink("bg.elevated",.88))
