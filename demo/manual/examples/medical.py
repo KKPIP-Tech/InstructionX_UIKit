@@ -604,3 +604,102 @@ def medical_image(parent=None, *, root=None):
         return f"首组 {row.count} 帧。{skipped} 项无法载入。仅供开发预览。"
 
     return _file_example(parent, _series_reader, _series_index, apply, directory=True, prompt="选择 DICOM 目录")
+
+
+def _dicom_image(source, token, cancel):
+    """在后台读取一个本地文件的首帧。"""
+    from InstructionX_UIKit.medical import read_dicom, read_dicom_frame
+    return read_dicom_frame(read_dicom(source, cancel=cancel), token, cancel=cancel)
+
+
+def medical_orientation(parent=None, *, root=None):
+    """用同一帧的左右视口演示图像镜像、方向标记和固定长度标尺。
+
+    改变右侧镜像，缩放或按 R 旋转。两侧标尺各自按当前变换计算。
+
+    未知标定时隐藏物理标尺，缺失可靠方向时同时隐藏左右和上下角标。
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget, QLabel
+    from InstructionX_UIKit.components import Button, CheckBox, SegmentedControl
+    from InstructionX_UIKit.medical import ImageViewport, OrientationLayer
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    class Pair(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            top, panels, bottom = QHBoxLayout(), QHBoxLayout(), QHBoxLayout()
+            panels.setSpacing(2)
+            body.addLayout(top)
+            body.addLayout(panels, 1)
+            body.addLayout(bottom)
+            title = QLabel("方向与标尺", self)
+            set_font(title, "title.sm", "semibold")
+            top.addWidget(title)
+            top.addStretch()
+            self.modes = ("原始", "水平镜像", "垂直镜像")
+            self.switch = SegmentedControl(self.modes, current=1, parent=self)
+            top.addWidget(self.switch)
+            reset = Button("复位", parent=self)
+            top.addWidget(reset)
+            self.views = [ImageViewport(self, controls=False) for _ in range(2)]
+            self.axes = []
+            for view in self.views:
+                view.set_controls(False, captions=False)
+                view.set_tool("pan")
+                self.axes.append(OrientationLayer(view, badges=True))
+                panels.addWidget(view, 1)
+            self.direction = CheckBox("显示方向", checked=True, parent=self)
+            self.ruler = CheckBox("显示标尺", checked=True, parent=self)
+            bottom.addWidget(self.direction)
+            bottom.addWidget(self.ruler)
+            bottom.addStretch()
+            self.status = QLabel(self)
+            self.status.setTextFormat(Qt.PlainText)
+            self.status.setWordWrap(True)
+            set_font(self.status, "sm")
+            set_property(self.status, "role", "secondary")
+            bottom.addWidget(self.status, 2, Qt.AlignRight | Qt.AlignVCenter)
+            self.switch.currentChanged.connect(self.mirror)
+            self.direction.toggled.connect(self.update_parts)
+            self.ruler.toggled.connect(self.update_parts)
+            reset.clicked.connect(self.reset)
+
+        def update_parts(self):
+            for axis in self.axes:
+                axis.set_parts(directions=self.direction.isChecked(), ruler=self.ruler.isChecked())
+
+        def mirror(self, i):
+            self.views[1].set_view(flip=(i == 1, i == 2))
+            self.axes[1].set_caption("B / "+self.modes[i])
+
+        def reset(self):
+            for view in self.views:
+                view.reset_view()
+            self.axes[0].set_caption("A / 原始")
+            self.switch.set_current(1)
+            self.views[1].set_view(zoom=1.5)
+            self.mirror(1)
+
+    def apply(panel, frame):
+        from numpy.linalg import norm
+        for view in panel.views:
+            view.set_document(frame)
+        panel.reset()
+        if not frame:
+            panel.status.clear()
+        elif frame.geometry.calibrated:
+            geo = frame.geometry
+            x, y = norm(geo.affine[:3, :2], axis=0)
+            panel.status.setText(f"已标定    Pixel Spacing  {x:g} × {y:g} {geo.unit} / 同一帧")
+            panel.axes[0].set_length(None)
+            length = panel.axes[0].state()["length"]
+            for axis in panel.axes:
+                axis.set_length(length)
+        else:
+            panel.status.setText("未标定")
+
+    return _file_example(parent, Pair, _dicom_image, apply, prompt="打开 DICOM 文件")
