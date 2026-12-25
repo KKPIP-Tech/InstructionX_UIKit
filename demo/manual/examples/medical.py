@@ -1202,6 +1202,11 @@ def _scan_files(source, token, cancel):
     if token.source_id == "tanner":
         return tuple(read_mesh(source, token, name=key, key=key, partition=key, cancel=cancel)
                      for key in source.names)
+    if source.size()>=132:
+        from InstructionX_UIKit.medical import read_encapsulated_model, read_dicom, is_dicom
+        if is_dicom(source.read(length=132,cancel=cancel)):
+            doc = read_dicom(source,cancel=cancel)
+            return (read_encapsulated_model(doc,token,cancel=cancel).mesh,)
     return (read_mesh(source, token, cancel=cancel, materials=True),)
 
 
@@ -1210,7 +1215,7 @@ def medical_mesh(parent=None, *, root=None):
 
     拖动旋转，右键平移，滚轮缩放。着色加网格只在所选层叠加线框。剖切模式下左右拖动改变位置。
 
-    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY 和 OBJ。确认模型目录已获授权，OBJ 同目录及子目录内的 MTL 和贴图可随模型载入。单击右上方材质按钮切换。
+    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY、OBJ 和 DICOM 封装 STL / OBJ。封装对象不加载外部材质。确认模型目录已获授权，OBJ 同目录及子目录内的 MTL 和贴图可随模型载入。单击右上方材质按钮切换。
     """
     from InstructionX_UIKit.medical import MeshView
 

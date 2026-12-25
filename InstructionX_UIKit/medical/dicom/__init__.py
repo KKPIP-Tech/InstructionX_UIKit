@@ -69,3 +69,11 @@ from .projection import (
 __all__ += [
     "Projection", "projection_info", "read_projection",
 ]
+
+from .manufacturing import (
+    EncapsulatedModel, read_encapsulated_model,
+)
+
+__all__ += [
+    "EncapsulatedModel", "read_encapsulated_model",
+]

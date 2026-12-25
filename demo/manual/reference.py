@@ -149,7 +149,7 @@ def targets(key):
         if key == "medical_volume":
             return medical.VolumeView, medical.Volume,
         if key == "medical_mesh":
-            return medical.MeshView, medical.Mesh, medical.MeshPatch
+            return medical.MeshView, medical.Mesh, medical.MeshPatch, medical.EncapsulatedModel
         if key == "medical_surface_measure":
             return medical.SurfaceMeasureLayer, medical.MeshView, medical.Annotation
         if key == "medical_odontogram":

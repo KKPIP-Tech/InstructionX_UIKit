@@ -5558,3 +5558,7 @@ model.set_document(token, events)
 通过 `set_document(ref, regions, aspect=width/height, markers=markers, lines=lines, multiple=True)` 传入正背两面轮廓、显示宽高比、已有标记和可选装饰线。每个 `BodyRegion(key, label, view, side, contour, anchor)` 的标识须唯一，`view` 使用 front 或 back，`side` 按患者自身定义，支持 left、right、center、both、unknown。轮廓和标记都用当前面左上角为原点的归一化坐标。已有标记使用 `BodyMarker(key, region, position, label)`，与当前选区分开维护。
 
 `set_view` 管理双面、单面、镜像、平移和缩放。用 `regions_at` 取得覆盖同一点的全部候选；若重叠，`choices_requested` 发出稳定键，用户从列表选择或由宿主调用 `choose(key, ref=ref)` 确认。选择更新通过 `sites_selected` 发出。键盘方向键浏览，回车或空格选择，M 镜像，正负号缩放，0 复位，Esc 收起候选。示例中使用的公开名称见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### read_encapsulated_model 读取 DICOM 模型
+
+调用 `read_encapsulated_model(read_dicom(source), token, expected_instance=uid, expected_sha256=digest, expected_unit=unit)`。三个 expected 参数均可选，分别用于核对外部实例、内层有效载荷和单位。`document` 是外层元素，`payload()` 返回核对后的内层数据，`mesh` 可交给 MeshView 或 SurfaceMeasureLayer。支持 [M3D 二进制 STL](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.85.html) 与 [ASCII OBJ](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.85.2.4.html) 的面几何，不自动访问封装对象外的材质。仅明确 UCUM 毫米、无冲突并具备有效参考系时授予空间标定。`restrictions` 保留具体限制，来源或类型不匹配时拒绝解释。
