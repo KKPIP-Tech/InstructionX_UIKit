@@ -5381,3 +5381,7 @@ if mapping.accepts(mesh, volume):
 #### 波形事件与通道
 
 传入 `SignalWindow(blocks, annotations=(SignalEvent(time_ns, label, channel),))`，或用 `read_wfdb` 解析 MIT 注记文件。旧的 `events` 时间、标签对继续有效。完整事件用 `window.annotations` 取得，附注原文不会自动显示。指定通道的事件只画在对应信号上，空通道键表示全局。通过 `view.event_selected.connect(on_event)` 监听点选，用 `view.seek_event(index)` 回到记录中的指定位置。心电纸会把该时刻移到对应导联的分栏中，记录边界外允许留白，不补数据。信号缺口内无可用原样本时返回 `None`。
+
+#### EDF、EDF+C 和 EDF+D
+
+通过 `edf_header(source)` 获取通道、数字量程、物理量程、各路每记录样本数与连续类型。使用 `window = read_edf(source, token)` 读取，`view.set_document(window)` 显示。仅在有量纲时提供物理读数，负增益保留。重名标签时按普通信号的文件顺序传入唯一 `keys`，注记轨不在其中。各路保持独立频率，共享原始时间轴。时钟以文件起始秒为基准。EDF+D 跨缺口不补点，连续段内可以跨多个记录量测。注记按原始 UTF-8 返回，仅向有相应权限的查看者提供文件。纯注记、无时基和未知版次不绘制波形。参见 [EDF](https://www.edfplus.info/specs/edf.html) 与 [EDF+](https://www.edfplus.info/specs/edfplus.html) 规范。

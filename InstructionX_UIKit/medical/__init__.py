@@ -334,3 +334,11 @@ from .films import (
 __all__ += [
     "DentalFilm",
 ]
+
+from .edf import (
+    EdfHeader, edf_header, read_edf,
+)
+
+__all__ += [
+    "EdfHeader", "edf_header", "read_edf",
+]
