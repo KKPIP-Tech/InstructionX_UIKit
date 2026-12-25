@@ -137,6 +137,12 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._functional_mr).rstrip()
         if self.build.__module__ == medical.__name__ and "_functional_plane" in code:
             code += "\n\n\n" + getsource(medical._functional_plane).rstrip()
+        if self.build.__module__ == medical.__name__ and "_plane_loader" in code:
+            code += "\n\n\n" + getsource(medical._plane_loader).rstrip()
+        if self.build.__module__ == medical.__name__ and "_mesoscale" in code:
+            code += "\n\n\n" + getsource(medical._mesoscale).rstrip()
+        if self.build.__module__ == medical.__name__ and "_research_cache" in code:
+            code += "\n\n\n" + getsource(medical._research_cache).rstrip()
         if self.build.__module__ == medical.__name__ and "_file_example(" in code:
             code += "\n\n\n" + getsource(medical._file_example).rstrip()
         view = f"{self.build.__name__}()"

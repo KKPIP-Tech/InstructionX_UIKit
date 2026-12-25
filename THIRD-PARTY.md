@@ -176,6 +176,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **数据**　[OpenNeuro ds006926 v1.0.0](https://openneuro.org/datasets/ds006926/versions/1.0.0)，[数据 DOI](https://doi.org/10.18112/openneuro.ds006926.v1.0.0)，CC0。Demo 的开发预览使用 `sub-a01/func/` 下 `sub-a01_task-rest_acq-tr1800_echo-{1,2,3}_part-mag_bold` 的三对原始 .nii.gz 与 .json，按原名保存在 `data/medical/openneuro/ds006926/1.0.0/sub-a01/func/`。文件在本机校验，只有用户主动打开下载页才会访问发布网站。
 - **使用范围**　逐帧查看同层影像与同一采集的回波、时相、层位联动，仅展示来源提供的幅值和时间，不将静息态数据解释成临床结论。没有随项目分发数据或缩略图。
 
+### 10.5 T 多回波脑部磁共振
+
+- **论文**　Liu J 等，[Mesoscale Whole-Brain T2*-Weighted and Associated Quantitative MRI in Humans at 10.5 T](https://doi.org/10.1002/mrm.70366)，*Magnetic Resonance in Medicine* 96(2), 817–825 (2026)。
+- **数据**　[OpenNeuro ds007418 v1.0.5](https://openneuro.org/datasets/ds007418/versions/1.0.5)，[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。仅使用 `sub-01/ses-105t/anat/` 下 `sub-01_ses-105t_echo-{1,2,3,4}_part-mag_T2star` 的四对 .nii.gz 与 .json，按原名放入 `data/medical/openneuro/ds007418/sub-01/ses-105t/anat/`。
+- **本地处理**　Demo 核验压缩文件、参数和解压文件的 SHA-256，在同目录的 `.preview/` 保存未重采样的 .nii。360 × 480 × 256，每组回波均保留发布方浮点值。空间单位标记为空，仅对以上原件按论文中的 0.5 mm 等体素说明解释 qform，回波时间来自对应参数文件。窗变换仅用于显示，切层不代表时间进展。原件、解压缓存和预览均不随项目分发。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
