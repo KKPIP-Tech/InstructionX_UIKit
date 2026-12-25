@@ -702,3 +702,26 @@ NOTES["PeriodontalChart"] = {
     "site_edited": "给出来源、牙位、期次、位点、原始输入、精度和解析状态，由宿主决定是否保存。",
     "site_selected": "同步当前牙位、期次、位点名称和显示原值。",
 }
+
+NOTES["BodySiteMap"] = {
+    **VIEW,
+    "sites_selected": "返回有序键和各选区的患者侧别、视角、标题及来源。",
+    "choices_requested": "点击重叠轮廓时报告待明确选择的候选区域键。",
+    "view_changed": "报告缩放、平移、镜像与多选模式。",
+    "marker_activated": "点击已有标记列表时报告标记与所在区域。",
+}
+
+FIELDS["BodyRegion"] = {
+    "key": "同一来源内稳定且唯一的区域标识。",
+    "label": "由宿主提供的本地化部位名称。",
+    "view": "front 正面或 back 背面，镜像不修改该值。",
+    "side": "患者自身的 left、right、center、both 或 unknown。",
+    "contour": "视图内的归一化多边形顶点。",
+    "anchor": "可选的序号锚点，默认取区域包围框中心。",
+}
+FIELDS["BodyMarker"] = {
+    "key": "已有标记的稳定标识。",
+    "label": "可选的显示文字，省略时使用区域名称。",
+    "region": "所在的区域键，必须属于本次装入的轮廓。",
+    "position": "相对于正面或背面的归一化坐标。",
+}

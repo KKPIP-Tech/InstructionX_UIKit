@@ -60,6 +60,9 @@ __all__ += [
 ]
 
 _LAZY = {
+    "BodySiteMap": "body_site",
+    "BodyRegion": "body_site",
+    "BodyMarker": "body_site",
     "PeriodontalChart": "periodontal",
     "CurvedReformatView": "curved",
     "VendorFieldView": "vendor_view",

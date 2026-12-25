@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、273 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、274 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5552,3 +5552,9 @@ model.set_document(token, events)
 用 `set_document(ref, teeth, sites=sites, periods=periods, values=values, metric=metric, unit=unit, ticks=ticks, faces=faces)` 提供患者右到左的牙位编号（FDI 或 Universal）、两面的六个位点名称、单期或双期标题、指标、单位、递增标尺和两个面名。每面三个名称按近中、中央、远中顺序给出。数值使用 `values[period][tooth][site]`，保留调用方原文，缺测留空。可提供 `short_labels`、`locale` 和 `precision`。手册中的六点数据及处理方式见[第三方说明](../THIRD-PARTY.md#medical-data)。
 
 `select_site` 与 `set_period` 控制选择。方向键移动，Page Up 和 Page Down 切换上下颌，空格切换期次。调用 `set_plot_editing(step)` 以指定步长启用拖动描点，传 None 关闭。数值编辑或标为未测只发出 `site_edited`，载荷保留 ref、tooth、site、period、raw、number、state 和 precision。宿主验证后调用 `set_measurement(ref, tooth, site, period, value)`，过期引用返回 False。组件不判断正常值、异常值或临床意义。
+
+#### BodySiteMap 身体部位选择图
+
+通过 `set_document(ref, regions, aspect=width/height, markers=markers, lines=lines, multiple=True)` 传入正背两面轮廓、显示宽高比、已有标记和可选装饰线。每个 `BodyRegion(key, label, view, side, contour, anchor)` 的标识须唯一，`view` 使用 front 或 back，`side` 按患者自身定义，支持 left、right、center、both、unknown。轮廓和标记都用当前面左上角为原点的归一化坐标。已有标记使用 `BodyMarker(key, region, position, label)`，与当前选区分开维护。
+
+`set_view` 管理双面、单面、镜像、平移和缩放。用 `regions_at` 取得覆盖同一点的全部候选；若重叠，`choices_requested` 发出稳定键，用户从列表选择或由宿主调用 `choose(key, ref=ref)` 确认。选择更新通过 `sites_selected` 发出。键盘方向键浏览，回车或空格选择，M 镜像，正负号缩放，0 复位，Esc 收起候选。示例中使用的公开名称见[第三方说明](../THIRD-PARTY.md#medical-data)。

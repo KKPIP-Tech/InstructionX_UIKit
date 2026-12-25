@@ -239,6 +239,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **本地预览文件**　使用 [jamesjiadazhan/NHANES 转存说明](https://huggingface.co/datasets/jamesjiadazhan/NHANES)所列的原始编码转存版，仓库标记 CC0 1.0。下载 [2013–2014 / Examination / OHXPER_H.parquet](https://huggingface.co/datasets/jamesjiadazhan/NHANES/blob/main/data/2013-2014/Examination/OHXPER_H.parquet) 至 `data/medical/nhanes/2013-2014/`，1,141,764 字节，SHA-256 为 `92b86a827ac3cb4b0afb360d8377c7951f0569f8bbfbf90a219eadb278f35ac2`。Demo 仅按该摘要核对的单一版本解析，不是通用 Parquet 读取器。
 - **用途**　样例以第 280 行公开检查为只读基准。第二条曲线是同一行的内存编辑稿，用于演示双期显示和原文回传；不代表第二次检查。原件和编辑稿均不随仓库或安装包分发。
 
+### 身体部位选择图的公开术语
+
+- **来源**　使用前述 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files) 的公开诊断名称字典，论文为 [Johnson 等，Scientific Data (2023)](https://doi.org/10.1038/s41597-022-01899-x)，数据适用 [ODbL 1.0](https://physionet.org/content/mimic-iv-demo/view-license/2.2/)。
+- **本地文件**　将 [d_icd_diagnoses.csv.gz](https://physionet.org/files/mimic-iv-demo/2.2/hosp/d_icd_diagnoses.csv.gz) 放入 `data/medical/mimic-iv-demo/2.2/hosp/`。SHA-256 为 `0f715a3c4c5e44400305d4deb86ff648e499a3bfcb946f353e8b030022d3ec06`。
+- **用途**　仅用字典的名称字段核实右前臂、左小腿、左前胸和右肩胛区四个位置的英文词组。未使用个人诊断表，也未推断病情或把编码映射为医嘱。图上的轮廓为手册绘制的示意，选区和标记是交互演示。使用者自行提供实际模型。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

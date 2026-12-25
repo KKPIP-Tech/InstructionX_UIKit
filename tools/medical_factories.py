@@ -43,6 +43,7 @@ ENTRIES = {
     "X06": ("VendorFieldView", "vendor", ""),
     "V05": ("CurvedReformatView", "curved", ""),
     "D05": ("PeriodontalChart", "periodontal", ""),
+    "H07": ("BodySiteMap", "body_site", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 
