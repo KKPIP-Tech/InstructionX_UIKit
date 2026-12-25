@@ -133,9 +133,13 @@ def targets(key):
             return medical.DicomElementView, medical.FieldTree
         if key == "medical_series":
             return medical.SeriesStrip, medical.SeriesEntry,
+        if key == "medical_image":
+            return medical.ImageViewport, medical.FrameRef, medical.Geometry
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
-        return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow)
+        if key in {"medical_ecg", "medical_waveform"}:
+            return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow)
+        return (getattr(medical, topic.name),)
     if topic.group == "flight_instruments":
         from ..instruments.catalog import supporting_types
         from ..instruments.overlays import types_for

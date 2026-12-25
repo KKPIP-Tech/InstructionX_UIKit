@@ -201,6 +201,7 @@ NAV = [
         ("medical_caliper", "SignalCaliperLayer 波形卡尺层", medical.page("medical_caliper")),
         ("medical_elements", "DicomElementView DICOM 标签查看器", medical.page("medical_elements")),
         ("medical_series", "SeriesStrip 序列缩略条", medical.page("medical_series")),
+        ("medical_image", "ImageViewport 医学影像视口", medical.page("medical_image")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

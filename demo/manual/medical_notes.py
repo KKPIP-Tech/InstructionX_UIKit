@@ -118,3 +118,40 @@ FIELDS["SeriesEntry"] = {
     "revision": "缩略图内容修订号，切源时另外隔离代次。",
     "thumbnail": "已准备好的图像，缺省时请求异步提供者。",
 }
+
+NOTES["ImageViewport"] = {
+    **VIEW,
+    "frame_changed": "报告当前帧键、来源、维度、版本与加载状态。不能作为实际呈现回执。",
+    "frame_requested": "请求零基位置和确切帧引用。异步完成后按 ticket 交还帧。",
+    "probe_changed": "提供命中帧、源坐标、原始值、换算值、单位和可选空间点。",
+    "window_changed": "窗或反相变化时提供中心、宽度与附加反相标志。",
+    "view_changed": "视图变换、方向和标尺刷新后提供当前视图状态。",
+    "measurement_changed": "完成临时测距后提供两端、单位、标定来源和帧引用。",
+    "tool_changed": "报告左键当前绑定的交互工具。",
+}
+NOTES["FrameRef"] = {"probe": "读取指定列、行的换算值，缺失、填充或越界返回 None。"}
+FIELDS["FrameRef"] = {
+    "ref": "所属数据源、文档、帧键与修订。",
+    "pixels": "按行列排列的原始像素，彩色帧在第三维提供 RGB 或 RGBA。",
+    "geometry": "列、行、层索引到物理空间的标定。",
+    "dimensions": "按帧保留的维度、方向或分组信息。",
+    "bits": "每个原始样本的有效位数。",
+    "photometric": "源灰阶极性或彩色解释。",
+    "slope": "原值到显示域的乘数。",
+    "intercept": "相乘后叠加的偏移。",
+    "unit": "经确认的换算值单位。",
+    "timestamp_ns": "有效源时间戳，单位纳秒，不能用层序号代替。",
+    "valid": "与像素对应的布尔有效掩码。",
+    "window": "默认显示窗的中心与宽度，缺省用有效值域。",
+}
+NOTES["Geometry"] = {
+    "calibrated": "矩阵、单位和标定出处是否同时具备。",
+    "to_world": "从零基像素中心索引映射到已标定坐标。",
+    "to_index": "从标定空间反算带小数的索引。",
+}
+FIELDS["Geometry"] = {
+    "affine": "可逆四阶齐次矩阵，列向量依次对应列、行、层基向量和平移。",
+    "space": "显式空间标识，未知空间不猜测方向。",
+    "unit": "真实空间单位。",
+    "calibration": "标定的来源或版本。",
+}

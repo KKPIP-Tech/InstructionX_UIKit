@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、240 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、241 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5059,3 +5059,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 #### 序列缩略条
 
 `SeriesStrip.set_entries(rows, provider=...)` 接受 `SeriesEntry(key, title, count, group, revision, thumbnail)` 列表。异步提供者接收条目、物理像素大小、取消令牌，返回独立的 `QImage`，不得访问窗口。可用 `frame_image(frame)` 从源像素生成预览。按 Ctrl 切换单项，Shift 连选，左右方向键和 Home、End 导航。`set_group(key)` 过滤分组，`selection_changed` 给出当前键及选中键元组。需要联动大图时由宿主通过 `set_preview(widget)` 装配独立视口、读取原帧。预览不作为测量数据。
+
+#### 医学影像视口
+
+`ImageViewport.set_document(frame_or_frames, index=0, title="")` 装入只读 `FrameRef`。大序列用 `set_sequence(refs)`，将 `frame_requested` 提供的引用及请求编号交给宿主任务，再在界面线程调用 `present_frame(ticket, frame_or_none)`。过期请求和错误修订返回 False，缺帧不沿用旧内容。序列索引属于浏览顺序，时间来自逐帧标记。`frame_changed` 是内容状态通知，实际显示另行取证。
+
+图像工具栏包括翻层、平移、缩放、调窗、旋转、探针和临时测距。中键平移，右键调窗。方向键、滚轮翻层，Ctrl 加滚轮围绕光标缩放，I 反相，H、V 镜像，R 转 90 度，0 复位。`set_view` 中的角度为顺时针，水平和垂直镜像作用在旋转后。`image_to_view` 和 `view_to_image` 在逻辑坐标和零基像素中心之间转换。未知标定仅返回像素长度，缺少空间方向时隐藏侧别。灰阶用 [DICOM LINEAR 窗](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)；非 LINEAR 输入不套用该窗。`probe_at` 读取原数据，反相与显示窗不改变读数。
