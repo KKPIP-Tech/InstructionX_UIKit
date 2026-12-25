@@ -12,7 +12,7 @@ from .source import MedicalError
 
 
 def storage(mesh):
-    return sum(a.nbytes for a in (mesh.vertices, mesh.faces, mesh.normals, mesh.colors, mesh.uv)
+    return sum(a.nbytes for a in (mesh.vertices, mesh.faces, mesh.normals, mesh.colors, mesh.uv, mesh.source_vertices)
                if a is not None)
 
 

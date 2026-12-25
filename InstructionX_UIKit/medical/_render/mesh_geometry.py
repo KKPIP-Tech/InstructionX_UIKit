@@ -187,6 +187,11 @@ class DrawPart:
             if values is not None:
                 value = values[vertex] if vertex is not None else np.asarray(weights) @ values[mesh.faces[face]]
                 attributes[field] = tuple(map(float, value))
+        if mesh.source_vertices is not None:
+            if vertex is not None:
+                attributes["source_vertex"] = int(mesh.source_vertices[vertex])
+            else:
+                attributes["source_face_vertices"] = tuple(map(int, mesh.source_vertices[mesh.faces[face]]))
         return dict(ref=mesh.ref, partition=mesh.partition, face=face, barycentric=weights, **attributes,
                     vertex=vertex, local=tuple(map(float, local)),
                     world=tuple(map(float, apply(self.model, local))),

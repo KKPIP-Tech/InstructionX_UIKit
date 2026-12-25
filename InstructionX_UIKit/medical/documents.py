@@ -176,6 +176,7 @@ class Mesh:
     colors: np.ndarray | None = None
     uv: np.ndarray | None = None
     materials: Mapping = field(default_factory=dict)
+    source_vertices: np.ndarray | None = None
 
     def __post_init__(self):
         v = readonly(self.vertices, dtype=float, ndim=2)
@@ -194,6 +195,15 @@ class Mesh:
                 if len(a) != len(v) or a.shape[1] not in sizes or not np.isfinite(a).all():
                     raise ValueError(name)
                 object.__setattr__(self, name, a)
+        if self.source_vertices is not None:
+            src = readonly(self.source_vertices, ndim=1)
+            if len(src) != len(v) or src.dtype.kind not in "iu" or src.min() < 0:
+                raise ValueError("mesh.source_vertices")
+            ids = np.argsort(src, kind="stable")
+            same = np.flatnonzero(src[ids[1:]] == src[ids[:-1]])
+            if len(same) and not np.array_equal(v[ids[same]], v[ids[same+1]]):
+                raise ValueError("mesh.source_vertices")
+            object.__setattr__(self, "source_vertices", src)
         object.__setattr__(self, "materials", frozen(self.materials))
 
 
