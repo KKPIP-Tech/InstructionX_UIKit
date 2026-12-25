@@ -32,6 +32,7 @@ ENTRIES = {
     "D04": ("DentalFilmGrid", "dental_grid", ""),
     "W04": ("ElectrodeMap", "electrodes", ""),
     "W05": ("MetricTile", "metric", ""),
+    "H02": ("ClinicalValueEdit", "clinical_edit", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

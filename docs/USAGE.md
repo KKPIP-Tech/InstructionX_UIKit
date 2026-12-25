@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、262 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、263 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5450,3 +5450,9 @@ submit(DisplayEvent(DocumentRef(token, key, revision),
 - 宿主实现 `launch()`，返回可信、受限、一次性的子进程句柄。使用二进制标准输入和输出管道，丢弃标准错误。宿主负责进程树、文件权限、内存、网络和受信可执行文件边界，禁止由输入数据决定命令或插件。代理不创建系统沙箱。
 - `pack_request(source, selection, cancel)` 仅传授权字节。往返消息均为小端 8 字节无符号长度加一份载荷，结束时关闭流。超过源、注册表或插件的约束后拒收。响应由 `unpack_result(payload, selection, cap)` 核验尺寸、格式与版本，限额内再构造只读公开模型。不可反序列化任意对象。
 - 超时、撤销或异常时停止交付并回收进程。无原文错误回传。替身回归验证的是隔离协议和生命周期，实际授权、平台权限策略及厂商 SDK 需单独验证。
+
+#### 医学数值输入 ClinicalValueEdit
+
+数值与定性原文由业务层维护。组件默认没有单位、比较符、候选词、医学阈值或精度限制。宿主用 `configure(mode="number", comparators=operators, units=units, precision=digits, locale=locale)` 传入规则，再用 `set_value(text, comparator=op, unit=unit)` 设置撤销基线。定性输入使用 `configure(mode="text", terms=terms)`，允许自由文本。配置更新会清空旧值。
+
+`value()` 返回原始 `raw`、去除输入前缀的 `body`、比较符、单位、精度、状态以及可用的 `Decimal` 或定性文本。数字模式只识别指定地区的小数点，保留尾零。比较符既可从菜单选择，也可粘贴在数字前。冲突、未完成、精度超出或输入法组词中不提交，空值不补零。修改、确认和撤销分别发出 `value_edited`、`value_submitted`、`edit_cancelled`。Enter 对应 `accept_edit()`，Esc 对应 `cancel_edit()`。`set_read_only(True)` 禁止更改，`set_texts` 可替换文案。单位切换只改变选择，数值转换和保存由宿主决定。Demo 从 [MIMIC-IV 公开演示表](../THIRD-PARTY.md) 读取分离片段。

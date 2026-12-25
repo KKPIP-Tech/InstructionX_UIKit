@@ -3911,3 +3911,153 @@ def medical_metric(parent=None, *, root=None):
             return f"原始 {len(data[1])} 个时刻  ·  末两卡复用记录演示冻结和断流，可点卡切换冻结。"
 
     return _file_example(parent, Grid, load, apply, prompt="打开 BIDMC CSV", sample=sample)
+
+
+def medical_clinical_edit(parent=None, *, root=None):
+    """编辑原始数值、比较符和单位，查看保留末尾零的规范结果。
+
+    上方为定量编辑，下方为定性输入。右栏依次对照零值、保留精度、比较符和空值。按回车确认，Esc 撤销。
+
+    案例从已校验的公开表选出。编辑和切换单位只改变本地草稿，不换算读数，不保存到原始文件。
+    """
+    import re
+    from PySide6.QtCore import Qt, QLocale
+    from PySide6.QtWidgets import QWidget, QGridLayout, QVBoxLayout, QLabel, QScrollArea
+    from InstructionX_UIKit.components import Card
+    from InstructionX_UIKit.medical import ClinicalValueEdit
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    def load(source, token, cancel):
+        units = {}
+        examples = [None]*6
+        words = {}
+        for r in _hospital_rows(source, "labevents", cancel):
+            val, unit, key = r["value"], r["valueuom"], r["itemid"]
+            if unit:
+                units.setdefault(key, set()).add(unit)
+            if key == "51099" and re.fullmatch(r"[0-9]+\.[0-9]+", val):
+                i = 0
+            elif val in ("NEG", "NONE", "DONE"):
+                i = 1
+                words[val] = None
+            elif val == "0" and unit:
+                i = 2
+            elif re.fullmatch(r"0\.0{2,}", val):
+                i = 3
+            elif re.fullmatch(r"<[0-9]+", val):
+                i = 4
+            elif not val and unit and unit != "N/A":
+                i = 5
+            else:
+                continue
+            if examples[i] is None:
+                examples[i] = key, unit, val
+        if None in examples:
+            raise ValueError
+        return [(val, u, sorted(units.get(k, [])), tuple(words)) for k, u, val in examples]
+
+    class Form(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.narrow = None
+            self.edits = []
+            self.labels = []
+            self.cards = []
+            root_box = QVBoxLayout(self)
+            root_box.setContentsMargins(0,0,0,0)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.NoFrame)
+            root_box.addWidget(scroll)
+            holder = QWidget(scroll)
+            self.grid = QGridLayout(holder)
+            self.grid.setContentsMargins(0,0,0,0)
+            self.grid.setSpacing(T("layout.gutter"))
+            scroll.setWidget(holder)
+            for title in ("定量结果", "定性结果", "输入状态"):
+                card = Card(title, parent=holder)
+                self.cards.append(card)
+            for i in range(6):
+                card = self.cards[min(i, 2)]
+                body = card.body_layout()
+                if i >= 2:
+                    head = QLabel(("数值零", "保留精度", "比较符", "空值")[i-2],card)
+                    set_font(head,"sm")
+                    set_property(head,"role","secondary")
+                    body.addWidget(head)
+                editor = ClinicalValueEdit(card, compact=i>=2)
+                body.addWidget(editor)
+                self.edits.append(editor)
+                if i < 2:
+                    body.addStretch(1)
+                    original = QLabel(card)
+                    original.setTextFormat(Qt.PlainText)
+                    original.setWordWrap(True)
+                    set_property(original, "role", "secondary")
+                    set_font(original, "sm")
+                    self.labels.append((original, result := QLabel(card)))
+                    result.setWordWrap(True)
+                    result.setTextFormat(Qt.PlainText)
+                    set_font(result,"lg","semibold")
+                    body.addWidget(original)
+                    body.addWidget(result)
+                    editor.value_edited.connect(self.refresh)
+                    editor.edit_cancelled.connect(self.refresh)
+                    editor.value_submitted.connect(self.refresh)
+                    body.addStretch(1)
+            self.arrange()
+
+        def refresh(self, *_):
+            for editor, (_, result) in zip(self.edits,self.labels):
+                v = editor.value()
+                raw = " ".join(x for x in (v["comparator"],v["body"],v["unit"]) if x)
+                detail = {"text":"原始文本", "empty":"未输入", "incomplete":"尚未完成",
+                          "precision":"超出允许精度", "invalid":"格式不明确", "composing":"组词中"}
+                state = detail.get(v["state"], f'{v["precision"]} 位小数')
+                result.setText(f"{raw or '—'}    ·    {state}")
+
+        def arrange(self):
+            narrow = self.width() < T("breakpoint.md")
+            if self.narrow == narrow:
+                return
+            self.narrow = narrow
+            for i, card in enumerate(self.cards):
+                self.grid.removeWidget(card)
+                if i==2 and not narrow:
+                    self.grid.addWidget(card,0,1,2,1)
+                else:
+                    self.grid.addWidget(card,i,0)
+            self.grid.setColumnStretch(0,5)
+            self.grid.setColumnStretch(1,0 if narrow else 3)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self.arrange()
+
+    def apply(view, data):
+        for i, editor in enumerate(view.edits):
+            editor.setEnabled(bool(data))
+            if not data:
+                if i < 2:
+                    view.labels[i][0].clear()
+                editor.configure(mode="text" if i==1 else "number")
+                continue
+            raw, unit, candidates, terms = data[i]
+            if i < 2:
+                view.labels[i][0].setText(f"原始记录    {raw} {unit}")
+            if i==1:
+                editor.configure(mode="text", terms=terms, units=[unit] if unit else [])
+            else:
+                editor.configure(precision=6, units=candidates, comparators=("", "=", "<", "≤", ">", "≥") if i==0 else ("", "<") if i==4 else (),
+                                 locale=QLocale.c())
+            if i == 4:
+                editor.set_value(raw[1:], comparator=raw[0], unit=unit)
+            else:
+                editor.set_value(raw, unit=unit)
+        view.refresh()
+        return "独立原文片段  ·  单位候选来自同项目。选择不换算，编辑不保存。"
+
+    panel = _file_example(parent, Form, load, apply, directory=True, prompt="打开 hosp 目录",
+                          sample=_mimic(root, tables=("labevents",)))
+    apply(panel.view, None)
+    return panel
