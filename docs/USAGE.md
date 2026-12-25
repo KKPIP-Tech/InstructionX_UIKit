@@ -5343,3 +5343,7 @@ if mapping.accepts(mesh, volume):
 #### MeasurementReportView 结构化测量视图
 
 `view.set_document(report, index, path=path, grouped=True)` 定位测量组。`select(path)` 或键盘在树中选择。`location_count`、`set_location(i)` 和 `location` 对应零基预览位置。内容树始终只读，双击条目、回车或点击定位按钮发出 `reference_activated`，只传稳定引用、范围、跟踪标识和图形。由宿主处理路由。`set_references(None)` 立即撤下影像和分割，保留数值、编码、单位及无法定位的原因。异步换源后用 `set_references(index, expected=ref)` 拦截迟到索引。
+
+#### 读取灰阶软拷贝呈现状态
+
+`state = medical.read_gsps(dataset, token, frame)` 只接受匹配系列、存储类、实例及帧的灰阶状态。`state.area` 保留旋转和水平翻转后两角所指的原始一基像素地址，允许外扩。`state.graphics` 中的 `PIXEL` 以左上角像素外缘为原点，`DISPLAY` 以显示区为基准。图形不生成结构化测量。仅支持 LINEAR 窗、符合源帧的线性重标定、灰阶反相和常用图文，保留原对象。
