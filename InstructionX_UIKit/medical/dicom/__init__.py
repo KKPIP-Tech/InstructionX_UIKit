@@ -109,3 +109,11 @@ from .gsps_output import (
 __all__ += [
     "encode_gsps",
 ]
+
+from .seg_output import (
+    SegmentProperty, encode_seg,
+)
+
+__all__ += [
+    "SegmentProperty", "encode_seg",
+]
