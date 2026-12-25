@@ -45,6 +45,35 @@ def check_opaque_edges(app):
     print("[通过] 双主题及五档缩放的不透明底色与末行末列")
 
 
+def check_cached_scales(app):
+    """同一字体在控件和静态图层绘制的刻度须完全一致，不能依赖桌面测试才发现差异。"""
+    from unittest.mock import patch
+
+    from shiboken6 import delete
+
+    from demo.instruments.catalog import _ENTRIES
+    from demo.manual.examples import lessons
+
+    for code in ("A01", "A04", "A06", "M03", "M04", "B14"):
+        with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND="raster"):
+            view = lessons()[_ENTRIES[code][0]].build()
+        try:
+            view.resize(937, 673)
+            view.show()
+            for mode in ("light", "dark"):
+                ThemeManager.instance().set_mode(mode)
+                app.processEvents()
+                actual = view.grab().toImage()
+                cached = view._static._pixmap
+                assert cached is not None and not cached.isNull(), (code, mode)
+                assert view.grab().toImage() == actual and view._static._pixmap is cached
+                with patch.object(StaticLayer, "base", lambda self, p, owner, key, render: render(p)):
+                    assert view.grab().toImage() == actual, (code, mode, view.devicePixelRatioF())
+        finally:
+            delete(view)
+    print("[通过] 六种表盘两种主题的缓存刻度与直接绘制逐像素一致")
+
+
 def main():
     app = QApplication([])
     c = QPointF(100, 100)
@@ -92,6 +121,7 @@ def main():
         cache.draw(p, w, 1, paint)
     assert len(calls) == 6
     check_opaque_edges(app)
+    check_cached_scales(app)
     print("[通过] 四方位、跨北、扇区、明暗主题、尺寸、密度与缓存失效")
 
 

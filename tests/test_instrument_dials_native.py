@@ -138,6 +138,8 @@ def main():
              {"vertical_speed": 351, "selected_rate": -491}, {"vertical_speed": -351, "selected_rate": 901}))
         dial(app, "M02", "speed_over_ground", (0, 7.8, 25, -1, None, {
             "speed_over_ground": 7.8, "speed_through_water": 0, "stw_source": "备用通道"}))
+        dial(app, "M03", "rate_of_turn", (-15, 0, 12, None), local=False)
+        dial(app, "M04", "actual", (-4, 0, 7, None), local=False)
         dial(app, "M05", "depth", (4., 3., {"depth": 6., "reference": "waterline"},
              {"depth": 5.5, "reference": "transducer"}, None, 2.4))
         for code in ("A05", "M01"):
