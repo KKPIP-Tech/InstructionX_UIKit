@@ -137,6 +137,18 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **许可与使用**　[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。仅在本机按需解压 `DICOM/IMAGE` 的 291 张切片，未改写原始数据。显示时可进行调窗、空间重建及体绘制。外部使用请保留作者、来源、许可和改动说明。
 - **完整性**　文件 `ImSURE_Anisotropic_Phantom.zip`，5,582,042 字节。下载后核对 Figshare 公布的 MD5 `31f0ce592a0beeafa17f986601a5b39c`，本地计算的 SHA-256 为 `f0bd769665c26d01bb5628b07ffa30336023d978084114a8a5c002cb84c19038`。
 
+### 上下颌表面扫描
+
+- **论文**　Filippon I, Tanner C, von Jackowski JA, Schulz G, Töpper T, Müller B. [Determining Aligner-Induced Tooth Movements in Three Dimensions Using Clinical Data of Two Patients](https://doi.org/10.3390/oral4040039). *Oral* 4(4), 487–504 (2024).
+- **数据版本**　Tanner C, Filippon I, von Jackowski JA, Schulz G, Töpper T, Müller B. [研究配套数据 v1.0](https://doi.org/10.5281/zenodo.11280343). Zenodo (2024). [发布方下载页](https://zenodo.org/records/11280343)。
+- **许可与使用**　[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。仅使用 `3485_Clinical_Trial.zip` 内 `3485_Clinical_Trial/Sirona/T0/` 下的上下颌原始 STL。模型仅在显示时分层、着色，未改写源文件。未采用规划、牙位标注或诊疗数据。不得将展示间距用于跨颌测量。请在使用数据时保留作者、来源、许可并说明改动。
+- **本地校验**　以下摘要由原包成员经 ZIP CRC 核验后计算，非发布方对整个压缩包的摘要。原件、图像和转换产物均不入库。
+
+| 原始文件 | 字节数 | SHA-256 |
+|---|---:|---|
+| `3485_OnyxCeph3_Export_OK.stl` | 26,942,334 | `febdc42d5e587b7835a2d3d330a0f54007757bdeda9f278cbdcae11b109f507e` |
+| `3485_OnyxCeph3_Export_UK.stl` | 19,475,734 | `6434d02325878a1844eb75dc36e33e375affa1d913161802ff1d1e5c47f1fbdd` |
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

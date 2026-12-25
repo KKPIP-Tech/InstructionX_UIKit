@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、247 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、248 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5110,3 +5110,23 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 #### 授权网格文件
 
 `read_mesh(source, token, format=None, key=..., partition=...)` 按内容或明确语法读取 STL、PLY、OBJ。STL 重合点合并，PLY 按声明属性次序和类型读取顶点与颜色，可选面。OBJ 保持独立法向及 UV 角点索引，材质名称只作为相对引用记录。多边形按首点扇形拆分，非凸面应先由宿主三角化。退化面不进入可拾取几何，单独列入 `materials`；越界索引拒收。未知标尺只使用模型单位，宿主须同时提供 `unit`、`scale` 和 `calibration` 才能声明物理值。格式参考 [STL 二进制记录](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml)、[PLY 原始规范](https://gamma-web.iacs.umd.edu/POWERPLANT/papers/ply.pdf) 和 [Wavefront OBJ](https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml)。
+
+#### 口内扫描与网格视口 `MeshView`（D02 / L04）
+
+从 [Zenodo 的研究数据页](https://zenodo.org/records/11280343) 取得 `3485_Clinical_Trial.zip` 中 `3485_Clinical_Trial/Sirona/T0/` 的 `3485_OnyxCeph3_Export_OK.stl` 和 `3485_OnyxCeph3_Export_UK.stl`，保留文件名放入 `data/medical/tanner/v1/`。搜索「口扫」打开手册。Demo 只读取校验通过的原始网格，不自动联网。见[两份文件的摘要、论文和署名](../THIRD-PARTY.md#medical-data)。
+
+```python
+from InstructionX_UIKit.medical import MeshView, SourceSet, SourceToken, read_mesh
+
+# 读取可放入宿主工作线程。只把不可变结果交给界面线程。
+mesh = read_mesh(SourceSet.local(path), SourceToken("viewer", 1), partition="surface")
+view = MeshView(parent)
+view.set_document(mesh, names={"surface": title})
+view.set_mode("wire")
+view.set_clip((1, 0, 0, 0), guide_only=True)
+view.surface_picked.connect(handle_pick)
+```
+
+- `solid`、`wire`、`points` 分别显示着色曲面、选中分区的线框或点云。无面时只拾取点。每层可调用 `set_visible`、`set_opacity` 和 `set_texture`。纹理由宿主授权并提供，缺失时保留几何。无设备时仅支持受限规模的软件参考绘制。
+- 左键旋转、右键平移、滚轮缩放，方向键转动，0 重置。剖切状态可拖动偏移或选择坐标轴。显示用 `offsets` 不改变原始点。`poses` 是刚性变换，跨层测量还需要 `registered`、共同参考空间和有来源的相同单位。
+- 界面线程调用 `apply_patch(MeshPatch(base, mesh), ready=False, ttl_ms=...)`。宿主确认边界后用 `commit_patch(partition, mesh.ref)` 发布。变换冲突、修订跳号或超时会触发 `snapshot_requested`。用 `replace_partition` 补同源全量快照，切源则重新调用 `set_document`。空格冻结或跟随最新，不回放积压。失效期间禁止复用旧锚点。

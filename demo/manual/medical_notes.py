@@ -223,3 +223,31 @@ NOTES["VolumeView"] = {
     "point_picked": "返回当前光线的命中世界点、索引与换算值。无可信交点时返回 None。",
     "resource_limited": "采样步数、空间或设备能力不足时报告受限原因。",
 }
+
+NOTES["MeshView"] = {
+    **VIEW,
+    "surface_picked": "报告来源、分区、修订、面及重心，点云给出顶点编号。",
+    "camera_changed": "相机变化后报告角度、缩放和平移。",
+    "layers_changed": "报告着色模式、工具、分区显隐与透明度。",
+    "partition_changed": "报告提交、等待、冻结和过期状态以及每个分区的新旧修订。",
+    "snapshot_requested": "跳号、超时或失联时请求宿主按分区提供完整快照。",
+    "clip_changed": "报告显示平面的四个参数及是否仅展示引导面。",
+    "resource_limited": "软件路径超过可展示范围时发出原因码。",
+}
+
+FIELDS["Mesh"] = {
+    "ref": "来源及网格修订。",
+    "vertices": "局部空间三列数值，每行一个顶点。",
+    "faces": "三角面使用三列零基顶点索引。无面时作为点云。",
+    "partition": "同一视口内唯一的分区键。",
+    "space": "宿主定义的坐标空间标识。",
+    "unit": "标定给出的物理单位。",
+    "scale": "一个模型单位对应的物理单位数量。",
+    "calibration": "标尺或标定来源。缺失时只显示模型单位。",
+    "normals": "按点存储的三维法向。",
+    "colors": "每顶点零到一的 RGB 或 RGBA。",
+    "uv": "每顶点的纹理坐标。",
+    "materials": "只读材质引用和解析状态。",
+}
+FIELDS["MeshPatch"] = {"base": "被替换分区的完整引用。", "mesh": "紧邻下一修订的网格。"}
+NOTES["MeshPatch"] = {"apply": "核对连续性、空间、单位和来源并返回新分区。跳号须向宿主补快照。"}
