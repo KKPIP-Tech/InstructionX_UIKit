@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from math import isfinite
 from time import monotonic_ns
 
@@ -38,6 +39,7 @@ class WaveformView(WaveScene, ActionView):
     visible_range_changed = Signal(object)
     input_changed = Signal(object)
     sample_selected = Signal(object)
+    event_selected = Signal(object)
 
     def __init__(self, parent=None, *, clock=monotonic_ns, backend="auto"):
         super().__init__(parent, backend=backend)
@@ -67,6 +69,7 @@ class WaveformView(WaveScene, ActionView):
         self._rate = 1.
         self._cursor = self._drag = self._overview = self._track = None
         self._plots = []
+        self._event_index, self._event_hits = {}, []
         self._layer_tool = None
         self._last_epoch = -1
         self._notify_key = None
@@ -121,6 +124,8 @@ class WaveformView(WaveScene, ActionView):
         self._start = self._serial = 0
         self._series.clear()
         self._plots.clear()
+        self._event_index.clear()
+        self._event_hits.clear()
         self._notify_key = None
         self._timer.stop()
         if self._layer_tool is not None:
@@ -139,6 +144,10 @@ class WaveformView(WaveScene, ActionView):
         if data is not None:
             self._start = data.start_ns
             self._status = "file"
+            index = defaultdict(list)
+            for i, event in enumerate(data.annotations):
+                index[event.channel].append((event.time_ns, i))
+            self._event_index = {key: sorted(values) for key, values in index.items()}
         self._changed()
 
     def clear(self):
@@ -298,6 +307,28 @@ class WaveformView(WaveScene, ActionView):
             self._watch = "review"
         self._sync_timer()
         self._changed()
+
+    def seek_event(self, index):
+        """在原时轴定位事件并发布所属通道的源样本。缺口内不会用相邻样本代替。"""
+        win = self._window
+        if win is None or type(index) is not int or not 0 <= index < len(win.annotations):
+            return False
+        event = win.annotations[index]
+        self._position_event(event)
+        if self._window is not win:
+            return False
+        return self._select_event(index)
+
+    def _position_event(self, event):
+        self.seek(event.time_ns-self._duration//2)
+
+    def _select_event(self, index):
+        win = self._window
+        event = win.annotations[index]
+        data = self._series.get(event.channel)
+        sample = data.sample_at(event.time_ns) if data else None
+        self.event_selected.emit(dict(token=win.token, index=index, event=event, sample=sample))
+        return True
 
     def play(self, speed=1.):
         if self._window is None or self._input.ring is not None:

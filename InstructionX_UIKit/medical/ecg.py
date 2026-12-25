@@ -59,6 +59,7 @@ class EcgView(WaveformView):
         self._marks = ()
         self._alert = None
         self._vertical = self._max_vertical = 0.
+        self._event_row = None
         self._paper_area = None
 
     @property
@@ -141,6 +142,25 @@ class EcgView(WaveformView):
         super()._reset()
         self._last_lead = None
         self._marks = ()
+        self._event_row = None
+        self._vertical = 0.
+
+    def _position_event(self, event):
+        if not event.channel or self._layer_tool is not None and self._layer_tool.visible:
+            return super()._position_event(event)
+        keys = [self._find(lead) for lead in self._lead_keys]
+        if event.channel not in keys:
+            return super()._position_event(event)
+        rows, columns = LAYOUTS[self._layout]
+        col, row = divmod(keys.index(event.channel), rows)
+        if self._arrangement == "synchronous":
+            col = 0
+        # 连续分栏的每个导联仅占一段。允许边栏留空，绝不把标记画到其他导联。
+        self._playing = None
+        self._start = event.time_ns-round((col+.5)*self._duration/columns)
+        self._event_row = row
+        self._sync_timer()
+        self._changed()
 
     def bind_source(self, token, **options):
         receive = super().bind_source(token, **options)
@@ -277,6 +297,9 @@ class EcgView(WaveformView):
             row = max(28, area.height()-14)
         self._paper_area = area.adjusted(0, 0, 0, -16)
         self._max_vertical = max(0, row*count-area.height()+14)
+        if self._event_row is not None:
+            self._vertical = max(0., row*(self._event_row+.5)-self._paper_area.height()*.5)
+            self._event_row = None
         self._vertical = min(self._vertical, self._max_vertical)
         self._grid_mm = mm
         p.fillRect(area, ink(PAPER))
@@ -392,7 +415,8 @@ class EcgView(WaveformView):
     def _annotations(self, p):
         if self._window is None:
             return
-        for stamp, note in (*self._window.events, *self._marks):
+        self._event_marks(p, dark=False)
+        for stamp, note in self._marks:
             for lane in reversed(self._plots):
                 if lane.span[0] <= stamp < lane.span[1]:
                     x, y = lane.x(stamp), lane.rect.y()+16

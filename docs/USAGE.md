@@ -5377,3 +5377,7 @@ if mapping.accepts(mesh, volume):
 #### 三维材质切换与缺件提示
 
 将上面读出的 `mesh` 交给 `view.set_document(mesh)`。用 `view.set_materials_visible(mesh.partition, False)` 暂时关闭材质，再传 `True` 恢复。右上方提供同一切换入口。该操作不更改源修订、摄像机、原始拾取或测量记录。`view.set_texture(key, image)` 覆盖分区的本地贴图，传 `None` 清除覆盖。用 `view.layer_state()["layers"][key]` 查询 `materials`、`materials_visible`、`texture` 和 `material_issues`。缺件、被阻止的引用及超过当前设备纹理上限的分面保留几何，最后一种情况报告 `device`。
+
+#### 波形事件与通道
+
+传入 `SignalWindow(blocks, annotations=(SignalEvent(time_ns, label, channel),))`，或用 `read_wfdb` 解析 MIT 注记文件。旧的 `events` 时间、标签对继续有效。完整事件用 `window.annotations` 取得，附注原文不会自动显示。指定通道的事件只画在对应信号上，空通道键表示全局。通过 `view.event_selected.connect(on_event)` 监听点选，用 `view.seek_event(index)` 回到记录中的指定位置。心电纸会把该时刻移到对应导联的分栏中，记录边界外允许留白，不补数据。信号缺口内无可用原样本时返回 `None`。
