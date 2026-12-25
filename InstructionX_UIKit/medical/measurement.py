@@ -25,7 +25,8 @@ def _binding(frame):
                        reference=frame.dimensions.get("reference"), space=geo.space,
                        unit=geo.unit, calibration=geo.calibration, value_unit=frame.unit,
                        affine=geo.affine.tolist() if geo.affine is not None else None,
-                       slope=frame.slope, intercept=frame.intercept))
+                       slope=frame.slope, intercept=frame.intercept,
+                       **({"regions": frame.dimensions["regions"]} if frame.dimensions.get("regions") else {})))
 
 
 def _points(kind, anchors, shape=None):
@@ -174,7 +175,7 @@ def measure_image(frame, item, *, statistics=True, cancel=None):
     if item.space != _SPACE:
         raise MedicalError("annotation.space")
     pts = _points(kind, item.anchors, frame.pixels.shape)
-    geo = frame.geometry
+    geo = frame.measurement_geometry(pts)
     basis = geo.affine[:3, :2] if geo.calibrated else np.eye(3, 2)
     unit = geo.unit if geo.calibrated else "px"
     result = dict(key=item.key, ref=item.ref, revision=item.revision, method=kind+"/1",

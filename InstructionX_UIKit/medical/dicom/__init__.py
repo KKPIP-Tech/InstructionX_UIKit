@@ -21,3 +21,11 @@ from .enhanced import (
 __all__ += [
     "EnhancedSeries", "enhanced_series",
 ]
+
+from .cine import (
+    cine_points,
+)
+
+__all__ += [
+    "cine_points",
+]

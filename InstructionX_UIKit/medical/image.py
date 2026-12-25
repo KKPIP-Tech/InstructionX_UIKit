@@ -430,7 +430,7 @@ class ImageViewport(ActionView):
 
     def _distance(self):
         a, b = self._measure
-        geo = self.frame.geometry
+        geo = self.frame.measurement_geometry((a.toTuple(), b.toTuple()))
         d = (b-a).toTuple()
         if geo.calibrated:
             length = float(np.linalg.norm(geo.affine[:3, :2] @ d))

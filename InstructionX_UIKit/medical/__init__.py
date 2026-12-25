@@ -206,3 +206,11 @@ from .photos import (
 __all__ += [
     "read_photo",
 ]
+
+from .dicom import (
+    cine_points,
+)
+
+__all__ += [
+    "cine_points",
+]
