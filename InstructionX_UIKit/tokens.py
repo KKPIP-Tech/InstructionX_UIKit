@@ -280,6 +280,21 @@ _SHADOW_DARK = {
 #: 亮色语义色。色值为经典钢蓝系配色（低饱和度、不发亮）；
 #: canvas / border.subtle / warning.hover 三键为后增键，取值从该色阶推导。
 _COLOR_LIGHT = {
+    "color.medical.scope": "#12202F",
+    "color.medical.bar": "#1A2D41",
+    "color.medical.grid": "#36536B",
+    "color.medical.caption": "#AFC2D6",
+    "color.medical.bright": "#F5FAFF",
+    "color.medical.mint": "#54E8B4",
+    "color.medical.cyan": "#52D7F6",
+    "color.medical.amber": "#FFBE58",
+    "color.medical.violet": "#BEA8FF",
+    "color.medical.selected": "#365D80",
+    "color.medical.paper": "#FFFFFF",
+    "color.medical.rose": "#F78388",
+    "color.medical.ink": "#203550",
+    "color.medical.muted": "#607896",
+    "color.medical.teal": "#107B75",
     "color.instrument.sky": "#316EA3",
     "color.instrument.ground": "#925031",
     "color.instrument.horizon": "#FFFFFF",
@@ -328,6 +343,21 @@ _COLOR_LIGHT = {
 }
 
 _COLOR_DARK = {
+    "color.medical.scope": "#0E1927",
+    "color.medical.bar": "#19293D",
+    "color.medical.grid": "#344F68",
+    "color.medical.caption": "#ABBDD6",
+    "color.medical.bright": "#F2F7FD",
+    "color.medical.mint": "#5EE7B7",
+    "color.medical.cyan": "#61DCF8",
+    "color.medical.amber": "#FFC363",
+    "color.medical.violet": "#C3B3FF",
+    "color.medical.selected": "#426891",
+    "color.medical.paper": "#201E26",
+    "color.medical.rose": "#CF737B",
+    "color.medical.ink": "#E8EFFB",
+    "color.medical.muted": "#A3B5CD",
+    "color.medical.teal": "#58DFD9",
     "color.instrument.sky": "#22669D",
     "color.instrument.ground": "#82482E",
     "color.instrument.horizon": "#F5FAFF",

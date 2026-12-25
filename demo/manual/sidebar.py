@@ -21,6 +21,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
     **INSTRUMENT_ALIASES,
+    "medical_waveform": ("W01", "多通道", "生理波形", "滚动", "扫线"),
     "medical_sources": ("PhysioNet", "WFDB", "ECG", "心电图", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

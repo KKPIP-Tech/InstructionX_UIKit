@@ -1,0 +1,390 @@
+# -*- coding: utf-8 -*-
+"""共享时间轴、分段曲线、原始采样点命中与回放缩略图。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import ceil, floor, log10
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QPolygonF
+
+from ._render.controls import box, triangle
+from ._render.view import clipped, ink, label, pen
+from ._signals import SECOND
+
+CAPTION = "medical.caption"
+BRIGHT = "medical.bright"
+GRID = "medical.grid"
+SCOPE = "medical.scope"
+BAR = "medical.bar"
+MINT = "medical.mint"
+CYAN = "medical.cyan"
+AMBER = "medical.amber"
+VIOLET = "medical.violet"
+
+
+def line(p, x1, y1, x2, y2):
+    p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+
+
+def ticks(start, end, count):
+    want = (end-start)/max(count, 1)
+    unit = 10**floor(log10(max(1, want)))
+    return next(i * unit for i in (1, 2, 5, 10) if i * unit >= want)
+
+
+def time_label(stamp):
+    ms = round(stamp / 1_000_000)
+    seconds, millis = divmod(abs(ms), 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return ("−" if ms < 0 else "") + (f"{hours:02d}:" if hours else "") + f"{minutes:02d}:{seconds:02d}.{millis:03d}"
+
+
+def rate_label(rate):
+    return f"{float(rate)/1000:g} kHz" if rate >= 1000 else f"{float(rate):g} Hz"
+
+
+@dataclass(slots=True)
+class Lane:
+    name: str
+    rect: QRectF
+    span: tuple
+    zero: float
+    scale: float
+    role: str
+    rhythm: bool = False
+
+    def x(self, stamp):
+        return self.rect.left() + (stamp-self.span[0])*self.rect.width()/(self.span[1]-self.span[0])
+
+    def stamp(self, x):
+        return self.span[0] + round((x-self.rect.left())*(self.span[1]-self.span[0])/self.rect.width())
+
+    def y(self, value):
+        return self.zero - self.scale * value
+
+
+def draw_trace(p, lane, data, dpr, *, width=1.4, origin=None):
+    if data is None:
+        return
+    a, b = lane.span
+    pixels = ceil(lane.rect.width()*dpr)
+    with clipped(p, lane.rect):
+        p.setPen(pen(lane.role, width))
+        for ids in data.spans((a, b), pixels):
+            xs = lane.rect.x() + (data.times[ids] - a) * (lane.rect.width() / (b-a))
+            ys = lane.zero - data.values[ids] * lane.scale
+            if len(ids) == 1:
+                p.drawPoint(QPointF(float(xs[0]), float(ys[0])))
+                continue
+            poly = QPolygonF([QPointF(x, y) for x, y in zip(xs, ys)])
+            p.drawPolyline(poly)
+
+
+def draw_gap(p, lane, gap, text, dark=True):
+    x1, x2 = map(lane.x, gap)
+    role = AMBER if dark else "instrument.draft"
+    y1, h = lane.rect.y()+2, max(1, lane.rect.height()-4)
+    rect = QRectF(x1, y1, max(1, x2-x1), h)
+    p.fillRect(rect, ink(role, .15))
+    p.setPen(pen(role, 1, True, .82))
+    line(p, x1, y1, x1, y1+h)
+    line(p, x2, y1, x2, y1+h)
+    if x2-x1 > 28 and h >= 18:
+        duration = (gap[1]-gap[0])/1_000_000
+        high = h > 35
+        label(p, rect.translated(0, -8 if high else 0), text, role, "xs", weight="semibold")
+        if high:
+            label(p, rect.translated(0, 9), f"{duration:g} ms", role, "xs")
+
+
+class WaveScene:
+    """W01 回放、实时滚动和扫线。显式保留当前与上一扫之间的分界。"""
+
+    def _begin(self):
+        self._buttons.clear()
+        self._plots.clear()
+        self._overview = self._track = None
+
+    def _paint(self, p):
+        self._begin()
+        if self._layer_tool is not None and self._layer_tool.visible:
+            self._layer_tool._paint(p)
+            return
+        w, h = self.width(), self.height()
+        p.fillRect(QRectF(self.rect()), ink(SCOPE))
+        if w < 100 or h < 100:
+            label(p, QRectF(self.rect()), self._text("wave"), BRIGHT, "sm")
+            return
+        header = self._wave_header(p)
+        footer = 78 if h >= 340 else 46
+        left, right = (134 if w >= 800 else 104 if w >= 500 else 68), w - (34 if w >= 640 else 16)
+        area = QRectF(left, header+14, max(12, right-left), max(20, h-header-footer-50))
+        if self._window is None:
+            label(p, QRectF(0, header, w, max(24, h-header-footer)), self._text("empty"), CAPTION)
+        else:
+            self._wave_body(p, area)
+        self._wave_footer(p, left, right, footer)
+
+    def _wave_header(self, p):
+        w = self.width()
+        compact = w < 680
+        margin = 12 if compact else 20
+        height = 82 if compact else 54
+        y = 40 if compact else 12
+        p.fillRect(QRectF(0, 0, w, height), ink(BAR))
+        space = min(420, w-margin*2)
+        unit = max(20, (space-18)/6.25)
+        pos = w-margin-space
+        if compact:
+            pos = margin
+        for i, k in enumerate(("scroll", "sweep", "freeze")):
+            frozen = self._watch in ("review", "frozen")
+            value = self._text("resume" if k == "freeze" and frozen else k)
+            self._button(p, QRectF(pos+i*unit, y, unit-1, 30), k, value,
+                         frozen if i == 2 else not frozen and k == self._style, dark=True, compact=True)
+        pos += 3*unit + 10
+        for k, value in (("window", self._text("window", seconds=f"{self._duration/SECOND:g}")),
+                         ("gain", f"{self._gain:.2f}".removesuffix("0") + " ×")):
+            self._button(p, QRectF(pos, y, unit*1.625, 30), k, value, dark=True, arrow=unit >= 46)
+            pos += unit*1.625+8
+        y = 0
+        height_title = 38 if compact else height
+        warning = self._status in ("delayed", "silent", "offline")
+        p.setPen(Qt.NoPen)
+        p.setBrush(ink(AMBER if warning else MINT))
+        p.drawEllipse(QRectF(margin, height_title/2-4, 8, 8))
+        p.setBrush(Qt.NoBrush)
+        last = w-margin if compact else w-margin-space-8
+        title = self._text("monitor" if self._input.ring is not None else "wave")
+        span = label(p, QRectF(margin+18, y, last-margin-18, height_title), title, BRIGHT,
+                     "title.sm", align=Qt.AlignLeft, weight="bold")
+        x = margin+span+40
+        if warning:
+            detail = self._text(self._status)
+        elif self._watch in ("frozen", "review"):
+            detail = self._text(self._watch)
+        elif self._input.ring is not None:
+            detail = self._text("synced" if self._clock_map else "unknown")
+        else:
+            detail = self._source_label
+        if self._window is not None and last-x >= 214:
+            a, b = self.visible_range
+            detail = (detail + "   /   " if detail else "") + time_label(a) + " – " + time_label(b)
+        label(p, QRectF(x, y, last-x, height_title), detail, AMBER if warning else CAPTION, "sm", align=Qt.AlignLeft)
+        return height
+
+    def _wave_body(self, p, area):
+        names = self._selected or tuple(self._series)
+        if not names:
+            return
+        row = area.height()/len(names)
+        start, end = self.visible_range
+        anchor = self._window.start_ns if self._input.ring is None else 0
+        offset = (end - anchor) % self._duration if self._style == "sweep" else 0
+        origin = start-offset
+        step = ticks(start, end, area.width()/76)
+        unit = area.width()*step/(end-start)
+        for major in (False, True):
+            stroke = pen(GRID, .8, False, .72 if major else .44)
+            p.setPen(stroke)
+            inc = step if major else step/5
+            first = (-(origin-anchor) % inc) / inc
+            for i in range(ceil(area.width()/unit * (1 if major else 5))+1):
+                x = area.x() + (first+i)*unit/(1 if major else 5)
+                if x > area.right()+.001:
+                    break
+                line(p, x, area.y(), x, area.bottom())
+                if major:
+                    dt = round(origin - anchor + (first+i)*step)
+                    if offset and dt < start-anchor:
+                        dt += self._duration
+                    value = f"{dt/SECOND:g}" if abs(dt) < 3600*SECOND else time_label(dt)[:-4]
+                    if area.right()-x < 12:
+                        value += " s"
+                    label(p, QRectF(x-32, area.bottom()+4, 64, 22), value, CAPTION, "sm")
+                    p.setPen(stroke)
+        label(p, QRectF(10, area.bottom()+4, area.x()-18, 22), self._text("relative"), CAPTION,
+              "sm", align=Qt.AlignLeft)
+        for i, name in enumerate(names):
+            data = self._series.get(name)
+            y = area.top()+i*row
+            center = y + row*.57
+            color = (MINT, MINT, CYAN, AMBER, VIOLET)[i % 5]
+            gain = self._gain * self._gains.get(name, 1.)
+            p.setPen(pen(GRID, .8, False, .68))
+            line(p, 16, y+row, area.right()+10, y+row)
+            p.setPen(pen(GRID, .85, True, .8))
+            line(p, area.x(), center, area.right(), center)
+            rect = QRectF(area.x(), y, area.width(), row)
+            x = 20 if area.x() >= 104 else 10
+            title = data.channel.label or name if data else name
+            label(p, QRectF(x, y - (10 if row > 42 else 0), area.x()-x-6, row), title, color,
+                  "title.sm" if row >= 48 else "sm", weight="semibold", align=Qt.AlignLeft)
+            if data is None:
+                label(p, rect, self._text("missing"), CAPTION, "xs")
+                continue
+            if row > 42:
+                value = f"{rate_label(data.rate)}  ·  ×{gain:g}"
+                if self._states.get(name) in ("offline", "silent", "delayed"):
+                    value = self._text(self._states[name])
+                label(p, QRectF(x, y+12, area.x()-x-6, row), value, CAPTION, "sm", align=Qt.AlignLeft)
+            ranges = [(rect, (start, end))]
+            if offset:
+                split = area.width()*offset/self._duration
+                ranges = [(QRectF(rect.x(), y, split, row), (end-offset, end)),
+                          (QRectF(rect.x()+split, y, rect.width()-split, row), (start, end-offset))]
+            for part, span in ranges:
+                if span[1] <= span[0]:
+                    continue
+                lane = Lane(name, part, span, center, .39*row*gain/data.scale, color)
+                self._plots.append(lane)
+                draw_trace(p, lane, data, self.devicePixelRatioF())
+                for gap in data.gaps(span):
+                    if gap[1] <= self._window.start_ns or gap[0] >= self._window.end_ns:
+                        continue
+                    draw_gap(p, lane, gap, self._text("gap"))
+        if offset:
+            x = area.x()+area.width()*offset/self._duration
+            p.fillRect(QRectF(x, area.y(), 6, area.height()), ink(SCOPE))
+            triangle(p, x, area.y()-6, 4, MINT)
+        if self._cursor is not None and area.contains(self._cursor):
+            x, y = self._cursor.x(), self._cursor.y()
+            p.setPen(pen(BRIGHT, 1., True, .82))
+            line(p, x, area.y(), x, area.bottom())
+            triangle(p, x, area.y()-8, 5, BRIGHT)
+            p.setPen(Qt.NoPen)
+            p.setBrush(ink(BRIGHT))
+            p.drawEllipse(QRectF(x-3, y-3, 6, 6))
+            p.setBrush(Qt.NoBrush)
+
+    def _wave_footer(self, p, left, right, height):
+        y = self.height()-height
+        p.fillRect(QRectF(0, y, self.width(), height), ink(BAR))
+        key = "latest" if self._input.ring is not None else "pause" if self._playing else "play"
+        title = self._text(key)
+        self._buttons["play"] = QRectF(8, y, left-12, height), title
+        if self._playing:
+            for x in (22, 29):
+                p.fillRect(QRectF(x, y+18, 4, 14), ink(MINT))
+        else:
+            triangle(p, 29, y+25, 7, MINT, True)
+        if left >= 104:
+            label(p, QRectF(46, y+10, left-47, 30), title, BRIGHT, "sm", weight="semibold", align=Qt.AlignLeft)
+        track = QRectF(left, y+12, right-left, 26)
+        box(p, track, SCOPE)
+        if self._window is None:
+            return
+        if height >= 60:
+            a, b = self._window.start_ns, self._window.end_ns
+            label(p, QRectF(20, y+44, left-28, 22), self._source_label or self._text(self._status),
+                  CAPTION, "xs", align=Qt.AlignLeft)
+            for x, text, align in ((left, time_label(a), Qt.AlignLeft), (right-106, time_label(b), Qt.AlignRight)):
+                label(p, QRectF(x, y+44, 106, 22), text, CAPTION, "sm", align=align)
+        self._draw_overview(p, track)
+
+    def _draw_overview(self, p, track):
+        self._track = track
+        a, b = self._window.start_ns, self._window.end_ns
+        data = next(iter(self._series.values()), None)
+        if data is None:
+            return
+        def x(stamp):
+            return track.x() + track.width() * (min(b, max(a, stamp))-a) / (b-a)
+        size = max(2, int(track.width()/5))
+        p.setPen(pen(CYAN, 1.5, opacity=.58))
+        for i, bucket in enumerate(np.array_split(np.where(data.valid, np.abs(data.values), 0), size)):
+            if not len(bucket):
+                continue
+            half = 2 + (track.height()/2-4)*float(np.max(bucket))/data.scale
+            center = track.center().y()
+            edge = track.x() + (i+.5)*track.width()/size
+            line(p, edge, center-half, edge, center+half)
+        left, right = map(x, self.visible_range)
+        self._overview = QRectF(left, track.y(), max(3, right-left), track.height())
+        box(p, self._overview, "medical.selected", CAPTION, 2, .5)
+        for value in (left, right):
+            p.fillRect(QRectF(value-2, track.top(), 4, track.height()), ink(CAPTION))
+
+    def _lane_at(self, point):
+        return next((lane for lane in self._plots if lane.rect.contains(point)), None)
+
+    def _picked(self, lane, point):
+        sample = self.sample_at(lane.name, lane.stamp(point.x()))
+        if sample is not None:
+            self.sample_selected.emit(dict(token=self._window.token, sample=sample, span=lane.span))
+
+    def mousePressEvent(self, event):
+        if self._layer_tool is not None and self._layer_tool.visible and self._layer_tool._press(event):
+            return
+        pt = event.position()
+        if event.button() == Qt.LeftButton:
+            if self._track is not None and self._track.contains(pt) and self._window is not None:
+                self._drag = "overview"
+                self._drag_to(pt)
+                return
+            if (lane := self._lane_at(pt)) is not None:
+                self._picked(lane, pt)
+                self._drag = "plot", pt.x(), self._start, lane
+                return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._layer_tool is not None and self._layer_tool.visible:
+            self._layer_tool._dragging = False
+        self._drag = None
+        super().mouseReleaseEvent(event)
+
+    def _drag_to(self, pt):
+        if self._drag == "overview" and self._track is not None:
+            a, b = self._window.start_ns, self._window.end_ns
+            self.seek(a + round((pt.x()-self._track.left()) / self._track.width() * (b-a)) - self._duration//2)
+        elif isinstance(self._drag, tuple):
+            _, x, start, lane = self._drag
+            self.seek(start + lane.stamp(x) - lane.stamp(pt.x()))
+
+    def mouseMoveEvent(self, event):
+        if self._layer_tool is not None and self._layer_tool.visible and self._layer_tool._move(event):
+            return
+        pt = event.position()
+        if self._drag:
+            self._drag_to(pt)
+        else:
+            point = pt if self._lane_at(pt) else None
+            if self._cursor != point:
+                self._cursor = point
+                self._refresh()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        if self._cursor is not None:
+            self._cursor = None
+            self._refresh()
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event):
+        if self._layer_tool is not None and self._layer_tool.visible and self._layer_tool._key(event):
+            return
+        if event.key() == Qt.Key_Space:
+            self._action("freeze" if self._input.ring is not None else "play")
+        elif event.key() == Qt.Key_End:
+            self.follow_latest()
+        elif event.key() == Qt.Key_Home and self._window is not None:
+            self.seek(self._window.start_ns)
+        elif event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self.seek(self._start + self._duration//10 * (1 if event.key() == Qt.Key_Right else -1))
+        elif event.key() in (Qt.Key_Plus, Qt.Key_Minus, Qt.Key_Equal):
+            self.set_window(min(86400., max(.001, self._duration/SECOND *
+                                             (2. if event.key() == Qt.Key_Minus else .5))))
+        else:
+            super().keyPressEvent(event)
+
+    def wheelEvent(self, event):
+        if self._window is None or not self._lane_at(event.position()):
+            return super().wheelEvent(event)
+        self.set_window(min(86400., max(.001, self._duration/SECOND *
+                                         (.8 if event.angleDelta().y() > 0 else 1.25))))
+        event.accept()

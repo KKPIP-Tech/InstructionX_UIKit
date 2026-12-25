@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、235 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、236 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5017,3 +5017,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 ### 设备波形表
 
 `read_signal_csv(source, token, mapping)` 读取宿主授权的 `SourceSet`，返回按时间段组织的 `SignalWindow`。用 `SignalMapping(columns, rate, time=..., time_scale_ns=..., seq=..., segment=...)` 指定采样率、时间列、每单位纳秒数、序号和分段列。每个 `SignalColumn(field, channel, missing=..., valid=..., quality=...)` 可指定原始缺失码、有效位或质量列。逗号小数需要明确设置 `decimal=","` 和其他列分隔符。无校准时不推断物理幅值。
+
+### W01 多通道生理波形
+
+`from InstructionX_UIKit.medical import WaveformView`。文件用 `view.set_document(block_or_window)` 装入，`set_channels(keys)` 选路，`set_window(seconds)` 调整窗口，`seek(stamp_ns)` 回看，`play(speed)` 播放，`freeze()` 冻结。`set_mode("scroll")` 滚动，`set_mode("sweep")` 扫线，`set_gain(value, channel=...)` 调单路相对倍率。波形按各通道绝对峰值分别归一化，不能按不同行的像素高度推断幅值。真实读数见 `sample_at(channel, time_ns)` 与 `sample_selected` 的原样本。空格切换播放或冻结，方向键平移，F6 遍历画面按钮，回车执行。
+
+实时先在界面线程调用 `send = view.bind_source(token, clock_map=...)`。生产线程只调用 `send(block)`，返回假表示拒收。信号块携带通道、连续序号、频率和源时间。更新代次会撤回旧来源。默认迟到 150 ms、静默 500 ms 可按设备策略调整。未绑定时钟时不能测采集时延。调用 `disconnect_source()` 标记断开，重新连接需要新代次。`stream_status()` 区分丢失、正常覆盖和来不及显示的覆盖。`visible_range_changed` 携带可见样本、源、观看和扫线状态。冻结时后台继续接收并检查失联，`follow_latest()` 直接显示最新窗口。

@@ -22,7 +22,7 @@ class Topic:
     @property
     def wide(self) -> bool:
         """画布、编辑器和布局需要完整的可用宽度，独立于所属分类。"""
-        return (self.group in {"flight_instruments", "desktop", "layouts", "anim_property", "anim_painted"}
+        return (self.group in {"medical", "flight_instruments", "desktop", "layouts", "anim_property", "anim_painted"}
                 or self.key in {"blueprint", "charts", "line_primitive", "code_editor",
                                 "diff_editor", "json_editor", "markdown_editor"})
 
@@ -146,7 +146,8 @@ def related(key: str) -> tuple[Topic, ...]:
 
 
 _RELATED = {
-    "medical_sources": ("charts", "combo_box", "segmented"),
+    "medical_sources": ("medical_waveform", "i18n"),
+    "medical_waveform": ("medical_sources", "i18n"),
     "tokens": ("icon_library", "i18n", "basic_widgets"),
     "i18n": ("empty", "text_area", "dialog"),
     "icon_library": ("icon_button", "avatar", "tokens"),

@@ -50,6 +50,10 @@ class SignalRing:
             self._heads.clear()
             self._bytes = 0
 
+    def stop(self):
+        with self._guard:
+            self._closed = True
+
     def submit(self, block, now_ns):
         n = block.raw.nbytes + block.quality.nbytes + (block.times_ns.nbytes if block.times_ns is not None else 0)
         with self._guard:
