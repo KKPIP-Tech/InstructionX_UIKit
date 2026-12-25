@@ -352,3 +352,11 @@ from .device_xml import (
 __all__ += [
     "SignalXmlMapping", "read_signal_xml", "signal_xml_fields", "signal_reading",
 ]
+
+from .scp import (
+    ScpSection, ScpLead, ScpHeader, scp_header, read_scp_ecg,
+)
+
+__all__ += [
+    "ScpSection", "ScpLead", "ScpHeader", "scp_header", "read_scp_ecg",
+]
