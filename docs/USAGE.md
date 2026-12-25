@@ -5428,3 +5428,11 @@ submit(DisplayEvent(DocumentRef(token, key, revision),
 - `quality` 可取 `valid`、`intermittent`、`missing`、`invalid`、`unknown` 或 `offline`。质量位原样展示，不解释位语义。趋势为至多 4096 个时间严格递增的点，缺测放入 `(time, None)` 断线。使用 `mode` 选择 `line`、`step` 或 `points`。相对高度仅用于回看趋势。
 - `status()` 返回显示时刻、当前状态和最新输入。`freeze()` 锁定当前读数，`follow_latest()` 恢复最新输入。`disconnect_source()` 主动标记失联。点击、空格或回车只发出激活信号。示例选择点击切换冻结。颜色通过 `set_accent` 选择 `neutral`、`muted`、`mint`、`cyan`、`violet`、`amber` 或 `rose`，文案由 `set_texts` 替换。
 - Demo 支持相同字段的 BIDMC 数值表。以 1 Hz 回放原始秒序列，自动播放前先展示已有的一分钟趋势。跳转、冻结和断流按钮均为演示操作，详见[第三方说明](../THIRD-PARTY.md)。
+
+#### 显式映射设备 XML 与样本来源
+
+在已授权的环境调用 `read_signal_xml(source, token, mapping, cancel=...)`。传入的 `SignalXmlMapping(namespace, root, identity, records, columns, fields=())` 指定精确命名空间、根名、型号与版次条件、重复记录路径和 `SignalMapping`。身份条件是若干 `(路径元组, 期望字符串)`，例如 `((("Model",), model), (("@fw",), firmware))`。至少一项，逐项精确匹配。路径末段以 `@` 开头时取无命名空间属性。`fields` 使用 `(列名, 相对行的路径元组)`，未给映射则按同名直接子元素取值。仅接收 UTF-8 本地 XML，不执行外部读取、文档类型、处理指令或自定义实体。未知版本、歧义路径和缺失列阻止读取。
+
+`signal_xml_fields(source, mapping, reveal=allowed_columns)` 输出 `FieldTree`。原值默认空，按宿主授权列单独放行。元素或属性的 `span` 与 `metadata["content"]` 为原始字节的半开范围，保留实体引用与多字节文本的定位关系。未匹配时只输出结构，结构名称和版次也须经宿主审核后才能放入业务界面。
+
+`signal_reading(block, index, channel, revision=..., mapping=...)` 把表格或波形块内相对行号转成设备快照。保留源样本时刻、分段、序号与原始质量位。原码留在只读块中，未标定或失效的样本不送出物理读数。宿主另传 `timestamp_ns`、`expires_ns` 作为本机显示期限。此入口仅支持明确的行式字段映射，不自动识别厂商私有格式。
