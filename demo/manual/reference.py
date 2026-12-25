@@ -169,6 +169,8 @@ def targets(key):
             return medical.SegmentationLayer, medical.Segmentation, medical.Segment, medical.MaskPatch, medical.MaskEdits
         if key == "medical_landmarks":
             return medical.LandmarkLayer, medical.LandmarkReview, medical.LandmarkPair, medical.SpatialMapping
+        if key == "medical_report":
+            return medical.MeasurementReportView, medical.MeasurementReport, medical.ReportItem, medical.ReportCode, medical.ReportTarget, medical.ReportReferences, medical.ReportLocation, medical.read_sr
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

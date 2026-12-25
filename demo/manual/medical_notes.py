@@ -405,3 +405,28 @@ FIELDS["LandmarkPair"] = {
     "right": "右侧毫米世界坐标，未指定时为空。",
     "revision": "该点对的独立修订。",
 }
+
+NOTES["MeasurementReportView"] = {
+    **VIEW,
+    "selection_changed": "选择新节点时报告来源和一基路径。",
+    "reference_activated": "用户请求定位时报告来源、图形、帧号、分割引用和范围。",
+}
+
+FIELDS["ReportCode"] = {
+    "value": "原始代码。", "scheme": "编码体系。", "meaning": "原始含义。", "version": "编码版本。",
+}
+FIELDS["ReportTarget"] = {
+    "key": "目标实例标识。", "storage": "对象存储类标识。", "frames": "一基帧号范围。", "segments": "原始段号。",
+}
+FIELDS["ReportItem"] = {
+    "path": "自根起算的一基路径。", "kind": "内容值类型。", "name": "测量名称编码。",
+    "value": "原始值文本。", "unit": "单位编码。", "code": "分类或数值限定符。",
+    "relation": "与上级的关系。", "template": "结构模板标识。", "targets": "指向的对象及范围。",
+    "link": "同一文档内的引用路径。", "graphic": "图形类型。", "points": "原始图形点。",
+    "space": "坐标空间或参考系标识。", "issue": "未映射原因。", "original": "对应的原始数据节点。",
+}
+FIELDS["ReportLocation"] = {
+    "frame": "原图帧。", "segmentation": "原始分割文档引用。", "number": "一基分割帧号。",
+    "segment": "分割段号。", "mask": "对应二值、分数或标签网格。",
+    "graphic": "定位图形类型。", "points": "零基像素中心坐标，已经转换原点。",
+}
