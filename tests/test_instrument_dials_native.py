@@ -22,6 +22,7 @@ from InstructionX_UIKit import ThemeManager
 from InstructionX_UIKit._instruments.drawing import StaticLayer
 from demo.instruments.catalog import _ENTRIES
 from demo.manual.examples import lessons
+from tests.instrument_page import check_focus_frame
 from tests.perf.qt_frame_probe import position_window
 from tests.perf.qt_workspace import dispose, passive
 from tests.perf.qt_window_check import checked_callbacks
@@ -88,6 +89,8 @@ def dial(app, code, field, values, *, local=True):
         view = lessons()[_ENTRIES[code][0]].build()
     base = view.frame() if code.startswith("B") else view.data()
     passive(view)
+    # 部分窗口管理器仍会在两帧间激活被动窗口。焦点框独立验收，数据帧始终整图比较。
+    view.setFocusPolicy(Qt.NoFocus)
     view.setWindowFlag(Qt.FramelessWindowHint)
     view.setWindowFlag(Qt.WindowStaysOnBottomHint)
     if hasattr(view, "set_reduced_motion"):
@@ -111,6 +114,8 @@ def dial(app, code, field, values, *, local=True):
                 packets = [dict(base, **(x if isinstance(x, dict) else {field: x})) for x in updates]
                 partial += compare(view, changes, packets)
                 checks += 1
+            if code == "A02" and i == 0:
+                check_focus_frame(view, pixels)
             if code == "M01":
                 view.set_config(card_up="north")
                 QTest.qWait(100)

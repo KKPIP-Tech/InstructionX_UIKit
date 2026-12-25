@@ -21,6 +21,7 @@ from InstructionX_UIKit import ThemeManager
 from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit._instruments.echo import EchoGrid, PolarView
 from InstructionX_UIKit._instruments.echo_rhi import EchoLayer, EchoSurface
+from tests.instrument_page import check_focus_frame
 from tests.perf.qt_workspace import dispose, passive
 from tests.perf.qt_window_check import checked_callbacks
 
@@ -267,6 +268,7 @@ def check_turning(app):
 
     w = MarineRadar()
     passive(w)
+    w.setFocusPolicy(Qt.NoFocus)
     w.setWindowFlag(Qt.FramelessWindowHint)
     w.setWindowFlag(Qt.WindowStaysOnBottomHint)
     w.setScreen(app.primaryScreen())
@@ -470,6 +472,8 @@ def check_large(app):
     for code, data in (("R01", weather()), ("R02", marine())):
         view = Load(code).view
         passive(view)
+        # 锁定对照帧的焦点状态，另行核对大图层上的完整焦点框。
+        view.setFocusPolicy(Qt.NoFocus)
         view.setWindowFlag(Qt.FramelessWindowHint)
         view.setWindowFlag(Qt.WindowStaysOnBottomHint)
         view.setScreen(screen)
@@ -503,6 +507,7 @@ def check_large(app):
                 view.update()
                 QTest.qWait(125)
                 assert np.array_equal(actual, pixels(_client(view)))
+            check_focus_frame(view, lambda w: pixels(_client(w)))
             view.set_echo_frame(None)
             QTest.qWait(125)
             assert not view._foreground.isHidden() and view._viewport._state.uploaded is None
