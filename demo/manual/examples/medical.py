@@ -928,13 +928,34 @@ def medical_annotations(parent=None, *, root=None):
 
     载入单帧后拖动测距或椭圆。角度依次点击三点，多边形按回车结束，选取后拖动手柄。
 
-    导出到新文件并在同一来源上重开。标注包含来源引用和手工文字，只能保存在授权环境中。
+    导出到新文件并在同一来源上重开。仅在授权环境保存。也可载入同一影像的 GSPS，显示图文不参与量测。
     """
     from pathlib import Path
     from PySide6.QtWidgets import QFileDialog, QInputDialog, QVBoxLayout, QWidget, QHBoxLayout, QLabel
     from InstructionX_UIKit.components import Button
-    from InstructionX_UIKit.medical import AnnotationLayer, ImageViewport, MedicalError
+    from InstructionX_UIKit.medical import (
+        AnnotationLayer, ImageViewport, MedicalError, Limits, SourceSet, read_dicom, read_gsps,
+    )
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
+    from shiboken6 import isValid
     from InstructionX_UIKit.theme import T, set_font
+
+    class Ready(QObject):
+        loaded = Signal(object, object)
+
+    class ReadDisplay(QRunnable):
+        def __init__(self, path, frame, ready):
+            super().__init__()
+            self.path, self.frame, self.ready = path, frame, ready
+
+        def run(self):
+            try:
+                data = SourceSet.local(self.path, limits=Limits(max_bytes=16 << 20, max_elements=100_000))
+                state = read_gsps(read_dicom(data), self.frame.ref.token, self.frame)
+            except Exception:
+                state = None
+            if isValid(self.ready):
+                self.ready.loaded.emit(self.frame.ref, state)
 
     class Editor(QWidget):
         def __init__(self, parent):
@@ -943,6 +964,8 @@ def medical_annotations(parent=None, *, root=None):
             body.setContentsMargins(0, 0, 0, 0)
             body.setSpacing(T("layout.inline.gap"))
             self.view = ImageViewport(self)
+            self.ready = Ready(self)
+            self.ready.loaded.connect(self.accept_state, Qt.QueuedConnection)
             self.layer = AnnotationLayer(self.view)
             self.layer.text_requested.connect(self.annotate)
             self.layer.edit_rejected.connect(self.failed)
@@ -953,10 +976,37 @@ def medical_annotations(parent=None, *, root=None):
                 button = Button(title, parent=self)
                 button.clicked.connect(action)
                 bar.addWidget(button)
+            self.gsps = Button("呈现状态", parent=self)
+            self.gsps.clicked.connect(self.choose_display)
+            bar.addWidget(self.gsps)
             self.hint = QLabel(self)
             set_font(self.hint, "sm")
             self.hint.setWordWrap(True)
             bar.addWidget(self.hint, 1)
+
+        def choose_display(self):
+            if self.view.presentation:
+                self.view.set_presentation()
+                self.hint.setText("已恢复原显示。")
+                return
+            if self.view.frame is None:
+                self.hint.setText("先打开该呈现状态所引用的灰阶原片。")
+                return
+            path = QFileDialog.getOpenFileName(self, "载入 GSPS")[0]
+            if path:
+                self.gsps.setEnabled(False)
+                self.hint.setText("正在核对引用…")
+                QThreadPool.globalInstance().start(ReadDisplay(path, self.view.frame, self.ready))
+
+        def accept_state(self, ref, state):
+            self.gsps.setEnabled(True)
+            if self.view.frame is None or self.view.frame.ref != ref:
+                return
+            if state and state.mode != "TRUE SIZE":
+                self.view.set_presentation(state)
+                self.hint.setText("只读图文。再次点击恢复。")
+            else:
+                self.hint.setText("引用不匹配、需屏幕校准或超出呈现子集。")
 
         def annotate(self, request):
             text, ok = QInputDialog.getText(self, "添加标注", "文字")
@@ -995,6 +1045,7 @@ def medical_annotations(parent=None, *, root=None):
                     self.failed()
 
     def apply(panel, frame):
+        panel.hint.clear()
         panel.view.set_document(frame)
         if panel.layer.unresolved():
             return "已有标注与此来源不匹配，已停止显示。"

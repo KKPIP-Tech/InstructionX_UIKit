@@ -4,7 +4,7 @@
 from math import floor, hypot, isfinite
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QTransform
 
 from .._draw import draw_arc
@@ -36,6 +36,7 @@ class ImageViewport(ActionView):
 
     def __init__(self, parent=None, *, backend="auto", controls=True):
         super().__init__(parent, backend=backend)
+        self._presentation = self._prior_view = None
         self._controls = bool(controls)
         self._ticket = 0
         self._index = -1
@@ -129,6 +130,7 @@ class ImageViewport(ActionView):
         self.set_frame_index(index)
 
     def _clear(self):
+        self._presentation = self._prior_view = None
         self._ticket += 1
         self._current = self._cached = self._window = self._drag = self._probe = self._measure = None
         self._title = self._problem = ""
@@ -152,6 +154,7 @@ class ImageViewport(ActionView):
             raise ValueError("image.prepared")
         if self._index == index and self.frame is not None:
             return
+        self._restore_display()
         self._ticket += 1
         self._index = index
         self._current = self._cached = self._probe = self._measure = None
@@ -240,8 +243,60 @@ class ImageViewport(ActionView):
         self._zoom, self._rotate, self._offset, self._flip = z, a % 360, pos, flags
         self._changed()
 
+    @property
+    def presentation(self):
+        """当前帧已绑定的灰阶呈现状态，未启用时为空。"""
+        return self._presentation.state if self._presentation else None
+
+    def _restore_display(self):
+        if self._presentation:
+            (self._window, self._invert, self._zoom, self._rotate,
+             self._offset, self._flip) = self._prior_view
+            self._presentation = self._prior_view = self._cached = None
+
+    def set_presentation(self, state=None, *, pixels_per_mm=None):
+        """应用显式关联的 GSPS。TRUE SIZE 须另给当前屏幕校准后的物理像素每毫米。传空恢复。"""
+        from ._presentation import Presentation
+        from .dicom.presentation import PresentationState
+        from .source import MedicalError
+        if state is None:
+            if not self._presentation:
+                return
+            self._restore_display()
+        else:
+            if not isinstance(state, PresentationState):
+                raise TypeError("gsps.type")
+            current = self.presentation
+            if current and current.ref.key == state.ref.key and current.ref.token == state.ref.token and (
+                    current.ref.revision > state.ref.revision):
+                raise MedicalError("stale")
+            prepared = Presentation(self, state, pixels_per_mm)
+            if not self._presentation:
+                self._prior_view = (self._window, self._invert, self._zoom, self._rotate,
+                                    self._offset, self._flip)
+            self._presentation = prepared
+            self._rotate, self._flip = state.rotation, (state.flip, False)
+            self._zoom, self._offset = 1., QPointF()
+            self._window = state.window or default_window(self.frame)
+            self._invert = bool(state.inverse) != (self.frame.photometric == "MONOCHROME1")
+        self._drag = self._probe = self._measure = self._cached = None
+        self._changed()
+        self.window_changed.emit(self.window_level())
+
+    def presentation_point(self, units, point):
+        """将 PIXEL 外缘坐标或 DISPLAY 相对坐标映射到逻辑屏幕点。"""
+        return self._presentation.project(self, units, point) if self._presentation else None
+
+    def event(self, event):
+        if (event.type() in (QEvent.DevicePixelRatioChange, QEvent.ScreenChangeInternal)
+                and (pr := getattr(self, "_presentation", None)) and pr.state.mode == "TRUE SIZE"
+                and (self.screen() != pr.screen or self.devicePixelRatioF() != pr.dpr)):
+            self.set_presentation(None)
+        return super().event(event)
+
     def reset_view(self):
         """保留层号，恢复适配、方向与该帧原始窗。"""
+        self._restore_display()
         self._drag = self._probe = self._measure = None
         if self.frame:
             self.set_window(*default_window(self.frame), invert=False)
@@ -273,6 +328,8 @@ class ImageViewport(ActionView):
     def _mapping(self):
         if not self.frame:
             return QTransform()
+        if self._presentation:
+            return self._presentation.geometry(self)[0]
         return transform(self.image_rect(), self.frame.pixels.shape, spacing(self.frame.geometry),
                          self._zoom, self._offset, self._rotate, self._flip)
 
@@ -352,6 +409,8 @@ class ImageViewport(ActionView):
                 for layer in self._layers:
                     if layer is not self._axis and layer.visible:
                         layer._draw(p, rect)
+                if self._presentation:
+                    self._presentation.paint(self, p)
                 if self._measure:
                     self._draw_measure(p)
                 if self._probe:
