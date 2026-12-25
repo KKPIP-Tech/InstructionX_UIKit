@@ -12,6 +12,7 @@ from ..documents import FrameRef, Geometry, Volume
 from ..models import DocumentRef
 from ..source import CancelToken, MedicalError
 from .dataset import Dataset, _NATIVE, is_dicom, read_dicom
+from ._encapsulated import decode
 
 
 def _vector(data, tag, length):
@@ -93,7 +94,7 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     cancel = cancel or CancelToken(doc.source.limits.timeout_ms)
     cancel.check()
     n = doc.number(0x00280008, 1, integer=True)
-    if not 0 <= index < n or n > doc.source.limits.max_frames:
+    if type(index) is not int or not 0 <= index < n or n > doc.source.limits.max_frames:
         raise MedicalError("dicom.frame")
     h, w = (doc.number(key, integer=True) for key in (0x00280010, 0x00280011))
     bits, stored, high, signed = (doc.number(0x00280100+i, integer=True) for i in range(4))
@@ -111,9 +112,10 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
             raise MedicalError("truncated" if e.length < size*n else "dicom.length")
         blob = doc.source.read(doc.name, offset=e.offset+index*size, length=size, cancel=cancel)
     else:
-        if codecs is None or doc.syntax not in codecs:
-            raise MedicalError("dicom.no_decoder")
-        blob = codecs[doc.syntax](doc, index, cancel)
+        if codecs is not None and doc.syntax in codecs:
+            blob = codecs[doc.syntax](doc, index, cancel)
+        else:
+            blob = decode(doc, index, n, h, w, bits, samples, cancel)
         if not isinstance(blob, bytes) or len(blob) != size:
             raise MedicalError("dicom.decoder_size")
     a = np.frombuffer(blob, dtype=f"<u{bits//8}").reshape(h, w)

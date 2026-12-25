@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from struct import unpack, unpack_from, calcsize
 from types import MappingProxyType
 
+from ._encapsulated import ENCAPSULATED
 from ..documents import FieldTree
 from ..source import CancelToken, MedicalError, SourceSet
 
@@ -276,7 +277,7 @@ def read_dicom(source: SourceSet, *, name=None, syntax=None, cancel=None, dictio
         if not detected or syntax and detected != syntax:
             raise MedicalError("dicom.syntax")
         syntax = detected
-    if syntax not in _NATIVE and syntax not in extra_syntaxes:
+    if syntax not in _NATIVE and syntax not in ENCAPSULATED and syntax not in extra_syntaxes:
         raise MedicalError("dicom.syntax")
     _, dataset = reader.dataset(offset, reader.size, syntax)
     if not dataset.elements or meta.keys() & dataset.elements.keys():

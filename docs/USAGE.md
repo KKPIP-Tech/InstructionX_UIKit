@@ -5234,3 +5234,7 @@ frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
 ```
 
 层和时相均从零开始。三维帧引用的 fields 为 `(layer,)`，四维为 `(time, layer)`。只在有可靠时基时返回相对时间。压缩文件可用 `read_nifti` 在预算内整卷读取，或由宿主校验后解压到受控的本地文件再创建索引。
+
+#### DICOM 封装帧与解码边界
+
+可先调用 `read_dicom(source)` 浏览已识别的显式小端封装语法标签，再用 `read_dicom_frame(doc, token, index=n, cancel=cancel)` 读取一帧。支持 RLE 的 8 位、16 位灰阶。分帧核对基本和扩展偏移表，无表时多帧需一个片段对应一帧。歧义、截断或越界返回独立错误码，不能以空白图替代。已识别语法仍可能返回 `dicom.no_decoder`。宿主可对单一传输语法使用 `codecs={uid: decode}`，返回值须为经验证的未压缩小端字节。
