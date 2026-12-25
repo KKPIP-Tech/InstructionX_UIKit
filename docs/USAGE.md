@@ -5073,3 +5073,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 #### 窗宽窗位编辑器
 
 `WindowLevelEditor.set_document(frame)` 以有效灰度生成分布。大数据可在工作线程统计，再把等宽分箱、输入范围和宿主预设交给 `set_histogram(counts, (low, high), window=(center, width), presets=...)`。预设是键到（显示名、中心、宽度）的映射。`window_changed` 报告窗口、附加反相、单位和预设键。直方图上下键选择低端、中点、高端，左右键调节。端点交叉收敛至阈值窗。非法宽度和非有限数值被拒绝。宿主只把中心、宽度和反相交给 `ImageViewport.set_window`。
+
+#### 二维标注的源值与测量
+
+`image_annotation(frame, key, kind, anchors)` 使用零基像素中心的列、行坐标。`measure_image(frame, item)` 按原始仿射计算点、折线、线段、夹角、矩形、椭圆及简单多边形。区域覆盖包括落在边界的像素中心，圆椭圆周长以 512 个等角采样点作周期积分。统计从有效原值按帧系数换算，标准差除以有效数量。面积单位是长度单位的平方。只在宿主显式提供资产版本并核对帧号、坐标、校准和结果后，`migrate_image_annotation` 才会把旧版单直线 JSON 转成新的 `Annotation`。写出使用独立的 `encode_annotations` 字节串。

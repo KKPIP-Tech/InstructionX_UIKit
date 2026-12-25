@@ -130,3 +130,11 @@ from .dicom import (
 __all__ += [
     "frame_geometry", "read_dicom_frame", "DicomSeries", "DicomIndex", "dicom_index",
 ]
+
+from .measurement import (
+    image_annotation, measure_image, migrate_image_annotation,
+)
+
+__all__ += [
+    "image_annotation", "measure_image", "migrate_image_annotation",
+]
