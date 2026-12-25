@@ -131,6 +131,7 @@ with TemporaryDirectory() as root:
     dispose(example)
 if _openneuro()["path"].exists():
     example = ns[key]()
+    example.picker.setCurrentIndex(next(i for i, s in enumerate(example.samples) if s['key'] == 'ds006926'))
     expose(example, 928, 600)
     deadline = monotonic()+30
     while example.task and monotonic() < deadline:
@@ -151,3 +152,75 @@ if _openneuro()["path"].exists():
     print("通过 真实回波数据 24000 组和窄宽切换")
 else:
     print("无外部数据，真实回波未验证")
+
+from demo.manual.examples.medical import _mesoscale, _research_cache
+from InstructionX_UIKit.medical import CancelToken
+from hashlib import sha256
+import gzip
+
+with TemporaryDirectory() as root:
+    folder = Path(root).resolve()
+    raw = bytes(range(60))
+    archive = gzip.compress(raw)
+    (folder/"scan.gz").write_bytes(archive)
+
+    def cached(limit=len(raw), digest=sha256(raw).hexdigest(), token=None):
+        return _research_cache(folder, "scan.gz", len(archive), sha256(archive).hexdigest(),
+                               limit, digest, token or CancelToken())
+
+    for opts in ({"limit":12}, {"digest":"0"*64}):
+        try:
+            cached(**opts)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("损坏内容不得发布")
+        assert not list(folder.rglob("*.partial")) and not list(folder.rglob("*.nii"))
+    assert cached().read() == raw
+    assert cached().read() == raw
+    next(folder.rglob("*.nii")).write_bytes(raw[::-1])
+    try:
+        cached()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("损坏缓存不得发布")
+    token = CancelToken()
+    token.cancel()
+    rejects(lambda: cached(token=token), "cancelled")
+
+if _mesoscale()["path"].exists():
+    example = ns[key]()
+    expose(example, 928, 600)
+
+    def wait_frame():
+        deadline = monotonic()+30
+        while (example.task or not example.view.image.frame) and monotonic() < deadline:
+            sleep(.02)
+            settle(15)
+        assert example.view.image.frame is not None, example.status.text()
+
+    wait_frame()
+    panel = example.view
+    assert len(panel.study) == 4 and len(panel.selector._doc.records) == 1024
+    assert [axis.key for axis in panel.selector._doc.axes] == ["echo", "layer"]
+    assert [round(item[1], 1) for item in panel.study] == [10.2, 15.1, 20., 24.9]
+    for echo in (0, 2, 3, 1):
+        for z in range(103, 120):
+            panel.selector.select((echo, z))
+        wait_frame()
+        frame = panel.image.frame
+        assert frame.ref == panel.selector.selection()["ref"] and frame.ref.fields == (119,)
+        assert frame.timestamp_ns is None and frame.pixels.shape == (480, 360)
+        assert frame.geometry.calibrated and frame.window[1] > 1
+        assert (frame.pixels == panel.study[echo][0].frame(119).pixels).all()
+    panel.selector.select((0, 55))
+    example.hide()
+    settle()
+    example.show()
+    wait_frame()
+    assert panel.image.frame.ref.fields == (55,)
+    dispose(example)
+    print("通过 10.5 T 四回波原图、独立示例、快速切层和隐藏恢复")
+else:
+    print("缺少公开的四回波原件，未运行实样检查")
