@@ -5238,3 +5238,7 @@ frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
 #### DICOM 封装帧与解码边界
 
 可先调用 `read_dicom(source)` 浏览已识别的显式小端封装语法标签，再用 `read_dicom_frame(doc, token, index=n, cancel=cancel)` 读取一帧。支持 RLE 的 8 位、16 位灰阶。分帧核对基本和扩展偏移表，无表时多帧需一个片段对应一帧。歧义、截断或越界返回独立错误码，不能以空白图替代。已识别语法仍可能返回 `dicom.no_decoder`。宿主可对单一传输语法使用 `codecs={uid: decode}`，返回值须为经验证的未压缩小端字节。
+
+#### 颜色、有损记录与定量用途
+
+原生 RGB 支持交织和分平面，YBR_FULL 与原生 YBR_FULL_422 转为 RGB。可通过 `frame.dimensions["original_photometric"]` 追溯原始光度。压缩颜色的外部解码器应返回交织的 uint8 RGB。帧带有损历史或用途未验证时，`FrameRef.allows(purpose)` 默认关闭探针、几何量测和区域统计。宿主单独核验用途后，方可用 `dataclasses.replace(frame, dimensions=dict(frame.dimensions, verified_uses=("geometry",)))` 明确许可对应项。可选键为 `probe`、`geometry`、`statistics`，彼此独立。有损标记在关闭普通标题时仍保留，可用 `set_texts({"lossy": text})` 本地化。

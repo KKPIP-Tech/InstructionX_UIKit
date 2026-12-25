@@ -12,7 +12,7 @@ from ..documents import FrameRef, Geometry, Volume
 from ..models import DocumentRef
 from ..source import CancelToken, MedicalError
 from .dataset import Dataset, _NATIVE, is_dicom, read_dicom
-from ._encapsulated import decode
+from ._encapsulated import RLE, decode
 
 
 def _vector(data, tag, length):
@@ -89,6 +89,35 @@ def _stored(array, allocated, bits, high, signed):
     return reduced
 
 
+def _rgb(planes):
+    """YBR_FULL 到全量程 RGB。采样已按像素展开。"""
+    y, cb, cr = np.moveaxis(planes.astype(np.float32), -1, 0)
+    cb -= 128.
+    cr -= 128.
+    rgb = np.stack((y+1.402*cr, y-.344136*cb-.714136*cr, y+1.772*cb), axis=-1)
+    return np.clip(np.rint(rgb), 0, 255).astype(np.uint8)
+
+
+def _color(blob, h, w, planar, photo):
+    a = np.frombuffer(blob, np.uint8)
+    if photo == "YBR_FULL_422":
+        pairs = a.reshape(h, w//2, 4)
+        pixels = np.empty((h, w, 3), np.uint8)
+        pixels[:, :, 0] = pairs[..., :2].reshape(h, w)
+        pixels[:, 0::2, 1:] = pixels[:, 1::2, 1:] = pairs[..., 2:]
+        return _rgb(pixels)
+    pixels = a.reshape(3, h, w).transpose(1, 2, 0) if planar else a.reshape(h, w, 3)
+    return pixels if photo == "RGB" else _rgb(pixels)
+
+
+def _unverified(doc):
+    code = doc.value(0x00282110, "00")
+    if code not in ("00", "01"):
+        raise MedicalError("dicom.lossy_flag")
+    return code == "01" or doc.syntax in {
+        "1.2.840.10008.1.2.4."+uid for uid in ("50", "51", "81", "91", "93", "203")}
+
+
 def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, codecs=None):
     """按实际字节范围加载一帧，校准和原始像素保持分离。"""
     cancel = cancel or CancelToken(doc.source.limits.timeout_ms)
@@ -100,10 +129,21 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     bits, stored, high, signed = (doc.number(0x00280100+i, integer=True) for i in range(4))
     samples = doc.number(0x00280002, integer=True)
     photo = doc.value(0x00280004)
-    if (bits not in (8, 16, 32) or signed not in (0, 1) or stored is None or high is None
-            or samples != 1 or photo not in ("MONOCHROME1", "MONOCHROME2")):
+    color = samples == 3 and photo in ("RGB", "YBR_FULL", "YBR_FULL_422")
+    planar = doc.number(0x00280006, integer=True) if color else None
+    if (not h or not w or bits not in (8, 16, 32) or signed not in (0, 1) or stored is None or high is None
+            or not 0 < stored <= bits or not stored-1 <= high < bits):
         raise MedicalError("dicom.pixel_format")
-    size = doc.source.limits.product(h, w, itemsize=bits//8)
+    if color:
+        if (planar not in (0, 1) or (bits, stored, signed) != (8, 8, 0)
+                or photo == "YBR_FULL_422" and (planar or w % 2 and doc.syntax in _NATIVE)
+                or any(t in doc.elements for t in (0x00280120, 0x00280121, 0x00281052, 0x00281053))):
+            raise MedicalError("dicom.color")
+    elif samples != 1 or photo not in ("MONOCHROME1", "MONOCHROME2"):
+        raise MedicalError("dicom.pixel_format")
+    size = doc.source.limits.product(h, w, itemsize=bits//8*samples)
+    if photo == "YBR_FULL_422" and doc.syntax in _NATIVE:
+        size = h*w*2
     e = doc.elements.get(0x7FE00010)
     if not e:
         raise MedicalError("dicom.pixels")
@@ -118,8 +158,14 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
             blob = decode(doc, index, n, h, w, bits, samples, cancel)
         if not isinstance(blob, bytes) or len(blob) != size:
             raise MedicalError("dicom.decoder_size")
-    a = np.frombuffer(blob, dtype=f"<u{bits//8}").reshape(h, w)
-    pixels = _stored(a, bits, stored, high, signed)
+    if color:
+        coding = photo if doc.syntax in _NATIVE or doc.syntax == RLE else "RGB"
+        if coding == "YBR_FULL_422" and doc.syntax == RLE:
+            raise MedicalError("dicom.color")
+        pixels = _color(blob, h, w, planar if doc.syntax in _NATIVE else 0, coding)
+    else:
+        a = np.frombuffer(blob, dtype=f"<u{bits//8}").reshape(h, w)
+        pixels = _stored(a, bits, stored, high, signed)
     valid = None
     if 0x00280120 in doc.elements:
         first = doc.value(0x00280120, vr="SS" if signed else "US")
@@ -141,11 +187,13 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     if not instance:
         raise MedicalError("dicom.instance")
     ref = DocumentRef(token, instance, revision, "DICOM", fields=(index+1,))
-    dims = dict(frame=index+1, frames=n, modality=doc.value(0x00080060, ""),
+    lossy = _unverified(doc)
+    dims = dict(transfer=doc.syntax, lossy=lossy, quantitative=not lossy,
+                original_photometric=photo, frame=index+1, frames=n, modality=doc.value(0x00080060, ""),
                 reference=doc.value(0x00200052, ""), series=doc.value(0x0020000E, ""),
                 voi=transform.value(0x00281056, "LINEAR"))
     cancel.check()
-    return FrameRef(ref, pixels, frame_geometry(doc, index), dims, stored, photo, slope or 1.,
+    return FrameRef(ref, pixels, frame_geometry(doc, index), dims, stored, "RGB" if color else photo, slope or 1.,
                     intercept or 0., unit, valid=valid, window=window)
 
 
@@ -169,6 +217,8 @@ class DicomSeries:
         limits.product(*shape, itemsize=head.number(0x00280100, integer=True)//8)
         frames = [read_dicom_frame(d, token, cancel=cancel) for d in self.datasets]
         first = frames[0]
+        if any(f.pixels.ndim != 2 or not f.dimensions.get("quantitative", True) for f in frames):
+            raise MedicalError("dicom.volume_mapping")
         if any((f.slope, f.intercept, f.unit, f.photometric, f.pixels.dtype, f.valid is not None)
                != (first.slope, first.intercept, first.unit, first.photometric, first.pixels.dtype, False)
                for f in frames):

@@ -130,6 +130,8 @@ def _coverage(kind, points, x, y, cancel):
 
 
 def _stats(frame, kind, points, cancel):
+    if not frame.allows("statistics"):
+        return dict(count=0, reason="annotation.unverified")
     if frame.pixels.ndim != 2:
         return dict(count=0, reason="annotation.color")
     x0, y0 = (max(0, ceil(v)) for v in points.min(axis=0))
@@ -184,6 +186,10 @@ def measure_image(frame, item, *, statistics=True, cancel=None):
         value = frame.probe(x, y)
         raw = frame.pixels[y, x].tolist() if value is not None else None
         return dict(result, value=value, raw=raw, unit=frame.unit)
+    if not frame.allows("geometry"):
+        if statistics and kind in _ROI:
+            result["statistics"] = _stats(frame, kind, pts, cancel)
+        return dict(result, reason="annotation.unverified", unit="", calibration="")
     edges = np.diff(pts, axis=0) @ basis.T
     if kind in ("line", "polyline"):
         result["value"] = float(np.linalg.norm(edges, axis=1).sum())

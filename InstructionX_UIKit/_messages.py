@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.lossy": ("有损影像", "Lossy image"),
     "medical.dimTitle": ("多维索引", "Dimensions"),
     "medical.dimChoice": ("可用组合", "Combinations"),
     "medical.dimUnit": ("{title} / {unit}", "{title} / {unit}"),

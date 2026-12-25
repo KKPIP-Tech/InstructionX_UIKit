@@ -89,8 +89,17 @@ class FrameRef:
         object.__setattr__(self, "pixels", a)
         object.__setattr__(self, "dimensions", frozen(self.dimensions))
 
+    def allows(self, purpose):
+        """有损或未验证的帧默认只展示。宿主可独立放行 probe、geometry 或 statistics。"""
+        if purpose not in ("probe", "geometry", "statistics"):
+            raise ValueError("image.purpose")
+        if self.dimensions.get("lossy") or self.dimensions.get("quantitative") is False:
+            uses = self.dimensions.get("verified_uses", ())
+            return isinstance(uses, (tuple, frozenset)) and purpose in uses
+        return True
+
     def probe(self, x: int, y: int):
-        if not (0 <= y < self.pixels.shape[0] and 0 <= x < self.pixels.shape[1]):
+        if not self.allows("probe") or not (0 <= y < self.pixels.shape[0] and 0 <= x < self.pixels.shape[1]):
             return None
         if self.valid is not None and not self.valid[y, x]:
             return None
