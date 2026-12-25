@@ -164,3 +164,33 @@ def read_signal_csv(source: SourceSet, token, mapping: SignalMapping, *, cancel=
         return _rows(records(), token, mapping, source.limits, cancel)
     except (csv.Error, LookupError, UnicodeError):
         raise MedicalError("csv") from None
+
+
+def read_signal_json(source: SourceSet, token, mapping: SignalMapping, *, records=(), cancel=None):
+    """按明示路径选择对象行数组。只接受无重复键、有限数值和指定时基。"""
+    import json
+
+    if not isinstance(mapping, SignalMapping):
+        raise MedicalError("mapping")
+    cancel = cancel or CancelToken(source.limits.timeout_ms)
+
+    def unique(pairs):
+        if len(pairs) != len(dict(pairs)):
+            raise MedicalError("column")
+        return dict(pairs)
+
+    def invalid(_):
+        raise MedicalError("number")
+
+    try:
+        value = json.loads(source.read(cancel=cancel).decode(mapping.encoding), object_pairs_hook=unique,
+                           parse_float=Decimal, parse_constant=invalid)
+        for key in records:
+            value = value[key]
+        if not isinstance(value, list):
+            raise MedicalError("records")
+        return _rows(value, token, mapping, source.limits, cancel)
+    except MedicalError:
+        raise
+    except (LookupError, ValueError, RecursionError, TypeError):
+        raise MedicalError("json") from None

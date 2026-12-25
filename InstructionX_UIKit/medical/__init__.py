@@ -91,3 +91,19 @@ from .annotations import (
 __all__ += [
     "encode_annotations", "decode_annotations",
 ]
+
+from .wfdb import (
+    WfdbHeader, wfdb_header, wfdb_events, read_wfdb,
+)
+
+__all__ += [
+    "WfdbHeader", "wfdb_header", "wfdb_events", "read_wfdb",
+]
+
+from .tables import (
+    read_signal_json,
+)
+
+__all__ += [
+    "read_signal_json",
+]

@@ -5035,3 +5035,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 在已有 `WaveformView` 或 `EcgView` 上创建 `tool = SignalCaliperLayer(view, channels=keys, channel=key)`。调用 `set_cursor("A", key, sequence, segment=...)` 和 `set_cursor("B", ...)` 定位到原始点。A、B 键切换端点，方向键移动一个点，按 Shift 移动十点，Ctrl+Z 撤销，Esc 隐藏。可单独设置 `set_snap()`、`set_aligned()`、`set_mode("single" | "dual" | "interval")`。需要返回原图时调用 `set_visible(False)`，移除用 `detach()`。
 
 `interval_changed` 与 `interval()` 返回两个原样本及 B−A 的带符号时差和幅差。缺口或跨段两项均为空，单位不一致时只报告时差。冻结后 `export_json()` 返回独立 UTF-8 字节，`import_json()` 核对通道、原序号、时基、标定、单位、代次与修订。宿主负责存取。共享的 `encode_annotations`、`decode_annotations` 按完整引用核对版本，不覆盖原文件。
+
+### WFDB 与 JSON 信号
+
+`read_wfdb(SourceSet.local(header_path), token, annotations=relative_name)` 从授权目录读取固定采样率的 16 或 212 编码、固定布局的多段头和 MIT 事件。注记文件可省略，附加原文默认不显示。`wfdb_header()` 只浏览头字段。空段保留时间，非零偏移按字节处理，非零通道错位、多频帧和变布局不在此读取器的定量范围。校验失败直接拒收。字段与字节顺序参考 PhysioNet 的[头格式](https://physionet.org/physiotools/wag/header-5.htm)、[信号编码](https://physionet.org/physiotools/wag/signal-5.htm)与[注记说明](https://physionet.org/physiotools/wag/annot-5.htm)。
+
+`read_signal_json(source, token, mapping, records=("series", "rows"))` 在指定路径读取对象数组。顶层为数组可省略 records。映射和 CSV 共用，数字按原始计数保留，缺测、无效码与零分别处理。
