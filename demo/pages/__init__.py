@@ -26,6 +26,7 @@ from . import (
     inputs,
     layouts,
     line_primitive,
+    medical,
     showcase_workbench,
     tokens,
     trace_waterfall,
@@ -33,6 +34,8 @@ from . import (
 )
 from ..manual.examples import lessons
 from ..instruments.catalog import INSTRUMENT_CLASSES, INSTRUMENT_SECTIONS
+
+EXP_SUFFIX = "（EXP）"
 
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
@@ -189,8 +192,11 @@ NAV = [
         ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
     ]),
     ("advanced", "高级组件", [page for _, _, pages in ADVANCED_SECTIONS for page in pages]),
-    ("flight_instruments", "飞行与航行仪表", [
+    ("flight_instruments", "飞行与航行仪表" + EXP_SUFFIX, [
         page for _, _, pages in INSTRUMENT_SECTIONS for page in pages
+    ]),
+    ("medical", "医疗数据可视化与HIS系统" + EXP_SUFFIX, [
+        ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
     ("anim_property", "属性动画", [

@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "medical_sources": (components.Button,),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,
                kit.DensityManager, kit.DensitySpec, kit.apply_shadow, kit.build_qss,
                kit.set_accessible, kit.accessibility_state),
