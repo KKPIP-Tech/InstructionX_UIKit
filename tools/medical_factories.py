@@ -27,6 +27,7 @@ ENTRIES = {
     "V03": ("TransferFunctionEditor", "transfer_function", ""),
     "V04": ("FusionLayer", "fusion", "ImageViewport"),
     "A04": ("SegmentationLayer", "segmentation", "ImageViewport"),
+    "A05": ("LandmarkLayer", "landmarks", "ImageViewport"),
     "X01": ("DicomElementView", "elements", ""),
 }
 

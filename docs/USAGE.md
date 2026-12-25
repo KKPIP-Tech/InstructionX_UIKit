@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、257 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、258 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5323,3 +5323,9 @@ if mapping.accepts(mesh, volume):
 #### LandmarkPair 毫米坐标与残差
 
 `medical.LandmarkPair(key, left, right, revision=0)` 保存两侧各自空间的毫米坐标。`pair.residual(a, b, mapping)` 用一次正向变换计算右侧实测位置减预测位置，返回 `predicted`、`vector` 和真实距离 `distance`。点对缺失一侧、变换丢失或来源修订不匹配时返回 `None`。`pair.update(side, point, expected=pair.revision)` 返回新修订。
+
+#### LandmarkLayer 双视口对应点
+
+创建 `review = medical.LandmarkReview()`，分别把 `medical.LandmarkLayer(view, side="left", review=review)` 和 `side="right"` 绑定到两个影像或重建视口。用 `review.set_document(left, right, pairs, mapping)` 同时设置原始资料、点对和方向明确的物理变换。宿主换源应调用 `clear()` 或重新绑定，单侧换帧不会把旧点画到新帧。
+
+`review.add(medical.LandmarkPair(key))` 后分别点选两端，拖动已存在的点或按住 Shift 重新放置。Delete 清除当前一侧，PageUp 和 PageDown 切换。订阅 `pair_changed` 和 `selection_changed` 同步列表。`layer.set_display("vectors", factor=10)` 只放大画面中的向量，`review.result(key)["residual"]` 仍以目标空间毫米报告，坐标缺失或无有效映射时返回空。

@@ -60,6 +60,8 @@ __all__ += [
 ]
 
 _LAZY = {
+    "LandmarkLayer": "landmark_layer",
+    "LandmarkReview": "landmark_layer",
     "SegmentationLayer": "segmentation",
     "FusionLayer": "fusion",
     "TransferFunctionEditor": "transfer_editor",
