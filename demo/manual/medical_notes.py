@@ -311,3 +311,16 @@ FIELDS["FramePoint"] = {
     "timestamp_ns": "源时间戳，未知时留空。",
     "duration_ns": "当前帧持续的有效纳秒数，可用于保留真实时间缺口。",
 }
+
+NOTES["DimensionSelector"] = {
+    **VIEW,
+    "index_changed": "发送各维下标、维度修订、来源与候选帧引用。异步回传前用 accepts 核实选择仍有效。"
+}
+
+FIELDS["DimensionAxis"] = {
+    "key": "维度的稳定键，与展示文字无关。",
+    "labels": "下标从零开始的显示文字序列，由调用方传入。",
+    "title": "轴名称，为空时回退到维度键。",
+    "unit": "仅展示宿主已核实的单位。",
+    "spatial": "将空间层放到筛选区最后，使用滑块。",
+}

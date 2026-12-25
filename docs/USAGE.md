@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、253 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、254 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5208,3 +5208,7 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 #### 不规则的影像维度表
 
 用 `medical.DimensionAxis(key, labels, title, unit, spatial)` 描述一个维度。通过 `medical.DimensionIndex(axes, [(indices, ref), ...], revision=n)` 记录有效组合。索引从零开始，显示文本、单位、源引用和修订由宿主提供。未出现的组合保留为空。若存在重复组合，`candidates(indices)` 会列出全部候选，`resolve(indices)` 只返回唯一候选，避免自动覆盖。
+
+#### DimensionSelector 多维索引器
+
+使用 `set_document(index, current={"time": 0, "echo": 1, "layer": 3})` 设置一个实际存在的组合。轴名与维度数量取决于宿主。可通过 `set_matrix_axes("time", "echo")` 固定其余维度，矩阵中缺失和冲突的组合不可选。方向键在可见组合间移动。收到 `index_changed` 后，宿主按 `event["ref"]` 读取影像，完成时先判断 `selector.accepts(event)` 再发布，避免快速切换时串帧。手册中 [OpenNeuro 三组静息态回波](https://openneuro.org/datasets/ds006926/versions/1.0.0) 使用 200 个时间点和 40 个层位。自选文件只使用该文件实际提供的维度。

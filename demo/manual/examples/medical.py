@@ -1861,3 +1861,79 @@ def medical_frame_navigator(parent=None, *, root=None):
         return f"{len(frames)} 帧 · 空格播放 · I 和 O 设置循环区间" if interval else "无可靠时基，仅按编号定位。"
 
     return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI", sample=_openneuro(root))
+
+
+def medical_dimension_selector(parent=None, *, root=None):
+    """用同次采集的回波、时相和切层选择唯一的源影像。
+
+    拖动上方时间轴或空间层，切换回波。矩阵可交换行列，点击可用格同时改变两项。
+
+    宿主先核对索引修订和帧引用，再把读回的切片交给左侧视口，未提供的维度不补值。
+    """
+    from PySide6.QtWidgets import QBoxLayout, QWidget
+    from InstructionX_UIKit.medical import (
+        DimensionAxis, DimensionIndex, DimensionSelector, ImageViewport, OrientationLayer,
+    )
+    from InstructionX_UIKit.theme import T
+
+    class Panel(QWidget):
+        def __init__(self, owner):
+            super().__init__(owner)
+            self.image = ImageViewport(self, controls=False)
+            self.image.set_controls(False, captions=True)
+            self.image.set_interpolation(True)
+            self.orientation = OrientationLayer(self.image, ruler=True)
+            self.selector = DimensionSelector(self)
+            self.selector.index_changed.connect(self.locate)
+            self.study = None
+            self.body = QBoxLayout(QBoxLayout.LeftToRight, self)
+            self.body.setContentsMargins(0, 0, 0, 0)
+            self.body.setSpacing(T("layout.inline.gap"))
+            self.body.addWidget(self.image, 1)
+            self.body.addWidget(self.selector, 1)
+
+        def resizeEvent(self, event):
+            self.body.setDirection(QBoxLayout.TopToBottom if self.width() < T("breakpoint.sm")
+                                   else QBoxLayout.LeftToRight)
+            super().resizeEvent(event)
+
+        def locate(self, event):
+            pos = event["indices"]
+            volume, echo, period = self.study[pos.get("echo", 0)]
+            frame = _functional_plane(volume, pos["time"], pos["layer"], period)
+            if self.selector.accepts(event) and frame.ref == event["ref"]:
+                title = f"MR  /  TE {echo:g} ms" if echo else "NIfTI"
+                self.image.set_document(frame, title=title)
+
+    def load(source, token, cancel):
+        from dataclasses import replace
+        study = _functional_mr(source, token, cancel)
+        volume, _, dt = study[0]
+        nt, nz = volume.voxels.shape[:2]
+        time = [f"{t*dt/1e9:g}" if dt else str(t+1) for t in range(nt)]
+        axes = [DimensionAxis("time", time, "采集时间" if dt else "时相", "s" if dt else "")]
+        if len(study) > 1:
+            axes.append(DimensionAxis("echo", [f"{te:g}" for _, te, _ in study], "回波时间", "ms"))
+        axes.append(DimensionAxis("layer", [str(z+1) for z in range(nz)], "空间层", spatial=True))
+        records = {}
+        for e, (vol, _, _) in enumerate(study):
+            for t in range(nt):
+                cancel.check()
+                for z in range(nz):
+                    key = (t, e, z) if len(study) > 1 else (t, z)
+                    records[key] = replace(vol.ref, fields=(t, z))
+        return study, DimensionIndex(axes, records, revision=1)
+
+    def apply(panel, data):
+        panel.study = None
+        panel.selector.clear()
+        panel.image.clear()
+        if not data:
+            return
+        panel.study, index = data
+        start = {a.key: len(a.labels)//2 for a in index.axes}
+        name = "多回波 MR" if len(panel.study) > 1 else "NIfTI"
+        panel.selector.set_document(index, current=start, title=name)
+        return f"{len(index.records):,} 个可用组合 · 矩阵方向键跳过不可用位置"
+
+    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI", sample=_openneuro(root))

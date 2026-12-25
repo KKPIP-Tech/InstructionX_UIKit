@@ -159,6 +159,8 @@ def targets(key):
             return medical.CallTile, medical.DisplayEvent, medical.DocumentRef
         if key == "medical_frame_navigator":
             return medical.FrameNavigator, medical.FramePoint, medical.DocumentRef
+        if key == "medical_dimension_selector":
+            return medical.DimensionSelector, medical.DimensionIndex, medical.DimensionAxis
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

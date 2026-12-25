@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.dimTitle": ("多维索引", "Dimensions"),
+    "medical.dimChoice": ("可用组合", "Combinations"),
+    "medical.dimUnit": ("{title} / {unit}", "{title} / {unit}"),
+    "medical.dimCurrent": ("当前", "Current"),
+    "medical.dimConflict": ("冲突", "Conflict"),
+    "medical.dimRows": ("行维度", "Rows"),
+    "medical.dimColumns": ("列维度", "Columns"),
     "medical.navTitle": ("时间轴", "Timeline"),
     "medical.navGap": ("缺帧", "Gap"),
     "medical.navRange": ("缺帧 {first} – {last}", "Gap {first} – {last}"),
