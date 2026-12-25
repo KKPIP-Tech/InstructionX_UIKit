@@ -114,12 +114,18 @@ class MprScene:
               align=Qt.AlignLeft | Qt.AlignVCenter, weight="semibold")
         if name == "spaceView":
             if self.volume.geometry.space in ("LPS", "RAS"):
-                axes(p, QPointF(r.x()+54, r.bottom()-54), ((.85, .23), (-.58, .56), (0., -.92)), self._text)
+                axes(p, QPointF(r.x()+54, r.bottom()-54), part.directions(), self._text)
             if r.width() > 178:
                 tag = QRectF(r.right()-122, r.bottom()-42, 104, 26)
                 box(p, tag, "medical.bar")
                 label(p, tag, self._text("spaceLink"), "medical.mint", "sm")
-            value = self._text("projectionMIP")
+            value = self._text("cropView")
+            pos = part.project(self._world)
+            uv = self._grid.texture(self._world)
+            if (uv >= part.lo).all() and (uv <= part.hi).all():
+                p.setPen(pen("medical.mint", 1.2))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QRectF(pos.x()-4, pos.y()-4, 8, 8))
         else:
             state = compass(self._grid, part, self._text)
             if self._axis:

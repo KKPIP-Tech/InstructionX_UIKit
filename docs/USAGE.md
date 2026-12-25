@@ -5088,7 +5088,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 `MprView.set_document(volume)` 需要有可信仿射的三维 `Volume`，显式标为不规则的堆栈不能用于重建。`set_layout` 接受 grid、linked 或单面 axial、coronal、sagittal。`set_angles(x, y, z)` 以同一物理交点旋转三条正交轴。`set_projection(mode, thickness)` 支持平面、最大、最小与平均值厚层投影。`set_position(xyz, space="index")` 的分量按列、行、层排列，默认世界空间。`sample_at` 读取换算值，不用投影结果替代原体素。
 
-中键平移，滚轮逐层定位，Ctrl 加滚轮缩放，Shift 拖动斜切，厚层模式下 Shift 加滚轮调整厚度，再次点按厚层按钮选择投影。`plane_changed` 的 `revision` 适用于同一画面的所有分区。原生 QRhi 在一次绘制中采样同一份三维纹理，软件路径按同一仿射逐片计算。
+中键平移，滚轮逐层定位，Ctrl 加滚轮缩放，Shift 拖动斜切，厚层模式下 Shift 加滚轮调整厚度，再次点按厚层按钮选择投影。`plane_changed` 的 `revision` 适用于同一画面的所有分区。原生 QRhi 在一次绘制中采样同一份三维纹理，软件路径按同一仿射逐片计算。右下体绘制区可拖动旋转、单击反查共享交点。`set_preview(angles=..., crop=..., mode=...)` 设置三维分区的相机、裁剪和投影。
 
 #### 十字定位和空间联动
 
