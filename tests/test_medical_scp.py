@@ -71,6 +71,16 @@ assert block.channels[0].scale == .1 and block.channels[0].unit=="uV"
 assert read(enc=1).raw[:,0].tolist() == [0,3,-4]
 assert read(enc=2).raw[:,0].tolist() == [0,3,-1]
 assert read(coding=19999,signal=bytes([0b01001010,0])).raw[:,0].tolist() == [0,1,-1]
+# 每种差分与压缩组合都从给定码字独立恢复，覆盖正负转义及符号边界。
+chunks = ("0","100","101","1111111100","1111111101","1111111110"+"10000000",
+          "1111111110"+"01111111","1111111111"+"1000000000000000","1111111111"+"0111111111111111")
+bits = "".join(chunks)
+encoded = int(bits.ljust((len(bits)+15)//16*16, "0"),2).to_bytes((len(bits)+15)//16*2,"big")
+assert read(coding=19999,count=9,signal=encoded).raw[:,0].tolist() == [
+    0,1,-1,8,-8,-128,127,-32768,32767]
+for order, expected in ((0,[0,1,-1]),(1,[0,1,0]),(2,[0,1,1])):
+    sample = read(coding=19999,enc=order,signal=bytes([0b01001010,0]))
+    assert sample.raw[:,0].tolist() == expected
 for kw, code in (({"version":21},"scp.edition"),({"coding":1},"scp.encoding"),
                  ({"flags":5},"scp.reference"),({"bimodal":1},"scp.bimodal"),
                  ({"avm":0},"scp.calibration"),({"enc":9},"scp.encoding")):
@@ -113,6 +123,11 @@ if "UIKIT_ECG_REFERENCES" in os.environ:
         data = path.read_bytes()
         assert hashlib.sha256(data).hexdigest() == digest
         files[ext] = data
+    header = scp_header(src(files["scp"]))
+    assert (header.encoding, header.difference, header.step_us, header.nanovolts) == (
+        "standard", 2, 2000, 2500)
+    assert len(header.sections) == 8 and all(
+        (section.protocol, section.version) == (20,20) for section in header.sections)
     names = {1:"I", 2:"II", 61:"III", 62:"AVR", 63:"AVL", 64:"AVF",
              **{i:"V"+str(i-2) for i in range(3,9)}}
     ref = {}
@@ -133,6 +148,10 @@ if "UIKIT_ECG_REFERENCES" in os.environ:
             assert ch.scale == 2.5 and ch.unit == "uV" and ch.zero == 0
             name = names[int(ch.key.split("-")[-1])] if ext == "dcm" else ch.key.upper()
             assert np.array_equal(record.raw[:,i], ref[name])
+            anchors = [0,2500,4999]
+            assert np.array_equal(record.raw[anchors,i]*ch.scale, ref[name][anchors]*2.5)
+            assert [(record.first_ns+j*1_000_000_000//record.rate) for j in anchors] == [
+                0,5_000_000_000,9_998_000_000]
     print("外部参考已核验，12 导联 60000 个 SCP、DICOM 和 XML 样本全等")
 else:
     print("未配置外部授权对照组，仅验证内存结构，三种原件待核对")
