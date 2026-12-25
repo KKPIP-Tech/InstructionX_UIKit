@@ -641,3 +641,8 @@ DETAILS = {
         "找不到目标或数据不可用时返回 False 并保留原图。"
     ),
 }
+
+
+from .medical_notes import NOTES as _MEDICAL_NOTES
+
+NOTES.update(_MEDICAL_NOTES)

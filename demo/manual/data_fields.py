@@ -265,6 +265,11 @@ _FIELDS = {
 }
 
 
+from .medical_notes import FIELDS as _MEDICAL_FIELDS
+
+_FIELDS.update(_MEDICAL_FIELDS)
+
+
 def field_note(owner, name):
     """先查所属类型，再查语义相同的公共字段。"""
     return _FIELDS.get(owner, {}).get(name) or _COMMON.get(name, "")
