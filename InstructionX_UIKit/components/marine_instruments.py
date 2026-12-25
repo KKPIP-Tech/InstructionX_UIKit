@@ -162,7 +162,7 @@ class RudderAngle(DataInstrument):
             box = QRectF(start, tab.y(), half, tab.height())
             if direction < 0:
                 box.setLeft(tab.right()+4)
-            label(p, box, self._text(key), "text.secondary", "sm")
+            label(p, box, self._text(key), "text.secondary", "sm", static=True)
             step = next(s for s in (.1, .2, .5, 1, 2, 5, 10, 15, 20, 30, 45, 60, 90)
                         if s * half / limit >= 30)
             for i in range(1, int(limit / step * 5 + .0001) + 1):
@@ -172,10 +172,10 @@ class RudderAngle(DataInstrument):
                 p.drawLine(QPointF(x, y - length), QPointF(x, y + length))
                 if i % 5 == 0:
                     label(p, QRectF(x - 17, y + 18, 34, 20), f"{i * step / 5:g}",
-                          "text.secondary", "xs")
+                          "text.secondary", "xs", static=True)
         p.setPen(pen("text.primary", 2))
         p.drawLine(QPointF(center, y - 18), QPointF(center, y + 12))
-        label(p, QRectF(center - 14, y + 18, 28, 20), "0", "text.secondary", "xs")
+        label(p, QRectF(center - 14, y + 18, 28, 20), "0", "text.secondary", "xs", static=True)
 
     def _draw(self, p, area):
         tab = self._tab()
@@ -398,7 +398,7 @@ class RateOfTurn(DataInstrument):
             p.drawLine(polar(center, r, a), polar(center, r-length, a))
             if i % (5*max(1, int(count*26/r)+1)) == 0:
                 pt = polar(center, r*.76, a)
-                label(p, QRectF(pt.x()-18, pt.y()-10, 36, 20), f"{abs(i*step/5):g}", scale="sm")
+                label(p, QRectF(pt.x()-18, pt.y()-10, 36, 20), f"{abs(i*step/5):g}", scale="sm", static=True)
 
     def _draw(self, p, area):
         if area.height() < 124:

@@ -8,7 +8,9 @@ from functools import lru_cache
 from math import atan2, ceil, cos, degrees, hypot, radians, sin
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import (
+    QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+)
 
 from .._draw import annular_sector, draw_arc
 from ..theme import T
@@ -117,31 +119,35 @@ class _LabelStyles(QObject):
     def clear(self, *_):
         self.entries.clear()
 
-    def style(self, scale, weight, device):
-        key = scale, weight, device.logicalDpiY(), device.devicePixelRatioF()
+    def style(self, scale, weight, device, static):
+        key = scale, weight, device.logicalDpiY(), device.devicePixelRatioF(), static
         if key not in self.entries:
             if len(self.entries) >= 64:
                 self.entries.clear()
             font = TokenState.instance().font(scale, weight)
+            if static:
+                # 静态标注可能绘制到控件或缓存位图。两种目标都使用灰度抗锯齿，
+                # 避免将设备特有的 RGB 子像素顺序烘入可复用的图层。
+                font.setStyleStrategy(font.styleStrategy() | QFont.NoSubpixelAntialias)
             self.entries[key] = font, QFontMetricsF(font)
         return self.entries[key]
 
 
-def _label_style(scale, weight, device):
+def _label_style(scale, weight, device, static):
     app = QGuiApplication.instance()
     if (styles := getattr(app, "_uikit_instrument_labels", None)) is None:
         styles = app._uikit_instrument_labels = _LabelStyles(app)
-    return styles.style(scale, weight, device)
+    return styles.style(scale, weight, device, static)
 
 
 _TEXT_FLAGS = Qt.AlignVCenter.value | Qt.TextSingleLine.value
 
 
 def label(p, box: QRectF, value, role="text.primary", scale="md", *,
-          align=Qt.AlignCenter, weight="regular", elide=True):
-    """按实际字体测量，避免绘制越过相邻列。返回未经省略的文字宽度。"""
+          align=Qt.AlignCenter, weight="regular", elide=True, static=False):
+    """按实际字体测量，返回未经省略的文字宽度。静态层及其直绘路径均传入 static=True。"""
     text = str(value)
-    font, metrics = _label_style(scale, weight, p.device())
+    font, metrics = _label_style(scale, weight, p.device(), static)
     width = metrics.horizontalAdvance(text)
     if box.width() > 0 and box.height() > 0:
         p.setFont(font)

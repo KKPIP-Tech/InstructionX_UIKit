@@ -325,7 +325,8 @@ class Airspeed(VariantHost, DataInstrument):
         for i in range(0, 11, 1 if r > 100 else 2):
             v = i*upper/10
             pt = polar(c, r*.68, self._angle(v))
-            label(p, QRectF(pt.x()-21, pt.y()-10, 42, 20), f"{self._speed(v):g}", "text.secondary", "sm")
+            label(p, QRectF(pt.x()-21, pt.y()-10, 42, 20),
+                  f"{self._speed(v):g}", "text.secondary", "sm", static=True)
         for i, b in enumerate(bands):
             role = b.get("role", "success")
             start, stop = self._angle(b["low"]), self._angle(b["high"])
@@ -484,7 +485,7 @@ class VerticalSpeed(LayerHost, UnitTape):
             every = max(1, int(22 * span / (r*tick)) + 1)
             if i % (every*2) == 0:
                 label(p, QRectF(face.left(), pos-11, x-face.left()-39, 22),
-                      self._number(i*.5*tick), "text.secondary", "sm", align=Qt.AlignRight)
+                      self._number(i*.5*tick), "text.secondary", "sm", align=Qt.AlignRight, static=True)
 
     def _draw(self, p, area):
         face, cells, wide = self._layout()
@@ -570,7 +571,7 @@ class TurnCoordinator(DataInstrument):
                 angle = a + j*20
                 p.drawLine(polar(c, r*.91, angle), polar(c, r*1.04, angle))
             pt = polar(c, r*1.13, a)
-            label(p, QRectF(pt.x()-22, pt.y()-10, 44, 20), self._text(role), scale="sm")
+            label(p, QRectF(pt.x()-22, pt.y()-10, 44, 20), self._text(role), scale="sm", static=True)
 
     def _slip_track(self, p, origin, curve, r):
         arc(p, origin, curve, 148, 64, "border.strong", max(8, r*.16))
