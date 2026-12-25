@@ -22,7 +22,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 from shiboken6 import delete, isValid
 
-from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.medical import EcgView
 from InstructionX_UIKit.components import Button
 from InstructionX_UIKit.theme import T, ThemeManager
 from demo.main_window import MainWindow
@@ -157,7 +157,7 @@ def check_no_record():
                 settle()
                 assert "未找到" in panel.state.text()
                 assert not (Path(root) / DIRECTORY).exists()
-                assert not panel.findChildren(ChartWidget)
+                assert not panel.findChildren(EcgView)
                 assert panel.lead.isHidden() and panel.period.isHidden()
                 folder = Path(root) / DIRECTORY
                 folder.mkdir(parents=True)
@@ -165,7 +165,7 @@ def check_no_record():
                 reload_button = next(b for b in panel.findChildren(Button) if b.text() == "重新读取")
                 reload_button.click()
                 assert "校验失败" in panel.state.text()
-                assert not panel.findChildren(ChartWidget)
+                assert not panel.findChildren(EcgView)
                 with patch.object(Path, "open", side_effect=PermissionError):
                     reload_button.click()
                 assert "权限" in panel.state.text() and panel.signal is None
@@ -204,23 +204,26 @@ def check_local_record():
             assert panel.lead.currentText() == "导联 " + row[-1]
             for choice, (first, last) in enumerate(((0, 5000), (0, 2500), (2500, 5000))):
                 panel.period.set_current(choice, animate=False)
-                option = panel.chart._option
-                values = option["series"][0]["data"]
-                assert np.array_equal(values[:, 0], np.arange(first, last) * 2)
-                assert np.array_equal(values[:, 1], raw[first:last, index])
-                assert option["xAxis"]["min"] == first * 2 and option["xAxis"]["max"] == last * 2
+                key = row[-1]
+                assert panel.chart.rhythm == key
+                assert panel.chart.visible_range == (first*2_000_000, last*2_000_000)
+                series = panel.chart._series[key]
+                assert np.array_equal(series.raw[first:last], raw[first:last, index])
+                assert np.array_equal(series.times[first:last], np.arange(first, last) * 2_000_000)
+                assert np.allclose(series.values[first:last], raw[first:last, index] / 1000.)
                 assert panel.lead.currentText() in panel.chart.accessibleName()
         old = panel.chart
         with patch.object(Path, "is_file", return_value=False):
             panel.refresh()
         settle()
         assert panel.signal is panel.chart is None and not isValid(old)
-        assert not panel.findChildren(ChartWidget)
+        assert not panel.findChildren(EcgView)
         panel.refresh()
         settle()
-        assert len(panel.findChildren(ChartWidget)) == 1 and panel.chart.isVisible()
+        assert len(panel.findChildren(EcgView)) == 1 and panel.chart.isVisible()
         assert panel.period.current() == 2 and panel.lead.currentIndex() == 11
-        assert np.array_equal(panel.chart._option["series"][0]["data"][:, 1], raw[2500:, 11])
+        assert panel.chart.visible_range == (5_000_000_000, 10_000_000_000)
+        assert np.array_equal(panel.chart._series["V6"].raw[2500:], raw[2500:, 11])
     finally:
         panel.close()
         delete(panel)
