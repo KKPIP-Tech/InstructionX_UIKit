@@ -5041,3 +5041,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `read_wfdb(SourceSet.local(header_path), token, annotations=relative_name)` 从授权目录读取固定采样率的 16 或 212 编码、固定布局的多段头和 MIT 事件。注记文件可省略，附加原文默认不显示。`wfdb_header()` 只浏览头字段。空段保留时间，非零偏移按字节处理，非零通道错位、多频帧和变布局不在此读取器的定量范围。校验失败直接拒收。字段与字节顺序参考 PhysioNet 的[头格式](https://physionet.org/physiotools/wag/header-5.htm)、[信号编码](https://physionet.org/physiotools/wag/signal-5.htm)与[注记说明](https://physionet.org/physiotools/wag/annot-5.htm)。
 
 `read_signal_json(source, token, mapping, records=("series", "rows"))` 在指定路径读取对象数组。顶层为数组可省略 records。映射和 CSV 共用，数字按原始计数保留，缺测、无效码与零分别处理。
+
+### DICOM 复用波形与短字段
+
+以 `doc = read_dicom(source)` 获取元素索引，`read_dicom_waveform(doc, token, group=0, names=...)` 按零基复用组与显式通道键读取原始交错值。原单位不作推测，灵敏度、校正系数、基线或单位不全时仅供原值检查。填充值按通道掩蔽，非零通道偏移单独保留。可用 `doc.field_tree(allowed=...)` 选择允许显示的标签，默认无敏感原文。约束见 DICOM 的[文件封装](https://dicom.nema.org/medical/dicom/current/output/chtml/part10/chapter_7.html)、[数据元素结构](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_7.html)和[波形模块](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.10.9.html)。

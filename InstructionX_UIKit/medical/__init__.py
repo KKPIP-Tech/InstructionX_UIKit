@@ -107,3 +107,11 @@ from .tables import (
 __all__ += [
     "read_signal_json",
 ]
+
+from .dicom import (
+    Dataset, Element, read_dicom, is_dicom, read_dicom_waveform,
+)
+
+__all__ += [
+    "Dataset", "Element", "read_dicom", "is_dicom", "read_dicom_waveform",
+]
