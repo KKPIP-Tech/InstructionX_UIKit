@@ -350,3 +350,5 @@ FIELDS["SpatialMapping"] = {
     "revision": "宿主管理的映射修订。",
     "confirmed": "只有宿主完成核对才允许空间联动。",
 }
+
+NOTES["VolumeView"]["volume_changed"] = "当前规则体切换时发出完整引用，清除或受限时发送空值。"
