@@ -123,8 +123,12 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._scan_files).rstrip()
         if self.build.__module__ == medical.__name__ and "_tanner" in code:
             code += "\n\n\n" + getsource(medical._tanner).rstrip()
+        if self.build.__module__ == medical.__name__ and "_denpar_pictures" in code:
+            code += "\n\n\n" + getsource(medical._denpar_pictures).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar_records" in code:
             code += "\n\n\n" + getsource(medical._denpar_records).rstrip()
+        if self.build.__module__ == medical.__name__ and "_denpar_bytes" in code:
+            code += "\n\n\n" + getsource(medical._denpar_bytes).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar" in code:
             code += "\n\n\n" + getsource(medical._denpar).rstrip()
         if self.build.__module__ == medical.__name__ and "_mimic" in code:

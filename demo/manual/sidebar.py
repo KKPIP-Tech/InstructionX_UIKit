@@ -26,7 +26,7 @@ _ALIASES = {
     "medical_caliper": ("W03", "双游标", "卡尺", "幅值差",),
     "medical_elements": ("X01", "DICOM", "标签树", "元素",),
     "medical_series": ("I02", "序列", "缩略图",),
-    "medical_image": ("I01", "ImSURE", "鲨鱼", "全身 CT", "医学影像", "调窗", "探针",),
+    "medical_image": ("I01", "DenPAR", "高清牙片", "ImSURE", "鲨鱼", "全身 CT", "医学影像", "调窗", "探针",),
     "medical_orientation": ("A02", "镜像", "标尺", "方向",),
     "medical_window_level": ("I03", "窗宽", "窗位", "灰阶", "直方图",),
     "medical_annotations": ("A03", "ROI", "标注", "测距", "角度", "椭圆",),
