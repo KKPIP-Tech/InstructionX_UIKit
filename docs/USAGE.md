@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、256 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、257 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5315,3 +5315,7 @@ if mapping.accepts(mesh, volume):
 #### 三维体的附着层
 
 `VolumeView.add_layer(layer)` 与 `remove_layer(layer)` 管理共享同一 QRhi 目标的分割投影，`volume_changed` 在换源时发出新引用，清空时为 `None`。三维投影显示裁剪范围内射线上第一个可见分段，平面编辑使用原网格。分割透明度不会改变原体的射线拾取、体数据或传递函数。
+
+#### SegmentationLayer 分割与轮廓
+
+`medical.SegmentationLayer(view)` 可挂在 ImageViewport、MprView 或 VolumeView。调用 `set_document(mask, mapping, colors=palette)` 将源图毫米世界坐标映射到分割世界坐标。若宿主已逐像素核实二维掩膜，可用 `pixel_reference=frame.ref` 绑定同向同尺寸原帧并省略空间映射，此绑定不授予物理测量。分数按原始上限显示，最多 128 个活动分段。`set_display("both", opacity=.43)` 同时显示填充和轮廓。`select_segment` 独立于 `set_segment_visible`，`set_brush("paint", diameter=36)` 用原网格的最近邻标签编辑。三维视口只投影显示，不沿不确定深度落笔。跨视口共享 `MaskEdits` 时，将某层的 `mask_patch_created` 接到其他层的 `refresh`。

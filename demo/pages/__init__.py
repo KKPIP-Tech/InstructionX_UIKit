@@ -217,6 +217,7 @@ NAV = [
         ("medical_dimension_selector", "DimensionSelector 多维索引器", medical.page("medical_dimension_selector")),
         ("medical_transfer_function", "TransferFunctionEditor 体绘制传递函数", medical.page("medical_transfer_function")),
         ("medical_fusion", "FusionLayer 双序列融合层", medical.page("medical_fusion")),
+        ("medical_segmentation", "SegmentationLayer 分割与轮廓层", medical.page("medical_segmentation")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

@@ -42,6 +42,7 @@ _ALIASES = {
     "medical_dimension_selector": ("I05", "回波", "时相", "扩散", "维度组合",),
     "medical_transfer_function": ("V03", "颜色", "不透明度", "直方图",),
     "medical_fusion": ("V04", "局部透镜", "配准", "棋盘格", "叠色",),
+    "medical_segmentation": ("A04", "DICOM SEG", "标签", "笔刷", "掩膜",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.maskMapping": ("分割未对齐，已禁用叠加与编辑", "Mask mapping unavailable · Editing disabled"),
+    "medical.maskPlane": ("请在单层切面编辑", "Edit on a single section"),
+    "medical.maskLimit": ("笔刷范围超限", "Brush exceeds editing limits"),
     "medical.fusionLimited": ("请并排查看，空间映射尚未确认", "Side by side only · Mapping unconfirmed"),
     "medical.fusionPlane": ("融合仅显示单层切面", "Fusion requires a single section"),
     "medical.fusionLayer": ("叠加序列", "Overlay"),
