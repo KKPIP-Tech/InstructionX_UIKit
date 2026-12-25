@@ -80,6 +80,8 @@
 | `color.medical.volumeLow` | `#6F4D43` | `#6F4D43` | 体绘制低端色阶 |
 | `color.medical.volumeMid` | `#D09C7C` | `#D09C7C` | 体绘制中段色阶 |
 | `color.medical.volumeHigh` | `#FFE6CA` | `#FFE6CA` | 体绘制高端色阶 |
+| `color.medical.mesh` | `#101C2B` | `#101C2B` | 口扫视口背景 |
+| `color.medical.enamel` | `#F4E7D1` | `#F4E7D1` | 无着色曲面的基础色 |
 | `color.instrument.sky` | `#316EA3` | `#22669D` | 姿态天空 |
 | `color.instrument.ground` | `#925031` | `#82482E` | 姿态地面 |
 | `color.instrument.horizon` | `#FFFFFF` | `#F5FAFF` | 天地线与姿态梯度 |

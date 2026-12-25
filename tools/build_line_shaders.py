@@ -27,7 +27,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
         groups = {"sonar": ("sonar.frag",),
-                  "medical": ("sections.vert", "sections.frag",
+                  "medical": ("surface.vert", "surface.frag",
+                              "sections.vert", "sections.frag",
                               "plane.vert", "plane.frag", "volume.frag", "mesh.vert", "mesh.frag")}
         for filename in groups.get(name, (f"{name}.vert", f"{name}.frag")):
             source = directory / filename

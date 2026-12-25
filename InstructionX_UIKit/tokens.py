@@ -280,6 +280,8 @@ _SHADOW_DARK = {
 #: 亮色语义色。色值为经典钢蓝系配色（低饱和度、不发亮）；
 #: canvas / border.subtle / warning.hover 三键为后增键，取值从该色阶推导。
 _COLOR_LIGHT = {
+    "color.medical.mesh": "#101C2B",
+    "color.medical.enamel": "#F4E7D1",
     "color.medical.volumeLow": "#6F4D43",
     "color.medical.volumeMid": "#D09C7C",
     "color.medical.volumeHigh": "#FFE6CA",
@@ -348,6 +350,8 @@ _COLOR_LIGHT = {
 }
 
 _COLOR_DARK = {
+    "color.medical.mesh": "#101C2B",
+    "color.medical.enamel": "#F4E7D1",
     "color.medical.volumeLow": "#6F4D43",
     "color.medical.volumeMid": "#D09C7C",
     "color.medical.volumeHigh": "#FFE6CA",
