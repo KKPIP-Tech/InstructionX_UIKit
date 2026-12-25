@@ -25,6 +25,7 @@ ENTRIES = {
     "I04": ("FrameNavigator", "frame_navigator", ""),
     "I05": ("DimensionSelector", "dimension_selector", ""),
     "V03": ("TransferFunctionEditor", "transfer_function", ""),
+    "V04": ("FusionLayer", "fusion", "ImageViewport"),
     "X01": ("DicomElementView", "elements", ""),
 }
 

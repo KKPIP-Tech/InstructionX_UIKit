@@ -163,6 +163,8 @@ def targets(key):
             return medical.DimensionSelector, medical.DimensionIndex, medical.DimensionAxis
         if key == "medical_transfer_function":
             return medical.TransferFunctionEditor, medical.TransferCurve
+        if key == "medical_fusion":
+            return medical.FusionLayer, medical.SpatialMapping
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:
