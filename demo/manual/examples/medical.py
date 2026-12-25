@@ -1005,11 +1005,20 @@ def medical_annotations(parent=None, *, root=None):
 
 def _dicom_volume(source, token, cancel):
     """Demo 在宿主工作线程构建首组规则体，无规则层序时保留失败状态。"""
-    from InstructionX_UIKit.medical import dicom_index
+    from InstructionX_UIKit.medical import dicom_index, enhanced_series, read_cbct
     index = dicom_index(source, cancel=cancel)
     if not index.series:
         raise ValueError("volume")
-    return index.series[0].volume(token, cancel=cancel)
+    series = index.series[0]
+    if len(series.datasets) == 1:
+        doc = series.datasets[0]
+        if doc.value(0x00080016) == "1.2.840.10008.5.1.4.1.1.13.1.2":
+            return read_cbct(doc, token, cancel=cancel)
+        if doc.items(0x52009230):
+            study = enhanced_series(doc, token, cancel=cancel)
+            fixed = {a.key: 0 for a in study.index.axes if not a.spatial and len(a.labels) == 1}
+            return study.volume(fixed, cancel=cancel)
+    return series.volume(token, cancel=cancel)
 
 
 def medical_mpr(parent=None, *, root=None):
