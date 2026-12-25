@@ -5623,3 +5623,17 @@ navigator.set_document(track.points)
 #### 综合 SR 的线长测量组
 
 按 [TID 1500](https://dicom.nema.org/medical/dicom/current/output/chtml/part16/chapter_A.html#sect_TID_1500) 和 [TID 1501](https://dicom.nema.org/medical/dicom/current/output/chtml/part16/chapter_A.html#sect_TID_1501) 的选定子集调用 `encode_sr(measurements, frames, context, observer=observer, segments=seg_documents, authorized=True)`。每个 `LineMeasurement` 接收由 `image_annotation` 绑定的线段、SCT 长度编码、数值字符串、UCUM 毫米单位、跟踪 ID 和 UID。可选 `segmentation=seg_document.ref, segment=number`，调用方同时交付原始分割和对应的全部图像帧。帧号一基，UIKit 零基像素中心转换到 [SCOORD](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.18.6.html) 时两个坐标各加 0.5。重读必须同时恢复线端点、源帧与段。宿主给定的长度需与标定一致。不能无损写入的坐标、未知标注扩展、未解析段或更换单位均会拒绝写出。重开同一模板传 `original=report`，只允许已映射的内容树完整保留。结果标为 PARTIAL 和 UNVERIFIED，绝不生成审核签名、解释或诊断。
+
+#### WS/T 846 的机构字典与修订隔离
+
+从 `InstructionX_UIKit.medical` 导入 `WstCatalog`、`WstTemplate` 与 `wst_template`。宿主先确认原文可查看，为每个机构登记获准的模板。更换或停用时整体替换目录，同时使旧的加载任务失效。
+
+```python
+template = wst_template(part, revision=revision, fields=site_fields)
+catalog = WstCatalog([(site_id, template)])
+doc = catalog.read(source, ref, site=site_id, part=part, edition=edition,
+                   service=service, revision=revision, cancel=cancel)
+view.set_document(doc)
+```
+
+内置模板覆盖 2024 年版总则附录示例和第 2 至 11 册各一项 A.1.1 请求。其他服务由宿主通过 `WstTemplate` 提供根、命名空间、必需字段路径与修订。目录按机构、分册、版次、服务和修订精确匹配，同键重复会报错。消息根、交互标识、载荷或模板不符时仅保留原文与 `issue`。`doc.paths(path)` 保留重复字段，异名空间使用 `{URI}name`，属性以 `@` 开头。`doc.unmapped_extensions` 包括未映射的属性及文本。按 `doc.location(path)` 回查原始字节范围。组件不执行服务、不处理签章。

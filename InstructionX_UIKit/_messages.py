@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.wsExtUnmapped": ("本地扩展  ·  {n}  ·  未映射 {missing}", "Extensions  ·  {n}  ·  {missing} unmapped"),
     "medical.bmTitle": ("部位选择", "Body sites"),
     "medical.bmFront": ("正面", "Front"),
     "medical.bmBack": ("背面", "Back"),

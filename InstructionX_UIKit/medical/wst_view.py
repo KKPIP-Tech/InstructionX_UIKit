@@ -140,13 +140,17 @@ class Wst846MessageView(Panel):
         node = self._doc.index.nodes[path]
         if node.span and emit:
             self.path_selected.emit(dict(part=self._doc.part,edition=self._doc.edition,
-                                         location=self._doc.location(path),
+                                         location=self._doc.location(path),site=self._doc.site,
+                                         service=self._doc.template.service,
                                          namespace=node.metadata["namespace"]))
 
     def _field_name(self,path):
         node = self._doc.index.nodes[path]
         if len(path)==2:
             if node.key=="extension":
+                missing = len(self._doc.unmapped_extensions)
+                if missing:
+                    return self._text("wsExtUnmapped",n=len(self._doc.extensions),missing=missing)
                 return self._text("wsExtCount",n=len(self._doc.extensions))
             return self._text("ws"+node.key.capitalize())
         return node.key

@@ -418,11 +418,11 @@ __all__ += [
 ]
 
 from .wst import (
-    WstTemplate, WstDocument, wst_template, read_wst846,
+    WstTemplate, WstCatalog, WstDocument, wst_template, read_wst846,
 )
 
 __all__ += [
-    "WstTemplate", "WstDocument", "wst_template", "read_wst846",
+    "WstTemplate", "WstCatalog", "WstDocument", "wst_template", "read_wst846",
 ]
 
 from .vendor import (

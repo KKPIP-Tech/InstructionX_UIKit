@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
@@ -46,13 +47,15 @@ class WstTemplate:
 
     def __post_init__(self):
         if (type(self.part) is not int or self.part not in _STANDARDS or self.edition!="2024"
-                or not self.namespace or not self.root or not self.revision
+                or not all(_identifier(x) for x in (self.namespace, self.root, self.revision))
+                or not isinstance(self.identity, str) or not isinstance(self.service, str)
+                or not isinstance(self.fields, Mapping) or len(self.fields) > 65536
                 or not self.identity.startswith("controlActProcess/")
-                or self.part!=1 and not self.service):
+                or self.part!=1 and not _identifier(self.service)):
             raise MedicalError("wst.template")
         result = {}
         for path,fields in self.fields.items():
-            if not isinstance(path,str) or not path or not isinstance(fields,dict):
+            if not isinstance(path,str) or not path or len(path)>8192 or not isinstance(fields,Mapping):
                 raise MedicalError("wst.fields")
             if any(k not in ("label","type","constraint","cardinality","source","unit")
                    or not isinstance(v,str) or len(v)>1024 for k,v in fields.items()):
@@ -61,13 +64,43 @@ class WstTemplate:
         object.__setattr__(self,"fields",MappingProxyType(result))
 
 
+class WstCatalog:
+    """按机构、分册、版本、服务与修订精确选用宿主提供的模板快照。"""
+
+    def __init__(self, entries):
+        entries_by_key = {}
+        for site, template in entries:
+            if (not _identifier(site) or not isinstance(template, WstTemplate)
+                    or len(entries_by_key) >= 4096):
+                raise MedicalError("wst.template")
+            key = (site, template.part, template.edition, template.service, template.revision)
+            if key in entries_by_key:
+                raise MedicalError("wst.duplicate")
+            entries_by_key[key] = template
+        self._templates = MappingProxyType(entries_by_key)
+
+    def read(self, source, ref, *, site, part, edition, service, revision, cancel=None):
+        """找不到精确匹配时仅保留原文。宿主须先允许读取该消息。"""
+        if not all(isinstance(k, str) for k in (site, edition, service, revision)):
+            raise MedicalError("wst.template")
+        key = (site, part, edition, service, revision)
+        template = self._templates.get(key) if type(part) is int else None
+        doc = read_wst846(source, ref, part=part, edition=edition, service=service,
+                         template=template if template is not None else False, cancel=cancel)
+        return replace(doc, site=site)
+
+
+def _identifier(value):
+    return isinstance(value, str) and 0 < len(value) <= 1024 and value.strip() == value
+
+
 def wst_template(part,*,revision="2024-A.1",fields=None):
     """按分册返回总则附录 A 扩展结构或第 2 至 11 册各一项 A.1.1 请求结构。"""
     if type(part) is not int or part not in _STANDARDS:
         raise MedicalError("wst.part")
     service,root,path = _STANDARDS[part]
     ns = {1:"urn:hl7-org:v3",7:"www.chiss.org.cn"}.get(part,_NS)
-    return WstTemplate(part,"2024",service,root,ns,"controlActProcess/"+path,revision,fields or {})
+    return WstTemplate(part,"2024",service,root,ns,"controlActProcess/"+path,revision,{} if fields is None else fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +116,8 @@ class WstDocument:
     issue: str = ""
     identity: tuple = ()
     extensions: tuple = ()
+    unmapped_extensions: tuple = ()
+    site: str = ""
 
     def location(self,path):
         """取得分册、实际 XML 字段路径、字节范围和字典修订。"""
@@ -113,7 +148,8 @@ def read_wst846(source,ref,*,part,edition,template=None,service=None,cancel=None
 
     if type(part) is not int or part not in _STANDARDS or edition!="2024":
         return fallback("version")
-    template = template or wst_template(part)
+    if template is None:
+        template = wst_template(part)
     if (not isinstance(template,WstTemplate) or template.part!=part or template.edition!=edition
             or service is not None and service!=template.service):
         return fallback("template")
@@ -132,11 +168,11 @@ def read_wst846(source,ref,*,part,edition,template=None,service=None,cancel=None
         serial += 1
         if serial%256==1:
             cancel.check()
-        foreign = bool(node.space and node.space!=root.space or not node.space and not node.attribute)
+        foreign = bool(node.space) if node.attribute else node.space != root.space
         local = ("{"+node.space+"}" if foreign else "")+node.name
         key = ("@" if node.attribute else "")+local
         path = parent+"/"+key if parent else key
-        if foreign and node.space!="http://www.w3.org/2001/XMLSchema-instance":
+        if (foreign or not node.attribute and node.name=="extension") and node.space!="http://www.w3.org/2001/XMLSchema-instance":
             section = "extension"
         info = template.fields.get(path,{})
         meta = dict(path=path,namespace=node.space,section=section,attribute=node.attribute,
@@ -162,12 +198,26 @@ def read_wst846(source,ref,*,part,edition,template=None,service=None,cancel=None
     tree = FieldIndex(FieldTree(root.name,children=nodes),cancel)
     selected = ()
     extensions = []
+    unmapped = []
+    # 三种服务的消息根和交互标识相同，拒绝混合多个标准载荷的请求。
+    others = {"controlActProcess/"+p for _,name,p in _STANDARDS.values()
+              if name==root.name and part in (8,9,11)}
+    if template.identity not in others:
+        others.clear()
+    others.discard(template.identity)
     for path,node in tree.nodes.items():
-        if node.metadata.get("path")==template.identity and not selected:
+        name = node.metadata.get("path")
+        if name in others:
+            return fallback("payload")
+        if name==template.identity and not selected and node.value.strip():
             selected = path
-        if node.span and node.metadata["section"]=="extension" and node.metadata["attribute"]:
+        if node.span and node.metadata["section"]=="extension" and (node.metadata["attribute"]
+                or node.value or not node.children):
             extensions.append(path)
+            if name not in template.fields:
+                unmapped.append(path)
     if not selected:
         return fallback("payload")
     cancel.check()
-    return WstDocument(ref,raw,part,edition,template,tree,identity=selected,extensions=tuple(extensions))
+    return WstDocument(ref,raw,part,edition,template,tree,identity=selected,
+                       extensions=tuple(extensions),unmapped_extensions=tuple(unmapped))
