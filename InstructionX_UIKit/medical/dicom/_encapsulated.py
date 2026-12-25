@@ -112,7 +112,57 @@ def _rle(blob, h, w, bits, samples, cancel):
     return planes.tobytes()
 
 
+def _jpeg_stream(blob):
+    if blob.endswith((b"\xff\xd9\0", b"\xff\xd9\xff")):
+        blob = blob[:-1]
+    if not blob.endswith(b"\xff\xd9"):
+        raise MedicalError("dicom.jpeg_truncated")
+    return blob
+
+
+def _baseline(blob, doc, h, w, bits, samples, cancel):
+    from ..photos import _jpeg_header, _pixels
+
+    blob = _jpeg_stream(blob)
+    width, height, channels, marker, _ = _jpeg_header(blob, doc.source.limits, embedded=True)
+    if ((height, width, channels, marker, bits) != (h, w, samples, 192, 8)
+            or doc.number(0x00280101) != 8 or doc.number(0x00280103) != 0):
+        raise MedicalError("dicom.jpeg_header")
+    if samples == 3:
+        if doc.number(0x00280006) != 0:
+            raise MedicalError("dicom.color")
+        # 无颜色变换的 DICOM RGB 若缺少颜色提示，常被 JPEG 解码器误认成 YCbCr。
+        pos, transform, jfif = 2, None, False
+        while pos+3 < len(blob):
+            while pos < len(blob) and blob[pos] == 255:
+                pos += 1
+            marker, n = unpack_from(">BH", blob, pos)
+            if marker == 218:
+                break
+            app = blob[pos+3:pos+1+n]
+            if marker == 238 and app.startswith(b"Adobe") and len(app) >= 12:
+                transform = app[11]
+            if marker == 224 and app.startswith(b"JFIF\0"):
+                jfif = True
+            pos += n+1
+        photo = doc.value(0x00280004)
+        if photo not in ("RGB", "YBR_FULL", "YBR_FULL_422"):
+            raise MedicalError("dicom.color")
+        if transform is not None and transform != int(photo != "RGB"):
+            raise MedicalError("dicom.color")
+        if photo == "RGB" and transform is None:
+            if jfif:
+                raise MedicalError("dicom.color")
+            app14 = b"\xff\xee\0\x0eAdobe\0\x64\0\0\0\0\0"
+            blob = blob[:2]+app14+blob[2:]
+    values = _pixels(blob, b"jpeg", width, height, 0, cancel, doc.source.limits, channels=channels)
+    return values.tobytes()
+
+
 def decode(doc, index, count, h, w, bits, samples, cancel):
+    if doc.syntax == _JPEG+"50":
+        blob = _encoded(doc, index, count, cancel)
+        return _baseline(blob, doc, h, w, bits, samples, cancel)
     if doc.syntax != RLE:
         raise MedicalError("dicom.no_decoder")
     blob = _encoded(doc, index, count, cancel)

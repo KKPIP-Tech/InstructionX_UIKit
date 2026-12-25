@@ -5246,3 +5246,7 @@ frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
 #### JPEG、PNG 与多页 TIFF
 
 用 `read_photo(source, token, page=0, key=photo_id, cancel=cancel)` 读取一张原尺寸图片。可在工作线程按零基页码读入，`frame.dimensions["frames"]` 为总页数，`stored_shape` 为方向归正前的行列。多文件使用宿主给定的独立 key。支持 8 位彩色、8/16 位灰阶 PNG 和常用经典 TIFF 编码，JPEG 原片默认限制量测。医学影像视口底部选择「DenPAR 高清牙片」可浏览四张原始牙片，文件位置见[第三方说明](../THIRD-PARTY.md#medical-data)。未按打印 DPI 推断物理标尺。拒绝动画 PNG、未知色深和页链循环。
+
+#### DICOM JPEG 基线
+
+传输语法 `1.2.840.10008.1.2.4.50` 仅按 8 位基线灰阶或 RGB / YBR 三通道解码。尺寸、通道、精度和变换必须一致。DICOM 像素不使用 JPEG 内嵌照片的方向替代空间几何。RGB 未声明变换时遵循数据集的光度说明，拒绝冲突标记。
