@@ -496,3 +496,11 @@ from .dicom import (
 __all__ += [
     "SegmentProperty", "encode_seg",
 ]
+
+from .dicom import (
+    LineMeasurement, encode_sr,
+)
+
+__all__ += [
+    "LineMeasurement", "encode_sr",
+]

@@ -5619,3 +5619,7 @@ navigator.set_document(track.points)
 #### 原生 SEG 写出
 
 调用 `encode_seg(masks, source_frames, context, properties=by_number, organization_uid=uid, label=label, authorized=True)`。传入一个 `Segmentation` 或同一网格的独立段序列，及每层对应的无损 `FrameRef`。患者 LPS、毫米标定、检查、参考系和层面要一致，允许同一平面上的原点偏移。每段由调用方用 `SegmentProperty(category, property_type, algorithm_name, tracking_id)` 提供语义代码和算法、跟踪信息。设备、编号、分类、分母、单位和掩膜都取自宿主。按 [分割 IOD](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.51.html) 和[段号规则](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.20.2.4.html) 支持原生二值、8 位分数、8 / 16 位标签。二值和分数段从 1 连续编号，独立保留重叠。标签 0 仅在指定像素填充值时作背景。编辑已读取的分割时传 `original=seg_document` 并提高变动网格的修订号。引用或分类冲突、隐式重编号、丢失来源、无可用深度会阻止导出。新实例不自动继承其他模块。
+
+#### 综合 SR 的线长测量组
+
+按 [TID 1500](https://dicom.nema.org/medical/dicom/current/output/chtml/part16/chapter_A.html#sect_TID_1500) 和 [TID 1501](https://dicom.nema.org/medical/dicom/current/output/chtml/part16/chapter_A.html#sect_TID_1501) 的选定子集调用 `encode_sr(measurements, frames, context, observer=observer, segments=seg_documents, authorized=True)`。每个 `LineMeasurement` 接收由 `image_annotation` 绑定的线段、SCT 长度编码、数值字符串、UCUM 毫米单位、跟踪 ID 和 UID。可选 `segmentation=seg_document.ref, segment=number`，调用方同时交付原始分割和对应的全部图像帧。帧号一基，UIKit 零基像素中心转换到 [SCOORD](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.18.6.html) 时两个坐标各加 0.5。重读必须同时恢复线端点、源帧与段。宿主给定的长度需与标定一致。不能无损写入的坐标、未知标注扩展、未解析段或更换单位均会拒绝写出。重开同一模板传 `original=report`，只允许已映射的内容树完整保留。结果标为 PARTIAL 和 UNVERIFIED，绝不生成审核签名、解释或诊断。
