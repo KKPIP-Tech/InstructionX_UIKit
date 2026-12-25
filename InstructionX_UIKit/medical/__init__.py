@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "DicomElementView": "elements",
     "SignalCaliperLayer": "calipers",
     "EcgView": "ecg",
     "WaveformView": "wave",

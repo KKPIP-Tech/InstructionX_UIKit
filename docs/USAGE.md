@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、238 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、239 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5051,3 +5051,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `dicom_index(SourceSet.local(folder))` 检查 Part 10 前缀，读取目录或 DICOMDIR 的同根引用。按检查、序列、坐标系、方向、像素间距与时间维分组。先检查返回的 `failures` 和每组的 `reasons`，再用 `read_dicom_frame(dataset, token, index=0)` 按零基帧取像素，或用 `series.volume(token)` 构造已验证的规则体。重复层、间距异常和未知几何不生成体。局部量测和跨帧配准分别检查几何和参考坐标系。
 
 `dataset.private(group, creator, offset, vr=...)` 按当前序列项的创建者定位，未声明 VR 时只返回元素范围。获授权的显式小端封装语法可传入 `extra_syntaxes` 并分别登记 `codecs[syntax]` 解码器。未知语法与错误长度直接拒收。几何参考[影像平面](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html)，私有标签参考[私有元素作用域](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.8.html)。
+
+### X01 DICOM 标签查看器
+
+`DicomElementView.set_document(doc.field_tree(allowed), frame_key=..., names=...)` 接受经过脱敏的字段树。请在工作线程建立树，只将已授权内容交给界面。`find(text)` 分批匹配，`previous_match()` 和 `next_match()` 展开路径，`element_selected` 发出一基序列项号、标签、帧和字节位置。私有字段开关只影响结构显示，不放开读取限制。

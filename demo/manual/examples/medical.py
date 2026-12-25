@@ -317,3 +317,119 @@ def medical_caliper(parent=None, *, root=None):
     caliper = SignalCaliperLayer(view, channels=("I", "II", "V2"), channel="II")
     caliper.set_mode("dual")
     return view
+
+
+def _file_example(parent, build, load, apply, *, directory=False, prompt="选择本地文件"):
+    """Demo 管理文件选择与在途读取。关窗时撤销任务，不记录本地路径或原文。"""
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
+    from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import CancelToken, SourceSet, SourceToken
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    class Bridge(QObject):
+        done = Signal(object, object, object)
+
+    class Job(QRunnable):
+        def __init__(self, path, token, cancel, bridge):
+            super().__init__()
+            self.path, self.token = path, token
+            self.cancel, self.bridge = cancel, bridge
+
+        def run(self):
+            try:
+                self.cancel.check()
+                result = load(SourceSet.local(self.path), self.token, self.cancel)
+                self.cancel.check()
+            except Exception:
+                self.bridge.done.emit(self.token, None, "无法读取。请核对文件格式、完整性及访问权限。")
+            else:
+                self.bridge.done.emit(self.token, result, "")
+
+    class Example(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.epoch = 0
+            self.task = None
+            self.bridge = Bridge()
+            self.bridge.done.connect(self.finish, Qt.QueuedConnection)
+            self.view = build(self)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            body.addWidget(self.view, 1)
+            actions = QHBoxLayout()
+            actions.setSpacing(T("layout.inline.gap"))
+            body.addLayout(actions)
+            self.open = Button(prompt, parent=self)
+            self.open.clicked.connect(self.choose)
+            actions.addWidget(self.open)
+            self.status = QLabel("仅打开已授权的本地数据，仓库不提供样本。", self)
+            self.status.setTextFormat(Qt.PlainText)
+            set_font(self.status, "sm")
+            set_property(self.status, "role", "secondary")
+            self.status.setWordWrap(True)
+            actions.addWidget(self.status, 1)
+            self.resize(940, 564)
+
+        def choose(self):
+            path = (QFileDialog.getExistingDirectory(self, prompt) if directory else
+                    QFileDialog.getOpenFileName(self, prompt)[0])
+            if path:
+                self.read(path)
+
+        def read(self, path):
+            self.stop()
+            token = SourceToken("manual", self.epoch)
+            self.status.setText("正在读取…")
+            self.task = CancelToken(30000)
+            self.destroyed.connect(self.task.cancel)
+            QThreadPool.globalInstance().start(Job(path, token, self.task, self.bridge))
+
+        def finish(self, token, result, problem):
+            if token.epoch != self.epoch:
+                return
+            self.stop()
+            try:
+                hint = apply(self.view, result)
+            except (ValueError, TypeError, IndexError):
+                apply(self.view, None)
+                problem = "无法展示，缺少当前视图所需的数据。"
+                hint = ""
+            self.status.setText(problem or hint or "已读取本地数据，仅供开发预览。")
+
+        def stop(self):
+            if self.task is not None:
+                self.destroyed.disconnect(self.task.cancel)
+                self.task.cancel()
+                self.task = None
+            self.epoch += 1
+
+        def hideEvent(self, event):
+            if self.task is not None:
+                self.stop()
+                self.status.setText("已取消读取。")
+            super().hideEvent(event)
+
+    return Example(parent)
+
+
+def medical_elements(parent=None, *, root=None):
+    """浏览获准显示的 DICOM 元素，按标签、名称或可见值查找。
+
+    选择本地文件，搜索 0020,0032 查看位置向量。展开序列项可定位嵌套路径。
+
+    默认仅开放位置、方向、像素间距和采样参数。显示私有元素不会解除原值限制。
+    """
+    from InstructionX_UIKit.medical import DicomElementView, read_dicom
+
+    def load(source, token, cancel):
+        doc = read_dicom(source, cancel=cancel)
+        allowed = (0x00080060, 0x00200032, 0x00200037, 0x00280030, 0x00280010, 0x00280011,
+                   0x00280008, 0x003A001A, 0x003A0005, 0x003A0010)
+        return doc.field_tree(allowed)
+
+    def apply(view, tree):
+        view.set_document(tree)
+
+    return _file_example(parent, DicomElementView, load, apply, prompt="打开 DICOM 文件")

@@ -136,15 +136,18 @@ class Dataset:
         nodes = []
         for tag, e in self.elements.items():
             value = ""
-            if tag in allowed and not tag >> 16 & 1 and e.length <= 4096 and not e.items:
+            permission = tag in allowed and not tag >> 16 & 1
+            if permission and e.length <= 4096 and not e.items:
                 try:
-                    value = str(self.value(tag, ""))
+                    field = self.value(tag, "")
+                    value = "\\".join(map(str, field)) if isinstance(field, tuple) else str(field)
                 except MedicalError:
                     pass
             items = tuple(item.field_tree(allowed) for item in e.items)
             nodes.append(FieldTree(f"({tag >> 16:04X},{tag & 65535:04X})", value, items,
                                    (e.offset, e.offset+e.length), self.encoding,
-                                   metadata={"vr": e.vr, "size": e.length, "tag": tag}))
+                                   metadata={"vr": e.vr, "size": e.length, "tag": tag,
+                                             "allowed": permission, "private": bool(tag >> 16 & 1)}))
         return FieldTree("DICOM", children=tuple(nodes), metadata={"syntax": self.syntax})
 
 

@@ -92,3 +92,16 @@ FIELDS = {
 NOTES["SignalCaliperLayer"] = {
     "interval_changed": "返回两端原始样本、B−A 时差与幅值差、缺测原因、源代次和标注修订。",
 }
+
+NOTES["DicomElementView"] = {
+    "element_selected": "给出完整标签路径、帧键、字节范围和允许显示值的权限标记。",
+}
+FIELDS["FieldTree"] = {
+    "key": "字段稳定键或 DICOM 标签。",
+    "value": "宿主允许展示的值，受限字段传空字符串。",
+    "children": "嵌套字段或序列项。",
+    "span": "源中对应字节的半开区间。",
+    "encoding": "源字符编码。",
+    "mapped": "宿主已确认的字段显示名称。",
+    "metadata": "视图所需的表示、权限、长度等附加属性。",
+}
