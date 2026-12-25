@@ -49,15 +49,15 @@ def _state(event, now):
     return event.quality
 
 
-def _shown(event, key, state, translate):
+def _shown(event, key, state, local_text):
     restricted = state in _STATES
     if restricted and key in ("value", "status"):
-        return translate(_STATES[state])
+        return local_text(_STATES[state])
     if restricted and key in ("unit", "flag"):
         return ""
     v = event.values.get(key)
     if v is None or v == "":
-        return translate("rdNoValue") if key in ("value", "flag") else ""
+        return local_text("rdNoValue") if key in ("value", "flag") else ""
     return v
 
 
