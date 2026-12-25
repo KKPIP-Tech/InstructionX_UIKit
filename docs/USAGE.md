@@ -5291,3 +5291,7 @@ if mapping.accepts(mesh, volume):
 #### 单文件 MetaImage 和关联 RAW
 
 `medical.read_metaimage(source, token, name=None, space="LPS", unit_mm=1.)` 读取三维单通道二进制 MHA、MHD，保留原始存储值。支持两种端序、单成员 zlib 以及单个关联资源。逐轴应用方向、原点和非等距步长。使用其他坐标约定时由调用者指定空间和单位到毫米的比例，未知单位传 `unit_mm=None`。不依靠缺失字段补全配准。
+
+#### 体绘制颜色和不透明度查找表
+
+`medical.TransferCurve(points, interpolation="linear", revision=0)` 保存 2 到 64 个严格递增的 `(归一化位置, QColor 或颜色名称, 不透明度)` 节点。`sample(positions)` 查询非预乘 RGBA，`table(4096)` 返回只读的均匀采样。`VolumeView.set_transfer(curve)` 同时切换节点和插值方式，支持 linear、smooth、step。设备侧直接查询节点，不重传原体。
