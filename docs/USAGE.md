@@ -5194,3 +5194,7 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 通过 `medical.read_nifti(source, token, key="series-a")` 读取 NIfTI-1 或 NIfTI-2 的单文件标量 .nii 和 .nii.gz。使用 `SourceSet` 限制输入、展开容量和总层数。四维体按时间、层、行、列保留原值，`medical.volume_at(volume, index)` 取得带独立时相引用的三维体，交由 MPR 和体绘制组件。缩放和偏移仍保存在体上。无可信时间单位时 `dimensions["interval_ns"]` 为 `None`。
 
 空间矩阵按 RAS 解释，已知的空间单位统一换算到毫米。检查 `dimensions["conflict"]`、`dimensions["transforms"]` 和 `geometry.calibrated`。qform 与 sform 不一致时默认禁用空间换算，可由宿主核实后在读取时明确指定 `transform="qform"` 或 `"sform"`。跨对象测量需要宿主确认共同空间与变换。不同文件应使用不同来源键。双文件、复数、向量和更高维度未声明支持。
+
+#### 帧号与有效区间
+
+`medical.FramePoint(ref, number, timestamp_ns=None, duration_ns=None)` 只保存一个源帧的引用和位置。帧号严格递增，缺帧保留原编号。可用纳秒持续长度标出每帧有效区间。没有完整时间戳时使用帧序号，不把像素间距、空间层号或外部设备的刷新率当作采集时钟。
