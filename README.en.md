@@ -171,7 +171,7 @@ InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`
 
 ## Acknowledgements
 
-The ECG example references PTB-XL v1.0.3 on PhysioNet. See the [original paper, dataset citation and CC BY 4.0 license](THIRD-PARTY.md#medical-data).
+ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet and ImSURE Anisotropic Phantom v1 on Figshare. See the [papers, dataset citations and CC BY 4.0 licenses](THIRD-PARTY.md#medical-data).
 
 **This software uses the MiSans font.** [MiSans Global](https://hyperos.mi.com/font/zh/), the default UI font, was created by Xiaomi with Monotype and Hanyi. It is covered by [Xiaomi’s separate license](https://hyperos.mi.com/font/zh/download/). Include `InstructionX_UIKit/resources/uikit.rcc` when packaging your application and display `InstructionX_UIKit.MISANS_NOTICE` in its third-party notices. See the [font attribution notes](THIRD-PARTY.md#5-misans-global-字体).
 

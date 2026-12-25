@@ -128,6 +128,15 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - **发布平台**　Pollard T, Moody BE, Lehman L, Gow B, Fernandes C, Xie C, Johnson A, Mark RG, Heldt T. [PhysioNet as a global platform for biomedical research](https://doi.org/10.1038/s44360-026-00096-z). *Nature Health* 1, 792–795 (2026).
 - **许可**　数据使用 [Creative Commons Attribution 4.0 International（CC BY 4.0）](https://physionet.org/content/ptb-xl/view-license/1.0.3/)。使用该数据时请按发布方要求注明作者与来源、保留许可链接并说明改动。仅用于开发验证。
 
+### ImSURE 各向异性体模
+
+DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、重建和体绘制示例可读取以下论文公开的影像。原始压缩包只保留在开发者本地，仓库不分发切片、缩略图或导出结果。
+
+- **论文**　Bettinelli A, Marturano F, Sarnelli A, Bertoldo A, Paiusco M. [The ImSURE phantoms: a digital dataset for radiomic software benchmarking and investigation](https://doi.org/10.1038/s41597-022-01715-6). *Scientific Data* 9, 695 (2022).
+- **数据版本**　Bettinelli A, Marturano F. [ImSURE Anisotropic Phantom v1](https://doi.org/10.6084/m9.figshare.16669222.v1). Figshare (2021). [发布方下载页](https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222)。
+- **许可与使用**　[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。仅在本机按需解压 `DICOM/IMAGE` 的 291 张切片，未改写原始数据。显示时可进行调窗、空间重建及体绘制。外部使用请保留作者、来源、许可和改动说明。
+- **完整性**　文件 `ImSURE_Anisotropic_Phantom.zip`，5,582,042 字节。下载后核对 Figshare 公布的 MD5 `31f0ce592a0beeafa17f986601a5b39c`，本地计算的 SHA-256 为 `f0bd769665c26d01bb5628b07ffa30336023d978084114a8a5c002cb84c19038`。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

@@ -2870,6 +2870,13 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 原始数据由 PhysioNet 提供。请阅读[论文、数据版本、发布平台和许可](../THIRD-PARTY.md#medical-data)。医疗数据仅供本地开发验证。实际应用由开发者提供授权数据并负责业务处理。
 
+影像示例可选用 Bettinelli 等在 *Scientific Data* (2022) 发表的 ImSURE 各向异性体模。详见[论文、数据 DOI、许可与文件摘要](../THIRD-PARTY.md#medical-data)。
+
+1. 从 [Figshare 发布页](https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222) 下载 v1 原始 `ImSURE_Anisotropic_Phantom.zip`，原样放入 `data/medical/imsure/v1/`。无需解压。
+2. 搜索 `ImSURE` 进入二维影像视口，或进入序列、DICOM 元素、调窗、方向、标注、重建、十字线或体绘制条目。首次显示会核验本地包，后续可点击「读取示例」。影像初始为第 146 层，重建视图初始定位在三个切面均含体模的位置。体模中有保留为零值的背景。
+3. 「下载页」仅在点击时打开外部浏览器。没有本地文件时可直接选择其他获授权的数据，状态栏会标明「自选文件」。整套体数据预览使用 QRhi 设备，离屏软件环境可用小体进行验证。
+4. 发布时排除整个 `data/` 目录，勿把下载文件、解压结果或带内容的截图纳入代码包。
+
 [完整组件规划与验收范围](superpowers/plans/2026-12-25-medical.md)单独跟踪。数据来源条目不计作已经交付的医疗组件。
 
 ## 5. 布局用法
