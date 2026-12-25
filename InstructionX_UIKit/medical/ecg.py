@@ -55,7 +55,8 @@ class EcgView(WaveformView):
         self._calibrations = []
         self._grid_mm = 0.
         self._last_lead = None
-        self._pulse = True
+        self._speeds = self._paper_gains = ()
+        self._pulse = None
         self._marks = ()
         self._alert = None
         self._vertical = self._max_vertical = 0.
@@ -114,6 +115,25 @@ class EcgView(WaveformView):
         if key is not None and (not isinstance(key, str) or not key):
             raise ValueError("ecg.rhythm")
         self._rhythm = key
+        self._layout_changed()
+
+    def set_paper_controls(self, *, speeds=(), gains=(), pulse=None):
+        """配置可选相对标尺和参考脉冲 (mV, ms)。未传的选单及脉冲不展示。"""
+        def numbers(values, high):
+            if not isinstance(values, (tuple, list)) or len(values) > 128 or any(
+                type(x) not in (float, int) or not 1 <= x <= high for x in values
+            ):
+                raise ValueError("ecg.options")
+            return tuple(dict.fromkeys(map(float, values)))
+        speeds = numbers(speeds, 200)
+        gains = numbers(gains, 100)
+        if pulse is not None:
+            if not isinstance(pulse, (tuple, list)) or len(pulse) != 2 or any(
+                type(x) not in (float, int) or not 0 < x <= 1e9 for x in pulse
+            ):
+                raise ValueError("ecg.pulse")
+            pulse = tuple(map(float, pulse))
+        self._speeds, self._paper_gains, self._pulse = speeds, gains, pulse
         self._layout_changed()
 
     def set_speed(self, mm_per_second):
@@ -205,10 +225,10 @@ class EcgView(WaveformView):
             self.set_layout(key)
         elif key == "layout":
             self._choice(key, [(k, _layout_name(k)) for k in LAYOUTS], self._layout, self.set_layout)
-        elif key == "speed":
-            self._choice(key, [(v, f"{v:g} mm/s") for v in (12.5, 25, 50)], self._speed, self.set_speed)
-        elif key == "gain":
-            self._choice(key, [(v, f"{v:g} mm/mV") for v in (2.5, 5, 10, 20)], self._gain, self.set_gain)
+        elif key == "speed" and self._speeds:
+            self._choice(key, [(v, f"{v:g} mm/s") for v in self._speeds], self._speed, self.set_speed)
+        elif key == "gain" and self._paper_gains:
+            self._choice(key, [(v, f"{v:g} mm/mV") for v in self._paper_gains], self._gain, self.set_gain)
         elif key == "rhythm":
             self._choice(key, [(None, self._text("noRhythm"))] +
                          [(k, self._text("rhythm", lead=self._title(k))) for k in self._lead_keys],
@@ -267,6 +287,9 @@ class EcgView(WaveformView):
         rhythm = self._text("rhythm", lead=self._title(self._rhythm)) if self._rhythm else self._text("noRhythm")
         for i, (key, value) in enumerate((("speed", f"{self._speed:g} mm/s"),
                                          ("gain", f"{self._gain:g} mm/mV"), ("rhythm", rhythm))):
+            if (key == "speed" and not self._speeds) or (key == "gain" and not self._paper_gains):
+                label(p, QRectF(pos+(step+gap)*i, y, step, 32), value, INK, "sm")
+                continue
             self._button(p, QRectF(pos+(step+gap)*i, y, step, 32), key, value,
                          key == "rhythm" and self._rhythm is not None, solid=True)
         p.setPen(pen("border"))
@@ -358,8 +381,11 @@ class EcgView(WaveformView):
                 line(p, area.x(), v, area.right(), v)
 
     def _calibrate(self, p, area, left, baseline, mm, row):
-        height = mm*self._gain
-        width = .2*mm*self._speed
+        if self._pulse is None:
+            return
+        amplitude, duration_ms = self._pulse
+        height = mm*self._gain*amplitude
+        width = duration_ms/1000*mm*self._speed
         x = (area.left()+left-width)/2
         top = baseline-height
         # 不缩小标定脉冲冒充真实比例。窄行容不下完整脉冲时单独提示。
@@ -445,7 +471,7 @@ class EcgView(WaveformView):
         label(p, rect, desc, "primary", "sm", weight="medium")
         text = self._text("colSec", seconds=f"{seconds:g}")+" / "+self._text("hz", rate=self._rate_text())
         if w > 550 and self._calibrations:
-            text += " / " + self._text("pulse")
+            text += " / " + self._text("pulse", mv=f"{self._pulse[0]:g}", ms=f"{self._pulse[1]:g}")
         label(p, QRectF(94, rect.y(), w-(108 if compact else 280), 30), text, MUTED, "sm", align=Qt.AlignLeft)
         if self._alert is not None and (w >= 840 or compact and w >= 400):
             label(p, QRectF(14, y+28 if compact else y+8, w-28 if compact else w-200, 30),

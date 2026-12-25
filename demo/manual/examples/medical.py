@@ -114,6 +114,7 @@ def medical_sources(parent=None, *, root=None):
             else:
                 if self.chart is None:
                     self.chart = EcgView(self)
+                    self.chart.set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))
                     self.chart.set_source_label("PTB-XL")
                     self.chart.setMinimumHeight(T("space.16") * 7)
                     self.body.insertWidget(self.body.indexOf(self.state), self.chart)
@@ -210,6 +211,7 @@ def medical_ecg(parent=None, *, root=None):
             content.setContentsMargins(0, 0, 0, 0)
             content.setSpacing(T("layout.inline.gap"))
             self.view = EcgView(self)
+            self.view.set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))
             self.view.set_source_label("PTB-XL")
             self.view.lead_selected.connect(self.describe)
             content.addWidget(self.view, 1)

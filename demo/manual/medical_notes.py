@@ -41,6 +41,7 @@ NOTES = {
         **WAVE,
         "set_channels": "设置波形回看图层的通道。十二导联的槽位请用 set_leads 修改。",
         "set_mode": "选择共享波形层的滚动方式。心电纸的分栏时基由 set_arrangement 控制。",
+        "set_paper_controls": "由宿主设置走速和增益菜单选项，以及可选参考脉冲的毫伏数与毫秒数。省略时隐藏。",
         "lead_selected": "点选后送出导联、时间段、原样本、节律条标志及布局修订。",
         "layout_changed": "布局、增益或走速变化后报告布局修订。",
         "lead_layout": "当前导联行列组合。",

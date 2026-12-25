@@ -519,7 +519,7 @@ MESSAGES = {
     "medical.concurrent": ("同步分栏", "Synchronous"),
     "medical.colSec": ("每栏 {seconds} s", "{seconds} s / column"),
     "medical.hz": ("采样率 {rate}", "Sampling {rate}"),
-    "medical.pulse": ("标定脉冲 1 mV × 200 ms", "Pulse 1 mV × 200 ms"),
+    "medical.pulse": ("标定脉冲 {mv} mV × {ms} ms", "Pulse {mv} mV × {ms} ms"),
     "medical.paper": ("纸格示意  ·  非诊断用途", "Uncalibrated display  ·  Not for diagnosis"),
     "medical.nonClinical": ("非诊断用途", "Not for diagnosis"),
     "medical.multiRate": ("独立采样率", "Mixed rates"),
