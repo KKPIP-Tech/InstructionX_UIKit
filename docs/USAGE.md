@@ -5287,3 +5287,7 @@ if mapping.accepts(mesh, volume):
 #### NRRD 和独立头
 
 `medical.read_nrrd(source, token, name=None, key=None, revision=0, cancel=None)` 读取内嵌或同一授权集合内的单个关联载荷，支持 raw 和单成员 gzip。`Volume.voxels` 的末三维按层、行、列排列。独立的 list、vector 或 time 轴移至最前，原始轴信息保存在 `dimensions`。仿射按列向量和原点解释，已知长度单位换算到毫米。未知方向或未标明单位不用于空间联动。读入标签保持整数，分段和用途由宿主指定。
+
+#### 单文件 MetaImage 和关联 RAW
+
+`medical.read_metaimage(source, token, name=None, space="LPS", unit_mm=1.)` 读取三维单通道二进制 MHA、MHD，保留原始存储值。支持两种端序、单成员 zlib 以及单个关联资源。逐轴应用方向、原点和非等距步长。使用其他坐标约定时由调用者指定空间和单位到毫米的比例，未知单位传 `unit_mm=None`。不依靠缺失字段补全配准。
