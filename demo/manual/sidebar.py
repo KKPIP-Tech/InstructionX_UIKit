@@ -56,6 +56,7 @@ _ALIASES = {
     "medical_hl7": ("X03", "ER7", "Z 段", "HL7 v2", "ORU", "ACK", "分量",),
     "medical_fhir": ("X04", "R4", "Bundle", "JSON", "XML", "本地引用",),
     "medical_wst": ("X05", "分册", "WS/T 846", "XML", "本地扩展",),
+    "medical_vendor": ("X06", "厂商", "映射", "Private Creator", "授权", "固件",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

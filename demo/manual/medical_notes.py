@@ -651,3 +651,30 @@ FIELDS["WstTemplate"] = {
     "namespace":"按模板匹配的 XML 命名空间。","identity":"相对根元素的必需字段路径。","revision":"本地映射修订。",
     "fields":"宿主提供的名称、类型、约束、基数、来源和单位。",
 }
+
+NOTES["VendorFieldView"] = {
+    **VIEW,
+    "mapping_selected":"仅发出字段键、版本、目标键和允许定位的字节范围。",
+}
+
+FIELDS["VendorField"] = {
+    "key":"同一来源内稳定的行键。","name":"原始字段名称。","span":"在原始文件中的字节区间。",
+    "raw":"通过披露检查后的原文。","unit":"原始数据声明的单位。","target":"映射键。",
+    "value":"通过有效性和单位检查后的结果。","output_unit":"宿主指定的输出单位。",
+    "kind":"映射、受限或缺失原因。","formula":"对照使用的换算说明。","revealed":"能否在本次授权范围内查看原始值。",
+}
+FIELDS["VendorRule"] = {
+    "source":"已授权字段名称。","target":"宿主的目标键。","unit":"宿主声明的源单位。",
+    "output_unit":"换算后的目标单位。","zero":"原值减去的基线文本。","scale":"减去基线后所乘的系数文本。",
+    "codes":"原始码与显示值的对应表。","private":"私有组、创建者、块内偏移和 VR。",
+}
+FIELDS["VendorDocument"] = {
+    "ref":"原始对象的代次和修订。","identity":"设备和格式的确切组合。","revision":"授权映射的修订。",
+    "rows":"披露后的不可变字段列表。",
+}
+FIELDS["VendorDictionary"] = {
+    "identity":"厂商命名空间、型号、固件和格式版次。","revision":"本地字典修订。","rules":"显式提供的字段规则。",
+}
+FIELDS["VendorIdentity"] = {
+    "namespace":"厂商命名空间。","model":"设备型号。","firmware":"固件版本。","edition":"格式版次。",
+}

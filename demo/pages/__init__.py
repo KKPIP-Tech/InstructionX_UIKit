@@ -231,6 +231,7 @@ NAV = [
         ("medical_hl7", "Hl7MessageView HL7 v2 消息查看器", medical.page("medical_hl7")),
         ("medical_fhir", "FhirResourceView FHIR 资源查看器", medical.page("medical_fhir")),
         ("medical_wst", "Wst846MessageView WS/T 846 消息查看器", medical.page("medical_wst")),
+        ("medical_vendor", "VendorFieldView 厂商字段查看器", medical.page("medical_vendor")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

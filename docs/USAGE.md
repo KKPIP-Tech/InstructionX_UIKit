@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、270 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、271 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5526,3 +5526,7 @@ model.set_document(token, events)
 #### 授权字段与私有字典
 
 宿主提供 `VendorIdentity(namespace, model, firmware, edition)`，用 `VendorDictionary(identity, revision, rules)` 绑定 `VendorRule`。`vendor_fields(tree, ref, identity, dictionary=..., include=..., reveal=...)` 将获准结构和允许披露的原值分别筛选后再传入控件。空白名单不披露原值。换算参数、输入与输出单位、码表均来自宿主。`private_fields(dataset, ref, identity, dictionary=..., reveal=...)` 按当前 DICOM 项的组、Private Creator、块内偏移和 VR 定位。未知固件不套用字典。SCP 及设备 XML 适配器提供的授权字段树可用 `trust_mapping=True` 和非空 `ref.mapping` 复用，XML 还会核对版本与质量位。
+
+#### VendorFieldView · 授权代次与对照
+
+通过 `generation = view.authorize(doc.ref.token, doc.revision)` 确认当前权限，随后 `view.set_document(doc, generation=generation)`。`select_key` 双向联动，`set_filter` 仅检索可见数据。`revoke()` 清空模型、选区、搜索及待处理操作，再次授权产生新代次。`copy_text(generation=generation)` 须授权时明确 `allow_copy=True` 且处于非只读状态，组件本身不操作系统剪贴板。示例读取公开 BIDMC 监护 CSV，规则和单位说明由 Demo 提供。
