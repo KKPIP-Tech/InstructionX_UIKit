@@ -5436,3 +5436,9 @@ submit(DisplayEvent(DocumentRef(token, key, revision),
 `signal_xml_fields(source, mapping, reveal=allowed_columns)` 输出 `FieldTree`。原值默认空，按宿主授权列单独放行。元素或属性的 `span` 与 `metadata["content"]` 为原始字节的半开范围，保留实体引用与多字节文本的定位关系。未匹配时只输出结构，结构名称和版次也须经宿主审核后才能放入业务界面。
 
 `signal_reading(block, index, channel, revision=..., mapping=...)` 把表格或波形块内相对行号转成设备快照。保留源样本时刻、分段、序号与原始质量位。原码留在只读块中，未标定或失效的样本不送出物理读数。宿主另传 `timestamp_ns`、`expires_ns` 作为本机显示期限。此入口仅支持明确的行式字段映射，不自动识别厂商私有格式。
+
+#### SCP-ECG 区段与节律波
+
+使用 `scp_header(source)` 检查总长、全局 CRC、区段 CRC、目录位置和版本。`ScpHeader.field_tree()` 暴露结构与导联、量纲、时间间隔所在的字节范围，不输出身份字段。完整性错误直接失败。未支持版次只提供目录，具体限制见 `restriction`。
+
+`read_scp_ecg(source, token, names=...)` 读取已验证的节律区段，返回 `SignalWindow`。目前实现 2.0 同版基础区段、独立节律波、16 位原始数据及标准前缀表、零至二阶差分。样本编号和字节位置从一基文件定义转成零基序号与纳秒时间，逐导联按区间分组。标准键无法唯一表示时要求宿主按原始列依次提供唯一键。未提供标定、节律依赖参考心搏、双模式或自定义压缩表不进入量测，不外推缺失导联。已作外部逐点核对的压缩组合仅为 2.0 标准表二阶差分、独立节律波，其他组合的外部参考需另行核验。
