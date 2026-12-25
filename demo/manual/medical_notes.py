@@ -248,6 +248,7 @@ FIELDS["Mesh"] = {
     "colors": "每顶点零到一的 RGB 或 RGBA。",
     "uv": "每顶点的纹理坐标。",
     "materials": "只读材质引用和解析状态。",
+    "source_vertices": "每个显示顶点对应的原始顶点编号。仅同编号可跨纹理接缝连接。",
 }
 FIELDS["MeshPatch"] = {"base": "被替换分区的完整引用。", "mesh": "紧邻下一修订的网格。"}
 NOTES["MeshPatch"] = {"apply": "核对连续性、空间、单位和来源并返回新分区。跳号须向宿主补快照。"}

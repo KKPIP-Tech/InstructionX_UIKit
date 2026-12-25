@@ -42,6 +42,9 @@ def _finish(ref, options, vertices, faces, *, normals=None, colors=None, uv=None
             meta["rejected_faces"] = len(rejected)
             if not valid.any():
                 raise MedicalError("mesh.degenerate", candidates=meta["degenerate"])
+            if meta.get("groups"):
+                kept = np.concatenate(([0], np.cumsum(valid)))
+                meta["groups"] = [(int(kept[start]), label) for start, label in meta["groups"]]
             f = f[valid]
     return Mesh(ref, v, f, **options, colors=colors, normals=normals, uv=uv, materials=meta)
 
@@ -281,7 +284,10 @@ def _obj(data, limits, cancel, ref, options):
             coords = tag == b"vt"
             if len(row) not in ((3, 4) if coords else (4,)):
                 raise MedicalError("mesh.vertex")
-            (uv if coords else normals).append(tuple(map(float, row[1:3 if coords else 4])))
+            values = tuple(map(float, row[1:]))
+            if not all(map(isfinite, values)):
+                raise MedicalError("mesh.uv" if coords else "mesh.normal")
+            (uv if coords else normals).append(values[:2] if coords else values)
         elif tag == b"f":
             face = []
             for token in row[1:]:
@@ -299,7 +305,7 @@ def _obj(data, limits, cancel, ref, options):
             _triangulate(face, faces)
         elif tag in (b"mtllib", b"usemtl"):
             value = b" ".join(row[1:]).decode("utf8")
-            if len(value) > 4096:
+            if not value or len(value) > 4096 or len(groups)+len(libraries) >= min(65536, limits.max_elements):
                 raise MedicalError("limit")
             if tag == b"mtllib":
                 libraries.append(value)
@@ -310,11 +316,16 @@ def _obj(data, limits, cancel, ref, options):
         _capacity(limits, len(vertices)+len(normals)+len(uv)+len(entries)+len(faces), 128)
     if not vertices or colors and len(vertices) != len(colors):
         raise MedicalError("mesh.vertex")
+    if colors and any(not 0. <= c <= 1. for color in colors for c in color):
+        raise MedicalError("mesh.color")
     if not faces:
         return _finish(ref, options, vertices, None, colors=colors or None)
     index, texture, normal = zip(*entries)
     selected = np.asarray(index, dtype=np.intp)
+    options = dict(options, source_vertices=selected)
     meta = {"libraries": libraries, "groups": groups}
+    if any(v is None for v in normal) and any(v is not None for v in normal):
+        meta["incomplete_normals"] = True
     if any(v is None for v in texture) and any(v is not None for v in texture):
         meta["incomplete_uv"] = True
     return _finish(ref, options, np.asarray(vertices)[selected], faces, materials=meta,

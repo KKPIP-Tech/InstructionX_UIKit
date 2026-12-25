@@ -22,6 +22,9 @@ def fingerprint(mesh):
             digest.update(len(data).to_bytes(8, "little"))
             for start in range(0, len(data), 65536):
                 digest.update(np.ascontiguousarray(data[start:start+65536], dtype=fmt))
+    if mesh.source_vertices is not None:
+        digest.update(b"source")
+        digest.update(np.ascontiguousarray(mesh.source_vertices, dtype="<u8"))
     return digest.hexdigest()
 
 
@@ -68,13 +71,20 @@ class SurfaceIndex:
         n = len(v)
         if len(f)*168+n*88 > max_bytes or n >= 2**32:
             raise MedicalError("surface.limit")
+        # 只合并由同一源顶点拆出的接缝，不按浮点坐标焊接相邻曲面。
+        canonical = np.arange(n, dtype=np.uint32)
+        if mesh.source_vertices is not None:
+            _, first, inverse = np.unique(mesh.source_vertices, return_index=True, return_inverse=True)
+            canonical = first[inverse].astype(np.uint32)
+        canonical.setflags(write=False)
+        self._canonical = canonical
         blocks = []
         for start in range(0, len(f), 65536):
             cancel.check()
             indices = f[start:start+65536]
             a, b, c = np.moveaxis(v[indices], 1, 0)
             good = np.any(np.cross(b-a, c-a), axis=1)
-            x = indices[good].astype(np.uint64)
+            x = canonical[indices[good]].astype(np.uint64)
             y = np.roll(x, -1, axis=1)
             blocks.append(np.concatenate(((x << 32) | y, (y << 32) | x), axis=0).ravel())
         cancel.check()
@@ -110,11 +120,11 @@ class SurfaceIndex:
         for i in range(0, len(v), 65536):
             cancel.check()
             priority[i:i+65536] = np.linalg.norm(v[i:i+65536]-q, axis=1)
-        ends = set(map(int, mesh.faces[last["face"]]))
+        ends = set(map(int, self._canonical[mesh.faces[last["face"]]]))
         costs = np.full(len(v), np.inf)
         parent = np.full(len(v), -1, np.int64)
         heap = []
-        for node in map(int, mesh.faces[first["face"]]):
+        for node in map(int, self._canonical[mesh.faces[first["face"]]]):
             start = float(np.linalg.norm(v[node]-p))
             costs[node] = start
             heappush(heap, (start+priority[node], start, node))

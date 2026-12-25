@@ -5365,3 +5365,7 @@ if mapping.accepts(mesh, volume):
 #### PLY 点云与顶点属性
 
 调用 `read_mesh` 读取无面的 PLY 时，`mesh.faces` 为 `None`。可切换 `view.set_mode("points")` 逐个拾取顶点。返回值按原数据提供 `normal`、`color`、`uv`，无属性则省略对应项。面内按重心插值，不修改源数组。RGB 或 RGBA 按各列声明的整数上界归一化，浮点颜色要求在零到一范围内。无面的点云保留空间直线工具，`SurfaceMeasureLayer.modes()` 中不含沿面和剖面。
+
+#### OBJ 角点和量测
+
+同一个 OBJ 顶点可以在相邻面使用不同的 UV 或法向。显示用的索引指向独立角点，`mesh.source_vertices` 记录各自对应的零基源顶点编号。拾取点时返回 `source_vertex`，拾取三角面时返回 `source_face_vertices`。沿面路径按源顶点连通，未引用同一源顶点的重合坐标不自动焊接。缺少部分属性会设置 `materials["incomplete_uv"]` 或 `materials["incomplete_normals"]`。
