@@ -672,8 +672,25 @@ def check_bay_outlines():
     print("[通过] 湾区局部轮廓的投影、旋转和包围框", count, "个顶点")
 
 
+def check_route_numbers(view, expected):
+    """对照原始画面，不允许有无编号的两条绘制路径同时漏字。"""
+    from unittest.mock import patch
+    from InstructionX_UIKit._instruments.maps import MapView
+    from InstructionX_UIKit.components import NauticalChartView
+
+    actual = grab(view)
+    with patch.object(NauticalChartView, "_base_map", MapView._base_map):
+        # 抓图前先处理排队的更新，下面一次抓图应逐个绘制可见编号。
+        QApplication.processEvents()
+        with patch.object(NauticalChartView, "_route_number") as draw:
+            without = view.grab().toImage()
+            assert [call.args[-1] for call in draw.call_args_list] == list(expected)
+        assert (without != actual) == bool(expected)
+        assert view.grab().toImage() == actual
+
+
 def check_chart_cache():
-    """转向复用底图和航线几何，编号直接绘制，换线、隐藏和缩放不能残留旧标注。"""
+    """转向复用底图与航线，换线、隐藏和缩放不能残留旧标注。"""
     from unittest.mock import patch
     from InstructionX_UIKit._instruments.maps import MapView
     from InstructionX_UIKit.components import NauticalChartView
@@ -704,27 +721,21 @@ def check_chart_cache():
                     route = view._route()
                     assert route
                     if view.width() >= 520:
-                        # 仅比较缓存与直绘会漏掉两边都缺失编号的情况。
-                        with patch.object(NauticalChartView, "_route_number"):
-                            assert grab(view) != actual
-                        assert [index for _, index in view._route_labels] == list(range(1, len(route)+1))
+                        check_route_numbers(view, range(1, len(route)+1))
                         view.set_view_state(dict(base, route=route[:2]))
                         grab(view)
-                        reduced = grab(view)
-                        assert [index for _, index in view._route_labels] == [1, 2]
-                        with patch.object(NauticalChartView, "_base_map", MapView._base_map):
-                            assert grab(view) == reduced
-                        assert reduced != actual and view._static._pixmap is not cached
+                        check_route_numbers(view, (1, 2))
+                        assert grab(view) != actual and view._static._pixmap is not cached
                     else:
-                        assert not view._route_labels
+                        check_route_numbers(view, ())
                 view.set_view_state(dict(base, route=()))
                 grab(view)
                 assert grab(view) != actual and view._static._pixmap is not cached
-                assert not view._route_labels
+                check_route_numbers(view, ())
                 view.set_view_state(base)
                 grab(view)
             host.hide()
-            assert view._static._pixmap is None and not view._route_labels
+            assert view._static._pixmap is None
             host.show()
             host.resize(982, 621)
             grab(view)
