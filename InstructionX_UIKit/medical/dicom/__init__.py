@@ -13,3 +13,11 @@ from .images import (
 __all__ += [
     "frame_geometry", "read_dicom_frame", "DicomSeries", "DicomIndex", "dicom_index",
 ]
+
+from .enhanced import (
+    EnhancedSeries, enhanced_series,
+)
+
+__all__ += [
+    "EnhancedSeries", "enhanced_series",
+]
