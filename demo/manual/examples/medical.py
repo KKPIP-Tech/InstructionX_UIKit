@@ -319,27 +319,50 @@ def medical_caliper(parent=None, *, root=None):
     return view
 
 
-def _imsure(root=None):
-    """仅识别 Figshare v1 的原始 ZIP。按需解压切片，不提取到磁盘。"""
-    from hashlib import sha256
-    from io import BytesIO
+def _ct_samples(root=None):
+    """优先预览全身鲨鱼扫描，仍可选用 ImSURE 的规则体模。"""
     from pathlib import Path
-    from zipfile import ZipFile
-    from InstructionX_UIKit.medical import SourceSet
 
-    directory = "data/medical/imsure/v1"
-    name = "ImSURE_Anisotropic_Phantom.zip"
+    directory = "data/medical/shark/v1"
+    name = "RMNH.PISC.34025 Halaelurus boesemani.zip"
     path = (Path.cwd() if root is None else Path(root)).resolve() / directory / name
 
     def source(cancel):
-        if path.resolve(strict=True) != path:
-            raise ValueError("目录不符")
-        with path.open("rb") as stream:
-            payload = stream.read(5_582_043)
-        cancel.check()
-        if sha256(payload).hexdigest() != "f0bd769665c26d01bb5628b07ffa30336023d978084114a8a5c002cb84c19038":
-            raise ValueError("请核对原始压缩包")
-        archive = ZipFile(BytesIO(payload))
+        return _ct_archive(path, cancel, size=143137417, count=529,
+                           digest="82adfbdb734e0549175951ebd9df0d4c3d4e027ca10d6356582184e7379031f2",
+                           prefix="RMNH.PISC.34025 Halaelurus boesemani/", instance=(479, 573))
+
+    shark = dict(key="shark", path=path, load=source, directory=directory, name=name, title="鲨鱼全身 CT",
+                 caption="Kamminga 等，Scientific Data (2017)  ·  标本 RMNH.PISC.34025  ·  Figshare  ·  CC0",
+                 url="https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438")
+    return shark, _imsure(root)
+
+
+def _ct_archive(path, cancel, *, size, count, digest, prefix, instance=None):
+    """从校验过的同一只读句柄按需读取影像。忽略非影像成员，不提取到磁盘。"""
+    from hashlib import sha256
+    from zipfile import ZipFile
+    from weakref import finalize
+    from InstructionX_UIKit.medical import SourceSet, read_dicom
+
+    if path.resolve(strict=True) != path or path.stat().st_size != size:
+        raise ValueError("请核对原始压缩包")
+    stream = path.open("rb")
+    try:
+        checksum = sha256()
+        remaining = size
+        while remaining:
+            cancel.check()
+            block = stream.read(min(1 << 20, remaining))
+            if not block:
+                raise ValueError("文件不完整")
+            checksum.update(block)
+            remaining -= len(block)
+        if stream.read(1) or checksum.hexdigest() != digest:
+            raise ValueError("示例摘要不符")
+        stream.seek(0)
+        archive = ZipFile(stream)
+        finalize(archive, stream.close)
 
         class Slice:
             def __init__(self, item):
@@ -352,13 +375,39 @@ def _imsure(root=None):
                         part.seek(offset)
                     return part.read(length)
 
-        parts = [item for item in archive.infolist() if item.filename.startswith(
-            "Anisotropic Phantom/DICOM/IMAGE/") and item.filename.endswith(".dcm")]
-        frames = {item.filename.rsplit("/", 1)[1]: Slice(item) for item in parts}
-        return SourceSet(frames, primary=sorted(frames)[len(frames)//2])
+        frames = {item.filename.rsplit("/", 1)[1]: Slice(item) for item in archive.infolist()
+                  if item.filename.startswith(prefix) and item.filename.endswith(".dcm")}
+        if len(frames) != count:
+            raise ValueError("切片数异常")
+        primary = sorted(frames)[count//2]
+        if instance is not None:
+            # 仅在摘要完全相同的发布包中按文件名排序定位，再核验实例号。
+            index, number = instance
+            primary = sorted(frames)[index]
+            doc = read_dicom(SourceSet(frames), name=primary, cancel=cancel)
+            if doc.number(0x00200013, integer=True) != number:
+                raise ValueError("切片实例不符")
+        return SourceSet(frames, primary=primary)
+    except Exception:
+        stream.close()
+        raise
 
-    return dict(key="imsure", path=path, load=source, directory=directory, name=name,
-                caption="ImSURE v1  ·  Bettinelli 等，Scientific Data (2022)  ·  Figshare  ·  CC BY 4.0",
+
+def _imsure(root=None):
+    """可独立加载的 Figshare 各向异性体模。"""
+    from pathlib import Path
+
+    directory = "data/medical/imsure/v1"
+    name = "ImSURE_Anisotropic_Phantom.zip"
+    path = (Path.cwd() if root is None else Path(root)).resolve() / directory / name
+
+    def source(cancel):
+        return _ct_archive(path, cancel, size=5_582_042, count=291,
+                           digest="f0bd769665c26d01bb5628b07ffa30336023d978084114a8a5c002cb84c19038",
+                           prefix="Anisotropic Phantom/DICOM/IMAGE/")
+
+    return dict(key="imsure", path=path, load=source, directory=directory, name=name, title="ImSURE 体模",
+                caption="Bettinelli 等，Scientific Data (2022)  ·  Figshare  ·  CC BY 4.0",
                 url="https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222")
 
 
@@ -380,15 +429,15 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                 self.done.emit(*args)
 
     class Job(QRunnable):
-        def __init__(self, path, token, cancel, bridge):
+        def __init__(self, path, token, cancel, bridge, selected):
             super().__init__()
             self.path, self.token = path, token
-            self.cancel, self.bridge = cancel, bridge
+            self.cancel, self.bridge, self.selected = cancel, bridge, selected
 
         def run(self):
             try:
                 self.cancel.check()
-                source = sample["load"](self.cancel) if self.path is None else SourceSet.local(self.path)
+                source = self.selected["load"](self.cancel) if self.path is None else SourceSet.local(self.path)
                 result = load(source, self.token, self.cancel)
                 self.cancel.check()
             except Exception:
@@ -422,12 +471,21 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             set_property(self.status, "role", "secondary")
             self.status.setWordWrap(True)
             actions.addWidget(self.status, 1)
-            self.sample = sample
+            self.samples = sample if isinstance(sample, tuple) else (sample,)
+            self.sample = next((s for s in self.samples if s and s["path"].is_file()), self.samples[0])
             self.pending_example = bool(sample)
             if sample:
                 source = QHBoxLayout()
                 source.setSpacing(T("layout.inline.gap"))
-                caption = QLabel("可选示例  ·  " + sample["caption"], self)
+                if len(self.samples) > 1:
+                    from InstructionX_UIKit.components import ComboBox
+                    self.picker = ComboBox(parent=self)
+                    self.picker.setAccessibleName("本地预览数据集")
+                    self.picker.addItems([item["title"] for item in self.samples])
+                    self.picker.setCurrentIndex(self.samples.index(self.sample))
+                    self.picker.currentIndexChanged.connect(self.select_sample)
+                    source.addWidget(self.picker)
+                caption = self.caption = QLabel(self.sample["caption"], self)
                 caption.setWordWrap(True)
                 caption.setTextFormat(Qt.PlainText)
                 caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -441,10 +499,16 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                 body.addLayout(source)
             self.resize(940, 564)
 
+        def select_sample(self, index):
+            if 0 <= index < len(self.samples):
+                self.sample = self.samples[index]
+                self.caption.setText(self.sample["caption"])
+                self.example()
+
         def visit(self):
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
-            if not QDesktopServices.openUrl(QUrl(sample["url"])):
+            if not QDesktopServices.openUrl(QUrl(self.sample["url"])):
                 self.status.setText("无法打开下载页，请查看第三方来源说明。")
 
         def showEvent(self, event):
@@ -454,11 +518,14 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                 self.example()
 
         def example(self):
+            sample = self.sample
             if not sample["path"].is_file():
                 self.stop()
                 apply(self.view, None)
                 self.status.setText(f'将 {sample["name"]} 放入 {sample["directory"]}/ 后读取示例。')
             elif gpu and getattr(self.view, "backend", None) == "raster":
+                self.stop()
+                apply(self.view, None)
                 self.status.setText("此示例需要可用的 QRhi 设备。可打开小型本地文件。")
             else:
                 self.read(None)
@@ -473,12 +540,12 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             self.stop()
             self.pending_example = False
             apply(self.view, None)
-            token = SourceToken(sample["key"] if path is None else "manual", self.epoch)
-            self.status.setText("正在读取…")
+            token = SourceToken(self.sample["key"] if path is None else "manual", self.epoch)
+            self.status.setText("正在校验并读取本地示例…" if path is None else "正在读取自选数据…")
             self.loading_sample = path is None
             self.task = CancelToken(30000)
             self.destroyed.connect(self.task.cancel)
-            QThreadPool.globalInstance().start(Job(path, token, self.task, self.bridge))
+            QThreadPool.globalInstance().start(Job(path, token, self.task, self.bridge, self.sample))
 
         def finish(self, token, result, problem):
             if token.epoch != self.epoch:
@@ -502,7 +569,7 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
 
         def hideEvent(self, event):
             if self.task is not None:
-                self.pending_example = bool(sample and self.loading_sample)
+                self.pending_example = bool(self.sample and self.loading_sample)
                 self.stop()
                 self.status.setText("已取消读取。")
             super().hideEvent(event)
@@ -529,7 +596,7 @@ def medical_elements(parent=None, *, root=None):
         view.set_document(tree)
 
     return _file_example(parent, DicomElementView, load, apply, prompt="打开 DICOM 文件",
-                         sample=_imsure(root))
+                         sample=_ct_samples(root))
 
 
 def medical_series(parent=None, *, root=None):
@@ -560,13 +627,14 @@ def medical_series(parent=None, *, root=None):
     def apply(view, result):
         if not result:
             view.groups = view.names = {}
+            view.display.install()
             view.set_entries(())
             return
         token, rows, docs, skipped = result
 
         def thumb(entry, size, cancel):
             group = docs[entry.key]
-            doc, index = group[len(group)//2]
+            doc, index = group[49 if token.source_id == "shark" else len(group)//2]
             return frame_image(read_dicom_frame(doc, token, index=index, cancel=cancel))
 
         view.token, view.groups = token, docs
@@ -576,7 +644,7 @@ def medical_series(parent=None, *, root=None):
         return f"已索引 {len(rows)} 个序列。{skipped} 项无法载入。"
 
     return _file_example(parent, Strip, _series_index, apply, directory=True,
-                         prompt="选择 DICOM 目录", sample=_imsure(root))
+                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
 
 
 def _series_reader(parent, *, controls=True):
@@ -618,7 +686,10 @@ def _series_reader(parent, *, controls=True):
             self.sources = tuple(sources)
             refs = [DocumentRef(token, d.value(0x00080018), parser="DICOM", fields=(n+1,))
                     for d, n in self.sources]
-            self.set_sequence(refs, title=title, index=len(refs)//2)
+            shark = token and token.source_id == "shark"
+            self.set_sequence(refs, title=title, index=49 if shark else len(refs)//2)
+            if shark:
+                self.set_view(zoom=1.38)
 
         def reset_reader(self):
             self.pending = None
@@ -697,7 +768,7 @@ def medical_image(parent=None, *, root=None):
         return f"首组 {row.count} 帧。{skipped} 项无法载入。仅供开发预览。"
 
     return _file_example(parent, _series_reader, _series_index, apply, directory=True,
-                         prompt="选择 DICOM 目录", sample=_imsure(root))
+                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
 
 
 def _dicom_image(source, token, cancel):
@@ -797,7 +868,7 @@ def medical_orientation(parent=None, *, root=None):
             panel.status.setText("未标定")
 
     return _file_example(parent, Pair, _dicom_image, apply, prompt="打开 DICOM 文件",
-                         sample=_imsure(root))
+                         sample=_ct_samples(root))
 
 
 def medical_window_level(parent=None, *, root=None):
@@ -837,7 +908,7 @@ def medical_window_level(parent=None, *, root=None):
         view.editor.set_document(frame, scope="当前影像")
 
     return _file_example(parent, Pair, _dicom_image, apply, prompt="打开 DICOM 文件",
-                         sample=_imsure(root))
+                         sample=_ct_samples(root))
 
 
 def medical_annotations(parent=None, *, root=None):
@@ -917,7 +988,7 @@ def medical_annotations(parent=None, *, root=None):
             return "已有标注与此来源不匹配，已停止显示。"
 
     return _file_example(parent, Editor, _dicom_image, apply, prompt="打开 DICOM 文件",
-                         sample=_imsure(root))
+                         sample=_ct_samples(root))
 
 
 def _dicom_volume(source, token, cancel):
@@ -943,9 +1014,13 @@ def medical_mpr(parent=None, *, root=None):
         if volume and volume.ref.token.source_id == "imsure":
             view.set_position((196, 254, 145), space="index")
             view.set_zoom(1.48)
+        elif volume and volume.ref.token.source_id == "shark":
+            view.set_position((196, 242, 49), space="index")
+            view.set_window(130, 650)
+            view.set_preview(angles=(0., -90., 0.), mode="mip")
 
     return _file_example(parent, MprView, _dicom_volume, apply, directory=True, gpu=True,
-                         prompt="选择 DICOM 目录", sample=_imsure(root))
+                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
 
 
 def medical_crosshair(parent=None, *, root=None):
@@ -967,9 +1042,13 @@ def medical_crosshair(parent=None, *, root=None):
         if volume and volume.ref.token.source_id == "imsure":
             view.set_position((196, 254, 145), space="index")
             view.set_zoom(1.48)
+        elif volume and volume.ref.token.source_id == "shark":
+            view.set_position((196, 242, 49), space="index")
+            view.set_window(130, 650)
+            view.set_preview(angles=(0., -90., 0.), mode="mip")
 
     return _file_example(parent, build, _dicom_volume, apply, directory=True, gpu=True,
-                         prompt="选择 DICOM 目录", sample=_imsure(root))
+                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
 
 
 def medical_volume(parent=None, *, root=None):
@@ -986,6 +1065,16 @@ def medical_volume(parent=None, *, root=None):
     from InstructionX_UIKit.theme import T
 
     class Viewer(VolumeView):
+        def reset_view(self):
+            super().reset_view()
+            if self.volume and self.volume.ref.token.source_id == "shark":
+                self.set_box_visible(False)
+                self.set_camera(angles=(-10., 90., 180.), zoom=1.52, perspective=False,
+                                focus=self.volume.geometry.to_world((286., 245., 264.)))
+                self.set_window(165, 480)
+            elif self.volume and self.volume.ref.token.source_id == "imsure":
+                self.set_camera(zoom=1.56, perspective=False)
+
         def __init__(self, parent):
             super().__init__(parent)
             self.transfer_requested.connect(self.adjust)
@@ -1025,11 +1114,13 @@ def medical_volume(parent=None, *, root=None):
 
     def apply(view, volume):
         view.set_document(volume)
-        if volume and volume.ref.token.source_id == "imsure":
-            view.set_camera(zoom=1.56, perspective=False)
+        if volume:
+            view.reset_view()
+        if volume and volume.ref.token.source_id == "shark":
+            return "鲨鱼全身 CT  ·  529 层  ·  0.39 × 0.39 × 0.50 mm"
 
     return _file_example(parent, Viewer, _dicom_volume, apply, directory=True, gpu=True,
-                         prompt="选择 DICOM 目录", sample=_imsure(root))
+                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
 
 
 def _tanner(root=None):

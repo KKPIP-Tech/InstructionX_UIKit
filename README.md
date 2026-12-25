@@ -132,7 +132,7 @@ app.exec()
 
 - **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
 - **[飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表)** · 打开分类首页，切换飞行、航行、雷达和声呐实时预览。搜索 `B01` 或 `B02`，暂停并切换六联表与主飞行显示，对照同一时刻的读数。选择「完整脚本」可复制含实时模拟的独立程序。搜索 `B03` 复现定位断流。搜索 `R03`、`R04` 可在船用雷达上试用目标层与量测工具。示例离线运行，地理图形仅取自[公开的旧金山湾局部数据](THIRD-PARTY.md#6-demo-地理数据)。实际图源和业务数据由应用提供。
-- **[医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo)** · 搜索 `HIS` 或 `PTB-XL`，按说明下载一对公开文件后点击「重新读取」，即可切换导联和时间段。仓库不附带医疗数据。
+- **[医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo)** · 搜索「鲨鱼」查看全身 CT，或搜索 `PTB-XL` 切换心电导联和时间段。按手册下载原始文件后可离线预览。仓库不附带医疗数据。
 - **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
 - **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
 - **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。
@@ -171,7 +171,7 @@ InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布�
 
 ## 致谢与第三方
 
-心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的 ImSURE 各向异性体模 v1。口扫示例使用 Zenodo 的上下颌原始 STL。见[原始论文、数据版本与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
+心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的鲨鱼全身 CT 和 ImSURE 各向异性体模。口扫示例使用 Zenodo 的上下颌原始 STL。见[原始论文、数据版本及 CC0 与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
 
 **本软件使用了 MiSans 字体。** 默认界面字体 [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)。打包时请保留 `InstructionX_UIKit/resources/uikit.rcc`，并在应用的第三方声明中展示 `InstructionX_UIKit.MISANS_NOTICE`。详见[字体使用说明](THIRD-PARTY.md#5-misans-global-字体)。
 

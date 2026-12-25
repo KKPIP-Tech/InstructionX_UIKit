@@ -149,6 +149,14 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 | `3485_OnyxCeph3_Export_OK.stl` | 26,942,334 | `febdc42d5e587b7835a2d3d330a0f54007757bdeda9f278cbdcae11b109f507e` |
 | `3485_OnyxCeph3_Export_UK.stl` | 19,475,734 | `6434d02325878a1844eb75dc36e33e375affa1d913161802ff1d1e5c47f1fbdd` |
 
+### 鲨鱼全身 CT
+
+- **论文**　Kamminga P, de Bruin PW, Geleijns J, Brazeau MD. [X-ray computed tomography library of shark anatomy and lower jaw surface models](https://doi.org/10.1038/sdata.2017.47). *Scientific Data* 4, 170047 (2017).
+- **数据版本**　Brazeau M, Kamminga P, De Bruin PW, Geleijns J. [Full body CT scan of a Halaelurus boesemani (RMNH.PISC.34025), v1](https://doi.org/10.6084/m9.figshare.c.3662366_D720.v1). [Springer Nature Figshare 下载页](https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438)。标本来自荷兰 Naturalis Biodiversity Center，扫描由 Leiden University Medical Center 完成。
+- **数据许可**　[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。文献和原始扫描分别署名。仓库不附带原始包、派生图像或缓存。
+- **使用范围**　原包说明称有 531 个 DICOM 文件。经校验的压缩包实际包含 529 张 `.dcm` 切片、一个 `.avol`、一个 `.xml` 和说明文件。Demo 仅读取全部 529 张 DICOM 切片，按物理位置排序，层间距均为 0.5 mm。未补层、未改写原文件。调窗、重建和体绘制均为显示操作，方向按扫描坐标解释。
+- **完整性**　原文件 `RMNH.PISC.34025 Halaelurus boesemani.zip`，143,137,417 字节。发布方 MD5 为 `2f75bd23b5b8d2cd6ec9df5f5a7b3b5d`。本地核验原包后计算的 SHA-256 为 `82adfbdb734e0549175951ebd9df0d4c3d4e027ca10d6356582184e7379031f2`。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
