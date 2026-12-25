@@ -472,3 +472,11 @@ from .dicom import (
 __all__ += [
     "open_dicom_video",
 ]
+
+from .dicom import (
+    DicomOutput, DicomExport,
+)
+
+__all__ += [
+    "DicomOutput", "DicomExport",
+]

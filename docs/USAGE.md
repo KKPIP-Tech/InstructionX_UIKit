@@ -5607,3 +5607,7 @@ navigator.set_document(track.points)
 #### DICOM 视频与超声局部标尺
 
 使用 `open_dicom_video(dataset, token, revision=revision)` 得到同一套视频轨道与帧号，可交给 `VideoFrameReader`。读取超声多帧和视频内镜中单片、本地单轨 MP4 的窄子集。按 [DICOM PS3.5 A.4.6](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.6.html)、[A.4.7](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.7.html) 和 [A.4.9](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.9.html) 分别限制为 .102 的 H.264 High 4.1、.104 的 High 4.2、.107 的 HEVC Main 5.1。所用播放器须支持对应编码。核对尺寸、帧数、方像素、8 位 YBR_PARTIAL_420 和时基。兼容性只覆盖这些样本及字段，不提供码流规范认证。原始时基与媒体时钟有冲突时停止。区域标定保存在每帧的 `dimensions["regions"]`。宿主独立验证超声区域和用途后，才能传入 `verified_geometry=True`。跨界或多个区域相交时保留像素单位。定量探针和统计仍然关闭。
+
+#### 医学对象的受控写出
+
+宿主以关键字构造 `DicomOutput`，显式提供原检查 UID、新系列和实例 UID、实现 UID、序号、日期时间与设备信息。身份和检查描述字段按宿主授权另行传入，留空时不自动复制原件。编码与本地写入是两项独立授权，均默认禁止。模板编码成功返回 `DicomExport`，可核对 `profile`、`instance`、`references`、`losses` 和 `digest`。确认后调用 `result.write_new(path, authorized=True, accept_losses=reviewed_losses, cancel=cancel)`。缺少确认、目标已存在、取消或文件系统不支持硬链接时拒绝交付，绝不回退为覆盖。输出为显式 VR 小端 Part 10。库不生成病人身份、诊断或归档请求。原文件和未映射内容须由宿主另行保留，写出不代表自动完成去标识或临床互操作认证。
