@@ -635,3 +635,19 @@ FIELDS["FhirLink"] = {
     "path":"原始引用所在的字段路径。","literal":"引用原文。","state":"本地、宿主、重名、缺少或外部。",
     "target":"唯一的本地目标路径。","host":"宿主显式提供的对象引用。",
 }
+
+NOTES["Wst846MessageView"] = {
+    **VIEW,
+    "path_selected":"发出分册、版次、命名空间、原文字节范围与当前映射修订。",
+}
+
+FIELDS["WstDocument"] = {
+    "ref":"宿主为本条消息分配的引用。","raw":"已授权的原文字节。","part":"分册编号。","edition":"宿主指定的版次。",
+    "template":"识别使用的授权模板。","index":"位置及结构索引。","issue":"版次、结构或服务不匹配时的原因码。",
+    "identity":"本模板对应的首个代表字段。","extensions":"扩展字段的位置集合。",
+}
+FIELDS["WstTemplate"] = {
+    "part":"分册编号。","edition":"交互标准版次。","service":"本地服务标识。","root":"预期根元素。",
+    "namespace":"按模板匹配的 XML 命名空间。","identity":"相对根元素的必需字段路径。","revision":"本地映射修订。",
+    "fields":"宿主提供的名称、类型、约束、基数、来源和单位。",
+}

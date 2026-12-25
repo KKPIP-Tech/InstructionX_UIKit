@@ -39,6 +39,7 @@ ENTRIES = {
     "X02": ("DicomWebPartsView", "web_parts", ""),
     "X03": ("Hl7MessageView", "hl7", ""),
     "X04": ("FhirResourceView", "fhir", ""),
+    "X05": ("Wst846MessageView", "wst", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 
