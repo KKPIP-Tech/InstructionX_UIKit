@@ -5498,3 +5498,7 @@ model.set_document(token, events)
 #### DicomWebPartsView · 本地资源
 
 `view.set_document(parts, classes=class_names, reasons=reason_text, selected=part_key)` 按类型浏览同一代次的多份响应。`classes` 以 SOP 类 UID 为键，`reasons` 以 `(status, reason)` 为键。`select_part(key, emit=True)` 发送 `part_activated`，`related_parts(uid)` 跨分组查找。`set_mode(0/1/2)` 显示资源、响应头或授权预览。只读模式保留浏览操作。Demo 从本地 TCIA QIN MR 生成查询、乱序实例和模拟回执。
+
+#### HL7 v2 ER7 本地读取
+
+`medical.read_hl7(source, ref, *, charset=None, versions=None, cancel=None)` 接收一条 ADT、ORM、OML、ORU 或 ACK 报文。支持单一 ASCII、UNICODE UTF-8、8859/1 或 GB 18030-2000，宿主可收窄版次。使用 CR 或 CRLF 段边界。`message.at((段行, 字段, 重复, 分量, 子分量))` 使用一基坐标，可省略尾部层级。`message.locate(start, end)` 按左闭右开的原始字节范围定位。未知版本、无效分隔符、未支持的混合字符集等保留 `raw`、`issue`、`offset` 并清空结构。只解释结构及常用转义，不做消息投递、临床校验或 ACK 响应。依据 [HL7 v2.5.1 第 2 章](https://hl7.eu/HL7v2x/v251/std251/ch02.html) 和 [HL7 字符集表](https://terminology.hl7.org/6.5.0/CodeSystem-v2-0211.html)。

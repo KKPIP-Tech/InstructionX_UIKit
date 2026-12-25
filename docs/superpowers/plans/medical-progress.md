@@ -123,3 +123,4 @@
 | T22 | 本地 DICOM JSON 与 FHIR 共用的有界解析树保留原始字节位置、中文、转义和数字词法，拒绝重复属性与非法编码。 | `test_medical_exchange_json.py`。结构模型不代表完成消息语义或授权验证。 |
 | T22 · F26 | DICOMweb 本地 QIDO、WADO、STOW 解析，按实例和帧关联，拒绝篡改，区分独立帧、完整实例与渲染图。 | `test_medical_dicomweb.py` 覆盖 HTTP 202 混合结果、返回顺序变化、原始点值、零连接与边界。仅支持声明的载荷类型。 |
 | T22 · X02 | 资源树、按 UID 切换、逐项状态、响应头、显式授权预览及可配置原因说明。Demo 读取本地 TCIA QIN 五个 MR 实例，查询和回执由 Demo 生成。 | `test_medical_web_parts.py` 覆盖 5 万项、多组关联、窄窗、亮暗主题及换源。原生预览 `temp/sample-web_parts.png`，未作 4K 结论。 |
+| T22 · F24 | ER7 的五类消息、一基结构路径、转义、位置和错误回退。保留未知 Z 段与比较符。 | `test_medical_hl7.py`。仅做只读结构解析，未声称消息符合临床实现规范。 |
