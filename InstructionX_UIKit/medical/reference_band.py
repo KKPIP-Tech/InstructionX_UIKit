@@ -26,7 +26,7 @@ def _bounds(row):
     if row.domain:
         return row.domain
     low,high = min(xs),max(xs)
-    spread = (high-low)/5 if low!=high else (abs(low) or 1)/2
+    spread = (high-low)/5 if low!=high else (abs(low) or numeric(1))/2
     return low-spread,high+spread
 
 
