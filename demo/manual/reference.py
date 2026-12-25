@@ -198,6 +198,8 @@ def targets(key):
             return medical.VendorFieldView, medical.VendorField, medical.VendorRule, medical.VendorDocument, medical.VendorDictionary, medical.VendorIdentity
         if key == "medical_curved":
             return medical.CurvedReformatView, medical.ArchPath, medical.Volume
+        if key == "medical_periodontal":
+            return medical.PeriodontalChart, medical.DocumentRef, medical.ClinicalValueEdit
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

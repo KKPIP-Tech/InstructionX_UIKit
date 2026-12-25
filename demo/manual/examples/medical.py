@@ -4878,3 +4878,131 @@ def medical_curved(parent=None, *, root=None):
 
     return _file_example(parent, View, load, apply, directory=True, gpu=True,
                          prompt="选择 DICOM 目录", sample=(dental,*_ct_samples(root)))
+
+
+def _periodontal_public(source, cancel):
+    """只读一份已核验的 NHANES 转存文件。只解开 168 列位点，不取身份或其他记录字段。"""
+    from compression import zstd
+    from hashlib import sha256
+    from re import finditer, escape
+    from struct import iter_unpack
+
+    if source.size() != 1141764:
+        raise ValueError("文件大小")
+    data = source.read(cancel=cancel)
+    if sha256(data).hexdigest() != "92b86a827ac3cb4b0afb360d8377c7951f0569f8bbfbf90a219eadb278f35ac2":
+        raise ValueError("文件版本")
+
+    # 该版本每列一页字典和一页带可空位图的字典索引。无效文件在进入这里前已经拒绝。
+    positions = [m.start() for m in finditer(escape(bytes.fromhex("28b52ffd")),data)]
+    if len(positions) != 1016:
+        raise ValueError("页结构")
+
+    def page(i):
+        decoder = zstd.ZstdDecompressor()
+        block = decoder.decompress(data[positions[i]:positions[i+1]],max_length=65536)
+        if not decoder.eof:
+            raise ValueError("数据页")
+        return block
+
+    def expand(data, bits, count):
+        cursor = 0
+        mask = (1<<bits)-1
+        values = []
+        while len(values)<count:
+            run, shift = 0,0
+            while True:
+                b = data[cursor]
+                cursor += 1
+                run |= (b&127)<<shift
+                if b<128:
+                    break
+                shift += 7
+            if run & 1:
+                for _ in range(run>>1):
+                    word = int.from_bytes(data[cursor:cursor+bits],"little")
+                    values.extend((word>>(j*bits))&mask for j in range(8))
+                    cursor += bits
+            else:
+                values.extend([data[cursor]]*(run>>1))
+                cursor += 1
+        return values[:count]
+
+    def column(k):
+        dictionary = [int(n) for n, in iter_unpack("<d",page(k*2))]
+        block = page(k*2+1)
+        split = 4+int.from_bytes(block[:4],"little")
+        defined = expand(block[4:split],1,4669)
+        ids = iter(expand(block[split+1:],block[split],sum(defined)))
+        return [dictionary[next(ids)] if flag else None for flag in defined]
+
+    matrix = {}
+    for i,code in enumerate((*range(2,16),*range(18,32))):
+        cancel.check()
+        for j,site in enumerate("DMSPLA"):
+            matrix[code,site] = column(4+i*18+6+j)
+    return matrix
+
+
+def medical_periodontal(parent=None, *, root=None):
+    """沿患者方向查看每牙六个位点，用同一份原始记录建立可重置的本地草稿。
+
+    顶部切换上下颌；点击数据格切换位点与期次，方向键移动，空格切换原始记录与练习稿。
+
+    原数据只有一次检查。练习稿的初始值复制自原始记录，确认编辑只改本机内存，重新读取即可恢复。
+    """
+    from pathlib import Path
+    from InstructionX_UIKit.medical import PeriodontalChart, DocumentRef, SourceSet
+
+    directory = "data/medical/nhanes/2013-2014"
+    path = (Path.cwd() if root is None else Path(root))/directory/"OHXPER_H.parquet"
+    file = dict(key="nhanes-perio", title="牙周位点", path=path, name=path.name,
+                directory=directory, load=lambda _:SourceSet.local(path),
+                url="https://huggingface.co/datasets/jamesjiadazhan/NHANES/blob/main/data/2013-2014/Examination/OHXPER_H.parquet")
+    sites = ("近中颊侧","中央颊侧","远中颊侧","近中舌侧","中央舌侧","远中舌侧")
+    codes = [str(q*10+i) for q in (1,2,4,3) for i in (range(8,0,-1) if q in (1,4) else range(1,9))]
+    periods = ("练习稿","原记录")
+
+    def load(source,token,cancel):
+        matrix = _periodontal_public(source,cancel)
+        by_tooth = {}
+        for code in codes:
+            q, n = map(int,code)
+            u = {1:9-n,2:8+n,3:25-n,4:24+n}[q]
+            measurements = {}
+            for site,suffix in zip(sites,"SMDALP"):
+                column = matrix.get((u,suffix))
+                raw = None if column is None else column[279]
+                measurements[site] = None if raw == 99 else raw
+            by_tooth[code] = measurements
+        return DocumentRef(token,"sites"),by_tooth
+
+    class Example(PeriodontalChart):
+        def __init__(self,parent):
+            super().__init__(parent)
+            self.site_selected.connect(self.select)
+            self.site_edited.connect(self.edit)
+
+        def select(self,location):
+            self.set_read_only(location["period"] == periods[1])
+
+        def edit(self,result):
+            if result["period"] == periods[0] and result["state"] in ("empty","number"):
+                self.set_measurement(result["ref"],result["tooth"],result["site"],
+                                     result["period"],result["raw"])
+
+    def apply(view,data):
+        if not data:
+            view.clear()
+            return
+        ref,measurements = data
+        view.set_document(ref,codes,sites=sites,periods=periods,
+                          values={period:measurements for period in periods},
+                          short_labels={s:s[0] for s in sites}, faces=("颊 / 唇侧","腭 / 舌侧"),
+                          metric="探诊深度 PD",unit="mm",ticks=(0,2,4,6,8),
+                          hint="近、中、远依次表示近中、中央、远中",precision=1)
+        view.set_plot_editing(1)
+        view.select_site("16",sites[0])
+        return "原记录仅一次。可在练习稿上拖动描点，短横线为未测，重读恢复。"
+
+    return _file_example(parent,Example,load,apply,prompt="选择位点文件",sample=file)

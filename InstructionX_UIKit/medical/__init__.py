@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "PeriodontalChart": "periodontal",
     "CurvedReformatView": "curved",
     "VendorFieldView": "vendor_view",
     "Wst846MessageView": "wst_view",

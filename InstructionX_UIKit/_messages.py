@@ -2,6 +2,16 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.pdDash": ("—", "—"),
+    "medical.pdTooth": ("牙位", "Tooth"),
+    "medical.pdEmpty": ("等待牙周记录", "Awaiting periodontal records"),
+    "medical.pdSmall": ("放大以查看位点", "Enlarge to see sites"),
+    "medical.pdPrev": ("上一点", "Prev"),
+    "medical.pdNext": ("下一点", "Next"),
+    "medical.pdCompare": ("双期对照", "Compare"),
+    "medical.pdChange": ("变化 {value} {unit}", "Change {value} {unit}"),
+    "medical.pdMissing": ("标为未测", "Missing"),
+    "medical.pdConfirm": ("确认数值", "Confirm"),
     "medical.archTitle": ("曲面重建", "Curved reformat"),
     "medical.archRoute": ("路径", "Path"),
     "medical.archEdit": ("路径编辑", "Edit path"),

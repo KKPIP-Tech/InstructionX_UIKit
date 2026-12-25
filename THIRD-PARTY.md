@@ -232,6 +232,13 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **原始数据**　[Figshare，DentVoxel v5](https://doi.org/10.6084/m9.figshare.31239889.v5)。只需从发布包中提取 `DentVoxel_Dataset/image/img0001.nii.gz` 并放在本地 `data/medical/dentvoxel/v5/`。文件大小 88,260,918 字节，SHA-256 为 `bfa4fa7620532fecfc613b4a5679f7acf2104b53e773f66f77a705277352db41`。解压后 266,393,952 字节，SHA-256 为 `acf0380b1400a40d245cbb2fb6217a17899bbc9a92ff8d02dd127a1a107f312b`。
 - **处理与范围**　保留原始 440 × 440 × 344 网格、0.3 mm 等体素和 NIfTI 仿射。示例只在核验最小值与最大值后把原始整数无损存入 16 位显示缓冲。显示窗、手工示意路径与截面位置由 Demo 提供，不是原始分割标注。强度值未标为 HU。仓库和安装包不含扫描数据、解压缓存或渲染结果。
 
+### 牙周记录图的 NHANES 2013–2014
+
+- **研究背景**　[Scientific Reports，2025，基于 NHANES 2009–2014 的牙周研究](https://www.nature.com/articles/s41598-025-06416-9)。本例只展示该研究使用的公开调查中的一条检查记录，不复现其队列筛选或研究结论。
+- **原始数据与字典**　美国 CDC / NCHS 的 [Oral Health – Periodontal，OHXPER_H](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2013/DataFiles/OHXPER_H.htm)。示例仅读取牙位 02 至 15 和 18 至 31 的 OHXnnPCD、PCM、PCS、PCP、PCL、PCA 位点列。保留实测零，99 和缺值不绘制；未记录的牙位不补值。不读取个人标识，不进行关联或识别。
+- **本地预览文件**　使用 [jamesjiadazhan/NHANES 转存说明](https://huggingface.co/datasets/jamesjiadazhan/NHANES)所列的原始编码转存版，仓库标记 CC0 1.0。下载 [2013–2014 / Examination / OHXPER_H.parquet](https://huggingface.co/datasets/jamesjiadazhan/NHANES/blob/main/data/2013-2014/Examination/OHXPER_H.parquet) 至 `data/medical/nhanes/2013-2014/`，1,141,764 字节，SHA-256 为 `92b86a827ac3cb4b0afb360d8377c7951f0569f8bbfbf90a219eadb278f35ac2`。Demo 仅按该摘要核对的单一版本解析，不是通用 Parquet 读取器。
+- **用途**　样例以第 280 行公开检查为只读基准。第二条曲线是同一行的内存编辑稿，用于演示双期显示和原文回传；不代表第二次检查。原件和编辑稿均不随仓库或安装包分发。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
