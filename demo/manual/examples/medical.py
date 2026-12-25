@@ -1511,3 +1511,187 @@ def medical_patient_banner(parent=None, *, root=None):
                             sample=_mimic(root))
     apply(example.view, None)
     return example
+
+
+def medical_call_tile(parent=None, *, root=None):
+    """对照同一单元的呼叫状态和通话状态。只有科室名称取自公开表，其余来自本次本地交互。
+
+    点击开始演练后接听、挂断或结束呼叫。断开来源后保留末次状态和等待值，恢复快照才解除限制。
+
+    此页面不接入医院系统，不建立音视频通话。演练计时从本机点击开始，公开表不含远呼事件。
+    """
+    from time import monotonic
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QWidget, QGridLayout, QHBoxLayout, QVBoxLayout, QLabel, QScrollArea
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import DocumentRef, DisplayEvent, CallTile
+    from InstructionX_UIKit.theme import T, set_font
+
+    class Practice(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.token, self.units, self.states = None, (), []
+            self.timer = QTimer(self)
+            self.timer.setInterval(250)
+            self.timer.timeout.connect(self.tick)
+            self.begin = Button("开始本地演练", parent=self)
+            self.begin.clicked.connect(self.start)
+            self.online = Button("模拟失联", parent=self)
+            self.online.setCheckable(True)
+            self.online.toggled.connect(self.set_offline)
+            self.hint = QLabel("科室来自公开表，呼叫与计时只反映本地操作。", self)
+            self.hint.setWordWrap(True)
+            set_font(self.hint, "sm")
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            nav = QHBoxLayout()
+            nav.addWidget(self.begin)
+            nav.addWidget(self.online)
+            nav.addWidget(self.hint, 1)
+            body.addLayout(nav)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.NoFrame)
+            frame = QWidget(scroll)
+            self.grid = QGridLayout(frame)
+            self.grid.setContentsMargins(0, 0, 0, 0)
+            self.grid.setSpacing(T("layout.gutter"))
+            self.tiles = [CallTile(frame) for _ in range(4)]
+            for tile in self.tiles:
+                tile.action_requested.connect(self.handle)
+            self.columns = 0
+            self.arrange()
+            scroll.setWidget(frame)
+            body.addWidget(scroll, 1)
+
+        def arrange(self):
+            cols = 2 if self.width() >= 678 else 1
+            if self.columns != cols:
+                self.columns = cols
+                for i, tile in enumerate(self.tiles):
+                    self.grid.addWidget(tile, i//cols, i%cols)
+
+        def resizeEvent(self, event):
+            self.arrange()
+            super().resizeEvent(event)
+
+        def hideEvent(self, event):
+            self.timer.stop()
+            super().hideEvent(event)
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.tick()
+            self.run_clock()
+
+        def run_clock(self):
+            if self.isVisible() and not self.online.isChecked() and any(s["waiting"] for s in self.states):
+                self.timer.start()
+            else:
+                self.timer.stop()
+
+        def install(self, data):
+            self.timer.stop()
+            self.states = []
+            self.online.setChecked(False)
+            self.online.setEnabled(False)
+            self.begin.setEnabled(bool(data))
+            self.begin.setText("开始本地演练")
+            for tile in self.tiles:
+                tile.set_document(None)
+            self.units = ()
+            if data:
+                self.token, self.units = data
+                for i, tile in enumerate(self.tiles):
+                    ref = DocumentRef(self.token, f"practice-{i}")
+                    tile.set_document(DisplayEvent(ref, dict(
+                        location=self.units[i], category="本地操作练习", icon="hospital",
+                        call=dict(text="演练未开始"), talk=dict(text="无通话"),
+                        actions=[dict(text="发起演练", key="start", variant="primary")])))
+
+        def start(self):
+            self.states = []
+            self.online.setChecked(False)
+            self.online.setEnabled(True)
+            self.begin.setText("重新开始演练")
+            now = monotonic()
+            for i in range(len(self.tiles)):
+                self.states.append(dict(waiting=True, talk="idle", closed=False, start=now, wait=0))
+                self.publish(i)
+            self.run_clock()
+
+        def handle(self, request):
+            if request["key"] == "start":
+                self.start()
+                return
+            if not self.states or self.online.isChecked():
+                return
+            i = self.tiles.index(self.sender())
+            if request["ref"] != self.tiles[i].source_status()["ref"]:
+                return
+            state = self.states[i]
+            key = request["key"]
+            if key == "answer":
+                state.update(waiting=False, talk="connected")
+            elif key == "hangup":
+                state.update(talk="ended")
+            elif key == "close":
+                state.update(closed=True, waiting=False)
+            elif key == "open":
+                state.update(waiting=True, closed=False, start=monotonic(), wait=0)
+            self.publish(i)
+            self.run_clock()
+
+        def tick(self):
+            if not self.online.isChecked():
+                for i, s in enumerate(self.states):
+                    if s["waiting"] and s["wait"] != int(monotonic()-s["start"]):
+                        s["wait"] = int(monotonic()-s["start"])
+                        self.publish(i)
+
+        def publish(self, i):
+            state = self.states[i]
+            tile = self.tiles[i]
+            current = tile.source_status()["ref"]
+            ref = DocumentRef(self.token, current.key, current.revision+1)
+            connected = state["talk"] == "connected"
+            call = (dict(text="已关闭") if state["closed"] else dict(text="等待响应", tone="warning")
+                    if state["waiting"] else dict(text="处理中", tone="primary"))
+            talk = dict(text={"idle":"未接通", "connected":"通话中", "ended":"已结束"}[state["talk"]],
+                        tone="success" if connected else "muted", active=connected)
+            actions = [dict(key="open", text="重新呼叫") if state["closed"] else
+                       dict(key="close", text="结束呼叫")]
+            if connected:
+                actions.append(dict(key="hangup", text="挂断", variant="danger"))
+            elif not state["closed"]:
+                actions.append(dict(key="answer", text="接听" if state["waiting"] else "回呼", variant="primary"))
+            minutes, seconds = divmod(state["wait"], 60)
+            tile.apply_event(DisplayEvent(ref, dict(location=self.units[i], category="本地操作练习",
+                             icon="hospital", wait=f"{minutes:02d}:{seconds:02d}", call=call, talk=talk,
+                             actions=actions, stamp=f"本地版本 {ref.revision}")))
+
+        def set_offline(self, offline):
+            self.online.setText("恢复全量快照" if offline else "模拟失联")
+            if self.states:
+                for i, tile in enumerate(self.tiles):
+                    if offline:
+                        tile.set_disconnected()
+                    else:
+                        self.publish(i)
+                self.tick()
+                self.run_clock()
+
+    def load(source, token, cancel):
+        names = {row["careunit"] for row in _hospital_rows(source, "transfers", cancel) if row["careunit"] and row["careunit"] != "Unknown"}
+        return token, tuple(sorted(names, key=lambda s: (len(s), s))[:4])
+
+    def apply(view, data):
+        view.install(data)
+        if data:
+            return "仅使用公开科室名。点击开始后，操作和计时均在本地。"
+
+    result = _file_example(parent, Practice, load, apply, directory=True, prompt="打开 hosp 目录",
+                           sample=_mimic(root, tables=("transfers",)))
+    apply(result.view, None)
+    return result
