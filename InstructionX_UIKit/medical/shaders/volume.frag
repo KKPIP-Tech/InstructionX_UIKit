@@ -18,10 +18,26 @@ void main()
         fragColor = params.background;
         return;
     }
-    float raw = texture(imageData, coord.xyz).r * 65535.0;
-    if (params.windowing.w < 0.5) raw = floor(raw + 0.5);
+    vec4 sampleValue = texture(imageData, coord.xyz);
+    float encoding = params.origin.w;
+    if (encoding == 2.0) {
+        vec3 color = params.windowing.z > 0.5 ? vec3(1.0) - sampleValue.rgb : sampleValue.rgb;
+        fragColor = mix(params.background, vec4(color, 1.0), sampleValue.a);
+        return;
+    }
+    if ((encoding == 1.0 || encoding == 4.0) && sampleValue.g < 0.99999) {
+        fragColor = params.background;
+        return;
+    }
+    float raw = sampleValue.r;
+    if (encoding < 3.0) {
+        raw *= 65535.0;
+        if (params.windowing.w < 0.5) raw = floor(raw + 0.5);
+    }
     float value = (raw - params.source.y) * params.source.z + params.source.w;
-    float lum = clamp((value - params.windowing.x) / params.windowing.y + 0.5, 0.0, 1.0);
+    float lum = params.windowing.y > 0.0
+        ? clamp((value - params.windowing.x) / params.windowing.y + 0.5, 0.0, 1.0)
+        : (value > params.windowing.x ? 1.0 : 0.0);
     if (params.windowing.z > 0.5) lum = 1.0 - lum;
     fragColor = vec4(vec3(lum), 1.0);
 }

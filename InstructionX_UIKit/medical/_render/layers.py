@@ -40,16 +40,21 @@ class Plane:
     origin: tuple = (0., 0., .5)
     dx: tuple = (1., 0., 0.)
     dy: tuple = (0., 1., 0.)
+    background: str = "bg.base"
 
     def __post_init__(self):
         a = self.samples
-        if a.ndim != (2 if isinstance(self.source, FrameRef) else 3):
+        if a.ndim != (2 if isinstance(self.source, FrameRef) else 3) and not self.color:
             raise ValueError("plane.dimensions")
-        if not isfinite(self.center) or not isfinite(self.width) or self.width <= 0:
+        if not isfinite(self.center) or not isfinite(self.width) or self.width < 0:
             raise ValueError("plane.window")
         for vector in (self.origin, self.dx, self.dy):
             if len(vector) != 3 or not np.isfinite(vector).all():
                 raise ValueError("plane.basis")
+
+    @property
+    def color(self):
+        return isinstance(self.source, FrameRef) and self.source.pixels.ndim == 3
 
     @property
     def samples(self):
@@ -60,6 +65,8 @@ class Plane:
 
     def display(self, u, v):
         """双精度软件参考。超出源、缺失和非有限样本为 NaN。"""
+        if self.color:
+            raise ValueError("plane.scalar")
         c = self.coords(u, v)
         a = self.samples
         a = a if a.ndim == 3 else a[None, ...]
@@ -77,7 +84,8 @@ class Plane:
                 valid &= mask[y, x] | (weight == 0)
             total += np.where(weight == 0, 0., a[z, y, x] * weight)
         values = total * self.source.slope + self.source.intercept
-        grey = np.clip((values - self.center) / self.width + .5, 0, 1)
+        grey = (np.clip((values - self.center) / self.width + .5, 0, 1) if self.width else
+                (values > self.center).astype(float))
         return np.where(valid & np.isfinite(values), 1. - grey if self.invert else grey, np.nan)
 
 
