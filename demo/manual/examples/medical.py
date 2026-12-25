@@ -1183,3 +1183,37 @@ def medical_mesh(parent=None, *, root=None):
 
     return _file_example(parent, MeshView, _scan_files, apply, prompt="打开网格或点云",
                          sample=_tanner(root), gpu=True)
+
+
+def medical_surface_measure(parent=None, *, root=None):
+    """在原始三角面上选取端点，比较三维直线与沿网格边的近似路径。
+
+    点选两处创建路径，拖动端点调整。角度和剖面各需三点，点云只支持顶点量测。空处拖动旋转，右键平移。
+
+    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。
+    """
+    from InstructionX_UIKit.medical import MeshView, SurfaceMeasureLayer
+
+    def build(parent):
+        view = MeshView(parent)
+        view.measure = SurfaceMeasureLayer(view, mode="path")
+        return view
+
+    def apply(view, meshes):
+        if meshes and meshes[0].ref.token.source_id == "tanner":
+            upper = next(part for part in meshes if part.partition == "OK")
+            view.set_document(upper, names={"OK": "上颌 · 咬合面"}, angles=(180., 0., -11.))
+            view.measure.set_mode("path")
+            # 从当前上颌包围盒的两侧发射拾取射线。示例不保存原始面号、坐标或量测结果。
+            low = upper.vertices.min(axis=0)
+            extent = upper.vertices.max(axis=0)-low
+            hits = [view.pick(view.project("OK", low+extent*(x, y, .5)))
+                    for x, y in ((.15, .4), (.74, .32))]
+            if all(hits):
+                for hit in hits:
+                    view.measure.add_pick(hit)
+            return "沿网格边求近似路径，原始 STL 未提供物理标尺。"
+        view.set_document(meshes)
+
+    return _file_example(parent, build, _scan_files, apply, prompt="打开网格或点云",
+                         sample=_tanner(root), gpu=True)

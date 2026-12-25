@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、248 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、249 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5143,3 +5143,24 @@ view.surface_picked.connect(handle_pick)
 VolumeView、MprView 的三维预览和 MeshView 在左下角按当前相机投影绘制正交方片。正对时显示一面，倾斜时显示两面或三面，底部按面积最大的可见面标出观察侧。它不改变相机和鼠标的操作区域。
 
 LPS、RAS 体使用扫描坐标的 L/R、A/P、H/F，字母指向相机所在侧。未声明此类空间的体和网格显示模型轴的正负号及坐标平面。主机可用 `set_texts()` 覆盖方向字母、轴名、平面和斜视文案。动物标本的扫描坐标不保证与标本自身的解剖方向一致。
+
+#### 曲面标注与测量层（EXP）
+
+在网格视口上安装 `layer = SurfaceMeasureLayer(view, mode="path")`。点选两处比较三维直线与沿网格边的近似路径，按住端点拖动，松开后提交一次编辑。空白处拖动旋转，右键平移，滚轮缩放。Shift 加方向键移动光标，加 Ctrl 时每步十个逻辑像素，回车添加锚点。PageUp、PageDown 切换记录，Delete 删除，Ctrl 加 Z 或 Y 撤销或重做。
+
+```python
+from InstructionX_UIKit.medical import MeshView, SurfaceMeasureLayer
+
+view = MeshView()
+layer = SurfaceMeasureLayer(view)
+view.set_document(mesh)  # 宿主提供已获准的三角网格
+layer.measurement_changed.connect(on_measurement)
+# 也可用 layer.add_pick(view.pick(pos)) 提交有效命中。
+# 在同一来源、分区和修订的视图中操作
+payload = layer.export_json()
+layer.import_json(payload)
+```
+
+`distance` 与 `path` 使用两点，`angle` 取中间点夹角，`section` 按三点与网格求交，返回分段及其长度之和，`point` 记录单点。直接输入用 `add(mode, anchors)`，锚点给出 `partition` 和 `face`、`barycentric`，或一个 `vertex`。未提供三角面的点云没有沿面路径。路径在端点所在面内连接相邻顶点，中途沿网格边搜索。断开网格仅可报告空间直线。检查 `measurement()["reason"]`，计算过程中 `surface.pending` 尚无路径数值，`local` 是原始顶点空间，`world` 包含已确认比例与配准，忽略展示偏移。
+
+物理单位同时需要 `Mesh.unit`、正比例和 `calibration`。更正标尺后，由宿主明确传入 `set_annotations(items, recalibrate=True)` 重算。拓扑、位姿、坐标空间或来源版本变化仍须重新核对。标注不写入模型，`issues()` 中尚待核对的记录禁止直接导出。手册可使用第三方说明所列的 Tanner 上颌 STL，本地未提供文件时显示空态。
