@@ -742,3 +742,82 @@ def medical_window_level(parent=None, *, root=None):
         view.editor.set_document(frame, scope="当前影像")
 
     return _file_example(parent, Pair, _dicom_image, apply, prompt="打开 DICOM 文件")
+
+
+def medical_annotations(parent=None, *, root=None):
+    """使用影像视口的标注侧栏编辑点、线、角度、文本和区域。
+
+    载入单帧后拖动测距或椭圆。角度依次点击三点，多边形按回车结束，选取后拖动手柄。
+
+    导出到新文件并在同一来源上重开。标注包含来源引用和手工文字，只能保存在授权环境中。
+    """
+    from pathlib import Path
+    from PySide6.QtWidgets import QFileDialog, QInputDialog, QVBoxLayout, QWidget, QHBoxLayout, QLabel
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import AnnotationLayer, ImageViewport, MedicalError
+    from InstructionX_UIKit.theme import T, set_font
+
+    class Editor(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            self.view = ImageViewport(self)
+            self.layer = AnnotationLayer(self.view)
+            self.layer.text_requested.connect(self.annotate)
+            self.layer.edit_rejected.connect(self.failed)
+            body.addWidget(self.view, 1)
+            bar = QHBoxLayout()
+            body.addLayout(bar)
+            for title, action in (("重开标注", self.open_marks), ("另存标注", self.save_marks)):
+                button = Button(title, parent=self)
+                button.clicked.connect(action)
+                bar.addWidget(button)
+            self.hint = QLabel(self)
+            set_font(self.hint, "sm")
+            self.hint.setWordWrap(True)
+            bar.addWidget(self.hint, 1)
+
+        def annotate(self, request):
+            text, ok = QInputDialog.getText(self, "添加标注", "文字")
+            if not ok or not text or not self.view.frame or request["ref"] != self.view.frame.ref:
+                return
+            try:
+                self.layer.add("text", [request["point"]], text=text)
+            except MedicalError:
+                self.failed()
+
+        def failed(self, *_):
+            self.hint.setText("无法执行，请检查图元、来源和锁定状态。")
+
+        def open_marks(self):
+            name = QFileDialog.getOpenFileName(self, "重开标注", "", "JSON (*.json)")[0]
+            if name:
+                try:
+                    with Path(name).open("rb") as f:
+                        self.layer.import_json(f.read((8 << 20)+1))
+                    n = len(self.layer.unresolved())
+                    self.hint.setText(f"有 {n} 项来源待核对。" if n else "已核对并载入标注。")
+                except (OSError, ValueError):
+                    self.failed()
+
+        def save_marks(self):
+            name = QFileDialog.getSaveFileName(self, "另存标注", "", "JSON (*.json)")[0]
+            if name:
+                try:
+                    data = self.layer.export_json()
+                    with Path(name).open("xb") as f:
+                        f.write(data)
+                    self.hint.setText("已另存到新文件。")
+                except FileExistsError:
+                    self.hint.setText("已保留原文件，请另取文件名。")
+                except (OSError, ValueError):
+                    self.failed()
+
+    def apply(panel, frame):
+        panel.view.set_document(frame)
+        if panel.layer.unresolved():
+            return "已有标注与此来源不匹配，已停止显示。"
+
+    return _file_example(parent, Editor, _dicom_image, apply, prompt="打开 DICOM 文件")

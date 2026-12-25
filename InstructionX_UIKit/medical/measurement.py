@@ -2,6 +2,7 @@
 """二维图元的源坐标、几何测量、像素中心覆盖统计与显式迁移。"""
 
 import json
+from collections.abc import Mapping
 from math import atan2, ceil, degrees, floor, isclose, pi
 
 import numpy as np
@@ -96,8 +97,10 @@ def mismatch(frame, item):
 
 def validate_image(item):
     if (item.space != _SPACE or type(item.revision) is not int or not isinstance(item.key, str)
+            or not isinstance(item.metadata, Mapping) or not isinstance(item.kind, str)
+            or len(item.key) > 256 or not isinstance(item.metadata.get("binding"), Mapping)
             or set(item.metadata) - {"binding", "text", "locked", "migration"}
-            or not isinstance(item.metadata.get("text"), str)
+            or not isinstance(item.metadata.get("text"), str) or len(item.metadata["text"]) > 4096
             or type(item.metadata.get("locked")) is not bool or not item.metadata.get("binding")):
         raise MedicalError("annotation.fields")
     _points(item.kind, item.anchors)

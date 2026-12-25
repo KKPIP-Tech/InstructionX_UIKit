@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、243 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、244 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5077,3 +5077,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 #### 二维标注的源值与测量
 
 `image_annotation(frame, key, kind, anchors)` 使用零基像素中心的列、行坐标。`measure_image(frame, item)` 按原始仿射计算点、折线、线段、夹角、矩形、椭圆及简单多边形。区域覆盖包括落在边界的像素中心，圆椭圆周长以 512 个等角采样点作周期积分。统计从有效原值按帧系数换算，标准差除以有效数量。面积单位是长度单位的平方。只在宿主显式提供资产版本并核对帧号、坐标、校准和结果后，`migrate_image_annotation` 才会把旧版单直线 JSON 转成新的 `Annotation`。写出使用独立的 `encode_annotations` 字节串。
+
+#### 标注与二维测量层
+
+`layer = AnnotationLayer(view)` 装配工具栏和图元清单。`panel=False` 保留宿主工具栏。`set_tool` 支持点、直线、折线、角、箭头、文字、椭圆、矩形和多边形。拖动可画直线，选取后拖端点或整体。连续点击三点量角。多边形或折线用回车或右键结束，Esc 取消，Ctrl+Z、Ctrl+Y 撤销和重做。文字由宿主处理 `text_requested` 后调用 `add`。只读和锁定会限制修改。
+
+`annotations_changed` 给出编辑差量，`statistics_ready` 只返回仍属于当前图元的统计结果。`set_annotations` 或 `import_json` 整体载入，`unresolved` 返回失配原因。`export_json()` 生成独立字节串，遇到未解析引用必须明确 `include_unresolved=True` 保留，不能静默丢弃。原始标注和导出文件由宿主单独保存和控制访问。
