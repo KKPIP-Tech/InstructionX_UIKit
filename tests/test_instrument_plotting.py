@@ -144,7 +144,8 @@ def check_r16():
     assert layer._ready() and len(list(layer._segments())) == 30
     assert all(37.83 < a < 37.88 and -122.43 < b < -122.34 for row in original["contours"] for a,b in row["path"])
     QTest.keyClick(view, Qt.Key_Tab)
-    assert events == [6.] and "Mapzen" in layer._summary()
+    assert events == [6.] and "禁止导航" in layer._summary()
+    assert "Mapzen" not in layer._summary()
     QTest.keyClick(view, Qt.Key_Tab)
     assert events[-1] == 10.
     QTest.keyClick(view, Qt.Key_Escape)
@@ -282,6 +283,16 @@ def check_r19():
 
 
 def main():
+    from demo.instruments.map_provider import provider_source
+    from demo.instruments.scene_provider import scene_source
+    from demo.instruments.terrain import bay_heights
+    from inspect import getsource
+    for script in (provider_source(), scene_source(), getsource(bay_heights)):
+        assert "导航" in script
+        assert not any(word in script for word in ("Census", "Mapzen", "CC0", "attribution.md"))
+        compile(script, "<离线地形示意>", "exec")
+    notices = (Path(__file__).resolve().parents[1]/"THIRD-PARTY.md").read_text(encoding="utf-8")
+    assert all(word in notices for word in ("uscensusbureau", "CC0 1.0", "Mapzen", "attribution.md"))
     check_r19()
     check_r18()
     check_r16()
