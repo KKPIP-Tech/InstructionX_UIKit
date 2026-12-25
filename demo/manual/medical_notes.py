@@ -604,3 +604,19 @@ FIELDS["DicomPart"] = {
     "preview":"可选的脱敏原文开头。","digest":"二进制分段的完整性摘要。","sequence":"对应回执序列标签。",
     "ordinal":"序列中从一开始的项号。",
 }
+
+NOTES["Hl7MessageView"] = {
+    **VIEW,
+    "field_selected": "仅发送来源引用、字段路径、段名、同名段序号和原始字节范围。",
+}
+
+FIELDS["Hl7Message"] = {
+    "ref":"当前消息的不可变来源引用。","raw":"授权的原始消息字节。","encoding":"本地解码器标识。",
+    "charset":"声明或宿主确认的字符集。","version":"原文中的消息版次。","separators":"原始分隔符和编码字符。",
+    "message":"消息类型与触发事件原文。","segments":"按物理顺序保存的段。","issue":"无法解析时的稳定原因码。",
+    "offset":"原因对应的原文偏移。",
+}
+FIELDS["Hl7Field"] = {
+    "path":"一基段、字段、重复、分量和子分量路径。","span":"原文左闭右开字节范围。",
+    "value":"原始结构值或最末层解码值。","children":"保持原始顺序的下一级字段。",
+}

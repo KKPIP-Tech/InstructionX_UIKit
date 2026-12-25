@@ -4554,3 +4554,44 @@ def medical_web_parts(parent=None, *, root=None):
                        url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
                        hint="可从发布方获取 T2、SEG 和 SR 文件。目录和校验方法见第三方说明。")
     return _file_example(parent, DicomWebPartsView, load, apply, prompt="选择查询 JSON", sample=sample_data)
+
+
+def medical_hl7(parent=None, *, root=None):
+    """在 ER7 原文和下方字段、分量之间双向定位，比较转义前后的值。
+
+    选择原文中的项目名，在结构区查看对应段与分量，再点击另一字段。顶部可切换联动、原文或结构。
+
+    Demo 把公开检验表的部分字段写入本地模拟 ORU 信封，排除患者编号、日期及备注。也可选择一条授权的本地 ER7 消息。
+    """
+    from itertools import islice
+    from InstructionX_UIKit.medical import Hl7MessageView, DocumentRef, SourceSet, read_hl7
+
+    def load(source, token, cancel):
+        if token.source_id != "manual":
+            def encode(value):
+                codes = dict(zip("|^~\\&","FSRET"))
+                return "".join("\\"+codes[c]+"\\" if c in codes else c for c in value)
+            records = _lab_snapshot(source,token,cancel,full=True)
+            lines = ["MSH|^~\\&|DEMO|LOCAL|UIKIT|LOCAL|||ORU^R01|SIM|T|2.5.1||||||UNICODE UTF-8"]
+            for n,item in enumerate(islice(records,6),1):
+                v = item.values
+                lines.append(f"OBX|{n}|ST|{encode(v['code'])}^{encode(v['name'])}^MIMIC-IV||"
+                             f"{encode(v['value'])}|{encode(v['unit'])}")
+            source = SourceSet({"message":("\r".join(lines)+"\r").encode()})
+        return read_hl7(source, DocumentRef(token,"message"), cancel=cancel)
+
+    def apply(view, doc):
+        if doc is None:
+            view.clear()
+            return
+        demo = doc.ref.token.source_id!="manual"
+        names = {"OBX-1":"段内序号","OBX-2":"值类型","OBX-3":"检验项目","OBX-5":"原始值","OBX-6":"单位",
+                 "OBX-3.1":"项目编码","OBX-3.2":"项目名","OBX-3.3":"来源表"}
+        view.set_document(doc,names=names if demo else None,
+                          selected=(2,3,1,2,1) if demo and doc.at((2,3,1,2,1)) else None)
+        if doc.issue:
+            return "仅查看原文，请核对错误位置。"
+        return "实验室表原始列，由 Demo 模拟封装，未投递或发送 ACK。" if demo else f"本地消息，{len(doc.segments)} 段"
+
+    return _file_example(parent,Hl7MessageView,load,apply,prompt="选择 ER7 文件",
+                         sample=_mimic(root,tables=("labevents","d_labitems")))

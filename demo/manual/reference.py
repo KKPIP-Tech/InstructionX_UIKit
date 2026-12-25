@@ -188,6 +188,8 @@ def targets(key):
             return medical.BedTile, medical.DisplayEvent, medical.DocumentRef
         if key == "medical_web_parts":
             return medical.DicomWebPartsView, medical.DicomPart, medical.DocumentRef
+        if key == "medical_hl7":
+            return medical.Hl7MessageView, medical.Hl7Message, medical.Hl7Field, medical.DocumentRef
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

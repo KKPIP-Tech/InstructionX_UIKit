@@ -228,6 +228,7 @@ NAV = [
         ("medical_reference_band", "ReferenceBand 参考区间标尺", medical.page("medical_reference_band")),
         ("medical_bed", "BedTile 床位状态单元", medical.page("medical_bed")),
         ("medical_web_parts", "DicomWebPartsView DICOMweb 资源视图", medical.page("medical_web_parts")),
+        ("medical_hl7", "Hl7MessageView HL7 v2 消息查看器", medical.page("medical_hl7")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

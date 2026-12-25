@@ -37,6 +37,7 @@ ENTRIES = {
     "H04": ("ReferenceBand", "reference_band", ""),
     "H05": ("BedTile", "bed", ""),
     "X02": ("DicomWebPartsView", "web_parts", ""),
+    "X03": ("Hl7MessageView", "hl7", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、267 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、268 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5502,3 +5502,7 @@ model.set_document(token, events)
 #### HL7 v2 ER7 本地读取
 
 `medical.read_hl7(source, ref, *, charset=None, versions=None, cancel=None)` 接收一条 ADT、ORM、OML、ORU 或 ACK 报文。支持单一 ASCII、UNICODE UTF-8、8859/1 或 GB 18030-2000，宿主可收窄版次。使用 CR 或 CRLF 段边界。`message.at((段行, 字段, 重复, 分量, 子分量))` 使用一基坐标，可省略尾部层级。`message.locate(start, end)` 按左闭右开的原始字节范围定位。未知版本、无效分隔符、未支持的混合字符集等保留 `raw`、`issue`、`offset` 并清空结构。只解释结构及常用转义，不做消息投递、临床校验或 ACK 响应。依据 [HL7 v2.5.1 第 2 章](https://hl7.eu/HL7v2x/v251/std251/ch02.html) 和 [HL7 字符集表](https://terminology.hl7.org/6.5.0/CodeSystem-v2-0211.html)。
+
+#### Hl7MessageView · 消息定位
+
+`view.set_document(message, names=labels, selected=(2,3,1,2,1))` 设置字段说明和初始位置。`select_field(path)` 定位原文，`select_bytes(start, end)` 回到结构。`set_mode(0/1/2)` 切换联动、原文和结构。`field_selected` 只发位置和来源。宿主自行按原始段键关联结果表。手册从本地 MIMIC-IV Demo 检验表生成模拟 ORU 信封，消息本身并非论文数据。
