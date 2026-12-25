@@ -387,3 +387,21 @@ FIELDS["MaskPatch"] = {
     "after": "对应的修改后码值。",
     "action": "画笔、擦除、撤销或重做。",
 }
+
+NOTES["LandmarkLayer"] = {
+    **VIEW,
+    "pair_changed": "修订端点后报告两侧坐标、残差、来源、点对键和修订。",
+    "selection_changed": "共享会话中的点对选择改变时报告稳定键。",
+}
+
+NOTES["LandmarkReview"] = {
+    "changed": "渲染内容或映射更新，所有关联层在下一帧刷新。",
+    "pair_changed": "报告手动修订后的单条完整结果。",
+    "selection_changed": "选择变化时报告当前的稳定键。",
+}
+FIELDS["LandmarkPair"] = {
+    "key": "点对的稳定键。",
+    "left": "左侧毫米世界坐标，未指定时为空。",
+    "right": "右侧毫米世界坐标，未指定时为空。",
+    "revision": "该点对的独立修订。",
+}

@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.lmWarning": ("变换未确认，残差不可用", "Mapping unconfirmed · No residual"),
+    "medical.lmFactor": ("向量 × {factor}", "Vectors × {factor}"),
+    "medical.lmMismatch": ("点对来源不匹配", "Landmark source mismatch"),
     "medical.maskMapping": ("分割未对齐，已禁用叠加与编辑", "Mask mapping unavailable · Editing disabled"),
     "medical.maskPlane": ("请在单层切面编辑", "Edit on a single section"),
     "medical.maskLimit": ("笔刷范围超限", "Brush exceeds editing limits"),

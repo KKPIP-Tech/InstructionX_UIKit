@@ -2937,3 +2937,179 @@ def medical_segmentation(parent=None, *, root=None):
 
     return _file_example(parent, Panel, _tooth_masks, Panel.install, directory=True,
                          prompt="选择影像和掩膜", sample=_denpar(root))
+
+
+def medical_landmarks(parent=None, *, root=None):
+    """在两个真实回波中复核对应点，检查右侧的实际毫米残差与箭头放大倍率。
+
+    拖动点修订位置，点击表格选中点对，Delete 移除当前端，再单击补齐。只有提供来源和确认过的映射才计算残差。
+
+    演示点在局部窗口内分别取原始信号峰值，仅演示交互，不是论文标注，不判断配准合格与否。自选两份 NIfTI 仅供并排查看。
+    """
+    import numpy as np
+    from PySide6.QtCore import Qt, QSignalBlocker
+    from PySide6.QtGui import QStandardItemModel, QStandardItem
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QHeaderView, QAbstractItemView, QLabel
+    from InstructionX_UIKit.components import Button, DataGrid, SegmentedControl, SpinBox
+    from InstructionX_UIKit.medical import (
+        ImageViewport, LandmarkLayer, LandmarkReview, LandmarkPair, SpatialMapping,
+    )
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    def load(source, token, cancel):
+        study = _pair_inputs(source, token, cancel)
+        index = 117 if study[2] else min(x[0].voxels.shape[0] for x in study[:2])//2
+        a, b = _paired_slice(study, index, cancel)
+        if not study[2]:
+            return (a, b), (), None
+        mapping = SpatialMapping(a.ref, b.ref, np.eye(4), 1, confirmed=True)
+        points = []
+        for i, (v, u) in enumerate(((.30, .30), (.38, .67), (.60, .37)), 1):
+            y, x = (int(i*j) for i, j in zip(a.pixels.shape, (v, u)))
+            first = a.pixels[y-18:y+18, x-17:x+17]
+            dy, dx = np.unravel_index(np.argmax(first), first.shape)
+            x, y = x+dx-17, y+dy-18
+            second = b.pixels[y-3:y+4, x-3:x+4]
+            dy, dx = np.unravel_index(np.argmax(second), second.shape)
+            points.append(LandmarkPair(f"{i:02}", a.geometry.to_world((x, y, 0)),
+                                       b.geometry.to_world((x+dx-3, y+dy-3, 0))))
+        return (a, b), points, mapping
+
+    class Panel(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.original = None
+            self.review = LandmarkReview(self)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            top = QHBoxLayout()
+            body.addLayout(top)
+            self.head = QLabel("对应点复核", self)
+            set_font(self.head, "title.md", "bold")
+            top.addWidget(self.head)
+            self.status = QLabel(self)
+            set_property(self.status, "role", "secondary")
+            top.addWidget(self.status)
+            top.addStretch()
+            self.mode = SegmentedControl(("点对", "误差向量", "叠加"), current=1, parent=self, size="sm")
+            top.addWidget(self.mode)
+            self.factor = SpinBox(minimum=1, maximum=50, value=10, size="sm", parent=self)
+            self.factor.setPrefix("× ")
+            self.factor.setAccessibleName("向量显示倍率")
+            top.addWidget(self.factor)
+            self.more = Button("新增点对", parent=self, size="sm")
+            top.addWidget(self.more)
+            self.reset = Button("重置", parent=self, size="sm")
+            top.addWidget(self.reset)
+            images = QHBoxLayout()
+            images.setSpacing(T("space.1"))
+            body.addLayout(images, 1)
+            self.layers, self.views = [], []
+            for side in ("left", "right"):
+                image = ImageViewport(self, controls=False)
+                image.set_interpolation(True)
+                self.views.append(image)
+                self.layers.append(LandmarkLayer(image, side=side, review=self.review))
+                images.addWidget(image, 1)
+            self.rows = QStandardItemModel(0, 5, self)
+            self.rows.setHorizontalHeaderLabels(["点对", "A   参考点 / mm", "B   目标点 / mm", "残差 / mm", "向量倍率"])
+            self.grid = DataGrid(self.rows, row_height=32, empty_text="暂无对应点", parent=self)
+            self.grid.verticalHeader().hide()
+            self.grid.setSelectionMode(QAbstractItemView.SingleSelection)
+            self.grid.setEditTriggers(QAbstractItemView.NoEditTriggers)
+            header = self.grid.horizontalHeader()
+            header.setStretchLastSection(False)
+            header.setSectionResizeMode(1, QHeaderView.Stretch)
+            header.setSectionResizeMode(2, QHeaderView.Stretch)
+            self.grid.setColumnWidth(0, 70)
+            self.grid.setColumnWidth(3, 108)
+            self.grid.setColumnWidth(4, 96)
+            self.grid.setFixedHeight(136)
+            body.addWidget(self.grid)
+            self.grid.selectionModel().currentChanged.connect(self.pick)
+            self.mode.currentChanged.connect(self.display)
+            self.factor.valueChanged.connect(self.display)
+            self.more.clicked.connect(self.add)
+            self.reset.clicked.connect(self.restore)
+            self.review.pair_changed.connect(self.update_row)
+            self.review.selection_changed.connect(self.highlight)
+            self.install(None)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self.head.setVisible(self.width() >= 610)
+            self.status.setVisible(self.width() >= 746)
+            self.more.setVisible(self.width() >= 492)
+
+        def install(self, data):
+            self.original = data
+            self.restore()
+            if data:
+                return ("演示点来自局部信号峰值，仅供手动复核。拖动任一端可查看变化。"
+                        if data[2] else "未提供点对及配准变换，仅供独立查看。")
+
+        def restore(self):
+            self.review.clear()
+            self.rows.setRowCount(0)
+            self.status.setText("")
+            self.reset.setEnabled(bool(self.original))
+            for view in self.views:
+                view.clear()
+            self.more.setEnabled(False)
+            if self.original:
+                frames, pairs, matrix = self.original
+                for i, view in enumerate(self.views):
+                    title = "A  /  参考序列" if not i else "B  /  目标序列"
+                    view.set_document(frames[i], title=title)
+                if matrix:
+                    self.review.set_document(*frames, pairs, matrix)
+                    self.status.setText("映射方向  A → B")
+                    self.more.setEnabled(True)
+                    self.review.select("02")
+                else:
+                    self.status.setText("独立查看")
+            self.display()
+
+        def display(self, *_):
+            idx = self.mode.current()
+            for layer in self.layers:
+                layer.set_display(("points", "vectors", "overlay")[idx], factor=self.factor.value())
+            self.mode.setEnabled(self.review.available)
+            self.factor.setEnabled(self.review.available and idx == 1)
+            for p in self.review.pairs():
+                self.update_row(self.review.result(p.key))
+            self.highlight(self.review.selected)
+
+        def add(self):
+            n = len(self.review.pairs())
+            if n < 4096:
+                self.review.add(LandmarkPair(f"{n+1:02}"))
+            self.more.setEnabled(n+1 < 4096)
+            self.display()
+
+        def update_row(self, event):
+            def xyz(p):
+                return "—" if p is None else ", ".join(f"{v:.2f}" for v in p)
+            r = int(event["key"])-1
+            res = event["residual"]
+            values = (event["key"], xyz(event["left"]), xyz(event["right"]),
+                      f"{res['distance']:.2f}" if res else "—",
+                      f"× {self.factor.value()}" if res and self.mode.current() == 1 else "—")
+            if r >= self.rows.rowCount():
+                self.rows.appendRow([QStandardItem(text) for text in values])
+            else:
+                for col, text in enumerate(values):
+                    self.rows.item(r, col).setText(text)
+
+        def pick(self, current, _):
+            if current.isValid() and self.review.pairs():
+                self.review.select(self.rows.item(current.row(), 0).text())
+
+        def highlight(self, key):
+            if key and int(key) <= self.rows.rowCount():
+                with QSignalBlocker(self.grid.selectionModel()):
+                    self.grid.selectRow(int(key)-1)
+
+    return _file_example(parent, Panel, load, Panel.install, directory=True,
+                         prompt="选择双体目录", sample=_mesoscale(root))
