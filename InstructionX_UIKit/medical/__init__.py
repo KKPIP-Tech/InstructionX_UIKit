@@ -520,3 +520,11 @@ from .dicom import (
 __all__ += [
     "PixelLayout", "PrivatePixelDecoder",
 ]
+
+from .scan_project import (
+    ScanMember, ScanProject, read_scan_project,
+)
+
+__all__ += [
+    "ScanMember", "ScanProject", "read_scan_project",
+]
