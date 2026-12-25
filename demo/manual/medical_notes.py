@@ -251,3 +251,10 @@ FIELDS["Mesh"] = {
 }
 FIELDS["MeshPatch"] = {"base": "被替换分区的完整引用。", "mesh": "紧邻下一修订的网格。"}
 NOTES["MeshPatch"] = {"apply": "核对连续性、空间、单位和来源并返回新分区。跳号须向宿主补快照。"}
+
+NOTES["SurfaceMeasureLayer"] = {
+    **VIEW,
+    "measurement_changed": "当前锚点、空间直线、离散路径、单位、标定、修订和限制原因发生变化。",
+    "annotations_changed": "提交、撤销或重新装入后发布完整标注清单。",
+    "edit_rejected": "无法使用旧拾取、当前网格或重心坐标时报告原因。",
+}

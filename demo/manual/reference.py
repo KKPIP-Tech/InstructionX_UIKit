@@ -149,6 +149,8 @@ def targets(key):
             return medical.VolumeView, medical.Volume,
         if key == "medical_mesh":
             return medical.MeshView, medical.Mesh, medical.MeshPatch
+        if key == "medical_surface_measure":
+            return medical.SurfaceMeasureLayer, medical.MeshView, medical.Annotation
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

@@ -34,6 +34,7 @@ _ALIASES = {
     "medical_crosshair": ("A01", "十字线", "定位", "联动", "体素",),
     "medical_volume": ("V02", "动物", "鲨鱼全身", "三维", "体绘制", "MIP", "MinIP", "投影", "裁剪",),
     "medical_mesh": ("D02", "L04", "STL", "PLY", "OBJ", "网格", "口扫", "点云",),
+    "medical_surface_measure": ("D03", "曲面距离", "表面路径", "锚点", "剖面", "口扫", "STL",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

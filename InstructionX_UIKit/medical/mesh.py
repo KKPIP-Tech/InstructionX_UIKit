@@ -428,8 +428,8 @@ class MeshView(MeshSceneUI, ActionView):
 
     def add_layer(self, layer):
         """设置唯一可编辑的曲面测量层。"""
-        from ._layer import Layer
-        if self._layer_tool is not None or not isinstance(layer, Layer):
+        from .surface_measure import SurfaceMeasureLayer
+        if self._layer_tool is not None or not isinstance(layer, SurfaceMeasureLayer):
             raise ValueError("layer")
         layer._attach(self)
         self._layer_tool = layer
