@@ -5003,3 +5003,13 @@ QSS 内置了 `role` 动态属性选择器：
 from InstructionX_UIKit.theme import set_property
 set_property(label, "role", "secondary")   # secondary / tertiary / hint
 ```
+
+## 医疗适配契约（EXP）
+
+通过 `InstructionX_UIKit.medical` 导入。读取方把单文件或目录交给 `SourceSet.local(path, limits=...)`，也可用 `SourceSet({name: bytes_or_handle})` 显式提供同组资源。句柄提供 `size` 和 `read_at(offset, length)`。文件只允许相同授权目录的相对关联项。调用者负责授权、传输和存储。
+
+插件从 `Adapter` 派生，按需实现 `read(source, selection, cancel)`、`encode(document, profile)` 和 `close()`。用 `Manifest.json_schema()` 获取声明结构，`Manifest.from_dict(...)` 拒绝未知字段。清单中的 proof 与 license_ref 只是宿主核验所用引用。宿主独立核实授权、环境与构建后显式调用 `registry.install(manifest, probe, factory, approved=True)`。探测函数只看受限前缀与只读提示，返回 `Probe(score, edition)`。未知语义、同分和不兼容版本均不自动加载。通过 `MedicalError.code`、`stage` 和 `candidates` 处理失败。
+
+`registry.open(source)` 返回可关闭会话。在调用方工作池用 `session.read_async(executor)` 读取，交付结果前调用 `session.check()`。调用 `registry.disable(plugin_id)` 或通过 `replace=True` 切换版本即撤销旧会话。隔离模式只接收宿主提供的进程代理工厂。写出能力独立声明，`Encoded` 返回新字节、引用和损失，不自动保存。
+
+`SourceToken` 标记非身份来源和代次。`SignalBlock` 接受样本数 × 通道数的数组，可指定有理采样率、起始序号和时刻、逐点时间与质量掩码。每个 `Channel` 可带比例、零点、单位和标签。`SignalWindow` 持有只读分段和事件。图像、体、网格和显示事件分别使用 `FrameRef`、`Volume`、`Mesh` 和 `DisplayEvent`，用 `DocumentRef` 约束对象键与修订。缺少标定时只能报告原始值。

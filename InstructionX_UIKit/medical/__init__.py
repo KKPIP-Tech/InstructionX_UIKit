@@ -40,3 +40,13 @@ __all__ += [
     "Limits", "CancelToken", "ByteSource", "MedicalError", "SourceSet",
     "PacketBuffer",
 ]
+
+from .extensions import (
+    Manifest, Probe, Encoded, Adapter, Session,
+    Registry,
+)
+
+__all__ += [
+    "Manifest", "Probe", "Encoded", "Adapter", "Session",
+    "Registry",
+]
