@@ -459,7 +459,7 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                 apply(self.view, None)
                 self.status.setText(f'将 {sample["name"]} 放入 {sample["directory"]}/ 后读取示例。')
             elif gpu and getattr(self.view, "backend", None) == "raster":
-                self.status.setText("大体数据预览需要可用的 QRhi 设备。可打开小型本地文件。")
+                self.status.setText("此示例需要可用的 QRhi 设备。可打开小型本地文件。")
             else:
                 self.read(None)
 
@@ -1030,3 +1030,65 @@ def medical_volume(parent=None, *, root=None):
 
     return _file_example(parent, Viewer, _dicom_volume, apply, directory=True, gpu=True,
                          prompt="选择 DICOM 目录", sample=_imsure(root))
+
+
+def _tanner(root=None):
+    """读取论文公开的基线原始扫描。文件标识只用于本地版本核验。"""
+    from hashlib import sha256
+    from pathlib import Path
+    from InstructionX_UIKit.medical import SourceSet
+
+    directory = "data/medical/tanner/v1"
+    folder = (Path.cwd() if root is None else Path(root)).resolve() / directory
+    files = (("OK", 26942334, "febdc42d5e587b7835a2d3d330a0f54007757bdeda9f278cbdcae11b109f507e"),
+             ("UK", 19475734, "6434d02325878a1844eb75dc36e33e375affa1d913161802ff1d1e5c47f1fbdd"))
+
+    def source(cancel):
+        parts = {}
+        for suffix, size, digest in files:
+            cancel.check()
+            path = folder / f"3485_OnyxCeph3_Export_{suffix}.stl"
+            if path.resolve(strict=True) != path:
+                raise ValueError("目录不符")
+            with path.open("rb") as stream:
+                data = stream.read(size+1)
+            if len(data) != size or sha256(data).hexdigest() != digest:
+                raise ValueError("请核对原始网格")
+            parts[suffix] = data
+        return SourceSet(parts)
+
+    return dict(key="tanner", path=folder / "3485_OnyxCeph3_Export_OK.stl", load=source,
+                directory=directory, name="Sirona/T0 下原始 OK、UK 两份 STL",
+                caption="Filippon 等，Oral (2024)  ·  Tanner 等，Zenodo v1.0  ·  CC BY 4.0",
+                url="https://zenodo.org/records/11280343")
+
+
+def _scan_files(source, token, cancel):
+    """用稳定键代替文件名，未知标尺保持模型单位。"""
+    from InstructionX_UIKit.medical import read_mesh
+    if token.source_id == "tanner":
+        return tuple(read_mesh(source, token, name=key, key=key, partition=key, cancel=cancel)
+                     for key in source.names)
+    return (read_mesh(source, token, cancel=cancel),)
+
+
+def medical_mesh(parent=None, *, root=None):
+    """查看可分别隐藏、选择或调节不透明度的表面及点云。
+
+    拖动旋转，右键平移，滚轮缩放。着色加网格只在所选层叠加线框。剖切模式下左右拖动改变位置。
+
+    上下颌的间距只为展示方便，未声明共同标定。自选数据支持 STL、PLY 或 OBJ 几何。
+    """
+    from InstructionX_UIKit.medical import MeshView
+
+    def apply(view, meshes):
+        if meshes and meshes[0].ref.token.source_id == "tanner":
+            view.set_document(meshes, names={"OK": "上颌", "UK": "下颌"},
+                              offsets={"OK": (0., 0., -8.), "UK": (0., 0., 8.)},
+                              angles=(89., 7., 180.))
+            view.set_clip((1., 0., 0., 15.), guide_only=True)
+        else:
+            view.set_document(meshes)
+
+    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开网格或点云",
+                         sample=_tanner(root), gpu=True)

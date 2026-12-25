@@ -38,7 +38,7 @@ python main.py
 
 </details>
 
-手册有 **17 个分类**、**247 个主条目**。搜索 `EXP` 可查看两个实验性分类。可以按类名、方法名或信号名检索。打开[高级组件](docs/USAGE.md#高级组件)可按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
+手册有 **17 个分类**、**248 个主条目**。搜索 `EXP` 可查看两个实验性分类。可以按类名、方法名或信号名检索。打开[高级组件](docs/USAGE.md#高级组件)可按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
 
 1. 选择「快速开始 → 运行示例」，点击「保存」，观察按钮进入加载状态并恢复。
 2. 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>，macOS 上用 <kbd>⌘</kbd> + <kbd>K</kbd>。输入 `AttachmentComposer.set_tool_widget` 后按回车，查看如何替换工具栏控件。
@@ -171,7 +171,7 @@ InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布�
 
 ## 致谢与第三方
 
-心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的 ImSURE 各向异性体模 v1。见[原始论文、数据版本与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
+心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的 ImSURE 各向异性体模 v1。口扫示例使用 Zenodo 的上下颌原始 STL。见[原始论文、数据版本与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
 
 **本软件使用了 MiSans 字体。** 默认界面字体 [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)。打包时请保留 `InstructionX_UIKit/resources/uikit.rcc`，并在应用的第三方声明中展示 `InstructionX_UIKit.MISANS_NOTICE`。详见[字体使用说明](THIRD-PARTY.md#5-misans-global-字体)。
 

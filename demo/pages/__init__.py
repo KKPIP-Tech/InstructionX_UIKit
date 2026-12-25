@@ -208,6 +208,7 @@ NAV = [
         ("medical_mpr", "MprView 多平面重建视口", medical.page("medical_mpr")),
         ("medical_crosshair", "CrosshairLayer 十字定位层", medical.page("medical_crosshair")),
         ("medical_volume", "VolumeView 三维体绘制视口", medical.page("medical_volume")),
+        ("medical_mesh", "MeshView 口内扫描与网格视口", medical.page("medical_mesh")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

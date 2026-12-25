@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "MeshView": "mesh",
     "VolumeView": "volume",
     "ViewLink": "crosshair",
     "CrosshairLayer": "crosshair",

@@ -118,6 +118,10 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._dicom_volume).rstrip()
         if self.build.__module__ == medical.__name__ and "_imsure" in code:
             code += "\n\n\n" + getsource(medical._imsure).rstrip()
+        if self.build.__module__ == medical.__name__ and "_scan_files" in code:
+            code += "\n\n\n" + getsource(medical._scan_files).rstrip()
+        if self.build.__module__ == medical.__name__ and "_tanner" in code:
+            code += "\n\n\n" + getsource(medical._tanner).rstrip()
         if self.build.__module__ == medical.__name__ and "_file_example(" in code:
             code += "\n\n\n" + getsource(medical._file_example).rstrip()
         view = f"{self.build.__name__}()"
