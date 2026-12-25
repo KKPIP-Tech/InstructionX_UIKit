@@ -201,6 +201,7 @@ with TemporaryDirectory() as directory:
     dispose(demo)
 if _openneuro()["path"].exists():
     demo = ns[key]()
+    demo.picker.setCurrentIndex(next(i for i, s in enumerate(demo.samples) if s["key"] == "ds006926"))
     expose(demo, 920, 614)
     deadline = monotonic()+25
     while demo.task and monotonic() < deadline:
@@ -216,3 +217,40 @@ if _openneuro()["path"].exists():
 else:
     print("未提供外部回波数据，未做实样回归")
 print("通过 独立示例、空目录、时间轴与视口双向定位")
+
+from demo.manual.examples.medical import _mesoscale
+if _mesoscale()["path"].exists():
+    demo = ns[key]()
+    demo.picker.setCurrentIndex(next(i for i, item in enumerate(demo.samples) if item["key"] == "ds007418"))
+    expose(demo, 962, 692)
+    panel = demo.view
+
+    def wait_slice(n):
+        deadline = monotonic()+30
+        while (demo.task or panel.image.frame is None or panel.nav.state()["pending"]) and monotonic() < deadline:
+            sleep(.02)
+            settle(15)
+        state = panel.nav.state()
+        assert not state["timed"] and not state["pending"], demo.status.text()
+        assert state["cursor"] == n == state["displayed"].number
+        assert state["displayed"].ref == panel.image.frame.ref
+        assert panel.image.frame.ref.fields == (n-1,) and panel.image.frame.timestamp_ns is None
+        assert (panel.image.frame.pixels == panel.volume.frame(n-1).pixels).all()
+
+    wait_slice(129)
+    assert not panel.frames and len(panel.nav._images) == 32
+    panel.nav.seek(100)
+    panel.nav.seek(129)
+    wait_slice(129)
+    for n in range(131, 151):
+        panel.nav.seek(n)
+    wait_slice(150)
+    panel.image.set_frame_index(68)
+    wait_slice(69)
+    panel.nav.seek(141)
+    demo.hide()
+    settle()
+    demo.show()
+    wait_slice(141)
+    dispose(demo)
+    print("通过 原始分辨率逐层读取、快速返回、影像与导航同步及离页恢复")
