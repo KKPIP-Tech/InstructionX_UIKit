@@ -9,6 +9,7 @@ class Layer(QObject):
     def __init__(self):
         super().__init__()
         self._visible = True
+        self._slot = object()
         self._links = []
 
     def _attach(self, host):

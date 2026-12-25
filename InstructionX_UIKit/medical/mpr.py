@@ -342,7 +342,13 @@ class MprView(MprScene, ActionView):
             else:
                 self.set_position(pos, clamp=True)
 
+    def _layer_event(self, kind, event):
+        return any(layer.visible and hasattr(layer, "_handle") and layer._handle(kind, event)
+                   for layer in reversed(self._layers))
+
     def mousePressEvent(self, event):
+        if self._layer_event("press", event):
+            return
         name = self.plane_at(event.position())
         preview = self._part("spaceView")
         if preview and preview.rect.contains(event.position()) and event.button() == Qt.LeftButton:
@@ -386,7 +392,7 @@ class MprView(MprScene, ActionView):
     def mouseMoveEvent(self, event):
         if self._drag:
             self._drag_to(event.position())
-        else:
+        elif not self._layer_event("move", event):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
@@ -402,10 +408,12 @@ class MprView(MprScene, ActionView):
             else:
                 self._drag_to(event.position())
             self._drag = None
-        else:
+        elif self._press is not None or not self._layer_event("release", event):
             super().mouseReleaseEvent(event)
 
     def wheelEvent(self, event):
+        if self._layer_event("wheel", event):
+            return
         name = self.plane_at(event.position())
         if not name:
             return super().wheelEvent(event)
@@ -431,6 +439,8 @@ class MprView(MprScene, ActionView):
                 self.set_position(point, clamp=True)
 
     def keyPressEvent(self, event):
+        if self._layer_event("key", event):
+            return
         if self._grid and event.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
                                           Qt.Key_PageUp, Qt.Key_PageDown):
             key = event.key()
