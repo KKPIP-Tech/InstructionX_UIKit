@@ -71,10 +71,14 @@ class View(QWidget):
     def render_info(self):
         device = self._surface.rhi() if self._surface is not None else None
         state = getattr(self._surface, "state", None)
+        attachments = getattr(self._surface, "attachments", {})
+        extra = sum(r.resident_bytes for r in attachments.values())
         return dict(backend=self.backend, device=device.backendName() if device else "",
                     generation=self._generation, failure=self._failure,
-                    resident_bytes=getattr(state, "resident_bytes", 0),
-                    uploaded_bytes=getattr(state, "upload_bytes", 0),
+                    resident_bytes=getattr(state, "resident_bytes", 0)+extra,
+                    uploaded_bytes=getattr(state, "upload_bytes", 0)+getattr(attachments, "upload_bytes", 0),
+                    layer_uploads=getattr(attachments, "upload_count", 0),
+                    layer_bytes=extra,
                     dpr=self.devicePixelRatioF(), version=self._version)
 
     def set_submit_observer(self, callback=None):

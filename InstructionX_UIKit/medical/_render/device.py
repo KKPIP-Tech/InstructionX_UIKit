@@ -78,6 +78,8 @@ class Resources:
             key = ("mesh", shape)
         else:
             shape = layer.samples.shape[:2] if layer.color else layer.samples.shape
+            if len(shape) == 2 and getattr(layer, "as_volume", False):
+                shape = (1, *shape)
             encoding = self.encoding if self.uploaded is source else self._encoding(layer)
             key = (getattr(layer, "shader", "plane"), shape, layer.linear, encoding)
         key += (d, target.sampleCount())
@@ -140,6 +142,10 @@ class Resources:
         pipeline.setShaderResourceBindings(self.bindings)
         pipeline.setRenderPassDescriptor(target.renderPassDescriptor())
         pipeline.setSampleCount(target.sampleCount())
+        if getattr(layer, "composite", False):
+            blend = QRhiGraphicsPipeline.TargetBlend()
+            blend.enable = True
+            pipeline.setTargetBlends([blend])
         if mesh:
             pipeline.setDepthTest(True)
             pipeline.setDepthWrite(True)
@@ -245,20 +251,23 @@ class Resources:
             self.upload_bytes += self.group.upload_bytes-before[1]
             self.resident_bytes = self.group.resident_bytes
             return batch
-        created = self.setup(device, target, layer)
         batch = device.nextResourceUpdateBatch()
         try:
-            if isinstance(layer, SurfaceMesh):
-                self._mesh(device, batch, layer)
-            else:
-                self._plane(device, batch, layer, created)
-            if self.uploaded is not layer.source:
-                self.uploaded = layer.source
-                self.upload_count += 1
+            self.enqueue(device, target, layer, batch)
             return batch
         except Exception:
             batch.release()
             raise
+
+    def enqueue(self, device, target, layer, batch):
+        created = self.setup(device, target, layer)
+        if isinstance(layer, SurfaceMesh):
+            self._mesh(device, batch, layer)
+        else:
+            self._plane(device, batch, layer, created)
+        if self.uploaded is not layer.source:
+            self.uploaded = layer.source
+            self.upload_count += 1
 
     def draw(self, cb, size):
         if self.group is not None:
@@ -276,6 +285,38 @@ class Resources:
             cb.drawIndexed(self.uploaded.faces.size)
 
 
+class AttachmentResources(dict):
+    """由宿主在同一渲染通道调度的有界影像层，不保留层对象或旧设备的资源。"""
+
+    upload_count = upload_bytes = 0
+
+    def release(self):
+        for state in self.values():
+            state.release()
+        self.clear()
+
+    def prepare(self, owner, device, target, base, batch):
+        current = {}
+        for unit in getattr(owner, "_layers", ()):
+            if not unit.visible or not hasattr(unit, "_attachment"):
+                continue
+            layer = unit._attachment(base)
+            if layer is None:
+                continue
+            key = unit._slot
+            state = current[key] = self.get(key) or Resources()
+            if key not in self:
+                self[key] = state
+            before = state.upload_count, state.upload_bytes
+            state.enqueue(device, target, layer, batch)
+            self.upload_count += state.upload_count-before[0]
+            self.upload_bytes += state.upload_bytes-before[1]
+        for key in tuple(self):
+            if key not in current:
+                self.pop(key).release()
+        return tuple(current.values())
+
+
 class DeviceSurface(QRhiWidget):
     """单个设备目标。标注和图像在同一遍内提交，避免父子重复绘制。"""
 
@@ -284,6 +325,8 @@ class DeviceSurface(QRhiWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self.state = Resources()
+        self.attachments = AttachmentResources()
+        self.destroyed.connect(self.attachments.release)
         self.painted = self.error_type = None
         self.renderFailed.connect(self._fail)
         self.destroyed.connect(self.state.release)
@@ -296,6 +339,7 @@ class DeviceSurface(QRhiWidget):
     def releaseResources(self):
         self.painted = None
         self.state.release()
+        self.attachments.release()
         if (owner := self.parentWidget()) is not None and owner._surface is self:
             owner._generation += 1
 
@@ -331,16 +375,25 @@ class DeviceSurface(QRhiWidget):
             layer = owner._layer()
             overlay = getattr(owner, "_overlay", None)
             driver = self._overlay(cb, target, overlay) if overlay is not None else None
+            attached = ()
             if layer is None:
                 self.state.release()
+                self.attachments.release()
                 batch = None
             else:
                 batch = self.state.prepare(self.rhi(), target, layer)
+                try:
+                    attached = self.attachments.prepare(owner, self.rhi(), target, layer, batch)
+                except Exception:
+                    batch.release()
+                    raise
             cb.beginPass(target, ink(getattr(layer, "background", "bg.base")),
                          QRhiDepthStencilClearValue(1., 0), batch)
             try:
                 if layer is not None:
                     self.state.draw(cb, size)
+                    for state in attached:
+                        state.draw(cb, size)
                 if driver is not None:
                     driver.renderPaint()
             finally:

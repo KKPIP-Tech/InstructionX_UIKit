@@ -330,6 +330,9 @@ class ImageViewport(ActionView):
                 p.setTransform(self._mapping())
                 p.setRenderHint(QPainter.SmoothPixmapTransform, self._linear)
                 p.drawImage(QPointF(-.5, -.5), self._cached)
+            for layer in self._layers:
+                if layer.visible and hasattr(layer, "_paint_reference"):
+                    layer._paint_reference(p, self._layer())
         self._overlay(p)
 
     def _overlay(self, p):

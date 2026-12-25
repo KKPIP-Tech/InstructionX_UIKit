@@ -71,6 +71,9 @@ class MprScene:
         scene = self._layer()
         if scene is not None:
             draw_scene(p, scene, self.devicePixelRatioF())
+            for layer in self._layers:
+                if layer.visible and hasattr(layer, "_paint_reference"):
+                    layer._paint_reference(p, scene)
         self._overlay(p)
 
     def _overlay(self, p):
@@ -84,6 +87,9 @@ class MprScene:
             for part in scene.parts:
                 with clipped(p, part.rect):
                     self._decorate(p, part)
+                    for layer in self._layers:
+                        if layer.visible and hasattr(layer, "_decorate_part"):
+                            layer._decorate_part(p, part)
         if self._layout not in _NAMES:
             self._bar(p)
         if self._failure:
