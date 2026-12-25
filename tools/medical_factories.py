@@ -23,6 +23,7 @@ ENTRIES = {
     "H01": ("PatientBanner", "patient_banner", ""),
     "H06": ("CallTile", "call_tile", ""),
     "I04": ("FrameNavigator", "frame_navigator", ""),
+    "I05": ("DimensionSelector", "dimension_selector", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 
