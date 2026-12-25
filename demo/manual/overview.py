@@ -281,8 +281,8 @@ class TopicIndex(Document):
             self.body.addWidget(self.showcase)
             self.body.addWidget(Rule(self.paper))
         elif group.key == "medical":
-            from .examples.medical import medical_sources
-            self.body.addWidget(medical_sources(self.paper))
+            from ..pages.medical import source_panel
+            self.body.addWidget(source_panel(self.paper))
             self.body.addWidget(Rule(self.paper))
         for key, title, items in sections(group):
             caption = f"{title}（{len(items)}）"
