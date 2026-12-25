@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、244 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、245 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5083,3 +5083,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `layer = AnnotationLayer(view)` 装配工具栏和图元清单。`panel=False` 保留宿主工具栏。`set_tool` 支持点、直线、折线、角、箭头、文字、椭圆、矩形和多边形。拖动可画直线，选取后拖端点或整体。连续点击三点量角。多边形或折线用回车或右键结束，Esc 取消，Ctrl+Z、Ctrl+Y 撤销和重做。文字由宿主处理 `text_requested` 后调用 `add`。只读和锁定会限制修改。
 
 `annotations_changed` 给出编辑差量，`statistics_ready` 只返回仍属于当前图元的统计结果。`set_annotations` 或 `import_json` 整体载入，`unresolved` 返回失配原因。`export_json()` 生成独立字节串，遇到未解析引用必须明确 `include_unresolved=True` 保留，不能静默丢弃。原始标注和导出文件由宿主单独保存和控制访问。
+
+#### 多平面重建视口
+
+`MprView.set_document(volume)` 需要有可信仿射的三维 `Volume`，显式标为不规则的堆栈不能用于重建。`set_layout` 接受 grid、linked 或单面 axial、coronal、sagittal。`set_angles(x, y, z)` 以同一物理交点旋转三条正交轴。`set_projection(mode, thickness)` 支持平面、最大、最小与平均值厚层投影。`set_position(xyz, space="index")` 的分量按列、行、层排列，默认世界空间。`sample_at` 读取换算值，不用投影结果替代原体素。
+
+中键平移，滚轮逐层定位，Ctrl 加滚轮缩放，Shift 拖动斜切，厚层模式下 Shift 加滚轮调整厚度，再次点按厚层按钮选择投影。`plane_changed` 的 `revision` 适用于同一画面的所有分区。原生 QRhi 在一次绘制中采样同一份三维纹理，软件路径按同一仿射逐片计算。

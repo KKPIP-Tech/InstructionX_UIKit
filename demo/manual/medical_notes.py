@@ -184,3 +184,22 @@ FIELDS["Annotation"] = {
     "metadata": "标定、输入文字、锁定状态和迁移记录等只读信息。",
     "schema": "结构主版本，不接受未识别版本。",
 }
+
+NOTES["MprView"] = {
+    **VIEW,
+    "plane_changed": "切面原点、法向、面内基、投影模式和同步修订发生变化。",
+    "position_changed": "报告联动世界点及其连续体素坐标，包含来源和事务修订。",
+    "volume_changed": "装入或清除规则体后发出新引用或 None。",
+    "view_changed": "更新任意视图状态后同步报告共享交点。",
+}
+
+FIELDS["Volume"] = {
+    "ref": "规则体的来源引用。",
+    "voxels": "按层、行、列排列的只读原值数组。额外维度需要先显式选择。",
+    "geometry": "列、行、层中心映射到世界坐标的仿射标定。",
+    "unit": "经过强度换算后的单位。",
+    "dimensions": "来源声明的参考空间、维度、光度及窗信息。",
+    "frame_keys": "按层对应的来源帧键。",
+    "slope": "原值换算乘数。",
+    "intercept": "乘法后的偏移量。",
+}

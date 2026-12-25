@@ -114,6 +114,8 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._series_index).rstrip()
         if self.build.__module__ == medical.__name__ and "_dicom_image" in code:
             code += "\n\n\n" + getsource(medical._dicom_image).rstrip()
+        if self.build.__module__ == medical.__name__ and "_dicom_volume" in code:
+            code += "\n\n\n" + getsource(medical._dicom_volume).rstrip()
         if self.build.__module__ == medical.__name__ and "_file_example(" in code:
             code += "\n\n\n" + getsource(medical._file_example).rstrip()
         view = f"{self.build.__name__}()"
