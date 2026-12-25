@@ -150,8 +150,7 @@ def _local_record(root=None):
     """仅允许经 PhysioNet 摘要核对的完整文件对，不拆分或分发原始记录。"""
     from hashlib import sha256
     from pathlib import Path
-    import numpy as np
-    from InstructionX_UIKit.medical import Channel, SignalBlock, SourceToken
+    from InstructionX_UIKit.medical import SourceSet, SourceToken, read_wfdb
 
     base = Path.cwd() if root is None else Path(root)
     directory = base / "data/medical/ptb-xl/1.0.3"
@@ -168,11 +167,8 @@ def _local_record(root=None):
 
     header = read("hea", 605, "c0ca9920530399329471389871e18828fb22f9eeea60932dccf077f33750c788")
     data = read("dat", 120000, "0797d0a8c43d5cc05bb0a73026a0f6d9f358b459849674ebd38abd9120241bcf")
-    first, *rows = header.decode("ascii").splitlines()
-    count, rate, n = map(int, first.split()[1:])
-    keys = [line.split()[-1] for line in rows]
-    channels = tuple(Channel(key, "mV", .001, calibration="WFDB") for key in keys)
-    return SignalBlock(SourceToken("ptb-xl", 1), channels, np.frombuffer(data, "<i2").reshape(n, count), rate)
+    source = SourceSet({"00001_hr.hea": header, "00001_hr.dat": data}, primary="00001_hr.hea")
+    return read_wfdb(source, SourceToken("ptb-xl", 1)).blocks[0]
 
 
 def medical_waveform(parent=None, *, root=None):
