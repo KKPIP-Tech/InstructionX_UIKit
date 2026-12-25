@@ -536,3 +536,11 @@ from .device_packet import (
 __all__ += [
     "SampleField", "PacketLayout", "DevicePacket", "read_signal_packet",
 ]
+
+from .instrument_results import (
+    InstrumentValue, InstrumentResults, read_instrument_results,
+)
+
+__all__ += [
+    "InstrumentValue", "InstrumentResults", "read_instrument_results",
+]
