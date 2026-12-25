@@ -53,3 +53,11 @@ from .report import (
 __all__ += [
     "read_sr",
 ]
+
+from .presentation import (
+    DisplayGraphic, PresentationState, read_gsps,
+)
+
+__all__ += [
+    "DisplayGraphic", "PresentationState", "read_gsps",
+]
