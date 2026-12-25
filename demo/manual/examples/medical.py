@@ -4061,3 +4061,117 @@ def medical_clinical_edit(parent=None, *, root=None):
                           sample=_mimic(root, tables=("labevents",)))
     apply(panel.view, None)
     return panel
+
+
+def _lab_snapshot(source, token, cancel, *, full=False):
+    """只保留显示所需字段，原文和旗标按同一来源行提取，不带患者键或自由附注。"""
+    from InstructionX_UIKit.medical import DisplayEvent, DocumentRef
+    names = {row["itemid"]:row["label"] for row in _hospital_rows(source,"d_labitems",cancel)}
+    for i, row in enumerate(_hospital_rows(source,"labevents",cancel)):
+        code = row["itemid"]
+        if not full:
+            yield (names[code],row["value"],row["valueuom"],row["ref_range_lower"],row["ref_range_upper"])
+            continue
+        flag = row["flag"]
+        fields = dict(name=names[code], code=code, value=row["value"], unit=row["valueuom"], flag=flag,
+                      source="MIMIC-IV", stamp=row["storetime"] or row["charttime"],
+                      tone="critical" if flag=="abnormal" else "plain")
+        yield DisplayEvent(DocumentRef(token,str(i)),fields)
+
+
+def medical_results(parent=None, *, root=None):
+    """把检验结果委托安装到 DataGrid，按原文与稳定行键查看同源结果。
+
+    拖动列标题重排，按表头做文本排序。选中行时下方显示来源表、原文、更新时间和版本。
+
+    只使用公开表中的上游旗标，不计算异常。模拟跳号和补齐仅操作本地副本，原始文件保持不变。
+    """
+    from dataclasses import replace
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel
+    from InstructionX_UIKit.components import Button, Card, DataGrid
+    from InstructionX_UIKit.medical import ResultCellDelegate, ResultTableModel
+    from InstructionX_UIKit.theme import T, set_font
+
+    class Results(Card):
+        def __init__(self, parent):
+            super().__init__("检验结果", parent=parent)
+            self.model = ResultTableModel(self)
+            self.model.set_columns([("name","项目"), ("code","项目代码"), ("value","结果"), ("unit","单位"),
+                                    ("flag","上游标志"), ("stamp","更新时间"), ("source","来源")])
+            self.grid = DataGrid(model=self.model, parent=self, row_height=T("space.10"))
+            self.grid.setAccessibleName("检验记录")
+            self.delegate = ResultCellDelegate(self.grid)
+            self.grid.verticalHeader().hide()
+            self.grid.setAlternatingRowColors(False)
+            self.grid.setSelectionMode(DataGrid.SingleSelection)
+            self.grid.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
+            self.grid.set_sorting_enabled(True)
+            for i, width in enumerate((184,90,114,86,110,166,114)):
+                self.grid.setColumnWidth(i,width)
+            self.body_layout().addWidget(self.grid)
+            self.detail = QLabel(self)
+            self.detail.setWordWrap(True)
+            self.detail.setTextFormat(Qt.PlainText)
+            self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            set_font(self.detail,"sm")
+            self.body_layout().addWidget(self.detail)
+            self.action = Button("模拟跳号",size="sm",parent=self)
+            self.action.clicked.connect(self.gap)
+            self.set_extra(self.action)
+            self.grid.selectionModel().currentChanged.connect(self.refresh)
+            self.model.dataChanged.connect(self.refresh)
+            self.delegate.cell_activated.connect(self.refresh)
+
+        def current(self):
+            idx = self.grid.currentIndex()
+            return idx.data(Qt.UserRole) if idx.isValid() else None
+
+        def refresh(self, *_):
+            row = self.current()
+            self.action.setEnabled(row is not None)
+            if row is None:
+                self.detail.clear()
+                self.action.setText("模拟跳号")
+                return
+            state = self.model.status(row.ref.key)
+            self.action.setText("补齐快照" if state["awaiting"] else "模拟跳号")
+            v = row.values
+            if state["awaiting"]:
+                text = f'版本不连续  ·  当前 v{row.ref.revision}  ·  等待 v{state["awaiting"]} 的完整快照'
+            else:
+                text = f'原始值  {v["value"] or "—"} {v["unit"]}    ·    {v["name"]}    ·    {v["stamp"]}'
+            self.detail.setText(f'{text}    ·    labevents / {v["code"]}    ·    v{row.ref.revision}')
+
+        def gap(self):
+            row = self.current()
+            if row:
+                waiting = self.model.status(row.ref.key)["awaiting"]
+                self.model.apply_event(replace(row, ref=replace(row.ref, revision=waiting or row.ref.revision+2),
+                                               full=waiting is not None))
+
+        def install(self, data):
+            self.model.clear()
+            self.refresh()
+            if data:
+                token, events = data
+                self.model.set_document(token,events)
+                self.grid.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)
+                self.grid.setCurrentIndex(self.model.index_for("0","value"))
+                self.grid.scrollToTop()
+                self.set_title(f"检验结果    {len(events):,} 项")
+                self.refresh()
+            else:
+                self.set_title("检验结果")
+
+    def load(source, token, cancel):
+        return token, tuple(_lab_snapshot(source,token,cancel,full=True))
+
+    def apply(view, data):
+        view.install(data)
+        return "多条去标识记录  ·  日期已偏移  ·  旗标来自原表，表头按原文排序。"
+
+    panel = _file_example(parent, Results, load, apply, directory=True, prompt="打开 hosp 目录",
+                          sample=_mimic(root,tables=("labevents","d_labitems")))
+    apply(panel.view,None)
+    return panel

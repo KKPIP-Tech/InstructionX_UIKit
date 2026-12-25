@@ -33,6 +33,7 @@ ENTRIES = {
     "W04": ("ElectrodeMap", "electrodes", ""),
     "W05": ("MetricTile", "metric", ""),
     "H02": ("ClinicalValueEdit", "clinical_edit", ""),
+    "H03": ("ResultCellDelegate", "results", "DataGrid"),
     "X01": ("DicomElementView", "elements", ""),
 }
 
@@ -44,6 +45,10 @@ def build(key):
     if not host:
         widget = cls()
         return widget, widget
-    widget = getattr(medical, host)()
+    if host == "DataGrid":
+        from InstructionX_UIKit.components import DataGrid
+        widget = DataGrid()
+    else:
+        widget = getattr(medical, host)()
     layer = cls(widget)
     return widget, layer

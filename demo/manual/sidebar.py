@@ -49,6 +49,7 @@ _ALIASES = {
     "medical_electrodes": ("W04", "电极", "阻抗", "EEG", "接触质量",),
     "medical_metric": ("W05", "监护", "读数", "趋势", "生命体征",),
     "medical_clinical_edit": ("H02", "原文", "比较符", "单位", "精度", "定性",),
+    "medical_results": ("H03", "检验", "旗标", "DataGrid", "结果",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

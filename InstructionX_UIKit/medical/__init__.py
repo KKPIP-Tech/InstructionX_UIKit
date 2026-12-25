@@ -60,6 +60,8 @@ __all__ += [
 ]
 
 _LAZY = {
+    "ResultCellDelegate": "result_cells",
+    "ResultTableModel": "result_cells",
     "ClinicalValueEdit": "clinical_edit",
     "MetricTile": "metric",
     "ElectrodeMap": "electrodes",
