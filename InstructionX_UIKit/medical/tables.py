@@ -83,6 +83,19 @@ def _integer(cell, *, scale=1, decimal="."):
     return int(value)
 
 
+def _sample(row,c,decimal):
+    cell = row[c.field]
+    missing = cell is None or isinstance(cell, str) and not cell.strip()
+    number = float("nan") if missing else float(_number(cell, decimal))
+    if not missing and (not isfinite(number) or abs(number) > 2**53):
+        raise MedicalError("precision")
+    q = _integer(row[c.quality]) if c.quality else 0
+    valid = _integer(row[c.valid]) if c.valid else 1
+    if not 0 <= q <= 65535 or valid not in (0, 1):
+        raise MedicalError("quality")
+    return number, q | int(missing or not valid or number in c.missing)
+
+
 def _rows(rows, token, mapping, limits, cancel):
     m = mapping
     columns = tuple(c.channel for c in m.columns)
@@ -120,17 +133,9 @@ def _rows(rows, token, mapping, limits, cancel):
             previous, segment = seq, part
             sample, quality = [], []
             for c in m.columns:
-                cell = row[c.field]
-                missing = cell is None or isinstance(cell, str) and not cell.strip()
-                number = float("nan") if missing else float(_number(cell, m.decimal))
-                if not missing and (not isfinite(number) or abs(number) > 2**53):
-                    raise MedicalError("precision")
-                q = _integer(row[c.quality]) if c.quality else 0
-                valid = _integer(row[c.valid]) if c.valid else 1
-                if not 0 <= q <= 65535 or valid not in (0, 1):
-                    raise MedicalError("quality")
+                number, flags_value = _sample(row,c,m.decimal)
                 sample.append(number)
-                quality.append(q | int(missing or not valid or number in c.missing))
+                quality.append(flags_value)
             times.append(stamp)
             values.append(sample)
             flags.append(quality)
