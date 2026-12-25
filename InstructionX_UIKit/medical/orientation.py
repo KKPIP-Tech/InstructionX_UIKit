@@ -57,12 +57,22 @@ class OrientationLayer(Layer):
         view = self.parent()
         if view is None:
             return None
-        marks, ratio = view._orientation()
-        rect = view.image_rect()
+        if hasattr(view, "active_plane"):
+            from ._mpr_scene import compass
+            part = view._part(view.active_plane)
+            if not part:
+                return None
+            marks, ratio = compass(view._grid, part, view._text)
+            rect = part.rect
+            frame = view.volume
+        else:
+            marks, ratio = view._orientation()
+            rect = view.image_rect()
+            frame = view.frame
         span = ruler_size(ratio, min(94, rect.width()*.19), self._length)
-        return dict(ref=view.frame.ref if view.frame else None, marks=marks,
+        return dict(ref=frame.ref if frame else None, marks=marks,
                     valid=ratio is not None, units_per_pixel=ratio,
-                    unit=view.frame.geometry.unit if view.frame and ratio else "",
+                    unit=frame.geometry.unit if frame and ratio else "",
                     length=span[0] if span else None, pixels=span[1] if span else None,
                     directions_visible=bool(self.visible and self._directions and marks and
                                             rect.width() >= 90 and rect.height() >= 90),
@@ -79,6 +89,11 @@ class OrientationLayer(Layer):
         if self.parent():
             self.orientation_changed.emit(self.state())
             self._refresh()
+
+    def _slice(self, p, part, state):
+        if self.visible:
+            draw_compass(p, part.rect, state, self.parent().volume.geometry.unit, badges=self._badges,
+                         show=(self._directions, self._ruler), fixed=self._length)
 
     def _draw(self, p, rect):
         view = self.parent()

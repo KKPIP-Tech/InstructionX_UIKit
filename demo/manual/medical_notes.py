@@ -203,3 +203,13 @@ FIELDS["Volume"] = {
     "slope": "原值换算乘数。",
     "intercept": "乘法后的偏移量。",
 }
+
+NOTES["CrosshairLayer"] = {
+    **VIEW,
+    "position_changed": "给出位置、来源、事务号、触发视图与参考空间。",
+    "mode_changed": "报告自由、吸附或锁定状态。",
+}
+
+NOTES["ViewLink"] = {
+    "dispatched": "一次联动处理结束，报告事务号及实际改变位置的接收视图。",
+}

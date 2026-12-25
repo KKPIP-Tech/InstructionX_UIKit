@@ -845,3 +845,23 @@ def medical_mpr(parent=None, *, root=None):
         view.set_document(volume)
 
     return _file_example(parent, MprView, _dicom_volume, apply, directory=True, prompt="选择 DICOM 目录")
+
+
+def medical_crosshair(parent=None, *, root=None):
+    """通过同一空间点联动三个切面，显示世界位置以及体素索引。
+
+    用鼠标拖动十字线，用方向键和翻页键逐体素调整，点击锁定可固定当前交点。
+
+    多窗口可显式共用 ViewLink。参考空间或单位不一致时拒绝同步。
+    """
+    from InstructionX_UIKit.medical import CrosshairLayer, MprView
+
+    def build(parent):
+        view = MprView(parent, layout="linked")
+        CrosshairLayer(view, mode="snap")
+        return view
+
+    def apply(view, volume):
+        view.set_document(volume)
+
+    return _file_example(parent, build, _dicom_volume, apply, directory=True, prompt="选择 DICOM 目录")
