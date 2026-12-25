@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """按内容读取 STL、PLY 与 OBJ。无标尺来源时单位保持未知，绝不自动访问外部材质。"""
 
+from dataclasses import replace
 from io import BytesIO
 from math import isfinite
 from struct import unpack_from
@@ -335,8 +336,10 @@ def _obj(data, limits, cancel, ref, options):
 
 
 def read_mesh(source, token, *, name=None, format=None, key="mesh", partition="", revision=0,
-              space="", unit="", scale=1., calibration="", cancel=None):
-    """读取三角网或点云。STL 合并完全相等的角点，OBJ 用独立顶点、UV 和法向索引。"""
+              space="", unit="", scale=1., calibration="", cancel=None, materials=False):
+    """读取三角网或点云。仅显式 materials=True 时解析 OBJ 同包 MTL 和本地纹理。"""
+    if type(materials) is not bool:
+        raise MedicalError("mesh.materials")
     cancel = cancel or CancelToken(source.limits.timeout_ms)
     data = source.read(name, cancel=cancel)
     hint = data.lstrip()[:source.limits.probe_bytes]
@@ -359,6 +362,9 @@ def read_mesh(source, token, *, name=None, format=None, key="mesh", partition=""
     options = dict(partition=partition, space=space, unit=unit, scale=scale, calibration=calibration)
     try:
         mesh = parser(data, source.limits, cancel, ref, options)
+        if materials and parser is _obj and (mesh.materials.get("libraries") or mesh.materials.get("groups")):
+            from ._materials import resolve
+            mesh = replace(mesh, materials=resolve(source, name or source.primary, mesh, cancel))
         cancel.check()
         return mesh
     except MedicalError:

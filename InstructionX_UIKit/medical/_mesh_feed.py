@@ -12,8 +12,11 @@ from .source import MedicalError
 
 
 def storage(mesh):
-    return sum(a.nbytes for a in (mesh.vertices, mesh.faces, mesh.normals, mesh.colors, mesh.uv, mesh.source_vertices)
+    size = sum(a.nbytes for a in (mesh.vertices, mesh.faces, mesh.normals, mesh.colors, mesh.uv, mesh.source_vertices)
                if a is not None)
+    if appearance := mesh.materials.get("appearance"):
+        size += sum(len(image[2]) for image in appearance[2])
+    return size
 
 
 @dataclass(frozen=True, slots=True)
