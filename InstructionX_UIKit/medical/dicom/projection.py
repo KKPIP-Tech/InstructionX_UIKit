@@ -9,6 +9,8 @@ from ..source import MedicalError
 _BASE = "1.2.840.10008.5.1.4.1.1.1"
 _TYPES = {_BASE: "cr", _BASE+".1": "dx", _BASE+".3": "intraoral",
           _BASE+".1.1": "dx", _BASE+".3.1": "intraoral"}
+# 三维重建对象也可能声明 DX。已知三维存储类不得套用投照片的二维标尺限制。
+_CRANIOFACIAL = "1.2.840.10008.5.1.4.1.1.13.1.2"
 _PROCESSING = {_BASE+".1.1", _BASE+".3.1"}
 
 
@@ -48,6 +50,10 @@ class Projection:
 def projection_info(doc, *, kind=None):
     """保留 CR、DX、口内片及宿主确认的全景片元数据。资料不足不启用患者毫米标尺。"""
     storage = doc.value(0x00080016)
+    if storage == _CRANIOFACIAL:
+        if kind is not None:
+            raise MedicalError("projection.type")
+        return None
     group = _TYPES.get(storage)
     modality = doc.value(0x00080060, "")
     if not group:
