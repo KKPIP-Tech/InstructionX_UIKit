@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """体绘制画面和同一相机空间的裁剪线框。"""
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QRectF, Qt
 
-from ._mpr_scene import axes
+from ._render.view_cube import draw_cube, ray_basis
 from ._render.controls import box
 from ._render.sampling import draw_scene
 from ._render.view import clipped, ink, label, pen
@@ -57,8 +57,7 @@ class VolumeSceneUI:
             for i, pt in enumerate(corners):
                 box(p, QRectF(pt.x()-4, pt.y()-4, 8, 8),
                     "medical.cyan" if i == self._corner else "medical.image", "medical.cyan", 1)
-        if self.volume.geometry.space in ("LPS", "RAS"):
-            axes(p, QPointF(r.x()+58, r.bottom()-60), ray.directions(), self._text, 36)
+        draw_cube(p, r, ray_basis(ray), self._text, anatomical=self.volume.geometry.space in ("LPS", "RAS"))
         if self._pick:
             pt = ray.project(self._pick["world"])
             p.setPen(pen("medical.mint", 1.6))

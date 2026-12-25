@@ -8,6 +8,7 @@ from PySide6.QtGui import QPolygonF
 from ._render.controls import box
 from ._render.mesh_geometry import apply
 from ._render.sections import rotation
+from ._render.view_cube import draw_cube
 from ._render.view import clipped, ink, label, pen
 from ._wave_scene import line
 
@@ -227,22 +228,7 @@ class MeshSceneUI:
             for top, key in ((r.top()+8, "meshSeparate"), (r.bottom()-32, "meshHint")):
                 label(p, QRectF(r.width()*.42, top, r.width()*.58-14, 24), self._text(key),
                       "medical.caption", "sm", align=RIGHT)
-        if r.height() < 138:
-            return
-        origin = QPointF(48, r.bottom()-48)
-        for axis, vector, role in zip("XYZ", rotation(self._angles).T,
-                                      ("medical.amber", "medical.mint", "medical.cyan")):
-            direction = QPointF(*vector[:2])
-            if direction.manhattanLength() < .1:
-                continue
-            tip = origin+direction*32
-            p.setPen(pen(role, 1.6))
-            p.drawLine(origin, tip)
-            p.setBrush(ink(role))
-            p.drawEllipse(QRectF(tip.x()-2, tip.y()-2, 4, 4))
-            pos = origin+direction*43
-            label(p, QRectF(pos.x()-8, pos.y()-8, 16, 16), self._text("meshAxis"+axis), role, "xs")
-        p.setBrush(Qt.NoBrush)
+        draw_cube(p, r, rotation(self._angles), self._text)
 
     def _selection(self, p):
         if not self._picked:

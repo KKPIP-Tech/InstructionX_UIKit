@@ -5137,3 +5137,9 @@ view.surface_picked.connect(handle_pick)
 - `solid`、`wire`、`points` 分别显示着色曲面、选中分区的线框或点云。无面时只拾取点。每层可调用 `set_visible`、`set_opacity` 和 `set_texture`。纹理由宿主授权并提供，缺失时保留几何。无设备时仅支持受限规模的软件参考绘制。
 - 左键旋转、右键平移、滚轮缩放，方向键转动，0 重置。剖切状态可拖动偏移或选择坐标轴。显示用 `offsets` 不改变原始点。`poses` 是刚性变换，跨层测量还需要 `registered`、共同参考空间和有来源的相同单位。
 - 界面线程调用 `apply_patch(MeshPatch(base, mesh), ready=False, ttl_ms=...)`。宿主确认边界后用 `commit_patch(partition, mesh.ref)` 发布。变换冲突、修订跳号或超时会触发 `snapshot_requested`。用 `replace_partition` 补同源全量快照，切源则重新调用 `set_document`。空格冻结或跟随最新，不回放积压。失效期间禁止复用旧锚点。
+
+#### 三维观察方向
+
+VolumeView、MprView 的三维预览和 MeshView 在左下角按当前相机投影绘制正交方片。正对时显示一面，倾斜时显示两面或三面，底部按面积最大的可见面标出观察侧。它不改变相机和鼠标的操作区域。
+
+LPS、RAS 体使用扫描坐标的 L/R、A/P、H/F，字母指向相机所在侧。未声明此类空间的体和网格显示模型轴的正负号及坐标平面。主机可用 `set_texts()` 覆盖方向字母、轴名、平面和斜视文案。动物标本的扫描坐标不保证与标本自身的解剖方向一致。
