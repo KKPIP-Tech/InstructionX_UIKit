@@ -66,12 +66,12 @@ SOFTWARE.
 - 用途：`QCanvasPainterWidget`、`QCanvasPainter`、`QCanvasPath` 与 QRhi 原生图元绘制，用于替代真实窗口中逐帧 QPainter 全帧快照。
 - 内部依赖：Qt 该模块使用 NanoVG；Qt 官方第三方清单见 <https://doc.qt.io/qt-6/licenses-used-in-qt.html>。本项目不单独引入 NanoVG 包。
 
-### 3.1 折线原型与仪表回波的离线着色器工具
+### 3.1 折线、仪表和医疗视口的离线着色器工具
 
-折线与回波投影着色器由本项目编写，使用已安装的 PySide6 6.11.1 附带的 `qsb` 离线生成
+折线、回波投影、医疗切面和网格着色器由本项目编写，使用已安装的 PySide6 6.11.1 附带的 `qsb` 离线生成
 可跨后端读取的包。[Qt Shader Tools 的许可说明](https://doc.qt.io/qt-6.11/qtshadertools-index.html)
 列明命令行工具可使用 GPLv3。项目采用该开源版本，不分发工具本体。
-只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）、`python tools/build_line_shaders.py echo`（雷达及共用顶点着色器）或 `python tools/build_line_shaders.py sonar`（声呐片段着色器）。
+只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）、`python tools/build_line_shaders.py echo`（雷达及共用顶点着色器）、`python tools/build_line_shaders.py sonar`（声呐片段着色器）或 `python tools/build_line_shaders.py medical`（医疗视口）。
 运行时由 [Qt GUI](https://doc.qt.io/qt-6.11/qtgui-index.html) 的 QShader、
 QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 读取已编译资源，不要求安装编译工具或新增 Python 依赖。

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""使用已安装的 PySide6 qsb 离线重建折线或回波的跨后端着色器包。"""
+"""使用已安装的 PySide6 qsb 离线重建跨后端着色器包。"""
 
 from pathlib import Path
 import argparse
@@ -13,9 +13,9 @@ from PySide6.QtGui import QShader
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("line", "echo", "sonar"), default="line", nargs="?")
+    parser.add_argument("name", choices=("line", "echo", "sonar", "medical"), default="line", nargs="?")
     name = parser.parse_args().name
-    folder = "charts" if name == "line" else "_instruments"
+    folder = {"line": "charts", "medical": "medical"}.get(name, "_instruments")
     directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit" / folder / "shaders"
     package = Path(PySide6.__file__).resolve().parent
     executable = "qsb.exe" if os.name == "nt" else "qsb"
@@ -26,7 +26,9 @@ def main() -> int:
     outputs = {}
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
-        for filename in (("sonar.frag",) if name == "sonar" else (f"{name}.vert", f"{name}.frag")):
+        groups = {"sonar": ("sonar.frag",),
+                  "medical": ("plane.vert", "plane.frag", "volume.frag", "mesh.vert", "mesh.frag")}
+        for filename in groups.get(name, (f"{name}.vert", f"{name}.frag")):
             source = directory / filename
             target = Path(temp) / f"{filename}.qsb"
             subprocess.run([str(tool), "--qt6", "-o", str(target), str(source)],
