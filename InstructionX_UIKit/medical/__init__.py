@@ -390,3 +390,11 @@ from .dicomweb import (
 __all__ += [
     "DicomPart", "read_dicomweb", "web_payload", "web_frame",
 ]
+
+from .hl7 import (
+    Hl7Field, Hl7Message, read_hl7,
+)
+
+__all__ += [
+    "Hl7Field", "Hl7Message", "read_hl7",
+]
