@@ -197,6 +197,7 @@ NAV = [
     ]),
     ("medical", "医疗数据可视化与HIS系统" + EXP_SUFFIX, [
         ("medical_waveform", "WaveformView 多通道生理波形", medical.page("medical_waveform")),
+        ("medical_ecg", "EcgView 十二导联心电图", medical.page("medical_ecg")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

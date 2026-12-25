@@ -146,7 +146,7 @@ def related(key: str) -> tuple[Topic, ...]:
 
 
 _RELATED = {
-    "medical_sources": ("medical_waveform", "i18n"),
+    "medical_sources": ("medical_ecg", "medical_waveform"),
     "medical_waveform": ("medical_sources", "i18n"),
     "tokens": ("icon_library", "i18n", "basic_widgets"),
     "i18n": ("empty", "text_area", "dialog"),
