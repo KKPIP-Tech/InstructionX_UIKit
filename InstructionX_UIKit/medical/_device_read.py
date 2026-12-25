@@ -20,10 +20,10 @@ def check(access, ref, model, cancel, *actions):
     return cancel
 
 
-def request(access, ref, cancel, operation, **fields):
+def request(access, ref, cancel, operation, *, isolated=False, **fields):
     selection = dict(operation=operation, source_id=ref.token.source_id, epoch=ref.token.epoch,
                      key=ref.key, revision=ref.revision, mapping=ref.mapping, parser=ref.parser, **fields)
-    result = access.session.read(selection, cancel=cancel)
+    result = access.session.read(selection, cancel=cancel, require_isolation=isolated)
     cancel.check()
     access.session.check()
     return result

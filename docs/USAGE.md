@@ -5710,3 +5710,16 @@ fields.set_inspection(result, generation=generation)
 ```
 
 没有读取器时可传入 `access=None`，只得到限制状态。宿主也可用 `fields.show_restriction("unsupported")` 报告不可用、用 `fields.revoke()` 撤销显示权，两者都使旧代次失效并清空关联预览。若只获摘要权限，适配器不会收到预览请求。
+
+#### 以宿主独立参考核验厂商已重建体
+
+宿主对当前来源提供 `ReconstructionReference`，包括设备、采集语法、重建修订、用途、层行列形状、几何、强度单位、独立 `VoxelReference` 以及坐标和强度的绝对误差上界。点索引使用列、行、层，值为实际标定读数。各容差均须由宿主给出。
+
+```python
+# 在宿主的有界工作池内运行。
+volume = read_reconstructed_volume(access, reference, cancel=cancel)
+# 宿主确认来源和授权有效后在界面线程装入。
+mpr.set_document(volume)
+```
+
+SDK 读取要求 `acquisition` 第 1 版、隔离注册与 `IsolatedReader`，同时核对 `read`、`view`、`volume`、`probe`、`geometry` 和 `statistics`。参考点不传给 SDK。若宿主已有合法取得的结果，可调用 `verify_reconstruction(access, reference, volume)`。重建体与采集对象须使用不同的对象键、相同的令牌、修订和解析映射，维度元数据须提供 `acquisition`、`source_key`、`reconstruction`、`purpose`、`plugin_version`、`device`（厂商命名空间、型号、固件、版次）与明确的 `quantitative=True`。只接受规则、标定完整且通过独立点和八角空间核对的体数据。宿主负责授权、隔离环境及标定参考的可信性。仅有摘要、预览或缺件时清空三平面。

@@ -187,7 +187,7 @@ class Session:
             raise MedicalError("revoked")
         self.cancel.check()
 
-    def _execute(self, operation, *args):
+    def _execute(self, operation, *args, isolated=False):
         if not self._mutex.acquire(blocking=False):
             raise MedicalError("busy")
         try:
@@ -196,6 +196,10 @@ class Session:
                 if self._adapter is None:
                     self._adapter = self._entry[2]()
                     self.check()
+                if isolated:
+                    from .isolation import IsolatedReader
+                    if not isinstance(self._adapter, IsolatedReader):
+                        raise MedicalError("isolation_required")
                 result = getattr(self._adapter, operation)(*args)
                 try:
                     self.check()
@@ -217,19 +221,21 @@ class Session:
             if self._closed:
                 self.close()
 
-    def read(self, selection=None, *, cancel=None):
+    def read(self, selection=None, *, cancel=None, require_isolation=False):
         """宿主在工作线程读取所需区间。"""
         if "read" not in self.manifest.capabilities:
             raise MedicalError("unsupported")
         self.check()
+        if require_isolation and not self.manifest.isolated:
+            raise MedicalError("isolation_required")
         active = self.cancel if cancel is None else _ReadDeadline(self.cancel, cancel)
         active.check()
-        return self._execute("read", self.source, frozen(selection), active)
+        return self._execute("read", self.source, frozen(selection), active, isolated=require_isolation)
 
-    def read_async(self, executor: Executor, selection=None, *, cancel=None):
+    def read_async(self, executor: Executor, selection=None, *, cancel=None, require_isolation=False):
         """使用宿主持有的有界工作池，返回可等待的 Future。"""
         self.check()
-        return executor.submit(self.read, frozen(selection), cancel=cancel)
+        return executor.submit(self.read, frozen(selection), cancel=cancel, require_isolation=require_isolation)
 
     def encode(self, document, profile):
         if "write" not in self.manifest.capabilities or profile not in self.manifest.editions:
