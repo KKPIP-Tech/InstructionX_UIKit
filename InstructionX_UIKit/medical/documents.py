@@ -205,6 +205,9 @@ class Mesh:
                 raise ValueError("mesh.source_vertices")
             object.__setattr__(self, "source_vertices", src)
         object.__setattr__(self, "materials", frozen(self.materials))
+        if (appearance := self.materials.get("appearance")) is not None:
+            from ._materials import validate
+            validate(self, appearance)
 
 
 @dataclass(frozen=True, slots=True)

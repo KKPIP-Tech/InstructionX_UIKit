@@ -5369,3 +5369,7 @@ if mapping.accepts(mesh, volume):
 #### OBJ 角点和量测
 
 同一个 OBJ 顶点可以在相邻面使用不同的 UV 或法向。显示用的索引指向独立角点，`mesh.source_vertices` 记录各自对应的零基源顶点编号。拾取点时返回 `source_vertex`，拾取三角面时返回 `source_face_vertices`。沿面路径按源顶点连通，未引用同一源顶点的重合坐标不自动焊接。缺少部分属性会设置 `materials["incomplete_uv"]` 或 `materials["incomplete_normals"]`。
+
+#### 授权的本地材质
+
+默认 `read_mesh(source, token)` 只读取几何及材质名称。显式传入 `materials=True` 才允许访问同包 MTL 和本地图像。宿主可用 `SourceSet({"model.obj": obj_bytes, "lib/color.mtl": mtl_bytes, "lib/color.png": png_bytes}, primary="model.obj")` 限定可读资源。贴图相对 MTL 解析，拒绝网络、绝对路径和父目录。支持 `newmtl`、`Kd`、`d` 或 `Tr`、无附加变换的 `map_Kd` 及 PNG、JPEG、BMP。默认不改原图方向。未实现光照模型和凹凸贴图等高级材质通道。缺件时检查 `mesh.materials.get("issues", ())`，其中 `blocked` 表示超出许可范围，`library`、`material`、`texture`、`uv` 分别表示材质库、定义、贴图、坐标缺失或无效。
