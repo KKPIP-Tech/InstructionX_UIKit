@@ -439,3 +439,11 @@ from .arch import (
 __all__ += [
     "ArchPath",
 ]
+
+from .dicom import (
+    EncapsulatedModel, read_encapsulated_model,
+)
+
+__all__ += [
+    "EncapsulatedModel", "read_encapsulated_model",
+]
