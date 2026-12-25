@@ -20,3 +20,13 @@ __all__ += [
     "BufferLease", "DocumentRef", "ClockMap", "Channel", "SignalBlock",
     "SignalWindow",
 ]
+
+from .documents import (
+    Geometry, FrameRef, Volume, Mesh, MeshPatch,
+    FieldTree, DisplayEvent, Annotation, Measurement,
+)
+
+__all__ += [
+    "Geometry", "FrameRef", "Volume", "Mesh", "MeshPatch",
+    "FieldTree", "DisplayEvent", "Annotation", "Measurement",
+]
