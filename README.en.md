@@ -38,7 +38,7 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **250 topics in 17 categories**. Search for `EXP` to find the two experimental categories. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
+The guide covers **251 topics in 17 categories**. Search for `EXP` to find the two experimental categories. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
@@ -171,7 +171,7 @@ InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`
 
 ## Acknowledgements
 
-ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The dental examples use original jaw scans and the DenPAR per-image tooth table on Zenodo. See the [papers, dataset citations and CC0 and CC BY 4.0 terms](THIRD-PARTY.md#medical-data).
+ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The dental examples use original jaw scans and the DenPAR per-image tooth table on Zenodo. HIS previews use MIMIC-IV Demo 2.2 on PhysioNet. See the [papers, dataset citations and CC0, CC BY 4.0 and ODbL 1.0 terms](THIRD-PARTY.md#medical-data).
 
 **This software uses the MiSans font.** [MiSans Global](https://hyperos.mi.com/font/zh/), the default UI font, was created by Xiaomi with Monotype and Hanyi. It is covered by [Xiaomi’s separate license](https://hyperos.mi.com/font/zh/download/). Include `InstructionX_UIKit/resources/uikit.rcc` when packaging your application and display `InstructionX_UIKit.MISANS_NOTICE` in its third-party notices. See the [font attribution notes](THIRD-PARTY.md#5-misans-global-字体).
 

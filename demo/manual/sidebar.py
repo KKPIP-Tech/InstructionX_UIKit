@@ -36,6 +36,7 @@ _ALIASES = {
     "medical_mesh": ("D02", "L04", "STL", "PLY", "OBJ", "网格", "口扫", "点云",),
     "medical_surface_measure": ("D03", "曲面距离", "表面路径", "锚点", "剖面", "口扫", "STL",),
     "medical_odontogram": ("D01", "FDI", "牙列", "牙面", "乳牙", "恒牙", "DenPAR",),
+    "medical_patient_banner": ("H01", "遮蔽", "就诊摘要", "MIMIC-IV",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

@@ -164,6 +164,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **使用范围**　牙位图按单片读取配套表中完整或部分可见的 FDI 编号，独立展示每条记录。空白位置不解释为缺牙。原表中无法识别、重复、上下颌冲突或侧别完全不符的记录保留行号并提示核对。牙面选择和镜像均属显示操作。界面不向原表写入。
 - **本地校验**　`DenPAR Radiographs Dataset.zip`，141,022,635 字节。发布方 MD5 为 `4fcecde6bfa4dc47daec83b1f7856c7f`。原包 CRC 核对后本地计算的 SHA-256 为 `b9edb55020f2cb971ba771b4cf5e4b65c4abb4df957310bd2eccc83d5a08b072`。仓库不包含数据、图像或派生表。
 
+### MIMIC-IV Clinical Database Demo
+
+- **论文**　Johnson A E W, Bulgarelli L, Shen L, et al. [MIMIC-IV, a freely accessible electronic health record dataset](https://doi.org/10.1038/s41597-022-01899-x). *Scientific Data* 10, 1 (2023).
+- **数据版本**　Johnson A, Bulgarelli L, Pollard T, Horng S, Celi L A, Mark R. [MIMIC-IV Clinical Database Demo v2.2](https://doi.org/10.13026/dp1f-ex47). PhysioNet (2023). [开放演示库目录](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)，[上游 MIMIC-IV v1.0](https://physionet.org/content/mimiciv/1.0/)。数据遵循 [ODbL 1.0](https://physionet.org/content/mimic-iv-demo/view-license/2.2/)。
+- **本地用途**　仅读取公开演示库，按发布方的 [SHA-256 清单](https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt) 比对原始文件。患者信息条用 `patients.csv.gz`、`admissions.csv.gz` 中的去标识显示字段。日期经过偏移，不从记录推断身份。仅进行本地筛选与排版，不分发原始库、查询结果或转换产物。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

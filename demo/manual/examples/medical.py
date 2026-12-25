@@ -1356,3 +1356,158 @@ def medical_odontogram(parent=None, *, root=None):
     result = _file_example(parent, Reader, load, apply, prompt="打开 DenPAR 原包", sample=_denpar(root))
     apply(result.view, None)
     return result
+
+
+def _mimic(root=None, *, tables=("patients", "admissions")):
+    """仅对指定的 PhysioNet 公开演示表核对原始压缩文件摘要。"""
+    from pathlib import Path
+    from InstructionX_UIKit.medical import SourceSet
+
+    directory = "data/medical/mimic-iv-demo/2.2/hosp"
+    folder = (Path.cwd() if root is None else Path(root)).resolve() / directory
+    names = tuple(k+".csv.gz" for k in tables)
+
+    def source(cancel):
+        docs = {}
+        for name in names:
+            cancel.check()
+            path = folder/name
+            if path.resolve(strict=True) != path or path.stat().st_size > 3 << 20:
+                raise ValueError("文件不符")
+            with path.open("rb") as stream:
+                docs[name] = stream.read((3 << 20)+1)
+        return SourceSet(docs)
+
+    return dict(key="mimic-demo", path=folder/names[0], load=source, name="、".join(names),
+                directory=directory, url="https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files",
+                caption="Johnson 等，Scientific Data (2023)  ·  PhysioNet MIMIC-IV Demo 2.2  ·  ODbL 1.0")
+
+
+def _hospital_rows(source, key, cancel):
+    """只读经过原始文件摘要验证的演示表，不读取开放目录中的无关文件。"""
+    import csv
+    import gzip
+    from hashlib import sha256
+    from io import BytesIO, TextIOWrapper
+
+    hashes = {
+        "patients": "59dcc6cd8450ddf03ad32cc7d76e41caa4c9633541715987f590c74835cf6fae",
+        "admissions": "910b9f160ffdf1e08ea673585393f347c773ccc87d66875c627584a903ae8493",
+        "transfers": "41151539886d12d57159b65ffe4d7df5a7ef8ceb7cd113ea9a56fbfbfd78a87c",
+        "labevents": "d51a4cf1ea63245abe7d544b0d50a928e9ee2ec5eb9a5ce85500aed0bd6c6dfc",
+        "d_labitems": "72ea5f020469fd24543bd98ab3bd0a4f645a5a4b7802d9d52af20d736f9d76db",
+    }
+    name = key+".csv.gz"
+    if source.size(name) > 3 << 20:
+        raise ValueError("文件大小异常")
+    data = source.read(name, cancel=cancel)
+    if sha256(data).hexdigest() != hashes[key]:
+        raise ValueError("版本不符")
+    with gzip.GzipFile(fileobj=BytesIO(data)) as compressed:
+        with TextIOWrapper(compressed, encoding="utf8", newline="") as stream:
+            for row in csv.DictReader(stream):
+                cancel.check()
+                yield row
+
+
+def medical_patient_banner(parent=None, *, root=None):
+    """用去标识的公开入院记录对照展开、紧凑、窄屏和遮蔽显示。
+
+    切换就诊行，观察四个实例同步更新。点击遮蔽按钮同时遮蔽全部字段，再次点击可返回对照模式。
+
+    只在本地读取 PhysioNet 演示库中的指定两张表，日期采用发布方偏移后的值。不推断姓名、出生日期或临床提示。
+    """
+    from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QWidget, QScrollArea, QLabel
+    from InstructionX_UIKit.components import Button, SpinBox
+    from InstructionX_UIKit.medical import DocumentRef, DisplayEvent, PatientBanner
+    from InstructionX_UIKit.theme import T, set_font
+
+    class Cases(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.entries = ()
+            self.mask = Button("全部遮蔽", parent=self)
+            self.mask.setCheckable(True)
+            self.mask.toggled.connect(self.render_mask)
+            self.index = SpinBox(parent=self)
+            self.index.setAccessibleName("公开就诊记录行号")
+            self.index.valueChanged.connect(self.render_row)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            nav = QHBoxLayout()
+            nav.addWidget(QLabel("就诊记录", self))
+            nav.addWidget(self.index)
+            nav.addStretch()
+            nav.addWidget(self.mask)
+            body.addLayout(nav)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.NoFrame)
+            frame = QWidget(scroll)
+            content = QVBoxLayout(frame)
+            content.setContentsMargins(0, 0, 0, 0)
+            content.setSpacing(T("layout.gutter"))
+            self.banners = []
+            self.pair = QHBoxLayout()
+            for i, title in enumerate(("展开", "紧凑", "窄屏", "窄屏 · 隐私遮蔽")):
+                panel = QWidget(frame)
+                inner = QVBoxLayout(panel)
+                inner.setContentsMargins(0, 0, 0, 0)
+                inner.setSpacing(T("layout.inline.gap"))
+                text = QLabel(title, panel)
+                set_font(text, "md", "semibold")
+                inner.addWidget(text)
+                widget = PatientBanner(panel, compact=i == 1, masked=i == 3)
+                self.banners.append(widget)
+                inner.addWidget(widget)
+                if i < 2:
+                    content.addWidget(panel)
+                else:
+                    self.pair.addWidget(panel)
+            content.addLayout(self.pair)
+            content.addStretch()
+            scroll.setWidget(frame)
+            body.addWidget(scroll, 1)
+
+        def resizeEvent(self, event):
+            from PySide6.QtWidgets import QBoxLayout
+            self.pair.setDirection(QBoxLayout.LeftToRight if self.width() >= 660 else QBoxLayout.TopToBottom)
+            super().resizeEvent(event)
+
+        def render_mask(self, enabled):
+            self.mask.setText("返回对照" if enabled else "全部遮蔽")
+            for widget in self.banners[:3]:
+                widget.set_masked(enabled)
+
+        def render_row(self):
+            for widget in self.banners:
+                widget.set_document(self.entries[self.index.value()-1] if self.entries else None)
+
+    def load(source, token, cancel):
+        ids = {r["subject_id"]:r["gender"] for r in _hospital_rows(source, "patients", cancel)}
+        items = []
+        for i, row in enumerate(_hospital_rows(source, "admissions", cancel)):
+            identity = row["subject_id"]
+            slots = [dict(key="subject", label="去标识编号", kind="identity", value=identity),
+                     dict(key="sex", label="性别字段", value=ids[identity], kind="detail"),
+                     dict(key="visit", label="就诊编号", value=row["hadm_id"]),
+                     dict(key="start", label="入院日期（已偏移）", value=row["admittime"][:10]),
+                     dict(key="type", label="入院方式", value=row["admission_type"], kind="flag"),
+                     dict(key="origin", label="入院来源", value=row["admission_location"], kind="note")]
+            items.append(DisplayEvent(DocumentRef(token, f"row-{i}"), dict(fields=slots)))
+        return tuple(items)
+
+    def apply(view, entries):
+        view.entries = entries or ()
+        view.index.setEnabled(bool(entries))
+        view.mask.setEnabled(bool(entries))
+        view.index.setRange(1, len(view.entries) or 1)
+        view.render_row()
+        if entries:
+            return f"{len(entries)} 条去标识就诊记录，日期已偏移。"
+
+    example = _file_example(parent, Cases, load, apply, directory=True, prompt="打开 hosp 目录",
+                            sample=_mimic(root))
+    apply(example.view, None)
+    return example

@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、250 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、251 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5172,3 +5172,11 @@ layer.import_json(payload)
 `set_view(dentition="mixed", mirrored=True, numbering="source")` 可以切换混合牙列、镜像和原码。按住 Ctrl 多选，Shift 拖动框选，按数字 1 至 5 选择上、右、下、左、中央牙面。M 和 D 为近中、远中，F 或 B 为唇颊侧，P 或 L 为腭舌侧，I 或 O 为切缘或咬合面。`teeth_selected` 保留来源修订及每颗牙原编号。宿主用 `set_selection()` 按 FDI 键定位，同源更新用 `update_teeth()`。
 
 下载 [DenPAR 原始包](https://zenodo.org/records/16645076)，置于 `data/medical/denpar/v1/`，保留文件名和压缩格式。Demo 按原表行切换，不跨片合并，核验条件及文献见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### 患者信息条（EXP）
+
+创建 `PatientBanner(masked=True)`，以 `set_document(DisplayEvent(ref, {"fields": slots}))` 安装完整摘要。每个槽位须有非敏感稳定键 `key` 和已获准显示的 `value`。另可传字段标题 `label`、类型 `kind`（identity、field、detail、flag、note）、标记色 `tone` 和专用遮蔽文字 `masked`。不得在键、标题、替代文案或引用中放入身份值。宽度不足时按字段换行，布局应尊重 `heightForWidth()`。
+
+`set_masked(True)` 同时遮蔽所有槽位和辅助说明，禁止从组件复制。未遮蔽时也要显式 `set_copy_enabled(True)` 才允许 Ctrl 加 C。左右键选择字段，回车发出仅含键和来源引用的 `field_activated`。组件不清理系统剪贴板中的既有内容，也不替代宿主的权限边界。切源用完整事件，修订用 `apply_event()`。过期、掉线或跳号时清空可见字段，等待宿主提供完整快照。
+
+[PhysioNet 公开演示库](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)的 `patients.csv.gz` 和 `admissions.csv.gz` 放入 `data/medical/mimic-iv-demo/2.2/hosp/` 后可对照四种显示方式。文献和许可见[第三方说明](../THIRD-PARTY.md#medical-data)。
