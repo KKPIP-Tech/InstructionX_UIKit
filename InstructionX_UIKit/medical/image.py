@@ -52,7 +52,7 @@ class ImageViewport(ActionView):
         self._flip = (False, False)
         self._offset = QPointF()
         self._layers = []
-        self._axis = None
+        self._axis = self._markup = None
         self._caption = True
         self._slider = QRectF()
 
@@ -262,6 +262,8 @@ class ImageViewport(ActionView):
 
     def image_rect(self):
         """当前有效的绘图区，逻辑像素。"""
+        if self._markup is not None and self._markup.visible and self._markup._panel:
+            return self._markup._region()
         room = 46 if self._controls and self.height() >= 138 else 0
         return QRectF(0, room, self.width(), self.height()-room*2)
 
@@ -348,7 +350,9 @@ class ImageViewport(ActionView):
                     self._draw_measure(p)
                 if self._probe:
                     self._draw_probe(p, rect)
-        if rect.top():
+        if self._markup is not None and self._markup.visible and self._markup._panel:
+            self._markup._chrome(p, rect)
+        elif rect.top():
             self._bars(p, rect)
 
     def _captions(self, p, rect):
@@ -364,6 +368,8 @@ class ImageViewport(ActionView):
         right = rect.right()-w-15
         if self.frame_count > 1:
             label(p, QRectF(right, top, w, 22), self._counter(), "medical.caption", "sm", align=_RIGHT)
+        if self._markup and self._markup.visible and self._markup._panel:
+            return
         if rect.height() > 190:
             h, cols = f.pixels.shape[:2]
             size = f"{cols} × {h}"
@@ -627,6 +633,8 @@ class ImageViewport(ActionView):
             super().mouseReleaseEvent(event)
 
     def wheelEvent(self, event):
+        if self._layer_event("wheel", event):
+            return
         if self.frame_count:
             delta = event.angleDelta().y() or event.pixelDelta().y()
             if event.modifiers() & Qt.ControlModifier or self.frame_count == 1:

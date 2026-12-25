@@ -29,6 +29,7 @@ _ALIASES = {
     "medical_image": ("I01", "医学影像", "调窗", "探针",),
     "medical_orientation": ("A02", "镜像", "标尺", "方向",),
     "medical_window_level": ("I03", "窗宽", "窗位", "灰阶", "直方图",),
+    "medical_annotations": ("A03", "ROI", "标注", "测距", "角度", "椭圆",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

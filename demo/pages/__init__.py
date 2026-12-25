@@ -204,6 +204,7 @@ NAV = [
         ("medical_image", "ImageViewport 医学影像视口", medical.page("medical_image")),
         ("medical_orientation", "OrientationLayer 方向与标尺层", medical.page("medical_orientation")),
         ("medical_window_level", "WindowLevelEditor 窗宽窗位编辑器", medical.page("medical_window_level")),
+        ("medical_annotations", "AnnotationLayer 标注与二维测量层", medical.page("medical_annotations")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

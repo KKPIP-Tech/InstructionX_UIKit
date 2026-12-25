@@ -164,3 +164,23 @@ NOTES["WindowLevelEditor"] = {
     **VIEW,
     "window_changed": "提供窗中心、宽度、光度反相、预设键、合法域与单位。清空后发送 None。",
 }
+
+NOTES["AnnotationLayer"] = {
+    **VIEW,
+    "annotations_changed": "发送增删、编辑、换帧或历史动作及来源修订和测量信息。",
+    "selection_changed": "送出新的选择键，取消时为 None。",
+    "statistics_ready": "版本核对通过后报告有效数量、标定值统计和单位。",
+    "text_requested": "请求宿主输入注记，返回时应重新核对来源和编辑权。",
+    "edit_rejected": "手势无法形成有效图元或没有权限时报告稳定错误码。",
+}
+
+FIELDS["Annotation"] = {
+    "ref": "精确绑定的数据源、代次、对象与修订。",
+    "key": "图元稳定键。",
+    "kind": "点、线、角、区域等几何语义。",
+    "anchors": "绑定到源空间的锚点序列。",
+    "space": "锚点使用的坐标系及原点约定。",
+    "revision": "图元自身的编辑版本。",
+    "metadata": "标定、输入文字、锁定状态和迁移记录等只读信息。",
+    "schema": "结构主版本，不接受未识别版本。",
+}
