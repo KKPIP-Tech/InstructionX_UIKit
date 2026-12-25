@@ -296,3 +296,18 @@ NOTES["CallTile"] = {
     "action_requested": "只请求动作，附来源引用和观测版本，等待宿主提供新状态。",
     "snapshot_requested": "失联、跳号和过期时请求全量快照。",
 }
+
+NOTES["FrameNavigator"] = {
+    **VIEW,
+    "frame_requested": "请求宿主按 ticket、源引用、零基索引、帧号和定位方式取得完整影像。",
+    "cursor_changed": "报告游标位置、真实时基标志及缺口。当前显示帧应以宿主确认为准。",
+    "loop_changed": "报告首末源帧号与是否启用区间循环。",
+    "playback_changed": "切换回放、冻结或返回实时后报告状态。"
+}
+
+FIELDS["FramePoint"] = {
+    "ref": "唯一标识来源代次、源帧和修订。",
+    "number": "按来源定义的严格递增编号，缺失时保留原编号。",
+    "timestamp_ns": "源时间戳，未知时留空。",
+    "duration_ns": "当前帧持续的有效纳秒数，可用于保留真实时间缺口。",
+}

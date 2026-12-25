@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "FrameNavigator": "navigator",
     "CallTile": "call_tile",
     "PatientBanner": "patient_banner",
     "Odontogram": "odontogram",

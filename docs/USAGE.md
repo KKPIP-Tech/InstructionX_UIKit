@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、252 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、253 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5198,3 +5198,9 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 #### 帧号与有效区间
 
 `medical.FramePoint(ref, number, timestamp_ns=None, duration_ns=None)` 只保存一个源帧的引用和位置。帧号严格递增，缺帧保留原编号。可用纳秒持续长度标出每帧有效区间。没有完整时间戳时使用帧序号，不把像素间距、空间层号或外部设备的刷新率当作采集时钟。
+
+#### FrameNavigator 帧与时间轴
+
+将同一来源的 `FramePoint` 序列交给 `set_document(points)`，监听 `frame_requested`，以事件里的引用和序号取帧。宿主显示影像后调用 `present_frame(event["ticket"], frame.ref)`，读取失败时传入 `None`。已知显示帧时可在初始化传入 `current=帧号`。调用 `set_thumbnail(ref, image)` 补充缩略图，缩放只影响缩略条。游标进入缺口时没有新的影像请求，`state()["displayed"]` 仍报告最后确认帧。
+
+按左右键逐帧，Shift 加速，Home 和 End 到达两端。I 和 O 或拖动两端把手设置循环首尾，L 切换循环，空格播放或暂停。设置 `live=True` 后在界面线程调用 `append_frames`。冻结帧及其标注由宿主保存，`follow_latest()` 请求最新完整帧。图像渲染和实际显示延迟应单独记录。用法页读取 [OpenNeuro 的三组回波](https://openneuro.org/datasets/ds006926/versions/1.0.0)，文件名见[第三方说明](../THIRD-PARTY.md#medical-data)。
