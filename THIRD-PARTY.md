@@ -157,6 +157,13 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **使用范围**　原包说明称有 531 个 DICOM 文件。经校验的压缩包实际包含 529 张 `.dcm` 切片、一个 `.avol`、一个 `.xml` 和说明文件。Demo 仅读取全部 529 张 DICOM 切片，按物理位置排序，层间距均为 0.5 mm。未补层、未改写原文件。调窗、重建和体绘制均为显示操作，方向按扫描坐标解释。
 - **完整性**　原文件 `RMNH.PISC.34025 Halaelurus boesemani.zip`，143,137,417 字节。发布方 MD5 为 `2f75bd23b5b8d2cd6ec9df5f5a7b3b5d`。本地核验原包后计算的 SHA-256 为 `82adfbdb734e0549175951ebd9df0d4c3d4e027ca10d6356582184e7379031f2`。
 
+### DenPAR 单张牙片及牙位表
+
+- **论文**　Rasnayaka S, Leuke Bandara D, Jayasundara A, et al. [DenPAR: Annotated Intra-Oral Periapical Radiographs Dataset for Machine Learning](https://doi.org/10.1038/s41597-025-05906-9). *Scientific Data* 12, 1615 (2025).
+- **来源**　Rasnayaka 等，[Zenodo 记录 16645076](https://zenodo.org/records/16645076)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。使用时须注明作者、出处、许可和改动。牙位编号转换参见 [ADA 编号说明](https://www.ada.org/resources/ada-library/oral-health-topics/forensic-dentistry-and-anthropology)和 [Universal 编号体系](https://www.ada.org/-/media/project/ada-organization/ada/ada-org/files/publications/cdt/universal_tooth_designation_system_valueset_2.pdf)。
+- **使用范围**　牙位图按单片读取配套表中完整或部分可见的 FDI 编号，独立展示每条记录。空白位置不解释为缺牙。原表中无法识别、重复、上下颌冲突或侧别完全不符的记录保留行号并提示核对。牙面选择和镜像均属显示操作。界面不向原表写入。
+- **本地校验**　`DenPAR Radiographs Dataset.zip`，141,022,635 字节。发布方 MD5 为 `4fcecde6bfa4dc47daec83b1f7856c7f`。原包 CRC 核对后本地计算的 SHA-256 为 `b9edb55020f2cb971ba771b4cf5e4b65c4abb4df957310bd2eccc83d5a08b072`。仓库不包含数据、图像或派生表。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
