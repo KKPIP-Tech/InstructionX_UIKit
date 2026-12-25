@@ -5319,3 +5319,7 @@ if mapping.accepts(mesh, volume):
 #### SegmentationLayer 分割与轮廓
 
 `medical.SegmentationLayer(view)` 可挂在 ImageViewport、MprView 或 VolumeView。调用 `set_document(mask, mapping, colors=palette)` 将源图毫米世界坐标映射到分割世界坐标。若宿主已逐像素核实二维掩膜，可用 `pixel_reference=frame.ref` 绑定同向同尺寸原帧并省略空间映射，此绑定不授予物理测量。分数按原始上限显示，最多 128 个活动分段。`set_display("both", opacity=.43)` 同时显示填充和轮廓。`select_segment` 独立于 `set_segment_visible`，`set_brush("paint", diameter=36)` 用原网格的最近邻标签编辑。三维视口只投影显示，不沿不确定深度落笔。跨视口共享 `MaskEdits` 时，将某层的 `mask_patch_created` 接到其他层的 `refresh`。
+
+#### LandmarkPair 毫米坐标与残差
+
+`medical.LandmarkPair(key, left, right, revision=0)` 保存两侧各自空间的毫米坐标。`pair.residual(a, b, mapping)` 用一次正向变换计算右侧实测位置减预测位置，返回 `predicted`、`vector` 和真实距离 `distance`。点对缺失一侧、变换丢失或来源修订不匹配时返回 `None`。`pair.update(side, point, expected=pair.revision)` 返回新修订。

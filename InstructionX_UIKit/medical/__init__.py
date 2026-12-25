@@ -274,3 +274,11 @@ from .mask_edit import (
 __all__ += [
     "MaskPatch", "MaskEdits",
 ]
+
+from .landmarks import (
+    LandmarkPair,
+)
+
+__all__ += [
+    "LandmarkPair",
+]
