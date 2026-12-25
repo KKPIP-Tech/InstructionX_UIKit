@@ -56,7 +56,6 @@ def medical_sources(parent=None, *, root=None):
             self.chart = None
             self.signal = None
             self.state = self.line("")
-            self.line("Wagner 等，Scientific Data 7, 154 (2020)  ·  PhysioNet  ·  CC BY 4.0")
             self.line("从 Files 下载 00001_hr.hea 和 00001_hr.dat，保留文件名。", "lg", role="primary")
             self.line("本地目录  ·  " + directory)
 
@@ -314,7 +313,6 @@ def _ct_samples(root=None):
                            prefix="RMNH.PISC.34025 Halaelurus boesemani/", instance=(479, 573))
 
     shark = dict(key="shark", path=path, load=source, directory=directory, name=name, title="鲨鱼全身 CT",
-                 caption="Kamminga 等，Scientific Data (2017)  ·  标本 RMNH.PISC.34025  ·  Figshare  ·  CC0",
                  url="https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438")
     return shark, _imsure(root)
 
@@ -388,7 +386,6 @@ def _imsure(root=None):
                            prefix="Anisotropic Phantom/DICOM/IMAGE/")
 
     return dict(key="imsure", path=path, load=source, directory=directory, name=name, title="ImSURE 体模",
-                caption="Bettinelli 等，Scientific Data (2022)  ·  Figshare  ·  CC BY 4.0",
                 url="https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222")
 
 
@@ -456,11 +453,8 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             self.sample = next((s for s in self.samples if s and s["path"].is_file()), self.samples[0])
             self.pending_example = bool(sample)
             if sample:
-                from PySide6.QtWidgets import QGridLayout
-                source = self.source_row = QGridLayout()
+                source = QHBoxLayout()
                 source.setSpacing(T("layout.inline.gap"))
-                self.compact_source = True
-                source.setColumnStretch(1, 1)
                 if len(self.samples) > 1:
                     from InstructionX_UIKit.components import ComboBox
                     self.picker = ComboBox(parent=self)
@@ -468,36 +462,18 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                     self.picker.addItems([item["title"] for item in self.samples])
                     self.picker.setCurrentIndex(self.samples.index(self.sample))
                     self.picker.currentIndexChanged.connect(self.select_sample)
-                    source.addWidget(self.picker, 0, 0)
-                caption = self.caption = QLabel(self.sample["caption"], self)
-                caption.setWordWrap(True)
-                caption.setTextFormat(Qt.PlainText)
-                caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
-                set_font(caption, "sm")
-                set_property(caption, "role", "secondary")
-                source.addWidget(caption, 1, 0, 1, 4)
-                for col, text, handle in ((2, "下载页", self.visit), (3, "读取示例", self.example)):
+                    source.addWidget(self.picker)
+                source.addStretch()
+                for text, handle in (("下载页", self.visit), ("读取示例", self.example)):
                     button = Button(text, parent=self)
                     button.clicked.connect(handle)
-                    source.addWidget(button, 0, col)
+                    source.addWidget(button)
                 body.addLayout(source)
             self.resize(940, 564)
-
-        def resizeEvent(self, event):
-            super().resizeEvent(event)
-            narrow = event.size().width() < T("breakpoint.md")
-            if hasattr(self, "source_row") and narrow != self.compact_source:
-                self.compact_source = narrow
-                self.source_row.removeWidget(self.caption)
-                if narrow:
-                    self.source_row.addWidget(self.caption, 1, 0, 1, 4)
-                else:
-                    self.source_row.addWidget(self.caption, 0, 1)
 
         def select_sample(self, index):
             if 0 <= index < len(self.samples):
                 self.sample = self.samples[index]
-                self.caption.setText(self.sample["caption"])
                 self.example()
 
         def visit(self):
@@ -1217,7 +1193,6 @@ def _tanner(root=None):
 
     return dict(key="tanner", path=folder / "3485_OnyxCeph3_Export_OK.stl", load=source,
                 directory=directory, name="Sirona/T0 下原始 OK、UK 两份 STL",
-                caption="Filippon 等，Oral (2024)  ·  Tanner 等，Zenodo v1.0  ·  CC BY 4.0",
                 url="https://zenodo.org/records/11280343")
 
 
@@ -1302,7 +1277,6 @@ def _denpar(root=None):
         return SourceSet.local(path)
 
     return dict(key="denpar", path=path, load=source, directory=directory, name=name,
-                caption="Rasnayaka 等，Scientific Data (2025)  ·  DenPAR  ·  Zenodo  ·  CC BY 4.0",
                 url="https://zenodo.org/records/16645076")
 
 
@@ -1469,8 +1443,7 @@ def _mimic(root=None, *, tables=("patients", "admissions")):
         return SourceSet(docs)
 
     return dict(key="mimic-demo", path=folder/names[0], load=source, name="、".join(names),
-                directory=directory, url="https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files",
-                caption="Johnson 等，Scientific Data (2023)  ·  PhysioNet MIMIC-IV Demo 2.2  ·  ODbL 1.0")
+                directory=directory, url="https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files")
 
 
 def _hospital_rows(source, key, cancel):
@@ -1962,8 +1935,7 @@ def _edlow_movie(root=None):
 
     return dict(key="edlow-video", path=path, load=Movie, verify=verify, movie=movie, directory=directory,
                 name=name, count=count, index_sha=index_sha, title="高清轴位视频",
-                caption="Edlow 等，Scientific Data (2019)  ·  Dryad  ·  CC0",
-                hint="放入论文原视频后运行 tools/prepare_medical_movie.py，详见第三方说明。",
+                hint="放入原始视频后运行 tools/prepare_medical_movie.py，详见第三方说明。",
                 url="https://zenodo.org/records/5132897")
 
 
@@ -2008,7 +1980,6 @@ def _mesoscale(root=None):
 
     return dict(key="ds007418", path=folder/(keys[-1]+".nii.gz"), load=source, directory=directory,
                 name="10.5 T 四组原始幅度 .nii.gz 和 .json", title="0.5 mm · 四回波",
-                caption="Liu 等，Magn Reson Med (2026)  ·  OpenNeuro ds007418 1.0.5  ·  CC0",
                 url="https://openneuro.org/datasets/ds007418/versions/1.0.5")
 
 
@@ -2046,7 +2017,6 @@ def _openneuro(root=None):
 
     return dict(key="ds006926", title="静息态 · 200 帧", path=folder/(keys[0]+".nii.gz"), load=source, directory=directory,
                 name="静息态 3 组回波的 .nii.gz 与 .json",
-                caption="Mikl 等，Scientific Data (2026)  ·  OpenNeuro ds006926 1.0.0  ·  CC0",
                 url="https://openneuro.org/datasets/ds006926/versions/1.0.0")
 
 
@@ -3283,7 +3253,6 @@ def medical_report(parent=None, *, root=None):
             return f"{len(report.items)} 个内容项  ·  {len(report.groups)} 个测量组  ·  仅供查看"
 
     source = dict(key="qin-t2", load=sample, path=folder/"sr-00.dcm",
-                  caption="Fedorov 等，Scientific Data (2018)  ·  TCIA QIN  ·  CC BY 4.0",
                   url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
                   hint="可从下载页获取 T2、SEG 和 SR。目录及校验方法见第三方说明。")
     return _file_example(parent, Panel, load, Panel.apply, directory=True,
@@ -3404,12 +3373,9 @@ def medical_dental_grid(parent=None, *, root=None):
 
     both = (pan/"v60.png").is_file()
     source = _denpar(root)
-    if both:
-        source["caption"] = "Rasnayaka 等，DenPAR (2025)  ·  Mureșanu 等，全景片 (2024)  ·  CC BY 4.0"
     wide_sample = dict(title="全景片原图", key="panoramic", path=pan/"v60.png", load=panoramic,
-                       caption="Mureșanu 等，Diagnostics (2024)  ·  Zenodo 15487430  ·  CC BY 4.0",
                        url="https://zenodo.org/records/15487430",
-                       hint="原片置于 data/medical/panoramic/15487430/。详见第三方来源。")
+                       hint="原片置于 data/medical/panoramic/15487430/。")
     return _file_example(parent, DentalFilmGrid, load, apply, directory=True, prompt="选择投照片目录",
                          sample=(dict(source, title="口内片与全景片" if both else "口内片"), wide_sample))
 
@@ -3440,12 +3406,10 @@ def _wave_sources(parent, root, *, measure):
         return SourceSet({path.name:raw})
 
     eeg = dict(key="eegmmi", title="脑电 EDF+", path=path, name=path.name, directory=directory, load=research,
-               caption="Schalk 等，IEEE TBME (2004)  ·  EEGMMIDB v1.0.0  ·  ODC-By",
                url="https://physionet.org/content/eegmmidb/1.0.0/S001/#files")
     folder = "data/medical/ptb-xl/1.0.3"
     ecg = dict(key="ptb-xl", title="心电 WFDB", path=base/folder/"00001_hr.hea",
                name="00001_hr.hea 和 00001_hr.dat", directory=folder, load=lambda _: _local_record(root),
-               caption="Wagner 等，Scientific Data (2020)  ·  PTB-XL 1.0.3  ·  CC BY 4.0",
                url="https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files")
 
     def load(source, token, cancel):
@@ -3567,11 +3531,10 @@ def medical_electrodes(parent=None, *, root=None):
         return SourceSet({layout.name: verified(layout, 4217, code, cancel)})
 
     samples = (dict(key="xp1", title="19 点阻抗", path=path, directory=folder, name=path.name,
-                    load=original, caption="Lioi 等，Scientific Data (2020)  ·  OpenNeuro ds002336  ·  CC0",
+                    load=original,
                     url="https://openneuro.org/datasets/ds002336/versions/2.0.2"),
                dict(key="als", title="128 点实测", path=layout, directory=other,
                     name=layout.name + " 和 " + axes.name, load=locations,
-                    caption="Gramann 等，Scientific Reports (2021)  ·  OpenNeuro ds004460  ·  CC0",
                     url="https://openneuro.org/datasets/ds004460/versions/1.1.0"))
 
     def load(source, token, cancel):
@@ -3727,7 +3690,6 @@ def medical_metric(parent=None, *, root=None):
         return SourceSet({path.name:raw})
 
     sample = dict(key="bidmc", title="监护读数", path=path, directory=folder, name=path.name, load=original,
-                  caption="Pimentel 等，IEEE TBME  ·  PhysioNet BIDMC v1.0.0  ·  ODC-By",
                   url="https://physionet.org/content/bidmc/1.0.0/bidmc_csv/#files")
 
     def load(source, token, cancel):
@@ -4550,7 +4512,6 @@ def medical_web_parts(parent=None, *, root=None):
         return "论文 MR 实例，Demo 模拟乱序取回和存储回执，未发送请求。" if current else f"{len(parts)} 个本地查询结果"
 
     sample_data = dict(key="qin-t2", load=sample, path=folder/"sr-00.dcm",
-                       caption="Fedorov 等，Scientific Data (2018)  ·  TCIA QIN  ·  CC BY 4.0",
                        url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
                        hint="可从发布方获取 T2、SEG 和 SR 文件。目录和校验方法见第三方说明。")
     return _file_example(parent, DicomWebPartsView, load, apply, prompt="选择查询 JSON", sample=sample_data)
@@ -4787,7 +4748,6 @@ def medical_vendor(parent=None, *,root=None):
         return f"{len(data.rows)} 个字段，映射规则由 Demo 定义，未授权复制。"
 
     sample=dict(key="bidmc",load=original,path=path,directory=directory,name=path.name,
-                caption="Pimentel 等，IEEE TBME  ·  PhysioNet BIDMC v1.0.0  ·  ODC-By",
                 url="https://physionet.org/content/bidmc/1.0.0/bidmc_csv/#files")
     page=_file_example(parent,VendorFieldView,load,apply,prompt="打开同格式 CSV",sample=sample)
     cancel_button=Button("撤销",parent=page)
