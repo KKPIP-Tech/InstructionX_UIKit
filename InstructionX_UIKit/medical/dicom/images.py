@@ -13,6 +13,7 @@ from ..models import DocumentRef
 from ..source import CancelToken, MedicalError
 from .dataset import Dataset, _NATIVE, is_dicom, read_dicom
 from ._encapsulated import RLE, decode
+from .cine import regions, timing
 
 
 def _vector(data, tag, length):
@@ -45,6 +46,8 @@ def _functional(doc, index, tag):
 
 def frame_geometry(doc: Dataset, index=0):
     """以零基列、行中心映射到 LPS。缺少方向时只保留局部标尺。"""
+    if 0x00186011 in doc.elements:
+        return Geometry()
     spacing = _vector(_functional(doc, index, 0x00289110), 0x00280030, 2)
     direction = _vector(_functional(doc, index, 0x00209116), 0x00200037, 6)
     position = _vector(_functional(doc, index, 0x00209113), 0x00200032, 3)
@@ -190,13 +193,16 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
         raise MedicalError("dicom.instance")
     ref = DocumentRef(token, instance, revision, "DICOM", fields=(index+1,))
     lossy = _unverified(doc)
+    times = timing(doc, n)
+    timestamp, duration = times[index] if times else (None, None)
     dims = dict(transfer=doc.syntax, lossy=lossy, quantitative=not lossy,
+                duration_ns=duration, regions=regions(doc, w, h),
                 original_photometric=photo, frame=index+1, frames=n, modality=doc.value(0x00080060, ""),
                 reference=doc.value(0x00200052, ""), series=doc.value(0x0020000E, ""),
                 voi=transform.value(0x00281056, "LINEAR"))
     cancel.check()
     return FrameRef(ref, pixels, frame_geometry(doc, index), dims, stored, "RGB" if color else photo, slope or 1.,
-                    intercept or 0., unit, valid=valid, window=window)
+                    intercept or 0., unit, timestamp_ns=timestamp, valid=valid, window=window)
 
 
 @dataclass(frozen=True, slots=True)

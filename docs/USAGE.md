@@ -5262,3 +5262,9 @@ frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
 #### DICOM JPEG-LS
 
 传输语法 .80 和 .81 支持同网格的灰阶与 RGB。识别逐分量、逐行与逐样本交织，核查预设阈值、重启边界和 NEAR。无损声明不得包含非零误差参数。近无损帧按受限用途显示。拒绝未实现的色彩变换、映射表和点变换。
+
+#### 超声多帧与区域标尺
+
+用 `cine_points(doc, token)` 读取索引并交给 `FrameNavigator.set_document`，界面需要图像时使用同一来源调用 `read_dicom_frame`。从指针明确指定的帧时间或时间增量向量和延迟构建纳秒时基，缺失或矛盾时仅保留一基帧号。持续时间未知时不以推荐播放速度代替采集时间。
+
+区域序列保存在 `frame.dimensions["regions"]`。通过 `frame.measurement_geometry(anchors)` 取得测量几何。只有顶点外接框完全落在单一二维标定区域且两轴均为厘米时才换算毫米。跨区、方向单位不合、标定不明或重叠时只返回像素域。方向标签和标尺不会将局部标定扩展到整幅影像。

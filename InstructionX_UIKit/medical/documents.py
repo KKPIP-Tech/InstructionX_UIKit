@@ -89,6 +89,32 @@ class FrameRef:
         object.__setattr__(self, "pixels", a)
         object.__setattr__(self, "dimensions", frozen(self.dimensions))
 
+    def measurement_geometry(self, anchors):
+        """仅当所有源坐标都在一个明确空间区域中，才应用该区域的毫米标定。"""
+        zones = self.dimensions.get("regions")
+        if not zones:
+            return self.geometry
+        pts = np.asarray(anchors, dtype=float)
+        if pts.ndim != 2 or not len(pts) or pts.shape[1] != 2 or not np.isfinite(pts).all():
+            return Geometry()
+        left, top = pts.min(axis=0)
+        right, bottom = pts.max(axis=0)
+        match = None
+        for zone in zones:
+            x0, y0, x1, y1 = zone["bounds"]
+            if right < x0 or left > x1 or bottom < y0 or top > y1:
+                continue
+            if (match is not None or not zone["mm"] or left < x0 or top < y0 or
+                    right > x1 or bottom > y1):
+                return Geometry()
+            match = zone
+        if match is None:
+            return Geometry()
+        dx, dy = match["mm"]
+        affine = np.diag((dx, dy, 1., 1.))
+        affine[:2, 3] = -np.asarray(match["bounds"][:2])*(dx, dy)
+        return Geometry(affine, "region", "mm", f'0018,6011/{match["key"]}')
+
     def allows(self, purpose):
         """有损或未验证的帧默认只展示。宿主可独立放行 probe、geometry 或 statistics。"""
         if purpose not in ("probe", "geometry", "statistics"):
