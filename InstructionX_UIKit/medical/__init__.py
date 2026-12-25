@@ -360,3 +360,11 @@ from .scp import (
 __all__ += [
     "ScpSection", "ScpLead", "ScpHeader", "scp_header", "read_scp_ecg",
 ]
+
+from .isolation import (
+    IsolatedReader,
+)
+
+__all__ += [
+    "IsolatedReader",
+]
