@@ -3934,7 +3934,7 @@ class RotorcraftDisplay(AxisSelection, CanvasPanel, Composite):
                 tick = polar(c, r*j/4, a)
                 p.drawLine(polar(tick, 4, a+90), polar(tick, 4, a-90))
             pos = polar(c, r+16, a)
-            label(p, QRectF(pos.x()-18, pos.y()-10, 36, 20), self._text(key), scale="sm")
+            label(p, QRectF(pos.x()-18, pos.y()-10, 36, 20), self._text(key), scale="sm", static=True)
         s = min(36., r*.24)
         p.setPen(pen("text.primary", 1.5))
         p.drawEllipse(disc(c, s))
