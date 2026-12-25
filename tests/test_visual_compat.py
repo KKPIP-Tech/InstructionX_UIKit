@@ -19,8 +19,12 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit import theme as theme_module
+from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.components import BallastFlowDiagram
+from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
+from tests.perf.qt_window_check import wait_for_scene, wait_for_worker
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -28,13 +32,54 @@ _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
 
 def pump(ms):
     deadline = time.monotonic() + ms / 1000
+    # 即使选择零等待，也须先处理页面首次布局排队的滚动条显隐。
+    app.processEvents()
     while time.monotonic() < deadline:
-        app.processEvents()
         time.sleep(0.004)
+        app.processEvents()
 
 
-def _rgba(widget):
-    return widget.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+def _rgba(window, key):
+    if key == "chat_conversation":
+        _settle_chat(window)
+    return window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+
+
+def _settle_charts(window):
+    """让响应式分栏和高清恢复先完成，三次换样式均比较同一个动画末帧。"""
+    app.processEvents()
+    charts = window.findChildren(ChartWidget)
+    assert any(chart.isVisible() for chart in charts), "图表页没有可见图表"
+    wait_for_scene(lambda: all(not chart._resize_preview.active for chart in charts),
+                   "图表页缩放预览结束")
+    for chart in charts:
+        chart.anim.stop()
+        chart.anim.set_progress(1.0)
+    app.sendPostedEvents(None, QEvent.LayoutRequest)
+    assert all(chart.anim.t == 1.0 and not chart.anim.is_running() for chart in charts)
+
+
+def _settle_chat(window):
+    """公式和图表替换占位图后还会改变上方气泡高度，等布局和滚动跟随都完成。"""
+    chat = window.findChild(ChatConversation)
+    assert chat is not None and chat.isVisible() and chat._bubbles
+    views = [bubble.view for bubble in chat._bubbles]
+    bar = chat._scroll.verticalScrollBar()
+
+    def ready():
+        for view in views:
+            if view._pending_math:
+                assert not any(view._math_hub.is_failed(k) for k in view._pending_math), "对话公式渲染失败"
+                return False
+            if view._pending_diagrams or view._overlay_sync_pending:
+                return False
+        return not chat._follow_pending and bar.value() == bar.maximum()
+
+    wait_for_worker(ready, "对话公式、图表和末条消息就位", timeout_ms=35000)
+    # 资源回调与布局请求可能分属相邻事件轮次，不能只检查初始滚动范围。
+    app.sendPostedEvents(None, QEvent.LayoutRequest)
+    app.processEvents()
+    wait_for_scene(ready, "对话布局完成后滚动条停在底部")
 
 
 def _close(window):
@@ -84,16 +129,29 @@ def main():
                 window.resize(1280, 800)
                 window.show()
                 window.navigate(key)
+                if key == "chat_conversation":
+                    # 格式示例现由用户按需插入。保留公式、图表与长会话的像素对照。
+                    chat = window.findChild(ChatConversation)
+                    for action in chat.examples.menu().actions()[:-2]:
+                        action.trigger()
+                    assert len(chat.messages()) == 12
                 pump(args.settle)
-                after = _rgba(window)
+                if key in ("charts", "dashboard_grid"):
+                    _settle_charts(window)
+                if key == "ballast_flow_diagram":
+                    # 三次抓图必须在相同动画相位。保留管段与实测方向箭头的全部像素。
+                    diagram = window.findChild(BallastFlowDiagram)
+                    assert diagram is not None and diagram._pulse.isActive()
+                    diagram._clock = lambda: 1.
+                after = _rgba(window, key)
                 theme_module.build_qss = lambda _tokens: legacy
                 try:
                     tm.apply(app)
                 finally:
                     theme_module.build_qss = build_qss
-                before = _rgba(window)
+                before = _rgba(window, key)
                 tm.apply(app)
-                restored = _rgba(window)
+                restored = _rgba(window, key)
                 if after.size() != before.size() or after != before:
                     before.save(str(output / f"{mode}_{key}_before.png"))
                     after.save(str(output / f"{mode}_{key}_after.png"))
@@ -128,11 +186,15 @@ def main():
         "mismatches": mismatches,
         "pages": compared,
     }
-    (output / "result.json").write_text(
+    # 测试墙按主题分开执行时，两组结果互不覆盖。直接执行仍输出合并报告。
+    filename = f"result_{args.modes[0]}.json" if len(args.modes) == 1 else "result.json"
+    (output / filename).write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    expected = args.pages is None and set(args.modes) == {"light", "dark"}
-    if expected and len(compared) != 160:
-        raise AssertionError(f"必须比较全部 160 个亮暗页面状态: {len(compared)}")
+    expected_count = len(keys) * len(args.modes)
+    if len(compared) != expected_count:
+        raise AssertionError(
+            f"必须比较全部 {expected_count} 个页面状态: {len(compared)}"
+        )
     if mismatches:
         raise AssertionError(f"QSS 对照存在像素差异: {mismatches}")
     print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异")

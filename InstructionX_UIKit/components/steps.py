@@ -131,6 +131,8 @@ class Steps(QWidget):
         """设置当前步骤索引：之前为 finish，当前为 process，之后为 wait。"""
         if not self._steps:
             self._current = 0
+            self._refresh_minimum()
+            self.update()
             return
         self._current = max(0, min(int(index), len(self._steps) - 1))
         self.update()
@@ -310,27 +312,34 @@ class Steps(QWidget):
         # （原式 (h - max(d, text_h))/2 + d/2 在「文本块高于节点」时会把文本块
         #  顶到上边界之外——带描述文案时 block_top 为负，标题顶部被裁。）
         cy = self.height() / 2.0
+        rtl = self.isRightToLeft()
 
         for i, st in enumerate(self._steps):
             status = self.status_of(i)
             x0 = i * seg
             cx = x0 + d / 2.0
             # 文本可用宽度 = 段宽 - 节点 - 两个间距，超长省略，绝不越段
-            text_w = max(10.0, seg - d - 2 * _TEXT_GAP - T("space.2"))
+            text_w = max(0.0, seg - d - 2 * _TEXT_GAP - T("space.2"))
             title_w = tfm.horizontalAdvance(st["title"])
             block_w = title_w
             if st["desc"]:
                 block_w = max(block_w, dfm.horizontalAdvance(st["desc"]))
 
             if i < n - 1:
-                x_start = cx + r + min(block_w, text_w) + _TEXT_GAP
-                x_end = (i + 1) * seg + d / 2.0 - _TEXT_GAP
+                x_start = cx + r + min(block_w, text_w) + 2 * _TEXT_GAP
+                x_end = (i + 1) * seg - _TEXT_GAP
                 if x_end - x_start >= T("space.1"):
+                    if rtl:
+                        x_start, x_end = self.width() - x_start, self.width() - x_end
                     self._draw_link(p, x_start, cy, x_end, cy,
                                     status == "finish" or status == "process")
+            text_x = cx + r + _TEXT_GAP
+            if rtl:
+                cx = self.width() - cx
+                text_x = self.width() - text_x - text_w
             self._draw_node(p, cx, cy, status, i, r)
-            block_top = cy - self._text_block_h() / 2.0
-            self._draw_texts(p, st, status, cx + r + _TEXT_GAP, block_top,
+            block_top = cy - (self._text_block_h() if st["desc"] else title_h) / 2.0
+            self._draw_texts(p, st, status, text_x, block_top,
                              text_w, title_h, desc_h,
                              tfm, dfm, title_font, desc_font)
 
@@ -348,16 +357,19 @@ class Steps(QWidget):
         cx = _PAD_H + d / 2.0
         text_x = cx + r + _TEXT_GAP
         text_w = max(10.0, self.width() - text_x - _PAD_H)
+        if self.isRightToLeft():
+            cx = self.width() - cx
+            text_x = _PAD_H
 
         for i, st in enumerate(self._steps):
             status = self.status_of(i)
             row_top = i * row
-            node_top = row_top + (_PAD_V if row > self._content_h()
+            node_top = row_top + (_PAD_V if row >= self._content_h()
                                  else (row - d) / 2.0)
             cy = node_top + r
             if i < n - 1:
                 y_start = node_top + d + _TEXT_GAP
-                y_end = (i + 1) * row - _TEXT_GAP
+                y_end = node_top + row - _TEXT_GAP
                 if y_end - y_start >= T("space.1"):
                     self._draw_link(p, cx, y_start, cx, y_end,
                                     status == "finish" or status == "process")
@@ -426,6 +438,9 @@ class Steps(QWidget):
                     desc_h: int, tfm: QFontMetrics, dfm: QFontMetrics,
                     title_font: QFont, desc_font: QFont) -> None:
         """绘制标题 + 描述；``block_top`` 已由调用方按共线规则算好。"""
+        if text_w <= 0:
+            return
+        align = Qt.AlignRight if self.isRightToLeft() else Qt.AlignLeft
         _f, _b, _g, title_color, weight = self._colors(status)
         p.setFont(title_font)
         p.setPen(title_color)
@@ -436,13 +451,13 @@ class Steps(QWidget):
             p.setFont(tf)
         # 超长标题省略，避免压到下一个节点
         p.drawText(QRectF(x, block_top, text_w, title_h),
-                   Qt.AlignLeft | Qt.AlignVCenter,
+                   align | Qt.AlignVCenter,
                    tfm.elidedText(st["title"], Qt.ElideRight, int(text_w)))
         if st["desc"]:
             p.setFont(desc_font)
             p.setPen(QColor(T("color.text.tertiary")))
             p.drawText(QRectF(x, block_top + title_h + _DESC_GAP, text_w,
                               desc_h),
-                       Qt.AlignLeft | Qt.AlignVCenter,
+                       align | Qt.AlignVCenter,
                        dfm.elidedText(st["desc"], Qt.ElideRight,
                                       int(text_w)))

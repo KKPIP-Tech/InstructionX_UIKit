@@ -12,7 +12,7 @@
 
 - ``md`` 及以上：三栏并排；
 - ``sm``：隐藏导航栏，保留列表 + 内容两栏；
-- ``xs``：仅保留内容栏。
+- ``xs`` 仅保留内容栏。隐藏的导航和列表仍可通过紧凑菜单和选择框操作。
 
 示例::
 
@@ -28,17 +28,20 @@
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QFrame,
-    QLabel,
+    QHBoxLayout,
+    QLayout,
     QListWidget,
     QSplitter,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from ..i18n import bind_text
+from ..components import ComboBox
 from ..theme import T
 from ..tokens import Breakpoint
-from .helpers import apply_token_font, empty_placeholder
+from ._navigation import CompactMenu, NavigationPane, compact_width
+from .helpers import empty_placeholder
 
 __all__ = ["SplitPanel", "create_split_panel"]
 
@@ -63,19 +66,23 @@ class SplitPanel(QWidget):
         super().__init__(parent)
         self._bp = ""
         self._ratios = [0.2, 0.3, 0.5]  # 初始栏宽比例（用户拖拽后更新）
+        self._split_ratios = {}
         root = QVBoxLayout(self)
-        root.setContentsMargins(T("space.4"), T("space.4"), T("space.4"), T("space.4"))
+        root.setSizeConstraints(QLayout.SetNoConstraint, QLayout.SetDefaultConstraint)
+        root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self._splitter = QSplitter(Qt.Horizontal)
+        self._splitter = QSplitter(Qt.Horizontal, self)
         self._panes = [
-            self._build_nav(nav_items),
+            NavigationPane(nav_items),
             self._build_list(list_items),
             self._build_content(),
         ]
         for pane in self._panes:
             self._splitter.addWidget(pane)
-        self._splitter.setCollapsible(1, False)
+        self.nav_buttons = self._panes[0].buttons
+        self._splitter.setChildrenCollapsible(False)
+        root.addWidget(self._build_compact())
         self._splitter.splitterMoved.connect(self._remember)
         root.addWidget(self._splitter, 1)
         # 同断点内缩放防抖：resize 结束后统一按记忆比例分配一次
@@ -90,45 +97,44 @@ class SplitPanel(QWidget):
         self._sync("lg")
 
     # -- 三栏 ------------------------------------------------------------
-    def _build_nav(self, nav_items):
-        pane = QFrame()
-        pane.setFrameShape(QFrame.StyledPanel)
-        lay = QVBoxLayout(pane)
-        lay.setContentsMargins(T("space.2"), T("space.3"), T("space.2"), T("space.3"))
-        lay.setSpacing(T("space.1"))
-        if nav_items:
-            head = QLabel("导航")
-            apply_token_font(head, "font.sm", "font.weight.semibold")
-            head.setProperty("role", "tertiary")
-            lay.addWidget(head)
-        self.nav_buttons = []
-        first = None
-        for name in nav_items:
-            btn = QToolButton()
-            btn.setText(name)
-            btn.setCheckable(True)
-            btn.setAutoExclusive(True)
-            lay.addWidget(btn)
-            self.nav_buttons.append(btn)
-            if first is None:
-                first = btn
-        if first is not None:
-            first.setChecked(True)
-        lay.addStretch(1)
-        return pane
+    def _build_compact(self):
+        self._toolbar = QFrame(self)
+        self._toolbar.setProperty("role", "topbar")
+        line = QHBoxLayout(self._toolbar)
+        line.setContentsMargins(*(T("layout.inline.gap"),) * 4)
+        line.setSpacing(T("layout.inline.gap"))
+        self._menu = CompactMenu(self.nav_buttons, self._toolbar)
+        line.addWidget(self._menu)
+        self._selector = ComboBox(parent=self._toolbar)
+        bind_text(self._selector, "layout.select", "accessibleName")
+        # 共享模型。列表增删、重命名或更换图标会在窄屏入口同步显示。
+        model = self.list_widget.model()
+        self._selector.setModel(model)
+        self._selector.activated.connect(self.list_widget.setCurrentRow)
+        self.list_widget.currentRowChanged.connect(self._selector.setCurrentIndex)
+        model.rowsInserted.connect(self._update_compact)
+        model.rowsRemoved.connect(self._update_compact)
+        model.modelReset.connect(self._update_compact)
+        line.addWidget(self._selector, 1)
+        line.addStretch()
+        return self._toolbar
+
+    def _update_compact(self):
+        menu = not self._visible[0] and bool(self.nav_buttons)
+        selector = not self._visible[1] and self.list_widget.count() > 0
+        self._menu.setVisible(menu)
+        self._selector.setVisible(selector)
+        self._toolbar.setVisible(menu or selector)
+        self._selector.setCurrentIndex(self.list_widget.currentRow())
 
     def _build_list(self, list_items):
-        pane = QFrame()
-        pane.setFrameShape(QFrame.StyledPanel)
+        pane = QWidget(self)
         lay = QVBoxLayout(pane)
-        lay.setContentsMargins(T("space.3"), T("space.3"), T("space.3"), T("space.3"))
-        lay.setSpacing(T("space.2"))
-        if list_items:
-            head = QLabel("条目列表")
-            apply_token_font(head, "font.sm", "font.weight.semibold")
-            head.setProperty("role", "tertiary")
-            lay.addWidget(head)
-        self.list_widget = QListWidget()
+        lay.setContentsMargins(*(T("layout.inline.gap"),) * 4)
+        self.list_widget = QListWidget(pane)
+        bind_text(self.list_widget, "layout.list", "accessibleName")
+        self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list_widget.setTextElideMode(Qt.ElideRight)
         if list_items:
             self.list_widget.addItems(list_items)
             self.list_widget.setCurrentRow(0)
@@ -136,10 +142,9 @@ class SplitPanel(QWidget):
         return pane
 
     def _build_content(self):
-        pane = QFrame()
-        pane.setFrameShape(QFrame.StyledPanel)
+        pane = QWidget(self)
         lay = QVBoxLayout(pane)
-        lay.setContentsMargins(T("space.5"), T("space.5"), T("space.5"), T("space.5"))
+        lay.setContentsMargins(*(T("layout.page.pad"),) * 4)
         lay.setSpacing(T("space.3"))
         return pane
 
@@ -155,30 +160,41 @@ class SplitPanel(QWidget):
         if widget is None:
             widget = empty_placeholder()
         lay.addWidget(widget, 1)
+        widget.show()
 
     # -- 比例记忆 --------------------------------------------------------
     def _remember(self, *_args):
         """拖拽手柄后记录当前各栏宽度比例。"""
         sizes = self._splitter.sizes()
         total = sum(sizes)
-        if total > 0 and all(size > 0 for size in sizes):
-            self._ratios = [size / total for size in sizes]
+        if total > 0 and all(bool(size) == vis for size, vis in zip(sizes, self._visible)):
+            self._split_ratios[tuple(self._visible)] = [size / total for size in sizes]
 
     def _apply_sizes(self):
         """按记忆比例把当前分栏宽度分配给可见栏。"""
         visible = [i for i, vis in enumerate(self._visible) if vis]
         width = max(self._splitter.width(), T("space.16") * 4)
         # 可见栏按原比例归一化后分配
-        weight = sum(self._ratios[i] for i in visible) or 1.0
+        ratios = self._split_ratios.get(tuple(self._visible), self._ratios)
+        weight = sum(ratios[i] for i in visible) or 1.0
         sizes = []
         for i in range(len(self._panes)):
             if i in visible:
-                sizes.append(int(width * self._ratios[i] / weight))
+                sizes.append(round(width * ratios[i] / weight))
             else:
                 sizes.append(0)
         self._splitter.setSizes(sizes)
 
     # -- 响应式 ----------------------------------------------------------
+    def minimumSizeHint(self):
+        """单栏时导航与列表在工具栏内，保留正文所需的宽度。"""
+        size = super().minimumSizeHint()
+        menu = self._menu if self.nav_buttons else None
+        selector = self._selector if self.list_widget.count() else None
+        top = compact_width(self._toolbar, menu, selector)
+        size.setWidth(max(top, self._panes[2].minimumSizeHint().width()))
+        return size
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         bp = Breakpoint.from_width(self.width())
@@ -195,6 +211,7 @@ class SplitPanel(QWidget):
             return
         self._bp = bp
         self._visible = [bp in ("md", "lg", "xl"), bp in ("sm", "md", "lg", "xl"), True]
+        self._update_compact()
         for pane, vis in zip(self._panes, self._visible):
             pane.setVisible(vis)
         self._apply_sizes()

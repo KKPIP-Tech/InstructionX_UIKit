@@ -1,0 +1,136 @@
+# -*- coding: utf-8 -*-
+"""可直接调用的示例。复制时从同一函数提取代码，不在界面执行任意文本。"""
+
+from ast import parse
+from dataclasses import dataclass
+from functools import lru_cache
+from inspect import getdoc, getmembers, getsource, isfunction
+from textwrap import dedent
+from types import ModuleType
+from typing import Callable
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+from . import basics, data, desktop, display, editors, feedback, inputs, layouts, instruments
+
+
+def _frame(content):
+    """给独立的小控件加一扇可调整大小的演示窗口。"""
+    window = QWidget()
+    layout = QVBoxLayout(window)
+    layout.addStretch()
+    if content.maximumWidth() < 440:
+        layout.addWidget(content, 0, Qt.AlignHCenter)
+    else:
+        layout.addWidget(content)
+    layout.addStretch()
+    window.resize(440, max(220, content.sizeHint().height() + 48))
+    return window
+
+
+@dataclass(frozen=True)
+class Lesson:
+    """一个页面的示例函数和面向开发者的操作提示。"""
+
+    build: Callable[[], QWidget]
+    summary: str
+    action: str
+    note: str
+
+    @property
+    def framed(self) -> bool:
+        if self.build.__name__ in {"floating_panel", "command_palette"}:
+            return True
+        return self.build.__module__.endswith((".inputs", ".display", ".feedback", ".basics")) and (
+            self.build.__name__ not in {
+                "anchor", "basic_widgets", "carousel", "drawer", "markdown_view", "message",
+                "notification", "skeleton", "steps", "tabs", "tour",
+            }
+        )
+
+    def window(self) -> QWidget:
+        example = self.build()
+        if self.build.__module__.endswith((".examples.instruments", ".instruments.overlay_examples")):
+            from ...instruments.preview import window
+            return window(self.build.__name__, example)
+        return _frame(example) if self.framed else example
+
+    def source(self, *, runnable: bool = False) -> str:
+        """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
+        source = dedent(getsource(self.build))
+        # 完整脚本附上外部图源及地理样本，不依赖 Demo 的包和资源文件。
+        import_provider = "    from demo.instruments.map_provider import BayProvider\n"
+        airport_import = "    from demo.instruments.airport_provider import AirportProvider\n"
+        height_import = "    from demo.instruments.terrain import bay_heights\n"
+        scene_import = "    from demo.instruments.scene_provider import SceneProvider\n"
+        include_scene = scene_import in source
+        if include_scene:
+            source = source.replace(scene_import, "    # 复制完整脚本时附上示意视景服务和高程。\n")
+        include_heights = height_import in source
+        if include_heights:
+            source = source.replace(height_import, "    # 复制完整脚本时附上旧金山湾高程样本。\n")
+        include_airport = airport_import in source
+        if include_airport:
+            source = source.replace(airport_import, "    # 复制完整脚本时一并附上示意图源。\n")
+        include_map = import_provider in source
+        if include_map:
+            source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
+        function = parse(source).body[0]
+        lines = source.splitlines(keepends=True)
+        doc, first, last = function.body[0], function.body[1], function.body[-1]
+        if not runnable:
+            # 只展示完整的核心语句，最后的 return 由示例宿主接收。
+            return dedent("".join(lines[first.lineno - 1:last.lineno - 1])).rstrip()
+        code = "".join(lines[:doc.lineno - 1] + lines[first.lineno - 1:]).rstrip()
+        imports = "from PySide6.QtWidgets import QApplication\n"
+        if self.framed:
+            imports = (
+                "from PySide6.QtCore import Qt\n"
+                "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
+            )
+            code += "\n\n\n" + getsource(_frame).rstrip()
+        if include_scene:
+            from ...instruments.scene_provider import scene_source
+            code += "\n\n\n" + scene_source()
+        if include_heights:
+            from ...instruments.terrain import height_source
+            code += "\n\n\n" + height_source()
+        if include_map:
+            from ...instruments.map_provider import provider_source
+            code += "\n\n\n" + provider_source()
+        if include_airport:
+            from ...instruments.airport_provider import airport_source
+            code += "\n\n\n" + airport_source()
+        view = f"{self.build.__name__}()"
+        if self.framed:
+            view = f"_frame({view})"
+        elif self.build.__module__.endswith((".examples.instruments", ".instruments.overlay_examples")):
+            from ...instruments.standalone import live_source
+            if live := live_source(function):
+                code += "\n\n\n" + live
+                view = f"run_example({view})"
+        return (
+            imports + "from InstructionX_UIKit.theme import ThemeManager\n\n\n"
+            + code + "\n\n\n"
+            'if __name__ == "__main__":\n'
+            "    app = QApplication([])\n"
+            "    ThemeManager.instance().apply(app)\n"
+            f"    view = {view}\n"
+            "    view.show()\n"
+            "    app.exec()\n"
+        )
+
+
+def _entries(module: ModuleType):
+    for key, factory in getmembers(module, isfunction):
+        if not key.startswith("_") and factory.__module__ == module.__name__:
+            summary, action, note = getdoc(factory).split("\n\n")
+            yield key, Lesson(factory, summary, action, note)
+
+
+@lru_cache(maxsize=1)
+def lessons() -> dict[str, Lesson]:
+    """索引不创建窗口。仅在点击运行时实例化示例。"""
+    modules = (basics, data, desktop, display, editors, feedback, inputs, layouts, instruments)
+    return {key: entry for module in modules for key, entry in _entries(module)}

@@ -8,7 +8,7 @@
 覆盖：
 - markPoint / markLine / markArea：综合 option（bar+line）上渲染 + 像素断言；
 - graphic：circle/rect/text/line 四元素出图 + 像素断言；
-- map 系列：内置示意地图出图 + 区域着色 + hit_test 命中 + 自定义 geo.regions；
+- map 系列：调用方提供区域后出图 + 区域着色 + hit_test 命中 + 空态；
 - dataZoom：slider 把手拖动改变可视范围（模拟鼠标）、inside 滚轮缩放 +
   拖拽平移、restore 还原；
 - brush：矩形刷选 selected 非空 + selected 信号；
@@ -23,6 +23,8 @@ import sys
 import traceback
 import warnings
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 # 模拟 QMouseEvent 构造在 Qt 6.11 标记 deprecated（功能正常），静默之
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -79,13 +81,13 @@ from InstructionX_UIKit.charts import (  # noqa: E402
 )
 from InstructionX_UIKit.charts.core import parse_data_point  # noqa: E402
 from InstructionX_UIKit.charts.components import (  # noqa: E402
-    DEMO_MAP,
     GraphicComponent,
     MapSeriesRenderer,
     MarkAreaComponent,
     MarkLineComponent,
     MarkPointComponent,
 )
+from InstructionX_UIKit.charts import interact  # noqa: E402
 from InstructionX_UIKit.charts.interact import (  # noqa: E402
     BrushComponent,
     ChartTimeline,
@@ -97,6 +99,16 @@ from InstructionX_UIKit.charts.interact import (  # noqa: E402
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 ThemeManager.instance().set_mode("light")
+
+DEMO_REGIONS = {
+    "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
+    "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
+    "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
+    "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
+    "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
+    "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
+    "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
+}
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +251,18 @@ def _():
                 "dataZoom", "brush", "visualMap", "timeline", "toolbox"):
         assert_true(key in COMPONENT_REGISTRY, f"{key} 未注册")
     assert_true("map" in SERIES_REGISTRY, "map 系列未注册")
-    assert_true(6 <= len(DEMO_MAP) <= 8, "内置示意地图应为 6-8 个大区块")
+
+
+@check("map 系列：未提供 geo.regions 时保持空态")
+def _():
+    chart = make_chart()
+    chart.set_option({"series": [{"type": "map", "name": "空地图",
+                                   "data": [{"name": "甲区", "value": 1}]}]})
+    chart.anim.set_progress(1.0)
+    renderer = chart.series_renderers[0]
+    assert_true(isinstance(renderer, MapSeriesRenderer), "map 渲染器类型")
+    assert_eq(len(renderer._polys), 0, "Kit 不应内置示意区域")
+    chart.deleteLater()
 
 
 @check("markPoint：max/min/coord 标注 + 像素断言")
@@ -315,6 +338,38 @@ def _():
     chart.deleteLater()
 
 
+@check("缩放后仅保留可见标注、反向类别区间及原始命中值")
+def _():
+    chart = make_chart()
+    chart.set_option({
+        "animation": False,
+        "xAxis": {"type": "category", "data": list("ABCDEFGH")},
+        "yAxis": {"type": "value", "min": 0, "max": 10},
+        "dataZoom": [{"type": "inside", "start": 25, "end": 75}],
+        "series": [{"type": "line", "name": "数据", "data": list(range(1, 9)),
+                    "markPoint": {"data": [{"type": "max"}, {"type": "min"},
+                                           {"coord": ["F", 6], "name": "端点"}]},
+                    "markLine": {"data": [{"xAxis": "A"}, {"xAxis": "H"}, {"yAxis": 11},
+                                          {"yAxis": 5.8, "name": "阈值"}]},
+                    "markArea": {"data": [[{"xAxis": "D"}, {"xAxis": "C"}],
+                                          [{"xAxis": "A"}, {"xAxis": "B"}]]}}],
+    })
+    coord = chart.primary_coord()
+    mp = find_comp(chart, MarkPointComponent)
+    ml = find_comp(chart, MarkLineComponent)
+    ma = find_comp(chart, MarkAreaComponent)
+    assert len(mp._marks) == len(ml._lines) == len(ma._areas) == 1
+    point, line, area = mp._marks[0], ml._lines[0], ma._areas[0]
+    assert point["text"] == "端点" and line["text"] == "阈值 5.8"
+    assert abs(area.width() - coord.plot.width() / 2) < .01
+    assert coord.plot.contains(point["box"]) and coord.plot.contains(line["box"])
+    assert not line["box"].intersects(point["box"]) and not line["box"].contains(point["pos"])
+    assert mp.hit_test(point["box"].center())["name"] == "端点"
+    assert ml.hit_test(line["box"].center())["value"] == 5.8
+    assert mp.hit_test(coord.map_point("H", 8)) is None
+    chart.deleteLater()
+
+
 @check("标注综合截图（亮 / 暗）")
 def _():
     chart = make_chart()
@@ -366,7 +421,7 @@ def _():
     chart.deleteLater()
 
 
-@check("map 系列：内置示意地图出图 + 命中 + 着色")
+@check("map 系列：调用方区域出图 + 命中 + 着色")
 def _():
     chart = make_chart()
     chart.set_option({
@@ -374,34 +429,49 @@ def _():
         "visualMap": {"min": 0, "max": 100,
                       "inRange": {"colors": ["#EBEFF5", "#3F5E8C"]},
                       "orient": "vertical"},
+        "geo": {"regions": DEMO_REGIONS},
         "series": [{
-            "type": "map", "name": "销量", "map": "demo",
+            "type": "map", "name": "销量", "map": "demo-example",
             "data": [{"name": "华北", "value": 80}, {"name": "华南", "value": 30},
                      {"name": "西北", "value": 55}],
         }],
     })
+    chart.anim.stop()
     chart.anim.set_progress(1.0)
     img = grab_image(chart)
     assert_not_blank(img, "map")
     r = chart.series_renderers[0]
     assert_true(isinstance(r, MapSeriesRenderer), "map 渲染器类型")
-    assert_eq(len(r._polys), len(DEMO_MAP), "区域多边形数")
+    assert_eq(len(r._polys), len(DEMO_REGIONS), "区域多边形数")
     polys = dict(r._polys)
-    center = polys["华北"].boundingRect().center()
-    hit = r.hit_test(center)
-    assert_true(hit is not None and hit["name"] == "华北"
-                and hit["value"] == 80.0, f"map 命中 {hit}")
-    # 有值区域着色（非背景色），visualMap 端值=色带末端
-    px = img.pixelColor(int(center.x()), int(center.y()))
-    vm = find_comp(chart, VisualMapComponent)
-    assert_true(color_close(px, vm.map_color(80), 30),
-                f"华北区域像素 {px.name()} 应接近 map_color(80) "
-                f"{vm.map_color(80).name()}")
+
+    def check_regions(image):
+        vm = find_comp(chart, VisualMapComponent)
+        dpr = image.devicePixelRatioF()
+        for name, value in (("华北", 80), ("华南", 30), ("西北", 55)):
+            bounds = polys[name].boundingRect()
+            center = bounds.center()
+            hit = r.hit_test(center)
+            assert_true(hit is not None and hit["name"] == name
+                        and hit["value"] == value, f"map 命中 {hit}")
+            # 区域中心绘制了文字，检验填色要避开标签和多边形边缘。
+            offset = bounds.height() / 4
+            assert_true(offset > 9, f"{name} 取样点落在标签内")
+            for dy in (-offset, offset):
+                point = center + QPointF(0, dy)
+                assert_true(r.hit_test(point)["name"] == name, f"{name} 取样点越界")
+                px = image.pixelColor(int(point.x() * dpr), int(point.y() * dpr))
+                expected = vm.map_color(value)
+                assert_true(color_close(px, expected, 2),
+                            f"{name} {point} 像素 {px.name()} 应接近 {expected.name()}")
+
+    check_regions(img)
     img.save(str(SHOTS / "chartcomp_map_light.png"))
     mgr = ThemeManager.instance()
     mgr.set_mode("dark")
     img = grab_image(chart)
     assert_not_blank(img, "map dark")
+    check_regions(img)
     img.save(str(SHOTS / "chartcomp_map_dark.png"))
     mgr.set_mode("light")
     chart.deleteLater()
@@ -444,6 +514,93 @@ def _zoom_option(entries):
     }
 
 
+@check("时间轴、缩放滑块、色带和图例各自留位，播放和拖动不串键")
+def _():
+    from itertools import product
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts.axes import chart_font
+
+    chart = make_chart()
+    height = QFontMetricsF(chart_font(T("font.xs"))).height()
+    for size, orient, slider, labels, legend in product(
+            ((320, 150), (320, 180), (320, 230), (320, 256),
+             (320, 300), (480, 340), (560, 420), (960, 540)),
+            (None, "vertical", "horizontal"), (True, False), (True, False), (True, False)):
+        option = _zoom_option([{"type": "slider" if slider else "inside"}])
+        option.update({"animation": False, "title": {"text": "记录", "subtext": "年度"},
+                       "legend": {"show": legend},
+                       "timeline": {"data": ["2024", "2025", "2026"] if labels else []}})
+        if orient:
+            option["visualMap"] = {"orient": orient}
+        chart.set_option(option)
+        chart.resize(*size)
+        chart._layout_all()
+        dz = find_comp(chart, DataZoomComponent)
+        tl = find_comp(chart, ChartTimeline)
+        vm = find_comp(chart, VisualMapComponent)
+        bottom = chart.primary_coord().plot.bottom() + 4 + height
+        if labels:
+            assert bottom <= tl._band.top()
+            assert max(p.y() for p in tl._node_pts) + 8 + height <= tl._band.bottom()
+            bottom = tl._band.bottom()
+            hit = tl._play_rect.center() + QPointF(-2, 4)
+            for playing in (True, False):
+                mouse_press(chart, hit)
+                mouse_release(chart, hit)
+                assert tl.playing == playing and dz._drag is None
+        else:
+            assert tl._band.isNull() and not tl.on_mouse_press(QPointF())
+        if slider:
+            assert bottom <= dz._h_start.top() - 6
+            bottom = dz._h_start.bottom() + 2 + height
+            mouse_press(chart, dz._h_start.center())
+            assert dz._drag[0] == "start" and not tl.playing
+            mouse_release(chart, dz._h_start.center())
+        else:
+            assert dz._track.isNull()
+        if legend:
+            assert bottom <= chart.legend.rect.top()
+        if orient == "horizontal":
+            assert bottom <= min(box.top() for _, box, _ in vm._labels())
+        if orient == "vertical":
+            assert max(tl._band.right(), dz._h_end.right()) <= vm._bar.left()
+    chart.deleteLater()
+
+
+@check("紧凑图表给轴名与工具条留位，清空时释放高度并尊重宿主尺寸")
+def _():
+    from PySide6.QtGui import QFontMetricsF
+
+    option = _zoom_option([{"type": "slider"}])
+    option["xAxis"]["name"] = "类别"
+    option.update({"animation": False, "title": {"text": "主标题", "subtext": "副标题"},
+                   "toolbox": {"feature": ["restore"]}, "timeline": {"data": ["甲", "乙"]},
+                   "grid": {"top": "8%", "bottom": "8%"},
+                   "visualMap": {"orient": "horizontal"}})
+    chart = make_chart(320, 150)
+    chart.set_option(option)
+    coord = chart.primary_coord()
+    fm = QFontMetricsF(coord.x_axis.label_font())
+    tl = find_comp(chart, ChartTimeline)
+    tb = find_comp(chart, ToolboxComponent)
+    assert chart.minimumHeight() > 150
+    assert coord.plot.bottom() + 4 + 2 * fm.height() <= tl._band.top()
+    assert tb.button_rect("restore").bottom() <= coord.plot.top()
+    chart.set_option({})
+    assert chart.minimumHeight() == 150
+    chart.setMaximumHeight(190)
+    chart.set_option(option)
+    assert chart.minimumHeight() < chart.maximumHeight() == 190
+    chart.setMinimumHeight(172)
+    chart.set_option(option)
+    assert chart.minimumHeight() == 172
+    chart.setFixedHeight(180)
+    chart.set_option(option)
+    chart.set_option({})
+    assert chart.minimumHeight() == chart.maximumHeight() == 180
+    chart.deleteLater()
+
+
 @check("dataZoom slider：把手拖动改变可视范围 + restore")
 def _():
     chart = make_chart()
@@ -478,6 +635,172 @@ def _():
     assert_true(abs(dz.start - 0) < 1e-6 and abs(dz.end - 100) < 1e-6,
                 "restore 未还原窗口")
     assert_eq(len(axis.categories), 8, "restore 后类别数")
+    chart.deleteLater()
+
+
+@check("流式隐式类别的首尾中心、缩放、刷选、反查和采样遵循同一组下标")
+def _():
+    import math
+    import numpy as np
+
+    chart = make_chart()
+    for zoomed in (False, True):
+        option = _zoom_option([{"type": "inside", "start": 25, "end": 75}] if zoomed else [])
+        option.update({"animation": False, "brush": {}})
+        option["series"][0]["data"] = []
+        option["xAxis"]["data"] = []
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        axis = coord.x_axis
+        brush = find_comp(chart, BrushComponent)
+        for count in (0, 1, 2, 8, 25, 101, 20000, 0, 5):
+            assert chart.set_stream_data(np.arange(count, dtype=np.float64))
+            chart._layout_all()
+            renderer = chart.series_renderers[0]
+            first, end = (count // 4, math.ceil(count * .75)) if zoomed else (0, count)
+            assert axis.window_offset() == first and axis._band_count() == end - first
+            assert not axis.categories and not axis._all_categories
+            if not count:
+                assert not renderer._points
+                continue
+            for i in (first, (first + end) // 2, end - 1):
+                point = coord.map_point(i, i)
+                assert coord.plot.left() < point.x() < coord.plot.right()
+                assert coord.invert_x(point) == i - first
+                assert renderer.value_at_index(i - first)["value"] == i
+            if count < 20000:
+                brush._rect = coord.plot
+                brush._collect()
+                assert [item["dataIndex"] for item in brush.selected_items] == list(range(first, end))
+            else:
+                assert 0 < len(renderer._points) < count
+                for point, (x, y) in zip(renderer._points, renderer._entries, strict=True):
+                    assert abs(point.x() - coord.map_point(x, y).x()) < .001
+    chart.deleteLater()
+
+
+@check("流式数值轴随长度重算缩放，空数组、同长度复用和显式边界不绘制越界刻度")
+def _():
+    import numpy as np
+
+    chart = make_chart()
+    option = _zoom_option([{"type": "inside", "start": 25, "end": 75}])
+    option.update({"xAxis": {"type": "value"}, "animation": False})
+    for initial in (8, 0, 2):
+        option["series"][0]["data"] = list(range(initial))
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        axis = coord.x_axis
+        for count in (25, 14, 0, 9, 101, 25):
+            assert chart.set_stream_data(np.arange(count, dtype=np.float64))
+            span = max(1, count - 1)
+            assert (axis.vmin, axis.vmax) == (span * .25, span * .75)
+            assert axis.ticks() and all(axis.vmin <= t <= axis.vmax for t in axis.ticks())
+            chart._layout_all()
+            points = chart.series_renderers[0]._points
+            assert len(points) == count
+            for i, point in enumerate(points):
+                assert abs(point.x() - coord.map_point(i, i).x()) < .01
+    option["xAxis"].update({"min": 3.1, "max": 11.2})
+    option["dataZoom"] = []
+    chart.set_option(option)
+    axis = chart.primary_coord().x_axis
+    assert axis.ticks() and all(3.1 <= t <= 11.2 for t in axis.ticks())
+    chart.deleteLater()
+
+
+@check("稀疏折线和散点按类别对齐提示，缺失项不借用相邻值")
+def _():
+    import numpy as np
+
+    chart = make_chart()
+    names = list("甲乙丙丁戊己庚辛")
+    pairs = [[5, 300], [1, 200], [7, 340], [3, 260]]
+    expected = dict(pairs)
+    for kind in ("scatter", "line", "effectScatter"):
+        for rows in (pairs, np.asarray(pairs), [{"value": [names[x], y]} for x, y in pairs]):
+            for zoomed in (False, True):
+                chart.set_option({
+                    "animation": False, "tooltip": {"trigger": "axis"},
+                    "dataZoom": [{"type": "inside", "start": 25, "end": 75}] if zoomed else [],
+                    "xAxis": {"type": "category", "data": names},
+                    "series": [{"type": "bar", "name": "全量", "data": list(range(1, 9))},
+                               {"type": kind, "name": "稀疏", "data": rows}],
+                })
+                coord = chart.primary_coord()
+                bars, sparse = chart.series_renderers
+                for bar in bars._bars:
+                    i = bar["index"]
+                    pos = bar["rect"].center()
+                    chart._update_tooltip(pos)
+                    if zoomed and not 2 <= i < 6:
+                        assert not chart.tooltip.active
+                        continue
+                    lines = [(name, value) for _, name, value in chart.tooltip._lines]
+                    wanted = [("", names[i]), ("全量", str(i + 1))]
+                    info = sparse.value_at_index(i - coord.x_axis.window_offset())
+                    if i in expected:
+                        wanted.append(("稀疏", str(expected[i])))
+                        assert info["pos"] == coord.map_point(i, expected[i])
+                    else:
+                        assert info is None
+                    assert lines == wanted, (kind, zoomed, i, lines)
+                chart._update_tooltip(QPointF(coord.plot.center().x(), coord.plot.bottom() + 1))
+                assert not chart.tooltip.active
+    chart.close()
+    chart.deleteLater()
+
+
+@check("首帧按窗口放点，具名窗外点、重复类别和提示值保持原下标")
+def _():
+    chart = make_chart()
+    for names, named in (("ABCDEFGH", True), ("ABABABAB", False), ("XXYYZZYY", False)):
+        for kind in ("line", "bar"):
+            option = _zoom_option([{"type": "inside", "start": 25, "end": 75}])
+            option["animation"] = False
+            option["xAxis"]["data"] = list(names)
+            option["brush"] = {}
+            data = [[v, i + 1] for i, v in enumerate(names)] if named else list(range(1, 9))
+            option["series"] = [{"type": kind, "name": "序列", "data": data}]
+            chart.set_option(option)
+            coord = chart.primary_coord()
+            axis = coord.x_axis
+            series = chart.series_renderers[0]
+            for _pass in range(2):
+                assert axis.categories == list(names[2:6]) and axis.window_offset() == 2
+                if named:
+                    assert [axis.local_index(n) for n in names] == list(range(-2, 6))
+                if kind == "bar":
+                    xs = [b["center"] for b in series._bars]
+                    assert [b["label"] for b in series._bars] == list(names)
+                else:
+                    xs = [p.x() for p in series._points]
+                assert [i for i, x in enumerate(xs)
+                        if coord.plot.left() < x < coord.plot.right()] == [2, 3, 4, 5]
+                assert series.value_at_index(0)["value"] == 3
+                assert series.value_at_index(3)["value"] == 6
+                brush = find_comp(chart, BrushComponent)
+                brush._rect = coord.plot
+                brush._collect()
+                assert [p["dataIndex"] for p in brush.selected_items] == [2, 3, 4, 5]
+                chart._layout_all(force=True)
+    chart.deleteLater()
+
+
+@check("替换图表后，旧的滚轮处理器不能污染新类别")
+def _():
+    chart = make_chart()
+    chart.set_option(_zoom_option([{"type": "inside", "start": 25, "end": 75}]))
+    for mode in (None, "slider"):
+        option = _zoom_option([{"type": mode}])
+        if not mode:
+            option.pop("dataZoom")
+        categories = option["xAxis"]["data"] = list("ABCDEFGH")
+        chart.set_option(option)
+        coord = chart.primary_coord()
+        for target in (chart, chart._viewport):
+            wheel(target, coord.plot.center())
+            assert coord.x_axis.categories == categories
     chart.deleteLater()
 
 
@@ -580,6 +903,31 @@ def _():
     chart.deleteLater()
 
 
+@check("色条和端点标签在绘图区外，长数字、图例和数据格互不遮挡")
+def _():
+    from demo.pages.charts import _build_calendar_coord, _build_heatmap_grid
+
+    for width, height in [(384, 264), (516, 264), (1000, 520)]:
+        for orient in ("vertical", "horizontal"):
+            for option in (_build_heatmap_grid({"visualMap": True, "ramp": "warm"}),
+                           _build_calendar_coord({"year": 2026, "cell": "auto"})):
+                chart = make_chart(width, height)
+                option["visualMap"].update(orient=orient, min=-12345.67, max=123456.78)
+                chart.set_option(option)
+                chart.anim.stop()
+                chart.anim.set_progress(1.0)
+                chart._layout_all(force=True)
+                vm = find_comp(chart, VisualMapComponent)
+                cells = chart.series_renderers[0]._cells
+                assert cells and not vm._bar.isEmpty()
+                for rect in [vm._bar] + [box for _, box, _ in vm._labels()]:
+                    assert QRectF(chart.rect()).contains(rect), rect
+                    assert not rect.intersects(chart._content_rect()), rect
+                    assert not rect.intersects(chart.legend.rect), rect
+                    assert all(not cell["rect"].intersects(rect) for cell in cells)
+                chart.deleteLater()
+
+
 @check("timeline：切帧更新 option + 播放按钮切换")
 def _():
     chart = make_chart()
@@ -656,18 +1004,37 @@ def _():
     grab_image(chart)
     assert_true("restore" in got, "restore 回调")
     assert_true(abs(dz.end - 100) < 1e-6, "restore 未重置 dataZoom")
-    # saveAsImage：offscreen 降级写 cwd chart_export.png
-    saved_path = None
-    try:
+    # 重定向离屏导出，避免覆盖或删除用户在工作目录中的同名文件。
+    with TemporaryDirectory(dir=SHOTS) as tmp, patch.object(interact, "os") as paths, \
+            patch.object(interact, "QGuiApplication") as platform, \
+            patch.object(interact, "QFileDialog") as dialog:
+        saved = Path(tmp) / "chart_export.png"
+        paths.path.abspath.side_effect = lambda name: str(Path(tmp) / name)
+        platform.platformName.return_value = "offscreen"
         mouse_press(chart, tb.button_rect("saveAsImage").center())
         assert_true("saveAsImage" in got, "saveAsImage 回调")
-        saved_path = tb.last_saved
-        assert_true(saved_path and os.path.exists(saved_path),
-                    f"降级保存未生成文件: {saved_path}")
-        assert_true(saved_path.endswith("chart_export.png"), "降级文件名")
-    finally:
-        if saved_path and os.path.exists(saved_path):
-            os.remove(saved_path)
+        dialog.getSaveFileName.assert_not_called()
+        paths.path.abspath.assert_called_once_with("chart_export.png")
+        assert_eq(tb.last_saved, str(saved), "离屏保存路径")
+        assert_true(saved.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "离屏导出 PNG")
+        saved.write_bytes(b"existing")
+        platform.platformName.return_value = "xcb"
+        dialog.getSaveFileName.return_value = ("", "")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, None, "取消清空上次路径")
+        assert_eq(saved.read_bytes(), b"existing", "取消不得覆盖同名文件")
+        chosen = Path(tmp) / "图表.png"
+        dialog.getSaveFileName.return_value = (str(chosen), "")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, str(chosen), "用户选择的路径")
+        assert_true(chosen.is_file(), "用户选择的文件应写入成功")
+        dialog.getSaveFileName.return_value = (str(chosen / "缺失.png"), "")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, None, "写入失败清空上次路径")
+        dialog.getSaveFileName.side_effect = RuntimeError("文件对话框不可用")
+        tb.trigger("saveAsImage")
+        assert_eq(tb.last_saved, str(saved), "对话框异常沿用离屏保存")
+        assert_true(saved.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "降级保存 PNG")
     # 空白处点击不消费
     consumed = tb.on_mouse_press(QPointF(2, chart.height() - 2))
     assert_true(consumed is False, "空白处不应命中")

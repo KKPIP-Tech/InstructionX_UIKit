@@ -9,10 +9,14 @@
 
 import logging
 import os
+import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
+
+from ..i18n import tr
+from .._viewport_activity import RasterActivityMixin
 
 from ..theme import T
 
@@ -28,10 +32,17 @@ class _ViewportMixin:
 
     def _init_viewport(self, chart) -> None:
         self._chart = chart
+        self._draw_times = {}
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAutoFillBackground(False)
         self.setMinimumSize(0, 0)
+
+    def _draw_snapshot(self):
+        """每个绘制阶段只保留最后一个耗时，旧配置的数据不进入新配置。"""
+        current = self._chart._opt_version
+        return {stage: ms for stage, (version, ms) in self._draw_times.items()
+                if version == current}
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         self._chart.mousePressEvent(event)
@@ -50,8 +61,8 @@ class _ViewportMixin:
         event.accept()
 
     def wheelEvent(self, event) -> None:  # noqa: N802
+        # 图表没有缩放或指针在绘图区外时，保留忽略状态供滚动容器使用。
         self._chart.wheelEvent(event)
-        event.accept()
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         self._chart.leaveEvent(event)
@@ -66,18 +77,21 @@ class _ViewportMixin:
         event.accept()
 
 
-class _RasterViewport(_ViewportMixin, QWidget):
-    """仅供无窗口平台使用的软件视口，不是旧 OpenGL 回退实现。"""
+class _RasterViewport(RasterActivityMixin, _ViewportMixin, QWidget):
+    """离屏、显式软件绘制和图形设备不可用时的 QWidget 视口。"""
 
     def __init__(self, chart) -> None:
         super().__init__(chart)
         self._init_viewport(chart)
+        self._init_activity(chart)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        started = time.perf_counter()
         painter = QPainter(self)
         try:
             chart = self._chart
+            version = chart._opt_version
             snapshot = chart._resize_preview.snapshot
             if snapshot is not None:
                 painter.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -91,6 +105,7 @@ class _RasterViewport(_ViewportMixin, QWidget):
                 chart._paint_contents(painter)
         finally:
             painter.end()
+        self._draw_times["raster"] = (version, (time.perf_counter() - started) * 1000)
 
 
 def create_viewport(chart) -> QWidget:
@@ -104,12 +119,13 @@ def create_viewport(chart) -> QWidget:
         try:
             from .canvas_factory import create_canvas_viewport
             return create_canvas_viewport(chart)
-        except NotImplementedError as exc:
+        except (ImportError, RuntimeError) as exc:
             chart._backend_fallback_reason = str(exc)
             logger.info("Canvas 图表能力不足，使用完整 RHI 视口: %s", exc)
     try:
         from .rhi_viewport import create_rhi_viewport
         return create_rhi_viewport(chart)
     except Exception as exc:
+        chart._backend_fallback_reason = tr(chart, "chart.fallback", error=exc)
         logger.warning("RHI 图表视口创建失败，使用软件绘制: %s", exc)
         return _RasterViewport(chart)

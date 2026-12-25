@@ -1,0 +1,51 @@
+# -*- coding: utf-8 -*-
+"""面向测试窗口的定向输入、屏幕选择和关闭检查。"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
+
+from InstructionX_UIKit._screen import window_screen
+from tests.perf.qt_frame_probe import position_window
+
+
+def passive(window):
+    """不申请焦点，宿主忽略真实输入。"""
+    window.setAttribute(Qt.WA_ShowWithoutActivating)
+    window.setWindowFlag(Qt.WindowTransparentForInput)
+    window.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
+
+
+def expose(window, screen, width, height):
+    position_window(window, screen, width, height)
+    window.show()
+    assert QTest.qWaitForWindowExposed(window, 2500), "窗口未实际显示"
+    QTest.qWait(50)
+    if window.size().toTuple() != (width, height):
+        position_window(window, screen, width, height)
+        QTest.qWait(50)
+    assert window_screen(window) is screen and window.windowHandle().isExposed()
+    assert window.size().toTuple() == (width, height)
+
+
+def send_mouse(target, kind, position):
+    """在每次动作时按新的窗口坐标换算局部坐标，避免移动系统指针。"""
+    point = QPointF(position)
+    event = QMouseEvent(
+        kind, target.mapFromGlobal(point), target.window().mapFromGlobal(point), point,
+        Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+        Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton, Qt.NoModifier,
+    )
+    QApplication.sendEvent(target, event)
+
+
+def dispose(window):
+    window.close()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QApplication.processEvents()
+    assert not isValid(window), "窗口未释放"

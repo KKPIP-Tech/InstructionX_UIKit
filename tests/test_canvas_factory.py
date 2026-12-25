@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import time
 import traceback
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -16,6 +17,7 @@ from PySide6.QtCanvasPainter import QCanvasPainterWidget
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.core import (
     COMPONENT_REGISTRY,
@@ -28,6 +30,8 @@ from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport
 from InstructionX_UIKit.charts.rhi_viewport import _RhiViewport
 from InstructionX_UIKit.charts.viewport import _RasterViewport
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.backend_policy import verify_rhi
+from tests.perf.qt_workspace import passive
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -58,6 +62,11 @@ def backend(name):
         os.environ.pop("UIKIT_CHART_BACKEND", None)
     else:
         os.environ["UIKIT_CHART_BACKEND"] = name
+
+
+def show_chart(chart):
+    passive(chart)
+    chart.show()
 
 
 def grid():
@@ -142,7 +151,7 @@ def _():
             chart = ChartWidget()
             chart.resize(640, 400)
             chart.set_option(dict(option, animation=False))
-            chart.show()
+            show_chart(chart)
             pump()
             try:
                 viewport = chart._viewport
@@ -152,7 +161,7 @@ def _():
                 assert all(model._visible for model in viewport._line_views), name
                 assert isinstance(viewport, QCanvasPainterWidget), (name, type(viewport))
                 assert viewport.active_backend() == "canvas-widget"
-                assert "direct" in viewport.rhi_api().lower(), (name, viewport.rhi_api())
+                verify_rhi(viewport, viewport.rhi_api())
             finally:
                 chart.close()
                 pump()
@@ -176,14 +185,14 @@ def _():
         backend("canvas")
         chart = ChartWidget()
         chart.set_option({"series": [{"type": "canvasUnsupported", "data": [1, 2]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         assert isinstance(chart._viewport, _RhiViewport)
         assert getattr(chart, "_backend_fallback_reason", None)
         chart.close()
         chart = ChartWidget()
         chart.set_option({"canvasUnsupported": {}, "series": [{"type": "line", "data": [1, 2]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         assert isinstance(chart._viewport, _RhiViewport)
         assert getattr(chart, "_backend_fallback_reason", None)
@@ -202,7 +211,7 @@ def _():
     try:
         chart.resize(640, 400)
         chart.set_option({"animation": False, "series": [{"type": "line", "data": [1, 2, 3]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         old = chart._viewport
         assert isinstance(old, CanvasComponentsChartViewport)
@@ -220,20 +229,95 @@ def _():
         pump()
 
 
-@check("旧信号、同步耗时与真实键盘输入兼容")
+@check("设备不可用时按能力逐级回退，初始化失败仍可读取最终图像")
+def _():
+    backend("canvas")
+    try:
+        with patch("InstructionX_UIKit.charts.canvas_factory.create_canvas_viewport",
+                   side_effect=ImportError("没有 Canvas 模块")):
+            chart = ChartWidget()
+            assert isinstance(chart._viewport, _RhiViewport)
+            assert "Canvas" in chart._backend_fallback_reason
+            chart.close()
+            chart.deleteLater()
+            with patch("InstructionX_UIKit.charts.rhi_viewport.create_rhi_viewport",
+                       side_effect=RuntimeError("模拟无图形设备")):
+                chart = ChartWidget()
+                assert isinstance(chart._viewport, _RasterViewport)
+                assert "无图形设备" in chart._backend_fallback_reason
+                chart.set_option(dict(category(), animation=False,
+                                      series=[{"type": "line", "data": [1, 3, 2]}]))
+                show_chart(chart)
+                pump()
+                assert not chart.grab().isNull()
+                chart.close()
+                chart.deleteLater()
+    finally:
+        backend(None)
+        pump()
+
+
+@check("重复设备故障只替换一次视口，保留流式会话、像素、隐藏和恢复")
+def _():
+    backend("canvas")
+    try:
+        for hidden in (False, True):
+            chart = ChartWidget()
+            chart.resize(640, 360)
+            chart.set_option(dict(category(), animation=False,
+                                  series=[{"type": "line", "data": [1, 9, 2]}]))
+            chart.anim.stop()
+            chart.anim.set_progress(1.0)
+            show_chart(chart)
+            pump(120)
+            stream = chart.stream(window=3, interval=0.01, auto_scale=False)
+            original = chart.series_renderers[0]
+            old = chart._viewport
+            if hidden:
+                chart.hide()
+            old.renderFailed.emit()
+            old.renderFailed.emit()
+            assert chart._viewport is old, "不允许在渲染回调内销毁设备"
+            pump(120)
+            assert not isValid(old)
+            assert isinstance(chart._viewport, _RasterViewport)
+            assert len(chart.findChildren(_RasterViewport)) == 1
+            assert chart._viewport.isVisible() == chart._ui_active == (not hidden)
+            assert stream._timer.isActive() == (not hidden)
+            assert chart._viewport.geometry() == chart.rect()
+            assert "QRhi" in chart._backend_fallback_reason
+            chart.show()
+            pump()
+            assert stream._timer.isActive() and chart.series_renderers[0] is original
+            first = chart.grab().toImage()
+            for value in (8, 2, 7):
+                stream.write(value)
+            pump(120)
+            second = chart.grab().toImage()
+            assert not first.isNull() and not second.isNull() and first != second
+            assert list(chart.option()["series"][0]["data"]) == [8, 2, 7]
+            chart.hide()
+            assert not stream._timer.isActive()
+            chart.close()
+            chart.deleteLater()
+            pump()
+    finally:
+        backend(None)
+
+
+@check("旧信号、同步耗时与定向键盘事件兼容")
 def _():
     backend("canvas")
     chart = KeyChart()
     try:
         chart.resize(640, 400)
         chart.set_option({"animation": False, "series": [{"type": "line", "data": [1, 2, 3]}]})
-        chart.show()
+        show_chart(chart)
         pump()
         viewport = chart._viewport
         viewport._sync_now()
         assert viewport.mean_sync_ms() >= 0
         assert hasattr(viewport, "frameSwapped")
-        chart.activateWindow()
         viewport.setFocus(Qt.OtherFocusReason)
         QTest.keyClick(viewport._view, Qt.Key_A)
         pump()

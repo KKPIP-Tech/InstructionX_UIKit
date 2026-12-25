@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """图表演示页：InstructionX_UIKit.charts 原生图表引擎全系列演示（ECharts 风格 set_option）。
 
-纯 QPainter 自绘（无 WebView / 无 QtCharts 依赖），覆盖：
+默认使用直接 Canvas 视口和 Qt 自动选择的 RHI 后端，无 WebView 和 QtCharts 依赖。
 
 - 直角坐标系列：bar / pictorialBar / line / scatter / effectScatter /
   candlestick / boxplot / heatmap（grid 与日历两式）/ parallel / themeRiver；
 - 层级占比系列：pie / radar / gauge / funnel / sunburst / treemap；
 - 关系流向系列：tree / sankey / graph / lines；
 - 坐标系与地图：grid 多系列混合 / polar 折线 / singleAxis 散点 /
-  calendar 热力 / map（内置示意地图）；
+  calendar 热力 / map（本 Demo 提供示意地图区域与数据）；
 - 组件综合：markPoint + markLine + markArea + visualMap +
   dataZoom（slider + inside）+ brush + toolbox + timeline 三帧切换。
 
@@ -25,23 +25,26 @@ import random
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QThread, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QLabel,
     QWidget,
 )
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.theme import set_font
+from InstructionX_UIKit.components import Button
+from InstructionX_UIKit.theme import set_font, set_property
 
 from .common import Section, hint_label, make_page
-from .playground import ParamForm, PlaygroundPanel, add_specs
+from .playground import ParamForm, PlaygroundPanel, ResponsiveCardGrid, add_specs
 
-__all__ = ["create_page", "ChartDemoCard", "ResponsiveCardGrid"]
+__all__ = ["create_page", "ChartDemoCard", "ResponsiveCardGrid", "MultiChartWallDemo"]
 
 
 # ---------------------------------------------------------------------------
@@ -125,57 +128,94 @@ class ChartDemoCard(QFrame):
         self.chart.anim.set_progress(1.0)
 
 
-class ResponsiveCardGrid(QWidget):
-    """演示卡自适应网格：按可用宽度以 1~max_cols 列断点重排。
+class MultiChartWallDemo(QFrame):
+    """Demo 提供的 16 图同屏样例。
 
-    卡片水平 Expanding，同排等宽、整排撑满（各列等拉伸，无排内空洞）；
-    宽度变化触发 resizeEvent 时仅在实际列数变化时重排，避免布局抖动。
+    图表数量、标题和序列均由 Demo 提供。组件库只负责每个
+    ``ChartWidget`` 的渲染和生命周期，首次点击按钮时才创建 16 个视图，
+    避免普通图表浏览页承担额外初始化成本。
     """
 
-    def __init__(self, cards, min_card_width=420, max_cols=3, spacing=10,
-                 parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self._cards = list(cards)
-        self._min_card_width = max(1, int(min_card_width))
-        self._max_cols = max(1, int(max_cols))
-        self._cols = -1
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(int(spacing))
-        self._grid = grid
-        self._reflow()
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.charts: list[ChartWidget] = []
 
-    @property
-    def cards(self) -> list:
-        """网格内全部演示卡（按加入顺序）。"""
-        return list(self._cards)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(6)
+        title = QLabel("16 图同屏基准")
+        set_font(title, "font.md", "semibold")
+        layout.addWidget(title)
+        layout.addWidget(hint_label(
+            "点击后由 Demo 创建 4×4 个小型图表，用于观察同屏组合和切页生命周期。"
+            "该入口是功能示例，真实长稳和 4K 性能仍需按验收脚本测量。",
+            role="tertiary"))
 
-    @property
-    def cols(self) -> int:
-        """当前列数（1~max_cols，随宽度断点变化）。"""
-        return self._cols
+        actions = QGridLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setHorizontalSpacing(6)
+        self.load_button = Button("加载 16 图", size="sm")
+        self.clear_button = Button("清空", size="sm")
+        self.status_label = QLabel("尚未加载")
+        set_property(self.status_label, "role", "secondary")
+        self.load_button.clicked.connect(self.load_charts)
+        self.clear_button.clicked.connect(self.clear_charts)
+        actions.addWidget(self.load_button, 0, 0)
+        actions.addWidget(self.clear_button, 0, 1)
+        actions.addWidget(self.status_label, 0, 2, 1, 1)
+        actions.setColumnStretch(2, 1)
+        layout.addLayout(actions)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._reflow()
+        self.host = QWidget(self)
+        self.grid = QGridLayout(self.host)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(6)
+        layout.addWidget(self.host)
 
-    def _reflow(self) -> None:
-        spacing = self._grid.spacing()
-        avail = max(1, self.width())
-        cols = int((avail + spacing) // (self._min_card_width + spacing))
-        cols = max(1, min(self._max_cols, len(self._cards) or 1, cols))
-        if cols == self._cols:
+    @staticmethod
+    def _option(index: int) -> dict:
+        """生成确定性的 Demo 序列，不把示例数据带入 Kit。"""
+        values = [
+            round(40 + index * 2 + ((step * (index + 3)) % 17), 1)
+            for step in range(48)
+        ]
+        return {
+            "title": {"text": f"监控 {index + 1:02d}"},
+            "grid": {"left": 28, "right": 8, "top": 24, "bottom": 20},
+            "xAxis": {"type": "category", "data": list(range(len(values)))},
+            "yAxis": {"type": "value", "show": False},
+            "series": [{"type": "line", "data": values,
+                        "showSymbol": False, "smooth": True}],
+        }
+
+    def load_charts(self) -> None:
+        """惰性创建 4×4 图表，重复点击只刷新既有视图。"""
+        if self.charts:
+            for index, chart in enumerate(self.charts):
+                chart.set_option(self._option(index))
+            self.status_label.setText("已刷新 16 图")
             return
-        # 清空旧列拉伸（防止残留空列占位）
-        for c in range(max(self._grid.columnCount(), self._cols, 0)):
-            self._grid.setColumnStretch(c, 0)
-        while self._grid.count():
-            self._grid.takeAt(0)
-        for i, card in enumerate(self._cards):
-            self._grid.addWidget(card, i // cols, i % cols)
-        for c in range(cols):
-            self._grid.setColumnStretch(c, 1)  # 同排等宽、整排撑满
-        self._cols = cols
+        for index in range(16):
+            chart = ChartWidget(self.host)
+            chart.setMinimumSize(180, 120)
+            chart.set_option(self._option(index))
+            self.grid.addWidget(chart, index // 4, index % 4)
+            self.charts.append(chart)
+        for column in range(4):
+            self.grid.setColumnStretch(column, 1)
+        self.status_label.setText("已加载 16 图")
+
+    def clear_charts(self) -> None:
+        """释放同屏图表，保持重复加载可用。"""
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        self.charts.clear()
+        self.status_label.setText("已清空")
 
 
 # ---------------------------------------------------------------------------
@@ -269,14 +309,17 @@ def _build_scatter(o):
 
 
 def _build_effect_scatter(o):
-    pts = [[116, 40], [121, 31], [113, 23], [120, 30], [104, 31], [109, 34]]
+    from ..instruments.bay import route_nodes
+    nodes = route_nodes()
+    pts = [list(nodes[key]) for key in ("Berkeley", "Fremont", "Half Moon Bay",
+                                       "Hayward", "Novato", "San Rafael")]
     return {
         "tooltip": {"trigger": "item"},
         "grid": {"left": 44, "right": 16, "top": 30, "bottom": 34},
-        "xAxis": {"type": "value", "name": "经度", "min": 98, "max": 126},
-        "yAxis": {"type": "value", "name": "纬度", "min": 18, "max": 44},
+        "xAxis": {"type": "value", "name": "经度", "min": -122.8, "max": -121.8},
+        "yAxis": {"type": "value", "name": "纬度", "min": 37.2, "max": 38.3},
         "series": [{
-            "type": "effectScatter", "name": "热门签到城市",
+            "type": "effectScatter", "name": "湾区样本点",
             "symbolSize": o["size"],
             "rippleEffect": {"period": o["period"], "scale": o["scale"]},
             "data": pts,
@@ -377,7 +420,7 @@ def _year_data(year, seed=9):
 def _build_heatmap_calendar(o):
     opt = {
         "tooltip": {"trigger": "item"},
-        "calendar": {"year": int(o["year"]), "cellSize": o["cell"]},
+        "calendar": {"year": int(o["year"]), "cellSize": o["cell"], "wrap": True},
         "series": [{"type": "heatmap", "name": "代码提交",
                     "coordinateSystem": "calendar",
                     "data": _year_data(int(o["year"]))}],
@@ -630,20 +673,18 @@ def _build_graph(o):
 
 
 def _build_lines(o):
-    city = {"北京": (116.4, 39.9), "上海": (121.5, 31.2),
-            "广州": (113.3, 23.1), "深圳": (114.1, 22.5),
-            "成都": (104.1, 30.7), "西安": (108.9, 34.3),
-            "武汉": (114.3, 30.6), "昆明": (102.8, 24.9)}
-    routes = [("北京", "上海"), ("北京", "广州"), ("北京", "成都"),
-              ("上海", "深圳"), ("上海", "武汉"), ("广州", "昆明"),
-              ("成都", "西安"), ("西安", "北京"), ("武汉", "深圳")]
+    from ..instruments.bay import route_nodes
+    city = route_nodes()
+    routes = [("Novato", "Fremont"), ("Novato", "Half Moon Bay"), ("Novato", "Berkeley"),
+              ("Fremont", "Oakland"), ("Fremont", "San Mateo"), ("Half Moon Bay", "Hayward"),
+              ("Berkeley", "San Rafael"), ("San Rafael", "Novato"), ("San Mateo", "Oakland")]
     return {
         "tooltip": {"trigger": "item"},
         "grid": {"left": 44, "right": 16, "top": 30, "bottom": 34},
-        "xAxis": {"type": "value", "name": "经度", "min": 98, "max": 126},
-        "yAxis": {"type": "value", "name": "纬度", "min": 18, "max": 44},
+        "xAxis": {"type": "value", "name": "经度", "min": -122.8, "max": -121.8},
+        "yAxis": {"type": "value", "name": "纬度", "min": 37.2, "max": 38.3},
         "series": [{
-            "type": "lines", "name": "热门航线",
+            "type": "lines", "name": "湾区流向（模拟）",
             "lineStyle": {"width": o["width"], "curveness": o["curveness"]},
             "trailEffect": {"show": o["trail"], "period": 4,
                             "symbolSize": 5},
@@ -720,7 +761,7 @@ def _build_single_axis(o):
 def _build_calendar_coord(o):
     return {
         "tooltip": {"trigger": "item"},
-        "calendar": {"year": int(o["year"]), "cellSize": o["cell"]},
+        "calendar": {"year": int(o["year"]), "cellSize": o["cell"], "wrap": True},
         "visualMap": {"min": 0, "max": 12,
                       "inRange": {"colors": _HEAT_RAMP["warm"]},
                       "orient": "vertical"},
@@ -731,16 +772,15 @@ def _build_calendar_coord(o):
 
 
 def _build_map(o):
+    from ..instruments.bay import chart_regions
+    demo_regions = chart_regions()
     opt = {
         "tooltip": {"trigger": "item"},
+        "geo": {"regions": demo_regions},
         "series": [{
-            "type": "map", "name": "区域销量", "map": "demo",
-            "data": [
-                {"name": "华北", "value": 82}, {"name": "东北", "value": 36},
-                {"name": "华东", "value": 95}, {"name": "华南", "value": 71},
-                {"name": "华中", "value": 58}, {"name": "西南", "value": 44},
-                {"name": "西北", "value": 27},
-            ],
+            "type": "map", "name": "区域销量", "map": "demo-example",
+            "data": [{"name": key, "value": value} for key, value in
+                     zip(demo_regions, (82,36,95,71,58,44,27))],
         }],
     }
     if o["visualMap"]:
@@ -785,7 +825,7 @@ def _build_comprehensive(o):
         "title": {"text": "年度销售总览", "subtext": "拖动时间轴切换年度"},
         "tooltip": {"trigger": "axis"},
         "legend": {"show": True},
-        "grid": {"left": 52, "right": 56, "top": 56, "bottom": 108},
+        "grid": {"left": 52, "right": 56, "top": 56, "bottom": 24},
         "xAxis": {"type": "category", "data": _MONTHS},
         "yAxis": {"type": "value", "name": "量"},
         "series": _comp_series(o, "2024"),
@@ -847,7 +887,7 @@ _CARTESIAN_CARDS = [
       ("bool", "zmap", "第三维映射大小", True),
       ("int", "size", "点径", 24, 6, 24)],
      "symbolSize：关第三维映射时为固定点径，开时把 AQI 映射到 6~点径"),
-    ("effectScatter 涟漪散点 · 热门签到城市", _build_effect_scatter,
+    ("effectScatter 涟漪散点 · 湾区样本点", _build_effect_scatter,
      [("float", "period", "涟漪周期(秒)", 3.0, 1.0, 6.0, {"step": 0.5}),
       ("float", "scale", "扩散倍数", 2.6, 1.5, 4.0, {"step": 0.1}),
       ("int", "size", "点径", 12, 6, 20)],
@@ -868,7 +908,7 @@ _CARTESIAN_CARDS = [
      [("choice", "year", "年份", 2026, list(_YEAR_OPTS)),
       ("choice", "cell", "单元格", "auto", list(_CELL_OPTS)),
       ("bool", "visualMap", "视觉映射", False)],
-     "coordinateSystem: calendar；calendar: {year, cellSize}"),
+     "日历按整周换行，单元格尺寸为上限，窄屏也能查看全年"),
     ("parallel 平行坐标 · 学生成绩", _build_parallel,
      [("int", "dims", "维度数", 5, 3, 5),
       ("int", "n", "学生数", 6, 3, 12)],
@@ -937,7 +977,7 @@ _RELATION_CARDS = [
       ("float", "repulsion", "斥力", 1.0, 0.2, 3.0, {"step": 0.2}),
       ("int", "size", "节点直径", 14, 8, 24)],
      "layout: force（确定性随机种子）/ circular"),
-    ("lines 线图 · 热门航线", _build_lines,
+    ("lines 线图 · 湾区流向（模拟）", _build_lines,
      [("float", "curveness", "弯曲度", 0.2, 0.0, 0.5, {"step": 0.05}),
       ("bool", "trail", "移动亮点", True),
       ("int", "width", "线宽", 2, 1, 4)],
@@ -963,13 +1003,13 @@ _COORD_CARDS = [
     ("calendar 坐标系 · 每日步数热力", _build_calendar_coord,
      [("choice", "year", "年份", 2026, list(_YEAR_OPTS)),
       ("choice", "cell", "单元格", "auto", list(_CELL_OPTS))],
-     "calendar: {year, cellSize} + heatmap(coordinateSystem=calendar)"),
+     "calendar.wrap 开启后，按可用空间调整每行周数与格宽"),
     ("map 地图 · 区域销量（示意数据）", _build_map,
      [("bool", "visualMap", "视觉映射", True),
       ("choice", "ramp", "色带", "blue", list(_RAMP_OPTS)),
       ("choice", "orient", "映射条方向", "vertical",
        [("纵向", "vertical"), ("横向", "horizontal")])],
-     "map: \"demo\" 内置 7 大区块示意地图；可经 geo.regions 自定义多边形"),
+     "Demo 通过 geo.regions 提供旧金山湾的局部统计区轮廓，来源为 U.S. Census Bureau 2022。"),
 ]
 
 _COMP_SPECS = [
@@ -1073,71 +1113,29 @@ _MASSIVE_DEFAULT_N = 1_500_000
 #: 点数滑块上限（数据接入本身在毫秒级，此处上限取 500 万以显示余量）
 _MASSIVE_MAX_N = 5_000_000
 
-#: 实时滚动流的生产者节奏：每 ``_LIVE_SAMPLE_INTERVAL_MS`` 毫秒推一批
-#: ``_LIVE_BATCH`` 个点，合计约 ``_LIVE_RATE`` 点/秒（高速传感器量级）。
-#:
-#: **批小频高**，不要反过来：图表只在有新数据到达时才入图，故**发射频率就是
-#: 帧率上限**。曾用「30 ms × 30 点」= 33 次/秒，于是无论绘制多快，帧率都被
-#: 压在 33 Hz（实测 单帧绘制 仅 3.57 ms，能力 280 Hz）。现取 4 ms × 4 点 =
-#: 250 次/秒，让帧率由图表能力与显示器刷新节奏决定，而不是被数据节奏限制。
+# 采集、会话入图与读数显示各自调度。以下配置是目标节拍，实际间隔取决于运行环境。
 _LIVE_SAMPLE_INTERVAL_MS = 4
 _LIVE_BATCH = 4
 _LIVE_RATE = int(_LIVE_BATCH * 1000 / _LIVE_SAMPLE_INTERVAL_MS)
-
-#: 实时滚动流的**入图节奏**（毫秒）：会话按它把环形缓冲里的新数据写进图表。
-#: **不得设为 0**：那会让事件循环不停地堆积重绘请求，在单帧长达数秒的极端
-#: 配置下会把进程拖垮。
-#:
-#: 取 8 ms（125 Hz）而不是 16 ms：这个定时器本身就是帧率上限，而 90 fps
-#: 需要 11.1 ms 的节奏，16 ms 只能给到 62.5 Hz——**那会把图表的余量藏起来**。
-#: 放开到 8 ms 后，帧率由绘制能力与显示器刷新节奏决定。
 _LIVE_INTERVAL_MS = 8
-
-#: 读数条刷新节奏（毫秒）。**与入图节奏是两件事**，不要合并：读数条改文字会
-#: 触发 QLabel 的高度重算与父级布局，实测同一份 2 万点流下 16 ms 刷新会把
-#: 帧率从约 32 Hz 压到 17 Hz。人眼读数字 100~250 ms 一次足够。
 _LIVE_READOUT_MS = 100
-
-#: 实时滚动流默认保留的窗口点数（写入环形缓冲的容量上界）。
-#:
-#: 默认取 20,000 点（约 20 秒 / 1000 点每秒）：信号主频是 ``sin(0.9·t)``，
-#: 周期约 7 秒，故 20 秒窗口里能看到约 3 个完整周期——曲线一眼可辨。窗口太小
-#: （如 500 点 = 0.5 秒）只会截到相位的一小段，画出来近似一条斜线。
 _LIVE_WINDOW = 20_000
-
-#: 单帧超过该耗时（毫秒）时暂停实时滚动：此时测到的是「几秒一帧」，
-#: 既无参考价值，又会把界面拖住。读数条会说明原因。
-_LIVE_MAX_FRAME_MS = 120.0
 
 
 class _LiveSensor(QThread):
-    """模拟高速传感器：按固定节奏产出一批采样点（独立线程）。
+    """Demo 按截止时间分批模拟信号，只通过线程安全的写入口投递数据。"""
 
-    线程只做「造数 + 发信号」，信号在 GUI 线程被投进流式会话的环形缓冲，
-    因此这里不触碰任何界面对象。信号用队列连接，天然跨线程安全。
-
-    **节拍用「绝对截止时间 + 最多睡 2 ms」而不是 ``msleep(整拍)``**：
-    Windows 线程休眠粒度约 15.6 ms（未调用 ``timeBeginPeriod`` 时），请求
-    睡 30 ms 实测要 47~53 ms——生产者只跑到约 19 批/秒、采样吞吐掉到约
-    768 点/秒（目标 1000）。而**图表只在新数据到达时才入图**，于是读数里
-    的「实测入图 19 Hz」其实是生产者节拍，不是渲染能力：绘图区一帧只要
-    约 8.6 ms（_apply 6.1 + 单帧绘制 2.5），占 4 秒里的 15%。按截止时间对齐
-    后节拍误差降到毫秒级，读数才反映图表的真实能力。
-    """
-
-    #: 一批采样点（长度 ``_LIVE_BATCH`` 的 ndarray）
-    batch = Signal(object)
-
-    def __init__(self, interval_ms: int = _LIVE_SAMPLE_INTERVAL_MS,
+    def __init__(self, write, interval_ms: int = _LIVE_SAMPLE_INTERVAL_MS,
                  batch: int = _LIVE_BATCH, parent=None) -> None:
         super().__init__(parent)
+        self._write = write
+        self._rnd = np.random.default_rng(7)
         self._interval = max(1, int(interval_ms)) / 1000.0
         self._batch = max(1, int(batch))
         self._phase = 0.0
         self._rate = self._batch / self._interval     # 采样率（点/秒）
 
     def run(self) -> None:  # noqa: N802 - Qt 覆写
-        rnd = np.random.default_rng(7)
         step = 1.0 / self._rate                      # 相邻采样点的时间间隔
         next_due = time.perf_counter()
         while not self.isInterruptionRequested():
@@ -1145,9 +1143,9 @@ class _LiveSensor(QThread):
             # 连续，故滚动窗口内是一条连续前进的曲线而非重复片段。
             t = self._phase + step * np.arange(self._batch)
             self._phase += step * self._batch
-            self.batch.emit(np.sin(t * 0.9) * 45.0
-                            + np.sin(t * 11.0) * 5.0
-                            + rnd.normal(0.0, 0.6, self._batch))
+            self._write(np.sin(t * 0.9) * 45.0
+                        + np.sin(t * 11.0) * 5.0
+                        + self._rnd.normal(0.0, 0.6, self._batch))
             next_due += self._interval
             while not self.isInterruptionRequested():
                 remaining = next_due - time.perf_counter()
@@ -1161,13 +1159,13 @@ class _LiveSensor(QThread):
                 next_due = time.perf_counter()       # 落后逾一拍则重新对齐
 
     def stop(self) -> None:
-        """请求停止并等待线程退出（最长约一个采样周期）。"""
-        self.requestInterruption()
+        """等待当前小批次写完，保留相位和随机序列供下次显示时续采。"""
         if self.isRunning():
-            self.wait(2000)
+            self.requestInterruption()
+            self.wait()
 
 
-def _massive_signal(n: int, seed: int = 2026):
+def _massive_signal(n: int, seed: int = 2026, *, cancelled=None):
     """生成巨量传感器风格信号（低频趋势 + 平滑高频细节 + 少量尖峰）。
 
     频率选择是**为了可读性**：若含高频成分（如 ``sin(i * 0.1)``），150 万点
@@ -1176,13 +1174,20 @@ def _massive_signal(n: int, seed: int = 2026):
 
     纯数值向量，直接交给 `set_option`：数值序列会按**引用**持有并零拷贝摄入。
     """
-    idx = np.arange(n, dtype=np.float64)
+    ys = np.empty(n, dtype=np.float64)
     rnd = np.random.default_rng(seed)
     # 主导低频段（约 40 万个点一个周期，全宽约 4 个周期，舒展可读）
     # + 一条缓变的中频段（约 5000 个点一个周期）+ 噪声
-    ys = (np.sin(idx * 0.000016) * 45.0
-          + np.sin(idx * 0.00125) * 5.0
-          + rnd.normal(0.0, 0.6, n))
+    # 过期请求最多再计算一块。各块沿用同一随机源，分块不改变曲线。
+    chunk = 100_000
+    for start in range(0, n, chunk):
+        if cancelled is not None and cancelled():
+            return None
+        end = min(start + chunk, n)
+        idx = np.arange(start, end, dtype=np.float64)
+        ys[start:end] = (np.sin(idx * 0.000016) * 45.0
+                         + np.sin(idx * 0.00125) * 5.0
+                         + rnd.normal(0.0, 0.6, end - start))
     for s in np.random.default_rng(seed + 1).integers(0, n, 24):
         ys[s] += rnd.uniform(60.0, 120.0)
     return ys
@@ -1195,23 +1200,89 @@ def _sparkline_ticks(n: int) -> list:
 
 
 class _MassiveDataWorker(QThread):
-    """后台线程生成巨量数据，经信号回到 GUI 线程入图。
-
-    演示两个事实：**数据准备不阻塞界面**；跨线程投递只需信号，无需手动加锁。
-    """
-
-    ready = Signal(object, int)      # (ndarray, 生成耗时毫秒)
+    """后台准备一份静态曲线，GUI 仅在 finished 后读取结果。"""
 
     def __init__(self, n: int, seed: int = 2026, parent=None):
         super().__init__(parent)
         self._n = int(n)
         self._seed = int(seed)
+        self.obsolete = False
+        self.result = None
+        self.error = None
+        self.gen_ms = 0.0
 
     def run(self) -> None:  # noqa: D102 - QThread 覆写
         t0 = time.perf_counter()
-        ys = _massive_signal(self._n, self._seed)
-        dt = (time.perf_counter() - t0) * 1000.0
-        self.ready.emit(ys, int(round(dt)))
+        try:
+            self.result = _massive_signal(self._n, self._seed,
+                                          cancelled=self.isInterruptionRequested)
+        except Exception as exc:  # noqa: BLE001 - 由 GUI 线程显示生成失败原因
+            self.error = str(exc)
+        self.gen_ms = (time.perf_counter() - t0) * 1000.0
+
+    def cancel(self) -> None:
+        """GUI 线程标记过期，即使完成信号已经排队也不会再入图。"""
+        self.obsolete = True
+        self.requestInterruption()
+
+    def stop(self) -> None:
+        """仅在退出或销毁控件时等待正在计算的数据块。"""
+        self.cancel()
+        self.wait()
+
+
+class _ChartReadout(QLabel):
+    """按完整字段排版，预留数字宽度，避免读数跳动导致图表反复伸缩。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._rows = ()
+        self.setTextFormat(Qt.PlainText)
+        self.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.setWordWrap(False)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        set_property(self, "role", "secondary")
+        self.set_message("准备中…")
+
+    def set_message(self, text):
+        self._rows = ()
+        self.setText(text)
+
+    def set_rows(self, *rows):
+        self._rows = rows
+        self._arrange()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self._arrange()
+
+    def changeEvent(self, event):  # noqa: N802
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._arrange()
+
+    def _arrange(self):
+        if not self._rows:
+            return
+        fm = self.fontMetrics()
+        width = self.contentsRect().width() - fm.horizontalAdvance(" ")
+        separator = " ｜ "
+        gap = fm.horizontalAdvance(separator)
+        lines = []
+        for row in self._rows:
+            line, used = [], 0
+            for text, reserve in row:
+                size = max(fm.horizontalAdvance(text), fm.horizontalAdvance(reserve))
+                if line and used + gap + size > width:
+                    lines.append(separator.join(line))
+                    line, used = [], 0
+                used += size + (gap if line else 0)
+                line.append(text)
+            if line:
+                lines.append(separator.join(line))
+        text = "\n".join(lines)
+        if text != self.text():
+            self.setText(text)
 
 
 class MassiveDataDemo(QWidget):
@@ -1219,14 +1290,13 @@ class MassiveDataDemo(QWidget):
 
     演示要点：
 
-    - **点数滑块实时重建**：从 5 万到 500 万，观察「每帧成本与数据总量解耦」
-      ——因为绘制点数由视口像素宽决定，与数据总量无关；
+    - 从 5 万到 500 万点调整原始数据量，比较不同视口宽度的采样点数。
     - **平台 RHI 呈现**：Qt 自动选择 Direct3D 11、Metal、Vulkan 等后端，
       QPainter 读数只表示参考光栅化耗时，不代表实际窗口呈现帧率；
-    - **实时滚动流**：模拟约 1000 点/秒的高速传感器（独立线程写入无锁环形缓冲），
+    - **实时滚动流**：模拟约 1000 点/秒的高速传感器（独立线程按批次提供数据），
       图表只保留最近 N 点并持续左移；读数报实测入图频率与采样吞吐，而不是
       重绘请求数（后者只会量到定时器节奏）；
-    - **后台线程生成**：点数较大时在 QThread 中准备数据，界面不卡。
+    - 默认在 QThread 中准备 50 万点及以上的数据，切页或最小化时取消待处理请求。
 
     本演示**不提供**「关闭采样」档位：采样阈值就是屏幕像素宽，超过它的点
     既看不到也点不到，关掉只会让单帧从毫秒级涨到秒级并令窗口失去响应。
@@ -1237,56 +1307,38 @@ class MassiveDataDemo(QWidget):
         self._n = _MASSIVE_DEFAULT_N
         self._ys = None
         self._worker = None
-        self._busy = False
-        # 实时滚动流状态（生产者线程 + 流式会话 + 实测读数）
+        self._pending_count = None
+        self._needs_load = True
         self._sensor = None
         self._sess = None
-        self._live_halted = False
-        self._live_last = 0.0
-        self._live_gaps = []
-        self._live_samples = 0
-        self._live_target = 0
-        self._live_apply_ms = 0.0
-        self._live_frame_ms = 0.0
+        self._live_paused_at = None
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
 
         # -- 读数条 --------------------------------------------------------
-        self.readout = hint_label("准备中…", role="secondary")
-        self.readout.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        # **读数条不得参与布局重算**：``hint_label`` 默认开自动换行，而
-        # ``QLabel`` 的 heightForWidth 会在文字变化时让父级重算几何——实时
-        # 滚动每秒改 60 次文字，整窗布局就跟着每秒重算 60 次。实测同一份
-        # 2 万点流：读数条 16 ms 刷新 → 17.2 Hz，改成 300 ms → 31.9 Hz，
-        # 1000 ms 只再多 1 Hz（说明帧率被这条标签吃掉了，与渲染无关）。
-        # 故关掉换行、固定高度，让文字变化只触发自身重绘。
-        self.readout.setWordWrap(False)
-        self.readout.setSizePolicy(QSizePolicy.Policy.Ignored,
-                                   QSizePolicy.Policy.Fixed)
+        self.readout = _ChartReadout(self)
         lay.addWidget(self.readout)
         lay.addWidget(hint_label(
-            "「采样」不是可选项而是物理下限：绘图区只有 1000 多像素宽，150 万点里"
-            "每列有上千个点落在同一个像素列上，多出来的点既看不到也点不到。"
-            "引擎按「视口像素宽 × 2」设阈值并逐桶保留极值，"
-            "逐像素列极值与全量直绘严格一致——所以本演示里没有「关闭采样」这一档，"
-            "关掉只会白烧 CPU（单帧从毫秒级涨到秒级，界面随即失去响应）。"
-            "QPainter 读数是同一条采样后曲线的参考光栅化耗时；实际窗口由 Qt RHI "
-            "按平台自动选择图形后端。需要时可在后台线程生成数据，避免阻塞界面。"
-            "打开「实时滚动流」后改为持续流：独立线程按约 1000 点/秒写入无锁环形"
-            "缓冲，图表只保留最近「窗口」个点、写满丢最旧。读数报的是实测入图"
-            "频率、采样吞吐与入图耗时（后者是 update_option + 重排的真实计算量，"
-            "与入图间隔的差额就是每帧走窗口合成/交换的等待——那部分由显示器"
-            "刷新节奏决定，不是图表能算多快）。",
+            "长曲线按像素列保留极值。静态数据达到 50 万点时默认在后台生成。"
+            f"实时流由 Demo 模拟，目标每秒 {int(_LIVE_RATE):,} 点，窗口写满后覆盖最旧的点。"
+            "采集按有效运行时间统计，入图频率取最近 60 个成功提交间隔的均值再取倒数。"
+            "绘制耗时只计对应阶段，均不代表屏幕帧率。",
             role="tertiary"))
 
         # -- 图表 ----------------------------------------------------------
-        self.chart = ChartWidget(self)
-        self.chart.setMinimumHeight(340)
-        self.chart.setSizePolicy(QSizePolicy.Policy.Expanding,
-                                 QSizePolicy.Policy.Expanding)
-        lay.addWidget(self.chart, 1)
+        # 先保留最终图表的布局尺寸，首份数据到达前不显示空的原生画布。
+        self._plot = QStackedWidget(self)
+        self._plot.setMinimumHeight(340)
+        self._plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.chart = ChartWidget(self._plot)
+        self._loading = hint_label("正在准备曲线…", role="secondary")
+        self._loading.setWordWrap(False)
+        self._loading.setAlignment(Qt.AlignCenter)
+        self._plot.addWidget(self._loading)
+        self._plot.addWidget(self.chart)
+        lay.addWidget(self._plot, 1)
 
         # -- 参数面板 ------------------------------------------------------
         panel = PlaygroundPanel("巨量数据参数", width=280)
@@ -1299,7 +1351,7 @@ class MassiveDataDemo(QWidget):
                                  ("20,000 点（约 20 秒）", 20_000),
                                  ("100,000 点（约 100 秒）", 100_000)],
                         _LIVE_WINDOW, self._on_window, key="window")
-        form.add_bool("后台线程生成", False, self._on_threaded, key="threaded")
+        form.add_bool("后台线程生成", True, self._on_threaded, key="threaded")
         lay.addWidget(panel)
         self.panel = panel
         self.form = form
@@ -1309,8 +1361,20 @@ class MassiveDataDemo(QWidget):
         self._fps_timer = QTimer(self)
         self._fps_timer.setInterval(_LIVE_READOUT_MS)
         self._fps_timer.timeout.connect(self._on_fps_tick)
-
-        self._rebuild()
+        self._benchmark_timer = QTimer(self)
+        self._benchmark_timer.setSingleShot(True)
+        self._benchmark_timer.setInterval(150)
+        self._benchmark_timer.timeout.connect(self._measure_visible_chart)
+        self._benchmark_pending = False
+        self._res = None
+        self.chart.installEventFilter(self)
+        # 说明换行、读数行数和字体会共同改变面板所需的高度。
+        self._height_timer = QTimer(self)
+        self._height_timer.setSingleShot(True)
+        self._height_timer.timeout.connect(self._sync_minimum_height)
+        self.installEventFilter(self)
+        self._scroll_area = None
+        QApplication.instance().aboutToQuit.connect(self.stop)
 
     # -- 参数回调 ----------------------------------------------------------
     def _on_points(self, value) -> None:
@@ -1323,6 +1387,7 @@ class MassiveDataDemo(QWidget):
             self._start_live()
         else:
             self._stop_live()
+            self._plot.setCurrentWidget(self._loading)
             self._rebuild()
 
     def _on_window(self, value) -> None:
@@ -1352,28 +1417,57 @@ class MassiveDataDemo(QWidget):
         """重建离线静态图；实时会话期间离线参数只保存、不重建。"""
         if self._sess is not None:
             return
+        self._cancel_generation()
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
+        self._res = None
+        self._needs_load = not self._can_run()
+        if self._needs_load:
+            return
         n = self._n
         if n >= 500_000 and self._threaded():
-            self._readout("后台线程生成 %s 点数据…" % f"{n:,}")
+            self._readout(f"后台线程生成 {n:,} 点数据…")
+            self._loading.setText(f"正在准备 {n:,} 个采样点…")
             self._start_worker(n)
             return
-        self._apply(_massive_signal(n), 0, threaded=False)
+        started = time.perf_counter()
+        values = _massive_signal(n)
+        self._apply(values, (time.perf_counter() - started) * 1000.0, threaded=False)
+
+    def _cancel_generation(self) -> None:
+        self._pending_count = None
+        if self._worker is not None:
+            self._worker.cancel()
 
     def _start_worker(self, n: int) -> None:
-        if self._worker is not None and self._worker.isRunning():
-            self._worker.ready.disconnect()
-            self._worker.quit()
-            self._worker.wait(2000)
+        if self._worker is not None:
+            # 连续调参只留下最后一个请求，不在 GUI 线程等旧任务。
+            self._pending_count = n
+            return
         self._worker = _MassiveDataWorker(n, parent=self)
-        self._worker.ready.connect(self._on_data_ready)
+        self.destroyed.connect(self._worker.stop)
+        self._worker.finished.connect(self._on_generation_finished, Qt.QueuedConnection)
         self._worker.start()
 
-    def _on_data_ready(self, ys, gen_ms: int) -> None:
-        if self._sess is not None or self.sender() is not self._worker:
+    def _on_generation_finished(self) -> None:
+        worker = self._worker
+        if worker is None or self.sender() is not worker:
             return
-        self._apply(ys, gen_ms, threaded=True)
+        self._worker = None
+        worker.deleteLater()
+        pending, self._pending_count = self._pending_count, None
+        if self._sess is not None:
+            return
+        if pending is not None:
+            self._start_worker(pending)
+        elif not worker.obsolete:
+            if worker.error is not None:
+                self._readout(f"后台数据生成失败，调整点数可重试。{worker.error}")
+                self._loading.setText("曲线生成失败，请调整点数重试。")
+            elif worker.result is not None:
+                self._apply(worker.result, worker.gen_ms, threaded=True)
 
-    def _apply(self, ys, gen_ms: int, threaded: bool) -> None:
+    def _apply(self, ys, gen_ms: float, threaded: bool) -> None:
         self._ys = ys
         n = len(ys)
         series = {
@@ -1404,11 +1498,96 @@ class MassiveDataDemo(QWidget):
         self._last_set_ms = set_ms
         self._gen_ms = gen_ms
         self._threaded_used = threaded
-        self.chart.repaint()
-        QTimer.singleShot(30, self._refresh_benchmark)
+        self._plot.setCurrentWidget(self.chart)
+        self._readout(f"数据点数 {n:,} ｜ 参考绘制耗时待测")
+        self._res = None
+        self._benchmark_pending = True
+        self._schedule_benchmark()
+
+    def _watch_scroll_area(self, page) -> None:
+        self._scroll_area = page
+        page.verticalScrollBar().valueChanged.connect(self._schedule_benchmark)
+        page.verticalScrollBar().rangeChanged.connect(self._schedule_benchmark)
+
+    def _schedule_benchmark(self, *_args) -> None:
+        """等巨量数据图进入可见区域且滚动停稳后再测量，避免拖住首屏。"""
+        if self._benchmark_pending and self._sess is None and self._can_run():
+            self._benchmark_timer.start()
+
+    def _measure_visible_chart(self) -> None:
+        if not self._benchmark_pending or self._sess is not None or not self._can_run():
+            return
+        if self._scroll_area is not None:
+            # 不透明的图表子视口会完全覆盖父控件，父控件的 visibleRegion 可能为空。
+            viewport = self._scroll_area.viewport()
+            rect = QRect(self.chart.mapTo(viewport, QPoint()), self.chart.size())
+            if not rect.intersects(viewport.rect()):
+                return
+        self._refresh_benchmark()
+
+    def _can_run(self) -> bool:
+        return self.isVisible() and not self.window().isMinimized()
+
+    def _resume_demo(self) -> None:
+        if not self._can_run():
+            return
+        if self._needs_load:
+            self._rebuild()
+        self._resume_live()
+        self._schedule_benchmark()
+
+    def _pause_demo(self) -> None:
+        self._benchmark_timer.stop()
+        self._pause_live()
+        if self._pending_count is not None or (
+                self._worker is not None and not self._worker.obsolete):
+            self._needs_load = True
+            self._cancel_generation()
+
+    def _sync_minimum_height(self) -> None:
+        """让外层滚动页为折行后的文字留足高度，避免图表覆盖参数面板。"""
+        if not self.isVisible():
+            return
+        height = self.layout().totalHeightForWidth(self.width())
+        if height >= 0 and self.minimumHeight() != height:
+            self.setMinimumHeight(height)
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        if obj is self and event.type() in (QEvent.Show, QEvent.Resize, QEvent.LayoutRequest):
+            if self.isVisible() and not self._height_timer.isActive():
+                self._height_timer.start(0)
+        elif obj is self.chart and event.type() == QEvent.Resize:
+            # 只有绘图区宽度改变才会影响采样桶数。读数换行会改变高度，
+            # 不应触发循环测量。连续缩放和滚动共用一个延迟测量请求。
+            if (event.size().width() != event.oldSize().width() and self._sess is None
+                    and (self._res is not None or self._benchmark_pending)):
+                self._benchmark_pending = True
+                self._schedule_benchmark()
+        elif event.type() == QEvent.WindowStateChange and obj is self.window():
+            if obj.isMinimized():
+                self._pause_demo()
+            elif event.oldState() & Qt.WindowMinimized:
+                self._resume_demo()
+        return super().eventFilter(obj, event)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.window().installEventFilter(self)
+        self._resume_demo()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._height_timer.stop()
+        if not event.spontaneous():
+            self.window().removeEventFilter(self)
+        self._pause_demo()
+        super().hideEvent(event)
 
     def _refresh_benchmark(self) -> None:
         """测量 QPainter 参考光栅化耗时并刷新读数。"""
+        if self._sess is not None:
+            return
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
         try:
             res = self.chart.benchmark(frames=6)
         except Exception as exc:  # noqa: BLE001
@@ -1418,90 +1597,63 @@ class MassiveDataDemo(QWidget):
         self._update_readout()
 
     def _update_readout(self) -> None:
-        """刷新读数条：离线配置报参考耗时，实时滚动流报实测吞吐。"""
-        res = getattr(self, "_res", None)
-        if self._sess is not None:
-            self._live_readout()
-            return
-        if res is None:
-            return
+        """静态模式单独显示离屏参考值，不用它判断真实窗口帧率。"""
+        res = self._res
         n = self._n if self._ys is None else len(self._ys)
-        parts = [f"数据点数 {n:,}",
-                 f"实际渲染 {res['points']:,}"]
-        if getattr(self, "_gen_ms", 0):
-            parts.append(f"数据生成 {self._gen_ms} ms"
-                         + ("（后台线程）" if getattr(self, "_threaded_used",
-                                                      False) else ""))
-        parts.append(f"set_option {getattr(self, '_last_set_ms', 0):.0f} ms")
         if res.get("overload"):
-            # 护栏生效：此时 cpu_ms 只反映「画提示文案」，不能作为性能依据
-            parts.append("已暂停绘制（点数超过安全上限，请调小点数）")
-            self.readout.setText(" ｜ ".join(parts))
+            self._readout(f"数据点数 {n:,} ｜ 超过安全上限，已暂停绘制，请调小点数")
             return
         cpu = res["cpu_ms"]
-        parts.append(f"QPainter 参考单帧 {cpu:.2f} ms" if cpu is not None else
-                     "QPainter 参考单帧 —")
-        budget = res["budget_ms"]
-        flag = "达标" if res["ok"] else "未达标"
-        parts.append(f"90 fps 参考预算 {budget:.1f} ms → {flag}")
-        parts.append(f"平台后端 {res.get('rhi', 'software')}")
-        self.readout.setText(" ｜ ".join(parts))
+        reference = f"{cpu:.2f} ms" if cpu is not None else "—"
+        source = "后台生成" if self._threaded_used else "数据生成"
+        self.readout.set_rows(
+            [(f"数据点数 {n:,}", ""), (f"采样后绘制点数 {res['points']:,}", ""),
+             (f"{source} {self._gen_ms:.1f} ms", ""), (f"配置 {self._last_set_ms:.1f} ms", "")],
+            [(f"QPainter 参考最短 {reference}", ""),
+             (f"参考预算 {res['budget_ms']:.1f} ms", ""),
+             (f"平台后端 {res.get('rhi', 'software')}", "")],
+        )
 
     def _live_readout(self) -> None:
-        """实时滚动流的读数：只报**实测**量，不掺重绘请求数。
-
-        - **入图频率 / 间隔**：会话每次把新数据写进图表的时间差。有新数据才
-          刷新，故它等于「屏幕上的曲线多久前进一步」；上限受读数定时器节奏
-          （1000/_LIVE_INTERVAL_MS）与合成刷新率约束，**不是**图表能力上限。
-        - **采样吞吐**：生产者累计写入点数 / 运行时长，只由采集线程决定，
-          与界面节奏无关——两者一起看才说明「数据没有被界面拖住」。
-        - **丢弃点数**：窗口写满后覆盖掉的旧点数，即「滚动」的证据。
-        """
+        """分开显示生产者吞吐、系列实际接收的窗口和最近完成的绘制阶段。"""
         sess = self._sess
         if sess is None:
             return
-        parts = [f"滚动窗口 {sess.ring.capacity:,} 点",
-                 f"已入图 {len(sess.ring):,}"]
-        # 入图频率取**会话记录的入图间隔滑动平均**，不要用读数定时器的间隔、
-        # 也不要用瞬时值：前者是读数条刷新节奏（与图表无关，曾把 30 Hz 报成
-        # 9 Hz），后者在成批到达时会被压到极小（曾报出 432 Hz 的假读数）。
-        mean_interval = 0.0
-        try:
-            mean_interval = sess.mean_apply_interval()
-        except AttributeError:            # 兼容旧版 Kit
-            mean_interval = sess.last_apply_interval
-        interval_ms = mean_interval * 1000.0
-        if interval_ms > 0:
-            parts.append(f"实测入图 {1000.0 / interval_ms:.1f} Hz"
-                         f"（间隔 {interval_ms:.1f} ms）")
-        # 单帧绘制耗时与 90 fps 预算判定：端到端帧率受显示器垂直同步约束
-        # （本机 60 Hz 屏，读数约 60 Hz 就是屏幕的上限），而**能不能跑 90 fps
-        # 要看单帧耗时**是否落在 1000/90 = 11.11 ms 预算内。两者一起给，
-        # 才不会把「屏幕限制」误读成「图表能力不足」。
-        frame_ms = self._live_frame_ms
-        if frame_ms:
-            parts.append(f"单帧绘制 {frame_ms:.2f} ms")
-            parts.append(f"90 fps 预算 11.1 ms → "
-                         f"{'达标' if frame_ms <= 1000.0 / 90.0 else '未达标'}")
-        if self._live_target:
-            rate = self._live_samples / max(self._live_elapsed(), 0.1)
-            parts.append(f"采样 {rate:.0f} 点/秒（目标 {self._live_target}）")
-        parts.append(f"丢弃旧点 {sess.ring.dropped:,}")
-        if self._live_apply_ms:
-            parts.append(f"入图耗时 {self._live_apply_ms:.1f} ms")
-        if self._live_halted:
-            parts.append("实时滚动已暂停（单帧耗时过长）")
-        get_api = getattr(self.chart._viewport, "rhi_api", None)
-        api = get_api() if callable(get_api) else "software"
-        parts.append(f"平台后端 {api}")
-        self.readout.setText(" ｜ ".join(parts))
+        elapsed = self._live_elapsed()
+        written = sess.ring.total_written
+        rate = f"{written / elapsed:,.0f} 点/秒" if written and elapsed > 0 else "—"
+        interval = sess.mean_apply_interval()
+        hz = f"{1 / interval:.1f} Hz" if interval > 0 else "—"
+        apply_ms = sess.last_apply_seconds * 1000
+        duration = f"{apply_ms:.2f} ms" if apply_ms > 0 else "—"
+        stats = self.chart._perf_snapshot()
+        drawing = []
+        for key, label in (("prepare", "场景准备"), ("commands", "绘制指令"),
+                           ("snapshot", "快照生成"), ("raster", "软件绘制")):
+            if key in stats["draw_ms"]:
+                ms = stats["draw_ms"][key]
+                drawing.append((f"{label} {ms:.2f} ms", f"{label} 888.88 ms"))
+        if not drawing:
+            drawing.append(("等待绘制", "绘制指令 888.88 ms"))
+        self.readout.set_rows(
+            [(f"滚动窗口 {sess.ring.capacity:,} 点", ""),
+             (f"已入图 {stats['raw_points']:,}", "已入图 888,888"),
+             (f"覆盖旧点 {sess.ring.dropped:,}", "覆盖旧点 888,888,888")],
+            [(f"采集 {rate}", "采集 8,888 点/秒"),
+             (f"实测入图 {hz}", "实测入图 888.8 Hz"),
+             (f"入图耗时 {duration}", "入图耗时 888.88 ms")],
+            [*drawing, (f"平台后端 {stats['graphics_api']}", "平台后端 Direct3D11")],
+        )
 
     def _live_elapsed(self) -> float:
-        """实时滚动流已运行秒数（未开启时为 0）。"""
-        return max(0.0, time.perf_counter() - getattr(self, "_live_t0", 0.0))
+        """计算有效采样时长，排除离开页面和窗口最小化的时间。"""
+        if self._sess is None:
+            return 0.0
+        end = self._live_paused_at or time.perf_counter()
+        return max(0.0, end - self._live_t0)
 
     def _readout(self, text: str) -> None:
-        self.readout.setText(text)
+        self.readout.set_message(text)
 
     # -- 实时滚动流 --------------------------------------------------------
     def _start_live(self) -> None:
@@ -1511,6 +1663,10 @@ class MassiveDataDemo(QWidget):
         环形缓冲，窗口满后丢最旧点，图表始终显示最近 ``window`` 个点。
         """
         self._stop_live()
+        self._needs_load = False
+        self._cancel_generation()
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
         window = self._window()
         self.chart.set_option({
             "title": {"text": f"实时滚动 · 最近 {window:,} 点"},
@@ -1527,132 +1683,69 @@ class MassiveDataDemo(QWidget):
         })
         self.chart.anim.stop()
         self.chart.anim.set_progress(1.0)
+        self._plot.setCurrentWidget(self.chart)
         self._sess = self.chart.stream(series="传感器信号", window=window,
                                        interval=_LIVE_INTERVAL_MS / 1000.0,
                                        auto_scale=False)
-        self._live_last = 0.0
-        self._live_gaps = []
-        self._live_samples = 0
-        self._live_target = _LIVE_RATE
         self._live_t0 = time.perf_counter()
-        self._live_halted = False
-        self._live_apply_ms = 0.0
-        # 清掉离线配置的读数：流运行期间不再做离屏测量（实测入图本身仅
-        # 0.01~0.05 ms，而 benchmark 首次调用要 220 ms 重建缓存，会把刷新
-        # 节奏和读数一起带偏），故只保留流的实测值。
+        self._live_paused_at = self._live_t0
         self._res = None
-        self._sensor = _LiveSensor(parent=self)
-        self._sensor.batch.connect(self._on_sample)
+        self._sensor = _LiveSensor(self._sess.write, parent=self)
+        self.destroyed.connect(self._sensor.stop)
+        self._live_readout()
+        if self._can_run():
+            self._resume_live()
+
+    def _pause_live(self) -> None:
+        """保留会话和历史曲线，暂停演示采集及读数刷新。"""
+        if self._sensor is None or self._live_paused_at is not None:
+            return
+        self._fps_timer.stop()
+        self._sensor.stop()
+        self._live_paused_at = time.perf_counter()
+
+    def _resume_live(self) -> None:
+        """只恢复此前开启的采集，不重建会话或补发隐藏时段的数据。"""
+        if self._sensor is None or self._live_paused_at is None:
+            return
+        self._live_t0 += time.perf_counter() - self._live_paused_at
+        self._live_paused_at = None
         self._sensor.start()
         self._fps_timer.start()
 
     def _stop_live(self) -> None:
         """断开传感器并结束流式会话（可重复调用）。"""
-        try:
-            self._fps_timer.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        self._pause_live()
         sensor, self._sensor = self._sensor, None
         if sensor is not None:
-            try:
-                sensor.batch.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
-            sensor.stop()
             sensor.deleteLater()
         sess, self._sess = self._sess, None
         if sess is not None:
-            try:
-                sess.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _on_sample(self, values) -> None:
-        """生产者信号（GUI 线程）：写入环形缓冲，入图由会话按节奏完成。"""
-        sess = self._sess
-        if sess is None:
-            return
-        try:
-            sess.write(values)
-        except Exception:  # noqa: BLE001 - 单次写入失败不应终止流
-            return
+            sess.close()
+        self._live_paused_at = None
 
     def _on_fps_tick(self) -> None:
-        """刷新实时滚动读数：实测入图间隔、采样吞吐、入图耗时、单帧耗时。
-
-        **不再把重绘请求数当帧率**：那样量到的是定时器节奏（约 1000/16 ≈ 62
-        「fps」），与下面画的是 6 ms 的 QPainter 还是 0.29 ms 的 GPU 无关，
-        两条路径读数永远一样。这里改为量三个真实量：
-
-        - **入图间隔**：会话每次真正把新数据写进图表的时间差——只有有新数据时
-          才刷新，故它反映「屏幕上的曲线多久前进一步」；
-        - **采样吞吐**：生产者累计写入点数 / 运行时长（与 UI 节奏无关）；
-        - **入图耗时**：``update_option`` + 重排的实际计算时间。它与入图间隔的
-          差额就是走窗口合成/交换的等待——实测 2 万点窗口：计算约 6 ms、间隔
-          约 40 ms，其余是每帧的合成阻塞，不是图表算法。
-
-        安全阀：单帧耗时过大时停表并说明原因，避免界面被拖住。
-        """
-        if self._busy or self._sess is None:
-            return
-        self._busy = True
-        try:
-            res = getattr(self, "_res", None)
-            if res is not None and res.get("cpu_ms") \
-                    and res["cpu_ms"] > _LIVE_MAX_FRAME_MS \
-                    and not res.get("gpu_ms"):
-                self._fps_timer.stop()
-                self._live_halted = True
-                self._update_readout()
-                return
-            self._live_samples = self._sess.ring.total_written
-            self._live_apply_ms = self._sess.last_apply_seconds * 1000.0
-            # 单帧绘制耗时：取视口最近若干帧的滑动平均（口径见 viewport.py），
-            # 用它判定 90 fps 预算，避免用端到端帧率（受垂直同步约束）。
-            paint_mean = 0.0
-            try:
-                paint_mean = self.chart._viewport.mean_paint_ms()
-            except AttributeError:
-                paint_mean = 0.0
-            self._live_frame_ms = paint_mean
-            now = time.perf_counter()
-            if self._live_last:
-                self._live_gaps.append((now - self._live_last) * 1000.0)
-                del self._live_gaps[:-240]
-            self._live_last = now
-            self._update_readout()
-        finally:
-            self._busy = False
+        """定时刷新读数，不驱动入图或额外离屏绘制。"""
+        if self._live_paused_at is None:
+            self._live_readout()
 
     def stop(self) -> None:
         """停止实时滚动与后台线程（页面销毁 / 测试收尾用）。"""
+        self._needs_load = False
+        self._benchmark_timer.stop()
+        self._benchmark_pending = False
+        self._res = None
         self._stop_live()
-        w = self._worker
-        if w is not None and w.isRunning():
-            try:
-                w.ready.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
-            w.quit()
-            w.wait(3000)
+        self._pending_count = None
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.stop()
+            worker.deleteLater()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 覆写
         """关闭时停掉后台线程（否则 Qt 会报线程仍在运行的销毁告警）。"""
         self.stop()
         super().closeEvent(event)
-
-    def __del__(self) -> None:
-        """析构兜底：尽力停止后台线程。
-
-        说明：QThread 随控件一起被销毁时若仍在运行，Qt 只会打印告警而不会等待，
-        因此「后台线程生成」默认**关闭**——默认路径不做跨线程生命周期管理，
-        演示与测试都只走同步生成。开启该选项时应显式调用 :meth:`stop`
-        （或让控件正常 close）。
-        """
-        try:
-            self.stop()
-        except Exception:  # noqa: BLE001
-            pass
 
 
 def _massive_data_section() -> Section:
@@ -1677,7 +1770,11 @@ def create_page() -> QWidget:
     sec_coord = Section("坐标系与地图（4 坐标系 + map 系列）")
     sec_coord.layout().addWidget(ResponsiveCardGrid(_make_cards(_COORD_CARDS)))
 
-    return make_page(
+    sec_multi = Section("同屏组合与长稳入口")
+    sec_multi.layout().addWidget(MultiChartWallDemo())
+
+    massive = _massive_data_section()
+    page = make_page(
         "图表",
         "InstructionX_UIKit.charts 原生图表引擎（QWidget API + RHI 视口，无 WebView）："
         "ECharts 风格 set_option / update_option API，主题感知实时换肤。"
@@ -1685,4 +1782,6 @@ def create_page() -> QWidget:
         "map、组件综合与巨量数据演示（大图整行撑满）。参数修改即按新 option "
         "重建图表。",
         [sec_cart, sec_hier, sec_rel, sec_coord,
-         _comprehensive_section(), _massive_data_section()])
+         _comprehensive_section(), sec_multi, massive])
+    massive.demo._watch_scroll_area(page)
+    return page

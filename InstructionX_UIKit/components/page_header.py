@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text
 from ..theme import T, ThemeManager, set_font, set_property
 from .breadcrumb import Breadcrumb
 from shiboken6 import isValid as _shiboken_is_valid
@@ -112,7 +113,8 @@ class PageHeader(QWidget):
         self._back = QToolButton(self)
         self._back.setFixedSize(_BACK_BTN_H, _BACK_BTN_H)
         self._back.setCursor(Qt.PointingHandCursor)
-        self._back.setToolTip("返回")
+        bind_text(self._back, "page_header.back", "toolTip")
+        bind_text(self._back, "page_header.back", "accessibleName")
         self._back.clicked.connect(self.backClicked.emit)
         self._row.addWidget(self._back, 0, Qt.AlignTop)
 

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_default, bind_text, default_text, tr
 from ..theme import T, set_font, set_property
 from .button import Button
 from .dialog import _connect_theme, close_icon
@@ -59,7 +60,7 @@ class _DropArea(QFrame):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self._hover = False
         self._drag = False
-        _connect_theme(self, self.update)
+        _connect_theme(self.update)
 
     # -- 视觉状态 ------------------------------------------------------
     def enterEvent(self, event):
@@ -144,8 +145,8 @@ class UploadWidget(QWidget):
     #: 文件集合变化信号（参数为路径列表）
     filesChanged = Signal(list)
 
-    def __init__(self, hint: str = "拖拽文件到此处，或点击选择文件",
-                 button_text: str = "选择文件", parent=None):
+    def __init__(self, hint: str = default_text("upload.hint"),
+                 button_text: str = default_text("upload.pick"), parent=None):
         super().__init__(parent)
         # 横向可伸展：拖拽区铺满所在卡片（否则只有 sizeHint 宽，在卡片里
         # 缩成一小块，与页面其他整宽区块对不齐）
@@ -158,13 +159,14 @@ class UploadWidget(QWidget):
         drop_layout = QVBoxLayout(self._drop)
         drop_layout.setContentsMargins(_DROP_PAD, _DROP_PAD, _DROP_PAD, _DROP_PAD)
         drop_layout.setSpacing(T("layout.card.gap"))
-        self._hint = QLabel(hint, self._drop)
+        self._hint = QLabel(self._drop)
+        bind_default(self._hint, hint)
         set_font(self._hint, "md", "regular")
         set_property(self._hint, "role", "hint")
         self._hint.setAlignment(Qt.AlignCenter)
         self._hint.setWordWrap(False)
-        self._pick = Button(button_text, variant="default", size="sm",
-                            parent=self._drop)
+        self._pick = Button(variant="default", size="sm", parent=self._drop)
+        bind_default(self._pick, button_text)
         self._pick.clicked.connect(self._open_dialog)
         drop_layout.addStretch(1)
         drop_layout.addWidget(self._hint)
@@ -249,11 +251,19 @@ class UploadWidget(QWidget):
         btn.setFixedSize(_REMOVE_SIDE, _REMOVE_SIDE)
         btn.setCursor(Qt.PointingHandCursor)
         btn.setFocusPolicy(Qt.NoFocus)
-        btn.setToolTip("移除")
-        btn.clicked.connect(lambda _c=False, p=path: self.remove_file(p))
+        bind_text(btn, "upload.remove", "toolTip")
+        bind_text(btn, "upload.remove", "accessibleName")
+        btn.setProperty("filePath", path)
+        btn.clicked.connect(self._remove_clicked)
         h.addWidget(btn, 0, Qt.AlignVCenter)
         item.setSizeHint(QSize(0, _ROW_H))
         self._list.setItemWidget(item, row)
+
+    def _remove_clicked(self) -> None:
+        """行由列表延迟销毁，避免回调持有整个选择器并在销毁行时递归释放。"""
+        button = self.sender()
+        if isinstance(button, QToolButton):
+            self.remove_file(button.property("filePath"))
 
     def _sync_list_visibility(self) -> None:
         count = self._list.count()
@@ -264,6 +274,6 @@ class UploadWidget(QWidget):
             self._list.setFixedHeight(h)
 
     def _open_dialog(self) -> None:
-        paths, _flt = QFileDialog.getOpenFileNames(self, "选择文件")
+        paths, _flt = QFileDialog.getOpenFileNames(self, tr(self, "upload.dialog"))
         if paths:
             self.add_files(paths)

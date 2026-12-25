@@ -42,6 +42,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 _APP = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
+from tests.ink_pixels import ink_bbox, line_edit_slot_bbox  # noqa: E402
 
 ThemeManager.instance().apply(_APP)
 
@@ -98,19 +99,10 @@ def _ink_bbox(img, target, x_range, y_range=None, tol=40, min_alpha=120):
     return min(xs), max(xs), min(ys), max(ys)
 
 
-def _slot_ink_bbox(img, tert, x_range, y_range, tol=24, min_alpha=120):
-    """text.tertiary 墨迹盒；附加蓝灰判据，排除正文抗锯齿的近似灰像素。"""
-    xs, ys = [], []
-    for y in y_range:
-        for x in x_range:
-            c = img.pixelColor(x, y)
-            if (_near(c, tert, tol) and c.alpha() >= min_alpha
-                    and c.blue() - c.red() >= 10):
-                xs.append(x)
-                ys.append(y)
-    if not xs:
-        return None
-    return min(xs), max(xs), min(ys), max(ys)
+def _suffix_ink_bbox(edit, img, color):
+    """只省去手绘后缀，保留正文、焦点、图标和相同的槽位几何。"""
+    assert_true(edit._suffix_manual and not edit._prefix_manual, "应只手绘宽后缀")
+    return line_edit_slot_bbox(edit, img, edit._suffix_action, color, "手绘后缀")
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +114,7 @@ _HEIGHTS = {"sm": 22, "md": 28, "lg": 34}
 
 @check("line_edit: sm/md/lg 三档文本墨迹精确垂直居中（±1px）")
 def _():
-    from PySide6.QtGui import QColor
+    from PySide6.QtGui import QColor, QFontInfo
 
     from InstructionX_UIKit.components.line_edit import LineEdit
 
@@ -138,15 +130,66 @@ def _():
             e.clearFocus()  # 去掉光标竖线，避免污染墨迹盒
             settle(_APP, 30)
             img = e.grab().toImage()
-            bb = _ink_bbox(img, dark, range(2, img.width() - 2),
-                           range(2, img.height() - 2), tol=60, min_alpha=100)
-            assert_true(bb is not None, f"{size} {text!r} 未找到文本墨迹")
+            assert_true(e.height() == h, f"{size} 档高度 {e.height()} 应为 {h}")
+            font = QFontInfo(e.font())
+            margins = e.textMargins()
+            assert_true(e.palette().text().color() == dark, f"{size} 正文色")
+            e.setText(" ")  # 非空，保持清除按钮、后缀和边框状态不变。
+            bb = ink_bbox(img, e.grab().toImage(), dark, f"{size} {text!r}")
             cy = (bb[2] + bb[3]) / 2.0
-            dy = cy - (h - 1) / 2.0
+            dy = cy - (img.height() - 1) / 2.0
             assert_true(abs(dy) <= 1.0,
                         f"{size} {text!r} 墨迹中心偏移 {dy:+.2f}px 超差 "
-                        f"(bbox={bb}, h={h})")
+                        f"(bbox={bb}, h={h}, 字体={font.family()} {font.pixelSize()}px, "
+                        f"上下边距={margins.top()}/{margins.bottom()})")
             e.close()
+
+
+@check("line_edit: 切换字号和中西文回退时首字基线稳定，后缀占位不变")
+def _():
+    from PySide6.QtGui import QFontDatabase
+
+    from InstructionX_UIKit.components.line_edit import LineEdit
+
+    edit = LineEdit("H", clearable=True)
+    edit.set_suffix_icon("@example.org")
+    edit.resize(300, _HEIGHTS["md"])
+    edit.show()
+    try:
+        _APP.processEvents()
+        edit.clearFocus()
+        settle(_APP, 200)
+        families = [None]
+        if "DejaVu Sans" in QFontDatabase.families():
+            families.append("DejaVu Sans")
+        for family in families:
+            if family:
+                edit.setStyleSheet(f'LineEdit {{ font-family: "{family}"; }}')
+            for size in ("sm", "md", "lg", "sm"):
+                edit.set_size(size)
+                _APP.processEvents()
+                assert edit.height() == _HEIGHTS[size]
+                margin = edit.textMargins().right()
+                assert margin > 0
+                ink = edit.palette().text().color()
+                edit.setText(" ")
+                blank = edit.grab().toImage()
+                edit.setText("H")
+                first = edit.grab().toImage()
+                x0, x1, y0, y1 = ink_bbox(first, blank, ink, "首字")
+                for text in ("H    汉", "H    中文", "H    字母", "H"):
+                    edit.setText(text)
+                    image = edit.grab().toImage()
+                    assert edit.textMargins().right() == margin
+                    first_col = image.copy(x0, 0, x1 - x0 + 1, image.height())
+                    base = blank.copy(x0, 0, x1 - x0 + 1, blank.height())
+                    actual = ink_bbox(first_col, base, ink, text)
+                    assert actual[2:] == (y0, y1), (family, size, text, actual, (y0, y1))
+                edit.clear()
+                assert edit.textMargins().right() == margin
+    finally:
+        edit.close()
+        edit.deleteLater()
 
 
 # ---------------------------------------------------------------------------
@@ -184,18 +227,10 @@ def _():
         assert_true(eye_btn.geometry().right() >= w - 30,
                     f"{size} 眼睛应位于最右槽位: {eye_btn.geometry()}")
 
-        # 各槽位墨迹（同取 text.tertiary，按几何区域分离，蓝灰判据）
-        y_all = range(1, h - 1)
-        # 后缀区域只覆盖其真实文本延伸范围，排除左侧焦点边框与正文。
-        suffix_left = max(0, int(suffix_btn.x()
-                                 - e._symbol_ink(".com").width() - 8))
-        suf = _slot_ink_bbox(img, tert, range(suffix_left, clear_btn.x()), y_all)
-        clr = _slot_ink_bbox(img, tert, range(clear_btn.x(), eye_btn.x()),
-                             y_all)
-        eye = _slot_ink_bbox(img, tert, range(eye_btn.x(), w), y_all)
-        assert_true(suf is not None, f"{size} 未找到后缀墨迹")
-        assert_true(clr is not None, f"{size} 未找到清除×墨迹")
-        assert_true(eye is not None, f"{size} 未找到眼睛墨迹")
+        # 单独测量完整后缀，不能先按清除按钮边界截断，否则会掩盖重叠。
+        suf = _suffix_ink_bbox(e, img, tert)
+        clr = line_edit_slot_bbox(e, img, e._clear_action(), tert, "清除")
+        eye = line_edit_slot_bbox(e, img, e._pwd_action, tert, "眼睛")
         assert_true(suf[1] < clr[0],
                     f"{size} 后缀与清除×墨迹相交: {suf} vs {clr}")
         assert_true(clr[1] < eye[0],
@@ -233,21 +268,16 @@ def _():
     suffix_btn = e._slot_button(e._suffix_action)
     clear_btn = e._slot_button(e._clear_action())
     assert_true(suffix_btn is not None and clear_btn is not None, "槽位按钮缺失")
-    # 用槽位几何和实际字宽定位后缀，避免正文抗锯齿或焦点边框误命中。
-    suffix_left = max(0, int(suffix_btn.x()
-                             - e._symbol_ink("@gmail.com").width() - 8))
-    suf = _slot_ink_bbox(img, tert, range(suffix_left, clear_btn.x()),
-                         range(1, e.height() - 1), tol=8, min_alpha=220)
-    assert_true(suf is not None, "未找到后缀墨迹")
+    suf = _suffix_ink_bbox(e, img, tert)
     suf_x0, suf_x1 = suf[0], suf[1]
     assert_true(suf_x1 - suf_x0 + 1 >= 30,
                 f"后缀墨迹簇过窄（疑似正文误判）: {suf_x1 - suf_x0 + 1}px")
     # 正文墨迹右缘不得进入后缀墨迹带。
     txt = _ink_bbox(img, dark, range(0, suf_x1 + 1),
                     range(1, e.height() - 1), tol=60)
-    if txt is not None:
-        assert_true(txt[1] < suf_x0,
-                    f"正文与后缀墨迹相交: text_x1={txt[1]} suffix_x0={suf_x0}")
+    assert_true(txt is not None, "长后缀前应保留可见正文")
+    assert_true(txt[1] < suf_x0,
+                f"正文与后缀墨迹相交: text_x1={txt[1]} suffix_x0={suf_x0}")
     e.close()
 
 

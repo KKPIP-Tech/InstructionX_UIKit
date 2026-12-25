@@ -17,8 +17,10 @@
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
 
 from .._draw import draw_arc
+from .._viewport_activity import ViewportActivity
 from ..theme import T, set_property
 from ..tokens import TokenState
 from .dialog import _connect_theme
@@ -27,13 +29,17 @@ __all__ = ["Spinner"]
 
 #: 尺寸档 -> 弧直径（px）
 _ARC = {"sm": 16, "md": 24, "lg": 32}
-#: 尺寸档 -> 控件总高（px），与 theme._INPUT_HEIGHTS 的密度刻度一致
-_HEIGHT = {"sm": 22, "md": 28, "lg": 34}
+#: 尺寸档 -> 控件总高由 ``layout.control.h.*`` 令牌提供
+
+
+def _height(size: str) -> int:
+    """返回加载指示器当前尺寸的控件总高。"""
+    return int(T(f"layout.control.h.{size}"))
 #: 尺寸档 -> 弧线宽（px）
 _STROKE = {"sm": 2.0, "md": 2.0, "lg": 3.0}
 #: 旋转弧覆盖角度（度）：留一段缺口，旋转才可读
 _SWEEP = 270
-#: 刷新节拍（ms）与步进角（度）：16ms × 8° = 800ms 一圈，慢而稳
+#: 刷新节拍（ms）与步进角（度），每 45 步一圈。
 _FRAME_MS = 16
 _STEP = 8
 #: 弧与提示文案之间的间距
@@ -71,12 +77,10 @@ class Spinner(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(_FRAME_MS)
         self._timer.timeout.connect(self._advance)
-        _connect_theme(self, self.update)
+        self._activity = ViewportActivity(self)
+        _connect_theme(self.update)
         self.set_size(size)
         self._apply_tip()
-        # 定时器仅在可见时运行：隐藏期间不空转（showEvent 启动）
-        if self.isVisible():
-            self._timer.start()
 
     # -- 公开 API ---------------------------------------------------------
     def set_size(self, size: str) -> None:
@@ -117,32 +121,44 @@ class Spinner(QWidget):
     def start(self) -> None:
         """启动旋转动画（可见时定时器立即运行）。"""
         self._spinning = True
-        if self.isVisible() and not self._timer.isActive():
-            self._timer.start()
+        if self.isVisible() and self._activity.attach():
+            self._restore()
 
     def stop(self) -> None:
         """停止旋转动画。"""
         self._spinning = False
+        self._activity.detach()
         self._timer.stop()
         self.update()
 
-    def showEvent(self, event) -> None:
-        # 可见时按期望状态启停定时器，隐藏期间不空转
-        super().showEvent(event)
-        if self._spinning:
+    def _restore(self) -> None:
+        if (self._spinning and self.isVisible() and not self.window().isMinimized()
+                and not self._timer.isActive()):
             self._timer.start()
 
-    def hideEvent(self, event) -> None:
+    def _suspend(self) -> None:
         self._timer.stop()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._spinning:
+            self.start()
+
+    def hideEvent(self, event) -> None:
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
         super().hideEvent(event)
 
     def sizeHint(self):
         d = _ARC[self._size]
-        w, h = d, _HEIGHT[self._size]
+        w, h = d, _height(self._size)
         if self._tip:
             fm = QFontMetrics(self._tip_font())
             w = max(w, fm.horizontalAdvance(self._tip))
-            h = _HEIGHT[self._size] + _TIP_GAP + fm.height()
+            h = _height(self._size) + _TIP_GAP + fm.height()
         hint = super().sizeHint()
         hint.setWidth(w)
         hint.setHeight(h)
@@ -158,7 +174,7 @@ class Spinner(QWidget):
 
     def _apply_tip(self) -> None:
         """按当前档位与文案锁定几何：有文案则高度 = 档位高 + 间距 + 行高。"""
-        h = _HEIGHT[self._size]
+        h = _height(self._size)
         if self._tip:
             h += _TIP_GAP + QFontMetrics(self._tip_font()).height()
         self.setFixedHeight(h)
@@ -178,7 +194,8 @@ class Spinner(QWidget):
         d = float(_ARC[self._size])
         pen_w = _STROKE[self._size]
         x = (self.width() - d) / 2.0
-        rect = QRectF(x + pen_w / 2, pen_w / 2, d - pen_w, d - pen_w)
+        y = (_height(self._size) - d) / 2.0
+        rect = QRectF(x + pen_w / 2, y + pen_w / 2, d - pen_w, d - pen_w)
         # 轨道（与 ProgressBar 同一枚底色）
         track = QColor(T("color.bg.muted"))
         pen = QPen(track)
@@ -198,7 +215,7 @@ class Spinner(QWidget):
             painter.setFont(font)
             painter.setPen(QColor(T("color.text.secondary")))
             tip_h = QFontMetrics(font).height()
-            tip_rect = QRectF(0, _HEIGHT[self._size] + _TIP_GAP,
+            tip_rect = QRectF(0, _height(self._size) + _TIP_GAP,
                               self.width(), tip_h)
             painter.drawText(tip_rect, Qt.AlignHCenter | Qt.AlignVCenter,
                              self._tip)

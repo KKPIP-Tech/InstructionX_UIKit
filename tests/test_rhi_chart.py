@@ -11,12 +11,13 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.scene_snapshot import build_scene_snapshot
-from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager
 
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
@@ -43,8 +44,7 @@ def settle(chart):
 
 
 def reference(chart, dpr=1.0):
-    image = QImage(round(chart.width() * dpr), round(chart.height() * dpr),
-                   QImage.Format_RGBA8888)
+    image = QImage(chart.size() * dpr, QImage.Format_RGBA8888)
     image.setDevicePixelRatio(dpr)
     image.fill(0)
     painter = QPainter(image)
@@ -111,6 +111,36 @@ def _():
     snapshot = build_scene_snapshot(chart, 1.0)
     assert rgba(snapshot.image) == rgba(reference(chart))
     assert chart._components
+    chart.close()
+
+
+@check("分数缩放下两层缓存和快照完整覆盖末行、末列")
+def _():
+    chart = ChartWidget()
+    chart.set_option({
+        "animation": False,
+        "xAxis": {"type": "value"},
+        "yAxis": {"type": "value"},
+        "series": [{"type": "line", "data": [3, 1, 2], "showSymbol": False}],
+    })
+    background = QColor(T("color.bg.base"))
+    for dpr, logical, expected in (
+        (1.25, (778, 442), (973, 553)),
+        (1.50, (779, 443), (1169, 665)),
+        (1.75, (774, 438), (1355, 767)),
+        (1.25, (779, 443), (974, 554)),
+    ):
+        chart.resize(*logical)
+        settle(chart)
+        image = build_scene_snapshot(chart, dpr).image
+        for layer in (image, chart._static_pixmap_cache, chart._series_pixmap_cache):
+            assert layer.size() == QSize(*expected), (dpr, layer.size(), expected)
+            assert layer.devicePixelRatioF() == dpr
+        for frame in (image, chart._static_pixmap_cache.toImage()):
+            right, bottom = frame.width() - 1, frame.height() - 1
+            assert all(frame.pixelColor(right, y) == background for y in range(bottom + 1))
+            assert all(frame.pixelColor(x, bottom) == background for x in range(right + 1))
+        assert image == reference(chart, dpr)
     chart.close()
 
 

@@ -19,6 +19,9 @@ from .series_hierarchy import (
     SunburstSeriesRenderer,
     TreemapSeriesRenderer,
     _label_font,
+    _funnel_label,
+    _funnel_share,
+    _share,
 )
 
 __all__ = ["CanvasFunnelView", "CanvasSunburstView", "CanvasTreemapView",
@@ -63,7 +66,7 @@ class CanvasFunnelView(_CanvasHierarchyView):
             name = layer["name"] or format_value(layer["value"])
             value_text = format_value(layer["value"])
             if inside:
-                _text(commands, f"{name} {value_text}",
+                _text(commands, _funnel_label(renderer.chart, name, value_text),
                       QRectF(layer["left"], layer["cy"] - fm.height() / 2,
                              layer["right"] - layer["left"], fm.height()),
                       font, QColor(ON_FILL_WHITE), QCanvasPainter.TextAlign.Center,
@@ -74,8 +77,8 @@ class CanvasFunnelView(_CanvasHierarchyView):
                              layer["left"] - 8, fm.height()),
                       font, QColor(T("color.text.primary")), QCanvasPainter.TextAlign.Right,
                       QCanvasPainter.TextBaseline.Middle)
-                percent = format_value(round(layer["value"] / total * 100, 1)) + "%"
-                _text(commands, f"{value_text} ({percent})",
+                percent = _share(renderer.chart, layer["value"], total)
+                _text(commands, _funnel_share(renderer.chart, value_text, percent),
                       QRectF(layer["right"] + 8, layer["cy"] - fm.height() / 2,
                              110, fm.height()),
                       font, QColor(T("color.text.primary")), QCanvasPainter.TextAlign.Left,
@@ -157,7 +160,7 @@ class CanvasTreemapView(_CanvasHierarchyView):
             _stroke(commands, path, QColor(T("color.bg.base")))
             if not show or not node.name:
                 continue
-            if rect.width() < fm.horizontalAdvance(node.name) * 0.9 \
+            if rect.width() - 6 < fm.horizontalAdvance(node.name) \
                     or rect.height() < fm.height() + 2:
                 continue
             text_color = QColor(ON_FILL_WHITE) if node.depth == 0 \
@@ -167,9 +170,7 @@ class CanvasTreemapView(_CanvasHierarchyView):
                   font, text_color, QCanvasPainter.TextAlign.Left,
                   QCanvasPainter.TextBaseline.Middle)
         if renderer._crumb:
-            _text(commands, renderer._crumb,
-                  QRectF(6, renderer._crumb_y, max(20.0, renderer.chart.width() - 12),
-                         fm.height() + 2),
+            _text(commands, renderer._crumb, renderer._crumb_rect,
                   font, QColor(T("color.text.secondary")), QCanvasPainter.TextAlign.Left,
                   QCanvasPainter.TextBaseline.Middle)
         self._finish(renderer, commands)

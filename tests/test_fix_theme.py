@@ -59,6 +59,17 @@ def assert_true(cond, msg=""):
         raise AssertionError(msg or "断言失败")
 
 
+def _pixel_rect(logical, image):
+    """样式提供逻辑坐标，截图按设备像素采样。先映射边界再求中心。"""
+    from PySide6.QtCore import QRect
+
+    dpr = image.devicePixelRatio()
+    left = round(logical.left() * dpr)
+    top = round(logical.top() * dpr)
+    return QRect(left, top, round((logical.right() + 1) * dpr) - left,
+                 round((logical.bottom() + 1) * dpr) - top)
+
+
 def near(px, hex_color, tol=16):
     from PySide6.QtGui import QColor
     qc = QColor(hex_color) if isinstance(hex_color, str) else hex_color
@@ -150,6 +161,7 @@ def _():
         opt = QStyleOptionButton()
         cb.initStyleOption(opt)
         ir = cb.style().subElementRect(QStyle.SE_CheckBoxIndicator, opt, cb)
+        ir = _pixel_rect(ir, img)
         # 仅扫描指示器内部（选中态为主色填充 + on.primary 描线对勾）
         found = 0
         for y in range(ir.top() + 2, ir.bottom() - 1):
@@ -254,6 +266,7 @@ def build_fix_page():
 @check("截图: 修复验证页亮/暗双主题 grab")
 def _():
     from PySide6.QtWidgets import QApplication, QPushButton
+    from tests.button_pixels import check_primary_button
 
     from InstructionX_UIKit import tokens as tk
     from InstructionX_UIKit.theme import ThemeManager
@@ -274,12 +287,8 @@ def _():
         path = SHOTS / f"fix_page_{mode}.png"
         assert_true(pm.save(str(path)), f"截图保存失败: {path}")
         img = pm.toImage()
-        # 主按钮中心像素 = 新主色
         btn = win.findChild(QPushButton, "primaryBtn")
-        center = btn.mapTo(win, btn.rect().center())
-        px = img.pixelColor(center.x(), center.y())
-        assert_true(near(px, expect_primary, tol=20),
-                    f"{mode} 主按钮背景应为 {expect_primary}，实际 {px.name()}")
+        check_primary_button(img, win, btn, expect_primary, 20)
         # 与令牌一致（即配色确实来自 tokens）
         assert_eq(tk.LIGHT["color.primary"] if mode == "light"
                   else tk.DARK["color.primary"], expect_primary)
@@ -317,6 +326,7 @@ def _():
         st = slider.style()
         hr = st.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, slider)
         gr = st.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, slider)
+        hr, gr = _pixel_rect(hr, img), _pixel_rect(gr, img)
         # 1) 手柄矩形必须完整落在控件内
         assert_true(hr.left() >= 0 and hr.top() >= 0
                     and hr.right() <= w - 1 and hr.bottom() <= h - 1,
@@ -333,8 +343,9 @@ def _():
         assert_true(dist(img.pixelColor(cx, cy), primary) > 150,
                     f"{label} 手柄中心被主色覆盖（实心块，描边环被吃掉）")
         # 4) 填充槽不得超过 groove 厚度（垂直 bug：sub-page 横向扩张盖住手柄）
-        if orient == Qt.Vertical and hr.top() > 6:
-            y = max(1, hr.top() // 2)
+        if orient == Qt.Vertical and h - hr.bottom() > 6:
+            # 纵向最小值位于底部，检查手柄下方已填充的轨道。
+            y = (hr.bottom() + h) // 2
             xs = [x for x in range(w) if dist(img.pixelColor(x, y), primary) < 150]
             if xs:
                 assert_true(max(xs) - min(xs) + 1 <= gr.width() + 4,
@@ -403,6 +414,7 @@ def _():
         assert_true(ir.width() <= expect_outer[size] + 2
                     and ir.height() <= expect_outer[size] + 2,
                     f"{size} 选中指示器外径膨胀: {ir.getRect()}")
+        ir = _pixel_rect(ir, img)
         assert_true(ir.top() >= 0 and ir.bottom() <= img.height() - 1,
                     f"{size} 指示器越出控件: {ir.getRect()} 控件高 {img.height()}")
         # 2) 描边环四象限极点应有主色像素（圆环完整）

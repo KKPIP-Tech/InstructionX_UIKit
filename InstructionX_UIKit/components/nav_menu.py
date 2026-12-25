@@ -17,34 +17,16 @@
 ======== ==================== ==========================================
 """
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
-from shiboken6 import isValid as _shiboken_is_valid
-
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
+from ..tokens import DENSITY_PROFILES
 
 __all__ = ["NavMenu"]
 
-#: 选中强调条粗细。与 ``tabs`` 的下划线、Breadcrumb / Pagination 的选中态
-#: 取同一档（2px），跨组件的「选中」才读得出是同一套语言。
-#: TODO(shared): 建议 tokens.py ``_LAYOUT`` 补 ``layout.indicator.w = 2``。
-_INDICATOR_W = 2
 #: 折叠箭头图标边长（与 pagination 的左右箭头同为 12px，线宽同为 1.5）
 _CHEVRON_D = 12
 
@@ -85,6 +67,9 @@ class NavMenu(QWidget):
 
     #: 选中项变化信号，参数为 item key
     currentChanged = Signal(str)
+    #: 导航项增删信号，供宿主贡献适配器维护实例生命周期
+    item_added = Signal(str)
+    item_removed = Signal(str)
 
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
@@ -96,7 +81,7 @@ class NavMenu(QWidget):
         self._groups = {}   # title -> {"header", "body", "layout", "collapsed", "collapsible"}
         self._items = {}    # key -> QPushButton
         self._current = None
-        _connect_theme(self, self._reload_style)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self._reload_style()
 
     # -- 公开 API ---------------------------------------------------------
@@ -125,6 +110,11 @@ class NavMenu(QWidget):
     def add_item(self, key: str, text: str, icon: QIcon = None,
                  group: str = None, enabled: bool = True) -> None:
         """添加导航项；``group`` 为分组标题，None 表示顶层项。"""
+        key = str(key).strip()
+        if not key:
+            raise ValueError("导航项 key 不能为空")
+        if key in self._items:
+            raise ValueError(f"导航项已存在: {key!r}")
         btn = QPushButton(text, self)
         set_property(btn, "uikNav", "item")
         set_property(btn, "indent", "true" if group else "false")
@@ -133,8 +123,9 @@ class NavMenu(QWidget):
         if icon is not None:
             btn.setIcon(icon)
         btn.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
-        if enabled:
-            btn.clicked.connect(lambda _=False, k=key: self.set_current(k))
+        # Qt 自身会拦截禁用按钮的点击，重新启用时无需重复连接。
+        btn.setProperty("navigationKey", key)
+        btn.clicked.connect(self._select_clicked_item)
         self._items[key] = btn
         if group is not None:
             if group not in self._groups:
@@ -142,12 +133,45 @@ class NavMenu(QWidget):
             self._groups[group]["body"].layout().addWidget(btn)
         else:
             self._stack.insertWidget(self._stack.count() - 1, btn)
+        self.item_added.emit(key)
+
+    def _select_clicked_item(self) -> None:
+        button = self.sender()
+        key = button.property("navigationKey")
+        if self._items.get(key) is button:
+            self.set_current(key)
+
+    @property
+    def item_ids(self) -> tuple[str, ...]:
+        """按添加顺序返回导航项 key。"""
+        return tuple(self._items)
+
+    def remove_item(self, key: str) -> bool:
+        """移除导航项并返回是否成功。"""
+        key = str(key)
+        btn = self._items.pop(key, None)
+        if btn is None:
+            return False
+        parent = btn.parentWidget()
+        layout = parent.layout() if parent is not None else None
+        if layout is not None:
+            layout.removeWidget(btn)
+        was_current = self._current == key
+        if was_current:
+            self._current = None
+            set_property(btn, "selected", "false")
+        btn.hide()
+        btn.deleteLater()
+        self.item_removed.emit(key)
+        if was_current:
+            self.currentChanged.emit("")
+        return True
 
     def set_current(self, key: str) -> None:
-        """设置选中项（选中条指示跟随）。"""
+        """设置选中项。禁用项不响应选择，也不触发激活回调。"""
         if key not in self._items:
             raise KeyError(f"未知导航项: {key!r}")
-        if key == self._current:
+        if key == self._current or not self.item_enabled(key):
             return
         self._current = key
         for k, btn in self._items.items():
@@ -169,6 +193,7 @@ class NavMenu(QWidget):
         if not enabled and self._current == key:
             set_property(btn, "selected", "false")
             self._current = None
+            self.currentChanged.emit("")
 
     def item_enabled(self, key: str) -> bool:
         """返回导航项是否可用。"""
@@ -193,16 +218,23 @@ class NavMenu(QWidget):
             info["header"].setIcon(
                 _chevron_icon("right" if info["collapsed"] else "down"))
 
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        if not defer_update(self._reload_style):
+            self._reload_style()
+
     def _reload_style(self) -> None:
         c = lambda k: T(f"color.{k}")  # noqa: E731
         weight = T("font.weight.semibold")
-        # 导航项高度 / 内边距取 layout.nav.* 令牌（30px 行高），比原来
-        # 写死的 32px 更紧，且与侧栏骨架共享同一组刻度
-        row_h = T("layout.nav.row_h")
+        # 未交给密度管理器的菜单保留原导航骨架尺寸。
+        profile = DENSITY_PROFILES.get(self.property("density"))
+        row_h = profile.row_height if profile else T("layout.nav.row_h")
+        group_h = profile.row_height if profile else T("space.6")
         pad_x = T("layout.nav.pad_x")
+        indicator = int(T("layout.indicator.w"))
         # 缩进档 = 一个 nav.pad_x + 一个 nav.pad_x + 强调条宽度：分组项的
         # 文字左缘比顶层项多缩进一整档，视觉层级一眼可辨
-        indent = pad_x * 2 + _INDICATOR_W
+        indent = pad_x * 2 + indicator
         self.setStyleSheet(f"""
 QPushButton[uikNav="group"] {{
     border: none;
@@ -212,8 +244,8 @@ QPushButton[uikNav="group"] {{
     font-size: {T('font.xs')}px;
     font-weight: {weight};
     padding: 0 {pad_x}px;
-    min-height: {T('space.6')}px;
-    max-height: {T('space.6')}px;
+    min-height: {group_h}px;
+    max-height: {group_h}px;
 }}
 QPushButton[uikNav="group"]:hover {{
     background-color: {c('bg.muted')};
@@ -223,7 +255,7 @@ QPushButton[uikNav="group"]:pressed {{ color: {c('text.primary')}; }}
 QPushButton[uikNav="group"]:disabled {{ color: {c('text.disabled')}; }}
 QPushButton[uikNav="item"] {{
     border: none;
-    border-left: {_INDICATOR_W}px solid transparent;
+    border-left: {indicator}px solid transparent;
     background-color: transparent;
     color: {c('text.secondary')};
     text-align: left;

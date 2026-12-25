@@ -68,6 +68,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
 from InstructionX_UIKit.tokens import DURATION  # noqa: E402
 from InstructionX_UIKit.charts import (  # noqa: E402
+    CHART_OPTION_SCHEMA_VERSION,
     COMPONENT_REGISTRY,
     SERIES_REGISTRY,
     AxisModel,
@@ -170,6 +171,37 @@ def _():
     assert_eq(parse_data_point(None, 3), (3, None))
 
 
+@check("option schema 版本校验与兼容缺省")
+def _():
+    chart = make_chart()
+    chart.set_option({"schema_version": CHART_OPTION_SCHEMA_VERSION, "series": []})
+    assert_eq(chart.option()["schema_version"], CHART_OPTION_SCHEMA_VERSION)
+    for invalid in (
+        0,
+        CHART_OPTION_SCHEMA_VERSION + 1,
+        1.0,
+        "1",
+        "invalid",
+        True,
+    ):
+        try:
+            chart.set_option({"schema_version": invalid, "series": []})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"非法 schema_version 未拒绝: {invalid!r}")
+    chart.set_option({"series": []})
+    previous = chart.option()
+    try:
+        chart.update_option({"schema_version": CHART_OPTION_SCHEMA_VERSION + 1})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("update_option 未拒绝未来 schema_version")
+    assert_eq(chart.option(), previous, "失败更新不应改变现有 option")
+    chart.deleteLater()
+
+
 # ---------------------------------------------------------------------------
 # nice ticks
 # ---------------------------------------------------------------------------
@@ -264,6 +296,46 @@ def _():
     chart.deleteLater()
 
 
+@check("单轴刻度避开折线符号、散点与最大涟漪，点径维度不参与轴范围")
+def _():
+    from itertools import product
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts.canvas_static import build_static_scene
+
+    chart = make_chart(536, 264)
+    theme = ThemeManager.instance()
+    previous = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for kind, size, low in product(("line", "scatter", "effectScatter"),
+                                           (6, 20, 32, None), (False, True)):
+                data = [{"value": [i, 20 + 2 * i, 100 + i * 100]} for i in range(5)]
+                chart.set_option({
+                    "animation": False, "singleAxis": {"bottom": 18} if low else {},
+                    "series": [{"type": kind, "data": data, "symbolSize": size,
+                                "coordinateSystem": "singleAxis"}],
+                })
+                coord = chart.primary_coord()
+                assert 28 <= coord.axis.vmax <= 50
+                series = chart.series_renderers[0]
+                radius = ((size or 6) / 2 if kind == "line"
+                          else max(dot["r"] for dot in series._dots))
+                if kind == "effectScatter":
+                    radius *= series._scale
+                h = QFontMetricsF(coord.axis.label_font()).height()
+                if low:
+                    assert coord.label_y + h <= coord.line_y - radius - 3
+                else:
+                    assert coord.label_y >= coord.line_y + radius + 3
+                commands = build_static_scene(chart).commands
+                assert any(cmd[0] == "text" and abs(cmd[2].top() - coord.label_y) < .01
+                           for cmd in commands)
+    finally:
+        theme.set_mode(previous)
+        chart.deleteLater()
+
+
 @check("Calendar 坐标系出图 + map_point/date_at")
 def _():
     chart = make_chart(640, 240)
@@ -289,6 +361,53 @@ def _():
     assert_true(coord.weeks() >= 52, "周数")
     img.save(str(SHOTS / "chartcore_calendar_light.png"))
     chart.deleteLater()
+
+
+@check("日历按整周换行，闰年、跨年与末行留空反查，默认固定格宽兼容")
+def _():
+    from datetime import timedelta
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts.axes import chart_font
+
+    fm = QFontMetricsF(chart_font(T("font.xs")))
+    for width, height in [(338, 239), (490, 239), (740, 260), (1100, 360)]:
+        rect = QRectF(12, 20, width, height)
+        for year in (2024, 2025, 2026):
+            for cell in ("auto", 10, 14, 18):
+                coord = CalendarCoord(option={"calendar": {
+                    "year": year, "cellSize": cell, "wrap": True}})
+                coord.layout(rect)
+                if cell != "auto":
+                    assert coord.cell_size() <= cell
+                for offset in range((coord.end - coord.start).days + 1):
+                    day = coord.start + timedelta(days=offset)
+                    assert rect.contains(coord.cell_rect(day)), (day, rect)
+                    assert coord.date_at(coord.map_point(day)) == day
+                labels = list(coord._axis_labels(fm))
+                months = {text for text, _, right in labels if not right}
+                assert months == {f"{i}月" for i in range(1, 13)}, months
+                for _, box, _ in labels:
+                    assert rect.contains(box) and coord.date_at(box.center()) is None
+                if width == 338 and cell == 18:
+                    assert coord._bands == 2
+                    second = coord.map_point(coord.end)
+                    point = QPointF(coord._origin.x() + (coord._columns - 0.5) * coord.cell_size(),
+                                    second.y())
+                    if coord._columns * coord._bands > coord.weeks():
+                        assert coord.date_at(point) is None
+
+    rect = QRectF(0, 0, 384, 264)
+    fixed = CalendarCoord(option={"calendar": {"year": 2026, "cellSize": 18}})
+    fixed.layout(rect)
+    assert fixed._bands == 1 and fixed.cell_size() == 18
+    for start, end in (("2023-10-05", "2025-01-22"), ("9999-11-15", "9999-12-31")):
+        coord = CalendarCoord(option={"calendar": {"range": [start, end], "wrap": True}})
+        coord.layout(rect)
+        assert list(coord._axis_labels(fm))
+        for day in (coord.start, coord.end):
+            assert coord.date_at(coord.map_point(day)) == day
+        assert coord.date_at(QPointF(-1, -1)) is None
 
 
 # ---------------------------------------------------------------------------
@@ -394,6 +513,64 @@ def _():
 # ---------------------------------------------------------------------------
 # legend 点击切换系列显隐
 # ---------------------------------------------------------------------------
+
+@check("图例两种方向保留文字尺寸和点击区，横排一轮每项只测一次")
+def _():
+    from unittest.mock import patch
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFontMetricsF
+    from InstructionX_UIKit.charts import core
+    from InstructionX_UIKit.charts.axes import chart_font
+
+    chart = ChartWidget()
+    legend = chart.legend
+    manager = ThemeManager.instance()
+    original = manager.mode
+    calls = []
+
+    class Meter(QFontMetricsF):
+        def horizontalAdvance(self, name):  # noqa: N802
+            calls.append(name)
+            return super().horizontalAdvance(name)
+
+    try:
+        for mode in ("light", "dark"):
+            manager.set_mode(mode)
+            for names in (["短", "中文 1/系列 3", "数据增量"], ["较长条目" * 12]):
+                legend.set_items([(n, None) for n in names])
+                for horizontal in (True, False):
+                    legend.set_option({"orient": "horizontal" if horizontal else "vertical"})
+                    for band in (QRectF(4.25, 12.5, 150.75, 192.4), QRectF(0, 1, 1225, 36)):
+                        fm = QFontMetricsF(chart_font(T("font.xs")))
+                        height = max(18.0, fm.height() + 6)
+                        widths = [34 + fm.horizontalAdvance(n) for n in names]
+                        size = ((band.width(), height + 4) if horizontal
+                                else (max(widths), band.height()))
+                        calls.clear()
+                        with patch.object(core, "QFontMetricsF", Meter):
+                            assert legend.preferred_size(band.width(), band.height()) == size
+                            legend.layout(band)
+                        if horizontal:
+                            assert calls == names
+                        x = band.left() + (max(0.0, (band.width() - (sum(widths) - 14)) / 2)
+                                           if horizontal else 4)
+                        y = band.top() + ((band.height() - height) / 2 if horizontal else 4)
+                        assert len(legend._item_rects) == len(names)
+                        for name, width, rect in zip(names, widths, legend._item_rects):
+                            assert rect == QRectF(x, y, width - 14, height)
+                            assert legend.hit_test(rect.center()) == name
+                            if horizontal:
+                                x += width
+                            else:
+                                y += height + 2
+            legend.set_items([])
+            assert legend.preferred_size(10, 20) == (0.0, 0.0)
+            legend.layout(QRectF(0, 0, 80, 42))
+            assert not legend._item_rects
+    finally:
+        manager.set_mode(original)
+        chart.deleteLater()
+
 
 @check("legend 点击切换系列显隐")
 def _():

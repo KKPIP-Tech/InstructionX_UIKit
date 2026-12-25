@@ -1,0 +1,66 @@
+{
+  "flip_fixed": {
+    "size": [
+      240,
+      150
+    ],
+    "sha256": "b6c150c72df1d4543492b74ce9dad851a7c1b0e75aefeb1f1c80c316b197daac"
+  },
+  "shadow": {
+    "size": [
+      180,
+      90
+    ],
+    "sha256": "af2b379697d84779a93aa80f4722e53edffcd5ebfb2474f55272fd4375262dc7"
+  },
+  "snapshot_fixed": {
+    "size": [
+      184,
+      104
+    ],
+    "sha256": "4b714c86495cf88cad2dc5303e71f56c7e699ea2744ada3ff8a42ed72e119485"
+  },
+  "story_restored": {
+    "size": [
+      380,
+      260
+    ],
+    "sha256": "1ea2e0c3b009894c6a0a38094d08d4cdc5d70000e92c1e3d6df67b3342418e8c"
+  },
+  "story_visible": {
+    "size": [
+      380,
+      260
+    ],
+    "sha256": "1ea2e0c3b009894c6a0a38094d08d4cdc5d70000e92c1e3d6df67b3342418e8c"
+  },
+  "tilt_fixed": {
+    "size": [
+      280,
+      190
+    ],
+    "sha256": "f03d6f97c853baeb17e6dd72e92a67120ea66996df43dc05de07892e05876999"
+  },
+  "chart_parent_baseline_offscreen": {
+    "size": [
+      778,
+      444
+    ],
+    "sha256": "9ab8ff3a3e574427373bbefb406b85a69e9fd56c6dc96e71bb60bbe52807a7cd"
+  },
+  "host_parent_baseline_offscreen": {
+    "size": [
+      800,
+      500
+    ],
+    "sha256": "06046c706cdda0b02e73d5f1e37249fcda0d19e66733ac321249bb391190cdb0"
+  },
+  "chart_parent_visible_offscreen": {
+    "size": [778, 444],
+    "sha256": "d0f06745020efef89dae4e81b6faf1b0a1a9799470fbc6426bdbd3214bb2f358"
+  },
+  "host_parent_visible_offscreen": {
+    "size": [800, 500],
+    "sha256": "febff7590034eb5396f73e87e778181926d3158817f00ffa9dbd4b8a57aaedd8"
+  }
+}

@@ -15,7 +15,9 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive, send_mouse
 from PySide6.QtGui import QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -48,26 +50,12 @@ def check(name):
 
 
 def make_view(chart):
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasComponentsChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("交互组件 RHI 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -146,8 +134,8 @@ def _():
         assert_matches(viewport, chart, "datazoom_slider")
         old_scene = viewport._component_scene
         QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, point(component._h_end))
-        QTest.mouseMove(viewport, QPoint(round(component._x_of(80)),
-                                       round(component._track.center().y())))
+        end = QPoint(round(component._x_of(80)), round(component._track.center().y()))
+        send_mouse(viewport, QEvent.MouseMove, viewport.mapToGlobal(end))
         QTest.mouseRelease(viewport, Qt.LeftButton, Qt.NoModifier,
                            QPoint(round(component._x_of(80)),
                                   round(component._track.center().y())))
@@ -191,7 +179,7 @@ def _():
         start = QPoint(round(plot.left() + 20), round(plot.top() + 20))
         end = QPoint(round(plot.right() - 20), round(plot.bottom() - 20))
         QTest.mousePress(viewport, Qt.LeftButton, Qt.NoModifier, start)
-        QTest.mouseMove(viewport, end)
+        send_mouse(viewport, QEvent.MouseMove, viewport.mapToGlobal(end))
         sync(viewport)
         assert component._rect is not None
         assert_matches(viewport, chart, "brush_drag")

@@ -247,8 +247,12 @@ GRAPH_OPTION = {
 
 MAP_OPTION = {
     "tooltip": {"trigger": "item"},
+    "geo": {"regions": {
+        "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
+        "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
+    }},
     "series": [{
-        "type": "map", "name": "区域销量", "map": "demo",
+        "type": "map", "name": "区域销量", "map": "demo-example",
         "data": [{"name": "华北", "value": 82}, {"name": "华东", "value": 95}],
     }],
 }

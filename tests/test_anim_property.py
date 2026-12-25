@@ -621,6 +621,52 @@ def _():
         pump(40)
 
 
+@check("container_morph 兼容末尾无分号的声明及选择器，并完整恢复原样式")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QFrame, QWidget
+
+    from InstructionX_UIKit.anim import container_morph
+    from InstructionX_UIKit.theme import T
+
+    host = QWidget()
+    host.resize(260, 136)
+    frame = QFrame(host)
+    frame.setObjectName("made")
+    frame.setGeometry(32, 30, 184, 78)
+    host.show()
+
+    def pixels():
+        image = host.grab().toImage()
+        dpr = image.devicePixelRatio()
+        return [image.pixelColor(round(x * dpr), round(y * dpr))
+                for x, y in ((33, 31), (90, 61), (18, 25))]
+
+    color = T("color.primary")
+    try:
+        for sheet in (f"background: {color}", f"background-color: {color};",
+                      f"QFrame#made {{ background: {color}; border-radius: 0; }}",
+                      f"QFrame {{background: {color}}} QLabel {{color: {color}}}"):
+            frame.setStyleSheet(sheet)
+            _APP.processEvents()
+            styled = frame.testAttribute(Qt.WA_StyledBackground)
+            before = pixels()
+            assert before[0] == before[1] == QColor(color)
+            handle = container_morph(frame, radius=27, duration=250)
+            for time_ms in (125, 250):
+                handle.setCurrentTime(time_ms)
+                corner, center, outside = pixels()
+                assert center == before[1] and corner == outside != center, sheet
+            handle.restore()
+            assert frame.styleSheet() == sheet and frame.property("_uikMorph") is None
+            assert styled == frame.testAttribute(Qt.WA_StyledBackground)
+            assert pixels() == before
+    finally:
+        host.close()
+        host.deleteLater()
+
+
 @check("shared_element 几何迁移")
 def _():
     from PySide6.QtCore import QRect

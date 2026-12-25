@@ -21,6 +21,7 @@ candlestick / boxplot / pie / sankey 等**结构型数据**（列表项为 ``[o,
 
 import math
 import numbers
+from operator import itemgetter
 
 from .data import NumericBuffer
 
@@ -180,54 +181,75 @@ def _bucket_bounds(n: int, threshold: int):
     return out
 
 
-def _blocked_numpy_extrema(values, bounds, block=64):
-    """用二维索引计算每桶 argmin/argmax，保持首命中与 NaN 语义。
+def _bucket_windows(values, width):
+    """只创建滑窗视图，按桶起点读取连续行，避免为每个样本构造整型下标。"""
+    if values.flags.c_contiguous:
+        # 最后一行从 n-width 开始，末元素恰好是 values[-1]。
+        stride = values.itemsize
+        return _np.ndarray((len(values) - width + 1, width), values.dtype,
+                           buffer=values, strides=(stride, stride))
+    return _np.lib.stride_tricks.sliding_window_view(values, width)
 
-    与原逐桶分块实现的输出逐项一致；额外数组规模只取决于输入点数，
-    不保留历史数据。``block`` 仅为旧调用签名保留，不影响分桶边界。
+
+def _blocked_numpy_extrema(values, bounds, block=64):
+    """逐桶返回首个最小值和最大值的原始下标，保持 NaN 语义。
+
+    同宽的桶分批聚集，超大桶直接从原始切片读取。
+    ``block`` 仅为旧调用签名保留，不影响分桶边界。
     """
     del block
     if not bounds:
         return []
-    starts = _np.asarray([start for start, _end in bounds], dtype=_np.int64)
-    ends = _np.asarray([end for _start, end in bounds], dtype=_np.int64)
+    count = len(bounds)
+    starts = _np.fromiter(map(itemgetter(0), bounds), dtype=_np.int64, count=count)
+    ends = _np.fromiter(map(itemgetter(1), bounds), dtype=_np.int64, count=count)
     lengths = ends - starts
-    min_indices = _np.empty(len(bounds), dtype=_np.int64)
-    max_indices = _np.empty(len(bounds), dtype=_np.int64)
+    min_indices = _np.empty(count, dtype=_np.int64)
+    max_indices = _np.empty(count, dtype=_np.int64)
     for width in _np.unique(lengths):
+        width = int(width)
         selected = _np.flatnonzero(lengths == width)
-        selected_starts = starts[selected]
-        positions = selected_starts[:, None] + _np.arange(width)
-        bucket_values = values[positions]
-        min_indices[selected] = selected_starts + _np.argmin(bucket_values, axis=1)
-        max_indices[selected] = selected_starts + _np.argmax(bucket_values, axis=1)
+        batch = _SAMPLE_BATCH_VALUES // width
+        if batch <= 1:
+            for i in selected:
+                start = starts[i]
+                row = values[start:start + width]
+                min_indices[i] = start + row.argmin()
+                max_indices[i] = start + row.argmax()
+            continue
+        windows = _bucket_windows(values, width)
+        for offset in range(0, len(selected), batch):
+            columns = selected[offset:offset + batch]
+            begin = starts[columns]
+            rows = windows[begin]
+            min_indices[columns] = begin + rows.argmin(axis=1)
+            max_indices[columns] = begin + rows.argmax(axis=1)
+            del rows
     return list(zip(min_indices.tolist(), max_indices.tolist()))
 
 
 _SAMPLE_PLAN_CACHE = {}
 _SAMPLE_PLAN_CACHE_MAX = 8
+# 每批最多聚集 65536 个数。大桶直接在原数据切片上求极值。
+_SAMPLE_BATCH_VALUES = 65_536
 
 
 def _sample_plan(n, buckets):
-    """按数据长度与桶数复用只读索引计划，缓存规模有界。"""
+    """只保留各宽度的桶序号及起点，计划大小随像素列数增长。"""
     key = (n, buckets)
     cached = _SAMPLE_PLAN_CACHE.get(key)
     if cached is not None:
         return cached
-    columns = _np.arange(buckets, dtype=_np.int64)
-    starts = _np.ceil(columns * (n / buckets)).astype(_np.int64)
-    ends = _np.ceil((columns + 1) * (n / buckets)).astype(_np.int64)
-    ends[-1] = n
-    empty = ends <= starts
-    starts[empty] = _np.minimum(columns[empty], n - 1)
-    ends[empty] = _np.minimum(starts[empty] + 1, n)
+    # 与 _bucket_bounds 的整数上取整严格一致。浮点步长会把恰为整数的
+    # 边界向右推一格，例如 50 点分 22 桶时，第 11 条边界必须落在 25。
+    columns = _np.arange(buckets + 1, dtype=_np.int64)
+    bounds = -((-columns * n) // buckets)
+    starts, ends = bounds[:-1], bounds[1:]
     lengths = ends - starts
     groups = []
     for width in _np.unique(lengths):
         selected = _np.flatnonzero(lengths == width)
-        selected_starts = starts[selected]
-        positions = selected_starts[:, None] + _np.arange(width)
-        groups.append((selected, selected_starts, positions))
+        groups.append((int(width), selected, starts[selected]))
     if len(_SAMPLE_PLAN_CACHE) >= _SAMPLE_PLAN_CACHE_MAX:
         _SAMPLE_PLAN_CACHE.pop(next(iter(_SAMPLE_PLAN_CACHE)))
     cached = tuple(groups)
@@ -244,23 +266,100 @@ def sample_indices(values, buckets: int):
     n = len(values)
     if buckets < 2 or buckets >= n or values.ndim != 1:
         return _np.arange(n, dtype=_np.int64)
-    minima = _np.empty(buckets, dtype=_np.int64)
-    maxima = _np.empty(buckets, dtype=_np.int64)
-    for selected, selected_starts, positions in _sample_plan(n, buckets):
-        bucket_values = values[positions]
-        minima[selected] = selected_starts + _np.argmin(bucket_values, axis=1)
-        maxima[selected] = selected_starts + _np.argmax(bucket_values, axis=1)
-    indices = _np.stack((minima, maxima), axis=1).reshape(-1)
-    indices.sort()
-    keep = _np.empty(indices.size, dtype=bool)
-    keep[0] = True
-    keep[1:] = indices[1:] != indices[:-1]
-    indices = indices[keep]
-    if _np.isfinite(values[0]) and (not indices.size or indices[0] != 0):
-        indices = _np.concatenate((_np.asarray([0], dtype=_np.int64), indices))
-    if _np.isfinite(values[-1]) and (not indices.size or indices[-1] != n - 1):
-        indices = _np.concatenate((indices, _np.asarray([n - 1], dtype=_np.int64)))
-    return indices.astype(_np.int64, copy=False)
+    # 桶互不交叠，桶内按先后顺序填入两个下标即可，首末各预留一位。
+    indices = _np.empty(2 * buckets + 2, dtype=_np.int64)
+    first, last = indices[1:-1:2], indices[2:-1:2]
+    for width, selected, starts in _sample_plan(n, buckets):
+        if len(selected) == buckets and values.flags.c_contiguous:
+            matrix = values.reshape(buckets, width)
+            low = starts + matrix.argmin(axis=1)
+            high = starts + matrix.argmax(axis=1)
+            _np.minimum(low, high, out=first)
+            _np.maximum(low, high, out=last)
+            continue
+        batch = _SAMPLE_BATCH_VALUES // width
+        if batch <= 1:
+            for index, start in zip(selected.tolist(), starts.tolist()):
+                segment = values[start:start + width]
+                low = start + segment.argmin()
+                high = start + segment.argmax()
+                first[index], last[index] = (low, high) if low < high else (high, low)
+            continue
+        windows = _bucket_windows(values, width)
+        for offset in range(0, len(selected), batch):
+            columns = selected[offset:offset + batch]
+            begin = starts[offset:offset + batch]
+            rows = windows[begin]
+            low = begin + rows.argmin(axis=1)
+            high = begin + rows.argmax(axis=1)
+            first[columns] = _np.minimum(low, high)
+            last[columns] = _np.maximum(low, high)
+            del rows
+    indices[0], indices[-1] = 0, n - 1
+    left = 0 if first[0] != 0 and _np.isfinite(values[0]) else 1
+    right = len(indices) - int(last[-1] == n - 1 or not _np.isfinite(values[-1]))
+    result = indices[left:right]
+    if (first == last).any():
+        keep = _np.empty(result.size, dtype=bool)
+        keep[0] = True
+        keep[1:] = result[1:] != result[:-1]
+        result = result[keep]
+    return result
+
+
+def _line_sample_indices(values, buckets, xs=None):
+    """只对含断点的桶重新选点，保持整列有效极值和折线的断开关系。"""
+    values = _np.asarray(values, dtype=_np.float64)
+    if xs is not None:
+        # 横坐标缺失也必须断开，不能原地修改调用方的数组。
+        finite_x = _np.isfinite(xs)
+        if not finite_x.all():
+            values = _np.where(finite_x, values, _np.nan)
+    indices = sample_indices(values, buckets)
+    if not 2 <= buckets < len(values):
+        return indices
+    # 原极值算法在含 NaN 的桶会选中首个 NaN，正负无穷也必为极值。
+    # 因此可从有界的输出识别异常桶，常规折线无需额外扫描原始纵坐标。
+    missing = ~_np.isfinite(values[indices])
+    if not missing.any():
+        return indices
+    n = len(values)
+    columns = indices * buckets // n
+    affected = _np.unique(columns[missing])
+    result = []
+    for column in affected.tolist():
+        start = -(-column * n // buckets)
+        stop = -(-(column + 1) * n // buckets)
+        row = values[start:stop]
+        finite = _np.isfinite(row)
+        if not finite.any():
+            result.append(start)
+            continue
+        # 至多四个锚点。两点之间遇到缺测时，保留两侧相邻值和一个断点。
+        # 即使整列连续交替缺测，也不会按原始样本量构造路径。
+        first = int(finite.argmax())
+        last = len(row) - 1 - int(finite[::-1].argmax())
+        low = int(_np.where(finite, row, _np.inf).argmin())
+        high = int(_np.where(finite, row, -_np.inf).argmax())
+        anchors = sorted({first, last, low, high})
+        if first:
+            result.append(start)
+        result.append(start + first)
+        for left, right in zip(anchors, anchors[1:]):
+            gaps = ~finite[left:right]
+            if gaps.any():
+                left_gap = left + int(gaps.argmax())
+                right_gap = right - 1 - int(gaps[::-1].argmax())
+                if left_gap - 1 > left:
+                    result.append(start + left_gap - 1)
+                result.append(start + left_gap)
+                if right_gap + 1 < right:
+                    result.append(start + right_gap + 1)
+            result.append(start + right)
+        if last < len(row) - 1:
+            result.append(stop - 1)
+    return _np.sort(_np.concatenate((indices[~_np.isin(columns, affected)],
+                                     _np.asarray(result, dtype=_np.int64))))
 
 
 def bucket_sample(values, threshold: int, x_values=None):
@@ -292,6 +391,8 @@ def bucket_sample(values, threshold: int, x_values=None):
             x = x_values.raw if isinstance(x_values, NumericBuffer) else x_values
         try:
             v = _np.asarray(v, dtype=_np.float64)
+            if v.ndim != 1:
+                return None, 0
             if x is not None:
                 x = _np.asarray(x, dtype=_np.float64)
         except (TypeError, ValueError):
@@ -417,8 +518,11 @@ def _sample_kind(obj) -> str:
     （抽样点全落在前段），随后在 ``asarray`` 处抛异常。前后各抽一段并覆盖
     尾部即可识别这类结构。
     """
-    if isinstance(obj, NumericBuffer) or (_np is not None
-                                          and isinstance(obj, _np.ndarray)):
+    if _np is not None and isinstance(obj, _np.ndarray):
+        if obj.ndim == 2 and obj.shape[1] >= 2:
+            return "pair"
+        return "scalar" if obj.ndim == 1 else "other"
+    if isinstance(obj, NumericBuffer):
         return "scalar"
     if not isinstance(obj, (list, tuple)):
         return "other"
@@ -452,6 +556,24 @@ def _sample_kind(obj) -> str:
     return "scalar" if seen_scalar else "other"
 
 
+def _sample_columns(data):
+    """分离可采样的横纵坐标，标量序列用原始下标作横坐标。"""
+    kind = _sample_kind(data)
+    if kind == "scalar":
+        return None, data
+    if kind != "pair":
+        return None, None
+    try:
+        if _np is not None:
+            arr = _np.asarray(data, dtype=_np.float64)
+            if arr.ndim != 2 or arr.shape[1] < 2:
+                return None, None
+            return arr[:, 0], arr[:, 1]
+        return [item[0] for item in data], [float(item[1]) for item in data]
+    except (TypeError, ValueError, IndexError):
+        return None, None
+
+
 def sample_entries(data, threshold: int, buckets: int = None,
                    x_of_index=None, x_values=None):
     """按数据承载形态选择采样路径。
@@ -476,39 +598,19 @@ def sample_entries(data, threshold: int, buckets: int = None,
     """
     if x_values is not None and x_of_index is not None:
         raise ValueError("sample_entries: x_values 与 x_of_index 不可同时传入")
-    kind = _sample_kind(data)
-    if kind == "other":
+    try:
+        n = len(data)
+    except TypeError:
         return None, False
-    n = len(data)
     if n <= threshold or threshold < 2:
         return None, False
     if buckets is None:
         buckets = threshold
 
-    if kind == "scalar":
-        if x_values is not None:
-            entries, _ = bucket_sample(data, buckets, x_values)
-        elif x_of_index is not None:
-            xs = [x_of_index(i) for i in range(n)]
-            entries, _ = bucket_sample(data, buckets, xs)
-        else:
-            entries, _ = bucket_sample(data, buckets)
-        return entries, entries is not None
-
-    # pair：[x, y] 序列
-    if _np is not None:
-        try:
-            arr = _np.asarray(data, dtype=_np.float64)
-        except (TypeError, ValueError):
-            return None, False
-        if arr.ndim != 2 or arr.shape[1] < 2:
-            return None, False
-        entries, _ = bucket_sample(arr[:, 1], buckets, arr[:, 0])
-        return entries, entries is not None
-    try:
-        ys = [float(item[1]) for item in data]
-        xs = [item[0] for item in data]
-    except (TypeError, ValueError, IndexError):
+    xs, ys = _sample_columns(data)
+    if ys is None:
         return None, False
+    if xs is None:
+        xs = [x_of_index(i) for i in range(n)] if x_of_index is not None else x_values
     entries, _ = bucket_sample(ys, buckets, xs)
     return entries, entries is not None

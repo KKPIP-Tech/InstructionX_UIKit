@@ -8,6 +8,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
+from .._viewport_activity import RasterActivityMixin
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["create_viewport"]
@@ -41,14 +44,15 @@ class _ViewportMixin:
         self._canvas.keyReleaseEvent(event)
 
 
-class _RasterViewport(_ViewportMixin, QWidget):
-    """无窗口平台的软件视口，保留真实节点自绘用于基线比较。"""
+class _RasterViewport(RasterActivityMixin, _ViewportMixin, QWidget):
+    """无窗口、显式软件绘制或设备不可用时由节点 QWidget 自绘。"""
 
     supports_node_proxy = False
 
     def __init__(self, canvas) -> None:
         super().__init__(canvas)
         self._init_viewport(canvas)
+        self._init_activity(canvas)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -74,11 +78,18 @@ def create_viewport(canvas) -> QWidget:
     if requested == "raster":
         return _RasterViewport(canvas)
     if requested == "canvas":
-        from .canvas_viewport import CanvasBlueprintViewport
-        return CanvasBlueprintViewport(canvas, parent=canvas)
+        try:
+            from .canvas_viewport import CanvasBlueprintViewport
+            viewport = CanvasBlueprintViewport(canvas, parent=canvas)
+            viewport.renderFailed.connect(viewport._fallback_to_raster, Qt.QueuedConnection)
+            return viewport
+        except (ImportError, RuntimeError) as exc:
+            canvas._backend_fallback_reason = str(exc)
+            logger.info("Canvas 蓝图视口不可用，使用完整 RHI 视口: %s", exc)
     try:
         from .rhi_viewport import create_rhi_viewport
         return create_rhi_viewport(canvas)
     except Exception as exc:
+        canvas._backend_fallback_reason = tr(canvas, "blueprint.fallback", error=exc)
         logger.warning("RHI 蓝图画布创建失败，使用软件绘制: %s", exc)
         return _RasterViewport(canvas)

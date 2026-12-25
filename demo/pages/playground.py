@@ -38,6 +38,7 @@ __all__ = [
     "ParamForm",
     "PlaygroundPanel",
     "ParamCard",
+    "ResponsiveCardGrid",
     "with_playground",
     "swap_widget",
     "add_specs",
@@ -402,6 +403,87 @@ def _stop_handle(handle):
         pass
 
 
+class ResponsiveCardGrid(QWidget):
+    """演示卡自适应网格：按可用宽度以 1~max_cols 列断点重排，图表和动画页共用。
+
+    卡片水平 Expanding，同排等宽、整排撑满（各列等拉伸，无排内空洞）；
+    宽度变化触发 resizeEvent 时仅在实际列数变化时重排，避免布局抖动。
+    """
+
+    def __init__(self, cards, min_card_width=420, max_cols=3, spacing=10,
+                 parent=None):
+        super().__init__(parent)
+        self._cards = list(cards)
+        self._min_card_width = max(1, int(min_card_width))
+        self._max_cols = max(1, int(max_cols))
+        self._cols = -1
+        self._focus_card = None
+        self._companion = None
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(int(spacing))
+        self._grid = grid
+        self._reflow()
+
+    @property
+    def cards(self) -> list:
+        """网格内全部演示卡（按加入顺序）。"""
+        return list(self._cards)
+
+    @property
+    def cols(self) -> int:
+        """当前列数（1~max_cols，随宽度断点变化）。"""
+        return self._cols
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._reflow()
+
+    def _reflow(self) -> None:
+        spacing = self._grid.spacing()
+        avail = max(1, self.width())
+        cols = int((avail + spacing) // (self._min_card_width + spacing))
+        cols = max(1, min(self._max_cols, len(self._cards) or 1, cols))
+        if self._focus_card is not None:
+            needed = self._min_card_width + T("layout.sidebar.w") + T("space.16") + spacing
+            cols = 2 if avail >= needed else 1
+        if cols == self._cols:
+            return
+        # 清空旧列拉伸（防止残留空列占位）
+        for c in range(max(self._grid.columnCount(), self._cols, 0)):
+            self._grid.setColumnStretch(c, 0)
+        while self._grid.count():
+            self._grid.takeAt(0)
+        if self._focus_card is not None:
+            self._grid.addWidget(self._focus_card, 0, 0, Qt.AlignTop)
+            self._grid.addWidget(self._companion, int(cols == 1), int(cols == 2), Qt.AlignTop)
+            self._grid.setColumnStretch(0, 2)
+            if cols == 2:
+                self._grid.setColumnStretch(1, 3)
+            self._cols = cols
+            return
+        for i, card in enumerate(self._cards):
+            self._grid.addWidget(card, i // cols, i % cols)
+        for c in range(cols):
+            self._grid.setColumnStretch(c, 1)  # 同排等宽、整排撑满
+        self._cols = cols
+
+    def focus_card(self, card=None, companion=None):
+        """同一张演示卡在画廊和代码对照间切换，始终保留控件与参数值。"""
+        if card is self._focus_card and companion is self._companion:
+            return
+        if self._companion is not None:
+            self._companion.hide()
+        self._focus_card, self._companion = card, companion
+        for item in self._cards:
+            item.setVisible(card is None or item is card)
+        self._cols = -1
+        self._reflow()
+        if companion is not None:
+            companion.show()
+        self.updateGeometry()
+
+
 class ParamCard(QFrame):
     """带参数区的动画演示卡片：标题 + 演示区 + 参数表单 + 「播放」。
 
@@ -426,6 +508,8 @@ class ParamCard(QFrame):
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(6)
 
+        self.title_text = title
+        self.hint = hint
         head = QLabel(title)
         head_font = QFont()
         head_font.setWeight(QFont.Weight(T("font.weight.semibold")))
@@ -453,6 +537,7 @@ class ParamCard(QFrame):
         self.changed = self.form.changed
 
         btn_row = QHBoxLayout()
+        self.action_row = btn_row
         btn_row.addStretch(1)
         self.play_button = _small_button("播放")
         self.play_button.clicked.connect(self.replay)

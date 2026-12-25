@@ -19,7 +19,7 @@
 > 分不出；这里把悬停退回中性底色，把 primary.subtle + 2px 描边留给当前页。
 """
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -30,32 +30,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text, tr, watch
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
-from shiboken6 import isValid as _shiboken_is_valid
-
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
+from ..tokens import DENSITY_PROFILES
 
 __all__ = ["Pagination"]
 
-#: 合法尺寸档 -> 该档控件总高（px）。与 ``theme._INPUT_HEIGHTS`` 同源，
+#: 合法尺寸档。控件总高从 ``layout.control.h.*`` 令牌读取，
 #: 全局 QSS 的 ``[uiksize]`` 规则给的是「内容盒」高度（总高 - 2），
-#: 这里记的是含边框的总高，用于宽度与省略号节奏。
-#: TODO(shared): 建议 tokens.py ``_LAYOUT`` 补
-#:   layout.control.h.sm/md/lg = 22/28/34，供所有自绘组件共用。
-_SIZE_H = {"sm": 22, "md": 28, "lg": 34}
+#: 这里使用含边框的总高，用于宽度与省略号节奏。
+_SIZES = ("sm", "md", "lg")
+
+
 #: 左右箭头图标边长（与 NavMenu 的折叠箭头同为 12px / 1.5 线宽）
 _CHEVRON_D = 12
 #: 跳转输入框宽度
@@ -125,9 +112,10 @@ class Pagination(QWidget):
         self._combo_options = None
         self._jump_edit = None
         self._jump_labels = None
-        _connect_theme(self, self._on_theme_changed)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self._reload_style()
         self.set_current(current)
+        watch(self)
 
     # -- 公开 API ---------------------------------------------------------
     def set_size(self, size: str) -> None:
@@ -136,10 +124,10 @@ class Pagination(QWidget):
         高度由全局 QSS 的 ``[uiksize]`` 提供，本方法只切换动态属性并
         重建页码序列的宽度节奏。
         """
-        if size not in _SIZE_H:
+        if size not in _SIZES:
             raise ValueError(
-                f"未知分页尺寸: {size!r}，应为 {tuple(_SIZE_H)} 之一")
-        if size == self._size:
+                f"未知分页尺寸: {size!r}，应为 {_SIZES} 之一")
+        if size == self._size and self._styled_height == self._box_height():
             return
         self._size = size
         self._reload_style()
@@ -228,22 +216,32 @@ class Pagination(QWidget):
             prev = p
         return result
 
+    def _retranslate(self):
+        # 保留跳转草稿、当前页与列表项的数值数据，不触发翻页。
+        if self._total_label is not None:
+            self._total_label.setText(tr(self, "pagination.total", count=self._total))
+        self._refresh_jump_suffix()
+        for widget in self._page_widgets:
+            self._set_page_label(widget)
+        if self._combo is not None:
+            for index in range(self._combo.count()):
+                size = self._combo.itemData(index)
+                self._combo.setItemText(index, tr(self, "pagination.size", size=size))
+            self._combo.updateGeometry()
+
+    def _refresh_jump_suffix(self):
+        if self._jump_labels is not None:
+            self._jump_labels[1].setText(tr(self, "pagination.page", pages=self.page_count()))
+
     def _rebuild(self) -> None:
         """按当前状态增量同步控件（仅结构变化时重建，不销毁可复用控件）。"""
-        count = self.page_count()
-
         # 1) 导航按钮：长期持有，仅更新图标与可用态（主题切换刷新图标）
         if self._prev_btn is None:
-            self._prev_btn = self._nav_button(
-                "left", True, lambda: self.set_current(self._current - 1))
-            self._next_btn = self._nav_button(
-                "right", True, lambda: self.set_current(self._current + 1))
-        self._prev_btn.setEnabled(self._current > 1)
-        self._prev_btn.setIcon(_chevron(
-            "left", None if self._current > 1 else T("color.text.disabled")))
-        self._next_btn.setEnabled(self._current < count)
-        self._next_btn.setIcon(_chevron(
-            "right", None if self._current < count else T("color.text.disabled")))
+            self._prev_btn = self._nav_button(lambda: self.set_current(self._current - 1))
+            self._next_btn = self._nav_button(lambda: self.set_current(self._current + 1))
+            bind_text(self._prev_btn, "pagination.previous", "accessibleName")
+            bind_text(self._next_btn, "pagination.next", "accessibleName")
+        self._sync_navigation()
 
         # 2) 页码按钮序列：结构相同则原位更新，不同才重建中段
         self._sync_page_buttons()
@@ -253,7 +251,7 @@ class Pagination(QWidget):
             if self._total_label is None:
                 self._total_label = QLabel(self)
                 set_property(self._total_label, "role", "tertiary")
-            self._total_label.setText(f"共 {self._total} 条")
+            self._total_label.setText(tr(self, "pagination.total", count=self._total))
         elif self._total_label is not None:
             self._total_label.deleteLater()
             self._total_label = None
@@ -262,13 +260,14 @@ class Pagination(QWidget):
         if self._show_size_changer:
             if self._combo is None:
                 self._combo = QComboBox(self)
+                bind_text(self._combo, "pagination.size_name", "accessibleName")
                 set_property(self._combo, "size", self._size)
                 self._combo.activated.connect(
                     lambda i, c=self._combo: self.set_page_size(c.itemData(i)))
             if self._combo_options != tuple(self._size_options):
                 self._combo.clear()
                 for n in self._size_options:
-                    self._combo.addItem(f"{n} 条/页", n)
+                    self._combo.addItem(tr(self, "pagination.size", size=n), n)
                 self._combo_options = tuple(self._size_options)
             idx = self._combo.findData(self._page_size)
             if idx >= 0:
@@ -281,17 +280,20 @@ class Pagination(QWidget):
         # 5) 跳转框：主题切换不重建，输入文本得以保留
         if self._show_jumper:
             if self._jump_edit is None:
-                lab = QLabel("跳至", self)
+                lab = QLabel(self)
+                bind_text(lab, "pagination.jump")
                 set_property(lab, "role", "secondary")
                 edit = QLineEdit(self)
+                bind_text(edit, "pagination.jump_name", "accessibleName")
                 set_property(edit, "size", self._size)
                 edit.setFixedWidth(_JUMP_W)
                 edit.setAlignment(Qt.AlignCenter)
                 edit.returnPressed.connect(lambda e=edit: self._jump(e))
-                lab2 = QLabel("页", self)
+                lab2 = QLabel(self)
                 set_property(lab2, "role", "secondary")
                 self._jump_edit = edit
                 self._jump_labels = (lab, lab2)
+            self._refresh_jump_suffix()
         elif self._jump_edit is not None:
             for w in self._jump_labels + (self._jump_edit,):
                 w.deleteLater()
@@ -315,6 +317,12 @@ class Pagination(QWidget):
             self._layout.addWidget(self._jump_labels[1])
         self._layout.addStretch(1)
 
+    def _box_height(self) -> int:
+        """使触控下的翻页箭头、页码与当前页命中区保持一致。"""
+        if self.property("density") == "touch" and self._size == "lg":
+            return DENSITY_PROFILES["touch"].hit_target
+        return int(T(f"layout.control.h.{self._size}"))
+
     def _apply_box(self, btn: QToolButton) -> None:
         """把页码 / 导航按钮固定为「档位总高」见方的正方形。
 
@@ -325,7 +333,7 @@ class Pagination(QWidget):
         取值即「档位总高」（22 / 28 / 34），与全局 ``[uiksize]`` 给出的
         内容盒高度 + 上下各 1px 边框完全一致，页码按钮因此是正方形。
         """
-        btn.setFixedWidth(_SIZE_H[self._size])
+        btn.setFixedWidth(self._box_height())
 
     def _drop_page_widgets(self) -> None:
         """丢弃旧页码控件。
@@ -338,6 +346,22 @@ class Pagination(QWidget):
             w.setParent(None)
             w.deleteLater()
         self._page_widgets = []
+
+    def _set_page_label(self, widget):
+        page = widget._pg_value
+        if page is None:
+            text = tr(self, "pagination.ellipsis")
+            minimum = self._box_height() + self._layout.spacing()
+        else:
+            text = tr(self, "pagination.number", page=page)
+            minimum = self._box_height()
+        widget.setText(text)
+        widget.ensurePolished()
+        # 紧凑档的两位页码仍保持正方形。仅在文字确实放不下时加宽。
+        width = widget.fontMetrics().horizontalAdvance(text)
+        if width + int(T("space.1")) > minimum:
+            minimum = width + int(T("space.2"))
+        widget.setFixedWidth(minimum)
 
     def _sync_page_buttons(self) -> None:
         """页码按钮序列与目标序列对齐：结构相同原位更新，不同重建。"""
@@ -352,38 +376,47 @@ class Pagination(QWidget):
                                  else "false")
             return
         self._drop_page_widgets()
-        box = _SIZE_H[self._size]
         for p in items:
             if p is None:
-                dots = QLabel("…", self)
+                dots = QLabel(self)
+                dots.setTextFormat(Qt.PlainText)
                 set_property(dots, "role", "tertiary")
-                # 省略号占「一个页码按钮 + 一个间距」的宽度，整行节奏与
-                # 有页码时完全一致，不会因为省略号把后面的页码挤歪
-                dots.setFixedWidth(box + self._layout.spacing())
                 dots.setAlignment(Qt.AlignCenter)
                 dots._pg_value = None
+                self._set_page_label(dots)
                 self._page_widgets.append(dots)
                 continue
             btn = QToolButton(self)
-            btn.setText(str(p))
             btn._pg_value = p
             set_property(btn, "uikPg", "page")
             set_property(btn, "size", self._size)
-            self._apply_box(btn)
+            self._set_page_label(btn)
             set_property(btn, "current",
                          "true" if p == self._current else "false")
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, page=p: self.set_current(page))
             self._page_widgets.append(btn)
 
-    def _nav_button(self, direction: str, enabled: bool, slot) -> QToolButton:
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.LayoutDirectionChange and getattr(self, "_next_btn", None):
+            self._sync_navigation()
+
+    def _sync_navigation(self) -> None:
+        rtl = self.isRightToLeft()
+        for button, direction, enabled in (
+            (self._prev_btn, "right" if rtl else "left", self._current > 1),
+            (self._next_btn, "left" if rtl else "right", self._current < self.page_count()),
+        ):
+            button.setEnabled(enabled)
+            button.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
+            button.setIcon(_chevron(direction, None if enabled else T("color.text.disabled")))
+
+    def _nav_button(self, slot) -> QToolButton:
         btn = QToolButton(self)
         set_property(btn, "uikPg", "nav")
         set_property(btn, "size", self._size)
         self._apply_box(btn)
-        btn.setIcon(_chevron(direction))
-        btn.setEnabled(enabled)
-        btn.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
         btn.clicked.connect(lambda _=False: slot())
         return btn
 
@@ -393,7 +426,10 @@ class Pagination(QWidget):
         if text.isdigit():
             self.set_current(int(text))
 
+    @Slot()
     def _on_theme_changed(self) -> None:
+        if defer_update(self._on_theme_changed):
+            return
         # 样式表与箭头图标都需要按新主题重建
         self._reload_style()
         self._rebuild()
@@ -402,10 +438,10 @@ class Pagination(QWidget):
         c = lambda k: T(f"color.{k}")  # noqa: E731
         weight = T("font.weight.semibold")
         radius = T("radius.md")
-        # 选中强调 2px：与 Tabs 下划线 / NavMenu 左强调条同粗
-        # TODO(shared): 建议 tokens.py 补 layout.indicator.w = 2
-        indicator = 2
-        box = _SIZE_H[self._size]
+        # 选中强调与 Tabs 下划线、NavMenu 左强调条共用同一令牌。
+        indicator = int(T("layout.indicator.w"))
+        box = self._box_height()
+        self._styled_height = box
         # QSS 的 min/max-height 量的是「内容盒」，控件总高 = 内容盒 + 上下边框。
         # 常规态 1px 边框 → 内容盒 = box - 2；选中态为了用 2px 强调边框，
         # 内容盒必须收成 box - 4，两态的外框才都是 box（按钮始终是正方形，

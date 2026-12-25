@@ -1,0 +1,74 @@
+name: UIKit test matrix
+
+on:
+  push:
+    branches:
+      - uniform_test
+  pull_request:
+    branches:
+      - uniform_test
+  workflow_dispatch:
+
+jobs:
+  static:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: 安装并验证 uv.lock 环境
+        uses: ./.github/actions/setup-project
+      - name: Check spacing
+        run: uv run --no-sync python tools/check_spacing.py
+      - name: Audit Kit boundary
+        run: uv run --no-sync python tools/audit_kit_boundary.py
+      - name: Audit open-source dependencies
+        run: uv run --no-sync python tools/audit_open_source_dependencies.py
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            font_dir: 'C:\Windows\Fonts'
+          - os: ubuntu-latest
+            font_dir: /usr/share/fonts/truetype/dejavu
+          - os: macos-latest
+            font_dir: /System/Library/Fonts
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # 固定帧对照从已知历史提交读取绘制代码，与当前代码共用本机字体和 Qt。
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 安装并验证 uv.lock 环境
+        uses: ./.github/actions/setup-project
+      - name: 准备 Linux Qt 运行库、中文字体和虚拟显示
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth fontconfig fonts-dejavu-core fonts-noto-cjk \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 libglib2.0-0t64 \
+            libdbus-1-3 libgssapi-krb5-2 libnss3 libasound2t64 libx11-xcb1 \
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxtst6 \
+            libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-keysyms1 libxcb-shape0
+      - name: 验证 Qt 与绘制模块导入
+        run: uv run --no-sync python -c "from PySide6 import QtCore, QtGui, QtWidgets, QtQuick, QtCanvasPainter, QtWebEngineWidgets; print('Qt', QtCore.qVersion())"
+      - name: 运行独立测试脚本
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: ${{ matrix.font_dir }}
+        run: |
+          # 常规脚本仍使用离屏插件。主动请求原生窗口的 Canvas 脚本需要可连接的显示。
+          display=()
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            display=(xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp")
+          fi
+          "${display[@]}" uv run --no-sync python tools/run_test_wall.py --platform offscreen --font-dir "$QT_QPA_FONTDIR" --timeout 300

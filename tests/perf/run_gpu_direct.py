@@ -4,7 +4,6 @@
 import argparse
 import json
 import os
-import platform
 import subprocess
 import sys
 import traceback
@@ -19,13 +18,13 @@ os.environ["UIKIT_CHART_BACKEND"] = "rhi"
 
 import numpy as np
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtQuick import QSGRendererInterface
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.viewport import _RasterViewport
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.backend_policy import verify_rhi
 
 SEED = 20261114
 
@@ -160,9 +159,7 @@ def main():
                                            str(viewport._view.rhi().backend()))
             report["exposed"] = viewport._view.isExposed()
             check(report["exposed"], "原生视口已真实暴露")
-            if platform.system() == "Windows":
-                check(api == QSGRendererInterface.GraphicsApi.Direct3D11,
-                      "Windows 自动选择 Direct3D 11", report["rhi_api"])
+            verify_rhi(viewport._view, api)
         check(renderer.gpu_direct and renderer._gpu_direct, "原 gpuDirect 选项保持兼容")
         check(chart.option()["series"][0]["gpuVersion"] == 7, "显式 gpuVersion 保持原值")
         check(not chart.gpu_claims(renderer), "不再虚构旧 GL 管线认领")

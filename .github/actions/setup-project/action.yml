@@ -1,0 +1,23 @@
+name: 安装 UIKit 锁定环境
+description: 按 .python-version 和 uv.lock 准备当前仓库的 Python 环境并核对 Qt
+runs:
+  using: composite
+  steps:
+    - name: 读取仓库 Python 版本
+      id: python
+      uses: actions/setup-python@v5
+      with:
+        python-version-file: .python-version
+    - name: 安装 uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.13.14'
+        enable-cache: 'false'
+    - name: 同步锁定依赖
+      shell: bash
+      env:
+        UV_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: uv sync --locked --no-install-project --no-python-downloads
+    - name: 核对 PySide6 与 Qt 运行时
+      shell: bash
+      run: uv run --no-sync python tools/check_qt_lock.py

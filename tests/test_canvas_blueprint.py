@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import time
 import traceback
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -15,15 +16,21 @@ os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QImage, QPainter, QRegion
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from shiboken6 import isValid
 from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, BlueprintNode, PinDirection
 from InstructionX_UIKit.theme import ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 from run_canvas_line_features import series_ink_bbox
+from tests.perf.qt_window_check import grab_canvas, wait_for_scene
+from tests.perf.qt_workspace import passive, send_mouse
 
 _FAILURES = []
+_CLIENT_ONLY = "--client" in sys.argv
+_SKIPPED = []
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 
@@ -35,8 +42,12 @@ def pump(milliseconds=200):
         time.sleep(0.005)
 
 
-def check(name):
+def check(name, *, foreground=False):
     def decorate(function):
+        if foreground and _CLIENT_ONLY:
+            _SKIPPED.append(name)
+            print(f"[跳过] {name}，此项需要前台窗口")
+            return
         try:
             function()
             print(f"  [通过] {name}")
@@ -63,6 +74,8 @@ def make_canvas():
     graph.add_edge("a", "img", "b", "img")
     canvas = BlueprintCanvas(graph)
     canvas.resize(900, 600)
+    if _CLIENT_ONLY:
+        passive(canvas)
     canvas.show()
     app.processEvents()
     return graph, canvas
@@ -72,29 +85,15 @@ def replace_viewport(canvas):
     from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
     viewport = canvas._viewport
     assert isinstance(viewport, CanvasBlueprintViewport)
-    canvas.activateWindow()
+    if not _CLIENT_ONLY:
+        canvas.activateWindow()
     canvas._update_view()
     viewport._sync_now()
     return viewport
 
 
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("Blueprint Canvas 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
-
-
 def reference(canvas, dpr):
-    image = QImage(round(canvas.width() * dpr), round(canvas.height() * dpr),
-                   QImage.Format_ARGB32_Premultiplied)
+    image = QImage(canvas.size() * dpr, QImage.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(dpr)
     image.fill(Qt.transparent)
     painter = QPainter(image)
@@ -120,8 +119,9 @@ def center_rgb(image, point):
 
 
 def assert_matches(viewport, canvas, name, points=()):
-    actual = grab(viewport)
+    actual = grab_canvas(viewport)
     expected = reference(canvas, viewport.devicePixelRatioF())
+    assert actual.size() == expected.size(), (name, actual.size(), expected.size())
     destination = ROOT / "temp" / "canvas_blueprint"
     destination.mkdir(parents=True, exist_ok=True)
     actual.save(str(destination / f"{name}.png"))
@@ -194,7 +194,61 @@ def _():
         pump()
 
 
-@check("真实节点拖动、Delete、resize 与关闭生命周期")
+@check("选中投影连续贴边、随视图缩放并响应令牌变化")
+def _():
+    tm = ThemeManager.instance()
+    previous = tm.mode
+    state = TokenState.instance()
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    node = graph.node("a")
+    try:
+        for mode in ("light", "dark"):
+            tm.set_mode(mode)
+            canvas.select_nodes(["a"])
+            viewport._sync_now()
+            dpr = viewport.devicePixelRatioF()
+            box, radius = next(canvas._selection_outlines())
+            for image in (grab_canvas(viewport), reference(canvas, dpr)):
+                # 沿节点底部取多列的中值，消除背景点阵对衰减曲线的影响。
+                rgba = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+                    image.height(), image.width(), 4)
+                x = round(box.center().x() * dpr)
+                y = round(box.bottom() * dpr)
+                band = rgba[y + 2:y + round(23 * dpr), x - 15:x + 15, :3]
+                lightness = np.median(band, axis=1).mean(axis=1)
+                assert lightness[-1] - lightness[0] > 5, (mode, lightness)
+                assert np.diff(lightness).min() >= -1, (mode, lightness)
+            original = viewport._scene_key
+            state.set_token("shadow.md", dict(blur=24, offset=(8, -9), color=(12, 25, 37, 184)))
+            pump(90)
+            assert viewport._scene_key != original
+            shadows = [c[1] for c in viewport._static_scene.commands if c[0] == "box_shadow"]
+            assert len(shadows) == 1 and shadows[0].rect() == box.translated(8, -9)
+            assert shadows[0].color().getRgb() == (12, 25, 37, 184)
+            canvas.set_zoom(0.75)
+            canvas._end_zoom_gesture()
+            viewport._sync_now()
+            shadow = next(c[1] for c in viewport._static_scene.commands if c[0] == "box_shadow")
+            assert shadow.radius() == radius * canvas.zoom()
+            assert shadow.rect().size() == node.size * canvas.zoom()
+            assert shadow.rect().topLeft() == canvas.scene_to_view(node.pos) + QPointF(8, -9)
+            assert shadow.blur() == shadows[0].blur()
+            canvas.clear_selection()
+            viewport._sync_now()
+            assert not any(c[0] == "box_shadow" for c in viewport._static_scene.commands)
+            canvas.set_zoom(1.0)
+            canvas._end_zoom_gesture()
+            state.reset_token("shadow.md")
+    finally:
+        state.reset_token("shadow.md")
+        canvas.close()
+        canvas.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        tm.set_mode(previous)
+
+
+@check("真实节点拖动、Delete、resize 与关闭生命周期", foreground=True)
 def _():
     graph, canvas = make_canvas()
     viewport = replace_viewport(canvas)
@@ -240,7 +294,7 @@ def _():
     assert viewport._view is None
 
 
-@check("自定义节点体保持真实控件输入能力")
+@check("自定义节点体保持真实控件输入能力", foreground=True)
 def _():
     from PySide6.QtWidgets import QLineEdit
     from InstructionX_UIKit.blueprint import register_node_type
@@ -260,8 +314,10 @@ def _():
     canvas.show()
     viewport = replace_viewport(canvas)
     canvas.activateWindow()
-    app.processEvents()
     try:
+        # 窗口管理器异步激活画布，在此之前发送点击无法同步判断编辑器焦点。
+        wait_for_scene(lambda: canvas.isActiveWindow() and canvas.windowHandle().isExposed(),
+                       "自定义节点的画布显示并激活")
         widget = canvas.node_widget("body")
         widget._body.setAttribute(Qt.WA_TransparentForMouseEvents, False)
         editor = widget._body.findChild(QLineEdit, "canvasBodyEditor")
@@ -275,6 +331,167 @@ def _():
         assert editor.text() == "64", editor.text()
         viewport._sync_now()
         assert_matches(viewport, canvas, "custom_body")
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
+@check("原生分组组框、标题与场景快照")
+def _():
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    try:
+        group = canvas.group_nodes(["a", "b"], title="流程", group_id="scene-group")
+        assert group is not None
+        viewport._sync_now()
+        static_commands = viewport._static_scene.commands
+        assert any(command[0] == "round_rect_border"
+                   for command in static_commands)
+        texts = {command[1] for command in static_commands
+                 if command[0] == "text"}
+        assert "流程" in texts
+        assert_matches(viewport, canvas, "group_frame")
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
+@check("组框标题拖动整组节点")
+def _():
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    try:
+        group = canvas.group_nodes(["a", "b"], title="流程", group_id="drag-group")
+        assert group is not None
+        before = {
+            node_id: QPointF(graph.node(node_id).pos)
+            for node_id in group.node_ids
+        }
+        bounds = canvas.group_bounds(group.id)
+        start = canvas.scene_to_view(bounds.topLeft() + QPointF(10, 10))
+        start_point = QPoint(round(start.x()), round(start.y()))
+        end_point = start_point + QPoint(32, 18)
+        target = viewport._view
+        send_mouse(target, QEvent.MouseButtonPress, target.mapToGlobal(start_point))
+        send_mouse(target, QEvent.MouseMove, target.mapToGlobal(end_point))
+        send_mouse(target, QEvent.MouseButtonRelease, target.mapToGlobal(end_point))
+        viewport._sync_now()
+        delta = QPointF(end_point - start_point) / canvas.zoom()
+        for node_id, position in before.items():
+            actual = graph.node(node_id).pos
+            expected = position + delta
+            assert (actual - expected).manhattanLength() < 1.0, (
+                node_id, actual, expected)
+        assert canvas.selected_nodes() == group.node_ids
+        assert graph.undo()
+        for node_id, position in before.items():
+            assert graph.node(node_id).pos == position
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
+@check("多选拖动只更新关联几何，松手不重排无关节点")
+def _():
+    graph, canvas = make_canvas()
+    viewport = replace_viewport(canvas)
+    try:
+        other = BlueprintNode("other", "旁观", node_id="other")
+        other.pos = QPointF(700, 100)
+        graph.add_node(other)
+        graph.clear_history()
+        canvas.set_zoom(0.75)
+        canvas._end_zoom_gesture()
+        canvas.select_nodes(["a", "b"])
+        seen = []
+        moved = []
+        idle = canvas.node_widget("other")
+        original = idle.apply_view
+        idle.apply_view = lambda *args: (seen.append(args), original(*args))
+        canvas.node_moved.connect(lambda nid, pos: moved.append((nid, pos)))
+        starts = {nid: QPointF(graph.node(nid).pos) for nid in ("a", "b")}
+        canvas._node_press(canvas.node_widget("a"), QPointF(150, 120), Qt.NoModifier)
+        edge = next(iter(canvas._edge_widgets.values()))
+        updates = []
+        update = canvas._edge_spatial_index.update
+        canvas._edge_spatial_index.update = lambda *args: (updates.append(args), update(*args))
+        canvas._drag_to(QPointF(195, 150))
+        assert len(updates) == 1 and not moved
+        assert edge._p1 == edge.source_pos() and edge._p2 == edge.target_pos()
+        canvas._end_drag(QPointF(198, 153))
+        assert len(updates) == 2, "两端同时移动的边每次只更新一次"
+        assert not seen and not canvas._gesture_deferred
+        assert [nid for nid, _pos in moved] == ["a", "b"]
+        for nid, pos in moved:
+            assert pos == starts[nid] + QPointF(64, 44)
+            assert canvas._spatial_index.rect(nid).topLeft() == pos
+            actual = QPointF(canvas.node_widget(nid).pos())
+            assert (actual - canvas.scene_to_view(pos)).manhattanLength() < 2
+        assert graph.undo() and not graph.can_undo()
+        assert all(graph.node(nid).pos == starts[nid] for nid in starts)
+        assert graph.redo()
+        assert all(graph.node(nid).pos == pos for nid, pos in moved)
+        canvas._node_press(canvas.node_widget("a"), QPointF(150, 120), Qt.NoModifier)
+        canvas._drag_to(QPointF(191, 150))
+        canvas._end_drag(QPointF(150, 120))
+        assert len(moved) == 2 and graph.undo() and not graph.can_undo()
+    finally:
+        viewport.close()
+        canvas.close()
+        pump()
+
+
+@check("Blueprint Canvas 视口外节点与连线增量裁剪")
+def _():
+    graph = BlueprintGraph()
+    near = BlueprintNode("cull", "视口内", node_id="near")
+    near.pos = QPointF(80, 100)
+    near.add_output("out", "输出", "any")
+    far = BlueprintNode("cull", "视口外 A", node_id="far")
+    far.pos = QPointF(4000, 4000)
+    far.add_output("out", "输出", "any")
+    far_next = BlueprintNode("cull", "视口外 B", node_id="far-next")
+    far_next.pos = QPointF(4300, 4200)
+    far_next.add_input("in", "输入", "any")
+    graph.add_node(near)
+    graph.add_node(far)
+    graph.add_node(far_next)
+    graph.add_edge("far", "out", "far-next", "in")
+    canvas = BlueprintCanvas(graph)
+    canvas.resize(640, 420)
+    if _CLIENT_ONLY:
+        passive(canvas)
+    canvas.show()
+    viewport = replace_viewport(canvas)
+    try:
+        canvas._update_view()
+        viewport._sync_now()
+        assert canvas.node_widget("near").isVisible()
+        assert not canvas.node_widget("far").isVisible()
+        assert not canvas.node_widget("far-next").isVisible()
+        visible_texts = {
+            command[1] for command in viewport._component_scene.commands
+            if command[0] == "text"
+        }
+        assert "视口内" in visible_texts
+        assert "视口外 A" not in visible_texts
+        assert "视口外 B" not in visible_texts
+        edge = next(iter(canvas._edge_widgets.values()))
+        assert not edge.bounding_rect().intersects(canvas._visible_scene_rect())
+
+        canvas.center_on("far")
+        viewport._sync_now()
+        assert canvas.node_widget("far").isVisible()
+        assert canvas.node_widget("far-next").isVisible()
+        visible_texts = {
+            command[1] for command in viewport._component_scene.commands
+            if command[0] == "text"
+        }
+        assert {"视口外 A", "视口外 B"} <= visible_texts
+        assert "视口内" not in visible_texts
     finally:
         viewport.close()
         canvas.close()
@@ -295,7 +512,7 @@ def _():
         _graph, canvas = make_canvas()
         assert isinstance(canvas._viewport, CanvasBlueprintViewport)
         assert canvas._viewport.mean_sync_ms() >= 0
-        assert "direct" in canvas._viewport.rhi_api().lower()
+        assert canvas._viewport.rhi_api() and canvas._viewport.rhi_api().lower() != "null"
         canvas.close()
         os.environ["UIKIT_BLUEPRINT_BACKEND"] = "raster"
         _graph, canvas = make_canvas()
@@ -309,6 +526,110 @@ def _():
         pump()
 
 
+@check("Canvas 不可用时尝试完整 RHI 视口，两级初始化失败保留软件节点")
+def _():
+    from InstructionX_UIKit.blueprint.viewport import _RasterViewport
+    with patch("InstructionX_UIKit.blueprint.canvas_viewport.CanvasBlueprintViewport",
+               side_effect=ImportError("模拟缺少 Canvas 模块")):
+        canvas = BlueprintCanvas(BlueprintGraph())
+        assert canvas._viewport.active_backend() == "rhi"
+        assert "Canvas" in canvas._backend_fallback_reason
+        canvas.close()
+        canvas.deleteLater()
+        with patch("InstructionX_UIKit.blueprint.rhi_viewport.create_rhi_viewport",
+                   side_effect=RuntimeError("模拟设备不可用")):
+            graph, canvas = make_canvas()
+            assert isinstance(canvas._viewport, _RasterViewport)
+            assert "设备不可用" in canvas._backend_fallback_reason
+            assert not canvas.node_widget("a").uses_proxy()
+            assert not canvas.grab().isNull() and len(graph.edges()) == 1
+            canvas.close()
+            canvas.deleteLater()
+    pump(60)
+
+
+@check("重复设备故障中止未提交的位移，迁移原节点、遮罩、引脚和正文后可拖动撤销")
+def _():
+    from demo.pages.blueprint import BlueprintDemoPage
+    from InstructionX_UIKit.blueprint.viewport import _RasterViewport
+    from tests.perf.qt_frame_probe import position_window
+    page = BlueprintDemoPage()
+    page.setAttribute(Qt.WA_ShowWithoutActivating)
+    page.setWindowFlag(Qt.WindowTransparentForInput)
+    position_window(page, app.primaryScreen(), 1280, 780)
+    page.show()
+    pump()
+    try:
+        canvas = page.canvas
+        node_id = page.preset_ids[3]
+        canvas.set_zoom(1)
+        canvas.center_on(node_id)
+        pump()
+        node = canvas.node_widget(node_id)
+        body = node._body
+        assert body is not None and body.isVisible()
+        initial = QPointF(node.node.pos)
+        handles = node._handles.copy()
+        assert handles
+        old = canvas._viewport
+        point = QPointF(node.pos()) + QPointF(36, 14)
+        canvas._node_press(node, point, Qt.NoModifier)
+        canvas._drag_to(point + QPointF(25, 35))
+        assert node.node.pos != initial
+        node.setMask(QRegion(QRect(1, 1, 10, 10)))
+        node._canvas_clipped = True
+        old.renderFailed.emit()
+        old.renderFailed.emit()
+        assert canvas._viewport is old
+        pump(120)
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert not isValid(old) and isinstance(canvas._viewport, _RasterViewport)
+        assert len(canvas.findChildren(_RasterViewport)) == 1
+        assert canvas._drag is None and canvas.selected_nodes() == [node_id]
+        assert node.node.pos == initial and canvas.node_widget(node_id) is node
+        assert node.parentWidget() is canvas._viewport and node.mask().isEmpty()
+        assert node.isVisible() and node._body is body and body.isVisible()
+        assert all(handle is node._handles[key] for key, handle in handles.items())
+        assert not any(w.uses_proxy() for w in canvas._node_widgets.values())
+        before = canvas.grab().toImage()
+        QTest.mousePress(node, Qt.LeftButton, Qt.NoModifier, QPoint(36, 14))
+        QTest.mouseRelease(node, Qt.LeftButton, Qt.NoModifier, QPoint(66, 54))
+        pump(60)
+        assert node.node.pos == initial + QPointF(30, 40)
+        assert before != canvas.grab().toImage()
+        assert page.graph.undo() and node.node.pos == initial
+    finally:
+        page.close()
+        page.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not isValid(node) and not isValid(body)
+
+
+@check("隐藏中切换到软件绘制不重启运行指示器，再次显示时恢复")
+def _():
+    from InstructionX_UIKit.blueprint.viewport import _RasterViewport
+    graph, canvas = make_canvas()
+    try:
+        node = canvas.node_widget("a")
+        graph.node("a").set_status("running")
+        assert node._pulse_timer.isActive()
+        old = canvas._viewport
+        canvas.hide()
+        old.renderFailed.emit()
+        pump(80)
+        assert isinstance(canvas._viewport, _RasterViewport)
+        assert not node._pulse_timer.isActive() and not canvas._ui_active
+        canvas.show()
+        pump(80)
+        assert node.isVisible() and node._pulse_timer.isActive() and canvas._ui_active
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 if __name__ == "__main__":
+    if _SKIPPED:
+        print(f"仅检查测试客户区，另有 {len(_SKIPPED)} 项需前台验收")
     app.quit()
     raise SystemExit(1 if _FAILURES else 0)

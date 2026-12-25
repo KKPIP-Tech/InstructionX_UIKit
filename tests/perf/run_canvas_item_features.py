@@ -46,7 +46,6 @@ class ItemLineAdapter(CanvasItemLineChartViewport):
 
     def set_paths(self, points):
         self._model().set_paths(points)
-        self._item.set_views(self._line_views)
         self.update()
 
 

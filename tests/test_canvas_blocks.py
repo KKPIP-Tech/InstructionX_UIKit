@@ -15,12 +15,13 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.theme import ThemeManager
-from run_canvas_line_features import series_ink_bbox
+from InstructionX_UIKit.theme import T, ThemeManager
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -53,26 +54,12 @@ def check(name):
 
 def make_view(chart):
     from InstructionX_UIKit.charts.canvas_blocks import CanvasBlocksChartViewport
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasBlocksChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("层级块图 RHI 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -96,6 +83,18 @@ def center_rgb(image, point):
     return pixels[round(point.y() * dpr), round(point.x() * dpr), :3]
 
 
+def visible_bounds(image):
+    """对齐后的图像仍可能有单通道 1 级舍入噪声，单独验证外沿没有可见内容。"""
+    assert not image.isNull()
+    pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+        image.height(), image.width(), 4)
+    rgb = np.array(QColor(T("color.bg.base")).getRgb()[:3], dtype=np.int16)
+    delta = np.abs(pixels[:, :, :3] - rgb).max(axis=2)
+    ys, xs = np.where(delta > 1)
+    assert len(xs) > 100
+    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+
+
 def assert_matches(viewport, chart, name, points=()):
     actual = grab(viewport)
     expected = reference(chart, viewport.devicePixelRatioF())
@@ -103,8 +102,7 @@ def assert_matches(viewport, chart, name, points=()):
     destination.mkdir(parents=True, exist_ok=True)
     actual.save(str(destination / f"{name}.png"))
     expected.save(str(destination / f"{name}_reference.png"))
-    actual_bbox, expected_bbox = series_ink_bbox(actual), series_ink_bbox(expected)
-    assert actual_bbox is not None and expected_bbox is not None, name
+    actual_bbox, expected_bbox = visible_bounds(actual), visible_bounds(expected)
     assert all(abs(a - b) <= 2 for a, b in zip(actual_bbox, expected_bbox)), (
         name, actual_bbox, expected_bbox)
     for point in points:
@@ -121,14 +119,46 @@ def rotated_label_bbox(image, renderer, node, commands):
     center = renderer._pt((node.a0 + node.a1) / 2, (r0 + r1) / 2)
     radius = max(rect.width(), rect.height()) * 0.75 + 4
     dpr = image.devicePixelRatioF()
-    cropped = image.copy(round((center.x() - radius) * dpr),
-                         round((center.y() - radius) * dpr),
-                         round(radius * 2 * dpr), round(radius * 2 * dpr))
+    left, top = round((center.x() - radius) * dpr), round((center.y() - radius) * dpr)
+    cropped = image.copy(left, top, round(radius * 2 * dpr), round(radius * 2 * dpr))
     pixels = np.frombuffer(cropped.constBits(), dtype=np.uint8).reshape(
         cropped.height(), cropped.width(), 4)
-    ys, xs = np.where(np.all(pixels[:, :, :3] > 200, axis=2))
-    assert len(xs), node.name
-    return [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
+    # 排除外圈白底、环间描边与相邻扇区。按相对背景亮度判断字形覆盖率，
+    # 避免将 QPainter 的子像素抗锯齿从三个通道逐一阈值化。
+    row, col = np.indices(pixels.shape[:2])
+    dx = (left + col + 0.5) / dpr - renderer._center.x()
+    dy = (top + row + 0.5) / dpr - renderer._center.y()
+    distance = np.hypot(dx, dy)
+    angle = np.degrees(np.arctan2(dx, -dy)) % 360
+    inside = ((distance > r0 + 2) & (distance < r1 - 2)
+              & (angle > node.a0 + 1) & (angle < node.a1 - 1))
+    bg = np.array(QColor(node.color).getRgb()[:3])
+    coverage = (pixels[:, :, :3].mean(axis=2) - bg.mean()) / (255 - bg.mean())
+    # 角度旋转后单个笔画可能被分摊到两列像素。保留实心笔画门槛，
+    # 以累计覆盖率计算墨迹边界，避免把最外一根细笔画丢掉。
+    weights = np.where(inside, np.clip(coverage, 0.0, 1.0), 0.0)
+    assert np.count_nonzero(weights >= 0.5) > len(node.name) * 10, node.name
+    total = float(weights.sum())
+
+    def extent(values):
+        mass = np.cumsum(values)
+        return (int(np.searchsorted(mass, total * 0.01)),
+                int(np.searchsorted(mass, total * 0.99)))
+
+    x1, x2 = extent(weights.sum(axis=0))
+    y1, y2 = extent(weights.sum(axis=1))
+    center = [float((axis * weights).sum() / total) for axis in (col, row)]
+    return [x1, y1, x2, y2], center, total
+
+
+def assert_rotated_label(actual, expected, renderer, node, commands):
+    actual_label, center_a, mass_a = rotated_label_bbox(actual, renderer, node, commands)
+    expected_label, center_b, mass_b = rotated_label_bbox(expected, renderer, node, commands)
+    assert all(abs(a - b) <= 1.25 for a, b in zip(center_a, center_b)), (
+        node.name, center_a, center_b)
+    assert 0.85 <= mass_a / mass_b <= 1.15, (node.name, mass_a, mass_b)
+    assert all(abs(a - b) <= 2 for a, b in zip(actual_label, expected_label)), (
+        node.name, actual_label, expected_label)
 
 
 def hover(viewport, pos):
@@ -223,13 +253,21 @@ def _():
             assert hit is not None and hit["depth"] == node.level
             points.append(point)
         actual, expected = grab(viewport), reference(chart, viewport.devicePixelRatioF())
+        renderer.opt["label"]["show"] = False
+        try:
+            no_labels = reference(chart, viewport.devicePixelRatioF())
+        finally:
+            renderer.opt["label"]["show"] = True
         for node in renderer._nodes:
             if not node.name:
                 continue
-            actual_label = rotated_label_bbox(actual, renderer, node, model._scene.commands)
-            expected_label = rotated_label_bbox(expected, renderer, node, model._scene.commands)
-            assert all(abs(a - b) <= 2 for a, b in zip(actual_label, expected_label)), (
-                node.name, actual_label, expected_label)
+            assert_rotated_label(actual, expected, renderer, node, model._scene.commands)
+            try:
+                rotated_label_bbox(no_labels, renderer, node, model._scene.commands)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError(f"无字对照被误判为标签 {node.name}")
         assert_matches(viewport, chart, "sunburst", points)
         hover(viewport, points[0])
         assert chart.tooltip.active and viewport._tooltip_scene is not None
@@ -250,6 +288,37 @@ def _():
         viewport.close()
         chart.close()
         ThemeManager.instance().set_mode("light")
+        pump(100)
+
+
+@check("旭日图同名标签按角度独立绘制，重复帧复用纹理")
+def _():
+    chart = ChartWidget()
+    chart.set_option({"animation": False, "series": [{
+        "type": "sunburst",
+        "data": [{"name": "同名", "value": v} for v in (5, 4, 3)],
+    }]})
+    chart.resize(900, 600)
+    viewport = make_view(chart)
+    try:
+        actual = grab(viewport)
+        expected = reference(chart, viewport.devicePixelRatioF())
+        renderer = chart.series_renderers[0]
+        commands = viewport._line_views[0]._scene.commands
+        assert len(renderer._nodes) == 3
+        for node in renderer._nodes:
+            assert_rotated_label(actual, expected, renderer, node, commands)
+        cache = chart._uikit_chart_labels
+        images = {key: item[0] for key, item in cache._labels.items() if key[0] == "同名"}
+        assert len(images) == 3
+        viewport._sync_now()
+        grab(viewport)
+        assert all(cache._labels[key][0] is image for key, image in images.items())
+        assert cache._bytes == sum(item[3] for item in cache._labels.values())
+        assert cache._bytes <= cache.MAX_BYTES and len(cache._labels) <= cache.MAX_LABELS
+    finally:
+        viewport.close()
+        chart.close()
         pump(100)
 
 
@@ -307,6 +376,26 @@ def _():
         ThemeManager.instance().set_mode("dark")
         viewport._sync_now()
         assert_matches(viewport, chart, "treemap_dark")
+        for enabled in (False, True, False):
+            chart.update_option({
+                "legend": {"show": True, "orient": "vertical", "left": 0},
+                "series": [{"type": "treemap", "name": "库存", "data": updated,
+                            "breadcrumb": {"show": enabled},
+                            "label": {"show": False, "fontSize": 24}}],
+            })
+            chart.anim.stop()
+            chart.anim.set_progress(1.0)
+            viewport._sync_now()
+            renderer = chart.series_renderers[0]
+            commands = viewport._line_views[0]._scene.commands
+            labels = [cmd[1] for cmd in commands if cmd[0] == "text"]
+            assert labels == (["水果 / 饮料"] if enabled else [])
+            if enabled:
+                assert chart._content_rect().contains(renderer._crumb_rect)
+                assert not any(n.rect.intersects(renderer._crumb_rect) for n in renderer._nodes)
+            else:
+                assert not renderer._crumb and renderer._crumb_rect.isEmpty()
+            assert_matches(viewport, chart, f"treemap_path_{enabled}")
     finally:
         viewport.close()
         chart.close()

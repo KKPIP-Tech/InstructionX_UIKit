@@ -338,6 +338,35 @@ def _():
     chart.deleteLater()
 
 
+@check("仪表盘宽弧多档缩放下内部连续、开口透明")
+def _():
+    import numpy as np
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from InstructionX_UIKit.theme import T
+
+    chart = ChartWidget()
+    render(chart, GAUGE_OPTION)
+    renderer = chart.series_renderers[0]
+    renderer._center = QPointF(200, 200)
+    angles = np.deg2rad(np.linspace(-224, 44, 1801))
+    for dpr in (1, 1.25, 1.5, 2):
+        side = round(400 * dpr)
+        image = QImage(side, side, QImage.Format_RGBA8888)
+        image.setDevicePixelRatio(dpr)
+        image.fill(Qt.transparent)
+        with QPainter(image) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            renderer._arc(painter, 45, -225, 161, 14, QColor(T("color.primary")))
+        alpha = np.frombuffer(image.constBits(), np.uint8).reshape(side, side, 4)[:, :, 3]
+        for radius in (158, 161, 164):
+            x = np.floor((200 + radius * np.cos(angles)) * dpr).astype(int)
+            y = np.floor((200 + radius * np.sin(angles)) * dpr).astype(int)
+            assert alpha[y, x].min() == 255, (dpr, radius, alpha[y, x].min())
+        assert alpha[round(361 * dpr), round(200 * dpr)] == 0
+    chart.close()
+
+
 @check("gauge hit_test 弧内命中 / 缺口不命中")
 def _():
     chart = make_chart()
@@ -485,6 +514,81 @@ def _():
     chart.anim.set_progress(1.0)
     assert_not_blank(grab_image(chart), "tree TB")
     chart.deleteLater()
+
+
+@check("重排层级图及更换文案后立即释放字体度量和废弃的系列")
+def _():
+    import gc
+    from unittest.mock import patch
+    from weakref import ref
+
+    from InstructionX_UIKit import set_translations
+    from InstructionX_UIKit.charts import series_hierarchy
+
+    chart = make_chart()
+    previous = []
+    metrics = []
+    factory = series_hierarchy.QFontMetricsF
+
+    def track_metrics(*args):
+        item = factory(*args)
+        metrics.append(ref(item))
+        return item
+
+    # 临时关掉自动循环回收，避免碰巧在断言前回收而掩盖递归闭包持有的对象。
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        with patch.object(series_hierarchy, "QFontMetricsF", track_metrics):
+            for delimiter in (" / ", " > ", " → "):
+                for kind in ("sunburst", "treemap", "tree"):
+                    chart.set_option({"animation": False, "series": [{
+                        "type": kind, "data": HIER_DATA, "breadcrumb": {"show": True},
+                    }]})
+                    chart._layout_all(force=True)
+                    previous.append(ref(chart.series_renderers[0]))
+                    set_translations({"chart.breadcrumb": delimiter}, root=chart)
+                    chart._layout_all(force=True)
+            chart.set_option({"series": []})
+        assert metrics and all(item() is None for item in metrics)
+        assert all(item() is None for item in previous)
+    finally:
+        if enabled:
+            gc.enable()
+        chart.deleteLater()
+
+
+@check("树图中文名称完整可见，超长标签省略不丢失命中原名")
+def _():
+    from demo.pages.charts import _build_tree
+
+    for width in (384, 516, 824):
+        chart = make_chart(width, 264)
+        for orient in ("LR", "TB"):
+            for size in (4, 8, 14):
+                option = _build_tree({"orient": orient, "edge": "polyline", "size": size})
+                chart.set_option(option)
+                chart._layout_all(force=True)
+                r = chart.series_renderers[0]
+                assert len(r._labels) == len(r._nodes) == 11
+                for (node, pos), (name, box, _) in zip(r._nodes, r._labels):
+                    assert name == node.name and chart._content_rect().contains(box)
+                    assert not any(box.contains(p) for _, p in r._nodes)
+                    assert r.hit_test(pos)["name"] == node.name
+            full = "超长中文组织架构名称" * 12
+            for show in (True, False):
+                chart.set_option({"series": [{
+                    "type": "tree", "label": {"show": show, "fontSize": 16},
+                    "orient": orient, "data": [{"name": full, "children": [
+                        {"name": full + "1"}, {"name": full + "2"}]}],
+                }]})
+                chart._layout_all(force=True)
+                r = chart.series_renderers[0]
+                assert len(r._labels) == (3 if show else 0)
+                assert all(len(t) < len(full) and chart._content_rect().contains(b)
+                           for t, b, _ in r._labels)
+                assert r.hit_test(r._nodes[0][1])["name"] == full
+        chart.deleteLater()
 
 
 # ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 """多系列 Canvas 流式更新、隐藏恢复、空数据与并行帧率验证。"""
 
 from datetime import datetime, timezone
+import argparse
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,12 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineChartViewport
 from InstructionX_UIKit.theme import ThemeManager
+from backend_policy import backend_name, backend_supported
 from run_canvas_line_features import series_clip_ok, series_color_count, series_ink_bbox
 from run_realtime import SEED, frame_metrics
 
 
-def make_chart(index):
+def make_chart(index, width, height):
     rng = np.random.default_rng(SEED + index)
     x = np.arange(20000, dtype=np.float64)
     series = []
@@ -43,7 +45,7 @@ def make_chart(index):
                       "series": series})
     chart.anim.stop()
     chart.anim.set_progress(1.0)
-    chart.resize(1268, 850)
+    chart.resize(width, height)
     chart.show()
     chart._layout_all(force=True)
     chart.hide()
@@ -93,12 +95,45 @@ def models_match(chart, viewport):
     return True
 
 
+def timing_summary(samples):
+    """返回最近一段同步或绘制样本的分位数摘要。"""
+    values = sorted(float(value) for value in samples)
+    if not values:
+        return {"count": 0, "mean_ms": 0.0, "p95_ms": 0.0,
+                "p99_ms": 0.0, "max_ms": 0.0}
+
+    def percentile(percent):
+        position = (len(values) - 1) * percent / 100.0
+        lower = int(position)
+        upper = min(lower + 1, len(values) - 1)
+        fraction = position - lower
+        return values[lower] + (values[upper] - values[lower]) * fraction
+
+    return {
+        "count": len(values),
+        "mean_ms": sum(values) / len(values),
+        "p95_ms": percentile(95),
+        "p99_ms": percentile(99),
+        "max_ms": values[-1],
+    }
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--warmup", type=float, default=1.0)
+    parser.add_argument("--seconds", type=float, default=3.0)
+    parser.add_argument("--width", type=int, default=1268)
+    parser.add_argument("--height", type=int, default=850)
+    args = parser.parse_args()
+    if args.warmup < 0 or args.seconds <= 0:
+        parser.error("warmup 必须不小于 0，seconds 必须大于 0")
+    if args.width <= 0 or args.height <= 0:
+        parser.error("width 和 height 必须大于 0")
     app = QApplication.instance() or QApplication(sys.argv)
     ThemeManager.instance().apply(app)
     charts = []
     for index in range(2):
-        chart, viewport, values = make_chart(index)
+        chart, viewport, values = make_chart(index, args.width, args.height)
         charts.append((chart, viewport, values))
     state = {"tick": 0, "recording": False, "frames": {0: [], 1: []}, "images": {}}
     for index, (_chart, viewport, _values) in enumerate(charts):
@@ -120,7 +155,7 @@ def main():
     timer.setInterval(producer_interval)
     timer.timeout.connect(load)
     timer.start()
-    QTimer.singleShot(1000, lambda: state.update(recording=True))
+    QTimer.singleShot(int(args.warmup * 1000), lambda: state.update(recording=True))
 
     def captured(index, image):
         state["images"][index] = image
@@ -135,8 +170,9 @@ def main():
         for index, (_chart, viewport, _values) in enumerate(charts):
             viewport.grab_canvas(lambda image, index=index: captured(index, image))
 
-    QTimer.singleShot(4000, capture_all)
-    QTimer.singleShot(15000, lambda: app.exit(2))
+    QTimer.singleShot(int((args.warmup + args.seconds) * 1000), capture_all)
+    timeout_ms = max(15000, int((args.warmup + args.seconds + 10) * 1000))
+    QTimer.singleShot(timeout_ms, lambda: app.exit(2))
     result = app.exec()
     timer.stop()
     source_sha = subprocess.check_output(["git", "rev-parse", "uniform_style"],
@@ -169,17 +205,23 @@ def main():
         chart_pass = bool(geometry_ok and clip_ok and color_ok and models_ok
                           and metrics["pass"] and max(viewport.paint_times) < 100)
         reports[str(index)] = {
-            "backend": getattr(viewport.api(), "name", str(viewport.api())),
+            "backend": backend_name(viewport.api()),
+            "device_pixel_ratio": dpr,
+            "physical_width": round(chart.width() * dpr),
+            "physical_height": round(chart.height() * dpr),
             "actual_bbox": actual_bbox, "expected_bbox": expected_bbox,
             "geometry_pass": geometry_ok, "clip_pass": clip_ok,
             "color_pass": color_ok, "models_pass": models_ok,
             "metrics": metrics, "command_max_ms": max(viewport.paint_times, default=0.0),
             "sync_max_ms": max(viewport.sync_times, default=0.0),
+            "paint_timing": timing_summary(viewport.paint_times),
+            "sync_timing": timing_summary(viewport.sync_times),
             "pass": chart_pass,
         }
         actual.save(str(destination / f"chart_{index}_actual.png"))
         expected.save(str(destination / f"chart_{index}_reference.png"))
-        all_pass = all_pass and chart_pass and reports[str(index)]["backend"] == "Direct3D11"
+        all_pass = all_pass and chart_pass \
+            and backend_supported(reports[str(index)]["backend"])
     chart, viewport, values = charts[0]
     before = [(model._points, model._screen_geometry) for model in viewport._line_views]
     chart.hide()
@@ -203,6 +245,10 @@ def main():
                   cwd=ROOT).returncode != 0,
               "time_utc": datetime.now(timezone.utc).isoformat(),
               "scope": "两个仅 line 的 Canvas 图表；其他系列与轴组件另行验收",
+              "warmup_seconds": args.warmup,
+              "record_seconds": args.seconds,
+              "width": args.width,
+              "height": args.height,
               "producer_interval_ms": producer_interval,
               "producer_ticks": state["tick"],
               "charts": reports, "hidden_pause_pass": hidden_ok,

@@ -21,6 +21,7 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.axes import GridCoord
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport
 from InstructionX_UIKit.theme import T, ThemeManager
+from backend_policy import backend_name, backend_supported
 def series_color_count(image, color):
     pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
         image.height(), image.width(), 4)
@@ -204,7 +205,7 @@ def render_case(app, name, series, dark=False):
         fill_color = list(QColor(T("color.bg.elevated")).getRgb())
         color_ok = color_ok and series_color_count(actual, fill_color) > 0
     delta = pixels.astype(np.int16) - expected_pixels.astype(np.int16)
-    backend = getattr(viewport.api(), "name", str(viewport.api()))
+    backend = backend_name(viewport.api())
     report = {
         "backend": backend,
         "geometry_pass": geometry_ok, "clip_pass": clip_ok,
@@ -218,7 +219,7 @@ def render_case(app, name, series, dark=False):
         "qpainter_changed_pixels": int(np.any(delta.reshape(-1, 4), axis=1).sum()),
         "qpainter_max_delta": int(np.abs(delta).max()),
         "command_max_ms": max(viewport.paint_times, default=0.0),
-        "pass": bool(backend == "Direct3D11" and geometry_ok and clip_ok and color_ok
+        "pass": bool(backend_supported(backend) and geometry_ok and clip_ok and color_ok
                      and not repeat_changed and structure_ok and ink_ratio_ok),
     }
     viewport.close()

@@ -10,13 +10,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests" / "perf"))
 os.environ.pop("QT_QPA_PLATFORM", None)
 os.environ.pop("QSG_RHI_BACKEND", None)
 os.environ.pop("QT_QUICK_BACKEND", None)
 
 from PySide6.QtCore import QEvent, QTimer, QUrl
-from PySide6.QtQuick import QQuickView, QSGRendererInterface
+from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from backend_policy import backend_supported, verify_rhi
 
 
 def enum_name(value):
@@ -75,12 +77,10 @@ def main():
             image = view.grabWindow()
             if image.isNull():
                 raise AssertionError("QQuickView 无法回读 Scene Graph 图像")
-            expected = {
-                "Windows": QSGRendererInterface.GraphicsApi.Direct3D11,
-                "Darwin": QSGRendererInterface.GraphicsApi.Metal,
-            }.get(platform.system())
-            if expected is not None:
-                assert api == expected, (api, expected)
+            if not backend_supported(enum_name(api)):
+                raise AssertionError(
+                    f"Qt 自动选择了当前平台策略之外的图形后端: {enum_name(api)}")
+            verify_rhi(view, api)
             frame = {"count": 0}
             view.frameSwapped.connect(lambda: frame.__setitem__("count", frame["count"] + 1))
             view.update()

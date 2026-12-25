@@ -354,7 +354,13 @@ def _():
             assert_true(b.width() > 0, "按钮宽度为 0")
         # 文本按钮允许按文案加宽；圆形图标按钮必须保持正方形。
         circles = [b for b in buttons if b.property("shape") == "circle"]
-        assert_eq(len(circles), 3, "sm/md/lg 三个圆形按钮")
+        normal = [b for b in circles if not b.is_loading()]
+        pending = [b for b in circles if b.is_loading()]
+        assert_eq([(b.size_name(), b.height()) for b in normal],
+                  [("sm", 22), ("md", 28), ("lg", 34)], "三档普通圆形按钮")
+        assert_eq(len(pending), 1, "单独展示一个圆形加载按钮")
+        assert_eq(pending[0].height(), 28, "加载不改变中号按钮高度")
+        assert_true(bool(pending[0].accessibleName()), "加载示例应保留无障碍名称")
         for circle in circles:
             assert_eq(circle.width(), circle.height(), "圆形按钮宽应等于高")
     finally:

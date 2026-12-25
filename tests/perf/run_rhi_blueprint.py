@@ -3,7 +3,6 @@
 
 import json
 import os
-import platform
 import subprocess
 import sys
 import traceback
@@ -18,8 +17,6 @@ os.environ["UIKIT_BLUEPRINT_BACKEND"] = "rhi"
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QWheelEvent
-from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtQuick import QSGRendererInterface
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget
 
@@ -32,6 +29,7 @@ from InstructionX_UIKit.blueprint import (
 from InstructionX_UIKit.theme import ThemeManager
 from event_scenario import run_event_scenario
 from native_screen import grab_native_window
+from tests.perf.backend_policy import verify_rhi
 
 _OWNER = "rhi-blueprint-real"
 
@@ -138,10 +136,9 @@ def main():
             yield 1000
             viewport = canvas._viewport
             assert type(viewport).__name__ == "_RhiViewport", type(viewport).__name__
-            assert not host.findChildren(QOpenGLWidget)
+            assert not any(child.inherits("QOpenGLWidget") for child in host.findChildren(QWidget))
             api = viewport._view.graphicsApi()
-            if platform.system() == "Windows":
-                assert api == QSGRendererInterface.GraphicsApi.Direct3D11, api
+            verify_rhi(viewport._view, api)
             checks.append("默认平台 RHI，无旧 GL 表面")
 
             def compare(name):

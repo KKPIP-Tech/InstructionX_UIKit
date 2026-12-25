@@ -15,7 +15,9 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
@@ -47,26 +49,12 @@ def check(name):
 
 def make_view(chart):
     from InstructionX_UIKit.charts.canvas_network import CanvasNetworkChartViewport
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasNetworkChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("网络系列 RHI 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -87,8 +75,13 @@ def center_rgb(image, point):
     dpr = image.devicePixelRatioF()
     pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
         image.height(), image.width(), 4)
-    x, y = round(point.x() * dpr), round(point.y() * dpr)
-    return pixels[y - 1:y + 2, x - 1:x + 2, :3].mean(axis=(0, 1))
+    # 像素 i 的中心是 i + 0.5。围绕实际端点双线性采样，避免固定 3×3
+    # 窗口在非整数缩放下偏向端点外侧，混入弧线边缘的抗锯齿像素。
+    x, y = point.x() * dpr - 0.5, point.y() * dpr - 0.5
+    col, row = int(x), int(y)
+    dx, dy = x - col, y - row
+    weights = np.outer([1 - dy, dy], [1 - dx, dx])
+    return np.einsum("ij,ijc->c", weights, pixels[row:row + 2, col:col + 2, :3])
 
 
 def assert_matches(viewport, chart, name, points=()):
@@ -103,9 +96,15 @@ def assert_matches(viewport, chart, name, points=()):
     assert all(abs(a - b) <= 2 for a, b in zip(actual_bbox, expected_bbox)), (
         name, actual_bbox, expected_bbox)
     for point in points:
-        delta = np.abs(center_rgb(actual, point).astype(int)
-                       - center_rgb(expected, point).astype(int))
-        assert int(delta.max()) <= 2, (name, point, delta)
+        observed = center_rgb(actual, point)
+        delta = np.abs(observed - center_rgb(expected, point))
+        assert delta.max() <= 2, (name, point, delta)
+        assert np.ptp(observed) > 20, (name, "节点或端点未着色", point, observed)
+        if name == "lines_effect":
+            # 偏移到端点外应能被同一阈值检出，否则空白或整块纯色也可能通过。
+            offsets = [QPointF(6, 0), QPointF(-6, 0), QPointF(0, 6), QPointF(0, -6)]
+            assert any(np.max(np.abs(observed - center_rgb(actual, point + offset))) > 20
+                       for offset in offsets), (name, point, "端点与外部颜色无差异")
 
 
 def hover(viewport, pos):

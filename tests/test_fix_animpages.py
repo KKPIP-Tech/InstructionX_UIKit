@@ -51,6 +51,9 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
+from InstructionX_UIKit.anim.painted import TextDecodeLabel  # noqa: E402
+from InstructionX_UIKit.anim.property import _SnapAnimation  # noqa: E402
+from tests.perf.qt_window_check import wait_for_scene  # noqa: E402
 
 ThemeManager.instance().apply(app)
 
@@ -151,6 +154,32 @@ def _check_ripple(card, tag):
              f"(max_opacity={getattr(filt, '_max_opacity', None)!r})")
 
 
+def playback_colors(card):
+    """在非透明的中间帧检查快照，另行验证恢复后动画时钟确实推进。"""
+    widget = card.demo
+    handle = card.handle
+    if isinstance(handle, _SnapAnimation) and handle.sessions:
+        assert handle.state() == QAbstractAnimation.Running
+        sample = handle.duration() * 45 // 100
+        assert 0 < sample < handle.duration()
+        handle.pause()
+        try:
+            handle.setCurrentTime(sample)
+            assert handle.currentTime() == sample and handle.sessions
+            count = distinct_colors(card._demo_host)
+        finally:
+            handle.resume()
+        wait_for_scene(lambda: handle.currentTime() > sample, "快照动画恢复并继续播放")
+        return count
+    if isinstance(widget, TextDecodeLabel):
+        assert widget._timer.isActive() and widget.fullText()
+        wait_for_scene(lambda: bool(widget.text()), "文字解码首字")
+        assert widget._elapsed > 0 and widget.isVisibleTo(card._demo_host)
+    else:
+        pump(90)
+    return distinct_colors(card._demo_host)
+
+
 def audit_card(card, tag, is_painted):
     errs = []
     orig_play = card._play
@@ -175,8 +204,7 @@ def audit_card(card, tag, is_painted):
         h1 = card.handle
         errs.clear()
         card.replay()
-        pump(90)
-        n1 = distinct_colors(host)
+        n1 = playback_colors(card)
         if n1 < 2:
             fail(f"{tag}: 播放中画面空白 (distinct={n1})")
         if errs:
@@ -193,8 +221,7 @@ def audit_card(card, tag, is_painted):
         pump(30)
         errs.clear()
         card.replay()
-        pump(90)
-        n2 = distinct_colors(host)
+        n2 = playback_colors(card)
         if n2 < 2:
             fail(f"{tag}: 调参重放后画面空白 (distinct={n2})")
         if errs:

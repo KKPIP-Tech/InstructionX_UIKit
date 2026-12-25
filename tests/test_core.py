@@ -71,7 +71,7 @@ def _():
     expected_keys = {
         # 色彩（SPEC §2.1，24 项）
         "color.bg.base", "color.bg.subtle", "color.bg.muted", "color.bg.elevated",
-        "color.border", "color.border.strong",
+        "color.border", "color.border.strong", "color.focus",
         "color.text.primary", "color.text.secondary", "color.text.tertiary",
         "color.text.disabled",
         "color.primary", "color.primary.hover", "color.primary.pressed",
@@ -116,6 +116,7 @@ def _():
         "color.text.primary": ("#1C2330", "#E7EAF0"),
         "color.text.disabled": ("#C2C8D0", "#4A515C"),
         "color.primary": ("#3F5E8C", "#7C98C4"),
+        "color.focus": ("#3F5E8C", "#7C98C4"),
         "color.primary.hover": ("#35507A", "#93AAD1"),
         "color.primary.pressed": ("#2B4266", "#A9BDDD"),
         "color.primary.subtle": ("#EBEFF5", "#26324A"),
@@ -143,9 +144,13 @@ def _():
     assert_eq(DARK["shadow.sm"]["color"][:3], (0, 0, 0))
     assert DARK["shadow.sm"]["color"][3] > LIGHT["shadow.sm"]["color"][3]
 
-    # 字族字符串（SPEC §2.2 原文）
+    # 内嵌字库顺序和原有跨平台后备字族
     assert_eq(
         FONT_FAMILY,
+        '"MiSans VF", "MiSans Latin VF", "Misans TC VF", "MiSans L3", '
+        '"MiSans Tibetan VF", "MiSans Arabic VF", "MiSans Devanagari VF", '
+        '"MiSans Gurmukhi VF", "MiSans Gujarati VF", "MiSans Thai VF", '
+        '"MiSans Lao VF", "MiSans Myanmar VF", "MiSans Khmer VF", '
         '"Segoe UI", "PingFang SC", "Microsoft YaHei", '
         '"Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif',
     )
@@ -204,6 +209,16 @@ def _():
     assert_eq(events, ["dark", "light"])
     assert_eq(app.styleSheet(), build_qss(tk.LIGHT))
     assert_eq(T("space.4"), 16)
+
+    tm.set_mode("system")
+    assert_eq(tm.mode, "system")
+    if tm.effective_mode not in ("light", "dark"):
+        raise AssertionError("system 模式必须解析为亮色或暗色")
+    assert tm.tokens in (tk.LIGHT, tk.DARK)
+    effective = tm.effective_mode
+    tm._on_system_scheme_changed()
+    assert_eq(tm.effective_mode, effective, "系统主题同值通知不应改变实效模式")
+    tm.set_mode("light")
 
     # 非法模式
     try:
@@ -437,7 +452,8 @@ def _():
     tm = ThemeManager.instance()
     SHOTS.mkdir(parents=True, exist_ok=True)
 
-    from PySide6.QtWidgets import QTabWidget
+    from PySide6.QtWidgets import QPushButton, QTabWidget
+    from tests.button_pixels import check_primary_button
 
     win = build_showcase()
     win.show()
@@ -455,6 +471,11 @@ def _():
         if not pm.save(str(path)):
             raise AssertionError(f"截图保存失败: {path}")
         grabbed[mode] = pm.toImage()
+        primary = [w for w in win.findChildren(QPushButton)
+                   if w.property("variant") == "primary"]
+        assert primary, "展示页缺少主按钮"
+        colors = tk.LIGHT if mode == "light" else tk.DARK
+        check_primary_button(grabbed[mode], win, primary[0], colors["color.primary"], 16)
         # 翻到日历页补拍一张，验证 QCalendarWidget 主题化
         if tabs is not None:
             tabs.setCurrentIndex(1)
@@ -474,7 +495,7 @@ def _():
         if not path.exists() or path.stat().st_size < 4096:
             raise AssertionError(f"截图缺失或过小: {path}")
 
-    # 像素比对 1：窗口背景应贴近 bg.base（亮 #FFFFFF / 暗 #1B1F27）
+    # 窗口背景应贴近 bg.base（亮 #FFFFFF / 暗 #1B1F27）
     def near(px, hex_color, tol=12):
         from PySide6.QtGui import QColor
         qc = QColor(hex_color)
@@ -490,21 +511,6 @@ def _():
         raise AssertionError(f"暗色背景采样异常: {bg_d.getRgb()}")
     if bg_l.getRgb() == bg_d.getRgb():
         raise AssertionError("亮暗截图背景必须不同")
-
-    # 像素比对 2：主按钮中心应贴近 color.primary
-    from PySide6.QtWidgets import QPushButton
-
-    primary = [w for w in win.findChildren(QPushButton)
-               if w.property("variant") == "primary"]
-    if primary:
-        btn = primary[0]
-        center = btn.mapTo(win, btn.rect().center())
-        pl = grabbed["light"].pixelColor(center.x(), center.y())
-        pd = grabbed["dark"].pixelColor(center.x(), center.y())
-        if not near(pl, tk.LIGHT["color.primary"], tol=16):
-            raise AssertionError(f"亮色主按钮采样异常: {pl.getRgb()}")
-        if not near(pd, tk.DARK["color.primary"], tol=16):
-            raise AssertionError(f"暗色主按钮采样异常: {pd.getRgb()}")
 
     print(f"  截图: {SHOTS / 'core_light.png'}")
     print(f"  截图: {SHOTS / 'core_dark.png'}")

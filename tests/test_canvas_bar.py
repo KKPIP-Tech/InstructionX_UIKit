@@ -15,7 +15,9 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -48,26 +50,12 @@ def check(name):
 
 
 def make_view(chart):
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasBarChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("柱状图回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -161,6 +149,7 @@ def _():
         horizontal = ChartWidget()
         horizontal.set_option({
             "animation": False,
+            "tooltip": {"trigger": "axis"},
             "xAxis": {"type": "value"},
             "yAxis": {"type": "category", "data": ["甲", "乙", "丙"]},
             "series": [{"type": "bar", "name": "水平", "data": [3, -1, 2],
@@ -180,6 +169,19 @@ def _():
             expected.save(str(destination / "horizontal_reference.png"))
             actual_bbox, expected_bbox = series_ink_bbox(actual), series_ink_bbox(expected)
             assert all(abs(a - b) <= 2 for a, b in zip(actual_bbox, expected_bbox))
+            bars = horizontal.series_renderers[0]._bars
+            ticks = [cmd for cmd in horizontal_view._static_scene.commands
+                     if cmd[0] == "text" and cmd[1] in ("甲", "乙", "丙")]
+            assert len(ticks) == len(bars) == 3
+            for tick, bar in zip(ticks, bars, strict=True):
+                assert tick[1] == bar["label"]
+                assert abs(tick[2].center().y() - bar["center"]) < .01
+                hover(horizontal_view, bar["rect"].center())
+                values = [entry[2] for entry in horizontal.tooltip._lines]
+                assert values == [bar["label"], str(int(bar["y"]))], values
+                endpoint = bar["rect"].right() if bar["y"] > 0 else bar["rect"].left()
+                assert horizontal.tooltip._marker_pos.x() == endpoint
+                assert horizontal_view._tooltip_scene is not None
         finally:
             horizontal_view.close()
             horizontal.close()

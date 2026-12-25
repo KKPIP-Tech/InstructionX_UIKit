@@ -15,6 +15,7 @@
 - 模式切换（set_mode / toggle）刷新并发射 mode_changed；
 - set_width 断点跳变发射 breakpoint_changed；
 - T() 兼容（委托状态机、含覆盖、未知键 KeyError）；
+- 选中态指示条统一使用 ``layout.indicator.w`` 令牌；
 - Switch / Rating / SegmentedControl 换色冒烟（grab 像素验证）。
 """
 
@@ -50,6 +51,11 @@ def check(name):
 def assert_eq(actual, expected, msg=""):
     if actual != expected:
         raise AssertionError(f"{msg} 期望 {expected!r}，实际 {actual!r}")
+
+
+def assert_true(value, msg=""):
+    if not value:
+        raise AssertionError(msg or "条件应为真")
 
 
 def _grab_color_names(widget):
@@ -103,6 +109,7 @@ def _():
     s = ts.size("space.4")
     assert isinstance(s, int) and s == 16, "size(space.4) 应为 int 16"
     assert_eq(ts.size("radius.lg"), 12)
+    assert_eq(ts.size("layout.indicator.w"), 2)
     assert_eq(ts.size("font.md"), 13)
     assert_eq(ts.size("font.line_height.body"), 1.5)  # 行高保持 float
     # font
@@ -214,8 +221,20 @@ def _():
     assert_eq(ts.value("color.primary"), LIGHT["color.primary"])
     assert_eq(modes, ["dark", "light"], "toggle 应再发射 mode_changed('light')")
 
-    tm.set_mode("light")  # 同模式不重复发射
-    assert_eq(modes, ["dark", "light"], "同模式 set_mode 不应重复发射")
+    tm.set_mode("system")
+    assert_true(ts.mode in ("light", "dark"), "system 模式应同步实际令牌模式")
+    assert_eq(ts.mode, tm.effective_mode, "TokenState 应与 ThemeManager 实效模式一致")
+    # 原生系统可以是暗色，进入系统主题后再切回亮色有两次实际的模式变化。
+    expected = ["dark", "light"]
+    if ts.mode == "dark":
+        expected.append("dark")
+    assert_eq(modes, expected, "仅在系统实效主题变化时发射")
+    tm.set_mode("light")
+    if expected[-1] != "light":
+        expected.append("light")
+    assert_eq(modes, expected, "切回亮色应与先前实效模式对应")
+    tm.set_mode("light")
+    assert_eq(modes, expected, "同模式 set_mode 不应重复发射")
     ts.mode_changed.disconnect(modes.append)
 
 
@@ -277,7 +296,42 @@ def _():
 
 
 # ---------------------------------------------------------------------------
-# 8. 自绘组件换色冒烟（Switch / Rating / SegmentedControl）
+# 8. 选中态指示条令牌覆盖
+# ---------------------------------------------------------------------------
+
+@check("选中态指示条：Tabs / NavMenu / Anchor / Pagination 共用 layout.indicator.w")
+def _():
+    from InstructionX_UIKit.components.anchor import Anchor
+    from InstructionX_UIKit.components.nav_menu import NavMenu
+    from InstructionX_UIKit.components.pagination import Pagination
+    from InstructionX_UIKit.components.tabs import Tabs
+    from InstructionX_UIKit.tokens import TokenState
+
+    ts = TokenState.instance()
+    ts.reset_all()
+    tabs = Tabs()
+    nav = NavMenu()
+    anchor = Anchor()
+    pagination = Pagination(total=10)
+    try:
+        ts.set_token("layout.indicator.w", 3)
+        tabs._reload_style()
+        nav._reload_style()
+        anchor._reload_style()
+        pagination._reload_style()
+        assert "3px" in tabs.styleSheet(), "Tabs 应读取指示条令牌"
+        assert "3px" in nav.styleSheet(), "NavMenu 应读取指示条令牌"
+        assert "3px" in anchor.styleSheet(), "Anchor 应读取指示条令牌"
+        assert "3px" in pagination.styleSheet(), "Pagination 应读取指示条令牌"
+    finally:
+        ts.reset_token("layout.indicator.w")
+        tabs.deleteLater()
+        nav.deleteLater()
+        anchor.deleteLater()
+        pagination.deleteLater()
+
+
+# 9. 自绘组件换色冒烟（Switch / Rating / SegmentedControl）
 # ---------------------------------------------------------------------------
 
 @check("冒烟：Switch set_token(color.primary) 后重绘使用新值")

@@ -29,7 +29,7 @@ class _SpinBoxSizeMixin(SizeMixin):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "调节框"
+    _size_label = "control.spin_box"
 
     def _apply_size(self, size: str) -> None:
         """SizeMixin 钩子：锁定内容盒高度（契约 §1 密度刻度）。

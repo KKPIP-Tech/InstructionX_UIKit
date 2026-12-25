@@ -15,7 +15,9 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRectF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
@@ -50,26 +52,12 @@ def check(name):
 
 def make_view(chart):
     from InstructionX_UIKit.charts.canvas_hierarchy import CanvasHierarchyChartViewport
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasHierarchyChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("层级系列 RHI 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -90,7 +78,8 @@ def center_rgb(image, point):
     dpr = image.devicePixelRatioF()
     pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
         image.height(), image.width(), 4)
-    return pixels[round(point.y() * dpr), round(point.x() * dpr), :3]
+    # 像素 i 覆盖 [i, i+1)，取包含逻辑坐标的像素，避免在弧边多偏移一格。
+    return pixels[int(point.y() * dpr), int(point.x() * dpr), :3]
 
 
 def assert_matches(viewport, chart, name, points=()):
@@ -174,9 +163,15 @@ def _():
         assert any(label.endswith("%") for label in labels)
         points = []
         for sector in renderer._sectors:
-            angle = (sector["a0"] + sector["a1"]) / 2
-            points.append(renderer._pt(angle, sector["r0"] + 2))
-            assert renderer.hit_test(points[-1]) is not None
+            span = sector["a1"] - sector["a0"]
+            middle = sector["a0"] + span / 2
+            # 原来的内缘点仍检查命中。填色采样与内圈描边、百分比文字分开。
+            assert renderer.hit_test(renderer._pt(middle, sector["r0"] + 2)) is not None
+            radius = sector["r0"] + (sector["r1"] - sector["r0"]) / 4
+            for fraction in (0.2, 0.8):
+                sample = renderer._pt(sector["a0"] + fraction * span, radius)
+                assert renderer.hit_test(sample)["name"] == sector["name"]
+                points.append(sample)
         assert renderer.hit_test(renderer._center) is None
         assert_matches(viewport, chart, "pie_donut", points)
         ThemeManager.instance().set_mode("dark")
@@ -279,7 +274,19 @@ def _():
         viewport._sync_now()
         points = [renderer._pt((start + end) / 2, radius)
                   for start, end, radius, _width, _color in model._arcs]
-        assert_matches(viewport, chart, "gauge", points)
+        actual, _ = assert_matches(viewport, chart, "gauge", points)
+        assert len(model._outlines) == len(model._arcs)
+        start, end, radius, width, color = model._arcs[-1]
+        angles = np.deg2rad(np.linspace(start + 1, end - 1, 1000))
+        cx, cy = renderer._center.toTuple()
+        pixels = np.frombuffer(actual.constBits(), np.uint8).reshape(
+            actual.height(), actual.width(), 4)
+        # 密集检查进度弧的中心及两侧，避免两条弦的拼接处漏底。
+        for r in (radius, radius - width / 5, radius + width / 5):
+            x = np.floor((cx + r * np.cos(angles)) * actual.devicePixelRatioF()).astype(int)
+            y = np.floor((cy + r * np.sin(angles)) * actual.devicePixelRatioF()).astype(int)
+            delta = np.abs(pixels[y, x, :3].astype(int) - color.getRgb()[:3])
+            assert delta.max() <= 2, (r, delta.max())
         assert renderer.hit_test(renderer._center) is not None
         hover(viewport, renderer._center)
         assert chart.tooltip.active and viewport._tooltip_scene is not None

@@ -147,16 +147,21 @@ def case_host(case, source):
     return host, charts, series_data, blueprint, chat
 
 
-def measure_case(app, case, phase_seconds, source, output, audio):
+def measure_case(app, case, phase_seconds, source, output, audio, *, functional_only=False):
     import numpy as np
     from PySide6.QtCore import QTimer
-    from native_screen import grab_native_window
+    from native_screen import grab_native_window, read_window_client
+    from tests.perf.qt_workspace import passive
 
     host, charts, series_data, blueprint, chat = case_host(case, source)
-    host.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+    if functional_only:
+        passive(host)
+    else:
+        host.setWindowFlag(Qt.WindowStaysOnTopHint, True)
     host.show()
-    host.raise_()
-    host.activateWindow()
+    if not functional_only:
+        host.raise_()
+        host.activateWindow()
     deadline = time.monotonic() + 1.0
     while time.monotonic() < deadline:
         app.processEvents()
@@ -221,7 +226,8 @@ def measure_case(app, case, phase_seconds, source, output, audio):
     resource_timer.setInterval(250)
     resource_timer.timeout.connect(
         lambda: state["resources"].append(process_sample()) if state["recording"] else None)
-    resource_timer.start()
+    if not functional_only:
+        resource_timer.start()
     results = []
     for phase in ("static", "move", "resize", "recover"):
         state["recording"] = True
@@ -231,6 +237,8 @@ def measure_case(app, case, phase_seconds, source, output, audio):
         geometry_before = host.geometry()
         started = time.monotonic()
         origin = host.geometry()
+        resize_observed = False
+        move_observed = False
         while time.monotonic() - started < phase_seconds:
             elapsed = time.monotonic() - started
             if phase == "move":
@@ -240,6 +248,10 @@ def measure_case(app, case, phase_seconds, source, output, audio):
                 host.resize(origin.width() + round(100 * np.sin(elapsed * 2.0)),
                             origin.height() + round(70 * np.sin(elapsed * 2.4)))
             app.processEvents()
+            if phase == "resize" and host.size() != origin.size():
+                resize_observed = True
+            if phase == "move" and host.pos() != origin.topLeft():
+                move_observed = True
             time.sleep(0.004)
         state["recording"] = False
         metrics = [frame_metrics(name, state["frames"][name]) for name in viewports]
@@ -256,9 +268,14 @@ def measure_case(app, case, phase_seconds, source, output, audio):
             "resources": state["resources"],
         }
         if phase == "move":
-            phase_result["interaction_ok"] = geometry_after != origin
+            # 阶段结束时可能正好回到原坐标，阶段内出现过真实位移才是
+            # 连续移动的有效证据。
+            phase_result["interaction_ok"] = move_observed
         elif phase == "resize":
-            phase_result["interaction_ok"] = geometry_after.size() != origin.size()
+            # 复杂窗口可能在阶段结束时正好回到原尺寸，或因最小尺寸约束
+            # 裁剪最后一次请求。阶段内曾经出现过真实尺寸变化才是连续
+            # 缩放的有效证据，不能只比较结束瞬间。
+            phase_result["interaction_ok"] = resize_observed
         else:
             phase_result["interaction_ok"] = True
         phase_result.update({
@@ -268,15 +285,20 @@ def measure_case(app, case, phase_seconds, source, output, audio):
             "viewport_types": {name: type(viewport).__name__
                                for name, viewport in viewports.items()},
             "render_loop": os.environ.get("QSG_RENDER_LOOP"),
-            "measurement": "QQuickView.frameSwapped；不是 PresentMon",
-            "performance_gate_pass": bool(metrics) and all(
+            "measurement": "Canvas 提交或显式 RHI 交换，未测量系统最终呈现",
+            "functional_only": functional_only,
+            "performance_gate_pass": not functional_only and bool(metrics) and all(
                 metric.get("pass", False) for metric in metrics)
                 and not phase_result["long_tasks_ms"],
         })
         phase_result["qt_active"] = host.isActiveWindow()
-        phase_result["capture_policy"] = "置顶测试宿主 + Win32 实际客户区"
-        image = grab_native_window(host.windowHandle())
-        image.save(str(output / f"{case}_{phase}.png"))
+        if functional_only:
+            phase_result["capture_policy"] = "非激活测试窗口客户区，仅检查功能"
+            image = read_window_client(host)
+        else:
+            phase_result["capture_policy"] = "置顶测试宿主，屏幕合成图像"
+            image = grab_native_window(host.windowHandle())
+        assert not image.isNull() and image.save(str(output / f"{case}_{phase}.png"))
         results.append(phase_result)
     timer.stop()
     resource_timer.stop()

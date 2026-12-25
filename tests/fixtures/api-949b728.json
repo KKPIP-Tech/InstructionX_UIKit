@@ -1,0 +1,3648 @@
+{
+  "modules": {
+    "InstructionX_UIKit": {
+      "Breakpoint": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.tokens",
+          "signature": "()",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "from_width": "(w: int) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "DARK": {
+        "kind": "dict"
+      },
+      "DURATION": {
+        "kind": "dict"
+      },
+      "EASING": {
+        "kind": "dict"
+      },
+      "FONT_FAMILY": {
+        "kind": "str"
+      },
+      "ICONOIR_LICENSE": {
+        "kind": "str"
+      },
+      "ICONOIR_NAMES": {
+        "kind": "list"
+      },
+      "ICONOIR_REGULAR_NAMES": {
+        "kind": "list"
+      },
+      "ICONOIR_SOLID_NAMES": {
+        "kind": "list"
+      },
+      "ICONOIR_SOURCE": {
+        "kind": "str"
+      },
+      "ICONOIR_VERSION": {
+        "kind": "str"
+      },
+      "ICON_NAMES": {
+        "kind": "list"
+      },
+      "Icon": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.icons",
+          "signature": "(name: str, size: int = 16, color=None, stroke_width=1.5)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "color": "(self) -> PySide6.QtGui.QColor",
+            "pixmap": "(self) -> PySide6.QtGui.QPixmap",
+            "qicon": "(self) -> PySide6.QtGui.QIcon",
+            "set_color": "(self, color) -> 'Icon'",
+            "set_name": "(self, name: str) -> 'Icon'",
+            "set_size": "(self, size: int) -> 'Icon'",
+            "set_stroke_width": "(self, width) -> 'Icon'",
+            "size": "(self) -> int",
+            "stroke_width": "(self) -> float",
+            "svg": "(self) -> str"
+          },
+          "properties": [
+            "name"
+          ],
+          "signals": []
+        }
+      },
+      "LIGHT": {
+        "kind": "dict"
+      },
+      "MONO_FAMILY": {
+        "kind": "str"
+      },
+      "T": {
+        "kind": "function",
+        "signature": "(key: str)"
+      },
+      "ThemeManager": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.theme",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "apply": "(self, app: PySide6.QtWidgets.QApplication = None) -> None",
+            "instance": "() -> 'ThemeManager'",
+            "set_mode": "(self, mode: str) -> None",
+            "toggle": "(self) -> None"
+          },
+          "properties": [
+            "mode",
+            "tokens"
+          ],
+          "signals": [
+            "theme_changed"
+          ]
+        }
+      },
+      "TokenState": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.tokens",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "breakpoints": "(self) -> dict",
+            "color": "(self, key: str) -> PySide6.QtGui.QColor",
+            "colors": "(self) -> dict",
+            "durations": "(self) -> dict",
+            "easings": "(self) -> dict",
+            "font": "(self, scale: str = 'md', weight: str = 'regular') -> PySide6.QtGui.QFont",
+            "instance": "() -> 'TokenState'",
+            "is_overridden": "(self, key: str) -> bool",
+            "overrides": "(self) -> dict",
+            "radii": "(self) -> dict",
+            "reset_all": "(self) -> None",
+            "reset_token": "(self, key: str) -> None",
+            "set_token": "(self, key: str, value) -> None",
+            "set_width": "(self, px: int) -> None",
+            "shadow": "(self, level: str = 'sm') -> dict",
+            "shadows": "(self) -> dict",
+            "size": "(self, key: str) -> int",
+            "spacing": "(self) -> dict",
+            "typography": "(self) -> dict",
+            "value": "(self, key: str, default=None)"
+          },
+          "properties": [
+            "current_breakpoint",
+            "mode",
+            "tokens",
+            "width"
+          ],
+          "signals": [
+            "breakpoint_changed",
+            "mode_changed",
+            "token_changed"
+          ]
+        }
+      },
+      "__version__": {
+        "kind": "str"
+      },
+      "apply_shadow": {
+        "kind": "function",
+        "signature": "(widget: PySide6.QtWidgets.QWidget, level: str = 'sm') -> None"
+      },
+      "build_qss": {
+        "kind": "function",
+        "signature": "(tokens: dict) -> str"
+      },
+      "get_icon": {
+        "kind": "function",
+        "signature": "(name: str, size: int = 16, color=None, stroke_width=1.5) -> PySide6.QtGui.QIcon"
+      },
+      "get_pixmap": {
+        "kind": "function",
+        "signature": "(name: str, size: int = 16, color=None, stroke_width=1.5) -> PySide6.QtGui.QPixmap"
+      },
+      "icon_names": {
+        "kind": "function",
+        "signature": "(solid=None) -> list"
+      },
+      "icon_svg": {
+        "kind": "function",
+        "signature": "(name: str, color=None, stroke_width=1.5) -> str"
+      },
+      "search_icons": {
+        "kind": "function",
+        "signature": "(query: str = '', solid=None) -> list"
+      },
+      "set_font": {
+        "kind": "function",
+        "signature": "(widget: PySide6.QtWidgets.QWidget, scale: str = 'md', weight: str = 'regular') -> None"
+      },
+      "set_property": {
+        "kind": "function",
+        "signature": "(widget: PySide6.QtWidgets.QWidget, name: str, value) -> None"
+      }
+    },
+    "InstructionX_UIKit.components": {
+      "Alert": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.alert",
+          "signature": "(type: str = 'info', title: str = '', description: str = '', closable: bool = False, parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "add_action": "(self, text: str, callback=None) -> PySide6.QtWidgets.QPushButton",
+            "resizeEvent": "(self, event) -> None",
+            "set_description": "(self, text: str) -> None",
+            "set_title": "(self, text: str) -> None",
+            "set_type": "(self, type: str) -> None",
+            "type": "(self) -> str"
+          },
+          "properties": [],
+          "signals": [
+            "closed"
+          ]
+        }
+      },
+      "Anchor": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.anchor",
+          "signature": "(parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_item": "(self, key: str, title: str, target: PySide6.QtWidgets.QWidget = None) -> None",
+            "bind_scroll_area": "(self, area: PySide6.QtWidgets.QScrollArea) -> None",
+            "current": "(self) -> str",
+            "scroll_to": "(self, key: str) -> None",
+            "set_current": "(self, key: str) -> None",
+            "set_items": "(self, items) -> None",
+            "set_target": "(self, key: str, target: PySide6.QtWidgets.QWidget) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged"
+          ]
+        }
+      },
+      "AutoComplete": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.auto_complete",
+          "signature": "(items=(), placeholder: str = '', size: str = 'md', delay: int = None, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components.line_edit.LineEdit"
+          ],
+          "methods": {
+            "items": "(self) -> list",
+            "refresh": "(self) -> None",
+            "set_delay": "(self, delay: int) -> None",
+            "set_items": "(self, items) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Avatar": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.avatar",
+          "signature": "(text: str = '', size='md', shape: str = 'circle', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QLabel"
+          ],
+          "methods": {
+            "paintEvent": "(self, event) -> None",
+            "set_icon": "(self, icon: PySide6.QtGui.QIcon) -> None",
+            "set_image": "(self, source) -> None",
+            "set_shape": "(self, shape: str) -> None",
+            "set_size": "(self, size) -> None",
+            "set_text": "(self, text: str) -> None",
+            "shape": "(self) -> str",
+            "side": "(self) -> int",
+            "text": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Badge": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.badge",
+          "signature": "(widget=None, count: int = 0, max_count: int = 99, dot: bool = False, color: str = 'danger', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "child": "(self)",
+            "count": "(self) -> int",
+            "is_dot": "(self) -> bool",
+            "max_count": "(self) -> int",
+            "minimumSizeHint": "(self) -> PySide6.QtCore.QSize",
+            "resizeEvent": "(self, event) -> None",
+            "set_color": "(self, color: str) -> None",
+            "set_count": "(self, count: int) -> None",
+            "set_dot": "(self, dot: bool) -> None",
+            "set_max_count": "(self, max_count: int) -> None",
+            "set_show_zero": "(self, show: bool) -> None",
+            "set_widget": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "showEvent": "(self, event) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Breadcrumb": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.breadcrumb",
+          "signature": "(items=None, separator: str = '/', parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "item_enabled": "(self, index: int) -> bool",
+            "items": "(self) -> list",
+            "separator": "(self) -> str",
+            "set_item_enabled": "(self, index: int, enabled: bool) -> None",
+            "set_items": "(self, items) -> None",
+            "set_separator": "(self, separator: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "itemClicked"
+          ]
+        }
+      },
+      "BudgetSliderGroup": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.budget_slider",
+          "signature": "(title: str = '预算分配', specs: Sequence[InstructionX_UIKit.components.budget_slider.BudgetSpec] | None = None, cap: float | None = None, framed: bool = True, parent: PySide6.QtWidgets.QWidget | None = None) -> None",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "add_slider": "(self, spec: InstructionX_UIKit.components.budget_slider.BudgetSpec) -> InstructionX_UIKit.components.budget_slider._BudgetRow",
+            "clear": "(self) -> None",
+            "row": "(self, index: int) -> InstructionX_UIKit.components.budget_slider._BudgetRow",
+            "set_cap": "(self, cap: float | None) -> None",
+            "set_label_width": "(self, width: int) -> None",
+            "set_specs": "(self, specs: Sequence[InstructionX_UIKit.components.budget_slider.BudgetSpec]) -> None",
+            "set_value": "(self, index: int, value: float) -> None",
+            "set_values": "(self, values: Sequence[float]) -> None",
+            "values": "(self) -> List[float]"
+          },
+          "properties": [
+            "auto_cap",
+            "cap",
+            "remaining",
+            "rows",
+            "total"
+          ],
+          "signals": [
+            "budgetChanged",
+            "limitReached",
+            "valueChanged",
+            "valuesChanged"
+          ]
+        }
+      },
+      "BudgetSpec": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.components.budget_slider",
+          "signature": "(label: str, minimum: float = 0, maximum: float = 100, value: float = 0, suffix: str = '', decimals: int = 0, step: float = 1, page_step: float = 10, color: str | None = None, tooltip: str = '') -> None",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {},
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Button": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.button",
+          "signature": "(text: str = '', variant: str = 'default', size: str = 'md', shape: str = None, block: bool = False, loading: bool = False, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QPushButton"
+          ],
+          "methods": {
+            "is_loading": "(self) -> bool",
+            "keyPressEvent": "(self, event)",
+            "mousePressEvent": "(self, event)",
+            "mouseReleaseEvent": "(self, event)",
+            "paintEvent": "(self, event)",
+            "set_block": "(self, block: bool) -> None",
+            "set_loading": "(self, loading: bool) -> None",
+            "set_shape": "(self, shape) -> None",
+            "set_variant": "(self, variant: str) -> None",
+            "sizeHint": "(self)",
+            "variant": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Calendar": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.calendar",
+          "signature": "(parent=None, framed: bool = False)",
+          "bases": [
+            "PySide6.QtWidgets.QCalendarWidget"
+          ],
+          "methods": {
+            "date_at": "(self, row: int, column: int) -> PySide6.QtCore.QDate",
+            "paintCell": "(self, painter, rect, date) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Card": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.card",
+          "signature": "(title: str = '', bordered: bool = True, hoverable: bool = False, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "body_layout": "(self) -> PySide6.QtWidgets.QVBoxLayout",
+            "enterEvent": "(self, event) -> None",
+            "is_bordered": "(self) -> bool",
+            "is_hoverable": "(self) -> bool",
+            "leaveEvent": "(self, event) -> None",
+            "paintEvent": "(self, event) -> None",
+            "set_bordered": "(self, bordered: bool) -> None",
+            "set_extra": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "set_footer": "(self, footer) -> None",
+            "set_hoverable": "(self, hoverable: bool) -> None",
+            "set_title": "(self, title: str) -> None",
+            "set_widget": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "title": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Carousel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.carousel",
+          "signature": "(autoplay: int = 0, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_page": "(self, widget: PySide6.QtWidgets.QWidget) -> int",
+            "autoplay_interval": "(self) -> int",
+            "count": "(self) -> int",
+            "current_index": "(self) -> int",
+            "enterEvent": "(self, event) -> None",
+            "eventFilter": "(self, watched, event) -> bool",
+            "go_to": "(self, index: int) -> None",
+            "leaveEvent": "(self, event) -> None",
+            "minimumSizeHint": "(self) -> PySide6.QtCore.QSize",
+            "next": "(self) -> None",
+            "page": "(self, index: int)",
+            "prev": "(self) -> None",
+            "resizeEvent": "(self, event) -> None",
+            "set_autoplay": "(self, interval_ms: int) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged"
+          ]
+        }
+      },
+      "Cascader": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.cascader",
+          "signature": "(options=(), placeholder: str = '请选择', size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "clear": "(self) -> None",
+            "labels": "(self) -> list",
+            "options": "(self) -> list",
+            "path": "(self) -> list",
+            "set_options": "(self, options) -> None",
+            "set_path": "(self, values, emit: bool = False) -> bool",
+            "set_placeholder": "(self, text: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "pathChanged"
+          ]
+        }
+      },
+      "CheckBox": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.checkbox",
+          "signature": "(text: str = '', tristate: bool = False, checked: bool = False, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QCheckBox"
+          ],
+          "methods": {
+            "check_state": "(self) -> PySide6.QtCore.Qt.CheckState",
+            "is_tristate": "(self) -> bool",
+            "set_check_state": "(self, state: PySide6.QtCore.Qt.CheckState) -> None",
+            "set_tristate": "(self, on: bool) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "CircleProgress": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.progress_bar",
+          "signature": "(value: int = 0, width: int = 110, stroke: int = 8, status: str = 'normal', parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "minimumSizeHint": "(self)",
+            "paintEvent": "(self, event) -> None",
+            "set_status": "(self, status: str) -> None",
+            "set_value": "(self, value: int) -> None",
+            "sizeHint": "(self)",
+            "status": "(self) -> str",
+            "value": "(self) -> int"
+          },
+          "properties": [],
+          "signals": [
+            "valueChanged"
+          ]
+        }
+      },
+      "Collapse": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.collapse",
+          "signature": "(accordion: bool = False, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_panel": "(self, title: str, content, expanded: bool = False) -> int",
+            "is_accordion": "(self) -> bool",
+            "is_expanded": "(self, index: int) -> bool",
+            "panel_count": "(self) -> int",
+            "set_accordion": "(self, accordion: bool) -> None",
+            "set_expanded": "(self, index: int, expanded: bool) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "panel_toggled"
+          ]
+        }
+      },
+      "ColorPicker": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.color_picker",
+          "signature": "(color='#3F5E8C', size: str = 'md', show_text: bool = True, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "color": "(self) -> PySide6.QtGui.QColor",
+            "set_color": "(self, color) -> None",
+            "set_show_text": "(self, on: bool) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "colorChanged"
+          ]
+        }
+      },
+      "ComboBox": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.combo_box",
+          "signature": "(items=(), size: str = 'md', searchable: bool = False, placeholder: str = '', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QComboBox"
+          ],
+          "methods": {
+            "is_searchable": "(self) -> bool",
+            "items": "(self) -> list",
+            "set_items": "(self, items) -> None",
+            "set_searchable": "(self, on: bool, placeholder: str = '') -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "CommentView": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.comment",
+          "signature": "(author: str = '', content: str = '', time: str = '', avatar=None, actions=None, nested: bool = False, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_reply": "(self, reply: 'CommentView') -> None",
+            "author": "(self) -> str",
+            "content": "(self) -> str",
+            "is_nested": "(self) -> bool",
+            "reply_count": "(self) -> int",
+            "set_actions": "(self, actions) -> None",
+            "set_content": "(self, text: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "action_triggered"
+          ]
+        }
+      },
+      "DatePicker": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.date_picker",
+          "signature": "(date: PySide6.QtCore.QDate = None, size: str = 'md', stepper: bool = False, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QDateEdit"
+          ],
+          "methods": {
+            "calendar": "(self) -> InstructionX_UIKit.components.calendar.Calendar",
+            "date_str": "(self) -> str",
+            "set_date_str": "(self, text: str) -> bool"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Descriptions": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.descriptions",
+          "signature": "(title: str = '', column: int = 0, bordered: bool = False, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_item": "(self, label: str, value: str) -> None",
+            "clear": "(self) -> None",
+            "cols": "(self) -> int",
+            "items": "(self)",
+            "resizeEvent": "(self, event) -> None",
+            "set_cols": "(self, cols: int) -> None",
+            "set_items": "(self, items) -> None",
+            "set_title": "(self, title: str) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Dialog": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.dialog",
+          "signature": "(parent: PySide6.QtWidgets.QWidget = None, title: str = '', ok_text: str = '确定', cancel_text: str = '取消', show_cancel: bool = True)",
+          "bases": [
+            "PySide6.QtWidgets.QDialog"
+          ],
+          "methods": {
+            "cancel_button": "(self) -> PySide6.QtWidgets.QPushButton",
+            "close_button": "(self) -> PySide6.QtWidgets.QToolButton",
+            "confirm": "(parent: PySide6.QtWidgets.QWidget, title: str, text: str, on_result=None, ok_text: str = '确定', cancel_text: str = '取消') -> 'Dialog'",
+            "eventFilter": "(self, watched, event)",
+            "info": "(parent: PySide6.QtWidgets.QWidget, title: str, text: str, on_close=None, ok_text: str = '知道了') -> 'Dialog'",
+            "ok_button": "(self) -> PySide6.QtWidgets.QPushButton",
+            "paintEvent": "(self, event) -> None",
+            "resizeEvent": "(self, event) -> None",
+            "set_content": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "set_text": "(self, text: str) -> None",
+            "set_title": "(self, text: str) -> None",
+            "showEvent": "(self, event) -> None",
+            "title": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "DoubleSpinBox": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.spin_box",
+          "signature": "(minimum: float = 0.0, maximum: float = 99.99, value: float = 0.0, step: float = 1.0, decimals: int = 2, suffix: str = '', size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components.spin_box._SpinBoxSizeMixin",
+            "PySide6.QtWidgets.QDoubleSpinBox"
+          ],
+          "methods": {},
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Drawer": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.drawer",
+          "signature": "(parent: PySide6.QtWidgets.QWidget = None, position: str = 'right', size: int = 360, title: str = '', resizable: bool = True)",
+          "bases": [
+            "PySide6.QtWidgets.QDialog"
+          ],
+          "methods": {
+            "close": "(self) -> None",
+            "content_layout": "(self) -> PySide6.QtWidgets.QVBoxLayout",
+            "eventFilter": "(self, watched, event) -> bool",
+            "mousePressEvent": "(self, event) -> None",
+            "open": "(self) -> None",
+            "paintEvent": "(self, event) -> None",
+            "panel": "(self) -> PySide6.QtWidgets.QFrame",
+            "panel_size": "(self) -> int",
+            "position": "(self) -> str",
+            "reject": "(self) -> None",
+            "set_content": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "set_title": "(self, text: str) -> None",
+            "title": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "DropdownButton": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.dropdown",
+          "signature": "(text: str = '', parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QPushButton"
+          ],
+          "methods": {
+            "add_item": "(self, key: str, text: str, icon: PySide6.QtGui.QIcon = None, shortcut: str = None, danger: bool = False, enabled: bool = True, callback=None)",
+            "add_separator": "(self) -> None",
+            "menu": "(self) -> PySide6.QtWidgets.QMenu",
+            "paintEvent": "(self, event) -> None",
+            "set_items": "(self, items) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "triggered"
+          ]
+        }
+      },
+      "Empty": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.empty",
+          "signature": "(description: str = '暂无数据', title: str = '', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "description": "(self) -> str",
+            "set_action": "(self, text: str, callback=None) -> PySide6.QtWidgets.QPushButton",
+            "set_action_widget": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "set_description": "(self, text: str) -> None",
+            "set_title": "(self, text: str) -> None",
+            "title": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "FormItem": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.form",
+          "signature": "(label_text: str, widget: PySide6.QtWidgets.QWidget, required: bool, validator, parent: PySide6.QtCore.QObject = None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "clear_error": "(self) -> None",
+            "error": "(self) -> str",
+            "set_error": "(self, message: str) -> None",
+            "validate": "(self) -> bool",
+            "value": "(self)"
+          },
+          "properties": [],
+          "signals": [
+            "validated"
+          ]
+        }
+      },
+      "FormLayout": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.form",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QFormLayout"
+          ],
+          "methods": {
+            "add_row": "(self, label_text: str, widget: PySide6.QtWidgets.QWidget, required: bool = False, validator=None) -> InstructionX_UIKit.components.form.FormItem",
+            "clear_errors": "(self) -> None",
+            "items": "(self) -> list",
+            "set_required": "(self, item: InstructionX_UIKit.components.form.FormItem, required: bool) -> None",
+            "validate_all": "(self) -> bool"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "IconButton": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.icon_button",
+          "signature": "(icon: PySide6.QtGui.QIcon = None, text: str = '', variant: str = None, size: str = 'md', shape: str = None, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QToolButton"
+          ],
+          "methods": {
+            "paintEvent": "(self, event) -> None",
+            "set_icon": "(self, icon: PySide6.QtGui.QIcon) -> None",
+            "set_shape": "(self, shape) -> None",
+            "set_symbol": "(self, text: str) -> None",
+            "set_variant": "(self, variant: str) -> None",
+            "size_name": "(self) -> str",
+            "variant": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ImageView": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.image_view",
+          "signature": "(source=None, radius: int = None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QLabel"
+          ],
+          "methods": {
+            "enterEvent": "(self, event) -> None",
+            "is_failed": "(self) -> bool",
+            "leaveEvent": "(self, event) -> None",
+            "mouseReleaseEvent": "(self, event) -> None",
+            "paintEvent": "(self, event) -> None",
+            "pixmap": "(self) -> PySide6.QtGui.QPixmap",
+            "radius": "(self) -> int",
+            "set_radius": "(self, radius: int) -> None",
+            "set_source": "(self, source) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "clicked"
+          ]
+        }
+      },
+      "LineEdit": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.line_edit",
+          "signature": "(text: str = '', placeholder: str = '', size: str = 'md', clearable: bool = False, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QLineEdit"
+          ],
+          "methods": {
+            "has_error": "(self) -> bool",
+            "paintEvent": "(self, event) -> None",
+            "resizeEvent": "(self, event) -> None",
+            "setClearButtonEnabled": "(self, enable: bool) -> None",
+            "set_error": "(self, error: bool) -> None",
+            "set_password_mode": "(self, on: bool, toggleable: bool = True) -> None",
+            "set_prefix_icon": "(self, icon) -> None",
+            "set_suffix_icon": "(self, icon) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ListItemDelegate": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.list_view",
+          "signature": "(item_height: int = 28, h_padding: int = 0, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QStyledItemDelegate"
+          ],
+          "methods": {
+            "paint": "(self, painter, option, index)",
+            "sizeHint": "(self, option, index)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ListWidget": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.list_view",
+          "signature": "(item_height: int = 28, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QListWidget"
+          ],
+          "methods": {
+            "add_item": "(self, text: str, icon: PySide6.QtGui.QIcon = None, data=None) -> PySide6.QtWidgets.QListWidgetItem",
+            "add_items": "(self, texts) -> None",
+            "item_height": "(self) -> int",
+            "set_item_height": "(self, height: int) -> None",
+            "text_inset": "(self) -> int"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "MarkdownView": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.markdown_view",
+          "signature": "(markdown: str = '', variant: str = 'card', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QTextBrowser"
+          ],
+          "methods": {
+            "append_markdown": "(self, chunk: str) -> None",
+            "clear": "(self) -> None",
+            "empty_text": "(self) -> str",
+            "links_enabled": "(self) -> bool",
+            "markdown": "(self) -> str",
+            "paintEvent": "(self, event) -> None",
+            "resizeEvent": "(self, event) -> None",
+            "set_empty_text": "(self, text: str) -> None",
+            "set_links_enabled": "(self, enabled: bool) -> None",
+            "set_markdown": "(self, markdown: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "linkActivated"
+          ]
+        }
+      },
+      "Message": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.message",
+          "signature": "(anchor: PySide6.QtWidgets.QWidget, text: str, type: str = 'info', duration: int = 2000)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "closeEvent": "(self, event) -> None",
+            "close_all": "() -> None",
+            "dismiss": "(self) -> None",
+            "error": "(anchor, text, duration: int = 2000) -> 'Message'",
+            "hideEvent": "(self, event) -> None",
+            "info": "(anchor, text, duration: int = 2000) -> 'Message'",
+            "paintEvent": "(self, event) -> None",
+            "show": "(anchor: PySide6.QtWidgets.QWidget, text: str, type: str = 'info', duration: int = 2000) -> 'Message'",
+            "showEvent": "(self, event) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize",
+            "success": "(anchor, text, duration: int = 2000) -> 'Message'",
+            "warning": "(anchor, text, duration: int = 2000) -> 'Message'"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "NavMenu": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.nav_menu",
+          "signature": "(parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_group": "(self, title: str, collapsible: bool = True) -> None",
+            "add_item": "(self, key: str, text: str, icon: PySide6.QtGui.QIcon = None, group: str = None, enabled: bool = True) -> None",
+            "current": "(self) -> str",
+            "is_collapsed": "(self, title: str) -> bool",
+            "item_enabled": "(self, key: str) -> bool",
+            "set_collapsed": "(self, title: str, collapsed: bool) -> None",
+            "set_current": "(self, key: str) -> None",
+            "set_item_enabled": "(self, key: str, enabled: bool) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged"
+          ]
+        }
+      },
+      "Notification": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.notification",
+          "signature": "(anchor: PySide6.QtWidgets.QWidget, title: str, message: str, type: str = 'info', duration: int = 4000)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "closeEvent": "(self, event) -> None",
+            "close_all": "() -> None",
+            "dismiss": "(self) -> None",
+            "error": "(anchor: PySide6.QtWidgets.QWidget, title: str, message: str, duration: int = 4000) -> 'Notification'",
+            "hideEvent": "(self, event) -> None",
+            "info": "(anchor: PySide6.QtWidgets.QWidget, title: str, message: str, duration: int = 4000) -> 'Notification'",
+            "mouseMoveEvent": "(self, event) -> None",
+            "mouseReleaseEvent": "(self, event) -> None",
+            "notify": "(anchor: PySide6.QtWidgets.QWidget, title: str, message: str, type: str = 'info', duration: int = 4000) -> 'Notification'",
+            "paintEvent": "(self, event) -> None",
+            "showEvent": "(self, event) -> None",
+            "success": "(anchor: PySide6.QtWidgets.QWidget, title: str, message: str, duration: int = 4000) -> 'Notification'",
+            "warning": "(anchor: PySide6.QtWidgets.QWidget, title: str, message: str, duration: int = 4000) -> 'Notification'"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "PageHeader": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.page_header",
+          "signature": "(title: str = '', subtitle: str = '', show_back: bool = True, parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_action": "(self, widget: PySide6.QtWidgets.QWidget) -> None",
+            "breadcrumb": "(self) -> InstructionX_UIKit.components.breadcrumb.Breadcrumb",
+            "set_breadcrumb": "(self, items) -> None",
+            "set_show_back": "(self, visible: bool) -> None",
+            "set_subtitle": "(self, text: str) -> None",
+            "set_title": "(self, text: str) -> None",
+            "subtitle": "(self) -> str",
+            "title": "(self) -> str"
+          },
+          "properties": [],
+          "signals": [
+            "backClicked"
+          ]
+        }
+      },
+      "Pagination": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.pagination",
+          "signature": "(total: int = 0, page_size: int = 10, current: int = 1, parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "current": "(self) -> int",
+            "page_count": "(self) -> int",
+            "page_size": "(self) -> int",
+            "set_current": "(self, page: int) -> None",
+            "set_page_size": "(self, page_size: int) -> None",
+            "set_show_jumper": "(self, show: bool) -> None",
+            "set_show_size_changer": "(self, show: bool, options=None) -> None",
+            "set_size": "(self, size: str) -> None",
+            "set_total": "(self, total: int) -> None",
+            "size_name": "(self) -> str",
+            "total": "(self) -> int"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged",
+            "pageSizeChanged"
+          ]
+        }
+      },
+      "Popconfirm": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.popconfirm",
+          "signature": "(anchor: PySide6.QtWidgets.QWidget, title: str, ok_text: str = '确定', cancel_text: str = '取消', on_result=None, parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "cancel_button": "(self) -> PySide6.QtWidgets.QPushButton",
+            "confirm": "(anchor: PySide6.QtWidgets.QWidget, title: str, on_result=None, ok_text: str = '确定', cancel_text: str = '取消') -> 'Popconfirm'",
+            "ok_button": "(self) -> PySide6.QtWidgets.QPushButton",
+            "paintEvent": "(self, event) -> None",
+            "show_popup": "(self) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "canceled",
+            "confirmed"
+          ]
+        }
+      },
+      "Popover": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.popover",
+          "signature": "(title: str = '', content=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "hideEvent": "(self, event) -> None",
+            "paintEvent": "(self, event) -> None",
+            "placement": "(self) -> str",
+            "set_content": "(self, content) -> None",
+            "set_title": "(self, title: str) -> None",
+            "show_for": "(self, anchor: PySide6.QtWidgets.QWidget, placement: str = 'top') -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ProgressBar": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.progress_bar",
+          "signature": "(value: int = 0, status: str = 'normal', show_info: bool = True, parent: PySide6.QtWidgets.QWidget = None, size: str = 'md')",
+          "bases": [
+            "PySide6.QtWidgets.QProgressBar"
+          ],
+          "methods": {
+            "minimumSizeHint": "(self)",
+            "paintEvent": "(self, event) -> None",
+            "set_show_info": "(self, show: bool) -> None",
+            "set_size": "(self, size: str) -> None",
+            "set_status": "(self, status: str) -> None",
+            "sizeHint": "(self)",
+            "size_name": "(self) -> str",
+            "status": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "QRCodeView": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.qrcode_view",
+          "signature": "(text: str = '', size: int = 128, error_correction: str = 'M', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "error_correction": "(self) -> str",
+            "paintEvent": "(self, event) -> None",
+            "qr_size": "(self) -> int",
+            "set_error_correction": "(self, level: str) -> None",
+            "set_qr_size": "(self, size: int) -> None",
+            "set_text": "(self, text: str) -> None",
+            "text": "(self) -> str",
+            "to_pixmap": "(self) -> PySide6.QtGui.QPixmap"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "RadioButton": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.radio",
+          "signature": "(text: str = '', checked: bool = False, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QRadioButton"
+          ],
+          "methods": {},
+          "properties": [],
+          "signals": []
+        }
+      },
+      "RadioGroup": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.radio",
+          "signature": "(parent=None, exclusive: bool = True)",
+          "bases": [
+            "PySide6.QtWidgets.QButtonGroup"
+          ],
+          "methods": {
+            "add_button": "(self, button, id: int = None, size: str = 'md')",
+            "checked_id": "(self) -> int",
+            "checked_text": "(self) -> str",
+            "set_checked_id": "(self, id: int) -> None",
+            "set_checked_text": "(self, text: str) -> bool"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Rating": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.rating",
+          "signature": "(count: int = 5, value: float = 0.0, allow_half: bool = False, read_only: bool = False, star_size: int = None, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "leaveEvent": "(self, event)",
+            "minimumSizeHint": "(self) -> PySide6.QtCore.QSize",
+            "mouseMoveEvent": "(self, event)",
+            "mousePressEvent": "(self, event)",
+            "paintEvent": "(self, event)",
+            "set_allow_half": "(self, on: bool) -> None",
+            "set_read_only": "(self, on: bool) -> None",
+            "set_star_size": "(self, star_size: int = None) -> None",
+            "set_value": "(self, value: float, animate: bool = True) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize",
+            "star_size": "(self) -> int",
+            "value": "(self) -> float"
+          },
+          "properties": [],
+          "signals": [
+            "valueChanged"
+          ]
+        }
+      },
+      "ResultView": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.result",
+          "signature": "(status: str = 'success', title: str = '', subtitle: str = '', parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_action": "(self, text: str, callback=None, variant: str = 'default') -> PySide6.QtWidgets.QPushButton",
+            "icon": "(self) -> PySide6.QtWidgets.QWidget",
+            "resizeEvent": "(self, event) -> None",
+            "set_status": "(self, status: str) -> None",
+            "set_subtitle": "(self, text: str) -> None",
+            "set_title": "(self, text: str) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SegmentedControl": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.segmented",
+          "signature": "(items=(), current: int = 0, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_item": "(self, text: str) -> None",
+            "count": "(self) -> int",
+            "current": "(self) -> int",
+            "current_text": "(self) -> str",
+            "minimumSizeHint": "(self) -> PySide6.QtCore.QSize",
+            "mousePressEvent": "(self, event)",
+            "paintEvent": "(self, event)",
+            "set_current": "(self, index: int, animate: bool = True, emit: bool = True) -> None",
+            "set_item_enabled": "(self, index: int, enabled: bool) -> None",
+            "set_items": "(self, items, emit: bool = True) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize",
+            "size_name": "(self) -> str"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged"
+          ]
+        }
+      },
+      "Skeleton": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.skeleton",
+          "signature": "(avatar: bool = False, title: bool = True, rows: int = 3, button: bool = False, active: bool = True, parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "hideEvent": "(self, event) -> None",
+            "is_active": "(self) -> bool",
+            "paintEvent": "(self, event) -> None",
+            "set_active": "(self, active: bool) -> None",
+            "showEvent": "(self, event) -> None",
+            "start": "(self) -> None",
+            "stop": "(self) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Slider": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.slider",
+          "signature": "(orientation: PySide6.QtCore.Qt.Orientation = <Orientation.Horizontal: 1>, minimum: int = 0, maximum: int = 100, value: int = 0, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QSlider"
+          ],
+          "methods": {
+            "set_ticks": "(self, interval: int, position: PySide6.QtWidgets.QSlider.TickPosition = None) -> None",
+            "set_tip_enabled": "(self, on: bool) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SpinBox": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.spin_box",
+          "signature": "(minimum: int = 0, maximum: int = 99, value: int = 0, step: int = 1, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components.spin_box._SpinBoxSizeMixin",
+            "PySide6.QtWidgets.QSpinBox"
+          ],
+          "methods": {},
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Spinner": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.spinner",
+          "signature": "(size: str = 'md', tip: str = '', parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "hideEvent": "(self, event) -> None",
+            "is_spinning": "(self) -> bool",
+            "minimumSizeHint": "(self)",
+            "paintEvent": "(self, event) -> None",
+            "set_size": "(self, size: str) -> None",
+            "set_spinning": "(self, spinning: bool) -> None",
+            "set_tip": "(self, text: str) -> None",
+            "showEvent": "(self, event) -> None",
+            "size": "(self) -> str",
+            "sizeHint": "(self)",
+            "start": "(self) -> None",
+            "stop": "(self) -> None",
+            "tip": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Statistic": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.statistic",
+          "signature": "(title: str = '', value=None, precision: int = 0, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "clear_trend": "(self) -> None",
+            "set_prefix": "(self, text: str) -> None",
+            "set_suffix": "(self, text: str) -> None",
+            "set_title": "(self, title: str) -> None",
+            "set_trend": "(self, percent: float) -> None",
+            "set_value": "(self, value, precision: int = None) -> None",
+            "title": "(self) -> str",
+            "value": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Steps": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.steps",
+          "signature": "(orientation=<Orientation.Horizontal: 1>, parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_step": "(self, title: str, description: str = '', status: str = None) -> None",
+            "clear_status": "(self, index: int) -> None",
+            "current": "(self) -> int",
+            "orientation": "(self)",
+            "paintEvent": "(self, event) -> None",
+            "set_current": "(self, index: int) -> None",
+            "set_fonts": "(self, title_size: int = None, desc_size: int = None) -> None",
+            "set_link": "(self, width: float = 2.0, style=<PenStyle.SolidLine: 1>) -> None",
+            "set_node": "(self, radius: int) -> None",
+            "set_size": "(self, size: str) -> None",
+            "set_status": "(self, index: int, status: str) -> None",
+            "set_steps": "(self, items) -> None",
+            "sizeHint": "(self)",
+            "size_name": "(self) -> str",
+            "status_of": "(self, index: int) -> str",
+            "steps": "(self) -> list"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Switch": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.switch",
+          "signature": "(checked: bool = False, size: str = 'md', parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QAbstractButton"
+          ],
+          "methods": {
+            "paintEvent": "(self, event)",
+            "sizeHint": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Table": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.table",
+          "signature": "(rows: int = 0, columns: int = 0, sortable: bool = True, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QTableWidget"
+          ],
+          "methods": {
+            "column_alignment": "(self, column: int) -> str",
+            "empty_text": "(self) -> str",
+            "eventFilter": "(self, watched, event) -> bool",
+            "resizeEvent": "(self, event) -> None",
+            "row_height": "(self) -> int",
+            "set_column_alignment": "(self, column: int, align: str) -> None",
+            "set_compact": "(self, compact: bool) -> None",
+            "set_data": "(self, headers, rows) -> None",
+            "set_empty_text": "(self, text: str) -> None",
+            "set_row_height": "(self, height: int) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Tabs": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.tabs",
+          "signature": "(variant: str = 'line', parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QTabWidget"
+          ],
+          "methods": {
+            "set_variant": "(self, variant: str) -> None",
+            "variant": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "TextArea": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.text_area",
+          "signature": "(placeholder: str = '', auto_height: bool = False, min_rows: int = 3, max_rows: int = 8, max_length: int = None, show_count: bool = False, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QTextEdit"
+          ],
+          "methods": {
+            "changeEvent": "(self, event) -> None",
+            "count": "(self) -> int",
+            "max_length": "(self)",
+            "resizeEvent": "(self, event)",
+            "set_auto_height": "(self, on: bool, min_rows: int = None, max_rows: int = None) -> None",
+            "set_max_length": "(self, max_length) -> None",
+            "set_rows": "(self, rows: int) -> None",
+            "showEvent": "(self, event) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "TimePicker": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.time_picker",
+          "signature": "(time: PySide6.QtCore.QTime = None, size: str = 'md', stepper: bool = True, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.components._mixin.SizeMixin",
+            "PySide6.QtWidgets.QTimeEdit"
+          ],
+          "methods": {
+            "set_time_str": "(self, text: str) -> bool",
+            "time_str": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Timeline": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.timeline",
+          "signature": "(pending: str = None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_item": "(self, text: str, time: str = '', color: str = None, icon: PySide6.QtGui.QIcon = None) -> None",
+            "clear": "(self) -> None",
+            "items": "(self)",
+            "minimumSizeHint": "(self) -> PySide6.QtCore.QSize",
+            "paintEvent": "(self, event) -> None",
+            "pending": "(self)",
+            "set_axis_side": "(self, side: str) -> None",
+            "set_dot": "(self, radius: int) -> None",
+            "set_fonts": "(self, title_size: int = None, time_size: int = None) -> None",
+            "set_line": "(self, width: float = 1.0, style=<PenStyle.SolidLine: 1>) -> None",
+            "set_pending": "(self, text: str = None) -> None",
+            "set_row_spacing": "(self, px: int) -> None",
+            "sizeHint": "(self) -> PySide6.QtCore.QSize"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Tour": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.tour",
+          "signature": "(parent: PySide6.QtWidgets.QWidget)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_step": "(self, target: PySide6.QtWidgets.QWidget, title: str, content: str) -> None",
+            "bubble": "(self) -> InstructionX_UIKit.components.tour._TourBubble",
+            "clear_steps": "(self) -> None",
+            "current": "(self) -> int",
+            "eventFilter": "(self, watched, event) -> bool",
+            "is_running": "(self) -> bool",
+            "keyPressEvent": "(self, event) -> None",
+            "mousePressEvent": "(self, event) -> None",
+            "next": "(self) -> None",
+            "paintEvent": "(self, event) -> None",
+            "prev": "(self) -> None",
+            "skip": "(self) -> None",
+            "start": "(self, index: int = 0) -> None",
+            "stop": "(self) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged",
+            "finished",
+            "skipped"
+          ]
+        }
+      },
+      "Transfer": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.transfer",
+          "signature": "(items=(), source_title: str = '源列表', target_title: str = '目标列表', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "set_items": "(self, items, emit: bool = True) -> None",
+            "set_target_items": "(self, items) -> None",
+            "set_titles": "(self, source_title: str, target_title: str) -> None",
+            "source_items": "(self) -> list",
+            "target_items": "(self) -> list"
+          },
+          "properties": [],
+          "signals": [
+            "changed"
+          ]
+        }
+      },
+      "Tree": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.tree",
+          "signature": "(checkable: bool = False, indent_lines: bool = True, row_height: int = 28, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QTreeWidget"
+          ],
+          "methods": {
+            "add_item": "(self, text: str, parent: PySide6.QtWidgets.QTreeWidgetItem = None, children=None) -> PySide6.QtWidgets.QTreeWidgetItem",
+            "collapse_all": "(self) -> None",
+            "eventFilter": "(self, watched, event) -> bool",
+            "expand_all": "(self) -> None",
+            "is_checkable": "(self) -> bool",
+            "row_height": "(self) -> int",
+            "set_checkable": "(self, checkable: bool) -> None",
+            "set_data": "(self, items) -> None",
+            "set_indent_lines": "(self, show: bool) -> None",
+            "set_row_height": "(self, height: int) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "UploadWidget": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.components.upload",
+          "signature": "(hint: str = '拖拽文件到此处，或点击选择文件', button_text: str = '选择文件', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_files": "(self, paths) -> None",
+            "clear": "(self) -> None",
+            "files": "(self) -> list",
+            "remove_file": "(self, path: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "filesChanged"
+          ]
+        }
+      },
+      "extract_value": {
+        "kind": "function",
+        "signature": "(widget)"
+      },
+      "set_tooltip": {
+        "kind": "function",
+        "signature": "(widget: PySide6.QtWidgets.QWidget, text: str, title: str = None, max_chars: int = 80) -> PySide6.QtWidgets.QWidget"
+      }
+    },
+    "InstructionX_UIKit.layouts": {
+      "CardGrid": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.card_grid",
+          "signature": "(items=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)",
+            "set_items": "(self, items)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "CenteredContainer": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.centered_container",
+          "signature": "(title='', subtitle='', actions=(), cards=None, note='', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ChatConversation": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.chat_conversation",
+          "signature": "(messages=None, show_input: bool = True, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "actions_always_visible": "(self) -> bool",
+            "add_message": "(self, role: str, content: str = '', info: str = None) -> int",
+            "append_to_message": "(self, index: int, chunk: str) -> None",
+            "clear_messages": "(self) -> None",
+            "eventFilter": "(self, watched, event)",
+            "finish_message": "(self, index: int) -> None",
+            "messages": "(self) -> list",
+            "resizeEvent": "(self, event)",
+            "set_actions_always_visible": "(self, visible: bool) -> None",
+            "set_message_info": "(self, index: int, text: str) -> None",
+            "set_message_stats": "(self, index: int, tokens: int = None, elapsed: float = None, speed: float = None) -> None",
+            "set_messages": "(self, messages) -> None",
+            "update_message": "(self, index: int, content: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "continueRequested",
+            "messageDeleted",
+            "messageEdited",
+            "messageSubmitted",
+            "regenerateRequested"
+          ]
+        }
+      },
+      "DashboardGrid": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.dashboard_grid",
+          "signature": "(cards=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)",
+            "set_cards": "(self, cards)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "HeroIllustration": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.hero_section",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "HeroSection": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.hero_section",
+          "signature": "(kicker='', title='', subtitle='', primary_text='', secondary_text='', hint='', illustration=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "HolyGrail": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.holy_grail",
+          "signature": "(title='', nav_items=(), header_actions=(), footer_note='', status='', center=None, side=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)",
+            "set_center": "(self, widget)",
+            "set_side": "(self, widget)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "MasterDetail": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.master_detail",
+          "signature": "(items=None, title='', actions=(), parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)",
+            "set_items": "(self, items)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "MediaLeftRight": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.media_left_right",
+          "signature": "(sections=None, link_text='', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "MediaSection": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.media_left_right",
+          "signature": "(title, body, chip_key, link_text='', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "set_horizontal": "(self, horizontal, media_left=True)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SidebarLayout": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.sidebar_layout",
+          "signature": "(brand='', nav_items=(), content=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)",
+            "set_content": "(self, widget)",
+            "toggle_sidebar": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SingleColumn": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.single_column",
+          "signature": "(kicker='', title='', subtitle='', cover_key=None, paragraphs=(), quote='', actions=(), parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SplitPanel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.split_panel",
+          "signature": "(nav_items=(), list_items=(), content=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)",
+            "set_content": "(self, widget)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "TokenColorChip": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.helpers",
+          "signature": "(color_key='color.primary', radius_key='radius.md', parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "TopNavBar": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.top_nav_bar",
+          "signature": "(brand='', menu_items=(), search_placeholder='', user_text='', title='', subtitle='', cards=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "resizeEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Waterfall": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.layouts.waterfall",
+          "signature": "(items=None, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "column_cards": "(self)",
+            "resizeEvent": "(self, event)",
+            "set_items": "(self, items)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "apply_token_font": {
+        "kind": "function",
+        "signature": "(widget, size_key='font.md', weight_key='font.weight.regular')"
+      },
+      "content_card": {
+        "kind": "function",
+        "signature": "(title, desc, chip_key='color.primary.subtle', *, chip_radius_key='radius.md', chip_fixed_height=None, chip_min_height=None, chip_expand=False, margins=None, spacing=None, add_stretch=True)"
+      },
+      "create_card_grid": {
+        "kind": "function",
+        "signature": "(items=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_centered_container": {
+        "kind": "function",
+        "signature": "(title='', subtitle='', actions=(), cards=None, note='', parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_chat_conversation": {
+        "kind": "function",
+        "signature": "(messages=None, show_input: bool = True, parent=None) -> InstructionX_UIKit.layouts.chat_conversation.ChatConversation"
+      },
+      "create_dashboard_grid": {
+        "kind": "function",
+        "signature": "(cards=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_hero_section": {
+        "kind": "function",
+        "signature": "(kicker='', title='', subtitle='', primary_text='', secondary_text='', hint='', illustration=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_holy_grail": {
+        "kind": "function",
+        "signature": "(title='', nav_items=(), header_actions=(), footer_note='', status='', center=None, side=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_master_detail": {
+        "kind": "function",
+        "signature": "(items=None, title='', actions=(), parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_media_left_right": {
+        "kind": "function",
+        "signature": "(sections=None, link_text='', parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_sidebar_layout": {
+        "kind": "function",
+        "signature": "(brand='', nav_items=(), content=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_single_column": {
+        "kind": "function",
+        "signature": "(kicker='', title='', subtitle='', cover_key=None, paragraphs=(), quote='', actions=(), parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_split_panel": {
+        "kind": "function",
+        "signature": "(nav_items=(), list_items=(), content=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_top_nav_bar": {
+        "kind": "function",
+        "signature": "(brand='', menu_items=(), search_placeholder='', user_text='', title='', subtitle='', cards=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "create_waterfall": {
+        "kind": "function",
+        "signature": "(items=None, parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "empty_placeholder": {
+        "kind": "function",
+        "signature": "(text='在此放置内容', parent=None) -> PySide6.QtWidgets.QWidget"
+      },
+      "titled_card": {
+        "kind": "function",
+        "signature": "(title)"
+      }
+    },
+    "InstructionX_UIKit.anim": {
+      "BouncingDots": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(count=3, diameter=8, amplitude=6, period=600, interval=16, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "start": "(self)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "CardTilt": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(content=None, max_angle=10.0, persp=700.0, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "contentWidget": "(self)",
+            "leaveEvent": "(self, event)",
+            "mouseMoveEvent": "(self, event)",
+            "paintEvent": "(self, _event)",
+            "resizeEvent": "(self, event)",
+            "setContent": "(self, widget: PySide6.QtWidgets.QWidget)",
+            "tilt": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "CheckDraw": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(size=28, duration=None, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "progress": "(self) -> float",
+            "reset": "(self)",
+            "setProgress": "(self, value: float)",
+            "start": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "CoverFlow": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(items=(), persp=460.0, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "count": "(self) -> int",
+            "currentIndex": "(self) -> int",
+            "keyPressEvent": "(self, event)",
+            "mouseReleaseEvent": "(self, event)",
+            "next": "(self)",
+            "paintEvent": "(self, _event)",
+            "prev": "(self)",
+            "setItems": "(self, items)",
+            "slideTo": "(self, index: int, duration=None)"
+          },
+          "properties": [],
+          "signals": [
+            "currentChanged"
+          ]
+        }
+      },
+      "CubeRotator": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(front='正面', side='侧面', persp=520.0, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "face": "(self) -> int",
+            "paintEvent": "(self, _event)",
+            "resizeEvent": "(self, event)",
+            "rotate": "(self, duration=None)",
+            "setFrontWidget": "(self, widget: PySide6.QtWidgets.QWidget)",
+            "setSideWidget": "(self, widget: PySide6.QtWidgets.QWidget)",
+            "startAuto": "(self, interval=2400)",
+            "stopAuto": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "FlipCard": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(front='正面', back='背面', persp=640.0, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "flip": "(self, duration=None)",
+            "isFlipped": "(self) -> bool",
+            "mousePressEvent": "(self, event)",
+            "mouseReleaseEvent": "(self, event)",
+            "paintEvent": "(self, _event)",
+            "resizeEvent": "(self, event)",
+            "setBackWidget": "(self, widget: PySide6.QtWidgets.QWidget)",
+            "setFrontWidget": "(self, widget: PySide6.QtWidgets.QWidget)"
+          },
+          "properties": [],
+          "signals": [
+            "flipped"
+          ]
+        }
+      },
+      "FluidBackground": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(colors=None, blobs=3, fps=30, speed=1.0, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "sizeHint": "(self)",
+            "start": "(self)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "HorizontalScrollStrip": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(items=(), step=1.5, interval=30, autoplay=True, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QScrollArea"
+          ],
+          "methods": {
+            "addItem": "(self, item)",
+            "enterEvent": "(self, event)",
+            "items": "(self) -> int",
+            "leaveEvent": "(self, event)",
+            "start": "(self)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "LetterStaggerLabel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(text='', stagger=55, letter_duration=None, rise=12, interval=16, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "replay": "(self)",
+            "setText": "(self, text: str)",
+            "sizeHint": "(self)",
+            "start": "(self)",
+            "stop": "(self)",
+            "text": "(self) -> str"
+          },
+          "properties": [],
+          "signals": [
+            "finished"
+          ]
+        }
+      },
+      "LikeBurstButton": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(size=44, particle_count=10, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QAbstractButton"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)"
+          },
+          "properties": [],
+          "signals": [
+            "likedChanged"
+          ]
+        }
+      },
+      "MagneticButton": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(text='', max_offset=8.0, magnet_range=96.0, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QAbstractButton"
+          ],
+          "methods": {
+            "eventFilter": "(self, obj, event)",
+            "leaveEvent": "(self, event)",
+            "minimumSizeHint": "(self)",
+            "mouseMoveEvent": "(self, event)",
+            "paintEvent": "(self, _event)",
+            "setText": "(self, text: str)",
+            "showEvent": "(self, event)",
+            "sizeHint": "(self)",
+            "text": "(self) -> str"
+          },
+          "properties": [
+            "offset"
+          ],
+          "signals": []
+        }
+      },
+      "MarqueeLabel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(text='', speed=1.6, gap=56, pause=900, interval=30, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "setText": "(self, text: str)",
+            "sizeHint": "(self)",
+            "start": "(self)",
+            "stop": "(self)",
+            "text": "(self) -> str"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "NumberRollLabel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(value=0.0, decimals=0, prefix='', suffix='', duration=None, easing=None, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QLabel"
+          ],
+          "methods": {
+            "reset": "(self, v: float = 0.0)",
+            "rollTo": "(self, target: float, duration=None, easing=None)",
+            "roll_to": "(self, target: float, duration=None, easing=None)",
+            "setValue": "(self, v: float)",
+            "value": "(self) -> float"
+          },
+          "properties": [],
+          "signals": [
+            "valueChanged"
+          ]
+        }
+      },
+      "ParallaxArea": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QScrollArea"
+          ],
+          "methods": {
+            "addLayer": "(self, widget, factor=0.5, height=None)",
+            "layers": "(self) -> int",
+            "resizeEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ProgressStriped": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(value=0.0, height=10, stripe=12, interval=40, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "animateTo": "(self, v: float, duration=None)",
+            "paintEvent": "(self, _event)",
+            "setValue": "(self, v: float)",
+            "start": "(self)",
+            "stop": "(self)",
+            "value": "(self) -> float"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ScrollProgressBar": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(area=None, height=4, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "attach": "(self, area: PySide6.QtWidgets.QScrollArea)",
+            "paintEvent": "(self, _event)",
+            "setValue": "(self, frac: float)",
+            "value": "(self) -> float"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ScrollReveal": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(content=None, threshold=0.85, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QScrollArea"
+          ],
+          "methods": {
+            "refresh": "(self)",
+            "resizeEvent": "(self, event)",
+            "setContent": "(self, content: PySide6.QtWidgets.QWidget)",
+            "showEvent": "(self, event)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ScrollStoryArea": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QScrollArea"
+          ],
+          "methods": {
+            "activeIndex": "(self) -> int",
+            "addStep": "(self, title: str, text: str) -> PySide6.QtWidgets.QFrame",
+            "progress": "(self) -> float",
+            "resizeEvent": "(self, event)",
+            "showEvent": "(self, event)",
+            "stepCount": "(self) -> int"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Shimmer": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(period=None, band=0.4, overlay=False, interval=33, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "sizeHint": "(self)",
+            "start": "(self)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SkeletonShimmer": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(blocks=None, period=1400, interval=33, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "paintEvent": "(self, _event)",
+            "sizeHint": "(self)",
+            "start": "(self)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SpinnerArc": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(size=32, line_width=None, speed=10.0, interval=16, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "isRunning": "(self) -> bool",
+            "paintEvent": "(self, _event)",
+            "start": "(self)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "StickyHeader": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QScrollArea"
+          ],
+          "methods": {
+            "headerWidget": "(self)",
+            "resizeEvent": "(self, event)",
+            "setBody": "(self, body: PySide6.QtWidgets.QWidget, cover_height=0)",
+            "setHeaderWidget": "(self, widget: PySide6.QtWidgets.QWidget)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "TextDecodeLabel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(text='', step=45, span=4, interval=30, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QLabel"
+          ],
+          "methods": {
+            "fullText": "(self) -> str",
+            "setText": "(self, text: str)",
+            "start": "(self, text=None)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": [
+            "finished"
+          ]
+        }
+      },
+      "TypewriterLabel": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.anim.painted",
+          "signature": "(text='', interval=60, cursor=True, parent=None)",
+          "bases": [
+            "InstructionX_UIKit.anim.painted._HiddenPauseMixin",
+            "PySide6.QtWidgets.QLabel"
+          ],
+          "methods": {
+            "fullText": "(self) -> str",
+            "setInterval": "(self, ms: int)",
+            "setText": "(self, text: str)",
+            "start": "(self, text=None)",
+            "stop": "(self)"
+          },
+          "properties": [],
+          "signals": [
+            "finished"
+          ]
+        }
+      },
+      "badge_pop": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "blur_in": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "bounce": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "breathing": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "button_morph_loading": {
+        "kind": "function",
+        "signature": "(button, **opts)"
+      },
+      "clear_ripple": {
+        "kind": "function",
+        "signature": "(target)"
+      },
+      "container_morph": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "cross_fade": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "fade_in": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "fade_out": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "flash_highlight": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "float_loop": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "gradient_flow": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "gradient_text_flow": {
+        "kind": "function",
+        "signature": "(label, **opts)"
+      },
+      "hover_lift": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "mask_reveal": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "page_transition": {
+        "kind": "function",
+        "signature": "(stacked, index, kind='fade', **opts)"
+      },
+      "pulse": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "pulse_glow": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "ripple": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "shake": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "shared_element": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "slide_in": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "slide_transition": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "spring_pop": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "stagger_in": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "swing": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      },
+      "switch_toggle": {
+        "kind": "function",
+        "signature": "(switch, **opts)"
+      },
+      "zoom_in": {
+        "kind": "function",
+        "signature": "(target, **opts)"
+      }
+    },
+    "InstructionX_UIKit.charts": {
+      "AxisModel": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.axes",
+          "signature": "(opt: dict = None, default_type: str = 'value')",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "band_width": "(self, start: float, end: float) -> float",
+            "category_index": "(self, value) -> int",
+            "invert": "(self, px: float, start: float, end: float)",
+            "label_font": "(self) -> PySide6.QtGui.QFont",
+            "local_index": "(self, value) -> int",
+            "map": "(self, value, start: float, end: float, *, local: bool = False) -> float",
+            "set_extent": "(self, data_min: float = None, data_max: float = None, segments: int = 5) -> None",
+            "ticks": "(self) -> list",
+            "window_offset": "(self) -> int"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "COMPONENT_REGISTRY": {
+        "kind": "dict"
+      },
+      "CalendarCoord": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.axes",
+          "signature": "(chart=None, option: dict = None)",
+          "bases": [
+            "InstructionX_UIKit.charts.axes.Coord"
+          ],
+          "methods": {
+            "cell_rect": "(self, day) -> PySide6.QtCore.QRectF",
+            "cell_size": "(self) -> float",
+            "date_at": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "map_point": "(self, x, y=None) -> PySide6.QtCore.QPointF",
+            "paint_axes": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "paint_tooltip_marker": "(self, p: PySide6.QtGui.QPainter, pos: PySide6.QtCore.QPointF) -> None",
+            "weeks": "(self) -> int"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ChartAnimation": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(on_update=None, parent: PySide6.QtCore.QObject = None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "is_running": "(self) -> bool",
+            "set_progress": "(self, v: float) -> None",
+            "start": "(self) -> None",
+            "stop": "(self) -> None"
+          },
+          "properties": [
+            "t"
+          ],
+          "signals": []
+        }
+      },
+      "ChartWidget": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(parent: PySide6.QtWidgets.QWidget = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_component": "(self, comp) -> None",
+            "benchmark": "(self, frames: int = 8, force_layout: bool = True) -> dict",
+            "color_for_series": "(self, series) -> PySide6.QtGui.QColor",
+            "coord_for": "(self, series_opt: dict = None)",
+            "gpu_claims": "(self, renderer) -> bool",
+            "invalidate_all_caches": "(self) -> None",
+            "invalidate_layout": "(self) -> None",
+            "invalidate_series_layer": "(self) -> None",
+            "invalidate_static_layer": "(self) -> None",
+            "is_series_visible": "(self, name) -> bool",
+            "leaveEvent": "(self, event) -> None",
+            "mouseMoveEvent": "(self, event) -> None",
+            "mousePressEvent": "(self, event) -> None",
+            "mouseReleaseEvent": "(self, event) -> None",
+            "option": "(self) -> dict",
+            "overload_limited": "(self) -> bool",
+            "paintEvent": "(self, event) -> None",
+            "palette": "(self) -> list",
+            "primary_coord": "(self)",
+            "resizeEvent": "(self, event) -> None",
+            "set_gpu_owner": "(self, renderers) -> None",
+            "set_option": "(self, option: dict) -> None",
+            "set_series_visible": "(self, name, visible: bool = None) -> None",
+            "set_stream_data": "(self, values, series=0) -> bool",
+            "showEvent": "(self, event) -> None",
+            "static_layer_valid": "(self, p: PySide6.QtGui.QPainter = None) -> bool",
+            "stream": "(self, series=0, window: int = 20000, interval: float = 0.011111111111111112, auto_scale: bool = True)",
+            "update": "(self, *args) -> None",
+            "update_option": "(self, option: dict) -> None"
+          },
+          "properties": [
+            "components",
+            "coords",
+            "series_renderers"
+          ],
+          "signals": []
+        }
+      },
+      "Coord": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.axes",
+          "signature": "(chart=None, option: dict = None)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "invert_x": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "map_point": "(self, x, y=None) -> PySide6.QtCore.QPointF",
+            "paint_axes": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "paint_tooltip_marker": "(self, p: PySide6.QtGui.QPainter, pos: PySide6.QtCore.QPointF) -> None",
+            "set_series": "(self, series_opts: list) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "GridCoord": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.axes",
+          "signature": "(chart=None, option: dict = None)",
+          "bases": [
+            "InstructionX_UIKit.charts.axes.Coord"
+          ],
+          "methods": {
+            "invert_x": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "map_point": "(self, x, y=None) -> PySide6.QtCore.QPointF",
+            "paint_axes": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "paint_tooltip_marker": "(self, p: PySide6.QtGui.QPainter, pos: PySide6.QtCore.QPointF) -> None",
+            "set_series": "(self, series_opts: list) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Legend": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(chart: 'ChartWidget', opt: dict = None)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "hit_test": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "paint": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "preferred_size": "(self, avail_w: float, avail_h: float)",
+            "set_items": "(self, items: list) -> None",
+            "set_option": "(self, opt: dict) -> None",
+            "toggle": "(self, name: str) -> None"
+          },
+          "properties": [
+            "orient",
+            "shown"
+          ],
+          "signals": []
+        }
+      },
+      "PolarCoord": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.axes",
+          "signature": "(chart=None, option: dict = None)",
+          "bases": [
+            "InstructionX_UIKit.charts.axes.Coord"
+          ],
+          "methods": {
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "map_point": "(self, x, y=None) -> PySide6.QtCore.QPointF",
+            "paint_axes": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "paint_tooltip_marker": "(self, p: PySide6.QtGui.QPainter, pos: PySide6.QtCore.QPointF) -> None",
+            "set_series": "(self, series_opts: list) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SERIES_REGISTRY": {
+        "kind": "dict"
+      },
+      "SeriesRenderer": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(chart: 'ChartWidget', opt: dict)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "color": "(self) -> PySide6.QtGui.QColor",
+            "data": "(self) -> list",
+            "data_view": "(self)",
+            "hit_test": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "paint": "(self, p: PySide6.QtGui.QPainter, anim_t: float) -> None",
+            "sampled_entries": "(self, data_length: int, viewport_px)",
+            "value_at_index": "(self, index: int)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SimpleLineSeriesRenderer": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(chart, opt)",
+          "bases": [
+            "InstructionX_UIKit.charts.core.SeriesRenderer"
+          ],
+          "methods": {
+            "hit_test": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "paint": "(self, p: PySide6.QtGui.QPainter, anim_t: float) -> None",
+            "value_at_index": "(self, index: int)"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SingleAxisCoord": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.axes",
+          "signature": "(chart=None, option: dict = None)",
+          "bases": [
+            "InstructionX_UIKit.charts.axes.Coord"
+          ],
+          "methods": {
+            "invert_x": "(self, pos: PySide6.QtCore.QPointF)",
+            "layout": "(self, rect: PySide6.QtCore.QRectF) -> None",
+            "map_point": "(self, x, y=None) -> PySide6.QtCore.QPointF",
+            "paint_axes": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "paint_tooltip_marker": "(self, p: PySide6.QtGui.QPainter, pos: PySide6.QtCore.QPointF) -> None",
+            "set_series": "(self, series_opts: list) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "Title": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(opt: dict = None)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "height": "(self) -> float",
+            "paint": "(self, p: PySide6.QtGui.QPainter, rect: PySide6.QtCore.QRectF) -> None",
+            "set_option": "(self, opt: dict) -> None"
+          },
+          "properties": [
+            "subtext",
+            "text"
+          ],
+          "signals": []
+        }
+      },
+      "Tooltip": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.charts.core",
+          "signature": "(chart: 'ChartWidget', opt: dict = None)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "hide": "(self) -> None",
+            "paint": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "set_option": "(self, opt: dict) -> None",
+            "show_at": "(self, pos: PySide6.QtCore.QPointF, lines: list, marker_pos: PySide6.QtCore.QPointF = None) -> None"
+          },
+          "properties": [
+            "active",
+            "shown",
+            "trigger"
+          ],
+          "signals": []
+        }
+      },
+      "chart_font": {
+        "kind": "function",
+        "signature": "(px: int = None, weight: int = None) -> PySide6.QtGui.QFont"
+      },
+      "default_palette": {
+        "kind": "function",
+        "signature": "() -> list"
+      },
+      "format_value": {
+        "kind": "function",
+        "signature": "(v) -> str"
+      },
+      "nice_ticks": {
+        "kind": "function",
+        "signature": "(vmin: float, vmax: float, segments: int = 5)"
+      },
+      "parse_data_point": {
+        "kind": "function",
+        "signature": "(item, index: int = 0)"
+      },
+      "register_component": {
+        "kind": "function",
+        "signature": "(name: str, cls) -> None"
+      },
+      "register_series": {
+        "kind": "function",
+        "signature": "(type_name: str, cls) -> None"
+      }
+    },
+    "InstructionX_UIKit.blueprint": {
+      "BlueprintCanvas": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.canvas",
+          "signature": "(graph: InstructionX_UIKit.blueprint.model.BlueprintGraph, parent=None, owner: str = None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "add_node": "(self, node: InstructionX_UIKit.blueprint.model.BlueprintNode, scene_pos: PySide6.QtCore.QPointF = None) -> InstructionX_UIKit.blueprint.model.BlueprintNode",
+            "add_node_at": "(self, type_name: str, scene_pos: PySide6.QtCore.QPointF) -> InstructionX_UIKit.blueprint.model.BlueprintNode",
+            "center_on": "(self, node_id: str) -> None",
+            "clear_selection": "(self) -> None",
+            "delete_selection": "(self) -> None",
+            "edge_widget": "(self, edge_id: str)",
+            "eventFilter": "(self, obj, event)",
+            "execution": "(self) -> InstructionX_UIKit.blueprint.execution.ExecutionController",
+            "fit_view": "(self) -> None",
+            "from_dict": "(self, data: dict) -> None",
+            "keyPressEvent": "(self, event) -> None",
+            "keyReleaseEvent": "(self, event) -> None",
+            "mouseMoveEvent": "(self, event) -> None",
+            "mousePressEvent": "(self, event) -> None",
+            "mouseReleaseEvent": "(self, event) -> None",
+            "node_widget": "(self, node_id: str)",
+            "paintEvent": "(self, _event) -> None",
+            "pin_scene_pos": "(self, node_id: str, pin_id: str, direction=None) -> PySide6.QtCore.QPointF",
+            "resizeEvent": "(self, event) -> None",
+            "scene_to_view": "(self, pt: PySide6.QtCore.QPointF) -> PySide6.QtCore.QPointF",
+            "select_nodes": "(self, node_ids, additive: bool = False) -> None",
+            "selected_edges": "(self) -> list",
+            "selected_nodes": "(self) -> list",
+            "set_zoom": "(self, z: float) -> None",
+            "to_dict": "(self) -> dict",
+            "toggle_node_selected": "(self, node_id: str) -> None",
+            "update": "(self, *args) -> None",
+            "view_pos_of_event": "(self, obj, event) -> PySide6.QtCore.QPointF",
+            "view_to_scene": "(self, pt: PySide6.QtCore.QPointF) -> PySide6.QtCore.QPointF",
+            "wheelEvent": "(self, event) -> None",
+            "zoom": "(self) -> float"
+          },
+          "properties": [],
+          "signals": [
+            "edge_created",
+            "edge_removed",
+            "node_moved",
+            "selection_changed"
+          ]
+        }
+      },
+      "BlueprintGraph": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.model",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "add_edge": "(self, from_node: str, from_pin: str, to_node: str, to_pin: str)",
+            "add_node": "(self, node: InstructionX_UIKit.blueprint.model.BlueprintNode) -> InstructionX_UIKit.blueprint.model.BlueprintNode",
+            "clear": "(self) -> None",
+            "edge": "(self, edge_id: str)",
+            "edges": "(self) -> list",
+            "edges_of": "(self, node_id: str) -> list",
+            "from_dict": "(data: dict) -> 'BlueprintGraph'",
+            "node": "(self, node_id: str)",
+            "nodes": "(self) -> list",
+            "remove_edge": "(self, edge_id: str) -> bool",
+            "remove_node": "(self, node_id: str) -> bool",
+            "to_dict": "(self) -> dict"
+          },
+          "properties": [],
+          "signals": [
+            "edge_added",
+            "edge_removed",
+            "node_added",
+            "node_removed"
+          ]
+        }
+      },
+      "BlueprintNode": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.model",
+          "signature": "(type_name: str, title: str, node_id: str = None, parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "add_input": "(self, pin_id: str, name: str = None, data_type: str = 'any', multi: bool = False) -> InstructionX_UIKit.blueprint.model.Pin",
+            "add_output": "(self, pin_id: str, name: str = None, data_type: str = 'any', multi: bool = False) -> InstructionX_UIKit.blueprint.model.Pin",
+            "from_dict": "(data: dict) -> 'BlueprintNode'",
+            "pin": "(self, pin_id: str, direction: 'PinDirection' = None)",
+            "set_elapsed_ms": "(self, value) -> None",
+            "set_properties": "(self, properties: dict) -> None",
+            "set_status": "(self, status: str) -> None",
+            "set_title": "(self, title: str) -> None",
+            "to_dict": "(self) -> dict"
+          },
+          "properties": [
+            "elapsed_ms",
+            "status"
+          ],
+          "signals": [
+            "changed",
+            "status_changed"
+          ]
+        }
+      },
+      "Edge": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.model",
+          "signature": "(id: str, from_node: str, from_pin: str, to_node: str, to_pin: str) -> None",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "from_dict": "(data: dict) -> 'Edge'",
+            "to_dict": "(self) -> dict"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "EdgeWidget": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.edge_widget",
+          "signature": "(canvas, edge, parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "advance_dash": "(self, step: float = 1.6) -> None",
+            "bounding_rect": "(self) -> PySide6.QtCore.QRectF",
+            "contains": "(self, scene_pt: PySide6.QtCore.QPointF, tol: float = 7.0) -> bool",
+            "draw": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "invalidate_color": "(self) -> None",
+            "path": "(self) -> PySide6.QtGui.QPainterPath",
+            "set_flowing": "(self, on: bool) -> None",
+            "source_pos": "(self) -> PySide6.QtCore.QPointF",
+            "target_pos": "(self) -> PySide6.QtCore.QPointF"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "ExecutionController": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.execution",
+          "signature": "(canvas, parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "fail": "(self, node_id: str, message: str = '') -> None",
+            "finish": "(self, node_id: str, elapsed_ms=None) -> None",
+            "path_edge_ids": "(self) -> list",
+            "reset": "(self) -> None",
+            "set_path": "(self, node_ids) -> None",
+            "start": "(self, node_id: str) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "finished",
+            "node_finished",
+            "node_started"
+          ]
+        }
+      },
+      "NodeContextMenu": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.menu",
+          "signature": "(node_id: str, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QMenu"
+          ],
+          "methods": {
+            "add_custom_action": "(self, text: str, callback) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "delete_requested",
+            "disconnect_requested",
+            "duplicate_requested",
+            "properties_requested",
+            "rename_requested"
+          ]
+        }
+      },
+      "NodeCreationMenu": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.menu",
+          "signature": "(parent=None, owner: str = None)",
+          "bases": [
+            "PySide6.QtWidgets.QDialog"
+          ],
+          "methods": {
+            "matching_types": "(self) -> list",
+            "popup_at": "(self, global_pos: PySide6.QtCore.QPoint, compatible=None) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "type_chosen"
+          ]
+        }
+      },
+      "NodeRegistry": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.registry",
+          "signature": "()",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "categories": "(self, owner: str = None) -> list",
+            "create": "(self, type_name: str, owner: str = None) -> InstructionX_UIKit.blueprint.model.BlueprintNode",
+            "instance": "() -> 'NodeRegistry'",
+            "register": "(self, spec: InstructionX_UIKit.blueprint.registry.NodeSpec, owner: str = None) -> InstructionX_UIKit.blueprint.registry.NodeSpec",
+            "search": "(self, keyword: str, owner: str = None) -> list",
+            "spec": "(self, type_name: str, owner: str = None)",
+            "specs": "(self, category: str = None, owner: str = None) -> list",
+            "unregister": "(self, type_name: str, owner: str = None) -> bool"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "NodeSpec": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.registry",
+          "signature": "(type_name: str, title: str, category: str, inputs: list = <factory>, outputs: list = <factory>, accent: str | None = None, body_builder: Callable | None = None, description: str = '', owner: str | None = None) -> None",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {},
+          "properties": [],
+          "signals": []
+        }
+      },
+      "NodeWidget": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.node_widget",
+          "signature": "(node: InstructionX_UIKit.blueprint.model.BlueprintNode, parent=None, owner: str = None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "accent_color": "(self) -> PySide6.QtGui.QColor",
+            "apply_view": "(self, scene_pos: PySide6.QtCore.QPointF, scale: float) -> None",
+            "badge_rect": "(self) -> PySide6.QtCore.QRectF",
+            "begin_gesture_proxy": "(self) -> None",
+            "cache_pixmap": "(self) -> 'QPixmap'",
+            "elapsed_text": "(self) -> str",
+            "end_gesture_proxy": "(self) -> None",
+            "is_selected": "(self) -> bool",
+            "paintEvent": "(self, _event) -> None",
+            "pin_logical_center": "(self, pin) -> PySide6.QtCore.QPointF",
+            "pin_widget": "(self, pin_id: str, direction=None)",
+            "refresh_theme": "(self) -> None",
+            "set_selected": "(self, on: bool) -> None",
+            "update": "(self, *args) -> None",
+            "uses_proxy": "(self) -> bool"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "PIN_COLORS": {
+        "kind": "dict"
+      },
+      "Pin": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.model",
+          "signature": "(id: str, name: str, direction: InstructionX_UIKit.blueprint.model.PinDirection, data_type: str = 'any', multi: bool = False) -> None",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "from_dict": "(data: dict) -> 'Pin'",
+            "to_dict": "(self) -> dict"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "PinDirection": {
+        "kind": "EnumType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.model",
+          "signature": "(*values)",
+          "bases": [
+            "enum.Enum"
+          ],
+          "methods": {},
+          "properties": [],
+          "signals": []
+        }
+      },
+      "PinHandle": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.node_widget",
+          "signature": "(node_widget: 'NodeWidget', pin)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "logical_center": "(self) -> PySide6.QtCore.QPointF",
+            "scene_center": "(self) -> PySide6.QtCore.QPointF"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "TempWire": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.blueprint.edge_widget",
+          "signature": "(start: PySide6.QtCore.QPointF, data_type: str = 'any', parent=None)",
+          "bases": [
+            "PySide6.QtCore.QObject"
+          ],
+          "methods": {
+            "draw": "(self, p: PySide6.QtGui.QPainter) -> None",
+            "set_end": "(self, scene_pt: PySide6.QtCore.QPointF) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "bezier_path": {
+        "kind": "function",
+        "signature": "(p1: PySide6.QtCore.QPointF, p2: PySide6.QtCore.QPointF) -> PySide6.QtGui.QPainterPath"
+      },
+      "format_elapsed": {
+        "kind": "function",
+        "signature": "(ms) -> str"
+      },
+      "pin_color": {
+        "kind": "function",
+        "signature": "(data_type: str) -> str"
+      },
+      "register_node_type": {
+        "kind": "function",
+        "signature": "(type_name: str, title: str, category: str, inputs=(), outputs=(), accent=None, body_builder=None, description: str = '', owner: str = None) -> InstructionX_UIKit.blueprint.registry.NodeSpec"
+      },
+      "register_pin_type": {
+        "kind": "function",
+        "signature": "(name: str, color: str) -> None"
+      },
+      "types_compatible": {
+        "kind": "function",
+        "signature": "(out_type: str, in_type: str) -> bool"
+      }
+    },
+    "InstructionX_UIKit.code_editor": {
+      "CodeEditor": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.editor",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "breakpoints": "(self) -> set",
+            "close_find_bar": "(self) -> None",
+            "completion_auto_trigger": "(self, language: str = None) -> bool",
+            "completion_document_symbols": "(self, language: str = None) -> bool",
+            "completion_enabled": "(self, language: str = None) -> bool",
+            "completion_popup": "(self) -> InstructionX_UIKit.code_editor.panels.CompletionPopup",
+            "completion_provider": "(self, language: str = None)",
+            "cursor_position": "(self) -> tuple",
+            "diagnostic_lines": "(self) -> dict",
+            "diagnostics": "(self) -> list",
+            "dual_line_label_provider": "(self)",
+            "editor_font": "(self) -> PySide6.QtGui.QFont",
+            "find_bar": "(self) -> InstructionX_UIKit.code_editor.panels.FindReplaceBar",
+            "find_count": "(self) -> tuple",
+            "find_next": "(self) -> None",
+            "find_prev": "(self) -> None",
+            "find_update": "(self) -> None",
+            "fold": "(self, line: int) -> None",
+            "fold_all": "(self) -> None",
+            "fold_points": "(self) -> dict",
+            "folded_lines": "(self) -> set",
+            "goto_line": "(self, line: int, column: int = 1) -> None",
+            "gutter": "(self) -> InstructionX_UIKit.code_editor.gutter.Gutter",
+            "highlight_engine": "(self)",
+            "hover_bubble": "(self) -> InstructionX_UIKit.code_editor.panels.HoverBubble",
+            "language": "(self) -> str",
+            "line_label_provider": "(self)",
+            "line_marker_provider": "(self)",
+            "line_number_mode": "(self) -> str",
+            "minimap": "(self) -> InstructionX_UIKit.code_editor.minimap.MiniMap",
+            "minimap_visible": "(self) -> bool",
+            "multi_selections": "(self) -> list",
+            "open_find_bar": "(self, replace: bool = False) -> None",
+            "paint_hook": "(self)",
+            "region_manager": "(self) -> InstructionX_UIKit.code_editor.regions.RegionManager",
+            "replace_all": "(self) -> None",
+            "replace_current": "(self) -> None",
+            "resizeEvent": "(self, event)",
+            "search_match_lines": "(self) -> list",
+            "select_next_occurrence": "(self) -> None",
+            "set_bracket_colorization": "(self, on: bool) -> None",
+            "set_completion_auto_trigger": "(self, on: bool, language: str = None) -> None",
+            "set_completion_document_symbols": "(self, on: bool, language: str = None) -> None",
+            "set_completion_enabled": "(self, on: bool, language: str = None) -> None",
+            "set_completion_provider": "(self, fn, language: str = None) -> None",
+            "set_diagnostics": "(self, items) -> None",
+            "set_dual_line_labels": "(self, fn) -> None",
+            "set_font_family": "(self, family: str) -> None",
+            "set_font_size": "(self, px: int) -> None",
+            "set_hover_provider": "(self, fn) -> None",
+            "set_indent_guides": "(self, on: bool) -> None",
+            "set_language": "(self, name: str) -> None",
+            "set_line_label_provider": "(self, fn) -> None",
+            "set_line_marker_provider": "(self, fn) -> None",
+            "set_line_numbers": "(self, mode: str) -> None",
+            "set_minimap_visible": "(self, on: bool) -> None",
+            "set_paint_hook": "(self, fn) -> None",
+            "set_readonly": "(self, on: bool) -> None",
+            "set_region_highlight": "(self, layer: str, ranges, color: str) -> None",
+            "set_shortcut": "(self, action: str, key_sequence: str) -> None",
+            "set_shortcuts_enabled": "(self, on: bool) -> None",
+            "set_tab_size": "(self, n: int) -> None",
+            "set_text": "(self, text: str) -> None",
+            "set_whitespace_visible": "(self, on: bool) -> None",
+            "set_word_wrap": "(self, on: bool) -> None",
+            "shortcut": "(self, action: str) -> str",
+            "shortcuts": "(self) -> dict",
+            "shortcuts_enabled": "(self) -> bool",
+            "tab_size": "(self) -> int",
+            "text": "(self) -> str",
+            "text_area": "(self) -> PySide6.QtWidgets.QPlainTextEdit",
+            "toggle_breakpoint": "(self, line: int) -> None",
+            "unfold": "(self, line: int) -> None",
+            "unfold_all": "(self) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "breakpoint_toggled",
+            "cursor_position_changed",
+            "language_changed",
+            "selection_changed",
+            "text_edited"
+          ]
+        }
+      },
+      "CompletionPopup": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.panels",
+          "signature": "(editor, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "count": "(self) -> int",
+            "current_insert_text": "(self)",
+            "handle_key": "(self, key: int) -> bool",
+            "popup_at": "(self, global_pos) -> None",
+            "set_items": "(self, items) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "item_chosen"
+          ]
+        }
+      },
+      "DIAGNOSTIC_SEVERITIES": {
+        "kind": "tuple"
+      },
+      "DiffEditor": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.diff_editor",
+          "signature": "(parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "auto_breakpoint": "(self) -> int",
+            "char_diff_enabled": "(self) -> bool",
+            "current_hunk": "(self) -> int",
+            "hunk_count": "(self) -> int",
+            "inline_dual_labels": "(self) -> list",
+            "inline_editor": "(self) -> InstructionX_UIKit.code_editor.editor.CodeEditor",
+            "inline_line_kinds": "(self) -> list",
+            "inline_line_labels": "(self) -> list",
+            "inline_prefixes": "(self) -> list",
+            "new_text": "(self) -> str",
+            "next_hunk": "(self) -> None",
+            "old_text": "(self) -> str",
+            "overview_ruler_visible": "(self) -> bool",
+            "prev_hunk": "(self) -> None",
+            "resizeEvent": "(self, event)",
+            "revert_enabled": "(self) -> bool",
+            "revert_hunk": "(self, index: int) -> bool",
+            "revert_slot": "(self) -> PySide6.QtWidgets.QWidget",
+            "set_auto_breakpoint": "(self, px: int) -> None",
+            "set_char_diff_enabled": "(self, on: bool) -> None",
+            "set_documents": "(self, old_text: str, new_text: str, language: str = 'plain', old_title: str = '原始', new_title: str = '修改后') -> None",
+            "set_overview_ruler_visible": "(self, on: bool) -> None",
+            "set_revert_enabled": "(self, on: bool) -> None",
+            "set_view_mode": "(self, mode: str) -> None",
+            "side_editors": "(self)",
+            "side_line_kinds": "(self)",
+            "side_line_labels": "(self)",
+            "view_mode": "(self) -> str"
+          },
+          "properties": [],
+          "signals": [
+            "hunk_changed",
+            "hunk_reverted"
+          ]
+        }
+      },
+      "FindReplaceBar": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.panels",
+          "signature": "(editor, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "keyPressEvent": "(self, event)",
+            "open": "(self, replace: bool = False, seed: str = '') -> None",
+            "options": "(self) -> dict",
+            "pattern": "(self) -> str",
+            "replacement": "(self) -> str",
+            "set_count": "(self, current: int, total: int) -> None"
+          },
+          "properties": [],
+          "signals": [
+            "close_requested"
+          ]
+        }
+      },
+      "Gutter": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.gutter",
+          "signature": "(editor, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "desired_width": "(self) -> int",
+            "leaveEvent": "(self, event)",
+            "mouseMoveEvent": "(self, event)",
+            "mousePressEvent": "(self, event)",
+            "paintEvent": "(self, event)",
+            "refresh": "(self) -> None",
+            "sizeHint": "(self)"
+          },
+          "properties": [],
+          "signals": [
+            "breakpoint_clicked",
+            "fold_clicked"
+          ]
+        }
+      },
+      "HighlightEngine": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.highlight",
+          "signature": "(document, language='plain', rules=(), palette=None, parent=None)",
+          "bases": [
+            "PySide6.QtGui.QSyntaxHighlighter"
+          ],
+          "methods": {
+            "highlightBlock": "(self, text: str) -> None",
+            "set_palette": "(self, palette: dict) -> None"
+          },
+          "properties": [
+            "language",
+            "palette",
+            "rules",
+            "scopes"
+          ],
+          "signals": []
+        }
+      },
+      "HighlightRule": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.highlight",
+          "signature": "(pattern, scope, end_pattern=None, state=None)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {},
+          "properties": [
+            "is_multiline"
+          ],
+          "signals": []
+        }
+      },
+      "HoverBubble": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.panels",
+          "signature": "(editor, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QFrame"
+          ],
+          "methods": {
+            "show_at": "(self, global_pos, html: str) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "MiniMap": {
+        "kind": "ObjectType",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.minimap",
+          "signature": "(editor, parent=None)",
+          "bases": [
+            "PySide6.QtWidgets.QWidget"
+          ],
+          "methods": {
+            "mouseMoveEvent": "(self, event)",
+            "mousePressEvent": "(self, event)",
+            "mouseReleaseEvent": "(self, event)",
+            "paintEvent": "(self, event)",
+            "schedule_refresh": "(self) -> None"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "RegionManager": {
+        "kind": "type",
+        "class": {
+          "module": "InstructionX_UIKit.code_editor.regions",
+          "signature": "(text_area)",
+          "bases": [
+            "builtins.object"
+          ],
+          "methods": {
+            "clear_all": "(self) -> None",
+            "clear_layer": "(self, layer: str) -> None",
+            "diagnostic_lines": "(self) -> dict",
+            "diagnostics": "(self) -> list",
+            "rebuild": "(self) -> None",
+            "refresh_theme": "(self) -> None",
+            "set_bracket_pair": "(self, ranges) -> None",
+            "set_current_line": "(self, position: int) -> None",
+            "set_diagnostics": "(self, items) -> None",
+            "set_multi_selections": "(self, ranges) -> None",
+            "set_region_formats": "(self, layer: str, items) -> None",
+            "set_region_highlight": "(self, layer: str, ranges, color: str) -> None",
+            "set_search_matches": "(self, ranges, current=None) -> None",
+            "set_selection": "(self, start: int, end: int) -> None",
+            "set_word_occurrences": "(self, ranges) -> None",
+            "severity_color": "(severity: str) -> PySide6.QtGui.QColor",
+            "total_selections": "(self) -> int"
+          },
+          "properties": [],
+          "signals": []
+        }
+      },
+      "SEVERITY_COLORS": {
+        "kind": "dict"
+      },
+      "SYNTAX_DARK": {
+        "kind": "dict"
+      },
+      "SYNTAX_LIGHT": {
+        "kind": "dict"
+      },
+      "completion_languages": {
+        "kind": "function",
+        "signature": "() -> list"
+      },
+      "completion_provider_for": {
+        "kind": "function",
+        "signature": "(language: str)"
+      },
+      "create_engine": {
+        "kind": "function",
+        "signature": "(document, language: str)"
+      },
+      "language_for_file": {
+        "kind": "function",
+        "signature": "(filename: str) -> str"
+      },
+      "register_completion": {
+        "kind": "function",
+        "signature": "(language: str, provider) -> None"
+      },
+      "register_language": {
+        "kind": "function",
+        "signature": "(name: str, engine_factory, extensions) -> None"
+      },
+      "registered_languages": {
+        "kind": "function",
+        "signature": "() -> list"
+      },
+      "syntax_palette": {
+        "kind": "function",
+        "signature": "(mode: str = None) -> dict"
+      },
+      "unregister_completion": {
+        "kind": "function",
+        "signature": "(language: str) -> None"
+      },
+      "unregister_language": {
+        "kind": "function",
+        "signature": "(name: str) -> None"
+      }
+    }
+  }
+}

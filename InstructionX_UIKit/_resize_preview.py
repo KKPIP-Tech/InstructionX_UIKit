@@ -35,6 +35,18 @@ class ResizePreview:
         self._timer.start()
         return True
 
+    def capture(self, viewport, bounds):
+        """软件视口实时重画新布局，原生交换链则在调整尺寸前保留最后一帧。"""
+        if getattr(viewport, "_paint_on_grab", False):
+            # QWidget.grab() 会立即按所有者的新尺寸绘制。若还用旧的目标矩形，
+            # 缩小时右侧和底部有未填充像素，放大时则会截去一部分内容。
+            viewport.setGeometry(bounds)
+            frame = viewport.grab()
+        else:
+            frame = viewport.grab()
+            viewport.setGeometry(bounds)
+        return self.begin(frame)
+
     def touch(self):
         if self._active:
             self._timer.start()

@@ -9,24 +9,24 @@
 - **补齐 sm / md / lg 尺寸档**：此前只有 ``star_size`` 一个裸像素参数，
   组件高度恒为 20px，与同行的 ``LineEdit``（22 / 28 / 34）中心对不齐。
   现接入 :class:`~InstructionX_UIKit.components._mixin.SizeMixin`，
-  星径按档位取 ``space.4 / 5 / 6``（16 / 20 / 24），控件高度恒等于
-  ``theme._INPUT_HEIGHTS``，同行控件垂直居中且声明档位 == 实际高度。
-- **空星对比度达标**：空星原用 ``text.disabled``（亮 2.04:1 / 暗 2.52:1，
-  低于契约 §5 对装饰性元素的 3:1 下限），改用 ``text.tertiary``
-  （亮 3.41:1 / 暗 4.14:1）；禁用态仍用 ``text.disabled``（禁用态豁免）。
+  星径按档位取 ``space.4 / 5 / 6``（16 / 20 / 24）。触控档扩大每颗星的
+  命中区，星形本身保持大号尺寸。
+- 空星使用 ``text.tertiary``，与基础底色的对比度应满足契约 §5。
 - 星间距由裸数字 4 改为 ``T("space.1")``。
 """
 
 import math
 
-from PySide6.QtCore import Qt, QVariantAnimation, QSize
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPolygonF
-from PySide6.QtCore import QPointF, Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import (
+    QAccessible, QAccessibleValueChangeEvent, QColor, QPainter, QPainterPath, QPolygonF,
+)
+from PySide6.QtWidgets import QDoubleSpinBox, QWidget
 
+from ..i18n import bind_default, bind_text, default_text
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
-from ..tokens import DURATION, EASING, TokenState
-from ._mixin import SizeMixin
+from ..tokens import DENSITY_PROFILES, DURATION, EASING, TokenState
+from ._mixin import QWIDGETSIZE_MAX, SizeMixin
 
 __all__ = ["Rating"]
 
@@ -46,6 +46,51 @@ def _star_polygon(cx: float, cy: float, r: float) -> QPolygonF:
     return QPolygonF(pts)
 
 
+class _RatingInput(QDoubleSpinBox):
+    """由 Qt 管理的数值与焦点接口，绘制、鼠标和按键仍由星级组件处理。"""
+
+    def __init__(self, parent, count: int):
+        super().__init__(parent)
+        self.setDecimals(1)
+        self.setRange(0, count)
+        self.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.setFrame(False)
+        self.setStyleSheet(
+            "QDoubleSpinBox { background: transparent; border: none; padding: 0;"
+            f" min-height: 0; max-height: {QWIDGETSIZE_MAX}px; }}"
+        )
+        self.lineEdit().hide()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_InputMethodEnabled, False)
+        self.setFocusPolicy(Qt.StrongFocus)
+        bind_text(self, "rating.name", "accessibleName")
+
+    def paintEvent(self, event):
+        pass
+
+    def keyPressEvent(self, event):
+        event.ignore()
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+    def contextMenuEvent(self, event):
+        event.ignore()
+
+    def inputMethodEvent(self, event):
+        event.ignore()
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        # 星级没有可编辑文本。Tab 聚焦时的默认全选会让读屏把清零误读为删除。
+        self.lineEdit().deselect()
+        self.parentWidget().update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.parentWidget().update()
+
+
 class Rating(SizeMixin, QWidget):
     """星级评分。
 
@@ -56,7 +101,7 @@ class Rating(SizeMixin, QWidget):
         count: 星星总数。
         value: 初始分值。
         allow_half: 是否允许半星（0.5 步进）。
-        read_only: 只读展示（不响应鼠标）。
+        read_only: 只读展示（禁止鼠标和键盘调整分值）。
         star_size: 自定义星外接直径（px）；缺省按尺寸档取令牌值。超出当前
             档位可容纳范围时会收敛到「档位高 − 2×``space.1``」。
         size: ``sm`` / ``md`` / ``lg``，控件高度 22 / 28 / 34（与输入框同刻度）。
@@ -72,7 +117,7 @@ class Rating(SizeMixin, QWidget):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "评分"
+    _size_label = "control.rating"
 
     #: 分值变化信号（提交后发射，参数为 float 分值）
     valueChanged = Signal(float)
@@ -93,7 +138,14 @@ class Rating(SizeMixin, QWidget):
         self._anim.setDuration(DURATION["fast"])
         self._anim.setEasingCurve(EASING["standard"])
         self._anim.valueChanged.connect(self._on_anim)
+        self._input = _RatingInput(self, self._count)
+        self._input.setReadOnly(self._read_only)
+        self._input.setSingleStep(0.5 if self._allow_half else 1.0)
+        self._input.setValue(self._value)
+        self._input.valueChanged.connect(self._on_accessible_value)
         self.set_size(size)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusProxy(self._input)
         if not self._read_only:
             self.setMouseTracking(True)
             self.setCursor(Qt.PointingHandCursor)
@@ -118,14 +170,12 @@ class Rating(SizeMixin, QWidget):
         return min(int(T(_STAR_TOKEN[size])), limit)
 
     def _apply_size(self, size: str) -> None:
-        """SizeMixin 钩子：星径随档位缩放，控件高度对齐输入控件刻度。
-
-        高度**固定**为 ``theme._INPUT_HEIGHTS``：声明的档位与实际渲染高度
-        必须一致，否则同行排版会按错误的高度居中（契约 §1 / §8）。
-        """
+        """星径随档位缩放，控件高度对齐当前密度下的输入控件。"""
         self._star = self._star_for(size)
-        self.setFixedHeight(_INPUT_HEIGHTS[size])
+        self.setFixedHeight(self._control_height(size))
+        self._hover = None
         self.updateGeometry()
+        self.update()
 
     def set_star_size(self, star_size: int = None) -> None:
         """设置星外接直径；传 None 恢复按尺寸档取值。"""
@@ -136,6 +186,10 @@ class Rating(SizeMixin, QWidget):
         """当前星外接直径（px）。"""
         return self._star
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._input.setGeometry(self.rect())
+
     # ------------------------------------------------------------------
     # 属性
     # ------------------------------------------------------------------
@@ -144,35 +198,70 @@ class Rating(SizeMixin, QWidget):
         """当前分值。"""
         return self._value
 
+    def setAccessibleName(self, name: str) -> None:
+        super().setAccessibleName(name)
+        bind_default(self._input, name or default_text("rating.name"), "accessibleName")
+
+    def setAccessibleDescription(self, description: str) -> None:
+        super().setAccessibleDescription(description)
+        self._input.setAccessibleDescription(description)
+
+    def _on_accessible_value(self, value: float) -> None:
+        """辅助技术也遵守只读、禁用与步长约束，拒绝写入时恢复原值。"""
+        if value == self._value:
+            return
+        if self.isEnabled() and not self._read_only:
+            self.set_value(value)
+        if self._input.value() != self._value:
+            self._input.setValue(self._value)
+
     def set_value(self, value: float, animate: bool = True) -> None:
         """设置分值（默认平滑过渡），发射 ``valueChanged``。
 
         分值必须为有限数值（NaN / ±inf 抛 ``ValueError``）。
         """
         value = self._normalize(self._finite(value))
-        if value == self._value:
+        changed = value != self._value
+        if not changed and self._hover is None and animate:
             return
+        # 点击时星形可能已预览到目标，改值后移开不能重新露出旧帧。
+        start = self._hover if self._hover is not None else self._display
+        self._hover = None
+        self._anim.stop()
         self._value = value
-        if animate:
-            self._anim.stop()
-            self._anim.setStartValue(self._display)
-            self._anim.setEndValue(float(value))
+        self._input.setValue(value)
+        if animate and start != value and self.isVisible() and self.isEnabled():
+            with QSignalBlocker(self._anim):
+                self._anim.setStartValue(start)
+                self._anim.setEndValue(value)
+            self._display = start
             self._anim.start()
         else:
-            self._display = float(value)
-            self.update()
+            self._display = value
+        self.update()
+        if not changed:
+            return
+        # 键盘和鼠标由星级自身处理，绕过了微调框的常规数值通知路径。
+        if self._input.hasFocus() and QAccessible.isActive():
+            QAccessible.updateAccessibility(QAccessibleValueChangeEvent(self._input, value))
         self.valueChanged.emit(self._value)
 
     def set_allow_half(self, on: bool) -> None:
         """设置是否允许半星。"""
+        if self._allow_half == bool(on):
+            return
         self._allow_half = bool(on)
+        self._input.setSingleStep(0.5 if self._allow_half else 1.0)
         self.set_value(self._normalize(self._value))
 
     def set_read_only(self, on: bool) -> None:
         """设置只读模式。"""
         self._read_only = bool(on)
+        self._input.setReadOnly(self._read_only)
         self.setMouseTracking(not on)
         self.setCursor(Qt.PointingHandCursor if not on else Qt.ArrowCursor)
+        self._hover = None
+        self.update()
 
     @staticmethod
     def _finite(value) -> float:
@@ -198,20 +287,39 @@ class Rating(SizeMixin, QWidget):
     # 交互
     # ------------------------------------------------------------------
 
+    def _touch_cell(self) -> int:
+        """触控时使用整格命中，间隙和两侧留白归入对应星。"""
+        if self.property("density") == "touch":
+            return max(self._star, DENSITY_PROFILES["touch"].hit_target)
+        return 0
+
     def _value_at(self, x: float) -> float:
         """把 x 坐标换算为分值。"""
-        cell = self._star + self._gap
-        idx = int(x // cell)
-        frac = (x - idx * cell) / self._star
-        frac = max(0.0, min(1.0, frac))
-        if self._allow_half:
-            frac = math.ceil(frac * 2) / 2.0
-        else:
-            frac = 1.0 if frac > 0 else 0.0
-        return self._normalize(idx + frac)
+        if x < 0:
+            return 0.0
+        touch = self._touch_cell()
+        index, within = divmod(x, touch or self._star + self._gap)
+        # 与触控一致，左边界归本颗星，中心线归右半颗。
+        step = 0.5 if self._allow_half and within < (touch or self._star) / 2 else 1.0
+        return min(float(self._count), index + step)
+
+    def _settle(self):
+        self._anim.stop()
+        self._hover = None
+        self._display = self._value
+        self.update()
+
+    def hideEvent(self, event):
+        self._settle()
+        super().hideEvent(event)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.EnabledChange and not self.isEnabled():
+            self._settle()
+        super().changeEvent(event)
 
     def mouseMoveEvent(self, event):
-        if self._read_only:
+        if self._read_only or not self.isEnabled() or self._touch_cell():
             return
         self._hover = self._value_at(event.position().x())
         self.update()
@@ -222,18 +330,46 @@ class Rating(SizeMixin, QWidget):
         super().leaveEvent(event)
 
     def mousePressEvent(self, event):
-        if self._read_only:
+        if self._read_only or not self.isEnabled():
             return
         if event.button() == Qt.LeftButton:
             self.set_value(self._value_at(event.position().x()))
+
+    def _step_value(self, steps: int):
+        """按当前精度调整分值，键盘操作时结束悬停预览。"""
+        if self._read_only or not self.isEnabled():
+            return
+        self.set_value(self._value + steps * (0.5 if self._allow_half else 1.0))
+
+    def keyPressEvent(self, event):
+        if not self._read_only and self.isEnabled() and event.modifiers() == Qt.NoModifier:
+            steps = {
+                Qt.Key_Left: -1, Qt.Key_Down: -1, Qt.Key_Right: 1, Qt.Key_Up: 1,
+                Qt.Key_Home: -2 * self._count, Qt.Key_End: 2 * self._count,
+            }.get(event.key())
+            if steps is not None:
+                event.accept()
+                self._step_value(steps)
+                return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
 
     # ------------------------------------------------------------------
     # 绘制
     # ------------------------------------------------------------------
 
     def sizeHint(self) -> QSize:
-        w = self._count * self._star + (self._count - 1) * self._gap
-        return QSize(w, _INPUT_HEIGHTS[self.size_name()])
+        touch = self._touch_cell()
+        w = (self._count * touch if touch
+             else self._count * self._star + (self._count - 1) * self._gap)
+        return QSize(w, self._control_height(self.size_name()))
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint()
@@ -243,14 +379,13 @@ class Rating(SizeMixin, QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         shown = self._hover if self._hover is not None else self._display
         filled = QColor(T("color.warning"))
-        # 空星用 text.tertiary（对 bg.base 亮 3.41:1 / 暗 4.14:1，满足
-        # 契约 §5 对装饰性元素的 3:1 下限）；text.disabled 仅用于禁用态
         empty = QColor(T("color.text.tertiary"))
         if not self.isEnabled():
             filled = QColor(T("color.text.disabled"))
-            empty = QColor(T("color.text.disabled"))
+            empty = QColor(T("color.border"))
+        touch = self._touch_cell()
         for i in range(self._count):
-            cx = i * (self._star + self._gap) + self._star / 2.0
+            cx = (i + 0.5) * touch if touch else i * (self._star + self._gap) + self._star / 2.0
             cy = self.height() / 2.0
             star = _star_polygon(cx, cy, self._star / 2.0)
             frac = max(0.0, min(1.0, shown - i))
@@ -268,4 +403,10 @@ class Rating(SizeMixin, QWidget):
                 p.setBrush(filled)
                 p.drawPolygon(star)
                 p.restore()
+        if self.hasFocus() and self.isEnabled():
+            p.setPen(QColor(T("color.focus")))
+            p.setBrush(Qt.NoBrush)
+            radius = float(T("radius.sm"))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                              radius, radius)
         p.end()

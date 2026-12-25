@@ -313,6 +313,17 @@ def _():
 # 4. CardTilt
 # ---------------------------------------------------------------------------
 
+def _has_border_near(image, x, y, match):
+    """投影结果是逻辑坐标，按原有 8 个逻辑像素半径检查完整物理像素。"""
+    ratio = image.devicePixelRatioF()
+    left = max(0, math.floor((x - 8) * ratio))
+    top = max(0, math.floor((y - 8) * ratio))
+    right = min(image.width(), math.floor((x + 8) * ratio) + 1)
+    bottom = min(image.height(), math.floor((y + 8) * ratio) + 1)
+    return any(match(image.pixelColor(xx, yy).rgb() & 0xFFFFFF)
+               for yy in range(top, bottom) for xx in range(left, right))
+
+
 @case("CardTilt 最大倾角四角不裁切")
 def _():
     content = QLabel("封面内容ABC")
@@ -357,14 +368,7 @@ def _():
         mx, my = corner_map(px, py)
         if not (1 <= mx < W - 1 and 1 <= my < H - 1):
             raise AssertionError(f"{name} 角映射越出控件 rect: ({mx:.1f},{my:.1f})")
-        found = False
-        for dx in range(-8, 9):
-            for dy in range(-8, 9):
-                xx, yy = int(mx + dx), int(my + dy)
-                if 0 <= xx < W and 0 <= yy < H:
-                    if bluish(img.pixelColor(xx, yy).rgb() & 0xFFFFFF):
-                        found = True
-        if not found:
+        if not _has_border_near(img, mx, my, bluish):
             raise AssertionError(f"{name} 角附近未找到边框内容像素（被裁切）")
 
 
@@ -372,11 +376,17 @@ def _():
 # 5. CubeRotator / FlipCard 文字锐利度
 # ---------------------------------------------------------------------------
 
-def _text_band_metrics(img):
-    """中央文字带：中间调占比（模糊特征）与深笔画占比（锐利特征）。"""
+def _text_band_metrics(img, title_center=None):
+    """在文字带内分别统计中间调和深笔画。"""
     W, H = img.width(), img.height()
-    x0, x1 = int(W * 0.30), int(W * 0.70)
-    y0, y1 = int(H * 0.42), int(H * 0.60)
+    if title_center is None:
+        x0, x1 = int(W * 0.30), int(W * 0.70)
+        y0, y1 = int(H * 0.42), int(H * 0.60)
+    else:
+        cx, cy = (round(n * img.devicePixelRatioF()) for n in title_center.toTuple())
+        dx, dy = round(W * 0.20), round(H * 0.14)
+        x0, x1, y0, y1 = cx - dx, cx + dx, cy - dy, cy + dy
+        assert 0 < x0 < x1 < W and 0 < y0 < y1 < H
     lums = []
     for y in range(y0, y1):
         for x in range(x0, x1):
@@ -395,11 +405,18 @@ def _():
     w.resize(260, 170)
     w.show()
     pump(app, 120)
-    w._set_angle(45.0)
+    # 内部进度 0~180 对应一个直角，进度 90 时相邻两面各偏转 45°。
+    w._set_angle(90.0)
     pump(app, 80)
     img = save_shot(w, "cuberotator_45")
-    mid, dark = _text_band_metrics(img)
-    # 修复前（1x 快照）: mid≈0.047 dark≈0.007；3x 超采样后: mid≈0.016 dark≈0.020
+    # 共用竖棱位于正中。标题中心离棱半个面宽，按深度独立算出投影落点。
+    cx, cy = w.width() / 2, w.height() / 2
+    sine = math.sin(math.pi / 4)
+    scale = min(1.0, (1 + w.width() * sine / w._persp) / (2 * sine))
+    k = scale / (1 + cx * sine / w._persp)
+    title = QPointF(cx - cx * sine * k, cy - (w.height() - 1) * 0.19 * k)
+    mid, dark = _text_band_metrics(img, title)
+    print(f"  立方体标题 45° 中间调 {mid:.4f}，深笔画 {dark:.4f}")
     if mid > 0.028:
         raise AssertionError(f"45° 文字中间调过多（模糊）: {mid:.3f}")
     if dark < 0.010:
@@ -418,14 +435,15 @@ def _():
     w._set_angle(45.0)
     pump(app, 80)
     img = save_shot(w, "flipcard_45")
-    mid, dark = _text_band_metrics(img)
-    # 本组件文本短（5 字）、卡片窄，且 45° 透视下文字落在采样带左侧
-    # 边缘，绝对深笔画占比天然低于 CubeRotator，不能共用其阈值。
-    # 本机实测：1x 快照 mid≈0.042 dark≈0.005；3x 超采样 mid≈0.027
-    # dark≈0.007——中间调（模糊特征）是最强判别量，阈值取两者中间。
+    # 标题位于竖直旋转轴上，水平居中。按近边深度独立计算标题缩放。
+    cx, cy = w.width() / 2, w.height() / 2
+    scale = w._persp / (w._persp + cx * math.sin(math.pi / 4))
+    center = QPointF(cx, cy + (0.5 + (w.height() - 1) * 0.31 - cy) * scale)
+    mid, dark = _text_band_metrics(img, center)
+    print(f"  翻转标题 45° 中间调 {mid:.4f}，深笔画 {dark:.4f}")
     if mid > 0.035:
         raise AssertionError(f"45° 文字中间调过多（模糊）: {mid:.3f}")
-    if dark < 0.005:
+    if dark < 0.025:
         raise AssertionError(f"45° 深笔画过少（笔画发虚）: {dark:.3f}")
 
 
@@ -502,14 +520,7 @@ def _():
     for name, (px, py) in {"TL": (m + 1, m + 1), "TR": (W - m - 2, m + 1),
                            "BL": (m + 1, H - m - 2), "BR": (W - m - 2, H - m - 2)}.items():
         mx, my = corner_map(px, py)
-        found = False
-        for dx in range(-8, 9):
-            for dy in range(-8, 9):
-                xx, yy = int(mx + dx), int(my + dy)
-                if 0 <= xx < W and 0 <= yy < H:
-                    if bluish(img.pixelColor(xx, yy).rgb() & 0xFFFFFF):
-                        found = True
-        if not found:
+        if not _has_border_near(img, mx, my, bluish):
             raise AssertionError(f"暗色 {name} 角附近未找到边框像素（被裁切）")
 
     tm.set_mode("light")

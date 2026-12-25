@@ -118,6 +118,308 @@ def _():
     assert_true(not b4.isEnabled(), "禁用态")
 
 
+@check("圆形按钮由布局自行定宽，加载保留名称和原文字，结束恢复原图")
+def _():
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from InstructionX_UIKit import DensityManager
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    layout = QHBoxLayout(root)
+    button = Button("+", variant="primary", shape="circle")
+    button.setAccessibleName("添加")
+    layout.addWidget(button)
+    layout.addStretch(1)
+    manager = DensityManager(root)
+    root.resize(280, 96)
+    root.show()
+    theme = ThemeManager.instance()
+    original = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for density in ("compact", "standard", "touch", "compact"):
+                manager.apply(density)
+                _APP.processEvents()
+                height = manager.spec.control_height
+                button.clearFocus()
+                expected = (height, height)
+                assert_eq(button.size().toTuple(), expected, density)
+                plain = button.grab().toImage()
+                button.set_loading(True)
+                _APP.processEvents()
+                button._spin.pause()
+                button._spin.setCurrentTime(0)
+                assert_eq(button.size().toTuple(), expected, density)
+                assert_eq(button.text(), "+")
+                assert_eq(button.accessibleName(), "添加")
+                busy = button.grab().toImage()
+                assert_true(busy != plain, "加载后需显示旋转弧")
+                button.setText("")
+                assert_eq(button.grab().toImage(), busy, "不应在弧旁叠画原符号")
+                # 0 度起笔的 270 度弧穿过三个轴端点，两侧均不应触及边缘。
+                y = busy.height() // 2 - 1
+                ink = [x for x in range(1, busy.width() - 1)
+                       if busy.pixelColor(x, y) == QColor(T("color.on.primary"))]
+                assert_true(ink and min(ink) > 1 and max(ink) < busy.width() - 2, ink)
+                assert_true(abs(min(ink) + max(ink) - busy.width() + 1) <= 2, ink)
+                button.setText("+")
+                button.set_loading(False)
+                _APP.processEvents()
+                assert_eq(button.grab().toImage(), plain, "退出加载应恢复原图")
+                button.set_shape("round")
+                _APP.processEvents()
+                assert_true(button.maximumWidth() > height, "切换形状应解除正圆宽度")
+                button.set_shape("circle")
+                _APP.processEvents()
+                assert_eq(button.size().toTuple(), expected)
+    finally:
+        root.close()
+        root.deleteLater()
+        theme.set_mode(original)
+
+
+@check("窄按钮加载弧完整可见，文字按可用宽度显示且不改变原值")
+def _():
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from InstructionX_UIKit import DensityManager
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    layout = QHBoxLayout(root)
+    text = "确认开始更新任务"
+    button = Button(text, variant="primary", loading=True)
+    layout.addWidget(button)
+    root.resize(300, 92)
+    root.show()
+    manager = DensityManager(root)
+    theme = ThemeManager.instance()
+    original = theme.mode
+    try:
+        for mode in ("light", "dark"):
+            theme.set_mode(mode)
+            for density in ("compact", "standard", "touch"):
+                manager.apply(density)
+                _APP.processEvents()
+                if button._spin.state() == button._spin.State.Running:
+                    button._spin.pause()
+                button._spin.setCurrentTime(0)
+                for width in (22, 48, 88, 200):
+                    button.setFixedWidth(width)
+                    _APP.processEvents()
+                    assert_eq(button.width(), width)
+                    image = button.grab().toImage()
+                    assert_eq(button.text(), text)
+                    button.setText("")
+                    empty = button.grab().toImage()
+                    button.setText(text)
+                    if width == 22:
+                        assert_eq(image, empty, "窄按钮只显示加载弧")
+                    if width >= 88:
+                        assert_true(image != empty, "有空间时应绘制文字")
+                    # 主色填充内的前景墨迹两侧必须留出边距。
+                    y = image.height() // 2 - 1
+                    foreground = QColor(T("color.on.primary"))
+                    ink = [x for x in range(image.width())
+                           if image.pixelColor(x, y) == foreground]
+                    assert_true(ink and min(ink) >= 2 and max(ink) < image.width() - 2,
+                                (mode, density, width, ink))
+                button.setMinimumWidth(0)
+                button.setMaximumWidth(300)
+    finally:
+        root.close()
+        root.deleteLater()
+        theme.set_mode(original)
+
+
+@check("加载态取消未完成按压，快捷键和按钮组不会重复提交")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QAccessible, QKeySequence
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QButtonGroup, QDialog, QLineEdit, QVBoxLayout
+    from InstructionX_UIKit.components import Button
+    from tests.perf.qt_window_check import wait_for_scene
+
+    dialog = QDialog()
+    layout = QVBoxLayout(dialog)
+    field = QLineEdit(dialog)
+    button = Button("提交", variant="primary", parent=dialog)
+    button.setDefault(True)
+    button.setCheckable(True)
+    button.setShortcut(QKeySequence("Ctrl+T"))
+    group = QButtonGroup(dialog)
+    group.setExclusive(False)
+    group.addButton(button)
+    layout.addWidget(field)
+    layout.addWidget(button)
+    calls = []
+    button.clicked.connect(lambda: calls.append("点击"))
+    group.buttonClicked.connect(lambda _: calls.append("组"))
+    dialog.show()
+    try:
+        QTest.qWait(30)
+        for mode in ("键盘", "鼠标", "延迟", "快速结束", "快捷键"):
+            button.setFocus()
+            if mode == "键盘":
+                QTest.keyPress(button, Qt.Key_Space)
+            elif mode == "鼠标":
+                QTest.mousePress(button, Qt.LeftButton)
+            elif mode == "快捷键":
+                QTest.keyClick(dialog, Qt.Key_T, Qt.ControlModifier)
+            else:
+                button.animateClick()
+            assert button.isDown(), mode
+            button.set_loading(True)
+            button.set_loading(True)
+            assert not button.isDown() and not button.isEnabled()
+            assert QAccessible.queryAccessibleInterface(button).state().disabled
+            if mode == "键盘":
+                QTest.keyRelease(button, Qt.Key_Space)
+            if mode == "鼠标":
+                QTest.mouseRelease(button, Qt.LeftButton)
+            button.click()
+            button.animateClick()
+            QTest.keyClick(field, Qt.Key_Return)
+            QTest.keyClick(dialog, Qt.Key_T, Qt.ControlModifier)
+            if mode == "快速结束":
+                button.set_loading(False)
+            QTest.qWait(160)
+            assert not calls and not button.isChecked(), (mode, calls)
+            button.set_loading(False)
+            assert button.isEnabled() and not button.isDown()
+            button.click()
+            assert calls == ["点击", "组"] and button.isChecked(), mode
+            calls.clear()
+            button.setChecked(False)
+        button.animateClick()
+        assert button.isDown() and not calls
+        wait_for_scene(lambda: calls and not button.isDown(), "按钮完成延迟点击",
+                       timeout_ms=1000)
+        assert calls == ["点击", "组"] and button.isChecked(), calls
+        QTest.qWait(160)  # 再等一个点击周期，确认没有重放已取消的按压。
+        assert calls == ["点击", "组"] and button.isChecked(), calls
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@check("按钮加载结束后尊重调用方最后指定的可用状态和父级禁用")
+def _():
+    from PySide6.QtWidgets import QWidget
+    from PySide6.QtGui import QColor
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+
+    root = QWidget()
+    button = Button("提交", variant="primary", loading=True, parent=root)
+    root.show()
+    try:
+        _APP.processEvents()
+        assert button.is_loading() and not button.isEnabled()
+        assert button.grab().toImage().pixelColor(8, 8) == QColor(T("color.primary"))
+        button.setEnabled(True)
+        assert not button.isEnabled()
+        button.setDisabled(True)
+        assert button.grab().toImage().pixelColor(8, 8) == QColor(T("color.bg.muted"))
+        button.set_loading(False)
+        assert not button.isEnabled()
+        button.set_loading(True)
+        button.set_loading(False)
+        assert not button.isEnabled()
+        button.set_loading(True)
+        button.setDisabled(False)
+        assert not button.isEnabled()
+        button.set_loading(False)
+        assert button.isEnabled()
+        root.setEnabled(False)
+        button.set_loading(True)
+        button.set_loading(False)
+        assert not button.isEnabled()
+        root.setEnabled(True)
+        assert button.isEnabled()
+        button.set_loading(True)
+        button.setProperty("enabled", True)
+        assert not button.isEnabled()
+        button.set_loading(False)
+        assert button.isEnabled()
+    finally:
+        root.close()
+        root.deleteLater()
+
+
+@check("加载动画初始隐藏不空转，切页与最小化时暂停，恢复原相位")
+def _():
+    from PySide6.QtCore import QAbstractAnimation
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    pages = QStackedWidget(root)
+    layout.addWidget(pages)
+    button = Button("测试", variant="primary", loading=True)
+    pages.addWidget(button)
+    pages.addWidget(QWidget(pages))
+    animation = button._spin
+    paused = QAbstractAnimation.Paused
+    running = QAbstractAnimation.Running
+    stopped = QAbstractAnimation.Stopped
+
+    def frozen(state):
+        assert animation.state() == state
+        stamp, angle = animation.currentTime(), button._angle
+        QTest.qWait(100)
+        assert animation.state() == state
+        assert animation.currentTime() == stamp and button._angle == angle
+        return stamp
+
+    def moving(stamp):
+        assert animation.state() == running
+        assert animation.currentTime() >= stamp
+        QTest.qWait(110)
+        assert animation.currentTime() > stamp
+
+    try:
+        assert frozen(stopped) == 0
+        root.show()
+        QTest.qWait(50)
+        moving(0)
+        pages.setCurrentIndex(1)
+        previous = frozen(paused)
+        pages.setCurrentIndex(0)
+        moving(previous)
+        root.showMinimized()
+        QTest.qWait(60)
+        assert root.isMinimized()
+        previous = frozen(paused)
+        root.showNormal()
+        QTest.qWait(40)
+        moving(previous)
+        root.hide()
+        frozen(paused)
+        button.set_loading(False)
+        root.show()
+        frozen(stopped)
+        root.hide()
+        button.set_loading(True)
+        frozen(stopped)
+        root.show()
+        moving(0)
+        button.set_loading(False)
+        frozen(stopped)
+    finally:
+        root.close()
+        root.deleteLater()
+
+
 @check("icon_button: IconButton 图标 / 文本符号 / 形状 / 尺寸")
 def _():
     from InstructionX_UIKit.components.icon_button import IconButton
@@ -342,6 +644,52 @@ def _():
     r.setEnabled(False)
 
 
+@check("评分键盘按步进变更，边界和只读不多发信号且焦点按主题切换")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button, Rating
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    start = Button("上一项", parent=root)
+    rating = Rating(value=3.5, allow_half=True, parent=root)
+    layout.addWidget(start)
+    layout.addWidget(rating)
+    root.show()
+    QTest.qWait(45)
+    try:
+        for mode in ("dark", "light"):
+            ThemeManager.instance().set_mode(mode)
+            start.setFocus()
+            _APP.processEvents()
+            before = rating.grab().toImage()
+            QTest.keyClick(start, Qt.Key_Tab)
+            _APP.processEvents()
+            assert rating.hasFocus() and rating.grab().toImage() != before
+        seen = []
+        rating.valueChanged.connect(seen.append)
+        for key in (Qt.Key_Right, Qt.Key_Up, Qt.Key_End, Qt.Key_Right, Qt.Key_Home, Qt.Key_Left):
+            QTest.keyClick(rating, key)
+        assert_eq(seen, [4, 4.5, 5, 0])
+        QTest.keyClick(rating, Qt.Key_Right, Qt.ControlModifier)
+        rating.set_read_only(True)
+        QTest.keyClick(rating, Qt.Key_End)
+        assert rating.hasFocus() and rating.value() == 0
+        rating.set_value(4, animate=False)
+        QTest.qWait(250)
+        assert rating._display == 4
+        rating.set_read_only(False)
+        rating.set_allow_half(False)
+        QTest.keyClick(rating, Qt.Key_Down)
+        assert rating.value() == 3
+    finally:
+        root.close()
+        root.deleteLater()
+        ThemeManager.instance().set_mode("light")
+
+
 @check("color_picker: ColorPicker 信号与文本")
 def _():
     from PySide6.QtGui import QColor
@@ -461,6 +809,34 @@ def _():
     up.setEnabled(False)
 
 
+@check("上传列表移除及清空后释放选择器，处理延迟销毁事件不递归析构")
+def _():
+    import weakref
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QToolButton
+    from InstructionX_UIKit.components.upload import UploadWidget
+
+    def cycle(click):
+        selector = UploadWidget()
+        ref = weakref.ref(selector)
+        values = []
+        selector.filesChanged.connect(values.append)
+        selector.add_files(["/tmp/a.txt", "/tmp/b.txt"])
+        if click:
+            row = selector._list.itemWidget(selector._list.item(0))
+            row.findChild(QToolButton).click()
+        else:
+            selector.remove_file("/tmp/a.txt")
+        selector.clear()
+        assert values == [["/tmp/a.txt", "/tmp/b.txt"], ["/tmp/b.txt"], []]
+        return ref
+
+    for index in range(12):
+        ref = cycle(index % 2 == 0)
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert ref() is None
+
+
 @check("segmented: SegmentedControl 切换 / 禁用项 / 动画")
 def _():
     from PySide6.QtWidgets import QApplication
@@ -485,6 +861,59 @@ def _():
     x, w = seg._thumb_target(0)
     assert_true(abs(seg._thumb_x - x) < 1.0, "动画后指示块位置")
     seg.setEnabled(False)
+
+
+@check("分段控件整组只停靠一次，方向键和首末键跳过禁用项")
+def _():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from InstructionX_UIKit.components import Button, SegmentedControl
+
+    root = QWidget()
+    layout = QVBoxLayout(root)
+    first = Button("之前", parent=root)
+    control = SegmentedControl(["日", "周", "月", "年"], current=1, parent=root)
+    last = Button("之后", parent=root)
+    for widget in (first, control, last):
+        layout.addWidget(widget)
+    root.show()
+    QTest.qWait(45)
+    try:
+        control.set_item_enabled(2, False)
+        for mode in ("dark", "light"):
+            ThemeManager.instance().set_mode(mode)
+            control.set_current(1, animate=False)
+            first.setFocus()
+            before = control.grab().toImage()
+            QTest.keyClick(first, Qt.Key_Tab)
+            assert control.hasFocus() and control.grab().toImage() != before
+            seen = []
+            connection = control.currentChanged.connect(seen.append)
+            for key in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Up, Qt.Key_Left,
+                        Qt.Key_Home, Qt.Key_End):
+                QTest.keyClick(_APP.focusWidget(), key)
+            QTest.keyClick(_APP.focusWidget(), Qt.Key_Home, Qt.ControlModifier)
+            assert seen == [3, 1, 0, 3], seen
+            control.disconnect(connection)
+            QTest.keyClick(_APP.focusWidget(), Qt.Key_Tab)
+            assert last.hasFocus()
+        control.set_item_enabled(0, False)
+        control.set_item_enabled(3, False)
+        QTest.keyClick(control, Qt.Key_Home)
+        assert control.current() == 1
+        control.set_item_enabled(1, False)
+        assert control.focusPolicy() == Qt.NoFocus
+        first.setFocus()
+        QTest.keyClick(first, Qt.Key_Tab)
+        assert last.hasFocus()
+        control.set_items([])
+        assert control.focusPolicy() == Qt.NoFocus
+        control.add_item("新增")
+        assert control.focusPolicy() == Qt.StrongFocus
+    finally:
+        root.close()
+        root.deleteLater()
 
 
 @check("form: FormLayout 必填星号 / 错误提示行 / 校验")

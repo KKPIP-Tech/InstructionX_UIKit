@@ -1,4 +1,7 @@
 {
+  "manifest_status": "historical_reference",
+  "manifest_note": "本清单冻结于 2026-11-15。当前验收以 docs/superpowers/reports/2026-12-10-roadmap-acceptance-status.md 和对应 source_sha 的原始报告为准。",
+  "superseded_by": "docs/superpowers/reports/2026-12-10-roadmap-acceptance-status.md",
   "source_sha": "399af40109b2bf320294b6ba5fd10049bb0d65c7",
   "measured_code_sha": "5c58fdf6933b85d5e4996e83a82c294c0a268e69",
   "source_branch": "uniform_style",

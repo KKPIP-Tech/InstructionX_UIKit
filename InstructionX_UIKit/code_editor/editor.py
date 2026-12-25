@@ -10,13 +10,12 @@
 - ``MiniMap``：小地图；
 - ``FindReplaceBar`` / ``CompletionPopup`` / ``HoverBubble``：浮层。
 
-多光标说明（stretch 项取舍）：``QPlainTextEdit`` 仅支持单一 QTextCursor，
-Alt+Click 多光标无法直接渲染多选区，故以 VS Code 核心多选手势
-``Ctrl+D``（选中当前词 → 逐个添加下一个匹配为多选区，批量编辑）替代，
-见 ``select_next_occurrence()``。
+原生主光标与附加选区共用 QTextDocument 的 UTF-16 偏移，批量输入按一次
+编辑块提交。附加插入点由文本区叠加绘制。
 """
 
 import inspect
+import operator
 import re
 
 from PySide6.QtCore import QPoint, QPointF, QTimer, Qt, Signal
@@ -26,12 +25,14 @@ from PySide6.QtGui import (
     QFont,
     QFontInfo,
     QFontMetrics,
+    QInputMethodEvent,
     QKeySequence,
     QPainter,
     QPen,
     QShortcut,
     QTextCharFormat,
     QTextCursor,
+    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -40,24 +41,57 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import localized_default, tr
+from .._screen import window_screen
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager
 from ..tokens import MONO_FAMILY
+from ._document_load import DocumentLoader, FoldBuilder, PreparedDocument
 from .completion import completion_provider_for
 from .gutter import Gutter
-from .highlight import create_engine
+from .highlight import _engine_factory
 from .minimap import MiniMap
 from .panels import CompletionPopup, FindReplaceBar, HoverBubble
+from .providers import _language_events, _registered
 from .regions import RegionManager
 
 __all__ = ["CodeEditor"]
 
 _BRACKETS_OPEN = "([{"
 _BRACKETS_CLOSE = ")]}"
+_BRACKETS = frozenset(_BRACKETS_OPEN + _BRACKETS_CLOSE)
+_BRACKET_RE = re.compile("[" + re.escape(_BRACKETS_OPEN + _BRACKETS_CLOSE) + "]")
 _BRACKET_PAIR = {")": "(", "]": "[", "}": "{"}
 _WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NON_BMP = re.compile(r"[\U00010000-\U0010ffff]")
+
+
+def _qt_ranges(text, ranges):
+    """把按文档顺序排列的 Python 字符范围转换为 QTextCursor 的 UTF-16 偏移。"""
+    if not ranges or not _NON_BMP.search(text):
+        return ranges
+    result = []
+    previous = extra = 0
+    for start, stop in ranges:
+        extra += len(_NON_BMP.findall(text, previous, start))
+        first = start + extra
+        extra += len(_NON_BMP.findall(text, start, stop))
+        result.append((first, stop + extra))
+        previous = stop
+    return result
+
+
+def _python_position(text, position):
+    """从 Qt 光标位置换算 Python 字符下标，兼容补充平面的字符。"""
+    for match in _NON_BMP.finditer(text, 0, position):
+        if match.start() >= position:
+            break
+        position -= 1
+    return position
 
 #: 当前文档标识符补全上限；避免大文件把候选列表撑爆。
 _COMPLETION_SYMBOL_LIMIT = 160
+_CURSOR_LIMIT = 4096
 
 #: 快捷键动作默认值（action -> QKeySequence 字符串）。
 #: 该表同时是合法 action 名的唯一权威来源，``set_shortcut`` 依其校验。
@@ -115,8 +149,24 @@ class _TextArea(QPlainTextEdit):
                 self._paint_trailing_whitespace(p)
             if ed._paint_hook is not None:
                 ed._paint_hook(p, self)
+            if ed._multi:
+                self._paint_extra_carets(p)
         finally:
             p.end()
+
+    def _paint_extra_carets(self, painter) -> None:
+        """绘制额外插入点，主光标仍使用平台原生闪烁与输入法。"""
+        bounds = self.viewport().rect()
+        cursor = QTextCursor(self.document())
+        color = QColor(T("color.focus"))
+        for start, end in self._editor._multi[:-1]:
+            if start != end:
+                continue
+            cursor.setPosition(end)
+            if cursor.block().isVisible():
+                rect = self.cursorRect(cursor)
+                if bounds.intersects(rect):
+                    painter.fillRect(rect, color)
 
     def _visible_blocks(self):
         block = self.firstVisibleBlock()
@@ -210,15 +260,29 @@ class _TextArea(QPlainTextEdit):
                 return
             super().keyPressEvent(event)
             return
-        # Tab / Shift+Tab：缩进 / 反缩进
-        if key == Qt.Key_Tab:
-            ed._indent_selection(dedent=False)
-            return
-        if key == Qt.Key_Backtab:
-            ed._indent_selection(dedent=True)
+        if self.isReadOnly():
+            super().keyPressEvent(event)
             return
         # 多选区批量编辑
         if ed._multi:
+            if key in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta):
+                return
+            if event.matches(QKeySequence.StandardKey.Copy):
+                ed._copy_multi()
+                return
+            if event.matches(QKeySequence.StandardKey.Cut):
+                if ed._copy_multi():
+                    ed._apply_multi_edit()
+                return
+            if event.matches(QKeySequence.StandardKey.Paste):
+                self.paste()
+                return
+            if key == Qt.Key_Tab:
+                ed._apply_multi_edit(text=" " * ed._tab_size)
+                return
+            if key in (Qt.Key_Enter, Qt.Key_Return):
+                ed._apply_multi_edit(text="\n")
+                return
             if key == Qt.Key_Backspace:
                 ed._apply_multi_edit(backspace=True)
                 return
@@ -226,14 +290,15 @@ class _TextArea(QPlainTextEdit):
                 ed._apply_multi_edit(delete=True)
                 return
             text = event.text()
-            if text and text.isprintable():
+            if text and text.isprintable() and not event.modifiers() & (
+                Qt.ControlModifier | Qt.MetaModifier
+            ):
                 ed._apply_multi_edit(text=text)
                 return
-            if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
-                # 组合键（如 Ctrl+D 继续加选）交给快捷键处理，不退出多选
-                super().keyPressEvent(event)
-                return
-            ed._clear_multi()  # 其他键（方向键等）退出多选
+            ed._clear_multi()
+        if key in (Qt.Key_Tab, Qt.Key_Backtab):
+            ed._indent_selection(dedent=key == Qt.Key_Backtab)
+            return
         super().keyPressEvent(event)
         # 补全触发：默认输入即补全；手动模式（auto=False）下，如果弹窗
         # 已经由 Ctrl+Space 打开，继续输入也刷新过滤，而不是直接收起。
@@ -259,10 +324,52 @@ class _TextArea(QPlainTextEdit):
             self._editor._completion.hide()
         super().focusOutEvent(event)
 
+    def insertFromMimeData(self, source):  # noqa: N802
+        if self._editor._multi and not self.isReadOnly() and source.hasText():
+            if source.text():
+                self._editor._apply_multi_edit(text=source.text())
+            return
+        super().insertFromMimeData(source)
+
+    def inputMethodEvent(self, event):  # noqa: N802
+        ed = self._editor
+        if not self.isReadOnly() and (event.preeditString() or event.commitString()):
+            ed.cancel_load()
+        if not ed._multi or self.isReadOnly():
+            super().inputMethodEvent(event)
+            return
+        if event.replacementStart() or event.replacementLength():
+            # 输入法主动替换光标附近特定范围时，交由原生控件解释其相对坐标。
+            ed._clear_multi()
+            super().inputMethodEvent(event)
+            return
+        ed._updating_multi = True
+        try:
+            # 预编辑只在主光标显示，保留全部原选区至输入法最终提交。
+            cur = self.textCursor()
+            if cur.hasSelection():
+                cur.setPosition(cur.selectionStart())
+                self.setTextCursor(cur)
+            if event.commitString():
+                super().inputMethodEvent(QInputMethodEvent())
+                ed._apply_multi_edit(text=event.commitString())
+            if event.preeditString() or not event.commitString():
+                super().inputMethodEvent(QInputMethodEvent(event.preeditString(), event.attributes()))
+            event.accept()
+        finally:
+            ed._updating_multi = False
+
     def mousePressEvent(self, event):  # noqa: N802 - Qt 命名
         # 点击文本区会移动光标，补全前缀失效，直接收起。
         if self._editor._completion is not None:
             self._editor._completion.hide()
+        if event.button() == Qt.LeftButton and event.modifiers() == Qt.AltModifier:
+            cursor = self.cursorForPosition(event.position().toPoint())
+            self.setFocus(Qt.MouseFocusReason)
+            self._editor._toggle_caret(cursor.position())
+            event.accept()
+            return
+        self._editor._clear_multi()
         super().mousePressEvent(event)
 
     # ------------------------------------------------------------------
@@ -309,12 +416,19 @@ class CodeEditor(QWidget):
     language_changed = Signal(str)
     #: 断点切换 ``(line, on)``
     breakpoint_toggled = Signal(int, bool)
+    #: 分批载入成功、显式取消或准备失败。普通 set_text 不发送成功信号。
+    load_finished = Signal()
+    load_cancelled = Signal()
+    load_failed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         # 状态
         self._language = "plain"
+        self._loader = None
+        self._loaded_document = None
         self._engine = None
+        self._current_factory = None
         self._tab_size = 4
         self._line_number_mode = "on"
         self._indent_guides = True
@@ -324,10 +438,12 @@ class CodeEditor(QWidget):
         self._fold_points = {}     # 起始行(1-based) -> 结束行(1-based, 含)
         self._folded = set()
         self._multi = None         # [(start, end)] 多选区
+        self._updating_multi = False
         self._search_matches = []
         self._search_index = -1
         #: 括号层级着色的每块起始深度缓存（None 表示需重建）
         self._bracket_depth_cache = None
+        self._unindented_plain_text = False
         self._last_selection = None
         self._completion_provider = None       # 全局 fallback provider
         self._completion_providers = {}        # language -> provider
@@ -389,9 +505,11 @@ class CodeEditor(QWidget):
         self._refresh_text_style()
 
         # 信号连接
+        _language_events().changed.connect(self._on_language_service_changed)
+        self._on_language_service_changed(self._language)
         self._text.cursorPositionChanged.connect(self._on_cursor_moved)
         self._text.selectionChanged.connect(self._on_selection_changed)
-        self._text.document().contentsChanged.connect(self._on_contents_changed)
+        self._connect_document()
         self._text.verticalScrollBar().valueChanged.connect(
             lambda _v: (self._gutter.update(), self._minimap.update()))
         self._text.horizontalScrollBar().valueChanged.connect(
@@ -567,6 +685,168 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def set_text(self, text: str) -> None:
         """设置全部文本（按「新文档」语义重置行级状态）。"""
+        self.cancel_load()
+        self._begin_document_reset()
+        doc = self._text.document()
+        revision = doc.revision()
+        self._text.setPlainText(text)
+        if (doc.revision() == revision + 1 and not doc.maximumBlockCount()
+                and isinstance(text, str) and "\r" not in text
+                and doc.blockCount() == text.count("\n") + 1):
+            self._remember_plain_structure(text)
+        self._end_document_reset()
+
+    def set_text_async(self, text: str) -> None:
+        """分批准备新文档，成功前保留已有内容。用户编辑或重复请求会取消旧任务。"""
+        if not isinstance(text, str):
+            raise TypeError("载入内容必须为字符串")
+        if self._loader is None:
+            self._loader = DocumentLoader(self)
+        self.cancel_load()
+        self._loader.start(self._prepare_text(text))
+
+    def is_loading(self) -> bool:
+        """是否有正在准备或因隐藏而暂停的文档。"""
+        return self._loader is not None and self._loader.pending()
+
+    def cancel_load(self) -> bool:
+        """取消尚未提交的分批载入，返回是否取消了请求。"""
+        if self._loader is None or not self._loader.discard():
+            return False
+        self.load_cancelled.emit()
+        return True
+
+    def _prepare_text(self, text):
+        prepared = PreparedDocument(self, self._language)
+        try:
+            yield from prepared.prepare(self, text)
+            prepared.prepare_layout(self)
+            yield
+            if prepared.factory is not _engine_factory(self._language):
+                raise RuntimeError("文档准备期间语言服务已改变")
+            return prepared
+        except (Exception, GeneratorExit):
+            prepared.discard()
+            raise
+
+    def _connect_document(self):
+        doc = self._text.document()
+        self._document_connections = (
+            doc.contentsChanged.connect(self._on_contents_changed),
+            doc.contentsChange.connect(self._on_text_range_changed))
+
+    def _commit_loaded(self, prepared):
+        self._adopt_document(prepared)
+        self.load_finished.emit()
+
+    def _prepare_structure(self, prepared, text):
+        """单独准备折叠和括号数据。每批只处理已写入临时文档的一段。"""
+        doc = prepared.document
+        if ("\r" not in text and doc.blockCount() == text.count("\n") + 1
+                and self._is_plain_structure(text)):
+            prepared.plain = True
+            prepared.depths = [0] * doc.blockCount()
+            yield
+            return
+        raw = doc.toRawText()
+        yield
+        folds = FoldBuilder()
+        depth = start = 0
+        while True:
+            end = raw.find("\u2029", start + 32768)
+            chunk = raw[start:end] if end != -1 else raw[start:]
+            folds.feed(self._line_indents(chunk))
+            depth = self._append_depths(chunk, prepared.depths, depth)
+            yield
+            if end == -1:
+                break
+            start = end + 1
+        prepared.fold_points = folds.finish()
+
+    def _adopt_document(self, prepared, *, loader=None):
+        """一次换入已准备的文档，旧文档交由原父对象或本控件精确释放。"""
+        old = self._text.document()
+        doc = prepared.document
+        doc.setUndoRedoEnabled(old.isUndoRedoEnabled())
+        doc.setModified(False)
+        self._begin_document_reset()
+        for connection in self._document_connections:
+            old.disconnect(connection)
+        if old is self._loaded_document:
+            if loader is not None:
+                loader.retire(old)
+            else:
+                old.deleteLater()
+        if self._engine is not None and self._engine.parent() is not old:
+            self._engine.setDocument(None)
+            self._engine.deleteLater()
+        self._engine = prepared.engine
+        self._current_factory = prepared.factory
+        previous_language = self._language
+        self._language = prepared.language
+        self._unindented_plain_text = prepared.plain
+        self._bracket_depth_cache = prepared.depths
+        self._fold_points = prepared.fold_points
+        self._loaded_document = doc
+        self._text.setDocument(doc)
+        prepared.release_layout()
+        self._connect_document()
+        self._end_document_reset(structure_ready=True)
+        if self._language != previous_language:
+            self.language_changed.emit(self._language)
+        self.text_edited.emit()
+
+    @staticmethod
+    def _is_plain_structure(text):
+        return (not text.startswith((" ", "\t", "\u00a0"))
+                and not any("\n" + ch in text for ch in " \t\u00a0")
+                and not any(ch in text for ch in _BRACKETS))
+
+    def _remember_plain_structure(self, text):
+        """已知其余部分无缩进、无括号时，只需检查新文本即可确定折叠与括号层级。"""
+        if self._is_plain_structure(text):
+            self._unindented_plain_text = True
+            self._bracket_depth_cache = [0] * self._text.blockCount()
+
+    def _replace_readonly_rows(self, rows: range, lines: list) -> None:
+        """仅供只读差异视图回滚。用 Qt 块位置替换连续行，保留全文重置语义。"""
+        doc = self._text.document()
+        start = doc.findBlockByNumber(rows.start).position()
+        last = doc.findBlockByNumber(rows.stop - 1)
+        end = last.position() + last.length() - 1
+        if not lines:
+            # 删除完整行时连同相邻的一个段落分隔符一起删除，保留原有尾换行。
+            if rows.stop < doc.blockCount():
+                end += 1
+            elif start:
+                start -= 1
+        plain = self._unindented_plain_text
+        revision = doc.revision()
+        expected_rows = doc.blockCount() - len(rows) + len(lines)
+        self._begin_document_reset()
+        undo = doc.isUndoRedoEnabled()
+        try:
+            doc.setUndoRedoEnabled(False)
+            cursor = QTextCursor(doc)
+            cursor.setPosition(start)
+            cursor.setPosition(end, QTextCursor.KeepAnchor)
+            text = "\n".join(lines)
+            if text:
+                cursor.insertText(text)
+            else:
+                cursor.removeSelectedText()
+        finally:
+            doc.setUndoRedoEnabled(undo)
+        doc.setModified(False)
+        if (plain and doc.revision() == revision + 1 and doc.blockCount() == expected_rows
+                and not doc.maximumBlockCount()):
+            self._remember_plain_structure(text)
+        self._text.setTextCursor(QTextCursor(doc))
+        self._text.verticalScrollBar().setValue(0)
+        self._text.horizontalScrollBar().setValue(0)
+        self._end_document_reset()
+
+    def _begin_document_reset(self) -> None:
         # 清理全部与旧文档偏移/行号绑定的状态：断点、诊断、搜索高亮、
         # 多选、折叠。否则错误行号会残留到新文档，甚至出现「folded_lines
         # 声称已折叠、但新文本块可见」的自相矛盾状态。
@@ -584,15 +864,18 @@ class CodeEditor(QWidget):
         self._folded.clear()
         self._fold_points = {}
         self._bracket_depth_cache = None
+        self._unindented_plain_text = False
         self._last_selection = None
         self._regions.clear_all()
-        self._text.setPlainText(text)
-        # setPlainText 会同步触发 contentsChanged，上面已停掉去抖定时器，
+
+    def _end_document_reset(self, *, structure_ready=False) -> None:
+        # 文本替换会同步触发 contentsChanged，上面已停掉去抖定时器，
         # 这里显式重算一次，避免新文档等待 200ms 才建立折叠点。
         self._fold_timer.stop()
         self._search_timer.stop()
         self._bracket_timer.stop()
-        self._recompute_folds()
+        if not structure_ready and not self._unindented_plain_text:
+            self._recompute_folds(new_document=True)
         self._gutter.refresh()
         self._minimap.schedule_refresh()
         self._regions.set_current_line(self._text.textCursor().position())
@@ -610,17 +893,36 @@ class CodeEditor(QWidget):
 
     def set_language(self, name: str) -> None:
         """设置语言（经 highlight 注册表创建引擎）。"""
+        if name != self._language:
+            self.cancel_load()
         if name == self._language and self._engine is not None:
             return
+        self._apply_language_service(name)
+        self._language = name
+        self.language_changed.emit(name)
+
+    def _on_language_service_changed(self, name: str) -> None:
+        if name == self._language:
+            self.cancel_load()
+            self._apply_language_service(name)
+
+    def _apply_language_service(self, name: str) -> None:
+        """热加载时只更换受影响的引擎，保留文档、光标和编辑历史。"""
+        self._text._hover_timer.stop()
         if self._completion is not None:
             self._completion.hide()
+            self._completion.set_items([])
+        if self._hover_bubble is not None:
+            self._hover_bubble.hide()
+        factory = _engine_factory(name)
+        if name == self._language and factory is self._current_factory:
+            return
+        engine = factory(self._text.document()) if factory is not None else None
         if self._engine is not None:
             self._engine.setDocument(None)
             self._engine.deleteLater()
-            self._engine = None
-        self._language = name
-        self._engine = create_engine(self._text.document(), name)
-        self.language_changed.emit(name)
+        self._engine = engine
+        self._current_factory = factory
         self._minimap.schedule_refresh()
 
     def language(self) -> str:
@@ -668,7 +970,10 @@ class CodeEditor(QWidget):
         return self._line_number_mode
 
     def set_tab_size(self, n: int) -> None:
-        self._tab_size = max(1, int(n))
+        size = max(1, int(n))
+        if size != self._tab_size:
+            self.cancel_load()
+        self._tab_size = size
         self._update_tab_stop()
         self._text.viewport().update()
         self._recompute_folds()
@@ -678,6 +983,13 @@ class CodeEditor(QWidget):
 
     def set_readonly(self, on: bool) -> None:
         self._text.setReadOnly(bool(on))
+        self._find_bar.replace_btn.setEnabled(not on)
+        self._find_bar.replace_all_btn.setEnabled(not on)
+        if on:
+            self._completion_symbols_timer.stop()
+            self._completion_symbols_cache = None
+            if self._completion is not None:
+                self._completion.hide()
 
     def set_indent_guides(self, on: bool) -> None:
         self._indent_guides = bool(on)
@@ -729,6 +1041,8 @@ class CodeEditor(QWidget):
         self._regions.set_selection(*rng)
 
     def _on_cursor_moved(self) -> None:
+        if self._multi and not self._updating_multi:
+            self._clear_multi()
         line, col = self.cursor_position()
         self._regions.set_current_line(self._text.textCursor().position())
         self._update_selection_highlight()
@@ -736,18 +1050,32 @@ class CodeEditor(QWidget):
         self.cursor_position_changed.emit(line, col)
 
     def _on_selection_changed(self) -> None:
+        if self._multi and not self._updating_multi:
+            self._clear_multi()
         cur = self._text.textCursor()
         text = cur.selectedText().replace(" ", "\n")
         self._update_selection_highlight()
         self.selection_changed.emit(text)
         self._update_word_occurrences()
 
+    def _on_text_range_changed(self, _position, removed, added) -> None:
+        if (removed or added) and self.is_loading():
+            self.cancel_load()
+        if self._multi and not self._updating_multi and (removed or added):
+            self._clear_multi()
+
     def _on_contents_changed(self) -> None:
+        self._unindented_plain_text = False
         self.text_edited.emit()
         self._bracket_depth_cache = None
         self._fold_timer.start()
         self._bracket_timer.start()
-        self._completion_symbols_timer.start()
+        if self._text.isReadOnly():
+            # 差异视图等只读文档无须在载入、回滚后扫描全文。恢复编辑时按需生成。
+            self._completion_symbols_cache = None
+            self._completion_symbols_timer.stop()
+        else:
+            self._completion_symbols_timer.start()
         self._gutter.refresh()
         self._minimap.schedule_refresh()
         if not self._find_bar.isHidden() and self._find_bar.pattern():
@@ -772,40 +1100,57 @@ class CodeEditor(QWidget):
             ranges.append((m.start(), m.end()))
             if len(ranges) >= 5000:
                 break
-        self._regions.set_word_occurrences(ranges)
+        self._regions.set_word_occurrences(_qt_ranges(text, ranges))
 
     # ------------------------------------------------------------------
     # 括号匹配
     # ------------------------------------------------------------------
     def _update_bracket_match(self) -> None:
-        text = self.text()
         pos = self._text.textCursor().position()
-        pair = self._find_bracket_pair(text, pos)
+        doc = self._text.document()
+        # Qt 光标以 UTF-16 为单位，ASCII 括号只占一个单元。普通导航无需复制整篇文档。
+        if (doc.characterAt(pos) not in _BRACKETS
+                and (not pos or doc.characterAt(pos - 1) not in _BRACKETS)):
+            self._regions.set_bracket_pair([])
+            return
+        text = self.text()
+        if doc.characterCount() != len(text) + 1:
+            pos = _python_position(text, pos)
+        pair = self._find_bracket_pair(text, min(pos, len(text)))
         if pair:
-            self._regions.set_bracket_pair(pair)
+            self._regions.set_bracket_pair(_qt_ranges(text, pair))
         else:
             self._regions.set_bracket_pair([])
 
-    def _bracket_start_depths(self) -> list:
+    def _bracket_start_depths(self, raw=None) -> list:
         """每个 block 起始处的括号嵌套深度（供视口着色使用缓存）。"""
         doc = self._text.document()
         n = doc.blockCount()
         cache = self._bracket_depth_cache
         if cache is not None and len(cache) == n:
             return cache
-        depths = []
-        depth = 0
-        block = doc.firstBlock()
-        while block.isValid():
-            depths.append(depth)
-            for ch in block.text():
-                if ch in _BRACKETS_OPEN:
-                    depth += 1
-                elif ch in _BRACKETS_CLOSE:
-                    depth = max(0, depth - 1)
-            block = block.next()
+        # 原始段落分隔符和 QTextBlock 一一对应，保留软换行所在的块。
+        # 只缓存每行的深度，不持有第二份文档或 QTextBlock 列表。
+        if raw is None:
+            raw = doc.toRawText()
+        if not any(ch in raw for ch in _BRACKETS):
+            depths = [0] * n
+        else:
+            depths = []
+            self._append_depths(raw, depths, 0)
         self._bracket_depth_cache = depths
         return depths
+
+    @staticmethod
+    def _append_depths(raw, depths, depth):
+        for line in raw.split("\u2029"):
+            depths.append(depth)
+            for ch in _BRACKET_RE.findall(line):
+                if ch in _BRACKETS_OPEN:
+                    depth += 1
+                elif depth:
+                    depth -= 1
+        return depth
 
     def _update_bracket_colors(self) -> None:
         """用 ExtraSelections 前景色给可见括号按嵌套深度着色。
@@ -835,13 +1180,16 @@ class CodeEditor(QWidget):
             bn = block.blockNumber()
             depth = depths[bn] if bn < len(depths) else 0
             text = block.text()
+            extra = 0
             for col, ch in enumerate(text):
+                if ord(ch) > 0xffff:
+                    extra += 1
+                    continue
                 if ch in _BRACKETS_CLOSE:
                     depth = max(0, depth - 1)
                 if ch in _BRACKETS_OPEN or ch in _BRACKETS_CLOSE:
-                    items.append((block.position() + col,
-                                  block.position() + col + 1,
-                                  fmts[depth % len(fmts)]))
+                    start = block.position() + col + extra
+                    items.append((start, start + 1, fmts[depth % len(fmts)]))
                 if ch in _BRACKETS_OPEN:
                     depth += 1
         self._regions.set_region_formats("bracket_color", items)
@@ -851,10 +1199,10 @@ class CodeEditor(QWidget):
         """在光标前 / 后查找括号并配对其搭档，返回 ``[(a,a+1),(b,b+1)]``。"""
         idx = -1
         ch = ""
-        if pos > 0 and text[pos - 1] in _BRACKETS_OPEN + _BRACKETS_CLOSE:
+        if pos > 0 and text[pos - 1] in _BRACKETS:
             idx = pos - 1
             ch = text[idx]
-        elif pos < len(text) and text[pos] in _BRACKETS_OPEN + _BRACKETS_CLOSE:
+        elif pos < len(text) and text[pos] in _BRACKETS:
             idx = pos
             ch = text[idx]
         if idx < 0:
@@ -1056,7 +1404,7 @@ class CodeEditor(QWidget):
             out.append({
                 "label": word,
                 "kind": "symbol",
-                "detail": "当前文档",
+                "detail": localized_default(None, "completion.document"),
                 "insert": word,
             })
             added += 1
@@ -1106,6 +1454,15 @@ class CodeEditor(QWidget):
     def set_hover_provider(self, fn) -> None:
         """悬停 provider：``fn(line, col) -> str | None``（富文本）。"""
         self._hover_provider = fn
+        if self._hover_bubble is not None:
+            self._hover_bubble.hide()
+
+    def hover_provider(self):
+        """返回实例指定的悬停回调，未指定时使用当前语言服务。"""
+        if self._hover_provider is not None:
+            return self._hover_provider
+        provider = _registered.get(self._language)
+        return provider.hover if provider is not None else None
 
     def set_line_label_provider(self, fn) -> None:
         """自定义行号提供者（默认 None，行为不变）。
@@ -1173,6 +1530,7 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def open_find_bar(self, replace: bool = False) -> None:
         """打开查找替换浮条（顶部右侧）。"""
+        self._clear_multi()
         self._search_timer.stop()
         cur = self._text.textCursor()
         seed = ""
@@ -1220,6 +1578,7 @@ class CodeEditor(QWidget):
                     matches.append((m.start(), m.end()))
                 if len(matches) >= 20000:
                     break
+            matches = _qt_ranges(text, matches)
         self._search_matches = matches
         if not matches:
             self._search_index = -1
@@ -1265,6 +1624,10 @@ class CodeEditor(QWidget):
 
     def replace_current(self) -> None:
         """替换当前命中并重新搜索。"""
+        if self._text.isReadOnly():
+            return
+        if self._search_timer.isActive():
+            self.find_update()
         if not self._search_matches or self._search_index < 0:
             return
         a, b = self._search_matches[self._search_index]
@@ -1276,6 +1639,10 @@ class CodeEditor(QWidget):
 
     def replace_all(self) -> None:
         """替换全部命中。"""
+        if self._text.isReadOnly():
+            return
+        if self._search_timer.isActive():
+            self.find_update()
         if not self._search_matches:
             return
         doc = self._text.document()
@@ -1317,7 +1684,7 @@ class CodeEditor(QWidget):
             return "", cur.position()
         pos = cur.position()
         text = self._text.document().findBlock(pos).text()
-        col = cur.positionInBlock()
+        col = _python_position(text, cur.positionInBlock())
         m = None
         for m in _WORD_RE.finditer(text, 0, col):
             if m.end() == col:
@@ -1330,6 +1697,8 @@ class CodeEditor(QWidget):
 
     def _trigger_completion(self) -> None:
         """触发补全（输入触发或 Ctrl+Space）。"""
+        if self._text.isReadOnly() or self._multi:
+            return
         provider = self._active_completion_provider()
         if provider is None:
             if self._completion is not None:
@@ -1357,7 +1726,7 @@ class CodeEditor(QWidget):
         rect = self._text.cursorRect()
         pos = self._text.viewport().mapToGlobal(rect.bottomLeft())
         # 贴边/贴底时夹到可用屏幕内；否则底部行的候选会被屏幕裁掉。
-        screen = QGuiApplication.screenAt(pos) or self._text.screen()
+        screen = QGuiApplication.screenAt(pos) or window_screen(self._text)
         if screen is not None:
             avail = screen.availableGeometry()
             w, h = popup.width(), popup.height()
@@ -1375,6 +1744,8 @@ class CodeEditor(QWidget):
         不在确认时重新计算前缀：弹窗显示期间鼠标点击/Home/End 等
         可能移动光标，重算会把文本插到错误位置。
         """
+        if self._text.isReadOnly():
+            return
         start = self._completion_start
         prefix = self._completion_prefix
         doc = self._text.document()
@@ -1393,13 +1764,14 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     def _show_hover_at(self, pos: QPoint) -> None:
         """在文本区坐标 ``pos`` 处请求悬停气泡（provider 驱动）。"""
-        if self._hover_provider is None:
+        provider = self.hover_provider()
+        if provider is None:
             return
         cur = self._text.cursorForPosition(pos)
         line = cur.blockNumber() + 1
         col = cur.positionInBlock() + 1
         try:
-            html = self._hover_provider(line, col)
+            html = provider(line, col)
         except Exception:
             html = None
         if not html:
@@ -1411,52 +1783,45 @@ class CodeEditor(QWidget):
     # ------------------------------------------------------------------
     # 折叠（基于缩进）
     # ------------------------------------------------------------------
-    def _line_indents(self) -> list:
-        """每行缩进列数；空行记为 None。"""
-        lines = self.text().split("\n")
+    def _line_indents(self, raw=None) -> list:
+        """按 Qt 文本块统计缩进列数，空行记为 None，软换行不另计一行。"""
+        if raw is None:
+            raw = self._text.document().toRawText()
+        raw = raw.replace("\u00a0", " ")
         indents = []
-        for line in lines:
-            stripped = line.lstrip(" \t")
-            if not stripped:
+        for line in raw.split("\u2029"):
+            if not line:
                 indents.append(None)
+            elif line[0] not in " \t":
+                indents.append(0)
             else:
-                ws = line[: len(line) - len(stripped)]
-                indents.append(
-                    sum(self._tab_size if ch == "\t" else 1 for ch in ws))
+                content = line.lstrip(" \t")
+                width = len(line) - len(content)
+                tabs = line.count("\t", 0, width)
+                indents.append(width + (self._tab_size - 1) * tabs if content else None)
         return indents
 
-    def _recompute_folds(self) -> None:
-        """基于缩进重算可折叠区域，并恢复失效折叠隐藏的行。"""
+    def _recompute_folds(self, *, new_document=False) -> None:
+        """单次扫描生成折叠区间，段尾不纳入连续空行。"""
         doc = self._text.document()
-        # 折叠是本编辑器里唯一使用 block 可见性的功能。重算前先全部恢复
-        # 可见，再按仍有效的折叠点重新隐藏：否则编辑让某个折叠点失效后，
-        # 旧折叠隐藏的 block 会永远留在不可见状态（unfold_all 也救不回来，
-        # 因为 _folded 已经被过滤掉）。
-        block = doc.firstBlock()
-        while block.isValid():
-            if not block.isVisible():
-                block.setVisible(True)
-            block = block.next()
+        # 原地编辑可能令旧折叠点失效，需先恢复隐藏块。整篇替换已生成可见的新块。
+        if not new_document and self._folded:
+            block = doc.firstBlock()
+            while block.isValid():
+                if not block.isVisible():
+                    block.setVisible(True)
+                block = block.next()
 
-        indents = self._line_indents()
-        points = {}
-        n = len(indents)
-        for i in range(n):
-            if indents[i] is None:
-                continue
-            j = i + 1
-            while j < n and indents[j] is None:
-                j += 1
-            if j >= n or indents[j] <= indents[i]:
-                continue
-            end = j
-            k = j + 1
-            while k < n and (indents[k] is None or indents[k] > indents[i]):
-                if indents[k] is not None:
-                    end = k
-                k += 1
-            if end > i:
-                points[i + 1] = end + 1
+        # 折叠和括号共享同一次 Qt 文本读取。无缩进时无需逐行拆分或计算层级。
+        raw = doc.toRawText()
+        if self._bracket_colorization:
+            self._bracket_start_depths(raw)
+        indented = (raw.startswith((" ", "\t", "\u00a0"))
+                    or any("\u2029" + ch in raw for ch in " \t\u00a0"))
+        indents = self._line_indents(raw) if indented else ()
+        folds = FoldBuilder()
+        folds.feed(indents)
+        points = folds.finish()
         # 保留仍合法的折叠状态，并按新范围重新隐藏
         self._fold_points = points
         self._folded = {line for line in self._folded if line in points}
@@ -1615,89 +1980,183 @@ class CodeEditor(QWidget):
         self._text.setFocus()
 
     # ------------------------------------------------------------------
-    # 多光标（Ctrl+D，Alt+Click 的替代实现，见模块 docstring）
+    # 多选与多光标
     # ------------------------------------------------------------------
+    def set_cursors(self, positions) -> None:
+        """设置多个插入点。传入 Qt 文档 UTF-16 偏移，最后一个为主光标。
+
+        重复位置合并，空序列仅退出多光标。位置越界、拆分字符或超过
+        4096 个不同位置时拒绝整次更新。
+        """
+        doc = self._text.document()
+        unique = {}
+        for value in positions:
+            position = operator.index(value)
+            if not 0 <= position < doc.characterCount():
+                raise ValueError("光标位置超出文档范围")
+            block = doc.findBlock(position)
+            if position != block.position() and not block.layout().isValidCursorPosition(
+                position - block.position()
+            ):
+                raise ValueError("光标位置必须是完整字符边界")
+            unique.pop(position, None)
+            unique[position] = None
+            if len(unique) > _CURSOR_LIMIT:
+                raise ValueError("插入点不能超过 4096 个")
+        if unique:
+            self._set_multi([(p, p) for p in unique])
+        if len(unique) < 2:
+            self._clear_multi()
+
+    def _toggle_caret(self, position: int) -> None:
+        """Alt 单击增减一个光标，命中已有选区时移除该选区。"""
+        cursor = self._text.textCursor()
+        ranges = self.multi_selections() or [(cursor.selectionStart(), cursor.selectionEnd())]
+        for i, (a, b) in enumerate(ranges):
+            if a <= position <= b:
+                if len(ranges) == 1:
+                    self.set_cursors([position])
+                    return
+                ranges.pop(i)
+                break
+        else:
+            if len(ranges) >= _CURSOR_LIMIT:
+                return
+            ranges.append((position, position))
+        self._set_multi(ranges)
+        if len(ranges) == 1:
+            self._clear_multi()
+
     def select_next_occurrence(self) -> None:
-        """Ctrl+D：选中当前词 / 添加下一个同词匹配为多选区。"""
+        """Ctrl+D 选中当前词或追加一个匹配，保留 UTF-16 选区。"""
         cur = self._text.textCursor()
         if self._multi is None:
             if not cur.hasSelection():
                 cur.select(QTextCursor.WordUnderCursor)
                 if not cur.hasSelection():
                     return
-                self._text.setTextCursor(cur)
-            self._multi = [(cur.selectionStart(), cur.selectionEnd())]
-            self._regions.set_multi_selections(self._multi)
+            self._set_multi([(cur.selectionStart(), cur.selectionEnd())])
             return
-        a0, b0 = self._multi[0]
-        word = self.text()[a0:b0]
-        if not word:
+        if len(self._multi) >= _CURSOR_LIMIT:
             return
-        text = self.text()
-        taken = set(self._multi)
-        from_pos = self._multi[-1][1]
-        idx = text.find(word, from_pos)
-        if idx < 0:
-            idx = text.find(word, 0, from_pos)
-        if idx < 0 or (idx, idx + len(word)) in taken:
+        a, b = self._multi[0]
+        if a == b:
             return
-        self._multi.append((idx, idx + len(word)))
-        self._regions.set_multi_selections(self._multi)
-        # 主光标移到最新选区
-        cur.setPosition(idx)
-        cur.setPosition(idx + len(word), QTextCursor.KeepAnchor)
-        self._text.setTextCursor(cur)
+        cur.setPosition(a)
+        cur.setPosition(b, QTextCursor.KeepAnchor)
+        word = cur.selectedText()
+        if "\u2029" in word:
+            return
+        doc = self._text.document()
+        origin = self._multi[-1][1]
+        for start, limit in ((origin, doc.characterCount()), (0, origin)):
+            while start < limit:
+                match = doc.find(word, start, QTextDocument.FindCaseSensitively)
+                if match.isNull() or match.selectionEnd() > limit:
+                    break
+                a, b = match.selectionStart(), match.selectionEnd()
+                if not any(left < b and a < right or a <= left == right <= b
+                           for left, right in self._multi):
+                    self._set_multi([*self._multi, (a, b)])
+                    return
+                start = b
 
     def multi_selections(self) -> list:
-        """当前多选区列表（无多选返回空表）。"""
+        """当前多选区与插入点的 UTF-16 偏移，最后一个是主光标。"""
         return list(self._multi or [])
 
+    def _set_multi(self, ranges) -> None:
+        """同步原生主光标、附加选区与覆盖绘制，保留最后加入的主光标。"""
+        old = self._updating_multi
+        self._updating_multi = True
+        try:
+            if self._completion is not None:
+                self._completion.hide()
+            self._multi = list(ranges)
+            start, end = self._multi[-1]
+            cur = self._text.textCursor()
+            cur.setPosition(start)
+            cur.setPosition(end, QTextCursor.KeepAnchor)
+            self._text.setTextCursor(cur)
+            self._regions.set_multi_selections([(a, b) for a, b in self._multi if a != b])
+            self._text.viewport().update()
+        finally:
+            self._updating_multi = old
+
     def _clear_multi(self) -> None:
-        self._multi = None
-        self._regions.set_multi_selections([])
+        if self._multi is not None:
+            self._multi = None
+            self._regions.set_multi_selections([])
+            self._text.viewport().update()
+
+    def _copy_multi(self) -> bool:
+        selected = []
+        cur = self._text.textCursor()
+        for a, b in sorted(self._multi):
+            if a < b:
+                cur.setPosition(a)
+                cur.setPosition(b, QTextCursor.KeepAnchor)
+                selected.append(cur.selectedText().replace("\u2029", "\n"))
+        if selected:
+            QGuiApplication.clipboard().setText("\n".join(selected))
+        return bool(selected)
 
     def _apply_multi_edit(self, text: str = None, backspace: bool = False,
                           delete: bool = False) -> None:
-        """对所有多选区批量应用同一编辑（从后往前保证偏移有效）。"""
-        if not self._multi:
+        """以一条撤销记录应用编辑，用 Qt 字符边界和实际插入长度维护光标。"""
+        if not self._multi or self._text.isReadOnly():
             return
         doc = self._text.document()
-        recorded = []          # 已处理（更高偏移）选区在新文档中的 (start,end)
         cur = QTextCursor(doc)
-        cur.beginEditBlock()
-        for a, b in sorted(self._multi, reverse=True):
-            c = QTextCursor(doc)
-            if backspace and a == b and a > 0:
-                a -= 1
-            c.setPosition(a)
-            c.setPosition(b, QTextCursor.KeepAnchor)
-            if delete and a == b:
-                c.deleteChar()
-                delta = -1
-                new_range = (a, a)
-            elif text:
-                c.insertText(text)
-                delta = len(text) - (b - a)
-                new_range = (a, a + len(text))
+        edits = []
+        for i, (a, b) in enumerate(self._multi):
+            if a == b and (delete or backspace):
+                cur.setPosition(a)
+                step = QTextCursor.PreviousCharacter if backspace else QTextCursor.NextCharacter
+                cur.movePosition(step, QTextCursor.KeepAnchor)
+                a, b = cur.selectionStart(), cur.selectionEnd()
+            edits.append((a, b, i))
+        merged = []
+        for a, b, i in sorted(edits):
+            if merged and a < merged[-1][1]:
+                last = merged[-1]
+                merged[-1] = (last[0], max(last[1], b), max(last[2], i))
             else:
-                c.removeSelectedText()
-                delta = -(b - a)
-                new_range = (a, a)
-            # 已记录的选区都在更高偏移处，随本次（更低位置）编辑整体平移
-            recorded = [(s + delta, e + delta) for s, e in recorded]
-            recorded.append(new_range)
-        cur.endEditBlock()
-        self._multi = sorted(recorded)
-        self._regions.set_multi_selections(self._multi)
-        last = self._text.textCursor()
-        last.setPosition(self._multi[-1][1])
-        self._text.setTextCursor(last)
+                merged.append((a, b, i))
+        old = self._updating_multi
+        self._updating_multi = True
+        try:
+            recorded = []
+            delta = 0
+            cur.beginEditBlock()
+            try:
+                for a, b, index in merged:
+                    cur.setPosition(a + delta)
+                    cur.setPosition(b + delta, QTextCursor.KeepAnchor)
+                    if text:
+                        cur.insertText(text)
+                    elif a < b:
+                        cur.removeSelectedText()
+                    pos = cur.position()
+                    delta = pos - b
+                    recorded.append((index, (pos, pos)))
+            finally:
+                cur.endEditBlock()
+            # 相邻光标删除后可能合并，后续按键在同一位置只执行一次。
+            positions = list(dict.fromkeys(pair for _, pair in sorted(recorded, reverse=True)))
+            self._set_multi(reversed(positions))
+            if len(positions) == 1:
+                self._clear_multi()
+        finally:
+            self._updating_multi = old
 
     # ------------------------------------------------------------------
     # 主题 / 布局
     # ------------------------------------------------------------------
     def _on_theme_changed(self, _mode: str) -> None:
         """主题切换：引擎自动重刷，这里刷新自绘层。"""
+        if defer_update(self._on_theme_changed, _mode):
+            return
         try:
             self._refresh_text_style()
             self._regions.refresh_theme()
@@ -1712,7 +2171,7 @@ class CodeEditor(QWidget):
         """Ctrl+G：跳行输入框。"""
         total = self._text.document().blockCount()
         line, ok = QInputDialog.getInt(
-            self, "跳转到行", f"行号 (1-{total}):",
+            self, tr(self, "editor.goto"), tr(self, "editor.line_number", total=total),
             self.cursor_position()[0], 1, total)
         if ok:
             self.goto_line(line)

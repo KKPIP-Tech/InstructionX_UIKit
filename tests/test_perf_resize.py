@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit._resize_preview import ResizePreview
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import wait_for_scene
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -82,7 +83,7 @@ def _():
     assert not calls
     chart.resize(1000, 440)
     assert not calls
-    QTest.qWait(160)
+    wait_for_scene(lambda: not chart._resize_preview.active, "图表缩放预览结束")
     assert calls.count(True) == 1, calls
     assert not chart._resize_preview.active
     chart.resize(1000, 440)
@@ -99,6 +100,46 @@ def _():
     chart.close()
     reference.close()
     os.environ.pop("UIKIT_RESIZE_PREVIEW", None)
+
+
+@check("软件图表视口首次缩放时即覆盖新区域，不留下过期黑边")
+def _():
+    chart = make_chart()
+    try:
+        if not getattr(chart._viewport, "_paint_on_grab", False):
+            return
+        wait_for_scene(lambda: not chart._resize_preview.active, "初始图表完成")
+        for width, height in ((384, 264), (911, 529), (440, 320)):
+            chart.resize(width, height)
+            first = chart._resize_preview.snapshot
+            assert first is not None
+            assert first.size() == chart.size() * chart._viewport.devicePixelRatioF()
+            wait_for_scene(lambda: not chart._resize_preview.active, "缩放预览完成")
+            assert first.toImage() == chart._viewport.grab().toImage(), (width, height)
+    finally:
+        chart.close()
+
+
+@check("预览中切页保留动画位置，隐藏期间暂停，重新显示抵达末帧")
+def _():
+    chart = make_chart()
+    try:
+        chart.anim.start()
+        chart.anim._anim.setCurrentTime(chart.anim._anim.duration() // 4)
+        progress = chart.anim.t
+        assert 0 < progress < 1
+        chart.resize(860, 420)
+        assert chart._resize_preview.active and not chart.anim.is_running()
+        chart.hide()
+        assert not chart._resize_preview.active
+        QTest.qWait(150)
+        assert not chart.anim.is_running() and chart.anim.t == progress
+        chart.show()
+        assert chart.anim.is_running() and chart.anim.t == progress
+        QTest.qWait(chart.anim._anim.duration() + 130)
+        assert chart.anim.t == 1 and not chart.anim.is_running()
+    finally:
+        chart.close()
 
 
 @check("关闭预览保持逐次全量布局")
@@ -119,11 +160,13 @@ def make_blueprint():
     from demo.pages.blueprint import create_page
 
     page = create_page()
-    canvas = page.findChild(__import__(
-        "InstructionX_UIKit.blueprint", fromlist=["BlueprintCanvas"]).BlueprintCanvas)
+    # 页面还有一块隐藏的用法画布，Qt 子控件的遍历顺序不保证编辑画布排在首位。
+    canvas = page.canvas
     page.resize(800, 500)
     page.show()
-    app.processEvents()
+    wait_for_scene(lambda: canvas.isVisible() and not canvas._resize_preview.active,
+                   "蓝图首屏布局完成")
+    assert canvas.isVisible() and not canvas._resize_preview.active
     return page, canvas
 
 
@@ -135,14 +178,20 @@ def _():
     canvas._update_view = lambda: calls.append(1) or original()
     canvas.resize(900, 520)
     assert canvas._resize_preview.active
+    if getattr(canvas._viewport, "_paint_on_grab", False):
+        first = canvas._resize_preview.snapshot
+        assert first.size() == canvas.size() * canvas._viewport.devicePixelRatioF()
     assert not calls
     canvas.resize(1000, 540)
     assert not calls
-    QTest.qWait(160)
+    wait_for_scene(lambda: not canvas._resize_preview.active, "蓝图缩放预览结束")
     assert calls == [1], calls
     assert not canvas._resize_preview.active
     assert not canvas._gesture_deferred
-    assert all(widget.isVisible() for widget in canvas._node_widgets.values())
+    assert all(
+        widget.isVisible() == canvas._node_in_visible_scene(widget.node)
+        for widget in canvas._node_widgets.values()
+    )
     final = canvas._viewport.grab().toImage()
     os.environ["UIKIT_RESIZE_PREVIEW"] = "off"
     reference, reference_canvas = make_blueprint()
@@ -157,7 +206,7 @@ def _():
         assert canvas._flow_timer.isActive()
         canvas.resize(1040, 560)
         assert not canvas._flow_timer.isActive()
-        QTest.qWait(160)
+        wait_for_scene(lambda: not canvas._resize_preview.active, "流动连线预览结束")
         assert canvas._flow_timer.isActive()
     page.close()
     reference.close()

@@ -14,12 +14,15 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from tests.perf.qt_window_check import checked_callbacks, grab_canvas as grab
+from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_item_viewport import CanvasItemLineChartViewport
 from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.tokens import TokenState
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -35,7 +38,8 @@ def pump(milliseconds=300):
 def check(name):
     def decorate(function):
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -44,23 +48,9 @@ def check(name):
     return decorate
 
 
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("tooltip 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
-
-
 def reference(chart, dpr):
-    image = QImage(round(chart.width() * dpr), round(chart.height() * dpr),
-                   QImage.Format_ARGB32_Premultiplied)
+    # 分数缩放时 Qt 对半像素向上取整，Python round 可能向偶数取整。
+    image = QImage(chart.size() * dpr, QImage.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(dpr)
     image.fill(Qt.transparent)
     chart._static_pixmap_cache = None
@@ -113,10 +103,10 @@ def _():
     chart.anim.stop()
     chart.anim.set_progress(1.0)
     chart.resize(900, 600)
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasItemLineChartViewport)
-    chart.activateWindow()
     destination = ROOT / "temp" / "canvas_tooltip"
     destination.mkdir(parents=True, exist_ok=True)
     try:
@@ -179,6 +169,16 @@ def _():
         dark.save(str(destination / "dark.png"))
         assert color_count(dark, QColor(T("color.bg.elevated")).getRgb(), scene.box) > 0
         assert color_count(dark, QColor(T("color.text.primary")).getRgb(), scene.box) > 0
+        assert chart.set_stream_data([0, 1, 0, 1.25, .5, 1, 0])
+        viewport._sync_now()
+        scene = viewport._tooltip_scene
+        assert scene is not None and scene is not light_scene
+        assert any(cmd[0] == "text" and cmd[1] == "输入: 1.25" for cmd in scene.commands)
+        assert chart.tooltip._marker_pos == chart.primary_coord().map_point(3, 1.25)
+        chart.set_series_visible("输入", False)
+        viewport._sync_now()
+        assert not any(cmd[0] == "text" and cmd[1].startswith("输入:")
+                       for cmd in viewport._tooltip_scene.commands)
         leave(viewport)
         pump(50)
         viewport._sync_now()
@@ -186,8 +186,102 @@ def _():
     finally:
         viewport.close()
         chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         ThemeManager.instance().set_mode(previous)
         pump(100)
+
+
+@check("Demo 混合图八个月的销量与促销点逐月匹配，绘图区外隐藏")
+def _():
+    from demo.pages.charts import _build_grid_mix
+
+    chart = ChartWidget()
+    passive(chart)
+    try:
+        option = _build_grid_mix({"smooth": True, "area": False, "scatter": True})
+        option["animation"] = False
+        chart.set_option(option)
+        chart.resize(536, 264)
+        chart.show()
+        pump()
+        viewport = chart._viewport
+        assert isinstance(viewport, CanvasItemLineChartViewport)
+        viewport._sync_now()
+        bars, line, scatter = chart.series_renderers
+        promotions = {dot["x"]: int(dot["value"]) for dot in scatter._dots}
+        assert len(bars._bars) == 8 and len(promotions) == 4
+        for i, bar in enumerate(bars._bars):
+            hover(viewport, bar["rect"].center())
+            viewport._sync_now()
+            commands = viewport._tooltip_scene.commands
+            labels = [command[1] for command in commands if command[0] == "text"]
+            expected = [bar["label"], f"{bars.name}: {int(bar['y'])}",
+                        f"{line.name}: {int(line._entries[i][1])}"]
+            if i in promotions:
+                expected.append(f"{scatter.name}: {promotions[i]}")
+            assert labels == expected, (i, labels, expected)
+        hover(viewport, QPoint(1, 1))
+        viewport._sync_now()
+        assert not chart.tooltip.active and viewport._tooltip_scene is None
+    finally:
+        chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+@check("亮暗提示框两条绘制路径的投影方向、渐隐、贴边翻转与令牌刷新")
+def _():
+    tm = ThemeManager.instance()
+    previous = tm.mode
+    state = TokenState.instance()
+    chart = ChartWidget()
+    chart.set_option({"animation": False, "tooltip": {"show": True}, "series": []})
+    chart.resize(430, 220)
+    passive(chart)
+    chart.show()
+    viewport = chart._viewport
+    try:
+        pump()
+        dpr = viewport.devicePixelRatioF()
+        lines = [(None, "", "提示框"), (QColor(T("color.primary")), "耗时", "26 ms")]
+        for mode in ("light", "dark"):
+            tm.set_mode(mode)
+            pump(60)
+            chart.tooltip.show_at(QPointF(68, 52), lines)
+            chart.update()
+            actual = grab(viewport)
+            scene = viewport._tooltip_scene
+            box = scene.box
+            assert sum(c[0] == "box_shadow" for c in scene.commands) == 1
+            for image in (actual, reference(chart, dpr)):
+                x = round(box.center().x() * dpr)
+                y = round(box.bottom() * dpr)
+                base = image.pixelColor(x, y + round(12 * dpr)).lightness()
+                samples = [base - image.pixelColor(x, y + i).lightness()
+                           for i in range(2, round(9 * dpr))]
+                assert min(samples) >= -1 and max(samples) >= 2, (mode, samples)
+                assert samples[-1] <= 1
+                assert np.diff(samples).max() <= 1, (mode, samples)
+            before = scene.key
+            state.set_token("shadow.sm", dict(blur=12, offset=(-8, -4), color=(8, 20, 41, 128)))
+            pump(90)
+            changed = viewport._tooltip_scene
+            assert changed.key != before and changed.box == box
+            shadow = next(c[1] for c in changed.commands if c[0] == "box_shadow")
+            assert shadow.rect() == box.translated(-8, -4)
+            assert shadow.color().getRgb() == (8, 20, 41, 128)
+            chart.tooltip.show_at(QPointF(chart.width() - 1, chart.height() - 1), lines)
+            viewport._sync_now()
+            box = viewport._tooltip_scene.box
+            assert box.right() <= chart.width() - 21 and box.bottom() <= chart.height() - 21
+            state.reset_token("shadow.sm")
+    finally:
+        state.reset_token("shadow.sm")
+        chart.close()
+        chart.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        tm.set_mode(previous)
 
 
 if __name__ == "__main__":

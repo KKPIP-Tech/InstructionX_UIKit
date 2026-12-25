@@ -42,6 +42,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QIcon,
     QMouseEvent,
     QPainter,
     QWheelEvent,
@@ -54,6 +55,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr, watch
 from ..icons import get_icon
 from ..theme import T, ThemeManager, set_property
 from ..tokens import FONT_FAMILY
@@ -130,10 +132,12 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;
 #wrapper svg{display:block;}
 #toolbar{position:absolute;top:8px;right:8px;z-index:10;
          display:flex;align-items:center;gap:2px;padding:2px 4px;
+         max-width:calc(100% - 26px);overflow-x:auto;
          border-radius:var(--uik-tb-radius,6px);
          background:var(--uik-tb-bg,rgba(255,255,255,0.86));
          border:1px solid var(--uik-tb-border,rgba(0,0,0,0.3));
          font-family:var(--uik-tb-font,sans-serif);}
+#toolbar[hidden]{display:none;}
 #toolbar button{border:0;margin:0;padding:2px 7px;border-radius:4px;
                 background:transparent;cursor:pointer;
                 color:var(--uik-tb-text,#222);font-family:inherit;
@@ -142,10 +146,10 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;
 </style>
 <script src="__MERMAID_JS_URL__"></script>
 </head><body><div id="viewport"><div id="wrapper"></div></div>
-<div id="toolbar"><button id="tb-zoom-in" title="放大">+</button
-><button id="tb-zoom-out" title="缩小">−</button
-><button id="tb-reset" title="复位">复位</button
-><button id="tb-fit" title="适应宽度">适宽</button></div>
+<div id="toolbar" hidden><button id="tb-zoom-in"></button
+><button id="tb-zoom-out"></button
+><button id="tb-reset"></button
+><button id="tb-fit"></button></div>
 <script>
 (function () {
   const viewport = document.getElementById('viewport');
@@ -241,7 +245,7 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;
       const svg = wrapper.querySelector('svg');
       if (!svg) {
         window.__uikViewResult = JSON.stringify(
-          {ok: false, error: 'mermaid 未产出 SVG 元素'});
+          {ok: false, reason: 'svg_missing'});
         return;
       }
       const r = svg.getBoundingClientRect();
@@ -260,7 +264,7 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;
       }
       if (w <= 0 || h <= 0) {
         window.__uikViewResult = JSON.stringify(
-          {ok: false, error: 'mermaid 产出 SVG 尺寸为零'});
+          {ok: false, reason: 'svg_empty'});
         return;
       }
       contentW = Math.ceil(w);
@@ -308,6 +312,15 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;
       code = JSON.parse(codeJson);
       themeVars = JSON.parse(varsJson);
       doRender();
+    },
+    setLabels(labels) {
+      for (const [id, label] of Object.entries(labels)) {
+        const button = document.getElementById('tb-' + id);
+        button.textContent = label.text;
+        button.title = label.tip;
+        button.setAttribute('aria-label', label.tip);
+      }
+      document.getElementById('toolbar').hidden = false;
     },
     // Qt 侧注入工具条配色（CSS 变量 --uik-tb-*）
     setChrome(varsJson) {
@@ -369,6 +382,16 @@ def _chrome_vars() -> dict:
     }
 
 
+_BUTTONS = ("zoom_in", "zoom_out", "reset", "fit")
+
+
+def _toolbar_labels(view):
+    return {name.replace("_", "-"): {
+        "tip": tr(view, f"mermaid.{name}"),
+        "text": tr(view, f"mermaid.{name}_button"),
+    } for name in _BUTTONS}
+
+
 class _Toolbar(QWidget):
     """右上角悬浮工具条：半透明圆角底衬 + 四个小按钮。"""
 
@@ -382,28 +405,26 @@ class _Toolbar(QWidget):
 
     def _make_buttons(self, layout: QHBoxLayout) -> None:
         view = self.parentWidget()
-        specs = [
-            ("zoom_in", "放大"), ("zoom_out", "缩小"),
-            ("reset", "复位"), ("fit", "适应宽度"),
-        ]
-        for name, tip in specs:
+        for name in _BUTTONS:
             btn = QPushButton(self)
             set_property(btn, "variant", "text")
             set_property(btn, "size", "sm")
-            btn.setToolTip(tip)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            if name == "zoom_in":
-                btn.setIcon(get_icon("plus", 14, T("color.text.primary")))
-                btn.setText("")
-            elif name == "zoom_out":
-                btn.setText("−")  # U+2212，极简文字按钮（图标集无 minus）
-            elif name == "reset":
-                btn.setText("复位")
-            else:
-                btn.setText("适宽")
             btn.clicked.connect(getattr(view, f"_on_tb_{name}"))
             setattr(self, f"btn_{name}", btn)
             layout.addWidget(btn)
+        self.apply_labels(_toolbar_labels(view))
+
+    def apply_labels(self, labels):
+        for name in _BUTTONS:
+            label = labels[name.replace("_", "-")]
+            btn = getattr(self, f"btn_{name}")
+            btn.setToolTip(label["tip"])
+            btn.setAccessibleName(label["tip"])
+            icon = name == "zoom_in" and label["text"] == "+"
+            if name == "zoom_in":
+                btn.setIcon(get_icon("plus", 14, T("color.text.primary")) if icon else QIcon())
+            btn.setText("" if icon else label["text"])
         self.adjustSize()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -574,6 +595,7 @@ class MermaidView(QWidget):
         # ---- 右上角悬浮工具条（仅降级路径创建；主路径工具条在 HTML 内，
         #      QWebEngineView 原生窗口会压住 alien 兄弟控件导致点不到）----
         self._toolbar = None
+        watch(self)
         # ---- 主题热切换 ----
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         # ---- 渲染路径选择 ----
@@ -675,10 +697,18 @@ class MermaidView(QWidget):
         elif self._canvas is not None and self._code:
             self._request_canvas_render()
         if self._toolbar is not None:
-            # 图标颜色随令牌刷新（按钮文字色由全局 QSS 自动处理）
-            self._toolbar.btn_zoom_in.setIcon(
-                get_icon("plus", 14, T("color.text.primary")))
+            self._retranslate()
             self._toolbar.update()
+
+    def _retranslate(self):
+        # 工具条独立于 SVG。更新文字时保留原图、用户缩放和平移。
+        labels = _toolbar_labels(self)
+        if self._web is not None and self._web_ready:
+            self._web.page().runJavaScript(
+                f"window.__uikViewer.setLabels({json.dumps(labels)})")
+        if self._toolbar is not None:
+            self._toolbar.apply_labels(labels)
+            self._place_toolbar()
 
     # ================================================== WebEngine 主路径
     def _create_web(self) -> None:
@@ -720,6 +750,7 @@ class MermaidView(QWidget):
             self._enter_canvas("WebEngine viewer 页加载失败")
             return
         self._web_ready = True
+        self._retranslate()
         self._apply_chrome()  # 页面就绪后先注入工具条配色
         if self._pending_render or self._code:
             self._pending_render = False
@@ -777,7 +808,7 @@ class MermaidView(QWidget):
         if time.time() > self._poll_deadline:
             self._poll_timer.stop()
             self._poll_gen = -1  # 令超时前发出的在途回调失配丢弃
-            self.render_failed.emit("mermaid 渲染超时")
+            self.render_failed.emit(tr(self, "mermaid.timeout"))
             return
         gen = self._poll_gen  # 捕获本次请求所属代际，回调里比对
         self._web.page().runJavaScript(
@@ -796,7 +827,7 @@ class MermaidView(QWidget):
         try:
             result = json.loads(raw)
         except ValueError:
-            self.render_failed.emit(f"mermaid 结果反序列化失败: {raw[:200]!r}")
+            self.render_failed.emit(tr(self, "mermaid.invalid_result", result=repr(raw[:200])))
             return
         if result.get("ok"):
             self._natural = QSize(int(result.get("w") or 0),
@@ -805,8 +836,14 @@ class MermaidView(QWidget):
             self.rendered.emit()
         else:
             self._natural = QSize()
-            self.render_failed.emit(
-                f"mermaid 渲染失败: {result.get('error') or '未知错误'}")
+            reason = result.get("reason")
+            detail = (tr(self, f"mermaid.{reason}") if reason in ("svg_missing", "svg_empty")
+                      else result.get("error"))
+            self._report_failure(detail)
+
+    def _report_failure(self, detail):
+        self.render_failed.emit(tr(self, "mermaid.failed",
+                                   error=tr(self, "mermaid.unknown") if detail is None else detail))
 
     # ---- 滚轮放行：普通滚轮转发宿主，Ctrl+wheel 放行 WebEngine ----
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
@@ -866,8 +903,7 @@ class MermaidView(QWidget):
             return
         if hub.is_failed(key):
             self._natural = QSize()
-            self.render_failed.emit(
-                f"mermaid 渲染失败: {hub.last_error(key)}")
+            self._report_failure(hub._error_for(key, self))
             return
         hub.request(key, self._code, style, pt)
 
@@ -879,8 +915,7 @@ class MermaidView(QWidget):
         img = hub.get(key)
         if img is None:
             self._natural = QSize()
-            self.render_failed.emit(
-                f"mermaid 渲染失败: {hub.last_error(key) or '未知错误'}")
+            self._report_failure(hub._error_for(key, self))
             return
         self._on_canvas_image(key)
 

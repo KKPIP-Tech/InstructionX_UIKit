@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport
 from InstructionX_UIKit.theme import ThemeManager
+from backend_policy import backend_name, backend_supported
 from run_realtime import SEED, frame_metrics
 
 
@@ -118,7 +119,7 @@ def main():
         expected.constBits(), dtype=np.uint8).reshape(
             expected.height(), expected.width(), 4).astype(np.int16)
     metrics = frame_metrics("canvas", state["frames"])
-    backend = getattr(viewport.api(), "name", str(viewport.api()))
+    backend = backend_name(viewport.api())
     source_sha = subprocess.check_output(["git", "rev-parse", "uniform_style"],
                                          cwd=ROOT, text=True).strip()
     report.update({
@@ -144,7 +145,7 @@ def main():
         "command_mean_ms": float(np.mean(viewport.paint_times)),
         "command_max_ms": float(np.max(viewport.paint_times)),
         "metrics": metrics,
-        "pass": bool(result == 0 and backend == "Direct3D11" and geometry_ok
+        "pass": bool(result == 0 and backend_supported(backend) and geometry_ok
                      and clip_ok and color_ok and metrics["pass"]
                      and max(viewport.paint_times) < 100),
     })

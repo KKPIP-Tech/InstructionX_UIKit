@@ -35,6 +35,8 @@ from .series_hierarchy import (
     PieSeriesRenderer,
     RadarSeriesRenderer,
     _label_font,
+    _pie_label,
+    _share,
     _parse_named_values,
     _parse_pct,
 )
@@ -72,7 +74,7 @@ class _CanvasHierarchyView(CanvasBarView):
             tuple(T(key) for key in ("color.bg.base", "color.bg.elevated", "color.border",
                                      "color.border.strong", "color.text.primary",
                                      "color.text.secondary")),
-            renderer.chart.width(), renderer.chart.height(),
+            renderer.chart.width(), renderer.chart.height(), renderer.chart._label_revision,
             center.x(), center.y(), getattr(renderer, "_radius", None),
             getattr(renderer, "_r_in", None), getattr(renderer, "_r_out", None),
             getattr(renderer, "_r0", None), getattr(renderer, "_r1", None),
@@ -149,8 +151,7 @@ class CanvasPieView(_CanvasHierarchyView):
             if span < 4.0:
                 continue
             middle = sector["a0"] + span / 2
-            name = sector["name"] or format_value(sector["value"])
-            percent = format_value(round(sector["value"] / total * 100, 1)) + "%"
+            percent = _share(renderer.chart, sector["value"], total)
             if position == "inside":
                 radius = (sector["r0"] + sector["r1"]) / 2
                 point = renderer._pt(middle, radius)
@@ -164,7 +165,7 @@ class CanvasPieView(_CanvasHierarchyView):
             right = math.sin(math.radians(middle)) >= 0
             pt3 = QPointF(pt2.x() + (14 if right else -14), pt2.y())
             _stroke(commands, line_path([pt1, pt2, pt3]), QColor(T("color.border.strong")))
-            text = f"{name} {percent}" if sector["name"] else percent
+            text = _pie_label(renderer.chart, sector["name"], percent)
             width = fm.horizontalAdvance(text)
             rect = QRectF(pt3.x() + 3 if right else pt3.x() - width - 3,
                           pt3.y() - fm.height() / 2, width + 4, fm.height())
@@ -243,10 +244,10 @@ class CanvasGaugeView(_CanvasHierarchyView):
                       radius * 2, radius * 2)
         points = [QPointF(x, y) for x, y in arc_points(rect, -a_lo, a_lo - a_hi)]
         self._arcs.append((a_lo, a_hi, radius, width, QColor(color)))
-        for start, end in zip(points, points[1:]):
-            path = line_path([start, end])
-            self._outlines.append((path, QColor(color), width))
-            _stroke(commands, path, color, width, cap=QCanvasPainter.LineCap.Butt)
+        # 连续描边让相邻弦共用接头，色段两端仍与软件视口一致。
+        path = line_path(points)
+        self._outlines.append((path, QColor(color), width))
+        _stroke(commands, path, color, width, cap=QCanvasPainter.LineCap.Butt)
 
     def set_geometry(self, renderer, anim_t):
         self._reset(renderer, anim_t)

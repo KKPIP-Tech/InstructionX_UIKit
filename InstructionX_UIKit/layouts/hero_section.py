@@ -26,18 +26,21 @@
     win.show()
 """
 
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtWidgets import (
     QBoxLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QFrame,
+    QLayout,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from ..theme import T, ThemeManager, set_property
+from ..components import Button
+from ..theme import T, ThemeManager
 from ..tokens import Breakpoint
 from .helpers import apply_token_font, empty_placeholder
 
@@ -45,7 +48,7 @@ __all__ = ["HeroSection", "create_hero_section"]
 
 
 class HeroIllustration(QWidget):
-    """主题感知插图占位：自绘圆角底板 + 圆形 + 短条，paintEvent 实时取色。
+    """适应主题和可用尺寸的叠层几何插图。
 
     纯装饰性空占位图形（不含任何数据），可直接作为英雄区右侧默认插图。
     """
@@ -59,34 +62,35 @@ class HeroIllustration(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        rect = self.rect()
-        margin = T("space.2")
-        base = rect.adjusted(margin, margin, -margin, -margin)
-
-        # 底板：primary.subtle 大圆角矩形
-        painter.setBrush(QColor(T("color.primary.subtle")))
-        painter.drawRoundedRect(base, T("radius.xl"), T("radius.xl"))
-
-        # 圆形：primary 主色，叠在底板右上
-        side = min(base.width(), base.height()) // 2
-        painter.setBrush(QColor(T("color.primary")))
-        painter.drawEllipse(base.center().x(), base.top() + T("space.4"), side, side)
-
-        # 短条两根：success / warning，装饰几何元素
-        bar_w = max(T("space.6"), base.width() // 4)
-        bar_h = T("space.4")
-        left = base.left() + T("space.6")
-        bottom = base.bottom() - T("space.6")
-        painter.setBrush(QColor(T("color.success")))
-        painter.drawRoundedRect(left, bottom - bar_h * 2 - T("space.2"),
-                                bar_w, bar_h, T("radius.sm"), T("radius.sm"))
-        painter.setBrush(QColor(T("color.warning")))
-        painter.drawRoundedRect(left, bottom - bar_h,
-                                int(bar_w * 1.6), bar_h, T("radius.sm"), T("radius.sm"))
+        area = QRectF(self.rect())
+        painter.translate(area.center())
+        side = min(area.width(), area.height())
+        painter.scale(side, side)
+        for depth, tone in enumerate(("success", "primary", "primary")):
+            painter.save()
+            painter.translate(0, .16 - .16 * depth)
+            painter.rotate(-4)
+            painter.scale(1, .54)
+            painter.rotate(45)
+            layer = QPainterPath()
+            layer.addRoundedRect(QRectF(-.32, -.32, .64, .64), .07, .07)
+            fill = QLinearGradient(-.32, -.32, .32, .32)
+            fill.setColorAt(0, QColor(T(f"color.{tone}.subtle")))
+            fill.setColorAt(1, QColor(T(f"color.{tone}")))
+            painter.setPen(QPen(QColor(T("color.bg.base")), .008))
+            painter.setBrush(fill)
+            painter.drawPath(layer)
+            if depth == 2:
+                painter.setBrush(QColor(T("color.bg.base")))
+                for x in (-.12, .12):
+                    for y in (-.12, .12):
+                        painter.drawRoundedRect(QRectF(x - .095, y - .095, .19, .19), .035, .035)
+            painter.restore()
+        painter.end()
 
 
 class HeroSection(QWidget):
-    """英雄区：大标题 + 副文案 + 双按钮 + 右侧插图占位。
+    """英雄区以主标题、双操作按钮与可交互的展示区域组成首页入口。
 
     参数:
         kicker: 顶部小字（留空隐藏）。
@@ -115,10 +119,14 @@ class HeroSection(QWidget):
         self.primary_button = None
         self.secondary_button = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(T("space.6"), T("space.6"), T("space.6"), T("space.6"))
-
-        self._hero = QBoxLayout(QBoxLayout.LeftToRight)
-        self._hero.setSpacing(T("space.8"))
+        root.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea(self)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        root.addWidget(scroll)
+        self._content = QWidget(scroll)
+        self._hero = QBoxLayout(QBoxLayout.LeftToRight, self._content)
+        self._hero.setSizeConstraint(QLayout.SetMinimumSize)
         has_text = bool(kicker or title or subtitle
                         or primary_text or secondary_text or hint)
         if has_text:
@@ -126,11 +134,11 @@ class HeroSection(QWidget):
                 self._build_text(kicker, title, subtitle,
                                  primary_text, secondary_text, hint), 3)
             self._hero.addWidget(
-                illustration if illustration is not None else HeroIllustration(), 2)
+                illustration if illustration is not None else HeroIllustration(self._content), 3)
         else:
             # 空输入契约：无任何文案时显示优雅空占位（不渲染默认插图）
             self._hero.addWidget(empty_placeholder(), 1)
-        root.addLayout(self._hero, 1)
+        scroll.setWidget(self._content)
         # 初始按宽屏断点构建，首次 resize 时再按实际宽度修正
         self._sync("lg")
 
@@ -138,16 +146,19 @@ class HeroSection(QWidget):
     def _build_text(self, kicker, title, subtitle,
                     primary_text, secondary_text, hint):
         lay = QVBoxLayout()
-        lay.setSpacing(T("space.4"))
+        lay.setSpacing(T("layout.gutter"))
+        lay.addStretch(1)
 
         if kicker:
             kicker_label = QLabel(kicker)
-            kicker_label.setProperty("role", "tertiary")
+            kicker_label.setProperty("role", "secondary")
+            kicker_label.setWordWrap(True)
             apply_token_font(kicker_label, "font.sm", "font.weight.medium")
             lay.addWidget(kicker_label)
 
         if title:
-            title_label = QLabel(title)
+            title_label = QLabel(title, self._content)
+            title_label.setWordWrap(True)
             apply_token_font(title_label, "font.hero", "font.weight.bold")
             lay.addWidget(title_label)
 
@@ -155,20 +166,18 @@ class HeroSection(QWidget):
             subtitle_label = QLabel(subtitle)
             subtitle_label.setProperty("role", "secondary")
             subtitle_label.setWordWrap(True)
+            apply_token_font(subtitle_label, "title.sm")
             lay.addWidget(subtitle_label)
 
         if primary_text or secondary_text:
             actions = QHBoxLayout()
             actions.setSpacing(T("space.3"))
             if primary_text:
-                self.primary_button = QPushButton(primary_text)
-                set_property(self.primary_button, "variant", "primary")
-                set_property(self.primary_button, "size", "lg")
+                self.primary_button = Button(primary_text, variant="primary", size="lg",
+                                             parent=self._content)
                 actions.addWidget(self.primary_button)
             if secondary_text:
-                self.secondary_button = QPushButton(secondary_text)
-                set_property(self.secondary_button, "variant", "default")
-                set_property(self.secondary_button, "size", "lg")
+                self.secondary_button = Button(secondary_text, size="lg", parent=self._content)
                 actions.addWidget(self.secondary_button)
             actions.addStretch(1)
             lay.addLayout(actions)
@@ -176,6 +185,7 @@ class HeroSection(QWidget):
         if hint:
             hint_label = QLabel(hint)
             hint_label.setProperty("role", "tertiary")
+            hint_label.setWordWrap(True)
             apply_token_font(hint_label, "font.sm")
             lay.addWidget(hint_label)
         lay.addStretch(1)
@@ -191,10 +201,13 @@ class HeroSection(QWidget):
         if bp == self._bp:
             return
         self._bp = bp
-        if bp in ("md", "lg", "xl"):
-            self._hero.setDirection(QBoxLayout.LeftToRight)
-        else:
-            self._hero.setDirection(QBoxLayout.TopToBottom)
+        wide = bp not in ("xs", "sm")
+        side = T("space.12" if bp in ("lg", "xl") else "space.6" if wide else "layout.page.pad")
+        self._hero.setContentsMargins(side, T("layout.page.pad"), side, T("layout.page.pad"))
+        self._hero.setSpacing(T("space.8") if wide else T("space.4"))
+        self._hero.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
+        if self._hero.count() == 2:
+            self._hero.setStretch(0, 3 if wide else 0)
 
 
 def create_hero_section(kicker="", title="", subtitle="",

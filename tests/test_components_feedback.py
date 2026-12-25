@@ -447,6 +447,21 @@ def _():
 @check("drawer 抽屉滑入/滑出")
 def _():
     from InstructionX_UIKit.components.drawer import Drawer
+    from PySide6.QtTest import QSignalSpy
+    from tests.perf.qt_window_check import wait_for_scene
+
+    def slide(drawer, opening):
+        finished = QSignalSpy(drawer._anim.finished)
+        if opening:
+            drawer.open()
+        else:
+            drawer.close()
+        wait_for_scene(lambda: finished.count() > 0, "抽屉滑入" if opening else "抽屉滑出")
+        assert finished.count() == 1
+        assert drawer.isVisible() == drawer.panel().isVisible() == opening
+        assert drawer._progress == float(opening) and not drawer._closing
+        if opening:
+            assert drawer.panel().geometry() == drawer._panel_positions()[0]
 
     host = QWidget()
     lay = QVBoxLayout(host)
@@ -457,27 +472,16 @@ def _():
 
     dr = Drawer(host, position="right", size=320, title="筛选条件")
     dr.set_content(QLabel("这里放置筛选表单"))
-    dr.open()
-    QTest.qWait(420)  # 等待滑入动画完成
-    if not dr.isVisible() or not dr.panel().isVisible():
-        raise AssertionError("抽屉未打开")
+    slide(dr, True)
     grab_both(dr, "drawer")
 
     # 左侧抽屉也走一遍开合路径
     dr2 = Drawer(host, position="left", size=280, title="导航")
     dr2.set_content(QLabel("左侧抽屉"))
-    dr2.open()
-    QTest.qWait(420)
+    slide(dr2, True)
     grab_both(dr2, "drawer_left")
-    dr2.close()
-    QTest.qWait(420)
-    if dr2.isVisible():
-        raise AssertionError("抽屉滑出后应隐藏")
-
-    dr.close()
-    QTest.qWait(420)
-    if dr.isVisible():
-        raise AssertionError("抽屉关闭失败")
+    slide(dr2, False)
+    slide(dr, False)
     host.close()
 
 

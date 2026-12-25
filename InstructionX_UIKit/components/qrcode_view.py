@@ -16,6 +16,7 @@ from qrcode.constants import (
     ERROR_CORRECT_Q,
 )
 
+from ..i18n import tr, watch
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
@@ -74,6 +75,7 @@ class QRCodeView(QWidget):
         self.set_qr_size(size)
         self.set_text(text)
         ThemeManager.instance().theme_changed.connect(self.update)
+        watch(self, "update")
 
     # ------------------------------------------------------------------ 配置
     def set_text(self, text: str) -> None:
@@ -146,7 +148,7 @@ class QRCodeView(QWidget):
             font = painter.font()
             font.setPixelSize(T("font.xs"))
             painter.setFont(font)
-            painter.drawText(rect, Qt.AlignCenter, "未设置内容")
+            painter.drawText(rect, Qt.AlignCenter, tr(self, "qrcode.empty"))
             return
 
         n = len(self._matrix)

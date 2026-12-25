@@ -19,6 +19,7 @@
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -32,9 +33,11 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 from InstructionX_UIKit.tokens import MONO_FAMILY
+from ..manual.primitives import Paper
 
 __all__ = [
     "make_page",
+    "ExamplePair",
     "Card",
     "Section",
     "row",
@@ -221,6 +224,7 @@ class Card(QFrame):
             outer.addSpacing(2 if description else 0)
 
         # 内容区：对外暴露的 layout() 就是它，Section() 的既有调用方式不变
+        self.section_title = title or ""
         self._body = QVBoxLayout()
         self._body.setContentsMargins(0, 0, 0, 0)
         self._body.setSpacing(spacing or T("layout.card.gap"))
@@ -233,7 +237,8 @@ class Card(QFrame):
         lay = QVBoxLayout(host)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(T("layout.card.title_gap"))
-        lay.addWidget(_label(title, "font.title.sm", "semibold", "primary"))
+        self.section_heading = _label(title, "font.title.sm", "semibold", "primary")
+        lay.addWidget(self.section_heading)
         if description:
             lab = hint_label(description, role="tertiary")
             lay.addWidget(lab)
@@ -426,6 +431,31 @@ def flow_row(*widgets, spacing: int = 0, row_spacing: int = 0) -> QWidget:
     return host
 
 
+class ExamplePair(QWidget):
+    """按示例区实际宽度在并排和上下排布之间切换，保留控件状态与焦点。"""
+
+    def __init__(self, first, second, parent=None, *, breakpoint="md"):
+        super().__init__(parent)
+        self._breakpoint = f"breakpoint.{breakpoint}" if breakpoint is not None else None
+        set_property(self, "role", "plain")
+        self._pair = QBoxLayout(QBoxLayout.TopToBottom, self)
+        self._pair.setContentsMargins(0, 0, 0, 0)
+        self._pair.setSpacing(T("layout.gutter"))
+        for widget in (first, second):
+            self._pair.addWidget(widget, 1, Qt.AlignTop)
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        if self._breakpoint:
+            required = T(self._breakpoint)
+        else:
+            # 等宽双栏需同时容纳两个示例，预留各自的理想宽度及栏间距。
+            column = max(self._pair.itemAt(i).sizeHint().width() for i in range(2))
+            required = 2 * column + self._pair.spacing()
+        wide = event.size().width() >= required
+        self._pair.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
+
+
 def col(*widgets, spacing: int = 0) -> QWidget:
     """垂直一列（顶部对齐，末尾拉伸）。"""
     host = QWidget()
@@ -451,7 +481,7 @@ def make_page(title: str, description: str, sections) -> QScrollArea:
     返回:
         QScrollArea；其 ``widget()`` 为内容根控件（供整页 grab() 截图）。
     """
-    content = QWidget()
+    content = Paper()
     set_property(content, "role", "canvas")
     lay = QVBoxLayout(content)
     pad = T("layout.page.pad")   # 四边同值：左右边距严格对称

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Canvas 静态轴、标题、图例与显隐回归（真实 RHI + 独立脚本）。"""
+"""Canvas 阴影、静态轴、标题、图例与显隐回归（真实 RHI + 独立脚本）。"""
 
 import os
 from pathlib import Path
@@ -14,13 +14,15 @@ os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 import numpy as np
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, QRectF, Qt
+from tests.perf.qt_window_check import grab_canvas as grab
+from tests.perf.qt_workspace import passive
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.canvas_item_viewport import CanvasItemLineChartViewport
-from InstructionX_UIKit.charts.canvas_static import build_static_scene, static_scene_key
+from InstructionX_UIKit.charts.canvas_static import _box_shadow, build_static_scene, static_scene_key
 from InstructionX_UIKit.theme import T, ThemeManager
 
 _FAILURES = []
@@ -68,26 +70,12 @@ def make_chart():
 
 
 def replace_viewport(chart):
+    passive(chart)
     chart.show()
     viewport = chart._viewport
     assert isinstance(viewport, CanvasItemLineChartViewport)
-    chart.activateWindow()
     viewport._sync_now()
     return viewport
-
-
-def grab(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-        app.exit(0)
-
-    QTimer.singleShot(0, lambda: viewport.grab_canvas(captured))
-    QTimer.singleShot(6000, lambda: app.exit(2))
-    if app.exec() != 0 or result.get("image") is None:
-        raise RuntimeError("静态 Canvas 回读失败")
-    return result["image"].convertToFormat(QImage.Format_RGBA8888)
 
 
 def reference(chart, dpr):
@@ -124,6 +112,21 @@ def color_count(image, color):
     return int(np.count_nonzero(np.all(pixels == np.array(color, dtype=np.uint8), axis=2)))
 
 
+@check("图表与蓝图的共用投影保留分数位置、圆角、模糊和颜色，透明时跳过")
+def _():
+    commands = []
+    rect = QRectF(12.5, 18.25, 47.5, 44)
+    color = (8, 20, 41, 128)
+    _box_shadow(commands, rect, 5.25, (12, (-8, -4), color))
+    _box_shadow(commands, rect, 0, (0, (0, 0), (8, 20, 41, 0)))
+    (kind, shadow), = commands
+    assert kind == "box_shadow"
+    assert rect == QRectF(12.5, 18.25, 47.5, 44)
+    assert shadow.rect() == QRectF(4.5, 14.25, 47.5, 44)
+    assert shadow.radius() == 5.25 and shadow.blur() == 9
+    assert shadow.color().getRgb() == color
+
+
 @check("静态文本、缓存、图例显隐和暗色主题")
 def _():
     ThemeManager.instance().apply(app)
@@ -146,7 +149,6 @@ def _():
         assert actual.size() == expected.size(), (
             actual.size(), expected.size(), viewport.devicePixelRatioF())
         title_rect = chart.title.height()
-        from PySide6.QtCore import QRectF
         title_rect = QRectF(0, 0, chart.width(), title_rect)
         actual_title = ink_bbox(actual, title_rect)
         expected_title = ink_bbox(expected, title_rect)

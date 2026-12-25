@@ -121,6 +121,82 @@ def _():
 # bar
 # ---------------------------------------------------------------------------
 
+@check("短数组与列表的直角坐标图、类别名及流式更新像素一致")
+def _():
+    import numpy as np
+
+    for kind, attr in (("line", "_points"), ("bar", "_bars"), ("scatter", "_dots")):
+        def option(data, labels):
+            return {"animation": False, "xAxis": {"data": labels},
+                    "yAxis": {"type": "value", "min": 0, "max": 10},
+                    "series": [{"type": kind, "data": data}]}
+
+        expected, chart = ChartWidget(), ChartWidget()
+        for view in (expected, chart):
+            view.resize(520, 340)
+            view.show()
+        for dtype in (np.int64, np.float32, np.float64):
+            data = np.array([2, 7, 5], dtype=dtype)
+            expected.set_option(option(data.tolist(), CATS[:3]))
+            chart.set_option(option(data, np.array(CATS[:3])))
+            coord = chart.primary_coord()
+            assert coord.x_axis.categories == CATS[:3]
+            assert coord.x_axis.type == "category"
+            r = chart.series_renderers[0]
+            assert len(getattr(r, attr)) == 3 and r.value_at_index(1)["value"] == 7
+            assert grab_image(chart) == grab_image(expected), (kind, dtype)
+            for view, values in ((chart, data), (expected, data.tolist())):
+                view.update_option({"series": [{"type": kind, "data": values[::-1]}]})
+                assert view.series_renderers[0].value_at_index(0)["value"] == 5
+                assert view.set_stream_data(values)
+            # 分别比较入流首帧直绘和下一帧静态系列缓存，保持两侧混色路径一致。
+            for frame in range(2):
+                assert grab_image(chart) == grab_image(expected), (kind, dtype, frame)
+                assert chart.series_renderers[0].value_at_index(0)["value"] == 2
+            for view, empty in ((chart, np.array([], dtype=dtype)), (expected, [])):
+                assert view.set_stream_data(empty)
+                view._layout_all()
+                assert not getattr(view.series_renderers[0], attr)
+        chart.close()
+        expected.close()
+
+
+@check("二维数组与列表的坐标、第三维点径、像素和折线采样下标相同")
+def _():
+    import numpy as np
+    from InstructionX_UIKit.charts.data import to_buffer
+
+    for n in (3, 300, 20000):
+        x = np.arange(n, dtype=np.float32) * 2 + 480
+        y = np.sin(x) * 10 + 16
+        y[n // 2] = 30
+        table = np.column_stack((x, y, x * 100))
+        assert to_buffer(table) is None
+        for kind in (("line", "scatter", "bar") if n < 500 else ("line",)):
+            def option(data):
+                return {"animation": False, "xAxis": {"type": "value"},
+                        "series": [{"type": kind, "data": data}]}
+
+            chart, img = make_chart(option(table))
+            expected, expected_img = make_chart(option(table.tolist()))
+            coord = chart.primary_coord()
+            renderer = chart.series_renderers[0]
+            assert coord.x_axis.vmax >= x[-1] and 30 <= coord.y_axis.vmax <= 50
+            assert renderer.data() == table.tolist()
+            if kind == "line":
+                assert 0 < len(renderer._points) <= 2 * coord.plot.width() + 2
+                hit = renderer.hit_test(coord.map_point(x[n // 2], 30))
+                assert hit["dataIndex"] == n // 2
+            if kind == "bar":
+                assert len(renderer._bars) == n
+            if kind == "scatter":
+                assert len(renderer._dots) == n
+                assert renderer._dots[0]["r"] < renderer._dots[-1]["r"]
+            assert img == expected_img, (kind, n)
+            chart.close()
+            expected.close()
+
+
 @check("bar：最小 option 出图 + hit_test + value_at_index")
 def _():
     chart, img = make_chart({
@@ -167,6 +243,49 @@ def _():
     chart.deleteLater()
 
 
+@check("混合图先算堆叠正负值、K 线与箱线极值，折线坐标不受系列顺序影响")
+def _():
+    line = {"type": "line", "data": [15, 9, 30]}
+    for others in (
+        [{"type": "bar", "stack": "组", "data": [50, -12, 7]},
+         {"type": "bar", "stack": "组", "data": [50, -20, -9]}],
+        [{"type": "candlestick", "data": [[15, 20, -32, 100]] * 3}],
+        [{"type": "boxplot", "data": [[-32, 20, 40, 60, 100]] * 3}],
+    ):
+        previous = None
+        for first in (True, False):
+            series = [line, *others] if first else [*others, line]
+            chart, _ = make_chart({"animation": False, "series": series,
+                                   "xAxis": {"type": "category", "data": []}})
+            coord = chart.primary_coord()
+            assert coord.x_axis._band_count() == 3
+            assert coord.y_axis.vmin <= -32 and coord.y_axis.vmax >= 100
+            points = chart.series_renderers[0 if first else -1]._points
+            assert points == [coord.map_point(i, y) for i, y in enumerate(line["data"])]
+            if previous is not None:
+                assert points == previous
+            previous = points
+            chart.close()
+
+
+@check("水平条按实际数据范围缩放，空类别按行留位并保持窗口")
+def _():
+    for labels in ([], CATS[:3]):
+        chart, _ = make_chart({"animation": False, "xAxis": {"type": "value"},
+                               "yAxis": {"type": "category", "data": labels},
+                               "series": [{"type": "bar", "data": [10, 60, 100]}],
+                               "dataZoom": [{"type": "inside", "start": 20, "end": 80}]})
+        coord = chart.primary_coord()
+        for _frame in range(3):
+            chart._layout_all(force=True)
+            assert coord._full_x_range == (0, 100)
+            assert (coord.x_axis.vmin, coord.x_axis.vmax) == (20, 80)
+            bars = chart.series_renderers[0]._bars
+            assert all(coord.plot.top() < b["center"] < coord.plot.bottom() for b in bars)
+            assert [b["rect"].intersects(coord.plot) for b in bars] == [False, True, True]
+        chart.close()
+
+
 @check("bar：yAxis category 自动水平条形")
 def _():
     chart, img = make_chart({
@@ -183,6 +302,32 @@ def _():
     hit = r.hit_test(rect.center())
     assert_true(hit is not None and hit["value"] == 10, f"水平 hit {hit}")
     chart.deleteLater()
+
+
+@check("分组和堆叠横条按行显示全部提示，重名、负数和窗外位置独立判断")
+def _():
+    for stack in (None, "总量"):
+        labels = ["同名", "同名", "末行"]
+        chart, _ = make_chart({
+            "animation": False, "tooltip": {"trigger": "axis"},
+            "xAxis": {"type": "value"}, "yAxis": {"type": "category", "data": labels},
+            "series": [{"type": "bar", "name": "甲", "data": [20, -32, 18], "stack": stack},
+                       {"type": "bar", "name": "乙", "data": [42, -17, 59], "stack": stack}],
+        })
+        coord = chart.primary_coord()
+        first, second = chart.series_renderers
+        ticks = list(coord._y_ticks())
+        assert len(ticks) == 3 and ticks[0][1] < ticks[1][1] < ticks[2][1]
+        for i, ((label, y), a, b) in enumerate(zip(ticks, first._bars, second._bars, strict=True)):
+            assert label == labels[i] == a["label"] == b["label"]
+            assert abs(y - (a["center"] + b["center"]) / 2) < .001
+            for bar in (a, b):
+                chart._update_tooltip(bar["rect"].center())
+                values = [entry[2] for entry in chart.tooltip._lines]
+                assert values == [label, str(int(a["y"])), str(int(b["y"]))]
+        chart._update_tooltip(coord.plot.topLeft() - QPointF(2, 2))
+        assert not chart.tooltip.active
+        chart.close()
 
 
 @check("bar：update_option 数据变化动画（prev_data 插值）")
@@ -308,7 +453,7 @@ def _():
     img2.save(str(SHOTS / "chart_effectscatter.png"))
     hit = r.hit_test(r._dots[0]["pt"])
     assert_true(hit is not None and hit["value"] == 3, f"effect hit {hit}")
-    # 重建后旧渲染器被回收，其 QTimer 回调经 weakref 自动停止
+    # 重建后旧渲染器立即停止定时器并可被回收。
     import weakref
     ref = weakref.ref(r)
     timer = r._timer
@@ -319,8 +464,7 @@ def _():
     del r
     gc.collect()
     assert_true(ref() is None, "旧渲染器未被回收（weakref 泄漏）")
-    timer.stop()
-    timer.deleteLater()
+    assert_true(not timer.isActive(), "重建后旧涟漪定时器仍在运行")
     chart.deleteLater()
 
 

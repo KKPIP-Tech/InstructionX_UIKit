@@ -7,11 +7,8 @@
 「播放」重放，滚动型组件点击「播放」驱动滚动条演示。
 """
 
-import weakref
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QGridLayout,
     QLabel,
     QScrollArea,
     QVBoxLayout,
@@ -19,26 +16,34 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.anim import painted as P
-from InstructionX_UIKit.theme import T, ThemeManager
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
 from .common import Section, make_page
-from .playground import ParamCard, add_specs
+from .playground import ParamCard, ResponsiveCardGrid, add_specs
 
 __all__ = ["create_page"]
 
 
-def _lab(text, style=""):
-    lab = QLabel(text)
-    lab.setAlignment(Qt.AlignCenter)
-    if style:
-        lab.setStyleSheet(style)
-    return lab
+class _Fill(QLabel):
+    """只刷新颜色，切换主题不会重置所在动画或滚动位置。"""
 
+    def __init__(self, text, bg_key="primary", fg_key="on.primary", *, framed=False, bold=False):
+        super().__init__(text)
+        self.setAlignment(Qt.AlignCenter)
+        self._bg_key = bg_key
+        self._fg_key = fg_key
+        self._framed = framed
+        self._bold = bold
+        ThemeManager.instance().theme_changed.connect(self._refresh)
+        self._refresh()
 
-def _fill(text, bg_key="primary", fg_key="on.primary", extra=""):
-    """主题感知填充标签：颜色取令牌（配合整页主题重建，切主题即刷新）。"""
-    return _lab(text, f"background:{T('color.' + bg_key)};"
-                      f"color:{T('color.' + fg_key)};border-radius:6px;{extra}")
+    def _refresh(self):
+        frame = f"border: 1px solid {T('color.primary')};" if self._framed else ""
+        weight = f"font-weight: {T('font.weight.bold')};" if self._bold else ""
+        self.setStyleSheet(
+            f"background: {T('color.' + self._bg_key)}; color: {T('color.' + self._fg_key)};"
+            f"border-radius: {T('radius.md')}px; {frame}{weight}"
+        )
 
 
 def _rcard(title, hint, build, specs, play=None, demo_height=130, auto=False):
@@ -72,7 +77,6 @@ def _rcard(title, hint, build, specs, play=None, demo_height=130, auto=False):
 
     card.set_play(_do_play)
     card.form.changed.connect(rebuild)
-    card._rebuild = rebuild  # 供主题切换时整页重建（刷新令牌色）
     rebuild()
     return card
 
@@ -172,7 +176,7 @@ def _cards() -> list:
         n = o["layers"]
         for i in range(n):
             f = 0.2 + (0.7 * i / max(n - 1, 1))
-            area.addLayer(_fill(f"视差图层 {i + 1}（factor={f:.2f}）"),
+            area.addLayer(_Fill(f"视差图层 {i + 1}（factor={f:.2f}）"),
                           factor=f, height=o["layer_height"])
         area.setMinimumSize(250, 180)
         return area
@@ -192,7 +196,7 @@ def _cards() -> list:
         lay = QVBoxLayout(box)
         lay.setContentsMargins(4, 4, 4, 4)
         for i in range(o["blocks"]):
-            blk = _fill(f"内容块 {i + 1}", "bg.muted", "text.primary")
+            blk = _Fill(f"内容块 {i + 1}", "bg.muted", "text.primary")
             blk.setFixedHeight(56)
             lay.addWidget(blk)
         reveal = P.ScrollReveal(box, threshold=o["threshold"])
@@ -225,7 +229,7 @@ def _cards() -> list:
     # 12 粘性固定头
     def _sticky(o):
         sticky = P.StickyHeader()
-        header = _fill("  粘性章节头", extra="font-weight:bold;")
+        header = _Fill("  粘性章节头", bold=True)
         sticky.setHeaderWidget(header)
         body = QWidget()
         blay = QVBoxLayout(body)
@@ -376,22 +380,24 @@ def _cards() -> list:
         play=lambda w, o: w.start(), auto=True))
     # 21 卡片倾斜
     def _tilt(o):
-        content = _lab("封面内容",
-                       f"background:{T('color.bg.elevated')};"
-                       f"color:{T('color.text.primary')};"
-                       f"border:1px solid {T('color.primary')};"
-                       "border-radius:8px;")
+        content = _Fill("封面内容", "bg.elevated", "text.primary", framed=True)
         tilt = P.CardTilt(content, max_angle=o["max_angle"],
                           persp=o["persp"])
+        tilt.set_shadow(o["shadow"])
         tilt.setMinimumSize(240, 150)
         return tilt
-    cards.append(_rcard(
-        "CardTilt 卡片倾斜", "鼠标移动查看 3D 倾斜",
+    tilt_card = _rcard(
+        "CardTilt 卡片倾斜", "移动鼠标，观察卡片底部的柔影如何随倾角变化。",
         _tilt,
         [("float", "max_angle", "最大倾角", 10.0, 2.0, 25.0, {"step": 1.0}),
          ("float", "persp", "透视距离", 700.0, 200.0, 1500.0,
-          {"step": 20.0, "decimals": 0})],
-        play=lambda w, o: None, demo_height=170))
+          {"step": 20.0, "decimals": 0}),
+         ("choice", "shadow", "底部投影", "md",
+          [("小", "sm"), ("中", "md"), ("大", "lg"), ("关闭", None),
+           ("经典椭圆", "classic")])],
+        play=lambda w, o: None, demo_height=170)
+    set_property(tilt_card.demo.parentWidget(), "role", "plain")
+    cards.append(tilt_card)
     # 22 立方体旋转
     def _cube(o):
         w = P.CubeRotator("正面 A", "侧面 B", persp=o["persp"])
@@ -441,44 +447,13 @@ def _cards() -> list:
 
 def create_page() -> QWidget:
     box = Section("自绘 / 定时器动画（24 个预设 · 调参数即重建，点「播放」重放）")
-    grid_host = QWidget()
-    grid = QGridLayout(grid_host)
-    grid.setContentsMargins(0, 0, 0, 0)
-    grid.setSpacing(12)
-    for i, card in enumerate(_cards()):
-        grid.addWidget(card, i // 3, i % 3)
-    box.layout().addWidget(grid_host)
-    page = make_page(
+    grid = ResponsiveCardGrid(_cards(), min_card_width=T("layout.sidebar.w") + T("space.16"),
+                              spacing=T("layout.gutter"), parent=box)
+    box.layout().addWidget(grid)
+    return make_page(
         "动画 · 自绘",
         "基于 QTimer + paintEvent 的 24 个自绘动画预设。每张卡片带 2-4 个构造"
         "参数（尺寸 / 速度 / 数量 / 周期 / 文本等），调整即按新参数重建演示"
         "控件：连续型自动重启，触发型点击「播放」重放，滚动型点击「播放」"
         "驱动滚动演示。",
         [box])
-
-    # 主题切换：整页重建各卡演示控件，刷新 demo 内的令牌色样式
-    # （自绘控件自身已监听 theme_changed；此处主要覆盖 _fill 等 QSS 标签）。
-    tm = ThemeManager.instance()
-    root_ref = weakref.ref(page.widget())
-
-    def _on_theme(*_):
-        root = root_ref()
-        if root is None:
-            tm.theme_changed.disconnect(_on_theme)
-            return
-        try:
-            cards = root.findChildren(ParamCard)
-        except RuntimeError:
-            tm.theme_changed.disconnect(_on_theme)
-            return
-        for c in cards:
-            rb = getattr(c, "_rebuild", None)
-            if rb is None:
-                continue
-            try:
-                rb()
-            except RuntimeError:
-                pass  # 卡片 C++ 侧已销毁（页面重建竞态），忽略
-
-    tm.theme_changed.connect(_on_theme)
-    return page

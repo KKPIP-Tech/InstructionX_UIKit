@@ -5,153 +5,214 @@
 每个页面工厂遵循 ``create_page() -> QWidget`` 约定（返回一个完整演示页）。
 MainWindow 依据 ``NAV`` 构建左侧导航树并懒加载右侧页面。
 
-除布局页（页面内已含「用法」分区）外，本模块在页面工厂外包一层
-``_with_usage``：按页面键在页面顶部注入「用法」代码标签
-（单行灰字等宽样式），展示该组件 / 动画的最小 Kit 调用示例，
-开发者看 Demo 即可学会用法。
+页面工厂保留原生控件。主窗口在首次访问时装配交互示例、可执行代码和接口参考。
 """
 
 from . import (
+    activity,
     anim_painted,
     anim_property,
     basic_widgets,
     blueprint,
     charts,
     code_editor,
+    data_views,
+    desktop_contributions,
     display,
+    docking,
+    dot_flow,
     feedback,
     icon_library,
     inputs,
     layouts,
+    line_primitive,
+    showcase_workbench,
     tokens,
+    trace_waterfall,
+    workspaces,
 )
-from .common import usage_section
+from ..manual.examples import lessons
+from ..instruments.catalog import INSTRUMENT_CLASSES, INSTRUMENT_SECTIONS
 
-#: 页面键 -> 最小调用示例（注入到页面顶部「用法」分区；布局页自带用法，不在此列）
-USAGE = {
-    # -- 设计令牌 / 基础 --------------------------------------------------
-    "tokens": 'from InstructionX_UIKit.theme import T, ThemeManager  # T("color.primary") 取令牌',
-    "icon_library": 'from InstructionX_UIKit import get_icon, search_icons  # get_icon("home", size=24, stroke_width=1.5)',
-    "basic_widgets": 'from InstructionX_UIKit.components import Button, LineEdit, CheckBox  # 标准控件换肤',
-    "charts": 'from InstructionX_UIKit.charts import ChartWidget  # set_option({...}) 数据驱动渲染',
-    # -- 组件 · 输入 ------------------------------------------------------
-    "button": 'Button("确定", variant="primary", size="md")',
-    "icon_button": 'IconButton(text="+", variant="default", shape="circle")',
-    "checkbox": 'CheckBox("记住我", checked=True)',
-    "radio": 'RadioButton("选项 A")  # 配合 RadioGroup 互斥',
-    "switch": 'Switch(checked=True, size="md")',
-    "line_edit": 'LineEdit(placeholder="请输入", size="md")',
-    "text_area": 'TextArea(placeholder="请输入", auto_height=True, max_length=200)',
-    "spin_box": 'SpinBox(minimum=0, maximum=99, value=1)  # DoubleSpinBox 同理',
-    "combo_box": 'ComboBox(items=["选项一", "选项二"], searchable=True)',
-    "slider": 'Slider(minimum=0, maximum=100, value=30)',
-    "budget_slider": 'from InstructionX_UIKit.components.budget_slider import BudgetSliderGroup, BudgetSpec  # BudgetSliderGroup(specs=[BudgetSpec("甲", maximum=40, value=22)], cap=120)',
-    "date_picker": 'DatePicker()  # 弹出自定义中文日历',
-    "time_picker": 'TimePicker()  # 时 / 分 / 秒调节',
-    "rating": 'Rating(count=5, value=3.5)',
-    "color_picker": 'ColorPicker(color="#3F5E8C")  # colorChanged 信号',
-    "auto_complete": 'AutoComplete(items=["apple", "banana"], placeholder="输入过滤")',
-    "cascader": 'Cascader(options=[{"value": "zj", "label": "浙江", "children": [...]}])',
-    "transfer": 'Transfer(items=[("条目 1", False), ("条目 2", True)])',
-    "upload": 'UploadWidget(hint="拖拽文件到此处，或点击选择文件")',
-    "segmented": 'SegmentedControl(items=["日", "周", "月"], current=0)',
-    "form": 'FormLayout()  # add_row("用户名", LineEdit(), required=True)',
-    # -- 组件 · 展示 ------------------------------------------------------
-    "avatar": 'Avatar("张三", size="lg")',
-    "badge": 'Badge(widget=btn, count=5)  # 或独立点 badge=Badge(...)',
-    "card": 'Card(title="卡片标题")  # layout() 内加内容',
-    "descriptions": 'Descriptions(title="用户信息", column=3)  # set_items([...]) / add_item(label, value)',
-    "list_view": 'ListWidget()  # add_items([...]) 由调用方传数据',
-    "table": 'Table(rows=0, columns=3)  # set_data(headers, rows) 由调用方传数据',
-    "tree": 'Tree()  # set_data([...]) / add_item(text, parent) 由调用方传数据',
-    "timeline": 'Timeline(pending="等待中")  # add_item(text, time=..., color=..., icon=...)',
-    "statistic": 'Statistic(title="活跃用户", value=24317)  # set_suffix("人") / set_trend(8.2)',
-    "calendar": 'Calendar()  # 中文月历卡片',
-    "carousel": 'Carousel(autoplay=3000)  # add_page(widget)',
-    "image_view": 'ImageView(source=QPixmap("a.png"), radius=8)',
-    "qrcode_view": 'QRCodeView(text="https://example.com", size=128)',
-    "comment": 'CommentView(author="张三", content="写得很好", time="2 小时前")',
-    "collapse": 'Collapse(accordion=False)  # add_panel(title, content)',
-    "empty": 'Empty(description="暂无数据")',
-    "tooltip": 'set_tooltip(btn, "提示文本")',
-    "popover": 'Popover(title="标题", content=widget)  # show_for(anchor, placement="bottom")',
-    "markdown_view": 'MarkdownView("# 标题\\n正文")  # append_markdown(chunk) 流式追加',
-    # -- 组件 · 反馈 ------------------------------------------------------
-    "tabs": 'Tabs(variant="line")  # addTab("标签一", widget)',
-    "anchor": 'Anchor()  # set_items([(key, title, target_widget), ...])',
-    "breadcrumb": 'Breadcrumb(items=["首页", "列表", "详情"])',
-    "dropdown": 'DropdownButton("更多操作")  # set_items([...]) 或 add_item(...)',
-    "nav_menu": 'NavMenu()  # add_group("组") / add_item(key, text, icon)',
-    "page_header": 'PageHeader(title="标题", subtitle="副标题")',
-    "pagination": 'Pagination(total=128, page_size=10)',
-    "steps": 'Steps(Qt.Horizontal)  # 方向为构造参数，add_item(...) 加节点',
-    "alert": 'Alert(type="info", title="提示", description="说明文本")',
-    "dialog": 'Dialog.confirm(parent, "标题", "内容", on_result=fn)  # 或 Dialog.info(...)',
-    "drawer": 'Drawer(parent, position="right", size=300, title="标题")',
-    "notification": 'Notification.success(parent, "标题", "内容", duration=4000)',
-    "message": 'Message.success(parent, "已保存", duration=2000)',
-    "popconfirm": 'Popconfirm.confirm(anchor, "确认删除？", on_result=fn)',
-    "result": 'ResultView(status="success", title="操作成功", subtitle="...")',
-    "skeleton": 'Skeleton(avatar=True, title=True, rows=3)',
-    "spinner": 'Spinner(size="md", tip="加载中...")',
-    "progress_bar": 'ProgressBar(value=40)  # CircleProgress(value=75)',
-    "tour": 'Tour(window)  # add_step(target, title, content) 后 start()',
-    # -- 动画 --------------------------------------------------------------
-    "anim_property": 'from InstructionX_UIKit.anim import fade_in  # fade_in(widget, duration=...)',
-    "anim_painted": 'from InstructionX_UIKit.anim import SpinnerArc  # 自绘动画控件，直接实例化',
-    # -- 代码编辑器 --------------------------------------------------------
-    "code_editor": 'from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor  # 纯 PySide6 仿 VS Code',
+#: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
+NEW_COMPONENTS = {
+    **INSTRUMENT_CLASSES,
+    "dot_flow": "DotFlow",
+    "attachment_composer": "AttachmentComposer",
+    "trace_waterfall": "TraceWaterfall",
+    "hold_to_button": "HoldToButton",
+    "data_grid": "DataGrid",
+    "tree_table": "TreeTable",
+    "property_grid": "PropertyGrid",
+    "filter_panel": "FilterPanel",
+    "data_inspector": "DataInspector",
+    "log_viewer": "LogViewer",
+    "task_panel": "TaskPanel",
+    "workspace_view": "WorkspaceView",
+    "dock_manager": "DockManager",
+    "auto_hide_dock": "AutoHideDockWidget",
+    "missing_dock": "MissingDockPanel",
+    "tab_workspace": "TabWorkspace",
+    "bottom_panel": "BottomPanel",
+    "floating_panel": "FloatingPanel",
+    "command_palette": "CommandPalette",
+    "json_editor": "JsonEditor",
+    "markdown_editor": "MarkdownEditor",
+    "line_primitive": "LinePrimitiveView",
 }
 
+#: 保留原有中文导航标题，同时支持按公开类名查找。
+PAGE_CLASSES = {
+    **NEW_COMPONENTS,
+    "charts": "ChartWidget",
+    "blueprint": "BlueprintCanvas",
+    "code_editor": "CodeEditor",
+}
 
-def _with_usage(key, factory):
-    """在页面顶部注入「用法」代码标签（页面需由 make_page 构建）。"""
-    def make():
-        page = factory()
-        code = USAGE.get(key)
-        if code:
-            try:
-                content = page.widget()
-                content.layout().insertWidget(2, usage_section(code))
-            except (AttributeError, TypeError):
-                pass  # 非 make_page 结构的页面不注入
-        return page
-    return make
+#: 同一份代码用于手册的核心片段和独立脚本，避免接口注释与实际示例分叉。
+USAGE = {key: entry.source() for key, entry in lessons().items()}
 
 
-def _register(pages):
-    """为 (键, 标题, 工厂) 列表中的每个工厂包上用法注入。"""
-    return [(key, title, _with_usage(key, factory)) for key, title, factory in pages]
+#: 高级组件按使用场景分区。侧栏、分类页、搜索和前后翻页共享这一份顺序。
+ADVANCED_SECTIONS = (
+    ("graphics", "图形与节点", [
+        ("charts", "图表（原生引擎）", charts.create_page),
+        ("line_primitive", "LinePrimitiveView 折线图元", line_primitive.create_page),
+        ("blueprint", "蓝图（节点图）", blueprint.create_page),
+    ]),
+    ("editors", "代码与文档", [
+        ("code_editor", "代码编辑器（编辑器 / Diff / JSON / Markdown）", code_editor.create_page),
+        ("diff_editor", "DiffEditor 差异对比", code_editor.create_diff_page),
+        ("json_editor", "JsonEditor 结构化编辑", code_editor.create_json_page),
+        ("markdown_editor", "MarkdownEditor 文档编辑", code_editor.create_markdown_page),
+        ("markdown_view", "MarkdownView Markdown 渲染", display.create_markdown_page),
+    ]),
+    ("composite", "复合输入", [
+        ("attachment_composer", "AttachmentComposer 附件编辑器", inputs.create_composer_page),
+        ("budget_slider", "BudgetSliderGroup 预算滑块组", inputs.create_budget_slider_page),
+    ]),
+    ("activity", "日志与任务", [
+        ("log_viewer", "LogViewer 日志查看器", activity.create_log_page),
+        ("task_panel", "TaskPanel 任务面板", activity.create_task_page),
+        ("dot_flow", "DotFlow 点阵任务流", dot_flow.create_page),
+        ("trace_waterfall", "TraceWaterfall 调用链瀑布图", trace_waterfall.create_page),
+    ]),
+)
 
-
-#: 导航注册表（顺序即导航树顺序）
+#: 分类和页面顺序同时用于树形目录、首页和键盘浏览。页面键与源文件位置无关。
 NAV = [
-    ("tokens", "设计令牌", _register([
+    ("tokens", "设计基础", [
         ("tokens", "设计令牌总览", tokens.create_page),
         ("icon_library", "图标库", icon_library.create_page),
-    ])),
-    ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),  # 布局页自带「用法」分区
-    ("inputs", "组件 · 输入", _register(inputs.INPUT_PAGES)),
-    ("display", "组件 · 展示", _register(display.DISPLAY_PAGES)),
-    ("feedback", "组件 · 反馈", _register(feedback.FEEDBACK_PAGES)),
-    ("anim_property", "动画 · 属性", _register([
-        ("anim_property", "属性动画（28）", anim_property.create_page),
-    ])),
-    ("anim_painted", "动画 · 自绘", _register([
-        ("anim_painted", "自绘动画（24）", anim_painted.create_page),
-    ])),
-    ("basic_widgets", "基础控件", _register([
+        ("i18n", "界面文案与国际化", tokens.create_i18n_page),
+    ]),
+    ("basic_widgets", "Qt 原生控件", [
         ("basic_widgets", "基础控件全家福", basic_widgets.create_page),
-    ])),
-    ("charts", "图表", _register([
-        ("charts", "图表（原生引擎）", charts.create_page),
-    ])),
-    ("blueprint", "蓝图", _register([
-        ("blueprint", "蓝图（节点图）", blueprint.create_page),
-    ])),
-    ("code_editor", "代码编辑器", _register([
-        ("code_editor", "代码编辑器（编辑器 / Diff 对比）", code_editor.create_page),
-    ])),
+    ]),
+    ("actions", "按钮与操作", [
+        ("button", "Button 按钮", inputs.create_button_page),
+        ("icon_button", "IconButton 图标按钮", inputs.create_icon_button_page),
+        ("hold_to_button", "HoldToButton 长按操作按钮", inputs.create_hold_to_button_page),
+        ("dropdown", "DropdownButton 下拉菜单", feedback.create_dropdown_page),
+    ]),
+    ("inputs", "输入与选择", [
+        ("line_edit", "LineEdit 输入框", inputs.create_line_edit_page),
+        ("text_area", "TextArea 文本域", inputs.create_text_area_page),
+        ("auto_complete", "AutoComplete 自动完成", inputs.create_auto_complete_page),
+        ("spin_box", "SpinBox 数字框", inputs.create_spin_box_page),
+        ("double_spin_box", "DoubleSpinBox 小数框", inputs.create_double_spin_box_page),
+        ("slider", "Slider 滑块", inputs.create_slider_page),
+        ("rating", "Rating 评分", inputs.create_rating_page),
+        ("checkbox", "CheckBox 复选框", inputs.create_checkbox_page),
+        ("radio", "RadioButton 单选框", inputs.create_radio_page),
+        ("switch", "Switch 开关", inputs.create_switch_page),
+        ("segmented", "SegmentedControl 分段", inputs.create_segmented_page),
+        ("combo_box", "ComboBox 下拉框", inputs.create_combo_box_page),
+        ("cascader", "Cascader 级联选择", inputs.create_cascader_page),
+        ("transfer", "Transfer 穿梭框", inputs.create_transfer_page),
+        ("date_picker", "DatePicker 日期", inputs.create_date_picker_page),
+        ("time_picker", "TimePicker 时间", inputs.create_time_picker_page),
+        ("color_picker", "ColorPicker 颜色", inputs.create_color_picker_page),
+        ("upload", "UploadWidget 上传", inputs.create_upload_page),
+        ("form", "FormLayout 表单", inputs.create_form_page),
+    ]),
+    ("navigation", "导航与步骤", [
+        ("nav_menu", "NavMenu 侧边导航", feedback.create_nav_menu_page),
+        ("page_header", "PageHeader 页头", feedback.create_page_header_page),
+        ("breadcrumb", "Breadcrumb 面包屑", feedback.create_breadcrumb_page),
+        ("tabs", "Tabs 标签页", feedback.create_tabs_page),
+        ("anchor", "Anchor 锚点", feedback.create_anchor_page),
+        ("pagination", "Pagination 分页", feedback.create_pagination_page),
+        ("steps", "Steps 步骤条", feedback.create_steps_page),
+    ]),
+    ("display", "内容展示", [
+        ("avatar", "Avatar 头像", display.create_avatar_page),
+        ("badge", "Badge 徽标", display.create_badge_page),
+        ("card", "Card 卡片", display.create_card_page),
+        ("descriptions", "Descriptions 描述列表", display.create_descriptions_page),
+        ("comment", "CommentView 评论", display.create_comment_page),
+        ("image_view", "ImageView 图片", display.create_image_view_page),
+        ("qrcode_view", "QRCodeView 二维码", display.create_qrcode_page),
+        ("carousel", "Carousel 走马灯", display.create_carousel_page),
+        ("collapse", "Collapse 折叠面板", display.create_collapse_page),
+        ("calendar", "Calendar 日历", display.create_calendar_page),
+        ("timeline", "Timeline 时间轴", display.create_timeline_page),
+        ("statistic", "Statistic 统计数值", display.create_statistic_page),
+        ("empty", "Empty 空状态", display.create_empty_page),
+    ]),
+    ("feedback", "状态与反馈", [
+        ("progress_bar", "ProgressBar 进度条", feedback.create_progress_bar_page),
+        ("circle_progress", "CircleProgress 环形进度", feedback.create_circle_progress_page),
+        ("spinner", "Spinner 加载中", feedback.create_spinner_page),
+        ("skeleton", "Skeleton 骨架屏", feedback.create_skeleton_page),
+        ("alert", "Alert 警告提示", feedback.create_alert_page),
+        ("message", "Message 全局提示", feedback.create_message_page),
+        ("notification", "Notification 通知提醒", feedback.create_notification_page),
+        ("result", "ResultView 结果页", feedback.create_result_page),
+    ]),
+    ("overlays", "弹窗与引导", [
+        ("dialog", "Dialog 对话框", feedback.create_dialog_page),
+        ("drawer", "Drawer 抽屉", feedback.create_drawer_page),
+        ("popconfirm", "Popconfirm 气泡确认", feedback.create_popconfirm_page),
+        ("popover", "Popover 气泡卡片", display.create_popover_page),
+        ("tooltip", "Tooltip 工具提示", display.create_tooltip_page),
+        ("tour", "Tour 漫游引导", feedback.create_tour_page),
+    ]),
+    ("data_views", "数据视图", [
+        ("list_view", "ListWidget 列表", display.create_list_view_page),
+        ("table", "Table 表格", display.create_table_page),
+        ("tree", "Tree 树", display.create_tree_page),
+        ("data_grid", "DataGrid 数据表格", data_views.create_grid_page),
+        ("tree_table", "TreeTable 层级表格", data_views.create_tree_page),
+        ("filter_panel", "FilterPanel 筛选面板", data_views.create_filter_page),
+        ("property_grid", "PropertyGrid 属性表", data_views.create_property_page),
+        ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
+    ]),
+    ("advanced", "高级组件", [page for _, _, pages in ADVANCED_SECTIONS for page in pages]),
+    ("flight_instruments", "飞行与航行仪表", [
+        page for _, _, pages in INSTRUMENT_SECTIONS for page in pages
+    ]),
+    ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
+    ("anim_property", "属性动画", [
+        ("anim_property", "属性动画（28）", anim_property.create_page),
+    ]),
+    ("anim_painted", "自绘动画", [
+        ("anim_painted", "自绘动画（24）", anim_painted.create_page),
+    ]),
+    ("workspaces", "桌面工作区", [
+        ("workspace_view", "WorkspaceView 工作区", workspaces.create_workspace_page),
+        ("dock_manager", "DockManager 停靠管理", docking.create_dock_page),
+        ("auto_hide_dock", "AutoHideDockWidget 自动隐藏", docking.create_auto_hide_page),
+        ("missing_dock", "MissingDockPanel 缺失面板", docking.create_missing_page),
+        ("tab_workspace", "TabWorkspace 标签工作区", workspaces.create_tabs_page),
+        ("bottom_panel", "BottomPanel 底部面板", workspaces.create_bottom_page),
+        ("floating_panel", "FloatingPanel 浮动面板", workspaces.create_floating_page),
+        ("command_palette", "CommandPalette 命令面板", workspaces.create_command_page),
+    ]),
+    ("desktop", "扩展与集成", [
+        ("desktop_contributions", "桌面 UI Contribution", desktop_contributions.create_page),
+        ("showcase_workbench", "UIKit Showcase Workbench", showcase_workbench.create_page),
+    ]),
 ]
 
 __all__ = ["NAV"]

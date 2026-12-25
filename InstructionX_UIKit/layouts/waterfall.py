@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -84,18 +85,20 @@ class Waterfall(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
-        scroll = QScrollArea()
+        scroll = QScrollArea(self)
+        scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidgetResizable(True)
         root.addWidget(scroll)
 
-        self._content = QWidget()
+        self._content = QWidget(scroll)
         self._columns = QHBoxLayout(self._content)
-        margin = T("space.4")
+        self._columns.setSizeConstraint(QLayout.SetMinimumSize)
+        margin = T("layout.page.pad")
         self._columns.setContentsMargins(margin, margin, margin, margin)
         self._columns.setSpacing(T("space.4"))
         scroll.setWidget(self._content)
 
-        self._placeholder = empty_placeholder()
+        self._placeholder = empty_placeholder(parent=self._content)
         self._cards = []
         # 初始按宽屏列数分配（set_items 内部完成），首次 resize 时再按实际宽度修正
         self.set_items(items)
@@ -106,6 +109,7 @@ class Waterfall(QWidget):
 
         再次调用时旧卡片以 ``deleteLater`` 销毁（不复用），与家族
         其他布局的替换语义一致。
+        自定义控件按 card_height 属性或自身尺寸提示分配到最短列，刷新时保持当前列数。
         """
         for old in self._cards:
             old.setParent(None)
@@ -114,7 +118,7 @@ class Waterfall(QWidget):
             item if isinstance(item, QWidget) else self._make_card(*item)
             for item in (items or [])
         ]
-        self._relayout(max(self._cols, _COLUMNS["lg"]))
+        self._relayout(self._cols or _COLUMNS["lg"])
 
     # -- 卡片 ------------------------------------------------------------
     def _make_card(self, title, chip_key, ratio, meta=""):
@@ -162,21 +166,25 @@ class Waterfall(QWidget):
                     lay.takeAt(0)
                 lay.deleteLater()
         col_layouts = []
-        for _ in range(cols):
+        for _ in range(cols if self._cards else 1):
             col = QVBoxLayout()
             col.setContentsMargins(0, 0, 0, 0)
             col.setSpacing(T("space.4"))
             self._columns.addLayout(col, 1)  # 各列等宽
             col_layouts.append(col)
         if not self._cards:
-            # 空内容：首列放置优雅空占位（复用单实例，避免重复构建残留）
             col_layouts[0].addWidget(self._placeholder)
             self._placeholder.show()
+            return
         heights = [0] * cols  # 各列累计高度（估算值）
         for card in self._cards:
             idx = heights.index(min(heights))
             col_layouts[idx].addWidget(card)
-            heights[idx] += (card.property("card_height") or 160) + T("space.4")
+            height = card.property("card_height")
+            if not isinstance(height, (int, float)) or height <= 0:
+                height = min(card.maximumHeight(), max(
+                    card.minimumHeight(), card.minimumSizeHint().height(), card.sizeHint().height()))
+            heights[idx] += max(1, height) + T("space.4")
         for col in col_layouts:
             col.addStretch(1)  # 列底 stretch：卡片顶对齐、高度不被拉伸
 

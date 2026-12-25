@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、全部 59 个组件、13 个布局、52 个动画预设、图表引擎、蓝图（节点图）组件与代码编辑器的最小可运行示例。
+> 本文档覆盖安装、快速开始、主题系统、196 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -8,10 +8,12 @@
 - [1. 安装](#1-安装)
 - [2. 快速开始](#2-快速开始)
 - [3. 主题系统](#3-主题系统)
+  - [3.6 国际化与界面文案](#36-国际化与界面文案)
 - [4. 组件用法](#4-组件用法)
   - [4.1 输入与按钮](#41-输入与按钮)
   - [4.2 数据展示](#42-数据展示)
   - [4.3 导航与反馈](#43-导航与反馈)
+  - [4.4 飞行与航行仪表](#44-飞行与航行仪表)
 - [5. 布局用法](#5-布局用法)
 - [6. 动画用法](#6-动画用法)
 - [7. 图表用法（InstructionX_UIKit.charts 原生引擎）](#7-图表用法instructionx_uikitcharts-原生引擎)
@@ -22,11 +24,14 @@
 
 ## 1. 安装
 
+在仓库根目录执行以下命令，按 `uv.lock` 安装与 CI 一致的依赖并核对实际加载的 Qt 版本。
+
 ```bash
-pip install -r requirements.txt
+uv sync --locked --no-install-project
+uv run --no-sync python tools/check_qt_lock.py
 ```
 
-`requirements.txt` 内容：
+`requirements.txt` 列出了兼容范围。直接执行 `python -m pip install -r requirements.txt` 时，pip 可以选择高于下限的版本。需要复现仓库的版本组合时请使用上面的 uv 命令。
 
 ```
 PySide6>=6.11.1
@@ -40,13 +45,73 @@ numpy>=2.0
 
 ## 2. 快速开始
 
-### 2.1 运行 Demo 演示
+### 2.1 使用开发手册
 
-```bash
-python main.py
-```
+在仓库根目录使用已安装依赖的 Python 运行 `python main.py`。已有 uv 环境可执行 `uv run --no-sync main.py`。入口创建 `QApplication`，调用 `ThemeManager.instance().apply(app)`，再显示手册主窗口。初始尺寸为 1440 × 900 逻辑像素，空间不足时按所在屏幕调整。
 
-Demo 入口逻辑（main.py）：创建 `QApplication` → `ThemeManager.instance().apply(app)` → 显示 1440x900 的 `MainWindow`，左侧导航含设计令牌 / 布局 / 组件 / 动画全部分页。
+#### 从一个按钮开始
+
+1. 打开「快速开始」，选择「运行示例」。点击预览窗口中的「保存」，观察加载状态和完成反馈。
+2. 进入「按钮与操作 → Button」，试用不同尺寸、图标与加载状态。点击「查看代码」，用「完整脚本」切换到包含应用、主题和事件循环的代码。将它复制为仓库根目录下的 `first_button.py`，即可执行 `python first_button.py`。
+3. 选择「接口参考」，搜索 `set_loading`。展开声明可查看参数和用途。点击「导入语句」可查看所属类的导入方式，「复制」对应当前展示的内容。也可以按类型筛选方法、信号、属性和数据字段。
+4. 通过面包屑返回分类，或在「相关条目」里找到 `HoldToButton`。手册窗口一次保留一个独立预览，再运行示例会替换上一次预览。
+
+#### 查找、导航与返回
+
+| 操作 | 方法 |
+|---|---|
+| 定位组件、方法或信号 | 按 `Ctrl+K` 聚焦搜索框，macOS 用 `⌘K`。试用「点阵任务流」、`DotFlow.set_progress` 或 `AttachmentComposer.submitted` |
+| 打开分类或分区 | 输入「高级组件」、`advanced` 或「复合输入」等完整名称后按回车。要直接打开其中一项，先用方向键选中再按回车 |
+| 选择搜索结果 | 用上下方向键移动焦点，按回车打开。结果上按 `Esc` 返回搜索框，在框内再按 `Esc` 清空筛选 |
+| 在页内跳转 | 使用右侧「本页内容」。空间有限或画布较宽时，使用顶栏同名菜单 |
+| 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
+| 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
+
+目录有 16 类、234 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+
+#### 高级组件
+
+在首页或侧栏打开「高级组件」。按用途浏览 14 个条目，也可以搜索 `advanced` 或下面的分区名。数据表格、树和属性编辑集中在「数据视图」，停靠面板和命令面板集中在「桌面工作区」。
+
+| 分区 | 条目 |
+|---|---|
+| 图形与节点 | `ChartWidget`、`LinePrimitiveView`、`BlueprintCanvas` |
+| 代码与文档 | `CodeEditor`、`DiffEditor`、`JsonEditor`、`MarkdownEditor`、`MarkdownView` |
+| 复合输入 | `AttachmentComposer`、`BudgetSliderGroup` |
+| 日志与任务 | `LogViewer`、`TaskPanel`、`DotFlow`、`TraceWaterfall` |
+
+#### 按用途查找示例
+
+「Qt 原生控件」「属性动画」「自绘动画」和「高级组件 → ChartWidget」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
+
+#### 接入数据模型
+
+侧栏「数据视图 → DataGrid 数据表格」演示筛选、冻结首列、三档行高、排序、
+编辑校验、分批追加和选区导出。Demo 页面持有样本数据和加载计时器，
+切页会取消未完成的追加，重置可以恢复初始记录。CSV 预览只显示在页面内。
+「数据视图 → TreeTable 层级表格」展示由 Demo 模型按需加载子项、
+分组排序、跨排序恢复展开状态和右键复制路径。
+「数据视图 → DataInspector 属性检查器」可切换三条记录，编辑属性并在当前页
+查看写回结果。复制和预览入口由 Demo 的权限开关控制，仅用于演示宿主行为。
+
+#### 本轮新增界面类
+
+在 Demo 左侧搜索框输入「新增」，即可筛出下表中的独立示例。输入类名后按回车可直接打开，大小写不限。在搜索框内按 `Esc` 或清空搜索即可恢复目录。筛选本身不会创建示例或启动数据生成。
+
+| 导航分类 | 公开类 | 可以尝试的操作 |
+|---|---|---|
+| 数据视图 | `DataGrid`、`TreeTable`、`PropertyGrid`、`FilterPanel`、`DataInspector` | 排序后跟踪选区、展开子项、编辑属性、组合筛选和查看写回结果 |
+| 高级组件 | `LogViewer`、`TaskPanel` | 暂停追加、筛选日志，取消或重试任务 |
+| 按钮与操作 | `HoldToButton` | 自定义颜色和三段文案，按住确认或松手回退 |
+| 高级组件 | `TraceWaterfall` | 回放嵌套调用、定位耗时区间和失败步骤 |
+| 高级组件 | `AttachmentComposer` | 添加附件、编辑多行正文、切换模式和提交草稿 |
+| 高级组件 | `DotFlow` | 跟踪阶段进度、暂停和模拟中止后重新运行 |
+| 桌面工作区 | `WorkspaceView`、`TabWorkspace`、`BottomPanel`、`FloatingPanel`、`CommandPalette` | 重排标签、恢复底栏和浮窗、搜索并执行命令 |
+| 桌面工作区 | `DockManager`、`AutoHideDockWidget`、`MissingDockPanel` | 拆分停靠组、自动隐藏、替换未加载面板 |
+| 高级组件 | `JsonEditor`、`MarkdownEditor` | 校验与格式化 JSON，切换源码、分栏和预览 |
+| 高级组件 | `LinePrimitiveView` | 观察实验折线的局部写入与重采样，默认 ChartWidget 渲染路径保持原样 |
+
+相对 `dev@16342a9`，本表中的 11 个组件使 `InstructionX_UIKit.components` 公开导出的 QWidget 从 59 个增至 70 个。后四行的 11 个类由桌面、编辑器和图表模块提供。已存在的 `DoubleSpinBox`、`CircleProgress` 和 `DiffEditor` 也可独立打开，不计入新增类。组合示例在「扩展与集成 → 组合工作台」。演示数据、业务回调和权限逻辑均保留在 Demo。
 
 ### 2.2 最小应用骨架
 
@@ -69,23 +134,41 @@ sys.exit(app.exec())
 
 ## 3. 主题系统
 
+**默认界面字体与署名**
+
+本软件使用了 MiSans 字体。首次调用 `ThemeManager.instance().apply(app)` 会把 MiSans Global 注册到当前应用。嵌入的 12 个可变字库与 L3 生僻字库无需系统安装或在线下载，切换主题不会重复注册。代码编辑器保留等宽字体。若打包遗漏 `InstructionX_UIKit/resources/uikit.rcc`，应用会提示并使用系统后备字体。
+
+接入应用需在「关于」或「第三方声明」等可见界面特别注明使用 MiSans。下面的 `about_layout` 由宿主提供，UIKit 不会向宿主窗口插入界面。
+
+```python
+from PySide6.QtWidgets import QLabel
+from InstructionX_UIKit import MISANS_NOTICE
+
+about_layout.addWidget(QLabel(MISANS_NOTICE))
+```
+
+详见[小米授权条款](https://hyperos.mi.com/font/zh/download/)及[字库清单和重建步骤](../THIRD-PARTY.md#5-misans-global-字体)。请勿单独分发、改编或转授权字体。
+
 ### 3.1 模式切换
 
 ```python
 from InstructionX_UIKit.theme import ThemeManager
 
 tm = ThemeManager.instance()     # 单例
-tm.set_mode("dark")              # 显式设置（"light" / "dark"）
+tm.set_mode("dark")              # 显式设置（"light" / "dark" / "system"）
 tm.toggle()                      # 亮暗互切
 print(tm.mode)                   # 当前模式
 ```
 
-- `apply(app)` 之后调用 `set_mode` / `toggle` 会自动重新生成 QSS 并设置到 QApplication，所有 QSS 控件即时换肤。
-- `theme_changed(str)` 信号发射 `"light"` / `"dark"`，组件库自绘控件已在内部连接；业务自绘代码也应连接它触发 `update()`：
+调用 `apply(app)` 后，可用 `set_mode()` 或 `toggle()` 切换主题。选择 `system` 时，Qt 根据 `styleHints().colorScheme()` 或调色板判断系统亮暗。配置控件应读取 `tm.mode`，这样「跟随系统」能保持选中。绘图和配色应使用 `tm.effective_mode` 或 `T()`。
+
+`theme_changed(str)` 发出实际生效的 `"light"` 或 `"dark"`。自绘控件可在构造函数中连接绑定方法，让 Qt 在控件销毁时自动解除连接。
 
 ```python
-ThemeManager.instance().theme_changed.connect(lambda mode: self.update())
+ThemeManager.instance().theme_changed.connect(self.update)
 ```
+
+手册切换主题时会同步刷新当前页、独立窗口和已展开的弹层。已浏览的隐藏页保留实例，多次换肤后仅在返回前更新一次样式。宿主应用直接使用控件时无需处理手册的页面缓存。
 
 ### 3.2 T() 取令牌
 
@@ -93,6 +176,7 @@ ThemeManager.instance().theme_changed.connect(lambda mode: self.update())
 from InstructionX_UIKit.theme import T
 
 color = T("color.primary")       # "#3F5E8C"（亮）/ "#7C98C4"（暗）
+focus = T("color.focus")         # 焦点边框和自绘焦点环，允许与主色分别覆盖
 gap = T("space.4")               # 16
 radius = T("radius.md")          # 8
 shadow = T("shadow.md")          # {"blur": 16, "offset": (0, 4), "color": (16, 24, 40, 64)}
@@ -196,9 +280,38 @@ ICON_NAMES       # 完整 Iconoir 名列表（1,671 个）
 ICONOIR_NAMES    # 完整 Iconoir 名列表（1,671 个）
 ```
 
-Demo 左侧「设计令牌 → 图标库」可搜索、按 Regular/Solid 过滤、切换尺寸与描边，并通过调色盘实时设置图标颜色，同时查看 `get_icon` 调用示例。
+Demo 左侧「设计基础 → 图标库」可搜索、按 Regular/Solid 过滤、切换尺寸与描边，并通过调色盘实时设置图标颜色，同时查看 `get_icon` 调用示例。
 
 第三方来源与完整 MIT 许可证见项目根目录 [THIRD-PARTY.md](../THIRD-PARTY.md)。
+
+### 3.6 国际化与界面文案
+
+组件上的文字可以单独指定。按钮文案和对话框标题等优先用组件公开的构造参数或 setter。修改内置提示、计数模板或无障碍名称时，在界面线程调用 `set_translations` 即可。手册中打开「设计基础 → 界面文案与国际化」可实时预览。
+
+```python
+from InstructionX_UIKit import set_translations, translation_catalog
+from InstructionX_UIKit.components import Dialog, TextArea
+
+dialog = Dialog(title="保存草稿", ok_text="保存")
+set_translations({"dialog.cancel": "稍后处理"}, root=dialog)
+
+editor = TextArea(show_count=True)
+set_translations({"text_area.count": "已输入 {count} 个字符"}, root=editor)
+editor.setPlainText("草稿")  # 显示「已输入 2 个字符」
+set_translations(None, root=editor)  # 恢复默认计数，保留输入
+
+# 列出可覆盖的键及原始模板，也可传入 "en_US" 查看英文默认值。
+for key, template in translation_catalog().items():
+    if key.startswith("dialog."):
+        print(key, template)
+```
+
+省略 `root` 时设置应用默认文案。传入窗口、单个控件或布局返回的容器只影响对应的 Qt 对象树。例如 `set_translations({"layout.empty": "拖入文件开始"}, root=panel)` 可替换容器内的默认占位。需要按语言切换时，还可从 `InstructionX_UIKit` 导入以下函数。
+
+- `set_language("zh_CN")` 使用中文。英语及其他非中文地区默认用英文，应用可传入自己的译文。支持 `QLocale`。传入 `None` 恢复父级选择，全局默认使用中文。
+- `translation_catalog(language)` 返回词条副本。使用 `set_translations(mapping, root=...)` 一次替换当前范围的覆盖表。就近覆盖优先，未覆盖项继承父级和全局设置，最后使用所选语言内置文案。传入空字符串可隐藏文字。切换语言保留自定义表，传入 `None` 清除。
+- `translate("text_area.count", root=panel, count=8)` 读取当前文案。模板用命名占位符，允许重排或省略。未知键、错误类型和不支持的占位符在应用前报错。
+- 显式传入的业务文本由宿主管理。已有组件随设置刷新，手动重组外层容器后可调用 `retranslate(root)`。不修改全局 Qt 地区、宿主翻译器或业务数据。由 Qt 或操作系统提供的原生菜单和系统对话框沿用宿主翻译器及平台设置。
 
 ## 4. 组件用法
 
@@ -212,9 +325,18 @@ Demo 左侧「设计令牌 → 图标库」可搜索、按 Regular/Solid 过滤�
 from InstructionX_UIKit.components.button import Button
 btn = Button("提交", variant="primary", size="md")  # variant: primary/default/dashed/text/link/danger；size: sm/md/lg；shape: round/circle
 btn.clicked.connect(lambda: print("提交"))
-btn.set_loading(True)        # 进入加载态（自绘旋转弧 + 禁用）；set_loading(False) 恢复
+btn.set_loading(True)        # 开始等待，保留文案并阻止重复触发
+btn.set_loading(False)       # 宿主收到结果后恢复
 btn.set_block(True)          # 撑满父布局宽度
+add = Button("+", shape="circle", variant="primary")
+add.setAccessibleName("添加")
 ```
+
+加载期间 `is_loading()` 为真，`isEnabled()` 为假，按钮阻止鼠标、键盘、快捷键和 `click()` 触发。调用方仍可用 `setEnabled()` 或 `setDisabled()` 更新加载结束后的可用状态。父控件的禁用独立生效，结束加载不会绕过它。
+
+圆形按钮随尺寸和密度自动保持等宽高，适合单个图标或短符号。加载时只显示居中的旋转弧，保留原始 `text()` 和宿主设置的无障碍名称，结束后恢复符号。
+
+普通按钮会为加载弧和文字预留宽度。宿主限定宽度时，按钮按剩余空间省略文字。若连一个可辨认的字都放不下，则只显示旋转弧。需要展示完整文案时，请让布局使用控件的 `sizeHint()`。
 
 **IconButton**（`icon_button.py`）—— 图标按钮（QToolButton）。
 
@@ -224,6 +346,37 @@ ib = IconButton(text="搜索", variant="default", size="md", shape="circle")
 ib.set_symbol("?")           # 无 QIcon 时用文本符号；也可 set_icon(QIcon)
 ib.clicked.connect(lambda: print("icon clicked"))
 ```
+
+**HoldToButton**（`hold_to_button.py`）—— 通用长按操作按钮
+
+```python
+from InstructionX_UIKit.components import HoldToButton
+
+button = HoldToButton(
+    "按住发布", color="success", duration=1500, parent=panel,
+    holding_text="准备发布 · {percent}%", done_text="已确认发布",
+)
+button.confirmed.connect(on_confirm)
+button.canceled.connect(on_cancel)
+
+# 可选的完整卡片
+button.set_icon("send")
+button.set_prompt("发布预览", "发布后组内成员可查看。")
+button.set_subject(item_name, item_summary, badge=initials)
+
+# 也可以在运行时切换用途
+button.set_color("danger")
+button.set_icon("trash")
+button.set_prompt("删除所选项目", "删除后无法恢复。")
+button.set_text("按住删除", "已确认删除", holding_text="再按住 {seconds} 秒删除")
+```
+
+- `color` 和 `set_color()` 接受随主题变化的 `primary`（默认）、`success`、`warning`、`danger`，也可传入 `QColor` 或 Qt 颜色字符串。自定义色在切换主题时保持原值。用 `color()` 读取实际颜色副本。标题图标使用 UIKit 图标名，传入空字符串可隐藏。
+- `text`、`holding_text`、`done_text` 分别控制待机、长按和完成文案。长按文案中的 `{seconds}` 和 `{percent}` 分别替换为剩余秒数和整数百分比，也能直接使用固定文本。调用 `set_text()` 时可单独传入待机文案，省略的其他阶段保持原值。`display_text()` 返回当前阶段文本。
+- 省略标题、说明和对象信息即可嵌入工具栏。用 `set_size("sm" | "md" | "lg")` 和 `set_duration(ms)` 修改尺寸和时长。时长为正整数毫秒，默认 1500。
+- 按住左键、空格或回车至阈值后发出一次 `confirmed`，由宿主执行操作。普通点击和调用 `button().click()` 都不能触发确认。提前松开时发出 `canceled` 并回退，回退期间重新按住会从剩余进度继续。
+- 移出按钮、失焦、禁用、隐藏、Esc 或 `cancel()` 会立即取消。调用 `reset()` 或更换操作对象会清空状态。用 `progress_changed(float)`、`progress()` 读取 0 到 1 的显示进度，`phase()` 依次区分 `idle`、`holding`、`release`、`done`、`reset`。
+- `set_reduced_motion(True)` 关闭按压缩放、扫光和回退动画，确认仍需按满设定时间。
 
 **CheckBox**（`checkbox.py`）—— 复选框，支持三态。
 
@@ -249,7 +402,7 @@ group.idToggled.connect(lambda i, on: on and print("选中", i, group.checked_te
 
 ```python
 from InstructionX_UIKit.components.switch import Switch
-sw = Switch(checked=True, size="md")           # size: sm/md
+sw = Switch(checked=True, size="md")           # 支持 sm / md / lg
 sw.toggled.connect(lambda on: print("开关", on))
 ```
 
@@ -272,6 +425,44 @@ ta = TextArea(placeholder="请输入简介", auto_height=True, min_rows=3, max_r
 ta.textChanged.connect(lambda: print(ta.count()))
 ```
 
+**AttachmentComposer**（`attachment_composer.py`）—— 附件编辑器
+
+```python
+from InstructionX_UIKit.components import Attachment, AttachmentComposer
+
+editor = AttachmentComposer(
+    presentation="cards", placeholder="请输入说明",
+    modes=["问答", "编辑"], models=model_names, show_assist=True,
+)
+editor.add_requested.connect(choose_attachments)
+editor.files_received.connect(validate_local_paths)
+editor.add_attachment(Attachment("a", "说明.pdf", detail="12 页", tag="PDF"))
+editor.submitted.connect(handle_draft)
+```
+
+- `presentation="chips"` 在上方显示标签，`"cards"` 在下方显示预览卡。`set_presentation()` 保留选择和正文。`editor()` 返回原生多行编辑框。`set_text()`、`text()` 和 `set_placeholder()` 控制正文及占位文案。
+- `Attachment` 必须有唯一 `attachment_id` 和 `name`。可提供 `title`、`detail`、`tag`、`icon`、`color` 和预先生成的 `thumbnail`（QImage）。通过 `attachments()`、`set_attachments()`、`add_attachment()`、`remove_attachment(id)`、`clear_attachments()` 管理附件。支持 `attachment_activated(id)`、`attachment_removed(id)`、`attachments_changed()`。
+- 批量追加可用 `add_attachments(items)`。整批校验成功后才更新列表，滚动到最后一项并发出一次 `attachments_changed`。标识重复或数据无效时保留原列表。
+- 加号发出 `add_requested`。拖入或粘贴本地文件时，`files_received` 提供路径元组，由宿主校验后显式添加。选择、读取、预览数据生成、上传与权限判断均由宿主处理。移除仅影响当前草稿。
+- `set_modes()`、`set_models()` 设置可选项。可用 `set_mode()`、`set_model()`、`set_assist()` 改变选择并监听相应的 `mode_changed`、`model_changed`、`assist_changed`。模式过多时自动改用下拉框。使用 `set_reduced_motion(True)` 减少过渡。
+
+**替换附件编辑器的工具栏控件**
+
+```python
+from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl
+
+editor.set_tool_widget("add", Button("添加附件", parent=editor))
+editor.set_tool_widget("mode", ComboBox(parent=editor))
+editor.set_tool_widget("model", SegmentedControl(parent=editor))
+editor.set_tool_visible("assist", False)
+previous = editor.set_tool_widget("mode", None)  # 恢复默认的自适应模式选择器
+```
+
+- 可替换 `add`、`assist`、`mode`、`model`、`submit` 五个位置。用 `tool_widget(slot)` 获取当前控件，`set_tool_visible(slot, visible)` 单独控制显隐。空间不足时内置模式选择器优先转为下拉框，工具栏按需换行。
+- 添加、辅助与提交位置自动绑定 `QAbstractButton` 的子类，沿用 `add_requested`、`assist_changed` 与 `submit()`。模式与模型位置自动绑定 `ComboBox`、`QComboBox` 或 `SegmentedControl`，列表以编辑器的 `set_modes()` 和 `set_models()` 为准，选中值与提交快照双向同步。
+- 也可以放入任意自定义 QWidget，或传入 `bind=False` 保留自己的选项与逻辑。此时由应用连接信号并回填相应的选择或调用 `submit()`。编辑器接管传入控件的所有权。替换或恢复时会断开自动绑定，并返回已隐藏且脱离父级的旧自定义控件，供调用方复用或释放。
+- 回车换行，Ctrl 或 Command 加回车调用 `submit()`。仅正文含非空白字符时发出 `submitted(ComposerDraft)`，包含 `text`、`attachments`、`mode`、`model`、`assist`。可用 `draft()` 单独取快照。异步处理时由宿主调用 `set_submitting(True)` 防止重复提交，成功后调用 `show_sent()`，失败后用 `set_submitting(False)` 解除等待。回执保留当前编辑内容，宿主可显式调用 `clear()` 清空正文和附件。
+
 **SpinBox / DoubleSpinBox**（`spin_box.py`）—— 数字调节框。
 
 ```python
@@ -288,9 +479,12 @@ from InstructionX_UIKit.components.combo_box import ComboBox
 combo = ComboBox(["北京", "上海", "广州"], searchable=True, placeholder="请选择城市")
 combo.currentTextChanged.connect(print)
 combo.set_items(["杭州", "南京"])               # 运行时替换选项
+combo.setMaxVisibleItems(8)                     # 显示行数上限，超出后滚动
 ```
 
-**Slider**（`slider.py`）—— 滑块，刻度与悬停提示值。
+`size` 控制输入框尺寸。需要同时调整列表与菜单的行高时，使用 `DensityManager` 对宿主应用 `compact`、`standard` 或 `touch`，对应的行高下限为 22、28、44 个逻辑像素。搜索模式下，提交或离开编辑框时只接受与选项完全相同的文本，否则回到上一次有效选择。
+
+**Slider**（`slider.py`）—— 滑块支持刻度和拖动提示，轨道从最小值一侧填充。
 
 ```python
 from PySide6.QtCore import Qt
@@ -300,6 +494,11 @@ sl.set_ticks(10)                                # 刻度间隔
 sl.set_tip_enabled(True)                        # 拖动时显示当前值
 sl.valueChanged.connect(print)
 ```
+
+运行中可直接调用 `sl.setOrientation(Qt.Vertical)`、`sl.setInvertedAppearance(True)`
+或 `sl.setLayoutDirection(Qt.RightToLeft)`，手柄和填充方向会一起更新。
+如果自行使用原生 `QSlider`，请在显示前指定方向。显示后变更反向属性时用
+`InstructionX_UIKit.theme.set_property(sl, "invertedAppearance", True)` 刷新 Qt 的样式缓存。
 
 **BudgetSliderGroup**（`budget_slider.py`）—— 多滑块总和上限约束，预算墙夹取与超额再分配。
 
@@ -316,6 +515,14 @@ group.budgetChanged.connect(lambda total, cap, remaining: print(total, cap, rema
 print(group.values(), group.total, group.remaining)
 ```
 
+一次按键只在实际值改变时通知。调用 `set_values()` 或 `set_cap()` 后，
+发生变化的行分别触发 `valueChanged`，整组 `valuesChanged` 只发一次。
+仅改变上限且各行数值不变时，只触发 `budgetChanged`。
+可以混用整数行和小数行。汇总保留各行和上限所需的小数位，每行只允许使用
+其精度可表示的剩余额度。上限低于各行最小值之和时，`set_cap()` 抛出
+`ValueError` 并保持原状态。
+追加或重建滑块行时保留显式上限，调用 `set_cap(None)` 可恢复按各行最大值求和。
+
 **DatePicker**（`date_picker.py`）—— 日期选择（自定义日历弹层）。
 
 ```python
@@ -331,10 +538,14 @@ print(dp.date_str())                            # "yyyy-MM-dd"
 from InstructionX_UIKit.components.time_picker import TimePicker
 tp = TimePicker(size="md")                      # 默认当前时间
 tp.timeChanged.connect(print)
-print(tp.time_str())                            # "HH:mm"
+print(tp.time_str())                            # "HH:mm:ss"
 ```
 
 **Rating**（`rating.py`）—— 星级评分，支持半星与只读。
+
+使用 Tab 聚焦，方向键按当前精度加减分值。Home 清零，End 选择满分。只读状态
+允许聚焦查看，不会因键盘或鼠标操作改变分值。调用方可用 `setAccessibleName()`
+提供评分对象的名称。
 
 ```python
 from InstructionX_UIKit.components.rating import Rating
@@ -394,8 +605,12 @@ up.remove_file("/tmp/a.txt")                    # 编程移除；clear() 清空
 ```python
 from InstructionX_UIKit.components.segmented import SegmentedControl
 seg = SegmentedControl(["日", "周", "月"], current=1, size="md")
+seg.setAccessibleName("时间范围")
 seg.currentChanged.connect(lambda i: print("切到", seg.current_text()))
 ```
+
+每组占一个 Tab 停靠点。方向键向前或向后选择，跳过禁用项，到达边界时停留。
+Home 和 End 分别选择首个和末个可用项。空组及全部禁用的组不参与 Tab 导航。
 
 **FormLayout / FormItem**（`form.py`）—— 表单布局与校验。
 
@@ -404,9 +619,12 @@ from InstructionX_UIKit.components.form import FormLayout
 from InstructionX_UIKit.components.line_edit import LineEdit
 form = FormLayout()
 name = LineEdit(placeholder="必填")
-form.add_row("姓名", name, required=True,
+row = form.add_row("姓名", name, required=True,
              validator=lambda v: len(v) >= 2 or "姓名至少 2 个字符")  # 校验器收字段值，返回 True/None 通过，返回字符串为错误信息
 form.validate_all()                             # 全部校验，失败项显示红字错误行
+row.label_text = "用户名"                       # 同步标签和已有的默认错误，不重新运行校验器
+from InstructionX_UIKit import set_translations
+set_translations({"form.required_marker": "必填 ", "form.required": "请填写{label}"}, root=row)
 ```
 
 ### 4.2 数据展示
@@ -469,6 +687,235 @@ tb.set_empty_text("暂无数据")
 tb.cellClicked.connect(lambda r, c: print(r, c))
 ```
 
+**DataModel**（`InstructionX_UIKit.data`）—— 面向 DataGrid、TreeTable 和
+PropertyGrid 的通用 Qt Model/View 数据适配层。模型只保存调用方传入的列定义
+与行快照，不生成演示数据或处理业务流程。
+
+```python
+from InstructionX_UIKit import DataColumn, DataModel
+
+model = DataModel(
+    [DataColumn("name", "姓名"), DataColumn(
+        "score", "分数", editable=True,
+        validator=lambda value: value >= 0 or "分数不能为负数",
+    )],
+    [{"name": "张三", "score": 90}, {"name": "李四", "score": 86}],
+)
+view.setModel(model)                  # view 可以是任意 QTableView 子类
+model.append_rows([{"name": "王芳", "score": 92}])
+model.insert_rows(0, [{"name": "赵六", "score": 88}])
+model.remove_rows(1, 1)
+model.set_rows([])                    # 空数据由上层视图决定占位呈现
+```
+
+`DataColumn.validator` 由宿主提供单元格校验器。返回 `True` 或 `None` 表示通过，
+返回 `False` 或错误文本表示拒绝写入；组件不生成校验规则，也不保存业务错误状态。
+
+`DataModel.sort()` 采用稳定排序，空值在升序和降序时都放在最后。选区、当前单元格和
+`QPersistentModelIndex` 会跟随原记录，排序值相同的记录仍能区分。整体调用
+`set_rows()` 会重置模型，此时由宿主按业务 ID 恢复选区。
+
+需要过滤时可以组合 Qt Proxy Model，过滤器只匹配模型的显示文本。
+
+```python
+from InstructionX_UIKit import DataFilterProxyModel
+
+proxy = DataFilterProxyModel()
+proxy.setSourceModel(model)
+proxy.set_filter_columns([0])         # 只搜索姓名列
+proxy.set_filter_text("张")
+grid.set_model(proxy)
+```
+
+需要多个条件时可以使用 `set_filter_terms()`。默认要求每个条件都命中，
+`match_all=False` 时任一条件命中即可。该接口仍只匹配模型的显示文本。
+
+```python
+proxy.set_filter_terms(["张", "管理员"], match_all=True)
+```
+
+**DataGrid**（`data_grid.py`）—— 基于 Qt Model/View 的高密度数据表格。它只
+负责视图、行高和空态，不复制数据，也不为单元格创建独立 QWidget。
+
+```python
+from InstructionX_UIKit.components.data_grid import DataGrid
+
+grid = DataGrid(model=model, empty_text="暂无记录")
+grid.set_loading(True, "正在读取下一批")
+try:
+    model.append_rows(next_rows)       # next_rows 由调用方取得
+finally:
+    grid.set_loading(False)
+grid.set_compact(True)                 # 22px 行高
+grid.set_sorting_enabled(True)         # 交给模型的 sort() 处理
+saved_columns = grid.column_state()    # 宿主可自行保存为 JSON
+grid.restore_column_state(saved_columns)
+freeze_diagnostics = grid.set_frozen_columns([0, 1])
+assert not freeze_diagnostics
+copied_text = grid.copy_selection()  # 复制当前选区为制表符文本
+grid.paste_clipboard()               # 粘贴到当前可编辑单元格
+csv_text = grid.export_selection(",", include_headers=True)  # 返回 CSV 文本，由宿主决定保存位置
+grid.show()
+```
+
+`export_selection()` 只返回分隔文本，不创建文件、不访问网络，数据落盘和业务权限由宿主负责。
+
+`DataGrid`、`Table` 和 `PropertyGrid` 按当前行列的显示顺序响应 Tab 和 Shift+Tab。
+越过最后或第一格时焦点移到表格外的下一项或上一项。默认单元格编辑器也遵循此规则。
+调用 Qt 的 `setTabKeyNavigation(False)` 可关闭视图内的逐格 Tab 导航。
+
+`set_loading(bool, text=None)` 只更新非阻塞提示，空表时居中显示，已有记录时
+在数据区角落显示，原有选区和滚动位置不变。空间不足时暂时隐藏，视口变大后自动恢复。`is_loading()` 查询当前状态，
+`loading_changed(bool)` 只在状态发生变化时发出。调用方负责启动和取消加载、
+处理失败并通过模型写入数据。组件不会根据行数变化自动结束加载。
+
+`set_frozen_columns([0, 1])` 按从零开始的连续逻辑列固定表头和数据。
+可以在冻结区调整列宽、点击表头排序或选择整行。两个视口共享选区并同步纵向滚动。
+窗口过窄或指定了所有列时，保留冻结配置，暂时使用单视口横向滚动，留出可用空间后
+自动恢复。传入 `None` 取消冻结并恢复原列显隐与行表头约束。
+列状态快照保留冻结前的显隐和实际宽度。复制、粘贴和导出按显示顺序包含
+冻结列并跳过隐藏行列。制表符和换行按带引号的分隔文本处理。
+粘贴时，宿主模型的只读标记和校验仍然生效，拒绝某个单元格不会回滚其他单元格。
+
+需要统一切换整个工作区的密度时，可以把宿主提供的 QWidget 根节点交给
+`DensityManager`。`compact`、`standard`、`touch` 分别映射到 `sm`、`md`、`lg`，
+输入控件、DataGrid 与 TreeTable 的数据行、NavMenu 的导航项和分组、
+Pagination 的翻页按钮对应的三档高度分别为 22、28 和 44px。
+同一控件树下的 QMenu 使用对应档位的最小行高，允许大字体撑高菜单项。
+触控档将支持尺寸档的输入控件点击区域至少扩展到 44px，切换主题后仍然生效。
+`SegmentedControl` 的每项至少占 44×44 逻辑像素，标题上下的留白也可点击。
+`Rating` 每颗星独占一格，星形居中，允许半星时分别点左半格和右半格选取半星和整星。
+`Slider` 在触控档中支持从手柄周围 44×44 的区域起拖，点按远处的轨道可直接定位。
+纵向、反向和从右向左布局遵循 Qt 的滑块方向。设置 `setTracking(False)` 后松手提交数值。
+`Tabs` 和 `TabWorkspace` 的标签标题与默认关闭按钮各自保留至少 44×44 的触控空间。
+关闭工作区标签只发出携带稳定 ID 的请求，是否移除页面由宿主决定。
+重复设置当前档位不会重复通知。新增后代控件后，可使用 `apply()` 或
+`apply(当前档位)` 重新扫描。宿主中名称相同的业务方法 `set_size` 不会被调用。
+
+```python
+from InstructionX_UIKit import DensityManager
+
+density = DensityManager(workspace)
+density.set_density("touch")
+density.density_changed.connect(lambda name: print("密度:", name))
+density.apply()                 # 当前档位重新扫描新增的后代控件
+density.apply("compact")       # 切换档位并发出 density_changed
+```
+
+密度管理器只修改宿主控件树的视觉和交互尺寸，不读取或改变业务数据。
+
+**FilterPanel**（`filter_panel.py`）—— 数据视图过滤条。它可以绑定
+`DataFilterProxyModel`，由调用方决定过滤列和模型数据，也可以作为独立文本输入
+使用。
+
+```python
+from InstructionX_UIKit.components.filter_panel import FilterPanel
+
+filters = FilterPanel(proxy, placeholder="搜索名称")
+filters.set_filter_columns([0])
+filters.filter_changed.connect(print)
+filters.clear_filter()
+```
+
+**PropertyGrid**（`property_grid.py`）—— 面向属性编辑的两列表格。属性条目、
+标签、分组和值均由调用方提供，组件只处理展示、类型保持的编辑和变更信号。
+通过 `PropertyEditorSpec` 可以声明 `enum`、`date`、`time`、`datetime`、
+`color`、`file`、`directory`、`structured` 或宿主提供的 `custom` 编辑器。
+文件和目录编辑器只返回路径文本，不负责读写文件。自定义编辑器的工厂和
+取值回调由宿主提供，组件不读取对象反射或执行业务校验。
+
+```python
+from InstructionX_UIKit.components.property_grid import PropertyEntry, PropertyGrid
+
+properties = PropertyGrid([
+    PropertyEntry("name", "名称", "文档", group="基本"),
+    PropertyEntry("enabled", "启用", True),
+    PropertyEntry("version", "版本", "1.0", editable=False),
+])
+properties.property_changed.connect(
+    lambda property_id, value: print(property_id, value)
+)
+properties.set_value("enabled", False)
+```
+
+```python
+from datetime import date
+from InstructionX_UIKit.components.property_grid import PropertyEditorSpec
+
+properties.set_entries([
+    PropertyEntry("release", "发布日期", date.today(), editor="date"),
+    PropertyEntry(
+        "format", "格式", "JSON",
+        editor=PropertyEditorSpec(
+            "enum", {"choices": [("JSON", "json"), ("CSV", "csv")]}
+        ),
+    ),
+    PropertyEntry("metadata", "元数据", {"enabled": True}, editor="structured"),
+])
+```
+
+**DataInspector**（`data_inspector.py`）—— 带标题的属性检查器容器。它复用
+`PropertyGrid` 展示调用方传入的属性快照，不执行对象反射或选择查询。
+
+```python
+from InstructionX_UIKit.components.data_inspector import DataInspector
+
+inspector = DataInspector(properties, title="当前属性")
+inspector.property_changed.connect(lambda property_id, value: print(property_id, value))
+text = inspector.export_entries(",", include_headers=True)
+selected = inspector.export_entries(selected_only=True)
+copied = inspector.copy_selection()
+inspector.clear()
+```
+
+`export_entries()` 返回可见属性的显示文本，默认使用制表符并带表头。
+`copy_selection()` 只复制选中的可见行，不带表头。无选区时返回空字符串并保留剪贴板。
+字段授权、敏感内容处理、权限提示与保存位置均由宿主决定。需要限制查看的字段应在传入
+检查器前由宿主移除。
+
+**TraceWaterfall**（`trace_waterfall.py`）—— 调用链瀑布图
+
+```python
+from InstructionX_UIKit.components import TraceSpan, TraceWaterfall
+
+spans = [
+    TraceSpan("job", "构建", 0, 8, kind="agent"),
+    TraceSpan("run", "运行", 1, 6, parent_id="job", group="构建组", kind="tool"),
+]
+view = TraceWaterfall(spans, title="调用记录", cost_unit="¥", speed=1.5)
+view.span_activated.connect(lambda key: print(view.span(key)))
+view.replay()
+```
+
+- `set_spans()` 接受 `TraceSpan` 或同字段映射的可迭代对象。区间使用相对秒数，允许并行或零时长。标识必须唯一，子区间须落在父区间内。可提供多棵树，父子输入顺序不限。校验失败时保留原图。
+- `kind` 可为 `step`、`agent`、`model`、`tool`，`status` 可为 `done`、`failed`、`retry`。可选 `group`、`subtitle`、`icon`、`input_text`、`output_text`、`note` 由调用方提供。不要传入未获授权展示的敏感内容。
+- `stats()` 返回 `TraceStats`。按已播放比例展示叶子区间的 `cost`、`tokens_in`、`tokens_out`，父行只汇总后代。调用数按开始时刻统计，错误数和最慢标记按完成时刻计算。费用只是展示值。可用 `set_stats_visible(False)` 隐藏统计。
+- 初始显示全程。`play()`、`pause()`、`replay()`、`set_speed()`、`seek(seconds)` 控制回放，`duration()`、`position()`、`is_playing()` 读取状态。支持 `playing_changed`、`position_changed`、`finished` 信号。隐藏或最小化暂停时钟，恢复显示后续播。`set_reduced_motion(True)` 省略过渡。
+- 追加调用可用 `append_span(TraceSpan("save", "保存", 8, 10))` 或 `append_spans(batch)`。既有结点可追加子项，新增子项必须在父区间内。同批支持乱序，标识重复、缺父项、越界或成环时整批拒绝。接收工作线程的数据时应通过 Qt 信号将批次交到界面线程。
+- 追加保留原分组颜色、折叠、筛选、倍速及已固定的详情。在末尾且没有固定详情时自动跟随新数据，回看历史或回放时保留原播放位置。可指定 `follow=True` 定位最新时间或 `follow=False` 保持原时间。拖动标尺时以手势为准，手动滚动后短时间内不抢滚动位置。组件保留全部传入区间供回放，持续采集时由应用分批推送并用 `set_spans()` 切换记录范围。
+- 在组件内用系统查找快捷键或 `focus_search()` 聚焦搜索框。`set_query()` 和图例会弱化无关行。上下键选行，左右键折叠或展开，回车固定详情，Esc 关闭。也可用 `set_collapsed(id, value)` 控制展开状态并监听 `collapsed_changed`。
+- `reveal_span(id, pin=True)` 暂停回放、展开祖先、跳到该区间末尾并滚动到目标行。设 `pin=False` 只选行。目标不存在时返回 `False` 并保持原状态。程序定位不触发用户操作信号 `span_activated`。传入 `highlight=True` 时需保持 `pin=True`，会清除旧筛选并仅突出指定标识。点关闭、再点同一行、按 Esc 或切换选择会自动结束临时高亮，关闭固定详情时发出 `detail_closed(span_id)`。新的搜索或图例选择将取代临时高亮。`clear_highlights()` 清除搜索、图例高亮、选中行和详情，保留当前进度及折叠状态。
+
+**TreeTable**（`tree_table.py`）—— 基于调用方层级模型的多列表格。组件提供
+统一行高、列交互、排序开关和空态，不复制节点或处理业务树结构。
+
+```python
+from InstructionX_UIKit.components.tree_table import TreeTable
+
+tree_table = TreeTable(model=hierarchical_model)
+tree_table.set_compact(True)
+tree_table.set_sorting_enabled(True)
+tree_table.set_root_decoration_visible(True)
+paths = tree_table.expansion_state(role=Qt.UserRole)
+diagnostics = tree_table.restore_expansion_state(paths, role=Qt.UserRole)
+```
+
+展开快照是相对于当前根节点的路径数组，只访问已展开的分支。
+默认路径由行号构成，适用于顺序不变的模型。需要跨排序或重建恢复时，
+由宿主为第一列提供同级唯一、稳定的字符串或整数标识，保存和恢复传入同一角色。
+恢复时会折叠旧分支，按路径展开，返回缺失或歧义路径的诊断。懒加载仍走
+模型的 Qt 接口，异步数据到达后宿主可以再次应用快照。
+
 **Tree**（`tree.py`）—— 树：缩进线、复选。
 
 ```python
@@ -504,13 +951,21 @@ st.set_prefix("¥"); st.set_suffix("元")
 st.set_trend(12.5)            # >=0 绿色上升箭头；<0 红色下降；clear_trend() 清除
 ```
 
-**Calendar**（`calendar.py`）—— 日历（中文表头、周一为首日）。
+**Calendar**（`calendar.py`）—— 日历。独立日历与 `DatePicker` 弹层的表头和每周首日跟随组件地区，默认使用中文、周一为首日。
 
 ```python
+from PySide6.QtCore import Qt
+from InstructionX_UIKit import set_language, set_translations
 from InstructionX_UIKit.components.calendar import Calendar
+
 cal = Calendar()
+set_language("en_US", root=cal)
+cal.setFirstDayOfWeek(Qt.Monday)                # 手动指定后，切换地区仍从周一开始
+set_translations({"calendar.weekday_1": "Mon", "calendar.month_1": "Jan"}, root=cal)
 cal.clicked.connect(lambda d: print(d.toString("yyyy-MM-dd")))
 ```
+
+用 `set_language("en_US", root=dp)` 同时设置日期输入框与弹层。只改弹层时将 `root` 设为 `dp.calendar()`。星期键的编号固定为周一 1 至周日 7，月份键为 1 至 12。
 
 **Carousel**（`carousel.py`）—— 走马灯。
 
@@ -518,11 +973,15 @@ cal.clicked.connect(lambda d: print(d.toString("yyyy-MM-dd")))
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 from InstructionX_UIKit.components.carousel import Carousel
-car = Carousel(autoplay=3000)               # 自动播放间隔 ms；0 关闭
+car = Carousel(autoplay=3000)               # 每 3000 毫秒自动切换
 car.add_page(QLabel("第一屏", alignment=Qt.AlignCenter))
 car.add_page(QLabel("第二屏", alignment=Qt.AlignCenter))
-car.go_to(0); car.next(); car.prev()
+car.go_to(0)
+car.next()
+car.prev()
 ```
+
+两页及以上才会自动播放。悬停时暂停翻页，切到后台页面或最小化时同时暂停翻页和进行中的滑动。恢复后只按当前配置继续播放。用 `set_autoplay(0)` 关闭自动翻页，手动调用 `go_to()` 仍可切换。
 
 **ImageView**（`image_view.py`）—— 圆角图片，失败占位、hover 预览。
 
@@ -562,7 +1021,7 @@ col.add_panel("高级设置", QLabel("..."))
 col.panel_toggled.connect(lambda i, expanded: print(i, expanded))
 ```
 
-**Empty**（`empty.py`）—— 空状态。
+**Empty**（`empty.py`）—— 空状态。标题和说明按纯文本显示，随宽度自动折行。传入 `description` 或调用 `set_description()` 可指定文字。省略说明时可用 `empty.description` 覆盖内置提示。
 
 ```python
 from InstructionX_UIKit.components.empty import Empty
@@ -582,9 +1041,12 @@ set_tooltip(button, "快捷键 Ctrl+S", title="保存")   # title 可选；全�
 ```python
 from InstructionX_UIKit.components.popover import Popover
 from PySide6.QtWidgets import QLabel
-pop = Popover(title="筛选", content=QLabel("条件区域"))
+pop = Popover(title="筛选", content=QLabel("条件区域"), parent=anchor_button)
+pop.set_shadow("md")   # 可选 sm、md（默认）、lg，传 None 仅保留描边
 pop.show_for(anchor_button, placement="bottom")    # top/bottom/left/right，空间不足自动翻转
 ```
+
+卡体和箭头共用一层柔影，点击阴影、外部区域或按 Esc 可关闭气泡。气泡沿实际弹出方向淡入。打开后更换投影等级、标题、正文或字号，气泡会重新计算尺寸并对齐锚点。指定方向和反方向都不足时会尝试另一个轴，实际方向可用 `pop.placement()` 读取。需要沿用紧凑的无投影外框时，可在弹出前调用 `pop.set_shadow(None)`。
 
 **MarkdownView**（`markdown_view.py`）—— Markdown 渲染（Qt 内置引擎，原生渲染，无 WebView）。
 
@@ -597,7 +1059,7 @@ view.linkActivated.connect(print)                  # 点击链接信号（默认
 
 支持 CommonMark + 部分 GFM（表格 / 任务列表 / 删除线 / 代码围栏）。样式全部来自设计令牌：代码块为等宽字族 + `bg.subtle` 底色，文字颜色与正文一致，**不做语法高亮**。`variant="plain"` 为透明无边框变体（嵌入气泡 / 列表用）。无内容时显示空占位（`set_empty_text()` 可改）。已知限制：脚注 / 内嵌 HTML 不支持，网络图片不加载。
 
-**LaTeX 数学公式**：支持 `$...$` 行内公式、`$$...$$` / `\[...\]` / `\(...\)` 与 `\begin{equation}` 等环境的块级公式。公式由 matplotlib mathtext 引擎在后台线程异步渲染为透明底图片（2x 超采样，高 DPI 清晰），结果按（源码, 颜色, 字号）LRU 缓存（上限 512 条）——流式追加触发全文重渲染时命中缓存零耗时。渲染期间公式以等宽源码占位，完成后自动重排；渲染失败回退为源码显示。代码围栏 / 行内代码中的 `$...$` 不会被当作公式，货币写法（`$5`）遵循 Pandoc 规则不误判。块级公式独占段落时自动居中。主题切换后公式按新文本色自动重绘。
+**LaTeX 数学公式**：支持 `$...$` 行内公式、`$$...$$` / `\[...\]` / `\(...\)` 与 `\begin{equation}` 等环境的块级公式。常规 Python 应用由 matplotlib mathtext 在本地独立进程中异步渲染透明底图片（2x 超采样，高 DPI 清晰），结果按（源码, 颜色, 字号）LRU 缓存（上限 512 条）。缓存命中时复用图片，文档仍需排版。跨行书写的表达式在渲染时以空格连接各行，保留原始 Markdown。环境内的表达式也受 MathText 语法限制，无法排版完整的多行对齐环境。渲染期间公式以等宽源码占位，完成后自动重排；渲染失败回退为源码显示。代码围栏 / 行内代码中的 `$...$` 不会被当作公式，货币写法（`$5`）遵循 Pandoc 规则不误判。块级公式独占段落时自动居中。主题切换后公式按新文本色自动重绘。
 
 **Mermaid 图表**：闭合的 ` ```mermaid ` 代码围栏渲染为**交互式图表**（`MermaidView` 查看器叠加在文档中的图位上）：拖动平移、Ctrl+滚轮缩放（普通滚轮留给页面滚动）、右上角工具条（放大 / 缩小 / 复位 / 适宽），像 GitHub 的 Mermaid 展示一样可随意调整。图位块级居中，按视口可用宽度的 80% 适配，视口尺寸变化时自动重适配。渲染由 `InstructionX_UIKit.mermaid` 子包完成：默认经隐藏 QWebEnginePage 执行**官方 mermaid.js**（v10.9.3，随包分发不联网；这是项目内唯一破例使用 Web 技术的位置），排版与光栅化都在 Chromium 内完成（SVG → canvas 2x → PNG，透明底）——官方全量图型可用（flowchart、sequenceDiagram、pie、gantt、classDiagram、stateDiagram、erDiagram、mindmap 等）。文档内叠加层使用实时 SVG 的 WebEngine 交互页面；查看器就绪后将底层 PNG 替换为同尺寸透明图，避免拖动或缩放时出现双份内容。独立 MermaidView 使用同一实时交互实现。WebEngine 不可用时自动降级为内置 QPainter 自绘渲染器（flowchart / sequenceDiagram / pie 子集，交互保留）。渲染经 LRU 缓存 + 异步执行，与公式共享占位 → 就地资源替换管线；流式追加中未闭合的 mermaid 围栏按普通代码块降级显示，闭合后重排为图表。图表颜色全部来自主题令牌，主题切换自动重绘。语法错误时显示失败占位图。已知限制：`erDiagram` 中含中文的实体名 / 关系标签需加双引号；WebEngine 首次渲染有页面加载延迟，重负载下宽限期为 60 秒，后续命中缓存零耗时。
 
@@ -664,6 +1126,8 @@ nav.set_current("dash")
 nav.currentChanged.connect(lambda key: print("导航", key))
 ```
 
+禁用导航项后，点击和 `set_current()` 都不会激活该项。禁用当前项会清除选择并发出一次 `currentChanged("")`。重新启用时保留原点击绑定，初始禁用的导航项同样适用。
+
 **PageHeader**（`page_header.py`）—— 页头。
 
 ```python
@@ -685,6 +1149,26 @@ pg.set_show_size_changer(True, options=[10, 20, 50])
 pg.currentChanged.connect(lambda p: print("页码", p))
 pg.pageSizeChanged.connect(lambda s: print("每页", s))
 ```
+
+**DotFlow**（`dot_flow.py`）—— 点阵任务流
+
+```python
+from InstructionX_UIKit.components import DotFlow, DotFlowStep
+
+flow = DotFlow([DotFlowStep("准备", "flash"), DotFlowStep("处理", "cube", "success")])
+flow.set_step(0, message="读取清单", timestamp="09:00:00")
+flow.set_progress(0.4, elapsed=1.2)
+flow.advance(elapsed=3.0, message="开始处理")
+flow.set_progress(1.0, elapsed=2.0)
+flow.finish("处理完成")
+```
+
+- `set_steps()` 支持步骤名称、`DotFlowStep(title, icon, color)` 或同字段映射，按输入顺序显示。组件不读取系统时间生成任务数据。进度使用 0 到 1，耗时使用秒，日志时间戳为宿主提供的字符串。
+- 默认 `presentation="stack"`，已完成的步骤按等宽行显示在上方。第 4 条完成记录出现时，默认保留最近 3 条。可点击展开按钮或调用 `set_history_expanded(True)` 回看更早的记录。展开区域最多占十行，超出部分可滚动。用 `history_expanded()` 读取状态，`history_expanded_changed(bool)` 监听变化。
+- 构造时传入 `presentation="timeline"` 或调用 `set_presentation("timeline")` 切换为横向时间线。可滚动查看已完成、当前与待执行步骤，进入新阶段时自动显示当前节点。进度与日志刷新不会改变回看位置。用 `presentation()` 读取模式，切回 `"stack"` 保留展开状态、进度和耗时。
+- 用 `set_step(index)` 进入指定阶段，用 `set_progress(value, elapsed=...)` 更新进度，`set_log(message, timestamp)` 替换当前日志。填满后由应用调用 `advance(elapsed=...)` 记录本步耗时并切换，最后一步推进后显示摘要。也可以调用 `finish(message, total=...)` 显式完成，未记录耗时的步骤不补值。
+- `fail(message, timestamp=...)` 保留失败位置并停止波纹，重新调用 `set_step()` 可重试，`reset()` 清除记录。`step_durations()` 返回各步耗时，`elapsed()` 在完成后返回总耗时。
+- `status()` 返回 `idle`、`running`、`failed` 或 `done`。可连接 `step_changed`、`progress_changed` 和 `status_changed`。`set_paused()` 只控制点阵动画，`set_reduced_motion(True)` 保留进度显示并关闭装饰动效。宿主负责暂停任务与数据推送。
 
 **Steps**（`steps.py`）—— 步骤条。
 
@@ -744,6 +1228,8 @@ Notification.close_all()
 
 **Message**（`message.py`）—— 顶部居中轻提示。
 
+`Message` 和 `Notification` 的 `duration` 单位为毫秒。设为 0 时保留到手动关闭，调用返回实例的 `dismiss()` 可淡出，`close()` 可立即关闭。
+
 ```python
 from InstructionX_UIKit.components.message import Message
 Message.show(window, "已保存", type="success", duration=2000)
@@ -790,9 +1276,24 @@ sp.set_spinning(False)                         # 暂停（等价 stop()）；sta
 ```python
 from InstructionX_UIKit.components.progress_bar import ProgressBar, CircleProgress
 pb = ProgressBar(value=40, status="normal")    # status: normal/success/warning/error
-pb.set_status("success"); pb.set_show_info(True)
+pb.set_status("success")
+pb.set_show_info(True)
+pb.setFormat("完成 %v / %m")                  # 也可用 %p 表示百分比数值
+pb.resetFormat()                              # 恢复 progress.percent 文案
 cp = CircleProgress(value=75, width=110, stroke=8, status="normal")
 cp.valueChanged.connect(lambda v: print(v)); cp.set_value(90)
+```
+
+原生水平 `QProgressBar` 保留默认轨道宽度。若希望标准百分比始终显示在轨道右侧，
+可用下面的动态属性启用独立文字列。为控件预留额外的 `T("space.12")` 宽度即可保持轨道长度。
+
+```python
+from PySide6.QtWidgets import QProgressBar
+from InstructionX_UIKit.theme import set_property
+
+bar = QProgressBar()
+bar.setFormat("%p%")
+set_property(bar, "uikProgressInfo", "outside")
 ```
 
 **Tour**（`tour.py`）—— 漫游式引导。
@@ -806,11 +1307,1558 @@ tour.finished.connect(lambda: print("完成")); tour.skipped.connect(lambda: pri
 tour.start()
 ```
 
+### 4.1 无障碍名称、描述和状态
+
+UIKit 不替宿主猜测业务语义。宿主可以通过 `set_accessible()` 为自定义控件
+设置无障碍名称和描述，`accessibility_state()` 返回名称、角色、焦点、启用、
+选中和展开状态快照，便于接入自己的自动化或屏幕阅读器验收。图标按钮支持
+构造参数 `accessible_name`，DataGrid 默认名称为“数据表格”，也可以传入
+宿主自己的名称。CommandPalette、TabWorkspace 和 BottomPanel 已为内部关键
+控件提供稳定名称。
+
+```python
+from InstructionX_UIKit import accessibility_state, set_accessible
+from InstructionX_UIKit.components import IconButton
+
+button = IconButton(text="+", accessible_name="新增项目")
+set_accessible(button, description="创建一个由宿主提供的新项目")
+print(accessibility_state(button))
+```
+
+### 4.4 飞行与航行仪表
+
+打开分类首页可在飞行、航行、雷达和声呐之间切换。单击表名进入用法，或按编号、中文标题、类名搜索。分类页的三个单表共用同一模拟时刻。窄窗口优先显示中间的姿态仪或船首向仪。
+
+- **连续模拟与历史回放**　111 个主页面及全部 18 个图层或变体提供播放栏。默认打开即播放，启用减少动态效果时可手动开始。支持暂停、重播、0.5×、1× 和 2×。移出滚动区、切页或最小化时停表，返回后从原时刻继续。弹出的示例窗口有独立时钟。R10 每两秒切换一个历史天气产品，手动选看后暂停，过期时次撤去覆盖网格。
+- **检查样本**　点击「播放样本」、步进、修改通道或选择异常场景后，连续模拟让出控制权。点击「启动模拟」重新载入模拟输入。R01 的 H、V 键可切换水平和垂直回波。R04、R18、R19 的回波随时间变化，手动设置的量测原点、标绘偏置和警戒区草稿保持不变。R21 至 R23 用空格冻结采样窗口，解除后可见最新帧，暂停模拟则连数据源也停下。
+- **接入应用**　「核心代码」展示初始化和一次发布。「完整脚本」包含独立入口，有实时演示时还包含对应的输入函数和定时器。开发者可换成自己的信号源，向同一个组件持续调用 `set_data()`、`set_frame()`、`set_view_state()` 或 `set_echo_frame()`。模拟时刻和轨迹用于观察显示，其中部分过程加速。实际业务、时钟、告警判断和图纸由宿主提供。
+
+六联表、主飞行显示与操船综合显示小于 640×400 时保留选中表位，可按方向键或点击标题两侧的箭头轮换检查各组读数，放大后恢复整屏。
+
+在 A02 姿态仪的「接口参考」中可以查看 `Reading`、`FrameMeta` 和各类快照。每个仪表的数据设置方法列出接收的字段，展开 `set_config` 可查默认值和范围。点击「完整脚本」可复制独立运行的 PySide6 程序。
+
+在 B01 或 B02 播放到第二步后暂停，切换面板可对照同一航向和侧滑量。B03 播放到 2.1 秒时仅定位数据过期，2.5 秒收到新定位，2.7 秒的迟到旧包被丢弃。单表数据来自外部，编辑状态和重播样本均由手册处理。
+
+示例只使用离线输入。组件本身不采集、不发射、不判断风险，不提供设备控制服务。
+
+```python
+from InstructionX_UIKit.components import Attitude, Reading
+
+view = Attitude()
+view.set_config(ladder_step=5, show_bank_scale=True)
+view.set_texts(title="Attitude", pitch="Pitch", roll="Bank", stale="Expired")
+view.set_data({"pitch": Reading(5, "deg", source="AHRS", channel="p", ttl_s=2),
+               "roll": Reading(15, "deg", source="AHRS", channel="r", ttl_s=2)})
+```
+
+- 在 GUI 线程调用。每次发布完整替换。传入 `None` 清空，保留选项。配置先整体验证，未知键抛出 `TypeError`，范围错误抛出 `ValueError`。
+- 字段后缀 `?` 表示可缺省，`[]` 表示有序数组，`point` 是纬度、经度。裸值按字段单位解释。使用 `Reading(value, unit, reference, source, channel, session, sequence, sampled_at, received_at, ttl_s, quality, reason)` 分别指定单位、基准、来源和质量。静态读数可以省略时序。源端 `sampled_at` 必须带时区。接收时间使用同一单调时钟，不能直接相减。
+- 可传字典或不可变 `DataMap`。其他输入载体为 `EchoFrame`、`TargetBatch`、`ViewState`、`FlightFrame`、`VesselFrame` 和 `PanelFrame`。用 `meta=FrameMeta(source=..., session=..., sequence=..., ttl_s=...)` 指定整帧时序。整帧和分路分别到期，历史样本可通过对应读取方法查看。
+- `EchoFrame` 将坐标、回波及有效掩码作为一个发布单元。任何带序号的分路被判为重复、乱序或会话不匹配时整帧丢弃，不推进其他分路序号，也不延长旧帧的时效。建议用一份 `FrameMeta` 为同一扫描编号。气象雷达横、纵切片各自排序，`activate_session()` 同时作用于两者的指定来源和通道。
+- 每个组件支持 `clock=` 注入秒时钟、`refresh_data()` 重算、`quality(field)` 查询。状态为 `valid`、`missing`、`suspect`、`stale`、`invalid`。重连前调用 `activate_session(source, session, channel="")`，分路未指定通道时用字段名。旧包不重置时效。只有开始全新流或回放跳转时调用 `reset_stream()` 清除排序历史。
+- 界面文案通过全局 `instrument.*` 翻译目录或实例 `set_texts({...})` 替换。字段名、`title`、`unit.字段名` 与质量状态可单独设为空串。无参数调用恢复默认文案。只读表支持 Tab 聚焦、回车查看详情、上下选择字段、Esc 返回和复制读数。
+- 设备初始化失败且没有具体错误信息时，回波、组合面板和视景仪表分别使用 `echo_init_failed`、`panel_unavailable`、`vision_unavailable`。可用 `view.set_texts(vision_unavailable="视景绘制暂不可用")` 单独替换。设备提供的错误信息原样保留。软件回退日志的模板使用 `instrument.viewport_fallback` 与 `instrument.panel_fallback`，可在翻译目录中配置。
+
+#### Attitude · 姿态仪（A02）
+
+借固定机身参照和可转动的地平线，判断机头俯仰与左右坡度。
+
+- 使用 `set_data(DataMap)` 发布 `pitch:deg, roll:deg`。
+- 用 `set_config(ladder_step=5, show_bank_scale=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时读屏依次报告抬头或低头、左右坡度和有效性。拖动仪面不改变姿态。
+
+右坡度时地平线逆时针转。单轴失效时撤下姿态背景。
+
+#### Heading · 航向仪（A05）
+
+同时读取当前机头朝向、所用北向基准和选定航向的相对位置。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, selected_heading:deg?, reference:str`。
+- 用 `set_config(face="rose", tick_deg=5, pad_digits=3)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停选定标记或键盘聚焦后显示同基准最短角差与方向。离开后收起角差。
+
+跨北沿最短有向角更新卡面。`angle_difference()` 读取相对差角，`set_reduced_motion(True)` 关闭插值，`face="arc"` 切换弧段显示。
+
+#### MarineHeading · 船首向与对地航迹（M01）
+
+对照船首所指与船舶实际移动方向，读出两者的角度差和偏离侧。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, course_over_ground:deg?, heading_ref:str, course_ref:str`。
+- 用 `set_config(show_gap=True, card_up="heading")` 配置显示。
+- `source_inspected(field: str)`。点击读数或聚焦后按左右键查看对应来源，基准不同则隐藏夹角。操作不切换主罗经。
+
+`card_up` 接受 `heading`、`north`。`angle_difference()` 仅在同一北向基准下返回有向角。航迹失效不影响船首向。
+
+#### RudderAngle · 舵角及舵令（M04）
+
+比较当前舵令与实舵位置，识别舵机反馈滞后和两者方向相反的情况。
+
+- 使用 `set_data(DataMap)` 发布 `actual:deg, ordered:deg?, rudder_id:str`。
+- 用 `set_config(port_limit=35, starboard_limit=35)` 配置显示。
+- `rudder_changed(rudder_id: str)`。以左右键或点击舵号切换查看通道，始终显示当前舵号。拖动刻度不会改变舵令。
+
+`rudder_ids` 是宿主可选舵号序列。宿主收到 `rudder_changed` 后负责传入该舵机的完整快照。省略 `ordered` 会立即撤下指令标记。
+
+#### 雷达显示路径
+
+气象雷达、船用雷达与导航显示中的气象叠层保留 QWidget 接口。真实窗口的回波使用 QRhiWidget，Qt 按平台选择后端。扫描的强度、缺测和遮蔽按原始矩阵传入，在设备像素中心反投影，距圈、标注和游标共享同一视口。离屏、设备不支持或着色器不可用时使用软件绘制。需要对照时，在构造仪表前设置环境变量 `UIKIT_INSTRUMENT_BACKEND=raster`。高密度扫描恰在波束交界时可能因浮点精度产生孤立像素差异，拾取使用原始双精度坐标。
+
+#### WeatherRadar · 机载气象雷达 WX（R01）
+
+从机头前方的降水回波读出距离、覆盖边界与强度，同时检查雷达当前工作状态。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `scan_id:str, range:nm, sector:deg[], intensity:int[][], valid:bool[][], reason:str[][]?, tilt:deg, gain:str, mode:str`。
+- 用 `set_config(projection="horizontal", ring_step_nm=20)` 配置显示。
+- `cursor_moved(bearing: float, distance_nm: float)`。点选或用方向键移动游标，显示方位和距离。可切换已接收的水平与垂直切片，切换不启动发射。
+
+同形矩阵按方位束、距离门排列。`set_slice(projection, payload)` 向指定切片发布一帧，H 与 V 切到 `horizontal`、`vertical`。`set_cursor(angle, distance_nm)` 设定观测位置，`gate_at` 返回等级，缺测为 −1，遮蔽为 −2，超域或待机为 `None`。
+
+#### MarineRadar · 船用导航雷达 PPI（R02）
+
+以本船为量测原点，对照雷达回波、船首方向以及独立的船舶目标。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `scan_id:str, range:nm, own:point?, heading:deg?, reference:str, intensity:int[][], valid:bool[][]`。
+- 用 `set_config(orientation="north", motion="relative", ring_step_nm=2)` 配置显示。
+- `view_changed(orientation: str, range_nm: float)`。按 N 或 H 切换北向上与艏向上，滚轮和加减键改变视口。更新朝向时重新投影所有可见图层。
+
+`set_view_state({"orientation": "heading", "range_nm": 6})` 调整视口。`project` 与 `unproject` 在真方位、海里和逻辑像素间转换。`geographic_available()` 标识能否叠加地理目标。`set_cursor` 按真方位放置量测点。按 N、H 切换朝向，加减键或滚轮缩放，Home 复位。
+
+#### Airspeed · 指示空速 IAS（A01）
+
+读出指示空速和当前所处的机型速度区间，观察接近区间边界的过程。
+
+- 使用 `set_data(DataMap)` 发布 `ias:kt`。
+- 用 `set_config(speed_bands=(), max_kt=200, face="dial", unit="kt")` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停或聚焦某段色弧时显示机型给出的区间名称和端点，移开即收起，指针继续更新。
+
+区间项使用 `name`、`low`、`high` 和可选语义色 `role`。上下限相同表示单一限位。`face="tape"` 显示带尺。无机型配置时不画速度区间，地速不会补入 IAS。`unit="km/h"` 只切换读数和刻度，区间输入仍为节。使用 `set_variant("mach_readout")` 进入 A13。
+
+#### BaroAltitude · 气压高度（A03）
+
+同时核对气压高度、压力基准模式和设定值，便于比较同一段回放。
+
+- 使用 `set_data(DataMap)` 发布 `altitude:ft, pressure_mode:str, pressure_setting:hpa`。
+- 用 `set_config(tick_ft=100, pressure_unit="hPa")` 配置显示。
+- `pressure_unit_changed(unit: str)`。点击压力单位或聚焦后按空格，在公制与英制间切换显示。保留原始高度及设定压力。
+
+按空格或点击压力读数切换 `hPa` 与 `inHg`。高度保留负值和原始标高，不根据压力重复修正。
+
+#### VerticalSpeed · 垂直速度（A06）
+
+看清爬升或下降方向，比较带符号的实测升降率与选定升降率。
+
+- 使用 `set_data(DataMap)` 发布 `vertical_speed:ft_min, selected_rate:ft_min?`。
+- 用 `set_config(span=2000, display_unit="ft/min", tick=500)` 配置显示。
+- `unit_changed(unit: str)`。按空格或点单位切换英尺每分和米每秒。同步重排刻度及目标标记，两个原始量保持不变。
+
+按空格或点击选定速率切换 `ft/min` 与 `m/s`。超量程时指针在边缘停止，读数保留方向和原值。
+
+#### TurnCoordinator · 转弯协调仪（A04）
+
+对照协调仪指示量、转弯率与侧滑球位置，识别转弯方向和偏滑。
+
+- 使用 `set_data(DataMap)` 发布 `turn_indication:float?, slip:float?, turn_rate:deg_s?`。
+- 用 `set_config(face="auto", slip_span=1.0, turn_span=1.0)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦后报告指示量来源及偏滑方向。无协调仪指示量时自动改为左右速率刻度。
+
+`face` 支持 `auto`、`aircraft` 与 `rate`。`display_mode()` 查询实际表面。没有指示量时自动切换到独立转弯率，侧滑球仍按自己的通道显示。
+
+#### AirTrafficDisplay · 空中交通态势（R06）
+
+查看本机附近的交通报告、相对高度与垂直趋势，区分方位已知与方位缺失的目标。
+
+- 使用 `set_targets(TargetBatch)` 发布 `source:str, traffic:{id:str, bearing:deg?, range:nm?, relative_alt:ft?, trend:str, state:str}[]`。
+- 用 `set_config(range_nm=6, alt_filter="all", orientation="heading")` 配置显示。
+- `traffic_selected(source: str, track_id: str)`。点选目标或在列表用方向键选择，回车查来源。切换高度过滤后仍保留外部告警提示。
+
+`set_targets` 按来源替换，`targets()` 按来源读取，`None` 清空全部。`selected_target()` 返回复合标识，`target_position` 在无方位时返回 `None`。`alt_filter` 支持 `above`、`below`、`all`，保留外部告警。空格切换窄屏列表。方位以本机机头为零，北向上时由宿主传入 `heading_deg`。
+
+#### MarineSpeed · 双航速 SOG / STW（M02）
+
+在同一刻度上比较船舶相对海底和周围水体的速度，核对各自来源。
+
+- 使用 `set_data(DataMap)` 发布 `speed_over_ground:kt?, speed_through_water:kt?, sog_source:str, stw_source:str`。
+- 用 `set_config(max_kn=15, digits=1)` 配置显示。
+- `source_inspected(field: str)`。只读。点击或用上下键聚焦任一行，展开数据源和采样时间。另一行失效时保留有效读数。
+
+定位断流时有效的计程仪读数保留，零速和缺测有区别。
+
+#### RateOfTurn · 转向率 ROT（M03）
+
+观察船首正在向哪一舷转动、每分钟改变多少度以及数据如何取得。
+
+- 使用 `set_data(DataMap)` 发布 `rate_of_turn:deg_min, derived:bool`。
+- 用 `set_config(limit=30, major_step=10)` 配置显示。
+- `source_inspected(field: str)`。只读。聚焦后按回车或点击来源标签查看采样时刻及推算标志，关闭详情不影响转向率更新。
+
+裸数值按 °/min。`Reading(0.2, "deg_s")` 显示为 12 °/min，`data()` 保留原始输入。正号向右，负号向左。
+
+#### Depth · 水深仪（M05）
+
+确认水深数值的测量起点，辨别船底、水线与换能器位置之间的差异。
+
+- 使用 `set_data(DataMap)` 发布 `depth:m, reference:str, transducer_id:str`。
+- 用 `set_config(unit="m", digits=1)` 配置显示。
+- `unit_changed(unit: str)`。点击单位或聚焦后用左右键在米和英尺间切换，同步换算刻度和数值，测深基准始终不变。
+
+`reference` 识别 `keel`、`transducer`、`surface` 和 `waterline`。可传入其他基准全文，此时仅显示文本。米与英尺切换不会再扣除偏移。
+
+#### SteeringMode · 操舵模式（M06）
+
+辨认当前操舵方式、掌握控制权的站位以及设备已经接受的目标。
+
+- 使用 `set_data(DataMap)` 发布 `mode:str, control_source:str, active_target:deg?, target_type:str, feedback_at:datetime`。
+- 用 `set_config(show_station=True, time_zone="UTC")` 配置显示。
+- `feedback_inspected(mode: str)`。模式栏只读。点击或回车展开最近一次反馈详情，状态未回报时显示未知，键盘不能切换模式。
+
+已知模式为 `manual`、`heading` 和 `track`，未知代码保持未知。反馈使用带时区的 datetime。可以显示 UTC、本机 `local` 或本机可用的 IANA 时区。
+
+#### 宿主与图层
+
+通过 `host.add_layer(layer)` 将兼容的 QObject 图层绑定到同一画布。图层复用宿主的时钟和输入区域，后添加的图层优先拾取。可用 `layers()` 查询，`layer.set_visible(False)` 暂时隐藏，或用 `host.remove_layer(layer)` 解除选中并归还所有权。宿主销毁时仍挂载的图层一同销毁。
+
+#### VesselTargetLayer · AIS 与雷达跟踪目标（R03）
+
+叠加他船的自动识别报告和雷达跟踪结果，检查每个位置来自哪一路设备。
+
+- 使用 `set_targets(TargetBatch)` 发布 `source:str, tracks:{id:str, pos:point, course:deg?, speed:kt?, age:s, state:str, link:str?}[]`。
+- 用 `set_config(show_labels=True, vector_minutes=6)` 配置显示。
+- `target_selected(source: str, track_id: str)`。点选或用上下键遍历目标，按回车打开详情，Esc 取消选择。来源切换后以复合标识保持选择。
+
+通过 `layer = host.add_layer(VesselTargetLayer())` 挂载到 `MarineRadar`。按 `(source, id)` 独立选择。每次 `set_targets` 只替换一个来源，空列表保留观测，`None` 清空全部。宿主可通过 `set_view_state` 独立提供 `own`、真 `heading` 和 `range_nm`。近距离经纬度展示采用局部近似，仅供界面演示。
+
+#### BearingRangeTool · 电子方位线与活动距圈（R04）
+
+在雷达视图中使用两组电子方位线和活动距圈，读取指定点相对测量原点的方向与距离。
+
+- 使用 `set_data(DataMap)` 发布 `markers:{id:str, origin:point, bearing:deg, radius:nm, ref:str}[]`。
+- 用 `set_config(angle_step=1, distance_step_nm=0.1, movable_origin=True)` 配置显示。
+- `marker_changed(key: str, bearing: float, radius_nm: float)`。Tab 选择量测组，左右调角度、上下调距离，Home 复位原点。拖动手柄和键盘操作共享量测模型。
+
+通过 `host.add_layer(BearingRangeTool())` 挂载。`T` 表示真北，`R` 表示相对艏线。`set_marker_visible` 控制单组，`markers()` 返回当前读数。按 Tab 选择组，方向键调整，Home 复位到本船。原点变化触发 `origin_changed`。
+
+#### VesselTargetCard · 船舶目标详情（R05）
+
+查看一艘选中船舶的来源、距离及外部提供的最近会遇数据，识别陈旧报告。
+
+- 使用 `set_data(DataMap)` 发布 `source:str, track_id:str, bearing:deg, distance:nm, cpa:nm?, tcpa:s?, age:s`。
+- 用 `set_config(time_unit="min", bearing_ref="T", digits=2)` 配置显示。
+- `source_selected(track_id: str, source: str)`。点击或用左右键在同一目标的来源间切换，Esc 返回。新目标未带预测时立即清除旧预测区。
+
+`sources` 接受可用来源序列。左右键发送当前目标和请求的来源，宿主负责回填。`tcpa` 为秒，负值表示已过最近点，零和缺测单独显示。
+
+#### SixPack · 经典六联表（B01）
+
+让读者用固定表位扫读飞行状态，并在同一时刻核对姿态、速度和转弯。
+
+- 使用 `set_frame(FlightFrame)` 发布 `airspeed:A01, attitude:A02, baro_altitude:A03, turn:A04, heading:A05, climb:A06`。
+- 用 `set_config(show_labels=True, zoomable=True)` 配置显示。
+- `focus_changed(instrument: str)`。默认只读。按方向键移动表位焦点，回车放大当前表，按 Esc 返回原位。放大前后共用时间戳。
+
+`instrument(key)` 访问固定子表，`focused_instrument()` 与 `set_focus_instrument(key)` 查询和移动焦点。使用方向键选择，回车放大或还原，Esc 返回。单路失效保留该表位。
+
+#### ConningDisplay · 操船综合显示（B03）
+
+同时比较船首向、实际航迹和保持目标，结合双航速、转向率、舵角与水深观察船体响应。
+
+- 使用 `set_frame(VesselFrame)` 发布 `heading:M01, speed:M02, turn:M03, rudder:M04, depth:M05, steering:M06`。
+- 用 `set_config(orientation="heading_up", show_order=True)` 配置显示。
+- `focus_changed(instrument: str)`。只读。点选罗盘标记或按左右键轮换查看方向来源，焦点随标记移动。点击模式栏只查看控制来源。
+
+`heading_up` 为艏向上，`north_up` 为北向上。`show_order` 可单独隐藏舵令。左右键检查船首或航迹来源。`instrument("speed")` 和 `instrument("heading")` 允许检查各自独立的输入时效。
+
+#### PrimaryFlightDisplay · 基础主飞行显示 PFD（B02）
+
+将姿态、空速、高度、升降率和方向合在一个视野内，便于对照同一帧的变化。
+
+- 使用 `set_frame(FlightFrame)` 发布 `airspeed:A01, attitude:A02, baro_altitude:A03, turn:A04, heading:A05, climb:A06`。
+- 用 `set_config(show_slip=True, heading_span=100, show_pressure=True)` 配置显示。
+- `focus_changed(instrument: str)`。只读。聚焦带尺可查看原始读数和质量。切换到六联表时保留回放位置，不允许拖动指针修改目标。
+
+与 `SixPack` 共用同一 `FlightFrame`。`show_slip` 控制侧滑球，`heading_span` 控制底部可视角度，`show_pressure` 切换气压显示。点击表位或按方向键后回车可查看相应原始通道。
+
+#### HSI · 水平态势 HSI（A07）
+
+从航向、航道线和偏差杆之间的相对位置看清导航源给出的偏离量。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, course:deg, source:str, deviation:float, full:float, unit:str, flag:str, reference:str`。
+- 用 `set_config(dot_count=2, show_course_tail=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦航道或悬停偏差杆时展开满偏量、单位及导航源。切回简图保留当前数据源。
+
+deviation_fraction() 返回有符号的满偏比例。导航源、偏差、满偏量或方向基准不可信时不绘制活动杆。悬停偏差杆或使用 Tab 聚焦后会显示量程。
+
+#### FlightDirector · 飞行指引 FD（A08）
+
+在实测姿态上辨认飞行指引的俯仰与滚转指令，明确两轴修正方向。
+
+- 使用 `set_data(DataMap)` 发布 `pitch_cmd:deg, roll_cmd:deg, pitch:deg, roll:deg, active:bool, mode:str`。
+- 用 `set_config(style="crossbars", pitch_gain=4, roll_gain=2)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读图层，指针事件传给下层姿态仪。外部取消指引时撤去双杆，保留姿态读数和停用标记。
+
+可挂到 Attitude 和 PrimaryFlightDisplay。每度增益使用逻辑像素，style 可选 crossbars 或 vbar。command_offsets() 在两轴和宿主均有效时返回 (横移, 纵移)。
+
+#### FlightModeAnnunciator · 飞行模式栏 FMA（A09）
+
+逐轴区分正在引导飞机的模式和等待截获的模式，核对自动驾驶接通状态。
+
+- 使用 `set_data(DataMap)` 发布 `thrust:str, lateral:str, vertical:str, ap:str, lat_arm:str?, vert_arm:str?, thrust_arm:str?`。
+- 用 `set_config(highlight_ms=2500, show_armed=True)` 配置显示。
+- `mode_changed(axis: str, old: str, new: str)`。只读。外部模式切换时短暂框选变化的单元格，减少动态效果时保留静态边框。聚焦可读全称。
+
+只有可信生效模式之间的切换发出 mode_changed。set_reduced_motion(True) 会将框选保留到下一次变化。使用 set_texts({"mode.HDG": "航向保持"}) 可替换模式名称。
+
+#### EngineCluster · 发动机表组（A10）
+
+并排比较多台发动机在相同阶段的转速、排气温度和滑油压力。
+
+- 使用 `set_frame(PanelFrame)` 发布 `ids:str[], n1:pct[], egt:celsius[], oil:psi[], phase:str`。
+- 用 `set_config(limits={"n1": (0, 100)}, columns=2, max_pct=110)` 配置显示。
+- `selection_changed(engine_id: str)`。点击发动机编号或用左右键选列。框线跟随选择，回车显示该台的限制区间与传感器状态。
+
+每台设备用唯一编号定位。selected_id() 查询当前选择，set_selected_id(key) 按编号切换。限制区间由宿主提供。数组缺项请在对应位置传入 None 或 Reading，后续通道不会前移。
+
+#### Wind · 风向风速（M07）
+
+同时读出风从何处吹来、风速大小，以及读数所依据的风型和参照系。
+
+- 使用 `set_data(DataMap)` 发布 `winds:{kind:str, speed:kt, from_angle:deg, angle_ref:str, speed_ref:str}[]`。
+- 用 `set_config(kind="true", digits=1)` 配置显示。
+- `wind_kind_changed(kind: str)`。点击风型或用左右键选择已有的真风、视风通道。未接入的选项禁用并解释缺少的来源。
+
+available_kinds() 只返回已接入且唯一的 true 和 apparent。按回车查看可用性。angle_ref 传入 T、M 或 R，speed_ref 传入 water 或 ground。
+
+#### Current · 流向流速（M08）
+
+从水流去向和速度判断流动方向，核对测量来源及方位所用的北向基准。
+
+- 使用 `set_data(DataMap)` 发布 `set_angle:deg?, drift:kt, reference:str, source:str`。
+- 用 `set_config(show_streamlines=True, digits=1)` 配置显示。
+- `source_inspected(field: str)`。点击流向读数或按回车查看来源和方位基准。静流时收起方向箭头并保留零速。
+
+点击方向或回车只发出 source_inspected。静流与流速中断分开呈现，不计算风流合成。
+
+#### LegProgress · 航段进度（M09）
+
+核对当前航段的起终点、剩余航程和预计抵达时间，并区分两种方位。
+
+- 使用 `set_data(DataMap)` 发布 `leg_id:str, origin:str, target:str, remaining:nm, eta:datetime?, planned:deg, bearing:deg, ref:str, fraction:float?`。
+- 用 `set_config(time_zone="UTC", distance_digits=1)` 配置显示。
+- `leg_inspected(leg_id: str)`。点击目标点或按回车预览航段详情。切换预览只改变选中项，活动航段以外部回报为准。
+
+航段连线是示意图。可选 fraction 由宿主提供 0 至 1 的进度，省略则不绘制船位。按回车或点击预览时发出 leg_inspected，航段切换由宿主回填。
+
+#### CrossTrackError · 横向偏距 XTE（M10）
+
+沿计划航行方向看清本船在航线哪一侧，以及横向距离占量程的比例。
+
+- 使用 `set_data(DataMap)` 发布 `distance:nm, side:str, leg_id:str`。
+- 用 `set_config(half_span=0.5, unit="NM")` 配置显示。
+- `span_changed(half_span: float)`。点击量程或用加减键调整显示范围。超出量程时船标停在边缘并显示实际偏距，航线保持不动。
+
+half_span 和 distance 使用海里。unit 仅改变显示单位，支持 NM、m。side 为 port、starboard 或零偏时的 center。点击加减调整显示范围。
+
+#### PropulsionMonitor · 推进状态总览（M11）
+
+对照各推进器接收的车令、实际转速与旋向，快速找出反馈异常的轴系。
+
+- 使用 `set_frame(PanelFrame)` 发布 `shafts:{id:str, order:str, speed:rpm?, rotation:str, valid:bool}[]`。
+- 用 `set_config(rpm_max=150, show_rotation=True)` 配置显示。
+- `shaft_selected(shaft_id: str)`。点击桨图或用左右键选择轴系，突出对应车令和反馈。回车查看详情，不改变车钟档位。
+
+rotation 接收 cw 或 ccw。valid=False 仅使本轴反馈失效，车令仍可读。使用 selected_id() 或 set_selected_id(key) 在多个轴系间保持选择。
+
+#### TargetSelector · 目标选择器（C01）
+
+在提交目标前对照实测、当前生效值与编辑草稿，追踪请求是否已经收到回执。
+
+- 使用 `set_data(DataMap)` 发布 `active:float, draft:float, measured:float?, unit:str, reference:str, request_id:str?, state:str, revision:int?, mode:str?, reason:str?`。
+- 用 `set_config(minimum=0, maximum=359, step=1, wrap=True, display_span=180)` 配置显示。
+- `target_requested(value: float, request_id: str)`。方向键按步长调整草稿，回车仅提交一次意图，Esc 放弃草稿。等待回执时锁定重复提交并显示请求号。
+
+用 edit(value)、cancel_edit() 和 submit() 操作草稿，用 draft()、request_id() 和 edit_state() 查询。set_config(read_only=True) 允许只读检查。宿主回填完整快照和相同请求号，accepted 继续等待，applied 由权威数据给出生效值，rejected、timeout 或 conflict 结束等待。超时不自动重发，迟到和不同会话的回执不写入状态。revision、mode 和 reason 为可选修订、模式和原因。
+
+#### AlertList · 集中告警与确认（C02）
+
+按事件和来源查看告警优先级、出现顺序以及确认和解除进度，保留每次状态变化。
+
+- 使用 `set_data(DataMap)` 发布 `events:{id:str, source:str, level:str, title:str, raised:datetime, ack:datetime?, cleared:datetime?, state:str}[]`。
+- 用 `set_config(sort_by="priority", show_cleared=True)` 配置显示。
+- `ack_requested(event_id: str)`。上下键选事件，回车展开记录。选中确认按钮后只发出确认意图，收到宿主反馈才更新确认时间。
+
+每个事件使用唯一 id。按 source、raised、ack、cleared 和 state 接收外部结果，event_changed 同步报告记录变化。request_ack() 只发送意图，宿主可以回填确认时间或用 release_ack(key) 释放失败请求。事件从快照移除不代表解除。支持 sort_by 为 priority、time 或 input。
+
+#### GnssStatus · 卫星定位与完整性（C03）
+
+对照卫星几何分布、参与解算数量和精度，判断当前定位方式与外部完整性状态。
+
+- 使用 `set_data(DataMap)` 发布 `fix:str, used:int, accuracy:m?, correction:str, integrity:str, satellites:{id:str, az:deg, el:deg, used:bool}[]?`。
+- 用 `set_config(show_sky=True, show_unused=True)` 配置显示。
+- `satellite_selected(sat_id: str)`。只读。点选卫星或按方向键循环定位，突出其编号和参与状态。选择只改变详情，不调整接收机。
+
+天顶位于中心，水平仰角位于外圈。satellite_position(key) 返回逻辑像素坐标，未知位置不绘制。用 selected_id()、set_selected_id(key) 核对选中对象。
+
+#### SourceStatus · 数据源与质量（C04）
+
+对照多个通道的来源、最后更新时间与失效原因，定位某项读数停止刷新的环节。
+
+- 使用 `set_data(DataMap)` 发布 `channels:{key:str, device:str, age:s, ttl:s, state:str, reason:str?, previous:str?}[]`。
+- 用 `set_config(age_span=6, show_previous=True)` 配置显示。
+- `channel_selected(key: str)`。点击一行或按上下键查看来源切换记录，回车展开异常原因。选择仅定位问题，不改变当前数据源。
+
+channel_state(key) 按秒比较 age 和 ttl。静态样本默认停留在快照时刻。实时输入可设 advance_age=True 从单调接收时刻累加。以完整 DataMap 的同一 source、channel、session 和递增 sequence 发布，切换设备后旧序号不延长时效。
+
+#### ReplayTimeline · 多通道回放条（C09）
+
+让多组遥测沿同一时间轴同步回放，定位缺测段和事件，并确认游标时刻与播放速度。
+
+- 使用 `set_data(DataMap)` 发布 `duration:s, cursor:s, rate:float, paused:bool, tracks:str[], gaps:{track:str, start:s, end:s}[], markers:s[]`。
+- 用 `set_config(snap_to_events=True, show_gaps=True)` 配置显示。
+- `playback_requested(action: str, value: float)`。拖动先预览，松开只发送一次定位请求。左右键逐帧移动，空格请求暂停或继续，最终位置以宿主为准。
+
+宿主响应 `seek` 时使用秒数，`rate` 使用倍速，`previous`、`next`、`play`、`pause` 携带当前游标秒数。可通过 `rates` 指定可选倍速。拖动时 `preview_position()` 仅读取预览，返回 `None` 表示无预览。宿主用完整快照更新，跳转时同步重置各面板时序。
+
+#### AngleOfAttack · 迎角指示器（AoA）（A11）
+
+结合当前襟翼构型和探头标定区间，检查迎角所在区段和剩余刻度。
+
+- 使用 `set_data(DataMap)` 发布 `angle:deg?, ratio:float?, config_id:str, probe:str`。
+- 用 `set_config(scale="degrees", calibration_id="FLAP 10", bands=[{"low":0, "high":9, "role":"success"}])` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停分段条或按 Tab 聚焦时显示当前标定单位及各段端点。无标定时读出原始量。
+
+每个分段可有 `name` 和语义色 `role`。`calibration_id` 为空时使用首次有效构型。切换构型不匹配时仅展示原始量，切换至 `scale="ratio"` 时请提供独立的比例分段与 `ratio` 读数。
+
+#### RadioAltimeter · 无线电高度表（RAD ALT）（A12）
+
+读取无线电测高源给出的地表上方高度，确认读数是否落在可测范围内。
+
+- 使用 `set_data(DataMap)` 发布 `height:ft, sensor:str, in_range:bool`。
+- 用 `set_config(range_ft=2500, show_ground=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时附报测高源、量程及信号状态。超量程后隐藏测距端点，明确显示范围外。
+
+`height` 仅接收离地高度。测距线按量程比例的平方根缩放，以便辨识近地变化。`in_range=False` 或超出量程时不画端点。
+
+#### AirDataVector · 真空速、地速与风矢量（TAS/GS）（A14）
+
+比较相同时间点的真空速、地速和风来向，读出逆风或侧风的影响。
+
+- 使用 `set_frame(PanelFrame)` 发布 `tas:kt, gs:kt, wind_from:deg?, wind_speed:kt, reference:str, heading:deg`。
+- 用 `set_config(orientation="north_up", draw_aircraft=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦风矢量时读出来向、北向基准和风速。无风且方向未定义时撤下方向箭头。
+
+`north_up` 为北向上，`heading_up` 按航向旋转。空心圆是来向，箭头指向去向。`Reading.reference` 与整帧 `reference` 不一致的方向不参与绘制。
+
+#### CourseDeviation · 航道偏差指示器（CDI）（A17）
+
+读取相对选定航道的横向偏差，区分向台、背台和无有效指示。
+
+- 使用 `set_data(DataMap)` 发布 `source:str, course:deg, deviation:float, full:float, unit:str, flag:str`。
+- 用 `set_config(dots_each_side=5, show_flag=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停偏差针或按 Tab 聚焦时展开每点偏差及当前单位。越界时在对应侧保留箭头。
+
+`deviation_fraction()` 返回有符号满偏比例。超出刻度时保留实际数值。`flag` 为 `OFF` 或 `INVALID`、来源缺失、单位冲突或非正满偏量时隐藏针。
+
+#### ApproachDeviation · 进近双轴偏差（LOC/GS、GP）（A18）
+
+检查进近时的横向和垂直引导偏差，识别当前可用的轴与引导源。
+
+- 使用 `set_data(DataMap)` 发布 `lat_source:str, vert_source:str, lat_dots:float?, vert_dots:float?, full_dots:float`。
+- 用 `set_config(step_dots=0.5, positive="right_up")` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读图层。鼠标穿透到主显示，键盘由宿主逐轴读出偏差点数。失效的轴单独显示叉号。
+
+用 `PrimaryFlightDisplay.add_layer(ApproachDeviation())` 取得句柄。`axis_fractions()` 返回右、上为正的比例。`positive` 可取 `right_up`、`right_down`、`left_up`、`left_down`。Page Up 和 Page Down 分别检查横向、垂直引导，Esc 回到双轴。
+
+#### DmeReadout · 测距仪（DME）（A20）
+
+确认测距台的身份与斜距保持状态，并读取相对台站的接近率。
+
+- 使用 `set_data(DataMap)` 发布 `station:str, slant:nm, closing:kt, hold:bool, source:str`。
+- 用 `set_config(distance_digits=1, show_closing=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦保持徽标时显示实际测距来源，识别码失效时不沿用上一台站的名称。
+
+虚线只表示当前测距链路，不代表水平距离。切换选台时请传入实际保持的测距源。台站识别码缺失时撤下连线，独立标量仍保留自己的质量。
+
+#### ApproachMinimums · 进近最低标准标记（DA/DH/MDA）（A21）
+
+在高度尺旁标出适用的最低标准和基准，并区分设定标记与已到达事件。
+
+- 使用 `set_data(DataMap)` 发布 `kind:str, minimum:ft, source:str, current:ft, reached:bool`。
+- 用 `set_config(tick_ft=100, edge_marker=True)` 配置显示。
+- `minimum_state_changed(reached: bool)`。只读图层。聚焦宿主高度带时并读标准与事件状态。仅在上游报告到达时点亮到达标识。
+
+`PrimaryFlightDisplay.add_layer(ApproachMinimums())` 绑定一条独立基准的标尺，与气压高度窗分列。到达状态以 `reached` 为准，不推算阈值。`minimum_state()` 在事件缺失或来源不符时返回 `None`。为 `reached` 指定 `Reading.reference` 时须与 `source` 一致。
+
+#### ComTuner · 通信电台调谐（COM）（A23）
+
+区分通信电台正在使用的信道和待用信道，辨认收听与发话状态。
+
+- 使用 `set_data(DataMap)` 发布 `radio:str, active:str, standby:str, spacing:khz, activity:str`。
+- 用 `set_config(channel_plan=["118.000","118.025","123.450"], show_swap=True)` 配置显示。
+- `swap_requested(radio: str, standby: str)`。点击待用信道或用方向键预览。回车仅提交模拟交换意图，显示待确认。按 Esc 撤销编辑。
+
+信道列表须由调用方按顺序提供，缺少可用列表时只读。左右键或点击待用栏两侧循环预览。`swap_requested` 回调可用 `request_id()` 取得本次编号，再调用 `resolve_request(编号, "accepted")` 或 `resolve_request(编号, "applied", 完整快照)`。拒绝、超时和冲突使用 `rejected`、`timeout`、`conflict`，迟到回执返回 `False`。`read_only=True` 可关闭编辑。
+
+#### NavTuner · 导航电台调谐（NAV）（A24）
+
+核对导航接收机主备频率、收到的台站识别码和当前信号状态。
+
+- 使用 `set_data(DataMap)` 发布 `receiver:str, active:mhz, standby:mhz, ident:str?, status:str`。
+- 用 `set_config(step_khz=50, decimals=2)` 配置显示。
+- `tune_requested(receiver: str, frequency: float)`。点备频或用方向键逐档预览，回车发出模拟调谐请求。未获确认时，主用频率和台标均保持原样。
+
+可用 `range_mhz` 限定可预览范围。`station_ident()` 仅在 `status="IDENT"` 且存在新台标时有效。调谐完成用 `resolve_request(request_id, "applied", 完整快照)` 回报，尚未识别时将 `ident` 置空。调谐意图不改变主用频率。
+
+#### TransponderPanel · 应答机与识别状态（XPDR）（A26）
+
+检查应答机四位代码、工作模式和报告高度，识别临时识别指示状态。
+
+- 使用 `set_frame(PanelFrame)` 发布 `code:str, mode:str, ident:bool, reported:ft?`。
+- 用 `set_config(show_reported=True, allow_preview=True)` 配置显示。
+- `code_requested(code: str)`。点数位或用左右键定位，输入零至七。回车只发出模拟代码请求，按 Esc 恢复最近的确认值。
+
+代码必须是四位八进制字符串。点击数字窗后可点下方数字，或用左右键选位、上下键循环。`allow_preview=False` 禁止编辑。`code_requested` 仅报告意图，匹配 `request_id()` 的 `resolve_request` 生效回执必须包含同模式完整帧。
+
+#### AutoflightSelector · 自动飞行目标选择器（MCP/FCU）（A27）
+
+在同一面板核对自动飞行各轴的实测量、已接受目标和编辑中的新数值。
+
+- 使用 `set_frame(PanelFrame)` 发布 `ias:kt, heading:deg, alt:ft, vs:ft_min, sel_ias:kt?, sel_mach:float?, sel_hdg:deg, sel_alt:ft, sel_vs:ft_min`。
+- 用 `set_config(alt_step_ft=100, heading_step=1, vs_step=100)` 配置显示。
+- `target_requested(axis: str, value: float)`。点击目标或用方向键修改草稿。回车发出模拟选择事件，等待宿主回报，拒绝或取消时还原。
+
+左右键选轴，上下键预览，回车只发送 `sel_ias`、`sel_mach`、`sel_hdg`、`sel_alt` 或 `sel_vs` 对应意图。`speed_mode` 为 `auto`、`ias` 或 `mach`。速度基准变化会撤销旧意图。确认生效须调用 `resolve_request(编号, "applied", 完整帧)`，由宿主负责实际限制。
+
+#### FlightLegProgress · 活动航段与航路进度（FPL）（A29）
+
+核对活动航段的起止航路点、目标航迹、未飞距离和预计到达日期。
+
+- 使用 `set_data(DataMap)` 发布 `start:str, end:str, track:deg, remaining:nm, total:nm, eta:datetime, reference:str`。
+- 用 `set_config(time_zone="UTC", show_progress=True)` 配置显示。
+- `details_changed(expanded: bool)`。点击终点或聚焦后按回车展开完整到达日期和时区。按 Esc 收起详情，航段选择保持不变。
+
+跨日差按 `eta` 的 `Reading.sampled_at` 或整帧采集时刻计算，不借用系统当前时间。`time_zone` 可为 `UTC`、`local`、固定偏移如 `UTC+08:00` 或本机可用的 IANA 时区名。
+
+#### FlightTrim · 三轴配平指示（TRIM）（A30）
+
+按机型给出的中立点读取俯仰、横滚与偏航配平位置和偏移方向。
+
+- 使用 `set_data(DataMap)` 发布 `pitch:pct, roll:pct, yaw:pct, neutral:pct[]`。
+- 用 `set_config(axis_order=("pitch","roll","yaw"), span=100)` 配置显示。
+- `selection_changed(axis: str)`。只读。用上下键聚焦各轴，突出该轴的中立点及读数。悬停显示端点名称和量程，不可拖动调节。
+
+`neutral` 固定按俯仰、横滚、偏航索引。`axis_order` 仅改变布局。端点名称可用 `set_texts(pitch_low=..., pitch_high=..., roll_low=..., yaw_high=...)` 替换。键盘与悬停只改变检查轴。
+
+#### TurbineSpeed · 涡轮转子转速（N1/N2/Ng）（A31）
+
+按发动机和转子类型比较每根轴的转速百分比，识别各自的限值位置。
+
+- 使用 `set_data(DataMap)` 发布 `engine:str, rotors:str[], speeds:pct[], limits:pct[], refs:rpm[]`。
+- 用 `set_config(max_pct=110, decimals=1)` 配置显示。
+- `details_changed(rotor: str, expanded: bool)`。只读。悬停限值或键盘聚焦转子时展开对应轴的参考转速与限制。重复选择可收起详情。
+
+`rotors` 必须是本台发动机内的唯一编号，百分比、限制和转速基准按原下标配对。方向键切换转子，回车或重复点选可收起参考转速。只有表弧受量程约束，读数保留原值。
+
+#### TurbineTemperature · 涡轮温度（EGT/ITT/TGT）（A32）
+
+查看选定发动机的测温位置、实时温度和当前运行阶段对应的允许上限。
+
+- 使用 `set_data(DataMap)` 发布 `engine:str, probe:str, temperature:celsius, phase:str, limit:celsius?`。
+- 用 `set_config(max_c=1000, step_c=100)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦限制线时显示对应运行阶段和测点。更换测点后重新载入适用量程及限制标记。
+
+`probe_ranges` 按测点名提供 `(上限, 步长)`。阶段切换时同步发布适用 `limit`，留空即撤下原限制区。读数超量程时只截断指针。
+
+#### EngineOil · 滑油压力与温度（OIL）（A36）
+
+从同一发动机的两条尺度读取滑油压力和温度，核对各自的工作区间。
+
+- 使用 `set_frame(PanelFrame)` 发布 `engine:str, pressure:psi, temperature:celsius`。
+- 用 `set_config(pressure_unit="psi", oil_bands={"pressure": (38, 82), "temperature": (56, 112)})` 配置显示。
+- `pressure_unit_changed(unit: str)`。点击压力单位或按空格切换压力显示。温度通道不受影响，聚焦任一刻度可查看工作区间。
+
+`pressure_range`、`temperature_range` 与工作区间均按输入单位设置。按空格或单击压力读数切换 psi 与 kPa。温度及原输入保持原单位。未传工作区间时不会显示正常范围。
+
+#### FuelConsumption · 耗油率与累计耗油（FF）（A37）
+
+对比各发动机当前耗油率与同一计量起点以来的累计用油量。
+
+- 使用 `set_data(DataMap)` 发布 `ids:str[], flow:float[], used:float[], unit:str, elapsed:s, density_kg_l:float?`。
+- 用 `set_config(flow_max=1200, show_total=True)` 配置显示。
+- `selection_changed(engine_id: str)`。点发动机编号或按上下键选行，突出该台的流量与累计耗量。按 Esc 回到全机汇总，计量不中断。
+
+`unit` 表示质量 `kg` 或体积 `L`，瞬时流量使用每小时值。`display_unit` 默认 `source`。只有提供有效的 `density_kg_l` 才能跨量纲显示。`flow_max` 使用显示单位。Esc 返回合计，信号携带空字符串。
+
+#### AircraftFuelSystem · 燃油分布与供油路径（FUEL）（A38）
+
+结合各油箱余量、可用燃油、泵和阀门反馈，检查当前供油路径。
+
+- 使用 `set_frame(PanelFrame)` 发布 `ids:str[], fuel:kg[], usable:kg[], pumps:bool[], crossfeed:str, flow:bool[]`。
+- 用 `set_config(tank_capacity=(1600,1600), layout="twin")` 配置显示。
+- `selection_changed(node_id: str)`。点击油箱或方向键聚焦节点，高亮相连管线并展开可用量。泵和阀符号只提供状态详情。
+
+可用按编号的映射或按输入顺序的序列提供 `tank_capacity`。`flow` 是实际供油反馈，不从泵或阀位推导。`layout="list"` 强制状态列表。存在重复编号或单箱缺测时总量标为不完整。
+
+#### HighLiftDevices · 襟翼与前缘缝翼（FLAP/SLAT）（A39）
+
+对照手柄挡位和左右翼面行程，区分襟翼与缝翼正在移动或已到位。
+
+- 使用 `set_data(DataMap)` 发布 `handle:str, flaps:deg[], slats:deg[], moving:bool[]`。
+- 用 `set_config(sides=("L","R"), unit="deg")` 配置显示。
+- `selection_changed(surface: str)`。悬停翼面或按方向键选择位置，显示该侧实际角与运动状态。手柄只读，切换焦点不触发收放。
+
+输入两侧按左、右排列。`moving` 依次为左襟翼、右襟翼、左缝翼、右缝翼，选择键如 `flaps.right`。`unit="pct"` 时传入百分比值，切换单位会清空快照以防将角度误作行程。仅手柄变化不代表翼面已动作。
+
+#### LandingGear · 起落架与舱门（GEAR）（A40）
+
+在机体轮廓上核对各支起落架的锁定状态和舱门位置，找出过渡中的部件。
+
+- 使用 `set_data(DataMap)` 发布 `gear:str[], locks:str[], doors:str[], handle:str`。
+- 用 `set_config(layout="tricycle", show_doors=True)` 配置显示。
+- `selection_changed(gear_id: str)`。只读。点击支柱或用方向键查看对应锁定反馈及舱门状态。未知或冲突时保留文字提示和编号。
+
+`positions` 约定前、左、右支柱的编号。编号不全时回退列表。`locks` 接受 `DOWN`、`UP`、`TRANSIT`、`CONFLICT`，`doors` 另识别 `OPEN`、`SHUT`、`CLOSED`，未知代码保留原文。`handle` 不参与锁定判断。
+
+#### VoyageLegTable · 航路点与航段表（M12）
+
+逐段核对航路点位置、计划航向和航程，区分正在执行与待审的航线版本。
+
+- 使用 `set_data(DataMap)` 发布 `revision:str, active:str, legs:{id:str, end:point, course:deg, length:nm}[], draft:str?`。
+- 用 `set_config(coord_format="dm", course_ref="T")` 配置显示。
+- `leg_selected(leg_id: str)`。上下键或点击选择航路点，回车查看坐标和版本差异。浏览其他行时仍标明当前航段。
+
+`coord_format` 可为 `dm` 或 `decimal`，`course_ref` 为同一输入航线的真北 `T` 或磁北 `M`。`set_selected_id` 只浏览，执行版本与活动行来自完整快照。
+
+#### WheelOverIndicator · 转舵线预告（WOL）（M13）
+
+在进入弯道前区分转舵线与航路点，读出距转舵线的距离和剩余时间。
+
+- 使用 `set_data(DataMap)` 发布 `to_line:nm, remaining:s, radius:m, turn:deg, passed:bool, waypoint:str`。
+- 用 `set_config(show_tangent=True, unit="NM")` 配置显示。
+- `turn_inspected(waypoint: str)`。点击或回车查看本次转向的计划半径和方向。过线后改为已通过，操作不会认可或执行转向。
+
+图形是相对入航方向的示意，不依据半径反算船位。`to_line` 输入海里，可用 `unit="m"` 切换显示；`passed` 由上游提供，已通过时撤下倒计时。
+
+#### AnchorWatchPlot · 锚泊监视与走锚警戒（M15）
+
+查看船位相对已记录锚位的摆动范围，核对最近位置和外部越界状态。
+
+- 使用 `set_data(DataMap)` 发布 `anchor:point, radius:m, track:{pos:point, at:datetime}[], outside:bool?`。
+- 用 `set_config(north_up=True, trail_minutes=30)` 配置显示。
+- `sample_selected(index: int)`。点击轨迹或用左右键查看历史点，按 Esc 返回最新位置。缩放只改视野，不能拖移锚位。
+
+相对位置按球面等距方位投影显示。`outside` 只接受上游结果。`north_up=False` 时用 `up_deg` 指定顶部方位。滚轮或加减键调整视野。轨迹缺测时只保留同锚位、同源最后有效记录，清空或切换锚位即撤下。
+
+#### DockingVelocity · 船体纵移与艏艉横移速度（M17）
+
+分辨船舶整体的进退方向，以及船艏和船艉是否在向同一侧横移。
+
+- 使用 `set_data(DataMap)` 发布 `surge:cm_s, bow:cm_s?, stern:cm_s?, reference:str`。
+- 用 `set_config(positive="ahead_starboard", vector_scale=3)` 配置显示。
+- `station_selected(station: str)`。点击测点或用上下键依次聚焦，突出对应箭头及测点名称。各通道只读，切换不影响速度基准。
+
+`positive` 可按设备约定取 `ahead_starboard`、`ahead_port`、`astern_starboard` 或 `astern_port`。零速显示静止，单路缺失撤下该箭头。`vector_scale` 是每 cm/s 的逻辑像素长度。
+
+#### TunnelThruster · 侧推器指令与反馈（M19）
+
+查看各侧推器的指令推力和实际反馈，判断推力方向是否一致以及设备是否可用。
+
+- 使用 `set_data(DataMap)` 发布 `units:{id:str, ordered:pct?, actual:pct?, state:str}[]`。
+- 用 `set_config(positive="starboard", show_order=True)` 配置显示。
+- `unit_selected(unit_id: str)`。按上下键或点击设备编号查看单机状态，选中行突出显示。推力条只读，拖动不会发送指令。
+
+`positive` 指定正值为 `starboard` 或 `port`，横尺向右恒为右舷。`state` 独立显示。`READY`、`STOPPED`、`FAULT` 有默认本地化文本，其他状态使用外部文案。
+
+#### EngineOrderTelegraph · 主机车钟应答（M22）
+
+核对来自驾驶台的车令与机舱最近一次回令是否一致，并看清各自的发生时刻。
+
+- 使用 `set_data(DataMap)` 发布 `station:str, order:str, ordered_at:datetime, reply:str?, replied_at:datetime?`。
+- 用 `set_config(steps=("FULL","HALF","SLOW","STOP","ASTERN"), time_zone="UTC")` 配置显示。
+- `entry_inspected(side: str)`。只读。点击车令或回令，或按左右键切换详情，显示控制站与时间。选择档位不会发出应答。
+
+`steps` 为上游定义的有序档位，可用 `set_texts({"step.档位键": "显示名称"})` 本地化。`ordered_at` 与 `replied_at` 各自带时区。新车令到来后若需保留前一回令，应同时给出原回令和原时刻，不能用当前系统时间替代。
+
+#### MarineEngineVitals · 主机温压监视（M26）
+
+快速比较同一台主机的滑油压力、油温与冷却液温度，识别接近限值的项目。
+
+- 使用 `set_frame(PanelFrame)` 发布 `engine_id:str, channels:{name:str, value:float?, unit:str, low:float, high:float}[]`。
+- 用 `set_config(show_bounds=True, show_units=True)` 配置显示。
+- `channel_selected(name: str)`。点击或用上下键逐行查看上下限与测量来源，选中行高亮。切换主机后旧机组详情自动收起。
+
+`name` 在当前机组内唯一，`value` 可用 `Reading` 提供来源。`low` 和 `high` 是各通道在同一输入单位下的工作区间，越界保留原值。换机后重新定位，原详情收起。
+
+#### TankLevelBank · 舱柜液位与容量（M29）
+
+按油、水等介质分别核对每个舱柜的液位、实际容积和可用容量。
+
+- 使用 `set_data(DataMap)` 发布 `tanks:{id:str, fluid:str, level:m?, volume:m3?, capacity:m3, source:str}[]`。
+- 用 `set_config(group_by="fluid", show_level=True)` 配置显示。
+- `tank_selected(tank_id: str)`。点击舱号或用左右键选择舱柜，详情列出标定容量与来源。只有液位的舱柜隐藏容积填充。
+
+按 fluid 或 source 排序。汇总始终按介质独立计算，缺少实测容积、标定无效或重复舱号时不显示该组总数。
+
+#### MarineInclinometer · 电子倾斜仪与横摇周期（M32）
+
+查看当前船体向哪一舷倾斜，比较观测窗内两侧最大横摇幅度和横摇周期。
+
+- 使用 `set_data(DataMap)` 发布 `heel:deg, port_peak:deg, starboard_peak:deg, period:s?, window:s`。
+- 用 `set_config(positive="starboard", span=30)` 配置显示。
+- `peak_selected(side: str)`。点击峰值或用左右键选择舷侧，显示观测时段和对应峰值。切换焦点不会清除峰值或重置零点。
+
+正向可取 starboard 或 port。两个峰值始终输入无符号幅值。指针达到弧尺端点时保留原始数值并以箭头提示超量程。
+
+#### SailingVmg · 有效航速（VMG）（M36）
+
+查看航速投影到风轴或目标方向后的有效分量，判断是在接近还是远离目标。
+
+- 使用 `set_data(DataMap)` 发布 `modes:{kind:str, vmg:kt, speed:kt, delta:deg, target:str, source:str}[]`。
+- 用 `set_config(kind="waypoint", show_projection=True)` 配置显示。
+- `vmg_mode_changed(kind: str)`。点击模式或用左右键选择向风与向标视图。缺失相应目标时禁用该选项，切换不改变导航目标。
+
+kind 支持 waypoint 和 wind，船速矢量相对所选目标轴顺时针为正。输入投影与船速和角差显著不符时保留读数并提示，取消投影图形。
+
+#### HeadingSourceMonitor · 多罗经航向比对（M46）
+
+查看主用和备用罗经的航向读数，判断哪些来源能够对齐比较以及相差多少。
+
+- 使用 `set_data(DataMap)` 发布 `primary:str, sources:{id:str, heading:deg?, ref:str, at:datetime, quality:str}[]`。
+- 用 `set_config(span=5, max_skew_ms=500)` 配置显示。
+- `source_inspected(source_id: str)`。点击或用上下键选择来源查看采样时刻和质量。更换查看行不会切换主用罗经，不可比时列明原因。
+
+采样时刻必须带时区。max_skew_ms 为含端点的最大时间差，quality 使用 valid、suspect、stale、invalid 或 missing。检查选中行只发出 source_inspected。
+
+#### VerticalProfile · 垂直剖面 VSD（R09）
+
+沿活动航路或当前航迹查看前方地形、飞机高度与航路点约束在垂直方向上的关系。
+
+- 使用 `set_data(DataMap)` 发布 `distance:nm[], terrain:ft?[], path:ft[], own_alt:ft, constraints:{at:nm, alt:ft}[], datum:str, basis:str`。
+- 用 `set_config(range_nm=40, show_path=True)` 配置显示。
+- `station_selected(distance_nm: float)`。拖动或左右键平移剖面游标，联动航图中的对应点。切换航路和航迹时重置距离起点。
+
+station_selected 可交给宿主同步地图光标，切换 basis 或 datum 会复位至首个可信站位。各高度的 Reading.reference 如不为空，必须与 datum 一致。
+
+#### ResolutionAdvisoryLayer · 避撞决断咨询 RA（R07）
+
+将外部避撞系统给出的决断咨询投到垂直速度刻度，核对当前状态与数据时效。
+
+- 使用 `set_data(DataMap)` 发布 `state:str, restricted:ft_min[][], indicated:ft_min[][], expires:datetime`。
+- 用 `set_config(show_expiry=True, hatch_restricted=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦咨询标记可核对来源及剩余有效期。无指令时隐藏叠层，底表仍独立刷新。
+
+通过 VerticalSpeed 或 PrimaryFlightDisplay 的 add_layer 挂载。仅 RA 与 SIM 显示，须同时提供两个区间数组，无区间的一组传空数组。按 F2 或点状态标记查看范围、来源和剩余秒数。可注入 utc_now 用于回放。
+
+#### 外部图源的请求与释放
+
+通过 `set_provider(provider)` 注入界面线程的 QObject。该对象实现 `request(state, revision)` 与 `cancel(revision)`，并定义 `ready = Signal(int, object, object)`。服务可在后台准备画面，通过信号返回本次请求号、`QImage` 和对应配准参数。实际图纸、数据库、网络访问、业务权限及版本管理均由应用提供。
+
+- `set_view_state(payload)` 接受完整快照，`view_state()` 读取宿主输入。图源收到的请求额外提供 `size`、`dpr`、`theme` 与图面配准信息。每张图使用 `round(width*dpr)` 和 `round(height*dpr)` 物理像素并设置相应的 `setDevicePixelRatio(dpr)`。图源在发出信号后不得继续修改仍在跨线程排队的图像。
+- 地图图源默认每次重新请求。仅当内容、许可和覆盖范围均独立于实时读数时，图源可声明类属性 `static_map = True`。同一来源、通道、会话下，视口复用一张校验通过的图面或继续等待同一请求。底图标识、中心、尺寸、DPR、主题、采样时刻、投影、基准、周期、米每像素、方位、定向方式、比例尺、修订号或机场变化均会重新请求。位置、航线、天气等叠层仍按最新读数绘制。图源本身发生变化时须调用 `refresh_surface()`，或更新图面标识。动态、授权可变或自行绘制实时叠层的图源应保留默认行为。
+- 请求号由视口分配，与设备的数据版本分离。图源必须原样传回。仅当前服务在途请求的首份结果可以更新画面，取消失败或服务切换后迟到的响应将被丢弃。`request_timeout_ms` 从调用图源的 `request()` 开始按单调时钟计时。即使回放暂停或界面线程繁忙，超时后送达视口的结果仍会被丢弃。
+- `surface_status()` 查询状态，`refresh_surface()` 重试。未接入、等待、未覆盖、未授权、版本或投影不符分别显示。窗口隐藏或页面休眠时撤图，重新显示只请求最新快照，`set_provider(None)` 解绑。
+- Demo 仅使用[旧金山湾公开资料的局部轮廓](../THIRD-PARTY.md#6-demo-地理数据)说明接入流程。示例图面没有导航用途。实际应用须传入自己的合法图源。
+
+#### MapTransform · 外部图面配准
+
+`MapTransform.from_request(state)` 从视口的请求中提取图面标识、中心、逻辑尺寸、每逻辑像素米数、顺时针朝向、投影、基准、周期及带时区采样时刻。图源可用关键字补充实际的 `status`、`cycle`、`sampled_at` 与 `features`。`revision` 是可选的视野版本，海图必须与请求载荷一致。只传入与成图时相符的参数。
+
+- `to_pixel((lat, lon))` 返回相对图面左上角的 `QPointF`，`to_geo(point)` 反查纬经度。地理基准为 WGS84，跨日期变更线取近侧。中心纬度须在南北纬 89.99 度以内。
+- `Equirectangular` 采用中心纬度为标准纬线的等距圆柱，`Mercator` 采用按中心纬度归一化的球面墨卡托，半径 6378137 米。仅供本地显示和拾取。其他投影、无效坐标及极点返回空，外部服务须先将数据投影到支持的图面。
+- 图片物理分辨率由请求中的 `dpr` 和逻辑像素尺寸共同决定。手册与离线示例中的底图由示例程序单独生成。
+
+#### AviationMapView · 航空移动地图（R24）
+
+在航空移动地图上核对本机位置、活动航段、目标点和数据库周期，作为导航显示的底图。
+
+- 使用 `set_view_state(ViewState)` 发布 `surface_id:str, own:point?, track:deg?, heading:deg?, flight_plan:point[], active_leg:int, cycle:str, fix:str`。
+- 用 `set_config(orientation="track", range_nm=40)` 配置显示。
+- `leg_selected(index: int)`。鼠标或方向键平移，Home 回到本机。切换北向上与航迹向上时保留选中对象和当前范围。
+
+以 set_provider 注入外部图源。北向、航向、航迹向上分别按 N、H、T，Home 恢复跟随。加减键缩放，PageUp、PageDown 或点击检查航段。active_leg 和 leg_selected 按航段起点从 0 编号，画面编号从 1 开始。方向需真北基准，定位推算用 DR。partial 状态须提供 coverage 纬经度多边形，未覆盖处停用拾取。
+
+#### TerrainAwareness · 地形与障碍物（R08）
+
+对照本机位置与周边地形相对高差，核实图幅覆盖及地形告警系统状态。
+
+- 使用 `set_data(DataMap)` 发布 `bounds:point[], relative_height:ft[][], covered:bool[][], obstacles:point[], taws:str`。
+- 用 `set_config(palette="terrain", show_obstacles=True)` 配置显示。
+- `cell_selected(row: int, column: int)`。点击或方向键定位地形采样点，回车读取高差与来源。隐藏地形图层仍保留独立告警状态。
+
+在 `AviationMapView` 上调用 `add_layer(TerrainAwareness())`。调用方提供 WGS84 纬经矩形的两个对角或四角、从北到南及从西到东排列的相对高差（英尺）和同形布尔掩码。`levels_ft` 为三个递增分界，`selected_cell()` 的行列从 0 起。只在等距圆柱投影和时间对齐时落图。设备状态 `taws` 独立于着色，不从高差推断告警。Demo 采用旧金山湾局部公开高程和模拟缺测区，来源见 `THIRD-PARTY.md`，不可用于导航。
+
+#### DatalinkWeatherLayer · 数据链天气图层（R10）
+
+查看经数据链分发的天气产品，辨别产品产生时间、覆盖范围与本机雷达扫描的区别。
+
+- 使用 `set_data(DataMap)` 发布 `product:str, issued_at:datetime, valid_until:datetime, bounds:point[], bins:int[][], covered:bool[][]`。
+- 用 `set_config(show_age=True, opacity=0.8)` 配置显示。
+- `product_selected(product: str, issued_at: str)`。点击时间标签或用左右键切换已缓存时次，回车查看生成时刻。切换时保持地图中心。
+
+在 `AviationMapView` 中绑定 `DatalinkWeatherLayer(utc_now=...)`。将带时区的生成时间、有效截止、WGS84 纬经矩形、由北到南和从西到东排列的整型网格以及同形覆盖掩码作为完整快照提交。0 透明，1 至 4 依次着色，更高等级沿用第 4 级，负值缺测。`product_times()` 最多保留同一来源、会话及产品的八个 UTC 时次，`selected_time()` 返回正在查看的时间。`data()` 仍是最近接收的数据。过期、时间超前和失配的产品不叠图。可注入回放时钟并在跳转后调用宿主的 `refresh_data()`。
+
+宿主用 `layer.set_selected_time(layer.product_times()[0])` 回看首个缓存时次，调用前先检查列表非空。传入 `None` 恢复跟踪最新产品。缺少时区或时次已被淘汰时抛出 `ValueError`，保留当前选择。程序切换不发出 `product_selected`，不改变接收序号和地图中心。
+
+#### NauticalChartView · 电子海图视口（R14）
+
+承载海图引擎的视图，将本船、活动航线和外部标绘对象放在统一地理参考下。
+
+- 使用 `set_view_state(ViewState)` 发布 `surface_id:str, center:point, scale:int, projection:str, revision:int, own:point?, heading:deg?, track:deg?, route:point[]?`。
+- 用 `set_config(orientation="north", follow=True)` 配置显示。
+- `viewport_changed(revision: int, center: tuple, scale: int)`。拖动或方向键平移，加减键缩放，Home 恢复跟船。缩放结束再请求新视口，过期响应按版本丢弃。
+
+用 `set_provider(provider)` 连接外部图源，详见 `MapTransform`。`scale` 是比例尺分母，每逻辑像素按 `pixel_mm` 毫米换算，默认 0.28。真北、真艏向、真航迹对应 `north`、`heading`、`track`。`follow` 为初始跟船偏好，手动平移后 `is_following()` 变为假。`view_scale()`、`viewport_revision()` 和 `center_position()` 为当前视野。图源返回的 `MapTransform.revision` 应与请求快照的 `revision` 一致。它和 `ready` 的服务请求号各自校验，鼠标滚轮停下 110 毫秒后才请求新图。航线为 WGS84 坐标序列，缺口不连接。演示轮廓只作示意，真实海图、航线、图源许可及叠加数据由外部提供。
+
+#### ChartCoverage · 海图覆盖与版本（R15）
+
+对照当前视口与可用海图的编绘比例尺、版本、更新日期和覆盖范围。
+
+- 使用 `set_data(DataMap)` 发布 `cell_id:str, edition:str, updated:datetime, compiled_scale:int, view_scale:int, coverage:str, cells:str[][]?`。
+- 用 `set_config(show_revision=True, warn_overscale=True)` 配置显示。
+- `cell_selected(cell_id: str)`。点击图幅行或按回车查看图源和更新记录。切换图幅时保持视口中心，等待引擎返回。
+
+传入当前图幅的版次和带时区的更新时间。可选 `cells` 为按视口从上到下、从左到右排列的等大分区编号矩阵，空字符串为缺图。可用 `full`、`partial`、`uncovered`、`removed`、`waiting`、`stale`、`no_license` 表示覆盖状态。图幅切换只发信号，外部保持视口并在加载完成后回填。`is_overscale()` 对比两档有效分母，隐藏提示不影响查询。
+
+#### TargetTrailLayer · 尾迹与历史位置（R17）
+
+区分雷达回波余迹、历史目标点与当前目标，核对各自使用的时间窗和参考系。
+
+- 使用 `set_data(DataMap)` 发布 `track_id:str, mode:str, path_type:str, points:point[], age:s[], origin:point`。
+- 用 `set_config(window_s=360, interval_s=60)` 配置显示。
+- `history_selected(track_id: str, age_s: int)`。方向键在历史点间移动，空格暂停局部查看。切换参考时重建路径，避免形成跨段假轨迹。
+
+在 `MarineRadar` 上挂载 `TargetTrailLayer()`。每次按同一索引提供全部 WGS84 位置和非负秒龄。`mode` 为 `true` 或 `relative`，相对运动按宿主提供的参考原点对齐。`path_type` 为 `target` 或 `echo`。间隔从最新有效点起算，重复秒龄或缺失点不绘制。`selected_age()` 返回所选秒龄，信号给出四舍五入后的整数秒。`set_frozen(True)` 冻结一份路径，切源、切换参考或原点跳变超过 `jump_nm` 后解除。组件不跟踪目标，不拼接跨批数据。
+
+#### RadarStatusBar · 雷达状态与参数栏（R20）
+
+把雷达设备的模式和参数回读集中显示，区分画面缩放与设备采集量程。
+
+- 使用 `set_data(DataMap)` 发布 `device:str, mode:str, range:nm, gain:str, tilt:deg?, sea:pct?, rain:pct?, revision:int`。
+- 用 `set_config(profile="marine", editable=False)` 配置显示。
+- `setting_requested(key: str, value: object, revision: int)`。默认只读。授权后 Tab 选参数，方向键改草稿，回车提交一次请求，Esc 取消。回读前保持原值。
+
+`marine` 显示海雨杂波，`airborne` 显示倾角。通过 `ranges_nm`、`gain_modes`、`tilt_range`、`tilt_step` 和 `clutter_step` 配置选项。开启 `editable=True` 才能编辑。提交后读取 `request_id()`，再用 `resolve_request(id, state, payload)` 回填。生效需同源、同设备与模式、版本递增，且字段与草稿一致。宿主负责权限与实际应用，视口缩放不触发设备请求。
+
+#### EchoSounder · 时深回波图（R21）
+
+强度矩阵可在真实窗口使用由 Qt 选择设备的 QRhiWidget。时刻、深度与缺测索引在软件和设备路径上共用，锐利度跟随窗口所在屏幕。仅传单值水深时仍绘制趋势线。设备不支持时保留原数据和标注并转为软件绘制。启动前可设 `UIKIT_INSTRUMENT_BACKEND=raster` 核对软件画面。
+
+按采样时间查看水下回波随深度的分布，辨别底部回波、悬浮反射和数据中断。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `sensor:str, at:datetime[], depth:m[], strength:int[][], valid:bool[], datum:str`。
+- 用 `set_config(window_s=60, auto_range=True)` 配置显示。
+- `column_selected(index: int, depth_m: float)`。空格冻结本地历史窗，用鼠标或左右键查列。恢复实时视图时跳到最新样本并保留断流缺口。
+
+`at` 为严格递增的带时区时间，`valid` 按时间列，`depth` 为每行的递增米数。`strength` 行为深度、列为时次，0 至 4 对应强度等级，负值缺测。只传单值水深时，省略强度或传空数组，并按时次给 `depth`。`cadence_s` 为预期采样间隔，0 采用相邻时差的中位数，缺口不补值。关闭 `auto_range` 时用 `range_m` 指定纵轴。`set_frozen()` 只冻结显示，`echo_frame()` 保持最新输入。`selected_sample()` 返回原始列号和查看的深度，未覆盖时为空。
+
+#### NavigationDisplay · 导航显示 ND（B04）
+
+在自机周围核对当前航段、下一航点、航向和量程，识别气象与交通叠加信息。
+
+- 使用 `set_frame(PanelFrame)` 发布 `map_data:R24, leg:A29, heading:A05, radar:R01?, traffic:R06?, waypoint_ids:str[]?`。
+- 用 `set_config(orientation="heading_up", range_nm=40, show_traffic=True)` 配置显示。
+- `waypoint_selected(key: str)`。滚轮改量程，方向键选航点，回车展开详情。切换朝向仅改变当前视图，航段激活状态由宿主提供。
+
+`set_provider()` 注入与 R24 兼容的外部图源。真航向来自 A05，R01 水平扇面和 R06 方位均相对机头。`show_weather`、`show_traffic` 独立控制叠加，错时阈值用 `max_skew_ms` 配置。`waypoint_ids` 与航点一一对应，应非空且唯一，省略时从 01 编号。`selected_waypoint()` 仅代表查看状态。`instrument(key)` 可为子表配置文字。
+
+#### EngineAlertDisplay · 发动机与机组告警显示（B08）
+
+按发动机编号比较推力相关转速和温度，结合运行阶段查看外部告警及确认情况。
+
+- 使用 `set_frame(PanelFrame)` 发布 `engines:A10, phase:str, alerts:C02`。
+- 用 `set_config(engine_count=2, primary="N1", secondary="EGT")` 配置显示。
+- `alert_selected(event_id: str)`。点选发动机查看各通道限制，按上下键浏览告警。回车只打开对应事件，不更改确认或解除状态。
+
+`engines`、`alerts` 按 A10 和 C02 发布。`primary` 与 `secondary` 从 `N1`、`EGT`、`OIL` 中选两个通道，使用 `ranges` 设置同量程标尺，`limits` 提供各通道的外部限制。`selected_engine()` 与 `selected_alert()` 分别保留当前查看的编号。`alert_selected` 只表示打开事件，不能替代 C02 的确认请求。
+
+#### BridgeDisplay · 综合驾驶台（B10）
+
+把同一目标在雷达、海图和目标卡中的位置联动起来，同时保留本船操纵数据与告警。
+
+- 使用 `set_frame(PanelFrame)` 发布 `conning:B03, radar:R02?, tracks:R03, chart:R14?, selected:str?, alerts:C02`。
+- 用 `set_config(layout="split", link_targets=True, show_heading=True)` 配置显示。
+- `target_selected(source: str, track_id: str)`。点击目标或用上下键切换，按来源与编号联动高亮。按 Esc 清除选择。两图缺少可靠对应关系时分别显示。
+
+`set_provider()` 只向海图注入外部服务。`selected` 采用 `来源:编号`，`selected_target()` 返回二元组。`target_position(view,source,track_id)` 返回指定子视口中的逻辑像素坐标。缺图、无船位、时间差超过 `max_skew_ms` 或本船位置相差超过 `max_position_delta_m` 时不跨图匹配。`layout` 支持 `split`、`radar` 和 `chart`，窄屏调用 `set_active_view()` 切换，告警与本船摘要保留。
+
+#### FlightControlSurfaces · 飞行操纵面监视（F/CTL）（A41）
+
+检查不同操纵面的指令偏角及实测偏角，识别偏差方向和不可用通道。
+
+- 使用 `set_frame(PanelFrame)` 发布 `ids:str[], ordered:deg[], actual:deg[], available:bool[]`。
+- 用 `set_config(layout="fixed_wing", positive="trailing_down")` 配置显示。
+- `selection_changed(surface: str)`。点击操纵面或按上下键选行，机形与数据行同步高亮。按回车展开该通道来源，无法拖动翼面。
+
+传入的指令与实测使用同一符号约定。`positive` 取 `trailing_down` 或 `trailing_up`，仅说明上游的正向，不自动反号。默认位置识别 AIL L、AIL R、ELEV、SPL、SPL L 和 SPL R。其他编号可通过 `positions={编号: (x1, y1, x2, y2)}` 指定机形上的线段，坐标原点在图心，向右和向下为正，边界为 ±1。按回车查看指令与实测的通道来源。
+
+#### CabinPressure · 座舱增压表（CAB PRESS）（A42）
+
+同时读取座舱高度、座舱升降率与内外压差，分辨客舱压力变化的方向。
+
+- 使用 `set_frame(PanelFrame)` 发布 `cabin_alt:ft, cabin_rate:ft_min, differential:psi`。
+- 用 `set_config(psi_scale=(-1,10), show_rate_arrow=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时依次播报座舱高度、升降方向和压力差，按 Tab 离开。零升降率时收起箭头。
+
+`cabin_alt` 仅表示座舱高度。升降率为零或无效时隐藏箭头。压差可为负，零压差保留零位。
+
+#### AircraftHydraulics · 液压回路监视（HYD）（A43）
+
+按液压回路追踪油量、泵源、隔离阀位置与实际压力之间的关系。
+
+- 使用 `set_frame(PanelFrame)` 发布 `circuits:str[], pressure:psi[], fluid:pct[], pump:str[], valve:str[]`。
+- 用 `set_config(scale_psi=3500, show_isolation=True)` 配置显示。
+- `selection_changed(circuit: str)`。点击回路或用上下键切换高亮路径。聚焦泵或阀门只展开状态来源，不改变任何部件位置。
+
+`valve` 使用 OPEN、CLOSED 或宿主的未知状态。泵的输入只作状态文字，回路连线表示物理连接。压力和余量分开读取。点击泵或阀门或按回车查看来源。
+
+#### AircraftElectrical · 发电机与汇流条（ELEC）（A44）
+
+沿电源与汇流条的连接关系查看带电状态，区分供电源和联络接触器。
+
+- 使用 `set_frame(PanelFrame)` 发布 `sources:str[], volts:v[], amps:a[], freq:hz[]?, contacts:str[], tie:str, buses:str[]`。
+- 用 `set_config(topology="dual_ac", bus_ids=("AC1","AC2"))` 配置显示。
+- `selection_changed(node_id: str)`。点击母线或键盘聚焦节点，高亮上游连接并展示电压、电流和频率。触点图标只读，无法合闸。
+
+母线编号由应用按电源列位置提供。`topology` 可取 dual_ac、dual_dc 或 mixed。混合供电用 `current_types=("ac", "dc")` 对应各母线。方向键或点击母线选中相应电源，信号携带电源节点 ID。OPEN、CLOSED 以外的触点反馈用断线与问号表示。
+
+#### IceProtection · 防冰与除冰状态（ICE）（A45）
+
+从机体分区辨认已选择的防护、实际工作状态和独立结冰探测信息。
+
+- 使用 `set_frame(PanelFrame)` 发布 `zones:str[], selected:bool[], status:str[], ice:str`。
+- 用 `set_config(layout="twin", show_detector=True)` 配置显示。
+- `selection_changed(zone: str)`。点击分区或用上下键定位，展开加热或周期除冰的反馈详情。聚焦探测标志只查看探头状态。
+
+支持 WING、ENG L、ENG R、PITOT 分区或通过 `positions` 按 A41 的方式配置位置。CYCLE 表示周期除冰，HEAT 表示持续加热，ON 为一般启用反馈。点击或按 End 只查看探测通道，按方向键返回区域，回车展开当前区域的反馈来源。
+
+#### MachReadout · 马赫数与限制标记（M）（A13）
+
+从同一条马赫刻度比较当前读数和机型给出的最大使用马赫数。
+
+- 使用 `set_data(DataMap)` 发布 `mach:float, limit:float?, source:str`。
+- 用 `set_config(digits=3, scale=(0.5,0.9))` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦时按小数位读出马赫数和限制标记。移入限值线可查看其机型配置来源。
+
+在 Airspeed 上调用 `set_variant("mach_readout")` 取得同一非窗口句柄。宿主的空速单位不会改变该变体的读数，传入 `set_variant(None)` 恢复空速表。
+
+#### LoadFactor · 法向过载表（G）（A15）
+
+读取机体法向瞬时过载，并对照当前统计时间窗内出现过的正负峰值。
+
+- 使用 `set_data(DataMap)` 发布 `normal_g:float, min_g:float, max_g:float, window:s`。
+- 用 `set_config(scale=(-3,6), show_peaks=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。聚焦或悬停峰值线显示统计时长和对应极值。回放时间窗变化后重新读取两端标记。
+
+`normal_g`、`min_g` 和 `max_g` 都是带符号的 g 数值。切换统计窗口、回放或跳转后重新发布峰值，省略时撤下对应标记。
+
+#### AirTemperature · 大气温度表（OAT/SAT/TAT）（A16）
+
+在统一温标上比较外气温、静温与总温，并能查到相应的探头通道。
+
+- 使用 `set_data(DataMap)` 发布 `oat:celsius, sat:celsius, tat:celsius, probes:str[]`。
+- 用 `set_config(unit="C", scale=(-50,20))` 配置显示。
+- `selection_changed(channel: str)`。点击测点名或用上下键聚焦对应通道，突出测点和探头编号。切换温标时全部通道同时换算。
+
+输入始终为摄氏度，`scale` 也以摄氏度定义。`unit` 可取 C 或 F，空格键切换显示温标。探头按 OAT、SAT、TAT 顺序绑定，缺测保留原行。
+
+#### RadioMagneticIndicator · 双针无线电磁指示器（RMI）（A19）
+
+把两座导航台的方位投到同一旋转罗盘上，比较它们相对机头的方向。
+
+- 使用 `set_data(DataMap)` 发布 `heading:deg, bearings:deg[], stations:str[], sources:str[], reference:str`。
+- 用 `set_config(needle_styles=("single","double"))` 配置显示。
+- `selection_changed(source: str)`。点击台标或用上下键切换高亮通道，保留另一支针及台标。聚焦时读出接收机和方位基准。
+
+每个接收机按原下标绑定台标、绝对方位和针型。用 `relative_bearing(source)` 查询有向短弧。未给出统一基准时保留独立读数，隐藏无法换算的指针。
+
+#### NavigationPerformance · 导航性能对照（RNP/ANP）（A22）
+
+在当前航段的同一距离尺度上比较所需与实际导航性能，核对监视状态。
+
+- 使用 `set_data(DataMap)` 发布 `leg:str, rnp:nm, anp:nm?, monitor:str`。
+- 用 `set_config(scale_nm=0.5, digits=2)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。只读。悬停航段或按 Tab 聚焦后读出标识、两项性能和监视状态。切换航段时清空未更新的比较条。
+
+切换航段时以完整快照成对更新。缺一项就隐藏比较条，`comparison()` 仅在同一航段两项都有效时返回 (ANP, RNP)。监视状态只显示宿主输入。
+
+#### AudioSelector · 音频选择与内话（ACP）（A25）
+
+对照发射话筒的选路、多路监听与实际接收活动，检查内话的隔离范围。
+
+- 使用 `set_frame(PanelFrame)` 发布 `mic:str, monitors:str[], receiving:str[], isolation:str, volume:pct`。
+- 用 `set_config(channels=("COM1","COM2","NAV1"), show_volume=True)` 配置显示。
+- `monitor_requested(channel: str, enabled: bool)`。方向键移动焦点，空格切换监听草稿。回车仅提交模拟选择，实际监听灯等待外部反馈后变化。
+
+`channels` 由宿主按显示顺序提供。监视灯只跟随快照，方向键选择后用空格编辑，回车发送 `monitor_requested`，Esc 取消草稿。主机读取 `request_id()`，再通过 `resolve_request` 回报。组件本身不访问音频设备或执行控制命令。
+
+#### AutothrottleStatus · 自动油门与推力模式（A/T）（A28）
+
+辨别自动油门处于预位还是已接通，并按当前模式读取速度或推力目标。
+
+- 使用 `set_data(DataMap)` 发布 `state:str, mode:str, unit:str, targets:float[], actual:float[], ids:str[]`。
+- 用 `set_config(range_pct=110, show_actual=True)` 配置显示。
+- `selection_changed(engine_id: str)`。只读。点击发动机标签或左右键切换查看对象，当前台高亮。脱开后撤去目标，保留实测量。
+
+`ENGAGED` 显示目标。脱开与预位时撤下目标并保留实测。`SPD`、`SPEED`、`IAS`、`MACH` 使用速度目标标题和可选 `speed_max` 量程。百分比采用 `range_pct`，没有适用标尺时仅给出数值。
+
+#### ShaftTorque · 轴扭矩表（TRQ）（A33）
+
+读取动力轴输出扭矩，在有额定参考值的情况下查看当前负载比例。
+
+- 使用 `set_data(DataMap)` 发布 `shaft:str, torque_nm:float?, torque_pct:pct?, rated_nm:float?, limit_nm:float?`。
+- 用 `set_config(unit="N*m", max_nm=2500)` 配置显示。
+- `unit_changed(unit: str)`。点击单位或按空格切换扭矩与额定比例。参考值缺失或无效时禁用切换，并展示原因。
+
+`N*m` 和 `%` 表示两种显示单位，`max_nm`、`rated_nm`、`limit_nm` 以牛米表示。仅当原通道缺省且额定值有效时推导另一量纲。额定值缺失时停止换算并保留原始单位，`displayed_unit()` 返回主读数的单位。
+
+#### PistonPower · 活塞机转速与进气压力（RPM/MAP）（A34）
+
+在同一画面观察活塞发动机转速及进气歧管绝对压力的对应关系。
+
+- 使用 `set_frame(PanelFrame)` 发布 `engine:str, speed:rpm, map_inhg:float`。
+- 用 `set_config(rpm_max=3000, map_max=40, bands=piston_bands)` 配置显示。
+- `selection_changed(channel: str)`。只读。点击表面或用左右键聚焦一项以查看机型区间。另一项保持更新，按 Esc 返回双表。
+
+`bands` 是分别以 speed 和 map_inhg 为键的区间集合，每项包含 low、high、name 和 role。进气绝对压力单位为 inHg。按左右键查看当前量程的机型区间，Esc 返回双表。
+
+#### CylinderTemperatures · 逐缸温度柱图（CHT/EGT）（A35）
+
+按气缸编号比较缸头与排气温度分布，定位当前热点和记录峰值。
+
+- 使用 `set_data(DataMap)` 发布 `cyl:int[], cht:celsius[], egt:celsius[], peaks:celsius[]?`。
+- 用 `set_config(cht_max=250, egt_max=900, peak_channel="EGT")` 配置显示。
+- `selection_changed(cylinder: int)`。点击柱或用左右键选择气缸，竖向高亮贯穿两组温度。聚焦缺测列时报告具体故障探头。
+
+气缸按正整数编号排序，读数始终按原始下标关联。方向键、点击或在有焦点时滚轮横向浏览。独立探头可传入带 `source` 与 `quality` 的 Reading。用 `peak_channel` 声明峰值属于 EGT 或 CHT。
+
+#### KeelClearanceProfile · 沿航线龙骨下净空（UKC）（M14）
+
+在航程剖面上定位预测净空最小的区段，判断其距本船多远、对应哪个时刻。
+
+- 使用 `set_data(DataMap)` 发布 `profile:{along:nm, clearance:m?, at:datetime}[], issued_at:datetime`。
+- 用 `set_config(show_minimum=True, time_zone="UTC")` 配置显示。
+- `sample_selected(index: int)`。移动光标或用左右键逐点查看净空预测，按 Home 返回起点。跳至缺测区时明确显示无预测。
+
+`along` 按海里递增，`clearance` 按米，时刻需含时区。缺测、不单调或无效的记录将断开相邻线段。可用 `minimum_index()` 和 `selected_index()` 读原始序号。净空由宿主预测，和当前测深独立。
+
+#### ManOverboardMarker · 人员落水标记（MOB）（M16）
+
+识别人员落水事件的初始记录点与后续外部定位，核对时间和来源。
+
+- 使用 `set_data(DataMap)` 发布 `event_id:str, initial:point, at:datetime, latest:point?, updated_at:datetime?, source:str`。
+- 用 `set_config(show_link=True, time_zone="UTC")` 配置显示。
+- `event_selected(event_id: str)`。点击标记或在图层内用方向键选择事件，回车展开坐标和时间。仅浏览记录，不发射任何消息。
+
+在 `NauticalChartView` 用 `add_layer(ManOverboardMarker())` 挂载。点十字圆环或菱形，也可以按 M 进入，方向键切换原始与更新定位，回车展开，Esc 返回底图。只接受 WGS84，更新定位需提供不早于初始记录的时刻。没有设备控制和对外发送操作。
+
+#### BerthApproach · 艏艉距岸与靠近速率（M18）
+
+分别核对船艏和船艉距泊位的垂直距离，判断哪一端正在靠近或离开岸线。
+
+- 使用 `set_data(DataMap)` 发布 `side:str, bow_gap:m, stern_gap:m, bow_rate:cm_s?, stern_rate:cm_s?`。
+- 用 `set_config(positive="closing", digits=1)` 配置显示。
+- `station_selected(station: str)`。点击艏艉标记或按上下键切换测点，突出对应距岸线。画面随外部泊位侧别变化，不发出操纵指令。
+
+`side` 接受 `port` 或 `starboard`，`positive` 可取 `closing` 或 `opening`。上、下键或点击某一行检查该端。靠离方向取自该端垂直岸线的有符号速率，未提供完整垂距时仅绘已知测点。
+
+#### PropellerPitch · 可调螺距桨（CPP）（M23）
+
+比较轴系桨距设定和实测桨距，识别零螺距以及前进与倒车区间。
+
+- 使用 `set_data(DataMap)` 发布 `shaft_id:str, ordered:float?, actual:float, unit:str, zero:float`。
+- 用 `set_config(limits=(-100,100), positive="ahead")` 配置显示。
+- `shaft_selected(shaft_id: str)`。点击或按左右键查看指定轴的桨距，切换时同时更新单位和量程。表针只读，不接受拖拽调节。
+
+用 `shaft_ids` 指定可查看的轴。点击轴号或按左右键发出 `shaft_selected`，宿主收到后更新对应量程、零位、单位和实测数据。`positive` 取 `ahead` 或 `astern`。标尺将两段分别映射到 `zero` 两侧。量程外的数据仅以数字展示。
+
+#### ShaftPower · 轴系扭矩与功率（M25）
+
+在同一轴号下核对转速、扭矩和实测功率，识别方向变化或单路数据缺失。
+
+- 使用 `set_data(DataMap)` 发布 `shaft_id:str, speed:rpm?, torque:kn_m?, power:kw?`。
+- 用 `set_config(show_sign=True, torque_digits=1)` 配置显示。
+- `channel_selected(field: str)`。点击测点或用方向键切换聚焦读数，查看采样质量和时间。传感器离线时仅对应位置出现缺测。
+
+每路可携带自己的 `Reading.sampled_at` 与 `source`，也能从 `DataMap.meta` 继承。`show_sign=False` 隐藏显式正号，负值始终保留负号。
+
+#### MarineFuelEndurance · 燃油消耗与续航（M27）
+
+查看当前耗油、可用油量及外部估算的可航时间和航程，确认航速基准。
+
+- 使用 `set_data(DataMap)` 发布 `flow:l_h, available:l, capacity:l, hours:h?, range_nm:nm?, speed_ref:str`。
+- 用 `set_config(show_capacity=True, digits=1)` 配置显示。
+- `estimate_inspected(speed_ref: str)`。点击预测区或回车查看估算基准。来源停更时标明过期，继续显示仍有效的油量与耗油率。
+
+`speed_ref` 为 `STW`（对水）或 `SOG`（对地）。时间和距离均由外部估算，航程缺少航速基准时撤下。零耗率不触发除法，仍可接收独立的有效预测。点击预测区或按回车检查基准。
+
+#### MarineSwitchboard · 发电机与母线负载（M28）
+
+沿单线图核对发电机接入的母线段、母联开合情况以及各段电压与负载。
+
+- 使用 `set_frame(PanelFrame)` 发布 `generators:{id:str, bus:str, breaker:str, power:kw}[], buses:{id:str, volts:v, frequency:hz}[], tie:str`。
+- 用 `set_config(show_frequency=True, layout="split")` 配置显示。
+- `node_selected(node_id: str)`。点选节点或按方向键沿拓扑移动，突出关联支路并显示实测状态。点击断路器不会改变分合状态。
+
+`generators` 和 `buses` 使用跨集合唯一的 `id`，机组通过 `bus` 引用母线。`breaker` 和 `tie` 接受 `open`、`closed`。未知时断口留空并标问号。`layout="list"` 可固定为逐段列表，超过两段母线或支路关系不完整时自动采用列表。
+
+#### BilgeMonitor · 舱底水监测（M31）
+
+核对舱底积水、高水位开关和排水泵运行状态，识别泵运转后仍有积水的舱位。
+
+- 使用 `set_data(DataMap)` 发布 `space:str, high:bool?, level:cm?, pump:str, pump_fault:bool?`。
+- 用 `set_config(show_section=True, scale_cm=60)` 配置显示。
+- `space_selected(space: str)`。点击舱位或用左右键切换查看。缺连续液位时仅保留开关与泵的回读，浏览不会启动排水。
+
+配置 `spaces` 后点击舱号或按左右键请求另一个舱位，数据由宿主回传。`pump` 的 `running` 和 `stopped` 对应运行与停止，其余文本原样显示。未收到连续液位时剖面不填充，离散高位和故障信号仍然可见。
+
+#### DraftAndTrim · 艏艉吃水与纵倾（M33）
+
+比较船艏、船中和船艉的吃水，读出艏艉吃水差并核对船舶纵倾方向。
+
+- 使用 `set_data(DataMap)` 发布 `forward:m?, midship:m?, aft:m?, trim:m?, positive:str`。
+- 用 `set_config(digits=2, show_midship=True)` 配置显示。
+- `station_selected(station: str)`。点击水尺或用左右键查看测点和最近读数。切换测点时纵倾正负约定保持可见，不更改校准值。
+
+船艏朝右。`positive="aft"` 表示艉倾为正，`"forward"` 表示艏倾为正。符号基准未知时不标注倾向。测点缺测时保留其他水尺，纵倾必须单独传入。
+
+#### TideStationCurve · 潮位与高低潮时刻（M34）
+
+核对指定潮站的当前潮高、下一次高低潮及对应时区，辨别实测和预测区间。
+
+- 使用 `set_data(DataMap)` 发布 `station:str, datum:str, samples:{at:datetime, height:m, forecast:bool}[], turns:{at:datetime, high:bool}[]`。
+- 用 `set_config(time_zone="UTC", show_extrema=True)` 配置显示。
+- `sample_selected(index: int)`。点击曲线或用左右键逐时查看潮位，游标标明实测或预报。切换潮站时清除旧曲线和游标。
+
+`samples` 按有时区的 `at` 递增，`forecast` 显式标记是否为预报，缺测点断线。`turns` 只给出极值时刻和高低潮类型，不会插值生成潮高。切站请按整帧同时更新序列和基准。`selected_index()` 返回原始样本下标。
+
+#### BridgeWatchStatus · 驾驶台值班报警状态（BNWAS）（M41）
+
+查看值班报警设备的运行模式、所在阶段和设备回报的剩余时间，确认通信状态。
+
+- 使用 `set_data(DataMap)` 发布 `mode:str, phase:str, remaining:s?, fault:bool?, online:bool`。
+- 用 `set_config(show_stages=True, format="mm_ss")` 配置显示。
+- `phase_inspected(phase: str)`。只读。点击阶段或按回车查看设备状态详情。通信中断后标明最后回报时刻，不在本地续计或复位。
+
+`stages` 接收设备阶段名序列，`format` 可改为 `seconds`。只显示设备回报的倒计时。`online=False` 时撤下计时与轨道选中，最后回报时刻读取 `phase.sampled_at` 或整帧的 `meta.sampled_at`。查看阶段不会发出确认或复位命令。
+
+#### VoyageRecorderStatus · 航行数据记录仪状态（VDR）（M42）
+
+区分记录与回放状态，核对每个输入通道是否可用及最近一次成功写入时间。
+
+- 使用 `set_data(DataMap)` 发布 `mode:str, channels:{id:str, samples:str[]}[], written_at:datetime?, storage_fault:bool?, online:bool`。
+- 用 `set_config(interval_s=5, time_zone="UTC")` 配置显示。
+- `channel_selected(channel_id: str)`。点击通道或用上下键选择并展开缺失区间。查看记录不启停设备，进入回放后始终显示历史时标。
+
+`samples` 按时间顺序传入，`ok` 和 `valid` 表示可用。其余状态保留为断点。`written_at` 为最后时间片结束时刻，回放使用 `mode="replay"`。选中行的缺口在底部展开，左右键查看多段缺口。`missing_intervals(id)` 返回相对写入时刻的秒数区间，左闭右开。
+
+#### NavtexInbox · 航行安全信息收件箱（NAVTEX）（M43）
+
+按发射台和报文类型浏览航行安全信息，核对接收时间、正文和接收质量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `messages:{station:str, category:str, serial:str, at:datetime, body:str, quality:str, read:bool}[]`。
+- 用 `set_config(time_zone="UTC", unread_first=True)` 配置显示。
+- `message_opened(index: int)`。点击或用上下键选报文，回车展开全文，按 Esc 返回列表。已读仅作用于收件箱，保留原始正文。
+
+`message_opened` 提供原始 `messages` 序号，排序不会重编号。用 `selected_index()` 查看选中序号。组件用只读纯文本保留正文，不解释标记。回车打开，Esc 返回，PageUp、PageDown 或滚轮查看长报文。已读标志需要由宿主回传。
+
+#### NavigationLightStatus · 航行灯与信号灯监视（M45）
+
+根据船体灯位核对航行灯的亮灭反馈，分辨待反馈、灯具故障和线路异常。
+
+- 使用 `set_data(DataMap)` 发布 `lamps:{id:str, location:str, ordered:bool, actual:bool?, fault:str?}[]`。
+- 用 `set_config(show_labels=True, bow_up=True)` 配置显示。
+- `lamp_selected(lamp_id: str)`。点击灯位或用上下键选择一盏灯，联动突出对应状态行。灯位图只用于巡检，不接受开关指令。
+
+`location` 取 `mast`、`port`、`starboard`、`stern`。重复或其他灯位只在列表中呈现。`actual` 缺失时保留待反馈状态。`fault` 由宿主提供可读说明，点击灯位不会切换照明。
+
+#### LightningLayer · 闪电活动（R11）
+
+按发生时间呈现闪电活动，在同一视图内分辨近期观测和较早观测。
+
+- 使用 `set_data(DataMap)` 发布 `events:{id:str, bearing:deg, range:nm?, age:s, source:str}[]`。
+- 用 `set_config(window_s=600, recent_s=120)` 配置显示。
+- `window_changed(seconds: int)`。选择时间窗或用加减键调整，聚焦点位读取来源与年龄。筛选只影响显示，原始事件仍可回看。
+
+传入相对本机的真方位和时龄，距离未知时用弧段表示方向。点击或按 L 聚焦，左右键逐个查看来源和时龄，Esc 返回。加减键修改时间窗，Ctrl 加减或滚轮仍缩放地图。时龄由外部更新，调整时间窗不删除原始数据。
+
+#### AirportSurfaceView · 机场场面图（R13）
+
+将本机位置、跑道、滑行道与停机位放在同一机场场面图中核对。
+
+- 使用 `set_view_state(ViewState)` 发布 `airport:str, surface_id:str, cycle:str, own:point?, accuracy:m?, heading:deg?, center:point?`。
+- 用 `set_config(follow=True, orientation="north")` 配置显示。
+- `feature_selected(feature_id: str)`。拖动或方向键平移，用加减键缩放，Home 回到本机。选中对象可查属性，不发出滑行指令。
+
+宿主将跑道、滑行道、停机位等绘到图面，并在 `MapTransform.features` 逐项传入 `id`、`path`（WGS84 纬经度点序列，单点、折线或闭环）、可选 `description`。点选或按 F 查看，`selected_feature()` 返回编号。精度未提供或超过 `max_accuracy_m` 时隐藏本机并使用 `center`。图面标识须区分机场。示例仅含旧金山机场部分公开对象，禁止用于实际运行。
+
+#### DepthContourLayer · 安全等深线与水深标注（R16）
+
+在海图中区分用户设定的安全等深线数值、引擎实际采用的线和图上水深注记。
+
+- 使用 `set_data(DataMap)` 发布 `requested:m, effective:m, datum:str, contours:{depth:m, path:point[]}[], soundings:{pos:point, depth:m}[], revision:int?, surface_id:str?, source:str?`。
+- 用 `set_config(show_soundings=True, label_step_px=96)` 配置显示。
+- `contour_selected(depth_m: float)`。点击或 Tab 聚焦线段查看出处。设置变化先显示待更新状态，收到同版本图层后才替换线。
+
+图源按 `viewport_changed` 的版本发布 `revision` 和 `surface_id`，`source` 用于查看出处。静态贴图省略版本时绑定提交当下的视口。设置变化先调用 `set_requested(米数)`，新的 `requested` 与视口匹配后才能显示 `effective`。点击或按 Tab 查看线段，再按 Esc 退出。只展示图载标注，不读取声呐数据。示例是公开高程的局部负值示意，禁止导航。
+
+#### ParallelIndexLayer · 平行标绘线 PI（R18）
+
+在雷达图上放置带方位与偏置值的平行标绘线，为目视比对提供固定参照。
+
+- 使用 `set_data(DataMap)` 发布 `lines:{id:str, angle:deg, offset:nm, side:str}[], reference:str`。
+- 用 `set_config(offset_step_nm=0.1, angle_step=1)` 配置显示。
+- `line_edited(key: str, angle: float, offset_nm: float)`。选择线后以左右键调整偏置，上下键改变方位，Esc 撤销当前编辑。只保存在本地标绘中。
+
+点击标绘线或按 P 切换，左右键改偏距，上下键改真方位，Esc 撤销本次调整，回车保留本地数值。`line_values(id)` 读取当前本地结果。只接受 `reference="T"`，偏距为非负海里，`side` 取 `port` 或 `starboard`。收到新快照时以宿主值为准。
+
+#### RadarZoneLayer · 警戒区与捕获区（R19）
+
+对照雷达设备已采用区域与本地编辑草稿，检查启用状态和区域来源。
+
+- 使用 `set_data(DataMap)` 发布 `zones:{id:str, vertices:point[], enabled:bool}[], version:int, editable:bool`。
+- 用 `set_config(handle_step_nm=0.1, show_draft=True)` 配置显示。
+- `zone_requested(key: str, vertices: list, version: int)`。拖动或用方向键微调手柄，Esc 取消，确认后提交编辑意图。外部确认前保持原区域。
+
+WGS84 顶点和设备启用状态由宿主提供。按 Z 切区，方括号键选顶点，方向键微调或拖动手柄。Esc 撤销未提交草稿，回车只发 `zone_requested`。同版等待时不可重复提交。宿主用更新版本的 `set_data` 回报实况，或用 `reject_request(id, version)` 退回。可用 `selected_zone()`、`draft_vertices()`、`is_pending()` 检查。
+
+#### InstrumentClock · 世界时与航程计时（C05）
+
+同时查看世界时、当地时间、航程耗时与倒计时，明确目前使用的时钟及暂停状态。
+
+- 使用 `set_data(DataMap)` 发布 `utc:datetime, zone:str, elapsed:s, remaining:s?, state:str, clock:str`。
+- 用 `set_config(show_seconds=True, use_24h=True)` 配置显示。
+- `timer_requested(action: str)`。点击计时区切换查看经过或剩余时间，按空格只向宿主请求暂停或继续，状态以回传的时钟为准。
+
+`utc` 必须含时区，`zone` 支持 `local`、`UTC`、固定 UTC 偏移和本机可用的时区名。跨日用相对 UTC 日期的有符号日差表示。`clock` 可为 `sim` 或 `wall`。空格触发 `pause`、`resume` 意图，宿主回传 `running`、`paused` 状态和同一时钟的计时值。
+
+#### BatteryMonitor · 电池与能量（C06）
+
+查看电池组的剩余电量、放电负载及温度，识别预测余时是否仍有有效来源。
+
+- 使用 `set_data(DataMap)` 发布 `packs:{id:str, charge:pct, voltage:v, current:a, power:kw, temp:celsius, remaining:s?, estimated:datetime?}[]`。
+- 用 `set_config(current_positive="discharge", show_estimate=True)` 配置显示。
+- `pack_selected(pack_id: str)`。只读。按左右键轮换电池组并同步刷新单位和来源。点击余时可查看估算时间，失效后不延续旧预测。
+
+设置 `current_positive="charge"` 反转充放电约定。可额外给每个电池组传入 `source`。点击余时或回车查看 `estimated`，预测不跟随本机时间倒数。余时缺失或过期不会沿用上一组的数据。
+
+#### InstrumentEventLog · 仪表事件时间线（C07）
+
+对比源事件时刻与接收时刻，按设备、版本及确认历史追溯迟到事件的实际顺序。
+
+- 使用 `set_data(DataMap)` 发布 `events:{id:str, source:str, source_at:datetime, received_at:datetime, revision:int, history:str[]}[]`。
+- 用 `set_config(order_by="source_at", show_delay=True)` 配置显示。
+- `seek_requested(event_id: str)`。点选行查看事件详情，左右键切换相邻事件，回车向宿主请求定位源时刻。晚到记录保留接收时间。
+
+按 `source_at` 或 `received_at` 排序。`find_events(text)` 查找来源和历史，`set_selected_id(id)` 选中。PageUp 或 PageDown 逐条核对历史。回车和定位按钮只发事件 ID，宿主根据原始记录定位源时刻，不修正传输顺序。
+
+#### ReferenceBadge · 单位与基准标记（C08）
+
+在读数旁标明单位、方向或垂向基准和设备来源，使相同单位下的不同测量语义可辨。
+
+- 使用 `set_data(DataMap)` 发布 `unit:str, reference:str, source:str, label:str`。
+- 用 `set_config(compact=False, show_source=True, anchor="value_end")` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。默认随主表只读。主表获得焦点时同步展示基准全称与来源。标记不截获指针事件，也不改变读数。
+
+在高度表或水深表上用 `add_layer(ReferenceBadge())` 添加一个只读标记。`anchor` 可选 `value_end` 或 `below`。`label` 提供基准全称，紧凑模式聚焦主表后展开。标注与主表的显示单位、基准或有明确来源的读数冲突时显示提示。切换水深单位时由宿主在 `unit_changed` 信号中同步标注，组件不改变原始值。
+
+#### ChannelComparison · 多设备对比（C10）
+
+把同一物理量的多路读数放在统一尺度上比较，观察设备间差异及各通道有效性。
+
+- 使用 `set_data(DataMap)` 发布 `metric:str, unit:str, channels:{id:str, value:float?, state:str}[]`。
+- 用 `set_config(scale_min=0, scale_max=100, layout="bars")` 配置显示。
+- `channel_selected(device_id: str)`。用上下键逐行浏览，点击设备可突出该行便于对照。切换列表次序后仍以设备编号保留选择。
+
+在 `EngineCluster` 或 `PropulsionMonitor` 使用 `set_variant("channel_comparison")`，以 `set_variant(None)` 还原。按上下键或点击行选择，也可用 `set_selected_id()`。`state` 按通道质量提供，只有 `valid` 的同单位读数绘制条形。不同单位可由 `Reading.unit` 或行内 `unit` 指明，单独显示。调整 `layout` 为 `table` 可固定表格。
+
+#### AircraftSystemsDisplay · 飞机系统综览（B09）
+
+沿设备和管路关系定位飞机系统异常，分清传感器缺测、断开支路与运行设备。
+
+- 使用 `set_frame(PanelFrame)` 发布 `page:str, fuel:A38?, controls:A41?, pressure:A42?, hydraulic:A43?, electric:A44?, focus:str?, load:pct?, faults:str[]?`。
+- 用 `set_config(show_bus_labels=True, highlight_path=True)` 配置显示。
+- `device_selected(device_id: str)`。用方向键沿连接线查看相邻节点，回车展开来源与关联告警。开关只反映上游状态，不能在图上操作。
+
+`page` 支持 FUEL、HYD、ELEC、FCTL 和 PRESS，`set_active_page()` 保留各系统当前选择。通过 `instrument("electric").set_config(bus_ids=...)` 指定母线。`faults` 可提供整页说明，也可用 `设备编号:说明` 关联选中设备。面板只显示上游已知状态，点击连接线不会发送控制命令。
+
+#### MultiFunctionDisplay · 多功能显示 MFD（B05）
+
+在不同页面组合中浏览航图、发动机和系统信息，换页时持续看到公共告警。
+
+- 使用 `set_frame(PanelFrame)` 发布 `page:str, layout:str, navigation:B04?, engine:B08?, systems:B09?, alerts:C02`。
+- 用 `set_config(show_softkeys=True, side_ratio=0.32)` 配置显示。
+- `page_changed(key: str)`。点击标签或按左右键换页，软键只改变视图或打开详情。返回原页时恢复选中对象和缩放比例。
+
+`page` 支持 NAV、ENG、SYS，`layout` 为 `single` 或 `split`。`set_provider()` 接入外部导航图源。`set_active_page()`、`show_alerts()` 和软键只改查看状态。左右键切页，Shift 加左右键操作当前子表，PageUp 和 PageDown 切换系统。公共告警入口保持可用，返回页面保留选择和缩放。
+
+#### FlightManagementPanel · 飞行管理显示与操作面板（B07）
+
+检查航路页面的行列内容与版本，区分正在编辑的片段、已提交草稿和已生效航路。
+
+- 使用 `set_frame(PanelFrame)` 发布 `page:str, rows:{key:str, left:str, right:str}[], scratch:str, revision:int, status:str`。
+- 用 `set_config(row_count=5, show_line_keys=True)` 配置显示。
+- `draft_submitted(key: str, text: str, revision: int)`。点击行选键或按方向键定位，文字先写入暂存区。回车只提交草稿给宿主校验，Esc 可撤销本次输入。
+
+点击左右行选键、按上下键定位，F2 进入原生暂存区。`select_field(key, column)` 指定 left 或 right。`edit(text)` 仅更新草稿。`submit()` 或回车发送行键、内容与版本，宿主同步读取 `selected_field()` 与 `request_id()`。`resolve_request()` 的 accepted 只确认校验，applied 需要同源完整帧、递增版本和一致的目标单元，拒绝或超时不会改写航路。Esc 只撤销尚未提交的输入。`read_only=True` 禁止提交。
+
+#### DockingDisplay · 靠泊与低速操纵（B11）
+
+对照艏艉各自的离岸距离与横移方向，并查看纵向速度、侧推器反馈和实际舵角。
+
+- 使用 `set_frame(PanelFrame)` 发布 `length:m, beam:m, motion:M17, berth:M18, thrusters:M19?, rudder:M04?`。
+- 用 `set_config(bow_up=True, show_offsets=True, view_scale=1.0)` 配置显示。
+- `point_selected(key: str)`。只读。点击测点或用上下键切换艏艉，右栏同步显示来源和时间。拖动图面只能平移视图。
+
+船体速度由 `motion` 提供，横向正值默认向右。距岸及靠离速率单独由 `berth` 提供。`bow_up=False` 旋转整个船体局部坐标系，`show_offsets=False` 隐藏图上横距。各测点使用自己的来源和采样时刻。拖动只改变平移量，`reset_view()` 可复位。
+
+#### EngineRoomDisplay · 机舱监视（B12）
+
+沿燃油泵阀追踪油柜到主机与推进轴的连接，对照发电机、母线负载及各设备数据质量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `propulsion:M11, engine:M26, power:M28, tanks:M29, fuel_path:{tank:str, pump:str, running:bool?, valve_open:bool?, engine:str}[], bus_load:pct?`。
+- 用 `set_config(show_topology=True, show_sources=True)` 配置显示。
+- `device_selected(device_id: str)`。点选设备或按方向键沿回路移动，详情区显示来源与更新时间。泵阀图形只读，点击不会切换开关。
+
+`shaft_links` 由应用明确提供主机号到推进轴号的映射，未提供时轴系与主机独立显示。油路通过 `tank`、`pump`、`engine` 关联，泵运行、阀位和实际流量互不推导。`select_device(system, key)` 切换查看对象，按系统保留编号。点击只读符号不会操作设备。`show_topology=False` 使用系统列表。
+
+#### RotorTachometer · 旋翼与发动机双针转速（Nr/Ne）（A46）
+
+在双针转速盘上观察主旋翼与发动机转速的相对变化及两针分离程度。
+
+- 使用 `set_data(DataMap)` 发布 `nr:rpm, ne:rpm, ref_nr:rpm, ref_ne:rpm`。
+- 用 `set_config(percent_scale=(60,120), show_raw=True)` 配置显示。
+- `selection_changed(rotor: str)`。点击图例或用左右键突出对应针，展开该轴的参考转速。即使两针重合，两行数值仍可分别聚焦。
+
+两路原始转速与基准均用 rpm。实针表示旋翼，空心短针表示发动机。左右键或点击图例检查该轴基准。异常参考转速只撤下对应百分比和针差，保留独立的原始转速。
+
+#### RotorControlPositions · 总距、周期变距与脚蹬位置（A47）
+
+把周期变距杆的二维位置与总距、脚蹬行程并置，查看各轴输入幅度。
+
+- 使用 `set_frame(PanelFrame)` 发布 `collective:pct, lateral:pct, forward:pct, pedals:pct`。
+- 用 `set_config(neutral=(0,0,0), positive="right_forward")` 配置显示。
+- `selection_changed(axis: str)`。只读。聚焦后用方向键轮换查看各轴行程和中立点，选中轴加粗。指针拖动不改变操纵位置。
+
+`positive` 可设为 `right_forward`、`left_forward`、`right_aft` 或 `left_aft`，机体显示坐标固定右正前正。`neutral` 依次给出横向、纵向、脚蹬三轴的原始中立位置。总距 0 至 100%，其余三轴 −100 至 100%。不据此估算实际桨叶角。
+
+#### DroneLinkStatus · 遥测与控制链路（C2）（A48）
+
+分别查看上行控制和下行遥测链路的心跳年龄、信号质量与丢包情况。
+
+- 使用 `set_data(DataMap)` 发布 `directions:str[], age:ms[], loss:pct[], rssi:float[], unit:str, window:s`。
+- 用 `set_config(signal_scale=(-110,-40), show_age=True)` 配置显示。
+- `selection_changed(direction: str)`。点方向箭头或用上下键查看该链路的计量单位与统计窗。一路中断时仅在该行显示断开标记。
+
+以 `UP` 和 `DOWN` 区分控制与遥测。上游负责心跳年龄和有效期，年龄无效或丢包率 100% 时断开该向箭头。`unit` 和 `signal_scale` 由宿主提供，单位未知时只显示原始值和未标定提示。
+
+#### HomeVector · 返航点相对位置（HOME）（A49）
+
+以当前无人机位置为原点，查看返航点所在方向、水平距离及相对高度。
+
+- 使用 `set_data(DataMap)` 发布 `home_id:str?, distance:m?, bearing:deg?, relative_alt:m?, reference:str`。
+- 用 `set_config(orientation="north_up", range_m=1000)` 配置显示。
+- `details_changed(expanded: bool)`。只读。点房屋或聚焦后展开返航点编号、北向基准和高度基准。此操作只查阅信息，不启动返航。
+
+`north_up` 只接受真北 T，`reference_up` 允许宿主显式选用磁北 M。`relative_alt` 为飞机相对当前返航点的高度，使用 `Reading` 时可将 `reference` 指定为 `home_id`，编号不符时撤下数值。距离超量程时符号停在边缘并标出超界。回车或点击图标只切换基准详情。
+
+#### EnergyVariometer · 总能量补偿升降表（TE Vario）（A50）
+
+辨别补偿后的升降趋势，同时读取选定时间窗的平均值和补偿模式。
+
+- 使用 `set_data(DataMap)` 发布 `rate:m_s, mode:str, average:m_s?, window:s`。
+- 用 `set_config(span=5, tick=1, show_average=True)` 配置显示。
+- `quality_changed(field: str, old: str, new: str)`。点击平均值或键盘聚焦时展开统计窗。切换外部补偿模式后，均值在积累足够样本前保持待定。
+
+宿主提供 `rate` 和 `average` 的同模式补偿值，组件不引入普通垂直速度。首次完整静态快照接受现成均值。模式、采集来源、统计窗口切换或瞬时通道中断后，须等待新窗口跨度和新的有效均值。优先使用采样时刻，无时刻时使用可注入的单调时钟。回放重开先调用 `reset_stream()`。
+
+#### DynamicPositionOffset · 动力定位偏移（DP）（M20）
+
+量出船位相对动力定位目标的两个分量和总偏移，观察其与警戒圈的关系。
+
+- 使用 `set_data(DataMap)` 发布 `target:point, position:point?, east:m?, north:m?, radius:m, heading:deg?`。
+- 用 `set_config(frame="north", show_components=True)` 配置显示。
+- `frame_changed(frame: str)`。点击参考系或用左右键选择北向或船首向视图。缺航向时停用船首向，平移不改定位目标。
+
+`north` 以真北向上，`heading` 以船首向上。位置与目标用 WGS84，经纬度点对可在未传东、北分量时计算局部偏移。仅接入偏移传感器可省略 `position` 字段，若已提供但失效则撤下船标。拖动只平移图面，Home 复位。
+
+#### MooringLineLoad · 系泊缆张力（M21）
+
+按导缆位置比较每根缆绳的当前张力和峰值，定位超过各自限值的缆位。
+
+- 使用 `set_data(DataMap)` 发布 `lines:{id:str, lead:str, load:kn_force?, peak:kn_force?, limit:kn_force}[]`。
+- 用 `set_config(show_peak=True, sort_by="lead")` 配置显示。
+- `line_selected(line_id: str)`。点击缆线或用上下键选缆，联动定位张力条。回车查看峰值，测力计失联时撤去实测条。
+
+`lead` 由宿主定义导缆位置与排序标签，可按 `lead`、`id` 或 `input` 排列。千牛使用 `kN` 或 `kn_force`。点选示意缆线或按上下键定位，回车在限值与峰值间切换。断线意味着当前读数不可用，未提供限值时不推断过载。
+
+#### AzimuthThruster · 全回转推进器（M24）
+
+对照全回转推进器的目标和实测方位，辨认推力作用方向及其大小。
+
+- 使用 `set_data(DataMap)` 发布 `unit_id:str, location:str, ordered:deg?, actual:deg, thrust:pct, vector_kind:str`。
+- 用 `set_config(reference="bow", show_order=True)` 配置显示。
+- `unit_selected(unit_id: str)`。点选设备或用左右键切换推进器，突出设备位置和箭头含义。不能通过拖动箭头改变推进方位。
+
+用 `unit_ids` 指定设备列表。按左右键或点击设备号发出 `unit_selected`，由宿主提交对应快照。方位按船首向右为正。`thrust` 和 `jet` 分别表示推力和喷流方向，组件不擅自反转。实测与目标之间以最短角差标出偏角。
+
+#### BallastFlowDiagram · 压载泵阀与管路状态（M30）
+
+从舱柜、阀门和泵的连接关系判断当前回路，区分设备运转与管内实际流量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `nodes:{id:str, kind:str, state:str}[], pipes:{start:str, end:str, flow:m3_h?}[]`。
+- 用 `set_config(show_direction=True, show_flow=True)` 配置显示。
+- `node_selected(node_id: str)`。点击或用方向键选择泵阀，突出其相邻管段并查看反馈。点选设备不触发启停或开关操作。
+
+将 `tank`、`valve`、`pump` 节点按回路顺序传入，`pipes` 用起止 ID 关联，正流量从 start 到 end，负值反向。泵状态使用 RUNNING 或 STOPPED，阀使用 OPEN 或 CLOSED。没有测量值时停止对应流向动画。上下键换设备，左右键沿线查看，分支回路使用 PageUp、PageDown。`set_reduced_motion(True)` 停止动画，保留方向符号。
+
+#### WaveConditions · 波高、波向与周期（M35）
+
+读取有效波高和波谱峰值周期，分清观测给出的浪向是来向还是传播方向。
+
+- 使用 `set_data(DataMap)` 发布 `height:m, period:s?, angle:deg?, direction:str, ref:str, observed_at:datetime`。
+- 用 `set_config(show_crests=True, time_zone="UTC")` 配置显示。
+- `observation_inspected(direction: str)`。点击波向环或按回车查看方向约定和观测时刻。无有效波向时隐藏箭头，保留波高与周期。
+
+`direction` 分别使用 `from` 和 `to` 表示来向和传播方向，`ref` 使用 T 或 M。环缘标记给定方位，中心箭头按波浪实际传播方向绘制。点击圆盘或按回车检查来源，Esc 返回。无有效方向时仍可读取波高、峰值周期和带时区的观测时刻。
+
+#### SailingLaylines · 左右舷换舷线（Laylines）（M37）
+
+比较左右舷受风时到达目标点的预测路径，识别换舷位置和预计时刻。
+
+- 使用 `set_data(DataMap)` 发布 `target:point, port:point[], starboard:point[], port_at:datetime?, starboard_at:datetime?, model_at:datetime`。
+- 用 `set_config(show_tacks=True, time_zone="UTC")` 配置显示。
+- `tack_selected(side: str)`。点击线段或按左右键选受风舷，突出对应折点和时刻。模型过期后撤下预测线，不改变航路点。
+
+在 `NauticalChartView` 上挂载 `SailingLaylines()`。按行进顺序传入两条 WGS84 路径，终点省略时自动连接 `target`，目标前最后一点为换舷点。左右键分别选择左、右舷受风，也可点击路径。Esc 取消选择。由提供方给 `model_at` 添加 `Reading` 有效期，过期只保留独立目标。
+
+#### SailingPolar · 船速极图与目标船速（M38）
+
+在当前真风条件下对比实速与极图目标船速，判断与参考性能相差多少。
+
+- 使用 `set_data(DataMap)` 发布 `version:str, tws:kt, twa:deg, actual:kt, target:kt?, curve:{angle:deg, speed:kt}[]`。
+- 用 `set_config(max_kn=10, rings=4)` 配置显示。
+- `angle_selected(angle: float)`。点击曲线或用左右键选取采样风角，显示该点参考速度。浏览极图不会改变当前真风角的实测标记。
+
+`twa` 和 `curve` 按有符号风角 −180° 至 +180° 输入，左舷为负。目标值由调用方提供，超出已提供的本舷样本范围或断点处显示无对应目标。点选曲线或按左右键查样本，Esc 退出查点。曲线、目标和实测互相独立，超量程读数保留原值并用边缘三角标记。
+
+#### RaceStartLine · 起航线与到线时间差（M39）
+
+核对船艏与起航线的相对位置，读出按目前预测到线时将提前或落后多少秒。
+
+- 使用 `set_data(DataMap)` 发布 `port_end:point?, starboard_end:point?, bow:point, crossing:point?, start:datetime, now:datetime, delta:s?`。
+- 用 `set_config(positive="late", show_crossing=True)` 配置显示。
+- `end_selected(side: str)`。点击端点或用左右键查看端点坐标，按回车查看交线预测。不能拖动旗标或重设起航时刻。
+
+用 `now` 驱动倒计时。`delta` 指预测到线时刻与起航时刻的差，`positive` 可选 `late` 或 `early`。两端与船艏必须使用 WGS84。预测的几何交点和时间差分别传入。端点或船艏缺失时撤下预测。点旗标或按左右键查坐标，回车切换交点详情，Esc 收起。
+
+#### WindShiftHistory · 风向摆动与换舷记录（M40）
+
+追踪真风相对移动基准的变化，区分短时风向摆动与船舶换舷事件。
+
+- 使用 `set_data(DataMap)` 发布 `samples:{at:datetime, wind:deg, baseline:deg, tack:str}[], ref:str`。
+- 用 `set_config(window_min=15, show_tacks=True)` 配置显示。
+- `sample_selected(index: int)`。拖动游标或用左右键回看各时刻的风向与受风舷，按 End 回到最新点。回看期间不停止接收数据。
+
+按时间顺序提供带时区的 `samples`，受风舷使用 `port` 或 `starboard`，`ref` 使用 T 或 M。组件分别展开风向和基准，以最短角差显示相对摆动。拖动或左右键锁定样本时刻，End 跟随最新点。宿主连续替换含已有历史的整批快照。锁定样本移出输入后恢复跟随，选中信号返回原序号。
+
+#### DscCallLog · 数字选择性呼叫记录（DSC）（M44）
+
+按时间检查接收的数字选择性呼叫，识别呼叫类型、发送台和随附位置。
+
+- 使用 `set_data(DataMap)` 发布 `calls:{kind:str, mmsi:str, at:datetime, pos:point?}[]`。
+- 用 `set_config(time_zone="UTC", sort="newest")` 配置显示。
+- `call_selected(index: int)`。点击或按上下键浏览呼叫，回车展开位置详情。未附位置时明确提示，查看记录不会自动应答。
+
+将 `mmsi` 以字符串传入，保留台号前导零。`kind` 使用调用方文案，`pos` 可省略。按 `newest`、`oldest` 或 `input` 排序，按上下键或点选查看，回车展开十进制度坐标，Esc 返回。`call_selected` 返回原始下标，查看不会自动应答。
+
+#### 由图源提交已投影的视景
+
+合成视景 R12 和平视显示 B06 可以接收 `QImage`，也可由图源在 `ready` 的第二个参数中交付 `ProjectedScene`。两种方式使用相同的请求号、尺寸、设备像素比与配准校验。海图、机场图和移动地图仍接收 `QImage`。视景关闭或图源不再有效时，控件会撤下依赖配准的内容。
+
+```python
+from InstructionX_UIKit.components import ProjectedScene
+from InstructionX_UIKit.theme import T
+
+# 在图源实现中使用本次请求的尺寸和实际同步的投影结果。
+def publish_scene(provider, state, revision, projected_outline, registration):
+    layer = (projected_outline, T("color.instrument.ground"), 1.0)
+    image = ProjectedScene(state["size"], state["dpr"], T("color.instrument.sky"), (layer,))
+    provider.ready.emit(revision, image, registration)
+```
+
+`polygons` 按从后到前的顺序绘制，每项传入顶点序列、填充和 0 到 1 的不透明度。至少提供一个简单多边形，每个至少三个顶点。顶点和渐变端点均用图面左上角为原点的逻辑像素坐标，向右、向下为正。填充使用 Qt 颜色字符串，或 `(起点, 终点, 起始色, 结束色)` 线性渐变。底色必须不透明。宿主负责数据许可、投影、时间对齐和图层顺序，组件只保存当前快照并绘制。没有有效画面时传入相应的无图状态。
+
+真实窗口由 Qt Canvas Painter 在本机图形设备上直接绘制投影多边形。离屏、设备不可用或设置 `UIKIT_INSTRUMENT_BACKEND=raster` 时使用相同顶点和原始设备分辨率的软件绘制。`QImage` 输入仍按原图面显示，不需要接入设备对象。
+
+#### SyntheticVisionView · 合成视景 SVS（R12）
+
+接入外部合成视景画面，并向用户说明当前视场、参考姿态和画面对齐状态。
+
+- 使用 `set_view_state(ViewState)` 发布 `surface_id:str, pose_at:datetime, fov:deg, pitch:deg, roll:deg, registered:bool`。
+- 用 `set_config(fallback="attitude", max_skew_ms=100)` 配置显示。
+- `registration_changed(registered: bool)`。Tab 查看配准信息，空格切换本地视景层。只改变显示状态，不能更改设备姿态解算。
+
+`set_provider` 沿用外部图源接口。图源按请求的逻辑尺寸、DPR 与水平视场投影，`ready` 回传 `QImage` 或 `ProjectedScene` 与包含 `surface_id`、`size`、`pose_at`、`pitch`、`roll`、`fov`、`registered` 的配准映射。标明图源实际位姿和带时区的采样时刻。响应超过 `request_timeout_ms`、时刻差超限或视野不符会撤图。`fallback` 可选 `attitude` 或 `blank`。空格切换图层，Tab 检查标识和时刻，再按 Tab 离开。仅用于模拟。
+
+#### ForwardSonar · 前视声呐（R22）
+
+前距和深度轴可以不等距。设备与软件路径按相同的物理坐标查找测点，覆盖标记和强度共用索引。等比例模式保留真实长宽比，未扫描区不返回测点。
+
+以换能器为原点查看船艏前方的垂直剖面，同时读取前向距离、深度和实际扫描边界。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `sensor:str, ahead:m[], depth:m[], bins:int[][], covered:bool[][], pitch:deg`。
+- 用 `set_config(aspect="equal", show_cursor=True)` 配置显示。
+- `point_selected(ahead_m: float, depth_m: float)`。移动游标或使用方向键选取样本，按回车查看测点坐标。超出覆盖区只报告未扫。
+
+`bins`、`covered` 的行对应深度，列对应前距，两个轴都使用严格递增的非负米数。掩码为假时只显示未扫，有效零级表示无回波。`equal` 使用等比例轴，`stretch` 铺满。悬停或方向键查原始网格，回车在前距及深度与换能器斜距之间切换。空格冻结或恢复。
+
+#### SideScanSonar · 侧扫声呐（R23）
+
+宽窗将同一时间轴的两舷回波并排显示，也支持各舷的采样列数不同。窄窗只绘制所选舷侧，切换时从原始矩阵取值。缺失一舷时另一舷仍可浏览。设备绘制不可用时自动保留相同的时间方向、斜距、调色板和缺测斜纹。
+
+比较左右舷回波随时间的变化，识别单侧断流并核对当前使用的距离类型。
+
+- 使用 `set_echo_frame(EchoFrame)` 发布 `port:int[][], starboard:int[][], times:datetime[], slant_range:m, valid:bool[][]`。
+- 用 `set_config(palette="amber", time_axis="down")` 配置显示。
+- `sample_selected(side: str, column: int, slant_m: float)`。点击任一舷或用左右键切换选择，上下键改变时间位置。暂停后左右图保持同一时间基准。
+
+两舷分别提供按时间行、斜距列的二维强度矩阵。每行从近到远，`valid` 每行依次标记左、右舷。`sample_selected` 传回原始距离列和列中心的米数，`selected_sample()` 同时返回时间行。上下键移动时间，左右切舷，正负键移动距离，空格冻结或恢复同一时间窗。`time_axis` 可选 `down` 或 `up`，`palette` 可选 `amber` 或 `echo`。
+
+#### HeadUpDisplay · 平视显示 HUD（B06）
+
+在模拟外景上核对航向、速度、高度、姿态和航迹矢量，观察配准状态对可用符号的影响。
+
+- 使用 `set_frame(PanelFrame)` 发布 `scene_id:str, fov:deg, calibrated:bool, attitude:A02, airspeed:A01, altitude:A03, heading:A05, vector:point?, director:A08?`。
+- 用 `set_config(density="normal", show_ladder=True, show_director=True)` 配置显示。
+- `density_changed(level: str)`。仅供模拟观察。按键循环切换符号密度，悬停查看标定来源。输入失配时撤下依赖视场的符号。
+
+`density` 可选 `normal`、`minimal`、`full`。`vector` 为相机坐标系的向右角和向上角，单位度。`set_provider` 可接入合成视景服务，提供时需为姿态或面板指定带时区的采样时刻。未接入服务时允许单独查看已标定的符号。`projection_ready()` 返回配准状态。通道错时、未标定或已绑定的视景失效时保留独立读数。仅用于模拟。
+
+#### GroundStationDisplay · 无人机地面站（B13）
+
+按载具核对当前位置、回传航迹、返航点和遥测状态，同时监视姿态、链路与剩余电量。
+
+- 使用 `set_frame(PanelFrame)` 发布 `vehicle:str, attitude:A02, path:point[], battery:C06, link:A48, home:A49, fix:C03`。
+- 用 `set_config(orientation="north_up", show_home=True, trail_size=80)` 配置显示。
+- `vehicle_selected(vehicle: str)`。按 Tab 聚焦载具列表，选择后等待对应快照再绘制。点选返航点只显示位置详情，不发送返航请求。
+
+用 `vehicle_ids` 提供编号列表，`select_vehicle()` 请求切换并发出 `vehicle_selected`，`selected_vehicle()` 返回等待或显示的编号。初次接受完整帧后锁定该编号，其他载具迟到帧将丢弃。`reset_stream()` 解除锁定。WGS84 航迹按旧到新传入，`orientation` 使用 `north_up` 或 `track_up`。`set_provider()` 可接入外部地图，未提供时保留局部网格。返航点仅在定位完整性为 valid 或 ok、真北方位和距离同步有效时显示，点选不产生返航命令。
+
+地面站的局部视野跟随最新位置。航迹与返航点接近视野边缘时自动扩展，范围明显缩小时再收紧，避免轻微距离变化导致底图反复缩放。返航点和航迹按每次有效输入重新定位。
+
+#### RotorcraftDisplay · 旋翼机与悬停显示（B14）
+
+悬停时对照机体前向、右向的漂移速度与离地高度，并同时检查转速、扭矩和总距。
+
+- 使用 `set_frame(PanelFrame)` 发布 `rotor:A46, torque:A33, controls:A47, forward:m_s?, right:m_s?, height:A12`。
+- 用 `set_config(drift_span=2.0, show_rings=True)` 配置显示。
+- `scale_changed(span: float)`。只读。聚焦漂移图后按加减键调整显示范围，箭头和刻度同步变化。方向键浏览动力通道的来源。
+
+`forward` 和 `right` 是机体轴速度（m/s）。可用 `Reading(reference="body")` 显式标注。缺轴、基准不符、不同步或超出 `max_skew_ms` 时不合成箭头。超量程时端点贴边，速度仍显示原值。`selected_axis()` 与 `selection_changed` 对应当前检查的动力通道。嵌套子表只读，扭矩缺少额定基准时保留绝对值。
+
 ## 5. 布局用法
 
-每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，并导出同名 `QWidget` 子类可直接实例化；全部在 `resizeEvent` 中按断点响应（行为见 Design.md §7.2）。
+每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
 
-**布局为 API 驱动、不含任何假数据**：内容（卡片 / 条目 / 文案 / 内容区控件）全部由调用方传入；不传内容时显示优雅的空占位（「在此放置内容」）。运行期可用 `set_items(...)` / `set_content(...)` 更换内容。示例内容见 Demo 的 `demo/pages/layout_samples.py`。
+卡片、列表条目、文案及内容控件均由调用方提供。没有数据时显示空态。按布局选用 `set_items(...)`、`set_content(...)` 或 `set_cards(...)` 更换内容。交互示例位于 [demo/pages/presets/](../demo/pages/presets/)，仅供手册使用。
 
 ```python
 from InstructionX_UIKit.layouts.top_nav_bar import create_top_nav_bar, TopNavBar
@@ -820,42 +2868,49 @@ w = create_top_nav_bar(           # 工厂函数：内容全部参数化
     search_placeholder="搜索文档、组件...",
     cards=[("功能模块一", "模块说明。", "color.primary.subtle")],
 )
-w = TopNavBar()                   # 不传内容：结构 + 空占位
+w.menu_buttons[1].clicked.connect(lambda: print("产品"))
+w.search_field.textChanged.connect(lambda text: print("搜索", text))
 ```
+
+顶栏的 `set_brand_widget(widget)` 支持自行提供标记。传入 `None` 即可移除，替换时返回已隐藏、脱离父级的旧控件，由调用方复用或释放。未传入搜索提示或用户文字时，`search_field` 或 `user_button` 分别为 `None`。窄屏菜单沿用 `menu_buttons` 的点击、禁用和勾选状态。
 
 各布局内容参数一览：
 
 | 布局 | 内容参数 |
 |---|---|
-| `create_top_nav_bar(...)` | `brand` / `menu_items` / `search_placeholder` / `user_text` / `title` / `subtitle` / `cards=[(标题, 描述, 色块键)]` |
-| `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget` |
+| `create_top_nav_bar(...)` | `brand` / `menu_items` / `search_placeholder` / `user_text` / `title` / `subtitle` / `cards=[(标题, 描述, 色块键)]` 或 `cards=[widget]`，支持 `set_brand_widget(widget)` |
+| `create_holy_grail(...)` | `title` / `nav_items` / `header_actions` / `footer_note` / `status` / `center=widget` / `side=widget`，`set_status(text)` 更新页脚，`nav_buttons` 与 `action_buttons` 连接操作 |
 | `create_card_grid(...)` | `items=[(标题, 描述, 色块键)]`（或 QWidget）；`set_items()` |
-| `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key` / `paragraphs` / `quote` / `actions=[(文本, variant)]` |
-| `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`；`set_content()` |
-| `create_master_detail(...)` | `items=[(标题, 摘要, 正文)]` / `title` / `actions`；`set_items()` |
+| `create_single_column(...)` | `kicker` / `title` / `subtitle` / `cover_key`（控件或色彩令牌） / `paragraphs`（可混排文本与控件） / `quote` / `actions=[(文本, variant)]` |
+| `create_sidebar_layout(...)` | `brand` / `nav_items=[(图标名, 文本)]` / `content=widget`，支持 `set_content()` 与 `set_brand_widget(widget)`，后者返回被替换的标记控件 |
+| `create_master_detail(...)` | `items=[(标题, 摘要, 正文)]` / `title` / `actions`，`set_items()` 替换列表，`set_detail_widget(widget)` 在正文后嵌入控件 |
 | `create_split_panel(...)` | `nav_items` / `list_items` / `content=widget`；`set_content()` |
 | `create_dashboard_grid(...)` | `cards=[QWidget × 9]`（依次占 3/3/3/3/8/4/6/6/12 列跨度）；`set_cards()` |
 | `create_hero_section(...)` | `kicker` / `title` / `subtitle` / `primary_text` / `secondary_text` / `hint` / `illustration` |
 | `create_centered_container(...)` | `title` / `subtitle` / `actions` / `cards=[(标题, 描述, 色块键)]` / `note` |
 | `create_waterfall(...)` | `items=[(标题, 色块键, 档位2-6[, 元信息])]`（或 QWidget） |
-| `create_media_left_right(...)` | `sections=[(标题, 正文, 色块键)]` / `link_text` |
+| `create_media_left_right(...)` | `sections=[(标题, 正文, QWidget 或色彩令牌)]` / `link_text`，按 `link_buttons` 顺序连接操作 |
 | `create_chat_conversation(...)` | `messages=[{"role": "user"/"assistant", "content": markdown, "info": 自定义文案}]` / `show_input`；`add_message(info=...)` / `append_to_message()` 流式追加 / `finish_message()` 冻结计时 / `update_message()` 整体替换 / `set_message_stats()` 覆盖统计 / `set_message_info()` 更新 AI 气泡自定义文案 / `set_actions_always_visible()`；气泡操作条（复制 / 删除 / 编辑 / 重新生成 / 继续生成）；信号 `messageSubmitted` / `messageDeleted` / `messageEdited` / `regenerateRequested` / `continueRequested` |
 
-| 函数 | 适用场景 |
-|---|---|
-| `create_top_nav_bar()` | 应用级顶栏：Logo + 菜单 + 搜索 + 头像，窄断点菜单折叠为「更多」 |
-| `create_holy_grail()` | 经典后台框架：头 / 尾 / 双侧栏 / 主区，QSplitter 可拖拽调宽 |
-| `create_card_grid()` | 卡片列表页：按断点 1/2/3/4 列重排 |
-| `create_single_column()` | 阅读 / 表单页：限宽 760 居中，垂直节奏统一 |
-| `create_sidebar_layout()` | 左侧导航 + 右侧内容，窄断点折叠为图标栏 |
-| `create_master_detail()` | 列表-详情页：左列表右详情，窄断点垂直堆叠 |
-| `create_split_panel()` | 多栏工作台：QSplitter 2-3 栏并记忆比例 |
-| `create_dashboard_grid()` | 仪表盘：12 列网格，卡片跨 3/4/6/12 |
-| `create_hero_section()` | 首页英雄区：大标题 + 副文案 + 双按钮 + 插图占位 |
-| `create_centered_container()` | 内容限宽 960 的居中容器页 |
-| `create_waterfall()` | 瀑布流：2-4 列不等高卡片 |
-| `create_media_left_right()` | 产品介绍页：图左文右 / 图右文左交替段落 |
-| `create_chat_conversation()` | AI 对话页：Markdown 消息气泡 + 流式追加 + 气泡操作条 + 底部输入区 |
+下表把工厂函数和手册里的操作一一对应。预览宽度是上限，实际值还受可用空间约束。预览区改变同一实例的逻辑宽度，右上角显示实际宽度和对应断点。可以先输入内容，再切换宽度检查控件重排和状态保留。
+
+| 函数 | 布局行为 | 在「布局预设」中试一试 |
+|---|---|---|
+| `create_top_nav_bar()` | 窄屏用「菜单」访问折叠的按钮，正文独立滚动 | 按标题或作者检索文档，点击头像只看自己的内容，再从菜单打开收藏 |
+| `create_holy_grail()` | 按档位记住分栏比例，最窄时保留导航菜单 | 切换草稿、编辑正文，拖动分隔线并核对页脚状态 |
+| `create_card_grid()` | 每行按断点放置 1 至 4 张卡片 | 收藏一个布局，从缩略图打开教程，再后退查看收藏状态 |
+| `create_single_column()` | 版心居中，最大宽度 760 px | 为带封面的手记切换正文字号并收藏 |
+| `create_sidebar_layout()` | 窄屏收为图标栏，内容与导航可独立滚动 | 在学习清单中勾选任务，从「学习」打开对应教程 |
+| `create_master_detail()` | 宽屏左右分栏，窄屏列表在上、详情在下 | 给不同条目写批注并标记完成 |
+| `create_split_panel()` | 三栏与两栏分别记忆宽度，单栏沿用原来的 `nav_buttons` 与 `list_widget` | 选择目录和文章，缩窄后从菜单和下拉框切换，标记阅读进度 |
+| `create_dashboard_grid()` | 12 列网格，卡片可跨 3、4、6 或 12 列 | 切换本周和上周，悬停检查折线，拖动滑块调整运动目标 |
+| `create_hero_section()` | 插图接收自定义控件，通过 `primary_button` 和 `secondary_button` 连接操作 | 合起或展开图层，再切换插图配色 |
+| `create_centered_container()` | 内容限宽 960 px，单列时操作区移到标题下方 | 修改偏好，检查待保存数量，批量保存或重置 |
+| `create_waterfall()` | 按最短列放置卡片，高度取自 `card_height` 或尺寸提示，`set_items()` 沿用当前列数 | 放大风景插画、加入收藏并调整可用宽度 |
+| `create_media_left_right()` | 图文左右交替，窄屏时演示区移到文案上方 | 挑选封面，调整进度，按住按钮演练发布 |
+| `create_chat_conversation()` | 消息列与输入区对齐，正文支持 Markdown 和流式追加 | 发送本机消息，选择「插入示例」试用公式和图表，再编辑或续写 |
+
+`MasterDetail.current_index()` 返回从 0 开始的行号，空列表为 -1。`set_current_index(index)` 选中指定行，越界抛出 `IndexError`。用 `currentChanged(int)` 订阅索引变化。调用 `set_items()` 后默认选中首行，同索引的内容替换由宿主自行更新附加控件。`set_detail_widget(None)` 可移除附加控件，替换时返回已隐藏且脱离父级的旧控件。
 
 **流式对话的气泡操作条**：每个气泡底部悬停显现一行操作条（`set_actions_always_visible(True)` 可常显）。左侧为统计文案「约 N tokens」（AI 消息追加「· M tok/s · 用时 X.Xs」，token 数为启发式估算，可用 `set_message_stats()` 传入真实值覆盖）；AI 消息可在统计区最前段显示开发者自定义文案（`add_message(..., info="模型名")` 或 `set_message_info(index, text)`，如模型名称、运行状态，流式途中可多次更新）。右侧图标按钮：共有复制 / 删除，AI 消息加重新生成 / 继续生成，用户消息加编辑（内联编辑）。流式输出结束时调用 `finish_message(index)` 冻结计时。
 
@@ -871,6 +2926,720 @@ conv.regenerateRequested.connect(         # 操作条「重新生成」
 conv.messageEdited.connect(lambda i, t: print("编辑为:", t))
 conv.messageDeleted.connect(lambda i: print("删除了第", i, "条（索引已前移）"))
 ```
+
+### 5.1 WorkspaceLayout 布局模型
+
+`WorkspaceLayout` 独立于 QWidget 树保存面板位置、Tab 分组、可见性、浮动窗口
+几何、拆分树和活动面板。它只保存调用方提供的面板 ID 与透明状态引用，
+DockManager 再负责把模型映射为具体窗口。
+
+```python
+from InstructionX_UIKit import PanelPlacement, WorkspaceLayout
+
+layout = WorkspaceLayout("main")
+layout.add_panel(PanelPlacement("explorer", panel_type="sidebar", area="left"))
+layout.add_panel(PanelPlacement("output", area="bottom", tab_group="lower"))
+layout.set_active_panel("explorer")
+snapshot = layout.to_dict()           # 可交给宿主保存为 JSON
+restored = WorkspaceLayout.from_dict(snapshot)
+```
+
+`LayoutPersistence` 负责把布局快照原子写入 JSON 文件，并在文件缺失或损坏时
+返回诊断。文件内容只包含工作区布局模型。
+
+```python
+from InstructionX_UIKit import LayoutPersistence
+
+LayoutPersistence.save("settings/workspace.json", layout)
+restored, diagnostics = LayoutPersistence.load(
+    "settings/workspace.json", workspace_id="main"
+)
+if restored is not None:
+    docks.restore_layout(restored)
+```
+
+旧布局版本由宿主提供迁移函数。迁移函数只接收和返回 JSON 友好的布局对象，
+返回结果没有声明 `layout_version` 时自动前进一个版本。迁移失败会返回诊断，
+不会把不完整快照交给 DockManager。
+
+```python
+def migrate_v0(payload):
+    migrated = dict(payload)
+    migrated["layout_version"] = 1
+    return migrated
+
+restored, diagnostics = LayoutPersistence.load(
+    "settings/legacy-workspace.json",
+    migrations={0: migrate_v0},
+)
+```
+
+使用 `DockManager` 时，宿主窗口和面板 QWidget 仍由调用方创建。
+
+```python
+from PySide6.QtWidgets import QLabel, QMainWindow
+from InstructionX_UIKit import DockManager, DockPanelSpec
+
+window = QMainWindow()
+docks = DockManager(window, "main")
+docks.add_panel(
+    DockPanelSpec("explorer", "资源管理器", owner="workspace", area="left"),
+    QLabel("由调用方提供的面板内容"),
+)
+layout = docks.save_layout()
+diagnostics = docks.restore_layout(layout)
+```
+
+缺失面板默认只返回诊断，不会改变已注册面板。需要继续显示工作区结构时，
+可以启用通用占位。占位使用原面板 ID，宿主随后注册同 ID 的真实面板时会自动
+替换占位。
+
+```python
+diagnostics = docks.restore_layout(layout, show_missing=True)
+```
+
+`MissingDockPanel` 提供通用占位，其 `panel_id` 可用于匹配稍后加载的面板。宿主可按稳定标识补注册。
+
+```python
+from InstructionX_UIKit.desktop import DockPanelSpec, MissingDockPanel
+
+dock = docks.panel(panel_id)
+if dock is not None and isinstance(dock.widget(), MissingDockPanel):
+    area = docks.panel_area(panel_id) or "left"
+    docks.add_panel(DockPanelSpec(panel_id, title, area=area), content)
+```
+
+Dock 面板可以由宿主按需要拆分或归入同一标签组。`split_panel()` 的第一个
+参数是要移动的面板，第二个参数是已有的目标面板，方向支持
+`horizontal`、`vertical` 和对应的 Qt 枚举。`tabify_panels()` 返回未注册或仍处于
+浮动状态的面板 ID，便于宿主记录可选面板诊断。
+已合并为标签的面板也可以直接调用 `split_panel()` 拆出，目标的其他标签仍归在一起，
+原本隐藏的标签保持隐藏。手动调整后调用 `save_layout()` 可记录拆分比例。
+
+```python
+docks.split_panel("output", "explorer", "vertical")
+missing = docks.tabify_panels(["output", "problems"])
+```
+
+宿主也可以用统一 API 在停靠区域之间移动面板，或切换为浮动面板。浮动几何
+使用桌面逻辑坐标，省略时沿用面板在桌面上的位置和尺寸。非活动标签优先沿用
+当前标签的位置。浮动窗口会按屏幕可用区域修正，非法区域不会改变已有状态。
+
+```python
+docks.set_panel_area("output", "right")
+docks.set_panel_area("output", "float", floating_geometry=(80, 80, 640, 420))
+assert docks.panel_area("output") == "float"
+docks.set_panel_area("output", "bottom")
+```
+
+这些操作使用 Qt 的跨平台 Dock API。面板内容、拖动手势和业务状态仍由宿主提供。
+
+恢复 `float` 面板时，`DockManager` 会根据保存坐标选择可用屏幕，并把窗口
+尺寸和位置限制在该屏幕的可用区域内。布局来自已断开的显示器或超出工作区时，
+仍会保留面板而不会恢复到屏幕外。`FloatingPanel.restore_geometry()` 遵循相同
+的屏幕边界契约。
+
+宿主可以显式维护活动面板。活动 ID 会随 `save_layout()` 写入快照，恢复时会在
+对应面板已经注册的条件下还原。传入 `None` 会清除活动状态，未知 ID 返回
+`False` 并保留当前状态。`active_panel_changed` 信号在状态实际变化时发出
+新的面板 ID，清除状态时发出 `None`，重复设置同一 ID 不会重复通知。
+
+```python
+docks.set_active_panel("output")
+snapshot = docks.save_layout()
+docks.restore_layout(snapshot)
+assert docks.active_panel == "output"
+```
+
+Dock 面板也可以启用悬停自动隐藏。自动隐藏只收起调用方提供的面板内容，仍保留
+原生 `QDockWidget` 的停靠、浮动和键盘行为。宿主可以显式展开、收起或固定面板，
+状态会随 `WorkspaceLayout` 一起保存和恢复。
+
+```python
+docks.add_panel(
+    DockPanelSpec("inspector", "属性", area="right", auto_hide=True),
+    property_widget,
+)
+docks.set_panel_auto_hide("inspector", True)
+dock = docks.panel("inspector")
+dock.reveal_auto_hide()
+dock.collapse_auto_hide()
+```
+
+`DockManager.auto_hide_changed` 通知启用状态变化，
+`DockManager.auto_hide_visibility_changed` 通知内容展开或收起。未知面板的设置
+会返回 `False`，不会修改其他面板。
+
+也可直接把 `AutoHideDockWidget` 加入宿主窗口。标题和内容由宿主提供。
+
+```python
+from PySide6.QtCore import Qt
+from InstructionX_UIKit.desktop import AutoHideDockWidget
+
+dock = AutoHideDockWidget(title, parent=window)
+dock.setWidget(content)
+window.addDockWidget(Qt.BottomDockWidgetArea, dock)
+dock.set_auto_hide_enabled(True)
+dock.collapse_auto_hide()
+dock.reveal_auto_hide()
+```
+
+#### 不同缩放比例的显示器
+
+`Dialog`、`FloatingPanel` 与浮动的 `AutoHideDockWidget` 默认随显示器调整。宿主可以为自己的
+顶层窗口单独启用 `set_screen_adaptation(window)`。在窗口创建后调用即可，不会提前
+创建窗口句柄。传入 `False` 停用并解除监听。
+
+```python
+from InstructionX_UIKit import set_screen_adaptation
+
+set_screen_adaptation(window)
+```
+
+系统负责拖动和窗口贴靠。切换屏幕、缩放比例或工作区后，组件根据当前屏幕可用区和
+窗口边框校正逻辑尺寸。可用区较小时暂时缩小，返回宽屏后恢复原尺寸。调用方设置的
+最小尺寸、布局恢复和主动调整大小优先。最大化、全屏、最小化期间不改写窗口。
+窗口可保留跨屏放置，系统窗口管理器决定最终位置。
+
+多窗口工作区使用 `WorkspaceWindowManager` 管理宿主提供的顶层 QWidget。布局模型
+保存窗口 ID、工作区 ID、屏幕名称、几何和可见状态。`WindowPlacement.geometry`
+沿用含系统边框的桌面逻辑坐标。Dock 浮动几何和 `FloatingPanel.geometry_state()`
+记录客户区。恢复时先按屏幕名称定位，找不到时依次尝试快照左上角所在屏幕和主屏幕。
+Qt 提供系统边框尺寸后，按屏幕可用区校正窗口外框。若宿主最小尺寸大于可用区，
+优先保留标题栏和左上角。最终屏幕位置受系统窗口管理器约束。
+
+```python
+from InstructionX_UIKit import WorkspaceWindowManager
+
+windows = WorkspaceWindowManager("main")
+windows.register_window("inspector", inspector_window)
+snapshot = windows.save_layout()
+diagnostics = windows.restore_layout(snapshot)
+```
+
+窗口数据可以交给宿主自己的配置存储。现有 `LayoutPersistence` 专门处理
+`WorkspaceLayout` 面板快照，窗口快照按 `WorkspaceWindowLayout.to_dict()` 写入
+同一类 JSON 配置即可。缺失窗口只返回诊断，不会阻止其余窗口恢复。
+
+通过 `split_panel()` 建立的拆分关系会写入 `WorkspaceLayout.split_tree`，
+随布局快照一起保存。`restore_layout()` 会先恢复面板区域和标签组，再按快照中的
+面板 ID 与方向重建拆分。快照中的面板缺失或关系无效时只返回诊断。
+
+在所有 Dock 都由当前管理器托管的窗口中，`save_layout()` 还会在 JSON 的可选
+`dock_state` 字段中保存 Qt 窗口状态。这样可恢复手动拖动产生的嵌套分栏、宽高和当前标签。
+快照只应来自可信的宿主配置。状态上限为 1 MiB，包含校验信息。旧快照、损坏状态、
+修改过的面板位置、不同工作区或面板集合均使用结构化布局恢复。浮动窗口仍受当前屏幕约束。
+
+Qt 的窗口状态同时包含工具栏。宿主要一起恢复它们时，为每个工具栏设置稳定、唯一的
+`objectName`，并在两个调用中都传入 `include_toolbars=True`。默认保留宿主工具栏。
+
+```python
+snapshot = docks.save_layout(include_toolbars=True)
+diagnostics = docks.restore_layout(snapshot, include_toolbars=True)
+```
+
+`TabWorkspace` 通过稳定 ID 管理标签顺序和关闭请求，标签内容由调用方提供。
+当标签标题获得焦点时，按方向键切换，按 Delete 请求关闭当前标签。
+仅启用且可见的默认关闭按钮支持该操作。长按不会连续请求关闭，
+内容编辑器内的 Delete 仍交给编辑器。宿主决定是否移除标签。
+普通 `Tabs` 开启默认关闭按钮后也可通过 Delete 发出 `tabCloseRequested`。
+
+```python
+from InstructionX_UIKit import TabWorkspace
+
+tabs = TabWorkspace()
+tabs.add_tab("document-1", editor_widget, "文档 1")
+tabs.tab_close_requested.connect(lambda tab_id: tabs.close_tab(tab_id))
+tabs.set_current_tab("document-1")
+```
+
+`PageContribution` 为宿主提供页面扩展契约。注册表只保存稳定 ID、版本、
+owner、可见性／启用条件和 QWidget 工厂，页面上下文与页面实例均由宿主持有。
+它不会生成 Demo 数据，也不会替宿主处理导航或业务状态。页面工厂返回的实例
+可以直接交给 `TabWorkspace`。
+
+```python
+from InstructionX_UIKit import (
+    PageContribution,
+    PageContributionHost,
+    PageContributionRegistry,
+    TabWorkspace,
+)
+from PySide6.QtWidgets import QLabel
+
+
+def build_page(context, parent):
+    return QLabel(context["text"], parent)
+
+
+pages = PageContributionRegistry()
+pages.register(PageContribution(
+    "preview", "预览", owner="host", version="1.0",
+    factory=build_page,
+    visible_when=lambda context: bool(context.get("enabled")),
+    destroy=lambda page: page.deleteLater(),
+))
+
+tabs = TabWorkspace()
+page_host = PageContributionHost(tabs, pages)
+page_host.mount(
+    "preview",
+    {"enabled": True, "text": "宿主提供的内容"},
+    select=True,
+)
+```
+
+`clear_owner()` 会逐项注销指定 owner 的描述。已连接的
+`PageContributionHost` 会接收注销信号，移除已挂载页面并在描述仍可用时调用
+显式销毁回调。没有宿主适配器时，注册表不持有页面实例，调用方仍需自行管理
+自己的对象。需要自动挂载和释放页面时，`PageContributionHost` 也会监听工作区
+移除事件，在未提供显式销毁回调时调用 QWidget 的 `deleteLater()`。宿主仍需
+自行决定导航和上下文更新，`refresh()` 只负责重新评估可见性和启用状态。未
+注册页面、重复 ID、缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
+
+`PanelContribution` 与 `PanelContributionHost` 为 Dock 面板提供同样的宿主无关
+契约。面板的停靠区域、类型、标题和窗口能力由注册描述给出，面板 QWidget、
+上下文和业务数据由宿主创建并传入。工作区直接移除 Dock 时，宿主适配器会释放
+对应实例。
+
+```python
+from InstructionX_UIKit import (
+    DockManager,
+    PanelContribution,
+    PanelContributionHost,
+    PanelContributionRegistry,
+)
+from PySide6.QtWidgets import QLabel, QMainWindow
+
+
+def build_inspector(context, parent):
+    return QLabel(context["text"], parent)
+
+
+window = QMainWindow()
+docks = DockManager(window, "main")
+panels = PanelContributionRegistry()
+panels.register(PanelContribution(
+    "inspector", "属性", owner="host", area="right",
+    factory=build_inspector,
+    destroy=lambda panel: panel.deleteLater(),
+))
+panel_host = PanelContributionHost(docks, panels)
+panel_host.mount("inspector", {"text": "宿主提供的属性内容"})
+```
+
+`PanelContributionRegistry.clear_owner()` 会逐项注销描述。已连接的
+`PanelContributionHost` 会同步移除对应 Dock，并调用显式销毁回调。宿主也可以
+直接使用宿主的 `clear_owner()` 先移除实例，再注销注册描述。重复 ID、非法停靠
+区域、缺失工厂和非 QWidget 工厂返回都会给出明确诊断。
+
+`CommandContribution` 与 `CommandContributionHost` 将命令元数据和宿主执行回调
+组合为统一扩展契约。命令注册表仍由 UIKit 管理，执行上下文和实际业务操作由
+宿主提供。可见性为假时命令不会挂载，启用条件会同步到 `CommandSpec.enabled`。
+
+```python
+from InstructionX_UIKit import (
+    CommandContribution,
+    CommandContributionHost,
+    CommandContributionRegistry,
+    CommandRegistry,
+)
+
+
+def save(context):
+    context["document"].save()
+
+
+contributions = CommandContributionRegistry()
+contributions.register(CommandContribution(
+    "save", "保存", owner="host", category="文件", shortcut="Ctrl+S",
+    execute=save,
+))
+commands = CommandRegistry()
+command_host = CommandContributionHost(commands, contributions)
+command_host.mount("save", {"document": document})
+commands.execute("save")
+```
+
+命令宿主的 `refresh()` 会重新评估可见性和启用条件，`clear_owner()` 只移除
+目标 owner 已挂载的命令。宿主卸载扩展时应先清理命令实例，再注销贡献描述。
+命令回调、文档对象和业务数据始终属于宿主程序。
+
+`NavigationContribution` 与 `NavigationContributionHost` 将导航项挂载到
+`NavMenu`。导航分组、图标、上下文和选中后的激活回调由宿主提供，宿主适配器
+只同步可见性、启用状态和实例生命周期。
+
+```python
+from InstructionX_UIKit import (
+    NavigationContribution,
+    NavigationContributionHost,
+    NavigationContributionRegistry,
+)
+from InstructionX_UIKit.components import NavMenu
+
+
+def open_page(context):
+    context["workspace"].set_current_tab(context["tab_id"])
+
+
+navigation = NavigationContributionRegistry()
+navigation.register(NavigationContribution(
+    "editor", "编辑器", owner="host", group="工作区",
+    activate=open_page,
+))
+menu = NavMenu()
+navigation_host = NavigationContributionHost(menu, navigation)
+navigation_host.mount("editor", {"workspace": workspace, "tab_id": "editor"})
+```
+
+`refresh()` 会重新评估导航项的可见性和启用状态，`clear_owner()` 只移除指定
+owner 已挂载的导航项。导航回调、工作区对象和页面业务状态属于宿主程序。
+
+`MenuContribution` 与 `MenuContributionHost` 将宿主提供的 `QMenu` 工厂挂载到
+`QMenuBar`。菜单中的 QAction、快捷键、业务回调和上下文均由宿主处理，宿主
+适配器只同步菜单可见性、启用状态和生命周期。
+
+```python
+from InstructionX_UIKit import (
+    MenuContribution,
+    MenuContributionHost,
+    MenuContributionRegistry,
+)
+from PySide6.QtWidgets import QMenu, QMenuBar
+
+
+def build_file_menu(context, parent):
+    menu = QMenu(parent)
+    menu.addAction(context["open_action"])
+    menu.addAction(context["save_action"])
+    return menu
+
+
+menus = MenuContributionRegistry()
+menus.register(MenuContribution(
+    "file", "文件", owner="host", factory=build_file_menu,
+))
+menu_host = MenuContributionHost(QMenuBar(), menus)
+menu_host.mount("file", {
+    "open_action": open_action,
+    "save_action": save_action,
+})
+```
+
+`refresh()` 会重新评估菜单可见性和启用状态，`clear_owner()` 只移除指定 owner
+已挂载的菜单。菜单内容和业务 QAction 始终属于宿主程序。
+
+`ContextMenuContribution` 与 `ContextMenuContributionHost` 用于把宿主提供的
+`QMenu` 工厂挂载到任意 `QWidget`。宿主上下文通过 `ContextMenuRequest.context`
+传入，菜单工厂还可以读取触发控件、局部坐标、全局坐标和触发原因。UIKit 只
+负责拦截 Qt 上下文菜单事件、创建和释放菜单，不保存业务数据，也不创建业务
+动作。挂载点原本的 `contextMenuPolicy` 会在卸载时恢复。
+
+```python
+from InstructionX_UIKit import (
+    ContextMenuContribution,
+    ContextMenuContributionHost,
+    ContextMenuContributionRegistry,
+)
+from PySide6.QtWidgets import QMenu
+
+
+def build_row_menu(request, parent):
+    menu = QMenu(parent)
+    menu.addAction(request.context["open_action"])
+    return menu
+
+
+menus = ContextMenuContributionRegistry()
+menus.register(ContextMenuContribution(
+    "row", "行操作", owner="host", factory=build_row_menu,
+))
+menu_host = ContextMenuContributionHost(menus)
+menu_host.mount("row", table, {"open_action": open_action})
+```
+
+`refresh()` 更新挂载点的宿主上下文，`clear_owner()` 按 owner 移除挂载。
+上下文菜单的显示、启用状态和释放回调均可根据 `ContextMenuRequest` 处理。
+
+`ToolbarContribution` 与 `ToolbarContributionHost` 将宿主提供的 `QToolBar` 工厂
+挂载到 `QMainWindow` 的指定工具栏区域。工具按钮、动作、快捷键和业务状态均
+由宿主提供，适配器只负责区域、可见性、启用状态和生命周期。
+
+```python
+from InstructionX_UIKit import (
+    ToolbarContribution,
+    ToolbarContributionHost,
+    ToolbarContributionRegistry,
+)
+from PySide6.QtWidgets import QMainWindow, QToolBar
+
+
+def build_tools(context, parent):
+    toolbar = QToolBar(parent)
+    toolbar.addAction(context["save_action"])
+    return toolbar
+
+
+window = QMainWindow()
+toolbars = ToolbarContributionRegistry()
+toolbars.register(ToolbarContribution(
+    "main", "主工具栏", owner="host", area="top", factory=build_tools,
+))
+toolbar_host = ToolbarContributionHost(window, toolbars)
+toolbar_host.mount("main", {"save_action": save_action})
+```
+
+`refresh()` 会重新评估工具栏可见性和启用状态，`clear_owner()` 只移除指定
+owner 已挂载的工具栏。工具按钮和业务动作始终属于宿主程序。
+
+各类 Contribution Registry 的 `unregister()` 和 `clear_owner()` 都会发出注销
+信号。已连接的宿主适配器会同步移除对应的页面、面板、命令、导航项、菜单或
+工具栏，并执行可用的销毁回调。注册表不持有未挂载实例，宿主仍负责自己的
+上下文和业务资源。
+
+`PropertyEditorContribution` 与 `PropertyEditorContributionHost` 为属性编辑器
+Dock 提供独立的扩展契约。属性编辑器的条目、选择对象、校验和写回逻辑均由
+宿主上下文及 QWidget 工厂提供。UIKit 不读取对象反射，也不保存属性数据。
+
+```python
+from InstructionX_UIKit import (
+    DockManager,
+    PropertyEditorContribution,
+    PropertyEditorContributionHost,
+    PropertyEditorContributionRegistry,
+)
+from PySide6.QtWidgets import QLabel, QMainWindow
+
+
+def build_property_editor(context, parent):
+    return QLabel(context["text"], parent)
+
+
+window = QMainWindow()
+docks = DockManager(window, "main")
+editors = PropertyEditorContributionRegistry()
+editors.register(PropertyEditorContribution(
+    "selection", "选择属性", owner="host", area="right",
+    property_type="selection", factory=build_property_editor,
+))
+property_host = PropertyEditorContributionHost(docks, editors)
+property_host.mount("selection", {"text": "宿主提供的属性"})
+```
+
+`PropertyEditorContributionHost.refresh()` 会重新评估属性编辑器的可见性和启用状态，
+宿主的 `clear_owner()` 只移除已挂载实例。注册表的 `clear_owner()` 会通知已
+连接的宿主，使其同步卸载 Dock 并调用显式销毁回调。没有宿主适配器时，注册表
+不持有属性编辑器实例。重复 ID、非法停靠区域、缺失工厂和非 QWidget 工厂返回
+都会给出明确诊断。
+
+`EditorContribution` 与 `EditorContributionHost` 为编辑器标签页提供独立的
+扩展契约。`editor_type` 和 `language` 是供宿主识别的元数据，文档模型、文本
+内容、保存动作和业务状态都由宿主上下文与工厂处理。
+
+```python
+from InstructionX_UIKit import (
+    EditorContribution,
+    EditorContributionHost,
+    EditorContributionRegistry,
+    TabWorkspace,
+)
+
+
+def build_editor(context, parent):
+    return context["widget_factory"](parent)
+
+
+tabs = TabWorkspace()
+editors = EditorContributionRegistry()
+editors.register(EditorContribution(
+    "document", "文档", owner="host", editor_type="text",
+    language="markdown", factory=build_editor,
+))
+editor_host = EditorContributionHost(tabs, editors)
+editor_host.mount("document", {"widget_factory": make_editor}, select=True)
+```
+
+编辑器宿主会把稳定 ID、编辑器类型和语言写入实例动态属性
+`uikeditorid`、`uikeditortype` 和 `uiklanguage`，并在标签被工作区移除时调用
+显式销毁回调或 `deleteLater()`。`refresh()` 会同步可见性和启用状态，
+`clear_owner()` 只移除已挂载实例。上下文、编辑器数据和保存逻辑始终属于宿主
+程序。
+
+`PaintContribution` 为非 QWidget 绘制提供宿主无关的扩展契约。注册表只保存
+稳定 ID、层级、可见性／启用条件和 QPainter 回调。`PaintContributionHost` 会在
+目标 QWidget 上方创建透明且鼠标穿透的绘制图层，按 `z_index` 顺序调用回调。
+目标控件、上下文和绘制数据由宿主提供，回调不得保存 QPainter 或执行业务流程。
+
+```python
+from PySide6.QtGui import QPen
+from InstructionX_UIKit import (
+    PaintContribution,
+    PaintContributionHost,
+    PaintContributionRegistry,
+)
+from InstructionX_UIKit.theme import T
+
+
+def paint_marker(painter, rect, context):
+    painter.save()
+    try:
+        painter.setPen(QPen(context["color"], 2))
+        painter.drawLine(rect.left(), rect.center().y(),
+                         rect.right(), rect.center().y())
+    finally:
+        painter.restore()
+
+
+registry = PaintContributionRegistry()
+registry.register(PaintContribution(
+    "selection-marker", "选中标记", owner="host", z_index=20,
+    paint=paint_marker,
+))
+paint_host = PaintContributionHost(
+    chart_widget,
+    registry,
+    {"color": T("color.primary")},
+)
+```
+
+宿主可以通过 `set_context()` 替换绘制上下文，通过 `clear_owner()` 或
+`unregister()` 移除贡献。主题和令牌变化会请求图层重绘。绘制图层使用
+QWidget／QPainter，不指定 OpenGL 或其他平台图形 API，Chart 和 Blueprint 的
+QRhi 后端仍由 Qt 自动选择。
+
+Demo 仓库还提供 `demo.standalone_host.create_standalone_host()` 作为独立
+PySide6 宿主示例。它只依赖 UIKit 的公开 Contribution API 和 PySide6，页面、
+Dock、命令、菜单与工具栏的上下文仍由宿主提供，不依赖 InstructionX 主窗口或
+业务服务。该模块属于 Demo，不会被打包进 Kit 运行时。
+
+```python
+from demo.standalone_host import create_standalone_host
+
+window = create_standalone_host()
+window.show()
+```
+
+完整的 Showcase Workbench 也可以脱离主 Demo 直接启动，不加载 InstructionX
+服务或业务模块：
+
+```powershell
+.venv\Scripts\python.exe -m demo.showcase_main
+```
+
+该入口的所有示例数据、属性、任务、图表序列和编辑器文本均由 Demo 页面提供，
+UIKit 仍只提供组件和工作区 API。
+
+`FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
+
+```python
+from InstructionX_UIKit import FloatingPanel
+
+panel = FloatingPanel("属性", property_widget)
+panel.restore_geometry((120, 120, 480, 360))
+panel.show_panel()
+```
+
+恢复几何时会限制在目标屏幕的可用区域内。宿主可以传入 `QScreen`，适配多屏
+布局和屏幕工作区变化。
+
+```python
+panel.restore_geometry(saved_geometry, screen=window.screen())
+```
+
+`FocusManager` 为宿主统一维护多个 QWidget 的焦点顺序，并提供前后导航。
+`DragDropManager` 只处理宿主注册的 MIME 类型和原始字节，不解析文件或业务对象。
+`ClipboardManager` 统一访问 Qt 系统剪贴板，支持文本和 MIME 原始字节。
+`UndoRedoManager` 管理宿主提供的有限容量命令历史，不持有或解析业务状态。
+
+```python
+from InstructionX_UIKit import ClipboardManager, DragDropManager, FocusManager
+
+focus = FocusManager(workspace)
+focus.set_focus_order((search_box, table, editor))
+focus.focus_next()
+
+drop = DragDropManager(editor)
+drop.register("application/x-uikit-node", on_node_drop)
+clipboard = ClipboardManager()
+clipboard.set_data("application/x-uikit-node", b"...", text="节点")
+
+from InstructionX_UIKit import UndoRedoCommand, UndoRedoManager
+
+history = UndoRedoManager(limit=100)
+history.execute(
+    UndoRedoCommand(
+        "修改标题",
+        undo=restore_old_title,
+        redo=apply_new_title,
+    )
+)
+history.undo()
+```
+
+``on_node_drop`` 接收 `DragDropPayload`，由宿主决定字节载荷的格式和业务处理。
+管理器会在关闭时移除事件过滤器并恢复目标控件原有的拖放状态。
+`execute()` 会先调用 `redo` 再登记命令，`record()` 适用于宿主已经完成状态变更的情况。
+撤销或重做回调抛出异常时，历史栈保持不变；超出 `limit` 的最旧命令会被丢弃。
+
+`CommandRegistry` 只管理命令元数据和调用方提供的回调，快捷键冲突可以在
+绑定到宿主窗口前统一诊断。
+
+```python
+from InstructionX_UIKit import CommandRegistry, CommandSpec
+
+commands = CommandRegistry()
+commands.register(
+    CommandSpec("save", "保存", category="文件", shortcut="Ctrl+S"),
+    callback=save_document,
+)
+commands.execute("save")
+conflicts = commands.shortcut_conflicts()
+```
+
+调用方可以使用 `set_enabled()` 更新命令状态。状态实际变化时会发出
+`changed(command_id)`，`ShortcutManager` 和 `CommandPalette` 会自动刷新绑定与
+结果列表；重复设置相同状态不会重复通知。
+
+快捷键绑定由 `ShortcutManager` 连接到宿主 QWidget，冲突命令会全部跳过并
+通过 `conflicts` 和 `conflict_detected` 提供诊断。
+
+```python
+from InstructionX_UIKit import ShortcutManager
+
+shortcuts = ShortcutManager(window, commands)
+shortcuts.refresh()
+```
+
+`CommandPalette` 复用同一个命令注册表，搜索结果只来自宿主注册的命令。
+搜索框内使用上下方向键可以移动到可用命令，按 Enter 执行并关闭，按 Esc 取消。
+命令列表更新后按稳定 ID 保留仍可执行的当前项。没有可用命令时 Enter 不触发操作。
+
+```python
+from InstructionX_UIKit import CommandPalette
+
+palette = CommandPalette(commands, window)
+palette.command_selected.connect(lambda command_id: print("已执行", command_id))
+palette.open_palette()
+```
+
+`BottomPanel` 和 `WorkspaceView` 提供中心标签区与可选底部面板的组合容器。
+底部内容、标题和面板业务状态均由调用方提供，工作区只负责 QWidget 所有权、
+可见性和分隔条尺寸。
+
+```python
+from PySide6.QtWidgets import QLabel
+from InstructionX_UIKit import WorkspaceView
+
+workspace = WorkspaceView()
+workspace.tab_workspace.add_tab("document-1", editor_widget, "文档 1")
+workspace.set_bottom_panel(QLabel("由调用方提供的日志内容"), "输出")
+workspace.bottom_panel_visibility_changed.connect(print)
+snapshot = workspace.splitter_sizes()
+workspace.restore_splitter_sizes(snapshot)
+```
+
+恢复时单个损坏面板会被跳过并记录在 `diagnostics`，未知布局版本会明确拒绝，
+避免用错误 Schema 覆盖工作区。
 
 ## 6. 动画用法
 
@@ -900,7 +3669,7 @@ animp.swing(bell_icon, angle=12)                        # 摇摆衰减
 animp.shake(password_edit)                              # 水平抖动（表单错误反馈）
 animp.flash_highlight(row, times=2)                     # 高亮闪烁（默认 warning 色）
 animp.float_loop(tip_card)                              # 无限上下漂浮
-animp.pulse_glow(avatar)                                # 阴影半径呼吸（辉光）
+glow = animp.pulse_glow(avatar)                         # 只读头像的辉光呼吸，glow.stop() 停止
 animp.breathing(tip_label)                              # 透明度呼吸
 animp.gradient_flow(panel, colors=["#3F5E8C", "#3E7E5F"])  # 背景渐变流动（无限循环，用 anim.restore() 还原）
 animp.gradient_text_flow(title_label)                   # 文字逐字渐变流动
@@ -911,9 +3680,19 @@ animp.container_morph(card, size=(320, 200), radius=12) # 尺寸/圆角变形
 animp.shared_element(thumb, to_widget=detail_slot)      # 共享元素从 A 几何飞到 B
 ```
 
+#### 辉光和悬停投影
+
+`pulse_glow()` 默认以 1600 毫秒为周期，在 8 到 28 个逻辑像素之间改变半径。省略 `color` 时光晕跟随主题主色，传入的颜色会保留自身的透明度。需要更宽的光晕时，可用 `max_blur=60`，并在父容器四边各留出 64 个逻辑像素，避免被裁切。
+
+传入 `loops=0` 时不会播放，也不会隐藏原控件。播放中调用 `glow.setLoopCount(0)` 会立即停止并还原。默认的独立无限循环在切页、窗口隐藏或最小化时暂停，重新显示后从原进度继续。手动暂停的辉光会保持暂停，隐藏时调用 `resume()` 会等到显示后再继续。有限次数的动画仍按原有时序运行。把循环辉光加入动画组后，由组接管计时，调用 `group.start()` 开始播放，组停止时还原原控件。
+
+辉光期间显示控件快照，原控件隐藏且无法点击。主题、尺寸或屏幕像素比变化时会更新快照，普通内容变化不会逐帧采集。需要持续响应点击的按钮可用 `lift = animp.hover_lift(button, dy=4, shadow_to="md")`，用 `lift.uninstall()` 移除。布局重排时，光晕和上浮点击区跟随目标控件，外围投影允许点击相邻按钮。
+
 ### 6.2 自绘类动画（`InstructionX_UIKit/anim/painted.py`，24 个控件）
 
-统一约定：`from InstructionX_UIKit.anim.painted import Xxx`，都是主题感知的 QWidget 子类，构造即运行（部分有 `start()/stop()`）。
+使用 `from InstructionX_UIKit.anim.painted import Xxx` 导入自绘动画控件。
+默认循环的控件在显示时开始计时。切页和窗口最小化会暂停计时，回到页面后从原进度继续。
+调用方主动暂停的动画由调用方恢复。在隐藏期间调用 `stop()` 后，再次显示也会保持停止。
 
 ```python
 from InstructionX_UIKit.anim.painted import SpinnerArc, LikeBurstButton, MagneticButton, CheckDraw
@@ -933,7 +3712,7 @@ Shimmer(overlay=True)                                    # 任意区域微光（
 ProgressStriped(value=0.6, height=10)                    # 条纹流动进度条
 pa = ParallaxArea(); pa.addLayer(label, factor=0.5)      # 视差滚动容器，factor 越小越慢
 ScrollReveal(content=page, threshold=0.85)               # 子控件入视口渐显
-HorizontalScrollStrip(items=["苹果", "香蕉", "橙子"])      # 横向无缝循环（字符串或控件），悬停暂停
+HorizontalScrollStrip(items=["苹果", "香蕉", "橙子"])      # 纯文本超宽时无缝循环，含控件时末尾回卷，悬停暂停
 sh = StickyHeader(); sh.setHeaderWidget(bar); sh.setBody(body, cover_height=120)  # 粘性固定头
 ScrollProgressBar(area=scroll_area, height=4)            # 滚动进度条
 st = ScrollStoryArea(); st.addStep("第一步", "准备环境")   # 滚动驱动叙事时间线
@@ -943,15 +3722,18 @@ TypewriterLabel(text="逐字打出这段话", interval=60)       # 打字机
 TextDecodeLabel(text="解码这段文字")                      # 乱码→明文解码
 nr = NumberRollLabel(value=0, decimals=0, prefix="¥"); nr.setValue(12800)   # 数字滚动 count-up
 LetterStaggerLabel(text="逐字进场标题")                   # 字符依次淡入上浮
-CardTilt(content=card, max_angle=10.0)                   # 鼠标 3D 透视倾斜
+tilt = CardTilt(content=card, max_angle=10.0)            # 鼠标 3D 透视倾斜
+tilt.set_shadow("md")                                    # 底部柔影随卡片底边移动
 CubeRotator(front="正面", side="侧面")                    # 立方体两面旋转
 FlipCard(front="正面", back="背面")                       # 点击翻转 180°；flip() 编程翻转
 CoverFlow(items=["一月", "二月", "三月", "四月", "五月"])   # 立体透视轮播（条目标题）
 ```
 
+`CardTilt.set_shadow()` 可选 `"sm"`、`"md"`、`"lg"` 三档柔影，传入 `None` 可关闭。未调用时沿用经典椭圆，可通过 `"classic"` 切回。Demo 的「自绘动画」页默认展示中档柔影。
+
 ## 7. 图表用法（InstructionX_UIKit.charts 原生引擎）
 
-`InstructionX_UIKit.charts` 是类 ECharts 的原生图表引擎：**纯 QPainter 自绘，无 WebView / 无 JS、无 QtCharts 依赖**，主题感知（亮 / 暗切换自动换肤），全部 option 经 `T()` 实时取令牌配色。Demo「图表」页（`demo/pages/charts.py`）对 21 个系列、4 个坐标系与全部组件各配了可交互演示卡，以下示例均提取自该演示页，可直接运行。
+`InstructionX_UIKit.charts` 提供 QWidget 接口和 ECharts 风格的 option。真实窗口默认用 `QCanvasPainterWidget` 直接绘制，Qt 通过 QRhi 自动选择平台后端。图表不依赖 WebView、JavaScript 或 QtCharts。默认配色来自主题令牌，支持亮暗切换。Demo「图表」页（`demo/pages/charts.py`）包含 21 个系列、4 个坐标系、交互组件、按需加载的 16 图同屏和巨量数据示例。
 
 ### 7.1 快速上手
 
@@ -976,9 +3758,25 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 ```
 
 - `set_option(option)`：全量替换并播放入场动画；`update_option(option)`：dict 深合并、list 替换，数据变化自动插值过渡。
+- option 可显式设置 `schema_version`，当前版本为 `1`；省略时按当前版本处理，非法、过期或未来版本会抛出 `ValueError`，避免把不兼容的模型静默交给渲染器。
 - `chart.option()` 取当前 option 拷贝；`chart.anim.set_progress(1.0)` 直接跳到动画末帧（截图 / 测试用）。
 - 配色：默认调色板实时取主题令牌（`color.primary / success / warning / danger / …`）；option 顶层 `"color": ["#...", ...]` 可覆盖。
 - 通用键：`title`（text/subtext/left）、`legend`（show/orient）、`tooltip`（trigger: item/axis）、`grid`（left/right/top/bottom 边距）。
+- 类别轴上使用 `tooltip: {"trigger": "axis"}` 时，折线和散点按实际类别匹配。标量序列使用原始下标，稀疏点对可提供类别名或从 0 开始的全量类别下标。当前类别缺少该系列的点时，提示框省略这一行。
+- 数值轴上的折线和散点按鼠标附近的原始横坐标取值。横坐标相同的系列可以合并显示。使用 `[x, y]` 数据时，提示值来自该点原始的 `y`，适用于非等距、倒序和缩放后的数据。
+
+需要在没有 QWidget 的环境中准备和验证图表配置时，可以使用 `ChartOptionModel`。
+它只保存调用方传入的 option 快照，不创建控件、不生成数据，也不处理业务逻辑。
+模型的 `option_changed` 信号可以由宿主连接到 `chart.set_option`，或者由宿主自行
+把快照交给其他渲染器。
+
+```python
+from InstructionX_UIKit.charts import ChartOptionModel
+
+model = ChartOptionModel({"series": [{"type": "line", "data": [1, 3, 2]}]})
+chart.set_option_model(model)       # 建立模型与渲染控件的双向同步
+model.update_option({"title": {"text": "由宿主提供的标题"}})
+```
 
 ### 7.2 直角坐标系列（grid / 平行 / 日历）
 
@@ -996,8 +3794,8 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
  "data": [[25.3, 62.0, 80], [31.2, 78.5, 42]]}        # [气温, 湿度, AQI]
 
 # effectScatter 涟漪散点：QTimer 驱动扩散圆
-{"type": "effectScatter", "name": "热门签到城市", "symbolSize": 12,
- "rippleEffect": {"period": 3, "scale": 2.6}, "data": [[116, 40], [121, 31]]}
+{"type": "effectScatter", "name": "湾区样本点", "symbolSize": 12,
+ "rippleEffect": {"period": 3, "scale": 2.6}, "data": [[-122.28171, 37.87727], [-121.9912, 37.55633]]}
 
 # candlestick K线（OHLC，红涨绿跌，colorUp/colorDown 可覆盖）
 {"type": "candlestick", "name": "示例股价",
@@ -1089,10 +3887,10 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 
 # lines 线图（grid 直角坐标下）：coords 起终点对；trailEffect 移动亮点
 {"xAxis": {"type": "value", "name": "经度"}, "yAxis": {"type": "value", "name": "纬度"},
- "series": [{"type": "lines", "name": "热门航线",
+ "series": [{"type": "lines", "name": "湾区流向（模拟）",
              "lineStyle": {"width": 2, "curveness": 0.2},
              "trailEffect": {"show": True, "period": 4, "symbolSize": 5},
-             "data": [{"coords": [[116.4, 39.9], [121.5, 31.2]]}]}]}
+             "data": [{"coords": [[-122.58539, 38.12056], [-121.9912, 37.55633]]}]}]}
 ```
 
 ### 7.5 坐标系
@@ -1114,12 +3912,18 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
              "coordinateSystem": "singleAxis", "symbolSize": 10,
              "data": [62.5, 75.0, 88.5, 91.0]}]}
 
-# calendar 日历：GitHub 式年历网格（行=星期，列=周）
-{"calendar": {"year": 2026, "cellSize": "auto"},
+# 日历按整周换行，单元格最大边长为 18 个逻辑像素
+{"calendar": {"year": 2026, "cellSize": 18, "wrap": True},
  "series": [{"type": "heatmap", "name": "每日步数(千)",
              "coordinateSystem": "calendar",
              "data": [["2026-03-08", 8], ["2026-09-21", 11]]}]}
 ```
+
+默认的日历沿水平方向排列所有周。指定数字 `cellSize` 时保持固定格宽，使用
+`"auto"` 时自动适配一行。窄卡片可设置 `calendar.wrap=True`。引擎按整周
+换行，在可用高度内选择格宽，数字 `cellSize` 作为上限。每格至少 3 个逻辑像素，
+极小视口或超长日期区间需由调用方提供足够空间。换行后 `cell_rect()`、
+`map_point()` 和 `date_at()` 仍共用日期坐标，行间标题区不命中日期。
 
 ### 7.6 组件与地图
 
@@ -1142,22 +3946,64 @@ chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # �
 "timeline": {"data": ["2024", "2025", "2026"], "autoPlay": False}
 "options": [{"series": [{"type": "bar", "name": "月度销量", "data": [...]}]}, ...]
 
-# map 地图：内置 "demo" 7 大区块示意地图（演示数据），或 geo.regions 自定义多边形
+# map 地图：区域多边形必须由调用方经 geo.regions 传入，Kit 不内置地图数据
 {"visualMap": {"min": 0, "max": 100, "inRange": {"colors": ["#EBEFF5", "#3F5E8C"]}},
- "series": [{"type": "map", "name": "区域销量", "map": "demo",
-             "data": [{"name": "华北", "value": 82}, {"name": "华东", "value": 95}]}]}
-# 自定义：{"geo": {"regions": {"甲区": [[0, 0], [40, 0], [20, 30]]}}, ...}
+ "geo": {"regions": {"甲区": [[0, 0], [40, 0], [20, 30]]}},
+ "series": [{"type": "map", "name": "区域销量", "map": "custom-map",
+             "data": [{"name": "甲区", "value": 82}]}]}
+# 旧金山湾样例轮廓由 Demo 程序读取，模拟数值与连线由 Demo 提供。
 
 # graphic 绝对定位图形元素（circle/rect/text/line）
 "graphic": [{"type": "text", "left": 150, "top": 48,
              "style": {"text": "水印文本", "fill": "#C78A2B", "fontSize": 14}}]
 ```
 
-### 7.7 与 QtCharts 的关系
+启用 `dataZoom` 的 `inside` 模式后，在直角坐标系绘图区内滚动可围绕指针位置缩放。绘图区外、仅配置滑块或关闭内部缩放时，未处理的滚轮事件可继续传给外层滚动区域。用 `set_option()` 替换配置后，移除的缩放组件不再响应滚轮。
 
-- **推荐 `InstructionX_UIKit.charts`**：原生 QWidget API 与 RHI 视口，无 WebView / JS 桥接，主题令牌实时联动，ECharts 风格 option 覆盖面更广（21 系列 + 4 坐标系 + 标注/缩放/刷选/时间轴等组件）。
-- Demo「图表」页已全面切换到 `InstructionX_UIKit.charts` 演示；`PySide6.QtCharts` 不再是图表页依赖，仅当你已有基于 QtCharts 的旧代码时才需要它，两者可共存互不影响。
-- 引擎契约见仓库 `CHART_SPEC.md`；可经 `register_series` / `register_component` 扩展自定义系列与组件。
+时间轴、缩放条和图例会各自预留位置。使用布局管理器时，图表会按字体和已启用的操作区调整默认最小高度。宿主显式限制最小、最大或固定高度时，请给这些区域留足空间，尤其是窄窗口下的多行图例。
+
+### 7.7 图表后端与数据来源
+
+- 默认直接绘制。显式设置 `UIKIT_CHART_BACKEND=rhi` 时使用 QQuickView 呈现 QPainter 绘制的完整快照。离屏环境和设备不可用时支持软件绘制。宿主不需要指定具体图形 API。
+- 由调用方传入数据、文案和事件处理函数。Demo 自己生成示例数据、管理采集线程，并在切页或最小化时暂停采集。图表只管理自身的动画、入图定时器和绘制。自行接入外部数据源时，调用方仍需管理生产者的暂停与关闭。
+- 在仓库根目录运行 `uv run main.py`，打开「图表」页。巨量数据示例默认在后台准备 150 万点，滚动到曲线并停稳后再测量。参考绘制耗时、采样点数、流式入图频率和窗口呈现帧率分别统计。
+- 图表公共契约见本节及 `InstructionX_UIKit/charts/core.py`、`series_cartesian.py`、`series_hierarchy.py` 的公开 API；可经 `register_series` / `register_component` 扩展自定义系列与组件。仓库不依赖未随发行包分发的私有 SPEC 文件。
+
+### 7.8 实验性折线图元
+
+主 Demo 的「高级组件 → LinePrimitiveView 折线图元」提供 5 万、150 万和 500 万点波形，
+支持局部浏览、自动移动和单点脉冲写入。示例数据、分批生成和浏览节奏由 Demo 管理。
+硬件路径显示最近一次顶点更新字节数，软件回退只显示实际采样数。
+
+`LinePrimitiveView` 是独立的单序列绘制原型，只接收等间距的一维有限实数。
+数据和更新时机由调用方提供。完整图表继续使用 ChartWidget，现有的
+`gpuDirect`、`gpuVersion` 和默认 Canvas 路径保持原语义。
+
+```python
+from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
+
+view = LinePrimitiveView(parent, stroke_width=2.0)
+view.set_data(values)
+view.set_visible_range(0, len(values))
+view.update_data(start, replacement)  # 从原始下标 start 起替换，保持总长度
+stats = view.render_stats()
+```
+
+每次 `set_data` 持有当前数据的一份只读副本，重设可见区间。按物理像素列
+保留极值及原始下标，横坐标由下标决定，纵坐标按所选区间自动映射。
+`update_data(start, values)` 只接受范围内的一维有限实数，失败时保留原数据。
+更新不改变可见区间。区间外或相同数值的写入不请求新帧。小范围更新只重采样
+命中的像素桶，同一帧中的多次写入会合并。纵向极值变化时重新映射全部可见点。
+空序列清屏，单点居中。线宽为大于零且不超过 128 的逻辑像素数。
+真实窗口通过 Qt 自动选择的 QRhi 设备更新动态顶点缓冲区并提交三角形。
+`software=True`、离屏环境、初始化或渲染失败时使用相同几何的 QPainter 回退。
+`backend_changed` 通知运行时回退。`render_stats()` 返回当前后端、采样点数、
+顶点缓冲区资源 ID、容量、累计上传次数、顶点上传字节与绘制命令次数。
+局部更新按变化的线段范围写入原顶点缓冲区。每次几何更新最多提交 32 个范围，
+过于分散时合并首尾区间。新缓冲区、数据整体替换或切换范围时重新上传完整几何。
+`last_upload_offset` 是最近一次几何更新的第一段字节偏移，`last_upload_bytes`
+和 `last_upload_regions` 分别给出该次更新的顶点总字节和范围数。软件路径均为零。
+`frame_submitted` 对应 QRhiWidget 提交信号，不代表系统最终呈现或完整图表帧率。
 
 ## 8. 大数据与实时渲染（图表引擎进阶）
 
@@ -1182,11 +4028,13 @@ print(viewport.active_backend()) # "rhi"；软件视口没有该方法
 
 ### 8.2 自动降采样与保真承诺
 
-百万级数据**无需调用方做任何处理**：点数超过「绘图区像素宽 × 2」时自动降采样，未超过时
-**不做任何降采样**——全部点按原始分辨率参与绘制，即「保真承诺」。
+`parse_data_point` 解析标量、坐标对及其 `value` 包装。缺少纵坐标、坐标含 `NaN` 或正负无穷时返回空纵值，普通折线在该处断开，按下标取提示时不把空值显示为零。自动量程按列取有限数值，不把点径或其他维度混入纵轴。类目名称仍可使用字符串。
 
-降采样采用**逐桶保留极值**（每桶取 min/max 所在的原始点，按 x 顺序还原），因此尖峰与
-毛刺不会被抹掉。可验证的判据是：降采样后的**逐像素列 y 极值与全量直绘一致**。
+直角坐标折线默认在点数超过「绘图区像素宽 × 2」时自动降采样。对于标量序列和横坐标单调的数值点对，`dataZoom` 或手动设置的横轴范围决定可见区间。放大到阈值以内时，会保留窗口内每个点。两侧另外保留连接折线所需的相邻点，窗外点不参与悬停命中。
+
+遇到缺测的像素桶会另外保留有效极值和断点，折线不会跨缺口补线。同一像素列内有多个极短片段时，仍按列限制参与绘制的点数。放大到阈值以内可查看原始片段。
+
+降采样按可见区间内的原始下标分桶，每桶保留最低点和最高点，并按输入顺序连线。等距数据可逐列核对极值。显式横坐标允许重复或倒序，非等距数据按点数分桶。横坐标折返时保留全序列的分桶顺序，避免截断反复穿过窗口的曲线。`dataIndex` 始终指向原始序列。
 
 ```python
 # 默认自动（minmax）；可显式指定方法或调整阈值系数
@@ -1213,8 +4061,7 @@ chart.set_option({"series": [{"type": "line", "name": "信号", "data": ys}]})
 # 注意：传入后请勿原地修改该数组（图表按引用持有）
 ```
 
-百万级散点另有 `large` 模式：按像素桶聚合（每桶一个图元、点数越多越不透明），
-把百万图元压到视口像素量级。
+一维标量散点的 `large` 模式按横轴可见范围聚合。每桶的横坐标为中间点的原始下标，纵坐标为桶内均值，透明度反映点数。放大到可见点数低于或等于阈值时恢复原始点径和位置。带显式坐标或点径的结构数据保持逐点绘制。
 
 ```python
 {"type": "scatter", "name": "点云", "data": pts, "large": True}
@@ -1222,7 +4069,11 @@ chart.set_option({"series": [{"type": "line", "name": "信号", "data": ys}]})
 
 ### 8.3 实时数据接入
 
-采集线程按帧率投递，界面按刷新节奏取数入图，**不阻塞主线程**：
+界面线程已经持有整个数据窗口时，可直接调用 `chart.set_stream_data(values, series="信号")`。它只替换目标系列的数据，保留其他系列与样式。参数 `series` 接受从 0 开始的渲染器序号或系列名。名称按字符串精确匹配，重名时取第一项，建议使用唯一名称。找不到目标返回 `False`。用名称绑定的采集会话每次提交都会重新定位，系列重排后仍写入同名系列，移除后跳过写入。
+
+直接换数即使点数相同也会更新自动轴和显式横坐标，固定的范围仍按调用方设置。二维数值数组按行读取，折线和散点前两列为横纵坐标，散点第三列可控制点径。需要高频更新时，优先使用一维数值数组和固定纵轴，避免重复统计范围。
+
+采集线程可按数据到达节奏写入，界面线程按定时器节拍取最新窗口入图。
 
 ```python
 chart.set_option({"xAxis": {"type": "category", "data": []},
@@ -1240,9 +4091,17 @@ print(sess.stats)        # {"batches", "points", "frames", "merged", "dropped", 
 参数：`series`（名称或序号）、`window`（保留点数，决定内存上界）、`interval`（入图节奏，
 默认 1/90 秒）、`auto_scale`（是否自动跟随 y 范围）。
 
-设计要点：写入侧为**无锁单写单读环形缓冲**（先写数据、最后更新长度，故读不到半写状态；
-写满丢最旧且 `dropped` 可观测）；投递频率高于刷新节奏时由**帧合并**聚合，一次入图成批送达
-且不丢点；无新数据时不重绘。底层两个构件也可单独使用：
+`sess.stats["frames"]` 统计取走的窗口，`buffered` 统计环形缓冲中的点数。缺失的系列、提交被拒和异常都可能让取走的窗口未能入图。定时器成功提交时，`last_apply_seconds` 记录本次写入系列的耗时，`last_apply_interval` 记录相邻两次成功提交的间隔，`mean_apply_interval()` 对最近 60 个间隔取均值，单位均为秒。停用页面会清空计时样本，重新激活时恢复的数据不参与计时。少于两次成功提交时平均间隔为零。间隔取倒数得到入图频率，不能用来推算屏幕帧率或合成等待时间。
+
+开启自动量程后，单条折线在数据上下方各留 5% 余量。多系列按共享坐标系计算，柱图包含正负堆叠和零基线。调用方设置的单侧或双侧边界优先。运行中会话独立的自动量程计算最多每秒 8 次。最后一批若在间隔内到达，会话在后续空闲节拍补算一次，不重复提交数据。窗口长度变化时仍会同步类别和坐标。
+
+在界面线程调用 `close()` 会立即补齐最后一批已入图数据的量程，丢弃尚未入图的批次。若已通过其他入口写入新数据或替换配置，关闭会话会保留新图。页面隐藏时关闭会话不会请求重绘。
+
+写入与复制窗口时短暂互斥，保证采集线程环绕覆盖缓冲时，界面仍能取得同一时刻的完整快照。
+数据转换和绘制在锁外进行。每次写入返回该批保留的点数，`total_written` 统计累计输入点数，
+`dropped` 包含单批超出窗口容量的部分。会话按定时器节拍读取最新窗口，空闲时不重绘。
+关闭后会话不再接收数据或参与切页恢复。独立使用 `FrameCoalescer` 时，`take()` 仍会按顺序
+合并自上次读取以来的所有批次。
 
 ```python
 from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
@@ -1254,9 +4113,15 @@ from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
 不补跑隐藏期间的帧。调用方显式启动的动画保留运行状态和进度。`StreamSession.set_active(bool)`
 可单独控制一个流式会话，`close()` 仍负责最终释放。
 
+暂停期间，`ChatConversation` 仍接收 `append_to_message()`、`update_message()`、
+`set_message_info()` 和 `set_message_stats()`。此时可以从 `messages()` 读取最新正文，
+恢复后气泡一次显示累计结果。`finish_message()` 按调用时刻结束计时。
+若宿主显式调用过 `on_ui_deactivated()`，重新显示窗口后还需调用 `on_ui_activated()`。
+数据源的暂停、重试、取消和重新生成由调用方管理。
+
 ### 8.4 RHI 快照与 `gpuDirect` 兼容
 
-既有 option 可以保留 `gpuDirect` 与 `gpuVersion`，流式更新不会丢失这些字段；默认后端由完整 QPainter 快照承载，可选 Canvas 则使用原生绘制命令。**当前不创建旧 VBO / GLSL 管线，该选项本身不是独立加速开关。**
+既有 option 可以保留 `gpuDirect` 与 `gpuVersion`，流式更新不会丢失这些字段；真实窗口默认由直接 Canvas 视口承载，显式 RHI 回退路径使用完整 QPainter 快照。**当前不创建旧 VBO / GLSL 管线，该选项本身不是独立加速开关。**
 
 ```python
 {"type": "line", "name": "信号", "data": ys, "gpuDirect": True}
@@ -1275,15 +4140,15 @@ RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化�
 | Chart `_layout_all` | 约 17.61ms |
 | RHI `updatePaintNode` | 约 0.0866ms |
 
-普通实线的 `RoundJoin` 与整帧快照是默认后端的主要成本。上述数值属于默认快照路径的历史测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**默认路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
+普通实线的 `RoundJoin` 与整帧快照是显式 RHI 快照路径的主要成本。上述数值属于该历史路径的测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**该路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
 
-可选 Canvas 候选已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。普通交互启动器已解决自动化前台与原生指针限制；当前真实 4K 短测约 53.7 FPS、P95 约 30.67ms，仍未达标，正式 5×60 秒结果不能以短测代替。
+默认 Canvas 实现已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。当前双图 Canvas 短测约 62.4 FPS，两个视口 P95 约 18.0–18.5ms、P99 约 30.8–31.2ms，仍因 P95 超过 16.67ms 未达标。该短测不替代 3840×2160、5×60 秒正式结果。
 
 ### 8.6 RHI、缩放与真实验收
 
-Chart 与 Blueprint 默认使用 RHI，不需要 `UIKIT_CHART_BACKEND=quick`，也不存在旧 `UIKIT_CHART_GL` / `UIKIT_BLUEPRINT_GL` 开关。默认原生嵌入使用 `QSG_RENDER_LOOP=basic` 保护 GUI 线程调度，不固定平台图形 API。
+Chart 与 Blueprint 真实窗口默认使用 `QCanvasPainterWidget + QRhi`，不需要 `UIKIT_CHART_BACKEND=quick`，也不存在旧 `UIKIT_CHART_GL` / `UIKIT_BLUEPRINT_GL` 开关。Qt 根据 Windows、Linux 或 macOS 的平台和能力自动选择 Direct3D 11、Vulkan、Metal 或其他可用后端，UIKit 不直接调用 `QQuickWindow.setGraphicsApi(OpenGL)`。显式 `rhi` 后端使用 `QQuickView + Scene Graph` 完整快照，只有该路径使用 `QSG_RENDER_LOOP=basic`。
 
-默认快照路径连续 resize 时可复用旧帧并在停顿约 100ms 后恢复；设置 `UIKIT_RESIZE_PREVIEW=off` 可关闭该预览。可选 Canvas 路径直接更新布局和 GPU 绘制，不使用旧帧拉伸。诊断可设置 `UIKIT_CHART_BACKEND=raster`，但软件参考结果不能作为真实呈现通过证据。设计与门禁见 `docs/superpowers/plans/2026-11-14-scene-graph-chart-design.md`。
+默认 Canvas 路径在 resize 时直接更新布局和绘制，不使用旧帧拉伸。显式 RHI 快照路径连续 resize 时可复用旧帧并在停顿约 100ms 后恢复，设置 `UIKIT_RESIZE_PREVIEW=off` 可关闭该预览。诊断可设置 `UIKIT_CHART_BACKEND=raster`，但软件参考结果不能作为真实呈现通过证据。设计与门禁见 `docs/superpowers/plans/2026-11-14-scene-graph-chart-design.md`。
 
 真实验收脚本位于 `tests/perf/`（仅在 `uniform_test` 分支）：
 
@@ -1291,7 +4156,7 @@ Chart 与 Blueprint 默认使用 RHI，不需要 `UIKIT_CHART_BACKEND=quick`，�
 # 3840×2160 复杂场景：预热 5 秒，5 轮各 60 秒，保存帧提交原始数据
 .venv\Scripts\python.exe tests\perf\run_realtime.py --seconds 60 --rounds 5 --enforce
 
-# 可选 Canvas 候选也执行同一负载、时长与门槛
+# 默认 Canvas 实现也执行同一负载、时长与门槛
 .venv\Scripts\python.exe tests\perf\run_realtime.py --seconds 60 --rounds 5 --backend canvas --tag formal-canvas --enforce
 
 # A–H 隔离：静止、移动、缩放、恢复各 30 秒，并播放低振幅测试音
@@ -1324,22 +4189,52 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 
 启动器自动注销临时计划任务，保存日志、退出码与超时结果。`ExecutionPolicy Bypass` 只用于当前测试进程，不修改系统策略；也不能绕过 PresentMon 自身的权限要求。
 
-这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 `QQuickView.frameSwapped`，Canvas 为 `QRhiWidget.frameSubmitted`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。原生移动优先使用 Win32 `SetCursorPos`，失败时回退绝对 `SendInput`，按键仍由 `SendInput` 注入。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
+这些脚本不会把离屏绘制耗时冒充实际 FPS。窗口矩阵使用真实客户区截图与相应后端的帧提交信号（默认 Canvas 使用 `frameSubmitted`，显式 RHI 使用 `QQuickView.frameSwapped`）；程序几何变化不等于原生鼠标验收，帧提交也不能替代 PresentMon 外部呈现数据。`run_realtime.py` 在 Windows 使用 Win32 前台激活，Linux 和 macOS 使用 Qt 窗口激活并记录 `qt-activation`。原生移动、跨屏和标题栏手势脚本仍使用平台专项输入工具，当前 Windows 实现使用 `SetCursorPos` 和 `SendInput`。普通交互探针已验证真实前台、点击、鼠标移动与恢复；系统跨屏历史完成 5×30 秒功能长测，每轮 120 次往返。当前源码的完整原生窗口长测与帧率验收仍需完成。PresentMon 需要管理员权限或 `Performance Log Users` 用户组，当前启动跟踪返回 `access denied`，没有外部呈现数据；预检脚本不会自动提权。
+
+### 8.7 独立测试墙与 CI
+
+`uniform_test` 提供统一入口，按稳定路径顺序启动 `tests/test_*.py`，每个脚本默认最多运行 300 秒。脚本超时会被终止并记录退出码 124，避免单个 Qt 窗口测试阻塞整个矩阵；`--timeout 0` 可显式关闭超时。该入口不改变测试脚本的独立执行语义，也不收集性能脚本作为单元测试。
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+$env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
+uv sync --locked --no-install-project
+uv run --no-sync python tools/check_qt_lock.py
+uv run --no-sync python tools/run_test_wall.py --platform offscreen --font-dir "$env:QT_QPA_FONTDIR"
+uv run --no-sync python tools/run_test_wall.py --pattern "test_core.py" --json
+```
+
+摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录传给子进程的 Qt 平台和字体目录。
+
+`.github/workflows/test-matrix.yml` 在 Ubuntu 上执行静态审计，并在 Windows、Ubuntu 和 macOS 上运行测试墙。四个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
-类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「蓝图」页（`demo/pages/blueprint.py`），组件契约见 `BP_SPEC.md`。
+类 UE5 Blueprint / ComfyUI 的节点图编辑器：**纯 UI 与交互，不含业务执行逻辑**。扩展性第一——节点类型、引脚类型、菜单、节点体内容全部可注册 / 覆写。完整演示见 Demo「高级组件 → BlueprintCanvas 节点画布」（`demo/pages/blueprint.py`），组件契约见本节及 `InstructionX_UIKit/blueprint/` 的公开 API。Demo 页的“恢复示例图”用于回到六节点流水线，“大图基准”会由 Demo 生成 1000 个节点和 5000 条连线，供宿主观察大图加载、缩放和裁剪行为。生成期间可按“恢复示例图”取消，切页或最小化会暂停进度。此时运行、编辑、保存与撤销暂时停用，恢复或生成完毕后可继续操作。该示例数据只属于 Demo，UIKit 不内置这组数据。
+
+打开 Demo 的「蓝图（节点图）」后，默认显示六个节点。按住节点或分组标题拖动，松手后可一次撤销整组位移。
+标题旁的“撤销”和“重做”按钮会随当前图的编辑历史更新。画布获得焦点时可使用系统标准撤销、重做快捷键，按钮提示会显示本机键位。手势尚未结束时，首次快捷键只取消当前手势。
+
+拖动引脚可以新建连线。按住 **Shift** 从已连接的引脚拖到另一个同方向、类型兼容的引脚即可改接该端。一个引脚共用多条线时，先单击选中其中一条。改接期间保留原线，按 **Esc**、切出窗口、拖至空白或不兼容位置松手都会取消改接。选中连线后可按 **Delete** 删除。
+
+节点加入画布后仍可调用 `node.add_input()` 和 `node.add_output()` 增加引脚，热区与布局会一起更新。同方向 ID 重复时抛出 `ValueError`，输入和输出可以使用相同 ID。
+
+右侧“编辑工具”支持按标题、类型或 ID 循环查找，按 Enter 跳到下一项。窄窗口可以从工具栏展开面板。框选或按住 Ctrl 多选后，可以分组、解组、六向对齐或吸附到可见点阵。按钮使用 `canvas.snap_nodes(canvas.visible_grid_size())`，其中 `visible_grid_size()` 提供跟随缩放变化的场景点距。`snap_nodes()` 的默认固定步长仍为 20。
+按 Esc、切换页面或窗口失焦会取消尚未提交的拖动。右键拖动画布，滚轮缩放，右上角可以收起或展开属性面板。
+在「节点编辑」「命名空间」「代码与接口」之间切换会保留当前编辑视图。示例的节点位置、属性面板与模拟执行均由 Demo 管理。
 
 ### 9.1 核心概念
 
 | 概念 | 类 | 说明 |
 | --- | --- | --- |
-| 图 | `BlueprintGraph` | 节点 / 边容器，`add_edge` 全量校验（方向相反、类型兼容含 `any` 通配、单连接替换、禁止自连 / 重复），信号驱动界面同步 |
+| 图 | `BlueprintGraph` | 节点 / 边容器，`add_edge` 全量校验（方向相反、类型兼容含 `any` 通配、单连接替换、禁止自连 / 重复），支持模型级撤销 / 重做，信号驱动界面同步 |
 | 节点 | `BlueprintNode` | `inputs` / `outputs` 引脚、`properties` 自定义参数、`status`（idle/running/done/error）、`elapsed_ms` 耗时 |
 | 引脚 | `Pin` / `PinDirection` | `data_type` 决定颜色（`PIN_COLORS`：any/int/float/str/image/tensor/exec），输入可设 `multi` 多连接 |
 | 边 | `Edge` | `from_*`（输出端）→ `to_*`（输入端） |
+| 空间索引 | `SpatialIndex` | 固定网格矩形索引，供画布框选和连线磁吸做粗筛 |
+| 分组 | `BlueprintGroup` / `BlueprintGraph` | 保存稳定分组 ID、标题和有序节点 ID，支持撤销、解组与序列化 |
 | 注册表 | `NodeRegistry` / `register_node_type` | 节点类型单例注册表：注册 / 搜索 / 分类 / `create`，键为 `(owner, type_name)`，支持命名空间隔离；`register_pin_type` 扩展引脚配色 |
-| 画布 | `BlueprintCanvas` | 平移 / 缩放 / 框选 / 拖线建边 / 创建与右键菜单 / Delete 删除 / 序列化 |
+| 画布 | `BlueprintCanvas` | 平移 / 缩放 / 框选 / 拖线建边 / 创建与右键菜单 / Delete 删除 / 序列化 / 节点搜索与定位 / 六向对齐 / 网格吸附 |
 | 运行指示 | `ExecutionController` | 经 `canvas.execution()` 取得：仅做 UI 状态展示，**不执行业务逻辑** |
 
 ### 9.2 快速上手（10 行）
@@ -1355,6 +4250,145 @@ b = canvas.add_node_at("resize", QPointF(360, 120))   # 经注册表创建
 graph.add_edge(a.id, "out", b.id, "in")          # 校验通过返回 Edge
 canvas.fit_view()                                # 适应视图
 ```
+
+图模型的编辑历史不依赖画布，可由宿主接入菜单或快捷键：
+
+```python
+graph.can_undo(); graph.can_redo()
+graph.remove_items(node_ids=selected_ids, edge_ids=selected_edge_ids)
+graph.undo(); graph.redo()                       # 返回是否实际执行
+graph.history_changed.connect(
+    lambda can_undo, can_redo: update_actions(can_undo, can_redo))
+graph.clear_history()                             # 保留当前图，清除历史
+```
+
+节点、连线、单连接替换、节点拖动和清空操作均按一次模型操作记录。撤销 / 重做会保留
+节点与边对象身份，并通过原有增删信号同步画布。`BlueprintGraph.from_dict()`
+和 `BlueprintCanvas.from_dict()` 加载完成后自动清空历史，打开文件不会生成撤销项。
+
+`remove_items(*, node_ids=(), edge_ids=())` 合并删除指定节点、显式选中的边和节点关联边。
+重复和未知 ID 会被忽略。没有实际变化时返回 `False`，也不清空重做历史。
+画布上的 Delete、Backspace 和右键「断开所有连线」均只生成一条历史。
+撤销会按原顺序恢复模型、分组成员和两端的关联边，宿主仍可监听逐项增删信号。
+
+节点右键菜单的“重命名”和“属性”通过画布转发节点 ID。宿主决定编辑界面、校验规则
+和属性数据。调用 `graph.rename_node(node_id, title)` 记录一次可撤销的标题变更。
+节点不存在或标题未变时返回 `False`。直接调用 `node.set_title()` 仍可用于无历史更新。
+
+```python
+canvas.node_rename_requested.connect(edit_title)
+canvas.node_properties_requested.connect(show_properties)
+```
+
+主 Demo 中，右键选择“重命名”会展开右侧编辑工具并选中标题。按 Enter 或移开焦点
+提交，Esc 取消。空白标题保留原值。选择“属性”会展开对应节点的表单。
+
+已有连线可通过 `graph.reconnect_edge(edge_id, *, from_node=None, from_pin=None, to_node=None, to_pin=None)` 改接任意一端或两端。未指定的字段保留原值。成功返回原 `Edge` 对象，实际变更时图和画布都会发射 `edge_reconnected(edge)`。画布会更新曲线、引脚颜色、命中区域和路径高亮。连接不存在的端口、重复连线、方向或类型不匹配、自连都会返回 `None`，原图和历史保持不变。改接到已有连线的非 `multi` 输入会替换原线，撤销一次即可恢复两条线。
+
+```python
+# source、target、other 是宿主创建并加入图的节点
+edge = graph.add_edge(source.id, "out", target.id, "in")
+if edge is not None:
+    changed = graph.reconnect_edge(edge.id, to_node=other.id, to_pin="in")
+```
+
+`BlueprintCanvas` 内部维护 `SpatialIndex`。框选和连线磁吸先按场景矩形粗筛，
+再执行完整的节点与引脚几何判断。节点增删、拖动、尺寸变化和视图恢复会同步更新索引。
+
+大图可在确定画布尺寸和视野后调用 `canvas.iter_prepare_view(batch_size=64)`。它返回迭代器，不创建定时器，不改动图数据、选区或撤销记录。每次在 GUI 线程推进一批，返回 `(stage, done, total)`，分别表示阶段、该阶段已处理数和总数。宿主可按自己的时间安排继续、暂停或调用 `close()` 放弃。批量参数需要正整数，布尔值和其他非法值引发 `ValueError`。
+
+- `nodes` 准备视口和预取范围内的原生引脚，直接 Canvas 也会准备节点绘图命令。
+- `edges` 仅在直接 Canvas 存在可批量处理的静止连线时出现。软件和显式 RHI 回退无需这个阶段。
+- 推进至迭代结束即可。图结构变化或画布销毁会提前结束。视野、布局、换肤或端点发生变化时，正常显示会按最新状态重算。未准备的内容仍会照常绘制。
+
+```python
+from PySide6.QtCore import QTimer
+
+# canvas 已放入宿主布局并取得目标尺寸
+canvas.hide()
+canvas.fit_view()
+batches = canvas.iter_prepare_view(batch_size=32)
+timer = QTimer(canvas)
+
+# 在宿主持有的定时器回调中调用，隐藏时由宿主暂停定时器
+def prepare_next():
+    progress = next(batches, None)
+    if progress is None:
+        timer.stop()
+        canvas.show()
+        timer.deleteLater()
+
+timer.timeout.connect(prepare_next)
+timer.start(1)
+```
+
+节点搜索只使用组件维护的节点元数据，不解释宿主业务字段。模型和画布都支持按节点 ID、类型名或标题
+检索，画布还可以把命中的节点居中并选中：
+
+```python
+matches = canvas.search_nodes("推理")
+if matches:
+    canvas.focus_node(matches[0].id)
+```
+
+宿主如果需要按 `properties` 或外部业务数据筛选，应自行读取节点并实现筛选逻辑。
+
+画布支持对当前选中节点或显式 ID 列表做六向几何对齐。`left`、`right`、`top`、`bottom`
+按节点外接矩形边界对齐，`hcenter` 和 `vcenter` 对齐节点组外接矩形的水平或垂直中心。
+每次实际移动会作为一条撤销记录，边、节点属性和选中顺序保持不变：
+
+```python
+canvas.align_nodes("left")
+canvas.align_nodes("hcenter", ["node-a", "node-b"])
+```
+
+网格吸附是显式调用的几何操作，不改变现有拖动行为。它按节点左上角坐标吸附到最近网格，
+可传入网格尺寸和场景原点，默认使用当前选中节点：
+
+```python
+canvas.snap_nodes(20.0)
+canvas.snap_nodes(16.0, ["node-a", "node-b"], origin=QPointF(8, 8))
+```
+
+实际移动会作为一条撤销记录，组件不会读取或修改节点业务属性。
+
+图模型提供节点分组基础能力。一个节点可归属于一个分组，成员顺序由宿主传入的 ID 列表保留，
+创建分组和解组各形成一条撤销记录，分组数据随图序列化：
+
+```python
+group = graph.create_group(["node-a", "node-b"], "预处理", group_id="preprocess")
+graph.group_for_node("node-a")
+graph.ungroup(group.id)
+```
+
+分组只保存结构化的节点元数据，节点位置、边关系和节点 `properties` 由各自 API 维护。
+画布提供同一模型的选择代理和组外接矩形查询：
+
+```python
+canvas.select_nodes(["node-a", "node-b"])
+group = canvas.group_nodes(title="预处理")
+canvas.group_bounds(group.id)
+canvas.ungroup_nodes(group.id)
+canvas.move_group(group.id, QPointF(24, 16))
+```
+
+`select_nodes()` 保留有效节点首次出现的顺序，`additive=True` 会保留原有节点与边。
+每次选区改变后，`selection_changed` 只发出一次最终的节点 ID 列表，回调内可通过
+`selected_edges()` 读取此刻的边。重复设置同一选区或清空空选区不会触发通知。
+
+要根据选区创建属性表单，可让宿主连接 `canvas.selection_settled.connect(update_form)`。
+该信号与 `selection_changed` 一样传入节点 ID 列表。按下节点或分组时先更新选中态，
+松手或取消拖动后才用最终选区通知一次。拖动中删除节点不会把已移除的 ID 交给表单。
+直接 Canvas 在拖动改变选区时优先等落点帧提交，再由事件循环发送通知。被遮挡等
+情况通过单次定时器兜底。等待期间重新选择只通知最新选区，切页回来也不会重放旧选择。
+单击未移动、取消、软件视口和显式 RHI 快照路径仍在手势结束时通知。
+没有待结束的拖动时，程序选择、清空和仅边变化在原通知后立即发送。
+同一选区内只移动节点时请使用 `node_moved`，无需重建属性表单。
+
+未传分组 ID 的 `ungroup_nodes()` 要求当前选择全部属于同一分组。
+画布会在节点和连线下方绘制分组背景、边框与标题，组框随节点几何和主题实时更新。
+`move_group()` 按场景位移整组节点，并把整次移动记录为一条位置撤销项。
+直接拖动组框标题会平移整组节点，并沿用相同的位置历史和边界更新机制。
 
 ### 9.3 注册自定义节点（含 body_builder）
 
@@ -1416,10 +4450,66 @@ canvas = BlueprintCanvas(BlueprintGraph(), owner="plugin_a")
 - 指定 owner 的查询 / 创建（`spec` / `create` / `search` / `categories` / `specs`）范围为「该 owner + 全局命名空间」，该 owner 优先；
 - 同命名空间内重复注册同名类型：引脚定义相同则静默幂等，不同则覆盖并记 WARNING（标准库 `logging`）；
 - `NodeRegistry` 内部键为 `(owner, type_name)`；`NodeSpec.owner` 为信息性字段，`register` 未显式传 owner 时回退取它。
+- `NodeRegistry.clear_owner(owner)` 只清理精确 owner 的节点类型，返回按注册顺序排列的类型名；重复调用幂等，传入 `None` 会拒绝，且不会影响全局类型或其他 owner。已创建节点不会因注册项清理而自动销毁。
 
-完整演示见 Demo「蓝图」页底部「命名空间隔离」小节（`demo/pages/blueprint.py`）。
+完整演示见 Demo「高级组件 → BlueprintCanvas 节点画布」的「命名空间」页签（`demo/pages/blueprint.py`）。
 
-### 9.5 运行指示 API（ComfyUI 式，纯 UI）
+### 9.5 节点视觉贡献契约
+
+`GraphNodeVisualContribution` 描述宿主提供的节点视觉工厂。注册表只管理
+稳定 ID、版本、owner、可见性／启用条件和显式销毁回调，不保存业务数据，也
+不负责插件启停。工厂接收节点模型和由宿主决定的 parent，返回的视觉对象由
+宿主持有。把贡献绑定到节点类型时，在 `register_node_type()` 传入
+`visual_id`，再把同一注册表传给 `BlueprintCanvas`。画布集成路径要求工厂
+返回 QWidget 或 None。返回 None、可见条件为假或工厂异常时，节点回退到
+properties 文本展示。画布创建的实例会在注销、`clear_owner()`、删除节点、
+关闭或销毁控件时执行创建该实例时的销毁回调。重新注册、重新打开画布会按当前
+节点状态创建新实例。`node.changed` 触发时重新判断可见性和启用条件。
+宿主直接调用 `registry.create()` 创建的对象仍由宿主负责，应在注销前调用
+`registry.destroy()`。
+
+```python
+from InstructionX_UIKit.blueprint import (
+    BlueprintCanvas,
+    GraphNodeVisualContribution,
+    GraphNodeVisualRegistry,
+    register_node_type,
+)
+
+registry = GraphNodeVisualRegistry()
+registry.register(GraphNodeVisualContribution(
+    visual_id="preview.card",
+    node_type="preview",
+    title="预览卡片",
+    owner="plugin_a",
+    version="1.0",
+    factory=lambda node, parent: build_preview(node, parent),
+    visible_when=lambda node: bool(node.properties.get("show_preview")),
+    enabled_when=lambda node: node.status != "error",
+    destroy=lambda visual: visual.deleteLater(),
+))
+
+register_node_type(
+    "preview", "预览", "展示", owner="plugin_a",
+    visual_id="preview.card",
+)
+canvas = BlueprintCanvas(
+    graph, owner="plugin_a", visual_registry=registry,
+)
+
+visual = registry.create("preview.card", node, parent)
+if visual is not None:
+    # 宿主在卸载或替换前负责释放自己创建的视觉对象。
+    registry.destroy("preview.card", visual)
+registry.clear_owner("plugin_a")
+```
+
+画布集成已经覆盖 QWidget 软件路径、直接 Canvas 上方的原生节点控件和显式
+RHI 快照。业务内容和节点属性仍由调用方提供，Kit 不读取 Demo 数据、不执行
+工作流，也不依赖宿主插件管理器。示例中的节点数据、视觉文案和工厂逻辑由
+Demo 或宿主程序提供。
+
+### 9.6 运行指示 API（ComfyUI 式，纯 UI）
 
 ```python
 ex = canvas.execution()
@@ -1433,31 +4523,33 @@ ex.reset()                        # 全部回 idle，清耗时与路径
 
 Demo 蓝图页的「运行」按 exec 链拓扑序用 QTimer 逐节点模拟（每节点 200–800ms 随机耗时），「单步」逐节点推进——全部只是状态指示，无业务逻辑。
 
-### 9.6 渲染后端（RHI）
+### 9.7 渲染后端（RHI）
 
-画布默认由 `QQuickView + Scene Graph + RHI` 承载，Qt 自动选择平台图形 API；当前 Windows 实测为 Direct3D 11，不强制 OpenGL。offscreen／minimal 或 RHI 初始化失败时使用同一绘制体的 QWidget 软件视口。
+画布真实窗口默认由 `QCanvasPainterWidget + QRhi` 承载，Qt 自动选择平台图形 API；当前 Windows 实测为 Direct3D 11，不强制 OpenGL。显式 `UIKIT_BLUEPRINT_BACKEND=rhi` 或 Canvas 能力不足时使用 `QQuickView + Scene Graph` 完整快照。offscreen／minimal 使用同一绘制体的 QWidget 软件视口。
 
 GUI 线程按既有顺序生成背景、边、节点与自定义体的最终快照，再通过纹理节点呈现。无可见自定义体（`body_builder`）的节点使用缓存位图；视图手势期间，带体节点也临时切换为冻结位图代理，结束后恢复真实子控件并补偿几何落位。原生容器负责节点、引脚、自定义体的命中、文本输入焦点、Delete、滚轮和菜单路由，不是只显示一张不可交互图片。
 
 旧 `UIKIT_BLUEPRINT_GL`、`QOpenGLWidget`、GL 预热和句柄重建说明均已移除。隐藏和最小化会停止同步，恢复时重新生成最新帧；`clear()` 用透明纹理替换旧内容，避免隐藏或销毁后的残影。真实性能仍须按复杂场景验收，不能仅凭 RHI 名称推断已达到帧率目标。
 
-### 9.7 序列化
+### 9.8 序列化
 
 ```python
 data = canvas.to_dict()      # {"graph": {...}, "view": {"zoom", "offset"}}
 canvas.from_dict(data)       # 重建节点 / 边并还原视图状态
-graph.to_dict()              # 仅数据层：{"nodes": [...], "edges": [...]}
+graph.to_dict()              # 仅数据层：{"schema_version": 1, "nodes": [...], "edges": [...]}
 ```
 
 全部 JSON 友好（`json.dumps` 可直接序列化），含节点位置、引脚、properties 与画布 zoom/offset。
+`BlueprintGraph.from_dict()` 兼容没有版本号的旧图，未来版本会明确拒绝并保留当前图。
+加载画布时先校验节点、引脚、连线、分组和视图坐标，失败会抛出 `ValueError` 并保留原有选区、视图、当前图和撤销记录。旧格式可省略引脚方向，按所在的输入或输出数组推断。空图应提供 `{"nodes": []}`。连线必须引用已有节点上方向和类型兼容的引脚，不能重复或占用同一单连接输入。宿主负责在加载前检查自定义属性的业务约束。
 
-### 9.8 应用场景
+### 9.9 应用场景
 
 节点图天然适合「可视化拼装 + 数据流」类工具：**PyTorch 模块拼装**（把 Conv / Attention / 融合等模块注册为节点类型，properties 承载超参数，图结构导出为构建脚本）、**着色器 / 材质流水线**（纹理输入、滤镜、混合节点，引脚类型映射数据格式）、**AI 流水线编排**（加载→预处理→推理→后处理→落盘，如 Demo 预置图），以及规则引擎、音视频转码链、ETL 流程等。库只负责编辑与状态展示，真正的执行调度由应用层按图拓扑自行实现。
 
 ## 10. 代码编辑器（InstructionX_UIKit.code_editor，仿 VS Code）
 
-纯 PySide6 实现（无 WebView / JavaScript），对齐 VS Code 编辑区体验。契约见 `private_docs/CE_SPEC.md`。
+纯 PySide6 实现（无 WebView / JavaScript），对齐 VS Code 编辑区体验。编辑器契约以本节和 `InstructionX_UIKit/code_editor/` 的公开 API 为准。旧版私有 SPEC 文件不属于发行仓库，也不是运行时依赖。
 
 ### 10.1 快速上手（6 行）
 
@@ -1471,10 +4563,37 @@ editor.cursor_position_changed.connect(lambda ln, col: print(f"行 {ln} 列 {col
 editor.text_edited.connect(lambda: print("内容已修改"))
 ```
 
-内置语言：`python` / `cpp` / `js` / `ts` / `json` / `html` / `css` / `markdown` / `qss` / `plain`。
+内置语言：`python` / `cpp` / `js` / `ts` / `json` / `sql` / `log` / `html` / `css` / `markdown` / `qss` / `plain`。
+
+SQL 文件可直接传入 `set_language("sql")`，或通过 `language_for_file("query.sql")`
+按扩展名识别。语法高亮覆盖常用查询、数据变更、连接、事务、DDL 关键字、类型、
+聚合函数、数字、字符串和单行／块注释。组件只负责编辑和显示，SQL 执行由宿主程序提供。
+
+Log 文件可直接传入 `set_language("log")`，或通过
+`language_for_file("server.log")`按扩展名识别。高亮覆盖时间戳、日志级别、
+键值字段、数字、URL、字符串和注释。日志内容由宿主程序传入，组件不读取或生成业务日志。
 
 > `set_text()` 按「新文档」语义重置断点、诊断、搜索高亮、多选与折叠状态；
 > 切换文件请直接调用它，不要复用旧文档的行级状态。
+
+大文本可由宿主先取到字符串，再调用 `set_text_async(text)`。控件在 Qt 界面线程分批准备文档、
+语法高亮、折叠和括号层级，完成前仍可查看旧文档。控件隐藏或窗口最小化时暂停，恢复显示后继续。
+调用方如果需要立即读取结果，仍可调用同步接口 `set_text(text)`。
+
+```python
+editor.load_finished.connect(lambda: print("文档已载入"))
+editor.load_cancelled.connect(lambda: print("已取消载入"))
+editor.load_failed.connect(lambda message: print("载入失败", message))
+editor.set_text_async(text)
+# editor.is_loading() 包含因隐藏而暂停的任务
+# editor.cancel_load() 返回是否取消了尚未提交的请求
+```
+
+成功时替换底层 `QTextDocument`，重置撤销历史和行级状态。已持有文档或光标的调用方需在
+`load_finished` 后重新从 `text_area()` 获取。再次载入、同步设置文本、编辑旧文档、输入法开始预编辑、
+改变语言服务或制表宽度会取消待处理请求。非字符串输入同步抛出 `TypeError`。
+准备失败发出 `load_failed(str)` 并保留旧文本。语法引擎、自定义回调、长单行、换肤与最终文档切换
+仍有同步工作，分批载入不保证单次耗时上限。
 
 ### 10.2 视图选项
 
@@ -1507,9 +4626,16 @@ editor.language_changed.connect(lambda name: ...)
 `find`(Ctrl+F) / `replace`(Ctrl+H) / `goto_line`(Ctrl+G) / `select_next_occurrence`(Ctrl+D) /
 `trigger_completion`(Ctrl+Space) / `redo`(Ctrl+Y)。
 
-> 多光标取舍：`QPlainTextEdit` 仅支持单一 `QTextCursor`，无法渲染多选区，故以 VS Code
-> 核心多选手势 `Ctrl+D`（选中当前词 → 逐个追加下一个匹配为多选区 → 批量编辑）替代 Alt+Click。
-> `multi_selections()` 可读取当前多选区。
+按住 Alt（macOS 为 Option）单击文本区可在任意可见位置增减插入点。若桌面环境拦截
+Alt 手势，可以从宿主调用 `editor.set_cursors(positions)`。传入相对于文档起点的
+Qt UTF-16 偏移，重复项合并，最后一个作为主光标。空列表退出多光标。越界、拆分
+字符或超过 4096 个不同位置时拒绝整次设置。主 Demo 提供“多光标示例”按钮。
+
+使用 `Ctrl+D` 选中当前词，继续按键逐个添加匹配。首次输入替换选区，继续输入时各光标
+同步前进。可批量输入、换行、Tab、退格、删除、粘贴、复制和剪切。每次批量操作可一次撤销。
+输入法预编辑显示在主光标，普通提交会同步写入全部选区。输入法指定相对替换范围时交由
+主光标原生处理。按 Esc、普通单击或移动主光标退出多选。通过 `multi_selections()` 可读取
+各选区的 Qt UTF-16 起止偏移。相等的起止偏移表示插入点，最后一项是主光标。
 
 ```python
 editor.set_shortcuts_enabled(False)       # 整组禁用（宿主自行接管按键时）
@@ -1528,6 +4654,9 @@ editor.close_find_bar()
 ```
 
 搜索命中全部高亮（当前命中强化）+ 小地图标记；区域优先级：选区 > 诊断 > 搜索当前命中 > 搜索命中 > 选中词 > 括号匹配 > 自定义层 > 语法。
+
+搜索和替换会把匹配位置转换为 Qt 的 UTF-16 偏移，支持包含扩展汉字的文本。
+只读模式允许查找、跳转和复制，同时禁止替换、缩进写入和补全写入。
 
 ### 10.5 诊断、断点与折叠
 
@@ -1594,6 +4723,38 @@ editor.set_hover_provider(hover)           # 延迟约 300ms
 
 ### 10.7 语言注册表与语法色板
 
+宿主可以在应用主线程安装一组语言服务。高亮工厂接收文档，补全接收前缀、行、列和语言名，悬停接收行与列。两个回调中的行列从 1 开始，列按 Qt 的 UTF-16 单位计数。
+
+```python
+from InstructionX_UIKit.code_editor import (
+    CodeEditor, HighlightEngine, HighlightRule, LanguageProvider,
+    language_for_file, language_provider_for, register_language_provider,
+    unregister_language_provider,
+)
+
+def highlight(document):
+    return HighlightEngine(document, "rules", [HighlightRule(r"\bwhen\b", "keyword")])
+
+def complete(prefix, line, column, language):
+    return [{"label": "when", "insert": "when "}] if "when".startswith(prefix) else []
+
+services = LanguageProvider(
+    "rules", extensions=(".rule", "rule.txt"), engine_factory=highlight,
+    completion=complete, hover=lambda line, column: f"第 {line} 行，第 {column} 列",
+)
+register_language_provider(services)
+editor = CodeEditor()
+editor.set_language(language_for_file("example.rule.txt"))
+assert editor.hover_provider() is language_provider_for("rules").hover
+
+# 在宿主卸载扩展时调用
+unregister_language_provider("rules")
+```
+
+每个语言名只接受一组扩展，重复安装抛出 `ValueError`。可为内置语言补充服务，未填的字段沿用已有高亮与补全。扩展名不区分大小写，优先匹配最长后缀，同后缀优先选后安装的扩展。卸载时已有编辑器会关闭旧提示、更新高亮并保留文本与撤销记录。宿主负责扩展的注册和卸载，回调中引用的宿主对象应在卸载之后再释放。
+
+实例设置的补全和悬停优先。模块级 `register_completion` 优先于整组服务的补全，最后使用内置候选。独立的高亮注册和查询方式仍可使用。
+
 ```python
 from InstructionX_UIKit.code_editor import (
     register_language, language_for_file, registered_languages,
@@ -1639,7 +4800,109 @@ diff.revert_hunk(0); diff.hunk_reverted.connect(lambda index: ...)
 replace 行左侧 danger 底 / 右侧 success 底（VS Code 风格）；内联模式删除行前缀 `-`、
 插入行前缀 `+`，前缀列自绘。
 
-### 10.9 扩展绘制钩子
+若需要在大文本对比过程中继续操作界面，可调用 `set_documents_async()`。
+参数顺序与 `set_documents()` 相同，旧结果保留到并排、内联两种视图都已就绪。
+
+```python
+diff.load_finished.connect(lambda: print("差异块数", diff.hunk_count()))
+diff.load_cancelled.connect(lambda: print("已取消对比"))
+diff.load_failed.connect(lambda message: print("准备失败", message))
+diff.set_documents_async(old_text, new_text, language="plain")
+# diff.is_loading() 查询待处理状态，diff.cancel_load() 取消本次对比
+```
+
+控件隐藏或窗口最小化时暂停，重新显示后继续。重新提交对比、调用同步接口或有效回滚会取消待处理请求。
+空字符串是合法文档。分批接口要求文档、语言和标题均为字符串，类型错误同步抛出 `TypeError`。
+语言服务在准备时改变可能导致载入失败，可在服务就绪后重试。只读子编辑器在成功后更换底层文档，
+需要读取最新内容时监听 `DiffEditor.load_finished`。高密度差异、超长单行、语言高亮和三栏切换仍需实测。
+回滚更新组件内的新文档，宿主可通过 `hunk_reverted` 读取 `new_text()` 并决定如何保存。
+
+### 10.9 JsonEditor JSON 编辑器
+
+`JsonEditor` 复用 `CodeEditor` 的 JSON 高亮，提供 JSON 值格式化、文本校验和
+解析。值与文本都由宿主传入，组件不读取文件、不访问网络，也不解释业务字段。
+
+```python
+from InstructionX_UIKit.code_editor import JsonEditor
+
+editor = JsonEditor({"enabled": True, "items": [1, 2]}, indent=2)
+editor.validation_changed.connect(lambda valid, message: print(valid, message))
+editor.json_changed.connect(lambda value: print("JSON 已通过校验", value))
+editor.set_text('{"enabled": false}')
+value = editor.json_value()
+```
+
+非法文本会保留在编辑器内，`validate()` 返回 `False`，`last_error()` 提供错误
+消息，宿主可以在用户继续编辑后再次校验。
+
+### 10.10 MarkdownEditor 源码与预览
+
+`MarkdownEditor` 是 Markdown 的纯编辑组件，源码区复用 `CodeEditor`，预览区
+复用 `MarkdownView`。文本由宿主通过 API 提供，组件不读取或保存文件，也不处理
+文档业务状态。显示模式支持 `source`、`preview` 和 `split`。
+
+```python
+from InstructionX_UIKit.code_editor import MarkdownEditor
+
+editor = MarkdownEditor("# 标题\n\n正文", mode="split")
+editor.markdown_changed.connect(lambda text: print("Markdown 已修改", text))
+editor.set_mode("preview")
+editor.set_readonly(True)
+```
+
+`source_editor()` 和 `preview()` 可分别访问内部编辑器与预览视图，`markdown()`
+返回当前源码快照。预览仍支持 `MarkdownView` 的公式、Mermaid 和主题联动。
+仅显示源码时，或编辑器处于尚未打开的隐藏页面时，修改文本不会创建预览或提交新的公式与图表渲染。
+第一次显示预览或分栏时才创建预览控件。显式调用 `preview()` 也会创建并同步最新文本，且保留当前显示模式。
+已创建的预览会复用，切回源码后多次输入只在重新显示预览时统一更新一次。
+普通 Markdown 不启动公式渲染进程。首次显示公式后，UIKit 才按需启动一个本地 Python 进程，复用它串行渲染公式。进程通过标准输入输出传递参数和 PNG，退出应用时自动关闭。单条公式失败会保留源码，后续公式仍可渲染。冻结打包或嵌入式宿主缺少独立 Python 入口时，UIKit 改在界面事件循环中每次处理一条公式。此时首次加载 matplotlib 或渲染复杂公式可能短暂阻塞界面。
+Mermaid 渲染服务也在文档第一次包含闭合图表代码块时连接。
+
+### 10.11 LogViewer 增量日志视图
+
+`LogViewer` 是只读的有界日志组件。日志行由宿主传入，组件不读取文件、不连接
+日志服务，也不解析业务字段。`append_lines()` 适合批量接收实时日志，超过
+`max_lines` 时只保留最新内容。
+
+```python
+from InstructionX_UIKit.components import LogViewer
+
+viewer = LogViewer(max_lines=5000)
+viewer.line_appended.connect(lambda line: print("已显示", line))
+viewer.append_lines(["[INFO] 工作区已启动", "[WARN] 配置缺少可选字段"])
+viewer.set_max_lines(2000)
+viewer.set_filter_text("warn")       # 只显示匹配文本的日志块
+viewer.set_auto_scroll(False)         # 由宿主控制是否跟随最新日志
+viewer.clear_log()
+```
+
+`line_count()` 返回当前行数，`lines_trimmed` 报告一次批量裁剪的旧行数量。
+过滤只影响显示，不修改宿主传入的原始日志行；过滤文本大小写不敏感，传入空文本会恢复全部显示。
+该组件可以直接嵌入 `BottomPanel`，底部面板标题和日志数据仍由 Demo 或宿主应用
+负责。
+
+### 10.12 TaskPanel 宿主驱动任务面板
+
+`TaskPanel` 只展示宿主传入的任务快照。它不启动任务、不执行调度、不读取服务，
+并通过 `max_tasks` 限制内存中的任务条目数量。
+
+```python
+from InstructionX_UIKit.components import TaskItem, TaskPanel
+
+tasks = TaskPanel([
+    TaskItem("build", "构建示例", "running", 35, "正在处理"),
+])
+tasks.set_status_labels({"running": "进行中", "success": "已完成", "pending": "等待中"})
+tasks.update_task("build", progress=100, status="success", detail="已完成")
+tasks.upsert_task(TaskItem("lint", "检查代码", "pending"))
+```
+
+`TaskItem.status` 支持 `pending`、`running`、`success`、`error` 和 `canceled`。
+`set_status_labels(mapping)` 同步更新已有行和后续新增行，未覆盖的状态显示原始值。
+`status_labels()` 返回映射副本，传入 `None` 可清除自定义文案。切换文案不会更改任务或发出任务变更信号。
+任务数据、更新时机和业务动作由 Demo 或宿主程序负责，组件只发出新增、变更和移除信号。
+
+### 10.13 扩展绘制钩子
 
 ```python
 editor.set_paint_hook(lambda painter, text_area: ...)        # 文本区叠加绘制
@@ -1647,7 +4910,7 @@ editor.set_line_label_provider(lambda line: "覆盖 12x")       # gutter 附加�
 editor.set_line_marker_provider(lambda line: "coverage")     # gutter 标记图标
 ```
 
-### 10.10 主题与嵌入
+### 10.14 主题与嵌入
 
 `CodeEditor` / `DiffEditor` 的全部界面颜色经 `T()` 令牌读取并连接 `theme_changed`
 （语法 token 色板除外，见 10.7），`ThemeManager.instance().set_mode("dark")` 后自动换肤；
@@ -1692,21 +4955,14 @@ self._anim = QPropertyAnimation(w, b"pos", self)   # 给 parent 或存成员变�
 self._anim.start()
 ```
 
-**Q4：slide_in / bounce / float_loop 等位移动画被「弹回」原位？**
-`pos` / `geometry` 动画作用于「被布局管理的控件」时，下一次布局刷新会把位置重置回布局计算值。处理方式：
+**Q4：布局会把 slide_in、bounce、float_loop 等动画弹回原位吗？**
+这些预设会为布局内的组件保留原来的位置，再在透明叠加层上绘制快照。若位移或光晕超出父容器的边界，请在容器内为动效留出空间。手动对布局中的组件执行 `pos` 或 `geometry` 动画时，布局刷新仍可能重置位置。
 
-- 对无布局（绝对定位）的控件使用位移动画；
-- 或在动画播放期间暂时移除布局约束；
-- 优先选用不依赖 `pos` 的预设：`fade_in`、`zoom_in`、`spring_pop`、`blur_in`、`mask_reveal`（基于图形效果或遮罩，布局中安全）。
-
-**Q5：阴影 / 模糊 / 缩放动画互相覆盖？**
-一个 QWidget 同时只能挂载一个 `QGraphicsEffect`：`apply_shadow()`、`blur_in()`、`zoom_in()`（内部 `_TransformEffect`）、`pulse_glow()` 会互相替换。需要「阴影 + 缩放」组合时，把阴影挂到父容器，缩放作用于内部子控件。
+**Q5：已经有静态投影的控件能播放辉光或缩放吗？**
+可以。`pulse_glow()`、`hover_lift()`、`blur_in()` 和 `zoom_in()` 取控件自身的快照，动画期间使用预设的视觉效果，结束后保留原有静态投影。每个 QWidget 只能安装一个 `QGraphicsEffect`，需要自行叠加其他 Qt 效果时，可分别挂在父容器和子控件上。
 
 **Q6：主题切换后哪些东西需要手动处理？**
-QSS 控件与组件库自绘控件全部自动跟随。仅以下两种情况需手动：
-
-- 你自己 `apply_shadow()` 过的控件：阴影颜色来自生成时刻的令牌，切换后重新调用一次 `apply_shadow(widget, level)`；
-- 你自己缓存过 `T()` 返回值的代码：改为在 `paintEvent` / 槽函数中实时取，或连接 `theme_changed` 信号更新。
+QSS 控件、组件库自绘控件和 `apply_shadow()` 安装的静态投影会自动跟随主题。修改或重置对应的 `shadow.*` 令牌时，已有投影也会立即更新。若调用方自行缓存了 `T()` 返回值，可在 `paintEvent` 中重新读取，或连接 `theme_changed` 信号更新缓存。
 
 **Q7：Notification / Message / Popconfirm 的 anchor 传什么？**
 传依附的窗口级控件（通常是主窗口 `self`），用于定位弹层；它们是非阻塞的，静态方法调用即显示并返回实例，可继续连接信号或 `dismiss()`。

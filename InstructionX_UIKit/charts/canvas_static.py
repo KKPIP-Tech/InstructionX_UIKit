@@ -3,7 +3,7 @@
 
 import math
 
-from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
+from PySide6.QtCanvasPainter import QCanvasBoxShadow, QCanvasPainter, QCanvasPath
 from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor, QFontMetricsF, QTransform
 
@@ -13,12 +13,11 @@ from .axes import (
     GridCoord,
     PolarCoord,
     SingleAxisCoord,
-    _MONTH_LABELS,
-    _WEEKDAY_LABELS,
     _label_step,
     chart_font,
     format_value,
 )
+from .canvas_labels import paint_label
 from .canvas_paths import path_from_qpainter
 
 __all__ = ["CanvasStaticScene", "build_static_scene", "static_scene_key"]
@@ -28,6 +27,7 @@ class CanvasStaticScene:
     def __init__(self, commands, key):
         self.commands = tuple(commands)
         self.key = key
+        self.stroke_groups = None
 
     def draw(self, painter):
         painter.resetClipping()
@@ -50,13 +50,22 @@ class CanvasStaticScene:
                     _kind, path, color = command
                     painter.setFillStyle(color)
                     painter.fill(path)
+                elif kind == "fill_run":
+                    _kind, paths, color = command
+                    painter.setFillStyle(color)
+                    for path in paths:
+                        painter.fill(path)
                 elif kind == "stroke_pen":
                     _kind, path, color, width, cap, join = command
                     painter.setStrokeStyle(color)
                     painter.setLineWidth(width)
                     painter.setLineCap(cap)
                     painter.setLineJoin(join)
-                    painter.stroke(path)
+                    group = self.stroke_groups.get(id(path)) if self.stroke_groups else None
+                    if group is None:
+                        painter.stroke(path)
+                    else:
+                        group.draw(painter, width)
                 elif kind == "fill_circle":
                     _kind, rect, color = command
                     painter.setFillStyle(color)
@@ -78,9 +87,11 @@ class CanvasStaticScene:
                     painter.beginPath()
                     painter.roundRect(rect, radius)
                     painter.fill()
+                elif kind == "box_shadow":
+                    painter.drawBoxShadow(command[1])
                 elif kind == "gradient_path":
                     _kind, rect, path, gradient, border_color, width = command
-                    painter.setFillStyle(gradient)
+                    painter.setFillStyle(gradient.build())
                     painter.setStrokeStyle(border_color)
                     painter.setLineWidth(width)
                     painter.fill(path)
@@ -100,11 +111,15 @@ class CanvasStaticScene:
                     painter.scale(sx, sy)
                 elif kind == "text":
                     _kind, text, rect, font, color, align, baseline = command
+                    paint_label(painter, text, rect, font, color, align, baseline)
+                elif kind == "text_run":
+                    _kind, labels, font, color, align, baseline = command
                     painter.setFont(font)
                     painter.setFillStyle(color)
                     painter.setTextAlign(align)
                     painter.setTextBaseline(baseline)
-                    painter.fillText(text, rect)
+                    for label, bounds in labels:
+                        painter.fillText(label, bounds)
                 elif kind == "grid_pattern":
                     _kind, rect, path, ox, oy, step, color = command
                     renderer = getattr(self, "grid_renderer", None)
@@ -119,11 +134,26 @@ class CanvasStaticScene:
 
 def static_scene_key(chart):
     return (
-        chart._static_layer_key(), chart._opt_version,
+        chart._static_layer_key(),
         repr(chart.title.opt), repr(chart.legend.opt),
         tuple((renderer.name, renderer.visible, renderer.color().getRgb())
               for renderer in chart.series_renderers),
     )
+
+
+def _box_shadow(commands, rect, radius, spec):
+    """一次原生绘制完成整块柔影，避免相邻描边的暗纹和空隙。"""
+    blur, offset, color = spec
+    if not color[3]:
+        return
+    # Qt 6.11 和 6.12 都支持从矩形构造，再分别设置阴影属性。
+    shadow = QCanvasBoxShadow(rect.translated(*offset))
+    shadow.setRadius(radius)
+    # Canvas 的 blur 表示滤波宽度，软件路径使用卷积支撑半径。
+    # 对齐两者直边从峰值到透明的衰减范围。
+    shadow.setBlur(blur * 0.75)
+    shadow.setColor(QColor(*color))
+    commands.append(("box_shadow", shadow))
 
 
 def _line(commands, start, end, color, width=1.0):
@@ -145,8 +175,7 @@ def _grid(commands, coord):
     text_color = QColor(T("color.text.secondary"))
     name_color = QColor(T("color.text.tertiary"))
     plot, rect = coord.plot, coord.rect
-    for tick in coord.y_axis.ticks():
-        py = coord.y_axis.map(tick, plot.bottom(), plot.top())
+    for tick, py in coord._y_ticks():
         _line(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), grid_color)
         _text(commands, format_value(tick),
               QRectF(rect.left(), py - fm.height() / 2,
@@ -231,7 +260,7 @@ def _single_axis(commands, coord):
         px = coord.axis.map(tick, coord.plot.left(), coord.plot.right())
         _line(commands, QPointF(px, coord.line_y - 4), QPointF(px, coord.line_y + 4),
               grid_color)
-        _text(commands, format_value(tick), QRectF(px - 40, coord.line_y + 6, 80, fm.height()),
+        _text(commands, format_value(tick), QRectF(px - 40, coord.label_y, 80, fm.height()),
               font, text_color, QCanvasPainter.TextAlign.Center,
               QCanvasPainter.TextBaseline.Top)
     if coord.axis.name:
@@ -298,24 +327,9 @@ def _calendar(commands, coord):
     color = QColor(T("color.text.tertiary"))
     font = chart_font(T("font.xs"))
     fm = QFontMetricsF(font)
-    for row, label in _WEEKDAY_LABELS.items():
-        y = coord._origin.y() + row * coord._cell
-        _text(commands, label,
-              QRectF(coord.rect.left(), y,
-                     max(8.0, coord._origin.x() - coord.rect.left() - 4), coord._cell),
-              font, color, QCanvasPainter.TextAlign.Right, QCanvasPainter.TextBaseline.Middle)
-    label_y = coord._origin.y() - fm.height() - 2
-    first = coord._first_monday()
-    last_col = -1
-    for day in coord._month_dates():
-        anchor = day if day >= coord.start else coord.start
-        col = (anchor - first).days // 7
-        if col == last_col:
-            continue
-        last_col = col
-        x = coord._origin.x() + col * coord._cell
-        _text(commands, _MONTH_LABELS[day.month - 1], QRectF(x, label_y, 40, fm.height()),
-              font, color, QCanvasPainter.TextAlign.Left, QCanvasPainter.TextBaseline.Middle)
+    for label, box, right in coord._axis_labels(fm):
+        align = QCanvasPainter.TextAlign.Right if right else QCanvasPainter.TextAlign.Left
+        _text(commands, label, box, font, color, align, QCanvasPainter.TextBaseline.Middle)
 
 
 def build_static_scene(chart):

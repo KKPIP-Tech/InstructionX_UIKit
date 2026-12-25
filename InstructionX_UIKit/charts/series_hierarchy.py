@@ -21,7 +21,7 @@
 import math
 import random
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -30,13 +30,13 @@ from PySide6.QtGui import (
     QPen,
     QPolygonF,
 )
-from PySide6.QtWidgets import QApplication
 
+from ..i18n import tr
 from ..theme import T
-from ._utils import ON_FILL_WHITE, annular_sector, clamp as _clamp, \
-    dist_point_segment, draw_arc, to_float as _to_float, with_alpha
+from ._utils import ON_FILL_WHITE, annular_sector, arc_points, clamp as _clamp, \
+    dist_point_segment, to_float as _to_float, with_alpha
 from .axes import chart_font, format_value
-from .core import SeriesRenderer, register_series
+from .core import _AnimatedSeries, SeriesRenderer, register_series
 
 __all__ = [
     "PieSeriesRenderer",
@@ -86,6 +86,22 @@ def _text_color(key="color.text.primary"):
 
 def _label_font(px=None):
     return chart_font(px if px else T("font.xs"))
+
+
+def _share(chart, value, total):
+    return tr(chart, "chart.percent", value=format_value(round(value / total * 100, 1)))
+
+
+def _pie_label(chart, name, percent):
+    return tr(chart, "chart.pie_label", name=name, percent=percent) if name else percent
+
+
+def _funnel_label(chart, name, value):
+    return tr(chart, "chart.funnel_label", name=name, value=value)
+
+
+def _funnel_share(chart, value, percent):
+    return tr(chart, "chart.funnel_share", value=value, percent=percent)
 
 
 def _series_palette_color(chart, index):
@@ -280,8 +296,7 @@ class PieSeriesRenderer(SeriesRenderer):
             if span < 4.0:
                 continue  # 扇区过小省略标签
             mid = sec["a0"] + span / 2
-            name = sec["name"] or format_value(sec["value"])
-            pct = format_value(round(sec["value"] / total * 100, 1)) + "%"
+            pct = _share(self.chart, sec["value"], total)
             if pos == "inside":
                 r = (sec["r0"] + sec["r1"]) / 2
                 pt = self._pt(mid, r)
@@ -298,7 +313,7 @@ class PieSeriesRenderer(SeriesRenderer):
                 p.drawLine(pt1, pt2)
                 p.drawLine(pt2, pt3)
                 p.setPen(c_text)
-                text = f"{name} {pct}" if sec["name"] else pct
+                text = _pie_label(self.chart, sec["name"], pct)
                 tw = fm.horizontalAdvance(text)
                 if right_side:
                     tr = QRectF(pt3.x() + 3, pt3.y() - fm.height() / 2,
@@ -604,10 +619,12 @@ class GaugeSeriesRenderer(SeriesRenderer):
         rect = QRectF(self._center.x() - r, self._center.y() - r, 2 * r, 2 * r)
         pen = QPen(color, width)
         pen.setCapStyle(Qt.FlatCap)
+        pen.setJoinStyle(Qt.MiterJoin)
         p.setBrush(Qt.NoBrush)
-        # draw_arc 走折线：Qt 的 drawArc 在离屏光栅下会丢段，
-        # 仪表盘的长弧会缺一截（见 InstructionX_UIKit/_draw.py 模块 docstring）
-        draw_arc(p, rect, -a_lo, a_lo - a_hi, pen)
+        p.setPen(pen)
+        # 每个色段只在两端使用平头。逐条画弦会在粗弧外侧留下透明接缝。
+        points = arc_points(rect, -a_lo, a_lo - a_hi)
+        p.drawPolyline(QPolygonF([QPointF(x, y) for x, y in points]))
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         p.save()
@@ -829,7 +846,7 @@ class FunnelSeriesRenderer(SeriesRenderer):
             name = layer["name"] or format_value(layer["value"])
             value_text = format_value(layer["value"])
             if inside:
-                text = f"{name} {value_text}"
+                text = _funnel_label(self.chart, name, value_text)
                 p.setPen(QColor(ON_FILL_WHITE))
                 p.drawText(QRectF(layer["left"], layer["cy"] - fm.height() / 2,
                                   layer["right"] - layer["left"], fm.height()),
@@ -839,12 +856,12 @@ class FunnelSeriesRenderer(SeriesRenderer):
                 p.drawText(QRectF(0, layer["cy"] - fm.height() / 2,
                                   layer["left"] - 8, fm.height()),
                            Qt.AlignRight | Qt.AlignVCenter, name)
-                pct = format_value(round(layer["value"] / total * 100, 1)) + "%"
+                pct = _share(self.chart, layer["value"], total)
                 p.drawText(QRectF(layer["right"] + 8,
                                   layer["cy"] - fm.height() / 2,
                                   110, fm.height()),
                            Qt.AlignLeft | Qt.AlignVCenter,
-                           f"{value_text} ({pct})")
+                           _funnel_share(self.chart, value_text, pct))
         p.restore()
 
     def hit_test(self, pos: QPointF):
@@ -879,47 +896,42 @@ class _HNode:
         self.y = 0.0
 
 
+def _hierarchy_node(item, depth):
+    if not isinstance(item, dict):
+        return None
+    node = _HNode(str(item.get("name") or ""), 0.0, depth)
+    raw = item.get("value")
+    for child in item.get("children") or []:
+        c = _hierarchy_node(child, depth + 1)
+        if c is not None:
+            node.children.append(c)
+    node.value = max(0.0, _to_float(raw, 0.0)) if raw is not None else 0
+    if node.value <= 0 and node.children:
+        node.value = sum(c.value for c in node.children)
+    return node
+
+
 def _build_hierarchy(data):
     """[{"name","value","children"}] → [_HNode] 根列表；value 自动累计子级。"""
     roots = []
-
-    def build(item, depth):
-        if not isinstance(item, dict):
-            return None
-        node = _HNode(str(item.get("name") or ""), 0.0, depth)
-        raw = item.get("value")
-        own = _to_float(raw, 0.0) if raw is not None else 0.0
-        for child in item.get("children") or []:
-            c = build(child, depth + 1)
-            if c is not None:
-                node.children.append(c)
-        node.value = max(0.0, own) if raw is not None else \
-            sum(c.value for c in node.children)
-        if raw is not None and node.children:
-            node.value = max(0.0, own)
-        if node.value <= 0 and node.children:
-            node.value = sum(c.value for c in node.children)
-        return node
-
     for item in data or []:
-        node = build(item, 0)
+        node = _hierarchy_node(item, 0)
         if node is not None:
             roots.append(node)
     return roots
 
 
+def _color_branch(node, color):
+    node.color = color
+    lighter = color.lighter(115)
+    for child in node.children:
+        _color_branch(child, lighter)
+
+
 def _assign_branch_colors(chart, roots):
     """顶层分支取调色板色；子级同色相逐级递减明度。"""
     for i, root in enumerate(roots):
-        base = _series_palette_color(chart, i)
-
-        def rec(node, color, depth):
-            node.color = color
-            lighter = color.lighter(115)
-            for c in node.children:
-                rec(c, lighter, depth + 1)
-
-        rec(root, base, 0)
+        _color_branch(root, _series_palette_color(chart, i))
 
 
 # ---------------------------------------------------------------------------
@@ -968,13 +980,13 @@ class SunburstSeriesRenderer(SeriesRenderer):
             span = root.value / total * 360.0
             self._assign_angles(root, acc, acc + span, 0)
             acc += span
-        # 收集全部节点
-        def collect(node):
-            self._nodes.append(node)
-            for c in node.children:
-                collect(c)
         for root in self._roots:
-            collect(root)
+            self._collect_nodes(root)
+
+    def _collect_nodes(self, node):
+        self._nodes.append(node)
+        for child in node.children:
+            self._collect_nodes(child)
 
     def _depth_of(self, node):
         if not node.children:
@@ -1160,37 +1172,33 @@ class TreemapSeriesRenderer(SeriesRenderer):
         super().__init__(chart, opt)
         self._nodes = []  # 所有可见节点（父先子后，绘制时子覆盖父）
         self._crumb = ""
-        self._crumb_y = 2.0
+        self._crumb_rect = QRectF()
 
     def layout(self, rect: QRectF) -> None:
         self._nodes = []
+        self._crumb = ""
+        self._crumb_rect = QRectF()
         roots = _build_hierarchy(self.data())
         if not roots:
-            self._crumb = ""
             return
         _assign_branch_colors(self.chart, roots)
         crumb_opt = dict(self.opt.get("breadcrumb") or {})
-        top_pad = 20.0 if bool(crumb_opt.get("show", False)) else 0.0
+        top_pad = 0.0
+        if crumb_opt.get("show", False):
+            font = _label_font(dict(self.opt.get("label") or {}).get("fontSize"))
+            fm = QFontMetricsF(font)
+            separator = str(crumb_opt.get("separator", tr(self.chart, "chart.breadcrumb")))
+            path = separator.join(r.name for r in roots if r.name)
+            width = max(0.0, rect.width() - 12)
+            if rect.height() >= fm.height() + 12:
+                self._crumb = fm.elidedText(path, Qt.ElideRight, width)
+            if self._crumb:
+                self._crumb_rect = QRectF(rect.left() + 6, rect.top() + 2, width, fm.height() + 2)
+                top_pad = max(20.0, fm.height() + 4)
         area = QRectF(rect.left() + 2, rect.top() + top_pad + 2,
                       max(4.0, rect.width() - 4),
                       max(4.0, rect.height() - top_pad - 4))
-        self._crumb = " / ".join(r.name for r in roots if r.name)
-        self._crumb_y = rect.top() + 2  # 内容区顶部（避开 title 条带）
         gap = _clamp(_to_float(self.opt.get("gapWidth"), 1.0), 0.0, 8.0)
-
-        def lay(node, r):
-            node.rect = r
-            self._nodes.append(node)  # 父先子后，绘制顺序正确（子覆盖父）
-            if not node.children or r.width() < 10 or r.height() < 10:
-                return
-            inner = QRectF(r).adjusted(1, 1, -1, -1)
-            items = [(id(c), c.value) for c in node.children]
-            rects = _squarify(items, inner)
-            for c in node.children:
-                cr = rects.get(id(c))
-                if cr is None:
-                    continue
-                lay(c, cr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2))
 
         items = [(id(r_), r_.value) for r_ in roots]
         rects = _squarify(items, area)
@@ -1198,7 +1206,21 @@ class TreemapSeriesRenderer(SeriesRenderer):
             rr = rects.get(id(root))
             if rr is None:
                 continue
-            lay(root, rr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2))
+            self._layout_branch(root, rr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2), gap)
+
+    def _layout_branch(self, node, r, gap):
+        node.rect = r
+        self._nodes.append(node)  # 父先子后，绘制顺序正确（子覆盖父）
+        if not node.children or r.width() < 10 or r.height() < 10:
+            return
+        inner = QRectF(r).adjusted(1, 1, -1, -1)
+        items = [(id(c), c.value) for c in node.children]
+        rects = _squarify(items, inner)
+        for c in node.children:
+            cr = rects.get(id(c))
+            if cr is None:
+                continue
+            self._layout_branch(c, cr.adjusted(gap / 2, gap / 2, -gap / 2, -gap / 2), gap)
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._nodes:
@@ -1221,7 +1243,7 @@ class TreemapSeriesRenderer(SeriesRenderer):
             p.drawRect(r)
             if not label_show or not node.name:
                 continue
-            if r.width() < fm.horizontalAdvance(node.name) * 0.9 \
+            if r.width() - 6 < fm.horizontalAdvance(node.name) \
                     or r.height() < fm.height() + 2:
                 continue  # 矩形过小省略标签
             p.setPen(QColor(ON_FILL_WHITE) if node.depth == 0
@@ -1233,10 +1255,7 @@ class TreemapSeriesRenderer(SeriesRenderer):
         if self._crumb:
             p.setFont(font)
             p.setPen(_text_color("color.text.secondary"))
-            p.drawText(QRectF(6, self._crumb_y,
-                              max(20.0, self.chart.width() - 12),
-                              fm.height() + 2),
-                       Qt.AlignLeft | Qt.AlignVCenter, self._crumb)
+            p.drawText(self._crumb_rect, Qt.AlignLeft | Qt.AlignVCenter, self._crumb)
         p.restore()
 
     def hit_test(self, pos: QPointF):
@@ -1271,66 +1290,119 @@ class TreeSeriesRenderer(SeriesRenderer):
         super().__init__(chart, opt)
         self._nodes = []   # [(node, QPointF)]
         self._edges = []   # [(QPointF parent, QPointF child)]
+        self._labels = []
 
     def layout(self, rect: QRectF) -> None:
         self._nodes = []
         self._edges = []
+        self._labels = []
         roots = _build_hierarchy(self.data())
         if not roots:
             return
         _assign_branch_colors(self.chart, roots)
-        # 逻辑布局：x = 深度，y = 叶子序号（内部节点取子级均值）
-        leaf_counter = [0]
 
-        def place(node, depth):
-            node.x = float(depth)
-            if not node.children:
-                node.y = float(leaf_counter[0])
-                leaf_counter[0] += 1
-            else:
-                for c in node.children:
-                    place(c, depth + 1)
-                node.y = sum(c.y for c in node.children) / len(node.children)
-
-        for root in roots:
-            place(root, 0)
-        max_depth = 0
-        leaf_total = max(1, leaf_counter[0])
-
-        def walk(node):
-            nonlocal max_depth
-            max_depth = max(max_depth, int(node.x))
-            for c in node.children:
-                walk(c)
-        for root in roots:
-            walk(root)
         orient = str(self.opt.get("orient") or "LR").upper()
-        pad = 36.0
-        span_x = max(1, max_depth)
-        span_y = max(1, leaf_total - 1)
-        usable_w = max(10.0, rect.width() - pad * 2)
-        usable_h = max(10.0, rect.height() - pad * 2)
+        label = dict(self.opt.get("label") or {})
+        show = bool(label.get("show", True))
+        self._label_font = _label_font(label.get("fontSize"))
+        fm = QFontMetricsF(self._label_font)
+        inset = 4.0
+        gap = _to_float(self.opt.get("symbolSize"), 8.0) / 2 + inset
+        bounds = rect.adjusted(inset, inset, -inset, -inset)
+        if bounds.isEmpty():
+            return
+        max_depth = leaf_total = 0
+        branch_width = leaf_width = 0.0
+
+        def measure(node):
+            nonlocal max_depth, leaf_total, branch_width, leaf_width
+            max_depth = max(max_depth, node.depth)
+            # 横坐标取深度，纵坐标取叶子序号，内部节点取子级均值。
+            node.x = float(node.depth)
+            if node.children:
+                for child in node.children:
+                    measure(child)
+                node.y = sum(c.y for c in node.children) / len(node.children)
+            else:
+                node.y = float(leaf_total)
+                leaf_total += 1
+            if show and node.name:
+                width = fm.horizontalAdvance(node.name) + inset
+                if node.children:
+                    branch_width = max(branch_width, width)
+                else:
+                    leaf_width = max(leaf_width, width)
+
+        # 递归函数会引用自身。退出遍历时断开闭包，让字体度量在布局线程释放，
+        # 避免重排译文留下旧的 Qt 对象，等到后台线程触发循环回收时才析构。
+        try:
+            for root in roots:
+                measure(root)
+        finally:
+            del measure
+
+        # 两侧按文字实宽预留，极长名称也要给连线和其它层级留出空间。
+        if orient == "TB":
+            left = right = max(32.0, max(branch_width, leaf_width) / 2)
+            top, bottom = 14.0, max(32.0, gap + fm.height())
+        else:
+            left, right = max(32.0, branch_width + gap), max(32.0, leaf_width + gap)
+            top = bottom = max(22.0, fm.height() / 2)
+        left = min(left, bounds.width() / 3)
+        right = min(right, bounds.width() / 3)
+        top = min(top, bounds.height() / 3)
+        bottom = min(bottom, bounds.height() / 3)
+        area = bounds.adjusted(left, top, -right, -bottom)
 
         def to_px(node):
-            fx = node.x / span_x if span_x else 0.5
-            fy = node.y / span_y if span_y else 0.5
+            fx = node.x / max_depth if max_depth else 0.5
+            fy = node.y / (leaf_total - 1) if leaf_total > 1 else 0.5
             if orient == "TB":
-                return QPointF(rect.left() + pad + fy * usable_w,
-                               rect.top() + pad * 0.5 + fx * (usable_h - pad * 0.5))
-            return QPointF(rect.left() + pad + fx * (usable_w - pad * 0.5),
-                           rect.top() + pad + fy * (usable_h - pad))
+                return QPointF(area.left() + fy * area.width(), area.top() + fx * area.height())
+            return QPointF(area.left() + fx * area.width(), area.top() + fy * area.height())
 
-        pos = {}
+        def place_label(node, pt):
+            # 每个方向都预留文字内边距，命中和提示仍使用未截断的节点名。
+            height = fm.height()
+            if orient == "TB":
+                limit = 2 * min(pt.x() - bounds.left(), bounds.right() - pt.x())
+                if leaf_total > 1 and not node.children:
+                    limit = min(limit, area.width() / (leaf_total - 1) - inset)
+                align = Qt.AlignHCenter
+            elif node.children:
+                limit = pt.x() - gap - bounds.left()
+                if node.depth:
+                    limit = min(limit, area.width() / max_depth - 2 * gap)
+                align = Qt.AlignRight
+            else:
+                limit = bounds.right() - pt.x() - gap
+                align = Qt.AlignLeft
+            text = fm.elidedText(node.name, Qt.ElideRight, max(0.0, limit - inset))
+            if not text:
+                return
+            width = min(limit, fm.horizontalAdvance(text) + inset)
+            if orient == "TB":
+                box = QRectF(pt.x() - width / 2, pt.y() + gap, width, height)
+            else:
+                x = pt.x() - gap - width if node.children else pt.x() + gap
+                box = QRectF(x, pt.y() - height / 2, width, height)
+            if rect.contains(box):
+                self._labels.append((text, box, align))
 
         def collect(node):
             pt = to_px(node)
-            pos[id(node)] = pt
             self._nodes.append((node, pt))
+            if show and node.name:
+                place_label(node, pt)
             for c in node.children:
-                collect(c)
-                self._edges.append((pt, pos[id(c)]))
-        for root in roots:
-            collect(root)
+                self._edges.append((pt, collect(c)))
+            return pt
+
+        try:
+            for root in roots:
+                collect(root)
+        finally:
+            del collect
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._nodes:
@@ -1362,37 +1434,17 @@ class TreeSeriesRenderer(SeriesRenderer):
                     mid = QPointF(p0.x(), q1.y())
                 p.drawLine(p0, mid)
                 p.drawLine(mid, q1)
-        # 节点 + 标签
-        label_opt = dict(self.opt.get("label") or {})
-        label_show = bool(label_opt.get("show", True))
-        font = _label_font(label_opt.get("fontSize"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
+        # 标签底色隔开穿过文字的树枝，圆点最后绘制以保持清晰。
+        p.setFont(self._label_font)
+        p.setPen(_text_color("color.text.primary"))
+        for text, box, align in self._labels:
+            p.fillRect(box, QColor(T("color.bg.base")))
+            p.drawText(box, align | Qt.AlignVCenter, text)
         size = _to_float(self.opt.get("symbolSize"), 8.0)
         for node, pt in self._nodes:
             p.setPen(QPen(QColor(T("color.bg.elevated")), 1.5))
             p.setBrush(node.color or self.color())
             p.drawEllipse(pt, size / 2, size / 2)
-            if not label_show or not node.name:
-                continue
-            p.setPen(_text_color("color.text.primary"))
-            tw = fm.horizontalAdvance(node.name)
-            if orient == "TB":
-                p.drawText(QRectF(pt.x() - tw / 2, pt.y() + size / 2 + 2,
-                                  tw + 4, fm.height()),
-                           Qt.AlignHCenter | Qt.AlignTop, node.name)
-            else:
-                is_leaf = not node.children
-                if is_leaf:
-                    p.drawText(QRectF(pt.x() + size / 2 + 3,
-                                      pt.y() - fm.height() / 2,
-                                      tw + 4, fm.height()),
-                               Qt.AlignLeft | Qt.AlignVCenter, node.name)
-                else:
-                    p.drawText(QRectF(pt.x() - tw - size / 2 - 3,
-                                      pt.y() - fm.height() / 2,
-                                      tw + 4, fm.height()),
-                               Qt.AlignRight | Qt.AlignVCenter, node.name)
         p.restore()
 
     def hit_test(self, pos: QPointF):
@@ -1856,7 +1908,7 @@ class GraphSeriesRenderer(SeriesRenderer):
 # 10. lines 线图（Grid 直角坐标 + trailEffect 移动亮点）
 # ---------------------------------------------------------------------------
 
-class LinesSeriesRenderer(SeriesRenderer):
+class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
     """线图（起终点坐标对，Grid 直角坐标系下绘制）。
 
     option 键：
@@ -1874,15 +1926,9 @@ class LinesSeriesRenderer(SeriesRenderer):
         super().__init__(chart, opt)
         self._segments = []   # [dict(p0,p1,value)]
         self._phase = 0.0     # 亮点进度 [0,1)
-        self._timer = None
         effect = self._effect_opt()
-        if bool(effect.get("show", False)) and QApplication.instance() \
-                is not None:
-            timer = QTimer(chart)  # 生命周期挂 ChartWidget
-            timer.setInterval(40)
-            timer.timeout.connect(self._on_tick)
-            timer.start()
-            self._timer = timer
+        if bool(effect.get("show", False)):
+            self._create_effect_timer(40)
 
     def _effect_opt(self):
         eff = self.opt.get("trailEffect")
@@ -1890,41 +1936,12 @@ class LinesSeriesRenderer(SeriesRenderer):
             eff = self.opt.get("effect")
         return dict(eff or {})
 
-    def _on_tick(self):
-        """亮点推进。统一定时器策略：仅可见时 tick——
-
-        - 渲染器已被替换（update_option 重建）→ 停止并销毁定时器（不泄漏）；
-        - 系列被 legend 隐藏 → 暂停（不销毁），重新显示经
-          ``_on_visible_changed`` 恢复，动画不再永久消失；
-        - 可见 → 推进相位并重绘（定时器意外停止时自愈重启）。
-        """
-        timer = self._timer
-        if timer is None:
-            return
-        try:
-            alive = self in self.chart.series_renderers
-        except RuntimeError:
-            alive = False  # chart 已销毁
-        if not alive:
-            timer.stop()
-            timer.deleteLater()
-            self._timer = None
-            return
-        if not self.visible:
-            if timer.isActive():
-                timer.stop()
-            return
-        if not timer.isActive():
-            timer.start()
+    def _tick(self):
+        """按当前亮点周期推进相位。"""
         effect = self._effect_opt()
         period = max(0.5, _to_float(effect.get("period"), 4.0))
         self._phase = (self._phase + 0.04 / period) % 1.0
         self.chart.update()
-
-    def _on_visible_changed(self):
-        """显隐变化钩子（core.set_series_visible 调用）：显示恢复时重启定时器。"""
-        if self.visible and self._timer is not None and not self._timer.isActive():
-            self._timer.start()
 
     def layout(self, rect: QRectF) -> None:
         self._segments = []
