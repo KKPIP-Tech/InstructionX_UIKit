@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、236 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、237 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -2865,7 +2865,7 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 1. 在 Files 列表中分别下载 `00001_hr.hea` 和 `00001_hr.dat`。前者是头文件，后者是信号文件。这对文件对应 12 导联、500 Hz、10 秒的同一条记录。
 2. 保留原文件名，放入项目根目录的 `data/medical/ptb-xl/1.0.3/`。该目录已由 Git 忽略，提交和发布时只使用受版本控制的内容。
-3. 打开分类首页或条目，已打开时点击「重新读取」。文件通过发布方的 SHA-256 校验后，现有 `ChartWidget` 会显示导联 II。下拉框可切换 12 个导联，分段控件可选全程、前 5 秒或后 5 秒。横轴使用毫秒，纵轴使用微伏，后半段保留原记录时刻。
+3. 打开分类首页或条目，已打开时点击「重新读取」。文件通过发布方的 SHA-256 校验后，`EcgView` 按 3×4 连续分栏显示心电纸，默认长节律条为 II。下拉框可切换节律条，分段控件可选全程、前 5 秒或后 5 秒。横轴使用秒，纵轴使用毫伏，后半段保留原记录时刻。
 4. 若缺少文件或校验失败，重新读取会清除旧图并提示原因。示例只读取这一对原始文件。独立脚本默认以当前工作目录为根，也可将项目根目录传给 `medical_sources(root=...)`。
 
 原始数据由 PhysioNet 提供。请阅读[论文、数据版本、发布平台和许可](../THIRD-PARTY.md#medical-data)。医疗数据仅供本地开发验证。实际应用由开发者提供授权数据并负责业务处理。
@@ -5023,3 +5023,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `from InstructionX_UIKit.medical import WaveformView`。文件用 `view.set_document(block_or_window)` 装入，`set_channels(keys)` 选路，`set_window(seconds)` 调整窗口，`seek(stamp_ns)` 回看，`play(speed)` 播放，`freeze()` 冻结。`set_mode("scroll")` 滚动，`set_mode("sweep")` 扫线，`set_gain(value, channel=...)` 调单路相对倍率。波形按各通道绝对峰值分别归一化，不能按不同行的像素高度推断幅值。真实读数见 `sample_at(channel, time_ns)` 与 `sample_selected` 的原样本。空格切换播放或冻结，方向键平移，F6 遍历画面按钮，回车执行。
 
 实时先在界面线程调用 `send = view.bind_source(token, clock_map=...)`。生产线程只调用 `send(block)`，返回假表示拒收。信号块携带通道、连续序号、频率和源时间。更新代次会撤回旧来源。默认迟到 150 ms、静默 500 ms 可按设备策略调整。未绑定时钟时不能测采集时延。调用 `disconnect_source()` 标记断开，重新连接需要新代次。`stream_status()` 区分丢失、正常覆盖和来不及显示的覆盖。`visible_range_changed` 携带可见样本、源、观看和扫线状态。冻结时后台继续接收并检查失联，`follow_latest()` 直接显示最新窗口。
+
+### W02 十二导联心电图
+
+`EcgView` 继承波形文件和实时入口。历史默认 `set_layout("3x4")`、`set_arrangement("sequential")`，10 秒记录从左到右各 2.5 秒。`set_arrangement("synchronous")` 让每列回到同一起点，节律条保留完整窗口。实时只支持同步，所有导联使用同一个完整时窗。`set_layout("6x2")`、`set_layout("12x1")` 改变列数。`set_rhythm("II")` 设置长条，传入 `None` 关闭。长布局上下键或滚轮滚动，Ctrl+滚轮调时窗。`set_leads(keys, labels=...)` 显式映射输入与显示名。未提供的导联保留原槽位。
+
+走速 `set_speed(25)` 与增益 `set_gain(10)` 使用 mm/s 和 mm/mV 相对标尺，参考脉冲为 1 mV × 200 ms。屏幕物理尺寸未经校准。按 mV、µV、uV 或 V 换算，未知单位保留空槽。点击波形从 `lead_selected` 取实际通道、窗口、样本、节律标志、来源和布局修订。`set_events([(time_ns, text), ...])` 添加宿主事件。示例中的「同步回放」按时钟发送本地记录的块，到达文件末尾即停，不连接设备。

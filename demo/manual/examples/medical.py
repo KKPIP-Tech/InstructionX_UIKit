@@ -3,51 +3,29 @@
 
 
 def medical_sources(parent=None, *, root=None):
-    """用 ChartWidget 预览本地心电记录，切换导联并对照不同时间段。
+    """用 EcgView 预览本地十二导联心电，切换节律条并对照不同时间段。
 
     将配套文件放入指定目录后点击「重新读取」。运行独立脚本时，默认从当前工作目录查找。
 
     示例仅核验 PTB-XL v1.0.3 的一对文件，不自动下载或上传数据。实际应用由开发者提供输入。
     """
-    from hashlib import sha256
     from pathlib import Path
-    import numpy as np
     from PySide6.QtCore import Qt, QUrl
     from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
-    from InstructionX_UIKit.charts import ChartWidget
+    from InstructionX_UIKit.medical import EcgView
     from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl
     from InstructionX_UIKit.theme import T, set_font, set_property
 
     url = "https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files"
     directory = "data/medical/ptb-xl/1.0.3/"
 
-    def read_file(folder, suffix, size, digest):
-        path = folder / ("00001_hr." + suffix)
-        if not path.is_file():
-            raise FileNotFoundError(path.name)
-        with path.open("rb") as stream:
-            content = stream.read(size + 1)
-        if len(content) != size or sha256(content).hexdigest() != digest:
-            raise ValueError(path.name)
-        return content
-
-    def read_record(folder):
-        # 两个摘要均来自 PhysioNet 的 SHA256SUMS.txt。仅在原件一致时解释该记录的布局。
-        header = read_file(folder, "hea", 605, "c0ca9920530399329471389871e18828fb22f9eeea60932dccf077f33750c788")
-        data = read_file(folder, "dat", 120000, "0797d0a8c43d5cc05bb0a73026a0f6d9f358b459849674ebd38abd9120241bcf")
-        first, *channels = header.decode("ascii").splitlines()
-        count, rate, length = map(int, first.split()[1:])
-        # 此记录是小端交错 16 位，12 路均为 1000(0)/mV，原始整数单位恰为微伏。
-        signal = np.frombuffer(data, dtype="<i2").reshape(length, count)
-        return [row.split()[-1] for row in channels], rate, signal
-
     class Preview(QWidget):
         """用 Preview(parent, root=项目根目录) 嵌入，独立运行时使用当前工作目录。"""
 
         def __init__(self, parent=None, *, root=None):
             super().__init__(parent)
-            self.folder = (Path.cwd() if root is None else Path(root)) / directory
+            self.root = Path.cwd() if root is None else Path(root)
             self.setWindowTitle("PTB-XL 十二导联心电数据")
             self.body = QVBoxLayout(self)
             self.body.setSpacing(T("layout.gutter"))
@@ -94,7 +72,7 @@ def medical_sources(parent=None, *, root=None):
             self.refresh()
             if parent is None:
                 self.body.addStretch()
-                self.resize(720, self.body.heightForWidth(720))
+                self.resize(924, self.body.heightForWidth(924))
 
         def row(self):
             row = QHBoxLayout()
@@ -125,7 +103,8 @@ def medical_sources(parent=None, *, root=None):
         def refresh(self):
             self.signal = None
             try:
-                names, self.rate, samples = read_record(self.folder)
+                record = _local_record(self.root)
+                names = [c.key for c in record.channels]
             except FileNotFoundError:
                 message = "未找到完整的本地记录。请按下方说明下载两个文件，再点击「重新读取」。"
             except OSError:
@@ -134,13 +113,15 @@ def medical_sources(parent=None, *, root=None):
                 message = "文件校验失败。请重新下载 PTB-XL v1.0.3 的原始文件对。"
             else:
                 if self.chart is None:
-                    self.chart = ChartWidget(self)
-                    self.chart.setMinimumHeight(T("space.16") * 4)
+                    self.chart = EcgView(self)
+                    self.chart.set_source_label("PTB-XL")
+                    self.chart.setMinimumHeight(T("space.16") * 7)
                     self.body.insertWidget(self.body.indexOf(self.state), self.chart)
                 if not self.lead.count():
                     self.lead.addItems(["导联 " + name for name in names])
                     self.lead.setCurrentIndex(names.index("II"))
-                self.signal = samples
+                self.signal = record
+                self.chart.set_document(record)
                 message = "本地记录 00001_hr  ·  文件校验通过  ·  仅供开发预览"
                 self.plot()
             if self.signal is None and self.chart is not None:
@@ -156,18 +137,11 @@ def medical_sources(parent=None, *, root=None):
             if self.signal is None or self.lead.currentIndex() < 0:
                 return
             start, end = ((0, 10), (0, 5), (5, 10))[self.period.current()]
-            rows = np.arange(start * self.rate, end * self.rate)
-            values = np.column_stack((rows * 1000 // self.rate, self.signal[rows, self.lead.currentIndex()]))
-            self.chart.setAccessibleName(f"{self.lead.currentText()}，{start} 至 {end} 秒，电压单位微伏")
-            self.chart.set_option({
-                "animation": False, "legend": {"show": False}, "tooltip": {"trigger": "axis"},
-                "grid": {"left": T("space.16"), "right": T("space.8"),
-                         "top": T("space.8"), "bottom": T("space.10")},
-                "xAxis": {"type": "value", "name": "时间 (ms)", "min": start * 1000, "max": end * 1000},
-                "yAxis": {"type": "value", "name": "电压 (µV)"},
-                "series": [{"type": "line", "name": self.lead.currentText() + " (µV)",
-                            "data": values, "showSymbol": False, "smooth": False}],
-            })
+            lead = self.signal.channels[self.lead.currentIndex()].key
+            self.chart.set_window(end-start)
+            self.chart.seek(start * 1_000_000_000)
+            self.chart.set_rhythm(lead)
+            self.chart.setAccessibleName(f"十二导联心电，节律{self.lead.currentText()}，{start} 至 {end} 秒，单位毫伏")
 
     return Preview(parent, root=root)
 
@@ -183,7 +157,10 @@ def _local_record(root=None):
     directory = base / "data/medical/ptb-xl/1.0.3"
 
     def read(suffix, size, digest):
-        with (directory / ("00001_hr." + suffix)).open("rb") as stream:
+        path = directory / ("00001_hr." + suffix)
+        if not path.is_file():
+            raise FileNotFoundError(path.name)
+        with path.open("rb") as stream:
             data = stream.read(size+1)
         if len(data) != size or sha256(data).hexdigest() != digest:
             raise ValueError("请核对数据版本与完整性")
@@ -216,3 +193,110 @@ def medical_waveform(parent=None, *, root=None):
     except (OSError, ValueError):
         view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
     return view
+
+
+def medical_ecg(parent=None, *, root=None):
+    """以心电纸显示十二导联，核对标定脉冲、分栏时间与整行节律条。
+
+    选择表头布局、走速与增益，点击底栏切换时间排列。上下键滚动长布局，点波形查看原始点。
+
+    标签不决定采样列。示例仅回放已校验文件，监看模式按本地时钟分块发送。纸格不代表屏幕物理尺寸。
+    """
+    from time import monotonic_ns
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
+    from InstructionX_UIKit.components import SegmentedControl
+    from InstructionX_UIKit.medical import EcgView, SignalBlock, SourceToken
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    class Example(QWidget):
+        """宿主负责文件回放。流演示按墙钟分块重放这一条记录，结束时停止。"""
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.record = None
+            self.epoch = 1
+            self.clock = QTimer(self)
+            self.clock.setTimerType(Qt.PreciseTimer)
+            self.clock.setInterval(20)
+            self.clock.timeout.connect(self.advance)
+            content = QVBoxLayout(self)
+            content.setContentsMargins(0, 0, 0, 0)
+            content.setSpacing(T("layout.inline.gap"))
+            self.view = EcgView(self)
+            self.view.set_source_label("PTB-XL")
+            self.view.lead_selected.connect(self.describe)
+            content.addWidget(self.view, 1)
+            controls = QHBoxLayout()
+            controls.setSpacing(T("layout.inline.gap"))
+            content.addLayout(controls)
+            self.mode = SegmentedControl(["心电纸", "同步回放"], parent=self)
+            self.mode.currentChanged.connect(self.switch)
+            controls.addWidget(self.mode)
+            self.detail = QLabel(self)
+            self.detail.setTextFormat(Qt.PlainText)
+            self.detail.setWordWrap(True)
+            set_font(self.detail, "sm")
+            set_property(self.detail, "role", "secondary")
+            controls.addWidget(self.detail, 1)
+            try:
+                self.record = _local_record(root)
+            except (OSError, ValueError):
+                self.view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
+                self.mode.setEnabled(False)
+            else:
+                self.switch(0)
+
+        def describe(self, info):
+            point = info["sample"]
+            if point is not None and not point.quality:
+                self.detail.setText(f"{info['lead']}   ·   样本 {point.sequence}   ·   "
+                                    f"{point.time_ns/1e9:g} s   ·   {point.value:.3f} mV")
+
+        def switch(self, index):
+            self.clock.stop()
+            if not index:
+                self.view.set_document(self.record)
+                self.view.set_layout("3x4")
+                self.view.set_arrangement("sequential")
+                self.view.set_rhythm("II")
+                self.view.set_speed(25)
+                self.view.set_gain(10)
+                self.view.set_window(10)
+                self.detail.setText("点击波形查看导联、原始点序号和电压。")
+                return
+            self.epoch += 1
+            self.token = SourceToken("ptb-xl", self.epoch)
+            self.send = self.view.bind_source(self.token)
+            self.view.set_layout("6x2")
+            self.view.set_window(2.5)
+            self.next_index = 0
+            self.started = monotonic_ns()
+            self.detail.setText("按原始速率回放本地文件，非实时设备输入。")
+            self.clock.start()
+
+        def advance(self):
+            record = self.record
+            end = min(len(record.raw), int((monotonic_ns()-self.started)*record.rate/1e9))
+            start = self.next_index
+            if end > start:
+                self.send(SignalBlock(self.token, record.channels, record.raw[start:end], record.rate,
+                                      start, record.time_ns(start), record.quality[start:end]))
+                self.next_index = end
+            if end >= len(record.raw):
+                self.clock.stop()
+                self.view.freeze()
+                self.view.disconnect_source()
+                self.detail.setText("已到文件末尾。切换到心电纸后可再次回放。")
+
+        def hideEvent(self, event):
+            self.clock.stop()
+            super().hideEvent(event)
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            if self.record is not None and self.mode.current() and self.next_index < len(self.record.raw):
+                self.started = monotonic_ns()-int(self.next_index * 1e9 / self.record.rate)
+                self.clock.start()
+
+    return Example(parent)

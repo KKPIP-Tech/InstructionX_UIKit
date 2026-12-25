@@ -76,6 +76,10 @@ class Lesson:
         include_map = import_provider in source
         if include_map:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
+        if self.build is medical.medical_sources:
+            from textwrap import indent
+            helper = indent(getsource(medical._local_record), "    ")
+            source = source.replace("    class Preview(", helper + "\n    class Preview(")
         function = parse(source).body[0]
         lines = source.splitlines(keepends=True)
         doc, first, last = function.body[0], function.body[1], function.body[-1]
@@ -102,7 +106,7 @@ class Lesson:
         if include_airport:
             from ...instruments.airport_provider import airport_source
             code += "\n\n\n" + airport_source()
-        if self.build.__module__ == medical.__name__ and "_local_record(" in code:
+        if self.build.__module__ == medical.__name__ and "_local_record(" in code and "def _local_record(" not in code:
             code += "\n\n\n" + getsource(medical._local_record).rstrip()
         view = f"{self.build.__name__}()"
         if self.framed:

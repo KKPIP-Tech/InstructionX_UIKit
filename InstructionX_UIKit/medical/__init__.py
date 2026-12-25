@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "EcgView": "ecg",
     "WaveformView": "wave",
 }
 

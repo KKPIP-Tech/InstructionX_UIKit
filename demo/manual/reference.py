@@ -20,7 +20,6 @@ from .catalog import topics
 
 
 _SUPPORT = {
-    "medical_sources": (ChartWidget, components.ComboBox, components.SegmentedControl, components.Button),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,
                kit.DensityManager, kit.DensitySpec, kit.apply_shadow, kit.build_qss,
                kit.set_accessible, kit.accessibility_state),
@@ -128,6 +127,8 @@ def targets(key):
     topic = topics()[key]
     if topic.group == "medical":
         from InstructionX_UIKit import medical
+        if key == "medical_sources":
+            return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow)
     if topic.group == "flight_instruments":
         from ..instruments.catalog import supporting_types
