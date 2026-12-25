@@ -5303,3 +5303,7 @@ if mapping.accepts(mesh, volume):
 #### FusionLayer 双序列融合层
 
 使用 `layer = medical.FusionLayer(view, mode="lens", opacity=1.)` 挂到 ImageViewport 或 MprView。`layer.set_document(secondary, mapping, title=label)` 指定第二帧或体与主视口到第二序列的 `SpatialMapping`。映射在世界毫米空间工作，使用双方当前完整引用，需显式 `confirmed=True`。未确认、修订过期、两帧不共面或厚层投影时不叠加。并排查看由宿主装配第二视口。`set_blend` 支持 blend、tint、checker、lens，`set_lens((.5,.5), radius=112)` 指定相对切面中心及逻辑像素半径。拖动镜框调整半径，Alt 与方向键移动透镜。`index_at` 返回对应的第二网格连续索引，原始探针始终指向主序列。
+
+#### DICOM SEG 与整网格统计
+
+`medical.read_seg(medical.read_dicom(source), token)` 读取小端未封装的二值、分数、8 或 16 位单色标签对象。`document.frames` 保留原文件帧号、空间层号与来源帧。`document.for_segment(number)` 取出 `Segmentation`，重叠段逐段读取，缺少逐帧定位或层序不规则时报错。`mask.samples` 是原始整数，不对标签做线性插值。`statistics(number)` 在整张源网格上统计，概率累计值不转写为物理体积。单层缺少厚度时无体积。其他格式也可通过 `Segmentation(grid, segments)` 传入同一模型。
