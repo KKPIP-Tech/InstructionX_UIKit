@@ -49,7 +49,7 @@ from demo.manual.examples import lessons
 from demo.manual.reference import reference
 from tools.audit_components import audit_widget
 from tools.medical_factories import ENTRIES, build
-from InstructionX_UIKit import medical
+from InstructionX_UIKit import medical, components
 from InstructionX_UIKit.i18n import set_language
 
 catalog = {k for k, t in topics().items() if t.group == "medical" and k != "medical_sources"}
@@ -68,7 +68,8 @@ try:
             w, unit = build(identifier)
             assert isinstance(unit, cls)
             if host:
-                assert isinstance(w, getattr(medical, host)) and w.findChild(cls) is unit, key
+                host_type = components.DataGrid if host == "DataGrid" else getattr(medical, host)
+                assert isinstance(w, host_type) and w.findChild(cls) is unit, key
             expose(w, 962, 542)
             assert not audit_widget(w, name), name
             for lang, mode, width in (("en", "dark", 384), ("zh", "light", 950)):
