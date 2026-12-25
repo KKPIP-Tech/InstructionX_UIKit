@@ -182,3 +182,11 @@ from .dimensions import (
 __all__ += [
     "DimensionAxis", "DimensionIndex",
 ]
+
+from .media import (
+    media_sources,
+)
+
+__all__ += [
+    "media_sources",
+]
