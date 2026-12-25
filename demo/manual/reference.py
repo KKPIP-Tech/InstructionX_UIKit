@@ -155,6 +155,8 @@ def targets(key):
             return medical.Odontogram, medical.DocumentRef
         if key == "medical_patient_banner":
             return medical.PatientBanner, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_call_tile":
+            return medical.CallTile, medical.DisplayEvent, medical.DocumentRef
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

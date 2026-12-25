@@ -168,7 +168,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 
 - **论文**　Johnson A E W, Bulgarelli L, Shen L, et al. [MIMIC-IV, a freely accessible electronic health record dataset](https://doi.org/10.1038/s41597-022-01899-x). *Scientific Data* 10, 1 (2023).
 - **数据版本**　Johnson A, Bulgarelli L, Pollard T, Horng S, Celi L A, Mark R. [MIMIC-IV Clinical Database Demo v2.2](https://doi.org/10.13026/dp1f-ex47). PhysioNet (2023). [开放演示库目录](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)，[上游 MIMIC-IV v1.0](https://physionet.org/content/mimiciv/1.0/)。数据遵循 [ODbL 1.0](https://physionet.org/content/mimic-iv-demo/view-license/2.2/)。
-- **本地用途**　仅读取公开演示库，按发布方的 [SHA-256 清单](https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt) 比对原始文件。患者信息条用 `patients.csv.gz`、`admissions.csv.gz` 中的去标识显示字段。日期经过偏移，不从记录推断身份。仅进行本地筛选与排版，不分发原始库、查询结果或转换产物。
+- **本地用途**　仅读取公开演示库，按发布方的 [SHA-256 清单](https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt) 比对原始文件。患者信息条用 `patients.csv.gz`、`admissions.csv.gz` 中的去标识显示字段。日期经过偏移，不从记录推断身份。远呼状态单元只取 `transfers.csv.gz` 中的科室名称，状态和计时来自当前 Demo 交互，原表不提供呼叫记录。仅进行本地筛选与排版，不分发原始库、查询结果或转换产物。
 
 <a name="7-维护约定"></a>
 

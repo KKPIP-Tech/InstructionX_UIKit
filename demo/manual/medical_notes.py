@@ -290,3 +290,9 @@ FIELDS["DisplayEvent"] = {
     "full": "完整快照为真，连续修订的增量为假。",
 }
 NOTES["DisplayEvent"] = {"merge": "按相同来源、对象键与连续修订合并字段。跳号要求重新取得完整快照。"}
+
+NOTES["CallTile"] = {
+    **VIEW,
+    "action_requested": "只请求动作，附来源引用和观测版本，等待宿主提供新状态。",
+    "snapshot_requested": "失联、跳号和过期时请求全量快照。",
+}

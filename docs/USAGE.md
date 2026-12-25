@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、251 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、252 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5180,3 +5180,11 @@ layer.import_json(payload)
 `set_masked(True)` 同时遮蔽所有槽位和辅助说明，禁止从组件复制。未遮蔽时也要显式 `set_copy_enabled(True)` 才允许 Ctrl 加 C。左右键选择字段，回车发出仅含键和来源引用的 `field_activated`。组件不清理系统剪贴板中的既有内容，也不替代宿主的权限边界。切源用完整事件，修订用 `apply_event()`。过期、掉线或跳号时清空可见字段，等待宿主提供完整快照。
 
 [PhysioNet 公开演示库](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)的 `patients.csv.gz` 和 `admissions.csv.gz` 放入 `data/medical/mimic-iv-demo/2.2/hosp/` 后可对照四种显示方式。文献和许可见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### 远呼状态单元（EXP）
+
+用 `CallTile.set_document(event)` 装入一个 DisplayEvent，`values` 的 location、category、wait 和 stamp 由宿主提供。call、talk 各以 text、tone 和可选 active 表示状态。两者相互独立。动作栏按 `actions` 创建最多四个原生按钮，每个动作有 key、text、variant 和 enabled。通过 `action_button(key)` 取得当前按钮配置图标。按下后如果数据版本改变，此次点击不作用于新版本。
+
+`action_requested` 仅报告动作键、来源引用、观测版本和来源状态。宿主确认后用 `apply_event()` 提交新状态。差分必须连续，跳号会保留末次状态并请求全量。使用本机单调纳秒指定 expires_ns。失联、跳号或过期时暂停通常动作，仅允许显式设置 `offline=True` 的操作，开启只读后所有动作停用。没有内置音视频、呼叫路由或等待值外推。
+
+Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files) 的 `transfers.csv.gz` 中只读取科室名。文件放在 `data/medical/mimic-iv-demo/2.2/hosp/`。点击开始后由 Demo 本地处理等待、响应、通话、挂断和失联。
