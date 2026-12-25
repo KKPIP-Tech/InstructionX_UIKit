@@ -182,6 +182,8 @@ def targets(key):
             return (medical.ClinicalValueEdit,)
         if key == "medical_results":
             return medical.ResultCellDelegate, medical.ResultTableModel, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_reference_band":
+            return medical.ReferenceBand, medical.BandRow, medical.ReferenceInterval, medical.DocumentRef
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

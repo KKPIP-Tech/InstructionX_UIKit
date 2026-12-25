@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、264 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、265 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5478,3 +5478,9 @@ model.set_document(token, events)
 `columns` 为键、标题的有序对。可用键 `name code value unit flag status source stamp`。每行一条 `DisplayEvent`，所有显示字段传原始字符串或空值，不隐式格式化数字；可选 `tone` 接受 `plain accent caution critical muted`，由宿主指定外观。颜色和旗标独立，组件不推断异常。失效时隐藏旧结果、单位和旗标。完整原文可从模型的显示角色、辅助角色与提示读取。
 
 `model.apply_event(event)` 接受同源增量或全量。增量跳号时发 `snapshot_requested`，在补齐之前不应用更多增量。`set_disconnected(key)` 标记失联，`status(key)` 返回状态和等待版本。多条截止时间共用一个定时器。`index_for(row_key, column_key)` 返回当前模型索引。点击、回车或空格触发 `cell_activated`。自有模型可在单元格 `Qt.UserRole` 提供事件、`Qt.UserRole + 1` 提供状态，在水平表头 `Qt.UserRole` 返回列键。构造参数可替换上述角色。宿主的显示、复制和无障碍角色必须使用相同的授权与失效规则。
+
+#### 参考区间标尺 ReferenceBand
+
+在 `BandRow(ref, title, raw, unit, intervals, marker, caption, domain)` 中，`raw` 原样显示，`marker` 是由宿主明确给出的几何位置。没有测量点时只展示区间，不从文字猜数值。`ReferenceInterval(key, low, high, unit, low_closed, high_closed)` 表示一段。数值推荐十进制字符串。某侧无界用 `None`。端点开闭由 `True`、`False`、`None` 分别表示包含、排除或未提供。区间并列时保留间隙，不根据位置推断异常，标尺可见坐标范围只影响绘制。
+
+`set_document(row)` 或 `set_document(rows)` 安装同来源记录，`apply_row(row)` 按行键和版本替换。`location(key)` 返回命中段键和未声明开闭的端点。缺少区间或单位不匹配时不显示可用标尺。`set_heading` 配置标题与图例，`set_texts` 可替换所有界面标题。滚轮滚动，方向键或 `select_marker(key)` 定位并发送 `marker_activated`。Demo 的原文与动态几何示意分离。

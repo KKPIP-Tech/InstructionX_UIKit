@@ -554,3 +554,28 @@ NOTES["ResultTableModel"] = {
     "apply_event": "只接受匹配源代次的更新。增量跳号时清除可用状态并请求补齐。",
     "snapshot_requested": "报告需要补齐的行键、当前引用和目标修订。",
 }
+
+NOTES["ReferenceBand"] = {
+    **VIEW,
+    "set_document": "传入一行或多行参考数据。同一批行来自同一个来源代次。",
+    "apply_row": "按稳定键用新修订替换整行，不拼凑旧参考值。",
+    "location": "按行键返回测量点、原值和端点关系。单位不兼容时不作定位。",
+    "set_heading": "设置标尺标题和图例的可见性。",
+    "select_marker": "按行键定位到指定测量点并报告当前行。",
+    "marker_activated": "点击或键盘定位后给出行键、来源、命中段和未声明开闭的端点。",
+}
+
+FIELDS["BandRow"] = {
+    "ref": "包含稳定行键和修订的来源引用。", "title": "标尺名称。",
+    "raw": "未改写的原始结果文字。", "unit": "测量点的单位。",
+    "intervals": "各段保留自己的上下限、单位和端点属性。",
+    "marker": "用于绘图的测量位置，不从原始文字猜测。", "caption": "标题下方的说明。",
+    "domain": "可选可见坐标范围，超界时显示提示。",
+}
+NOTES["BandRow"] = {"location": "返回原文、定位状态和区间键的几何关系，不作医学判断。"}
+FIELDS["ReferenceInterval"] = {
+    "key": "段标识。", "low": "下端点，无下界时为 None。", "high": "上端点，无上界时为 None。",
+    "unit": "区间单位，与测量点不一致时隐藏标尺。", "low_closed": "是否含下端点，None 表示未提供。",
+    "high_closed": "是否含上端点，None 表示未提供。",
+}
+NOTES["ReferenceInterval"] = {"includes": "按原始精度判断几何包含关系，端点开闭未知时返回 None。"}
