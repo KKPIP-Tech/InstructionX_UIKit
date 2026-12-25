@@ -1971,9 +1971,9 @@ def _functional_plane(volume, index, z, interval, *, cancel=None):
 
 
 def medical_frame_navigator(parent=None, *, root=None):
-    """以真实时间轴导航同一层的影像，分别观察指针、请求帧和显示帧。
+    """按层号浏览高清结构像，或选择静息态数据播放同一层的真实采集时间序列。
 
-    拖动缩略条或按左右键逐帧定位，按 I 和 O 设置循环两端。空格播放或暂停。
+    拖动缩略条或按左右键逐帧定位，在时间序列中按 I 和 O 设置循环两端，空格播放或暂停。
 
     影像与缩略图由本例提供，迟到的读取结果必须同时匹配来源、帧键与请求编号。
     """
@@ -1993,6 +1993,9 @@ def medical_frame_navigator(parent=None, *, root=None):
             self.nav = FrameNavigator(self)
             self.nav.setAccessibleName("影像时间轴")
             self.nav.frame_requested.connect(self.select)
+            self.nav.cursor_changed.connect(self.align)
+            self.loader = _plane_loader(self, self.display)
+            self.volume = self.initial = None
             self.image.frame_requested.connect(self.get_frame)
             self.image.frame_changed.connect(self.sync)
             self.frames = []
@@ -2003,17 +2006,64 @@ def medical_frame_navigator(parent=None, *, root=None):
             layout.addWidget(self.nav)
 
         def select(self, request):
-            self.image.set_frame_index(request["index"])
-            self.nav.present_frame(request["ticket"], self.image.frame.ref if self.image.frame else None)
+            index = request["index"]
+            if self.image.frame_index != index or self.image.frame is None:
+                self.image.set_frame_index(index)
+            if self.image.frame:
+                self.nav.present_frame(request["ticket"], self.image.frame.ref)
+
+        def align(self, event):
+            state = self.nav.state()
+            if (self.volume and not state["pending"] and state["displayed"] and
+                    self.image.frame_index != state["displayed"].number-1):
+                self.image.set_frame_index(state["displayed"].number-1)
 
         def sync(self, event):
-            if event["ref"] and self.nav.state()["newest"] and self.nav.state()["cursor"] != event["index"]+1:
+            if not self.nav.state()["newest"]:
+                return
+            if event["ref"] and self.nav.state()["cursor"] != event["index"]+1:
                 self.nav.seek(event["index"]+1)
+            req = self.nav.state()["pending"]
+            if req and req["index"] == event["index"] and event["state"] != "reading":
+                self.nav.present_frame(req["ticket"], event["ref"])
 
         def get_frame(self, request):
-            self.image.present_frame(request["ticket"], self.frames[request["index"]])
+            i = request["index"]
+            if not self.volume:
+                self.image.present_frame(request["ticket"], self.frames[i])
+                return
+            if self.initial and self.initial.ref == request["ref"]:
+                frame, self.initial = self.initial, None
+                self.display(request, frame)
+                return
+            source = self.volume
+            self.loader.submit(request, lambda cancel: _functional_plane(source, 0, i, None, cancel=cancel))
+
+        def display(self, request, frame):
+            self.image.present_frame(request["ticket"], frame)
+
+        def hideEvent(self, event):
+            self.loader.suspend()
+            super().hideEvent(event)
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.loader.dispatch()
 
     def load(source, token, cancel):
+        if token.source_id == "ds007418":
+            from dataclasses import replace
+            from PySide6.QtCore import Qt
+            volume, echo, _ = _functional_mr(source, token, cancel)[0]
+            count = volume.shape[0]
+            initial = count//2
+            points = [FramePoint(replace(volume.ref, fields=(i,)), i+1) for i in range(count)]
+            start = _functional_plane(volume, 0, initial, None, cancel=cancel)
+            previews = {}
+            for i in range(0, count, max(1, (count+31)//32)):
+                frame = _functional_plane(volume, 0, i, None, cancel=cancel)
+                previews[i] = frame_image(frame).scaled(256, 192, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            return points, volume, start, previews, echo, []
         volume, echo, interval = _functional_mr(source, token, cancel)[0]
         z = volume.voxels.shape[1]//2
         count = len(volume.voxels)
@@ -2027,30 +2077,41 @@ def medical_frame_navigator(parent=None, *, root=None):
             frames.append(frame)
             if i % max(1, count//32) == 0:
                 previews[i] = frame_image(frame)
-        return frames, interval, echo, previews
+        points = [FramePoint(f.ref, i+1, f.timestamp_ns, interval) for i, f in enumerate(frames)]
+        return points, None, None, previews, echo, frames
 
     def apply(panel, data):
+        panel.loader.clear()
         panel.nav.clear()
         panel.image.clear()
         panel.frames = []
+        panel.volume = panel.initial = None
         if not data:
             return
-        panel.frames, interval, echo, previews = data
-        frames = panel.frames
-        points = [FramePoint(f.ref, i+1, f.timestamp_ns, interval) for i, f in enumerate(frames)]
-        initial = len(frames)//3
+        points, panel.volume, panel.initial, previews, echo, panel.frames = data
+        panel.nav.set_texts({"navTitle": "空间层", "navOrdinal": "按层号", "frameIndex": "层 {number}",
+                             "frames": "{count} 层", "navPrev": "上一层", "navNext": "下一层"}
+                            if panel.volume else {})
+        panel.nav.setAccessibleName("空间切层" if panel.volume else "影像时间轴")
+        initial = len(points)//2 if panel.volume else len(points)//3
         title = f"MR  /  TE {echo:g} ms" if echo else "NIfTI"
-        panel.image.set_sequence([f.ref for f in frames], index=initial, title=title)
+        panel.image.set_sequence([p.ref for p in points], index=initial, title=title)
         panel.nav.set_document(points, current=initial+1)
-        if len(points) > 4:
+        if len(points) > 4 and panel.nav.state()["timed"]:
             panel.nav.set_loop(1+len(points)//5, len(points)*4//5)
         for i, image in previews.items():
-            panel.nav.set_thumbnail(frames[i].ref, image)
-        if len(frames) <= 64:
-            return f"{len(frames)} 帧 · 方向键逐帧检查"
-        return f"{len(frames)} 帧 · 空格播放 · I 和 O 设置循环区间" if interval else "无可靠时基，仅按编号定位。"
+            panel.nav.set_thumbnail(points[i].ref, image)
+        if panel.volume:
+            nz, ny, nx = panel.volume.shape
+            return f"{nx} × {ny} · {nz} 个空间层 · 滚轮换层 · Ctrl + 滚轮缩放"
+        if len(points) <= 64:
+            return f"{len(points)} 帧 · 方向键逐帧检查"
+        if panel.nav.state()["timed"]:
+            return f"{len(points)} 帧 · 空格播放 · I 和 O 设置循环区间"
+        return "无可靠时基，仅按编号定位。"
 
-    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI", sample=_openneuro(root))
+    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI",
+                         sample=(dict(_mesoscale(root), title="0.5 mm · 空间层"), _openneuro(root)))
 
 
 def medical_dimension_selector(parent=None, *, root=None):
