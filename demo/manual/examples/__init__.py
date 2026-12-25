@@ -108,6 +108,8 @@ class Lesson:
             code += "\n\n\n" + airport_source()
         if self.build.__module__ == medical.__name__ and "_local_record(" in code and "def _local_record(" not in code:
             code += "\n\n\n" + getsource(medical._local_record).rstrip()
+        if self.build.__module__ == medical.__name__ and "_file_example(" in code:
+            code += "\n\n\n" + getsource(medical._file_example).rstrip()
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"
