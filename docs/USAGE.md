@@ -5347,3 +5347,7 @@ if mapping.accepts(mesh, volume):
 #### 读取灰阶软拷贝呈现状态
 
 `state = medical.read_gsps(dataset, token, frame)` 只接受匹配系列、存储类、实例及帧的灰阶状态。`state.area` 保留旋转和水平翻转后两角所指的原始一基像素地址，允许外扩。`state.graphics` 中的 `PIXEL` 以左上角像素外缘为原点，`DISPLAY` 以显示区为基准。图形不生成结构化测量。仅支持 LINEAR 窗、符合源帧的线性重标定、灰阶反相和常用图文，保留原对象。
+
+#### ImageViewport 的呈现状态
+
+`view.set_presentation(state)` 一次应用 GSPS 方向、窗与显示区，按图层顺序叠加展示图形。`view.presentation_point("DISPLAY", (.5, .5))` 查询显示区中央，`"PIXEL"` 对应图像外边缘坐标。前者不受后续平移缩放影响。调用 `view.set_presentation()` 恢复原显示，换帧自动解除。`MAGNIFY` 按物理像素倍率显示。`TRUE SIZE` 另需宿主提供当前已校准屏幕的 `pixels_per_mm`，跨屏要重新核验。Demo 的影像标注页允许打开本机配套的灰阶呈现对象，不接受缺少显示器标定的实际尺寸模式。

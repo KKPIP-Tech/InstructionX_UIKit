@@ -134,7 +134,8 @@ def targets(key):
         if key == "medical_series":
             return medical.SeriesStrip, medical.SeriesEntry,
         if key == "medical_image":
-            return medical.ImageViewport, medical.FrameRef, medical.Geometry
+            return (medical.ImageViewport, medical.FrameRef, medical.Geometry,
+                    medical.PresentationState, medical.DisplayGraphic, medical.read_gsps)
         if key == "medical_orientation":
             return medical.OrientationLayer, medical.ImageViewport,
         if key == "medical_window_level":

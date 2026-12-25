@@ -430,3 +430,15 @@ FIELDS["ReportLocation"] = {
     "segment": "分割段号。", "mask": "对应二值、分数或标签网格。",
     "graphic": "定位图形类型。", "points": "零基像素中心坐标，已经转换原点。",
 }
+
+FIELDS["PresentationState"] = {
+    "ref": "原呈现文档标识和修订。", "target": "目标帧的完整引用。", "area": "按变换后角点顺序记录的原图一基地址。",
+    "aspect": "行、列方向的间距或比例。", "rotation": "翻转前的顺时针角度。", "flip": "旋转后水平翻转。",
+    "window": "显示窗的中心及宽度。", "inverse": "呈现最终极性。", "graphics": "按图层顺序排列的显示图文。",
+    "mode": "适配、放大倍率或实际尺寸。", "magnification": "放大模式下的物理像素倍率。", "original": "原始数据集。",
+}
+FIELDS["DisplayGraphic"] = {
+    "layer": "源图层名称。", "kind": "文字或几何类型。", "units": "点及锚点的坐标基准。",
+    "points": "原始几何点或文字锚点。", "filled": "填充闭合图形。", "text": "纯文本内容。",
+    "box_units": "文本框坐标基准。", "bounds": "文本框两角。", "align": "文字水平对齐。", "leader": "显示文字引线。",
+}
