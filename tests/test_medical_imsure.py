@@ -49,7 +49,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 import subprocess
 from demo.manual.examples import lessons
-from demo.manual.examples.medical import _imsure, _dicom_volume
+from demo.manual.examples.medical import _ct_samples, _imsure, _dicom_volume
 from InstructionX_UIKit.medical import CancelToken, SourceToken, dicom_index, read_dicom, read_dicom_frame
 
 sample = _imsure(ROOT)
@@ -77,7 +77,9 @@ with TemporaryDirectory() as root, patch.object(QDesktopServices, "openUrl", ret
         exec(compile(entry.source(runnable=True), "<预览示例>", "exec"), space)
         view = space["medical_"+key](root=root)
         expose(view)
-        assert sample["name"] in view.status.text()
+        assert "Halaelurus" in view.status.text() and view.picker.count() == 2
+        view.picker.setCurrentIndex(1)
+        assert sample["name"] in view.status.text() and "Bettinelli" in view.caption.text()
         assert not (Path(root) / "data").exists()
         assert not opened.called
         dispose(view)
@@ -112,6 +114,7 @@ if sample["path"].is_file():
     del volume
     view = lessons()["medical_image"].build(root=ROOT)
     expose(view)
+    view.picker.setCurrentIndex(1)
     finish(view)
     for _ in range(100):
         if view.view.frame is not None:
@@ -128,3 +131,54 @@ if sample["path"].is_file():
     print("[通过] 本地原始包、完整序列和第 146 层视口一致")
 else:
     print("[跳过] 未下载影像体模，不自动请求网络")
+
+shark, phantom = _ct_samples(ROOT)
+if (ROOT / ".git").exists():
+    subprocess.run(["git", "check-ignore", "-q", "--", str(shark["path"].relative_to(ROOT))], check=True)
+for file in ("THIRD-PARTY.md", "docs/USAGE.md"):
+    doc = (ROOT/file).read_text(encoding="utf-8")
+    for phrase in ("529", "531", "CC0", shark["url"]):
+        assert phrase in doc
+if shark["path"].is_file():
+    import numpy as np
+    token = SourceToken("shark", 1)
+    source = shark["load"](CancelToken())
+    assert len(source.names) == 529
+    index = dicom_index(source)
+    assert len(index.series) == 1 and not index.failures
+    group = index.series[0]
+    assert not group.reasons and len(group.datasets) == 529
+    assert len({d.value(0x00080018) for d in group.datasets}) == 529
+    assert np.allclose(np.diff(group.distances), .5, atol=1.e-6, rtol=0)
+    assert group.datasets[49].name == source.primary
+    volume = group.volume(token)
+    assert volume.voxels.shape == (529, 512, 512)
+    assert np.allclose(np.linalg.norm(volume.geometry.affine[:3,:3], axis=0), [.39,.39,.5])
+    for i in (0, 49, 264, 500, 528):
+        frame = read_dicom_frame(group.datasets[i], token)
+        assert np.array_equal(frame.pixels, volume.voxels[i])
+    assert (volume.voxels[49] > 120).any() and (volume.voxels[500] > 120).any()
+    del volume
+    view = lessons()["medical_image"].build(root=ROOT)
+    expose(view)
+    finish(view)
+    for _ in range(100):
+        if view.view.frame is not None:
+            break
+        sleep(.01)
+        settle(10)
+    assert view.view.frame_count == 529 and view.view.frame_index == 49
+    assert view.view.frame.ref.token.source_id == "shark"
+    assert "CC0" in view.caption.text()
+    with patch.object(QDesktopServices, "openUrl", return_value=True) as opened:
+        view.visit()
+        opened.assert_called_once_with(QUrl(shark["url"]))
+    view.picker.setCurrentIndex(1)
+    assert view.view.frame is None and "CC0" not in view.caption.text()
+    view.picker.setCurrentIndex(0)
+    finish(view)
+    assert view.view.frame_count == 529
+    dispose(view)
+    print("[通过] 鲨鱼 CT 原包、529 层、独立实例、空间连续、头尾切片、切源取消及署名")
+else:
+    print("[跳过] 未下载鲨鱼公开原包，未请求网络")
