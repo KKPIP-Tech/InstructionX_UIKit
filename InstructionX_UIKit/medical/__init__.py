@@ -455,3 +455,11 @@ from .dicom import (
 __all__ += [
     "RigidRegistration", "read_rigid_registration",
 ]
+
+from .video import (
+    VideoTrack, open_video,
+)
+
+__all__ += [
+    "VideoTrack", "open_video",
+]
