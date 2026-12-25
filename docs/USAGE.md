@@ -5682,3 +5682,16 @@ byte_range = packet.location(channel_key, sequence)
 ```
 
 异频与时钟断点分开读取。`location` 返回解包后记录内的字节范围。可直接将 `block` 用于同一组件的实时入口。物理标定要求已授权和验证的 `probe` 能力。质量无效的样本不产生读数，拒绝字段重叠、精度丢失、长度错误及映射修订不符。
+
+#### 仪器原文与结果表联动
+
+宿主先核准 `instrument.results` 第 1 版读取器、本次允许披露的行键和 `VendorDictionary`。会话需具备 `read`、`view`、`fields` 能力。适配器收到 `fields` 请求后，返回相同的 `DocumentRef` 和按行键排列的 `InstrumentValue` 元组。原值的半开字节范围须指向主消息内实际文本，编码和小数符由宿主指定。
+
+```python
+batch = read_instrument_results(access, ref, dictionary, keys=allowed_keys, decimal=decimal,
+                                encoding=encoding, cancel=cancel)
+fields.set_document(batch.fields, generation=generation)
+table_model.set_document(ref.token, batch.events)
+```
+
+`generation` 在读取前由 `fields.authorize(ref.token, dictionary.revision)` 取得。结果的 `ref.fields` 记录消息键、字典修订和原文范围。数值换算保留比较符，负比例反转不等号。未知字段、单位冲突和无效质量不产生有效结果。组件只显示宿主给出的标志、状态和时间，不提供阈值、不推断异常。撤销授权时调用 `fields.revoke()`，同时清空表格模型。
