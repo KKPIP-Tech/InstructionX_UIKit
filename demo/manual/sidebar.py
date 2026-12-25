@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
-from ..pages import NAV, NEW_COMPONENTS
+from ..pages import EXP_SUFFIX, NAV, NEW_COMPONENTS
 from ..instruments.catalog import INSTRUMENT_ALIASES
 from .catalog import groups, sections
 from .search import find_symbols, normalized
@@ -21,6 +21,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
     **INSTRUMENT_ALIASES,
+    "medical_sources": ("PhysioNet", "WFDB", "ECG", "心电图", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),
     "attachment_composer": ("010", "附件输入", "附件编辑器"),
@@ -146,8 +147,11 @@ class _Header(QWidget):
         row = QHBoxLayout(self)
         row.setSpacing(0)
         row.setContentsMargins(0, T("space.05"), 0, T("space.05"))
+        wrap = ""
+        if group.title.endswith(EXP_SUFFIX):
+            wrap = "HIS" if group.key == "medical" else EXP_SUFFIX
         self.link = Link(group.title, group.route, self, symbol=group.icon, tone="text.primary",
-                         pad="space.2", scale="md", weight="medium")
+                         pad="space.2", scale="md", weight="medium", wrap_before=wrap)
         self.link.setCheckable(True)
         self.link.requested.connect(self.navigate_requested)
         row.addWidget(self.link, 1)
@@ -222,14 +226,20 @@ class Sidebar(QFrame):
         self._list.addWidget(self._rule)
         self._list.addSpacing(T("space.2"))
         titles = {key: title for _, _, pages in NAV for key, title, _ in pages}
+        experimental = set()
         for group in groups().values():
             keys = frozenset(item.key for item in group.topics)
             # 单页分类有时与组件共用同一英文键，保留原有页名直达行为。
             terms = [group.title]
+            if group.title.endswith(EXP_SUFFIX):
+                terms.append(group.title.removesuffix(EXP_SUFFIX))
+                experimental.update(keys)
             if group.key not in keys:
                 terms.append(group.key)
             if group.key == "advanced":
                 terms.append("Advanced Components")
+            if group.key == "medical":
+                terms.extend(("医疗", "HIS", "HIS系统", "医疗数据"))
             if group.key in {"advanced", "flight_instruments"}:
                 for key, title, items in sections(group):
                     match = (f"{group.route}#{key}", frozenset(item.key for item in items))
@@ -252,6 +262,7 @@ class Sidebar(QFrame):
                 items.append(entry)
                 self._items[topic.key] = entry
             self._categories.append((header, group.title, items))
+        self._experimental = frozenset(experimental)
         self._empty = label(self._content, "没有匹配的条目", "md", role="tertiary")
         self._empty.hide()
         self._list.addWidget(self._empty)
@@ -343,6 +354,8 @@ class Sidebar(QFrame):
             link.setVisible(not query or query in link.text())
         # 分类名和分区名精确命中时不启动 API 索引，也不混入同名成员。
         _, category = self._category_matches.get(value, (None, None))
+        if value in {"exp", "实验性", "experimental"}:
+            category = self._experimental
         matches = find_symbols(value) if value and not by_release and category is None else {}
         exact_instrument = any(value in self._items[key]._aliases for key in INSTRUMENT_ALIASES)
         if any(value in item._aliases for item in self._items.values()):
@@ -352,7 +365,7 @@ class Sidebar(QFrame):
         hits = []
         for header, title, items in self._categories:
             open_group = header.group.key in self._expanded
-            group_hit = bool(query) and not by_release and query in title
+            group_hit = bool(query) and not by_release and query in title.casefold()
             matched = []
             for item in items:
                 if not query:

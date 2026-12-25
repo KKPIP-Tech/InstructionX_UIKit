@@ -244,7 +244,7 @@ class Overview(Document):
         for heading, names in (
             ("入门与主题", ("tokens", "basic_widgets")),
             ("常用组件", ("actions", "inputs", "navigation", "display", "feedback", "overlays")),
-            ("数据与高级组件", ("data_views", "advanced", "flight_instruments")),
+            ("数据与高级组件", ("data_views", "advanced", "flight_instruments", "medical")),
             ("布局与动画", ("layouts", "anim_property", "anim_painted")),
             ("桌面与集成", ("workspaces", "desktop")),
         ):
@@ -269,7 +269,7 @@ class TopicIndex(Document):
         from .showcase import examples
         super().__init__(parent)
         self.body.addWidget(label(self.paper, "主题", "md", "medium", "secondary"))
-        self.body.addWidget(label(self.paper, group.title, "hero", "bold"))
+        self.body.addWidget(label(self.paper, group.title, "hero", "bold", wrap=True))
         self.body.addWidget(label(self.paper, group.summary, "title.sm", role="secondary", wrap=True))
         self.body.addWidget(Rule(self.paper))
         self.locations = {}
@@ -279,6 +279,10 @@ class TopicIndex(Document):
             self.showcase = Showcase(self.paper)
             self.showcase.requested.connect(self.navigate_requested)
             self.body.addWidget(self.showcase)
+            self.body.addWidget(Rule(self.paper))
+        elif group.key == "medical":
+            from .examples.medical import medical_sources
+            self.body.addWidget(medical_sources(self.paper))
             self.body.addWidget(Rule(self.paper))
         for key, title, items in sections(group):
             caption = f"{title}（{len(items)}）"

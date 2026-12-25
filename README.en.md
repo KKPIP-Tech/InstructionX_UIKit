@@ -38,7 +38,7 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **234 topics in 16 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
+The guide covers **235 topics in 17 categories**. Search for `EXP` to find the two experimental categories. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
@@ -131,7 +131,8 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Data and editors
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
-- **[Flight and marine instruments](docs/USAGE.md#44-飞行与航行仪表)** · Switch between live flight, marine, radar and sonar previews on the category page. Search for `B01` or `B02` to pause the simulation and compare the six-pack with the primary flight display at the same instant. Choose **完整脚本** (full script) to copy a standalone example with the same live inputs. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
+- **[Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表)** · Switch between live flight, marine, radar and sonar previews on the category page. Search for `B01` or `B02` to pause the simulation and compare the six-pack with the primary flight display at the same instant. Choose **完整脚本** (full script) to copy a standalone example with the same live inputs. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
+- **[Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo)** · Search for `HIS` or `PTB-XL` to find the source and download instructions for a 12-lead ECG recording. The repository includes no medical data.
 - **[Charts](docs/USAGE.md#71-快速上手)** · Explore 27 examples covering 21 series types. Configure the chart with `set_option` and use [`chart.stream()`](docs/USAGE.md#83-实时数据接入) for continuous input.
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).
@@ -140,7 +141,7 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 
 Make sure the parent directory of [`InstructionX_UIKit/`](InstructionX_UIKit/) is on Python’s import path. In an existing app, reuse its `QApplication` and event loop. Call `ThemeManager.instance().apply(app)` once before creating widgets.
 
-Pass in your own data and connect signals to your application. For example, `AttachmentComposer` emits `files_received` when a user drops files. Your application validates the paths, creates previews and handles uploads. The [demo](demo/) owns all sample data and workflows.
+Pass in your own data and connect signals to your application. For example, `AttachmentComposer` emits `files_received` when a user drops files. Your application validates the paths, creates previews and handles uploads. The [demo](demo/) supplies the inputs and handles example workflows.
 
 Standard controls use Qt Widgets, QSS and QPainter. Charts and blueprints default to `QCanvasPainterWidget` and QRhi in desktop windows. Qt selects the graphics API. WebEngine is confined to Mermaid diagrams in Markdown.
 
@@ -169,6 +170,8 @@ If you installed the dependencies with pip, run `python tests/test_core.py` inst
 InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). See [THIRD-PARTY.md](THIRD-PARTY.md) for the terms and sources of bundled code, fonts and icons.
 
 ## Acknowledgements
+
+The ECG example references PTB-XL v1.0.3 on PhysioNet. See the [original paper, dataset citation and CC BY 4.0 license](THIRD-PARTY.md#medical-data).
 
 **This software uses the MiSans font.** [MiSans Global](https://hyperos.mi.com/font/zh/), the default UI font, was created by Xiaomi with Monotype and Hanyi. It is covered by [Xiaomi’s separate license](https://hyperos.mi.com/font/zh/download/). Include `InstructionX_UIKit/resources/uikit.rcc` when packaging your application and display `InstructionX_UIKit.MISANS_NOTICE` in its third-party notices. See the [font attribution notes](THIRD-PARTY.md#5-misans-global-字体).
 

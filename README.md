@@ -38,7 +38,7 @@ python main.py
 
 </details>
 
-手册有 **16 个分类**、**234 个主条目**。可以按类名、方法名或信号名检索。打开[高级组件](docs/USAGE.md#高级组件)可按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
+手册有 **17 个分类**、**235 个主条目**。搜索 `EXP` 可查看两个实验性分类。可以按类名、方法名或信号名检索。打开[高级组件](docs/USAGE.md#高级组件)可按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
 
 1. 选择「快速开始 → 运行示例」，点击「保存」，观察按钮进入加载状态并恢复。
 2. 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>，macOS 上用 <kbd>⌘</kbd> + <kbd>K</kbd>。输入 `AttachmentComposer.set_tool_widget` 后按回车，查看如何替换工具栏控件。
@@ -131,7 +131,8 @@ app.exec()
 ### 数据与编辑器
 
 - **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
-- **[飞行与航行仪表](docs/USAGE.md#44-飞行与航行仪表)** · 打开分类首页，切换飞行、航行、雷达和声呐实时预览。搜索 `B01` 或 `B02`，暂停并切换六联表与主飞行显示，对照同一时刻的读数。选择「完整脚本」可复制含实时模拟的独立程序。搜索 `B03` 复现定位断流。搜索 `R03`、`R04` 可在船用雷达上试用目标层与量测工具。示例离线运行，地理图形仅取自[公开的旧金山湾局部数据](THIRD-PARTY.md#6-demo-地理数据)。实际图源和业务数据由应用提供。
+- **[飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表)** · 打开分类首页，切换飞行、航行、雷达和声呐实时预览。搜索 `B01` 或 `B02`，暂停并切换六联表与主飞行显示，对照同一时刻的读数。选择「完整脚本」可复制含实时模拟的独立程序。搜索 `B03` 复现定位断流。搜索 `R03`、`R04` 可在船用雷达上试用目标层与量测工具。示例离线运行，地理图形仅取自[公开的旧金山湾局部数据](THIRD-PARTY.md#6-demo-地理数据)。实际图源和业务数据由应用提供。
+- **[医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo)** · 搜索 `HIS` 或 `PTB-XL`，查看十二导联心电记录的来源和下载方式。仓库不附带医疗数据。
 - **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
 - **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
 - **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。
@@ -140,7 +141,7 @@ app.exec()
 
 将 [`InstructionX_UIKit/`](InstructionX_UIKit/) 的上级目录加入 Python 模块搜索路径。在已有项目中，复用现有的 `QApplication` 和事件循环，创建控件前调用一次 `ThemeManager.instance().apply(app)`。
 
-组件库只提供可复用的组件和接口。应用传入数据并处理信号。例如用户拖入文件时，`AttachmentComposer` 发出 `files_received`，应用负责校验路径、生成预览和上传。示例数据和业务流程都在 [`demo/`](demo/) 内。
+组件库只提供可复用的组件和接口。应用传入数据并处理信号。例如用户拖入文件时，`AttachmentComposer` 发出 `files_received`，应用负责校验路径、生成预览和上传。示例所需数据由 [`demo/`](demo/) 接入，示例业务流程也由它处理。
 
 常规控件使用 Qt Widgets、QSS 和 QPainter。图表和蓝图在真实窗口中默认使用 `QCanvasPainterWidget` 和 QRhi，由 Qt 选择平台图形接口。WebEngine 仅用于 Markdown 中的 Mermaid 图表。
 
@@ -169,6 +170,8 @@ uv run --locked tests/test_core.py
 InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布。第三方代码、字体和图标的授权与来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 ## 致谢与第三方
+
+心电示例引用 PhysioNet 发布的 PTB-XL v1.0.3。见[原始论文、数据版本与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
 
 **本软件使用了 MiSans 字体。** 默认界面字体 [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)。打包时请保留 `InstructionX_UIKit/resources/uikit.rcc`，并在应用的第三方声明中展示 `InstructionX_UIKit.MISANS_NOTICE`。详见[字体使用说明](THIRD-PARTY.md#5-misans-global-字体)。
 

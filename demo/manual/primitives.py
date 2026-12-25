@@ -97,7 +97,8 @@ class Link(QAbstractButton):
     requested = Signal(str)
 
     def __init__(self, text, target="", parent=None, *, symbol="", after="", tone="primary",
-                 scale="lg", weight="medium", pad="space.1", height="layout.nav.row_h"):
+                 scale="lg", weight="medium", pad="space.1", height="layout.nav.row_h",
+                 wrap_before=""):
         super().__init__(parent)
         self.target = target
         self.symbol, self.after = symbol, after
@@ -105,12 +106,14 @@ class Link(QAbstractButton):
         self._scale, self._weight = scale, weight
         self._pad = T(pad)
         self._side = T("space.4")
+        self._wrap_before = wrap_before
+        self._row_height = T(height)
         self.setText(text)
         self.setAccessibleName(text)
         self.setAttribute(Qt.WA_Hover)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(T(height))
+        self.setFixedHeight(self._row_height)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.clicked.connect(self._choose)
         ThemeManager.instance().theme_changed.connect(self.update)
@@ -136,6 +139,23 @@ class Link(QAbstractButton):
     def minimumSizeHint(self):
         width = min(self.sizeHint().width(), T("space.12")) if self.text() else self.sizeHint().width()
         return QSize(width, self.height())
+
+    def _text_lines(self):
+        # 只在指定的词边界换行，保留原始文字供检索与读屏使用。
+        if self._wrap_before and self.width() < self.sizeHint().width():
+            first, word, last = self.text().partition(self._wrap_before)
+            if first and word:
+                return first, word + last
+        return (self.text(),)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._wrap_before and event.oldSize().width() != self.width():
+            height = self._row_height
+            if len(self._text_lines()) > 1:
+                height = max(T("space.12"), 2 * QFontMetrics(self._font()).height())
+            if self.height() != height:
+                self.setFixedHeight(height)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -165,7 +185,8 @@ class Link(QAbstractButton):
         if self.text():
             p.setPen(ink(color))
             p.setFont(self._font())
-            text = p.fontMetrics().elidedText(self.text(), Qt.ElideRight, max(0, rect.width()))
+            text = "\n".join(p.fontMetrics().elidedText(line, Qt.ElideRight, max(0, rect.width()))
+                             for line in self._text_lines())
             p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
         p.end()
 

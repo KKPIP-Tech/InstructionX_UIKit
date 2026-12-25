@@ -117,7 +117,20 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 - [FAA AIS 滑行道](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/AM_Taxiway/FeatureServer/0)与[停机坪](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services/AM_Apron/FeatureServer/0)为公开使用数据，来源为 Federal Aviation Administration, Air Traffic Organization, Mission Support Services, Aeronautical Information Services。参阅 [FAA 数据声明](https://adds-faa.opendata.arcgis.com/pages/adds-data-disclaimer)。
 - 在 2026-12-24 查询上述图层的 `FAA_ID='SFO'` 子集，采用 EPSG:4326。GeoJSON 原始响应的 SHA-256 分别为 `d391c2911747797dc6f715cca0fe520140a03df2586d3038424658d05439a856` 和 `c31fffa054f82a1e6ef36294a67904a512cfc0f0591b5968d19f656ee5031b3c`。仅取九段滑行道和四块停机坪外环，省略近邻顶点，坐标取六位小数。片段后缀为本页检查序号。模拟定位和演示周期不代表机场实况，资料过期且不完整，禁止用于导航或地面运行。
 
-## 7. 维护约定
+<a name="medical-data"></a>
+
+## 7. Demo 医疗数据来源
+
+「医疗数据可视化与HIS系统（EXP）」的心电示例引用 **PTB-XL v1.0.3**。仓库仅提供[发布方的文件下载目录](https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files)。本地开发可选用同名的 `00001_hr.hea` 与 `00001_hr.dat`，用于核对十二导联的时间轴与幅值。原文件不修改、不入库、不随 UIKit、Demo 或测试分发。
+
+- **论文**　Wagner P, Strodthoff N, Bousseljot R-D, Kreiseler D, Lunze FI, Samek W, Schaeffter T. [PTB-XL, a large publicly available electrocardiography dataset](https://doi.org/10.1038/s41597-020-0495-6). *Scientific Data* 7, 154 (2020).
+- **数据版本**　Wagner P, Strodthoff N, Bousseljot R-D, Samek W, Schaeffter T. [PTB-XL, a large publicly available electrocardiography dataset, v1.0.3](https://doi.org/10.13026/kfzx-aw45). PhysioNet (2022).
+- **发布平台**　Pollard T, Moody BE, Lehman L, Gow B, Fernandes C, Xie C, Johnson A, Mark RG, Heldt T. [PhysioNet as a global platform for biomedical research](https://doi.org/10.1038/s44360-026-00096-z). *Nature Health* 1, 792–795 (2026).
+- **许可**　数据使用 [Creative Commons Attribution 4.0 International（CC BY 4.0）](https://physionet.org/content/ptb-xl/view-license/1.0.3/)。使用该数据时请按发布方要求注明作者与来源、保留许可链接并说明改动。仅用于开发验证。
+
+<a name="7-维护约定"></a>
+
+## 8. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。
 - 若第三方资产要求保留版权声明，必须同时保留其完整许可证文本。
