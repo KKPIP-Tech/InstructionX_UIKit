@@ -164,3 +164,11 @@ from .nifti import (
 __all__ += [
     "read_nifti", "volume_at",
 ]
+
+from ._frame_track import (
+    FramePoint,
+)
+
+__all__ += [
+    "FramePoint",
+]
