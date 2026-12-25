@@ -137,6 +137,10 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._hospital_rows).rstrip()
         if self.build.__module__ == medical.__name__ and "_openneuro" in code:
             code += "\n\n\n" + getsource(medical._openneuro).rstrip()
+        if self.build.__module__ == medical.__name__ and "_paired_slice" in code:
+            code += "\n\n\n" + getsource(medical._paired_slice).rstrip()
+        if self.build.__module__ == medical.__name__ and "_pair_inputs" in code:
+            code += "\n\n\n" + getsource(medical._pair_inputs).rstrip()
         if self.build.__module__ == medical.__name__ and "_functional_mr" in code:
             code += "\n\n\n" + getsource(medical._functional_mr).rstrip()
         if self.build.__module__ == medical.__name__ and "_functional_plane" in code:

@@ -336,3 +336,17 @@ FIELDS["TransferCurve"] = {
     "interpolation": "使用 linear、smooth 或 step 插值。",
     "revision": "曲线变化时递增的查找表修订。",
 }
+
+NOTES["FusionLayer"] = {
+    **VIEW,
+    "blend_changed": "报告两端的引用、配准修订、混合方式、透明度与当前透镜位置。",
+    "availability_changed": "来源、空间或确认状态改变时，报告当前是否允许叠加。",
+}
+
+FIELDS["SpatialMapping"] = {
+    "source": "从这个来源的毫米世界坐标开始，包含来源代次和修订。",
+    "target": "矩阵变换后所在的目标对象引用。",
+    "matrix": "四阶齐次矩阵，列向量右乘于矩阵，末行固定为 0、0、0、1。",
+    "revision": "宿主管理的映射修订。",
+    "confirmed": "只有宿主完成核对才允许空间联动。",
+}

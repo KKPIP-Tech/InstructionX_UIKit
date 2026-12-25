@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "FusionLayer": "fusion",
     "TransferFunctionEditor": "transfer_editor",
     "TransferCurve": "transfer",
     "DimensionSelector": "dimension_selector",

@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、255 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、256 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5299,3 +5299,7 @@ if mapping.accepts(mesh, volume):
 #### TransferFunctionEditor 体绘制传递函数
 
 `editor.set_histogram(counts, (low, high), curve=curve, volume=volume, selected=3)` 接收宿主计算的直方图与显示域。可省略体，使用 `editor.curve_changed.connect(view.set_transfer)` 驱动独立的三维视口。初次装入后主动对外部视口调用 `view.set_transfer(editor.curve())` 并设置对应显示窗。双击添加节点，拖动折线或色标，Delete 删除，PageUp 和 PageDown 选择相邻节点。相同位置只选中，拖动不能跨越相邻节点。撤销和重做各保留至多 64 条。换源清空编辑历史，程序可通过 `set_read_only` 限制编辑。
+
+#### FusionLayer 双序列融合层
+
+使用 `layer = medical.FusionLayer(view, mode="lens", opacity=1.)` 挂到 ImageViewport 或 MprView。`layer.set_document(secondary, mapping, title=label)` 指定第二帧或体与主视口到第二序列的 `SpatialMapping`。映射在世界毫米空间工作，使用双方当前完整引用，需显式 `confirmed=True`。未确认、修订过期、两帧不共面或厚层投影时不叠加。并排查看由宿主装配第二视口。`set_blend` 支持 blend、tint、checker、lens，`set_lens((.5,.5), radius=112)` 指定相对切面中心及逻辑像素半径。拖动镜框调整半径，Alt 与方向键移动透镜。`index_at` 返回对应的第二网格连续索引，原始探针始终指向主序列。

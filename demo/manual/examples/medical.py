@@ -2456,3 +2456,258 @@ def medical_transfer_function(parent=None, *, root=None):
 
     return _file_example(parent, TransferFunctionEditor, load, apply, gpu=True,
                          prompt="选择体数据", sample=_mesoscale(root))
+
+
+def _pair_inputs(source, token, cancel):
+    """从核实的多回波取首、末两个回波，或从用户明确选择的文件夹独立读取两份影像。"""
+    from InstructionX_UIKit.medical import read_nifti
+    if token.source_id == "ds007418":
+        study = _functional_mr(source, token, cancel)
+        return study[0], study[-1], True
+    names = sorted(n for n in source.names if n.lower().endswith((".nii", ".nii.gz")))
+    if len(names) != 2:
+        raise ValueError("请在授权目录内只放两份 NIfTI")
+    result = []
+    for i, name in enumerate(names):
+        volume = read_nifti(source, token, key=f"image-{i}", name=name, cancel=cancel)
+        if volume.voxels.ndim != 3:
+            raise ValueError("需要三维标量体")
+        result.append((volume, None, None))
+    return *result, False
+
+
+def _paired_slice(data, index, cancel):
+    """两张图作为同一次请求发布，用户目录中的两份体仅并排浏览。"""
+    from dataclasses import replace
+    from InstructionX_UIKit.medical import FrameRef
+
+    result = []
+    for volume, echo, _ in data[:2]:
+        cancel.check()
+        if data[2]:
+            frame = _functional_plane(volume, 0, index, None, cancel=cancel)
+        else:
+            z = min(index, volume.voxels.shape[0]-1)
+            plane = volume.geometry
+            if plane.affine is not None:
+                aff = plane.affine.copy()
+                aff[:3, 3] += aff[:3, 2]*z
+                plane = replace(plane, affine=aff)
+            ref = replace(volume.ref, fields=(z,))
+            frame = FrameRef(ref, volume.voxels[z], plane, volume.dimensions, unit=volume.unit,
+                             slope=volume.slope, intercept=volume.intercept)
+        result.append(frame)
+    return tuple(result)
+
+
+def medical_fusion(parent=None, *, root=None):
+    """用两组回波核对融合、棋盘、叠色和局部透镜。
+
+    拖动圆内移动透镜，拖动圈边改变半径。滑块逐层异步读取原始幅度。中键拖动平移，滚轮缩放。
+
+    示例由宿主核对四个原文件和采样矩阵后指定同一网格。取消勾选只并排展示。用户目录内两份 NIfTI 未提供变换时只独立查看。
+    """
+    import numpy as np
+    from PySide6.QtCore import Qt, QSignalBlocker
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QBoxLayout
+    from InstructionX_UIKit.components import Button, SegmentedControl, Slider, CheckBox
+    from InstructionX_UIKit.medical import ImageViewport, FusionLayer, SpatialMapping, frame_image
+    from InstructionX_UIKit.theme import T, set_font, set_property
+
+    class Panel(QWidget):
+        def __init__(self, owner):
+            super().__init__(owner)
+            self.study = self.pair = None
+            self.loader = _plane_loader(self, self.receive)
+            self.serial = 0
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            top = QHBoxLayout()
+            body.addLayout(top)
+            self.head = QLabel("双序列融合", self)
+            set_font(self.head, "title.md", "bold")
+            top.addWidget(self.head)
+            self.state = QLabel(self)
+            set_property(self.state, "role", "secondary")
+            top.addWidget(self.state)
+            top.addStretch()
+            self.modes = SegmentedControl(["叠色", "混合", "棋盘格", "局部透镜"], current=3, size="sm", parent=self)
+            top.addWidget(self.modes)
+            reset = Button("复位", size="sm", parent=self)
+            top.addWidget(reset)
+            self.body = QHBoxLayout()
+            self.body.setSpacing(T("layout.inline.gap"))
+            body.addLayout(self.body, 1)
+            self.images = QHBoxLayout()
+            self.images.setSpacing(T("space.1"))
+            self.body.addLayout(self.images, 1)
+            self.views = [ImageViewport(self, controls=False) for _ in range(2)]
+            for image in self.views:
+                image.set_interpolation(True)
+                self.images.addWidget(image, 1)
+            self.layer = FusionLayer(self.views[0], mode="lens", opacity=1.)
+            self.layer.set_lens((.58, .48), radius=104)
+            self.side = QWidget(self)
+            self.body.addWidget(self.side)
+            options = QVBoxLayout(self.side)
+            gap = T("layout.inline.gap")
+            options.setContentsMargins(gap, gap, gap, gap)
+            options.setSpacing(gap)
+            title = QLabel("叠加图层", self.side)
+            set_font(title, "md", "semibold")
+            options.addWidget(title)
+            self.cards, self.names, self.pictures = [], [], []
+            for key in ("A", "B"):
+                card = QWidget(self.side)
+                row = QHBoxLayout(card)
+                row.setContentsMargins(0, 0, 0, 0)
+                photo = QLabel(card)
+                photo.setFixedSize(56, 62)
+                row.addWidget(photo)
+                text = QLabel(key, card)
+                row.addWidget(text, 1)
+                self.pictures.append(photo)
+                self.names.append(text)
+                self.cards.append(card)
+                options.addWidget(card)
+            options.addStretch()
+            self.details = []
+            self.sliders = []
+            for name, a, b, value in (("B 层不透明度", 0, 100, 100), ("透镜半径", 12, 260, 104),
+                                      ("层号", 1, 256, 118)):
+                detail = QLabel(name, self.side)
+                slider = Slider(minimum=a, maximum=b, value=value, parent=self.side)
+                slider.setAccessibleName(name)
+                self.details.append(detail)
+                self.sliders.append(slider)
+                options.addWidget(detail)
+                options.addWidget(slider)
+            self.lock = CheckBox("锁定已核对的采样网格", parent=self.side)
+            options.addWidget(self.lock)
+            self.lock.toggled.connect(self.link)
+            self.modes.currentChanged.connect(self.blend)
+            self.sliders[0].valueChanged.connect(self.blend)
+            self.sliders[1].valueChanged.connect(self.radius)
+            self.sliders[2].valueChanged.connect(self.request)
+            self.layer.blend_changed.connect(self.describe)
+            reset.clicked.connect(self.reset)
+            self.install(None)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            w = self.width()
+            self.head.setVisible(w >= 576)
+            self.state.setVisible(w >= 690)
+            compact = w < 646
+            self.body.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
+            self.images.setDirection(QBoxLayout.TopToBottom if w < 570 else QBoxLayout.LeftToRight)
+            for card in self.cards:
+                card.setVisible(not compact)
+            self.side.setMinimumWidth(0 if compact else 222)
+
+        def clear(self):
+            self.install(None)
+
+        def install(self, study):
+            self.loader.clear()
+            self.serial += 1
+            self.study, self.pair = study, None
+            self.layer.clear()
+            for i, view in enumerate(self.views):
+                view.clear()
+                self.pictures[i].clear()
+                self.names[i].setText(("A", "B")[i])
+            self.lock.setEnabled(bool(study and study[2]))
+            with QSignalBlocker(self.lock):
+                self.lock.setChecked(bool(study and study[2]))
+            self.sliders[2].setEnabled(bool(study))
+            self.details[2].setText("层号")
+            self.link()
+            if study:
+                depth = 256 if study[2] else max(s[0].voxels.shape[0] for s in study[:2])
+                with QSignalBlocker(self.sliders[2]):
+                    self.sliders[2].setMaximum(depth)
+                    self.sliders[2].setValue(118 if study[2] else max(1, depth//2))
+                self.request()
+                return "四回波原始采样网格  ·  拖动透镜或边缘手柄" if study[2] else "未提供配准变换，只并排显示。"
+
+        def request(self, *_):
+            if self.study:
+                n, study = self.sliders[2].value()-1, self.study
+                self.loader.submit((n, self.serial), lambda cancel: _paired_slice(study, n, cancel))
+
+        def receive(self, request, pair):
+            n, generation = request
+            if generation != self.serial or not self.study:
+                return
+            if pair is None:
+                self.install(None)
+                self.state.setText("读取失败")
+                return
+            self.pair = pair
+            for i, (f, view) in enumerate(zip(pair, self.views)):
+                title = "AB"[i]
+                if self.study[2]:
+                    title += f"  ·  TE {self.study[i][1]:.2f} ms"
+                last = view.view_state() if view.frame else None
+                view.set_document(f, title=title)
+                if last:
+                    view.set_view(**{k: last[k] for k in ("pan", "rotation", "flip", "zoom")})
+                self.names[i].setText(title+"\n"+("基准序列" if i == 0 else "叠加序列"))
+                ratio = self.pictures[i].devicePixelRatioF()
+                thumb = QPixmap.fromImage(frame_image(f)).scaled(
+                    self.pictures[i].size()*ratio, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                thumb.setDevicePixelRatio(ratio)
+                self.pictures[i].setPixmap(thumb)
+            self.details[2].setText(f"已显示层    {n+1} / {self.sliders[2].maximum()}")
+            self.link()
+
+        def link(self, *_):
+            ok = bool(self.pair and self.study[2] and self.lock.isChecked())
+            mapping = None
+            if ok:
+                a, b = self.pair
+                mapping = SpatialMapping(a.ref, b.ref, np.eye(4), self.serial, confirmed=True)
+                self.layer.set_document(b, mapping, title="B  ·  TE "+f"{self.study[1][1]:.2f} ms")
+                ok = self.layer.available
+            else:
+                self.layer.clear()
+            self.views[1].setVisible(bool(self.pair and not ok))
+            self.modes.setEnabled(ok)
+            self.sliders[0].setEnabled(ok)
+            self.state.setText("已核对同次采样网格" if ok else "独立查看" if self.pair else "")
+            self.blend()
+
+        def blend(self, *_):
+            mode = ("tint", "blend", "checker", "lens")[self.modes.current()]
+            self.layer.set_blend(mode, opacity=self.sliders[0].value()/100)
+            self.sliders[1].setEnabled(self.layer.available and mode == "lens")
+
+        def radius(self, value):
+            self.layer.set_lens(radius=value)
+
+        def describe(self, state):
+            self.details[0].setText(f"B 层不透明度    {state['opacity']*100:.0f}%")
+            self.details[1].setText(f"透镜半径    {state['radius']:.0f} px")
+            with QSignalBlocker(self.sliders[1]):
+                self.sliders[1].setValue(round(state["radius"]))
+
+        def reset(self):
+            self.modes.set_current(3)
+            self.sliders[0].setValue(100)
+            self.layer.set_lens((.58, .48), radius=104)
+            for view in self.views:
+                view.reset_view()
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.loader.dispatch()
+
+        def hideEvent(self, event):
+            self.loader.suspend()
+            super().hideEvent(event)
+
+    return _file_example(parent, Panel, _pair_inputs, Panel.install, directory=True,
+                         prompt="选择双体目录", sample=_mesoscale(root))

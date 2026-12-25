@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.fusionLimited": ("请并排查看，空间映射尚未确认", "Side by side only · Mapping unconfirmed"),
+    "medical.fusionPlane": ("融合仅显示单层切面", "Fusion requires a single section"),
+    "medical.fusionLayer": ("叠加序列", "Overlay"),
     "medical.tfTitle": ("传递函数", "Transfer function"),
     "medical.tfNode": ("当前节点 {current} / {count}", "Node {current} / {count}"),
     "medical.tfColor": ("颜色", "Color"),
