@@ -99,8 +99,17 @@ class Probe:
     required: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
     firmware: str = ""
+    namespace: str = ""
+    device_model: str = ""
 
     def __post_init__(self):
+        if not all(isinstance(v,str) for v in (self.edition,self.firmware,self.namespace,self.device_model)):
+            raise MedicalError("probe", "probe")
+        for name in ("required", "missing"):
+            values = getattr(self, name)
+            if not isinstance(values,(tuple,list)) or not all(isinstance(v,str) for v in values):
+                raise MedicalError("probe", "probe")
+            object.__setattr__(self,name,tuple(values))
         if type(self.score) is not int or not 0 <= self.score <= 100:
             raise MedicalError("probe", "probe")
 
@@ -127,17 +136,47 @@ class Adapter:
         """释放适配器持有的资源。"""
 
 
+class _ReadDeadline:
+    """同时接受插件撤销与调用者主动取消。"""
+
+    def __init__(self, session, caller):
+        self._session = session
+        self._caller = caller
+
+    def check(self):
+        self._session.check()
+        self._caller.check()
+
+    def cancel(self):
+        self._caller.cancel()
+
+
 class Session:
     """固定插件代次的会话。禁用会撤销交付权并通知在途读取。"""
 
-    def __init__(self, registry, entry, source):
+    def __init__(self, registry, entry, source, probe=None):
         self._registry = registry
         self._entry = entry
         self._adapter = None
-        self.source = source
+        self._source = source
+        self._probe = probe
         self._mutex = Lock()
         self._closed = False
         self.cancel = CancelToken()
+
+    @property
+    def source(self):
+        return self._source
+
+    @property
+    def probe(self):
+        """打开本会话时选定的探测结果，包含实际版次与固件。"""
+        return self._probe
+
+    @property
+    def decoded_limit(self):
+        return min(self._registry.limits.decoded_bytes, self.source.limits.decoded_bytes,
+                   self.manifest.max_decoded)
 
     @property
     def manifest(self):
@@ -160,6 +199,8 @@ class Session:
                 result = getattr(self._adapter, operation)(*args)
                 try:
                     self.check()
+                    if operation=="read":
+                        args[-1].check()
                 except MedicalError:
                     if callable(getattr(result, "close", None)):
                         result.close()
@@ -176,16 +217,19 @@ class Session:
             if self._closed:
                 self.close()
 
-    def read(self, selection=None):
+    def read(self, selection=None, *, cancel=None):
         """宿主在工作线程读取所需区间。"""
         if "read" not in self.manifest.capabilities:
             raise MedicalError("unsupported")
-        return self._execute("read", self.source, frozen(selection), self.cancel)
+        self.check()
+        active = self.cancel if cancel is None else _ReadDeadline(self.cancel, cancel)
+        active.check()
+        return self._execute("read", self.source, frozen(selection), active)
 
-    def read_async(self, executor: Executor, selection=None):
+    def read_async(self, executor: Executor, selection=None, *, cancel=None):
         """使用宿主持有的有界工作池，返回可等待的 Future。"""
         self.check()
-        return executor.submit(self.read, frozen(selection))
+        return executor.submit(self.read, frozen(selection), cancel=cancel)
 
     def encode(self, document, profile):
         if "write" not in self.manifest.capabilities or profile not in self.manifest.editions:
@@ -313,7 +357,7 @@ class Registry:
         with self._lock:
             if not self.is_current(entry):
                 raise MedicalError("revoked")
-            session = Session(self, entry, source)
+            session = Session(self, entry, source, hit)
             self._sessions.add(session)
             return session
 

@@ -5637,3 +5637,7 @@ view.set_document(doc)
 ```
 
 内置模板覆盖 2024 年版总则附录示例和第 2 至 11 册各一项 A.1.1 请求。其他服务由宿主通过 `WstTemplate` 提供根、命名空间、必需字段路径与修订。目录按机构、分册、版次、服务和修订精确匹配，同键重复会报错。消息根、交互标识、载荷或模板不符时仅保留原文与 `issue`。`doc.paths(path)` 保留重复字段，异名空间使用 `{URI}name`，属性以 `@` 开头。`doc.unmapped_extensions` 包括未映射的属性及文本。按 `doc.location(path)` 回查原始字节范围。组件不执行服务、不处理签章。
+
+#### 设备读取器的会话与取消
+
+探测成功后，`session.probe` 保留实际命中的 `namespace`、`device_model`、`firmware` 与 `edition`。设备插件应根据获准读取的版本信息逐项填写。读取时来源固定，`session.decoded_limit` 取当前插件、来源和注册表上限的最小值。宿主可调用 `session.read(selection, cancel=job)` 或 `session.read_async(pool, selection, cancel=job)`。取消单项任务不会使会话失效，迟到的可关闭结果会被回收。撤销整个插件用 `registry.disable(plugin_id)`，并由宿主清除已显示的受限对象。
