@@ -5530,3 +5530,7 @@ model.set_document(token, events)
 #### VendorFieldView · 授权代次与对照
 
 通过 `generation = view.authorize(doc.ref.token, doc.revision)` 确认当前权限，随后 `view.set_document(doc, generation=generation)`。`select_key` 双向联动，`set_filter` 仅检索可见数据。`revoke()` 清空模型、选区、搜索及待处理操作，再次授权产生新代次。`copy_text(generation=generation)` 须授权时明确 `allow_copy=True` 且处于非只读状态，组件本身不操作系统剪贴板。示例读取公开 BIDMC 监护 CSV，规则和单位说明由 Demo 提供。
+
+#### ArchPath 曲面展开的坐标契约
+
+用 `ArchPath(volume.ref, points, up, revision)` 指定同一平面内有序的 2 至 256 个世界坐标、展开图的上方向和路径修订号。坐标及长度与体数据的已校准几何同单位。`sample(s)` 返回弧长中心与横断面横轴，`world(s, elevation, offset)` 映射回原空间。`locate(world)` 只接受展开中心面上的点；指定 `max_offset` 后在给定截面半宽内求逆，返回弧长、高度和偏移。多解、退折、重复点、交叉、非共面和越界会报告 `MedicalError`。`moved(index, point)` 生成下一修订，不改写历史路径。

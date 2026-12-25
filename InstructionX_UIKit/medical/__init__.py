@@ -426,3 +426,11 @@ from .vendor import (
 __all__ += [
     "VendorIdentity", "VendorRule", "VendorDictionary", "VendorField", "VendorDocument", "vendor_fields", "private_fields",
 ]
+
+from .arch import (
+    ArchPath,
+)
+
+__all__ += [
+    "ArchPath",
+]
