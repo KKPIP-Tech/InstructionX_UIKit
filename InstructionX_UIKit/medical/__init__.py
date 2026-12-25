@@ -143,3 +143,11 @@ from .measurement import (
 __all__ += [
     "image_annotation", "measure_image", "migrate_image_annotation",
 ]
+
+from .mesh_io import (
+    read_mesh,
+)
+
+__all__ += [
+    "read_mesh",
+]

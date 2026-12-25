@@ -5099,3 +5099,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `VolumeView.set_document(volume, step=None)` 只接受已标定规则体，默认以最小空间尺度的 0.55 倍固定步长取样。超过 4,096 步或 `max_bytes` 纹理预算时拒绝并通知宿主。`set_camera` 控制角度、缩放、正交或透视及世界焦点。`set_crop` 的三对边界按 X、Y、Z 归一化到整个体素外盒。八个角点可拖拽，按住 Shift 沿纵深调整。方向键微调相机或焦点滑块。`set_controls(False)` 用全窗显示。
 
 `set_mode` 支持 composite、mip、minip。`set_transfer` 接受位置、颜色及不透明度组成的节点，按严格递增的 0 到 1 排列。透明度按物理步长修正，累计至少 99.5% 后可终止采样。合成模式的 `pick(point)` 返回累计不透明度首次达到 10% 的样本，极值投影采用沿射线首次命中的极值。纯透明合成无可信点时为 None，单击不会读回整张图像。投影位置与裁剪框共用相机模型。
+
+#### 授权网格文件
+
+`read_mesh(source, token, format=None, key=..., partition=...)` 按内容或明确语法读取 STL、PLY、OBJ。STL 重合点合并，PLY 按声明属性次序和类型读取顶点与颜色，可选面。OBJ 保持独立法向及 UV 角点索引，材质名称只作为相对引用记录。多边形按首点扇形拆分，非凸面应先由宿主三角化。退化面不进入可拾取几何，单独列入 `materials`；越界索引拒收。未知标尺只使用模型单位，宿主须同时提供 `unit`、`scale` 和 `calibration` 才能声明物理值。格式参考 [STL 二进制记录](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml)、[PLY 原始规范](https://gamma-web.iacs.umd.edu/POWERPLANT/papers/ply.pdf) 和 [Wavefront OBJ](https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml)。
