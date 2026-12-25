@@ -5045,3 +5045,9 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 ### DICOM 复用波形与短字段
 
 以 `doc = read_dicom(source)` 获取元素索引，`read_dicom_waveform(doc, token, group=0, names=...)` 按零基复用组与显式通道键读取原始交错值。原单位不作推测，灵敏度、校正系数、基线或单位不全时仅供原值检查。填充值按通道掩蔽，非零通道偏移单独保留。可用 `doc.field_tree(allowed=...)` 选择允许显示的标签，默认无敏感原文。约束见 DICOM 的[文件封装](https://dicom.nema.org/medical/dicom/current/output/chtml/part10/chapter_7.html)、[数据元素结构](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_7.html)和[波形模块](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.10.9.html)。
+
+### 经典 DICOM 序列
+
+`dicom_index(SourceSet.local(folder))` 检查 Part 10 前缀，读取目录或 DICOMDIR 的同根引用。按检查、序列、坐标系、方向、像素间距与时间维分组。先检查返回的 `failures` 和每组的 `reasons`，再用 `read_dicom_frame(dataset, token, index=0)` 按零基帧取像素，或用 `series.volume(token)` 构造已验证的规则体。重复层、间距异常和未知几何不生成体。局部量测和跨帧配准分别检查几何和参考坐标系。
+
+`dataset.private(group, creator, offset, vr=...)` 按当前序列项的创建者定位，未声明 VR 时只返回元素范围。获授权的显式小端封装语法可传入 `extra_syntaxes` 并分别登记 `codecs[syntax]` 解码器。未知语法与错误长度直接拒收。几何参考[影像平面](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html)，私有标签参考[私有元素作用域](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.8.html)。
