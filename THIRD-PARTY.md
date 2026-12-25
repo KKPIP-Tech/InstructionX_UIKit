@@ -208,6 +208,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **原始数据**　[Zenodo 15487430](https://zenodo.org/records/15487430)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。从 `panoramic_radiography_yolo_dataset_14_classes.zip`（发布方 MD5 `18d5acaea021f4f3b05b76e9a27fbd42`）提取 `test/images/v60.png`、`train/images/114.jpg`、`train/images/743.jpg`、`train/images/1323.jpg`，保留文件名放到 `data/medical/panoramic/15487430/`，无需重采样。Demo 按文件验证 SHA-256。原片宽度 2386 至 2775 像素，旋转、镜像、缩放仅影响显示。
 - **使用边界**　牙片定位网格的全景模式。各张片独立，未与 DenPAR 口内片建立受试者映射。无患者平面校准或原始牙位关联，仅读取图像并使用像素间隔。仓库和安装包均不分发原片或标注。
 
+### 多通道波形与卡尺的 EEGMMIDB 脑电记录
+
+- **论文**　Schalk G, McFarland DJ, Hinterberger T, Birbaumer N, Wolpaw JR. [BCI2000: A General-Purpose Brain-Computer Interface (BCI) System](https://pubmed.ncbi.nlm.nih.gov/15188875/). *IEEE Transactions on Biomedical Engineering* 51(6), 1034–1043 (2004)。
+- **数据**　Schalk G. [EEG Motor Movement/Imagery Dataset v1.0.0](https://doi.org/10.13026/C28G6P). PhysioNet (2009). RRID:SCR_007345。[数据页及文件下载](https://physionet.org/content/eegmmidb/1.0.0/S001/#files)，[Open Data Commons Attribution License v1.0](https://physionet.org/content/eegmmidb/view-license/1.0.0/)。
+- **本地用法**　将 `S001R03.edf` 原样放入 `data/medical/eegmmidb/1.0.0/S001/`。发布方 SHA-256 为 `3427c8d01bff1380bc9ab9f27a35ece2af5dfadf3e291bbc05eb66e4dadbfe2e`。原始 64 通道按每路 160 Hz 回放，保留 EDF+ 事件、标记和时间轴。仅按视口分组，不插值或修改原记录。安装包与仓库不含本记录或其派生数据。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

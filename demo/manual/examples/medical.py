@@ -176,19 +176,9 @@ def medical_waveform(parent=None, *, root=None):
 
     拖动底部选区回看，滚轮调时间窗，空格播放或冻结。点击扫线可观察回绕位置。
 
-    本例仅读取本地 PTB-XL 文件对。持续输入时请按来源代次调用 bind_source 和 push_block。
+    脑电 EDF+ 按原速回放。选择心电 WFDB 可对照通道，在通道和事件列表中跳转。持续输入时请按来源代次调用 bind_source 和 push_block。
     """
-    from InstructionX_UIKit.medical import WaveformView
-
-    view = WaveformView(parent)
-    view.set_channels(("I", "II", "III", "V1", "V2"))
-    view.set_source_label("PTB-XL")
-    view.set_window(5)
-    try:
-        view.set_document(_local_record(root))
-    except (OSError, ValueError):
-        view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
-    return view
+    return _wave_sources(parent, root, measure=False)
 
 
 def medical_ecg(parent=None, *, root=None):
@@ -303,20 +293,9 @@ def medical_caliper(parent=None, *, root=None):
 
     选择 A 或 B 后拖动，方向键微调一个样本，Shift 加方向键移动十个点。Ctrl+Z 撤销。
 
-    区间跨越缺测段时保留端点并停用差值。示例仅使用开发者放到本地的 PTB-XL 记录。
+    区间跨越缺测段时保留端点并停用差值。在脑电 EDF+ 和心电 WFDB 间切换，原始事件可直接定位。
     """
-    from InstructionX_UIKit.medical import SignalCaliperLayer, WaveformView
-
-    view = WaveformView(parent)
-    view.set_source_label("ECG")
-    view.set_window(1.2)
-    try:
-        view.set_document(_local_record(root))
-    except (OSError, ValueError):
-        view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
-    caliper = SignalCaliperLayer(view, channels=("I", "II", "V2"), channel="II")
-    caliper.set_mode("dual")
-    return view
+    return _wave_sources(parent, root, measure=True)
 
 
 def _ct_samples(root=None):
@@ -3431,3 +3410,110 @@ def medical_dental_grid(parent=None, *, root=None):
                        hint="原片置于 data/medical/panoramic/15487430/。详见第三方来源。")
     return _file_example(parent, DentalFilmGrid, load, apply, directory=True, prompt="选择投照片目录",
                          sample=(dict(source, title="口内片与全景片" if both else "口内片"), wide_sample))
+
+
+def _wave_sources(parent, root, *, measure):
+    """示例只展示校验过的论文记录或使用者主动选择的本地文件。"""
+    from hashlib import sha256
+    from pathlib import Path
+    from dataclasses import replace
+    from PySide6.QtWidgets import QHBoxLayout
+    from InstructionX_UIKit.components import ComboBox
+    from InstructionX_UIKit.medical import (
+        WaveformView, SignalCaliperLayer, SignalWindow, SourceSet, read_edf, read_wfdb,
+    )
+    from InstructionX_UIKit.theme import T
+
+    base = (Path.cwd() if root is None else Path(root)).resolve()
+    directory = "data/medical/eegmmidb/1.0.0/S001"
+    path = base/directory/"S001R03.edf"
+
+    def research(cancel):
+        if path.resolve() != path or path.stat().st_size != 2596896:
+            raise ValueError
+        source = SourceSet.local(path)
+        raw = source.read(cancel=cancel)
+        if sha256(raw).hexdigest() != "3427c8d01bff1380bc9ab9f27a35ece2af5dfadf3e291bbc05eb66e4dadbfe2e":
+            raise ValueError
+        return SourceSet({path.name:raw})
+
+    eeg = dict(key="eegmmi", title="脑电 EDF+", path=path, name=path.name, directory=directory, load=research,
+               caption="Schalk 等，IEEE TBME (2004)  ·  EEGMMIDB v1.0.0  ·  ODC-By",
+               url="https://physionet.org/content/eegmmidb/1.0.0/S001/#files")
+    folder = "data/medical/ptb-xl/1.0.3"
+    ecg = dict(key="ptb-xl", title="心电 WFDB", path=base/folder/"00001_hr.hea",
+               name="00001_hr.hea 和 00001_hr.dat", directory=folder, load=lambda _: _local_record(root),
+               caption="Wagner 等，Scientific Data (2020)  ·  PTB-XL 1.0.3  ·  CC BY 4.0",
+               url="https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files")
+
+    def load(source, token, cancel):
+        if token.source_id == "ptb-xl":
+            return SignalWindow((replace(source, token=token),))
+        if token.source_id == "manual" and source.primary.lower().endswith(".hea"):
+            return read_wfdb(source, token, cancel=cancel)
+        return read_edf(source, token, cancel=cancel)
+
+    def build(parent):
+        view = WaveformView(parent)
+        if measure:
+            view.tool = SignalCaliperLayer(view)
+        return view
+
+    def select_group(index):
+        if index < 0 or not panel.view.document:
+            return
+        group = panel.groups[index]
+        view = panel.view
+        view.set_channels(group)
+        if measure:
+            view.tool.reset()
+
+    def select_event(index):
+        view = panel.view
+        if index >= 0 and view.seek_event(index) and measure:
+            view.tool.reset()
+
+    def apply(view, doc):
+        panel.groups = []
+        panel.channels.clear()
+        panel.events.clear()
+        panel.events.setVisible(False)
+        panel.channels.setEnabled(False)
+        view.clear()
+        if doc is None:
+            return
+        names = tuple(dict.fromkeys(c.key for b in doc.blocks for c in b.channels))
+        source = doc.token.source_id
+        width = 3 if measure else 6
+        panel.groups = [names[i:i+width] for i in range(0,len(names),width)]
+        view.set_source_label({"eegmmi":"EEGMMIDB", "ptb-xl":"PTB-XL"}.get(source, "本地记录"))
+        view.set_window((2.5 if measure else 10.) if source != "ptb-xl" else (1.2 if measure else 5.))
+        view.set_channels(panel.groups[0])
+        view.set_document(doc)
+        panel.channels.addItems([f"{i*width+1}–{i*width+len(g)}  {g[0]} … {g[-1]}" for i,g in enumerate(panel.groups)])
+        panel.channels.setEnabled(len(panel.groups)>1)
+        panel.events.blockSignals(True)
+        for event in doc.annotations[:2048]:
+            panel.events.addItem(f"{event.time_ns/1e9:g} s  ·  {event.label[:32]}")
+        panel.events.setCurrentIndex(-1)
+        panel.events.setPlaceholderText("定位原始事件")
+        panel.events.blockSignals(False)
+        panel.events.setVisible(bool(doc.annotations))
+        if source == "eegmmi" and not measure:
+            view.play()
+        return f"{len(names)} 路  ·  {(doc.end_ns-doc.start_ns)/1e9:g} 秒  ·  {len(doc.annotations)} 个事件  ·  {len(doc.gaps)} 段中断"
+
+    panel = _file_example(parent, build, load, apply, prompt="打开 EDF 或 HEA", sample=(eeg,ecg))
+    control = QHBoxLayout()
+    control.setSpacing(T("layout.inline.gap"))
+    panel.channels = ComboBox(parent=panel)
+    panel.channels.setAccessibleName("切换可见通道")
+    panel.channels.currentIndexChanged.connect(select_group)
+    panel.events = ComboBox(parent=panel)
+    panel.events.setAccessibleName("定位原始事件")
+    panel.events.setVisible(False)
+    panel.events.currentIndexChanged.connect(select_event)
+    control.addWidget(panel.channels, 1)
+    control.addWidget(panel.events, 1)
+    panel.layout().insertLayout(1, control)
+    return panel
