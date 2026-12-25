@@ -5611,3 +5611,7 @@ navigator.set_document(track.points)
 #### 医学对象的受控写出
 
 宿主以关键字构造 `DicomOutput`，显式提供原检查 UID、新系列和实例 UID、实现 UID、序号、日期时间与设备信息。身份和检查描述字段按宿主授权另行传入，留空时不自动复制原件。编码与本地写入是两项独立授权，均默认禁止。模板编码成功返回 `DicomExport`，可核对 `profile`、`instance`、`references`、`losses` 和 `digest`。确认后调用 `result.write_new(path, authorized=True, accept_losses=reviewed_losses, cancel=cancel)`。缺少确认、目标已存在、取消或文件系统不支持硬链接时拒绝交付，绝不回退为覆盖。输出为显式 VR 小端 Part 10。库不生成病人身份、诊断或归档请求。原文件和未映射内容须由宿主另行保留，写出不代表自动完成去标识或临床互操作认证。
+
+#### 单帧 GSPS
+
+使用 `encode_gsps(state, frame, context, label=host_label, authorized=True)`。原始图像需保留 Study、Series、SOP 和帧号，目标必须匹配当前修订。按 [灰阶呈现状态模块](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.33.html) 写入单帧、单一显示区域、可选线性窗、翻转旋转、呈现 LUT、图形及文字。读取的状态沿用原对象的物理间距或相对比例，新建状态可显式传 `pixel_spacing=True` 指定毫米间距。两类锚点保持 PIXEL 或 DISPLAY 原域，显示图形不创建测量。多帧引用范围、未支持的变换和关键冲突拒绝写出。单精度舍入、新状态替换原图文、可选原标签省略均列入结果，请逐项核对后写到新文件。

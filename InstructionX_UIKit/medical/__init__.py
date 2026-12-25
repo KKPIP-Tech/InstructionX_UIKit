@@ -480,3 +480,11 @@ from .dicom import (
 __all__ += [
     "DicomOutput", "DicomExport",
 ]
+
+from .dicom import (
+    encode_gsps,
+)
+
+__all__ += [
+    "encode_gsps",
+]

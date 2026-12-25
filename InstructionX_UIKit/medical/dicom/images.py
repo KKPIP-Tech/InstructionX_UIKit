@@ -206,6 +206,7 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
                 duration_ns=duration, regions=regions(doc, w, h),
                 original_photometric=photo, frame=index+1, frames=n, modality=doc.value(0x00080060, ""),
                 reference=doc.value(0x00200052, ""), series=doc.value(0x0020000E, ""),
+                study=doc.value(0x0020000D, ""),
                 voi=transform.value(0x00281056, "LINEAR"))
     cancel.check()
     geo = frame_geometry(doc, index)

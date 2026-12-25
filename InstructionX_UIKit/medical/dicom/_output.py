@@ -285,3 +285,46 @@ def _source(target):
     if target.segments:
         rows.append((0x0062000B,"US",target.segments))
     return rows
+
+def _image_target(writer, frame):
+    """验证当前帧作用域与调用者选择的检查。引用不能跨修订或跨帧补配。"""
+    from ..documents import FrameRef
+    from ..reports import ReportTarget
+
+    _require(isinstance(frame, FrameRef), "image")
+    data = frame.dimensions
+    n, count = data.get("frame"), data.get("frames")
+    _require(type(n) is int and type(count) is int and 1 <= n <= count
+             and frame.ref.fields == (n,) and frame.ref.parser == "DICOM","frame")
+    _require(data.get("study") == writer.info.study, "study")
+    series = _identifier(data.get("series"))
+    _require(series not in (writer.info.series,writer.info.instance,frame.ref.key,writer.info.study),
+             "identity")
+    writer.reference(frame.ref)
+    return series,ReportTarget(_identifier(frame.ref.key), _identifier(data.get("storage")),
+                               (n,) if count > 1 else ())
+
+
+def _image_group(series, targets, tag=0x00081140):
+    return [(0x0020000E,"UI",series),(tag,"SQ",[_source(t) for t in targets])]
+
+
+def _content(label, description, creator):
+    return [(0x00700080,"CS",_string(label,"CS")),(0x00700081,"LO",description),
+            (0x00700084,"PN",creator)]
+
+
+def _untouched(writer, original, supported):
+    """列出本模板没有保留的原始标签。只带标签路径，不把任何字段内容写入诊断。"""
+    def walk(node, path):
+        writer.cancel.check()
+        for tag, elem in node.elements.items():
+            if tag >> 16 == 2:
+                continue
+            here = path+f"{tag:08X}"
+            if tag not in supported:
+                writer.losses.append("omitted/"+here)
+            elif elem.items:
+                for i, part in enumerate(elem.items):
+                    walk(part,here+f"/{i+1}/")
+    walk(original,"")
