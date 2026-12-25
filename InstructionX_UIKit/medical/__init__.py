@@ -552,3 +552,11 @@ from .acquisition import (
 __all__ += [
     "AcquisitionInspection", "inspect_acquisition",
 ]
+
+from .reconstruction import (
+    VoxelReference, ReconstructionReference, verify_reconstruction, read_reconstructed_volume,
+)
+
+__all__ += [
+    "VoxelReference", "ReconstructionReference", "verify_reconstruction", "read_reconstructed_volume",
+]
