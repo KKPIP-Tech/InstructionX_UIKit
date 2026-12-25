@@ -139,7 +139,7 @@ class EnhancedSeries:
         if not common:
             doc.source.limits.product(count, *first.pixels.shape, itemsize=8)
         voxels = np.stack([f.pixels if common else f.pixels.astype(float)*f.slope+f.intercept for f in frames])
-        ref = DocumentRef(self.index.token, first.ref.key, self.index.revision, "DICOM",
+        ref = DocumentRef(self.index.token, first.ref.key, self.index.revision, "DICOM", mapping=first.ref.mapping,
                           fields=tuple(fixed[a.key] for a in self.index.axes[:-1]))
         dims = dict(first.dimensions, indices=dict(fixed), window=first.window, photometric=first.photometric,
                     rescaled=not common)

@@ -13,6 +13,7 @@ from ..models import DocumentRef
 from ..source import CancelToken, MedicalError
 from .dataset import Dataset, _NATIVE, is_dicom, read_dicom
 from ._encapsulated import JPEG2000, RLE, decode
+from .private_decoder import PrivatePixelDecoder
 from .cine import regions, timing
 from .projection import projection_info
 
@@ -157,13 +158,20 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     e = doc.elements.get(0x7FE00010)
     if not e:
         raise MedicalError("dicom.pixels")
+    codec, verified = None, ()
     if doc.syntax in _NATIVE:
         if e.fragments or e.length != size*n+(size*n)%2:
             raise MedicalError("truncated" if e.length < size*n else "dicom.length")
         blob = doc.source.read(doc.name, offset=e.offset+index*size, length=size, cancel=cancel)
     else:
         if codecs is not None and doc.syntax in codecs:
-            blob = codecs[doc.syntax](doc, index, cancel)
+            codec = codecs[doc.syntax]
+            if isinstance(codec, PrivatePixelDecoder):
+                blob, verified = codec._decode(doc, token, index, n, size, cancel)
+            elif callable(codec):
+                blob = codec(doc, index, cancel)
+            else:
+                raise MedicalError("dicom.no_decoder")
         else:
             blob = decode(doc, index, n, h, w, bits, samples, cancel)
         if not isinstance(blob, bytes) or len(blob) != size:
@@ -198,7 +206,9 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     instance = doc.value(0x00080018)
     if not instance:
         raise MedicalError("dicom.instance")
-    ref = DocumentRef(token, instance, revision, "DICOM", fields=(index+1,))
+    metadata = codec._metadata() if isinstance(codec,PrivatePixelDecoder) else {}
+    ref = DocumentRef(token, instance, revision, "DICOM", mapping=metadata.get("mapping",""),
+                      fields=(index+1,))
     lossy = _unverified(doc)
     times = timing(doc, n)
     timestamp, duration = times[index] if times else (None, None)
@@ -208,13 +218,15 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
                 reference=doc.value(0x00200052, ""), series=doc.value(0x0020000E, ""),
                 study=doc.value(0x0020000D, ""),
                 voi=transform.value(0x00281056, "LINEAR"))
+    if codec is not None:
+        dims.update(metadata, quantitative=not lossy and len(verified)==3, verified_uses=verified)
     cancel.check()
     geo = frame_geometry(doc, index)
     if projection:
         dims.update(projection=projection.kind, intent=projection.intent, detector_spacing=projection.detector,
                     patient_spacing=projection.patient, projection_calibration=projection.calibration,
                     side=projection.side, orientation=projection.orientation, view=projection.view)
-        if lossy or not projection.patient:
+        if lossy or not projection.patient or codec is not None and "geometry" not in verified:
             geo = Geometry()
         elif geo.calibrated:
             geo = Geometry(geo.affine, geo.space, geo.unit, geo.calibration+";"+projection.calibration)
@@ -231,7 +243,7 @@ class DicomSeries:
     distances: tuple
     reasons: tuple
 
-    def volume(self, token, *, cancel=None):
+    def volume(self, token, *, cancel=None, codecs=None):
         """只对可信的规则层序生成体数据，使用真实层间平移向量。"""
         if self.reasons or len(self.datasets) < 2:
             raise MedicalError("dicom.irregular")
@@ -240,7 +252,9 @@ class DicomSeries:
         shape = (len(self.datasets), head.number(0x00280010, integer=True),
                  head.number(0x00280011, integer=True))
         limits.product(*shape, itemsize=head.number(0x00280100, integer=True)//8)
-        frames = [read_dicom_frame(d, token, cancel=cancel) for d in self.datasets]
+        frames = [read_dicom_frame(d, token, cancel=cancel,
+                                   codecs=codecs(d) if callable(codecs) else codecs)
+                  for d in self.datasets]
         first = frames[0]
         if any(f.pixels.ndim != 2 or f.dimensions.get("projection")
                or not f.dimensions.get("quantitative", True) for f in frames):
@@ -252,11 +266,17 @@ class DicomSeries:
         matrix = first.geometry.affine.copy()
         matrix[:3, 2] = frames[1].geometry.affine[:3, 3]-matrix[:3, 3]
         space = Geometry(matrix, "LPS", "mm", "DICOM")
-        ref = DocumentRef(token, self.key[1], parser="DICOM")
+        if any(f.ref.mapping != first.ref.mapping or
+               any(f.dimensions.get(k)!=first.dimensions.get(k)
+                   for k in ("device","decoder","plugin","plugin_version")) for f in frames):
+            raise MedicalError("dicom.volume_mapping")
+        ref = DocumentRef(token, self.key[1], parser="DICOM", mapping=first.ref.mapping)
         return Volume(ref, np.stack([f.pixels for f in frames]), space, first.unit,
                       dimensions={"storage": first.dimensions["storage"], "reference": first.dimensions["reference"],
                                   "photometric": first.photometric, "window": first.window,
-                                  "modality": first.dimensions["modality"]},
+                                  "modality": first.dimensions["modality"],
+                                  **{k:first.dimensions[k] for k in ("device","decoder","plugin","plugin_version")
+                                     if k in first.dimensions}},
                       frame_keys=tuple(f.ref.key for f in frames), slope=first.slope, intercept=first.intercept)
 
 
