@@ -1009,7 +1009,7 @@ _COORD_CARDS = [
       ("choice", "ramp", "色带", "blue", list(_RAMP_OPTS)),
       ("choice", "orient", "映射条方向", "vertical",
        [("纵向", "vertical"), ("横向", "horizontal")])],
-     "Demo 通过 geo.regions 提供旧金山湾的局部统计区轮廓，来源为 U.S. Census Bureau 2022。"),
+     "Demo 通过 geo.regions 提供旧金山湾的局部统计区轮廓。"),
 ]
 
 _COMP_SPECS = [
