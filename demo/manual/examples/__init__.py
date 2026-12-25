@@ -106,6 +106,8 @@ class Lesson:
         if include_airport:
             from ...instruments.airport_provider import airport_source
             code += "\n\n\n" + airport_source()
+        if self.build.__module__ == medical.__name__ and "_wave_sources(" in code:
+            code += "\n\n\n" + getsource(medical._wave_sources).rstrip()
         if self.build.__module__ == medical.__name__ and "_local_record(" in code and "def _local_record(" not in code:
             code += "\n\n\n" + getsource(medical._local_record).rstrip()
         if self.build.__module__ == medical.__name__ and "_series_reader" in code:
