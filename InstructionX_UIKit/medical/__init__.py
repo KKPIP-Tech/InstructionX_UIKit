@@ -190,3 +190,11 @@ from .media import (
 __all__ += [
     "media_sources",
 ]
+
+from .dicom import (
+    EnhancedSeries, enhanced_series,
+)
+
+__all__ += [
+    "EnhancedSeries", "enhanced_series",
+]

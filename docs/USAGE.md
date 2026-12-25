@@ -5216,3 +5216,7 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 #### 压缩媒体集
 
 用 `medical.media_sources(source, cancel=cancel)` 将单层 ZIP 作为命名资源集合传给 `medical.dicom_index`，读取 DICOMDIR、实例与缺件列表。只支持存储和 Deflate，保持相对目录，不写入磁盘。拒绝加密、链接、越界路径和歧义媒体目录。总展开量、文件数、深度、取消期限由 `Limits` 限定，压缩比上限默认 256。缺件补齐后应重建索引。
+
+#### 增强型 DICOM CT 与 MR
+
+用 `enhanced_series(dataset, token, revision=1, titles=axis_names)` 取得逐帧维度。把 `series.index` 交给 `DimensionSelector`，按 `series.frame(indices)` 读取选中帧。生成三维体时只传入非空间维，例如 `series.volume({"time": 1, "echo": 0})`。空间层按实际位置排序，冲突、缺层、未知几何、无效像素、异单位或不规则层距不合成为可测规则体。共享及逐帧功能组支持层序、时间、回波、扩散权重、梯度及心动相。未知指针保留维度序号，不把它解释为实测值。
