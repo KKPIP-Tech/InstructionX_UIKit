@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "Wst846MessageView": "wst_view",
     "FhirResourceView": "fhir_view",
     "Hl7MessageView": "hl7_view",
     "DicomWebPartsView": "web_parts",

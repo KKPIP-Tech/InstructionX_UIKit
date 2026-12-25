@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、269 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、270 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5518,3 +5518,7 @@ model.set_document(token, events)
 #### WS/T 846—2024 本地消息结构
 
 `medical.read_wst846(source, ref, part=3, edition="2024", template=template)` 要求宿主声明版本和分册。`wst_template(part, revision=revision, fields=descriptions)` 提供总则附录 A 扩展或第 2 至 11 册各 A.1.1 的一条代表结构。`fields` 按相对消息根的路径传入 `label`、`type`、`constraint`、`cardinality`、`source`、`unit`，属性以 `@` 开头。`WstTemplate` 可承载授权的本地结构。`document.paths(path)` 保留重复位置。未知版本或不匹配时仅返回原文和原因。仅用于查看，不能据此认定整份消息通过标准校验。各册资料见国家卫生健康委员会发布的 WS/T 846 分册 [1](https://www.nhc.gov.cn/wjw/s9497/202411/0f2332e7d1b34cf7a67d9c1da50b6d4a/files/1739782633895_51902.pdf)、[2](https://www.nhc.gov.cn/cms-search/downFiles/cf97b9f519874ca7b03d49ec77d824ad.pdf)、[3](https://www.nhc.gov.cn/wjw/s9497/202411/6295f071326247679e5c16aefc11e839/files/1739782636615_21507.pdf)、[4](https://www.nhc.gov.cn/wjw/c100201/202411/ea575e2baab34db0990bd12aaf7d64b5/files/1733125981123_96558.pdf)、[5](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981005_17765.pdf)、[6](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981035_96986.pdf)、[7](https://www.nhc.gov.cn/wjw/s9497/202411/6ef016e0d4a54d51bcccb3ae57c1c35f/files/1739782641779_71995.pdf)、[8](https://www.nhc.gov.cn/wjw/zcwjtg/202411/308603c60d554dd49052b5bfb3a9d391/files/1733125981627_90057.pdf)、[9](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981403_89253.pdf)、[10](https://www.nhc.gov.cn/wjw/zcwjtg/202411/308603c60d554dd49052b5bfb3a9d391/files/1733125981063_67043.pdf)、[11](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981229_76732.pdf)。
+
+#### Wst846MessageView · 分册与原文
+
+`view.set_document(document)` 默认定位当前分册代表字段。通过 `select_path(document.identity)` 和 `select_bytes(start, end)` 双向联动。`path_selected` 保留版次、命名空间与原始范围。`set_mode(0/1/2)` 切换联动、原文或结构。手册示例仅用公开转科表中的科室名称，模拟第 3 册的部分结构及未映射扩展。

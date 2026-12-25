@@ -192,6 +192,8 @@ def targets(key):
             return medical.Hl7MessageView, medical.Hl7Message, medical.Hl7Field, medical.DocumentRef
         if key == "medical_fhir":
             return medical.FhirResourceView, medical.FhirDocument, medical.FhirResource, medical.FhirLink
+        if key == "medical_wst":
+            return medical.Wst846MessageView, medical.WstDocument, medical.WstTemplate
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

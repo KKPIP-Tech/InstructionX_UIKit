@@ -4664,3 +4664,58 @@ def medical_fhir(parent=None, *, root=None):
     base = _mimic(root,tables=("labevents","d_labitems"))
     samples = tuple(dict(base,key=k,title=k.upper()) for k in ("json","xml"))
     return _file_example(parent,FhirResourceView,load,apply,prompt="选择 R4 文档",sample=samples)
+
+
+def medical_wst(parent=None, *, root=None):
+    """查看 WS/T 846.3—2024 科室信息注册请求的代表结构及 XML 原始位置。
+
+    选择消息体内的编号或科室名称，查看底部的说明、原始值与约束。展开本地扩展比较没有映射的属性。
+
+    科室名称取自公开转科表。标识、消息头和扩展由 Demo 模拟，不执行注册，手动打开仅采用第 3 册对应模板。
+    """
+    import xml.etree.ElementTree as ET
+    from InstructionX_UIKit.medical import (
+        DocumentRef, Wst846MessageView, SourceSet, wst_template, read_wst846,
+    )
+
+    def load(source,token,cancel):
+        path = "controlActProcess/subject/registrationRequest/subject1/assignedEntity/"
+        template = wst_template(3,revision="Demo-1",fields={
+            path+"id/item/@extension":dict(label="医疗卫生机构科室号",cardinality="1..1",constraint="R · 必填",
+                                            type="字符串 · 最长 50",source="WS/T 846.3"),
+            path+"name/item/part/@value":dict(label="科室名称",cardinality="0..1",constraint="O · 可选",
+                                              type="DE08.10.026.00",source="WS/T 846.3"),
+        })
+        if token.source_id!="manual":
+            rows = _hospital_rows(source,"transfers",cancel)
+            unit = next(r["careunit"] for r in rows if r["careunit"] and r["careunit"]!="Unknown")
+            msg = ET.Element(template.root,xmlns=template.namespace,ITSVersion="XML_1.0")
+            ET.SubElement(msg,"id",extension="SIM")
+            ET.SubElement(msg,"interactionId",extension=template.root)
+            ET.SubElement(msg,"processingCode",code="T")
+            act = ET.SubElement(msg,"controlActProcess",classCode="CACT",moodCode="EVN")
+            def branch(node, path, **attrs):
+                for key in path.split("/"):
+                    node = ET.SubElement(node,key)
+                node.attrib.update(attrs)
+                return node
+            entity = branch(act,"subject/registrationRequest/subject1/assignedEntity")
+            branch(entity,"id/item",root="2.16.156.10011.1.26",extension="SIM-UNIT")
+            branch(entity,"name/item/part",value=unit)
+            branch(act,"extension/component/observation/value",value="MIMIC-IV")
+            ET.indent(msg)
+            source=SourceSet({"xml":ET.tostring(msg,encoding="utf8",xml_declaration=False)})
+        return read_wst846(source, DocumentRef(token,"wst"),part=3,edition="2024",template=template,cancel=cancel)
+
+    def apply(view,doc):
+        if doc is None:
+            view.clear()
+            return
+        view.set_document(doc)
+        if doc.issue:
+            return "分册或模板不符，仅显示原文。"
+        return ("公开科室名，消息及扩展为 Demo 模拟，未发送。"
+                if doc.ref.token.source_id!="manual" else "第 3 册本地文档")
+
+    return _file_example(parent,Wst846MessageView,load,apply,prompt="选择第 3 册 XML",
+                         sample=_mimic(root,tables=("transfers",)))

@@ -128,3 +128,4 @@
 | T22 · F25 | FHIR R4 单资源及 Bundle 的双格式字段树、未知扩展、原始精度和仅限本地的引用索引。 | `test_medical_fhir.py` 验证同名跨类型、循环、相对及外部引用、内含资源与命名空间。无远程查询。 |
 | T22 · X04 | 资源树、JSON 和 XML 原文、引用预览和本地定位。Demo 由公开检验列模拟封装两种 Bundle。 | `test_medical_fhir_view.py` 覆盖 5 千个资源、H03 与 A06 来源反查、原文定位和零联网。`temp/sample-fhir.png`、`temp/fhir-xml.png`。 |
 | T22 · F27 | 总则示例与各服务分册首个请求的传输、控制、载荷、扩展和单位定位，显式绑定版次、命名空间、服务和映射修订。 | `test_medical_wst.py` 逐册独立构造结构样例及本地变体。同根错版或服务路径不符回原文。未覆盖全部交易或模式校验。 |
+| T22 · X05 | WS/T 846 消息层级、原文联动、分册及扩展信息。Demo 以第 3 册为例显示本地公开科室名称，其他字段为模拟。 | `test_medical_wst_view.py` 超万节点字节反查、未知模板清理、只读及主题。原生 `temp/sample-wst.png`。 |
