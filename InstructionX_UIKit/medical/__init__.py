@@ -408,3 +408,11 @@ from .fhir import (
 __all__ += [
     "FhirResource", "FhirLink", "FhirDocument", "read_fhir",
 ]
+
+from .wst import (
+    WstTemplate, WstDocument, wst_template, read_wst846,
+)
+
+__all__ += [
+    "WstTemplate", "WstDocument", "wst_template", "read_wst846",
+]
