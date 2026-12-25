@@ -25,6 +25,9 @@ class VolumeSceneUI:
         p.fillRect(QRectF(self.rect()), ink("medical.image"))
         if self._grid:
             draw_scene(p, self._layer(), self.devicePixelRatioF())
+            for layer in self._layers:
+                if layer.visible and hasattr(layer, "_paint_reference"):
+                    layer._paint_reference(p, self._layer())
         self._overlay(p)
 
     def _overlay(self, p):
@@ -34,6 +37,9 @@ class VolumeSceneUI:
         if self.volume:
             with clipped(p, r):
                 self._canvas(p, r)
+                for layer in self._layers:
+                    if layer.visible and hasattr(layer, "_decorate_part"):
+                        layer._decorate_part(p, self._layer().parts[0])
         else:
             p.fillRect(r, ink("medical.image"))
             key = "badVolume" if self._issue == "volume.geometry" else (

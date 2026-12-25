@@ -6,7 +6,7 @@ from pathlib import Path
 from struct import pack
 
 import numpy as np
-from PySide6.QtCore import QSize, Signal
+from PySide6.QtCore import QPoint, QSize, Signal
 from PySide6.QtGui import (
     QRhi, QRhiBuffer, QRhiCommandBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline,
     QRhiSampler, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
@@ -58,7 +58,7 @@ class Resources:
                 item.deleteLater()
             setattr(self, name, None)
         self.resident_bytes = 0
-        self.key = self.uploaded = None
+        self.key = self.uploaded = self.data_revision = None
         self.encoding = None
 
     def _buffer(self, d, usage, size, dynamic=False):
@@ -105,7 +105,7 @@ class Resources:
             volume = len(shape) == 3
             fmt, bpp = ((QRhiTexture.Format.R16, 2), (QRhiTexture.Format.RG16, 4),
                         (QRhiTexture.Format.RGBA8, 4), (QRhiTexture.Format.R32F, 4),
-                        (QRhiTexture.Format.RGBA32F, 16))[encoding]
+                        (QRhiTexture.Format.RGBA32F, 16), (QRhiTexture.Format.R8, 1))[encoding]
             if (not d.isTextureFormatSupported(fmt) or max(shape) > caps["texture_max"]
                     or volume and not caps["volume"]):
                 raise RuntimeError("plane.texture")
@@ -175,6 +175,8 @@ class Resources:
     @staticmethod
     def _encoding(layer):
         a = layer.samples
+        if getattr(layer, "discrete", False):
+            return 5 if a.dtype == np.uint8 else 0
         if layer.color:
             if a.dtype != np.uint8:
                 raise ValueError("image.color")
@@ -196,6 +198,10 @@ class Resources:
                       *layer.origin, encoding, *layer.dx, 0, *layer.dy, 0,
                       *ink(layer.background).getRgbF())
         batch.updateDynamicBuffer(self.uniform, 0, params)
+        if getattr(layer, "discrete", False):
+            revision = self.data_revision if self.uploaded is source else None
+            self._update_labels(batch, layer, revision)
+            return
         if self.uploaded is source:
             return
         mask = getattr(source, "valid", None)
@@ -236,6 +242,26 @@ class Resources:
         upload.setEntries(entries)
         batch.uploadTexture(self.texture, upload)
         self.upload_bytes += transferred
+
+    def _update_labels(self, batch, layer, revision):
+        entries = []
+        size = 0
+        for z, x, y, data in layer.changed_regions(revision):
+            h, w = data.shape
+            plane = QRhiTextureSubresourceUploadDescription(data.tobytes())
+            plane.setSourceSize(QSize(w, h))
+            plane.setDestinationTopLeft(QPoint(x, y))
+            plane.setDataStride(data.nbytes//h)
+            entries.append(QRhiTextureUploadEntry(z, 0, plane))
+            size += data.nbytes
+        if entries:
+            upload = QRhiTextureUploadDescription()
+            upload.setEntries(entries)
+            batch.uploadTexture(self.texture, upload)
+            self.upload_bytes += size
+            if revision is not None:
+                self.upload_count += 1
+        self.data_revision = layer.source.revision
 
     def prepare(self, device, target, layer):
         if getattr(layer, "multi_mesh", False):

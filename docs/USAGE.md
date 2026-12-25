@@ -5311,3 +5311,7 @@ if mapping.accepts(mesh, volume):
 #### MaskEdits 局部编辑
 
 使用 `edits = medical.MaskEdits(mask)` 为单个分割对象创建独立工作副本。`edits.paint([(x,y,z)], segment, expected=edits.revision)` 校验源和编辑修订，返回携带原引用、半开边界、修改前后码值的 `MaskPatch`。二维掩膜的 z 固定为零。分数图用 `code` 指定原码值。`erase=True` 仅擦除该标签，`undo` 和 `redo` 也返回补丁。`snapshot()` 生成只读结果，不会写回原对象。默认工作集上限 512 MiB，历史上限 32 MiB 且不超过 128 项。
+
+#### 三维体的附着层
+
+`VolumeView.add_layer(layer)` 与 `remove_layer(layer)` 管理共享同一 QRhi 目标的分割投影，`volume_changed` 在换源时发出新引用，清空时为 `None`。三维投影显示裁剪范围内射线上第一个可见分段，平面编辑使用原网格。分割透明度不会改变原体的射线拾取、体数据或传递函数。

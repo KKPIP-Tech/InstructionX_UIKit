@@ -18,6 +18,7 @@ class VolumeView(VolumeSceneUI, ActionView):
     """体绘制、极大极小投影与归一化体素边界裁剪。"""
 
     _preferred = "rhi"
+    volume_changed = Signal(object)
     camera_changed = Signal(object)
     crop_changed = Signal(object)
     transfer_changed = Signal(object)
@@ -29,6 +30,7 @@ class VolumeView(VolumeSceneUI, ActionView):
         super().__init__(parent, backend=backend)
         if type(max_bytes) is not int or max_bytes <= 0:
             raise ValueError("volume.budget")
+        self._layers = []
         self._max_bytes = max_bytes
         self._controls = bool(controls)
         self._tracks = {}
@@ -62,6 +64,21 @@ class VolumeView(VolumeSceneUI, ActionView):
         """当前已验证的规则体。"""
         return self._grid.volume if self._grid else None
 
+    def add_layer(self, layer):
+        """挂载共享当前体纹理通道、相机和裁剪的图层。"""
+        if layer not in self._layers:
+            layer._attach(self)
+            self._layers.append(layer)
+            self._refresh()
+        return layer
+
+    def remove_layer(self, layer):
+        """解除图层的设备和信号引用。"""
+        if layer in self._layers:
+            self._layers.remove(layer)
+            layer._detach(self)
+            self._refresh()
+
     def set_document(self, volume, *, title="", step=None):
         """装入规则体并锁定物理采样步长。超出预算或可验证步数时报告受限。"""
         self._grid = self._scene = None
@@ -83,6 +100,7 @@ class VolumeView(VolumeSceneUI, ActionView):
                 self._initial = grid.window()
             except MedicalError as exc:
                 self._issue = exc.code
+                self.volume_changed.emit(None)
                 self.resource_limited.emit(exc.code)
                 self._refresh()
                 raise
@@ -90,6 +108,7 @@ class VolumeView(VolumeSceneUI, ActionView):
             self._step = step
             self._center, self._width = self._initial
             self._title = str(title or volume.dimensions.get("modality", ""))
+        self.volume_changed.emit(volume.ref if volume else None)
         self._changed()
 
     def _backend(self, name):
