@@ -504,3 +504,19 @@ from .dicom import (
 __all__ += [
     "LineMeasurement", "encode_sr",
 ]
+
+from .device_access import (
+    DeviceAccess,
+)
+
+__all__ += [
+    "DeviceAccess",
+]
+
+from .dicom import (
+    PixelLayout, PrivatePixelDecoder,
+)
+
+__all__ += [
+    "PixelLayout", "PrivatePixelDecoder",
+]

@@ -5641,3 +5641,19 @@ view.set_document(doc)
 #### 设备读取器的会话与取消
 
 探测成功后，`session.probe` 保留实际命中的 `namespace`、`device_model`、`firmware` 与 `edition`。设备插件应根据获准读取的版本信息逐项填写。读取时来源固定，`session.decoded_limit` 取当前插件、来源和注册表上限的最小值。宿主可调用 `session.read(selection, cancel=job)` 或 `session.read_async(pool, selection, cancel=job)`。取消单项任务不会使会话失效，迟到的可关闭结果会被回收。撤销整个插件用 `registry.disable(plugin_id)`，并由宿主清除已显示的受限对象。
+
+#### 按设备、帧和操作授权的 DICOM 私有像素
+
+私有封装的标签需符合显式小端布局。仅向 `extra_syntaxes` 提供已知的传输语法 UID。解码与私有字段字典各自注册，组件不提供厂商解码器。示例中的变量由宿主结合授权与参考结果生成。
+
+```python
+doc = read_dicom(source, extra_syntaxes=(uid,))
+with registry.open(source, choose=plugin_id) as session:
+    access = DeviceAccess(session, approved_manifest, identity, token, granted, verified, backend)
+    decoder = PrivatePixelDecoder(doc, access, pixel_layout, frames=available, uses=per_frame)
+    frame = read_dicom_frame(doc, token, index=index, codecs={uid: decoder}, cancel=cancel)
+```
+
+`DeviceAccess` 绑定已核对的完整插件声明、`VendorIdentity` 与来源代次。声明的 `syntax` 为 UID，模型为 `dicom.pixels` 第 1 版，必须提供解码、映射和固件版本。宿主分别传入获准、验证过和后端支持的操作集合，至少包含 `read`、`decode` 和 `view`。`PixelLayout(bits, stored, high, signed, photometric, planar, multi_fragment)` 对应分配位、实际位、最高位、有符号性、颜色表示、平面布局与该帧是否多片。解码插件收到资源名、从零开始的帧号、已核对的片段字节范围和解码长度，返回保留原位域的小端字节，彩色为交错 RGB。每个数据集使用独立的解码器，序列的 `volume(codecs=...)` 也可按数据集返回解码器映射。
+
+`frames` 为获准帧号，`uses` 仅列出该帧已获验证的 `probe`、`statistics`、`geometry`。检查 `frame.allows(operation)` 后再启用工具。裸函数回调没有逐帧验证范围，仅供浏览。更换来源或撤回授权时关闭会话，清空旧视口并丢弃在途结果。

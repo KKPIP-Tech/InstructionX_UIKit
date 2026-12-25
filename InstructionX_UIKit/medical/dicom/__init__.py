@@ -125,3 +125,11 @@ from .sr_output import (
 __all__ += [
     "LineMeasurement", "encode_sr",
 ]
+
+from .private_decoder import (
+    PixelLayout, PrivatePixelDecoder,
+)
+
+__all__ += [
+    "PixelLayout", "PrivatePixelDecoder",
+]
