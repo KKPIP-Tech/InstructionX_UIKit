@@ -265,3 +265,11 @@ from .dicom import (
 __all__ += [
     "read_seg", "SegDocument", "SegFrame",
 ]
+
+from .mask_edit import (
+    MaskPatch, MaskEdits,
+)
+
+__all__ += [
+    "MaskPatch", "MaskEdits",
+]
