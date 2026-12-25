@@ -15,3 +15,4 @@
 | T00 | 先在测试侧复现缺少医疗模块，再用 `tests/test_medical_source.py` 对照私有发布权、拒收释放、重复关闭和无应用导入 | 视口集成时复测销毁与异步交付 |
 | T01 | 只读缓冲与信号、时钟、影像体、网格、显示字段、事件和锚点。运行 `test_medical_signal_model.py`、`test_medical_documents.py` | 数据导入与视口集成时逐格式复测 |
 | T02 | 授权字节、分片、可撤销会话、版本协商、独立写出和视图工厂。运行 `test_medical_input.py`、`test_medical_extensions.py` | 厂商 SDK 隔离与真实授权由 T26 复核 |
+| T03 | QWidget 与直接 Canvas 共用几何，软件参考、设备丢失回退和重建。`test_medical_surface.py` 在 Windows D3D11、DPR 1.5 实窗与离屏比较亮暗线条像素 | 真实驱动故障、跨屏重建、其他平台及 4K 待测 |
