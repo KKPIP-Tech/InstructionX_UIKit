@@ -16,18 +16,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - name: Install approved dependencies
-        run: python -m pip install -r requirements.txt
+      - name: 安装并验证 uv.lock 环境
+        uses: ./.github/actions/setup-project
       - name: Check spacing
-        run: python tools/check_spacing.py
+        run: uv run --no-sync python tools/check_spacing.py
       - name: Audit Kit boundary
-        run: python tools/audit_kit_boundary.py
+        run: uv run --no-sync python tools/audit_kit_boundary.py
       - name: Audit open-source dependencies
-        run: python tools/audit_open_source_dependencies.py
+        run: uv run --no-sync python tools/audit_open_source_dependencies.py
 
   tests:
     name: Tests (${{ matrix.os }})
@@ -49,12 +45,8 @@ jobs:
           # 固定帧对照从已知历史提交读取绘制代码，与当前代码共用本机字体和 Qt。
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - name: Install approved dependencies
-        run: python -m pip install -r requirements.txt
+      - name: 安装并验证 uv.lock 环境
+        uses: ./.github/actions/setup-project
       - name: 准备 Linux Qt 运行库、中文字体和虚拟显示
         if: runner.os == 'Linux'
         run: |
@@ -67,7 +59,7 @@ jobs:
             libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 \
             libxcb-keysyms1 libxcb-shape0
       - name: 验证 Qt 与绘制模块导入
-        run: python -c "from PySide6 import QtCore, QtGui, QtWidgets, QtQuick, QtCanvasPainter, QtWebEngineWidgets; print('Qt', QtCore.qVersion())"
+        run: uv run --no-sync python -c "from PySide6 import QtCore, QtGui, QtWidgets, QtQuick, QtCanvasPainter, QtWebEngineWidgets; print('Qt', QtCore.qVersion())"
       - name: 运行独立测试脚本
         shell: bash
         env:
@@ -79,4 +71,4 @@ jobs:
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             display=(xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp")
           fi
-          "${display[@]}" python tools/run_test_wall.py --platform offscreen --font-dir "$QT_QPA_FONTDIR" --timeout 300
+          "${display[@]}" uv run --no-sync python tools/run_test_wall.py --platform offscreen --font-dir "$QT_QPA_FONTDIR" --timeout 300
