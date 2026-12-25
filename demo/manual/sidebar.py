@@ -51,6 +51,7 @@ _ALIASES = {
     "medical_clinical_edit": ("H02", "原文", "比较符", "单位", "精度", "定性",),
     "medical_results": ("H03", "检验", "旗标", "DataGrid", "结果",),
     "medical_reference_band": ("H04", "标尺", "参考区间", "开闭端点",),
+    "medical_bed": ("H05", "床位", "关联", "占用", "跳号",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

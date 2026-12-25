@@ -579,3 +579,13 @@ FIELDS["ReferenceInterval"] = {
     "high_closed": "是否含上端点，None 表示未提供。",
 }
 NOTES["ReferenceInterval"] = {"includes": "按原始精度判断几何包含关系，端点开闭未知时返回 None。"}
+
+NOTES["BedTile"] = {
+    **VIEW,
+    "selected": "该床位当前是否选中，独立于占用和键盘焦点。",
+    "set_selected": "由宿主配置选择状态，切换稳定键或来源后清除。",
+    "set_document": "安装完整位置快照。传 None 清空原内容和选择。",
+    "displayed_state": "查询当前仍可见的占用、关联、标记以及来源与末次状态。",
+    "activated": "按下和释放期间版本一致时发送位置键、选择态和观测修订。",
+    "snapshot_requested": "失联、过期或增量跳号后请求上游补送全量。",
+}

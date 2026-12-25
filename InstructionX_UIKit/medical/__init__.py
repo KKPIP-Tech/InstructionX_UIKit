@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "BedTile": "bed_tile",
     "ReferenceBand": "reference_band",
     "ResultCellDelegate": "result_cells",
     "ResultTableModel": "result_cells",

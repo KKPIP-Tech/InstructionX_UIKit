@@ -170,7 +170,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 
 - **论文**　Johnson A E W, Bulgarelli L, Shen L, et al. [MIMIC-IV, a freely accessible electronic health record dataset](https://doi.org/10.1038/s41597-022-01899-x). *Scientific Data* 10, 1 (2023).
 - **数据版本**　Johnson A, Bulgarelli L, Pollard T, Horng S, Celi L A, Mark R. [MIMIC-IV Clinical Database Demo v2.2](https://doi.org/10.13026/dp1f-ex47). PhysioNet (2023). [开放演示库目录](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)，[上游 MIMIC-IV v1.0](https://physionet.org/content/mimiciv/1.0/)。数据遵循 [ODbL 1.0](https://physionet.org/content/mimic-iv-demo/view-license/2.2/)。
-- **本地用途**　仅读取公开演示库，按发布方的 [SHA-256 清单](https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt) 比对原始文件。患者信息条用 `patients.csv.gz`、`admissions.csv.gz` 中的去标识显示字段。日期经过偏移，不从记录推断身份。医学数值输入使用 `labevents.csv.gz` 中独立的值、比较符与单位示例。切换候选单位不做医学换算。检验结果委托按项目代码关联 `d_labitems.csv.gz` 的项目名和 `labevents.csv.gz` 的原值、单位、旗标与偏移时刻。未读入人员、就诊、样本标识或自由附注到界面模型。跳号和补齐仅为 Demo 模拟交互。参考标尺也从上述两张表取原始范围，未声明开闭的端点单独表示。分段和移动指针使用与论文记录分开的无量纲几何示意。远呼状态单元只取 `transfers.csv.gz` 中的科室名称，状态和计时来自当前 Demo 交互，原表不提供呼叫记录。仅进行本地筛选与排版，不分发原始库、查询结果或转换产物。
+- **本地用途**　仅读取公开演示库，按发布方的 [SHA-256 清单](https://physionet.org/files/mimic-iv-demo/2.2/SHA256SUMS.txt) 比对原始文件。患者信息条用 `patients.csv.gz`、`admissions.csv.gz` 中的去标识显示字段。日期经过偏移，不从记录推断身份。医学数值输入使用 `labevents.csv.gz` 中独立的值、比较符与单位示例。切换候选单位不做医学换算。检验结果委托按项目代码关联 `d_labitems.csv.gz` 的项目名和 `labevents.csv.gz` 的原值、单位、旗标与偏移时刻。未读入人员、就诊、样本标识或自由附注到界面模型。跳号和补齐仅为 Demo 模拟交互。参考标尺也从上述两张表取原始范围，未声明开闭的端点单独表示。分段和移动指针使用与论文记录分开的无量纲几何示意。床位和远呼状态单元只取 `transfers.csv.gz` 中的科室名称，房间、床位编号、占用、设备、状态和计时由 Demo 模拟，原表不提供这些演示事件。仅进行本地筛选与排版，不分发原始库、查询结果或转换产物。
 
 ### 多回波功能磁共振
 

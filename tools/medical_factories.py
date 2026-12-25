@@ -35,6 +35,7 @@ ENTRIES = {
     "H02": ("ClinicalValueEdit", "clinical_edit", ""),
     "H03": ("ResultCellDelegate", "results", "DataGrid"),
     "H04": ("ReferenceBand", "reference_band", ""),
+    "H05": ("BedTile", "bed", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 
