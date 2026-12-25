@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.meshPartMaterial": ("部分材质", "Partial material"),
+    "medical.meshCoat": ("显示材质", "Material on"),
+    "medical.meshPlain": ("仅几何", "Geometry only"),
+    "medical.meshDenied": ("已阻止外部引用", "External blocked"),
     "medical.filmSlot": ("片位 {slot}", "Slot {slot}"),
     "medical.filmMode": ("口内片", "Intraoral"),
     "medical.filmPan": ("全景片", "Panoramic"),

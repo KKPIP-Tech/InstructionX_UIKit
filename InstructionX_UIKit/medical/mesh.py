@@ -53,6 +53,7 @@ class MeshView(MeshSceneUI, ActionView):
     def _initialize(self):
         self._labels, self._alpha, self._visible, self._images = {}, {}, {}, {}
         self._indices, self._bounds, self._offsets = {}, {}, {}
+        self._plain = set()
         self._registered = set()
         self._clip = self._drag = self._picked = self._active_key = None
         self._show_only = False
@@ -166,7 +167,8 @@ class MeshView(MeshSceneUI, ActionView):
                 part = DrawPart(item.mesh, view @ self._visual(k), self._model(k),
                                 self._alpha[k], "medical.enamel", style,
                                 None if self._show_only else self._local_plane(k),
-                                self._images.get(k), item.state)
+                                self._images.get(k) if k not in self._plain else None,
+                                item.state, k not in self._plain)
                 parts.append(part)
             parts.sort(key=lambda p: (p.opacity < 1., -float(apply(
                 p.matrix, self._bounds[p.mesh.partition].mean(axis=0))[2])))
@@ -214,6 +216,29 @@ class MeshView(MeshSceneUI, ActionView):
             return False
         return (first == second or bool({first, second} <= self._registered and a.space and
                 a.space == b.space and a.unit and a.unit == b.unit and a.calibration and b.calibration))
+
+    def set_materials_visible(self, key, visible):
+        """切换本地材质和外部贴图。只影响显示，不改变网格拓扑、原片修订或量测锚点。"""
+        self._need(key)
+        if visible:
+            self._plain.discard(key)
+        else:
+            self._plain.add(key)
+        self._refresh()
+        self.layers_changed.emit(self.layer_state())
+
+    def _material_info(self, key):
+        mesh = self._need(key).mesh
+        app = mesh.materials.get("appearance")
+        external = key in self._images
+        issues = mesh.materials.get("issues", ())
+        if app and not external and self._surface is not None and (d := self._surface.rhi()) is not None:
+            from PySide6.QtGui import QRhi
+            maximum = d.resourceLimit(QRhi.ResourceLimit.TextureSizeMax)
+            if any(max(w,h) > maximum for w,h,_ in app[2]):
+                issues += ("device",)
+        return dict(materials=bool(app or external), materials_visible=key not in self._plain,
+                    texture=bool(external or app and app[2]), material_issues=issues)
 
     def set_texture(self, key, image):
         """从宿主接收已获准的二维纹理副本，传 None 清除。要求源网格已有 UV。"""
@@ -266,7 +291,7 @@ class MeshView(MeshSceneUI, ActionView):
         """返回显示设置和注册状态，不泄露实际文件路径。"""
         return dict(active=self._active_key, mode=self._style, tool=self._tool,
                     layers={k: dict(visible=self._visible[k], opacity=self._alpha[k],
-                                    texture=k in self._images, registered=k in self._registered,
+                                    **self._material_info(k), registered=k in self._registered,
                                     offset=self._offsets.get(k, (0., 0., 0.)))
                             for k in self._feed.display})
 
@@ -476,6 +501,8 @@ class MeshView(MeshSceneUI, ActionView):
         elif key == "tool":
             self._choice(key, [(k, self._text(k if k != "cut" else "meshCut"))
                               for k in ("rotate", "pan", "cut")], self._tool, self._action)
+        elif key == "materials" and self._active_key is not None:
+            self.set_materials_visible(self._active_key, self._active_key in self._plain)
         elif key.startswith("visible."):
             k = key[8:]
             self.set_visible(k, not self._visible[k])

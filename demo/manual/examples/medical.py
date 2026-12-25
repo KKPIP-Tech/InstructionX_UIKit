@@ -1246,7 +1246,7 @@ def _scan_files(source, token, cancel):
     if token.source_id == "tanner":
         return tuple(read_mesh(source, token, name=key, key=key, partition=key, cancel=cancel)
                      for key in source.names)
-    return (read_mesh(source, token, cancel=cancel),)
+    return (read_mesh(source, token, cancel=cancel, materials=True),)
 
 
 def medical_mesh(parent=None, *, root=None):
@@ -1254,7 +1254,7 @@ def medical_mesh(parent=None, *, root=None):
 
     拖动旋转，右键平移，滚轮缩放。着色加网格只在所选层叠加线框。剖切模式下左右拖动改变位置。
 
-    上下颌的间距只为展示方便，未声明共同标定。自选数据支持 STL、PLY 或 OBJ 几何。
+    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY 和 OBJ。确认模型目录已获授权，OBJ 同目录及子目录内的 MTL 和贴图可随模型载入。单击右上方材质按钮切换。
     """
     from InstructionX_UIKit.medical import MeshView
 
@@ -1267,7 +1267,7 @@ def medical_mesh(parent=None, *, root=None):
         else:
             view.set_document(meshes)
 
-    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开网格或点云",
+    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开模型及同包材质",
                          sample=_tanner(root), gpu=True)
 
 
@@ -1276,7 +1276,7 @@ def medical_surface_measure(parent=None, *, root=None):
 
     点选两处创建路径，拖动端点调整。角度和剖面各需三点，点云只支持顶点量测。空处拖动旋转，右键平移。
 
-    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。
+    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。打开 OBJ 前请确认同目录及其子目录内的材质和贴图已授权。切换材质时保留原来的量测锚点。
     """
     from InstructionX_UIKit.medical import MeshView, SurfaceMeasureLayer
 
@@ -1301,7 +1301,7 @@ def medical_surface_measure(parent=None, *, root=None):
             return "沿网格边求近似路径，原始 STL 未提供物理标尺。"
         view.set_document(meshes)
 
-    return _file_example(parent, build, _scan_files, apply, prompt="打开网格或点云",
+    return _file_example(parent, build, _scan_files, apply, prompt="打开模型及同包材质",
                          sample=_tanner(root), gpu=True)
 
 

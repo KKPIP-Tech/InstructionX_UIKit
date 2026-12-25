@@ -3,7 +3,7 @@
 
 import numpy as np
 from PySide6.QtGui import (
-    QImage, QRhiBuffer, QRhiCommandBuffer, QRhiGraphicsPipeline as Pipeline, QRhiSampler,
+    QImage, QRhi, QRhiBuffer, QRhiCommandBuffer, QRhiGraphicsPipeline as Pipeline, QRhiSampler,
     QRhiScissor, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
     QRhiVertexInputAttribute, QRhiVertexInputBinding, QRhiVertexInputLayout, QRhiViewport,
 )
@@ -39,7 +39,7 @@ def vertices(mesh):
     return result
 
 
-def params(device, part, edges=False):
+def params(device, part, edges=False, coat=None):
     values = np.zeros((12, 4), np.float32)
     transform = part.matrix.copy()
     if not device.isYUpInNDC():
@@ -56,6 +56,9 @@ def params(device, part, edges=False):
     values[9] = ink(color or ("medical.paper" if has_map else part.color)).getRgbF()
     values[10] = (part.mesh.colors is not None and not color, bool(has_map), part.opacity,
                   (1.e-4 if device.isClipDepthZeroToOne() else 2.e-4) if edges else 0.)
+    if coat is not None and coat[0] is not None:
+        values[9] = coat[0]
+        values[10, :2] = 0., float(coat[1] >= 0)
     values[11] = ink("medical.grid").getRgbF()
     return values.tobytes()
 
@@ -64,7 +67,8 @@ class Partition:
     def __init__(self):
         self.items = []
         self.vertex = self.faces = self.edges = self.mesh = self.image = None
-        self.uniforms = {}
+        self.uniforms, self.maps = {}, {}
+        self.ranges = ()
         self.uploads = self.resident = self.bytes = 0
 
     def release(self):
@@ -108,16 +112,37 @@ class Partition:
         if wire and self.edges is None:
             index = mesh.faces.astype(np.uint32, copy=False)[:, (0, 1, 1, 2, 2, 0)]
             self.edges = self.static(d, batch, index, usage.IndexBuffer)
-        for edges in ((False, True) if wire else (False,)):
-            if edges not in self.uniforms:
+        # 全部区间共用原始顶点和面缓冲。切换显示时只更新绑定和常量。
+        appearance = part.appearance
+        self.ranges = appearance[0] if appearance else ()
+        if appearance and not self.maps:
+            maximum = d.resourceLimit(QRhi.ResourceLimit.TextureSizeMax)
+            for index, (w, h, raw) in enumerate(appearance[2]):
+                if max(w, h) > maximum:
+                    self.maps[index] = None
+                    continue
+                image = QImage(raw, w, h, w*4, QImage.Format_RGBA8888)
+                texture = self.create(d.newTexture(QRhiTexture.Format.RGBA8, image.size()), len(raw))
+                batch.uploadTexture(texture, image)
+                self.maps[index] = texture
+                self.bytes += len(raw)
+        keys = list(range(len(appearance[1]))) if appearance else [-1]
+        if wire:
+            keys.append(-2)
+        for key in keys:
+            coat = appearance[1][key] if key >= 0 else None
+            texture = self.maps.get(coat[1]) if coat else None
+            if coat and coat[1] >= 0 and texture is None:
+                coat = None
+            if key not in self.uniforms:
                 b = QRhiShaderResourceBinding
                 stages = b.StageFlag
                 uniform = self.create(d.newBuffer(QRhiBuffer.Type.Dynamic, usage.UniformBuffer, 192), 192)
                 bindings = d.newShaderResourceBindings()
                 bindings.setBindings([b.uniformBuffer(0, stages.VertexStage | stages.FragmentStage, uniform),
-                                      b.sampledTexture(1, stages.FragmentStage, self.texture, sampler)])
-                self.uniforms[edges] = uniform, self.create(bindings)
-            batch.updateDynamicBuffer(self.uniforms[edges][0], 0, params(d, part, edges))
+                                      b.sampledTexture(1, stages.FragmentStage, texture or self.texture, sampler)])
+                self.uniforms[key] = uniform, self.create(bindings)
+            batch.updateDynamicBuffer(self.uniforms[key][0], 0, params(d, part, key == -2, coat))
 
 
 def pipeline(d, target, bindings, mode):
@@ -203,10 +228,12 @@ class MeshResources:
                 surface = t.Points if part.style == "points" or group.faces is None else t.Triangles
                 modes = (surface, t.Lines) if surface == t.Triangles and part.style == "wire" else (surface,)
                 for mode in modes:
-                    bindings = group.uniforms[mode == t.Lines][1]
-                    if mode not in self.pipelines:
-                        self.pipelines[mode] = pipeline(d, target, bindings, mode)
-                    self.calls.append((self.pipelines[mode], mode, group, bindings))
+                    parts = group.ranges if mode == t.Triangles else ()
+                    for start, count, key in parts or ((0, 0, -2 if mode == t.Lines else -1),):
+                        bindings = group.uniforms[key][1]
+                        if mode not in self.pipelines:
+                            self.pipelines[mode] = pipeline(d, target, bindings, mode)
+                        self.calls.append((self.pipelines[mode], mode, group, bindings, start, count))
             self.resident_bytes = sum(group.resident for group in self.groups.values())
             return batch
         except Exception:
@@ -221,7 +248,7 @@ class MeshResources:
         bottom, top = max(0, h-round(rect.bottom()*sy)), min(h, h-round(rect.top()*sy))
         if r <= l or top <= bottom:
             return
-        for p, mode, group, bindings in self.calls:
+        for p, mode, group, bindings, start, count in self.calls:
             cb.setGraphicsPipeline(p)
             cb.setViewport(QRhiViewport(0, 0, w, h))
             cb.setScissor(QRhiScissor(l, bottom, r-l, top-bottom))
@@ -233,4 +260,7 @@ class MeshResources:
                 edges = mode == Pipeline.Topology.Lines
                 cb.setVertexInput(0, [(group.vertex, 0)], group.edges if edges else group.faces, 0,
                                   QRhiCommandBuffer.IndexFormat.IndexUInt32)
-                cb.drawIndexed(group.mesh.faces.size*(2 if edges else 1))
+                if count:
+                    cb.drawIndexed(count*3, 1, start*3)
+                else:
+                    cb.drawIndexed(group.mesh.faces.size*(2 if edges else 1))

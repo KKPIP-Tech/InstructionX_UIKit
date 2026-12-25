@@ -5373,3 +5373,7 @@ if mapping.accepts(mesh, volume):
 #### 授权的本地材质
 
 默认 `read_mesh(source, token)` 只读取几何及材质名称。显式传入 `materials=True` 才允许访问同包 MTL 和本地图像。宿主可用 `SourceSet({"model.obj": obj_bytes, "lib/color.mtl": mtl_bytes, "lib/color.png": png_bytes}, primary="model.obj")` 限定可读资源。贴图相对 MTL 解析，拒绝网络、绝对路径和父目录。支持 `newmtl`、`Kd`、`d` 或 `Tr`、无附加变换的 `map_Kd` 及 PNG、JPEG、BMP。默认不改原图方向。未实现光照模型和凹凸贴图等高级材质通道。缺件时检查 `mesh.materials.get("issues", ())`，其中 `blocked` 表示超出许可范围，`library`、`material`、`texture`、`uv` 分别表示材质库、定义、贴图、坐标缺失或无效。
+
+#### 三维材质切换与缺件提示
+
+将上面读出的 `mesh` 交给 `view.set_document(mesh)`。用 `view.set_materials_visible(mesh.partition, False)` 暂时关闭材质，再传 `True` 恢复。右上方提供同一切换入口。该操作不更改源修订、摄像机、原始拾取或测量记录。`view.set_texture(key, image)` 覆盖分区的本地贴图，传 `None` 清除覆盖。用 `view.layer_state()["layers"][key]` 查询 `materials`、`materials_visible`、`texture` 和 `material_issues`。缺件、被阻止的引用及超过当前设备纹理上限的分面保留几何，最后一种情况报告 `device`。
