@@ -756,19 +756,31 @@ def medical_image(parent=None, *, root=None):
 
     打开本地目录，点按图像使用探针，右键拖动调窗，滚轮翻层，按住 Ctrl 滚动缩放。
 
-    仅预览排序后的首组。按 I 反相，H、V 镜像，R 旋转，0 复位。使用序列条切换其他组。
+    在下方切换公开牙片或 CT。按 I 反相，H、V 镜像，R 旋转，0 复位。牙片仅供浏览，未授予量测。
     """
+    def load(source, token, cancel):
+        if token.source_id == "denpar":
+            return _denpar_pictures(source, token, cancel)
+        return _series_index(source, token, cancel)
+
     def apply(view, result):
         if not result:
             view.install()
             return
+        if isinstance(result, list):
+            view.install()
+            view.set_interpolation(True)
+            view.set_document(result, title="DenPAR  /  口内牙片")
+            return "4 张原始牙片 · 滚轮切图 · Ctrl + 滚轮缩放 · 无物理标定"
         token, rows, docs, skipped = result
         row = rows[0]
+        view.set_interpolation(False)
         view.install(docs[row.key], token, row.title)
         return f"首组 {row.count} 帧。{skipped} 项无法载入。仅供开发预览。"
 
-    return _file_example(parent, _series_reader, _series_index, apply, directory=True,
-                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
+    pictures = dict(_denpar(root), title="DenPAR 高清牙片")
+    return _file_example(parent, _series_reader, load, apply, directory=True,
+                         prompt="选择 DICOM 目录", sample=(*_ct_samples(root), pictures))
 
 
 def _dicom_image(source, token, cancel):
@@ -1239,19 +1251,42 @@ def _denpar(root=None):
                 url="https://zenodo.org/records/16645076")
 
 
-def _denpar_records(source, cancel):
-    """从已核对的原始表按单张牙片读取可见 FDI 编号，异常编码保留为不可展示。"""
+def _denpar_bytes(source, cancel):
+    """按公开发行文件复核整个本地 ZIP。"""
     from hashlib import sha256
-    from io import BytesIO
-    from xml.etree import ElementTree
-    from zipfile import ZipFile
 
     if source.size() != 141022635:
         raise ValueError("请使用原始发布包")
     raw = source.read(cancel=cancel)
     if sha256(raw).hexdigest() != "b9edb55020f2cb971ba771b4cf5e4b65c4abb4df957310bd2eccc83d5a08b072":
         raise ValueError("数据版本不符")
-    with ZipFile(BytesIO(raw)) as archive:
+    return raw
+
+
+def _denpar_pictures(source, token, cancel):
+    """只从唯一受信发布包读取四张原始高分辨率 JPEG，不写回原文件。"""
+    from io import BytesIO
+    from zipfile import ZipFile
+    from InstructionX_UIKit.medical import SourceSet, read_photo
+
+    selected = (("Training", 503), ("Testing", 504), ("Validation", 500), ("Training", 501))
+    result = []
+    with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
+        for group, number in selected:
+            cancel.check()
+            data = archive.read(f"Dataset/{group}/Images/{number}.jpg")
+            frame = read_photo(SourceSet({"image": data}), token, key=str(number), cancel=cancel)
+            result.append(frame)
+    return result
+
+
+def _denpar_records(source, cancel):
+    """从已核对的原始表按单张牙片读取可见 FDI 编号，异常编码保留为不可展示。"""
+    from io import BytesIO
+    from xml.etree import ElementTree
+    from zipfile import ZipFile
+
+    with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
         sheet = archive.read("Dataset/Characteristics of radiographs included.xlsx")
     with ZipFile(BytesIO(sheet)) as book:
         names = ["".join(v.itertext()) for v in ElementTree.fromstring(book.read("xl/sharedStrings.xml"))]
