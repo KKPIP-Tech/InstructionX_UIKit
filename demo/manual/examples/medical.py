@@ -1454,6 +1454,7 @@ def _hospital_rows(source, key, cancel):
     from io import BytesIO, TextIOWrapper
 
     hashes = {
+        "d_icd_diagnoses": "0f715a3c4c5e44400305d4deb86ff648e499a3bfcb946f353e8b030022d3ec06",
         "patients": "59dcc6cd8450ddf03ad32cc7d76e41caa4c9633541715987f590c74835cf6fae",
         "admissions": "910b9f160ffdf1e08ea673585393f347c773ccc87d66875c627584a903ae8493",
         "transfers": "41151539886d12d57159b65ffe4d7df5a7ef8ceb7cd113ea9a56fbfbfd78a87c",
@@ -5006,3 +5007,120 @@ def medical_periodontal(parent=None, *, root=None):
         return "原记录仅一次。可在练习稿上拖动描点，短横线为未测，重读恢复。"
 
     return _file_example(parent,Example,load,apply,prompt="选择位点文件",sample=file)
+
+
+def medical_body_site(parent=None, *, root=None):
+    """并排查看正面与背面，按患者侧别选择部位。列表中的序号和图上相同。
+
+    单击着色，拖动平移，滚轮缩放，按 M 镜像。窄窗口点击列表可复核当前选择。
+
+    本例仅从公开字典确认部位名称。轮廓、已有标记和初始选择均为 Demo 绘制的交互示意。
+    """
+    from math import cos, sin, pi
+    from InstructionX_UIKit.medical import BodyMarker, BodyRegion, BodySiteMap, DocumentRef
+
+    def artwork():
+        regions, lines = [], []
+
+        def points(poly, flip=False, smooth=True):
+            seq = [((180-x if flip else x)/180,y/380) for x,y in poly]
+            if smooth:
+                for _ in range(2):
+                    seq = [(a[0]*t+b[0]*(1-t),a[1]*t+b[1]*(1-t))
+                           for a,b in zip(seq,seq[1:]+seq[:1]) for t in (.82,.18)]
+            return tuple(seq)
+
+        def symmetric(poly):
+            return poly+[(180-x,y) for x,y in poly[::-1]]
+
+        for view in ("front","back"):
+            front = view=="front"
+
+            def zone(key,title,poly,side="center",flip=False,anchor=None,smooth=True):
+                anchor = points([anchor],flip,False)[0] if anchor else None
+                regions.append(BodyRegion(view+"-"+side+"-"+key,title,view,side,
+                                          points(poly,flip,smooth),anchor))
+
+            def detail(poly,flip=False):
+                lines.append((view,points(poly,flip,False)))
+
+            zone("neck","颈部",symmetric([(79,35),(79,50),(72,54),(85,66)]))
+            zone("head","头部",symmetric([(86,3),(78,6),(73,13),(73,23),(70,23),(71,30),
+                                         (74,32),(77,40),(86,47)]))
+            zone("trunk","腹部" if front else "下背部",symmetric([(52,89),(59,118),(59,132),
+                 (52,160),(66,155),(82,162),(89,169)]))
+            zone("pelvis","骨盆区" if front else "骶部",symmetric([(53,155),(73,156),(89,166),
+                 (89,175),(77,184),(56,185),(52,177)]))
+            for flip in (False,True):
+                side = "right" if front!=flip else "left"
+                prefix = "右" if side=="right" else "左"
+                zone("pectoral",prefix+("胸部" if front else "肩胛区"),[(89,65),(76,51),(61,56),
+                     (49,60),(49,84),(53,96),(74,100),(89,96)],side,flip,(69,80))
+                zone("arm",prefix+"上臂",[(53,59),(45,62),(41,72),(35,91),(30,110),(38,119),
+                     (47,100),(54,87),(55,74)],side,flip)
+                zone("forearm",prefix+"前臂",[(31,109),(25,116),(21,131),(13,164),(24,166),
+                     (32,146),(40,124),(40,116)],side,flip,(29,132))
+                zone("hand",prefix+"手部",[(13,163),(7,170),(1,181),(3,184),(9,178),(8,190),
+                     (10,193),(13,181),(12,196),(15,196),(17,182),(17,197),(20,196),(21,183),
+                     (22,193),(24,192),(26,174),(24,165)],side,flip,smooth=False)
+                zone("thigh",prefix+"大腿",[(52,159),(65,160),(86,171),(90,183),(85,208),
+                     (82,239),(79,259),(59,259),(57,233),(52,204),(50,177)],side,flip)
+                zone("knee",prefix+"膝部",[(59,251),(78,250),(79,266),(76,278),(59,275),(58,261)],
+                     side,flip)
+                zone("calf",prefix+"小腿",[(59,273),(76,274),(79,289),(77,315),(73,338),
+                     (73,354),(61,355),(61,339),(56,310),(55,289)],side,flip,(67,305))
+                zone("foot",prefix+"足部",[(61,351),(73,351),(75,360),(72,374),(55,375),
+                     (50,372),(53,365),(58,358)],side,flip)
+                if front:
+                    detail([(76,24),(79,23),(84,24)],flip)
+                    detail([(90,66),(79,64),(64,62),(59,65)],flip)
+                    detail([(86,69),(86,92),(76,94),(58,92)],flip)
+                    detail([(84,101),(72,104),(66,111),(59,126),(66,133),(71,140)],flip)
+                    detail([(60,197),(64,209),(67,233),(71,247)],flip)
+                    detail([(62,259),(67,257),(74,258),(75,265),(71,270),(65,269),(62,259)],flip)
+                    detail([(66,279),(64,301),(68,325),(68,350)],flip)
+                    detail([(54,367),(61,365),(72,366)],flip)
+                else:
+                    detail([(76,56),(84,62),(88,80),(89,127),(87,142)],flip)
+                    detail([(60,80),(70,75),(81,76),(78,90),(72,100),(64,92),(60,80)],flip)
+                    detail([(55,104),(69,115),(84,132),(87,147)],flip)
+                    detail([(59,120),(70,129),(80,143)],flip)
+                    detail([(58,163),(64,172),(76,175),(88,170)],flip)
+                    detail([(66,244),(72,226),(73,206),(80,190)],flip)
+                    detail([(60,280),(64,284),(68,295),(67,327),(70,347)],flip)
+                    detail([(76,280),(72,284),(68,295)],flip)
+                detail([(46,91),(42,102),(39,113)],flip)
+                detail([(35,120),(31,131),(23,150),(20,161)],flip)
+            if front:
+                detail([(87,30),(89,31),(92,31),(93,30)])
+                detail([(85,35),(89,36),(91,36),(95,35)])
+                detail([(90+1.1*cos(i*pi/6),131+1.1*sin(i*pi/6)) for i in range(13)])
+            else:
+                detail([(90,53),(90,139)])
+                detail([(90,155),(90,171)])
+        return regions,lines
+
+    def load(source,token,cancel):
+        targets = {"right forearm","left lower leg","left front wall of thorax","right scapular region"}
+        for row in _hospital_rows(source,"d_icd_diagnoses",cancel):
+            text = row["long_title"].lower()
+            targets = {s for s in targets if s not in text}
+            if not targets:
+                break
+        if targets:
+            raise ValueError("术语未找到")
+        return DocumentRef(token,"regions")
+
+    def apply(view,ref):
+        view.clear()
+        if not ref:
+            return
+        regions,lines = artwork()
+        marks = (BodyMarker("one","front-left-pectoral",(111/180,80/380)),
+                 BodyMarker("two","back-right-pectoral",(111/180,80/380)))
+        view.set_document(ref,regions,aspect=180/380,markers=marks,lines=lines,multiple=True,
+                          selected=("front-right-forearm","back-left-calf"))
+        return "轮廓和标记为示意。滚轮缩放，拖动平移，按 M 切换镜像。"
+
+    return _file_example(parent,BodySiteMap,load,apply,directory=True,prompt="选择字典目录",
+                         sample=_mimic(root,tables=("d_icd_diagnoses",)))

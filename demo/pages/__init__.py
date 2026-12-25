@@ -234,6 +234,7 @@ NAV = [
         ("medical_vendor", "VendorFieldView 厂商字段查看器", medical.page("medical_vendor")),
         ("medical_curved", "CurvedReformatView 曲面重建视口", medical.page("medical_curved")),
         ("medical_periodontal", "PeriodontalChart 牙周记录图", medical.page("medical_periodontal")),
+        ("medical_body_site", "BodySiteMap 身体部位选择图", medical.page("medical_body_site")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

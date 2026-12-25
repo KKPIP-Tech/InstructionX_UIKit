@@ -200,6 +200,8 @@ def targets(key):
             return medical.CurvedReformatView, medical.ArchPath, medical.Volume
         if key == "medical_periodontal":
             return medical.PeriodontalChart, medical.DocumentRef, medical.ClinicalValueEdit
+        if key == "medical_body_site":
+            return medical.BodySiteMap, medical.BodyRegion, medical.BodyMarker, medical.DocumentRef
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:
