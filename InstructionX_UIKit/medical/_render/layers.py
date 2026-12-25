@@ -102,3 +102,11 @@ class SurfaceMesh:
             raise ValueError("mesh.transform")
         if self.source.faces is None or not self.source.faces.size:
             raise ValueError("mesh.faces")
+
+@dataclass(frozen=True, slots=True)
+class PlaneGrid:
+    """可见图块按唯一键、归一化边界和本地纹理坐标提交。"""
+
+    parts: tuple
+    background: str = "medical.bar"
+    multiple_planes = True

@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QPoint, QSize, Signal
 from PySide6.QtGui import (
     QRhi, QRhiBuffer, QRhiCommandBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline,
-    QRhiSampler, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
+    QRhiSampler, QRhiScissor, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
     QRhiTextureSubresourceUploadDescription, QRhiTextureUploadEntry, QRhiTextureUploadDescription,
     QRhiVertexInputAttribute, QRhiVertexInputBinding, QRhiVertexInputLayout, QRhiViewport, QShader,
 )
@@ -70,7 +70,7 @@ class Resources:
         self.resident_bytes += size
         return buf
 
-    def setup(self, d, target, layer):
+    def setup(self, d, target, layer, *, clipped=False):
         mesh = isinstance(layer, SurfaceMesh)
         source = layer.source
         if mesh:
@@ -82,7 +82,7 @@ class Resources:
                 shape = (1, *shape)
             encoding = self.encoding if self.uploaded is source else self._encoding(layer)
             key = (getattr(layer, "shader", "plane"), shape, layer.linear, encoding)
-        key += (d, target.sampleCount())
+        key += (d, target.sampleCount(), clipped)
         if self.key == key:
             return False
         self.release()
@@ -142,6 +142,8 @@ class Resources:
         pipeline.setShaderResourceBindings(self.bindings)
         pipeline.setRenderPassDescriptor(target.renderPassDescriptor())
         pipeline.setSampleCount(target.sampleCount())
+        if clipped:
+            pipeline.setFlags(QRhiGraphicsPipeline.Flag.UsesScissor)
         if getattr(layer, "composite", False):
             blend = QRhiGraphicsPipeline.TargetBlend()
             blend.enable = True
@@ -264,6 +266,18 @@ class Resources:
         self.data_revision = layer.source.revision
 
     def prepare(self, device, target, layer):
+        if getattr(layer, "multiple_planes", False):
+            key = ("planes", device, target.sampleCount())
+            if self.key != key:
+                self.release()
+                self.group = PlaneResources()
+                self.key = key
+            before = self.group.upload_count, self.group.upload_bytes
+            result = self.group.prepare(device, target, layer)
+            self.upload_count += self.group.upload_count-before[0]
+            self.upload_bytes += self.group.upload_bytes-before[1]
+            self.resident_bytes = self.group.resident_bytes
+            return result
         if getattr(layer, "multi_mesh", False):
             from .mesh_device import MeshResources
             key = ("parts", device, target.sampleCount())
@@ -285,8 +299,8 @@ class Resources:
             batch.release()
             raise
 
-    def enqueue(self, device, target, layer, batch):
-        created = self.setup(device, target, layer)
+    def enqueue(self, device, target, layer, batch, *, clipped=False):
+        created = self.setup(device, target, layer, clipped=clipped)
         if isinstance(layer, SurfaceMesh):
             self._mesh(device, batch, layer)
         else:
@@ -295,12 +309,16 @@ class Resources:
             self.uploaded = layer.source
             self.upload_count += 1
 
-    def draw(self, cb, size):
+    def draw(self, cb, size, region=None):
         if self.group is not None:
             self.group.draw(cb, size)
             return
         cb.setGraphicsPipeline(self.pipeline)
-        cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
+        if region is not None:
+            cb.setViewport(QRhiViewport(*region))
+            cb.setScissor(QRhiScissor(*region))
+        else:
+            cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
         cb.setShaderResources(self.bindings)
         if self.indices is None:
             cb.setVertexInput(0, [(self.vertex, 0)])
@@ -309,6 +327,56 @@ class Resources:
             cb.setVertexInput(0, [(self.vertex, 0)], self.indices, 0,
                               QRhiCommandBuffer.IndexFormat.IndexUInt32)
             cb.drawIndexed(self.uploaded.faces.size)
+
+
+class PlaneResources:
+    """同一渲染通道中按物理客户区分片。仅当前可见的源帧拥有独立纹理。"""
+
+    def __init__(self):
+        self.states = {}
+        self.order = []
+        self.upload_count = self.upload_bytes = self.resident_bytes = 0
+
+    def release(self):
+        for item in self.states.values():
+            item.release()
+        self.states.clear()
+        self.order.clear()
+        self.resident_bytes = 0
+
+    def prepare(self, device, target, layer):
+        self.order.clear()
+        wanted = {k for k, _, _ in layer.parts}
+        if len(wanted) != len(layer.parts) or len(wanted) > 32:
+            raise ValueError("plane.slots")
+        for k in tuple(self.states):
+            if k not in wanted:
+                self.states.pop(k).release()
+        batch = device.nextResourceUpdateBatch()
+        try:
+            width, height = target.pixelSize().toTuple()
+            for k, (left, top, right, bottom), part in layer.parts:
+                x, y = round(left*width), round(top*height)
+                end, base = round(right*width), round(bottom*height)
+                if not 0 <= x < end <= width or not 0 <= y < base <= height:
+                    continue
+                item = self.states.get(k)
+                if item is None:
+                    item = self.states[k] = Resources()
+                before = item.upload_count, item.upload_bytes
+                item.enqueue(device, target, part, batch, clipped=True)
+                self.upload_count += item.upload_count-before[0]
+                self.upload_bytes += item.upload_bytes-before[1]
+                self.order.append((item, (x, height-base, end-x, base-y)))
+            self.resident_bytes = sum(child.resident_bytes for child in self.states.values())
+            return batch
+        except Exception:
+            batch.release()
+            raise
+
+    def draw(self, cb, size):
+        for item, region in self.order:
+            item.draw(cb, size, region)
 
 
 class AttachmentResources(dict):
