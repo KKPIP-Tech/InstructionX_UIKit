@@ -50,3 +50,11 @@ __all__ += [
     "Manifest", "Probe", "Encoded", "Adapter", "Session",
     "Registry",
 ]
+
+from .tables import (
+    SignalColumn, SignalMapping, read_signal_csv,
+)
+
+__all__ += [
+    "SignalColumn", "SignalMapping", "read_signal_csv",
+]

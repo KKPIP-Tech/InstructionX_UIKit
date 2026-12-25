@@ -5013,3 +5013,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 `registry.open(source)` 返回可关闭会话。在调用方工作池用 `session.read_async(executor)` 读取，交付结果前调用 `session.check()`。调用 `registry.disable(plugin_id)` 或通过 `replace=True` 切换版本即撤销旧会话。隔离模式只接收宿主提供的进程代理工厂。写出能力独立声明，`Encoded` 返回新字节、引用和损失，不自动保存。
 
 `SourceToken` 标记非身份来源和代次。`SignalBlock` 接受样本数 × 通道数的数组，可指定有理采样率、起始序号和时刻、逐点时间与质量掩码。每个 `Channel` 可带比例、零点、单位和标签。`SignalWindow` 持有只读分段和事件。图像、体、网格和显示事件分别使用 `FrameRef`、`Volume`、`Mesh` 和 `DisplayEvent`，用 `DocumentRef` 约束对象键与修订。缺少标定时只能报告原始值。
+
+### 设备波形表
+
+`read_signal_csv(source, token, mapping)` 读取宿主授权的 `SourceSet`，返回按时间段组织的 `SignalWindow`。用 `SignalMapping(columns, rate, time=..., time_scale_ns=..., seq=..., segment=...)` 指定采样率、时间列、每单位纳秒数、序号和分段列。每个 `SignalColumn(field, channel, missing=..., valid=..., quality=...)` 可指定原始缺失码、有效位或质量列。逗号小数需要明确设置 `decimal=","` 和其他列分隔符。无校准时不推断物理幅值。
