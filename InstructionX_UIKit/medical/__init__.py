@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "VideoFrameReader": "video_reader",
     "BodySiteMap": "body_site",
     "BodyRegion": "body_site",
     "BodyMarker": "body_site",

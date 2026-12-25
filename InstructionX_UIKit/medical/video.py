@@ -28,7 +28,7 @@ class _Boxes:
         self.cancel = cancel
         self.left = limits.max_elements
 
-    def boxes(self, b, pos=0):
+    def boxes(self, b, pos=0, *, root=False):
         out = {}
         while pos < len(b):
             self.cancel.check()
@@ -42,10 +42,19 @@ class _Boxes:
             elif not size:
                 size = len(b)-pos
             _require(head <= size <= len(b)-pos)
-            if key not in (b"free", b"skip", b"uuid"):
+            if key in (b"udta",b"meta",b"uuid",b"cprt",b"name",b"elng",b"loci",b"XMP_"):
+                # 仅清理送给播放器的副本，保留盒长度，不挪动样本表。
+                b[pos+4:pos+8] = b"free"
+                key = b"free"
+            if key in (b"free",b"skip"):
+                for offset in range(pos+head,pos+size,65536):
+                    self.cancel.check()
+                    n = min(pos+size-offset,65536)
+                    b[offset:offset+n] = bytes(n)
+            else:
                 _require(key not in out, "multiple")
                 out[key] = b[pos+head:pos+size]
-                if key == b"mdat" and isinstance(b.obj,bytes) and len(b) == len(b.obj):
+                if key == b"mdat" and root:
                     self.payload = (pos+head, pos+size)
             pos += size
         return out
@@ -137,6 +146,8 @@ class _Boxes:
         _require(_uint(body,6,2) == 1, "external")
         width, height = _uint(body,24,2), _uint(body,26,2)
         self.limits.product(width,height,itemsize=8)
+        _require(len(body) >= 78)
+        body[42:74] = bytes(32)
         info = self.boxes(body,78)
         if b"pasp" in info:
             aspect = info[b"pasp"]
@@ -162,7 +173,8 @@ class _Boxes:
         return codec, width, height, profile, level
 
     def index(self, raw):
-        root = self.boxes(memoryview(raw))
+        buffer = bytearray(raw)
+        root = self.boxes(memoryview(buffer), root=True)
         _require(b"ftyp" in root and b"mdat" in root and b"moof" not in root)
         movie = self.boxes(root[b"moov"])
         _require(b"mvex" not in movie, "fragmented")
@@ -173,6 +185,9 @@ class _Boxes:
         _require(matrix == (65536,0,0,0,65536,0,0,0,1<<30), "orientation")
         media = self.boxes(track[b"mdia"])
         _require(bytes(media[b"hdlr"][8:12]) == b"vide", "track")
+        handler = media[b"hdlr"]
+        _require(len(handler) <= 65536, "limit")
+        handler[24:] = bytes(max(0,len(handler)-24))
         info = self.boxes(media[b"minf"])
         refs = self.boxes(info[b"dinf"])[b"dref"]
         _require(len(refs) == 20 and bytes(refs) == bytes.fromhex("00000000 00000001 0000000c 75726c20 00000001"), "external")
@@ -181,7 +196,7 @@ class _Boxes:
         count = self.samples(stbl)
         times, durations = self.timeline(track,media,stbl,count)
         self.cancel.check()
-        return description, times, durations
+        return description, times, durations, bytes(buffer)
 
 
 def _es_codec(desc):
@@ -236,7 +251,7 @@ def open_video(source: SourceSet, token, *, key, name=None, revision=0, timed=Tr
     """建立单轨视频索引。来源时间未经确认时传 timed=False，保留原帧编号。"""
     cancel = cancel or CancelToken(source.limits.timeout_ms)
     raw = source.read(name,cancel=cancel)
-    description, times, durations = _index(raw,source.limits,cancel)
+    description, times, durations, raw = _index(raw,source.limits,cancel)
     if numbers is None:
         numbers = range(1,len(times)+1)
     _require(len(numbers) == len(times) and type(timed) is bool, "numbers")
