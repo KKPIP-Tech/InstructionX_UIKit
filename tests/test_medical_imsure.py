@@ -77,7 +77,7 @@ with TemporaryDirectory() as root, patch.object(QDesktopServices, "openUrl", ret
         exec(compile(entry.source(runnable=True), "<预览示例>", "exec"), space)
         view = space["medical_"+key](root=root)
         expose(view)
-        assert "Halaelurus" in view.status.text() and view.picker.count() == 2
+        assert "Halaelurus" in view.status.text() and view.picker.count() == (3 if key == 'image' else 2)
         view.picker.setCurrentIndex(1)
         assert sample["name"] in view.status.text() and "Bettinelli" in view.caption.text()
         assert not (Path(root) / "data").exists()
@@ -182,3 +182,24 @@ if shark["path"].is_file():
     print("[通过] 鲨鱼 CT 原包、529 层、独立实例、空间连续、头尾切片、切源取消及署名")
 else:
     print("[跳过] 未下载鲨鱼公开原包，未请求网络")
+
+from demo.manual.examples.medical import _denpar
+if _denpar(ROOT)["path"].is_file():
+    key = "medical_image"
+    space = dict(__name__="independent")
+    exec(compile(lessons()[key].source(runnable=True), key, "exec"), space)
+    view = space[key](root=ROOT)
+    view.picker.setCurrentIndex(2)
+    expose(view)
+    finish(view)
+    assert view.view.frame_count == 4, view.status.text()
+    for i, (number, shape) in enumerate((("503", (1370, 1542)), ("504", (1370, 1542)),
+                                        ("500", (1533, 1366)), ("501", (1537, 1362)))):
+        view.view.set_frame_index(i)
+        f = view.view.frame
+        assert f.pixels.shape == (*shape, 3) and f.ref.key == number
+        assert not f.geometry.calibrated and f.dimensions["lossy"] and not f.allows("probe")
+    view.picker.setCurrentIndex(0)
+    assert not view.view.frame and not view.view.frame_count
+    dispose(view)
+    print("通过 高清牙片横纵向原尺寸、换片与重回 CT")
