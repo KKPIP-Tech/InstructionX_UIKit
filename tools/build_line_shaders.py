@@ -29,6 +29,7 @@ def main() -> int:
         groups = {"sonar": ("sonar.frag",),
                   "medical": ("surface.vert", "surface.frag",
                               "sections.vert", "sections.frag",
+                              "curved.vert", "curved.frag",
                               "mask.vert", "mask.frag",
                               "fusion.vert", "fusion.frag",
                               "plane.vert", "plane.frag", "volume.frag", "mesh.vert", "mesh.frag")}
