@@ -27,6 +27,7 @@ _ALIASES = {
     "medical_elements": ("X01", "DICOM", "标签树", "元素",),
     "medical_series": ("I02", "序列", "缩略图",),
     "medical_image": ("I01", "医学影像", "调窗", "探针",),
+    "medical_orientation": ("A02", "镜像", "标尺", "方向",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

@@ -155,3 +155,7 @@ FIELDS["Geometry"] = {
     "unit": "真实空间单位。",
     "calibration": "标定的来源或版本。",
 }
+
+NOTES["OrientationLayer"] = {
+    "orientation_changed": "报告各侧字母、可用标尺、长度和关联帧。未标定时不生成物理刻度。",
+}
