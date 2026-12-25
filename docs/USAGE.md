@@ -5572,3 +5572,7 @@ model.set_document(token, events)
 #### HTJ2K 封装影像
 
 调用 `read_dicom_frame(dataset, token, index=i)`，无须单独打开编解码器。使用已有 Pillow 环境，需具备 HT 解码能力的 OpenJPEG 2.5 及以上。按 [PS3.5 10.18](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_10.18.html) 和 [A.4.4](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.4.html) 约束每帧单片。支持全精度 8 或 16 位灰阶及 8 位彩色的纯 HT 编码块子集，校验能力标记、编码方式和颜色变换。无损 .201 和 .202 必须使用可逆变换，.202 另检查 RPCL、缩略层分解数量与单段 TLM 对应的块长。这里输出完整帧，未开放部分码流预览。允许有损的 .203 一律禁用定量取值。缺插件、混合块、冲突或截断仅返回错误，独立读取的标签仍可访问。
+
+#### 本地视频帧索引
+
+在读取线程调用 `track = open_video(source, token, key=opaque_id)`，在界面线程调用 `navigator.set_document(track.points)`。来源为 `SourceSet`，仅接受自包含、本地、单视频轨、单位像素宽高比、无旋转或裁剪、非分段的 MP4。源压缩字节保留在索引对象内，受输入上限约束。按实际样本表和合成时间偏移重排，拒绝多编辑、外部引用、缺失样本与时间冲突。时基不可信时显式传 `timed=False`，对外只展示编号。将宿主确认的源帧号作为 `numbers` 传入时，编号跳跃会保留空位。未提供帧号不猜测丢帧。`track.codec` 只说明文件声明，实际解码需核对平台能力。
