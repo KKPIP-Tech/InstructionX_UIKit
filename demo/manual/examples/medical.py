@@ -821,3 +821,27 @@ def medical_annotations(parent=None, *, root=None):
             return "已有标注与此来源不匹配，已停止显示。"
 
     return _file_example(parent, Editor, _dicom_image, apply, prompt="打开 DICOM 文件")
+
+
+def _dicom_volume(source, token, cancel):
+    """Demo 在宿主工作线程构建首组规则体，无规则层序时保留失败状态。"""
+    from InstructionX_UIKit.medical import dicom_index
+    index = dicom_index(source, cancel=cancel)
+    if not index.series:
+        raise ValueError("volume")
+    return index.series[0].volume(token, cancel=cancel)
+
+
+def medical_mpr(parent=None, *, root=None):
+    """在同一空间坐标系查看三个切面和三维投影，检查切面交点是否一致。
+
+    左键定位，中键平移，按住 Shift 拖动旋转斜切面。厚层模式再次点按可选投影方法。
+
+    确保选择授权的规则 DICOM 目录。滚轮步进，Ctrl 加滚轮缩放，Shift 加滚轮调节厚度。
+    """
+    from InstructionX_UIKit.medical import MprView
+
+    def apply(view, volume):
+        view.set_document(volume)
+
+    return _file_example(parent, MprView, _dicom_volume, apply, directory=True, prompt="选择 DICOM 目录")

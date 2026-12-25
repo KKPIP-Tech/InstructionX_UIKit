@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "MprView": "mpr",
     "AnnotationLayer": "annotation_layer",
     "WindowLevelEditor": "window_level",
     "OrientationLayer": "orientation",
