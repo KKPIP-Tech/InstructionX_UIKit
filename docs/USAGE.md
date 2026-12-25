@@ -5220,3 +5220,17 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 #### 增强型 DICOM CT 与 MR
 
 用 `enhanced_series(dataset, token, revision=1, titles=axis_names)` 取得逐帧维度。把 `series.index` 交给 `DimensionSelector`，按 `series.frame(indices)` 读取选中帧。生成三维体时只传入非空间维，例如 `series.volume({"time": 1, "echo": 0})`。空间层按实际位置排序，冲突、缺层、未知几何、无效像素、异单位或不规则层距不合成为可测规则体。共享及逐帧功能组支持层序、时间、回波、扩散权重、梯度及心动相。未知指针保留维度序号，不把它解释为实测值。
+
+#### 大体积 NIfTI 的逐层读取
+
+未压缩单文件可用 `open_nifti(source, token)` 创建只读索引 `NiftiSlices`。输入集合的 `max_bytes` 约束文件总大小，`max_frames` 约束总层数，`decoded_bytes` 至少应能容纳单层。访问仅取文件头与所请求的完整原始层。宿主负责在索引存续期间保持来源不变，并在后台调用可能阻塞的读取。
+
+```python
+from InstructionX_UIKit.medical import Limits, SourceSet, open_nifti
+
+source = SourceSet.local(path, limits=Limits(max_bytes=approved_file_bytes))
+scan = open_nifti(source, token, cancel=cancel)
+frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
+```
+
+层和时相均从零开始。三维帧引用的 fields 为 `(layer,)`，四维为 `(time, layer)`。只在有可靠时基时返回相对时间。压缩文件可用 `read_nifti` 在预算内整卷读取，或由宿主校验后解压到受控的本地文件再创建索引。
