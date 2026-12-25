@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 
 from ._mpr_scene import MprScene
 from ._render.controls import ActionView
+from ._render.rays import RayBox, validate_crop
 from ._render.sections import Grid, VolumeScene, _NAMES, rotation
 from ._render.sampling import scalar
 from .source import MedicalError
@@ -41,6 +42,9 @@ class MprView(MprScene, ActionView):
         self._projection = "plane"
         self._thickness = 0.
         self._mode = "orthogonal"
+        self._volume_angles = (-18., 24., -12.)
+        self._volume_crop = ((0., 1.),)*3
+        self._volume_mode = "composite"
         self._zoom = 1.
         self._pan = {k: (0., 0.) for k in _NAMES}
         self._drag = None
@@ -90,6 +94,8 @@ class MprView(MprScene, ActionView):
         if volume is not None:
             try:
                 grid = Grid(volume)
+                if grid.diameter/(.55*grid.minimum) > 4096 and self._layout == "grid":
+                    raise MedicalError("volume.steps")
                 center, width = grid.window()
             except (ValueError, TypeError):
                 self._bad = True
@@ -117,6 +123,9 @@ class MprView(MprScene, ActionView):
         """grid 四分区、linked 主从分区或 axial、coronal、sagittal 单平面。"""
         if layout not in ("grid", "linked", *_NAMES):
             raise ValueError("mpr.layout")
+        if (layout == "grid" and self._grid and
+                self._grid.diameter/(.55*self._grid.minimum) > 4096):
+            raise MedicalError("volume.steps")
         self._layout = layout
         self._active_name = layout if layout in _NAMES else "axial"
         self._buttons.clear()
@@ -286,11 +295,20 @@ class MprView(MprScene, ActionView):
             self._version_drawn = self._version
         return self._scene
 
+    def set_preview(self, *, angles=None, crop=None, mode=None):
+        """设置三维分区的相机三角度、三轴裁剪和 composite、mip 或 minip 模式。"""
+        angles = self._volume_angles if angles is None else tuple(map(float, angles))
+        rotation(angles)
+        crop = self._volume_crop if crop is None else validate_crop(crop)
+        mode = self._volume_mode if mode is None else mode
+        if mode not in ("composite", "mip", "minip"):
+            raise ValueError("mpr.preview")
+        self._volume_crop, self._volume_angles, self._volume_mode = crop, angles, mode
+        self._publish("preview")
+
     def _preview(self, rect):
-        part = self._grid.section("axial", rect, self._grid.center, angles=(24, -28, 14),
-                                  mode="mip", thickness=self._grid.diameter)
-        part.name = "spaceView"
-        return part
+        return RayBox(self._grid, rect, angles=self._volume_angles, zoom=1.16,
+                      crop=self._volume_crop, mode=self._volume_mode)
 
     def _action(self, key):
         cross = self._crosshair
@@ -326,6 +344,10 @@ class MprView(MprScene, ActionView):
 
     def mousePressEvent(self, event):
         name = self.plane_at(event.position())
+        preview = self._part("spaceView")
+        if preview and preview.rect.contains(event.position()) and event.button() == Qt.LeftButton:
+            self._drag = ("preview", event.position(), self._volume_angles)
+            return
         if self._hit(event.position()) or not name:
             return super().mousePressEvent(event)
         self._active_name = name
@@ -343,6 +365,12 @@ class MprView(MprScene, ActionView):
         self._refresh()
 
     def _drag_to(self, pos):
+        if self._drag[0] == "preview":
+            _, start, angles = self._drag
+            d = pos-start
+            if d.manhattanLength() > 3:
+                self.set_preview(angles=(angles[0]-d.y()*.5, angles[1], angles[2]+d.x()*.5))
+            return
         mode, name, start, angles, center, width, pan = self._drag
         delta = pos-start
         if mode == "rotate":
@@ -363,7 +391,16 @@ class MprView(MprScene, ActionView):
 
     def mouseReleaseEvent(self, event):
         if self._drag:
-            self._drag_to(event.position())
+            if self._drag[0] == "preview" and (self._drag[1]-event.position()).manhattanLength() <= 3:
+                preview = self._part("spaceView")
+                hit = preview.pick(self._layer(), event.position()) if preview else None
+                if hit:
+                    if self._crosshair and self._crosshair.visible:
+                        self._crosshair._locate(hit["world"])
+                    else:
+                        self.set_position(hit["world"], clamp=True)
+            else:
+                self._drag_to(event.position())
             self._drag = None
         else:
             super().mouseReleaseEvent(event)

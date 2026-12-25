@@ -835,7 +835,7 @@ def _dicom_volume(source, token, cancel):
 def medical_mpr(parent=None, *, root=None):
     """在同一空间坐标系查看三个切面和三维投影，检查切面交点是否一致。
 
-    左键定位，中键平移，按住 Shift 拖动旋转斜切面。厚层模式再次点按可选投影方法。
+    左键定位，中键平移，按住 Shift 拖动旋转斜切面。拖动右下三维区可旋转，单击可定位交点。
 
     确保选择授权的规则 DICOM 目录。滚轮步进，Ctrl 加滚轮缩放，Shift 加滚轮调节厚度。
     """
