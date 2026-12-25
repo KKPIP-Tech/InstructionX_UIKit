@@ -143,6 +143,8 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._mesoscale).rstrip()
         if self.build.__module__ == medical.__name__ and "_research_cache" in code:
             code += "\n\n\n" + getsource(medical._research_cache).rstrip()
+        if self.build.__module__ == medical.__name__ and "_edlow_movie" in code:
+            code += "\n\n\n" + getsource(medical._edlow_movie).rstrip()
         if self.build.__module__ == medical.__name__ and "_file_example(" in code:
             code += "\n\n\n" + getsource(medical._file_example).rstrip()
         view = f"{self.build.__name__}()"

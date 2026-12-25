@@ -182,6 +182,13 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **数据**　[OpenNeuro ds007418 v1.0.5](https://openneuro.org/datasets/ds007418/versions/1.0.5)，[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。仅使用 `sub-01/ses-105t/anat/` 下 `sub-01_ses-105t_echo-{1,2,3,4}_part-mag_T2star` 的四对 .nii.gz 与 .json，按原名放入 `data/medical/openneuro/ds007418/sub-01/ses-105t/anat/`。
 - **本地处理**　Demo 核验压缩文件、参数和解压文件的 SHA-256，在同目录的 `.preview/` 保存未重采样的 .nii。360 × 480 × 256，每组回波均保留发布方浮点值。空间单位标记为空，仅对以上原件按论文中的 0.5 mm 等体素说明解释 qform，回波时间来自对应参数文件。窗变换仅用于显示，切层不代表时间进展。原件、解压缓存和预览均不随项目分发。
 
+### 100 微米离体脑磁共振
+
+- **论文**　Edlow BL 等，[7 Tesla MRI of the ex vivo human brain at 100 micron resolution](https://www.nature.com/articles/s41597-019-0254-8)，*Scientific Data* 6, 244 (2019)。
+- **公开数据**　[Dryad 数据集](https://doi.org/10.5061/dryad.119f80q)，[Zenodo 文件下载页](https://zenodo.org/records/5132897)，[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。数据仅供本地开发预览，仓库不包含原件、帧缓存或截图。
+- **视频**　可将原文件 `VIDEO_1_100_MICRON_MRI_ACQUIRED_FA25_AXIAL.mp4` 放入 `data/medical/edlow/v2/`。文件大小 146,587,234 字节，发布方 MD5 为 `c9f73fc7426f617ca3cb4a59c4c00215`。在仓库根目录运行 `uv run --no-sync python tools/prepare_medical_movie.py`，预留约 3.63 GB。开发工具用 [Qt Multimedia 的开源版本](https://doc.qt.io/qt-6.11/qtmultimedia-index.html#licenses-and-attributions) 校验并解码本地无声原片，仅对色度中性的已核验画面保存原始 1760 × 1760 亮度平面及逐帧摘要，存入同级 `.preview/`。平台解码器不可用或输出不一致时停止，未使用网络流。
+- **显示限制**　视频为 15 帧每秒的 1170 帧轴位浏览动画，播放时间不表示生理时间。视频经过有损编码，画面未授予空间标定、信号定量或物理测量。原研究的 100 微米分辨率只描述原始扫描。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

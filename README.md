@@ -171,7 +171,7 @@ InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布�
 
 ## 致谢与第三方
 
-心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的鲨鱼全身 CT 和 ImSURE 各向异性体模。口扫与牙位示例使用 Zenodo 的上下颌原始 STL 和 DenPAR 单片牙位表。多回波影像可选 OpenNeuro ds007418 v1.0.5 的 0.5 mm 四回波扫描与 ds006926 v1.0.0 的静息态时间序列。HIS 预览使用 PhysioNet 公开的 MIMIC-IV Demo 2.2。见[原始论文、数据版本及 CC0、CC BY 4.0 和 ODbL 1.0 许可](THIRD-PARTY.md#medical-data)。
+心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的鲨鱼全身 CT 和 ImSURE 各向异性体模。口扫与牙位示例使用 Zenodo 的上下颌原始 STL 和 DenPAR 单片牙位表。多回波影像可选 OpenNeuro ds007418 v1.0.5 的 0.5 mm 四回波扫描与 ds006926 v1.0.0 的静息态时间序列。轴位视频来自 Edlow 等在 Dryad 发布的 7 T 离体脑研究。HIS 预览使用 PhysioNet 公开的 MIMIC-IV Demo 2.2。见[原始论文、数据版本及 CC0、CC BY 4.0 和 ODbL 1.0 许可](THIRD-PARTY.md#medical-data)。
 
 **本软件使用了 MiSans 字体。** 默认界面字体 [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)。打包时请保留 `InstructionX_UIKit/resources/uikit.rcc`，并在应用的第三方声明中展示 `InstructionX_UIKit.MISANS_NOTICE`。详见[字体使用说明](THIRD-PARTY.md#5-misans-global-字体)。
 

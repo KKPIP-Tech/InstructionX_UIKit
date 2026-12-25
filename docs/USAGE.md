@@ -5076,7 +5076,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 #### 医学影像视口
 
-`ImageViewport.set_document(frame_or_frames, index=0, title="")` 装入只读 `FrameRef`。大序列用 `set_sequence(refs)`，将 `frame_requested` 提供的引用及请求编号交给宿主任务，再在界面线程调用 `present_frame(ticket, frame_or_none)`。过期请求和错误修订返回 False，缺帧不沿用旧内容。序列索引属于浏览顺序，时间来自逐帧标记。`frame_changed` 是内容状态通知，实际显示另行取证。
+`ImageViewport.set_document(frame_or_frames, index=0, title="")` 装入只读 `FrameRef`。大序列用 `set_sequence(refs)`，将 `frame_requested` 提供的引用及请求编号交给宿主任务，再在界面线程调用 `present_frame(ticket, frame_or_none)`。过期请求和错误修订返回 False，缺帧不沿用旧内容。播放时，宿主可先异步准备下一帧，核对播放请求仍有效，再以 `set_frame_index(i, prepared=frame)` 一次提交位置与图像。仅适用于 `set_sequence` 模式。引用不匹配时拒绝切换。序列索引属于浏览顺序，时间来自逐帧标记。`frame_changed` 是内容状态通知，实际显示另行取证。
 
 图像工具栏包括翻层、平移、缩放、调窗、旋转、探针和临时测距。中键平移，右键调窗。方向键、滚轮翻层，Ctrl 加滚轮围绕光标缩放，I 反相，H、V 镜像，R 转 90 度，0 复位。`set_view` 中的角度为顺时针，水平和垂直镜像作用在旋转后。`image_to_view` 和 `view_to_image` 在逻辑坐标和零基像素中心之间转换。未知标定仅返回像素长度，缺少空间方向时隐藏侧别。灰阶用 [DICOM LINEAR 窗](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)；非 LINEAR 输入不套用该窗。`probe_at` 读取原数据，反相与显示窗不改变读数。
 
@@ -5203,7 +5203,7 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 
 将同一来源的 `FramePoint` 序列交给 `set_document(points)`，监听 `frame_requested`，以事件里的引用和序号取帧。宿主显示影像后调用 `present_frame(event["ticket"], frame.ref)`，读取失败时传入 `None`。已知显示帧时可在初始化传入 `current=帧号`。调用 `set_thumbnail(ref, image)` 补充缩略图，缩放只影响缩略条。游标进入缺口时没有新的影像请求，`state()["displayed"]` 仍报告最后确认帧。
 
-按左右键逐帧，Shift 加速，Home 和 End 到达两端。I 和 O 或拖动两端把手设置循环首尾，L 切换循环，空格播放或暂停。设置 `live=True` 后在界面线程调用 `append_frames`。冻结帧及其标注由宿主保存，`follow_latest()` 请求最新完整帧。图像渲染和实际显示延迟应单独记录。用法页把 0.5 mm 等体素原始数据的 256 个空间层按层号排列，仅缩略条使用缩略图。可改选静息态扫描，按真实时间播放 [OpenNeuro 的三组回波](https://openneuro.org/datasets/ds006926/versions/1.0.0)，文件名见[第三方说明](../THIRD-PARTY.md#medical-data)。
+按左右键逐帧，Shift 加速，Home 和 End 到达两端。I 和 O 或拖动两端把手设置循环首尾，L 切换循环，空格播放或暂停。设置 `live=True` 后在界面线程调用 `append_frames`。冻结帧及其标注由宿主保存，`follow_latest()` 请求最新完整帧。图像渲染和实际显示延迟应单独记录。如已按[第三方说明](../THIRD-PARTY.md#medical-data)建立本地索引，帧导航器优先显示 1760 × 1760 轴位视频，播放进度使用视频的采样时间。用法页把 0.5 mm 等体素原始数据的 256 个空间层按层号排列，仅缩略条使用缩略图。可改选静息态扫描，按真实时间播放 [OpenNeuro 的三组回波](https://openneuro.org/datasets/ds006926/versions/1.0.0)，文件名见[第三方说明](../THIRD-PARTY.md#medical-data)。
 
 #### 不规则的影像维度表
 
