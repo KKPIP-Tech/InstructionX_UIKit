@@ -5283,3 +5283,7 @@ if mapping.accepts(mesh, volume):
 ```
 
 `matrix_mm` 将来源的毫米世界坐标映射到目标的毫米世界坐标。拾取使用原始局部坐标，模型的比例只应用一次，显示分离位移不会进入量测。用 `map_index` 传递连续索引，`map_world` 传递毫米坐标，反向需显式 `inverse()`。换源、换颌、修订改变或未确认时只允许独立查看。
+
+#### NRRD 和独立头
+
+`medical.read_nrrd(source, token, name=None, key=None, revision=0, cancel=None)` 读取内嵌或同一授权集合内的单个关联载荷，支持 raw 和单成员 gzip。`Volume.voxels` 的末三维按层、行、列排列。独立的 list、vector 或 time 轴移至最前，原始轴信息保存在 `dimensions`。仿射按列向量和原点解释，已知长度单位换算到毫米。未知方向或未标明单位不用于空间联动。读入标签保持整数，分段和用途由宿主指定。
