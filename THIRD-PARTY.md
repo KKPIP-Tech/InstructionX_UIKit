@@ -226,6 +226,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **数据**　Pimentel M, Johnson A, Charlton P, Clifton D. [BIDMC PPG and Respiration Dataset v1.0.0](https://doi.org/10.13026/C2208R)，PhysioNet。[文件下载](https://physionet.org/content/bidmc/1.0.0/bidmc_csv/#files)，[Open Data Commons Attribution License v1.0](https://physionet.org/content/bidmc/view-license/1.0.0/)。
 - **本地预览**　将 `bidmc_01_Numerics.csv` 放到 `data/medical/bidmc/1.0.0/bidmc_csv/`。校验 SHA-256 `27d43794cf2e7150db10e8bfe61d2bfdb26873a8f1629ffc5fbee5c9a4eb6ef5`。读取 1 Hz 表中 HR、PULSE、RESP、SpO2，保留原文件 NaN 缺口。末两张卡复用同源字段演示冻结与模拟断流，颜色和输入时限由 Demo 设置。仓库与安装包不附记录，未对读数作医学判断。
 
+### 曲面重建视口的 DentVoxel 牙科 CBCT
+
+- **论文**　Zhou Y, Xu Y, Khalil B 等。[A dental cone-beam computed tomography dataset with instance-level annotations of 38 anatomical structures](https://www.nature.com/articles/s41597-026-08868-8)。*Scientific Data* (2026)。论文的数据记录部分说明数据采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+- **原始数据**　[Figshare，DentVoxel v5](https://doi.org/10.6084/m9.figshare.31239889.v5)。只需从发布包中提取 `DentVoxel_Dataset/image/img0001.nii.gz` 并放在本地 `data/medical/dentvoxel/v5/`。文件大小 88,260,918 字节，SHA-256 为 `bfa4fa7620532fecfc613b4a5679f7acf2104b53e773f66f77a705277352db41`。解压后 266,393,952 字节，SHA-256 为 `acf0380b1400a40d245cbb2fb6217a17899bbc9a92ff8d02dd127a1a107f312b`。
+- **处理与范围**　保留原始 440 × 440 × 344 网格、0.3 mm 等体素和 NIfTI 仿射。示例只在核验最小值与最大值后把原始整数无损存入 16 位显示缓冲。显示窗、手工示意路径与截面位置由 Demo 提供，不是原始分割标注。强度值未标为 HU。仓库和安装包不含扫描数据、解压缓存或渲染结果。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

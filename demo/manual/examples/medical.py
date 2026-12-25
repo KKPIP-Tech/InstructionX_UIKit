@@ -4808,7 +4808,37 @@ def medical_curved(parent=None, *, root=None):
             self.dialog = None
             self.source_view = None
 
+    from dataclasses import replace
+    from pathlib import Path
+    from InstructionX_UIKit.medical import read_nifti
+
+    directory = "data/medical/dentvoxel/v5"
+    folder = (Path.cwd() if root is None else Path(root)).resolve()/directory
+    name = "img0001.nii.gz"
+
+    def original_file(cancel):
+        return _research_cache(folder, name, 88260918,
+            "bfa4fa7620532fecfc613b4a5679f7acf2104b53e773f66f77a705277352db41",
+            266393952, "acf0380b1400a40d245cbb2fb6217a17899bbc9a92ff8d02dd127a1a107f312b",
+            cancel, decoded_bytes=256 << 20)
+
+    dental = dict(key="dentvoxel", title="牙科 CBCT", directory=directory, path=folder/name,
+                  name=name, load=original_file, url="https://doi.org/10.6084/m9.figshare.31239889.v5")
+
     def load(source, token, cancel):
+        if token.source_id == "dentvoxel":
+            v = read_nifti(source,token,key="dentvoxel-1",cancel=cancel)
+            # 仅对这份已校验原片使用手工路径。强度范围核对后无损压紧存储。
+            if (v.voxels.shape != (344,440,440) or v.voxels.dtype.kind != "i" or
+                    v.voxels.min() < -32768 or v.voxels.max() > 32767 or v.dimensions["conflict"]):
+                raise ValueError("扫描不匹配")
+            volume = replace(v, voxels=v.voxels.astype(np.int16))
+            cancel.check()
+            xy = [(122,195),(133,176),(148,141),(159,113),(166,89),(178,68),(195,62),(210,55),
+                  (225,55),(242,56),(260,64),(277,82),(285,109),(294,137),(307,171),(317,190)]
+            xyz = [(x,y,137) for x,y in xy]
+            path = ArchPath(volume.ref,volume.geometry.to_world(xyz),(0,0,1),0)
+            return volume,path,(1100,3500)
         volume = _dicom_volume(source, token, cancel)
         nz,ny,nx = volume.voxels.shape
         if token.source_id == "shark":
@@ -4834,10 +4864,17 @@ def medical_curved(parent=None, *, root=None):
             return
         volume,path,window = data
         view.display_window = window
+        if volume.ref.token.source_id == "dentvoxel":
+            view.set_texts({"archRoute":"牙弓路径","archUnfold":"牙弓展开"})
+            view.set_document(volume,path,fractions=path.distances[1:-1]/path.length,visible=5,
+                              height=28.,span=19.,thickness=1.2,projection="mean",selected=8,
+                              window=window,title="CBCT / 下颌")
+            return "0.3 mm  ·  440 × 440 × 344  ·  拖动路径控制点或点击截面，定位到原图。"
+        view.set_texts({"archRoute":"重建路径", "archUnfold":"曲面展开"})
         view.set_document(volume,path,fractions=(np.arange(14)+.5)/14,visible=5,selected=8,
                           height=path.length*.27,span=path.length*.19,thickness=0.,projection="plane",
                           window=window,title="CT" if volume.ref.token.source_id == "shark" else "DICOM")
         return "滚轮切换截面，选择路径编辑后可拖动控制点。路径仅为示意。"
 
     return _file_example(parent, View, load, apply, directory=True, gpu=True,
-                         prompt="选择 DICOM 目录", sample=_ct_samples(root))
+                         prompt="选择 DICOM 目录", sample=(dental,*_ct_samples(root)))
