@@ -1,0 +1,38 @@
+# -*- coding: utf-8 -*-
+"""逐项构造医疗手册中的真实视口和附着层。不加载样例，不在 Kit 注册审计对象。"""
+
+from InstructionX_UIKit import medical
+
+
+# 公共类名、手册尾键、附着层所需的真实视口。
+ENTRIES = {
+    "I01": ("ImageViewport", "image", ""),
+    "I02": ("SeriesStrip", "series", ""),
+    "I03": ("WindowLevelEditor", "window_level", ""),
+    "V01": ("MprView", "mpr", ""),
+    "V02": ("VolumeView", "volume", ""),
+    "A01": ("CrosshairLayer", "crosshair", "MprView"),
+    "A02": ("OrientationLayer", "orientation", "ImageViewport"),
+    "A03": ("AnnotationLayer", "annotations", "ImageViewport"),
+    "D01": ("Odontogram", "odontogram", ""),
+    "D02": ("MeshView", "mesh", ""),
+    "D03": ("SurfaceMeasureLayer", "surface_measure", "MeshView"),
+    "W01": ("WaveformView", "waveform", ""),
+    "W02": ("EcgView", "ecg", ""),
+    "W03": ("SignalCaliperLayer", "caliper", "WaveformView"),
+    "H01": ("PatientBanner", "patient_banner", ""),
+    "H06": ("CallTile", "call_tile", ""),
+    "X01": ("DicomElementView", "elements", ""),
+}
+
+
+def build(key):
+    """分别返回拥有显示表面的根组件及实际受测实例，附着层必须在宿主上构造。"""
+    name, _, host = ENTRIES[key]
+    cls = getattr(medical, name)
+    if not host:
+        widget = cls()
+        return widget, widget
+    widget = getattr(medical, host)()
+    layer = cls(widget)
+    return widget, layer
