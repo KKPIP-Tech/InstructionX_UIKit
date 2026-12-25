@@ -70,9 +70,18 @@ class View(QWidget):
 
     def render_info(self):
         device = self._surface.rhi() if self._surface is not None else None
+        state = getattr(self._surface, "state", None)
         return dict(backend=self.backend, device=device.backendName() if device else "",
                     generation=self._generation, failure=self._failure,
+                    resident_bytes=getattr(state, "resident_bytes", 0),
+                    uploaded_bytes=getattr(state, "upload_bytes", 0),
                     dpr=self.devicePixelRatioF(), version=self._version)
+
+    def set_submit_observer(self, callback=None):
+        """可选的 Qt 提交观察者。只收到版本与设备指标，不能推断实际显示时刻。"""
+        if callback is not None and not callable(callback):
+            raise TypeError("observer")
+        self._trace = callback
 
     def _unlink(self):
         surface = self._surface
