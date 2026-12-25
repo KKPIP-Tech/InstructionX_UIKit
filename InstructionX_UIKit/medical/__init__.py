@@ -173,3 +173,11 @@ from ._frame_track import (
 __all__ += [
     "FramePoint",
 ]
+
+from .dimensions import (
+    DimensionAxis, DimensionIndex,
+)
+
+__all__ += [
+    "DimensionAxis", "DimensionIndex",
+]
