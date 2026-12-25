@@ -213,3 +213,13 @@ NOTES["CrosshairLayer"] = {
 NOTES["ViewLink"] = {
     "dispatched": "一次联动处理结束，报告事务号及实际改变位置的接收视图。",
 }
+
+NOTES["VolumeView"] = {
+    **VIEW,
+    "camera_changed": "报告相机、投影、采样与显示修订。",
+    "crop_changed": "报告裁剪范围，按列、行、层三个轴排列。",
+    "transfer_changed": "传递函数改变或复位时报告所有控制点。",
+    "transfer_requested": "用户请求编辑色阶，由宿主装配传递函数控件。",
+    "point_picked": "返回当前光线的命中世界点、索引与换算值。无可信交点时返回 None。",
+    "resource_limited": "采样步数、空间或设备能力不足时报告受限原因。",
+}

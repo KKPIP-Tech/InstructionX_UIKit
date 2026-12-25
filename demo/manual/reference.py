@@ -145,6 +145,8 @@ def targets(key):
             return medical.MprView, medical.Volume,
         if key == "medical_crosshair":
             return medical.CrosshairLayer, medical.ViewLink, medical.MprView
+        if key == "medical_volume":
+            return medical.VolumeView, medical.Volume,
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

@@ -76,9 +76,11 @@ class RayBox:
         w, h = max(1, rect.width()), max(1, rect.height())
         self.width = grid.diameter*.92*max(w/h, 1.)/zoom
         self.height = grid.diameter*.92*max(h/w, 1.)/zoom
-        self.focal = grid.diameter*.55/tan(radians(fov*.5)) if perspective else grid.diameter
+        self.focal = grid.diameter*1.5 if perspective else grid.diameter
         if perspective:
-            self.focal = max(self.focal, grid.diameter*.6)
+            factor = tan(radians(fov*.5))/tan(radians(17.5))
+            self.width *= factor
+            self.height *= factor
         self.eye = self.center-self.aim*self.focal
         self.origin = grid.texture(self.eye)
         self.u = grid.step(self.right)*self.width

@@ -865,3 +865,60 @@ def medical_crosshair(parent=None, *, root=None):
         view.set_document(volume)
 
     return _file_example(parent, build, _dicom_volume, apply, directory=True, prompt="选择 DICOM 目录")
+
+
+def medical_volume(parent=None, *, root=None):
+    """三维显示一个已标定体，联动相机、裁剪和传递函数。
+
+    拖动旋转，滚轮缩放，右键调窗。拖动裁剪角点或右侧双滑块。Shift 拖动角点控制深度。
+
+    单击查询当前射线的采样值。透明射线不报告深度。导入时只使用获准的规则体。
+    """
+    from PySide6.QtWidgets import QDialog, QVBoxLayout, QGridLayout, QLabel, QColorDialog
+    from PySide6.QtGui import QColor
+    from InstructionX_UIKit.components import Button, DoubleSpinBox
+    from InstructionX_UIKit.medical import VolumeView
+    from InstructionX_UIKit.theme import T
+
+    class Viewer(VolumeView):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.transfer_requested.connect(self.adjust)
+
+        def adjust(self):
+            transfer = self.transfer()
+            dialog = QDialog(self)
+            dialog.setWindowTitle("编辑传递函数")
+            body = QVBoxLayout(dialog)
+            body.setSpacing(T("layout.inline.gap"))
+            grid = QGridLayout()
+            body.addLayout(grid)
+            for col, title in enumerate(("位置", "颜色", "不透明度")):
+                grid.addWidget(QLabel(title, dialog), 0, col)
+            rows = []
+
+            def color(button):
+                value = QColorDialog.getColor(QColor(button.text()), dialog)
+                if value.isValid():
+                    button.setText(value.name())
+
+            for i, (x, c, a) in enumerate(transfer["points"], 1):
+                button = Button(c, parent=dialog)
+                button.clicked.connect(lambda checked=False, owner=button: color(owner))
+                field = DoubleSpinBox(0., 1., a, .01, 3, parent=dialog)
+                grid.addWidget(QLabel(f"{x:g}", dialog), i, 0)
+                grid.addWidget(button, i, 1)
+                grid.addWidget(field, i, 2)
+                rows.append((x, button, field))
+            ok = Button("应用", variant="primary", parent=dialog)
+            ok.clicked.connect(dialog.accept)
+            body.addWidget(ok)
+            if dialog.exec():
+                self.set_transfer([(x, button.text(), field.value()) for x, button, field in rows],
+                                  interpolation=transfer["interpolation"])
+            dialog.deleteLater()
+
+    def apply(view, volume):
+        view.set_document(volume)
+
+    return _file_example(parent, Viewer, _dicom_volume, apply, directory=True, prompt="选择 DICOM 目录")
