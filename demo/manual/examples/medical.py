@@ -4175,3 +4175,124 @@ def medical_results(parent=None, *, root=None):
                           sample=_mimic(root,tables=("labevents","d_labitems")))
     apply(panel.view,None)
     return panel
+
+
+def medical_reference_band(parent=None, *, root=None):
+    """从真实检验表读取原值和参考边界，观察缺失区间与测量点的区别。
+
+    选择「区间交互示意」查看开放端点、缺少上界和分段间隙。点击行或用上下键定位，Home 和 End 跳到首末项。
+
+    公开记录未明确端点是否包含，使用圈内小点表示未知。动画使用独立的无量纲坐标，仅演示几何关系。
+    """
+    from dataclasses import replace
+    from decimal import Decimal, InvalidOperation
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
+    from InstructionX_UIKit.components import ComboBox
+    from InstructionX_UIKit.medical import (BandRow, DocumentRef, ReferenceBand,
+                                           ReferenceInterval, SourceToken)
+    from InstructionX_UIKit.theme import T, set_font
+
+    def load(source, token, cancel):
+        groups = [[],[],[]]
+        for name, raw, unit, low, high in _lab_snapshot(source,token,cancel):
+            try:
+                if raw and not Decimal(raw).is_finite():
+                    continue
+                if low and high and Decimal(low) >= Decimal(high):
+                    continue
+            except InvalidOperation:
+                continue
+            which = 2 if not (low or high) else 1 if not raw else 0
+            if len(groups[which])<3 and (raw or low or high):
+                groups[which].append((name,raw,unit,low,high))
+            if all(len(g)==3 for g in groups):
+                break
+        rows = []
+        for i, (name,raw,unit,low,high) in enumerate(groups[0]+[groups[1][0],groups[2][0]]):
+            bands = (ReferenceInterval("source",low or None,high or None,unit),) if low or high else ()
+            note = f"{low} – {high}" if bands else "未提供参考区间"
+            rows.append(BandRow(DocumentRef(token,str(i)),name,raw,unit,bands,raw or None,note))
+        return rows
+
+    class Panel(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.rows = []
+            self.epoch = 0
+            self.view = ReferenceBand(self)
+            self.view.marker_activated.connect(self.detail)
+            self.mode = ComboBox(("原文与参考范围","区间交互示意"),parent=self)
+            self.mode.currentIndexChanged.connect(self.render_mode)
+            self.note = QLabel(self)
+            self.note.setWordWrap(True)
+            self.note.setTextFormat(Qt.PlainText)
+            set_font(self.note,"sm")
+            self.play = QTimer(self)
+            self.play.setInterval(120)
+            self.play.timeout.connect(self.advance)
+            bar = QHBoxLayout()
+            bar.addWidget(self.mode)
+            bar.addWidget(self.note,1)
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0,0,0,0)
+            layout.setSpacing(T("layout.inline.gap"))
+            layout.addLayout(bar)
+            layout.addWidget(self.view,1)
+            self.render_mode()
+
+        def detail(self, data):
+            self.note.setText(f'{data["raw"] or "未提供"} {data["unit"]}    ·    ' +
+                              ("演示坐标，非检验数据" if self.mode.currentIndex() else "来源未声明是否包含端点"))
+
+        def render_mode(self, *_):
+            self.play.stop()
+            if not self.mode.currentIndex():
+                self.view.set_heading("参考区间")
+                self.view.set_document(self.rows)
+                self.note.setText("圈内小点表示原表未声明开闭，空结果保留标尺。")
+                return
+            self.epoch += 1
+            token = SourceToken("geometry",self.epoch)
+            closed = ReferenceInterval("mid","30","60","",True,True)
+            low = ReferenceInterval("left",None,"50","",None,False)
+            high = ReferenceInterval("right","60",None,"",False,None)
+            split = (ReferenceInterval("a","15","40","",True,True),
+                     ReferenceInterval("b","60","85","",True,False))
+            self.i = 0
+            self.demo = []
+            for i,(name,caption,intervals) in enumerate((
+                    ("双侧边界","30 ≤ x ≤ 60",(closed,)), ("开放上界","x < 50",(low,)),
+                    ("无上限","x > 60",(high,)), ("多段区间","[15, 40] ∪ [60, 85)",split),
+                    ("结果缺失","30 ≤ x ≤ 60",(closed,)))):
+                self.demo.append(BandRow(DocumentRef(token,str(i)),name,"","",intervals,None,caption,(0,100)))
+            self.view.set_heading("几何示意")
+            self.view.set_document(self.demo)
+            self.note.setText("无量纲模拟坐标，演示区间内外和端点移动。")
+            self.advance()
+            if self.isVisible():
+                self.play.start()
+
+        def advance(self):
+            self.i += 1
+            for i, row in enumerate(self.demo[:-1]):
+                raw = str(abs((self.i+32*i+24)%200-100))
+                self.view.apply_row(replace(row,ref=replace(row.ref,revision=self.i),raw=raw,marker=raw))
+
+        def hideEvent(self,event):
+            self.play.stop()
+            super().hideEvent(event)
+
+        def showEvent(self,event):
+            super().showEvent(event)
+            if self.mode.currentIndex():
+                self.play.start()
+
+    def apply(panel, rows):
+        panel.rows = rows or []
+        panel.mode.setCurrentIndex(0)
+        panel.render_mode()
+        return "结论由上游提供，标尺只展示给定的原始范围。"
+
+    return _file_example(parent,Panel,load,apply,directory=True,prompt="打开 hosp 目录",
+                         sample=_mimic(root,tables=("labevents","d_labitems")))

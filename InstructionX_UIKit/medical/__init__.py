@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "ReferenceBand": "reference_band",
     "ResultCellDelegate": "result_cells",
     "ResultTableModel": "result_cells",
     "ClinicalValueEdit": "clinical_edit",
@@ -370,4 +371,12 @@ from .isolation import (
 
 __all__ += [
     "IsolatedReader",
+]
+
+from .bands import (
+    ReferenceInterval, BandRow,
+)
+
+__all__ += [
+    "ReferenceInterval", "BandRow",
 ]

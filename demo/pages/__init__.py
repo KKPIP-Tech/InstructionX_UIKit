@@ -225,6 +225,7 @@ NAV = [
         ("medical_metric", "MetricTile 设备数值单元", medical.page("medical_metric")),
         ("medical_clinical_edit", "ClinicalValueEdit 医学数值输入", medical.page("medical_clinical_edit")),
         ("medical_results", "ResultCellDelegate 检验值表格委托", medical.page("medical_results")),
+        ("medical_reference_band", "ReferenceBand 参考区间标尺", medical.page("medical_reference_band")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),

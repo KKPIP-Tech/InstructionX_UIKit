@@ -2,6 +2,15 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.bandClosed": ("含端点", "Closed end"),
+    "medical.bandOpen": ("不含端点", "Open end"),
+    "medical.bandSpan": ("参考区间", "Interval"),
+    "medical.bandPoint": ("当前值", "Marker"),
+    "medical.bandTitle": ("参考区间", "Reference intervals"),
+    "medical.bandEmpty": ("尚未提供标尺数据", "No data supplied"),
+    "medical.bandUnavailable": ("暂无可用标尺", "No interval available"),
+    "medical.bandUnit": ("单位不匹配", "Units do not match"),
+    "medical.bandOutside": ("超出显示范围", "Off scale"),
     "medical.cvCompare": ("比较符", "Comparator"),
     "medical.cvNumber": ("数值", "Value"),
     "medical.cvTerm": ("结果文本", "Result text"),
