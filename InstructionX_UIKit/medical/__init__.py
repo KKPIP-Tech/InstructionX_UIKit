@@ -417,3 +417,11 @@ from .wst import (
 __all__ += [
     "WstTemplate", "WstDocument", "wst_template", "read_wst846",
 ]
+
+from .vendor import (
+    VendorIdentity, VendorRule, VendorDictionary, VendorField, VendorDocument, vendor_fields, private_fields,
+)
+
+__all__ += [
+    "VendorIdentity", "VendorRule", "VendorDictionary", "VendorField", "VendorDocument", "vendor_fields", "private_fields",
+]

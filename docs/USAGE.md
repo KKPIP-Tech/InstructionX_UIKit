@@ -5522,3 +5522,7 @@ model.set_document(token, events)
 #### Wst846MessageView · 分册与原文
 
 `view.set_document(document)` 默认定位当前分册代表字段。通过 `select_path(document.identity)` 和 `select_bytes(start, end)` 双向联动。`path_selected` 保留版次、命名空间与原始范围。`set_mode(0/1/2)` 切换联动、原文或结构。手册示例仅用公开转科表中的科室名称，模拟第 3 册的部分结构及未映射扩展。
+
+#### 授权字段与私有字典
+
+宿主提供 `VendorIdentity(namespace, model, firmware, edition)`，用 `VendorDictionary(identity, revision, rules)` 绑定 `VendorRule`。`vendor_fields(tree, ref, identity, dictionary=..., include=..., reveal=...)` 将获准结构和允许披露的原值分别筛选后再传入控件。空白名单不披露原值。换算参数、输入与输出单位、码表均来自宿主。`private_fields(dataset, ref, identity, dictionary=..., reveal=...)` 按当前 DICOM 项的组、Private Creator、块内偏移和 VR 定位。未知固件不套用字典。SCP 及设备 XML 适配器提供的授权字段树可用 `trust_mapping=True` 和非空 `ref.mapping` 复用，XML 还会核对版本与质量位。

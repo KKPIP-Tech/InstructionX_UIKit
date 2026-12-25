@@ -8,7 +8,7 @@ from ._xml import parse_xml
 from .documents import DisplayEvent, FieldTree
 from .models import DocumentRef, SignalBlock
 from .source import CancelToken, MedicalError
-from .tables import SignalMapping, _rows
+from .tables import SignalMapping, _rows, _sample
 
 
 def _path(value):
@@ -108,14 +108,22 @@ def signal_xml_fields(source, mapping=None, *, reveal=(), cancel=None):
     if mapping is not None:
         if not isinstance(mapping, SignalXmlMapping):
             raise MedicalError("mapping")
-        columns = {c.field:c.channel for c in mapping.columns.columns}
+        columns = {c.field:c for c in mapping.columns.columns}
         try:
             for i, (_, fields) in enumerate(_extract(root, mapping)):
                 if not i % 256:
                     cancel.check()
+                cells = {key:field.text for key,field in fields.items()}
                 for key, field in fields.items():
-                    channel = columns.get(key)
-                    mapped[field.span] = (key, i, channel)
+                    column = columns.get(key)
+                    valid = True
+                    if column and key in allow:
+                        try:
+                            _, reason = _sample(cells,column,mapping.columns.decimal)
+                            valid = reason==0
+                        except MedicalError:
+                            valid = False
+                    mapped[field.span] = (key, i, column.channel if column else None, valid)
             version = mapping.columns.version
         except MedicalError as error:
             if error.code not in ("xml.namespace", "xml.identity", "xml.records", "xml.field"):
@@ -124,12 +132,13 @@ def signal_xml_fields(source, mapping=None, *, reveal=(), cancel=None):
 
     def build(n):
         cancel.check()
-        key, row, channel = mapped.get(n.span, ("", None, None))
+        key, row, channel, valid = mapped.get(n.span, ("", None, None, False))
         allowed = bool(key and key in allow)
         data = {"path_key":key, "row":row, "version":version, "attribute":n.attribute,
                 "allowed":allowed, "content":n.content}
         if channel:
-            data.update(unit=channel.unit, scale=channel.scale, zero=channel.zero)
+            data.update(unit=channel.unit, scale=channel.scale, zero=channel.zero,
+                        valid=valid, decimal=mapping.columns.decimal)
         children = tuple(build(child) for child in n.children)
         return FieldTree(("@" if n.attribute else "") + n.name, n.text if allowed else "",
                          children, n.span, "utf-8", channel.key if channel else key, data)
