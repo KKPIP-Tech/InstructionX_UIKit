@@ -2101,11 +2101,11 @@ def medical_frame_navigator(parent=None, *, root=None):
 
     拖动缩略条或按左右键逐帧定位，在时间序列中按 I 和 O 设置循环两端，空格播放或暂停。
 
-    影像与缩略图由本例提供，迟到的读取结果必须同时匹配来源、帧键与请求编号。
+    可打开本地单轨 MP4、受支持的 DICOM 视频或四维 NIfTI。视频仅用于浏览，切换文件会关闭旧解码器。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     from InstructionX_UIKit.medical import (
-        FrameNavigator, FramePoint, ImageViewport, OrientationLayer, frame_image,
+        FrameNavigator, FramePoint, ImageViewport, OrientationLayer, VideoTrack, frame_image,
     )
     from InstructionX_UIKit.theme import T
 
@@ -2127,14 +2127,54 @@ def medical_frame_navigator(parent=None, *, root=None):
             self.image.frame_requested.connect(self.get_frame)
             self.image.frame_changed.connect(self.sync)
             self.frames = []
+            self.video = self.waiting = None
             layout = QVBoxLayout(self)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(T("layout.inline.gap"))
             layout.addWidget(self.image, 1)
             layout.addWidget(self.nav)
 
+        def close_video(self):
+            self.waiting = None
+            if self.video is not None:
+                self.video.close()
+                self.video.deleteLater()
+                self.video = None
+
+        def read_video(self, request):
+            self.waiting = request
+            if self.isVisible():
+                self.video.request(request)
+
+        def decoded(self, ticket, frame):
+            req = self.waiting
+            if (self.sender() is not self.video or req is None or ticket != req["ticket"]
+                    or frame.ref != req["ref"]):
+                return
+            self.waiting = None
+            self.display(req, frame)
+            if self.image.frame is frame and req["index"] % max(1, (len(self.points)+31)//32) == 0:
+                from PySide6.QtCore import Qt
+                thumb = frame_image(frame).scaled(256, 192, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self.nav.set_thumbnail(frame.ref, thumb)
+
+        def failed(self, ticket, reason):
+            req = self.waiting
+            if self.sender() is not self.video or req is None or ticket != req["ticket"]:
+                return
+            self.waiting = None
+            self.nav.clear()
+            self.image.clear()
+            self.image.set_texts({"empty": "此设备无法解码所选视频，请检查媒体格式或切换文件。"})
+            self.close_video()
+            self.volume = None
+            self.points = []
+
         def select(self, request):
             index = request["index"]
+            if self.video and (self.image.frame_index != index or self.image.frame is None):
+                self.read_video(request)
+                return
             if self.volume and request["ref"].token.source_id == "edlow-video" and (
                     self.image.frame_index != index or self.image.frame is None):
                 movie, point = self.volume, self.points[index]
@@ -2146,15 +2186,18 @@ def medical_frame_navigator(parent=None, *, root=None):
                 self.nav.present_frame(request["ticket"], self.image.frame.ref)
 
         def playback(self, state):
-            if self.points and self.points[0].ref.token.source_id == "edlow-video":
+            if self.points and (self.video or self.points[0].ref.token.source_id == "edlow-video"):
                 if state["mode"] == "file" and state["displayed"] and not state["pending"]:
                     self.loader.clear()
+                    if self.video:
+                        self.video.cancel()
+                        self.waiting = None
                     if state["cursor"] != state["displayed"].number:
                         self.nav.seek(state["displayed"].number)
 
         def align(self, event):
             state = self.nav.state()
-            if (self.volume and not state["pending"] and state["displayed"] and
+            if ((self.volume or self.video) and not state["pending"] and state["displayed"] and
                     self.image.frame_index != state["displayed"].number-1):
                 self.image.set_frame_index(state["displayed"].number-1)
 
@@ -2169,6 +2212,9 @@ def medical_frame_navigator(parent=None, *, root=None):
 
         def get_frame(self, request):
             i = request["index"]
+            if self.video:
+                self.read_video(request)
+                return
             if not self.volume:
                 self.image.present_frame(request["ticket"], self.frames[i])
                 return
@@ -2200,11 +2246,15 @@ def medical_frame_navigator(parent=None, *, root=None):
                 self.image.present_frame(request["ticket"], frame)
 
         def hideEvent(self, event):
+            if self.video:
+                self.video.cancel()
             self.loader.suspend()
             super().hideEvent(event)
 
         def showEvent(self, event):
             super().showEvent(event)
+            if self.video and self.waiting:
+                self.read_video(self.waiting)
             self.loader.dispatch()
 
     def filmstrip(movie, token, cancel):
@@ -2230,6 +2280,13 @@ def medical_frame_navigator(parent=None, *, root=None):
         return points, movie, initial, previews, None, []
 
     def load(source, token, cancel):
+        if token.source_id in ("manual","axial-video"):
+            from InstructionX_UIKit.medical import is_dicom, open_dicom_video, open_video, read_dicom
+            header = source.prefix()
+            if is_dicom(header):
+                return open_dicom_video(read_dicom(source, cancel=cancel), token, cancel=cancel)
+            if header[4:8] == b"ftyp":
+                return open_video(source, token, key="local-video", cancel=cancel)
         if token.source_id == "edlow-video":
             return filmstrip(source, token, cancel)
         if token.source_id == "ds007418":
@@ -2262,6 +2319,7 @@ def medical_frame_navigator(parent=None, *, root=None):
         return points, None, None, previews, echo, frames
 
     def apply(panel, data):
+        panel.close_video()
         panel.loader.clear()
         panel.nav.clear()
         panel.image.clear()
@@ -2271,6 +2329,19 @@ def medical_frame_navigator(parent=None, *, root=None):
         panel.image.set_texts({})
         if not data:
             return
+        if isinstance(data, VideoTrack):
+            from InstructionX_UIKit.medical import VideoFrameReader
+            panel.video = VideoFrameReader(data, panel)
+            panel.points = data.points
+            panel.video.frame_ready.connect(panel.decoded)
+            panel.video.failed.connect(panel.failed)
+            panel.nav.set_texts({})
+            panel.nav.setAccessibleName("影像时间轴")
+            title = "DICOM 视频" if data.points[0].ref.parser == "DICOM" else "MP4"
+            panel.image.set_sequence([p.ref for p in data.points], title=title)
+            if panel.video is not None:
+                panel.nav.set_document(data.points)
+            return f"{title} · {data.codec} · {data.width} × {data.height} · {len(data.points)} 帧 · 仅供浏览"
         points, panel.volume, panel.initial, previews, echo, panel.frames = data
         panel.points = points
         movie = points[0].ref.token.source_id == "edlow-video"
@@ -2298,8 +2369,17 @@ def medical_frame_navigator(parent=None, *, root=None):
             return f"{len(points)} 帧 · 空格播放 · I 和 O 设置循环区间"
         return "无可靠时基，仅按编号定位。"
 
-    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI",
-                         sample=(_edlow_movie(root), dict(_mesoscale(root), title="0.5 mm · 空间层"),
+    movie = _edlow_movie(root)
+    if not movie["path"].is_file():
+        def original(cancel):
+            from InstructionX_UIKit.medical import SourceSet
+            movie["verify"](cancel)
+            return SourceSet.local(movie["movie"])
+        movie = dict(movie, key="axial-video", path=movie["movie"], load=original,
+                     hint="请放入原始 MP4 文件，或选择本地视频。")
+
+    return _file_example(parent, Panel, load, apply, prompt="打开视频或四维 NIfTI",
+                         sample=(movie, dict(_mesoscale(root), title="0.5 mm · 空间层"),
                                  _openneuro(root)))
 
 
