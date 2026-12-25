@@ -442,3 +442,26 @@ FIELDS["DisplayGraphic"] = {
     "points": "原始几何点或文字锚点。", "filled": "填充闭合图形。", "text": "纯文本内容。",
     "box_units": "文本框坐标基准。", "bounds": "文本框两角。", "align": "文字水平对齐。", "leader": "显示文字引线。",
 }
+
+NOTES["DentalFilmGrid"] = {
+    **VIEW,
+    "slot_activated": "按片位键选择，返回原帧引用、关联牙位和显示方式。",
+    "slots_changed": "重排后返回受影响的位置键及新帧引用，供宿主处理。",
+    "tooth_selected": "当前牙位及关联片位按原始编码报告。",
+    "measurement_changed": "完成局部测距，返回原始端点、校准和单位。",
+    "region_selected": "按宿主给定的选区索引联动，不推断选区属于哪颗牙。",
+    "view_changed": "查看倍率、朝向、工具与布局变化。",
+}
+
+FIELDS["DentalFilm"] = {
+    "key": "稳定片位键。", "frame": "不可变原片，空位可传 None。", "teeth": "宿主明确指定的 FDI 牙位。",
+    "mode": "口内片 intraoral 或全景片 panoramic。", "arch": "可选上颌 upper 或下颌 lower。",
+    "side": "按患者侧别传入 right、left 或 front。", "rotation": "原片的顺时针旋转角度。",
+    "mirror": "是否作水平镜像。", "patient_plane": "宿主已核验患者量测平面，单独为真不能补齐标尺。",
+    "regions": "原片上的局部框，不按排列猜测牙位。", "title": "宿主准许展示的片名。",
+}
+FIELDS["Projection"] = {
+    "kind": "片种。", "intent": "显示或后续处理用途。", "patient": "患者平面候选行距和列距。",
+    "detector": "探测器间距，不可用于患者物理测距。", "calibration": "来源声明的校准方式。",
+    "side": "原始侧别。", "orientation": "患者原始方向。", "view": "投照方向。",
+}
