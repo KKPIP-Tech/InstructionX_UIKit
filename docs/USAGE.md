@@ -5568,3 +5568,7 @@ model.set_document(token, events)
 先用 `reg = read_rigid_registration(read_dicom(source), token, revision=rev)` 检查已登记的目标参考系和各来源项。变换按 [DICOM C.20.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.20.2.html) 行序读取，先执行序列第一项。限正交、无反射的 RIGID 矩阵，拒绝缩放、仿射、形变和单帧子集引用。图像使用毫米 LPS，表面用已校准的毫米坐标和明确的参考系。
 
 宿主核对来源与登记关系后再使用 `reg.bind(source_model.mesh, target_volume, confirmed=True)`。省略确认不能用于联合量测。将返回的 SpatialMapping 交给 `LandmarkPair.residual` 或 `locate_surface`，不要先手工移动网格。方向、原始实例集合、标定或参考系发生改变后原有绑定失效。需要反向时显式调用 `mapping.inverse()`。
+
+#### HTJ2K 封装影像
+
+调用 `read_dicom_frame(dataset, token, index=i)`，无须单独打开编解码器。使用已有 Pillow 环境，需具备 HT 解码能力的 OpenJPEG 2.5 及以上。按 [PS3.5 10.18](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_10.18.html) 和 [A.4.4](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.4.html) 约束每帧单片。支持全精度 8 或 16 位灰阶及 8 位彩色的纯 HT 编码块子集，校验能力标记、编码方式和颜色变换。无损 .201 和 .202 必须使用可逆变换，.202 另检查 RPCL、缩略层分解数量与单段 TLM 对应的块长。这里输出完整帧，未开放部分码流预览。允许有损的 .203 一律禁用定量取值。缺插件、混合块、冲突或截断仅返回错误，独立读取的标签仍可访问。

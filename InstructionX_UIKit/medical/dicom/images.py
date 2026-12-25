@@ -12,7 +12,7 @@ from ..documents import FrameRef, Geometry, Volume
 from ..models import DocumentRef
 from ..source import CancelToken, MedicalError
 from .dataset import Dataset, _NATIVE, is_dicom, read_dicom
-from ._encapsulated import RLE, decode
+from ._encapsulated import JPEG2000, RLE, decode
 from .cine import regions, timing
 from .projection import projection_info
 
@@ -138,7 +138,7 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     samples = doc.number(0x00280002, integer=True)
     photo = doc.value(0x00280004)
     color = samples == 3 and photo in ("RGB", "YBR_FULL", "YBR_FULL_422")
-    if doc.syntax in ("1.2.840.10008.1.2.4.90", "1.2.840.10008.1.2.4.91"):
+    if doc.syntax in JPEG2000:
         color = samples == 3 and photo in ("RGB", "YBR_RCT", "YBR_ICT")
     planar = doc.number(0x00280006, integer=True) if color else None
     if (not h or not w or bits not in (8, 16, 32) or signed not in (0, 1) or stored is None or high is None
