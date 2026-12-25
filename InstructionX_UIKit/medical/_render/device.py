@@ -75,7 +75,7 @@ class Resources:
         else:
             shape = layer.samples.shape[:2] if layer.color else layer.samples.shape
             encoding = self.encoding if self.uploaded is source else self._encoding(layer)
-            key = ("plane", shape, layer.linear, encoding)
+            key = (getattr(layer, "shader", "plane"), shape, layer.linear, encoding)
         key += (d, target.sampleCount())
         if self.key == key:
             return False
@@ -86,7 +86,7 @@ class Resources:
         binding = QRhiShaderResourceBinding
         stages = binding.StageFlag
         fragment = stages.FragmentStage
-        self.uniform = self._buffer(d, usage.UniformBuffer, 80 if mesh else 96, True)
+        self.uniform = self._buffer(d, usage.UniformBuffer, 80 if mesh else getattr(layer, "uniform_size", 96), True)
         bindings = [binding.uniformBuffer(0, stages.VertexStage | fragment, self.uniform)]
         if mesh:
             if not caps["uint32"]:
@@ -117,6 +117,8 @@ class Resources:
             bindings.append(binding.sampledTexture(1, fragment, self.texture, self.sampler))
             attributes = [attr(0, 0, attr.Format.Float2, 0)]
             vert, frag = "plane.vert", "volume.frag" if volume else "plane.frag"
+            if key[0] != "plane":
+                vert, frag = key[0]+".vert", key[0]+".frag"
         self.bindings = d.newShaderResourceBindings()
         self.bindings.setBindings(bindings)
         if not self.bindings.create():
@@ -179,7 +181,7 @@ class Resources:
         if created:
             batch.uploadStaticBuffer(self.vertex, 0, pack("=6f", 0, 0, 2, 0, 0, 2))
         encoding = self.encoding = self.key[3]
-        params = pack("=24f", 1 if d.isYUpInNDC() else -1, 32768 if data.dtype.kind == 'i' else 0,
+        params = layer.uniforms(d, encoding) if hasattr(layer, "uniforms") else pack("=24f", 1 if d.isYUpInNDC() else -1, 32768 if data.dtype.kind == 'i' else 0,
                       source.slope, source.intercept, layer.center, layer.width, layer.invert, layer.linear,
                       *layer.origin, encoding, *layer.dx, 0, *layer.dy, 0,
                       *ink(layer.background).getRgbF())

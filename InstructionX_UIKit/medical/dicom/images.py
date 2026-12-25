@@ -176,7 +176,9 @@ class DicomSeries:
         space = Geometry(matrix, "LPS", "mm", "DICOM")
         ref = DocumentRef(token, self.key[1], parser="DICOM")
         return Volume(ref, np.stack([f.pixels for f in frames]), space, first.unit,
-                      dimensions={"reference": first.dimensions["reference"]},
+                      dimensions={"reference": first.dimensions["reference"],
+                                  "photometric": first.photometric, "window": first.window,
+                                  "modality": first.dimensions["modality"]},
                       frame_keys=tuple(f.ref.key for f in frames), slope=first.slope, intercept=first.intercept)
 
 
