@@ -17,7 +17,7 @@ from struct import pack_into
 
 import numpy as np
 from InstructionX_UIKit.medical import (
-    CancelToken, Limits, MedicalError, SourceSet, SourceToken, read_nifti, volume_at,
+    CancelToken, Limits, MedicalError, SourceSet, SourceToken, open_nifti, read_nifti, volume_at,
 )
 
 def rejects(fn, code):
@@ -82,3 +82,55 @@ cancel = CancelToken()
 cancel.cancel()
 rejects(lambda: load(raw, cancel=cancel), "cancelled")
 print("通过 四维 NIfTI 单文件两端序、两版次、压缩和原始值、冲突阻断与显式解释")
+
+class Tracked:
+    """仅在合理范围内提供文件头及末层，禁止尝试读取整份文件。"""
+
+    def __init__(self, data, length=None):
+        self.data = data
+        self.size = length or len(data)
+        self.calls = []
+
+    def read_at(self, offset, length):
+        self.calls.append((offset, length))
+        assert length <= len(self.data)
+        if offset >= len(self.data):
+            return self.data[-length:]
+        return self.data[offset:offset+length]
+
+
+for v1 in (True, False):
+    for order in ("<", ">"):
+        raw = header(v1, order)
+        obj = Tracked(raw)
+        source = SourceSet({"v": obj}, limits=Limits(decoded_bytes=8))
+        token = SourceToken("view", 3)
+        info = open_nifti(source, token, key="key", revision=4)
+        assert info.shape == (2, 2, 2, 2) and sum(n for _, n in obj.calls) == len(raw)-32
+        one = info.frame(1, time=1)
+        assert obj.calls[-1] == (len(raw)-8, 8) and not one.pixels.flags.writeable
+        assert one.ref.fields == (1, 1) and one.ref.token == token and one.ref.revision == 4
+        assert one.timestamp_ns == 125_000_000 and one.probe(1, 1) == 13
+        assert np.allclose(one.geometry.to_world((1, 1, 0)), (11, 11, 3))
+        assert info.frame(0).probe(0, 1) == 5 and info.frame(0).timestamp_ns == 0
+        rejects(lambda: read_nifti(source, token), "limit")
+        rejects(lambda: open_nifti(SourceSet({"v": raw[:-1]}), token), "truncated")
+        rejects(lambda: open_nifti(SourceSet({"v": gzip.compress(raw)}), token), "nifti.compressed")
+        rejects(lambda: info.frame(0, cancel=cancel), "cancelled")
+        rejects(lambda: info.frame(1, time=-1), "volume.time")
+        rejects(lambda: info.frame(2), "nifti.layer")
+        rejects(lambda: info.frame(False), "nifti.layer")
+        blocked = open_nifti(SourceSet({"v": header(v1, order, True)}), token)
+        assert not blocked.frame(1).geometry.calibrated
+
+# 稀疏读取跨越 32 位字节偏移，未分配整卷。
+raw = bytearray(header(False))
+pack_into("<8q", raw, 16, 3, 2, 2, 700_000_001, 1, 1, 1, 1)
+sparse = Tracked(bytes(raw), 544+8*700_000_001)
+bounds = Limits(max_bytes=sparse.size, max_frames=700_000_001, decoded_bytes=8)
+info = open_nifti(SourceSet({"v": sparse}, limits=bounds), token)
+last = info.frame(700_000_000)
+assert last.probe(0, 0) == 13 and last.ref.fields == (700_000_000,) and last.timestamp_ns is None
+assert sparse.calls == [(0, 4), (4, 540), (sparse.size-8, 8)]
+rejects(lambda: info.frame(0, time=1), "volume.time")
+print("通过：单层访问原始数据、时相、几何、取消、四字节以上偏移与容量分离。")
