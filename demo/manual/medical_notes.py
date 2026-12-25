@@ -645,6 +645,7 @@ FIELDS["WstDocument"] = {
     "ref":"宿主为本条消息分配的引用。","raw":"已授权的原文字节。","part":"分册编号。","edition":"宿主指定的版次。",
     "template":"识别使用的授权模板。","index":"位置及结构索引。","issue":"版次、结构或服务不匹配时的原因码。",
     "identity":"本模板对应的首个代表字段。","extensions":"扩展字段的位置集合。",
+    "unmapped_extensions":"未提供映射的扩展属性与文本位置。","site":"选择本地模板的机构键。",
 }
 FIELDS["WstTemplate"] = {
     "part":"分册编号。","edition":"交互标准版次。","service":"本地服务标识。","root":"预期根元素。",
@@ -655,6 +656,7 @@ FIELDS["WstTemplate"] = {
 NOTES["VendorFieldView"] = {
     **VIEW,
     "mapping_selected":"仅发出字段键、版本、目标键和允许定位的字节范围。",
+    "preview_changed":"发出只供浏览的预览帧。切源或撤销后发出 None 以清空关联视口。",
 }
 
 FIELDS["VendorField"] = {
@@ -743,4 +745,9 @@ FIELDS["RigidRegistration"] = {
     "ref": "配准对象的实例、来源代次和修订。",
     "target_uid": "登记后的目标参考系标识。",
     "transforms": "只读来源项，保留各自的参考系、实例引用和组合矩阵。",
+}
+
+FIELDS["AcquisitionInspection"] = {
+    "ref":"仅包含授权来源键和修订的引用。","kind":"宿主确认的采集语法。","summary":"只含允许披露的字段。",
+    "preview":"不能用于探针或量测的预览帧。","issue":"当前授权、版本或预览能力的限制。",
 }

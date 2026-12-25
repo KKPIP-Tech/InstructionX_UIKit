@@ -2,6 +2,11 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.vfUnavailable": ("没有可用的授权读取器或预览", "No approved reader or preview is available"),
+    "medical.vfUnverified": ("当前用途尚未验证", "This use has not been verified"),
+    "medical.vfUnsupportedVersion": ("未支持当前设备或格式版本", "Unsupported device or format version"),
+    "medical.vfBackend": ("当前后端不支持此操作", "This operation is unavailable on the current backend"),
+    "medical.vfPreviewDenied": ("未获预览授权，仅显示允许查看的字段", "Preview access denied. Showing authorized fields only."),
     "medical.wsExtUnmapped": ("本地扩展  ·  {n}  ·  未映射 {missing}", "Extensions  ·  {n}  ·  {missing} unmapped"),
     "medical.bmTitle": ("部位选择", "Body sites"),
     "medical.bmFront": ("正面", "Front"),

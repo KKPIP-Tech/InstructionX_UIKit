@@ -544,3 +544,11 @@ from .instrument_results import (
 __all__ += [
     "InstrumentValue", "InstrumentResults", "read_instrument_results",
 ]
+
+from .acquisition import (
+    AcquisitionInspection, inspect_acquisition,
+)
+
+__all__ += [
+    "AcquisitionInspection", "inspect_acquisition",
+]
