@@ -254,3 +254,49 @@ if _mesoscale()["path"].exists():
     wait_slice(141)
     dispose(demo)
     print("通过 原始分辨率逐层读取、快速返回、影像与导航同步及离页恢复")
+
+from demo.manual.examples.medical import _edlow_movie
+if _edlow_movie()["path"].exists():
+    demo = ns[key]()
+    expose(demo, 952, 686)
+    panel = demo.view
+    bar = panel.nav
+
+    def wait_movie(number):
+        until = monotonic()+12
+        while (demo.task or panel.image.frame is None or bar.state()["pending"]) and monotonic() < until:
+            sleep(.02)
+            settle(12)
+        state = bar.state()
+        assert state["timed"] and state["newest"].number == 1170
+        assert state["displayed"].number == number == state["cursor"], state
+        assert panel.image.frame.ref == state["displayed"].ref
+        assert panel.image.frame.pixels.shape == (1760, 1760)
+        assert panel.image.frame.timestamp_ns == round((number-1)*1e9/15)
+        assert panel.image.frame.probe(0, 0) is None
+        assert not panel.image.frame.geometry.calibrated
+
+    wait_movie(586)
+    logs = []
+    panel.image.frame_changed.connect(logs.append)
+    for n in (1170, 1, 27, 290, 743):
+        bar.seek(n)
+        wait_movie(n)
+    bar.play()
+    until = monotonic()+.8
+    while monotonic() < until:
+        sleep(.004)
+        settle(6)
+    bar.freeze()
+    settle(70)
+    assert len(logs) > 5 and all(e["ref"] and not e["state"] for e in logs)
+    assert bar.state()["displayed"].ref == panel.image.frame.ref
+    bar.seek(1100)
+    bar.seek(77)
+    bar.seek(586)
+    wait_movie(586)
+    assert len(bar._images) <= 32 and not panel.frames
+    dispose(demo)
+    print("通过 核验轴位影片首末帧、全分辨率切换、无中间空态和准确时基")
+else:
+    print("未提供外部视频索引，跳过实样读取")

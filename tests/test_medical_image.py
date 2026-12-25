@@ -138,6 +138,18 @@ def source_case():
     assert w.frame is None and w._layer() is None
     assert not w.present_frame(requests[-1]["ticket"], None)
     assert not w.present_frame(requests[-1]["ticket"], replace(frame, ref=refs[1]))
+    states = []
+    w.frame_changed.connect(states.append)
+    w.set_frame_index(6, prepared=replace(frame, ref=refs[6]))
+    assert len(states) == 1 and states[0]["ref"] == refs[6] and w.frame_index == 6
+    assert w.frame is not None and not states[0]["state"]
+    try:
+        w.set_frame_index(9, prepared=replace(frame, ref=refs[7]))
+    except ValueError as error:
+        assert str(error) == "image.prepared"
+    else:
+        raise AssertionError("预取图像必须与目标一致")
+    assert len(states) == 1 and w.frame_index == 6
     w.set_frame_index(0)
     ticket = requests[-1]["ticket"]
     w.set_sequence((replace(ref, token=SourceToken("target", 2)),))
