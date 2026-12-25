@@ -45,3 +45,11 @@ from .seg import (
 __all__ += [
     "read_seg", "SegDocument", "SegFrame",
 ]
+
+from .report import (
+    read_sr,
+)
+
+__all__ += [
+    "read_sr",
+]

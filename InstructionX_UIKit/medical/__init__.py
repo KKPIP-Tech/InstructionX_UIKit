@@ -284,3 +284,19 @@ from .landmarks import (
 __all__ += [
     "LandmarkPair",
 ]
+
+from .dicom import (
+    read_sr,
+)
+
+__all__ += [
+    "read_sr",
+]
+
+from .reports import (
+    ReportCode, ReportItem, ReportTarget, MeasurementReport,
+)
+
+__all__ += [
+    "ReportCode", "ReportItem", "ReportTarget", "MeasurementReport",
+]

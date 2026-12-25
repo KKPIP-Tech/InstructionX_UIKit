@@ -5329,3 +5329,9 @@ if mapping.accepts(mesh, volume):
 创建 `review = medical.LandmarkReview()`，分别把 `medical.LandmarkLayer(view, side="left", review=review)` 和 `side="right"` 绑定到两个影像或重建视口。用 `review.set_document(left, right, pairs, mapping)` 同时设置原始资料、点对和方向明确的物理变换。宿主换源应调用 `clear()` 或重新绑定，单侧换帧不会把旧点画到新帧。
 
 `review.add(medical.LandmarkPair(key))` 后分别点选两端，拖动已存在的点或按住 Shift 重新放置。Delete 清除当前一侧，PageUp 和 PageDown 切换。订阅 `pair_changed` 和 `selection_changed` 同步列表。`layer.set_display("vectors", factor=10)` 只放大画面中的向量，`review.result(key)["residual"]` 仍以目标空间毫米报告，坐标缺失或无有效映射时返回空。
+
+#### 读取结构化测量与来源
+
+调用 `report = medical.read_sr(dataset, token)`，`report.items[(1,)]` 为根，`report.children(path)` 给出子项顺序。读取 `report.groups`、`report.tracking(path)`、`item.value`、`item.unit` 和 `item.targets`。原始数值文本不会被换算或补齐，帧号从 1 开始。`report.unmapped` 列出未映射内容项，`item.original` 保留受控原始数据集，显示或导出时仍由宿主决定允许暴露哪些字段。`resolve(path)` 拒绝悬空或循环引用。
+
+也可传入 `MeasurementReport(ref, items)`，用 `ReportItem`、`ReportCode`、`ReportTarget` 提供结构化节点、编码及目标。读取子集含小端基础文本、增强、综合和三维综合 SR 的常用内容项。模板标识仅用于索引。
