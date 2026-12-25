@@ -60,6 +60,9 @@ __all__ += [
 ]
 
 _LAZY = {
+    "frame_image": "_render.pixels",
+    "SeriesEntry": "series",
+    "SeriesStrip": "series",
     "DicomElementView": "elements",
     "SignalCaliperLayer": "calipers",
     "EcgView": "ecg",

@@ -2,6 +2,14 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.series": ("序列", "Series"),
+    "medical.groups": ("{count} 组", "{count} groups"),
+    "medical.frames": ("{count} 帧", "{count} frames"),
+    "medical.selectedSeries": ("已选 {count} 组 / 按住 Ctrl 多选", "{count} selected / Ctrl for multiple"),
+    "medical.reading": ("读取中", "Loading"),
+    "medical.readFailed": ("读取失败", "Unavailable"),
+    "medical.emptySeries": ("等待载入序列", "Awaiting series"),
+    "medical.noThumbnail": ("无缩略图", "No thumbnail"),
     "medical.tagReference": ("参考坐标系", "Frame of Reference UID"),
     "medical.tagStudyID": ("检查号", "Study ID"),
     "medical.tagSeriesNo": ("序列号", "Series Number"),

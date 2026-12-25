@@ -280,6 +280,8 @@ _SHADOW_DARK = {
 #: 亮色语义色。色值为经典钢蓝系配色（低饱和度、不发亮）；
 #: canvas / border.subtle / warning.hover 三键为后增键，取值从该色阶推导。
 _COLOR_LIGHT = {
+    "color.medical.image": "#080F19",
+    "color.medical.check": "#3E6093",
     "color.medical.scope": "#12202F",
     "color.medical.bar": "#1A2D41",
     "color.medical.grid": "#36536B",
@@ -343,6 +345,8 @@ _COLOR_LIGHT = {
 }
 
 _COLOR_DARK = {
+    "color.medical.image": "#070E17",
+    "color.medical.check": "#415E87",
     "color.medical.scope": "#0E1927",
     "color.medical.bar": "#19293D",
     "color.medical.grid": "#344F68",

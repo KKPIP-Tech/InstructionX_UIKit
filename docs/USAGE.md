@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、239 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、240 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5055,3 +5055,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 ### X01 DICOM 标签查看器
 
 `DicomElementView.set_document(doc.field_tree(allowed), frame_key=..., names=...)` 接受经过脱敏的字段树。请在工作线程建立树，只将已授权内容交给界面。`find(text)` 分批匹配，`previous_match()` 和 `next_match()` 展开路径，`element_selected` 发出一基序列项号、标签、帧和字节位置。私有字段开关只影响结构显示，不放开读取限制。
+
+#### 序列缩略条
+
+`SeriesStrip.set_entries(rows, provider=...)` 接受 `SeriesEntry(key, title, count, group, revision, thumbnail)` 列表。异步提供者接收条目、物理像素大小、取消令牌，返回独立的 `QImage`，不得访问窗口。可用 `frame_image(frame)` 从源像素生成预览。按 Ctrl 切换单项，Shift 连选，左右方向键和 Home、End 导航。`set_group(key)` 过滤分组，`selection_changed` 给出当前键及选中键元组。需要联动大图时由宿主通过 `set_preview(widget)` 装配独立视口、读取原帧。预览不作为测量数据。
