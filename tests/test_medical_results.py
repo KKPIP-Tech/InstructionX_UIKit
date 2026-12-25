@@ -121,7 +121,9 @@ old = event(0,7)
 token = SourceToken("lab",2)
 m.set_document(token,[replace(event(0),values=dict(value="0.00"))])
 assert not idx.isValid() and not m.apply_event(old)
-assert m.data(index(0))=="0.00" and m.data(index(0,"flag"))!="A"
+assert m.data(index(0))=="0.00" and m.data(index(0,"flag"))=="—"
+m.set_texts({"rdNoValue":"n/a"})
+assert m.data(index(0,"flag"))=="n/a" and m.data(index(0))=="0.00"
 m.clear()
 assert not w.currentIndex().isValid()
 dispose(w)
