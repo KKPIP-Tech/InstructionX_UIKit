@@ -159,7 +159,8 @@ def targets(key):
         if key == "medical_call_tile":
             return medical.CallTile, medical.DisplayEvent, medical.DocumentRef
         if key == "medical_frame_navigator":
-            return medical.FrameNavigator, medical.FramePoint, medical.DocumentRef
+            return (medical.FrameNavigator, medical.FramePoint, medical.DocumentRef, medical.VideoTrack,
+                    medical.VideoFrameReader, medical.open_video, medical.open_dicom_video)
         if key == "medical_dimension_selector":
             return medical.DimensionSelector, medical.DimensionIndex, medical.DimensionAxis
         if key == "medical_transfer_function":

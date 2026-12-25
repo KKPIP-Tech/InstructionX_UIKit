@@ -5723,3 +5723,7 @@ mpr.set_document(volume)
 ```
 
 SDK 读取要求 `acquisition` 第 1 版、隔离注册与 `IsolatedReader`，同时核对 `read`、`view`、`volume`、`probe`、`geometry` 和 `statistics`。参考点不传给 SDK。若宿主已有合法取得的结果，可调用 `verify_reconstruction(access, reference, volume)`。重建体与采集对象须使用不同的对象键、相同的令牌、修订和解析映射，维度元数据须提供 `acquisition`、`source_key`、`reconstruction`、`purpose`、`plugin_version`、`device`（厂商命名空间、型号、固件、版次）与明确的 `quantitative=True`。只接受规则、标定完整且通过独立点和八角空间核对的体数据。宿主负责授权、隔离环境及标定参考的可信性。仅有摘要、预览或缺件时清空三平面。
+
+#### 帧导航示例中的本地视频
+
+医疗分组的「帧导航」可打开本地单视频轨 MP4、支持的 DICOM 视频和四维 NIfTI。原生解码器按源时间轴请求画面，未对齐的帧不会显示。未提供所需的解码器时页面给出提示。原始视频可以直接打开，逐帧索引为可选项。视频浏览不启用定量探针和空间测量。

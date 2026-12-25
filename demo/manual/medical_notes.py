@@ -751,3 +751,12 @@ FIELDS["AcquisitionInspection"] = {
     "ref":"仅包含授权来源键和修订的引用。","kind":"宿主确认的采集语法。","summary":"只含允许披露的字段。",
     "preview":"不能用于探针或量测的预览帧。","issue":"当前授权、版本或预览能力的限制。",
 }
+
+FIELDS["VideoTrack"] = {
+    "codec":"平台解码器使用的编码名。","width":"原始图像像素宽度。","height":"原始图像像素高度。",
+    "profile":"编码配置编号。","level":"码流等级编号。","points":"按呈现顺序排列的帧引用和时间。",
+}
+NOTES["VideoFrameReader"] = {
+    "frame_ready":"返回当前请求编号与已核对呈现时刻的完整影像。",
+    "failed":"返回请求编号与失败原因码，宿主据此结束等待并清除旧画面。",
+}
