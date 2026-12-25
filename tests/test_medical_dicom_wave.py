@@ -77,25 +77,26 @@ def dataset(rate=500, mode="SS", implicit=False):
     return SourceSet({"a": part10(seq, "1.2.840.10008.1.2" if implicit else "1.2.840.10008.1.2.1")})
 
 
-for implicit in (False, True):
-    doc = read_dicom(dataset(implicit=implicit))
-    series = traces(read_dicom_waveform(doc, token))
-    a, b = (series["II"].sample(i) for i in (100, 225))
-    assert a.value == 105 and b.value-a.value == 1000 and a.channel.unit == "uV"
-    assert b.time_ns-a.time_ns == 250_000_000
-    assert series["V5"].sample(0).time_ns == 2_000_000
-    assert series["V6"].sample(0).value is None
-    series = traces(read_dicom_waveform(dataset(1000, implicit=implicit), token))
-    assert list(series["V3"].gaps((0, 10**9))) == [(300000000, 620000000)]
-    assert series["V1"].continuous(0, 999)
-rejects(lambda: read_dicom_waveform(dataset(mode="AB"), token), "wave.encoding")
-rejects(lambda: read_dicom_waveform(dataset(), token, group=1), "wave.group")
-rejects(lambda: read_dicom(SourceSet({"a": dataset().read()[:-1]})), "truncated")
-ignored = element(0x00100010, "PN", "X")
-seq = (pack("<HH2sHI", 0x3a, 0x200, b"SQ", 0, 0xffffffff)+pack("<HHI", 0xfffe, 0xe000, 0xffffffff)
-       +ignored+pack("<HHI", 0xfffe, 0xe00d, 0)+pack("<HHI", 0xfffe, 0xe0dd, 0))
-d = read_dicom(SourceSet({"s": part10(seq)}))
-inner = d.items(0x003A0200)[0]
-assert inner.field_tree().children[0].value == ""
-assert inner.field_tree([0x00100010]).children[0].value == "X"
-print("显式与隐式小端复用组、定标、错位和缺口通过")
+if __name__ == "__main__":
+    for implicit in (False, True):
+        doc = read_dicom(dataset(implicit=implicit))
+        series = traces(read_dicom_waveform(doc, token))
+        a, b = (series["II"].sample(i) for i in (100, 225))
+        assert a.value == 105 and b.value-a.value == 1000 and a.channel.unit == "uV"
+        assert b.time_ns-a.time_ns == 250_000_000
+        assert series["V5"].sample(0).time_ns == 2_000_000
+        assert series["V6"].sample(0).value is None
+        series = traces(read_dicom_waveform(dataset(1000, implicit=implicit), token))
+        assert list(series["V3"].gaps((0, 10**9))) == [(300000000, 620000000)]
+        assert series["V1"].continuous(0, 999)
+    rejects(lambda: read_dicom_waveform(dataset(mode="AB"), token), "wave.encoding")
+    rejects(lambda: read_dicom_waveform(dataset(), token, group=1), "wave.group")
+    rejects(lambda: read_dicom(SourceSet({"a": dataset().read()[:-1]})), "truncated")
+    ignored = element(0x00100010, "PN", "X")
+    seq = (pack("<HH2sHI", 0x3a, 0x200, b"SQ", 0, 0xffffffff)+pack("<HHI", 0xfffe, 0xe000, 0xffffffff)
+           +ignored+pack("<HHI", 0xfffe, 0xe00d, 0)+pack("<HHI", 0xfffe, 0xe0dd, 0))
+    d = read_dicom(SourceSet({"s": part10(seq)}))
+    inner = d.items(0x003A0200)[0]
+    assert inner.field_tree().children[0].value == ""
+    assert inner.field_tree([0x00100010]).children[0].value == "X"
+    print("显式与隐式小端复用组、定标、错位和缺口通过")
