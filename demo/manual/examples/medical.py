@@ -4296,3 +4296,176 @@ def medical_reference_band(parent=None, *, root=None):
 
     return _file_example(parent,Panel,load,apply,directory=True,prompt="打开 hosp 目录",
                          sample=_mimic(root,tables=("labevents","d_labitems")))
+
+
+def medical_bed(parent=None, *, root=None):
+    """用独立床位单元对照占用、设备关联、选中、失联与待同步。
+
+    选择一个床位，点击「模拟跳号」后可看到保留的末次状态。补齐或重排后，选中位置仍按原键追踪。
+
+    公开表只提供科室名。床位编号、设备、关联和状态变化都由本地 Demo 模拟，不代表真实病区。
+    """
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtWidgets import QWidget, QGridLayout, QVBoxLayout, QHBoxLayout, QScrollArea, QLabel
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import BedTile, DisplayEvent, DocumentRef
+    from InstructionX_UIKit.theme import T, set_font
+
+    class Ward(QWidget):
+        def __init__(self,parent):
+            super().__init__(parent)
+            self.names = ()
+            self.selected = 1
+            self.columns = 0
+            self.reverse = False
+            self.timer = QTimer(self)
+            self.timer.setInterval(2400)
+            self.timer.timeout.connect(self.advance)
+            self.status = QLabel(self)
+            self.status.setTextFormat(Qt.PlainText)
+            self.status.setWordWrap(True)
+            set_font(self.status,"sm")
+            self.reverse_button = Button("重排",size="sm",parent=self)
+            self.gap = Button("模拟跳号",size="sm",parent=self)
+            self.disconnect_button = Button("失联",size="sm",parent=self)
+            self.reverse_button.clicked.connect(self.reorder)
+            self.gap.clicked.connect(self.skip)
+            self.disconnect_button.clicked.connect(self.disconnect_selected)
+            bar = QHBoxLayout()
+            bar.addWidget(self.status,1)
+            for b in (self.gap,self.disconnect_button,self.reverse_button):
+                bar.addWidget(b)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0,0,0,0)
+            body.setSpacing(T("layout.inline.gap"))
+            body.addLayout(bar)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.NoFrame)
+            frame = QWidget(scroll)
+            self.grid = QGridLayout(frame)
+            self.grid.setContentsMargins(0,0,0,0)
+            self.grid.setSpacing(T("layout.inline.gap"))
+            self.tiles = [BedTile(frame) for _ in range(9)]
+            for tile in self.tiles:
+                tile.activated.connect(self.clicked)
+                tile.snapshot_requested.connect(self.update_state)
+            self.arrange()
+            scroll.setWidget(frame)
+            body.addWidget(scroll,1)
+            self.install(None)
+
+        def reorder(self):
+            self.reverse = not self.reverse
+            self.columns = 0
+            self.arrange()
+
+        def arrange(self):
+            cols = 3 if self.width()>=710 else 2 if self.width()>=438 else 1
+            if self.columns == cols:
+                return
+            self.columns = cols
+            for index, tile in enumerate(self.tiles[::-1] if self.reverse else self.tiles):
+                self.grid.removeWidget(tile)
+                self.grid.addWidget(tile,index//cols,index%cols)
+
+        def resizeEvent(self,event):
+            super().resizeEvent(event)
+            self.arrange()
+
+        def showEvent(self,event):
+            super().showEvent(event)
+            if self.names:
+                self.timer.start()
+
+        def hideEvent(self,event):
+            self.timer.stop()
+            super().hideEvent(event)
+
+        def install(self,data):
+            self.timer.stop()
+            self.names = ()
+            self.selected = 1
+            self.revs = [1]*9
+            self.states = [0,0,1,0,2,0,1,0,3]
+            self.cursor = 0
+            for b in (self.gap,self.disconnect_button,self.reverse_button):
+                b.setEnabled(bool(data))
+            for tile in self.tiles:
+                tile.set_document(None)
+            if data:
+                self.token,self.names = data
+                for i, tile in enumerate(self.tiles):
+                    tile.set_document(self.packet(i))
+                if self.isVisible():
+                    self.timer.start()
+            self.update_state()
+
+        def packet(self,i,*,full=True):
+            status = self.states[i]
+            occ = (("占用","teal","bed"),("空床","muted","bed"),("保留","notice","lock"),
+                   ("未知","muted","minus"))[status]
+            linked = i in (0,1,5,7)
+            link = ("设备已关联","accent","link") if linked else ("设备未关联","muted","link-slash")
+            values = dict(room=f"{self.names[(i//3)%len(self.names)]} / {301+i//3}",
+                          label=f"{i+1:02d}",suffix="床",
+                          occupancy=dict(text=occ[0],tone=occ[1],icon=occ[2]))
+            if status != 3:
+                values["link"] = dict(text=link[0],tone=link[1],icon=link[2])
+            if linked:
+                values["device"] = f"DV-{230+i}"
+            return DisplayEvent(DocumentRef(self.token,str(i),self.revs[i]),values,full=full)
+
+        def clicked(self,status):
+            self.selected = int(status["key"])
+            self.update_state()
+
+        def update_state(self,*_):
+            if not self.names:
+                self.status.setText("科室未加载")
+                return
+            for i,tile in enumerate(self.tiles):
+                tile.set_selected(i==self.selected)
+            state = self.tiles[self.selected].source_status()
+            self.gap.setText("补齐快照" if state["state"]!="valid" else "模拟跳号")
+            self.disconnect_button.setText("重连" if state["state"]=="offline" else "失联")
+            text = f'模拟床位 {self.selected+1:02d}  ·  v{state["ref"].revision}'
+            if state["awaiting"]:
+                text += f'  ·  等待 v{state["awaiting"]}'
+            self.status.setText(text)
+
+        def skip(self):
+            i = self.selected
+            recover = self.tiles[i].source_status()["state"] != "valid"
+            self.revs[i] += 1 if recover else 2
+            self.tiles[i].apply_event(self.packet(i,full=recover))
+            self.update_state()
+
+        def disconnect_selected(self):
+            i = self.selected
+            if self.tiles[i].source_status()["state"]=="offline":
+                self.revs[i] += 1
+                self.tiles[i].apply_event(self.packet(i))
+            else:
+                self.tiles[i].set_disconnected()
+            self.update_state()
+
+        def advance(self):
+            self.cursor = (self.cursor+1)%len(self.tiles)
+            i = self.cursor
+            if i != self.selected and self.tiles[i].source_status()["state"]=="valid":
+                self.revs[i] += 1
+                self.states[i] = (self.states[i]+1)%4
+                self.tiles[i].apply_event(self.packet(i))
+
+    def load(source,token,cancel):
+        names = {r["careunit"] for r in _hospital_rows(source,"transfers",cancel)
+                 if r["careunit"] and r["careunit"]!="Unknown"}
+        return token,tuple(sorted(names,key=lambda s:(len(s),s))[:3])
+
+    def apply(ward,data):
+        ward.install(data)
+        return "仅科室名来自原表。位置、设备和占用状态均为本地模拟。"
+
+    return _file_example(parent,Ward,load,apply,directory=True,prompt="打开 hosp 目录",
+                         sample=_mimic(root,tables=("transfers",)))

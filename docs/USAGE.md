@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、265 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、266 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5484,3 +5484,9 @@ model.set_document(token, events)
 在 `BandRow(ref, title, raw, unit, intervals, marker, caption, domain)` 中，`raw` 原样显示，`marker` 是由宿主明确给出的几何位置。没有测量点时只展示区间，不从文字猜数值。`ReferenceInterval(key, low, high, unit, low_closed, high_closed)` 表示一段。数值推荐十进制字符串。某侧无界用 `None`。端点开闭由 `True`、`False`、`None` 分别表示包含、排除或未提供。区间并列时保留间隙，不根据位置推断异常，标尺可见坐标范围只影响绘制。
 
 `set_document(row)` 或 `set_document(rows)` 安装同来源记录，`apply_row(row)` 按行键和版本替换。`location(key)` 返回命中段键和未声明开闭的端点。缺少区间或单位不匹配时不显示可用标尺。`set_heading` 配置标题与图例，`set_texts` 可替换所有界面标题。滚轮滚动，方向键或 `select_marker(key)` 定位并发送 `marker_activated`。Demo 的原文与动态几何示意分离。
+
+#### 床位状态单元 BedTile
+
+用 `set_document(event)` 安装每个稳定位置的完整 `DisplayEvent`。宿主提供位置键、`room` 区域、`label` 编号、`suffix` 后缀、`device` 设备标识，以及相互独立的 `occupancy` 和 `link` 字段。两者均接收 `text`、可选 Iconoir 图标名 `icon`、可选语义色名 `tone`（`plain muted accent notice critical teal`）。未提供占用时只显示未知。组件不关联设备、不调度或修改占用。
+
+`apply_event` 只接受同源新修订。增量跳号、超时或 `set_disconnected()` 后淡化末次数据，保留位置，发出 `snapshot_requested` 等待完整快照。`source_status()` 和 `displayed_state()` 返回版本、最新可见内容和末次状态标志。原生点击与键盘触发 `activated`，只带来源、位置键、选择和观测版本。宿主按键调用 `set_selected`，独立管理焦点、重排和只读。Demo 使用公开表的科室名，其余床位交互在本地模拟。

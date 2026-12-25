@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "medical.bedLast": ("末次 · {value}", "Last · {value}"),
+    "medical.bedSelected": ("已选中", "Selected"),
+    "medical.bedEmpty": ("未提供床位", "No location"),
+    "medical.bedLinkUnknown": ("关联状态未提供", "Link state unknown"),
     "medical.bandClosed": ("含端点", "Closed end"),
     "medical.bandOpen": ("不含端点", "Open end"),
     "medical.bandSpan": ("参考区间", "Interval"),
