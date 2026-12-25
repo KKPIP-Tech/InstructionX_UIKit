@@ -143,10 +143,13 @@ class ImageViewport(ActionView):
         self._clear()
         self._publish()
 
-    def set_frame_index(self, index):
-        """请求零基位置。移动至未加载帧时立即清除上一帧像素。"""
+    def set_frame_index(self, index, *, prepared=None):
+        """请求零基位置。可将宿主已就绪的同源帧与位置一起交付，避免发布临时空态。"""
         if type(index) is not int or not 0 <= index < self.frame_count:
             raise ValueError("image.index")
+        if prepared is not None and (self._frames or not isinstance(prepared, FrameRef)
+                                     or prepared.ref != self._refs[index]):
+            raise ValueError("image.prepared")
         if self._index == index and self.frame is not None:
             return
         self._ticket += 1
@@ -154,10 +157,10 @@ class ImageViewport(ActionView):
         self._current = self._cached = self._probe = self._measure = None
         if self._drag and self._drag[0] not in ("slice", "slider"):
             self._drag = None
-        if self._frames:
-            self.present_frame(self._ticket, self._frames[index])
-            return
         self._problem = "reading"
+        if self._frames or prepared is not None:
+            self.present_frame(self._ticket, self._frames[index] if self._frames else prepared)
+            return
         request = dict(ticket=self._ticket, ref=self._refs[index], index=index)
         self._publish()
         if request["ticket"] == self._ticket:

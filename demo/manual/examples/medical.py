@@ -522,7 +522,7 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             if not sample["path"].is_file():
                 self.stop()
                 apply(self.view, None)
-                self.status.setText(f'将 {sample["name"]} 放入 {sample["directory"]}/ 后读取示例。')
+                self.status.setText(sample.get("hint") or f'将 {sample["name"]} 放入 {sample["directory"]}/ 后读取示例。')
             elif gpu and getattr(self.view, "backend", None) == "raster":
                 self.stop()
                 apply(self.view, None)
@@ -1818,6 +1818,65 @@ def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel):
     return SourceSet.local(path, limits=Limits(max_bytes=raw_size, decoded_bytes=16 << 20))
 
 
+def _edlow_movie(root=None):
+    """对已核验的论文原视频使用逐帧时间与亮度摘要，保留无插值的原始像素网格。"""
+    from hashlib import sha256
+    from pathlib import Path
+    import numpy as np
+    from InstructionX_UIKit.medical import FrameRef, Limits, SourceSet
+
+    directory = "data/medical/edlow/v2"
+    name = "VIDEO_1_100_MICRON_MRI_ACQUIRED_FA25_AXIAL.mp4"
+    folder = (Path.cwd() if root is None else Path(root)).resolve()/directory
+    movie = folder/name
+    path = folder/".preview"/"axial-1760-y8.bin"
+    count = 1170
+    plane = 1760*1760
+    size = (plane+32)*count
+    index_sha = "ae109a28a5261c237905afc25a26284cc2ffc8171b0fd952ade3848adad7a681"
+
+    def verify(cancel=None):
+        if movie.resolve(strict=True) != movie or movie.stat().st_size != 146587234:
+            raise ValueError("原件大小")
+        h = sha256()
+        with movie.open("rb") as source:
+            while data := source.read(2 << 20):
+                if cancel:
+                    cancel.check()
+                h.update(data)
+        if h.hexdigest() != "2ac394a45d91afb2b4216c6f8fbf34c098a7c06ee34c8ba30852847335ff9a7f":
+            raise ValueError("原件版本")
+
+    class Movie:
+        shape = (count, 1760, 1760)
+
+        def __init__(self, cancel):
+            verify(cancel)
+            if path.resolve(strict=True) != path or path.stat().st_size != size:
+                raise ValueError("缓存大小")
+            self.source = SourceSet.local(path, limits=Limits(max_bytes=size, decoded_bytes=plane))
+            self.hashes = self.source.read(offset=count*plane, length=count*32, cancel=cancel)
+            if sha256(self.hashes).hexdigest() != index_sha:
+                raise ValueError("缓存索引")
+
+        def frame(self, point, cancel):
+            i = point.number-1
+            if not 0 <= i < count or point.ref.fields != (i,):
+                raise ValueError("帧号")
+            data = self.source.read(offset=i*plane, length=plane, cancel=cancel)
+            if sha256(data).digest() != self.hashes[i*32:i*32+32]:
+                raise ValueError("帧摘要")
+            return FrameRef(point.ref, np.frombuffer(data, np.uint8).reshape(1760, 1760),
+                            dimensions=dict(lossy=True, quantitative=False, frame=i+1, modality="MR"),
+                            window=(126., 221.), timestamp_ns=point.timestamp_ns)
+
+    return dict(key="edlow-video", path=path, load=Movie, verify=verify, movie=movie, directory=directory,
+                name=name, count=count, index_sha=index_sha, title="高清轴位视频",
+                caption="Edlow 等，Scientific Data (2019)  ·  Dryad  ·  CC0",
+                hint="放入论文原视频后运行 tools/prepare_medical_movie.py，详见第三方说明。",
+                url="https://zenodo.org/records/5132897")
+
+
 def _mesoscale(root=None):
     """发行方的同一受试者、同一场强、四个回波。保留原始浮点信号和逐回波参数。"""
     import json
@@ -1971,7 +2030,7 @@ def _functional_plane(volume, index, z, interval, *, cancel=None):
 
 
 def medical_frame_navigator(parent=None, *, root=None):
-    """按层号浏览高清结构像，或选择静息态数据播放同一层的真实采集时间序列。
+    """浏览高清轴位视频、按层号查看结构像，或选择静息态数据播放同层时间序列。
 
     拖动缩略条或按左右键逐帧定位，在时间序列中按 I 和 O 设置循环两端，空格播放或暂停。
 
@@ -1994,8 +2053,10 @@ def medical_frame_navigator(parent=None, *, root=None):
             self.nav.setAccessibleName("影像时间轴")
             self.nav.frame_requested.connect(self.select)
             self.nav.cursor_changed.connect(self.align)
+            self.nav.playback_changed.connect(self.playback)
             self.loader = _plane_loader(self, self.display)
             self.volume = self.initial = None
+            self.points = []
             self.image.frame_requested.connect(self.get_frame)
             self.image.frame_changed.connect(self.sync)
             self.frames = []
@@ -2007,10 +2068,22 @@ def medical_frame_navigator(parent=None, *, root=None):
 
         def select(self, request):
             index = request["index"]
+            if self.volume and request["ref"].token.source_id == "edlow-video" and (
+                    self.image.frame_index != index or self.image.frame is None):
+                movie, point = self.volume, self.points[index]
+                self.loader.submit(request, lambda cancel: movie.frame(point, cancel))
+                return
             if self.image.frame_index != index or self.image.frame is None:
                 self.image.set_frame_index(index)
             if self.image.frame:
                 self.nav.present_frame(request["ticket"], self.image.frame.ref)
+
+        def playback(self, state):
+            if self.points and self.points[0].ref.token.source_id == "edlow-video":
+                if state["mode"] == "file" and state["displayed"] and not state["pending"]:
+                    self.loader.clear()
+                    if state["cursor"] != state["displayed"].number:
+                        self.nav.seek(state["displayed"].number)
 
         def align(self, event):
             state = self.nav.state()
@@ -2037,10 +2110,27 @@ def medical_frame_navigator(parent=None, *, root=None):
                 self.display(request, frame)
                 return
             source = self.volume
-            self.loader.submit(request, lambda cancel: _functional_plane(source, 0, i, None, cancel=cancel))
+            if request["ref"].token.source_id == "edlow-video":
+                point = self.points[i]
+                self.loader.submit(request, lambda cancel: source.frame(point, cancel))
+            else:
+                self.loader.submit(request, lambda cancel: _functional_plane(source, 0, i, None, cancel=cancel))
 
         def display(self, request, frame):
-            self.image.present_frame(request["ticket"], frame)
+            if "point" in request:
+                pending = self.nav.state()["pending"]
+                if not pending or pending["ticket"] != request["ticket"] or pending["ref"] != request["ref"]:
+                    return
+                if frame is None:
+                    self.nav.present_frame(request["ticket"], None)
+                    self.nav.freeze()
+                    self.image.clear()
+                    self.image.set_texts({"empty": "帧校验失败，请检查本地索引并重新读取。"})
+                    self.nav.clear()
+                    return
+                self.image.set_frame_index(request["index"], prepared=frame)
+            else:
+                self.image.present_frame(request["ticket"], frame)
 
         def hideEvent(self, event):
             self.loader.suspend()
@@ -2050,7 +2140,31 @@ def medical_frame_navigator(parent=None, *, root=None):
             super().showEvent(event)
             self.loader.dispatch()
 
+    def filmstrip(movie, token, cancel):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+        from InstructionX_UIKit.medical import DocumentRef
+
+        def point(i):
+            # 该原片的 stts 为 1170 × 1024 / 15360，逐帧 PTS 已核对。时间表示视频播放。
+            ref = DocumentRef(token, "axial", parser="H.264", fields=(i,))
+            start = round(i*1_000_000_000/15)
+            return FramePoint(ref, i+1, start, round((i+1)*1_000_000_000/15)-start)
+
+        points = [point(i) for i in range(movie.shape[0])]
+        middle = len(points)//2
+        initial = movie.frame(points[middle], cancel)
+        previews = {}
+        for i in range(0, len(points), (len(points)+31)//32):
+            f = movie.frame(points[i], cancel)
+            a = f.pixels
+            previews[i] = QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QImage.Format_Grayscale8).scaled(
+                256, 192, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        return points, movie, initial, previews, None, []
+
     def load(source, token, cancel):
+        if token.source_id == "edlow-video":
+            return filmstrip(source, token, cancel)
         if token.source_id == "ds007418":
             from dataclasses import replace
             from PySide6.QtCore import Qt
@@ -2086,21 +2200,28 @@ def medical_frame_navigator(parent=None, *, root=None):
         panel.image.clear()
         panel.frames = []
         panel.volume = panel.initial = None
+        panel.points = []
+        panel.image.set_texts({})
         if not data:
             return
         points, panel.volume, panel.initial, previews, echo, panel.frames = data
+        panel.points = points
+        movie = points[0].ref.token.source_id == "edlow-video"
+        spatial = panel.volume is not None and not movie
         panel.nav.set_texts({"navTitle": "空间层", "navOrdinal": "按层号", "frameIndex": "层 {number}",
                              "frames": "{count} 层", "navPrev": "上一层", "navNext": "下一层"}
-                            if panel.volume else {})
-        panel.nav.setAccessibleName("空间切层" if panel.volume else "影像时间轴")
+                            if spatial else {})
+        panel.nav.setAccessibleName("空间切层" if spatial else "影像时间轴")
         initial = len(points)//2 if panel.volume else len(points)//3
         title = f"MR  /  TE {echo:g} ms" if echo else "NIfTI"
-        panel.image.set_sequence([p.ref for p in points], index=initial, title=title)
+        panel.image.set_sequence([p.ref for p in points], index=initial, title="7 T MR  /  轴位视频" if movie else title)
         panel.nav.set_document(points, current=initial+1)
         if len(points) > 4 and panel.nav.state()["timed"]:
             panel.nav.set_loop(1+len(points)//5, len(points)*4//5)
         for i, image in previews.items():
             panel.nav.set_thumbnail(points[i].ref, image)
+        if movie:
+            return "1760 × 1760 · 15 帧/秒 · 空格播放 · 时间为轴位浏览进度"
         if panel.volume:
             nz, ny, nx = panel.volume.shape
             return f"{nx} × {ny} · {nz} 个空间层 · 滚轮换层 · Ctrl + 滚轮缩放"
@@ -2111,7 +2232,8 @@ def medical_frame_navigator(parent=None, *, root=None):
         return "无可靠时基，仅按编号定位。"
 
     return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI",
-                         sample=(dict(_mesoscale(root), title="0.5 mm · 空间层"), _openneuro(root)))
+                         sample=(_edlow_movie(root), dict(_mesoscale(root), title="0.5 mm · 空间层"),
+                                 _openneuro(root)))
 
 
 def medical_dimension_selector(parent=None, *, root=None):
