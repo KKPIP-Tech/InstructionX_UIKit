@@ -159,10 +159,98 @@ def _baseline(blob, doc, h, w, bits, samples, cancel):
     return values.tobytes()
 
 
+def _core_header(blob, doc, h, w, bits, samples, cancel):
+    """校验裸码流的网格、分量精度、符号、颜色变换及各分块编码方式。"""
+    if len(blob) < 48 or blob[:4] != b"\xff\x4f\xff\x51":
+        raise MedicalError("dicom.jp2_header")
+    n, _, x, y, x0, y0, tw, th, tx, ty, count = unpack_from(">HH8IH", blob, 4)
+    depth = doc.number(0x00280101)
+    signed = doc.number(0x00280103)
+    if (n != 38+3*samples or (x-x0, y-y0, count) != (w, h, samples)
+            or not 0 < tw <= 0x7fffffff or not 0 < th <= 0x7fffffff
+            or not tx <= x0 < tx+tw or not ty <= y0 < ty+th or 4+n > len(blob)
+            or bits not in (8, 16) or bits != depth or doc.number(0x00280102) != depth-1):
+        raise MedicalError("dicom.jp2_header")
+    for i in range(samples):
+        if unpack_from(">BBB", blob, 42+3*i) != (depth-1+128*signed, 1, 1):
+            raise MedicalError("dicom.jp2_component")
+    photo = doc.value(0x00280004)
+    if samples == 3 and (doc.number(0x00280006) or photo not in ("RGB", "YBR_RCT", "YBR_ICT")):
+        raise MedicalError("dicom.color")
+    reversible = doc.syntax == _JPEG+"90"
+    pos, end = n+4, None
+    seen = 0
+    cod = quant = False
+    while pos < len(blob)-2:
+        cancel.check()
+        seen += 1
+        if seen > doc.source.limits.max_elements or pos+4 > len(blob):
+            raise MedicalError("dicom.jp2_header")
+        marker, size = unpack_from(">HH", blob, pos)
+        if marker == 0xff93:
+            if end is None or not pos+2 < end <= len(blob)-2:
+                raise MedicalError("dicom.jp2_tile")
+            pos, end = end, None
+            continue
+        if size < 2 or pos+2+size > len(blob)-2:
+            raise MedicalError("dicom.jp2_header")
+        if marker == 0xff90:
+            if size != 10 or end is not None or not cod or not quant:
+                raise MedicalError("dicom.jp2_tile")
+            length = unpack_from(">I", blob, pos+6)[0]
+            end = pos+length if length else len(blob)-2
+        elif marker == 0xff52:
+            if size < 12:
+                raise MedicalError("dicom.jp2_header")
+            transform, wavelet = blob[pos+8], blob[pos+13]
+            if (transform != int(photo in ("YBR_RCT", "YBR_ICT")) or wavelet not in (0, 1)
+                    or photo == "YBR_ICT" and wavelet == 1 or photo == "YBR_RCT" and wavelet == 0):
+                raise MedicalError("dicom.color")
+            if reversible and not wavelet:
+                raise MedicalError("dicom.jp2_irreversible")
+            cod = True
+        elif marker == 0xff5c:
+            if size < 4 or reversible and blob[pos+4] & 31:
+                raise MedicalError("dicom.jp2_quantization")
+            quant = True
+        elif marker in (0xff53, 0xff5d):
+            raise MedicalError("dicom.jp2_override")
+        pos += 2+size
+    if pos != len(blob)-2 or end is not None or not cod or not quant:
+        raise MedicalError("dicom.jp2_tile")
+
+
+def _jpeg2000(blob, doc, h, w, bits, samples, cancel):
+    from io import BytesIO
+    from PIL import Image, features
+
+    if not features.check("jpg_2000"):
+        raise MedicalError("dicom.no_decoder")
+    blob = _jpeg_stream(blob)
+    _core_header(blob, doc, h, w, bits, samples, cancel)
+    doc.source.limits.product(h, w, itemsize=samples*4)
+    try:
+        with Image.open(BytesIO(blob), formats=("JPEG2000",)) as image:
+            mode = "RGB" if samples == 3 else "L" if bits == 8 else "I;16"
+            if image.size != (w, h) or image.mode != mode:
+                raise MedicalError("dicom.jp2_component")
+            a = np.asarray(image, dtype=f"<u{bits//8}")
+    except (OSError, SyntaxError, Image.DecompressionBombError, OverflowError):
+        raise MedicalError("dicom.jp2_decode") from None
+    cancel.check()
+    if doc.number(0x00280103):
+        # Pillow 输出无符号显示域。只撤销编码符号对应的半量程偏移。
+        a = a ^ (1 << (bits-1))
+    return a.tobytes()
+
+
 def decode(doc, index, count, h, w, bits, samples, cancel):
     if doc.syntax == _JPEG+"50":
         blob = _encoded(doc, index, count, cancel)
         return _baseline(blob, doc, h, w, bits, samples, cancel)
+    if doc.syntax in (_JPEG+"90", _JPEG+"91"):
+        blob = _encoded(doc, index, count, cancel)
+        return _jpeg2000(blob, doc, h, w, bits, samples, cancel)
     if doc.syntax != RLE:
         raise MedicalError("dicom.no_decoder")
     blob = _encoded(doc, index, count, cancel)
