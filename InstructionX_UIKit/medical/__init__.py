@@ -344,3 +344,11 @@ from .edf import (
 __all__ += [
     "EdfHeader", "edf_header", "read_edf",
 ]
+
+from .device_xml import (
+    SignalXmlMapping, read_signal_xml, signal_xml_fields, signal_reading,
+)
+
+__all__ += [
+    "SignalXmlMapping", "read_signal_xml", "signal_xml_fields", "signal_reading",
+]
