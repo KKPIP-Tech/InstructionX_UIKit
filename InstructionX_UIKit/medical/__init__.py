@@ -115,3 +115,11 @@ from .dicom import (
 __all__ += [
     "Dataset", "Element", "read_dicom", "is_dicom", "read_dicom_waveform",
 ]
+
+from .dicom import (
+    frame_geometry, read_dicom_frame, DicomSeries, DicomIndex, dicom_index,
+)
+
+__all__ += [
+    "frame_geometry", "read_dicom_frame", "DicomSeries", "DicomIndex", "dicom_index",
+]

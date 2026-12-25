@@ -5,3 +5,11 @@ from .dataset import Dataset, Element, read_dicom, is_dicom
 from .waveform import read_dicom_waveform
 
 __all__ = ["Dataset", "Element", "read_dicom", "is_dicom", "read_dicom_waveform"]
+
+from .images import (
+    frame_geometry, read_dicom_frame, DicomSeries, DicomIndex, dicom_index,
+)
+
+__all__ += [
+    "frame_geometry", "read_dicom_frame", "DicomSeries", "DicomIndex", "dicom_index",
+]
