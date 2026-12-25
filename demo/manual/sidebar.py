@@ -31,6 +31,7 @@ _ALIASES = {
     "medical_window_level": ("I03", "窗宽", "窗位", "灰阶", "直方图",),
     "medical_annotations": ("A03", "ROI", "标注", "测距", "角度", "椭圆",),
     "medical_mpr": ("V01", "MPR", "重建", "斜切", "正交", "厚层",),
+    "medical_crosshair": ("A01", "十字线", "定位", "联动", "体素",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

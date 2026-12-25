@@ -60,6 +60,8 @@ __all__ += [
 ]
 
 _LAZY = {
+    "ViewLink": "crosshair",
+    "CrosshairLayer": "crosshair",
     "MprView": "mpr",
     "AnnotationLayer": "annotation_layer",
     "WindowLevelEditor": "window_level",

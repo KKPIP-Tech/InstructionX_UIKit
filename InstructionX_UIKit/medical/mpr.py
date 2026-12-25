@@ -4,7 +4,7 @@
 from math import isfinite
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 
 from ._mpr_scene import MprScene
 from ._render.controls import ActionView
@@ -208,6 +208,9 @@ class MprView(MprScene, ActionView):
         return True
 
     def _publish(self, reason):
+        if (reason in ("source", "reset") and self._grid and self._crosshair
+                and self._crosshair.visible and self._crosshair.mode() == "snap"):
+            self._world = self.volume.geometry.to_world(self._grid.shape//2)
         self._sequence += 1
         self._scene = None
         self._refresh()

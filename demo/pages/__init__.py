@@ -206,6 +206,7 @@ NAV = [
         ("medical_window_level", "WindowLevelEditor 窗宽窗位编辑器", medical.page("medical_window_level")),
         ("medical_annotations", "AnnotationLayer 标注与二维测量层", medical.page("medical_annotations")),
         ("medical_mpr", "MprView 多平面重建视口", medical.page("medical_mpr")),
+        ("medical_crosshair", "CrosshairLayer 十字定位层", medical.page("medical_crosshair")),
         ("medical_sources", "PTB-XL 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
