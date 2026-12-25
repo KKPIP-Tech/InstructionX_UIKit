@@ -93,3 +93,11 @@ from .video import (
 __all__ += [
     "open_dicom_video",
 ]
+
+from ._output import (
+    DicomOutput, DicomExport,
+)
+
+__all__ += [
+    "DicomOutput", "DicomExport",
+]
