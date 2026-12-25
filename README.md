@@ -171,7 +171,7 @@ InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布�
 
 ## 致谢与第三方
 
-心电示例引用 PhysioNet 发布的 PTB-XL v1.0.3。见[原始论文、数据版本与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
+心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的 ImSURE 各向异性体模 v1。见[原始论文、数据版本与 CC BY 4.0 许可](THIRD-PARTY.md#medical-data)。
 
 **本软件使用了 MiSans 字体。** 默认界面字体 [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)。打包时请保留 `InstructionX_UIKit/resources/uikit.rcc`，并在应用的第三方声明中展示 `InstructionX_UIKit.MISANS_NOTICE`。详见[字体使用说明](THIRD-PARTY.md#5-misans-global-字体)。
 
