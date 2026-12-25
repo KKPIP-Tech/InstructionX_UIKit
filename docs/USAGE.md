@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、249 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、250 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5164,3 +5164,11 @@ layer.import_json(payload)
 `distance` 与 `path` 使用两点，`angle` 取中间点夹角，`section` 按三点与网格求交，返回分段及其长度之和，`point` 记录单点。直接输入用 `add(mode, anchors)`，锚点给出 `partition` 和 `face`、`barycentric`，或一个 `vertex`。未提供三角面的点云没有沿面路径。路径在端点所在面内连接相邻顶点，中途沿网格边搜索。断开网格仅可报告空间直线。检查 `measurement()["reason"]`，计算过程中 `surface.pending` 尚无路径数值，`local` 是原始顶点空间，`world` 包含已确认比例与配准，忽略展示偏移。
 
 物理单位同时需要 `Mesh.unit`、正比例和 `calibration`。更正标尺后，由宿主明确传入 `set_annotations(items, recalibrate=True)` 重算。拓扑、位姿、坐标空间或来源版本变化仍须重新核对。标注不写入模型，`issues()` 中尚待核对的记录禁止直接导出。手册可使用第三方说明所列的 Tanner 上颌 STL，本地未提供文件时显示空态。
+
+#### 牙位图（EXP）
+
+通过 `chart = Odontogram()` 创建牙位图。由宿主调用 `chart.set_document(ref, teeth, system="FDI")`。输入可为纯编号列表，也可按牙位传入 `code`、`state`、`label`、`areas`、`role`。每项可独立指定 `system`。支持 FDI 与 Universal 的 32 个恒牙及 20 个乳牙常规编号，外部体系须同时传原编号和明确的 `fdi`。状态有 present、unknown、missing、unerupted、implant、fragment、restored 和 marked。未给记录的位置不允许点选。牙位的 role、按状态传入的 palette 和按牙面指定的 areas 均使用去除 color. 前缀的颜色令牌名。
+
+`set_view(dentition="mixed", mirrored=True, numbering="source")` 可以切换混合牙列、镜像和原码。按住 Ctrl 多选，Shift 拖动框选，按数字 1 至 5 选择上、右、下、左、中央牙面。M 和 D 为近中、远中，F 或 B 为唇颊侧，P 或 L 为腭舌侧，I 或 O 为切缘或咬合面。`teeth_selected` 保留来源修订及每颗牙原编号。宿主用 `set_selection()` 按 FDI 键定位，同源更新用 `update_teeth()`。
+
+下载 [DenPAR 原始包](https://zenodo.org/records/16645076)，置于 `data/medical/denpar/v1/`，保留文件名和压缩格式。Demo 按原表行切换，不跨片合并，核验条件及文献见[第三方说明](../THIRD-PARTY.md#medical-data)。

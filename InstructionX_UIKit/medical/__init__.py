@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "Odontogram": "odontogram",
     "SurfaceMeasureLayer": "surface_measure",
     "MeshView": "mesh",
     "VolumeView": "volume",

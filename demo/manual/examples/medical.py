@@ -1217,3 +1217,142 @@ def medical_surface_measure(parent=None, *, root=None):
 
     return _file_example(parent, build, _scan_files, apply, prompt="打开网格或点云",
                          sample=_tanner(root), gpu=True)
+
+
+def _denpar(root=None):
+    """仅打开摘要完全匹配的论文发布包。"""
+    from pathlib import Path
+    from InstructionX_UIKit.medical import SourceSet
+
+    directory = "data/medical/denpar/v1"
+    name = "DenPAR Radiographs Dataset.zip"
+    path = (Path.cwd() if root is None else Path(root)).resolve() / directory / name
+
+    def source(cancel):
+        cancel.check()
+        if path.resolve(strict=True) != path:
+            raise ValueError("目录不符")
+        return SourceSet.local(path)
+
+    return dict(key="denpar", path=path, load=source, directory=directory, name=name,
+                caption="Rasnayaka 等，Scientific Data (2025)  ·  DenPAR  ·  Zenodo  ·  CC BY 4.0",
+                url="https://zenodo.org/records/16645076")
+
+
+def _denpar_records(source, cancel):
+    """从已核对的原始表按单张牙片读取可见 FDI 编号，异常编码保留为不可展示。"""
+    from hashlib import sha256
+    from io import BytesIO
+    from xml.etree import ElementTree
+    from zipfile import ZipFile
+
+    if source.size() != 141022635:
+        raise ValueError("请使用原始发布包")
+    raw = source.read(cancel=cancel)
+    if sha256(raw).hexdigest() != "b9edb55020f2cb971ba771b4cf5e4b65c4abb4df957310bd2eccc83d5a08b072":
+        raise ValueError("数据版本不符")
+    with ZipFile(BytesIO(raw)) as archive:
+        sheet = archive.read("Dataset/Characteristics of radiographs included.xlsx")
+    with ZipFile(BytesIO(sheet)) as book:
+        names = ["".join(v.itertext()) for v in ElementTree.fromstring(book.read("xl/sharedStrings.xml"))]
+        xml = ElementTree.fromstring(book.read("xl/worksheets/sheet1.xml"))
+    entries = []
+    for row in xml.findall(".//{*}row")[1:]:
+        cancel.check()
+        values = [names[int(c.findtext("{*}v"))] if c.get("t") == "s" else c.findtext("{*}v") for c in row]
+        ident, arch, site, codes = values
+        raw_codes = codes.removesuffix(".0").split(",")
+        valid = tuple(c.strip() for c in raw_codes)
+        if (len(valid) != len(set(valid)) or any(len(k) != 2 or k[0] not in "12345678" or
+                k[1] not in ("12345" if k[0] in "5678" else "12345678") for k in valid)):
+            valid = ()
+        if any((k[0] in "1256") != (arch == "Upper") for k in valid):
+            valid = ()
+        if site in ("Left", "Right") and not any((k[0] in "1458") == (site == "Right") for k in valid):
+            valid = ()
+        entries.append((ident.removesuffix(".0"), arch, site, valid))
+    if len(entries) != 1000:
+        raise ValueError("表格结构不符")
+    return tuple(entries)
+
+
+def medical_odontogram(parent=None, *, root=None):
+    """按单张牙片查看可见牙位，切换乳恒牙列、牙根、原码与患者视向。
+
+    点击牙冠选择牙位，点击中央或外围选牙面。按住 Ctrl 多选，Shift 拖动框选。方向键定位，数字 1 至 5 切换上、右、下、左和中央牙面。
+
+    数据来自 DenPAR 配套表。不同片号独立显示，未出现的牙位无记录。选中牙面只演示操作，不能视作论文中的检查结果。
+    """
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
+    from InstructionX_UIKit.components import Button, SpinBox
+    from InstructionX_UIKit.medical import DocumentRef, Odontogram
+    from InstructionX_UIKit.theme import T, set_font
+
+    class Reader(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.entries = ()
+            self.chart = Odontogram(self)
+            self.info = QLabel(self)
+            set_font(self.info, "sm")
+            self.index = SpinBox(parent=self)
+            self.index.setRange(1, 1000)
+            self.index.setAccessibleName("原始表中的行序号")
+            self.index.valueChanged.connect(self.show_record)
+            self.next_mixed = Button("下一张混合牙列", parent=self)
+            self.next_mixed.clicked.connect(self.mixed)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            nav = QHBoxLayout()
+            nav.setSpacing(T("layout.inline.gap"))
+            nav.addWidget(self.index)
+            nav.addWidget(self.next_mixed)
+            nav.addWidget(self.info, 1)
+            body.addLayout(nav)
+            body.addWidget(self.chart, 1)
+
+        def mixed(self):
+            if self.entries:
+                for i in range(len(self.entries)):
+                    row = (i+self.index.value()) % len(self.entries)
+                    numbers = self.entries[row][3]
+                    if any(k[0] in "5678" for k in numbers) and any(k[0] in "1234" for k in numbers):
+                        self.chart.set_view(dentition="mixed")
+                        self.index.setValue(row+1)
+                        break
+
+        def show_record(self):
+            if self.entries:
+                ident, arch, site, numbers = self.entries[self.index.value()-1]
+                self.chart.set_document(DocumentRef(self.token, ident), numbers)
+                if not numbers:
+                    self.info.setText(f"片号 {ident}  ·  原表编号或方向需核对")
+                    return
+                arch = {"Upper": "上颌", "Lower": "下颌"}[arch]
+                site = {"Anterior": "前牙区", "Left": "左侧", "Right": "右侧"}[site]
+                self.info.setText(f"片号 {ident}  ·  {arch}{site}  ·  仅列出原表可见牙位")
+                chosen = [k for k in numbers if k[0] in "5678"] or numbers[:2]
+                self.chart.set_selection({k: () for k in chosen})
+
+    def load(source, token, cancel):
+        return token, _denpar_records(source, cancel)
+
+    def apply(view, data):
+        view.index.setEnabled(bool(data))
+        view.next_mixed.setEnabled(bool(data))
+        if not data:
+            view.entries = ()
+            view.info.clear()
+            view.chart.set_document(None)
+            return
+        view.token, view.entries = data
+        view.index.setValue(len(view.entries))
+        view.mixed()
+        view.show_record()
+        flagged = sum(not row[3] for row in view.entries)
+        return f"1,000 条记录，其中有 {flagged} 条编号或方向需核对，已暂停展示。"
+
+    result = _file_example(parent, Reader, load, apply, prompt="打开 DenPAR 原包", sample=_denpar(root))
+    apply(result.view, None)
+    return result

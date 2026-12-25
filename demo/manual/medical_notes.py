@@ -258,3 +258,18 @@ NOTES["SurfaceMeasureLayer"] = {
     "annotations_changed": "提交、撤销或重新装入后发布完整标注清单。",
     "edit_rejected": "无法使用旧拾取、当前网格或重心坐标时报告原因。",
 }
+
+NOTES["Odontogram"] = {
+    **VIEW,
+    "teeth_selected": "选中牙位或牙面时报告来源修订、原始编号、FDI 与表面键。",
+    "view_changed": "翻转、编号、牙列或框选模式变化后报告当前显示参数。",
+}
+
+FIELDS["DocumentRef"] = {
+    "token": "来源的稳定标识与代次。",
+    "key": "不包含身份或路径的对象键。",
+    "revision": "同一来源的对象修订。",
+    "parser": "产生此对象的解析器标识。",
+    "mapping": "宿主指定的映射方案。",
+    "fields": "核对对象语义所需的附加字段。",
+}
