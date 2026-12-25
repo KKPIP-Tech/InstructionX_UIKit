@@ -55,6 +55,7 @@ class Resources:
             setattr(self, name, None)
         self.resident_bytes = 0
         self.key = self.uploaded = None
+        self.encoding = None
 
     def _buffer(self, d, usage, size, dynamic=False):
         kind = QRhiBuffer.Type.Dynamic if dynamic else QRhiBuffer.Type.Static
@@ -72,10 +73,9 @@ class Resources:
             shape = (len(source.vertices), source.faces.size)
             key = ("mesh", shape)
         else:
-            shape = layer.samples.shape
-            key = ("plane", shape, layer.linear)
-            if getattr(source, "valid", None) is not None:
-                raise RuntimeError("plane.mask")
+            shape = layer.samples.shape[:2] if layer.color else layer.samples.shape
+            encoding = self.encoding if self.uploaded is source else self._encoding(layer)
+            key = ("plane", shape, layer.linear, encoding)
         key += (d, target.sampleCount())
         if self.key == key:
             return False
@@ -97,10 +97,13 @@ class Resources:
             vert, frag = "mesh.vert", "mesh.frag"
         else:
             volume = len(shape) == 3
-            if not caps["r16"] or max(shape) > caps["texture_max"] or (volume and not caps["volume"]):
+            fmt, bpp = ((QRhiTexture.Format.R16, 2), (QRhiTexture.Format.RG16, 4),
+                        (QRhiTexture.Format.RGBA8, 4), (QRhiTexture.Format.R32F, 4),
+                        (QRhiTexture.Format.RGBA32F, 16))[encoding]
+            if (not d.isTextureFormatSupported(fmt) or max(shape) > caps["texture_max"]
+                    or volume and not caps["volume"]):
                 raise RuntimeError("plane.texture")
             self.vertex = self._buffer(d, usage.VertexBuffer, 24)
-            fmt = QRhiTexture.Format.R16
             if volume:
                 self.texture = d.newTexture(fmt, *shape[::-1], 1, QRhiTexture.Flag.ThreeDimensional)
             else:
@@ -110,7 +113,7 @@ class Resources:
             self.sampler = d.newSampler(sample, sample, QRhiSampler.Filter.None_, mode, mode, mode)
             if not self.texture.create() or not self.sampler.create():
                 raise RuntimeError("texture")
-            self.resident_bytes += 2 * layer.samples.size
+            self.resident_bytes += int(bpp * np.prod(shape))
             bindings.append(binding.sampledTexture(1, fragment, self.texture, self.sampler))
             attributes = [attr(0, 0, attr.Format.Float2, 0)]
             vert, frag = "plane.vert", "volume.frag" if volume else "plane.frag"
@@ -157,28 +160,70 @@ class Resources:
             batch.uploadStaticBuffer(self.indices, 0, source.faces.astype(np.uint32, copy=False).tobytes())
             self.upload_bytes += vertices.nbytes + source.faces.size * 4
 
+    @staticmethod
+    def _encoding(layer):
+        a = layer.samples
+        if layer.color:
+            if a.dtype != np.uint8:
+                raise ValueError("image.color")
+            return 2
+        if a.dtype.kind == 'f':
+            if a.dtype.itemsize > 4:
+                raise ValueError("image.precision")
+            return 4 if getattr(layer.source, "valid", None) is not None or not np.isfinite(a).all() else 3
+        return int(getattr(layer.source, "valid", None) is not None)
+
     def _plane(self, d, batch, layer, created):
         source = layer.source
         data = layer.samples
         if created:
             batch.uploadStaticBuffer(self.vertex, 0, pack("=6f", 0, 0, 2, 0, 0, 2))
+        encoding = self.encoding = self.key[3]
         params = pack("=24f", 1 if d.isYUpInNDC() else -1, 32768 if data.dtype.kind == 'i' else 0,
                       source.slope, source.intercept, layer.center, layer.width, layer.invert, layer.linear,
-                      *layer.origin, 0, *layer.dx, 0, *layer.dy, 0, *ink("bg.base").getRgbF())
+                      *layer.origin, encoding, *layer.dx, 0, *layer.dy, 0,
+                      *ink(layer.background).getRgbF())
         batch.updateDynamicBuffer(self.uniform, 0, params)
         if self.uploaded is source:
             return
-        h, w = data.shape[-2:]
+        mask = getattr(source, "valid", None)
+        if encoding == 2:
+            h, w = data.shape[:2]
+            rgba = np.empty((h, w, 4), np.uint8)
+            rgba[..., :3] = data[..., :3]
+            rgba[..., 3] = data[..., 3] if data.shape[2] == 4 else 255
+            if mask is not None:
+                rgba[~mask, 3] = 0
+            planes = (rgba,)
+        else:
+            h, w = data.shape[-2:]
+            planes = data.reshape(-1, h, w)
         entries = []
-        for z, plane in enumerate(data.reshape(-1, h, w)):
-            part = QRhiTextureSubresourceUploadDescription(normalized16(plane).tobytes())
+        transferred = 0
+        for z, plane in enumerate(planes):
+            if encoding == 4:
+                valid = np.isfinite(plane)
+                if mask is not None:
+                    valid &= mask
+                rgba = np.zeros((h, w, 4), np.float32)
+                rgba[..., 0] = np.where(valid, plane, 0)
+                rgba[..., 1] = valid
+                plane = rgba
+            elif encoding == 3:
+                plane = plane.astype(np.float32, copy=False)
+            elif encoding != 2:
+                plane = normalized16(plane)
+                if encoding == 1:
+                    plane = np.stack((plane, mask.astype(np.uint16)*65535), axis=-1)
+            part = QRhiTextureSubresourceUploadDescription(plane.tobytes())
             part.setSourceSize(QSize(w, h))
-            part.setDataStride(w * 2)
+            part.setDataStride(plane.nbytes // h)
+            transferred += plane.nbytes
             entries.append(QRhiTextureUploadEntry(z, 0, part))
         upload = QRhiTextureUploadDescription()
         upload.setEntries(entries)
         batch.uploadTexture(self.texture, upload)
-        self.upload_bytes += data.size * 2
+        self.upload_bytes += transferred
 
     def prepare(self, device, target, layer):
         created = self.setup(device, target, layer)
