@@ -137,6 +137,8 @@ def targets(key):
             return medical.ImageViewport, medical.FrameRef, medical.Geometry
         if key == "medical_orientation":
             return medical.OrientationLayer, medical.ImageViewport,
+        if key == "medical_window_level":
+            return medical.WindowLevelEditor, medical.ImageViewport,
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:

@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、242 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、243 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5069,3 +5069,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 #### 方向与标尺层
 
 `axis = OrientationLayer(view, length=None, badges=True)` 将角标和标尺装到影像视口。`set_parts(directions=True, ruler=True)` 控制各自可见性，`set_length(value)` 固定标尺代表的真实长度。`axis.state()` 给出物理长度、逻辑像素跨度、方向和绑定的帧。屏幕左、右、上、下依次对应 `marks` 四项。仅已声明的 LPS、RAS 空间计算侧别。极窄视口或无可信间距时省略标尺。`detach()` 解除连接。
+
+#### 窗宽窗位编辑器
+
+`WindowLevelEditor.set_document(frame)` 以有效灰度生成分布。大数据可在工作线程统计，再把等宽分箱、输入范围和宿主预设交给 `set_histogram(counts, (low, high), window=(center, width), presets=...)`。预设是键到（显示名、中心、宽度）的映射。`window_changed` 报告窗口、附加反相、单位和预设键。直方图上下键选择低端、中点、高端，左右键调节。端点交叉收敛至阈值窗。非法宽度和非有限数值被拒绝。宿主只把中心、宽度和反相交给 `ImageViewport.set_window`。

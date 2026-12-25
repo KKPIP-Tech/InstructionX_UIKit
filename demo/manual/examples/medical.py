@@ -703,3 +703,42 @@ def medical_orientation(parent=None, *, root=None):
             panel.status.setText("未标定")
 
     return _file_example(parent, Pair, _dicom_image, apply, prompt="打开 DICOM 文件")
+
+
+def medical_window_level(parent=None, *, root=None):
+    """将当前影像和窗宽窗位编辑器并排放置，观察显示域与原始像素的关系。
+
+    在直方图中拖动上下限或中点。数值输入和滑块可精调窗宽、窗位。
+
+    直方图排除填充值。反相及窗口变化仅影响显示，左侧探针仍读取原值。
+    """
+    from PySide6.QtWidgets import QWidget, QHBoxLayout
+    from InstructionX_UIKit.medical import ImageViewport, WindowLevelEditor
+
+    class Pair(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            row = QHBoxLayout(self)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(0)
+            self.image = ImageViewport(self, controls=False)
+            self.editor = WindowLevelEditor(self)
+            row.addWidget(self.image, 46)
+            row.addWidget(self.editor, 54)
+            self.editor.window_changed.connect(self.adjust)
+            self.image.window_changed.connect(self.sync)
+
+        def adjust(self, values):
+            if values and self.image.window_level() != {k: values[k] for k in ("center", "width", "invert")}:
+                self.image.set_window(values["center"], values["width"], invert=values["invert"])
+
+        def sync(self, values):
+            state = self.editor.state()
+            if state and values and any(state[k] != value for k, value in values.items()):
+                self.editor.set_window(**values)
+
+    def apply(view, frame):
+        view.image.set_document(frame)
+        view.editor.set_document(frame, scope="当前影像")
+
+    return _file_example(parent, Pair, _dicom_image, apply, prompt="打开 DICOM 文件")

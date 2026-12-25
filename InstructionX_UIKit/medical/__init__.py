@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "WindowLevelEditor": "window_level",
     "OrientationLayer": "orientation",
     "ImageViewport": "image",
     "frame_image": "_render.pixels",

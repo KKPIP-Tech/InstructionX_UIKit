@@ -159,3 +159,8 @@ FIELDS["Geometry"] = {
 NOTES["OrientationLayer"] = {
     "orientation_changed": "报告各侧字母、可用标尺、长度和关联帧。未标定时不生成物理刻度。",
 }
+
+NOTES["WindowLevelEditor"] = {
+    **VIEW,
+    "window_changed": "提供窗中心、宽度、光度反相、预设键、合法域与单位。清空后发送 None。",
+}
