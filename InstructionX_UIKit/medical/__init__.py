@@ -13,12 +13,12 @@ __all__ += [
 
 from .models import (
     BufferLease, DocumentRef, ClockMap, Channel, SignalBlock,
-    SignalWindow,
+    SignalWindow, SignalEvent,
 )
 
 __all__ += [
     "BufferLease", "DocumentRef", "ClockMap", "Channel", "SignalBlock",
-    "SignalWindow",
+    "SignalWindow", "SignalEvent",
 ]
 
 from .documents import (
@@ -120,11 +120,11 @@ __all__ += [
 ]
 
 from .wfdb import (
-    WfdbHeader, wfdb_header, wfdb_events, read_wfdb,
+    WfdbHeader, wfdb_header, wfdb_events, wfdb_annotations, read_wfdb,
 )
 
 __all__ += [
-    "WfdbHeader", "wfdb_header", "wfdb_events", "read_wfdb",
+    "WfdbHeader", "wfdb_header", "wfdb_events", "wfdb_annotations", "read_wfdb",
 ]
 
 from .tables import (

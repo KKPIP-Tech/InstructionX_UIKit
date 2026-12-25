@@ -254,6 +254,7 @@ class CaliperScene:
                 if sample is not None and not sample.quality:
                     pos = lane.y(data.values[data.index_at(point.time_ns)])
                     _dot(p, x, pos, self._bg, 4., tone)
+        v._event_marks(p, dark=self._dark)
         for x, _, tone, key in marks:
             if plot.left() <= x <= plot.right():
                 badge = QRectF(x-12, plot.top()-32, 24, 24)

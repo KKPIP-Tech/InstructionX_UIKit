@@ -177,7 +177,7 @@ def targets(key):
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:
-            return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow)
+            return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow, medical.SignalEvent)
         return (getattr(medical, topic.name),)
     if topic.group == "flight_instruments":
         from ..instruments.catalog import supporting_types

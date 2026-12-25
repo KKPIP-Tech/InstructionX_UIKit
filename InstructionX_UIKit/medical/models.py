@@ -216,6 +216,29 @@ class SignalBlock:
 
 
 @dataclass(frozen=True, slots=True)
+class SignalEvent:
+    """源纳秒时刻和原始事件身份。空通道键表示全局。附加字节仅供宿主核对。"""
+
+    time_ns: int
+    label: str
+    channel: str = ""
+    duration_ns: int | None = None
+    sequence: int | None = None
+    code: int | str = ""
+    subtype: int = 0
+    number: int = 0
+    auxiliary: bytes = b""
+
+    def __post_init__(self):
+        if (type(self.time_ns) is not int or not isinstance(self.label, str)
+                or not isinstance(self.channel, str) or not isinstance(self.auxiliary, bytes)
+                or self.duration_ns is not None and (type(self.duration_ns) is not int or self.duration_ns < 0)
+                or self.sequence is not None and (type(self.sequence) is not int or self.sequence < 0)
+                or not isinstance(self.code, (int, str)) or type(self.subtype) is not int or type(self.number) is not int):
+            raise ValueError("sample.event")
+
+
+@dataclass(frozen=True, slots=True)
 class SignalWindow:
     """冻结窗口持有不可变数据块，实时队列覆盖不会改变读数。"""
 
@@ -223,6 +246,7 @@ class SignalWindow:
     events: tuple[tuple[int, str], ...] = ()
     extent: tuple[int, int] | None = None
     gaps: tuple[tuple[int, int, str], ...] = ()
+    annotations: tuple[SignalEvent, ...] = ()
 
     def __post_init__(self):
         blocks = tuple(self.blocks)
@@ -239,7 +263,19 @@ class SignalWindow:
             raise ValueError("sample.gaps")
         object.__setattr__(self, "gaps", gaps)
         object.__setattr__(self, "blocks", blocks)
-        object.__setattr__(self, "events", tuple((int(stamp), str(text)) for stamp, text in self.events))
+        records = tuple(self.annotations)
+        events = tuple((int(stamp), str(text)) for stamp, text in self.events)
+        if records:
+            if any(not isinstance(x, SignalEvent) for x in records):
+                raise ValueError("sample.event")
+            pairs = tuple((x.time_ns, x.label) for x in records)
+            if events and pairs != events:
+                raise ValueError("sample.event")
+            events = pairs
+        else:
+            records = tuple(SignalEvent(t, text) for t, text in events)
+        object.__setattr__(self, "events", events)
+        object.__setattr__(self, "annotations", records)
 
     @property
     def token(self):

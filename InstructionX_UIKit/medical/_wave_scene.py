@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass
 from math import ceil, floor, log10
 
@@ -107,6 +108,7 @@ class WaveScene:
     def _begin(self):
         self._buttons.clear()
         self._plots.clear()
+        self._event_hits.clear()
         self._overview = self._track = None
 
     def _paint(self, p):
@@ -251,6 +253,7 @@ class WaveScene:
             x = area.x()+area.width()*offset/self._duration
             p.fillRect(QRectF(x, area.y(), 6, area.height()), ink(SCOPE))
             triangle(p, x, area.y()-6, 4, MINT)
+        self._event_marks(p)
         if self._cursor is not None and area.contains(self._cursor):
             x, y = self._cursor.x(), self._cursor.y()
             p.setPen(pen(BRIGHT, 1., True, .82))
@@ -260,6 +263,53 @@ class WaveScene:
             p.setBrush(ink(BRIGHT))
             p.drawEllipse(QRectF(x-3, y-3, 6, 6))
             p.setBrush(Qt.NoBrush)
+
+    def _event_marks(self, p, *, dark=True):
+        """只在来源通道画出事件。全局事件只在覆盖该时刻的首个时间窗标一处。"""
+        if not self._event_index or self._window is None:
+            return
+        used = set()
+        role = AMBER if dark else "primary"
+        for lane in self._plots:
+            left, right = lane.span
+            if lane.rect.width() < 2 or lane.rect.height() < 5:
+                continue
+            last = float("-inf")
+            for name in (lane.name, ""):
+                series = self._event_index.get(name)
+                if not series:
+                    continue
+                i, end = bisect_left(series, (left,)), bisect_left(series, (right,))
+                while i < end:
+                    t, index = series[i]
+                    x = lane.x(t)
+                    # 同一逻辑列只画一次。完整事件列表及精确源时刻不受显示密度影响。
+                    i = bisect_left(series, (max(t+1, lane.stamp(x+3)),), i+1, end)
+                    if index in used:
+                        continue
+                    used.add(index)
+                    event = self._window.annotations[index]
+                    area = getattr(self, "_paper_area", None)
+                    bounds = lane.rect.intersected(area) if area is not None else lane.rect
+                    if bounds.height() < 5:
+                        used.discard(index)
+                        continue
+                    y = bounds.y()+min(13, bounds.height()*.28)
+                    with clipped(p, lane.rect):
+                        if event.duration_ns:
+                            width = lane.x(min(t+event.duration_ns, right))-x
+                            p.fillRect(QRectF(x, lane.rect.top(), width, lane.rect.height()), ink(role,.09))
+                        p.setPen(pen(role, 1., True, .82))
+                        line(p, x, y, x, lane.rect.bottom()-2)
+                        triangle(p, x, y, 4, role)
+                        hit = QRectF(x-6, y-7, 12, 14)
+                        if event.label and x-last >= 92 and lane.rect.height() >= 24 and lane.rect.width() >= 86:
+                            text = QRectF(min(x+6, lane.rect.right()-80), y-9, 80, 18)
+                            box(p, text, BAR if dark else "primary.subtle", radius=3)
+                            label(p, text, event.label, role, "xs")
+                            last = x
+                            hit = hit.united(text)
+                        self._event_hits.append((hit.intersected(bounds), index, lane.name))
 
     def _wave_footer(self, p, left, right, height):
         y = self.height()-height
@@ -322,6 +372,10 @@ class WaveScene:
             return
         pt = event.position()
         if event.button() == Qt.LeftButton:
+            for rect, index, _ in reversed(self._event_hits):
+                if rect.contains(pt):
+                    self._select_event(index)
+                    return
             if self._track is not None and self._track.contains(pt) and self._window is not None:
                 self._drag = "overview"
                 self._drag_to(pt)

@@ -9,7 +9,7 @@ from struct import unpack_from
 
 import numpy as np
 
-from .models import Channel, SignalBlock, SignalWindow
+from .models import Channel, SignalBlock, SignalEvent, SignalWindow
 from .source import CancelToken, MedicalError, SourceSet
 
 _NS = 1_000_000_000
@@ -186,39 +186,93 @@ def _blocks(source, name, header, token, cancel, start=0, *, layout=None, room=N
     return output
 
 
-def wfdb_events(data, rate, *, labels=None, max_events=1_000_000):
-    """按 MIT 编码定位事件。附加文本不自动转为画面标签，标签映射由宿主提供。"""
+def wfdb_annotations(data, rate, *, channels=None, labels=None, max_events=1_000_000, cancel=None):
+    """按 MIT 格式保留通道、NUM、SUB 和原始附注。通道次序必须来自记录头。"""
+    rate = Fraction(str(rate))
     if rate <= 0 or len(data)%2:
         raise MedicalError("wfdb.annotation")
+    cancel = cancel or CancelToken()
     events = []
-    offset = seq = 0
+    offset = seq = number = channel = 0
+    current = False
     while offset+2 <= len(data):
+        if not offset % 4096:
+            cancel.check()
         value, = unpack_from("<H", data, offset)
         offset += 2
         kind, delta = divmod(value, 1024)
         if not value:
-            return tuple(events)
+            if any(data[offset:]):
+                raise MedicalError("wfdb.annotation")
+            break
         if kind == 59:
             if delta or offset+4 > len(data):
                 raise MedicalError("truncated")
             high, low = unpack_from("<hH", data, offset)
             seq += (high << 16) + low
             offset += 4
-        elif kind == 63:
-            offset += delta + delta%2
-            if offset > len(data):
-                raise MedicalError("truncated")
-        elif kind in (60, 61, 62):
-            if not events:
+            current = False
+        elif 60 <= kind <= 63:
+            if not current:
                 raise MedicalError("wfdb.annotation")
-        elif 0 < kind <= 49:
+            if kind == 63:
+                start = offset
+                offset += delta+delta%2
+                if offset > len(data):
+                    raise MedicalError("truncated")
+                events[-1][5] = data[start:start+delta]
+            elif kind == 62:
+                if delta > 255:
+                    raise MedicalError("wfdb.channel")
+                channel = events[-1][2] = delta
+            else:
+                signed = (delta+128)%256-128
+                if kind == 60:
+                    number = events[-1][4] = signed
+                else:
+                    events[-1][3] = signed
+        elif 0 <= kind <= 49:
             seq += delta
+            if seq < 0:
+                raise MedicalError("wfdb.annotation")
             if len(events) >= max_events:
                 raise MedicalError("limit")
-            events.append((round(seq*_NS/rate), str((labels or {}).get(kind, kind))))
+            events.append([seq, kind, channel, 0, number, b""])
+            current = True
         else:
             raise MedicalError("wfdb.annotation")
-    raise MedicalError("truncated")
+    else:
+        raise MedicalError("truncated")
+
+    result = []
+    for i, (pos, code, chan, subtype, num, auxiliary) in enumerate(events):
+        if not i % 1024:
+            cancel.check()
+        if pos == 0 and code == 22 and auxiliary.startswith(b"## time resolution:"):
+            if result:
+                raise MedicalError("wfdb.time")
+            try:
+                rate = Fraction(auxiliary.split(b":", 1)[1].strip().decode("ascii"))
+                if not 0 < rate <= _NS:
+                    raise MedicalError("wfdb.time")
+            except (ValueError, UnicodeError, ZeroDivisionError):
+                raise MedicalError("wfdb.time") from None
+            continue
+        if code == 0 or (pos == 0 and code == 22 and auxiliary.startswith(b"##")):
+            continue
+        if channels is not None and chan >= len(channels):
+            raise MedicalError("wfdb.channel")
+        key = channels[chan] if channels is not None else str(chan)
+        label = str((labels or {}).get(code, code))
+        result.append(SignalEvent(round(pos*_NS/rate), label, key, sequence=pos, code=code,
+                                  subtype=subtype, number=num, auxiliary=auxiliary))
+    return tuple(result)
+
+
+def wfdb_events(data, rate, *, labels=None, max_events=1_000_000):
+    """兼容旧版时间和标签对。需要通道、附加字段时使用 wfdb_annotations。"""
+    return tuple((item.time_ns, item.label) for item in
+                 wfdb_annotations(data, rate, labels=labels, max_events=max_events))
 
 
 def read_wfdb(source: SourceSet, token, *, header=None, annotations=None, labels=None, cancel=None):
@@ -281,10 +335,16 @@ def read_wfdb(source: SourceSet, token, *, header=None, annotations=None, labels
     events = ()
     if annotations is not None:
         key = source.related(annotations, relative_to=name)
-        events = wfdb_events(source.read(key, cancel=cancel), head.rate, labels=labels,
-                             max_events=source.limits.max_elements)
+        if source.size(key) > source.limits.decoded_bytes:
+            raise MedicalError("limit")
+        if not head.segments:
+            names = tuple(_layout(row, i)[3].key for i,row in enumerate(head.rows))
+        else:
+            names = tuple(layout) if layout else tuple(row[0] for row in identity)
+        events = wfdb_annotations(source.read(key, cancel=cancel), head.rate, labels=labels, channels=names,
+                                  max_events=source.limits.max_elements, cancel=cancel)
     cancel.check()
     extent = (0,round(head.samples*_NS/head.rate))
     gaps = tuple((round(start*_NS/head.rate), round((start+length)*_NS/head.rate), kind)
                  for start, length, kind in missing)
-    return SignalWindow(tuple(blocks), events, extent=extent, gaps=gaps)
+    return SignalWindow(tuple(blocks), annotations=events, extent=extent, gaps=gaps)
