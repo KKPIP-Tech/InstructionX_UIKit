@@ -214,3 +214,19 @@ from .dicom import (
 __all__ += [
     "cine_points",
 ]
+
+from .registration import (
+    SpatialMapping,
+)
+
+__all__ += [
+    "SpatialMapping",
+]
+
+from .dicom import (
+    read_cbct,
+)
+
+__all__ += [
+    "read_cbct",
+]

@@ -29,3 +29,11 @@ from .cine import (
 __all__ += [
     "cine_points",
 ]
+
+from .cbct import (
+    read_cbct,
+)
+
+__all__ += [
+    "read_cbct",
+]

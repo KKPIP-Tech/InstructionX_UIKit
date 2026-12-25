@@ -181,9 +181,11 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     if (slope is None) != (intercept is None) or slope == 0:
         raise MedicalError("dicom.rescale")
     unit = scale.value(0x00281054, "") if slope is not None else ""
-    if not unit and slope is not None and doc.value(0x00080060) == "CT":
+    storage = doc.value(0x00080016, "")
+    if (not unit and slope is not None and storage == "1.2.840.10008.5.1.4.1.1.2"
+            and doc.value(0x00080060) == "CT" and doc.value(0x00189361, "NO") == "NO"):
         kind = doc.value(0x00080008, ())
-        if kind and kind[0] == "ORIGINAL" and "LOCALIZER" not in kind:
+        if isinstance(kind, tuple) and len(kind) >= 3 and kind[0] == "ORIGINAL" and kind[2] == "AXIAL":
             unit = "HU"
     transform = _functional(doc, index, 0x00289132)
     center, width = (_first_float(transform, tag) for tag in (0x00281050, 0x00281051))
@@ -195,7 +197,7 @@ def read_dicom_frame(doc: Dataset, token, *, index=0, revision=0, cancel=None, c
     lossy = _unverified(doc)
     times = timing(doc, n)
     timestamp, duration = times[index] if times else (None, None)
-    dims = dict(transfer=doc.syntax, lossy=lossy, quantitative=not lossy,
+    dims = dict(storage=storage, transfer=doc.syntax, lossy=lossy, quantitative=not lossy,
                 duration_ns=duration, regions=regions(doc, w, h),
                 original_photometric=photo, frame=index+1, frames=n, modality=doc.value(0x00080060, ""),
                 reference=doc.value(0x00200052, ""), series=doc.value(0x0020000E, ""),
@@ -236,7 +238,7 @@ class DicomSeries:
         space = Geometry(matrix, "LPS", "mm", "DICOM")
         ref = DocumentRef(token, self.key[1], parser="DICOM")
         return Volume(ref, np.stack([f.pixels for f in frames]), space, first.unit,
-                      dimensions={"reference": first.dimensions["reference"],
+                      dimensions={"storage": first.dimensions["storage"], "reference": first.dimensions["reference"],
                                   "photometric": first.photometric, "window": first.window,
                                   "modality": first.dimensions["modality"]},
                       frame_keys=tuple(f.ref.key for f in frames), slope=first.slope, intercept=first.intercept)

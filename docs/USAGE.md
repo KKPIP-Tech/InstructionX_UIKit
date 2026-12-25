@@ -5268,3 +5268,18 @@ frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
 用 `cine_points(doc, token)` 读取索引并交给 `FrameNavigator.set_document`，界面需要图像时使用同一来源调用 `read_dicom_frame`。从指针明确指定的帧时间或时间增量向量和延迟构建纳秒时基，缺失或矛盾时仅保留一基帧号。持续时间未知时不以推荐播放速度代替采集时间。
 
 区域序列保存在 `frame.dimensions["regions"]`。通过 `frame.measurement_geometry(anchors)` 取得测量几何。只有顶点外接框完全落在单一二维标定区域且两轴均为厘米时才换算毫米。跨区、方向单位不合、标定不明或重叠时只返回像素域。方向标签和标尺不会将局部标定扩展到整幅影像。
+
+#### 颅颌面体与口扫定位
+
+经典 CT 序列或增强 CT、X-Ray 3D Craniofacial 数据集可以交给 `read_cbct(document, token, fixed=...)`。多组回波或时相必须显式选择。灰度单位不明时保留空单位。斜切只由输入几何定位，不能凭文件名或牙位分组推断配准。
+
+```python
+from InstructionX_UIKit.medical import SpatialMapping
+
+mapping = SpatialMapping(mesh.ref, volume.ref, matrix_mm, revision, confirmed=verified)
+if mapping.accepts(mesh, volume):
+    point = mapping.locate_surface(mesh, volume, hit)
+    mpr.set_position(point["world"])
+```
+
+`matrix_mm` 将来源的毫米世界坐标映射到目标的毫米世界坐标。拾取使用原始局部坐标，模型的比例只应用一次，显示分离位移不会进入量测。用 `map_index` 传递连续索引，`map_world` 传递毫米坐标，反向需显式 `inverse()`。换源、换颌、修订改变或未确认时只允许独立查看。
