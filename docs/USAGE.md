@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、259 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、260 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5355,3 +5355,9 @@ if mapping.accepts(mesh, volume):
 #### 投照片用途及标尺
 
 先以 `info = medical.projection_info(dataset)` 检查投照用途、方向、探测器间距和声明的校准。`read_projection(dataset, token, kind="panoramic")` 装入单帧，`kind` 可省略。只给出探测器尺寸、未知标定或有损时不生成解剖标尺。对于标明几何修正或参照物校准的投照，宿主仍需确认当前量测平面适用。处理用途图像未经宿主验证与转换会抛出 `projection.processing`。
+
+#### DentalFilmGrid 牙片定位网格
+
+用 `DentalFilm(key, frame, teeth=("14",), arch="upper", side="right")` 传入原片和已知牙位。空位传 `frame=None`，全景片设置 `mode="panoramic"`。通过 `grid.set_document(films)` 一次替换所有片位，再用 `select_tooth("14")` 联动牙位图，或用 `set_mode("panoramic")` 切换。片位键不变，拖换的原片携带标定、旋转和牙位。宿主通过 `slots_changed` 接收新排列，自行决定是否保存。
+
+`set_layout(2)` 和 `set_layout(4)` 都显示上下两行。滚轮缩放，中键拖动详情，`set_linked(True)` 同步倍率。测量和局部框均用原片的零基像素坐标，`image_to_view` 与 `view_to_image` 可往返。只有几何和单位可用且宿主确认 `patient_plane=True` 的可信标定才能返回毫米。投照片还需明确患者间距，未校准和有损示例只显示像素。拖换片位不会改变原片引用。

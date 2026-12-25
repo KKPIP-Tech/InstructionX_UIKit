@@ -29,6 +29,7 @@ ENTRIES = {
     "A04": ("SegmentationLayer", "segmentation", "ImageViewport"),
     "A05": ("LandmarkLayer", "landmarks", "ImageViewport"),
     "A06": ("MeasurementReportView", "report", ""),
+    "D04": ("DentalFilmGrid", "dental_grid", ""),
     "X01": ("DicomElementView", "elements", ""),
 }
 

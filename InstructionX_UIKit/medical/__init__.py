@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "DentalFilmGrid": "dental_grid",
     "MeasurementReportView": "report_view",
     "LandmarkLayer": "landmark_layer",
     "LandmarkReview": "landmark_layer",
@@ -324,4 +325,12 @@ from .dicom import (
 
 __all__ += [
     "Projection", "projection_info", "read_projection",
+]
+
+from .films import (
+    DentalFilm,
+)
+
+__all__ += [
+    "DentalFilm",
 ]

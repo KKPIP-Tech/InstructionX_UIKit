@@ -475,8 +475,11 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             self.sample = next((s for s in self.samples if s and s["path"].is_file()), self.samples[0])
             self.pending_example = bool(sample)
             if sample:
-                source = QHBoxLayout()
+                from PySide6.QtWidgets import QGridLayout
+                source = self.source_row = QGridLayout()
                 source.setSpacing(T("layout.inline.gap"))
+                self.compact_source = True
+                source.setColumnStretch(1, 1)
                 if len(self.samples) > 1:
                     from InstructionX_UIKit.components import ComboBox
                     self.picker = ComboBox(parent=self)
@@ -484,20 +487,31 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                     self.picker.addItems([item["title"] for item in self.samples])
                     self.picker.setCurrentIndex(self.samples.index(self.sample))
                     self.picker.currentIndexChanged.connect(self.select_sample)
-                    source.addWidget(self.picker)
+                    source.addWidget(self.picker, 0, 0)
                 caption = self.caption = QLabel(self.sample["caption"], self)
                 caption.setWordWrap(True)
                 caption.setTextFormat(Qt.PlainText)
                 caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
                 set_font(caption, "sm")
                 set_property(caption, "role", "secondary")
-                source.addWidget(caption, 1)
-                for text, handle in (("下载页", self.visit), ("读取示例", self.example)):
+                source.addWidget(caption, 1, 0, 1, 4)
+                for col, text, handle in ((2, "下载页", self.visit), (3, "读取示例", self.example)):
                     button = Button(text, parent=self)
                     button.clicked.connect(handle)
-                    source.addWidget(button)
+                    source.addWidget(button, 0, col)
                 body.addLayout(source)
             self.resize(940, 564)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            narrow = event.size().width() < T("breakpoint.md")
+            if hasattr(self, "source_row") and narrow != self.compact_source:
+                self.compact_source = narrow
+                self.source_row.removeWidget(self.caption)
+                if narrow:
+                    self.source_row.addWidget(self.caption, 1, 0, 1, 4)
+                else:
+                    self.source_row.addWidget(self.caption, 0, 1)
 
         def select_sample(self, index):
             if 0 <= index < len(self.samples):
@@ -3293,3 +3307,127 @@ def medical_report(parent=None, *, root=None):
                   hint="可从下载页获取 T2、SEG 和 SR。目录及校验方法见第三方说明。")
     return _file_example(parent, Panel, load, Panel.apply, directory=True,
                          prompt="选择报告目录", sample=source)
+
+
+def medical_dental_grid(parent=None, *, root=None):
+    """浏览口内片与全景片的网格，在右侧查看原图，旋转、镜像和测量像素间隔。
+
+    单击切换，拖动换位，滚轮缩放，中键平移。选区工具显示论文原始框。按 R 旋转、H 镜像、0 适配、Esc 清除。
+
+    口内片取自不同记录，牙位和局部框分别来自表格及标注，不能按序互认。全景片独立展示。示例不授予患者标尺。
+    """
+    from hashlib import sha256
+    from io import BytesIO
+    import json
+    from pathlib import Path
+    from zipfile import ZipFile
+    from InstructionX_UIKit.medical import (
+        DentalFilm, DentalFilmGrid, SourceSet, read_photo, read_dicom, read_projection, projection_info,
+    )
+
+    home = (Path.cwd() if root is None else Path(root)).resolve()
+    pan = home / "data/medical/panoramic/15487430"
+    originals = {
+        "v60.png": "25b4aa654c758a7e72697e7d3175d71e76a726f304249577038f031bc561cf1d",
+        "114.jpg": "96785274c22b134cd13c3e5979892da4cf971f14027fe69a164f38c1ed8c1eac",
+        "743.jpg": "ef3faacd87aed808a662a9f5a84a4a912b29bee84fc7fba59958b3768e8c0cd6",
+        "1323.jpg": "c32b6104fbc8ef5fc6cecb5488fda3857de892d4b29e2d837978af28c3776ad8",
+    }
+
+    def panoramic(cancel):
+        cancel.check()
+        return SourceSet.local(pan)
+
+    def wide(source, token, cancel):
+        output = []
+        for n, (name, digest) in enumerate(originals.items(), 1):
+            if name not in source.names:
+                continue
+            if source.size(name) > 3 << 20:
+                raise ValueError("source")
+            data = source.read(name, cancel=cancel)
+            if sha256(data).hexdigest() != digest:
+                raise ValueError("checksum")
+            frame = read_photo(SourceSet({"image": data}), token, key=name, cancel=cancel)
+            output.append(DentalFilm(f"P{n}", frame, mode="panoramic", title=f"{name}"))
+        return output
+
+    def intraoral(source, token, cancel):
+        table = {key: (arch.lower(), side.lower(), teeth)
+                 for key, arch, side, teeth in _denpar_records(source, cancel)}
+        order = ((503, 971, 71, 601, 27, 249, 239, 237), (500, 501, 945, 936, 779, 70, 391, 1286),
+                 (972, 957, 895, 894, 837, 825, 744, 644), (504, 814, 554, 506, 494, 464, 43, 424))
+        output = []
+        with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
+            paths = {Path(n).stem: n for n in archive.namelist() if "/Images/" in n and n.endswith(".jpg")}
+            for offset in range(0, 8, 2):
+                for group in order:
+                    for i in group[offset:offset+2]:
+                        cancel.check()
+                        key = str(i)
+                        name = paths[key]
+                        arch, side, teeth = table[key]
+                        frame = read_photo(SourceSet({"image": archive.read(name)}), token, key=key, cancel=cancel)
+                        annotation = name.replace("Images", "Key Points Annotations")[:-3]+"json"
+                        record = json.loads(archive.read(annotation))
+                        height, width = frame.pixels.shape[:2]
+                        regions = [(a, b, c-a, d-b) for a, b, c, d in record.get("bboxes", ())
+                                   if 0 <= a < c <= width and 0 <= b < d <= height]
+                        if record["Image_id"] != key+".jpg":
+                            raise ValueError("identity")
+                        output.append(DentalFilm(f"{len(output)+1:02}", frame, teeth,
+                                                 arch=arch, side=side, regions=regions))
+        return output
+
+    def load(source, token, cancel):
+        if token.source_id == "denpar":
+            items = intraoral(source, token, cancel)
+            if (pan/"v60.png").is_file():
+                from InstructionX_UIKit.medical import SourceToken
+                items += wide(panoramic(cancel), SourceToken("panoramic", token.epoch), cancel)
+            return items, 0
+        if token.source_id == "panoramic":
+            return wide(source, token, cancel), 0
+        items, rejected = [], 0
+        budget = 384 << 20
+        for name in sorted(source.names):
+            cancel.check()
+            if not name.lower().endswith((".dcm", ".dicom")):
+                continue
+            doc = read_dicom(source, name=name, cancel=cancel)
+            info = projection_info(doc)
+            if not info or not info.displayable:
+                rejected += 1
+                continue
+            budget -= 8*doc.number(0x00280010, 0)*doc.number(0x00280011, 0)
+            if budget < 0 or len(items) >= 256:
+                raise ValueError("limit")
+            frame = read_projection(doc, token, cancel=cancel)
+            mode = "panoramic" if info.kind == "panoramic" else "intraoral"
+            items.append(DentalFilm(f"{len(items)+1:02}", frame, mode=mode))
+        return items, rejected
+
+    def apply(view, data):
+        if not data:
+            view.clear()
+            return
+        items, rejected = data
+        view.set_document(items)
+        if rejected:
+            return f"已载入 {len(items)} 张，另有 {rejected} 张为处理用途或不支持的类型。"
+        if not items:
+            return "未发现可用的投照片。"
+        if items[0].frame.ref.token.source_id == "manual":
+            return "自选数据未核对适用的测量平面，仅显示像素间隔。"
+        return f"共 {len(items)} 张独立样本，不代表同一患者。滚轮放大，中键平移。"
+
+    both = (pan/"v60.png").is_file()
+    source = _denpar(root)
+    if both:
+        source["caption"] = "Rasnayaka 等，DenPAR (2025)  ·  Mureșanu 等，全景片 (2024)  ·  CC BY 4.0"
+    wide_sample = dict(title="全景片原图", key="panoramic", path=pan/"v60.png", load=panoramic,
+                       caption="Mureșanu 等，Diagnostics (2024)  ·  Zenodo 15487430  ·  CC BY 4.0",
+                       url="https://zenodo.org/records/15487430",
+                       hint="原片置于 data/medical/panoramic/15487430/。详见第三方来源。")
+    return _file_example(parent, DentalFilmGrid, load, apply, directory=True, prompt="选择投照片目录",
+                         sample=(dict(source, title="口内片与全景片" if both else "口内片"), wide_sample))

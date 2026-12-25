@@ -202,6 +202,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 | T2 Weighted Axial Segmentations | [SEG](https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage?SeriesInstanceUID=1.2.276.0.7230010.3.1.3.1426846371.15788.1513205142.615) |
 | T2 Weighted Axial Measurements | [SR](https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage?SeriesInstanceUID=1.2.276.0.7230010.3.1.3.3166326398.17376.1513205143.350) |
 
+### 牙科全景片
+
+- **论文**　Mureșanu S, Hedeșiu M, Iacob L, Eftimie R, Olariu E, Dinu C, Jacobs R, Team Project Group. [Diagnostics 14(20), 2336 (2024)](https://doi.org/10.3390/diagnostics14202336)。
+- **原始数据**　[Zenodo 15487430](https://zenodo.org/records/15487430)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。从 `panoramic_radiography_yolo_dataset_14_classes.zip`（发布方 MD5 `18d5acaea021f4f3b05b76e9a27fbd42`）提取 `test/images/v60.png`、`train/images/114.jpg`、`train/images/743.jpg`、`train/images/1323.jpg`，保留文件名放到 `data/medical/panoramic/15487430/`，无需重采样。Demo 按文件验证 SHA-256。原片宽度 2386 至 2775 像素，旋转、镜像、缩放仅影响显示。
+- **使用边界**　牙片定位网格的全景模式。各张片独立，未与 DenPAR 口内片建立受试者映射。无患者平面校准或原始牙位关联，仅读取图像并使用像素间隔。仓库和安装包均不分发原片或标注。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
