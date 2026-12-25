@@ -221,11 +221,23 @@ class SignalWindow:
 
     blocks: tuple[SignalBlock, ...]
     events: tuple[tuple[int, str], ...] = ()
+    extent: tuple[int, int] | None = None
+    gaps: tuple[tuple[int, int, str], ...] = ()
 
     def __post_init__(self):
         blocks = tuple(self.blocks)
         if not blocks or any(b.token != blocks[0].token for b in blocks):
             raise ValueError("sample.source")
+        if self.extent is not None:
+            a, b = self.extent
+            if (type(a) is not int or type(b) is not int or a >= b
+                    or any(part.first_ns < a or part.end_ns > b+1 for part in blocks)):
+                raise ValueError("sample.extent")
+            object.__setattr__(self, "extent", (a, b))
+        gaps = tuple((int(a), int(b), str(reason)) for a, b, reason in self.gaps)
+        if any(a >= b or not reason for a, b, reason in gaps):
+            raise ValueError("sample.gaps")
+        object.__setattr__(self, "gaps", gaps)
         object.__setattr__(self, "blocks", blocks)
         object.__setattr__(self, "events", tuple((int(stamp), str(text)) for stamp, text in self.events))
 
@@ -235,11 +247,11 @@ class SignalWindow:
 
     @property
     def start_ns(self):
-        return min(b.first_ns for b in self.blocks)
+        return self.extent[0] if self.extent else min(b.first_ns for b in self.blocks)
 
     @property
     def end_ns(self):
-        return max(b.end_ns for b in self.blocks)
+        return self.extent[1] if self.extent else max(b.end_ns for b in self.blocks)
 
 
 def frozen(value):
