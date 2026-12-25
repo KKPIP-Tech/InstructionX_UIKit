@@ -5668,3 +5668,17 @@ view.set_document(project.meshes, poses=project.poses, registered=project.regist
 ```
 
 `access` 为绑定 `mesh` 第 1 版的 `DeviceAccess`。`ref` 为宿主建立的 `DocumentRef`，其 `parser` 和 `mapping` 分别来自获准插件标识和映射修订。每次 `mesh` 请求向适配器提供来源、对象、修订、分区、资源范围和剩余容量。适配器只交付同源 `Mesh`。含单位时要求 `geometry` 权限，未标定工程只能按模型坐标查看。申请其他版本请重新探测，替换视口前由宿主校验来源代次。
+
+#### 用设备映射恢复原始波形
+
+模型为 `signals` 第 1 版。宿主传入采样率、通道、增益、零位、单位和时间锚点。`SampleField(channel, offset, dtype, quality_offset, quality_dtype)` 用字节偏移和带显式端序的数字类型描述样本位置。可选质量字段应已由适配器映射到规范质量位。读取器处理授权包的拆包、解压和设备码转换，仅返回所请求记录的字节。
+
+```python
+layout = PacketLayout(stride, fields, rate, ref.mapping)
+packet = read_signal_packet(access, ref, layout, count=count, first_seq=start,
+                            first_ns=timestamp, segment=segment, cancel=cancel)
+wave.set_document(packet.block)
+byte_range = packet.location(channel_key, sequence)
+```
+
+异频与时钟断点分开读取。`location` 返回解包后记录内的字节范围。可直接将 `block` 用于同一组件的实时入口。物理标定要求已授权和验证的 `probe` 能力。质量无效的样本不产生读数，拒绝字段重叠、精度丢失、长度错误及映射修订不符。
