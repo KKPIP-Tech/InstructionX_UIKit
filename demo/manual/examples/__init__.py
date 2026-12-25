@@ -135,6 +135,8 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._denpar_bytes).rstrip()
         if self.build.__module__ == medical.__name__ and "_denpar" in code:
             code += "\n\n\n" + getsource(medical._denpar).rstrip()
+        if self.build.__module__ == medical.__name__ and "_lab_snapshot" in code:
+            code += "\n\n\n" + getsource(medical._lab_snapshot).rstrip()
         if self.build.__module__ == medical.__name__ and "_mimic" in code:
             code += "\n\n\n" + getsource(medical._mimic).rstrip()
         if self.build.__module__ == medical.__name__ and "_hospital_rows" in code:

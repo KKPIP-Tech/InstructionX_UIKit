@@ -536,3 +536,21 @@ NOTES["ClinicalValueEdit"] = {
     "value_submitted": "用户确认后发出的完整编辑结果，由宿主决定后续保存。",
     "edit_cancelled": "取消编辑后发出恢复的快照。",
 }
+
+NOTES["ResultCellDelegate"] = {
+    **VIEW,
+    "cell_activated": "按当前模型索引发出稳定行键、列键、结果原文、状态与来源修订。",
+    "activate": "显式激活当前表格中的一个索引，触发前核验模型与委托归属。",
+}
+
+NOTES["ResultTableModel"] = {
+    **VIEW,
+    "set_columns": "设置列键与标题。调换表头的可视位置不会改写字段映射。",
+    "set_document": "安装同源完整快照行，重复键、来源不符或超出容量时拒绝切换。",
+    "index_for": "按稳定行键和列键查询当前索引，不存在时返回空索引。",
+    "sort": "按字段原文排序，保留当前行键和持久索引。不会计算数值排名。",
+    "set_disconnected": "将单行或所有行标识为失联，等待宿主恢复。",
+    "status": "取得稳定行键对应的状态、显示修订和等待版本。",
+    "apply_event": "只接受匹配源代次的更新。增量跳号时清除可用状态并请求补齐。",
+    "snapshot_requested": "报告需要补齐的行键、当前引用和目标修订。",
+}

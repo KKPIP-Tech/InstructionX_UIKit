@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、263 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、264 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5456,3 +5456,25 @@ submit(DisplayEvent(DocumentRef(token, key, revision),
 数值与定性原文由业务层维护。组件默认没有单位、比较符、候选词、医学阈值或精度限制。宿主用 `configure(mode="number", comparators=operators, units=units, precision=digits, locale=locale)` 传入规则，再用 `set_value(text, comparator=op, unit=unit)` 设置撤销基线。定性输入使用 `configure(mode="text", terms=terms)`，允许自由文本。配置更新会清空旧值。
 
 `value()` 返回原始 `raw`、去除输入前缀的 `body`、比较符、单位、精度、状态以及可用的 `Decimal` 或定性文本。数字模式只识别指定地区的小数点，保留尾零。比较符既可从菜单选择，也可粘贴在数字前。冲突、未完成、精度超出或输入法组词中不提交，空值不补零。修改、确认和撤销分别发出 `value_edited`、`value_submitted`、`edit_cancelled`。Enter 对应 `accept_edit()`，Esc 对应 `cancel_edit()`。`set_read_only(True)` 禁止更改，`set_texts` 可替换文案。单位切换只改变选择，数值转换和保存由宿主决定。Demo 从 [MIMIC-IV 公开演示表](../THIRD-PARTY.md) 读取分离片段。
+
+#### 检验值表格委托 ResultCellDelegate
+
+将委托挂到已有 `DataGrid`。可采用下方只读模型，或提供实现相同数据角色的自有表模型。数据按稳定行键及来源修订更新，表头拖动、排序与滚动不影响字段身份。
+
+```python
+from InstructionX_UIKit.components import DataGrid
+from InstructionX_UIKit.medical import ResultCellDelegate, ResultTableModel
+
+grid = DataGrid(parent=parent)
+model = ResultTableModel(grid)
+model.set_columns(columns)
+grid.set_model(model)
+delegate = ResultCellDelegate(grid)
+delegate.cell_activated.connect(on_result)
+model.snapshot_requested.connect(request_snapshot)
+model.set_document(token, events)
+```
+
+`columns` 为键、标题的有序对。可用键 `name code value unit flag status source stamp`。每行一条 `DisplayEvent`，所有显示字段传原始字符串或空值，不隐式格式化数字；可选 `tone` 接受 `plain accent caution critical muted`，由宿主指定外观。颜色和旗标独立，组件不推断异常。失效时隐藏旧结果、单位和旗标。完整原文可从模型的显示角色、辅助角色与提示读取。
+
+`model.apply_event(event)` 接受同源增量或全量。增量跳号时发 `snapshot_requested`，在补齐之前不应用更多增量。`set_disconnected(key)` 标记失联，`status(key)` 返回状态和等待版本。多条截止时间共用一个定时器。`index_for(row_key, column_key)` 返回当前模型索引。点击、回车或空格触发 `cell_activated`。自有模型可在单元格 `Qt.UserRole` 提供事件、`Qt.UserRole + 1` 提供状态，在水平表头 `Qt.UserRole` 返回列键。构造参数可替换上述角色。宿主的显示、复制和无障碍角色必须使用相同的授权与失效规则。
