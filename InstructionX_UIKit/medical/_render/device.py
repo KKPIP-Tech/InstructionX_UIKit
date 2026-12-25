@@ -43,11 +43,15 @@ class Resources:
     """窗口销毁回调只保留设备资源，不反向捕获控件。"""
 
     def __init__(self):
+        self.group = None
         self.vertex = self.indices = self.texture = self.sampler = self.uniform = None
         self.bindings = self.pipeline = self.uploaded = self.key = None
         self.upload_count = self.upload_bytes = self.resident_bytes = 0
 
     def release(self):
+        if self.group is not None:
+            self.group.release()
+            self.group = None
         for name in ("pipeline", "bindings", "texture", "sampler", "vertex", "indices", "uniform"):
             item = getattr(self, name)
             if item is not None and isValid(item):
@@ -228,6 +232,19 @@ class Resources:
         self.upload_bytes += transferred
 
     def prepare(self, device, target, layer):
+        if getattr(layer, "multi_mesh", False):
+            from .mesh_device import MeshResources
+            key = ("parts", device, target.sampleCount())
+            if self.key != key:
+                self.release()
+                self.group = MeshResources(device, target.sampleCount())
+                self.key = key
+            before = self.group.upload_count, self.group.upload_bytes
+            batch = self.group.prepare(target, layer)
+            self.upload_count += self.group.upload_count-before[0]
+            self.upload_bytes += self.group.upload_bytes-before[1]
+            self.resident_bytes = self.group.resident_bytes
+            return batch
         created = self.setup(device, target, layer)
         batch = device.nextResourceUpdateBatch()
         try:
@@ -244,6 +261,9 @@ class Resources:
             raise
 
     def draw(self, cb, size):
+        if self.group is not None:
+            self.group.draw(cb, size)
+            return
         cb.setGraphicsPipeline(self.pipeline)
         cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
         cb.setShaderResources(self.bindings)
@@ -316,7 +336,8 @@ class DeviceSurface(QRhiWidget):
                 batch = None
             else:
                 batch = self.state.prepare(self.rhi(), target, layer)
-            cb.beginPass(target, ink("bg.base"), QRhiDepthStencilClearValue(1., 0), batch)
+            cb.beginPass(target, ink(getattr(layer, "background", "bg.base")),
+                         QRhiDepthStencilClearValue(1., 0), batch)
             try:
                 if layer is not None:
                     self.state.draw(cb, size)
