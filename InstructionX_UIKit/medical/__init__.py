@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "MeasurementReportView": "report_view",
     "LandmarkLayer": "landmark_layer",
     "LandmarkReview": "landmark_layer",
     "SegmentationLayer": "segmentation",

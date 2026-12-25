@@ -3113,3 +3113,132 @@ def medical_landmarks(parent=None, *, root=None):
 
     return _file_example(parent, Panel, load, Panel.install, directory=True,
                          prompt="选择双体目录", sample=_mesoscale(root))
+
+
+def medical_report(parent=None, *, root=None):
+    """浏览一份结构化报告，检查原始数值、单位、跟踪标识和逐帧分割。
+
+    选择测量组的数值，切换不同源帧，点击定位按钮把目标引用传给宿主。手册默认预览分割面积最大的对应层。
+
+    仅打开本机已授权的单份报告目录。损坏、缺失或无法定位的引用不使用相似图像补齐。
+    """
+    from hashlib import sha256
+    from pathlib import Path
+    import numpy as np
+    from PySide6.QtWidgets import QWidget, QStackedLayout, QVBoxLayout
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.theme import T
+    from InstructionX_UIKit.medical import (
+        ImageViewport, MeasurementReportView, ReportReferences, SourceSet,
+        read_dicom, read_sr, read_seg, read_dicom_frame,
+    )
+
+    base = Path.cwd() if root is None else Path(root)
+    folder = base / "data/medical/qin/mr-t2"
+
+    def sample(cancel):
+        files = SourceSet.local(folder)
+        verified = {}
+        for name in files.names:
+            if name.lower().endswith(".dcm"):
+                cancel.check()
+                if files.size(name) > 4 << 20 or len(verified) >= 36:
+                    raise ValueError("source")
+                verified[name] = files.read(name, cancel=cancel)
+        digest = sha256(b"".join(sorted(sha256(b).digest() for b in verified.values())))
+        if digest.hexdigest() != "24d327d0dcd6c23fd9de59e21213e60333cdd51a38a25a0fc4ea92206a71b8d5":
+            raise ValueError("checksum")
+        return SourceSet(verified)
+
+    def load(source, token, cancel):
+        reports, frames, segments = [], [], []
+        budget = 256 << 20
+        for name in source.names:
+            cancel.check()
+            if not name.lower().endswith((".dcm", ".dicom", ".sr")):
+                continue
+            doc = read_dicom(source, name=name, cancel=cancel)
+            modality = doc.value(0x00080060)
+            if modality == "SR":
+                reports.append(read_sr(doc, token, cancel=cancel))
+            elif modality == "SEG" or 0x7FE00010 in doc.elements:
+                n = doc.number(0x00280008, 1, integer=True)
+                w = doc.number(0x00280011, 0, integer=True)
+                h = doc.number(0x00280010, 0, integer=True)
+                budget -= 4*w*h*n
+                if min(w, h, n) < 1 or budget < 0 or n > 4096:
+                    raise ValueError("limit")
+                if modality == "SEG":
+                    segments.append(read_seg(doc, token, cancel=cancel))
+                else:
+                    for i in range(n):
+                        frames.append(read_dicom_frame(doc, token, index=i, cancel=cancel))
+        if len(reports) != 1:
+            raise ValueError("report")
+        r, index = reports[0], ReportReferences(frames, segments)
+        keys = [p for group in r.groups for p in r.children(group) if r.items[p].kind == "NUM"]
+        selected = keys[-1] if keys else (1,)
+        positions = {}
+        if token.source_id == "qin-t2":
+            layers = {s.number: s.layer for s in segments[0].frames}
+            for group in r.groups:
+                cancel.check()
+                locations = index.locations(r, group)
+                positions[group] = max(range(len(locations)), key=lambda i: np.count_nonzero(
+                    locations[i].mask.grid.voxels[layers[locations[i].number]]))
+        return r, index, selected, positions
+
+    class Panel(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.stack = QStackedLayout(self)
+            self.report = MeasurementReportView(self)
+            self.stack.addWidget(self.report)
+            self.full = QWidget(self)
+            body = QVBoxLayout(self.full)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            self.back = Button("返回测量报告", parent=self.full)
+            body.addWidget(self.back)
+            self.image = ImageViewport(self.full)
+            body.addWidget(self.image, 1)
+            self.stack.addWidget(self.full)
+            self.back.clicked.connect(self.restore)
+            self.report.reference_activated.connect(self.locate)
+            self.report.selection_changed.connect(self.highlight)
+            self.data = None
+
+        def restore(self):
+            self.stack.setCurrentIndex(0)
+            self.image.clear()
+
+        def locate(self, event):
+            current = self.report.location
+            if current and event["target"] == current.frame.ref:
+                title = f'原始分割帧 {current.number}' if current.number else "源图像"
+                self.image.set_document(current.frame, title=title)
+                self.stack.setCurrentIndex(1)
+
+        def highlight(self, event):
+            doc, _, _, positions = self.data
+            group = doc.group_of(event["path"])
+            if group in positions and self.report.location_count > positions[group]:
+                self.report.set_location(positions[group])
+
+        def apply(self, data):
+            self.restore()
+            self.data = data
+            if not data:
+                self.report.clear()
+                return
+            report, index, path, positions = data
+            self.report.set_document(report, index, path=path, grouped=True)
+            self.highlight(dict(path=path))
+            return f"{len(report.items)} 个内容项  ·  {len(report.groups)} 个测量组  ·  仅供查看"
+
+    source = dict(key="qin-t2", load=sample, path=folder/"sr-00.dcm",
+                  caption="Fedorov 等，Scientific Data (2018)  ·  TCIA QIN  ·  CC BY 4.0",
+                  url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
+                  hint="可从下载页获取 T2、SEG 和 SR。目录及校验方法见第三方说明。")
+    return _file_example(parent, Panel, load, Panel.apply, directory=True,
+                         prompt="选择报告目录", sample=source)

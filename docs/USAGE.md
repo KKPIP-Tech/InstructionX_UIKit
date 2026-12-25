@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、258 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、259 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5339,3 +5339,7 @@ if mapping.accepts(mesh, volume):
 #### ReportReferences 本地引用范围
 
 构造 `index = medical.ReportReferences(frames, segments)`，仅提交已获准的 `FrameRef` 及 `SegDocument`。`index.locations(report, path)` 返回精确原帧、可选分割和零基中心坐标图形。`segments_for(frame)` 从源帧反查分割，`referring_items(report, ref, segment=number)` 返回显式引用路径。源帧缺失、分割无逐帧绑定、空间不一致或引用悬空均通过 `MedicalError.code` 反馈，禁止找名称相近的替代对象。
+
+#### MeasurementReportView 结构化测量视图
+
+`view.set_document(report, index, path=path, grouped=True)` 定位测量组。`select(path)` 或键盘在树中选择。`location_count`、`set_location(i)` 和 `location` 对应零基预览位置。内容树始终只读，双击条目、回车或点击定位按钮发出 `reference_activated`，只传稳定引用、范围、跟踪标识和图形。由宿主处理路由。`set_references(None)` 立即撤下影像和分割，保留数值、编码、单位及无法定位的原因。异步换源后用 `set_references(index, expected=ref)` 拦截迟到索引。

@@ -191,6 +191,17 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **视频**　可将原文件 `VIDEO_1_100_MICRON_MRI_ACQUIRED_FA25_AXIAL.mp4` 放入 `data/medical/edlow/v2/`。文件大小 146,587,234 字节，发布方 MD5 为 `c9f73fc7426f617ca3cb4a59c4c00215`。在仓库根目录运行 `uv run --no-sync python tools/prepare_medical_movie.py`，预留约 3.63 GB。开发工具用 [Qt Multimedia 的开源版本](https://doc.qt.io/qt-6.11/qtmultimedia-index.html#licenses-and-attributions) 校验并解码本地无声原片，仅对色度中性的已核验画面保存原始 1760 × 1760 亮度平面及逐帧摘要，存入同级 `.preview/`。平台解码器不可用或输出不一致时停止，未使用网络流。
 - **显示限制**　视频为 15 帧每秒的 1170 帧轴位浏览动画，播放时间不表示生理时间。视频经过有损编码，画面未授予空间标定、信号定量或物理测量。原研究的 100 微米分辨率只描述原始扫描。
 
+### QIN 前列腺多参数磁共振与结构化测量
+
+- **论文和数据**　Fedorov、Schwier、Clunie、Herz、Pieper、Kikinis、Tempany 与 Fennessy，[Scientific Data 5, 180281 (2018)](https://www.nature.com/articles/sdata2018281)。[TCIA 数据 DOI](https://doi.org/10.7937/K9/TCIA.2018.MR1CKGND) 和 [下载页](https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/)，以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供。
+- **本地预览**　从 TCIA 取得下列三个系列，分别解压至临时目录以防同名文件覆盖。仅将其中 DICOM 文件复制到 `data/medical/qin/mr-t2/`，报告命名为 `sr-00.dcm`，分割为 `seg-00.dcm`，原图使用 `mr-00.dcm` 至 `mr-33.dcm`。对 36 个原件分别计算 SHA-256，将二进制摘要排序、拼接后再次计算 SHA-256，结果为 `24d327d0dcd6c23fd9de59e21213e60333cdd51a38a25a0fc4ea92206a71b8d5`。仅选取一个检查的配套子集，不改写原始对象。手册按分割像素数选择初始预览层。仓库与发行包不附数据。
+
+| 资源 | TCIA 原始系列下载 |
+|---|---|
+| T2 Weighted Axial | [34 张轴位 MR](https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage?SeriesInstanceUID=1.3.6.1.4.1.14519.5.2.1.3671.4754.124813816937601110554342446480) |
+| T2 Weighted Axial Segmentations | [SEG](https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage?SeriesInstanceUID=1.2.276.0.7230010.3.1.3.1426846371.15788.1513205142.615) |
+| T2 Weighted Axial Measurements | [SR](https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage?SeriesInstanceUID=1.2.276.0.7230010.3.1.3.3166326398.17376.1513205143.350) |
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定
