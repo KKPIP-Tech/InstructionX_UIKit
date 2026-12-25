@@ -220,6 +220,12 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **实测位置**　Gramann K, Hohlefeld FU, Gehrke L, Klug M. [Human cortical dynamics during full-body heading changes](https://doi.org/10.1038/s41598-021-97749-8)，*Scientific Reports* 11, 18186 (2021)。[OpenNeuro ds004460 v1.1.0](https://openneuro.org/datasets/ds004460/versions/1.1.0)，CC0。将 `sub-01_ses-body_electrodes.tsv` 和 `sub-01_ses-body_coordsystem.json` 放入 `data/medical/openneuro/ds004460/1.1.0/sub-01/ses-body/eeg/`。Demo 按原始 ALS 坐标将 128 个头皮点投影到单位圆，不含颈部点，不配用其他实验的读数。
 - **用途**　来自两项独立研究，均由使用者自行下载。各文件校验 SHA-256。可选的接触状态动画由 Demo 独立生成，仅演示界面交互。UIKit、仓库和安装包均不提供这些数据。
 
+### 设备数值单元的 BIDMC 记录
+
+- **论文**　Pimentel M.A.F. 等，[Towards a Robust Estimation of Respiratory Rate from Pulse Oximeters](https://doi.org/10.1109/TBME.2016.2613124)，*IEEE Transactions on Biomedical Engineering* 64(8), 1914–1923。
+- **数据**　Pimentel M, Johnson A, Charlton P, Clifton D. [BIDMC PPG and Respiration Dataset v1.0.0](https://doi.org/10.13026/C2208R)，PhysioNet。[文件下载](https://physionet.org/content/bidmc/1.0.0/bidmc_csv/#files)，[Open Data Commons Attribution License v1.0](https://physionet.org/content/bidmc/view-license/1.0.0/)。
+- **本地预览**　将 `bidmc_01_Numerics.csv` 放到 `data/medical/bidmc/1.0.0/bidmc_csv/`。校验 SHA-256 `27d43794cf2e7150db10e8bfe61d2bfdb26873a8f1629ffc5fbee5c9a4eb6ef5`。读取 1 Hz 表中 HR、PULSE、RESP、SpO2，保留原文件 NaN 缺口。末两张卡复用同源字段演示冻结与模拟断流，颜色和输入时限由 Demo 设置。仓库与安装包不附记录，未对读数作医学判断。
+
 <a name="7-维护约定"></a>
 
 ## 8. 维护约定

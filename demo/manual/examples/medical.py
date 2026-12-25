@@ -3687,3 +3687,227 @@ def medical_electrodes(parent=None, *, root=None):
     panel.sim.toggled.connect(panel.view.simulation_changed)
     panel.layout().itemAt(1).layout().insertWidget(1, panel.sim)
     return panel
+
+
+def medical_metric(parent=None, *, root=None):
+    """用设备数值单元按秒回放四列公开读数，检查状态、来源和最近一分钟趋势。
+
+    点击任意卡片冻结或恢复它。第一排展示原始记录，第二排末两张复用同一记录，演示冻结和模拟断流。
+
+    用「跳到缺测」观察原始缺口。示例的颜色、单位映射和输入时限由 Demo 提供，不生成测量值或医学判断。
+    """
+    import csv
+    import io
+    from hashlib import sha256
+    from pathlib import Path
+    from time import monotonic_ns
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QScrollArea, QLabel
+    from InstructionX_UIKit.components import Button
+    from InstructionX_UIKit.medical import DisplayEvent, DocumentRef, MetricTile, SourceSet
+    from InstructionX_UIKit.theme import T, set_font
+
+    base = (Path.cwd() if root is None else Path(root)).resolve()
+    folder = "data/medical/bidmc/1.0.0/bidmc_csv"
+    path = base/folder/"bidmc_01_Numerics.csv"
+    # 源字段、标签、显示名、单位、颜色、来源、曲线模式均由示例定义。
+    items = (("HR", "HR", "心率", "bpm", "mint", "ECG", "line"),
+             ("SpO2", "SpO₂", "血氧饱和度", "%", "cyan", "PPG", "step"),
+             ("RESP", "RR", "呼吸频率", "次/分", "amber", "阻抗", "step"),
+             ("PULSE", "PR", "脉率", "bpm", "violet", "PPG", "line"),
+             ("HR", "HR", "冻结示例", "bpm", "cyan", "ECG", "line"),
+             ("PULSE", "PR", "断流模拟", "bpm", "muted", "PPG", "line"))
+
+    def original(cancel):
+        if path.resolve() != path or path.stat().st_size != 7644:
+            raise ValueError
+        raw = SourceSet.local(path).read(cancel=cancel)
+        if sha256(raw).hexdigest() != "27d43794cf2e7150db10e8bfe61d2bfdb26873a8f1629ffc5fbee5c9a4eb6ef5":
+            raise ValueError
+        return SourceSet({path.name:raw})
+
+    sample = dict(key="bidmc", title="监护读数", path=path, directory=folder, name=path.name, load=original,
+                  caption="Pimentel 等，IEEE TBME  ·  PhysioNet BIDMC v1.0.0  ·  ODC-By",
+                  url="https://physionet.org/content/bidmc/1.0.0/bidmc_csv/#files")
+
+    def load(source, token, cancel):
+        if source.size() > 2 << 20:
+            raise ValueError
+        text = source.read(cancel=cancel).decode("utf-8-sig")
+        rows = csv.DictReader(io.StringIO(text), skipinitialspace=True, strict=True)
+        if rows.fieldnames != ["Time [s]", "HR", "PULSE", "RESP", "SpO2"]:
+            raise ValueError
+        values = []
+        for i, row in enumerate(rows):
+            if i % 1024 == 0:
+                cancel.check()
+            if row.get("Time [s]") != str(i) or None in row:
+                raise ValueError
+            result = {}
+            for key in rows.fieldnames[1:]:
+                cell = row[key]
+                if cell == "NaN":
+                    result[key] = None
+                elif cell.isascii() and cell.isdecimal() and len(cell) <= 8:
+                    result[key] = int(cell)
+                else:
+                    raise ValueError
+            values.append(result)
+        if not values:
+            raise ValueError
+        return token, values
+
+    def stamp(i):
+        return f"{i//60:02d}:{i%60:02d}"
+
+    class Monitor(QWidget):
+        def paintEvent(self, event):
+            from PySide6.QtGui import QColor, QPainter
+            with QPainter(self) as painter:
+                painter.fillRect(self.rect(), QColor(T("color.medical.scope")))
+
+    class Grid(QWidget):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.values = []
+            self.columns = 0
+            self.timer = QTimer(self)
+            self.timer.setTimerType(Qt.PreciseTimer)
+            self.timer.setInterval(1000)
+            self.timer.timeout.connect(self.tick)
+            self.time = QLabel(self)
+            set_font(self.time, "md", "semibold")
+            self.skip = Button("跳到缺测", parent=self)
+            self.skip.clicked.connect(self.jump)
+            self.gap = Button("恢复末卡", parent=self)
+            self.gap.clicked.connect(self.toggle_gap)
+            nav = QHBoxLayout()
+            nav.addWidget(self.time, 1)
+            nav.addWidget(self.skip)
+            nav.addWidget(self.gap)
+            body = QVBoxLayout(self)
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(T("layout.inline.gap"))
+            body.addLayout(nav)
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QScrollArea.NoFrame)
+            frame = Monitor(scroll)
+            self.grid = QGridLayout(frame)
+            self.grid.setContentsMargins(*[T("layout.inline.gap")]*4)
+            self.grid.setSpacing(T("layout.inline.gap"))
+            self.tiles = [MetricTile(frame) for _ in items]
+            for tile, row in zip(self.tiles, items):
+                tile.set_accent(row[4])
+                tile.metric_activated.connect(self.toggle)
+                tile.setMinimumHeight(T("space.16")*3)
+            self.arrange()
+            scroll.setWidget(frame)
+            body.addWidget(scroll, 1)
+            self.install(None)
+
+        def arrange(self):
+            columns = 3 if self.width() >= T("breakpoint.md") else 2 if self.width() >= 498 else 1
+            if columns != self.columns:
+                self.columns = columns
+                for i, tile in enumerate(self.tiles):
+                    self.grid.removeWidget(tile)
+                    self.grid.addWidget(tile, i//columns, i%columns)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self.arrange()
+
+        def install(self, data):
+            self.timer.stop()
+            self.skip.setEnabled(False)
+            self.gap.setEnabled(bool(data))
+            self.gap.setText("恢复末卡")
+            self.lost = True
+            self.rev = self.i = 0
+            self.values = []
+            self.time.setText("监护参数")
+            for tile in self.tiles:
+                tile.clear()
+            if data:
+                self.token, self.values = data
+                self.missing = next((i for i,row in enumerate(self.values) if None in row.values()), None)
+                self.skip.setEnabled(self.missing is not None)
+                self.i = min(60, len(self.values)-1)
+                self.restart()
+
+        def restart(self):
+            for j, tile in enumerate(self.tiles):
+                tile.set_source(self.token, str(j))
+            self.push(initial=True)
+            self.tiles[4].freeze()
+            if self.lost:
+                self.tiles[5].disconnect_source()
+            if self.isVisible():
+                self.timer.start()
+
+        def jump(self):
+            if self.missing is not None:
+                self.i = self.missing
+                self.restart()
+
+        def toggle_gap(self):
+            if not self.values:
+                return
+            self.lost = not self.lost
+            self.gap.setText("恢复末卡" if self.lost else "模拟断流")
+            if self.lost:
+                self.tiles[5].disconnect_source()
+            else:
+                self.push()
+
+        def toggle(self, status):
+            card = self.sender()
+            if status["frozen"]:
+                card.follow_latest()
+            elif status["state"] == "valid":
+                card.freeze()
+
+        def tick(self):
+            if not self.values:
+                return
+            self.i += 1
+            if self.i == len(self.values):
+                self.i = 0
+                self.restart()
+            else:
+                self.push()
+
+        def push(self, *, initial=False):
+            i = self.i
+            name = "BIDMC 01" if self.token.source_id == "bidmc" else "本地回放"
+            self.time.setText(f"{name}  ·  {stamp(i)}")
+            self.rev += 1
+            now = monotonic_ns()
+            for j, (key, title, label, unit, _, source, mode) in enumerate(items):
+                if self.lost and j == 5 and not initial:
+                    continue
+                value = self.values[i][key]
+                history = [(n, self.values[n][key]) for n in range(max(0, i-59), i+1)]
+                data = dict(label=title, name=label, value=value, unit=unit, stamp=stamp(i),
+                            source=source, trend=history, mode=mode)
+                event = DisplayEvent(DocumentRef(self.token, str(j), self.rev), data, now,
+                                     now+3000000000, "valid" if value is not None else "missing")
+                self.tiles[j].apply_event(event)
+
+        def hideEvent(self, event):
+            self.timer.stop()
+            super().hideEvent(event)
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            if self.values:
+                self.push()
+                self.timer.start()
+
+    def apply(grid, data):
+        grid.install(data)
+        if data:
+            return f"原始 {len(data[1])} 个时刻  ·  末两卡复用记录演示冻结和断流，可点卡切换冻结。"
+
+    return _file_example(parent, Grid, load, apply, prompt="打开 BIDMC CSV", sample=sample)

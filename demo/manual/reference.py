@@ -176,6 +176,8 @@ def targets(key):
             return medical.DentalFilmGrid, medical.DentalFilm, medical.Projection, medical.read_projection, medical.projection_info
         if key == "medical_electrodes":
             return medical.ElectrodeMap, medical.Electrode, medical.DisplayEvent, medical.DocumentRef, medical.SourceToken
+        if key == "medical_metric":
+            return medical.MetricTile, medical.DisplayEvent, medical.DocumentRef, medical.SourceToken
         if key == "medical_sources":
             return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
         if key in {"medical_ecg", "medical_waveform"}:
