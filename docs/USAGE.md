@@ -5576,3 +5576,30 @@ model.set_document(token, events)
 #### 本地视频帧索引
 
 在读取线程调用 `track = open_video(source, token, key=opaque_id)`，在界面线程调用 `navigator.set_document(track.points)`。来源为 `SourceSet`，仅接受自包含、本地、单视频轨、单位像素宽高比、无旋转或裁剪、非分段的 MP4。源压缩字节保留在索引对象内，受输入上限约束。按实际样本表和合成时间偏移重排，拒绝多编辑、外部引用、缺失样本与时间冲突。时基不可信时显式传 `timed=False`，对外只展示编号。将宿主确认的源帧号作为 `numbers` 传入时，编号跳跃会保留空位。未提供帧号不猜测丢帧。`track.codec` 只说明文件声明，实际解码需核对平台能力。
+
+#### 精确定位视频帧
+
+用已解析的单轨索引构造 `VideoFrameReader(track, parent)`。以下代码在同一界面线程连接已有的导航器和影像视图。
+
+```python
+from InstructionX_UIKit.medical import VideoFrameReader
+
+reader = VideoFrameReader(track, navigator)
+def show_frame(ticket, frame):
+    if navigator.present_frame(ticket, frame.ref):
+        viewport.set_document(frame)
+
+def failed(ticket, code):
+    pending = navigator.state()["pending"]
+    if pending and pending["ticket"] == ticket:
+        navigator.present_frame(ticket, None)
+        navigator.freeze()
+        viewport.clear()
+
+reader.frame_ready.connect(show_frame)
+reader.failed.connect(failed)
+navigator.frame_requested.connect(reader.request)
+navigator.set_document(track.points)
+```
+
+每次读取只保留一个请求，校验平台编解码器及微秒精度的展示时间戳，定位失败不替换为相邻帧。切页调用 `cancel()`，换源先断开自己的连接再 `close()`。Qt Multimedia 通过无路径内存设备仅播放图像，支持能力随平台而异。实际核对过 H.264、MPEG-4 Part 2、Motion JPEG 三种编码的本地样本。颜色用 Qt 的源色彩信息转换为 RGB8，保留来源色彩描述，拒绝 HDR 和方向变换，默认关闭定量用途。解码副本抹去常见用户元数据盒、处理程序和编码器名称，原始文件不变。这不保证去标识，宿主仍须审核输入、画面和系统日志。
