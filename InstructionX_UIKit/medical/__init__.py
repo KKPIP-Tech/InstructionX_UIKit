@@ -300,3 +300,11 @@ from .reports import (
 __all__ += [
     "ReportCode", "ReportItem", "ReportTarget", "MeasurementReport",
 ]
+
+from .references import (
+    ReportReferences, ReportLocation,
+)
+
+__all__ += [
+    "ReportReferences", "ReportLocation",
+]

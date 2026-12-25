@@ -5335,3 +5335,7 @@ if mapping.accepts(mesh, volume):
 调用 `report = medical.read_sr(dataset, token)`，`report.items[(1,)]` 为根，`report.children(path)` 给出子项顺序。读取 `report.groups`、`report.tracking(path)`、`item.value`、`item.unit` 和 `item.targets`。原始数值文本不会被换算或补齐，帧号从 1 开始。`report.unmapped` 列出未映射内容项，`item.original` 保留受控原始数据集，显示或导出时仍由宿主决定允许暴露哪些字段。`resolve(path)` 拒绝悬空或循环引用。
 
 也可传入 `MeasurementReport(ref, items)`，用 `ReportItem`、`ReportCode`、`ReportTarget` 提供结构化节点、编码及目标。读取子集含小端基础文本、增强、综合和三维综合 SR 的常用内容项。模板标识仅用于索引。
+
+#### ReportReferences 本地引用范围
+
+构造 `index = medical.ReportReferences(frames, segments)`，仅提交已获准的 `FrameRef` 及 `SegDocument`。`index.locations(report, path)` 返回精确原帧、可选分割和零基中心坐标图形。`segments_for(frame)` 从源帧反查分割，`referring_items(report, ref, segment=number)` 返回显式引用路径。源帧缺失、分割无逐帧绑定、空间不一致或引用悬空均通过 `MedicalError.code` 反馈，禁止找名称相近的替代对象。

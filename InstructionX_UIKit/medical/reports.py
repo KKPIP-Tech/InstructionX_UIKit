@@ -2,6 +2,7 @@
 """可供宿主构造的测量树。原始编码、数值文本与外部对象范围彼此独立。"""
 
 from dataclasses import dataclass, field
+from math import isfinite
 from types import MappingProxyType
 
 from .models import DocumentRef
@@ -70,6 +71,10 @@ class ReportItem:
                 or any(not isinstance(t, ReportTarget) for t in self.targets)):
             raise MedicalError("report.item")
         object.__setattr__(self, "points", tuple(tuple(p) for p in self.points))
+        if self.points and (self.kind not in ("SCOORD", "SCOORD3D")
+                            or any(len(pt) != (2 if self.kind == "SCOORD" else 3)
+                                   or not all(isfinite(x) for x in pt) for pt in self.points)):
+            raise MedicalError("report.graphic")
 
     @property
     def group(self):
