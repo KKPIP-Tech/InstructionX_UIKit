@@ -5052,7 +5052,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 ### WFDB 与 JSON 信号
 
-`read_wfdb(SourceSet.local(header_path), token, annotations=relative_name)` 从授权目录读取固定采样率的 16 或 212 编码、固定布局的多段头和 MIT 事件。注记文件可省略，附加原文默认不显示。`wfdb_header()` 只浏览头字段。空段保留时间，非零偏移按字节处理，非零通道错位、多频帧和变布局不在此读取器的定量范围。校验失败直接拒收。字段与字节顺序参考 PhysioNet 的[头格式](https://physionet.org/physiotools/wag/header-5.htm)、[信号编码](https://physionet.org/physiotools/wag/signal-5.htm)与[注记说明](https://physionet.org/physiotools/wag/annot-5.htm)。
+`read_wfdb(SourceSet.local(header_path), token, annotations=relative_name)` 读取信号及可选 MIT 事件，附加原文默认不显示。支持 16、61、80、160、24、32、212、310、311。对未覆盖的编码用 `wfdb_header()` 仅浏览头字段。按原始交织帧校验后再处理正向错位，多频信号按原频率返回。固定布局和带零长度布局头的变布局记录保留各段原始增益，变布局按明确信号名和单位对应。缺少整个分段和声明空段分别用 `window.gaps` 中的 `missing_part` 和 `gap` 记录。时间边界用 `window.extent`，未取得的尾段也包含在内。校验失败、截断、未知编码和不明确的通道布局拒收。字段与字节顺序参考 PhysioNet 的[头格式](https://physionet.org/physiotools/wag/header-5.htm)、[信号编码](https://physionet.org/physiotools/wag/signal-5.htm)与[注记说明](https://physionet.org/physiotools/wag/annot-5.htm)。
 
 `read_signal_json(source, token, mapping, records=("series", "rows"))` 在指定路径读取对象数组。顶层为数组可省略 records。映射和 CSV 共用，数字按原始计数保留，缺测、无效码与零分别处理。
 
