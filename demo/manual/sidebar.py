@@ -46,6 +46,7 @@ _ALIASES = {
     "medical_landmarks": ("A05", "残差", "映射", "配准",),
     "medical_report": ("A06", "DICOM SR", "TID 1500", "SEG", "测量组", "源图像", "跟踪标识",),
     "medical_dental_grid": ("D04", "牙位", "口内片", "全景片", "DX", "CR", "投照",),
+    "medical_electrodes": ("W04", "电极", "阻抗", "EEG", "接触质量",),
     "medical_sources": ("PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),

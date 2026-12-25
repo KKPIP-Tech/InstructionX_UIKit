@@ -299,3 +299,18 @@ def frozen(value):
     if isinstance(value, (str, bytes, bool, int, float, type(None))):
         return value
     raise TypeError("field.value")
+
+@dataclass(frozen=True, slots=True)
+class Electrode:
+    """宿主定义的电极键、标签和头顶平面归一化坐标。与波形通道无隐式映射。"""
+
+    key: str
+    label: str
+    x: float
+    y: float
+
+    def __post_init__(self):
+        if (any(not isinstance(v, str) or not v or len(v) > 256 for v in (self.key, self.label))
+                or any(type(v) not in (int, float) or not -1 <= v <= 1 for v in (self.x, self.y))
+                or self.x**2 + self.y**2 > 1.000001):
+            raise ValueError("electrode.position")
