@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "Hl7MessageView": "hl7_view",
     "DicomWebPartsView": "web_parts",
     "BedTile": "bed_tile",
     "ReferenceBand": "reference_band",
