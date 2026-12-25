@@ -1,0 +1,357 @@
+# -*- coding: utf-8 -*-
+"""多通道回放、实时监看和冻结窗口。读数始终来自采样源。"""
+
+from __future__ import annotations
+
+from math import isfinite
+from time import monotonic_ns
+
+from PySide6.QtCore import QTimer, Qt, Signal
+from shiboken6 import isValid
+
+from ._render.controls import ActionView
+from ._signals import SECOND, SignalRing, traces
+from ._wave_scene import WaveScene
+from .models import ClockMap, SignalBlock, SignalWindow, SourceToken
+
+
+class _Input:
+    """可由工作线程持有的入口，销毁后拒收，不调用任何 Qt 绘制接口。"""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.ring = None
+
+    def push(self, block):
+        ring = self.ring
+        return ring.submit(block, self.clock()) if ring is not None else False
+
+    def close(self):
+        old, self.ring = self.ring, None
+        if old is not None:
+            old.close()
+
+
+class WaveformView(WaveScene, ActionView):
+    """多通道生理波形。文件入口与实时入口互斥，构造时不启动设备或定时器。"""
+
+    visible_range_changed = Signal(object)
+    input_changed = Signal(object)
+    sample_selected = Signal(object)
+
+    def __init__(self, parent=None, *, clock=monotonic_ns, backend="auto"):
+        super().__init__(parent, backend=backend)
+        self._input = _Input(clock)
+        self.destroyed.connect(self._input.close)
+        self._clock = clock
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.timeout.connect(self._tick)
+        self._window = self._clock_map = None
+        self._series = {}
+        self._serial = 0
+        self._style = "scroll"
+        self._watch = "file"
+        self._status = "waiting"
+        self._offline = False
+        self._states = {}
+        self._start = 0
+        self._duration = 10 * SECOND
+        self._gain = 1.
+        self._gains = {}
+        self._selected = ()
+        self._source_label = ""
+        self._latency = 150_000_000
+        self._silence = 500_000_000
+        self._playing = None
+        self._rate = 1.
+        self._cursor = self._drag = self._overview = self._track = None
+        self._plots = []
+        self._layer_tool = None
+        self._last_epoch = -1
+        self._notify_key = None
+        self._file_end = None
+        self._positions = {}
+        self._title_key = "wave"
+
+    @property
+    def document(self):
+        return self._window
+
+    @property
+    def visible_range(self):
+        end = self._start + self._duration
+        if self._file_end is not None:
+            end = min(end, self._file_end)
+        return self._start, max(end, self._start + 1)
+
+    @property
+    def input_state(self):
+        return self._status
+
+    @property
+    def viewing_mode(self):
+        return self._watch
+
+    @property
+    def mode(self):
+        return self._style
+
+    @property
+    def gain(self):
+        return self._gain
+
+    def stream_status(self):
+        ring = self._input.ring
+        if ring is None:
+            return {}
+        _, heads, loss = ring.status()
+        return dict(channels=dict(self._states), counters=loss, clock=self._clock_map is not None,
+                    latest={k: head[-1] for k, head in heads.items()})
+
+    def set_source_label(self, label):
+        self._source_label = str(label)
+        self._refresh()
+
+    def _reset(self):
+        self._input.close()
+        self._window = self._playing = self._cursor = self._drag = self._file_end = None
+        self._clock_map = None
+        self._offline = False
+        self._status = "waiting"
+        self._states.clear()
+        self._start = self._serial = 0
+        self._series.clear()
+        self._plots.clear()
+        self._notify_key = None
+        self._timer.stop()
+        if self._layer_tool is not None:
+            self._layer_tool.reset()
+
+    def set_document(self, data: SignalWindow | SignalBlock | None):
+        """切至文件查看。先检查新数据，再释放前一来源。"""
+        if isinstance(data, SignalBlock):
+            data = SignalWindow((data,))
+        if data is not None and not isinstance(data, SignalWindow):
+            raise TypeError("signal")
+        series = traces(data)
+        self._reset()
+        self._watch = "file"
+        self._window, self._series = data, series
+        if data is not None:
+            self._start = data.start_ns
+            self._status = "file"
+        self._changed()
+
+    def clear(self):
+        self.set_document(None)
+
+    def bind_source(self, token: SourceToken, *, clock_map: ClockMap | None = None,
+                    history_seconds=60., capacity=8192, max_bytes=128 << 20,
+                    delayed_ms=150, silent_ms=500):
+        """新代次替换旧输入。返回可从生产线程调用的块接收函数。"""
+        if not isinstance(token, SourceToken) or token.epoch <= self._last_epoch:
+            raise ValueError("epoch")
+        if not 0 < delayed_ms < silent_ms or (clock_map is not None and not isinstance(clock_map, ClockMap)):
+            raise ValueError("clock")
+        ring = SignalRing(token, capacity=capacity, duration_ns=int(history_seconds * SECOND),
+                          max_bytes=max_bytes)
+        self._reset()
+        self._clock_map = clock_map
+        self._input.ring = ring
+        self._last_epoch = token.epoch
+        self._latency, self._silence = round(delayed_ms*1e6), round(silent_ms*1e6)
+        self._watch = "live"
+        self._connected_ns = self._clock()
+        self._sync_timer()
+        self._changed()
+        return self._input.push
+
+    def push_block(self, block: SignalBlock):
+        """生产端只进行有界入队和归属检查，不按样本投递界面事件。"""
+        return self._input.push(block)
+
+    def disconnect_source(self):
+        """明确失联。保留最后画面，重新连接须使用新代次。"""
+        if self._input.ring is not None:
+            self._input.ring.stop()
+            self._offline = True
+            self._tick()
+            self._sync_timer()
+
+    def _check_input(self, now):
+        _, heads, _ = self._input.ring.status()
+        states = {}
+        for key, (_, _, _, arrival, source_time) in heads.items():
+            age = now - (self._clock_map.local(source_time) if self._clock_map else arrival)
+            states[key] = ("offline" if self._offline else "silent" if now-arrival >= self._silence
+                           else "delayed" if age > self._latency else "live")
+        status = next((key for key in ("offline", "silent", "delayed", "live") if key in states.values()),
+                      "offline" if self._offline else "silent" if now-self._connected_ns >= self._silence
+                      else "waiting")
+        if (status, states) != (self._status, self._states):
+            self._status, self._states = status, states
+            self.input_changed.emit(self.stream_status())
+            self._refresh()
+
+    def _take(self, *, follow=True):
+        ring = self._input.ring
+        if ring is None:
+            return
+        if self._serial != ring.status()[0]:
+            self._serial, self._window = ring.snapshot()
+            self._series = traces(self._window)
+        if follow and self._window is not None:
+            self._start = self._window.end_ns - self._duration
+
+    def _tick(self):
+        now = self._clock()
+        ring = self._input.ring
+        if ring is not None:
+            self._check_input(now)
+            if self._watch == "live" and self._serial != ring.status()[0]:
+                self._take()
+                self._changed()
+        elif self._playing is not None and self._window is not None:
+            clock, start = self._playing
+            end = start + round((now-clock) * self._rate)
+            if end >= self._window.end_ns:
+                self._playing = None
+                self._sync_timer()
+                end = self._window.end_ns
+            self._start = end - self._duration
+            self._changed()
+
+    def _sync_timer(self):
+        if self._running() and (self._playing is not None or self._input.ring is not None and not self._offline):
+            if not self._timer.isActive():
+                self._timer.start(12)
+        else:
+            self._timer.stop()
+
+    def on_ui_deactivated(self):
+        super().on_ui_deactivated()
+        if (timer := getattr(self, "_timer", None)) is not None and isValid(timer):
+            timer.stop()
+
+    def on_ui_activated(self):
+        super().on_ui_activated()
+        self._tick()
+        self._sync_timer()
+
+    def _changed(self):
+        self._refresh()
+        window = self._window
+        state = self._watch, self._style, self.visible_range, self._serial
+        if self._notify_key == state:
+            return
+        self._notify_key = state
+        start, stop = self.visible_range
+        positions = {}
+        for key, series in self._series.items():
+            a, b = series.range_indices((start, stop))
+            if a < b:
+                positions[key] = series.sample(a).sequence, series.sample(b-1).sequence
+        self.visible_range_changed.emit(dict(span=(start, stop), samples=positions, mode=self._watch,
+                                             style=self._style, token=window.token if window else None))
+
+    def set_channels(self, keys=()):
+        self._selected = tuple(dict.fromkeys(keys))
+        self._refresh()
+
+    def set_mode(self, style):
+        if style not in ("scroll", "sweep"):
+            raise ValueError("mode")
+        self._style = style
+        self._changed()
+
+    def set_gain(self, value, *, channel=None):
+        if not isfinite(value) or not .01 <= value <= 100:
+            raise ValueError("gain")
+        if channel is None:
+            self._gain = float(value)
+        else:
+            self._gains[channel] = float(value)
+        self._refresh()
+
+    def set_window(self, seconds):
+        if not isfinite(seconds) or not .001 <= seconds <= 86400:
+            raise ValueError("window")
+        self._duration = round(seconds * SECOND)
+        if self._watch == "live":
+            self._take()
+        elif self._window:
+            self._start = self._clamped(self._start)
+        self._changed()
+
+    def _clamped(self, stamp):
+        return max(self._window.start_ns, min(stamp, self._window.end_ns - self._duration))
+
+    def seek(self, stamp_ns):
+        if self._window is None:
+            return
+        self._playing = None
+        self._start = self._clamped(int(stamp_ns))
+        if self._input.ring is not None:
+            self._watch = "review"
+        self._sync_timer()
+        self._changed()
+
+    def play(self, speed=1.):
+        if self._window is None or self._input.ring is not None:
+            return
+        if not isfinite(speed) or not .01 <= speed <= 100:
+            raise ValueError("speed")
+        self._rate = speed
+        self._watch = "file"
+        end = self.visible_range[1]
+        if end >= self._window.end_ns:
+            end = self._window.start_ns
+        self._playing = self._clock(), end
+        self._sync_timer()
+        self._tick()
+
+    def freeze(self):
+        if self._watch == "live":
+            self._take()
+        self._playing = None
+        self._watch = "frozen"
+        self._sync_timer()
+        self._changed()
+
+    def follow_latest(self):
+        self._playing = None
+        self._watch = "live" if self._input.ring is not None else "file"
+        if self._watch == "live":
+            self._take()
+        elif self._window:
+            self._start = self._clamped(self._window.end_ns)
+        if self._layer_tool is not None:
+            self._layer_tool.reset()
+        self._sync_timer()
+        self._changed()
+
+    def sample_at(self, channel, time_ns):
+        data = self._series.get(channel)
+        return data.sample_at(time_ns) if data is not None else None
+
+    def _action(self, key):
+        if key in ("scroll", "sweep"):
+            self.set_mode(key)
+        elif key == "freeze":
+            if self._watch in ("frozen", "review"):
+                self.follow_latest()
+            else:
+                self.freeze()
+        elif key == "play":
+            if self._input.ring is not None:
+                self.follow_latest()
+            elif self._playing is None:
+                self.play(self._rate)
+            else:
+                self.freeze()
+        elif key == "window":
+            choices = [(v, self._text("window", seconds=v)) for v in (.5, 1, 2.5, 5, 10, 20, 30, 60)]
+            self._choice(key, choices, self._duration / SECOND, self.set_window)
+        elif key == "gain":
+            self._choice(key, [(v, f"{v:g} ×") for v in (.25, .5, 1, 2, 4, 8)], self._gain, self.set_gain)

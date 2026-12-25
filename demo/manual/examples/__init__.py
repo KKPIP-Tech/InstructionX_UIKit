@@ -102,6 +102,8 @@ class Lesson:
         if include_airport:
             from ...instruments.airport_provider import airport_source
             code += "\n\n\n" + airport_source()
+        if self.build.__module__ == medical.__name__ and "_local_record(" in code:
+            code += "\n\n\n" + getsource(medical._local_record).rstrip()
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"

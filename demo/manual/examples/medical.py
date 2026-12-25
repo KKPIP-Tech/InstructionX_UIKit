@@ -170,3 +170,49 @@ def medical_sources(parent=None, *, root=None):
             })
 
     return Preview(parent, root=root)
+
+
+def _local_record(root=None):
+    """仅允许经 PhysioNet 摘要核对的完整文件对，不拆分或分发原始记录。"""
+    from hashlib import sha256
+    from pathlib import Path
+    import numpy as np
+    from InstructionX_UIKit.medical import Channel, SignalBlock, SourceToken
+
+    base = Path.cwd() if root is None else Path(root)
+    directory = base / "data/medical/ptb-xl/1.0.3"
+
+    def read(suffix, size, digest):
+        with (directory / ("00001_hr." + suffix)).open("rb") as stream:
+            data = stream.read(size+1)
+        if len(data) != size or sha256(data).hexdigest() != digest:
+            raise ValueError("请核对数据版本与完整性")
+        return data
+
+    header = read("hea", 605, "c0ca9920530399329471389871e18828fb22f9eeea60932dccf077f33750c788")
+    data = read("dat", 120000, "0797d0a8c43d5cc05bb0a73026a0f6d9f358b459849674ebd38abd9120241bcf")
+    first, *rows = header.decode("ascii").splitlines()
+    count, rate, n = map(int, first.split()[1:])
+    keys = [line.split()[-1] for line in rows]
+    channels = tuple(Channel(key, "mV", .001, calibration="WFDB") for key in keys)
+    return SignalBlock(SourceToken("ptb-xl", 1), channels, np.frombuffer(data, "<i2").reshape(n, count), rate)
+
+
+def medical_waveform(parent=None, *, root=None):
+    """查看多通道波形，按各自采样率对齐同一个时间窗。
+
+    拖动底部选区回看，滚轮调时间窗，空格播放或冻结。点击扫线可观察回绕位置。
+
+    本例仅读取本地 PTB-XL 文件对。持续输入时请按来源代次调用 bind_source 和 push_block。
+    """
+    from InstructionX_UIKit.medical import WaveformView
+
+    view = WaveformView(parent)
+    view.set_channels(("I", "II", "III", "V1", "V2"))
+    view.set_source_label("PTB-XL")
+    view.set_window(5)
+    try:
+        view.set_document(_local_record(root))
+    except (OSError, ValueError):
+        view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
+    return view

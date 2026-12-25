@@ -60,6 +60,21 @@
 | `color.danger.hover` | `#9A4444` | `#F07878` | 危险 hover |
 | `color.danger.subtle` | `#F7EBEB` | `#3E2A2A` | 危险浅底 |
 | `color.overlay` | `rgba(28,35,48,0.45)` | `rgba(0,0,0,0.55)` | 模态遮罩 |
+| `color.medical.scope` | `#12202F` | `#0E1927` | 连续监看底色 |
+| `color.medical.bar` | `#1A2D41` | `#19293D` | 波形工具条与回放区 |
+| `color.medical.grid` | `#36536B` | `#344F68` | 连续波形标尺 |
+| `color.medical.caption` | `#AFC2D6` | `#ABBDD6` | 监看次要信息 |
+| `color.medical.bright` | `#F5FAFF` | `#F2F7FD` | 深底主要标注 |
+| `color.medical.mint` | `#54E8B4` | `#5EE7B7` | 第一组波形 |
+| `color.medical.cyan` | `#52D7F6` | `#61DCF8` | 第二组波形 |
+| `color.medical.amber` | `#FFBE58` | `#FFC363` | 缺测提示与第三组波形 |
+| `color.medical.violet` | `#BEA8FF` | `#C3B3FF` | 第四组波形 |
+| `color.medical.selected` | `#365D80` | `#426891` | 深底选区与选中状态 |
+| `color.medical.paper` | `#FFFFFF` | `#201E26` | 心电纸 |
+| `color.medical.rose` | `#F78388` | `#CF737B` | 心电细格和主格 |
+| `color.medical.ink` | `#203550` | `#E8EFFB` | 心电与标注笔迹 |
+| `color.medical.muted` | `#607896` | `#A3B5CD` | 纸面时间与状态说明 |
+| `color.medical.teal` | `#107B75` | `#58DFD9` | 测量第二端点 |
 | `color.instrument.sky` | `#316EA3` | `#22669D` | 姿态天空 |
 | `color.instrument.ground` | `#925031` | `#82482E` | 姿态地面 |
 | `color.instrument.horizon` | `#FFFFFF` | `#F5FAFF` | 天地线与姿态梯度 |

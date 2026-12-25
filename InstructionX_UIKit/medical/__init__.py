@@ -58,3 +58,26 @@ from .tables import (
 __all__ += [
     "SignalColumn", "SignalMapping", "read_signal_csv",
 ]
+
+_LAZY = {
+    "WaveformView": "wave",
+}
+
+__all__ += list(_LAZY)
+
+
+def __getattr__(name):
+    if name not in _LAZY:
+        raise AttributeError(name)
+    from importlib import import_module
+    value = getattr(import_module("." + _LAZY[name], __name__), name)
+    globals()[name] = value
+    return value
+
+from ._signals import (
+    Sample,
+)
+
+__all__ += [
+    "Sample",
+]
