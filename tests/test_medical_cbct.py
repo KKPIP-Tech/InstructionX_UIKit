@@ -149,7 +149,12 @@ classic_volume = read_cbct(series, token)
 assert not classic_volume.unit and classic_volume.dimensions["cbct"]
 enhanced = read_cbct(study(keys), token)
 assert enhanced.unit == "HU" and enhanced.dimensions["explicit_unit"]
-cranio = read_cbct(study(keys, uid="13.1.2"), token)
+from InstructionX_UIKit.medical import projection_info, read_dicom_frame
+cranio_source = study(keys, uid="13.1.2")
+assert projection_info(cranio_source) is None
+rejects(lambda:projection_info(cranio_source,kind="dx"),"projection.type")
+assert read_dicom_frame(cranio_source,token).geometry.space=="LPS"
+cranio = read_cbct(cranio_source, token)
 assert not cranio.unit and np.array_equal(cranio.voxels[:, 1, 2], [0, 1, 2])
 rejects(lambda: read_cbct(study(keys, uid="4"), token), "cbct.storage")
 rejects(lambda: read_cbct(study(keys+[(1, 0, z) for z in (0, 1, 2)]), token), "dimension.keys")
