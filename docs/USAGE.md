@@ -68,7 +68,7 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、261 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、262 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5406,3 +5406,25 @@ submit(event)
 - `contact` 接受 `good`、`poor`、`unknown`，缺省为未知。未提供单位时不沿用旧单位。单调纳秒时间与注入的时钟同域。每个电极独立到期，失联用 `disconnect_source(key)`，切源后旧入口失效。界面线程也可调用 `apply_event`、`apply_events`。
 - `status(key)` 报告电极、显示版本、最新版本和连接状态。`freeze()` 固定显示快照，输入继续更新。`follow_latest()` 恢复查看当前状态。滚轮缩放、拖动平移，方向键选取，Home 复位。调用 `select_electrode(key, locate=True)` 居中，`electrode_selected` 发出快照。
 - `set_display("impedance")` 切换到阻抗值，`set_contact_visible(False)` 隐藏状态着色。所有操作标题支持 `set_texts`。Demo 接受自选 UTF-8 TSV，首行为制表符分隔的 `key label x y`。论文数据下载和用途见 [第三方说明](../THIRD-PARTY.md)。模拟接触等级仅由 Demo 产生，不构成论文结论。
+
+#### 设备数值单元 MetricTile
+
+布局中每个 `MetricTile` 只对应一个指标。使用者传入完整的 `DisplayEvent`，组件不设医学阈值、默认单位、参考范围、报警等级或有效期。源代次、指标键、单调递增的修订、`timestamp_ns` 和 `expires_ns` 由宿主确定。时间字段使用同一单调时钟，设备时间需由宿主映射。不给截止时间不会擅自推断过期。
+
+```python
+from InstructionX_UIKit.medical import MetricTile, DisplayEvent, DocumentRef
+
+tile = MetricTile(parent)
+tile.set_source(token, key)
+tile.metric_activated.connect(show_details)
+submit = tile.bind_source()
+submit(DisplayEvent(DocumentRef(token, key, revision),
+                    dict(label=code, name=title, value=value, unit=unit, stamp=sample_clock_text,
+                         quality_bits=bits, source=device_text, trend=time_value_pairs),
+                    sample_ns, expiry_ns, quality))
+```
+
+- `set_document(event)` 安装初始快照，`apply_event(event)` 在界面线程收取新版本，工作线程调用上述 `submit`。换源后旧入口失效。有效数字、复合字符串和零完整保留。新快照不继承旧单位。`secondary=(label, value, unit)` 显示附属指标。过期、缺测、断流不显示有效数值或单位，状态快照不会把过期记录当作当前值。
+- `quality` 可取 `valid`、`intermittent`、`missing`、`invalid`、`unknown` 或 `offline`。质量位原样展示，不解释位语义。趋势为至多 4096 个时间严格递增的点，缺测放入 `(time, None)` 断线。使用 `mode` 选择 `line`、`step` 或 `points`。相对高度仅用于回看趋势。
+- `status()` 返回显示时刻、当前状态和最新输入。`freeze()` 锁定当前读数，`follow_latest()` 恢复最新输入。`disconnect_source()` 主动标记失联。点击、空格或回车只发出激活信号。示例选择点击切换冻结。颜色通过 `set_accent` 选择 `neutral`、`muted`、`mint`、`cyan`、`violet`、`amber` 或 `rose`，文案由 `set_texts` 替换。
+- Demo 支持相同字段的 BIDMC 数值表。以 1 Hz 回放原始秒序列，自动播放前先展示已有的一分钟趋势。跳转、冻结和断流按钮均为演示操作，详见[第三方说明](../THIRD-PARTY.md)。

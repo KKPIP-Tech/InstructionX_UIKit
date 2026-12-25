@@ -60,6 +60,7 @@ __all__ += [
 ]
 
 _LAZY = {
+    "MetricTile": "metric",
     "ElectrodeMap": "electrodes",
     "DentalFilmGrid": "dental_grid",
     "MeasurementReportView": "report_view",

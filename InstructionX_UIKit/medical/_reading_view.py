@@ -32,7 +32,8 @@ def reading(event):
 def display(event, state):
     fields = event.values if event is not None else {}
     return dict(value=fields.get("value") if state in OK else None,
-                unit=fields.get("unit", ""), source=fields.get("source", ""),
+                unit=fields.get("unit", "") if state in OK and fields.get("value") is not None else "",
+                source=fields.get("source", ""),
                 stamp=fields.get("stamp", ""), quality_bits=fields.get("quality_bits"))
 
 
