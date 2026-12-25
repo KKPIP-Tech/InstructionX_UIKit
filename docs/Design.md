@@ -75,6 +75,8 @@
 | `color.medical.ink` | `#203550` | `#E8EFFB` | 心电与标注笔迹 |
 | `color.medical.muted` | `#607896` | `#A3B5CD` | 纸面时间与状态说明 |
 | `color.medical.teal` | `#107B75` | `#58DFD9` | 测量第二端点 |
+| `color.medical.image` | `#080F19` | `#070E17` | 影像视口与缩略图留白 |
+| `color.medical.check` | `#3E6093` | `#415E87` | 序列选中勾选底板 |
 | `color.instrument.sky` | `#316EA3` | `#22669D` | 姿态天空 |
 | `color.instrument.ground` | `#925031` | `#82482E` | 姿态地面 |
 | `color.instrument.horizon` | `#FFFFFF` | `#F5FAFF` | 天地线与姿态梯度 |

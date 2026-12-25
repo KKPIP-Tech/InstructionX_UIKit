@@ -330,6 +330,11 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
     class Bridge(QObject):
         done = Signal(object, object, object)
 
+        def publish(self, *args):
+            from shiboken6 import isValid
+            if isValid(self):
+                self.done.emit(*args)
+
     class Job(QRunnable):
         def __init__(self, path, token, cancel, bridge):
             super().__init__()
@@ -342,9 +347,9 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
                 result = load(SourceSet.local(self.path), self.token, self.cancel)
                 self.cancel.check()
             except Exception:
-                self.bridge.done.emit(self.token, None, "无法读取。请核对文件格式、完整性及访问权限。")
+                self.bridge.publish(self.token, None, "无法读取。请核对文件格式、完整性及访问权限。")
             else:
-                self.bridge.done.emit(self.token, result, "")
+                self.bridge.publish(self.token, result, "")
 
     class Example(QWidget):
         def __init__(self, parent):
@@ -433,3 +438,43 @@ def medical_elements(parent=None, *, root=None):
         view.set_document(tree)
 
     return _file_example(parent, DicomElementView, load, apply, prompt="打开 DICOM 文件")
+
+
+def medical_series(parent=None, *, root=None):
+    """浏览本地影像目录内的序列，选择要联动的稳定键。
+
+    使用滚轮横向移动，按住 Ctrl 逐个选择，Shift 选取连续范围。
+
+    目录索引和可见缩略图分开在工作线程读取，切换时会取消旧任务。
+    """
+    from InstructionX_UIKit.medical import (
+        SeriesStrip, SeriesEntry, dicom_index, read_dicom_frame, frame_image,
+    )
+
+    def load(source, token, cancel):
+        index = dicom_index(source, cancel=cancel)
+        rows, docs = [], {}
+        for n, group in enumerate(index.series, 1):
+            key = str(n)
+            modality = group.datasets[0].value(0x00080060, "")
+            rows.append(SeriesEntry(key, f"{n:02d} {modality}", len(group.datasets)))
+            docs[key] = group.datasets
+        if not rows:
+            raise ValueError("series")
+        return token, rows, docs, len(index.failures)
+
+    def apply(view, result):
+        if not result:
+            view.set_entries(())
+            return
+        token, rows, docs, skipped = result
+
+        def thumb(entry, size, cancel):
+            group = docs[entry.key]
+            return frame_image(read_dicom_frame(group[len(group)//2], token, cancel=cancel))
+
+        view.set_entries(rows, provider=thumb)
+        view.select(rows[0].key)
+        return f"已索引 {len(rows)} 个序列。{skipped} 项无法载入。"
+
+    return _file_example(parent, SeriesStrip, load, apply, directory=True, prompt="选择 DICOM 目录")

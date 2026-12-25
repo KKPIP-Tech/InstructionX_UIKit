@@ -105,3 +105,16 @@ FIELDS["FieldTree"] = {
     "mapped": "宿主已确认的字段显示名称。",
     "metadata": "视图所需的表示、权限、长度等附加属性。",
 }
+
+NOTES["SeriesStrip"] = {
+    "selection_changed": "选中状态改变时送出当前键、按列表顺序排列的选择和分组键。",
+    "thumbnail_failed": "异步缩略图出错时仅报告失败的序列键。",
+}
+FIELDS["SeriesEntry"] = {
+    "key": "序列稳定键，同一次装入时不能重复。",
+    "title": "条目显示名称，由宿主授权。",
+    "count": "序列包含的帧数。",
+    "group": "用于筛选显示范围的分组键。",
+    "revision": "缩略图内容修订号，切源时另外隔离代次。",
+    "thumbnail": "已准备好的图像，缺省时请求异步提供者。",
+}
