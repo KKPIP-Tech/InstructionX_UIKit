@@ -61,3 +61,11 @@ from .presentation import (
 __all__ += [
     "DisplayGraphic", "PresentationState", "read_gsps",
 ]
+
+from .projection import (
+    Projection, projection_info, read_projection,
+)
+
+__all__ += [
+    "Projection", "projection_info", "read_projection",
+]

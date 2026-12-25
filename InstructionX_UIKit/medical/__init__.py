@@ -317,3 +317,11 @@ from .dicom import (
 __all__ += [
     "DisplayGraphic", "PresentationState", "read_gsps",
 ]
+
+from .dicom import (
+    Projection, projection_info, read_projection,
+)
+
+__all__ += [
+    "Projection", "projection_info", "read_projection",
+]

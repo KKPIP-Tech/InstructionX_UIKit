@@ -5351,3 +5351,7 @@ if mapping.accepts(mesh, volume):
 #### ImageViewport 的呈现状态
 
 `view.set_presentation(state)` 一次应用 GSPS 方向、窗与显示区，按图层顺序叠加展示图形。`view.presentation_point("DISPLAY", (.5, .5))` 查询显示区中央，`"PIXEL"` 对应图像外边缘坐标。前者不受后续平移缩放影响。调用 `view.set_presentation()` 恢复原显示，换帧自动解除。`MAGNIFY` 按物理像素倍率显示。`TRUE SIZE` 另需宿主提供当前已校准屏幕的 `pixels_per_mm`，跨屏要重新核验。Demo 的影像标注页允许打开本机配套的灰阶呈现对象，不接受缺少显示器标定的实际尺寸模式。
+
+#### 投照片用途及标尺
+
+先以 `info = medical.projection_info(dataset)` 检查投照用途、方向、探测器间距和声明的校准。`read_projection(dataset, token, kind="panoramic")` 装入单帧，`kind` 可省略。只给出探测器尺寸、未知标定或有损时不生成解剖标尺。对于标明几何修正或参照物校准的投照，宿主仍需确认当前量测平面适用。处理用途图像未经宿主验证与转换会抛出 `projection.processing`。
