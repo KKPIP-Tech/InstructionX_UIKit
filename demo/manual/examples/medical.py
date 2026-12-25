@@ -447,34 +447,160 @@ def medical_series(parent=None, *, root=None):
 
     目录索引和可见缩略图分开在工作线程读取，切换时会取消旧任务。
     """
-    from InstructionX_UIKit.medical import (
-        SeriesStrip, SeriesEntry, dicom_index, read_dicom_frame, frame_image,
-    )
+    from InstructionX_UIKit.medical import SeriesStrip, read_dicom_frame, frame_image
 
-    def load(source, token, cancel):
-        index = dicom_index(source, cancel=cancel)
-        rows, docs = [], {}
-        for n, group in enumerate(index.series, 1):
-            key = str(n)
-            modality = group.datasets[0].value(0x00080060, "")
-            rows.append(SeriesEntry(key, f"{n:02d} {modality}", len(group.datasets)))
-            docs[key] = group.datasets
-        if not rows:
-            raise ValueError("series")
-        return token, rows, docs, len(index.failures)
+    class Strip(SeriesStrip):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.display = _series_reader(self, controls=False)
+            self.set_preview(self.display)
+            self.groups = {}
+            self.names = {}
+            self.selection_changed.connect(self.follow)
+
+        def follow(self, selection):
+            key = selection["current"]
+            if key is None:
+                self.display.install()
+            else:
+                self.display.install(self.groups[key], self.token, self.names[key])
 
     def apply(view, result):
         if not result:
+            view.groups = view.names = {}
             view.set_entries(())
             return
         token, rows, docs, skipped = result
 
         def thumb(entry, size, cancel):
             group = docs[entry.key]
-            return frame_image(read_dicom_frame(group[len(group)//2], token, cancel=cancel))
+            doc, index = group[len(group)//2]
+            return frame_image(read_dicom_frame(doc, token, index=index, cancel=cancel))
 
+        view.token, view.groups = token, docs
+        view.names = {r.key: r.title for r in rows}
         view.set_entries(rows, provider=thumb)
         view.select(rows[0].key)
         return f"已索引 {len(rows)} 个序列。{skipped} 项无法载入。"
 
-    return _file_example(parent, SeriesStrip, load, apply, directory=True, prompt="选择 DICOM 目录")
+    return _file_example(parent, Strip, _series_index, apply, directory=True, prompt="选择 DICOM 目录")
+
+
+def _series_reader(parent, *, controls=True):
+    """Demo 按最新图像请求解码，最多一个任务在途，等待队列只保留末项。"""
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal
+    from shiboken6 import isValid
+    from InstructionX_UIKit.medical import (
+        CancelToken, DocumentRef, ImageViewport, read_dicom_frame,
+    )
+
+    class Results(QObject):
+        ready = Signal(int, object)
+
+    class Read(QRunnable):
+        def __init__(self, request, doc, cancel, results):
+            super().__init__()
+            self.request, self.doc, self.cancel, self.results = request, doc, cancel, results
+
+        def run(self):
+            ref = self.request["ref"]
+            try:
+                frame = read_dicom_frame(self.doc, ref.token, index=ref.fields[0]-1, cancel=self.cancel)
+            except Exception:
+                frame = None
+            if isValid(self.results):
+                self.results.ready.emit(self.request["ticket"], frame)
+
+    class Preview(ImageViewport):
+        def __init__(self, parent):
+            super().__init__(parent, controls=controls)
+            self.results = Results()
+            self.results.ready.connect(self.done, Qt.QueuedConnection)
+            self.frame_requested.connect(self.request)
+            self.sources = ()
+            self.pending = self.current = None
+
+        def install(self, sources=(), token=None, title=""):
+            self.reset_reader()
+            self.sources = tuple(sources)
+            refs = [DocumentRef(token, d.value(0x00080018), parser="DICOM", fields=(n+1,))
+                    for d, n in self.sources]
+            self.set_sequence(refs, title=title, index=len(refs)//2)
+
+        def reset_reader(self):
+            self.pending = None
+            if self.current:
+                self.current.cancel()
+
+        def request(self, request):
+            self.reset_reader()
+            self.pending = request
+            self.dispatch()
+
+        def dispatch(self):
+            if self.pending and self.current is None and self.isVisible():
+                request, self.pending = self.pending, None
+                self.current = CancelToken(30000)
+                self.destroyed.connect(self.current.cancel)
+                doc = self.sources[request["index"]][0]
+                QThreadPool.globalInstance().start(Read(request, doc, self.current, self.results))
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.dispatch()
+
+        def hideEvent(self, event):
+            if self.current:
+                self.current.cancel()
+                if self.frame_count and self.frame is None:
+                    self.set_frame_index(self.frame_index)
+            super().hideEvent(event)
+
+        def done(self, ticket, frame):
+            self.destroyed.disconnect(self.current.cancel)
+            self.current = None
+            self.present_frame(ticket, frame)
+            self.dispatch()
+
+    return Preview(parent)
+
+
+def _series_index(source, token, cancel):
+    """仅在授权目录内按序列整理引用，不把整套像素预先放入内存。"""
+    from InstructionX_UIKit.medical import SeriesEntry, dicom_index
+
+    index = dicom_index(source, cancel=cancel)
+    rows, docs = [], {}
+    for n, group in enumerate(index.series, 1):
+        key = str(n)
+        modality = group.datasets[0].value(0x00080060, "")
+        selection = []
+        for doc in group.datasets:
+            count = doc.number(0x00280008, 1, integer=True)
+            if count < 1 or len(selection)+count > source.limits.max_frames:
+                raise ValueError("frames")
+            selection.extend((doc, i) for i in range(count))
+        rows.append(SeriesEntry(key, f"{n:02d} {modality}", len(selection)))
+        docs[key] = tuple(selection)
+    if not rows:
+        raise ValueError("series")
+    return token, rows, docs, len(index.failures)
+
+
+def medical_image(parent=None, *, root=None):
+    """以原始帧和逐帧几何驱动二维阅片，默认使用系统自动选择的 QRhi 设备。
+
+    打开本地目录，点按图像使用探针，右键拖动调窗，滚轮翻层，按住 Ctrl 滚动缩放。
+
+    仅预览排序后的首组。按 I 反相，H、V 镜像，R 旋转，0 复位。使用序列条切换其他组。
+    """
+    def apply(view, result):
+        if not result:
+            view.install()
+            return
+        token, rows, docs, skipped = result
+        row = rows[0]
+        view.install(docs[row.key], token, row.title)
+        return f"首组 {row.count} 帧。{skipped} 项无法载入。仅供开发预览。"
+
+    return _file_example(parent, _series_reader, _series_index, apply, directory=True, prompt="选择 DICOM 目录")
