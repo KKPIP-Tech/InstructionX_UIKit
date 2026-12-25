@@ -58,7 +58,8 @@ def axes(p, origin, directions, text, scale=38):
         p.drawLine(origin, tip)
         p.setBrush(ink(role))
         p.drawEllipse(QRectF(tip.x()-2, tip.y()-2, 4, 4))
-        mark = origin + QPointF(x*(scale+14), y*(scale+14))
+        mag = max(.001, (x*x+y*y)**.5)
+        mark = origin + QPointF(x*(scale+14/mag), y*(scale+14/mag))
         label(p, QRectF(mark.x()-9, mark.y()-8, 18, 16), text(key), role, "xs", weight="bold")
     p.setBrush(Qt.NoBrush)
 
