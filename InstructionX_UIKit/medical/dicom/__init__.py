@@ -37,3 +37,11 @@ from .cbct import (
 __all__ += [
     "read_cbct",
 ]
+
+from .seg import (
+    read_seg, SegDocument, SegFrame,
+)
+
+__all__ += [
+    "read_seg", "SegDocument", "SegFrame",
+]

@@ -249,3 +249,19 @@ from .metaimage import (
 __all__ += [
     "read_metaimage",
 ]
+
+from .masks import (
+    Segment, Segmentation,
+)
+
+__all__ += [
+    "Segment", "Segmentation",
+]
+
+from .dicom import (
+    read_seg, SegDocument, SegFrame,
+)
+
+__all__ += [
+    "read_seg", "SegDocument", "SegFrame",
+]
