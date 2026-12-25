@@ -3,7 +3,10 @@
 
 import os
 from pathlib import Path
+import struct
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -12,17 +15,20 @@ if sys.platform == "win32":
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import numpy as np
 from PySide6.QtCore import QEvent, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFontMetrics
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
-from shiboken6 import delete
+from shiboken6 import delete, isValid
 
+from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.components import Button
 from InstructionX_UIKit.theme import T, ThemeManager
 from demo.main_window import MainWindow
 from demo.manual.catalog import groups
 from demo.manual.examples import lessons
+from demo.manual.examples.medical import medical_sources
 from demo.manual.overview import _TopicRow
 from demo.pages import NEW_COMPONENTS
 from tests.perf.qt_window_check import checked_callbacks
@@ -33,6 +39,7 @@ TITLES = {
     "medical": "医疗数据可视化与HIS系统（EXP）",
 }
 URL = "https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files"
+DIRECTORY = Path("data/medical/ptb-xl/1.0.3")
 
 
 def settle():
@@ -123,10 +130,111 @@ def check_links(window, opened, clipboard):
     print("[通过] 无自动打开、单一外链、失败提示、复制及论文与数据署名")
 
 
+def check_distribution():
+    if (ROOT / ".git").exists():
+        for suffix in ("hea", "dat"):
+            path = DIRECTORY / ("00001_hr." + suffix)
+            subprocess.run(["git", "check-ignore", "-q", "--", str(path)], cwd=ROOT, check=True)
+        files = subprocess.check_output(
+            ["git", "ls-files", "--", "data/", "*.hea", "*.dat"], cwd=ROOT,
+        )
+        assert not files, "本地医疗样例不得进入受跟踪文件"
+    for filename in ("README.md", "README.en.md"):
+        assert "THIRD-PARTY.md#medical-data" in (ROOT / filename).read_text(encoding="utf-8")
+    print("[通过] 本地目录忽略规则和双语来源链接")
+
+
+def check_no_record():
+    """只用空目录与无效文件模拟下载缺件，不写入任何记录。"""
+    for full in (False, True):
+        scope = {"__name__": "copied_example"}
+        code = lessons()["medical_sources"].source(runnable=full)
+        exec(compile(code, "<心电预览用法>", "exec"), scope)
+        with TemporaryDirectory() as root:
+            panel = scope["medical_sources" if full else "Preview"](root=root)
+            try:
+                panel.show()
+                settle()
+                assert "未找到" in panel.state.text()
+                assert not (Path(root) / DIRECTORY).exists()
+                assert not panel.findChildren(ChartWidget)
+                assert panel.lead.isHidden() and panel.period.isHidden()
+                folder = Path(root) / DIRECTORY
+                folder.mkdir(parents=True)
+                (folder / "00001_hr.hea").write_bytes(bytes(605))
+                reload_button = next(b for b in panel.findChildren(Button) if b.text() == "重新读取")
+                reload_button.click()
+                assert "校验失败" in panel.state.text()
+                assert not panel.findChildren(ChartWidget)
+                with patch.object(Path, "open", side_effect=PermissionError):
+                    reload_button.click()
+                assert "权限" in panel.state.text() and panel.signal is None
+            finally:
+                panel.close()
+                delete(panel)
+                settle()
+    print("[通过] 核心代码和完整脚本在无数据、文件损坏与无权限时保持空态")
+
+
+def check_local_record():
+    """仅在开发者主动提供公开原件时对照每个样本。持续集成不下载文件。"""
+    folder = ROOT / DIRECTORY
+    paths = [folder / ("00001_hr." + suffix) for suffix in ("hea", "dat")]
+    if not all(path.is_file() for path in paths):
+        print("[跳过] 未提供本地 PTB-XL 文件对，未执行真实记录对照")
+        return
+    panel = medical_sources(root=ROOT)
+    try:
+        panel.show()
+        settle()
+        assert panel.chart and panel.chart.isVisible() and "校验通过" in panel.state.text()
+        header = paths[0].read_text(encoding="ascii").splitlines()
+        assert header[0].split() == ["00001_hr", "12", "500", "5000"]
+        rows = [line.split() for line in header[1:]]
+        assert len(rows) == panel.lead.count() == 12
+        assert panel.lead.currentText() == "导联 II"
+        # 独立使用 struct 解交错。再与头文件中的初值、增益及逐路校验和核对。
+        raw = np.array(list(struct.iter_unpack("<12h", paths[1].read_bytes())))
+        assert raw.shape == (5000, 12)
+        for index, row in enumerate(rows):
+            assert row[1:3] == ["16", "1000.0(0)/mV"]
+            assert int(row[5]) == raw[0, index]
+            assert int(row[6]) == int(raw[:, index].sum()) % 65536
+            panel.lead.setCurrentIndex(index)
+            assert panel.lead.currentText() == "导联 " + row[-1]
+            for choice, (first, last) in enumerate(((0, 5000), (0, 2500), (2500, 5000))):
+                panel.period.set_current(choice, animate=False)
+                option = panel.chart._option
+                values = option["series"][0]["data"]
+                assert np.array_equal(values[:, 0], np.arange(first, last) * 2)
+                assert np.array_equal(values[:, 1], raw[first:last, index])
+                assert option["xAxis"]["min"] == first * 2 and option["xAxis"]["max"] == last * 2
+                assert panel.lead.currentText() in panel.chart.accessibleName()
+        old = panel.chart
+        with patch.object(Path, "is_file", return_value=False):
+            panel.refresh()
+        settle()
+        assert panel.signal is panel.chart is None and not isValid(old)
+        assert not panel.findChildren(ChartWidget)
+        panel.refresh()
+        settle()
+        assert len(panel.findChildren(ChartWidget)) == 1 and panel.chart.isVisible()
+        assert panel.period.current() == 2 and panel.lead.currentIndex() == 11
+        assert np.array_equal(panel.chart._option["series"][0]["data"][:, 1], raw[2500:, 11])
+    finally:
+        panel.close()
+        delete(panel)
+        settle()
+    print("[通过] 12 导联共 60000 个样本、3 种时间范围、移除与重新加载")
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
+    check_distribution()
     with patch.object(QDesktopServices, "openUrl") as opened, patch.object(QApplication, "clipboard") as clip:
+        check_no_record()
+        check_local_record()
         window = MainWindow()
         try:
             window.setAttribute(Qt.WA_ShowWithoutActivating)
