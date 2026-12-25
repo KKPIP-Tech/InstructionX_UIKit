@@ -528,3 +528,11 @@ from .scan_project import (
 __all__ += [
     "ScanMember", "ScanProject", "read_scan_project",
 ]
+
+from .device_packet import (
+    SampleField, PacketLayout, DevicePacket, read_signal_packet,
+)
+
+__all__ += [
+    "SampleField", "PacketLayout", "DevicePacket", "read_signal_packet",
+]
