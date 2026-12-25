@@ -5211,7 +5211,7 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 
 #### DimensionSelector 多维索引器
 
-使用 `set_document(index, current={"time": 0, "echo": 1, "layer": 3})` 设置一个实际存在的组合。轴名与维度数量取决于宿主。可通过 `set_matrix_axes("time", "echo")` 固定其余维度，矩阵中缺失和冲突的组合不可选。方向键在可见组合间移动。收到 `index_changed` 后，宿主按 `event["ref"]` 读取影像，完成时先判断 `selector.accepts(event)` 再发布，避免快速切换时串帧。手册中 [OpenNeuro 三组静息态回波](https://openneuro.org/datasets/ds006926/versions/1.0.0) 使用 200 个时间点和 40 个层位。自选文件只使用该文件实际提供的维度。
+使用 `set_document(index, current={"time": 0, "echo": 1, "layer": 3})` 设置一个实际存在的组合。轴名与维度数量取决于宿主。可通过 `set_matrix_axes("time", "echo")` 固定其余维度，矩阵中缺失和冲突的组合不可选。方向键在可见组合间移动。收到 `index_changed` 后，宿主按 `event["ref"]` 读取影像，完成时先判断 `selector.accepts(event)` 再发布，避免快速切换时串帧。手册可切换[原生 0.5 mm 等体素四回波](https://openneuro.org/datasets/ds007418/versions/1.0.5)与静息态数据。前者只导航回波和空间层，每次按需读取 360 × 480 个浮点采样，未生成额外时相。后者 [OpenNeuro 三组静息态回波](https://openneuro.org/datasets/ds006926/versions/1.0.0) 使用 200 个时间点和 40 个层位。自选文件只使用该文件实际提供的维度。
 
 #### 压缩媒体集
 

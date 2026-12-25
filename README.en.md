@@ -171,7 +171,7 @@ InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`
 
 ## Acknowledgements
 
-ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The dental examples use original jaw scans and the DenPAR per-image tooth table on Zenodo. The multi-echo MRI example reads OpenNeuro ds006926 v1.0.0. HIS previews use MIMIC-IV Demo 2.2 on PhysioNet. See the [papers, dataset citations and CC0, CC BY 4.0 and ODbL 1.0 terms](THIRD-PARTY.md#medical-data).
+ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The dental examples use original jaw scans and the DenPAR per-image tooth table on Zenodo. The MRI examples use OpenNeuro ds007418 v1.0.5 for 0.5 mm four-echo volumes and ds006926 v1.0.0 for resting-state time series. HIS previews use MIMIC-IV Demo 2.2 on PhysioNet. See the [papers, dataset citations and CC0, CC BY 4.0 and ODbL 1.0 terms](THIRD-PARTY.md#medical-data).
 
 **This software uses the MiSans font.** [MiSans Global](https://hyperos.mi.com/font/zh/), the default UI font, was created by Xiaomi with Monotype and Hanyi. It is covered by [Xiaomi’s separate license](https://hyperos.mi.com/font/zh/download/). Include `InstructionX_UIKit/resources/uikit.rcc` when packaging your application and display `InstructionX_UIKit.MISANS_NOTICE` in its third-party notices. See the [font attribution notes](THIRD-PARTY.md#5-misans-global-字体).
 

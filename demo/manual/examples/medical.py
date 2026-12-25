@@ -1697,6 +1697,171 @@ def medical_call_tile(parent=None, *, root=None):
     return result
 
 
+def _plane_loader(owner, done):
+    """读盘与显示分离。只保留一项在途和一项最新请求，换源或离页撤销。"""
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal
+    from shiboken6 import isValid
+    from InstructionX_UIKit.medical import CancelToken
+
+    class Mail(QObject):
+        ready = Signal(object, object, object)
+
+    class Job(QRunnable):
+        def __init__(self, mail, cancel, request, read):
+            super().__init__()
+            self.mail, self.cancel, self.request, self.read = mail, cancel, request, read
+
+        def run(self):
+            try:
+                self.cancel.check()
+                frame = self.read(self.cancel)
+                self.cancel.check()
+            except Exception:
+                frame = None
+            if isValid(self.mail):
+                self.mail.ready.emit(self.cancel, self.request, frame)
+
+    class Loader(QObject):
+        def __init__(self):
+            super().__init__(owner)
+            self.current = self.pending = self.latest = None
+            self.mail = Mail()
+            self.mail.ready.connect(self.finish, Qt.QueuedConnection)
+
+        def clear(self):
+            self.pending = self.latest = None
+            if self.current:
+                self.current.cancel()
+
+        def submit(self, request, read):
+            self.clear()
+            self.pending = self.latest = request, read
+            self.dispatch()
+
+        def dispatch(self):
+            if self.current is not None or not self.pending or not owner.isVisible():
+                return
+            self.current = CancelToken(30000)
+            self.destroyed.connect(self.current.cancel)
+            QThreadPool.globalInstance().start(Job(self.mail, self.current, *self.pending))
+            self.pending = None
+
+        def suspend(self):
+            if self.current:
+                self.current.cancel()
+                self.pending = self.latest
+
+        def finish(self, cancel, request, frame):
+            if self.current is not cancel:
+                return
+            self.destroyed.disconnect(self.current.cancel)
+            self.current = None
+            if self.latest and not self.pending and request is self.latest[0]:
+                self.latest = None
+                done(request, frame)
+            self.dispatch()
+
+    return Loader()
+
+
+def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel):
+    """仅为已核验的指定版本建立原尺寸本地索引文件。完整解压和复核后原子发布。"""
+    from gzip import GzipFile
+    from pathlib import Path
+    from hashlib import sha256
+    from tempfile import NamedTemporaryFile
+    from InstructionX_UIKit.medical import Limits, SourceSet
+
+    def check(path, length, code):
+        if path.resolve(strict=True) != path or path.stat().st_size != length:
+            raise ValueError("文件范围")
+        sha = sha256()
+        with path.open("rb") as src:
+            while block := src.read(2 << 20):
+                cancel.check()
+                sha.update(block)
+        if sha.hexdigest() != code:
+            raise ValueError("数据版本")
+
+    cancel.check()
+    archive = folder/name
+    check(archive, size, digest)
+    directory = folder/".preview"
+    if directory.resolve() != directory:
+        raise ValueError("缓存范围")
+    directory.mkdir(exist_ok=True)
+    path = directory/(raw_digest+".nii")
+    if path.exists():
+        check(path, raw_size, raw_digest)
+    else:
+        part = NamedTemporaryFile(dir=directory, suffix=".partial", delete=False)
+        sha = sha256()
+        try:
+            with part, GzipFile(archive, mode="rb") as stream:
+                while chunk := stream.read(2 << 20):
+                    cancel.check()
+                    if part.tell()+len(chunk) > raw_size:
+                        raise ValueError("解压容量")
+                    sha.update(chunk)
+                    part.write(chunk)
+                if part.tell() != raw_size or sha.hexdigest() != raw_digest:
+                    raise ValueError("缓存校验")
+            cancel.check()
+            if not path.exists():
+                part_path = Path(part.name)
+                part_path.replace(path)
+            else:
+                check(path, raw_size, raw_digest)
+        finally:
+            (directory/part.name).unlink(missing_ok=True)
+    cancel.check()
+    return SourceSet.local(path, limits=Limits(max_bytes=raw_size, decoded_bytes=16 << 20))
+
+
+def _mesoscale(root=None):
+    """发行方的同一受试者、同一场强、四个回波。保留原始浮点信号和逐回波参数。"""
+    import json
+    from hashlib import sha256
+    from pathlib import Path
+
+    directory = "data/medical/openneuro/ds007418/sub-01/ses-105t/anat"
+    folder = (Path.cwd() if root is None else Path(root)).resolve() / directory
+    checks = (
+        (92241606, "ad3f5b84945080bce5e7938da573820928816932495772b1dd6c166ce6b53691",
+         "bd19ffc0a9e041498458c2840571bd0a4da64abdc61d7ec3047174e7741cacfb",
+         "5ae26e0584670385e7cbc268fd7f5d20c8a4f1a476e7b2a05098de405a9abe2f"),
+        (92246080, "07720970fc56c2a2e6a903324b70ae504cd0c2fd9cdc4fbba5a6cbae1a34b6fb",
+         "13935e675142b56d68cf1ef94c83697f982231e877b414ebed4b962d5e09156a",
+         "d06cd174c49f2770918f9b0c85b7484640bbc441b351da84e23bcc2fd7bd88d6"),
+        (92428880, "6bdd55f6251778ad8ec5d2f41c0f54651fdc09777d75032dd4582e5e6c6a44be",
+         "79e4aff5cf6ae656c4519e24f03618344494d2e6229284799ade9c4a783ae914",
+         "886b765f91a3587426ed095cdf1507fc4c54c1cd0266c763f7a10600a47e6642"),
+        (92178605, "425e800013359a57f0841673f35870ef646914d4bfc062f020edfd3a9f3c6675",
+         "bfd38f4cc827546e1579e4901601ce404be286b9294e75de34cebf11d9222723",
+         "bcae9f9157bd34da050d48ae5f104cc1746208244def72d3fe9ab10e8f2263d5"),
+    )
+    keys = [f"sub-01_ses-105t_echo-{n}_part-mag_T2star" for n in range(1, len(checks)+1)]
+
+    def source(cancel):
+        echoes = []
+        for key, (size, param, digest, raw) in zip(keys, checks):
+            cancel.check()
+            meta = folder/(key+".json")
+            if meta.resolve(strict=True) != meta or meta.stat().st_size > 4096:
+                raise ValueError("参数范围")
+            data = meta.read_bytes()
+            if sha256(data).hexdigest() != param:
+                raise ValueError("参数版本")
+            source = _research_cache(folder, key+".nii.gz", size, digest, 352+360*480*256*4, raw, cancel)
+            echoes.append((source, float(json.loads(data)["EchoTime"])*1000))
+        return echoes
+
+    return dict(key="ds007418", path=folder/(keys[-1]+".nii.gz"), load=source, directory=directory,
+                name="10.5 T 四组原始幅度 .nii.gz 和 .json", title="0.5 mm · 四回波",
+                caption="Liu 等，Magn Reson Med (2026)  ·  OpenNeuro ds007418 1.0.5  ·  CC0",
+                url="https://openneuro.org/datasets/ds007418/versions/1.0.5")
+
+
 def _openneuro(root=None):
     """按发布版本和摘要读取同一次静息态扫描，只从本地打开。"""
     from hashlib import sha256
@@ -1729,7 +1894,7 @@ def _openneuro(root=None):
                 verified[key+suffix] = data
         return SourceSet(verified)
 
-    return dict(key="ds006926", path=folder/(keys[0]+".nii.gz"), load=source, directory=directory,
+    return dict(key="ds006926", title="静息态 · 200 帧", path=folder/(keys[0]+".nii.gz"), load=source, directory=directory,
                 name="静息态 3 组回波的 .nii.gz 与 .json",
                 caption="Mikl 等，Scientific Data (2026)  ·  OpenNeuro ds006926 1.0.0  ·  CC0",
                 url="https://openneuro.org/datasets/ds006926/versions/1.0.0")
@@ -1740,6 +1905,24 @@ def _functional_mr(source, token, cancel):
     import json
     import numpy as np
     from InstructionX_UIKit.medical import read_nifti
+
+    if token.source_id == "ds007418":
+        from dataclasses import replace
+        from InstructionX_UIKit.medical import open_nifti
+        study = []
+        for i, (item, echo) in enumerate(source):
+            scan = open_nifti(item, token, key=f"echo-{i+1}", cancel=cancel)
+            # 这组文件的空间单位标志缺失。仅对已逐份核验的论文原件引用其 0.5 mm 采样说明。
+            matrix = scan.geometry.affine
+            if (scan.shape != (256, 480, 360) or scan.dimensions["selected"] != "qform"
+                    or scan.dimensions["units"] != 0 or matrix is None
+                    or not np.allclose(np.linalg.norm(matrix[:3, :3], axis=0), .5)
+                    or study and not np.allclose(matrix, study[0][0].geometry.affine, atol=.0001)):
+                raise ValueError("采样空间")
+            space = replace(scan.geometry, unit="mm", calibration="OpenNeuro ds007418 1.0.5")
+            scan = replace(scan, geometry=space)
+            study.append((scan, echo, None))
+        return study
 
     study = []
     names = [n for n in source.names if n.endswith(".nii.gz")] if token.source_id == "ds006926" else [source.primary]
@@ -1764,10 +1947,17 @@ def _functional_mr(source, token, cancel):
     return study
 
 
-def _functional_plane(volume, index, z, interval):
+def _functional_plane(volume, index, z, interval, *, cancel=None):
     """取一张真实切片，零基列行坐标以本层的原始位置为原点。"""
     from dataclasses import replace
     from InstructionX_UIKit.medical import FrameRef
+
+    if volume.ref.token.source_id == "ds007418":
+        import numpy as np
+        frame = volume.frame(z, cancel=cancel)
+        high = float(np.percentile(frame.pixels, 99.85))
+        return replace(frame, dimensions=dict(frame.dimensions, modality="MR"),
+                       window=((high+1.)*.5, high+1.) if high > 0 else None)
 
     plane = volume.geometry
     if plane.calibrated:
@@ -1864,9 +2054,9 @@ def medical_frame_navigator(parent=None, *, root=None):
 
 
 def medical_dimension_selector(parent=None, *, root=None):
-    """用同次采集的回波、时相和切层选择唯一的源影像。
+    """用同次采集的不同回波和切层选择原始影像，四维数据还可切换时相。
 
-    拖动上方时间轴或空间层，切换回波。矩阵可交换行列，点击可用格同时改变两项。
+    拖动空间层，切换回波。矩阵可交换行列，点击可用格同时改变两项。
 
     宿主先核对索引修订和帧引用，再把读回的切片交给左侧视口，未提供的维度不补值。
     """
@@ -1884,6 +2074,7 @@ def medical_dimension_selector(parent=None, *, root=None):
             self.image.set_interpolation(True)
             self.orientation = OrientationLayer(self.image, ruler=True)
             self.selector = DimensionSelector(self)
+            self.loader = _plane_loader(self, self.display)
             self.selector.index_changed.connect(self.locate)
             self.study = None
             self.body = QBoxLayout(QBoxLayout.LeftToRight, self)
@@ -1900,18 +2091,42 @@ def medical_dimension_selector(parent=None, *, root=None):
         def locate(self, event):
             pos = event["indices"]
             volume, echo, period = self.study[pos.get("echo", 0)]
-            frame = _functional_plane(volume, pos["time"], pos["layer"], period)
-            if self.selector.accepts(event) and frame.ref == event["ref"]:
-                title = f"MR  /  TE {echo:g} ms" if echo else "NIfTI"
-                self.image.set_document(frame, title=title)
+            if volume.ref.token.source_id == "ds007418":
+                self.image.clear()
+                self.loader.submit(event, lambda cancel: _functional_plane(
+                    volume, 0, pos["layer"], period, cancel=cancel))
+            else:
+                self.display(event, _functional_plane(volume, pos["time"], pos["layer"], period))
+
+        def display(self, event, frame):
+            if not self.selector.accepts(event):
+                return
+            if frame is None or frame.ref != event["ref"]:
+                self.image.clear()
+                self.image.set_texts({"empty": "无法读取所选层，请核对文件。"})
+                return
+            echo = self.study[event["indices"].get("echo", 0)][1]
+            title = f"MR  /  TE {echo:g} ms" if echo else "NIfTI"
+            self.image.set_document(frame, title=title)
+
+        def hideEvent(self, event):
+            self.loader.suspend()
+            super().hideEvent(event)
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.loader.dispatch()
 
     def load(source, token, cancel):
         from dataclasses import replace
         study = _functional_mr(source, token, cancel)
         volume, _, dt = study[0]
-        nt, nz = volume.voxels.shape[:2]
-        time = [f"{t*dt/1e9:g}" if dt else str(t+1) for t in range(nt)]
-        axes = [DimensionAxis("time", time, "采集时间" if dt else "时相", "s" if dt else "")]
+        timed = token.source_id != "ds007418"
+        nt, nz = volume.voxels.shape[:2] if timed else (1, volume.shape[0])
+        axes = []
+        if timed:
+            time = [f"{t*dt/1e9:g}" if dt else str(t+1) for t in range(nt)]
+            axes.append(DimensionAxis("time", time, "采集时间" if dt else "时相", "s" if dt else ""))
         if len(study) > 1:
             axes.append(DimensionAxis("echo", [f"{te:g}" for _, te, _ in study], "回波时间", "ms"))
         axes.append(DimensionAxis("layer", [str(z+1) for z in range(nz)], "空间层", spatial=True))
@@ -1920,11 +2135,12 @@ def medical_dimension_selector(parent=None, *, root=None):
             for t in range(nt):
                 cancel.check()
                 for z in range(nz):
-                    key = (t, e, z) if len(study) > 1 else (t, z)
-                    records[key] = replace(vol.ref, fields=(t, z))
+                    key = ((t,) if timed else ()) + ((e,) if len(study) > 1 else ()) + (z,)
+                    records[key] = replace(vol.ref, fields=(t, z) if timed else (z,))
         return study, DimensionIndex(axes, records, revision=1)
 
     def apply(panel, data):
+        panel.loader.clear()
         panel.study = None
         panel.selector.clear()
         panel.image.clear()
@@ -1934,6 +2150,9 @@ def medical_dimension_selector(parent=None, *, root=None):
         start = {a.key: len(a.labels)//2 for a in index.axes}
         name = "多回波 MR" if len(panel.study) > 1 else "NIfTI"
         panel.selector.set_document(index, current=start, title=name)
+        if panel.study[0][0].ref.token.source_id == "ds007418":
+            return "10.5 T · 360 × 480 原始像素 · 256 层 × 4 回波 · 0.5 mm 等体素"
         return f"{len(index.records):,} 个可用组合 · 矩阵方向键跳过不可用位置"
 
-    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI", sample=_openneuro(root))
+    return _file_example(parent, Panel, load, apply, prompt="打开四维 NIfTI",
+                         sample=(_mesoscale(root), _openneuro(root)))
