@@ -5,9 +5,6 @@ from inspect import getsource
 
 from PySide6.QtCore import QObject, Signal
 
-# Mapzen Terrain Tiles · USGS · NOAA，取自 N37W123 高程块。仅用于演示。
-# https://registry.opendata.aws/terrain-tiles/
-# https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 _RIDGES = (
     (405, 5, (
         431, 408, 361, 353, 344, 342, 309, 263, 276, 291, 317, 346, 373, 395, 433, 436, 475, 487, 491, 467,
@@ -160,6 +157,5 @@ class SceneProvider(QObject):
 def scene_source():
     """复制完整示例时嵌入同一份图源和高程裁片。"""
     return ("from PySide6.QtCore import QObject, Signal\n\n\n"
-            + "# Mapzen Terrain Tiles · USGS · NOAA，旧金山湾局部，禁止用于导航。\n"
-            + "# https://github.com/tilezen/joerd/blob/master/docs/attribution.md\n"
+            + "# 旧金山湾局部地形，禁止用于导航。\n"
             + "_RIDGES = "+repr(_RIDGES)+"\n\n\n"+getsource(SceneProvider).rstrip())
