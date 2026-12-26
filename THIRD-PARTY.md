@@ -248,7 +248,17 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 
 <a name="7-维护约定"></a>
 
-## 8. 维护约定
+<a id="spatial-demo"></a>
+## 8. 空间视图（EXP）公开样本
+
+### 三维扫描和实测位姿
+
+- François Pomerleau、Ming Liu、Francis Colas 等，*Challenging data sets for point cloud registration algorithms*，ETH Zurich，2025。 [数据目录与作者清单](https://doi.org/10.3929/ethz-b-000721626) · [配套论文](https://doi.org/10.3929/ethz-a-010148020) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+- [下载 stairs_26-Aug-2011-14_26_14.zip](https://www.research-collection.ethz.ch/bitstreams/745b3beb-5294-4914-b7b6-b7a749d12634/download)（2,919,579,746 字节）。放入 `data/spatial/`，可保留原始 ZIP，也可将同名目录解压到此处。主楼、住宅、凉亭、林地和空旷区域等同格式序列可在数据目录另选。
+- 预览使用作者的 `vtk/globalMap.vtk`、`leica/pose_scanner_leica.csv` 与 `csv_global/PointCloud*.csv`，按采集编号对应位置和扫描。Demo 将坐标分块、按高度或强度着色，并对视角适配范围做稳健估计，保留原始坐标。测站间的移动仅用于演示，不能作为连续定位真值。仓库、发行包与 UIKit 均不含这些数据。
+- 数据只供本地按需读取。Demo 不主动联网，缺少文件时可自行下载并重新读取。测试使用独立构造的小型数据验证格式，发现本地样本时追加真实读取。
+
+## 9. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。
 - 若第三方资产要求保留版权声明，必须同时保留其完整许可证文本。
