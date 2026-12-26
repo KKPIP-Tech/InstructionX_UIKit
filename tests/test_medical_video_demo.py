@@ -3,7 +3,11 @@
 
 import os
 from pathlib import Path
+from struct import pack
 import sys
+from tempfile import TemporaryDirectory
+from time import monotonic, sleep
+from unittest.mock import patch
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "InstructionX_UIKit").is_dir())
 sys.path.insert(0, str(ROOT))
@@ -11,11 +15,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
-from PySide6.QtCore import Qt, QEvent, QPointF, QRectF
+from PySide6.QtCore import Qt, QEvent
+from PySide6.QtMultimedia import QMediaFormat
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from shiboken6 import delete
 from InstructionX_UIKit import ThemeManager
+from InstructionX_UIKit.medical import SourceSet, SourceToken, read_dicom, read_dicom_frame
+from tests.medical_inputs import complete, sample_root
+from tests.medical_video import FRAME_COUNT, encode
+
 app = QApplication.instance() or QApplication([])
 theme = ThemeManager.instance()
 theme.apply(app)
@@ -42,102 +51,6 @@ def dispose(w):
     delete(w)
     settle()
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import numpy as np
-from PySide6.QtCore import QEventLoop, QUrl, QTimer, QSize
-from PySide6.QtGui import QImage, QColor, QPainter
-from PySide6.QtMultimedia import (
-    QMediaCaptureSession, QMediaRecorder, QVideoFrame, QVideoFrameFormat, QVideoFrameInput, QMediaFormat,
-)
-from InstructionX_UIKit.medical import (
-    SourceSet, SourceToken, open_video, VideoFrameReader, CancelToken, MedicalError,
-    AnnotationLayer, FrameNavigator, ImageViewport, image_annotation,
-)
-
-
-def rejects(fn, code):
-    try:
-        fn()
-    except MedicalError as exc:
-        assert exc.code == code, (exc.code, code)
-    else:
-        raise AssertionError(code)
-
-
-def encode(folder, key):
-    path = folder/(key+".mp4")
-    session = QMediaCaptureSession()
-    rec = QMediaRecorder(session)
-    session.setRecorder(rec)
-    fmt = QMediaFormat(QMediaFormat.FileFormat.MPEG4)
-    fmt.setVideoCodec(getattr(QMediaFormat.VideoCodec,key))
-    rec.setMediaFormat(fmt)
-    rec.setVideoFrameRate(25.0)
-    rec.setVideoResolution(128,96)
-    rec.setQuality(QMediaRecorder.Quality.VeryHighQuality)
-    rec.setAutoStop(True)
-    rec.setOutputLocation(QUrl.fromLocalFile(str(path)))
-    form = QVideoFrameFormat(QSize(128,96),QVideoFrameFormat.PixelFormat.Format_BGRA8888)
-    form.setStreamFrameRate(25)
-    inp = QVideoFrameInput(form,session)
-    session.setVideoFrameInput(inp)
-    i = 0
-    def send():
-        nonlocal i
-        while i<=25:
-            if i == 25:
-                if inp.sendVideoFrame(QVideoFrame()):
-                    i += 1
-                return
-            image = QImage(128,96,QImage.Format_ARGB32)
-            image.fill(QColor(28+i*7,70,130))
-            painter = QPainter(image)
-            painter.fillRect(0,0,32,32,QColor(210,35,51))
-            painter.end()
-            frame = QVideoFrame(image)
-            frame.setStartTime(i*40000)
-            frame.setEndTime((i+1)*40000)
-            if not inp.sendVideoFrame(frame):
-                return
-            i += 1
-    loop = QEventLoop()
-    guard = QTimer()
-    guard.setSingleShot(True)
-    guard.timeout.connect(loop.quit)
-    inp.readyToSendVideoFrame.connect(send)
-    rec.recorderStateChanged.connect(lambda state: loop.quit() if state == QMediaRecorder.StoppedState else None)
-    rec.errorOccurred.connect(lambda *_: loop.quit())
-    guard.start(9000)
-    rec.record()
-    if rec.error() == QMediaRecorder.NoError and rec.recorderState() != QMediaRecorder.StoppedState:
-        loop.exec()
-    ok = i == 26 and guard.isActive() and rec.error() == QMediaRecorder.NoError
-    rec.stop()
-    if rec.recorderState() != QMediaRecorder.StoppedState:
-        guard.start(2200)
-        loop.exec()
-    delete(session)
-    settle(40)
-    return path if ok and path.exists() else None
-
-
-from struct import pack
-
-import numpy as np
-
-from InstructionX_UIKit.medical import (
-    CancelToken, Limits, MedicalError, SourceSet, SourceToken, read_dicom, read_dicom_frame,
-)
-
-
-def rejects(fn, code):
-    try:
-        fn()
-    except MedicalError as exc:
-        assert exc.code == code, (exc.code, code)
-    else:
-        raise AssertionError(code)
 
 def element(tag, vr, data, *, implicit=False):
     if vr in ("US", "SS", "UL") and type(data) is int:
@@ -214,7 +127,6 @@ def video(raw, *, syntax="102", photo="YBR_PARTIAL_420", mod="US", stamp="40", c
 
 
 from demo.manual.examples import lessons
-from time import monotonic,sleep
 
 key="medical_frame_navigator"
 namespace={"__name__":"example"}
@@ -248,6 +160,7 @@ with TemporaryDirectory() as directory:
         applet.read(str(path))
         wait(1)
         assert panel.video and panel.image.frame.ref.token.source_id=="manual"
+        assert len(panel.points) == FRAME_COUNT, (path.name, "样片帧数不符", len(panel.points), FRAME_COUNT)
         nav.seek(23)
         nav.seek(9)
         nav.seek(13)
@@ -303,8 +216,6 @@ with TemporaryDirectory() as directory:
         print("本平台未提供自编码样本")
         assert not os.getenv("UIKIT_VIDEO_REQUIRED")
     dispose(applet)
-from tests.medical_inputs import complete, sample_root
-from unittest.mock import patch
 base = sample_root()
 movie = namespace["_edlow_movie"](base)
 if complete(movie["movie"]):

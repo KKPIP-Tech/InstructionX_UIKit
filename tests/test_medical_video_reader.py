@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "InstructionX_UIKit").is_dir())
 sys.path.insert(0, str(ROOT))
@@ -11,11 +12,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
-from PySide6.QtCore import Qt, QEvent, QPointF, QRectF
+from PySide6.QtCore import QEvent, QEventLoop, QTimer
+from PySide6.QtMultimedia import QMediaFormat
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from shiboken6 import delete
 from InstructionX_UIKit import ThemeManager
+from InstructionX_UIKit.medical import (
+    SourceSet, SourceToken, open_video, VideoFrameReader, CancelToken, MedicalError,
+    AnnotationLayer, FrameNavigator, ImageViewport, image_annotation,
+)
+from tests.medical_video import FRAME_COUNT, encode
+
 app = QApplication.instance() or QApplication([])
 theme = ThemeManager.instance()
 theme.apply(app)
@@ -28,32 +36,10 @@ def settle(ms=40):
     app.processEvents()
 
 
-def expose(w, width=860, height=472):
-    w.setAttribute(Qt.WA_ShowWithoutActivating)
-    w.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
-    w.setWindowFlag(Qt.WindowTransparentForInput)
-    w.resize(width, height)
-    w.show()
-    settle(120)
-
-
 def dispose(w):
     w.close()
     delete(w)
     settle()
-
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import numpy as np
-from PySide6.QtCore import QEventLoop, QUrl, QTimer, QSize
-from PySide6.QtGui import QImage, QColor, QPainter
-from PySide6.QtMultimedia import (
-    QMediaCaptureSession, QMediaRecorder, QVideoFrame, QVideoFrameFormat, QVideoFrameInput, QMediaFormat,
-)
-from InstructionX_UIKit.medical import (
-    SourceSet, SourceToken, open_video, VideoFrameReader, CancelToken, MedicalError,
-    AnnotationLayer, FrameNavigator, ImageViewport, image_annotation,
-)
 
 
 def rejects(fn, code):
@@ -63,63 +49,6 @@ def rejects(fn, code):
         assert exc.code == code, (exc.code, code)
     else:
         raise AssertionError(code)
-
-
-def encode(folder, key):
-    path = folder/(key+".mp4")
-    session = QMediaCaptureSession()
-    rec = QMediaRecorder(session)
-    session.setRecorder(rec)
-    fmt = QMediaFormat(QMediaFormat.FileFormat.MPEG4)
-    fmt.setVideoCodec(getattr(QMediaFormat.VideoCodec,key))
-    rec.setMediaFormat(fmt)
-    rec.setVideoFrameRate(25.0)
-    rec.setVideoResolution(128,96)
-    rec.setQuality(QMediaRecorder.Quality.VeryHighQuality)
-    rec.setAutoStop(True)
-    rec.setOutputLocation(QUrl.fromLocalFile(str(path)))
-    form = QVideoFrameFormat(QSize(128,96),QVideoFrameFormat.PixelFormat.Format_BGRA8888)
-    form.setStreamFrameRate(25)
-    inp = QVideoFrameInput(form,session)
-    session.setVideoFrameInput(inp)
-    i = 0
-    def send():
-        nonlocal i
-        while i<=25:
-            if i == 25:
-                if inp.sendVideoFrame(QVideoFrame()):
-                    i += 1
-                return
-            image = QImage(128,96,QImage.Format_ARGB32)
-            image.fill(QColor(28+i*7,70,130))
-            painter = QPainter(image)
-            painter.fillRect(0,0,32,32,QColor(210,35,51))
-            painter.end()
-            frame = QVideoFrame(image)
-            frame.setStartTime(i*40000)
-            frame.setEndTime((i+1)*40000)
-            if not inp.sendVideoFrame(frame):
-                return
-            i += 1
-    loop = QEventLoop()
-    guard = QTimer()
-    guard.setSingleShot(True)
-    guard.timeout.connect(loop.quit)
-    inp.readyToSendVideoFrame.connect(send)
-    rec.recorderStateChanged.connect(lambda state: loop.quit() if state == QMediaRecorder.StoppedState else None)
-    rec.errorOccurred.connect(lambda *_: loop.quit())
-    guard.start(9000)
-    rec.record()
-    if rec.error() == QMediaRecorder.NoError and rec.recorderState() != QMediaRecorder.StoppedState:
-        loop.exec()
-    ok = i == 26 and guard.isActive() and rec.error() == QMediaRecorder.NoError
-    rec.stop()
-    if rec.recorderState() != QMediaRecorder.StoppedState:
-        guard.start(2200)
-        loop.exec()
-    delete(session)
-    settle(40)
-    return path if ok and path.exists() else None
 
 
 def drive(v):
@@ -208,6 +137,7 @@ with TemporaryDirectory() as folder:
         assert b"PRIVATE_USER" not in movie._stream and b"HIDDEN" not in movie._stream
         assert original == path.read_bytes()
         assert movie.codec == key
+        assert len(movie.points) == FRAME_COUNT, (key, "样片帧数不符", len(movie.points), FRAME_COUNT)
         drive(movie)
         keys.append(key)
         print("通过逐帧色块、精确定位、取消与冻结标注",key)
