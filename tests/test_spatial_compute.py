@@ -79,9 +79,19 @@ def main():
     view.rebuild_surface()
     QTest.qWait(100)
     compare(view)
+    pipeline = view._surface.gaussians.bins
+    # 连续加载 32 个不可变块，扩容次数应按比例收敛。
+    previous = pipeline.bindings_generation
+    for count in range(1, 33):
+        sequence = tuple(replace(atoms[i % 3], block_id=str(i)) for i in range(count))
+        view.set_scene(SpatialScene(gaussians=sequence))
+        view.grab()
+        assert pipeline.count == count and pipeline.capacity >= count
+    assert pipeline.bindings_generation-previous < 12
+    view.set_scene(SpatialScene(clouds=(cloud,), gaussians=atoms))
     view.set_gaussian_policy(GaussianPolicy(record_limit=1))
     QTest.qWait(90)
-    assert view.diagnostics()["gaussians"]["overflow"]
+    assert view.diagnostics()["gaussians"]["overflow"] and pipeline.records == 1
     view.set_gaussian_policy(GaussianPolicy())
     QTest.qWait(100)
     compare(view)
