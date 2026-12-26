@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QProcess, QThread
+from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.code_editor import MarkdownEditor
@@ -38,16 +39,31 @@ def check_recovery(app, hub):
     try:
         worker = hub._worker
         assert worker.state() == QProcess.Running
+        exits = QSignalSpy(worker.finished)
+        restarts = QSignalSpy(worker.started)
         for _ in range(3):
             hub.request("interrupted", "x+1", "red", 12)
             hub.request("invalid", r"\nosuchfunction{x}", "red", 12)
             hub.request("valid", r"\frac{x}{2}", "blue", 12)
-        # 同一轮事件内发出请求并中断，不依赖导入耗时或定时器竞争。
+
+        # 子进程按行读取 JSON。仅将首包末尾的换行替换为等长空格，
+        # 让真实管道完成写入，同时保证子进程在被中断前无法回传首条结果。
+        write = worker.write
+
+        def hold_first_line(packet):
+            assert packet.endswith(b"\n") and packet.count(b"\n") == 1
+            return write(packet[:-1] + b" ")
+
         hub._dispatch.stop()
-        hub._next()
-        assert hub._current == "interrupted"
+        with patch.object(worker, "write", side_effect=hold_first_line) as send:
+            hub._next()
+            send.assert_called_once()
+        wait_for(app, lambda: worker.bytesToWrite() == 0)
+        assert hub._current == "interrupted" and not completions
+        assert worker.state() == QProcess.Running and hub._watchdog.isActive()
         worker.kill()
         wait_for(app, lambda: not hub._pending)
+        assert exits.count() == restarts.count() == 1
         assert completions == [("interrupted", True), ("invalid", True), ("valid", True)]
         assert not hub._queue and hub._current is None and not hub._watchdog.isActive()
         assert hub.is_failed("interrupted") and hub.is_failed("invalid")
