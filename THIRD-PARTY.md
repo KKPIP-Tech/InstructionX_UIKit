@@ -258,6 +258,11 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - 预览使用作者的 `vtk/globalMap.vtk`、`leica/pose_scanner_leica.csv` 与 `csv_global/PointCloud*.csv`，按采集编号对应位置和扫描。Demo 将坐标分块、按高度或强度着色，并对视角适配范围做稳健估计，保留原始坐标。测站间的移动仅用于演示，不能作为连续定位真值。仓库、发行包与 UIKit 均不含这些数据。
 - 数据只供本地按需读取。Demo 不主动联网，缺少文件时可自行下载并重新读取。测试使用独立构造的小型数据验证格式，发现本地样本时追加真实读取。
 
+### 数字孪生模型
+
+- ROBOTIS，TurtleBot3 Description。[模型包及许可证声明](https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/turtlebot3_description/package.xml) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) · [下载上游 ZIP](https://github.com/ROBOTIS-GIT/turtlebot3/archive/refs/heads/main.zip)。
+- 原文件 `turtlebot3-main.zip` 保存在 `data/spatial/`。本地验证的上游版本为 `328f6c97d369e60ee237a49ee5362946e169954b`。Demo 读取 Burger 和 Waffle Pi 的 URDF 固定字段以及二进制 STL，按源模型的单位比例换算为米，采用主题配色、模拟关节运动和示意扇区。不运行上游脚本、宏或 ROS，不分发原文件。
+
 ## 9. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。

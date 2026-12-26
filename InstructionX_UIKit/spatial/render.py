@@ -38,6 +38,7 @@ class CloudDraw:
 
 
 def extent(items):
+    items = tuple(p for p in items if not hasattr(p, "mesh") or p.entity.mesh_id is not None)
     if not items:
         return None
     bounds = np.asarray([item.bounds for item in items])
