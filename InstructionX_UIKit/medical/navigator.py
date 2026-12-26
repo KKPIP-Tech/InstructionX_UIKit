@@ -36,7 +36,9 @@ class FrameNavigator(NavigatorScene, ActionView):
         self._limit = thumbnail_limit
         self._images = OrderedDict()
         self._serial = self._skipped = self._bytes = 0
-        self._track = self._actual = self._pending = self._drag = None
+        # 分开持有最新索引、浏览中的索引与已确认帧的索引，三者最多各保留一个有界窗口。
+        self._track = self._view_track = self._shown_track = None
+        self._actual = self._pending = self._drag = None
         self._lane = None
         self._markers = {}
         self._offset = self._start = self._stop = 0
@@ -68,7 +70,8 @@ class FrameNavigator(NavigatorScene, ActionView):
         """停止播放，失效所有请求并释放当前缩略图。"""
         self._timer.stop()
         self._serial += 1
-        self._track = self._actual = self._pending = self._drag = self._lane = None
+        self._track = self._view_track = self._shown_track = None
+        self._actual = self._pending = self._drag = self._lane = None
         self._playing = self._loop = self._live = self._follow = False
         self._bytes = self._skipped = self._offset = self._start = self._stop = 0
         self._images.clear()
@@ -95,12 +98,14 @@ class FrameNavigator(NavigatorScene, ActionView):
             raise MedicalError("timeline.range")
         self.clear()
         self._track, self._capacity = track, capacity
+        self._view_track = track
         self._start, self._stop = 0, track.extent
         self._offset = track.starts[i]
         self._live = bool(live)
         self._follow = bool(live and i == len(points)-1)
         if current is not None:
             self._actual = track.points[i]
+            self._shown_track = track
         self._move(self._offset, "source")
 
     def append_frames(self, points):
@@ -115,28 +120,28 @@ class FrameNavigator(NavigatorScene, ActionView):
             return False
         combined = FrameTrack(track.points[-1:]+points)
         incoming = FrameTrack((track.points+points)[-self._capacity:])
-        current = track.number_at(self._offset)
         self._track = incoming
-        self._start, self._stop = 0, incoming.extent
-        for ref in list(self._images):
-            if self._images[ref][0] < incoming.numbers[0]:
-                self._evict(ref)
         if self._follow:
+            self._show_track(incoming)
             self._skipped += max(0, len(combined.points)-2)
             self._move(incoming.starts[-1], "live")
         else:
-            if current is not None and current >= incoming.numbers[0]:
-                self._offset = incoming.position(current)
-            else:
-                self._offset = 0
+            # 只推进实时末端。游标、缩略图和相对时间仍属于正在查看的窗口。
             self._refresh()
         return True
+
+    def _show_track(self, track):
+        self._view_track = track
+        self._start, self._stop = 0, track.extent
+        for ref in list(self._images):
+            if (point := track.by_ref.get(ref)) is None or point.number != self._images[ref][0]:
+                self._evict(ref)
 
     def set_thumbnail(self, ref, image):
         """按源引用写入缩略图。上限同时受条数与 16 MiB 约束，迟到的图像不接收。"""
         if not self._track or not self._limit:
             return False
-        point = self._track.by_ref.get(ref)
+        point = self._view_track.by_ref.get(ref)
         if point is None:
             return False
         if not isinstance(image, QImage) or image.isNull():
@@ -162,11 +167,11 @@ class FrameNavigator(NavigatorScene, ActionView):
 
     def state(self):
         """分列游标、已确认帧、待完成请求、最新帧、跳过量与播放状态。"""
-        t = self._track
+        t = self._view_track
         return dict(timed=bool(t and t.timed), offset=self._offset,
                     cursor=t.number_at(self._offset) if t else None, displayed=self._actual,
                     pending=dict(self._pending) if self._pending else None,
-                    newest=t.points[-1] if t else None, skipped=self._skipped,
+                    newest=self._track.points[-1] if self._track else None, skipped=self._skipped,
                     mode="playing" if self._playing else "live" if self._follow else "frozen" if self._live else "file",
                     loop=self._loop, interval=(self._start, self._stop), speed=self._speed)
 
@@ -177,6 +182,7 @@ class FrameNavigator(NavigatorScene, ActionView):
         if ref is not None and self._pending["ref"] != ref:
             return False
         self._actual = self._pending["point"] if ref else None
+        self._shown_track = self._view_track if ref else None
         self._pending = None
         self.setAccessibleDescription(self._text("navDisplay", number=self._actual.number) if ref else self._text("readFailed"))
         self._hint = "" if ref else "readFailed"
@@ -190,7 +196,7 @@ class FrameNavigator(NavigatorScene, ActionView):
             self._pending = None
 
     def _move(self, offset, method):
-        t = self._track
+        t = self._view_track
         if t is None:
             return
         self._offset = max(0, min(t.extent-1, int(offset)))
@@ -215,29 +221,39 @@ class FrameNavigator(NavigatorScene, ActionView):
         """按源编号定位，缺失帧只移动游标。"""
         if not self._track:
             return
-        position = self._track.position(number)
-        self.freeze()
-        self._move(position, "number")
+        track = self._view_track
+        if not track.numbers[0] <= number <= track.numbers[-1]:
+            track = self._track
+        self._seek_on(track, track.position(number), "number")
 
     def seek_time(self, elapsed_ns):
         """按相对起点的纳秒数定位。没有完整时基时拒绝。"""
-        if not self._track or not self._track.timed or type(elapsed_ns) is not int:
+        if not self._view_track or not self._view_track.timed or type(elapsed_ns) is not int:
             raise MedicalError("timeline.time")
-        self.freeze()
-        self._move(elapsed_ns, "time")
+        self._seek_on(self._view_track, elapsed_ns, "time")
+
+    def _seek_on(self, track, position, method):
+        current = self._track
+        self._pause(restore_frame=False)
+        if self._track is not current:
+            return
+        if track is not self._view_track:
+            self._show_track(track)
+        self._move(position, method)
 
     def step(self, delta=1):
         """按编号前进或后退。支持停留在缺失的编号上。"""
         if not self._track or not delta:
             return
-        t = self._track
+        t = self._view_track
         current = t.number_at(self._offset)
         if current is None:
             i = bisect_right(t.starts, self._offset)-1
             current = t.numbers[i if delta > 0 else i+1]
-        if self._live and self._actual and self._actual.number < t.numbers[0] and not self._pending:
-            current = t.numbers[0]-int(delta > 0)
-        self.seek(max(t.numbers[0], min(t.numbers[-1], current+int(delta))))
+        target = current+int(delta)
+        if target > t.numbers[-1] and self._track is not t:
+            t = self._track
+        self.seek(max(t.numbers[0], min(t.numbers[-1], target)))
 
     def set_loop(self, first, last, *, enabled=True):
         """设置包含两端的帧号区间，两端必须指向真实帧。"""
@@ -284,13 +300,19 @@ class FrameNavigator(NavigatorScene, ActionView):
 
     def freeze(self):
         """暂停播放或锁住已确认的实时帧，后台继续接收索引。"""
+        self._pause(restore_frame=True)
+
+    def _pause(self, *, restore_frame):
         self._timer.stop()
-        if self._playing:
+        if self._playing or self._live:
             self._discard()
-        if self._live:
-            self._discard()
-            if self._actual and (t := self._track) and (i := t.find(self._actual.number)) is not None:
-                self._offset = t.starts[i]
+        if restore_frame and self._live and self._actual and self._shown_track:
+            # 最新请求可能尚未完成，已确认帧也可能已经退出实时窗口。
+            if self._view_track.by_ref.get(self._actual.ref) != self._actual:
+                self._show_track(self._shown_track)
+            i = self._view_track.find(self._actual.number)
+            self._offset = self._view_track.starts[i]
+            self._hint = ""
         if self._playing or self._follow:
             self._playing = self._follow = False
             self.playback_changed.emit(self.state())
@@ -300,6 +322,7 @@ class FrameNavigator(NavigatorScene, ActionView):
         """直接请求最新完整帧，不快放积压。"""
         if self._live and self._track:
             self._follow = True
+            self._show_track(self._track)
             self._move(self._track.starts[-1], "live")
             self.playback_changed.emit(self.state())
 
