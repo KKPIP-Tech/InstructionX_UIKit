@@ -5036,7 +5036,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 `from InstructionX_UIKit.medical import WaveformView`。文件用 `view.set_document(block_or_window)` 装入，`set_channels(keys)` 选路，`set_window(seconds)` 调整窗口，`seek(stamp_ns)` 回看，`play(speed)` 播放，`freeze()` 冻结。`set_mode("scroll")` 滚动，`set_mode("sweep")` 扫线，`set_gain(value, channel=...)` 调单路相对倍率。波形按各通道绝对峰值分别归一化，不能按不同行的像素高度推断幅值。真实读数见 `sample_at(channel, time_ns)` 与 `sample_selected` 的原样本。空格切换播放或冻结，方向键平移，F6 遍历画面按钮，回车执行。滚轮或加减键缩放文件时窗，最大为当前记录的实际时长。`set_window()` 和走速调整也遵守文件上限。切换来源时重新应用请求的窗宽，实时输入不因初始缓存较短而缩窄。
 
-实时先在界面线程调用 `send = view.bind_source(token, clock_map=...)`。生产线程只调用 `send(block)`，返回假表示拒收。信号块携带通道、连续序号、频率和源时间。更新代次会撤回旧来源。默认迟到 150 ms、静默 500 ms 可按设备策略调整。未绑定时钟时不能测采集时延。调用 `disconnect_source()` 标记断开，重新连接需要新代次。`stream_status()` 区分丢失、正常覆盖和来不及显示的覆盖。`visible_range_changed` 携带可见样本、源、观看和扫线状态。冻结时后台继续接收并检查失联，`follow_latest()` 直接显示最新窗口。
+实时先在界面线程调用 `send = view.bind_source(token, clock_map=...)`。生产线程只调用 `send(block)`，返回假表示拒收。信号块携带通道、连续序号、频率和源时间。更新代次会撤回旧来源。默认迟到 150 ms、静默 500 ms 可按设备策略调整。未绑定时钟时不能测采集时延。调用 `disconnect_source()` 标记断开，重新连接需要新代次。`stream_status()` 区分丢失、正常覆盖和来不及显示的覆盖。`visible_range_changed` 携带可见样本、源、观看和扫线状态。实时冻结保留最近一次已绘制的采样窗口，刚到达但未绘制的块留在后台。首帧之前冻结会读取已接收的块。后台继续接收并检查失联，`follow_latest()` 直接显示最新窗口。
 
 真实窗口默认使用 Qt 自动选择的 QRhi 设备。对同步实时滚动的连续区间，波形和心电共用有界线段缓冲，按物理像素抗锯齿绘制。存在缺口、过密数据、扫线、卡尺或设备缺少实例化能力时保留 Canvas 路径，按连续区间分别保留原始顺序和峰谷。显式传入 `backend="canvas"` 可核对 Canvas，`backend="raster"` 可核对软件绘制。通过 `render_info()` 查看实际设备、缓冲占用和累计上传字节。`set_submit_observer()` 仅报告 Qt 提交，不能用来推断实际显示延迟。
 
