@@ -82,7 +82,8 @@ def pick_clouds(scene, frame, pos, radius, dpr):
             points = b.xyz[start:start+65536] @ rotation.T + shift
             dx = points[:, 0]*camera.scale
             dy = points[:, 1]*camera.scale
-            ids = np.flatnonzero((np.abs(dx) <= pad) & (np.abs(dy) <= pad))
+            ids = np.flatnonzero((np.abs(dx) <= pad) & (np.abs(dy) <= pad)
+                                 & (np.abs(points[:, 2]-frame.middle) <= frame.far))
             if not len(ids):
                 continue
             depth = points[ids, 2]

@@ -138,7 +138,7 @@ class Bins(Resources):
         basis = sh_basis(-proj[2], 3).reshape(4, 4)
         proj *= np.array((frame.camera.scale*size[0]/frame.camera.width,
                          -frame.camera.scale*size[1]/frame.camera.height, -1./frame.far))[:, None]
-        origin = np.asarray(frame.camera.center)
+        origin = np.asarray(frame.camera.center)+np.asarray(frame.camera.basis[2])*frame.middle
         offset = 0
         for b in blocks:
             if b not in self.sources:

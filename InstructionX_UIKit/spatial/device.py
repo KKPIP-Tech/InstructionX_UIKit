@@ -139,7 +139,7 @@ class PointBuffer(Resources):
     def prepare(self, d, batch, item, frame, size):
         b = item.block
         uploaded = self.upload(d, batch, b)
-        m = camera_matrix(frame.camera, item.rotation, item.origin, frame.far)
+        m = camera_matrix(frame.camera, item.rotation, item.origin, frame.far, frame.middle)
         params = np.empty((9, 4), np.float32)
         params[:4] = clip_matrix(d, m).T
         lo, hi = frame.height_range

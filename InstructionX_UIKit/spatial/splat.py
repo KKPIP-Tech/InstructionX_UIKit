@@ -29,12 +29,12 @@ class TileLists:
                     temporary_bytes=self.peak_bytes, contributions=None, path="reference")
 
 
-def _project(camera, block, size, far, policy):
+def _project(camera, block, size, far, policy, middle):
     w, h = size
     axes = np.asarray(camera.basis)
     projection = axes.copy()
     projection *= np.array((camera.scale*w/camera.width, -camera.scale*h/camera.height, -1./far))[:, None]
-    delta = projection @ (np.asarray(block.origin)-camera.center) + (w*.5, h*.5, 0.)
+    delta = projection @ (np.asarray(block.origin)-camera.center) + (w*.5, h*.5, middle/far)
     for start in range(0, len(block.centers), 65536):
         sub = slice(start, start+65536)
         centers = block.centers[sub] @ projection.T+delta
@@ -64,7 +64,7 @@ def _project(camera, block, size, far, policy):
         yield result, lo, hi-lo+1
 
 
-def build_tiles(camera, blocks, size, far=1., policy=GaussianPolicy()):
+def build_tiles(camera, blocks, size, far=1., policy=GaussianPolicy(), *, middle=0.):
     """在分配逐区块记录前核对总量。透明度为零、退化和出界高斯不参与排序。"""
     w, h = map(int, size)
     if not 0 < w <= 65536 or not 0 < h <= 65536 or not np.isfinite(far) or far <= 0:
@@ -72,7 +72,7 @@ def build_tiles(camera, blocks, size, far=1., policy=GaussianPolicy()):
     width = (w+TILE-1)//TILE
     count = width*((h+TILE-1)//TILE)
     layers = [row for block in sorted(blocks, key=lambda b: b.block_id)
-              for row in _project(camera, block, (w, h), far, policy)]
+              for row in _project(camera, block, (w, h), far, policy, middle)]
     if not layers:
         return TileLists(np.zeros((0, 12), np.float32), np.zeros(count+1, np.uint32),
                          np.empty(0, np.uint32), 0, (w, h), 4*(count+1), False)

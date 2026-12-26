@@ -247,7 +247,7 @@ class Realtime:
         self._scans, self._routes = scans, routes
         if states["pose"].current or pose is None and not any(e.tracked for e in self.scene.entities):
             self._parts = parts
-            if self.selection is not None and self.selection.snap == "triangle":
+            if self.selection is not None and self.selection.snap in ("triangle", "object"):
                 self._update_part_selection(parts)
         if pose is not None and states["pose"].current:
             self._pose = pose
@@ -270,6 +270,10 @@ class Realtime:
     def _update_part_selection(self, parts):
         selection = self.selection
         part = next((p for p in parts if p.entity.entity_id == selection.object_id), None)
+        if part is not None and selection.snap == "object":
+            point = tuple(float((a+b)*.5) for a, b in zip(*part.bounds))
+            self._selection = replace(selection, point=point, stamp_ns=self._frame.stamp_ns)
+            return
         if part is None or part.mesh is None or part.mesh.revision != selection.block_revision:
             self.clear_selection()
             return
