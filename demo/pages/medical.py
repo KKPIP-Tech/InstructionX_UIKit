@@ -16,8 +16,8 @@ def create_sources_page():
     card = Card()
     card.layout().addWidget(source_panel(card))
     return make_page(
-        "PTB-XL 十二导联心电数据",
-        "这份公开心电记录由 PhysioNet 发布。头文件描述导联、采样率和增益，信号文件保存对应的采样值。",
+        "WFDB 十二导联心电数据",
+        "请将配套文件放在同一目录下。头文件描述导联、采样率和增益，信号文件保存对应的采样值。",
         [card],
     )
 
