@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """空间视图工作台。数据源、异步加载与演示操作全部属于本页。"""
 
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from math import cos, sin
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QStackedWid
 from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl, Slider, SpatialView, Switch
 from InstructionX_UIKit.spatial import FrameMeta, Pose, RuntimePolicy, SpatialFrame, SpatialScene
 from .spatial_replay import StationReplay
-from . import spatial_robot
+from . import spatial_pages, spatial_robot
 from InstructionX_UIKit.theme import T, set_property
 
 from ..manual.primitives import label
@@ -76,6 +77,9 @@ class SpatialWorkbench(Card):
         self._proposed = None
         self.view = SpatialView(self)
         self.replay = StationReplay(self.view, _IO)
+        self.pages = spatial_pages.PageReader(self.view, _IO)
+        self.pages.changed.connect(self._page_stats)
+        self._progress = deque(maxlen=1)
         for layer in ("ground", "axes", "scale", "legend"):
             self.view.set_layer_visible(layer, True)
         self.view.setMinimumHeight(T("layout.control.h.md") * 14)
@@ -288,7 +292,7 @@ class SpatialWorkbench(Card):
         self.dataset = ComboBox(parent=self.panel, placeholder="选择本地数据集")
         self.dataset.setAccessibleName("本地数据集")
         self.dataset.currentIndexChanged.connect(self._load)
-        self.resolution = _choices(self.panel, "地图细节", ["融合图", "逐站全量"], self._load)
+        self.resolution = _choices(self.panel, "地图细节", ["融合图", "逐站全量", "分块"], self._load)
         self.color = _choices(self.panel, "点云着色", ["高度", "强度", "单色"], self._color)
         self.diameter = Slider(minimum=1, maximum=8, parent=self.panel)
         self.diameter.setAccessibleName("点直径，物理像素")
@@ -454,6 +458,8 @@ class SpatialWorkbench(Card):
 
     def _load(self, *_):
         self._stop_job()
+        self.pages.clear()
+        self._progress = deque(maxlen=1)
         self._discard_target()
         self._ack_timer.stop()
         self._proposed = None
@@ -499,12 +505,21 @@ class SpatialWorkbench(Card):
         self._stop = Event()
         stop = self._stop
         self._cancel_connection = self.destroyed.connect(lambda *_: stop.set())
-        self._job = _IO.submit(data.read_sequence, self.paths[self.dataset.currentIndex()],
-                               full=bool(self.resolution.current()), cancelled=self._stop.is_set)
+        path = self.paths[self.dataset.currentIndex()]
+        if self.resolution.current() == 2:
+            progress = self._progress
+            self._job = _IO.submit(spatial_pages.build, path, cancelled=stop.is_set,
+                                   progress=lambda n, total: progress.append((n, total)))
+        else:
+            self._job = _IO.submit(data.read_sequence, path, full=bool(self.resolution.current()),
+                                   cancelled=stop.is_set)
         if self.isVisible():
             self._poll.start()
 
     def _collect(self):
+        if self._progress:
+            n, total = self._progress.pop()
+            self.status.setText(f"首次建立本地分块索引 · 测站 {n} / {total}")
         if self._job is None or not self._job.done():
             return
         self._poll.stop()
@@ -520,19 +535,30 @@ class SpatialWorkbench(Card):
             self._show_robot(sequence)
             return
         self.sequence = sequence
+        if isinstance(sequence, spatial_pages.PagedSequence):
+            self.pages.sequence = sequence
         self.replay.load(self.paths[self.dataset.currentIndex()], sequence, self._serial)
         self.view.set_texts({})
         self.view.set_config(height_range=(sequence.bounds[0][2], sequence.bounds[1][2]+1.e-6))
-        self.color.set_item_enabled(1, any(b.intensity is not None for b in sequence.clouds))
-        if self.color.current() == 1 and not any(b.intensity is not None for b in sequence.clouds):
+        intensity = sequence.intensity if self.pages.sequence else any(b.intensity is not None for b in sequence.clouds)
+        self.color.set_item_enabled(1, intensity)
+        if self.color.current() == 1 and not intensity:
             self.color.set_current(0)
         self._reset()
         self._backend()
 
+    def _page_stats(self):
+        if self.pages.sequence is not None:
+            self._backend()
+
     def _backend(self, *_):
         if self.sequence is not None:
-            api = self.view.diagnostics().get("capabilities", {}).get("api", self.view.backend)
-            self.stats.setText(f"{self.sequence.count:,} 点  ·  {len(self.sequence.scans)} 个测站  ·  {api}")
+            info = self.view.diagnostics()
+            api = info.get("capabilities", {}).get("api", self.view.backend)
+            if (pages := info["pages"]):
+                self.stats.setText(f"{pages['total']:,} 点 · {api}\n驻留 {pages['resident']:,} · 当前 {pages['visible']:,}")
+            else:
+                self.stats.setText(f"{self.sequence.count:,} 点  ·  {len(self.sequence.scans)} 个测站  ·  {api}")
             self.status.setText("模拟回放 · 站间插值    中键旋转    Shift + 中键平移    滚轮定点缩放")
 
     def _angle(self, mode):
@@ -580,6 +606,8 @@ class SpatialWorkbench(Card):
     def showEvent(self, event):
         super().showEvent(event)
         self.replay.activate(True)
+        if self.pages.pending:
+            self.pages.timer.start()
         if self._robot_playing and self.robot:
             self._robot_wall = monotonic()
             self._robot_timer.start()
@@ -592,6 +620,7 @@ class SpatialWorkbench(Card):
     def hideEvent(self, event):
         self._robot_timer.stop()
         self.replay.activate(False)
+        self.pages.timer.stop()
         if self._job is not None:
             self._stop_job()
             self._resume_load = True
