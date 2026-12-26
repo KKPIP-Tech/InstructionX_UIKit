@@ -54,3 +54,16 @@
 后续修正 `11643ebe` 让隐藏视口延后构建索引，最小化或离开三维分区时取消后台任务。排队任务只持有体素的弱引用。替换 50 次 512³ 体数据、清空并回收全部数组，再隐藏、显示和重建视口 50 次的混合回归通过。
 
 这些短测只用于发现和比较瓶颈。窗口遮挡与系统负载会影响结果。集显全屏体绘制和放大的 MR 预览仍不足 60 FPS。上述结果不能替代每组五轮、每轮至少 60 秒的 4K 验收、人工鼠标试用与跨平台设备验收。
+
+## 离线准备三维着色器
+
+三维体、多平面和三维网格共用六个已提交的着色器包。运行时由 Qt 选择设备。包内保留 SPIR-V、GLSL、MSL、HLSL 以及与同一 HLSL 对应的 DXBC。Direct3D 11 可以直接加载字节码，避免用户刚开始转动时才在界面线程编译片段着色器。运行 Demo 和测试均不需要 Windows SDK。
+
+从仓库根目录执行 `uv run --no-sync python tools/build_line_shaders.py medical` 即可用锁定的 PySide6 重建通用包。通用着色器、阶段与资源布局全部一致时保留原有 DXBC。任何源码目标改变都会使相应包放弃复用。更新这些着色器时，可在装有 Windows SDK 的开发机上使用开发者命令行运行以下命令。
+
+```powershell
+$fxc = (Get-Command fxc.exe -CommandType Application -ErrorAction Stop).Source
+uv run --no-sync python tools/build_line_shaders.py medical --fxc $fxc
+```
+
+使用测试分支的 `tests/test_medical_orbit_shaders.py` 确认跨平台包内容和资源布局。还需在目标设备上独立复测画面。
