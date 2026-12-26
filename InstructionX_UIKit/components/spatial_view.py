@@ -246,7 +246,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self.clear_selection()
         self._anchor = self._measurement = None
         self._hide_preview()
-        self._camera = self.camera.with_pin(None)
+        self._camera = self.camera.with_pin(None).follow((0., 0., 0.))
         self._scene = SpatialScene(fixed_frame=self._fixed)
         self._draws = self._parts = ()
         self._resync = False
@@ -280,18 +280,35 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         if self._index is not None and (scene.scope != previous.scope or
                 any(b.block_id in self._index.by_id for b in (*scene.clouds, *scene.gaussians))):
             raise ValueError("index")
-        self._parts = parts
+        # 同修订的点云或外观替换不应把正在运动的关节树回退到静态位置。
+        compatible = (scene.revision == previous.revision and scene.entities == previous.entities
+                      and scene.meshes == previous.meshes and scene.transforms == previous.transforms)
+        hold = self._frame is not None and compatible and self._frame.stamp_ns >= scene.stamp_ns
+        if not hold:
+            self._parts = parts
         self._scene, self._draws, self._session = scene, draws, scene.scope
         if previous.gaussians != scene.gaussians:
             self._gaussian_stats = {}
         if scene is not previous:
-            if self._frame is not None and (self._frame.revision != scene.revision or self._frame.stamp_ns < scene.stamp_ns):
+            if self._frame is not None and not hold:
                 self._clear_dynamic(reset_history=False)
+            self._hide_preview()
             self._anchor = self._measurement = None
-            if self.selection is not None:
-                old = next((b for b in previous.clouds if b.block_id == self.selection.object_id), None)
-                if self.selection.object_id not in self._pages and (old is None or old not in scene.clouds):
+            hit = self.selection
+            if hit is not None:
+                if hit.snap in ("object", "triangle"):
+                    same = compatible and any(p.entity.entity_id == hit.object_id for p in self._parts)
+                elif hit.dynamic:
+                    same = hold
+                else:
+                    old = next((b for b in previous.clouds if b.block_id == hit.object_id), None)
+                    same = hit.object_id in self._pages or (old is not None and old in scene.clouds
+                            and previous.transforms == scene.transforms)
+                if not same:
                     self.clear_selection()
+                elif hit.revision != scene.revision:
+                    self._selection = replace(hit, revision=scene.revision)
+                    self.selection_changed.emit(self._selection)
         self._resync = False
         self._guard_intent()
         self._refine = None
@@ -319,8 +336,14 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         key = _key(layer)
         if self.layer_visible(key) != bool(visible):
             (self._hidden.discard if visible else self._hidden.add)(key)
-            if not visible and self.selection is not None and self.selection.layer == key:
-                self.clear_selection()
+            self._hide_preview()
+            if not visible:
+                def affected(hit):
+                    return hit is not None and (hit.layer == key or key == "scan" and hit.dynamic)
+                if affected(self.selection):
+                    self.clear_selection()
+                if any(affected(s) for s in self._endpoints()):
+                    self._anchor = self._measurement = None
             self._refine = None
             self._schedule_pages()
             self._refresh()
@@ -338,6 +361,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                 raise ValueError("depth_range")
             pair = lo, hi
         if self._depth_range != pair:
+            self._hide_preview()
             self._depth_range = pair
             self._refine = None
             self._anchor = self._measurement = None
@@ -468,6 +492,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             return False
         point = tuple(float((lo+hi)*.5) for lo, hi in zip(*part.bounds))
         rev = part.mesh.revision if part.mesh is not None else 0
+        if not self._depth_visible(point):
+            return False
         self._selection = Selection.at(self.scene, snapshot(self), part.entity.layer, object_id, rev, None,
                                        point, "object", approximate=True)
         self.selection_changed.emit(self._selection)
@@ -475,6 +501,12 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             self.focus_selection()
         self._refresh()
         return True
+
+    def _depth_visible(self, point):
+        if self.depth_range is None:
+            return True
+        z = self.camera.depth(point)-self.camera.depth(self.camera.center)
+        return self.depth_range[0] <= z <= self.depth_range[1]
 
     def focus_selection(self):
         if self.selection is None:
@@ -509,6 +541,9 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                    if p is not None else None)
             if hit is None:
                 self._hint = "parallel"
+            elif not self._depth_visible(p):
+                self._hint = "clipped"
+                hit = None
         else:
             hit = self.pick(*pos)
         if hit is not None and hit.approximate and hit.object_id in self._pages:

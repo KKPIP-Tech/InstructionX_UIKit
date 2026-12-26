@@ -27,11 +27,14 @@ class Selection:
     snap: str
     attributes: tuple = ()
     approximate: bool = False
+    dynamic: bool = False
+    clock_id: str = "monotonic"
 
     @classmethod
     def at(cls, scene, frame, *args, **kwargs):
         return cls(scene.meta.source, scene.meta.session, scene.epoch, scene.fixed_frame,
-                   frame.stamp_ns, frame.revision, frame.camera_revision, *args, **kwargs)
+                   kwargs.pop("stamp_ns", frame.stamp_ns), frame.revision, frame.camera_revision, *args,
+                   clock_id=scene.clock_id, **kwargs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +44,7 @@ class Measurement:
     unit: str = "m"
 
     def __post_init__(self):
-        for key in ("source", "session", "epoch", "frame_id", "revision"):
+        for key in ("source", "session", "epoch", "clock_id", "frame_id", "revision"):
             if getattr(self.start, key) != getattr(self.end, key):
                 raise ValueError(key)
         if self.start.approximate or self.end.approximate:
@@ -103,5 +106,6 @@ def pick_clouds(scene, frame, pos, radius, dpr):
                 if column is not None:
                     attrs.append((name, tuple(map(float, column[row])) if name == "rgb" else column[row].item()))
             result = Selection.at(scene, frame, b.layer, b.block_id, b.revision, b.source_id(row),
-                                  tuple(map(float, item.world(row))), "point", tuple(attrs), item.approximate)
+                                  tuple(map(float, item.world(row))), "point", tuple(attrs), item.approximate,
+                                  dynamic=item.dynamic, stamp_ns=item.stamp_ns if item.dynamic else scene.stamp_ns)
     return result
