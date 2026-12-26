@@ -80,7 +80,27 @@ def main():
         assert not board._robot_timer.isActive()
         board.show()
         assert board._robot_timer.isActive()
+        board.target.click()
+        assert not board._robot_timer.isActive() and board.view._tool == "target"
+        board.view._click((240, 230), False)
+        draft = board.view.draft
+        assert board.confirm.isEnabled()
+        board.confirm.click()
+        assert board.view.intent_state.phase == "accepted"
+        QTest.qWait(550)
+        assert board.view.intent_state.phase == "applied" and board.view.pose == draft
+        board.outcome.set_current(1)
+        board.target.click()
+        board.view._click((290, 180), False)
+        QTest.keyClick(board.view, Qt.Key_Return)
+        assert board.view.intent_state.phase == "rejected" and board.view.pose == draft
+        board.outcome.set_current(2)
+        board.target.click()
+        board.view._click((210, 200), False)
+        board.confirm.click()
+        assert board.view.pending_intent is not None and not board._ack_timer.isActive()
         board.assets.setCurrentIndex(0)
+        assert board.view.pending_intent is None and not board._ack_timer.isActive()
         assert not board._robot_timer.isActive() and not board.view.scene.meshes
         board.hide()
         board.deleteLater()
