@@ -75,8 +75,11 @@ for i, (style, alpha, cutoff) in enumerate((
         ("linear", (.11, 0., .19, .65, .73), -1.),
         ("smooth", (0., 0., 0., 0., 1.), .842),
         ("step", (0., 0., 0., 1., 1.), .407),
-        ("linear", (0., 0., 0., 0., 0.), 1.))):
-    pts = tuple(zip((0., .163, .407, .842, 1.), colors, alpha))
+        ("linear", (0., 0., 0., 0., 0.), 1.),
+        ("linear", (0., 0., .01, .17, .5, 1.), .163),
+        ("linear", (0., .3, .5, 0., .8, 1.), 0.))):
+    knots = (0., .163, .407, .842, 1.) if len(alpha) == 5 else (0., .163, .221, .427, .78, 1.)
+    pts = tuple(zip(knots, colors+[colors[0]], alpha))
     v.set_transfer(pts, interpolation=style)
     v.set_window(0., 550., invert=bool(i%2))
     for mode in ("composite", "mip", "minip"):
@@ -85,7 +88,7 @@ for i, (style, alpha, cutoff) in enumerate((
         ray = scene.parts[0]
         u = np.zeros((12, 4), np.float32)
         ray.uniforms(u, np.array(scene.shape*2))
-        assert np.isclose(u[11, 3], cutoff) and u[11, 0] == 5
+        assert np.isclose(u[11, 3], cutoff) and u[11, 0] == len(alpha)
         sample = np.linspace(0., max(0., cutoff-1.e-5), 100)
         if cutoff >= 0:
             assert not ray._color(sample)[:, 3].any()
@@ -105,5 +108,5 @@ for i, (style, alpha, cutoff) in enumerate((
         assert diff.max() <= 3, (style, mode, diff.max())
         checks.append((len(observed), int(diff.max())))
 dispose(v)
-print("通过 五节点曲线、零透明端点、反相和负斜率的极值投影", app.platformName(),
+print("通过 五、六节点曲线、零透明端点、反相和负斜率的极值投影", app.platformName(),
       "原生对照点", sum(k for k, d in checks), "最大通道差", max((d for k, d in checks), default=None))
