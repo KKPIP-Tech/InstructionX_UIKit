@@ -1309,3 +1309,132 @@ def hl7(scene):
 
 
 builders.update(X01=elements, X02=dicom_parts, X03=hl7)
+
+
+def fhir(scene):
+    import json
+    w = _place(scene, m.FhirResourceView(scene.window), 1110, 680)
+    count = 5000
+    items = []
+    for i in range(count):
+        remote = "https://example.invalid/Patient/out"
+        target = f"Patient/{(i+1) % (count-1)}" if i < count-1 else remote
+        items.append(dict(resource=dict(resourceType="Patient", id=str(i), link=[dict(
+                     other=dict(reference=target), type="seealso")])))
+    raw = json.dumps(dict(resourceType="Bundle", type="collection", entry=items), indent=1).encode()
+    doc = m.read_fhir(m.SourceSet({"item": raw}), m.DocumentRef(TOKEN, "bundle"), format="json")
+    w.set_document(doc)
+    links = tuple(doc.links.values())
+    assert len(links) == count
+    requested = []
+    w.reference_requested.connect(requested.append)
+    scene.description = "五千资源虚拟滚动与环形引用跳转，外部引用只发出请求"
+    scene.parameters = dict(resources=count, links=count, external=1)
+
+    def move(i):
+        requested.clear()
+        link = links[-1 if i % 31 == 0 else i*211 % (count-1)]
+        selected = w.select_path(link.path)
+        assert selected
+        w.activate_reference()
+
+    def read():
+        event, = requested
+        if scene.index % 31:
+            assert w.current_path == doc.links[event["path"]].target
+        else:
+            assert event["state"] == "external" and w.current_path == event["path"]
+        assert w._tree.rows.path(w._tree.currentIndex()) == w.current_path
+        return dict(path=w.current_path, request=event["literal"], state=event["state"])
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=(w._tree.viewport(), w._raw.viewport()))
+
+
+def wst(scene):
+    from xml.etree import ElementTree as ET
+    w = _place(scene, m.Wst846MessageView(scene.window), 1060, 650)
+    name = "PRPM_IN401030UV01"
+    root = ET.Element(name, ITSVersion="XML_1.0", xmlns="https://www.chiss.org.cn")
+    ET.SubElement(root, "id", extension="test")
+    ET.SubElement(root, "creationTime", value="20241201000000")
+    ET.SubElement(root, "interactionId", extension=name)
+    for tag in ("processingCode", "processingModeCode", "acceptAckCode", "receiver", "sender"):
+        ET.SubElement(root, tag)
+    act = ET.SubElement(root, "controlActProcess", classCode="CACT")
+    node = act
+    for k in "subject/registrationRequest/subject1/assignedEntity/id/item".split("/"):
+        node = ET.SubElement(node, k)
+    node.set("extension", "id3")
+    extension = ET.SubElement(act, "extension")
+    for i in range(2000):
+        obs = ET.SubElement(ET.SubElement(extension, "component"), "observation")
+        ET.SubElement(obs, "code", code="X")
+        ET.SubElement(obs, "value", value=f"示例𝄞{i}", unit="unit")
+    ET.indent(root)
+    raw = ET.tostring(root, encoding="utf-8")
+    ref = m.DocumentRef(TOKEN, "message")
+    ext = "controlActProcess/extension/component/observation/value/@value"
+    template = m.wst_template(3, revision="r1", fields={ext: dict(type="ST", label="字段", source="实验")})
+    doc = m.read_wst846(m.SourceSet({"m": raw}), ref, part=3, edition="2024", template=template)
+    unknown = m.read_wst846(m.SourceSet({"m": raw}), ref, part=3, edition="unknown")
+    items = doc.paths(ext)
+    assert len(doc.index.nodes) > 10000 and len(items) == 2000
+    w.set_document(unknown)
+    assert not w.current_path and w._issue.text() and not w._tree.rows.fields.nodes
+    w.set_document(doc)
+    scene.description = "上万节点 WS/T 846 结构与原文双向定位，装载前核对未知版的空结构"
+    scene.parameters = dict(nodes=len(doc.index.nodes), paths=len(items), part=3)
+
+    def move(i):
+        path = items[i*97 % len(items)]
+        if i % 2:
+            ok = w.select_path(path, emit=True)
+        else:
+            ok = w.select_bytes(*doc.location(path).fields[-1], emit=True)
+        assert ok
+
+    def read():
+        j = scene.index*97 % len(items)
+        assert w.current_path == items[j] == w._tree.rows.path(w._tree.currentIndex())
+        assert w._raw.textCursor().selectedText() == f"示例𝄞{j}"
+        return dict(at=j, path=w.current_path)
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=(w._tree.viewport(), w._raw.viewport()))
+
+
+def vendor(scene):
+    w = _place(scene, m.VendorFieldView(scene.window), 1060, 650)
+    ident = m.VendorIdentity("urn:site", "test", "4.1", "2022")
+    ref = m.DocumentRef(TOKEN, "fields", mapping="v1")
+    count = 50000
+    doc = m.VendorDocument(ref, ident, "v1", tuple(
+        m.VendorField(str(i), "seq"+str(i), (i*5, i*5+4), str(i), "unit",
+                      "samples" if i % 2 else "", str(i) if i % 2 else "", "",
+                      "identity" if i % 2 else "unknown", revealed=True) for i in range(count)))
+    assert not w.set_document(doc, generation=0)
+    generation = w.authorize(TOKEN, "v1")
+    loaded = w.set_document(doc, generation=generation)
+    assert loaded and not w.copy_text(generation=generation)
+    scene.description = "五万授权投影字段左右两个视口交替滚动定位，核对代次和复制限制"
+    scene.parameters = dict(fields=count, views=2)
+
+    def move(i):
+        view = w._views[i % 2]
+        idx = view.model().index(i*149 % count, 1)
+        view.setCurrentIndex(idx)
+        view.scrollTo(idx, view.ScrollHint.PositionAtCenter)
+
+    def read():
+        j = scene.index*149 % count
+        assert w.current_field.key == str(j) and all(a.currentIndex().row() == j for a in w._views)
+        if w.isVisible():
+            assert all(a.visualRect(a.currentIndex()).intersects(a.viewport().rect()) for a in w._views)
+        return dict(item=j, selected=scene.index % 2, top=w._views[0].verticalScrollBar().value())
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=tuple(a.viewport() for a in w._views))
+
+
+builders.update(X04=fhir, X05=wst, X06=vendor)
