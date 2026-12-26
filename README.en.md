@@ -167,9 +167,19 @@ If you installed the dependencies with pip, run `python tests/test_core.py` inst
 
 ## License
 
-InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). See [THIRD-PARTY.md](THIRD-PARTY.md) for the terms and sources of bundled code, fonts and icons.
+InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). See [THIRD-PARTY.md](THIRD-PARTY.md) for the sources and licenses of third-party code, fonts, icons and optional demo assets.
 
 ## Acknowledgements
+
+We thank the following contributors for the public datasets and models used in the **SpatialView (EXP)** examples.
+
+| Example | Data and model credits | License |
+|---|---|---|
+| Point clouds and measured scanner poses | The `stairs` sequence from the [ETH Zurich point cloud registration dataset](https://www.research-collection.ethz.ch/items/100a8c95-7d38-4e80-a3ce-0e211153a22b) by François Pomerleau, Ming Liu, Francis Colas and Roland Y. Siegwart | CC BY 4.0 |
+| Digital twin | ROBOTIS provides robot descriptions and 3D meshes for Burger and Waffle Pi in [TurtleBot3 Description](https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/turtlebot3_description/package.xml) | Apache 2.0 |
+| 3D Gaussian gallery | [The Met in 3D](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md) by cfahlgren1 reconstructs each object from a single photograph made available through [The Metropolitan Museum of Art’s Open Access program](https://www.metmuseum.org/hubs/open-access) | CC0 1.0 |
+
+The demo reads these optional files locally. They are distributed separately from the repository and the UIKit package. See [downloads, versions and usage notes](THIRD-PARTY.md#spatial-demo).
 
 ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The dental examples use original jaw scans and the DenPAR per-image tooth table on Zenodo. The MRI examples use OpenNeuro ds007418 v1.0.5 for 0.5 mm four-echo volumes and ds006926 v1.0.0 for resting-state time series. The axial video comes from the 7 T ex vivo brain study by Edlow et al. on Dryad. HIS previews use MIMIC-IV Demo 2.2 on PhysioNet. See the [papers, dataset citations and CC0, CC BY 4.0 and ODbL 1.0 terms](THIRD-PARTY.md#medical-data).
 

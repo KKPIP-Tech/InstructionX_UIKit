@@ -167,9 +167,19 @@ uv run --locked tests/test_core.py
 
 ## 许可证
 
-InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布。第三方代码、字体和图标的授权与来源见 [THIRD-PARTY.md](THIRD-PARTY.md)。
+InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布。第三方代码、字体、图标及可选示例数据的来源与许可见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 ## 致谢与第三方
+
+**SpatialView 空间视图（EXP）** 示例使用了以下公开资源，感谢数据作者和发布机构。
+
+| 示例 | 数据与模型来源 | 许可 |
+|---|---|---|
+| 点云与实测位姿 | `stairs` 楼梯扫描序列来自 [ETH Zurich 点云配准数据集](https://www.research-collection.ethz.ch/items/100a8c95-7d38-4e80-a3ce-0e211153a22b)，作者为 François Pomerleau、Ming Liu、Francis Colas 和 Roland Y. Siegwart | CC BY 4.0 |
+| 数字孪生 | ROBOTIS 的 [TurtleBot3 Description](https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/turtlebot3_description/package.xml) 提供 Burger 和 Waffle Pi 的机器人描述与三维网格 | Apache 2.0 |
+| 三维高斯展墙 | cfahlgren1 发布的 [The Met in 3D](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md) 使用[大都会艺术博物馆开放获取计划](https://www.metmuseum.org/hubs/open-access)的藏品照片，每件模型由单张照片重建 | CC0 1.0 |
+
+这些文件由 Demo 按需从本地读取，仓库和 UIKit 安装包均不附带。查阅[下载链接、版本与使用说明](THIRD-PARTY.md#spatial-demo)。
 
 心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的鲨鱼全身 CT 和 ImSURE 各向异性体模。口扫与牙位示例使用 Zenodo 的上下颌原始 STL 和 DenPAR 单片牙位表。多回波影像可选 OpenNeuro ds007418 v1.0.5 的 0.5 mm 四回波扫描与 ds006926 v1.0.0 的静息态时间序列。轴位视频来自 Edlow 等在 Dryad 发布的 7 T 离体脑研究。HIS 预览使用 PhysioNet 公开的 MIMIC-IV Demo 2.2。见[原始论文、数据版本及 CC0、CC BY 4.0 和 ODbL 1.0 许可](THIRD-PARTY.md#medical-data)。
 
