@@ -88,6 +88,8 @@ class Realtime:
         if mode_changed:
             self._close_inbox()
             self._clear_dynamic()
+            self._measurement = self._anchor = None
+            self._hide_preview()
             self._parts = self._prepare_scene(self.scene)[1]
             self.clear_selection()
         self._history = deque(self._history, maxlen=policy.history)
@@ -121,6 +123,8 @@ class Realtime:
         """冻结可信画面，取消未完成请求。重同步前不再接受增量或迟到分页。"""
         self._resync = True
         self._sync_reason = reason
+        self._anchor = self._measurement = None
+        self._hide_preview()
         self.revoke_intents()
         if not self._resync:
             return
@@ -336,6 +340,14 @@ class Realtime:
             for previous in self._parts:
                 ready.setdefault(previous.entity.entity_id, previous)
             parts = tuple(ready[e.entity_id] for e in self.scene.entities if e.entity_id in ready)
+        if self._anchor is not None or self._measurement is not None:
+            # 测量记录一次空间关系，部件移动后不把旧端点画在原处。
+            if any(s is not None and s.snap == "triangle" and not self._same_surface(s, self._parts, parts)
+                   for s in self._endpoints()):
+                self._measurement = self._anchor = None
+                self._hide_preview()
+                self._update_feedback()
+                self._schedule_pages()
         self._parts = parts
         if self.selection is not None and self.selection.snap in ("triangle", "object"):
             self._update_part_selection(parts)
@@ -354,6 +366,14 @@ class Realtime:
         self._sync_timer()
         self._refresh()
         return True
+
+    @staticmethod
+    def _same_surface(hit, previous, parts):
+        old = next((p for p in previous if p.entity.entity_id == hit.object_id), None)
+        current = next((p for p in parts if p.entity.entity_id == hit.object_id), None)
+        return (old is not None and current is not None and old.mesh is current.mesh
+                and old.entity.layer == current.entity.layer
+                and (old is current or np.array_equal(old.transform, current.transform)))
 
     def _update_part_selection(self, parts):
         selection = self.selection

@@ -309,7 +309,36 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         parts = _transform_parts(scene, None, transforms, scene.stamp_ns, {}, {}, fixed)
         return tuple(output), parts
 
+    def _same_cloud(self, hit, previous):
+        if self._page_point(hit, self._pages):
+            return True
+        old = next((c for c in previous if c.block.block_id == hit.object_id), None)
+        return any(c.same_geometry(old) for c in self._draws)
+
+    def _carry_measurement(self, previous_draws, previous_parts, hold):
+        """仅在同一固定坐标系下沿用未变的几何。对外已返回的测量仍是不可变快照。"""
+        def endpoint(hit):
+            if hit.dynamic:
+                return hit if hold else None
+            if hit.snap == "point" and not self._same_cloud(hit, previous_draws):
+                return None
+            stamp = self.scene.stamp_ns
+            if hit.snap == "triangle":
+                if not self._same_surface(hit, previous_parts, self._parts):
+                    return None
+                stamp = next(p.stamp_ns for p in self._parts if p.entity.entity_id == hit.object_id)
+            return replace(hit, revision=self.scene.revision, stamp_ns=stamp)
+
+        if self._anchor is not None:
+            self._anchor = endpoint(self._anchor)
+        if self._measurement is not None:
+            start, end = (endpoint(s) for s in self._endpoints())
+            self._measurement = Measurement(start, end) if start and end else None
+
     def set_scene(self, scene):
+        self._install_scene(scene, loop_closure=False)
+
+    def _install_scene(self, scene, *, loop_closure):
         self._check_thread()
         if not isinstance(scene, SpatialScene):
             raise TypeError("scene")
@@ -318,7 +347,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if scene.revision < self.scene.revision or scene.stamp_ns < self.scene.stamp_ns:
             raise ValueError("revision")
         draws, parts = self._prepare_scene(scene)
-        previous, previous_draws = self.scene, self._draws
+        previous, previous_draws, previous_parts = self.scene, self._draws, self._parts
         if self._index is not None and (scene.scope != previous.scope or
                 any(b.block_id in self._index.by_id for b in (*scene.clouds, *scene.gaussians))):
             raise ValueError("index")
@@ -342,7 +371,10 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
             if self._frame is not None and not hold:
                 self._clear_dynamic(reset_history=False)
             self._hide_preview()
-            self._anchor = self._measurement = None
+            if loop_closure or self._resync:
+                self._anchor = self._measurement = None
+            elif self._anchor is not None or self._measurement is not None:
+                self._carry_measurement(previous_draws, previous_parts, hold)
             hit = self.selection
             if hit is not None:
                 if hit.snap in ("object", "triangle"):
@@ -350,8 +382,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
                 elif hit.dynamic:
                     same = hold
                 else:
-                    old = next((c for c in previous_draws if c.block.block_id == hit.object_id), None)
-                    same = hit.object_id in self._pages or any(c.same_geometry(old) for c in draws)
+                    same = self._same_cloud(hit, previous_draws)
                 if not same:
                     self.clear_selection()
                 elif hit.snap in ("object", "triangle"):
@@ -363,7 +394,9 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
                     self.selection_changed.emit(self._selection)
         self._resync = False
         self._sync_reason = self._rejection_reason = ""
-        self._loop_revision = None
+        self._loop_revision = scene.revision if loop_closure else None
+        if loop_closure:
+            self._segment += 1
         self._guard_intent()
         if self._follow_target is not None:
             self._track_camera()
@@ -380,11 +413,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self._resync:
             return False
         try:
-            self.set_scene(delta.apply(self.scene))
-            if delta.loop_closure:
-                self._segment += 1
-                self._loop_revision = delta.revision
-                self._update_feedback()
+            self._install_scene(delta.apply(self.scene), loop_closure=delta.loop_closure)
         except ValueError as error:
             self._require_resync(str(error))
             return False
