@@ -4,8 +4,37 @@
 import numpy as np
 from PySide6.QtGui import QRhiCommandBuffer, QRhiViewport
 
-from .device import Attribute, Pipeline, Resources, Stream, Usage, clip_matrix
-from .mesh import instance
+from .._instruments.drawing import ink
+from .device import Attribute, Pipeline, Resources, Stream, Usage
+
+
+def _instances(frame, parts, y_up, zero_to_one):
+    """批量构造同一资产的实例属性。先以双精度减相机中心，再转换为 GPU 的单精度矩阵。"""
+    source = np.stack([part.transform for part in parts])
+    camera = frame.camera
+    axes = np.asarray(camera.basis)
+    source[:, :3, 3] -= camera.center
+    projected = axes @ source[:, :3]
+    projected[:, 2, 3] -= frame.middle
+    projected *= np.array((2*camera.scale/camera.width,
+                           (2 if y_up else -2)*camera.scale/camera.height, -1/frame.far))[None, :, None]
+    if zero_to_one:
+        projected[:, 2] *= .5
+        projected[:, 2, 3] += .5
+    values = np.zeros((len(parts), 6, 4), np.float32)
+    values[:, :4, :3] = projected.transpose(0, 2, 1)
+    values[:, 3, 3] = 1.
+    colors = {}
+    for i, part in enumerate(parts):
+        role = "instrument.selected" if part.entity.entity_id == frame.selected else part.entity.role
+        if role not in colors:
+            colors[role] = ink(role).getRgbF()[:3]
+        values[i, 4, :3] = colors[role]
+    values[:, 4, 3] = float(parts[0].mesh.colors is not None)
+    light = axes[2] + (-.4, .3, .7)
+    local = source[:, :3, :3].transpose(0, 2, 1) @ light
+    values[:, 5, :3] = local/np.maximum(np.linalg.norm(local, axis=1, keepdims=True), 1.e-12)
+    return values
 
 
 class _MeshBuffers(Resources):
@@ -34,13 +63,7 @@ class _MeshBuffers(Resources):
             self.instances.release()
             self.capacity = 1 << (len(parts)-1).bit_length()
             self.transforms = self.instances.buffer(d, Usage.VertexBuffer, self.capacity*96, dynamic=True)
-        values = np.zeros((len(parts), 6, 4), np.float32)
-        for index, part in enumerate(parts):
-            matrix, tint, light = instance(frame, part)
-            values[index, :4] = clip_matrix(d, matrix).T
-            values[index, 4, :3] = tint
-            values[index, 4, 3] = float(part.mesh.colors is not None)
-            values[index, 5, :3] = light
+        values = _instances(frame, parts, d.isYUpInNDC(), d.isClipDepthZeroToOne())
         batch.updateDynamicBuffer(self.transforms, 0, values.tobytes())
         self.count = len(parts)
 
