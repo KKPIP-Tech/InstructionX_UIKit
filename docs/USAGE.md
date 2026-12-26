@@ -5211,7 +5211,7 @@ Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hos
 
 将同一来源的 `FramePoint` 序列交给 `set_document(points)`，监听 `frame_requested`，以事件里的引用和序号取帧。宿主显示影像后调用 `present_frame(event["ticket"], frame.ref)`，读取失败时传入 `None`。已知显示帧时可在初始化传入 `current=帧号`。调用 `set_thumbnail(ref, image)` 补充缩略图，缩放只影响缩略条。游标进入缺口时没有新的影像请求，`state()["displayed"]` 仍报告最后确认帧。
 
-按左右键逐帧，Shift 加速，Home 和 End 到达两端。I 和 O 或拖动两端把手设置循环首尾，L 切换循环，空格播放或暂停。设置 `live=True` 后在界面线程调用 `append_frames`。冻结帧及其标注由宿主保存，`follow_latest()` 请求最新完整帧。图像渲染和实际显示延迟应单独记录。如已按[第三方说明](../THIRD-PARTY.md#medical-data)建立本地索引，帧导航器优先显示 1760 × 1760 轴位视频，播放进度使用视频的采样时间。可切换到 0.1 mm 的 1,148 层浮点原始影像，或 0.5 mm 的 256 层结构像。空间层按层号定位，主图使用原始像素，仅缩略条生成小图。支持选择未压缩三维 `.nii`，通过 `open_nifti` 按层读取，未生成播放时基。可改选静息态扫描，按真实时间播放 [OpenNeuro 的三组回波](https://openneuro.org/datasets/ds006926/versions/1.0.0)，文件名见[第三方说明](../THIRD-PARTY.md#medical-data)。
+按左右键逐帧，Shift 加速，Home 和 End 到达两端。I 和 O 或拖动两端把手设置循环首尾，L 切换循环，空格播放或暂停。设置 `live=True` 后在界面线程调用 `append_frames`。冻结时游标、相对时间和缩略图使用保留的索引窗口，`state()["newest"]` 仍报告最新输入。逐帧前进超出冻结窗口时，进入仍可用的实时区间，`follow_latest()` 直接请求最新完整帧。图像和标注由宿主保存。图像渲染和实际显示延迟应单独记录。如已按[第三方说明](../THIRD-PARTY.md#medical-data)建立本地索引，帧导航器优先显示 1760 × 1760 轴位视频，播放进度使用视频的采样时间。可切换到 0.1 mm 的 1,148 层浮点原始影像，或 0.5 mm 的 256 层结构像。空间层按层号定位，主图使用原始像素，仅缩略条生成小图。支持选择未压缩三维 `.nii`，通过 `open_nifti` 按层读取，未生成播放时基。可改选静息态扫描，按真实时间播放 [OpenNeuro 的三组回波](https://openneuro.org/datasets/ds006926/versions/1.0.0)，文件名见[第三方说明](../THIRD-PARTY.md#medical-data)。
 
 #### 不规则的影像维度表
 

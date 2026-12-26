@@ -15,18 +15,18 @@ _RIGHT = Qt.AlignRight | Qt.AlignVCenter
 
 class NavigatorScene:
     def _stamp(self, offset, short=False):
-        if not self._track.timed:
-            return str(self._track.origin+offset)
+        if not self._view_track.timed:
+            return str(self._view_track.origin+offset)
         ms = round(offset/1e6)
         if short:
             return self._text("navSecs", value=f"{ms/1000:g}")
         return f"{ms//60000:02d}:{ms//1000%60:02d}.{ms%1000:03d}"
 
     def _x(self, offset):
-        return self._lane.x()+offset*self._lane.width()/self._track.extent
+        return self._lane.x()+offset*self._lane.width()/self._view_track.extent
 
     def _where(self, point):
-        t = self._track
+        t = self._view_track
         value = (point.x()-self._lane.left())/self._lane.width()
         return min(t.extent-1, max(0, int(t.extent*value)))
 
@@ -35,7 +35,7 @@ class NavigatorScene:
         self._buttons.clear()
         self._markers.clear()
         p.fillRect(QRectF(self.rect()), ink("bg.base"))
-        if not self._track:
+        if not self._view_track:
             label(p, QRectF(self.rect()), self._text("emptySeries"), "medical.muted")
             return
         margin = 16 if w >= 500 else 8
@@ -48,7 +48,7 @@ class NavigatorScene:
             box(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), None, "primary")
 
     def _header(self, p, margin):
-        t, w = self._track, self.width()
+        t, w = self._view_track, self.width()
         x = margin
         if w >= 480:
             label(p, QRectF(x, 8, 82, 30), self._text("navTitle"), "medical.ink", "md",
@@ -115,7 +115,7 @@ class NavigatorScene:
             box(p, r.adjusted(1, 1, -1, -1), None, "medical.teal", 2)
 
     def _film(self, p):
-        t, r = self._track, self._lane
+        t, r = self._view_track, self._lane
         box(p, r, "bg.muted", radius=2)
         columns = min(len(t.points), max(1, round(r.width()/82)))
         edges = {0, t.extent}
@@ -175,7 +175,7 @@ class NavigatorScene:
         triangle(p, x, r.top()-3, 5, "medical.teal")
 
     def _scale(self, p):
-        t, r = self._track, self._lane
+        t, r = self._view_track, self._lane
         y = r.bottom()+30
         step = max(1, t.extent//max(1, int(r.width()//82)))
         base = 10**(len(str(step))-1)
@@ -188,7 +188,7 @@ class NavigatorScene:
                   self._stamp(offset, True), "medical.muted", "xs", align=_LEFT if offset == 0 else Qt.AlignCenter)
 
     def _footer(self, p, margin):
-        w, h, t = self.width(), self.height(), self._track
+        w, h, t = self.width(), self.height(), self._view_track
         y = h-40
         p.setPen(pen("border.subtle"))
         line(p, margin, y-6, w-margin, y-6)
@@ -208,7 +208,7 @@ class NavigatorScene:
         width = center-each*1.5-margin-14
         if width > 66:
             if self._live:
-                title = self._text("navNewest", number=t.numbers[-1])
+                title = self._text("navNewest", number=self._track.numbers[-1])
             elif self._loop:
                 title = self._text("navRangeLabel", a=self._stamp(self._start, True),
                                    b=self._stamp(self._stop if t.timed else self._stop-1, True))
@@ -219,7 +219,7 @@ class NavigatorScene:
             label(p, QRectF(w-margin-width, y, width, 36), text, "medical.muted", "sm", align=_RIGHT)
 
     def _loop_edge(self, key, i):
-        t = self._track
+        t = self._view_track
         a = t.at(self._start)
         b = t.at(self._stop-1)
         if key == "first":
@@ -229,9 +229,9 @@ class NavigatorScene:
         self.set_loop(t.numbers[a], t.numbers[b])
 
     def _action(self, key):
-        if not self._track or self._readonly:
+        if not self._view_track or self._readonly:
             return
-        t = self._track
+        t = self._view_track
         if key in ("prev", "next"):
             self.step(-1 if key == "prev" else 1)
         elif key == "loop":
@@ -244,9 +244,9 @@ class NavigatorScene:
             self.set_speed(key[1])
 
     def keyPressEvent(self, event):
-        if self._readonly or not self._track:
+        if self._readonly or not self._view_track:
             return super().keyPressEvent(event)
-        k, t = event.key(), self._track
+        k, t = event.key(), self._view_track
         n = 10 if event.modifiers() & Qt.ShiftModifier else 1
         if k in (Qt.Key_Left, Qt.Key_Right):
             self.step(n if k == Qt.Key_Right else -n)
@@ -264,7 +264,7 @@ class NavigatorScene:
         event.accept()
 
     def _point(self, point):
-        t = self._track
+        t = self._view_track
         where = self._where(point)
         if self._drag == "seek":
             self._move(where, "drag")
@@ -285,9 +285,9 @@ class NavigatorScene:
                     event.accept()
                     return
             if self._lane.adjusted(0, -4, 0, 38).contains(pos):
-                self.freeze()
+                # 在已绘制的窗口上命中，不能先回退到上一次确认的索引再解释本次坐标。
                 self._drag = "seek"
-                self._point(pos)
+                self._seek_on(self._view_track, self._where(pos), "drag")
                 event.accept()
                 return
         super().mousePressEvent(event)
