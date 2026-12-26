@@ -27,8 +27,18 @@ def validate_pose(value):
     return matrix
 
 
+def _limits(vertices):
+    """在定长连续坐标列上做归约，限制大网格的额外内存。"""
+    lo = hi = vertices[0]
+    for start in range(0, len(vertices), 65536):
+        columns = np.ascontiguousarray(vertices[start:start+65536].T)
+        lo = np.minimum(lo, columns.min(axis=1))
+        hi = np.maximum(hi, columns.max(axis=1))
+    return lo, hi
+
+
 def corners(mesh):
-    return np.asarray(list(product(*zip(mesh.vertices.min(axis=0), mesh.vertices.max(axis=0)))))
+    return np.asarray(list(product(*zip(*_limits(mesh.vertices)))))
 
 
 def source_point(mesh, face, weights):
@@ -65,13 +75,22 @@ class FaceIndex:
         f, v = mesh.faces, mesh.vertices
         if f is None or not len(f):
             raise MedicalError("mesh.faces")
-        base = v.min(axis=0)
-        scale = 1023/np.maximum(np.ptp(v, axis=0), 1.e-12)
+        base, top = _limits(v)
+        scale = 1023/np.maximum(top-base, 1.e-12)
         n = len(f)
         codes = np.empty(n, dtype=np.uint32)
         for start in range(0, n, 65536):
             section = slice(start, start+65536)
-            a, b, c = ((v[f[section]].mean(axis=1)-base)*scale).T
+            # Mesh 已验证顶点索引。按三个顶点原顺序相加，保持 Morton 排序和重叠面选择。
+            indices = np.ascontiguousarray(f[section].T, dtype=np.intp)
+            first, second, third = np.take(v, indices, axis=0, mode="clip")
+            first += second
+            first += third
+            first /= 3.
+            centers = np.ascontiguousarray(first.T)
+            centers -= base[:, None]
+            centers *= scale[:, None]
+            a, b, c = centers
             codes[section] = _spread(a) | _spread(b) << 1 | _spread(c) << 2
         self.order = np.argsort(codes, kind="stable")
         self.stride = 128
@@ -79,7 +98,9 @@ class FaceIndex:
         self.lo = np.empty((m, 3))
         self.hi = np.empty((m, 3))
         for start in range(0, n, 65536):
-            points = v[f[self.order[start:start+65536]]].reshape(-1, 3)
+            faces = np.take(f, self.order[start:start+65536], axis=0, mode="clip")
+            indices = faces.ravel().astype(np.intp, copy=False)
+            points = np.take(v, indices, axis=0, mode="clip")
             chunks = np.arange(0, len(points), self.stride*3)
             i = start//self.stride
             self.lo[i:i+len(chunks)] = np.minimum.reduceat(points, chunks, axis=0)
