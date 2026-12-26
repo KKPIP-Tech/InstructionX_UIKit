@@ -130,6 +130,11 @@ class Navigation:
         elif self._drag is not None:
             event.accept()
             return
+        elif k in (Qt.Key_Enter, Qt.Key_Return) and self._tool == "target":
+            if not event.isAutoRepeat():
+                self.submit_intent()
+        elif k == Qt.Key_Z and event.modifiers() & Qt.ControlModifier and self._tool == "target":
+            self.undo_draft()
         elif k == Qt.Key_C:
             self.set_camera(self.camera.with_pin(None))
         elif k == Qt.Key_R:
@@ -183,6 +188,8 @@ class Navigation:
 
     def _navigation_event(self, event):
         kind = event.type()
+        if kind in (QEvent.FocusOut, QEvent.WindowDeactivate, QEvent.EnabledChange) and hasattr(self, "_grant"):
+            self.revoke_intents()
         if kind in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.FocusOut,
                     QEvent.EnabledChange, QEvent.TouchCancel, QEvent.Hide):
             self._cancel_navigation()

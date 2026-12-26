@@ -67,6 +67,41 @@ def parts(view, p, frame):
             label(p, box.adjusted(4, 0, -4, 0), entity.label, "text.primary", "sm")
 
 
+def _intent(view, p, camera):
+    state = view.intent_state
+    if view.draft is not None and view._grant is not None:
+        m = view.draft.matrix()
+        a = m[:3, 3]
+        p.setPen(pen("instrument.draft", 2, dashed=True))
+        shape = view._grant.footprint
+        if shape:
+            pts = np.asarray(shape) @ m[:3, :2].T + a
+            p.setBrush(ink("instrument.draft", .18))
+            p.drawPolygon(projected(camera, pts))
+        center = QPointF(*camera.project(a))
+        p.setBrush(ink("instrument.draft"))
+        p.drawEllipse(disc(center, 5))
+        tip = QPointF(*camera.project(a+m[:3, 0]))-center
+        tip /= max(hypot(tip.x(), tip.y()), 1.e-6)
+        side = QPointF(-tip.y(), tip.x())
+        p.setPen(pen("instrument.draft", 2))
+        p.drawLine(center, center+tip*34)
+        p.drawPolyline(QPolygonF([center+tip*26+side*5, center+tip*34, center+tip*26-side*5]))
+    if view._resync:
+        text = view._text("resync")
+    elif state.phase == "idle" or state.phase == "ready" and view._tool != "target":
+        return
+    else:
+        text = " · ".join(filter(None, (view._text(state.phase), state.reason)))
+    w = min(camera.width-24, 410)
+    if w > 0:
+        box = QRectF((camera.width-w)/2, camera.height-51, w, 28)
+        p.setPen(Qt.NoPen)
+        p.setBrush(ink("bg.base", .94))
+        p.drawRoundedRect(box, 6, 6)
+        label(p, box.adjusted(6, 0, -6, 0), text, "danger" if view._resync else "text.primary", "sm")
+
+
 def telemetry(view, p, frame):
     parts(view, p, frame)
     camera = frame.camera
@@ -90,6 +125,7 @@ def telemetry(view, p, frame):
         p.drawEllipse(disc(center, 11))
         p.setBrush(ink(role))
         p.drawPolygon(QPolygonF([center+tip*7, center-tip*4+side*4, center-tip*4-side*4]))
+    _intent(view, p, camera)
     if not view.runtime_policy.show_status or not view._states:
         return
     states = view._states

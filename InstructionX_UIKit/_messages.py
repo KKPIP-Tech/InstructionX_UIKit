@@ -2,6 +2,17 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.editing": ("目标草稿 · 再点确定朝向，回车提交", "Draft · Aim with a click, press Enter to submit"),
+    "spatial.ready": ("选择目标位置", "Pick a target location"),
+    "spatial.pending": ("意图已发出", "Request sent"),
+    "spatial.accepted": ("宿主已接收", "Request acknowledged"),
+    "spatial.executed": ("等待观测确认", "Awaiting observation"),
+    "spatial.applied": ("新观测已确认", "Confirmed by observation"),
+    "spatial.rejected": ("宿主拒绝", "Rejected"),
+    "spatial.timeout": ("请求或授权超时", "Request or grant expired"),
+    "spatial.conflict": ("上下文已变化", "Context changed"),
+    "spatial.cancelled": ("编辑已取消", "Edit cancelled"),
+    "spatial.resync": ("失去同步 · 等待重建", "Out of sync · Waiting for refresh"),
     "spatial.axisX": ("X", "X"),
     "spatial.axisY": ("Y", "Y"),
     "spatial.axisZ": ("Z", "Z"),

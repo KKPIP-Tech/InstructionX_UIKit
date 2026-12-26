@@ -67,11 +67,14 @@ class Realtime:
             raise TypeError("policy")
         if policy == self._policy:
             return
+        self.revoke_intents()
         mode_changed = self._policy.mode != policy.mode
         self._policy = policy
         if mode_changed:
             self._close_inbox()
             self._clear_dynamic()
+            self._parts = self._prepare_scene(self.scene)[1]
+            self.clear_selection()
         self._history = deque(self._history, maxlen=policy.history)
         self.refresh_sources()
         self._refresh()
@@ -111,6 +114,7 @@ class Realtime:
         if faults:
             self._close_inbox()
             self._resync = True
+            self.revoke_intents()
             self.resync_requested.emit("overflow." + ".".join(faults))
         elif frame is not None and not self._resync:
             self.set_frame(frame)
@@ -138,9 +142,14 @@ class Realtime:
         changed = tuple((k, v.quality, v.reason) for k, v in states.items()) != tuple(
             (k, v.quality, v.reason) for k, v in self._states.items())
         self._states = states
+        self._guard_intent()
+        if self._states is not states:
+            return
         if changed or now-self._last_signal >= 100_000_000:
             self._last_signal = now
             for state in states.values():
+                if self._states is not states:
+                    return
                 self.source_state_changed.emit(state)
             if changed or self._policy.show_status:
                 self._refresh()
@@ -160,7 +169,11 @@ class Realtime:
             states = {k: replace(v, quality="invalid", reason="clock") for k, v in states.items()}
             if not self._resync:
                 self._resync = True
+                self.revoke_intents()
+                previous = self.frame
                 self.resync_requested.emit("clock")
+                if self.frame is not previous or not self._resync:
+                    return
         self._source_time = now
         if (self._states.get("pose") and self._states["pose"].current
                 and not states["pose"].current):

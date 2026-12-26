@@ -7,6 +7,7 @@ from .picking import Measurement, Selection
 from .transform import Pose, TransformSample, TransformTree
 from .stream import Route, RuntimePolicy, SourceState, SpatialEvent, SpatialFrame, SpatialInbox
 from .twin import Entity, Joint, MeshAsset, Sensor
+from .intent import IntentState, SpatialIntent
 
 __all__ = [
     "Camera", "upright",
@@ -15,4 +16,5 @@ __all__ = [
     "Pose", "TransformSample", "TransformTree",
     "Route", "RuntimePolicy", "SourceState", "SpatialEvent", "SpatialFrame", "SpatialInbox",
     "Entity", "Joint", "MeshAsset", "Sensor",
+    "IntentState", "SpatialIntent",
 ]
