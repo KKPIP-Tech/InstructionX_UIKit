@@ -80,6 +80,7 @@ button = HoldToButton(
     duration=1000,
 )
 button.confirmed.connect(theme.toggle)
+button.setMinimumWidth(280)
 button.show()
 app.exec()
 ```
@@ -90,7 +91,7 @@ app.exec()
 
 ## 界面预览
 
-下图均来自开发手册的实际窗口。选择图片可查看原始分辨率。
+以下截图来自 Windows 下运行的开发手册，使用 PySide6 6.12.0 和 150% 显示缩放。点击图片可查看原图。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview_dark.png">
@@ -102,12 +103,24 @@ app.exec()
   <a href="docs/screenshots/overview_dark.png">暗色首页</a>
 </p>
 
+### 实验功能实拍
+
+| 主飞行显示 · `B02` | 船用导航雷达 · `R02` |
+| --- | --- |
+| [![主飞行显示中的姿态、速度、高度和航向](docs/screenshots/primary_light.png)](docs/screenshots/primary_light.png) | [![船用雷达的目标、回波和量测线](docs/screenshots/radar_dark.png)](docs/screenshots/radar_dark.png) |
+| **鲨鱼全身 CT · `VolumeView`** | **225 件藏品展墙 · `SpatialView`** |
+| [![529 层鲨鱼全身 CT 体绘制、方向方片和裁剪控件](docs/screenshots/medical_volume_dark.png)](docs/screenshots/medical_volume_dark.png) | [![高斯外观工作台中单击查看全部后的 225 件藏品](docs/screenshots/gallery_dark.png)](docs/screenshots/gallery_dark.png) |
+
+还可以查看[仪表分类页的实时联动](docs/screenshots/flight_dark.png)和[同一套鲨鱼 CT 的多平面重建](docs/screenshots/medical_mpr_light.png)。仪表可直接离线运行。下排截图展示公开的 CC0 样本，见[实验功能](#实验功能)与[样本来源](THIRD-PARTY.md#demo-screenshots)。
+
+### 常用组件与开发工具
+
 | 试用按钮的尺寸和状态 | 查找工具栏替换方法 |
 | --- | --- |
 | [![按钮变体、图标、尺寸与 Python 用法](docs/screenshots/button_light.png)](docs/screenshots/button_light.png) | [![从搜索结果打开附件工具栏控件替换方法](docs/screenshots/api_dark.png)](docs/screenshots/api_dark.png) |
 | **按用途浏览高级组件** | **修改组件文案** |
-| [![图形与节点、编辑器、复合输入和任务工具](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![修改空态提示和字数模板，保留已输入的内容](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
-| **预览响应式仪表盘** | **定位一次调用中的失败步骤** |
+| [![高级组件分类中的 SpatialView、图表、蓝图与编辑器](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![界面文案与国际化示例中的文本框、字数提示和空态](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
+| **预览响应式仪表盘** | **查看调用链中的失败步骤** |
 | [![带宽度选择器、指标和趋势图的仪表盘](docs/screenshots/layout_dashboard_light.png)](docs/screenshots/layout_dashboard_light.png) | [![瀑布图中的嵌套调用、耗时与错误标记](docs/screenshots/trace_waterfall_dark.png)](docs/screenshots/trace_waterfall_dark.png) |
 
 <details>
@@ -151,7 +164,7 @@ app.exec()
 | [医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo) · 39 个组件和 1 个数据来源页 | 搜索 `PTB-XL` 切换心电导联和时间段，或打开 `VolumeView` 旋转查看鲨鱼全身 CT。 | 从[数据来源页](THIRD-PARTY.md#medical-data)下载原文件，按[手册说明](docs/USAGE.md#medical-demo)放入 `data/medical/` 下的指定子目录。 |
 | [SpatialView 空间视图（EXP）](docs/SpatialView.md) · 高级组件 | 逐站回放点云扫描，查看机器人关节与传感器，或在三维高斯展墙中选择「查看全部」。 | 按[空间样本说明](THIRD-PARTY.md#spatial-demo)把扫描、机器人或模型文件放入 `data/spatial/`。 |
 
-医疗和空间样本均为可选下载。放好文件后点击「重新读取」即可离线预览。`data/` 已由 Git 忽略。实际应用自行提供图源、测量值、参考区间和告警规则。实验示例仅用于界面开发与演示。
+医疗和空间样本均为可选下载。放好文件后，在医疗影像页点击「读取示例」，在心电数据来源页或空间视图点击「重新读取」。`data/` 已由 Git 忽略。实际应用自行提供图源、测量值、参考区间和告警规则。实验示例仅用于界面开发与演示。
 
 ### 集成到应用
 

@@ -153,7 +153,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 
 - **论文**　Kamminga P, de Bruin PW, Geleijns J, Brazeau MD. [X-ray computed tomography library of shark anatomy and lower jaw surface models](https://doi.org/10.1038/sdata.2017.47). *Scientific Data* 4, 170047 (2017).
 - **数据版本**　Brazeau M, Kamminga P, De Bruin PW, Geleijns J. [Full body CT scan of a Halaelurus boesemani (RMNH.PISC.34025), v1](https://doi.org/10.6084/m9.figshare.c.3662366_D720.v1). [Springer Nature Figshare 下载页](https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438)。标本来自荷兰 Naturalis Biodiversity Center，扫描由 Leiden University Medical Center 完成。
-- **数据许可**　[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。文献和原始扫描分别署名。仓库不附带原始包、派生图像或缓存。
+- **数据许可**　[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。文献和原始扫描分别署名。文档仅展示两张[完整的 Demo 界面截图](#demo-screenshots)。仓库不附带扫描包、独立切片、体数据或缓存。
 - **使用范围**　原包说明称有 531 个 DICOM 文件。经校验的压缩包实际包含 529 张 `.dcm` 切片、一个 `.avol`、一个 `.xml` 和说明文件。Demo 仅读取全部 529 张 DICOM 切片，按物理位置排序，层间距均为 0.5 mm。未补层、未改写原文件。调窗、重建和体绘制均为显示操作，方向按扫描坐标解释。
 - **完整性**　原文件 `RMNH.PISC.34025 Halaelurus boesemani.zip`，143,137,417 字节。发布方 MD5 为 `2f75bd23b5b8d2cd6ec9df5f5a7b3b5d`。本地核验原包后计算的 SHA-256 为 `82adfbdb734e0549175951ebd9df0d4c3d4e027ca10d6356582184e7379031f2`。
 
@@ -267,6 +267,18 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - 原始照片和藏品元数据来自[大都会艺术博物馆开放获取计划](https://www.metmuseum.org/hubs/open-access)（CC0 1.0）。cfahlgren1 使用 Speri Labs 的 Idol 和 AK 的 Idol Turbo 适配器，从每件藏品的一张照片重建三维高斯模型。照片中不可见的部分由模型推断，不能用于尺寸或碰撞判断。
 - [首选示例 22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/main/splats32k/22860.ply)，SHA-256 为 `2d1baa73a2219cd00d4088f4c4315de47189b998d147a1a67daee9e6fdc4d499`。对应大都会艺术博物馆藏品 [Sallet in the Shape of a Lion’s Head](https://www.metmuseum.org/art/collection/search/22860)。
 - Demo 只负责本地读取、坐标朝向转换、尺度和透明度解码，以及藏品的排列。原件、索引和衍生缓存均不进入仓库、组件包或安装包。算法背景可参阅 Kerbl 等的 [3D Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/)，没有引入其代码或运行依赖。
+
+<a id="demo-screenshots"></a>
+### 文档截图中的公开样本
+
+文档中的以下截图来自 PySide6 6.12.0 的完整 Demo 窗口。CC0 仅描述所列公开数据的许可，界面代码沿用本项目的许可。
+
+| 界面 | 样本和处理 |
+| --- | --- |
+| [体绘制](docs/screenshots/medical_volume_dark.png)与[多平面重建](docs/screenshots/medical_mpr_light.png) | Kamminga 等发表于 *Scientific Data* 的[研究](https://doi.org/10.1038/sdata.2017.47)，Brazeau 等提供的 [RMNH.PISC.34025 鲨鱼扫描](https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438)，CC0 1.0。Demo 读取 529 层并进行调窗、切面显示和三维投影。 |
+| [三维高斯展墙](docs/screenshots/gallery_dark.png) | cfahlgren1 的 [The Met in 3D](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md) 基于[大都会艺术博物馆开放获取计划](https://www.metmuseum.org/hubs/open-access)的照片制作。Demo 从 CC0 1.0 的公开模型中选取 225 件排列展示。 |
+
+这些窗口图仅用于文档说明。仓库与组件包不分发可加载的医疗或空间样本、患者影像或本地缓存。
 
 <a name="7-维护约定"></a>
 ## 9. 维护约定
