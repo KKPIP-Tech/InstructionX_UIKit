@@ -1,0 +1,129 @@
+# SpatialView (EXP)
+
+[中文](SpatialView.md) · [Component manual](USAGE.md#spatial-view) · [Public assets and licenses](../THIRD-PARTY.md#spatial-demo) · [Validation log](superpowers/plans/spatial-progress.md)
+
+SpatialView embeds a native Qt 3D viewport in a QWidget application. It can combine point clouds, scans, trajectories, articulated meshes and Gaussian splats. For a static cloud, only the first example is required. The Demo indexes the public types, methods, signals and fields under **高级组件 → 图形与节点 → SpatialView 空间视图（EXP）→ 接口参考**. Search by English API name.
+
+## Open the workbench
+
+Run `uv run --locked main.py` from the repository root and search for `SpatialView`. Save [downloaded assets](../THIRD-PARTY.md#spatial-demo) in `data/spatial/` and click **重新读取**. The first paged load creates a local cache there. The Demo opens without a network connection and displays an empty state if files are absent. The library contains no sample files or dataset readers.
+
+| Mode | Try it | Interpretation |
+| --- | --- | --- |
+| Map | Switch between the fused map and individual scans. Expand the timeline, step between stations, introduce lag or interrupt the stream. | Stations come from the file. The Demo compresses time and interpolates motion between stations. |
+| Digital twin | Select a model, follow it, inspect parts and sensors, preview a target and observe the response. | The Demo simulates joints, motion and acknowledgements locally. |
+| Gaussian splats | Rotate one item and adjust opacity. Switch to 展墙, choose 查看全部 to see the complete wall, then select an item to focus it. | Reconstructed appearance has no reliable physical scale. Supply trusted geometry for measurement. |
+
+## 1. Show a point cloud
+
+```python
+from InstructionX_UIKit.components import SpatialView
+from InstructionX_UIKit.spatial import CloudBlock, FrameMeta, SpatialScene
+
+def make_view(parent, xyz, source, session):
+    view = SpatialView(parent)
+    meta = FrameMeta(source=source, session=session)
+    view.activate_session(source, session)
+    points = CloudBlock.from_xyz("points", xyz, revision=1)
+    view.set_scene(SpatialScene(meta, revision=1, clouds=(points,)))
+    view.set_config(point_size=2, color_mode="height", read_only=True)
+    view.fit_scene()
+    return view
+```
+
+Pass absolute N×3 coordinates in metres. Build immutable blocks on a worker for large inputs. Call QWidget methods on the GUI thread. In the direct `CloudBlock` constructor, `xyz` is local to `origin`. The `from_xyz` factory subtracts a double-precision origin before storing float32 coordinates. It removes invalid rows from all columns together. Use `source_id(row)` to find an original point. Optional columns include `intensity`, `rgb`, `ring`, `label`, `source_ids` and `time_offset_ns`. Use `source_offset` when rows have consecutive IDs.
+
+- Coordinates are right-handed. On a vehicle, X points forward, Y left and Z up. Use radians, **xyzw** quaternions and column vectors. A transform maps its child frame into its parent. To change the fixed frame, call `reset_stream()` and `set_config(fixed_frame=...)` before starting another session.
+- Point diameters range from 1 to 32 physical pixels. Choose `height`, `intensity`, `rgb` or `mono`. The theme provides a five-stop ramp. Pass three or five custom `colors`, or set increasing `height_range` and `intensity_range` pairs. Empty sequences reset the overrides.
+- Use `set_layer_visible(name, visible)` to show or hide layers. With `set_depth_range((lo, hi))`, zero is the view centre and positive distances extend towards the viewer in metres. Pass `None` to clear clipping.
+- Use `set_texts({"empty": "Waiting for points"})` for per-view text, or provide the `spatial.*` keys via UIKit's `set_translations`. Preserve format placeholders. The accessible description includes source status, selection, measurements and freshness changes.
+
+## 2. Navigate and measure
+
+| Input | Effect |
+| --- | --- |
+| Middle or left drag | Orbit around world Z and the camera right axis, including across the poles |
+| Shift + middle or left drag, or right drag | Pan in logical pixels |
+| Wheel, Ctrl + middle drag, two fingers | Zoom about the cursor or gesture centre. Two fingers also pan. |
+| Middle click on geometry, middle click on empty space, C | Pin a world pivot or clear it |
+| Left click, period, F, R | Select, focus, follow, reset |
+| M, Esc | Measure, cancel the current gesture or leave a tool |
+| Space, left and right arrows | Ask the host to toggle playback or step between actual samples |
+
+Use `set_navigation(sensitivity=1, reverse_wheel=False)` with sensitivity 0, 1 or 2. Pass `"orbit"`, `"top"`, `"follow"` or an immutable `Camera` to `set_camera`. The origin for `camera.project(point)` and `pick(x, y)` is the top left of the viewport in logical pixels. Do not multiply by the device pixel ratio.
+
+Use `set_tool("select")` for selection. Handle `None` in `selection_changed`. An object list can call `select_object(object_id, focus=True)`. Choose `set_tool("measure")` for geometry or `set_tool("ground", plane_z=z)` for a horizontal plane. Nearly parallel rays cannot be used for ground picks. The `measurement_finished` signal provides both endpoints, spatial and horizontal distances and signed height change. Keep the source, session, sample time, revisions and original indices. Wait for leaf geometry before committing a coarse pick. Gaussian appearance alone cannot establish distances or collisions.
+
+## 3. Stream, update and replay
+
+```python
+from InstructionX_UIKit.spatial import FrameMeta, RuntimePolicy, SpatialFrame
+
+def connect_stream(view, pose_limit_ns, scan_limit_ns):
+    view.set_runtime_policy(RuntimePolicy(
+        mode="live", synchronized=True,
+        pose_age_ns=pose_limit_ns, scan_age_ns=scan_limit_ns,
+    ))
+    return view.open_inbox(capacity=128)
+
+def publish(inbox, source, session, revision, sequence, now_ns,
+            pose, pose_ns, scans, scan_ns):
+    meta = FrameMeta(source=source, session=session, sequence=sequence)
+    return inbox.publish(SpatialFrame(
+        meta, now_ns, revision, pose=pose, pose_stamp_ns=pose_ns,
+        scans=tuple(scans), scan_stamp_ns=scan_ns,
+    ))
+```
+
+This example assumes source timestamps have been aligned to the local monotonic clock. Use integer nanoseconds for `*_ns`. The separate `FrameMeta.received_at` and `ttl_s` fields use seconds. When the clocks cannot be compared, use `synchronized=False`. Then `age_ns` is unavailable and `received_age_ns` and TTL can indicate time since receipt. Reusing a scan requires retaining its block and original sample timestamp. Pass an empty tuple for missing scans. Check `source_state_changed` and `source_states()` separately for pose and scan. The last trusted pose can remain visible while stale.
+
+1. On the GUI thread, activate the same source, session, epoch and clock ID as the scene. Open an inbox and pass it to the producer. Call `publish` from the producer. The inbox retains the latest complete dynamic frame and orders map deltas and `SpatialEvent` messages in separate queues. Handle a false return explicitly, particularly for alarms and resynchronization. The GUI thread may call `set_frame` directly.
+2. A `SceneDelta` needs the current `base_revision` and strictly newer revisions for replaced blocks. Use `apply_delta` for atomic updates and `loop_closure=True` at a loop closure. The next frame must reference the new scene revision. On `resync_requested`, provide an authoritative complete snapshot and reopen a closed inbox.
+3. Supply `TransformSample` values covering the sample times. On a worker, deskew raw scans with `TransformTree.deskew` before they reach the widget. Missing links, extrapolation and excessive gaps are rejected. Use `Route` for paths, `trajectory()` for segmented history and `path_deviation()` for deviation from a plan.
+4. For replay choose `RuntimePolicy(mode="playback")`. Advance the clock explicitly with `set_frame(frame, now_ns=cursor_ns)` and `refresh_sources(cursor_ns)`. When seeking, changing sources or rolling back time, increment the epoch or start another session and supply its scene. Handle `previous`, `next` and `toggle` from `playback_requested`. The host owns files, the timeline, playback speed and buffering.
+
+## 4. Assemble a digital twin and handle intents
+
+A `MeshAsset` contains vertices, triangle indices and optional colours and normals. Reuse geometry from multiple `Entity` instances by `mesh_id`. Set `tracked=True` on a moving root. Child parts name their `parent` and can have a `Joint` or `Sensor`. Use radians for rotation and metres for translation. Each frame can specify either `joint_values` or `part_poses`. Query `diagnostics()["missing_meshes"]` to identify placeholders.
+
+The view starts read-only. For a simulation, set `mode="simulation"`, disable `read_only`, provide a valid fresh pose and call `authorize_intents(context, object_id, valid_until_ns=..., timeout_ns=...)`. The first time is an absolute monotonic deadline. The second is a duration per request. Use `set_tool("target")` or `preview_pose` to draft a target. Undo with Ctrl + Z and submit explicitly with Enter or `submit_intent()`. Live mode requires additional permission and a verifiable expiry. Playback disallows requests.
+
+The `pose_requested` and `action_requested` signals only convey intent. The host must validate the grant, session, device generation, scene, object and deadline and enforce interlocks. Call `resolve_request` to report accepted, executed, rejected or conflict. Only a newer observed `snapshot` with matching `observed_request` and `observed_object` can confirm applied. Focus loss, revocation, expiry, stream loss, device reset or mode change can invalidate a request. Keep controllers, retries and watchdogs independent of GUI and GPU progress.
+
+## 5. Page a large scene
+
+```python
+from InstructionX_UIKit.spatial import PagingPolicy, SceneIndex
+
+def page(view, metadata, version, enqueue, cancel):
+    view.blocks_requested.connect(enqueue)
+    view.blocks_cancelled.connect(cancel)
+    index = SceneIndex(tuple(metadata), version=version)
+    view.set_scene_index(index, policy=PagingPolicy(error_px=2))
+    view.fit_scene()
+
+def deliver(view, request, block):
+    pair = [(request, block)]
+    if request.info.kind == "gaussian":
+        return view.submit_gaussian_blocks(pair)
+    return view.submit_cloud_blocks(pair)
+```
+
+- Describe each block with `BlockInfo`. Include world bounds, element count, kind, hierarchy, revision, error and bytes per element. A parent contains its children and provides coverage until they are ready. Use IDs distinct from the direct scene. Set `error_px=0` to request leaves. Mark priority regions with `set_hotspots`.
+- The `enqueue` callback receives a batch. Read and verify files on a worker. Keep the original `BlockRequest` and invoke `deliver` on the GUI thread through a queued Qt signal. Changes in camera, viewport, clock, device or revision invalidate old requests. Report read failures with `fail_block` and use `retry_blocks()` after recovery. Cancel work on scene changes. Keep file I/O outside paint callbacks.
+- Size `resident_bytes`, `dynamic_reserve`, `max_pending`, `upload_bytes` and `upload_ns` for the actual format. Allow separate headroom for temporary allocations. Quality is fixed by default. Only the explicit `quality="realtime"` policy lets `report_pressure` relax refinement away from hotspots.
+
+## 6. Gaussian splats, devices and diagnostics
+
+`GaussianBlock` takes local centres, three positive linear scales, xyzw quaternions, linear opacity and real spherical harmonic coefficients with shape N×C×3 where C is 1, 4, 9 or 16. The host converts any log scales, quaternion ordering and opacity encoding in its PLY files. For RGB data use `GaussianBlock.from_rgb`. Splat coordinates must already be in the fixed frame. Supply them in `SpatialScene.gaussians` or through paging.
+
+Qt selects the desktop QRhi backend. The compute path bins into 16×16 physical pixel tiles, sorts by depth and composites against opaque geometry. Use `set_gaussian_policy` for tile record capacity, thresholds and opacity. Record demand can rise sharply on close-ups. Check overflow, invalid data and software fallback explicitly.
+
+| Entry | What to inspect |
+| --- | --- |
+| `diagnostics()` | Active backend, device generation, DPR, failure reason, revision, rejected frames, queues and source states |
+| `["pages"]` | Target, visible and resident elements, gaps, failures, exhaustion and evictions |
+| `["gaussians"]` | N source elements, R resident elements, V projected participants, K tile records, longest list, pixel contributions and overflow |
+| `frame_submitted` | Qt submission information. Display rate and age require a unique match to platform display events. |
+
+Call `on_ui_deactivated()` and `on_ui_activated()` for custom page lifecycles. Normal hide and show events are handled automatically. Use `rebuild_surface()` after a device change if necessary. The software path supports reference images and fallback. Gaussian refresh rate is informational. Image quality, coverage, resource usage and interaction are checked separately. See the [validation log](superpowers/plans/spatial-progress.md) for measured coverage.
