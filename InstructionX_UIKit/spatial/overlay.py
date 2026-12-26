@@ -1,0 +1,72 @@
+# -*- coding: utf-8 -*-
+"""同帧路径、观测位置和数据时效标注。只接收调用方的世界坐标。"""
+
+from itertools import groupby
+from math import hypot
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QPolygonF
+
+from .._instruments.drawing import disc, ink, label, pen
+
+
+def projected(cam, pts):
+    a = (np.asarray(pts, float) - cam.center) @ np.asarray(cam.basis[:2]).T
+    a *= (cam.scale, -cam.scale)
+    a += (cam.width/2, cam.height/2)
+    return QPolygonF([QPointF(x, y) for x, y in a])
+
+
+def _line(p, cam, points, kind):
+    if len(points) < 2:
+        return
+    role = {"actual": "instrument.actual", "planned": "instrument.draft",
+            "simulation": "instrument.selected"}[kind]
+    p.setPen(pen(role, 2, dashed=kind == "planned"))
+    p.setBrush(Qt.NoBrush)
+    p.drawPolyline(projected(cam, points))
+
+
+def telemetry(view, p, frame):
+    camera = frame.camera
+    if view.layer_visible("actual"):
+        for _, group in groupby(view._history, key=lambda row: row[0]):
+            _line(p, camera, [k[2] for k in group], "actual")
+    for route in view._routes:
+        if view.layer_visible(route.kind):
+            _line(p, camera, route.xyz, route.kind)
+    if view.pose is not None and view.layer_visible("pose"):
+        pose = view.pose
+        center = QPointF(*camera.project(pose.translation))
+        axis = pose.matrix()[:3, 0]
+        tip = QPointF(*camera.project(pose.translation+axis))-center
+        tip = tip / max(hypot(tip.x(), tip.y()), 1.e-6)
+        side = QPointF(-tip.y(), tip.x())
+        current = view._states["pose"].current
+        role = "instrument.actual" if current else "instrument.uncovered"
+        p.setPen(pen(role, 2))
+        p.setBrush(ink("instrument.scope", .85))
+        p.drawEllipse(disc(center, 11))
+        p.setBrush(ink(role))
+        p.drawPolygon(QPolygonF([center+tip*7, center-tip*4+side*4, center-tip*4-side*4]))
+    if not view.runtime_policy.show_status or not view._states:
+        return
+    states = view._states
+    mode = view._text(view.runtime_policy.mode)
+    stale = any(not s.current and s.sample_ns is not None for s in states.values())
+    if stale:
+        mode = view._text("expired")
+    labels = [mode]
+    for state in states.values():
+        if state.sample_ns is not None and state.age_ns is not None:
+            labels.append(view._text(state.channel+"Age", value=str(max(0, round(state.age_ns/1.e6)))))
+    w = min(camera.width-24, 370)
+    if w <= 0:
+        return
+    box = QRectF((camera.width-w)/2, 14, w, 28)
+    p.setPen(Qt.NoPen)
+    p.setBrush(ink("danger.subtle" if stale else "bg.base", .94))
+    p.drawRoundedRect(box, 6, 6)
+    label(p, box.adjusted(6, 0, -6, 0), "   ·   ".join(labels),
+          "danger" if stale else "text.primary", "sm")

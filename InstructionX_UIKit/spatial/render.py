@@ -97,7 +97,7 @@ def snapshot(view):
     scene = view.scene
     retained = frozenset((c.dynamic, c.block.layer, c.block.block_id) for c in items)
     return DrawFrame(cam, clouds, retained, view._diameter, view._color_mode, palette(view._colors),
-                     view._height_range or z, depth, scene.stamp_ns, scene.revision,
+                     view._height_range or z, depth, view.frame.stamp_ns if view.frame else scene.stamp_ns, scene.revision,
                      view._camera_revision, view._version)
 
 

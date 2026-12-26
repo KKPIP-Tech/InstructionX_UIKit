@@ -18,12 +18,14 @@ from ..i18n import bind_text, tr, watch
 from ..spatial import Camera, SceneDelta, SpatialScene, TransformTree
 from ..spatial.model import _key
 from ..spatial.navigation import Navigation
+from ..spatial.overlay import telemetry
+from ..spatial.realtime import Realtime
 from ..spatial.picking import Measurement, Selection, pick_clouds
 from ..spatial.render import CloudDraw, extent, snapshot, software_image
 from ..theme import ThemeManager
 
 
-class SpatialView(Navigation, QWidget):
+class SpatialView(Navigation, Realtime, QWidget):
     """实验性原生空间视口。只读空态可直接嵌入，地图与相机分别修订。"""
 
     backend_changed = Signal(str)
@@ -35,6 +37,9 @@ class SpatialView(Navigation, QWidget):
     selection_changed = Signal(object)
     measurement_finished = Signal(object)
     playback_requested = Signal(str)
+    source_state_changed = Signal(object)
+    event_received = Signal(object)
+    frame_rejected = Signal(str)
 
     def __init__(self, parent=None, *, backend="auto"):
         super().__init__(parent)
@@ -61,6 +66,7 @@ class SpatialView(Navigation, QWidget):
         self._plane_z = 0.
         self._selection = self._anchor = self._measurement = None
         self._init_navigation()
+        self._init_realtime()
         self._read_only = True
         self._last_submit_ns = None
         self._draws = ()
@@ -140,6 +146,10 @@ class SpatialView(Navigation, QWidget):
                     resync=self._resync, submitted_ns=self._last_submit_ns, scope=self.scene.scope,
                     points=sum(len(c.xyz) for c in self.scene.clouds),
                     invalid_points=sum(c.invalid_count for c in self.scene.clouds))
+        info.update(mode=self._policy.mode, quality=self._policy.quality, rejected=self._rejected,
+                    dynamic_ns=self.frame.stamp_ns if self.frame else None,
+                    states=self.source_states(), history=len(self._history), segment=self._segment,
+                    inbox=self._inbox.status() if self._inbox is not None else None)
         if self._surface is not None:
             info.update(self._surface.state.info())
         return info
@@ -189,6 +199,8 @@ class SpatialView(Navigation, QWidget):
 
     def reset_stream(self):
         self._session = None
+        self._close_inbox()
+        self._clear_dynamic()
         self._cancel_navigation()
         self.clear_selection()
         self._anchor = self._measurement = None
@@ -213,6 +225,7 @@ class SpatialView(Navigation, QWidget):
         return tuple(output)
 
     def set_scene(self, scene):
+        self._check_thread()
         if not isinstance(scene, SpatialScene):
             raise TypeError("scene")
         if self._session is not None and scene.scope != self._session:
@@ -223,6 +236,8 @@ class SpatialView(Navigation, QWidget):
         previous = self.scene
         self._scene, self._draws, self._session = scene, draws, scene.scope
         if scene is not previous:
+            if self._frame is not None and (self._frame.revision != scene.revision or self._frame.stamp_ns < scene.stamp_ns):
+                self._clear_dynamic(reset_history=False)
             self._anchor = self._measurement = None
             if self.selection is not None:
                 old = next((b for b in previous.clouds if b.block_id == self.selection.object_id), None)
@@ -239,6 +254,8 @@ class SpatialView(Navigation, QWidget):
             return False
         try:
             self.set_scene(delta.apply(self.scene))
+            if delta.loop_closure:
+                self._segment += 1
         except ValueError as error:
             self._resync = True
             self.resync_requested.emit(str(error))
@@ -255,7 +272,10 @@ class SpatialView(Navigation, QWidget):
         return layer not in self._hidden
 
     def _draw_clouds(self):
-        return tuple(item for item in self._draws if self.layer_visible(item.block.layer))
+        items = tuple(item for item in self._draws if self.layer_visible(item.block.layer))
+        if self._scans and self.layer_visible("scan") and self._states["scan"].current:
+            items += tuple(item for item in self._scans if self.layer_visible(item.block.layer))
+        return items
 
     def fit_scene(self):
         bounds = extent(self._draw_clouds())
@@ -356,7 +376,8 @@ class SpatialView(Navigation, QWidget):
         self._refresh()
 
     def _overlay(self, painter, frame):
-        if not self._draws:
+        telemetry(self, painter, frame)
+        if not self._draws and not self._frame:
             label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
         cam = frame.camera
         painter.setPen(pen("instrument.selected", 2))
@@ -390,10 +411,14 @@ class SpatialView(Navigation, QWidget):
 
     def on_ui_deactivated(self):
         self._active = False
+        self._timer.stop()
         self._cancel_navigation()
 
     def on_ui_activated(self):
         self._active = True
+        self.drain_inbox()
+        self.refresh_sources()
+        self._sync_timer()
         self._refresh()
 
     def _suspend(self):

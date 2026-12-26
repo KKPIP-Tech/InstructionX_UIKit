@@ -1,0 +1,259 @@
+# -*- coding: utf-8 -*-
+"""空间视图实时数据状态机。GUI 只消费有界的最新快照和保序事件。"""
+
+from collections import deque
+from dataclasses import replace
+from time import monotonic_ns
+
+import numpy as np
+from PySide6.QtCore import QThread, QTimer, Qt
+
+from .model import _integer
+from .render import CloudDraw
+from .stream import RuntimePolicy, SpatialFrame, SpatialInbox, source_state
+from .transform import Pose, TransformTree
+
+
+class Realtime:
+    """只在 GUI 线程发布。工作线程从 open_inbox 获取不持有控件的入口。"""
+
+    def _init_realtime(self):
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.timeout.connect(self._tick)
+        self._policy = RuntimePolicy()
+        self._inbox = self._stream_connection = None
+        self._history = deque(maxlen=self._policy.history)
+        self._segment = 0
+        self._rejected = 0
+        self._clear_dynamic()
+
+    def _check_thread(self):
+        if self.thread() != QThread.currentThread():
+            raise RuntimeError("gui_thread")
+
+    @property
+    def frame(self):
+        return self._frame
+
+    @property
+    def pose(self):
+        """返回最近可信的观测，状态和时间由 source_states 另行报告。"""
+        return self._pose
+
+    @property
+    def runtime_policy(self):
+        return self._policy
+
+    def source_states(self):
+        return dict(self._states)
+
+    def _clear_dynamic(self, *, reset_history=True):
+        self._frame = self._pose = None
+        self._scans = self._routes = ()
+        self._states = {}
+        self._received = {}
+        self._external_time = self._source_time = None
+        self._last_signal = 0
+        self._timer.stop()
+        if reset_history:
+            self._history.clear()
+            self._segment = 0
+        self._sync_timer()
+
+    def set_runtime_policy(self, policy):
+        if not isinstance(policy, RuntimePolicy):
+            raise TypeError("policy")
+        if policy == self._policy:
+            return
+        mode_changed = self._policy.mode != policy.mode
+        self._policy = policy
+        if mode_changed:
+            self._close_inbox()
+            self._clear_dynamic()
+        self._history = deque(self._history, maxlen=policy.history)
+        self.refresh_sources()
+        self._refresh()
+
+    def _close_inbox(self):
+        if self._inbox is not None:
+            self.destroyed.disconnect(self._stream_connection)
+            self._inbox.close()
+            self._inbox = self._stream_connection = None
+
+    def open_inbox(self, *, capacity=128):
+        """每个会话一条独立通道。关闭旧入口后，旧工作线程无法向新会话写入。"""
+        self._check_thread()
+        if self._session is None:
+            raise ValueError("session")
+        self._close_inbox()
+        inbox = self._inbox = SpatialInbox(self._session, capacity=capacity)
+        self._stream_connection = self.destroyed.connect(inbox.close)
+        self._sync_timer()
+        return inbox
+
+    def drain_inbox(self):
+        self._check_thread()
+        current = self._inbox
+        if current is None:
+            return
+        frame, deltas, events, faults = current.drain()
+        for event in events:
+            if self._inbox is not current:
+                return
+            self.event_received.emit(event)
+        for delta in deltas:
+            if self._inbox is not current or not self.apply_delta(delta):
+                break
+        if self._inbox is not current:
+            return
+        if faults:
+            self._close_inbox()
+            self._resync = True
+            self.resync_requested.emit("overflow." + ".".join(faults))
+        elif frame is not None and not self._resync:
+            self.set_frame(frame)
+
+    def _sync_timer(self):
+        if not self._active:
+            self._timer.stop()
+            return
+        needs_age = self._frame is not None and (
+            self._external_time is None and self._policy.synchronized or
+            self._frame.meta.ttl_s is not None or
+            self._frame.scan_meta is not None and self._frame.scan_meta.ttl_s is not None)
+        interval = 8 if self._inbox is not None else (16 if needs_age else 0)
+        if not interval:
+            self._timer.stop()
+        elif self._timer.interval() != interval or not self._timer.isActive():
+            self._timer.start(interval)
+
+    def _tick(self):
+        self.drain_inbox()
+        if self._frame is not None:
+            self.refresh_sources()
+
+    def _notify(self, states, now):
+        changed = tuple((k, v.quality, v.reason) for k, v in states.items()) != tuple(
+            (k, v.quality, v.reason) for k, v in self._states.items())
+        self._states = states
+        if changed or now-self._last_signal >= 100_000_000:
+            self._last_signal = now
+            for state in states.values():
+                self.source_state_changed.emit(state)
+            if changed or self._policy.show_status:
+                self._refresh()
+
+    def refresh_sources(self, now_ns=None):
+        """宿主可推进仿真时间。未提供外部时间时使用单调时钟，绝不混减不同时间域。"""
+        if self._frame is None:
+            return
+        wall = monotonic_ns()
+        if now_ns is not None:
+            self._external_time = _integer(now_ns, "clock")
+        now = wall if self._external_time is None else self._external_time
+        states = {channel: source_state(self._frame, channel, self._policy,
+                                        self._received[channel], wall, now)
+                  for channel in ("pose", "scan")}
+        if self._source_time is not None and now < self._source_time:
+            states = {k: replace(v, quality="invalid", reason="clock") for k, v in states.items()}
+            if not self._resync:
+                self._resync = True
+                self.resync_requested.emit("clock")
+        self._source_time = now
+        if (self._states.get("pose") and self._states["pose"].current
+                and not states["pose"].current):
+            self._segment += 1
+        self._notify(states, wall)
+        self._sync_timer()
+
+    def _prepare_dynamic(self, frame):
+        edges = (*self.scene.transforms, *frame.transforms)
+        tree = TransformTree(edges, root=self._fixed, gap_ns=self._policy.max_gap_ns)
+        pose = frame.pose
+        if pose is not None and frame.pose_frame is not None:
+            pose = Pose.from_matrix(tree.matrix(frame.pose_frame, frame.sample("pose")) @ pose.matrix())
+        scans = []
+        for block in frame.scans:
+            if not block.deskewed:
+                raise ValueError("deskew")
+            m = tree.matrix(block.frame_id, frame.sample("scan"))
+            if len(block.xyz):
+                scans.append(CloudDraw.make(block, m, dynamic=True))
+        routes = []
+        for route in frame.routes:
+            if route.frame_id == self._fixed:
+                routes.append(route)
+            else:
+                m = tree.matrix(route.frame_id, frame.stamp_ns)
+                routes.append(replace(route, frame_id=self._fixed, xyz=route.xyz @ m[:3, :3].T+m[:3, 3]))
+        return pose, tuple(scans), tuple(routes)
+
+    def set_frame(self, frame, *, now_ns=None):
+        """替换动态层。返回 False 表示会话、修订、时钟、顺序或坐标链不匹配。"""
+        self._check_thread()
+        if not isinstance(frame, SpatialFrame):
+            raise TypeError("frame")
+        if now_ns is not None:
+            _integer(now_ns, "clock")
+        old = self._frame
+        if (self._resync or frame.scope != self._session or frame.revision != self.scene.revision
+                or frame.stamp_ns < self.scene.stamp_ns or old is not None and
+                (frame.stamp_ns < old.stamp_ns or
+                 frame.meta.sequence is not None and old.meta.sequence is not None
+                 and frame.meta.sequence <= old.meta.sequence or
+                 frame.stamp_ns == old.stamp_ns and frame.meta.sequence is None or any(
+                    old.sample(k) is not None and frame.sample(k) is not None and frame.sample(k) < old.sample(k)
+                    for k in ("pose", "scan")))):
+            self._rejected += 1
+            return False
+        try:
+            pose, scans, routes = self._prepare_dynamic(frame)
+        except ValueError as error:
+            self._rejected += 1
+            self.frame_rejected.emit(str(error))
+            return False
+        wall = monotonic_ns()
+        if now_ns is None and self._external_time is not None:
+            now_ns = self._external_time
+        now = wall if now_ns is None else now_ns
+        if self._source_time is not None and now < self._source_time:
+            self._rejected += 1
+            self.refresh_sources(now)
+            return False
+        for k in ("pose", "scan"):
+            if old is None or old.sample(k) != frame.sample(k):
+                self._received[k] = wall
+        self._frame, self._external_time, self._source_time = frame, now_ns, now
+        states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in ("pose", "scan")}
+        self._scans, self._routes = scans, routes
+        if pose is not None and states["pose"].current:
+            self._pose = pose
+            if frame.track and (not self._history or self._history[-1][1] != frame.sample("pose")):
+                self._history.append((self._segment, frame.sample("pose"), pose.translation))
+            cam = self.camera.follow(pose.translation)
+            if self.camera.camera == 2:
+                self.set_camera(cam)
+            else:
+                self._camera = cam
+        elif self._states.get("pose") and self._states["pose"].current:
+            self._segment += 1
+        self._notify(states, wall)
+        self._sync_timer()
+        self._refresh()
+        return True
+
+    def trajectory(self):
+        """按回环或断流分段，返回不可变的时间和位置。"""
+        return tuple(self._history)
+
+    def path_deviation(self):
+        """仅比较同一时刻且同一固定坐标系的计划位置和实际位置。"""
+        if self._pose is None or not self._states["pose"].current:
+            return None
+        for route in self._routes:
+            if route.kind == "planned":
+                expected = route.at(self._frame.sample("pose"))
+                if expected is not None:
+                    return float(np.linalg.norm(expected - self._pose.translation))
+        return None
