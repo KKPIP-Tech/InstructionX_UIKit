@@ -527,7 +527,7 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             token = SourceToken(self.sample["key"] if path is None else "manual", self.epoch)
             self.status.setText("正在校验并读取本地示例…" if path is None else "正在读取自选数据…")
             self.loading_sample = path is None
-            self.task = CancelToken(30000)
+            self.task = CancelToken(self.sample.get("timeout_ms", 30000) if path is None else 30000)
             self.destroyed.connect(self.task.cancel)
             QThreadPool.globalInstance().start(Job(path, token, self.task, self.bridge, self.sample))
 
@@ -1882,6 +1882,25 @@ def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel, *,
     return SourceSet.local(path, limits=Limits(max_bytes=raw_size, decoded_bytes=decoded_bytes))
 
 
+def _edlow_volume(root=None):
+    """仅在本机校验原始三维浮点文件，逐层访问，不创建整卷数组。"""
+    from pathlib import Path
+
+    directory = "data/medical/edlow/v2"
+    folder = (Path.cwd() if root is None else Path(root)).resolve()/directory
+    name = "Acquired_FA25_100um.nii.gz"
+
+    def source(cancel):
+        return _research_cache(folder, name, 8271212245,
+                               "4668f0a5a73982f7bb65e14ff55d06b7009cc2e00de8f250fb8e93d18b715051",
+                               9575298448,
+                               "250a9dd11d8a8305b8a0fc8e92e39107261bbe1d4c09a89b47bbfaf5f8f8f710", cancel)
+
+    return dict(key="axial-100um", path=folder/name, load=source, directory=directory, timeout_ms=300000,
+                name=name, title="0.1 mm · 1148 层", url="https://zenodo.org/records/5132897",
+                hint=f"将 {name} 放入 {directory}/，首次读取需约 9.6 GB 缓存空间。")
+
+
 def _edlow_movie(root=None):
     """对已核验的原视频使用逐帧时间与亮度摘要，保留无插值的原始像素网格。"""
     from hashlib import sha256
@@ -2071,11 +2090,16 @@ def _functional_mr(source, token, cancel):
 def _functional_plane(volume, index, z, interval, *, cancel=None):
     """取一张真实切片，零基列行坐标以本层的原始位置为原点。"""
     from dataclasses import replace
-    from InstructionX_UIKit.medical import FrameRef
+    from InstructionX_UIKit.medical import FrameRef, NiftiSlices
 
-    if volume.ref.token.source_id == "ds007418":
+    if isinstance(volume, NiftiSlices):
         import numpy as np
         frame = volume.frame(z, cancel=cancel)
+        if volume.ref.token.source_id == "axial-100um":
+            # 只设置这份已校验示例的显示对比度，换层期间保持固定，不改动原始浮点值。
+            return replace(frame, dimensions=dict(frame.dimensions, modality="MR"), window=(2625000., 3650000.))
+        if volume.ref.token.source_id != "ds007418":
+            return frame
         high = float(np.percentile(frame.pixels, 99.85))
         return replace(frame, dimensions=dict(frame.dimensions, modality="MR"),
                        window=((high+1.)*.5, high+1.) if high > 0 else None)
@@ -2096,7 +2120,7 @@ def medical_frame_navigator(parent=None, *, root=None):
 
     拖动缩略条或按左右键逐帧定位，在时间序列中按 I 和 O 设置循环两端，空格播放或暂停。
 
-    可打开本地单轨 MP4、受支持的 DICOM 视频或四维 NIfTI。视频仅用于浏览，切换文件会关闭旧解码器。
+    可打开本地单轨 MP4、受支持的 DICOM 视频、三维 .nii 或四维 NIfTI。空间层只读取当前切片及缩略图，切换文件会关闭旧解码器。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     from InstructionX_UIKit.medical import (
@@ -2284,17 +2308,28 @@ def medical_frame_navigator(parent=None, *, root=None):
                 return open_video(source, token, key="local-video", cancel=cancel)
         if token.source_id == "edlow-video":
             return filmstrip(source, token, cancel)
+        volume = echo = None
         if token.source_id == "ds007418":
+            volume, echo, _ = _functional_mr(source, token, cancel)[0]
+        elif token.source_id == "axial-100um" or (
+                token.source_id == "manual" and source.primary.lower().endswith(".nii")):
+            from InstructionX_UIKit.medical import open_nifti
+            volume = open_nifti(source, token, cancel=cancel)
+            if volume.dimensions["conflict"]:
+                raise ValueError("空间定义不一致")
+            if len(volume.shape) != 3:
+                volume = None
+        if volume is not None:
             from dataclasses import replace
             from PySide6.QtCore import Qt
-            volume, echo, _ = _functional_mr(source, token, cancel)[0]
             count = volume.shape[0]
             initial = count//2
             points = [FramePoint(replace(volume.ref, fields=(i,)), i+1) for i in range(count)]
             start = _functional_plane(volume, 0, initial, None, cancel=cancel)
             previews = {}
             for i in range(0, count, max(1, (count+31)//32)):
-                frame = _functional_plane(volume, 0, i, None, cancel=cancel)
+                cancel.check()
+                frame = start if i == initial else _functional_plane(volume, 0, i, None, cancel=cancel)
                 previews[i] = frame_image(frame).scaled(256, 192, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             return points, volume, start, previews, echo, []
         volume, echo, interval = _functional_mr(source, token, cancel)[0]
@@ -2373,8 +2408,8 @@ def medical_frame_navigator(parent=None, *, root=None):
         movie = dict(movie, key="axial-video", path=movie["movie"], load=original,
                      hint="请放入原始 MP4 文件，或选择本地视频。")
 
-    return _file_example(parent, Panel, load, apply, prompt="打开视频或四维 NIfTI",
-                         sample=(movie, dict(_mesoscale(root), title="0.5 mm · 空间层"),
+    return _file_example(parent, Panel, load, apply, prompt="打开视频或 NIfTI",
+                         sample=(movie, _edlow_volume(root), dict(_mesoscale(root), title="0.5 mm · 空间层"),
                                  _openneuro(root)))
 
 

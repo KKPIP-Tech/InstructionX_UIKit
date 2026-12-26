@@ -155,6 +155,8 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._plane_loader).rstrip()
         if self.build.__module__ == medical.__name__ and "_mesoscale" in code:
             code += "\n\n\n" + getsource(medical._mesoscale).rstrip()
+        if self.build.__module__ == medical.__name__ and "_edlow_volume" in code:
+            code += "\n\n\n" + getsource(medical._edlow_volume).rstrip()
         if self.build.__module__ == medical.__name__ and "_research_cache" in code:
             code += "\n\n\n" + getsource(medical._research_cache).rstrip()
         if self.build.__module__ == medical.__name__ and "_edlow_movie" in code:
