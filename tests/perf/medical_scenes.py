@@ -1438,3 +1438,47 @@ def vendor(scene):
 
 
 builders.update(X04=fhir, X05=wst, X06=vendor)
+
+
+def reference_scales(scene):
+    w = m.ReferenceBand(scene.window)
+    w.setGeometry(scene.window.rect())
+    w.set_columns(10)
+    w.set_heading("标尺")
+    spans = (m.ReferenceInterval("a", "10", "40", "u", True, False),
+             m.ReferenceInterval("b", "60", "80", "u", False, True))
+    count = 200
+    scene.description = "二百条可见标尺同步移动，逐次核对开闭端点与缺失区间"
+    scene.parameters = dict(items=count, columns=10, rows=20, endpoints=[10, 40, 60, 80])
+
+    def rows(i):
+        for j in range(count):
+            marker = str(abs((j+i) % 200-100))
+            yield m.BandRow(m.DocumentRef(TOKEN, str(j), i), f"K{j:03d}", marker, "u",
+                            spans if j else (), marker, domain=(0, 100))
+
+    def move(i):
+        if not i:
+            w.set_document(rows(i))
+        else:
+            for row in rows(i):
+                updated = w.apply_row(row)
+                assert updated
+
+    def read():
+        i = scene.index
+        if w.isVisible():
+            assert len(w._hits) == count and all(r.height() >= 68 for r in w._hits.values())
+        assert w.location("0")["state"] == "no_intervals"
+        assert not w.location("0")["matches"]
+        x = w.location("199")
+        value = abs((199+i) % 200-100)
+        expected = ("a",) if 10 <= value < 40 else ("b",) if 60 < value <= 80 else ()
+        assert x["matches"] == expected and x["raw"] == str(value)
+        return dict(first=w.location("0")["raw"], last=x["raw"], matching=x["matches"])
+
+    scene.move = move
+    scene.register(scene.target, w, read)
+
+
+builders.update(H04=reference_scales)
