@@ -151,9 +151,9 @@ class Realtime:
         changed = tuple((k, v.quality, v.reason) for k, v in states.items()) != tuple(
             (k, v.quality, v.reason) for k, v in self._states.items())
         self._states = states
+        self._status_transition()
         if changed:
             self._was_present.update(k for k, state in states.items() if state.sample_ns is not None)
-            self._status_transition()
             self._update_feedback()
         if (self.selection and self.selection.dynamic) or any(s and s.dynamic for s in self._endpoints()):
             def expired(hit):
@@ -188,7 +188,7 @@ class Realtime:
         now = wall if self._external_time is None else self._external_time
         states = {channel: source_state(self._frame, channel, self._policy,
                                         self._received[channel], wall, now)
-                  for channel in ("pose", "scan")}
+                  for channel in self._received}
         if self._source_time is not None and now < self._source_time:
             states = {k: replace(v, quality="invalid", reason="clock") for k, v in states.items()}
             if not self._resync:
@@ -228,7 +228,7 @@ class Realtime:
                 m = tree.matrix(route.frame_id, frame.stamp_ns)
                 routes.append(replace(route, frame_id=self._fixed, xyz=route.xyz @ m[:3, :3].T+m[:3, 3]))
         parts = _transform_parts(self.scene, pose, tree, frame.stamp_ns, frame.part_poses, frame.joint_values,
-                                 self._fixed_parts)
+                                 self._fixed_parts, frame.sample("pose"))
         return pose, tuple(scans), tuple(routes), parts
 
     def set_frame(self, frame, *, now_ns=None):
@@ -267,14 +267,16 @@ class Realtime:
             self._rejected += 1
             self.refresh_sources(now)
             return False
-        for k in ("pose", "scan"):
-            if old is None or old.sample(k) != frame.sample(k):
+        channels = ("pose", "scan", "parts") if (
+            frame.part_poses or frame.joint_values or "parts" in self._received) else ("pose", "scan")
+        for k in channels:
+            if k not in self._received or old is None or old.sample(k) != frame.sample(k):
                 self._received[k] = wall
         self._frame, self._external_time, self._source_time = frame, now_ns, now
         if self._rejection_reason:
             self._rejection_reason = ""
             self._update_feedback()
-        states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in ("pose", "scan")}
+        states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in channels}
         if old is not None and old.scans != frame.scans and old.sample("scan") == frame.sample("scan"):
             previous = {b.block_id: b for b in old.scans}
             current = {b.block_id: b for b in frame.scans}
@@ -289,10 +291,17 @@ class Realtime:
                 self._hide_preview()
                 self._update_feedback()
         self._scans, self._routes = scans, routes
-        if states["pose"].current or pose is None and not any(e.tracked for e in self.scene.entities):
-            self._parts = parts
-            if self.selection is not None and self.selection.snap in ("triangle", "object"):
-                self._update_part_selection(parts)
+        # 提供世界位姿的子树不依赖整机定位。仅冻结本次缺失或过期的子树，
+        # 同时保留其原始时间，不能把旧观测的时间戳换成本帧时刻。
+        if self.scene.entities and (not states["pose"].current or
+                                    "parts" in states and not states["parts"].current):
+            ready = {p.entity.entity_id: p for p in parts if not p.channel or states[p.channel].current}
+            for previous in self._parts:
+                ready.setdefault(previous.entity.entity_id, previous)
+            parts = tuple(ready[e.entity_id] for e in self.scene.entities if e.entity_id in ready)
+        self._parts = parts
+        if self.selection is not None and self.selection.snap in ("triangle", "object"):
+            self._update_part_selection(parts)
         if pose is not None and states["pose"].current:
             self._pose = pose
             self._pose_stamp_ns = frame.sample("pose")
@@ -305,8 +314,6 @@ class Realtime:
         self._notify(states, wall)
         if self._frame is frame:
             self._track_camera()
-            if self._follow_target is not None:
-                self._status_transition()
         self._sync_timer()
         self._refresh()
         return True
@@ -316,7 +323,7 @@ class Realtime:
         part = next((p for p in parts if p.entity.entity_id == selection.object_id), None)
         if part is not None and selection.snap == "object":
             point = tuple(float((a+b)*.5) for a, b in zip(*part.bounds))
-            self._selection = replace(selection, point=point, stamp_ns=self._frame.stamp_ns)
+            self._selection = replace(selection, point=point, stamp_ns=part.stamp_ns)
             return
         if part is None or part.mesh is None or part.mesh.revision != selection.block_revision:
             self.clear_selection()
@@ -324,7 +331,7 @@ class Realtime:
         weights = dict(selection.attributes)["barycentric"]
         local = np.asarray(weights) @ part.mesh.vertices[part.mesh.faces[selection.source_id]]
         world = part.transform[:3, :3] @ local + part.transform[:3, 3]
-        self._selection = replace(selection, point=tuple(world), stamp_ns=self._frame.stamp_ns)
+        self._selection = replace(selection, point=tuple(world), stamp_ns=part.stamp_ns)
 
     def trajectory(self):
         """按回环或断流分段，返回不可变的时间和位置。"""

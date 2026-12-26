@@ -160,6 +160,8 @@ def telemetry(view, p, frame):
         if details and details[0] != labels[0]:
             labels.append(details[0])
     for state in states.values():
+        if state.channel == "parts" and state.sample_ns == states["pose"].sample_ns:
+            continue
         if state.sample_ns is not None and state.age_ns is not None:
             labels.append(view._text(state.channel+"Age", value=str(max(0, round(state.age_ns/1.e6)))))
     w = min(camera.width-(96 if view.layer_visible("axes") else 24), 620 if status else 370)

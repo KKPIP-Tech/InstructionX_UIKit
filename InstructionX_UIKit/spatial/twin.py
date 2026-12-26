@@ -151,6 +151,8 @@ class Part:
     mesh: MeshAsset | None
     transform: np.ndarray
     bounds: tuple
+    stamp_ns: int
+    channel: str
 
     @property
     def missing(self):
@@ -180,7 +182,8 @@ def ordered(entities):
     return tuple(result.values())
 
 
-def _transform_parts(scene, pose, tree, stamp, positions, joints, fixed=None):
+def _transform_parts(scene, pose, tree, stamp, positions, joints, fixed=None, pose_stamp=None):
+    """逐件保留实际定位来源。世界位姿覆盖本件及子树的整机定位依赖。"""
     assets = {asset.mesh_id: asset for asset in scene.meshes}
     world = {}
     parts = []
@@ -191,29 +194,35 @@ def _transform_parts(scene, pose, tree, stamp, positions, joints, fixed=None):
     for e in scene.entities:
         if fixed and not positions and e.entity_id in fixed:
             part = fixed[e.entity_id]
-            world[e.entity_id] = part.transform
+            world[e.entity_id] = part
             parts.append(part)
             continue
+        sample, channel = scene.stamp_ns, ""
         if e.entity_id in positions:
             matrix = positions[e.entity_id].matrix()
+            sample, channel = stamp, "parts"
         else:
             if e.parent:
                 if e.parent not in world:
                     continue
-                base = world[e.parent]
+                parent = world[e.parent]
+                base, sample, channel = parent.transform, parent.stamp_ns, parent.channel
             elif e.tracked:
                 if pose is None:
                     continue
                 base = pose.matrix()
+                sample, channel = stamp if pose_stamp is None else pose_stamp, "pose"
             elif e.frame_id:
                 base = tree.matrix(e.frame_id, stamp)
+                sample = stamp
             else:
                 base = np.eye(4)
             matrix = base @ e.pose.matrix()
             if e.joint and e.entity_id in joints:
                 matrix = matrix @ e.joint.matrix(joints[e.entity_id])
+                if not channel:
+                    sample, channel = stamp, "parts"
         matrix[:3, :3] *= e.scale
-        world[e.entity_id] = matrix
         mesh = assets.get(e.mesh_id)
         if mesh:
             low, high = np.asarray(mesh.bounds, float)
@@ -223,5 +232,7 @@ def _transform_parts(scene, pose, tree, stamp, positions, joints, fixed=None):
         a = matrix[:3, :3]
         mid = a @ ((low+high)*.5) + matrix[:3, 3]
         pad = np.abs(a) @ ((high-low)*.5)
-        parts.append(Part(e, mesh, matrix, (mid-pad, mid+pad)))
+        part = Part(e, mesh, matrix, (mid-pad, mid+pad), sample, channel)
+        world[e.entity_id] = part
+        parts.append(part)
     return tuple(parts)

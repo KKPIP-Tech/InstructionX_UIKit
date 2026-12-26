@@ -2,6 +2,8 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.partsChannel": ("部件位姿", "Part poses"),
+    "spatial.partsAge": ("部件 {value} ms", "Parts {value} ms"),
     "spatial.floor": ("≤{value}", "≤{value}"),
     "spatial.ceiling": ("≥{value}", "≥{value}"),
     "spatial.rejection": ("已拒绝该帧 · {reason}", "Frame rejected · {reason}"),

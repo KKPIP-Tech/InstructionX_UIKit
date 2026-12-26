@@ -70,7 +70,6 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._resync = False
         self._camera = Camera(max(1, self.width()), max(1, self.height()))
         self._follow_target = None
-        self._follow_needs_pose = True
         self._depth_range = None
         self._diameter = 2.
         self._colors = self._height_range = None
@@ -266,7 +265,6 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._anchor = self._measurement = None
         self._hide_preview()
         self._follow_target = None
-        self._follow_needs_pose = True
         self._camera = self.camera.with_pin(None).follow((0., 0., 0.))
         self._scene = SpatialScene(fixed_frame=self._fixed)
         self._draws = self._parts = ()
@@ -347,8 +345,6 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._loop_revision = None
         self._guard_intent()
         if self._follow_target is not None:
-            if scene.entities != previous.entities:
-                self._update_follow_source()
             self._track_camera()
         self._refine = None
         self._schedule_pages()
@@ -476,7 +472,10 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def _follow_position(self):
         if self._follow_target is not None:
             part = next((p for p in self._parts if p.entity.entity_id == self._follow_target), None)
-            if part is None or self._follow_needs_pose and not self._pose_current():
+            if part is None:
+                return None
+            state = self._states.get(part.channel)
+            if part.channel and not (state and state.current and state.sample_ns == part.stamp_ns):
                 return None
             return tuple(map(float, part.transform[:3, 3]))
         return self.pose.translation if self._pose_current() else None
@@ -484,18 +483,6 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def _pose_current(self):
         state = self._states.get("pose")
         return self.pose is not None and state is not None and state.current
-
-    def _update_follow_source(self):
-        # 跟随子件必须沿父链检查定位来源。静态实体和仅由关节驱动的部件不依赖整体位姿。
-        self._follow_needs_pose = self._follow_target is None
-        if self._follow_target is not None:
-            parts = {e.entity_id: e for e in self.scene.entities}
-            entity = parts.get(self._follow_target)
-            while entity is not None:
-                if entity.tracked:
-                    self._follow_needs_pose = True
-                    break
-                entity = parts.get(entity.parent)
 
     def set_follow_target(self, object_id=None):
         """按稳定 ID 选择要跟随的部件，不改变观察模式。未知 ID 拒绝替换当前目标。"""
@@ -507,7 +494,6 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self._follow_target == object_id:
             return True
         self._follow_target = object_id
-        self._update_follow_source()
         self._track_camera()
         self._status_transition()
         self._refresh()
@@ -603,7 +589,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if not self._depth_visible(point):
             return False
         self._selection = Selection.at(self.scene, snapshot(self), part.entity.layer, object_id, rev, None,
-                                       point, "object", approximate=True)
+                                       point, "object", approximate=True, stamp_ns=part.stamp_ns)
         self._update_feedback()
         self.selection_changed.emit(self._selection)
         if focus:

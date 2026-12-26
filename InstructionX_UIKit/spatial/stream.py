@@ -138,6 +138,8 @@ class SpatialFrame:
     def sample(self, channel):
         if channel == "pose":
             return (self.stamp_ns if self.pose_stamp_ns is None else self.pose_stamp_ns) if self.pose else None
+        if channel == "parts":
+            return self.stamp_ns if self.part_poses or self.joint_values else None
         if channel != "scan":
             raise ValueError("channel")
         return (self.stamp_ns if self.scan_stamp_ns is None else self.scan_stamp_ns) if self.scans else None
@@ -162,7 +164,7 @@ class SourceState:
 def source_state(frame, channel, policy, received_ns, now_ns, sample_now_ns):
     meta = (frame.scan_meta or frame.meta) if channel == "scan" else frame.meta
     stamp = frame.sample(channel)
-    limit = policy.pose_age_ns if channel == "pose" else policy.scan_age_ns
+    limit = policy.scan_age_ns if channel == "scan" else policy.pose_age_ns
     received = round(meta.received_at*1e9) if meta.received_at is not None else received_ns
     rx_age = None if received is None else now_ns-received
     quality, reason = meta.quality, meta.reason

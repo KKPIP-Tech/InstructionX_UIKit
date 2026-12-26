@@ -34,8 +34,8 @@ class Feedback:
                 "missing_transform", "extrapolation", "gap", "parent/order", "cycle") else "unusable"
         for quality, key in (("invalid", "unusable"), ("stale", "expired"), ("missing", "missing"),
                              ("suspect", "suspect")):
-            if any(s.quality == quality and (k in self._was_present or k == "pose" and self.camera.camera == 2
-                                   and self._follow_needs_pose)
+            if any(s.quality == quality and (k in self._was_present or
+                    k == "pose" and self._follow_target is None and self._follow_warning)
                    for k, s in self._status_channels()):
                 return key
         if self._follow_warning:

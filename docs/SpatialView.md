@@ -84,7 +84,7 @@ def publish(inbox, source, session, revision, sequence, now_ns,
 
 ## 4. 组装数字孪生与处理意图
 
-`MeshAsset` 保存顶点、三角面和可选顶点色与法线。`Entity` 按 `mesh_id` 复用几何。可把根设为 `tracked=True`，子部件通过 `parent` 挂载并指定 `Joint` 或 `Sensor`。旋转关节用弧度，平移关节用米。每帧选择 `joint_values` 或 `part_poses` 其中一种。通过 `diagnostics()["missing_meshes"]` 区分缺失模型和真实网格。
+`MeshAsset` 保存顶点、三角面和可选顶点色与法线。`Entity` 按 `mesh_id` 复用几何。可把根设为 `tracked=True`，子部件通过 `parent` 挂载并指定 `Joint` 或 `Sensor`。旋转关节用弧度，平移关节用米。每帧选择 `joint_values` 或 `part_poses` 其中一种。`part_poses` 是固定坐标系下的最终位姿，直接覆盖对应部件的父级变换，子件继续继承。仅提供部件位姿时，整机定位保持缺失，不能据此授权意图。`source_states()` 中的 `parts` 使用帧时间与 `pose_age_ns`，过期或失去整机定位时保留相应部件的最后可信位置和采样时刻。通过 `diagnostics()["missing_meshes"]` 区分缺失模型和真实网格。
 
 视图默认只读。仿真宿主先设置 `mode="simulation"`、`read_only=False` 并提供新鲜有效的位姿，再调用 `authorize_intents(context, object_id, valid_until_ns=..., timeout_ns=...)`。前者是单调时钟绝对期限，后者是单次请求的有效时长。使用 `set_tool("target")` 或 `preview_pose` 预览，Ctrl 加 Z 撤销草稿，Enter 或 `submit_intent()` 显式提交。实时模式还要求独立授权和可核验的时限。回放禁止请求。
 
