@@ -72,11 +72,42 @@ def matrix_batch():
                 np.testing.assert_allclose(buf[i, 5, :3], light)
 
 
+def point_uniforms():
+    from types import SimpleNamespace
+    from PySide6.QtCore import QSize
+    from InstructionX_UIKit.spatial import Camera, CloudBlock, Pose
+    from InstructionX_UIKit.spatial.render import CloudDraw, _visible_items, visible, camera_matrix, palette
+    from InstructionX_UIKit.spatial.device import _point_params
+
+    rng = np.random.default_rng(1024)
+    cam = Camera(2560, 1440, target=(1e8, 3., -42.))
+    items = tuple(CloudDraw.make(CloudBlock(str(i), rng.normal(size=(80, 3)),
+                                           intensity=np.ones(80) if i % 2 else None),
+                                 Pose((1e8+i*.4, 3., -42.), (i, 1., .1, .8)).matrix()) for i in range(88))
+    assert _visible_items(cam, items, 2) == tuple(b for b in items if visible(cam, b.bounds, 2))
+    frame = SimpleNamespace(camera=cam, clouds=items, middle=3., far=72., diameter=2., colors=palette(None),
+                            height_range=(-60., 2.), intensity_range=(.1, .5))
+    for y_up in (True, False):
+        for zero in (True, False):
+            for mode in ("height", "mono", "rgb", "intensity"):
+                frame.mode = mode
+                buf = _point_params(frame, QSize(3840, 2160), y_up, zero)
+                for i, item in enumerate(items):
+                    matrix = camera_matrix(cam, item.rotation, item.origin, frame.far, frame.middle)
+                    if not y_up:
+                        matrix[1] *= -1
+                    if zero:
+                        matrix[2] = .5*(matrix[2]+matrix[3])
+                    np.testing.assert_allclose(buf[i, :4], matrix.T, atol=1.e-7)
+                    assert buf[i, 5, 2] == {"mono": 2, "rgb": 2, "intensity": 1 if i % 2 else 2, "height": 0}[mode]
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     v = SpatialView()
     fixed_parts(v)
     matrix_batch()
+    point_uniforms()
     v.set_runtime_policy(RuntimePolicy(mode="simulation", synchronized=True))
     meta = FrameMeta(source="simulation", session="test")
     blocks, _ = Inputs("S1", limit=120000).static()
