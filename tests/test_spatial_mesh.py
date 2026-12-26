@@ -49,6 +49,19 @@ def main():
     assert d["missing_meshes"] == ("missing",)
     if "--desktop" in sys.argv:
         assert view.backend == "rhi" and d["mesh_assets"] == 1 and d["mesh_instances"] == 2, d
+    view.set_depth_range((-1., .2))
+    assert view.pick(*pos).snap == "point" and view.selection is None
+    img = view.grab().toImage()
+    assert img.pixelColor(x, y).red() == 255
+    view.set_depth_range((1.1, 2.))
+    assert view.pick(*pos) is None
+    view.set_depth_range()
+    assert not view.select_object("no-such-object")
+    assert view.select_object("a") and view.selection.approximate
+    assert view.selection.snap == "object"
+    assert view.set_frame(SpatialFrame(FrameMeta(), 5, 0, part_poses={"a": Pose((.1, 0, 0))}))
+    assert np.isclose(view.selection.point[0], .1)
+    view._click(pos, False)
     assert view.set_frame(SpatialFrame(FrameMeta(), 10, 0, part_poses={"a": Pose((0, 0, -2))}))
     assert abs(view.selection.point[2]+1) < 1.e-7
     assert view.pick(*pos).snap == "point"
