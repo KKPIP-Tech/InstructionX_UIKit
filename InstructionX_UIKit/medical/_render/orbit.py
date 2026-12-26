@@ -59,7 +59,7 @@ def navigation_tool(event, left="rotate"):
 
 
 class CameraInput:
-    """只在三维手势期间接管取消和缩放中的平移基准。保持拖出绘图区后的正常松手。"""
+    """只在三维手势期间接管取消。保持拖出绘图区后的正常松手。"""
 
     def event(self, event):
         kind = event.type()
@@ -75,29 +75,21 @@ class CameraInput:
                 self._drag = None
         return super().event(event)
 
-    def _wheel_camera(self, event, apply, rect, zoom, pan, **limits):
-        drag = self._drag
-        anchor = wheel_zoom(event, apply, rect, zoom, pan, **limits)
-        if anchor is not None and drag is self._drag and isinstance(drag, CameraDrag) and drag.tool == "pan":
-            # 混合输入时，缩放已将目标移至新锚点。后续平移从锚点继续。
-            drag.pan = (anchor.x()-drag.last[0], anchor.y()-drag.last[1])
-
 
 class CameraDrag:
     """按下时固定视口灵敏度，旋转逐段更新屏幕轴，松开时补齐最后的坐标。"""
 
-    def __init__(self, event, tool, rect, angles, pan=(0., 0.), *, ray=False):
+    def __init__(self, event, tool, rect, *, ray=False):
         self.button = event.button()
         self.tool = tool
         self.start = QPointF(event.position())
-        self.angles = angles
-        self.pan = pan
         self.ray = ray
         self.scale = min(pi/360, 2.6/max(1., min(rect.width(), rect.height())))
         self.last = (0., 0.)
         self.moved = False
 
-    def update(self, point, apply):
+    def update(self, point, apply, angles, pan):
+        """从实时相机继续，保留滚轮、方向键或宿主在两次移动间同步的姿态。"""
         dx, dy = (point-self.start).toTuple()
         if self.last == (dx, dy):
             return
@@ -107,14 +99,13 @@ class CameraDrag:
         old_x, old_y = self.last
         self.last = (dx, dy)
         if self.tool == "pan":
-            apply(pan=(self.pan[0]+dx, self.pan[1]+dy))
+            apply(pan=(pan[0]+(dx-old_x), pan[1]+(dy-old_y)))
         else:
             # 按各段的屏幕切向旋转。若一直用起点到当前位置的弦，超过半圈再转弯会反向。
-            self.angles = orbit(self.angles, dx-old_x, dy-old_y, self.scale, ray=self.ray)
-            apply(angles=self.angles)
+            apply(angles=orbit(angles, dx-old_x, dy-old_y, self.scale, ray=self.ray))
 
-    def finish(self, event, apply):
-        self.update(event.position(), apply)
+    def finish(self, event, apply, angles, pan):
+        self.update(event.position(), apply, angles, pan)
         return self.button == Qt.LeftButton and not self.moved
 
 
@@ -138,7 +129,4 @@ def wheel_zoom(event, apply, rect, zoom, pan, *, minimum=.05, maximum=64.):
         offset = event.position()-rect.center()
         anchor = offset-(offset-QPointF(*pan))*(target/zoom)
         apply(zoom=target, pan=anchor.toTuple())
-        event.accept()
-        return anchor
     event.accept()
-    return None

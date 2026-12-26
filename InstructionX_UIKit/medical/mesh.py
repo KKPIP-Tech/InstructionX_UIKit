@@ -14,7 +14,7 @@ from ._mesh_scene import MeshSceneUI
 from ._render.controls import ActionView
 from ._render.mesh_geometry import DrawPart, FaceIndex, MeshScene, apply, corners, section_lines, validate_pose
 from ._render.mesh_preparation import PickPreparation
-from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit
+from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit, wheel_zoom
 from ._render.sections import rotation
 from .documents import Mesh
 from .source import MedicalError
@@ -554,7 +554,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
             return
         tool = "pan" if event.button() == Qt.RightButton else navigation_tool(event, self._tool)
         if tool in ("rotate", "pan"):
-            self._drag = CameraDrag(event, tool, self._region(), self._angles, self._pan)
+            self._drag = CameraDrag(event, tool, self._region())
             self._focus = None
         elif tool == "cut":
             self._drag = (tool, pt, self._fraction())
@@ -567,7 +567,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
             return super().mouseMoveEvent(event)
         pt = event.position()
         if isinstance(self._drag, CameraDrag):
-            self._drag.update(pt, self.set_camera)
+            self._drag.update(pt, self.set_camera, self._angles, self._pan)
             event.accept()
             return
         if self._drag[0] == "track":
@@ -587,7 +587,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         if isinstance(self._drag, CameraDrag):
             if event.button() == self._drag.button:
                 drag, self._drag = self._drag, None
-                if drag.finish(event, self.set_camera):
+                if drag.finish(event, self.set_camera, self._angles, self._pan):
                     self.accept_pick(self.pick(event.position()))
             event.accept()
             return
@@ -605,8 +605,8 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
             self._scroll = int(np.clip(self._scroll-round(step), 0, max(0, len(self._feed.parts)-1)))
             self._refresh()
         else:
-            return self._wheel_camera(event, self.set_camera, self._region(), self._zoom, self._pan,
-                                      minimum=.02, maximum=128.)
+            return wheel_zoom(event, self.set_camera, self._region(), self._zoom, self._pan,
+                              minimum=.02, maximum=128.)
         event.accept()
 
     def keyPressEvent(self, event):
