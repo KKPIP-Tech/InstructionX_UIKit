@@ -176,6 +176,7 @@ class Scene:
             self.control.launch(start, stop)
         self.inputs.clear()
         self.actions.clear()
+        self.tracked = []
         if self.simulation:
             self.simulation.reset()
         self.cameras.clear()
@@ -200,7 +201,13 @@ class Scene:
         # 短轮仅验证采集链路，完整轮保持各段原始时间。
         t = t*(60/duration if duration < 60 and t >= 0 else 1)
         camera = trace_camera(self.home, self.case, t)
+        if self.case in {"S3", "S4", "R1"}:
+            key = "joint3" if 32 <= t < 37 else "joint7" if 37 <= t < 42 else None
+            if key != self.view.follow_target:
+                assert self.view.set_follow_target(key)
+                self.tracked.append(dict(at_s=t, target=key, revision=self.view.scene.revision))
         self.view.set_camera(camera)
+        camera = self.view.camera
         if self.faults:
             self.faults.step((stamp-self.start_ns)/NS)
         if self.host:
@@ -286,6 +293,9 @@ class Scene:
         start, stop = clock["start_ns"], clock["stop_ns"]
         table(folder/"inputs.csv", self.inputs)
         table(folder/"actions.csv", self.actions)
+        table(folder/"tracking.csv", self.tracked)
+        if self.case in {"S3", "S4", "R1"} and [i["target"] for i in self.tracked[:3]] != ["joint3", "joint7", None]:
+            info["issues"].append("跟随目标切换不完整")
         table(folder/"quality_changes.csv", [dict(at_ns=start, quality=self.args.quality, pressure=0)])
         observed = [s["targets"]["spatial"]["state"] for s in rows if "spatial" in s["targets"]
                     and start <= s["begin"] < stop]

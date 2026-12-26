@@ -10,7 +10,7 @@ from time import perf_counter_ns as now, sleep
 
 import numpy as np
 
-from InstructionX_UIKit.spatial import CloudBlock, Pose, SceneDelta, SpatialEvent, SpatialFrame, SpatialScene
+from InstructionX_UIKit.spatial import CloudBlock, Pose, Route, SceneDelta, SpatialEvent, SpatialFrame, SpatialScene
 from tests.perf.spatial_freshness import MS, NS, periods, table
 from tests.perf.spatial_inputs import twin
 
@@ -39,6 +39,13 @@ def scan_ring():
     return tuple(CloudBlock("scan", rng.uniform((-8, -5, .3), (8, 5, 2.3), (SCAN, 3)), revision=i,
                             intensity=rng.random(SCAN, dtype=np.float32), layer="scan")
                  for i in range(8))
+
+
+def planned(start_ns):
+    """给出全程参考轨迹，独立于实时采样和回环。"""
+    t = np.linspace(0., 60., 121)
+    return Route("plan", np.column_stack((4.2*np.cos(t*.34), 3*np.sin(t*.34), t*0+.5)),
+                 "planned", start_ns+np.rint(t*NS).astype(np.int64))
 
 
 def position(t):
@@ -74,6 +81,7 @@ class Stream(Thread):
         first = tick
         scan_at = None
         delta = alert = 0
+        routes = (planned(self.start_ns),) if scene.entities else ()
         while not self.stop_request.is_set():
             stamp = self.start_ns+tick*RATE
             if stamp >= self.stop_ns:
@@ -116,7 +124,7 @@ class Stream(Thread):
                 entry["alert"] = alert
             joints = {f"joint{i}": sin(t*2+i*.3) for i in range(11)} if scene.entities else {}
             frame = SpatialFrame(meta, stamp, self.revision, epoch=scene.epoch,
-                                 pose=pose, scans=(scan,), scan_stamp_ns=scan_at, joint_values=joints)
+                                 pose=pose, scans=(scan,), scan_stamp_ns=scan_at, joint_values=joints, routes=routes)
             available = self.inbox.publish(frame)
             self.log.append(dict(entry, published_ns=now(), published=available, sequence=meta.sequence,
                                  revision=self.revision, scan_ns=scan_at))
