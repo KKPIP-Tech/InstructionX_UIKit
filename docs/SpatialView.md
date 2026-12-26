@@ -77,7 +77,7 @@ def publish(inbox, source, session, revision, sequence, now_ns,
 
 本例只适用于采样时刻已对齐本机单调时钟的流。所有 `*_ns` 使用整数纳秒。`FrameMeta.received_at` 和 `ttl_s` 单独使用秒。时钟不可比时设置 `synchronized=False`，此时 `age_ns` 为空，可用 `received_age_ns` 与 TTL 判断接收情况。重复使用扫描时保留原始扫描时刻和数据块。没有扫描就传空元组，不补零。通过 `source_state_changed` 和 `source_states()` 分别处理位姿与扫描。最后可信位置可能仍可见，需同时检查质量。
 
-1. GUI 线程先绑定与场景相同的 `source / session / epoch / clock_id`，再创建收件箱。只有生产者调用 `publish`。高频帧按最新完整快照合并，地图增量和 `SpatialEvent` 独立保序。返回假值时由宿主处理拒收、背压或重同步，不能默默丢弃告警。GUI 线程也可直接 `set_frame`。
+1. GUI 线程先绑定与场景相同的 `source / session / epoch / clock_id`，再创建收件箱。只有生产者调用 `publish`。高频帧按最新完整快照合并，地图增量和 `SpatialEvent` 独立保序。返回假值时由宿主处理拒收、背压或重同步，不能默默丢弃告警。GUI 线程也可直接 `set_frame`。收件箱第一次有待处理数据时通知界面。隐藏期间不反复唤醒，重新显示时统一消费。未指定 `received_at` 时，收件箱按各通道样点首次发布的时刻计算接收期限，直接调用 `set_frame` 则使用接收调用的时刻。
 2. `SceneDelta` 中的 `base_revision` 必须等于当前地图修订，替换块时增加块版本。用 `apply_delta` 原子更新，回环设置 `loop_closure=True`。下一帧必须引用新修订。响应 `resync_requested` 时提供可信完整场景，重新打开已关闭的收件箱。
 3. 用 `TransformSample` 传入变换，按采样时刻对齐。原始扫描在后台用 `TransformTree.deskew` 计算运动补偿，视口只接收已完成补偿的块。缺链、时间越界和过大插值间隔均会拒绝使用。用 `Route` 叠加轨迹，`trajectory()` 保留分段，`path_deviation()` 查询规划偏差。
 4. 回放使用独立的 `RuntimePolicy(mode="playback")`。用 `set_frame(frame, now_ns=cursor_ns)` 和 `refresh_sources(cursor_ns)` 明确驱动回放时钟。拖动寻址、时钟倒退或换源后增加 `epoch` 或更换会话，重新提交同分段场景。监听 `playback_requested` 的 `previous`、`next` 和 `toggle`。文件、时间轴、速度和缓冲均归宿主。
