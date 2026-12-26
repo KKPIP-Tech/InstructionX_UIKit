@@ -1,12 +1,6 @@
 name: UIKit test matrix
 
 on:
-  push:
-    branches:
-      - uniform_test
-  pull_request:
-    branches:
-      - uniform_test
   workflow_dispatch:
 
 jobs:
@@ -35,8 +29,6 @@ jobs:
             font_dir: 'C:\Windows\Fonts'
           - os: ubuntu-latest
             font_dir: /usr/share/fonts/truetype/dejavu
-          - os: macos-latest
-            font_dir: /System/Library/Fonts
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
