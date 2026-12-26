@@ -4254,7 +4254,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\perf\run_interactive.p
 
 ### 8.7 独立测试墙与 CI
 
-`uniform_test` 提供统一入口，按稳定路径顺序启动 `tests/test_*.py`，每个脚本默认最多运行 300 秒。脚本超时会被终止并记录退出码 124，避免单个 Qt 窗口测试阻塞整个矩阵；`--timeout 0` 可显式关闭超时。该入口不改变测试脚本的独立执行语义，也不收集性能脚本作为单元测试。
+`uniform_test` 与合并后的 `test` 分支提供统一测试入口。默认按当前进程可用的逻辑 CPU 核心数并行执行 `tests/test_*.py`，每项仍使用独立的 Python 进程。亮色与暗色逐页对照分别启动，优先与画廊检查一起运行。日志按完成进度输出，最终报告按文件路径和主题排序。每项从启动时单独计时，默认 300 秒超时，超时退出码为 124。指定 `--timeout 0` 可关闭超时。性能脚本不计入该套件。
+
+可用 `--jobs N` 或 `-j N` 指定并行进程数。调试单一窗口、剪贴板或焦点时可选 `--jobs 1`。`--fail-fast` 保留严格首错即停的行为，按发现顺序逐项执行。
 
 ```powershell
 $env:QT_QPA_PLATFORM = "offscreen"
@@ -4262,10 +4264,11 @@ $env:QT_QPA_FONTDIR = "C:\Windows\Fonts"
 uv sync --locked --no-install-project
 uv run --no-sync python tools/check_qt_lock.py
 uv run --no-sync python tools/run_test_wall.py --platform offscreen --font-dir "$env:QT_QPA_FONTDIR"
+uv run --no-sync python tools/run_test_wall.py --jobs 4 --pattern "test_spatial_*.py" --json
 uv run --no-sync python tools/run_test_wall.py --pattern "test_core.py" --json
 ```
 
-摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录传给子进程的 Qt 平台和字体目录。
+摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录并行数 `jobs`、整轮耗时 `elapsed_seconds`、Qt 平台和字体目录。
 
 `.github/workflows/test-matrix.yml` 仅接受手动触发（`workflow_dispatch`），推送和拉取请求不会启动测试。默认分支包含该工作流后，具有写入权限的开发者可在 GitHub 的 **Actions → UIKit test matrix → Run workflow** 中选择 `uniform_test` 并运行。测试脚本只在测试分支上维护。
 
