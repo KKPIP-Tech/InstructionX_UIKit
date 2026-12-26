@@ -12,6 +12,9 @@ layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler3D voxels;
 #ifdef BLOCK_INDEX
 layout(binding = 2) uniform sampler3D limits;
+layout(std140, binding = 3) uniform Spans {
+    vec4 depths[768];
+} spans;
 #endif
 
 bool readValue(vec3 p, out float value)
@@ -136,8 +139,28 @@ vec4 traceVolume(int k, vec2 uv)
     vec3 invGrid = 1.0/ceil(grid);
     vec3 farSide = step(vec3(0.0), dir);
     int nextCell = 0;
+    int firstStep = 0;
+    if (params.info.w > 0.0) {
+        // 极值投影的窗外灰阶仍可见，先实际采样再缩短范围。擦边未命中时沿用原路径。
+        if (projection != 0.0) {
+            have = readValue(origin+dir*(start+0.5*min(stepSize, end-start)), best);
+        }
+        if (projection == 0.0 || have) {
+            vec2 tile = clamp(floor(uv*vec2(64.0, 48.0)), vec2(0.0), vec2(63.0, 47.0));
+            int slot = int(tile.y)*64+int(tile.x);
+            float code = spans.depths[slot/4][slot-(slot/4)*4];
+            float exitCode = floor(code/4096.0);
+            float startCode = code-4096.0*exitCode;
+            if (startCode >= exitCode) return have ? vec4(vec3(grey(best)), 1.0) : params.background;
+            float bias = (params.info.w-start)/stepSize-2048.0;
+            firstStep = max(0, int(floor(startCode+bias-1.0)));
+            count = min(count, int(ceil(exitCode+bias+1.0)));
+        }
+    }
+#else
+    int firstStep = 0;
 #endif
-    for (int i = 0; i < count; ++i) {
+    for (int i = firstStep; i < count; ++i) {
         float travel = start + float(i)*stepSize;
         float ds = clamp(end-travel, 0.0, stepSize);
         float distance = travel+0.5*ds;
@@ -154,7 +177,7 @@ vec4 traceVolume(int k, vec2 uv)
             vec3 exitT = ((cell+farSide)/grid-origin)*invDir;
             exitT = mix(exitT, vec3(1.0e20), lessThan(abs(dir),vec3(1.0e-12)));
             float leave = min(end, min(exitT.x, min(exitT.y,exitT.z)));
-            nextCell = max(i+1, int(floor((leave-start)/stepSize)));
+            nextCell = max(i+1, int(floor((leave-start)/stepSize+0.49)));
             bool skip = false;
             if (projection == 0.0) {
                 skip = grey(params.windowing.z > 0.5 ? low : high) <= transparent;
@@ -173,6 +196,7 @@ vec4 traceVolume(int k, vec2 uv)
                                          : low >= min(best, params.windowing.x+0.5*params.windowing.y);
             }
             if (skip) {
+                if (leave >= end) break;
                 i = nextCell-1;
                 continue;
             }

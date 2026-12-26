@@ -10,6 +10,7 @@ from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
 from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit, pan_pair
 from ._render.rays import RayBox, curve_points, default_curve, validate_crop
+from ._render.screen_spans import SPAN_BYTES
 from ._render.sections import Grid, VolumeScene, _MAX_RAYS, rotation
 from ._volume_scene import VolumeSceneUI
 from .source import MedicalError
@@ -111,7 +112,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
                 self._refresh()
                 raise
             self._grid = grid
-            self._blocks.request(grid, self._max_bytes-data.size*max(data.itemsize, per_voxel)-4096)
+            self._blocks.request(grid, self._max_bytes-data.size*max(data.itemsize, per_voxel)-4096-SPAN_BYTES)
             self._step = step
             self._center, self._width = self._initial
             self._title = str(title or volume.dimensions.get("modality", ""))
