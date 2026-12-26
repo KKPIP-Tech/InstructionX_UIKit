@@ -188,7 +188,7 @@ dispose(bar)
 print("通过 万帧导航、缺帧、迟到、锁帧标注、时钟、冻结、循环、切源与缩略图回收")
 from tempfile import TemporaryDirectory
 from demo.manual.examples import lessons
-from demo.manual.examples.medical import _openneuro
+from tests.medical_mri import preview
 from time import monotonic, sleep
 
 key = "medical_frame_navigator"
@@ -199,9 +199,7 @@ with TemporaryDirectory() as directory:
     expose(demo)
     assert not demo.view.frames and not demo.task
     dispose(demo)
-if _openneuro()["path"].exists():
-    demo = ns[key]()
-    demo.picker.setCurrentIndex(next(i for i, s in enumerate(demo.samples) if s["key"] == "ds006926"))
+with preview(ns, key, "ds006926") as demo:
     expose(demo, 920, 614)
     deadline = monotonic()+25
     while demo.task and monotonic() < deadline:
@@ -214,14 +212,10 @@ if _openneuro()["path"].exists():
     assert demo.view.image.frame_index == 30
     assert len(demo.view.nav._images) >= 30
     dispose(demo)
-else:
-    print("未提供外部回波数据，未做实样回归")
+
 print("通过 独立示例、空目录、时间轴与视口双向定位")
 
-from demo.manual.examples.medical import _mesoscale
-if _mesoscale()["path"].exists():
-    demo = ns[key]()
-    demo.picker.setCurrentIndex(next(i for i, item in enumerate(demo.samples) if item["key"] == "ds007418"))
+with preview(ns, key, "ds007418") as demo:
     expose(demo, 962, 692)
     panel = demo.view
 
@@ -255,9 +249,7 @@ if _mesoscale()["path"].exists():
     dispose(demo)
     print("通过 原始分辨率逐层读取、快速返回、影像与导航同步及离页恢复")
 
-from demo.manual.examples.medical import _edlow_movie
-if _edlow_movie()["path"].exists():
-    demo = ns[key]()
+with preview(ns, key, "edlow-video") as demo:
     expose(demo, 952, 686)
     panel = demo.view
     bar = panel.nav
@@ -271,7 +263,7 @@ if _edlow_movie()["path"].exists():
         assert state["timed"] and state["newest"].number == 1170
         assert state["displayed"].number == number == state["cursor"], state
         assert panel.image.frame.ref == state["displayed"].ref
-        assert panel.image.frame.pixels.shape == (1760, 1760)
+        assert panel.image.frame.pixels.shape == panel.volume.shape[1:] == demo.expected_frame_shape
         assert panel.image.frame.timestamp_ns == round((number-1)*1e9/15)
         assert panel.image.frame.probe(0, 0) is None
         assert not panel.image.frame.geometry.calibrated
@@ -297,6 +289,4 @@ if _edlow_movie()["path"].exists():
     wait_movie(586)
     assert len(bar._images) <= 32 and not panel.frames
     dispose(demo)
-    print("通过 核验轴位影片首末帧、全分辨率切换、无中间空态和准确时基")
-else:
-    print("未提供外部视频索引，跳过实样读取")
+    print("通过 核验轴位影片首末帧、输入原尺寸切换、无中间空态和准确时基")

@@ -52,6 +52,7 @@ from time import monotonic, sleep
 from unittest.mock import patch
 import numpy as np
 from demo.manual.examples import lessons
+from tests.medical_inputs import complete, sample_root
 from InstructionX_UIKit.medical import NiftiSlices
 
 key = "medical_frame_navigator"
@@ -151,9 +152,9 @@ with TemporaryDirectory() as directory:
         dispose(demo)
 print("通过 运行时生成的浮点切片、逐层定位、切源及损坏文件拒收")
 
-sample = ns["_edlow_volume"]()
-if sample["path"].is_file():
-    demo = ns[key]()
+sample = ns["_edlow_volume"](sample_root())
+if complete(sample["path"]):
+    demo = ns[key](root=sample_root())
     demo.picker.setCurrentIndex(next(i for i, entry in enumerate(demo.samples) if entry["key"] == sample["key"]))
     expose(demo, 1020, 768)
     exercise(demo, (1148, 1651, 1263))

@@ -118,7 +118,7 @@ assert not w.accepts(events[-1]) and not w._rows and not w._matrix.cells
 dispose(w)
 print("通过 4 万组四维索引、矩阵、方向键、修订、冲突和返回原位的迟到响应")
 from demo.manual.examples import lessons
-from demo.manual.examples.medical import _openneuro
+from tests.medical_mri import preview
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 key = "medical_dimension_selector"
@@ -129,9 +129,7 @@ with TemporaryDirectory() as root:
     expose(example)
     assert example.view.selector.selection() is None
     dispose(example)
-if _openneuro()["path"].exists():
-    example = ns[key]()
-    example.picker.setCurrentIndex(next(i for i, s in enumerate(example.samples) if s['key'] == 'ds006926'))
+with preview(ns, key, "ds006926") as example:
     expose(example, 928, 600)
     deadline = monotonic()+30
     while example.task and monotonic() < deadline:
@@ -149,11 +147,10 @@ if _openneuro()["path"].exists():
     settle()
     assert panel.image.y() < panel.selector.y()
     dispose(example)
-    print("通过 真实回波数据 24000 组和窄宽切换")
-else:
-    print("无外部数据，真实回波未验证")
+    print("通过 三回波数据 24000 组和窄宽切换")
 
-from demo.manual.examples.medical import _mesoscale, _research_cache
+
+from demo.manual.examples.medical import _research_cache
 from InstructionX_UIKit.medical import CancelToken
 from hashlib import sha256
 import gzip
@@ -189,8 +186,7 @@ with TemporaryDirectory() as root:
     token.cancel()
     rejects(lambda: cached(token=token), "cancelled")
 
-if _mesoscale()["path"].exists():
-    example = ns[key]()
+with preview(ns, key, "ds007418") as example:
     expose(example, 928, 600)
 
     def wait_frame():
@@ -221,6 +217,4 @@ if _mesoscale()["path"].exists():
     wait_frame()
     assert panel.image.frame.ref.fields == (55,)
     dispose(example)
-    print("通过 10.5 T 四回波原图、独立示例、快速切层和隐藏恢复")
-else:
-    print("缺少公开的四回波原件，未运行实样检查")
+    print("通过 四回波原尺寸、独立示例、快速切层和隐藏恢复")
