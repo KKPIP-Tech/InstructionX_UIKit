@@ -31,6 +31,7 @@ class Navigation:
         self._gain = 1
         self._reverse_wheel = False
         self._touch_start = None
+        self._touch_ids = ()
         self._hover_point = self._hover_hit = None
         self._hover_timer = QTimer(self)
         self._hover_timer.setSingleShot(True)
@@ -71,6 +72,7 @@ class Navigation:
     def _cancel_navigation(self, restore=False):
         drag, self._drag = self._drag, None
         saved, self._touch_start = self._touch_start, None
+        self._touch_ids = ()
         if drag is not None:
             if QWidget.mouseGrabber() is self:
                 self.releaseMouse()
@@ -198,7 +200,7 @@ class Navigation:
             return super().keyPressEvent(event)
         event.accept()
 
-    def _touch(self, points, end=False):
+    def _touch(self, points, end=False, *, rebase=False):
         """第二个触点加入和退出时重建基准，避免捏合结束产生选择。"""
         drag = self._drag
         if drag is not None and drag.button is not None:
@@ -207,10 +209,14 @@ class Navigation:
             self._cancel_navigation()
             return
         if end:
-            if drag is not None and drag.action != "pinch":
-                self._move_navigation(points[0])
-                if not drag.moved:
-                    self._click(points[0], False)
+            if drag is not None:
+                if drag.action == "pinch":
+                    if len(points) >= 2:
+                        self._touch(points)
+                else:
+                    self._move_navigation(points[0])
+                    if not drag.moved:
+                        self._click(points[0], False)
             self._cancel_navigation()
             return
         if drag is None:
@@ -220,15 +226,36 @@ class Navigation:
             a, b = points[:2]
             mid = ((a[0]+b[0])*.5, (a[1]+b[1])*.5)
             distance = max(1., math.dist(a, b))
-            if drag is None or drag.action != "pinch":
+            if rebase or drag is None or drag.action != "pinch":
                 self._drag = Drag(self.camera, mid, "pinch", None, True, distance)
             else:
                 self._move_navigation(mid, distance)
-        elif drag is None or drag.action == "pinch":
+        elif rebase or drag is None or drag.action == "pinch":
             mode = "target" if self._tool == "target" and not drag else "rotate"
             self._drag = Drag(self.camera, points[0], mode, None, drag is not None, previous=self._draft)
         else:
             self._move_navigation(points[0])
+
+    def _touch_event(self, event):
+        """按触点编号保留双指基准。先消费旧手势终点，再以仍按住的触点重新起算。"""
+        if self._drag is not None and self._drag.button is not None:
+            return
+        previous = self._touch_ids
+        if not previous and event.type() != QEvent.TouchBegin:
+            return
+        points = {pt.id(): pt.position().toTuple() for pt in event.points()}
+        down = {pt.id() for pt in event.points() if pt.state() != QEventPoint.State.Released}
+        # 第三个触点不抢占原来的双指，Qt 改变列表顺序也不会替换手势。
+        keep = tuple(k for k in previous if k in down)
+        current = (keep + tuple(sorted(down.difference(keep))))[:2]
+        last = [points[k] for k in previous if k in points]
+        if not current or event.type() == QEvent.TouchEnd:
+            self._touch(last, end=True)
+            return
+        if len(previous) == 2 and previous != current and len(last) == 2:
+            self._touch(last)
+        self._touch_ids = current
+        self._touch([points[k] for k in current], rebase=bool(previous and previous != current))
 
     def _navigation_event(self, event):
         kind = event.type()
@@ -240,9 +267,7 @@ class Navigation:
                     QEvent.EnabledChange, QEvent.TouchCancel, QEvent.Hide):
             self._cancel_navigation()
         if kind in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd):
-            last = kind == QEvent.TouchEnd
-            self._touch([pt.position().toTuple() for pt in event.points()
-                         if last or pt.state() != QEventPoint.State.Released], last)
+            self._touch_event(event)
             event.accept()
             return True
         return False
