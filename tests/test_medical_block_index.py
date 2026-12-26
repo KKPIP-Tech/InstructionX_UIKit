@@ -90,6 +90,19 @@ assert blocks.shape_for(data.astype(np.float64)) is None
 assert blocks.shape_for(data.astype(np.int32)) is None
 assert blocks.shape_for(np.broadcast_to(np.int16(0), (4096, 4096, 4096))) is None
 assert blocks.shape_for(data[:2]) is None
+# 在线程池中尚未开始的任务不能把旧来源一直保留到下一次实际调度。
+import gc
+from weakref import ref
+doc = m.Volume(m.DocumentRef(m.SourceToken("work", 1), "x"), data.copy(),
+               m.Geometry(np.eye(4), "LPS", "mm", "affine"))
+alive = ref(doc.voxels)
+completed = []
+work = blocks._Work(Grid(doc), Event(), lambda stop, value: completed.append(value))
+del doc
+gc.collect()
+assert alive() is None
+work.run()
+assert completed == [None]
 signed = check_index(data)
 check_index(data.view(np.uint16))
 check_index(data.astype(np.uint8))
@@ -192,9 +205,42 @@ assert v._blocks._active is None and v._grid.bounds is None
 dispose(v)
 v = Isolated()
 v.set_document(vol)
+assert v._blocks._active is None and v._blocks._pending is v._grid
+v.clear()
+assert v._blocks._pending is None
+expose(v, 326, 230)
+v.set_document(vol)
+stop = v._blocks._active
+assert stop is not None
+v.on_ui_deactivated()
+assert stop.is_set()
+wait(lambda: v._blocks._active is None)
+assert v._blocks._pending is v._grid and v._grid.bounds is None
+v.on_ui_activated()
+wait(lambda: v._grid.bounds is not None)
+v.set_document(vol)
 stop = v._blocks._active
 assert stop is not None
 dispose(v)
 assert stop.is_set()
 settle(25)
-print("通过 同尺寸换源、停用、销毁、索引预算与主纹理复用")
+
+v = m.MprView(layout="axial")
+v.set_document(vol)
+expose(v, 466, 338)
+assert v._blocks._active is None and v._blocks._pending is None
+v.set_layout("grid")
+stop = v._blocks._active
+assert stop is not None
+v.set_layout("axial")
+assert stop.is_set() and v._blocks._pending is None
+wait(lambda: v._blocks._active is None)
+assert v._grid.bounds is None
+v.hide()
+v.set_layout("grid")
+assert v._blocks._active is None and v._blocks._pending is v._grid
+v.show()
+wait(lambda: v._grid.bounds is not None)
+assert np.array_equal(v._grid.bounds, signed)
+dispose(v)
+print("通过 同尺寸换源、隐藏延迟、切面取消、停用恢复、销毁、索引预算与主纹理复用")
