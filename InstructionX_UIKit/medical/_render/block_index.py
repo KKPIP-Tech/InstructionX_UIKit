@@ -15,6 +15,9 @@ MAX_BYTES = 4 << 20
 
 def edge_for(data):
     """优先用八体素细块，体积过大时保持粗块的固定预算。"""
+    if data.dtype.kind == 'f':
+        # 浮点体只用屏幕分区，粗块减少每次相机变化的投影负担。
+        return 16
     cells = 1
     for n in data.shape:
         cells *= (n+EDGE-1)//EDGE
@@ -22,16 +25,18 @@ def edge_for(data):
 
 
 def shape_for(data):
-    """仅加速可无损存储为十六位整数的规则体，过大或过小都沿用逐点采样。"""
-    if data.ndim != 3 or data.dtype.kind not in "iu" or data.itemsize > 2 or data.size < 1 << 20:
+    """只处理可直接使用原码值的规则体，过大或过小都沿用逐点采样。"""
+    integer = data.dtype.kind in 'iu' and data.itemsize <= 2
+    floating = data.dtype == np.float32
+    if data.ndim != 3 or not (integer or floating) or data.size < 1 << 20:
         return None
     edge = edge_for(data)
     shape = tuple((n+edge-1)//edge for n in data.shape)
-    return shape if np.prod(shape)*4 <= MAX_BYTES else None
+    return shape if np.prod(shape)*(8 if floating else 4) <= MAX_BYTES else None
 
 
 def build(data, stop):
-    """按层组提取各块的上下界，不生成体数据副本。返回未归一化的原始整数。"""
+    """按层组提取各块的上下界，不生成体数据副本。原始上下界保留输入精度。"""
     shape = shape_for(data)
     if shape is None:
         return None
@@ -50,6 +55,8 @@ def build(data, stop):
                 sub = op(sub, values.take((indices-1).clip(min=0), axis=axis))
                 values = op(sub, values.take((indices+edge).clip(max=values.shape[axis]-1), axis=axis))
             bounds[k, :, :, side] = values
+    if data.dtype.kind == 'f' and not np.isfinite(bounds).all():
+        return None
     bounds.flags.writeable = False
     return bounds
 
@@ -86,7 +93,8 @@ class BlockIndex(QObject):
         if grid is None or self.parent().backend != "rhi":
             return
         shape = shape_for(grid.volume.voxels)
-        if shape and np.prod(shape)*4 <= allowance:
+        block_bytes = 8 if grid.volume.voxels.dtype.kind == 'f' else 4
+        if shape and np.prod(shape)*block_bytes <= allowance:
             self._pending = grid
             self._start()
 
