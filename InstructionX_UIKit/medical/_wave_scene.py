@@ -31,6 +31,23 @@ def line(p, x1, y1, x2, y2):
     p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
 
 
+def vertical_grid(p, positions, top, bottom):
+    """同笔画网格按列一次描边，保留两端圆头和原来的亚像素坐标。"""
+    if not positions:
+        return
+    if getattr(p, "_instrument_canvas", False):
+        p.flush()
+        ctx = p.ctx
+        ctx.beginPath()
+        for x in positions:
+            ctx.moveTo(x, top)
+            ctx.lineTo(x, bottom)
+        p._stroke()
+    else:
+        for x in positions:
+            line(p, x, top, x, bottom)
+
+
 def baseline(p, lane, data, opacity, width):
     stroke = pen(GRID, .85, True, opacity)
     lines = getattr(p, "wave_lines", None)
@@ -222,12 +239,12 @@ class WaveScene:
             p.setPen(stroke)
             inc = step if major else step/5
             first = (-(origin-anchor) % inc) / inc
-            for i in range(ceil(area.width()/unit * (1 if major else 5))+1):
-                x = area.x() + (first+i)*unit/(1 if major else 5)
-                if x > area.right()+.001:
-                    break
-                line(p, x, area.y(), x, area.bottom())
-                if major:
+            factor = 1 if major else 5
+            positions = [x for i in range(ceil(area.width()/unit * factor)+1)
+                         if (x := area.x() + (first+i)*unit/factor) <= area.right()+.001]
+            vertical_grid(p, positions, area.y(), area.bottom())
+            if major:
+                for i, x in enumerate(positions):
                     dt = round(origin - anchor + (first+i)*step)
                     if offset and dt < start-anchor:
                         dt += self._duration
@@ -235,7 +252,6 @@ class WaveScene:
                     if area.right()-x < 12:
                         value += " s"
                     label(p, QRectF(x-32, area.bottom()+4, 64, 22), value, CAPTION, "sm")
-                    p.setPen(stroke)
         label(p, QRectF(10, area.bottom()+4, area.x()-18, 22), self._text("relative"), CAPTION,
               "sm", align=Qt.AlignLeft)
         for i, name in enumerate(names):

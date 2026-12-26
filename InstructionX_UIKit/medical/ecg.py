@@ -14,7 +14,7 @@ from ._render.view import clipped, ink, label, pen
 from ._signals import SECOND
 from ._wave_scene import (
     AMBER, BAR, BRIGHT, CAPTION, CYAN, GRID, MINT, SCOPE,
-    Lane, baseline, draw_gap, draw_trace, line, rate_label, ticks, time_label,
+    Lane, baseline, draw_gap, draw_trace, line, rate_label, ticks, time_label, vertical_grid,
 )
 from .wave import WaveformView
 
@@ -561,9 +561,8 @@ class EcgView(WaveformView):
             for major in (False, True):
                 unit = period if major else period/5
                 p.setPen(pen(GRID, .8, opacity=.89 if major else .43))
-                for i in range(int((b-a)/unit)+1):
-                    u = rect.x()+i*unit/(b-a)*rect.width()
-                    line(p, u, start, u, rect.bottom()+int(major)*4)
+                positions = [rect.x()+i*unit/(b-a)*rect.width() for i in range(int((b-a)/unit)+1)]
+                vertical_grid(p, positions, start, rect.bottom()+int(major)*4)
             for i in range(int((b-a)/period)+1):
                 u = rect.x()+i*period/(b-a)*rect.width()
                 value = (a+i*period)/SECOND
