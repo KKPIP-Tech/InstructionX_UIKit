@@ -66,6 +66,7 @@ class Paging:
                     target=sum(index.by_id[k].count for k in plan.target), index_version=index.version,
                     ready=len(self._ready), resident_bytes=used, peak_bytes=self._peak_pages,
                     pending=len(self._wanted), display=plan.display, coarse=plan.coarse, holes=plan.holes,
+                    prefetch=len(plan.prefetch), prefetch_ready=sum(k in self._ready for k in plan.prefetch),
                     levels=tuple(sorted({index.levels[k] for k in plan.display})),
                     late=self._late, cancelled=self._cancelled, evictions=self._evictions,
                     failures=dict(self._faults), exhausted=self._exhausted, pressure=self._pressure,

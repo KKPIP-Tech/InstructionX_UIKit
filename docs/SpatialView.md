@@ -111,6 +111,7 @@ def deliver(view, request, block):
 
 - 在 `BlockInfo` 中提供世界边界、元素数量、类型、层级、版本、误差和每元素字节数。父边界覆盖所有子块，ID 不与直接场景重复。父块在子块就绪前提供覆盖。`error_px=0` 请求叶块。用 `set_hotspots` 标记优先细化区域。
 - `enqueue` 收到的是一批请求。后台读取并校验文件，原样保留每个 `BlockRequest`，再以 Qt 排队信号在 GUI 线程调用 `deliver`。相机、视口、时钟、设备或修订变化会使旧请求失效。用 `fail_block` 报告读取错误，修复后 `retry_blocks()`。切换场景时取消工作，切勿在绘制回调读取文件。
+- 快速跨区时可设置 `PagingPolicy(prefetch_bytes=48 << 20)`。该上限从可用驻留预算中划出，默认 0。先满足可见内容及其细化请求，再按索引顺序预取视野外的根级粗块和依赖，不绘制视野外几何。实时优先模式出现压力时停止预取。通过 `diagnostics()["pages"]` 中的 `prefetch` 与 `prefetch_ready` 确认计划数与就绪数。给全图粗层留足空间并等待预热结束，才能在快速转场时获得完整覆盖。
 - 按真实格式设置 `resident_bytes`、`dynamic_reserve`、`max_pending`、`upload_bytes` 和 `upload_ns`。这些预算不包含全部临时内存。默认固定质量。只有显式启用 `quality="realtime"` 时，宿主的 `report_pressure` 才允许放宽非热点误差，恢复后可再细化。
 
 ## 6. 高斯、设备与诊断
