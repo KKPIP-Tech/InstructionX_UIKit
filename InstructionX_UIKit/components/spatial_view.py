@@ -15,7 +15,7 @@ from shiboken6 import isValid
 from .._instruments.drawing import disc, ink, label, pen
 from .._viewport_activity import ViewportActivity
 from ..i18n import bind_text, tr, watch
-from ..spatial import Camera, SceneDelta, SpatialScene
+from ..spatial import Camera, SceneDelta, SpatialScene, TransformTree
 from ..spatial.model import _key
 from ..spatial.navigation import Navigation
 from ..spatial.picking import Measurement, Selection, pick_clouds
@@ -202,9 +202,15 @@ class SpatialView(Navigation, QWidget):
     def _prepare_scene(self, scene):
         if scene.fixed_frame != self._fixed:
             raise ValueError("fixed_frame")
-        if any(b.frame_id != scene.fixed_frame for b in scene.clouds):
-            raise ValueError("transform")
-        return tuple(CloudDraw.make(b) for b in scene.clouds if len(b.xyz))
+        transforms = TransformTree(scene.transforms, root=scene.fixed_frame)
+        output = []
+        for block in scene.clouds:
+            if not block.deskewed:
+                raise ValueError("deskew")
+            pose = transforms.matrix(block.frame_id, scene.stamp_ns)
+            if len(block.xyz):
+                output.append(CloudDraw.make(block, pose))
+        return tuple(output)
 
     def set_scene(self, scene):
         if not isinstance(scene, SpatialScene):

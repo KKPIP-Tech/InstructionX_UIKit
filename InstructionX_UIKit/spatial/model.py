@@ -9,6 +9,7 @@ import numpy as np
 
 from .._instruments.model import FrameMeta, freeze
 from .camera import Vec3, _vector
+from .transform import TransformSample, TransformTree
 
 
 def _integer(value, key="revision"):
@@ -150,6 +151,7 @@ class SpatialScene:
     fixed_frame: str = "map"
     clock_id: str = "monotonic"
     epoch: int = 0
+    transforms: tuple[TransformSample, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -157,6 +159,8 @@ class SpatialScene:
         for v in (self.stamp_ns, self.revision, self.epoch):
             _integer(v)
         _key(self.fixed_frame)
+        object.__setattr__(self, "transforms", tuple(self.transforms))
+        TransformTree(self.transforms, root=self.fixed_frame)
         _key(self.clock_id)
         object.__setattr__(self, "clouds", _unique(self.clouds, CloudBlock, "block_id"))
 
@@ -178,6 +182,7 @@ class SceneDelta:
     clouds: tuple[CloudBlock, ...] = ()
     remove: tuple[str, ...] = ()
     loop_closure: bool = False
+    transforms: tuple[TransformSample, ...] | None = None
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -186,6 +191,8 @@ class SceneDelta:
             _integer(v)
         _key(self.clock_id)
         object.__setattr__(self, "clouds", _unique(self.clouds, CloudBlock, "block_id"))
+        if self.transforms is not None:
+            object.__setattr__(self, "transforms", tuple(self.transforms))
         removed = tuple(_key(k) for k in self.remove)
         if len(set(removed)) != len(removed) or set(removed).intersection(b.block_id for b in self.clouds):
             raise ValueError("remove")
@@ -209,4 +216,5 @@ class SceneDelta:
                 raise ValueError("block_revision")
             blocks[block.block_id] = block
         return replace(scene, revision=self.revision, stamp_ns=self.stamp_ns, meta=self.meta,
+                       transforms=scene.transforms if self.transforms is None else self.transforms,
                        clouds=tuple(blocks.values()))
