@@ -29,6 +29,7 @@ class Region:
     view: QWidget
     read: object
     paints: tuple = ()
+    companions: tuple = ()
 
     def bind(self, scene):
         self.scene = scene
@@ -37,17 +38,37 @@ class Region:
             for widget in self.paints:
                 scene.app.watches.setdefault(widget, []).append(self)
         else:
-            self.view.set_submit_observer(self.rendered)
+            from functools import partial
+            self.rendered_views = {}
+            for view in (self.view, *self.companions):
+                view.set_submit_observer(partial(self.rendered, view))
 
-    def rendered(self, version, info):
+    def rendered(self, view, version, info):
         app = self.scene.app
         if app.rows is None:
             return
         if (version is None or info["failure"] or info["version"] != version
-                or self.view._surface.painted != version):
+                or view._surface.painted != version):
             app.errors.append(self.name+" 绘制版本与视口不一致")
             return
-        self.submit(dict(painted=version, upload=info["uploaded_bytes"], bytes=info["resident_bytes"]))
+        state = dict(painted=version, upload=info["uploaded_bytes"], bytes=info["resident_bytes"])
+        if not self.companions:
+            self.submit(state)
+        elif app.current is None:
+            app.errors.append(self.name+" 联动视口在窗口更新外提交")
+        else:
+            # 四路同步时只接收同一次窗口合成的完整状态，不能拿上一帧的版本补齐。
+            self.rendered_views[view] = (app.current["begin"], state)
+            app.groups.add(self)
+
+    def complete(self):
+        app = self.scene.app
+        views = (self.view, *self.companions)
+        if any(self.rendered_views.get(v, (None,))[0] != app.current["begin"] for v in views):
+            app.errors.append(self.name+" 未在同一帧重绘所有联动视口")
+        else:
+            self.submit(dict(views=[self.rendered_views[v][1] for v in views]))
+        self.rendered_views.clear()
 
     def submit(self, device):
         app = self.scene.app
@@ -68,7 +89,15 @@ class Region:
             raise RuntimeError(self.name+" 目标不可见")
         if self.paints:
             return dict(backend="QWidget", target_pixels=size, count=len(self.paints))
-        return check_view(view, size, metadata)
+        device = check_view(view, size, metadata)
+        if self.companions:
+            others = []
+            for panel in self.companions:
+                if not panel.isVisible() or panel._surface.visibleRegion().isEmpty():
+                    raise RuntimeError(self.name+" 联动视口不可见")
+                others.append(check_view(panel, (panel.size()*panel.devicePixelRatioF()).toTuple(), metadata))
+            device = dict(device, companions=others)
+        return device
 
 
 class Application(Recorder):
@@ -80,9 +109,12 @@ class Application(Recorder):
         if receiver is not self.window or event.type() != QEvent.UpdateRequest:
             return super()._record(receiver, event)
         self.painted.clear()
+        self.groups.clear()
         return super()._record(receiver, event)
 
     def before_flush(self):
+        for region in self.groups:
+            region.complete()
         for region in self.painted:
             region.submit(dict(paints=len(region.paints)))
 
@@ -103,12 +135,15 @@ class Scene:
         self.timer.timeout.connect(self.update)
         self.app.watches = {}
         self.app.painted = set()
+        self.app.groups = set()
         self.records = {}
 
-    def register(self, key, view, read, paints=()):
+    def register(self, key, view, read, paints=(), *, companions=()):
         if key in self.regions:
             raise ValueError("区域键重复")
-        region = self.regions[key] = Region(key, view, read, tuple(paints))
+        if paints and companions:
+            raise ValueError("仅设备视口可注册联动提交")
+        region = self.regions[key] = Region(key, view, read, tuple(paints), tuple(companions))
         region.bind(self)
         self.records[key] = []
 
@@ -152,9 +187,11 @@ class Scene:
         self.timer.stop()
         self.app.watches.clear()
         self.app.painted.clear()
+        self.app.groups.clear()
         for region in self.regions.values():
             if not region.paints:
-                region.view.set_submit_observer(None)
+                for view in (region.view, *region.companions):
+                    view.set_submit_observer(None)
         dispose(self.window)
 
     def measure(self, root, options):

@@ -444,3 +444,79 @@ def surface_markers(scene):
 
 
 builders.update(D02=mesh_cut, D03=surface_markers)
+
+
+def _image_regions(scene, count=4):
+    """以同一已知空间的独立帧建立等大视口，支持相同窗口内交叉核对。"""
+    from dataclasses import replace
+
+    rows = 2 if count == 4 else 1
+    w, h = scene.window.width()//2, scene.window.height()//rows
+    views = []
+    for i, frame in enumerate(frames(count)):
+        view = m.ImageViewport(scene.window, controls=False)
+        view.setGeometry(i % 2*w, i//2*h, w, h)
+        view.set_document(replace(frame, dimensions={"reference": "grid"}))
+        views.append(view)
+    return views
+
+
+def crosshair(scene):
+    views = _image_regions(scene)
+    link = m.ViewLink(scene.window)
+    layers = [m.CrosshairLayer(v, link=link, key=str(i)) for i, v in enumerate(views)]
+    last = [None]*4
+    for j, layer in enumerate(layers):
+        layer.position_changed.connect(lambda payload, k=j: last.__setitem__(k, payload["transaction"]))
+    scene.description = "四个独立视口在同一参考空间连续移动十字交点，逐次核对联动事务"
+    scene.parameters = dict(views=4, dimensions=[512, 512], mode="snap", reference="grid")
+
+    def point(i):
+        return 95+i*3 % 319, 69+i*7 % 375, 0
+
+    def move(i):
+        if not layers[i//155 % 4].set_position(point(i)):
+            raise AssertionError("十字联动未接受输入")
+
+    def read():
+        world = point(scene.index)
+        assert len(set(last)) == 1 and last[0] is not None
+        assert all(layer.position()["world"] == world for layer in layers)
+        return dict(xyz=world, transaction=last[0])
+
+    scene.move = move
+    scene.register(scene.target, views[0], read, companions=tuple(views[1:]))
+
+
+def orientation(scene):
+    views = _image_regions(scene)
+    layers = [m.OrientationLayer(v, length=30.) for v in views]
+    scene.description = "四视口按不同方向连续旋转和镜像，同步核对方向与物理标尺"
+    scene.parameters = dict(views=4, dimensions=[512, 512], unit="mm", length=30.)
+
+    def transform(i, j):
+        return dict(zoom=1.+.15*sin(i*.019+j), rotation=((i+j*51)*1.5) % 360,
+                    flip=(bool((i//16+j) % 2), bool((i//37+j//2) % 2)))
+
+    def move(i):
+        for j, view in enumerate(views):
+            view.set_view(**transform(i, j))
+
+    def read():
+        targets = []
+        for j, layer in enumerate(layers):
+            state = layer.state()
+            camera = views[j].view_state()
+            assert state["ref"] == camera["ref"] and camera["marks"] == state["marks"]
+            assert state["valid"] and state["ruler_visible"] and state["directions_visible"]
+            assert abs(state["pixels"]*state["units_per_pixel"]-30.) < 1.e-6
+            expected = transform(scene.index, j)
+            assert all(camera[k] == v for k, v in expected.items())
+            targets.append(dict(**expected, marks=state["marks"], scale=state["units_per_pixel"]))
+        return dict(views=targets)
+
+    scene.move = move
+    scene.register(scene.target, views[0], read, companions=tuple(views[1:]))
+
+
+builders.update(A01=crosshair, A02=orientation)
