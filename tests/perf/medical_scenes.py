@@ -325,3 +325,122 @@ def fusion(scene):
 
 
 builders.update(I03=window_level, V03=transfer, V04=fusion)
+
+
+def _dental_mesh(index):
+    """两块独立弧面各一百万个三角形。每块保留不同的起伏和完整 UV。"""
+    x, y = np.meshgrid(np.linspace(0, 1, 1001), np.linspace(0, 1, 501))
+    uv = np.column_stack((x.ravel(), y.ravel())).astype("f4")
+    z = .075*np.sin(x*37+index)*np.cos(y*16)+.15*(x-.5)**2
+    points = np.column_stack((2*x.ravel(), y.ravel()+1.05*index, z.ravel()))
+    idx = np.arange(x.size, dtype="u4").reshape(x.shape)[:-1, :-1].ravel()
+    w = x.shape[1]
+    faces = np.vstack((np.column_stack((idx, idx+1, idx+w)),
+                       np.column_stack((idx+1, idx+w+1, idx+w))))
+    key = str(index)
+    return m.Mesh(m.DocumentRef(TOKEN, key), points, faces, partition=key, uv=uv)
+
+
+def _mesh_target(scene):
+    from PySide6.QtGui import QImage
+    from InstructionX_UIKit._instruments.drawing import ink
+
+    view = m.MeshView(scene.window, controls=False)
+    view.setGeometry(scene.window.rect())
+    parts = tuple(_dental_mesh(i) for i in range(2))
+    view.set_document(parts, registered=("0", "1"))
+    for index, color in enumerate(("medical.teal", "medical.amber")):
+        tex = QImage(4096, 4096, QImage.Format_RGBA8888)
+        tex.fill(ink(color))
+        rgba = np.frombuffer(tex.bits(), dtype=np.uint8).reshape(4096, 4096, 4)
+        rgba[::12, :, :3] //= 2
+        rgba[:, ::12, :3] //= 2
+        view.set_texture(str(index), tex)
+        del rgba, tex
+    scene.parameters = dict(faces=sum(len(part.faces) for part in parts), partitions=2,
+                            textures=[[4096, 4096]]*2)
+    assert scene.parameters["faces"] == 2_000_000
+    return view
+
+
+def mesh_cut(scene):
+    view = _mesh_target(scene)
+    scene.description = "两百万面双分区、两张四千像素贴图，连续旋转同时移动真实剖切面"
+    scene.parameters.update(clip=True, guide_only=False)
+    uploads = None
+
+    def move(i):
+        view.set_camera(angles=(19*sin(.015*i), 26*sin(.021*i), -9.+16*sin(.012*i)))
+        view.set_clip((1., 0., 0., -.54-.4*sin(.009*i)))
+
+    def read():
+        nonlocal uploads
+        current = view.render_info()["uploaded_bytes"]
+        if uploads is None:
+            uploads = current
+        assert current == uploads
+        parts = view._layer().parts
+        assert len(parts) == 2 and all(p.texture and p.texture.width() == p.texture.height() == 4096
+                                       and p.clip and p.clip[0] == 1. for p in parts)
+        assert abs(parts[0].clip[3]+.54+.4*sin(.009*scene.index)) < 1.e-10
+        return dict(angles=view.camera()["angles"], clip=parts[0].clip)
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def surface_markers(scene):
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    view = _mesh_target(scene)
+    layer = m.SurfaceMeasureLayer(view, mode="point")
+    scene.description = "两百万面双分区和两百个标记，逐个通过原生鼠标事件拾取、移动、释放并回查原始面"
+    scene.parameters.update(anchors=200, mode="point", gesture="left")
+    keys = []
+    for j in range(200):
+        face = (25+50*((j//10) % 10))*1000+50+100*(j % 10)
+        anchor = dict(partition=str(j//100), face=face, barycentric=(.4, .3, .3))
+        keys.append(layer.add("point", [anchor], key=str(j)).key)
+    assert len(layer.annotations()) == 200
+    # 生成空间索引计入首个拾取。第零次在启动测量前核验。
+    points = {k: pt for k, _, pt in layer._handles()}
+    last = None
+
+    def send(kind, point):
+        event = QMouseEvent(kind, point, view.mapToGlobal(point),
+                            Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+                            Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(view, event)
+
+    def move(i):
+        nonlocal last
+        key = keys[i % len(keys)]
+        offset = 1 if (i//len(keys)) % 2 == 0 else -1
+        origin = points[key]
+        target = origin+QPointF(7*offset, 4*offset)
+        send(QEvent.MouseButtonPress, origin)
+        assert layer._drag and layer._drag[0] == key
+        send(QEvent.MouseMove, target)
+        assert layer._drag[2] and layer._drag[2]["partition"] == str((i % len(keys))//100)
+        send(QEvent.MouseButtonRelease, target)
+        record = layer._records[key]
+        point = view.project(record.anchors[0]["partition"], layer._locations[key][0])
+        assert (point-target).manhattanLength() < 1.e-6
+        points[key] = point
+        last = record
+
+    def read():
+        i = scene.index
+        assert last.key == keys[i % len(keys)] and last.revision == i//len(keys)+1
+        anchor = last.anchors[0]
+        assert len(layer.annotations()) == 200 and abs(sum(anchor["barycentric"])-1.) < 1.e-8
+        return dict(key=last.key, revision=last.revision, face=anchor["face"],
+                    part=anchor["partition"], weights=anchor["barycentric"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+builders.update(D02=mesh_cut, D03=surface_markers)
