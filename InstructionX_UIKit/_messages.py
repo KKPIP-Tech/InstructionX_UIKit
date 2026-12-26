@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.live": ("实时", "Live"),
+    "spatial.simulation": ("仿真", "Simulation"),
+    "spatial.playback": ("回放", "Replay"),
+    "spatial.expired": ("样本过期 · 仅供查看", "Stale · View only"),
+    "spatial.poseAge": ("位姿 {value} ms", "Pose {value} ms"),
+    "spatial.scanAge": ("扫描 {value} ms", "Scan {value} ms"),
     "spatial.parallel": ("当前视角与测量平面接近平行", "The view is parallel to the measurement plane"),
     "spatial.precise": ("请选取可追溯的几何点", "Select a point on the original geometry"),
     "spatial.distance": ("{value} 米", "{value} m"),
