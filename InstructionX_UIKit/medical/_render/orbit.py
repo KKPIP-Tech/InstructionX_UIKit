@@ -33,7 +33,7 @@ def _angles(r, previous):
 
 
 def orbit(angles, dx, dy, scale, *, ray=False):
-    """前表面跟随指针，围绕当前屏幕切向轴旋转，不依赖世界轴或事件频率。"""
+    """前表面跟随指针，围绕当前屏幕切向轴旋转，直线位移不依赖事件频率。"""
     length = hypot(dx, dy)
     if not length:
         return angles
@@ -84,7 +84,7 @@ class CameraInput:
 
 
 class CameraDrag:
-    """以按下时的视口和姿态为基准，合并重复位置，松开时补齐最后的坐标。"""
+    """按下时固定视口灵敏度，旋转逐段更新屏幕轴，松开时补齐最后的坐标。"""
 
     def __init__(self, event, tool, rect, angles, pan=(0., 0.), *, ray=False):
         self.button = event.button()
@@ -104,11 +104,14 @@ class CameraDrag:
         if not self.moved and self.button == Qt.LeftButton and hypot(dx, dy) < 2.:
             return
         self.moved = True
+        old_x, old_y = self.last
         self.last = (dx, dy)
         if self.tool == "pan":
             apply(pan=(self.pan[0]+dx, self.pan[1]+dy))
         else:
-            apply(angles=orbit(self.angles, dx, dy, self.scale, ray=self.ray))
+            # 按各段的屏幕切向旋转。若一直用起点到当前位置的弦，超过半圈再转弯会反向。
+            self.angles = orbit(self.angles, dx-old_x, dy-old_y, self.scale, ray=self.ray)
+            apply(angles=self.angles)
 
     def finish(self, event, apply):
         self.update(event.position(), apply)
