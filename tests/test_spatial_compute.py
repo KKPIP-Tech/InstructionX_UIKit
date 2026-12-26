@@ -20,7 +20,7 @@ from InstructionX_UIKit.components import SpatialView
 from dataclasses import replace
 from PySide6.QtGui import QImage, QShader
 
-from InstructionX_UIKit.spatial import Camera, CloudBlock, GaussianPolicy, SpatialScene
+from InstructionX_UIKit.spatial import Camera, CloudBlock, GaussianBlock, GaussianPolicy, SpatialScene
 from InstructionX_UIKit.spatial.device import shader
 from InstructionX_UIKit.spatial.render import software_image, snapshot
 from test_spatial_splat import atom
@@ -46,7 +46,7 @@ def compare(view):
 
 
 def main():
-    for name in ("splat.comp", "resolve.vert", "resolve.frag"):
+    for name in ("project.comp", "prefix.comp", "scatter.comp", "order.comp", "splat.comp", "resolve.vert", "resolve.frag"):
         pack = shader(name)
         assert pack.isValid()
         if name.endswith(".comp"):
@@ -84,6 +84,22 @@ def main():
     assert view.diagnostics()["gaussians"]["overflow"]
     view.set_gaussian_policy(GaussianPolicy())
     QTest.qWait(100)
+    compare(view)
+    rng = np.random.default_rng(279)
+    n = 1430
+    centers = np.column_stack((np.zeros((n, 2)), rng.uniform(-.5, .5, n)))
+    dense = GaussianBlock("many", centers, np.full((n, 3), .004), np.tile([0., 0., 0., 1.], (n, 1)),
+                          rng.uniform(.004, .2, n), rng.normal(0, .25, (n, 16, 3)))
+    view.set_camera(replace(Camera(300, 300).view(1), target=(0., 0., 0.), span=(2., 2.)))
+    view.set_scene(SpatialScene(gaussians=(dense,), clouds=(cloud,)))
+    view.set_config(point_size=1)
+    QTest.qWait(150)
+    compare(view)
+    info = view.diagnostics()["gaussians"]
+    assert info["longest"] == n and info["V"] == n and not info["invalid"]
+    view.set_camera(view.camera.pan(25, 35))
+    QTest.qWait(100)
+    assert info["uploaded_bytes"] == view.diagnostics()["gaussians"]["uploaded_bytes"]
     compare(view)
     view.close()
     view.deleteLater()
