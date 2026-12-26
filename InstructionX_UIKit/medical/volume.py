@@ -320,7 +320,12 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
         else:
             self._selection(int(key), t)
 
+    def on_ui_activated(self):
+        super().on_ui_activated()
+        self._blocks.resume()
+
     def on_ui_deactivated(self):
+        self._blocks.suspend()
         self._drag = self._corner = None
         super().on_ui_deactivated()
 

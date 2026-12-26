@@ -135,8 +135,11 @@ class MprView(MprScene, CameraInput, ActionView):
                 self._grid.diameter/(.55*self._grid.minimum) > 4096):
             raise MedicalError("volume.steps")
         self._drag = None
-        if layout == "grid" and self._layout != layout and self._grid and self._grid.bounds is None:
-            self._blocks.request(self._grid)
+        if layout != self._layout:
+            if layout != "grid":
+                self._blocks.cancel()
+            elif self._grid and self._grid.bounds is None:
+                self._blocks.request(self._grid)
         self._layout = layout
         self._active_name = layout if layout in _NAMES else "axial"
         self._buttons.clear()
@@ -368,7 +371,12 @@ class MprView(MprScene, CameraInput, ActionView):
                 layer._leave()
         super().leaveEvent(event)
 
+    def on_ui_activated(self):
+        super().on_ui_activated()
+        self._blocks.resume()
+
     def on_ui_deactivated(self):
+        self._blocks.suspend()
         self._drag = None
         super().on_ui_deactivated()
 
