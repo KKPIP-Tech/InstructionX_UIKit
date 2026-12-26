@@ -25,9 +25,29 @@ from tests.perf.spatial_inputs import Inputs
 from tests.perf.spatial_stream import MS, Stream, dynamic_scene, scan_ring
 
 
+def fixed_parts(v):
+    from InstructionX_UIKit.spatial import Entity, Joint, Pose, SpatialFrame, SpatialScene
+
+    v.set_scene(SpatialScene(entities=(Entity("holder", pose=Pose((1, 0, 0))),
+                                      Entity("static", parent="holder", pose=Pose((2, 0, 0))),
+                                      Entity("joint", parent="static", joint=Joint("prismatic", (1, 0, 0))),
+                                      Entity("payload", parent="joint", pose=Pose((0, 1, 0))))))
+    saved = v._parts
+    assert v.set_frame(SpatialFrame(FrameMeta(), 1, 0, joint_values={"joint": 3.}))
+    assert saved[:2] == v._parts[:2] and saved[2] is not v._parts[2]
+    assert np.allclose(v._parts[3].transform[:3, 3], (6, 1, 0))
+    assert v.set_frame(SpatialFrame(FrameMeta(), 2, 0, part_poses={"holder": Pose((3., 0., 1.))}))
+    assert np.allclose(v._parts[3].transform[:3, 3], (5, 1, 1))
+    assert v.set_frame(SpatialFrame(FrameMeta(), 3, 0))
+    assert saved[:2] == v._parts[:2]
+    v.reset_stream()
+    assert not v._fixed_parts
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     v = SpatialView()
+    fixed_parts(v)
     v.set_runtime_policy(RuntimePolicy(mode="simulation", synchronized=True))
     meta = FrameMeta(source="simulation", session="test")
     blocks, _ = Inputs("S1", limit=120000).static()
