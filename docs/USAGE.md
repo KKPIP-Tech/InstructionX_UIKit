@@ -4267,7 +4267,9 @@ uv run --no-sync python tools/run_test_wall.py --pattern "test_core.py" --json
 
 摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录传给子进程的 Qt 平台和字体目录。
 
-`.github/workflows/test-matrix.yml` 在 Ubuntu 上执行静态审计，并在 Windows、Ubuntu 和 macOS 上运行测试墙。四个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
+`.github/workflows/test-matrix.yml` 仅接受手动触发（`workflow_dispatch`），推送和拉取请求不会启动测试。默认分支包含该工作流后，具有写入权限的开发者可在 GitHub 的 **Actions → UIKit test matrix → Run workflow** 中选择 `uniform_test` 并运行。测试脚本只在测试分支上维护。
+
+工作流在 Ubuntu 上执行静态审计，在 Windows 和 Ubuntu 上分别运行测试墙。三个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
