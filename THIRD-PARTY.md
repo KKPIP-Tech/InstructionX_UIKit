@@ -188,6 +188,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 
 - **论文**　Edlow BL 等，[7 Tesla MRI of the ex vivo human brain at 100 micron resolution](https://www.nature.com/articles/s41597-019-0254-8)，*Scientific Data* 6, 244 (2019)。
 - **公开数据**　[Dryad 数据集](https://doi.org/10.5061/dryad.119f80q)，[Zenodo 文件下载页](https://zenodo.org/records/5132897)，[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。数据仅供本地开发预览，仓库不包含原件、帧缓存或截图。
+- **三维原件**　[Acquired_FA25_100um.nii.gz](https://zenodo.org/records/5132897/files/Acquired_FA25_100um.nii.gz?download=1) 为 1,263 × 1,651 × 1,148 个 32 位浮点体素，三轴间距 0.1 mm。将原件放入 `data/medical/edlow/v2/`，在帧导航中选择「0.1 mm · 1148 层」。下载大小 8,271,212,245 字节，发布方 MD5 为 `1d37b439e663fe4971c91ed05605f7a2`。首次读取会在本机校验原件并按块解压，需另预留 9,575,298,448 字节。后续读取仍校验原件与缓存。空间层没有播放时间，示例显示对比度只适用于该原件。
 - **视频**　可将原文件 `VIDEO_1_100_MICRON_MRI_ACQUIRED_FA25_AXIAL.mp4` 放入 `data/medical/edlow/v2/`。文件大小 146,587,234 字节，发布方 MD5 为 `c9f73fc7426f617ca3cb4a59c4c00215`。帧导航会先核对源文件并可直接使用本机解码器浏览。需要频繁逐帧定位时，可在仓库根目录运行 `uv run --no-sync python tools/prepare_medical_movie.py`，为索引预留约 3.63 GB。开发工具用 [Qt Multimedia 的开源版本](https://doc.qt.io/qt-6.11/qtmultimedia-index.html#licenses-and-attributions) 校验并解码本地无声原片，仅对色度中性的已核验画面保存原始 1760 × 1760 亮度平面及逐帧摘要，存入同级 `.preview/`。平台解码器不可用或输出不一致时停止，未使用网络流。
 - **显示限制**　视频为 15 帧每秒的 1170 帧轴位浏览动画，播放时间不表示生理时间。视频经过有损编码，画面未授予空间标定、信号定量或物理测量。原研究的 100 微米分辨率只描述原始扫描。
 

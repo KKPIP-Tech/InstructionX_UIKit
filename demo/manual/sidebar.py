@@ -38,7 +38,7 @@ _ALIASES = {
     "medical_odontogram": ("D01", "FDI", "牙列", "牙面", "乳牙", "恒牙", "DenPAR",),
     "medical_patient_banner": ("H01", "遮蔽", "就诊摘要", "MIMIC-IV",),
     "medical_call_tile": ("H06", "L06", "呼叫", "通话", "失联", "远呼",),
-    "medical_frame_navigator": ("I04", "轴位视频", "高清", "MP4", "DICOM 视频", "动态序列", "区间循环", "逐帧", "多回波",),
+    "medical_frame_navigator": ("I04", "轴位视频", "高清", "0.1 mm", "100 微米", "空间层", "MP4", "DICOM 视频", "动态序列", "区间循环", "逐帧", "多回波",),
     "medical_dimension_selector": ("I05", "回波", "时相", "扩散", "维度组合",),
     "medical_transfer_function": ("V03", "颜色", "不透明度", "直方图",),
     "medical_fusion": ("V04", "局部透镜", "配准", "棋盘格", "叠色",),
