@@ -436,6 +436,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self._gaussian_policy != policy:
             self._gaussian_policy = policy
             self._gaussian_stats = {}
+            self._schedule_pages()
             self._refresh()
 
     @property

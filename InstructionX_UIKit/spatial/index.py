@@ -140,6 +140,7 @@ class SceneIndex:
     count: int = field(init=False)
     _centers: np.ndarray = field(init=False, repr=False)
     _half: np.ndarray = field(init=False, repr=False)
+    _has_gaussians: bool = field(init=False, repr=False)
 
     def __post_init__(self):
         _integer(self.version)
@@ -194,6 +195,7 @@ class SceneIndex:
         centers.flags.writeable = half.flags.writeable = False
         object.__setattr__(self, "_centers", centers)
         object.__setattr__(self, "_half", half)
+        object.__setattr__(self, "_has_gaussians", any(b.kind == "gaussian" for b in items))
         object.__setattr__(self, "blocks", items)
         object.__setattr__(self, "roots", tuple(roots))
         object.__setattr__(self, "levels", MappingProxyType(levels))

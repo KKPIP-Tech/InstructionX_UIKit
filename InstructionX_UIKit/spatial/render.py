@@ -125,6 +125,11 @@ def snapshot(view):
     items = view._draw_clouds()
     parts = view._draw_parts()
     splats = view._draw_gaussians()
+    if splats:
+        pad = max(4., view.gaussian_policy._screen_pad(view.devicePixelRatioF()))
+        visible_splats = _visible_items(cam, splats, pad)
+    else:
+        visible_splats = ()
     bounds = extent(items+parts+splats)
     depth = 1.
     z = (0., 1.)
@@ -148,7 +153,7 @@ def snapshot(view):
                      view._camera_revision, view._version,
                      grid(cam, view._ground) if view.layer_visible("ground") else None,
                      view._page_uploads(), (view.paging_policy.upload_bytes, view.paging_policy.upload_ns),
-                     _visible_items(cam, splats, 4), view.gaussian_policy,
+                     visible_splats, view.gaussian_policy,
                      frozenset(scene.gaussians).union(p.payload for p in view._pages.values()
                                                      if not isinstance(p.payload, CloudBlock)), middle,
                      view.selection.object_id if view.selection and view.selection.snap in ("triangle", "object") else None,
