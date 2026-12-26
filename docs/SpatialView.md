@@ -54,6 +54,8 @@ def make_view(parent, xyz, source, session):
 
 `set_tool("select")` 启用选择。`selection_changed` 可能收到 `None`。对象可用 `select_object(object_id, focus=True)` 从列表定位。`set_tool("measure")` 以可信几何为端点，`set_tool("ground", plane_z=z)` 在指定平面上量测，接近平视时拒绝求交。`measurement_finished` 提供两端、三维长度、水平长度和有符号高差。保留结果中的来源、会话、时间、修订和原始索引。粗块命中需待叶块就绪，高斯外观不能用作尺寸或碰撞依据。
 
+地图的其他区域更新时，已落下的端点和已完成的测量可以跨过增量修订。组件会核对原始块身份、坐标变换及网格位置。若仍有效，`view.measurement` 反映新修订，已交给宿主的旧结果保持原样。端点的源块被替换、三角面随部件移动、回环修正、失同步或切换运行模式时，应重新拾取。
+
 ## 3. 接入实时状态、地图修订和回放
 
 ```python
@@ -78,8 +80,8 @@ def publish(inbox, source, session, revision, sequence, now_ns,
 本例只适用于采样时刻已对齐本机单调时钟的流。所有 `*_ns` 使用整数纳秒。`FrameMeta.received_at` 和 `ttl_s` 单独使用秒。时钟不可比时设置 `synchronized=False`，此时 `age_ns` 为空，可用 `received_age_ns` 与 TTL 判断接收情况。重复使用扫描时保留原始扫描时刻和数据块。没有扫描就传空元组，不补零。通过 `source_state_changed` 和 `source_states()` 分别处理位姿与扫描。最后可信位置可能仍可见，需同时检查质量。
 
 1. GUI 线程先绑定与场景相同的 `source / session / epoch / clock_id`，再创建收件箱。只有生产者调用 `publish`。高频帧按最新完整快照合并，地图增量和 `SpatialEvent` 独立保序。返回假值时由宿主处理拒收、背压或重同步，不能默默丢弃告警。GUI 线程也可直接 `set_frame`。收件箱第一次有待处理数据时通知界面。隐藏期间不反复唤醒，重新显示时统一消费。未指定 `received_at` 时，收件箱按各通道样点首次发布的时刻计算接收期限，直接调用 `set_frame` 则使用接收调用的时刻。
-2. `SceneDelta` 中的 `base_revision` 必须等于当前地图修订，替换块时增加块版本。用 `apply_delta` 原子更新，回环设置 `loop_closure=True`。下一帧必须引用新修订。若两者来自同一批更新，调用 `inbox.publish(frame, delta=change)`，避免两次发布之间出现没有位姿或扫描的画面。两者的会话、时钟和修订必须一致，帧时间不得早于地图。配对拒收时两者均不入队，队列已满或地图断代时仍会要求重同步。界面按序处理全部增量，仅保留最新的完整帧。成对入队不替代界面对内容和变换的校验。响应 `resync_requested` 时提供可信完整场景，重新打开已关闭的收件箱。
-3. 用 `TransformSample` 传入变换，按采样时刻对齐。原始扫描在后台用 `TransformTree.deskew` 计算运动补偿，视口只接收已完成补偿的块。缺链、时间越界和过大插值间隔均会拒绝使用。用 `Route` 叠加轨迹，`trajectory()` 保留分段，`path_deviation()` 查询规划偏差。
+2. `SceneDelta` 中的 `base_revision` 必须等于当前地图修订，替换块时增加块版本。用 `apply_delta` 原子更新，回环设置 `loop_closure=True`。下一帧必须引用新修订。若两者来自同一批更新，调用 `inbox.publish(frame, delta=change)`，避免两次发布之间出现没有位姿或扫描的画面。两者的会话、时钟和修订必须一致，帧时间不得早于地图。配对拒收时两者均不入队，队列已满或地图断代时仍会要求重同步。界面按序处理全部增量，仅保留最新的完整帧。成对入队不替代界面对内容和变换的校验。失同步会取消待加载的分块请求，拒绝迟到交付。响应 `resync_requested` 时提供可信完整场景，重新打开已关闭的收件箱。
+3. 用 `TransformSample` 传入变换，按采样时刻对齐。原始扫描在后台用 `TransformTree.deskew` 计算运动补偿，视口只接收已完成补偿的块。缺链、时间越界和过大插值间隔均会拒绝使用。用 `Route` 叠加轨迹，`trajectory()` 保留分段，`path_deviation()` 查询规划偏差。`RuntimePolicy.history` 限制轨迹点数，默认保留最近 4096 个样点。相邻帧若只修正同一段内最后一次采样的坐标，轨迹会原位更新。断流和回环前后分段显示，`SpatialFrame(track=False)` 允许只更新当前位姿。
 4. 回放使用独立的 `RuntimePolicy(mode="playback")`。用 `set_frame(frame, now_ns=cursor_ns)` 和 `refresh_sources(cursor_ns)` 明确驱动回放时钟。拖动寻址、时钟倒退或换源后增加 `epoch` 或更换会话，重新提交同分段场景。监听 `playback_requested` 的 `previous`、`next` 和 `toggle`。文件、时间轴、速度和缓冲均归宿主。
 
 ## 4. 组装数字孪生与处理意图
@@ -109,7 +111,7 @@ def deliver(view, request, block):
     return view.submit_cloud_blocks(pair)
 ```
 
-- 在 `BlockInfo` 中提供世界边界、元素数量、类型、层级、版本、误差和每元素字节数。父边界覆盖所有子块，ID 不与直接场景重复。父块在子块就绪前提供覆盖。`error_px=0` 请求叶块。用 `set_hotspots` 标记优先细化区域。
+- 在 `BlockInfo` 中提供世界边界、元素数量、类型、层级、版本、误差和每元素字节数。父边界覆盖所有子块，ID 不与直接场景重复。父块在子块就绪前提供覆盖。`error_px=0` 请求叶块。用 `set_hotspots` 标记优先细化区域。粗层点由宿主选择。对轮廓、细杆和台阶转角保留足够的原始样点，使用 `source_ids` 记录映射。相同采样比例下，沿文件行号等距抽取可能造成斜边走样。
 - `enqueue` 收到的是一批请求。后台读取并校验文件，原样保留每个 `BlockRequest`，再以 Qt 排队信号在 GUI 线程调用 `deliver`。相机、视口、时钟、设备或修订变化会使旧请求失效。用 `fail_block` 报告读取错误，修复后 `retry_blocks()`。切换场景时取消工作，切勿在绘制回调读取文件。
 - 快速跨区时可设置 `PagingPolicy(prefetch_bytes=48 << 20)`。该上限从可用驻留预算中划出，默认 0。先满足可见内容及其细化请求，再按索引顺序预取视野外的根级粗块和依赖，不绘制视野外几何。实时优先模式出现压力时停止预取。通过 `diagnostics()["pages"]` 中的 `prefetch` 与 `prefetch_ready` 确认计划数与就绪数。给全图粗层留足空间并等待预热结束，才能在快速转场时获得完整覆盖。
 - 按真实格式设置 `resident_bytes`、`dynamic_reserve`、`max_pending`、`upload_bytes` 和 `upload_ns`。这些预算不包含全部临时内存。默认固定质量。只有显式启用 `quality="realtime"` 时，宿主的 `report_pressure` 才允许放宽非热点误差，恢复后可再细化。每次传入 `True` 升一级，传入 `False` 降一级，范围为 0–4。非零等级会在视图与无障碍说明中提示。`diagnostics()["pages"]` 的 `pressure` 表示当前等级，`degraded_ns` 记录本次索引会话内处于非零等级的时间，切回固定质量后保留累计值。实际精度还取决于可见层级与热区。
