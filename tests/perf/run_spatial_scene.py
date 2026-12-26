@@ -28,9 +28,10 @@ from tests.perf.qt_workspace import dispose
 from tests.perf.spatial_capture import Recorder, device, environment, observe
 from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
 from tests.perf.spatial_inputs import COUNTS, Inputs
+from tests.perf.spatial_stream import Stream, dynamic_scene, scan_ring
 
 
-SCENES = ("S1", "L1")
+SCENES = ("S1", "L1", "S2", "S3")
 
 
 def trace_camera(camera, case, t):
@@ -81,7 +82,14 @@ class Scene:
         self.meta = FrameMeta(source="benchmark", session=uuid4().hex)
         self.inputs, self.cameras, self.actions = [], {}, []
         self.source_blocks, self.digest = source.static()
-        self.view.set_scene(SpatialScene(self.meta, revision=1, clouds=self.source_blocks))
+        self.dynamic = case in {"S2", "S3"}
+        self.stream = None
+        if self.dynamic:
+            self.scans = scan_ring()
+            self.scene = dynamic_scene(self.meta, self.source_blocks, robot=case != "S2")
+        else:
+            self.scene = SpatialScene(self.meta, revision=1, clouds=self.source_blocks)
+        self.view.set_scene(self.scene)
         self.timer = QTimer(self.view)
         self.timer.setSingleShot(True)
         self.timer.setTimerType(Qt.PreciseTimer)
@@ -139,6 +147,11 @@ class Scene:
         self.last = None
         self.serial = 0
         self.start_uploads = self.view.diagnostics()["uploaded_bytes"]
+        if self.dynamic:
+            self.stream = Stream(self.view.open_inbox(), self.scene, self.scans, start, stop)
+            self.view.event_received.connect(self.stream.receive)
+            self.connected = True
+            self.stream.start()
         self.timer.start(0)
 
     def step(self):
@@ -180,11 +193,25 @@ class Scene:
     def conclude(self):
         self.timer.stop()
 
+        if self.stream is not None and self.stream.is_alive():
+            self.stream.finish()
+        if self.stream is not None and self.connected:
+            self.view.drain_inbox()
+            self.view.event_received.disconnect(self.stream.receive)
+            self.connected = False
+
     def close(self):
         self.conclude()
         dispose(self.window)
 
     def run(self, folder, env):
+        if self.dynamic and self.stream is not None:
+            self.meta = replace(self.meta, session=uuid4().hex)
+            self.view.activate_session(self.meta.source, self.meta.session)
+            self.scene = replace(self.scene, meta=self.meta)
+            self.view.set_scene(self.scene)
+            self.view.set_camera(self.home)
+            QTest.qWait(200)
         folder.mkdir(parents=True, exist_ok=False)
         save(folder/"environment.json", dict(env, scene=self.case, device=self.device, n=self.source.count,
                                           data_hash=self.digest, dpi=self.view.devicePixelRatioF(), diameter=2,
@@ -203,6 +230,17 @@ class Scene:
         first_upload = observed[0]["upload"] if observed else None
         last_upload = observed[-1]["upload"] if observed else None
         fixed = self.case in ("S1", "L1")
+        if self.stream:
+            info["producer"] = self.stream.summary(folder)
+            errors.extend(info["producer"]["issues"])
+            if observed:
+                info["peak_instances"] = max(r["mesh_instances"] for r in observed)
+                info["peak_triangles"] = max(r["mesh_triangles"] for r in observed)
+                info["scan_upload"] = observed[-1]["dynamic_upload"]-observed[0]["dynamic_upload"]
+                if self.case == "S3" and (info["peak_instances"] != 112 or info["peak_triangles"] != 400000):
+                    errors.append("实例或三角面峰值不足")
+                if any(r["resync"] for r in observed) or observed[-1]["rejected"] != observed[0]["rejected"]:
+                    errors.append("正常轮出现重同步或遥测拒收")
         if fixed and first_upload != last_upload:
             errors.append("纯相机运动重传静态块")
         if self.case != "S4" and any(s["physical"] != UHD for s in observed):
@@ -223,16 +261,27 @@ class Scene:
         if not stats["initial_available"] or not stats["frames"]:
             errors.append("缺少首帧或完整显示区间")
         active = [r for r in data if r["camera_revision"] in self.cameras]
-        if active and fixed:
+        if active and (fixed or self.dynamic):
             candidates = [self.cameras[r["camera_revision"]] for r in active]
             center = max(candidates, key=lambda c: (c.basis[2][2], -c.zoom, -abs(c.basis[0][1])))
             info["verified_frustum"] = coverage(center, self.source_blocks)
-            expected = min(self.source.count, 2_000_000) if self.case == "S1" else self.source.count
+            expected = min(self.source.count, 2_000_000) if self.case != "L1" else self.source.count
             if info["verified_frustum"] < expected:
                 errors.append("入锥覆盖不足")
         response = responsiveness(self.inputs, data+tail, start, stop)
         info["feedback"] = response
-        save(folder/"freshness.json", dict(feedback=response))
+        freshness = dict(feedback=response)
+        if self.dynamic:
+            for name, lo, hi in (("pose", 50, 80), ("scan", 150, 200)):
+                age = age_stats(data, start, stop, name+"_ns", hi)
+                freshness[name] = info[name] = age
+                if (age["unavailable_ms"] or age.get("p95_ms", float("inf")) > lo
+                        or age.get("p99_ms", float("inf")) > hi):
+                    errors.append(f"{name} 实显年龄或可用性未满足目标")
+        if (response["outcomes"].get("unseen") or response.get("p95_ms", float("inf")) > 33.33
+                or response.get("p99_ms", float("inf")) > 50):
+            errors.append("本地交互反馈未满足目标")
+        save(folder/"freshness.json", freshness)
         info["camera_trace_hash"] = trace_hash(self.home, self.case)
         info["measured_trace_hash"] = sha256((folder/"inputs.csv").read_bytes()).hexdigest()
         info["eligible"] = bool(self.args.seconds >= 60 and self.args.warmup >= 5
@@ -267,7 +316,7 @@ def main():
     failures = []
     with checked_callbacks():
         for case in args.scene:
-            source = Inputs(case, limit=args.limit)
+            source = Inputs("S1" if case in {"S2", "S3"} else case, limit=args.limit)
             screen = screen4k(app)
             env = environment(app, args.theme, screen, source)
             load = Scene(app, screen, case, args, source)
