@@ -18,7 +18,7 @@
 - 将相邻指针位置的位移变换为绕屏幕切向轴的旋转。网格正向变换模型，体绘制对射线基使用逆向变换，保持可见方向一致。公开角度继续使用与前一姿态最接近的等价欧拉角。长拖超过半圈后转弯、越过正负 90 度和原路反向拖回有独立矩阵断言。
 - 保留小幅左键点击容差。跨出绘图区后继续跟踪，松手补齐终点。已移动后回到起点不会触发拾取。平移中滚动后沿用新的锚点。无惯性、松手补间或延迟防抖。
 - 体数据按原步长、原始精度和完整分辨率采样。保守极值块包含三线性插值边界，正交相机可使用屏幕分区限制射线首尾。预算不足、非有限数据、不适用的投影或设备能力不足时保留完整采样。旋转不重传原始体纹理或网格。
-- 在测试分支运行 `test_medical_orbit_turn.py`、`test_medical_camera_cancel.py`、`test_medical_volume_orbit.py`、`test_medical_preview_orbit.py`、`test_medical_mesh_orbit.py`、`test_medical_mesh_zoom.py` 及 `test_medical_ray_pick.py`。设备对照使用 `test_medical_block_index.py`、`test_medical_screen_spans.py` 和 `test_medical_float_spans.py`。没有原件时测试进程自行构造输入。
+- 在测试分支运行 `test_medical_camera_dispatch.py`、`test_medical_camera_link.py`、`test_medical_orbit_turn.py`、`test_medical_camera_cancel.py`、`test_medical_volume_orbit.py`、`test_medical_preview_orbit.py`、`test_medical_mesh_orbit.py`、`test_medical_mesh_zoom.py` 及 `test_medical_ray_pick.py`。设备对照使用 `test_medical_block_index.py`、`test_medical_screen_spans.py` 和 `test_medical_float_spans.py`。没有原件时测试进程自行构造输入。
 - 在 Windows 实际桌面运行 `uv run --no-sync python -m tests.perf.medical_orbit --out temp/run-orbit --seconds 7 --targets volume mpr mesh surface_measure transfer_function --fullscreen`。输出目录须为新目录。记录 Qt 输入版本、实际提交、PresentMon 显示事件和窗口像素。没有可用的系统呈现数据时不能据此报告实显帧率。
 
 ## 2026-12-26 开发复测
@@ -67,3 +67,23 @@ uv run --no-sync python tools/build_line_shaders.py medical --fxc $fxc
 ```
 
 使用测试分支的 `tests/test_medical_orbit_shaders.py` 确认跨平台包内容和资源布局。还需在目标设备上独立复测画面。
+
+## 顶层窗口与联动复测
+
+源码 `bf6f0186`、测试 `3a795e84`。五个入口共用同一套屏幕空间手势。按住鼠标时，宿主或方向键可以同步更新视角，下一段移动从已生效姿态继续。复位时清除旧手势，传递函数的内嵌预览也遵守这个约定。
+
+`tests.perf.medical_orbit` 默认在独立线程生成鼠标坐标，目标间隔为 4 毫秒。每次只保留最新位置，最多有一条待处理通知。输入送给 Qt 顶层窗口，由 Qt 命中子控件。计时包括排队、事件处理和系统呈现。可在 `dispatch.json` 核对实际采样时刻和分发记录。在命令行追加 `--widget-timer` 可运行前文的界面线程定时器对照。两种方式的发起节奏和计时起点不同。
+
+下表为每项 7 秒的单次记录。常规窗口再次从 `uv run main.py` 启动，在本地观测进程注入相同的顶层窗口输入。全屏宿主使用测试分支回放。尺寸、数据、视口和画质同上。延迟列给出输入到实际显示的中位数，单位为毫秒。
+
+| 入口 | Demo 集显 FPS | 输入延迟 | 松手到显示 | 全屏集显 FPS | 输入延迟 | 全屏独显 FPS | 输入延迟 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CT 体绘制 | 120.00 | 26.32 | 26.23 | 47.71 | 60.43 | 119.57 | 26.20 |
+| 多平面 | 119.71 | 26.18 | 27.47 | 71.57 | 42.33 | 119.71 | 26.04 |
+| 三维网格 | 120.00 | 26.26 | 27.39 | 108.00 | 26.82 | 119.57 | 26.41 |
+| 曲面测量 | 120.00 | 26.29 | 26.76 | 108.86 | 26.78 | 119.86 | 26.29 |
+| MR 传递函数预览 | 112.71 | 26.77 | 36.30 | 32.14 | 85.86 | 119.71 | 26.13 |
+
+常规窗口还记录到一次 UI 定时器回放波动。相同的 4 毫秒设置在该轮实际相隔约 15.5 毫秒，五项实际呈现约 44 至 57 FPS。MR 预览最终姿态已提交，但系统标为丢弃，未能确认首次可见时刻。另一次顶层窗口回放确认了五项松手姿态。两次记录分别保留。本轮集显放大的 MR 预览还有一次 480.79 毫秒的窗口更新，最长输入延迟达 561.20 毫秒，保留为未达标项。短测、系统合成变化和人工操控的差异仍需在目标设备核实。
+
+网格在显示稳定后逐分区准备大网格拾取索引。隐藏、切换来源、变更显示和销毁时取消不再适用的工作。调用方仍可随时同步拾取，提前点击可能承担首建开销。测试 `test_medical_mesh_preparation.py` 覆盖同键同修订换源，`test_medical_mesh_index.py` 独立对照空间编码和稳定面序。
