@@ -645,4 +645,7 @@ DETAILS = {
 
 from .medical_notes import NOTES as _MEDICAL_NOTES
 
+from .spatial_notes import NOTES as _SPATIAL_NOTES
+
 NOTES.update(_MEDICAL_NOTES)
+NOTES.update(_SPATIAL_NOTES)
