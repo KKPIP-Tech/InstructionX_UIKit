@@ -194,7 +194,10 @@ class Resources:
         if a.dtype.kind == 'f':
             if a.dtype.itemsize > 4:
                 raise ValueError("image.precision")
-            return 4 if getattr(layer.source, "valid", None) is not None or not np.isfinite(a).all() else 3
+            if getattr(layer.source, "valid", None) is not None:
+                return 4
+            finite = layer.finite_samples() if hasattr(layer, "finite_samples") else np.isfinite(a).all()
+            return 3 if finite else 4
         return int(getattr(layer.source, "valid", None) is not None)
 
     def _block_bindings(self, d, values):

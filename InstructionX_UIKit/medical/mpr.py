@@ -307,7 +307,7 @@ class MprView(MprScene, CameraInput, ActionView):
                                                 mode=self._projection, pan=self._pan[name]))
             invert = self._invert != (self.volume.dimensions.get("photometric") == "MONOCHROME1")
             self._scene = VolumeScene(self.volume, tuple(parts), (self.width(), self.height()),
-                                      self._center, self._width, self._linear, invert)
+                                      self._center, self._width, self._linear, invert, grid=self._grid)
             self._version_drawn = self._version
         return self._scene
 

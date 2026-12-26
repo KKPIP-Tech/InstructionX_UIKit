@@ -18,6 +18,7 @@ _NAMES = ("axial", "coronal", "sagittal")
 _MAX_RAYS = 4096
 _STRIDE = 12
 _ROWS = _STRIDE * 4 + 4 + 128
+_RANGE_CHUNK = 1 << 20
 
 
 def rotation(angles):
@@ -27,6 +28,30 @@ def rotation(angles):
     return (np.array([[cos(c), -sin(c), 0], [sin(c), cos(c), 0], [0, 0, 1.]]) @
             np.array([[cos(b), 0, sin(b)], [0, 1., 0], [-sin(b), 0, cos(b)]]) @
             np.array([[1, 0, 0], [0, cos(a), -sin(a)], [0, sin(a), cos(a)]]))
+
+
+def sample_range(data):
+    """原始极值及是否全有限。遇缺测值按小块归并，避免整份体数据的临时掩膜与副本。"""
+    low, high = data.min(), data.max()
+    if data.dtype.kind != "f" or (np.isfinite(low) and np.isfinite(high)):
+        return float(low), float(high), True
+    low, high = np.inf, -np.inf
+    # Volume 持有连续、不可变的数值缓冲。每次只建立一个分块的布尔掩膜。
+    flat = data.reshape(-1)
+    for start in range(0, flat.size, _RANGE_CHUNK):
+        chunk = flat[start:start+_RANGE_CHUNK]
+        mask = np.isfinite(chunk)
+        low = min(low, float(chunk.min(where=mask, initial=np.inf)))
+        high = max(high, float(chunk.max(where=mask, initial=-np.inf)))
+    return low, high, False
+
+
+def sample_window(volume, limits):
+    low, high, _ = limits
+    if low > high:
+        raise MedicalError("volume.empty")
+    a, b = sorted(v*volume.slope+volume.intercept for v in (low, high))
+    return (a+b)*.5, max(1.e-6, b-a)
 
 
 class Grid:
@@ -39,6 +64,7 @@ class Grid:
             raise MedicalError("volume.geometry")
         self.volume = volume
         self.bounds = None
+        self._sample_range = None
         self._span_cells = None
         geo = volume.geometry
         basis = geo.affine[:3, :3]
@@ -92,15 +118,13 @@ class Grid:
         return Section(name, rect, start, du, dv, normal, self.texture(start),
                        self.step(du), self.step(dv), self.step(step), count*2+1, mode)
 
+    def limits(self):
+        if self._sample_range is None:
+            self._sample_range = sample_range(self.volume.voxels)
+        return self._sample_range
+
     def window(self):
-        data = self.volume.voxels
-        if data.dtype.kind == "f":
-            if not np.isfinite(data).any():
-                raise MedicalError("volume.empty")
-            data = data[np.isfinite(data)]
-        a, b = sorted((float(v)*self.volume.slope + self.volume.intercept for v in
-                       (data.min(), data.max())))
-        return (a+b)*.5, max(1.e-6, b-a)
+        return sample_window(self.volume, self.limits())
 
 
 @dataclass(eq=False, slots=True)
@@ -168,6 +192,7 @@ class VolumeScene:
     linear: bool = True
     invert: bool = False
     background: str = "medical.image"
+    grid: Grid | None = None
     color = False
     shader = "sections"
     uniform_size = _ROWS*16
@@ -175,6 +200,11 @@ class VolumeScene:
     @property
     def samples(self):
         return self.source.voxels
+
+    def finite_samples(self):
+        if self.grid is not None and self.grid.volume is self.source:
+            return self.grid.limits()[2]
+        return bool(np.isfinite(self.samples).all())
 
     def block_values(self):
         """密集体继续走原始管线。启发式只选择等价算法，不参与射线实际跳过判定。"""

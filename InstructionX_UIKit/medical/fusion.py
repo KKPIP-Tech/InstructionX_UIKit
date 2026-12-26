@@ -13,6 +13,7 @@ from ._render.fusion import FusionPass, MODES
 from ._render.layers import Plane
 from ._render.pixels import default_window, plane_window
 from ._render.registered import planes, paint_tiles, size
+from ._render.sections import sample_range, sample_window
 from ._render.view import ink, label, pen
 from .documents import FrameRef, Volume
 from .registration import SpatialMapping
@@ -22,13 +23,7 @@ from .source import MedicalError
 def _window(obj):
     if isinstance(obj, FrameRef):
         return plane_window(*default_window(obj))
-    values = obj.voxels
-    if values.dtype.kind == "f":
-        values = values[np.isfinite(values)]
-    if not values.size:
-        raise MedicalError("volume.empty")
-    low, high = sorted(float(v)*obj.slope+obj.intercept for v in (values.min(), values.max()))
-    return (low+high)*.5, max(1.e-6, high-low)
+    return sample_window(obj, sample_range(obj.voxels))
 
 
 def _index_matrix(base, target, mapping):
