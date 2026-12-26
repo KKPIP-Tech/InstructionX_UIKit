@@ -140,7 +140,7 @@ class EcgView(WaveformView):
         """调走速时同步调整可见时间，保持纸格与幅值的相对比例。"""
         if not isfinite(mm_per_second) or not 1 <= mm_per_second <= 200:
             raise ValueError("ecg.speed")
-        seconds = self._duration/SECOND * self._speed/mm_per_second
+        seconds = self._requested_duration/SECOND * self._speed/mm_per_second
         if not .001 <= seconds <= 86400:
             raise ValueError("ecg.time")
         self._speed = float(mm_per_second)
@@ -485,10 +485,24 @@ class EcgView(WaveformView):
             return None
         return super()._lane_at(point)
 
+    def _zoom_floor(self):
+        # 纸面至少为每栏保留两个采样周期。显式窗口、真实断点及缺失导联不做补点。
+        minimum = super()._zoom_floor()
+        if self._paper_area is None or not self._series:
+            return minimum
+        columns = LAYOUTS[self._layout][1]
+        rates = (self._series[k].rate for lead in self._lead_keys if (k := self._find(lead)) in self._series)
+        slowest = min(rates, default=None)
+        return max(minimum, ceil(2 * columns * SECOND / slowest)) if slowest else minimum
+
     def wheelEvent(self, event):
         if self._max_vertical > .01 and not event.modifiers() & Qt.ControlModifier:
             delta = event.pixelDelta().y() or event.angleDelta().y()*.5
-            self._vertical = min(self._max_vertical, max(0., self._vertical-delta))
+            vertical = min(self._max_vertical, max(0., self._vertical-delta))
+            if vertical == self._vertical:
+                event.ignore()
+                return
+            self._vertical = vertical
             self._refresh()
             event.accept()
         else:

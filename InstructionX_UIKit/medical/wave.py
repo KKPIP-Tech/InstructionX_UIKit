@@ -86,7 +86,7 @@ class WaveformView(WaveScene, ActionView):
         self._offline = False
         self._states = {}
         self._start = 0
-        self._duration = 10 * SECOND
+        self._duration = self._requested_duration = 10 * SECOND
         self._gain = 1.
         self._gains = {}
         self._selected = ()
@@ -101,7 +101,6 @@ class WaveformView(WaveScene, ActionView):
         self._layer_tool = None
         self._last_epoch = -1
         self._notify_key = None
-        self._file_end = None
 
     def _create_surface(self):
         if self._requested == "canvas":
@@ -121,10 +120,7 @@ class WaveformView(WaveScene, ActionView):
 
     @property
     def visible_range(self):
-        end = self._start + self._duration
-        if self._file_end is not None:
-            end = min(end, self._file_end)
-        return self._start, max(end, self._start + 1)
+        return self._start, self._start + self._duration
 
     @property
     def input_state(self):
@@ -156,7 +152,8 @@ class WaveformView(WaveScene, ActionView):
 
     def _reset(self):
         self._input.close()
-        self._window = self._playing = self._cursor = self._drag = self._file_end = None
+        self._window = self._playing = self._cursor = self._drag = None
+        self._duration = self._requested_duration
         self._clock_map = None
         self._offline = False
         self._status = "waiting"
@@ -183,6 +180,7 @@ class WaveformView(WaveScene, ActionView):
         self._window, self._series = data, series
         if data is not None:
             self._start = data.start_ns
+            self._duration = self._bounded_duration(self._requested_duration)
             self._status = "file"
             index = defaultdict(list)
             for i, event in enumerate(data.annotations):
@@ -338,12 +336,37 @@ class WaveformView(WaveScene, ActionView):
     def set_window(self, seconds):
         if not isfinite(seconds) or not .001 <= seconds <= 86400:
             raise ValueError("window")
-        self._duration = round(seconds * SECOND)
+        self._set_duration(round(seconds * SECOND))
+
+    def _bounded_duration(self, duration):
+        # 历史文件有确切的半开区间。实时缓冲刚接入或被覆盖时仍保留宿主指定的窗宽。
+        if self._window is not None and self._input.ring is None:
+            return min(duration, self._window.end_ns - self._window.start_ns)
+        return duration
+
+    def _set_duration(self, requested, anchor=0.):
+        duration = self._bounded_duration(requested)
+        start = self._start + round((self._duration - duration) * anchor)
+        self._requested_duration = requested
+        self._duration = duration
         if self._watch == "live":
             self._take()
-        elif self._window:
-            self._start = self._clamped(self._start)
+        elif self._window is not None:
+            self._start = self._clamped(start)
+            if self._playing is not None:
+                self._playing = self._clock(), self._start + duration
         self._changed()
+
+    def _zoom_floor(self):
+        return 1_000_000
+
+    def _zoom(self, factor, anchor=0.):
+        minimum = min(self._duration, self._zoom_floor())
+        duration = self._bounded_duration(min(86400 * SECOND, max(minimum, round(self._duration * factor))))
+        if duration == self._duration:
+            return False
+        self._set_duration(duration, anchor)
+        return True
 
     def _clamped(self, stamp):
         return max(self._window.start_ns, min(stamp, self._window.end_ns - self._duration))

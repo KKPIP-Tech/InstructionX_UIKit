@@ -152,6 +152,7 @@ class WaveScene:
     def _begin(self):
         self._buttons.clear()
         self._plots.clear()
+        self._plotted_range = self.visible_range
         self._event_hits.clear()
         self._overview = self._track = None
 
@@ -488,14 +489,19 @@ class WaveScene:
         elif event.key() in (Qt.Key_Left, Qt.Key_Right):
             self.seek(self._start + self._duration//10 * (1 if event.key() == Qt.Key_Right else -1))
         elif event.key() in (Qt.Key_Plus, Qt.Key_Minus, Qt.Key_Equal):
-            self.set_window(min(86400., max(.001, self._duration/SECOND *
-                                             (2. if event.key() == Qt.Key_Minus else .5))))
+            self._zoom(2. if event.key() == Qt.Key_Minus else .5)
         else:
             super().keyPressEvent(event)
 
     def wheelEvent(self, event):
-        if self._window is None or not self._lane_at(event.position()):
+        lane = self._lane_at(event.position())
+        steps = event.angleDelta().y()/120 or event.pixelDelta().y()/100
+        if self._window is None or lane is None or not steps:
             return super().wheelEvent(event)
-        self.set_window(min(86400., max(.001, self._duration/SECOND *
-                                         (.8 if event.angleDelta().y() > 0 else 1.25))))
-        event.accept()
+        # 同一绘制帧可能收到多次滚动。按该帧分栏求出指针在整个时窗内的相对位置。
+        a, b = self._plotted_range
+        anchor = (lane.stamp(event.position().x()) - a) / (b-a)
+        if self._zoom(.8 ** max(-96., min(96., steps)), max(0., min(1., anchor))):
+            event.accept()
+        else:
+            event.ignore()
