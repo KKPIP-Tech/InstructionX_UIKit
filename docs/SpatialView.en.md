@@ -6,7 +6,9 @@ SpatialView embeds a native Qt 3D viewport in a QWidget application. It can comb
 
 ## Open the workbench
 
-Run `uv run --locked main.py` from the repository root and search for `SpatialView`. Save [downloaded assets](../THIRD-PARTY.md#spatial-demo) in `data/spatial/` and click **重新读取**. The first paged load creates a local cache there. The Demo opens without a network connection and displays an empty state if files are absent. The library contains no sample files or dataset readers.
+Run `uv run --locked main.py` at the repository root and search for `SpatialView`. Pick any scene in the [download and setup guide](DEMO-DATA.en.md#spatial). Save the stairs or robot ZIP in `data/spatial/` and museum models in `data/spatial/splats32k/`. Select the scene and click **重新读取** (Reload). The first paged map load creates a local cache. The Demo and tests work offline. Missing files leave the view empty. The library contains no sample files or dataset readers.
+
+To reproduce the [README gallery](screenshots/gallery_dark.png), use the [pinned list of 225 models and batch download command](DEMO-DATA.en.md#gallery). Two distinct model IDs are enough to try **展墙** (Gallery) and **查看全部** (Show all).
 
 | Mode | Try it | Interpretation |
 | --- | --- | --- |
