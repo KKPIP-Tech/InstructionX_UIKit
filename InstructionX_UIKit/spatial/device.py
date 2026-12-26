@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
 from .._instruments.drawing import ink
+from .._instruments.viewport import SurfaceUpdate
 from .render import snapshot
 
 Usage = QRhiBuffer.UsageFlag
@@ -341,7 +342,29 @@ class SpatialSurface(QRhiWidget):
         self.destroyed.connect(self.gaussians.release)
         self.renderFailed.connect(self._fail)
         self.failure = ""
+        self._sync = SurfaceUpdate(self)
         self.painted = self.record = None
+
+    @property
+    def _failed(self):
+        return bool(self.failure)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync.attach()
+
+    def hideEvent(self, event):
+        if (sync := getattr(self, "_sync", None)) is not None and isValid(sync):
+            sync.detach()
+        super().hideEvent(event)
+
+    def request_frame(self):
+        # 与时间轴等普通控件同窗时，在窗口合成前更新独立纹理。
+        # 保留普通控件的实际刷新范围，避免每次拖动都上传整个窗口。
+        if self.parentWidget().isWindow():
+            self.update()
+        else:
+            self._sync.request()
 
     def check_gaussian_status(self):
         gs = self.gaussians
@@ -358,6 +381,8 @@ class SpatialSurface(QRhiWidget):
             self.failed.emit(self.failure)
 
     def releaseResources(self):
+        self._sync.painted = self._sync.pending = None
+        self._sync.submitted = False
         self.state.release()
         self.gaussians.release()
         self.painted = self.record = None
@@ -447,6 +472,7 @@ class SpatialSurface(QRhiWidget):
             record.update(recorded_ns=monotonic_ns(), last_completed_gpu_ms=gpu_s*1000 if gpu_s > 0 else None)
             self.record = record
             self.painted = frame.version
+            self._sync.painted = (self.size(), self.devicePixelRatioF())
             self.state.frames += 1
         except Exception as exc:
             self._fail(f"{type(exc).__name__}: {exc}")
