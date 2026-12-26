@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""验证中英文 README 的入口、相对链接和可直接运行的组件示例。"""
+"""验证中英文 README、示例数据指南的入口与可直接运行的组件示例。"""
 
+import ast
 from functools import cache
 import os
 from pathlib import Path
@@ -31,6 +32,16 @@ def headings(path):
     return ids | set(re.findall(r'<a\s+(?:id|name)="([^"]+)"', text))
 
 
+def check_local_link(document, target):
+    """按所在文档解析相对路径和页内锚点。"""
+    path, _, anchor = unquote(target).partition("#")
+    destination = (document.parent / path).resolve() if path else document
+    assert destination.exists(), (document, path)
+    if anchor:
+        assert anchor in headings(destination), (document, target)
+    return path
+
+
 def check_links(name, text, counterpart, lang):
     """两种语言可有不同标题和本地化截图，指向的手册章节与共用图片须一致。"""
     targets = re.findall(r'(?:\]\(|(?:src|srcset|href)=")([^"\s)]+)', text)
@@ -44,16 +55,63 @@ def check_links(name, text, counterpart, lang):
             continue
         if target == counterpart:
             continue
-        path, _, anchor = unquote(target).partition("#")
-        destination = ROOT / (path or name)
-        assert destination.exists(), (name, path)
-        if anchor:
-            assert anchor in headings(destination), (name, target)
+        path = check_local_link(ROOT / name, target)
         if path == spatial_guide:
             shared.add(target.replace(spatial_guide, "docs/SpatialView.md"))
         elif path:
             shared.add(target.replace(f"switch_{lang}_", "switch_"))
     return shared
+
+
+def check_data_guides(readme_links):
+    """只检查下载说明与公开链接，无需联网、创建缓存或准备真实数据。"""
+    docs = ROOT / "docs"
+    source = ROOT / "demo/manual/examples/medical.py"
+    directories = {
+        node.value.rstrip("/") + "/"
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and re.fullmatch(r"data/medical/[\w./-]+", node.value)
+    }
+    assert directories
+    names = {t.name for t in groups()["medical"].topics if t.key != "medical_sources"}
+    manifest = "samples/spatial-gallery-225.txt"
+    urls = (docs / manifest).read_text(encoding="ascii").splitlines()
+    assert len(urls) == len(set(urls)) == 225
+    base = "https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/"
+    revision = urls[0].removeprefix(base).split("/")[0]
+    assert re.fullmatch("[0-9a-f]{40}", revision)
+    assert revision in (ROOT / "THIRD-PARTY.md").read_text(encoding="utf-8")
+    prefix = re.escape(f"{base}{revision}/splats32k/")
+    assert all(re.fullmatch(prefix + r"[0-9]+\.ply", url) for url in urls)
+    examples = {f"{base}{revision}/splats32k/{key}.ply" for key in ("22860", "200")}
+    assert examples <= set(urls) and examples <= readme_links
+
+    guides = []
+    for name in ("DEMO-DATA.md", "DEMO-DATA.en.md"):
+        assert "docs/" + name in readme_links
+        path = docs / name
+        text = path.read_text(encoding="utf-8")
+        targets = set(re.findall(r"\]\(([^)]+)\)", text))
+        external = {target for target in targets if target.startswith("https://")}
+        for target in targets - external:
+            check_local_link(path, target)
+        assert manifest in targets and examples <= external
+        for token in names | directories | {"data/spatial/splats32k/"}:
+            assert f"`{token}`" in text, (name, token)
+        commands = re.findall(r"^```(powershell|python)\n(.+?)^```$", text, re.M | re.S)
+        assert any("@docs/" + manifest in body and "data/spatial/splats32k" in body
+                   for language, body in commands if language == "powershell")
+        assert any(language == "python" for language, _ in commands)
+        for language, body in commands:
+            if language == "python":
+                compile(body, name, "exec")
+            for dest, url in re.findall(r'--output "([^"]+)" "(https://[^"]+)"', body):
+                assert url in external and url in readme_links, (name, url)
+                assert dest.rsplit("/", 1)[0] + "/" in directories, (name, dest)
+        guides.append((external, commands))
+    assert guides[0] == guides[1], "中英文数据下载入口或操作命令不一致"
+    print(f"[通过] 双语示例数据指南覆盖 {len(names)} 个医疗组件和 {len(urls)} 件展墙链接")
 
 
 def check_spatial_credits(name, text, title, museum):
@@ -115,6 +173,7 @@ def main():
     links_zh = check_links("README.md", zh, "README.en.md", "zh")
     links_en = check_links("README.en.md", en, "README.md", "en")
     assert links_zh == links_en, links_zh ^ links_en
+    check_data_guides(links_zh)
     check_spatial_credits("README.md", zh, "致谢与第三方", "大都会艺术博物馆")
     check_spatial_credits("README.en.md", en, "Acknowledgements", "The Metropolitan Museum of Art")
     print("[通过] 双语致谢中的点云、机器人、馆藏照片和三维重建来源")
