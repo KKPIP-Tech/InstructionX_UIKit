@@ -27,6 +27,7 @@ from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose
 from tests.perf.spatial_capture import Recorder, device, environment, observe
 from tests.perf.spatial_control import Control
+from tests.perf.spatial_faults import Faults
 from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
 from tests.perf.spatial_inputs import COUNTS, Inputs
 from tests.perf.spatial_pages import Reader, page_camera
@@ -35,7 +36,7 @@ from tests.perf.spatial_host import Simulation, Workbench, click
 from tests.perf.spatial_stream import Stream, dynamic_scene, scan_ring
 
 
-SCENES = ("S1", "L1", "S2", "S3", "S4", "R1", "L2-near", "L2-cross", *GAUSSIANS,
+SCENES = ("S1", "L1", "S2", "S3", "S4", "R1", "F1", "L2-near", "L2-cross", *GAUSSIANS,
           *("R1+"+g for g in GAUSSIANS))
 
 
@@ -97,7 +98,7 @@ class Scene:
             self.source_blocks, self.digest = (), self.reader.files.meta["sha256"]
         else:
             self.source_blocks, self.digest = source.static()
-        self.dynamic = case in {"S2", "S3", "S4", "R1"} or case.startswith("R1+")
+        self.dynamic = case in {"S2", "S3", "S4", "R1", "F1"} or case.startswith("R1+")
         self.cloud_hash = None
         if source.gs:
             self.view.set_gaussian_policy(GaussianPolicy(record_limit=(32 if case.endswith("G1") else 64) << 20))
@@ -110,6 +111,7 @@ class Scene:
         else:
             self.scene = SpatialScene(self.meta, revision=1, clouds=self.source_blocks)
         self.view.set_scene(self.scene)
+        self.faults = Faults(self) if case == "F1" else None
         self.simulation = Simulation(self.view) if case.startswith("R1") else None
         if self.host:
             self.host.step(0)
@@ -180,7 +182,9 @@ class Scene:
         self.last = None
         self.serial = 0
         self.start_uploads = self.view.diagnostics()["uploaded_bytes"]
-        if self.dynamic:
+        if self.faults:
+            self.faults.launch(start, stop)
+        elif self.dynamic:
             self.stream = Stream(self.view.open_inbox(), self.scene, self.scans, start, stop)
             self.view.event_received.connect(self.stream.receive)
             self.connected = True
@@ -197,6 +201,8 @@ class Scene:
         t = t*(60/duration if duration < 60 and t >= 0 else 1)
         camera = trace_camera(self.home, self.case, t)
         self.view.set_camera(camera)
+        if self.faults:
+            self.faults.step((stamp-self.start_ns)/NS)
         if self.host:
             self.host.step((stamp-self.start_ns)/NS)
         if self.simulation:
@@ -205,7 +211,7 @@ class Scene:
         revision = self.view._camera_revision
         self.inputs.append(dict(input_ns=stamp, camera_revision=revision, scope=self.view.scene.scope, seconds=t))
         self.cameras[revision] = camera
-        if 30 <= t < 60 and self.case != "L1" and not self.reader:
+        if 30 <= t < 60 and self.case != "L1" and not self.reader and not self.faults:
             self.interact(t)
         # 覆盖窗口暂时停绘后的恢复，用超时重试而非连续产生积压输入。
         self.timer.start(250)
@@ -297,7 +303,10 @@ class Scene:
             info["viewport"] = self.device["target_pixels"]
             if not all(info["panels"].values()):
                 errors.append("工作台没有同时显示全部面板")
-        if self.stream:
+        if self.faults:
+            info["faults"] = self.faults.summary(folder)
+            errors.extend(info["faults"]["issues"])
+        elif self.stream:
             info["producer"] = self.stream.summary(folder)
             errors.extend(info["producer"]["issues"])
             if observed:
@@ -308,7 +317,7 @@ class Scene:
                     errors.append("实例或三角面峰值不足")
                 if any(r["resync"] for r in observed) or observed[-1]["rejected"] != observed[0]["rejected"]:
                     errors.append("正常轮出现重同步或遥测拒收")
-        if not self.reader and self.case != "L1" and (not all(x["success"] for x in self.actions)
+        if not self.faults and not self.reader and self.case != "L1" and (not all(x["success"] for x in self.actions)
                                   or {x["kind"] for x in self.actions} != {"pick", "measure"}):
             errors.append("拾取或测量操作覆盖不足")
         if fixed and first_upload != last_upload:
@@ -328,6 +337,9 @@ class Scene:
         data, tail, stats = new_content(rows, shown, start, stop)
         table(folder/"display_joined.csv", data)
         info["display"] = stats
+        if self.faults:
+            info["fault_display"] = self.faults.displayed(folder, data)
+            errors.extend(info["fault_display"]["issues"])
         if self.reader:
             info["paging"] = self.reader.report(folder, data, start, stop)
             errors.extend(info["paging"]["issues"])
@@ -360,16 +372,17 @@ class Scene:
             for name, lo, hi in (("pose", 50, 80), ("scan", 150, 200)):
                 age = age_stats(data, start, stop, name+"_ns", hi)
                 freshness[name] = info[name] = age
-                if (age["unavailable_ms"] or age.get("p95_ms", float("inf")) > lo
+                if not self.faults and (age["unavailable_ms"] or age.get("p95_ms", float("inf")) > lo
                         or age.get("p99_ms", float("inf")) > hi):
                     errors.append(f"{name} 实显年龄或可用性未满足目标")
-        if (response["outcomes"].get("unseen") or response.get("p95_ms", float("inf")) > 33.33
+        if not self.faults and (response["outcomes"].get("unseen") or response.get("p95_ms", float("inf")) > 33.33
                 or response.get("p99_ms", float("inf")) > 50):
             errors.append("本地交互反馈未满足目标")
         save(folder/"freshness.json", freshness)
         info["camera_trace_hash"] = trace_hash(self.home, self.case)
         info["measured_trace_hash"] = sha256((folder/"inputs.csv").read_bytes()).hexdigest()
-        info["eligible"] = bool(not env['patch_digest'] and self.args.seconds >= 60 and self.args.warmup >= 5
+        info["fault_ok"] = bool(self.faults and not errors)
+        info["eligible"] = bool(not self.faults and not env['patch_digest'] and self.args.seconds >= 60 and self.args.warmup >= 5
                                 and self.source.count == COUNTS[self.source.case] and self.case != "S4")
         info["rate_ok"] = (stats["fps"] >= 60 and stats["intervals"].get("p95_ms", float("inf")) <= 16.67
                            and stats["intervals"].get("p99_ms", float("inf")) <= 33.33)
@@ -398,6 +411,8 @@ def main():
     args = parser.parse_args()
     if args.seconds <= 0 or args.rounds <= 0 or args.warmup < 0:
         parser.error("测量时长、预热或轮数无效")
+    if "F1" in args.scene and args.seconds < 12:
+        parser.error("故障轮至少需 12 秒")
     app = Recorder.instance() or Recorder([])
     if app.platformName() in {"offscreen", "minimal"}:
         raise RuntimeError("必须使用真实桌面")
@@ -407,7 +422,7 @@ def main():
     failures = []
     with checked_callbacks():
         for case in args.scene:
-            workload = "L2" if case.startswith("L2-") else "S1" if case in {"S2", "S3", "S4", "R1"} else case
+            workload = "L2" if case.startswith("L2-") else "S1" if case in {"S2", "S3", "S4", "R1", "F1"} else case
             source = Inputs(workload.removeprefix("R1+"), limit=args.limit)
             screen = screen4k(app)
             env = environment(app, args.theme, screen, source)
@@ -419,7 +434,7 @@ def main():
                     result = load.run(folder, env)
                     print(f"[完成] {result.get('display')} "
                           f"最长事件 {result['max_event_ms']:.2f} ms，问题 {result['issues'][:6]}", flush=True)
-                    if not result["passed"] and not result.get("workbench_ok"):
+                    if not result["passed"] and not result.get("workbench_ok") and not result.get("fault_ok"):
                         failures.append(folder.name)
             finally:
                 load.close()

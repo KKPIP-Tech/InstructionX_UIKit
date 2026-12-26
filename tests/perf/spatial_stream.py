@@ -78,7 +78,8 @@ class Stream(Thread):
             stamp = self.start_ns+tick*RATE
             if stamp >= self.stop_ns:
                 break
-            delay = stamp-now()
+            backlog = 250*MS if self.fault and 100 <= tick < 200 else 0
+            delay = stamp+backlog-now()
             # Windows 普通事件等待可能按系统粗时钟量化。仅对当前线程使用 Python 高精度睡眠。
             if delay > 0:
                 sleep(delay/NS)
@@ -86,7 +87,9 @@ class Stream(Thread):
                 break
             t = tick*.01
             entry = dict(tick=tick, sample_ns=stamp, source_start_ns=now())
-            if self.fault and 4 <= t < 4.5:
+            if backlog:
+                entry["delay_ns"] = backlog
+            if self.fault and 400 <= tick < 450:
                 self.log.append(dict(entry, drop="loss"))
                 tick += 1
                 continue
@@ -96,7 +99,7 @@ class Stream(Thread):
                 scan = self.scans[(tick//10) % len(self.scans)]
                 entry["scan"] = len(scan.xyz)
             meta = replace(scene.meta, sequence=tick-first+1, received_at=now()/NS)
-            if tick % 20 == 0:
+            if tick % 20 == 0 and not backlog:
                 delta += 1
                 patch = replace(block, revision=self.revision+1, xyz=block.xyz+(0., 0., .04*sin(.3*delta)))
                 msg = SceneDelta(self.revision, self.revision+1, stamp, meta, epoch=scene.epoch,
@@ -141,10 +144,10 @@ class Stream(Thread):
             faults.append(self.problem)
         if not correct:
             faults.append("告警丢失、重复或次序异常")
-        if not self.fault and any(not entry.get("published") for entry in items):
+        if any(not entry.get("published") and not entry.get("drop") for entry in items):
             faults.append("遥测发布失败")
         expected = (self.stop_ns-self.start_ns+RATE-1)//RATE
-        if not self.fault and len(poses) != expected:
+        if len(poses)+sum(bool(i.get("drop")) for i in items) != expected:
             faults.append("动态负载未覆盖全部输入时刻")
         stats = self.inbox.status()
         return dict(poses=len(poses), scans=sum(bool(i.get("scan")) for i in items),
