@@ -5489,6 +5489,8 @@ model.set_document(token, events)
 
 `set_document(row)` 或 `set_document(rows)` 安装同来源记录，`apply_row(row)` 按行键和版本替换。`location(key)` 返回命中段键和未声明开闭的端点。缺少区间或单位不匹配时不显示可用标尺。`set_heading` 配置标题与图例，`set_texts` 可替换所有界面标题。滚轮滚动，方向键或 `select_marker(key)` 定位并发送 `marker_activated`。Demo 的原文与动态几何示意分离。
 
+`set_columns(3)` 最多并排三列，空间不足时自动减少列数。多列模式上方保留行名、原值和单位，下方显示区间与位置。原值连同单位放不下时显示缺值占位，点击后从 `marker_activated` 事件读取完整值。左右键依次选择，上下键在同列切换。`set_columns(1)` 恢复默认单列和说明文字。
+
 #### 床位状态单元 BedTile
 
 用 `set_document(event)` 安装每个稳定位置的完整 `DisplayEvent`。宿主提供位置键、`room` 区域、`label` 编号、`suffix` 后缀、`device` 设备标识，以及相互独立的 `occupancy` 和 `link` 字段。两者均接收 `text`、可选 Iconoir 图标名 `icon`、可选语义色名 `tone`（`plain muted accent notice critical teal`）。未提供占用时只显示未知。组件不关联设备、不调度或修改占用。
