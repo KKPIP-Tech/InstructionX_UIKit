@@ -27,7 +27,7 @@ class _DialPainter:
         self.lines = False
         ctx.setLineCap(Canvas.LineCap.Round)
         ctx.setLineJoin(Canvas.LineJoin.Round)
-        ctx.setRenderHint(Canvas.RenderHint.Antialiasing)
+        ctx.setAntialias(1.0)
         ctx.setTextWrapMode(Canvas.WrapMode.NoWrap)
         self.cache = window_labels(viewport, ctx)
 
@@ -200,7 +200,8 @@ class _DialPainter:
         self._stroke()
 
     def setRenderHints(self, hints):
-        self.ctx.setRenderHint(Canvas.RenderHint.Antialiasing, bool(hints & QPainter.Antialiasing))
+        self.flush()
+        self.ctx.setAntialias(1.0 if hints & QPainter.Antialiasing else 0.0)
 
     def setOpacity(self, value):
         self.flush()

@@ -1,0 +1,57 @@
+#version 450
+// 每个工作组排序同一区块内的 256 条记录。过长区块分配多个组，由后续遍次归并。
+layout(local_size_x=128) in;
+layout(std140, binding=0) uniform Limits { uvec4 caps; } scene;
+layout(std430, binding=1) readonly buffer Ellipses { vec4 e[]; };
+layout(std430, binding=2) readonly buffer Offsets { uint offsets[]; };
+layout(std430, binding=3) readonly buffer Order { uint indices[]; };
+layout(std430, binding=4) writeonly buffer Scratch { uint temp[]; };
+layout(std430, binding=5) readonly buffer Stats { uint stats[]; };
+shared float depths[256];
+shared uint ids[256];
+
+void main() {
+    uint group = gl_WorkGroupID.x + gl_WorkGroupID.y*256u;
+    // 每块起点为 tile + floor(offset/256)，保证相邻区块不会共享工作组。
+    uint lo = 0u;
+    uint hi = scene.caps.x;
+    while (lo+1u < hi) {
+        uint mid = (lo+hi)/2u;
+        if (mid+offsets[mid]/256u <= group) lo = mid;
+        else hi = mid;
+    }
+    uint start = offsets[lo];
+    uint base = start+(group-lo-start/256u)*256u;
+    uint last = offsets[lo+1u];
+    uint count = stats[3] == 0u && base<last ? min(256u, last-base) : 0u;
+    uint id = gl_LocalInvocationID.x;
+    for (uint i=id; i<256u; i+=128u) {
+        uint row = 0xffffffffu;
+        float z = 2.0;
+        if (i<count) {
+            row = indices[base+i];
+            z = e[3u*row].z;
+        }
+        ids[i] = row;
+        depths[i] = z;
+    }
+    barrier();
+    // 每一对位置由一个线程同时读写，所有线程经过相同的屏障。
+    for (uint size=2u; size<=256u; size*=2u) {
+        for (uint gap=size/2u; gap>0u; gap/=2u) {
+            uint i = id+(id & ~(gap-1u));
+            uint j = i+gap;
+            float a = depths[i], b = depths[j];
+            uint x = ids[i], y = ids[j];
+            bool swapPair = (a>b || (a==b && x>y)) != ((i & size)!=0u);
+            if (swapPair) {
+                ids[i] = y;
+                ids[j] = x;
+                depths[i] = b;
+                depths[j] = a;
+            }
+            barrier();
+        }
+    }
+    for (uint i=id; i<count; i+=128u) temp[base+i] = ids[i];
+}

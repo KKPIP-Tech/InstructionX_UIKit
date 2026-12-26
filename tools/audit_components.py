@@ -244,6 +244,8 @@ def main() -> int:
     all_issues = []
     checked = 0
     for mod in targets:
+        if mod == "medical":
+            continue
         try:
             m = importlib.import_module(f"InstructionX_UIKit.components.{mod}")
         except Exception as exc:
@@ -281,6 +283,36 @@ def main() -> int:
                 w.hide()
                 w.deleteLater()
                 app.processEvents()
+
+    if not args.only or "medical" in targets:
+        from tools.medical_factories import ENTRIES, build
+        successes, failures = [], []
+        for key, (name, _, _) in ENTRIES.items():
+            where = f"medical.{key}.{name}"
+            w = None
+            try:
+                w, unit = build(key)
+                if not isinstance(w, QWidget) or type(unit).__name__ != name:
+                    raise TypeError("返回实例与登记类型不符")
+                w.resize(960, 540)
+                w.show()
+                pump(app, 75)
+                issues = audit_widget(w, where)
+                all_issues.extend(issues)
+                (failures if issues else successes).append(key)
+                checked += 1
+            except Exception as exc:
+                failures.append(key)
+                all_issues.append(Issue("AUDIT", where, f"{type(exc).__name__}: {exc}"))
+            finally:
+                if w is not None:
+                    w.close()
+                    w.deleteLater()
+                    app.processEvents()
+        print(f"医疗单元预期 {len(ENTRIES)}，成功 {len(successes)}，跳过 0，失败 {len(failures)}")
+        print("医疗单元成功项", *successes)
+        if failures:
+            print("医疗单元失败项", *failures)
 
     # 汇总
     by_kind = {}

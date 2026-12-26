@@ -17,6 +17,11 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Iterator, Sequence
 
+if __package__:
+    from .check_qt_lock import verify_environment
+else:
+    from check_qt_lock import verify_environment
+
 
 @dataclass(frozen=True)
 class TestResult:
@@ -64,6 +69,8 @@ def run_test_wall(
     if not tests:
         raise RuntimeError(f"没有发现测试脚本: {root / 'tests' / pattern}")
 
+    # 每个子进程复用当前解释器。版本不符时先终止，避免产生无效测试记录。
+    print(f"[环境] {verify_environment()}", file=sys.stderr, flush=True)
     environment = os.environ.copy()
     # 与下方的 UTF-8 解码保持一致，避免 Windows 子进程按系统代码页写出中文。
     environment["PYTHONIOENCODING"] = "utf-8"

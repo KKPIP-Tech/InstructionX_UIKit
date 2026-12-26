@@ -9,7 +9,7 @@ import re
 from PySide6.QtCore import Signal
 
 import InstructionX_UIKit as kit
-from InstructionX_UIKit import components, layouts
+from InstructionX_UIKit import components, layouts, spatial
 from InstructionX_UIKit import anim, blueprint, charts, code_editor
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
@@ -52,6 +52,7 @@ _SUPPORT = {
     "hero_section": (layouts.HeroSection, layouts.create_hero_section, layouts.HeroIllustration),
     "media_left_right": (layouts.MediaLeftRight, layouts.create_media_left_right, layouts.MediaSection),
     "line_primitive": (LinePrimitiveView,),
+    "spatial_view": (components.SpatialView, *(getattr(spatial, name) for name in spatial.__all__)),
     "blueprint": (
         blueprint.BlueprintCanvas, blueprint.BlueprintGraph, blueprint.BlueprintNode,
         blueprint.BlueprintGroup, blueprint.Pin, blueprint.PinDirection, blueprint.Edge,
@@ -125,6 +126,89 @@ def targets(key):
     if key in _SUPPORT:
         return _SUPPORT[key]
     topic = topics()[key]
+    if topic.group == "medical":
+        from InstructionX_UIKit import medical
+        if key == "medical_caliper":
+            return medical.SignalCaliperLayer, medical.WaveformView, medical.EcgView
+        if key == "medical_elements":
+            return medical.DicomElementView, medical.FieldTree
+        if key == "medical_series":
+            return medical.SeriesStrip, medical.SeriesEntry,
+        if key == "medical_image":
+            return (medical.ImageViewport, medical.FrameRef, medical.Geometry,
+                    medical.PresentationState, medical.DisplayGraphic, medical.read_gsps)
+        if key == "medical_orientation":
+            return medical.OrientationLayer, medical.ImageViewport,
+        if key == "medical_window_level":
+            return medical.WindowLevelEditor, medical.ImageViewport,
+        if key == "medical_annotations":
+            return medical.AnnotationLayer, medical.Annotation, medical.ImageViewport
+        if key == "medical_mpr":
+            return medical.MprView, medical.Volume,
+        if key == "medical_crosshair":
+            return medical.CrosshairLayer, medical.ViewLink, medical.MprView
+        if key == "medical_volume":
+            return medical.VolumeView, medical.Volume,
+        if key == "medical_mesh":
+            return medical.MeshView, medical.Mesh, medical.MeshPatch, medical.EncapsulatedModel
+        if key == "medical_surface_measure":
+            return medical.SurfaceMeasureLayer, medical.MeshView, medical.Annotation
+        if key == "medical_odontogram":
+            return medical.Odontogram, medical.DocumentRef
+        if key == "medical_patient_banner":
+            return medical.PatientBanner, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_call_tile":
+            return medical.CallTile, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_frame_navigator":
+            return (medical.FrameNavigator, medical.FramePoint, medical.DocumentRef, medical.VideoTrack,
+                    medical.VideoFrameReader, medical.open_video, medical.open_dicom_video)
+        if key == "medical_dimension_selector":
+            return medical.DimensionSelector, medical.DimensionIndex, medical.DimensionAxis
+        if key == "medical_transfer_function":
+            return medical.TransferFunctionEditor, medical.TransferCurve
+        if key == "medical_fusion":
+            return medical.FusionLayer, medical.SpatialMapping
+        if key == "medical_segmentation":
+            return medical.SegmentationLayer, medical.Segmentation, medical.Segment, medical.MaskPatch, medical.MaskEdits
+        if key == "medical_landmarks":
+            return medical.LandmarkLayer, medical.LandmarkReview, medical.LandmarkPair, medical.SpatialMapping, medical.RigidRegistration
+        if key == "medical_report":
+            return medical.MeasurementReportView, medical.MeasurementReport, medical.ReportItem, medical.ReportCode, medical.ReportTarget, medical.ReportReferences, medical.ReportLocation, medical.read_sr
+        if key == "medical_dental_grid":
+            return medical.DentalFilmGrid, medical.DentalFilm, medical.Projection, medical.read_projection, medical.projection_info
+        if key == "medical_electrodes":
+            return medical.ElectrodeMap, medical.Electrode, medical.DisplayEvent, medical.DocumentRef, medical.SourceToken
+        if key == "medical_metric":
+            return medical.MetricTile, medical.DisplayEvent, medical.DocumentRef, medical.SourceToken
+        if key == "medical_clinical_edit":
+            return (medical.ClinicalValueEdit,)
+        if key == "medical_results":
+            return medical.ResultCellDelegate, medical.ResultTableModel, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_reference_band":
+            return medical.ReferenceBand, medical.BandRow, medical.ReferenceInterval, medical.DocumentRef
+        if key == "medical_bed":
+            return medical.BedTile, medical.DisplayEvent, medical.DocumentRef
+        if key == "medical_web_parts":
+            return medical.DicomWebPartsView, medical.DicomPart, medical.DocumentRef
+        if key == "medical_hl7":
+            return medical.Hl7MessageView, medical.Hl7Message, medical.Hl7Field, medical.DocumentRef
+        if key == "medical_fhir":
+            return medical.FhirResourceView, medical.FhirDocument, medical.FhirResource, medical.FhirLink
+        if key == "medical_wst":
+            return medical.Wst846MessageView, medical.WstDocument, medical.WstTemplate, medical.WstCatalog
+        if key == "medical_vendor":
+            return medical.VendorFieldView, medical.VendorField, medical.VendorRule, medical.VendorDocument, medical.VendorDictionary, medical.VendorIdentity, medical.AcquisitionInspection, medical.inspect_acquisition
+        if key == "medical_curved":
+            return medical.CurvedReformatView, medical.ArchPath, medical.Volume
+        if key == "medical_periodontal":
+            return medical.PeriodontalChart, medical.DocumentRef, medical.ClinicalValueEdit
+        if key == "medical_body_site":
+            return medical.BodySiteMap, medical.BodyRegion, medical.BodyMarker, medical.DocumentRef
+        if key == "medical_sources":
+            return medical.EcgView, components.ComboBox, components.SegmentedControl, components.Button
+        if key in {"medical_ecg", "medical_waveform"}:
+            return (getattr(medical, topic.name), medical.Channel, medical.SignalBlock, medical.SignalWindow, medical.SignalEvent)
+        return (getattr(medical, topic.name),)
     if topic.group == "flight_instruments":
         from ..instruments.catalog import supporting_types
         from ..instruments.overlays import types_for
@@ -140,7 +224,11 @@ def targets(key):
 def import_line(key: str, owner: str) -> str:
     """优先从所属子包的公开入口导入，并确认同名对象的身份。"""
     target = next(obj for obj in targets(key) if obj.__name__ == owner)
-    for module in (components, layouts, charts, blueprint, code_editor, anim, kit):
+    if target.__module__.startswith("InstructionX_UIKit.medical."):
+        return f"from InstructionX_UIKit.medical import {owner}"
+    if key == "spatial_view" and getattr(spatial, owner, None) is target:
+        return f"from InstructionX_UIKit.spatial import {owner}"
+    for module in (components, layouts, spatial, charts, blueprint, code_editor, anim, kit):
         if getattr(module, owner, None) is target:
             return f"from {module.__name__} import {owner}"
     return f"from {target.__module__} import {owner}"

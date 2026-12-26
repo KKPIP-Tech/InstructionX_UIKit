@@ -165,7 +165,8 @@ class CanvasLabelCache(QObject):
 
 def window_labels(viewport, painter):
     """同一顶层窗口内的直接 Canvas 视口共用一份有界缓存。"""
-    owner = viewport.window()
+    # 独立画笔的纹理句柄只在本视口有效，不能置换同窗的共享画笔缓存。
+    owner = viewport if getattr(viewport, "_own_label_cache", False) else viewport.window()
     cache = getattr(owner, "_uikit_chart_labels", None)
     if cache is None:
         cache = owner._uikit_chart_labels = CanvasLabelCache(owner)

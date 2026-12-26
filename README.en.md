@@ -8,7 +8,7 @@
 
 **InstructionX UIKit** is a PySide6 toolkit for building desktop apps on Windows, macOS and Linux. Add a single control to an existing Qt window or build a workspace with dockable panels, live charts and a node editor.
 
-Explore **196 QWidget components**, **13 responsive layouts** and **52 animation presets**. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
+Explore **197 QWidget components**, **13 responsive layouts** and **52 animation presets**. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
 
 <p align="center">
   <a href="#quick-start">Start</a> · <a href="#first-widget">Example</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a>
@@ -16,7 +16,7 @@ Explore **196 QWidget components**, **13 responsive layouts** and **52 animation
 
 ## Quick start
 
-Use **Python 3.14+** and **PySide6 6.11.1+**. With Git and uv installed, run the following commands to open the interactive guide. The `uniform_style` branch contains the preview shown here.
+Use **Python 3.14+** and **PySide6 6.12.0**. With Git and uv installed, run the following commands to open the interactive guide. The `uniform_style` branch contains the preview shown here.
 
 ```bash
 git clone -b uniform_style https://github.com/KKPIP-Tech/InstructionX_UIKit.git
@@ -27,7 +27,7 @@ uv run --locked main.py
 <details>
 <summary>Using pip or an existing environment</summary>
 
-CI uses the versions in `uv.lock`. Use `uv run --locked` above to reproduce that environment. The pip commands below use the ranges in `requirements.txt` and may install a newer PySide6 release. Activate a Python 3.14+ virtual environment first.
+CI uses the versions in `uv.lock`. Use `uv run --locked` above to reproduce that environment. The pip commands below use `requirements.txt`, which pins PySide6 and Addons to the same release and allows compatible versions of the other dependencies. Activate a Python 3.14+ virtual environment first.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -38,7 +38,7 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **234 topics in 16 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
+The guide covers **275 topics in 17 categories**. Search for `EXP` to find the two experimental categories and [SpatialView (EXP)](docs/SpatialView.en.md) under Advanced Components. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
@@ -131,7 +131,8 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Data and editors
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
-- **[Flight and marine instruments](docs/USAGE.md#44-飞行与航行仪表)** · Switch between live flight, marine, radar and sonar previews on the category page. Search for `B01` or `B02` to pause the simulation and compare the six-pack with the primary flight display at the same instant. Choose **完整脚本** (full script) to copy a standalone example with the same live inputs. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
+- **[Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表)** · Switch between live flight, marine, radar and sonar previews on the category page. Search for `B01` or `B02` to pause the simulation and compare the six-pack with the primary flight display at the same instant. Choose **完整脚本** (full script) to copy a standalone example with the same live inputs. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
+- **[Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo)** · Search for `VolumeView` for the whole-body shark CT or `PTB-XL` for ECG leads and time ranges. Download the original files for offline previews. The repository includes no medical data.
 - **[Charts](docs/USAGE.md#71-快速上手)** · Explore 27 examples covering 21 series types. Configure the chart with `set_option` and use [`chart.stream()`](docs/USAGE.md#83-实时数据接入) for continuous input.
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).
@@ -140,7 +141,7 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 
 Make sure the parent directory of [`InstructionX_UIKit/`](InstructionX_UIKit/) is on Python’s import path. In an existing app, reuse its `QApplication` and event loop. Call `ThemeManager.instance().apply(app)` once before creating widgets.
 
-Pass in your own data and connect signals to your application. For example, `AttachmentComposer` emits `files_received` when a user drops files. Your application validates the paths, creates previews and handles uploads. The [demo](demo/) owns all sample data and workflows.
+Pass in your own data and connect signals to your application. For example, `AttachmentComposer` emits `files_received` when a user drops files. Your application validates the paths, creates previews and handles uploads. The [demo](demo/) supplies the inputs and handles example workflows.
 
 Standard controls use Qt Widgets, QSS and QPainter. Charts and blueprints default to `QCanvasPainterWidget` and QRhi in desktop windows. Qt selects the graphics API. WebEngine is confined to Mermaid diagrams in Markdown.
 
@@ -166,9 +167,21 @@ If you installed the dependencies with pip, run `python tests/test_core.py` inst
 
 ## License
 
-InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). See [THIRD-PARTY.md](THIRD-PARTY.md) for the terms and sources of bundled code, fonts and icons.
+InstructionX UIKit is licensed under the [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). See [THIRD-PARTY.md](THIRD-PARTY.md) for the sources and licenses of third-party code, fonts, icons and optional demo assets.
 
 ## Acknowledgements
+
+We thank the following contributors for the public datasets and models used in the **SpatialView (EXP)** examples.
+
+| Example | Data and model credits | License |
+|---|---|---|
+| Point clouds and measured scanner poses | The `stairs` sequence from the [ETH Zurich point cloud registration dataset](https://www.research-collection.ethz.ch/items/100a8c95-7d38-4e80-a3ce-0e211153a22b) by François Pomerleau, Ming Liu, Francis Colas and Roland Y. Siegwart | CC BY 4.0 |
+| Digital twin | ROBOTIS provides robot descriptions and 3D meshes for Burger and Waffle Pi in [TurtleBot3 Description](https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/turtlebot3_description/package.xml) | Apache 2.0 |
+| 3D Gaussian gallery | [The Met in 3D](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md) by cfahlgren1 reconstructs each object from a single photograph made available through [The Metropolitan Museum of Art’s Open Access program](https://www.metmuseum.org/hubs/open-access) | CC0 1.0 |
+
+The demo reads these optional files locally. They are distributed separately from the repository and the UIKit package. See [downloads, versions and usage notes](THIRD-PARTY.md#spatial-demo).
+
+ECG and imaging examples use PTB-XL v1.0.3 on PhysioNet, and a whole-body shark CT and ImSURE Anisotropic Phantom v1 on Figshare. The dental examples use original jaw scans and the DenPAR per-image tooth table on Zenodo. The MRI examples use OpenNeuro ds007418 v1.0.5 for 0.5 mm four-echo volumes and ds006926 v1.0.0 for resting-state time series. The axial video comes from the 7 T ex vivo brain study by Edlow et al. on Dryad. HIS previews use MIMIC-IV Demo 2.2 on PhysioNet. See the [papers, dataset citations and CC0, CC BY 4.0 and ODbL 1.0 terms](THIRD-PARTY.md#medical-data).
 
 **This software uses the MiSans font.** [MiSans Global](https://hyperos.mi.com/font/zh/), the default UI font, was created by Xiaomi with Monotype and Hanyi. It is covered by [Xiaomi’s separate license](https://hyperos.mi.com/font/zh/download/). Include `InstructionX_UIKit/resources/uikit.rcc` when packaging your application and display `InstructionX_UIKit.MISANS_NOTICE` in its third-party notices. See the [font attribution notes](THIRD-PARTY.md#5-misans-global-字体).
 

@@ -5,8 +5,9 @@
 """
 
 from PySide6.QtCanvasPainter import QCanvasPath
-from PySide6.QtCore import QByteArray, QDataStream
-from PySide6.QtGui import QPainterPath, QPolygonF
+from PySide6.QtGui import QPainterPath
+
+from .._draw import array_polygon
 
 __all__ = ["line_path", "line_paths", "line_path_arrays", "path_from_qpainter",
            "dashed_paths", "array_painter_path"]
@@ -22,22 +23,7 @@ class _CanvasArrayPath(QPainterPath):
 
 def array_painter_path(xs, ys) -> QPainterPath:
     """由 Qt 原生数据流批量构造折线，不逐点调用 Python 路径接口。"""
-    import numpy as np
-
-    count = len(xs)
-    if count != len(ys):
-        raise ValueError("横纵坐标数组长度必须一致")
-    if not count:
-        return _CanvasArrayPath()
-    points = np.empty((count, 2), dtype="<f8")
-    points[:, 0] = xs
-    points[:, 1] = ys
-    stream = QDataStream(QByteArray(count.to_bytes(4, "little") + points.tobytes()))
-    stream.setByteOrder(QDataStream.LittleEndian)
-    polygon = QPolygonF()
-    stream >> polygon
-    if stream.status() != QDataStream.Ok:
-        raise ValueError("数值屏幕坐标无法构造折线")
+    polygon = array_polygon(xs, ys)
     path = _CanvasArrayPath()
     path.addPolygon(polygon)
     return path

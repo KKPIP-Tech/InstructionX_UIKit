@@ -12,7 +12,7 @@ from typing import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from . import basics, data, desktop, display, editors, feedback, inputs, layouts, instruments
+from . import basics, data, desktop, display, editors, feedback, inputs, layouts, instruments, medical
 
 
 def _frame(content):
@@ -76,6 +76,10 @@ class Lesson:
         include_map = import_provider in source
         if include_map:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
+        if self.build is medical.medical_sources:
+            from textwrap import indent
+            helper = indent(getsource(medical._local_record), "    ")
+            source = source.replace("    class Preview(", helper + "\n    class Preview(")
         function = parse(source).body[0]
         lines = source.splitlines(keepends=True)
         doc, first, last = function.body[0], function.body[1], function.body[-1]
@@ -102,6 +106,67 @@ class Lesson:
         if include_airport:
             from ...instruments.airport_provider import airport_source
             code += "\n\n\n" + airport_source()
+        if self.build.__module__ == medical.__name__ and "_wave_sources(" in code:
+            code += "\n\n\n" + getsource(medical._wave_sources).rstrip()
+        if self.build.__module__ == medical.__name__ and "_local_record(" in code and "def _local_record(" not in code:
+            code += "\n\n\n" + getsource(medical._local_record).rstrip()
+        if self.build.__module__ == medical.__name__ and "_series_reader" in code:
+            code += "\n\n\n" + getsource(medical._series_reader).rstrip()
+        if self.build.__module__ == medical.__name__ and "_series_index" in code:
+            code += "\n\n\n" + getsource(medical._series_index).rstrip()
+        if self.build.__module__ == medical.__name__ and "_dicom_image" in code:
+            code += "\n\n\n" + getsource(medical._dicom_image).rstrip()
+        if self.build.__module__ == medical.__name__ and "_dicom_volume" in code:
+            code += "\n\n\n" + getsource(medical._dicom_volume).rstrip()
+        if self.build.__module__ == medical.__name__ and "_ct_samples" in code:
+            for helper in (medical._ct_samples, medical._imsure, medical._ct_archive):
+                code += "\n\n\n" + getsource(helper).rstrip()
+        if self.build.__module__ == medical.__name__ and "_scan_files" in code:
+            code += "\n\n\n" + getsource(medical._scan_files).rstrip()
+        if self.build.__module__ == medical.__name__ and "_tanner" in code:
+            code += "\n\n\n" + getsource(medical._tanner).rstrip()
+        if self.build.__module__ == medical.__name__ and "_denpar_pictures" in code:
+            code += "\n\n\n" + getsource(medical._denpar_pictures).rstrip()
+        if self.build.__module__ == medical.__name__ and "_denpar_records" in code:
+            code += "\n\n\n" + getsource(medical._denpar_records).rstrip()
+        if self.build.__module__ == medical.__name__ and "_tooth_masks" in code:
+            code += "\n\n\n" + getsource(medical._tooth_masks).rstrip()
+        if self.build.__module__ == medical.__name__ and "_denpar_bytes" in code:
+            code += "\n\n\n" + getsource(medical._denpar_bytes).rstrip()
+        if self.build.__module__ == medical.__name__ and "_denpar" in code:
+            code += "\n\n\n" + getsource(medical._denpar).rstrip()
+        if self.build.__module__ == medical.__name__ and "_lab_snapshot" in code:
+            code += "\n\n\n" + getsource(medical._lab_snapshot).rstrip()
+        if self.build.__module__ == medical.__name__ and "_mimic" in code:
+            code += "\n\n\n" + getsource(medical._mimic).rstrip()
+        if self.build.__module__ == medical.__name__ and "_hospital_rows" in code:
+            code += "\n\n\n" + getsource(medical._hospital_rows).rstrip()
+        if self.build.__module__ == medical.__name__ and "_openneuro" in code:
+            code += "\n\n\n" + getsource(medical._openneuro).rstrip()
+        if self.build.__module__ == medical.__name__ and "_paired_slice" in code:
+            code += "\n\n\n" + getsource(medical._paired_slice).rstrip()
+        if self.build.__module__ == medical.__name__ and "_pair_inputs" in code:
+            code += "\n\n\n" + getsource(medical._pair_inputs).rstrip()
+        if self.build.__module__ == medical.__name__ and "_functional_mr" in code:
+            code += "\n\n\n" + getsource(medical._functional_mr).rstrip()
+        if self.build.__module__ == medical.__name__ and "_functional_plane" in code:
+            code += "\n\n\n" + getsource(medical._functional_plane).rstrip()
+        if self.build.__module__ == medical.__name__ and "_plane_loader" in code:
+            code += "\n\n\n" + getsource(medical._plane_loader).rstrip()
+        if self.build.__module__ == medical.__name__ and "_mesoscale" in code:
+            code += "\n\n\n" + getsource(medical._mesoscale).rstrip()
+        if self.build.__module__ == medical.__name__ and "_edlow_volume" in code:
+            code += "\n\n\n" + getsource(medical._edlow_volume).rstrip()
+        if self.build.__module__ == medical.__name__ and "_research_cache" in code:
+            code += "\n\n\n" + getsource(medical._research_cache).rstrip()
+        if self.build.__module__ == medical.__name__ and "_edlow_movie" in code:
+            code += "\n\n\n" + getsource(medical._edlow_movie).rstrip()
+        if self.build.__module__ == medical.__name__ and "_periodontal_public" in code:
+            code += "\n\n\n" + getsource(medical._periodontal_public).rstrip()
+        if self.build.__module__ == medical.__name__ and "_file_example(" in code:
+            code += "\n\n\n" + getsource(medical._file_example).rstrip()
+        if self.build.__module__ == medical.__name__ and "_demo_reply(" in code:
+            code += "\n\n\n" + getsource(medical._demo_reply).rstrip()
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"
@@ -132,5 +197,5 @@ def _entries(module: ModuleType):
 @lru_cache(maxsize=1)
 def lessons() -> dict[str, Lesson]:
     """索引不创建窗口。仅在点击运行时实例化示例。"""
-    modules = (basics, data, desktop, display, editors, feedback, inputs, layouts, instruments)
+    modules = (basics, data, desktop, display, editors, feedback, inputs, layouts, instruments, medical)
     return {key: entry for module in modules for key, entry in _entries(module)}
