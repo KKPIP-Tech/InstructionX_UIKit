@@ -198,20 +198,24 @@ class Paging:
             self._refresh()
 
     def _schedule_pages(self):
-        if self._index is not None and self._active:
+        if self._index is not None and self._active and not self._resync:
             self._page_timer.start(0)
 
     def _page_context(self):
         return (self._session, self.scene.revision, self._index.version, self._generation,
                 self._camera_revision, (self.width(), self.height(), self.devicePixelRatioF()))
 
-    def _current_request(self, request):
-        if not isinstance(request, BlockRequest) or self._index is None or not self._active:
+    def _matches_request(self, request):
+        if (not isinstance(request, BlockRequest) or self._index is None
+                or not self._active or self._resync):
             return False
         key = request.info.block_id
-        return (self._wanted.get(key) == request and request.deadline_ns > monotonic_ns()
+        return (self._wanted.get(key) == request
                 and self._page_context() == (request.scope, request.scene_revision, request.index_version,
                                               request.generation, request.camera_revision, request.viewport))
+
+    def _current_request(self, request):
+        return self._matches_request(request) and request.deadline_ns > monotonic_ns()
 
     def _page_fail(self, key, reason):
         self._faults[key] = str(reason)
@@ -268,15 +272,26 @@ class Paging:
         needed = set(plan.wanted)
         necessary = needed.union(plan.target, plan.refined, plan.protected)
         expired = []
-        for key, request in tuple(self._wanted.items()):
-            if request.deadline_ns <= monotonic_ns():
-                self._faults[key] = "timeout"
-                self.block_failed.emit(key, "timeout")
-            if key not in needed or not self._current_request(request):
-                expired.append(key)
-        self._cancel_pages(expired)
-        if index is not self._index or not self._active:
-            return
+        if self._wanted:
+            context = self._page_context()
+
+            def changed():
+                # 宿主可能在取消或超时回调中同步切换相机、索引或会话。
+                return (self._plan is not plan or not self._active or self._resync
+                        or index is not self._index or self._page_context() != context)
+
+            for key, request in tuple(self._wanted.items()):
+                if key not in needed or not self._matches_request(request):
+                    expired.append(key)
+                elif request.deadline_ns <= monotonic_ns():
+                    expired.append(key)
+                    self._faults[key] = "timeout"
+                    self.block_failed.emit(key, "timeout")
+                    if changed():
+                        return
+            self._cancel_pages(expired)
+            if changed():
+                return
         for key in plan.display:
             self._pages.move_to_end(key)
         self._exhausted = False
@@ -369,7 +384,7 @@ class Paging:
                      and self.layer_visible(self._pages[k].payload.layer))
 
     def _page_uploads(self):
-        if self._index is None:
+        if self._index is None or self._resync:
             return ()
         return tuple(self._pages[k].draw for k in self._plan.wanted
                      if k in self._pages and k not in self._ready and k not in self._faults)

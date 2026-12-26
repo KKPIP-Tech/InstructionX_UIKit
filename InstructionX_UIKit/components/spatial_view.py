@@ -386,12 +386,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
                 self._loop_revision = delta.revision
                 self._update_feedback()
         except ValueError as error:
-            self._resync = True
-            self.revoke_intents()
-            self._sync_reason = str(error)
-            self._update_feedback()
-            self._refresh()
-            self.resync_requested.emit(str(error))
+            self._require_resync(str(error))
             return False
         return True
 
