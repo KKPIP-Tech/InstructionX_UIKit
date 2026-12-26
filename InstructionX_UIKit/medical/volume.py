@@ -101,7 +101,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
                 data = volume.voxels
                 per_voxel = 2
                 if data.dtype.kind == "f":
-                    per_voxel = 4 if np.isfinite(data).all() else 16
+                    per_voxel = 4 if grid.limits()[2] else 16
                 if data.size*max(data.itemsize, per_voxel)+2048 > self._max_bytes:
                     raise MedicalError("volume.budget")
                 self._initial = grid.window()
@@ -249,7 +249,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
                           focus=self._target, pan=self._pan)
             invert = self._invert != (self.volume.dimensions.get("photometric") == "MONOCHROME1")
             self._scene = VolumeScene(self.volume, (part,), (self.width(), self.height()),
-                                      self._center, self._width, self._linear, invert)
+                                      self._center, self._width, self._linear, invert, grid=self._grid)
             self._version_drawn = self._version
         return self._scene
 
