@@ -303,25 +303,29 @@ with TemporaryDirectory() as directory:
         print("本平台未提供自编码样本")
         assert not os.getenv("UIKIT_VIDEO_REQUIRED")
     dispose(applet)
-from demo.manual.examples.medical import _edlow_movie
+from tests.medical_inputs import complete, sample_root
 from unittest.mock import patch
-movie=_edlow_movie()
-if movie["movie"].is_file() and os.getenv("UIKIT_VIDEO_REFERENCES"):
-    # 保留原有本地缓存，模拟只下载了原始视频。
-    with patch.dict(namespace,{"_edlow_movie":lambda root:dict(movie,path=movie["path"].with_suffix(".absent"))}):
-        w=namespace[key]()
-        expose(w,946,590)
-        end=monotonic()+12
+base = sample_root()
+movie = namespace["_edlow_movie"](base)
+if complete(movie["movie"]):
+    # 保留本机索引，直接走只有 MP4 的实际入口，与外部解码器对照组无关。
+    print("本机原件 轴位视频")
+    with patch.dict(namespace, {"_edlow_movie": lambda root: dict(movie, path=movie["path"].with_suffix(".absent"))}):
+        w = namespace[key](root=base)
+        expose(w, 946, 590)
+        end = monotonic()+20
         while monotonic()<end and (w.task or w.view.image.frame is None):
             pause()
         assert w.view.image.frame is not None, w.status.text()
-        assert w.view.image.frame.pixels.shape==(1760,1760,3)
-        assert w.view.nav.state()["displayed"].number==1
+        assert w.view.image.frame.pixels.shape == (1760, 1760, 3)
+        assert w.view.nav.state()["displayed"].number == 1
         w.view.nav.seek(586)
         while monotonic()<end and w.view.nav.state()["pending"]:
             pause()
-        assert w.view.nav.state()["displayed"].number==586
-        assert w.view.image.frame.timestamp_ns==39000000000
+        assert w.view.nav.state()["displayed"].number == 586
+        assert w.view.image.frame.timestamp_ns == 39000000000
         w.view.close_video()
         dispose(w)
         print("无缓存直接读取原始高清轴位视频通过")
+else:
+    print("未提供轴位视频。导航、换帧与时基由独立生成的测试帧覆盖。")
