@@ -96,6 +96,8 @@ def write(masks, **kw):
 
 def independent(tool, path):
     root = Path(os.environ["UIKIT_DCMTK"])
+    if tool == "seg-reader":
+        root = Path(os.environ.get("UIKIT_SEG_READER", root))
     p = subprocess.run([root/(tool+(".exe" if sys.platform=="win32" else "")),path],
                        capture_output=True,timeout=25)
     assert p.returncode == 0, (tool,p.stderr[:400])
@@ -147,12 +149,16 @@ for item in (mask("binary"), mask("fractional"), mask("label"), mask("label",wid
                 source = val(val(fg,"00089124"),"00082112")
                 assert val(source,"00081155")==frames[0].ref.key and val(source,"00081160")==i%3+1
                 assert val(val(fg,"00209113"),"00200032",False) == [2,0,i%3]
-            exe = Path(reader)/("seg-reader.exe" if sys.platform=="win32" else "seg-reader")
-            if exe.exists():
-                samples,err=independent("seg-reader",path)
-                assert not err and np.array_equal(np.fromstring(samples,dtype=int,sep=" "),raw),err
-            print("独立复读",masks[0].kind,len(raw),"个像素",bits,"位",len(masks),"组")
+            exe = Path(os.environ.get("UIKIT_SEG_READER", reader))/(
+                "seg-reader.exe" if sys.platform == "win32" else "seg-reader")
+            method = "dcm2json 字段和像素"
+            if exe.exists() or os.environ.get("UIKIT_SEG_READER"):
+                samples, err = independent("seg-reader", path)
+                assert not err and np.array_equal(np.fromstring(samples, dtype=int, sep=" "), raw), err
+                method += " + " + ("dcmdata 标签平面" if masks[0].kind == "label" else "dcmseg 分帧")
+            print("独立复读", method, masks[0].kind, len(raw), "个像素", bits, "位", len(masks), "组")
 if not reader:
+    assert not os.environ.get("UIKIT_SEG_READER"), "指定独立读片器时还需提供 UIKIT_DCMTK"
     print("未配置独立 DCMTK，仅核对本地读取")
 original=write(mask("label"))
 doc=read_seg(read(original),token)
