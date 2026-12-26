@@ -76,6 +76,8 @@ NOTES = {
         "frame_rejected": "坐标变换无法解析时发出具体原因。所有拒收次数可查 diagnostics。",
         "backend": "读取实际使用的后端，设备不可用时可查询 diagnostics 中的原因。",
         "camera": "读取当前逻辑视口对应的相机快照。",
+        "follow_target": "跟随目标的实体标识。空值表示使用整机位姿。",
+        "set_follow_target": "传入实体 ID 跟随部件原点，省略 ID 恢复整机跟随。未知目标返回假值，观察模式不变。",
         "scene": "读取最近成功提交的不可变场景。",
         "rebuild_surface": "释放原渲染表面并按当前设备重新初始化，保留场景。",
         "diagnostics": "查询渲染设备、修订、上传量、分块、时效和高斯统计。",
