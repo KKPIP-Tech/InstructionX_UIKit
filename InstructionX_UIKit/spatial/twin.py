@@ -180,7 +180,7 @@ def ordered(entities):
     return tuple(result.values())
 
 
-def _transform_parts(scene, pose, tree, stamp, positions, joints):
+def _transform_parts(scene, pose, tree, stamp, positions, joints, fixed=None):
     assets = {asset.mesh_id: asset for asset in scene.meshes}
     world = {}
     parts = []
@@ -189,6 +189,11 @@ def _transform_parts(scene, pose, tree, stamp, positions, joints):
             or positions and joints or any(not known[k].joint for k in joints)):
         raise ValueError("part_pose")
     for e in scene.entities:
+        if fixed and not positions and e.entity_id in fixed:
+            part = fixed[e.entity_id]
+            world[e.entity_id] = part.transform
+            parts.append(part)
+            continue
         if e.entity_id in positions:
             matrix = positions[e.entity_id].matrix()
         else:

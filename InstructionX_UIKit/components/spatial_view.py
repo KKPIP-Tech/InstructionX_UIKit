@@ -89,6 +89,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._init_realtime()
         self._last_submit_ns = self._last_submission = None
         self._draws = self._parts = ()
+        self._fixed_parts = {}
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
@@ -265,6 +266,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._camera = self.camera.with_pin(None).follow((0., 0., 0.))
         self._scene = SpatialScene(fixed_frame=self._fixed)
         self._draws = self._parts = ()
+        self._fixed_parts = {}
         self._resync = False
         self._generation += 1
         self._sync_reason = self._rejection_reason = self._page_status = self._surface_warning = self._hint = ""
@@ -306,6 +308,13 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         hold = self._frame is not None and compatible and self._frame.stamp_ns >= scene.stamp_ns
         if not hold:
             self._parts = parts
+        # 共享静止根实例以及其静止子树。带独立姿态的帧不复用父级结果。
+        self._fixed_parts = {}
+        for part in parts:
+            entity = part.entity
+            if (not entity.tracked and not entity.frame_id and not entity.joint
+                    and (not entity.parent or entity.parent in self._fixed_parts)):
+                self._fixed_parts[entity.entity_id] = part
         self._scene, self._draws, self._session = scene, draws, scene.scope
         if previous.gaussians != scene.gaussians:
             self._gaussian_stats = {}
