@@ -28,6 +28,7 @@ from . import (
     line_primitive,
     medical,
     showcase_workbench,
+    spatial_view,
     tokens,
     trace_waterfall,
     workspaces,
@@ -62,6 +63,7 @@ NEW_COMPONENTS = {
     "json_editor": "JsonEditor",
     "markdown_editor": "MarkdownEditor",
     "line_primitive": "LinePrimitiveView",
+    "spatial_view": "SpatialView",
 }
 
 #: 保留原有中文导航标题，同时支持按公开类名查找。
@@ -82,6 +84,7 @@ ADVANCED_SECTIONS = (
         ("charts", "图表（原生引擎）", charts.create_page),
         ("line_primitive", "LinePrimitiveView 折线图元", line_primitive.create_page),
         ("blueprint", "蓝图（节点图）", blueprint.create_page),
+        ("spatial_view", "SpatialView 空间视图" + EXP_SUFFIX, spatial_view.create_page),
     ]),
     ("editors", "代码与文档", [
         ("code_editor", "代码编辑器（编辑器 / Diff / JSON / Markdown）", code_editor.create_page),

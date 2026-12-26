@@ -65,6 +65,30 @@ def blueprint():
     return canvas
 
 
+def spatial_view():
+    """用 SpatialView 浏览三维点云、SLAM 轨迹和数字孪生，当前处于实验性阶段。
+
+    下载公开数据后重新读取，拖动中键旋转，滚轮定点缩放，切到测距后点击两个可见点。
+
+    通过 CloudBlock.from_xyz 传入米制坐标，set_scene 替换整幅地图。未传数据时显示空态，示例代码不访问网络。
+    """
+    from InstructionX_UIKit.components import SpatialView
+    from InstructionX_UIKit.spatial import CloudBlock, SpatialScene
+
+    view = SpatialView()
+    view.resize(800, 500)
+    view.set_config(point_size=2, color_mode="height", read_only=True)
+    view.set_texts({"empty": "等待应用提供点云"})
+    # 将宿主读取的 N×3 数组传给此函数。
+    def load_points(xyz):
+        block = CloudBlock.from_xyz("map", xyz, revision=1)
+        view.set_scene(SpatialScene(revision=1, clouds=(block,)))
+        view.fit_scene()
+
+    view.selection_changed.connect(print)
+    return view
+
+
 def code_editor():
     """为源代码提供语法高亮、行号、查找和编辑能力。
 
