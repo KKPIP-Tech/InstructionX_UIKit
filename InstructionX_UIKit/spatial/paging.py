@@ -79,10 +79,27 @@ class Paging:
             self._cancelled += len(removed)
             self.blocks_cancelled.emit(removed)
 
+    def _cancel_refinement(self):
+        self._refine = None
+        if self._hint == "partial":
+            self._hint = ""
+            self._update_feedback()
+
+    @staticmethod
+    def _page_point(hit, keys):
+        return hit is not None and hit.snap == "point" and not hit.dynamic and hit.object_id in keys
+
+    def _branch_contains(self, parent, key):
+        while key is not None:
+            if key == parent:
+                return True
+            key = self._index.by_id[key].parent
+        return False
+
     def _hide_pages(self):
         self._page_timer.stop()
         self._cancel_pages(tuple(self._wanted))
-        self._refine = None
+        self._cancel_refinement()
 
     def _reset_pages(self):
         self._index = None
@@ -106,9 +123,11 @@ class Paging:
         """绑定当前场景。传 None 清除分层资源。相同版本只允许同一不可变对象。"""
         self._check_thread()
         if index is None:
-            if any(s and s.object_id in self._pages for s in self._endpoints()):
+            if self._index is None:
+                return
+            if any(self._page_point(s, self._index.by_id) for s in self._endpoints()):
                 self._measurement = self._anchor = None
-            if self.selection and self.selection.object_id in self._pages:
+            if self._page_point(self.selection, self._index.by_id):
                 self.clear_selection()
             self._reset_pages()
             self._feedback_pages()
@@ -127,9 +146,9 @@ class Paging:
             for key in changed:
                 self._pages.pop(key, None)
                 self._ready.discard(key)
-            if self.selection and self.selection.object_id in changed:
+            if self._page_point(self.selection, changed):
                 self.clear_selection()
-            if any(s and s.object_id in changed for s in self._endpoints()):
+            if any(self._page_point(s, changed) for s in self._endpoints()):
                 self._measurement = self._anchor = None
         self._index = index
         self._hide_pages()
@@ -225,7 +244,8 @@ class Paging:
         old = self._plan
         if self._surface is None:
             self._ready.update(self._pages)
-        pinned = {s.object_id for s in (self.selection, *self._endpoints()) if s and not s.approximate}
+        pinned = {s.object_id for s in (self.selection, *self._endpoints()) if self._page_point(s, index.by_id)
+                  and not s.approximate}
         hot = self._hotspots
         if self.pose is not None and policy.near_distance:
             hot += (self.pose.translation,)

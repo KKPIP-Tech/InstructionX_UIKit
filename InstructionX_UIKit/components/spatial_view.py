@@ -232,6 +232,9 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
             if not isfinite(ground_z):
                 raise ValueError("ground")
             self._ground = float(ground_z)
+        if size != self._diameter:
+            self._cancel_refinement()
+            self._schedule_pages()
         self._diameter, self._color_mode = size, mode
         self._colors, self._height_range, self._fixed = gradient, z, fixed
         self._intensity_range = intensity or (0., 1.)
@@ -346,7 +349,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._guard_intent()
         if self._follow_target is not None:
             self._track_camera()
-        self._refine = None
+        self._cancel_refinement()
         self._schedule_pages()
         self._refresh()
         self._status_transition()
@@ -386,7 +389,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
                     self.clear_selection()
                 if any(affected(s) for s in self._endpoints()):
                     self._anchor = self._measurement = None
-            self._refine = None
+            self._cancel_refinement()
             self._update_feedback()
             self._schedule_pages()
             self._refresh()
@@ -406,7 +409,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self._depth_range != pair:
             self._hide_preview()
             self._depth_range = pair
-            self._refine = None
+            self._cancel_refinement()
+            self._schedule_pages()
             self._anchor = self._measurement = None
             if self.selection and pair:
                 z = self.camera.depth(self.selection.point)-self.camera.depth(self.camera.center)
@@ -526,7 +530,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
             self._hide_preview()
             self._camera = current
             self._camera_revision += 1
-            self._refine = None
+            self._cancel_refinement()
             self._schedule_pages()
             self._refresh()
             self._status_transition()
@@ -541,7 +545,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self._tool == "target" and tool != self._tool:
             self.cancel_draft()
         self._hide_preview()
-        self._refine = None
+        self._cancel_refinement()
+        self._schedule_pages()
         self._tool = tool
         self._plane_z = float(plane_z)
         self._anchor = self._measurement = None
@@ -570,7 +575,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         return self._measurement
 
     def clear_selection(self):
-        self._refine = None
+        self._cancel_refinement()
         self._schedule_pages()
         if self._selection is not None:
             self._selection = None
@@ -588,6 +593,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         rev = part.mesh.revision if part.mesh is not None else 0
         if not self._depth_visible(point):
             return False
+        self._cancel_refinement()
+        self._schedule_pages()
         self._selection = Selection.at(self.scene, snapshot(self), part.entity.layer, object_id, rev, None,
                                        point, "object", approximate=True, stamp_ns=part.stamp_ns)
         self._update_feedback()
@@ -622,7 +629,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def _click(self, pos, middle):
         self._hide_preview()
         self._hint = ""
-        self._refine = None
+        self._cancel_refinement()
         if middle:
             hit = self.pick(*pos)
             self.set_camera(self.camera.with_pin(hit.point if hit else None))
@@ -650,17 +657,23 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def _finish_refinement(self):
         coarse, pos, context, tool = self._refine
         if self._page_context() != context or self._tool != tool:
-            self._refine = None
+            self._cancel_refinement()
             return
-        if coarse.object_id in self._plan.display or self._plan.holes:
+        if coarse.object_id in self._plan.display or any(
+                self._branch_contains(coarse.object_id, key) for key in self._plan.holes):
             return
-        self._refine = None
         hit = self.pick(*pos)
-        self._hint = ""
-        if hit is None or hit.approximate:
-            self._hint = "precise"
-        elif hit.object_id in self._pages:
+        matches = self._page_point(hit, self._pages) and self._branch_contains(coarse.object_id, hit.object_id)
+        if matches and hit.approximate:
+            # 多级树会先给出中间父块，保持原始热区，直到叶块可用。
+            return
+        self._cancel_refinement()
+        if matches:
             self._accept_hit(hit)
+        else:
+            self._hint = "precise"
+            self._update_feedback()
+            self._refresh()
 
     def _accept_hit(self, hit):
         if self._tool == "select":
@@ -794,7 +807,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if hasattr(self, "_drag") and self._navigation_event(event):
             return True
         if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "_index"):
-            self._refine = None
+            self._cancel_refinement()
             self._update_feedback()
             self._schedule_pages()
             self._refresh()
