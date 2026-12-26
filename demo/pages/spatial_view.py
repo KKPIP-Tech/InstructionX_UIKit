@@ -3,13 +3,18 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from math import cos, sin
+from time import monotonic
+from xml.etree.ElementTree import ParseError
 
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl, Slider, SpatialView, Switch
+from InstructionX_UIKit.spatial import FrameMeta, Pose, RuntimePolicy, SpatialFrame, SpatialScene
 from .spatial_replay import StationReplay
+from . import spatial_robot
 from InstructionX_UIKit.theme import T, set_property
 
 from ..manual.primitives import label
@@ -58,11 +63,21 @@ class SpatialWorkbench(Card):
         self._poll.setInterval(40)
         self._poll.timeout.connect(self._collect)
         self._serial = 0
+        self.robot = None
+        self._robot_sequence = self._robot_seconds = 0
+        self._robot_playing = False
+        self._robot_speed = 1.
+        self._robot_timer = QTimer(self)
+        self._robot_timer.setInterval(33)
+        self._robot_timer.timeout.connect(self._robot_tick)
         self.view = SpatialView(self)
         self.replay = StationReplay(self.view, _IO)
         for layer in ("ground", "axes", "scale", "legend"):
             self.view.set_layer_visible(layer, True)
         self.view.setMinimumHeight(T("layout.control.h.md") * 14)
+        self.assets = ComboBox(["激光地图", "数字孪生"], parent=self)
+        self.assets.setAccessibleName("场景类型")
+        self.assets.currentIndexChanged.connect(self._asset_mode)
         self.angles = _choices(self, "观察视角", ["自由视角", "俯视", "跟随"], self._angle)
         self.tools = _choices(self, "操作工具", ["选择", "测距", "地面"], self._tool)
         self.panel_btn = _button(self, "检查器", self._toggle_panel)
@@ -70,7 +85,7 @@ class SpatialWorkbench(Card):
         self.download = _button(self, "下载数据", self._download, "link")
         self.fit = _button(self, "全图", self.view.fit_scene)
         self.restore = _button(self, "复位", self._reset)
-        self.layout().addWidget(flow_row(self.angles, self.tools, self.restore, self.fit, self.panel_btn))
+        self.layout().addWidget(flow_row(self.assets, self.angles, self.tools, self.restore, self.fit, self.panel_btn))
         body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         body.addWidget(self.view, 1)
@@ -110,8 +125,15 @@ class SpatialWorkbench(Card):
         self.station = label(self, "", "sm", role="secondary")
         self.station.setMinimumWidth(T("layout.control.h.md")*3)
         self.station.setAlignment(Qt.AlignCenter)
-        self.layout().addLayout(_row(self.prev, self.play, self.next, self.clock, self.timeline,
-                                     self.station, self.speed))
+        self.playrow = QWidget(self)
+        self.playrow.setLayout(_row(self.prev, self.play, self.next, self.clock, self.timeline,
+                                    self.station, self.speed))
+        self.layout().addWidget(self.playrow)
+        self.robot_play = _button(self, "暂停关节", self._robot_toggle)
+        self.variant = _choices(self, "模型", ["Burger", "Waffle Pi"], self._load, 1)
+        self.robotrow = QWidget(self)
+        self.robotrow.setLayout(_row(self.variant, self.robot_play, None))
+        self.layout().addWidget(self.robotrow)
         self.replay.changed.connect(self._update_player)
         self._was_loaded = None
         self.replay.warning.connect(self._load_error)
@@ -280,7 +302,61 @@ class SpatialWorkbench(Card):
         panel.addWidget(label(self.panel, "选区与测量", "md", "semibold"))
         panel.addWidget(self.inspect)
 
+    def _asset_mode(self, mode):
+        self._load()
+
+    def _robot_tick(self):
+        if self.robot is None or not self._robot_playing:
+            return
+        now = monotonic()
+        self._robot_seconds += (now-self._robot_wall)*self._robot_speed
+        self._robot_wall = now
+        self._robot_pose()
+
+    def _robot_pose(self):
+        if self.robot is None:
+            return
+        angle = self._robot_seconds*.37
+        pose = Pose(rotation=(0., 0., sin(angle*.5), cos(angle*.5)))
+        self._robot_sequence += 1
+        frame = SpatialFrame(FrameMeta(source="model", session=str(self._serial), sequence=self._robot_sequence),
+                             round(self._robot_seconds*1.e9), 1, pose=pose,
+                             joint_values=self.robot.joints(self._robot_seconds), track=False)
+        self.view.set_frame(frame)
+        self._update_states()
+
+    def _show_robot(self, robot):
+        self.robot = robot
+        self._robot_seconds = 0.
+        self._robot_sequence = 0
+        self._robot_wall = monotonic()
+        self.view.set_runtime_policy(RuntimePolicy(mode="simulation"))
+        meta = FrameMeta(source="model", session=str(self._serial))
+        self.view.activate_session(meta.source, meta.session)
+        self.view.set_scene(SpatialScene(meta, revision=1, meshes=robot.meshes, entities=robot.entities))
+        self._robot_pose()
+        self.view.set_texts({})
+        self.view.set_config(ground_z=0., height_range=())
+        self._reset()
+        self._robot_playing = True
+        self.robot_play.setText("暂停关节")
+        self._robot_timer.start()
+        self.stats.setText(f"{len(robot.entities)} 个部件 · {sum(len(m.faces) for m in robot.meshes):,} 个三角形")
+        self.status.setText("仿真 · 转动轮组和传感器范围均由 Demo 演示。可点击网格表面测量。")
+
+    def _robot_toggle(self):
+        self._robot_playing = not self._robot_playing
+        self._robot_wall = monotonic()
+        self.robot_play.setText("暂停关节" if self._robot_playing else "播放关节")
+        if self._robot_playing:
+            self._robot_timer.start()
+        else:
+            self._robot_timer.stop()
+
     def _download(self):
+        if self.assets.currentIndex() == 1:
+            QDesktopServices.openUrl(QUrl(spatial_robot.DOWNLOAD))
+            return
         QDesktopServices.openUrl(QUrl(data.DOWNLOAD if self.paths else data.DIRECT))
 
     def _stop_job(self):
@@ -308,6 +384,32 @@ class SpatialWorkbench(Card):
         self.view.reset_stream()
         self.stats.clear()
         self._serial += 1
+        self.robot = None
+        self._robot_playing = False
+        self._robot_timer.stop()
+        robot = self.assets.currentIndex() == 1
+        self.playrow.setVisible(not robot)
+        self.robotrow.setVisible(robot)
+        self.angles.set_item_enabled(2, not robot)
+        for item in (self.dataset, self.resolution, self.color, self.diameter, self.diameter_text):
+            item.setEnabled(not robot)
+        for key in ("actual", "planned", "cloud", "scan"):
+            self.layers[key].setEnabled(not robot)
+        self.view.set_layer_visible("legend", not robot)
+        self.view.set_layer_visible("pose", not robot and self.layers["pose"].isChecked())
+        if robot:
+            path = self.root / spatial_robot.FILE
+            self.robot_play.setEnabled(False)
+            if not path.is_file():
+                self.status.setText(f"将 {path.name} 放入 data/spatial/，然后重新读取。")
+                self.view.set_texts({"empty": "下载模型后即可查看关节与传感器"})
+                return
+            self.view.set_texts({"empty": "正在读取网格与关节…"})
+            self.status.setText("本地读取中")
+            self._job = _IO.submit(spatial_robot.load, path, ("burger", "waffle_pi")[self.variant.current()])
+            if self.isVisible():
+                self._poll.start()
+            return
         if not self.paths:
             self.status.setText("将下载的 ZIP 放入 data/spatial/，然后重新读取。")
             self.view.set_texts({"empty": "下载公开地图后即可本地浏览"})
@@ -329,9 +431,13 @@ class SpatialWorkbench(Card):
         job, self._job = self._job, None
         try:
             sequence = job.result()
-        except (ValueError, OSError, EOFError, RuntimeError, data.BadZipFile) as exc:
+        except (ValueError, OSError, KeyError, EOFError, RuntimeError, ParseError, data.BadZipFile) as exc:
             self.view.set_texts({"empty": "本地地图不可用"})
             self.status.setText(f"读取失败 · {exc}")
+            return
+        if isinstance(sequence, spatial_robot.Robot):
+            self.robot_play.setEnabled(True)
+            self._show_robot(sequence)
             return
         self.sequence = sequence
         self.replay.load(self.paths[self.dataset.currentIndex()], sequence, self._serial)
@@ -393,6 +499,9 @@ class SpatialWorkbench(Card):
     def showEvent(self, event):
         super().showEvent(event)
         self.replay.activate(True)
+        if self._robot_playing and self.robot:
+            self._robot_wall = monotonic()
+            self._robot_timer.start()
         if self._job is not None:
             self._poll.start()
         elif getattr(self, "_resume_load", False):
@@ -400,6 +509,7 @@ class SpatialWorkbench(Card):
             self._load()
 
     def hideEvent(self, event):
+        self._robot_timer.stop()
         self.replay.activate(False)
         if self._job is not None:
             self._stop_job()
