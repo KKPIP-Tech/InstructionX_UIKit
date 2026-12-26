@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from math import isfinite
 from threading import Lock
@@ -140,6 +140,7 @@ class SignalBlock:
     times_ns: np.ndarray | None = None
     segment: str = ""
     revision: int = 0
+    _end_ns: int = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
         channels = tuple(self.channels)
@@ -180,6 +181,10 @@ class SignalBlock:
         object.__setattr__(self, "rate", rate)
         object.__setattr__(self, "raw", raw)
         object.__setattr__(self, "quality", readonly(quality))
+        # 同步多路和冻结快照共用时间边界，避免每次重画都遍历分数时钟。
+        end = (int(self.times_ns[-1]) + round(1_000_000_000 / rate) if self.times_ns is not None
+               else self.first_ns + round(len(raw) * 1_000_000_000 / rate))
+        object.__setattr__(self, "_end_ns", end)
 
     @property
     def end_seq(self):
@@ -197,9 +202,7 @@ class SignalBlock:
     @property
     def end_ns(self):
         """半开时间窗的右端。"""
-        if self.times_ns is not None:
-            return int(self.times_ns[-1]) + round(1_000_000_000 / self.rate)
-        return self.first_ns + round(len(self.raw) * 1_000_000_000 / self.rate)
+        return self._end_ns
 
     def timestamps(self):
         if self.times_ns is not None:

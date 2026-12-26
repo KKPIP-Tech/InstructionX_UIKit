@@ -221,6 +221,74 @@ class Trace:
             yield previous, stop
 
 
+class _Column:
+    """复用当前窗口的原始块，卡尺仍可按原序号、段与修订号查回来源。"""
+
+    __slots__ = "blocks", "column"
+
+    def __init__(self, blocks, column):
+        self.blocks = blocks
+        self.column = column
+
+    def __len__(self):
+        return len(self.blocks)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return _Column(self.blocks[index], self.column)
+        return self.blocks[index], self.column
+
+
+class _AlignedTrace(Trace):
+    def __init__(self, blocks, column, times, offsets, raw, quality):
+        self.entries = _Column(blocks, column)
+        self.channel = blocks[-1].channels[column]
+        self.rate = blocks[-1].rate
+        self.end = blocks[-1].end_ns
+        self.offsets, self.times = offsets, times
+        self.raw, self.quality = raw, quality
+        self.valid = self.quality == 0
+        self.values = self.raw.astype(float)
+        if self.channel.scale is not None:
+            self.values -= self.channel.zero
+            self.values *= self.channel.scale
+        if self.valid.all():
+            self.runs = [(0, len(times))]
+            self.scale = float(max(abs(self.values.min()), abs(self.values.max()))) or 1.
+        else:
+            edges = np.flatnonzero(np.diff(self.valid, prepend=False, append=False))
+            self.runs = [(int(i), int(j)) for i, j in edges.reshape(-1, 2)]
+            self.scale = float(np.max(np.abs(self.values[self.valid]), initial=0.)) or 1.
+
+
+def aligned_traces(window):
+    """同步等长块只拼接一次二维数组。时间、标定、段或序号跳变仍逐路处理。"""
+    if window is None:
+        return {}
+    blocks = window.blocks
+    first = blocks[0]
+    length = len(first.raw)
+    step, remainder = divmod(SECOND * first.rate.denominator, first.rate.numerator)
+    stride = step * length
+    if (remainder or first.times_ns is not None or len(blocks) < 2 or
+            first.first_ns < np.iinfo(np.int64).min or
+            max(0, first.first_ns) + stride*len(blocks) > np.iinfo(np.int64).max):
+        return traces(window)
+    seq, stamp = first.first_seq, first.first_ns
+    for b in blocks:
+        if (b.channels != first.channels or b.first_seq != seq or b.first_ns != stamp or
+                len(b.raw) != length or b.rate != first.rate or b.times_ns is not None or b.segment != first.segment):
+            return traces(window)
+        seq += length
+        stamp += stride
+    raw = np.concatenate([b.raw for b in blocks]).T.copy()
+    quality = np.concatenate([b.quality for b in blocks]).T.copy()
+    times = first.first_ns + np.arange(len(blocks)*length, dtype=np.int64)*step
+    offsets = np.arange(len(blocks)+1, dtype=np.int64)*length
+    return {c.key: _AlignedTrace(blocks, j, times, offsets, raw[j], quality[j])
+            for j, c in enumerate(first.channels)}
+
+
 def traces(window):
     if window is None:
         return {}
