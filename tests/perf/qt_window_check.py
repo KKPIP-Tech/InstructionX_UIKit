@@ -2,12 +2,34 @@
 """真实窗口测试的异常传递、前台验证和客户区截图。"""
 
 from contextlib import contextmanager
+import gc
 from pathlib import Path
 import sys
 import time
 
-from PySide6.QtCore import QCoreApplication, QTimer
+from PySide6.QtCore import QCoreApplication, QThread, QThreadPool, QTimer
 from PySide6.QtGui import QGuiApplication, QImage
+
+
+@contextmanager
+def gui_thread_gc():
+    """遍历 Demo 时只在界面线程显式回收循环引用，退出前等待样本读取结束。"""
+    if not QThread.isMainThread():
+        raise RuntimeError("逐页测试必须在界面线程执行")
+    # 默认回收可能由任一分配 Python 对象的线程触发，包括解析 XML、CSV 的线程。
+    # 页面遍历在截图之间调用 gc.collect()，避免后台线程销毁 Qt 包装对象。
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        try:
+            if not QThreadPool.globalInstance().waitForDone(10000):
+                raise AssertionError("关闭页面后后台读取任务未退出")
+            gc.collect()
+        finally:
+            if enabled:
+                gc.enable()
 
 
 @contextmanager
