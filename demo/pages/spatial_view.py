@@ -13,7 +13,7 @@ from PySide6.QtCore import QSignalBlocker, QTimer, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
-from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl, Slider, SpatialView, Switch
+from InstructionX_UIKit.components import Button, ComboBox, ReplayTimeline, SegmentedControl, Slider, SpatialView, Switch
 from InstructionX_UIKit.spatial import (
     FrameMeta, GaussianBlock, GaussianPolicy, PagingPolicy, Pose, RuntimePolicy, SpatialFrame, SpatialScene, upright,
 )
@@ -110,8 +110,9 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.restore = _button(self, "复位", self._reset)
         self.closer = zoom_button(self, "+", "放大", self._zoom)
         self.farther = zoom_button(self, "−", "缩小", self._zoom)
+        self.track_toggle = _button(self, "时间轴", self._toggle_tracks)
         self.toolbar = flow_row(self.assets, self.angles, self.tools, self.farther, self.closer,
-                                self.restore, self.fit, self.panel_btn)
+                                self.restore, self.fit, self.panel_btn, self.track_toggle)
         self.layout().addWidget(self.toolbar)
         self.body = body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
@@ -179,10 +180,107 @@ class SpatialWorkbench(AdaptiveControls, Card):
                             ((0, 0, 2), (0, 2, 1), (1, 0, 3), (2, 0, 1), (2, 1, 1), (2, 2, 1)))
         self.layout().addWidget(self.robotrow)
         self._make_gallery()
+        self._make_tracks()
         self.replay.changed.connect(self._update_player)
         self._was_loaded = None
         self.replay.warning.connect(self._load_error)
         self._update_player()
+
+    def _make_tracks(self):
+        self.tracks = ReplayTimeline(self)
+        self.tracks.set_texts(title="同步回放")
+        self.tracks.setMinimumSize(268, 208)
+        self.tracks.playback_requested.connect(self._tracks_action)
+        self.view.playback_requested.connect(self._robot_action)
+        self.layout().addWidget(self.tracks)
+        self._last_tracks = None
+        self._reset_tracks()
+
+    def _reset_tracks(self):
+        self.tracks.hide()
+        self.tracks.reset_stream()
+        self._last_tracks = None
+        self.track_toggle.setEnabled(False)
+        self.track_toggle.setText("时间轴")
+        self.track_toggle.setAccessibleDescription("已收起")
+
+    def _toggle_tracks(self):
+        expand = self.tracks.isHidden()
+        self.tracks.setVisible(expand)
+        self.track_toggle.setText("收起时间轴" if expand else "时间轴")
+        self.track_toggle.setAccessibleDescription("已展开" if expand else "已收起")
+        self._sync_tracks(force=True)
+
+    def _sync_tracks(self, *, force=False):
+        if self.tracks.isHidden() or not self.isVisible():
+            return
+        if self.robot is not None:
+            seconds, rate, paused = self._robot_seconds, self._robot_speed, not self._robot_playing
+            items = ("机体姿态", "轮组关节")
+            marks, gaps = (), ()
+        elif self.sequence is not None and self.replay.sequence is not None:
+            r = self.replay
+            seconds, rate, paused = r.seconds, r.speed, not r.playing
+            items = ("测站", "插值位姿")
+            marks = tuple(map(float, r._marks))
+            gaps = ([dict(track="插值位姿", start=r._freeze, end=seconds)]
+                    if r._freeze is not None and seconds > r._freeze else [])
+        else:
+            return
+        state = round(seconds*30), rate, paused
+        if not force and state == self._last_tracks:
+            return
+        self._last_tracks = state
+        self.tracks.set_data(dict(duration=self.replay.duration, cursor=seconds, rate=rate,
+                                  paused=paused, tracks=items, markers=marks, gaps=gaps))
+
+    def _tracks_action(self, action, value):
+        if self.robot is not None:
+            self._robot_action(action, value)
+            return
+        if self.replay.sequence is None:
+            return
+        if action == "seek":
+            self.replay.seek(value)
+        elif action == "rate":
+            self.speed.setCurrentIndex((.5, 1., 2., 4.).index(value))
+        elif action in ("play", "pause"):
+            if self.replay.playing != (action == "play"):
+                self._play()
+        else:
+            self.replay.action(action)
+        self._sync_tracks(force=True)
+
+    def _robot_action(self, action, value=None):
+        if self.robot is None:
+            return
+        if action in ("toggle", "play", "pause"):
+            if action == "toggle" or self._robot_playing != (action == "play"):
+                self._robot_toggle()
+        elif action == "rate":
+            self._robot_speed = value
+        elif action in ("next", "previous", "seek"):
+            if action != "seek":
+                if self._robot_playing:
+                    self._robot_toggle()
+                # 本地关节动画为连续仿真，这里按 30 Hz 采样步进。
+                value = (round(self._robot_seconds*30)+(1 if action == "next" else -1))/30
+            self._seek_robot(value)
+        self._sync_tracks(force=True)
+
+    def _seek_robot(self, value):
+        self._discard_target()
+        self._robot_seconds = min(self.replay.duration, max(0., value))
+        self._robot_origin = None
+        self._robot_wall = monotonic()
+        self._robot_epoch += 1
+        selected = self.view.selection
+        scene = replace(self.view.scene, epoch=self._robot_epoch)
+        self.view.activate_session(scene.meta.source, scene.meta.session, epoch=scene.epoch)
+        self.view.set_scene(scene)
+        self._robot_pose()
+        if selected and selected.snap in ("object", "triangle"):
+            self.view.select_object(selected.object_id)
 
     def _make_gallery(self):
         self.gallery_mode = _choices(self, "藏品浏览", ["单件", "展墙"], self._load)
@@ -286,6 +384,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
 
     def _speed(self, index):
         self.replay.speed = (.5, 1., 2., 4.)[index]
+        self._sync_tracks(force=True)
 
     def _begin_seek(self):
         self._resume_play = self.replay.playing
@@ -325,6 +424,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.clock.setText(f"00:{self.replay.seconds:04.1f}")
         self.station.setText(f"{self.replay.station+1} / {len(self.sequence.scans)} 站" if loaded else "")
         self._update_states()
+        self._sync_tracks()
 
     def _update_states(self):
         states = self.view.source_states()
@@ -543,7 +643,10 @@ class SpatialWorkbench(AdaptiveControls, Card):
         now = monotonic()
         self._robot_seconds += (now-self._robot_wall)*self._robot_speed
         self._robot_wall = now
-        self._robot_pose()
+        if self._robot_seconds > self.replay.duration:
+            self._seek_robot(self._robot_seconds % self.replay.duration)
+        else:
+            self._robot_pose()
 
     def _robot_pose(self):
         if self.robot is None:
@@ -552,10 +655,11 @@ class SpatialWorkbench(AdaptiveControls, Card):
         pose = self._robot_origin or Pose(rotation=(0., 0., sin(angle*.5), cos(angle*.5)))
         self._robot_sequence += 1
         frame = SpatialFrame(FrameMeta(source="model", session=str(self._serial), sequence=self._robot_sequence),
-                             round(self._robot_seconds*1.e9), 1, pose=pose,
+                             round(self._robot_seconds*1.e9), 1, epoch=self._robot_epoch, pose=pose,
                              joint_values=self.robot.joints(self._robot_seconds), track=False)
         self.view.set_frame(frame)
         self._update_states()
+        self._sync_tracks()
 
     def _edit_target(self):
         if self.robot is None:
@@ -606,9 +710,10 @@ class SpatialWorkbench(AdaptiveControls, Card):
         if request is None or self.robot is None or self.view.pending_intent != request:
             return
         self._robot_sequence += 1
-        self._robot_seconds += .001
+        self._robot_seconds = min(self.replay.duration, self._robot_seconds+.001)
         frame = SpatialFrame(FrameMeta(source="model", session=str(self._serial), sequence=self._robot_sequence),
-                             round(self._robot_seconds*1.e9), 1, pose=request.target,
+                             max(request.sample_ns+1, round(self._robot_seconds*1.e9)), 1,
+                             epoch=self._robot_epoch, pose=request.target,
                              joint_values=self.robot.joints(self._robot_seconds), track=False,
                              observed_request=request.request_id, observed_object=request.object_id)
         if self.view.resolve_request(request, "applied", snapshot=frame):
@@ -621,7 +726,9 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.target.setEnabled(True)
         self.outcome.setEnabled(True)
         self._robot_seconds = 0.
-        self._robot_sequence = 0
+        self._robot_sequence = self._robot_epoch = 0
+        self._robot_speed = 1.
+        self.track_toggle.setEnabled(True)
         self._robot_wall = monotonic()
         self.view.set_runtime_policy(RuntimePolicy(mode="simulation"))
         meta = FrameMeta(source="model", session=str(self._serial))
@@ -648,6 +755,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
             self._robot_timer.start()
         else:
             self._robot_timer.stop()
+        self._sync_tracks(force=True)
 
     def _download(self):
         if self.assets.currentIndex() == 2:
@@ -683,6 +791,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self._stop_job()
         self._resume_load = False
         self.pages.clear()
+        self._reset_tracks()
         self.gallery = None
         if self._turning:
             self._toggle_spin()
@@ -705,9 +814,10 @@ class SpatialWorkbench(AdaptiveControls, Card):
         gallery = self.assets.currentIndex() == 2
         mapping = not (robot or gallery)
         self.playrow.setVisible(mapping)
+        self.track_toggle.setVisible(not gallery)
         self.robotrow.setVisible(robot)
         self.artrow.setVisible(gallery)
-        self.angles.set_item_enabled(2, mapping)
+        self.angles.set_item_enabled(2, not gallery)
         self.tools.setEnabled(not gallery)
         if gallery:
             self.view.set_tool("select")
@@ -772,6 +882,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
             self._show_robot(sequence)
             return
         self.sequence = sequence
+        self.track_toggle.setEnabled(True)
         if isinstance(sequence, spatial_pages.PagedSequence):
             self.pages.sequence = sequence
         self.replay.load(self.paths[self.dataset.currentIndex()], sequence, self._serial)
@@ -817,6 +928,11 @@ class SpatialWorkbench(AdaptiveControls, Card):
             self.view.set_camera(replace(self.view.camera, basis=upright(pi, 0.) if group else upright(2.7, .2),
                                          target=self.gallery.first if group else (0., 0., 0.), pin=None,
                                          camera=0, zoom=1., span=(span, span)))
+            return
+        if mode == 2 and self.robot is not None:
+            center = self.view.pose.translation
+            self.view.set_camera(replace(self.view.camera, camera=2, target=(0., 0., .12),
+                                         follow_offset=(0., 0., .12), zoom=1., pin=None).follow(center))
             return
         self.view.set_camera(("orbit", "top", "follow")[mode])
         if self.sequence and mode != 2:
