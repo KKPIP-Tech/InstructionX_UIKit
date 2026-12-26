@@ -11,7 +11,7 @@ from PySide6.QtCore import QTimer, Qt, Signal
 from shiboken6 import isValid
 
 from ._render.controls import ActionView
-from ._signals import SECOND, SignalRing, traces
+from ._signals import SECOND, SignalRing, aligned_traces, traces
 from ._wave_scene import WaveScene
 from .models import ClockMap, SignalBlock, SignalWindow, SourceToken
 
@@ -207,7 +207,7 @@ class WaveformView(WaveScene, ActionView):
             return
         if self._serial != ring.status()[0]:
             self._serial, self._window = ring.snapshot()
-            self._series = traces(self._window)
+            self._series = aligned_traces(self._window)
         if follow and self._window is not None:
             self._start = self._window.end_ns - self._duration
 
