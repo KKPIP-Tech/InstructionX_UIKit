@@ -28,6 +28,7 @@ class _Preview(VolumeView):
         super().__init__(*args, **kwargs)
 
     def reset_view(self):
+        self._drag = self._corner = None
         if self.volume is not None:
             self.set_camera(angles=(-18., 24., -12.), zoom=1.45, perspective=False, pan=(0., 0.))
 

@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from ._mpr_scene import MprScene
 from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
-from ._render.orbit import CameraDrag, CameraInput, navigation_tool, pan_pair
+from ._render.orbit import CameraDrag, CameraInput, navigation_tool, pan_pair, wheel_zoom
 from ._render.rays import RayBox, validate_crop
 from ._render.sections import Grid, VolumeScene, _NAMES, rotation
 from ._render.sampling import scalar
@@ -387,7 +387,7 @@ class MprView(MprScene, CameraInput, ActionView):
         preview = self._part("spaceView")
         if preview and preview.rect.contains(event.position()) and (tool := navigation_tool(event)):
             self.setFocus(Qt.MouseFocusReason)
-            self._drag = CameraDrag(event, tool, preview.rect, self._volume_angles, self._volume_pan, ray=True)
+            self._drag = CameraDrag(event, tool, preview.rect, ray=True)
             event.accept()
             return
         if self._layer_event("press", event):
@@ -411,7 +411,7 @@ class MprView(MprScene, CameraInput, ActionView):
 
     def _drag_to(self, pos):
         if isinstance(self._drag, CameraDrag):
-            self._drag.update(pos, self.set_preview)
+            self._drag.update(pos, self.set_preview, self._volume_angles, self._volume_pan)
             return
         mode, name, start, angles, center, width, pan = self._drag
         delta = pos-start
@@ -437,7 +437,7 @@ class MprView(MprScene, CameraInput, ActionView):
             if event.button() != self._drag.button:
                 return
             drag, self._drag = self._drag, None
-            if drag.finish(event, self.set_preview):
+            if drag.finish(event, self.set_preview, self._volume_angles, self._volume_pan):
                 preview = self._part("spaceView")
                 hit = preview.pick(self._layer(), event.position()) if preview else None
                 if hit:
@@ -454,7 +454,7 @@ class MprView(MprScene, CameraInput, ActionView):
     def wheelEvent(self, event):
         preview = self._part("spaceView")
         if preview and preview.rect.contains(event.position()):
-            self._wheel_camera(event, self.set_preview, preview.rect, self._volume_zoom, self._volume_pan)
+            wheel_zoom(event, self.set_preview, preview.rect, self._volume_zoom, self._volume_pan)
             return
         if self._layer_event("wheel", event):
             return

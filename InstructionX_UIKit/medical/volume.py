@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, Qt, Signal
 
 from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
-from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit, pan_pair
+from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit, pan_pair, wheel_zoom
 from ._render.rays import RayBox, curve_points, default_curve, validate_crop
 from ._render.screen_spans import SPAN_BYTES
 from ._render.sections import Grid, VolumeScene, _MAX_RAYS, rotation
@@ -357,7 +357,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
             self._drag = ("window", pt, self._center, self._width)
         elif tool := navigation_tool(event):
             self._focus = None
-            self._drag = CameraDrag(event, tool, self._region(), self._angles, self._pan, ray=True)
+            self._drag = CameraDrag(event, tool, self._region(), ray=True)
         else:
             return super().mousePressEvent(event)
         event.accept()
@@ -396,7 +396,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
 
     def mouseMoveEvent(self, event):
         if isinstance(self._drag, CameraDrag):
-            self._drag.update(event.position(), self.set_camera)
+            self._drag.update(event.position(), self.set_camera, self._angles, self._pan)
             event.accept()
         elif self._drag:
             self._move(event.position(), event.modifiers())
@@ -410,7 +410,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
         if isinstance(self._drag, CameraDrag):
             if event.button() == self._drag.button:
                 drag, self._drag = self._drag, None
-                if drag.finish(event, self.set_camera):
+                if drag.finish(event, self.set_camera, self._angles, self._pan):
                     self._pick = self.pick(event.position())
                     self.point_picked.emit(self._pick)
                     self._refresh()
@@ -424,7 +424,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
 
     def wheelEvent(self, event):
         if self.volume and self._region().contains(event.position()):
-            self._wheel_camera(event, self.set_camera, self._region(), self._zoom, self._pan)
+            wheel_zoom(event, self.set_camera, self._region(), self._zoom, self._pan)
         else:
             event.ignore()
 
