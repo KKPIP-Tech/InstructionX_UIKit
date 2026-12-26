@@ -9,6 +9,7 @@ from .stream import Route, RuntimePolicy, SourceState, SpatialEvent, SpatialFram
 from .twin import Entity, Joint, MeshAsset, Sensor
 from .intent import IntentState, SpatialIntent
 from .index import BlockInfo, BlockRequest, PagePlan, PagingPolicy, SceneIndex
+from .gaussian import GaussianBlock, GaussianPolicy
 
 __all__ = [
     "Camera", "upright",
@@ -19,4 +20,5 @@ __all__ = [
     "Entity", "Joint", "MeshAsset", "Sensor",
     "IntentState", "SpatialIntent",
     "BlockInfo", "BlockRequest", "PagePlan", "PagingPolicy", "SceneIndex",
+    "GaussianBlock", "GaussianPolicy",
 ]
