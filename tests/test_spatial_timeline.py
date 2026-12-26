@@ -27,8 +27,62 @@ from test_spatial_gallery_demo import until
 from test_spatial_robot import fixture
 
 
+def marks():
+    from InstructionX_UIKit.components import ReplayTimeline
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QImage, QPainter, QRegion
+    from tests.perf.native_screen import read_window_client
+
+    class Probe(ReplayTimeline):
+        last = None
+
+        def paintEvent(self, event):
+            self.last = event.region()
+            super().paintEvent(event)
+
+    view = Probe()
+    view.setAttribute(Qt.WA_ShowWithoutActivating)
+    view.resize(915, 249)
+    payload = dict(duration=120, rate=1., paused=False, tracks=("A", "B"), markers=(4., 32., 55.))
+    view.set_data(dict(payload, cursor=1.))
+    view.show()
+    QTest.qWait(75)
+    before = None
+    for t in (1.13, 1.26, 1.55, 1.64, 2.4, 30.99, 31.21, 31.39):
+        view.set_data(dict(payload, cursor=t))
+        QTest.qWait(30)
+        if t in (1.55, 1.64):
+            assert view.last.boundingRect().width() < 44, view.last.boundingRect()
+        if "--desktop" in sys.argv:
+            actual = read_window_client(view)
+            view.update()
+            QTest.qWait(35)
+            fresh = read_window_client(view)
+            assert actual == fresh, ("游标局部刷新有残影", t)
+        else:
+            size = view.size()
+            clip = view.last
+            current = QImage(size, QImage.Format_ARGB32_Premultiplied)
+            current.fill(Qt.transparent)
+            with QPainter(current) as p:
+                view.render(p, p.viewport().topLeft(), QRegion(view.rect()))
+            if before is not None:
+                with QPainter(before) as p:
+                    p.setClipRegion(clip)
+                    p.drawImage(0, 0, current)
+                assert before == current
+            before = current
+    view.set_data(dict(payload, cursor=31.40, gaps=(dict(track="A", start=1., end=30.),)))
+    QTest.qWait(30)
+    assert view.last.boundingRect().contains(QRect(0, 0, view.width(), 120))
+    view.close()
+    view.deleteLater()
+    QTest.qWait(25)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
+    marks()
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         fixtures(root)
