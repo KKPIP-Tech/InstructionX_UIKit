@@ -198,20 +198,23 @@ def main():
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=2)
+    parser.add_argument("--mpr-layout", choices=("grid", "linked", "axial"), default="linked")
     options = parser.parse_args()
     if not (1 <= options.seconds <= 600 and 1 <= options.rounds <= 30 and 1 <= options.warmup <= 30):
         parser.error("时长、轮次或预热不符合采集要求")
     app = Application([])
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
-    app.output_screen = screen4k(app)
     meta = json.loads(options.metadata.read_text(encoding="utf8"))
     meta.update(qt_widgets_rhi=os.getenv("QT_WIDGETS_RHI"))
-    app.config = configuration(app, app.output_screen, meta)
     options.out.mkdir(parents=True, exist_ok=False)
     for key in options.targets:
         with checked_callbacks():
+            # 上一顶层销毁后，Qt 可能重建 QScreen 的 Python 包装，逐场重新确认屏幕与配置。
+            app.output_screen = screen4k(app)
+            app.config = configuration(app, app.output_screen, meta)
             scene = Scene(app, key)
+            scene.layout = options.mpr_layout
             try:
                 builders[key](scene)
                 scene.show()

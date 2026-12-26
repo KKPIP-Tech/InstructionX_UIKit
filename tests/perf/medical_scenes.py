@@ -47,4 +47,104 @@ def image_stack(scene):
     scene.register(scene.target, v, read)
 
 
-builders = {"I01": image_stack}
+
+def volume512(offset=0):
+    """斜坡、单体素薄层和脉冲，维持完整 16 位空间及固定的几何。"""
+    z, y, x = np.ogrid[:512, :512, :512]
+    a = np.empty((512, 512, 512), dtype=np.int16)
+    a[:] = (x.astype(np.int16)*3+y.astype(np.int16)*2-1800)
+    a += z.astype(np.int16)*2
+    a[64:448, 64:448, 137+offset] = 2040
+    a[268, 290, 311] = 3000
+    a[269, 290, 311] = -3000
+    return m.Volume(m.DocumentRef(TOKEN, f"volume-{offset}"), a, SPACE, dimensions={"reference": "grid"})
+
+
+def _point(i):
+    return 80+i*5 % 353, 66+i*3 % 366, 85+i*7 % 341
+
+
+def mpr(scene):
+    mode = scene.layout
+    view = m.MprView(scene.window, layout=mode)
+    view.setGeometry(scene.window.rect())
+    volume = volume512()
+    view.set_document(volume)
+    cross = m.CrosshairLayer(view, mode="snap")
+    view.set_window(0, 4096)
+    scene.description = "三维斜坡的连续三向定位及斜切旋转"
+    scene.parameters = dict(dimensions=[512]*3, bits=16, interpolation="linear", layout=mode,
+                            step=.55, window=[0, 4096], plane="plane")
+
+    def move(i):
+        view.set_angles(11*sin(i*.013), 16*sin(i*.009), 22*sin(i*.008))
+        assert cross.set_position(_point(i))
+        if mode == "grid":
+            view.set_preview(angles=(-18., 24.+i*.2, -12.))
+
+    def read():
+        state = view.plane_state()
+        x, y, z = _point(scene.index)
+        p = state["position"]
+        assert p["world"] == p["index"] == (x, y, z)
+        assert all(tuple(params["origin"]) == p["world"] for params in state["planes"].values())
+        assert view.sample_at() == volume.voxels[z, y, x]
+        return dict(xyz=p["world"], angles=state["angles"], revision=p["revision"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def volume(scene):
+    view = m.VolumeView(scene.window)
+    view.setGeometry(scene.window.rect())
+    view.set_controls(False)
+    view.set_document(volume512(), step=.55)
+    view.set_sampling(linear=True, shading=True, step=.55)
+    scene.description = "五百一十二立方体单层结构的全屏旋转、裁剪与调窗"
+    scene.parameters = dict(dimensions=[512]*3, bits=16, step=.55, shading=True, interpolation="linear",
+                            projection="composite", thin_layer=137, impulse=[311, 290, 268])
+
+    def move(i):
+        view.set_camera(angles=(i*.5, 41*sin(.012*i), -19.))
+        view.set_crop(((.075+.035*sin(.01*i), .96), (.05, .95), (.02, .99)))
+        view.set_window(230*sin(.008*i), 3900+340*sin(.02*i))
+
+    def read():
+        c = view.camera()
+        assert c["linear"] and c["shade"] and c["step"] == .55 and c["mode"] == "composite"
+        assert view.volume.voxels[268, 290, 311] == 3000 and view.volume.voxels[78, 120, 137] == 2040
+        return dict(angles=c["angles"], crop=view.crop(), step=c["step"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def curved(scene):
+    view = m.CurvedReformatView(scene.window)
+    view.setGeometry(scene.window.rect())
+    vol = volume512()
+    x = np.linspace(45., 465., 256)
+    path = m.ArchPath(vol.ref, np.column_stack((x, 100.+.004*(x-255.)**2, np.full(256, 255.))),
+                      (0., 0., 1.), 0)
+    view.set_document(vol, path, fractions=(np.arange(256)+.5)/256, visible=16, selected=32,
+                      height=260., span=74., thickness=2., projection="mean", window=(0., 4096.))
+    scene.description = "两百五十六个控制点的展开与十六个同步横切面"
+    scene.parameters = dict(dimensions=[512]*3, bits=16, controls=256, sections=256, visible=16,
+                            height=260, span=74, projection="mean", thickness=2., interpolation="linear")
+
+    def move(i):
+        assert view.select_section(i % 256)
+
+    def read():
+        pos = view.position()
+        assert pos["section"] == scene.index % 256
+        expected = path.world(pos["distance"], 0., 0.)
+        assert tuple(expected) == pos["world"] == pos["index"]
+        return dict(section=pos["section"], world=pos["world"], revision=pos["revision"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+builders = {"I01": image_stack, "V01": mpr, "V02": volume, "V05": curved}
