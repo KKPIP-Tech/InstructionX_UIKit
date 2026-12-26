@@ -50,7 +50,7 @@ def make_view(parent, xyz, source, session):
 | M、Esc | 启用测量、取消当前手势或退出工具 |
 | 空格、左右键 | 请求宿主切换播放状态、按真实样本前后步进 |
 
-`set_navigation(sensitivity=1, reverse_wheel=False)` 可选 0、1、2 三档。`set_camera` 接受 `"orbit"`、`"top"`、`"follow"` 或不可变的 `Camera`。`camera.project(point)` 和 `pick(x, y)` 使用左上角为原点的逻辑坐标，无需乘 DPR。
+`set_navigation(sensitivity=1, reverse_wheel=False)` 可选 0、1、2 三档。`set_camera` 接受 `"orbit"`、`"top"`、`"follow"` 或不可变的 `Camera`。`set_follow_target("arm")` 选择部件的世界原点，随后用 `set_camera("follow")` 或 F 进入跟随。调用 `set_follow_target()` 恢复跟随整机。未知 ID 返回 `False`，不会更换目标。目标暂时不可用时保留最后可信视角，恢复后自动跟随。新会话会清除部件绑定。`camera.project(point)` 和 `pick(x, y)` 使用左上角为原点的逻辑坐标，无需乘 DPR。
 
 `set_tool("select")` 启用选择。`selection_changed` 可能收到 `None`。对象可用 `select_object(object_id, focus=True)` 从列表定位。`set_tool("measure")` 以可信几何为端点，`set_tool("ground", plane_z=z)` 在指定平面上量测，接近平视时拒绝求交。`measurement_finished` 提供两端、三维长度、水平长度和有符号高差。保留结果中的来源、会话、时间、修订和原始索引。粗块命中需待叶块就绪，高斯外观不能用作尺寸或碰撞依据。
 

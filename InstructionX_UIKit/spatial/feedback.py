@@ -34,7 +34,8 @@ class Feedback:
                 "missing_transform", "extrapolation", "gap", "parent/order", "cycle") else "unusable"
         for quality, key in (("invalid", "unusable"), ("stale", "expired"), ("missing", "missing"),
                              ("suspect", "suspect")):
-            if any(s.quality == quality and (k in self._was_present or k == "pose" and self.camera.camera == 2)
+            if any(s.quality == quality and (k in self._was_present or k == "pose" and self.camera.camera == 2
+                                   and self._follow_needs_pose)
                    for k, s in self._status_channels()):
                 return key
         if self._follow_warning:
@@ -67,8 +68,7 @@ class Feedback:
         return result
 
     def _status_transition(self):
-        pose = self._states.get("pose")
-        lost = self.camera.camera == 2 and not (pose and pose.current)
+        lost = self.camera.camera == 2 and self._follow_position() is None
         if lost != self._follow_warning:
             self._follow_warning = lost
             self._update_feedback()

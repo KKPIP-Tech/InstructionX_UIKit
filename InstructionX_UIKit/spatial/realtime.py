@@ -300,14 +300,13 @@ class Realtime:
                 self._schedule_pages()
             if frame.track and (not self._history or self._history[-1][1] != frame.sample("pose")):
                 self._history.append((self._segment, frame.sample("pose"), pose.translation))
-            cam = self.camera.follow(pose.translation)
-            if self.camera.camera == 2:
-                self.set_camera(cam)
-            else:
-                self._camera = cam
         elif self._states.get("pose") and self._states["pose"].current:
             self._segment += 1
         self._notify(states, wall)
+        if self._frame is frame:
+            self._track_camera()
+            if self._follow_target is not None:
+                self._status_transition()
         self._sync_timer()
         self._refresh()
         return True
