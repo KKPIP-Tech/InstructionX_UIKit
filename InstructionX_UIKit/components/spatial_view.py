@@ -774,10 +774,16 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def minimumSizeHint(self):
         return QSize(240, 160)
 
+    def _running(self):
+        return self._active
+
     def _refresh(self):
         self._version += 1
         if self._active:
-            (self._surface if self._surface is not None else self).update()
+            if self._surface is not None:
+                self._surface.request_frame()
+            else:
+                self.update()
 
     def on_ui_deactivated(self):
         self._active = False
