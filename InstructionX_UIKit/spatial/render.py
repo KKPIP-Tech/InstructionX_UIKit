@@ -90,6 +90,7 @@ class DrawFrame:
     limits: tuple = ()
     gaussians: tuple = ()
     gaussian_policy: object = None
+    retained_gaussians: frozenset = frozenset()
 
 
 def snapshot(view):
@@ -116,7 +117,9 @@ def snapshot(view):
                      view._camera_revision, view._version,
                      grid(cam, view._ground) if view.layer_visible("ground") else None,
                      view._page_uploads(), (view.paging_policy.upload_bytes, view.paging_policy.upload_ns),
-                     tuple(b for b in splats if visible(cam, b.bounds, 4)), view.gaussian_policy)
+                     tuple(b for b in splats if visible(cam, b.bounds, 4)), view.gaussian_policy,
+                     frozenset(scene.gaussians).union(p.payload for p in view._pages.values()
+                                                     if not isinstance(p.payload, CloudBlock)))
 
 
 def point_colors(frame, item, ids):
