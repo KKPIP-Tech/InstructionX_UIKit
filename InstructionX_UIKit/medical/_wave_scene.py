@@ -9,8 +9,9 @@ from math import ceil, floor, log10
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPolygonF
+from PySide6.QtGui import QPainterPath
 
+from .._draw import array_polygon
 from ._render.controls import box, triangle
 from ._render.view import clipped, ink, label, pen
 from ._signals import SECOND
@@ -81,8 +82,24 @@ def draw_trace(p, lane, data, dpr, *, width=1.4, origin=None):
             if len(ids) == 1:
                 p.drawPoint(QPointF(float(xs[0]), float(ys[0])))
                 continue
-            poly = QPolygonF([QPointF(x, y) for x, y in zip(xs, ys)])
-            p.drawPolyline(poly)
+            poly = array_polygon(xs, ys)
+            if getattr(p, "_instrument_canvas", False):
+                path = QPainterPath()
+                path.addPolygon(poly)
+                p.flush()
+                p.ctx.beginPath()
+                p.ctx.addPath(path)
+                p._stroke()
+            else:
+                p.drawPolyline(poly)
+
+
+def _overview_peaks(values, valid, size):
+    count = min(size, len(values))
+    length, extra = divmod(len(values), count)
+    index = np.arange(count)
+    starts = index*length + np.minimum(index, extra)
+    return np.maximum.reduceat(np.where(valid, np.abs(values), 0), starts)
 
 
 def draw_gap(p, lane, gap, text, dark=True):
@@ -346,13 +363,22 @@ class WaveScene:
             return track.x() + track.width() * (min(b, max(a, stamp))-a) / (b-a)
         size = max(2, int(track.width()/5))
         p.setPen(pen(CYAN, 1.5, opacity=.58))
-        for i, bucket in enumerate(np.array_split(np.where(data.valid, np.abs(data.values), 0), size)):
-            if not len(bucket):
-                continue
-            half = 2 + (track.height()/2-4)*float(np.max(bucket))/data.scale
-            center = track.center().y()
-            edge = track.x() + (i+.5)*track.width()/size
-            line(p, edge, center-half, edge, center+half)
+        # 保持 array_split 的边界。原数据不足时只画非空桶，横坐标仍取全轨宽度。
+        peaks = _overview_peaks(data.values, data.valid, size)
+        lengths = 2 + (track.height()/2-4)*peaks/data.scale
+        edges = track.x() + (np.arange(len(peaks))+.5)*track.width()/size
+        center = track.center().y()
+        bars = zip(edges.tolist(), (center-lengths).tolist(), (center+lengths).tolist())
+        if getattr(p, "_instrument_canvas", False):
+            p.flush()
+            p.ctx.beginPath()
+            for edge, top, bottom in bars:
+                p.ctx.moveTo(edge, top)
+                p.ctx.lineTo(edge, bottom)
+            p._stroke()
+        else:
+            for edge, top, bottom in bars:
+                line(p, edge, top, edge, bottom)
         left, right = map(x, self.visible_range)
         self._overview = QRectF(left, track.y(), max(3, right-left), track.height())
         box(p, self._overview, "medical.selected", CAPTION, 2, .5)

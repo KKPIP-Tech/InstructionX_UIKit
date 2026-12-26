@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""包级绘制原语：圆弧。
+"""包级绘制原语。提供有序折线与圆弧。
 
 **为什么不用 ``QPainter.drawArc`` / ``QPainterPath.arcTo``**
 
@@ -31,10 +31,32 @@
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF
-from PySide6.QtGui import QPainterPath
+from PySide6.QtCore import QByteArray, QDataStream, QPointF, QRectF
+from PySide6.QtGui import QPainterPath, QPolygonF
 
 __all__ = ["arc_points", "draw_arc", "annular_sector"]
+
+
+def array_polygon(xs, ys) -> QPolygonF:
+    """批量构造自有浮点坐标。Canvas 与软件路径共用同一数值转换。"""
+    import numpy as np
+
+    count = len(xs)
+    if count != len(ys):
+        raise ValueError("横纵坐标数组长度必须一致")
+    if not count:
+        return QPolygonF()
+    points = np.empty((count, 2), dtype="<f8")
+    points[:, 0] = xs
+    points[:, 1] = ys
+    stream = QDataStream(QByteArray(count.to_bytes(4, "little") + points.tobytes()))
+    stream.setByteOrder(QDataStream.LittleEndian)
+    polygon = QPolygonF()
+    stream >> polygon
+    if stream.status() != QDataStream.Ok:
+        raise ValueError("数值屏幕坐标无法构造折线")
+    return polygon
+
 
 #: 允许的弦高误差（px）。圆弧用折线逼近时，弦高即折线与真弧的最大偏离。
 _ARC_TOLERANCE = 0.25
