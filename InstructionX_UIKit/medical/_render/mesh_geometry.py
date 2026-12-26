@@ -85,8 +85,29 @@ class FaceIndex:
             self.lo[i:i+len(chunks)] = np.minimum.reduceat(points, chunks, axis=0)
             self.hi[i:i+len(chunks)] = np.maximum.reduceat(points, chunks, axis=0)
 
+        # 相邻 Morton 叶块再合并一级。只改变包围盒筛选量，不改变精确求交顺序。
+        self._groups = None
+        if m >= 128:
+            step = 16
+            indices = np.arange(0, m, step)
+            self._groups = (np.minimum.reduceat(self.lo, indices, axis=0)-1.e-9,
+                            np.maximum.reduceat(self.hi, indices, axis=0)+1.e-9, np.arange(step))
+
+    def _candidates(self, origin, direction):
+        if self._groups is not None:
+            low, high, offsets = self._groups
+            groups = np.flatnonzero(_intersect(low, high, origin, direction))
+            if not len(groups):
+                return groups
+            if len(groups)*2 < len(low):
+                possible = (groups[:, None]*len(offsets)+offsets).ravel()
+                possible = possible[possible < len(self.lo)]
+                keep = _intersect(self.lo[possible]-1.e-9, self.hi[possible]+1.e-9, origin, direction)
+                return possible[keep]
+        return np.flatnonzero(_intersect(self.lo-1.e-9, self.hi+1.e-9, origin, direction))
+
     def pick(self, origin, direction, clip=None):
-        selected = np.flatnonzero(_intersect(self.lo-1.e-9, self.hi+1.e-9, origin, direction))
+        selected = self._candidates(origin, direction)
         best = None
         for start in range(0, len(selected), 128):
             indices = (selected[start:start+128, None]*self.stride+np.arange(self.stride)).ravel()
