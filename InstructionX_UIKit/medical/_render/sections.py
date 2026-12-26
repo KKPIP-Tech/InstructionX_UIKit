@@ -203,8 +203,8 @@ class VolumeScene:
         a[2] = ink(self.background).getRgbF()
         a[3] = len(self.parts), encoding, 0, 0
         if blocks:
-            from .block_index import EDGE
-            a[3, 2] = EDGE
+            from .block_index import edge_for
+            a[3, 2] = edge_for(self.samples)
         scale = np.array(self.shape*2, float)
         for i, part in enumerate(self.parts):
             part.uniforms(a[4+i*_STRIDE:4+(i+1)*_STRIDE], scale)
