@@ -5142,6 +5142,10 @@ view.surface_picked.connect(handle_pick)
 - 中键绕当前可见分区的包围盒中心旋转，前表面随鼠标移动。Shift 或 Ctrl 加中键平移，右键也可平移。旋转工具保留左键拖动，单击拾取。滚轮或触控板围绕光标缩放，方向键转动，0 重置。剖切状态可用左键拖动偏移或选择坐标轴。显示用 `offsets` 不改变原始点。`poses` 是刚性变换，跨层测量还需要 `registered`、共同参考空间和有来源的相同单位。
 - 界面线程调用 `apply_patch(MeshPatch(base, mesh), ready=False, ttl_ms=...)`。宿主确认边界后用 `commit_patch(partition, mesh.ref)` 发布。变换冲突、修订跳号或超时会触发 `snapshot_requested`。用 `replace_partition` 补同源全量快照，切源则重新调用 `set_document`。空格冻结或跟随最新，不回放积压。失效期间禁止复用旧锚点。
 
+#### 三维视角拖动
+
+在 `VolumeView`、`MprView` 的三维分区、`MeshView`、曲面测量和传递函数的内嵌预览中，按住中键拖动可旋转，按住 Shift 或 Ctrl 加中键可平移。滚轮和触控板以光标为缩放中心。选择测量或裁剪工具后，仍可用中键调整视角，左键留给当前工具。按 Esc、切出窗口或失去鼠标捕获时保留当前姿态并结束拖动。旋转或平移中调用 `set_camera` 或 `set_preview` 也能从新的姿态继续。
+
 #### 三维观察方向
 
 VolumeView、MprView 的三维预览和 MeshView 在左下角按当前相机投影绘制正交方片。正对时显示一面，倾斜时显示两面或三面，底部按面积最大的可见面标出观察侧。它不改变相机和鼠标的操作区域。
