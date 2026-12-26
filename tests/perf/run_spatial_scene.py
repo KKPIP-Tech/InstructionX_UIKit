@@ -30,7 +30,7 @@ from tests.perf.spatial_control import Control
 from tests.perf.spatial_faults import Faults
 from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
 from tests.perf.spatial_inputs import COUNTS, Inputs
-from tests.perf.spatial_pages import Reader, page_camera
+from tests.perf.spatial_pages import LoadSequence, Reader, frustum_points, page_camera
 from tests.perf.spatial_gaussians import GAUSSIANS, gaussian_camera, gaussian_report
 from tests.perf.spatial_host import Simulation, Workbench, click
 from tests.perf.spatial_stream import Stream, dynamic_scene, scan_ring
@@ -172,6 +172,7 @@ class Scene:
 
     def launch(self, origin, start, stop):
         self.start_ns, self.stop_ns = start, stop
+        self.loads = LoadSequence(self.view, self.case, start)
         if self.control is not None:
             self.control.launch(start, stop)
         self.inputs.clear()
@@ -200,6 +201,7 @@ class Scene:
         duration = (self.stop_ns-self.start_ns)/NS
         # 短轮仅验证采集链路，完整轮保持各段原始时间。
         t = t*(60/duration if duration < 60 and t >= 0 else 1)
+        self.loads.step(t)
         camera = trace_camera(self.home, self.case, t)
         if self.case in {"S3", "S4", "R1"}:
             key = "joint3" if 32 <= t < 37 else "joint7" if 37 <= t < 42 else None
@@ -296,10 +298,11 @@ class Scene:
         table(folder/"tracking.csv", self.tracked)
         if self.case in {"S3", "S4", "R1"} and [i["target"] for i in self.tracked[:3]] != ["joint3", "joint7", None]:
             info["issues"].append("跟随目标切换不完整")
-        table(folder/"quality_changes.csv", [dict(at_ns=start, quality=self.args.quality, pressure=0)])
+        table(folder/"quality_changes.csv", self.loads.log)
         observed = [s["targets"]["spatial"]["state"] for s in rows if "spatial" in s["targets"]
                     and start <= s["begin"] < stop]
         errors = info["issues"]
+        errors.extend(self.loads.verify(observed))
         if not observed:
             errors.append("缺少有效视口提交")
         first_upload = observed[0]["upload"] if observed else None
@@ -359,6 +362,14 @@ class Scene:
         if not stats["initial_available"] or not stats["frames"]:
             errors.append("缺少首帧或完整显示区间")
         active = [r for r in data if r["camera_revision"] in self.cameras]
+        if active and self.case.startswith("L2-"):
+            sample = max(active, key=lambda row: row["visible"])
+            info["verified_frustum"] = frustum_points(self.reader.files, self.cameras[sample["camera_revision"]])
+            info["sample_revision"] = sample["camera_revision"]
+            info["recovery"] = self.loads.recovery(data, start, stop)
+            if self.loads.active and (info["recovery"].get("recovered_ns") is None or
+                                      info["recovery"].get("displayed_levels") != list(range(5))):
+                errors.append("系统未显示全部负载等级或未恢复")
         if active and (fixed or self.dynamic):
             candidates = [self.cameras[r["camera_revision"]] for r in active]
             if self.source.gs:

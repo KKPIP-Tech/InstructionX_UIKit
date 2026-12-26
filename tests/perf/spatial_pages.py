@@ -93,6 +93,73 @@ class FilePages:
         return result
 
 
+class LoadSequence:
+    """用可复现的负载通知验证实时策略。没有压力通知时保留全部固定参数。"""
+
+    schedule = ((12., True), (13., True), (14., True), (15., True),
+                (26., False), (27., False), (28., False), (29., False))
+
+    def __init__(self, view, case, start):
+        self.view = view
+        self.quality = view.runtime_policy.quality
+        self.active = self.quality == "realtime" and case.startswith("L2-")
+        self.index = 0
+        self.log = [dict(at_ns=start, quality=self.quality, pressure=0, seconds=0.)]
+
+    def step(self, t):
+        if not self.active:
+            return
+        while self.index < len(self.schedule) and t >= self.schedule[self.index][0]:
+            _, overloaded = self.schedule[self.index]
+            stamp = now()
+            self.view.report_pressure(overloaded)
+            level = self.view.diagnostics()["pages"]["pressure"]
+            self.log.append(dict(at_ns=stamp, quality=self.quality, pressure=level, seconds=t))
+            self.index += 1
+
+    def verify(self, rows):
+        levels = [r["pressure"] for r in self.log]
+        actual = {r["pressure"] for r in rows}
+        if self.active:
+            if levels != [0, 1, 2, 3, 4, 3, 2, 1, 0] or actual != set(range(5)):
+                return ["未完整提交各级压力及恢复"]
+            if not rows or rows[-1]["pressure"] != 0:
+                return ["压力期结束后未恢复画质"]
+        elif any(levels) or actual.difference({0}):
+            return ["未通知过载时意外降级"]
+        return []
+
+    def recovery(self, rows, start, stop):
+        if not self.active or len(self.log) != 9:
+            return {}
+        end = self.log[-1]["at_ns"]
+        first = next((r["display_ns"] for r in rows if r["display_ns"] >= end and not r["pressure"]
+                      and not r["holes"] and not r["coarse"] and r["target"] == r["visible"]), None)
+        seen = sorted({r["pressure"] for r in rows if start <= r["display_ns"] < stop})
+        return dict(displayed_levels=seen, relief_ns=end,
+                    recovered_ns=first, restore_ms=(first-end)/MS if first is not None else None)
+
+
+def frustum_points(files, camera):
+    """计时区间外，逐页复核实际显示相机下源点中心的入锥数量。"""
+    count = 0
+    axes = np.array(camera.basis[:2])
+    limit = np.array((camera.width, camera.height)) / (2*camera.scale)
+    for i, record in enumerate(files.records):
+        low, high = np.asarray(record["bounds"])
+        center = np.abs(axes @ ((low+high)*.5-camera.center))
+        radius = np.abs(axes) @ ((high-low)*.5)
+        if np.any(center-radius > limit+1.e-6):
+            continue
+        if np.all(center+radius < limit-1.e-6):
+            count += record["size"]
+            continue
+        rows = files.source.read(files.folder, record, i)
+        xy = (rows[:, :3]-camera.center) @ axes.T
+        count += np.count_nonzero((np.abs(xy) <= limit).all(axis=1))
+    return int(count)
+
+
 class Reader:
     def __init__(self, source, view):
         self.view = view
@@ -135,14 +202,20 @@ class Reader:
             view.set_scene_index(self.files.index, policy=self.policy)
         else:
             QApplication.processEvents()
+        first = filled = None
         while now()-start < 90_000*MS:
             QApplication.processEvents()
             p = view.diagnostics()["pages"]
+            if p["visible"] and first is None:
+                first = (now()-start)/MS
+            if p["visible"] and not p["holes"] and filled is None:
+                filled = (now()-start)/MS
             if p["exhausted"] or p["failures"]:
                 raise RuntimeError(f"预热容量或读取失败 {p['failures']}")
             if (p["visible"] == p["target"] and not p["pending"] and not p["holes"]
                     and p["prefetch_ready"] == p["prefetch"]):
                 self.preflight.append(dict(elapsed_ms=(now()-start)/MS, resident_bytes=p["resident_bytes"],
+                                           first_ready_ms=first, coverage_ready_ms=filled,
                                            target=p["target"], visible=p["visible"], prefetch=p["prefetch"]))
                 return
             sleep(.002)
@@ -191,6 +264,7 @@ class Reader:
                     read=periods([r["read_ns"] for r in active]), decode=periods([r["decode_ns"] for r in active]),
                     holes_ms=duration("holes"), recovered_ms=gaps, still_missing_ms=current/MS,
                     coarse_ms=duration("coarse"), pressure_ms=duration("pressure"), peak_bytes=page["peak_bytes"],
+                    pressure_request_ms=page["degraded_ns"]/MS,
                     late=page["late"], evictions=page["evictions"], cancellations=page["cancelled"],
                     peak_visible=max((r["visible"] for r in shown), default=0),
                     peak_resident=max((r["resident"] for r in shown), default=0),
